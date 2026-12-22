@@ -484,7 +484,7 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, from *run, de
 		AgentRef:  adapter.NewRef(),
 		CreatedAt: now,
 		UpdatedAt: now,
-		Model:     strings.TrimSpace(in.Model),
+		Model:     firstNonEmpty(strings.TrimSpace(in.Model), m.cfg.DefaultModels[string(kind)]),
 		Effort:    strings.TrimSpace(in.Effort),
 	}
 	if s.Title == "" {

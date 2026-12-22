@@ -697,10 +697,11 @@ func TestModelAndEffort(t *testing.T) {
 			}
 		}
 	}
-	// Without a selection the CLI's default applies.
+	// Without a selection the configured default for the agent kind applies
+	// (config.Default: Opus 5.6 for claude), and no effort is passed.
 	s := h.start(core.StartSession{AccountID: "claude-b", Prompt: "say:plain"})
 	h.waitState(s.ID, core.SessionIdle)
-	if argv := h.invocations("claude-b")[0]; contains(argv, "--model") || contains(argv, "--effort") {
+	if argv := h.invocations("claude-b")[0]; !hasSeq(argv, "--model", "claude-opus-5-6") || contains(argv, "--effort") {
 		t.Errorf("flags without a selection: %v", argv)
 	}
 	// A handoff keeps the model on the same provider only.

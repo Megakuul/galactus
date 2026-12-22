@@ -43,6 +43,10 @@ type Config struct {
 	Agents map[string]string `json:"agents"`
 	// GalactusBin is the path of the `galactus` CLI made available inside sandboxes.
 	GalactusBin string `json:"galactus_bin"`
+	// DefaultModels is the model a session uses when none was chosen, per
+	// agent kind (claude, codex, antigravity). A kind without an entry uses
+	// the CLI's own default.
+	DefaultModels map[string]string `json:"default_models"`
 	// NodeHelperFlake is the flake the enrol command shown in the UI runs the
 	// node helper from (`nix run <flake>#galactus-node`). Empty: the command
 	// assumes galactus-node is installed.
@@ -101,6 +105,7 @@ func Default() Config {
 		GitEmail:        "galactus@localhost",
 		Agents:          map[string]string{"claude": "claude", "codex": "codex", "gemini": "gemini", "antigravity": "agy"},
 		GalactusBin:     "galactus",
+		DefaultModels:   map[string]string{"claude": "claude-opus-5-6"},
 		NodeHelperFlake: "github:Megakuul/galactus",
 	}
 }

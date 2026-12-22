@@ -2,9 +2,18 @@
   description = "Galactus: self-hosted control plane for coding agents";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+  # The agent CLIs move faster than the rest of the system: they come from
+  # their own pin of nixpkgs, updated on its own (`nix flake update
+  # nixpkgs-agents`), so a newer Claude Code or Codex does not rebuild the
+  # whole server.
+  inputs.nixpkgs-agents.url = "github:NixOS/nixpkgs/master";
 
   outputs =
-    { self, nixpkgs }:
+    {
+      self,
+      nixpkgs,
+      nixpkgs-agents,
+    }:
     let
       lib = nixpkgs.lib;
 
@@ -249,6 +258,20 @@
             services.galactus = {
               package = lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.galactusd;
               cliPackage = lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.galactus;
+              # Agent CLIs from their own, newer pin of nixpkgs (see inputs).
+              agents = lib.mkDefault (
+                let
+                  ap = import nixpkgs-agents {
+                    system = pkgs.stdenv.hostPlatform.system;
+                    config.allowUnfreePredicate = p: builtins.elem (lib.getName p) unfreeAgents;
+                  };
+                in
+                {
+                  claude = ap.claude-code;
+                  codex = ap.codex;
+                  antigravity = ap.antigravity-cli;
+                }
+              );
             };
           };
         galactus-node =
