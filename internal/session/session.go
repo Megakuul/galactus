@@ -196,6 +196,9 @@ type Manager struct {
 	mu     sync.Mutex
 	runs   map[string]*run
 	closed bool
+	// moves holds the sessions of handoffs under way: the one being left
+	// and, until its runtime exists, the one taking over.
+	moves map[string]moveSide
 
 	// autoChecks: accounts are asked for their models and usage without the
 	// owner asking (probe.go; GALACTUS_ACCOUNT_CHECKS).
@@ -229,6 +232,7 @@ func New(cfg config.Config, deps Deps) (*Manager, error) {
 		hookTimeout: hookTimeout, handoffTimeout: handoffTimeout, assumedLimit: assumedLimit,
 		stallTimeout: stallTimeout, deltaInterval: deltaInterval, backgroundSettle: backgroundSettle,
 		runs:   map[string]*run{},
+		moves:  map[string]moveSide{},
 		stop:   make(chan struct{}),
 		probes: probes{attempts: map[string]time.Time{}, infoAttempts: map[string]time.Time{}, busy: map[string]chan struct{}{}},
 	}
@@ -526,6 +530,11 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, from *run, de
 			return core.Session{}, fmt.Errorf("recording the session's user: %w", err)
 		}
 	}
+	if from != nil && !delegate {
+		// From its first moment on it waits for what it takes over.
+		m.setMove(s.ID, moveArriving)
+		defer m.setMove(s.ID, moveNone)
+	}
 	// After Accounts.Pick: the pool settles its reservation for the account
 	// when the session appears in the store.
 	if err := m.deps.Store.PutSession(ctx, s); err != nil {
@@ -729,6 +738,14 @@ func (m *Manager) active(ctx context.Context, id string) (*run, error) {
 	r := m.runs[id]
 	if r == nil {
 		r = &run{m: m, id: id, ready: make(chan struct{})}
+		side := m.moves[id]
+		if side == moveLeaving {
+			// Its runtime is gone and its queue is on the way to the
+			// successor: nothing may start or be queued here any more.
+			m.mu.Unlock()
+			return nil, fmt.Errorf("session %s is being handed off: %w", id, core.ErrConflict)
+		}
+		r.moving = side == moveArriving
 		m.runs[id] = r
 		m.mu.Unlock()
 		// Not the caller's context: the runtime outlives the request.

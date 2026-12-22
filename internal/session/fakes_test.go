@@ -101,6 +101,19 @@ func (s *memStore) ListEvents(_ context.Context, sessionID string, after int64, 
 	return out, nil
 }
 
+func (s *memStore) TailEvents(_ context.Context, sessionID string, before int64, limit int) ([]core.Event, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	all := s.events[sessionID]
+	if before > 0 && int(before)-1 < len(all) {
+		all = all[:before-1]
+	}
+	if len(all) > limit {
+		all = all[len(all)-limit:]
+	}
+	return append([]core.Event(nil), all...), nil
+}
+
 func (s *memStore) KVGet(_ context.Context, ns, key string) ([]byte, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

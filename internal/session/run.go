@@ -31,6 +31,12 @@ type message struct {
 	Auto bool `json:"auto,omitempty"`
 	// NoMemory skips the memory check after the turn.
 	NoMemory bool `json:"no_memory,omitempty"`
+	// OwnWork marks an Auto prompt that starts work of its own: the memory
+	// check measures from it like from a user's message.
+	OwnWork bool `json:"own_work,omitempty"`
+	// handoff marks the last turn of a session that is being handed off. It
+	// is never stored: after a restart there is no handoff to finish.
+	handoff bool
 	// done receives how the turn ended; only for callers in this process.
 	done chan agent.TurnEnd
 }
@@ -89,6 +95,10 @@ type run struct {
 	// hold stops the queue after a usage limit or a failure until the user
 	// acts again (or the limit lifts), so nothing retries in a loop.
 	hold bool
+	// moving: a handoff is under way. The session being left runs nothing
+	// but the handoff's own turn, the one taking over nothing at all until
+	// it has the queue; messages sent meanwhile are kept (handoff.go).
+	moving bool
 	// waiting: the agent has an open question in the inbox.
 	waiting bool
 	// resumeAfterAttach: a turn was paused for the attached terminal.
@@ -467,7 +477,7 @@ const crashContinuePrompt = "The agent process ended unexpectedly in the middle 
 	"then continue. The message you were working on was:\n\n"
 
 func (r *run) runTurn(t *turn, msg message) {
-	if !msg.Auto {
+	if !msg.Auto || msg.OwnWork {
 		// The reference point of the memory check for this user turn.
 		if _, err := r.hook("base"); err != nil {
 			r.m.log.Warn("session: memory check could not record the turn start", "session", r.id, "err", err)
@@ -547,6 +557,7 @@ func (r *run) runTurn(t *turn, msg message) {
 	attaching := r.attached
 	background := len(r.tasks) > 0 || r.selfTurn
 	nTasks := len(r.tasks)
+	moving := r.moving
 	r.mu.Unlock()
 
 	stopping := false
@@ -564,6 +575,8 @@ func (r *run) runTurn(t *turn, msg message) {
 		r.setState(core.SessionFailed, firstNonEmpty(end.Message, "the turn failed")+" (send a message to try again)")
 	case end.Interrupted && t.forAttach.Load():
 		r.setState(core.SessionIdle, "the turn was paused for a terminal")
+	case end.Interrupted && moving && !msg.handoff:
+		r.note("the turn was stopped for the handoff; the next session continues it", nil)
 	case end.Interrupted:
 		if more {
 			r.note("turn interrupted; continuing with the queued message", nil)

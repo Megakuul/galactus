@@ -272,7 +272,8 @@ export const sessions = {
     : del(`/sessions/${e(id)}/asides/${e(aside)}`, o)),
   close: (id) => post(`/sessions/${e(id)}/close`),
   remove: (id) => del(`/sessions/${e(id)}`),
-  handoff: (id, accountID) => post(`/sessions/${e(id)}/handoff`, { account_id: accountID }),
+  /** target: {account_id, model, effort}; an empty model keeps the current one. */
+  handoff: (id, target) => post(`/sessions/${e(id)}/handoff`, target),
   /**
    * Delivers the session's commits as its project is set up: {mode, commit,
    * branch, url?, unchanged?}, and for a pull request {pr, number, title}.

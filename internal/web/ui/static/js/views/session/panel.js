@@ -88,7 +88,7 @@ export function createPanel(model, ctx, { onShowPlan, onShip, onHandoff, onSync,
       parts.push(h('div', { class: 'panel-account' },
         h('div', { class: 'hstack between' }, h('a', { href: '/accounts', class: 'small' }, acct.label || 'Account'), limited ? h('span', { class: 'small' }, 'limited for ', countdown(u.limited_until)) : acct.disabled ? pill('Disabled', 'muted') : null),
         win, week,
-        sess.state !== 'closed' ? button('Hand off to another account', { size: 'sm', icon: 'handoff', onclick: onHandoff }) : null));
+        sess.state !== 'closed' ? button('Switch model or account', { size: 'sm', icon: 'handoff', onclick: onHandoff }) : null));
     } else if (sess.account_id) {
       parts.push(h('p', { class: 'faint small' }, 'The account of this session no longer exists.'));
     }

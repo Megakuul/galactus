@@ -141,10 +141,16 @@ The node CA is in the database, not in a directory of its own.
    them.
 5. **Attach.** Opens the CLI's interactive UI on the same conversation in
    the same sandbox; the headless run pauses until the terminal closes.
-6. **Handoff.** The old agent updates the memory files (unless its account
-   is limited), a new session starts on the target account in the same
-   working tree, the old one closes, and the new agent's first turn reports
-   what it understood.
+6. **Handoff** (another account, provider or model;
+   `internal/session/handoff.go`). The session stops taking work and a
+   running turn is interrupted; the old agent writes `state/handover.md` and
+   the memory files (unless its account is limited); its process ends.
+   Galactus combines that file with its own record of the conversation into
+   the new session's read-only `ro/handover.md`. The new session starts in
+   the same working tree, held until it has the queue (same message IDs) and
+   the attached files; only then is the old one closed. A failure before
+   that puts the old session back to work. `galactus answer` and
+   `galactus jobs` also cover the sessions a session continues.
 7. **Close.** Processes stop and the working tree is removed, unless it has
    uncommitted changes or commits not on GitHub; then it is kept and the
    event says why. Closing again discards it.

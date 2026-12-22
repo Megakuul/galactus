@@ -42,7 +42,7 @@ in needs no token.
 | POST | `/sessions/{id}/messages` | `{"text": "..."}` -> `{}` |
 | POST | `/sessions/{id}/interrupt` | -> `{}` |
 | POST | `/sessions/{id}/close` | -> `{}` |
-| POST | `/sessions/{id}/handoff` | `{"account_id": "..."}` -> `Session` (the new one) |
+| POST | `/sessions/{id}/handoff` | `{"account_id", "model", "effort"}` -> `Session` (the new one). At least one is required. No `account_id`: the session's own account. No `model`: the current one within a provider, the default with another. 400 if nothing would change. Stops the running turn, has the agent write its context down, and moves the queued messages (same IDs) and attached files to the new session; answers when that is done (minutes), and goes on if the client disconnects. 409 while a handoff is under way or a terminal is attached |
 | POST | `/sessions/{id}/pr` | `{"title": "...", "body": "..."}` -> `PullRequest` |
 | GET | `/sessions/{id}/jobs` | -> `[Job]` |
 | GET (WebSocket) | `/sessions/{id}/terminal?cols=&rows=` | terminal, see below |

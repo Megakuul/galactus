@@ -565,7 +565,7 @@ func (ss *session) sessionJobs(ctx context.Context) ([]wire.JobInfo, error) {
 		out = append(out, info)
 	}
 	for _, j := range remote {
-		if j.SessionID != ss.s.ID {
+		if !ss.lineage[j.SessionID] {
 			continue
 		}
 		if i, ok := index[j.ID]; ok {
@@ -604,7 +604,7 @@ func (ss *session) handleJobs(w http.ResponseWriter, r *http.Request) {
 // as missing, not forbidden, so its existence does not leak.
 func (ss *session) ownJob(w http.ResponseWriter, r *http.Request, id string) (core.Job, bool) {
 	j, err := ss.srv.deps.Nodes.GetJob(r.Context(), id)
-	if err == nil && j.SessionID == ss.s.ID {
+	if err == nil && ss.lineage[j.SessionID] {
 		return j, true
 	}
 	if err != nil && !errors.Is(err, core.ErrNotFound) {

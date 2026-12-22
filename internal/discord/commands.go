@@ -2,6 +2,7 @@ package discord
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -71,8 +72,9 @@ func (b *Bot) commandDefs() []*dg.ApplicationCommand {
 	if b.deps.Accounts != nil {
 		cmds = append(cmds,
 			cmd("usage", "Model accounts with usage and limits"),
-			cmd("handoff", "Move this thread's session to another account or provider",
-				str("account", "Account", true, true),
+			cmd("handoff", "Continue this thread's session on another account, provider or model",
+				str("account", "Account (default: the session's own, to change only the model)", false, true),
+				str("model", "Model, as the agent's CLI names it (default: keep it)", false, false),
 				str("session", "Session (default: this thread's)", false, true)))
 	}
 	if b.deps.Deployments != nil {
@@ -625,8 +627,21 @@ func (b *Bot) cmdHandoff(i *dg.Interaction, o cmdOpts) {
 	ctx, cancel := b.ctx(callTimeout)
 	s, err := b.resolveSession(ctx, i, o.str("session"))
 	var acc core.Account
+	model := strings.TrimSpace(o.str("model"))
 	if err == nil && b.deps.Accounts != nil {
-		acc, err = b.deps.Accounts.Get(ctx, o.str("account"))
+		id := o.str("account")
+		if id == "" {
+			id = s.AccountID
+			if model == "" {
+				err = errors.New("name an account, a model, or both")
+			}
+		}
+		if err == nil {
+			acc, err = b.deps.Accounts.Get(ctx, id)
+		}
+	}
+	if err == nil && (len(model) > 100 || strings.HasPrefix(model, "-") || strings.ContainsAny(model, "\r\n")) {
+		err = errors.New("that is not a model name")
 	}
 	cancel()
 	if err != nil {
@@ -634,7 +649,7 @@ func (b *Bot) cmdHandoff(i *dg.Interaction, o cmdOpts) {
 		return
 	}
 	b.deferredFor(i, handoffTimeout, func(ctx context.Context) string {
-		ns, err := b.deps.Sessions.Handoff(ctx, s.ID, acc.ID)
+		ns, err := b.deps.Sessions.Handoff(ctx, s.ID, core.HandoffTarget{AccountID: acc.ID, Model: model})
 		if err != nil {
 			return "⚠️ Handoff failed: " + noAccountText(err)
 		}
@@ -642,7 +657,7 @@ func (b *Bot) cmdHandoff(i *dg.Interaction, o cmdOpts) {
 		if err != nil {
 			return fmt.Sprintf("Handed off to %s (%s) as session `%s`.", acc.Label, acc.Provider, shortID(ns.ID))
 		}
-		return fmt.Sprintf("Handed off to **%s** (%s). The new agent rebuilds its context from the project memory: <#%s>", acc.Label, acc.Provider, th)
+		return fmt.Sprintf("Handed off to **%s** (%s). The new session continues from the written handover, queued messages included: <#%s>", acc.Label, acc.Provider, th)
 	})
 }
 

@@ -717,20 +717,23 @@ func (s *Server) closeSession(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handoffSession(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		AccountID string `json:"account_id"`
-	}
+	var in core.HandoffTarget
 	if !readJSON(w, r, &in, false) {
 		return
 	}
-	if in.AccountID == "" {
-		httpError(w, http.StatusBadRequest, "account_id is required")
+	in.Model, in.Effort = strings.TrimSpace(in.Model), strings.TrimSpace(in.Effort)
+	if in.AccountID == "" && in.Model == "" && in.Effort == "" {
+		httpError(w, http.StatusBadRequest, "account_id, model or effort is required")
 		return
 	}
-	if !s.allow(w, r, access.Account, in.AccountID, access.Use) {
+	if !validOption(in.Model) || !validOption(in.Effort) {
+		httpError(w, http.StatusBadRequest, "model and effort must be short single-line texts")
 		return
 	}
-	sess, err := s.deps.Sessions.Handoff(r.Context(), r.PathValue("id"), in.AccountID)
+	if in.AccountID != "" && !s.allow(w, r, access.Account, in.AccountID, access.Use) {
+		return
+	}
+	sess, err := s.deps.Sessions.Handoff(r.Context(), r.PathValue("id"), in)
 	if err != nil {
 		s.writeErr(w, r, err)
 		return

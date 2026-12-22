@@ -624,14 +624,15 @@ func (f *fakeSessions) Events(_ context.Context, sid string, after int64, limit 
 	return out, nil
 }
 
-func (f *fakeSessions) Handoff(_ context.Context, sid, acc string) (core.Session, error) {
+func (f *fakeSessions) Handoff(_ context.Context, sid string, to core.HandoffTarget) (core.Session, error) {
+	acc := to.AccountID
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	old, ok := f.sessions[sid]
 	if !ok {
 		return core.Session{}, core.ErrNotFound
 	}
-	f.handoffs = append(f.handoffs, sid+">"+acc)
+	f.handoffs = append(f.handoffs, strings.TrimSuffix(sid+">"+acc+">"+to.Model, ">"))
 	s := core.Session{ID: fmt.Sprintf("sess%d", len(f.sessions)+1), ProjectID: old.ProjectID, Title: old.Title,
 		State: core.SessionRunning, Agent: core.AgentCodex, AccountID: acc, HandoffFrom: sid, CheckoutID: old.Checkout()}
 	f.sessions[s.ID] = s

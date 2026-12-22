@@ -279,3 +279,10 @@ Ordered. Each item is sized to be one session's work.
     switch for session auto-resume; pinning a project to an account and
     linking a local project to GitHub later; artifacts cleanup on session
     delete; the 147 lint findings in `.golangci.yml`'s report.
+
+Handoff and model switch (D46): stopping mid-turn, the written handover, the
+queue, attached files, a limited account and a failed handoff are tested with
+the stand-in CLI. Not tried: how good a handover a real model writes, and how
+a real Codex or Antigravity process takes the interrupt just before it.
+Messages sent to the old session in the instant it closes are refused, not
+forwarded.

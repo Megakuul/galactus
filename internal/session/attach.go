@@ -68,9 +68,12 @@ func (m *Manager) Attach(ctx context.Context, sessionID string, cols, rows int) 
 		return nil, err
 	}
 	r.mu.Lock()
-	if r.closed || r.attached {
-		closed := r.closed
+	if r.closed || r.attached || r.moving {
+		closed, moving := r.closed, r.moving
 		r.mu.Unlock()
+		if moving {
+			return nil, fmt.Errorf("session %s is being handed off: %w", sessionID, core.ErrConflict)
+		}
 		if closed {
 			return nil, fmt.Errorf("session %s is closed: %w", sessionID, core.ErrConflict)
 		}

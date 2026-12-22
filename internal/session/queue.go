@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,7 +19,13 @@ type QueuedMessage struct {
 }
 
 func (r *run) saveQueueLocked() {
-	b, _ := json.Marshal(r.queue)
+	keep := make([]message, 0, len(r.queue))
+	for _, q := range r.queue {
+		if !q.handoff {
+			keep = append(keep, q)
+		}
+	}
+	b, _ := json.Marshal(keep)
 	if err := r.m.deps.Store.KVPut(context.Background(), kvNamespace, "queue/"+r.id, b); err != nil {
 		r.m.log.Error("session: cannot store the message queue", "session", r.id, "err", err)
 	}
@@ -55,7 +62,7 @@ func (r *run) enqueue(msg message, front bool) (string, error) {
 		r.mu.Unlock()
 		return "", fmt.Errorf("session %s is closed: %w", r.id, core.ErrConflict)
 	}
-	if len(r.queue) >= maxQueue {
+	if len(r.queue) >= maxQueue && !msg.handoff {
 		r.mu.Unlock()
 		return "", fmt.Errorf("session %s already has %d messages waiting: %w", r.id, maxQueue, core.ErrConflict)
 	}
@@ -69,7 +76,7 @@ func (r *run) enqueue(msg message, front bool) (string, error) {
 	}
 	r.saveQueueLocked()
 	n := len(r.queue)
-	busy := r.turn != nil || r.attached || n > 1
+	busy := r.turn != nil || r.attached || r.moving || n > 1
 	r.mu.Unlock()
 	if busy && !msg.Auto {
 		detail := "message queued; it is delivered when the current turn ends"
@@ -99,11 +106,17 @@ func (r *run) enqueue(msg message, front bool) (string, error) {
 func (r *run) next() (message, *turn, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.closed || r.attached || r.hold || len(r.queue) == 0 {
+	if r.closed || r.attached || len(r.queue) == 0 || (r.hold && !r.moving) {
 		return message{}, nil, false
 	}
-	msg := r.queue[0]
-	r.queue = append([]message(nil), r.queue[1:]...)
+	i := 0
+	if r.moving {
+		if i = slices.IndexFunc(r.queue, func(q message) bool { return q.handoff }); i < 0 {
+			return message{}, nil, false
+		}
+	}
+	msg := r.queue[i]
+	r.queue = append(append([]message(nil), r.queue[:i]...), r.queue[i+1:]...)
 	r.saveQueueLocked()
 	t := &turn{interrupt: make(chan struct{}), ended: make(chan struct{})}
 	r.turn = t
@@ -189,9 +202,9 @@ func (m *Manager) SendNow(ctx context.Context, sessionID, text string) error {
 		return err
 	}
 	r.mu.Lock()
-	t, attached := r.turn, r.attached
+	t, busy := r.turn, r.attached || r.moving
 	r.mu.Unlock()
-	if t != nil && !attached {
+	if t != nil && !busy {
 		// Not waited for: the caller wants the message on its way, and the
 		// loop picks it up as soon as the turn has stopped.
 		t.stop()

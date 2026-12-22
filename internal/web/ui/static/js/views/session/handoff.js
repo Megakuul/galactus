@@ -1,11 +1,11 @@
-// Moving a session to another subscription or agent (requirement R2.4/R2.5):
+// Moving a session to another model, subscription or agent (R2.4, R2.5):
 // says what will happen before it happens, and lands in the new session.
 
 import { h, icon } from '../../core/dom.js';
 import * as api from '../../core/api.js';
 import * as data from '../../core/data.js';
 import { agentLabel, isZeroTime } from '../../lib/format.js';
-import { sheet, busy, toast, avatar, pill, countdown, note, empty, button } from '../../ui/kit.js';
+import { sheet, busy, toast, avatar, pill, countdown, note, empty, button, field, select } from '../../ui/kit.js';
 
 /** Whether an account can take work now, and why not. */
 export function accountState(a, now = Date.now()) {
@@ -47,39 +47,97 @@ export function accountPicker(accounts, { value = '', auto, onchange }) {
   return el;
 }
 
+/**
+ * Continues a session on another model, account or agent. The session's own
+ * account is offered too, for changing only the model.
+ */
 export function openHandoff(session, ctx) {
   data.need('accounts').catch(() => {});
-  return sheet({ title: 'Hand off this session', size: 'wide' }, (close) => {
-    const others = data.accounts.value.filter((a) => a.id !== session.account_id);
-    if (!others.length) {
-      return { body: empty('accounts', 'No other account', 'A hand-off moves the work to another subscription. Add one first.', button('Accounts', { href: '/accounts', kind: 'primary' }), { compact: true }) };
+  return sheet({ title: 'Switch model or account', size: 'wide' }, (close) => {
+    const accounts = data.accounts.value;
+    if (!accounts.length) {
+      return { body: empty('accounts', 'No account', 'The work can only move to a registered subscription.', button('Accounts', { href: '/accounts', kind: 'primary' }), { compact: true }) };
     }
-    let chosen = (others.find((a) => accountState(a).usable) || others[0]).id;
+    const own = accounts.find((a) => a.id === session.account_id);
+    const others = accounts.filter((a) => a !== own);
+    const free = (a) => a && accountState(a).usable;
+    // Staying is the default while the account can work; at its limit the
+    // point of coming here is to leave it.
+    let chosen = (free(own) ? own : others.find(free) || own || others[0]).id;
+    let model = '';
+    let effort = '';
     const err = h('div');
-    const ok = h('button', { class: 'btn btn-primary', type: 'button' }, icon('handoff'), 'Hand off');
     const warn = h('div');
-    const paint = () => {
-      const a = data.accounts.get(chosen);
+    const modelHost = h('div', { class: 'handoff-model' });
+    const ok = h('button', { class: 'btn btn-primary', type: 'button' }, icon('handoff'), 'Switch');
+
+    const target = () => data.accounts.get(chosen);
+    const sameAgent = () => target()?.provider === session.agent;
+    const unchanged = () => chosen === session.account_id && model === (session.model || '') && effort === (session.effort || '');
+
+    const paintState = () => {
+      const a = target();
       const st = a ? accountState(a) : null;
+      ok.disabled = !a || unchanged();
+      ok.title = unchanged() ? 'Pick another model, effort or account first' : '';
       warn.replaceChildren(...(a && !st.usable ? [note(`${a.label} cannot take work right now (${st.label.toLowerCase()}). The new session would wait.`, { tone: 'warning', icon: 'alert' })] : []));
     };
+    const paintModel = () => {
+      const a = target();
+      if (!a) return;
+      const cat = data.modelCatalog(a.provider, a.id);
+      // The CLI's own default is named by what it stands for, so that it can
+      // be told from "keep the model".
+      const opts = [];
+      for (const m of cat) {
+        const value = (m.default && m.resolved) || m.id;
+        if (m.default && m.resolved && cat.some((x) => !x.default && (x.id === m.resolved || x.resolved === m.resolved))) continue;
+        if (!opts.some((o) => o.value === value)) opts.push({ value, label: m.name && m.name !== value ? `${m.name} (${value})` : value });
+      }
+      if (model && !opts.some((o) => o.value === model)) opts.unshift({ value: model, label: model });
+      // An empty model would mean "keep it" to the server on the same agent.
+      if (!sameAgent() || !session.model) opts.unshift({ value: '', label: sameAgent() ? 'As now (default)' : 'Default' });
+      const picked = cat.find((m) => m.default && m.resolved === model);
+      const efforts = data.modelEfforts(a.provider, picked ? picked.id : model, a.id);
+      if (effort && !efforts.includes(effort)) effort = '';
+      const modelSel = select(opts, model);
+      modelSel.addEventListener('change', () => { model = modelSel.value; paintModel(); paintState(); });
+      const parts = [field('Model', modelSel, cat.length ? null : 'The models of this account have not been read from its CLI yet. Open Accounts and choose Check now.')];
+      if (efforts.length) {
+        const keeps = sameAgent() && model === (session.model || '') && session.effort;
+        const effortSel = select([...(keeps ? [] : [{ value: '', label: 'Default' }]), ...efforts], effort);
+        effortSel.addEventListener('change', () => { effort = effortSel.value; paintState(); });
+        parts.push(field('Effort', effortSel));
+      }
+      modelHost.replaceChildren(...parts);
+    };
+    const choose = (id) => {
+      chosen = id;
+      // Model names mean nothing to another agent.
+      model = sameAgent() ? session.model || '' : '';
+      effort = sameAgent() ? session.effort || '' : '';
+      paintModel();
+      paintState();
+    };
+
     ok.addEventListener('click', () => busy(ok, async () => {
-      const next = await api.sessions.handoff(session.id, chosen);
+      const next = await api.sessions.handoff(session.id, { account_id: chosen, model, effort });
       data.sessions.upsert(next);
       close();
-      toast({ title: 'Handed off', body: `Continues as “${data.sessionTitle(next)}” on ${agentLabel(next.agent)}.` }, { tone: 'ok' });
+      toast({ title: 'Switched', body: `“${data.sessionTitle(next)}” continues on ${next.model ? data.modelName(next.agent, next.model) : agentLabel(next.agent)}.` }, { tone: 'ok' });
       ctx.navigate(`/sessions/${next.id}`);
     }, err));
-    const picker = accountPicker(others, { value: chosen, onchange: (id) => { chosen = id; paint(); } });
-    paint();
+    const picker = accountPicker(own ? [own, ...others] : others, { value: chosen, onchange: choose });
+    choose(chosen);
+    const queued = session.queued_messages || 0;
     return {
       body: [
         h('ol', { class: 'steps' },
-          h('li', null, h('b', null, 'Memory is brought up to date.'), ' The current agent is asked to write what it knows into the project memory (IDEA, REQUIREMENTS, STATUS, DECISIONS).'),
-          h('li', null, h('b', null, 'This session is closed.'), ' Its conversation stays readable.'),
-          h('li', null, h('b', null, 'A new session starts on the account you pick,'), ' on the same branch and working tree. It rebuilds its context from the memory files and the repository, not from this transcript, and you are taken there.')),
+          h('li', null, h('b', null, 'The agent stops and writes its context to disk.'), ' A running turn is interrupted. The agent writes a handover and updates the project memory; at a usage limit Galactus\'s own record of the conversation takes its place.'),
+          h('li', null, h('b', null, 'A new session takes over,'), ' on the same branch and working tree, with ', queued ? h('b', null, queued === 1 ? 'the queued message' : `all ${queued} queued messages`) : 'everything still queued', ' and the attached files. This one is closed and stays readable.'),
+          h('li', null, h('b', null, 'It continues where this one stopped,'), ' then works through the queue. This can take a few minutes; it goes on if you close this window.')),
         h('div', { class: 'label pick-label' }, 'Continue on'),
-        picker, warn, err,
+        picker, modelHost, warn, err,
       ],
       foot: [h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => close() }, 'Cancel'), ok],
     };

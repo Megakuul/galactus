@@ -185,8 +185,8 @@ func (f *fakeSessions) Events(_ context.Context, id string, after int64, limit i
 	return []core.Event{{SessionID: id, Seq: after + 1, Kind: core.EventUser, Data: []byte(`{"text":"hi"}`)}},
 		f.rec.call("Sessions.Events %s %d %d", id, after, limit)
 }
-func (f *fakeSessions) Handoff(_ context.Context, id, to string) (core.Session, error) {
-	return core.Session{ID: "s-handoff", HandoffFrom: id, AccountID: to}, f.rec.call("Sessions.Handoff %s %s", id, to)
+func (f *fakeSessions) Handoff(_ context.Context, id string, to core.HandoffTarget) (core.Session, error) {
+	return core.Session{ID: "s-handoff", HandoffFrom: id, AccountID: to.AccountID}, f.rec.call("%s", strings.TrimRight(fmt.Sprintf("Sessions.Handoff %s %s %s %s", id, to.AccountID, to.Model, to.Effort), " "))
 }
 func (f *fakeSessions) newTerm() *fakeTerm {
 	t := newFakeTerm()

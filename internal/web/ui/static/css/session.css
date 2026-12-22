@@ -345,6 +345,8 @@ dialog .panel-block { padding-inline: 0; }
 .outline-row { padding-inline: 4px; border-radius: var(--r-md); }
 .pick { display: flex; flex-direction: column; gap: 6px; }
 .pick-label { margin: var(--s-4) 0 var(--s-2); }
+.handoff-model { display: flex; flex-wrap: wrap; gap: var(--s-3); margin-top: var(--s-4); }
+.handoff-model > .field { flex: 1 1 220px; min-width: 0; margin: 0; }
 .pick-item { display: flex; align-items: center; gap: var(--s-3); min-height: 54px; padding: 8px 12px; border: 1px solid var(--line-2); border-radius: var(--r-md); background: var(--surface-2); text-align: left; min-width: 0; }
 .pick-item:disabled { opacity: .5; cursor: not-allowed; }
 .pick-item[aria-checked='true'], .agent-opt[aria-pressed='true'] { border-color: var(--accent); background: var(--accent-soft); }

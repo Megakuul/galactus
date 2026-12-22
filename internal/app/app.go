@@ -203,6 +203,7 @@ func (a *App) build() error {
 		Previews:    a.Previews,
 		Accounts:    a.Accounts,
 		Access:      a.Access,
+		Session:     a.Store.GetSession,
 		// Unix socket paths are limited to about 100 bytes, so the sockets
 		// live directly under the data dir.
 		SocketDir:     filepath.Join(cfg.DataDir, "sock"),

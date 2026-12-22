@@ -131,24 +131,33 @@ CLI reports nothing stays "unknown" until it hits a limit.
 it; sessions already on it continue. **Remove** deletes the login; it is
 refused while any session that is not closed uses the account.
 
-**Handoff** moves a session to another account, of the same or another
-provider: in the session, **Hand off** (also offered on the "usage limit"
-notice), or `/handoff` on Discord. What happens and what it costs:
+**Switching model or account (handoff)** continues a session on another
+model, another account, or another provider: in the session, **Switch model
+or account** (**Hand off** on the "usage limit" notice), or `/handoff` on
+Discord with an account, a model or both. What happens and what it costs:
 
-1. The current agent is asked to bring the memory files up to date and
-   commit (one more turn on the old account, at most 15 minutes). This is
-   skipped when the old account is limited, and the new agent is told that
-   the files may be behind.
-2. A new session starts on the target account in the **same working tree
-   and branch**. The old session is closed.
-3. The new agent does **not** see the old conversation. Its first turn
-   reads the memory files and the repository and reports what it
-   understood and what is unclear: that reply is your sign that it is
-   ready. Reading the project costs usage on the new account.
-4. Model and effort carry over only within the same provider.
+1. The running turn is interrupted. Queued messages stay queued; what you
+   send meanwhile joins them.
+2. The current agent stops its sub-agents, writes a handover (what you
+   asked, what is done, where it was interrupted, the next step), brings the
+   memory files up to date and commits: one more turn on the old account, at
+   most 15 minutes. This is skipped when the old account is limited.
+3. Galactus adds its own record to the handover: your messages, the agent's
+   last replies, unanswered questions. So there is one even when the old
+   agent could not write anything.
+4. A new session starts in the **same working tree and branch** and takes
+   over the queue and the attached files. The old session is closed.
+5. The new agent does **not** see the old conversation. It reads the
+   handover, the memory files and the repository, says how it understands
+   the work, and **continues it right away** if the old agent was
+   interrupted. If nothing was in progress it stops after the summary. Then
+   the queued messages follow in order. Reading costs usage on the new
+   account.
+6. Model and effort carry over only within the same provider.
 
-A session with a terminal attached cannot be handed off; close the terminal
-first.
+It goes on if you close the browser. If it fails before the new session has
+taken over, the old one continues its work and its queue. A session with a
+terminal attached cannot be handed off; close the terminal first.
 
 ## 3. Projects and their memory
 

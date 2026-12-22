@@ -149,7 +149,7 @@ visible to you.
 |---|---|
 | `/idea text [project]` | Write an idea down. |
 | `/new project prompt [agent]` | Start a session (agents: claude, codex, gemini, antigravity). If no account has usage left, says when one frees up and pings you then. |
-| `/handoff account` | In a session thread: move the session to another account or provider. |
+| `/handoff [account] [model]` | In a session thread: continue the session on another account, provider or model, with its queue. |
 | `/usage` | Accounts with window and weekly usage, resets and limits. |
 | `/digest [hours]` | Per project, what happened since you last used the bot: turns completed, questions asked and answered, pull requests, deployments. |
 | `/quiet [from to timezone]` | Quiet hours, e.g. `/quiet from:22:00 to:07:00 timezone:Europe/Zurich`. No mentions then (messages are still posted); afterwards one message mentions you with the questions still open and a digest of the night. `/quiet from:off` turns it off; no options shows the setting. |

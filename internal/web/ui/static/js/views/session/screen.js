@@ -363,7 +363,7 @@ export function mountSession(root, id, ctx, opts = {}) {
       pr ? { icon: 'pr', label: `Pull request #${pr.pr.number}`, hint: pr.pr.title, href: pr.pr.url, external: true } : closed ? null : shipAction,
       closed ? null : { icon: 'refresh', label: 'Sync with the default branch', hint: 'Fetch it and ask the agent to merge', run: sync },
       closed ? null : { icon: 'rocket', label: 'Deploy to a target', hint: 'NixOS rebuild of this branch', run: deployTo },
-      closed ? null : { icon: 'handoff', label: 'Hand off', hint: 'Continue on another account or agent', run: handoff },
+      closed ? null : { icon: 'handoff', label: 'Switch model or account', hint: 'Continue with the queue and a written handover', run: handoff },
       closed ? null : { icon: 'terminal', label: 'Open terminal', hint: 'The agent CLI itself, attached', run: () => ctx.navigate(`/sessions/${id}/terminal`) },
       { icon: 'file-diff', label: 'Files changed', hint: 'What this session edited', run: () => import('./panel.js').then((m) => m.openDiff(model, '')) },
       'sep',

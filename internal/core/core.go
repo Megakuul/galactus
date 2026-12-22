@@ -407,6 +407,18 @@ type StartSession struct {
 	Effort string `json:"effort"`
 }
 
+// HandoffTarget is where a session's work continues.
+type HandoffTarget struct {
+	// AccountID; empty means the account the session is on, which is only
+	// useful with another Model or Effort.
+	AccountID string `json:"account_id"`
+	// Model and Effort of the new session. An empty Model keeps the current
+	// one within a provider and means the default with another provider. An
+	// empty Effort keeps the current one only if the model is kept too.
+	Model  string `json:"model"`
+	Effort string `json:"effort"`
+}
+
 // Terminal is an interactive PTY attached to a process.
 type Terminal interface {
 	io.ReadWriteCloser
@@ -430,10 +442,11 @@ type Sessions interface {
 	Attach(ctx context.Context, sessionID string, cols, rows int) (Terminal, error)
 	// Login opens the CLI's interactive login for an account.
 	Login(ctx context.Context, accountID string, cols, rows int) (Terminal, error)
-	// Handoff moves the session's work to another account or provider: it
-	// asks the current agent to update the memory files, then starts a new
-	// session there that rebuilds context from them (requirement R2.5).
-	Handoff(ctx context.Context, sessionID, toAccountID string) (Session, error)
+	// Handoff moves the session's work to another account, provider or
+	// model: the running turn is stopped, the current agent writes its
+	// context to disk, and a new session continues from there with the
+	// messages that were still queued (requirement R2.5).
+	Handoff(ctx context.Context, sessionID string, to HandoffTarget) (Session, error)
 	// Shutdown stops every agent process. galactusd calls it on exit.
 	Shutdown(ctx context.Context) error
 }

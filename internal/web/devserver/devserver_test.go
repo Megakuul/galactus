@@ -1326,6 +1326,14 @@ func TestSessionLifecycle(t *testing.T) {
 		t.Errorf("the codex session did not reply in codex shapes")
 	}
 	h.want(409, "POST", "/sessions/"+ss.ID+"/messages", obj{"text": "hello?"}, nil)
+	// Only another model, on the same account.
+	h.want(400, "POST", "/sessions/"+next.ID+"/handoff", obj{"account_id": "acc-codex"}, nil)
+	prev := next
+	h.want(200, "POST", "/sessions/"+prev.ID+"/handoff", obj{"model": "other-model"}, &next)
+	if next.HandoffFrom != prev.ID || next.AccountID != "acc-codex" || next.Model != "other-model" {
+		t.Errorf("model switch: %+v", next)
+	}
+	h.waitFor("the first turn on the other model", func() bool { return h.session(next.ID).State == core.SessionIdle })
 	h.want(200, "DELETE", "/sessions/"+ss.ID, nil, nil)
 	h.want(404, "GET", "/sessions/"+ss.ID, nil, nil)
 

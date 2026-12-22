@@ -75,6 +75,11 @@ type Deps struct {
 	// Zero: 10 GiB.
 	ArtifactMaxTotal int64
 
+	// Session looks a session up, to follow a handoff back: a successor may
+	// read the questions and jobs of the sessions it continues. Nil: it sees
+	// only its own.
+	Session func(ctx context.Context, id string) (core.Session, error)
+
 	// Sync backs `galactus sync`: it makes the project's fresh default
 	// branch available in a checkout (sessionID is Session.Checkout()). The
 	// wiring in cmd/galactusd fills it with an adapter over
@@ -275,6 +280,7 @@ func (s *Server) Open(ctx context.Context, sess core.Session, dir string) (strin
 	// listener close would otherwise unlink the socket of a reopened session.
 	ln.(*net.UnixListener).SetUnlinkOnClose(false)
 	ss := newSession(s, sess, dir, path)
+	ss.lineage = s.lineage(ctx, sess)
 	ss.ln = ln
 	s.sessions[sess.ID] = ss
 	go func() {
@@ -283,6 +289,21 @@ func (s *Server) Open(ctx context.Context, sess core.Session, dir string) (strin
 		}
 	}()
 	return path, sync.OnceValue(ss.close), nil
+}
+
+// lineage returns the IDs of the sessions sess continues through handoffs,
+// and its own. The chain is fixed when a session is created.
+func (s *Server) lineage(ctx context.Context, sess core.Session) map[string]bool {
+	ids := map[string]bool{sess.ID: true}
+	for s.deps.Session != nil && sess.HandoffFrom != "" && !ids[sess.HandoffFrom] {
+		prev, err := s.deps.Session(ctx, sess.HandoffFrom)
+		if err != nil || prev.ProjectID != sess.ProjectID {
+			break // deleted since
+		}
+		ids[prev.ID] = true
+		sess = prev
+	}
+	return ids
 }
 
 func socketPath(dir, sessionID string) (string, error) {
@@ -322,6 +343,9 @@ type session struct {
 	// derive from it.
 	ctx    context.Context
 	cancel context.CancelFunc
+
+	// lineage: this session and those it continues after handoffs.
+	lineage map[string]bool
 
 	// busy counts requests during which the agent waits on galactus.
 	busy atomic.Int32

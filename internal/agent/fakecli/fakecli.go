@@ -39,7 +39,8 @@
 // stream_event lines before it sends them whole.
 //
 // A prompt mentioning docs/STATUS.md (the memory reminder, a handoff
-// request) makes the fake update that file, unless the account's config
+// request) makes the fake update that file, and a handoff request makes it
+// write the handover file it names, unless the account's config
 // directory contains a file named fake-ignore-memory. With a file named
 // fake-run-hooks there, the fake Claude and the fake Antigravity run the
 // configured Stop hook the way the real CLIs do.
@@ -357,11 +358,18 @@ func (f *fake) turn(s sink, prompt string, wait func()) outcome {
 		os.WriteFile("docs/STATUS.md", []byte(fmt.Sprintf("# Status\n\nupdated by the fake %s in turn %d at %s\n", f.kind, n, time.Now().Format(time.RFC3339Nano))), 0o644)
 		s.tool("write_file", obj{"path": "docs/STATUS.md"}, "wrote docs/STATUS.md")
 	}
+	if m := handoverPath.FindStringSubmatch(prompt); m != nil && !f.marker("fake-ignore-memory") {
+		os.WriteFile(m[1], []byte(fmt.Sprintf("handover by the fake %s in turn %d\n", f.kind, n)), 0o644)
+		s.tool("write_file", obj{"path": m[1]}, "wrote the handover")
+	}
 	if !said {
 		s.text(fmt.Sprintf("ack %d: %s", n, head(prompt, 60)))
 	}
 	return done
 }
+
+// handoverPath finds where a handoff request wants the handover written.
+var handoverPath = regexp.MustCompile(`(?m)^Handover file: (\S+)$`)
 
 func head(s string, n int) string {
 	s = strings.Join(strings.Fields(s), " ")

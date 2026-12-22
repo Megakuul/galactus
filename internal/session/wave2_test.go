@@ -640,7 +640,7 @@ func TestCheckoutLifecycle(t *testing.T) {
 	// Handoff: the tree belongs to the successor while it is open.
 	first := h.start(core.StartSession{Prompt: "say:hi"})
 	h.waitState(first.ID, core.SessionIdle)
-	second, err := h.m.Handoff(ctx, first.ID, "codex-a")
+	second, err := h.m.Handoff(ctx, first.ID, core.HandoffTarget{AccountID: "codex-a"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -705,14 +705,14 @@ func TestModelAndEffort(t *testing.T) {
 		t.Errorf("flags without a selection: %v", argv)
 	}
 	// A handoff keeps the model on the same provider only.
-	same, err := h.m.Handoff(ctx, s.ID, "claude-a")
+	same, err := h.m.Handoff(ctx, s.ID, core.HandoffTarget{AccountID: "claude-a"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	h.waitState(same.ID, core.SessionIdle)
 	first := h.start(core.StartSession{AccountID: "claude-b", Prompt: "say:x", Model: "opus"})
 	h.waitState(first.ID, core.SessionIdle)
-	other, err := h.m.Handoff(ctx, first.ID, "codex-a")
+	other, err := h.m.Handoff(ctx, first.ID, core.HandoffTarget{AccountID: "codex-a"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -780,7 +780,7 @@ func TestContractErrors(t *testing.T) {
 			_, err := h.m.Start(ctx, core.StartSession{ProjectID: "p1", Agent: "cursor"})
 			return err
 		}(),
-		"handoff to itself": func() error { _, err := h.m.Handoff(ctx, s.ID, "claude-a"); return err }(),
+		"handoff to itself": func() error { _, err := h.m.Handoff(ctx, s.ID, core.HandoffTarget{AccountID: "claude-a"}); return err }(),
 	} {
 		if !errors.Is(err, core.ErrInvalid) {
 			t.Errorf("%s: %v does not wrap core.ErrInvalid", what, err)

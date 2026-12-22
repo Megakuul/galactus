@@ -185,15 +185,16 @@ func (s *server) sessionRoutes(api apiFunc, raw rawFunc) {
 		return empty{}, nil
 	})
 	api("POST /sessions/{id}/handoff", func(r *http.Request) (any, error) {
-		var in struct {
-			AccountID string `json:"account_id"`
-		}
+		var in core.HandoffTarget
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
 		ss, err := s.session(r)
 		if err != nil {
 			return nil, err
+		}
+		if in.AccountID == "" {
+			in.AccountID = ss.AccountID
 		}
 		a := s.accounts[in.AccountID]
 		if a != nil {
@@ -208,26 +209,38 @@ func (s *server) sessionRoutes(api apiFunc, raw rawFunc) {
 			return nil, conflict("the session is closed")
 		case a.Disabled:
 			return nil, conflict("account %q is disabled", a.Label)
-		case a.ID == ss.AccountID:
-			return nil, invalid("the session already runs on %q", a.Label)
+		}
+		if a.Provider == ss.Agent && (in.Model == "" || in.Model == ss.Model) {
+			in.Model = ss.Model
+			if in.Effort == "" {
+				in.Effort = ss.Effort
+			}
+		}
+		if a.ID == ss.AccountID && in.Model == ss.Model && in.Effort == ss.Effort {
+			return nil, invalid("the session already runs on %q with this model and effort", a.Label)
 		}
 		if a.Usage.LimitedUntil.After(time.Now()) {
 			return nil, &core.NoAccountError{Provider: a.Provider, Until: a.Usage.LimitedUntil}
 		}
 		s.stopRunner(ss.ID)
-		s.appendEvent(ss.ID, core.EventUser, obj{"synthetic": true, "text": "This session is being handed off to another account. Update docs/STATUS.md and docs/DECISIONS.md so that a new session can continue from them alone, then stop."})
+		s.appendEvent(ss.ID, core.EventUser, obj{"synthetic": true, "text": "This session is being handed over to another agent session. Write a handover, update docs/STATUS.md and docs/DECISIONS.md so that a new session can continue from them alone, then stop."})
 		s.appendEvent(ss.ID, core.EventAssistant, obj{"text": "The memory files are up to date for the handoff:\n\n- `docs/STATUS.md`: what is done, what is in progress, the next step\n- `docs/DECISIONS.md`: the decisions of this session and their reasons\n\nThe work continues in a new session on **" + a.Label + "**, on the same branch."})
+		queue := s.queue[ss.ID]
 		s.closeSession(ss, "handed off to "+a.Label)
 
 		now := time.Now().UTC()
 		next := &core.Session{ID: core.NewID(), ProjectID: ss.ProjectID, AccountID: a.ID, Agent: a.Provider, Title: ss.Title,
 			State: core.SessionIdle, Branch: ss.Branch, AgentRef: fakeRef(s.rng), HandoffFrom: ss.ID, CheckoutID: ss.Checkout(),
-			CreatedAt: now, UpdatedAt: now}
+			Model: in.Model, Effort: in.Effort, QueuedMessages: len(queue), CreatedAt: now, UpdatedAt: now}
 		s.sess[next.ID] = next
 		a.Usage.ActiveSessions++
 		s.publish(core.TopicAccount, a)
 		s.publish(core.TopicSessionState, next)
 		s.note(next.ID, fmt.Sprintf("continues session %s (%s) after a handoff, on the same branch and working tree. ", ss.ID, ss.Agent), obj{"handoff_from": ss.ID})
+		for _, q := range queue {
+			s.note(next.ID, "message taken over from the previous session's queue", obj{"queued": q})
+		}
+		s.queue[next.ID] = queue
 		prompt := "You continue the work of an earlier session on this branch. Read docs/IDEA.md, docs/REQUIREMENTS.md, docs/STATUS.md and docs/DECISIONS.md, then say what you understand and what you will do next."
 		s.appendEvent(next.ID, core.EventUser, obj{"text": prompt})
 		s.setState(next.ID, core.SessionRunning, "")

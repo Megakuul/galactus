@@ -54,9 +54,11 @@ never run on those systems. `docs/STATUS.md` lists what was verified and how.
   with `/handoff` on Discord). Galactus never switches by itself (D31).
 - R2.5 That move is guided: the new agent rebuilds its context from the project
   memory (R3) and the repository, and the user sees when it is ready.
-  **Met.** The old agent updates the memory files first (skipped when its
-  account is limited), the new session's first turn reports its
-  understanding. There is no separate confirm step.
+  **Met.** The old agent is stopped and writes a handover and the memory
+  files first; when its account is limited, Galactus's own record of the
+  conversation stands in. The new session takes over the whole queue, reports
+  its understanding and continues interrupted work without a separate confirm
+  step (D46). The same move changes only the model.
 - R2.6 (added) Ideas are worked on automatically after a while when an account
   has allowance to spare, so that limits are used and not lost. **Met** in
   code and end to end with the stand-in CLI (D44); not yet observed with a

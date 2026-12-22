@@ -59,6 +59,9 @@ security review) are in the backlog of `docs/STATUS.md`.
 
 Also asked for the same day:
 
+- [x] ensure that if I switch modell / handoff that the whole queue is preserved AND also that this first shuts down the system compresses the context to disk and continues from there so that it really works well and is not just a lousy thing
+  **Audit:** done (`internal/session/handoff.go`, D46), tested with the stand-in
+  CLI. No handoff between real models has been tried.
 - [ ] Change the repository of an existing project from the console (behind the
   passkey confirmation).
   **Audit:** no route and no field; the repository is fixed at creation.

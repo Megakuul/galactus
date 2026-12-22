@@ -106,7 +106,7 @@ func (ss *session) openQuestions(ctx context.Context) ([]core.Question, error) {
 	}
 	out := []core.Question{}
 	for _, q := range all {
-		if q.SessionID == ss.s.ID && !q.Answered {
+		if ss.lineage[q.SessionID] && !q.Answered {
 			out = append(out, q)
 		}
 	}
@@ -119,7 +119,7 @@ func (ss *session) openQuestions(ctx context.Context) ([]core.Question, error) {
 func (ss *session) handleQuestion(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	q, err := ss.srv.deps.Inbox.Get(r.Context(), id)
-	if err != nil || q.SessionID != ss.s.ID {
+	if err != nil || !ss.lineage[q.SessionID] {
 		// Another session's question is reported as missing, not forbidden,
 		// so its existence does not leak.
 		writeErr(w, http.StatusNotFound, wire.CodeNotFound, "no question "+id+" from this session (see galactus questions)")

@@ -67,10 +67,10 @@ func TestSessionsAreScopedToTheirUser(t *testing.T) {
 
 	// The installation hands the session over (no user in the context):
 	// the successor is still bob's, and stays on bob's accounts.
-	if _, err := h.m.Handoff(ctx, s.ID, "gemini-a"); !errors.Is(err, core.ErrForbidden) {
+	if _, err := h.m.Handoff(ctx, s.ID, core.HandoffTarget{AccountID: "gemini-a"}); !errors.Is(err, core.ErrForbidden) {
 		t.Fatalf("handoff to an account the session's user may not use: %v", err)
 	}
-	ns, err := h.m.Handoff(ctx, s.ID, "codex-a")
+	ns, err := h.m.Handoff(ctx, s.ID, core.HandoffTarget{AccountID: "codex-a"})
 	if err != nil {
 		t.Fatal(err)
 	}

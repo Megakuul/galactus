@@ -534,6 +534,40 @@ func TestNoCapacityExplains(t *testing.T) {
 	}
 }
 
+// After a handoff the successor can read the answers to the questions its
+// predecessors asked, and nobody else can.
+func TestQuestionsFollowHandoff(t *testing.T) {
+	f := newFixture(t, workstation())
+	known := map[string]core.Session{"s1": {ID: "s1", ProjectID: "p1"}, "s2": {ID: "s2", ProjectID: "p1", HandoffFrom: "s1"}}
+	deps := f.deps()
+	deps.Session = func(_ context.Context, id string) (core.Session, error) {
+		if s, ok := known[id]; ok {
+			return s, nil
+		}
+		return core.Session{}, core.ErrNotFound
+	}
+	f.srv.Close()
+	f.srv = agentapi.New(deps)
+	path1, _ := f.openSession(t, core.Session{ID: "s1", ProjectID: "p1", Agent: core.AgentClaude})
+	path3, _ := f.openSession(t, core.Session{ID: "s3", ProjectID: "p1", Agent: core.AgentCodex, HandoffFrom: "s2"})
+	pathX, _ := f.openSession(t, core.Session{ID: "sx", ProjectID: "p1", Agent: core.AgentCodex, HandoffFrom: "deleted"})
+	var q core.Question
+	cl{path1}.do(t, "POST", wire.PathQuestions, wire.AskRequest{Text: "Which?"}, &q)
+	var open []core.Question
+	cl{path3}.do(t, "GET", wire.PathQuestions, nil, &open)
+	if len(open) != 1 || open[0].ID != q.ID {
+		t.Errorf("the successor's open questions: %+v", open)
+	}
+	f.inbox.Answer(context.Background(), q.ID, "That one")
+	var got core.Question
+	if code := (cl{path3}).do(t, "GET", "/v1/questions/"+q.ID, nil, &got); code != 200 || got.Answer != "That one" {
+		t.Errorf("the successor reads the answer: %d %+v", code, got)
+	}
+	if code := (cl{pathX}).do(t, "GET", "/v1/questions/"+q.ID, nil, nil); code != 404 {
+		t.Errorf("another session reads the answer: %d", code)
+	}
+}
+
 func TestQuestionsAndScoping(t *testing.T) {
 	f := newFixture(t, workstation())
 	pathA, _ := f.open(t, "sA", "p1")

@@ -453,19 +453,19 @@ func TestHandoff(t *testing.T) {
 	old := h.start(core.StartSession{Title: "Build the thing", Prompt: "say:started"})
 	h.waitState(old.ID, core.SessionIdle)
 
-	if _, err := h.m.Handoff(ctx, old.ID, "claude-a"); err == nil {
+	if _, err := h.m.Handoff(ctx, old.ID, core.HandoffTarget{AccountID: "claude-a"}); err == nil {
 		t.Error("a handoff to the same account must be refused")
 	}
-	if _, err := h.m.Handoff(ctx, old.ID, "nope"); !errors.Is(err, core.ErrNotFound) {
+	if _, err := h.m.Handoff(ctx, old.ID, core.HandoffTarget{AccountID: "nope"}); !errors.Is(err, core.ErrNotFound) {
 		t.Errorf("unknown account: %v", err)
 	}
 
-	ns, err := h.m.Handoff(ctx, old.ID, "codex-a")
+	ns, err := h.m.Handoff(ctx, old.ID, core.HandoffTarget{AccountID: "codex-a"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	// The old agent was asked for one memory turn and did it.
-	ask := h.waitEvent(old.ID, 0, core.EventUser, "handed over to another agent account")
+	ask := h.waitEvent(old.ID, 0, core.EventUser, "handed over to another agent session")
 	h.waitEvent(old.ID, ask.Seq, core.EventToolUse, "docs/STATUS.md")
 	closed := h.waitEvent(old.ID, ask.Seq, core.EventState, "handed off to session "+ns.ID)
 	if !strings.Contains(string(closed.Data), `"closed"`) {
@@ -517,7 +517,7 @@ func TestHandoff(t *testing.T) {
 	if err := h.m.Send(ctx, old.ID, "hello?"); !errors.Is(err, core.ErrConflict) {
 		t.Errorf("send to a closed session: %v", err)
 	}
-	third, err := h.m.Handoff(ctx, ns.ID, "gemini-a")
+	third, err := h.m.Handoff(ctx, ns.ID, core.HandoffTarget{AccountID: "gemini-a"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -539,7 +539,7 @@ func TestHandoffFromLimitedAccount(t *testing.T) {
 	h.waitState(old.ID, core.SessionLimited)
 	before := len(h.invocations("claude-a"))
 
-	ns, err := h.m.Handoff(ctx, old.ID, "claude-b")
+	ns, err := h.m.Handoff(ctx, old.ID, core.HandoffTarget{AccountID: "claude-b"})
 	if err != nil {
 		t.Fatal(err)
 	}
