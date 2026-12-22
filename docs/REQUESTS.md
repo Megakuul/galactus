@@ -51,8 +51,13 @@ security review) are in the backlog of `docs/STATUS.md`.
    LaunchAgent (`cmd/galactus-node/service*.go`). On Windows the command refuses
    and only `packaging/windows/install.ps1` registers a logon task. There is no
    tray icon on any system.
-10. [ ] On the agents for desktop devices please also ensure that they allow with a flag that is by default there to aslo change settings to prevent hibernation or sleep while they run does that make sense?
+   **Since then:** `service install` works on Windows too (`setup`, D48). Still
+   missing: the tray icon.
+10. [~] On the agents for desktop devices please also ensure that they allow with a flag that is by default there to aslo change settings to prevent hibernation or sleep while they run does that make sense?
    **Audit:** The helper never inhibits sleep on any system.
+   **Since then:** `setup` on Windows switches sleep, hibernation and the lid
+   action off by default (`--keep-power-settings` leaves them). Missing: macOS,
+   Linux, and the scheduled task of `install.ps1`.
 11. [ ] also create a pause mechanism to pause a session. This should shutdown all subagents and make them write their exact status down so that I can stop the session but then pick of exactly where I left of does that make sense?
    **Audit:** Only interrupting a turn exists. Nothing asks for a written status,
    stops sub-agents or keeps a session paused.
@@ -76,6 +81,10 @@ Also asked for the same day:
   order, also with a background task in flight. "Send now" goes first on purpose.
   `TestBackgroundWork` fails now and then on a timing assumption of the test
   (it reads the published states before the last one arrives).
+
+- [ ] the workflow should build a windows binary that I can use to install the galactus node agent on windows servers (and there it should also ensure that lid close does not shutdown or not enable hibernation / sleep etc)
+  **State:** written (`galactus-node setup`, `.github/workflows/windows.yml`,
+  D48); not yet run on Windows.
 
 ## Requests the first session received
 

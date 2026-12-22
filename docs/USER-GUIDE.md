@@ -434,7 +434,7 @@ send. Nothing connects to the node.
 ### Enrolling
 
 1. **Fleet > Add a node**, choose how long the token stays valid (15, 30 or
-   60 minutes), **Create enrolment command**. The dialog shows two commands
+   60 minutes), **Create enrolment command**. The dialog shows three commands
    and waits for the node:
    - **Run until I close the terminal**: `galactus-node enrol --url
      https://galactus.example.org:8421 --token <secret>.<fingerprint>
@@ -442,9 +442,13 @@ send. Nothing connects to the node.
      --allow-display=false --require-isolation && galactus-node run`
    - **Install as a background service**: the same, ending in
      `&& galactus-node service install`.
+   - **Windows server**: `.\galactus-node-windows-amd64.exe setup --url ...
+     --token ...`, for the downloaded program. It installs a service that
+     starts at boot and keeps the machine awake
+     ([node-install.md](node-install.md#51-a-windows-server-setup)).
 
    The switch **Only run jobs in containers** (on by default) is the
-   `--require-isolation` in both. Switch it off for macOS and Windows
+   `--require-isolation` in the first two. Switch it off for macOS and Windows
    nodes, which have no containers and would refuse every job with it.
 2. Run one of them on the machine. The token carries the fingerprint of the
    control plane's CA; the helper checks it before sending the token, so a
@@ -464,7 +468,7 @@ What happens then:
   or boot. It can be run at any time after enrolling; stop the foreground
   helper first. `galactus-node service status` and `service uninstall` are
   its counterparts. On NixOS the module in the table below is the better
-  way, and on Windows the installer's scheduled task.
+  way, and on Windows it is the service that `galactus-node setup` installs.
 - What the machine allows is written out by `enrol` and shown by
   `galactus-node config`: screenshots, tunnels to the machine's own ports
   and its real display are off unless someone at the machine turns them on.

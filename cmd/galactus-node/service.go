@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -18,11 +19,11 @@ import (
 )
 
 // `galactus-node service` keeps `galactus-node run` going without a
-// terminal: a systemd user service on Linux, a LaunchAgent on macOS. It is
-// the same service the installers in packaging/ set up, for a helper that
+// terminal: a systemd user service on Linux, a LaunchAgent on macOS, a
+// Windows service (service_windows.go). On Linux and macOS it is the same service the installers in packaging/ set up, for a helper that
 // is already on the machine and enrolled (for instance one started with
 // `nix run`). Everything it does is done as the user; the steps that need
-// root are printed, never run.
+// root are printed, never run. Windows services need an administrator.
 
 const serviceUsage = `Usage:
   galactus-node service install [owner settings]
@@ -36,7 +37,9 @@ const serviceUsage = `Usage:
       whether the service is installed, enabled and running, which
       executable it starts, and what this machine's owner allows.
 
-Every form accepts --state-dir.
+Every form accepts --state-dir, except on Windows, where the service has one
+of its own. There, "service install" is "galactus-node setup": it takes that
+command's options and also keeps the machine awake.
 `
 
 // svcEnv is the machine as the service commands see it. Tests replace the
@@ -58,6 +61,8 @@ type svcEnv struct {
 	// configuration (the NixOS module), which this command must not shadow.
 	systemUnits []string
 	nixOS       bool
+	// keepPower: leave the machine's sleep settings alone (Windows).
+	keepPower bool
 }
 
 func newSvcEnv(stateDir string) (*svcEnv, error) {
@@ -110,6 +115,9 @@ func cmdService(args []string) error {
 		fmt.Fprint(os.Stderr, serviceUsage)
 		return fmt.Errorf("unknown service command %q", sub)
 	}
+	if runtime.GOOS == "windows" && sub == "install" {
+		return cmdSetup(args[1:])
+	}
 	fs := flag.NewFlagSet("service "+sub, flag.ContinueOnError)
 	var c common
 	c.register(fs, false)
@@ -122,6 +130,14 @@ func cmdService(args []string) error {
 	}
 	if fs.NArg() > 0 {
 		return fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	}
+	if c.stateDir == "" {
+		// The service's node, whichever copy of the helper is asked.
+		dir, err := serviceStateDir()
+		if err != nil {
+			return err
+		}
+		c.stateDir = dir
 	}
 	if err := c.resolve(); err != nil {
 		return err
@@ -184,7 +200,13 @@ func serviceInstall(e *svcEnv, apply func(*localConfig) (bool, error)) error {
 	for _, l := range local.lines() {
 		e.say("%s", l)
 	}
-	if !local.RequireIsolation {
+	if runtime.GOOS == "windows" {
+		if local.RequireIsolation {
+			e.say("WARNING: this node runs no jobs: Windows has no containers to isolate them in. `galactus-node config --require-isolation=false` allows them.")
+		} else {
+			e.say("                 Jobs are not isolated on Windows: they run as the account of the service, not as you.")
+		}
+	} else if !local.RequireIsolation {
 		e.say("                 `galactus-node status` shows whether jobs are isolated on this machine. Where they are not, they run as you; `galactus-node config --require-isolation` refuses them instead.")
 	}
 	return nil

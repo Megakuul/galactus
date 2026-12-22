@@ -117,6 +117,9 @@ func TestNixStorePath(t *testing.T) {
 // before it would touch a service manager, with a home of its own and an
 // empty PATH in case it went further.
 func TestServiceCommandErrors(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("there it would install a service for real; see TestWindowsSetup")
+	}
 	home, empty := t.TempDir(), t.TempDir()
 	svc := func(args ...string) (string, string, int) {
 		cmd := exec.Command(binary, append([]string{"service"}, args...)...)
@@ -141,11 +144,7 @@ func TestServiceCommandErrors(t *testing.T) {
 	}
 	state := t.TempDir()
 	_, errOut, code := svc("install", "--state-dir", state, "--require-isolation")
-	want := "not enrolled yet"
-	if runtime.GOOS == "windows" {
-		want = "not supported on Windows"
-	}
-	if code != 1 || !strings.Contains(errOut, want) {
+	if code != 1 || !strings.Contains(errOut, "not enrolled yet") {
 		t.Errorf("install before enrolling: %d %q", code, errOut)
 	}
 	// A refused install stores nothing and installs nothing.

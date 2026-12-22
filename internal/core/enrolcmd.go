@@ -24,6 +24,11 @@ type EnrolCommand struct {
 	// the foreground, or installed as a background service.
 	Run     string `json:"run"`
 	Service string `json:"service"`
+	// Setup is the whole command for a Windows server, for the downloaded
+	// program: it enrols, installs the service and keeps the machine awake.
+	// It takes PermissionFlags too, but not IsolationFlag: Windows nodes
+	// have no containers and would refuse every job.
+	Setup string `json:"setup"`
 }
 
 // NewEnrolCommand builds the commands for a helper invoked as helper
@@ -38,6 +43,7 @@ func NewEnrolCommand(helper, nodeURL, token string) EnrolCommand {
 		IsolationFlag:   "--require-isolation",
 		Run:             helper + " run",
 		Service:         helper + " service install",
+		Setup:           `.\galactus-node-windows-amd64.exe setup --url ` + nodeURL + " --token " + token,
 	}
 }
 

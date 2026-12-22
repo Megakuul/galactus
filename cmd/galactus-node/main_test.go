@@ -20,6 +20,10 @@ import (
 var binary string
 
 func TestMain(m *testing.M) {
+	// A binary built elsewhere, to test exactly what will be handed out.
+	if binary = os.Getenv("GALACTUS_NODE_BINARY"); binary != "" {
+		os.Exit(m.Run())
+	}
 	dir, err := os.MkdirTemp("", "galactus-node-test-")
 	if err != nil {
 		panic(err)

@@ -56,6 +56,7 @@ Usage:
   galactus-node run      connect and run jobs until stopped (in the foreground)
   galactus-node service  install, uninstall or show the background service that
                          keeps "run" going after logout and reboot
+  galactus-node setup    Windows: install as a service, enrol, and keep the machine awake
   galactus-node probe    print what this machine can do, as JSON
   galactus-node status   show enrolment, connection and how jobs would run
   galactus-node gc       remove least recently used workspaces over the disk budget
@@ -80,6 +81,9 @@ func main() {
 		// only the binary means "run". Everywhere else `run` is explicit.
 		os.Args = append(os.Args, "run")
 	}
+	if startedByDoubleClick() {
+		os.Args = append(os.Args, "setup")
+	}
 	if len(os.Args) < 2 {
 		printUsage()
 		os.Exit(2)
@@ -98,6 +102,8 @@ func main() {
 		err = cmdConfig(os.Args[2:])
 	case "service":
 		err = cmdService(os.Args[2:])
+	case "setup":
+		err = cmdSetup(os.Args[2:])
 	case "gc":
 		err = cmdGC(os.Args[2:])
 	case "cat":
@@ -130,7 +136,7 @@ func main() {
 }
 
 func printUsage() {
-	dir, err := identity.DefaultStateDir()
+	dir, err := defaultStateDir()
 	if err != nil {
 		dir = "none, set --state-dir"
 	}
@@ -163,7 +169,7 @@ func (c *common) register(fs *flag.FlagSet, withRunner bool) {
 
 func (c *common) resolve() error {
 	if c.stateDir == "" {
-		d, err := identity.DefaultStateDir()
+		d, err := defaultStateDir()
 		if err != nil {
 			return err
 		}
@@ -462,6 +468,17 @@ func cmdStatus(args []string) error {
 }
 
 func cmdRun(args []string) error {
+	if ran, err := runAsService(args); ran {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), shutdownSignals...)
+	defer stop()
+	return runHelper(ctx, stop, args)
+}
+
+// runHelper connects and runs jobs until ctx ends. stop is called when the
+// shutdown begins.
+func runHelper(ctx context.Context, stop func(), args []string) error {
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	var c common
 	c.register(fs, true)
@@ -580,8 +597,6 @@ func cmdRun(args []string) error {
 	}
 	writeStatus(agent.Status{Since: time.Now(), LastError: "starting"})
 
-	ctx, stop := signal.NotifyContext(context.Background(), shutdownSignals...)
-	defer stop()
 	runCtx, cancelRun := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- a.Run(runCtx) }()

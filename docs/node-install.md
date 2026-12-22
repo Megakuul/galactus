@@ -12,7 +12,8 @@ served by the control plane, and notes for maintainers.
 | NixOS | systemd user service, from `services.galactus-node` | rootless podman container | enforced by the kernel (cgroup v2) |
 | Debian, Ubuntu, Fedora, Arch | systemd user service, from `packaging/linux/install.sh` | rootless podman container | enforced by the kernel once the controllers are delegated |
 | macOS | LaunchAgent, from `packaging/macos/install.sh` | natively as you, not isolated (D5) | best effort: CPU by pausing and resuming jobs, memory only reported |
-| Windows | logon scheduled task, from `packaging/windows/install.ps1` | natively as you, not isolated (D5) | Job Object: CPU rate and memory |
+| Windows server | Windows service from boot, from `galactus-node setup` | natively as the service's own account, not isolated (D48) | Job Object: CPU rate and memory |
+| Windows desktop, for GUI tests | logon scheduled task, from `packaging/windows/install.ps1` | natively as you, not isolated (D5) | Job Object: CPU rate and memory |
 
 In every command below, `https://galactus.example.org:8421` is your node
 URL (the web UI shows it in the enrol dialog) and `<token>` is a one-time
@@ -54,7 +55,7 @@ galactus-node service uninstall   # the enrolment and the workspaces stay
 | Linux, helper started with `nix run` | as above, and it registers `<state-dir>/helper-gcroot` as a garbage collector root (`nix-store --realise <store path> --add-root ...`) so that `nix-collect-garbage` cannot delete the helper under the service. The service keeps starting that exact version; after an update, run `service install` again from the new one |
 | NixOS | works as above, but the `services.galactus-node` module ([section 2](#2-nixos)) is the better way: it is declarative, and it sets up what a user command cannot (rootless podman, subordinate ids, cgroup delegation), which is what makes jobs run in containers with enforced limits. `service install` refuses to shadow a service the module already defines |
 | macOS | writes `~/Library/LaunchAgents/org.galactus.node.plist` and loads it with `launchctl bootstrap gui/<uid>`; the helper then runs while you are logged in. **Not run on a real Mac** |
-| Windows | not supported by this command yet. It prints the installer command; use `packaging\windows\install.ps1` ([section 5](#5-windows)) |
+| Windows | the same as `galactus-node setup` ([section 5.1](#51-a-windows-server-setup)): a Windows service that starts at boot. An enrolment you made with `enrol` moves to the service |
 
 The unit gets a fixed `PATH` (NixOS' `/run/wrappers/bin` for `newuidmap`,
 the helper's own directory, your profile and the system directories), not
@@ -472,16 +473,76 @@ On macOS, `probe` reports `"isolation": "none"` and
 
 ## 5. Windows
 
-Jobs run natively as you, without isolation (D5). Each job sits in a Job
-Object, which enforces its CPU rate and memory and can change them while
-it runs.
+Jobs run natively, without isolation (D5). Each job sits in a Job Object,
+which enforces its CPU rate and memory and can change them while it runs.
 
-The helper starts as a **scheduled task at your logon**, not as a service.
+There are two ways to install, for two uses:
+
+- **A server** (Windows Server, or a PC or laptop used as one): the helper
+  installs itself as a Windows service, [5.1](#51-a-windows-server-setup).
+- **A desktop that runs GUI tests**: a scheduled task in your session,
+  [5.2](#52-a-desktop-for-gui-tests-the-scheduled-task).
+
+### 5.1 A Windows server: setup
+
+Download `galactus-node-windows-amd64.exe` from a release, or from the
+artifact **galactus-node-windows** of the latest run of the *Windows*
+workflow (Actions tab; GitHub wants you signed in). It is a single file and
+its own installer. Double-click it, or run the command that **Fleet > Add a
+node** shows under **Windows server**:
+
+```powershell
+.\galactus-node-windows-amd64.exe setup --url https://galactus.example.org:8421 --token <token>
+```
+
+Windows asks for administrator rights; without `--url` and `--token` the
+program asks for them. Then it:
+
+1. **Enrols** the machine. The key and the workspaces live in
+   `C:\ProgramData\galactus-node`, which only administrators, the system and
+   the service can open.
+2. **Installs** itself to `C:\Program Files\Galactus\galactus-node.exe` and
+   registers the service **GalactusNode** ("Galactus node"). It starts at
+   boot with nobody logged in, and Windows restarts it 15 seconds after a
+   failure.
+3. **Keeps the machine awake**, in every power plan, plugged in and on
+   battery: closing the lid and the sleep button do nothing, and the machine
+   neither sleeps nor hibernates (`powercfg /hibernate off`). The power
+   button still shuts down, and so does an empty battery. Where a group
+   policy decides one of these, setup names it. `--keep-power-settings`
+   leaves all of this alone.
+4. **Starts** the service and waits until it is connected.
+
+The service runs as `NT SERVICE\GalactusNode`, an account Windows manages: it
+has no password and no administrator rights. Jobs run as that account, so
+they can use what every user of the machine can (programs in `Program Files`
+and on the system PATH) but not your profile. If jobs need another account,
+choose it in `services.msc`, give it access to
+`C:\ProgramData\galactus-node` by running `setup` again, and later updates
+keep it.
+
+In a terminal opened as administrator:
+
+```powershell
+$g = "$env:ProgramFiles\Galactus\galactus-node.exe"
+& $g status                 # enrolment, connection, how jobs run
+& $g config                 # what this machine allows (section 6)
+& $g service status
+& $g service uninstall      # also restores the power settings
+Get-Content -Wait C:\ProgramData\galactus-node\logs\galactus-node.log
+```
+
+A service has no desktop: this node takes no screenshots and shows no
+windows.
+
+### 5.2 A desktop for GUI tests: the scheduled task
+
+Here the helper starts as a **scheduled task at your logon**, not as a service.
 Services run in session 0 and cannot show windows or take screenshots, and
 GUI tests need both (`docs/spikes/windows-vm.md`). The helper therefore
 runs only while you are logged on.
 
-### 5.1 SmartScreen and an unsigned binary
+### 5.3 SmartScreen and an unsigned binary
 
 Release binaries are not code-signed. Windows treats them as follows:
 
@@ -489,14 +550,16 @@ Release binaries are not code-signed. Windows treats them as follows:
   When you open a marked file from Explorer, SmartScreen shows "Windows
   protected your PC". The installer verifies the checksum and then removes
   the mark with `Unblock-File`. From then on you vouch for the file, not
-  Microsoft.
+  Microsoft. For `setup`, compare `Get-FileHash` with `SHA256SUMS`
+  yourself, then `Unblock-File` the program or choose *More info*, *Run
+  anyway*.
 - **Smart App Control** (Windows 11) blocks unsigned programs outright,
   with no exception per program. The helper cannot run while it is on.
 - **Microsoft Defender** sometimes flags unsigned Go programs on
   heuristics. If it quarantines `galactus-node.exe`, compare the checksum
   again before you restore the file.
 
-### 5.2 Run the installer
+### 5.4 Run the task's installer
 
 Use a normal PowerShell, **not** "Run as administrator":
 
@@ -549,7 +612,7 @@ Optional switches:
   where build speed matters more than that.
 - `-NodeUrl` and `-Token` enrol right away.
 
-### 5.3 Enrol and verify
+### 5.5 Enrol and verify the task
 
 In a **new** terminal, so that the new PATH applies:
 
@@ -601,7 +664,9 @@ and turn them on for dedicated test machines. On NixOS, use
   step is skipped because it is already done.
 - **macOS.** Run `install.sh` again. It reloads the agent. You may have to
   allow Screen Recording again (see 4.4).
-- **Windows.** Run `install.ps1` again. It stops the task, replaces the
+- **Windows, service.** Run `setup` of the new `galactus-node-windows-*.exe`,
+  without a token. It stops the service, replaces the program and starts it.
+- **Windows, scheduled task.** Run `install.ps1` again. It stops the task, replaces the
   binary and starts the task. Windows cannot replace a running `.exe`, so
   running jobs end with the helper.
 
@@ -618,6 +683,7 @@ sh packaging/macos/uninstall.sh [--purge]
 ```
 
 ```powershell
+& "$env:ProgramFiles\Galactus\galactus-node.exe" service uninstall   # the service, as administrator
 powershell -ExecutionPolicy Bypass -File packaging\windows\uninstall.ps1 [-Purge] [-RemoveDefenderExclusion]
 ```
 
@@ -739,6 +805,10 @@ list-sessions`) or reboot.
 
 ### Windows: the helper does not start
 
+- The service: `& "$env:ProgramFiles\Galactus\galactus-node.exe" service status`,
+  then `C:\ProgramData\galactus-node\logs\galactus-node.log` (and `crash.log`
+  beside it).
+- The scheduled task:
 - Run `Get-ScheduledTaskInfo 'Galactus node'`. Check `LastTaskResult`,
   then read the log.
 - If nothing runs at all, check whether Smart App Control or Defender

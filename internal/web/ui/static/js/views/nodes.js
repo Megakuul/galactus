@@ -1031,8 +1031,9 @@ export function openEnrol() {
       };
       const run = variant('Run until I close the terminal', 'The node is online while this runs. Closing the terminal, logging out or a reboot takes it offline.');
       const service = variant('Install as a background service', 'Keeps the node online after logout and reboot, as a service of your user (systemd on Linux, launchd on macOS). Nothing runs as root.');
-      const show = () => { run.show(line(res.run)); service.show(line(res.service)); };
-      const validity = h('span', { class: 'field-hint' }, 'Either command works once. Expires in ', countdown(expires, { done: 'a moment' }), '.');
+      const server = res.setup ? variant('Windows server', 'In PowerShell, in the folder with the downloaded galactus-node-windows-amd64.exe. Installs a service that starts at boot, and switches off sleep, hibernation and the action on closing the lid. Windows asks for administrator rights.') : null;
+      const show = () => { run.show(line(res.run)); service.show(line(res.service)); if (server) server.show([res.setup, ...(res.permission_flags || [])].join(' ')); };
+      const validity = h('span', { class: 'field-hint' }, 'One of these works, once. Expires in ', countdown(expires, { done: 'a moment' }), '.');
       const strictTitle = 'Only run jobs in containers (recommended on a machine you work at)';
       const parts = !!(res.enrol && res.run && res.service);
       const body = parts
@@ -1040,7 +1041,7 @@ export function openEnrol() {
           h('div', { class: 'card enrol-opts' }, setting(strictTitle,
             ['Adds ', mono(res.isolation_flag), '. Without a working rootless container runtime the node then refuses jobs instead of running them as your user. macOS and Windows have no containers: switch this off there, or the node takes no jobs.'],
             toggle(strict, (on) => { strict = on; show(); }, strictTitle))),
-          run, service, validity,
+          run, service, server, validity,
           h('p', { class: 'small muted enrol-after' }, 'Enrolling stores an identity on that machine and uses up the token. From then on ', mono('galactus-node run'), ' reconnects without a new one. What the machine allows can only be changed on it, with ', mono('galactus-node config'), '.'),
         ]
         : [h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Run this on the new machine'), copyField(whole, { wrap: true, label: 'Copy command' }), validity)];

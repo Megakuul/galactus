@@ -838,6 +838,7 @@ version. The other fields are additive and let a client offer variants:
 | `isolation_flag` | `--require-isolation`; append to `enrol` to make the node refuse jobs it cannot run in a container |
 | `run` | `<helper> run`: what follows `enrol &&` to stay in the foreground |
 | `service` | `<helper> service install`: what follows `enrol &&` to install the background service |
+| `setup` | the whole command for a Windows server: `.\galactus-node-windows-amd64.exe setup --url <node_url> --token <token>`; `permission_flags` may be appended, `isolation_flag` should not (Windows has no containers) |
 
 A full line is `enrol + " " + flags + " && " + (run or service)`. `<helper>`
 is `galactus-node`, or `nix run <node_helper_flake>#galactus-node --` when
