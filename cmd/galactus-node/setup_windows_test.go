@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 
 	"github.com/megakuul/galactus/internal/node/nodetest"
 	"github.com/megakuul/galactus/internal/proto"
@@ -144,11 +145,51 @@ func TestWindowsSetup(t *testing.T) {
 		t.Error("service status")
 	}
 
+	// The tray icon: a copy without a console, started at every logon, that
+	// can read the status and nothing else as an ordinary user.
+	tray, err := os.ReadFile(filepath.Join(progDir, trayExeName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if guiProgram(tray) == nil {
+		t.Error("the tray icon would open a console window")
+	}
+	if k, err := registry.OpenKey(registry.LOCAL_MACHINE, trayRunKey, registry.QUERY_VALUE); err != nil {
+		t.Error(err)
+	} else if v, _, err := k.GetStringValue(winServiceName); err != nil || !strings.Contains(v, trayExeName) {
+		t.Errorf("start at logon: %q %v", v, err)
+	}
+	sd, err = windows.GetNamedSecurityInfo(filepath.Join(stateDir, statusFile), windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := sd.String(); !strings.Contains(d, "(A;;FR;;;BU)") {
+		t.Errorf("access to the status: %s", d)
+	}
+	if v := readTray(stateDir, processAlive); v.State == trayOff {
+		t.Errorf("the tray icon of a connected node: %+v", v)
+	}
+	// It runs until its program is replaced or removed.
+	icon := exec.Command(filepath.Join(progDir, trayExeName))
+	if err := icon.Start(); err != nil {
+		t.Fatal(err)
+	}
+	ended := make(chan error, 1)
+	go func() { ended <- icon.Wait() }()
+
 	// The update: the same command again, without a token.
 	if out := must("setup"); !strings.Contains(out, "running and connected") {
 		t.Error("the update does not report a connected node")
 	}
 	job("second")
+
+	select {
+	case err := <-ended:
+		t.Logf("the tray icon made way for the update: %v", err)
+	case <-time.After(20 * time.Second):
+		t.Error("the tray icon outlives the update of its program")
+		icon.Process.Kill()
+	}
 
 	must("service", "uninstall")
 	for k, v := range values() {

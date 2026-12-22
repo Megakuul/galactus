@@ -91,5 +91,5 @@ jobs:
           GALACTUS_TEST_SETUP: "1"
         run: |
           $env:GALACTUS_NODE_BINARY = "$PWD\galactus-node-windows-amd64.exe"
-          .\setup.test.exe '-test.run=^(TestWindowsSetup|TestKeepAwake|TestKeepAwakeProblems|TestLogFile)$' '-test.v' '-test.timeout=10m'
+          .\setup.test.exe '-test.run=^(TestWindowsSetup|TestKeepAwake|TestKeepAwakeProblems|TestLogFile|TestReadTray|TestTrayIcons|TestGUIProgram)$' '-test.v' '-test.timeout=10m'
           exit $LASTEXITCODE

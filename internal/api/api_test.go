@@ -212,6 +212,16 @@ func TestEnrolTokenCommand(t *testing.T) {
 	// The parts: both variants name every permission, and containers-only
 	// is one flag more.
 	flags := " --allow-screenshots=false --allow-local-tunnels=false --allow-display=false"
+	where := " --url https://nodes.example:8421 --token " + out.Token
+	if out.Install != helper+" setup"+where || !strings.HasSuffix(out.Setup, ".exe setup"+where) {
+		t.Errorf("setup commands: %q, %q", out.Install, out.Setup)
+	}
+	if !strings.HasPrefix(out.Script, "curl -fsSL https://raw.githubusercontent.com/") || !strings.HasSuffix(out.Script, "/main/packaging/get.sh | sh -s --"+where) {
+		t.Errorf("script: %q", out.Script)
+	}
+	if !strings.Contains(out.Machine, "#install-fleet-machine -- root@ADDRESS --ssh-key ") || !strings.HasSuffix(out.Machine, where) {
+		t.Errorf("machine: %q", out.Machine)
+	}
 	enrol := helper + " enrol --url https://nodes.example:8421 --token " + out.Token
 	for _, c := range []struct {
 		service, strict bool

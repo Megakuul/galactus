@@ -3,7 +3,6 @@ package main
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -22,7 +21,6 @@ import (
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/mgr"
 
-	"github.com/megakuul/galactus/internal/node/agent"
 	"github.com/megakuul/galactus/internal/node/identity"
 )
 
@@ -51,7 +49,7 @@ const setupUsage = `Usage:
   galactus-node setup [--url <node URL> --token <one-time token>] [--name N] [owner settings]
       install the helper as a Windows service that starts at boot, enrol this
       machine, and keep it awake: sleep, hibernation and the action on closing
-      the lid are switched off. Asks for administrator rights, and for the URL
+      the lid are switched off. Shows the node in the notification area. Asks for administrator rights, and for the URL
       and the token if they are not given. Run it again to update the helper.
 `
 
@@ -143,6 +141,7 @@ func setup(args []string) error {
 	name := fs.String("name", "", "name of this node (default: the hostname)")
 	force := fs.Bool("force", false, "replace an existing enrolment")
 	keepPower := fs.Bool("keep-power-settings", false, "do not touch sleep, hibernation and the lid action; the node goes offline whenever this machine sleeps")
+	noTray := fs.Bool("no-tray", false, "do not show the node in the notification area")
 	apply := consentFlags(fs)
 	fs.Usage = func() {
 		fmt.Fprint(os.Stderr, setupUsage)
@@ -176,7 +175,15 @@ func setup(args []string) error {
 		return err
 	}
 	e.keepPower = *keepPower
-	return serviceInstall(e, apply)
+	if err := serviceInstall(e, apply); err != nil {
+		return err
+	}
+	if !*noTray {
+		if err := installTray(e); err != nil {
+			e.say("NOT DONE: the tray icon: %v", err)
+		}
+	}
+	return nil
 }
 
 // setupElevated runs the same command again as administrator, which makes
@@ -244,18 +251,6 @@ func setupEnrolment(stateDir, nodeURL, token, name string, force bool) error {
 	}
 	fmt.Printf("Enrolled as node %s (%s) at %s; its CA is pinned: %s\n", id.NodeID, id.Name, id.URL, id.CAFingerprint)
 	return nil
-}
-
-func ask(in *bufio.Reader, prompt string) (string, error) {
-	fmt.Print(prompt)
-	s, err := in.ReadString('\n')
-	if s = strings.TrimSpace(s); s != "" {
-		return s, nil
-	}
-	if err == nil {
-		err = errors.New("nothing entered")
-	}
-	return "", err
 }
 
 // adoptEnrolment moves an identity this user stored with `enrol` to the
@@ -597,12 +592,8 @@ func waitConnected(e *svcEnv, s *mgr.Service, started time.Time) error {
 		if st.State == svc.Stopped {
 			return fmt.Errorf("the service started and stopped again; see %s", serviceLog(e.stateDir))
 		}
-		var now struct {
-			agent.Status
-			Updated time.Time `json:"updated"`
-		}
-		b, err := os.ReadFile(filepath.Join(e.stateDir, statusFile))
-		if err != nil || json.Unmarshal(b, &now) != nil || now.Updated.Before(started) {
+		now, err := readStatus(e.stateDir)
+		if err != nil || now.Updated.Before(started) {
 			continue
 		}
 		if now.Connected {

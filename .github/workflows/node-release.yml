@@ -1,0 +1,50 @@
+# The rolling release "node": the node helper of the main branch for every
+# platform, at stable addresses. packaging/get.sh and the Windows download
+# link in the control panel use it:
+#   https://github.com/megakuul/galactus/releases/download/node/<file>
+# Versioned releases (release.yml) are separate and not touched.
+name: Node release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - cmd/galactus-node/**
+      - internal/node/**
+      - internal/proto/**
+      - packaging/**
+      - go.mod
+      - go.sum
+      - .github/workflows/node-release.yml
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: node-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: build and publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          cache-key: check
+      - name: build
+        run: nix develop --quiet -c packaging/node-assets.sh dist "${GITHUB_SHA::7}"
+      - name: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view node >/dev/null 2>&1 || gh release create node --prerelease \
+            --title "Node helper (rolling)" \
+            --notes "The node helper of the main branch, replaced with every change. Installation: docs/node-install.md. The programs are not code-signed."
+          gh release upload node --clobber dist/*

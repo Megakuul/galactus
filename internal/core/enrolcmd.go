@@ -29,12 +29,38 @@ type EnrolCommand struct {
 	// It takes PermissionFlags too, but not IsolationFlag: Windows nodes
 	// have no containers and would refuse every job.
 	Setup string `json:"setup"`
+	// Install and Script do the same on Linux and macOS, for the user who
+	// runs them: enrol, background service, no sleep, tray icon. Install
+	// needs Nix; Script downloads the program instead, and is empty when the
+	// helper does not come from GitHub. Both take all flags above.
+	Install string `json:"install"`
+	Script  string `json:"script,omitempty"`
+	// Machine replaces the system of a whole machine, reached over SSH, with
+	// NixOS as a node that updates itself. ADDRESS and the key are for the
+	// user to fill in. Takes no flags: such a node always isolates its jobs.
+	Machine string `json:"machine"`
 }
 
-// NewEnrolCommand builds the commands for a helper invoked as helper
-// ("galactus-node", or "nix run <flake>#galactus-node --").
-func NewEnrolCommand(helper, nodeURL, token string) EnrolCommand {
-	enrol := helper + " enrol --url " + nodeURL + " --token " + token
+// defaultHelperFlake is where the helper comes from when the configuration
+// names no flake and only a flake will do.
+const defaultHelperFlake = "github:megakuul/galactus"
+
+// NewEnrolCommand builds the commands for a helper run from flake
+// (`nix run <flake>#galactus-node`), or, when that is empty, for one that is
+// installed.
+func NewEnrolCommand(flake, nodeURL, token string) EnrolCommand {
+	helper := "galactus-node"
+	if flake != "" {
+		helper = "nix run " + flake + "#galactus-node --"
+	} else {
+		flake = defaultHelperFlake
+	}
+	where := " --url " + nodeURL + " --token " + token
+	script := ""
+	if repo, ok := strings.CutPrefix(flake, "github:"); ok && strings.Count(repo, "/") == 1 {
+		script = "curl -fsSL https://raw.githubusercontent.com/" + repo + "/main/packaging/get.sh | sh -s --" + where
+	}
+	enrol := helper + " enrol" + where
 	return EnrolCommand{
 		Token:           token,
 		Command:         enrol + " && " + helper + " run",
@@ -43,7 +69,10 @@ func NewEnrolCommand(helper, nodeURL, token string) EnrolCommand {
 		IsolationFlag:   "--require-isolation",
 		Run:             helper + " run",
 		Service:         helper + " service install",
-		Setup:           `.\galactus-node-windows-amd64.exe setup --url ` + nodeURL + " --token " + token,
+		Setup:           `.\galactus-node-windows-amd64.exe setup` + where,
+		Install:         helper + " setup" + where,
+		Script:          script,
+		Machine:         "nix run " + flake + "#install-fleet-machine -- root@ADDRESS --ssh-key ~/.ssh/id_ed25519" + where,
 	}
 }
 

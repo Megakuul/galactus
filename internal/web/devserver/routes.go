@@ -612,7 +612,7 @@ func (s *server) routes(mux *http.ServeMux) {
 		// the UI's "waiting for the node" state then completes.
 		owner := s.userL(r).ID
 		s.after(12*time.Second, func() { s.enrolGanymede(owner) })
-		return core.NewEnrolCommand("galactus-node", "http://"+r.Host, tok), nil
+		return core.NewEnrolCommand("", "http://"+r.Host, tok), nil
 	})
 	raw("GET /nodes/{id}/screenshot", func(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(s.opt.latency * 5) // a real capture takes a moment

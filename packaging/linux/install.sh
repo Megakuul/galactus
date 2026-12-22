@@ -21,6 +21,8 @@
 #   --node-url URL     with --token: enrol right away, e.g.
 #   --token TOKEN        https://galactus.example.org:8421 and the one-time
 #                        token from the web UI (Nodes, Enrol)
+#   --no-service       only steps 1 to 4 (packaging/get.sh uses this and then
+#                      runs `galactus-node setup`)
 #   --no-sudo          never call sudo; print the root steps instead, for
 #                      you or an administrator to run
 #   --print-unit       print the systemd unit this script installs and exit
@@ -53,6 +55,7 @@ SYSTEM_BIN=0
 NODE_URL=
 TOKEN=
 NO_SUDO=0
+NO_SERVICE=0
 ROOT_TODO=
 NOTES=
 
@@ -189,6 +192,7 @@ while [ $# -gt 0 ]; do
 	--system-bin) SYSTEM_BIN=1; shift ;;
 	--node-url) NODE_URL=${2:?--node-url needs a URL}; shift 2 ;;
 	--token) TOKEN=${2:?--token needs a value}; shift 2 ;;
+	--no-service) NO_SERVICE=1; shift ;;
 	--no-sudo) NO_SUDO=1; shift ;;
 	--print-unit) print_unit; exit 0 ;;
 	-h | --help) usage; exit 0 ;;
@@ -533,6 +537,23 @@ if [ -n "${XDG_STATE_HOME:-}" ] && [ "$XDG_STATE_HOME" != "$HOME/.local/state" ]
 	note "XDG_STATE_HOME is set to $XDG_STATE_HOME in this shell. The service may not see it; then enrolment (stored under \$XDG_STATE_HOME/galactus-node) and the service would use different directories. Enrol with --state-dir $HOME/.local/state/galactus-node, or set XDG_STATE_HOME for the user manager too."
 fi
 
+print_todo() {
+	if [ -n "$ROOT_TODO" ]; then
+		say "Run these as root (or give them to an administrator):$ROOT_TODO"
+		say ""
+	fi
+	if [ -n "$NOTES" ]; then
+		say "Still to do:$NOTES"
+		say ""
+	fi
+}
+
+if [ "$NO_SERVICE" = 1 ]; then
+	step "The machine is prepared"
+	print_todo
+	exit 0
+fi
+
 # --- 5. the user service -----------------------------------------------------
 step "Installing the user service"
 
@@ -576,14 +597,7 @@ fi
 
 # --- summary -----------------------------------------------------------------
 step "Done"
-if [ -n "$ROOT_TODO" ]; then
-	say "Run these as root (or give them to an administrator):$ROOT_TODO"
-	say ""
-fi
-if [ -n "$NOTES" ]; then
-	say "Still to do:$NOTES"
-	say ""
-fi
+print_todo
 if [ "$ENROLLED" = 0 ]; then
 	say "Enrol this machine once, with a token from the web UI (Nodes, Enrol):"
 	say ""

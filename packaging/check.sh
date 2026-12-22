@@ -28,7 +28,7 @@ nixrun() {
 	nix shell "nixpkgs#$pkg" -c "$@"
 }
 
-check nixrun shellcheck shellcheck -s sh linux/install.sh linux/uninstall.sh macos/install.sh macos/uninstall.sh release.sh check.sh
+check nixrun shellcheck shellcheck -s sh get.sh linux/install.sh linux/uninstall.sh macos/install.sh macos/uninstall.sh node-assets.sh release.sh check.sh
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT

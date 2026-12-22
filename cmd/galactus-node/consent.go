@@ -37,6 +37,9 @@ type localConfig struct {
 	// of it; `enrol` therefore writes the file with every decision spelled
 	// out.
 	RequireIsolation bool `json:"require_isolation"`
+	// KeepAwake: ask the operating system not to sleep while the helper
+	// runs (awake.go). Not a permission; `setup` switches it on.
+	KeepAwake bool `json:"keep_awake"`
 }
 
 const configFile = "config.json"
@@ -85,6 +88,10 @@ func consentFlags(fs *flag.FlagSet) func(c *localConfig) (changed bool, err erro
 	cores := fs.Float64("max-cores", 0, "most cores the control plane can grant jobs, whatever limits it sends (stored; 0: no local cap)")
 	mem := fs.String("max-memory", "", "most memory the control plane can grant jobs, e.g. 8GiB (stored; 0: no local cap)")
 	isolation := fs.Bool("require-isolation", false, requireIsolationHelp())
+	awake := new(bool)
+	if runtime.GOOS != "windows" { // setup changes the power plans there
+		awake = fs.Bool("keep-awake", false, "ask this system not to sleep while the helper runs (stored; =false lets it sleep)")
+	}
 	return func(c *localConfig) (bool, error) {
 		before := *c
 		var err error
@@ -109,6 +116,8 @@ func consentFlags(fs *flag.FlagSet) func(c *localConfig) (changed bool, err erro
 				c.MaxMemoryBytes = uint64(n)
 			case "require-isolation":
 				c.RequireIsolation = *isolation
+			case "keep-awake":
+				c.KeepAwake = *awake
 			}
 		})
 		return *c != before, err
@@ -196,7 +205,11 @@ func (c localConfig) lines() []string {
 	if c.RequireIsolation {
 		isolation = "on: jobs run in containers or not at all (--require-isolation)"
 	}
-	return append(out, "containers only: "+isolation)
+	out = append(out, "containers only: "+isolation)
+	if runtime.GOOS != "windows" {
+		out = append(out, fmt.Sprintf("keep awake:      %s while the helper runs (--keep-awake)", onOff(c.KeepAwake)))
+	}
+	return out
 }
 
 func (c localConfig) print() {

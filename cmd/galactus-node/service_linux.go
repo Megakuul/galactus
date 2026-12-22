@@ -87,8 +87,8 @@ func servicePath(e *svcEnv) []string {
 
 // serviceTools are the programs the helper starts by name: the container
 // runtime and what rootless containers need, Nix and git for workspaces,
-// systemd-run for limits without containers, lspci for the hardware report.
-var serviceTools = []string{"podman", "newuidmap", "newgidmap", "nix", "git", "systemd-run", "lspci"}
+// systemd-run for limits without containers, systemd-inhibit against sleep, lspci for the hardware report.
+var serviceTools = []string{"podman", "newuidmap", "newgidmap", "nix", "git", "systemd-run", "systemd-inhibit", "lspci"}
 
 func onPath(dirs []string, tool string) bool {
 	for _, d := range dirs {

@@ -22,6 +22,7 @@ import (
 	"runtime"
 	"runtime/debug"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/megakuul/galactus/internal/node/agent"
@@ -56,7 +57,9 @@ Usage:
   galactus-node run      connect and run jobs until stopped (in the foreground)
   galactus-node service  install, uninstall or show the background service that
                          keeps "run" going after logout and reboot
-  galactus-node setup    Windows: install as a service, enrol, and keep the machine awake
+  galactus-node setup    everything in one go: enrol, install the background service,
+                         keep the machine awake, show the tray icon
+  galactus-node tray     show the state of this node in the menu bar or notification area
   galactus-node probe    print what this machine can do, as JSON
   galactus-node status   show enrolment, connection and how jobs would run
   galactus-node gc       remove least recently used workspaces over the disk budget
@@ -81,6 +84,9 @@ func main() {
 		// only the binary means "run". Everywhere else `run` is explicit.
 		os.Args = append(os.Args, "run")
 	}
+	if len(os.Args) == 1 && strings.EqualFold(filepath.Base(os.Args[0]), trayExeName) {
+		os.Args = append(os.Args, "tray")
+	}
 	if startedByDoubleClick() {
 		os.Args = append(os.Args, "setup")
 	}
@@ -104,6 +110,8 @@ func main() {
 		err = cmdService(os.Args[2:])
 	case "setup":
 		err = cmdSetup(os.Args[2:])
+	case "tray":
+		err = cmdTray(os.Args[2:])
 	case "gc":
 		err = cmdGC(os.Args[2:])
 	case "cat":
@@ -361,6 +369,41 @@ const defaultWorkspaceBudget = "50GiB"
 
 const statusFile = "status.json"
 
+// helperStatus is what the running helper writes to status.json, for
+// `status`, `setup` and the tray icon.
+type helperStatus struct {
+	agent.Status
+	PID     int       `json:"pid"`
+	Updated time.Time `json:"updated"`
+	Name    string    `json:"name,omitempty"`
+	URL     string    `json:"url,omitempty"`
+}
+
+func publishStatus(stateDir string, s helperStatus) {
+	b, _ := json.Marshal(s)
+	tmp := filepath.Join(stateDir, statusFile+".tmp")
+	if os.WriteFile(tmp, b, 0o600) != nil {
+		return
+	}
+	letTrayRead(stateDir, tmp)
+	// Windows refuses to replace a file while somebody reads it.
+	for range 20 {
+		if os.Rename(tmp, filepath.Join(stateDir, statusFile)) == nil {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+func readStatus(stateDir string) (helperStatus, error) {
+	var s helperStatus
+	b, err := os.ReadFile(filepath.Join(stateDir, statusFile))
+	if err != nil {
+		return s, err
+	}
+	return s, json.Unmarshal(b, &s)
+}
+
 func cmdStatus(args []string) error {
 	fs := flag.NewFlagSet("status", flag.ContinueOnError)
 	var c common
@@ -408,11 +451,7 @@ func cmdStatus(args []string) error {
 	}
 	// What the running helper last wrote.
 	if b, err := os.ReadFile(filepath.Join(c.stateDir, statusFile)); err == nil {
-		var st struct {
-			agent.Status
-			PID     int       `json:"pid"`
-			Updated time.Time `json:"updated"`
-		}
+		var st helperStatus
 		if json.Unmarshal(b, &st) == nil {
 			alive := processAlive(st.PID)
 			switch {
@@ -567,15 +606,7 @@ func runHelper(ctx context.Context, stop func(), args []string) error {
 	)
 	sampler := probe.NewSampler()
 	writeStatus := func(s agent.Status) {
-		b, _ := json.Marshal(struct {
-			agent.Status
-			PID     int       `json:"pid"`
-			Updated time.Time `json:"updated"`
-		}{s, os.Getpid(), time.Now()})
-		tmp := filepath.Join(c.stateDir, statusFile+".tmp")
-		if os.WriteFile(tmp, b, 0o600) == nil {
-			os.Rename(tmp, filepath.Join(c.stateDir, statusFile))
-		}
+		publishStatus(c.stateDir, helperStatus{Status: s, PID: os.Getpid(), Updated: time.Now(), Name: id.Name, URL: id.URL})
 	}
 	a, err := agent.New(agent.Config{
 		URL:              id.URL,
@@ -608,6 +639,7 @@ func runHelper(ctx context.Context, stop func(), args []string) error {
 			log.Printf("this machine's capabilities changed; the control plane was told")
 		}
 	})
+	go stayAwake(runCtx, awakeRequests(), func() bool { return owner.get().KeepAwake }, 5*time.Second, 5*time.Minute, log.Printf)
 	if wsBudget > 0 {
 		go collectWorkspaces(runCtx, c.workDir, wsBudget)
 	}

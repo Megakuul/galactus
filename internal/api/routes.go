@@ -1298,14 +1298,10 @@ func (s *Server) enrolToken(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, r, err)
 		return
 	}
-	helper := "galactus-node"
-	if s.cfg.NodeHelperFlake != "" {
-		helper = "nix run " + s.cfg.NodeHelperFlake + "#galactus-node --"
-	}
 	// The command in one piece (enrol, then run in the foreground) and its
 	// parts, from which the dialog offers "run until I close the terminal"
 	// and "install as a background service".
-	writeJSON(w, http.StatusOK, core.NewEnrolCommand(helper, s.cfg.NodeURL, token))
+	writeJSON(w, http.StatusOK, core.NewEnrolCommand(s.cfg.NodeHelperFlake, s.cfg.NodeURL, token))
 }
 
 var pngMagic = []byte("\x89PNG\r\n\x1a\n")

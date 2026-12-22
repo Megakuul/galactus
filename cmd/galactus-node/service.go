@@ -61,8 +61,13 @@ type svcEnv struct {
 	// configuration (the NixOS module), which this command must not shadow.
 	systemUnits []string
 	nixOS       bool
-	// keepPower: leave the machine's sleep settings alone (Windows).
+	// keepPower: leave the machine's sleep settings alone.
 	keepPower bool
+	// sudo runs a shell script as root, asking for the password where there
+	// is a terminal to ask on.
+	sudo func(script string) error
+	// etc is /etc.
+	etc string
 }
 
 func newSvcEnv(stateDir string) (*svcEnv, error) {
@@ -75,6 +80,7 @@ func newSvcEnv(stateDir string) (*svcEnv, error) {
 		return nil, fmt.Errorf("cannot find the path of this program: %w", err)
 	}
 	e := &svcEnv{stateDir: stateDir, home: home, exe: exe, out: os.Stdout, getenv: os.Getenv, lookPath: exec.LookPath, run: runCommand,
+		sudo: runSudo, etc: "/etc",
 		systemUnits: []string{"/etc/systemd/user/" + unitName}}
 	if u, err := user.Current(); err == nil {
 		e.user, e.uid = u.Username, u.Uid
@@ -101,6 +107,19 @@ func commandFailed(out string, err error, name string, args ...string) error {
 		out = ": " + out
 	}
 	return fmt.Errorf("`%s` failed (%v)%s", strings.Join(append([]string{name}, args...), " "), err, out)
+}
+
+func runSudo(script string) error {
+	args := []string{"sh", "-c", script}
+	tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
+	if err != nil {
+		args = append([]string{"-n"}, args...)
+	} else {
+		tty.Close()
+	}
+	cmd := exec.Command("sudo", args...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	return cmd.Run()
 }
 
 func (e *svcEnv) say(format string, args ...any) { fmt.Fprintf(e.out, format+"\n", args...) }
@@ -150,7 +169,12 @@ func cmdService(args []string) error {
 	case "install":
 		return serviceInstall(e, apply)
 	case "uninstall":
-		return platformUninstall(e)
+		removeTray(e)
+		if err := platformUninstall(e); err != nil {
+			return err
+		}
+		restoreSleep(e)
+		return nil
 	}
 	return serviceStatus(e)
 }

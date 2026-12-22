@@ -16,3 +16,12 @@ func platformUninstall(e *svcEnv) error { return platformSupported() }
 func platformStatus(e *svcEnv) svcState {
 	return svcState{notes: []string{"not managed by this command on this system"}}
 }
+
+func preventSleep(e *svcEnv)      {}
+func restoreSleep(e *svcEnv)      {}
+func installTray(e *svcEnv) error { return nil }
+func removeTray(e *svcEnv)        {}
+
+func cmdTray([]string) error {
+	return errors.New("there is no tray icon on this system")
+}
