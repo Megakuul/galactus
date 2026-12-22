@@ -893,6 +893,9 @@ type sessionMeta struct {
 	Turn string `json:"turn,omitempty"`
 	// Continued counts how often Turn was continued after a restart.
 	Continued int `json:"continued,omitempty"`
+	// LimitMessage: the user wrote something for after the limit, so the
+	// session continues when it lifts even with AutoResume off.
+	LimitMessage bool `json:"limit_message,omitempty"`
 	// Limits counts the usage limits since the last finished turn.
 	Limits int `json:"limits,omitempty"`
 	// DelegateOf is the ID of the session this one does one isolated task

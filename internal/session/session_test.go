@@ -362,10 +362,20 @@ func TestUsageLimit(t *testing.T) {
 			if got, _ := h.m.Get(ctx, s.ID); got.AccountID != k.account {
 				t.Error("the account must not be switched automatically")
 			}
-			// The user decides to try again: the queue continues in order.
-			mark := h.lastSeq(s.ID)
+			// A message waits with the others; nothing is asked of the account.
+			mark, asked := h.lastSeq(s.ID), len(h.invocations(k.account))
 			h.send(s.ID, "say:retry")
-			later := h.waitEvent(s.ID, mark, core.EventAssistant, `"later"`)
+			h.waitEvent(s.ID, mark, core.EventState, "delivered when the usage limit has lifted")
+			time.Sleep(300 * time.Millisecond)
+			if got, _ := h.m.Get(ctx, s.ID); got.State != core.SessionLimited || got.QueuedMessages != 2 || len(h.invocations(k.account)) != asked {
+				t.Fatalf("a message to a limited session must wait: %+v\n%s", got, h.dump(s.ID))
+			}
+			// The user insists: the cut-off turn, then the queue in order.
+			if err := h.m.Resume(ctx, s.ID); err != nil {
+				t.Fatal(err)
+			}
+			cont := h.waitEvent(s.ID, mark, core.EventUser, "Your last turn was cut off")
+			later := h.waitEvent(s.ID, cont.Seq, core.EventAssistant, `"later"`)
 			h.waitEvent(s.ID, later.Seq, core.EventAssistant, `"retry"`)
 			h.waitState(s.ID, core.SessionIdle)
 		})

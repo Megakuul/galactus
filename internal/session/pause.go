@@ -246,11 +246,18 @@ func (r *run) settlePauseLocked(detail string) {
 
 // Resume continues a paused session: work the pause cut off is picked up
 // with the agent's own note, then the queue is delivered. A session whose
-// account was at its limit goes back to waiting for the limit to lift.
+// account was at its limit goes back to waiting for the limit to lift. On a
+// session that waits for a limit it means "try now".
 func (m *Manager) Resume(ctx context.Context, sessionID string) error {
 	r, err := m.active(ctx, sessionID)
 	if err != nil {
 		return err
+	}
+	if r.session().State == core.SessionLimited {
+		if !r.resumeAfterLimit(true) {
+			r.kick() // nothing to continue; the session is idle now
+		}
+		return nil
 	}
 	r.stateMu.Lock()
 	r.mu.Lock()

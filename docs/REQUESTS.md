@@ -35,9 +35,10 @@ security review) are in the backlog of `docs/STATUS.md`.
 5. [ ] oh and also please ensure that you by default on claude and astra and gemini if possible disable training of data etc
    **Audit:** Nothing in the code, the agent settings Galactus writes or the Nix
    modules touches training or telemetry of any CLI.
-6. [ ] ensure that if I queue work while the agent is rate limited that it does not retry but store the request in the queue and just hands it ot the agent AFTER it is ready again.
-   **Audit:** The opposite happens: a message sent to a limited session clears
-   the hold (`enqueue` in `internal/session/queue.go`) and is tried at once.
+6. [x] ensure that if I queue work while the agent is rate limited that it does not retry but store the request in the queue and just hands it ot the agent AFTER it is ready again.
+   **Done** (`internal/session/queue.go`, `limit.go`): messages wait until the limit
+   has lifted, also over a restart and in every other session of the account. "Try
+   now" and "Send now" are the only way to ask earlier.
 7. [x] Then ALSO ensure the galactus github pipeline builds the windows binary for the agent
    **Audit:** `tools/release.sh` builds windows-amd64 and windows-arm64 through the
    flake and `release.yml` publishes them on a `v*` tag; CI cross-compiles both on

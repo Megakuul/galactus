@@ -130,8 +130,12 @@ CLI reports nothing stays "unknown" until it hits a limit.
   account turns out to be limited still, they all wait for the new time.
 - **Continue by itself after a usage limit** in the session's side panel is
   on for every session. Turned off, the session waits for your message.
-- To continue sooner, send a message (it tries the same account again) or
-  hand the session off.
+- A message sent while the account is at its limit is never tried against it:
+  it waits in the queue and is delivered when the limit has lifted, also in a
+  session that did not run into the limit itself and with the automatic
+  continuation off.
+- To continue sooner, choose **Try now** (or **Send now** on a queued
+  message), or hand the session off.
 
 **Planning the 5-hour windows.** A window starts with the first request
 after the last one ended, so an account that rests until you need it has its
@@ -825,7 +829,7 @@ behave oddly.
 - The NixOS service retries every 15 seconds until the node is enrolled.
 
 **A session is limited.** Wait (it continues by itself when the limit lifts),
-send a message to try the same account earlier, or **Hand off** to another
+choose **Try now** to ask the same account earlier, or **Hand off** to another
 account. Check **Accounts** for which accounts have room.
 
 **A session failed.** Read the last error in its timeline, then send a

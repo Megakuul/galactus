@@ -57,6 +57,12 @@ func (r *run) enqueue(msg message, front bool) (string, error) {
 	if msg.Time.IsZero() {
 		msg.Time = time.Now()
 	}
+	// A message for an account that is known to be at its limit waits like
+	// one that ran into it: asking anyway only costs a refusal. SendNow
+	// (front) is the way to insist.
+	if !msg.Auto && !front {
+		r.holdForAccount()
+	}
 	r.mu.Lock()
 	if r.closed {
 		r.mu.Unlock()
@@ -72,17 +78,32 @@ func (r *run) enqueue(msg message, front bool) (string, error) {
 		r.queue = append(r.queue, msg)
 	}
 	paused := r.meta.Pause != nil
-	if !msg.Auto && !paused {
-		r.hold = false // the user acted; try again after a limit or failure
+	limited := !paused && !front && r.hold && r.s.State == core.SessionLimited && time.Now().Before(r.s.LimitedUntil)
+	until := r.s.LimitedUntil
+	wrote := false
+	switch {
+	case msg.Auto || paused:
+	case limited:
+		// Delivered when the limit lifts, also where the session would not
+		// continue by itself: this message is what it was waiting for.
+		wrote, r.meta.LimitMessage = !r.meta.LimitMessage, true
+	default:
+		r.hold = false // the user acted; try again after a failure or insist
 	}
 	r.saveQueueLocked()
 	n := len(r.queue)
-	busy := r.turn != nil || r.attached || r.moving || paused || n > 1
+	busy := r.turn != nil || r.attached || r.moving || paused || limited || n > 1
 	r.mu.Unlock()
+	if wrote {
+		r.saveMeta()
+	}
 	if busy && !msg.Auto {
 		detail := "message queued; it is delivered when the current turn ends"
 		if n > 1 && !front {
 			detail = fmt.Sprintf("message queued behind %d others; it is delivered when the current turn ends", n-1)
+		}
+		if limited {
+			detail = "message queued; it is delivered when the usage limit has lifted, at " + until.Format(time.RFC3339)
 		}
 		if paused {
 			detail = "message queued; it is delivered when the session is resumed"
@@ -200,7 +221,8 @@ func (m *Manager) CancelQueued(ctx context.Context, sessionID, messageID string)
 
 // SendNow delivers a message at once: a running turn is interrupted and the
 // agent continues with this message, ahead of everything queued. With no
-// turn running it is the same as Send. The interrupted turn's work is not
+// turn running it is the same as Send, except that it does not wait for a
+// usage limit to lift but tries at once. The interrupted turn's work is not
 // lost; the agent sees that it was interrupted and what it is asked now.
 func (m *Manager) SendNow(ctx context.Context, sessionID, text string) error {
 	if strings.TrimSpace(text) == "" {

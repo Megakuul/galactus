@@ -24,3 +24,17 @@ func TestPause(t *testing.T) {
 	}
 	h.want(409, "POST", "/sessions/showcase-claude/resume", nil, nil)
 }
+
+// TestLimitedQueue: a message to a limited session waits until the limit
+// lifts or the user has it tried now.
+func TestLimitedQueue(t *testing.T) {
+	h := demo(t)
+	h.want(200, "POST", "/sessions/limited/messages", map[string]any{"text": "later"}, nil)
+	if ss := h.session("limited"); ss.State != core.SessionLimited || ss.QueuedMessages != 1 {
+		t.Fatalf("a limited session took a message: %+v", ss)
+	}
+	h.want(200, "POST", "/sessions/limited/resume", nil, nil)
+	if ss := h.session("limited"); ss.State != core.SessionRunning || ss.QueuedMessages != 0 {
+		t.Fatalf("after the resume: %+v", ss)
+	}
+}

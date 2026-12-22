@@ -309,7 +309,7 @@ func TestAutoResumeAfterLimit(t *testing.T) {
 	h.send(s2.ID, "limit:1")
 	h.waitState(s2.ID, core.SessionLimited)
 	e = h.waitEvent(s2.ID, 0, core.EventState, "reached its usage limit")
-	if !strings.Contains(string(e.Data), `"auto_resume":false`) || !strings.Contains(string(e.Data), "send a message to try again") {
+	if !strings.Contains(string(e.Data), `"auto_resume":false`) || !strings.Contains(string(e.Data), "send a message to have it delivered") {
 		t.Errorf("limit event: %s", e.Data)
 	}
 	time.Sleep(2 * time.Second)
@@ -326,10 +326,7 @@ func TestAutoResumeSurvivesRestart(t *testing.T) {
 	h := newHarness(t, config.Sandbox{Disabled: true})
 	s := h.start(core.StartSession{Prompt: "limit:2"})
 	h.waitState(s.ID, core.SessionLimited)
-	h.send(s.ID, "limit:2") // a second try that hits it again, with a message behind it
-	h.waitEvent(s.ID, 0, core.EventUser, "limit:2")
-	time.Sleep(200 * time.Millisecond)
-	h.waitState(s.ID, core.SessionLimited)
+	h.send(s.ID, "say:kept")
 	h.shutdown(h.m)
 	if got, _ := h.store.GetSession(ctx, s.ID); got.State != core.SessionLimited {
 		t.Fatalf("a limited session must stay limited over a restart, got %q", got.State)
@@ -337,7 +334,8 @@ func TestAutoResumeSurvivesRestart(t *testing.T) {
 	mark := h.lastSeq(s.ID)
 	h.open()
 	h.waitEvent(s.ID, mark, core.EventState, "has lifted")
-	h.waitEvent(s.ID, mark, core.EventUser, "Your last turn was cut off")
+	cont := h.waitEvent(s.ID, mark, core.EventUser, "Your last turn was cut off")
+	h.waitEvent(s.ID, cont.Seq, core.EventAssistant, `"kept"`)
 	h.waitState(s.ID, core.SessionIdle)
 }
 

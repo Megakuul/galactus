@@ -224,3 +224,44 @@ func TestKeepWindow(t *testing.T) {
 		t.Errorf("the usage is read after the start: %+v", u)
 	}
 }
+
+// TestLimitedQueue: what is sent while the account is at its limit is
+// delivered once it lifts, also with the automatic continuation off, also
+// for a session that has not run into the limit itself; SendNow insists.
+func TestLimitedQueue(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	other := h.start(core.StartSession{Prompt: "say:hello"})
+	h.waitState(other.ID, core.SessionIdle)
+	s := h.start(core.StartSession{})
+	if err := h.m.SetAutoResume(ctx, s.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	h.send(s.ID, "limit:3")
+	until := h.waitState(s.ID, core.SessionLimited).LimitedUntil
+	h.send(s.ID, "say:afterwards")
+	mark := h.lastSeq(other.ID)
+	h.send(other.ID, "say:me_too")
+	h.waitEvent(other.ID, mark, core.EventState, "is at its usage limit until")
+	if got, _ := h.m.Get(ctx, other.ID); got.State != core.SessionLimited || got.QueuedMessages != 1 || !got.LimitedUntil.Equal(until) {
+		t.Errorf("a session of a limited account must wait: %+v", got)
+	}
+	if e := h.waitEvent(s.ID, 0, core.EventAssistant, `"afterwards"`); e.Time.Before(until) {
+		t.Error("delivered before the limit lifted")
+	}
+	if h.count(s.ID, core.EventUser, "cut off") != 0 {
+		t.Error("with the automatic continuation off only the message is delivered")
+	}
+	if e := h.waitEvent(other.ID, mark, core.EventAssistant, "me too"); e.Time.Before(until) {
+		t.Error("delivered before the limit lifted")
+	}
+	h.waitState(s.ID, core.SessionIdle)
+	h.waitState(other.ID, core.SessionIdle)
+
+	h.send(s.ID, "limit:600")
+	h.waitState(s.ID, core.SessionLimited)
+	if err := h.m.SendNow(ctx, s.ID, "say:insist"); err != nil {
+		t.Fatal(err)
+	}
+	h.waitEvent(s.ID, 0, core.EventAssistant, "insist")
+	h.waitState(s.ID, core.SessionIdle)
+}

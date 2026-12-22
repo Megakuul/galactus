@@ -44,9 +44,9 @@ func (r *run) limited(end agent.TurnEnd) {
 	}
 	detail += "Nothing is switched automatically: "
 	if auto {
-		detail += "the session continues on this account by itself when the limit has lifted. Send a message to try earlier, or hand the session off to another account."
+		detail += "the session continues on this account by itself when the limit has lifted. Messages sent until then wait for it; hand the session off to another account to go on now."
 	} else {
-		detail += "send a message to try again on this account, or hand the session off to another account."
+		detail += "send a message to have it delivered when the limit has lifted, or hand the session off to another account."
 	}
 	if queued > 0 {
 		detail += fmt.Sprintf(" %d queued message(s) are kept.", queued)
@@ -173,7 +173,7 @@ func (m *Manager) continueLimited(now time.Time) {
 		if s.State != core.SessionLimited || s.LimitedUntil.IsZero() || now.Before(s.LimitedUntil) {
 			continue
 		}
-		if meta, err := m.loadMeta(ctx, s.ID); err == nil && meta.autoResume() {
+		if meta, err := m.loadMeta(ctx, s.ID); err == nil && (meta.autoResume() || meta.LimitMessage) {
 			due[s.AccountID] = append(due[s.AccountID], s)
 		}
 	}
@@ -201,7 +201,7 @@ func (m *Manager) continueLimited(now time.Time) {
 				r.postpone(blockedUntil)
 				continue
 			}
-			if !r.resumeAfterLimit() {
+			if !r.resumeAfterLimit(false) {
 				m.proved(s.ID, accountID, false) // it had nothing to do
 			}
 		}
@@ -243,16 +243,19 @@ func (r *run) postpone(until time.Time) {
 // resumeAfterLimit continues a session on the same account after its limit
 // lifted: the turn that was cut off is picked up with a short prompt, and
 // the queued messages follow. No account is ever switched here. It reports
-// whether the agent has something to do now.
-func (r *run) resumeAfterLimit() bool {
+// whether the agent has something to do now. insist is the user's "try now",
+// whatever the time and the session's settings say.
+func (r *run) resumeAfterLimit(insist bool) bool {
 	r.stateMu.Lock()
 	r.mu.Lock()
-	ok := !r.closed && r.hold && r.turn == nil && r.s.State == core.SessionLimited && r.meta.autoResume() &&
-		!r.s.LimitedUntil.IsZero() && !time.Now().Before(r.s.LimitedUntil)
-	midTurn := r.meta.LimitedMidTurn
+	ok := !r.closed && r.hold && r.turn == nil && r.s.State == core.SessionLimited && (insist ||
+		(r.meta.autoResume() || r.meta.LimitMessage) && !r.s.LimitedUntil.IsZero() && !time.Now().Before(r.s.LimitedUntil))
+	// With the automatic continuation off, the user's message alone says
+	// what comes next.
+	midTurn := r.meta.LimitedMidTurn && (insist || r.meta.autoResume())
 	if ok {
 		r.hold = false
-		r.meta.LimitedMidTurn = false
+		r.meta.LimitedMidTurn, r.meta.LimitMessage = false, false
 	}
 	queued := len(r.queue)
 	r.mu.Unlock()
@@ -261,8 +264,11 @@ func (r *run) resumeAfterLimit() bool {
 		return false
 	}
 	r.saveMeta()
-	r.note(fmt.Sprintf("the usage limit of the %s account %q has lifted; the session continues automatically on the same account", r.s.Agent, firstNonEmpty(r.account.Label, r.account.ID)),
-		map[string]any{"auto_resume": true, "resumed": true})
+	detail := fmt.Sprintf("the usage limit of the %s account %q has lifted; the session continues automatically on the same account", r.s.Agent, firstNonEmpty(r.account.Label, r.account.ID))
+	if insist {
+		detail = fmt.Sprintf("trying the %s account %q again at the user's request", r.s.Agent, firstNonEmpty(r.account.Label, r.account.ID))
+	}
+	r.note(detail, map[string]any{"resumed": true})
 	if midTurn {
 		if _, err := r.enqueue(message{Text: limitContinuePrompt, Auto: true}, true); err != nil {
 			r.m.log.Warn("session: cannot continue after the usage limit", "session", r.id, "err", err)
@@ -281,6 +287,34 @@ func (r *run) resumeAfterLimit() bool {
 	r.setState(core.SessionIdle, "")
 	r.stateMu.Unlock()
 	return false
+}
+
+// holdForAccount puts a session at rest into the limited state when its
+// account has reported a hard limit that has not lifted yet.
+func (r *run) holdForAccount() {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	a, err := r.m.deps.Accounts.Get(ctx, r.account.ID)
+	if err != nil || !a.Usage.LimitedUntil.After(time.Now()) {
+		return
+	}
+	r.stateMu.Lock()
+	defer r.stateMu.Unlock()
+	r.mu.Lock()
+	rest := !r.closed && !r.attached && !r.moving && r.turn == nil && !r.selfTurn && len(r.tasks) == 0 && len(r.queue) == 0 &&
+		r.meta.Pause == nil && (r.s.State == core.SessionIdle || r.s.State == core.SessionFailed)
+	if rest {
+		r.hold = true
+		r.meta.LimitedMidTurn = false
+	}
+	r.mu.Unlock()
+	if !rest {
+		return
+	}
+	r.saveMeta()
+	r.update(func(s *core.Session) { s.State, s.LimitedUntil = core.SessionLimited, a.Usage.LimitedUntil })
+	r.note(fmt.Sprintf("the %s account %q is at its usage limit until %s; the session starts working when it has lifted", r.s.Agent,
+		firstNonEmpty(a.Label, a.ID), a.Usage.LimitedUntil.Format(time.RFC3339)), nil)
 }
 
 // SetAutoResume turns the automatic continuation after a usage limit on or

@@ -454,6 +454,11 @@ func (s *server) pauseSession(ss *core.Session) error {
 
 // resumeSession continues a paused session: locked.
 func (s *server) resumeSession(ss *core.Session) error {
+	if ss.State == core.SessionLimited {
+		s.note(ss.ID, "trying the account again at the user's request", obj{"resumed": true})
+		s.turnEnded(ss.ID)
+		return nil
+	}
 	if ss.State != core.SessionPaused {
 		return conflict("the session is not paused")
 	}
@@ -476,7 +481,8 @@ func (s *server) userMessage(sid, text string, now bool) error {
 	ss := s.sess[sid]
 	msg := queued{ID: core.NewID(), Text: text, Time: time.Now().UTC()}
 	paused := ss.State == core.SessionPaused
-	busy := ss.State == core.SessionRunning || ss.State == core.SessionWaiting || paused
+	limited := ss.State == core.SessionLimited && ss.LimitedUntil.After(time.Now())
+	busy := ss.State == core.SessionRunning || ss.State == core.SessionWaiting || paused || limited && !now
 	switch {
 	case ss.State == core.SessionClosed:
 		return fmt.Errorf("session %s is closed: %w", sid, core.ErrConflict)
@@ -494,6 +500,9 @@ func (s *server) userMessage(sid, text string, now bool) error {
 		detail := "message queued; it is delivered when the current turn ends"
 		if n > 1 {
 			detail = fmt.Sprintf("message queued behind %d others; it is delivered when the current turn ends", n-1)
+		}
+		if limited {
+			detail = "message queued; it is delivered when the usage limit has lifted, at " + ss.LimitedUntil.Format(time.RFC3339)
 		}
 		if paused {
 			detail = "message queued; it is delivered when the session is resumed"

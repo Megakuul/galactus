@@ -44,7 +44,7 @@ in needs no token.
 | GET | `/sessions/{id}/auto-resume` | -> `{"on": bool}`: whether the session continues by itself after a usage limit |
 | PUT | `/sessions/{id}/auto-resume` | `{"on": bool}` -> `{}`; a `state` event with `auto_resume` follows |
 | POST | `/sessions/{id}/pause` | -> `{}` once the pause is under way, see below |
-| POST | `/sessions/{id}/resume` | -> `{}`; 409 while the session is not paused or still writes its status |
+| POST | `/sessions/{id}/resume` | -> `{}`; on a `limited` session: try the account again now; 409 while the session is not paused or still writes its status |
 | POST | `/sessions/{id}/close` | -> `{}` |
 | POST | `/sessions/{id}/handoff` | `{"account_id", "model", "effort"}` -> `Session` (the new one). At least one is required. No `account_id`: the session's own account. No `model`: the current one within a provider, the default with another. 400 if nothing would change. Stops the running turn, has the agent write its context down, and moves the queued messages (same IDs) and attached files to the new session; answers when that is done (minutes), and goes on if the client disconnects. 409 while a handoff is under way or a terminal is attached |
 | POST | `/sessions/{id}/pr` | `{"title": "...", "body": "..."}` -> `PullRequest` |
@@ -390,7 +390,7 @@ The response is 200 even when a part fails: that part is empty and named in
 
 | Method | Path | Body -> Response |
 |---|---|---|
-| POST | `/sessions/{id}/messages` | `{"text", "now": bool}` -> `{}`. With `"now": true` the message is delivered into the running turn instead of being queued |
+| POST | `/sessions/{id}/messages` | `{"text", "now": bool}` -> `{}`. With `"now": true` the message is delivered into the running turn instead of being queued. A session whose account is at its usage limit keeps messages until it lifts, unless `now` is true |
 | DELETE | `/sessions/{id}/queue/{messageID}` | removes a queued message -> `{}` |
 | POST | `/sessions/{id}/files?name={file name}` | the file -> `{"path", "name", "size"}` |
 | GET | `/sessions/{id}/checkout` | -> the working tree status (shape defined by `internal/project`: `CheckoutStatus`) |

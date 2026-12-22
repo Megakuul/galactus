@@ -74,10 +74,11 @@ export function createComposer(model, opts) {
     const state = model.session.value ? model.session.value.state : 'idle';
     const running = state === 'running';
     const paused = state === 'paused' || model.tl.pausing;
+    const limited = state === 'limited';
     stopBtn.hidden = !running || paused;
-    sendBtn.title = paused ? 'Queue until the session is resumed (Ctrl+Enter)' : running ? 'Queue for the end of this turn (Ctrl+Enter)' : 'Send (Ctrl+Enter)';
-    sendBtn.classList.toggle('is-queue', running || paused);
-    hint.textContent = paused && input.value.trim() ? 'Queued until you resume' : running && input.value.trim() ? 'Queued until this turn ends' : '';
+    sendBtn.title = paused ? 'Queue until the session is resumed (Ctrl+Enter)' : limited ? 'Queue until the usage limit lifts (Ctrl+Enter)' : running ? 'Queue for the end of this turn (Ctrl+Enter)' : 'Send (Ctrl+Enter)';
+    sendBtn.classList.toggle('is-queue', running || paused || limited);
+    hint.textContent = paused && input.value.trim() ? 'Queued until you resume' : limited && input.value.trim() ? 'Queued until the limit lifts' : running && input.value.trim() ? 'Queued until this turn ends' : '';
     nowBtn.hidden = !running || paused || !ready() || sending;
   };
 
@@ -200,8 +201,9 @@ export function createComposer(model, opts) {
     queueEl.hidden = count === 0 || !sess || sess.state === 'closed';
     if (queueEl.hidden) return;
     const paused = sess.state === 'paused' || model.tl.pausing;
+    const limited = sess.state === 'limited';
     const chips = list.map((q) => {
-      const now = h('button', { class: 'chip-act', type: 'button', title: 'Interrupt the current turn and deliver this message now' }, 'Send now');
+      const now = h('button', { class: 'chip-act', type: 'button', title: limited ? 'Try the account now, with this message first' : 'Interrupt the current turn and deliver this message now' }, 'Send now');
       now.addEventListener('click', () => busy(now, async () => { await model.sendQueuedNow(q); toast('Delivering now.'); }));
       const x = h('button', { class: 'chip-x', type: 'button', aria: { label: 'Remove from queue' } }, icon('x'));
       x.addEventListener('click', () => busy(x, () => model.unqueue(q.id)));
@@ -209,7 +211,7 @@ export function createComposer(model, opts) {
     });
     // Messages queued before the loaded part of the history are only counted.
     if (count > list.length) chips.push(h('span', { class: 'chip queue-chip' }, icon('queue'), plural(count - list.length, 'earlier message')));
-    mount(queueEl, h('span', { class: 'label' }, paused ? 'Queued until you resume' : 'Queued for the end of this turn'), h('div', { class: 'queue-chips' }, chips));
+    mount(queueEl, h('span', { class: 'label' }, paused ? 'Queued until you resume' : limited ? 'Queued until the limit lifts' : 'Queued for the end of this turn'), h('div', { class: 'queue-chips' }, chips));
   }
 
   // --------------------------------------------------------- quick prompts
@@ -316,9 +318,10 @@ export function createComposer(model, opts) {
     }
     let content = null;
     if (sess.state === 'limited') {
+      const tryNow = button('Try now', { size: 'sm', title: 'Ask the account again although its limit has not lifted yet', onclick: () => busy(tryNow, () => model.resume()).catch(() => {}) });
       content = [icon('hourglass'), h('span', { class: 'grow' }, 'The account hit its usage limit', sess.limited_until ? [' · lifts in ', countdown(sess.limited_until, { done: 'a moment' })] : null,
-        model.autoResume.value == null ? null : model.autoResume.value ? ', then the session continues by itself' : ', then it waits for you'),
-        button('Hand off', { size: 'sm', onclick: opts.onHandoff })];
+        model.autoResume.value == null ? null : model.autoResume.value ? ', then the session continues by itself' : sess.queued_messages ? ', then your message is delivered' : ', then it waits for you'),
+        tryNow, button('Hand off', { size: 'sm', onclick: opts.onHandoff })];
       banner.dataset.tone = 'warning';
     } else if (sess.state === 'waiting' && model.questions.value.length) {
       content = [icon('question'), h('span', { class: 'grow' }, plural(model.questions.value.length, 'question'), ' waiting for your answer'),
@@ -334,7 +337,7 @@ export function createComposer(model, opts) {
     }
     banner.hidden = !content || closed;
     if (content) mount(banner, content);
-    input.placeholder = sess.state === 'paused' ? 'Queue a message for when you resume…' : sess.state === 'running' ? 'Queue a message for the end of this turn…' : sess.state === 'waiting' ? 'Answer above, or send a message…' : 'Message the agent…';
+    input.placeholder = sess.state === 'paused' ? 'Queue a message for when you resume…' : sess.state === 'limited' ? 'Queue a message for when the limit lifts…' : sess.state === 'running' ? 'Queue a message for the end of this turn…' : sess.state === 'waiting' ? 'Answer above, or send a message…' : 'Message the agent…';
     paintSend();
     paintQueue();
   }
