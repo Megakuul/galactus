@@ -10,6 +10,7 @@ import { scope, signal } from '../core/store.js';
 import { buildOverview, digestSummary } from '../lib/overview.js';
 import { agentShort, STATE_LABEL, stateTone, plural, fmtCountdown, shortCommit } from '../lib/format.js';
 import { markdown } from '../ui/content.js';
+import { projectRef } from '../ui/project-icon.js';
 import { avatar, timeEl, countdown, segmented, skeleton, empty, button, busy, toast, toastError, select, sheet, errorBox, pullToRefresh, autoGrow, menu, iconButton } from '../ui/kit.js';
 import { openNotifications } from '../ui/notify.js';
 import { answerBox } from './session/toolviews.js';
@@ -77,7 +78,7 @@ export function openIdeaCapture(init = {}) {
 // ----------------------------------------------------------- need cards
 
 function sessionLine(s) {
-  return h('div', { class: 'need-meta' }, avatar(s.agent, { small: true, label: true }), h('span', { class: 'truncate' }, data.projectName(s.project_id), ' · ', data.sessionTitle(s)));
+  return h('div', { class: 'need-meta' }, avatar(s.agent, { small: true, label: true }), h('span', { class: 'truncate' }, projectRef(s.project_id), ' · ', data.sessionTitle(s)));
 }
 
 function needCard(n, ctx) {
@@ -88,14 +89,14 @@ function needCard(n, ctx) {
       h('div', { class: 'need-top' }, h('span', { class: 'label' }, 'Question'), h('span', { class: 'grow' }), h('span', { class: 'xs faint' }, timeEl(q.asked_at))),
       h('div', { class: 'need-question' }, markdown(q.text)),
       answerBox(q, { onAnswered: () => toast('Answered. The agent continues.', { tone: 'ok' }) }),
-      h('a', { class: 'need-foot', href: `/sessions/${q.session_id}` }, s ? sessionLine(s) : h('span', { class: 'muted small' }, data.projectName(q.project_id)), icon('chevron-right', { cls: 'chev' })));
+      h('a', { class: 'need-foot', href: `/sessions/${q.session_id}` }, s ? sessionLine(s) : h('span', { class: 'muted small' }, projectRef(q.project_id)), icon('chevron-right', { cls: 'chev' })));
     return el;
   }
   if (n.kind === 'deploy-failed') {
     const d = n.deployment;
     return h('article', { class: 'card card-stripe need', dataset: { tone: 'danger', kind: n.kind } },
       h('div', { class: 'need-top' }, h('span', { class: 'label' }, 'Deployment failed'), h('span', { class: 'grow' }), h('span', { class: 'xs faint' }, timeEl(d.ended_at))),
-      h('div', { class: 'need-title' }, data.projectName(d.project_id), ' → ', data.targetName(d.target_id)),
+      h('div', { class: 'need-title' }, projectRef(d.project_id, { size: 20 }), ' → ', data.targetName(d.target_id)),
       d.error ? h('p', { class: 'small muted clamp-2' }, d.error) : null,
       h('div', { class: 'need-actions' }, button('Open log', { size: 'sm', icon: 'terminal', href: `/deploy/deployments/${d.id}` })));
   }
@@ -115,7 +116,7 @@ function needCard(n, ctx) {
     h('div', { class: 'need-top' }, h('span', { class: 'label' }, what), h('span', { class: 'grow' }),
       n.kind === 'limited' && fmtCountdown(n.until) ? h('span', { class: 'xs' }, 'lifts in ', countdown(n.until, { done: 'a moment' })) : h('span', { class: 'xs faint' }, timeEl(s.updated_at))),
     h('a', { class: 'need-title', href: `/sessions/${s.id}` }, data.sessionTitle(s)),
-    h('div', { class: 'need-meta' }, avatar(s.agent, { small: true }), h('span', { class: 'truncate' }, data.projectName(s.project_id), ' · ', agentShort(s.agent))),
+    h('div', { class: 'need-meta' }, avatar(s.agent, { small: true }), h('span', { class: 'truncate' }, projectRef(s.project_id), ' · ', agentShort(s.agent))),
     actions);
 }
 

@@ -55,6 +55,11 @@ type Deps struct {
 	AgentSocket core.AgentSocket
 	// Logger is optional; slog.Default() is used if nil.
 	Logger *slog.Logger
+	// Access, when set, ties every session to the user who started it
+	// (core.Actor of the context Start is called with; a handoff successor
+	// and a delegate inherit it) and keeps it on the model accounts that
+	// user may use. Nil: no session is restricted.
+	Access core.Access
 	// AgentPolicy, when set, returns the project's settings that shape a
 	// session's CLI (*project.Service.AgentPolicy, converted by
 	// internal/app: this package does not import internal/project).
@@ -192,6 +197,11 @@ type Manager struct {
 	runs   map[string]*run
 	closed bool
 
+	// autoChecks: accounts are asked for their models and usage without the
+	// owner asking (probe.go; GALACTUS_ACCOUNT_CHECKS).
+	autoChecks bool
+	probes     probes
+
 	stop chan struct{}
 	wg   sync.WaitGroup
 }
@@ -218,8 +228,9 @@ func New(cfg config.Config, deps Deps) (*Manager, error) {
 		idleTimeout: idleTimeout, interruptGrace: interruptGrace, exitGrace: exitGrace,
 		hookTimeout: hookTimeout, handoffTimeout: handoffTimeout, assumedLimit: assumedLimit,
 		stallTimeout: stallTimeout, deltaInterval: deltaInterval, backgroundSettle: backgroundSettle,
-		runs: map[string]*run{},
-		stop: make(chan struct{}),
+		runs:   map[string]*run{},
+		stop:   make(chan struct{}),
+		probes: probes{attempts: map[string]time.Time{}, infoAttempts: map[string]time.Time{}, busy: map[string]chan struct{}{}},
 	}
 	if v := os.Getenv("GALACTUS_STALL_TIMEOUT"); v != "" {
 		d, err := time.ParseDuration(v)
@@ -248,6 +259,13 @@ func New(cfg config.Config, deps Deps) (*Manager, error) {
 	default:
 		return nil, fmt.Errorf("session: GALACTUS_SANDBOX_EGRESS=%q: want \"open\", \"allowlist\" or \"shared\": %w", mode, core.ErrInvalid)
 	}
+	switch v := os.Getenv("GALACTUS_ACCOUNT_CHECKS"); v {
+	case "", "auto":
+		m.autoChecks = true
+	case "manual":
+	default:
+		return nil, fmt.Errorf("session: GALACTUS_ACCOUNT_CHECKS=%q: want \"auto\" or \"manual\": %w", v, core.ErrInvalid)
+	}
 	m.egressMode = mode
 	m.egress = mode != egressShared && sb.Enabled()
 	for _, h := range strings.Split(os.Getenv("GALACTUS_SANDBOX_EGRESS_ALLOW"), ",") {
@@ -271,6 +289,10 @@ func New(cfg config.Config, deps Deps) (*Manager, error) {
 	m.wg.Add(2)
 	go m.watchQuestions(questionPoll)
 	go m.watchLimits(limitPoll)
+	if m.autoChecks {
+		m.wg.Add(1)
+		go m.watchAccounts(probePoll, probeStartDelay)
+	}
 	for _, id := range queued {
 		m.wg.Add(1)
 		go func() {
@@ -412,6 +434,25 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, from *run, de
 	if err != nil {
 		return core.Session{}, fmt.Errorf("%w: %w", core.ErrInvalid, err)
 	}
+	// The user the session works for: whoever asks, or for a successor or
+	// delegate started by the installation itself, the user of the session
+	// it comes from.
+	actor := core.Actor(ctx)
+	if acc := m.deps.Access; acc != nil {
+		if actor == "" && from != nil {
+			actor = acc.SessionActor(ctx, from.id)
+		}
+		if actor != "" {
+			if !acc.MayUse(ctx, actor, core.KindProject, project.ID) {
+				return core.Session{}, fmt.Errorf("%w: this project is not shared with you for work", core.ErrForbidden)
+			}
+			if in.AccountID != "" && !acc.MayUse(ctx, actor, core.KindAccount, in.AccountID) {
+				return core.Session{}, fmt.Errorf("%w: account %q is not yours and not shared with you", core.ErrForbidden, in.AccountID)
+			}
+			user := actor
+			ctx = core.WithAccountFilter(ctx, func(id string) bool { return acc.MayUse(ctx, user, core.KindAccount, id) })
+		}
+	}
 	var account core.Account
 	if from != nil && !delegate {
 		// A handoff target is the user's explicit choice; the pool must not
@@ -477,6 +518,13 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, from *run, de
 	}
 	if err := m.saveMeta(ctx, s.ID, meta); err != nil {
 		return core.Session{}, err
+	}
+	if m.deps.Access != nil {
+		// Before the session exists for anyone: one without a user would
+		// not be restricted.
+		if err := m.deps.Access.BindSession(ctx, s.ID, actor); err != nil {
+			return core.Session{}, fmt.Errorf("recording the session's user: %w", err)
+		}
 	}
 	// After Accounts.Pick: the pool settles its reservation for the account
 	// when the session appears in the store.

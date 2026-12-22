@@ -23,8 +23,8 @@ are code:
 - Every tool comes from the flake. Run Go as `nix develop -c go ...` from the
   repository root. Nothing is installed globally.
 - Add a dependency with `nix develop -c go get module@version`, then run
-  `nix/update-vendor-hash.sh` (all Go files `git add`-ed) so the Nix build
-  keeps working. Never run `go mod tidy` while several people work in the
+  `nix/update-vendor-hash.sh` so the Nix build keeps working (it hashes
+  `go.mod` and `go.sum` only). Never run `go mod tidy` while several people work in the
   tree: it removes modules whose importing code is not written yet.
 - No cgo. All binaries must cross-compile with `CGO_ENABLED=0`.
 - Code that is OS-specific uses build tags and has a working or clearly

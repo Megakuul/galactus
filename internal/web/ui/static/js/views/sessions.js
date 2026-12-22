@@ -7,7 +7,12 @@ import * as prefs from '../core/prefs.js';
 import { scope } from '../core/store.js';
 import { agentShort, STATE_LABEL, stateTone, fmtCountdown } from '../lib/format.js';
 import { avatar, timeEl, segmented, gate, skeleton, empty, button, pullToRefresh, pill, iconButton } from '../ui/kit.js';
+import { projectRef, projectSig } from '../ui/project-icon.js';
 import { mountSession } from './session/screen.js';
+import { mountDraft } from './session/new.js';
+
+// The place of a session that is being set up: /sessions/new.
+const DRAFT = 'new';
 
 const ORDER = { waiting: 0, failed: 1, limited: 2, running: 3, idle: 4, closed: 5 };
 
@@ -20,7 +25,7 @@ function rowFor(s) {
 
 function paintRow(el, s, activeID) {
   const unseen = s.state === 'idle' && prefs.seen.value[s.id] !== s.updated_at;
-  const sig = `${s.state}|${s.title}|${s.updated_at}|${s.project_id}|${unseen}|${s.queued_messages}|${data.projectName(s.project_id)}`;
+  const sig = `${s.state}|${s.title}|${s.updated_at}|${s.project_id}|${unseen}|${s.queued_messages}|${projectSig(s.project_id)}`;
   el.classList.toggle('is-active', s.id === activeID);
   if (s.id === activeID) el.setAttribute('aria-current', 'true'); else el.removeAttribute('aria-current');
   if (el.dataset.sig === sig) return;
@@ -29,7 +34,7 @@ function paintRow(el, s, activeID) {
   render(el.querySelector('.sess-row-mark'), avatar(s.agent, { live: s.state === 'running' }));
   el.querySelector('.row-title').textContent = data.sessionTitle(s);
   const limited = s.state === 'limited' && fmtCountdown(s.limited_until) ? ` · lifts in ${fmtCountdown(s.limited_until)}` : '';
-  render(el.querySelector('.row-sub'), data.projectName(s.project_id), ' · ', agentShort(s.agent), limited, s.queued_messages ? ` · ${s.queued_messages} queued` : '');
+  render(el.querySelector('.row-sub'), projectRef(s.project_id), ' · ', agentShort(s.agent), limited, s.queued_messages ? ` · ${s.queued_messages} queued` : '');
   render(el.querySelector('.row-meta'), timeEl(s.updated_at));
   render(el.querySelector('.sess-row-state'), unseen ? h('span', { class: 'unread-dot', title: 'New output' }) : null,
     s.state === 'idle' || s.state === 'closed' ? (unseen ? h('span', { class: 'xs faint' }, 'New output') : h('span', { class: 'xs faint' }, STATE_LABEL[s.state])) : pill(STATE_LABEL[s.state] || s.state, stateTone(s.state)));
@@ -38,15 +43,16 @@ function paintRow(el, s, activeID) {
 export function mount(root, params, ctx) {
   const s = scope();
   let activeID = params.id || '';
+  let query = params.query || {};
   let session = null;
   let filter = prefs.ui.get('sessions.filter', 'active');
-  let query = '';
+  let needle = '';
 
   const listHost = h('div', { class: 'list' });
   const scroller = h('div', { class: 'pane-scroll' }, listHost);
   const filterEl = segmented([{ value: 'active', label: 'Active' }, { value: 'needs', label: 'Needs you' }, { value: 'all', label: 'All' }], filter, (v) => { filter = v; prefs.ui.set('sessions.filter', v); paintList(); }, { label: 'Filter sessions', block: true });
   const search = h('input', { class: 'input', type: 'search', placeholder: 'Filter by title or project', aria: { label: 'Filter sessions' } });
-  search.addEventListener('input', () => { query = search.value.trim().toLowerCase(); paintList(); });
+  search.addEventListener('input', () => { needle = search.value.trim().toLowerCase(); paintList(); });
   const listPane = h('aside', { class: 'split-list', aria: { label: 'Sessions' } },
     h('div', { class: 'pane-head' }, h('h1', { class: 'pane-title grow' }, 'Agents'),
       iconButton('plus', 'New session (C)', { onclick: () => ctx.newSession() })),
@@ -61,7 +67,7 @@ export function mount(root, params, ctx) {
     let list = data.sessions.value;
     if (filter === 'active') list = list.filter((x) => x.state !== 'closed');
     else if (filter === 'needs') list = list.filter((x) => x.state === 'waiting' || x.state === 'failed' || x.state === 'limited' || (x.state === 'idle' && prefs.seen.value[x.id] !== x.updated_at));
-    if (query) list = list.filter((x) => `${data.sessionTitle(x)} ${data.projectName(x.project_id)} ${x.branch || ''}`.toLowerCase().includes(query));
+    if (needle) list = list.filter((x) => `${data.sessionTitle(x)} ${data.projectName(x.project_id)} ${x.branch || ''}`.toLowerCase().includes(needle));
     // What needs attention first, then by recency. Stable between updates so
     // rows do not jump under the finger while the user reads.
     return [...list].sort((a, b) => (ORDER[a.state] ?? 9) - (ORDER[b.state] ?? 9) || String(b.updated_at).localeCompare(String(a.updated_at)));
@@ -97,7 +103,9 @@ export function mount(root, params, ctx) {
     session?.dispose();
     session = null;
     split.dataset.detail = activeID ? 'open' : 'closed';
-    if (activeID) {
+    if (activeID === DRAFT) {
+      session = mountDraft(detail, query, ctx, { back: '/sessions' });
+    } else if (activeID) {
       session = mountSession(detail, activeID, ctx, { back: '/sessions' });
     } else {
       ctx.setTitle('Agents');
@@ -113,8 +121,12 @@ export function mount(root, params, ctx) {
   return {
     update(p) {
       const next = p.id || '';
-      if (next === activeID) return;
+      const q = p.query || {};
+      // A draft opened again with other choices (another project's "New
+      // session") is a new draft.
+      if (next === activeID && (next !== DRAFT || JSON.stringify(q) === JSON.stringify(query))) return;
       activeID = next;
+      query = q;
       showDetail();
       if (!activeID && isPhone()) scroller.focus?.();
     },

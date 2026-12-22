@@ -390,6 +390,39 @@ func (p *Pool) ReportUsage(ctx context.Context, id string, u core.Usage) error {
 	return nil
 }
 
+// ReportInfo replaces what is known about the account's CLI. A report
+// without models keeps the models and plan of the last one that had some: a
+// check that failed (signed out for a moment, the CLI crashed) says nothing
+// about what the subscription offers.
+func (p *Pool) ReportInfo(ctx context.Context, id string, info core.AgentInfo) error {
+	p.mu.Lock()
+	a, err := p.store.GetAccount(ctx, id)
+	if err == nil {
+		if info.CheckedAt.IsZero() {
+			info.CheckedAt = p.now()
+		}
+		if len(info.Models) == 0 {
+			info.Models = a.Info.Models
+		}
+		if info.Plan == "" {
+			info.Plan = a.Info.Plan
+		}
+		if info.CLIVersion == "" {
+			info.CLIVersion = a.Info.CLIVersion
+		}
+		a.Info = info
+		err = p.store.PutAccount(ctx, a)
+	}
+	if err != nil {
+		p.mu.Unlock()
+		return err
+	}
+	a = p.presentOneLocked(ctx, a)
+	p.mu.Unlock()
+	p.bus.Publish(core.TopicAccount, a)
+	return nil
+}
+
 func (p *Pool) Pick(ctx context.Context, provider core.AgentKind, prefer string) (core.Account, error) {
 	if !validProvider(provider) {
 		return core.Account{}, fmt.Errorf("%w: unknown provider %q", core.ErrInvalid, provider)
@@ -403,10 +436,15 @@ func (p *Pool) Pick(ctx context.Context, provider core.AgentKind, prefer string)
 	// Sessions handed out but not yet in the store count as load, so that
 	// parallel starts spread over equally good accounts instead of all
 	// landing on the one that looked least busy.
-	cands := make([]core.Account, len(as))
-	for i, a := range as {
+	// A caller acting for a user only gets that user's accounts.
+	allow := core.AccountFilter(ctx)
+	cands := make([]core.Account, 0, len(as))
+	for _, a := range as {
+		if allow != nil && !allow(a.ID) {
+			continue
+		}
 		a.Usage.ActiveSessions += len(p.reserved[a.ID])
-		cands[i] = a
+		cands = append(cands, a)
 	}
 	now := p.now()
 	got, err := pick(cands, provider, prefer, now)

@@ -44,10 +44,11 @@ never run on those systems. `docs/STATUS.md` lists what was verified and how.
 - R2.2 Several subscriptions can be registered as a pool. **Met.**
 - R2.3 New sessions are assigned to a subscription by remaining usage.
   **Partly.** The pool picks the account with the most headroom
-  (`internal/accounts/pick.go`). Usage numbers come from Claude Code's
-  stream and Codex's rollout files and were reconstructed, not observed;
-  Gemini and Antigravity report none, so their accounts count as half used
-  until a limit is hit.
+  (`internal/accounts/pick.go`). Usage, plan and models are read from each
+  account's CLI without a model turn (D35): observed with a real Claude
+  account, not yet with a signed-in Codex or Antigravity account. An
+  account whose CLI reports nothing counts as half used until a limit is
+  hit.
 - R2.4 When limits run out, the user can explicitly move a project to another
   subscription or provider. **Met** for a session (handoff in the web UI and
   with `/handoff` on Discord). Galactus never switches by itself (D31).
@@ -128,7 +129,9 @@ never run on those systems. `docs/STATUS.md` lists what was verified and how.
   and only reports memory (never run).
 - R7.4 Linux: work runs in rootless containers with cgroup limits, with shared
   access to the host GPU. **Partly.** Rootless podman with `/dev/dri` and
-  NVIDIA through CDI; without a working rootless runtime jobs run natively.
+  NVIDIA through CDI; without a working rootless runtime jobs run natively,
+  unless the node's owner requires isolation (D33), in which case the node
+  refuses them.
   GPU access was not checked on real NVIDIA, AMD or Intel hardware.
 - R7.5 macOS and Windows: work runs natively as the user, without isolation.
   No VMs are used on these machines. **Partly**: implemented, never run.
@@ -172,7 +175,8 @@ never run on those systems. `docs/STATUS.md` lists what was verified and how.
 
 ## Out of scope for now
 
-- Multiple users or teams.
+- Teams or groups of users, custom roles, a GitHub identity per user (R11
+  has users; all of them push through the installation's one GitHub token).
 - Git hosts other than GitHub.
 - GPU access inside the Windows VM.
 
@@ -205,3 +209,27 @@ Added 2026-12-21. Implemented in `internal/deploy`; behaviour in
 
 Not in the first version: GitOps pull, running a deployment on a reserved
 slice of a node, custom deploy scripts, building on a node.
+
+## R11 Users and sharing
+
+Added 2026-12-22 (was out of scope before). Implemented in `internal/access`
+and enforced in `internal/api`, `internal/session`, `internal/nodes` and
+`internal/agentapi`; decisions D40 to D43.
+
+- R11.1 The first person to register is the administrator. Administrators
+  invite others with a one-time link, give each a role (admin, member,
+  guest), change it, disable and remove them. **Met.**
+- R11.2 A member can bring their own model accounts, create their own
+  projects and enrol their own nodes; these are theirs and nobody else
+  (except administrators) sees or uses them. **Met.**
+- R11.3 An owner can share a project (to view, or to work in: start and
+  steer sessions), an account (to run sessions on) and a node (to run jobs
+  on) with single users or with everyone. **Met.**
+- R11.4 A session only ever uses the accounts and nodes of the user it
+  works for, also when nobody is logged in. **Met** for the pool, the
+  scheduler and the agent API; see STATUS for what was not run for real.
+- R11.5 A user sees nothing of what is not shared with them: not in lists,
+  not in the live stream, not in notifications, not by guessing IDs.
+  **Met** in the API (a test walks every route as a user with nothing).
+- R11.6 An installation from before there were users keeps working: its
+  passkeys become the first administrator's. **Met.**

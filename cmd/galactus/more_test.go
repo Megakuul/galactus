@@ -5,9 +5,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/megakuul/galactus/internal/agentapi"
 	"github.com/megakuul/galactus/internal/agentapi/agentapitest"
 	"github.com/megakuul/galactus/internal/agentapi/wire"
 	"github.com/megakuul/galactus/internal/core"
@@ -121,4 +124,81 @@ func TestArtifactDeleteAndPreviewLocal(t *testing.T) {
 	if code, out, errOut := h.run(t, "preview", "--local", "--node", "workstation", "--port", "8080"); code != 0 || !strings.Contains(out, "preview.example.com") {
 		t.Fatalf("local preview: %d %q %s", code, out, errOut)
 	}
+}
+
+func TestModelsTable(t *testing.T) {
+	// Nothing checked yet: say what the user can do about it.
+	h := newHarness(t)
+	code, out, _ := h.run(t, "models")
+	if code != 0 {
+		t.Fatal(code)
+	}
+	contains(t, "models without accounts", out, "no account has been checked yet", `"Check now" under Accounts`)
+	if code, out, _ := h.run(t, "models", "--json"); code != 0 || strings.TrimSpace(out) != "{}" {
+		t.Fatalf("empty json: %d %q", code, out)
+	}
+
+	h = newHarnessWith(t, func(h *harness, d *agentapi.Deps) {
+		d.Accounts = agentapitest.Accounts{
+			{
+				ID: "a1", Provider: core.AgentClaude, Label: "private-label",
+				Info: core.AgentInfo{
+					Plan: "Claude Max", CLIVersion: "2.1.0", LoggedIn: true, CheckedAt: time.Now().Add(-3 * time.Hour),
+					Models: []core.Model{
+						{ID: "opus", Name: "Opus", Resolved: "claude-opus-5-5", Efforts: []string{"low", "medium", "high"}, DefaultEffort: "medium", Default: true},
+						{ID: "claude-old-1", Name: "Old 1", Legacy: true},
+					},
+				},
+			},
+			{
+				ID: "a2", Provider: core.AgentCodex, Label: "other-label",
+				Info: core.AgentInfo{
+					Plan: "pro", CLIVersion: "0.50.0", LoggedIn: true, CheckedAt: time.Now().Add(-10 * time.Minute),
+					Models: []core.Model{{ID: "gpt-6.3-astra", Efforts: []string{"minimal", "high"}}},
+				},
+			},
+		}
+	})
+	code, out, _ = h.run(t, "models")
+	if code != 0 {
+		t.Fatal(code)
+	}
+	t.Logf("\n%s", out)
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if len(lines) != 7 {
+		t.Fatalf("want 2 agent lines, a blank line, the header and 3 rows:\n%s", out)
+	}
+	if lines[0] != "claude: CLI 2.1.0; plans Claude Max; checked 3h ago" || lines[1] != "codex: CLI 0.50.0; plans pro; checked 10m ago" {
+		t.Errorf("agent lines %q, %q", lines[0], lines[1])
+	}
+	split := func(l string) string { return strings.Join(regexp.MustCompile(`\s{2,}`).Split(l, -1), "|") }
+	for i, want := range []string{
+		"AGENT|MODEL|NAME|RESOLVES TO|EFFORTS|NOTES",
+		"claude|opus|Opus|claude-opus-5-5|low,medium*,high|default",
+		"claude|claude-old-1|Old 1|-|-|legacy",
+		"codex|gpt-6.3-astra|-|-|minimal,high|-",
+	} {
+		if got := split(lines[3+i]); got != want {
+			t.Errorf("line %d\n got %q\nwant %q", 4+i, got, want)
+		}
+	}
+	if strings.Contains(out, "label") {
+		t.Errorf("an account label is shown:\n%s", out)
+	}
+
+	// AGENT limits the listing, also behind a flag.
+	code, out, _ = h.run(t, "models", "codex", "--json")
+	if code != 0 || !strings.Contains(out, `"gpt-6.3-astra"`) || strings.Contains(out, `"opus"`) {
+		t.Fatalf("models codex --json: %d\n%s", code, out)
+	}
+	code, out, errOut := h.run(t, "models", "gemini")
+	if code != wire.ExitNotFound || out != "" || !strings.Contains(errOut, "known: claude, codex") {
+		t.Fatalf("models gemini: %d %q %q", code, out, errOut)
+	}
+	if code, _, _ := h.run(t, "models", "claude", "codex"); code != wire.ExitUsage {
+		t.Fatalf("two agents: exit %d", code)
+	}
+
+	_, help, _ := h.run(t, "models", "--help")
+	contains(t, "models --help", help, "exact IDs to name when asking the user to start or hand off a", "session on a specific model", `This session's own model is in`, `"galactus status"`)
 }

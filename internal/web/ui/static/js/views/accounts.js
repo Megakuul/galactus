@@ -35,12 +35,29 @@ function limitedUntil(a) {
   return times.reduce((m, t) => (new Date(t) > new Date(m) ? t : m));
 }
 
-/** 'disabled' | 'limited' | 'unknown' | 'ready' */
+/** Whether the account's CLI was asked and had no login. */
+const signedOut = (a) => !!a.info && !isZeroTime(a.info.checked_at) && a.info.logged_in === false;
+
+/** 'disabled' | 'limited' | 'signedout' | 'unknown' | 'ready' */
 function stateOfAccount(a) {
   if (a.disabled) return 'disabled';
   if (limitedUntil(a)) return 'limited';
+  if (signedOut(a)) return 'signedout';
   const u = a.usage || {};
   return known(u.window_percent) || known(u.weekly_percent) ? 'ready' : 'unknown';
+}
+
+/** Asks the account's CLI for plan, models and usage, and says what came of it. */
+async function checkAccount(a, { quiet = false } = {}) {
+  const next = await api.accounts.check(a.id);
+  data.accounts.upsert(next);
+  if (quiet) return next;
+  const info = next.info || {};
+  const n = (info.models || []).length;
+  if (info.logged_in === false) toast({ title: `${next.label || 'Account'} is not logged in`, body: 'Log in once through its CLI; plan, models and usage are read right after.' }, { tone: 'warning' });
+  else if (info.error) toast({ title: `${next.label || 'Account'} could not be read`, body: info.error }, { tone: 'danger' });
+  else toast({ title: `${next.label || 'Account'} checked`, body: [info.plan, n ? plural(n, 'model') : '', known((next.usage || {}).window_percent) ? `${Math.round(next.usage.window_percent)}% of the window used` : 'no usage numbers yet'].filter(Boolean).join(' · ') }, { tone: 'ok' });
+  return next;
 }
 
 /** Percent left before the tighter of the two windows runs out; null if unknown. */
@@ -74,7 +91,7 @@ export function mount(root, _params, ctx) {
 
   const head = pageHead('Accounts', {
     actions: [
-      iconButton('refresh', 'Refresh usage', { cls: 'ac-refresh', onclick: (e) => refresh(e.currentTarget) }),
+      iconButton('refresh', 'Check every account now', { cls: 'ac-refresh', onclick: (e) => refresh(e.currentTarget) }),
       button('Add account', { icon: 'plus', kind: 'primary', onclick: () => addAccount(ctx) }),
     ],
   });
@@ -83,11 +100,19 @@ export function mount(root, _params, ctx) {
   fill(root, page);
   if (isTouch()) pullToRefresh(page, () => data.refresh('accounts'));
 
+  // Asks every CLI again rather than only reading what the server holds.
   async function refresh(btn) {
     btn.disabled = true;
+    btn.classList.add('is-busy');
+    const all = data.accounts.value.filter((a) => !a.disabled);
+    const results = await Promise.allSettled(all.map((a) => checkAccount(a, { quiet: true })));
     const [res] = await data.refresh('accounts');
     btn.disabled = false;
+    btn.classList.remove('is-busy');
+    const failed = results.find((r) => r.status === 'rejected');
     if (res.status === 'rejected') toastError(res.reason);
+    else if (failed && !api.isMissing(failed.reason)) toastError(failed.reason);
+    else if (all.length) toast(`${plural(all.length, 'account')} checked.`, { tone: 'ok' });
   }
 
   const load = () => data.need('accounts').catch(() => {});
@@ -221,16 +246,19 @@ export function mount(root, _params, ctx) {
         input.disabled = false;
       }
     }, 'Use this account for new sessions');
+    const models = h('details', { class: 'ac-models' });
+    const check = button('Check now', { icon: 'refresh', size: 'sm', title: 'Ask the CLI for plan, models and usage', onclick: () => busy(check, () => checkAccount(cur)).catch(() => {}) });
     const login = button('Log in', { icon: 'terminal', size: 'sm', href: `/accounts/${encodeURIComponent(a0.id)}/login` });
     const remove = iconButton('trash', 'Remove account', { onclick: () => removeAccount(cur) });
     const el = h('article', { class: 'card ac-card' },
       h('div', { class: 'card-head' }, h('div', { class: 'grow' }, title, tags), state),
       h('div', { class: 'ac-meters' }, h('div', null, win, winReset), h('div', null, week, weekReset)),
       hint,
+      models,
       h('div', { class: 'ac-facts' }, sessions, updated),
       h('div', { class: 'ac-actions' },
         h('label', { class: 'ac-enable' }, sw, h('span', null, 'In the pool')),
-        h('span', { class: 'grow' }), login, remove));
+        h('span', { class: 'grow' }), check, login, remove));
 
     const resetLine = (host, t, key) => {
       if (host.dataset.t === key) return;
@@ -252,22 +280,41 @@ export function mount(root, _params, ctx) {
         fill(state,
           st === 'disabled' ? pill('Disabled', 'muted')
             : st === 'limited' ? h('span', { class: 'pill', dataset: { tone: 'warning' } }, h('span', null, 'Limited · ', countdown(until, { done: 'ending' })))
-              : st === 'unknown' ? pill('Usage unknown', 'muted')
-                : pill('Ready', 'ok'));
+              : st === 'signedout' ? pill('Not logged in', 'warning')
+                : st === 'unknown' ? pill('Usage unknown', 'muted')
+                  : pill('Ready', 'ok'));
       }
-      fill(tags, u.model ? tag(u.model, { icon: 'cpu', title: 'Model' }) : null, u.effort ? tag(u.effort, { icon: 'bolt', title: 'Effort' }) : null);
-      tags.hidden = !u.model && !u.effort;
+      const info = a.info || {};
+      const list = Array.isArray(info.models) ? info.models : [];
+      fill(tags, info.plan ? tag(info.plan, { icon: 'accounts', title: 'Plan, as the CLI names it' }) : null,
+        info.cli_version ? tag(`CLI ${info.cli_version}`, { icon: 'terminal', title: 'Version of the agent CLI' }) : null);
+      tags.hidden = !info.plan && !info.cli_version;
+      const sig = `${info.checked_at}|${list.length}`;
+      if (models.dataset.sig !== sig) {
+        models.dataset.sig = sig;
+        models.hidden = !list.length;
+        const current = list.filter((m) => !m.legacy && !m.default);
+        fill(models,
+          h('summary', null, icon('chevron-right', { cls: 'twist' }), h('span', null, plural(list.filter((m) => !m.default).length, 'model'), current.length ? `: ${current.slice(0, 3).map((m) => m.name || m.id).join(', ')}${current.length > 3 ? ', …' : ''}` : '')),
+          h('ul', { class: 'ac-model-list' }, list.map((m) => h('li', null,
+            h('div', null, h('b', null, m.name || m.id), m.default ? tag('CLI default') : null, m.legacy ? tag('earlier') : null),
+            h('div', { class: 'xs muted' }, h('span', { class: 'mono' }, m.id), m.resolved ? [' → ', h('span', { class: 'mono' }, m.resolved)] : null,
+              m.efforts && m.efforts.length ? ` · effort ${m.efforts.join(', ')}` : '', m.features && m.features.length ? ` · ${m.features.join(', ')}` : '')))));
+      }
       win.update(u.window_percent);
       week.update(u.weekly_percent);
       resetLine(winReset, u.window_resets, `${u.window_resets}|${future(u.window_resets)}`);
       resetLine(weekReset, u.weekly_resets, `${u.weekly_resets}|${future(u.weekly_resets)}`);
-      hint.hidden = st !== 'unknown';
-      hint.textContent = 'No usage reported yet. A new account has to be logged in once before it can run sessions.';
+      hint.hidden = st !== 'unknown' && st !== 'signedout' && !info.error;
+      hint.textContent = st === 'signedout' ? 'The CLI has no login for this account. Log in once; plan, models and usage are read right after.'
+        : info.error ? `The last check told nothing: ${info.error}`
+          : isZeroTime(info.checked_at) ? 'Nothing has been read from this account yet. Log in once, or choose Check now.'
+            : 'The CLI reported no usage numbers for this plan yet.';
       const n = u.active_sessions || 0;
       fill(sessions, icon('agents'), plural(n, 'active session'));
       if (updated.dataset.t !== String(u.updated_at)) {
         updated.dataset.t = String(u.updated_at);
-        fill(updated, icon('clock'), isZeroTime(u.updated_at) ? 'Never updated' : h('span', null, 'Updated ', timeEl(u.updated_at)));
+        fill(updated, icon('clock'), isZeroTime(u.updated_at) ? 'Usage never read' : h('span', null, 'Usage read ', timeEl(u.updated_at)));
       }
       if (sw.input.checked === !!a.disabled && !sw.input.disabled) sw.input.checked = !a.disabled;
     };
@@ -354,7 +401,7 @@ async function addAccount(ctx, preset) {
     body: [
       h('div', { class: 'ac-added' }, avatar(created.provider), h('div', { class: 'grow' },
         h('div', { class: 'ac-choice-name' }, created.label), h('div', { class: 'muted small' }, agentLabel(created.provider))), pill('Not logged in', 'warning')),
-      h('p', { class: 'muted' }, `One step is left: log in. Galactus opens a terminal running the ${agentShort(created.provider)} CLI's own login; follow its steps (usually a link to open and a code to paste back). The account starts taking sessions once it reports usage.`),
+      h('p', { class: 'muted' }, `One step is left: log in. Galactus opens a terminal running the ${agentShort(created.provider)} CLI's own login; follow its steps (usually a link to open and a code to paste back). Its plan, models and usage are read from the CLI as soon as the login is done.`),
     ],
     foot: [
       h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => close(false) }, 'Later'),

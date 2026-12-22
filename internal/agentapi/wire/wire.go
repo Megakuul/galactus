@@ -41,6 +41,7 @@ const (
 	PathStatus         = "/v1/status"                    // GET -> Status
 	PathSync           = "/v1/sync"                      // POST -> SyncResult
 	PathDoctor         = "/v1/doctor"                    // GET -> Doctor
+	PathModels         = "/v1/models"                    // GET -> map[core.AgentKind]core.AgentCatalog
 	PathArtifacts      = "/v1/artifacts"                 // GET -> []Artifact, POST ?name= (body: the file) -> Artifact
 	PathArtifact       = "/v1/artifacts/{name}"          // DELETE -> Artifact (the removed one)
 	PathTargets        = "/v1/targets"                   // GET [?check=0] -> []TargetView
@@ -144,6 +145,9 @@ type RunRequest struct {
 	// QueueTimeoutMS bounds the wait for a machine; 0 waits as long as the
 	// client stays connected.
 	QueueTimeoutMS int64 `json:"queue_timeout_ms,omitempty"`
+	// NoRerun keeps a job whose machine was lost from being run again from
+	// the start: for commands that must not happen twice.
+	NoRerun bool `json:"no_rerun,omitempty"`
 	// TTY runs the command on a pseudo terminal. Cols and Rows are the
 	// initial size, 0 when the client has no terminal of its own.
 	TTY  bool `json:"tty,omitempty"`

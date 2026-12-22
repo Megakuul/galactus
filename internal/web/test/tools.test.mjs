@@ -78,3 +78,29 @@ test('exit codes and galactus run progress', () => {
   assert.equal(parseRunOutput('j1\ngalactus: job j1 keeps running on atlas; output: galactus logs j1 -f').jobID, 'j1');
   assert.equal(shortPath('/a/b/c/d'), '…/c/d');
 });
+
+test('data is told from text, and named in words', async () => {
+  const { structured, fieldLabel, gist, plainError, describe } = await import('../ui/static/js/lib/tools.js');
+  assert.deepEqual(structured('{"a":1}'), { a: 1 });
+  assert.deepEqual(structured(' [1,2] '), [1, 2]);
+  assert.equal(structured('plain {text}'), null);
+  assert.equal(structured('{broken'), null);
+  assert.equal(structured('42'), null);
+  assert.equal(structured([{ type: 'text', text: 'hello' }]), null, 'text blocks are text');
+  assert.deepEqual(structured([{ type: 'text', text: '{"ok":true}' }]), { ok: true }, 'unless the text is data');
+  assert.deepEqual(structured({ content: [{ type: 'text', text: '{"n":2}' }], isError: false }), { n: 2 });
+  assert.deepEqual(structured({ content: [{ type: 'text', text: 'done' }] }), null);
+  assert.equal(fieldLabel('max_memory_bytes'), 'Max memory bytes');
+  assert.equal(fieldLabel('subagentType'), 'Subagent type');
+  assert.equal(fieldLabel('node_id'), 'Node ID');
+  assert.equal(fieldLabel('url'), 'URL');
+  assert.equal(gist({ limit: 3, query: 'open issues' }), 'open issues');
+  assert.equal(gist({ n: 1 }), '');
+  assert.equal(plainError('API Error: 529 {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}'), 'API Error: 529: Overloaded');
+  assert.equal(plainError('{"error":"not found"}'), 'not found');
+  assert.equal(plainError('exit status 1'), 'exit status 1');
+  assert.equal(plainError('odd {braces} here'), 'odd {braces} here');
+  assert.equal(describe('mcp__github__list_issues', { query: 'bug' }).title, 'List issues: bug');
+  assert.equal(describe('SomeTool', { description: 'Do the thing' }).title, 'Do the thing');
+  assert.equal(describe('SomeTool', { description: 'Do the thing' }).verb, 'Some tool');
+});

@@ -59,6 +59,12 @@ type Service struct {
 	// them before the handler serves.
 	Tunables
 
+	// Access, when set before the handler serves, restricts every job to
+	// the nodes that the user its session works for may use, and makes the
+	// user who created an enrolment token the owner of the node enrolled
+	// with it. Nil: every job may run on every node.
+	Access core.Access
+
 	// Internal timings, fixed after New. Tests shorten them.
 	helloTimeout      time.Duration
 	pingInterval      time.Duration

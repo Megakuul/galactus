@@ -55,6 +55,9 @@ type run struct {
 	ready chan struct{}
 	err   error
 
+	// Side conversations (aside.go).
+	asides asides
+
 	// Set by activate, constant afterwards.
 	adapter agent.Adapter
 	account core.Account
@@ -1152,6 +1155,7 @@ func (r *run) shutdown(detail string) {
 	r.mu.Unlock()
 
 	close(r.stopped)
+	r.closeAsides()
 	if term != nil {
 		term.Close()
 	}

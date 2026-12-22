@@ -3,39 +3,55 @@
 # written to skip what needs those (CONTRIBUTING.md), so a failure here is a
 # real failure.
 #
-# Both reuse the galactusd derivation so they share its source filter and
-# its vendored modules (the single vendorHash in nix/package.nix).
-{ galactusd, git }:
+# Both start from the build caches of the galactusd package (nix/go.nix):
+# the standard library, the dependencies and Galactus's own packages are
+# already compiled; only test files and test variants are compiled here.
+# They do not depend on the version, so a commit that changes no Go input
+# does not run them again.
+{
+  galactusd,
+  git,
+  stdenv,
+}:
 
 let
+  parts = galactusd.goParts;
+
   goCheck =
     name: script:
-    galactusd.overrideAttrs (old: {
-      pname = "galactus-${name}";
+    stdenv.mkDerivation {
+      name = "galactus-${name}";
+      src = parts.checkSrc;
       # git is a real runtime dependency of galactusd (project store, GitHub
       # sync) and the tests drive it on local repositories. bubblewrap is
       # deliberately absent: the sandbox tests must skip without it.
-      nativeBuildInputs = old.nativeBuildInputs ++ [ git ];
-      subPackages = [ ];
-      doCheck = false;
+      nativeBuildInputs = [
+        parts.go
+        parts.lndir
+        git
+      ];
+      inherit (parts) env;
+      dontConfigure = true;
       buildPhase = ''
         runHook preBuild
-        export HOME=$TMPDIR
+        ${parts.useCaches [
+          parts.depsCache
+          parts.pkgsCache
+        ]}
         ${script}
         runHook postBuild
       '';
       installPhase = "touch $out";
-      postInstall = "";
-      outputs = [ "out" ];
-    });
+      dontFixup = true;
+    };
 in
 {
   go-vet = goCheck "go-vet" "go vet ./...";
-  # -trimpath is dropped like buildGoModule does for tests, so tests that read
-  # testdata by relative path keep working. -count=1 avoids nothing here (the
-  # cache is per build) but documents that results are never cached.
-  go-test = goCheck "go-test" ''
-    export GOFLAGS=''${GOFLAGS//-trimpath/}
-    go test -count=1 ./...
-  '';
+  # -trimpath stays on (buildGoModule drops it for tests) so that the tests
+  # reuse the compiled packages of the build caches. It does not affect
+  # tests that read testdata by relative path; it would affect a test that
+  # locates files through runtime.Caller, and there is none. -count=1 avoids
+  # nothing here (test results are not in the caches) but documents that
+  # results are never cached.
+  go-test = goCheck "go-test" "go test -count=1 ./...";
 }

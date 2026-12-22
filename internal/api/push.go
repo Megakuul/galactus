@@ -48,6 +48,10 @@ type pushSubscription struct {
 		Auth   string `json:"auth"`
 	} `json:"keys"`
 	CreatedAt time.Time `json:"created_at"`
+	// User is whose device this is: it is told about what that user may
+	// see. Empty for a subscription from before there were users, which was
+	// the owner's.
+	User string `json:"user,omitempty"`
 }
 
 // pushPayload is what the UI's service worker receives in a push event.
@@ -234,6 +238,7 @@ func (p *pusher) handleSubscribe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sub.CreatedAt = p.s.now()
+	sub.User = currentUser(r).ID
 	b, _ := json.Marshal(sub)
 	if err := p.s.deps.Store.KVPut(r.Context(), nsPushSubs, key, b); err != nil {
 		p.s.writeErr(w, r, err)
@@ -289,7 +294,7 @@ func (p *pusher) start() {
 					go func() {
 						defer p.s.wg.Done()
 						defer func() { <-p.sem }()
-						p.send(n)
+						p.send(n, m)
 					}()
 				default:
 					p.s.log.Warn("api: push notification dropped, sends are backed up", "tag", n.Tag)
@@ -521,7 +526,7 @@ func (p *pusher) title(what, projectID string) string {
 
 // send delivers one notification to every subscription and forgets the
 // subscriptions the push service reports as gone.
-func (p *pusher) send(n *pushPayload) {
+func (p *pusher) send(n *pushPayload, m core.Message) {
 	ctx, cancel := context.WithTimeout(p.s.ctx, 2*pushSendTimeout)
 	defer cancel()
 	all, err := p.s.deps.Store.KVList(ctx, nsPushSubs)
@@ -547,6 +552,16 @@ func (p *pusher) send(n *pushPayload) {
 		if json.Unmarshal(raw, &sub) != nil || p.validEndpoint(sub.Endpoint) != nil {
 			_ = p.s.deps.Store.KVDelete(ctx, nsPushSubs, key)
 			continue
+		}
+		if sub.User != "" {
+			u, err := p.s.access.User(ctx, sub.User)
+			if errors.Is(err, core.ErrNotFound) {
+				_ = p.s.deps.Store.KVDelete(ctx, nsPushSubs, key)
+				continue
+			}
+			if err != nil || u.Disabled || !p.s.visible(ctx, u, m.Topic, m.Payload) {
+				continue
+			}
 		}
 		wg.Add(1)
 		go func() {

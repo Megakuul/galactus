@@ -57,37 +57,35 @@ The icon set (`ui/static/icons/sprite.svg`) was drawn for this project.
 So were the app mark (`icons/icon.svg` and the PNGs rendered from it) and the
 star dust of the backdrop (`icons/stars.svg`, generated once with a fixed seed).
 
-## Provider glyphs (not vendor logos)
+## Provider marks
 
-The marks shown for Claude Code, Codex, Antigravity and Gemini CLI
-(`ui/static/icons/providers.svg`) are original drawings made for this
-project. They are not the vendors' logos and are not derived from them. No
-vendor artwork is shipped. "Claude" and "Anthropic" are trademarks of
-Anthropic, PBC; "Codex" and "OpenAI" of OpenAI; "Antigravity", "Gemini" and
-"Google" of Google LLC. The names are used only to identify the products an
-account or session belongs to; this project is not affiliated with or
-endorsed by any of them.
+`ui/static/icons/providers.svg` holds the marks of the agent products
+Galactus drives, so that an account, a session or a model picker shows at a
+glance which product it is: Claude (Anthropic), Codex (OpenAI), Antigravity
+and Gemini (Google). The fallback for an unknown provider is our own drawing.
 
-An official mark would be used only if the artwork came from the vendor's own
-brand resources and the vendor's published terms allowed showing it in a
-third-party tool without an agreement or prior approval. Checked on
-2026-12-22; none passed:
-
-- Anthropic (Claude): https://www.anthropic.com/legal/trademark-guidelines
-  says "You may only use our trademarks as specifically permitted by us and
-  only in materials we approve beforehand"; no artwork is published there.
-- OpenAI (Codex): https://openai.com/brand/ says "Use these logos in
-  accordance with our usage terms or with separate permission from OpenAI"
-  and "You may use the OpenAI trademarks solely for the purposes expressly
-  authorized by OpenAI"; it grants no general permission for third-party
-  products and forbids altering colour.
-- Google (Gemini): https://about.google/brand-resource-center/guidance/
-  allows referring to products "in an informational context in plain text";
-  for product icons "you'll need to submit a request first".
-- Google (Antigravity): https://antigravity.google/press/ offers logo
-  downloads but states no terms for third-party use, and
-  https://antigravity.google/terms/ has none either; Google's general
-  guidance above therefore applies.
+- Source: the single-colour SVGs of `@lobehub/icons-static-svg` 1.107.0
+  (https://github.com/lobehub/lobe-icons, MIT for the packaging),
+  `icons/claude.svg`, `icons/codex.svg`, `icons/antigravity.svg` and
+  `icons/gemini.svg`, fetched 2026-12-22 from
+  `https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@latest/icons/<name>.svg`.
+  Only the `d` attribute of each path is taken; the paths are unmodified.
+- The marks themselves are trademarks of their owners: "Claude" and
+  "Anthropic" of Anthropic, PBC; "Codex" and "OpenAI" of OpenAI; "Antigravity",
+  "Gemini" and "Google" of Google LLC. This project is not affiliated with or
+  endorsed by any of them.
+- How they are used: only to identify the vendor's own product next to (or in
+  place of) its name, in a console the owner runs for themselves; never as
+  this project's own branding, never altered in shape, and in one flat colour.
+- The vendors' brand pages do not grant third-party tools a general licence
+  to show their logos (checked 2026-12-22: Anthropic's trademark guidelines
+  ask for prior approval; OpenAI's brand page asks for use "in accordance with
+  our usage terms or with separate permission"; Google's brand resource
+  centre asks for a request for product icons). The owner decided on
+  2026-12-22 to show the real marks anyway, as identification of the products
+  in a self-hosted tool (DECISIONS.md, D34). Anyone who redistributes
+  Galactus under their own name should make that decision again; replacing
+  the five `<symbol>` elements is all it takes to ship without them.
 
 ## Notes
 

@@ -1,0 +1,58 @@
+package core
+
+import "context"
+
+// The kinds of things a user owns and shares (Access).
+const (
+	KindProject = "project"
+	KindAccount = "account"
+	KindNode    = "node"
+)
+
+// Access says what the users of the installation may use. It is asked by
+// the parts that act on a user's behalf without the user being there: the
+// session manager when it picks a model account, the node scheduler when it
+// places a session's job, the agent API when a session looks around.
+//
+// A user ID of "" stands for nobody in particular: the installation itself
+// (the Discord bot, a session from before there were users). It is not
+// restricted.
+type Access interface {
+	// MayUse reports whether the user may work with the thing: run sessions
+	// on the account, run jobs on the node, work in the project.
+	MayUse(ctx context.Context, userID, kind, id string) bool
+	// SessionActor returns the user a session works for, "" for none.
+	SessionActor(ctx context.Context, sessionID string) string
+	// BindSession records the user a new session works for.
+	BindSession(ctx context.Context, sessionID, userID string) error
+	// Own makes the user the owner of something they just created.
+	Own(ctx context.Context, kind, id, userID string) error
+}
+
+type actorKey struct{}
+
+// WithActor marks ctx as acting for a user. The web API sets it on every
+// request of a logged-in user.
+func WithActor(ctx context.Context, userID string) context.Context {
+	return context.WithValue(ctx, actorKey{}, userID)
+}
+
+// Actor returns the user ctx acts for, "" for none.
+func Actor(ctx context.Context) string {
+	id, _ := ctx.Value(actorKey{}).(string)
+	return id
+}
+
+type accountFilterKey struct{}
+
+// WithAccountFilter restricts Accounts.Pick under ctx to the accounts allow
+// accepts.
+func WithAccountFilter(ctx context.Context, allow func(accountID string) bool) context.Context {
+	return context.WithValue(ctx, accountFilterKey{}, allow)
+}
+
+// AccountFilter returns the restriction of WithAccountFilter, nil for none.
+func AccountFilter(ctx context.Context) func(accountID string) bool {
+	f, _ := ctx.Value(accountFilterKey{}).(func(string) bool)
+	return f
+}

@@ -18,6 +18,15 @@ import (
 
 var errNotImplemented = errors.New("not implemented in fake")
 
+// ---------------------------------------------------------------- accounts
+
+// Accounts is a fixed list of accounts, enough for agentapi.Deps.Accounts.
+type Accounts []core.Account
+
+func (f Accounts) List(ctx context.Context) ([]core.Account, error) {
+	return slices.Clone(f), nil
+}
+
 // ---------------------------------------------------------------- nodes
 
 // Script plays a job. It runs in its own goroutine; when it returns without

@@ -197,7 +197,7 @@
         in
         import ./nix/checks.nix {
           inherit (p) galactusd;
-          inherit (pkgs) git;
+          inherit (pkgs) git stdenv;
         }
         // {
           # Runs without any Go main: module, hardening, Caddy (UI and

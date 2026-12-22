@@ -214,7 +214,7 @@ func TestMCPSession(t *testing.T) {
 			t.Errorf("tool %v: schema or description missing", tool["name"])
 		}
 	}
-	for _, want := range []string{"nodes", "run", "job_logs", "job_cancel", "jobs", "matrix", "fetch", "ask", "answer", "questions", "preview", "previews", "screenshot", "artifact", "artifacts", "sync", "pr", "targets", "deploy", "deployments", "deploy_logs", "rollback", "exec", "backup", "backups", "status", "doctor"} {
+	for _, want := range []string{"nodes", "run", "job_logs", "job_cancel", "jobs", "matrix", "fetch", "ask", "answer", "questions", "preview", "previews", "screenshot", "artifact", "artifacts", "sync", "pr", "targets", "deploy", "deployments", "deploy_logs", "rollback", "exec", "backup", "backups", "status", "models", "doctor"} {
 		if !slices.Contains(names, want) {
 			t.Errorf("tool %s missing", want)
 		}

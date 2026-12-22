@@ -251,6 +251,10 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Each user gets their own cut of the bus: only what they may see.
+	me := currentUser(r)
+	mine := func(m core.Message) bool { return s.visible(r.Context(), me, m.Topic, m.Payload) }
+
 	var pending deltaBuffer
 	flushTimer := time.NewTimer(time.Hour)
 	flushTimer.Stop()
@@ -260,7 +264,9 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	// burst becomes one event even when the flush timer is about to fire.
 	collect := func(m core.Message) error {
 		for {
-			if !pending.add(m) {
+			if !mine(m) {
+				// Dropped; the rest of the burst is still looked at.
+			} else if !pending.add(m) {
 				if err := send(m.Topic, m.Payload); err != nil {
 					return err
 				}
@@ -326,6 +332,9 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 			if !ok {
 				return
 			}
+			if !mine(m) {
+				continue
+			}
 			// An event of a session ends the pieces that came before it:
 			// the complete message replaces them in the UI. Pieces that
 			// were published earlier must therefore reach the client
@@ -339,7 +348,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 							deltas = nil
 							break drain
 						}
-						if !pending.add(d) && send(d.Topic, d.Payload) != nil {
+						if mine(d) && !pending.add(d) && send(d.Topic, d.Payload) != nil {
 							return
 						}
 					default:

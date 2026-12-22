@@ -23,6 +23,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/megakuul/galactus/internal/access"
 	"github.com/megakuul/galactus/internal/config"
 	"github.com/megakuul/galactus/internal/core"
 )
@@ -99,11 +100,22 @@ type Deps struct {
 	// token and the commit identity the owner sets in the console. Nil: the
 	// routes answer 501 and /meta reports the configuration file's token.
 	Integrations *Integrations
+	// ProjectIcon backs GET /projects/{id}/icon and the "icon" field of
+	// every project the API sends (*project.Service.Icon). It answers
+	// core.ErrNotFound for a project without an icon and must be cheap to
+	// call again: the project list asks for every project. Nil: the route
+	// answers 501 and "icon" is always empty.
+	ProjectIcon func(ctx context.Context, projectID string) (ProjectIcon, error)
 	// Artifacts backs GET /sessions/{id}/artifacts; the result (a slice) is
 	// sent as JSON as it is. OpenArtifact backs the download; the caller
 	// closes the reader. Both wrap *agentapi.Server.
 	Artifacts    func(sessionID string) (any, error)
 	OpenArtifact func(sessionID, name string) (io.ReadSeekCloser, error)
+
+	// Access holds the users and what is shared with whom. Pass the same
+	// value the session manager, the node service and the agent API use, so
+	// that all of them enforce one truth. Nil: one over Store.
+	Access *access.Service
 
 	// Version is reported by GET /meta. Empty: the VCS revision the binary
 	// was built from, or "dev".
@@ -145,6 +157,14 @@ type Server struct {
 	push *pusher
 	// integ is the state of /settings/integrations (integrations.go).
 	integ integState
+	// access answers who may do what (access.go).
+	access *access.Service
+	// sessionProjects remembers the project of each session, see
+	// sessionProject.
+	sessionProjects sync.Map
+	// routeList names every API route, for the test that none is open by
+	// accident.
+	routeList []string
 
 	authMux *http.ServeMux
 	apiMux  *http.ServeMux
@@ -209,6 +229,9 @@ func newServer(cfg config.Config, deps Deps, now func() time.Time) (*Server, err
 		log.Warn("api: public_url is not https; browsers refuse passkeys and the session cookie is sent in clear text", "public_url", cfg.PublicURL)
 	}
 
+	if s.access = deps.Access; s.access == nil {
+		s.access = access.New(deps.Store)
+	}
 	if s.auth, err = newAuth(s); err != nil {
 		cancel()
 		return nil, err
@@ -360,7 +383,12 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, done := s.auth.attach(r.Context(), sess)
 	defer done()
-	serveMux(s.apiMux, w, r.WithContext(context.WithValue(ctx, sessionKey{}, sess)))
+	ctx = context.WithValue(ctx, sessionKey{}, sess)
+	ctx = context.WithValue(ctx, userKey{}, sess.user)
+	// What the request starts or creates is the user's: the session
+	// manager and the node service read it from here.
+	ctx = core.WithActor(ctx, sess.user.ID)
+	serveMux(s.apiMux, w, r.WithContext(ctx))
 }
 
 // serveMux runs the mux but answers unknown routes and wrong methods in the

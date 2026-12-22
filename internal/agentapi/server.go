@@ -37,6 +37,11 @@ const maxSocketPath = 103
 // SocketDir are required. A nil Deployments or Previews, or an empty
 // ArtifactsDir, switches the corresponding commands off: they then tell the
 // agent that the feature is not available instead of failing obscurely.
+// AccountLister is the one method of core.Accounts this package needs.
+type AccountLister interface {
+	List(ctx context.Context) ([]core.Account, error)
+}
+
 type Deps struct {
 	Nodes       core.Nodes
 	Inbox       core.Inbox
@@ -44,6 +49,12 @@ type Deps struct {
 	Bus         core.Bus
 	Deployments core.Deployments
 	Previews    core.Previews
+	// Access, when set, shows each session only the nodes and model
+	// accounts that the user it works for may use.
+	Access core.Access
+	// Accounts backs `galactus models`. Only the catalogue of models leaves
+	// this package; nil answers an empty one.
+	Accounts AccountLister
 	// SocketDir holds one socket per session. Keep it short: unix socket
 	// paths are limited to about 100 bytes.
 	SocketDir string
@@ -97,6 +108,10 @@ type Server struct {
 	queueRefresh time.Duration
 	queueRepeat  time.Duration
 
+	// jobReruns is how often a job is run again from the start after its
+	// machine was lost for good (see runJob).
+	jobReruns int
+
 	// Per-session bounds on what an agent can pile up; fields so tests can
 	// lower them.
 	maxStreams, maxOpenQuestions, maxArtifacts int
@@ -125,6 +140,7 @@ func New(deps Deps) *Server {
 		queuedAfter:      time.Second,
 		queueRefresh:     20 * time.Second,
 		queueRepeat:      2 * time.Minute,
+		jobReruns:        2,
 		maxStreams:       32,
 		maxOpenQuestions: 20,
 		maxArtifacts:     200,
@@ -347,6 +363,7 @@ func newSession(srv *Server, s core.Session, dir, path string) *session {
 	mux.HandleFunc("GET "+wire.PathStatus, ss.handleStatus)
 	mux.HandleFunc("POST "+wire.PathSync, ss.handleSync)
 	mux.HandleFunc("GET "+wire.PathDoctor, ss.handleDoctor)
+	mux.HandleFunc("GET "+wire.PathModels, ss.handleModels)
 	mux.HandleFunc("GET "+wire.PathArtifacts, ss.handleArtifacts)
 	mux.HandleFunc("POST "+wire.PathArtifacts, ss.handleArtifactPut)
 	mux.HandleFunc("DELETE "+wire.PathArtifact, ss.handleArtifactDelete)

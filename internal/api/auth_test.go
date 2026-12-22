@@ -302,7 +302,7 @@ func TestSessionExpiry(t *testing.T) {
 func TestSecureCookieOnHTTPS(t *testing.T) {
 	e := newEnv(t, func(s *envSetup) { s.cfg.PublicURL = "https://galactus.example" })
 	rr := httptest.NewRecorder()
-	if err := e.srv.auth.login(context.Background(), rr); err != nil {
+	if err := e.srv.auth.login(context.Background(), rr, e.admin().ID); err != nil {
 		t.Fatal(err)
 	}
 	c := rr.Result().Cookies()[0]

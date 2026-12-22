@@ -5,7 +5,7 @@ import { h, icon, mount } from '../../core/dom.js';
 import * as api from '../../core/api.js';
 import * as data from '../../core/data.js';
 import { agentLabel, fmtCount, fmtBytes, STATE_LABEL, stateTone, plural, isZeroTime, fmtDuration, secondsBetween, shortCommit } from '../../lib/format.js';
-import { activity, touchedFiles } from '../../lib/timeline.js';
+import { activity, touchedFiles, toolsIn } from '../../lib/timeline.js';
 import { shortPath } from '../../lib/tools.js';
 import { diffStat, fileDiff, fileView, markdown } from '../../ui/content.js';
 import { pill, statePill, tag, meter, timeEl, countdown, sheet, button, busy, avatar, progress } from '../../ui/kit.js';
@@ -46,7 +46,7 @@ export function openDiff(model, path) {
   });
 }
 
-export function createPanel(model, ctx, { onShowPlan, onOpenPR, onHandoff, onSync }) {
+export function createPanel(model, ctx, { onShowPlan, onOpenPR, onHandoff, onSync, onJump }) {
   const s = model.scope.child();
   const tl = model.tl;
 
@@ -168,12 +168,40 @@ export function createPanel(model, ctx, { onShowPlan, onOpenPR, onHandoff, onSyn
     for (const c of have.values()) c.remove();
   };
 
+  // ------------------------------------------------------------ sub-agents
+  const agentsB = block('Sub-agents');
+  const paintAgents = () => {
+    const sess = model.session.value;
+    const list = [...tl.tools.values()].filter((t) => t.view.kind === 'task');
+    agentsB.hidden = !list.length;
+    const working = list.filter((t) => !t.done && !t.stale).length;
+    agentsB.setCount(working || list.length);
+    if (agentsB.hidden) return;
+    // Working ones first, then the latest.
+    list.sort((a, b) => Number(a.done || !!a.stale) - Number(b.done || !!b.stale) || b.seq - a.seq);
+    mount(agentsB.body, h('div', { class: 'list' }, list.slice(0, 20).map((t) => {
+      const v = t.view;
+      const live = !t.done && !t.stale;
+      const steps = toolsIn(t.children).length;
+      const secs = secondsBetween(t.time, t.endTime || (live ? new Date().toISOString() : null));
+      const modelText = v.model ? data.modelName(sess ? sess.agent : '', v.model) : sess && sess.model ? data.modelName(sess.agent, sess.model) : 'session model';
+      let top = t;
+      while (top.parent) top = top.parent;
+      return h('button', { class: 'panel-file', type: 'button', title: v.prompt || v.title, onclick: () => onJump && onJump(top.key) },
+        h('span', { class: 'job-dot', dataset: { tone: live ? 'live' : t.isError ? 'danger' : t.stale ? '' : 'ok' } }),
+        h('span', { class: 'grow', style: { 'min-width': '0' } },
+          h('span', { class: 'truncate job-argv' }, v.title),
+          h('span', { class: 'xs faint truncate job-sub' }, [v.agent, modelText, 'control plane', steps ? plural(steps, 'step') : '', live ? 'working' : t.isError ? 'failed' : t.stale ? 'stopped' : 'done', secs ? fmtDuration(secs) : ''].filter(Boolean).join(' · '))));
+    })));
+  };
+
   // ------------------------------------------------------------------ jobs
   const jobsB = block('Jobs');
   const paintJobs = () => {
     const list = model.jobs.value;
     jobsB.hidden = !list.length;
-    jobsB.setCount(list.length);
+    const active = list.filter((j) => ['queued', 'syncing', 'preparing', 'running'].includes(j.state)).length;
+    jobsB.setCount(active || list.length);
     if (jobsB.hidden) return;
     mount(jobsB.body, h('div', { class: 'list' }, list.slice(0, 30).map((j) => {
       const secs = j.exit && j.exit.wall_seconds ? j.exit.wall_seconds : secondsBetween(j.created_at, j.ended_at);
@@ -182,7 +210,8 @@ export function createPanel(model, ctx, { onShowPlan, onOpenPR, onHandoff, onSyn
         h('span', { class: 'job-dot', dataset: { tone: failed ? 'danger' : stateTone(j.state) } }),
         h('span', { class: 'grow', style: { 'min-width': '0' } },
           h('span', { class: 'mono truncate job-argv' }, (j.argv || []).join(' ')),
-          h('span', { class: 'xs faint truncate job-sub' }, [data.nodeName(j.node_id), failed && j.exit ? `exit ${j.exit.exit_code}` : STATE_LABEL[j.state] || j.state, secs ? fmtDuration(secs) : ''].filter(Boolean).join(' · '))));
+          h('span', { class: 'xs faint truncate job-sub' }, [j.node_id ? data.nodeName(j.node_id) : 'no machine yet', failed && j.exit ? `exit ${j.exit.exit_code}` : STATE_LABEL[j.state] || j.state, secs ? fmtDuration(secs) : '', j.detach ? 'background' : ''].filter(Boolean).join(' · ')),
+          j.detail && !j.exit ? h('span', { class: 'xs truncate job-sub job-detail' }, j.detail) : null));
     })));
   };
 
@@ -223,7 +252,7 @@ export function createPanel(model, ctx, { onShowPlan, onOpenPR, onHandoff, onSyn
       h('span', { class: 'grow truncate' }, data.targetName(d.target_id), d.commit ? h('span', { class: 'mono faint xs' }, ' ' + shortCommit(d.commit)) : null), statePill(d.state))));
   };
 
-  const el = h('div', { class: 'panel' }, statusB, questionsB, planB, branchB, filesB, jobsB, previewsB, artifactsB, deploysB);
+  const el = h('div', { class: 'panel' }, statusB, questionsB, planB, branchB, filesB, agentsB, jobsB, previewsB, artifactsB, deploysB);
 
   s.on(model.session, () => { paintStatus(); paintBranch(); });
   s.on(model.changed, () => { paintStatus(); paintPlan(); paintFiles(); });
@@ -242,11 +271,12 @@ export function createPanel(model, ctx, { onShowPlan, onOpenPR, onHandoff, onSyn
   s.on(model.pr, paintBranch);
   s.on(model.questions, paintQuestions);
   s.on(model.jobs, paintJobs);
+  s.on(model.changed, paintAgents);
   s.on(model.previews, paintPreviews);
   s.on(model.artifacts, paintArtifacts);
   s.on(model.deployments, paintDeploys);
   s.on(data.targets, paintDeploys);
-  for (const fn of [paintStatus, paintPlan, paintBranch, paintFiles, paintQuestions, paintJobs, paintPreviews, paintArtifacts, paintDeploys]) fn();
+  for (const fn of [paintStatus, paintPlan, paintBranch, paintFiles, paintQuestions, paintAgents, paintJobs, paintPreviews, paintArtifacts, paintDeploys]) fn();
 
   return { el, dispose: () => s.dispose() };
 }

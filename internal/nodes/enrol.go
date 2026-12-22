@@ -33,6 +33,9 @@ const (
 
 type enrolToken struct {
 	Expires time.Time `json:"expires"`
+	// Owner is the user who asked for the token (core.Actor), "" for none.
+	// The node enrolled with it becomes theirs.
+	Owner string `json:"owner,omitempty"`
 }
 
 func tokenKey(token string) string {
@@ -53,7 +56,7 @@ func (s *Service) NewEnrolToken(ctx context.Context, ttl time.Duration) (string,
 		return "", err
 	}
 	secret := base64.RawURLEncoding.EncodeToString(b[:])
-	val, err := json.Marshal(enrolToken{Expires: s.now().Add(ttl)})
+	val, err := json.Marshal(enrolToken{Expires: s.now().Add(ttl), Owner: core.Actor(ctx)})
 	if err != nil {
 		return "", err
 	}
@@ -174,6 +177,13 @@ func (s *Service) enrol(ctx context.Context, req proto.EnrolRequest) (proto.Enro
 	if err := s.store.PutNode(ctx, node); err != nil {
 		_ = s.store.KVDelete(ctx, nsSerial, nodeID)
 		return none, http.StatusInternalServerError, errors.New("internal error")
+	}
+	if s.Access != nil && tok.Owner != "" {
+		// Before the node can be seen or used: a node without an owner
+		// would be the administrators' alone, which is the safe failure.
+		if err := s.Access.Own(ctx, core.KindNode, nodeID, tok.Owner); err != nil {
+			s.log.Error("enrolled node has no owner recorded; only administrators can use it", "node", node.Name, "err", err)
+		}
 	}
 	s.mu.Lock()
 	ns := newNodeState(node, serial)

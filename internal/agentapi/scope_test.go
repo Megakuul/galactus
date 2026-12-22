@@ -1,0 +1,61 @@
+package agentapi
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/megakuul/galactus/internal/core"
+)
+
+type scopeNodes struct{ core.Nodes }
+
+func (scopeNodes) List(context.Context) ([]core.Node, error) {
+	return []core.Node{{ID: "n1", Name: "mine"}, {ID: "n2", Name: "theirs"}}, nil
+}
+func (scopeNodes) Get(_ context.Context, idOrName string) (core.Node, error) {
+	switch idOrName {
+	case "n1", "mine":
+		return core.Node{ID: "n1", Name: "mine"}, nil
+	case "n2", "theirs":
+		return core.Node{ID: "n2", Name: "theirs"}, nil
+	}
+	return core.Node{}, core.ErrNotFound
+}
+func (scopeNodes) Screenshot(context.Context, string) ([]byte, error) { return []byte("png"), nil }
+
+type scopeAccess struct{ actor string }
+
+func (a scopeAccess) MayUse(_ context.Context, userID, kind, id string) bool {
+	return userID == "" || (kind == core.KindNode && id == "n1")
+}
+func (a scopeAccess) SessionActor(context.Context, string) string     { return a.actor }
+func (scopeAccess) BindSession(context.Context, string, string) error { return nil }
+func (scopeAccess) Own(context.Context, string, string, string) error { return nil }
+
+// A session sees the fleet of the user it works for: other nodes are not
+// listed, not found by name and not photographed.
+func TestSessionSeesItsUsersNodes(t *testing.T) {
+	ctx := context.Background()
+	view := func(actor string) core.Nodes {
+		srv := &Server{deps: Deps{Nodes: scopeNodes{}, Access: scopeAccess{actor: actor}}}
+		return (&session{srv: srv, s: core.Session{ID: "s1"}}).nodes()
+	}
+	bob := view("bob")
+	if list, _ := bob.List(ctx); len(list) != 1 || list[0].ID != "n1" {
+		t.Fatalf("list = %+v", list)
+	}
+	if _, err := bob.Get(ctx, "theirs"); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("a node of somebody else, by name: %v", err)
+	}
+	if _, err := bob.Screenshot(ctx, "n2"); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("screenshot of somebody else's node: %v", err)
+	}
+	if _, err := bob.Screenshot(ctx, "n1"); err != nil {
+		t.Fatal(err)
+	}
+	// No user: everything, as before there were users.
+	if list, _ := view("").List(ctx); len(list) != 2 {
+		t.Fatalf("unrestricted list = %+v", list)
+	}
+}

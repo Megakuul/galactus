@@ -29,6 +29,9 @@ func TestMain(m *testing.M) {
 	questionPoll = 100 * time.Millisecond
 	limitPoll = 100 * time.Millisecond
 	backgroundSettle = 200 * time.Millisecond
+	// The fake CLIs do not answer the account checks; the tests of the
+	// checks replace the CLIs' answers and call them directly.
+	os.Setenv("GALACTUS_ACCOUNT_CHECKS", "manual")
 	os.Exit(m.Run())
 }
 
@@ -321,6 +324,18 @@ func (a *fakeAccounts) Pick(_ context.Context, provider core.AgentKind, prefer s
 	}
 	sort.Strings(ids)
 	return a.accounts[ids[0]], nil
+}
+
+func (a *fakeAccounts) ReportInfo(_ context.Context, id string, info core.AgentInfo) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	acc, ok := a.accounts[id]
+	if !ok {
+		return core.ErrNotFound
+	}
+	acc.Info = info
+	a.accounts[id] = acc
+	return nil
 }
 
 func (a *fakeAccounts) ReportUsage(_ context.Context, id string, u core.Usage) error {

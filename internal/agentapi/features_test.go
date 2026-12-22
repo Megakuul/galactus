@@ -1281,3 +1281,84 @@ func TestPerSessionLimits(t *testing.T) {
 		t.Fatalf("replacing at the limit: %d", code)
 	}
 }
+
+// ---------------------------------------------------------------- models
+
+func TestModelsIsTheCatalogueOnly(t *testing.T) {
+	f := newFixture(t)
+	path, _ := f.open(t, "s1", "p1")
+	// Without accounts wired the answer is an empty catalogue, not an error.
+	code, _, raw := (cl{path}).call(t, "GET", wire.PathModels, nil, nil)
+	if code != 200 || strings.TrimSpace(string(raw)) != "{}" {
+		t.Fatalf("no accounts: %d %q", code, raw)
+	}
+
+	checked := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+	sockDir, err := os.MkdirTemp("", "ga")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(sockDir) })
+	d := f.deps()
+	d.SocketDir = sockDir
+	d.Accounts = agentapitest.Accounts{
+		{
+			ID: "acc-secret-1", Provider: core.AgentClaude, Label: "private-label", ConfigDir: "/secret/config/dir",
+			Usage: core.Usage{WindowPercent: 37.5, WeeklyPercent: 81.25},
+			Info: core.AgentInfo{
+				Plan: "Claude Max", CLIVersion: "2.1.0", LoggedIn: true, CheckedAt: checked,
+				Models: []core.Model{
+					{ID: "opus", Name: "Opus", Resolved: "claude-opus-5-5", Efforts: []string{"low", "medium", "high"}, DefaultEffort: "medium", Default: true},
+					{ID: "claude-old-1", Legacy: true},
+				},
+			},
+		},
+		{
+			ID: "acc-secret-2", Provider: core.AgentClaude, Label: "second-label",
+			Info: core.AgentInfo{
+				Plan: "Claude Pro", CLIVersion: "2.0.0", LoggedIn: true, CheckedAt: checked.Add(-time.Hour),
+				Models: []core.Model{{ID: "opus"}, {ID: "sonnet"}},
+			},
+		},
+		// Never checked: its provider is left out.
+		{ID: "acc-secret-3", Provider: core.AgentCodex, Label: "third-label"},
+	}
+	srv := agentapi.New(d)
+	t.Cleanup(func() { srv.Close() })
+	path, closeFn, err := srv.Open(context.Background(), core.Session{ID: "s1", ProjectID: "p1", Agent: core.AgentClaude, State: core.SessionRunning}, f.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { closeFn() })
+
+	var got map[core.AgentKind]core.AgentCatalog
+	code, _, raw = (cl{path}).call(t, "GET", wire.PathModels, nil, &got)
+	if code != 200 {
+		t.Fatalf("%d %s", code, raw)
+	}
+	c, ok := got[core.AgentClaude]
+	if !ok || len(got) != 1 {
+		t.Fatalf("catalogue %+v", got)
+	}
+	var ids []string
+	for _, m := range c.Models {
+		ids = append(ids, m.ID)
+	}
+	if strings.Join(ids, " ") != "opus claude-old-1 sonnet" {
+		t.Errorf("models %v", ids)
+	}
+	if m := c.Models[0]; m.Resolved != "claude-opus-5-5" || m.DefaultEffort != "medium" || !reflect.DeepEqual(m.Efforts, []string{"low", "medium", "high"}) || !m.Default {
+		t.Errorf("opus = %+v", m)
+	}
+	if !c.Models[1].Legacy {
+		t.Errorf("claude-old-1 = %+v", c.Models[1])
+	}
+	if c.CLIVersion != "2.1.0" || !reflect.DeepEqual(c.Plans, []string{"Claude Max", "Claude Pro"}) || !c.CheckedAt.Equal(checked) {
+		t.Errorf("catalogue header %+v", c)
+	}
+	for _, secret := range []string{"acc-secret", "label", "/secret", "config_dir", "usage", "37.5", "81.25", "logged_in"} {
+		if strings.Contains(string(raw), secret) {
+			t.Errorf("the answer contains %q:\n%s", secret, raw)
+		}
+	}
+}

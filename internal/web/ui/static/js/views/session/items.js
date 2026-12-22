@@ -4,9 +4,10 @@
 import { h, icon, reconcile } from '../../core/dom.js';
 import { fmtDuration, fmtCount, fmtClock, fmtCountdown } from '../../lib/format.js';
 import { outputText } from '../../lib/tools.js';
+import { isCard } from '../../lib/timeline.js';
 import { markdown } from '../../ui/content.js';
 import { copyButton, countdown } from '../../ui/kit.js';
-import { toolView } from './toolviews.js';
+import { toolView, stepsView } from './toolviews.js';
 
 function userItem(item) {
   const files = item.files.length ? h('div', { class: 'msg-files' }, item.files.map((f) => h('span', { class: 'chip' }, icon(/\.(png|jpe?g|gif|webp|svg)$/i.test(f) ? 'image' : 'attach'), h('span', { class: 'truncate' }, f.split('/').pop())))) : null;
@@ -85,6 +86,7 @@ export function renderItem(item, env) {
     case 'assistant': return assistantItem(item);
     case 'thinking': return thinkingItem(item, env);
     case 'tool': return toolView(item, env);
+    case 'steps': return stepsView(item, env);
     case 'system': return systemItem(item, env);
     case 'error': return errorItem(item);
     case 'turnend': return turnEnd(item);
@@ -93,12 +95,10 @@ export function renderItem(item, env) {
   }
 }
 
-const CARDS = ['run', 'ask', 'preview', 'deploy', 'pr', 'artifact'];
-
 /** How a tool's holder is styled: a card, or its kind of row. '' for non-tools. */
 export function holderKind(item) {
   if (item.type !== 'tool') return '';
-  return item.view.kind === 'galactus' && CARDS.includes(item.view.sub) ? 'card' : item.view.kind;
+  return isCard(item) ? 'card' : item.view.kind;
 }
 
 /**
@@ -106,6 +106,7 @@ export function holderKind(item) {
  * changes the card is redrawn (a job finished, a question was answered).
  */
 export function depSignature(item, model) {
+  if (item.type === 'steps') return item.children.map((c) => depSignature(c, model)).join('');
   if (item.type !== 'tool') return '';
   let sig = '';
   const v = item.view;

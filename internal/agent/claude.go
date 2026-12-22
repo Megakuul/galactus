@@ -2,6 +2,7 @@ package agent
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -188,6 +189,79 @@ var claudeRequestSeq atomic.Int64
 
 func (Claude) InterruptInput() []byte {
 	return []byte(fmt.Sprintf(`{"type":"control_request","request_id":"galactus-%d","request":{"subtype":"interrupt"}}`+"\n", claudeRequestSeq.Add(1)))
+}
+
+func (Claude) NewAsideRef() string { return newUUID() }
+
+// Aside branches the conversation with --fork-session.
+//
+// [RUN] Claude Code 2.1.347: `--resume A --fork-session --session-id B`
+// answered from A's history under the new ID B and left A without the
+// question; `--resume B` continued the branch; in plan mode it read a file
+// and refused to create one.
+//
+// The session's settings file is left out on purpose: its Stop hook writes
+// the end-of-turn marker of the session, which a side question must not do.
+func (Claude) Aside(s Session, ref string, first bool, question string) (Command, error) {
+	if s.Ref == "" || s.RefAssigned {
+		return Command{}, errors.New("the session has no conversation yet")
+	}
+	argv := []string{s.Bin, "--print",
+		"--output-format", "stream-json",
+		"--verbose",
+		"--include-partial-messages",
+		"--permission-mode", "plan",
+	}
+	if s.Instructions != "" {
+		argv = append(argv, "--append-system-prompt-file", filepath.Join(s.InstallDir, claudeInstructionsFile))
+	}
+	if s.Model != "" {
+		argv = append(argv, "--model", s.Model)
+	}
+	if s.Effort != "" {
+		argv = append(argv, "--effort", s.Effort)
+	}
+	if first {
+		argv = append(argv, "--resume", s.Ref, "--fork-session", "--session-id", ref)
+	} else {
+		argv = append(argv, "--resume", ref)
+	}
+	// The prompt goes through stdin: as an argument a question that starts
+	// with a dash would be read as an option.
+	return Command{Argv: argv, Env: Claude{}.env(s), Stdin: []byte(AsidePreface + question), CloseStdin: true}, nil
+}
+
+// AsideFiles: transcripts live under projects/<working directory with every
+// non-alphanumeric character as a dash>/<id>.jsonl.
+func (Claude) AsideFiles(s Session, ref string) []string {
+	if !validUUID(ref) {
+		return nil
+	}
+	slug := []byte(s.WorkDir)
+	for i, c := range slug {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9') {
+			slug[i] = '-'
+		}
+	}
+	dir := filepath.Join(s.ConfigDir, "projects", string(slug))
+	return []string{filepath.Join(dir, ref+".jsonl"), filepath.Join(dir, ref)}
+}
+
+func validUUID(s string) bool {
+	if len(s) != 36 {
+		return false
+	}
+	for i, c := range []byte(s) {
+		switch {
+		case i == 8 || i == 13 || i == 18 || i == 23:
+			if c != '-' {
+				return false
+			}
+		case !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f'):
+			return false
+		}
+	}
+	return true
 }
 
 func (c Claude) Attach(s Session) (Command, error) {

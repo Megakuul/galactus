@@ -76,17 +76,29 @@ conventional object, drawn plainly: a house for Home, a rocket for Deploy, an
 identity card for Accounts. No brand metaphors in the navigation.
 
 **Provider marks** are a second, separate set in
-`ui/static/icons/providers.svg`, used only through `avatar()`: a glyph in the
+`ui/static/icons/providers.svg`, used only through `avatar()`: the product's
+own mark (Claude, Codex, Antigravity, Gemini) as a single-colour path in the
 agent's colour on a tinted tile (17% of the agent colour over `--surface-2`,
-32% border). They are our own drawings, not vendor logos (see VENDORED.md for
-why): Claude is an open orbit around a core, Codex is code brackets around a
-point, Antigravity is a body lifting off its trails, Gemini is the sign of
-the Twins; unknown providers get a neutral rounded square. Same 24px grid and
-round caps as the icon set, with a filled dot and heavier strokes so they
-hold at small sizes. Tile/glyph sizes: 32/20 (default), 24/16 (`small`),
-20/14 and 16/12 (`size`). The mark always stands next to the product name;
-where it does not, pass `label: true` so it carries the name. Never draw or
-import a vendor's logo here without verified permission.
+32% border). They are the vendors' marks, used so that an account or session
+is recognised at a glance and only to name the vendor's own product (see
+VENDORED.md for sources and terms); unknown providers get a neutral rounded
+square of our own. Tile/mark sizes: 32/20 (default), 24/16 (`small`), 20/14
+and 16/12 (`size`). The mark normally stands next to the product name; where
+it does not, pass `label: true` so it carries the name. Do not recolour a
+mark beyond the single agent colour, distort it, or combine it with other
+artwork.
+
+**Project marks** (`projectMark()` in `js/ui/project-icon.js`) stand next to
+a project's name wherever one is named. A project with an icon in its
+repository (a favicon or app icon; see docs/API.md, Revision 5) is shown with
+it, on a neutral plate that neither a dark nor a light transparent logo
+disappears on. Every other project gets its initials on a tile built like the
+agent mark's (17% tint, 32% border), in one of ten hues derived from the
+project's ID, so projects stay tellable apart and keep their colour
+everywhere. The hues are tints with a letter on them and never carry meaning.
+Sizes as for provider marks, plus 40 on a project's own card; below 24px the
+tile holds one letter. The image is someone else's drawing: it is never
+recoloured, cropped or animated.
 
 **The app mark** (`icons/icon.svg`, the PNGs are rendered from it) is an
 orbit ring as an iris, a vertical slit for a pupil and one body on the ring,
@@ -239,6 +251,7 @@ Gains are peak linear amplitude before the master.
 | Segmented | `segmented()` | one of a few modes |
 | Choice cards | `choiceCards()` | one of a few options that each need a sentence (audience, AI traces) |
 | Chips | `.chip` | filters, attachments, queued messages |
+| Project mark | `.pmark`, `projectMark()`, `projectRef()` | the project's icon or its initials, next to its name |
 | Switch | `toggle()`, `setting()` | applies at once |
 | Slider | `slider()` | range plus numeric entry, same value |
 | Meter / progress | `meter()`, `progress()`, `.orbit`, `.spinner` | unknown is hatched, never 0 |

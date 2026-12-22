@@ -26,7 +26,7 @@ const (
 	reasonCancelled   = "cancelled"
 	reasonShutdown    = "shutdown"
 	reasonStartFailed = "start_failed"
-	reasonNodeLost    = "node_lost"
+	reasonNodeLost    = core.JobReasonNodeLost
 )
 
 // job is one core.Job from Run until its end. It is also the core.JobHandle.
@@ -60,6 +60,9 @@ type job struct {
 	// reservedOn is the node kept free for this job, see "Aging" in sched.go.
 	reservedOn *nodeState
 	needsKey   string // see classKey
+	// scope is the user the job's session works for, "" for none: the job
+	// only runs on nodes this user may use (Service.Access).
+	scope string
 	// detailAt is when the record was last written and published.
 	detailAt time.Time
 	// Store writes, see saveJob: saveQ holds the states to write, saveReq
@@ -194,6 +197,9 @@ func (s *Service) Run(ctx context.Context, req core.JobRequest) (core.JobHandle,
 		done:   make(chan struct{}),
 		q:      newMsgQueue(s.outputBufferBytes, s.abandonAfter),
 	}
+	if s.Access != nil && req.SessionID != "" {
+		j.scope = s.Access.SessionActor(ctx, req.SessionID)
+	}
 	j.log = newJobLog(s.cfg.JobLogsDir(), id, s.JobLogBytes, func(err error) {
 		s.log.Warn("job output cannot be stored", "job", id, "err", err)
 	})
@@ -205,7 +211,7 @@ func (s *Service) Run(ctx context.Context, req core.JobRequest) (core.JobHandle,
 	}
 	// A request no enrolled node can ever satisfy is refused before a job
 	// record exists: nothing was queued, nothing ran.
-	if err := s.eligibilityLocked(req.Needs); err != nil {
+	if err := s.explainJobLocked(s.listLocked(), j); err != nil {
 		s.mu.Unlock()
 		return nil, err
 	}

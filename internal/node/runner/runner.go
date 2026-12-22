@@ -313,6 +313,10 @@ func (r *Runner) Start(spec proto.JobSpec, sink Sink) error {
 			return fmt.Errorf("job dir %q leaves the workspace", d)
 		}
 	}
+	// Before anything is fetched or written for the job.
+	if err := r.refuseUnisolated(); err != nil {
+		return err
+	}
 	ctx, cancel := context.WithCancelCause(context.Background())
 	j := &job{spec: spec, sink: sink, ctx: ctx, stop: cancel, done: make(chan struct{}), stdinQ: make(chan proto.JobInput, 256), limitQ: make(chan limitReq, 1)}
 	r.mu.Lock()
@@ -926,6 +930,11 @@ func (r *Runner) run(j *job) proto.JobExit {
 	ls := launchSpec{
 		jobID: spec.JobID, argv: r.selfArgv(spec.Argv), env: map[string]string{}, tree: tree, dir: dir, home: home, runDir: runDir,
 		tty: spec.TTY, gpu: spec.GPU, display: spec.Display, note: j.note,
+	}
+	// Asked again: the owner may have required isolation while the job was
+	// queued or its tree was being fetched.
+	if err := r.refuseUnisolated(); err != nil {
+		return failed("%v", err)
 	}
 	// A job in a container sees the display only if it is handed in, so
 	// there the owner's word can be kept. A native job runs as the user

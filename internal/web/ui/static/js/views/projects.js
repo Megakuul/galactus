@@ -7,6 +7,7 @@ import { scope } from '../core/store.js';
 import { agentLabel, plural, STATE_LABEL, stateTone } from '../lib/format.js';
 import { githubMissingNote } from './integrations.js';
 import { audienceField, tracesField, projectBadges, badgeSig, hasProjectSettings } from './project-settings.js';
+import { projectMark } from '../ui/project-icon.js';
 import { avatar, timeEl, gate, skeleton, empty, button, busy, sheet, field, segmented, toggle, setting, pageHead, pill, tag, toast, pullToRefresh, note } from '../ui/kit.js';
 
 export function openCreateProject(ctx) {
@@ -72,14 +73,14 @@ function paintCard(el, p) {
   const last = sessions.reduce((t, s) => (s.updated_at > t ? s.updated_at : t), '');
   const deps = new Map();
   for (const d of data.deployments.value) if (d.project_id === p.id && !deps.has(d.target_id)) deps.set(d.target_id, d);
-  const sig = [p.name, p.github_repo, p.default_agent, running, questions, trouble, ideas, last, live.length, [...deps.values()].map((d) => d.id + d.state).join(), badgeSig(p)].join('|');
+  const sig = [p.name, p.github_repo, p.default_agent, running, questions, trouble, ideas, last, live.length, [...deps.values()].map((d) => d.id + d.state).join(), badgeSig(p), p.icon].join('|');
   if (el.dataset.sig === sig) return;
   el.dataset.sig = sig;
   // Under which rules agents work here: audience profile and AI traces.
   const rules = el.querySelector('.project-rules');
   render(rules, projectBadges(p));
   rules.hidden = !rules.firstChild;
-  render(el.querySelector('.project-mark'), p.name.trim().slice(0, 1).toUpperCase());
+  render(el.querySelector('.project-mark'), projectMark(p, { size: 40 }));
   el.querySelector('.card-title').textContent = p.name;
   el.querySelector('.project-repo').textContent = p.github_repo || 'not linked to GitHub';
   render(el.querySelector('.project-agent'), avatar(p.default_agent, { small: true, live: running > 0, label: true }));

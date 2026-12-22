@@ -8,6 +8,7 @@ import * as prefs from '../core/prefs.js';
 import { scope } from '../core/store.js';
 import { agentLabel, agentShort, plural, STATE_LABEL, stateTone, shortCommit, isZeroTime, fmtTime } from '../lib/format.js';
 import { markdown, fileDiff } from '../ui/content.js';
+import { projectMark } from '../ui/project-icon.js';
 import { avatar, timeEl, tabs, segmented, skeleton, empty, button, busy, confirm, toast, toastError, pageHead, pill, statePill, tag, errorBox, menu, iconButton, select, sheet, field, note, spinner } from '../ui/kit.js';
 import { ideaBox } from './home.js';
 import { settingsPanel, projectBadges, badgeSig, hasProjectSettings } from './project-settings.js';
@@ -314,11 +315,13 @@ export function mount(root, params, ctx) {
     const follow = () => {
       const p = data.projects.get(id);
       if (p) Object.assign(project, p);
-      const sig = [project.name, project.github_repo, project.default_branch, project.default_agent, badgeSig(project)].join('|');
+      const sig = [project.name, project.github_repo, project.default_branch, project.default_agent, badgeSig(project), project.icon].join('|');
       if (sig === headSig) return;
       headSig = sig;
       ctx.setTitle(project.name);
       head.setTitle(project.name);
+      // setTitle replaced the title's content; the mark goes back in front.
+      head.querySelector('.page-title').prepend(projectMark(project, { size: 32 }));
       head.setSub(sub());
     };
     s.on(data.projects, follow);

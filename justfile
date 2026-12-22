@@ -166,7 +166,7 @@ lint-ci:
     tools/nixtool actionlint shellcheck -- actionlint
     tools/nixtool shellcheck -- shellcheck tools/*.sh tools/nixtool tools/pre-commit
 
-# Recompute vendorHash in nix/package.nix after go.mod/go.sum changed
+# Recompute vendorHash in nix/go.nix after go.mod/go.sum changed
 [group('build')]
 vendor-hash:
     nix/update-vendor-hash.sh
