@@ -1,6 +1,6 @@
 // The menu bar icon of `galactus-node tray` (tray_darwin.go), run by
-// osascript. Arguments: the file with what to show, and the process that
-// writes it; the icon goes when that process does.
+// osascript. Arguments: the file with what to show, the process that writes
+// it, and the title of the last entry. The icon goes when the process does.
 ObjC.import('Cocoa');
 ObjC.import('signal');
 
@@ -36,7 +36,7 @@ function run(argv) {
     view.lines.forEach((line) => add(line, null));
     menu.addItem($.NSMenuItem.separatorItem);
     if (url) add('Open Galactus', 'open:');
-    add('Hide this icon', 'hide:');
+    add(argv[2], 'quit:');
     item.setMenu(menu);
   };
 
@@ -44,7 +44,7 @@ function run(argv) {
     name: 'GalactusTray',
     methods: {
       'open:': { types: ['void', ['id']], implementation: () => { $.NSWorkspace.sharedWorkspace.openURL($.NSURL.URLWithString(url)); } },
-      'hide:': { types: ['void', ['id']], implementation: () => { app.terminate(null); } },
+      'quit:': { types: ['void', ['id']], implementation: () => { app.terminate(null); } },
       'tick:': { types: ['void', ['id']], implementation: () => { if ($.kill(parent, 0) !== 0) app.terminate(null); draw(); } },
     },
   });

@@ -233,3 +233,18 @@ func platformStatus(e *svcEnv) svcState {
 	}
 	return st
 }
+
+// platformStop leaves the service enabled: it is back at the next boot.
+func platformStop(e *svcEnv) error {
+	if out, err := e.systemctl("stop", unitName); err != nil {
+		return commandFailed(out, err, "systemctl", "--user", "stop", unitName)
+	}
+	return nil
+}
+
+func platformStart(e *svcEnv) error {
+	if out, err := e.systemctl("start", unitName); err != nil {
+		return commandFailed(out, err, "systemctl", "--user", "start", unitName)
+	}
+	return nil
+}

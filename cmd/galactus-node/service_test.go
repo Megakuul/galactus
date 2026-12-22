@@ -139,7 +139,7 @@ func TestServiceCommandErrors(t *testing.T) {
 	if _, errOut, code := svc(); code != 2 || !strings.Contains(errOut, "service install") || !strings.Contains(errOut, "service uninstall") || !strings.Contains(errOut, "service status") {
 		t.Errorf("bare `service`: %d %q", code, errOut)
 	}
-	if _, errOut, code := svc("start"); code != 1 || !strings.Contains(errOut, `unknown service command "start"`) {
+	if _, errOut, code := svc("restart"); code != 1 || !strings.Contains(errOut, `unknown service command "restart"`) {
 		t.Errorf("unknown sub-command: %d %q", code, errOut)
 	}
 	state := t.TempDir()

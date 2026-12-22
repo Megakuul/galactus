@@ -17,6 +17,9 @@ const (
 	trayExeName = "galactus-node-tray.exe" // Windows, see tray_windows.go
 	trayPoll    = 3 * time.Second
 	trayMaxLine = 80
+	// Quitting ends the helper too, not only its icon: whoever wants the
+	// machine for themselves for a while finds the switch here.
+	trayQuit = "Quit until the next start"
 )
 
 type trayState string

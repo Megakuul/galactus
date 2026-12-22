@@ -92,3 +92,22 @@ func platformStatus(e *svcEnv) svcState {
 	}
 	return st
 }
+
+// platformStop unloads the agent; launchd loads its file again at the next
+// login.
+func platformStop(e *svcEnv) error {
+	if out, err := e.run("launchctl", "bootout", agentTarget(e)); err != nil && platformActive(e) {
+		return commandFailed(out, err, "launchctl", "bootout", agentTarget(e))
+	}
+	return nil
+}
+
+func platformStart(e *svcEnv) error {
+	if platformActive(e) {
+		return nil
+	}
+	if out, err := e.run("launchctl", "bootstrap", "gui/"+e.uid, plistPath(e)); err != nil {
+		return commandFailed(out, err, "launchctl", "bootstrap", "gui/"+e.uid, plistPath(e))
+	}
+	return nil
+}

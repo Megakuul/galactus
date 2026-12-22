@@ -94,7 +94,7 @@ func TestStayAwake(t *testing.T) {
 	dir := t.TempDir()
 	marker := filepath.Join(dir, "held")
 	refused := awakeRequest{"everything", []string{"sh", "-c", "echo denied >&2; exit 1"}}
-	granted := awakeRequest{"sleep", []string{"sh", "-c", "touch " + marker + "; cat; rm " + marker}}
+	granted := awakeRequest{"sleep", []string{"sh", "-c", "touch '" + marker + "'; cat; rm '" + marker + "'"}}
 	var mu sync.Mutex
 	var log []string
 	want := true

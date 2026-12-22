@@ -177,6 +177,13 @@ func TestWindowsSetup(t *testing.T) {
 	ended := make(chan error, 1)
 	go func() { ended <- icon.Wait() }()
 
+	// What quitting the icon runs, and the way back.
+	must("service", "stop")
+	if s := must("service", "status"); !strings.Contains(s, "stopped") || !strings.Contains(s, "at boot") {
+		t.Error("a stopped service")
+	}
+	must("service", "start")
+
 	// The update: the same command again, without a token.
 	if out := must("setup"); !strings.Contains(out, "running and connected") {
 		t.Error("the update does not report a connected node")

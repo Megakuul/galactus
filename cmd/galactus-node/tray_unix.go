@@ -40,3 +40,11 @@ func oneTray(stateDir string) (func(), error) {
 	f.WriteAt([]byte(strconv.Itoa(os.Getpid())+"\n"), 0)
 	return func() { f.Close() }, nil
 }
+
+func trayStop(stateDir string) error {
+	e, err := newSvcEnv(stateDir)
+	if err != nil {
+		return err
+	}
+	return platformStop(e)
+}

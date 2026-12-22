@@ -69,7 +69,7 @@ func cmdTray(args []string) error {
 		return err
 	}
 	var out strings.Builder
-	cmd := exec.Command("/usr/bin/osascript", "-l", "JavaScript", "-e", trayScript, file, fmt.Sprint(os.Getpid()))
+	cmd := exec.Command("/usr/bin/osascript", "-l", "JavaScript", "-e", trayScript, file, fmt.Sprint(os.Getpid()), trayQuit)
 	cmd.Stderr = &out
 	if err := cmd.Start(); err != nil {
 		return err
@@ -85,7 +85,8 @@ func cmdTray(args []string) error {
 			if err != nil {
 				return fmt.Errorf("the menu bar icon ended: %w: %s", err, strings.TrimSpace(out.String()))
 			}
-			return nil
+			// It ends by itself only when somebody chose to quit.
+			return trayStop(*stateDir)
 		case <-t.C:
 			if replaced() {
 				cmd.Process.Kill()
@@ -101,7 +102,7 @@ func trayPlistPath(e *svcEnv) string {
 	return filepath.Join(e.home, "Library", "LaunchAgents", trayLabel+".plist")
 }
 
-// KeepAlive only after a failure: "Hide this icon" is a normal end.
+// KeepAlive only after a failure: quitting is a normal end.
 const trayPlist = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- Shows the Galactus node of this Mac in the menu bar. Written by

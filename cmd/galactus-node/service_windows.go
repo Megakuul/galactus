@@ -193,7 +193,17 @@ func setupElevated(args []string) error {
 	if err != nil {
 		return err
 	}
-	words := []string{"setup"}
+	if err := runElevated(exe, append([]string{"setup"}, args...), windows.SW_SHOWNORMAL); err != nil {
+		return fmt.Errorf("%w (asking for them failed: %v)", errNotElevated, err)
+	}
+	fmt.Println("Setup needs administrator rights and continues in a new window.")
+	return nil
+}
+
+// runElevated starts a program as administrator, once the person at the
+// machine agrees.
+func runElevated(exe string, args []string, show int32) error {
+	var words []string
 	for _, a := range args {
 		words = append(words, syscall.EscapeArg(a))
 	}
@@ -206,11 +216,7 @@ func setupElevated(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := windows.ShellExecute(0, verb, file, params, nil, windows.SW_SHOWNORMAL); err != nil {
-		return fmt.Errorf("%w (asking for them failed: %v)", errNotElevated, err)
-	}
-	fmt.Println("Setup needs administrator rights and continues in a new window.")
-	return nil
+	return windows.ShellExecute(0, verb, file, params, nil, show)
 }
 
 // setupEnrolment leaves the service's state directory with an identity: the
@@ -654,6 +660,28 @@ func platformUninstall(e *svcEnv) error {
 	e.say("Removed the helper from %s.", dir)
 	e.say("The enrolment and the workspaces stay in %s; delete that directory if this machine should not come back, and the node in the control panel (Fleet).", e.stateDir)
 	return nil
+}
+
+// platformStop leaves the service automatic: it is back at the next boot.
+func platformStop(e *svcEnv) error { return withService(stopService) }
+func platformStart(e *svcEnv) error {
+	return withService(func(s *mgr.Service) error { return s.Start() })
+}
+
+func withService(do func(*mgr.Service) error) error {
+	if !elevated() {
+		return errNotElevated
+	}
+	m, s, err := openService()
+	if err != nil {
+		return err
+	}
+	defer m.Disconnect()
+	if s == nil {
+		return fmt.Errorf("the service %s is not installed", winServiceName)
+	}
+	defer s.Close()
+	return do(s)
 }
 
 func platformStatus(e *svcEnv) svcState {

@@ -62,6 +62,10 @@ func TestSetupLinux(t *testing.T) {
 		t.Error("running setup again forgot a decision of the owner")
 	}
 
+	if err := platformStop(e); err != nil || !f.called("systemctl --user stop galactus-node.service") || f.called("systemctl --user disable") {
+		t.Errorf("quitting the tray icon: %v", err)
+	}
+
 	removeTray(e)
 	restoreSleep(e)
 	for _, p := range []string{desktop, filepath.Join(e.etc, sleepDropIns[0].path), filepath.Join(e.etc, sleepDropIns[1].path)} {

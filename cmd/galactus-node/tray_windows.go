@@ -44,6 +44,15 @@ func openURL(u string) error {
 	return exec.Command(filepath.Join(dir, "rundll32.exe"), "url.dll,FileProtocolHandler", u).Start()
 }
 
+// trayStop asks for administrator rights: stopping a service needs them.
+func trayStop(string) error {
+	dir, err := programDir()
+	if err != nil {
+		return err
+	}
+	return runElevated(filepath.Join(dir, winExeName), []string{"service", "stop"}, windows.SW_HIDE)
+}
+
 // letTrayRead lets the machine's users read the service's status, and only
 // that: the directory it lies in stays closed to them.
 func letTrayRead(stateDir, file string) {

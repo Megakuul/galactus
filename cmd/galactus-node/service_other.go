@@ -25,3 +25,6 @@ func removeTray(e *svcEnv)        {}
 func cmdTray([]string) error {
 	return errors.New("there is no tray icon on this system")
 }
+
+func platformStop(e *svcEnv) error  { return platformSupported() }
+func platformStart(e *svcEnv) error { return platformSupported() }

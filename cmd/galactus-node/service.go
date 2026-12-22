@@ -12,6 +12,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -33,6 +34,9 @@ const serviceUsage = `Usage:
       (--require-isolation, --allow-screenshots=false, ...) and stores them.
   galactus-node service uninstall
       stop and remove that service. The enrolment and the workspaces stay.
+  galactus-node service stop | start
+      stop the helper and its jobs until the next start of the machine (macOS:
+      the next login), or start it again now. Quitting the tray icon stops it.
   galactus-node service status
       whether the service is installed, enabled and running, which
       executable it starts, and what this machine's owner allows.
@@ -130,7 +134,7 @@ func cmdService(args []string) error {
 		return flag.ErrHelp
 	}
 	sub := args[0]
-	if sub != "install" && sub != "uninstall" && sub != "status" {
+	if !slices.Contains([]string{"install", "uninstall", "status", "stop", "start"}, sub) {
 		fmt.Fprint(os.Stderr, serviceUsage)
 		return fmt.Errorf("unknown service command %q", sub)
 	}
@@ -175,6 +179,10 @@ func cmdService(args []string) error {
 		}
 		restoreSleep(e)
 		return nil
+	case "stop":
+		return platformStop(e)
+	case "start":
+		return platformStart(e)
 	}
 	return serviceStatus(e)
 }

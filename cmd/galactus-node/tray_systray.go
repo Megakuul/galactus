@@ -4,7 +4,7 @@ package main
 
 import (
 	"flag"
-	"fmt"
+	"log"
 	"slices"
 	"time"
 
@@ -50,7 +50,7 @@ func trayMenu(stateDir string) {
 	}
 	systray.AddSeparator()
 	open := systray.AddMenuItem("Open Galactus", "Open the control panel in the browser")
-	hide := systray.AddMenuItem("Hide this icon", "The node keeps working; the icon is back at the next login")
+	quit := systray.AddMenuItem(trayQuit, "Ends the running jobs and takes this node offline; it is back at the next start")
 
 	var shown trayView
 	show := func() {
@@ -91,9 +91,13 @@ func trayMenu(stateDir string) {
 				show()
 			case <-open.ClickedCh:
 				if err := openURL(shown.URL); err != nil {
-					fmt.Printf("cannot open %s: %v\n", shown.URL, err)
+					log.Printf("cannot open %s: %v", shown.URL, err)
 				}
-			case <-hide.ClickedCh:
+			case <-quit.ClickedCh:
+				if err := trayStop(stateDir); err != nil {
+					log.Printf("cannot stop the node: %v", err)
+					continue
+				}
 				systray.Quit()
 				return
 			}
