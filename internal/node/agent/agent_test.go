@@ -56,6 +56,7 @@ type node struct {
 	state  string
 	// What the owner of the test node allows; everything is off at first.
 	screenshots, localTunnels atomic.Bool
+	statusJobs                atomic.Int32 // from the last OnStatus
 }
 
 // startNode enrols against the fake control plane and runs a helper the way
@@ -108,6 +109,7 @@ func startNodeMode(t *testing.T, cp *nodetest.ControlPlane, grace time.Duration,
 		SpoolDir:         filepath.Join(state, "spool"),
 		MinBackoff:       20 * time.Millisecond,
 		MaxBackoff:       200 * time.Millisecond,
+		OnStatus:         func(s Status) { n.statusJobs.Store(int32(s.Jobs)) },
 		Logf:             t.Logf,
 	})
 	if err != nil {
@@ -345,8 +347,18 @@ func TestProtocol(t *testing.T) {
 
 	// A job: sync, run, stdin, output on both streams, exit code.
 	c.Send(proto.MsgJobStart, "j1", shJob("j1", "ws1", `cat hello.txt sub/data.txt; echo warn >&2; read x; echo "got $x"; exit 4`))
+	statusJobs := func(want int32) {
+		t.Helper()
+		for end := time.Now().Add(10 * time.Second); n.statusJobs.Load() != want; time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("the status says %d running jobs, want %d", n.statusJobs.Load(), want)
+			}
+		}
+	}
+	statusJobs(1)
 	c.Send(proto.MsgJobStdin, "j1", proto.JobInput{Data: []byte("input line\n")})
 	r := c.Job(t, "j1", 30*time.Second)
+	statusJobs(0)
 	if r.Exit.ExitCode != 4 || r.Exit.Error != "" || r.Stdout != "first version\ndata\ngot input line\n" || r.Stderr != "warn\n" {
 		t.Fatalf("job 1: %+v", r)
 	}

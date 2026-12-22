@@ -2,6 +2,7 @@ package runner
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -97,18 +98,23 @@ func detectContainer(cfg *Config) (*containerLauncher, error) {
 	return nil, errors.Join(errs...)
 }
 
+// rtOutput returns what the runtime prints on stdout. Its warnings are not
+// part of that: podman prints some the first time a user runs it.
 func rtOutput(timeout time.Duration, rt string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, rt, args...)
 	cmd.WaitDelay = time.Second
-	out, err := cmd.CombinedOutput()
-	s := strings.TrimSpace(string(out))
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err := cmd.Run()
+	s := strings.TrimSpace(stdout.String())
 	if err != nil {
-		if len(s) > 400 {
-			s = s[len(s)-400:]
+		said := strings.TrimSpace(s + "\n" + stderr.String())
+		if len(said) > 400 {
+			said = said[len(said)-400:]
 		}
-		return s, fmt.Errorf("%v: %s", err, s)
+		return s, fmt.Errorf("%v: %s", err, said)
 	}
 	return s, nil
 }

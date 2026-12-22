@@ -391,9 +391,8 @@ fi
 live=$(delegated_now)
 if [ -n "$live" ]; then
 	say "delegation: your running user manager has: $live"
-	case " $live " in
-	*" cpu "*" memory "*) ;;
-	*) note "Your running user manager lacks the cpu or memory controller (it has: $live). The delegation takes effect when it restarts: log out of every session, or reboot. Until then the helper reports best-effort limits." ;;
+	case " $(missing_controllers "$live") " in
+	*" cpu "* | *" memory "*) note "Your running user manager lacks the cpu or memory controller (it has: $live). The delegation takes effect when it restarts: log out of every session, or reboot. Until then the helper reports best-effort limits." ;;
 	esac
 fi
 

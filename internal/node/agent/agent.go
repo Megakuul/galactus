@@ -83,7 +83,8 @@ type Config struct {
 	// by the control plane, over all jobs. Default 16 MiB.
 	AckWindow int
 
-	// OnStatus is told about connection changes (for `galactus-node status`).
+	// OnStatus is told about changes of the connection and of the number of
+	// running jobs (for `galactus-node status`, the tray, machine updates).
 	OnStatus func(Status)
 	Logf     func(format string, args ...any)
 }
@@ -120,6 +121,7 @@ type Agent struct {
 	wake      chan struct{}
 
 	smu     sync.Mutex
+	pubmu   sync.Mutex // one OnStatus at a time, the newest last
 	status  Status
 	limitsQ chan proto.Limits
 }
@@ -190,6 +192,8 @@ func (a *Agent) Status() Status {
 }
 
 func (a *Agent) setStatus(f func(*Status)) {
+	a.pubmu.Lock()
+	defer a.pubmu.Unlock()
 	a.smu.Lock()
 	f(&a.status)
 	s := a.status
@@ -569,6 +573,7 @@ func (s *session) ticker() {
 	a := s.a
 	t := time.NewTicker(a.cfg.LoadInterval)
 	defer t.Stop()
+	jobs := -1
 	for {
 		var l proto.Load
 		if a.cfg.Load != nil {
@@ -578,6 +583,12 @@ func (s *session) ticker() {
 			l.Time = time.Now().UTC()
 		}
 		l.JobCores, l.JobMemoryBytes, l.RunningJobs = a.cfg.Runner.Usage()
+		if l.RunningJobs != jobs {
+			// The tray icon shows the number, and a machine's update waits
+			// for it to be 0.
+			jobs = l.RunningJobs
+			a.setStatus(func(*Status) {})
+		}
 		if !s.send(proto.MsgLoad, "", l) {
 			return
 		}

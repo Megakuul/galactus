@@ -38,6 +38,16 @@ func TestDelegationNotes(t *testing.T) {
 	t.Logf("this machine delegates %q to the user manager", userControllers())
 }
 
+// TestRuntimeOutput: podman's warnings must not end up in what is parsed.
+func TestRuntimeOutput(t *testing.T) {
+	if out, err := rtOutput(10*time.Second, "sh", "-c", `echo 'level=warning' >&2; echo '{"ok":true}'`); err != nil || out != `{"ok":true}` {
+		t.Fatalf("%q %v", out, err)
+	}
+	if _, err := rtOutput(10*time.Second, "sh", "-c", "echo why >&2; exit 3"); err == nil || !strings.Contains(err.Error(), "why") {
+		t.Fatalf("a failure without its reason: %v", err)
+	}
+}
+
 func TestContainerNotes(t *testing.T) {
 	none := errors.Join(fmt.Errorf("podman: %w", errNotInstalled), fmt.Errorf("docker: %w", errNotInstalled))
 	if n := containerNotes(none); len(n) != 1 || !strings.HasPrefix(n[0], "no container runtime") {
