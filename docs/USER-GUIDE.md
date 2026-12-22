@@ -382,6 +382,8 @@ their output, thinking, state changes. The side panel (**Context**) shows
 the account and its usage, the branch, uncommitted and unpushed changes,
 jobs, previews, artifacts and open questions.
 
+- The line at the top of the box says what becomes of a message: it goes to
+  the agent at once, or joins its queue and why.
 - **Send** (`Ctrl+Enter`): while the agent works, the message is **queued**
   and delivered when the turn ends. Queued messages show above the box;
   remove one before it is delivered with its **Remove from queue** button.
@@ -442,7 +444,10 @@ in the UI or on Discord unblocks it.
 
 ## 7. Ideas
 
-An idea is a note without a session: **Home > Capture an idea**, a
+An idea is a note for later: no agent sees it until you start a session
+from it. (What you type into the box of a session is a message instead: it
+joins that agent's queue. A line in each box says which one it is.) Write
+one in **Home > Capture an idea**, a
 project's **Ideas** tab, a message in a project's Discord channel, or a
 direct message to the bot. Ideas without a project land in **Home > Ideas
 to sort**, where **Move** files them under a project. **Start a session

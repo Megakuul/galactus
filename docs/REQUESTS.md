@@ -75,11 +75,11 @@ Also asked for the same day:
   passkey confirmation).
   **Done:** the project's settings, group GitHub (D61). Tested against local
   repositories, not against GitHub itself.
-- [ ] Make the difference between a session's message box and the idea box
+- [x] Make the difference between a session's message box and the idea box
   obvious in the console; requests typed into a session join that agent's
   queue, ideas wait until a session is started from them.
-  **Audit:** the two boxes look alike and neither says where its text goes
-  (`views/session/composer.js`, `views/home.js`).
+  **Done:** a line in each box says where its text goes, for a session also
+  when the agent gets it.
 - [x] A queued message must be delivered even while the agent keeps background
   work running, and messages must not overtake older ones.
   **Audit:** covered by `TestBackgroundWork` and `TestQueuedMessages`: delivery in

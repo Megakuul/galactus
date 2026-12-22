@@ -37,9 +37,12 @@
 .limit-row > .icon { color: var(--warn); width: 16px; height: 16px; }
 
 .idea-form { display: flex; flex-direction: column; gap: var(--s-2); }
-.idea-text { min-height: 64px; resize: none; }
+.idea-dest { display: flex; gap: 6px; font-size: var(--fs-sm); color: var(--text-2); line-height: 1.4; }
+.idea-dest > .icon { flex: none; width: 15px; height: 15px; margin-top: 2px; color: var(--warn); }
+.idea-text { min-height: 64px; resize: none; border-style: dashed; }
 .idea-bar { display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; }
 .idea-bar .select { width: auto; max-width: 180px; min-height: 40px; padding-block: 6px; flex: 0 1 auto; }
+@media (max-width: 520px) { .idea-bar > .grow { display: none; } .idea-bar .select { flex: 1 1 80px; } }
 .idea-list { margin-top: 0; }
 .idea-row { display: flex; gap: var(--s-3); padding: var(--s-3) var(--s-4); align-items: flex-start; flex-wrap: wrap; }
 .idea-row + .idea-row { border-top: 1px solid var(--line); }

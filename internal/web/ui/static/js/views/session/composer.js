@@ -6,7 +6,7 @@
 import { h, icon, mount, isTouch } from '../../core/dom.js';
 import * as api from '../../core/api.js';
 import * as prefs from '../../core/prefs.js';
-import { fmtBytes, plural, debounce } from '../../lib/format.js';
+import { fmtBytes, plural, debounce, agentShort } from '../../lib/format.js';
 import { fuzzy } from '../../lib/fuzzy.js';
 import { byPriority } from '../../lib/priority.js';
 import { markdown } from '../../ui/content.js';
@@ -16,6 +16,18 @@ import * as sound from '../../ui/sound.js';
 
 // The server takes a plain file name: no directories or control characters.
 const safeName = (name) => String(name || '').replace(/[\\/\x00-\x1f\x7f]/g, '_').replace(/^\.+$/, '').slice(0, 200);
+
+/** What becomes of a message sent now: [in bold, the rest]. */
+function destination(state, who) {
+  switch (state) {
+    // A question is asked in the middle of a turn, so that one is still going.
+    case 'waiting':
+    case 'running': return [`Joins ${who}'s queue`, ', sent when this turn ends'];
+    case 'paused': return [`Joins ${who}'s queue`, ', sent when you resume'];
+    case 'limited': return [`Joins ${who}'s queue`, ', sent when the limit lifts'];
+    default: return [`Goes to ${who}`, ' at once'];
+  }
+}
 
 const Recognition = typeof window !== 'undefined' ? window.SpeechRecognition || window.webkitSpeechRecognition : null;
 
@@ -48,14 +60,15 @@ export function createComposer(model, opts) {
   const stopBtn = h('button', { class: 'composer-stop', type: 'button', title: 'Interrupt the agent (Esc)', aria: { label: 'Interrupt the agent' }, hidden: true }, icon('stop'));
   // Silent on the press: the message is heard when it has gone (send/queue).
   const sendBtn = h('button', { class: 'composer-send', type: 'submit', title: 'Send (Ctrl+Enter)', dataset: { sound: 'none' }, aria: { label: 'Send' }, disabled: true }, icon('send'));
-  const hint = h('span', { class: 'composer-hint xs faint' });
+  // Says where the text goes: the box for ideas looks alike and does something else.
+  const destEl = h('div', { class: 'composer-dest' });
   const nowBtn = h('button', { class: 'btn btn-sm btn-ghost composer-now', type: 'button', hidden: true, title: 'Interrupt the current turn and deliver this message at once' }, icon('bolt'), 'Send now');
   nowBtn.addEventListener('click', () => send(true));
 
   const form = h('form', { class: 'composer-box' },
-    filesEl, slashEl,
+    destEl, filesEl, slashEl,
     h('div', { class: 'composer-field' }, input, previewEl),
-    h('div', { class: 'composer-bar' }, attachBtn, slashBtn, previewBtn, micBtn, actionsBtn, hint, h('span', { class: 'grow' }), nowBtn, stopBtn, sendBtn),
+    h('div', { class: 'composer-bar' }, attachBtn, slashBtn, previewBtn, micBtn, actionsBtn, h('span', { class: 'grow' }), nowBtn, stopBtn, sendBtn),
     fileInput);
   const closedEl = h('div', { class: 'composer-closed', hidden: true });
   const el = h('div', { class: 'composer' }, banner, queueEl, form, closedEl);
@@ -80,7 +93,6 @@ export function createComposer(model, opts) {
     stopBtn.hidden = !running || paused;
     sendBtn.title = paused ? 'Queue until the session is resumed (Ctrl+Enter)' : limited ? 'Queue until the usage limit lifts (Ctrl+Enter)' : running ? 'Queue for the end of this turn (Ctrl+Enter)' : 'Send (Ctrl+Enter)';
     sendBtn.classList.toggle('is-queue', running || paused || limited);
-    hint.textContent = paused && input.value.trim() ? 'Queued until you resume' : limited && input.value.trim() ? 'Queued until the limit lifts' : running && input.value.trim() ? 'Queued until this turn ends' : '';
     nowBtn.hidden = !running || paused || !ready() || sending;
   };
 
@@ -339,7 +351,10 @@ export function createComposer(model, opts) {
     }
     banner.hidden = !content || closed;
     if (content) mount(banner, content);
-    input.placeholder = sess.state === 'paused' ? 'Queue a message for when you resume…' : sess.state === 'limited' ? 'Queue a message for when the limit lifts…' : sess.state === 'running' ? 'Queue a message for the end of this turn…' : sess.state === 'waiting' ? 'Answer above, or send a message…' : 'Message the agent…';
+    const who = agentShort(sess.agent);
+    input.placeholder = sess.state === 'waiting' ? 'Answer above, or send a message…' : `Message ${who}…`;
+    const [fate, rest] = destination(model.tl.pausing ? 'paused' : sess.state, who);
+    mount(destEl, icon('message'), h('span', { class: 'truncate' }, h('b', null, fate), rest));
     paintSend();
     paintQueue();
   }

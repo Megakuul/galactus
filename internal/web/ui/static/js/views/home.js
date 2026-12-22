@@ -44,7 +44,9 @@ export function ideaBox({ projectID = '', onSaved, autofocus = false } = {}) {
   const save = h('button', { class: 'btn btn-primary', type: 'submit', disabled: true }, 'Save idea');
   const start = h('button', { class: 'btn', type: 'button', disabled: true, title: 'Start a session with this as the prompt' }, icon('play'), 'Start now');
   text.addEventListener('input', () => { save.disabled = start.disabled = !text.value.trim(); });
-  const form = h('form', { class: 'idea-form' }, text, h('div', { class: 'idea-bar' }, proj, h('span', { class: 'grow' }), start, save), err);
+  // Says where the text goes: the message box of a session looks alike and does something else.
+  const dest = h('p', { class: 'idea-dest' }, icon('bulb'), h('span', null, h('b', null, 'Kept for later'), '. No agent works on it until you start a session from it.'));
+  const form = h('form', { class: 'idea-form' }, dest, text, h('div', { class: 'idea-bar' }, proj, h('span', { class: 'grow' }), start, save), err);
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     if (!text.value.trim()) return;

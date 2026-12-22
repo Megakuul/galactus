@@ -282,7 +282,10 @@
 @media (min-width: 900px) { .composer { padding: var(--s-2) var(--s-6) var(--s-4); } }
 .composer-box { position: relative; border: 1px solid var(--line-2); border-radius: var(--r-xl); background: var(--surface); box-shadow: var(--shadow-1); transition: border-color var(--dur-1), box-shadow var(--dur-1); }
 .composer-box:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-.composer-input { display: block; width: 100%; border: 0; background: none; resize: none; outline: none; padding: 12px 14px 4px; font-size: var(--fs-md); line-height: 1.45; max-height: 40dvh; }
+.composer-dest { display: flex; align-items: center; gap: 6px; padding: 8px 14px 0; font-size: var(--fs-xs); color: var(--text-3); min-width: 0; }
+.composer-dest > .icon { flex: none; width: 13px; height: 13px; color: var(--accent); }
+.composer-dest b { font-weight: 600; color: var(--text-2); }
+.composer-input { display: block; width: 100%; border: 0; background: none; resize: none; outline: none; padding: 6px 14px 4px; font-size: var(--fs-md); line-height: 1.45; max-height: 40dvh; }
 .composer-input::placeholder { color: var(--text-3); }
 .composer-preview { padding: 12px 14px 4px; max-height: 40dvh; overflow: auto; min-height: 44px; }
 .composer-bar { display: flex; align-items: center; gap: 0; padding: 2px 6px 6px; min-width: 0; }
