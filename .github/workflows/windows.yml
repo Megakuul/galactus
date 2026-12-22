@@ -91,5 +91,11 @@ jobs:
           GALACTUS_TEST_SETUP: "1"
         run: |
           $env:GALACTUS_NODE_BINARY = "$PWD\galactus-node-windows-amd64.exe"
-          .\setup.test.exe '-test.run=^(TestWindowsSetup|TestKeepAwake|TestKeepAwakeProblems|TestLogFile|TestReadTray|TestTrayIcons|TestGUIProgram)$' '-test.v' '-test.timeout=10m'
-          exit $LASTEXITCODE
+          .\setup.test.exe '-test.run=^(TestWindowsSetup|TestKeepAwake|TestKeepAwakeProblems|TestLogFile|TestReadTray|TestTrayIcons|TestGUIProgram)$' '-test.v' '-test.timeout=10m' 2>&1 | Tee-Object -Variable out
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            # As an annotation too: those can be read without the run's log.
+            $why = ($out | Out-String -Stream | Where-Object { $_ -match '_test\.go:\d+:|--- FAIL|panic|^\s+\d{4}/' } | Select-Object -Last 40) -join '%0A'
+            Write-Output "::error::$why"
+          }
+          exit $code
