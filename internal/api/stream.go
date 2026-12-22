@@ -68,8 +68,15 @@ const streamWriteTimeout = 15 * time.Second
 type deltaSegment struct {
 	session  string
 	thinking bool
-	text     []byte
-	time     time.Time
+	// tool and parent mark pieces that are not the agent's own answer: the
+	// input of a tool call being written (JSON text) and the writing of a
+	// sub-agent. They must reach the browser with these marks, or it shows
+	// them as answer text.
+	tool   json.RawMessage
+	toolID string
+	parent string
+	text   []byte
+	time   time.Time
 }
 
 // deltaBuffer collects streaming pieces for one client. Agents emit them a
@@ -84,8 +91,25 @@ type deltaBuffer struct {
 }
 
 type deltaData struct {
-	Text     string `json:"text"`
-	Thinking bool   `json:"thinking"`
+	Text     string          `json:"text"`
+	Thinking bool            `json:"thinking"`
+	Tool     json.RawMessage `json:"tool,omitempty"`
+	Parent   string          `json:"parent_tool_use_id,omitempty"`
+}
+
+// toolID reads the id of the tool call a piece belongs to; "" for none.
+func (d deltaData) toolID() string {
+	if len(d.Tool) == 0 || string(d.Tool) == "null" {
+		return ""
+	}
+	var t struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(d.Tool, &t)
+	if t.ID == "" {
+		return "?"
+	}
+	return t.ID
 }
 
 func asEvent(payload any) (core.Event, bool) {
@@ -111,7 +135,8 @@ func (b *deltaBuffer) add(m core.Message) bool {
 	if json.Unmarshal(ev.Data, &d) != nil {
 		return false
 	}
-	if d.Text == "" {
+	tid := d.toolID()
+	if d.Text == "" && tid == "" {
 		return true
 	}
 	if b.size+len(d.Text) > maxPendingDelta {
@@ -127,8 +152,11 @@ func (b *deltaBuffer) add(m core.Message) bool {
 			break
 		}
 	}
-	if last == nil || last.thinking != d.Thinking {
-		last = &deltaSegment{session: ev.SessionID, thinking: d.Thinking}
+	if last == nil || last.thinking != d.Thinking || last.toolID != tid || last.parent != d.Parent {
+		last = &deltaSegment{session: ev.SessionID, thinking: d.Thinking, toolID: tid, parent: d.Parent}
+		if tid != "" {
+			last.tool = d.Tool
+		}
 		b.segs = append(b.segs, last)
 	}
 	last.text = append(last.text, d.Text...)
@@ -286,7 +314,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	flush := func(session string) error {
 		for _, seg := range pending.take(session) {
-			data, _ := json.Marshal(deltaData{Text: string(seg.text), Thinking: seg.thinking})
+			data, _ := json.Marshal(deltaData{Text: string(seg.text), Thinking: seg.thinking, Tool: seg.tool, Parent: seg.parent})
 			ev := core.Event{SessionID: seg.session, Time: seg.time, Kind: core.EventDelta, Data: data}
 			if err := send(topicSessionDelta, ev); err != nil {
 				return err

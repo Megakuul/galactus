@@ -526,3 +526,42 @@ func TestSSEDeltaBackpressureNeverBlocksTheBus(t *testing.T) {
 		t.Fatalf("healthy stream got %+v", ev)
 	}
 }
+
+// The input of a tool call arrives as fragments of JSON, marked with the
+// tool; a sub-agent's writing is marked with its parent. Without the marks
+// the browser shows both as the agent's answer, which is how raw JSON
+// reached the conversation.
+func TestDeltaBufferKeepsToolAndParentMarks(t *testing.T) {
+	var b deltaBuffer
+	add := func(data string) {
+		b.add(core.Message{Topic: topicSessionDelta, Payload: core.Event{SessionID: "s", Kind: core.EventDelta, Data: []byte(data)}})
+	}
+	add(`{"text":"Let me look. ","thinking":false}`)
+	add(`{"text":"","thinking":false,"tool":{"id":"t1","name":"Bash"}}`)
+	add(`{"text":"{\"command\":","thinking":false,"tool":{"id":"t1","name":"Bash"}}`)
+	add(`{"text":"\"ls\"}","thinking":false,"tool":{"id":"t1","name":"Bash"}}`)
+	add(`{"text":"sub says","thinking":false,"parent_tool_use_id":"t0"}`)
+	add(`{"text":"Done.","thinking":false}`)
+
+	segs := b.take("s")
+	if len(segs) != 4 {
+		t.Fatalf("%d segments, want answer, tool input, sub-agent, answer", len(segs))
+	}
+	if string(segs[0].text) != "Let me look. " || segs[0].toolID != "" || segs[0].parent != "" {
+		t.Errorf("answer segment: %+v", segs[0])
+	}
+	if segs[1].toolID != "t1" || string(segs[1].text) != `{"command":"ls"}` || !strings.Contains(string(segs[1].tool), `"Bash"`) {
+		t.Errorf("tool segment: id %q text %q tool %s", segs[1].toolID, segs[1].text, segs[1].tool)
+	}
+	if segs[2].parent != "t0" || segs[2].toolID != "" {
+		t.Errorf("sub-agent segment: %+v", segs[2])
+	}
+	if string(segs[3].text) != "Done." || segs[3].toolID != "" || segs[3].parent != "" {
+		t.Errorf("last segment: %+v", segs[3])
+	}
+	for _, seg := range segs {
+		if seg.toolID == "" && seg.parent == "" && strings.Contains(string(seg.text), "command") {
+			t.Errorf("tool input leaked into answer text: %q", seg.text)
+		}
+	}
+}
