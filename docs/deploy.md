@@ -802,21 +802,39 @@ nix build -L .#checks.x86_64-linux.vm-galactus       # the real galactusd behind
 nix build -L .#checks.x86_64-linux.deploy            # deployments against a NixOS target
 ```
 
-`nix/go.nix` holds the single `vendorHash` for all binaries. After any
-change to `go.mod`/`go.sum` run `nix/update-vendor-hash.sh` (`just
-vendor-hash`); nothing else needs refreshing.
-
-The build is split so that a rebuild after a commit is cheap (`nix/go.nix`
-explains how):
+The Go build is split with [gobuild.nix](https://github.com/adisbladis/gobuild.nix)
+(`nix/go.nix` explains how), so that a rebuild compiles what changed and what
+imports it:
 
 | Derivation | Contains | Rebuilt when |
 | --- | --- | --- |
-| `galactus-go-modules`, `galactus-go-modcache` | downloaded and unpacked dependencies | `go.mod`/`go.sum` change |
-| `galactus-go-deps-<os>-<arch>` | compiled standard library and dependencies | `go.mod`/`go.sum` change, nixpkgs bump |
-| `galactus-go-pkgs-<os>-<arch>` | Galactus's own packages, compiled once for all binaries | a non-test file under `cmd/` or `internal/` changes |
-| `galactusd`, `galactus`, `galactus-node`, ... | the linked binary | every commit (the version carries the revision); links only |
+| `go` | the compiled standard library | nixpkgs bump |
+| one per module, e.g. `modernc.org-sqlite` | a third-party module and its compiled packages | it or a module it requires is bumped |
+| one per package, e.g. `galactus-go-linux-amd64-internal-session` | one compiled package of this repository | a non-test file of it, or of a package it imports, changes; `go.mod` changes |
+| `galactusd`, `galactus`, `galactus-node`, ... | the main package and the linked binary | every commit (the version carries the revision) |
+
+`gobuild-nix.lock` names the modules with their hashes and the imports between
+the packages. After a change to `go.mod`/`go.sum`, and after adding a package or
+an import between packages, run `nix run path:.#update-go-lock` (`just
+go-lock`). A module version that differs from `go.mod` stops the evaluation;
+imports that are out of date only make rebuilds slower, and the `go-lock` check
+reports them.
 
 A commit that touches only docs, tests, `examples/`, `packaging/` or `nix/`
-links the binaries again and compiles nothing. A server with
-`services.galactus.selfUpdate.enable` keeps the caches of its running version
-out of garbage collection (about 1 GB).
+links the binaries again and compiles nothing else. A server with
+`services.galactus.selfUpdate.enable` keeps the compiled packages of its running
+version out of garbage collection.
+
+`tools/measure-rebuild.sh` times a rebuild after a one-file change.
+Three binaries on 8 cores, before and after the split into packages (best to
+worst of three runs):
+
+| Changed file | One derivation for all packages | One per package |
+| --- | --- | --- |
+| `cmd/galactusd/main.go` | 6.1 to 6.4 s | 3.0 s |
+| `internal/store/store.go` | 5.4 to 5.5 s | 4.9 to 5.0 s |
+| `internal/session/queue.go` | 5.5 to 5.6 s | 5.1 to 5.5 s |
+| `internal/core/core.go` (nearly everything imports it) | 5.2 to 5.4 s | 7.7 to 7.8 s |
+
+A derivation costs about half a second before it compiles anything, which is
+what the last row shows. A first build from nothing took 43 s.

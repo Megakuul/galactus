@@ -1,7 +1,6 @@
-# One builder for all Galactus binaries. They are mains of a single Go module,
-# so they share one source tree, one go.mod and one set of build caches
-# (nix/go.nix). This derivation only links: the standard library, the
-# dependencies and Galactus's own packages come compiled from those caches.
+# One builder for all Galactus binaries. They are mains of a single Go module
+# and share its compiled packages (nix/go.nix). This derivation compiles the
+# main package and links.
 #
 #   cmd     which cmd/<name> to build ("galactusd", "galactus-node", "galactus")
 #   goos    cross-compile target, e.g. "windows" or "darwin"; null = host
@@ -14,12 +13,13 @@
 # toolchain to build, everything comes from the binary cache).
 #
 # `version` contains the git revision and so changes with every commit. It is
-# used here and nowhere in nix/go.nix: a new commit links again (seconds) and
-# compiles nothing unless Go sources changed.
+# used here and nowhere in nix/go.nix: a new commit links again (about a
+# second) and compiles no other package unless Go sources changed.
 {
   lib,
   stdenv,
   callPackage,
+  gobuild-nix,
   version,
   cmd,
   goos ? null,
@@ -28,7 +28,11 @@
 }:
 
 let
-  parts = callPackage ./go.nix { inherit goos goarch; };
+  parts = callPackage ./go.nix { inherit gobuild-nix goos goarch; };
+  path = "${parts.modulePath}/${subPackage}";
+  main =
+    parts.packages.${path}
+      or (throw "${subPackage} is not in gobuild-nix.lock; run: nix run path:.#update-go-lock");
 
   cross = goos != null || goarch != null;
   suffix = lib.optionalString cross "-${goos}-${goarch}";
@@ -38,27 +42,23 @@ stdenv.mkDerivation {
   pname = cmd + suffix;
   inherit version;
 
-  src = parts.buildSrc;
+  src = parts.packageSrc path;
 
-  nativeBuildInputs = [
-    parts.go
-    parts.lndir
-  ];
+  nativeBuildInputs = [ parts.goSet.hooks.goAppHook ];
+  # The packages and modules it is made of.
+  buildInputs = main.propagatedBuildInputs;
+  dontPatch = true;
+  dontUpdateAutotoolsGnuConfigScripts = true;
 
   inherit (parts) env;
 
-  dontConfigure = true;
-
   buildPhase = ''
     runHook preBuild
-    ${parts.useCaches [
-      parts.depsCache
-      parts.pkgsCache
-    ]}
+    ${parts.useCores}
     mkdir -p $out/bin
-    # -v names the packages that are compiled here. With complete caches that
-    # is none: any package listed in the build log was missing from them.
-    go build -v -o $out/bin/ -ldflags="-s -w -X main.version=${version}" ./${subPackage}
+    # -v names the packages that are compiled here. With a current lock that
+    # is the main package alone: any other one was missing from the parts.
+    go build -v -o $out/bin/ -ldflags="-s -w -X main.version=${version}" ${path}
     runHook postBuild
   '';
 
@@ -80,9 +80,17 @@ stdenv.mkDerivation {
 
   passthru = {
     inherit exe;
-    # For nix/update-vendor-hash.sh and nix/checks.nix.
-    inherit (parts) goModules;
+    # For nix/checks.nix.
     goParts = parts;
+    # What the next rebuild starts from (nix/self-update.nix).
+    buildParts = [
+      parts.go
+      parts.goSet.std
+      parts.goSet.hooks.goPackageHook
+      parts.goSet.hooks.goModuleHook
+      parts.goSet.hooks.goAppHook
+    ]
+    ++ main.propagatedBuildInputs;
   };
 
   meta = {

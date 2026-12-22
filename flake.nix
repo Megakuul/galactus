@@ -13,10 +13,17 @@
     inputs.nixpkgs.follows = "nixpkgs";
   };
 
+  # One derivation per Go package and module (nix/go.nix).
+  inputs.gobuild-nix = {
+    url = "github:adisbladis/gobuild.nix";
+    flake = false;
+  };
+
   outputs =
     {
       self,
       nixpkgs,
+      gobuild-nix,
       nixpkgs-agents,
       disko,
     }:
@@ -42,6 +49,7 @@
         pkgs.callPackage ./nix/package.nix (
           {
             inherit version;
+            gobuild-nix = import gobuild-nix { };
           }
           // args
         );
@@ -132,6 +140,11 @@
         in
         native
         // cross
+        // {
+          update-go-lock = pkgs.callPackage ./nix/update-go-lock.nix {
+            gobuild-nix = import gobuild-nix { };
+          };
+        }
         # QEMU, firmware and drivers for the Windows VM node (R7.6), and
         # galactus-winvm, the manual/debug driver for such a VM, wrapped with
         # that runtime.
@@ -223,7 +236,14 @@
         in
         import ./nix/checks.nix {
           inherit (p) galactusd;
-          inherit (pkgs) git stdenv;
+          inherit (pkgs)
+            git
+            jq
+            lib
+            openssh
+            stdenv
+            writeText
+            ;
         }
         // {
           # Runs without any Go main: module, hardening, Caddy (UI and

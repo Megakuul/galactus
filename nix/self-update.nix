@@ -150,22 +150,13 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    # Keep what a rebuild starts from: the Go toolchain and the build caches
-    # of the running version (nix/go.nix). They are build inputs, not runtime
+    # Keep what a rebuild starts from: the Go toolchain and the compiled
+    # packages of the running version (nix/go.nix). They are build inputs, not runtime
     # dependencies, so without this the garbage collector (nix.gc, or
     # min-free during a build) deletes them and the next update compiles the
     # standard library and every dependency again, which takes minutes on a
-    # small server. Costs about 1 GB of disk.
-    system.extraDependencies =
-      let
-        parts = config.services.galactus.package.goParts or null;
-      in
-      lib.optionals (parts != null) [
-        parts.go
-        parts.modCache
-        parts.depsCache
-        parts.pkgsCache
-      ];
+    # small server.
+    system.extraDependencies = config.services.galactus.package.buildParts or [ ];
 
     systemd.services.galactus-self-update = {
       description = "Update this server from the Galactus repository";

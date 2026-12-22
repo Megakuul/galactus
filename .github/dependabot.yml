@@ -1,6 +1,6 @@
 # Go modules and pinned actions, weekly, grouped so one PR carries a week's
 # minor/patch bumps. Dependabot rewrites go.mod/go.sum like `go get`; after
-# merging a gomod PR run `just vendor-hash` (the flake's vendorHash changes).
+# merging a gomod PR run `just go-lock` (the flake builds what gobuild-nix.lock names).
 version: 2
 updates:
   - package-ecosystem: gomod

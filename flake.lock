@@ -20,6 +20,22 @@
         "type": "github"
       }
     },
+    "gobuild-nix": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1783937263,
+        "narHash": "sha256-EmDhsAvMSPnSi3ZYEMa2J+OHeHo7Y1kHqAT8aV8bTgE=",
+        "owner": "adisbladis",
+        "repo": "gobuild.nix",
+        "rev": "0876beb0aa0572581b008600bb1a8b92c080413e",
+        "type": "github"
+      },
+      "original": {
+        "owner": "adisbladis",
+        "repo": "gobuild.nix",
+        "type": "github"
+      }
+    },
     "nixpkgs": {
       "locked": {
         "lastModified": 1797460341,
@@ -55,6 +71,7 @@
     "root": {
       "inputs": {
         "disko": "disko",
+        "gobuild-nix": "gobuild-nix",
         "nixpkgs": "nixpkgs",
         "nixpkgs-agents": "nixpkgs-agents"
       }

@@ -182,10 +182,15 @@ lint-ci:
     tools/nixtool actionlint shellcheck -- actionlint
     tools/nixtool shellcheck -- shellcheck tools/*.sh tools/nixtool tools/pre-commit
 
-# Recompute vendorHash in nix/go.nix after go.mod/go.sum changed
+# Rewrite gobuild-nix.lock after go.mod/go.sum or the imports between packages changed
 [group('build')]
-vendor-hash:
-    nix/update-vendor-hash.sh
+go-lock:
+    nix run path:.#update-go-lock
+
+# Time what a one-file change costs to rebuild through the flake
+[group('build')]
+measure-rebuild *args:
+    tools/measure-rebuild.sh "$@"
 
 # Web UI demo server with fake data, no login (args go to devserver: -addr, -quiet, -strict, -latency, ...)
 [group('run')]

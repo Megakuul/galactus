@@ -135,10 +135,11 @@ okay I have a lot of confusion. We are now first session on galactus building ga
 5. [x] A new session opens in the session window itself; the first message is
    typed there (`views/session/new.js`).
 6. [x] Project icons come from the repository (`internal/project/icon.go`).
-7. [ ] Not as requested. `nix/go.nix` has shared layers: one derivation compiles
-   all of Galactus's packages. Asked for: one derivation per Go package with
-   gobuild.nix. Rebuild after a one-file change today, for the three binaries on
-   an 8-core machine: 5.2 to 6.4 s, 4 derivations, whichever file changes.
+7. [x] One derivation per Go package with gobuild.nix, and one per third-party
+   module (D62). Rebuild after a one-file change, three binaries, 8 cores: 3.0 s
+   for a `main.go` (was 6.3), 4.9 to 5.5 s for a package few others import (was
+   5.4 to 5.6), 7.7 s for `internal/core`, which nearly all import (was 5.4).
+   Not tried on the server itself.
 
 ### Sent 13:20 UTC
 please also on the chat UI where you talk to me right now please ensure that it has a little buffer so that if the chat writes json {"command"... that it does not write this to the output until the full json is retreived if that makes sense

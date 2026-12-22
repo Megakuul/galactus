@@ -1,0 +1,236 @@
+schema = 1
+
+[locked]
+[locked."fyne.io/systray"]
+hash = "sha256-F2vqwJ40NoGz0cSW+I5MhBC+0BX3lUmwaahbp5eQHkU="
+require = ["github.com/godbus/dbus/v5", "golang.org/x/sys"]
+version = "v1.12.2"
+[locked."github.com/SherClockHolmes/webpush-go"]
+hash = "sha256-ylHBGQqgcRLMUDYBqSRKPKBq28kc6sKSj3JCwHOoomg="
+require = ["github.com/golang-jwt/jwt/v5", "golang.org/x/crypto"]
+version = "v1.4.0"
+[locked."github.com/bwmarrin/discordgo"]
+hash = "sha256-Yks2vwA5OcAOCIMw+qn+2srFca4nAxMOch0fgfWBXnc="
+require = ["github.com/gorilla/websocket", "golang.org/x/crypto"]
+version = "v0.29.0"
+[locked."github.com/coder/websocket"]
+hash = "sha256-LVsOV0K0RzQyNaLVwoFO66XJtfSY0Zum86OmLhEXjAA="
+version = "v1.8.17"
+[locked."github.com/creack/pty"]
+hash = "sha256-YXJSPFBULGLJPwIbd889MtRcfpU0MB/UX4SzntMXpEo="
+version = "v1.1.24"
+[locked."github.com/descope/virtualwebauthn"]
+hash = "sha256-UuSLXjGUFuG5WEUVND913T6Uncp+cpjeAgjR2Wyif9E="
+require = ["github.com/fxamacker/cbor/v2", "github.com/go-webauthn/webauthn", "github.com/go-viper/mapstructure/v2", "github.com/go-webauthn/x", "github.com/golang-jwt/jwt/v5", "github.com/google/go-tpm", "github.com/google/uuid", "github.com/philhofer/fwd", "github.com/tinylib/msgp", "github.com/x448/float16", "golang.org/x/crypto", "golang.org/x/sys"]
+version = "v1.0.5"
+[locked."github.com/dustin/go-humanize"]
+hash = "sha256-YZRIFSUh3Dd22xTQTCwZXIt04+8dkH7bcrAOHhlW+tQ="
+version = "v1.1.0"
+[locked."github.com/fxamacker/cbor/v2"]
+hash = "sha256-UpVgnVbOb/ZMFCAwArSMtOjAoe74Z8EZaMRBEXtAApo="
+require = ["github.com/x448/float16"]
+version = "v2.9.4"
+[locked."github.com/go-viper/mapstructure/v2"]
+hash = "sha256-0R5Snc91m0aUpyvbLkh52xo46gf39Pwmcce84UbH5Vs="
+version = "v2.5.0"
+[locked."github.com/go-webauthn/webauthn"]
+hash = "sha256-ondhT4nfHJV/Nt3r5rRHPFRqSXvIsNieN4tUSYY/PW4="
+require = ["github.com/fxamacker/cbor/v2", "github.com/go-viper/mapstructure/v2", "github.com/go-webauthn/x", "github.com/golang-jwt/jwt/v5", "github.com/google/go-tpm", "github.com/google/uuid", "github.com/tinylib/msgp", "github.com/philhofer/fwd", "github.com/x448/float16", "golang.org/x/crypto", "golang.org/x/sys"]
+version = "v0.18.2"
+[locked."github.com/go-webauthn/x"]
+hash = "sha256-NoiEwkRPnsHn+xujfoja3hzO5+OG9wKB4u0tQyc3yxY="
+require = ["golang.org/x/crypto"]
+version = "v0.3.1"
+[locked."github.com/godbus/dbus/v5"]
+hash = "sha256-hiztj+ec+6BEYVOuPsTIdYjs/rSkVFFq7tAtCwfsfpo="
+version = "v5.1.0"
+[locked."github.com/golang-jwt/jwt/v5"]
+hash = "sha256-3pMn1HG3ACCf//VRia4URe4wwk929EjbodeJFQdD6OI="
+version = "v5.3.1"
+[locked."github.com/google/go-tpm"]
+hash = "sha256-C7XgqrVpkC4HNZf/R/X44RpM0sehcePj1vMUu/+gN5s="
+require = ["golang.org/x/sys"]
+version = "v0.9.8"
+[locked."github.com/google/uuid"]
+hash = "sha256-WiPWxVUqSL82MLkCv4JXBOoEtMs/BeM+LpouG8B+XEg="
+version = "v1.6.0"
+[locked."github.com/gorilla/websocket"]
+hash = "sha256-XqqHTUpNIs4uY9LzjqhFYLEPvjxyMpyqaCcvtneoj+0="
+version = "v1.4.2"
+[locked."github.com/mattn/go-isatty"]
+hash = "sha256-f+tr32b4obqTgpC4NV4rAAnRs4q/7nLm0h/1yPznYYQ="
+require = ["golang.org/x/sys"]
+version = "v0.0.24"
+[locked."github.com/ncruces/go-strftime"]
+hash = "sha256-K3NYoxMmeu4DgDzpazFQFo6J0zQWJG+bg6v6P5SjtEY="
+version = "v1.1.0"
+[locked."github.com/philhofer/fwd"]
+hash = "sha256-FMuH9NpZBfANXQQiwA4wWwSGQJvVX9bIDSMR18bMemw="
+version = "v1.2.0"
+[locked."github.com/remyoudompheng/bigfft"]
+hash = "sha256-7WdyYt3gKCjEdypU/ngT32oKsuLc21V56dFeSXCVK0U="
+version = "v0.0.0-20230129092748-24d4a6f8daec"
+[locked."github.com/tinylib/msgp"]
+hash = "sha256-qnASb9GR5R8qEJ4mu+X3mMwEUamhBzrxJZ1L4wVCR38="
+require = ["github.com/philhofer/fwd"]
+version = "v1.6.4"
+[locked."github.com/x448/float16"]
+hash = "sha256-VNK+zw7W52UB+Q1yTXPC4aCadKdkTNz+q9O6hqhg6/o="
+version = "v0.8.4"
+[locked."golang.org/x/crypto"]
+hash = "sha256-sXOqPd38KjENwlfCSoc53N4no8htsN266zkPGyjVmOs="
+require = ["golang.org/x/sys"]
+version = "v0.57.0"
+[locked."golang.org/x/sys"]
+hash = "sha256-isZgEu9BQMneXyqEGygHRVOT5P8t04r+3KVTrXYdqmI="
+version = "v0.51.0"
+[locked."modernc.org/libc"]
+hash = "sha256-CADfNKrAP97xHXHcmqCQhFfbm1dIPwRedkdTVlXxGV0="
+require = ["github.com/dustin/go-humanize", "github.com/google/uuid", "github.com/mattn/go-isatty", "github.com/ncruces/go-strftime", "golang.org/x/sys", "modernc.org/mathutil", "modernc.org/memory", "github.com/remyoudompheng/bigfft"]
+version = "v1.80.1"
+[locked."modernc.org/mathutil"]
+hash = "sha256-cVsmMJCiS34DX2JJSwiyT/UO3hI36GRFqO8gG6j7Qfc="
+require = ["github.com/remyoudompheng/bigfft"]
+version = "v1.7.1"
+[locked."modernc.org/memory"]
+hash = "sha256-2O07Ni9X8LBxZPCudOxdW8WAzcDuCuCQIU1MdiofJEE="
+require = ["golang.org/x/sys", "modernc.org/mathutil", "github.com/remyoudompheng/bigfft"]
+version = "v1.12.1"
+[locked."modernc.org/sqlite"]
+hash = "sha256-167DBk6gEh9vL1I+SqJZnWjXmXZi7FWVgxplW4jKobw="
+require = ["golang.org/x/sys", "modernc.org/libc", "modernc.org/mathutil", "github.com/dustin/go-humanize", "github.com/google/uuid", "github.com/mattn/go-isatty", "github.com/ncruces/go-strftime", "github.com/remyoudompheng/bigfft", "modernc.org/memory"]
+version = "v1.64.0"
+
+[package]
+[package."github.com/megakuul/galactus/cmd/galactus"]
+dir = "/cmd/galactus"
+require = ["github.com/megakuul/galactus/internal/agentapi/wire", "github.com/megakuul/galactus/internal/core", "github.com/megakuul/galactus/internal/proto"]
+[package."github.com/megakuul/galactus/cmd/galactus-node"]
+dir = "/cmd/galactus-node"
+require = ["github.com/megakuul/galactus/internal/node/agent", "github.com/megakuul/galactus/internal/node/identity", "github.com/megakuul/galactus/internal/node/probe", "github.com/megakuul/galactus/internal/node/runner", "github.com/megakuul/galactus/internal/node/screenshot", "github.com/megakuul/galactus/internal/proto"]
+[package."github.com/megakuul/galactus/cmd/galactus-winvm"]
+dir = "/cmd/galactus-winvm"
+require = ["github.com/megakuul/galactus/internal/winvm"]
+[package."github.com/megakuul/galactus/cmd/galactusd"]
+dir = "/cmd/galactusd"
+require = ["github.com/megakuul/galactus/internal/app", "github.com/megakuul/galactus/internal/config"]
+[package."github.com/megakuul/galactus/internal/access"]
+dir = "/internal/access"
+require = ["github.com/megakuul/galactus/internal/core"]
+[package."github.com/megakuul/galactus/internal/accounts"]
+dir = "/internal/accounts"
+require = ["github.com/megakuul/galactus/internal/config", "github.com/megakuul/galactus/internal/core"]
+[package."github.com/megakuul/galactus/internal/agent"]
+dir = "/internal/agent"
+require = ["github.com/megakuul/galactus/internal/core"]
+[package."github.com/megakuul/galactus/internal/agent/fakecli"]
+dir = "/internal/agent/fakecli"
+require = []
+[package."github.com/megakuul/galactus/internal/agentapi"]
+dir = "/internal/agentapi"
+require = ["github.com/megakuul/galactus/internal/agentapi/wire", "github.com/megakuul/galactus/internal/core", "github.com/megakuul/galactus/internal/proto"]
+[package."github.com/megakuul/galactus/internal/agentapi/agentapitest"]
+dir = "/internal/agentapi/agentapitest"
+require = ["github.com/megakuul/galactus/internal/core", "github.com/megakuul/galactus/internal/proto"]
+[package."github.com/megakuul/galactus/internal/agentapi/wire"]
+dir = "/internal/agentapi/wire"
+require = ["github.com/megakuul/galactus/internal/core", "github.com/megakuul/galactus/internal/proto"]
+[package."github.com/megakuul/galactus/internal/api"]
+dir = "/internal/api"
+require = ["github.com/megakuul/galactus/internal/access", "github.com/megakuul/galactus/internal/config", "github.com/megakuul/galactus/internal/core", "github.com/megakuul/galactus/internal/proto"]
+[package."github.com/megakuul/galactus/internal/app"]
+dir = "/internal/app"
+require = ["github.com/megakuul/galactus/internal/access", "github.com/megakuul/galactus/internal/accounts", "github.com/megakuul/galactus/internal/agentapi", "github.com/megakuul/galactus/internal/api", "github.com/megakuul/galactus/internal/autoidea", "github.com/megakuul/galactus/internal/bus", "github.com/megakuul/galactus/internal/config", "github.com/megakuul/galactus/internal/core", "github.com/megakuul/galactus/internal/deploy", "github.com/megakuul/galactus/internal/discord", "github.com/megakuul/galactus/internal/inbox", "github.com/megakuul/galactus/internal/nodes", "github.com/megakuul/galactus/internal/preview", "github.com/megakuul/galactus/internal/project", "github.com/megakuul/galactus/internal/session", "github.com/megakuul/galactus/internal/settings", "github.com/megakuul/galactus/internal/store", "github.com/megakuul/galactus/internal/web"]
+[package."github.com/megakuul/galactus/internal/autoidea"]
+dir = "/internal/autoidea"
+require = ["github.com/megakuul/galactus/internal/core", "github.com/megakuul/galactus/internal/usageprobe"]
+[package."github.com/megakuul/galactus/internal/bus"]
+dir = "/internal/bus"
+require = ["github.com/megakuul/galactus/internal/core"]
+[package."github.com/megakuul/galactus/internal/config"]
+dir = "/internal/config"
+require = []
+[package."github.com/megakuul/galactus/internal/core"]
+dir = "/internal/core"
+require = ["github.com/megakuul/galactus/internal/proto"]
+[package."github.com/megakuul/galactus/internal/deploy"]
+dir = "/internal/deploy"
+require = ["github.com/megakuul/galactus/internal/config", "github.com/megakuul/galactus/internal/core"]
+[package."github.com/megakuul/galactus/internal/deploy/cmd/deploy-vmtest"]
+dir = "/internal/deploy/cmd/deploy-vmtest"
+require = ["github.com/megakuul/galactus/internal/config", "github.com/megakuul/galactus/internal/core", "github.com/megakuul/galactus/internal/deploy"]
+[package."github.com/megakuul/galactus/internal/discord"]
+dir = "/internal/discord"
+require = ["github.com/megakuul/galactus/internal/config", "github.com/megakuul/galactus/internal/core", "github.com/megakuul/galactus/internal/proto"]
+[package."github.com/megakuul/galactus/internal/e2e"]
+dir = "/internal/e2e"
+require = []
+[package."github.com/megakuul/galactus/internal/inbox"]
+dir = "/internal/inbox"
+require = ["github.com/megakuul/galactus/internal/core"]
+[package."github.com/megakuul/galactus/internal/node/agent"]
+dir = "/internal/node/agent"
+require = ["github.com/megakuul/galactus/internal/node/runner", "github.com/megakuul/galactus/internal/proto", "github.com/megakuul/galactus/internal/wsync"]
+[package."github.com/megakuul/galactus/internal/node/identity"]
+dir = "/internal/node/identity"
+require = ["github.com/megakuul/galactus/internal/proto"]
+[package."github.com/megakuul/galactus/internal/node/nodetest"]
+dir = "/internal/node/nodetest"
+require = ["github.com/megakuul/galactus/internal/proto", "github.com/megakuul/galactus/internal/wsync"]
+[package."github.com/megakuul/galactus/internal/node/probe"]
+dir = "/internal/node/probe"
+require = ["github.com/megakuul/galactus/internal/proto"]
+[package."github.com/megakuul/galactus/internal/node/runner"]
+dir = "/internal/node/runner"
+require = ["github.com/megakuul/galactus/internal/node/winenv", "github.com/megakuul/galactus/internal/proto"]
+[package."github.com/megakuul/galactus/internal/node/screenshot"]
+dir = "/internal/node/screenshot"
+require = []
+[package."github.com/megakuul/galactus/internal/node/winenv"]
+dir = "/internal/node/winenv"
+require = []
+[package."github.com/megakuul/galactus/internal/nodes"]
+dir = "/internal/nodes"
+require = ["github.com/megakuul/galactus/internal/config", "github.com/megakuul/galactus/internal/core", "github.com/megakuul/galactus/internal/proto", "github.com/megakuul/galactus/internal/wsync"]
+[package."github.com/megakuul/galactus/internal/preview"]
+dir = "/internal/preview"
+require = ["github.com/megakuul/galactus/internal/config", "github.com/megakuul/galactus/internal/core"]
+[package."github.com/megakuul/galactus/internal/project"]
+dir = "/internal/project"
+require = ["github.com/megakuul/galactus/internal/config", "github.com/megakuul/galactus/internal/core"]
+[package."github.com/megakuul/galactus/internal/proto"]
+dir = "/internal/proto"
+require = []
+[package."github.com/megakuul/galactus/internal/sandbox"]
+dir = "/internal/sandbox"
+require = ["github.com/megakuul/galactus/internal/config"]
+[package."github.com/megakuul/galactus/internal/screencast"]
+dir = "/internal/screencast"
+require = []
+[package."github.com/megakuul/galactus/internal/session"]
+dir = "/internal/session"
+require = ["github.com/megakuul/galactus/internal/agent", "github.com/megakuul/galactus/internal/config", "github.com/megakuul/galactus/internal/core", "github.com/megakuul/galactus/internal/sandbox", "github.com/megakuul/galactus/internal/usageprobe"]
+[package."github.com/megakuul/galactus/internal/settings"]
+dir = "/internal/settings"
+require = ["github.com/megakuul/galactus/internal/config"]
+[package."github.com/megakuul/galactus/internal/store"]
+dir = "/internal/store"
+require = ["github.com/megakuul/galactus/internal/core", "github.com/megakuul/galactus/internal/proto"]
+[package."github.com/megakuul/galactus/internal/usageprobe"]
+dir = "/internal/usageprobe"
+require = ["github.com/megakuul/galactus/internal/core"]
+[package."github.com/megakuul/galactus/internal/usageprobe/standin"]
+dir = "/internal/usageprobe/standin"
+require = []
+[package."github.com/megakuul/galactus/internal/web"]
+dir = "/internal/web"
+require = []
+[package."github.com/megakuul/galactus/internal/web/devserver"]
+dir = "/internal/web/devserver"
+require = ["github.com/megakuul/galactus/internal/core", "github.com/megakuul/galactus/internal/proto", "github.com/megakuul/galactus/internal/web"]
+[package."github.com/megakuul/galactus/internal/winvm"]
+dir = "/internal/winvm"
+require = []
+[package."github.com/megakuul/galactus/internal/wsync"]
+dir = "/internal/wsync"
+require = ["github.com/megakuul/galactus/internal/proto"]
