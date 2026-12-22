@@ -11,6 +11,7 @@
 {
   config,
   lib,
+  options,
   pkgs,
   ...
 }:
@@ -107,6 +108,35 @@ in
       };
     };
 
+    nixDaemon = {
+      cores = mkOption {
+        type = types.nullOr types.ints.positive;
+        default = null;
+        example = 8;
+        description = ''
+          Hard limit, in cores, for everything the nix daemon builds. Builds
+          that jobs start run in the daemon and not in the job, so the limits
+          set in the console do not reach them; the helper only tells nix how
+          many cores to use. This limit also slows your own builds. null: none.
+        '';
+      };
+      memory = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        example = "8G";
+        description = "Hard memory limit (systemd's MemoryMax) for the same builds. null: none.";
+      };
+      allowVMs = mkOption {
+        type = types.bool;
+        default = false;
+        description = ''
+          Let nix builds on this machine start virtual machines (KVM), as
+          NixOS tests do. Off by default, because they take cores and memory
+          that no limit of the console holds. Applies to your own builds too.
+        '';
+      };
+    };
+
     allowScreenshots = mkOption {
       type = types.bool;
       default = false;
@@ -177,6 +207,26 @@ in
       "nix-command"
       "flakes"
     ];
+
+    # NixOS sets its default (which includes kvm and nixos-test) at normal
+    # priority, so a plain definition would only add to it.
+    nix.settings.system-features = mkIf (!cfg.nixDaemon.allowVMs) (
+      lib.mkOverride 90 (
+        lib.subtractLists [
+          "kvm"
+          "nixos-test"
+        ] (options.nix.settings.type.getSubOptions [ ]).system-features.default
+      )
+    );
+    systemd.services.nix-daemon.serviceConfig =
+      lib.optionalAttrs (cfg.nixDaemon.cores != null) {
+        CPUQuota = "${toString (cfg.nixDaemon.cores * 100)}%";
+      }
+      // lib.optionalAttrs (cfg.nixDaemon.memory != null) {
+        MemoryMax = cfg.nixDaemon.memory;
+        # A build that needs too much dies, not the daemon.
+        OOMPolicy = "continue";
+      };
 
     systemd.user.services.galactus-node = {
       description = "Galactus node helper";

@@ -146,3 +146,21 @@ func TestRequireIsolation(t *testing.T) {
 		t.Fatalf("isolated job under the requirement: %+v", e)
 	}
 }
+
+func TestNixLimits(t *testing.T) {
+	for _, tc := range []struct {
+		config string
+		cores  float64
+		want   string
+	}{
+		{"", 0.5, "max-jobs = 1\ncores = 1\n"},
+		{"", 3.9, "max-jobs = 1\ncores = 3\n"},
+		{"", 8, "max-jobs = 2\ncores = 4\n"},
+		// The last value counts: a job's own settings stay, except these two.
+		{"cores = 0\nsandbox = true", 2, "cores = 0\nsandbox = true\nmax-jobs = 1\ncores = 2\n"},
+	} {
+		if got := nixLimits(tc.config, tc.cores); got != tc.want {
+			t.Errorf("nixLimits(%q, %v) = %q, want %q", tc.config, tc.cores, got, tc.want)
+		}
+	}
+}

@@ -990,6 +990,13 @@ func (r *Runner) run(j *job) proto.JobExit {
 	// was started with is the one in force.
 	r.applyMu.Lock()
 	ls.lim = r.rebalanceLocked(j)
+	if r.nix != "" {
+		inherited, ok := ls.env["NIX_CONFIG"]
+		if !ok {
+			inherited = os.Getenv("NIX_CONFIG")
+		}
+		ls.env["NIX_CONFIG"] = nixLimits(inherited, ls.lim.cores)
+	}
 	cmd, ctl, err := r.launcher.prepare(ls)
 	if err != nil {
 		r.applyMu.Unlock()

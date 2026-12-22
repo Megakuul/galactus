@@ -202,3 +202,22 @@ func shadowFlakeDir(tree, shadow, flakeDir string) string {
 	}
 	return filepath.Join(shadow, rel)
 }
+
+// nixLimits is the NIX_CONFIG of a job: what it had before, and its share of
+// the cores. Builds do not run in the job but in the nix daemon, outside of
+// the job's cgroup, and the daemon's defaults are every core for each of many
+// builds at once. It takes these two settings from every client. They bound
+// what a build is told to use: a program that ignores it (a virtual machine),
+// and memory, are only bounded by limits on the daemon itself, which take root
+// (services.galactus-node.nixDaemon in nix/node-module.nix).
+func nixLimits(config string, cores float64) string {
+	total := max(1, int(cores))
+	builds := 1
+	if total >= 4 {
+		builds = 2
+	}
+	if config != "" && !strings.HasSuffix(config, "\n") {
+		config += "\n"
+	}
+	return config + fmt.Sprintf("max-jobs = %d\ncores = %d\n", builds, total/builds)
+}

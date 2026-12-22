@@ -392,6 +392,23 @@ Logs: `journalctl --user -u galactus-node` (as that user) or
 `journalctl _SYSTEMD_USER_UNIT=galactus-node.service`.
 Status: `galactus-node status`.
 
+**Nix builds.** `nix build` in a job runs in the nix daemon, outside of the
+job and its limits. The module therefore switches builds that need KVM (NixOS VM
+tests) off unless `nixDaemon.allowVMs = true`, for your own builds too, and can cap the
+daemon, which also slows your own builds:
+
+```nix
+services.galactus-node.nixDaemon = { cores = 8; memory = "8G"; };
+```
+
+Without the module (the helper started by hand), the same in the machine's
+NixOS configuration:
+
+```nix
+systemd.services.nix-daemon.serviceConfig = { CPUQuota = "800%"; MemoryMax = "8G"; OOMPolicy = "continue"; };
+nix.settings.system-features = lib.mkForce [ "benchmark" "big-parallel" ]; # no VMs
+```
+
 **Screenshots (off by default).** A node only lets the control plane and
 agents capture its real screen (screenshots and live screen streaming for
 GUI tests, R9.3) when its owner allows it locally: `allowScreenshots = true`

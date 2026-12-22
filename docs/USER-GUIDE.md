@@ -521,6 +521,13 @@ and freezes running ones until you resume. On Discord: `/limit`, `/pause`,
 `/resume`. **Remove node** fails its running jobs and keeps it from
 reconnecting; to use the machine again, enrol it anew.
 
+**Nix builds are the exception.** They run in the machine's nix daemon, not
+in the job, so these limits do not hold them. The helper tells nix to use only
+the job's share of the cores, as it was when the job started; memory, and
+programs that ignore the number (virtual machines above all), are not bound by
+that. For a hard limit cap the daemon itself, which takes root: `nixDaemon` in
+[deploy.md, section 6](deploy.md#6-nodes).
+
 ### Isolation per OS
 
 | Node | How jobs run | Limits |
