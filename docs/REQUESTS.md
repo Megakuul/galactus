@@ -46,18 +46,16 @@ security review) are in the backlog of `docs/STATUS.md`.
 8. [ ] Then Also ensure the queue is reordered by priority so that higher priority things of galactus are done first
    **Audit:** Messages and ideas have no priority; a queue is strictly first in,
    first out, and cannot be reordered.
-9. [~] Next thing is that the agents should have the ability to install themselves on the system so that they start automatically on startup on windows mac and linux! ALSO for desktops like laptops and mac and windows ensure the galactus node engine shows a tray icon and can be exited while working completely (that shuts it down but should still start after reboot).
-   **Audit:** `galactus-node service install` sets up a systemd user service and a
-   LaunchAgent (`cmd/galactus-node/service*.go`). On Windows the command refuses
-   and only `packaging/windows/install.ps1` registers a logon task. There is no
-   tray icon on any system.
-   **Since then:** `service install` works on Windows too (`setup`, D48). Still
-   missing: the tray icon.
-10. [~] On the agents for desktop devices please also ensure that they allow with a flag that is by default there to aslo change settings to prevent hibernation or sleep while they run does that make sense?
-   **Audit:** The helper never inhibits sleep on any system.
-   **Since then:** `setup` on Windows switches sleep, hibernation and the lid
-   action off by default (`--keep-power-settings` leaves them). Missing: macOS,
-   Linux, and the scheduled task of `install.ps1`.
+9. [x] Next thing is that the agents should have the ability to install themselves on the system so that they start automatically on startup on windows mac and linux! ALSO for desktops like laptops and mac and windows ensure the galactus node engine shows a tray icon and can be exited while working completely (that shuts it down but should still start after reboot).
+   **Audit:** done (D48, D50). `galactus-node setup` installs the background
+   service and the tray icon on Linux, macOS and Windows; quitting the icon
+   stops the helper until the next start. Tried: the icon in a real Mac's menu
+   bar and over D-Bus on Linux. Not tried: `setup` as a whole on a Mac, the
+   icon in a real Linux panel or on a Windows desktop.
+10. [x] On the agents for desktop devices please also ensure that they allow with a flag that is by default there to aslo change settings to prevent hibernation or sleep while they run does that make sense?
+   **Audit:** done by `setup` on all three systems (`cmd/galactus-node/awake.go`,
+   `setup_*.go`, D50), off with `--keep-power-settings`. Not tried: closing a
+   real lid. The scheduled task of `install.ps1` does not do it.
 11. [ ] also create a pause mechanism to pause a session. This should shutdown all subagents and make them write their exact status down so that I can stop the session but then pick of exactly where I left of does that make sense?
    **Audit:** Only interrupting a turn exists. Nothing asks for a written status,
    stops sub-agents or keeps a session paused.
@@ -179,3 +177,11 @@ allow me to have a general btw chat about a project that I can open always and k
 **Audit:** [x] The project chat: **Ask** in the navigation, key q (D47,
 tested; the console was driven in headless Chromium). Not tried with a real
 subscription.
+
+### Written down as an idea, started 2026-12-22 (machines)
+galactus should maintain this flake for deploying dataplanes. There should be one for fleet machines and one for deployment machines (remember they should be different). The one for fleet machines should just setup a very minimal nixos system that however uses the galactus-node agent and also automatically updates if there is a new galactus upstream version or a new flake lock. I want to be able to rollout fleet devices with either .exe / msi for windows setup or with nix run / sh script alternatively for macos and linux to install the agent (remember with tray icon, lid close prevention etc) and a full galactus node os option that allows me to just specify the ssh key and it rolls out the full nixos system to that node (with nixos anywhere or similar)
+
+**Audit:** [x] `dataplane/fleet` and `dataplane/deployment`, installed over SSH by
+`install-fleet-machine` and `install-deployment-machine` (docs/machines.md,
+D49); `setup` and `packaging/get.sh` for machines that keep their system
+(D50). What was run and what was not is in STATUS, "Machines and setup".

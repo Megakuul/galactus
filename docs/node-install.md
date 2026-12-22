@@ -15,6 +15,26 @@ served by the control plane, and notes for maintainers.
 | Windows server | Windows service from boot, from `galactus-node setup` | natively as the service's own account, not isolated (D48) | Job Object: CPU rate and memory |
 | Windows desktop, for GUI tests | logon scheduled task, from `packaging/windows/install.ps1` | natively as you, not isolated (D5) | Job Object: CPU rate and memory |
 
+**The short way.** One command per machine does all of it: enrolment,
+background service, keeping the machine awake with its lid closed, tray icon.
+**Fleet > Add a node** shows it with your URL and a token filled in:
+
+```sh
+# Linux or macOS with Nix
+nix run github:megakuul/galactus#galactus-node -- setup --url <node URL> --token <token>
+# Linux or macOS without Nix (not on NixOS)
+curl -fsSL https://raw.githubusercontent.com/megakuul/galactus/main/packaging/get.sh |
+  sh -s -- --url <node URL> --token <token>
+```
+
+```powershell
+# Windows, as a server
+.\galactus-node-windows-amd64.exe setup --url <node URL> --token <token>
+```
+
+To give a whole machine to Galactus, with NixOS on it that updates itself, see
+[machines.md](machines.md). The rest of this guide explains the parts.
+
 In every command below, `https://galactus.example.org:8421` is your node
 URL (the web UI shows it in the enrol dialog) and `<token>` is a one-time
 enrolment token from the web UI (**Nodes**, **Enrol**). The token is valid
@@ -104,6 +124,43 @@ Windows there is no isolation to wait for: `--require-isolation` there
 means the node refuses every job. The enrol dialog of the web UI adds the
 flag by default ("Only run jobs in containers").
 
+## What `setup` does on Linux and macOS
+
+It runs as you and calls `sudo` for one step only. In order:
+
+1. **Enrols** the machine, if it is not a node yet.
+2. **Installs the background service**, as `service install` above.
+3. **Keeps the machine awake.** While the helper runs it holds a request not
+   to sleep (`systemd-inhibit`, `caffeinate`), which needs no administrator.
+   What happens when the lid closes does, so setup shows the command and runs
+   it with `sudo`:
+   - Linux: two files, `/etc/systemd/logind.conf.d/50-galactus-node.conf`
+     (closing the lid does nothing) and
+     `/etc/systemd/sleep.conf.d/50-galactus-node.conf` (nothing may suspend
+     the machine, not even the login screen).
+   - A MacBook: `pmset -a disablesleep 1`, a switch Apple does not document.
+     A Mac without a lid needs no `sudo`.
+   - NixOS: setup prints the options; with the module it is
+     `services.galactus-node.keepAwake = true`.
+4. **Shows the tray icon**, now and at every login: whether the node is
+   connected, how many jobs run, a link to the console, and **Quit until the
+   next start**, which stops the helper and its jobs (`service stop`;
+   `service start` brings it back before the next start). It is a separate
+   program (`galactus-node tray`) that reads the helper's status. GNOME
+   shows such icons only with the AppIndicator extension.
+
+`--keep-power-settings` and `--no-tray` leave steps 3 and 4 out, and the owner
+settings (`--require-isolation`, ...) are accepted too. If you decline `sudo`,
+the rest still works and the command stays on the screen. Running `setup`
+again updates the service to the helper it is run from. `service uninstall`
+removes the icon and restores the sleep settings.
+
+Without Nix, `packaging/get.sh` first downloads the helper from the
+[rolling release](https://github.com/megakuul/galactus/releases/tag/node) of
+the main branch, checks it against `SHA256SUMS` (against a broken download;
+both come from the same place), and on Linux runs `install.sh`
+([3.2](#32-run-the-installer)) for rootless containers and enforced limits.
+
 ## Contents
 
 1. [Getting the binary](#1-getting-the-binary)
@@ -121,9 +178,14 @@ flag by default ("Only run jobs in containers").
 ## 1. Getting the binary
 
 The helper exists for `linux`, `darwin` and `windows`, each for `amd64` and
-`arm64`. There are three ways to get it.
+`arm64`. There are four ways to get it.
 
-**From a GitHub release.** Every release has these files:
+**From the rolling release `node`.** Every change of the helper on the main
+branch is published at
+`https://github.com/megakuul/galactus/releases/download/node/<file>`, with the
+file names below.
+
+**From a versioned GitHub release.** Every release has these files:
 `galactus-node-<os>-<arch>` (`.exe` on Windows), `SHA256SUMS`, and
 `galactus-node-packaging.tar.gz`, which holds the installers. The installers
 take `--url` together with `--sha256` (`-Url` and `-Sha256` on Windows).
@@ -259,6 +321,7 @@ The installer takes these options:
 | `--system-bin` | install to `/usr/local/bin` (needs sudo) instead of `~/.local/bin` |
 | `--no-sudo` | never call sudo; print the root steps at the end, for you or an administrator to run |
 | `--node-url URL --token T` | enrol right away |
+| `--no-service` | stop after step 6 (`get.sh` uses this, then runs `setup`) |
 | `--print-unit` | print the systemd unit and exit |
 
 The installer takes these steps in order. Each one is skipped when it is
@@ -485,9 +548,8 @@ There are two ways to install, for two uses:
 
 ### 5.1 A Windows server: setup
 
-Download `galactus-node-windows-amd64.exe` from a release, or from the
-artifact **galactus-node-windows** of the latest run of the *Windows*
-workflow (Actions tab; GitHub wants you signed in). It is a single file and
+Download
+[`galactus-node-windows-amd64.exe`](https://github.com/megakuul/galactus/releases/download/node/galactus-node-windows-amd64.exe). It is a single file and
 its own installer. Double-click it, or run the command that **Fleet > Add a
 node** shows under **Windows server**:
 
@@ -512,6 +574,10 @@ program asks for them. Then it:
    policy decides one of these, setup names it. `--keep-power-settings`
    leaves all of this alone.
 4. **Starts** the service and waits until it is connected.
+5. **Shows a tray icon** for everyone who logs in at the machine
+   (`galactus-node-tray.exe`, a copy of the program without a console window,
+   started from the registry's `Run` key). It can read the service's status
+   and nothing else of it. `--no-tray` leaves it out.
 
 The service runs as `NT SERVICE\GalactusNode`, an account Windows manages: it
 has no password and no administrator rights. Jobs run as that account, so
@@ -642,6 +708,7 @@ galactus-node config --allow-screenshots    # screenshots and screen streaming o
 galactus-node config --allow-display        # Linux: container jobs may use your display session
 galactus-node config --max-cores 8 --max-memory 16GiB   # caps on whatever the UI sets
 galactus-node config --allow-local-tunnels  # tunnels to this machine's own localhost ports
+galactus-node config --keep-awake           # Linux, macOS: no sleep while the helper runs (setup turns it on)
 galactus-node config --require-isolation    # containers only: refuse jobs that would run as you
 galactus-node config --allow-screenshots=false          # revoke
 ```
@@ -657,6 +724,9 @@ and turn them on for dedicated test machines. On NixOS, use
 
 ## 7. Updating the helper
 
+- **Installed with `setup`.** Run the same command again, without URL and
+  token.
+- **A fleet machine** ([machines.md](machines.md)) updates itself.
 - **NixOS.** Update the flake input and rebuild:
   `nix flake update galactus && nixos-rebuild switch`.
 - **Linux.** Run `install.sh` again with the new `--url`/`--sha256` (or

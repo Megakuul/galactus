@@ -101,6 +101,17 @@ test-vm *names:
       nix build -L --no-link ".#checks.{{system}}.$n"
     done
 
+# Install a fleet machine into a virtual machine over SSH, update it, break it (needs KVM, 10 GB of disk)
+[group('test')]
+test-rollout:
+    {{dev}} env TMPDIR=/var/tmp GALACTUS_TEST_ROLLOUT=1 go test -count=1 -v -timeout 40m -run TestRollout ./cmd/galactus-node
+
+# The console's command for Linux in a fresh virtual machine made from a cloud image (qcow2, e.g. Debian's)
+[group('test')]
+test-get-script image:
+    {{dev}} env TMPDIR=/var/tmp GALACTUS_TEST_CLOUD_IMAGE={{absolute_path(image)}} go test -count=1 -v -timeout 30m -run TestGetScript ./cmd/galactus-node
+
+
 # Evaluate the whole flake and build its non-VM checks (sandboxed go vet/go test, Caddyfile)
 [group('test')]
 flake-check:

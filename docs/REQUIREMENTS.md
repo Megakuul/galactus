@@ -128,8 +128,10 @@ never run on those systems. `docs/STATUS.md` lists what was verified and how.
 ## R7 Nodes
 
 - R7.1 Helpers exist for Linux, macOS and Windows and connect outbound only.
-  **Partly.** One helper, cross-compiled for all three. It has run on Linux
-  only.
+  **Done.** One helper, cross-compiled for all three, installed by `setup`
+  with a background service, no sleep and a tray icon (D48, D50). A whole
+  machine becomes a self-updating NixOS node with `install-fleet-machine`
+  (D49). STATUS, "Machines and setup", says what was tried.
 - R7.2 Each node reports exactly what it can do: CPU model, cores, instruction
   set flags, memory, disk, GPU model, VRAM, driver and API support (Vulkan,
   CUDA, Metal, DirectX), OS and architecture, virtualisation support, power
@@ -147,7 +149,8 @@ never run on those systems. `docs/STATUS.md` lists what was verified and how.
   refuses them.
   GPU access was not checked on real NVIDIA, AMD or Intel hardware.
 - R7.5 macOS and Windows: work runs natively as the user, without isolation.
-  No VMs are used on these machines. **Partly**: implemented, never run.
+  No VMs are used on these machines. **Partly**:
+  jobs ran on a real Mac and on Windows Server in CI; STATUS says what did not.
 - R7.6 A Linux node can optionally split off part of its capacity into a
   Windows VM that registers as its own node. It has no GPU. There is no
   equivalent for macOS. **Partly** (experimental, D25). The host side runs

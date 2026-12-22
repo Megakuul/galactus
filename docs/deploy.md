@@ -14,6 +14,8 @@ updates, rollback).
 | `nixosModules.galactus` | `services.galactus`, see `nix/module.nix` |
 | `nixosModules.galactus-node` | `services.galactus-node`, see `nix/node-module.nix` |
 | `nixosModules.deploy-target` | `services.galactus-deploy-target` for servers Galactus deploys to, see `nix/deploy-target.nix` |
+| `nixosModules.fleet-machine`, `deployment-machine` | complete minimal systems for nodes and for deployment targets, see `docs/machines.md` |
+| `packages.<system>.install-fleet-machine`, `install-deployment-machine` | install such a machine over SSH |
 | `deploy/` | example server configuration (its own flake) |
 
 **What was verified and what was not.** The module, the example
@@ -350,6 +352,10 @@ node port, and stores both in its state directory. From then on
 The node URL is `https://galactus.example.org:8421`. In every command below,
 `<token>` is the token from the UI.
 
+A machine that should be nothing but a node gets a system of its own with one
+command: [machines.md](machines.md). A machine that keeps its system is set up
+with one command too: [node-install.md](node-install.md).
+
 ### NixOS
 
 Add this repository as a flake input and enable the module:
@@ -553,6 +559,9 @@ unencrypted Ed25519, ECDSA or RSA key). The private half is stored as
 the UI shows.
 
 ### 7.2 Prepare the target's NixOS configuration
+
+For a new server, `install-deployment-machine` does this section
+([machines.md](machines.md#install-a-deployment-machine)). By hand:
 
 The target's configuration is the one the project's flake exposes under
 `nixosConfigurations.<name>`. It must:

@@ -71,6 +71,8 @@ type Conn struct {
 
 // Options vary how the fake control plane presents itself.
 type Options struct {
+	// IPs are more addresses the server's certificate is valid for.
+	IPs []net.IP
 	// HideCA leaves the CA certificate out of the TLS handshake, as a
 	// server configured with only its own certificate would.
 	HideCA bool
@@ -95,7 +97,7 @@ func NewWith(t testing.TB, o Options) *ControlPlane {
 	srvTmpl := &x509.Certificate{
 		SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: "control plane"},
 		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(24 * time.Hour),
-		IPAddresses: []net.IP{net.ParseIP("127.0.0.1")}, DNSNames: []string{"localhost"},
+		IPAddresses: append([]net.IP{net.ParseIP("127.0.0.1")}, o.IPs...), DNSNames: []string{"localhost"},
 		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 	}
 	srvDER, err := x509.CreateCertificate(rand.Reader, srvTmpl, caCert, &srvKey.PublicKey, caKey)

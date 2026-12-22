@@ -46,7 +46,7 @@ let
   #   nix build path:.#galactus-node.goModules
   # and copy the "got: sha256-..." value here.
   # ---------------------------------------------------------------------------
-  vendorHash = "sha256-vI4+XcTgx+gyxzD9KhQrYhhIrtcopu3Gs6EsSQDrzCM=";
+  vendorHash = "sha256-g3bo+J/CtsTd1a/1Op+eqa76qF4Him9ZMqanlsqSwiw=";
 
   host = stdenv.hostPlatform.go;
   GOOS = if goos != null then goos else host.GOOS;

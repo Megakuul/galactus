@@ -149,6 +149,49 @@ in
       '';
     };
 
+    keepAwake = mkOption {
+      type = types.bool;
+      default = false;
+      description = ''
+        Never let this machine sleep: not when idle, not when its lid is
+        closed. A node that sleeps is offline.
+      '';
+    };
+
+    tray = mkOption {
+      type = types.bool;
+      default = cfg.user != null;
+      defaultText = lib.literalExpression "config.services.galactus-node.user != null";
+      description = ''
+        Show the node in the notification area of `user`'s desktop: whether it
+        is connected and how many jobs run.
+      '';
+    };
+
+    enrolment = {
+      url = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        example = "https://galactus.example.org:8421";
+        description = ''
+          Node URL of the control plane to enrol with at boot, with the
+          one-time token in `tokenFile`. null: enrol by hand
+          (`galactus-node enrol`). An enrolment that exists is never replaced.
+        '';
+      };
+      tokenFile = mkOption {
+        type = types.str;
+        default = "/var/lib/galactus-node-enrolment/token";
+        description = "File with the one-time token. It is deleted once it is used.";
+      };
+      name = mkOption {
+        type = types.str;
+        default = config.networking.hostName;
+        defaultText = lib.literalExpression "config.networking.hostName";
+        description = "Name of the node.";
+      };
+    };
+
     gpu = mkOption {
       type = types.bool;
       default = true;
@@ -227,6 +270,53 @@ in
         # A build that needs too much dies, not the daemon.
         OOMPolicy = "continue";
       };
+
+    services.logind.settings.Login = mkIf cfg.keepAwake {
+      HandleLidSwitch = "ignore";
+      HandleLidSwitchExternalPower = "ignore";
+      HandleLidSwitchDocked = "ignore";
+      IdleAction = "ignore";
+    };
+    systemd.targets = mkIf cfg.keepAwake (
+      lib.genAttrs [ "sleep" "suspend" "hibernate" "hybrid-sleep" "suspend-then-hibernate" ] (_: {
+        enable = false;
+      })
+    );
+
+    environment.etc."xdg/autostart/galactus-node-tray.desktop" = mkIf cfg.tray {
+      # Ends at once for users who have no node.
+      text = ''
+        [Desktop Entry]
+        Type=Application
+        Name=Galactus node
+        Comment=Shows whether this machine is connected to Galactus
+        Exec=${lib.getExe cfg.package} tray --autostart
+        NoDisplay=true
+      '';
+    };
+
+    systemd.services.galactus-node-enrol = mkIf (cfg.enrolment.url != null) {
+      description = "Enrol this machine as a Galactus node";
+      wantedBy = [ "multi-user.target" ];
+      after = [ "network-online.target" ];
+      wants = [ "network-online.target" ];
+      unitConfig.ConditionPathExists = cfg.enrolment.tokenFile;
+      startLimitIntervalSec = 0;
+      serviceConfig = {
+        Type = "oneshot";
+        User = userName;
+        LoadCredential = "token:${cfg.enrolment.tokenFile}";
+        ExecStart = pkgs.writeShellScript "galactus-node-enrol" ''
+          test -e "$HOME/.local/state/galactus-node/node.json" || exec ${lib.getExe cfg.package} enrol \
+            --url ${lib.escapeShellArg cfg.enrolment.url} --name ${lib.escapeShellArg cfg.enrolment.name} \
+            --require-isolation --token "$(cat "$CREDENTIALS_DIRECTORY/token")"
+        '';
+        # The user service looks for the enrolment every 15 seconds.
+        ExecStartPost = "+${pkgs.coreutils}/bin/rm -f ${lib.escapeShellArg cfg.enrolment.tokenFile}";
+        Restart = "on-failure";
+        RestartSec = 30;
+      };
+    };
 
     systemd.user.services.galactus-node = {
       description = "Galactus node helper";

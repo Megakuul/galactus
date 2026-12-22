@@ -50,8 +50,8 @@ demand (H3). These come before the first real installation.
   usage limit, and the Stop hooks of Codex and Gemini CLI.
 - galactusd on a real server with real DNS, ACME, passkeys in a real
   browser, Web Push through a real push service, GitHub.com.
-- The macOS and Windows helpers (they cross-compile; nothing else),
-  including live limits there and the Windows toolchain code.
+- Live limits on macOS and Windows, and the Windows toolchain code. What of
+  the helpers there was run is under "Machines and setup" below.
 - The Windows VM's guest side (no Windows ISO was used), and the helper
   managing a VM (it does not yet).
 - The Discord bot against real Discord.
@@ -178,6 +178,44 @@ attachments started this way (Discord's links to them expire, so after a long
 wait the file may be gone; the session is then told so). Claude's terms for
 unattended use are still an open question, see "Still open".
 
+### Machines and setup (D48 to D50, R7.1)
+
+`docs/machines.md` and `docs/node-install.md` describe it. What was run:
+
+- **A fleet machine, whole** (`TestRollout`, `just test-rollout`): a virtual
+  machine with an empty disk (BIOS) in a rescue system, `install-fleet-machine`
+  over SSH, first boot, enrolment, a job in a container; then an update that
+  waits for a running job, the update itself, nothing new, and a broken
+  version that is taken back and not tried again. The control plane is a
+  stand-in, and the update's source an archive on the test machine instead of
+  GitHub.
+- **The script for Linux** (`TestGetScript`, `just test-get-script`): the
+  console's command in a fresh Debian 13 machine, with files built from this tree
+  instead of the release: podman set up, enrolled, a job in a container, sleep
+  and lid switched off, run again as an update, connected again after a
+  reboot without a login.
+- **macOS**: the helper's tests, including keeping the machine awake, on a
+  real Mac mini, and the menu bar icon by a script.
+- **The Linux tray icon** over D-Bus, without a real panel.
+- **The console's "Add a node" dialog** in headless Chromium against the demo
+  server, wide and phone-sized, without script errors.
+- **Windows**: `.github/workflows/windows.yml` on Windows Server, at every push.
+
+Not run:
+
+- `install-deployment-machine` as a whole (it builds; it shares the script and
+  the disk layout with the fleet machine), and a first deployment onto one.
+- UEFI, a machine that runs another Linux instead of a rescue system, aarch64,
+  real hardware.
+- The update of a machine from GitHub itself, and a restart for a new kernel.
+- `setup` and `packaging/get.sh` on a Mac, closing a real lid anywhere, the
+  icon in a real Linux panel or on a Windows desktop.
+- Fedora, Arch, Ubuntu.
+
+Open question to the owner (`06h9vs8harfbmb6mabhhlcgn2o`): should the console
+install machines by itself? It would hold a root key to each of them. Until
+answered it shows the command to run.
+
 ### Where the work stopped (2026-12-22)
 
 Finished and committed:
@@ -282,8 +320,9 @@ Ordered. Each item is sized to be one session's work.
    skills.
 10. **Sandbox:** fall back when `clone3` is unavailable instead of failing;
     try the `allowlist` egress mode with real logins.
-11. **Served helper downloads** (`docs/node-install.md`, section 10), so
-    enrolling a machine is one command from the UI.
+11. **Machines and setup, remaining parts:** an MSI and a signed .exe
+    (needs a code signing certificate); try what is listed as not run under
+    "Machines and setup".
 12. **Smaller:** `POST /ideas/{id}/start` extra fields in the UI; a route and
     switch for session auto-resume; pinning a project to an account and
     linking a local project to GitHub later; artifacts cleanup on session

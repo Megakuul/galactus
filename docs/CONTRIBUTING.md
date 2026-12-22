@@ -67,6 +67,8 @@ All commands run from the repository root.
 | Web UI server and demo | `nix develop -c go test ./internal/web/...` | |
 | Look at the UI | `nix develop -c go run ./internal/web/devserver -demo`, then open <http://127.0.0.1:8080> | |
 | NixOS VM tests | `nix build -L .#checks.x86_64-linux.vm-sandbox-probe`, `.#checks.x86_64-linux.vm-galactus`, `.#checks.x86_64-linux.deploy`, `.#checks.x86_64-linux.caddyfile` | KVM; `deploy` takes about five minutes |
+| Rolling out a fleet machine | `just test-rollout` | KVM, QEMU, Nix with network, 4 GB of memory, 10 GB of disk; installs a virtual machine over SSH, about five minutes |
+| The script for Linux | `just test-get-script IMAGE` | the same, and a cloud image (qcow2) with cloud-init, e.g. Debian's |
 | Everything Nix checks | `nix flake check` | KVM |
 | Windows VM by hand | `nix build .#galactus-winvm`, then `result/bin/galactus-winvm -config vm.json create` and `start` | KVM, a Windows ISO you supply; see `docs/spikes/windows-vm.md` |
 

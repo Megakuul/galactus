@@ -434,22 +434,25 @@ send. Nothing connects to the node.
 ### Enrolling
 
 1. **Fleet > Add a node**, choose how long the token stays valid (15, 30 or
-   60 minutes), **Create enrolment command**. The dialog shows three commands
-   and waits for the node:
-   - **Run until I close the terminal**: `galactus-node enrol --url
-     https://galactus.example.org:8421 --token <secret>.<fingerprint>
-     --allow-screenshots=false --allow-local-tunnels=false
-     --allow-display=false --require-isolation && galactus-node run`
-   - **Install as a background service**: the same, ending in
-     `&& galactus-node service install`.
-   - **Windows server**: `.\galactus-node-windows-amd64.exe setup --url ...
-     --token ...`, for the downloaded program. It installs a service that
-     starts at boot and keeps the machine awake
+   60 minutes), **Create enrolment command**. Choose the kind of machine; the
+   dialog shows the command and waits for the node:
+   - **Linux, macOS**: one command with Nix (`nix run ... -- setup`) and one
+     without (`curl ... | sh`). Both enrol the machine, install the helper as
+     a background service of your user, keep the machine awake with its lid
+     closed and show a tray icon
+     ([node-install.md](node-install.md#what-setup-does-on-linux-and-macos)).
+   - **Windows**: the program to download and its `setup` command, which does
+     the same as a Windows service that starts at boot
      ([node-install.md](node-install.md#51-a-windows-server-setup)).
+   - **Whole machine**: run it on any computer with Nix. It **erases** the
+     machine at the address you put in and installs a minimal NixOS that is
+     only a node and updates itself ([machines.md](machines.md)).
+   - **Just try it**: `galactus-node enrol ... && galactus-node run`, online
+     until you close the terminal.
 
    The switch **Only run jobs in containers** (on by default) is the
-   `--require-isolation` in the first two. Switch it off for macOS and Windows
-   nodes, which have no containers and would refuse every job with it.
+   `--require-isolation` in the command. Switch it off for a Mac, which has no
+   containers and would refuse every job with it.
 2. Run one of them on the machine. The token carries the fingerprint of the
    control plane's CA; the helper checks it before sending the token, so a
    wrong server is refused and there is no "trust this certificate?" step.
@@ -460,7 +463,7 @@ What happens then:
 - The token is used once. Enrolling stores the node's identity (a key and a
   certificate) on that machine; from then on `galactus-node run` reconnects
   without a new token.
-- With the first command the node is online while that terminal stays
+- With **Just try it** the node is online while that terminal stays
   open. Closing it, logging out or rebooting takes the node offline until
   someone runs `galactus-node run` again.
 - `galactus-node service install` keeps it online: a service of your own
@@ -469,6 +472,11 @@ What happens then:
   helper first. `galactus-node service status` and `service uninstall` are
   its counterparts. On NixOS the module in the table below is the better
   way, and on Windows it is the service that `galactus-node setup` installs.
+- The **tray icon** shows whether the node is connected and how many jobs run,
+  and opens the console. **Quit until the next start** stops the helper and
+  its jobs, for when you want the machine to yourself; the node is back after
+  a restart (on a Mac: at the next login), or with
+  `galactus-node service start`. Windows asks for administrator rights.
 - What the machine allows is written out by `enrol` and shown by
   `galactus-node config`: screenshots, tunnels to the machine's own ports
   and its real display are off unless someone at the machine turns them on.

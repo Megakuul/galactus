@@ -7,12 +7,18 @@
   # nixpkgs-agents`), so a newer Claude Code or Codex does not rebuild the
   # whole server.
   inputs.nixpkgs-agents.url = "github:NixOS/nixpkgs/master";
+  # Partitions the disks of the machines in dataplane/.
+  inputs.disko = {
+    url = "github:nix-community/disko";
+    inputs.nixpkgs.follows = "nixpkgs";
+  };
 
   outputs =
     {
       self,
       nixpkgs,
       nixpkgs-agents,
+      disko,
     }:
     let
       lib = nixpkgs.lib;
@@ -90,6 +96,14 @@
         galactus-node = self.nixosModules.galactus-node;
       };
 
+      nodePackage =
+        { pkgs, ... }:
+        {
+          services.galactus-node.package =
+            lib.mkDefault
+              self.packages.${pkgs.stdenv.hostPlatform.system}.galactus-node;
+        };
+
       # Owned by the deployments work; exported when present so this flake
       # evaluates with or without it.
       hasDeployTarget = builtins.pathExists ./nix/deploy-target.nix;
@@ -137,6 +151,9 @@
         )
         // {
           default = if isLinux then native.galactusd else native.galactus-node;
+          # Turn a machine reachable over SSH into one of dataplane/.
+          install-fleet-machine = pkgs.callPackage ./nix/install-machine.nix { role = "fleet"; };
+          install-deployment-machine = pkgs.callPackage ./nix/install-machine.nix { role = "deployment"; };
         }
       );
 
@@ -221,6 +238,36 @@
             inherit (nixpkgs.lib) nixosSystem;
           };
         }
+        // {
+          # Both machines of dataplane/ evaluate, without building them. The
+          # update script is built: that lints it.
+          dataplane =
+            let
+              machine =
+                make: extra:
+                (make [
+                  {
+                    nixpkgs.hostPlatform = system;
+                    networking.hostName = "check";
+                    galactus.machine = {
+                      disk = "/dev/vda";
+                      authorizedKeys = [ "ssh-ed25519 AAAA check" ];
+                    };
+                    system.stateVersion = "27.05";
+                  }
+                  extra
+                ]).config;
+              fleet = machine self.lib.fleetMachine {
+                services.galactus-node.enrolment.url = "https://check:8421";
+              };
+              drv = config: builtins.unsafeDiscardStringContext config.system.build.toplevel.drvPath;
+            in
+            pkgs.writeText "dataplane" ''
+              ${drv fleet}
+              ${drv (machine self.lib.deploymentMachine { })}
+              ${fleet.systemd.services.galactus-machine-update.serviceConfig.ExecStart}
+            '';
+        }
         // lib.optionalAttrs (hasDeployTest && system == "x86_64-linux") {
           # Deployments end to end against a NixOS target (docs/deployments.md).
           deploy = import ./nix/tests/deploy.nix {
@@ -246,6 +293,26 @@
           ];
         }
       );
+
+      # A machine of dataplane/ from its own modules, with the nixpkgs this
+      # repository is locked to.
+      lib = {
+        fleetMachine =
+          modules: nixpkgs.lib.nixosSystem { modules = [ self.nixosModules.fleet-machine ] ++ modules; };
+        deploymentMachine =
+          modules: nixpkgs.lib.nixosSystem { modules = [ self.nixosModules.deployment-machine ] ++ modules; };
+      };
+
+      templates = {
+        fleet-machine = {
+          path = ./dataplane/fleet;
+          description = "A machine that is only a Galactus node";
+        };
+        deployment-machine = {
+          path = ./dataplane/deployment;
+          description = "A server Galactus deploys projects to";
+        };
+      };
 
       nixosModules = {
         galactus =
@@ -274,14 +341,21 @@
               );
             };
           };
-        galactus-node =
-          { pkgs, ... }:
-          {
-            imports = [ ./nix/node-module.nix ];
-            services.galactus-node.package =
-              lib.mkDefault
-                self.packages.${pkgs.stdenv.hostPlatform.system}.galactus-node;
-          };
+        galactus-node.imports = [
+          ./nix/node-module.nix
+          nodePackage
+        ];
+        # The two kinds of machine in dataplane/, complete systems with disk
+        # layout and login.
+        fleet-machine.imports = [
+          disko.nixosModules.disko
+          ./nix/fleet-machine.nix
+          nodePackage
+        ];
+        deployment-machine.imports = [
+          disko.nixosModules.disko
+          ./nix/deployment-machine.nix
+        ];
         default = self.nixosModules.galactus;
       }
       // lib.optionalAttrs hasDeployTarget {
