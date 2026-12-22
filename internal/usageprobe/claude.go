@@ -30,18 +30,25 @@ type Claude struct {
 	Now func() time.Time
 }
 
+// claudeEnv is the environment of every command here, with the same
+// switches as a session's (agent.Claude).
+func claudeEnv(acct core.Account) map[string]string {
+	return map[string]string{
+		"CLAUDE_CONFIG_DIR":       acct.ConfigDir,
+		"DISABLE_AUTOUPDATER":     "1",
+		"DISABLE_ERROR_REPORTING": "1",
+	}
+}
+
 func (c Claude) Probe(ctx context.Context, acct core.Account, run Runner) (core.Usage, error) {
 	if err := needRunner(run); err != nil {
 		return core.Usage{}, err
 	}
 	argv := []string{binOr(c.Bin, "claude"), "-p", "/usage", "--output-format", "stream-json", "--verbose", "--no-session-persistence"}
-	env := map[string]string{
-		"CLAUDE_CONFIG_DIR":   acct.ConfigDir,
-		"DISABLE_AUTOUPDATER": "1",
-		// The text form prints reset times in the process's time zone and
-		// without a year; UTC makes them unambiguous to read back.
-		"TZ": "UTC",
-	}
+	env := claudeEnv(acct)
+	// The text form prints reset times in the process's time zone and
+	// without a year; UTC makes them unambiguous to read back.
+	env["TZ"] = "UTC"
 	stdout, stderr, code, err := run.Run(ctx, argv, env, nil)
 	if err != nil {
 		return core.Usage{}, fmt.Errorf("usageprobe: running claude: %w", err)

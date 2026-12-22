@@ -98,6 +98,16 @@ logins (decision D20); it is not offered in the UI. To use it with a paid
 API or Workspace tier, add `gemini = pkgs.gemini-cli;` to
 `services.galactus.agents`.
 
+**Training and other data.** Whether a vendor may train on what an account
+sends is a setting of that account, and no CLI has an option for it: Galactus
+can neither change nor see it. Turn it off once per account; the link is on
+the account's card under **Training on your data**: Claude's privacy settings,
+ChatGPT's Data controls, Antigravity's "Enable Telemetry" (in `/config`). What
+the CLIs send beside the model requests is off by default in every session:
+Claude Code's error reports, feedback and surveys, Codex's analytics and
+feedback, Gemini CLI's usage statistics. Claude Code's operational metrics
+stay on; they contain no code, and features depend on them (D59).
+
 **How an account is chosen.** When you start a session without naming an
 account, the pool takes the account of that provider with the most
 headroom: 100 minus the larger of the used percentages of the current rate

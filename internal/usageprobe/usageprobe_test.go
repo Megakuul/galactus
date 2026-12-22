@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -315,7 +316,7 @@ func TestCodexProbe(t *testing.T) {
 	}
 	checkUsage(t, u, 42, 17, time.Unix(1797897600, 0), time.Unix(1798190400, 0))
 	c := live.calls[0]
-	if c.argv[0] != "/bin/sh" || c.argv[1] != "-c" || c.argv[len(c.argv)-2] != "/bin/codex" || c.argv[len(c.argv)-1] != "app-server" {
+	if c.argv[0] != "/bin/sh" || c.argv[1] != "-c" || !slices.Equal(c.argv[len(c.argv)-4:], []string{"/bin/codex", "app-server", "-c", "analytics.enabled=false"}) {
 		t.Errorf("argv: %q", c.argv[3:])
 	}
 	if c.env["CODEX_HOME"] != acct.ConfigDir || !strings.Contains(string(c.stdin), `"account/rateLimits/read"`) {

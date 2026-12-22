@@ -19,6 +19,18 @@ const PROVIDER_HINT = {
   antigravity: 'A Google account with Antigravity',
 };
 
+// Whether a vendor trains on what an account sends is set in the account
+// itself; no CLI has an option for it, so all Galactus can do is lead there.
+const TRAINING = {
+  claude: { url: 'https://claude.ai/settings/data-privacy-controls', where: 'In your Claude privacy settings, turn off the use of your chats and coding sessions to improve Claude.' },
+  codex: { url: 'https://chatgpt.com/#settings/DataControls', where: 'In ChatGPT under Settings, Data controls, turn off "Improve the model for everyone".' },
+  antigravity: { url: 'https://antigravity.google/docs/settings', where: 'In this account\'s Antigravity settings (/config in its CLI), turn off "Enable Telemetry". Some third-party models then stop being offered.' },
+};
+function trainingNote(provider, titled) {
+  const t = TRAINING[provider];
+  return t ? h('p', { class: 'ac-hint' }, titled ? h('b', null, 'Training on your data: ') : null, t.where, ' ', h('a', { href: t.url, target: '_blank', rel: 'noopener noreferrer' }, provider === 'antigravity' ? 'How' : 'Open the setting')) : null;
+}
+
 const future = (t) => !isZeroTime(t) && new Date(t).getTime() > Date.now();
 const known = (p) => typeof p === 'number' && Number.isFinite(p) && p >= 0;
 
@@ -282,6 +294,7 @@ export function mount(root, _params, ctx) {
       hint,
       models,
       keepRow,
+      TRAINING[a0.provider] ? h('details', { class: 'ac-models' }, h('summary', null, icon('chevron-right', { cls: 'twist' }), h('span', null, 'Training on your data')), trainingNote(a0.provider)) : null,
       h('div', { class: 'ac-facts' }, sessions, updated),
       h('div', { class: 'ac-actions' },
         h('label', { class: 'ac-enable' }, sw, h('span', null, 'In the pool')),
@@ -436,6 +449,7 @@ async function addAccount(ctx, preset) {
       h('div', { class: 'ac-added' }, avatar(created.provider), h('div', { class: 'grow' },
         h('div', { class: 'ac-choice-name' }, created.label), h('div', { class: 'muted small' }, agentLabel(created.provider))), pill('Not logged in', 'warning')),
       h('p', { class: 'muted' }, `One step is left: log in. Galactus opens a terminal running the ${agentShort(created.provider)} CLI's own login; follow its steps (usually a link to open and a code to paste back). Its plan, models and usage are read from the CLI as soon as the login is done.`),
+      trainingNote(created.provider, true),
     ],
     foot: [
       h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => close(false) }, 'Later'),

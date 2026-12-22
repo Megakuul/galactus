@@ -66,6 +66,12 @@ func (Codex) env(s Session) []string {
 	return []string{"CODEX_HOME=" + s.ConfigDir}
 }
 
+// codexPrivacy turns off what Codex sends beside the model requests: usage
+// analytics (with the metrics exporter that follows them) and /feedback,
+// whose conversations may be trained on even when the account opted out.
+// Training itself is a setting of the ChatGPT account (D59).
+var codexPrivacy = []string{"-c", "analytics.enabled=false", "-c", "feedback.enabled=false"}
+
 // common are the options every codex invocation of a session gets.
 func (Codex) common(s Session) []string {
 	// A TOML inline table; JSON string syntax is valid TOML for the command.
@@ -82,6 +88,7 @@ func (Codex) common(s Session) []string {
 		"-c", "check_for_update_on_startup=false",
 		"-c", "hooks.Stop=[{hooks=[{type=\"command\",command=" + string(cmd) + ",timeout=120}]}]",
 	}
+	argv = append(argv, codexPrivacy...)
 	if s.Model != "" {
 		argv = append(argv, "-m", s.Model)
 	}
@@ -132,7 +139,7 @@ func (c Codex) Attach(s Session) (Command, error) {
 func (c Codex) Login(s Session) (Command, error) {
 	// The browser flow needs a callback on localhost:1455 of the machine
 	// running the browser; the device flow works on a server.
-	return Command{Argv: []string{s.Bin, "login", "--device-auth"}, Env: c.env(s)}, nil
+	return Command{Argv: append([]string{s.Bin, "login", "--device-auth"}, codexPrivacy...), Env: c.env(s)}, nil
 }
 
 func (Codex) NewParser() Parser { return &codexParser{started: map[string]bool{}} }

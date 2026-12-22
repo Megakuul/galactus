@@ -106,7 +106,7 @@ func (c Codex) live(ctx context.Context, acct core.Account, run Runner, now time
 	if wait <= 0 {
 		wait = 20 * time.Second
 	}
-	argv := []string{"/bin/sh", "-c", codexWrapper, "galactus-usage", fmt.Sprint(int(wait.Seconds()) + 1), binOr(c.Bin, "codex"), "app-server"}
+	argv := []string{"/bin/sh", "-c", codexWrapper, "galactus-usage", fmt.Sprint(int(wait.Seconds()) + 1), binOr(c.Bin, "codex"), "app-server", "-c", "analytics.enabled=false"}
 	stdout, stderr, code, err := run.Run(ctx, argv, map[string]string{"CODEX_HOME": acct.ConfigDir}, []byte(codexRequests))
 	if err != nil {
 		return core.Usage{}, fmt.Errorf("usageprobe: running codex app-server: %w", err)

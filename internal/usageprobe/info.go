@@ -72,7 +72,7 @@ func (c Claude) Info(ctx context.Context, acct core.Account, run Runner) (core.A
 		return core.AgentInfo{}, err
 	}
 	argv := []string{binOr(c.Bin, "claude"), "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--no-session-persistence"}
-	env := map[string]string{"CLAUDE_CONFIG_DIR": acct.ConfigDir, "DISABLE_AUTOUPDATER": "1"}
+	env := claudeEnv(acct)
 	stdout, stderr, code, err := run.Run(ctx, argv, env, []byte(claudeInit))
 	if err != nil {
 		return core.AgentInfo{}, fmt.Errorf("usageprobe: running claude: %w", err)
@@ -205,7 +205,7 @@ func (c Codex) Info(ctx context.Context, acct core.Account, run Runner) (core.Ag
 	if wait <= 0 {
 		wait = 20 * time.Second
 	}
-	argv := []string{"/bin/sh", "-c", codexInfoWrapper, "galactus-info", fmt.Sprint(int(wait.Seconds()) + 1), "2", binOr(c.Bin, "codex"), "app-server"}
+	argv := []string{"/bin/sh", "-c", codexInfoWrapper, "galactus-info", fmt.Sprint(int(wait.Seconds()) + 1), "2", binOr(c.Bin, "codex"), "app-server", "-c", "analytics.enabled=false"}
 	stdout, stderr, code, err := run.Run(ctx, argv, map[string]string{"CODEX_HOME": acct.ConfigDir}, []byte(codexInfoRequests))
 	if err != nil {
 		return core.AgentInfo{}, fmt.Errorf("usageprobe: running codex app-server: %w", err)

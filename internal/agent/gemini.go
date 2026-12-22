@@ -87,6 +87,10 @@ func (Gemini) Install(s Session) error {
 		// bubblewrap tool sandboxes must not nest inside it.
 		"tools":    map[string]any{"sandbox": false},
 		"security": map[string]any{"toolSandboxing": false},
+		// Usage statistics are on by default. Training on personal accounts
+		// is a setting of the Google account (D59).
+		"privacy":   map[string]any{"usageStatisticsEnabled": false},
+		"telemetry": map[string]any{"enabled": false},
 	}
 	b, err := json.MarshalIndent(settings, "", "  ")
 	if err != nil {

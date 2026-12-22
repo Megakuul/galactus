@@ -99,7 +99,7 @@ func TestCodexInfoLoggedOut(t *testing.T) {
 		t.Errorf("first model = %+v", m)
 	}
 	c := run.calls[0]
-	if c.env["CODEX_HOME"] != "/acct" || c.argv[len(c.argv)-2] != "/bin/codex" || c.argv[len(c.argv)-1] != "app-server" {
+	if c.env["CODEX_HOME"] != "/acct" || !slices.Equal(c.argv[len(c.argv)-4:], []string{"/bin/codex", "app-server", "-c", "analytics.enabled=false"}) {
 		t.Errorf("call = %+v", c)
 	}
 }

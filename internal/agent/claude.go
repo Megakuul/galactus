@@ -124,6 +124,15 @@ func (Claude) env(s Session) []string {
 		"CLAUDE_CONFIG_DIR=" + s.ConfigDir,
 		// The CLI is installed read-only by the host.
 		"DISABLE_AUTOUPDATER=1",
+		// What could carry the owner's work to Anthropic beside the model
+		// requests: error reports, /feedback and the rating surveys.
+		// DISABLE_TELEMETRY is left alone on purpose: by Anthropic's
+		// documentation its events hold no code, paths or commands, and it
+		// also switches off features the CLI enables by flag (the advisor
+		// tool, MCP tasks). Training is a setting of the account (D59).
+		"DISABLE_ERROR_REPORTING=1",
+		"DISABLE_FEEDBACK_COMMAND=1",
+		"CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY=1",
 	}
 }
 

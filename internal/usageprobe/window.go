@@ -37,7 +37,7 @@ func (c Claude) StartWindow(ctx context.Context, acct core.Account, run Runner) 
 	}
 	argv := []string{binOr(c.Bin, "claude"), "-p", "OK?", "--model", "haiku", "--max-turns", "1", "--output-format", "json",
 		"--no-session-persistence", "--system-prompt", "Reply with the single word OK.", "--tools", ""}
-	env := map[string]string{"CLAUDE_CONFIG_DIR": acct.ConfigDir, "DISABLE_AUTOUPDATER": "1"}
+	env := claudeEnv(acct)
 	stdout, stderr, code, err := run.Run(ctx, argv, env, nil)
 	if err != nil {
 		return fmt.Errorf("usageprobe: running claude: %w", err)

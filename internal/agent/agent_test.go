@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -278,6 +279,11 @@ func TestCommandLines(t *testing.T) {
 				t.Errorf("headless command lacks %v: %v", seq, c.Argv)
 			}
 		}
+		for _, v := range []string{"DISABLE_ERROR_REPORTING=1", "DISABLE_FEEDBACK_COMMAND=1", "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY=1"} {
+			if !envHas(c.Env, v) {
+				t.Errorf("%s is missing: %q", v, c.Env)
+			}
+		}
 		if !envHas(c.Env, "CLAUDE_CONFIG_DIR="+s.ConfigDir) || c.CloseStdin {
 			t.Errorf("env %v, close stdin %v", c.Env, c.CloseStdin)
 		}
@@ -339,6 +345,9 @@ func TestCommandLines(t *testing.T) {
 		}
 		if has(c.Argv, "resume") {
 			t.Error("first turn must not resume")
+		}
+		if !slices.Contains(c.Argv, "analytics.enabled=false") || !slices.Contains(c.Argv, "feedback.enabled=false") {
+			t.Errorf("analytics and feedback must be off: %q", c.Argv)
 		}
 		if !envHas(c.Env, "CODEX_HOME="+s.ConfigDir) {
 			t.Errorf("env %v", c.Env)
@@ -427,6 +436,9 @@ func TestCommandLines(t *testing.T) {
 		if err := json.Unmarshal(b, &settings); err != nil || len(settings.Hooks["AfterAgent"]) != 1 ||
 			!strings.Contains(settings.Hooks["AfterAgent"][0].Hooks[0].Command, "stop deny") {
 			t.Errorf("settings: %s (%v)", b, err)
+		}
+		if !bytes.Contains(b, []byte(`"usageStatisticsEnabled": false`)) {
+			t.Errorf("usage statistics must be off: %s", b)
 		}
 	})
 
