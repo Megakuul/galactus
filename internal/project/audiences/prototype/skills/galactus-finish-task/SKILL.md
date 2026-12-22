@@ -19,5 +19,5 @@ Keep this quick; the goal is something the user can try.
    targets, no paid or external service signed up for without asking.
 5. Do not polish: no refactoring, no extra tests, no documentation beyond
    the status file.
-6. Commit (a subject line is enough) and `galactus pr`; the description
+6. Commit (a subject line is enough) and `galactus ship`; the description
    says what can be tried and what is known not to work.

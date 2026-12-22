@@ -1879,8 +1879,8 @@ func TestOnlyDocumentedRoutes(t *testing.T) {
 	var meta map[string]any
 	h.want(200, "GET", "/meta", nil, &meta)
 	// Revision 4 adds "audiences" and "ai_traces" to the eight keys of
-	// Revision 3, Revision 5 "github_configured".
-	if len(meta) != 11 || meta["github_configured"] != true || meta["upload_max_bytes"] != float64(64<<20) || meta["reauth_seconds"] != 300.0 || meta["audiences"] == nil || meta["ai_traces"] == nil {
+	// Revision 3, Revision 5 "github_configured", Revision 7 "delivery".
+	if len(meta) != 12 || meta["delivery"] == nil || meta["github_configured"] != true || meta["upload_max_bytes"] != float64(64<<20) || meta["reauth_seconds"] != 300.0 || meta["audiences"] == nil || meta["ai_traces"] == nil {
 		t.Errorf("meta has other keys than documented: %v", meta)
 	}
 	// Revision 4: /ideas/{id}/start also takes agent, account_id, model, effort and title.

@@ -384,7 +384,7 @@ func scopeFixtureLong() *fixture {
 	f := &fixture{
 		nodes:    agentapitest.NewNodes(workstation()),
 		inbox:    agentapitest.NewInbox(),
-		projects: agentapitest.NewProjects(core.Project{ID: "p1", Slug: "demo", Name: "Demo", GitHubRepo: "u/demo", DefaultBranch: "main"}, core.Project{ID: "p2", Slug: "other", Name: "Other"}),
+		projects: agentapitest.NewProjects(core.Project{ID: "p1", Slug: "demo", Name: "Demo", GitHubRepo: "u/demo", DefaultBranch: "main", Delivery: core.DeliveryPullRequest}, core.Project{ID: "p2", Slug: "other", Name: "Other"}),
 		bus:      &agentapitest.Bus{},
 		previews: &agentapitest.Previews{Domain: "preview.example.com"},
 		deploys:  agentapitest.NewDeployments(staging(), prod()),

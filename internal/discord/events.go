@@ -42,6 +42,10 @@ func (b *Bot) handleBus(ctx context.Context, m core.Message) {
 		if pr, ok := payload[core.PullRequestOpened](m.Payload); ok {
 			b.onPullRequest(ctx, pr)
 		}
+	case core.TopicDelivery:
+		if d, ok := payload[core.Delivered](m.Payload); ok {
+			b.onDelivery(ctx, d)
+		}
 	case core.TopicProject:
 		if p, ok := payload[core.Project](m.Payload); ok {
 			b.onProject(ctx, p)
@@ -290,5 +294,36 @@ func (b *Bot) onPullRequest(ctx context.Context, pr core.PullRequestOpened) {
 	text := fmt.Sprintf("🔀 Pull request #%d: %s\n%s", pr.PR.Number, truncate(title, 200), pr.PR.URL)
 	if _, err := b.postToSession(ctx, pr.SessionID, []string{text}, false); err != nil {
 		b.log.Warn("post pull request", "session", pr.SessionID, "err", err)
+	}
+}
+
+// deliverer is the capability of Deps.Projects (*project.Service has it)
+// behind /pr: deliver a session's work the way its project is set up.
+type deliverer interface {
+	Deliver(ctx context.Context, projectID, checkoutID, actingSessionID, title, body string) (core.Delivery, error)
+}
+
+func shortCommit(sha string) string {
+	if len(sha) > 10 {
+		return sha[:10]
+	}
+	return sha
+}
+
+// onDelivery tells the session's thread that its work was pushed onto the
+// default branch. Pull requests come as their own topic.
+func (b *Bot) onDelivery(ctx context.Context, d core.Delivered) {
+	if d.SessionID == "" || d.Commit == "" {
+		return
+	}
+	text := fmt.Sprintf("🚀 Shipped `%s` to %s", shortCommit(d.Commit), d.Branch)
+	if d.Title != "" {
+		text += ": " + truncate(d.Title, 200)
+	}
+	if d.URL != "" {
+		text += "\n" + d.URL
+	}
+	if _, err := b.postToSession(ctx, d.SessionID, []string{text}, false); err != nil {
+		b.log.Warn("post delivery", "session", d.SessionID, "err", err)
 	}
 }

@@ -917,3 +917,15 @@ func (h *harness) command(channelID, name string, opts ...*dg.ApplicationCommand
 func opt(name string, v any) *dg.ApplicationCommandInteractionDataOption {
 	return &dg.ApplicationCommandInteractionDataOption{Name: name, Value: v}
 }
+
+// deliveringProjects adds *project.Service's Deliver to a core.Projects: a
+// push onto the default branch.
+type deliveringProjects struct {
+	core.Projects
+	calls []string
+}
+
+func (f *deliveringProjects) Deliver(_ context.Context, pid, checkout, acting, title, body string) (core.Delivery, error) {
+	f.calls = append(f.calls, pid+":"+checkout+":"+acting+":"+title)
+	return core.Delivery{Mode: core.DeliveryPush, Commit: "0123456789abcdef0123", Branch: "main"}, nil
+}

@@ -24,5 +24,5 @@ description: Checklist to run before calling a task done or opening a pull reque
 7. No panic or exit on bad input, no output to stdout or logs that the
    caller did not ask for, no new global state.
 8. Update `docs/STATUS.md`; record API decisions in `docs/DECISIONS.md`.
-9. `galactus pr`: the description says what changes for callers and which
+9. `galactus ship`: the description says what changes for callers and which
    version bump it implies; mark a breaking change with `!` in the subject.

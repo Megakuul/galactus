@@ -11,7 +11,7 @@ import { markdown, fileDiff } from '../ui/content.js';
 import { projectMark } from '../ui/project-icon.js';
 import { avatar, timeEl, tabs, segmented, skeleton, empty, button, busy, confirm, toast, toastError, pageHead, pill, statePill, tag, errorBox, menu, iconButton, select, sheet, field, note, spinner } from '../ui/kit.js';
 import { ideaBox } from './home.js';
-import { settingsPanel, projectBadges, badgeSig, hasProjectSettings } from './project-settings.js';
+import { settingsPanel, projectBadges, badgeSig, hasProjectSettings, pushes } from './project-settings.js';
 
 const FILES = [
   { id: 'status', label: 'Status', file: 'docs/STATUS.md', hint: 'Where the work stands right now.' },
@@ -94,7 +94,7 @@ function sessionsPanel(panel, project, s, ctx) {
   const paint = () => {
     const list = data.sessions.value.filter((x) => x.project_id === project.id);
     if (!list.length) {
-      render(panel, empty('agents', 'No sessions yet', `Start an agent on ${project.name}. It works on its own branch and opens a pull request.`, button('New session', { kind: 'primary', icon: 'plus', onclick: () => ctx.newSession({ projectID: project.id }) }), { compact: true }));
+      render(panel, empty('agents', 'No sessions yet', `Start an agent on ${project.name}. It works on its own branch and ${pushes(project) ? `ships finished work to ${project.default_branch || 'the default branch'}` : 'opens a pull request'}.`, button('New session', { kind: 'primary', icon: 'plus', onclick: () => ctx.newSession({ projectID: project.id }) }), { compact: true }));
       return;
     }
     if (!host.isConnected) render(panel, host);
@@ -154,7 +154,7 @@ function ideaBoxFor(project, ctx) {
 function prsPanel(panel, project, s) {
   const paint = () => {
     const list = data.pullRequests.value.filter((p) => p.project_id === project.id);
-    if (!list.length) { render(panel, empty('pr', 'No pull requests yet', 'Agents push work branches and open pull requests; they never push to the default branch.', null, { compact: true })); return; }
+    if (!list.length) { render(panel, empty('pr', 'No pull requests yet', pushes(project) ? `This project pushes finished work straight to ${project.default_branch || 'the default branch'}. Pull requests are a choice in its settings.` : 'Agents push work branches and open a pull request per session; you merge.', null, { compact: true })); return; }
     render(panel, h('div', { class: 'list boxed' }, list.map((p) => {
       const sess = data.sessions.get(p.session_id);
       return h('div', { class: 'row pr-row' }, h('span', { class: 'digest-ic', dataset: { tone: 'ok' } }, icon('pr')),

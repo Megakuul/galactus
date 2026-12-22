@@ -115,29 +115,30 @@ type server struct {
 	invites map[string]*invite // by token
 	shares  map[string]*share  // key: kind + "/" + ID
 
-	projects  map[string]*core.Project
-	memory    map[string]core.Memory
-	sess      map[string]*core.Session
-	events    map[string][]core.Event
-	seq       map[string]int64
-	queue     map[string][]queued
-	runners   map[string]*runner
-	turnJobs  map[string][]string // jobs started by the running turn, canceled on interrupt
-	questions map[string]*core.Question
-	askTool   map[string]string // question ID -> tool_use ID of the blocked `galactus ask`
-	ideas     map[string]*core.Idea
-	accounts  map[string]*core.Account
-	nodes     map[string]*core.Node
-	nodeBase  map[string]float64 // resting CPU percent the load simulation returns to
-	jobs      map[string]*core.Job
-	chatty    map[string]func(n int) string // running jobs that keep printing
-	chattyN   map[string]int
-	logs      map[string]*logBuf // key: job ID or "dep:"+deployment ID
-	previews  map[string]*core.Preview
-	artifacts map[string]*artifact // key: session ID + "/" + name
-	uploads   map[string]bool      // attached files, same key
-	prs       []core.PullRequestOpened
-	integ     integrations
+	projects   map[string]*core.Project
+	memory     map[string]core.Memory
+	sess       map[string]*core.Session
+	events     map[string][]core.Event
+	seq        map[string]int64
+	queue      map[string][]queued
+	runners    map[string]*runner
+	turnJobs   map[string][]string // jobs started by the running turn, canceled on interrupt
+	questions  map[string]*core.Question
+	askTool    map[string]string // question ID -> tool_use ID of the blocked `galactus ask`
+	ideas      map[string]*core.Idea
+	accounts   map[string]*core.Account
+	nodes      map[string]*core.Node
+	nodeBase   map[string]float64 // resting CPU percent the load simulation returns to
+	jobs       map[string]*core.Job
+	chatty     map[string]func(n int) string // running jobs that keep printing
+	chattyN    map[string]int
+	logs       map[string]*logBuf // key: job ID or "dep:"+deployment ID
+	previews   map[string]*core.Preview
+	artifacts  map[string]*artifact // key: session ID + "/" + name
+	uploads    map[string]bool      // attached files, same key
+	prs        []core.PullRequestOpened
+	deliveries []core.Delivered
+	integ      integrations
 
 	keys        map[string]*core.SSHKey
 	targets     map[string]*core.DeployTarget
@@ -243,7 +244,7 @@ const (
 var allTopics = map[string]bool{
 	core.TopicSessionEvent: true, core.TopicSessionState: true, topicSessionDelta: true,
 	core.TopicQuestion: true, core.TopicIdea: true, core.TopicNode: true, core.TopicJob: true,
-	core.TopicAccount: true, core.TopicPullRequest: true, core.TopicProject: true,
+	core.TopicAccount: true, core.TopicPullRequest: true, core.TopicDelivery: true, core.TopicProject: true,
 	core.TopicDeployment: true, core.TopicTarget: true, core.TopicPreview: true,
 	topicPreviewRemoved: true, core.TopicNodeRemoved: true, core.TopicAccountRemoved: true,
 }

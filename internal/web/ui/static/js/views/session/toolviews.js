@@ -10,6 +10,7 @@ import { outputText, exitCode, parseRunOutput, shortPath, structured, fieldLabel
 import { stepSummary, toolsIn } from '../../lib/timeline.js';
 import { fmtDuration, secondsBetween, fmtBytes, STATE_LABEL, stateTone, plural } from '../../lib/format.js';
 import { diffTexts } from '../../lib/diff.js';
+import { deliveryOf } from '../../lib/project.js';
 import { stripAnsi } from '../../lib/ansi.js';
 import { codeBlock, outputBlock, fileDiff, diffBody, diffStat, fileView, parseNumbered, liveLog, markdown, unifiedDiff } from '../../ui/content.js';
 import { langFromPath } from '../../lib/highlight.js';
@@ -596,14 +597,36 @@ function deployCard(item, env) {
 
 const timeLabel = (t) => new Date(t).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
 
+// `galactus ship` (and `pr`, its older name): a push onto the default branch
+// or a pull request, whichever the project is set to. The command's output
+// says which.
 function prCard(item, env) {
   const v = item.view;
   const out = item.done ? outputText(item.output) : '';
+  const pushed = /\bpushed ([0-9a-f]{7,64}) to (\S+)/.exec(out);
+  const already = /^(\S+) already contains ([0-9a-f]{7,64})/m.exec(out);
+  const failed = item.done && item.isError;
+  const project = data.projects.get(env.model.session.value?.project_id);
+  if (pushed || already || (deliveryOf(project && project.delivery) === 'push' && !/\/pull\/\d+/.test(out))) {
+    const base = (pushed && pushed[2]) || (already && already[1]) || (project && project.default_branch) || 'the default branch';
+    const commit = (pushed && pushed[1]) || (already && already[2]) || '';
+    const link = /https:\/\/\S+\/commit\/[0-9a-f]+/.exec(out);
+    const moved = failed && /has moved/.test(out);
+    const el = cardShell(item, {
+      ic: 'upload', eyebrow: 'Ship',
+      title: pushed ? `Shipped ${commit} to ${base}` : already ? `${base} already has ${commit}` : v.prTitle || `Ship to ${base}`,
+      tone: failed ? (moved ? 'warning' : 'danger') : 'ok',
+      pillEl: failed ? pill(moved ? `${base} moved` : 'Failed', moved ? 'warning' : 'danger') : !item.done ? pill('Shipping', 'live') : pushed ? pill('Shipped', 'ok') : pill('Nothing new'),
+    });
+    if (pushed && v.prTitle) el.append(h('p', { class: 'small muted' }, v.prTitle));
+    if (failed) el.append(outputBlock(out, { error: true }));
+    if (link) el.append(h('div', { class: 'gcard-actions' }, button('Commit on GitHub', { icon: 'external', size: 'sm', href: link[0], external: true })));
+    return el;
+  }
   const m = /https?:\/\/\S+\/pull\/(\d+)/.exec(out);
   const rec = env.model.pr.value;
   const url = m ? m[0] : rec && rec.pr.url;
   const number = m ? m[1] : rec && rec.pr.number;
-  const failed = item.done && item.isError;
   const el = cardShell(item, {
     ic: 'pr', eyebrow: number ? `Pull request #${number}` : 'Pull request', title: v.prTitle || (rec && rec.pr.title) || 'Pull request',
     tone: failed ? 'danger' : 'ok', pillEl: failed ? pill('Failed', 'danger') : item.done ? pill('Opened', 'ok') : pill('Opening', 'live'),

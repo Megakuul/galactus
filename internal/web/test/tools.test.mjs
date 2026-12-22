@@ -34,6 +34,11 @@ test('galactus commands are recognised', () => {
   assert.equal(describe('command_execution', { command: "bash -lc 'galactus preview --port 5173 --job j1'" }).port, 5173);
   assert.equal(describe('Bash', { command: 'galactus deploy staging' }).target, 'staging');
   assert.equal(describe('Bash', { command: 'galactus pr --title "Add x" --body "y"' }).prTitle, 'Add x');
+  // ship is the same card as its older name pr.
+  const ship = describe('Bash', { command: 'galactus ship --title "Add y"' });
+  assert.equal(ship.sub, 'pr');
+  assert.equal(ship.prTitle, 'Add y');
+  assert.equal(describe('Bash', { command: 'galactus ship' }).title, 'Ship');
   assert.equal(describe('Bash', { command: 'galactus artifact dist/app.tar.gz' }).title, 'app.tar.gz');
   assert.equal(describe('galactus.nodes', {}).sub, 'nodes');
   assert.equal(findGalactus('echo galactus run'), null);

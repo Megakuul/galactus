@@ -271,3 +271,26 @@ func hostGit(dir string, args ...string) (string, error) {
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
+
+// commit adds a commit with one file to a branch of a repository on the
+// fake GitHub, as someone else pushing there would, and returns it.
+func (g *fakeGitHub) commit(repo, branch, path, content string) string {
+	g.t.Helper()
+	work, err := os.MkdirTemp(filepath.Dir(g.root), "commit")
+	if err != nil {
+		g.t.Fatal(err)
+	}
+	defer os.RemoveAll(work)
+	if out, err := hostGit("", "clone", "--quiet", "--branch", branch, g.bare(repo), work); err != nil {
+		g.t.Fatalf("git clone: %v\n%s", err, out)
+	}
+	if err := os.WriteFile(filepath.Join(work, path), []byte(content), 0o644); err != nil {
+		g.t.Fatal(err)
+	}
+	for _, s := range [][]string{{"add", "-A"}, {"commit", "--quiet", "-m", "someone else"}, {"push", "--quiet", "origin", branch}} {
+		if out, err := hostGit(work, s...); err != nil {
+			g.t.Fatalf("git %v: %v\n%s", s, err, out)
+		}
+	}
+	return g.rev(repo, branch)
+}

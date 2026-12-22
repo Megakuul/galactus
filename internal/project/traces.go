@@ -153,7 +153,8 @@ func attributionIn(text string) string {
 }
 
 // checkTraces refuses, for a project with hidden traces, a push of tip when
-// a commit that is not on GitHub yet carries agent attribution or adds an
+// a commit that is not published yet (on GitHub, or for a project without
+// GitHub on its default branch) carries agent attribution or adds an
 // agent tool path the default branch does not track. repo is repo.git with
 // refs/remotes/origin/* current.
 func (s *Service) checkTraces(ctx context.Context, p core.Project, repo, tip string) error {
@@ -161,7 +162,18 @@ func (s *Service) checkTraces(ctx context.Context, p core.Project, repo, tip str
 		return nil
 	}
 	const sep, rec = "\x1f", "\x1e"
-	out, err := s.git(ctx, repo, "log", "--format=%H"+sep+"%an <%ae>"+sep+"%cn <%ce>"+sep+"%s"+sep+"%B"+rec, tip, "--not", "--remotes=origin")
+	// What is published already: GitHub's branches, or for a project without
+	// GitHub the default branch of repo.git (which only ever holds what was
+	// delivered).
+	published := []string{tip, "--not", "--remotes=origin"}
+	base := "refs/remotes/origin/" + p.DefaultBranch
+	if p.GitHubRepo == "" {
+		base = "refs/heads/" + p.DefaultBranch
+		if sha, _ := s.revParse(ctx, repo, base); sha != "" {
+			published = append(published, sha)
+		}
+	}
+	out, err := s.git(ctx, repo, append([]string{"log", "--format=%H" + sep + "%an <%ae>" + sep + "%cn <%ce>" + sep + "%s" + sep + "%B" + rec}, published...)...)
 	if err != nil {
 		return err
 	}
@@ -195,8 +207,8 @@ func (s *Service) checkTraces(ctx context.Context, p core.Project, repo, tip str
 	// Added paths. A merge is compared with its first parent, so merging
 	// the default branch shows what that brought in; those paths are
 	// tracked by the project and pass below.
-	out, err = s.git(ctx, repo, "log", "--format="+rec+"%H", "--name-only", "--diff-filter=A", "--no-renames",
-		"--diff-merges=first-parent", "-z", tip, "--not", "--remotes=origin")
+	out, err = s.git(ctx, repo, append([]string{"log", "--format=" + rec + "%H", "--name-only", "--diff-filter=A", "--no-renames",
+		"--diff-merges=first-parent", "-z"}, published...)...)
 	if err != nil {
 		return err
 	}
@@ -216,7 +228,6 @@ func (s *Service) checkTraces(ctx context.Context, p core.Project, repo, tip str
 	}
 	if len(adds) > 0 {
 		tracked := map[string]bool{}
-		base := "refs/remotes/origin/" + p.DefaultBranch
 		if sha, _ := s.revParse(ctx, repo, base); sha != "" {
 			args := []string{"ls-tree", "-r", "-z", "--name-only", base, "--"}
 			for r := range roots {
@@ -250,7 +261,7 @@ func (s *Service) checkTraces(ctx context.Context, p core.Project, repo, tip str
 	}
 	return invalid("nothing was pushed: this project hides AI traces, and %s. Rewrite the commit so that it carries no agent attribution "+
 		"and does not add agent tool files (the last commit with `git commit --amend`, an earlier one with `git rebase -i`; "+
-		"`git rm --cached <path>` takes a file out of a commit and keeps it on disk), then run `galactus pr` again. "+
+		"`git rm --cached <path>` takes a file out of a commit and keeps it on disk), then run `galactus ship` again. "+
 		"Files the project already tracked are not affected", strings.Join(problems, "; "))
 }
 
@@ -293,7 +304,7 @@ func CoAuthorTrailer(agent core.AgentKind) string {
 func prBody(p core.Project, agent core.AgentKind, title, body string) (string, error) {
 	if tracesHidden(p) {
 		if line := attributionIn(title + "\n" + body); line != "" {
-			return "", invalid("this project hides AI traces, and the pull request text has the line %q. Remove it and run `galactus pr` again", line)
+			return "", invalid("this project hides AI traces, and the pull request text has the line %q. Remove it and run `galactus ship` again", line)
 		}
 		return body, nil
 	}

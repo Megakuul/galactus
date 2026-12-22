@@ -1133,6 +1133,7 @@ func TestUpgradeFrom0001(t *testing.T) {
 		fmt.Sprintf(`INSERT INTO jobs VALUES ('j1', 'n1', 'p1', 's1', '["make"]', 'done', '{"exit_code":0}', %d, NULL)`, created),
 		fmt.Sprintf(`INSERT INTO ideas VALUES ('i1', 'p1', 'idea', 'web', %d, '')`, created),
 		`INSERT INTO kv VALUES ('ns', 'k', x'0102')`,
+		fmt.Sprintf(`INSERT INTO projects VALUES ('p1', 'demo', 'Demo', 'u/demo', 'main', 'claude', '', %d, 0)`, created),
 	} {
 		if _, err := old.Exec(q); err != nil {
 			t.Fatalf("%s: %v", q, err)
@@ -1153,6 +1154,18 @@ func TestUpgradeFrom0001(t *testing.T) {
 	}
 	if v != ms[len(ms)-1].version {
 		t.Fatalf("user_version %d after upgrade, want %d", v, ms[len(ms)-1].version)
+	}
+
+	// A project from before the delivery setting pushes, like new ones.
+	if p, err := s.GetProject(ctx, "p1"); err != nil || p.Delivery != core.DeliveryPush || p.DefaultBranch != "main" {
+		t.Fatalf("old project after upgrade: %+v %v", p, err)
+	}
+	p := core.Project{ID: "p9", Slug: "pr", Name: "PR", Delivery: core.DeliveryPullRequest}
+	if err := s.PutProject(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.GetProject(ctx, "p9"); err != nil || got.Delivery != core.DeliveryPullRequest {
+		t.Fatalf("delivery round trip: %+v %v", got, err)
 	}
 
 	sess, err := s.GetSession(ctx, "s1")

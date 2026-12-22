@@ -109,8 +109,9 @@ galactus questions | grep -c "Which database" | sed 's/^/listed=/'
 	c.want(404, "POST", "/questions/nope/answer", map[string]string{"answer": "x"})
 }
 
-// Scenario 8: shipping. The agent commits and asks for a pull request; it
-// cannot push the default branch by any road.
+// Scenario 8, pull request mode: shipping in a project set to pull requests.
+// The agent commits and asks for a pull request; it cannot push the default
+// branch by any road. (TestShippingToDefaultBranch is the default mode.)
 func TestShipping(t *testing.T) {
 	// The third run is against a GitHub that creates SHA-256 repositories,
 	// as the real one does for new ones.
@@ -124,7 +125,7 @@ func TestShipping(t *testing.T) {
 			s := newStack(t, Opts{Sandbox: sandbox, ObjectFormat: v.format})
 			c := s.login()
 			c.addAccount(core.AgentClaude, "one")
-			p := c.createProject(core.CreateProject{Name: "Ship", CreateRemote: true})
+			p := c.createProject(core.CreateProject{Name: "Ship", CreateRemote: true, Delivery: core.DeliveryPullRequest})
 			mainBefore := s.gh.rev(p.GitHubRepo, "main")
 			if mainBefore == "" {
 				t.Fatalf("no main branch on GitHub after project creation")
@@ -245,13 +246,108 @@ echo back=$(git rev-parse --abbrev-ref HEAD)
 	}
 }
 
+// Scenario 8, default mode: a project pushes finished work straight onto
+// its default branch (docs/DECISIONS.md, D8 as reversed). `galactus ship`
+// fast-forwards main on GitHub; when main has moved it refuses until the
+// agent has synced and rebased; the agent's own `git push` still fails.
+func TestShippingToDefaultBranch(t *testing.T) {
+	for _, format := range []string{"sha1", "sha256"} {
+		t.Run(format, func(t *testing.T) {
+			s := newStack(t, Opts{ObjectFormat: format})
+			c := s.login()
+			c.addAccount(core.AgentClaude, "one")
+			p := c.createProject(core.CreateProject{Name: "Push", CreateRemote: true})
+			if p.Delivery != core.DeliveryPush {
+				t.Fatalf("a new project delivers by %q, want push", p.Delivery)
+			}
+			mainBefore := s.gh.rev(p.GitHubRepo, "main")
+			feed := c.openFeed("delivery")
+
+			se := c.startSession(core.StartSession{ProjectID: p.ID, Prompt: "say:ready"})
+			c.waitSettled(se.ID, 0, turnTimeout)
+			out := c.agentSh(se.ID, `
+echo "feature" > feature.txt
+git add -A && git commit -q -m "Add feature"
+echo head=$(git rev-parse HEAD)
+export GIT_TERMINAL_PROMPT=0
+git push origin HEAD:main > /dev/null 2>&1; echo push_origin_rc=$?
+OUT=$(galactus ship 2>&1)
+echo ship_rc=$?
+echo "out=$(echo "$OUT" | tr '\n' ' ')"
+galactus status | grep -c "delivery   push" | sed 's/^/status_push=/'
+`)
+			head := field(out, "head")
+			if len(head) < 10 || field(out, "ship_rc") != "0" || !strings.Contains(field(out, "out"), "pushed "+head[:10]+" to main") || field(out, "status_push") != "1" {
+				t.Fatalf("`galactus ship`: %s", out)
+			}
+			if rc := field(out, "push_origin_rc"); rc == "0" || rc == "" {
+				t.Errorf("the session's own git push to main: exit %q, want a failure", rc)
+			}
+			if got := s.gh.rev(p.GitHubRepo, "main"); got != head || got == mainBefore {
+				t.Fatalf("main on GitHub is at %q, the session's HEAD is %q", got, head)
+			}
+			if b := s.gh.branches(p.GitHubRepo); len(b) != 1 {
+				t.Errorf("branches on GitHub: %v, want only main", b)
+			}
+			if prs := s.gh.pullRequests(); len(prs) != 0 {
+				t.Errorf("push mode opened pull requests: %s", mustJSON(prs))
+			}
+			var listed []core.Delivered
+			c.call("GET", "/deliveries?project="+p.ID, nil, &listed)
+			if len(listed) != 1 || listed[0].SessionID != se.ID || listed[0].Commit != head || listed[0].Branch != "main" || listed[0].Title != "Add feature" {
+				t.Errorf("GET /deliveries: %s", mustJSON(listed))
+			}
+			feed.waitMsg("the delivery message", turnTimeout, 0, func(m sseMsg) bool {
+				var x core.Delivered
+				return m.Topic == core.TopicDelivery && json.Unmarshal(m.Data, &x) == nil && x.Commit == head
+			})
+
+			// Someone else pushes to main. The next ship is refused with the
+			// retry code and says what to do; doing it makes it succeed.
+			foreign := s.gh.commit(p.GitHubRepo, "main", "other.txt", "theirs\n")
+			out = c.agentSh(se.ID, `
+echo "more" >> feature.txt
+git commit -q -am "Improve"
+OUT=$(galactus ship --title "Improve the feature" 2>&1)
+echo ship_rc=$?
+echo "out=$(echo "$OUT" | tr '\n' ' ')"
+`)
+			if field(out, "ship_rc") != "12" || !strings.Contains(field(out, "out"), "galactus sync") || !strings.Contains(field(out, "out"), "origin/main") {
+				t.Fatalf("`galactus ship` onto a moved main: %s", out)
+			}
+			if got := s.gh.rev(p.GitHubRepo, "main"); got != foreign {
+				t.Fatalf("a refused ship moved main on GitHub from %s to %s", foreign, got)
+			}
+			out = c.agentSh(se.ID, `
+git add -A && git commit -q -m "Update the status" > /dev/null 2>&1
+galactus sync > /dev/null && git rebase -q origin/main; echo rebase_rc=$?
+echo head=$(git rev-parse HEAD)
+galactus ship --title "Improve the feature" > /dev/null 2>&1; echo ship_rc=$?
+`)
+			if field(out, "rebase_rc") != "0" || field(out, "ship_rc") != "0" || s.gh.rev(p.GitHubRepo, "main") != field(out, "head") {
+				t.Fatalf("ship after sync and rebase: %s (main on GitHub: %s)", out, s.gh.rev(p.GitHubRepo, "main"))
+			}
+			if content, err := s.gh.show(p.GitHubRepo, "main", "other.txt"); err != nil || content != "theirs\n" {
+				t.Errorf("the foreign commit is gone from main: %v %q", err, content)
+			}
+
+			// The user ships from the UI as well; with nothing new it says so.
+			var d core.Delivery
+			c.call("POST", "/sessions/"+se.ID+"/ship", map[string]string{}, &d)
+			if d.Mode != core.DeliveryPush || !d.Unchanged || d.Branch != "main" {
+				t.Errorf("POST /sessions/{id}/ship: %s", mustJSON(d))
+			}
+		})
+	}
+}
+
 // Scenario 10: handing a session to another account of another kind.
 func TestHandoff(t *testing.T) {
 	s := newStack(t, Opts{Sandbox: haveBwrap})
 	c := s.login()
 	claude := c.addAccount(core.AgentClaude, "claude")
 	codex := c.addAccount(core.AgentCodex, "codex")
-	p := c.createProject(core.CreateProject{Name: "Handoff", CreateRemote: true})
+	p := c.createProject(core.CreateProject{Name: "Handoff", CreateRemote: true, Delivery: core.DeliveryPullRequest})
 
 	old := c.startSession(core.StartSession{ProjectID: p.ID, AccountID: claude.ID, Title: "the work", Prompt: "say:ready"})
 	c.waitSettled(old.ID, 0, turnTimeout)
@@ -355,7 +451,7 @@ func TestAITracesOnPullRequest(t *testing.T) {
 		name, traces string
 		refused      bool
 	}{{"Hidden", "", true}, {"Visible", core.AITracesVisible, false}} {
-		p := c.createProject(core.CreateProject{Name: tc.name, CreateRemote: true, AITraces: tc.traces})
+		p := c.createProject(core.CreateProject{Name: tc.name, CreateRemote: true, AITraces: tc.traces, Delivery: core.DeliveryPullRequest})
 		se := c.startSession(core.StartSession{ProjectID: p.ID, Prompt: "say:ready"})
 		c.waitSettled(se.ID, 0, turnTimeout)
 		out := c.agentSh(se.ID, `

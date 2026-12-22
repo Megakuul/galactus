@@ -273,6 +273,8 @@ func (a *App) build() error {
 		AudienceInstructions: a.Projects.AudienceInstructions,
 		Audience:             a.Projects.AudienceByID,
 		OpenPR:               a.Projects.OpenPRAs,
+		Deliver:              a.Projects.Deliver,
+		Deliveries:           a.Projects.Deliveries,
 		Integrations: &api.Integrations{
 			TokenSource: a.Settings.GitHubTokenSource,
 			SetToken:    a.Settings.SetGitHubToken,

@@ -96,6 +96,13 @@ type Deps struct {
 	// handoff that is not the session the working tree is named after, and
 	// the pull request is recorded for the acting one.
 	OpenPR func(ctx context.Context, projectID, checkoutID, actingSessionID, title, body string) (core.PullRequest, error)
+	// Deliver backs POST /sessions/{id}/ship and, when set, /pr
+	// (*project.Service.Deliver): it puts the session's work onto the default
+	// branch or opens its pull request, as the project is set up. Nil: both
+	// routes open pull requests as before. Deliveries backs GET /deliveries
+	// (nil: 501).
+	Deliver    func(ctx context.Context, projectID, checkoutID, actingSessionID, title, body string) (core.Delivery, error)
+	Deliveries func(ctx context.Context, projectID string, limit int) ([]core.Delivered, error)
 	// Integrations backs /settings/integrations (revision 5): the GitHub
 	// token and the commit identity the owner sets in the console. Nil: the
 	// routes answer 501 and /meta reports the configuration file's token.

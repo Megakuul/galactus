@@ -27,7 +27,7 @@ incomplete, the section says so.
 8. [Nodes](#8-nodes)
 9. [Previews](#9-previews)
 10. [Artifacts](#10-artifacts)
-11. [Pull requests](#11-pull-requests)
+11. [Shipping: direct pushes and pull requests](#11-shipping-direct-pushes-and-pull-requests)
 12. [Deployments](#12-deployments)
 13. [The Discord bot](#13-the-discord-bot)
 14. [Notifications](#14-notifications)
@@ -261,7 +261,7 @@ inside a session prints this, grouped the same way:
 | Compute | `nodes`, `run [NEEDS] -- CMD`, `matrix --os A,B -- CMD`, `jobs`, `logs JOB [-f]`, `cancel JOB`, `fetch REMOTE [LOCAL]` | run builds and tests on your machines, matched by needs (`--on`, `--os`, `--arch`, `--gpu`, `--gpu-api`, `--min-vram`, `--display`, `--kvm`, `--cores`, `--memory`); `--detach` for servers |
 | The user | `ask [--no-wait] [--option O] QUESTION`, `answer ID [--wait]`, `questions` | your inbox |
 | Showing results | `preview --port P`, `previews`, `preview --close ID`, `screenshot [--node N]`, `artifact PATH`, `artifacts` | previews, screenshots, files for download |
-| Shipping | `sync`, `pr --title T [--body B]` | bring in the default branch; push the branch and open or update its pull request |
+| Shipping | `sync`, `ship [--title T] [--body B]` (older name: `pr`) | bring in the default branch; put the commits on the default branch, or open or update the pull request, as the project is set |
 | Deploying | `targets`, `deploy TARGET`, `deployments`, `deploy-logs [ID] [-f]`, `rollback TARGET`, `exec TARGET -- CMD`, `backup TARGET`, `backups TARGET` | deployments, section 12 |
 | Session | `status`, `models [AGENT]`, `doctor` | what this session has; the models and efforts each agent CLI offers; what works right now |
 
@@ -507,15 +507,32 @@ same name replaces the earlier one. The limits are 256 MiB per file and
 1 GiB per session; `galactus doctor` shows them. Files a job made on a node
 must be fetched first (`galactus fetch`).
 
-## 11. Pull requests
+## 11. Shipping: direct pushes and pull requests
 
-Agents commit on their session branch and cannot push. `galactus pr`
-(or **Open pull request** in the session, with a title and description)
-pushes the branch through galactusd and opens the pull request, or updates
-it if one is open. galactusd refuses to push to the default branch. You
-review and merge on GitHub; every pull request is listed in the project's
-**Pull requests** tab. After a merge, start a new session or ask the agent
-to `galactus sync` and continue.
+Agents commit on their session branch and cannot push by themselves; work
+leaves a session through `galactus ship` (or **Ship** in the session). What
+that does is a setting of the project, **How finished work reaches the
+repository**, chosen when the project is created and changed under its
+**Settings**:
+
+- **Push to the default branch** (the default). The session's commits go
+  straight onto the default branch, on GitHub and in Galactus. There is no
+  review step, and whatever deploys from that branch deploys at once. Only a
+  fast-forward is ever pushed: if the default branch has moved, nothing is
+  pushed and the agent is told to `galactus sync`, rebase or merge, and ship
+  again. The branch is never force-pushed or rewritten, and the AI traces
+  check still applies. If the branch is protected on GitHub the push is
+  refused there; switch such a project to pull requests.
+- **Open pull requests.** `galactus ship` (with a title and description)
+  pushes the session branch through galactusd and opens the pull request, or
+  updates it if one is open. You review and merge on GitHub; every pull
+  request is listed in the project's **Pull requests** tab. After a merge,
+  start a new session or ask the agent to `galactus sync` and continue.
+
+The project card and the session's side panel show which of the two
+applies. `galactus pr` is the older name of `galactus ship` and still
+works; Discord's `/pr` does the same. A session's own `git push` fails in
+both modes.
 
 ## 12. Deployments
 

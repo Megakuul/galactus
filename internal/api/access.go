@@ -286,6 +286,8 @@ func (s *Server) visible(ctx context.Context, u access.User, topic string, paylo
 		return project(v.ProjectID)
 	case core.PullRequestOpened:
 		return project(v.ProjectID)
+	case core.Delivered:
+		return project(v.ProjectID)
 	case core.Project:
 		return project(v.ID)
 	case core.Preview:

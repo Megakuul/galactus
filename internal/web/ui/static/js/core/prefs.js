@@ -58,7 +58,7 @@ export const quickPrompts = pref('prompts', DEFAULT_PROMPTS);
 export const NOTIFY_KINDS = [
   { id: 'question', label: 'Questions', hint: 'An agent is blocked on a decision.' },
   { id: 'session', label: 'Sessions', hint: 'A session finished its turn, failed or hit a limit.' },
-  { id: 'pull_request', label: 'Pull requests', hint: 'An agent opened a pull request.' },
+  { id: 'pull_request', label: 'Shipped work', hint: 'An agent pushed to a default branch or opened a pull request.' },
   { id: 'deployment', label: 'Deployments', hint: 'A deployment went live, failed or was rolled back.' },
 ];
 export const notifyKinds = pref('notify.kinds', { question: true, session: true, pull_request: true, deployment: true });

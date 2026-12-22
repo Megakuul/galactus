@@ -956,3 +956,51 @@ The first registration (`setup_token`) takes `user_name` for what the
 administrator is called (default "Admin"). `/auth/passkeys` lists and
 deletes the caller's own passkeys only.
 
+
+# Revision 7
+
+How a session's finished work reaches the repository is a setting of the
+project (2026-12-22, `docs/DECISIONS.md` D8 as reversed).
+
+## Types
+
+```
+Project            adds "delivery": "push" | "pull_request"
+Delivery           {"mode", "commit", "branch", "pr"?: PullRequest, "url"?, "unchanged"?}
+Delivered          {"project_id", "session_id", "mode", "commit", "branch", "title", "url"?, "delivered_at"}
+```
+
+`delivery` is `push` by default, also for projects created before this
+revision: finished work is put straight onto the default branch, as a
+fast-forward. `pull_request` is the behaviour of the earlier revisions.
+
+In a `Delivery`, `branch` is where the work is now (the default branch for
+`push`, the session branch for `pull_request`), `commit` the delivered
+commit, `url` the commit or the pull request on GitHub (absent for a
+project without a GitHub repository). `unchanged` is true when the default
+branch already contained the session's commits and nothing was pushed.
+
+## Routes
+
+| Method | Path | Body -> answer |
+|---|---|---|
+| POST | `/projects` | also takes `"delivery"` (empty: `push`); 400 for another value |
+| PATCH | `/projects/{id}` | also takes `"delivery"`; applies from the next delivery on |
+| GET | `/meta` | adds `"delivery": ["push", "pull_request"]`, the values the server takes |
+| POST | `/sessions/{id}/ship` | `{"title"?, "body"?}` -> `Delivery`, plus `number` and `title` of the pull request at the top level in `pull_request` mode |
+| POST | `/sessions/{id}/pr` | the older name of `/ship`; still needs `title`, answers the same body (which contains the fields of `PullRequest` it always had when the project uses pull requests) |
+| GET | `/deliveries?project={id}&limit={n}` | -> `[Delivered]`, newest first: the pushes onto default branches. Pull requests stay in `/pull-requests` |
+
+`/ship` in `push` mode needs no title (the last commit's subject is
+recorded) and ignores `body`. It answers **409** when the default branch
+has commits the session branch does not contain: nothing was pushed, and
+the message says to sync the session, rebase or merge, and ship again. The
+default branch is only ever fast-forwarded, never force-pushed. The AI
+traces check of Revision 4 applies (400). In `pull_request` mode `title` is
+required (400).
+
+## Live updates
+
+The event stream has the topic `delivery` with a `Delivered` as data, sent
+after a push onto a default branch. `pull_request` is sent for pull
+requests only, as before.

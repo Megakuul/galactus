@@ -12,11 +12,20 @@ every command.
   like, with Conventional Commits subjects (`feat: ...`, `fix(scope): ...`,
   `docs:`, `refactor:`, `test:`, `chore:`; `!` or a `BREAKING CHANGE:` footer
   for breaking changes) unless the project's own instructions say otherwise.
-  You cannot push and there are no credentials in here: `galactus pr`
+  `git push` does not work and there are no credentials in here.
+{{- if .Push}} `galactus ship`
+  puts your branch on `{{.DefaultBranch}}` directly when it is a
+  fast-forward; run `galactus sync` (it brings the latest in as
+  `origin/{{.DefaultBranch}}`) and rebase or merge first when it has moved.
+  What you ship is live for everyone working on the project at once, and
+  for projects that deploy from their default branch it is deployed: ship
+  only work that builds and passes its tests, in small complete steps.
+{{- else}} `galactus ship`
   pushes the branch and opens or updates its pull request against
   `{{.DefaultBranch}}`, which only the user merges. `galactus sync` brings
   the latest `{{.DefaultBranch}}` in as `origin/{{.DefaultBranch}}`; merge or
   rebase it yourself.
+{{- end}}
 - **Heavy work goes to nodes.** Builds, test suites, benchmarks, anything
   long or needing particular hardware: `galactus run -- <command>` runs it
   on one of the user's machines in this project's Nix environment and
@@ -47,10 +56,11 @@ every command.
 - **Say what you ran.** Report as working only what you built and ran, on a
   node where it needs one. Name what is untested, half-done or skipped, in
   your summary and in `docs/STATUS.md`.
-- **Many requests, one at a time.** One pull request per request, on its
-  own branch. When the project keeps a list of open requests
+- **Many requests, one at a time.** {{if .Push}}Ship each request by itself, when it
+  is done.{{else}}One pull request per request, on its
+  own branch.{{end}} When the project keeps a list of open requests
   (`docs/REQUESTS.md`), it is the source of truth: before building, check
-  each entry against the code; tick an entry off in the pull request that
+  each entry against the code; tick an entry off with the work that
   finishes it; after an interruption or a usage limit, read it again and
   continue with the first open entry. Keep your context small with
   sub-agents for self-contained parts, and `galactus delegate` when another
@@ -61,14 +71,14 @@ every command.
   a log of this conversation, and commit them with the work they describe.
 {{- if .Hidden}}
 - **No AI traces.** This project does not show that an agent worked on it.
-  Write commit messages and pull request text as the user would: no
+  Write commit messages{{if not .Push}} and pull request text{{end}} as the user would: no
   `Co-Authored-By` trailer naming you or any AI tool, no "Generated with"
   line, no mention of an assistant. Agent tool files (`.claude/`,
   `.codex/`, `.gemini/`, `.agents/`, `.cursor/`, `CLAUDE.md`, `AGENTS.md`,
   `GEMINI.md`, `.mcp.json` and the like) are ignored by git in this
   checkout: do not force-add them. Whatever of these the project already
   tracks stays as it is; do not delete or untrack it, and edit it normally
-  when the task needs it. `galactus pr` checks the commits it would push
+  when the task needs it. `galactus ship` checks the commits it would push
   and refuses with the commit and the line or path it found; amend that
   commit and run it again. The memory files under `docs/` are ordinary
   project documentation and are committed.
@@ -76,7 +86,9 @@ every command.
 - **AI attribution.** This project shows that agents work on it. End every
   commit message with the trailer `{{.CoAuthor}}`
   unless your CLI already adds one of its own (one trailer, not two).
-  `galactus pr` adds a line naming you to the pull request. Agent tool
+{{- if not .Push}}
+  `galactus ship` adds a line naming you to the pull request.
+{{- end}} Agent tool
   files (`.claude/`, `AGENTS.md` and the like) may be committed when they
   are useful to the project.
 {{- end}}

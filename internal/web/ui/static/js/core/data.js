@@ -146,6 +146,12 @@ export function traceModes() {
   return Array.isArray(t) ? t.filter((v) => typeof v === 'string' && v) : [];
 }
 
+/** The values of Project.delivery the server takes; empty when it has no such setting. */
+export function deliveryModes() {
+  const t = meta.value && meta.value.delivery;
+  return Array.isArray(t) ? t.filter((v) => typeof v === 'string' && v) : [];
+}
+
 /**
  * The models a provider offers, as the accounts' CLIs listed them
  * (account.info.models): [{id, name, resolved, description, efforts,
@@ -263,6 +269,12 @@ sse.on('pull_request', (p) => {
   const fresh = !pullRequests.has(p.pr.url);
   pullRequests.upsert(p);
   if (fresh) notify({ id: `pr:${p.pr.url}`, kind: 'pull_request', title: `Pull request #${p.pr.number} opened`, body: p.pr.title, url: p.session_id ? `/sessions/${p.session_id}` : `/projects/${p.project_id}`, tone: 'ok' });
+});
+// Work pushed onto a default branch. It shares the notification switch of
+// pull requests: both say that finished work arrived.
+sse.on('delivery', (d) => {
+  if (!d || !d.commit) return;
+  notify({ id: `delivery:${d.commit}`, kind: 'pull_request', title: `Shipped ${String(d.commit).slice(0, 10)} to ${d.branch || 'the default branch'}`, body: d.title, url: d.session_id ? `/sessions/${d.session_id}` : `/projects/${d.project_id}`, tone: 'ok' });
 });
 // The event is the stored project; `icon` is derived by the API when it
 // sends one, so the value from the last such answer is kept.

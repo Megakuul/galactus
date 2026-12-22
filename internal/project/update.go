@@ -13,7 +13,7 @@ import (
 	"github.com/megakuul/galactus/internal/core"
 )
 
-// withDefaults writes the defaults of the two settings out, so readers of
+// withDefaults writes the defaults of the settings out, so readers of
 // a project never have to know what an empty value means. Projects stored
 // before the settings existed have empty values.
 func withDefaults(p core.Project) core.Project {
@@ -21,6 +21,7 @@ func withDefaults(p core.Project) core.Project {
 	if p.Audience == "" {
 		p.Audience = DefaultAudience
 	}
+	p.Delivery = effectiveDelivery(p.Delivery)
 	return p
 }
 
@@ -74,6 +75,11 @@ func (s *Service) Update(ctx context.Context, id string, in core.UpdateProject) 
 	}
 	if in.Audience != nil {
 		if p.Audience, err = s.checkAudience(ctx, *in.Audience); err != nil {
+			return core.Project{}, err
+		}
+	}
+	if in.Delivery != nil {
+		if p.Delivery, err = checkDeliveryValue(*in.Delivery); err != nil {
 			return core.Project{}, err
 		}
 	}

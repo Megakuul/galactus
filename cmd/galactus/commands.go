@@ -511,26 +511,49 @@ func safeName(s string) string {
 	return s
 }
 
-// ---------------------------------------------------------------- pr
+// ---------------------------------------------------------------- ship, pr
 
-const prUsage = `usage: galactus pr --title T [--body B | --body-file F]
+const shipText = `
+The only way work leaves the sandbox. What it does is the project's setting
+("galactus status" shows it):
 
-The only way work leaves the sandbox: the control plane pushes this
-session's branch to GitHub and opens its pull request, or updates it if one
-is open. Prints the PR URL. Commit first; only committed work on the session
-branch is pushed. You cannot push yourself and never to the default branch.
-Run it again after more commits to update the same PR (title and body too).
+  push          (the default) puts this session's branch onto the project's
+                default branch, if that is a fast-forward. Prints "pushed
+                COMMIT to BRANCH" and the commit's URL. When the default
+                branch has moved, nothing is pushed and the exit code is 12:
+                run "galactus sync", rebase or merge onto origin/BRANCH, and
+                ship again. The default branch is never force-pushed or
+                rewritten. What you ship is live for everyone on the project
+                at once: ship work that builds and passes its tests.
+  pull_request  pushes the session branch and opens its pull request, or
+                updates it (title and body too) if one is open. Prints the
+                PR URL. Needs --title.
+
+Commit first; only committed work on the session branch is shipped. You
+cannot push yourself. --title is optional in push mode (the last commit's
+subject stands in) and --body is only used for pull requests.
 --body-file - reads the body from stdin.
 
 A project may forbid agent attribution (it hides AI traces). Then a commit
 with a Co-Authored-By trailer or a "Generated with" line of an agent, or such
-a line in the title or body, is refused with exit code 2 and an error naming
-the commit and the line: amend the commit or the text and run pr again.
+a line in a pull request's title or body, is refused with exit code 2 and an
+error naming the commit and the line: amend the commit or the text and ship
+again.
 `
 
-func (a *app) cmdPR(args []string) int {
-	fs := a.flags("pr", prUsage)
-	title := fs.String("title", "", "pull request `TITLE` (required)")
+const shipUsage = "usage: galactus ship [--title T] [--body B | --body-file F]\n" + shipText
+
+const prUsage = "usage: galactus pr [--title T] [--body B | --body-file F]\n\n" +
+	"The older name of \"galactus ship\"; both do the same.\n" + shipText
+
+func (a *app) cmdShip(args []string) int { return a.ship("ship", shipUsage, args) }
+
+// cmdPR keeps the name agents and older instructions use.
+func (a *app) cmdPR(args []string) int { return a.ship("pr", prUsage, args) }
+
+func (a *app) ship(name, usage string, args []string) int {
+	fs := a.flags(name, usage)
+	title := fs.String("title", "", "what is shipped, as a `TITLE` (required for a pull request)")
 	body := fs.String("body", "", "pull request description `BODY` (Markdown)")
 	bodyFile := fs.String("body-file", "", "read the description from `FILE`, - for stdin")
 	asJSON := fs.Bool("json", false, "print JSON")
@@ -540,9 +563,6 @@ func (a *app) cmdPR(args []string) int {
 	}
 	if len(pos) > 0 {
 		return fs.usageErr("unexpected argument %q (quote the title)", pos[0])
-	}
-	if strings.TrimSpace(*title) == "" {
-		return fs.usageErr("--title is required")
 	}
 	if *body != "" && *bodyFile != "" {
 		return fs.usageErr("use --body or --body-file, not both")
@@ -564,14 +584,29 @@ func (a *app) cmdPR(args []string) int {
 	if !ok {
 		return code
 	}
-	var pr core.PullRequest
-	if err := c.do(context.Background(), "POST", wire.PathPR, nil, wire.PRRequest{Title: *title, Body: *body}, &pr); err != nil {
+	var res wire.ShipResult
+	if err := c.do(context.Background(), "POST", wire.PathShip, nil, wire.PRRequest{Title: *title, Body: *body}, &res); err != nil {
 		return a.fail(err)
 	}
 	if *asJSON {
-		return a.printJSON(pr)
+		return a.printJSON(res)
 	}
-	fmt.Fprintln(a.stdout, pr.URL)
+	if res.Mode != core.DeliveryPush {
+		fmt.Fprintln(a.stdout, res.URL)
+		return 0
+	}
+	short := res.Commit
+	if len(short) > 10 {
+		short = short[:10]
+	}
+	if res.Unchanged {
+		fmt.Fprintf(a.stdout, "%s already contains %s; nothing to push\n", res.Branch, short)
+		return 0
+	}
+	fmt.Fprintf(a.stdout, "pushed %s to %s\n", short, res.Branch)
+	if res.URL != "" {
+		fmt.Fprintln(a.stdout, res.URL)
+	}
 	return 0
 }
 

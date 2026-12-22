@@ -634,6 +634,10 @@ type Projects struct {
 	Projects map[string]core.Project
 	PRs      []core.PullRequest
 	PRCalls  [][2]string // projectID, sessionID (the checkout ID)
+	// Delivered are the pushes Deliver made: projectID, checkout ID, acting
+	// session. DeliverErr, if set, is what Deliver returns.
+	Delivered  [][3]string
+	DeliverErr error
 	// Bus, if set, gets TopicPullRequest from OpenPR like the real service.
 	Bus core.Bus
 }

@@ -37,7 +37,8 @@ const (
 	PathPreviews       = "/v1/previews"                  // GET -> []PreviewView, POST PreviewRequest -> PreviewView
 	PathPreview        = "/v1/previews/{id}"             // DELETE
 	PathScreenshot     = "/v1/screenshot"                // GET ?node= -> image/png
-	PathPR             = "/v1/pr"                        // POST PRRequest -> core.PullRequest
+	PathPR             = "/v1/pr"                        // POST PRRequest -> ShipResult (the older name of PathShip)
+	PathShip           = "/v1/ship"                      // POST PRRequest -> ShipResult
 	PathStatus         = "/v1/status"                    // GET -> Status
 	PathSync           = "/v1/sync"                      // POST -> SyncResult
 	PathDoctor         = "/v1/doctor"                    // GET -> Doctor
@@ -197,6 +198,15 @@ type PreviewView struct {
 type PRRequest struct {
 	Title string `json:"title"`
 	Body  string `json:"body"`
+}
+
+// ShipResult is what `galactus ship` did. In pull request mode Number and
+// Title repeat the pull request's, so that together with url and branch the
+// fields `galactus pr --json` always printed are still there.
+type ShipResult struct {
+	core.Delivery
+	Number int    `json:"number,omitempty"`
+	Title  string `json:"title,omitempty"`
 }
 
 type Status struct {

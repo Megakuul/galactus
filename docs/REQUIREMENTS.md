@@ -81,8 +81,11 @@ never run on those systems. `docs/STATUS.md` lists what was verified and how.
   when a pull request is opened or updated. A project created without a
   repository stays local, and there is no way to link one later.
 - R4.3 The agent pushes work branches and opens pull requests. It never pushes
-  to the default branch. **Met.** Pushes go through galactusd, which
-  refuses the default branch.
+  to the default branch. **Changed 2026-12-22 (DECISIONS D44).** By default
+  finished work is fast-forwarded onto the default branch by galactusd
+  (`galactus ship`); pull requests are a setting per project. The agent
+  itself still cannot push, and nothing but a fast-forward reaches the
+  default branch.
 - R4.4 The GitHub credential is held by the control plane and is never readable
   from inside a session. **Met.**
 

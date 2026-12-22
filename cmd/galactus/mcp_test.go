@@ -214,7 +214,7 @@ func TestMCPSession(t *testing.T) {
 			t.Errorf("tool %v: schema or description missing", tool["name"])
 		}
 	}
-	for _, want := range []string{"nodes", "run", "job_logs", "job_cancel", "jobs", "matrix", "fetch", "ask", "answer", "questions", "preview", "previews", "screenshot", "artifact", "artifacts", "sync", "pr", "targets", "deploy", "deployments", "deploy_logs", "rollback", "exec", "backup", "backups", "status", "models", "doctor"} {
+	for _, want := range []string{"nodes", "run", "job_logs", "job_cancel", "jobs", "matrix", "fetch", "ask", "answer", "questions", "preview", "previews", "screenshot", "artifact", "artifacts", "sync", "ship", "targets", "deploy", "deployments", "deploy_logs", "rollback", "exec", "backup", "backups", "status", "models", "doctor"} {
 		if !slices.Contains(names, want) {
 			t.Errorf("tool %s missing", want)
 		}
@@ -305,7 +305,7 @@ func TestMCPSession(t *testing.T) {
 	if r := m.call("sync", nil); !r.isError || !strings.Contains(r.text, "exit code 69") {
 		t.Fatalf("sync without the capability: %+v", r)
 	}
-	m.ok("pr", map[string]any{"title": "Add queue", "body": "## Why"}, "github.com/u/demo/pull/1")
+	m.ok("ship", map[string]any{"title": "Add queue", "body": "## Why"}, "github.com/u/demo/pull/1")
 	m.ok("targets", map[string]any{"no_check": true}, `"name": "staging"`)
 	m.ok("deploy", map[string]any{"target": "staging"}, "LIVE")
 	m.ok("deployments", nil, `"outcome": "live"`)

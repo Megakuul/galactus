@@ -34,11 +34,11 @@ func (s *server) seed() {
 
 	// ---------------------------------------------------------- projects
 	for _, p := range []*core.Project{
-		{ID: "galactus", Name: "Galactus", GitHubRepo: "megakuul/galactus", DefaultAgent: core.AgentClaude, AITraces: tracesVisible, Audience: "agents", CreatedAt: ago(63 * day)},
-		{ID: "orbit-notes", Name: "Orbit Notes", GitHubRepo: "megakuul/orbit-notes", DefaultAgent: core.AgentClaude, AccountID: "acc-claude-max", AITraces: tracesHidden, Audience: "production", CreatedAt: ago(34 * day)},
-		{ID: "pathtracer", Name: "Pathtracer", GitHubRepo: "megakuul/pathtracer", DefaultAgent: core.AgentAntigravity, AITraces: tracesHidden, Audience: "developers", CreatedAt: ago(21 * day)},
-		{ID: "homelab-infra", Name: "Homelab Infra", GitHubRepo: "megakuul/homelab", DefaultAgent: core.AgentCodex, AITraces: tracesHidden, Audience: "balanced", CreatedAt: ago(12 * day)},
-		{ID: "birdsong", Name: "Birdsong", DefaultAgent: core.AgentClaude, AITraces: tracesVisible, Audience: "prototype", CreatedAt: ago(50 * time.Minute)},
+		{ID: "galactus", Name: "Galactus", GitHubRepo: "megakuul/galactus", DefaultAgent: core.AgentClaude, AITraces: tracesVisible, Audience: "agents", Delivery: core.DeliveryPullRequest, CreatedAt: ago(63 * day)},
+		{ID: "orbit-notes", Name: "Orbit Notes", GitHubRepo: "megakuul/orbit-notes", DefaultAgent: core.AgentClaude, AccountID: "acc-claude-max", AITraces: tracesHidden, Audience: "production", Delivery: core.DeliveryPullRequest, CreatedAt: ago(34 * day)},
+		{ID: "pathtracer", Name: "Pathtracer", GitHubRepo: "megakuul/pathtracer", DefaultAgent: core.AgentAntigravity, AITraces: tracesHidden, Audience: "developers", Delivery: core.DeliveryPush, CreatedAt: ago(21 * day)},
+		{ID: "homelab-infra", Name: "Homelab Infra", GitHubRepo: "megakuul/homelab", DefaultAgent: core.AgentCodex, AITraces: tracesHidden, Audience: "balanced", Delivery: core.DeliveryPush, CreatedAt: ago(12 * day)},
+		{ID: "birdsong", Name: "Birdsong", DefaultAgent: core.AgentClaude, AITraces: tracesVisible, Audience: "prototype", Delivery: core.DeliveryPush, CreatedAt: ago(50 * time.Minute)},
 	} {
 		p.Slug, p.DefaultBranch = p.ID, "main"
 		s.projects[p.ID] = p

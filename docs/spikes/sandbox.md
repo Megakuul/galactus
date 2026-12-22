@@ -248,7 +248,7 @@ git `http.proxy` through `GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_0`/
 `GIT_CONFIG_VALUE_0`. curl, pip, cargo and go read the variables. **Only
 HTTP(S) works.** git over SSH cannot: `GIT_SSH_COMMAND` is set to a command
 that prints "galactus: ssh does not work inside a session … Use an https://
-remote; pushes and pull requests go through galactus pr." and fails, instead
+remote; pushes and pull requests go through galactus ship." and fails, instead
 of a timeout. Anything else with raw sockets, UDP or its own resolver fails
 too; it does not get around the proxy. nix, when enabled, goes through the
 daemon, which is outside (above).

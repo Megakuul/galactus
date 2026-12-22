@@ -6,7 +6,7 @@ import * as data from '../core/data.js';
 import { scope } from '../core/store.js';
 import { agentLabel, plural, STATE_LABEL, stateTone } from '../lib/format.js';
 import { githubMissingNote } from './integrations.js';
-import { audienceField, tracesField, projectBadges, badgeSig, hasProjectSettings } from './project-settings.js';
+import { audienceField, tracesField, deliveryField, projectBadges, badgeSig, hasProjectSettings } from './project-settings.js';
 import { projectMark } from '../ui/project-icon.js';
 import { avatar, timeEl, gate, skeleton, empty, button, busy, sheet, field, segmented, toggle, setting, pageHead, pill, tag, toast, pullToRefresh, note } from '../ui/kit.js';
 
@@ -26,15 +26,18 @@ export function openCreateProject(ctx) {
     let traces = '';
     const audienceEl = audienceField({ value: audience, onchange: (v) => { audience = v; } });
     const tracesEl = tracesField({ value: traces, onchange: (v) => { traces = v; } });
+    let delivery = '';
+    const deliveryEl = deliveryField({ value: delivery, onchange: (v) => { delivery = v; } });
     const form = h('form', null,
       field('Name', name),
       githubMissingNote('a project cannot be linked to a repository or get a new one', () => close()),
-      field('Existing GitHub repository', repo, 'Optional. Cloned and kept in sync; agents push work branches and open pull requests, never to the default branch.'),
+      field('Existing GitHub repository', repo, 'Optional. Cloned and kept in sync. How finished work gets there is chosen below.'),
       h('div', { class: 'list boxed form-box' }, setting('Create a new private repository', 'On GitHub, under the account Galactus is linked to.', remote)),
       h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Default agent'), segmented(data.providers().map((p) => ({ value: p, label: agentLabel(p) })), agent, (v) => { agent = v; }, { label: 'Default agent', block: true })),
       audienceEl ? h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Who is this project for'), audienceEl) : null,
+      deliveryEl ? h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'How finished work reaches the repository'), deliveryEl) : null,
       tracesEl ? h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'AI traces'), tracesEl) : null,
-      audienceEl || tracesEl ? h('p', { class: 'field-hint rule-later' }, 'You can change this later in the project’s settings.') : null,
+      audienceEl || tracesEl || deliveryEl ? h('p', { class: 'field-hint rule-later' }, 'You can change this later in the project’s settings.') : null,
       note('The project gets IDEA, REQUIREMENTS, STATUS and DECISIONS files that every agent reads and keeps current.'),
       err);
     const submit = () => busy(ok, async () => {
@@ -43,6 +46,7 @@ export function openCreateProject(ctx) {
       const body = { name: name.value.trim(), github_repo: repo.value.trim(), create_remote: createRemote, default_agent: agent };
       if (audienceEl && audience) body.audience = audience;
       if (tracesEl && traces) body.ai_traces = traces;
+      if (deliveryEl && delivery) body.delivery = delivery;
       const p = await api.projects.create(body);
       data.projects.upsert(p);
       close();

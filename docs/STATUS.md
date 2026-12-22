@@ -77,7 +77,7 @@ demand (H3). These come before the first real installation.
 |---|---|
 | How the working tree reaches nodes | Content-addressed manifest over HTTPS (`internal/wsync`): the node downloads only changed files, deletes what was removed, keeps build outputs and mtimes |
 | Windows package-manager fallback (R8.2) | `scoopfile.json` plus `.vsconfig` (D23); untested on Windows |
-| How many sessions per project, and conflicts | No limit. Each session has its own clone and branch; `galactus sync` brings in the default branch, conflicts are resolved by the agent before `galactus pr` |
+| How many sessions per project, and conflicts | No limit. Each session has its own clone and branch; `galactus sync` brings in the default branch, conflicts are resolved by the agent before `galactus ship` |
 | Screen streaming technology | **Still open.** Only screenshots exist |
 | Secrets projects need for tests | **Still open.** There is no secret store; `galactus run -e KEY=VALUE` passes values the agent already has |
 

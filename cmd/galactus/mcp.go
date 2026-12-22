@@ -50,6 +50,7 @@ var mcpProtocols = []string{"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-0
 var mcpExcluded = map[string]string{
 	"mcp":  "it is the MCP server itself",
 	"help": "tools/list is the MCP form of the help; galactus help --json the CLI form",
+	"pr":   "it is the older name of ship; use the ship tool",
 }
 
 // defaultOutputLimit bounds each captured stream in a tool result. Agents
@@ -1056,12 +1057,12 @@ func mcpTools() []*mcpTool {
 			desc: "List the files this session handed to the user."},
 		{name: "sync", title: "Fetch the default branch", cli: "sync", fixed: []string{"--json"}, skip: sel("json", skipJSON),
 			desc: "Fetch the project's default branch from GitHub into the checkout as origin/<default branch> (ref). It changes neither your branch nor your files; merge or rebase yourself afterwards."},
-		{name: "pr", title: "Open or update the pull request", cli: "pr", fixed: []string{"--json"}, skip: sel("json", skipJSON, "body-file", "the body is passed inline"),
+		{name: "ship", title: "Ship the session's commits", cli: "ship", fixed: []string{"--json"}, skip: sel("json", skipJSON, "body-file", "the body is passed inline"),
 			params: []mcpParam{
-				{name: "title", typ: "string", flag: "title", required: true, desc: "Pull request title."},
-				{name: "body", typ: "string", flag: "body", desc: "Pull request description (Markdown)."},
+				{name: "title", typ: "string", flag: "title", desc: "What is shipped, in a line. Required when the project uses pull requests; otherwise the last commit's subject stands in."},
+				{name: "body", typ: "string", flag: "body", desc: "Pull request description (Markdown); unused when the project pushes directly."},
 			},
-			desc: "Push this session's branch to GitHub and open its pull request, or update it (title and body too) if one is open. Only committed work is pushed. The only way work leaves the sandbox. Returns the PR number and URL."},
+			desc: "Deliver this session's committed work the way the project is set up (status shows it). push (the default): fast-forward the project's default branch to the session branch; if the default branch has moved nothing is pushed (exit code 12): call sync, rebase or merge onto origin/<default branch>, and ship again. It is never force-pushed. What you ship is live for everyone on the project at once. pull_request: push the session branch and open its pull request, or update it. The only way work leaves the sandbox. Returns mode, commit, branch and url (and the PR number)."},
 		{name: "delegate", title: "Delegate a task to another agent", cli: "delegate", fixed: []string{"--json"}, skip: sel("json", skipJSON),
 			params: []mcpParam{
 				{name: "prompt", typ: "string", pos: 1, required: true, desc: "The task, self-contained: the delegate knows nothing of your conversation."},

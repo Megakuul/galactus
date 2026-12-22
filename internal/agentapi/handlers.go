@@ -425,45 +425,65 @@ func screenshotRefusal(n core.Node, usedByJobs map[string]bool) string {
 	return ""
 }
 
-// ---------------------------------------------------------------- pr, sync
+// ---------------------------------------------------------------- ship, sync
 
-func (ss *session) handlePR(w http.ResponseWriter, r *http.Request) {
+// handleShip delivers the session's committed work the way the project is
+// set up: onto the default branch, or as a pull request (core.Project.Delivery).
+// wire.PathPR is the same handler under its older name.
+func (ss *session) handleShip(w http.ResponseWriter, r *http.Request) {
 	var req wire.PRRequest
 	if !decodeBody(w, r, &req) {
 		return
 	}
 	req.Title = strings.TrimSpace(req.Title)
-	if req.Title == "" {
-		writeErr(w, http.StatusBadRequest, wire.CodeBadRequest, "a pull request needs a --title")
+	p, err := ss.srv.deps.Projects.Get(r.Context(), ss.s.ProjectID)
+	if err != nil {
+		writeCoreErr(w, err)
+		return
+	}
+	prMode := p.Delivery == core.DeliveryPullRequest
+	if prMode && req.Title == "" {
+		writeErr(w, http.StatusBadRequest, wire.CodeBadRequest, "this project delivers by pull request, and a pull request needs a --title")
 		return
 	}
 	// Projects knows a working tree by the session that created it, which
 	// after a handoff is not this session: the checkout names the tree and
-	// branch, this session is recorded as the one that opened the pull
-	// request (prOpener). It also announces the pull request on the bus.
+	// branch, this session is recorded as the one that delivered. Projects
+	// also announces the result on the bus.
 	//
 	// A push the project's AI-traces check refuses comes back wrapping
 	// core.ErrInvalid; its text names the commit and what was found and is
-	// passed on as it is (exit code 2), so the agent amends and retries.
-	var pr core.PullRequest
-	var err error
-	if po, ok := ss.srv.deps.Projects.(prOpener); ok {
-		pr, err = po.OpenPRAs(r.Context(), ss.s.ProjectID, ss.s.Checkout(), ss.s.ID, req.Title, req.Body)
-	} else {
+	// passed on as it is (exit code 2), so the agent amends and retries. A
+	// default branch that has moved wraps core.ErrConflict (exit code 12)
+	// and says to sync, rebase and ship again.
+	var res wire.ShipResult
+	switch po := ss.srv.deps.Projects.(type) {
+	case deliverer:
+		res.Delivery, err = po.Deliver(r.Context(), ss.s.ProjectID, ss.s.Checkout(), ss.s.ID, req.Title, req.Body)
+	default:
+		if !prMode {
+			writeUnavailable(w, "this control plane cannot push to the default branch; the project would have to use pull requests")
+			return
+		}
+		var pr core.PullRequest
 		pr, err = ss.srv.deps.Projects.OpenPR(r.Context(), ss.s.ProjectID, ss.s.Checkout(), req.Title, req.Body)
+		res.Delivery = core.Delivery{Mode: core.DeliveryPullRequest, Branch: pr.Branch, PR: &pr, URL: pr.URL}
 	}
 	if err != nil {
 		writeCoreErr(w, err)
 		return
 	}
-	writeJSON(w, pr)
+	if res.PR != nil {
+		res.Number, res.Title = res.PR.Number, res.PR.Title
+	}
+	writeJSON(w, res)
 }
 
-// prOpener is the optional capability of Deps.Projects (*project.Service has
-// it) to open a pull request for a session that works in another session's
-// checkout.
-type prOpener interface {
-	OpenPRAs(ctx context.Context, projectID, checkoutID, actingSessionID, title, body string) (core.PullRequest, error)
+// deliverer is the capability of Deps.Projects (*project.Service has it) to
+// deliver a session's work in the project's mode, for a session that may
+// work in another session's checkout.
+type deliverer interface {
+	Deliver(ctx context.Context, projectID, checkoutID, actingSessionID, title, body string) (core.Delivery, error)
 }
 
 // Syncer is the optional capability of Deps.Projects behind `galactus sync`
@@ -556,8 +576,10 @@ func (ss *session) handleDoctor(w http.ResponseWriter, r *http.Request) {
 	} else {
 		detail += ", project " + p.Name
 		switch {
+		case p.GitHubRepo == "" && p.Delivery == core.DeliveryPullRequest:
+			add("session", wire.CheckWarn, detail+"; the project is not linked to GitHub", "galactus ship cannot open a pull request until the user links a repository")
 		case p.GitHubRepo == "":
-			add("session", wire.CheckWarn, detail+"; the project is not linked to GitHub", "galactus pr cannot open a pull request until the user links a repository")
+			add("session", wire.CheckWarn, detail+"; the project is not linked to GitHub", "galactus ship puts your commits on the default branch of the project's own repository; nothing reaches GitHub until the user links one")
 		default:
 			add("session", wire.CheckOK, detail+" (github.com/"+p.GitHubRepo+")", "")
 		}

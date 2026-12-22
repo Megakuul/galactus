@@ -25,4 +25,4 @@ Go through every step; fix what fails before moving on.
    the check and single-test commands.
 6. If you added a convention, encode it as a lint rule or test rather than
    prose where the tooling allows.
-7. Commit with a message that says what changed and why, then `galactus pr`.
+7. Commit with a message that says what changed and why, then `galactus ship`.

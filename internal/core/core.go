@@ -83,6 +83,49 @@ type Project struct {
 	// Audience is the ID of the audience profile the code is written for
 	// (see AudienceProfile), e.g. "developers" or "agents". Empty: "balanced".
 	Audience string `json:"audience"`
+	// Delivery says how a session's finished work reaches the repository:
+	// DeliveryPush (default: a fast-forward of the default branch) or
+	// DeliveryPullRequest (a pull request per session). Empty: push.
+	Delivery string `json:"delivery"`
+}
+
+// How finished work reaches a project's repository (Project.Delivery).
+const (
+	DeliveryPush        = "push"
+	DeliveryPullRequest = "pull_request"
+)
+
+// Delivery is what delivering a session's work did (see Project.Delivery).
+type Delivery struct {
+	Mode string `json:"mode"`
+	// Commit is the delivered commit: in push mode the new tip of the
+	// default branch.
+	Commit string `json:"commit,omitempty"`
+	// Branch is where the work is now: the default branch in push mode, the
+	// session branch in pull request mode.
+	Branch string `json:"branch"`
+	// PR is set in pull request mode.
+	PR *PullRequest `json:"pr,omitempty"`
+	// URL shows the result on GitHub (the commit or the pull request);
+	// empty for a project without a GitHub repository.
+	URL string `json:"url,omitempty"`
+	// Unchanged is true when the default branch already contained the
+	// session's work, so nothing was pushed.
+	Unchanged bool `json:"unchanged,omitempty"`
+}
+
+// Delivered is the record and bus payload (TopicDelivery) of work that was
+// pushed onto a project's default branch. Pull requests have their own
+// (PullRequestOpened).
+type Delivered struct {
+	ProjectID   string    `json:"project_id"`
+	SessionID   string    `json:"session_id"`
+	Mode        string    `json:"mode"`
+	Commit      string    `json:"commit"`
+	Branch      string    `json:"branch"`
+	Title       string    `json:"title"`
+	URL         string    `json:"url,omitempty"`
+	DeliveredAt time.Time `json:"delivered_at"`
 }
 
 // Memory is the content of a project's memory files (docs/IDEA.md, ...).
@@ -100,6 +143,7 @@ type CreateProject struct {
 	DefaultAgent AgentKind `json:"default_agent"`
 	AITraces     string    `json:"ai_traces"` // empty: hidden
 	Audience     string    `json:"audience"`  // empty: balanced
+	Delivery     string    `json:"delivery"`  // empty: push
 }
 
 type PullRequest struct {
@@ -593,6 +637,7 @@ const (
 	TopicNodeRemoved    = "node.removed"    // string: node ID
 	TopicAccountRemoved = "account.removed" // string: account ID
 	TopicPreview        = "preview"         // Preview (created); "preview.removed": string ID
+	TopicDelivery       = "delivery"        // Delivered (work pushed onto a default branch)
 )
 
 type PullRequestOpened struct {
@@ -830,4 +875,5 @@ type UpdateProject struct {
 	AccountID    *string    `json:"account_id,omitempty"`
 	AITraces     *string    `json:"ai_traces,omitempty"`
 	Audience     *string    `json:"audience,omitempty"`
+	Delivery     *string    `json:"delivery,omitempty"`
 }

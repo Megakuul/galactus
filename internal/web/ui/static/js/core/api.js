@@ -273,7 +273,12 @@ export const sessions = {
   close: (id) => post(`/sessions/${e(id)}/close`),
   remove: (id) => del(`/sessions/${e(id)}`),
   handoff: (id, accountID) => post(`/sessions/${e(id)}/handoff`, { account_id: accountID }),
-  openPR: (id, title, body) => post(`/sessions/${e(id)}/pr`, { title, body }),
+  /**
+   * Delivers the session's commits as its project is set up: {mode, commit,
+   * branch, url?, unchanged?}, and for a pull request {pr, number, title}.
+   * 409 when the default branch has moved.
+   */
+  ship: (id, title, body) => post(`/sessions/${e(id)}/ship`, { title, body }),
   jobs: (id, o) => list(`/sessions/${e(id)}/jobs`, o),
   /** {branch, default_branch, ahead, behind, uncommitted, unpushed, last_commit_subject, last_commit_time} */
   checkout: (id, o) => optional(get(`/sessions/${e(id)}/checkout`, o), null),
@@ -306,6 +311,8 @@ export const ideas = {
 };
 
 export const pullRequests = (project, limit, o) => list('/pull-requests' + qs({ project, limit }), o);
+/** The pushes onto default branches: [{project_id, session_id, mode, commit, branch, title, url, delivered_at}]. */
+export const deliveries = (project, limit, o) => optional(list('/deliveries' + qs({ project, limit }), o), []);
 
 export const accounts = {
   list: (o) => list('/accounts', o),

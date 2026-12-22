@@ -1,17 +1,18 @@
 // The settings of a project: its name, default agent and pinned account,
 // who the code is written for (the audience profile) and whether the
-// repository may show that agents worked on it (AI traces). The two choices
-// are shared by the settings tab of a project and the sheet that creates
-// one; the badges by the project cards and the session panel.
+// repository may show that agents worked on it (AI traces), and how finished
+// work reaches the repository (delivery). The choices are shared by the
+// settings tab of a project and the sheet that creates one; the badges by
+// the project cards and the session panel.
 //
-// The profiles and the trace modes come from /meta. A server that does not
-// list them does not have the settings, and nothing of them is shown.
+// The profiles and the modes come from /meta. A server that does not list
+// them does not have the settings, and nothing of them is shown.
 
 import { h, icon, mount as render } from '../core/dom.js';
 import * as api from '../core/api.js';
 import * as data from '../core/data.js';
 import { agentLabel } from '../lib/format.js';
-import { settingsOf, changedFields, rebase, audienceOf, tracesOf } from '../lib/project.js';
+import { settingsOf, changedFields, rebase, audienceOf, tracesOf, deliveryOf } from '../lib/project.js';
 import { markdown } from '../ui/content.js';
 import { tag, choiceCards, segmented, note, skeleton, errorBox, button, busy, toast, section, field } from '../ui/kit.js';
 import { accountPicker } from './session/handoff.js';
@@ -21,13 +22,22 @@ const TRACES = {
   visible: { title: 'Visible', text: 'Commits name the agent as co-author, pull requests say so, and folders such as .claude or .codex may be committed.' },
 };
 
-/** True when the server has at least one of the two settings (and so PATCH /projects/{id}). */
-export const hasProjectSettings = () => data.audiences().length > 0 || data.traceModes().length > 0;
+/** How finished work reaches the repository; `branch` is the project's default branch. */
+const DELIVERY = {
+  push: { title: 'Push to the default branch', badge: 'Pushes to', text: (branch) => `Agents put finished work straight onto ${branch}. Fast, no review step; whatever deploys from that branch deploys at once.` },
+  pull_request: { title: 'Open pull requests', badge: 'Pull requests', text: () => 'Agents open a pull request per session and you merge.' },
+};
+
+/** True when a project pushes finished work to its default branch (the default). */
+export const pushes = (p) => deliveryOf(p && p.delivery) === 'push';
+
+/** True when the server has at least one of the settings (and so PATCH /projects/{id}). */
+export const hasProjectSettings = () => data.audiences().length > 0 || data.traceModes().length > 0 || data.deliveryModes().length > 0;
 
 /** What the badges of a project say, as text: changes when they would. */
 export function badgeSig(p) {
   const a = audienceOf(p.audience, data.audiences());
-  return [data.audiences().length, a ? a.name : p.audience, data.traceModes().length, p.ai_traces].join('~');
+  return [data.audiences().length, a ? a.name : p.audience, data.traceModes().length, p.ai_traces, data.deliveryModes().length, p.delivery, p.default_branch].join('~');
 }
 
 /**
@@ -47,6 +57,14 @@ export function projectBadges(p) {
     const mode = tracesOf(p.ai_traces);
     const known = TRACES[mode];
     out.push(tag(`AI traces ${known ? known.title.toLowerCase() : mode}`, { icon: 'eye', title: known ? known.text : null }));
+  }
+  if (data.deliveryModes().length) {
+    const mode = deliveryOf(p.delivery);
+    const branch = p.default_branch || 'the default branch';
+    const known = DELIVERY[mode];
+    out.push(mode === 'push'
+      ? tag(`Pushes to ${branch}`, { icon: 'upload', title: known.text(branch) })
+      : tag(known ? known.badge : mode, { icon: 'pr', title: known ? known.text(branch) : null }));
   }
   return out;
 }
@@ -130,6 +148,30 @@ export function tracesField({ value, onchange, existing = false }) {
   return el;
 }
 
+// --------------------------------------------------------------- delivery
+
+/**
+ * "How finished work reaches the repository": push to the default branch
+ * (the default) or pull requests. Returns null when the server does not
+ * list the modes.
+ * @param {{value: string, onchange: (mode: string) => void, existing?: boolean, branch?: string}} opts
+ *   branch: the project's default branch, when it is known already.
+ */
+export function deliveryField({ value, onchange, existing = false, branch = '' }) {
+  const modes = data.deliveryModes();
+  if (!modes.length) return null;
+  const where = branch || 'the default branch';
+  const first = modes[0];
+  const cards = choiceCards(modes.map((m) => {
+    const known = DELIVERY[m];
+    return { value: m, title: known ? known.title + (m === first ? ' (default)' : '') : m, text: known ? known.text(where) : '' };
+  }), deliveryOf(value), onchange, { label: 'How finished work reaches the repository', grid: true });
+  const el = h('div', { class: 'rule-field' }, cards,
+    existing ? note('Applies from the next time a session ships. Either way an agent can only fast-forward the default branch, never rewrite it, and pull requests that are open stay open.') : null);
+  el.set = (v) => cards.set(deliveryOf(v));
+  return el;
+}
+
 // ----------------------------------------------------------- settings tab
 
 /** The Settings tab of a project. Follows the project as it changes on the server. */
@@ -166,6 +208,7 @@ export function settingsPanel(panel, id, s) {
 
   const audience = audienceField({ value: draft.audience, existing: true, onchange: (v) => { draft.audience = v; paintBar(); } });
   const traces = tracesField({ value: draft.ai_traces, existing: true, onchange: (v) => { draft.ai_traces = v; paintBar(); } });
+  const delivery = deliveryField({ value: draft.delivery, existing: true, branch: data.projects.get(id)?.default_branch, onchange: (v) => { draft.delivery = v; paintBar(); } });
 
   const err = h('div');
   const status = h('span', { class: 'small muted grow' });
@@ -183,6 +226,7 @@ export function settingsPanel(panel, id, s) {
     paintAccounts();
     audience?.set(draft.audience);
     traces?.set(draft.ai_traces);
+    delivery?.set(draft.delivery);
     paintBar();
   }
 
@@ -211,6 +255,7 @@ export function settingsPanel(panel, id, s) {
       h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Default agent'), agentSeg, h('span', { class: 'field-hint' }, 'New sessions start with this agent unless you pick another.')),
       h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Account'), accountHost))),
     audience ? group('Who is this project for', 'The profile changes how agents write and maintain the code: testing depth, comments, structure, documentation and what done means.', audience) : null,
+    delivery ? group('How finished work reaches the repository', 'What happens when a session ships its commits.', delivery) : null,
     traces ? group('AI traces', 'Whether the repository and GitHub may show that agents did the work.', traces) : null,
     // The error sits in the bar, which stays in view however long the form is.
     h('div', { class: 'project-save' }, err, h('div', { class: 'project-save-row' }, status, discard, save)));

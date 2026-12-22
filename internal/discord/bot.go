@@ -190,7 +190,7 @@ func (b *Bot) Run(ctx context.Context) error {
 
 	// Deliberately not the delta topic: the thread gets complete messages only.
 	sub, unsubscribe := b.deps.Bus.Subscribe(core.TopicSessionEvent, core.TopicSessionState, core.TopicQuestion,
-		core.TopicPullRequest, core.TopicProject, core.TopicDeployment)
+		core.TopicPullRequest, core.TopicDelivery, core.TopicProject, core.TopicDeployment)
 	defer unsubscribe()
 
 	backoff := time.Second

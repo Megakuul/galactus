@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha1"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"html"
@@ -232,27 +234,39 @@ func (s *server) sessionRoutes(api apiFunc, raw rawFunc) {
 		s.startTurn(next.ID, s.replyScript(next.Agent, prompt))
 		return next, nil
 	})
-	api("POST /sessions/{id}/pr", func(r *http.Request) (any, error) {
-		var in struct {
-			Title string `json:"title"`
-			Body  string `json:"body"`
+	// /ship delivers as the project is set up; /pr is its older name and
+	// keeps asking for a title.
+	ship := func(needTitle bool) func(r *http.Request) (any, error) {
+		return func(r *http.Request) (any, error) {
+			var in struct {
+				Title string `json:"title"`
+				Body  string `json:"body"`
+			}
+			if err := decode(r, &in); err != nil {
+				return nil, err
+			}
+			ss, err := s.session(r)
+			if err != nil {
+				return nil, err
+			}
+			p := s.projects[ss.ProjectID]
+			prMode := p != nil && p.Delivery == core.DeliveryPullRequest
+			if (needTitle || prMode) && strings.TrimSpace(in.Title) == "" {
+				return nil, invalid("the pull request needs a title")
+			}
+			if !prMode {
+				return s.deliver(ss, in.Title, time.Now())
+			}
+			pr, err := s.openPR(ss, in.Title, time.Now())
+			if err != nil {
+				return nil, err
+			}
+			return shipView{Delivery: core.Delivery{Mode: core.DeliveryPullRequest, Branch: pr.PR.Branch, PR: &pr.PR, URL: pr.PR.URL},
+				Number: pr.PR.Number, Title: pr.PR.Title}, nil
 		}
-		if err := decode(r, &in); err != nil {
-			return nil, err
-		}
-		ss, err := s.session(r)
-		if err != nil {
-			return nil, err
-		}
-		if strings.TrimSpace(in.Title) == "" {
-			return nil, invalid("the pull request needs a title")
-		}
-		pr, err := s.openPR(ss, in.Title, time.Now())
-		if err != nil {
-			return nil, err
-		}
-		return pr.PR, nil
-	})
+	}
+	api("POST /sessions/{id}/ship", ship(false))
+	api("POST /sessions/{id}/pr", ship(true))
 	api("GET /sessions/{id}/jobs", func(r *http.Request) (any, error) {
 		ss, err := s.session(r)
 		if err != nil {
@@ -681,4 +695,32 @@ func (s *server) checkoutStatus(ss *core.Session) obj {
 	}
 	st["last_commit_time"] = last.UTC()
 	return st
+}
+
+// shipView is the answer of /ship and /pr, as the real API sends it.
+type shipView struct {
+	core.Delivery
+	Number int    `json:"number,omitempty"`
+	Title  string `json:"title,omitempty"`
+}
+
+// deliver pretends to fast-forward the project's default branch to the
+// session's branch and records it: locked.
+func (s *server) deliver(ss *core.Session, title string, at time.Time) (shipView, error) {
+	p := s.projects[ss.ProjectID]
+	if p == nil {
+		return shipView{}, notFound("project " + ss.ProjectID)
+	}
+	sum := sha1.Sum([]byte(ss.ID + at.String()))
+	commit := hex.EncodeToString(sum[:])
+	if title = strings.TrimSpace(title); title == "" {
+		title = ss.Title
+	}
+	d := core.Delivered{ProjectID: p.ID, SessionID: ss.ID, Mode: core.DeliveryPush, Commit: commit, Branch: p.DefaultBranch, Title: title, DeliveredAt: at.UTC()}
+	if p.GitHubRepo != "" {
+		d.URL = fmt.Sprintf("https://github.com/%s/commit/%s", p.GitHubRepo, commit)
+	}
+	s.deliveries = append(s.deliveries, d)
+	s.publish(core.TopicDelivery, d)
+	return shipView{Delivery: core.Delivery{Mode: d.Mode, Commit: commit, Branch: d.Branch, URL: d.URL}}, nil
 }

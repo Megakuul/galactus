@@ -170,7 +170,7 @@ yourself (the credential stays with the control plane); this is how you see
 what was merged since the session started. It changes neither your branch
 nor your files. Afterwards:
   git merge origin/main      (or: git rebase origin/main)
-Do it before "galactus pr" on a long-running branch, resolve conflicts, and
+Do it before "galactus ship" on a long-running branch, resolve conflicts, and
 run the tests again.
 `
 
@@ -271,10 +271,15 @@ func (a *app) cmdStatus(args []string) int {
 	}
 	fmt.Fprintln(w)
 	fmt.Fprintf(w, "branch     %s", orDash(st.Branch))
-	if p.DefaultBranch != "" {
+	if p.DefaultBranch != "" && p.Delivery == core.DeliveryPullRequest {
 		fmt.Fprintf(w, " (pull requests target %s)", p.DefaultBranch)
 	}
 	fmt.Fprintln(w)
+	if p.Delivery == core.DeliveryPullRequest {
+		fmt.Fprintf(w, "delivery   pull_request: galactus ship opens or updates the pull request against %s\n", orDash(p.DefaultBranch))
+	} else {
+		fmt.Fprintf(w, "delivery   push: galactus ship puts your commits on %s (fast-forward only)\n", orDash(p.DefaultBranch))
+	}
 	if cs := st.Checkout; cs != nil {
 		fmt.Fprintf(w, "checkout   %d uncommitted path(s), %d commit(s) not pushed; %d ahead of and %d behind %s as last fetched",
 			cs.Uncommitted, cs.Unpushed, cs.Ahead, cs.Behind, orDash(cs.DefaultBranch))
@@ -372,7 +377,7 @@ func (a *app) cmdDoctor(args []string) int {
 	} else if out, err := a.git(root, "status", "--porcelain"); err != nil {
 		add("tree", wire.CheckWarn, "working tree "+root+"; git status failed: "+err.Error(), "")
 	} else if n := len(nonEmptyLines(out)); n > 0 {
-		add("tree", wire.CheckOK, fmt.Sprintf("working tree %s, %d uncommitted path(s)", root, n), "galactus run uses them; galactus pr and deploy only use commits")
+		add("tree", wire.CheckOK, fmt.Sprintf("working tree %s, %d uncommitted path(s)", root, n), "galactus run uses them; galactus ship and deploy only use commits")
 	} else {
 		add("tree", wire.CheckOK, "working tree "+root+", clean", "")
 	}

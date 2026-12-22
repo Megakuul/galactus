@@ -482,3 +482,48 @@ func (f *Deployments) Audit(ctx context.Context, targetID string, limit int) ([]
 	}
 	return out, nil
 }
+
+// Deliver is shaped like *project.Service.Deliver: a pull request (OpenPR)
+// for a project set to pull requests, otherwise a push onto the default
+// branch. DeliverErr, if set, is returned instead (a moved default branch).
+func (f *Projects) Deliver(ctx context.Context, projectID, checkoutID, actingSessionID, title, body string) (core.Delivery, error) {
+	f.mu.Lock()
+	p, ok := f.Projects[projectID]
+	err := f.DeliverErr
+	f.mu.Unlock()
+	if !ok {
+		return core.Delivery{}, core.ErrNotFound
+	}
+	if err != nil {
+		return core.Delivery{}, err
+	}
+	if p.Delivery == core.DeliveryPullRequest {
+		pr, err := f.OpenPR(ctx, projectID, checkoutID, title, body)
+		if err != nil {
+			return core.Delivery{}, err
+		}
+		return core.Delivery{Mode: core.DeliveryPullRequest, Branch: pr.Branch, PR: &pr, URL: pr.URL}, nil
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.Delivered = append(f.Delivered, [3]string{projectID, checkoutID, actingSessionID})
+	commit := fmt.Sprintf("%040x", len(f.Delivered))
+	d := core.Delivery{Mode: core.DeliveryPush, Commit: commit, Branch: p.DefaultBranch}
+	if p.GitHubRepo != "" {
+		d.URL = "https://github.com/" + p.GitHubRepo + "/commit/" + commit
+	}
+	if f.Bus != nil {
+		f.Bus.Publish(core.TopicDelivery, core.Delivered{ProjectID: projectID, SessionID: actingSessionID, Mode: d.Mode, Commit: commit, Branch: d.Branch, Title: title, URL: d.URL, DeliveredAt: time.Now()})
+	}
+	return d, nil
+}
+
+// SetDelivery changes a project's delivery mode and what Deliver fails with.
+func (f *Projects) SetDelivery(projectID, mode string, err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	p := f.Projects[projectID]
+	p.Delivery = mode
+	f.Projects[projectID] = p
+	f.DeliverErr = err
+}

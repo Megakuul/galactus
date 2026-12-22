@@ -744,7 +744,7 @@ func testWriteInstructions(t *testing.T) {
 	}
 	b, _ := os.ReadFile(filepath.Join(dir, "CLAUDE.md"))
 	got := string(b)
-	for _, want := range []string{"galactus pr", "galactus run", "galactus nodes", "galactus ask", "flake.nix", "docs/STATUS.md",
+	for _, want := range []string{"galactus ship", "galactus run", "galactus nodes", "galactus ask", "flake.nix", "docs/STATUS.md",
 		"`" + branch + "`", "Prefer small commits.", "Use tabs.", "Go guide.", "Claude only.", "`GEMINI.md`"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("CLAUDE.md lacks %q", want)

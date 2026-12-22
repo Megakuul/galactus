@@ -300,7 +300,7 @@ func (s *server) guard(pattern string, r *http.Request) error {
 	switch {
 	case path == "/meta", path == "/overview", path == "/agents", path == "/events", path == "/users",
 		path == "/shares", path == "/shares/{kind}/{id}", path == "/audiences/{id}", strings.HasPrefix(path, "/push/"),
-		path == "/sessions", path == "/questions", path == "/ideas", path == "/pull-requests", path == "/previews", path == "/nodes":
+		path == "/sessions", path == "/questions", path == "/ideas", path == "/pull-requests", path == "/deliveries", path == "/previews", path == "/nodes":
 		return nil
 	case path == "/projects":
 		return permitted("projects.create")
@@ -375,6 +375,8 @@ func (s *server) cut(r *http.Request, v any) any {
 		return keep(l, func(x *core.Idea) bool { return sees(x.ProjectID) })
 	case []core.PullRequestOpened:
 		return keep(l, func(x core.PullRequestOpened) bool { return sees(x.ProjectID) })
+	case []core.Delivered:
+		return keep(l, func(x core.Delivered) bool { return sees(x.ProjectID) })
 	case []*core.Deployment:
 		return keep(l, func(x *core.Deployment) bool { return sees(x.ProjectID) })
 	case []*core.Preview:
@@ -409,6 +411,8 @@ func (s *server) visible(u *user, topic string, payload any) bool {
 	case *core.Job:
 		return project(v.ProjectID)
 	case core.PullRequestOpened:
+		return project(v.ProjectID)
+	case core.Delivered:
 		return project(v.ProjectID)
 	case *core.Project:
 		return project(v.ID)

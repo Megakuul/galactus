@@ -2,13 +2,14 @@
 // there are, what the empty values mean, what changed and how a live update
 // meets a half-edited form. Pure, so it can be tested without a browser.
 
-/** The fields PATCH /projects/{id} takes (docs/API.md, Revision 4). */
-export const SETTING_KEYS = ['name', 'default_agent', 'account_id', 'ai_traces', 'audience'];
+/** The fields PATCH /projects/{id} takes (docs/API.md, Revisions 4 and 7). */
+export const SETTING_KEYS = ['name', 'default_agent', 'account_id', 'ai_traces', 'audience', 'delivery'];
 
 // What the API means by an empty value. Only these two IDs are known to the
 // UI; names, descriptions and the list of profiles always come from /meta.
 export const DEFAULT_AUDIENCE = 'balanced';
 export const DEFAULT_TRACES = 'hidden';
+export const DEFAULT_DELIVERY = 'push';
 
 /** The editable fields of a project, with missing ones as ''. */
 export function settingsOf(project) {
@@ -48,6 +49,9 @@ export function audienceOf(id, profiles) {
 
 /** `ai_traces` with the empty value read as the default. */
 export const tracesOf = (value) => value || DEFAULT_TRACES;
+
+/** `delivery` with the empty value read as the default: finished work is pushed to the default branch. */
+export const deliveryOf = (value) => value || DEFAULT_DELIVERY;
 
 // ----------------------------------------------------------- project mark
 

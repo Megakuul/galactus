@@ -12,7 +12,7 @@ func TestProjectSettings(t *testing.T) {
 	e := newEnv(t).login()
 
 	meta := wantStatus(t, e.do("GET", "/api/v1/meta", ""), 200)
-	for _, want := range []string{`"ai_traces":["hidden","visible"]`, `"audiences":[{"id":"balanced","name":"Balanced","description":"The default."},{"id":"agents"`} {
+	for _, want := range []string{`"ai_traces":["hidden","visible"]`, `"delivery":["push","pull_request"]`, `"audiences":[{"id":"balanced","name":"Balanced","description":"The default."},{"id":"agents"`} {
 		if !strings.Contains(meta, want) {
 			t.Errorf("meta lacks %s:\n%s", want, meta)
 		}
@@ -50,7 +50,7 @@ func TestProjectSettings(t *testing.T) {
 
 func TestProjectSettingsNotWired(t *testing.T) {
 	e := newEnv(t, func(s *envSetup) {
-		s.deps.UpdateProject, s.deps.Audiences, s.deps.AudienceInstructions, s.deps.Audience, s.deps.OpenPR = nil, nil, nil, nil, nil
+		s.deps.UpdateProject, s.deps.Audiences, s.deps.AudienceInstructions, s.deps.Audience, s.deps.OpenPR, s.deps.Deliver, s.deps.Deliveries = nil, nil, nil, nil, nil, nil, nil
 	}).login()
 	wantStatus(t, e.do("PATCH", "/api/v1/projects/p1", `{"name":"x"}`), 501)
 	wantStatus(t, e.do("GET", "/api/v1/projects/p1/audience", ""), 501)

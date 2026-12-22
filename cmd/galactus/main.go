@@ -47,7 +47,7 @@ SHOWING RESULTS
   artifact PATH, artifacts   give the user a file to download; list them
 SHIPPING
   sync                       fetch the default branch to merge or rebase onto
-  pr --title T [--body B]    push the session branch, open or update its PR
+  ship [--title T], pr       land commits: on the default branch or as a PR
   delegate [--agent A] TASK  isolated task or second opinion by another agent
 DEPLOYING
   targets                    servers this project deploys to, what runs there
@@ -79,7 +79,7 @@ EXAMPLES
   galactus preview --job "$JOB" --port 3000
   galactus run -- make release && galactus fetch dist/app && galactus artifact dist/app
   galactus ask --no-wait --option Postgres --option SQLite "Which database for the job queue?"
-  galactus pr --title "Add job queue" --body-file /tmp/pr.md
+  galactus sync && git rebase origin/main && galactus ship --title "Add job queue"
 
 RULES
   Ask the user for product decisions with several reasonable answers,
@@ -93,7 +93,7 @@ EXIT CODES
   0-255  run, logs -f, exec: the remote command's own exit code
   1 not found    2 usage error    3 question not answered yet
   10 deploy failed, target unchanged    11 deploy reverted itself
-  12 target busy, retry later    13 target state unknown: tell the user
+  12 busy; ship: default branch moved   13 target state unknown: tell the user
   14 the target's SSH host key changed: tell the user, do not retry
   69 not configured on this control plane    75 no machine free for the job
   125 galactus itself failed    126 not allowed on this target
@@ -187,6 +187,7 @@ var commands = map[string]func(a *app, args []string) int{
 	"artifact":    (*app).cmdArtifact,
 	"artifacts":   (*app).cmdArtifacts,
 	"sync":        (*app).cmdSync,
+	"ship":        (*app).cmdShip,
 	"pr":          (*app).cmdPR,
 	"delegate":    (*app).cmdDelegate,
 	"targets":     (*app).cmdTargets,

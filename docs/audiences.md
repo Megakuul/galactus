@@ -166,7 +166,7 @@ Hidden is enforced three times, because an agent may forget an instruction:
 
 2. **The rules** tell the agent not to attribute, not to commit agent tool
    files, and to leave alone what the project already tracks.
-3. **The check at push time** (`galactus pr`, the API's pull request route):
+3. **The check at push time** (`galactus ship`, the API's ship route; in both delivery modes):
    commits that are not on GitHub yet are scanned for attribution in the
    message (`Co-Authored-By` naming an agent, "Generated with ..." lines,
    agent session links), for an agent as author or committer, and for added
@@ -199,7 +199,7 @@ Limits, stated plainly:
 When visible: the CLI's own attribution stays on, the rules ask for one
 `Co-Authored-By` trailer per commit where the CLI adds none (the address
 used for Google's CLIs, `noreply@google.com`, is our choice; they define
-none), `galactus pr` ends the pull request body with "Written by <agent>
+none), `galactus ship` ends the pull request body with "Written by <agent>
 with Galactus.", and agent tool files may be committed.
 
 ## Sources

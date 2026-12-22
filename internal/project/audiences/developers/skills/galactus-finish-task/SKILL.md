@@ -21,6 +21,6 @@ description: Checklist to run before calling a task done or opening a pull reque
    follow them once literally.
 6. Update `docs/STATUS.md`; add a `docs/DECISIONS.md` entry for a real
    choice.
-7. `galactus pr` with a description for people: what changes for the user,
+7. `galactus ship` with a description for people: what changes for the user,
    why, how it was verified, what to look at first. One topic per pull
    request; mention unrelated clean-ups you left out.

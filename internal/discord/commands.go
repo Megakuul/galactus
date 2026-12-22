@@ -64,7 +64,7 @@ func (b *Bot) commandDefs() []*dg.ApplicationCommand {
 		cmd("pause", "Pause a node: no new jobs, running ones frozen", str("node", "Node", true, true)),
 		cmd("resume", "Resume a paused node", str("node", "Node", true, true)),
 		cmd("interrupt", "Interrupt a session's current turn", str("session", "Session (default: this thread's)", false, true)),
-		cmd("pr", "Open or update the pull request of a session",
+		cmd("pr", "Ship a session's work: push it to the default branch, or open its pull request",
 			str("session", "Session (default: this thread's)", false, true),
 			str("title", "Pull request title (default: session title)", false, false)),
 	}
@@ -550,12 +550,28 @@ func (b *Bot) cmdPR(i *dg.Interaction, o cmdOpts) {
 	if title == "" {
 		title = "Session " + shortID(s.ID)
 	}
-	pr, err := b.deps.Projects.OpenPR(ctx, s.ProjectID, s.ID, title, "Opened from Discord via Galactus.")
-	content := ""
-	if err != nil {
-		content = "⚠️ Could not open the pull request: " + err.Error()
+	// The project decides what delivering means: a push onto the default
+	// branch, or a pull request. A Projects without Deliver (tests) only
+	// knows pull requests.
+	const body = "Opened from Discord via Galactus."
+	var d core.Delivery
+	if dl, ok := b.deps.Projects.(deliverer); ok {
+		d, err = dl.Deliver(ctx, s.ProjectID, s.Checkout(), s.ID, title, body)
 	} else {
-		content = fmt.Sprintf("Pull request #%d: %s", pr.Number, pr.URL)
+		var pr core.PullRequest
+		pr, err = b.deps.Projects.OpenPR(ctx, s.ProjectID, s.ID, title, body)
+		d = core.Delivery{Mode: core.DeliveryPullRequest, PR: &pr, URL: pr.URL}
+	}
+	content := ""
+	switch {
+	case err != nil:
+		content = "⚠️ Could not ship: " + err.Error()
+	case d.PR != nil:
+		content = fmt.Sprintf("Pull request #%d: %s", d.PR.Number, d.PR.URL)
+	case d.Unchanged:
+		content = fmt.Sprintf("Nothing to ship: %s already contains `%s`.", d.Branch, shortCommit(d.Commit))
+	default:
+		content = strings.TrimSpace(fmt.Sprintf("Shipped `%s` to %s\n%s", shortCommit(d.Commit), d.Branch, d.URL))
 	}
 	content = truncate(content, msgLimit)
 	if err := b.getAPI().EditResponse(i, &dg.WebhookEdit{Content: &content}); err != nil {

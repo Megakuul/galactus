@@ -81,6 +81,7 @@ func (s *Server) routes() {
 	h("GET /projects/{id}/audience", ruleOn(access.Project, access.Read), s.projectAudience)
 	h("GET /audiences/{id}", ruleOpen, s.audience)
 	h("GET /pull-requests", ruleOpen, s.listPullRequests)
+	h("GET /deliveries", ruleOpen, s.listDeliveries)
 
 	h("GET /sessions", ruleOpen, s.listSessions)
 	h("POST /sessions", ruleOpen, s.startSession)
@@ -95,6 +96,7 @@ func (s *Server) routes() {
 	h("POST /sessions/{id}/interrupt", ruleSession(access.Use), s.interruptSession)
 	h("POST /sessions/{id}/close", ruleSession(access.Use), s.closeSession)
 	h("POST /sessions/{id}/handoff", ruleSession(access.Use), s.handoffSession)
+	h("POST /sessions/{id}/ship", ruleSession(access.Use), s.shipSession)
 	h("POST /sessions/{id}/pr", ruleSession(access.Use), s.openPR)
 	h("GET /sessions/{id}/jobs", ruleSession(access.Read), s.sessionJobs)
 	h("GET /sessions/{id}/checkout", ruleSession(access.Read), s.sessionCheckout)
@@ -197,6 +199,7 @@ func (s *Server) meta(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"audiences":         audiences,
 		"ai_traces":         []string{core.AITracesHidden, core.AITracesVisible},
+		"delivery":          []string{core.DeliveryPush, core.DeliveryPullRequest},
 		"version":           s.version,
 		"providers":         offeredProviders,
 		"preview_domain":    s.cfg.PreviewDomain,
@@ -733,7 +736,23 @@ func (s *Server) handoffSession(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, sess)
 }
 
-func (s *Server) openPR(w http.ResponseWriter, r *http.Request) {
+// shipResult is the answer of POST /sessions/{id}/ship (and of /pr, its
+// older name): the delivery, and for a pull request its number and title at
+// the top level as well, where /pr always had them.
+type shipResult struct {
+	core.Delivery
+	Number int    `json:"number,omitempty"`
+	Title  string `json:"title,omitempty"`
+}
+
+func (s *Server) openPR(w http.ResponseWriter, r *http.Request)      { s.ship(w, r, true) }
+func (s *Server) shipSession(w http.ResponseWriter, r *http.Request) { s.ship(w, r, false) }
+
+// ship delivers a session's committed work the way its project is set up
+// (core.Project.Delivery): onto the default branch, or as a pull request.
+// needTitle is the /pr route's old contract; on /ship the projects service
+// asks for a title only where a pull request needs one.
+func (s *Server) ship(w http.ResponseWriter, r *http.Request, needTitle bool) {
 	var in struct {
 		Title string `json:"title"`
 		Body  string `json:"body"`
@@ -741,7 +760,7 @@ func (s *Server) openPR(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in, false) {
 		return
 	}
-	if strings.TrimSpace(in.Title) == "" {
+	if (needTitle || s.deps.Deliver == nil) && strings.TrimSpace(in.Title) == "" {
 		httpError(w, http.StatusBadRequest, "title is required")
 		return
 	}
@@ -751,19 +770,48 @@ func (s *Server) openPR(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Projects knows a working tree by the session that created it, which
-	// after a handoff is not this one. It announces the pull request on the
-	// bus itself.
-	var pr core.PullRequest
-	if s.deps.OpenPR != nil {
-		pr, err = s.deps.OpenPR(r.Context(), sess.ProjectID, sess.Checkout(), sess.ID, in.Title, in.Body)
-	} else {
-		pr, err = s.deps.Projects.OpenPR(r.Context(), sess.ProjectID, sess.Checkout(), in.Title, in.Body)
+	// after a handoff is not this one. It announces the result on the bus
+	// itself.
+	var res shipResult
+	switch {
+	case s.deps.Deliver != nil:
+		res.Delivery, err = s.deps.Deliver(r.Context(), sess.ProjectID, sess.Checkout(), sess.ID, in.Title, in.Body)
+	default:
+		// Without the adapter there are only pull requests.
+		var pr core.PullRequest
+		if s.deps.OpenPR != nil {
+			pr, err = s.deps.OpenPR(r.Context(), sess.ProjectID, sess.Checkout(), sess.ID, in.Title, in.Body)
+		} else {
+			pr, err = s.deps.Projects.OpenPR(r.Context(), sess.ProjectID, sess.Checkout(), in.Title, in.Body)
+		}
+		res.Delivery = core.Delivery{Mode: core.DeliveryPullRequest, Branch: pr.Branch, PR: &pr, URL: pr.URL}
 	}
 	if err != nil {
 		s.writeErr(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, pr)
+	if res.PR != nil {
+		res.Number, res.Title = res.PR.Number, res.PR.Title
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) listDeliveries(w http.ResponseWriter, r *http.Request) {
+	if s.deps.Deliveries == nil {
+		missing(w, "the list of deliveries")
+		return
+	}
+	limit, ok := queryLimit(w, r)
+	if !ok {
+		return
+	}
+	v, err := s.deps.Deliveries(r.Context(), r.URL.Query().Get("project"), limit)
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	sees := s.sees(r)
+	writeJSON(w, http.StatusOK, keep(v, func(d core.Delivered) bool { return sees(d.ProjectID) }))
 }
 
 func (s *Server) sessionJobs(w http.ResponseWriter, r *http.Request) {

@@ -168,13 +168,15 @@ func TestRulesMatchCLI(t *testing.T) {
 	for _, d := range []rulesData{
 		{ProjectName: "x", Branch: "galactus/abc", DefaultBranch: "main", InstructionFile: "CLAUDE.md", NewFile: true, OtherFiles: []string{"AGENTS.md"}},
 		{ProjectName: "x", DefaultBranch: "main", InstructionFile: "AGENTS.md", External: true},
+		{ProjectName: "x", Branch: "work/abc", DefaultBranch: "main", InstructionFile: "CLAUDE.md", Push: true, Hidden: true},
+		{ProjectName: "x", DefaultBranch: "main", InstructionFile: "AGENTS.md", External: true, Push: true},
 	} {
 		var b bytes.Buffer
 		if err := rulesTmpl.Execute(&b, d); err != nil {
 			t.Fatal(err)
 		}
 		for _, p := range checkRules(t, c, b.String()) {
-			t.Errorf("rules (external=%v): %s", d.External, p)
+			t.Errorf("rules (external=%v push=%v): %s", d.External, d.Push, p)
 		}
 	}
 }

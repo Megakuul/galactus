@@ -36,6 +36,8 @@ export function createModel(id) {
     deployments: signal([]),
     artifacts: signal([]),
     pr: signal(null),
+    /** The last push of this session onto the default branch (a Delivered), or null. */
+    delivery: signal(null),
     checkout: signal(undefined), // undefined: not loaded, null: not available
     /** open/closed state of collapsible items, by item key */
     open: new Map(),
@@ -104,6 +106,7 @@ export function createModel(id) {
     if (sess) {
       settle(api.deploy.list({ project: sess.project_id, limit: 50 }), (v) => m.deployments.set(v.filter(mine)));
       settle(api.pullRequests(sess.project_id, 50), (v) => m.pr.set(v.find(mine) || null));
+      settle(api.deliveries(sess.project_id, 50), (v) => m.delivery.set(v.find(mine) || null));
     }
   }
   // Git state changes with every turn; refetch a little after things calm.
@@ -161,6 +164,7 @@ export function createModel(id) {
   s.add(sse.on('preview.removed', (pid) => m.previews.set(m.previews.value.filter((x) => x.id !== pid))));
   s.add(sse.on('deployment', (d) => { if (mine(d)) m.deployments.set([d, ...m.deployments.value.filter((x) => x.id !== d.id)]); }));
   s.add(sse.on('pull_request', (p) => { if (mine(p)) m.pr.set(p); }));
+  s.add(sse.on('delivery', (d) => { if (mine(d)) m.delivery.set(d); }));
   s.listen(document, 'visibilitychange', () => { if (!document.hidden && m.session.value) prefs.markSeen(m.session.value); });
 
   // -------------------------------------------------------------- actions

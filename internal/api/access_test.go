@@ -380,7 +380,7 @@ func TestNoRouteIsOpenByAccident(t *testing.T) {
 	// These answer every user, with their own share of things.
 	open := map[string]bool{
 		"GET /meta": true, "GET /overview": true, "GET /projects": true, "GET /audiences/{id}": true,
-		"GET /pull-requests": true, "GET /sessions": true, "GET /questions": true, "GET /ideas": true,
+		"GET /pull-requests": true, "GET /deliveries": true, "GET /sessions": true, "GET /questions": true, "GET /ideas": true,
 		"GET /accounts": true, "GET /agents": true, "GET /nodes": true, "GET /previews": true,
 		"GET /events": true, "GET /push/key": true, "POST /push/subscribe": true, "POST /push/unsubscribe": true,
 		"GET /users": true, "GET /shares": true,

@@ -142,6 +142,7 @@ const VALUE_FLAGS = {
   ask: new Set(['option', 'timeout']),
   preview: new Set(['port', 'node', 'job']),
   pr: new Set(['title', 'body', 'body-file']),
+  ship: new Set(['title', 'body', 'body-file']),
   screenshot: new Set(['node', 'o']),
   deploy: new Set(['target', 'ref', 'attr', 'flake-attr', 'project']),
   artifact: new Set(['name']),

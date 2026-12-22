@@ -247,6 +247,9 @@ type rulesData struct {
 	Hidden bool
 	// CoAuthor is the commit trailer for this agent when traces are visible.
 	CoAuthor string
+	// Push: finished work goes straight onto the default branch
+	// (core.DeliveryPush); false: pull requests.
+	Push bool
 }
 
 // compose renders layer 1 (the Galactus rules, then the project's audience
@@ -254,6 +257,7 @@ type rulesData struct {
 func (s *Service) compose(ctx context.Context, p core.Project, agent core.AgentKind, d rulesData) (string, error) {
 	d.Hidden = tracesHidden(p)
 	d.CoAuthor = CoAuthorTrailer(agent)
+	d.Push = effectiveDelivery(p.Delivery) == core.DeliveryPush
 	var rules bytes.Buffer
 	if err := rulesTmpl.Execute(&rules, d); err != nil {
 		return "", err

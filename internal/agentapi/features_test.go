@@ -171,6 +171,25 @@ func TestPRUsesCheckoutAndLeavesPublishingToProjects(t *testing.T) {
 		t.Fatalf("pr without title: %d", code)
 	}
 
+	// A project that pushes: no title needed, no pull request, the acting
+	// session is passed on, and a moved default branch is a conflict.
+	f.projects.SetDelivery("p1", core.DeliveryPush, nil)
+	var res wire.ShipResult
+	if code := c.do(t, "POST", wire.PathShip, wire.PRRequest{}, &res); code != 200 || res.Mode != core.DeliveryPush || res.Branch != "main" || res.Commit == "" || res.Number != 0 {
+		t.Fatalf("ship in push mode: %d %+v", code, res)
+	}
+	if d := f.projects.Delivered; len(d) != 1 || d[0] != [3]string{"p1", "s1", "s2"} {
+		t.Fatalf("Deliver calls %v, want checkout s1 and acting session s2", d)
+	}
+	if len(f.projects.Calls()) != 1 || len(f.bus.Topic(core.TopicDelivery)) != 1 {
+		t.Fatal("push mode opened a pull request or published no delivery")
+	}
+	f.projects.SetDelivery("p1", core.DeliveryPush, fmt.Errorf("%w: main has moved", core.ErrConflict))
+	if code := c.do(t, "POST", wire.PathShip, wire.PRRequest{}, nil); code != 409 {
+		t.Fatalf("ship onto a moved default branch: %d", code)
+	}
+	f.projects.SetDelivery("p1", core.DeliveryPullRequest, nil)
+
 	// Screenshots: only with the owner's consent on the machine, and only
 	// of machines this session ran a job on.
 	f.nodes.PNG = []byte("\x89PNG fake")

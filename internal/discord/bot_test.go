@@ -733,6 +733,14 @@ func TestTurnPostsFinalTextOnly(t *testing.T) {
 	if c := msgs[len(msgs)-1].Content; !strings.Contains(c, "https://github.com/o/r/pull/3") {
 		t.Fatalf("pr post = %q", c)
 	}
+
+	// So is work that was pushed onto the default branch.
+	h.bot.handleBus(ctx, core.Message{Topic: core.TopicDelivery, Payload: core.Delivered{SessionID: "s1", Mode: core.DeliveryPush,
+		Commit: "0123456789abcdef0123", Branch: "main", Title: "Rocket", URL: "https://github.com/o/r/commit/0123456789abcdef0123"}})
+	msgs = h.api.msgsIn(th)
+	if c := msgs[len(msgs)-1].Content; !strings.Contains(c, "Shipped `0123456789` to main: Rocket") || !strings.Contains(c, "/commit/0123456789abcdef0123") {
+		t.Fatalf("delivery post = %q", c)
+	}
 }
 
 func TestTurnFallbackAndNoRepost(t *testing.T) {
@@ -869,6 +877,19 @@ func TestCommands(t *testing.T) {
 	if e := h.api.webEdits[len(h.api.webEdits)-1]; !strings.Contains(*e.Content, "pull/7") {
 		t.Fatalf("pr reply = %q", *e.Content)
 	}
+	// With a projects service that delivers, /pr does what the project is
+	// set to: here a push onto the default branch.
+	old := h.bot.deps.Projects
+	dp := &deliveringProjects{Projects: old}
+	h.bot.deps.Projects = dp
+	h.bot.onInteraction(h.command(th, "pr"))
+	if !slices.Equal(dp.calls, []string{"proj1:s1:s1:Build the rocket"}) {
+		t.Fatalf("deliveries = %v", dp.calls)
+	}
+	if e := h.api.webEdits[len(h.api.webEdits)-1]; !strings.Contains(*e.Content, "Shipped `0123456789` to main") {
+		t.Fatalf("ship reply = %q", *e.Content)
+	}
+	h.bot.deps.Projects = old
 
 	h.inbox.questions["qx"] = core.Question{ID: "qx", ProjectID: "proj1", Text: "Open one?"}
 	h.bot.onInteraction(h.command(th, "status"))

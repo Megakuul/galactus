@@ -72,7 +72,7 @@ const BranchPrefix = "galactus/"
 
 // pushURLNotice is set as the push URL of origin in session checkouts, so an
 // agent's `git push` fails with a message that says what to do instead.
-const pushURLNotice = "/galactus-pushes-for-you/use-galactus-pr"
+const pushURLNotice = "/galactus-pushes-for-you/use-galactus-ship"
 
 // shortID is the session part of a branch name: the last 8 characters of
 // the sanitised ID. core.NewID puts the timestamp first, so the tail is the
@@ -364,7 +364,7 @@ func (s *Service) release(ctx context.Context, projectID, sessionID string, forc
 			return fmt.Errorf("cannot tell whether removing the checkout of session %s loses work (%v); release it with force to discard it anyway", sessionID, err)
 		}
 		if lost := st.wouldLose(p); lost != "" {
-			return fmt.Errorf("%w: the checkout of session %s still has %s; push it (galactus pr) or commit it first, or release with force to discard it",
+			return fmt.Errorf("%w: the checkout of session %s still has %s; deliver it (galactus ship) or commit it first, or release with force to discard it",
 				core.ErrConflict, sessionID, lost)
 		}
 	}

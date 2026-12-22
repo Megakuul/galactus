@@ -737,7 +737,7 @@ func hasEnv(env []string, key string) bool {
 
 // SSHRefusal is what git prints instead of trying ssh in a sandbox with a
 // private network: the connection could only time out.
-const SSHRefusal = "galactus: ssh does not work inside a session: the network of a session is an HTTP(S) proxy. Use an https:// remote; pushes and pull requests go through galactus pr."
+const SSHRefusal = "galactus: ssh does not work inside a session: the network of a session is an HTTP(S) proxy. Use an https:// remote; pushes and pull requests go through galactus ship."
 
 // egressEnv points the programs in a sandbox with a private network at the
 // forwarder. Both spellings are set because tools disagree on which they

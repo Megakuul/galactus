@@ -208,6 +208,7 @@ func (s *server) routes(mux *http.ServeMux) {
 			"reauth_seconds":    int(reauthWindow.Seconds()),
 			"audiences":         audienceProfiles,
 			"ai_traces":         traceModes,
+			"delivery":          []string{core.DeliveryPush, core.DeliveryPullRequest},
 		}
 		return meta, nil
 	})
@@ -246,8 +247,12 @@ func (s *server) routes(mux *http.ServeMux) {
 		if err != nil {
 			return nil, err
 		}
+		delivery, err := normDelivery(in.Delivery)
+		if err != nil {
+			return nil, err
+		}
 		p := &core.Project{ID: id, Slug: id, Name: in.Name, GitHubRepo: in.GitHubRepo, DefaultBranch: "main",
-			DefaultAgent: in.DefaultAgent, AITraces: traces, Audience: audience, CreatedAt: time.Now().UTC()}
+			DefaultAgent: in.DefaultAgent, AITraces: traces, Audience: audience, Delivery: delivery, CreatedAt: time.Now().UTC()}
 		if p.DefaultAgent == "" {
 			p.DefaultAgent = core.AgentClaude
 		}
@@ -402,6 +407,17 @@ func (s *server) routes(mux *http.ServeMux) {
 		i.ProjectID, i.SessionID = in.ProjectID, ss.ID
 		s.publish(core.TopicIdea, i)
 		return ss, nil
+	})
+	api("GET /deliveries", func(r *http.Request) (any, error) {
+		pid := r.URL.Query().Get("project")
+		out := []core.Delivered{}
+		for _, d := range s.deliveries {
+			if pid == "" || d.ProjectID == pid {
+				out = append(out, d)
+			}
+		}
+		sort.SliceStable(out, func(i, j int) bool { return out[i].DeliveredAt.After(out[j].DeliveredAt) })
+		return limited(r, out)
 	})
 	api("GET /pull-requests", func(r *http.Request) (any, error) {
 		pid := r.URL.Query().Get("project")

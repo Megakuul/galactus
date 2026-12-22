@@ -263,6 +263,10 @@ func (s *Service) Create(ctx context.Context, in core.CreateProject) (core.Proje
 	if err != nil {
 		return core.Project{}, err
 	}
+	delivery, err := checkDeliveryValue(in.Delivery)
+	if err != nil {
+		return core.Project{}, err
+	}
 
 	s.createMu.Lock()
 	slug, err := s.reserveSlug(ctx, name)
@@ -279,6 +283,7 @@ func (s *Service) Create(ctx context.Context, in core.CreateProject) (core.Proje
 		CreatedAt:    s.now().UTC(),
 		AITraces:     traces,
 		Audience:     audience,
+		Delivery:     delivery,
 	}
 	unlock := s.lock(p.ID)
 	defer unlock()

@@ -107,7 +107,7 @@ func newHarnessWith(t *testing.T, tweak func(h *harness, d *agentapi.Deps), node
 	h := &harness{
 		nodes:    agentapitest.NewNodes(nodes...),
 		inbox:    agentapitest.NewInbox(),
-		projects: agentapitest.NewProjects(core.Project{ID: "p1", Slug: "demo", Name: "Demo", GitHubRepo: "u/demo", DefaultBranch: "main"}),
+		projects: agentapitest.NewProjects(core.Project{ID: "p1", Slug: "demo", Name: "Demo", GitHubRepo: "u/demo", DefaultBranch: "main", Delivery: core.DeliveryPullRequest}),
 		previews: &agentapitest.Previews{Domain: "preview.example.com"},
 		deploys: agentapitest.NewDeployments(
 			core.DeployTarget{ID: "t1", Name: "staging", Kind: core.TargetTest, Host: "staging.example.com", HostKey: "ssh-ed25519 AAAA", AllowExec: true},
@@ -540,9 +540,13 @@ func TestPRStatusScreenshot(t *testing.T) {
 	if code, _, _ := h.run(t, "pr"); code != wire.ExitUsage {
 		t.Fatalf("pr without title: %d", code)
 	}
+	// ship is the same command; in a pull request project it prints the URL.
+	if code, out, errOut := h.run(t, "ship", "--title", "Add cache, again"); code != 0 || out != "https://github.com/u/demo/pull/2\n" {
+		t.Fatalf("ship in pull request mode: %d %q %q", code, out, errOut)
+	}
 
 	code, out, _ = h.run(t, "status")
-	for _, want := range []string{"session    s1 \"demo work\" (claude)", "project    Demo (demo), github.com/u/demo", "branch     galactus/s1 (pull requests target main)", "questions  0 open"} {
+	for _, want := range []string{"session    s1 \"demo work\" (claude)", "project    Demo (demo), github.com/u/demo", "branch     galactus/s1 (pull requests target main)", "delivery   pull_request: galactus ship opens or updates the pull request against main", "questions  0 open"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("status lacks %q:\n%s", want, out)
 		}
@@ -570,7 +574,7 @@ func TestPRStatusScreenshot(t *testing.T) {
 func TestHelpAndUsage(t *testing.T) {
 	h := newHarness(t)
 	code, out, _ := h.run(t, "--help")
-	if code != 0 || !strings.Contains(out, "EXIT CODES") || !strings.Contains(out, "galactus pr") {
+	if code != 0 || !strings.Contains(out, "EXIT CODES") || !strings.Contains(out, "galactus ship") {
 		t.Fatalf("help: %d", code)
 	}
 	for name := range commands {
@@ -625,5 +629,36 @@ func TestBinarySignalAndPipe(t *testing.T) {
 	}
 	if !h.nodes.AllJobs()[0].IsCanceled() {
 		t.Fatal("job not canceled")
+	}
+}
+
+// TestShipPushMode: in a project that pushes (the default) ship and its
+// older name pr report the commit and the branch, need no title, and a
+// default branch that moved is exit code 12 with the instruction.
+func TestShipPushMode(t *testing.T) {
+	h := newHarness(t, workstation())
+	h.projects.SetDelivery("p1", core.DeliveryPush, nil)
+	code, out, errOut := h.run(t, "ship")
+	if code != 0 || out != "pushed 0000000000 to main\nhttps://github.com/u/demo/commit/0000000000000000000000000000000000000001\n" {
+		t.Fatalf("ship: %d %q %q", code, out, errOut)
+	}
+	code, out, _ = h.run(t, "pr", "--title", "More", "--json")
+	for _, want := range []string{`"mode": "push"`, `"branch": "main"`, `"commit": "0000000000000000000000000000000000000002"`, `"url": "https://github.com/u/demo/commit/`} {
+		if code != 0 || !strings.Contains(out, want) {
+			t.Fatalf("pr --json in push mode lacks %s: %d\n%s", want, code, out)
+		}
+	}
+	if len(h.projects.PRs) != 0 {
+		t.Fatalf("push mode opened pull requests: %+v", h.projects.PRs)
+	}
+	code, out, _ = h.run(t, "status")
+	if code != 0 || !strings.Contains(out, "delivery   push: galactus ship puts your commits on main (fast-forward only)") || strings.Contains(out, "pull requests target") {
+		t.Fatalf("status in push mode:\n%s", out)
+	}
+
+	h.projects.SetDelivery("p1", core.DeliveryPush, fmt.Errorf("%w: nothing was pushed: main has moved. Run `galactus sync`, then rebase", core.ErrConflict))
+	code, out, errOut = h.run(t, "ship", "--title", "Late")
+	if code != wire.ExitConflict || out != "" || !strings.Contains(errOut, "main has moved") || !strings.Contains(errOut, "galactus sync") {
+		t.Fatalf("ship onto a moved default branch: %d %q %q", code, out, errOut)
 	}
 }

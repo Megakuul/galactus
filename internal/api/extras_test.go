@@ -169,7 +169,7 @@ func TestCheckoutIDIsUsed(t *testing.T) {
 	wantStatus(t, e.do("GET", "/api/v1/sessions/s-handoff/checkout", ""), 200)
 	wantStatus(t, e.do("POST", "/api/v1/sessions/s-handoff/sync", ""), 200)
 	wantStatus(t, e.do("POST", "/api/v1/sessions/s-handoff/pr", `{"title":"T","body":"B"}`), 200)
-	for _, call := range []string{"Projects.CheckoutStatus p1 s1", "Projects.SyncCheckout p1 s1", "Projects.OpenPRAs p1 s1 s-handoff T B"} {
+	for _, call := range []string{"Projects.CheckoutStatus p1 s1", "Projects.SyncCheckout p1 s1", "Projects.Deliver p1 s1 s-handoff T B"} {
 		if !e.rec.has(call) {
 			t.Errorf("call %q not made:\n%s", call, e.rec.all())
 		}

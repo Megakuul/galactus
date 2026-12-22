@@ -10,7 +10,7 @@ import { shortPath } from '../../lib/tools.js';
 import { diffStat, fileDiff, fileView, markdown } from '../../ui/content.js';
 import { pill, statePill, tag, meter, timeEl, countdown, sheet, button, busy, avatar, progress } from '../../ui/kit.js';
 import { planList, answerBox, openJobLog } from './toolviews.js';
-import { projectBadges } from '../project-settings.js';
+import { projectBadges, pushes } from '../project-settings.js';
 
 function block(title, { count, action } = {}) {
   const countEl = h('span', { class: 'count', hidden: count == null }, count ?? '');
@@ -46,7 +46,7 @@ export function openDiff(model, path) {
   });
 }
 
-export function createPanel(model, ctx, { onShowPlan, onOpenPR, onHandoff, onSync, onJump }) {
+export function createPanel(model, ctx, { onShowPlan, onShip, onHandoff, onSync, onJump }) {
   const s = model.scope.child();
   const tl = model.tl;
 
@@ -125,10 +125,20 @@ export function createPanel(model, ctx, { onShowPlan, onOpenPR, onHandoff, onSyn
     if (co && co.last_commit_subject) parts.push(h('p', { class: 'small muted clamp-2' }, 'Last commit: ', h('span', { class: 'panel-commit' }, co.last_commit_subject), isZeroTime(co.last_commit_time) ? null : [' · ', timeEl(co.last_commit_time)]));
     if (co === null) parts.push(h('p', { class: 'faint xs' }, 'The working tree is not available (not created yet, or already released).'));
     if (co && co.behind && sess.state !== 'closed') parts.push(button(`Sync with ${base}`, { size: 'sm', icon: 'refresh', onclick: onSync }));
+    const project = data.projects.get(sess.project_id);
+    const shipped = model.delivery.value;
+    if (shipped && shipped.commit) {
+      const line = [icon('upload'), h('span', { class: 'grow truncate' }, 'Shipped ', h('span', { class: 'mono' }, String(shipped.commit).slice(0, 10)), ` to ${shipped.branch}`)];
+      parts.push(/^https:\/\//.test(shipped.url || '')
+        ? h('a', { class: 'panel-link', href: shipped.url, target: '_blank', rel: 'noopener noreferrer' }, line, icon('external'))
+        : h('div', { class: 'panel-link' }, line));
+    }
     if (pr) {
       parts.push(h('a', { class: 'panel-link', href: pr.pr.url, target: '_blank', rel: 'noopener noreferrer' }, icon('pr'), h('span', { class: 'grow truncate' }, `#${pr.pr.number} ${pr.pr.title}`), icon('external')));
     } else if (sess.state !== 'closed') {
-      parts.push(button('Open pull request', { size: 'sm', icon: 'pr', onclick: onOpenPR }));
+      parts.push(pushes(project)
+        ? button(`Ship to ${base}`, { size: 'sm', icon: 'upload', onclick: onShip })
+        : button('Open pull request', { size: 'sm', icon: 'pr', onclick: onShip }));
     }
     mount(branchB.body, parts);
   };
@@ -269,6 +279,7 @@ export function createPanel(model, ctx, { onShowPlan, onOpenPR, onHandoff, onSyn
   s.on(data.meta, paintStatus);
   s.on(model.checkout, paintBranch);
   s.on(model.pr, paintBranch);
+  s.on(model.delivery, paintBranch);
   s.on(model.questions, paintQuestions);
   s.on(model.jobs, paintJobs);
   s.on(model.changed, paintAgents);

@@ -467,7 +467,7 @@ func TestInstructionsAndAntigravity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"galactus pr", "`trunk`", "Prefer small commits.", "Claude only.", "`AGENTS.md`", "`CLAUDE.md`", "not from the repository"} {
+	for _, want := range []string{"galactus ship", "`trunk`", "Prefer small commits.", "Claude only.", "`AGENTS.md`", "`CLAUDE.md`", "not from the repository"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("Instructions lacks %q:\n%s", want, text)
 		}

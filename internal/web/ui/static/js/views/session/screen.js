@@ -18,6 +18,7 @@ import { createPanel } from './panel.js';
 import { planList } from './toolviews.js';
 import { openHandoff } from './handoff.js';
 import { githubMissingNote } from '../integrations.js';
+import { pushes } from '../project-settings.js';
 
 const SYNC_PROMPT = (base) => `The default branch (${base}) has new commits. They are fetched as origin/${base}. Bring this branch up to date with it (rebase or merge, whichever keeps history clearer), resolve conflicts carefully, and run the tests afterwards.`;
 
@@ -135,7 +136,7 @@ export function mountSession(root, id, ctx, opts = {}) {
   // -------------------------------------------------------------- panel
 
   function ensurePanel() {
-    if (!panel) panel = createPanel(model, ctx, { onShowPlan: showPlan, onOpenPR: openPR, onHandoff: handoff, onSync: sync, onJump: (key) => view.scrollToKey(key, { block: 'center' }) });
+    if (!panel) panel = createPanel(model, ctx, { onShowPlan: showPlan, onShip: ship, onHandoff: handoff, onSync: sync, onJump: (key) => view.scrollToKey(key, { block: 'center' }) });
     return panel;
   }
 
@@ -217,6 +218,36 @@ export function mountSession(root, id, ctx, opts = {}) {
 
   // -------------------------------------------------------------- actions
 
+  // Delivers the session's commits the way its project is set up: onto the
+  // default branch, or as a pull request.
+  function ship() {
+    const sess = model.session.value;
+    const project = data.projects.get(sess.project_id);
+    const base = (project && project.default_branch) || 'the default branch';
+    if (!pushes(project)) return openPR();
+    sheet({ title: `Ship to ${base}` }, (close) => {
+      const title = h('input', { class: 'input', type: 'text', value: sess.title || '', maxlength: '200' });
+      const err = h('div');
+      const ok = h('button', { class: 'btn btn-primary', type: 'submit' }, icon('upload'), 'Ship');
+      const form = h('form', null,
+        note(['Puts the commits of ', h('span', { class: 'mono' }, sess.branch || 'the session branch'), ' straight onto ', h('span', { class: 'mono' }, base), ': no review step, and whatever deploys from that branch deploys at once. Only a fast-forward is pushed; if ', h('span', { class: 'mono' }, base), ' has moved, sync and let the agent rebase first. The agent can also do this itself with ', h('span', { class: 'mono' }, 'galactus ship'), '.']),
+        field('What is shipped', title, 'Shown in the activity and in Discord. Empty: the last commit’s subject.'), err);
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        busy(ok, async () => {
+          const d = await api.sessions.ship(id, title.value.trim(), '');
+          const short = String(d.commit || '').slice(0, 10);
+          close();
+          if (d.unchanged) { toast(`${d.branch} already has these commits. Nothing to ship.`); return; }
+          model.delivery.set({ project_id: sess.project_id, session_id: id, mode: d.mode, commit: d.commit, branch: d.branch, title: title.value.trim(), url: d.url || '', delivered_at: new Date().toISOString() });
+          toast({ title: `Shipped ${short} to ${d.branch}`, body: title.value.trim() }, { tone: 'ok' });
+        }, err);
+      });
+      ok.addEventListener('click', () => form.requestSubmit());
+      return { body: form, foot: [h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => close() }, 'Cancel'), ok] };
+    });
+  }
+
   function openPR() {
     const sess = model.session.value;
     sheet({ title: 'Open pull request' }, (close) => {
@@ -226,12 +257,13 @@ export function mountSession(root, id, ctx, opts = {}) {
       const ok = h('button', { class: 'btn btn-primary', type: 'submit' }, icon('pr'), 'Open pull request');
       const form = h('form', null,
         githubMissingNote('the pull request cannot be opened', () => close()),
-        note(['Pushes ', h('span', { class: 'mono' }, sess.branch || 'the session branch'), ' and opens (or updates) its pull request on GitHub. The agent can also do this itself with ', h('span', { class: 'mono' }, 'galactus pr'), '.']),
+        note(['Pushes ', h('span', { class: 'mono' }, sess.branch || 'the session branch'), ' and opens (or updates) its pull request on GitHub. The agent can also do this itself with ', h('span', { class: 'mono' }, 'galactus ship'), '.']),
         field('Title', title), field('Description', text), err);
       form.addEventListener('submit', (e) => {
         e.preventDefault();
         busy(ok, async () => {
-          const pr = await api.sessions.openPR(id, title.value.trim(), text.value);
+          const d = await api.sessions.ship(id, title.value.trim(), text.value);
+          const pr = d.pr || d;
           model.pr.set({ project_id: sess.project_id, session_id: id, pr, opened_at: new Date().toISOString() });
           close();
           toast({ title: `Pull request #${pr.number} is open`, body: pr.title }, { tone: 'ok' });
@@ -321,9 +353,14 @@ export function mountSession(root, id, ctx, opts = {}) {
     const closed = sess.state === 'closed';
     const running = sess.state === 'running';
     const pr = model.pr.value;
+    const project = data.projects.get(sess.project_id);
+    const base = (project && project.default_branch) || 'the default branch';
+    const shipAction = pushes(project)
+      ? { icon: 'upload', label: `Ship to ${base}`, hint: 'Put the commits straight onto the default branch', run: ship }
+      : { icon: 'pr', label: 'Open pull request', hint: 'Push the branch and open a PR', run: ship };
     return [
       running ? { icon: 'stop', label: 'Interrupt', hint: 'Stop the current turn', run: () => model.interrupt().then(() => toast('Interrupt sent.')).catch(toastError) } : null,
-      pr ? { icon: 'pr', label: `Pull request #${pr.pr.number}`, hint: pr.pr.title, href: pr.pr.url, external: true } : closed ? null : { icon: 'pr', label: 'Open pull request', hint: 'Push the branch and open a PR', run: openPR },
+      pr ? { icon: 'pr', label: `Pull request #${pr.pr.number}`, hint: pr.pr.title, href: pr.pr.url, external: true } : closed ? null : shipAction,
       closed ? null : { icon: 'refresh', label: 'Sync with the default branch', hint: 'Fetch it and ask the agent to merge', run: sync },
       closed ? null : { icon: 'rocket', label: 'Deploy to a target', hint: 'NixOS rebuild of this branch', run: deployTo },
       closed ? null : { icon: 'handoff', label: 'Hand off', hint: 'Continue on another account or agent', run: handoff },

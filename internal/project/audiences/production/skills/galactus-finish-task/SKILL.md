@@ -28,5 +28,5 @@ the pull request rather than skipping silently.
    `galactus deploy`) and see the health check green. Do not deploy to a
    production target unless the task says so.
 8. `docs/STATUS.md` lists what is monitored and what is not.
-9. `galactus pr`: the description names the risks, how to roll back, and
+9. `galactus ship`: the description names the risks, how to roll back, and
    what was verified on which target.

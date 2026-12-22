@@ -385,6 +385,19 @@ func fakeAdapters(rec *recorder, d *Deps) {
 	d.OpenPR = func(_ context.Context, projectID, checkoutID, acting, title, body string) (core.PullRequest, error) {
 		return core.PullRequest{Number: 7, Title: title}, rec.call("Projects.OpenPRAs %s %s %s %s %s", projectID, checkoutID, acting, title, body)
 	}
+	// Like the service: a project set to pull requests (here: a call with a
+	// title) opens one, otherwise the commit lands on the default branch.
+	d.Deliver = func(_ context.Context, projectID, checkoutID, acting, title, body string) (core.Delivery, error) {
+		err := rec.call("Projects.Deliver %s %s %s %s %s", projectID, checkoutID, acting, title, body)
+		if title == "" {
+			return core.Delivery{Mode: core.DeliveryPush, Commit: "c0ffee", Branch: "main"}, err
+		}
+		return core.Delivery{Mode: core.DeliveryPullRequest, Branch: "work/x", PR: &core.PullRequest{Number: 7, Title: title}}, err
+	}
+	d.Deliveries = func(_ context.Context, projectID string, limit int) ([]core.Delivered, error) {
+		return []core.Delivered{{ProjectID: "p1", SessionID: "s1", Mode: core.DeliveryPush, Commit: "c0ffee", Branch: "main"}},
+			rec.call("Projects.Deliveries %s %d", projectID, limit)
+	}
 	d.CheckoutStatus = func(_ context.Context, projectID, checkoutID string) (any, error) {
 		return map[string]any{"branch": "galactus/" + checkoutID, "ahead": 2}, rec.call("Projects.CheckoutStatus %s %s", projectID, checkoutID)
 	}

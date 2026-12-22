@@ -165,6 +165,16 @@ func normTraces(v string) (string, error) {
 	return "", invalid("ai_traces must be %q or %q", tracesHidden, tracesVisible)
 }
 
+func normDelivery(v string) (string, error) {
+	switch v {
+	case "":
+		return core.DeliveryPush, nil
+	case core.DeliveryPush, core.DeliveryPullRequest:
+		return v, nil
+	}
+	return "", invalid("delivery must be %q or %q", core.DeliveryPush, core.DeliveryPullRequest)
+}
+
 func normAudience(v string) (string, error) {
 	if v == "" {
 		return defaultAudience, nil
@@ -210,6 +220,13 @@ func (s *server) updateProject(p *core.Project, in core.UpdateProject) error {
 			return err
 		}
 		next.Audience = v
+	}
+	if in.Delivery != nil {
+		v, err := normDelivery(*in.Delivery)
+		if err != nil {
+			return err
+		}
+		next.Delivery = v
 	}
 	// The pin is checked against the agent the project ends up with.
 	if next.AccountID != "" && (in.AccountID != nil || in.DefaultAgent != nil) {
