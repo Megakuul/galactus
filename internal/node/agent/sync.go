@@ -3,11 +3,13 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/megakuul/galactus/internal/proto"
 	"github.com/megakuul/galactus/internal/wsync"
@@ -20,17 +22,69 @@ type Syncer struct {
 	BaseURL string
 	Client  *http.Client
 	Logf    func(format string, args ...any)
+	// Stall is how long a request may go without receiving anything before
+	// it is given up and tried again. Zero means two minutes.
+	Stall time.Duration
+}
+
+// errStalled ends a request that receives nothing any more. Without it a
+// connection that died silently would hold the job, and every later job of
+// the same workspace, in "syncing" for good.
+var errStalled = errors.New("the control plane sent nothing for too long")
+
+// stallBody ends its request when no read makes progress for a while.
+type stallBody struct {
+	io.ReadCloser
+	timer  *time.Timer
+	after  time.Duration
+	ctx    context.Context
+	cancel context.CancelCauseFunc
+}
+
+func (b *stallBody) Read(p []byte) (int, error) {
+	// Only the time spent waiting for the network counts, not what the
+	// caller does between two reads.
+	b.timer.Reset(b.after)
+	n, err := b.ReadCloser.Read(p)
+	b.timer.Stop()
+	if err != nil && err != io.EOF && context.Cause(b.ctx) == errStalled {
+		err = errStalled
+	}
+	return n, err
+}
+
+func (b *stallBody) Close() error {
+	b.timer.Stop()
+	err := b.ReadCloser.Close()
+	b.cancel(nil)
+	return err
 }
 
 func (s *Syncer) get(ctx context.Context, path string) (*http.Response, error) {
+	after := s.Stall
+	if after <= 0 {
+		after = 2 * time.Minute
+	}
+	ctx, cancel := context.WithCancelCause(ctx)
+	timer := time.AfterFunc(after, func() { cancel(errStalled) })
+	fail := func(err error) (*http.Response, error) {
+		timer.Stop()
+		if context.Cause(ctx) == errStalled {
+			err = fmt.Errorf("GET %s: %w", path, errStalled)
+		}
+		cancel(nil)
+		return nil, err
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(s.BaseURL, "/")+path, nil)
 	if err != nil {
-		return nil, err
+		return fail(err)
 	}
 	resp, err := s.Client.Do(req)
 	if err != nil {
-		return nil, err
+		return fail(err)
 	}
+	timer.Stop()
+	resp.Body = &stallBody{ReadCloser: resp.Body, timer: timer, after: after, ctx: ctx, cancel: cancel}
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 		resp.Body.Close()

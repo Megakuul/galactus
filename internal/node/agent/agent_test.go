@@ -597,6 +597,36 @@ func TestOutputFloodBoundedAndOrdered(t *testing.T) {
 	}
 }
 
+// A connection that goes silent ends the attempt instead of holding the job:
+// before the answer, and in the middle of it.
+func TestSyncerGivesUpOnSilence(t *testing.T) {
+	var asked atomic.Int32
+	quiet := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := asked.Add(1)
+		if n == 2 {
+			io.WriteString(w, `{"workspace_id":`)
+			w.(http.Flusher).Flush()
+		}
+		if n <= 2 {
+			select {
+			case <-quiet:
+			case <-r.Context().Done():
+			}
+			return
+		}
+		json.NewEncoder(w).Encode(proto.Manifest{WorkspaceID: "mine"})
+	}))
+	defer srv.Close()
+	defer close(quiet)
+	s := &Syncer{BaseURL: srv.URL, Client: srv.Client(), Stall: 100 * time.Millisecond}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if _, err := s.Sync(ctx, "mine", "job", t.TempDir()); err != nil || asked.Load() != 3 {
+		t.Fatalf("after %d requests: %v", asked.Load(), err)
+	}
+}
+
 func TestSyncerRejectsWrongWorkspace(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(proto.Manifest{WorkspaceID: "other"})

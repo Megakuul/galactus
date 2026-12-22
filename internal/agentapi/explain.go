@@ -148,6 +148,31 @@ func mismatches(n core.Node, needs core.JobNeeds) []string {
 	return r
 }
 
+// moreMemory says how much memory to reserve for another run of a job that was
+// killed at had bytes: twice as much, or what the largest machine that can
+// take it now may give. 0 when that is hardly more than it had.
+func moreMemory(nodes []core.Node, needs core.JobNeeds, had uint64, now time.Time) uint64 {
+	if had == 0 {
+		return 0
+	}
+	asked := needs.MemoryBytes
+	needs.MemoryBytes = 0
+	var most uint64
+	for _, n := range nodes {
+		if needs.Node != "" && n.ID != needs.Node && n.Name != needs.Node {
+			continue
+		}
+		if len(nodeReasons(n, needs, now)) == 0 {
+			most = max(most, effectiveLimits(n).MemoryBytes)
+		}
+	}
+	want := min(max(2*had, asked), most)
+	if want < had+had/4 {
+		return 0
+	}
+	return want
+}
+
 func gpuFits(g proto.GPU, needs core.JobNeeds) bool {
 	if needs.GPUVendor != "" && !strings.EqualFold(g.Vendor, needs.GPUVendor) {
 		return false

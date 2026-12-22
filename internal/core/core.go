@@ -611,6 +611,10 @@ type Chat struct {
 // away while it ran and did not come back in time, or was removed.
 const JobReasonNodeLost = "node_lost"
 
+// JobReasonOOM is the proto.JobExit.Reason of a job the kernel killed at its
+// memory limit.
+const JobReasonOOM = "oom"
+
 type Job struct {
 	ID        string         `json:"id"`
 	NodeID    string         `json:"node_id"`

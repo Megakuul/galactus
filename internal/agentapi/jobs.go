@@ -299,7 +299,8 @@ func (ss *session) runJob(sc *streamConn, jr core.JobRequest, req wire.RunReques
 	// A job whose machine went away for good (switched off, crashed, off the
 	// network for longer than the scheduler waits) runs again from the start:
 	// as a new job, on whichever machine fits now, the same one included once
-	// it is back. Not when the run cannot be repeated faithfully: someone is
+	// it is back. A job killed at its memory limit runs again with more memory,
+	// if a machine may give it more. Not when the run cannot be repeated faithfully: someone is
 	// at its terminal, it was fed input, or the client asked for one run.
 	reruns := ss.srv.jobReruns
 	if req.NoRerun || jr.TTY || jr.Detach {
@@ -315,7 +316,25 @@ func (ss *session) runJob(sc *streamConn, jr core.JobRequest, req wire.RunReques
 		entry.mu.Lock()
 		canceled := entry.canceled
 		entry.mu.Unlock()
-		if exit.Reason != core.JobReasonNodeLost || canceled || attempt > reruns || stdinUsed.Load() || runCtx.Err() != nil {
+		if canceled || attempt > reruns || stdinUsed.Load() || runCtx.Err() != nil {
+			break
+		}
+		var why string
+		switch exit.Reason {
+		case core.JobReasonNodeLost:
+			why = fmt.Sprintf("lost its machine (%s)", exit.Error)
+		case core.JobReasonOOM:
+			nodes, err := ss.nodes().List(ss.ctx)
+			if err != nil {
+				slog.Warn("agentapi: no rerun with more memory, listing nodes failed", "job", entry.id, "err", err)
+				break
+			}
+			if more := moreMemory(nodes, jr.Needs, exit.PeakMemoryBytes, time.Now()); more > 0 {
+				jr.Needs.MemoryBytes = more
+				why = fmt.Sprintf("ran out of memory at %s and gets %s now", wire.FormatBytes(exit.PeakMemoryBytes), wire.FormatBytes(more))
+			}
+		}
+		if why == "" {
 			break
 		}
 		select {
@@ -323,7 +342,7 @@ func (ss *session) runJob(sc *streamConn, jr core.JobRequest, req wire.RunReques
 			// Nobody is left to read the second run.
 		default:
 			sc.sendJSON(wire.FrameState, proto.JobStateUpdate{Phase: wire.PhaseQueued, Notice: true,
-				Detail: fmt.Sprintf("%s lost its machine (%s); running it again from the start, attempt %d of %d", entry.id, exit.Error, attempt+1, reruns+1)})
+				Detail: fmt.Sprintf("%s %s; running it again from the start, attempt %d of %d", entry.id, why, attempt+1, reruns+1)})
 			entry.mu.Lock()
 			entry.handle = nil
 			entry.mu.Unlock()

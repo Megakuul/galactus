@@ -920,12 +920,15 @@ stands for today in `resolved`. A check that fails keeps the models, plan
 and version of the last good one and sets `error`. `AgentCatalog` is
 `{"agent", "models", "plans", "cli_version", "checked_at"}`.
 
-## Jobs that lose their machine
+## Jobs that run again
 
 A job of `galactus run` whose node is lost ends with `exit.reason:
 "node_lost"` as before. The agent API then starts the same request again as
 a new job (so `GET /sessions/{id}/jobs` lists both, the first one failed),
-at most two more times. `RunRequest.no_rerun` turns that off.
+at most two more times. `exit.reason: "oom"` (killed at its memory limit) is
+treated the same when a machine that is online may give the job at least a
+quarter more: the new job reserves twice what the last one had, or what the
+largest such machine allows. `RunRequest.no_rerun` turns both off.
 
 ## Project chat
 

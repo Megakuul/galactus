@@ -158,11 +158,12 @@ session panel lists sub-agents with their model and jobs with their machine.
 ### Sent 13:28 UTC
 and please also ensure that this whole system is very resilient and retries etc if e.g. a fleet machine goes down mid work or has less resources mid work or whatever, I think you get  it
 
-**Audit:** [~] A job whose machine is lost runs again, at most twice more (D36);
+**Audit:** [x] A job whose machine is lost runs again, at most twice more (D36);
 detached jobs and short outages survive; a crashed agent process is restarted
 once. Tested with the real helper as a process (`internal/e2e`). Live
-limits shrink and grow a running job. Missing: a job killed because its machine
-ran short of memory is reported, not run again where there is more. By design a
+limits shrink and grow a running job. A job killed at its memory
+limit runs again with twice as much, where a machine may give it that (D63). A
+tree sync that stalls is given up after two minutes and tried again. By design a
 detached job or one with input is not run again.
 
 ### Sent 14:44 UTC

@@ -130,7 +130,8 @@ startup.
 Since then: accounts are checked through their CLIs (models, plan, usage;
 D35); the node helper can install itself as a user service and refuse
 unisolated jobs (D33); projects show an icon found in their repository;
-jobs survive the loss of their machine by running again (D36); the Go build of the flake has one derivation per package
+jobs survive the loss of their machine, or too little memory, by running
+again (D36, D63); the Go build of the flake has one derivation per package
 (D62, `nix/go.nix`).
 The console changes of this round were loaded in headless Chromium against
 the demo server (no script errors, screenshots looked at), not used by hand.

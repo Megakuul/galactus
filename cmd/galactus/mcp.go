@@ -954,7 +954,7 @@ var (
 		{name: "memory", typ: "string", flag: "memory", desc: "Memory to reserve, e.g. \"16G\" (default: whatever is free)."},
 		{name: "timeout", typ: "string", flag: "timeout", desc: "Kill the command after this long, e.g. \"30m\"."},
 		{name: "queue_timeout", typ: "string", flag: "queue-timeout", desc: "Give up (result: no machine) if no machine is free after this long, e.g. \"5m\". Default: wait."},
-		{name: "no_rerun", typ: "boolean", flag: "no-rerun", desc: "Do not run the command again from the start when its machine is lost mid-run (default: up to two more runs). For commands that must not happen twice."},
+		{name: "no_rerun", typ: "boolean", flag: "no-rerun", desc: "Do not run the command again from the start when its machine is lost mid-run or it runs out of memory (default: up to two more runs). For commands that must not happen twice."},
 		{name: "no_nix", typ: "boolean", flag: "no-nix", desc: "Do not enter the project's Nix devShell."},
 		{name: "dir", typ: "string", flag: "C", desc: "Run in this directory, relative to the working tree root (where the MCP server runs)."},
 		{name: "env", typ: "object", flag: "e", desc: "Environment variables for the command, e.g. {\"CI\": \"1\"}."},

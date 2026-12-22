@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -681,6 +682,62 @@ func TestLogsFollow(t *testing.T) {
 	}
 	if len(seq) != 3 || seq[0] != "o:a\n" || seq[1] != "e:b\n" || !strings.Contains(seq[2], `"exit_code":4`) {
 		t.Fatalf("logs %q", seq)
+	}
+}
+
+// A job killed at its memory limit is run again with more memory, as long as a
+// machine may give it more.
+func TestRunAgainWithMoreMemory(t *testing.T) {
+	small := workstation()
+	small.ID, small.Name, small.Limits.MemoryBytes = "n3", "small", 4<<30
+	off := workstation()
+	off.ID, off.Name, off.Online, off.Limits.MemoryBytes = "n4", "off", false, 60<<30
+	f := newFixture(t, small, workstation(), off)
+	var needs atomic.Uint64 // what the command needs to finish
+	f.nodes.Script = func(j *agentapitest.Job) {
+		j.Phase(proto.PhaseRunning, "")
+		reqs := f.nodes.Reqs()
+		limit := reqs[len(reqs)-1].Needs.MemoryBytes
+		if limit == 0 {
+			limit = 3 << 30
+		}
+		if limit < needs.Load() {
+			j.ExitWith(proto.JobExit{ExitCode: 137, Reason: core.JobReasonOOM, PeakMemoryBytes: limit})
+			return
+		}
+		j.Exit(0)
+	}
+	path, _ := f.open(t, "s1", "p1")
+	asked := func(from int) (out []uint64) {
+		for _, r := range f.nodes.Reqs()[from:] {
+			out = append(out, r.Needs.MemoryBytes>>30)
+		}
+		return out
+	}
+	for _, c := range []struct {
+		name  string
+		needs uint64
+		req   wire.RunRequest
+		asked []uint64
+		ok    bool
+	}{
+		{"twice as much is enough", 5 << 30, wire.RunRequest{}, []uint64{0, 6}, true},
+		{"the third run is the last", 40 << 30, wire.RunRequest{}, []uint64{0, 6, 12}, false},
+		{"not more than the largest machine online gives", 31 << 30, wire.RunRequest{Needs: core.JobNeeds{MemoryBytes: 20 << 30}}, []uint64{20, 32}, true},
+		{"nobody has more", 40 << 30, wire.RunRequest{Needs: core.JobNeeds{MemoryBytes: 30 << 30}}, []uint64{30}, false},
+		{"pinned to a small machine", 40 << 30, wire.RunRequest{Needs: core.JobNeeds{Node: "small"}}, []uint64{0, 4}, false},
+		{"asked to run once", 5 << 30, wire.RunRequest{NoRerun: true}, []uint64{0}, false},
+	} {
+		before := len(f.nodes.Reqs())
+		needs.Store(c.needs)
+		c.req.Argv, c.req.Cwd = []string{"make"}, f.dir
+		r := (cl{path}).run(t, c.req).collect(t)
+		if got := asked(before); !slices.Equal(got, c.asked) {
+			t.Errorf("%s: memory asked for per run %v GiB, want %v", c.name, got, c.asked)
+		}
+		if r.exit == nil || (r.exit.Reason == "") != c.ok {
+			t.Errorf("%s: exit %+v err %+v", c.name, r.exit, r.err)
+		}
 	}
 }
 

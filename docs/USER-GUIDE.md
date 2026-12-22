@@ -337,7 +337,9 @@ If a machine drops off the network mid-job, the helper keeps the job alive
 for a minute and the job continues when the machine is back in that time.
 If it stays away, the job is run again from the start (up to two more
 times) on whichever machine fits then, including the same one once it is
-back; the job card says so. Jobs with a terminal, detached jobs, jobs that
+back; the job card says so. A job that is killed because it ran out of its
+share of memory is run again too, with twice as much reserved, if a machine
+that is online may give it that; otherwise the agent is told. Jobs with a terminal, detached jobs, jobs that
 read piped input and `galactus run --no-rerun` are not run again. A machine
 whose limits you lower while a job runs throttles the job; it is not
 moved.

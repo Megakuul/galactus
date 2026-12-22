@@ -42,12 +42,15 @@ machines it waits for and why, and again when that changes. An offline
 machine may stay off for hours: bound the wait with --queue-timeout (exit 75
 when it passes) and do other work, or ask the user to start the machine.
 
-A LOST MACHINE
+A LOST MACHINE, OR TOO LITTLE MEMORY
 A machine that drops off the network keeps the job alive for a minute and
 the job carries on when it is back in that time; nothing is lost. If it
 stays away (switched off, crashed), the job is run again from the start, up
 to two more times, on whichever machine fits then, and galactus says so on
-stderr. Output of the interrupted run has already been printed. A job with
+stderr. Output of the interrupted run has already been printed. A command
+killed at its memory limit runs again the same way with twice the memory
+reserved, if a machine that is online may give it that; use --memory to
+reserve enough from the start. A job with
 -t, --detach or piped input is not run again, and neither is one started
 with --no-rerun: use that for commands that must not happen twice.
 
@@ -109,7 +112,7 @@ func (o *runOpts) register(fs *flagSet, matrix bool) {
 	fs.Var(sizeFlag{&n.MemoryBytes}, "memory", "`SIZE` of memory to reserve, e.g. 16G (default: whatever is free)")
 	fs.DurationVar(&o.timeout, "timeout", 0, "kill the command after this long, e.g. 30m")
 	fs.DurationVar(&o.queueTimeout, "queue-timeout", 0, "give up with exit 75 if no machine is free after this long, e.g. 5m (default: wait)")
-	fs.BoolVar(&o.req.NoRerun, "no-rerun", false, "do not run CMD again from the start when its machine is lost mid-run")
+	fs.BoolVar(&o.req.NoRerun, "no-rerun", false, "do not run CMD again from the start when its machine is lost mid-run or it runs out of memory")
 	fs.BoolVar(&o.noNix, "no-nix", false, "do not enter the project's Nix devShell")
 	fs.StringVar(&o.subdir, "C", "", "run in `DIR` (relative to the current directory)")
 	fs.Var(repeatFlag{&o.env}, "e", "set `KEY=VALUE` in the environment of CMD, repeatable")
