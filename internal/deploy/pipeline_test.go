@@ -127,6 +127,34 @@ func TestDeploySuccess(t *testing.T) {
 	}
 }
 
+// TestDeploySHA256 exports and deploys a commit of a SHA-256 project: the
+// neutral repository the tree is read through has to be SHA-256 as well.
+func TestDeploySHA256(t *testing.T) {
+	w := newWorldFormat(t, "sha256")
+	w.target("staging", core.TargetTest)
+	head := w.commit(map[string]string{"app.txt": "v2"}, "second")
+	if len(head) != 64 {
+		t.Fatalf("commit %q is not a SHA-256 name", head)
+	}
+	d := w.deploy(core.DeployRequest{Target: "staging"})
+	if d.State != core.DeployLive || d.Commit != head {
+		t.Fatalf("state %s, commit %s: %s\n%s", d.State, d.Commit, d.Error, w.log(d.ID))
+	}
+	files := tarNames(t, w.rem.uploads[head])
+	if files["flake.nix"] != "{}" || files["app.txt"] != "v2" || files[DeclarationFile] == "" {
+		t.Errorf("uploaded tree: %v", files)
+	}
+	neutral := filepath.Join(w.svc.dir, "git-sha256")
+	if got := git(t, neutral, "rev-parse", "--show-object-format"); got != "sha256" {
+		t.Errorf("neutral repository is %s", got)
+	}
+	// An abbreviated ref of the first commit resolves too.
+	first := git(t, w.work, "rev-parse", "HEAD~1")
+	if d := w.deploy(core.DeployRequest{Target: "staging", Ref: first[:12]}); d.State != core.DeployLive || d.Commit != first {
+		t.Fatalf("state %s, commit %s: %s", d.State, d.Commit, d.Error)
+	}
+}
+
 func TestDeployCommitSelection(t *testing.T) {
 	w := newWorld(t)
 	w.target("staging", core.TargetTest)

@@ -60,7 +60,7 @@ func (s *Service) ResolveCommit(ctx context.Context, projectID, sessionID, ref s
 			return "", "", err
 		}
 		if _, err := os.Lstat(dir); err == nil {
-			if has, err := s.sessionHasBranch(ctx, dir, branch); err != nil {
+			if has, err := s.sessionHasBranch(ctx, p, dir, branch); err != nil {
 				return "", "", err
 			} else if has {
 				if _, err := s.collect(ctx, p, dir, branch); err != nil {
@@ -88,7 +88,11 @@ func (s *Service) ResolveCommit(ctx context.Context, projectID, sessionID, ref s
 	}
 
 	commit, err = s.git(ctx, repo, "rev-parse", "--verify", "--quiet", "--end-of-options", ref+"^{commit}")
-	if err != nil || !isHex(commit) {
+	format, ferr := s.objectFormat(ctx, p)
+	if ferr != nil {
+		return "", "", ferr
+	}
+	if err != nil || !format.isOID(commit) {
 		return "", "", invalid("%q does not name a commit in project %s", ref, p.Slug)
 	}
 	for _, tip := range []string{sessionTip, defaultTip} {

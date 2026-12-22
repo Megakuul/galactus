@@ -52,6 +52,10 @@ type Opts struct {
 	Process bool
 	// Config changes the configuration before the first start.
 	Config func(*config.Config)
+	// ObjectFormat is the git object format of the fake GitHub's
+	// repositories: "sha1" (also when empty) or "sha256", which is what
+	// GitHub gives new repositories.
+	ObjectFormat string
 }
 
 // Stack is one complete Galactus in a directory of its own: control plane,
@@ -130,6 +134,9 @@ func newStack(t *testing.T, o Opts) *Stack {
 	s := &Stack{t: t, opts: o, dir: dir, log: &logBuffer{}}
 	t.Cleanup(s.cleanup)
 	s.gh = newFakeGitHub(t, filepath.Join(dir, "github"))
+	if o.ObjectFormat != "" {
+		s.gh.format = o.ObjectFormat
+	}
 
 	web, node := freePort(t), freePort(t)
 	s.webAddr = fmt.Sprintf("127.0.0.1:%d", web)

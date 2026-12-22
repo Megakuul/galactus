@@ -100,16 +100,16 @@ func TestMethodNotAllowed(t *testing.T) {
 func TestStaticContentTypesAndCaching(t *testing.T) {
 	v := "/static/" + Version()
 	cases := map[string]string{
-		v + "/js/app.js":                  "text/javascript; charset=utf-8",
-		v + "/js/lib/markdown.js":         "text/javascript; charset=utf-8",
-		v + "/icons/sprite.svg":           "image/svg+xml",
+		v + "/js/app.js":                                  "text/javascript; charset=utf-8",
+		v + "/js/lib/markdown.js":                         "text/javascript; charset=utf-8",
+		v + "/icons/sprite.svg":                           "image/svg+xml",
 		v + "/vendor/fonts/inter-latin-wght-normal.woff2": "font/woff2",
-		v + "/css/kit.css":                "text/css; charset=utf-8",
-		v + "/icons/icon.svg":             "image/svg+xml",
-		v + "/icons/icon-192.png":         "image/png",
-		v + "/vendor/xterm/xterm.mjs":     "text/javascript; charset=utf-8",
-		v + "/vendor/xterm/addon-fit.mjs": "text/javascript; charset=utf-8",
-		v + "/vendor/xterm/xterm.css":     "text/css; charset=utf-8",
+		v + "/css/kit.css":                                "text/css; charset=utf-8",
+		v + "/icons/icon.svg":                             "image/svg+xml",
+		v + "/icons/icon-192.png":                         "image/png",
+		v + "/vendor/xterm/xterm.mjs":                     "text/javascript; charset=utf-8",
+		v + "/vendor/xterm/addon-fit.mjs":                 "text/javascript; charset=utf-8",
+		v + "/vendor/xterm/xterm.css":                     "text/css; charset=utf-8",
 	}
 	for p, want := range cases {
 		r := get(t, p)

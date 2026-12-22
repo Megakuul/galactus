@@ -19,6 +19,9 @@ import (
 type source struct {
 	objects string // object directory holding the commit
 	commit  string
+	// format is the object format of the repository the objects are in
+	// ("sha1" or "sha256"; "" means sha1).
+	format string
 }
 
 func gitEnv(extra ...string) []string {
@@ -48,15 +51,41 @@ func runGit(ctx context.Context, env []string, args ...string) ([]byte, error) {
 // the configuration that applies is ours: a session's repository can define
 // filters and other commands in its own .git/config, and those would
 // otherwise run here, outside the sandbox, when the tree is exported.
-func (s *Service) neutralRepo(ctx context.Context) (string, error) {
+//
+// It borrows the project's objects, so it must have the project's object
+// format: there is one neutral repository per format.
+func (s *Service) neutralRepo(ctx context.Context, format string) (string, error) {
 	dir := filepath.Join(s.dir, "git")
+	switch format {
+	case "", "sha1":
+		format = "sha1"
+	case "sha256":
+		dir += "-sha256"
+	default:
+		return "", fmt.Errorf("unsupported git object format %q", format)
+	}
 	if _, err := os.Stat(filepath.Join(dir, "HEAD")); err == nil {
 		return dir, nil
 	}
-	if _, err := runGit(ctx, gitEnv(), "init", "--quiet", "--bare", dir); err != nil {
+	if _, err := runGit(ctx, gitEnv(), "init", "--quiet", "--bare", "--object-format="+format, dir); err != nil {
 		return "", err
 	}
 	return dir, nil
+}
+
+// objectFormat is the object format of the project repository at gitDir
+// (repo.git, which the projects service owns; sessions cannot write it).
+func objectFormat(ctx context.Context, gitDir string) (string, error) {
+	out, err := runGit(ctx, gitEnv(), "--git-dir="+gitDir, "rev-parse", "--show-object-format")
+	if err != nil {
+		return "", err
+	}
+	switch f := strings.TrimSpace(string(out)); f {
+	case "sha1", "sha256":
+		return f, nil
+	default:
+		return "", fmt.Errorf("unsupported git object format %q", f)
+	}
 }
 
 // commitResolver is implemented by the projects service (internal/project).
@@ -100,18 +129,26 @@ func (s *Service) resolveSource(ctx context.Context, p core.Project, sessionID, 
 	if !commitRE.MatchString(commit) {
 		return source{}, fmt.Errorf("the projects service returned %q, which is not a commit ID", commit)
 	}
-	// Only the object directory is used, as data. No git command runs inside
-	// the repository, whose configuration a session can write.
-	for _, objects := range []string{filepath.Join(gitDir, "objects"), filepath.Join(gitDir, ".git", "objects")} {
+	// Only the object directory is used, as data, and the repository is
+	// asked for its object format; nothing else of its configuration applies.
+	for _, dir := range []string{gitDir, filepath.Join(gitDir, ".git")} {
+		objects := filepath.Join(dir, "objects")
 		if fi, err := os.Stat(objects); err == nil && fi.IsDir() && filepath.IsAbs(objects) {
-			return source{objects: objects, commit: commit}, nil
+			format, err := objectFormat(ctx, dir)
+			if err != nil {
+				return source{}, fmt.Errorf("object format of the project repository: %w", err)
+			}
+			if want := map[string]int{"sha1": 40, "sha256": 64}[format]; len(commit) != want {
+				return source{}, fmt.Errorf("the projects service returned commit %q for a %s repository", commit, format)
+			}
+			return source{objects: objects, commit: commit, format: format}, nil
 		}
 	}
 	return source{}, fmt.Errorf("the projects service returned %q, which is not a git directory", gitDir)
 }
 
 func (s *Service) sourceGit(ctx context.Context, src source, args ...string) (*exec.Cmd, error) {
-	neutral, err := s.neutralRepo(ctx)
+	neutral, err := s.neutralRepo(ctx, src.format)
 	if err != nil {
 		return nil, err
 	}

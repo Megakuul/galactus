@@ -20,7 +20,8 @@ package project
 //     agent controls anyway. Only object IDs come out.
 //   - Objects are copied, through os.Root, into a snapshot: a bare
 //     repository galactusd owns at <project>/snapshots/<session>.git, which
-//     no sandbox mounts. Only regular files named like loose objects
+//     no sandbox mounts and which has the object format of repo.git
+//     (objfmt.go). Only regular files named like loose objects of that format
 //     (objects/xx/<hash>) and packs (objects/pack/pack-<hash>.pack + .idx)
 //     are copied; objects/info (alternates, http-alternates, commit-graph,
 //     multi-pack-index), .keep, .promisor and temporary files never are. The
@@ -57,20 +58,38 @@ func (s *Service) snapshotDir(p core.Project, dir string) string {
 // snapshot brings the snapshot of the checkout's objects up to date and
 // returns its path. Callers hold the project lock.
 func (s *Service) snapshot(ctx context.Context, p core.Project, root *os.Root, dir string) (string, error) {
+	format, err := s.objectFormat(ctx, p)
+	if err != nil {
+		return "", err
+	}
+	if fi, err := root.Lstat(".git"); err != nil || !fi.IsDir() {
+		return "", errors.New("the session checkout has no regular .git directory")
+	}
+	if err := checkCloneFormat(root, format); err != nil {
+		return "", err
+	}
 	snap := s.snapshotDir(p, dir)
+	if _, err := os.Stat(filepath.Join(snap, "objects")); err == nil {
+		// A snapshot of another format (made before the project's format was
+		// honoured) cannot hold this checkout's objects: start over.
+		if have, err := s.repoFormat(ctx, snap); err != nil || have != format {
+			if err := os.RemoveAll(snap); err != nil {
+				return "", err
+			}
+		}
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return "", err
+	}
 	if _, err := os.Stat(filepath.Join(snap, "objects")); errors.Is(err, fs.ErrNotExist) {
 		if err := os.MkdirAll(filepath.Dir(snap), 0o700); err != nil {
 			return "", err
 		}
-		if _, err := s.git(ctx, filepath.Dir(snap), "init", "--bare", "--quiet", snap); err != nil {
+		if _, err := s.git(ctx, filepath.Dir(snap), "init", "--bare", "--quiet", format.initArg(), snap); err != nil {
 			return "", err
 		}
 		os.RemoveAll(filepath.Join(snap, "hooks"))
 	} else if err != nil {
 		return "", err
-	}
-	if fi, err := root.Lstat(".git"); err != nil || !fi.IsDir() {
-		return "", errors.New("the session checkout has no regular .git directory")
 	}
 	src, err := root.OpenRoot(".git/objects")
 	if err != nil {
@@ -92,7 +111,7 @@ func (s *Service) snapshot(ctx context.Context, p core.Project, root *os.Root, d
 			}
 			keep := map[string]bool{}
 			for _, n := range names {
-				if (len(n) == 38 || len(n) == 62) && isHexStr(n) {
+				if len(n) == format.hexLen()-2 && isHexStr(n) {
 					keep[n] = true
 					if err := copyObjectFile(src, d+"/"+n, filepath.Join(dst, d, n), false); err != nil {
 						return "", err
@@ -108,7 +127,7 @@ func (s *Service) snapshot(ctx context.Context, p core.Project, root *os.Root, d
 			keep := map[string]bool{}
 			for _, n := range names {
 				base, ok := strings.CutSuffix(n, ".pack")
-				if !ok || !strings.HasPrefix(base, "pack-") || !isHexStr(base[5:]) {
+				if !ok || !strings.HasPrefix(base, "pack-") || !format.isOID(base[5:]) {
 					continue
 				}
 				// The pack before its index: git ignores a pack without one.
@@ -221,12 +240,21 @@ func openCheckout(dir string) (*os.Root, error) {
 
 // sessionRefs lists the checkout's local branches, stash and HEAD
 // (name -> object ID), read through os.Root.
-func (s *Service) sessionRefs(_ context.Context, dir string) (map[string]string, error) {
+func (s *Service) sessionRefs(ctx context.Context, p core.Project, dir string) (map[string]string, error) {
+	format, err := s.objectFormat(ctx, p)
+	if err != nil {
+		return nil, err
+	}
 	root, err := openCheckout(dir)
 	if err != nil {
 		return nil, err
 	}
 	defer root.Close()
+	if err := checkCloneFormat(root, format); err != nil {
+		return nil, err
+	}
+	isHex := format.isOID
+	readRef := func(root *os.Root, name string) string { return readRef(root, name, format) }
 	refs := map[string]string{}
 	if packed, err := readRootFile(root, ".git/packed-refs"); err == nil {
 		for _, line := range strings.Split(packed, "\n") {
@@ -261,13 +289,20 @@ func (s *Service) sessionRefs(_ context.Context, dir string) (map[string]string,
 }
 
 // sessionHasBranch reports whether the checkout has the branch.
-func (s *Service) sessionHasBranch(_ context.Context, dir, branch string) (bool, error) {
+func (s *Service) sessionHasBranch(ctx context.Context, p core.Project, dir, branch string) (bool, error) {
+	format, err := s.objectFormat(ctx, p)
+	if err != nil {
+		return false, err
+	}
 	root, err := openCheckout(dir)
 	if err != nil {
 		return false, err
 	}
 	defer root.Close()
-	return readRef(root, "refs/heads/"+branch) != "", nil
+	if err := checkCloneFormat(root, format); err != nil {
+		return false, err
+	}
+	return readRef(root, "refs/heads/"+branch, format) != "", nil
 }
 
 // collect copies the session branch from the checkout into repo.git and
@@ -276,13 +311,20 @@ func (s *Service) sessionHasBranch(_ context.Context, dir, branch string) (bool,
 // Every caller (Push, OpenPR, release, ResolveCommit, SyncCheckout) goes
 // through here.
 func (s *Service) collect(ctx context.Context, p core.Project, dir, branch string) (string, error) {
+	format, err := s.objectFormat(ctx, p)
+	if err != nil {
+		return "", err
+	}
 	root, err := openCheckout(dir)
 	if err != nil {
 		return "", err
 	}
 	defer root.Close()
+	if err := checkCloneFormat(root, format); err != nil {
+		return "", err
+	}
 	ref := "refs/heads/" + branch
-	sha := readRef(root, ref)
+	sha := readRef(root, ref, format)
 	if sha == "" {
 		return "", nil
 	}

@@ -141,9 +141,11 @@ func (b *fakeBus) topic(topic string) []any {
 type fakeGitHub struct {
 	t       *testing.T
 	gitRoot string
-	mu      sync.Mutex
-	pulls   []map[string]any
-	calls   []string
+	// format is the object format of the repositories it creates.
+	format string
+	mu     sync.Mutex
+	pulls  []map[string]any
+	calls  []string
 }
 
 func (g *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -171,7 +173,7 @@ func (g *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		name := in["name"].(string)
-		gitT(g.t, g.gitRoot, "init", "--quiet", "--bare", "-b", "main", filepath.Join(owner, name+".git"))
+		gitT(g.t, g.gitRoot, "init", "--quiet", "--bare", "--object-format="+g.format, "-b", "main", filepath.Join(owner, name+".git"))
 		w.WriteHeader(201)
 		json.NewEncoder(w).Encode(map[string]any{"full_name": owner + "/" + name})
 	case len(parts) == 4 && parts[3] == "pulls" && r.Method == "GET":
@@ -252,6 +254,35 @@ type env struct {
 	gh      *fakeGitHub
 	gitRoot string
 	cfg     config.Config
+	// format is the object format of the "GitHub" repositories: "sha1", or
+	// "sha256" in the sha256 half of bothFormats.
+	format string
+}
+
+// bothFormats runs a test once against SHA-1 and once against SHA-256
+// "GitHub" repositories. newEnv picks the format from the subtest's name.
+func bothFormats(t *testing.T, f func(t *testing.T)) {
+	t.Helper()
+	for _, format := range []string{"sha1", "sha256"} {
+		t.Run(format, f)
+	}
+}
+
+func testFormat(t *testing.T) string {
+	for _, part := range strings.Split(t.Name(), "/") {
+		if part == "sha256" {
+			return "sha256"
+		}
+	}
+	return "sha1"
+}
+
+// wantFormat fails unless the repository at dir has the test's format.
+func (e *env) wantFormat(dir string) {
+	e.t.Helper()
+	if got := gitT(e.t, dir, "rev-parse", "--show-object-format"); got != e.format {
+		e.t.Errorf("%s is a %s repository, want %s", dir, got, e.format)
+	}
 }
 
 func newEnv(t *testing.T, mod func(*config.Config)) *env {
@@ -274,20 +305,21 @@ func newEnv(t *testing.T, mod func(*config.Config)) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	gh := &fakeGitHub{t: t, gitRoot: gitRoot}
+	format := testFormat(t)
+	gh := &fakeGitHub{t: t, gitRoot: gitRoot, format: format}
 	srv := httptest.NewServer(gh)
 	t.Cleanup(srv.Close)
 	svc.GitHubAPI = srv.URL
 	svc.GitHubGit = "file://" + gitRoot
 	svc.HTTPClient = srv.Client()
-	return &env{t: t, svc: svc, store: st, bus: bus, gh: gh, gitRoot: gitRoot, cfg: cfg}
+	return &env{t: t, svc: svc, store: st, bus: bus, gh: gh, gitRoot: gitRoot, cfg: cfg, format: format}
 }
 
 // remote creates a "GitHub" repository with the given files on branch.
 func (e *env) remote(repo, branch string, files map[string]string) string {
 	e.t.Helper()
 	bare := filepath.Join(e.gitRoot, repo+".git")
-	gitT(e.t, e.gitRoot, "init", "--quiet", "--bare", "-b", branch, bare)
+	gitT(e.t, e.gitRoot, "init", "--quiet", "--bare", "--object-format="+e.format, "-b", branch, bare)
 	e.commitTo(repo, branch, files)
 	return bare
 }
@@ -388,7 +420,9 @@ func TestCreateEmptyProject(t *testing.T) {
 	}
 }
 
-func TestCreateRemote(t *testing.T) {
+func TestCreateRemote(t *testing.T) { bothFormats(t, testCreateRemote) }
+
+func testCreateRemote(t *testing.T) {
 	e := newEnv(t, nil)
 	ctx := context.Background()
 	p, err := e.svc.Create(ctx, core.CreateProject{Name: "Rocket", CreateRemote: true})
@@ -402,6 +436,9 @@ func TestCreateRemote(t *testing.T) {
 	if !strings.Contains(gitT(t, remote, "ls-tree", "-r", "--name-only", "main"), "docs/IDEA.md") {
 		t.Error("initial push missing")
 	}
+	// GitHub decided the format; the local repository followed it.
+	e.wantFormat(remote)
+	e.wantFormat(filepath.Join(e.cfg.ProjectsDir(), "rocket", "repo.git"))
 	url := gitT(t, filepath.Join(e.cfg.ProjectsDir(), "rocket", "repo.git"), "remote", "get-url", "origin")
 	if url != e.svc.GitHubGit+"/me/rocket.git" {
 		t.Errorf("origin = %q", url)
@@ -424,7 +461,9 @@ func TestCreateRemote(t *testing.T) {
 	}
 }
 
-func TestCloneExistingAndMemory(t *testing.T) {
+func TestCloneExistingAndMemory(t *testing.T) { bothFormats(t, testCloneExistingAndMemory) }
+
+func testCloneExistingAndMemory(t *testing.T) {
 	e := newEnv(t, nil)
 	ctx := context.Background()
 	e.remote("acme/app", "trunk", map[string]string{"README.md": "hi\n", "docs/STATUS.md": "all good\n"})
@@ -451,7 +490,9 @@ func TestCloneExistingAndMemory(t *testing.T) {
 	e.noTokenOnDisk()
 }
 
-func TestCheckoutPushAndPR(t *testing.T) {
+func TestCheckoutPushAndPR(t *testing.T) { bothFormats(t, testCheckoutPushAndPR) }
+
+func testCheckoutPushAndPR(t *testing.T) {
 	e := newEnv(t, nil)
 	ctx := context.Background()
 	remote := e.remote("acme/app", "main", map[string]string{"a.txt": "a\n"})
@@ -570,7 +611,9 @@ func TestCheckoutPushAndPR(t *testing.T) {
 	e.noTokenOnDisk()
 }
 
-func TestPushRefusesDefaultBranch(t *testing.T) {
+func TestPushRefusesDefaultBranch(t *testing.T) { bothFormats(t, testPushRefusesDefaultBranch) }
+
+func testPushRefusesDefaultBranch(t *testing.T) {
 	e := newEnv(t, nil)
 	ctx := context.Background()
 	remote := e.remote("acme/app", "main", map[string]string{"a.txt": "a\n"})
@@ -657,7 +700,9 @@ func TestGitEnvKeepsTokenOut(t *testing.T) {
 	}
 }
 
-func TestWriteInstructions(t *testing.T) {
+func TestWriteInstructions(t *testing.T) { bothFormats(t, testWriteInstructions) }
+
+func testWriteInstructions(t *testing.T) {
 	var e *env
 	e = newEnv(t, func(c *config.Config) { c.GlobalConfigRepo = "me/defaults" })
 	ctx := context.Background()

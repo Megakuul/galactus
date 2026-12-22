@@ -99,12 +99,20 @@ func (s *Service) SyncCheckout(ctx context.Context, projectID, sessionID string)
 	if err := checkLooseRefs(root); err != nil {
 		return res, err
 	}
+	format, err := s.objectFormat(ctx, p)
+	if err != nil {
+		return res, err
+	}
+	// The pack and the ref written below are in the project's format.
+	if err := checkCloneFormat(root, format); err != nil {
+		return res, err
+	}
 	trackRef := "refs/remotes/origin/" + p.DefaultBranch
 
 	// What the checkout is known to have.
 	var haves []string
 	sessionTip := ""
-	if has, err := s.sessionHasBranch(ctx, dir, branch); err == nil && has {
+	if has, err := s.sessionHasBranch(ctx, p, dir, branch); err == nil && has {
 		if sessionTip, err = s.collect(ctx, p, dir, branch); err != nil {
 			return res, err
 		}
@@ -112,13 +120,13 @@ func (s *Service) SyncCheckout(ctx context.Context, projectID, sessionID string)
 	if sessionTip != "" {
 		haves = append(haves, sessionTip)
 	}
-	if old := readRef(root, trackRef); old != "" {
+	if old := readRef(root, trackRef, format); old != "" {
 		if known, _ := s.revParse(ctx, repo, old); known != "" {
 			haves = append(haves, known)
 		}
 	}
 
-	if err := s.sendObjects(ctx, repo, root, tip, haves); err != nil {
+	if err := s.sendObjects(ctx, repo, format, root, tip, haves); err != nil {
 		return res, fmt.Errorf("copy %s into the session: %w", p.DefaultBranch, err)
 	}
 	if err := writeLooseRef(root, trackRef, tip); err != nil {
@@ -168,8 +176,10 @@ func checkLooseRefs(root *os.Root) error {
 }
 
 // readRef reads a ref from the checkout's files: the loose ref, else
-// packed-refs. It returns "" when absent or not a plain object ID.
-func readRef(root *os.Root, name string) string {
+// packed-refs. It returns "" when absent or not a plain object ID of the
+// project's format.
+func readRef(root *os.Root, name string, format objectFormat) string {
+	isHex := format.isOID
 	if c, err := readRootFile(root, ".git/"+name); err == nil && c != "" {
 		if sha := strings.TrimSpace(c); isHex(sha) {
 			return sha
@@ -186,18 +196,6 @@ func readRef(root *os.Root, name string) string {
 		}
 	}
 	return ""
-}
-
-func isHex(s string) bool {
-	if len(s) != 40 && len(s) != 64 {
-		return false
-	}
-	for _, r := range s {
-		if !(r >= '0' && r <= '9' || r >= 'a' && r <= 'f') {
-			return false
-		}
-	}
-	return true
 }
 
 // writeLooseRef points name at sha in the checkout. The loose file wins over
@@ -220,7 +218,7 @@ func writeLooseRef(root *os.Root, name, sha string) error {
 
 // sendObjects copies the objects reachable from tip and not from haves into
 // the checkout as one pack. Nothing is written when there are none.
-func (s *Service) sendObjects(ctx context.Context, repo string, root *os.Root, tip string, haves []string) error {
+func (s *Service) sendObjects(ctx context.Context, repo string, format objectFormat, root *os.Root, tip string, haves []string) error {
 	for _, h := range haves {
 		if anc, err := s.isAncestor(ctx, repo, tip, h); err != nil {
 			return err
@@ -260,7 +258,7 @@ func (s *Service) sendObjects(ctx context.Context, repo string, root *os.Root, t
 		return err
 	}
 	hash := strings.TrimSpace(strings.TrimPrefix(out, "pack\t"))
-	if !isHex(hash) {
+	if !format.isOID(hash) {
 		return fmt.Errorf("index-pack printed %q", out)
 	}
 	dst := ".git/objects/pack/pack-" + hash

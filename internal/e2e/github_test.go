@@ -26,6 +26,7 @@ const githubToken = "ghp_e2eSECRETtoken0123456789"
 type fakeGitHub struct {
 	t       testing.TB
 	root    string // bare repositories: <root>/<owner>/<name>.git
+	format  string // their object format
 	srv     *httptest.Server
 	backend http.Handler
 
@@ -40,7 +41,7 @@ type fakeGitHub struct {
 
 func newFakeGitHub(t testing.TB, dir string) *fakeGitHub {
 	t.Helper()
-	g := &fakeGitHub{t: t, root: filepath.Join(dir, "repos")}
+	g := &fakeGitHub{t: t, root: filepath.Join(dir, "repos"), format: "sha1"}
 	if err := os.MkdirAll(g.root, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +137,7 @@ func (g *fakeGitHub) serveAPI(w http.ResponseWriter, r *http.Request) {
 			fmt.Fprint(w, `{"message":"Repository creation failed.","errors":[{"message":"name already exists on this account"}]}`)
 			return
 		}
-		if out, err := hostGit("", "init", "--quiet", "--bare", "-b", "main", bare); err != nil {
+		if out, err := hostGit("", "init", "--quiet", "--bare", "--object-format="+g.format, "-b", "main", bare); err != nil {
 			w.WriteHeader(500)
 			fmt.Fprintf(w, `{"message":%q}`, out)
 			return
@@ -213,7 +214,7 @@ func (g *fakeGitHub) bare(repo string) string { return filepath.Join(g.root, rep
 func (g *fakeGitHub) seed(repo, branch string, files map[string]string) {
 	g.t.Helper()
 	bare := g.bare(repo)
-	if out, err := hostGit("", "init", "--quiet", "--bare", "-b", branch, bare); err != nil {
+	if out, err := hostGit("", "init", "--quiet", "--bare", "--object-format="+g.format, "-b", branch, bare); err != nil {
 		g.t.Fatalf("git init: %v\n%s", err, out)
 	}
 	work, err := os.MkdirTemp(filepath.Dir(g.root), "seed")
@@ -221,7 +222,7 @@ func (g *fakeGitHub) seed(repo, branch string, files map[string]string) {
 		g.t.Fatal(err)
 	}
 	defer os.RemoveAll(work)
-	steps := [][]string{{"init", "--quiet", "-b", branch, "."}}
+	steps := [][]string{{"init", "--quiet", "--object-format=" + g.format, "-b", branch, "."}}
 	for p, c := range files {
 		full := filepath.Join(work, p)
 		os.MkdirAll(filepath.Dir(full), 0o755)

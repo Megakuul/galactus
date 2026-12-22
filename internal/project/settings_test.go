@@ -54,7 +54,9 @@ func TestTraceRoot(t *testing.T) {
 
 // Hidden traces: neutral branch, excludes, and the check at push time, which
 // refuses and names what it found until the agent has amended.
-func TestHiddenTraces(t *testing.T) {
+func TestHiddenTraces(t *testing.T) { bothFormats(t, testHiddenTraces) }
+
+func testHiddenTraces(t *testing.T) {
 	e := newEnv(t, nil)
 	ctx := context.Background()
 	remote := e.remote("acme/app", "main", map[string]string{"a.txt": "a\n", ".codex/config.toml": "x = 1\n"})

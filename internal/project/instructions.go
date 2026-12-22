@@ -344,7 +344,7 @@ func (s *Service) WriteInstructions(ctx context.Context, projectID, dir string, 
 	var view *indexView
 	var staged string
 	if isRealDir(root, ".git") {
-		if view, err = s.openIndexView(root, dir); err != nil {
+		if view, err = s.openIndexView(ctx, p, root, dir); err != nil {
 			return err
 		}
 		defer view.close()
@@ -450,11 +450,24 @@ type viewOpts struct {
 	exclude bool
 }
 
-func (s *Service) openIndexView(root *os.Root, dir string) (*indexView, error) {
-	return s.openView(root, dir, viewOpts{})
+func (s *Service) openIndexView(ctx context.Context, p core.Project, root *os.Root, dir string) (*indexView, error) {
+	return s.openView(ctx, p, root, dir, viewOpts{})
 }
 
-func (s *Service) openView(root *os.Root, dir string, o viewOpts) (*indexView, error) {
+func (s *Service) openView(ctx context.Context, p core.Project, root *os.Root, dir string, o viewOpts) (*indexView, error) {
+	// The private git directory is in the project's object format, and so
+	// must be the index it is handed: git reads a SHA-256 index with SHA-1
+	// configuration as garbage ("unknown index entry format").
+	format, err := s.objectFormat(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkCloneFormat(root, format); err != nil {
+		return nil, err
+	}
+	if o.head != "" && !format.isOID(o.head) {
+		return nil, fmt.Errorf("HEAD %q is not a %s object name", o.head, format)
+	}
 	if err := os.MkdirAll(s.cfg.DataDir, 0o700); err != nil {
 		return nil, err
 	}
@@ -475,7 +488,7 @@ func (s *Service) openView(root *os.Root, dir string, o viewOpts) (*indexView, e
 	// objects, index and files is off: no fsmonitor, no submodule recursion
 	// (a submodule's own config would be read), no commit-graph or
 	// multi-pack-index files the agent may have crafted.
-	config := fmt.Sprintf("[core]\n\trepositoryformatversion = 0\n\tbare = false\n"+
+	config := format.config() + fmt.Sprintf("[core]\n\tbare = false\n"+
 		"\tfsmonitor = false\n\tuntrackedCache = false\n\tcommitGraph = false\n\tmultiPackIndex = false\n"+
 		"[diff]\n\tignoreSubmodules = all\n[submodule]\n\trecurse = false\n"+
 		"[filter %q]\n\tclean = %q\n", filterName, s.filterClean)

@@ -252,6 +252,13 @@ func testTimings() timings {
 
 func newWorld(t testing.TB) *world {
 	t.Helper()
+	return newWorldFormat(t, "sha1")
+}
+
+// newWorldFormat is newWorld with a project repository of the given git
+// object format.
+func newWorldFormat(t testing.TB, format string) *world {
+	t.Helper()
 	needGit(t)
 	data := t.TempDir()
 	w := &world{
@@ -271,7 +278,7 @@ func newWorld(t testing.TB) *world {
 	if err := os.MkdirAll(w.work, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	git(t, w.work, "init", "--quiet", "-b", "main")
+	git(t, w.work, "init", "--quiet", "--object-format="+format, "-b", "main")
 	w.commit(map[string]string{"flake.nix": "{}", DeclarationFile: testDecl}, "initial")
 	w.start()
 	return w

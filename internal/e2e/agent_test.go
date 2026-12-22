@@ -112,9 +112,16 @@ galactus questions | grep -c "Which database" | sed 's/^/listed=/'
 // Scenario 8: shipping. The agent commits and asks for a pull request; it
 // cannot push the default branch by any road.
 func TestShipping(t *testing.T) {
-	for _, sandbox := range []bool{false, true} {
-		t.Run(map[bool]string{false: "nosandbox", true: "bubblewrap"}[sandbox], func(t *testing.T) {
-			s := newStack(t, Opts{Sandbox: sandbox})
+	// The third run is against a GitHub that creates SHA-256 repositories,
+	// as the real one does for new ones.
+	for _, v := range []struct {
+		name    string
+		sandbox bool
+		format  string
+	}{{"nosandbox", false, "sha1"}, {"bubblewrap", true, "sha1"}, {"nosandbox-sha256", false, "sha256"}} {
+		sandbox := v.sandbox
+		t.Run(v.name, func(t *testing.T) {
+			s := newStack(t, Opts{Sandbox: sandbox, ObjectFormat: v.format})
 			c := s.login()
 			c.addAccount(core.AgentClaude, "one")
 			p := c.createProject(core.CreateProject{Name: "Ship", CreateRemote: true})
@@ -122,11 +129,16 @@ func TestShipping(t *testing.T) {
 			if mainBefore == "" {
 				t.Fatalf("no main branch on GitHub after project creation")
 			}
+			if want := map[string]int{"sha1": 40, "sha256": 64}[v.format]; len(mainBefore) != want {
+				t.Fatalf("main on GitHub is %q, not a %s name", mainBefore, v.format)
+			}
 			feed := c.openFeed("pull_request")
 
 			se := c.startSession(core.StartSession{ProjectID: p.ID, Prompt: "say:ready"})
 			c.waitSettled(se.ID, 0, turnTimeout)
 			branch := c.session(se.ID).Branch
+			// The checkout's status is readable (it was not, for SHA-256).
+			c.want(200, "GET", "/sessions/"+se.ID+"/checkout", nil)
 
 			out := c.agentSh(se.ID, `
 echo "feature" > feature.txt

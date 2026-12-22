@@ -133,7 +133,9 @@ func TestProjectEventsAndValidation(t *testing.T) {
 	}
 }
 
-func TestPullRequestsRecorded(t *testing.T) {
+func TestPullRequestsRecorded(t *testing.T) { bothFormats(t, testPullRequestsRecorded) }
+
+func testPullRequestsRecorded(t *testing.T) {
 	e := newEnv(t, nil)
 	ctx := context.Background()
 	e.remote("acme/a", "main", map[string]string{"a": "a\n"})
@@ -192,7 +194,9 @@ func TestPullRequestsRecorded(t *testing.T) {
 	}
 }
 
-func TestDefaultBranchChangeFollowed(t *testing.T) {
+func TestDefaultBranchChangeFollowed(t *testing.T) { bothFormats(t, testDefaultBranchChangeFollowed) }
+
+func testDefaultBranchChangeFollowed(t *testing.T) {
 	e := newEnv(t, nil)
 	ctx := context.Background()
 	remote := e.remote("acme/app", "main", map[string]string{"a": "a\n"})
@@ -219,7 +223,9 @@ func TestDefaultBranchChangeFollowed(t *testing.T) {
 	}
 }
 
-func TestCheckoutOfflineAndSync(t *testing.T) {
+func TestCheckoutOfflineAndSync(t *testing.T) { bothFormats(t, testCheckoutOfflineAndSync) }
+
+func testCheckoutOfflineAndSync(t *testing.T) {
 	var logs bytes.Buffer
 	e := newEnv(t, nil)
 	e.svc.Log = slog.New(slog.NewTextHandler(&logs, nil))
@@ -334,7 +340,9 @@ func TestCheckoutOfflineAndSync(t *testing.T) {
 	_ = branch
 }
 
-func TestCheckoutStatusAndRelease(t *testing.T) {
+func TestCheckoutStatusAndRelease(t *testing.T) { bothFormats(t, testCheckoutStatusAndRelease) }
+
+func testCheckoutStatusAndRelease(t *testing.T) {
 	e := newEnv(t, nil)
 	ctx := context.Background()
 	e.remote("acme/app", "main", map[string]string{"a.txt": "a\n", "CLAUDE.md": "Rules.\n"})
@@ -541,7 +549,9 @@ func mustRead(t *testing.T, p string) string {
 	return string(b)
 }
 
-func TestResolveCommit(t *testing.T) {
+func TestResolveCommit(t *testing.T) { bothFormats(t, testResolveCommit) }
+
+func testResolveCommit(t *testing.T) {
 	e := newEnv(t, nil)
 	ctx := context.Background()
 	e.remote("acme/app", "main", map[string]string{"a": "a\n"})

@@ -102,6 +102,11 @@ type Service struct {
 	mu       sync.Mutex
 	locks    map[string]*sync.Mutex
 	fetched  map[string]time.Time
+	// formats caches the object format per repo.git (objfmt.go).
+	formats map[string]objectFormat
+	// skipFormatProbe makes createRemote rely on the refused push alone
+	// (tests of that fallback).
+	skipFormatProbe bool
 }
 
 var _ core.Projects = (*Service)(nil)
@@ -142,6 +147,7 @@ func New(cfg config.Config, store core.Store, bus core.Bus) (*Service, error) {
 		now:                  time.Now,
 		locks:                map[string]*sync.Mutex{},
 		fetched:              map[string]time.Time{},
+		formats:              map[string]objectFormat{},
 	}
 	// Not under `go test`: any test of any package that creates a project
 	// would otherwise reach for the network. Tests of flakeLock set nixBin.
@@ -281,16 +287,20 @@ func (s *Service) Create(ctx context.Context, in core.CreateProject) (core.Proje
 			os.RemoveAll(s.projectDir(p))
 		}
 	}()
+	// The slug's directory is new, whatever an earlier one of that name held.
+	s.forgetFormat(p)
 	if repo != "" {
+		// The object format is whatever GitHub's repository has.
 		if err := s.cloneExisting(ctx, &p); err != nil {
 			return core.Project{}, err
 		}
 	} else {
-		if err := s.initEmpty(ctx, &p); err != nil {
+		files, err := s.initEmpty(ctx, &p)
+		if err != nil {
 			return core.Project{}, err
 		}
 		if in.CreateRemote {
-			if err := s.createRemote(ctx, &p); err != nil {
+			if err := s.createRemote(ctx, &p, files); err != nil {
 				return core.Project{}, err
 			}
 		}
@@ -412,12 +422,13 @@ func (s *Service) configureOrigin(ctx context.Context, repo, ghRepo string) erro
 }
 
 // initEmpty creates repo.git with a first commit holding the memory files,
-// a starter flake and the user's templates.
-func (s *Service) initEmpty(ctx context.Context, p *core.Project) error {
+// a starter flake and the user's templates, and returns those files. The
+// repository is SHA-1; createRemote makes it anew when GitHub's is not.
+func (s *Service) initEmpty(ctx context.Context, p *core.Project) (map[string]file, error) {
 	p.DefaultBranch = "main"
 	files, err := projectTemplates(p.Name)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	// The user's templates win over the built-in ones.
 	if g, err := s.globalConfig(ctx); err == nil && g != nil {
@@ -444,9 +455,22 @@ func (s *Service) initEmpty(ctx context.Context, p *core.Project) error {
 			}
 		}
 	}
+	return files, s.buildInitial(ctx, p, files, formatSHA1)
+}
+
+// buildInitial (re)creates repo.git in the given object format with one
+// commit holding files.
+func (s *Service) buildInitial(ctx context.Context, p *core.Project, files map[string]file, format objectFormat) error {
 	work := filepath.Join(s.projectDir(*p), "init")
 	defer os.RemoveAll(work)
-	if _, err := s.git(ctx, s.projectDir(*p), "init", "--quiet", "-b", p.DefaultBranch, work); err != nil {
+	for _, d := range []string{work, s.repoDir(*p)} {
+		if err := os.RemoveAll(d); err != nil {
+			return err
+		}
+	}
+	s.forgetFormat(*p)
+	// The format is always named: git's own default is about to change.
+	if _, err := s.git(ctx, s.projectDir(*p), "init", "--quiet", format.initArg(), "-b", p.DefaultBranch, work); err != nil {
 		return err
 	}
 	for path, f := range files {
@@ -467,14 +491,21 @@ func (s *Service) initEmpty(ctx context.Context, p *core.Project) error {
 	if _, err := s.git(ctx, s.projectDir(*p), "clone", "--bare", "--quiet", "--no-hardlinks", work, s.repoDir(*p)); err != nil {
 		return err
 	}
-	_, err = s.git(ctx, s.repoDir(*p), "remote", "remove", "origin")
+	_, err := s.git(ctx, s.repoDir(*p), "remote", "remove", "origin")
 	return err
 }
 
 // createRemote creates the private GitHub repository and pushes the default
 // branch to it. This first push into a brand-new, empty repository is the
 // only push of a default branch Galactus ever makes.
-func (s *Service) createRemote(ctx context.Context, p *core.Project) error {
+//
+// GitHub decides the object format of the repository it creates (SHA-256
+// for new ones), and a push between formats is refused. The local
+// repository holds nothing but the first commit at this point, so it is
+// made anew in GitHub's format: the one an empty clone of the new
+// repository reports, and if that told nothing and the push is refused for
+// the hash algorithm, the other one.
+func (s *Service) createRemote(ctx context.Context, p *core.Project, files map[string]file) error {
 	gh, err := s.github()
 	if err != nil {
 		return err
@@ -496,12 +527,59 @@ func (s *Service) createRemote(ctx context.Context, p *core.Project) error {
 	if strings.TrimSpace(refs) != "" {
 		return fmt.Errorf("new repository %s is not empty; refusing to push its default branch", full)
 	}
+	local, err := s.objectFormat(ctx, *p)
+	if err != nil {
+		return err
+	}
+	rebuild := func(format objectFormat) error {
+		if err := s.buildInitial(ctx, p, files, format); err != nil {
+			return err
+		}
+		local = format
+		return s.configureOrigin(ctx, repo, full)
+	}
+	if remote, ok := s.remoteFormat(ctx, full); ok && remote != local && !s.skipFormatProbe {
+		if err := rebuild(remote); err != nil {
+			return err
+		}
+	}
 	ref := "refs/heads/" + p.DefaultBranch
-	if _, err := s.gitAuth(ctx, repo, "push", "--quiet", "--force-with-lease="+ref+":", "origin", ref+":"+ref); err != nil {
+	push := func() error {
+		_, err := s.gitAuth(ctx, repo, "push", "--quiet", "--force-with-lease="+ref+":", "origin", ref+":"+ref)
+		return err
+	}
+	err = push()
+	if err != nil && strings.Contains(err.Error(), "hash algorithm") {
+		other := formatSHA256
+		if local == formatSHA256 {
+			other = formatSHA1
+		}
+		if err = rebuild(other); err == nil {
+			err = push()
+		}
+	}
+	if err != nil {
 		return fmt.Errorf("initial push to %s: %w", full, err)
 	}
 	_, err = s.gitAuth(ctx, repo, "fetch", "--quiet", "--prune", "origin")
 	return err
+}
+
+// remoteFormat is the object format of an empty GitHub repository, learned
+// from what a clone of it becomes (the server advertises its format even
+// without refs). ok is false when that could not be determined.
+func (s *Service) remoteFormat(ctx context.Context, ghRepo string) (objectFormat, bool) {
+	tmp, err := os.MkdirTemp(s.cfg.DataDir, ".format-")
+	if err != nil {
+		return "", false
+	}
+	defer os.RemoveAll(tmp)
+	probe := filepath.Join(tmp, "probe.git")
+	if _, err := s.gitAuth(ctx, tmp, "clone", "--bare", "--quiet", s.remoteURL(ghRepo), probe); err != nil {
+		return "", false
+	}
+	f, err := s.repoFormat(ctx, probe)
+	return f, err == nil
 }
 
 // refresh fetches origin into repo.git, moves the local default branch to

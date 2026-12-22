@@ -349,7 +349,7 @@ func (s *Service) release(ctx context.Context, projectID, sessionID string, forc
 	if _, err := os.Lstat(dir); errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
-	if has, err := s.sessionHasBranch(ctx, dir, branch); err != nil {
+	if has, err := s.sessionHasBranch(ctx, p, dir, branch); err != nil {
 		if !force {
 			return err
 		}

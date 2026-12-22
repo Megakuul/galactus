@@ -15,6 +15,10 @@ import (
 // packed-refs in its own .git pointing into project B, then asks Galactus to
 // collect its branch. Nothing of B may reach A's repo.git or A's GitHub repo.
 func TestSessionCannotPullOtherProjects(t *testing.T) {
+	bothFormats(t, testSessionCannotPullOtherProjects)
+}
+
+func testSessionCannotPullOtherProjects(t *testing.T) {
 	ctx := context.Background()
 	type attack struct {
 		name  string
@@ -117,7 +121,9 @@ func TestSessionCannotPullOtherProjects(t *testing.T) {
 // drivers in .git/info/attributes, alternates into another project and a
 // symlinked ref. Nothing may run, and nothing may be written into or read
 // from the other project.
-func TestHostileCheckoutCallSites(t *testing.T) {
+func TestHostileCheckoutCallSites(t *testing.T) { bothFormats(t, testHostileCheckoutCallSites) }
+
+func testHostileCheckoutCallSites(t *testing.T) {
 	ctx := context.Background()
 	e := newEnv(t, nil)
 	e.remote("acme/a", "main", map[string]string{"a.txt": "a\n", "CLAUDE.md": "Rules.\n"})

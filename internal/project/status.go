@@ -95,7 +95,7 @@ func (in inspection) wouldLose(p core.Project) string {
 func (s *Service) inspect(ctx context.Context, p core.Project, dir string) (inspection, error) {
 	in := inspection{unpushedRef: map[string]int{}}
 	in.DefaultBranch = p.DefaultBranch
-	refs, err := s.sessionRefs(ctx, dir)
+	refs, err := s.sessionRefs(ctx, p, dir)
 	if err != nil {
 		return in, err
 	}
@@ -114,7 +114,7 @@ func (s *Service) inspect(ctx context.Context, p core.Project, dir string) (insp
 	if err != nil {
 		return in, err
 	}
-	view, err := s.openView(root, dir, viewOpts{head: head, objects: filepath.Join(snap, "objects"), alternates: s.objectsDir(p), exclude: true})
+	view, err := s.openView(ctx, p, root, dir, viewOpts{head: head, objects: filepath.Join(snap, "objects"), alternates: s.objectsDir(p), exclude: true})
 	if err != nil {
 		return in, err
 	}
