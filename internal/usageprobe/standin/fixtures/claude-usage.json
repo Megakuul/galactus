@@ -1,0 +1,1 @@
+{"five_hour":{"utilization":100.0,"resets_at":"2026-12-21T23:27:41.123456+00:00"},"seven_day":{"utilization":42.6,"resets_at":"2026-12-25T09:30:00.000000+00:00"},"seven_day_oauth_apps":null,"seven_day_opus":{"utilization":0.0,"resets_at":null},"seven_day_sonnet":null,"extra_usage":{"is_enabled":true,"monthly_limit":5000,"used_credits":1234.0,"utilization":24.68}}

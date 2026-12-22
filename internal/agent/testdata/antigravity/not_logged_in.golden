@@ -1,0 +1,4 @@
+usage       {"input_tokens":0,"output_tokens":0,"thinking_tokens":0,"cache_read_tokens":0,"total_tokens":0}
+error       {"message":"antigravity is not logged in for this account: authentication failed or timed out"}
+TURN-END    {"Failed":true,"Interrupted":false,"Message":"antigravity is not logged in for this account: authentication failed or timed out","Limit":null,"Spontaneous":false,"NoRetry":true}
+-- process exits 0 --

@@ -1,0 +1,162 @@
+/* The presence: something vast behind the interface, mostly unseen.
+   One fixed layer under the app shell. See "The presence" in
+   internal/web/DESIGN.md for what it may and may not do.
+
+   Everything here is paint-once gradients plus transform/opacity changes on
+   a handful of small elements; nothing animates while it is at rest. The
+   brightest value at rest is kept below what --text-3 needs for AA contrast
+   on the bare backdrop (the rule and the numbers are in DESIGN.md). */
+
+.presence {
+  position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none;
+  contain: strict; background: var(--bg);
+  /* where the eyes are, and how large */
+  --ex: 64vw; --ey: 45px; --sep: 190px; --ew: 52px; --eh: 10.5px;
+  /* the head: an ellipse far larger than the screen, cropped by it */
+  --hx: 68vw; --hy: 58vh; --hrx: 62vw; --hry: 92vh;
+  /* the shoulder: the edge of a disc of radius --sr, its crest off to the right */
+  --sr: 150vmax; --sx: 108vw; --sy: 73vh;
+}
+.app { position: relative; z-index: 1; }
+:root:not([data-presence='off']) .app { background: none; }
+:root[data-presence='off'] .presence { display: none; }
+
+.presence > * { position: absolute; }
+
+/* Haze and star dust: the sky behind it. */
+.presence-sky {
+  inset: 0;
+  background:
+    radial-gradient(ellipse 70vw 46vh at 4% -6vh, var(--p-haze-a), transparent 72%),
+    radial-gradient(ellipse 50vw 60vh at -6% 104%, var(--p-haze-b), transparent 70%);
+}
+.presence-sky::after {
+  content: ''; position: absolute; inset: 0; background: var(--p-star);
+  -webkit-mask: url(../icons/stars.svg) center / cover no-repeat;
+  mask: url(../icons/stars.svg) center / cover no-repeat;
+}
+
+/* The body: seen only as what it hides, and as light caught on its edge. */
+.presence-body {
+  inset: 0;
+  background:
+    radial-gradient(ellipse var(--hrx) var(--hry) at var(--hx) var(--hy), var(--p-body) 0, var(--p-body) 88%, transparent 100%),
+    radial-gradient(ellipse calc(var(--hrx) * 1.16) calc(var(--hry) * 1.12) at var(--hx) var(--hy), transparent 78%, var(--p-rim) 87%, transparent 100%);
+}
+
+/* Further down, light catches one more edge: a shoulder, or the world it
+   leans over. A hairline and a little glow above it, nothing else. */
+.presence-limb {
+  inset: 0;
+  background: radial-gradient(circle var(--sr) at var(--sx) calc(var(--sy) + var(--sr)),
+    var(--p-body) 0, var(--p-body) calc(var(--sr) - 1.6px), var(--p-limb) calc(var(--sr) - .6px),
+    var(--p-rim) calc(var(--sr) + .4px), transparent calc(var(--sr) + 13vh));
+  -webkit-mask-image: linear-gradient(100deg, transparent 22%, #000 78%);
+  mask-image: linear-gradient(100deg, transparent 22%, #000 78%);
+}
+
+/* A low pulse through the backdrop when something starts or asks. */
+.presence-pulse {
+  inset: 0; opacity: 0;
+  background: radial-gradient(ellipse calc(var(--hrx) * 1.3) calc(var(--hry) * 1.25) at var(--hx) var(--hy), transparent 62%, var(--p-pulse) 80%, transparent 100%);
+}
+.presence.is-pulse .presence-pulse { animation: presence-pulse 2.8s var(--ease) 1; }
+@keyframes presence-pulse { 30% { opacity: 1; } 100% { opacity: 0; } }
+
+/* The eyes. The pair drifts as one (the gaze); each lid closes on its own. */
+.presence-eyes {
+  left: var(--ex); top: var(--ey); width: 0; height: 0;
+  transition: translate 2.6s cubic-bezier(.22, .7, .2, 1), opacity 1.2s var(--ease);
+}
+.eye {
+  position: absolute; top: 0; width: var(--ew); height: var(--eh);
+  margin: calc(var(--eh) / -2) 0 0 calc(var(--ew) / -2);
+}
+.eye-l { left: calc(var(--sep) / -2); rotate: 7deg; }
+.eye-r { left: calc(var(--sep) / 2); rotate: -8deg; scale: .93; top: -3px; }
+/* light spilling around a lid */
+.eye::before {
+  content: ''; position: absolute; inset: -160% -45%;
+  background: radial-gradient(closest-side, var(--p-eye-glow), transparent);
+  opacity: var(--p-glow, 1);
+  transition: opacity 1.6s var(--ease);
+}
+.eye > i {
+  position: absolute; inset: 0; overflow: hidden;
+  background: linear-gradient(90deg, var(--p-eye) 0, var(--p-eye-core) 50%, var(--p-eye) 100%);
+  clip-path: polygon(0% 50%, 10% 37.5%, 20% 28.4%, 30% 21.6%, 40% 17.4%, 50% 16%, 60% 17.4%, 70% 21.6%, 80% 28.4%, 90% 37.5%, 100% 50%, 90% 67.4%, 80% 81%, 70% 91.3%, 60% 97.8%, 50% 100%, 40% 97.8%, 30% 91.3%, 20% 81%, 10% 67.4%);
+  transition: transform .26s cubic-bezier(.3, .7, .3, 1), opacity 1.6s var(--ease);
+}
+/* the hotter middle of a slit; it leans where the gaze goes */
+.eye > i::after {
+  content: ''; position: absolute; top: 0; bottom: 0; left: 32%; width: 36%;
+  background: radial-gradient(closest-side, var(--p-eye-hot), transparent);
+  translate: var(--look, 0px) 0;
+  transition: translate 2.2s cubic-bezier(.22, .7, .2, 1);
+}
+
+.presence.is-blink .eye > i { transform: scaleY(.04); transition-duration: .09s; transition-timing-function: var(--ease-in); }
+.presence.is-blink-r .eye-r > i { transform: scaleY(.04); transition-duration: .09s; }
+/* long idle: the lids come down */
+.presence.is-drowsy .eye > i { transform: scaleY(.4); transition-duration: 5s; }
+.presence.is-drowsy.is-blink .eye > i { transform: scaleY(.04); transition-duration: .12s; }
+/* it noticed */
+.presence.is-pulse .eye > i { transform: scaleY(1.28); transition-duration: .5s; }
+.presence.is-pulse { --p-glow: 1.9; }
+/* closed: before the eyes open at the door */
+.presence.is-shut .eye > i { transform: scaleY(0); transition-duration: 0s; }
+.presence.is-shut .eye::before { opacity: 0; transition-duration: 0s; }
+.presence.is-opening .eye > i { transition: transform 2.2s cubic-bezier(.16, .8, .24, 1); }
+.presence.is-opening .eye::before { transition: opacity 2.8s var(--ease); }
+
+/* ---- level: subtle (the default on phones). Dimmer, smaller, no gaze. */
+:root[data-presence='subtle'] .presence { --ew: 40px; --eh: 8px; --sep: 132px; }
+:root[data-presence='subtle'] .presence-eyes { opacity: .7; }
+:root[data-presence='subtle'] .presence-sky::after { opacity: .55; }
+:root[data-presence='subtle'] .presence-body { opacity: .8; }
+:root[data-presence='subtle'] .presence-limb { opacity: .6; }
+:root[data-presence='subtle'] .presence-pulse { visibility: hidden; }
+
+/* ---- scene: work (a session, a terminal). Nothing looks at the reader. */
+.presence[data-scene='work'] .presence-eyes { opacity: 0; }
+
+/* ---- scene: door (login, first run). The one place it comes forward. */
+.presence[data-scene='door'] {
+  --ex: 50vw; --ey: max(54px, 9.5vh); --sep: min(640px, 62vw); --ew: 104px; --eh: 17px;
+  --hx: 50vw; --hy: 72vh; --hrx: 47vw; --hry: 94vh;
+  --p-eye: var(--p-door-eye); --p-eye-core: var(--p-door-core); --p-eye-hot: var(--p-door-hot); --p-eye-glow: var(--p-door-glow);
+}
+.presence[data-scene='door'] .presence-sky {
+  background: radial-gradient(ellipse 110vw 80vh at 50% -8vh, var(--p-door-haze), transparent 74%);
+}
+.presence[data-scene='door'] .presence-eyes { opacity: 1; }
+.presence[data-scene='door'] .presence-limb { display: none; }
+.presence[data-scene='door'] .eye-l { rotate: 8deg; }
+.presence[data-scene='door'] .eye-r { rotate: -8deg; scale: 1; top: 0; }
+
+/* ---- phones */
+@media (max-width: 899px) {
+  .presence { --ex: 70vw; --ey: calc(var(--safe-t) + 21px); --sep: 96px; --ew: 34px; --eh: 7px; --hx: 60vw; --hy: 52vh; --hrx: 92vw; --hry: 74vh; }
+  :root[data-presence='subtle'] .presence { --ew: 30px; --eh: 6px; --sep: 88px; }
+  .presence[data-scene='door'] { --ex: 50vw; --ey: calc(var(--safe-t) + max(34px, 4.6dvh)); --sep: min(250px, 62vw); --ew: 72px; --eh: 14px; --hx: 50vw; --hy: 66vh; --hrx: 78vw; --hry: 84vh; }
+}
+
+/* A display that cannot animate cheaply, or a user who asked for stillness,
+   gets the still picture: eyes open, nothing moves (presence.js schedules
+   nothing either). */
+@media (prefers-reduced-motion: reduce), (update: slow) {
+  .presence-eyes, .eye > i, .eye > i::after, .eye::before { transition: none !important; }
+  .presence.is-pulse .presence-pulse { animation: none; }
+}
+
+@media print { .presence { display: none; } }
+
+/* ---- the mark as the loading state: the iris holds, the ring turns. */
+.boot { display: grid; place-items: center; gap: var(--s-3); color: var(--text-3); }
+.boot-mark { position: relative; width: 44px; height: 44px; }
+.boot-mark img { width: 44px; height: 44px; border-radius: 11px; }
+.boot-mark::after {
+  content: ''; position: absolute; inset: -9px; border-radius: 50%;
+  border: 1.5px solid transparent; border-top-color: var(--accent); border-right-color: var(--accent-line);
+  animation: orbit 1.6s linear infinite;
+}

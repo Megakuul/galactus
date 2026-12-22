@@ -1,0 +1,26 @@
+name: Task
+description: A unit of work small enough for one engineer or agent
+labels: [task]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: The outcome, and the requirement (R-number) or decision (D-number) it serves.
+    validations:
+      required: true
+  - type: input
+    id: scope
+    attributes:
+      label: Packages it may touch
+      description: Everything else is off limits; contract files only by their owner.
+      placeholder: internal/preview, docs/API.md (owner only)
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      description: Observable checks, e.g. a test that passes, a `just` recipe that succeeds.
+    validations:
+      required: true

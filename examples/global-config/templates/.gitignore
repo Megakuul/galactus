@@ -1,0 +1,27 @@
+# Nix
+/result
+/result-*
+/.direnv/
+
+# Build output
+/dist/
+/build/
+/target/
+/node_modules/
+__pycache__/
+*.pyc
+/.venv/
+/coverage/
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+*.local
+
+# Editors and OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db

@@ -1,0 +1,6 @@
+REF         01a29a13-7016-77e1-807d-3c809af9cbea
+error       {"message":"Reconnecting... 2/5 (unexpected status 401 Unauthorized: Missing bearer or basic authentication in header, url: wss://api.openai.com/v1/responses, cf-ray: 9a1b2c3d4e5f-ZRH)"}
+error       {"message":"Falling back from WebSockets to HTTPS transport. unexpected status 401 Unauthorized: Missing bearer or basic authentication in header","warning":true}
+error       {"message":"unexpected status 401 Unauthorized: Missing bearer or basic authentication in header, url: https://api.openai.com/v1/responses, cf-ray: 9a1b2c3d4e60-ZRH, request id: req_abc"}
+TURN-END    {"Failed":true,"Interrupted":false,"Message":"unexpected status 401 Unauthorized: Missing bearer or basic authentication in header, url: https://api.openai.com/v1/responses, cf-ray: 9a1b2c3d4e60-ZRH, request id: req_abc","Limit":null,"Spontaneous":false,"NoRetry":false}
+-- process exits 0 --

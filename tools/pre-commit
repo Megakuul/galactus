@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Git pre-commit hook: gofmt of the staged Go files, go vet of the packages
+# they belong to, and the contract checks restricted to the staged files (so
+# someone else's drift elsewhere does not block your commit).
+#
+# Enable once per clone:
+#   ln -sf ../../tools/pre-commit .git/hooks/pre-commit
+# Skip in an emergency: git commit --no-verify
+set -euo pipefail
+
+cd "$(git rev-parse --show-toplevel)"
+
+# Outside the dev shell, re-run inside it so go is the flake's go.
+if ! command -v go >/dev/null 2>&1; then
+	exec nix develop --quiet -c "$0" "$@"
+fi
+
+mapfile -t staged < <(git diff --cached --name-only --diff-filter=ACMR)
+gofiles=()
+# Only files of this module: examples/ holds projects with their own go.mod.
+in_root_module() {
+	local d
+	d=$(dirname "$1")
+	while [ "$d" != . ]; do
+		[ -f "$d/go.mod" ] && return 1
+		d=$(dirname "$d")
+	done
+	return 0
+}
+for f in "${staged[@]}"; do
+	case $f in *.go) in_root_module "$f" && gofiles+=("$f") ;; esac
+done
+[ "${#gofiles[@]}" -gt 0 ] || [[ " ${staged[*]} " == *" go.mod "* ]] || exit 0
+
+fail=0
+
+# gofmt the staged content, not the working tree: that is what is committed.
+for f in "${gofiles[@]}"; do
+	if [ -n "$(git show ":$f" | gofmt -l)" ]; then
+		echo "pre-commit: $f is not gofmt-ed (run: gofmt -w $f && git add $f)" >&2
+		fail=1
+	fi
+done
+
+if [ "${#gofiles[@]}" -gt 0 ]; then
+	mapfile -t pkgs < <(printf '%s\n' "${gofiles[@]}" | xargs -n1 dirname | sort -u | sed 's|^|./|')
+	if ! go vet "${pkgs[@]}"; then
+		echo "pre-commit: go vet failed in ${pkgs[*]}" >&2
+		fail=1
+	fi
+fi
+
+if ! go run ./tools/check-contracts -q "${staged[@]}"; then
+	fail=1
+fi
+
+exit "$fail"

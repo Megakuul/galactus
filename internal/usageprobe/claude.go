@@ -1,0 +1,260 @@
+package usageprobe
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/megakuul/galactus/internal/core"
+)
+
+// Claude reads plan usage by sending Claude Code's own /usage command in
+// print mode. The CLI answers it locally: no model request is made and
+// nothing is added to the plan's usage (seen with 2.1.347 against a
+// stand-in for Anthropic's API, see the spike).
+//
+// The numbers are the CLI's, fetched by the CLI with its own login. It
+// reuses an answer for about a minute, and when its request fails it prints
+// the last answer it saved (up to an hour old) with no marker in print mode,
+// so UpdatedAt can be newer than the numbers.
+type Claude struct {
+	// Bin is the CLI's path; empty means "claude".
+	Bin string
+	// Now is the clock; nil means time.Now.
+	Now func() time.Time
+}
+
+func (c Claude) Probe(ctx context.Context, acct core.Account, run Runner) (core.Usage, error) {
+	if err := needRunner(run); err != nil {
+		return core.Usage{}, err
+	}
+	argv := []string{binOr(c.Bin, "claude"), "-p", "/usage", "--output-format", "stream-json", "--verbose", "--no-session-persistence"}
+	env := map[string]string{
+		"CLAUDE_CONFIG_DIR":   acct.ConfigDir,
+		"DISABLE_AUTOUPDATER": "1",
+		// The text form prints reset times in the process's time zone and
+		// without a year; UTC makes them unambiguous to read back.
+		"TZ": "UTC",
+	}
+	stdout, stderr, code, err := run.Run(ctx, argv, env, nil)
+	if err != nil {
+		return core.Usage{}, fmt.Errorf("usageprobe: running claude: %w", err)
+	}
+	now := nowOr(c.Now)
+	u, perr := ParseClaudeUsage(stdout, now)
+	if perr != nil && code != 0 {
+		return core.Usage{}, fmt.Errorf("usageprobe: claude -p /usage exited %d: %s: %w", code, excerpt(append(stderr, stdout...)), perr)
+	}
+	return u, perr
+}
+
+// claudeUsageLine is the part of a stream-json line that carries the answer
+// to /usage: an assistant message with the report as text and, for a
+// subscription login, as the structured usage_report.
+type claudeUsageLine struct {
+	Type    string `json:"type"`
+	Message struct {
+		Content json.RawMessage `json:"content"`
+	} `json:"message"`
+	Result          string                    `json:"result"`
+	LocalCommand    string                    `json:"local_command"`
+	LocalCommandRun *struct{ Command string } `json:"local_command_run"`
+	UsageReport     *claudeUsageReport        `json:"usage_report"`
+}
+
+// claudeUsageReport is SDKUsageReport of the Agent SDK reference ("the type
+// is experimental: its shape may change").
+type claudeUsageReport struct {
+	RateLimits *struct {
+		Limits []claudeLimit `json:"limits"`
+	} `json:"rate_limits"`
+}
+
+type claudeLimit struct {
+	// Kind is the server's meter kind: session, weekly_all, weekly_scoped.
+	Kind     string  `json:"kind"`
+	Percent  float64 `json:"percent"`
+	ResetsAt *string `json:"resets_at"`
+}
+
+// ParseClaudeUsage reads the output of `claude -p /usage` in stream-json,
+// json or text form. now is only used to give the text form's reset times
+// (month, day and time, no year) a year.
+func ParseClaudeUsage(stdout []byte, now time.Time) (core.Usage, error) {
+	u := core.Usage{WindowPercent: -1, WeeklyPercent: -1, UpdatedAt: now}
+	var text string
+	var report *claudeUsageReport
+	answered := false
+
+	sc := bufio.NewScanner(bytes.NewReader(stdout))
+	sc.Buffer(make([]byte, 0, 64<<10), 8<<20)
+	var plain []string
+	for sc.Scan() {
+		line := bytes.TrimSpace(sc.Bytes())
+		if len(line) == 0 {
+			continue
+		}
+		var l claudeUsageLine
+		if line[0] != '{' || json.Unmarshal(line, &l) != nil {
+			plain = append(plain, string(line))
+			continue
+		}
+		switch {
+		case l.Type == "assistant" && (l.LocalCommandRun == nil || l.LocalCommandRun.Command == "usage"):
+			answered = true
+			if l.UsageReport != nil {
+				report = l.UsageReport
+			}
+			if t := claudeText(l.Message.Content); t != "" {
+				text = t
+			}
+		case l.Type == "result":
+			answered = true
+			if l.UsageReport != nil && report == nil {
+				report = l.UsageReport
+			}
+			if text == "" {
+				text = l.Result
+			}
+		}
+	}
+	if !answered && len(plain) > 0 {
+		answered, text = true, strings.Join(plain, "\n")
+	}
+	if !answered {
+		return core.Usage{}, fmt.Errorf("usageprobe: no answer to /usage in the output of claude: %w", ErrNoData)
+	}
+
+	found := false
+	if report != nil && report.RateLimits != nil {
+		for _, l := range report.RateLimits.Limits {
+			var resets time.Time
+			if l.ResetsAt != nil {
+				// An unreadable time stays unknown; the percentage still counts.
+				resets, _ = time.Parse(time.RFC3339, *l.ResetsAt)
+			}
+			if claudeSet(&u, l.Kind, l.Percent, resets) {
+				found = true
+			}
+		}
+	}
+	if !found {
+		for _, line := range strings.Split(text, "\n") {
+			m := claudeRow.FindStringSubmatch(strings.TrimSpace(line))
+			if m == nil {
+				continue
+			}
+			pct, err := strconv.ParseFloat(m[3], 64)
+			if err != nil {
+				continue
+			}
+			kind := "session"
+			if m[1] == "week" {
+				kind = "weekly_scoped"
+				if strings.EqualFold(m[2], "all models") {
+					kind = "weekly_all"
+				}
+			}
+			if claudeSet(&u, kind, pct, claudeResetTime(m[4], m[5], now)) {
+				found = true
+			}
+		}
+	}
+	if !found {
+		// Three cases print no rows and cannot be told apart in the output:
+		// no claude.ai login (or a setup token, which lacks user:profile),
+		// a failed request for the plan's usage with nothing saved, and a
+		// plan without limits.
+		if strings.Contains(text, "Estimated cost:") {
+			return core.Usage{}, fmt.Errorf("usageprobe: claude printed a cost summary instead of plan usage, as it does without a claude.ai subscription login or with a token that lacks the user:profile scope: %w", ErrNotLoggedIn)
+		}
+		return core.Usage{}, fmt.Errorf("usageprobe: claude answered /usage without plan limits (its request for them failed, or the plan has none): %w", ErrNoData)
+	}
+	return u, nil
+}
+
+// claudeSet stores one limit. A model-specific weekly limit counts when it is
+// fuller than the weekly limit seen so far, the rule internal/agent uses for
+// the same limits in rate_limit_event.
+func claudeSet(u *core.Usage, kind string, pct float64, resets time.Time) bool {
+	if pct < 0 {
+		return false
+	}
+	switch {
+	case kind == "session":
+		u.WindowPercent, u.WindowResets = pct, resets
+	case strings.HasPrefix(kind, "weekly"):
+		// The reset time travels with its percentage, also when unknown.
+		if worse(u.WeeklyPercent, pct) {
+			u.WeeklyPercent, u.WeeklyResets = pct, resets
+		}
+	default:
+		return false
+	}
+	return true
+}
+
+func claudeText(raw json.RawMessage) string {
+	var blocks []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	if json.Unmarshal(raw, &blocks) == nil {
+		var parts []string
+		for _, b := range blocks {
+			if b.Type == "text" {
+				parts = append(parts, b.Text)
+			}
+		}
+		return strings.Join(parts, "\n")
+	}
+	var s string
+	_ = json.Unmarshal(raw, &s)
+	return s
+}
+
+// The rows of the text report as 2.1.347 prints them:
+//
+//	Current session: 37% used · resets Dec 22, 3am (UTC)
+//	Current week (all models): 42% used · resets Dec 25, 9:30am (UTC)
+//	Current week (Sonnet only): 11% used · resets Dec 25, 9am (UTC)
+var claudeRow = regexp.MustCompile(`^Current (session|week)(?: \(([^)]*)\))?: (\d+(?:\.\d+)?)% used(?: · resets (.+?) \(([^)]+)\))?$`)
+
+// claudeResetTime reads "Dec 22, 3am" or "Dec 21, 11:27pm" in the named
+// zone. The year is not printed. A reset is at most a few weeks ahead and,
+// when the output is read, at most moments behind: of the same date in last,
+// this and next year, the first that is not more than a day behind now is
+// meant, and it is not believed when it is more than a month ahead. Anything
+// else gives the zero time.
+func claudeResetTime(s, zone string, now time.Time) time.Time {
+	if s == "" || zone == "" {
+		return time.Time{}
+	}
+	loc, err := time.LoadLocation(zone)
+	if err != nil {
+		return time.Time{}
+	}
+	for _, layout := range []string{"Jan 2, 3:04pm", "Jan 2, 3pm"} {
+		t, err := time.ParseInLocation(layout, s, loc)
+		if err != nil {
+			continue
+		}
+		for _, year := range []int{now.Year() - 1, now.Year(), now.Year() + 1} {
+			at := time.Date(year, t.Month(), t.Day(), t.Hour(), t.Minute(), 0, 0, loc)
+			if !at.After(now.Add(-24 * time.Hour)) {
+				continue
+			}
+			if at.Sub(now) > 32*24*time.Hour {
+				return time.Time{}
+			}
+			return at
+		}
+	}
+	return time.Time{}
+}

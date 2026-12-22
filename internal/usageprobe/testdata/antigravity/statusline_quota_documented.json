@@ -1,0 +1,11 @@
+{
+  "quota": {
+    "gemini-weekly": {
+      "remaining_fraction": 0.9378,
+      "reset_time": "2026-07-06T07:50:32Z",
+      "reset_in_seconds": 560580
+    }
+  },
+  "plan_tier": "Pro",
+  "email": "developer@example.com"
+}

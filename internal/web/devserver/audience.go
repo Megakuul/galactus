@@ -1,0 +1,263 @@
+package main
+
+import (
+	"net/http"
+	"strings"
+
+	"github.com/megakuul/galactus/internal/core"
+)
+
+// The two project settings of docs/API.md, Revision 4: AI traces and the
+// audience profile, with canned profiles and their instruction texts.
+
+const (
+	tracesHidden  = "hidden"
+	tracesVisible = "visible"
+
+	defaultAudience = "balanced"
+)
+
+var traceModes = []string{tracesHidden, tracesVisible}
+
+// audienceProfiles is the built-in list in display order.
+var audienceProfiles = []core.AudienceProfile{
+	{ID: "balanced", Name: "Balanced", Description: "The default: sensible tests and comments, no special emphasis."},
+	{ID: "agents", Name: "For AI agents", Description: "Agents will maintain it. Tests are the specification, types and invariants are explicit, and every decision is written down."},
+	{ID: "developers", Name: "For developers", Description: "People will maintain it. Readable, idiomatic code with a conventional layout and a clean history; nothing clever."},
+	{ID: "prototype", Name: "Prototype", Description: "Speed first. The happy path with minimal tests; shortcuts are allowed and listed as debt."},
+	{ID: "production", Name: "Production", Description: "It runs for real users. Failure modes, observability, migrations and security are part of every change."},
+	{ID: "library", Name: "Library", Description: "Others depend on it. A stable public API, semantic versioning, documentation with examples and a changelog."},
+}
+
+// audienceInstructions is what agents of a project are given per profile.
+var audienceInstructions = map[string]string{
+	"balanced": `# Audience: balanced
+
+Write this project the way a careful engineer would with no special brief.
+
+## How to work
+
+- Cover new behaviour with tests at the level where it is cheapest to check; do not chase coverage numbers.
+- Comment the *why* where the code cannot say it. Leave obvious code uncommented.
+- Follow the layout and naming the repository already has.
+- Keep commits small and their messages plain: what changed and why.
+
+## Done means
+
+1. The build and the tests pass.
+2. ` + "`docs/STATUS.md`" + ` says where the work stands.
+3. Decisions with a lasting effect are in ` + "`docs/DECISIONS.md`" + `.
+`,
+	"agents": `# Audience: AI agents
+
+Other agents will maintain this code, usually without the conversation that produced it. Everything they need has to be in the repository and checkable by a machine.
+
+## How to work
+
+- **Tests are the specification.** Every requirement has a test named after it; a behaviour without a test does not exist.
+- Make types and invariants explicit. Prefer a type that cannot hold an invalid state over a comment that asks for care.
+- Write intent comments at the top of every file and exported symbol: what it is for, what it must never do.
+- Keep modules small enough to read in one go (about 300 lines) with one responsibility each.
+- Record every decision in ` + "`docs/DECISIONS.md`" + ` with the alternatives that were rejected.
+- Whatever can be checked by a command (format, lint, types, tests) is checked by one, and the command is in the README.
+
+## Done means
+
+1. ` + "`make check`" + ` (or the project's equivalent) passes from a clean checkout.
+2. A new agent could continue from ` + "`docs/STATUS.md`" + ` alone.
+`,
+	"developers": `# Audience: developers
+
+People will read, review and maintain this code. Optimise for the reader who opens a file six months from now.
+
+## How to work
+
+- Readability and the idiom of the language come first. Nothing clever: no reflection tricks, no dense one-liners.
+- Few comments, but good ones: explain reasons and surprises, never restate the code.
+- Use the conventional project layout and the standard tooling of the ecosystem.
+- Keep the history clean: one logical change per commit, imperative subject lines, no "fix typo" trails.
+- Pull requests are small, say what and why, and name what was *not* done.
+
+## Done means
+
+1. A reviewer can follow the change without running it.
+2. Tests cover the behaviour a maintainer is likely to break.
+3. Public names and the README still tell the truth.
+`,
+	"prototype": `# Audience: prototype
+
+The goal is to find out whether the idea works. Speed matters more than polish, and the code may be thrown away.
+
+## How to work
+
+- Build the happy path end to end first. Skip edge cases unless they block the demo.
+- Minimal tests: one smoke test that proves the main flow runs.
+- Shortcuts are allowed: hard-coded values, a single file, in-memory storage.
+- **List every shortcut** under "Debt" in ` + "`docs/STATUS.md`" + ` as you take it, so that it can be paid back or dropped knowingly.
+- Do not add abstractions for a future that may not come.
+
+## Done means
+
+1. The main flow can be shown working.
+2. The debt list is complete and honest.
+`,
+	"production": `# Audience: production
+
+This runs for real users. A change is not finished until it is safe to deploy, observable while it runs and possible to roll back.
+
+## How to work
+
+- Think through failure modes first: timeouts, retries, partial writes, restarts in the middle.
+- Every new code path logs what an operator needs and exposes a metric; errors carry context.
+- Schema and data changes are migrations that run forwards and can be reverted. Stay backwards compatible for one release.
+- Go through the security checklist: input validation, authorisation, secrets, dependencies.
+- Keep the health check and the deploy declaration (services, ports, persistent data) current.
+
+## Done means
+
+1. Tests cover the failure paths, not only the happy one.
+2. The change can be deployed and rolled back without manual steps.
+3. ` + "`docs/STATUS.md`" + ` names any risk that remains.
+`,
+	"library": `# Audience: library
+
+Other projects depend on this code. Its public API is a promise.
+
+## How to work
+
+- Keep the public surface small and stable. Everything exported is documented, with an example that compiles.
+- Follow semantic versioning: a breaking change needs a major version and a migration note.
+- Update ` + "`CHANGELOG.md`" + ` with every user-visible change, written for the user of the library.
+- Test against every supported platform and language version, and test the documented examples.
+- No surprising dependencies; each new one is justified in ` + "`docs/DECISIONS.md`" + `.
+
+## Done means
+
+1. The API documentation and the examples match the code.
+2. The changelog entry is written.
+3. No public symbol changed its meaning silently.
+`,
+}
+
+func audienceProfile(id string) (core.AudienceProfile, bool) {
+	for _, p := range audienceProfiles {
+		if p.ID == id {
+			return p, true
+		}
+	}
+	return core.AudienceProfile{}, false
+}
+
+// audienceView is the body of the two audience routes.
+func audienceView(p core.AudienceProfile) obj {
+	return obj{"profile": p, "instructions": audienceInstructions[p.ID]}
+}
+
+// normTraces and normAudience apply the defaults ("" means the default) and
+// refuse values /meta does not list.
+func normTraces(v string) (string, error) {
+	switch v {
+	case "":
+		return tracesHidden, nil
+	case tracesHidden, tracesVisible:
+		return v, nil
+	}
+	return "", invalid("ai_traces must be %q or %q", tracesHidden, tracesVisible)
+}
+
+func normAudience(v string) (string, error) {
+	if v == "" {
+		return defaultAudience, nil
+	}
+	if _, ok := audienceProfile(v); !ok {
+		return "", invalid("there is no audience profile %q", v)
+	}
+	return v, nil
+}
+
+func knownProvider(a core.AgentKind) bool {
+	return a == core.AgentClaude || a == core.AgentCodex || a == core.AgentAntigravity || a == core.AgentGemini
+}
+
+// updateProject applies an UpdateProject. Nothing is changed when any field
+// is refused. Locked.
+func (s *server) updateProject(p *core.Project, in core.UpdateProject) error {
+	next := *p
+	if in.Name != nil {
+		if next.Name = strings.TrimSpace(*in.Name); next.Name == "" {
+			return invalid("the project needs a name")
+		}
+	}
+	if in.DefaultAgent != nil {
+		if !knownProvider(*in.DefaultAgent) {
+			return invalid("%q is not a known agent", *in.DefaultAgent)
+		}
+		next.DefaultAgent = *in.DefaultAgent
+	}
+	if in.AccountID != nil {
+		next.AccountID = *in.AccountID
+	}
+	if in.AITraces != nil {
+		v, err := normTraces(*in.AITraces)
+		if err != nil {
+			return err
+		}
+		next.AITraces = v
+	}
+	if in.Audience != nil {
+		v, err := normAudience(*in.Audience)
+		if err != nil {
+			return err
+		}
+		next.Audience = v
+	}
+	// The pin is checked against the agent the project ends up with.
+	if next.AccountID != "" && (in.AccountID != nil || in.DefaultAgent != nil) {
+		a := s.accounts[next.AccountID]
+		switch {
+		case a == nil:
+			return invalid("there is no account %q", next.AccountID)
+		case a.Provider != next.DefaultAgent:
+			return invalid("the account %q belongs to another agent than the project's default agent", a.Label)
+		}
+	}
+	*p = next
+	return nil
+}
+
+func (s *server) audienceRoutes(api apiFunc) {
+	api("PATCH /projects/{id}", func(r *http.Request) (any, error) {
+		var in core.UpdateProject
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		p := s.projects[r.PathValue("id")]
+		if p == nil {
+			return nil, notFound("project")
+		}
+		if err := s.updateProject(p, in); err != nil {
+			return nil, err
+		}
+		s.publish(core.TopicProject, p)
+		return p, nil
+	})
+	api("GET /projects/{id}/audience", func(r *http.Request) (any, error) {
+		p := s.projects[r.PathValue("id")]
+		if p == nil {
+			return nil, notFound("project")
+		}
+		prof, ok := audienceProfile(p.Audience)
+		if !ok {
+			// A profile that no longer exists works as the default one.
+			prof, _ = audienceProfile(defaultAudience)
+		}
+		return audienceView(prof), nil
+	})
+	api("GET /audiences/{id}", func(r *http.Request) (any, error) {
+		prof, ok := audienceProfile(r.PathValue("id"))
+		if !ok {
+			return nil, notFound("audience profile")
+		}
+		return audienceView(prof), nil
+	})
+}

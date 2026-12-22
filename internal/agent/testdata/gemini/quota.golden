@@ -1,0 +1,5 @@
+REF         d31d91ea-c348-442f-95f4-f4f42489955c
+usage       {"total_tokens":0,"input_tokens":0,"output_tokens":0,"cached":0,"input":0,"duration_ms":0,"tool_calls":0,"models":{}}
+error       {"message":"[API Error: You have exhausted your daily quota on this model.\nSuggested retry after 3h12m5s.]"}
+TURN-END    {"Failed":true,"Interrupted":false,"Message":"[API Error: You have exhausted your daily quota on this model.\nSuggested retry after 3h12m5s.]","Limit":{"Until":"2026-12-21T23:12:05Z","Message":"[API Error: You have exhausted your daily quota on this model."},"Spontaneous":false,"NoRetry":false}
+-- process exits 0 --

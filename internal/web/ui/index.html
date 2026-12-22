@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#08090d">
+<meta name="referrer" content="same-origin">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Galactus">
+<title>Galactus</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="__STATIC__/icons/icon.svg" type="image/svg+xml">
+<link rel="icon" href="__STATIC__/icons/icon-192.png" type="image/png" sizes="192x192">
+<link rel="apple-touch-icon" href="__STATIC__/icons/icon-180.png">
+<link rel="preload" href="__STATIC__/vendor/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="__STATIC__/css/tokens.css">
+<link rel="stylesheet" href="__STATIC__/css/base.css">
+<link rel="stylesheet" href="__STATIC__/css/presence.css">
+<link rel="stylesheet" href="__STATIC__/css/kit.css">
+<link rel="stylesheet" href="__STATIC__/css/content.css">
+<link rel="stylesheet" href="__STATIC__/css/session.css">
+<link rel="stylesheet" href="__STATIC__/css/views.css">
+<link rel="stylesheet" href="__STATIC__/css/fleet.css">
+<link rel="stylesheet" href="__STATIC__/css/ops.css">
+<script src="__STATIC__/js/theme.js"></script>
+<link rel="modulepreload" href="__STATIC__/js/app.js">
+<link rel="modulepreload" href="__STATIC__/js/core/dom.js">
+<link rel="modulepreload" href="__STATIC__/js/core/api.js">
+<link rel="modulepreload" href="__STATIC__/js/core/store.js">
+<link rel="modulepreload" href="__STATIC__/js/core/sse.js">
+<link rel="modulepreload" href="__STATIC__/js/core/data.js">
+<link rel="modulepreload" href="__STATIC__/js/core/prefs.js">
+<link rel="modulepreload" href="__STATIC__/js/ui/kit.js">
+<link rel="modulepreload" href="__STATIC__/js/ui/presence.js">
+<link rel="modulepreload" href="__STATIC__/js/ui/sound.js">
+<script type="module" src="__STATIC__/js/app.js"></script>
+</head>
+<body>
+<a class="skip-link" href="#view">Skip to content</a>
+<!-- The presence (css/presence.css, js/ui/presence.js): decoration only. -->
+<div id="presence" class="presence" aria-hidden="true">
+  <div class="presence-sky"></div>
+  <div class="presence-body"></div>
+  <div class="presence-limb"></div>
+  <div class="presence-pulse"></div>
+  <div class="presence-eyes"><span class="eye eye-l"><i></i></span><span class="eye eye-r"><i></i></span></div>
+</div>
+<div id="app" class="app">
+  <div id="stage" class="stage">
+    <main id="view" class="view" tabindex="-1">
+      <div class="pane-empty" role="status"><div class="boot"><span class="boot-mark" aria-hidden="true"><img src="__STATIC__/icons/icon.svg" alt="" width="44" height="44"></span><span class="sr-only">Loading</span></div></div>
+    </main>
+  </div>
+</div>
+<noscript><p class="empty">Galactus needs JavaScript. Enable it for this site and reload.</p></noscript>
+</body>
+</html>

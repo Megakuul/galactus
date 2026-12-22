@@ -1,0 +1,196 @@
+// Everything the session screen knows about one session: the session
+// record, its events reduced to a Timeline, and the things around it (jobs,
+// questions, previews, checkout, deployments, pull request, artifacts,
+// queue), all kept live. The screen's parts subscribe to the signals here.
+
+import * as api from '../../core/api.js';
+import * as sse from '../../core/sse.js';
+import * as data from '../../core/data.js';
+import * as prefs from '../../core/prefs.js';
+import { signal, scope } from '../../core/store.js';
+import { Timeline } from '../../lib/timeline.js';
+import { debounce } from '../../lib/format.js';
+
+// Enough to fill several screens; older pages load on demand.
+const PAGE = 400;
+
+export function createModel(id) {
+  const s = scope();
+  const tl = new Timeline();
+  const m = {
+    id,
+    scope: s,
+    tl,
+    session: signal(null),
+    /** {status: 'loading'|'ready'|'error', error} for the first load */
+    status: signal({ status: 'loading', error: null }),
+    /** bumped when the timeline changed (events added or prepended) */
+    changed: signal(0),
+    /** bumped on every streaming delta */
+    streamed: signal(0),
+    hasEarlier: signal(false),
+    loadingEarlier: signal(false),
+    jobs: signal([]),
+    questions: signal([]),
+    previews: signal([]),
+    deployments: signal([]),
+    artifacts: signal([]),
+    pr: signal(null),
+    checkout: signal(undefined), // undefined: not loaded, null: not available
+    /** open/closed state of collapsible items, by item key */
+    open: new Map(),
+  };
+
+  const bump = () => m.changed.set(m.changed.value + 1);
+
+  // ------------------------------------------------------------- loading
+
+  async function loadEvents() {
+    const events = await api.sessions.tail(id, PAGE);
+    tl.reset();
+    tl.add(events);
+    m.hasEarlier.set(events.length >= PAGE && tl.firstSeq > 1);
+    bump();
+  }
+
+  m.loadEarlier = async () => {
+    if (m.loadingEarlier.value || !m.hasEarlier.value) return 0;
+    m.loadingEarlier.set(true);
+    try {
+      const events = await api.sessions.tail(id, PAGE, tl.firstSeq);
+      const n = tl.prepend(events);
+      m.hasEarlier.set(events.length >= PAGE && tl.firstSeq > 1);
+      if (n) bump();
+      return n;
+    } finally {
+      m.loadingEarlier.set(false);
+    }
+  };
+
+  /** Loads every earlier page (search and "jump to first" need all of it). */
+  m.loadAll = async (onProgress) => {
+    while (m.hasEarlier.value && s.alive) {
+      await m.loadEarlier();
+      if (onProgress) onProgress(tl.events.length);
+    }
+  };
+
+  // After the stream was down: fetch what was missed instead of reloading.
+  async function catchUp() {
+    try {
+      for (;;) {
+        const events = await api.sessions.after(id, tl.lastSeq, 1000);
+        if (!events.length) break;
+        tl.add(events);
+        bump();
+        if (events.length < 1000) break;
+      }
+      m.session.set(await api.sessions.get(id));
+    } catch { /* the next reconnect tries again */ }
+    refreshAround();
+  }
+
+  const mine = (x) => x && x.session_id === id;
+
+  async function loadAround() {
+    const sess = m.session.value;
+    const settle = (p, apply) => p.then(apply).catch(() => {});
+    settle(api.sessions.jobs(id), (v) => { m.jobs.set(v); for (const j of v) data.jobs.upsert(j); });
+    settle(api.previews.list(id), (v) => m.previews.set(v));
+    settle(api.sessions.artifacts(id), (v) => m.artifacts.set(v));
+    settle(api.sessions.checkout(id), (v) => m.checkout.set(v));
+    data.need('questions').then(() => m.questions.set(data.questions.value.filter(mine))).catch(() => {});
+    data.need('accounts', 'targets').catch(() => {});
+    if (sess) {
+      settle(api.deploy.list({ project: sess.project_id, limit: 50 }), (v) => m.deployments.set(v.filter(mine)));
+      settle(api.pullRequests(sess.project_id, 50), (v) => m.pr.set(v.find(mine) || null));
+    }
+  }
+  // Git state changes with every turn; refetch a little after things calm.
+  const refreshAround = debounce(() => {
+    if (!s.alive) return;
+    api.sessions.checkout(id).then((v) => m.checkout.set(v)).catch(() => {});
+    // There is no live topic for artifacts; a tool call may have made one.
+    api.sessions.artifacts(id).then((v) => m.artifacts.set(v)).catch(() => {});
+  }, 1200);
+
+  m.reload = async () => {
+    m.status.set({ status: 'loading', error: null });
+    try {
+      const [sess] = await Promise.all([api.sessions.get(id), loadEvents()]);
+      m.session.set(sess);
+      data.sessions.upsert(sess);
+      prefs.markSeen(sess);
+      m.status.set({ status: 'ready', error: null });
+      loadAround();
+    } catch (err) {
+      if (s.alive) m.status.set({ status: 'error', error: err });
+    }
+  };
+
+  // ---------------------------------------------------------------- live
+
+  s.add(sse.on('session.event', (ev) => {
+    if (ev.session_id !== id || m.status.value.status !== 'ready') return;
+    if (tl.add(ev)) bump();
+    if (ev.kind === 'tool_result' || ev.kind === 'state') refreshAround();
+  }));
+  s.add(sse.on('session.delta', (ev) => {
+    if (ev.session_id !== id) return;
+    const d = typeof ev.data === 'string' ? safeParse(ev.data) : ev.data;
+    if (!d) return;
+    tl.delta(d);
+    m.streamed.set(m.streamed.value + 1);
+  }));
+  s.add(sse.on('session.state', (sess) => {
+    if (sess.id !== id) return;
+    const prev = m.session.value;
+    m.session.set(sess);
+    // Looking at the session counts as having seen its output.
+    if (!document.hidden) prefs.markSeen(sess);
+    if (prev && prev.state === 'running' && sess.state !== 'running') refreshAround();
+  }));
+  s.add(sse.on('reconnect', catchUp));
+  s.on(data.jobs, (all) => {
+    // The collection holds jobs of every session seen; keep ours, newest first.
+    const ours = all.filter(mine);
+    if (ours.length || m.jobs.value.length) m.jobs.set(ours);
+  });
+  s.on(data.questions, (all) => m.questions.set(all.filter(mine)));
+  s.add(sse.on('preview', (p) => { if (mine(p)) m.previews.set([p, ...m.previews.value.filter((x) => x.id !== p.id)]); }));
+  s.add(sse.on('preview.removed', (pid) => m.previews.set(m.previews.value.filter((x) => x.id !== pid))));
+  s.add(sse.on('deployment', (d) => { if (mine(d)) m.deployments.set([d, ...m.deployments.value.filter((x) => x.id !== d.id)]); }));
+  s.add(sse.on('pull_request', (p) => { if (mine(p)) m.pr.set(p); }));
+  s.listen(document, 'visibilitychange', () => { if (!document.hidden && m.session.value) prefs.markSeen(m.session.value); });
+
+  // -------------------------------------------------------------- actions
+
+  m.send = (text, now = false) => api.sessions.send(id, text, now);
+  m.unqueue = (messageID) => api.sessions.unqueue(id, messageID);
+  /**
+   * Delivers a queued message at once: the server takes it out of the queue
+   * and puts it into the running turn. Older servers only know interrupt,
+   * after which the queue is delivered anyway.
+   */
+  m.sendQueuedNow = async (q) => {
+    try {
+      await api.sessions.send(id, q.text, true);
+    } catch (err) {
+      if (!api.isMissing(err)) throw err;
+      // The queue is untouched and goes next once the turn stops.
+      await api.sessions.interrupt(id);
+      return;
+    }
+    await api.sessions.unqueue(id, q.id).catch(() => {});
+  };
+  m.interrupt = () => api.sessions.interrupt(id);
+  m.refreshAround = refreshAround;
+
+  m.dispose = () => { refreshAround.cancel(); s.dispose(); };
+  m.reload();
+  return m;
+}
+
+function safeParse(text) {
+  try { return JSON.parse(text); } catch { return null; }
+}

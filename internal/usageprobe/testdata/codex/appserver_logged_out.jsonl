@@ -1,0 +1,3 @@
+{"id":"galactus-init","result":{"userAgent":"galactus/0.177.4 (NixOS 26.11.0; x86_64) xterm-256color (galactus; 0.0.0)","codexHome":"/scratch/cfg","platformFamily":"unix","platformOs":"linux"}}
+{"method":"remoteControl/status/changed","params":{"status":"disabled","serverName":"host","installationId":"9fc88dc3-de5b-449b-9445-fdfd6ea52fc8","environmentId":null},"emittedAtMs":1797890204415}
+{"error":{"code":-32600,"message":"codex account authentication required to read rate limits"},"id":"galactus-usage"}

@@ -1,0 +1,262 @@
+# Galactus web UI: design system
+
+The UI is an **observatory console**: a night-sky surface, hairline
+instruments, small mono "telemetry" labels, one ultraviolet signal colour,
+and an orbit as the mark of activity. It is a tool for directing a fleet of
+agents and machines in a short window of attention, mostly from a phone, so
+it is dense where the user reads and generous where the user taps.
+Behind the console sits **the presence**: something vast and watchful,
+almost entirely unseen (see "The presence").
+
+Tokens live in `ui/static/css/tokens.css`, components in `css/kit.css` and
+`js/ui/kit.js`. Views compose components; they do not invent new ones.
+
+## Type
+
+| Role | Family | Use |
+|---|---|---|
+| UI | Inter Variable | everything by default |
+| Display | Space Grotesk Variable | page and card titles, figures |
+| Mono | JetBrains Mono Variable | code, paths, IDs, telemetry labels |
+
+Scale (rem, 16px root): `2xs` 11, `xs` 12, `sm` 13, `base` 15, `md` 16,
+`lg` 18, `xl` 22, `2xl` 28, `3xl` 36. Body is 15/1.55. Inputs are 16px on
+phones so iOS does not zoom. Titles are 600 with slight negative tracking.
+The **telemetry label** (`.label`: mono, 11px, caps, +0.09em) names fields
+and sections; it is the one decorative type treatment.
+
+## Space, shape, elevation
+
+- Space: a 4px grid, `--s-1` … `--s-16` (4 8 12 16 20 24 32 40 48 64).
+  Page gutter `--pad` is 16px on phones, 24px from 900px.
+- Radii: 4 / 7 / 10 / 14 / 20 / full. Controls 10, cards 14, sheets 20.
+- Elevation is mostly **borders, not shadows**: surfaces step
+  `--bg` → `--surface` → `--surface-2` → `--surface-3` with a 1px `--line`.
+  Shadows are for things that float: popovers (`--shadow-2`), sheets and
+  dialogs (`--shadow-3`).
+- Touch targets are at least 44px (`--touch`); 38px in compact density,
+  which is meant for desktop.
+
+## Colour
+
+Dark is the home theme; light is equal in function: a pale, cold variant
+(blue-grey paper, white cards) in which the presence is only a faint shadow.
+Both are defined as the same token names. Text tokens meet WCAG AA on their surfaces (`--text-3`,
+the weakest, is ≥ 4.5:1 on `--surface`).
+
+- **Accent (ultraviolet)**: interactive things and selection. `--grad`
+  (ultraviolet → corona pink) is reserved for the mark, the primary "new"
+  action, the selected tab and progress.
+- **Status colours are reserved** and never used as decoration; each always
+  comes with a word or icon:
+  `live` (blue, working), `ok` (green), `warning` (amber, limited/queued),
+  `danger` (red, failed), `attention` (pink, **needs you**).
+- **Agent colours** (Claude coral, Codex teal, Antigravity blue, Gemini lime)
+  appear only on the agent mark next to the agent's name.
+- Syntax and diff colours have their own tokens per theme.
+
+## Motion
+
+Short and purposeful: 110ms for hover/press, 190ms for state changes, 300ms
+for sheets. One easing (`--ease`). Things that are **live** move: the orbit
+spinner, the pulsing dot of a working pill, the streaming caret. Nothing
+else loops (the presence does not loop either: it is still until a timer or
+an event moves it once). Everything is switched off under `prefers-reduced-motion`.
+Live updates never move what the user is reading: lists are reconciled by
+key in place, the session timeline keeps its scroll anchor, and new output
+while scrolled up shows a "jump to latest" pill instead of scrolling.
+
+## Icons
+
+One set, drawn for this project: 24px grid, 1.7px round strokes, no fills,
+in `ui/static/icons/sprite.svg`, used as `<svg class="icon"><use href>`
+through `icon(name)`. Icons are decorative unless they are the only label,
+in which case the control has an `aria-label`. Navigation icons are the
+conventional object, drawn plainly: a house for Home, a rocket for Deploy, an
+identity card for Accounts. No brand metaphors in the navigation.
+
+**Provider marks** are a second, separate set in
+`ui/static/icons/providers.svg`, used only through `avatar()`: a glyph in the
+agent's colour on a tinted tile (17% of the agent colour over `--surface-2`,
+32% border). They are our own drawings, not vendor logos (see VENDORED.md for
+why): Claude is an open orbit around a core, Codex is code brackets around a
+point, Antigravity is a body lifting off its trails, Gemini is the sign of
+the Twins; unknown providers get a neutral rounded square. Same 24px grid and
+round caps as the icon set, with a filled dot and heavier strokes so they
+hold at small sizes. Tile/glyph sizes: 32/20 (default), 24/16 (`small`),
+20/14 and 16/12 (`size`). The mark always stands next to the product name;
+where it does not, pass `label: true` so it carries the name. Never draw or
+import a vendor's logo here without verified permission.
+
+**The app mark** (`icons/icon.svg`, the PNGs are rendered from it) is an
+orbit ring as an iris, a vertical slit for a pupil and one body on the ring,
+in the signature gradient on near-black. It must read at 16px (ring and
+slit) and inside the maskable safe zone. It is also the loading state: the
+mark holds still and one thin arc turns around it.
+
+## The presence
+
+The product is called Galactus. Something that size does not fit on a
+screen, so the interface shows almost none of it: the rule is to show about a
+fifth and let the mind complete the rest. It must make the product feel
+larger and more expensive, never themed.
+
+What is drawn (`css/presence.css`, one fixed layer under the app shell,
+markup in `index.html`, life in `js/ui/presence.js`, colours `--p-*`):
+
+- **The body** is never drawn. It is the dark that hides the haze and the
+  star dust: an ellipse far larger than the viewport and cropped by it, with
+  a little light caught along its edge (upper left on a desktop).
+- **The eyes**: two slits high in the dark, slightly unequal, about one
+  hairline bright at rest. They are meant to be discovered, not noticed.
+- **The limb**: one hairline arc low on the right, the edge of something
+  whose centre is far off screen (a shoulder, or the world it leans over).
+- In the **light theme** all of it is a cold shadow a few levels darker
+  than the paper; there are no stars.
+
+What it may do, each from one timer or event, as one transform or opacity
+change handed to the compositor (no script per frame, no layout):
+
+- **Blink**, both eyes, every 6 to 24 seconds at random, sometimes twice.
+- **Look**: the pair drifts at most 7px (4px vertically) toward the pointer,
+  easing over more than two seconds; on touch, toward the last touch and
+  then toward Home when a question is open. Level full only.
+- **Pulse**: one low swell along the edge and a brief widening of the eyes
+  when an agent starts working, a question arrives or a production
+  deployment starts; bursts within six seconds are one pulse.
+- **Narrow**: after four minutes without input or activity the lids come
+  down to 40%; any input opens them.
+- **Open** at the door: on the login and first-run screens the body is
+  centred behind the card and the eyes open over two seconds as the screen
+  appears. This is the one place it comes forward, and the only place the
+  eyes may be bright (no text sits near them).
+
+What it may not do:
+
+- Reduce legibility. Cards, sheets and inputs are opaque and unchanged. On
+  the bare backdrop nothing at rest or in a pulse is brighter (dark) or
+  darker (light) than `--text-3`, the weakest text, needs for 4.5:1:
+  linear luminance at most 0.0168 in dark and at least 0.751 in light.
+  Measure a screenshot of the bare layer after changing any `--p-*` token.
+- Look at the reader while they work: in a session or a terminal (scene
+  `work`, set per route in `app.js`) the eyes are not shown.
+- Move on its own beyond the list above, loop, follow quickly, react to
+  errors or destructive actions, show a mouth, a face, teeth, tentacles or
+  anything else that completes the picture, or use a status colour.
+- Run when it should not: timers stop while the tab is hidden; under
+  `prefers-reduced-motion` (or a slow-updating display) it is the still
+  picture; on a device that reports little memory, few cores or data saving
+  the default is off.
+
+**Levels** (Settings > Appearance > Presence, stored in this browser):
+`full` (default on a desktop), `subtle` (default below 900px: smaller and
+dimmer, no gaze, no swell) and `off` (the plain backdrop with the top-right
+glow, and the orbit rings on the login screen).
+
+**Voice.** Empty states may carry one dry, terse line in the voice of
+something that watches ("Nothing requires you.", "All of it is watched.",
+"No machine answers yet."). The line never replaces the information or the
+next step, is never cute, never first person, never a threat. Errors,
+warnings, destructive confirmations, forms and anything about security stay
+plain.
+
+## Sound
+
+Short synthesised sounds answer the user's own actions (`js/ui/sound.js`):
+soft, low, a little otherworldly; muted plucks and thuds, not bleeps. Every
+sound is made with the Web Audio API when it is played; there are no audio
+files. **Nobody has listened to these yet**: they were written from the
+recipes below by something that cannot hear, so expect to tune them. Ask for
+changes by name.
+
+Rules: sounds are for what the user does. Incoming events get one `chime` at
+most (one per 4 s, only while the tab is visible, own switch, off by default
+under `prefers-reduced-motion`). Nothing plays while the page is hidden or
+before the first gesture; a browser without audio is simply silent. The same
+sound plays at most every 50 ms and at most four at once. Settings > Sound
+has the master switch (on by default), volume, the chime switch and "Play
+sample"; the command palette has "Mute sounds".
+
+Wiring is central: one delegated click listener maps an element to a sound
+(`data-sound="name"` wins, `data-sound="none"` silences; otherwise buttons
+and links are `tap`, `.btn-danger` is `danger`, switches are `toggle-on` /
+`toggle-off`, range inputs are `slide`); `sheet()`, `menu()` and the palette
+play `open` / `close`; a toast with tone `ok` is the one place `success` is
+heard and a failed state-changing request in `core/api.js` the one place
+`error` is. Views do not call the audio code, except the composer (`send`,
+`queue`).
+
+Scale: A major pentatonic on A2 = 110 Hz (semitones 0 2 4 7 9); "step n" is
+the nth scale note above the root, so step 5 is A3 and step 10 is A4. Each
+play picks its base step at random from the listed set, never the one just
+used. Envelopes are a linear attack and an exponential decay. Path: voices,
+a low-pass per sound (Q 0.5), master gain (volume squared), a compressor.
+Gains are peak linear amplitude before the master.
+
+| Sound | When | Base steps | Voices (wave, steps above base, start, attack/decay, gain) | Noise | Low-pass | Length |
+|---|---|---|---|---|---|---|
+| `tap` | buttons, links, navigation | 5–8 (A3–E4) | triangle +0, 0 ms, 2/70 ms, 0.22 | bandpass 1800 Hz, 1/18 ms, 0.05 | 1400 Hz | 72 ms |
+| `toggle-on` | a switch turned on | 5–7 | sine +0, 0 ms, 3/80 ms, 0.20; sine +2, 55 ms, 3/80 ms, 0.20 | none | 2000 Hz | 138 ms |
+| `toggle-off` | a switch turned off | 5–7 | sine +2, 0 ms, 3/80 ms, 0.20; sine +0, 55 ms, 3/80 ms, 0.18 | none | 2000 Hz | 138 ms |
+| `open` | sheet, dialog, menu, palette opens | 3–5 (E3–A3) | sine gliding +0 to +3 over 120 ms, 15/150 ms, 0.16 | bandpass 900 Hz, 30/110 ms, 0.03 | 1600 Hz | 165 ms |
+| `close` | the same closing | 3–5 | sine gliding +3 to +0 over 110 ms, 10/140 ms, 0.14 | bandpass 700 Hz, 20/100 ms, 0.025 | 1600 Hz | 150 ms |
+| `send` | message sent | 5–6 | triangle +0, 0 ms, 2/70 ms, 0.18; triangle +3, 45 ms, 2/70 ms, 0.16; sine +5, 90 ms, 3/90 ms, 0.12 | none | 1800 Hz | 183 ms |
+| `queue` | message queued behind a running turn | 5–7 | triangle +0, 0 ms, 2/60 ms, 0.16; same note, 80 ms, 2/60 ms, 0.11 | none | 1400 Hz | 142 ms |
+| `answer` | question answered | 6–7 (B3, C#4) | sine +0 and sine +3 together, 5/160 ms, 0.14 and 0.12 | none | 2000 Hz | 165 ms |
+| `success` | an `ok` toast (deploy started, PR opened, saved) | 5–6 | sine +0, +2, +4 at 0 / 50 / 100 ms, 3/90 ms each, 0.16 / 0.16 / 0.15 | none | 2400 Hz | 193 ms |
+| `error` | a state-changing request failed | 3–4 (E3, F#3) | triangle +1, 0 ms, 6/110 ms, 0.20; triangle +0, 70 ms, 6/110 ms, 0.20 | none | 900 Hz | 186 ms |
+| `danger` | a destructive button | 0–1 (A2, B2) | sine gliding +5 to +0 (an octave down) over 60 ms, 2/180 ms, 0.32; triangle +5, 2/120 ms, 0.06 | lowpass 300 Hz, 2/60 ms, 0.08 | 700 Hz | 182 ms |
+| `slide` | a slider moves | 5 + round(value × 10): A3 to A5 | sine +0, 2/45 ms, 0.10 | none | 2400 Hz | 47 ms, at most one per 80 ms |
+| `copy` | copied to the clipboard | 10–11 (A4, B4) | triangle +0, 0 ms, 1/30 ms, 0.10; same note, 55 ms, 1/30 ms, 0.10 | bandpass 2500 Hz, 1/12 ms, 0.04 | 3000 Hz | 86 ms |
+| `signature` | the user starts a session | 0 (fixed) | sine A1 55 Hz, 0 ms, 200/650 ms, 0.18; sine A2, 0 ms, 250/600 ms, 0.22; sine E3, 80 ms, 300/500 ms, 0.10; triangle A3, 150 ms, 350/380 ms, 0.05 | lowpass 400 Hz, 300/500 ms, 0.02 | 700 Hz | 880 ms |
+| `chime` | an incoming event | 10, 12, 13 (A4, C#5, E5) | sine +0, 6/190 ms, 0.12; sine +5 (octave), 6/120 ms, 0.035 | none | 3000 Hz | 196 ms |
+
+## Layout
+
+- **Phone**: bottom navigation with Home, Agents, Projects, Fleet, More.
+  A session or terminal is immersive (no bottom bar). Modals are bottom
+  sheets; the session side panel is a slide-over. Pull to refresh on lists.
+- **Desktop (≥ 900px)**: a 76px navigation rail, then list + detail panes
+  (`.split`); the session screen adds a third pane (context panel). Sheets
+  become centred dialogs, action sheets become popovers. `Ctrl/Cmd-K` opens
+  the command palette, `?` the shortcut sheet.
+
+## Components
+
+| Pattern | Class / function | Notes |
+|---|---|---|
+| Button | `.btn` (+`-primary`, `-ghost`, `-danger`, `-sm`, `-lg`), `.icon-btn`, `button()`, `busy()` | one primary per view |
+| Pill | `.pill[data-tone]`, `statePill()` | state of a session/job/deployment |
+| Tag | `.tag`, `tag()` | facts: capabilities, versions, branches (mono) |
+| Card | `.card`, `.card-stripe[data-tone]` | a thing with actions; stripe marks urgency |
+| Stat | `.stat` | one figure with a telemetry label |
+| List | `.list.boxed` + `.row`, `reconcile()` | rows are whole-row links |
+| Sheet / dialog | `sheet()`, `confirm()` (optionally typed) | one component, two shapes |
+| Menu | `menu()` | action sheet on phone, popover on desktop |
+| Toast | `toast()` | transient result; errors stay longer |
+| Sound | `sound.play(name)`, `data-sound` | synthesised tones for the user's own actions; see "Sound" |
+| Tabs | `tabs()` | sections of one screen, lazy panels |
+| Segmented | `segmented()` | one of a few modes |
+| Choice cards | `choiceCards()` | one of a few options that each need a sentence (audience, AI traces) |
+| Chips | `.chip` | filters, attachments, queued messages |
+| Switch | `toggle()`, `setting()` | applies at once |
+| Slider | `slider()` | range plus numeric entry, same value |
+| Meter / progress | `meter()`, `progress()`, `.orbit`, `.spinner` | unknown is hatched, never 0 |
+| Skeleton | `skeleton()` | shape of what is loading |
+| Empty | `empty()` | says what belongs here and offers the next step |
+| Error | `errorBox()`, `gate()` | what failed, the server's words, retry |
+| Note | `note()` | explanation or warning inside a flow |
+| Code | `codeBlock()`, `markdown()` | language label, wrap toggle, copy |
+| Diff | `fileDiff()`, `unifiedDiff()` | unified, syntax colours, +/− counts |
+| Log | `outputBlock()`, `liveLog()` | ANSI colours, follows while at the end |
+
+Every screen has a designed loading (skeleton), empty and error state;
+`gate()` gives the three states one shape.
+
+## Accessibility
+
+Landmarks (`nav`, `main`), a skip link, visible focus (2px accent ring),
+labels on icon-only controls, `aria-live` on toasts and the session's
+activity line, real `<dialog>` modals with focus return, roving tabindex in
+tabs and segmented controls, no information by colour alone, no hover-only
+affordances.

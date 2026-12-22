@@ -1,0 +1,201 @@
+/* Fleet: the node list, one node in detail, and enrolment (views/nodes.js). */
+
+/* ------------------------------------------------------------- list pane */
+
+.fleet-scroll {
+  flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain;
+  padding: 0 calc(var(--s-4) + var(--safe-r)) calc(var(--s-12) + var(--safe-b)) calc(var(--s-4) + var(--safe-l));
+}
+
+.fleet-totals {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface);
+}
+.fleet-head { flex-wrap: nowrap; }
+.fleet-total { display: flex; flex-direction: column; min-width: 0; padding: var(--s-3) 10px var(--s-3) var(--s-3); }
+.fleet-total + .fleet-total { border-left: 1px solid var(--line); }
+.fleet-total b { font: 600 var(--fs-xl)/1.15 var(--font-display); letter-spacing: -.02em; margin-top: 6px; white-space: nowrap; }
+.fleet-total b small { margin-left: 3px; font: 500 var(--fs-xs)/1 var(--font-ui); letter-spacing: 0; color: var(--text-3); }
+
+.fleet-cards { margin-top: var(--s-4); }
+.fleet-group { margin: var(--s-5) var(--s-1) var(--s-2); }
+.node-list { display: flex; flex-direction: column; gap: var(--s-3); }
+.node-card-skel { height: 196px; border-radius: var(--r-lg); }
+
+/* -------------------------------------------------------------- node card */
+
+.node-card { display: flex; flex-direction: column; gap: var(--s-3); }
+.node-card.is-active, .node-card.is-active:hover { border-color: var(--accent-line); box-shadow: 0 0 0 1px var(--accent-line); background: color-mix(in srgb, var(--accent-soft) 60%, var(--surface)); }
+.node-card[data-state='paused'] { border-color: color-mix(in srgb, var(--warn) 40%, var(--line)); }
+/* An offline node has no present tense: only what it is and when it was last here. */
+.node-card[data-state='offline'] .node-card-live, .node-card[data-state='offline'] .node-card-use { display: none; }
+.node-card[data-state='offline'] .node-glyph, .node-card[data-state='offline'] .card-title, .node-card[data-state='offline'] .node-tags { opacity: .6; }
+
+.node-glyph {
+  display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px;
+  border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-2); color: var(--text-2);
+}
+.node-glyph-lg { width: 44px; height: 44px; border-radius: var(--r-lg); }
+.node-glyph-lg .icon { width: 24px; height: 24px; }
+
+.node-card-live { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-4); align-items: end; }
+.node-card-fig { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; min-width: 52px; }
+.node-card-fig b { font: 600 var(--fs-xl)/1 var(--font-display); letter-spacing: -.02em; }
+.node-card-use { display: flex; align-items: flex-end; gap: var(--s-4); }
+.node-card-use .meter { flex: 1; }
+.node-card-jobs { flex: none; display: flex; align-items: center; min-width: 52px; justify-content: flex-end; min-height: 22px; }
+.node-tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-width: 0; }
+.node-tags .tag { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* -------------------------------------------------------------- sparkline */
+
+/* One hue, a thin line and a wash under it: the shape is the message. */
+.fleet-spark { height: 38px; overflow: visible; }
+.fleet-spark.tall { height: 60px; }
+.spark-line { fill: none; stroke: var(--accent); stroke-width: 1.75; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.spark-area { stroke: none; }
+.spark-stop-top { stop-color: var(--accent); stop-opacity: .3; }
+.spark-stop-end { stop-color: var(--accent); stop-opacity: 0; }
+.spark-base { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.fleet-spark[data-empty='true'] .spark-base { stroke: var(--line-2); stroke-dasharray: 2 5; }
+
+/* -------------------------------------------------------- fleet overview */
+
+.fleet-capacity { display: grid; gap: var(--s-4) var(--s-8); grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); }
+.fleet-gpu-meter { flex: none; width: 168px; }
+.fleet-lead { margin-bottom: var(--s-3); }
+
+/* ------------------------------------------------------------ node detail */
+
+.node-detail { container: node-detail / inline-size; }
+.node-detail .detail-loading, .node-detail .missing-back { margin-top: calc(var(--s-5) + var(--safe-t)); }
+.node-detail > .error-box { margin-top: calc(var(--s-5) + var(--safe-t)); }
+
+.node-title { display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap; margin-top: var(--s-1); }
+.node-title .page-title { flex: 0 1 auto; }
+.node-pills { display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; }
+.node-meta { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-3) var(--s-5); margin: var(--s-4) 0 0; }
+.node-meta dd { margin: 3px 0 0; font-size: var(--fs-sm); color: var(--text); overflow-wrap: anywhere; }
+
+.load-grid { display: grid; gap: var(--s-3); grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.load-tile { display: flex; flex-direction: column; padding: var(--s-3) var(--s-4) 0; overflow: hidden; }
+.load-tile:nth-child(3) { grid-column: 1 / -1; }
+.load-tile .stat-value { margin-top: var(--s-1); }
+/* The chart bleeds to the card's edges so the tile reads as one instrument. */
+.load-tile .fleet-spark { margin: var(--s-3) calc(-1 * var(--s-4)) 0; width: auto; max-width: none; }
+
+.gpu-loads { display: grid; gap: var(--s-4); margin-top: var(--s-3); }
+.gpu-load { display: grid; gap: var(--s-3); grid-template-columns: minmax(0, 1fr); align-items: end; }
+.gpu-load-name { display: flex; align-items: center; gap: var(--s-2); min-width: 0; font-weight: 550; color: var(--text); }
+.gpu-load-name .icon { width: 18px; height: 18px; color: var(--text-3); }
+
+.detail-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 var(--s-6); align-items: start; }
+.detail-cols > .section { margin-top: var(--s-8); }
+
+@container node-detail (min-width: 600px) {
+  .node-meta { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+  .load-grid { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+  .load-tile:nth-child(3) { grid-column: auto; }
+  .gpu-load { grid-template-columns: minmax(0, .8fr) minmax(0, 1fr) minmax(0, 1fr); gap: var(--s-6); }
+}
+@container node-detail (min-width: 800px) {
+  .detail-cols { grid-template-columns: minmax(0, 1.2fr) minmax(0, .8fr); }
+}
+
+/* ----------------------------------------------------------------- limits */
+
+.node-limits { padding: 0; }
+.limit-ctl { padding: var(--s-4); border-bottom: 1px solid var(--line); transition: opacity var(--dur-2); }
+/* Paused: the grant is kept and stays editable, it just is not in force. */
+.node-limits[data-paused='true'] .limit-ctl { opacity: .62; }
+.limit-top { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-1) var(--s-3); flex-wrap: wrap; }
+.limit-top .muted { font-variant-numeric: tabular-nums; }
+/* kit.js builds .slider-row but kit.css does not lay it out yet. */
+.limit-ctl .slider-row { display: flex; align-items: center; gap: var(--s-4); margin-top: var(--s-1); }
+.limit-ctl .slider-row .slider { flex: 1; min-width: 0; height: var(--touch); }
+.limit-ctl .slider-num { display: flex; align-items: center; gap: var(--s-2); flex: none; }
+.limit-ctl .slider-num .input { width: 78px; text-align: right; padding-left: var(--s-2); padding-right: var(--s-2); }
+.limit-ctl .slider-num .faint { min-width: 36px; }
+.limit-ctl .meter { margin-top: var(--s-2); }
+
+.limit-status { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); transition: opacity var(--dur-3) var(--ease); }
+.limit-status[data-kind='idle'] { opacity: 0; }
+.limit-status[data-kind='applied'] { color: var(--ok); }
+.limit-status .icon { width: 16px; height: 16px; }
+.limit-status .spinner { width: 14px; height: 14px; }
+.node-limits ~ .note, .node-limits ~ div > .inline-error { margin-top: var(--s-3); }
+
+/* ----------------------------------------------------------- capabilities */
+
+.cap-notes { display: grid; gap: var(--s-2); margin-bottom: var(--s-3); }
+/* Columns, not a grid: the cards differ a lot in height and should pack. */
+.cap-grid { columns: 300px 3; column-gap: var(--s-3); }
+.cap-card { break-inside: avoid; margin-bottom: var(--s-3); }
+.cap-head { display: flex; align-items: center; gap: var(--s-2); margin-bottom: var(--s-3); color: var(--text-3); }
+.cap-head .icon { width: 16px; height: 16px; }
+.cap-tags { margin-top: var(--s-3); }
+.yes-no { display: inline-flex; align-items: center; gap: 6px; }
+.yes-no .icon { width: 14px; height: 14px; color: var(--text-3); }
+.node-disk + .node-disk { margin-top: var(--s-4); padding-top: var(--s-4); border-top: 1px solid var(--line); }
+.node-disk .node-tags { margin-top: var(--s-2); }
+.disk-meter .meter-top { flex-wrap: wrap; }
+.disk-meter .meter-top span { font-family: var(--font-mono); color: var(--text); overflow-wrap: anywhere; }
+.flag-more { min-height: 22px; padding: 0 var(--s-2); font-size: var(--fs-xs); }
+
+/* ------------------------------------------------------------------- jobs */
+
+.node-job { align-items: flex-start; flex-wrap: wrap; row-gap: var(--s-2); }
+.node-job .row-body { flex: 1 1 280px; }
+.node-job-argv { font-size: var(--fs-sm); color: var(--text); }
+.node-job-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px var(--s-3); margin-top: 6px; font-size: var(--fs-xs); color: var(--text-2); }
+.node-job-actions { display: flex; gap: var(--s-2); flex: none; margin-left: auto; }
+.node-jobs-hint { margin-top: var(--s-2); }
+.node-job-cmd { margin-bottom: var(--s-3); overflow-wrap: anywhere; }
+
+/* ----------------------------------------------------------------- screen */
+
+.node-shot { padding: 0; overflow: hidden; }
+.shot-frame { display: grid; min-height: 190px; background: var(--code-bg); }
+.shot-frame > * { align-self: center; }
+.shot-empty { display: flex; flex-direction: column; align-items: center; gap: var(--s-3); padding: var(--s-8) var(--s-5); text-align: center; color: var(--text-3); }
+.shot-empty > .icon { width: 28px; height: 28px; }
+.shot-empty .orbit { width: 24px; height: 24px; color: var(--accent); }
+.shot-empty p { max-width: 36ch; }
+.shot-open { display: block; width: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; }
+.shot-img { width: 100%; height: auto; transition: opacity var(--dur-2); }
+.shot-frame[data-busy='true'] .shot-img { opacity: .55; }
+.shot-frame .error-box { margin: var(--s-4); }
+.shot-bar { display: flex; align-items: center; gap: var(--s-1); padding: var(--s-1) var(--s-2) var(--s-1) var(--s-4); border-top: 1px solid var(--line); }
+.node-shot .setting { border-top: 1px solid var(--line); }
+.node-shot .note { margin: 0 var(--s-4) var(--s-3); }
+.node-shot .empty { padding: var(--s-8) var(--s-5); }
+.shot-full { width: 100%; height: auto; border: 1px solid var(--line); border-radius: var(--r-md); }
+
+.node-remove { display: flex; align-items: center; gap: var(--s-3) var(--s-4); flex-wrap: wrap; }
+.node-remove .grow { flex: 1 1 240px; }
+
+/* -------------------------------------------------------------- enrolment */
+
+.enrol-steps { display: grid; gap: var(--s-4); margin-bottom: var(--s-5); }
+.enrol-steps li { display: flex; align-items: flex-start; gap: var(--s-3); }
+.enrol-num {
+  display: inline-grid; place-items: center; flex: none; width: 26px; height: 26px; margin-top: 1px;
+  border: 1px solid var(--line-2); border-radius: 50%; color: var(--text-2); font: 500 var(--fs-xs)/1 var(--font-mono);
+}
+.enrol-stage { display: grid; gap: var(--s-4); grid-template-columns: minmax(0, 1fr); }
+.enrol-stage > .btn-ghost { justify-self: start; }
+.enrol-wait {
+  display: flex; align-items: center; gap: var(--s-3); padding: var(--s-3) var(--s-4);
+  border: 1px solid var(--accent-line); border-radius: var(--r-md); background: var(--accent-soft); font-weight: 550;
+}
+.enrol-wait .orbit { color: var(--accent); }
+.enrol-stage .empty { padding: var(--s-2) 0 var(--s-4); }
+.enrol-stage .empty-art .icon { color: var(--ok); }
+
+/* Small buttons are a desktop size; under a thumb they get the full target. */
+@media (max-width: 899px) {
+  .node-detail .btn-sm, .enrol-stage .btn-sm { min-height: var(--touch); }
+  .flag-more { padding: 0 var(--s-3); }
+}
+.cap-card .kv { margin: 0; }
+.node-job-meta a { max-width: 100%; }

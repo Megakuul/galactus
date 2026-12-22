@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "targets": {
+    "test": {
+      "state": {
+        "databases": [
+          {
+            "name": "notes",
+            "dump": "test -f /var/lib/go-service/notes.sqlite && runuser -u go-service -- sqlite3 -bail /var/lib/go-service/notes.sqlite .dump",
+            "restore": "runuser -u go-service -- sh -c 'cd /var/lib/go-service && rm -f notes.sqlite notes.sqlite-wal notes.sqlite-shm && exec sqlite3 -bail notes.sqlite'"
+          }
+        ],
+        "services": ["go-service"]
+      },
+      "backup": {
+        "retention": { "keep_last": 3, "keep_daily": 3 }
+      },
+      "health_check": {
+        "command": "curl -fsS --max-time 5 http://127.0.0.1:8080/health",
+        "timeout_seconds": 10,
+        "retries": 10,
+        "interval_seconds": 3
+      }
+    },
+    "prod": {
+      "state": {
+        "databases": [
+          {
+            "name": "notes",
+            "dump": "test -f /var/lib/go-service/notes.sqlite && runuser -u go-service -- sqlite3 -bail /var/lib/go-service/notes.sqlite .dump",
+            "restore": "runuser -u go-service -- sh -c 'cd /var/lib/go-service && rm -f notes.sqlite notes.sqlite-wal notes.sqlite-shm && exec sqlite3 -bail notes.sqlite'"
+          }
+        ],
+        "services": ["go-service"]
+      },
+      "health_check": {
+        "command": "curl -fsS --max-time 5 http://127.0.0.1:8080/health",
+        "timeout_seconds": 10,
+        "retries": 10,
+        "interval_seconds": 3
+      },
+      "confirm_timeout_seconds": 300
+    }
+  }
+}

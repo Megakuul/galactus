@@ -1,0 +1,353 @@
+// Package proto is the wire contract between galactusd (control plane) and
+// galactus-node (helper). It has no dependencies inside this module.
+//
+// Transport: the node opens one WebSocket to
+//
+//	wss://<control-plane>/node/v1/connect
+//
+// authenticated with a client certificate (mutual TLS). Each WebSocket text
+// frame is one JSON-encoded Envelope. Enrolment and workspace download are
+// plain HTTPS requests, see the constants below.
+package proto
+
+import (
+	"encoding/json"
+	"time"
+)
+
+// Version of the wire protocol. Bump on incompatible changes.
+const Version = 1
+
+// HTTP paths served by the control plane for nodes.
+const (
+	// POST, body EnrolRequest, response EnrolResponse. No client cert needed;
+	// authenticated by the one-time token.
+	PathEnrol = "/node/v1/enrol"
+	// GET, WebSocket upgrade, client cert required.
+	PathConnect = "/node/v1/connect"
+	// GET /node/v1/workspaces/{workspaceID}/manifest?job={jobID} -> Manifest
+	// (JSON). The job parameter is required: two jobs of one session may be
+	// open on a node at once.
+	// GET /node/v1/workspaces/{workspaceID}/blob/{sha256} -> raw file bytes.
+	// Client cert required.
+	PathWorkspaces = "/node/v1/workspaces/"
+)
+
+// EnrolRequest is sent once by a new node. CSR is a PEM PKCS#10 request for
+// the node's client certificate.
+type EnrolRequest struct {
+	// Token is "<secret>.<fp>" where fp is the unpadded base64url SHA-256 of
+	// the control plane CA certificate (DER). The helper must verify that the
+	// server's certificate chains to a CA with that fingerprint BEFORE sending
+	// the request, and sends the whole token. Errors come back as a plain
+	// text body with status 400, 401, 409 or 429.
+	Token string `json:"token"`
+	Name  string `json:"name"`
+	CSR   string `json:"csr"`
+}
+
+// EnrolResponse carries the signed client certificate and the CA to pin.
+type EnrolResponse struct {
+	NodeID string `json:"node_id"`
+	Cert   string `json:"cert"` // PEM
+	CA     string `json:"ca"`   // PEM
+}
+
+// Envelope wraps every WebSocket message.
+type Envelope struct {
+	Type    MsgType         `json:"type"`
+	ID      string          `json:"id,omitempty"` // job ID or tunnel ID where relevant
+	Payload json.RawMessage `json:"payload,omitempty"`
+}
+
+type MsgType string
+
+const (
+	// node -> control plane
+	MsgHello        MsgType = "hello"        // Hello, first message
+	MsgLoad         MsgType = "load"         // Load, every few seconds
+	MsgCapabilities MsgType = "capabilities" // Capabilities, when they change while connected
+	MsgJobOutput    MsgType = "job.output"   // JobOutput
+	MsgJobExit      MsgType = "job.exit"     // JobExit
+	MsgJobState     MsgType = "job.state"    // JobStateUpdate (syncing, preparing env, running)
+
+	// control plane -> node
+	MsgWelcome   MsgType = "welcome"    // Welcome, reply to hello
+	MsgLimits    MsgType = "limits"     // Limits, applied live to running jobs
+	MsgJobStart  MsgType = "job.start"  // JobSpec
+	MsgJobStdin  MsgType = "job.stdin"  // JobInput
+	MsgJobCancel MsgType = "job.cancel" // empty payload, ID = job ID
+	MsgJobResize MsgType = "job.resize" // JobResize, TTY jobs only
+
+	// both directions: TCP tunnels for preview URLs. ID = tunnel ID.
+	MsgTunnelOpen  MsgType = "tunnel.open"  // TunnelOpen (control plane -> node)
+	MsgTunnelData  MsgType = "tunnel.data"  // TunnelData
+	MsgTunnelClose MsgType = "tunnel.close" // TunnelClose
+	// MsgTunnelOpened (node -> control plane, empty payload) confirms that the
+	// port accepted the connection; a refused connection is answered with
+	// MsgTunnelClose carrying the error instead.
+	MsgTunnelOpened MsgType = "tunnel.opened"
+	// MsgTunnelWindow (both directions) grants the peer more bytes to send on
+	// this tunnel. Each direction starts with TunnelInitialWindow; a sender
+	// that has used its window waits. The receiver grants what it consumed.
+	MsgTunnelWindow MsgType = "tunnel.window" // TunnelWindow
+
+	// control plane -> node, node replies with MsgScreenshotResult
+	// Envelope.ID is a request ID that the result echoes.
+	MsgScreenshot       MsgType = "screenshot"        // empty
+	MsgScreenshotResult MsgType = "screenshot.result" // Screenshot
+)
+
+type Hello struct {
+	Protocol  int    `json:"protocol"`
+	HelperVer string `json:"helper_version"`
+	// Jobs lists the IDs of jobs still running on the helper from before a
+	// reconnect. The control plane re-attaches those it still tracks (output
+	// continues, deduplicated by JobOutput.Seq) and sends job.cancel for the
+	// rest. The helper keeps non-detached jobs alive for its disconnect
+	// grace period, buffering their output.
+	Jobs         []string     `json:"jobs,omitempty"`
+	Capabilities Capabilities `json:"capabilities"`
+}
+
+type Welcome struct {
+	NodeID string `json:"node_id"`
+	Limits Limits `json:"limits"`
+}
+
+// Capabilities is the exact report of what a machine can do (requirement R7.2).
+// Fields that cannot be determined are left at their zero value.
+type Capabilities struct {
+	Hostname  string `json:"hostname"`
+	OS        string `json:"os"`         // linux, darwin, windows
+	OSVersion string `json:"os_version"` // e.g. "NixOS 26.11", "macOS 15.2", "Windows 11 24H2"
+	Kernel    string `json:"kernel"`
+	Arch      string `json:"arch"` // GOARCH naming: amd64, arm64
+
+	CPU         CPU    `json:"cpu"`
+	MemoryBytes uint64 `json:"memory_bytes"`
+	SwapBytes   uint64 `json:"swap_bytes"`
+	Disks       []Disk `json:"disks"` // at least the disk holding the work directory
+	GPUs        []GPU  `json:"gpus"`
+
+	// Isolation the runner uses on this node: "container" (Linux, rootless)
+	// or "none" (macOS, Windows, or Linux without a container runtime).
+	Isolation string `json:"isolation"`
+	// HardLimits is true when core and memory limits are enforced by the
+	// kernel (cgroups, job objects) rather than best effort.
+	HardLimits bool `json:"hard_limits"`
+
+	KVM         bool   `json:"kvm"`          // /dev/kvm usable
+	ContainerRT string `json:"container_rt"` // e.g. "podman 5.4.0", empty if none
+	CgroupV2    bool   `json:"cgroup_v2"`
+	Nix         string `json:"nix"` // nix version, empty if not installed
+
+	HasBattery bool `json:"has_battery"`
+	// Display servers reachable for GUI tests: "wayland", "x11", "quartz",
+	// "win32". Empty on headless machines.
+	Displays []string `json:"displays"`
+	// IsVM is true when the helper itself runs inside a virtual machine
+	// (e.g. the Windows VM split off a Linux node, requirement R7.6).
+	IsVM bool `json:"is_vm"`
+
+	// Tools found on PATH that matter for scheduling, name -> version.
+	Tools map[string]string `json:"tools,omitempty"`
+	// Notes are human-readable remarks about this report, e.g. why limits
+	// are soft or why an installed container runtime cannot be used.
+	Notes []string `json:"notes,omitempty"`
+	// Screenshots says whether the owner of this machine allows captures of
+	// its real display session: "off" (default; the helper refuses) or "on"
+	// (set locally on the node with `galactus-node run --allow-screenshots`).
+	// Virtual displays created for a job are not covered by this switch.
+	Screenshots string `json:"screenshots"`
+}
+
+type CPU struct {
+	Model   string   `json:"model"`
+	Vendor  string   `json:"vendor"`
+	Sockets int      `json:"sockets"`
+	Cores   int      `json:"cores"`   // physical
+	Threads int      `json:"threads"` // logical
+	MaxMHz  float64  `json:"max_mhz"`
+	Flags   []string `json:"flags"` // instruction set flags, e.g. avx2, avx512f, neon
+}
+
+type Disk struct {
+	Mount      string `json:"mount"`
+	FS         string `json:"fs"`
+	TotalBytes uint64 `json:"total_bytes"`
+	FreeBytes  uint64 `json:"free_bytes"`
+	Rotational bool   `json:"rotational"`
+}
+
+type GPU struct {
+	Vendor     string `json:"vendor"` // nvidia, amd, intel, apple, other
+	Model      string `json:"model"`
+	VRAMBytes  uint64 `json:"vram_bytes"`
+	Driver     string `json:"driver"` // e.g. "nvidia 565.77", "amdgpu", "i915"
+	Integrated bool   `json:"integrated"`
+	// APIs available on this GPU with version, keys: vulkan, opengl, cuda,
+	// opencl, metal, directx.
+	APIs map[string]string `json:"apis,omitempty"`
+	// RenderNode is the DRM render node on Linux, e.g. /dev/dri/renderD128.
+	RenderNode string `json:"render_node,omitempty"`
+}
+
+// Limits is what the user grants the agent on a node (requirement R7.3).
+// Zero means "no limit set": the node then uses its own default, which is
+// half the threads and half the memory.
+type Limits struct {
+	Cores       float64 `json:"cores"` // may be fractional
+	MemoryBytes uint64  `json:"memory_bytes"`
+	// Paused stops new jobs from starting and freezes running ones.
+	Paused bool `json:"paused"`
+}
+
+// Load is the live state of a node.
+type Load struct {
+	Time            time.Time `json:"time"`
+	CPUPercent      float64   `json:"cpu_percent"` // whole machine, 0-100
+	MemoryUsedBytes uint64    `json:"memory_used_bytes"`
+	// What galactus jobs use right now, out of Limits.
+	JobCores       float64   `json:"job_cores"`
+	JobMemoryBytes uint64    `json:"job_memory_bytes"`
+	RunningJobs    int       `json:"running_jobs"`
+	OnBattery      bool      `json:"on_battery"`
+	GPUs           []GPULoad `json:"gpus,omitempty"` // same order as Capabilities.GPUs
+}
+
+type GPULoad struct {
+	UtilPercent   float64 `json:"util_percent"`
+	VRAMUsedBytes uint64  `json:"vram_used_bytes"`
+}
+
+// JobSpec tells a node to run one command.
+type JobSpec struct {
+	JobID string `json:"job_id"`
+	// WorkspaceID names the working tree to sync before running. The node
+	// keeps one directory per workspace so build caches survive between jobs.
+	WorkspaceID string `json:"workspace_id"`
+	// Argv is the command. It is executed without a shell.
+	Argv []string `json:"argv"`
+	// Dir is relative to the workspace root.
+	Dir string            `json:"dir,omitempty"`
+	Env map[string]string `json:"env,omitempty"`
+	// Toolchain selects how the toolchain is provided.
+	Toolchain Toolchain `json:"toolchain"`
+	// Per-job share of the node limits. Zero means "whatever is free".
+	Cores       float64 `json:"cores,omitempty"`
+	MemoryBytes uint64  `json:"memory_bytes,omitempty"`
+	GPU         bool    `json:"gpu,omitempty"`     // pass the GPU into the sandbox
+	Display     bool    `json:"display,omitempty"` // give access to the display server
+	TimeoutSec  int     `json:"timeout_sec,omitempty"`
+	TTY         bool    `json:"tty,omitempty"`
+	TTYCols     int     `json:"tty_cols,omitempty"` // 0 = 120
+	TTYRows     int     `json:"tty_rows,omitempty"` // 0 = 40
+	// Detach keeps the job running after the requesting command returns
+	// (dev servers for previews).
+	Detach bool `json:"detach,omitempty"`
+}
+
+type Toolchain string
+
+const (
+	// ToolchainAuto: use the flake's default devShell if the workspace has a
+	// flake.nix and nix is installed, otherwise run on the bare environment.
+	ToolchainAuto Toolchain = ""
+	ToolchainNix  Toolchain = "nix"  // require `nix develop`
+	ToolchainNone Toolchain = "none" // never wrap
+)
+
+type JobPhase string
+
+const (
+	PhaseSyncing   JobPhase = "syncing"
+	PhasePreparing JobPhase = "preparing" // building the nix environment
+	PhaseRunning   JobPhase = "running"
+	// PhaseQueued: accepted by the node but held, e.g. while it is paused.
+	PhaseQueued JobPhase = "queued"
+)
+
+type JobStateUpdate struct {
+	Phase  JobPhase `json:"phase"`
+	Detail string   `json:"detail,omitempty"`
+	// Notice marks a message about the job (e.g. its memory limit was
+	// lowered) that does not change the phase.
+	Notice bool `json:"notice,omitempty"`
+}
+
+type JobOutput struct {
+	Stream string `json:"stream"` // "stdout" or "stderr"
+	// Seq counts the output chunks of a job from 1, across both streams. A
+	// chunk resent after a reconnect keeps its Seq; receivers drop chunks
+	// whose Seq is not greater than the last one seen.
+	Seq  uint64 `json:"seq"`
+	Data []byte `json:"data"` // base64 in JSON
+}
+
+type JobInput struct {
+	Data []byte `json:"data"`
+	EOF  bool   `json:"eof,omitempty"`
+}
+
+type JobExit struct {
+	ExitCode int    `json:"exit_code"`
+	Error    string `json:"error,omitempty"` // set when the job could not run at all
+	// Peak usage, for the scheduler and the UI.
+	PeakMemoryBytes uint64  `json:"peak_memory_bytes,omitempty"`
+	CPUSeconds      float64 `json:"cpu_seconds,omitempty"`
+	WallSeconds     float64 `json:"wall_seconds,omitempty"`
+	// Reason says why the job ended when it was not its own exit: timeout,
+	// cancelled, oom, shutdown, start_failed, node_lost. Empty otherwise.
+	Reason string `json:"reason,omitempty"`
+}
+
+// Manifest lists every file of a workspace. Paths are slash-separated and
+// relative. The node downloads blobs it does not have and deletes files that
+// are tracked by a previous manifest but missing from this one; files the
+// node created itself (build outputs, caches) are left alone.
+type Manifest struct {
+	WorkspaceID string          `json:"workspace_id"`
+	Files       []ManifestEntry `json:"files"`
+}
+
+type ManifestEntry struct {
+	Path   string `json:"path"`
+	Mode   uint32 `json:"mode"` // unix permission bits; 0120000 set for symlinks
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`         // hex; empty for symlinks
+	Link   string `json:"link,omitempty"` // symlink target
+}
+
+type TunnelOpen struct {
+	// JobID scopes the tunnel to a job's network namespace when the job runs
+	// in a container; empty means the node's localhost.
+	JobID string `json:"job_id,omitempty"`
+	Port  int    `json:"port"`
+}
+
+type TunnelData struct {
+	Data []byte `json:"data"`
+}
+
+type TunnelClose struct {
+	Error string `json:"error,omitempty"`
+}
+
+type Screenshot struct {
+	PNG   []byte `json:"png,omitempty"`
+	Error string `json:"error,omitempty"`
+}
+
+type JobResize struct {
+	Cols int `json:"cols"`
+	Rows int `json:"rows"`
+}
+
+// TunnelInitialWindow is the number of bytes each side may send on a new
+// tunnel before the first MsgTunnelWindow.
+const TunnelInitialWindow = 1 << 20
+
+type TunnelWindow struct {
+	Bytes int `json:"bytes"`
+}

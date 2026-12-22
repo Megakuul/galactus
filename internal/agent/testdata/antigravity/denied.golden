@@ -1,0 +1,9 @@
+REF         fec92b35-7c55-4c69-aa13-4cb19d379092
+DELTA       {"Text":"I will run a tool. ","Thinking":false,"Tool":null,"Parent":""}
+assistant   {"text":"I will run a tool. "}
+tool_use    {"id":"step-2","name":"run_command","input":{"CommandLine":"echo mock_tool_ran \u003e mock_tool.txt \u0026\u0026 cat mock_tool.txt"}}
+tool_result {"id":"step-2","output":{"type":"TOOL_ERROR","message":"permission check failed for command \"echo mock_tool_ran \u003e mock_tool.txt \u0026\u0026 cat mock_tool.txt\": user denied permission to run command:\necho mock_tool_ran \u003e mock_tool.txt \u0026\u0026 cat mock_tool.txt\nDo not attempt to circumvent this denial by rephrasing the command, using alternative tools/scripts (e.g. python, sh, curl), or accessing the same target resource. Proceed without performing this action."},"is_error":true}
+usage       {"input_tokens":100,"output_tokens":10,"thinking_tokens":3,"cache_read_tokens":0,"total_tokens":110}
+error       {"message":"antigravity denied actions it could not ask about: Bash","warning":true}
+TURN-END    {"Failed":false,"Interrupted":false,"Message":"","Limit":null,"Spontaneous":false,"NoRetry":false}
+-- process exits 0 --

@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Run a command with tools the dev shell does not provide, taken from the
+# nixpkgs this flake locks (so everyone gets the same version):
+#
+#   tools/nixtool golangci-lint jq -- tools/lint.sh
+#   tools/nixtool nodejs -- node --test ...
+#
+# Packages whose program is already on PATH are not fetched again, so adding
+# them to the devShell later makes this a no-op wrapper.
+set -euo pipefail
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+
+pkgs=()
+while [ $# -gt 0 ] && [ "$1" != "--" ]; do
+	pkgs+=("$1")
+	shift
+done
+if [ $# -eq 0 ] || [ $# -eq 1 ]; then
+	echo "usage: tools/nixtool PACKAGE... -- COMMAND [ARGS...]" >&2
+	exit 2
+fi
+shift
+
+# Program name of a nixpkgs attribute when it differs from the attribute.
+program() {
+	case $1 in
+	nodejs*) echo node ;;
+	*) echo "$1" ;;
+	esac
+}
+
+missing=()
+for p in "${pkgs[@]}"; do
+	command -v "$(program "$p")" >/dev/null 2>&1 || missing+=("nixpkgs#$p")
+done
+if [ "${#missing[@]}" -eq 0 ]; then
+	exec "$@"
+fi
+exec nix shell --quiet --inputs-from "$root" "${missing[@]}" -c "$@"

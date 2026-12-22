@@ -1,0 +1,124 @@
+// Agents: every session in a list, the selected one next to it (or instead
+// of it on a phone).
+
+import { h, mount as render, reconcile, isPhone } from '../core/dom.js';
+import * as data from '../core/data.js';
+import * as prefs from '../core/prefs.js';
+import { scope } from '../core/store.js';
+import { agentShort, STATE_LABEL, stateTone, fmtCountdown } from '../lib/format.js';
+import { avatar, timeEl, segmented, gate, skeleton, empty, button, pullToRefresh, pill, iconButton } from '../ui/kit.js';
+import { mountSession } from './session/screen.js';
+
+const ORDER = { waiting: 0, failed: 1, limited: 2, running: 3, idle: 4, closed: 5 };
+
+function rowFor(s) {
+  return h('a', { class: 'row sess-row', href: `/sessions/${s.id}` },
+    h('span', { class: 'sess-row-mark' }),
+    h('div', { class: 'row-body' }, h('div', { class: 'row-title' }), h('div', { class: 'row-sub' })),
+    h('div', { class: 'row-trail' }, h('span', { class: 'row-meta' }), h('span', { class: 'sess-row-state' })));
+}
+
+function paintRow(el, s, activeID) {
+  const unseen = s.state === 'idle' && prefs.seen.value[s.id] !== s.updated_at;
+  const sig = `${s.state}|${s.title}|${s.updated_at}|${s.project_id}|${unseen}|${s.queued_messages}|${data.projectName(s.project_id)}`;
+  el.classList.toggle('is-active', s.id === activeID);
+  if (s.id === activeID) el.setAttribute('aria-current', 'true'); else el.removeAttribute('aria-current');
+  if (el.dataset.sig === sig) return;
+  el.dataset.sig = sig;
+  el.classList.toggle('is-closed', s.state === 'closed');
+  render(el.querySelector('.sess-row-mark'), avatar(s.agent, { live: s.state === 'running' }));
+  el.querySelector('.row-title').textContent = data.sessionTitle(s);
+  const limited = s.state === 'limited' && fmtCountdown(s.limited_until) ? ` · lifts in ${fmtCountdown(s.limited_until)}` : '';
+  render(el.querySelector('.row-sub'), data.projectName(s.project_id), ' · ', agentShort(s.agent), limited, s.queued_messages ? ` · ${s.queued_messages} queued` : '');
+  render(el.querySelector('.row-meta'), timeEl(s.updated_at));
+  render(el.querySelector('.sess-row-state'), unseen ? h('span', { class: 'unread-dot', title: 'New output' }) : null,
+    s.state === 'idle' || s.state === 'closed' ? (unseen ? h('span', { class: 'xs faint' }, 'New output') : h('span', { class: 'xs faint' }, STATE_LABEL[s.state])) : pill(STATE_LABEL[s.state] || s.state, stateTone(s.state)));
+}
+
+export function mount(root, params, ctx) {
+  const s = scope();
+  let activeID = params.id || '';
+  let session = null;
+  let filter = prefs.ui.get('sessions.filter', 'active');
+  let query = '';
+
+  const listHost = h('div', { class: 'list' });
+  const scroller = h('div', { class: 'pane-scroll' }, listHost);
+  const filterEl = segmented([{ value: 'active', label: 'Active' }, { value: 'needs', label: 'Needs you' }, { value: 'all', label: 'All' }], filter, (v) => { filter = v; prefs.ui.set('sessions.filter', v); paintList(); }, { label: 'Filter sessions', block: true });
+  const search = h('input', { class: 'input', type: 'search', placeholder: 'Filter by title or project', aria: { label: 'Filter sessions' } });
+  search.addEventListener('input', () => { query = search.value.trim().toLowerCase(); paintList(); });
+  const listPane = h('aside', { class: 'split-list', aria: { label: 'Sessions' } },
+    h('div', { class: 'pane-head' }, h('h1', { class: 'pane-title grow' }, 'Agents'),
+      iconButton('plus', 'New session (C)', { onclick: () => ctx.newSession() })),
+    h('div', { class: 'pane-tools' }, filterEl, search),
+    scroller);
+  const detail = h('section', { class: 'split-detail' });
+  const split = h('div', { class: 'split', dataset: { detail: activeID ? 'open' : 'closed' } }, listPane, detail);
+  render(root, split);
+  pullToRefresh(scroller, () => data.refresh('sessions', 'projects'));
+
+  function visible() {
+    let list = data.sessions.value;
+    if (filter === 'active') list = list.filter((x) => x.state !== 'closed');
+    else if (filter === 'needs') list = list.filter((x) => x.state === 'waiting' || x.state === 'failed' || x.state === 'limited' || (x.state === 'idle' && prefs.seen.value[x.id] !== x.updated_at));
+    if (query) list = list.filter((x) => `${data.sessionTitle(x)} ${data.projectName(x.project_id)} ${x.branch || ''}`.toLowerCase().includes(query));
+    // What needs attention first, then by recency. Stable between updates so
+    // rows do not jump under the finger while the user reads.
+    return [...list].sort((a, b) => (ORDER[a.state] ?? 9) - (ORDER[b.state] ?? 9) || String(b.updated_at).localeCompare(String(a.updated_at)));
+  }
+
+  let ready = false;
+  function paintList() {
+    if (!ready) return;
+    const list = visible();
+    if (!list.length) {
+      const all = data.sessions.value.length;
+      render(listHost, all
+        ? empty('filter', 'Nothing matches', filter === 'needs' ? 'No session needs you right now.' : 'Try another filter.', null, { compact: true })
+        : empty('agents', 'No agents at work', 'Nothing runs. Start an agent on a project; it keeps working after you close this page.', button('New session', { kind: 'primary', icon: 'plus', onclick: () => ctx.newSession() })));
+      return;
+    }
+    if (listHost.querySelector('.empty')) listHost.replaceChildren();
+    reconcile(listHost, list, (x) => x.id, rowFor, (el, x) => paintRow(el, x, activeID));
+    for (const el of listHost.children) { const x = data.sessions.get(el.dataset.key); if (x) paintRow(el, x, activeID); }
+  }
+
+  gate(s, listHost, data.stateOf('sessions'), {
+    loading: () => skeleton({ rows: 7 }),
+    retry: () => data.refresh('sessions'),
+    content: () => { ready = true; paintList(); },
+  });
+  data.need('sessions', 'projects').catch(() => {});
+  s.on(data.sessions, paintList);
+  s.on(data.projects, paintList);
+  s.on(prefs.seen, paintList);
+
+  function showDetail() {
+    session?.dispose();
+    session = null;
+    split.dataset.detail = activeID ? 'open' : 'closed';
+    if (activeID) {
+      session = mountSession(detail, activeID, ctx, { back: '/sessions' });
+    } else {
+      ctx.setTitle('Agents');
+      const running = data.sessions.value.filter((x) => x.state === 'running').length;
+      render(detail, h('div', { class: 'pane-empty' }, empty('agents', running ? `${running} working. All of it is watched.` : 'Pick a session',
+        'Select a session to read its conversation, answer its questions and steer it. Press C to start a new one.',
+        button('New session', { kind: 'primary', icon: 'plus', onclick: () => ctx.newSession() }))));
+    }
+    paintList();
+  }
+  showDetail();
+
+  return {
+    update(p) {
+      const next = p.id || '';
+      if (next === activeID) return;
+      activeID = next;
+      showDetail();
+      if (!activeID && isPhone()) scroller.focus?.();
+    },
+    dispose() { session?.dispose(); s.dispose(); },
+  };
+}
+

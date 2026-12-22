@@ -1,0 +1,883 @@
+// Package session implements core.Sessions: it runs one agent CLI per
+// session inside the sandbox, speaks the CLI's headless protocol through an
+// agent.Adapter, records the event stream and keeps Session.State correct.
+//
+// Each active session has one goroutine (run.loop) that owns its turns: it
+// takes user messages off the session's queue one at a time, so a message
+// sent while the agent works waits for the turn to end. Everything a session
+// needs to continue after a restart of galactusd is in the Store: the
+// Session row (with the CLI's own conversation ID), the queue, and a small
+// meta record.
+//
+// Beyond core.Sessions the Manager has methods the API exposes directly:
+// SendNow, CancelQueued, Queued, AddFile, SetAutoResume and AutoResume.
+//
+// Read from the environment until config has fields for them:
+//
+//	GALACTUS_STALL_TIMEOUT         how long a turn may be silent before it is
+//	                               reported as stalled (Go duration, default 30m)
+//	GALACTUS_SANDBOX_EGRESS        the sessions' network: "open" (default; a
+//	                               network namespace per session whose proxy
+//	                               reaches public addresses only), "allowlist"
+//	                               (the same, and only listed hosts), "shared"
+//	                               (the host's network; development)
+//	GALACTUS_SANDBOX_EGRESS_ALLOW  further hosts for "allowlist", comma-separated
+package session
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/netip"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/megakuul/galactus/internal/agent"
+	"github.com/megakuul/galactus/internal/config"
+	"github.com/megakuul/galactus/internal/core"
+	"github.com/megakuul/galactus/internal/sandbox"
+)
+
+// Deps are the other parts of galactusd the session manager works with.
+type Deps struct {
+	Store       core.Store
+	Projects    core.Projects
+	Accounts    core.Accounts
+	Inbox       core.Inbox
+	Bus         core.Bus
+	AgentSocket core.AgentSocket
+	// Logger is optional; slog.Default() is used if nil.
+	Logger *slog.Logger
+	// AgentPolicy, when set, returns the project's settings that shape a
+	// session's CLI (*project.Service.AgentPolicy, converted by
+	// internal/app: this package does not import internal/project).
+	AgentPolicy func(ctx context.Context, projectID string) (AgentPolicy, error)
+	// Identity, when set, supplies the name and e-mail of commits in place
+	// of the configuration's git_name and git_email. It is asked whenever a
+	// process is started, so what the owner sets in the console applies to
+	// the next process without a restart; an empty value falls back to the
+	// configuration's.
+	Identity func() (name, email string)
+}
+
+// AgentPolicy is what a project decides about its sessions' CLIs.
+type AgentPolicy struct {
+	// Attribution false: the CLI's own commit and pull request attribution
+	// is switched off where the CLI has a switch.
+	Attribution bool
+	// Skills are written into the CLI's user-level skills directory of the
+	// session (agent.SkillsDir), never into the working tree.
+	Skills []SkillFile
+}
+
+// SkillFile is one file of an Agent Skill, RelPath below the skills
+// directory ("release/SKILL.md").
+type SkillFile struct {
+	RelPath string
+	Content string
+}
+
+// Optional abilities of the dependencies, used when the implementation has
+// them. They are not in core because not every implementation (or fake)
+// needs them.
+type (
+	// instructionsProvider (Projects): the composed instructions as text,
+	// for CLIs that take them from a per-session location outside the
+	// working tree. Without it, or for other CLIs, WriteInstructions is used.
+	instructionsProvider interface {
+		Instructions(ctx context.Context, projectID string, agent core.AgentKind) (string, error)
+	}
+	// forceReleaser (Projects): remove a checkout although it holds work
+	// that is not on GitHub. Used only for the explicit second Close.
+	forceReleaser interface {
+		ReleaseCheckoutForce(ctx context.Context, projectID, sessionID string) error
+	}
+	// mountProvider (Projects): host paths outside the checkout that git in
+	// the checkout needs to read (shared objects). Mounted read-only.
+	mountProvider interface {
+		CheckoutMounts(ctx context.Context, projectID, sessionID string) (readOnly []string, err error)
+	}
+	// activeCalls (AgentSocket): whether the session's agent is waiting on
+	// galactus right now (a job, a blocking question). Such a turn is silent
+	// for a reason and is not reported as stalled.
+	activeCalls interface {
+		Active(sessionID string) bool
+	}
+)
+
+// Timing and size limits. Variables so tests can shorten them; they are read
+// once in New.
+var (
+	// idleTimeout is how long a long-lived headless process is kept after
+	// its last turn. An idle Claude Code process holds a few hundred MB;
+	// stopping it costs nothing but its background shells, and the next
+	// message resumes the conversation.
+	idleTimeout = 10 * time.Minute
+	// interruptGrace is how long an interrupted turn may take to stop
+	// before its process is killed.
+	interruptGrace = 10 * time.Second
+	// exitGrace is how long a one-turn process may linger after reporting
+	// the end of its turn.
+	exitGrace = 30 * time.Second
+	// hookTimeout bounds one run of the memory check.
+	hookTimeout = 2 * time.Minute
+	// handoffTimeout bounds the old agent's memory update during a handoff.
+	handoffTimeout = 15 * time.Minute
+	// assumedLimit is used when a CLI reports a usage limit without saying
+	// when it lifts.
+	assumedLimit = time.Hour
+	// questionPoll is how often open inbox questions are re-read for
+	// sessions that are working, in case a bus message was dropped.
+	questionPoll = 30 * time.Second
+	// stallTimeout is how long a turn may produce no output at all (while
+	// its agent is not waiting on galactus) before it is reported as
+	// stalled. GALACTUS_STALL_TIMEOUT overrides it.
+	stallTimeout = 30 * time.Minute
+	// limitPoll is how often limited sessions are checked for a limit that
+	// has lifted.
+	limitPoll = 20 * time.Second
+	// deltaInterval is the least time between two streaming events of one
+	// session on the bus: at most 20 per second reach a phone on a slow link.
+	deltaInterval = 50 * time.Millisecond
+	// backgroundSettle is how long a session without a turn stays "running"
+	// after its CLI reported the last background task gone: the CLI starts
+	// its own turn about the result right after, and the state should not
+	// flicker in between.
+	backgroundSettle = 2 * time.Second
+)
+
+// The values of GALACTUS_SANDBOX_EGRESS.
+const (
+	egressOpen      = "open"
+	egressAllowlist = "allowlist"
+	egressShared    = "shared"
+)
+
+// adapterFor finds the adapter of an agent kind; a variable so tests can
+// wrap adapters.
+var adapterFor = agent.For
+
+// maxQueue bounds the user messages waiting for one session.
+const maxQueue = 64
+
+// kvNamespace holds the manager's private per-session records in the Store.
+const kvNamespace = "session"
+
+type Manager struct {
+	cfg  config.Config
+	deps Deps
+	log  *slog.Logger
+	sb   *sandbox.Runner
+
+	idleTimeout, interruptGrace, exitGrace, hookTimeout, handoffTimeout, assumedLimit time.Duration
+	stallTimeout, deltaInterval, backgroundSettle                                     time.Duration
+	// egress: sessions get a network namespace of their own behind a proxy.
+	// egressMode says what the proxy lets through (GALACTUS_SANDBOX_EGRESS).
+	egress      bool
+	egressMode  string
+	egressExtra []string
+	// egressResolve and egressDialAddr replace the proxies' resolver and
+	// outbound dialer; tests only.
+	egressResolve  func(ctx context.Context, host string) ([]netip.Addr, error)
+	egressDialAddr func(ctx context.Context, network string, addr netip.AddrPort) (net.Conn, error)
+
+	mu     sync.Mutex
+	runs   map[string]*run
+	closed bool
+
+	stop chan struct{}
+	wg   sync.WaitGroup
+}
+
+var _ core.Sessions = (*Manager)(nil)
+
+// New creates the session manager and recovers from a previous run of
+// galactusd: sessions recorded as working are marked idle, and messages that
+// were still queued are delivered.
+func New(cfg config.Config, deps Deps) (*Manager, error) {
+	if deps.Store == nil || deps.Projects == nil || deps.Accounts == nil || deps.Inbox == nil || deps.Bus == nil || deps.AgentSocket == nil {
+		return nil, errors.New("session: all of Store, Projects, Accounts, Inbox, Bus and AgentSocket are required")
+	}
+	log := deps.Logger
+	if log == nil {
+		log = slog.Default()
+	}
+	sb, err := sandbox.New(cfg.Sandbox, log)
+	if err != nil {
+		return nil, fmt.Errorf("session: %w", err)
+	}
+	m := &Manager{
+		cfg: cfg, deps: deps, log: log, sb: sb,
+		idleTimeout: idleTimeout, interruptGrace: interruptGrace, exitGrace: exitGrace,
+		hookTimeout: hookTimeout, handoffTimeout: handoffTimeout, assumedLimit: assumedLimit,
+		stallTimeout: stallTimeout, deltaInterval: deltaInterval, backgroundSettle: backgroundSettle,
+		runs: map[string]*run{},
+		stop: make(chan struct{}),
+	}
+	if v := os.Getenv("GALACTUS_STALL_TIMEOUT"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d <= 0 {
+			return nil, fmt.Errorf("session: GALACTUS_STALL_TIMEOUT=%q is not a positive duration: %w", v, core.ErrInvalid)
+		}
+		m.stallTimeout = d
+	}
+	mode := os.Getenv("GALACTUS_SANDBOX_EGRESS")
+	if mode == "" {
+		mode = egressOpen
+	}
+	switch mode {
+	case egressOpen:
+		if !sb.Enabled() {
+			// Development only, and the sandbox has said so itself.
+			log.Warn("session: the sandbox is disabled, so sessions use the host's network")
+		}
+	case egressAllowlist:
+		if !sb.Enabled() {
+			return nil, fmt.Errorf("session: GALACTUS_SANDBOX_EGRESS=allowlist needs the sandbox, which is disabled: %w", core.ErrInvalid)
+		}
+		log.Info("session: network egress of sessions is filtered by an allowlist")
+	case egressShared:
+		log.Warn("session: GALACTUS_SANDBOX_EGRESS=shared: sessions use the host's network and can reach every service on the control plane's loopback. Use it for development only.")
+	default:
+		return nil, fmt.Errorf("session: GALACTUS_SANDBOX_EGRESS=%q: want \"open\", \"allowlist\" or \"shared\": %w", mode, core.ErrInvalid)
+	}
+	m.egressMode = mode
+	m.egress = mode != egressShared && sb.Enabled()
+	for _, h := range strings.Split(os.Getenv("GALACTUS_SANDBOX_EGRESS_ALLOW"), ",") {
+		if h = strings.TrimSpace(h); h != "" {
+			m.egressExtra = append(m.egressExtra, h)
+		}
+	}
+	if l := sb.Limits(); l != "" {
+		log.Info("session: sandbox " + l)
+	}
+	if sb.Enabled() {
+		if missing := sb.MissingTools(); len(missing) > 0 {
+			log.Warn("session: tools agents expect are not on the PATH inside the sandbox; add them to galactusd's PATH or set GALACTUS_SANDBOX_PATH",
+				"missing", strings.Join(missing, " "), "path", sb.Path())
+		}
+	}
+	queued, err := m.recover(context.Background())
+	if err != nil {
+		return nil, fmt.Errorf("session: recovery: %w", err)
+	}
+	m.wg.Add(2)
+	go m.watchQuestions(questionPoll)
+	go m.watchLimits(limitPoll)
+	for _, id := range queued {
+		m.wg.Add(1)
+		go func() {
+			defer m.wg.Done()
+			if r, err := m.active(context.Background(), id); err != nil {
+				m.log.Error("session: cannot deliver messages queued before the restart", "session", id, "err", err)
+			} else {
+				r.kick()
+			}
+		}()
+	}
+	return m, nil
+}
+
+// recover repairs session states left by a galactusd that did not shut down
+// cleanly, and returns the sessions with undelivered messages.
+func (m *Manager) recover(ctx context.Context) ([]string, error) {
+	sessions, err := m.deps.Store.ListSessions(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	var queued []string
+	for _, s := range sessions {
+		if s.State == core.SessionClosed {
+			continue
+		}
+		if s.State == core.SessionRunning || s.State == core.SessionWaiting {
+			s.State = core.SessionIdle
+			s.UpdatedAt = time.Now()
+			if err := m.deps.Store.PutSession(ctx, s); err != nil {
+				return nil, err
+			}
+			m.record(ctx, s.ID, core.EventState, stateData{State: core.SessionIdle,
+				Detail: "galactusd was restarted while the agent was working. The turn was cut off; the conversation is kept and continues with the next message."})
+			m.deps.Bus.Publish(core.TopicSessionState, s)
+		}
+		if q := m.loadQueue(ctx, s.ID); len(q) > 0 {
+			queued = append(queued, s.ID)
+		}
+	}
+	return queued, nil
+}
+
+// Shutdown stops every agent process and waits for the session goroutines.
+// Sessions that were working are left idle, resumable like after a restart.
+func (m *Manager) Shutdown(ctx context.Context) error {
+	m.mu.Lock()
+	if m.closed {
+		m.mu.Unlock()
+		return nil
+	}
+	m.closed = true
+	close(m.stop)
+	runs := make([]*run, 0, len(m.runs))
+	for _, r := range m.runs {
+		runs = append(runs, r)
+	}
+	m.mu.Unlock()
+
+	done := make(chan struct{})
+	go func() {
+		var wg sync.WaitGroup
+		for _, r := range runs {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-r.ready
+				if r.err == nil {
+					r.shutdown("galactusd is shutting down. The conversation is kept and continues with the next message.")
+				}
+			}()
+		}
+		wg.Wait()
+		m.wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		// Whatever is still alive dies with galactusd: the processes are
+		// started with a parent-death signal.
+		return ctx.Err()
+	}
+}
+
+// ------------------------------------------------------------ core.Sessions
+
+func (m *Manager) Get(ctx context.Context, id string) (core.Session, error) {
+	if r := m.lookup(id); r != nil {
+		return r.session(), nil
+	}
+	return m.deps.Store.GetSession(ctx, id)
+}
+
+func (m *Manager) List(ctx context.Context, projectID string) ([]core.Session, error) {
+	return m.deps.Store.ListSessions(ctx, projectID)
+}
+
+func (m *Manager) Events(ctx context.Context, sessionID string, after int64, limit int) ([]core.Event, error) {
+	return m.deps.Store.ListEvents(ctx, sessionID, after, limit)
+}
+
+func (m *Manager) Start(ctx context.Context, in core.StartSession) (core.Session, error) {
+	return m.start(ctx, in, nil, false)
+}
+
+// start creates a session. from is the session it takes over from in a
+// handoff, sharing its working tree; with delegate it is the session the new
+// one does a task for (StartDelegate).
+func (m *Manager) start(ctx context.Context, in core.StartSession, from *run, delegate bool) (core.Session, error) {
+	if m.isClosed() {
+		return core.Session{}, errors.New("session: galactusd is shutting down")
+	}
+	project, err := m.deps.Projects.Get(ctx, in.ProjectID)
+	if err != nil {
+		return core.Session{}, fmt.Errorf("project %q: %w", in.ProjectID, err)
+	}
+	kind := in.Agent
+	prefer := in.AccountID
+	if prefer == "" {
+		prefer = project.AccountID
+	}
+	if kind == "" && in.AccountID != "" {
+		// An explicitly chosen account decides the provider.
+		acc, err := m.deps.Accounts.Get(ctx, in.AccountID)
+		if err != nil {
+			return core.Session{}, fmt.Errorf("account %q: %w", in.AccountID, err)
+		}
+		kind = acc.Provider
+	}
+	if kind == "" {
+		kind = project.DefaultAgent
+	}
+	if kind == "" {
+		kind = core.AgentClaude
+	}
+	adapter, err := adapterFor(kind)
+	if err != nil {
+		return core.Session{}, fmt.Errorf("%w: %w", core.ErrInvalid, err)
+	}
+	var account core.Account
+	if from != nil && !delegate {
+		// A handoff target is the user's explicit choice; the pool must not
+		// substitute another account.
+		account, err = m.deps.Accounts.Get(ctx, in.AccountID)
+	} else {
+		account, err = m.deps.Accounts.Pick(ctx, kind, prefer)
+	}
+	if err != nil {
+		var none *core.NoAccountError
+		if errors.As(err, &none) {
+			// Unchanged: the caller shows when an account frees up.
+			return core.Session{}, err
+		}
+		return core.Session{}, fmt.Errorf("no %s account for the session: %w", kind, err)
+	}
+	if account.Provider != kind {
+		return core.Session{}, fmt.Errorf("%w: account %q is a %s account, the session needs %s", core.ErrInvalid, account.ID, account.Provider, kind)
+	}
+
+	now := time.Now()
+	s := core.Session{
+		ID:        core.NewID(),
+		ProjectID: project.ID,
+		AccountID: account.ID,
+		Agent:     kind,
+		Title:     in.Title,
+		State:     core.SessionIdle,
+		AgentRef:  adapter.NewRef(),
+		CreatedAt: now,
+		UpdatedAt: now,
+		Model:     strings.TrimSpace(in.Model),
+		Effort:    strings.TrimSpace(in.Effort),
+	}
+	if s.Title == "" {
+		s.Title = titleFrom(in.Prompt)
+	}
+	var meta sessionMeta
+	if from != nil {
+		if delegate {
+			// A delegate is no successor: HandoffFrom stays empty.
+			meta.DelegateOf = from.id
+		} else {
+			s.HandoffFrom = from.id
+		}
+		from.mu.Lock()
+		// The successor works in the same tree, registered under the ID of
+		// the session it was first checked out for.
+		s.CheckoutID = from.s.Checkout()
+		meta.GitDir, meta.AutoResume = from.meta.GitDir, from.meta.AutoResume
+		from.mu.Unlock()
+	}
+	dir, branch, err := m.deps.Projects.Checkout(ctx, project.ID, s.Checkout())
+	if err != nil {
+		return core.Session{}, fmt.Errorf("checkout: %w", err)
+	}
+	s.Branch = branch
+	if from == nil {
+		// Recorded now, while the working tree is as Projects made it: an
+		// agent could later point .git somewhere else, and this path is
+		// mounted writable into the sandbox.
+		meta.GitDir = gitCommonDir(dir)
+	}
+	if err := m.saveMeta(ctx, s.ID, meta); err != nil {
+		return core.Session{}, err
+	}
+	// After Accounts.Pick: the pool settles its reservation for the account
+	// when the session appears in the store.
+	if err := m.deps.Store.PutSession(ctx, s); err != nil {
+		return core.Session{}, err
+	}
+	m.deps.Bus.Publish(core.TopicSessionState, s)
+	if meta.DelegateOf != "" {
+		m.record(ctx, s.ID, core.EventState, stateData{State: core.SessionIdle, Detail: "delegate of session " + meta.DelegateOf + ": one isolated task in that session's working tree"})
+	}
+
+	r, err := m.active(ctx, s.ID)
+	if err != nil {
+		// The session exists but cannot run; leave a trace of why.
+		s.State = core.SessionFailed
+		s.UpdatedAt = time.Now()
+		_ = m.deps.Store.PutSession(ctx, s)
+		m.record(ctx, s.ID, core.EventState, stateData{State: core.SessionFailed, Detail: err.Error()})
+		m.deps.Bus.Publish(core.TopicSessionState, s)
+		return s, err
+	}
+	if strings.TrimSpace(in.Prompt) != "" {
+		if _, err := r.enqueue(message{Text: in.Prompt}, false); err != nil {
+			return r.session(), err
+		}
+	}
+	return r.session(), nil
+}
+
+func titleFrom(prompt string) string {
+	t := strings.Join(strings.Fields(prompt), " ")
+	if t == "" {
+		return "New session"
+	}
+	if r := []rune(t); len(r) > 60 {
+		return string(r[:60]) + "…"
+	}
+	return t
+}
+
+func (m *Manager) Send(ctx context.Context, sessionID, text string) error {
+	if strings.TrimSpace(text) == "" {
+		return fmt.Errorf("%w: empty message", core.ErrInvalid)
+	}
+	r, err := m.active(ctx, sessionID)
+	if err != nil {
+		return err
+	}
+	_, err = r.enqueue(message{Text: text}, false)
+	return err
+}
+
+func (m *Manager) Interrupt(ctx context.Context, sessionID string) error {
+	r := m.lookup(sessionID)
+	if r == nil {
+		// Not active in this process: nothing is running. Still report
+		// unknown sessions.
+		_, err := m.deps.Store.GetSession(ctx, sessionID)
+		return err
+	}
+	return r.interrupt(ctx, false)
+}
+
+// Close ends the session: its processes stop, queued messages are dropped,
+// and the working tree is released if no other session (a handoff successor)
+// uses it. Projects refuses to release a tree with uncommitted changes or
+// commits that are not on GitHub; the tree is then kept and the closing
+// event says why. Closing a session that is already closed is the explicit
+// request to discard such a kept tree.
+func (m *Manager) Close(ctx context.Context, sessionID string) error {
+	return m.close(ctx, sessionID, "session closed", true)
+}
+
+// close ends a session. release is false when a successor takes over the
+// working tree (handoff).
+func (m *Manager) close(ctx context.Context, sessionID, detail string, release bool) error {
+	if r := m.lookup(sessionID); r != nil {
+		<-r.ready
+		if r.err == nil {
+			r.shutdown("")
+		}
+	}
+	s, err := m.deps.Store.GetSession(ctx, sessionID)
+	if err != nil {
+		return err
+	}
+	if s.State == core.SessionClosed {
+		if !release {
+			return nil
+		}
+		return m.discardCheckout(ctx, s)
+	}
+	s.State = core.SessionClosed
+	s.UpdatedAt = time.Now()
+	s.QueuedMessages = 0
+	s.LimitedUntil = time.Time{}
+	if err := m.deps.Store.PutSession(ctx, s); err != nil {
+		return err
+	}
+	_ = m.deps.Store.KVDelete(ctx, kvNamespace, "queue/"+sessionID)
+	extra := map[string]any{}
+	if release {
+		kept, err := m.releaseCheckout(ctx, s, false)
+		if err != nil {
+			m.log.Warn("session: releasing the working tree", "session", sessionID, "err", err)
+		}
+		if kept != "" {
+			detail += ". The working tree is kept: " + kept + ". Close the session again to discard the tree with everything in it."
+			extra["checkout_kept"] = true
+		}
+	}
+	m.recordState(ctx, sessionID, core.SessionClosed, detail, extra)
+	m.deps.Bus.Publish(core.TopicSessionState, s)
+	return nil
+}
+
+// releaseCheckout gives the session's working tree back to Projects unless
+// another open session works in it. It returns why the tree was kept ("" if
+// it is gone or still in use by a successor) and records that in the meta.
+func (m *Manager) releaseCheckout(ctx context.Context, s core.Session, force bool) (kept string, err error) {
+	others, err := m.deps.Store.ListSessions(ctx, s.ProjectID)
+	if err != nil {
+		return "the other sessions of the project could not be listed (" + err.Error() + ")", err
+	}
+	for _, o := range others {
+		if o.ID != s.ID && o.State != core.SessionClosed && o.Checkout() == s.Checkout() {
+			return "", nil // the successor releases it when it is closed
+		}
+	}
+	if force {
+		fr, ok := m.deps.Projects.(forceReleaser)
+		if !ok {
+			return "", errors.New("the project store cannot discard a working tree that holds unsaved work")
+		}
+		err = fr.ReleaseCheckoutForce(ctx, s.ProjectID, s.Checkout())
+	} else {
+		err = m.deps.Projects.ReleaseCheckout(ctx, s.ProjectID, s.Checkout())
+	}
+	meta, merr := m.loadMeta(ctx, s.ID)
+	switch {
+	case err == nil || errors.Is(err, core.ErrNotFound):
+		kept, err = "", nil
+	case errors.Is(err, core.ErrConflict):
+		// Not an error of closing: the owner's work is safe, and they are told.
+		kept, err = err.Error(), nil
+	default:
+		kept = "it could not be released (" + err.Error() + ")"
+	}
+	if merr == nil && meta.CheckoutKept != kept {
+		meta.CheckoutKept = kept
+		_ = m.saveMeta(ctx, s.ID, meta)
+	}
+	return kept, err
+}
+
+// discardCheckout is the second Close: the session is closed and its tree
+// was kept because it holds work that is nowhere else.
+func (m *Manager) discardCheckout(ctx context.Context, s core.Session) error {
+	meta, err := m.loadMeta(ctx, s.ID)
+	if err != nil {
+		return err
+	}
+	if meta.CheckoutKept == "" {
+		return nil // nothing was kept; closing twice is harmless
+	}
+	why := meta.CheckoutKept
+	kept, err := m.releaseCheckout(ctx, s, true)
+	if err != nil {
+		return fmt.Errorf("discard the working tree of session %s: %w", s.ID, err)
+	}
+	if kept != "" {
+		return fmt.Errorf("the working tree of session %s is still kept: %s: %w", s.ID, kept, core.ErrConflict)
+	}
+	m.recordState(ctx, s.ID, core.SessionClosed, "the working tree was discarded on request. It had been kept because: "+why, map[string]any{"checkout_discarded": true})
+	return nil
+}
+
+// ---------------------------------------------------------------- registry
+
+func (m *Manager) isClosed() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.closed
+}
+
+// lookup returns the session's runtime if it is active in this process.
+func (m *Manager) lookup(id string) *run {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.runs[id]
+}
+
+// active returns the session's runtime, setting it up if this process has
+// not touched the session yet (a new session, or the first use after a
+// restart).
+func (m *Manager) active(ctx context.Context, id string) (*run, error) {
+	m.mu.Lock()
+	if m.closed {
+		m.mu.Unlock()
+		return nil, errors.New("session: galactusd is shutting down")
+	}
+	r := m.runs[id]
+	if r == nil {
+		r = &run{m: m, id: id, ready: make(chan struct{})}
+		m.runs[id] = r
+		m.mu.Unlock()
+		// Not the caller's context: the runtime outlives the request.
+		r.err = r.activate(context.WithoutCancel(ctx))
+		if r.err != nil {
+			m.mu.Lock()
+			delete(m.runs, id)
+			m.mu.Unlock()
+		}
+		close(r.ready)
+	} else {
+		m.mu.Unlock()
+	}
+	select {
+	case <-r.ready:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	if r.err != nil {
+		return nil, r.err
+	}
+	return r, nil
+}
+
+func (m *Manager) forget(r *run) {
+	m.mu.Lock()
+	if m.runs[r.id] == r {
+		delete(m.runs, r.id)
+	}
+	m.mu.Unlock()
+}
+
+// ------------------------------------------------------------- persistence
+
+type stateData struct {
+	State  core.SessionState `json:"state"`
+	Detail string            `json:"detail"`
+}
+
+// stateEvent is the data of a state event: state, detail, "until" while
+// limited, and whatever else the event is about (a queued message, a
+// compaction, a stall).
+func stateEvent(state core.SessionState, detail string, until time.Time, extra map[string]any) map[string]any {
+	data := map[string]any{}
+	for k, v := range extra {
+		data[k] = v
+	}
+	data["state"], data["detail"] = state, detail
+	if state == core.SessionLimited && !until.IsZero() {
+		data["until"] = until.UTC().Format(time.RFC3339)
+	}
+	return data
+}
+
+func (m *Manager) recordState(ctx context.Context, sessionID string, state core.SessionState, detail string, extra map[string]any) {
+	m.record(ctx, sessionID, core.EventState, stateEvent(state, detail, time.Time{}, extra))
+}
+
+// record appends an event outside any runtime (recovery, closing).
+func (m *Manager) record(ctx context.Context, sessionID string, kind core.EventKind, data any) {
+	b, err := json.Marshal(data)
+	if err != nil {
+		return
+	}
+	e, err := m.deps.Store.AppendEvent(ctx, core.Event{SessionID: sessionID, Time: time.Now(), Kind: kind, Data: b})
+	if err != nil {
+		m.log.Error("session: cannot store event", "session", sessionID, "err", err)
+		return
+	}
+	m.deps.Bus.Publish(core.TopicSessionEvent, e)
+}
+
+// sessionMeta is what the manager must remember about a session beyond
+// core.Session.
+type sessionMeta struct {
+	// GitDir is the repository directory a linked worktree points to, or
+	// empty. It lies outside the working tree and git needs it writable.
+	GitDir string `json:"git_dir,omitempty"`
+	// RefCreated is true once the CLI has reported the conversation ID, so
+	// the next process resumes it instead of creating it.
+	RefCreated bool `json:"ref_created,omitempty"`
+	// AutoResume: continue on the same account when a usage limit that
+	// stopped a turn has lifted. Nil means on.
+	AutoResume *bool `json:"auto_resume,omitempty"`
+	// LimitedMidTurn: the limit cut a turn off, so there is work to pick up
+	// when it lifts.
+	LimitedMidTurn bool `json:"limited_mid_turn,omitempty"`
+	// DelegateOf is the ID of the session this one does one isolated task
+	// for, in that session's working tree (StartDelegate).
+	DelegateOf string `json:"delegate_of,omitempty"`
+	// CheckoutKept is why the working tree survived the session's Close;
+	// empty when it was released or is used by a successor.
+	CheckoutKept string `json:"checkout_kept,omitempty"`
+}
+
+func (meta sessionMeta) autoResume() bool { return meta.AutoResume == nil || *meta.AutoResume }
+
+func (m *Manager) loadMeta(ctx context.Context, id string) (sessionMeta, error) {
+	var meta sessionMeta
+	b, err := m.deps.Store.KVGet(ctx, kvNamespace, "meta/"+id)
+	if errors.Is(err, core.ErrNotFound) {
+		return meta, nil
+	}
+	if err != nil {
+		return meta, err
+	}
+	if err := json.Unmarshal(b, &meta); err != nil {
+		return meta, fmt.Errorf("session %s: corrupt meta record: %w", id, err)
+	}
+	return meta, nil
+}
+
+func (m *Manager) saveMeta(ctx context.Context, id string, meta sessionMeta) error {
+	b, _ := json.Marshal(meta)
+	return m.deps.Store.KVPut(ctx, kvNamespace, "meta/"+id, b)
+}
+
+func (m *Manager) loadQueue(ctx context.Context, id string) []message {
+	b, err := m.deps.Store.KVGet(ctx, kvNamespace, "queue/"+id)
+	if err != nil {
+		return nil
+	}
+	var q []message
+	if json.Unmarshal(b, &q) != nil {
+		return nil
+	}
+	return q
+}
+
+// -------------------------------------------------------------------- misc
+
+// gitCommonDir returns the repository directory a linked git worktree at dir
+// depends on, or "" if dir is a plain repository or no repository. It only
+// reads files; git itself is never run outside the sandbox on a tree an
+// agent can write, because git executes what the repository's config names.
+func gitCommonDir(dir string) string {
+	b, err := os.ReadFile(filepath.Join(dir, ".git"))
+	if err != nil {
+		return "" // a directory (plain repository) or absent
+	}
+	gitdir, ok := strings.CutPrefix(strings.TrimSpace(string(b)), "gitdir:")
+	if !ok {
+		return ""
+	}
+	gitdir = strings.TrimSpace(gitdir)
+	if !filepath.IsAbs(gitdir) {
+		gitdir = filepath.Join(dir, gitdir)
+	}
+	gitdir = filepath.Clean(gitdir)
+	common := gitdir
+	if c, err := os.ReadFile(filepath.Join(gitdir, "commondir")); err == nil {
+		rel := strings.TrimSpace(string(c))
+		if filepath.IsAbs(rel) {
+			common = filepath.Clean(rel)
+		} else {
+			common = filepath.Join(gitdir, rel)
+		}
+	}
+	if fi, err := os.Stat(common); err != nil || !fi.IsDir() {
+		return ""
+	}
+	return common
+}
+
+// resolveBin turns a configured program (a path or a name on PATH) into an
+// absolute path.
+func resolveBin(name string) (string, error) {
+	if name == "" {
+		return "", errors.New("not configured")
+	}
+	p, err := exec.LookPath(name)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Abs(p)
+}
+
+// StartDelegate starts a session that does one isolated task for the session
+// parentID (`galactus delegate`): in the same project and in the SAME
+// working tree, so it sees and may edit what the parent works on. It is not
+// a handoff successor (HandoffFrom stays empty); the session meta and its
+// first state event name the parent. A delegate cannot delegate. Closing it
+// leaves the working tree to the parent.
+func (m *Manager) StartDelegate(ctx context.Context, parentID string, in core.StartSession) (core.Session, error) {
+	parent, err := m.active(ctx, parentID)
+	if err != nil {
+		return core.Session{}, err
+	}
+	parent.mu.Lock()
+	nested := parent.meta.DelegateOf != ""
+	in.ProjectID = parent.s.ProjectID
+	parent.mu.Unlock()
+	if nested {
+		return core.Session{}, fmt.Errorf("%w: a delegate cannot delegate", core.ErrForbidden)
+	}
+	if !strings.HasPrefix(in.Title, "delegate:") {
+		in.Title = "delegate: " + titleFrom(in.Title)
+	}
+	return m.start(ctx, in, parent, true)
+}

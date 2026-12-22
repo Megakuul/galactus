@@ -1,0 +1,4 @@
+{"id":"galactus-init","result":{"userAgent":"galactus/0.177.4 (NixOS 26.11.0; x86_64) xterm-256color (galactus; 0.0.0)","codexHome":"/scratch/cfg","platformFamily":"unix","platformOs":"linux"}}
+{"method":"remoteControl/status/changed","params":{"status":"disabled","serverName":"host","installationId":"181d3950-7c12-4b00-b109-d0ffcac14ede","environmentId":null},"emittedAtMs":1797890204931}
+{"method":"account/updated","params":{"authMode":"chatgpt","planType":"plus","reason":"workspaceRoutingReady"},"emittedAtMs":1797890204935}
+{"error":{"code":-32603,"message":"failed to fetch codex rate limits: GET http://127.0.0.1:18080/backend-api/wham/usage failed: 429 Too Many Requests; content-type=application/json; body={\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\",\"message\":\"Rate limited. Please try again later.\"}}\n"},"id":"galactus-usage"}

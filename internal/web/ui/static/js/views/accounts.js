@@ -1,0 +1,365 @@
+// Accounts: the pool of subscriptions agents run on. The screen answers one
+// question first ("can I start more work now, and with which provider?") and
+// then shows every account with its usage windows and actions.
+
+import { h, icon, mount as fill, reconcile, isTouch } from '../core/dom.js';
+import { scope } from '../core/store.js';
+import * as api from '../core/api.js';
+import * as data from '../core/data.js';
+import { agentLabel, agentShort, isZeroTime, plural } from '../lib/format.js';
+import {
+  sheet, confirm, busy, button, iconButton, pill, tag, avatar, meter, countdown, timeEl, toggle, field,
+  gate, skeleton, empty, note, section, pageHead, pullToRefresh, toast, toastError,
+} from '../ui/kit.js';
+
+const PROVIDER_HINT = {
+  claude: 'A Claude subscription (Pro or Max)',
+  codex: 'A ChatGPT subscription with Codex',
+  antigravity: 'A Google account with Antigravity',
+};
+
+const future = (t) => !isZeroTime(t) && new Date(t).getTime() > Date.now();
+const known = (p) => typeof p === 'number' && Number.isFinite(p) && p >= 0;
+
+/**
+ * When the account can take work again, or null if it can now. A window at
+ * 100% with a reset ahead blocks work just like a limit the provider reported.
+ */
+function limitedUntil(a) {
+  const u = a.usage || {};
+  const times = [];
+  if (future(u.limited_until)) times.push(u.limited_until);
+  if (known(u.window_percent) && u.window_percent >= 100 && future(u.window_resets)) times.push(u.window_resets);
+  if (known(u.weekly_percent) && u.weekly_percent >= 100 && future(u.weekly_resets)) times.push(u.weekly_resets);
+  if (!times.length) return null;
+  return times.reduce((m, t) => (new Date(t) > new Date(m) ? t : m));
+}
+
+/** 'disabled' | 'limited' | 'unknown' | 'ready' */
+function stateOfAccount(a) {
+  if (a.disabled) return 'disabled';
+  if (limitedUntil(a)) return 'limited';
+  const u = a.usage || {};
+  return known(u.window_percent) || known(u.weekly_percent) ? 'ready' : 'unknown';
+}
+
+/** Percent left before the tighter of the two windows runs out; null if unknown. */
+function headroom(a) {
+  const u = a.usage || {};
+  const used = [u.window_percent, u.weekly_percent].filter(known);
+  return used.length ? Math.max(0, 100 - Math.max(...used)) : null;
+}
+
+function poolOf(provider, all) {
+  const list = all.filter((a) => a.provider === provider);
+  const usable = list.filter((a) => !a.disabled && !limitedUntil(a));
+  const rooms = usable.map(headroom).filter((v) => v != null);
+  const waits = list.filter((a) => !a.disabled).map(limitedUntil).filter(Boolean);
+  return {
+    provider,
+    total: list.length,
+    usable: usable.length,
+    disabled: list.filter((a) => a.disabled).length,
+    best: rooms.length ? Math.max(...rooms) : null,
+    sessions: list.reduce((n, a) => n + ((a.usage && a.usage.active_sessions) || 0), 0),
+    nextFree: waits.length ? waits.reduce((m, t) => (new Date(t) < new Date(m) ? t : m)) : null,
+  };
+}
+
+const listNames = (names) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
+
+export function mount(root, _params, ctx) {
+  const s = scope();
+  ctx.setTitle('Accounts');
+
+  const head = pageHead('Accounts', {
+    actions: [
+      iconButton('refresh', 'Refresh usage', { cls: 'ac-refresh', onclick: (e) => refresh(e.currentTarget) }),
+      button('Add account', { icon: 'plus', kind: 'primary', onclick: () => addAccount(ctx) }),
+    ],
+  });
+  const body = h('div');
+  const page = h('div', { class: 'page' }, h('div', { class: 'page-inner ac-page' }, head, body));
+  fill(root, page);
+  if (isTouch()) pullToRefresh(page, () => data.refresh('accounts'));
+
+  async function refresh(btn) {
+    btn.disabled = true;
+    const [res] = await data.refresh('accounts');
+    btn.disabled = false;
+    if (res.status === 'rejected') toastError(res.reason);
+  }
+
+  const load = () => data.need('accounts').catch(() => {});
+  gate(s, body, data.stateOf('accounts'), {
+    loading: () => h('div', { class: 'ac-loading' }, skeleton({ cards: 3 }), skeleton({ rows: 3 })),
+    retry: load,
+    content: (host) => {
+      const overview = h('div', { class: 'ac-pool' });
+      const groups = h('div', { class: 'ac-groups' });
+      const none = empty('accounts', 'No accounts yet',
+        'Galactus runs agents on your own subscriptions, not on API keys. Add one, log in once through its CLI, and new sessions go to the account with the most usage left.',
+        button('Add account', { icon: 'plus', kind: 'primary', onclick: () => addAccount(ctx) }));
+      const verdict = h('p', { class: 'ac-verdict', role: 'status' });
+      let said = '';
+      const say = (key, tone, ic, ...text) => {
+        if (key === said) return;
+        said = key;
+        verdict.dataset.tone = tone;
+        fill(verdict, icon(ic), h('span', null, text));
+      };
+      const top = h('div', { class: 'ac-overview' }, verdict, overview);
+      fill(host, top, groups, none);
+
+      const draw = () => {
+        const all = data.accounts.value;
+        // Providers on offer first, then any other the server still holds.
+        const offered = data.providers();
+        const order = [...offered, ...new Set(all.map((a) => a.provider).filter((p) => !offered.includes(p)))];
+        const pools = order.map((p) => poolOf(p, all));
+
+        const ready = pools.filter((p) => p.usable > 0);
+        const waits = pools.map((p) => p.nextFree).filter(Boolean);
+        const names = listNames(ready.map((p) => agentShort(p.provider)));
+        const soonest = waits.length ? waits.reduce((m, t) => (new Date(t) < new Date(m) ? t : m)) : null;
+        if (ready.length) say(`ok|${names}`, 'ok', 'circle-check', 'Ready for more work with ', h('strong', null, names), '.');
+        else if (soonest) say(`wait|${soonest}`, 'warning', 'hourglass', 'Nothing can take work right now. The next account frees up in ', countdown(soonest, { done: 'a moment' }), '.');
+        else say('off', 'muted', 'pause', 'Nothing can take work right now: every account is disabled.');
+        top.hidden = !all.length;
+
+        reconcile(overview, pools, (p) => p.provider, poolTile, (el, p) => el.update(p));
+        const present = order.filter((p) => all.some((a) => a.provider === p));
+        const of = (p) => all.filter((a) => a.provider === p);
+        reconcile(groups, present, (p) => p, (p) => providerGroup(p, of(p)), (el, p) => el.update(of(p)));
+        none.hidden = all.length > 0;
+        groups.hidden = !all.length;
+      };
+      s.watch([data.accounts, data.meta], draw);
+      // Limits lapse without any event from the server.
+      s.timer(draw, 15_000);
+    },
+  });
+  load();
+
+  function poolTile(p0) {
+    const title = h('div', { class: 'ac-tile-name truncate' }, agentLabel(p0.provider));
+    const state = h('span');
+    const figure = h('div', { class: 'ac-figure num' });
+    const facts = h('div', { class: 'ac-facts' });
+    const room = meter('Best headroom', { thin: true });
+    const add = button('Add', { icon: 'plus', size: 'sm', onclick: () => addAccount(ctx, p0.provider) });
+    const el = h('div', { class: 'ac-tile' },
+      h('div', { class: 'ac-tile-head' }, avatar(p0.provider), h('div', { class: 'grow' }, title, figure), state, add),
+      room, facts);
+    let nextKey = null;
+    el.update = (p) => {
+      const tone = !p.total ? 'muted' : p.usable ? 'ok' : p.nextFree ? 'warning' : 'muted';
+      const text = !p.total ? 'No account' : p.usable ? 'Ready' : p.nextFree ? 'Limited' : 'Disabled';
+      fill(state, pill(text, tone));
+      el.dataset.state = !p.total ? 'none' : p.usable ? 'ready' : 'blocked';
+      add.hidden = p.total > 0;
+      state.hidden = !p.total;
+      fill(figure, p.total ? [h('b', null, String(p.usable)), ` of ${p.total} usable now`] : 'Not set up');
+      room.hidden = !p.total;
+      // Headroom is what is left, so little of it is the bad end.
+      room.update(p.usable ? (p.best ?? -1) : 0, {
+        valueText: !p.usable ? 'none' : p.best == null ? 'unknown' : `${Math.round(p.best)}% left`,
+        tone: !p.usable ? 'muted' : p.best == null ? 'muted' : p.best <= 10 ? 'danger' : p.best <= 30 ? 'warning' : 'ok',
+      });
+      const key = `${p.total}|${p.sessions}|${p.nextFree}|${p.disabled}`;
+      if (key === nextKey) return;
+      nextKey = key;
+      fill(facts, !p.total
+        ? h('span', null, PROVIDER_HINT[p.provider] ? `${PROVIDER_HINT[p.provider]} can join the pool.` : 'No account in the pool.')
+        : [
+          h('a', { class: 'ac-fact', href: '/sessions' }, icon('agents'), plural(p.sessions, 'active session')),
+          p.nextFree ? h('span', { class: 'ac-fact' }, icon('hourglass'), h('span', null, 'Next frees in ', countdown(p.nextFree, { done: 'a moment' }))) : null,
+          p.disabled ? h('span', { class: 'ac-fact' }, icon('pause'), `${p.disabled} disabled`) : null,
+        ]);
+    };
+    el.update(p0);
+    return el;
+  }
+
+  function providerGroup(provider, list0) {
+    const sec = section(agentLabel(provider), { count: 0 });
+    sec.classList.add('ac-group');
+    sec.querySelector('.section-head').prepend(avatar(provider, { small: true }));
+    const grid = h('div', { class: 'grid wide-cards' });
+    sec.append(grid);
+    sec.update = (list) => {
+      sec.setCount(list.length);
+      reconcile(grid, list, (a) => a.id, accountCard, (el, a) => el.update(a));
+    };
+    sec.update(list0);
+    return sec;
+  }
+
+  function accountCard(a0) {
+    let cur = a0;
+    const title = h('h3', { class: 'card-title truncate' });
+    const state = h('span', { class: 'ac-state' });
+    const tags = h('div', { class: 'ac-tags' });
+    const win = meter('5-hour window');
+    const week = meter('Week');
+    const winReset = h('div', { class: 'ac-reset' });
+    const weekReset = h('div', { class: 'ac-reset' });
+    const hint = h('p', { class: 'ac-hint' });
+    const sessions = h('a', { class: 'ac-fact', href: '/sessions' });
+    const updated = h('span', { class: 'ac-fact' });
+    const sw = toggle(!a0.disabled, async (on, input) => {
+      const id = cur.id;
+      // Optimistic: the switch and the pool overview move at once.
+      data.accounts.patch(id, { disabled: !on });
+      input.disabled = true;
+      try {
+        await api.accounts.setDisabled(id, !on);
+      } catch (err) {
+        data.accounts.patch(id, { disabled: on });
+        toastError(err);
+      } finally {
+        input.disabled = false;
+      }
+    }, 'Use this account for new sessions');
+    const login = button('Log in', { icon: 'terminal', size: 'sm', href: `/accounts/${encodeURIComponent(a0.id)}/login` });
+    const remove = iconButton('trash', 'Remove account', { onclick: () => removeAccount(cur) });
+    const el = h('article', { class: 'card ac-card' },
+      h('div', { class: 'card-head' }, h('div', { class: 'grow' }, title, tags), state),
+      h('div', { class: 'ac-meters' }, h('div', null, win, winReset), h('div', null, week, weekReset)),
+      hint,
+      h('div', { class: 'ac-facts' }, sessions, updated),
+      h('div', { class: 'ac-actions' },
+        h('label', { class: 'ac-enable' }, sw, h('span', null, 'In the pool')),
+        h('span', { class: 'grow' }), login, remove));
+
+    const resetLine = (host, t, key) => {
+      if (host.dataset.t === key) return;
+      host.dataset.t = key;
+      fill(host, isZeroTime(t) ? 'Reset time unknown' : future(t) ? ['Resets in ', countdown(t, { done: 'a moment' })] : ['Reset ', timeEl(t)]);
+    };
+
+    let shown = '';
+    el.update = (a) => {
+      cur = a;
+      const u = a.usage || {};
+      const st = stateOfAccount(a);
+      const until = limitedUntil(a);
+      title.textContent = a.label || 'Unnamed account';
+      el.dataset.state = st;
+      const key = `${st}|${until || ''}`;
+      if (key !== shown) {
+        shown = key;
+        fill(state,
+          st === 'disabled' ? pill('Disabled', 'muted')
+            : st === 'limited' ? h('span', { class: 'pill', dataset: { tone: 'warning' } }, h('span', null, 'Limited · ', countdown(until, { done: 'ending' })))
+              : st === 'unknown' ? pill('Usage unknown', 'muted')
+                : pill('Ready', 'ok'));
+      }
+      fill(tags, u.model ? tag(u.model, { icon: 'cpu', title: 'Model' }) : null, u.effort ? tag(u.effort, { icon: 'bolt', title: 'Effort' }) : null);
+      tags.hidden = !u.model && !u.effort;
+      win.update(u.window_percent);
+      week.update(u.weekly_percent);
+      resetLine(winReset, u.window_resets, `${u.window_resets}|${future(u.window_resets)}`);
+      resetLine(weekReset, u.weekly_resets, `${u.weekly_resets}|${future(u.weekly_resets)}`);
+      hint.hidden = st !== 'unknown';
+      hint.textContent = 'No usage reported yet. A new account has to be logged in once before it can run sessions.';
+      const n = u.active_sessions || 0;
+      fill(sessions, icon('agents'), plural(n, 'active session'));
+      if (updated.dataset.t !== String(u.updated_at)) {
+        updated.dataset.t = String(u.updated_at);
+        fill(updated, icon('clock'), isZeroTime(u.updated_at) ? 'Never updated' : h('span', null, 'Updated ', timeEl(u.updated_at)));
+      }
+      if (sw.input.checked === !!a.disabled && !sw.input.disabled) sw.input.checked = !a.disabled;
+    };
+    el.update(a0);
+    return el;
+  }
+
+  async function removeAccount(a) {
+    const n = (a.usage && a.usage.active_sessions) || 0;
+    const ok = await confirm({
+      title: `Remove ${a.label || 'this account'}?`,
+      message: `The ${agentLabel(a.provider)} account leaves the pool and its stored login is deleted. The subscription itself is not touched.`,
+      detail: n ? note(`${plural(n, 'session is', 'sessions are')} running on this account right now and will lose it. Hand them off to another account first, or disable the account and wait.`, { tone: 'warning', icon: 'alert' }) : null,
+      confirmLabel: 'Remove account',
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await api.accounts.remove(a.id);
+      data.accounts.remove(a.id);
+      toast(`${a.label || 'Account'} removed`, { tone: 'ok' });
+    } catch (err) {
+      toastError(err);
+    }
+  }
+
+  return { dispose: () => s.dispose() };
+}
+
+/** Asks for provider and label, creates the account, then offers the login. */
+async function addAccount(ctx, preset) {
+  const offered = data.providers();
+  const created = await sheet({ title: 'Add account' }, (close) => {
+    let provider = offered.includes(preset) ? preset : offered[0];
+    const choices = offered.map((p) => {
+      const b = h('button', { class: 'ac-choice', type: 'button', role: 'radio', dataset: { value: p } },
+        avatar(p), h('span', { class: 'grow' }, h('span', { class: 'ac-choice-name' }, agentLabel(p)), h('small', null, PROVIDER_HINT[p] || 'A subscription for this agent')),
+        icon('circle-check', { cls: 'ac-choice-mark' }));
+      b.addEventListener('click', () => pick(p));
+      return b;
+    });
+    const pick = (p) => {
+      provider = p;
+      for (const b of choices) {
+        const on = b.dataset.value === p;
+        b.setAttribute('aria-checked', String(on));
+        b.tabIndex = on ? 0 : -1;
+      }
+    };
+    const group = h('div', { class: 'ac-choices', role: 'radiogroup', aria: { label: 'Provider' } }, choices);
+    group.addEventListener('keydown', (e) => {
+      const step = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 0;
+      if (!step) return;
+      e.preventDefault();
+      const next = choices[(offered.indexOf(provider) + step + choices.length) % choices.length];
+      next.click();
+      next.focus();
+    });
+    pick(provider);
+
+    const name = h('input', { class: 'input', type: 'text', placeholder: 'Personal Max', maxlength: 60, autocomplete: 'off', enterkeyhint: 'done' });
+    const err = h('div');
+    const submit = h('button', { class: 'btn btn-primary', type: 'button', onclick: () => form.requestSubmit() }, 'Add account');
+    const form = h('form', { class: 'ac-form', novalidate: true },
+      h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Provider'), group),
+      field('Label', name, 'A name you will recognise in the pool, for example the plan or whose subscription it is.'),
+      note('Accounts are subscriptions, not API keys. After adding one you log in once, in a terminal that runs the CLI\'s own login.'),
+      err);
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const text = name.value.trim();
+      if (!text) { fill(err, h('p', { class: 'inline-error', role: 'alert' }, 'Give the account a label.')); name.focus(); return; }
+      busy(submit, async () => {
+        const acct = await api.accounts.add(provider, text);
+        data.accounts.upsert(acct);
+        close(acct);
+      }, err);
+    });
+    return { body: form, foot: [h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => close() }, 'Cancel'), submit] };
+  });
+  if (!created || !created.id) return;
+
+  const go = await sheet({ title: `${created.label} added` }, (close) => ({
+    body: [
+      h('div', { class: 'ac-added' }, avatar(created.provider), h('div', { class: 'grow' },
+        h('div', { class: 'ac-choice-name' }, created.label), h('div', { class: 'muted small' }, agentLabel(created.provider))), pill('Not logged in', 'warning')),
+      h('p', { class: 'muted' }, `One step is left: log in. Galactus opens a terminal running the ${agentShort(created.provider)} CLI's own login; follow its steps (usually a link to open and a code to paste back). The account starts taking sessions once it reports usage.`),
+    ],
+    foot: [
+      h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => close(false) }, 'Later'),
+      h('button', { class: 'btn btn-primary', type: 'button', onclick: () => close(true) }, icon('terminal'), 'Log in now'),
+    ],
+  }));
+  if (go) ctx.navigate(`/accounts/${encodeURIComponent(created.id)}/login`);
+}

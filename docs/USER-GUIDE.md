@@ -1,0 +1,624 @@
+# Galactus user guide
+
+How to use Galactus day to day, in the order you meet things. Installing the
+server is in [deploy.md](deploy.md); this guide assumes galactusd runs at
+`https://galactus.example.org`.
+
+Paths like **Fleet > Add a node** name places in the web UI. On a phone the
+bottom bar has Home, Agents, Projects, Fleet and More (Deploy, Accounts,
+Settings); on a desktop the same entries are in the left rail, and
+`Ctrl/Cmd-K` opens a command palette that jumps to any project, session or
+node.
+
+Read this with the state of the project in mind: none of it has been run on
+a real server with real accounts yet (see the README and
+[STATUS.md](STATUS.md)). Where a feature is known to be untested or
+incomplete, the section says so.
+
+## Contents
+
+1. [First login and passkeys](#1-first-login-and-passkeys)
+2. [Model accounts and the pool](#2-model-accounts-and-the-pool)
+3. [Projects and their memory](#3-projects-and-their-memory)
+4. [The global defaults repository](#4-the-global-defaults-repository)
+5. [Sessions](#5-sessions)
+6. [Questions and the inbox](#6-questions-and-the-inbox)
+7. [Ideas](#7-ideas)
+8. [Nodes](#8-nodes)
+9. [Previews](#9-previews)
+10. [Artifacts](#10-artifacts)
+11. [Pull requests](#11-pull-requests)
+12. [Deployments](#12-deployments)
+13. [The Discord bot](#13-the-discord-bot)
+14. [Notifications](#14-notifications)
+15. [When things go wrong](#15-when-things-go-wrong)
+
+## 1. First login and passkeys
+
+On its first start, and on every start while no passkey exists, galactusd
+writes a one-time setup token to its log:
+
+```sh
+ssh root@galactus.example.org journalctl -u galactus | grep -i 'setup token'
+```
+
+Open the UI, paste the token and register a passkey (phone, security key or
+the computer's own authenticator). Then, at once, add a second one under
+**Settings > Passkeys > Add passkey**: passkeys are bound to the UI's host
+name, and with your only one lost you are locked out.
+
+- A login lasts until 14 days without use, and at most 90 days.
+- Changing or removing a deploy target, removing a deploy key and
+  restoring a backup ask for your passkey again if you have not used it in
+  the last 5 minutes. Other destructive actions do not yet (security
+  review, L2).
+- **Settings > Passkeys** also lists and removes passkeys; **Log out** is
+  there too.
+
+**Locked out.** This follows from the code and was not tried: stop
+galactusd, delete the passkeys and login sessions, and start it again to
+get a new setup token.
+
+```sh
+systemctl stop galactus
+sqlite3 /var/lib/galactus/galactus.db "DELETE FROM kv WHERE ns IN ('api.passkeys','api.sessions')"
+systemctl start galactus
+journalctl -u galactus | grep -i 'setup token' | tail -1
+```
+
+## 2. Model accounts and the pool
+
+Galactus uses your subscriptions, not API keys. Each subscription login is
+an **account**. Several accounts of one provider form a pool.
+
+**Add an account:** **Accounts > Add account**, choose the provider
+(`claude` for Claude Code, `codex` for Codex, `antigravity` for Antigravity
+CLI) and a label. A terminal opens with that CLI's own login running on the
+server: follow the link or device code it shows in your own browser and
+paste back a code if it asks. The login is stored in
+`/var/lib/galactus/accounts/<account>/` and never leaves the server.
+**Not yet run with a real login for any of the three CLIs.**
+
+Gemini CLI still has an adapter but Google no longer serves it for personal
+logins (decision D20); it is not offered in the UI. To use it with a paid
+API or Workspace tier, add `gemini = pkgs.gemini-cli;` to
+`services.galactus.agents`.
+
+**How an account is chosen.** When you start a session without naming an
+account, the pool takes the account of that provider with the most
+headroom: 100 minus the larger of the used percentages of the current rate
+window and the week. A percentage whose reset time has passed counts as 0.
+An account Galactus knows nothing about counts as half used, so a fresh
+login is tried before an account known to be nearly empty, but after one
+known to be lightly used. Ties go to the account with fewer active
+sessions. Disabled and limited accounts are skipped. If none is left, the
+start fails and says when the first one frees up.
+
+Where the numbers come from: Claude Code reports its 5-hour and 7-day usage
+in its output, Codex in its rollout files. Gemini CLI and Antigravity report
+nothing, so their accounts stay "unknown" until they hit a limit. All of
+this was reconstructed from the CLIs' code and mocks, not seen with a real
+account.
+
+**Limits.** When a CLI reports that the account's allowance is used up:
+
+- the session goes to **limited** and shows when the limit lifts (if the
+  CLI does not say, Galactus assumes one hour);
+- the account counts as limited for new sessions until then;
+- the agent process stops; queued messages are kept;
+- when the limit lifts, the session continues by itself **on the same
+  account**: the cut-off turn is picked up with a short "continue where you
+  stopped" prompt. Galactus never moves a session to another account on its
+  own (D31). Automatic continuation is on for every session; there is no
+  switch for it in the UI yet.
+- To continue sooner, send a message (it tries the same account again) or
+  hand the session off.
+
+**Disable** an account under **Accounts** to keep the pool from choosing
+it; sessions already on it continue. **Remove** deletes the login; it is
+refused while any session that is not closed uses the account.
+
+**Handoff** moves a session to another account, of the same or another
+provider: in the session, **Hand off** (also offered on the "usage limit"
+notice), or `/handoff` on Discord. What happens and what it costs:
+
+1. The current agent is asked to bring the memory files up to date and
+   commit (one more turn on the old account, at most 15 minutes). This is
+   skipped when the old account is limited, and the new agent is told that
+   the files may be behind.
+2. A new session starts on the target account in the **same working tree
+   and branch**. The old session is closed.
+3. The new agent does **not** see the old conversation. Its first turn
+   reads the memory files and the repository and reports what it
+   understood and what is unclear: that reply is your sign that it is
+   ready. Reading the project costs usage on the new account.
+4. Model and effort carry over only within the same provider.
+
+A session with a terminal attached cannot be handed off; close the terminal
+first.
+
+## 3. Projects and their memory
+
+**Create a project:** **Projects > New project**:
+
+- **Name** only: a new local repository with a starter `flake.nix` and the
+  four memory files under `docs/`. It is not on GitHub, and cannot be linked
+  to a repository later; use the next option if you want pull requests.
+- **Name** and **create on GitHub**: the same, plus a private repository
+  under `github.owner`.
+- **GitHub repository** `owner/name`: clones an existing repository. The
+  memory files are not added; the agent is told to keep them and creates
+  them in its first session.
+- **Default agent**: the CLI new sessions of this project use unless you
+  pick another.
+
+**The memory files** are `docs/IDEA.md`, `docs/REQUIREMENTS.md`,
+`docs/STATUS.md` and `docs/DECISIONS.md` in the project's repository. They
+hold the project's current state, not a transcript, so that any later
+session, on any model, can pick the work up (this is what a handoff relies
+on). At the end of every turn Galactus checks whether files changed while
+none of the four did; if so the agent is asked once to update them before it
+stops. The check is the same script for every CLI; it was seen working with
+Claude Code against a mock only.
+
+**Project page** (**Projects > a project**) has tabs:
+
+- **Memory**: the four files as they are on the default branch, so a
+  session's updates appear here after its pull request is merged.
+- **Sessions**, **Ideas**, **Pull requests**, **Deployments**.
+- The menu has **Open on GitHub**, **Capture an idea** and **Archive
+  project**.
+
+**Toolchain.** Everything a project needs to build is in its `flake.nix`
+(its default devShell). `galactus run` runs jobs inside that devShell on
+Linux and macOS nodes. For Windows nodes see section 8.
+
+## 4. The global defaults repository
+
+Your preferences for every project (coding style, conventions, how you like
+commits) live in one GitHub repository of your own. Set it in the NixOS
+module:
+
+```nix
+services.galactus.globalConfigRepo = "alice/agent-defaults";
+```
+
+galactusd reads it with its GitHub token, keeps a mirror at
+`/var/lib/galactus/global-config.git`, fetches it at most once a minute when
+a session starts, and reads the default branch. If it cannot be read, the
+session starts anyway and the agent is told the defaults are missing.
+
+The convention (implemented in `internal/project/instructions.go`):
+
+```
+agent-defaults/
+  README.md            not included: it documents the repository
+  DEFAULTS.md          included for every agent, first
+  go.md                every other top-level *.md: every agent, in name order
+  style.md
+  agents/claude.md     only for Claude Code   (also codex.md, gemini.md,
+  agents/codex.md      only for Codex          antigravity.md)
+  guides/nix.md        included only because galactus.json lists it
+  galactus.json        {"include": ["guides/nix.md"]}
+  templates/flake.nix  replaces the built-in starter files in new empty
+  templates/.gitignore projects (any path; not for cloned projects)
+```
+
+- Each included file is cut at 64 KiB.
+- The included text reaches the agent as "User defaults", after Galactus'
+  own rules and before the project's instructions, which are declared to
+  take precedence. For Claude Code and Codex it is passed outside the
+  working tree; for Gemini CLI and Antigravity it is a generated block at the
+  top of `GEMINI.md` that git does not see and that is never committed.
+- `templates/` replaces built-in files at the same path, for example
+  `templates/docs/STATUS.md` or `templates/flake.nix`, and adds any other
+  file. Symlinks and submodules are not copied.
+
+A minimal repository is one file: `DEFAULTS.md`.
+
+## 5. Sessions
+
+A session is one agent CLI working on one project, on its own branch
+(`galactus/...`) in its own clone, in a sandbox on the control plane. It runs
+whether or not you are watching.
+
+### Starting one
+
+**Agents > New session** (also from a project's **Sessions** tab, or **Start
+a session from this idea** on an idea): pick the project, the agent, and
+optionally the model and effort (free text passed to the CLI; empty means
+the CLI's default) and the account (empty: the pool chooses). Write the
+first message, attach files if useful, and **Start session**. Saved
+**Quick prompts** (managed under **Settings > Quick prompts**) fill the
+message box.
+
+### What the agent can do
+
+Inside its sandbox the agent has its CLI's full toolset on its own working
+tree, the network (shared with the server unless the egress allowlist is
+on), the tools on the server's PATH, Nix with the host's store, and the
+`galactus` command. It does not see other projects, other accounts, the
+GitHub token, deploy keys or the rest of the server. `galactus --help`
+inside a session prints this, grouped the same way:
+
+| Group | Commands | What for |
+|---|---|---|
+| Compute | `nodes`, `run [NEEDS] -- CMD`, `matrix --os A,B -- CMD`, `jobs`, `logs JOB [-f]`, `cancel JOB`, `fetch REMOTE [LOCAL]` | run builds and tests on your machines, matched by needs (`--on`, `--os`, `--arch`, `--gpu`, `--gpu-api`, `--min-vram`, `--display`, `--kvm`, `--cores`, `--memory`); `--detach` for servers |
+| The user | `ask [--no-wait] [--option O] QUESTION`, `answer ID [--wait]`, `questions` | your inbox |
+| Showing results | `preview --port P`, `previews`, `preview --close ID`, `screenshot [--node N]`, `artifact PATH`, `artifacts` | previews, screenshots, files for download |
+| Shipping | `sync`, `pr --title T [--body B]` | bring in the default branch; push the branch and open or update its pull request |
+| Deploying | `targets`, `deploy TARGET`, `deployments`, `deploy-logs [ID] [-f]`, `rollback TARGET`, `exec TARGET -- CMD`, `backup TARGET`, `backups TARGET` | deployments, section 12 |
+| Session | `status`, `doctor` | what this session has; what works right now |
+
+`galactus run` syncs the working tree, uncommitted changes included, to the
+chosen node and runs the command there in the project's devShell; output,
+exit code and Ctrl-C behave as if it ran locally. A job that no node can
+ever run fails at once and says which need excluded which node; a job that
+fits a node that is busy, paused or offline waits (`--queue-timeout` bounds
+the wait).
+
+### Steering it
+
+The session screen shows the conversation live: messages, tool calls with
+their output, thinking, state changes. The side panel (**Context**) shows
+the account and its usage, the branch, uncommitted and unpushed changes,
+jobs, previews, artifacts and open questions.
+
+- **Send** (`Ctrl+Enter`): while the agent works, the message is **queued**
+  and delivered when the turn ends. Queued messages show above the box;
+  remove one before it is delivered with its **Remove from queue** button.
+- **Send now** on a queued message interrupts the current turn and delivers
+  that message first. The work done so far is kept; the agent sees that it
+  was interrupted.
+- **Interrupt** (`Esc`) stops the current turn.
+- **Attach files**: they are stored next to the session, read-only for the
+  agent, and the message refers to their path.
+- **Open terminal** (session menu) attaches the CLI's own interactive UI to
+  the same conversation in the same sandbox, in your browser. The headless
+  run pauses while the terminal is open and continues, with queued
+  messages, when you close it. Use it when you want the raw CLI.
+- **Sync with the default branch** fetches it into the checkout and asks the
+  agent to merge.
+- **Files changed** shows the session's diff.
+- **Close session** stops it and removes its working tree, unless there are
+  uncommitted changes or commits not on GitHub: then the tree is kept and
+  the timeline says why; closing again discards it. **Delete session**
+  removes a closed session and its history. **Start a follow-up session**
+  starts a new one on the same project.
+
+States: **running**, **idle** (waiting for you), **waiting** (blocked on a
+question), **limited** (section 2), **failed** (send a message to try
+again), **closed**. A turn that produces nothing for 30 minutes is reported
+as stalled. An idle agent process is stopped after 10 minutes and resumed
+with your next message; the conversation is kept, shells it left running in
+the background are not. A restart of
+galactusd cuts off a running turn; the session becomes idle, keeps its
+conversation and delivers queued messages.
+
+## 6. Questions and the inbox
+
+When an agent needs a decision from you it runs `galactus ask`. The
+question goes to your inbox: **Home > Needs you**, the session's side panel,
+a push notification, and the session's Discord thread. With `--option`
+values you get buttons; free text always works. Agents are told to ask with
+`--no-wait` and keep working on what does not depend on the answer; an
+agent that waits for an answer shows the session as **waiting**. Answering
+in the UI or on Discord unblocks it.
+
+## 7. Ideas
+
+An idea is a note without a session: **Home > Capture an idea**, a
+project's **Ideas** tab, a message in a project's Discord channel, or a
+direct message to the bot. Ideas without a project land in **Home > Ideas
+to sort**, where **Move** files them under a project. **Start a session
+from this idea** turns one into the first message of a session.
+
+## 8. Nodes
+
+A node is a machine that lends cores, memory, a GPU or a display to the
+agents. The helper `galactus-node` dials out to the control plane (port
+8421, mutual TLS), reports what the machine can do, and runs the jobs agents
+send. Nothing connects to the node.
+
+### Enrolling
+
+1. **Fleet > Add a node**, choose how long the token stays valid (15, 30 or
+   60 minutes), **Create enrolment command**. The UI shows a command like
+   `galactus-node enrol --server https://galactus.example.org:8421 --token
+   <secret>.<fingerprint>` and waits for the node.
+2. Run it on the machine. The token carries the fingerprint of the control
+   plane's CA; the helper checks it before sending the token, so a wrong
+   server is refused and there is no "trust this certificate?" step.
+3. Start the helper (`galactus-node run`) as a service. The node appears
+   online in **Fleet**.
+
+Per OS (details and service files in [deploy.md](deploy.md#6-nodes)):
+
+| OS | Install | Service |
+|---|---|---|
+| NixOS | `services.galactus-node = { enable = true; user = "alice"; };` from this flake's `nixosModules.galactus-node`; it sets up rootless podman, cgroup delegation, linger, Nix and GPU groups | systemd user service `galactus-node`, retries every 15 s until enrolled |
+| Other Linux | `nix profile install github:megakuul/galactus#galactus-node`, plus subuids, linger and cgroup delegation by hand | your own systemd user unit |
+| macOS | the same `nix profile install`; Intel Macs need the cross-built `galactus-node-darwin-amd64` | a launch agent |
+| Windows | copy `galactus-node.exe` built with `nix build .#galactus-node-windows-amd64` | a scheduled task at logon (needed for screenshots and GUI tests) |
+
+**The macOS and Windows helpers have never run on a real machine.** Expect
+problems there.
+
+`galactus-node status` shows the enrolment, the connection and how jobs
+would run; `galactus-node probe` prints the capability report as JSON.
+State lives in `~/.local/state/galactus-node` (Linux),
+`~/Library/Application Support/galactus-node` (macOS) or
+`%LOCALAPPDATA%\galactus-node` (Windows), or `--state-dir`.
+
+### What the helper does
+
+- Keeps one workspace per session and project under its state directory, so
+  build outputs and caches survive between jobs; only changed files are
+  sent. Workspaces beyond 50 GiB in total are removed least recently used
+  first (`--workspace-budget`, or `galactus-node gc` by hand).
+- Runs each job in the project's Nix devShell when the workspace has a
+  `flake.nix` and Nix is installed.
+- Keeps detached jobs (dev servers) running when the control plane is
+  unreachable, without a deadline; ordinary jobs get 60 seconds
+  (`--disconnect-grace`), and their output is spooled meanwhile.
+- Takes screenshots and opens TCP connections to job ports for previews.
+
+### Limits and pause
+
+On **Fleet > a node**, set how many cores and how much memory agents may
+use. Changes apply to running jobs at once, without restarting them. With
+nothing set the node grants half its threads and half its memory. Lowering
+memory below what a job uses squeezes the job first and sets the hard limit
+once it fits; the job's owner is told. **Pause this node** stops new jobs
+and freezes running ones until you resume. On Discord: `/limit`, `/pause`,
+`/resume`. **Remove node** fails its running jobs and keeps it from
+reconnecting; to use the machine again, enrol it anew.
+
+### Isolation per OS
+
+| Node | How jobs run | Limits |
+|---|---|---|
+| Linux with rootless podman | one container per job, by default a read-only view of the host system (`--image` for an OCI image); GPU through `/dev/dri`, NVIDIA through CDI | hard, live (cgroups) |
+| Linux without a usable container runtime | native process as the helper's user | hard with a delegated cgroup or systemd scope, else best effort (`--limiter`) |
+| macOS | native process as you, no isolation (D5) | CPU throttled by pausing and resuming the job; memory only reported. Never run |
+| Windows | native process as you, no isolation (D5), in a job object | CPU rate and memory, hard. Never run |
+
+On macOS and Windows an agent's job can do anything you can on that
+machine. GPU access in containers was not tried on real NVIDIA, AMD or
+Intel hardware.
+
+**Windows toolchains.** A project that should build on Windows commits a
+`scoopfile.json` (the output of `scoop export`) and, for MSVC, a
+`.vsconfig`; the helper installs the listed Scoop buckets and apps (pinned
+versions are honoured) and the Visual Studio components before the job.
+Never run on Windows.
+
+**Windows VM on a Linux node (experimental).** `services.galactus-node.windowsVm.enable`
+installs QEMU, firmware, swtpm and drivers. The VM is created and started by
+hand with `galactus-winvm` and a JSON config (see
+[spikes/windows-vm.md](spikes/windows-vm.md)); the helper and the UI do not
+manage it. The guest side (unattended install, enrolment inside Windows)
+has never run.
+
+## 9. Previews
+
+Previews let you open a web server an agent started on a node. The server
+needs `services.galactus.previewDomain` and a wildcard DNS record
+([deploy.md](deploy.md#1-dns)); without them `galactus preview` says so.
+
+The agent starts the server detached and asks for a preview:
+
+```sh
+JOB=$(galactus run --detach -- npm run dev -- --host 0.0.0.0 --port 5173)
+galactus preview --job "$JOB" --port 5173
+```
+
+The URL appears in the session's side panel under **Previews** (and usually
+in the agent's message). Each preview has its own host
+`<id>.preview.example.org`. Opening it from the UI gives that one host a
+login cookie for 12 hours; the page cannot reach the Galactus UI or other
+previews. A preview stops working when its job ends; the **x** next to it
+removes it. After a restart of galactusd, reload preview pages. Previews
+cannot call each other from the browser (a frontend preview cannot use a
+backend preview's URL).
+
+## 10. Artifacts
+
+`galactus artifact PATH` hands you a file: a built binary, an installer, a
+report. It appears in the session's side panel for download. A file of the
+same name replaces the earlier one. The limits are 256 MiB per file and
+1 GiB per session; `galactus doctor` shows them. Files a job made on a node
+must be fetched first (`galactus fetch`).
+
+## 11. Pull requests
+
+Agents commit on their session branch and cannot push. `galactus pr`
+(or **Open pull request** in the session, with a title and description)
+pushes the branch through galactusd and opens the pull request, or updates
+it if one is open. galactusd refuses to push to the default branch. You
+review and merge on GitHub; every pull request is listed in the project's
+**Pull requests** tab. After a merge, start a new session or ask the agent
+to `galactus sync` and continue.
+
+## 12. Deployments
+
+A deployment target is a NixOS server that runs a project. The full
+behaviour is in [deployments.md](deployments.md); setup in
+[deploy.md, section 7](deploy.md#7-deployment-targets).
+
+**Know the risk first.** Any session of any project can deploy to any
+registered target, and the project's deploy hooks run as root there. A
+prompt-injected agent is therefore root on every target, production
+included (security review, "accepted risks"). Register only servers you
+accept that for.
+
+### Setting up
+
+1. **Backups** (optional but recommended): set
+   `services.galactus.backup.test` and `.production` to two different restic
+   repositories with different credentials (D21).
+2. **Deploy > SSH keys**: generate a key (or import an unencrypted Ed25519,
+   ECDSA or RSA key). Copy its public key.
+3. On the server: import `galactus.nixosModules.deploy-target` in its NixOS
+   configuration, set `services.galactus-deploy-target = { enable = true;
+   authorizedKeys = [ "<public key>" ]; };`, and install that first
+   generation yourself.
+4. **Deploy > Targets > Add target**: name (`[a-z0-9-]`), kind **Test** or
+   **Production**, host, user (root, or a user with passwordless sudo),
+   port, key, and **Agents may run commands on this target** (on by
+   default for test, off for production). Leave **Build on** at **On the
+   target itself**: building on a node is not implemented and is refused.
+5. On the target's page, **Check connection**: the first check pins the
+   server's host key. Compare the fingerprint with
+   `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the server.
+6. In the project: a `nixosConfigurations.<target name>` output in
+   `flake.nix`, and optionally `galactus.json` at the root:
+
+   ```json
+   {
+     "version": 1,
+     "targets": {
+       "staging": {},
+       "prod": {
+         "state": {
+           "directories": ["/var/lib/app"],
+           "databases": [{ "name": "app",
+                           "dump": "runuser -u postgres -- pg_dump -Fc app",
+                           "restore": "runuser -u postgres -- pg_restore --clean --if-exists -d app" }],
+           "services": ["app"]
+         },
+         "health_check": { "command": "curl -fsS http://127.0.0.1:8080/health" }
+       }
+     }
+   }
+   ```
+
+   Once the file exists it must name every target the project deploys to.
+   All fields are in [deployments.md](deployments.md#the-deploy-declaration-galactusjson).
+
+### Deploying
+
+- **Agents** run `galactus deploy TARGET`: it deploys the commit they are
+  on and follows the log until the system is live and healthy. Exit 10:
+  failed, target unchanged; 11: failed and reverted itself; 12: target
+  busy; 13: state unknown, the agent is told to stop and tell you.
+- **You**: **Deploy…** on a target or in a project's **Deployments** tab,
+  **Deploy to a target** in a session, or `/deploy` on Discord.
+
+What happens: the committed tree is copied to the target and built there;
+a revert timer is armed on the target; the new system is activated, then
+confirmed over a fresh SSH connection and by the health check; only then
+does it become the boot default. If anything after activation fails, or the
+control plane loses the server, the target returns to the previous system
+by itself. A failed deployment ends as **unchanged**, **reverted** or
+**unknown** (look at the server). Logs are in **Deploy > History** and on
+the deployment's page.
+
+**Test versus production.**
+
+| | Test | Production |
+|---|---|---|
+| Agents may deploy | yes | yes, without approval (D15); they are told to do it only when the task calls for it |
+| Backup before each deploy | no | yes, of the data `galactus.json` declares; fails the deploy if it cannot be made |
+| Skip that backup | | only you, with **Skip the backup** in the deploy sheet; agents cannot (D22) |
+| `galactus exec` for agents | allowed by default | off by default |
+| Backup repository | `backup.test` | `backup.production` |
+
+**Rollback** returns the target to the system before the project's last
+live deployment, through the same guarded activation; it does not touch
+data. Agents: `galactus rollback TARGET`; you: the project's
+**Deployments** tab or `/rollback` on Discord. Two rollbacks in a row are
+refused.
+
+### Backups and restore
+
+Backups run on the target with restic: on a schedule (the module's timer,
+`schedule` of the repository settings, default daily), before every
+production deploy, and on demand (`galactus backup TARGET`, or **Backup**
+on the target's page). The target's page shows the last successful backup
+and the snapshots.
+
+**Restore** is yours only; agents have no command for it. On the target's
+page under **Backups**, pick a snapshot and **Restore**. Galactus backs up
+the current data first (best effort), stops the declared services, restores
+the directories exactly as in the snapshot and feeds database dumps to
+their `restore` commands, starts the services, and runs the health check.
+
+Every action on a target, by you or an agent, is in the target's **Audit
+log**.
+
+## 13. The Discord bot
+
+Set up as described in [discord-setup.md](discord-setup.md). The bot obeys
+only your user in your server. It gives you a channel per project and an
+`inbox` channel: a message in a project channel becomes an idea, a message
+in a session's thread goes to the agent, questions arrive in the session's
+thread with answer buttons, and deployments are posted. Slash commands
+cover ideas, new sessions, handoff, usage, digests, quiet hours,
+deployments, rollbacks and node limits.
+
+**It has never been run against real Discord**, only against a fake API.
+
+## 14. Notifications
+
+**Settings > Notifications** turns on push notifications for this browser or
+installed app (it needs HTTPS). Galactus sends one for each new question,
+each session that becomes idle (waiting for you), failed or limited, each
+pull request, and each deployment that goes live, fails or is rolled back.
+The bell in the UI keeps the recent ones; the same settings page chooses
+which kinds also pop up while the UI is open. Push through a real push
+service has not been observed yet.
+
+Known gap: the push for a deployment links to `/deployments/<id>`, which the
+UI does not route (its page is `/deploy/deployments/<id>`).
+
+## 15. When things go wrong
+
+**Where to look.**
+
+| What | Where |
+|---|---|
+| galactusd | `journalctl -u galactus -f`; `journalctl -u caddy -f` for the proxy |
+| a session | its timeline: errors, state changes and their reasons are events |
+| a job | the session's side panel, or `galactus logs JOB` in the session |
+| a deployment | **Deploy > History** and the deployment's page; the target's **Audit log** |
+| a node | `journalctl --user -u galactus-node` as the helper's user (NixOS: `journalctl _SYSTEMD_USER_UNIT=galactus-node.service`); `galactus-node status` |
+| the configuration | `galactusd -check-config -config <file>` prints every error and warning without starting |
+| health | `curl https://galactus.example.org/healthz` answers `ok` when galactusd serves and its database answers |
+
+**`galactus doctor`.** Inside a session it checks the socket, the session,
+nodes, previews, targets, artifacts, sync and the git tree, and says what
+to do about each. Ask the agent to run it when its `galactus` commands
+behave oddly.
+
+**A node does not connect.**
+
+- `galactus-node status` on the node.
+- Port 8421 must reach galactusd directly, not through Caddy or a
+  TLS-terminating load balancer.
+- An expired token: create a new one. "already enrolled": add `--force` to
+  enrol again. A fingerprint mismatch means the URL does not lead to your
+  control plane.
+- The NixOS service retries every 15 seconds until the node is enrolled.
+
+**A session is limited.** Wait (it continues by itself when the limit lifts),
+send a message to try the same account earlier, or **Hand off** to another
+account. Check **Accounts** for which accounts have room.
+
+**A session failed.** Read the last error in its timeline, then send a
+message to try again. If the agent CLI itself cannot start (missing binary,
+expired login), log the account in again from **Accounts**.
+
+**A session seems stuck.** A turn silent for 30 minutes is flagged as
+stalled. **Interrupt**, or **Open terminal** to look at the CLI directly.
+
+**A target's host key changed.** Every operation on it stops, agents
+included, until you act. Find out why first (reinstalled server, or someone
+in the middle). If the change is legitimate, the pin has to be cleared and
+the target checked again. The API supports that (saving the target with an
+empty host key), but the web UI has no control for it yet; until it does,
+remove the target and add it again, which loses its rollback history.
+
+**A deployment ended "unknown".** The target could not be verified. Log in
+to the server, look at `systemctl list-units 'galactus-revert-*'` and the
+running system, and fix it by hand before the next deploy.

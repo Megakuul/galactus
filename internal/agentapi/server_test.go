@@ -1,0 +1,650 @@
+package agentapi_test
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/megakuul/galactus/internal/agentapi"
+	"github.com/megakuul/galactus/internal/agentapi/agentapitest"
+	"github.com/megakuul/galactus/internal/agentapi/wire"
+	"github.com/megakuul/galactus/internal/core"
+	"github.com/megakuul/galactus/internal/proto"
+)
+
+type fixture struct {
+	srv      *agentapi.Server
+	nodes    *agentapitest.Nodes
+	inbox    *agentapitest.Inbox
+	projects *agentapitest.Projects
+	bus      *agentapitest.Bus
+	previews *agentapitest.Previews
+	deploys  *agentapitest.Deployments
+	dir      string
+	sockDir  string
+	artDir   string
+}
+
+func workstation() core.Node {
+	return core.Node{
+		ID: "n1", Name: "workstation", Online: true,
+		Capabilities: proto.Capabilities{
+			OS: "linux", Arch: "amd64", MemoryBytes: 64 << 30,
+			CPU:      proto.CPU{Model: "AMD Ryzen 9 7950X 16-Core Processor", Cores: 16, Threads: 32, Flags: []string{"avx2", "avx512f"}},
+			GPUs:     []proto.GPU{{Vendor: "amd", Model: "Radeon RX 7900 XTX", VRAMBytes: 24 << 30, APIs: map[string]string{"vulkan": "1.3"}}},
+			Displays: []string{"wayland"},
+		},
+		Limits: proto.Limits{Cores: 16, MemoryBytes: 32 << 30},
+		Load:   proto.Load{JobCores: 4, JobMemoryBytes: 8 << 30, MemoryUsedBytes: 20 << 30},
+	}
+}
+
+func laptop() core.Node {
+	return core.Node{
+		ID: "n2", Name: "laptop", Online: false, LastSeen: time.Now().Add(-3 * time.Hour),
+		Capabilities: proto.Capabilities{OS: "darwin", Arch: "arm64", MemoryBytes: 16 << 30, CPU: proto.CPU{Cores: 8, Threads: 8}},
+	}
+}
+
+func staging() core.DeployTarget {
+	return core.DeployTarget{ID: "t1", Name: "staging", Kind: core.TargetTest, Host: "staging.example.com", HostKey: "ssh-ed25519 AAAA", AllowExec: true}
+}
+
+func prod() core.DeployTarget {
+	return core.DeployTarget{ID: "t2", Name: "prod", Kind: core.TargetProduction, Host: "example.com", Port: 2222, HostKey: "ssh-ed25519 BBBB"}
+}
+
+func newFixture(t *testing.T, nodes ...core.Node) *fixture {
+	t.Helper()
+	sockDir, err := os.MkdirTemp("", "ga")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(sockDir) })
+	f := &fixture{
+		nodes:    agentapitest.NewNodes(nodes...),
+		inbox:    agentapitest.NewInbox(),
+		projects: agentapitest.NewProjects(core.Project{ID: "p1", Slug: "demo", Name: "Demo", GitHubRepo: "u/demo", DefaultBranch: "main"}, core.Project{ID: "p2", Slug: "other", Name: "Other"}),
+		bus:      &agentapitest.Bus{},
+		previews: &agentapitest.Previews{Domain: "preview.example.com"},
+		deploys:  agentapitest.NewDeployments(staging(), prod()),
+		dir:      t.TempDir(),
+		sockDir:  sockDir,
+		artDir:   t.TempDir(),
+	}
+	f.projects.Bus = f.bus
+	f.srv = agentapi.New(f.deps())
+	t.Cleanup(func() { f.srv.Close() })
+	return f
+}
+
+func (f *fixture) deps() agentapi.Deps {
+	return agentapi.Deps{
+		Nodes: f.nodes, Inbox: f.inbox, Projects: f.projects, Bus: f.bus,
+		Deployments: f.deploys, Previews: f.previews,
+		SocketDir: f.sockDir, ArtifactsDir: f.artDir,
+	}
+}
+
+func (f *fixture) open(t *testing.T, id, project string) (string, func() error) {
+	t.Helper()
+	return f.openSession(t, core.Session{ID: id, ProjectID: project, Branch: "galactus/" + id, Agent: core.AgentClaude, State: core.SessionRunning})
+}
+
+func (f *fixture) openSession(t *testing.T, s core.Session) (string, func() error) {
+	t.Helper()
+	path, closeFn, err := f.srv.Open(context.Background(), s, f.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { closeFn() })
+	return path, closeFn
+}
+
+// ---------------------------------------------------------------- a tiny client
+
+type cl struct{ sock string }
+
+func (c cl) http() *http.Client {
+	return &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		var d net.Dialer
+		return d.DialContext(ctx, "unix", c.sock)
+	}}}
+}
+
+func (c cl) do(t *testing.T, method, path string, body, out any) int {
+	t.Helper()
+	var rd io.Reader
+	if body != nil {
+		b, _ := json.Marshal(body)
+		rd = bytes.NewReader(b)
+	}
+	req, _ := http.NewRequest(method, "http://x"+path, rd)
+	resp, err := c.http().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if out != nil && resp.StatusCode/100 == 2 {
+		if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return resp.StatusCode
+}
+
+type runStream struct {
+	conn net.Conn
+	br   *bufio.Reader
+}
+
+func (c cl) run(t *testing.T, req wire.RunRequest) *runStream {
+	t.Helper()
+	conn, err := net.Dial("unix", c.sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(req)
+	hreq, _ := http.NewRequest("POST", "http://x"+wire.PathRun, bytes.NewReader(b))
+	hreq.Header.Set("Connection", "Upgrade")
+	hreq.Header.Set("Upgrade", wire.RunUpgrade)
+	if err := hreq.Write(conn); err != nil {
+		t.Fatal(err)
+	}
+	br := bufio.NewReader(conn)
+	resp, err := http.ReadResponse(br, hreq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusSwitchingProtocols {
+		b, _ := io.ReadAll(resp.Body)
+		t.Fatalf("run: %s %s", resp.Status, b)
+	}
+	return &runStream{conn: conn, br: br}
+}
+
+// collect reads frames until exit or error.
+type result struct {
+	stdout, stderr bytes.Buffer
+	phases         []proto.JobPhase
+	job            wire.JobInfo
+	exit           *proto.JobExit
+	err            *wire.Error
+}
+
+func (s *runStream) next(t *testing.T) (byte, []byte) {
+	t.Helper()
+	typ, p, err := wire.ReadFrame(s.br)
+	if err != nil {
+		t.Fatalf("read frame: %v", err)
+	}
+	return typ, p
+}
+
+func (s *runStream) collect(t *testing.T) result {
+	t.Helper()
+	var r result
+	for {
+		typ, p := s.next(t)
+		switch typ {
+		case wire.FrameStdout:
+			r.stdout.Write(p)
+		case wire.FrameStderr:
+			r.stderr.Write(p)
+		case wire.FrameState:
+			var st proto.JobStateUpdate
+			json.Unmarshal(p, &st)
+			r.phases = append(r.phases, st.Phase)
+		case wire.FrameJob:
+			json.Unmarshal(p, &r.job)
+		case wire.FrameExit:
+			r.exit = &proto.JobExit{}
+			json.Unmarshal(p, r.exit)
+			return r
+		case wire.FrameError:
+			r.err = &wire.Error{}
+			json.Unmarshal(p, r.err)
+			return r
+		}
+	}
+}
+
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// ---------------------------------------------------------------- tests
+
+func TestOpenSocket(t *testing.T) {
+	f := newFixture(t, workstation())
+	path, closeFn := f.open(t, "s1", "p1")
+	fi, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Mode()&os.ModeSocket == 0 || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("socket mode %v, want socket 0600", fi.Mode())
+	}
+	if _, _, err := f.srv.Open(context.Background(), core.Session{ID: "s1", ProjectID: "p1"}, f.dir); !errors.Is(err, core.ErrConflict) {
+		t.Fatalf("second Open: %v, want ErrConflict", err)
+	}
+	if err := closeFn(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("socket still there after close: %v", err)
+	}
+	if err := closeFn(); err != nil {
+		t.Fatalf("second close: %v", err)
+	}
+	// The session can be opened again after closing.
+	f.open(t, "s1", "p1")
+}
+
+func TestSocketPathFitsLimit(t *testing.T) {
+	f := newFixture(t)
+	// Long enough that "<26-char id>.sock" does not fit but a short hash does.
+	long := filepath.Join(f.sockDir, strings.Repeat("d", 80-len(f.sockDir)))
+	deps := f.deps()
+	deps.SocketDir = long
+	srv := agentapi.New(deps)
+	id := core.NewID()
+	path, closeFn, err := srv.Open(context.Background(), core.Session{ID: id, ProjectID: "p1"}, f.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeFn()
+	if len(path) > 103 {
+		t.Fatalf("socket path is %d bytes", len(path))
+	}
+	if code := (cl{path}).do(t, "GET", wire.PathNodes, nil, nil); code != 200 {
+		t.Fatalf("nodes: %d", code)
+	}
+
+	tooLong := filepath.Join(f.sockDir, strings.Repeat("d", 100))
+	deps.SocketDir = tooLong
+	if _, _, err := agentapi.New(deps).Open(context.Background(), core.Session{ID: id, ProjectID: "p1"}, f.dir); err == nil {
+		t.Fatal("expected an error for a socket dir that is too long")
+	}
+}
+
+func TestNodesView(t *testing.T) {
+	f := newFixture(t, workstation(), laptop())
+	path, _ := f.open(t, "s1", "p1")
+	var nodes []wire.NodeView
+	if code := (cl{path}).do(t, "GET", wire.PathNodes, nil, &nodes); code != 200 {
+		t.Fatal(code)
+	}
+	if len(nodes) != 2 {
+		t.Fatalf("%d nodes", len(nodes))
+	}
+	ws := nodes[0]
+	if ws.Free.Cores != 12 || ws.Free.MemoryBytes != 24<<30 {
+		t.Fatalf("workstation free = %+v, want 12 cores 24G", ws.Free)
+	}
+	lp := nodes[1]
+	if lp.EffectiveLimits.Cores != 4 || lp.EffectiveLimits.MemoryBytes != 8<<30 || lp.Free.Cores != 0 {
+		t.Fatalf("laptop limits %+v free %+v: want defaults half/half and nothing free while offline", lp.EffectiveLimits, lp.Free)
+	}
+}
+
+func TestRunStreamsAndExits(t *testing.T) {
+	f := newFixture(t, workstation())
+	f.nodes.Script = func(j *agentapitest.Job) {
+		j.Phase(proto.PhaseSyncing, "")
+		j.Phase(proto.PhaseRunning, "")
+		j.Stdout("out1\n")
+		j.Stderr("err1\n")
+		j.Stdout("out2\n")
+		j.ExitWith(proto.JobExit{ExitCode: 3, WallSeconds: 1.5})
+	}
+	path, _ := f.open(t, "s1", "p1")
+	s := (cl{path}).run(t, wire.RunRequest{Argv: []string{"make", "test"}, Cwd: filepath.Join(f.dir, "sub"), Subdir: "pkg"})
+	r := s.collect(t)
+	if r.exit == nil || r.exit.ExitCode != 3 {
+		t.Fatalf("exit %+v err %+v", r.exit, r.err)
+	}
+	if r.stdout.String() != "out1\nout2\n" || r.stderr.String() != "err1\n" {
+		t.Fatalf("stdout %q stderr %q", r.stdout.String(), r.stderr.String())
+	}
+	if r.job.NodeName != "workstation" || r.job.ID == "" {
+		t.Fatalf("job frame %+v", r.job)
+	}
+	req := f.nodes.Reqs()[0]
+	if req.SessionID != "s1" || req.ProjectID != "p1" || req.Dir != f.dir || req.Subdir != "sub/pkg" {
+		t.Fatalf("job request %+v", req)
+	}
+
+	var jobs []wire.JobInfo
+	(cl{path}).do(t, "GET", wire.PathJobs, nil, &jobs)
+	if len(jobs) != 1 || jobs[0].State != core.JobDone || jobs[0].Exit.ExitCode != 3 {
+		t.Fatalf("jobs %+v", jobs)
+	}
+}
+
+func TestRunRejectsDirOutsideTree(t *testing.T) {
+	f := newFixture(t, workstation())
+	path, _ := f.open(t, "s1", "p1")
+	for _, req := range []wire.RunRequest{
+		{Argv: []string{"ls"}, Cwd: f.dir, Subdir: "../.."},
+		{Argv: []string{"ls"}, Cwd: f.dir, Subdir: "/etc"},
+		{Argv: []string{"ls"}, Cwd: "/elsewhere", GitRel: "../x"},
+		{Argv: nil, Cwd: f.dir},
+	} {
+		if code := (cl{path}).do(t, "POST", wire.PathRun, req, nil); code != http.StatusBadRequest {
+			t.Errorf("%+v: status %d, want 400", req, code)
+		}
+	}
+	// A sandbox mounting the tree elsewhere falls back to the git-relative path.
+	f.nodes.Script = func(j *agentapitest.Job) {}
+	(cl{path}).run(t, wire.RunRequest{Argv: []string{"ls"}, Cwd: "/work/a/b", GitRel: "a/b"}).collect(t)
+	if got := f.nodes.Reqs()[len(f.nodes.Reqs())-1].Subdir; got != "a/b" {
+		t.Fatalf("subdir %q, want a/b", got)
+	}
+}
+
+func TestRunStdin(t *testing.T) {
+	f := newFixture(t, workstation())
+	f.nodes.Script = func(j *agentapitest.Job) {
+		j.Stdout(strings.ToUpper(string(j.ReadAllStdin())))
+	}
+	path, _ := f.open(t, "s1", "p1")
+	s := (cl{path}).run(t, wire.RunRequest{Argv: []string{"cat"}, Cwd: f.dir})
+	typ, _ := s.next(t)
+	if typ != wire.FrameJob {
+		t.Fatalf("first frame %c, want job", typ)
+	}
+	wire.WriteFrame(s.conn, wire.FrameStdin, []byte("hello "))
+	wire.WriteFrame(s.conn, wire.FrameStdin, []byte("world"))
+	wire.WriteFrame(s.conn, wire.FrameStdinEOF, nil)
+	r := s.collect(t)
+	if r.stdout.String() != "HELLO WORLD" {
+		t.Fatalf("stdout %q", r.stdout.String())
+	}
+}
+
+func TestRunDisconnectCancels(t *testing.T) {
+	f := newFixture(t, workstation())
+	f.nodes.Script = func(j *agentapitest.Job) {
+		j.Phase(proto.PhaseRunning, "")
+		<-j.Canceled()
+		j.Exit(130)
+	}
+	path, _ := f.open(t, "s1", "p1")
+	s := (cl{path}).run(t, wire.RunRequest{Argv: []string{"sleep", "100"}, Cwd: f.dir})
+	s.next(t) // job
+	s.next(t) // running
+	s.conn.Close()
+	waitFor(t, "cancel", func() bool { return f.nodes.AllJobs()[0].IsCanceled() })
+	<-f.nodes.AllJobs()[0].Done()
+	var jobs []wire.JobInfo
+	waitFor(t, "canceled state", func() bool {
+		(cl{path}).do(t, "GET", wire.PathJobs, nil, &jobs)
+		return jobs[0].State == core.JobCanceled
+	})
+}
+
+func TestRunCancelFrame(t *testing.T) {
+	f := newFixture(t, workstation())
+	f.nodes.Script = func(j *agentapitest.Job) {
+		j.Phase(proto.PhaseRunning, "")
+		<-j.Canceled()
+		j.Stderr("terminated\n")
+		j.Exit(143)
+	}
+	path, _ := f.open(t, "s1", "p1")
+	s := (cl{path}).run(t, wire.RunRequest{Argv: []string{"sleep", "100"}, Cwd: f.dir})
+	s.next(t)
+	s.next(t)
+	wire.WriteFrame(s.conn, wire.FrameCancel, nil)
+	r := s.collect(t)
+	if r.exit == nil || r.stderr.String() != "terminated\n" {
+		t.Fatalf("after cancel: exit %+v stderr %q", r.exit, r.stderr.String())
+	}
+}
+
+func TestCancelWhileQueued(t *testing.T) {
+	f := newFixture(t, workstation())
+	f.nodes.Block = make(chan struct{})
+	path, _ := f.open(t, "s1", "p1")
+	s := (cl{path}).run(t, wire.RunRequest{Argv: []string{"true"}, Cwd: f.dir})
+	typ, p := s.next(t)
+	var st proto.JobStateUpdate
+	json.Unmarshal(p, &st)
+	if typ != wire.FrameState || st.Phase != wire.PhaseQueued {
+		t.Fatalf("frame %c %s, want queued state", typ, p)
+	}
+	wire.WriteFrame(s.conn, wire.FrameCancel, nil)
+	r := s.collect(t)
+	if r.err == nil || len(f.nodes.Placed()) != 0 || f.nodes.AllJobs()[0].Job().State != core.JobCanceled {
+		t.Fatalf("want an error frame and no job, got %+v, %d jobs", r, len(f.nodes.AllJobs()))
+	}
+}
+
+func TestDetachSurvivesDisconnectAndClose(t *testing.T) {
+	f := newFixture(t, workstation())
+	f.nodes.Script = func(j *agentapitest.Job) {
+		j.Phase(proto.PhaseRunning, "")
+		for i := 0; ; i++ {
+			select {
+			case <-j.Canceled():
+				j.Exit(143)
+				return
+			case <-time.After(time.Millisecond):
+			}
+			if i < 5 {
+				j.Stdout(fmt.Sprintf("line %d\n", i))
+			}
+		}
+	}
+	path, closeFn := f.open(t, "s1", "p1")
+	c := cl{path}
+	s := c.run(t, wire.RunRequest{Argv: []string{"serve"}, Cwd: f.dir, Detach: true})
+	s.next(t)
+	s.next(t)
+	s.conn.Close()
+
+	job := f.nodes.AllJobs()[0]
+	waitFor(t, "output in logs", func() bool {
+		resp, err := c.http().Get("http://x" + strings.Replace(wire.PathJobLogs, "{id}", job.Job().ID, 1))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var out bytes.Buffer
+		for {
+			typ, p, err := wire.ReadFrame(resp.Body)
+			if err != nil {
+				break
+			}
+			if typ == wire.FrameStdout {
+				out.Write(p)
+			}
+		}
+		return strings.Contains(out.String(), "line 4\n")
+	})
+	if job.IsCanceled() {
+		t.Fatal("detached job was canceled on disconnect")
+	}
+
+	// A second, attached job is canceled by Close; the detached one is not.
+	f.nodes.Script = func(j *agentapitest.Job) {
+		j.Phase(proto.PhaseRunning, "")
+		<-j.Canceled()
+		j.Exit(143)
+	}
+	s2 := c.run(t, wire.RunRequest{Argv: []string{"sleep", "1000"}, Cwd: f.dir})
+	s2.next(t)
+	s2.next(t)
+	attached := f.nodes.AllJobs()[1]
+	closeFn()
+	waitFor(t, "attached job canceled", attached.IsCanceled)
+	time.Sleep(20 * time.Millisecond)
+	if job.IsCanceled() {
+		t.Fatal("detached job was canceled on session close")
+	}
+	job.Cancel()
+	<-job.Done()
+}
+
+func TestNoCapacityExplains(t *testing.T) {
+	ws := workstation()
+	f := newFixture(t, ws, laptop())
+	f.nodes.RunErr = fmt.Errorf("%w: no node has kvm", core.ErrNoCapacity)
+	path, _ := f.open(t, "s1", "p1")
+	r := (cl{path}).run(t, wire.RunRequest{Argv: []string{"x"}, Cwd: f.dir, Needs: core.JobNeeds{OS: "linux", KVM: true, GPUAPIs: []string{"cuda"}, GPU: true}}).collect(t)
+	if r.err == nil || r.err.Code != wire.CodeNoCapacity {
+		t.Fatalf("want no_capacity, got %+v", r)
+	}
+	got := fmt.Sprint(r.err.Excluded)
+	for _, want := range []string{"workstation", "no kvm", "cuda", "laptop", "offline, last seen 3h ago", "os is darwin, need linux"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("explanation %s lacks %q", got, want)
+		}
+	}
+	if !strings.Contains(r.err.Message, "no node has kvm") {
+		t.Errorf("scheduler message lost: %q", r.err.Message)
+	}
+
+	// An unknown --on machine is explained too.
+	f.nodes.RunErr = core.ErrNotFound
+	r = (cl{path}).run(t, wire.RunRequest{Argv: []string{"x"}, Cwd: f.dir, Needs: core.JobNeeds{Node: "nope"}}).collect(t)
+	if r.err == nil || r.err.Code != wire.CodeNoCapacity || !strings.Contains(fmt.Sprint(r.err.Excluded), "known: workstation, laptop") {
+		t.Fatalf("unknown node: %+v", r.err)
+	}
+}
+
+func TestQuestionsAndScoping(t *testing.T) {
+	f := newFixture(t, workstation())
+	pathA, _ := f.open(t, "sA", "p1")
+	pathB, _ := f.open(t, "sB", "p1")
+	a, b := cl{pathA}, cl{pathB}
+
+	var q core.Question
+	if code := a.do(t, "POST", wire.PathQuestions, wire.AskRequest{Text: "Postgres or SQLite?", Options: []string{"Postgres", "SQLite"}}, &q); code != 200 {
+		t.Fatal(code)
+	}
+	if q.SessionID != "sA" || q.ProjectID != "p1" || q.ID == "" {
+		t.Fatalf("question %+v", q)
+	}
+	var open []core.Question
+	a.do(t, "GET", wire.PathQuestions, nil, &open)
+	if len(open) != 1 {
+		t.Fatalf("A sees %d open questions", len(open))
+	}
+	b.do(t, "GET", wire.PathQuestions, nil, &open)
+	if len(open) != 0 {
+		t.Fatalf("B sees A's question")
+	}
+	if code := b.do(t, "GET", "/v1/questions/"+q.ID, nil, nil); code != 404 {
+		t.Fatalf("B reading A's question: %d", code)
+	}
+
+	// Waiting with a timeout returns the open question.
+	var got core.Question
+	a.do(t, "GET", "/v1/questions/"+q.ID+"?wait=1&timeout=50ms", nil, &got)
+	if got.Answered {
+		t.Fatal("answered?")
+	}
+	// Waiting blocks until the answer arrives.
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		f.inbox.Answer(context.Background(), q.ID, "SQLite")
+	}()
+	a.do(t, "GET", "/v1/questions/"+q.ID+"?wait=1", nil, &got)
+	if !got.Answered || got.Answer != "SQLite" {
+		t.Fatalf("after wait: %+v", got)
+	}
+
+	// Jobs, logs and cancel are scoped as well.
+	f.nodes.Script = func(j *agentapitest.Job) {
+		j.Phase(proto.PhaseRunning, "")
+		<-j.Canceled()
+		j.Exit(1)
+	}
+	s := a.run(t, wire.RunRequest{Argv: []string{"serve"}, Cwd: f.dir, Detach: true})
+	s.next(t)
+	jobID := f.nodes.AllJobs()[0].Job().ID
+	var jobs []wire.JobInfo
+	b.do(t, "GET", wire.PathJobs, nil, &jobs)
+	if len(jobs) != 0 {
+		t.Fatalf("B sees A's jobs: %+v", jobs)
+	}
+	if code := b.do(t, "POST", "/v1/jobs/"+jobID+"/cancel", nil, nil); code != 404 {
+		t.Fatalf("B canceling A's job: %d", code)
+	}
+	if code := b.do(t, "GET", "/v1/jobs/"+jobID+"/logs", nil, nil); code != 404 {
+		t.Fatalf("B reading A's logs: %d", code)
+	}
+	if code := b.do(t, "POST", wire.PathPreviews, wire.PreviewRequest{Port: 80, Job: jobID}, nil); code != 404 {
+		t.Fatalf("B previewing A's job: %d", code)
+	}
+	if f.nodes.AllJobs()[0].IsCanceled() {
+		t.Fatal("job canceled by another session")
+	}
+	if code := a.do(t, "POST", "/v1/jobs/"+jobID+"/cancel", nil, nil); code != 200 {
+		t.Fatalf("A canceling its job: %d", code)
+	}
+	waitFor(t, "cancel", f.nodes.AllJobs()[0].IsCanceled)
+	s.conn.Close()
+}
+
+func TestLogsFollow(t *testing.T) {
+	f := newFixture(t, workstation())
+	release := make(chan struct{})
+	f.nodes.Script = func(j *agentapitest.Job) {
+		j.Phase(proto.PhaseRunning, "")
+		j.Stdout("a\n")
+		<-release
+		j.Stderr("b\n")
+		j.Exit(4)
+	}
+	path, _ := f.open(t, "s1", "p1")
+	c := cl{path}
+	s := c.run(t, wire.RunRequest{Argv: []string{"x"}, Cwd: f.dir, Detach: true})
+	s.next(t)
+	s.next(t)
+	s.conn.Close()
+	id := f.nodes.AllJobs()[0].Job().ID
+	resp, err := c.http().Get("http://x/v1/jobs/" + url.PathEscape(id) + "/logs?follow=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var seq []string
+	for {
+		typ, p, err := wire.ReadFrame(resp.Body)
+		if err != nil {
+			t.Fatalf("logs ended without exit: %v (%v)", err, seq)
+		}
+		seq = append(seq, string(typ)+":"+string(p))
+		if typ == wire.FrameStdout {
+			close(release)
+		}
+		if typ == wire.FrameExit {
+			break
+		}
+	}
+	if len(seq) != 3 || seq[0] != "o:a\n" || seq[1] != "e:b\n" || !strings.Contains(seq[2], `"exit_code":4`) {
+		t.Fatalf("logs %q", seq)
+	}
+}

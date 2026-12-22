@@ -1,0 +1,186 @@
+# Galactus task runner. `just` lists the recipes; `just check` is what CI
+# runs. Every tool comes from the flake: inside `nix develop` (or direnv)
+# recipes use the dev shell directly, outside it they enter it themselves.
+# Tools the dev shell does not carry yet (golangci-lint, govulncheck, node,
+# jq) come from the flake's locked nixpkgs through tools/nixtool.
+
+set shell := ["bash", "-euo", "pipefail", "-c"]
+set positional-arguments
+
+dev := if env("IN_NIX_SHELL", "") != "" { "" } else { "nix develop --quiet -c" }
+# For multi-line recipes: re-run the whole recipe inside the dev shell once.
+reenter := if env("IN_NIX_SHELL", "") != "" { "true" } else { "exec nix develop --quiet -c " + just_executable() }
+system := arch() + "-" + replace(os(), "macos", "darwin")
+
+# The three shipped binaries. cmd/galactus-winvm is a debug driver, built by
+# the flake only (packages.x86_64-linux.galactus-winvm).
+bins := "./cmd/galactusd ./cmd/galactus ./cmd/galactus-node"
+
+# List the recipes
+[group('meta')]
+help:
+    @{{just_executable()}} --list --unsorted
+
+# Build galactusd, galactus and galactus-node into bin/
+[group('build')]
+build:
+    {{dev}} env CGO_ENABLED=0 go build -trimpath -o bin/ {{bins}}
+    @ls -l bin/
+
+# Build the three binaries through the flake, exactly as they ship
+[group('build')]
+build-nix:
+    nix build -L --no-link --print-out-paths .#galactusd .#galactus .#galactus-node
+
+# CGO_ENABLED=0 builds of galactus-node and galactus for linux/darwin/windows x amd64/arm64 into bin/cross/
+[group('build')]
+cross:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    {{reenter}} cross
+    fail=0
+    for os in linux darwin windows; do
+      for arch in amd64 arm64; do
+        ext=; [ "$os" = windows ] && ext=.exe
+        for cmd in galactus-node galactus; do
+          out=bin/cross/$cmd-$os-$arch$ext
+          if env CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -o "$out" ./cmd/$cmd; then
+            echo "ok    $out"
+          else
+            echo "FAIL  $cmd $os/$arch" >&2; fail=1
+          fi
+        done
+      done
+    done
+    exit $fail
+
+# Unit tests, -short, without the e2e suite (args go to `go test`, e.g. -run X)
+[group('test')]
+test *args:
+    {{dev}} bash -c 'go test -short "$@" $(go list -e ./... | grep -v /internal/e2e)' _ "$@"
+
+# Unit tests with the race detector (needs cgo for the race runtime only)
+[group('test')]
+test-race *args:
+    {{dev}} bash -c 'CGO_ENABLED=1 go test -race -short "$@" $(go list -e ./... | grep -v /internal/e2e)' _ "$@"
+
+# End-to-end suite in internal/e2e (builds the binaries, runs everything together)
+[group('test')]
+test-e2e *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if ! compgen -G 'internal/e2e/*_test.go' >/dev/null; then
+      echo "test-e2e: internal/e2e has no tests yet; nothing to run"; exit 0
+    fi
+    {{dev}} go test -count=1 -timeout 30m ./internal/e2e/... "$@"
+
+# Web UI: the Node unit tests in internal/web/test and the Go tests of internal/web
+[group('test')]
+test-ui:
+    {{dev}} tools/nixtool nodejs -- node --test internal/web/test/*.test.mjs
+    {{dev}} go test ./internal/web/...
+
+# List the NixOS VM checks of the flake (--json for CI)
+[group('test')]
+vm-list *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    names=$(nix eval --json .#checks.{{system}} --apply 'cs: builtins.filter (n: cs.${n} ? driver) (builtins.attrNames cs)')
+    if [ "${1:-}" = --json ]; then echo "$names"; else echo "$names" | tr -d '[]"' | tr , '\n'; fi
+
+# Run NixOS VM checks: all of them, or the named ones (needs KVM)
+[group('test')]
+test-vm *names:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    [ -w /dev/kvm ] || echo "warning: /dev/kvm is not writable; VM tests will be very slow or fail" >&2
+    names=("$@")
+    [ ${#names[@]} -gt 0 ] || mapfile -t names < <({{just_executable()}} vm-list)
+    for n in "${names[@]}"; do
+      echo "=== checks.{{system}}.$n"
+      nix build -L --no-link ".#checks.{{system}}.$n"
+    done
+
+# Evaluate the whole flake and build its non-VM checks (sandboxed go vet/go test, Caddyfile)
+[group('test')]
+flake-check:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    nix flake check --no-build
+    mapfile -t checks < <(nix eval --json .#checks.{{system}} --apply 'cs: builtins.filter (n: !(cs.${n} ? driver)) (builtins.attrNames cs)' | tr -d '[]"' | tr , '\n')
+    nix build -L --keep-going --no-link "${checks[@]/#/.#checks.{{system}}.}"
+
+# go vet over the module
+[group('lint')]
+vet:
+    {{dev}} go vet ./...
+
+# golangci-lint (.golangci.yml); packages that do not compile are listed, not hidden
+[group('lint')]
+lint *args:
+    {{dev}} tools/nixtool golangci-lint jq -- tools/lint.sh "$@"
+
+# Mechanical contract checks (imports, go.mod, cgo, gofmt, exits, constants, TODOs)
+[group('lint')]
+contracts *files:
+    {{dev}} go run ./tools/check-contracts "$@"
+
+# Format the given files or directories (Go: gofmt, Nix: nix fmt); no args = whole tree, including other people's files
+[group('lint')]
+fmt *paths:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    mapfile -d '' go < <(git ls-files -co --exclude-standard -z -- "$@" | grep -z '\.go$' || true)
+    [ ${#go[@]} -eq 0 ] || {{dev}} gofmt -w "${go[@]}"
+    nix fmt -- "$@"
+
+# Fail if any Go or Nix file is not formatted (read-only: formats a copy and compares)
+[group('lint')]
+fmt-check:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    fail=0
+    bad=$({{dev}} bash -c 'git ls-files -co --exclude-standard -z "*.go" | xargs -0 -r gofmt -l')
+    if [ -n "$bad" ]; then printf 'not gofmt-ed:\n%s\n' "$bad" | sed '2,$s/^/  /' >&2; fail=1; fi
+    # `nix fmt -- --ci` would rewrite files before failing; in a shared tree
+    # that edits other people's work. Format a copy instead.
+    tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+    git ls-files -co --exclude-standard -z '*.nix' | while IFS= read -r -d '' f; do
+      [ -f "$f" ] && mkdir -p "$tmp/$(dirname "$f")" && cp "$f" "$tmp/$f"
+    done
+    fmt=$(nix build --quiet --no-link --print-out-paths .#formatter.{{system}})
+    (cd "$tmp" && "$fmt/bin/treefmt" --tree-root "$tmp" --walk filesystem --no-cache --quiet) || true
+    badnix=$(cd "$tmp" && find . -name '*.nix' -printf '%P\n' | sort | while read -r f; do cmp -s "$f" "$OLDPWD/$f" || echo "$f"; done)
+    if [ -n "$badnix" ]; then printf 'not nixfmt-ed:\n%s\n' "$badnix" | sed '2,$s/^/  /' >&2; fail=1; fi
+    [ $fail -eq 0 ] || echo 'fix with: just fmt <paths>' >&2
+    exit $fail
+
+# govulncheck over the module (needs network for the vulnerability database)
+[group('lint')]
+vuln *args:
+    {{dev}} tools/nixtool govulncheck -- govulncheck "$@" ./...
+
+# Lint the GitHub workflows and the shell scripts
+[group('lint')]
+lint-ci:
+    tools/nixtool actionlint shellcheck -- actionlint
+    tools/nixtool shellcheck -- shellcheck tools/*.sh tools/nixtool tools/pre-commit
+
+# Recompute vendorHash in nix/package.nix after go.mod/go.sum changed
+[group('build')]
+vendor-hash:
+    nix/update-vendor-hash.sh
+
+# Web UI demo server with fake data, no login (args go to devserver: -addr, -quiet, -strict, -latency, ...)
+[group('run')]
+demo *args:
+    {{dev}} go run ./internal/web/devserver -demo "$@"
+
+# Start galactusd with a throwaway data dir; prints URL and setup token (arg: port)
+[group('run')]
+run port="8420":
+    {{dev}} tools/run-galactusd.sh "$@"
+
+# Everything CI checks except the VM and e2e jobs, in order, stopping at the first failure
+[group('meta')]
+check: fmt-check contracts vet lint test test-ui cross build-nix flake-check

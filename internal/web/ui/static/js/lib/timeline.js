@@ -1,0 +1,373 @@
+// Turns a session's event stream (core.Event, as normalised by the Claude
+// Code, Codex and Gemini adapters) into what the session screen shows: an
+// ordered list of items with tool calls paired with their results and
+// sub-agent events nested under the tool call that started them, the current
+// plan, the turn outline, token totals and the text being streamed. Pure.
+//
+// Events must be added in ascending seq order. Earlier pages are prepended
+// with prepend(), which rebuilds: a tool result whose tool_use was on an
+// earlier page only resolves then.
+
+import { describe, todoItems, outputText, oneLine } from './tools.js';
+import { diffTexts } from './diff.js';
+
+function dataOf(ev) {
+  const d = ev && ev.data;
+  if (d && typeof d === 'object') return d;
+  if (typeof d === 'string') {
+    try { const j = JSON.parse(d); return j && typeof j === 'object' ? j : { text: d }; } catch { return { text: d }; }
+  }
+  return {};
+}
+
+const str = (v) => (typeof v === 'string' ? v : v == null ? '' : String(v));
+
+/** Text of a user/assistant/thinking event, which may be a string or blocks. */
+function textOf(d) {
+  if (typeof d.text === 'string') return d.text;
+  if (Array.isArray(d.text)) return outputText(d.text);
+  if (typeof d.message === 'string') return d.message;
+  return '';
+}
+
+const ATTACH_RE = /\n*^Attached files?:[ \t]*((?:\n?[ \t]*(?:[-*] )?\S.*)+)\s*$/m;
+
+/** Splits "Attached files: a, b" (as the composer writes it) off a prompt. */
+export function splitAttachments(text) {
+  const m = ATTACH_RE.exec(text);
+  if (!m || m.index + m[0].length < text.trimEnd().length) return { text, files: [] };
+  const files = m[1].split(/[\n,]/).map((s) => s.replace(/^[ \t]*[-*] /, '').trim()).filter(Boolean);
+  return { text: text.slice(0, m.index).trimEnd(), files };
+}
+
+export class Timeline {
+  constructor() { this.reset(); }
+
+  reset() {
+    this.events = [];      // every event kept, ascending (raw events are not kept)
+    this.items = [];       // top-level items in display order
+    this.tools = new Map(); // tool id -> tool item, any depth
+    this.plan = null;      // {items, done, total, seq, time}
+    this.turns = [];       // [{key, seq, time, text}] one per real user message
+    this.firstSeq = 0;
+    this.lastSeq = 0;
+    this.state = null;     // last state event: {state, detail, until, time}
+    this.usage = { input: 0, output: 0, cached: 0, cost: 0, durationMs: 0, turns: 0, rate: null };
+    this.stream = { text: '', thinking: '' };
+    this.files = new Map(); // path -> {path, added: bool, calls: [tool item]}
+    this.queue = new Map(); // message id -> {id, text, time}: sent, waiting for the turn to end
+    this.rev = 0;          // bumped on every change
+    this.changed = new Set(); // keys of items changed since takeChanged()
+  }
+
+  /** Adds events (any order within the batch); ignores ones already seen. */
+  add(events) {
+    const list = (Array.isArray(events) ? events : [events]).filter((e) => e && e.kind !== 'raw' && e.kind !== 'delta');
+    list.sort((a, b) => a.seq - b.seq);
+    let added = 0;
+    for (const ev of list) {
+      if (ev.seq && ev.seq <= this.lastSeq) continue;
+      this.events.push(ev);
+      this.#apply(ev);
+      added++;
+    }
+    return added;
+  }
+
+  /** Adds a page of earlier events and rebuilds. */
+  prepend(events) {
+    const fresh = (events || []).filter((e) => e && e.kind !== 'raw' && e.kind !== 'delta' && (!this.firstSeq || e.seq < this.firstSeq));
+    if (!fresh.length) return 0;
+    const all = fresh.concat(this.events).sort((a, b) => a.seq - b.seq);
+    const stream = this.stream;
+    this.reset();
+    for (const ev of all) { this.events.push(ev); this.#apply(ev); }
+    this.stream = stream;
+    return fresh.length;
+  }
+
+  /** A streaming piece from the session.delta topic. */
+  delta(d) {
+    const piece = str(d && d.text);
+    if (!piece) return;
+    if (d.thinking) this.stream.thinking += piece;
+    else this.stream.text += piece;
+    this.rev++;
+  }
+
+  takeChanged() {
+    const c = this.changed;
+    this.changed = new Set();
+    return c;
+  }
+
+  #touch(item) {
+    item.rev = (item.rev || 0) + 1;
+    // A change inside a sub-agent thread redraws the thread's root.
+    let top = item;
+    while (top.parent) { top = top.parent; top.rev++; }
+    this.changed.add(top.key);
+    this.rev++;
+  }
+
+  #push(item, parentID) {
+    const parent = parentID ? this.tools.get(parentID) : null;
+    if (parent) {
+      item.parent = parent;
+      parent.children.push(item);
+      this.#touch(item);
+      return;
+    }
+    this.items.push(item);
+    this.#touch(item);
+  }
+
+  #apply(ev) {
+    const d = dataOf(ev);
+    const seq = ev.seq || 0;
+    if (!this.firstSeq || seq < this.firstSeq) this.firstSeq = seq;
+    if (seq > this.lastSeq) this.lastSeq = seq;
+    const base = { key: 's' + seq, seq, time: ev.time, rev: 0, parent: null };
+    const parentID = str(d.parent_tool_use_id);
+
+    switch (ev.kind) {
+      case 'user': {
+        const full = textOf(d);
+        if (d.synthetic) {
+          this.#push({ ...base, type: 'system', text: full, interrupted: /^\[Request interrupted/.test(full) }, parentID);
+          break;
+        }
+        // A queued message is delivered under the ID it was queued with.
+        if (d.id) this.queue.delete(str(d.id));
+        const { text, files } = splitAttachments(full);
+        const item = { ...base, type: 'user', text, files };
+        this.#push(item, parentID);
+        if (!parentID) this.turns.push({ key: item.key, seq, time: ev.time, text: oneLine(text, 140) || (files.length ? `${files.length} file(s)` : '(empty message)') });
+        break;
+      }
+      case 'assistant':
+        if (!parentID) this.stream.text = '';
+        this.#push({ ...base, type: 'assistant', text: textOf(d) }, parentID);
+        break;
+      case 'thinking':
+        if (!parentID) this.stream.thinking = '';
+        this.#push({ ...base, type: 'thinking', text: textOf(d) }, parentID);
+        break;
+      case 'tool_use': {
+        const id = str(d.id) || base.key;
+        const existing = this.tools.get(id);
+        // Codex re-emits a todo_list with the same id as it progresses. Its
+        // item ids also restart with every turn (one process per turn), so
+        // an id whose call already has a result names a new call.
+        if (existing && !existing.done) {
+          existing.input = d.input;
+          existing.view = describe(existing.name, d.input);
+          existing.updated = ev.time;
+          this.#touch(existing);
+          this.#track(existing, seq, ev.time);
+          break;
+        }
+        if (!parentID) { this.stream.text = ''; this.stream.thinking = ''; }
+        const item = {
+          ...base, type: 'tool', id, name: str(d.name), input: d.input, view: describe(str(d.name), d.input),
+          output: undefined, isError: false, done: false, endTime: null, children: [],
+        };
+        this.tools.set(id, item);
+        this.#push(item, parentID);
+        this.#track(item, seq, ev.time);
+        break;
+      }
+      case 'tool_result': {
+        const item = this.tools.get(str(d.id));
+        if (!item) break; // its tool_use is on a page not loaded yet
+        item.output = d.output;
+        item.isError = !!d.is_error;
+        item.done = true;
+        item.endTime = ev.time;
+        if (item.view.kind === 'todo' && d.output && typeof d.output === 'object' && !Array.isArray(d.output)) {
+          // Codex: the completed item carries the final list.
+          const items = todoItems(d.output);
+          if (items.length) {
+            item.view = { ...item.view, items, done: items.filter((t) => t.status === 'completed').length, total: items.length };
+            this.#setPlan(items, seq, ev.time);
+          }
+        }
+        this.#touch(item);
+        break;
+      }
+      case 'state': {
+        this.state = { state: str(d.state), detail: str(d.detail), until: d.until || null, time: ev.time };
+        // State events double as the session manager's notes. The queue's
+        // bookkeeping is shown as chips at the message box, an attached file
+        // with the message that names it; everything else that has something
+        // to say becomes a line. Plain running/idle is visible from the turn.
+        if (d.queued && d.queued.id) {
+          this.queue.set(str(d.queued.id), { id: str(d.queued.id), text: str(d.queued.text), time: d.queued.time || ev.time });
+        } else if (d.cancelled) {
+          this.queue.delete(str(d.cancelled));
+        } else if (d.file) {
+          // nothing to show
+        } else if (['limited', 'failed', 'closed'].includes(d.state) || d.detail) {
+          const major = ['limited', 'failed', 'closed', 'waiting'].includes(d.state) && !('attached' in d) && !('stalled' in d) && !('auto_resume' in d);
+          this.#push({ ...base, type: 'state', state: str(d.state), detail: str(d.detail), until: d.until || null, note: !major });
+        }
+        if (d.state === 'closed') this.queue.clear();
+        if (d.state === 'idle' || d.state === 'failed' || d.state === 'closed' || d.state === 'limited') {
+          this.stream.text = '';
+          this.stream.thinking = '';
+          // Whatever still looks like it is running is not: the turn ended.
+          for (const t of this.tools.values()) {
+            if (!t.done && !t.stale) { t.stale = true; this.#touch(t); }
+          }
+        }
+        break;
+      }
+      case 'usage': {
+        const u = d.usage && typeof d.usage === 'object' ? d.usage : d;
+        if (d.unifiedWindows || d.rateLimitType || d.status) {
+          this.usage.rate = d;
+          break;
+        }
+        const input = Number(u.input_tokens ?? u.input ?? 0) || 0;
+        const output = Number(u.output_tokens ?? 0) || 0;
+        const cached = Number(u.cache_read_input_tokens ?? u.cached_input_tokens ?? u.cached ?? 0) || 0;
+        const cost = Number(d.total_cost_usd ?? 0) || 0;
+        const durationMs = Number(d.duration_ms ?? u.duration_ms ?? 0) || 0;
+        this.usage.input += input;
+        this.usage.output += output;
+        this.usage.cached += cached;
+        this.usage.cost += cost;
+        this.usage.durationMs += durationMs;
+        this.usage.turns++;
+        this.#push({ ...base, type: 'turnend', input, output, cached, cost, durationMs }, parentID);
+        break;
+      }
+      case 'error':
+        this.#push({ ...base, type: 'error', message: str(d.message) || 'Unknown error', warning: !!d.warning }, parentID);
+        break;
+      default:
+        break;
+    }
+  }
+
+  #setPlan(items, seq, time) {
+    this.plan = { items, done: items.filter((t) => t.status === 'completed').length, total: items.length, seq, time };
+  }
+
+  // Side effects of a tool call on the derived state (plan, touched files).
+  #track(item, seq, time) {
+    const v = item.view;
+    if (v.kind === 'todo') { this.#setPlan(v.items, seq, time); return; }
+    const note = (path, added) => {
+      if (!path) return;
+      let f = this.files.get(path);
+      if (!f) { f = { path, added, calls: [] }; this.files.set(path, f); }
+      if (!f.calls.includes(item)) f.calls.push(item);
+    };
+    if (v.kind === 'edit') note(v.path, false);
+    else if (v.kind === 'write') note(v.path, true);
+    else if (v.kind === 'files') for (const c of v.changes) note(c.path, c.change === 'add');
+  }
+
+  /** Tool calls that have no result yet, innermost last. */
+  running() {
+    const out = [];
+    const walk = (list) => {
+      for (const it of list) {
+        if (it.type !== 'tool') continue;
+        if (!it.done && !it.stale) out.push(it);
+        if (it.children.length) walk(it.children);
+      }
+    };
+    walk(this.items.slice(-40));
+    return out;
+  }
+}
+
+/**
+ * The files the conversation's edit calls touched, with the lines they
+ * added and removed. This is what the agent did, not what git would say
+ * (a later edit may undo an earlier one); the panel prefers the server's
+ * list when it has one. Failed calls are left out.
+ */
+export function touchedFiles(tl) {
+  const out = [];
+  for (const f of tl.files.values()) {
+    let additions = 0;
+    let deletions = 0;
+    let counted = false;
+    let calls = 0;
+    for (const item of f.calls) {
+      if (item.isError) continue;
+      calls++;
+      const v = item.view;
+      if (v.kind === 'edit') {
+        for (const e of v.edits) { const d = diffTexts(e.old, e.new, 0); additions += d.additions; deletions += d.deletions; counted = true; }
+      } else if (v.kind === 'write') {
+        additions += v.content ? v.content.replace(/\n$/, '').split('\n').length : 0;
+        counted = true;
+      }
+    }
+    if (!calls) continue;
+    out.push({ path: f.path, status: f.added ? 'added' : 'modified', additions, deletions, counted, calls: f.calls.filter((c) => !c.isError) });
+  }
+  return out.sort((a, b) => a.path.localeCompare(b.path));
+}
+
+/**
+ * What the agent is doing right now, in words. `state` is the session's
+ * state; `open` is whether a question of this session is waiting.
+ */
+export function activity(tl, state) {
+  if (state === 'waiting') return { text: 'Waiting for your answer', tone: 'attention' };
+  if (state === 'limited') return { text: 'Usage limit reached', tone: 'warning' };
+  if (state === 'failed') return { text: 'Stopped with an error', tone: 'danger' };
+  if (state === 'closed') return { text: 'Closed', tone: 'muted' };
+  if (state !== 'running') return { text: 'Waiting for your next message', tone: 'muted' };
+  if (tl.stream.text) return { text: 'Writing a reply', tone: 'live' };
+  const running = tl.running();
+  const t = running[running.length - 1];
+  if (t) {
+    const v = t.view;
+    const inAgent = t.parent ? 'Sub-agent: ' : '';
+    switch (v.kind) {
+      case 'shell': return { text: `${inAgent}Running ${oneLine(v.command, 60)}`, tone: 'live', code: true };
+      case 'read': return { text: `${inAgent}Reading ${v.title}`, tone: 'live' };
+      case 'edit': case 'files': case 'patch': return { text: `${inAgent}Editing ${v.title}`, tone: 'live' };
+      case 'write': return { text: `${inAgent}Writing ${v.title}`, tone: 'live' };
+      case 'search': return { text: `${inAgent}Searching for ${oneLine(v.title, 50)}`, tone: 'live' };
+      case 'fetch': return { text: `${inAgent}Fetching ${oneLine(v.title, 50)}`, tone: 'live' };
+      case 'websearch': return { text: `${inAgent}Searching the web: ${oneLine(v.title, 50)}`, tone: 'live' };
+      case 'task': return { text: `Sub-agent working: ${oneLine(v.title, 60)}`, tone: 'live' };
+      case 'todo': return { text: 'Updating the plan', tone: 'live' };
+      case 'galactus':
+        if (v.sub === 'run') return { text: `Running a job${v.node ? ' on ' + v.node : ''}: ${oneLine(v.title, 48)}`, tone: 'live' };
+        if (v.sub === 'ask') return { text: 'Asking you a question', tone: 'attention' };
+        if (v.sub === 'deploy') return { text: `Deploying to ${v.target || 'a target'}`, tone: 'live' };
+        return { text: `${v.verb}: ${oneLine(v.title, 50)}`, tone: 'live' };
+      default: return { text: `${inAgent}Using ${t.name}`, tone: 'live' };
+    }
+  }
+  if (tl.stream.thinking) return { text: 'Thinking', tone: 'live' };
+  const active = tl.plan && tl.plan.items.find((p) => p.status === 'in_progress');
+  if (active) return { text: active.active || active.text, tone: 'live' };
+  return { text: 'Working', tone: 'live' };
+}
+
+/**
+ * Case-insensitive search over the visible text of items. Returns keys of
+ * the top-level items that match, in order.
+ */
+export function search(tl, query) {
+  const q = str(query).trim().toLowerCase();
+  if (!q) return [];
+  const hit = (it) => {
+    if (it.type === 'tool') {
+      const v = it.view;
+      const hay = [it.name, v.title, v.command, v.path, v.pattern, v.url, v.query, v.prompt, v.description, v.question, outputText(it.output)].filter(Boolean).join('\n').toLowerCase();
+      return hay.includes(q) || it.children.some(hit);
+    }
+    return str(it.text || it.message || it.detail).toLowerCase().includes(q);
+  };
+  return tl.items.filter(hit).map((it) => it.key);
+}

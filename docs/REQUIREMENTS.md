@@ -1,0 +1,207 @@
+# Galactus: requirements
+
+Terms: the **control plane** is the always-on server. A **node** is a machine
+running the helper that lends compute. A **session** is one agent CLI working on
+one project.
+
+Each requirement carries its state as of 2026-12-21:
+
+- **met**: implemented and covered by tests in this repository.
+- **partly**: implemented with a stated gap, or implemented but never run in
+  the setting the requirement is about.
+- **not yet**: not implemented.
+
+"Never run for real" is common below: no agent CLI has completed a turn with
+a real subscription through Galactus, and the macOS and Windows code has
+never run on those systems. `docs/STATUS.md` lists what was verified and how.
+
+## R1 Agents
+
+- R1.1 Run Claude Code, Codex and Gemini CLI unmodified, in headless mode.
+  **Partly.** Adapters exist for Claude Code, Codex, Gemini CLI and
+  Antigravity CLI (`internal/agent`); Antigravity replaced Gemini CLI as the
+  Google default (D20). Claude Code ran full turns against a mock API and
+  Antigravity against a stand-in Gemini API; no CLI has run a turn with a
+  real login (`docs/spikes/agent-clis.md`).
+- R1.2 Never alter the agent loop. Extend only through instruction files,
+  hooks and tools (MCP or CLI). **Met.** The adapters pass the CLIs' own
+  flags, settings files and Stop hooks; the tool is the `galactus` CLI. No
+  MCP server is offered.
+- R1.3 Sessions run in the background and survive the user disconnecting.
+  **Met.** A restart of galactusd cuts off a running turn; the conversation
+  and the message queue survive and continue with the next message.
+- R1.4 A raw terminal attach to any session exists as an escape hatch.
+  **Met** (tested with the fake CLI). The headless run pauses while attached.
+- R1.5 When an agent is blocked on a decision, it files a question in an inbox
+  and continues with other work where possible. **Met.** `galactus ask`,
+  with `--no-wait` to continue.
+
+## R2 Model accounts
+
+- R2.1 Authentication is by subscription, not API key. **Partly.** Logins
+  run each CLI's own login in a web terminal; no login has been completed
+  through Galactus. Subscription terms were read for Antigravity only.
+- R2.2 Several subscriptions can be registered as a pool. **Met.**
+- R2.3 New sessions are assigned to a subscription by remaining usage.
+  **Partly.** The pool picks the account with the most headroom
+  (`internal/accounts/pick.go`). Usage numbers come from Claude Code's
+  stream and Codex's rollout files and were reconstructed, not observed;
+  Gemini and Antigravity report none, so their accounts count as half used
+  until a limit is hit.
+- R2.4 When limits run out, the user can explicitly move a project to another
+  subscription or provider. **Met** for a session (handoff in the web UI and
+  with `/handoff` on Discord). Galactus never switches by itself (D31).
+- R2.5 That move is guided: the new agent rebuilds its context from the project
+  memory (R3) and the repository, and the user sees when it is ready.
+  **Met.** The old agent updates the memory files first (skipped when its
+  account is limited), the new session's first turn reports its
+  understanding. There is no separate confirm step.
+
+## R3 Project memory
+
+- R3.1 Each project keeps `IDEA`, `REQUIREMENTS`, `STATUS` and `DECISIONS` as
+  markdown in its repository, readable by any model. **Partly.** New empty
+  projects get the four files under `docs/` from a template; a cloned
+  repository does not, and the agent is told to keep them.
+- R3.2 The files hold the current state, not the conversation transcript.
+  **Met** as an instruction to the agent.
+- R3.3 They are updated as part of every session, enforced by an end-of-turn
+  hook, not left to the agent's goodwill. **Partly.** One hook script for all
+  CLIs blocks the end of a turn once if files changed and no memory file
+  did; the session manager runs it itself when a CLI did not. Seen working
+  with Claude Code against a mock; not seen with the other CLIs.
+
+## R4 Projects and GitHub
+
+- R4.1 Projects are strictly separated on the control plane. **Met.** Each
+  session's sandbox mounts only its own checkout (`internal/sandbox`).
+- R4.2 Every project is synchronised to GitHub. **Partly.** A project can
+  clone an existing repository or create a private one; work reaches GitHub
+  when a pull request is opened or updated. A project created without a
+  repository stays local, and there is no way to link one later.
+- R4.3 The agent pushes work branches and opens pull requests. It never pushes
+  to the default branch. **Met.** Pushes go through galactusd, which
+  refuses the default branch.
+- R4.4 The GitHub credential is held by the control plane and is never readable
+  from inside a session. **Met.**
+
+## R5 Global configuration
+
+- R5.1 One overarching config defines defaults and preferences for all
+  projects: build conventions, pipelines, templates, coding guidelines.
+  **Partly.** The global repository supplies instructions (for all agents
+  and per agent) and templates for new projects
+  (`internal/project/instructions.go`). Pipelines are not a concept.
+- R5.2 Projects can override it. **Met** by precedence stated to the agent:
+  project instructions follow the defaults and are declared to win.
+
+## R6 Control plane
+
+- R6.1 Fits on 4 vCPU / 8 GB and runs several sessions at once. **Not
+  verified.** Nothing was measured; an idle Claude Code process holds a few
+  hundred MB and is stopped after 10 minutes without a turn.
+- R6.2 Sessions are sandboxed: access to their own project directory only, an
+  outbound network allowlist, and CPU and memory caps. **Partly.** bubblewrap
+  and cgroup caps are implemented and tested; the allowlist exists but is
+  off by default (D24).
+- R6.3 Heavy work (builds, tests, anything long) is sent to nodes. **Met** as
+  a tool (`galactus run`) and an instruction; nothing forces it.
+- R6.4 Reachable over public HTTPS with strong login. Nodes authenticate with
+  mutual TLS after enrolling with a one-time token. **Met** in code and
+  tests (passkeys, rate limiting, mutual TLS, D26). A passkey login against
+  the real galactusd in a real browser has not been done.
+
+## R7 Nodes
+
+- R7.1 Helpers exist for Linux, macOS and Windows and connect outbound only.
+  **Partly.** One helper, cross-compiled for all three. It has run on Linux
+  only.
+- R7.2 Each node reports exactly what it can do: CPU model, cores, instruction
+  set flags, memory, disk, GPU model, VRAM, driver and API support (Vulkan,
+  CUDA, Metal, DirectX), OS and architecture, virtualisation support, power
+  source, and live load. **Partly.** `internal/node/probe` reports all of
+  these; the macOS and Windows probes were never run.
+- R7.3 The user sets per node how many cores and how much memory the agent may
+  use, live from the control panel, while working on that machine. **Partly.**
+  Live and hard on Linux (cgroups), plus a pause switch that freezes jobs.
+  Windows uses job objects (never run); macOS throttles CPU by duty cycling
+  and only reports memory (never run).
+- R7.4 Linux: work runs in rootless containers with cgroup limits, with shared
+  access to the host GPU. **Partly.** Rootless podman with `/dev/dri` and
+  NVIDIA through CDI; without a working rootless runtime jobs run natively.
+  GPU access was not checked on real NVIDIA, AMD or Intel hardware.
+- R7.5 macOS and Windows: work runs natively as the user, without isolation.
+  No VMs are used on these machines. **Partly**: implemented, never run.
+- R7.6 A Linux node can optionally split off part of its capacity into a
+  Windows VM that registers as its own node. It has no GPU. There is no
+  equivalent for macOS. **Partly** (experimental, D25). The host side runs
+  under `galactus-winvm`; the guest side is untested; the helper and the
+  web UI do not manage the VM.
+- R7.7 Work is distributed by matching what a job needs against what nodes
+  report and what is currently free. **Met.** A job that no node can ever
+  run fails at once with the reason per node; one that fits a busy,
+  paused or offline node waits.
+
+## R8 Toolchains
+
+- R8.1 Each project declares its toolchain as a Nix flake. Linux and macOS
+  nodes build the environment from it. **Met** on Linux: jobs run in the
+  flake's default devShell when the workspace has a `flake.nix`.
+- R8.2 Windows nodes use a package-manager fallback declared by the project.
+  **Partly.** `scoopfile.json` and `.vsconfig` (D23) are implemented in
+  `internal/node/winenv` and tested against fakes; never run on Windows.
+
+## R9 Interface
+
+- R9.1 A responsive web app, installable on a phone, with push notifications.
+  **Met** in code (PWA, Web Push). Push to a real push service was not
+  observed.
+- R9.2 A Discord bot for writing down ideas and answering agent questions.
+  **Partly.** Implemented with more than that (sessions, handoff,
+  deployments, quiet hours); tested only against a fake Discord API.
+- R9.3 Testing support for all project types: preview URLs for web apps, logs
+  and downloadable binaries for CLIs and services, screenshots and live screen
+  streaming with input for desktop and graphics software. **Partly.**
+  Previews, job logs, artifacts and screenshots exist. Live screen streaming
+  with input does not.
+- R9.4 (added) Previews are served each on its own subdomain of a separate
+  preview domain and need the user's login (D18). **Met.**
+- R9.5 (added) Agents can hand files to the user for download next to the
+  session (`galactus artifact`), with a size limit per file and per session.
+  **Met.**
+
+## Out of scope for now
+
+- Multiple users or teams.
+- Git hosts other than GitHub.
+- GPU access inside the Windows VM.
+
+## R10 Deployment targets
+
+Added 2026-12-21. Implemented in `internal/deploy`; behaviour in
+`docs/deployments.md`.
+
+- R10.1 Servers can be registered as deployment targets that run a project
+  for weeks or months, for testing or productively. Each is marked `test` or
+  `production`. **Met.**
+- R10.2 Deployment is a NixOS rebuild of the project's flake pushed over SSH.
+  The build runs on the target or on a node, not on the control plane.
+  The previous system generation can be rolled back to. **Partly.** Builds
+  run on the target only (D28). Activation reverts itself on failure (D29).
+- R10.3 The user gives SSH keys to the control plane (generated there or
+  imported). Private keys never enter a session. Host keys are pinned.
+  **Met.**
+- R10.4 Agents may deploy to any target, including production, without
+  approval. **Met**, with a backup before every production deploy that
+  agents cannot skip (D22).
+- R10.5 Agents can run commands and read logs on a target through the control
+  plane where the target allows it (default: test targets only). Every action
+  on a target is recorded in an audit log. **Met.**
+- R10.6 Each project declares its persistent data (directories, databases).
+  Galactus runs scheduled, encrypted backups to a storage location configured
+  once, shows the last successful backup per deployment, takes a backup before
+  each production deploy, and can restore. Restore is a user action only.
+  **Met**, with two storage locations instead of one (D21).
+
+Not in the first version: GitOps pull, running a deployment on a reserved
+slice of a node, custom deploy scripts, building on a node.

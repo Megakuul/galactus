@@ -1,0 +1,200 @@
+package session
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/megakuul/galactus/internal/core"
+)
+
+// QueuedMessage is a user message waiting for the current turn to end.
+type QueuedMessage struct {
+	ID   string    `json:"id"`
+	Text string    `json:"text"`
+	Time time.Time `json:"time"`
+}
+
+func (r *run) saveQueueLocked() {
+	b, _ := json.Marshal(r.queue)
+	if err := r.m.deps.Store.KVPut(context.Background(), kvNamespace, "queue/"+r.id, b); err != nil {
+		r.m.log.Error("session: cannot store the message queue", "session", r.id, "err", err)
+	}
+}
+
+// syncQueued keeps Session.QueuedMessages equal to the number of user
+// messages waiting. Prompts Galactus queued itself are not the user's.
+func (r *run) syncQueued() {
+	r.mu.Lock()
+	n := 0
+	for _, m := range r.queue {
+		if !m.Auto {
+			n++
+		}
+	}
+	same := r.s.QueuedMessages == n
+	r.mu.Unlock()
+	if !same {
+		r.update(func(s *core.Session) { s.QueuedMessages = n })
+	}
+}
+
+// enqueue adds a prompt and returns its ID. front puts it before everything
+// waiting.
+func (r *run) enqueue(msg message, front bool) (string, error) {
+	if msg.ID == "" {
+		msg.ID = core.NewID()
+	}
+	if msg.Time.IsZero() {
+		msg.Time = time.Now()
+	}
+	r.mu.Lock()
+	if r.closed {
+		r.mu.Unlock()
+		return "", fmt.Errorf("session %s is closed: %w", r.id, core.ErrConflict)
+	}
+	if len(r.queue) >= maxQueue {
+		r.mu.Unlock()
+		return "", fmt.Errorf("session %s already has %d messages waiting: %w", r.id, maxQueue, core.ErrConflict)
+	}
+	if front {
+		r.queue = append([]message{msg}, r.queue...)
+	} else {
+		r.queue = append(r.queue, msg)
+	}
+	if !msg.Auto {
+		r.hold = false // the user acted; try again after a limit or failure
+	}
+	r.saveQueueLocked()
+	n := len(r.queue)
+	busy := r.turn != nil || r.attached || n > 1
+	r.mu.Unlock()
+	if busy && !msg.Auto {
+		detail := "message queued; it is delivered when the current turn ends"
+		if n > 1 && !front {
+			detail = fmt.Sprintf("message queued behind %d others; it is delivered when the current turn ends", n-1)
+		}
+		r.note(detail, map[string]any{"queued": QueuedMessage{ID: msg.ID, Text: msg.Text, Time: msg.Time}})
+	}
+	r.syncQueued()
+	// The session is working from the moment it has something to do, not
+	// from when its goroutine gets to it: a caller that sends and then
+	// reads the state must not see "idle".
+	r.stateMu.Lock()
+	r.mu.Lock()
+	pending := (len(r.queue) > 0 || r.turn != nil) && !r.attached && !r.hold && !r.closed && !r.waiting
+	r.mu.Unlock()
+	if pending {
+		r.setState(core.SessionRunning, "")
+	}
+	r.stateMu.Unlock()
+	r.kick()
+	return msg.ID, nil
+}
+
+// next takes the next prompt off the queue and opens its turn. Both happen
+// under one lock so Attach either sees the turn or prevents it.
+func (r *run) next() (message, *turn, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed || r.attached || r.hold || len(r.queue) == 0 {
+		return message{}, nil, false
+	}
+	msg := r.queue[0]
+	r.queue = append([]message(nil), r.queue[1:]...)
+	r.saveQueueLocked()
+	t := &turn{interrupt: make(chan struct{}), ended: make(chan struct{})}
+	r.turn = t
+	r.waiting = false
+	return msg, t, true
+}
+
+// Queued returns the user messages of a session that wait for the current
+// turn to end, in delivery order.
+func (m *Manager) Queued(ctx context.Context, sessionID string) ([]QueuedMessage, error) {
+	var queue []message
+	if r := m.lookup(sessionID); r != nil {
+		<-r.ready
+		r.mu.Lock()
+		queue = append(queue, r.queue...)
+		r.mu.Unlock()
+	} else {
+		if _, err := m.deps.Store.GetSession(ctx, sessionID); err != nil {
+			return nil, err
+		}
+		queue = m.loadQueue(ctx, sessionID)
+	}
+	out := []QueuedMessage{}
+	for _, q := range queue {
+		if !q.Auto {
+			out = append(out, QueuedMessage{ID: q.ID, Text: q.Text, Time: q.Time})
+		}
+	}
+	return out, nil
+}
+
+// CancelQueued removes a queued user message before it is delivered. It
+// returns core.ErrNotFound when no such message is waiting (it was delivered
+// or cancelled already).
+func (m *Manager) CancelQueued(ctx context.Context, sessionID, messageID string) error {
+	r, err := m.active(ctx, sessionID)
+	if err != nil {
+		return err
+	}
+	r.mu.Lock()
+	found := false
+	for i, q := range r.queue {
+		if q.ID == messageID && !q.Auto {
+			r.queue = append(append([]message(nil), r.queue[:i]...), r.queue[i+1:]...)
+			found = true
+			break
+		}
+	}
+	if found {
+		r.saveQueueLocked()
+	}
+	r.mu.Unlock()
+	if !found {
+		return fmt.Errorf("session %s has no queued message %q: %w", sessionID, messageID, core.ErrNotFound)
+	}
+	r.note("queued message cancelled", map[string]any{"cancelled": messageID})
+	r.syncQueued()
+	// Nothing left to do may mean the session is idle after all.
+	r.stateMu.Lock()
+	r.mu.Lock()
+	idle := len(r.queue) == 0 && r.turn == nil && len(r.tasks) == 0 && !r.selfTurn && r.s.State == core.SessionRunning
+	r.mu.Unlock()
+	if idle {
+		r.setState(core.SessionIdle, "")
+	}
+	r.stateMu.Unlock()
+	return nil
+}
+
+// SendNow delivers a message at once: a running turn is interrupted and the
+// agent continues with this message, ahead of everything queued. With no
+// turn running it is the same as Send. The interrupted turn's work is not
+// lost; the agent sees that it was interrupted and what it is asked now.
+func (m *Manager) SendNow(ctx context.Context, sessionID, text string) error {
+	if strings.TrimSpace(text) == "" {
+		return fmt.Errorf("%w: empty message", core.ErrInvalid)
+	}
+	r, err := m.active(ctx, sessionID)
+	if err != nil {
+		return err
+	}
+	if _, err := r.enqueue(message{Text: text}, true); err != nil {
+		return err
+	}
+	r.mu.Lock()
+	t, attached := r.turn, r.attached
+	r.mu.Unlock()
+	if t != nil && !attached {
+		// Not waited for: the caller wants the message on its way, and the
+		// loop picks it up as soon as the turn has stopped.
+		t.stop()
+	}
+	return nil
+}

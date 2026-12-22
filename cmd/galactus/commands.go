@@ -1,0 +1,618 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"text/tabwriter"
+	"time"
+
+	"github.com/megakuul/galactus/internal/agentapi/wire"
+	"github.com/megakuul/galactus/internal/core"
+	"github.com/megakuul/galactus/internal/proto"
+)
+
+func (a *app) printJSON(v any) int {
+	enc := json.NewEncoder(a.stdout)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(v); err != nil {
+		return a.fail(err)
+	}
+	return 0
+}
+
+// connect returns the client, or the exit code when there is none.
+func (a *app) connect() (*client, int, bool) {
+	c, err := a.client()
+	if err != nil {
+		return nil, a.fail(err), false
+	}
+	return c, 0, true
+}
+
+// ---------------------------------------------------------------- nodes
+
+const nodesUsage = `usage: galactus nodes [--json]
+
+Lists the user's machines: state, platform, CPU, the cores and memory your
+jobs may use right now out of what the user allows (free/max), GPUs with
+VRAM and APIs, and features (display, kvm, isolation, nix; screenshots or
+no-screenshots: whether the owner allows screen capture there). Offline and
+paused machines cannot run jobs; ask the user if you need one of them.
+--json prints everything, including disks, versions and tools on PATH.
+`
+
+func (a *app) cmdNodes(args []string) int {
+	fs := a.flags("nodes", nodesUsage)
+	asJSON := fs.Bool("json", false, "print full JSON")
+	pos, code, done := fs.parse(args, true)
+	if done {
+		return code
+	}
+	if len(pos) > 0 {
+		return fs.usageErr("unexpected argument %q", pos[0])
+	}
+	c, code, ok := a.connect()
+	if !ok {
+		return code
+	}
+	var nodes []wire.NodeView
+	if err := c.do(context.Background(), "GET", wire.PathNodes, nil, nil, &nodes); err != nil {
+		return a.fail(err)
+	}
+	if *asJSON {
+		return a.printJSON(nodes)
+	}
+	if len(nodes) == 0 {
+		fmt.Fprintln(a.stdout, "no machines enrolled; jobs cannot run until the user adds one")
+		return 0
+	}
+	writeNodesTable(a.stdout, nodes, time.Now())
+	return 0
+}
+
+// ---------------------------------------------------------------- jobs
+
+const jobsUsage = `usage: galactus jobs [--json]
+
+Lists this session's jobs, newest last: ID, state, machine, age, exit code
+and command. Detached jobs are marked; their output: galactus logs JOB. A
+job that waits says for what after its state ("queued: waiting for ...").
+`
+
+func (a *app) cmdJobs(args []string) int {
+	fs := a.flags("jobs", jobsUsage)
+	asJSON := fs.Bool("json", false, "print JSON")
+	pos, code, done := fs.parse(args, true)
+	if done {
+		return code
+	}
+	if len(pos) > 0 {
+		return fs.usageErr("unexpected argument %q", pos[0])
+	}
+	c, code, ok := a.connect()
+	if !ok {
+		return code
+	}
+	var jobs []wire.JobInfo
+	if err := c.do(context.Background(), "GET", wire.PathJobs, nil, nil, &jobs); err != nil {
+		return a.fail(err)
+	}
+	if *asJSON {
+		return a.printJSON(jobs)
+	}
+	if len(jobs) == 0 {
+		fmt.Fprintln(a.stdout, "no jobs in this session")
+		return 0
+	}
+	writeJobsTable(a.stdout, jobs, time.Now())
+	return 0
+}
+
+func writeJobsTable(w io.Writer, jobs []wire.JobInfo, now time.Time) {
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(tw, "JOB\tSTATE\tMACHINE\tSTARTED\tCOMMAND")
+	for _, j := range jobs {
+		st := string(j.State)
+		if j.Exit != nil && j.Exit.Error == "" && j.State != core.JobCanceled {
+			st += " (exit " + strconv.Itoa(j.Exit.ExitCode) + ")"
+		} else if j.Exit != nil && j.Exit.Error != "" {
+			st += " (" + j.Exit.Error + ")"
+		}
+		if j.Detached {
+			st += ", detached"
+		}
+		if j.Detail != "" && !isFinal(j.State) {
+			st += ": " + oneLine(j.Detail)
+		}
+		started := "-"
+		if !j.CreatedAt.IsZero() {
+			started = ago(now.Sub(j.CreatedAt)) + " ago"
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", j.ID, st, orDash(j.NodeName), started, shellJoin(j.Argv))
+	}
+	tw.Flush()
+}
+
+const cancelUsage = `usage: galactus cancel JOB
+
+Stops a job of this session (see galactus jobs).
+`
+
+func (a *app) cmdCancel(args []string) int {
+	fs := a.flags("cancel", cancelUsage)
+	pos, code, done := fs.parse(args, true)
+	if done {
+		return code
+	}
+	if len(pos) != 1 {
+		return fs.usageErr("want exactly one job ID")
+	}
+	c, code, ok := a.connect()
+	if !ok {
+		return code
+	}
+	var j wire.JobInfo
+	if err := c.do(context.Background(), "POST", pathFor(wire.PathJobCancel, pos[0]), nil, nil, &j); err != nil {
+		return a.fail(err)
+	}
+	fmt.Fprintf(a.stdout, "canceled %s\n", pos[0])
+	return 0
+}
+
+func (a *app) cmdLogs(args []string) int {
+	fs := a.flags("logs", logsUsage)
+	follow := fs.Bool("f", false, "follow until the job ends, then exit with its code")
+	pos, code, done := fs.parse(args, true)
+	if done {
+		return code
+	}
+	if len(pos) != 1 {
+		return fs.usageErr("want exactly one job ID")
+	}
+	c, code, ok := a.connect()
+	if !ok {
+		return code
+	}
+	q := url.Values{}
+	if *follow {
+		q.Set("follow", "1")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	sigs, stop := a.signals()
+	defer stop()
+	go func() {
+		select {
+		case <-sigs:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	resp, err := c.raw(ctx, "GET", pathFor(wire.PathJobLogs, pos[0]), q, nil)
+	if err != nil {
+		if ctx.Err() != nil {
+			return wire.ExitSIGINT
+		}
+		return a.fail(err)
+	}
+	defer resp.Body.Close()
+	for {
+		typ, p, err := wire.ReadFrame(resp.Body)
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				return 0
+			}
+			if ctx.Err() != nil {
+				return wire.ExitSIGINT
+			}
+			return a.fail(fmt.Errorf("reading logs: %v", err))
+		}
+		switch typ {
+		case wire.FrameStdout:
+			a.stdout.Write(p)
+		case wire.FrameStderr:
+			a.stderr.Write(p)
+		case wire.FrameExit:
+			var e proto.JobExit
+			_ = json.Unmarshal(p, &e)
+			if !*follow {
+				return 0
+			}
+			if e.Error != "" {
+				fmt.Fprintf(a.stderr, "galactus: the job could not run: %s\n", e.Error)
+				return wire.ExitFailure
+			}
+			if e.ExitCode < 0 || e.ExitCode > 255 {
+				return 255
+			}
+			return e.ExitCode
+		}
+	}
+}
+
+// ---------------------------------------------------------------- inbox
+
+const askUsage = `usage: galactus ask [--option O]... [--no-wait] [--timeout D] QUESTION
+
+Files QUESTION in the user's inbox (web app, phone notification, Discord).
+The user answers when they next look, often hours later.
+
+By default blocks until the answer arrives and prints it on stdout. With
+--no-wait prints the question ID and returns at once: continue with other
+work and fetch the answer later with "galactus answer ID". With --timeout,
+gives up waiting after D and exits 3; the question stays open. If your shell
+tool limits how long a command may run, use --no-wait or a --timeout below
+that limit.
+
+Ask for: real product decisions with several reasonable answers, missing
+credentials or accounts, destructive or irreversible steps (deleting data,
+force pushes, migrations on real data, spending money), and machines that
+are offline or paused when you need them.
+Do not ask: what you can find out yourself (code, docs, running it), what
+the project instructions already decide, style trivia, or permission for
+ordinary work. Do not ask the same thing twice; check "galactus questions".
+
+Write one self-contained question: the context in a sentence, the choice,
+and what you would pick. Offer --option values when the answers are a fixed
+set; the user can still answer in free text. At most 20 questions of a
+session may be open at once, each at most 16 KiB with 20 options.
+
+Examples:
+  galactus ask --no-wait --option "Stripe" --option "Paddle" "Payments: Stripe (cheaper, more work) or Paddle (merchant of record)? I'd pick Paddle."
+  ID=$(galactus ask --no-wait "I need a Cloudflare API token with DNS edit rights for example.com. Please add it as CF_API_TOKEN.")
+  galactus ask --timeout 5m --option yes --option no "Drop the legacy_users table (2.1M rows, unused since March)?"
+`
+
+func (a *app) cmdAsk(args []string) int {
+	fs := a.flags("ask", askUsage)
+	var options []string
+	fs.Var(repeatFlag{&options}, "option", "an answer `CHOICE` to offer, repeatable")
+	noWait := fs.Bool("no-wait", false, "print the question ID and return; get the answer later with galactus answer")
+	timeout := fs.Duration("timeout", 0, "stop waiting after this long (exit 3); the question stays open")
+	pos, code, done := fs.parse(args, true)
+	if done {
+		return code
+	}
+	text := strings.TrimSpace(strings.Join(pos, " "))
+	if text == "-" {
+		b, err := io.ReadAll(a.stdin)
+		if err != nil {
+			return a.fail(err)
+		}
+		text = strings.TrimSpace(string(b))
+	}
+	if text == "" {
+		return fs.usageErr("no question given")
+	}
+	c, code, ok := a.connect()
+	if !ok {
+		return code
+	}
+	var q core.Question
+	if err := c.do(context.Background(), "POST", wire.PathQuestions, nil, wire.AskRequest{Text: text, Options: options}, &q); err != nil {
+		return a.fail(err)
+	}
+	if *noWait {
+		fmt.Fprintln(a.stdout, q.ID)
+		return 0
+	}
+	fmt.Fprintf(a.stderr, "galactus: asked the user (question %s); waiting for the answer. If you stop waiting, the question stays open: galactus answer %s\n", q.ID, q.ID)
+	return a.waitAnswer(c, q.ID, *timeout)
+}
+
+func (a *app) waitAnswer(c *client, id string, timeout time.Duration) int {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	sigs, stop := a.signals()
+	defer stop()
+	var sig os.Signal
+	sigDone := make(chan struct{})
+	go func() {
+		defer close(sigDone)
+		select {
+		case sig = <-sigs:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	q := url.Values{"wait": {"1"}}
+	if timeout > 0 {
+		q.Set("timeout", timeout.String())
+	}
+	var res core.Question
+	err := c.do(ctx, "GET", pathFor(wire.PathQuestion, id), q, nil, &res)
+	cancel()
+	<-sigDone
+	if sig != nil {
+		fmt.Fprintf(a.stderr, "galactus: stopped waiting; question %s stays open: galactus answer %s\n", id, id)
+		return signalCode(sig)
+	}
+	if err != nil {
+		return a.fail(err)
+	}
+	return a.printAnswer(res)
+}
+
+func (a *app) printAnswer(q core.Question) int {
+	if !q.Answered {
+		fmt.Fprintf(a.stderr, "galactus: question %s is not answered yet; check again later with galactus answer %s\n", q.ID, q.ID)
+		return wire.ExitNotAnswered
+	}
+	fmt.Fprintln(a.stdout, q.Answer)
+	return 0
+}
+
+const answerUsage = `usage: galactus answer ID [--wait] [--timeout D] [--json]
+
+Prints the user's answer to question ID. Exits 3 if it is not answered yet.
+With --wait, blocks until it is (bounded by --timeout).
+`
+
+func (a *app) cmdAnswer(args []string) int {
+	fs := a.flags("answer", answerUsage)
+	wait := fs.Bool("wait", false, "block until the question is answered")
+	timeout := fs.Duration("timeout", 0, "with --wait: stop waiting after this long (exit 3)")
+	asJSON := fs.Bool("json", false, "print the whole question as JSON")
+	pos, code, done := fs.parse(args, true)
+	if done {
+		return code
+	}
+	if len(pos) != 1 {
+		return fs.usageErr("want exactly one question ID")
+	}
+	c, code, ok := a.connect()
+	if !ok {
+		return code
+	}
+	if *wait && !*asJSON {
+		return a.waitAnswer(c, pos[0], *timeout)
+	}
+	q := url.Values{}
+	if *wait {
+		q.Set("wait", "1")
+		if *timeout > 0 {
+			q.Set("timeout", timeout.String())
+		}
+	}
+	var res core.Question
+	if err := c.do(context.Background(), "GET", pathFor(wire.PathQuestion, pos[0]), q, nil, &res); err != nil {
+		return a.fail(err)
+	}
+	if *asJSON {
+		if code := a.printJSON(res); code != 0 {
+			return code
+		}
+		if !res.Answered {
+			return wire.ExitNotAnswered
+		}
+		return 0
+	}
+	return a.printAnswer(res)
+}
+
+const questionsUsage = `usage: galactus questions [--json]
+
+Lists this session's questions the user has not answered yet.
+`
+
+func (a *app) cmdQuestions(args []string) int {
+	fs := a.flags("questions", questionsUsage)
+	asJSON := fs.Bool("json", false, "print JSON")
+	pos, code, done := fs.parse(args, true)
+	if done {
+		return code
+	}
+	if len(pos) > 0 {
+		return fs.usageErr("unexpected argument %q", pos[0])
+	}
+	c, code, ok := a.connect()
+	if !ok {
+		return code
+	}
+	var qs []core.Question
+	if err := c.do(context.Background(), "GET", wire.PathQuestions, nil, nil, &qs); err != nil {
+		return a.fail(err)
+	}
+	if *asJSON {
+		return a.printJSON(qs)
+	}
+	if len(qs) == 0 {
+		fmt.Fprintln(a.stdout, "no open questions")
+		return 0
+	}
+	writeQuestions(a.stdout, qs, time.Now())
+	return 0
+}
+
+func writeQuestions(w io.Writer, qs []core.Question, now time.Time) {
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(tw, "QUESTION\tASKED\tTEXT")
+	for _, q := range qs {
+		text := oneLine(q.Text)
+		if len(q.Options) > 0 {
+			text += " [" + strings.Join(q.Options, " | ") + "]"
+		}
+		fmt.Fprintf(tw, "%s\t%s ago\t%s\n", q.ID, ago(now.Sub(q.AskedAt)), text)
+	}
+	tw.Flush()
+}
+
+// ---------------------------------------------------------------- screenshot
+
+const screenshotUsage = `usage: galactus screenshot [--node NODE] [-o FILE]
+
+Captures the screen of a machine with a display and writes a PNG. Prints the
+file path; open it with your image viewing tool to look at it. -o - writes
+the PNG to stdout. By default the file goes to the temp directory, not your
+working tree, so it is not committed by accident.
+
+A screenshot shows the owner's real screen, so two rules apply. The owner
+must have enabled screen capture on that machine (galactus nodes shows
+"screenshots" among its features; it is off unless they allow it). And a
+session may only capture a machine it has run a job on in this session
+(galactus run --on NODE first). Otherwise galactus exits 126 and says which
+rule stopped it; if you need the screen of a machine without capture, ask
+the user (galactus ask --no-wait) and say why. Without --node, the only
+online machine you may capture is used.
+`
+
+func (a *app) cmdScreenshot(args []string) int {
+	fs := a.flags("screenshot", screenshotUsage)
+	node := fs.String("node", "", "machine `NODE` name or ID")
+	out := fs.String("o", "", "output `FILE`, - for stdout")
+	pos, code, done := fs.parse(args, true)
+	if done {
+		return code
+	}
+	if len(pos) > 0 {
+		return fs.usageErr("unexpected argument %q", pos[0])
+	}
+	c, code, ok := a.connect()
+	if !ok {
+		return code
+	}
+	png, name, err := c.screenshot(context.Background(), *node)
+	if err != nil {
+		return a.fail(err)
+	}
+	if *out == "-" {
+		a.stdout.Write(png)
+		return 0
+	}
+	path := *out
+	if path == "" {
+		path = filepath.Join(os.TempDir(), fmt.Sprintf("galactus-screenshot-%s-%s.png", safeName(name), time.Now().Format("20060102-150405")))
+	}
+	if err := os.WriteFile(path, png, 0o644); err != nil {
+		return a.fail(err)
+	}
+	fmt.Fprintln(a.stdout, path)
+	return 0
+}
+
+func safeName(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_' {
+			return r
+		}
+		return '_'
+	}, s)
+	if s == "" {
+		return "node"
+	}
+	return s
+}
+
+// ---------------------------------------------------------------- pr
+
+const prUsage = `usage: galactus pr --title T [--body B | --body-file F]
+
+The only way work leaves the sandbox: the control plane pushes this
+session's branch to GitHub and opens its pull request, or updates it if one
+is open. Prints the PR URL. Commit first; only committed work on the session
+branch is pushed. You cannot push yourself and never to the default branch.
+Run it again after more commits to update the same PR (title and body too).
+--body-file - reads the body from stdin.
+
+A project may forbid agent attribution (it hides AI traces). Then a commit
+with a Co-Authored-By trailer or a "Generated with" line of an agent, or such
+a line in the title or body, is refused with exit code 2 and an error naming
+the commit and the line: amend the commit or the text and run pr again.
+`
+
+func (a *app) cmdPR(args []string) int {
+	fs := a.flags("pr", prUsage)
+	title := fs.String("title", "", "pull request `TITLE` (required)")
+	body := fs.String("body", "", "pull request description `BODY` (Markdown)")
+	bodyFile := fs.String("body-file", "", "read the description from `FILE`, - for stdin")
+	asJSON := fs.Bool("json", false, "print JSON")
+	pos, code, done := fs.parse(args, true)
+	if done {
+		return code
+	}
+	if len(pos) > 0 {
+		return fs.usageErr("unexpected argument %q (quote the title)", pos[0])
+	}
+	if strings.TrimSpace(*title) == "" {
+		return fs.usageErr("--title is required")
+	}
+	if *body != "" && *bodyFile != "" {
+		return fs.usageErr("use --body or --body-file, not both")
+	}
+	if *bodyFile != "" {
+		var b []byte
+		var err error
+		if *bodyFile == "-" {
+			b, err = io.ReadAll(a.stdin)
+		} else {
+			b, err = os.ReadFile(*bodyFile)
+		}
+		if err != nil {
+			return a.fail(err)
+		}
+		*body = string(b)
+	}
+	c, code, ok := a.connect()
+	if !ok {
+		return code
+	}
+	var pr core.PullRequest
+	if err := c.do(context.Background(), "POST", wire.PathPR, nil, wire.PRRequest{Title: *title, Body: *body}, &pr); err != nil {
+		return a.fail(err)
+	}
+	if *asJSON {
+		return a.printJSON(pr)
+	}
+	fmt.Fprintln(a.stdout, pr.URL)
+	return 0
+}
+
+// ---------------------------------------------------------------- text
+
+func orDash(s string) string {
+	if s == "" {
+		return "-"
+	}
+	return s
+}
+
+func oneLine(s string) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if len(s) > 160 {
+		s = s[:157] + "..."
+	}
+	return s
+}
+
+func ago(d time.Duration) string {
+	switch {
+	case d < time.Minute:
+		return fmt.Sprintf("%ds", max(int(d.Seconds()), 0))
+	case d < time.Hour:
+		return fmt.Sprintf("%dm", int(d.Minutes()))
+	case d < 48*time.Hour:
+		return fmt.Sprintf("%dh", int(d.Hours()))
+	}
+	return fmt.Sprintf("%dd", int(d.Hours()/24))
+}
+
+// shellJoin renders argv so it can be pasted back into a shell.
+func shellJoin(argv []string) string {
+	out := make([]string, len(argv))
+	for i, s := range argv {
+		if s != "" && !strings.ContainsAny(s, " \t\n'\"\\$`!*?[]{}()<>|&;#~") {
+			out[i] = s
+		} else {
+			out[i] = "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+		}
+	}
+	return strings.Join(out, " ")
+}

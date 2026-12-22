@@ -1,0 +1,106 @@
+package app
+
+import (
+	"context"
+	"math/rand/v2"
+	"time"
+)
+
+// Defaults of the event retention fields of App.
+const (
+	// Raw events are the CLI's own unmodified output, kept for debugging an
+	// adapter. Everything shown in the UI is stored as its own event kind
+	// and is not pruned.
+	DefaultEventRetention     = 14 * 24 * time.Hour
+	DefaultEventPruneInterval = 24 * time.Hour
+	DefaultMaintenanceDelay   = 5 * time.Minute
+)
+
+// task is one periodic maintenance job owned by app.
+type task struct {
+	name  string
+	every time.Duration
+	run   func(ctx context.Context) (summary []any, err error)
+}
+
+// startMaintenance starts one goroutine per task. They end with ctx and are
+// waited for in Close before the store is closed.
+func (a *App) startMaintenance(ctx context.Context) {
+	if a.EventRetention <= 0 || a.EventPruneInterval <= 0 || len(a.EventPruneKinds) == 0 {
+		a.log.Info("maintenance: event retention is switched off")
+		return
+	}
+	tasks := []task{{
+		name:  "event retention",
+		every: a.EventPruneInterval,
+		run:   a.pruneEvents,
+	}}
+	for _, t := range tasks {
+		a.bg.Add(1)
+		go func() {
+			defer a.bg.Done()
+			a.loop(ctx, t)
+		}()
+	}
+}
+
+// loop runs t first after MaintenanceDelay and then every t.every, both with
+// jitter so that the tasks of one daemon, and several daemons on one host,
+// do not all hit the disk in the same second.
+func (a *App) loop(ctx context.Context, t task) {
+	log := a.log.With("task", t.name)
+	wait := jitter(a.MaintenanceDelay)
+	log.Debug("maintenance: scheduled", "first_run_in", wait.Round(time.Second), "every", t.every)
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+		}
+		start := time.Now()
+		summary, err := t.run(ctx)
+		took := time.Since(start).Round(time.Millisecond)
+		switch {
+		case ctx.Err() != nil:
+			// Interrupted by shutdown; the next start picks it up again.
+			return
+		case err != nil:
+			log.Error("maintenance: failed", append([]any{"error", err, "took", took}, summary...)...)
+		default:
+			log.Info("maintenance: done", append([]any{"took", took}, summary...)...)
+		}
+		timer.Reset(jitter(t.every))
+	}
+}
+
+// jitter spreads d by up to 10% in either direction.
+func jitter(d time.Duration) time.Duration {
+	if d <= 0 {
+		return 0
+	}
+	spread := int64(d) / 10
+	if spread == 0 {
+		return d
+	}
+	return d + time.Duration(rand.Int64N(2*spread+1)-spread)
+}
+
+// pruneEvents deletes old events of the prunable kinds and returns the freed
+// pages to the file system. The store keeps the newest event of every
+// session regardless, so sequence numbers keep increasing.
+func (a *App) pruneEvents(ctx context.Context) ([]any, error) {
+	cutoff := time.Now().Add(-a.EventRetention)
+	n, err := a.Store.PruneEvents(ctx, cutoff, a.EventPruneKinds...)
+	summary := []any{"deleted", n, "older_than", cutoff.UTC().Format(time.RFC3339)}
+	if err != nil {
+		return summary, err
+	}
+	// Also without deletions: Vacuum checkpoints and truncates the WAL, and
+	// converts a first-wave database to incremental auto-vacuum once.
+	if err := a.Store.Vacuum(ctx); err != nil {
+		return summary, err
+	}
+	return summary, nil
+}

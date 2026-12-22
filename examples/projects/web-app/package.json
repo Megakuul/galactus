@@ -1,0 +1,21 @@
+{
+  "name": "web-app",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A small TypeScript web app: a shared counter with a JSON API",
+  "scripts": {
+    "build": "tsc -p .",
+    "dev": "node scripts/dev.mjs",
+    "start": "node dist/src/server.js",
+    "test": "tsc -p . && node --test 'dist/test/**/*.test.js'",
+    "lint": "tsc -p . --noEmit"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "typescript": "5.9.3"
+  }
+}

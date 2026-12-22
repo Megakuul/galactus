@@ -1,0 +1,44 @@
+# Checks every push to main and every pull request: `nix flake check`
+# (tests, lints, and whatever else the flake declares under checks) and a
+# build of the default package.
+#
+# Actions are pinned by major tag for readability. Pin them to full commit
+# SHAs (with the tag in a comment) before you rely on this: a tag can be
+# moved, a SHA cannot.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  nix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: cachix/install-nix-action@v32
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+
+      # Restores and saves the Nix store in the GitHub Actions cache, keyed
+      # by the files that decide what gets built.
+      - uses: nix-community/cache-nix-action@v7
+        with:
+          primary-key: nix-${{ runner.os }}-${{ hashFiles('**/*.nix', '**/flake.lock') }}
+          restore-prefixes-first-match: nix-${{ runner.os }}-
+          gc-max-store-size-linux: 5G
+
+      - name: nix flake check
+        run: nix flake check -L
+
+      - name: nix build
+        run: nix build -L

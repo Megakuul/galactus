@@ -1,0 +1,231 @@
+# Galactus: architecture
+
+This describes the system as built on 2026-12-21. The design intent is in
+`IDEA.md`, `REQUIREMENTS.md` and `DECISIONS.md`; what is verified is in
+`STATUS.md`. The contracts between packages are code:
+`internal/core/core.go` and `internal/core/deploy.go` (domain types and
+interfaces), `internal/proto/proto.go` (node protocol),
+`internal/config/config.go` (configuration), `docs/API.md` (HTTP API).
+
+```
+ browser / phone (PWA)        Discord
+        | HTTPS                  | gateway (outbound)
+ +------v------------------------v-----------------------------------+
+ | reverse proxy (Caddy): UI host  +  *.preview domain               |
+ +------|------------------------------------------------------------+
+        | plain HTTP, Host passed through
+ +------v------------------------------------------------------------+
+ | galactusd (one Go binary, SQLite, data dir /var/lib/galactus)     |
+ |  api + web UI   preview proxy   discord bot   push               |
+ |  projects (git, GitHub)   accounts (pool)   inbox   deploy (ssh)  |
+ |  sessions --> sandbox (bubblewrap + cgroup) per session           |
+ |                [agent CLI] --unix socket--> agentapi <- `galactus`|
+ |  nodes: CA, enrolment, scheduler, job logs, tunnels  :8421 mTLS   |
+ +------^-----------------------------------------^------------------+
+        | WebSocket over mutual TLS (outbound     | SSH (outbound)
+        | from the node)                          |
+ +------+-------+--------------+-------------+    +-------------------+
+ | galactus-node| galactus-node| galactus-node|   | NixOS targets     |
+ | Linux:       | macOS:       | Windows:     |   | deploy-target     |
+ | rootless     | native       | native,      |   | module, restic    |
+ | podman       | (untested)   | job objects  |   +-------------------+
+ |              |              | (untested)   |
+ +--------------+--------------+--------------+
+```
+
+## Binaries
+
+| Command | What it is |
+|---|---|
+| `cmd/galactusd` | The control plane. A thin `main` around `internal/app`. Linux only. |
+| `cmd/galactus` | The CLI agents use inside a session: nodes, jobs, inbox, previews, artifacts, pull requests, deployments. Talks to its session's unix socket (`GALACTUS_SOCKET`). |
+| `cmd/galactus-node` | The node helper: `enrol`, `run`, `probe`, `status`, `gc`. Cross-compiled for Linux, macOS and Windows on amd64 and arm64. |
+| `cmd/galactus-winvm` | Drives the experimental Windows VM of a Linux node by hand (create, start, stop, resize). |
+
+## Packages
+
+Each package under `internal/` imports `core`, `proto`, `config` and outside
+modules, not its siblings; `internal/app` imports them all.
+
+| Package | Responsibility |
+|---|---|
+| `app` | Wires the services into one control plane: construction order, the two listeners, `/healthz`, systemd notification, event retention, shutdown order. |
+| `core` | Domain types and the interfaces between packages; the error values every package wraps. |
+| `proto` | Wire contract between galactusd and the helper. |
+| `config` | The JSON configuration of galactusd; secrets only as file paths. |
+| `store` | `core.Store` on SQLite (pure Go driver, one writer connection, WAL readers), with SQL migrations. |
+| `bus` | In-process publish/subscribe for live updates; slow subscribers drop. |
+| `project` | `core.Projects`: bare repository per project, session clones, instruction files, the global defaults repository, GitHub pushes and pull requests. The only code that reads the GitHub token. |
+| `accounts` | `core.Accounts`: the subscription pool and the choice of account by headroom. |
+| `agent` | One adapter per agent CLI (Claude Code, Codex, Gemini CLI, Antigravity): command line, output parsing, hooks, usage and limit detection. The only agent-specific code. `agent/fakecli` stands in for all four in tests. |
+| `sandbox` | Runs a session's processes in bubblewrap with cgroup caps; optional egress proxy. |
+| `session` | `core.Sessions`: one CLI per session in the sandbox, the turn loop and message queue, events, attach, login terminals, usage limits and auto-resume, handoff, the memory check. |
+| `agentapi` | One unix socket per session serving the `galactus` CLI; everything it does is scoped to that session. `agentapi/wire` is the protocol. Stores artifacts. |
+| `inbox` | `core.Inbox`: agents' questions and the user's ideas. |
+| `nodes` | Control-plane side of nodes: private CA, enrolment, one WebSocket per node, the scheduler, workspace downloads, stored job output, TCP tunnels, screenshots. |
+| `wsync` | Moves a working tree to a node: a manifest of content hashes; the node fetches only what changed and keeps build outputs. |
+| `preview` | Previews: registry, access gate (one-time token for a per-preview cookie) and reverse proxy over node tunnels, each on its own host. |
+| `deploy` | `core.Deployments`: SSH keys, targets with pinned host keys, the deploy pipeline with guarded activation, rollback, brokered commands, restic backups and restore, the audit log. `deploy/cmd/deploy-vmtest` drives it in the VM test. |
+| `api` | The public HTTP server: passkey login, the JSON API, the event stream (SSE), terminal WebSockets, Web Push, the preview handoff. |
+| `web` | The browser UI as plain HTML, CSS and JavaScript modules, embedded without a build step. `web/devserver` serves it against a fake API. |
+| `discord` | The Discord bot: ideas, questions, sessions, handoff, deployments, quiet hours; obeys one user in one guild. |
+| `node/agent` | Helper side of the node protocol: the WebSocket, reconnects, output spooling while disconnected. |
+| `node/identity` | Enrolment and the node's key, certificate and pinned CA. |
+| `node/probe` | Capabilities and live load of a machine. |
+| `node/runner` | Runs jobs: rootless container or native process, live limits, pause, Nix devShell, workspaces and their disk budget. |
+| `node/screenshot` | Screen capture with whatever the platform offers. |
+| `node/winenv` | Windows toolchain from `scoopfile.json` and `.vsconfig` (never run on Windows). |
+| `node/nodetest` | An in-process control plane for testing the helper. |
+| `winvm` | The Windows guest on QEMU/KVM: disk, firmware, unattended install, live CPU and memory share. |
+| `e2e` | End-to-end tests: the control plane as `app` wires it, the real `galactus` CLI and node helper, a fake GitHub and the fake CLI. |
+
+## Wiring
+
+`internal/app.New` validates the configuration, makes the data directory
+private (0700), and constructs in this order: store, bus, projects,
+accounts, inbox, nodes, deployments, previews, the agent API, sessions, the
+HTTP API (with the UI), the Discord bot; then it binds the web listener
+(`listen`, plain HTTP behind the proxy) and the node listener
+(`node_listen`, mutual TLS terminated by galactusd itself). On the web
+listener, requests for hosts under `preview_domain` go to the preview proxy
+and everything else to the API and UI. `Close` stops sessions first, so no
+agent process outlives the daemon, and the store last.
+
+`cmd/galactusd` only parses flags (`-config`, `-check-config`,
+`-log-json`, `-version`), loads the configuration, sets up logging and
+signals, and runs the `App`. `app.Check` validates a configuration and is
+what `-check-config` prints.
+
+## Data directory
+
+Everything lives under `data_dir` (`/var/lib/galactus` with the NixOS
+module), mode 0700.
+
+| Path | Content |
+|---|---|
+| `galactus.db` | SQLite: projects, sessions and their events, jobs, questions, ideas, nodes, accounts, pull requests; a key-value space with passkeys and login sessions, the node CA and enrolment tokens, deployment keys' metadata, targets, deployments, audit log and backup status, session queues, Discord channel maps |
+| `projects/<slug>/repo.git` | the project's bare repository, mirroring GitHub |
+| `projects/<slug>/sessions/<session>/` | a session's working tree (a standalone clone, D19) |
+| `accounts/<account>/` | one CLI config home per account: the subscription login and the account's own settings |
+| `sessions/<session>/` | per-session state outside the working tree: `ro/` (settings, hook, the `galactus` link; read-only inside), `home/`, `state/`, `uploads/` (files the user attached) |
+| `sock/` | one unix socket per session for the `galactus` CLI |
+| `artifacts/<session>/` | files agents handed over (`index.json`, `files/`) |
+| `joblogs/` | stored output of jobs, capped per job |
+| `global-config.git` | mirror of the global defaults repository |
+| `deploy/keys/` | deployment SSH private keys (0600) |
+| `deploy/known_hosts/`, `deploy/cm/`, `deploy/git/` | generated known_hosts per target, SSH connection sockets, the repository used to export commits |
+| `deploy/logs/` | deployment logs |
+
+The node CA is in the database, not in a directory of its own.
+
+## Sessions
+
+1. **Start.** The pool picks an account (or the one requested). The project
+   service makes a clone on a new branch `galactus/...` and the session gets
+   its directories under `sessions/<id>`. The Galactus rules and the user's
+   global defaults are placed where the CLI reads them (D32). The agent API
+   opens the session's socket. The CLI starts in bubblewrap with the
+   account's config directory, the working tree and the socket mounted.
+2. **Turns.** User messages go into a queue; one goroutine per session takes
+   them one at a time, so a message sent mid-turn waits. "Send now"
+   interrupts the turn and goes first. Every CLI line is stored as an event;
+   streaming pieces go only to the bus.
+3. **States.** `idle` (waiting for the user), `running`, `waiting` (blocked
+   on `galactus ask`), `limited` (usage limit; continues on the same account
+   when it lifts unless auto-resume is off), `failed`, `closed`. A turn
+   silent for 30 minutes is reported as stalled. An idle CLI process is
+   stopped after 10 minutes and resumed with the next message.
+4. **End of turn.** The memory check runs (`internal/agent/hook.sh`): if
+   files changed and no memory file did, the agent is asked once to update
+   them.
+5. **Attach.** Opens the CLI's interactive UI on the same conversation in
+   the same sandbox; the headless run pauses until the terminal closes.
+6. **Handoff.** The old agent updates the memory files (unless its account
+   is limited), a new session starts on the target account in the same
+   working tree, the old one closes, and the new agent's first turn reports
+   what it understood.
+7. **Close.** Processes stop and the working tree is removed, unless it has
+   uncommitted changes or commits not on GitHub; then it is kept and the
+   event says why. Closing again discards it.
+8. **Restart of galactusd.** Running turns are cut off; sessions become
+   idle, keep their conversation, and deliver queued messages.
+
+## Node protocol
+
+A node enrols once over HTTPS with a one-time token that carries the CA
+fingerprint (D26): it checks the server's CA, sends a CSR, and gets a client
+certificate. From then on it keeps one WebSocket to `/node/v1/connect` open
+over mutual TLS; each frame is a JSON envelope. The node sends `hello`
+(capabilities, jobs still running from before a reconnect), `load` every few
+seconds, job state, output (with sequence numbers, deduplicated after a
+reconnect) and exits. The control plane sends limits (applied live), job
+start, stdin, cancel and resize, screenshot requests, and TCP tunnel frames
+with flow control for previews. Before a job runs, the node fetches the
+workspace manifest and the blobs it lacks over HTTPS (`wsync`). Jobs that
+were started detached keep running without a connection; others get a grace
+period (D27). See `internal/proto/proto.go`.
+
+## Deployments
+
+Covered in full by `docs/deployments.md`. In short: galactusd exports the
+committed tree, streams it over SSH to the target, builds the system there,
+arms a revert timer on the target, activates, confirms over a fresh
+connection and the health check, and only then makes it the boot default.
+restic runs on the targets, with credentials of the target's kind (D21).
+
+## Security model
+
+The threat is a confused or prompt-injected agent, not a hostile one (D3).
+
+- **Sessions** see their working tree, their account's config directory,
+  their own directories, `/nix/store` and a small part of `/etc`; not other
+  projects, other accounts, the rest of the data directory or the host home
+  (`docs/spikes/sandbox.md`). They share the host network unless the egress
+  allowlist is switched on (D24). The account's login is readable inside its
+  sessions; the CLI needs it.
+- **Credentials** that are not the CLI's own stay outside: the GitHub token
+  (only in the environment of git processes on the bare repository),
+  deployment keys (read only by the `ssh` client `internal/deploy` starts),
+  the node CA and the backup credentials. `internal/project` never runs git
+  on a session's `.git` in a way that executes its hooks or config; the
+  workspace sync for `galactus run` still does (security review, C1).
+- **Agents' reach** beyond the sandbox is the agent API: jobs on nodes,
+  questions, previews, artifacts, pull requests (never to the default
+  branch), deployments (production included, D15; backup not skippable,
+  D22), commands on targets that allow them, no restore (D30).
+- **Nodes:** Linux jobs run in rootless containers; macOS and Windows jobs
+  run as the user with no isolation (D5), the weakest point. A node only
+  holds its own certificate.
+- **The public side:** passkey login with short reauthentication for
+  destructive actions, a `__Host-` session cookie, same-origin checks on
+  every API request, rate limiting; previews on separate origins (D18).
+- **Targets:** any session of any project may deploy to any registered
+  target, and deploy hooks run as root there, so a prompt-injected agent is
+  root on every target; `galactus exec` is allowed per target, not per
+  project. These follow from D15 and D16.
+
+`docs/security-review.md` (2026-12-21) checked these claims against the
+code. Its verdict: not yet safe to expose with real credentials. It found a
+probable sandbox escape through the workspace sync running git in the
+agent's checkout (C1), sandboxes reaching loopback services on the host
+because they share its network (H1), one writable account directory shared
+by every project on that account (H2), and screenshots of any node without
+the node's consent (H3). Read it before a real installation.
+
+## Known gaps
+
+- The open findings of `docs/security-review.md` (C1, H1 to H3, M1, M2,
+  L1 to L4).
+- No agent CLI has completed a turn with a real subscription through
+  Galactus; logins have not been run through the web terminal.
+- macOS and Windows helpers and the Windows toolchain code have never run
+  on those systems; the Windows VM's guest side has never run, and the VM is
+  not managed by the helper or the UI (D25).
+- The Discord bot has never talked to real Discord.
+- No live screen streaming with input (R9.3); no secrets store for
+  projects' test credentials; no MCP server for agents.
+- Deployments build only on the target (D28).
+- The egress allowlist is off by default and was not run with real logins.
+- Usage numbers for Gemini CLI and Antigravity are not read.
+- A project created without a GitHub repository cannot be linked to one
+  later.

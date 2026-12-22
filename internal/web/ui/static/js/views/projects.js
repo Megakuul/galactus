@@ -1,0 +1,134 @@
+// Projects: one card each with its live status.
+
+import { h, mount as render, reconcile } from '../core/dom.js';
+import * as api from '../core/api.js';
+import * as data from '../core/data.js';
+import { scope } from '../core/store.js';
+import { agentLabel, plural, STATE_LABEL, stateTone } from '../lib/format.js';
+import { githubMissingNote } from './integrations.js';
+import { audienceField, tracesField, projectBadges, badgeSig, hasProjectSettings } from './project-settings.js';
+import { avatar, timeEl, gate, skeleton, empty, button, busy, sheet, field, segmented, toggle, setting, pageHead, pill, tag, toast, pullToRefresh, note } from '../ui/kit.js';
+
+export function openCreateProject(ctx) {
+  // The two rule choices are cards with a sentence each: they need the room.
+  return sheet({ title: 'New project', size: hasProjectSettings() ? 'wide' : undefined }, (close) => {
+    const name = h('input', { class: 'input', type: 'text', required: true, maxlength: '80', placeholder: 'Orbit Notes', autofocus: true });
+    const repo = h('input', { class: 'input mono', type: 'text', placeholder: 'owner/name', autocapitalize: 'off', spellcheck: 'false' });
+    let createRemote = false;
+    let agent = data.providers()[0];
+    const remote = toggle(false, (on) => { createRemote = on; repo.disabled = on; if (on) repo.value = ''; }, 'Create a private GitHub repository');
+    const err = h('div');
+    const ok = h('button', { class: 'btn btn-primary', type: 'button' }, 'Create project');
+    // Left alone, both are sent empty and the server applies its defaults,
+    // which are the cards shown as chosen.
+    let audience = '';
+    let traces = '';
+    const audienceEl = audienceField({ value: audience, onchange: (v) => { audience = v; } });
+    const tracesEl = tracesField({ value: traces, onchange: (v) => { traces = v; } });
+    const form = h('form', null,
+      field('Name', name),
+      githubMissingNote('a project cannot be linked to a repository or get a new one', () => close()),
+      field('Existing GitHub repository', repo, 'Optional. Cloned and kept in sync; agents push work branches and open pull requests, never to the default branch.'),
+      h('div', { class: 'list boxed form-box' }, setting('Create a new private repository', 'On GitHub, under the account Galactus is linked to.', remote)),
+      h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Default agent'), segmented(data.providers().map((p) => ({ value: p, label: agentLabel(p) })), agent, (v) => { agent = v; }, { label: 'Default agent', block: true })),
+      audienceEl ? h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Who is this project for'), audienceEl) : null,
+      tracesEl ? h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'AI traces'), tracesEl) : null,
+      audienceEl || tracesEl ? h('p', { class: 'field-hint rule-later' }, 'You can change this later in the project’s settings.') : null,
+      note('The project gets IDEA, REQUIREMENTS, STATUS and DECISIONS files that every agent reads and keeps current.'),
+      err);
+    const submit = () => busy(ok, async () => {
+      if (!name.value.trim()) throw new Error('Give the project a name.');
+      if (repo.value.trim() && !/^[\w.-]+\/[\w.-]+$/.test(repo.value.trim())) throw new Error('The repository is written as owner/name.');
+      const body = { name: name.value.trim(), github_repo: repo.value.trim(), create_remote: createRemote, default_agent: agent };
+      if (audienceEl && audience) body.audience = audience;
+      if (tracesEl && traces) body.ai_traces = traces;
+      const p = await api.projects.create(body);
+      data.projects.upsert(p);
+      close();
+      toast(`${p.name} created.`, { tone: 'ok' });
+      ctx.navigate(`/projects/${p.id}`);
+    }, err);
+    form.addEventListener('submit', (e) => { e.preventDefault(); submit(); });
+    ok.addEventListener('click', submit);
+    return { body: form, foot: [h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => close() }, 'Cancel'), ok] };
+  });
+}
+
+function cardFor(p) {
+  return h('a', { class: 'card project-card', href: `/projects/${p.id}` },
+    h('div', { class: 'card-head' }, h('span', { class: 'project-mark' }), h('div', { class: 'grow', style: { 'min-width': '0' } }, h('div', { class: 'card-title truncate' }), h('div', { class: 'card-sub mono truncate project-repo' })), h('span', { class: 'project-agent' })),
+    h('div', { class: 'project-status' }),
+    h('div', { class: 'project-rules' }),
+    h('div', { class: 'card-foot project-foot' }));
+}
+
+function paintCard(el, p) {
+  const sessions = data.sessions.value.filter((s) => s.project_id === p.id);
+  const live = sessions.filter((s) => s.state !== 'closed');
+  const running = live.filter((s) => s.state === 'running').length;
+  const questions = data.questions.value.filter((q) => q.project_id === p.id).length;
+  const trouble = live.filter((s) => s.state === 'failed' || s.state === 'limited').length;
+  const ideas = data.ideas.value.filter((i) => i.project_id === p.id && !i.session_id).length;
+  const last = sessions.reduce((t, s) => (s.updated_at > t ? s.updated_at : t), '');
+  const deps = new Map();
+  for (const d of data.deployments.value) if (d.project_id === p.id && !deps.has(d.target_id)) deps.set(d.target_id, d);
+  const sig = [p.name, p.github_repo, p.default_agent, running, questions, trouble, ideas, last, live.length, [...deps.values()].map((d) => d.id + d.state).join(), badgeSig(p)].join('|');
+  if (el.dataset.sig === sig) return;
+  el.dataset.sig = sig;
+  // Under which rules agents work here: audience profile and AI traces.
+  const rules = el.querySelector('.project-rules');
+  render(rules, projectBadges(p));
+  rules.hidden = !rules.firstChild;
+  render(el.querySelector('.project-mark'), p.name.trim().slice(0, 1).toUpperCase());
+  el.querySelector('.card-title').textContent = p.name;
+  el.querySelector('.project-repo').textContent = p.github_repo || 'not linked to GitHub';
+  render(el.querySelector('.project-agent'), avatar(p.default_agent, { small: true, live: running > 0, label: true }));
+  const facts = [];
+  if (questions) facts.push(pill(plural(questions, 'question'), 'attention'));
+  if (running) facts.push(pill(`${running} working`, 'live'));
+  if (trouble) facts.push(pill(`${trouble} stuck`, 'danger'));
+  if (!questions && !running && !trouble) facts.push(h('span', { class: 'small muted' }, live.length ? `${plural(live.length, 'session')} idle` : 'No open sessions'));
+  render(el.querySelector('.project-status'), facts);
+  render(el.querySelector('.project-foot'),
+    [...deps.values()].slice(0, 3).map((d) => tag(`${data.targetName(d.target_id)}: ${(STATE_LABEL[d.state] || d.state).toLowerCase()}`, { icon: 'rocket', tone: stateTone(d.state) === 'muted' ? null : stateTone(d.state) })),
+    ideas ? tag(plural(ideas, 'idea'), { icon: 'bulb' }) : null,
+    h('span', { class: 'grow' }), last ? h('span', { class: 'xs faint' }, timeEl(last)) : h('span', { class: 'xs faint' }, 'created ', timeEl(p.created_at)));
+}
+
+export function mount(root, params, ctx) {
+  const s = scope();
+  ctx.setTitle('Projects');
+  const host = h('div');
+  const page = h('div', { class: 'page' }, h('div', { class: 'page-inner' },
+    pageHead('Projects', { sub: 'Each project keeps its idea, requirements, status and decisions in its repository.', actions: button('New project', { kind: 'primary', icon: 'plus', onclick: () => openCreateProject(ctx) }) }),
+    host));
+  render(root, page);
+  pullToRefresh(page, () => data.refresh('projects', 'sessions', 'questions', 'ideas', 'deployments'));
+
+  let grid = null;
+  const paint = () => {
+    if (!grid) return;
+    const list = data.projects.value.filter((p) => !p.archived);
+    if (!list.length) {
+      render(host, empty('projects', 'Nothing to oversee yet', 'A project is a repository with its memory files. Create one, then start an agent on it.', button('New project', { kind: 'primary', icon: 'plus', onclick: () => openCreateProject(ctx) })));
+      return;
+    }
+    if (!grid.isConnected) render(host, grid);
+    reconcile(grid, list, (p) => p.id, cardFor, paintCard);
+    for (const el of grid.children) { const p = data.projects.get(el.dataset.key); if (p) paintCard(el, p); }
+  };
+  gate(s, host, data.stateOf('projects'), {
+    loading: () => skeleton({ cards: 6 }),
+    retry: () => data.refresh('projects'),
+    content: () => { grid = h('div', { class: 'grid wide-cards' }); paint(); },
+  });
+  data.need('projects').catch(() => {});
+  // The cards' live status; a failure here only leaves the counts out.
+  data.need('sessions', 'questions', 'ideas', 'deployments', 'targets').catch(() => {});
+  let timer = null;
+  const soon = () => { if (!timer) timer = setTimeout(() => { timer = null; paint(); }, 300); };
+  for (const c of [data.projects, data.sessions, data.questions, data.ideas, data.deployments, data.targets, data.meta]) s.on(c, soon);
+  s.add(() => clearTimeout(timer));
+
+  return { dispose: () => s.dispose() };
+}

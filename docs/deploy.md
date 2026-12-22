@@ -1,0 +1,781 @@
+# Deploying Galactus
+
+Everything is built and deployed with Nix. This guide is a complete first
+installation, in order, followed by day-two operations (backups, restore,
+updates, rollback).
+
+| Flake output | What it is |
+|---|---|
+| `packages.<system>.galactusd` (default on Linux) | control plane |
+| `packages.<system>.galactus` | CLI agents use inside sandboxes |
+| `packages.<system>.galactus-node` (default on macOS) | node helper |
+| `packages.<system>.galactus-node-{windows,darwin,linux}-{amd64,arm64}` | cross-built node helpers |
+| `packages.x86_64-linux.galactus-winvm`, `galactus-winvm-runtime` | Windows VM tooling for Linux nodes (experimental) |
+| `nixosModules.galactus` | `services.galactus`, see `nix/module.nix` |
+| `nixosModules.galactus-node` | `services.galactus-node`, see `nix/node-module.nix` |
+| `nixosModules.deploy-target` | `services.galactus-deploy-target` for servers Galactus deploys to, see `nix/deploy-target.nix` |
+| `deploy/` | example server configuration (its own flake) |
+
+**What was verified and what was not.** The module, the example
+configuration and every option below were evaluated, and the VM test
+`vm-sandbox-probe` passed: the hardened unit with bubblewrap, cgroups, the
+nix daemon, outbound SSH and `nix store info`/`nix copy` over SSH, Caddy with
+SSE, WebSockets and on-demand preview certificates. Steps marked
+**(not run)** could not be exercised in this pass: there was no real server,
+DNS or ACME, and galactusd itself did not compile while its packages were
+being revised. The `vm-galactus` test covers the galactusd parts once it
+compiles.
+
+Throughout, `galactus.example.org` is the UI host and `preview.example.org`
+the preview domain. Replace both with your own names.
+
+## Contents
+
+1. [DNS](#1-dns)
+2. [Configure and install the server](#2-configure-and-install-the-server)
+3. [Secrets](#3-secrets)
+4. [First login](#4-first-login)
+5. [Model accounts](#5-model-accounts)
+6. [Nodes](#6-nodes)
+7. [Deployment targets](#7-deployment-targets)
+8. [Backups and restoring the control plane](#8-backups-and-restoring-the-control-plane)
+9. [Updating and rolling back](#9-updating-and-rolling-back)
+10. [Troubleshooting](#10-troubleshooting)
+11. [For maintainers](#11-for-maintainers)
+
+## Requirements
+
+- A VPS with 4 vCPU and 8 GB RAM (x86_64 or aarch64) and 40 GB of disk or
+  more, booted into any Linux rescue system you can reach as root over SSH.
+  nixos-anywhere replaces whatever is on the disk.
+- A domain where you can create DNS records.
+- A machine with Nix and flakes for running the installation. `nix develop`
+  in this repository provides `nixos-anywhere` and `nixos-rebuild`.
+- These ports open in the provider's firewall. NixOS opens them on the host.
+
+| Port | Use |
+|---|---|
+| 22/tcp | SSH (your updates) |
+| 80/tcp | ACME HTTP challenge, redirect to HTTPS |
+| 443/tcp, 443/udp | web UI, API and previews (HTTP/1.1, HTTP/2, HTTP/3) |
+| 8421/tcp | nodes; mutual TLS terminated by galactusd itself, never proxied |
+
+Outbound, the server needs HTTPS (GitHub, the model providers, the backup
+storage) and SSH to your deployment targets.
+
+## 1. DNS
+
+Create these records **before** the first boot. Caddy requests the UI
+certificate as soon as it starts.
+
+| Name | Type | Value |
+|---|---|---|
+| `galactus.example.org` | A | server IPv4 |
+| `galactus.example.org` | AAAA | server IPv6 (only if the server has one) |
+| `*.preview.example.org` | A | server IPv4 |
+| `*.preview.example.org` | AAAA | server IPv6 (only if the server has one) |
+
+The wildcard record is all that previews need. Each preview is served at
+`<id>.preview.example.org`, and Caddy obtains a certificate for each such
+name the first time a browser opens it (on-demand TLS with the ordinary
+HTTP/TLS-ALPN challenge). It needs no DNS provider API key and no wildcard
+certificate. Before it requests a certificate, Caddy asks galactusd
+(`GET /internal/tls-check?domain=<host>` on the loopback listener), and
+galactusd approves only the names of previews that exist. That is the only
+thing that limits how many certificates can be requested: the Caddy version
+in nixpkgs (2.11) no longer supports the `interval`/`burst` rate limits.
+Let's Encrypt allows 50 certificates per registered domain per week, and
+the UI host counts toward that limit too. A separate registrable domain for
+previews (for example `example-preview.net`) keeps the two apart.
+
+Rules for the preview domain (the module enforces them):
+
+- It is neither the UI host nor a parent or subdomain of it. A sibling like
+  `preview.example.org` next to `galactus.example.org` works, and so does a
+  separate domain. A separate registrable domain gives the strongest
+  isolation: a previewed page cannot even set cookies for the UI's parent
+  domain. The UI's session cookie is a `__Host-` cookie, so with a sibling
+  domain no preview can overwrite it either.
+- UI and previews are separate origins. Every preview host gets its own
+  host-only cookie (docs/API.md, "Previews"), and the wildcard site never
+  matches the UI host.
+- Optional: a CAA record `example.org. CAA 0 issue "letsencrypt.org"` (plus
+  `"sectigo.com"` for Caddy's ZeroSSL fallback) restricts who can issue
+  certificates for the domain.
+
+Check the records from your workstation:
+
+```sh
+dig +short galactus.example.org A
+dig +short anything.preview.example.org A      # any label must resolve
+```
+
+**nginx instead of Caddy.** nginx cannot get certificates on demand. With
+`reverseProxy = "nginx"` previews need a **wildcard certificate** for
+`*.preview.example.org`, set with
+`services.galactus.nginx.previewCertificateFile` and
+`previewCertificateKeyFile`. ACME issues wildcards only through the DNS-01
+challenge, which needs your DNS provider's API credentials on the server
+(for example `security.acme.certs."preview.example.org" = { domain =
+"*.preview.example.org"; dnsProvider = "..."; environmentFile = "..."; group
+= "nginx"; }` and the paths under `/var/lib/acme/preview.example.org/`).
+You can also buy a wildcard certificate. Caddy is the documented and tested
+path; the nginx variant has only been evaluated. **(not run)**
+
+## 2. Configure and install the server
+
+### Configure
+
+Copy `deploy/` into a repository of its own (or use it in place) and change
+`inputs.galactus.url` in `deploy/flake.nix` to `github:megakuul/galactus`
+if it is not inside this repository. Then replace every `REPLACE-ME`:
+
+- `deploy/disk-config.nix`: the disk device (`lsblk` in the rescue system;
+  `/dev/sda` on Hetzner Cloud, `/dev/vda` on most others).
+- `deploy/configuration.nix`:
+  - `nixpkgs.hostPlatform` for ARM servers;
+  - `services.galactus.domain`, `previewDomain` (or `null` to run without
+    previews), `acmeEmail`;
+  - `github.owner`, `git.name`/`email`;
+  - Discord IDs if you use the bot (see `docs/discord-setup.md`);
+  - the backup repositories (section 8; you can leave them `null` for now);
+  - your SSH public key, and static IPv6 if your provider does not hand it
+    out by DHCP/RA.
+
+The agent CLIs `claude-code` and `antigravity-cli` (`agy`) are unfree. The
+example allows exactly these two through `nixpkgs.config.allowUnfreePredicate`.
+The default agents are `claude`, `codex` and `antigravity`. Gemini CLI still
+works for paid API/Workspace tiers but is no longer a default: add `gemini =
+pkgs.gemini-cli;` to `services.galactus.agents` and uncomment the
+`problems.handlers` line next to the unfree predicate.
+
+Check that it evaluates. This builds nothing:
+
+```sh
+cd deploy
+nix eval .#nixosConfigurations.galactus.config.system.build.toplevel.drvPath
+```
+
+### What the module sets up
+
+- galactusd as the system user `galactus`, with all state in
+  `/var/lib/galactus` (mode 0700). It listens on `127.0.0.1:8420` behind the
+  proxy and on `:8421` for nodes. The unit is `Type=notify`: it becomes
+  active only once both listeners are up. Before each start it runs
+  `galactusd -check-config`, which refuses a broken configuration (for
+  example a missing secret file) with an explanation in the journal.
+- Caddy with two sites. `galactus.example.org` is the UI; `/internal/` is
+  closed there with a 404 because galactusd's loopback-only API lives under
+  it. `*.preview.example.org` serves the previews with on-demand
+  certificates. Both proxy to the same listener, and galactusd routes by the
+  Host header. Both are unbuffered (Server-Sent Events), keep WebSockets open
+  without idle timeout, and pass `X-Forwarded-For` with the client appended
+  last, which galactusd trusts (`trustProxy`, default on with a proxy).
+- Caddy's admin API is moved off TCP `localhost:2019`, where by default
+  anything on the host could reconfigure the proxy without authentication.
+  It is a unix socket, `/run/caddy/admin.sock`, mode 0600 in a 0700
+  directory, so only the caddy user and root can open it. `systemctl
+  reload caddy` (what NixOS does when the configuration changes) still
+  works through it, which keeps open terminals and SSE streams alive.
+- The service PATH, which is also the PATH inside session sandboxes
+  (`GALACTUS_SANDBOX_PATH`): git, coreutils, gnused, gnugrep, findutils,
+  ripgrep, curl, jq, bash, nix, openssh, restic, the `galactus` CLI, the
+  agent CLIs, and `services.galactus.agentPackages` (default: gawk,
+  diffutils, patch, archivers, file, which, less, tree, procps, make, fd,
+  python3, sqlite, openssl).
+- The sandbox network, `services.galactus.sandbox.egress`
+  (`GALACTUS_SANDBOX_EGRESS`):
+  - `open` (default): each session has its own network namespace and
+    reaches public destinations through a user-mode network stack (pasta
+    or slirp4netns, on galactusd's PATH, via `/dev/net/tun`). The host's
+    loopback (galactusd's listener, anything else bound to 127.0.0.1) and
+    private and link-local addresses are out of reach.
+  - `allowlist`: as `open`, but only the hosts of the outbound allowlist
+    plus `sandbox.egressAllow` are reachable, through a local proxy.
+  - `shared`: **insecure opt-out for development.** Sessions share the
+    host's network and reach every loopback service on the control plane,
+    including galactusd's listener, where they can forge
+    `X-Forwarded-For`.
+
+  **(not run with galactusd; the modes are implemented in internal/session
+  and internal/sandbox)**
+- The nix daemon is **not** available in sandboxes by default
+  (`sandbox.nixDaemon = false`, `GALACTUS_SANDBOX_NIX=off`). Builds requested
+  over its socket would run outside the session's CPU and memory limits,
+  fixed-output fetches would bypass the allowlist, and the whole store
+  would be readable. Heavy work and project toolchains belong on nodes
+  (R6.3). If you turn it on, keep the daemon limits of the example
+  configuration (`max-jobs`, `cores`, `MemoryMax` on `nix-daemon.service`).
+- Hardening that keeps bubblewrap, cgroup delegation, `/dev/net/tun` and
+  outbound SSH working, and denies link-local addresses (the cloud
+  metadata service at 169.254.169.254) to galactusd and every session
+  (`IPAddressDeny`). `nix/module.nix` explains each setting.
+
+### First install
+
+From your workstation, with the rescue system booted:
+
+```sh
+cd deploy
+nix run github:nix-community/nixos-anywhere -- --flake .#galactus --target-host root@<server-ip>
+# or, inside `nix develop` of this repository:
+nixos-anywhere --flake .#galactus --target-host root@<server-ip>
+```
+
+If your workstation is not the server's architecture (for example an Apple
+Silicon Mac deploying to x86_64), add `--build-on remote`. **(not run)**
+
+The server reboots into NixOS. Until the secrets of the next section exist,
+`galactus.service` does not start: its `-check-config` step reports the
+missing `github-token` file in `journalctl -u galactus`, and systemd retries
+every few seconds. That is expected. Create the secrets next.
+
+## 3. Secrets
+
+Secrets are files on the server, never in the repository or the Nix store.
+The module only takes their paths, so sops-nix or agenix work as well: point
+the `*File` options at `config.sops.secrets.<name>.path` or
+`config.age.secrets.<name>.path`, with owner/group `galactus` for
+galactusd's secrets and `root` for the state backup's.
+
+Without either, create them once by hand. The example configuration creates
+`/var/lib/secrets/galactus` as `root:galactus 0750` (read by galactusd) and
+`/var/lib/secrets/galactus-state` as `root:root 0700` (read by the state
+backup, which runs as root). Each `install` below reads the value from
+standard input: paste it, press Enter, then Ctrl-D. Nothing ends up in your
+shell history.
+
+```sh
+ssh root@galactus.example.org
+cd /var/lib/secrets/galactus
+install -m 0440 -o root -g galactus /dev/stdin github-token                  # required
+install -m 0440 -o root -g galactus /dev/stdin discord-token                 # only with the bot
+install -m 0440 -o root -g galactus /dev/stdin backup-test-password          # with backup.test
+install -m 0440 -o root -g galactus /dev/stdin backup-test-env               # with backup.test
+install -m 0440 -o root -g galactus /dev/stdin backup-production-password    # with backup.production
+install -m 0440 -o root -g galactus /dev/stdin backup-production-env         # with backup.production
+install -m 0400 -o root -g root /dev/stdin /var/lib/secrets/galactus-state/password
+install -m 0400 -o root -g root /dev/stdin /var/lib/secrets/galactus-state/env
+systemctl restart galactus
+```
+
+Generate repository passwords with `openssl rand -base64 32`, and keep a
+copy outside the server (a password manager): without the password, a
+restic repository cannot be read.
+
+| File | Read by | Contents |
+|---|---|---|
+| `github-token` | galactusd only, never sessions | fine-grained GitHub token, below |
+| `discord-token` | galactusd | Discord bot token (also set `discord.tokenFile`) |
+| `backup-test-password`, `backup-production-password` | galactusd, sent to targets of that kind | restic password of that repository |
+| `backup-test-env`, `backup-production-env` | galactusd, sent to targets of that kind | `KEY=VALUE` lines, e.g. `AWS_ACCESS_KEY_ID=...` and `AWS_SECRET_ACCESS_KEY=...` |
+| `galactus-state/password`, `galactus-state/env` | root (restic timer) | the same for the control plane's own state backup |
+
+Agent subscription logins and deploy SSH keys are not files you create.
+They are made in the web UI and stored under `/var/lib/galactus`.
+
+### The GitHub token
+
+Create a **fine-grained personal access token** at
+<https://github.com/settings/personal-access-tokens/new>:
+
+- **Resource owner:** the user or organisation set as `github.owner`. An
+  organisation must allow fine-grained tokens, and may have to approve the
+  request.
+- **Expiration:** as long as you are comfortable with. galactusd reads the
+  file each time it uses the token, so rotating means replacing the file.
+- **Repository access: All repositories.** Galactus creates new
+  repositories, and a token limited to selected repositories cannot reach
+  repositories created after it.
+- **Repository permissions:**
+
+| Permission | Access | Why |
+|---|---|---|
+| Metadata | Read | mandatory for every token |
+| Administration | Read and write | create the private project repositories |
+| Contents | Read and write | clone, fetch and push work branches |
+| Pull requests | Read and write | open, update and list pull requests |
+| Workflows | Read and write | *only* if agents may change `.github/workflows/*`; otherwise GitHub refuses pushes that touch them |
+
+Nothing else: no account permissions, and no Actions, Secrets, Issues or
+Webhooks. Administration write also allows deleting and reconfiguring
+repositories, but it is the narrowest permission GitHub offers for creating
+them. That is why the token stays with galactusd and is never readable
+inside a session (R4.4). galactusd itself refuses pushes to default
+branches (D8). Use branch protection on `main` if you want GitHub to
+enforce that too.
+
+GitHub Enterprise Server: set `services.galactus.github.apiUrl` (e.g.
+`https://github.example.org/api/v3`) and `github.gitUrl`
+(`https://github.example.org`). **(not run)**
+
+## 4. First login
+
+Open `https://galactus.example.org`. Registering the first passkey needs the
+one-time setup token that galactusd writes to its log on first start, and
+whenever no passkey exists:
+
+```sh
+ssh root@galactus.example.org journalctl -u galactus | grep -i 'setup token'
+```
+
+Paste it into the setup page and register a passkey (phone, security key or
+platform authenticator). Register a second passkey right away under
+Settings: passkeys are bound to the UI host, and losing your only one locks
+you out until you clear the passkeys in the database. **(not run against a
+real browser)**
+
+## 5. Model accounts
+
+Galactus authenticates to the model providers with your subscriptions, not
+API keys (R2.1). Under **Accounts**, add an account and choose the provider:
+`claude` (Claude Code), `codex` (Codex) or `antigravity` (Antigravity CLI,
+`agy`). A web terminal opens with the provider's CLI running its login on
+the server. Follow the link or device code it prints in your own browser,
+and paste back a code if it asks for one. The login is stored under
+`/var/lib/galactus/accounts/<account>` and never leaves the server. Add
+several accounts of a provider to form a pool (R2.2). **(not run: the exact
+prompts are each CLI's own)**
+
+## 6. Nodes
+
+Nodes lend compute. Create an enrolment token in the web UI under
+**Nodes**. It is valid once and for a short time, and it embeds the SHA-256
+fingerprint of the control plane's CA. `galactus-node enrol` checks that
+fingerprint before it sends the token, so there is no trust-on-first-use
+prompt. The helper generates a key, gets a certificate signed through the
+node port, and stores both in its state directory. From then on
+`galactus-node run` connects with mutual TLS and needs no token.
+
+The node URL is `https://galactus.example.org:8421`. In every command below,
+`<token>` is the token from the UI.
+
+### NixOS
+
+Add this repository as a flake input and enable the module:
+
+```nix
+# flake.nix of the node's system configuration
+inputs.galactus.url = "github:megakuul/galactus";
+# modules = [ galactus.nixosModules.galactus-node ./configuration.nix ];
+
+# configuration.nix
+services.galactus-node = {
+  enable = true;
+  user = "alice";            # run as your own account (your caches, your GPU)
+  # user = null;             # or: a dedicated account "galactus-node"
+  # extraArgs = [ "--mode" "native" ];   # see `galactus-node run -h`
+  # windowsVm.enable = true; # experimental, x86_64 only (R7.6)
+  # allowScreenshots = true;  # lets the control plane and agents capture this screen
+};
+```
+
+This sets up rootless podman for that account (subuid/subgid ranges, linger
+so it starts at boot without a login, and `cpu cpuset io memory pids`
+delegated to the user manager so core and memory limits apply live). It
+also enables Nix with flakes, adds the account to `video` and `render` for
+GPU render nodes, and installs a systemd **user** service `galactus-node`
+that runs `galactus-node run`. Until the node is enrolled, that service
+exits and retries every 15 s. Enrol once:
+
+```sh
+# as your own user (user = "alice")
+galactus-node enrol --url https://galactus.example.org:8421 --token <token>
+systemctl --user restart galactus-node
+
+# dedicated account (user = null); its home /var/lib/galactus-node keeps the state
+sudo -u galactus-node -H galactus-node enrol --url https://galactus.example.org:8421 --token <token>
+sudo systemctl --user -M galactus-node@ restart galactus-node
+```
+
+Logs: `journalctl --user -u galactus-node` (as that user) or
+`journalctl _SYSTEMD_USER_UNIT=galactus-node.service`.
+Status: `galactus-node status`.
+
+**Screenshots (off by default).** A node only lets the control plane and
+agents capture its real screen (screenshots and live screen streaming for
+GUI tests, R9.3) when its owner allows it locally: `allowScreenshots = true`
+on NixOS, `galactus-node run --allow-screenshots` everywhere else (add it to
+the service, launch agent or scheduled task below). Leave it off on a
+machine someone works at. **(not run: the flag is being added to the
+helper)**
+
+**Windows VM (optional, experimental).** `windowsVm.enable` puts QEMU/KVM,
+UEFI firmware with secure boot keys, swtpm and the virtio drivers on the
+helper's PATH and gives the account `/dev/kvm`, so the node can split off
+part of its capacity into a Windows VM that registers as its own node
+(R7.6, no GPU). You supply the Windows ISO. No VM test covers this, so
+expect rough edges. **(not run)**
+
+### Other Linux distributions
+
+You need Nix with flakes, podman, and the rootless setup that the NixOS
+module would otherwise do for you:
+
+```sh
+# subordinate ids for rootless containers (skip if already in /etc/subuid)
+sudo usermod --add-subuids 100000-165535 --add-subgids 100000-165535 "$USER"
+# start your user manager at boot and keep it after logout
+sudo loginctl enable-linger "$USER"
+# delegate cpu too (memory and pids are delegated by default)
+sudo mkdir -p /etc/systemd/system/user@.service.d
+printf '[Service]\nDelegate=cpu cpuset io memory pids\n' | sudo tee /etc/systemd/system/user@.service.d/delegate.conf
+sudo systemctl daemon-reload
+# GPU render nodes
+sudo usermod -aG video,render "$USER"
+
+nix profile install github:megakuul/galactus#galactus-node
+galactus-node enrol --url https://galactus.example.org:8421 --token <token>
+```
+
+Run it as a user service, `~/.config/systemd/user/galactus-node.service`:
+
+```ini
+[Unit]
+Description=Galactus node helper
+
+[Service]
+ExecStart=%h/.nix-profile/bin/galactus-node run
+Restart=always
+RestartSec=15
+
+[Install]
+WantedBy=default.target
+```
+
+```sh
+systemctl --user daemon-reload && systemctl --user enable --now galactus-node
+```
+
+To try it without installing:
+`nix run github:megakuul/galactus#galactus-node -- enrol --url ... --token ...`,
+then `nix run github:megakuul/galactus#galactus-node -- run`.
+
+### macOS
+
+Install Nix (for project toolchains, R8.1), then:
+
+```sh
+nix profile install github:megakuul/galactus#galactus-node
+galactus-node enrol --url https://galactus.example.org:8421 --token <token>
+```
+
+Jobs run natively as you (D5). Start the helper at login with a launch
+agent, `~/Library/LaunchAgents/org.galactus.node.plist`:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>org.galactus.node</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/YOU/.nix-profile/bin/galactus-node</string>
+    <string>run</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>StandardErrorPath</key><string>/tmp/galactus-node.log</string>
+</dict>
+</plist>
+```
+
+```sh
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/org.galactus.node.plist
+```
+
+Intel Macs: nixpkgs no longer supports x86_64-darwin, so build
+`.#galactus-node-darwin-amd64` on any Nix machine and copy the binary.
+**(not run)**
+
+### Windows
+
+Build the helper on any machine with Nix and copy it over:
+
+```sh
+nix build github:megakuul/galactus#galactus-node-windows-amd64   # or -windows-arm64
+# result/bin/galactus-node.exe
+```
+
+On the Windows machine, as your normal user (jobs run natively as you, D5):
+
+```powershell
+mkdir $env:LOCALAPPDATA\Galactus
+copy galactus-node.exe $env:LOCALAPPDATA\Galactus\
+& $env:LOCALAPPDATA\Galactus\galactus-node.exe enrol --url https://galactus.example.org:8421 --token <token>
+# start at logon, in your interactive session (needed for screenshots and GUI tests)
+schtasks /Create /TN "Galactus node" /SC ONLOGON /RL LIMITED /TR "\"$env:LOCALAPPDATA\Galactus\galactus-node.exe\" run"
+schtasks /Run /TN "Galactus node"
+```
+
+**(not run)**
+
+## 7. Deployment targets
+
+A deployment target is a NixOS server that runs a project for weeks or
+months (R10). The full design is in `docs/deployments.md`. In short: the
+control plane holds an SSH key for the target, sends the project's
+committed tree over SSH, **builds the system on the target**, activates it
+with an automatic revert if the control plane cannot reach it again or the
+health check fails, and makes it the boot default only after that.
+
+Because the build runs on the target and the control plane only runs `ssh`,
+**no Nix trust is needed on the control plane**. galactusd copies no store
+paths, so `nix.settings.trusted-users` stays `[ "root" ]` on both machines.
+Sessions get the local nix daemon only with `sandbox.nixDaemon = true`
+(section 2). Building on a node is not implemented yet
+(docs/deployments.md, "Not implemented").
+
+### 7.1 Generate a key
+
+In the UI under **Deploy > Keys**, generate a key (or import an existing
+unencrypted Ed25519, ECDSA or RSA key). The private half is stored as
+`/var/lib/galactus/deploy/keys/<id>` (directory 0700, file 0600, inside the
+0700 state directory) and never enters a session. Copy the **public key**
+the UI shows.
+
+### 7.2 Prepare the target's NixOS configuration
+
+The target's configuration is the one the project's flake exposes under
+`nixosConfigurations.<name>`. It must:
+
+- import `galactus.nixosModules.deploy-target` and authorise the key;
+- log in as root, or as a user with passwordless sudo (everything Galactus
+  does as root goes through `sudo -n`);
+- have `nix.enable` and `system.switch.enable` (the module asserts both),
+  and enough memory to evaluate and build its own system;
+- accept SSH (port 22 or the port you enter) from the control plane's IP.
+
+```nix
+# in the project's flake: inputs.galactus.url = "github:megakuul/galactus";
+{
+  imports = [ galactus.nixosModules.deploy-target ];
+  services.galactus-deploy-target = {
+    enable = true;
+    authorizedKeys = [ "ssh-ed25519 AAAA... galactus" ];   # from 7.1
+    # user = "deploy";   # instead of root; then also:
+  };
+  # users.users.deploy = { isNormalUser = true; extraGroups = [ "wheel" ]; };
+  # security.sudo.wheelNeedsPassword = false;
+}
+```
+
+The module installs restic, the scheduled backup timer and the login key.
+Install this first generation yourself, once, for example with
+`nixos-anywhere --flake .#<name> --target-host root@<target>` or
+`nixos-rebuild switch --flake .#<name> --target-host root@<target>`. From
+then on Galactus deploys.
+
+### 7.3 Register the target
+
+In the UI under **Deploy > Targets**, add the target: a name (`[a-z0-9-]`,
+which is also the default `flake_attr`), the kind **test** or
+**production**, the host, port, login user and key. Then press **Check**.
+The first check accepts the server's host key and pins it. Compare the
+fingerprint the UI shows with the one on the target:
+
+```sh
+ssh root@<target> ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+```
+
+From then on a changed host key stops every operation until you clear the
+pin yourself. The check also reports the NixOS version and whether the
+login user can activate a system. The project then describes its targets,
+data and health check in `galactus.json` (docs/deployments.md).
+**(not run end to end through the UI. The pipeline itself is covered by
+`nix build .#checks.x86_64-linux.deploy`, which currently stops in Go code
+being revised; see the report.)**
+
+## 8. Backups and restoring the control plane
+
+There are three backup repositories, each with its own credentials:
+
+| Option | Holds | restic runs on | Who can read the credentials |
+|---|---|---|---|
+| `services.galactus.backup.test` | data of projects on **test** targets | each test target | root on every test target |
+| `services.galactus.backup.production` | data of projects on **production** targets | each production target | root on every production target |
+| `services.galactus.stateBackup` | this server's `/var/lib/galactus` | the control plane (root) | root on the control plane |
+
+Why three repositories: restic runs on the targets, and scheduled backups
+need the password and storage credentials stored there (docs/deployments.md,
+"Backups"). Root on a test server, which agents can run commands on, could
+otherwise read or delete production backups. The state backup contains the
+deploy SSH keys of every target, so it must not be readable from any
+target. The module refuses equal repositories.
+
+**Use append-only credentials** wherever the storage supports them, so that
+a compromised target can add snapshots but not delete existing ones:
+
+- restic's `rest-server --append-only`, with one user per repository;
+- S3 with object lock (retention) and a key without `s3:DeleteObject`;
+- Backblaze B2 application keys without `deleteFiles`, with a lifecycle
+  rule that keeps old versions;
+- a Hetzner Storage Box sub-account per repository (not append-only, but
+  separate credentials).
+
+With append-only credentials, `restic forget --prune` (retention) on the
+targets fails. Run pruning yourself from a trusted machine with full
+credentials. **(not run)**
+
+### 8.1 Project backups (test and production)
+
+```nix
+services.galactus.backup = {
+  test = {
+    repository = "s3:https://s3.example.org/galactus-test";
+    passwordFile = "/var/lib/secrets/galactus/backup-test-password";
+    envFile = "/var/lib/secrets/galactus/backup-test-env";
+    schedule = "daily";                 # systemd OnCalendar, on the targets
+  };
+  production = {
+    repository = "s3:https://s3.example.org/galactus-production";
+    passwordFile = "/var/lib/secrets/galactus/backup-production-password";
+    envFile = "/var/lib/secrets/galactus/backup-production-env";
+    schedule = "*-*-* 03:00:00";
+  };
+};
+```
+
+The targets must reach the repositories. A kind without a repository has no
+backups, and there is no fallback to the other kind's repository. With
+state declared and no repository for production, production deploys fail
+unless the backup is skipped explicitly. Restoring a project's data is done
+in the UI and is the user's action only.
+
+### 8.2 The control plane's own state
+
+`/var/lib/galactus` holds:
+
+| Path | Contents | Lost means |
+|---|---|---|
+| `galactus.db` | SQLite: projects, sessions, inbox, nodes, passkeys, targets, pinned host keys | re-register passkeys, nodes and targets |
+| `ca/` | the node CA key | re-enrol every node |
+| `deploy/keys/` | deploy SSH keys | new keys on every target |
+| `accounts/` | agent subscription logins | log in again |
+| `projects/` | one git repository per project | work not yet pushed to GitHub |
+| `sessions/`, `joblogs/` | session state, job output | history |
+
+Enable the scheduled, encrypted backup:
+
+```nix
+services.galactus.stateBackup = {
+  enable = true;
+  repository = "sftp:u123456@u123456.your-storagebox.de:/galactus-state";
+  passwordFile = "/var/lib/secrets/galactus-state/password";
+  environmentFile = "/var/lib/secrets/galactus-state/env";   # e.g. S3 keys; optional for sftp
+  schedule = "daily";
+  # exclude = [ ... ];   # default: .cache, deploy/cm (sockets), node_modules, .direnv
+  # pruneOpts = [ "--keep-daily 7" "--keep-weekly 5" "--keep-monthly 12" ];
+};
+```
+
+This adds the NixOS restic job `galactus-state`. It runs as root. Before
+each run it takes an online SQLite backup of `galactus.db` to
+`/var/backup/galactus-state/galactus.db` while galactusd keeps running, and
+the live database files are excluded. Snapshots carry the tag
+`galactus-state`, and the repository is initialised on the first run. For
+an `sftp:` repository, root needs an SSH key that the storage accepts
+(`ssh-keygen -t ed25519 -f /root/.ssh/id_ed25519`) and the storage's host
+key in `/root/.ssh/known_hosts`.
+
+```sh
+systemctl start restic-backups-galactus-state.service   # run one now
+journalctl -u restic-backups-galactus-state.service
+restic-galactus-state snapshots                          # wrapper with the job's settings
+```
+
+**Restore** (onto a fresh install of the same configuration, or after data
+loss). Keep the same `domain`, because passkeys are bound to it:
+
+```sh
+ssh root@galactus.example.org
+systemctl stop galactus
+restic-galactus-state snapshots --tag galactus-state
+# move the current state aside (or remove it on a fresh install)
+mv /var/lib/galactus /var/lib/galactus.old
+restic-galactus-state restore latest --tag galactus-state --target / \
+  --include /var/lib/galactus --include /var/backup/galactus-state
+install -m 0600 /var/backup/galactus-state/galactus.db /var/lib/galactus/galactus.db
+rm -f /var/backup/galactus-state/galactus.db
+chown -R galactus:galactus /var/lib/galactus
+chmod 0700 /var/lib/galactus
+systemctl start galactus
+```
+
+Nodes, passkeys and deploy targets work again as before. Sessions that were
+running when the backup was taken are not resumed. **(not run against a real
+repository; the job definition is evaluated)**
+
+## 9. Updating and rolling back
+
+### Control plane
+
+```sh
+cd deploy
+nix flake update galactus            # or: nix flake update (also nixpkgs/disko)
+nixos-rebuild switch --flake .#galactus --target-host root@galactus.example.org
+```
+
+Add `--build-host root@galactus.example.org` when your machine cannot build
+for the server's architecture. A restart of galactus stops running
+sessions; galactusd stops them itself first (30 s grace). Commit
+`deploy/flake.lock` so you know which version is running.
+
+Roll back:
+
+```sh
+nixos-rebuild switch --rollback --target-host root@galactus.example.org
+```
+
+You can also pick an older generation in the boot menu (the console of your
+provider), or check out an older `flake.lock` and switch to it. A rollback
+does not touch `/var/lib/galactus`. If a newer galactusd migrated the
+database, restore the state backup taken before the update (section 8.2).
+To be safe, take one right before updating:
+`ssh root@galactus.example.org systemctl start restic-backups-galactus-state`.
+**(not run)**
+
+### Nodes
+
+Nodes on NixOS update with their system. Elsewhere run `nix profile upgrade
+galactus-node` and restart the service, or copy a new Windows binary.
+
+## 10. Troubleshooting
+
+- `systemctl status galactus`, `journalctl -u galactus -f`,
+  `journalctl -u caddy -f`.
+- Previews do not load: check `dig anything.preview.example.org`, then the
+  Caddy log. A preview host whose certificate galactusd refused shows a
+  TLS error in the browser, and Caddy logs that the ask endpoint denied it.
+- Sandboxes need unprivileged user namespaces (the default on NixOS). On a
+  hardened kernel set `boot.kernel.sysctl."kernel.unprivileged_userns_clone" = 1`.
+- The unit's hardening is chosen so that bubblewrap, session cgroups,
+  `/dev/net/tun`, the nix daemon and outbound SSH keep working. Do not add
+  `ProtectKernelTunables`, `ProtectKernelLogs`, `ProtectControlGroups`,
+  `ProtectHostname`, `PrivateDevices` or a `SystemCallFilter`, and do not
+  extend `IPAddressDeny` beyond link-local: each one breaks sandboxes,
+  deployments or agents' toolchains.
+- galactus does not start: `journalctl -u galactus` shows the result of
+  `galactusd -check-config` (lines starting `error:` and `warning:`).
+- Caddy's configuration as running: `curl --unix-socket /run/caddy/admin.sock http://localhost/config/` (as root).
+- Nodes cannot connect: port 8421 must reach galactusd directly, not
+  through Caddy/nginx or a TLS-terminating load balancer.
+- Session cgroups: galactusd runs in
+  `/sys/fs/cgroup/system.slice/galactus.service/supervisor`; sessions are
+  its siblings under `galactus.service/`.
+
+## 11. For maintainers
+
+```sh
+nix build .#galactusd .#galactus .#galactus-node
+nix flake check                                      # go vet, go test, Caddyfile, VM tests
+nix build -L .#checks.x86_64-linux.caddyfile         # generated Caddyfile adapts and provisions
+nix build -L .#checks.x86_64-linux.vm-sandbox-probe  # no Go needed: unit, sandbox, nix, ssh, Caddy
+nix build -L .#checks.x86_64-linux.vm-galactus       # the real galactusd behind Caddy
+nix build -L .#checks.x86_64-linux.deploy            # deployments against a NixOS target
+```
+
+`nix/package.nix` holds the single `vendorHash` for all binaries. After any
+change to `go.mod`/`go.sum` (with all Go files `git add`-ed) run
+`nix/update-vendor-hash.sh`.

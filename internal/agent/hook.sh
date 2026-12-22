@@ -1,0 +1,83 @@
+#!/bin/sh
+# Galactus end-of-turn memory check (requirement R3.3). Installed per session
+# by galactusd; runs inside the session's sandbox with the working tree as
+# current directory.
+#
+#   hook.sh base            record the state of the working tree (turn start)
+#   hook.sh check           print "nag" if the turn changed files without
+#                           touching a memory file, else "ok"; "nag" is
+#                           printed at most once per recorded base
+#   hook.sh stop <word>     the agent CLI's own end-of-turn hook: runs check
+#                           and answers in the CLI's hook protocol, using
+#                           <word> as the decision that keeps the agent going
+#
+# The working tree is compared as a whole (committed, uncommitted and
+# untracked files, honouring .gitignore) by writing it into a private index.
+# The user's index, HEAD and stash are never touched.
+
+state=@STATE@
+self=${0%/*}
+mode=${1:-}
+
+tree() {
+	real=$(git rev-parse --git-path index 2>/dev/null) || return 1
+	# Seeding from the real index keeps git from re-hashing unchanged files.
+	if [ ! -f "$state/index" ]; then
+		if [ -f "$real" ]; then
+			cp "$real" "$state/index" 2>/dev/null || :
+		fi
+	fi
+	GIT_INDEX_FILE="$state/index" git add -A . >/dev/null 2>&1 || return 1
+	GIT_INDEX_FILE="$state/index" git write-tree 2>/dev/null
+}
+
+check() {
+	[ -f "$state/turn-base" ] || { echo ok; return; }
+	IFS= read -r before <"$state/turn-base" || { echo ok; return; }
+	after=$(tree) || { echo ok; return; }
+	[ -n "$before" ] && [ -n "$after" ] || { echo ok; return; }
+	[ "$before" != "$after" ] || { echo ok; return; }
+	memory=0
+	other=0
+	# A here-document instead of a pipe: the loop must set these variables
+	# in this shell, not in a subshell.
+	while IFS= read -r path; do
+		case $path in
+		@MEMORY_PATTERN@) memory=1 ;;
+		'') ;;
+		*) other=1 ;;
+		esac
+	done <<LIST
+$(git diff --name-only "$before" "$after" 2>/dev/null)
+LIST
+	if [ "$other" = 1 ] && [ "$memory" = 0 ] && [ ! -e "$state/nagged" ]; then
+		: >"$state/nagged"
+		echo nag
+	else
+		echo ok
+	fi
+}
+
+case $mode in
+base)
+	rm -f "$state/nagged" "$state/hook-ran" 2>/dev/null
+	# An empty base (not a git repository) makes check answer "ok".
+	tree >"$state/turn-base" 2>/dev/null || : >"$state/turn-base"
+	;;
+check)
+	check
+	;;
+stop)
+	: >"$state/hook-ran"
+	if [ "$(check)" = nag ] && IFS= read -r answer <"$self/stop-${2:-block}.json"; then
+		printf '%s\n' "$answer"
+	else
+		echo '{}'
+	fi
+	;;
+*)
+	echo "usage: hook.sh base|check|stop <decision>" >&2
+	exit 64
+	;;
+esac
+exit 0

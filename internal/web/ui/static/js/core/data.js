@@ -1,0 +1,249 @@
+// The app's shared, live picture of the server: one collection per kind of
+// thing, loaded on first use, kept current by the event stream and refetched
+// after the stream was down. Screens subscribe to the collections; nothing
+// else talks to the stream for these topics.
+
+import * as api from './api.js';
+import * as sse from './sse.js';
+import { signal, collection } from './store.js';
+import { pref } from './prefs.js';
+import { isZeroTime } from '../lib/format.js';
+
+const byName = (a, b) => String(a.name || '').localeCompare(String(b.name || ''));
+const newest = (field) => (a, b) => String(b[field] || '').localeCompare(String(a[field] || ''));
+
+export const meta = signal(null);
+export const projects = collection((p) => p.id, byName);
+export const sessions = collection((s) => s.id, newest('updated_at'));
+export const questions = collection((q) => q.id, (a, b) => String(a.asked_at).localeCompare(String(b.asked_at)));
+export const ideas = collection((i) => i.id, newest('created_at'));
+export const accounts = collection((a) => a.id, (a, b) => String(a.provider + a.label).localeCompare(String(b.provider + b.label)));
+export const nodes = collection((n) => n.id, (a, b) => Number(b.online) - Number(a.online) || byName(a, b));
+export const jobs = collection((j) => j.id, newest('created_at'));
+export const pullRequests = collection((p) => p.pr.url, newest('opened_at'));
+export const targets = collection((t) => t.id, byName);
+export const deployments = collection((d) => d.id, newest('started_at'));
+export const keys = collection((k) => k.id, byName);
+export const previews = collection((p) => p.id, newest('created_at'));
+
+// ---------------------------------------------------------------- loading
+
+/** name -> {state: signal({status, error}), load(force)} */
+const resources = {};
+
+function resource(name, fetch, apply) {
+  const state = signal({ status: 'idle', error: null });
+  let pending = null;
+  const load = (force = false) => {
+    if (pending) return pending;
+    if (state.value.status === 'ready' && !force) return Promise.resolve();
+    if (state.value.status !== 'ready') state.set({ status: 'loading', error: null });
+    pending = fetch().then((v) => {
+      apply(v);
+      state.set({ status: 'ready', error: null });
+    }).catch((err) => {
+      // A failed refresh keeps showing what we have.
+      if (state.value.status !== 'ready') state.set({ status: 'error', error: err });
+      throw err;
+    }).finally(() => { pending = null; });
+    return pending;
+  };
+  resources[name] = { state, load };
+}
+
+resource('meta', api.meta, (v) => meta.set(v || {}));
+resource('projects', api.projects.list, (v) => projects.replace(v));
+resource('sessions', () => api.sessions.list(), (v) => sessions.replace(v));
+resource('questions', () => api.questions.open(), (v) => questions.replace(v.filter((q) => !q.answered)));
+resource('ideas', () => api.ideas.list(), (v) => ideas.replace(v));
+resource('accounts', api.accounts.list, (v) => accounts.replace(v));
+resource('nodes', api.nodes.list, (v) => { nodes.replace(v); for (const n of v) recordLoad(n); });
+resource('pullRequests', () => api.pullRequests('', 100), (v) => pullRequests.replace(v.filter((p) => p && p.pr && p.pr.url)));
+resource('targets', api.deploy.targets, (v) => targets.replace(v));
+resource('deployments', () => api.deploy.list({ limit: 100 }), (v) => deployments.replace(v));
+resource('keys', api.deploy.keys, (v) => keys.replace(v));
+resource('previews', () => api.previews.list(), (v) => previews.replace(v));
+
+/** Loads the named collections (once). Rejects if any fails for the first time. */
+export function need(...names) {
+  return Promise.all(names.map((n) => resources[n].load()));
+}
+
+/** Refetches collections that were loaded before (or are named). */
+export function refresh(...names) {
+  const list = names.length ? names : Object.keys(resources).filter((n) => resources[n].state.value.status === 'ready');
+  return Promise.allSettled(list.map((n) => resources[n].load(true)));
+}
+
+export const stateOf = (name) => resources[name].state;
+
+/**
+ * True once GET /overview has filled in what the home screen shows first.
+ * The overview is a fast first answer (one request after hours away); the
+ * full collections load behind it and take over as they arrive.
+ */
+export const overviewLoaded = signal(false);
+
+export async function loadOverview() {
+  const o = await api.overview();
+  if (!o) return false;
+  // Complete lists replace; partial ones are merged so that nothing the
+  // full load already brought is lost.
+  if (!o.errors || !o.errors.questions) { questions.replace((o.questions || []).filter((q) => !q.answered)); resources.questions.state.set({ status: 'ready', error: null }); }
+  if (!o.errors || !o.errors.accounts) { accounts.replace(o.accounts || []); resources.accounts.state.set({ status: 'ready', error: null }); }
+  if (resources.sessions.state.value.status !== 'ready') for (const s of o.sessions || []) sessions.upsert(s);
+  if (resources.pullRequests.state.value.status !== 'ready') for (const p of o.pull_requests || []) if (p && p.pr && p.pr.url) pullRequests.upsert(p);
+  if (resources.deployments.state.value.status !== 'ready') for (const d of [...((o.deployments && o.deployments.running) || []), ...((o.deployments && o.deployments.recent) || [])]) deployments.upsert(d);
+  overviewLoaded.set(true);
+  return true;
+}
+
+/** Forgets everything (logout). */
+export function clear() {
+  for (const c of [projects, sessions, questions, ideas, accounts, nodes, jobs, pullRequests, targets, deployments, keys, previews]) c.replace([]);
+  overviewLoaded.set(false);
+  for (const r of Object.values(resources)) r.state.set({ status: 'idle', error: null });
+  meta.set(null);
+}
+
+/**
+ * Fills `jobs` with the jobs of every open session. The API lists jobs per
+ * session only, so this is how a node's job list is put together.
+ */
+export async function loadOpenJobs() {
+  await need('sessions');
+  const open = sessions.value.filter((s) => s.state !== 'closed').slice(0, 40);
+  const lists = await Promise.allSettled(open.map((s) => api.sessions.jobs(s.id)));
+  for (const r of lists) if (r.status === 'fulfilled') for (const j of r.value) jobs.upsert(j);
+}
+
+// ---------------------------------------------------------------- lookups
+
+export const projectName = (id) => (id ? projects.get(id)?.name || 'Unknown project' : 'No project');
+export const nodeName = (id) => nodes.get(id)?.name || (id ? String(id).slice(-6) : '');
+export const targetName = (id) => targets.get(id)?.name || (id ? String(id).slice(-6) : '');
+export const accountLabel = (id) => accounts.get(id)?.label || '';
+export const sessionTitle = (s) => (s && (s.title || `Session ${String(s.id).slice(-6)}`)) || 'Session';
+
+/** The providers the UI offers, from /meta. */
+export function providers() {
+  const p = meta.value && Array.isArray(meta.value.providers) ? meta.value.providers : null;
+  return p && p.length ? p : ['claude', 'codex', 'antigravity'];
+}
+
+/**
+ * The audience profiles a project can be written for, from /meta in display
+ * order. Empty on a server that does not have the setting.
+ */
+export function audiences() {
+  const a = meta.value && meta.value.audiences;
+  return Array.isArray(a) ? a.filter((p) => p && p.id) : [];
+}
+
+/** The values of Project.ai_traces the server takes; empty when it has no such setting. */
+export function traceModes() {
+  const t = meta.value && meta.value.ai_traces;
+  return Array.isArray(t) ? t.filter((v) => typeof v === 'string' && v) : [];
+}
+
+// Free text passed to the CLI; these are suggestions, not a closed list.
+const MODEL_HINTS = { claude: ['opus', 'sonnet', 'haiku'] };
+const EFFORT_HINTS = { claude: ['low', 'medium', 'high'], codex: ['low', 'medium', 'high'] };
+export const modelHints = (provider) => meta.value?.models?.[provider] || MODEL_HINTS[provider] || [];
+export const effortHints = (provider) => meta.value?.efforts?.[provider] || EFFORT_HINTS[provider] || [];
+
+// -------------------------------------------------------- node load history
+
+const HISTORY = 90; // points per node, about three minutes at one per 2 s
+const history = new Map();
+/** Bumped whenever any node's history grows; sparklines redraw on it. */
+export const loadTick = signal(0);
+
+function recordLoad(n) {
+  if (!n || !n.load) return;
+  let h = history.get(n.id);
+  if (!h) { h = []; history.set(n.id, h); }
+  const t = isZeroTime(n.load.time) ? Date.now() : new Date(n.load.time).getTime();
+  if (h.length && h[h.length - 1].t >= t) return;
+  const mem = n.capabilities && n.capabilities.memory_bytes ? (n.load.memory_used_bytes / n.capabilities.memory_bytes) * 100 : 0;
+  const gpu = Array.isArray(n.load.gpus) && n.load.gpus.length ? Math.max(...n.load.gpus.map((g) => g.util_percent || 0)) : null;
+  h.push({ t, cpu: n.online ? n.load.cpu_percent || 0 : 0, mem: n.online ? mem : 0, gpu, jobs: n.load.running_jobs || 0 });
+  if (h.length > HISTORY) h.splice(0, h.length - HISTORY);
+  loadTick.set(loadTick.value + 1);
+}
+
+export const loadHistory = (id) => history.get(id) || [];
+
+// ----------------------------------------------------- notification centre
+
+/** Recent things worth knowing, newest first: {id, kind, title, body, url, time, read}. */
+export const notifications = pref('notifications', []);
+
+export function notify(n) {
+  const entry = { id: n.id || `${n.kind}:${Date.now()}`, read: false, time: new Date().toISOString(), ...n };
+  const rest = notifications.value.filter((x) => x.id !== entry.id);
+  notifications.set([entry, ...rest].slice(0, 60));
+  for (const fn of notifySubs) fn(entry);
+}
+
+const notifySubs = new Set();
+/** Called for each new notification (to show a toast). */
+export function onNotify(fn) {
+  notifySubs.add(fn);
+  return () => notifySubs.delete(fn);
+}
+
+export function markAllRead() {
+  if (notifications.value.some((n) => !n.read)) notifications.set(notifications.value.map((n) => ({ ...n, read: true })));
+}
+
+export function markRead(id) {
+  if (notifications.value.some((n) => n.id === id && !n.read)) notifications.set(notifications.value.map((n) => (n.id === id ? { ...n, read: true } : n)));
+}
+
+// ----------------------------------------------------------- live updates
+
+const loaded = (name) => resources[name].state.value.status === 'ready';
+
+sse.on('session.state', (s) => {
+  const prev = sessions.get(s.id);
+  sessions.upsert(s);
+  if (!prev || prev.state === s.state) return;
+  const title = sessionTitle(s);
+  const url = `/sessions/${s.id}`;
+  if (s.state === 'idle' && prev.state === 'running') notify({ id: `turn:${s.id}:${s.updated_at}`, kind: 'session', title: 'Turn finished', body: title, url, tone: 'ok' });
+  else if (s.state === 'failed') notify({ id: `fail:${s.id}:${s.updated_at}`, kind: 'session', title: 'Session failed', body: title, url, tone: 'danger' });
+  else if (s.state === 'limited') notify({ id: `limit:${s.id}:${s.updated_at}`, kind: 'session', title: 'Usage limit reached', body: title, url, tone: 'warning' });
+});
+sse.on('question', (q) => {
+  if (q.answered) { questions.remove(q.id); return; }
+  const fresh = !questions.has(q.id);
+  questions.upsert(q);
+  if (fresh && loaded('questions')) notify({ id: `q:${q.id}`, kind: 'question', title: 'Question from an agent', body: q.text, url: `/sessions/${q.session_id}`, tone: 'attention' });
+});
+sse.on('idea', (i) => ideas.upsert(i));
+sse.on('node', (n) => { nodes.upsert(n); recordLoad(n); });
+sse.on('node.removed', (id) => nodes.remove(id));
+sse.on('job', (j) => jobs.upsert(j));
+sse.on('account', (a) => accounts.upsert(a));
+sse.on('account.removed', (id) => accounts.remove(id));
+sse.on('pull_request', (p) => {
+  if (!p || !p.pr || !p.pr.url) return;
+  const fresh = !pullRequests.has(p.pr.url);
+  pullRequests.upsert(p);
+  if (fresh) notify({ id: `pr:${p.pr.url}`, kind: 'pull_request', title: `Pull request #${p.pr.number} opened`, body: p.pr.title, url: p.session_id ? `/sessions/${p.session_id}` : `/projects/${p.project_id}`, tone: 'ok' });
+});
+sse.on('project', (p) => projects.upsert(p));
+sse.on('deployment', (d) => {
+  const prev = deployments.get(d.id);
+  deployments.upsert(d);
+  if (prev && prev.state === d.state) return;
+  if (d.state === 'live' || d.state === 'failed' || d.state === 'rolled_back') {
+    const what = d.state === 'live' ? 'Deployment is live' : d.state === 'failed' ? 'Deployment failed' : 'Deployment rolled back';
+    notify({ id: `dep:${d.id}:${d.state}`, kind: 'deployment', title: what, body: `${projectName(d.project_id)} → ${targetName(d.target_id)}`, url: `/deployments/${d.id}`, tone: d.state === 'live' ? 'ok' : d.state === 'failed' ? 'danger' : 'warning' });
+  }
+});
+sse.on('target', (t) => targets.upsert(t));
+sse.on('preview', (p) => previews.upsert(p));
+sse.on('preview.removed', (id) => previews.remove(id));
+sse.on('reconnect', () => { refresh(); });

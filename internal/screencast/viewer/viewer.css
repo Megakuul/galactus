@@ -1,0 +1,43 @@
+:root { color-scheme: dark; }
+html, body {
+  margin: 0; height: 100%; overflow: hidden;
+  background: #101114; color: #d8dae0;
+  font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+  overscroll-behavior: none;
+  -webkit-user-select: none; user-select: none;
+  -webkit-touch-callout: none;
+}
+#stage {
+  position: fixed; left: 0; right: 0; top: 0; bottom: 36px;
+  bottom: calc(36px + env(safe-area-inset-bottom));
+  overflow: hidden; touch-action: none; cursor: crosshair;
+}
+#screen {
+  position: absolute; left: 0; top: 0;
+  transform-origin: 0 0; will-change: transform;
+  background: #000; image-rendering: auto;
+}
+#bar {
+  position: fixed; left: 0; right: 0; bottom: 0; height: 36px;
+  padding: 0 8px; padding-bottom: env(safe-area-inset-bottom);
+  display: flex; align-items: center; gap: 8px;
+  background: #1a1c21; border-top: 1px solid #2a2d35;
+}
+#info { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+button {
+  font: inherit; color: inherit; background: #2a2d35; border: 1px solid #3a3e48;
+  border-radius: 6px; padding: 4px 10px; min-height: 28px;
+}
+button:active, button.on { background: #3d5a94; border-color: #5577b8; }
+#message {
+  position: fixed; left: 50%; top: 40%; transform: translate(-50%, -50%);
+  max-width: min(32em, 86vw); margin: 0; padding: 12px 16px;
+  background: #1a1c21; border: 1px solid #3a3e48; border-radius: 8px;
+  -webkit-user-select: text; user-select: text; text-align: center;
+}
+/* Present for the on-screen keyboard to attach to, but not seen. The font
+   size keeps iOS from zooming the page when it gets the focus. */
+#keys {
+  position: fixed; left: 0; top: 0; width: 1px; height: 1px; padding: 0; border: 0;
+  opacity: 0; resize: none; font-size: 16px; pointer-events: none;
+}

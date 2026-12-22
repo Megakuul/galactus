@@ -1,0 +1,125 @@
+// The home screen's data: what needs the user now, and what happened since
+// they last looked, grouped by project. Composed from the collections the
+// app already holds (there is no /overview route in docs/API.md); if the
+// server grows one, only core/data.js has to change. Pure.
+
+import { isZeroTime } from './format.js';
+
+const ts = (t) => (isZeroTime(t) ? 0 : new Date(t).getTime());
+
+/**
+ * @param {{sessions, questions, accounts, projects, pullRequests, deployments, ideas, targets, nodes}} d arrays
+ * @param {{since: number, seen: Record<string,string>, now?: number}} opts
+ *   since: epoch ms the digest starts at; seen: sessionID -> updated_at last looked at
+ */
+export function buildOverview(d, opts) {
+  const now = opts.now ?? Date.now();
+  const since = opts.since || 0;
+  const seen = opts.seen || {};
+  const projects = new Map((d.projects || []).map((p) => [p.id, p]));
+  const sessions = (d.sessions || []).filter((s) => s);
+  const byID = new Map(sessions.map((s) => [s.id, s]));
+  const targets = new Map((d.targets || []).map((t) => [t.id, t]));
+
+  // ------------------------------------------------------------ needs me
+  const needs = [];
+  for (const q of d.questions || []) {
+    if (q.answered) continue;
+    needs.push({ kind: 'question', key: 'q:' + q.id, time: ts(q.asked_at), question: q, session: byID.get(q.session_id) || null, projectID: q.project_id, rank: 0 });
+  }
+  for (const s of sessions) {
+    if (s.state === 'failed') needs.push({ kind: 'failed', key: 's:' + s.id, time: ts(s.updated_at), session: s, projectID: s.project_id, rank: 1 });
+    else if (s.state === 'limited') needs.push({ kind: 'limited', key: 's:' + s.id, time: ts(s.updated_at), session: s, projectID: s.project_id, until: s.limited_until, rank: 2 });
+    else if (s.state === 'idle') {
+      const last = seen[s.id];
+      if (!last || ts(s.updated_at) > ts(last)) needs.push({ kind: 'review', key: 's:' + s.id, time: ts(s.updated_at), session: s, projectID: s.project_id, rank: 3 });
+    }
+  }
+  for (const dep of d.deployments || []) {
+    if (dep.state !== 'failed' || ts(dep.ended_at) < since) continue;
+    // A later deployment to the same target supersedes the failure.
+    const later = (d.deployments || []).some((o) => o.project_id === dep.project_id && o.target_id === dep.target_id && ts(o.started_at) > ts(dep.started_at));
+    if (later) continue;
+    needs.push({ kind: 'deploy-failed', key: 'd:' + dep.id, time: ts(dep.ended_at), deployment: dep, target: targets.get(dep.target_id) || null, projectID: dep.project_id, rank: 1 });
+  }
+  needs.sort((a, b) => a.rank - b.rank || b.time - a.time);
+
+  // -------------------------------------------------------------- limits
+  const limits = (d.accounts || [])
+    .filter((a) => !a.disabled && a.usage && ts(a.usage.limited_until) > now)
+    .map((a) => ({ account: a, until: a.usage.limited_until }))
+    .sort((a, b) => ts(a.until) - ts(b.until));
+
+  // -------------------------------------------------------------- digest
+  const groups = new Map();
+  const group = (pid) => {
+    const id = pid || '';
+    if (!groups.has(id)) groups.set(id, { projectID: id, project: projects.get(id) || null, entries: [], latest: 0, counts: {} });
+    return groups.get(id);
+  };
+  const add = (pid, entry) => {
+    const g = group(pid);
+    g.entries.push(entry);
+    g.latest = Math.max(g.latest, entry.time);
+    g.counts[entry.kind] = (g.counts[entry.kind] || 0) + 1;
+  };
+  for (const s of sessions) {
+    const updated = ts(s.updated_at);
+    if (updated < since) continue;
+    const started = ts(s.created_at) >= since;
+    let kind = 'worked';
+    if (s.state === 'running') kind = 'working';
+    else if (s.state === 'closed') kind = 'closed';
+    else if (s.state === 'failed') kind = 'failed';
+    else if (s.state === 'limited') kind = 'limited';
+    else if (s.state === 'waiting') kind = 'waiting';
+    add(s.project_id, { kind, time: updated, session: s, started });
+  }
+  for (const pr of d.pullRequests || []) {
+    if (ts(pr.opened_at) < since) continue;
+    add(pr.project_id, { kind: 'pr', time: ts(pr.opened_at), pr, session: byID.get(pr.session_id) || null });
+  }
+  for (const dep of d.deployments || []) {
+    const t = ts(dep.ended_at) || ts(dep.started_at);
+    if (t < since) continue;
+    add(dep.project_id, { kind: 'deploy', time: t, deployment: dep, target: targets.get(dep.target_id) || null });
+  }
+  for (const idea of d.ideas || []) {
+    if (ts(idea.created_at) < since || idea.session_id) continue;
+    add(idea.project_id, { kind: 'idea', time: ts(idea.created_at), idea });
+  }
+  const digest = [...groups.values()];
+  for (const g of digest) g.entries.sort((a, b) => b.time - a.time);
+  digest.sort((a, b) => b.latest - a.latest);
+
+  const running = sessions.filter((s) => s.state === 'running').length;
+  const nodesOnline = (d.nodes || []).filter((n) => n.online).length;
+  return {
+    needs, limits, digest,
+    stats: {
+      running,
+      waiting: needs.filter((n) => n.kind === 'question').length,
+      review: needs.filter((n) => n.kind === 'review').length,
+      nodesOnline,
+      nodesTotal: (d.nodes || []).length,
+      jobs: (d.nodes || []).reduce((n, node) => n + ((node.online && node.load && node.load.running_jobs) || 0), 0),
+    },
+  };
+}
+
+/** One line for a digest group: "2 sessions worked · 1 pull request · deployed to prod". */
+export function digestSummary(g) {
+  const c = g.counts;
+  const parts = [];
+  const n = (k) => c[k] || 0;
+  const worked = n('worked') + n('closed');
+  if (n('working')) parts.push(`${n('working')} working now`);
+  if (worked) parts.push(`${worked} session${worked === 1 ? '' : 's'} finished a turn`);
+  if (n('waiting')) parts.push(`${n('waiting')} waiting for you`);
+  if (n('failed')) parts.push(`${n('failed')} failed`);
+  if (n('limited')) parts.push(`${n('limited')} hit a limit`);
+  if (n('pr')) parts.push(`${n('pr')} pull request${n('pr') === 1 ? '' : 's'}`);
+  if (n('deploy')) parts.push(`${n('deploy')} deployment${n('deploy') === 1 ? '' : 's'}`);
+  if (n('idea')) parts.push(`${n('idea')} new idea${n('idea') === 1 ? '' : 's'}`);
+  return parts.join(' · ');
+}

@@ -1,0 +1,88 @@
+// What only this browser knows: appearance, quick prompts, drafts, which
+// sessions were looked at. Each preference is a signal persisted to
+// localStorage; private windows may throw there, and then the app simply
+// forgets when it is closed.
+
+import { signal } from './store.js';
+
+const PREFIX = 'galactus.';
+
+function read(key, fallback) {
+  try {
+    const v = localStorage.getItem(PREFIX + key);
+    return v == null ? fallback : JSON.parse(v);
+  } catch { return fallback; }
+}
+
+function write(key, value) {
+  try {
+    if (value === undefined || value === null) localStorage.removeItem(PREFIX + key);
+    else localStorage.setItem(PREFIX + key, JSON.stringify(value));
+  } catch { /* not persisted */ }
+}
+
+const cache = new Map();
+
+/** A persisted signal. The same key always returns the same signal. */
+export function pref(key, fallback) {
+  if (cache.has(key)) return cache.get(key);
+  const sig = signal(read(key, fallback));
+  sig.subscribe((v) => write(key, v));
+  cache.set(key, sig);
+  return sig;
+}
+
+export const theme = pref('theme', 'system');       // system | light | dark
+export const density = pref('density', 'comfortable'); // comfortable | compact
+export const termFontSize = pref('term.font', 0);    // 0 = automatic
+// The backdrop (ui/presence.js): full | subtle | off; null = the default for
+// this device, which theme.js works out before the first paint.
+export const presence = pref('presence', null);
+// Interface sounds (ui/sound.js): on or off, the volume 0..1, and whether
+// incoming events chime; null = the default for this device (on, off under
+// prefers-reduced-motion).
+export const sound = pref('sound', true);
+export const soundVolume = pref('sound.volume', 0.6);
+export const soundEvents = pref('sound.events', null);
+
+export const DEFAULT_PROMPTS = [
+  { id: 'status', name: 'status', text: 'Summarise where this work stands: what is done, what is left, and anything you need from me.' },
+  { id: 'tests', name: 'tests', text: 'Run the full test suite on a node, fix what fails, and report the result.' },
+  { id: 'sync', name: 'sync', text: 'Bring this branch up to date with the default branch (fetch, rebase or merge), resolve conflicts carefully, and run the tests afterwards.' },
+  { id: 'review', name: 'review', text: 'Review the diff of this branch against the default branch as a strict reviewer. List concrete problems by file and line, then fix them.' },
+  { id: 'pr', name: 'pr', text: 'Make sure the work is committed and the memory files are current, then open a pull request with a clear title and description.' },
+];
+export const quickPrompts = pref('prompts', DEFAULT_PROMPTS);
+
+// Kinds match the "kind" field of the push payload in docs/API.md.
+export const NOTIFY_KINDS = [
+  { id: 'question', label: 'Questions', hint: 'An agent is blocked on a decision.' },
+  { id: 'session', label: 'Sessions', hint: 'A session finished its turn, failed or hit a limit.' },
+  { id: 'pull_request', label: 'Pull requests', hint: 'An agent opened a pull request.' },
+  { id: 'deployment', label: 'Deployments', hint: 'A deployment went live, failed or was rolled back.' },
+];
+export const notifyKinds = pref('notify.kinds', { question: true, session: true, pull_request: true, deployment: true });
+
+// sessionID -> updated_at the user last saw; an idle session that changed
+// since is "new output" on the home screen.
+export const seen = pref('seen', {});
+
+export function markSeen(session) {
+  if (!session || seen.value[session.id] === session.updated_at) return;
+  seen.set({ ...seen.value, [session.id]: session.updated_at });
+}
+
+// When the app was last in front of the user; the home digest starts there.
+export const lastVisit = pref('lastVisit', 0);
+
+/** Drafts are read and written directly: they change on every keystroke. */
+export const drafts = {
+  get: (id) => read('draft.' + id, ''),
+  set: (id, text) => write('draft.' + id, text || null),
+};
+
+/** Small per-key store for anything else (collapsed sections, last tab). */
+export const ui = {
+  get: (key, fallback) => read('ui.' + key, fallback),
+  set: (key, value) => write('ui.' + key, value),
+};

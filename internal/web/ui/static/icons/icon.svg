@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- The Galactus mark: an orbit ring as an iris, a slit for a pupil, and
+       one body on the ring. Drawn for this project. -->
+  <defs>
+    <radialGradient id="bg" cx=".5" cy=".42" r=".8">
+      <stop offset="0" stop-color="#1b1842"/>
+      <stop offset=".55" stop-color="#0c0b1d"/>
+      <stop offset="1" stop-color="#050509"/>
+    </radialGradient>
+    <linearGradient id="ring" x1=".1" y1=".1" x2=".9" y2=".9">
+      <stop offset="0" stop-color="#7c6bff"/>
+      <stop offset=".55" stop-color="#b46cff"/>
+      <stop offset="1" stop-color="#ff7ac3"/>
+    </linearGradient>
+    <linearGradient id="slit" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#ffd3ec"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <circle cx="256" cy="256" r="166" fill="#07070f"/>
+  <circle cx="256" cy="256" r="166" fill="none" stroke="url(#ring)" stroke-width="38"/>
+  <path d="M256 140C296 190 296 322 256 372C216 322 216 190 256 140Z" fill="url(#slit)"/>
+  <circle cx="373" cy="139" r="31" fill="#07070f"/>
+  <circle cx="373" cy="139" r="19" fill="#ffd27a"/>
+</svg>

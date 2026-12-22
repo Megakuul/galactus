@@ -1,0 +1,719 @@
+// Package core holds the domain types and the interfaces through which the
+// packages of galactusd talk to each other. Packages import core, never each
+// other; cmd/galactusd wires the implementations together.
+//
+// Owners:
+//
+//	Store          internal/store
+//	Projects       internal/project
+//	Accounts       internal/accounts
+//	Sessions       internal/session
+//	Nodes          internal/nodes
+//	Inbox          internal/inbox
+//	Bus            internal/bus (in this scaffold)
+package core
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/base32"
+	"encoding/json"
+	"errors"
+	"io"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/megakuul/galactus/internal/proto"
+)
+
+var (
+	ErrNotFound = errors.New("not found")
+	ErrConflict = errors.New("conflict")
+	// ErrNoCapacity: no enrolled node can ever satisfy the job's needs. Nodes
+	// that fit but are offline, paused or busy make the job wait instead.
+	// Returned as *NoCapacityError.
+	ErrNoCapacity = errors.New("no node with the required capabilities is available")
+	// ErrNoAccount: no enabled account with usage left for the provider.
+	ErrNoAccount = errors.New("no account available")
+	// ErrForbidden: the caller is not allowed to do this (e.g. a session
+	// running commands on a target that does not allow it).
+	ErrForbidden = errors.New("forbidden")
+	// ErrInvalid: the request itself is wrong (bad name, missing field).
+	// Wrap it with a message the user can act on.
+	ErrInvalid = errors.New("invalid")
+	// ErrHostKeyChanged: a deployment target presented a different SSH host
+	// key than the pinned one. Only the user can re-pin.
+	ErrHostKeyChanged = errors.New("host key changed")
+)
+
+// AgentKind names a coding agent CLI and with it the model provider.
+type AgentKind string
+
+const (
+	AgentClaude AgentKind = "claude"
+	AgentCodex  AgentKind = "codex"
+	AgentGemini AgentKind = "gemini"
+	// AgentAntigravity is Google's Antigravity CLI (agy), the successor of
+	// Gemini CLI for personal subscriptions.
+	AgentAntigravity AgentKind = "antigravity"
+)
+
+// ---------------------------------------------------------------- projects
+
+type Project struct {
+	ID   string `json:"id"`
+	Slug string `json:"slug"` // directory name, [a-z0-9-]
+	Name string `json:"name"`
+	// GitHubRepo is "owner/name". Empty until the project is linked.
+	GitHubRepo    string    `json:"github_repo"`
+	DefaultBranch string    `json:"default_branch"`
+	DefaultAgent  AgentKind `json:"default_agent"`
+	// AccountID pins the project to a subscription. Empty means the pool picks.
+	AccountID string    `json:"account_id"`
+	CreatedAt time.Time `json:"created_at"`
+	Archived  bool      `json:"archived"`
+	// AITraces says whether the repository may show that agents worked on
+	// it: "hidden" (default: no agent attribution in commits or pull
+	// requests, agent tool folders and instruction files stay out of git) or
+	// "visible" (commits carry the agent as co-author, pull requests say so,
+	// and folders such as .claude or .codex may be committed).
+	AITraces string `json:"ai_traces"`
+	// Audience is the ID of the audience profile the code is written for
+	// (see AudienceProfile), e.g. "developers" or "agents". Empty: "balanced".
+	Audience string `json:"audience"`
+}
+
+// Memory is the content of a project's memory files (docs/IDEA.md, ...).
+type Memory struct {
+	Idea         string `json:"idea"`
+	Requirements string `json:"requirements"`
+	Status       string `json:"status"`
+	Decisions    string `json:"decisions"`
+}
+
+type CreateProject struct {
+	Name         string    `json:"name"`
+	GitHubRepo   string    `json:"github_repo"`   // existing repo to clone, or empty
+	CreateRemote bool      `json:"create_remote"` // create a private GitHub repo
+	DefaultAgent AgentKind `json:"default_agent"`
+	AITraces     string    `json:"ai_traces"` // empty: hidden
+	Audience     string    `json:"audience"`  // empty: balanced
+}
+
+type PullRequest struct {
+	Number int    `json:"number"`
+	URL    string `json:"url"`
+	Branch string `json:"branch"`
+	Title  string `json:"title"`
+}
+
+// Projects owns the project directories, git and GitHub. It is the only code
+// that touches the GitHub credential.
+type Projects interface {
+	Create(ctx context.Context, in CreateProject) (Project, error)
+	Get(ctx context.Context, id string) (Project, error)
+	List(ctx context.Context) ([]Project, error)
+	Archive(ctx context.Context, id string) error
+
+	// Checkout returns the path of the working tree a session uses, creating
+	// it (a standalone clone on its own branch, self-contained so that a
+	// sandbox mounts only dir) if needed. sessionID is Session.Checkout(),
+	// here and in the methods below. The branch is never
+	// the default branch.
+	Checkout(ctx context.Context, projectID, sessionID string) (dir, branch string, err error)
+	// ReleaseCheckout removes a session's working tree after its branch is pushed.
+	ReleaseCheckout(ctx context.Context, projectID, sessionID string) error
+
+	// WriteInstructions composes the three instruction layers (Galactus
+	// rules, global config, project) into the files the agent CLI reads
+	// (CLAUDE.md / AGENTS.md / GEMINI.md) inside dir.
+	WriteInstructions(ctx context.Context, projectID, dir string, agent AgentKind) error
+
+	Memory(ctx context.Context, projectID string) (Memory, error)
+
+	// Push pushes the session branch. It refuses the default branch.
+	Push(ctx context.Context, projectID, sessionID string) error
+	// OpenPR pushes and opens (or updates) a pull request for the session
+	// branch, records it, and publishes TopicPullRequest. No other package
+	// publishes that topic.
+	OpenPR(ctx context.Context, projectID, sessionID, title, body string) (PullRequest, error)
+	// PullRequests returns recorded pull requests, newest first. projectID ""
+	// = all; limit <= 0 = 100.
+	PullRequests(ctx context.Context, projectID string, limit int) ([]PullRequestOpened, error)
+}
+
+// ---------------------------------------------------------------- accounts
+
+type Account struct {
+	ID       string    `json:"id"`
+	Provider AgentKind `json:"provider"`
+	Label    string    `json:"label"`
+	// ConfigDir is the CLI's config/credential home for this account
+	// (e.g. used as CLAUDE_CONFIG_DIR / CODEX_HOME). One directory per account.
+	ConfigDir string `json:"config_dir"`
+	Disabled  bool   `json:"disabled"`
+	Usage     Usage  `json:"usage"`
+}
+
+// Usage is the last known subscription usage of an account.
+type Usage struct {
+	// Percent of the current rate-limit window used, 0-100; -1 if unknown.
+	WindowPercent float64 `json:"window_percent"`
+	// Percent of the weekly allowance used, 0-100; -1 if unknown.
+	WeeklyPercent float64   `json:"weekly_percent"`
+	WindowResets  time.Time `json:"window_resets"`
+	WeeklyResets  time.Time `json:"weekly_resets"`
+	// LimitedUntil is set when the provider reported a hard limit.
+	LimitedUntil time.Time `json:"limited_until"`
+	UpdatedAt    time.Time `json:"updated_at"`
+	// ActiveSessions is filled in by the pool.
+	ActiveSessions int `json:"active_sessions"`
+}
+
+type Accounts interface {
+	List(ctx context.Context) ([]Account, error)
+	Get(ctx context.Context, id string) (Account, error)
+	// Add registers an account and creates its config directory. The login
+	// itself happens through a terminal session (Sessions.Login).
+	Add(ctx context.Context, provider AgentKind, label string) (Account, error)
+	Remove(ctx context.Context, id string) error
+	SetDisabled(ctx context.Context, id string, disabled bool) error
+	// Pick chooses the account with the most usage left for the provider.
+	// prefer, if non-empty and usable, wins.
+	Pick(ctx context.Context, provider AgentKind, prefer string) (Account, error)
+	// ReportUsage merges: percentages of -1 and zero times keep the stored
+	// value, so a caller that only knows LimitedUntil can send just that.
+	ReportUsage(ctx context.Context, id string, u Usage) error
+}
+
+// ---------------------------------------------------------------- sessions
+
+type SessionState string
+
+const (
+	SessionIdle    SessionState = "idle"    // waiting for the user's next message
+	SessionRunning SessionState = "running" // the agent is working
+	SessionWaiting SessionState = "waiting" // blocked on an inbox question
+	SessionLimited SessionState = "limited" // the account hit its usage limit
+	SessionFailed  SessionState = "failed"
+	SessionClosed  SessionState = "closed"
+)
+
+type Session struct {
+	ID        string       `json:"id"`
+	ProjectID string       `json:"project_id"`
+	AccountID string       `json:"account_id"`
+	Agent     AgentKind    `json:"agent"`
+	Title     string       `json:"title"`
+	State     SessionState `json:"state"`
+	Branch    string       `json:"branch"`
+	// AgentRef is the CLI's own session/thread ID, used to resume.
+	AgentRef string `json:"agent_ref"`
+	// HandoffFrom is the session this one continues after a subscription handoff.
+	HandoffFrom string    `json:"handoff_from"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+	// CheckoutID is the session whose working tree and branch this session
+	// uses. It differs from ID after a handoff. Empty means ID; use Checkout().
+	CheckoutID string `json:"checkout_id"`
+	// LimitedUntil is when the usage limit lifts, while State is limited.
+	LimitedUntil time.Time `json:"limited_until"`
+	Model        string    `json:"model"`
+	Effort       string    `json:"effort"`
+	// QueuedMessages is the number of user messages waiting for the current
+	// turn to end.
+	QueuedMessages int `json:"queued_messages"`
+}
+
+type EventKind string
+
+const (
+	EventUser       EventKind = "user"        // Data: {"text": "..."}
+	EventAssistant  EventKind = "assistant"   // Data: {"text": "..."}; one complete message, never a streaming piece
+	EventThinking   EventKind = "thinking"    // Data: {"text": "..."}
+	EventToolUse    EventKind = "tool_use"    // Data: {"id","name","input"}
+	EventToolResult EventKind = "tool_result" // Data: {"id","output","is_error"}
+	EventState      EventKind = "state"       // Data: {"state": SessionState, "detail": "...", "until": RFC3339 when limited}
+	EventUsage      EventKind = "usage"       // Data: Usage or token counts as reported
+	EventError      EventKind = "error"       // Data: {"message": "..."}
+	EventRaw        EventKind = "raw"         // Data: the CLI's own event, unmodified
+	// EventDelta is a streaming piece of the assistant message being written:
+	// Data {"text": "...", "thinking": bool}. Deltas are published on the bus
+	// (TopicSessionDelta) for live display and are NOT persisted; the complete
+	// message follows as EventAssistant. Seq is 0.
+	EventDelta EventKind = "delta"
+)
+
+// Event is one entry of a session's stream. Events are persisted; Seq is
+// strictly increasing per session.
+type Event struct {
+	SessionID string          `json:"session_id"`
+	Seq       int64           `json:"seq"`
+	Time      time.Time       `json:"time"`
+	Kind      EventKind       `json:"kind"`
+	Data      json.RawMessage `json:"data"`
+}
+
+type StartSession struct {
+	ProjectID string    `json:"project_id"`
+	Agent     AgentKind `json:"agent"`      // empty: project default
+	AccountID string    `json:"account_id"` // empty: pool picks
+	Title     string    `json:"title"`
+	Prompt    string    `json:"prompt"` // first user message, may be empty
+	// Model is passed to the CLI as its model selection (e.g. "opus"); empty
+	// means the CLI's default. Effort likewise, where the CLI has such a knob.
+	Model  string `json:"model"`
+	Effort string `json:"effort"`
+}
+
+// Terminal is an interactive PTY attached to a process.
+type Terminal interface {
+	io.ReadWriteCloser
+	Resize(cols, rows int) error
+}
+
+type Sessions interface {
+	Start(ctx context.Context, in StartSession) (Session, error)
+	Get(ctx context.Context, id string) (Session, error)
+	List(ctx context.Context, projectID string) ([]Session, error) // "" = all
+	// Send queues a user message. If the agent is mid-turn the message is
+	// delivered when the turn ends.
+	Send(ctx context.Context, sessionID, text string) error
+	Interrupt(ctx context.Context, sessionID string) error
+	Close(ctx context.Context, sessionID string) error
+	// Events returns persisted events with Seq > after.
+	Events(ctx context.Context, sessionID string, after int64, limit int) ([]Event, error)
+	// Attach opens the agent CLI interactively on the session (resuming its
+	// conversation) inside the same sandbox. The headless run is paused while
+	// a terminal is attached.
+	Attach(ctx context.Context, sessionID string, cols, rows int) (Terminal, error)
+	// Login opens the CLI's interactive login for an account.
+	Login(ctx context.Context, accountID string, cols, rows int) (Terminal, error)
+	// Handoff moves the session's work to another account or provider: it
+	// asks the current agent to update the memory files, then starts a new
+	// session there that rebuilds context from them (requirement R2.5).
+	Handoff(ctx context.Context, sessionID, toAccountID string) (Session, error)
+	// Shutdown stops every agent process. galactusd calls it on exit.
+	Shutdown(ctx context.Context) error
+}
+
+// ------------------------------------------------------------------- nodes
+
+type Node struct {
+	ID            string             `json:"id"`
+	Name          string             `json:"name"`
+	Online        bool               `json:"online"`
+	LastSeen      time.Time          `json:"last_seen"`
+	Capabilities  proto.Capabilities `json:"capabilities"`
+	Limits        proto.Limits       `json:"limits"`
+	Load          proto.Load         `json:"load"`
+	EnrolledAt    time.Time          `json:"enrolled_at"`
+	HelperVersion string             `json:"helper_version"`
+}
+
+// JobNeeds is matched against node capabilities by the scheduler.
+type JobNeeds struct {
+	Node        string   `json:"node,omitempty"` // name or ID; pins the job
+	OS          string   `json:"os,omitempty"`
+	Arch        string   `json:"arch,omitempty"`
+	GPU         bool     `json:"gpu,omitempty"`
+	GPUVendor   string   `json:"gpu_vendor,omitempty"`
+	GPUAPIs     []string `json:"gpu_apis,omitempty"` // e.g. vulkan, cuda
+	MinVRAM     uint64   `json:"min_vram,omitempty"`
+	Display     bool     `json:"display,omitempty"`
+	KVM         bool     `json:"kvm,omitempty"`
+	CPUFlags    []string `json:"cpu_flags,omitempty"`
+	Cores       float64  `json:"cores,omitempty"`
+	MemoryBytes uint64   `json:"memory_bytes,omitempty"`
+}
+
+type JobRequest struct {
+	ProjectID string `json:"project_id"`
+	SessionID string `json:"session_id"`
+	// Dir is the working tree on the control plane to sync to the node.
+	Dir        string            `json:"dir"`
+	Subdir     string            `json:"subdir,omitempty"`
+	Argv       []string          `json:"argv"`
+	Env        map[string]string `json:"env,omitempty"`
+	Needs      JobNeeds          `json:"needs"`
+	Toolchain  proto.Toolchain   `json:"toolchain"`
+	TimeoutSec int               `json:"timeout_sec,omitempty"`
+	TTY        bool              `json:"tty,omitempty"`
+	Detach     bool              `json:"detach,omitempty"`
+	TTYCols    int               `json:"tty_cols,omitempty"`
+	TTYRows    int               `json:"tty_rows,omitempty"`
+}
+
+type JobState string
+
+const (
+	JobQueued    JobState = "queued"
+	JobSyncing   JobState = "syncing"
+	JobPreparing JobState = "preparing"
+	JobRunning   JobState = "running"
+	JobDone      JobState = "done"
+	JobFailed    JobState = "failed" // could not run
+	JobCanceled  JobState = "canceled"
+)
+
+type Job struct {
+	ID        string         `json:"id"`
+	NodeID    string         `json:"node_id"`
+	ProjectID string         `json:"project_id"`
+	SessionID string         `json:"session_id"`
+	Argv      []string       `json:"argv"`
+	State     JobState       `json:"state"`
+	Exit      *proto.JobExit `json:"exit,omitempty"`
+	CreatedAt time.Time      `json:"created_at"`
+	EndedAt   time.Time      `json:"ended_at"`
+	Detach    bool           `json:"detach"`
+	// Detail is a human-readable remark on the current state, e.g. "node
+	// lost, waiting for it to reconnect" or what the job is queued for.
+	Detail string `json:"detail"`
+}
+
+// JobHandle is a running job. Output must be drained by the caller.
+type JobHandle interface {
+	Job() Job
+	// Output delivers state changes and output chunks in order and is closed
+	// after the exit message.
+	Output() <-chan JobMessage
+	Stdin(data []byte, eof bool) error
+	Cancel() error
+	// Wait blocks until the job ends.
+	Wait(ctx context.Context) (proto.JobExit, error)
+}
+
+// JobMessage is exactly one of its fields.
+type JobMessage struct {
+	State  *proto.JobStateUpdate
+	Output *proto.JobOutput
+	Exit   *proto.JobExit
+}
+
+type Nodes interface {
+	List(ctx context.Context) ([]Node, error)
+	Get(ctx context.Context, idOrName string) (Node, error)
+	Remove(ctx context.Context, id string) error
+	SetLimits(ctx context.Context, id string, l proto.Limits) error
+	// NewEnrolToken returns a one-time token valid for ttl.
+	NewEnrolToken(ctx context.Context, ttl time.Duration) (string, error)
+
+	// Run places the job on a node (waiting in the queue if suitable nodes
+	// exist but are busy) and starts it. It returns ErrNoCapacity when no
+	// enrolled, online node can ever satisfy Needs.
+	// ctx bounds only the wait for a node; once started, the job ends through
+	// JobHandle.Cancel, CancelJob or its own exit.
+	Run(ctx context.Context, req JobRequest) (JobHandle, error)
+	Jobs(ctx context.Context, sessionID string) ([]Job, error)
+	CancelJob(ctx context.Context, jobID string) error
+	GetJob(ctx context.Context, jobID string) (Job, error)
+	// Output replays the stored output of a job (kept on disk with a size cap,
+	// so it survives restarts) and, with follow, continues until the job ends.
+	Output(ctx context.Context, jobID string, follow bool) (<-chan JobMessage, error)
+
+	// Dial opens a TCP connection to a port on a node (preview URLs).
+	Dial(ctx context.Context, nodeID, jobID string, port int) (io.ReadWriteCloser, error)
+	Screenshot(ctx context.Context, nodeID string) ([]byte, error)
+}
+
+// ------------------------------------------------------------------- inbox
+
+type Question struct {
+	ID         string    `json:"id"`
+	ProjectID  string    `json:"project_id"`
+	SessionID  string    `json:"session_id"`
+	Text       string    `json:"text"`
+	Options    []string  `json:"options,omitempty"`
+	Answer     string    `json:"answer"`
+	Answered   bool      `json:"answered"`
+	AskedAt    time.Time `json:"asked_at"`
+	AnsweredAt time.Time `json:"answered_at"`
+}
+
+// Idea is a note the user dropped (web UI or Discord) without a session.
+type Idea struct {
+	ID        string    `json:"id"`
+	ProjectID string    `json:"project_id"` // may be empty: unsorted
+	Text      string    `json:"text"`
+	Source    string    `json:"source"` // "web", "discord"
+	CreatedAt time.Time `json:"created_at"`
+	// SessionID is set once the idea was handed to a session.
+	SessionID string `json:"session_id"`
+}
+
+type Inbox interface {
+	// Ask files a question and returns immediately.
+	// Ask assigns ID and AskedAt when they are empty.
+	Ask(ctx context.Context, q Question) (Question, error)
+	// Wait blocks until the question is answered or ctx ends.
+	Wait(ctx context.Context, questionID string) (Question, error)
+	Answer(ctx context.Context, questionID, answer string) error
+	Open(ctx context.Context, projectID string) ([]Question, error) // "" = all
+	Get(ctx context.Context, questionID string) (Question, error)
+
+	AddIdea(ctx context.Context, idea Idea) (Idea, error)
+	// Ideas: projectID "" = all projects and unsorted ideas.
+	Ideas(ctx context.Context, projectID string, unassignedOnly bool) ([]Idea, error)
+	GetIdea(ctx context.Context, ideaID string) (Idea, error)
+	// MoveIdea sets the project of an idea and publishes TopicIdea.
+	MoveIdea(ctx context.Context, ideaID, projectID string) error
+	AssignIdea(ctx context.Context, ideaID, sessionID string) error
+}
+
+// --------------------------------------------------------------------- bus
+
+// Topics published on the Bus. The payload type is given per topic.
+const (
+	TopicSessionEvent   = "session.event"   // Event
+	TopicSessionState   = "session.state"   // Session
+	TopicSessionDelta   = "session.delta"   // Event of kind EventDelta, not persisted
+	TopicQuestion       = "question"        // Question (asked or answered)
+	TopicIdea           = "idea"            // Idea
+	TopicNode           = "node"            // Node (online, offline, load, limits)
+	TopicJob            = "job"             // Job
+	TopicAccount        = "account"         // Account
+	TopicPullRequest    = "pull_request"    // PullRequestOpened
+	TopicProject        = "project"         // Project (created, updated, archived)
+	TopicNodeRemoved    = "node.removed"    // string: node ID
+	TopicAccountRemoved = "account.removed" // string: account ID
+	TopicPreview        = "preview"         // Preview (created); "preview.removed": string ID
+)
+
+type PullRequestOpened struct {
+	ProjectID string      `json:"project_id"`
+	SessionID string      `json:"session_id"`
+	PR        PullRequest `json:"pr"`
+	OpenedAt  time.Time   `json:"opened_at"`
+}
+
+type Message struct {
+	Topic   string
+	Payload any
+}
+
+// Bus is an in-process publish/subscribe used for live updates (web UI,
+// Discord, notifications). Delivery is best effort; slow subscribers drop.
+type Bus interface {
+	Publish(topic string, payload any)
+	// Subscribe returns a channel for the given topics (none = all) and a
+	// cancel function.
+	Subscribe(topics ...string) (<-chan Message, func())
+}
+
+// ------------------------------------------------------------------- store
+
+// Store persists everything except file contents. Implemented on SQLite.
+// Get methods return ErrNotFound.
+type Store interface {
+	PutProject(ctx context.Context, p Project) error
+	GetProject(ctx context.Context, id string) (Project, error)
+	GetProjectBySlug(ctx context.Context, slug string) (Project, error)
+	ListProjects(ctx context.Context) ([]Project, error)
+
+	PutAccount(ctx context.Context, a Account) error
+	GetAccount(ctx context.Context, id string) (Account, error)
+	ListAccounts(ctx context.Context) ([]Account, error)
+	DeleteAccount(ctx context.Context, id string) error
+
+	PutSession(ctx context.Context, s Session) error
+	GetSession(ctx context.Context, id string) (Session, error)
+	ListSessions(ctx context.Context, projectID string) ([]Session, error)
+	// AppendEvent assigns and returns the next Seq for the session.
+	AppendEvent(ctx context.Context, e Event) (Event, error)
+	// ListEvents returns Seq > after ascending; limit <= 0 = a default cap.
+	ListEvents(ctx context.Context, sessionID string, after int64, limit int) ([]Event, error)
+	// TailEvents returns the last limit events with Seq < before (before <= 0
+	// = from the end), ascending.
+	TailEvents(ctx context.Context, sessionID string, before int64, limit int) ([]Event, error)
+	// DeleteSession removes a session and its events.
+	DeleteSession(ctx context.Context, id string) error
+
+	PutNode(ctx context.Context, n Node) error
+	GetNode(ctx context.Context, id string) (Node, error)
+	ListNodes(ctx context.Context) ([]Node, error)
+	DeleteNode(ctx context.Context, id string) error
+
+	PutJob(ctx context.Context, j Job) error
+	GetJob(ctx context.Context, id string) (Job, error)
+	// ListJobs: newest first; sessionID "" = all; limit <= 0 = no limit.
+	ListJobs(ctx context.Context, sessionID string, limit int) ([]Job, error)
+
+	PutQuestion(ctx context.Context, q Question) error
+	GetQuestion(ctx context.Context, id string) (Question, error)
+	ListQuestions(ctx context.Context, projectID string, openOnly bool) ([]Question, error)
+
+	PutIdea(ctx context.Context, i Idea) error
+	GetIdea(ctx context.Context, id string) (Idea, error)
+	// ListIdeas: newest first; projectID "" = all.
+	ListIdeas(ctx context.Context, projectID string, unassignedOnly bool) ([]Idea, error)
+
+	// KV is a small namespaced key-value space for package-private state
+	// (CA keys, enrol tokens, web auth credentials, Discord channel maps).
+	KVGet(ctx context.Context, ns, key string) ([]byte, error)
+	KVPut(ctx context.Context, ns, key string, value []byte) error
+	KVDelete(ctx context.Context, ns, key string) error
+	KVList(ctx context.Context, ns string) (map[string][]byte, error)
+
+	Close() error
+}
+
+// AgentSocket gives a session its private API endpoint: a unix socket that is
+// mounted into the sandbox and that the `galactus` CLI inside talks to
+// (nodes, run, ask, preview, pr). Implemented by internal/agentapi.
+type AgentSocket interface {
+	// Open starts serving for the session. dir is the session's working tree.
+	Open(ctx context.Context, s Session, dir string) (socketPath string, closeFn func() error, err error)
+}
+
+// NewID returns a new random identifier: 26 characters of the base32 "hex"
+// alphabet in lower case (0-9a-v), the millisecond timestamp first. That
+// alphabet is in ASCII order, so IDs sort as strings by creation time (to the
+// millisecond; within one the order is random). It is a variable so tests
+// can make IDs deterministic.
+var NewID = func() string {
+	var b [16]byte
+	ms := uint64(time.Now().UnixMilli())
+	for i := 5; i >= 0; i-- {
+		b[i] = byte(ms)
+		ms >>= 8
+	}
+	if _, err := rand.Read(b[6:]); err != nil {
+		panic(err)
+	}
+	return strings.ToLower(base32.HexEncoding.WithPadding(base32.NoPadding).EncodeToString(b[:]))
+}
+
+// Checkout returns the session ID under which this session's working tree is
+// registered with Projects.
+func (s Session) Checkout() string {
+	if s.CheckoutID != "" {
+		return s.CheckoutID
+	}
+	return s.ID
+}
+
+// NoAccountError is returned (wrapped or not) by Accounts.Pick.
+type NoAccountError struct {
+	Provider AgentKind
+	// Until is the earliest moment an account of the provider frees up; zero
+	// if unknown or if there is no enabled account at all.
+	Until time.Time
+}
+
+func (e *NoAccountError) Error() string {
+	if e.Until.IsZero() {
+		return "no " + string(e.Provider) + " account available"
+	}
+	return "no " + string(e.Provider) + " account available until " + e.Until.UTC().Format(time.RFC3339)
+}
+func (e *NoAccountError) Unwrap() error { return ErrNoAccount }
+
+// NoCapacityError is returned by Nodes.Run. Its text is read by agents and
+// must say which requirement excluded which node.
+type NoCapacityError struct {
+	// Needs is a short rendering of what the job asked for.
+	Needs string
+	// Excluded maps node name to the reasons it cannot run the job.
+	Excluded map[string][]string
+}
+
+func (e *NoCapacityError) Error() string {
+	var b strings.Builder
+	b.WriteString(ErrNoCapacity.Error())
+	if len(e.Excluded) == 0 {
+		b.WriteString(": no nodes are enrolled")
+		return b.String()
+	}
+	if e.Needs != "" {
+		b.WriteString(": job needs " + e.Needs)
+	}
+	names := make([]string, 0, len(e.Excluded))
+	for n := range e.Excluded {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		b.WriteString("\n- " + n + ": " + strings.Join(e.Excluded[n], "; "))
+	}
+	return b.String()
+}
+func (e *NoCapacityError) Unwrap() error { return ErrNoCapacity }
+
+// ---------------------------------------------------------------- previews
+
+// Preview exposes one TCP port of a node to the user's browser under its own
+// hostname (<ID>.<config.PreviewDomain>), so previewed pages never share an
+// origin with the Galactus UI. Owner: internal/preview.
+type Preview struct {
+	// ID is a random DNS label (lowercase letters and digits, starts with a
+	// letter, 16 characters). It is unguessable but not a secret: access
+	// still needs the user's login.
+	ID        string    `json:"id"`
+	ProjectID string    `json:"project_id"`
+	SessionID string    `json:"session_id"`
+	NodeID    string    `json:"node_id"`
+	JobID     string    `json:"job_id"` // empty: the node's localhost
+	Port      int       `json:"port"`
+	URL       string    `json:"url"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+type Previews interface {
+	// Create registers a preview (ID, URL and CreatedAt are assigned) or
+	// returns the existing one for the same node, job and port. It returns an
+	// error wrapping ErrInvalid when config.PreviewDomain is not set.
+	Create(ctx context.Context, p Preview) (Preview, error)
+	Get(ctx context.Context, id string) (Preview, error)
+	// List: sessionID "" = all, newest first.
+	List(ctx context.Context, sessionID string) ([]Preview, error)
+	Delete(ctx context.Context, id string) error
+}
+
+// SyncResult is returned by the optional SyncCheckout method of the Projects
+// implementation, which makes the fresh default branch available inside a
+// session's clone as refs/remotes/origin/<DefaultBranch>.
+type SyncResult struct {
+	DefaultBranch string `json:"default_branch"`
+	Fetched       bool   `json:"fetched"` // false: GitHub was unreachable, local state used
+	NewCommits    int    `json:"new_commits"`
+	Message       string `json:"message"`
+}
+
+// CheckoutStatus is returned by the optional CheckoutStatus method of the
+// Projects implementation.
+type CheckoutStatus struct {
+	Branch            string    `json:"branch"`
+	DefaultBranch     string    `json:"default_branch"`
+	Ahead             int       `json:"ahead"`
+	Behind            int       `json:"behind"`
+	Uncommitted       int       `json:"uncommitted"`
+	Unpushed          int       `json:"unpushed"`
+	LastCommitSubject string    `json:"last_commit_subject"`
+	LastCommitTime    time.Time `json:"last_commit_time"`
+}
+
+const (
+	AITracesHidden  = "hidden"
+	AITracesVisible = "visible"
+)
+
+// AudienceProfile is a preconfigured way of writing a project, chosen by who
+// will read and maintain the code. Profiles are implemented by
+// internal/project as instruction text (and, where a CLI supports them,
+// skills) that work with every agent.
+type AudienceProfile struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description"` // one or two sentences for the UI
+}
+
+// UpdateProject changes settings of a project. Nil fields are left alone.
+type UpdateProject struct {
+	Name         *string    `json:"name,omitempty"`
+	DefaultAgent *AgentKind `json:"default_agent,omitempty"`
+	AccountID    *string    `json:"account_id,omitempty"`
+	AITraces     *string    `json:"ai_traces,omitempty"`
+	Audience     *string    `json:"audience,omitempty"`
+}

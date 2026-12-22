@@ -1,0 +1,60 @@
+# Release workflow for the node helper. INERT HERE: GitHub only runs
+# workflows under .github/workflows/. To enable it, copy this file to
+# .github/workflows/release.yml.
+#
+# On a pushed tag v*, it runs packaging/release.sh, which builds every helper
+# through the flake (linux, darwin and windows; amd64 and arm64), writes
+# SHA256SUMS and creates the GitHub release with those files.
+#
+# Pin every action to a full commit SHA before enabling this, with the tag in
+# a comment, e.g.
+#   uses: actions/checkout@<40-hex-sha> # v4.2.2
+# A tag can be moved by whoever controls the action's repository; a SHA
+# cannot. This job holds a token that can write releases, so an altered
+# action could replace the binaries that every node installs. The SHAs are
+# not filled in here because they were not looked up and verified when this
+# file was written; take them from each action's release page.
+
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+# Creating a release and uploading assets; nothing else.
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4 # PIN TO A COMMIT SHA
+        with:
+          # Full history: the flake takes its version from the commit, and
+          # Nix handles a full clone without surprises.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: cachix/install-nix-action@v31 # PIN TO A COMMIT SHA
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      # gh is preinstalled on GitHub's Ubuntu runners; release.sh uses it
+      # with this token. The tag already exists (it triggered the run), so
+      # release.sh's --verify-tag passes.
+      - name: Build, checksum and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: packaging/release.sh --out dist --release "$GITHUB_REF_NAME"
+
+      # The same files as workflow artifacts, for inspection even when the
+      # release step failed.
+      - uses: actions/upload-artifact@v4 # PIN TO A COMMIT SHA
+        if: always()
+        with:
+          name: galactus-node-${{ github.ref_name }}
+          path: dist/
+          if-no-files-found: ignore

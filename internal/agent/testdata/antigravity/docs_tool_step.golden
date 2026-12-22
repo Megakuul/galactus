@@ -1,0 +1,4 @@
+tool_use    {"id":"step-4","name":"run_command","input":{"CommandLine":"echo hello_headless_demo"}}
+tool_result {"id":"step-4","output":"hello_headless_demo\r\n","is_error":false}
+-- process exits 0 --
+TURN-END    {"Failed":true,"Interrupted":false,"Message":"agy exited without reporting a result","Limit":null,"Spontaneous":false,"NoRetry":false}

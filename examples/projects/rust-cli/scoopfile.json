@@ -1,0 +1,8 @@
+{
+  "buckets": [
+    { "Name": "main" }
+  ],
+  "apps": [
+    { "Name": "rustup", "Source": "main" }
+  ]
+}

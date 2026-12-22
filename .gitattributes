@@ -1,0 +1,31 @@
+# Text files are stored with LF; checkouts on Windows keep LF too, because
+# gofmt, nixfmt and the shell scripts expect it.
+* text=auto eol=lf
+
+# Byte-exact test data (the Windows first-boot scripts are CRLF with a BOM)
+# and golden files: stored exactly as written, never normalised.
+**/testdata/** -text
+*.golden -text
+
+# Binary assets.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.gif binary
+*.ico binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.otf binary
+*.pdf binary
+
+# Third-party files copied unmodified (internal/web/VENDORED.md): out of
+# language statistics and collapsed in diffs.
+internal/web/ui/static/vendor/** linguist-vendored -diff
+
+# Recorded fixtures.
+*.golden linguist-generated
+*.jsonl linguist-generated
+go.sum linguist-generated
+flake.lock linguist-generated

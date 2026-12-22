@@ -1,0 +1,5 @@
+REF         c3b66b04-872b-4fbe-a3a4-058a026ef20a
+assistant   {"text":"Git rebase destructively rewrites a branch's commit history by systematically detaching its unique commits and sequentially reapplying them onto a new base commit."}
+usage       {"input_tokens":10418,"output_tokens":589,"thinking_tokens":551,"cache_read_tokens":8113,"total_tokens":11007}
+TURN-END    {"Failed":false,"Interrupted":false,"Message":"","Limit":null,"Spontaneous":false,"NoRetry":false}
+-- process exits 0 --

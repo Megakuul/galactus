@@ -1,0 +1,79 @@
+# Working on Galactus
+
+Read `docs/IDEA.md`, `docs/REQUIREMENTS.md`, `docs/ARCHITECTURE.md`,
+`docs/DECISIONS.md` and `docs/STATUS.md` first. The cross-package contracts
+are code:
+
+- `internal/core/core.go` and `internal/core/deploy.go`: domain types and
+  the interfaces between packages.
+- `internal/proto/proto.go`: wire protocol between control plane and nodes.
+- `internal/config/config.go`: configuration of galactusd.
+- `internal/agentapi/wire`: protocol between the `galactus` CLI and the
+  agent API. Its JSON field names are what `galactus --json` prints: add
+  fields, never rename them.
+- `docs/API.md`: HTTP API between server and web UI, owned by
+  `internal/api`.
+
+## Rules
+
+- Packages under `internal/` import `core`, `proto`, `config`, the standard
+  library and third-party modules. They do not import each other, unless a
+  package's owner brief says so. `internal/app` wires everything;
+  `cmd/galactusd` is a thin main around it.
+- Every tool comes from the flake. Run Go as `nix develop -c go ...` from the
+  repository root. Nothing is installed globally.
+- Add a dependency with `nix develop -c go get module@version`, then run
+  `nix/update-vendor-hash.sh` (all Go files `git add`-ed) so the Nix build
+  keeps working. Never run `go mod tidy` while several people work in the
+  tree: it removes modules whose importing code is not written yet.
+- No cgo. All binaries must cross-compile with `CGO_ENABLED=0`.
+- Code that is OS-specific uses build tags and has a working or clearly
+  failing stub for the other platforms, so `GOOS=darwin` and `GOOS=windows`
+  builds of `cmd/galactus-node` and `cmd/galactus` succeed.
+- The contract files above have one owner each. If a contract is wrong or
+  incomplete, do not edit it: work around it locally and say so in your
+  report with the exact change you need. When a contract changes, the
+  owners of the packages that implement or call it update their code and
+  the test fakes of core interfaces that live in their packages.
+- Tests live next to the code and must pass with
+  `nix develop -c go test ./internal/<pkg>/...`. Tests may not need network,
+  root, or an installed agent CLI; fake those, or skip with a message when a
+  real tool is missing (the Nix check runs without bubblewrap, podman and
+  `$HOME`).
+- New files must be staged (`git add`) because Nix flakes only see tracked
+  files. Do not commit.
+- Comments explain why, not what. No placeholder code that pretends to work:
+  if something is not implemented, return an error that says so.
+- Statements about behaviour that was not observed say so, in code comments
+  and in documents (see the "[RUN]/[CODE]/[DOCS]" tags of
+  `docs/spikes/agent-clis.md`).
+
+## Running the tests
+
+All commands run from the repository root.
+
+| Tier | Command | Needs |
+|---|---|---|
+| Build everything | `nix develop -c go build ./...` | |
+| Cross-builds | `GOOS=windows nix develop -c go build ./cmd/galactus-node ./cmd/galactus` (likewise `GOOS=darwin`) | |
+| Unit tests, one package | `nix develop -c go test ./internal/<pkg>/...` | |
+| Unit tests, all | `nix develop -c go test ./...` (add `-race` for concurrency work) | |
+| End to end | `nix develop -c go test ./internal/e2e/...` | builds `galactus` and `galactus-node` itself; git |
+| Vet and test in the Nix sandbox | `nix build -L .#checks.x86_64-linux.go-vet .#checks.x86_64-linux.go-test` | |
+| Real Claude Code | `nix develop -c go test -tags realcli -run TestRealClaude -v ./internal/session/` | the dev shell's `claude`; bubblewrap; no login (a mock API) |
+| Real Antigravity | `GALACTUS_AGY_BIN=$(command -v agy) GALACTUS_AGY_GEMINI_URL=<stand-in> nix develop -c go test -run TestAntigravityRealCLI -v ./internal/agent/` | `agy` and a stand-in for the Gemini API, see `docs/spikes/agent-clis.md` |
+| Deployments with restic | `nix develop -c go test -race ./internal/deploy/...` | `ssh` and `restic` (both in the dev shell) |
+| Web UI scripts | `nix shell nixpkgs#nodejs -c node --test internal/web/test/` | |
+| Web UI server and demo | `nix develop -c go test ./internal/web/...` | |
+| Look at the UI | `nix develop -c go run ./internal/web/devserver -demo`, then open <http://127.0.0.1:8080> | |
+| NixOS VM tests | `nix build -L .#checks.x86_64-linux.vm-sandbox-probe`, `.#checks.x86_64-linux.vm-galactus`, `.#checks.x86_64-linux.deploy`, `.#checks.x86_64-linux.caddyfile` | KVM; `deploy` takes about five minutes |
+| Everything Nix checks | `nix flake check` | KVM |
+| Windows VM by hand | `nix build .#galactus-winvm`, then `result/bin/galactus-winvm -config vm.json create` and `start` | KVM, a Windows ISO you supply; see `docs/spikes/windows-vm.md` |
+
+Tests that need a real tool skip when it is missing. A few read environment
+variables: `GALACTUS_WINVM_TEST_ACCEL=tcg` makes the `internal/winvm` tests
+use the TCG fallback on a machine with KVM, and `GALACTUS_TEST_CLI` names a
+prebuilt `galactus` for `internal/project` while the tree does not build.
+`TestDelegatedCgroup` in `internal/sandbox` re-runs itself in a delegated
+`systemd-run --user --scope` and needs a user manager. Read the test file
+before relying on one.

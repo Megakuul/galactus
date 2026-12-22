@@ -1,0 +1,59 @@
+package runner
+
+import (
+	"context"
+	"os/exec"
+	"os/user"
+	"strings"
+	"time"
+)
+
+// nixTrustNote warns when the helper's user is a trusted user of the nix
+// daemon. Jobs reach the daemon as that user, and a trusted user can make
+// it do what root can (substitute unsigned paths, build without the
+// sandbox), so on such a machine a container is not the boundary it looks
+// like. It returns "" when the user is not trusted or that cannot be told.
+func nixTrustNote(nix string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, nix, "--extra-experimental-features", "nix-command", "config", "show", "trusted-users").Output()
+	if err != nil {
+		return ""
+	}
+	u, err := user.Current()
+	if err != nil {
+		return ""
+	}
+	if trustedBy(strings.Fields(string(out)), u.Username, groupNames(u)) {
+		return "user " + u.Username + " is a trusted user of the nix daemon (trusted-users in nix.conf): a job can use the daemon to act as root on this machine, container or not. Run the helper as a user that is not trusted"
+	}
+	return ""
+}
+
+func groupNames(u *user.User) []string {
+	var names []string
+	ids, _ := u.GroupIds()
+	for _, id := range ids {
+		if g, err := user.LookupGroupId(id); err == nil {
+			names = append(names, g.Name)
+		}
+	}
+	return names
+}
+
+// trustedBy applies nix's trusted-users syntax: user names, @group, and *.
+func trustedBy(entries []string, name string, groups []string) bool {
+	for _, e := range entries {
+		if e == "*" || e == name {
+			return true
+		}
+		if g, ok := strings.CutPrefix(e, "@"); ok {
+			for _, have := range groups {
+				if have == g {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}

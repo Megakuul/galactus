@@ -1,0 +1,14 @@
+[package]
+name = "tally"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "Count lines, words and bytes; the same answer on Linux, macOS and Windows"
+license = "MIT"
+
+[dependencies]
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

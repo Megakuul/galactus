@@ -1,0 +1,20 @@
+TURN-START 
+REF         11111111-2222-4333-8444-555555555555
+thinking    {"text":"The user wants the file listed first."}
+assistant   {"text":"I'll look at the repository first."}
+tool_use    {"id":"toolu_01A","input":{"command":"ls","description":"List files"},"name":"Bash"}
+tool_result {"id":"toolu_01A","is_error":false,"output":"README.md\nmain.go"}
+usage       {"status":"allowed","resetsAt":1797885128,"rateLimitType":"five_hour","isUsingOverage":false,"unifiedWindows":{"five_hour":{"utilization":0.37,"resetsAt":1797885128,"status":"allowed"},"seven_day":{"utilization":0.42,"resetsAt":1798140728,"status":"allowed"}}}
+USAGE       {"window_percent":37,"weekly_percent":42,"window_resets":"2026-12-21T20:32:08Z","weekly_resets":"2026-12-24T19:32:08Z","limited_until":"0001-01-01T00:00:00Z","updated_at":"2026-12-21T20:00:00Z","active_sessions":0}
+tool_use    {"id":"toolu_01B","input":{"description":"Find tests","prompt":"Where are the tests?","subagent_type":"Explore"},"name":"Task"}
+tool_use    {"id":"toolu_01C","input":{"file_path":"/work/main_test.go"},"name":"Read","parent_tool_use_id":"toolu_01B"}
+tool_result {"id":"toolu_01C","is_error":false,"output":[{"type":"text","text":"package main"}],"parent_tool_use_id":"toolu_01B"}
+tool_result {"id":"toolu_01B","is_error":false,"output":[{"type":"text","text":"Tests are in main_test.go."}]}
+error       {"message":"API request failed (overloaded), retrying (attempt 1 of 10)","warning":true}
+assistant   {"text":"Done: the tests live in main_test.go."}
+user        {"synthetic":true,"text":"Stop hook feedback:\nBefore you stop: this turn changed files in the repository, but the project memory was not updated."}
+assistant   {"text":"Nothing changed that the memory files cover."}
+usage       {"context_tokens":70,"context_window":1000000,"duration_ms":11239,"num_turns":5,"total_cost_usd":0.012148,"usage":{"input_tokens":190,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":50,"output_tokens_details":{"thinking_tokens":0},"server_tool_use":{"web_search_requests":0,"web_fetch_requests":0},"service_tier":"standard"}}
+TURN-END    {"Failed":false,"Interrupted":false,"Message":"","Limit":null,"Spontaneous":false,"NoRetry":false}
+-- process exits 0 --
+TURN-END    {"Failed":true,"Interrupted":false,"Message":"claude exited with status 0 before the turn ended","Limit":null,"Spontaneous":false,"NoRetry":false}

@@ -1,0 +1,6 @@
+# Read by rustup only (Windows nodes through scoopfile.json, or anyone using
+# rustup). The Nix devShell ignores this file and brings its own toolchain;
+# keep the channel equal to nixpkgs' rustc so both test the same compiler.
+[toolchain]
+channel = "1.99.1"
+components = ["clippy", "rustfmt"]

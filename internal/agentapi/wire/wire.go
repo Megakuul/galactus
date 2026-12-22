@@ -1,0 +1,404 @@
+// Package wire is the protocol between the `galactus` CLI inside a session
+// sandbox and the agent API server (internal/agentapi) on the other end of the
+// session's unix socket. It is plain HTTP/1.1 with JSON bodies, except for
+// job and exec streams, which use the small framing below.
+//
+// Every request is implicitly scoped to the session that owns the socket, so
+// no request carries a session or project ID.
+//
+// The JSON field names are also what the CLI prints with --json, so they are
+// a contract with the agents' scripts: add fields, do not rename them.
+package wire
+
+import (
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
+	"time"
+
+	"github.com/megakuul/galactus/internal/core"
+	"github.com/megakuul/galactus/internal/proto"
+)
+
+// EnvSocket names the environment variable holding the socket path.
+const EnvSocket = "GALACTUS_SOCKET"
+
+// HTTP paths. {id} is a job, question, preview or deployment ID; {target} is
+// a deployment target name.
+const (
+	PathNodes          = "/v1/nodes"                     // GET -> []NodeView
+	PathRun            = "/v1/run"                       // POST RunRequest, upgrades to frames
+	PathJobs           = "/v1/jobs"                      // GET -> []JobInfo
+	PathJobCancel      = "/v1/jobs/{id}/cancel"          // POST -> JobInfo
+	PathJobLogs        = "/v1/jobs/{id}/logs"            // GET [?follow=1] -> frames
+	PathQuestions      = "/v1/questions"                 // GET -> []core.Question (open), POST AskRequest -> core.Question
+	PathQuestion       = "/v1/questions/{id}"            // GET [?wait=1&timeout=5m] -> core.Question
+	PathPreviews       = "/v1/previews"                  // GET -> []PreviewView, POST PreviewRequest -> PreviewView
+	PathPreview        = "/v1/previews/{id}"             // DELETE
+	PathScreenshot     = "/v1/screenshot"                // GET ?node= -> image/png
+	PathPR             = "/v1/pr"                        // POST PRRequest -> core.PullRequest
+	PathStatus         = "/v1/status"                    // GET -> Status
+	PathSync           = "/v1/sync"                      // POST -> SyncResult
+	PathDoctor         = "/v1/doctor"                    // GET -> Doctor
+	PathArtifacts      = "/v1/artifacts"                 // GET -> []Artifact, POST ?name= (body: the file) -> Artifact
+	PathArtifact       = "/v1/artifacts/{name}"          // DELETE -> Artifact (the removed one)
+	PathTargets        = "/v1/targets"                   // GET [?check=0] -> []TargetView
+	PathDeployments    = "/v1/deployments"               // GET [?target=&limit=] -> []DeploymentView, POST DeployRequest -> DeploymentView
+	PathDeployment     = "/v1/deployments/{id}"          // GET -> DeploymentView; id "latest" [?target=]
+	PathDeploymentLogs = "/v1/deployments/{id}/logs"     // GET [?follow=1] -> text/plain stream
+	PathRollback       = "/v1/targets/{target}/rollback" // POST -> DeploymentView
+	PathExec           = "/v1/targets/{target}/exec"     // POST ExecRequest, upgrades to frames
+	PathBackups        = "/v1/targets/{target}/backups"  // GET -> Backups, POST -> core.BackupSnapshot
+)
+
+// RunUpgrade is the Upgrade token for PathRun and PathExec. After the 101
+// response the connection carries frames in both directions.
+const RunUpgrade = "galactus-run/1"
+
+// HeaderNode carries the node name on screenshot responses.
+const HeaderNode = "X-Galactus-Node"
+
+// Exit codes of the CLI, shared so tests and help text agree. A remote
+// command's own exit code (0-255) passes through unchanged for run, logs -f
+// and exec.
+const (
+	ExitNotFound    = 1 // no such job, question, machine, target, deployment
+	ExitUsage       = 2
+	ExitNotAnswered = 3 // question still open
+	// Deployments (deploy, rollback, deploy-logs -f).
+	ExitDeployFailed    = 10  // failed; the target still runs what it ran before
+	ExitDeployReverted  = 11  // activated, found broken, reverted automatically
+	ExitConflict        = 12  // another operation runs on the target; retry later
+	ExitDeployAttention = 13  // the state of the target could not be verified
+	ExitHostKeyChanged  = 14  // the target presented another SSH host key; only the user can re-pin
+	ExitUnavailable     = 69  // EX_UNAVAILABLE: the feature is not configured on this control plane
+	ExitNoCapacity      = 75  // EX_TEMPFAIL: no machine can take the job now
+	ExitFailure         = 125 // galactus itself failed, like docker run
+	ExitForbidden       = 126 // the target does not allow this for agents
+	ExitSIGINT          = 130
+	ExitSIGTERM         = 143
+)
+
+// Error codes in Error.Code.
+const (
+	CodeBadRequest  = "bad_request"
+	CodeNotFound    = "not_found"
+	CodeNoCapacity  = "no_capacity"
+	CodeConflict    = "conflict"
+	CodeForbidden   = "forbidden"
+	CodeUnavailable = "unavailable"
+	CodeInternal    = "internal"
+	// CodeHostKeyChanged: a deployment target presented an SSH host key
+	// other than the pinned one (core.ErrHostKeyChanged).
+	CodeHostKeyChanged = "host_key_changed"
+)
+
+// Error is the body of every non-2xx response and of FrameError.
+type Error struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+	// Excluded explains, per machine, why it cannot take the job. Only set
+	// with CodeNoCapacity.
+	Excluded []Exclusion `json:"excluded,omitempty"`
+	// QueueTimeout is set with CodeNoCapacity when machines fit the job but
+	// none became free within --queue-timeout; Message says which.
+	QueueTimeout bool `json:"queue_timeout,omitempty"`
+}
+
+func (e *Error) Error() string { return e.Message }
+
+type Exclusion struct {
+	Node    string   `json:"node"`
+	Reasons []string `json:"reasons"`
+}
+
+// NodeView is a node plus what the agent may use of it right now.
+type NodeView struct {
+	core.Node
+	// EffectiveLimits resolves zero limits to the node default (half the
+	// threads, half the memory).
+	EffectiveLimits proto.Limits `json:"effective_limits"`
+	Free            Free         `json:"free"`
+}
+
+type Free struct {
+	Cores       float64 `json:"cores"`
+	MemoryBytes uint64  `json:"memory_bytes"`
+}
+
+type RunRequest struct {
+	Argv []string `json:"argv"`
+	// Cwd is the CLI's absolute working directory and GitRel the same
+	// directory relative to the enclosing git working tree. The server uses
+	// Cwd when it lies inside the session's tree and GitRel otherwise, so it
+	// works whether or not the sandbox mounts the tree at the host path.
+	Cwd        string            `json:"cwd"`
+	GitRel     string            `json:"git_rel"`
+	Subdir     string            `json:"subdir,omitempty"` // -C, relative to Cwd
+	Env        map[string]string `json:"env,omitempty"`
+	Needs      core.JobNeeds     `json:"needs"`
+	TimeoutSec int               `json:"timeout_sec,omitempty"`
+	Toolchain  proto.Toolchain   `json:"toolchain,omitempty"`
+	Detach     bool              `json:"detach,omitempty"`
+	// QueueTimeoutMS bounds the wait for a machine; 0 waits as long as the
+	// client stays connected.
+	QueueTimeoutMS int64 `json:"queue_timeout_ms,omitempty"`
+	// TTY runs the command on a pseudo terminal. Cols and Rows are the
+	// initial size, 0 when the client has no terminal of its own.
+	TTY  bool `json:"tty,omitempty"`
+	Cols int  `json:"cols,omitempty"`
+	Rows int  `json:"rows,omitempty"`
+}
+
+// Resize is the payload of FrameResize.
+type Resize struct {
+	Cols int `json:"cols"`
+	Rows int `json:"rows"`
+}
+
+// PhaseQueued is sent in a FrameState while the job waits for a machine; the
+// detail says which machines it waits for and why. The other phases come from
+// proto.JobPhase.
+const PhaseQueued proto.JobPhase = "queued"
+
+type JobInfo struct {
+	core.Job
+	NodeName string `json:"node_name"`
+	Detached bool   `json:"detached"`
+}
+
+type AskRequest struct {
+	Text    string   `json:"text"`
+	Options []string `json:"options,omitempty"`
+}
+
+type PreviewRequest struct {
+	Port int    `json:"port"`
+	Node string `json:"node,omitempty"`
+	Job  string `json:"job,omitempty"`
+	// Local reaches a port of Node's own localhost, outside any job. A
+	// machine allows that only when its owner started the helper with
+	// --allow-local-tunnels.
+	Local bool `json:"local,omitempty"`
+}
+
+type PreviewView struct {
+	core.Preview
+	NodeName string `json:"node_name"`
+	// Warning is set when nothing answered on the port at the time of asking.
+	Warning string `json:"warning,omitempty"`
+}
+
+type PRRequest struct {
+	Title string `json:"title"`
+	Body  string `json:"body"`
+}
+
+type Status struct {
+	// Session is the session as it is now, not as it was when it started.
+	Session       core.Session    `json:"session"`
+	Project       core.Project    `json:"project"`
+	Branch        string          `json:"branch"`
+	OpenQuestions []core.Question `json:"open_questions"`
+	Jobs          []JobInfo       `json:"jobs"`
+	Previews      []PreviewView   `json:"previews"`
+	// Checkout is the working tree as the control plane's git sees it; nil
+	// when the control plane cannot tell.
+	Checkout *core.CheckoutStatus `json:"checkout,omitempty"`
+}
+
+// SyncResult is the outcome of fetching the default branch into the session's
+// checkout.
+type SyncResult struct {
+	DefaultBranch string `json:"default_branch"`
+	// Ref is what to merge or rebase onto: origin/<default branch>.
+	Ref        string `json:"ref"`
+	Fetched    bool   `json:"fetched"`
+	NewCommits int    `json:"new_commits"`
+	Message    string `json:"message,omitempty"`
+}
+
+// Artifact is a file the agent handed to the user for download.
+type Artifact struct {
+	Name      string    `json:"name"`
+	Size      int64     `json:"size"`
+	SHA256    string    `json:"sha256"`
+	CreatedAt time.Time `json:"created_at"`
+	SessionID string    `json:"session_id"`
+	ProjectID string    `json:"project_id"`
+	// Evicted names older artifacts ("<session ID>/<name>") removed to keep
+	// the control plane's artifact store under its overall cap. Only set in
+	// the answer to an upload.
+	Evicted []string `json:"evicted,omitempty"`
+}
+
+// Check statuses of Doctor.
+const (
+	CheckOK          = "ok"
+	CheckWarn        = "warn"        // usable, with a caveat
+	CheckUnavailable = "unavailable" // not usable right now; the rest still works
+	CheckFail        = "fail"        // galactus itself is broken here
+)
+
+type Check struct {
+	Name   string `json:"name"`
+	Status string `json:"status"`
+	Detail string `json:"detail"`
+	// Hint says what to do about it, when there is something to do.
+	Hint string `json:"hint,omitempty"`
+}
+
+type Doctor struct {
+	Checks []Check `json:"checks"`
+}
+
+// ---------------------------------------------------------------- deployments
+
+type DeployRequest struct {
+	Target string `json:"target"`
+	// Ref is the commit to deploy. The CLI sends the commit its working tree
+	// is on; empty means the tip of the session branch.
+	Ref       string `json:"ref,omitempty"`
+	FlakeAttr string `json:"flake_attr,omitempty"`
+}
+
+// Outcomes of a deployment, a finer reading of its state.
+const (
+	OutcomeRunning    = "running"     // not finished yet
+	OutcomeLive       = "live"        // the target runs the new system
+	OutcomeRolledBack = "rolled_back" // a rollback finished
+	OutcomeFailed     = "failed"      // failed; the target was not left changed
+	OutcomeReverted   = "reverted"    // activated, then reverted automatically
+	OutcomeAttention  = "attention"   // the target's state is unknown or wrong
+)
+
+type DeploymentView struct {
+	core.Deployment
+	TargetName string          `json:"target_name"`
+	TargetKind core.TargetKind `json:"target_kind"`
+	// Outcome is one of the Outcome constants below. It shadows
+	// core.Deployment.Outcome in JSON; that value is TargetOutcome.
+	Outcome string `json:"outcome"`
+	// TargetOutcome is core.Deployment.Outcome: "unchanged", "reverted" or
+	// "unknown" for a failed deployment, empty otherwise.
+	TargetOutcome string `json:"target_outcome,omitempty"`
+	// ByThisSession is true when this session started it.
+	ByThisSession bool `json:"by_this_session"`
+}
+
+// TargetView is a deployment target as an agent sees it. It carries no key
+// material.
+type TargetView struct {
+	Name      string          `json:"name"`
+	Kind      core.TargetKind `json:"kind"`
+	Host      string          `json:"host"`
+	AllowExec bool            `json:"allow_exec"`
+	// Ready is false until the user has checked the target once (its host
+	// key is pinned); deployments are refused before that.
+	Ready bool `json:"ready"`
+	// Checked is true when the target was probed for this listing.
+	Checked   bool `json:"checked"`
+	Reachable bool `json:"reachable"`
+	// HostKeyChanged: the target presented another SSH host key than the
+	// pinned one. Everything on it is refused until the user re-pins.
+	HostKeyChanged bool   `json:"host_key_changed,omitempty"`
+	Error          string `json:"error,omitempty"`
+	NixOSVersion   string `json:"nixos_version,omitempty"`
+	System         string `json:"system,omitempty"` // e.g. x86_64-linux
+	// Current is this project's deployment that runs on the target, Last its
+	// most recent attempt when that is a different one (running or failed).
+	Current *DeploymentView    `json:"current"`
+	Last    *DeploymentView    `json:"last,omitempty"`
+	Backup  *core.BackupStatus `json:"backup"`
+}
+
+type Backups struct {
+	Status    core.BackupStatus     `json:"status"`
+	Snapshots []core.BackupSnapshot `json:"snapshots"`
+}
+
+type ExecRequest struct {
+	Argv []string `json:"argv"`
+}
+
+// ---------------------------------------------------------------- frames
+
+// Frame types. Server to client:
+const (
+	FrameStdout byte = 'o' // raw bytes
+	FrameStderr byte = 'e' // raw bytes
+	FrameState  byte = 's' // proto.JobStateUpdate
+	FrameJob    byte = 'j' // JobInfo, once the job is placed
+	FrameExit   byte = 'x' // proto.JobExit, last frame
+	FrameError  byte = 'E' // Error, last frame
+)
+
+// Client to server:
+const (
+	FrameStdin    byte = 'i' // raw bytes
+	FrameStdinEOF byte = 'I' // empty
+	FrameCancel   byte = 'c' // empty
+	FrameResize   byte = 'r' // Resize, TTY jobs only
+)
+
+// MaxFrame bounds a frame payload; writers split larger data.
+const MaxFrame = 1 << 20
+
+// WriteFrame writes one frame with a single Write call, so concurrent writers
+// that serialise calls never interleave partial frames.
+func WriteFrame(w io.Writer, typ byte, payload []byte) error {
+	if len(payload) > MaxFrame {
+		return fmt.Errorf("frame of %d bytes exceeds the %d byte limit", len(payload), MaxFrame)
+	}
+	buf := make([]byte, 5+len(payload))
+	buf[0] = typ
+	binary.BigEndian.PutUint32(buf[1:5], uint32(len(payload)))
+	copy(buf[5:], payload)
+	_, err := w.Write(buf)
+	return err
+}
+
+// ReadFrame reads one frame. It returns io.EOF only on a clean end between
+// frames.
+func ReadFrame(r io.Reader) (byte, []byte, error) {
+	var hdr [5]byte
+	if _, err := io.ReadFull(r, hdr[:]); err != nil {
+		return 0, nil, err
+	}
+	n := binary.BigEndian.Uint32(hdr[1:5])
+	if n > MaxFrame {
+		return 0, nil, fmt.Errorf("frame of %d bytes exceeds the %d byte limit", n, MaxFrame)
+	}
+	p := make([]byte, n)
+	if _, err := io.ReadFull(r, p); err != nil {
+		if errors.Is(err, io.EOF) {
+			err = io.ErrUnexpectedEOF
+		}
+		return 0, nil, err
+	}
+	return hdr[0], p, nil
+}
+
+// PathDelegate: POST DelegateRequest -> DelegateResult. The request is held
+// until the delegate's turn has ended.
+const PathDelegate = "/v1/delegate"
+
+// DelegateRequest asks for one isolated task to be done by another agent in
+// this session's working tree (`galactus delegate`).
+type DelegateRequest struct {
+	Agent  string `json:"agent"` // claude, codex, antigravity; empty: the project's default agent
+	Model  string `json:"model"`
+	Effort string `json:"effort"`
+	Prompt string `json:"prompt"`
+	// Timeout is a Go duration; empty: 30m.
+	Timeout string `json:"timeout"`
+}
+
+type DelegateResult struct {
+	// SessionID is the delegate's session, closed when this is returned.
+	SessionID string `json:"session_id"`
+	Agent     string `json:"agent"`
+	// Text is the delegate's final assistant message.
+	Text string `json:"text"`
+}

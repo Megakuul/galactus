@@ -1,0 +1,451 @@
+package agent
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/megakuul/galactus/internal/core"
+)
+
+// Codex drives the OpenAI Codex CLI (researched against 0.166.0, command
+// line re-checked against 0.177.4).
+//
+// `codex exec --json` runs one turn per process; a follow-up is a new
+// process on `codex exec resume <thread id>`. The long-lived alternative,
+// `codex app-server`, is labelled experimental by the CLI and would have
+// Galactus answer the CLI's approval requests itself, so it is not used.
+type Codex struct{}
+
+func (Codex) Kind() core.AgentKind   { return core.AgentCodex }
+func (Codex) LongLived() bool        { return false }
+func (Codex) NewRef() string         { return "" } // the CLI assigns thread IDs
+func (Codex) InterruptInput() []byte { return nil }
+
+func (Codex) Input(string) ([]byte, error) {
+	return nil, fmt.Errorf("codex exec takes one prompt per process: %w", ErrNotSupported)
+}
+
+func (Codex) Install(s Session) error { return installHook(s, "block") }
+
+// The session's private CODEX_HOME gets the owner's config.toml, AGENTS.md,
+// prompts, skills, rules and hooks. Threads (sessions/), history and the
+// CLI's databases are the session's own.
+func (Codex) SeedConfig(account, private string) error {
+	return seedConfig(account, private, "config.toml", "AGENTS.md", "prompts", "skills", "rules", "hooks.json")
+}
+
+func (Codex) CredentialFiles() []string { return []string{"auth.json"} }
+
+// ValidCredential: auth.json of a ChatGPT login. Codex replaces the file
+// (write to a temporary file, rename) when it refreshes, which is why the
+// file cannot simply be bound into the sandbox: the rename fails on a mount
+// point and every attempt spends the refresh token (seen with 0.177.4).
+func (Codex) ValidCredential(_ string, data []byte) bool {
+	return jsonHasStrings(data, []string{"tokens"}, "access_token", "refresh_token") || jsonHasStrings(data, nil, "OPENAI_API_KEY")
+}
+
+// UserInstructions: the text is passed as the developer_instructions
+// configuration value, which codex sends as a developer message ahead of
+// the conversation. AGENTS.md of the account and the project load as always.
+func (Codex) UserInstructions() bool { return true }
+
+func (Codex) EgressHosts() []string {
+	return []string{"chatgpt.com", "*.chatgpt.com", "auth.openai.com", "api.openai.com", "*.openai.com", "*.oaiusercontent.com"}
+}
+
+func (Codex) env(s Session) []string {
+	return []string{"CODEX_HOME=" + s.ConfigDir}
+}
+
+// common are the options every codex invocation of a session gets.
+func (Codex) common(s Session) []string {
+	// A TOML inline table; JSON string syntax is valid TOML for the command.
+	cmd, _ := json.Marshal(stopHookCommand(s, "block"))
+	argv := []string{
+		// The outer sandbox is the boundary. Codex's own bubblewrap sandbox
+		// works nested, but would stop the agent from using the network and
+		// the agent socket; this flag is documented as "intended solely for
+		// running in environments that are externally sandboxed".
+		"--dangerously-bypass-approvals-and-sandbox",
+		// Hooks from the command line count as untrusted and are skipped
+		// silently without this.
+		"--dangerously-bypass-hook-trust",
+		"-c", "check_for_update_on_startup=false",
+		"-c", "hooks.Stop=[{hooks=[{type=\"command\",command=" + string(cmd) + ",timeout=120}]}]",
+	}
+	if s.Model != "" {
+		argv = append(argv, "-m", s.Model)
+	}
+	if s.Effort != "" {
+		// There is no flag; the CLI's own help names this key for it.
+		argv = append(argv, "-c", "model_reasoning_effort="+tomlString(s.Effort))
+	}
+	if s.Instructions != "" {
+		argv = append(argv, "-c", "developer_instructions="+tomlString(s.Instructions))
+	}
+	return argv
+}
+
+// tomlString quotes s as a TOML basic string. A JSON string is one, except
+// that JSON leaves DEL unescaped and TOML forbids it raw.
+func tomlString(s string) string {
+	b, _ := json.Marshal(s)
+	return strings.ReplaceAll(string(b), "\x7f", `\u007f`)
+}
+
+func (c Codex) Headless(s Session, prompt string) (Command, error) {
+	if strings.TrimSpace(prompt) == "" {
+		return Command{}, fmt.Errorf("codex exec needs a prompt")
+	}
+	if len(s.Instructions) > maxArg {
+		return Command{}, fmt.Errorf("the session's instructions (%d bytes) do not fit codex's command line", len(s.Instructions))
+	}
+	argv := []string{s.Bin, "exec", "--json", "-C", s.WorkDir}
+	argv = append(argv, c.common(s)...)
+	if s.Ref != "" {
+		// Options go before the subcommand: `exec resume` rejects -C.
+		argv = append(argv, "resume", s.Ref)
+	}
+	// "-" reads the prompt from stdin, which keeps it out of argv (size
+	// limit, visible in ps) and makes codex stop waiting for more input.
+	argv = append(argv, "-")
+	return Command{Argv: argv, Env: c.env(s), Stdin: []byte(prompt), CloseStdin: true}, nil
+}
+
+func (c Codex) Attach(s Session) (Command, error) {
+	if s.Ref == "" {
+		return Command{}, fmt.Errorf("the session has no codex thread yet; send a message first: %w", ErrNotSupported)
+	}
+	argv := append([]string{s.Bin, "resume"}, c.common(s)...)
+	return Command{Argv: append(argv, s.Ref), Env: c.env(s)}, nil
+}
+
+func (c Codex) Login(s Session) (Command, error) {
+	// The browser flow needs a callback on localhost:1455 of the machine
+	// running the browser; the device flow works on a server.
+	return Command{Argv: []string{s.Bin, "login", "--device-auth"}, Env: c.env(s)}, nil
+}
+
+func (Codex) NewParser() Parser { return &codexParser{started: map[string]bool{}} }
+
+type codexParser struct {
+	started   map[string]bool
+	turnEnded bool
+	lastError string
+}
+
+type codexLine struct {
+	Type     string          `json:"type"`
+	ThreadID string          `json:"thread_id"`
+	Message  string          `json:"message"`
+	Usage    json.RawMessage `json:"usage"`
+	Error    *struct {
+		Message string `json:"message"`
+	} `json:"error"`
+	Item json.RawMessage `json:"item"`
+}
+
+type codexItem struct {
+	ID               string          `json:"id"`
+	Type             string          `json:"type"`
+	Text             string          `json:"text"`
+	Message          string          `json:"message"`
+	Command          string          `json:"command"`
+	AggregatedOutput string          `json:"aggregated_output"`
+	ExitCode         *int            `json:"exit_code"`
+	Status           string          `json:"status"`
+	Changes          json.RawMessage `json:"changes"`
+	Server           string          `json:"server"`
+	Tool             string          `json:"tool"`
+	Arguments        json.RawMessage `json:"arguments"`
+	Result           json.RawMessage `json:"result"`
+	Error            *struct {
+		Message string `json:"message"`
+	} `json:"error"`
+}
+
+func (p *codexParser) Line(line []byte) Output {
+	var l codexLine
+	if err := json.Unmarshal(line, &l); err != nil || l.Type == "" {
+		return Output{} // tracing or plain text; kept as raw by the caller
+	}
+	var out Output
+	switch l.Type {
+	case "thread.started":
+		out.Ref = l.ThreadID
+	case "turn.started":
+		p.turnEnded = false
+	case "turn.completed":
+		if len(l.Usage) > 0 {
+			out.Events = append(out.Events, core.Event{Kind: core.EventUsage, Data: l.Usage})
+		}
+		p.turnEnded = true
+		out.Turn = &TurnEnd{}
+	case "turn.failed":
+		msg := p.lastError
+		if l.Error != nil && l.Error.Message != "" {
+			msg = l.Error.Message
+		}
+		p.turnEnded = true
+		out.Turn = &TurnEnd{Failed: true, Message: msg, Limit: codexLimit(msg)}
+		if msg != p.lastError {
+			out.Events = append(out.Events, event(core.EventError, errorData{msg}))
+		}
+	case "error":
+		// Also used for retry notices ("Reconnecting... 2/5"); only
+		// turn.failed is terminal.
+		p.lastError = l.Message
+		out.Events = append(out.Events, event(core.EventError, errorData{l.Message}))
+	case "item.started", "item.updated", "item.completed":
+		out.Events = p.item(l.Type, l.Item)
+	}
+	return out
+}
+
+func (p *codexParser) item(phase string, raw json.RawMessage) []core.Event {
+	var it codexItem
+	if err := json.Unmarshal(raw, &it); err != nil || it.Type == "" {
+		return nil
+	}
+	done := phase == "item.completed"
+	var evs []core.Event
+	// use records the tool call once, however many phases the item has.
+	use := func(name string, input any) {
+		if p.started[it.ID] {
+			return
+		}
+		p.started[it.ID] = true
+		in, _ := json.Marshal(input)
+		evs = append(evs, event(core.EventToolUse, toolUseData{ID: it.ID, Name: name, Input: in}))
+	}
+	result := func(output json.RawMessage, isErr bool) {
+		delete(p.started, it.ID)
+		evs = append(evs, event(core.EventToolResult, toolResultData{ID: it.ID, Output: rawOrNull(output), IsError: isErr}))
+	}
+	failed := it.Status == "failed" || it.Status == "declined"
+	switch it.Type {
+	case "agent_message":
+		if done {
+			evs = append(evs, event(core.EventAssistant, textData{it.Text}))
+		}
+	case "reasoning":
+		if done {
+			evs = append(evs, event(core.EventThinking, textData{it.Text}))
+		}
+	case "error":
+		// Codex reports non-fatal warnings as error items.
+		evs = append(evs, event(core.EventError, map[string]any{"message": it.Message, "warning": true}))
+	case "command_execution":
+		use("command_execution", map[string]string{"command": it.Command})
+		if done {
+			result(jsonString(it.AggregatedOutput), failed || (it.ExitCode != nil && *it.ExitCode != 0))
+		}
+	case "file_change":
+		use("file_change", map[string]json.RawMessage{"changes": rawOrNull(it.Changes)})
+		if done {
+			result(jsonString(it.Status), failed)
+		}
+	case "mcp_tool_call":
+		use(it.Server+"."+it.Tool, rawOrNull(it.Arguments))
+		if done {
+			if it.Error != nil {
+				result(jsonString(it.Error.Message), true)
+			} else {
+				result(it.Result, failed)
+			}
+		}
+	default:
+		// web_search, todo_list, collab_tool_call and whatever comes next:
+		// shown as a tool call carrying the item as it is.
+		if phase == "item.updated" {
+			delete(p.started, it.ID) // every update of a todo list is worth showing
+		}
+		use(it.Type, raw)
+		if done {
+			result(raw, failed)
+		}
+	}
+	return evs
+}
+
+func (p *codexParser) Exit(code int, stderr string, interrupted bool) Output {
+	if p.turnEnded {
+		return Output{}
+	}
+	// On SIGINT codex interrupts the turn, records that in the rollout and
+	// exits 1 without a terminal JSON event.
+	if interrupted {
+		return Output{Turn: &TurnEnd{Interrupted: true, Message: "interrupted"}}
+	}
+	msg := firstNonEmpty(p.lastError, lastLines(stderr, 5), fmt.Sprintf("codex exited with status %d without finishing the turn", code))
+	if code == 0 {
+		msg = "codex exited without reporting the end of the turn"
+	}
+	// "Not logged in" comes as plain text before any event.
+	noRetry := strings.Contains(msg+stderr, "Not logged in") || strings.Contains(msg+stderr, "no rollout found")
+	return Output{Turn: &TurnEnd{Failed: true, Message: msg, Limit: codexLimit(msg + "\n" + stderr), NoRetry: noRetry}}
+}
+
+// The CLI prints its usage-limit errors as text only (protocol/src/error.rs).
+// The apostrophe in "You’ve" is typographic, so the match starts after it.
+var codexLimitRe = regexp.MustCompile(`(?i)hit your usage limit|workspace is out of credits|hit your spend cap`)
+var codexRetryRe = regexp.MustCompile(`(?i)try again at ([^\n]*?(?:AM|PM))`)
+
+func codexLimit(msg string) *Limit {
+	if !codexLimitRe.MatchString(msg) {
+		return nil
+	}
+	l := &Limit{Message: strings.TrimSpace(firstLine(msg))}
+	if m := codexRetryRe.FindStringSubmatch(msg); m != nil {
+		l.Until = parseCodexTime(m[1], now())
+	}
+	return l
+}
+
+var ordinalRe = regexp.MustCompile(`(\d)(st|nd|rd|th),`)
+
+// parseCodexTime reads the reset time codex prints in local time: "3:04 PM"
+// for today, "Dec 22nd, 2026 3:04 PM" otherwise. Zero if it does not parse.
+func parseCodexTime(s string, ref time.Time) time.Time {
+	s = strings.TrimSpace(strings.ReplaceAll(s, " ", " "))
+	loc := ref.Location()
+	if t, err := time.ParseInLocation("Jan 2, 2006 3:04 PM", ordinalRe.ReplaceAllString(s, "$1,"), loc); err == nil {
+		return t
+	}
+	if t, err := time.ParseInLocation("3:04 PM", s, loc); err == nil {
+		at := time.Date(ref.Year(), ref.Month(), ref.Day(), t.Hour(), t.Minute(), 0, 0, loc)
+		if at.Before(ref.Add(-time.Minute)) {
+			at = at.AddDate(0, 0, 1) // printed just before midnight
+		}
+		return at
+	}
+	return time.Time{}
+}
+
+// Usage reads the last rate-limit snapshot codex stored in the thread's
+// rollout file. `codex exec --json` does not print these snapshots.
+//
+// The agent can write to its config directory, so the file is opened through
+// an os.Root of that directory (a symlink planted there cannot lead outside
+// it), without blocking (a FIFO would hang the open), and only a regular
+// file is read, at most its last megabyte.
+func (Codex) Usage(s Session) (core.Usage, bool) {
+	if s.Ref == "" || s.ConfigDir == "" || strings.ContainsAny(s.Ref, `/*?[\`) {
+		return core.Usage{}, false
+	}
+	root, err := os.OpenRoot(s.ConfigDir)
+	if err != nil {
+		return core.Usage{}, false
+	}
+	defer root.Close()
+	files, _ := fs.Glob(root.FS(), "sessions/*/*/*/rollout-*-"+s.Ref+".jsonl")
+	if len(files) == 0 {
+		return core.Usage{}, false
+	}
+	f, err := root.OpenFile(filepath.FromSlash(files[len(files)-1]), os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return core.Usage{}, false
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil || !st.Mode().IsRegular() {
+		return core.Usage{}, false
+	}
+	// The newest snapshot is near the end; a bounded tail is enough.
+	const tail = 1 << 20
+	if st.Size() > tail {
+		_, _ = f.Seek(-tail, io.SeekEnd)
+	}
+	b, err := io.ReadAll(io.LimitReader(f, tail))
+	if err != nil {
+		return core.Usage{}, false
+	}
+	lines := bytes.Split(b, []byte("\n"))
+	for i := len(lines) - 1; i >= 0; i-- {
+		if !bytes.Contains(lines[i], []byte(`"rate_limits"`)) {
+			continue
+		}
+		var rec struct {
+			Payload struct {
+				Type       string           `json:"type"`
+				RateLimits *codexRateLimits `json:"rate_limits"`
+			} `json:"payload"`
+		}
+		if json.Unmarshal(lines[i], &rec) != nil || rec.Payload.RateLimits == nil {
+			continue
+		}
+		if u, ok := rec.Payload.RateLimits.usage(); ok {
+			return u, true
+		}
+	}
+	return core.Usage{}, false
+}
+
+type codexRateLimits struct {
+	Primary   *codexWindow `json:"primary"`
+	Secondary *codexWindow `json:"secondary"`
+}
+
+type codexWindow struct {
+	UsedPercent   float64 `json:"used_percent"`
+	WindowMinutes int64   `json:"window_minutes"`
+	ResetsAt      int64   `json:"resets_at"` // unix seconds
+}
+
+func (r codexRateLimits) usage() (core.Usage, bool) {
+	u := unknownUsage(now())
+	found := false
+	for _, w := range []*codexWindow{r.Primary, r.Secondary} {
+		if w == nil {
+			continue
+		}
+		found = true
+		var resets time.Time
+		if w.ResetsAt > 0 {
+			resets = time.Unix(w.ResetsAt, 0)
+		}
+		// Codex names its windows by length only; anything from six days
+		// up is the weekly allowance.
+		if w.WindowMinutes >= 6*24*60 {
+			u.WeeklyPercent, u.WeeklyResets = w.UsedPercent, resets
+		} else {
+			u.WindowPercent, u.WindowResets = w.UsedPercent, resets
+		}
+	}
+	return u, found
+}
+
+// firstLine returns the first non-empty line of the first non-empty argument.
+func firstLine(candidates ...string) string {
+	for _, c := range candidates {
+		for _, l := range strings.Split(c, "\n") {
+			if l = strings.TrimSpace(l); l != "" {
+				return l
+			}
+		}
+	}
+	return ""
+}
+
+// lastLines returns the last n non-empty lines of s.
+func lastLines(s string, n int) string {
+	var keep []string
+	lines := strings.Split(strings.TrimSpace(s), "\n")
+	for i := len(lines) - 1; i >= 0 && len(keep) < n; i-- {
+		if l := strings.TrimSpace(lines[i]); l != "" {
+			keep = append([]string{l}, keep...)
+		}
+	}
+	return strings.Join(keep, "\n")
+}
+
+func (Codex) SkillsDir(s Session) string { return filepath.Join(s.ConfigDir, "skills") }

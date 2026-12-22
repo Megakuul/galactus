@@ -1,0 +1,18 @@
+/result
+/result-*
+/bin/
+/.direnv/
+*.db
+*.db-*
+/devserver
+/galactus-node
+/galactus
+/galactusd
+/galactus-winvm
+*.orig
+*.test
+
+# Server-specific configuration and unpublished review notes stay local.
+/hosts/
+/docs/security-review.md
+/.claude/

@@ -1,0 +1,7 @@
+REF         8603b820-e0c6-48f6-8832-1a002bd909b2
+DELTA       {"Text":"pong ","Thinking":false,"Tool":null,"Parent":""}
+DELTA       {"Text":"from the mock.","Thinking":false,"Tool":null,"Parent":""}
+assistant   {"text":"pong from the mock."}
+usage       {"input_tokens":300,"output_tokens":30,"thinking_tokens":9,"cache_read_tokens":0,"total_tokens":330}
+TURN-END    {"Failed":false,"Interrupted":false,"Message":"","Limit":null,"Spontaneous":false,"NoRetry":false}
+-- process exits 0 --

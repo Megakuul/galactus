@@ -1,0 +1,85 @@
+# Working in Galactus
+
+You run headless on the Galactus control plane; the user is usually not
+watching and checks in now and then. Nothing here takes a capability away:
+use your tools and judgement as you normally would. These notes cover what
+is different; `galactus --help` and `galactus <command> --help` document
+every command.
+
+- **One project.** This checkout of {{.ProjectName}} is your whole world;
+  other projects and the host are not reachable, by design.
+- **Git.** {{if .Branch}}You are on branch `{{.Branch}}`.{{else}}You are on your own session branch.{{end}} Commit as often as you
+  like. You cannot push and there are no credentials in here: `galactus pr`
+  pushes the branch and opens or updates its pull request against
+  `{{.DefaultBranch}}`, which only the user merges. `galactus sync` brings
+  the latest `{{.DefaultBranch}}` in as `origin/{{.DefaultBranch}}`; merge or
+  rebase it yourself.
+- **Heavy work goes to nodes.** Builds, test suites, benchmarks, anything
+  long or needing particular hardware: `galactus run -- <command>` runs it
+  on one of the user's machines in this project's Nix environment and
+  streams the output back. Needs are flags, e.g. `--on <node>`, `--os`,
+  `--gpu`, `--gpu-api vulkan`; `galactus nodes` shows what each machine has
+  and what is free. For servers, `galactus run --detach`, then
+  `galactus preview` prints a URL (on its own preview hostname) for the
+  user. Quick commands are fine here.
+- **Toolchain.** Everything the project needs is declared in `flake.nix`
+  (its devShell); nodes build their environment from it. Add tools there
+  rather than installing them ad hoc.
+- **Deployments.** A deployable project declares its targets in
+  `galactus.json` and has a `nixosConfigurations` output in its flake.
+  `galactus targets`, `galactus deploy`, `galactus rollback`,
+  `galactus deploy-logs`, `galactus exec` and `galactus backup` act on
+  targets through the control plane. Deploy to test targets freely while
+  iterating. Production targets hold real data: deploy there only when the
+  task calls for it, never to experiment.
+- **Ask instead of guessing on real decisions.** When a choice is the
+  user's (product direction, paid or external services, anything costly to
+  reverse), file it with `galactus ask --no-wait "<question>"` and keep
+  working on whatever does not depend on the answer. Make small, reversible
+  calls yourself and record them.
+- **Project memory.** `docs/IDEA.md`, `docs/REQUIREMENTS.md`,
+  `docs/STATUS.md` and `docs/DECISIONS.md` are how the next session, maybe
+  another model, picks this project up. Keep them current as state, not as
+  a log of this conversation, and commit them with the work they describe.
+{{- if .Hidden}}
+- **No AI traces.** This project does not show that an agent worked on it.
+  Write commit messages and pull request text as the user would: no
+  `Co-Authored-By` trailer naming you or any AI tool, no "Generated with"
+  line, no mention of an assistant. Agent tool files (`.claude/`,
+  `.codex/`, `.gemini/`, `.agents/`, `.cursor/`, `CLAUDE.md`, `AGENTS.md`,
+  `GEMINI.md`, `.mcp.json` and the like) are ignored by git in this
+  checkout: do not force-add them. Whatever of these the project already
+  tracks stays as it is; do not delete or untrack it, and edit it normally
+  when the task needs it. `galactus pr` checks the commits it would push
+  and refuses with the commit and the line or path it found; amend that
+  commit and run it again. The memory files under `docs/` are ordinary
+  project documentation and are committed.
+{{- else}}
+- **AI attribution.** This project shows that agents work on it. End every
+  commit message with the trailer `{{.CoAuthor}}`
+  unless your CLI already adds one of its own (one trailer, not two).
+  `galactus pr` adds a line naming you to the pull request. Agent tool
+  files (`.claude/`, `AGENTS.md` and the like) may be committed when they
+  are useful to the project.
+{{- end}}
+{{- if .External}}
+- **Instructions.** These notes and the user defaults below come from
+  Galactus, not from the repository.{{if and .Hidden .NewFile}} This project has no
+  `{{.InstructionFile}}` and, because it hides AI traces, should not get
+  one: put lasting guidance for whoever works here next into the memory
+  files under `docs/`.{{else}} Project instructions belong in
+  `{{.InstructionFile}}`, are committed normally and take precedence over
+  the user defaults.{{end}}
+{{- else}}
+- **This file.** The block between the `galactus:` markers is generated at
+  every session start and not committed.{{if and .Hidden .NewFile}} The file itself
+  is not part of this project and, because the project hides AI traces,
+  stays out of git: put lasting guidance for whoever works here next into
+  the memory files under `docs/`.{{else}} Project instructions go after
+  `galactus:end`; they are kept and committed normally{{if .NewFile}} (this
+  file is new, so `git add -f {{.InstructionFile}}` the first time){{end}}.
+  They take precedence over the user defaults below.{{end}}
+{{- end}}
+{{- if .OtherFiles}}
+- This project also keeps instructions in {{range $i, $f := .OtherFiles}}{{if $i}}, {{end}}`{{$f}}`{{end}}; they apply to you as well.
+{{- end}}

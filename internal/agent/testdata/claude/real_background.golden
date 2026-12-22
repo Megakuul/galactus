@@ -1,0 +1,45 @@
+TURN-START 
+REF         6ed0c72c-d92a-42d5-8a7e-c2320d2292a0
+DELTA       {"Text":"","Thinking":false,"Tool":{"id":"toolu_mock870615130","name":"Bash"},"Parent":""}
+DELTA       {"Text":"{\"command\": \"sleep 4","Thinking":false,"Tool":{"id":"toolu_mock870615130","name":"Bash"},"Parent":""}
+DELTA       {"Text":"; echo bg-done\", \"de","Thinking":false,"Tool":{"id":"toolu_mock870615130","name":"Bash"},"Parent":""}
+DELTA       {"Text":"scription\": \"mock ba","Thinking":false,"Tool":{"id":"toolu_mock870615130","name":"Bash"},"Parent":""}
+DELTA       {"Text":"ckground command\", \"","Thinking":false,"Tool":{"id":"toolu_mock870615130","name":"Bash"},"Parent":""}
+DELTA       {"Text":"run_in_background\": ","Thinking":false,"Tool":{"id":"toolu_mock870615130","name":"Bash"},"Parent":""}
+DELTA       {"Text":"true}","Thinking":false,"Tool":{"id":"toolu_mock870615130","name":"Bash"},"Parent":""}
+tool_use    {"id":"toolu_mock870615130","input":{"command":"sleep 4; echo bg-done","description":"mock background command","run_in_background":true},"name":"Bash"}
+usage       {"status":"allowed","resetsAt":1797890661,"rateLimitType":"five_hour","isUsingOverage":false,"unifiedWindows":{"five_hour":{"utilization":0.37,"resetsAt":1797890661,"status":"allowed"},"seven_day":{"utilization":0.42,"resetsAt":1798190661,"status":"allowed"}}}
+USAGE       {"window_percent":37,"weekly_percent":42,"window_resets":"2026-12-21T22:04:21Z","weekly_resets":"2026-12-25T09:24:21Z","limited_until":"0001-01-01T00:00:00Z","updated_at":"2026-12-21T20:00:00Z","active_sessions":0}
+TASKS       [{"id":"bqeqsbudy","kind":"local_bash","description":"mock background command"}]
+NOTICE      background work started: mock background command {"task":{"id":"bqeqsbudy","kind":"local_bash","status":"started","tool_use_id":"toolu_mock870615130"}}
+tool_result {"id":"toolu_mock870615130","is_error":false,"output":"Command running in background with ID: bqeqsbudy. Output is being written to: /tmp/claude/6ed0c72c-d92a-42d5-8a7e-c2320d2292a0/tasks/bqeqsbudy.output. You will be notified when it completes. To check interim output, use Read on that file path."}
+DELTA       {"Text":"The ","Thinking":false,"Tool":null,"Parent":""}
+DELTA       {"Text":"tool ","Thinking":false,"Tool":null,"Parent":""}
+DELTA       {"Text":"finished. ","Thinking":false,"Tool":null,"Parent":""}
+DELTA       {"Text":"Done.","Thinking":false,"Tool":null,"Parent":""}
+assistant   {"text":"The tool finished. Done."}
+usage       {"context_tokens":4000,"context_window":1000000,"duration_ms":599,"num_turns":2,"total_cost_usd":0.024800000000000003,"usage":{"input_tokens":6000,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":40,"output_tokens_details":{"thinking_tokens":0},"server_tool_use":{"web_search_requests":0,"web_fetch_requests":0},"service_tier":"standard","cache_creation":{"ephemeral_1h_input_tokens":0,"ephemeral_5m_input_tokens":0},"inference_geo":"","iterations":[],"speed":"standard","fallback_credit":null}}
+TURN-END    {"Failed":false,"Interrupted":false,"Message":"","Limit":null,"Spontaneous":false,"NoRetry":false}
+NOTICE      background work completed: Background command "mock background command" completed (exit code 0) {"task":{"id":"bqeqsbudy","status":"completed","tool_use_id":"toolu_mock870615130"}}
+TASKS       []
+TURN-START 
+REF         6ed0c72c-d92a-42d5-8a7e-c2320d2292a0
+DELTA       {"Text":"ok ","Thinking":false,"Tool":null,"Parent":""}
+DELTA       {"Text":"(mock ","Thinking":false,"Tool":null,"Parent":""}
+DELTA       {"Text":"default ","Thinking":false,"Tool":null,"Parent":""}
+DELTA       {"Text":"reply)","Thinking":false,"Tool":null,"Parent":""}
+assistant   {"text":"ok (mock default reply)"}
+usage       {"status":"allowed","resetsAt":1797890665,"rateLimitType":"five_hour","isUsingOverage":false,"unifiedWindows":{"five_hour":{"utilization":0.37,"resetsAt":1797890665,"status":"allowed"},"seven_day":{"utilization":0.42,"resetsAt":1798190665,"status":"allowed"}}}
+USAGE       {"window_percent":37,"weekly_percent":42,"window_resets":"2026-12-21T22:04:25Z","weekly_resets":"2026-12-25T09:24:25Z","limited_until":"0001-01-01T00:00:00Z","updated_at":"2026-12-21T20:00:00Z","active_sessions":0}
+usage       {"context_tokens":6000,"context_window":1000000,"duration_ms":97,"num_turns":1,"total_cost_usd":0.04920000000000001,"usage":{"input_tokens":6000,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":20,"output_tokens_details":{"thinking_tokens":0},"server_tool_use":{"web_search_requests":0,"web_fetch_requests":0},"service_tier":"standard","cache_creation":{"ephemeral_1h_input_tokens":0,"ephemeral_5m_input_tokens":0},"inference_geo":"","iterations":[],"speed":"standard","fallback_credit":null}}
+TURN-END    {"Failed":false,"Interrupted":false,"Message":"","Limit":null,"Spontaneous":true,"NoRetry":false}
+TURN-START 
+REF         6ed0c72c-d92a-42d5-8a7e-c2320d2292a0
+DELTA       {"Text":"second","Thinking":false,"Tool":null,"Parent":""}
+assistant   {"text":"second"}
+usage       {"status":"allowed","resetsAt":1797890677,"rateLimitType":"five_hour","isUsingOverage":false,"unifiedWindows":{"five_hour":{"utilization":0.37,"resetsAt":1797890677,"status":"allowed"},"seven_day":{"utilization":0.42,"resetsAt":1798190677,"status":"allowed"}}}
+USAGE       {"window_percent":37,"weekly_percent":42,"window_resets":"2026-12-21T22:04:37Z","weekly_resets":"2026-12-25T09:24:37Z","limited_until":"0001-01-01T00:00:00Z","updated_at":"2026-12-21T20:00:00Z","active_sessions":0}
+usage       {"context_tokens":8000,"context_window":1000000,"duration_ms":40,"num_turns":1,"total_cost_usd":0.0816,"usage":{"input_tokens":8000,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":20,"output_tokens_details":{"thinking_tokens":0},"server_tool_use":{"web_search_requests":0,"web_fetch_requests":0},"service_tier":"standard","cache_creation":{"ephemeral_1h_input_tokens":0,"ephemeral_5m_input_tokens":0},"inference_geo":"","iterations":[],"speed":"standard","fallback_credit":null}}
+TURN-END    {"Failed":false,"Interrupted":false,"Message":"","Limit":null,"Spontaneous":false,"NoRetry":false}
+-- process exits 0 --
+TURN-END    {"Failed":true,"Interrupted":false,"Message":"claude exited with status 0 before the turn ended","Limit":null,"Spontaneous":false,"NoRetry":false}

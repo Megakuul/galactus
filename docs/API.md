@@ -1,0 +1,770 @@
+# Galactus: HTTP API
+
+Contract between `internal/api` (server) and `internal/web` (browser UI).
+JSON types are the Go structs in `internal/core` and `internal/proto` with
+their JSON tags. Errors are `{"error": "message"}` with a fitting status code.
+
+All paths below are under `/api/v1` and need a login cookie, except `/auth/*`.
+
+## Auth (passkeys)
+
+| Method | Path | Body -> Response |
+|---|---|---|
+| GET | `/auth/state` | -> `{"setup_needed": bool, "logged_in": bool}` |
+| POST | `/auth/register/begin` | `{"setup_token": "..."}` -> WebAuthn creation options |
+| POST | `/auth/register/finish` | WebAuthn attestation -> `{}` and sets the cookie |
+| POST | `/auth/login/begin` | -> WebAuthn request options |
+| POST | `/auth/login/finish` | WebAuthn assertion -> `{}` and sets the cookie |
+| POST | `/auth/logout` | -> `{}` |
+
+Registration needs the setup token that galactusd prints to its log on first
+start (and whenever no passkey exists). Adding a further passkey while logged
+in needs no token.
+
+## Projects
+
+| Method | Path | Body -> Response |
+|---|---|---|
+| GET | `/projects` | -> `[Project]` |
+| POST | `/projects` | `CreateProject` -> `Project` |
+| GET | `/projects/{id}` | -> `Project` |
+| DELETE | `/projects/{id}` | archives -> `{}` |
+| GET | `/projects/{id}/memory` | -> `Memory` |
+
+## Sessions
+
+| Method | Path | Body -> Response |
+|---|---|---|
+| GET | `/sessions?project={id}` | -> `[Session]` |
+| POST | `/sessions` | `StartSession` -> `Session` |
+| GET | `/sessions/{id}` | -> `Session` |
+| GET | `/sessions/{id}/events?after={seq}&limit={n}` | -> `[Event]` |
+| POST | `/sessions/{id}/messages` | `{"text": "..."}` -> `{}` |
+| POST | `/sessions/{id}/interrupt` | -> `{}` |
+| POST | `/sessions/{id}/close` | -> `{}` |
+| POST | `/sessions/{id}/handoff` | `{"account_id": "..."}` -> `Session` (the new one) |
+| POST | `/sessions/{id}/pr` | `{"title": "...", "body": "..."}` -> `PullRequest` |
+| GET | `/sessions/{id}/jobs` | -> `[Job]` |
+| GET (WebSocket) | `/sessions/{id}/terminal?cols=&rows=` | terminal, see below |
+
+## Inbox
+
+| Method | Path | Body -> Response |
+|---|---|---|
+| GET | `/questions?project={id}` | open questions -> `[Question]` |
+| POST | `/questions/{id}/answer` | `{"answer": "..."}` -> `{}` |
+| GET | `/ideas?project={id}&unassigned=1` | -> `[Idea]` |
+| POST | `/ideas` | `{"project_id": "...", "text": "..."}` -> `Idea` |
+| POST | `/ideas/{id}/start` | `{"project_id": "..."}` starts a session with the idea as prompt -> `Session` |
+
+## Accounts
+
+| Method | Path | Body -> Response |
+|---|---|---|
+| GET | `/accounts` | -> `[Account]` |
+| POST | `/accounts` | `{"provider": "claude", "label": "..."}` -> `Account` |
+| DELETE | `/accounts/{id}` | -> `{}` |
+| POST | `/accounts/{id}/disabled` | `{"disabled": bool}` -> `{}` |
+| GET (WebSocket) | `/accounts/{id}/login?cols=&rows=` | terminal running the CLI login |
+
+## Nodes
+
+| Method | Path | Body -> Response |
+|---|---|---|
+| GET | `/nodes` | -> `[Node]` |
+| GET | `/nodes/{id}` | -> `Node` |
+| DELETE | `/nodes/{id}` | -> `{}` |
+| PUT | `/nodes/{id}/limits` | `Limits` -> `{}` |
+| POST | `/nodes/enrol-token` | `{"ttl_minutes": 30}` -> `{"token": "...", "command": "galactus-node enrol ..."}` |
+| GET | `/nodes/{id}/screenshot` | -> `image/png` |
+| POST | `/jobs/{id}/cancel` | -> `{}` |
+
+## Live updates
+
+`GET /events` is a Server-Sent Events stream. Each message has `event:` set to
+a bus topic (`session.event`, `session.state`, `question`, `idea`, `node`,
+`job`, `account`, `pull_request`) and `data:` set to the JSON payload listed
+for that topic in `core.go`. Optional filter: `?topics=a,b`.
+
+## Terminals
+
+Terminal WebSockets carry binary frames with raw terminal bytes in both
+directions. A text frame from the browser is a control message:
+`{"type": "resize", "cols": 120, "rows": 40}`.
+
+## Previews
+
+Removed in Revision 2: previews are served on their own host names. See
+"Previews" under Revision 2 and "Previews in detail" under Revision 3.
+
+## Push notifications
+
+| Method | Path | Body -> Response |
+|---|---|---|
+| GET | `/push/key` | -> `{"public_key": "..."}` (VAPID) |
+| POST | `/push/subscribe` | browser PushSubscription JSON -> `{}` |
+| POST | `/push/unsubscribe` | `{"endpoint": "..."}` -> `{}` |
+
+A notification is sent for each new question, each session that turns idle,
+failed or limited, and each pull request.
+
+# Revision 2
+
+Everything above still holds unless changed here. `internal/api` owns this
+file from now on.
+
+## Changes
+
+- The `/preview/{nodeID}/{port}/` path is removed. See "Previews".
+- `GET /sessions` without `project` returns all sessions.
+- `GET /sessions/{id}/events?tail={n}&before={seq}` returns the last `n`
+  events with `seq < before` (no `before`: the newest), ascending. `after`
+  and `tail` are mutually exclusive.
+- `DELETE /sessions/{id}` deletes a closed session and its events.
+- Errors: `core.ErrInvalid` is 400, `core.ErrForbidden` 403. A 503 for
+  `ErrNoAccount` is `{"error": "...", "until": RFC3339 or null}`.
+- `GET /nodes/{id}/screenshot` must be loaded with `fetch()` and shown from a
+  `blob:` URL; an `<img src>` to it is refused.
+- Providers offered in the UI: `claude`, `codex`, `antigravity`. `gemini` is
+  accepted by the API but not offered.
+
+## Meta
+
+| Method | Path | Body -> Response |
+|---|---|---|
+| GET | `/meta` | -> `{"version", "providers": ["claude", ...], "preview_domain", "node_url", "backup_configured": bool, "discord_enabled": bool}` |
+
+## Auth additions
+
+| Method | Path | Body -> Response |
+|---|---|---|
+| GET | `/auth/passkeys` | -> `[{"id", "name", "created_at", "last_used_at"}]` |
+| DELETE | `/auth/passkeys/{id}` | refuses the last one (409) -> `{}` |
+
+`/auth/register/begin` also takes `"name"`. Begin responses are
+`{"publicKey": {...}}`. Status codes: login begin 409 while no passkey exists;
+register begin 403 for a bad setup token and 401 when a passkey exists and the
+caller is not logged in; finish 400 for an expired or replayed ceremony, login
+finish 401; rate limits 429 with `Retry-After`.
+
+## Inbox additions
+
+| Method | Path | Body -> Response |
+|---|---|---|
+| POST | `/ideas/{id}/move` | `{"project_id": "..."}` -> `Idea` |
+| GET | `/pull-requests?project={id}&limit={n}` | -> `[PullRequestOpened]`, newest first |
+
+## Jobs
+
+| Method | Path | Body -> Response |
+|---|---|---|
+| GET | `/jobs/{id}` | -> `Job` |
+| GET | `/jobs/{id}/logs?follow=1` | -> `text/plain` stream, stdout and stderr interleaved in arrival order |
+
+## Previews
+
+Each preview is served on its own hostname `<id>.<preview_domain>` so that a
+previewed page never shares an origin with the UI.
+
+| Method | Path | Body -> Response |
+|---|---|---|
+| GET | `/previews?session={id}` | -> `[Preview]` |
+| POST | `/previews` | `{"node_id", "job_id", "port", "session_id", "project_id"}` -> `Preview` |
+| DELETE | `/previews/{id}` | -> `{}` |
+| GET | `/previews/{id}/open` | -> 302 to the preview host (top-level navigation, not fetch) |
+
+`open` redirects to `https://<id>.<preview_domain>/__galactus/auth?t=<one-time
+token>`, which sets a host-only cookie on the preview host and redirects to
+`/`. Requests to a preview host without that cookie are redirected to the UI's
+`open` URL. The UI links to `open` with `target="_blank" rel="noopener"`.
+
+## Deployments
+
+Types are in `internal/core/deploy.go`.
+
+| Method | Path | Body -> Response |
+|---|---|---|
+| GET | `/deploy/keys` | -> `[SSHKey]` |
+| POST | `/deploy/keys` | `{"name"}` generates -> `SSHKey` |
+| POST | `/deploy/keys/import` | `{"name", "private_key"}` -> `SSHKey` |
+| DELETE | `/deploy/keys/{id}` | 409 while a target uses it -> `{}` |
+| GET | `/deploy/targets` | -> `[DeployTarget]` |
+| POST | `/deploy/targets` | `DeployTarget` without ID -> `DeployTarget` |
+| PUT | `/deploy/targets/{id}` | `DeployTarget` -> `DeployTarget` |
+| DELETE | `/deploy/targets/{id}` | -> `{}` |
+| POST | `/deploy/targets/{id}/check` | -> `TargetInfo` |
+| GET | `/deploy/targets/{id}/audit?limit={n}` | -> `[AuditEntry]` |
+| GET | `/deployments?project={id}&target={id}&limit={n}` | -> `[Deployment]` |
+| POST | `/deployments` | `DeployRequest` -> `Deployment` |
+| GET | `/deployments/{id}` | -> `Deployment` |
+| GET | `/deployments/{id}/logs?follow=1` | -> `text/plain` stream |
+| POST | `/deployments/rollback` | `{"project_id", "target_id"}` -> `Deployment` |
+| GET | `/backups?project={id}&target={id}` | -> `{"status": BackupStatus, "snapshots": [BackupSnapshot]}` |
+| POST | `/backups` | `{"project_id", "target_id"}` -> `BackupSnapshot` |
+| POST | `/backups/restore` | `{"project_id", "target_id", "snapshot_id"}` -> `{}` |
+
+## Live updates additions
+
+Further SSE topics: `project`, `deployment`, `target`, `preview`,
+`preview.removed` (payload: the preview ID as a JSON string), `session.delta`
+(see "Session additions" and Revision 3),
+`node.removed` and `account.removed` (payload: the ID as a JSON string). The
+stream starts with `retry: 3000` and sends `: ping` comments every 20 s. An
+unknown topic in `?topics=` is 400.
+
+## Push payload
+
+`{"title", "body", "url", "tag", "kind", "project_id", "session_id",
+"question_id", "pr_url", "deployment_id"}`. `url` is always a UI path. `kind`
+is `question`, `session`, `pull_request` or `deployment` (sent when a
+deployment ends as live, failed or rolled back; its `url` is
+`/deployments/{id}`).
+
+## Session additions
+
+`StartSession` and `Session` carry `model` and `effort` (free text passed to
+the CLI; empty = its default). `Session.queued_messages` counts user messages
+waiting for the current turn to end. The SSE topic `session.delta` carries
+streaming pieces of the assistant message being written (`Event` with kind
+`delta`, `seq` 0, data `{"text", "thinking"}`); they are not persisted and
+not returned by `/events`. The complete message follows as an `assistant`
+event, at which point the UI replaces what it accumulated.
+
+# Revision 3
+
+Written by `internal/api` with the second-wave implementation. Everything
+above still holds unless changed here; what changes something above is marked
+**Changed**. Routes whose backing part of galactusd is not wired answer `501`
+with `{"error": "... is not available on this server"}`; the UI should treat
+that like a feature that is switched off.
+
+## Errors and status codes
+
+| Status | Meaning |
+|---|---|
+| 400 | malformed request, or `core.ErrInvalid` with a message for the user |
+| 401 | not logged in (`{"error": "login required"}`) |
+| 403 | refused: wrong origin or not a `fetch()` (see "How the UI must call the API"), `core.ErrForbidden`, or re-authentication needed |
+| 404 / 409 | `core.ErrNotFound` / `core.ErrConflict` |
+| 413 | body too large: 1 MiB for JSON, 64 MiB for `/sessions/{id}/files` |
+| 415 | a JSON route was sent another content type |
+| 421 | the request reached the UI/API handler under a preview host name |
+| 429 | rate limit, with `Retry-After` |
+| 501 | the route's backing service is not wired |
+| 503 | `ErrNoCapacity` (`{"error"}`) or `ErrNoAccount` (`{"error", "until"}`; `until` is RFC 3339 UTC or `null`, the key is always present) |
+
+## How the UI must call the API
+
+Unchanged from the first wave, written down here because it is enforced:
+
+- Every request is `fetch()`, `EventSource` or `WebSocket` from the UI's own
+  origin. A request whose `Sec-Fetch-Site` is not `same-origin` (or `none` for
+  a plain GET) is refused with 403, and so is one whose `Sec-Fetch-Dest` is
+  not `empty`: no `<img src>`, `<a href>`, `<iframe>` or form may point at the
+  API. The two exceptions are `GET /previews/{id}/open` (a page navigation)
+  and `GET /sessions/{id}/artifacts/{name}` (may also be a same-origin link).
+- State-changing requests carry `Origin` (browsers add it) and, when they have
+  a JSON body, `Content-Type: application/json`.
+- Bodies of JSON routes are at most 1 MiB.
+
+## Re-authentication
+
+**Changed** (adds a precondition to routes of Revision 2). A login cookie can
+be weeks old. Routes that destroy something that cannot be recreated from the
+UI, or that change who can log in or where deployments go, additionally need
+a passkey assertion made within the last 5 minutes by the same login session
+("confirmed"). A login or first registration counts as one.
+
+Without it these routes answer
+
+```
+403 {"error": "this action needs a fresh passkey confirmation", "reauth_required": true}
+```
+
+before looking at the request body. The UI then runs the ceremony below and
+repeats the request.
+
+| Method | Path | Body -> Response |
+|---|---|---|
+| POST | `/auth/reauth/begin` | -> WebAuthn request options `{"publicKey": {...}}` (login required) |
+| POST | `/auth/reauth/finish` | WebAuthn assertion -> `{"confirmed_until": RFC3339}` |
+
+Status codes as for login: finish is 400 for an expired, replayed or foreign
+challenge, 401 for a failed assertion or when the challenge was begun by
+another login session; both are rate limited (429). No cookie is set; the
+confirmation is stored with the login session on the server.
+
+`GET /auth/state` additionally returns `"confirmed_until"`: RFC 3339 while the
+session is confirmed, otherwise `null`. `GET /meta` returns the window as
+`"reauth_seconds"`.
+
+Routes that need a confirmed session:
+
+| Route | Why |
+|---|---|
+| `POST /backups/restore` | replaces the live data of a deployment |
+| `DELETE /deploy/keys/{id}` | the private key cannot be recovered |
+| `DELETE /deploy/targets/{id}` | removes the target with its pinned host key and audit trail |
+| `PUT /deploy/targets/{id}` | can point a (production) target at another machine, replace the pinned host key, or open it to agent commands |
+| `DELETE /auth/passkeys/{id}` | removes a way to log in |
+| `POST /auth/register/begin` while logged in and a passkey exists | a new passkey is a permanent way in; a stolen session cookie must not be able to create one |
+
+Not in the set, deliberately: starting deployments and rollbacks (agents may
+do both without approval, R10.4), archiving projects, removing nodes and
+accounts (all can be undone or redone from the UI), deleting a closed session.
+
+## Auth additions (details)
+
+- `POST /auth/register/begin` takes `"name"` (free text, shortened to 64
+  characters; default `"Passkey"`).
+- **Changed**: adding a passkey while logged in needs a confirmed session
+  (above). The first registration with the setup token does not.
+- `GET /auth/passkeys` -> `[{"id", "name", "created_at", "last_used_at"}]`,
+  oldest first. `id` is the credential ID in base64url; `last_used_at` is
+  `null` until the passkey was used for a login or confirmation.
+- `DELETE /auth/passkeys/{id}`: 404 unknown, 409 for the last one, needs a
+  confirmed session. It also **ends every other login session** (and their
+  preview logins): sessions do not record which passkey created them, and a
+  passkey is deleted because its device is lost or no longer trusted.
+- The client address used for rate limits is the TCP peer. Only with
+  `trust_proxy` set in the configuration is it the last `X-Forwarded-For`
+  element. galactusd behind a reverse proxy without `trust_proxy` sees every
+  client as the proxy and limits them together.
+
+## Meta (details)
+
+`GET /meta` -> `{"version", "providers", "preview_domain", "node_url",
+"backup_configured", "discord_enabled", "upload_max_bytes", "reauth_seconds"}`.
+`providers` is `["claude", "codex", "antigravity"]`. `preview_domain` is empty
+when previews are disabled.
+
+## Overview
+
+`GET /overview` is one call for the home screen.
+
+```
+{
+  "questions":        [Question],           // open, all projects, newest first
+  "sessions":         [Session],            // state idle, waiting, limited or failed; most recently updated first, at most 50
+  "sessions_running": 3,
+  "pull_requests":    [PullRequestOpened],  // newest 10
+  "deployments": {
+    "running": [Deployment],                // pending, backing_up, building, activating
+    "recent":  [Deployment]                 // the newest 10 that have ended
+  },
+  "nodes":         [{"id", "name", "online": true, "last_seen", "limits": Limits, "load": Load}],  // online nodes only, by name
+  "nodes_offline": 1,
+  "accounts":      [Account],               // with usage and limits, as GET /accounts
+  "errors":        {"nodes": "message"}     // only present when a part could not be loaded
+}
+```
+
+The response is 200 even when a part fails: that part is empty and named in
+`errors` (keys: `questions`, `sessions`, `pull_requests`, `deployments`,
+`nodes`, `accounts`). Arrays are never `null`.
+
+## Sessions (details)
+
+| Method | Path | Body -> Response |
+|---|---|---|
+| POST | `/sessions/{id}/messages` | `{"text", "now": bool}` -> `{}`. With `"now": true` the message is delivered into the running turn instead of being queued |
+| DELETE | `/sessions/{id}/queue/{messageID}` | removes a queued message -> `{}` |
+| POST | `/sessions/{id}/files?name={file name}` | the file -> `{"path", "name", "size"}` |
+| GET | `/sessions/{id}/checkout` | -> the working tree status (shape defined by `internal/project`: `CheckoutStatus`) |
+| POST | `/sessions/{id}/sync` | synchronises the working tree with the remote -> the result of `SyncCheckout`, `{}` if it has none |
+| GET | `/sessions/{id}/artifacts` | -> `[Artifact]` (shape defined by `internal/agentapi`) |
+| GET | `/sessions/{id}/artifacts/{name}` | -> the file, as a download |
+| DELETE | `/sessions/{id}` | -> `{}`; 409 unless the session is closed |
+
+- `/files` takes either the raw file as the body (any content type except
+  `multipart/form-data`; `name` is required) or a `multipart/form-data` body,
+  of which the first part with a file name is taken (`name` overrides the
+  part's file name). `name` is a plain file name: no `/` or `\`, no control
+  characters, not `.` or `..`, at most 255 bytes. At most 64 MiB (413).
+  `path` is where the agent finds the file.
+- Artifacts are files built by agents. The download is always
+  `Content-Type: application/octet-stream` with `Content-Disposition:
+  attachment`, `nosniff` and a `sandbox` policy; it is never rendered. Range
+  requests work. The UI may `fetch()` it or link to it with
+  `<a href download>` from its own pages.
+- `/checkout`, `/sync` and `/pr` act on the session's working tree, which
+  after a handoff is the one of the session it continues
+  (`Session.checkout_id`).
+- `GET /sessions/{id}/events`: `tail` is 1 to 5000; `before` needs `tail` and
+  is at least 1; `tail` cannot be combined with `after` or `limit` (400).
+- `StartSession.model` and `.effort`: at most 100 characters, one line, and
+  **not starting with `-`** (400), because they become arguments of the agent
+  CLI.
+- `POST /ideas/{id}/move`: `project_id` is required; the empty string moves
+  the idea back to unsorted.
+
+## Jobs and logs
+
+`GET /jobs/{id}/logs` and `GET /deployments/{id}/logs` answer `200 text/plain;
+charset=utf-8`, unbuffered: each piece of output is flushed as it arrives.
+Read them with `fetch()` and a stream reader. Without `follow` the response
+ends after what is stored; with `follow=1` it stays open until the job or
+deployment ends, and the response head is sent at once. Aborting the fetch
+stops the server side. Errors that occur before the first byte have their
+normal status code (404 for an unknown ID); if the source fails later, the
+connection is cut without the terminating chunk, so the fetch stream rejects:
+a log that ended cleanly is complete. A job log contains output only; state
+and exit code are on `GET /jobs/{id}` and the `job` topic. Streams end on
+logout.
+
+`GET /nodes/{id}/screenshot` answers 502 when the node returned something that
+is not a PNG.
+
+## Deployments (details)
+
+- `POST /deploy/targets` ignores an `id` in the body (it always creates).
+  `name`, `host`, `key_id` are required, `kind` is `test` or `production`.
+- `PUT /deploy/targets/{id}` replaces the target with the body (send the whole
+  object, including `host_key`; an empty `host_key` un-pins it). 404 if `{id}`
+  is not a target ID. Needs a confirmed session.
+- `POST /deploy/keys/import`: the private key is passed to the key store and
+  appears in no response or log.
+- `GET /backups` needs both `project` and `target`.
+- `POST /deployments/rollback`, `POST /backups` and `POST /backups/restore`
+  act as the user (no session).
+
+## Live updates (details)
+
+- Topics: `session.event`, `session.state`, `session.delta`, `question`,
+  `idea`, `node`, `node.removed`, `job`, `account`, `account.removed`,
+  `pull_request`, `project`, `preview`, `preview.removed`, `deployment`,
+  `target`. A stream without `?topics=` delivers exactly these.
+- `session.delta` is coalesced per client: the pieces of one session that
+  arrive within about 50 ms are joined into one event (`Event` with kind
+  `delta`, `seq` 0, data `{"text", "thinking": bool}`; a change between
+  thinking and answer text starts a new event). Appending the `text` of
+  successive events of a session gives the message so far.
+- Deltas are best effort. A client that reads too slowly loses pieces (more
+  than 256 KiB pending for it, or a full queue), without notice. All deltas of
+  a session that were published before one of its `session.event`s are
+  delivered before that event, so on the `assistant` event the UI can replace
+  what it accumulated and start empty.
+- A UI that does not show streaming text should pass `?topics=` without
+  `session.delta`.
+
+## Previews in detail
+
+Configuration: `preview_domain` is a DNS name with a wildcard record
+(`*.preview.example.org`), optionally with `:port` for setups without a
+reverse proxy. It must not be the host of `public_url`, nor a parent or child
+of it; galactusd refuses to start otherwise. Prefer a domain that is its own
+site (another registrable domain, or one on the public suffix list): see
+`docs/spikes/preview-security.md`.
+
+`Preview.url` is `<scheme of public_url>://<id>.<preview_domain>`. The app is
+served at `/` with its paths and query untouched. Upstream it sees
+`Host: localhost:<port>`, `Origin`/`Referer` rewritten to that, and
+`X-Forwarded-Host`/`X-Forwarded-Proto` with its public name.
+
+**IDs are stable.** `POST /previews` returns the existing preview for the same
+node, job and port. Beyond that, when the request names a session (directly
+or through its job) and an earlier preview of that session on that port is
+gone (its job ended), the new preview gets the earlier one's ID and thus its
+host name. A dev server that is restarted keeps its address, and no new TLS
+certificate is needed. The name stays reserved for the session and port for
+100 days after its last use. Two live previews never share an ID.
+
+Previews are removed when their job ends or their node is removed
+(`preview.removed`), and by `DELETE /previews/{id}`.
+
+### Opening a preview
+
+The UI links to `GET /api/v1/previews/{id}/open` with `target="_blank"
+rel="noopener"`. It must be a link the user follows (a top-level navigation):
+`fetch()`, frames and images are answered 403.
+
+1. `open`, logged in and reached from the UI itself (or typed): `302` to
+   `<preview url>/__galactus/auth?t=<token>`. The token is random, valid for
+   60 seconds and once, for this preview only, and dies with the login
+   session that requested it.
+2. The preview host exchanges the token for the cookie
+   `__Host-galactus_preview` (host-only, `HttpOnly`, `Secure`,
+   `SameSite=Lax`, 12 hours; `galactus_preview` without `Secure` on plain
+   http) and answers `303` to `/`. A token that does not fit gets a 403 page
+   with a link back to `open`.
+3. Requests to the preview host with that cookie are proxied. Without it, a
+   page navigation is answered `302` to the UI's `open` URL and anything else
+   `401`.
+
+Other answers of `open`, all HTML pages because a tab is looking at them:
+
+- `401` when not logged in, with links "Continue to the preview" (the same
+  address) and "Log in to Galactus" (`/`). This is also what the redirect
+  from a preview host in step 3 shows when the preview domain is another site
+  than the UI, because the login cookie is `SameSite=Strict`; the user
+  follows the link and is through.
+- `200` with a link "Open the preview" when the browser reports that the
+  navigation was started by another site or a sibling host
+  (`Sec-Fetch-Site: same-site` or `cross-site`). No page other than the UI
+  can send a tab into a preview without a click.
+- `404` when the preview does not exist (any more).
+
+What the preview host enforces besides the cookie:
+
+- The cookie opens one preview. It is tied to the login session: logout,
+  session expiry and deleting a passkey end it, including open WebSockets.
+  A restart of galactusd ends all preview logins (the browser is sent through
+  `open` again).
+- The UI's cookies are never accepted there and never forwarded; neither is
+  the preview cookie. `/__galactus/...` never reaches the app.
+- `Set-Cookie` from the app loses its `Domain` attribute (the cookie becomes
+  host-only), and cookies named like Galactus's are dropped.
+- **Only the app's own pages may call it.** Requests from other origins
+  (another preview, the UI, any site) are refused with 403 unless they are a
+  top-level navigation. A frontend preview cannot `fetch()` a backend preview
+  on another port; let the dev server proxy its API instead. Previews cannot
+  be framed by other origins.
+- Request bodies up to 256 MiB; responses are streamed; WebSockets work.
+
+### Certificates: `GET /internal/tls-check?domain=<host>`
+
+Not under `/api/v1` and not for the UI: the reverse proxy on the same machine
+asks it before obtaining a certificate on demand (Caddy `on_demand_tls { ask
+http://127.0.0.1:8420/internal/tls-check }`).
+
+- `200` (`{}`): `domain` is the host of an existing preview and the budget
+  allows it. Anything else means no certificate: `404` for every other name,
+  `429` with `Retry-After` when the budget is used up.
+- No login. It is answered only when the TCP peer is loopback, the request's
+  `Host` is a loopback name or address (`127.0.0.1`, `[::1]`, `localhost`),
+  and none of `X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Proto`,
+  `Forwarded`, `X-Real-IP`, `Via` is present. Everything else under
+  `/internal/` is 404. The reverse proxy must additionally not expose
+  `/internal/*` on the public site.
+- Budget, because certificate authorities ration issuance (Let's Encrypt: 50
+  per registered domain and week): a host that was approved stays approved
+  for 24 hours at no cost; a new host takes one token from a bucket of 6 that
+  refills one token every 4.5 hours, so at most 43 new hosts are approved in
+  any week. The state is stored and survives restarts. Asking about names
+  that are not previews costs nothing.
+
+### What cmd/galactusd and the reverse proxy must do
+
+- Route by `Host` on the one HTTP listener: hosts under `preview_domain` go to
+  the preview handler, everything else to the UI/API handler
+  (`preview.Service.Route`). As a second line the UI/API handler answers
+  `421` to any request whose `Host` is under `preview_domain`.
+- The reverse proxy passes `Host` through unchanged for both sites, sets
+  `X-Forwarded-For` (and `trust_proxy` is set), and does not buffer or
+  compress `text/event-stream` and the log streams.
+
+# Revision 4
+
+Two project settings: AI traces and audience. Everything above still holds
+unless changed here.
+
+## Types
+
+`Project` gains two fields; both are always set in responses:
+
+- `ai_traces`: `"hidden"` (default) or `"visible"`.
+- `audience`: the ID of an audience profile; `"balanced"` is the default.
+
+`CreateProject` accepts the same two fields; leaving one out or sending `""`
+means the default. `AudienceProfile` is `{"id", "name", "description"}`;
+`description` is one or two plain sentences for a picker.
+
+`UpdateProject` is any subset of `{"name", "default_agent", "account_id",
+"ai_traces", "audience"}`. A field that is absent is left alone.
+`"account_id": ""` removes the pin, `"audience": ""` means `"balanced"`,
+`"ai_traces": ""` means `"hidden"`. The slug, the repository and the default
+branch cannot be changed.
+
+## Routes
+
+| Method | Path | Body -> Response |
+|---|---|---|
+| PATCH | `/projects/{id}` | `UpdateProject` -> `Project` |
+| GET | `/projects/{id}/audience` | -> `{"profile": AudienceProfile, "instructions": "markdown"}` |
+| GET | `/audiences/{id}` | -> the same shape for any profile, for a preview before it is selected |
+| GET | `/meta` | additionally `"audiences": [AudienceProfile]` and `"ai_traces": ["hidden", "visible"]` |
+| POST | `/ideas/{id}/start` | **Changed**: besides `project_id` accepts the optional `agent`, `account_id`, `model`, `effort`, `title` of `StartSession` |
+
+- `PATCH /projects/{id}` answers 400 with a message for the user when
+  `ai_traces` is not one of the two values, `audience` is not the ID of a
+  profile in `/meta`, `default_agent` is not a known provider, `account_id`
+  names no account or one of another provider than the project's default
+  agent, or `name` is empty. Nothing is changed when any field is refused.
+  404 for an unknown project. A `project` event is published on the live
+  stream, as for every project change.
+- `POST /projects` validates `ai_traces` and `audience` the same way.
+- `audiences` in `/meta` is in display order: the built-in profiles below
+  first, then the owner's own. The list is read when asked for, so a profile
+  the owner adds appears without a restart. On a server where the settings
+  are not wired it is `[]`, and the three routes above answer 501.
+- `instructions` is the markdown document that agents of the project are
+  given for the profile, to show as a read-only preview ("what does this
+  profile do"). At most about 40 lines; render it as markdown or
+  preformatted text.
+- A project whose stored profile no longer exists (the owner removed a custom
+  one) keeps its `audience` value, and its sessions work as with `balanced`;
+  `GET /projects/{id}/audience` then returns the `balanced` profile.
+
+## AI traces
+
+Whether the repository and GitHub may show that agents did the work.
+
+- `hidden` (default): commits made in sessions carry no agent attribution (no
+  `Co-Authored-By` trailer naming an agent, no "Generated with ..." line),
+  neither do pull request titles and bodies; session branches are named
+  `work/<short id>`; agent tool folders and files (`.claude/`, `.codex/`,
+  `.gemini/`, `.agents/`, `.cursor/`, `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`,
+  `.mcp.json` and similar) that are not already tracked by the project stay
+  out of git. What the project already tracks is left as it is. This is
+  enforced: `POST /sessions/{id}/pr` (and the agent's own push) answers 400
+  with a message naming the commit and what was found in it when a commit
+  being pushed carries attribution or adds such a path. Nothing is stripped
+  silently; the session's agent has to amend. The UI should show that
+  message as it is.
+- `visible`: commits carry a `Co-Authored-By` trailer for the agent that made
+  them, pull request bodies end with one line naming the agent and Galactus,
+  session branches are named `galactus/<short id>`, and agent folders and
+  files may be committed.
+- The memory files under `docs/` are project documentation in both modes.
+- Changing the setting applies to new sessions and to commits made from then
+  on. A session that is already running keeps its branch name; the check at
+  push time uses the setting in force at that moment. **History is never
+  rewritten**: turning a project to `hidden` does not remove attribution from
+  existing commits or untrack files, and existing pull requests keep their
+  text. Suggested UI wording for the switch: "Show that AI worked on this
+  project (commit co-authors, pull request notes, agent folders in git)".
+
+## Audience profiles
+
+Who the code is written for. A profile changes how agents write and maintain
+the project: testing depth, comments, structure, documentation, commit style
+and what "done" means. It works with every agent.
+
+Built-in IDs, in display order (the names and descriptions come from
+`/meta`; do not hard-code them):
+
+| ID | Name | In one line |
+|---|---|---|
+| `balanced` | Balanced | The default: sensible tests and comments, no special emphasis. Today's behaviour. |
+| `agents` | For AI agents | Agents will maintain it: tests are the specification, explicit types and invariants, intent comments, small modules, decisions recorded, everything machine-checkable. |
+| `developers` | For developers | People will maintain it: readability and idiom first, few but good comments, conventional layout, clean history and pull requests, nothing clever. |
+| `prototype` | Prototype | Speed: happy path, minimal tests, shortcuts allowed and listed as debt in the status file. |
+| `production` | Production | It runs for real users: failure modes, observability, migrations, backwards compatibility, security checklist, health checks and a deploy declaration. |
+| `library` | Library | Others depend on it: stable public API, semantic versioning, user documentation and examples, changelog, tests across platforms. |
+
+The owner can add profiles (and replace the text of built-in ones) in the
+defaults repository; added ones have IDs matching `[a-z0-9][a-z0-9-]{0,31}`.
+The UI should render whatever `/meta` lists, as a single choice (radio cards
+or a select with the description underneath), and may offer "Preview" from
+`GET /audiences/{id}`.
+
+Changing the audience of an existing project takes effect for new sessions.
+Agents are told to move existing code to the new style gradually, as they
+touch it, and not to rewrite the project unasked.
+
+## Smaller changes
+
+- `POST /sessions/{id}/pr` records the pull request (and its `pull_request`
+  event) for the session in the path. Before, after a handoff it named the
+  closed predecessor whose working tree the session continues.
+- `POST /projects` with a `github_repo` that does not exist, or that the
+  configured token cannot read, answers 400 with a message saying so (was
+  500 with git's output).
+- `POST /nodes/enrol-token`: `command` is
+  `galactus-node enrol --url <node_url> --token <token>`.
+- The UI is served with `Permissions-Policy: microphone=(self)`, so the
+  dictation button may ask for the microphone. Everything else stays off.
+- A request that reaches galactusd over a unix socket counts as coming from
+  this machine, like one from `127.0.0.1`: for rate limiting, and for
+  `GET /internal/tls-check`, whose other conditions (loopback `Host`, no
+  forwarding headers) are unchanged.
+- New IDs (`id` of projects, sessions, ...) use the characters `0-9a-v` and
+  sort by creation time as strings. Treat IDs as opaque; older ones keep
+  their form.
+
+# Revision 5
+
+Integrations the owner sets in the console instead of in files on the
+server: the GitHub token, the owner of new repositories and the commit
+identity. Everything above still holds unless changed here.
+
+A value set through these routes is stored under `<data_dir>/settings/`
+(the token in its own file with mode 0600) and wins over the configuration
+file (`github_token_file`, `github_owner`, `git_name`, `git_email`). While a
+value is not set here the configuration file's value applies, so an
+installation set up with files works unchanged. Changes take effect with the
+next operation, without a restart.
+
+## Types
+
+`Integrations` is
+
+```
+{"github": {"token_set": bool, "token_source": "console"|"config"|"none",
+            "login": "...", "owner": "...",
+            "checked_at": RFC3339|null, "error": "..."|null},
+ "git": {"name": "...", "email": "..."}}
+```
+
+- `token_source` says where the token in force comes from; `token_set` is
+  `token_source != "none"`. **The token, or any part of it, is never
+  returned** by any route, and it appears in no log line, error message or
+  event.
+- `login` is the GitHub account the token in force authenticates as, `""`
+  when there is no token or GitHub did not accept it. `checked_at` is when
+  GitHub was last asked (`null`: no token, so never), and `error` is why the
+  last check failed (`null`: it did not). The answer is remembered for ten
+  minutes (one minute after a failure), so a `GET` may take as long as a
+  request to GitHub, at most ten seconds.
+- `owner` is the user or organisation new repositories are created under,
+  `""` when none is set anywhere. `owner`, `name` and `email` are the values
+  in force, whichever place they come from.
+
+## Routes
+
+| Method | Path | Body -> Response |
+|---|---|---|
+| GET | `/settings/integrations` | -> `Integrations` |
+| PUT | `/settings/integrations/github` | `{"token": "...", "owner": "..."}` -> `Integrations`. **Needs a fresh passkey confirmation** |
+| PUT | `/settings/integrations/git` | `{"name": "...", "email": "..."}` -> `Integrations` |
+| GET | `/meta` | additionally `"github_configured": bool`: whether a token is in force |
+
+- `PUT /settings/integrations/github`: both fields are optional, at least
+  one must be there, and a field that is absent is left alone.
+  - A non-empty `token` is first checked against GitHub (`GET /user` with
+    it, ten seconds at most). When GitHub does not accept it the answer is
+    400 with GitHub's message and nothing is stored, the owner included;
+    when GitHub cannot be reached it is 502, likewise with nothing stored.
+    Otherwise the token is stored, `login` is the account it belongs to, and
+    when no owner is set anywhere (neither here, nor in this request, nor in
+    the configuration file) `owner` becomes that login.
+  - `"token": ""` removes the token set in the console. The configuration
+    file's token, if there is one, is in force again (`token_source`
+    `"config"`).
+  - `owner` must be a GitHub user or organisation name (400 otherwise);
+    `""` removes the one set here.
+  - 403 with `"reauth_required": true` before the body is looked at, as for
+    the routes under "Re-authentication". The route is rate-limited (429
+    with `Retry-After`): a burst of 6 per client address, then one every 30
+    seconds.
+- `PUT /settings/integrations/git` sets the identity of commits made in
+  sessions and by Galactus itself. 400 with a message for the user when
+  `name` is empty or longer than 100 characters, `email` is not of the form
+  `local@domain`, or either contains a line break, another control
+  character, `<` or `>`. It applies to processes started and working trees
+  created from then on; commits that exist are not rewritten. A project
+  with hidden AI traces should use the owner's own name and address here,
+  since this is what GitHub shows as the author.
+- On a server where the settings are not wired the three routes answer 501
+  and `github_configured` tells whether the configuration names a token
+  file.
+- No event is published for these changes; a client that shows them reads
+  `GET /settings/integrations` again after its own `PUT`.
+
+## What the token needs
+
+A fine-grained personal access token with access to the repositories
+Galactus should work on, and the repository permissions **Contents: read and
+write**, **Pull requests: read and write** and **Metadata: read**.
+**Administration: read and write** only if Galactus should create new
+repositories. The UI should say exactly this next to the field.

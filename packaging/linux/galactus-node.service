@@ -1,0 +1,82 @@
+# galactus-node.service: the Galactus node helper as a systemd USER service.
+#
+# Install by hand (packaging/linux/install.sh does the same):
+#   mkdir -p ~/.config/systemd/user
+#   cp galactus-node.service ~/.config/systemd/user/
+#   # if the binary is not /usr/local/bin/galactus-node, fix ExecStart= below
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now galactus-node
+#
+# Why a user service and not a system service with User=: rootless podman
+# only gets working cpu and memory limits inside the user's own systemd
+# manager (user@UID.service), whose cgroup is delegated to the user. A
+# system service with User= is not. So the helper runs in the user manager,
+# and two root-owned settings make that work at boot and with hard limits:
+#   - linger (`sudo loginctl enable-linger $USER`): the user manager, and
+#     with it this service, starts at boot and survives logout;
+#   - controller delegation, a drop-in for user@.service with
+#     `Delegate=cpu cpuset io memory pids`: without cpu and memory there,
+#     the kernel cannot enforce the core and memory limits set live in the
+#     control panel, and the helper falls back to best-effort limits.
+# This mirrors nix/node-module.nix, which does both on NixOS.
+
+[Unit]
+Description=Galactus node helper
+Documentation=https://github.com/megakuul/galactus/blob/main/docs/node-install.md
+# Before enrolment the helper exits at once; Restart= below retries it
+# forever, so it must never hit the start rate limit and give up.
+StartLimitIntervalSec=0
+
+[Service]
+# Edit this line if the binary lives elsewhere (~/.local/bin: use
+# %h/.local/bin/galactus-node). %h is the user's home directory.
+ExecStart=/usr/local/bin/galactus-node run
+
+# The user manager's default PATH has no per-user or Nix directories. The
+# helper starts podman, runs `nix develop` for projects with a flake, and
+# reads hardware information with lspci, vulkaninfo and friends from PATH.
+# newuidmap/newgidmap (rootless podman) are in /usr/bin on every
+# distribution covered here.
+Environment=PATH=%h/.local/bin:%h/.nix-profile/bin:/nix/var/nix/profiles/default/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+# Without a certificate (not enrolled yet) the helper exits; retry slowly
+# so that enrolling later is enough, without touching the service.
+Restart=always
+RestartSec=15
+
+# The helper owns its cgroup subtree. When it runs jobs without containers
+# (--mode native, or podman missing) it puts each job in a child cgroup with
+# kernel-enforced limits; that needs Delegate=yes here as well as the
+# controllers delegated to the user manager (see the header).
+Delegate=yes
+
+# On stop, SIGTERM only the helper: it stops its jobs itself (up to 20 s),
+# reports their exits to the control plane and then exits. Everything left
+# after TimeoutStopSec is killed.
+KillMode=mixed
+TimeoutStopSec=60
+
+# Hardening is deliberately minimal, as in nix/node-module.nix. On Linux the
+# isolation of jobs comes from rootless containers, and these common options
+# would break the helper:
+#   NoNewPrivileges=     newuidmap/newgidmap are setuid (or have file
+#                        capabilities); rootless podman cannot map ids.
+#   PrivateUsers=, ProtectSystem=, ProtectHome=, PrivateTmp=, ReadOnlyPaths=
+#                        in a user manager these imply a private user
+#                        namespace (systemd.exec(5)), inside which podman
+#                        cannot create its own; PrivateTmp also hides the
+#                        X11 socket directory /tmp/.X11-unix from GUI jobs.
+#   PrivateDevices=, DevicePolicy=
+#                        hide /dev/dri (GPU render nodes), /dev/nvidia*,
+#                        /dev/fuse (fuse-overlayfs) and /dev/net/tun (pasta,
+#                        slirp4netns).
+#   RestrictNamespaces=, SystemCallFilter=, MemoryDenyWriteExecute=
+#                        containers need namespaces; jobs run arbitrary
+#                        toolchains, including JIT compilers.
+#   ProtectControlGroups=
+#                        the helper writes its delegated cgroup subtree.
+# What remains is the user's own uid: the helper can do what the user can,
+# and jobs can do less (only their workspace is writable).
+
+[Install]
+WantedBy=default.target

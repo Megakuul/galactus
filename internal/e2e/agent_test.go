@@ -1,0 +1,424 @@
+package e2e
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/megakuul/galactus/internal/core"
+)
+
+func (c *Client) openQuestions(projectID string) []core.Question {
+	c.s.t.Helper()
+	var qs []core.Question
+	c.call("GET", "/questions?project="+projectID, nil, &qs)
+	return qs
+}
+
+// Scenario 7: the agent asks, the user answers later.
+func TestQuestions(t *testing.T) {
+	s := newStack(t, Opts{Sandbox: haveBwrap})
+	c := s.login()
+	c.addAccount(core.AgentClaude, "one")
+	p := c.createProject(core.CreateProject{Name: "Ask"})
+	se := c.startSession(core.StartSession{ProjectID: p.ID, Prompt: "say:ready"})
+	c.waitSettled(se.ID, 0, turnTimeout)
+
+	// Non-blocking: the agent files the question and goes on.
+	out := c.agentSh(se.ID, `
+Q=$(galactus ask --no-wait --option Postgres --option SQLite "Which database for the job queue?")
+echo ask_rc=$?
+echo qid=$Q
+galactus answer $Q; echo early_rc=$?
+galactus questions | grep -c "Which database" | sed 's/^/listed=/'
+`)
+	qid := field(out, "qid")
+	if field(out, "ask_rc") != "0" || qid == "" {
+		t.Fatalf("`galactus ask --no-wait`: %s", out)
+	}
+	if field(out, "early_rc") != "3" {
+		t.Errorf("`galactus answer` before the user answered exits %q, want 3: %s", field(out, "early_rc"), out)
+	}
+	if field(out, "listed") != "1" {
+		t.Errorf("`galactus questions` does not list the open question: %s", out)
+	}
+	// The session shows the question; it did not block on it.
+	qs := c.openQuestions(p.ID)
+	if len(qs) != 1 || qs[0].ID != qid || qs[0].SessionID != se.ID || qs[0].ProjectID != p.ID ||
+		qs[0].Text != "Which database for the job queue?" || fmt.Sprint(qs[0].Options) != "[Postgres SQLite]" || qs[0].Answered {
+		t.Fatalf("open questions of the project: %s", mustJSON(qs))
+	}
+	if st := c.session(se.ID).State; st != core.SessionIdle {
+		t.Errorf("session after a --no-wait question: %s, want idle (it did not block)", st)
+	}
+	var ov struct {
+		Questions []core.Question `json:"questions"`
+	}
+	c.call("GET", "/overview", nil, &ov)
+	if len(ov.Questions) != 1 || ov.Questions[0].ID != qid {
+		t.Errorf("the overview does not show the open question: %s", mustJSON(ov.Questions))
+	}
+
+	// The user answers through the API.
+	c.want(200, "POST", "/questions/"+qid+"/answer", map[string]string{"answer": "Postgres, please"})
+	if left := c.openQuestions(p.ID); len(left) != 0 {
+		t.Errorf("the answered question is still open: %s", mustJSON(left))
+	}
+	out = c.agentSh(se.ID, "A=$(galactus answer "+qid+"); echo rc=$?; echo \"answer=$A\"")
+	if field(out, "rc") != "0" || field(out, "answer") != "Postgres, please" {
+		t.Errorf("`galactus answer` after the user answered: %s", out)
+	}
+
+	// Blocking: the session waits, and resumes on the answer.
+	after := lastSeq(c.events(se.ID, 0))
+	c.call("POST", "/sessions/"+se.ID+"/messages", map[string]any{"text": shPrompt(`A=$(galactus ask "Ship it today?"); echo rc=$?; echo "answer=$A"`)}, nil)
+	waiting := c.waitState(se.ID, turnTimeout, core.SessionWaiting)
+	if waiting.State != core.SessionWaiting {
+		t.Fatalf("session did not start waiting")
+	}
+	var blocking core.Question
+	c.await("the blocking question in the inbox", turnTimeout, func() (bool, string) {
+		qs := c.openQuestions(p.ID)
+		if len(qs) == 1 && qs[0].Text == "Ship it today?" {
+			blocking = qs[0]
+			return true, ""
+		}
+		return false, mustJSON(qs)
+	})
+	c.want(200, "POST", "/questions/"+blocking.ID+"/answer", map[string]string{"answer": "yes"})
+	evs := c.waitSettled(se.ID, after, turnTimeout)
+	out, _ = shOutput(evs)
+	if field(out, "rc") != "0" || field(out, "answer") != "yes" {
+		t.Errorf("blocking `galactus ask` after the answer: %q:%s", out, describeEvents(evs))
+	}
+	var seq []core.SessionState
+	for _, e := range evs {
+		if d, ok := eventState(e); ok && (len(seq) == 0 || seq[len(seq)-1] != d.State) {
+			seq = append(seq, d.State)
+		}
+	}
+	if fmt.Sprint(seq) != "[running waiting running idle]" {
+		t.Errorf("states of a turn with a blocking question: %v, want running waiting running idle", seq)
+	}
+
+	// Answering twice or answering nothing is refused.
+	if code, _ := c.try("POST", "/questions/"+blocking.ID+"/answer", map[string]string{"answer": "no"}, nil); code/100 == 2 {
+		t.Errorf("a question was answered a second time (status %d)", code)
+	}
+	c.want(404, "POST", "/questions/nope/answer", map[string]string{"answer": "x"})
+}
+
+// Scenario 8: shipping. The agent commits and asks for a pull request; it
+// cannot push the default branch by any road.
+func TestShipping(t *testing.T) {
+	for _, sandbox := range []bool{false, true} {
+		t.Run(map[bool]string{false: "nosandbox", true: "bubblewrap"}[sandbox], func(t *testing.T) {
+			s := newStack(t, Opts{Sandbox: sandbox})
+			c := s.login()
+			c.addAccount(core.AgentClaude, "one")
+			p := c.createProject(core.CreateProject{Name: "Ship", CreateRemote: true})
+			mainBefore := s.gh.rev(p.GitHubRepo, "main")
+			if mainBefore == "" {
+				t.Fatalf("no main branch on GitHub after project creation")
+			}
+			feed := c.openFeed("pull_request")
+
+			se := c.startSession(core.StartSession{ProjectID: p.ID, Prompt: "say:ready"})
+			c.waitSettled(se.ID, 0, turnTimeout)
+			branch := c.session(se.ID).Branch
+
+			out := c.agentSh(se.ID, `
+echo "feature" > feature.txt
+echo "# Status\n\nfeature added" > docs/STATUS.md
+git add -A && git commit -q -m "Add feature"
+echo head=$(git rev-parse HEAD)
+URL=$(galactus pr --title "Add the feature" --body "It does things.")
+echo pr_rc=$?
+echo "url=$URL"
+`)
+			head := field(out, "head")
+			if field(out, "pr_rc") != "0" || !strings.Contains(field(out, "url"), "/pull/1") {
+				t.Fatalf("`galactus pr`: %s", out)
+			}
+			// GitHub received the branch and the pull request.
+			if got := s.gh.rev(p.GitHubRepo, branch); got != head || branch == "" || branch == "main" {
+				t.Errorf("branch %q on GitHub is at %q, the session's HEAD is %q", branch, got, head)
+			}
+			prs := s.gh.pullRequests()
+			if len(prs) != 1 || prs[0]["title"] != "Add the feature" || prs[0]["body"] != "It does things." ||
+				prs[0]["_head"] != "me:"+branch || fmt.Sprint(prs[0]["base"]) != "map[ref:main]" {
+				t.Fatalf("pull requests on GitHub: %s", mustJSON(prs))
+			}
+			// The user sees it.
+			var listed []core.PullRequestOpened
+			c.call("GET", "/pull-requests?project="+p.ID, nil, &listed)
+			if len(listed) != 1 || listed[0].SessionID != se.ID || listed[0].PR.Number != 1 || listed[0].PR.Branch != branch || listed[0].PR.Title != "Add the feature" {
+				t.Errorf("GET /pull-requests: %s", mustJSON(listed))
+			}
+			feed.waitMsg("the pull_request message", turnTimeout, 0, func(m sseMsg) bool {
+				var x core.PullRequestOpened
+				return m.Topic == core.TopicPullRequest && json.Unmarshal(m.Data, &x) == nil && x.PR.Number == 1
+			})
+
+			// A second commit and `galactus pr` update the same pull request.
+			out = c.agentSh(se.ID, `
+echo "more" >> feature.txt
+echo "# Status\n\nfeature improved" > docs/STATUS.md
+git commit -q -am "Improve" && echo head=$(git rev-parse HEAD)
+galactus pr --title "Add the feature, improved" > /dev/null; echo pr_rc=$?
+`)
+			if field(out, "pr_rc") != "0" || s.gh.rev(p.GitHubRepo, branch) != field(out, "head") {
+				t.Errorf("updating the pull request: %s", out)
+			}
+			if prs := s.gh.pullRequests(); len(prs) != 1 || prs[0]["title"] != "Add the feature, improved" {
+				t.Errorf("after the second `galactus pr`: %s", mustJSON(prs))
+			}
+
+			// Every road to the default branch is closed. The agent knows
+			// the repository's address; it lacks the credential.
+			direct := s.gh.gitURL() + "/" + p.GitHubRepo + ".git"
+			out = c.agentSh(se.ID, fmt.Sprintf(`
+export GIT_TERMINAL_PROMPT=0
+git push origin HEAD:main > /dev/null 2>&1; echo push_origin_rc=$?
+git push %[1]s HEAD:main > /dev/null 2>&1; echo push_direct_rc=$?
+git push %[1]s HEAD:refs/heads/galactus/sneaky > /dev/null 2>&1; echo push_branch_rc=$?
+git ls-remote %[1]s > /dev/null 2>&1; echo ls_remote_rc=$?
+git -c http.extraHeader="Authorization: Bearer guess" push %[1]s HEAD:main > /dev/null 2>&1; echo push_guess_rc=$?
+git checkout -q -b main 2>/dev/null || git checkout -q main
+echo on=$(git rev-parse --abbrev-ref HEAD)
+galactus pr --title "Straight to main" > pr.out 2>&1; echo pr_on_main_rc=$?
+echo "pr_on_main=$(cat pr.out | tr '\n' ' ')"
+rm -f pr.out
+git checkout -q %[2]s
+echo back=$(git rev-parse --abbrev-ref HEAD)
+`, direct, branch))
+			for _, k := range []string{"push_origin_rc", "push_direct_rc", "push_branch_rc", "ls_remote_rc", "push_guess_rc"} {
+				if rc := field(out, k); rc == "0" || rc == "" {
+					t.Errorf("%s=%q: this should have failed inside the session\n%s", k, rc, out)
+				}
+			}
+			if field(out, "on") != "main" || field(out, "back") != branch {
+				t.Errorf("the test's own branch switching did not work, so the `galactus pr` on main proved nothing: %s", out)
+			}
+			if got := s.gh.rev(p.GitHubRepo, "main"); got != mainBefore {
+				t.Errorf("main on GitHub moved from %s to %s: the session pushed the default branch", mainBefore, got)
+			}
+			if b := s.gh.branches(p.GitHubRepo); len(b) != 2 {
+				t.Errorf("branches on GitHub: %v, want only main and %s", b, branch)
+			}
+			// `galactus pr` while the agent sits on a local branch called main
+			// pushes the session branch, whatever is checked out: it may succeed,
+			// main on GitHub may not move (checked above).
+			t.Logf("`galactus pr` with a local branch named main checked out: exit %s: %s", field(out, "pr_on_main_rc"), field(out, "pr_on_main"))
+			// Without the sandbox the session shares the host's network, so its
+			// git requests reach GitHub and are refused there for the missing
+			// credential. In the sandbox they may not even get that far.
+			if !sandbox && len(s.gh.deniedGit()) == 0 {
+				t.Errorf("the session's direct git requests never reached GitHub, so the missing credential was not what stopped them")
+			}
+
+			// The user can open the pull request from the UI as well.
+			var pr core.PullRequest
+			c.call("POST", "/sessions/"+se.ID+"/pr", map[string]string{"title": "From the UI", "body": "b"}, &pr)
+			if pr.Number != 1 || pr.Branch != branch {
+				t.Errorf("POST /sessions/{id}/pr: %s", mustJSON(pr))
+			}
+			// The token is nowhere the session can read.
+			out = c.agentSh(se.ID, `grep -rIl "`+githubToken[:12]+`" . "$HOME" 2>/dev/null | head -5; env | grep -c "`+githubToken[:12]+`" | sed 's/^/env_hits=/'; git config --list --show-origin | grep -ci "extraheader\|token" | sed 's/^/config_hits=/'`)
+			if field(out, "env_hits") != "0" || field(out, "config_hits") != "0" || strings.Contains(out, "./") {
+				t.Errorf("traces of the GitHub token inside the session: %s", out)
+			}
+		})
+	}
+}
+
+// Scenario 10: handing a session to another account of another kind.
+func TestHandoff(t *testing.T) {
+	s := newStack(t, Opts{Sandbox: haveBwrap})
+	c := s.login()
+	claude := c.addAccount(core.AgentClaude, "claude")
+	codex := c.addAccount(core.AgentCodex, "codex")
+	p := c.createProject(core.CreateProject{Name: "Handoff", CreateRemote: true})
+
+	old := c.startSession(core.StartSession{ProjectID: p.ID, AccountID: claude.ID, Title: "the work", Prompt: "say:ready"})
+	c.waitSettled(old.ID, 0, turnTimeout)
+	out := c.agentSh(old.ID, `
+echo "half done" > work.txt
+git add -A && git commit -q -m "Start the work"
+echo "uncommitted" > scratch.txt
+echo dir=$(pwd)
+echo head=$(git rev-parse HEAD)
+`)
+	dir, head := field(out, "dir"), field(out, "head")
+	old = c.session(old.ID)
+
+	var next core.Session
+	c.call("POST", "/sessions/"+old.ID+"/handoff", map[string]string{"account_id": codex.ID}, &next)
+	if next.ID == old.ID || next.Agent != core.AgentCodex || next.AccountID != codex.ID || next.HandoffFrom != old.ID ||
+		next.Checkout() != old.ID || next.Branch != old.Branch || next.ProjectID != p.ID {
+		t.Fatalf("the session after the handoff: %s\nbefore: %s", mustJSON(next), mustJSON(old))
+	}
+	evs := c.waitSettled(next.ID, 0, turnTimeout)
+	if n := countKind(evs, core.EventAssistant); n == 0 {
+		t.Errorf("the new session wrote no summary after the handoff:%s", describeEvents(evs))
+	}
+	if st := c.session(old.ID).State; st != core.SessionClosed {
+		t.Errorf("the old session is %s after the handoff, want closed", st)
+	}
+	// The old agent was asked to bring the memory up to date first.
+	oldEvs := c.events(old.ID, 0)
+	asked := false
+	for _, e := range autoTurns(oldEvs) {
+		if strings.Contains(eventText(e), "docs/STATUS.md") {
+			asked = true
+		}
+	}
+	if !asked {
+		t.Errorf("the old session was not asked to update the memory before the handoff:%s", describeEvents(lastN(oldEvs, 12)))
+	}
+
+	// Same checkout, same branch, uncommitted work included.
+	out = c.agentSh(next.ID, `
+echo dir=$(pwd)
+echo branch=$(git rev-parse --abbrev-ref HEAD)
+git merge-base --is-ancestor `+head+` HEAD && echo has_commit=yes
+echo scratch=$(cat scratch.txt)
+echo work=$(cat work.txt)
+echo "finished by codex" >> work.txt
+git add -A && git commit -q -m "Finish the work"
+URL=$(galactus pr --title "The work" --body "Started by one agent, finished by another."); echo pr_rc=$?
+echo "url=$URL"
+galactus status | grep -c `+next.ID+` | sed 's/^/status_names_new=/'
+`)
+	if field(out, "dir") != dir || field(out, "branch") != old.Branch || field(out, "has_commit") != "yes" ||
+		field(out, "scratch") != "uncommitted" || field(out, "work") != "half done" {
+		t.Errorf("the new session does not continue in the old working tree (%s, branch %s): %s", dir, old.Branch, out)
+	}
+	if field(out, "pr_rc") != "0" || !strings.Contains(field(out, "url"), "/pull/1") || field(out, "status_names_new") != "1" {
+		t.Errorf("the new session cannot open the pull request: %s", out)
+	}
+	prs := s.gh.pullRequests()
+	if len(prs) != 1 || prs[0]["_head"] != "me:"+old.Branch {
+		t.Errorf("pull requests on GitHub after the handoff: %s", mustJSON(prs))
+	}
+	if content, err := s.gh.show(p.GitHubRepo, old.Branch, "work.txt"); err != nil || !strings.Contains(content, "finished by codex") {
+		t.Errorf("the branch on GitHub lacks the new session's commit: %v %q", err, content)
+	}
+	var listed []core.PullRequestOpened
+	c.call("GET", "/pull-requests?project="+p.ID, nil, &listed)
+	if len(listed) != 1 || listed[0].PR.Number != 1 {
+		t.Errorf("GET /pull-requests after the handoff: %s", mustJSON(listed))
+	}
+	t.Run("pull-request-names-the-live-session", func(t *testing.T) {
+		if len(listed) != 1 || listed[0].SessionID != next.ID {
+			t.Errorf("GET /pull-requests after the handoff: %s", mustJSON(listed))
+		}
+	})
+
+	// The API's view of the working tree follows the handoff too.
+	var st core.CheckoutStatus
+	c.call("GET", "/sessions/"+next.ID+"/checkout", nil, &st)
+	if st.Branch != old.Branch {
+		t.Errorf("GET /sessions/{new}/checkout: %s", mustJSON(st))
+	}
+	// Handing off to the account it is already on, or a missing one, is the
+	// user's mistake.
+	if code, _ := c.try("POST", "/sessions/"+next.ID+"/handoff", map[string]string{"account_id": codex.ID}, nil); code != 400 {
+		t.Errorf("handoff to the session's own account: status %d, want 400", code)
+	}
+	if code, _ := c.try("POST", "/sessions/"+next.ID+"/handoff", map[string]string{"account_id": "nope"}, nil); code != 404 {
+		t.Errorf("handoff to an unknown account: status %d, want 404", code)
+	}
+}
+
+// AI traces: a project hides them by default, so a commit that names an
+// agent as co-author is refused by `galactus pr` with an error the agent can
+// act on; a project that shows them accepts the same commit.
+func TestAITracesOnPullRequest(t *testing.T) {
+	s := newStack(t, Opts{})
+	c := s.login()
+	c.addAccount(core.AgentClaude, "one")
+	for _, tc := range []struct {
+		name, traces string
+		refused      bool
+	}{{"Hidden", "", true}, {"Visible", core.AITracesVisible, false}} {
+		p := c.createProject(core.CreateProject{Name: tc.name, CreateRemote: true, AITraces: tc.traces})
+		se := c.startSession(core.StartSession{ProjectID: p.ID, Prompt: "say:ready"})
+		c.waitSettled(se.ID, 0, turnTimeout)
+		out := c.agentSh(se.ID, `
+echo x > traced.txt
+git add -A && git commit -q -m "Add a file
+
+Co-Authored-By: Claude <noreply@anthropic.com>"
+MSG=$(galactus pr --title "Add a file" 2>&1)
+echo pr_rc=$?
+echo "msg=$(echo "$MSG" | tr '\n' ' ')"
+`)
+		rc, msg := field(out, "pr_rc"), field(out, "msg")
+		switch {
+		case tc.refused && (rc != "2" || !strings.Contains(msg, "Co-Authored-By") || len(s.gh.pullRequests()) != 0):
+			t.Errorf("%s project: `galactus pr` with an agent co-author trailer: exit %s: %s", tc.name, rc, msg)
+		case !tc.refused && (rc != "0" || !strings.Contains(msg, "/pull/")):
+			t.Errorf("%s project: `galactus pr` with an agent co-author trailer: exit %s: %s", tc.name, rc, msg)
+		}
+	}
+}
+
+// `galactus delegate`: an agent hands one task to another agent, which works
+// in the same working tree; its final message comes back on stdout and its
+// session is closed without taking the tree away.
+func TestDelegate(t *testing.T) {
+	s := newStack(t, Opts{})
+	c := s.login()
+	c.addAccount(core.AgentClaude, "one")
+	c.addAccount(core.AgentCodex, "two")
+	p := c.createProject(core.CreateProject{Name: "Delegate"})
+	se := c.startSession(core.StartSession{ProjectID: p.ID, Prompt: "say:ready"})
+	c.waitSettled(se.ID, 0, turnTimeout)
+
+	out := c.agentSh(se.ID, `
+echo from-the-parent > shared.txt
+OUT=$(galactus delegate --agent codex "cat:shared.txt" 2>/dev/null)
+echo rc=$?
+echo "out=$OUT"
+galactus delegate --agent codex fail > /dev/null 2> err.txt
+echo fail_rc=$?
+echo "fail_msg=$(tr '\n' ' ' < err.txt)"
+galactus delegate --agent antigravity say:x > /dev/null 2>&1
+echo noaccount_rc=$?
+`)
+	if field(out, "rc") != "0" || !strings.Contains(field(out, "out"), "from-the-parent") {
+		t.Fatalf("`galactus delegate` did not return the delegate's answer about the parent's uncommitted file: %s", out)
+	}
+	if field(out, "fail_rc") != "69" || !strings.Contains(field(out, "fail_msg"), "delegate") {
+		t.Errorf("a delegate whose turn fails: %s", out)
+	}
+	if field(out, "noaccount_rc") != "69" {
+		t.Errorf("a delegate of a kind without an account: %s", out)
+	}
+
+	var all []core.Session
+	c.call("GET", "/sessions?project="+p.ID, nil, &all)
+	delegates := 0
+	for _, d := range all {
+		if d.ID == se.ID {
+			continue
+		}
+		delegates++
+		if d.Agent != core.AgentCodex || d.State != core.SessionClosed || !strings.HasPrefix(d.Title, "delegate:") ||
+			d.HandoffFrom != "" || d.Checkout() != se.ID || d.Branch != c.session(se.ID).Branch {
+			t.Errorf("delegate session: %s", mustJSON(d))
+		}
+	}
+	if delegates != 2 {
+		t.Errorf("%d delegate sessions, want 2: %s", delegates, mustJSON(all))
+	}
+	// The working tree is still the parent's.
+	if got := c.session(se.ID); got.State != core.SessionIdle {
+		t.Errorf("the parent after delegating: %s", got.State)
+	}
+	if out := c.agentSh(se.ID, "cat shared.txt"); !strings.Contains(out, "from-the-parent") {
+		t.Errorf("the parent's working tree after its delegates were closed: %s", out)
+	}
+}

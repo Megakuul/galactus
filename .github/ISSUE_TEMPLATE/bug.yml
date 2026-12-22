@@ -1,0 +1,27 @@
+name: Bug
+description: Something does not work as documented
+labels: [bug]
+body:
+  - type: input
+    id: where
+    attributes:
+      label: Package or component
+      placeholder: internal/session, web UI, NixOS module, ...
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what should happen
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: How to reproduce
+      description: Commands (`just ...`), a failing test name, or steps in the UI. Paste logs as text.
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      placeholder: galactusd -version, or git rev-parse --short HEAD

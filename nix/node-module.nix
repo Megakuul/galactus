@@ -1,0 +1,231 @@
+# services.galactus-node: the helper that lends this machine's compute to a
+# Galactus control plane (R7). Linux only; on macOS and other distributions
+# use `nix run github:megakuul/galactus#galactus-node` (docs/deploy.md).
+#
+# The helper runs jobs in rootless podman containers with live cgroup v2
+# limits. Rootless podman only gets working cpu/memory limits when it runs
+# inside the user's systemd manager (user@UID.service), whose cgroup is
+# delegated to the user. A system service with User= is not, so the helper
+# runs as a *user* service of the chosen account, started at boot through
+# lingering.
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
+
+let
+  inherit (lib)
+    mkOption
+    mkEnableOption
+    mkIf
+    mkDefault
+    types
+    ;
+
+  cfg = config.services.galactus-node;
+  dedicated = cfg.user == null;
+  userName = if dedicated then cfg.dedicatedUser.name else cfg.user;
+  homeDir = if dedicated then cfg.dedicatedUser.home else config.users.users.${userName}.home;
+in
+{
+  options.services.galactus-node = {
+    enable = mkEnableOption "the Galactus node helper";
+
+    package = mkOption {
+      type = types.package;
+      description = "The galactus-node package.";
+    };
+
+    user = mkOption {
+      type = types.nullOr types.str;
+      default = null;
+      example = "alice";
+      description = ''
+        Existing account the helper runs as, normally the machine's real user
+        (jobs then see that user's caches and GPU session). null creates and
+        uses a dedicated account instead
+        ({option}`services.galactus-node.dedicatedUser`).
+      '';
+    };
+
+    dedicatedUser = {
+      name = mkOption {
+        type = types.str;
+        default = "galactus-node";
+        description = "Name of the dedicated account used when `user` is null.";
+      };
+      home = mkOption {
+        type = types.str;
+        default = "/var/lib/galactus-node";
+        description = ''
+          Home of the dedicated account. Enrolment state (client certificate,
+          key, pinned CA) and build caches live under it, so it persists.
+        '';
+      };
+    };
+
+    extraArgs = mkOption {
+      type = types.listOf types.str;
+      default = [ ];
+      example = [
+        "--mode"
+        "native"
+      ];
+      description = "Extra arguments for `galactus-node run` (see `galactus-node run -h`).";
+    };
+
+    environment = mkOption {
+      type = types.attrsOf types.str;
+      default = { };
+      description = "Extra environment variables for the helper.";
+    };
+
+    extraPackages = mkOption {
+      type = types.listOf types.package;
+      default = [ ];
+      example = lib.literalExpression "[ pkgs.vulkan-tools pkgs.pciutils ]";
+      description = ''
+        Extra packages on the helper's PATH (for instance tools its
+        capability probe can use).
+      '';
+    };
+
+    windowsVm = {
+      enable = mkEnableOption ''
+        (experimental, optional) the runtime for a Windows VM split off from
+        this node (R7.6, x86_64 only): QEMU/KVM, UEFI firmware with secure
+        boot keys, swtpm and the virtio drivers on the helper's PATH and
+        environment, and /dev/kvm access. The Windows ISO is supplied by the
+        owner. Not covered by the VM tests; expect rough edges'';
+      package = mkOption {
+        type = types.package;
+        default = pkgs.callPackage ./winvm.nix { };
+        defaultText = lib.literalExpression "pkgs.callPackage ./nix/winvm.nix { }";
+        description = "The Windows VM runtime (nix/winvm.nix).";
+      };
+    };
+
+    allowScreenshots = mkOption {
+      type = types.bool;
+      default = false;
+      description = ''
+        Pass `--allow-screenshots` to `galactus-node run`: the control
+        plane, and through it any agent session that targets this node, may
+        capture this machine's real screen. Leave it off on a machine
+        someone works at; turn it on for dedicated test machines (GUI tests,
+        R9.3).
+      '';
+    };
+
+    gpu = mkOption {
+      type = types.bool;
+      default = true;
+      description = ''
+        Add the account to the video and render groups so jobs can use the
+        GPU render nodes (/dev/dri/renderD*) shared with the host (R7.4).
+      '';
+    };
+  };
+
+  config = mkIf cfg.enable {
+    assertions = [
+      {
+        assertion = dedicated || config.users.users ? ${cfg.user};
+        message = "services.galactus-node.user = \"${toString cfg.user}\" is not a user defined in users.users.";
+      }
+    ];
+
+    users.users.${userName} = lib.mkMerge [
+      (mkIf dedicated {
+        isSystemUser = true;
+        group = userName;
+        home = homeDir;
+        createHome = true;
+        # podman's user-mode tooling and `machinectl shell` want a real shell.
+        shell = pkgs.bashInteractive;
+        description = "Galactus node helper";
+      })
+      {
+        # Rootless podman: subordinate uid/gid ranges for the containers'
+        # user namespaces (/etc/subuid, /etc/subgid).
+        autoSubUidGidRange = mkDefault true;
+        # Start the user's systemd manager, and with it the helper, at boot
+        # without anyone logging in, and keep it after logout.
+        linger = true;
+        extraGroups =
+          lib.optionals cfg.gpu [
+            "video"
+            "render"
+          ]
+          ++ lib.optional cfg.windowsVm.enable "kvm";
+      }
+    ];
+    users.groups = mkIf dedicated { ${userName} = { }; };
+
+    virtualisation.podman.enable = true;
+    virtualisation.containers.enable = true;
+
+    # The user manager's cgroup gets only memory and pids by default in some
+    # systemd versions; cpu (cpu.max for core limits), cpuset and io must be
+    # delegated too, or podman --cpus and live updates fail.
+    systemd.services."user@".serviceConfig.Delegate = "cpu cpuset io memory pids";
+
+    # Jobs build each project's toolchain from its flake (R8.1).
+    nix.settings.experimental-features = [
+      "nix-command"
+      "flakes"
+    ];
+
+    systemd.user.services.galactus-node = {
+      description = "Galactus node helper";
+      wantedBy = [ "default.target" ];
+      # This unit is defined for every user; only run it for ours.
+      unitConfig.ConditionUser = userName;
+
+      # /run/wrappers/bin first: rootless podman needs the setuid
+      # newuidmap/newgidmap wrappers.
+      path = [
+        "/run/wrappers"
+        cfg.package
+        config.virtualisation.podman.package
+        config.nix.package
+        pkgs.git
+        pkgs.coreutils
+        pkgs.bash
+        pkgs.util-linux
+        pkgs.pciutils
+      ]
+      # systemd-run/systemctl for the VM units must match the running systemd.
+      ++ lib.optionals cfg.windowsVm.enable (cfg.windowsVm.package.tools ++ [ config.systemd.package ])
+      ++ cfg.extraPackages;
+
+      environment = lib.optionalAttrs cfg.windowsVm.enable cfg.windowsVm.package.env // cfg.environment;
+
+      serviceConfig = {
+        ExecStart = lib.escapeShellArgs (
+          [
+            (lib.getExe cfg.package)
+            "run"
+          ]
+          ++ lib.optional cfg.allowScreenshots "--allow-screenshots"
+          ++ cfg.extraArgs
+        );
+        # Before enrolment (`galactus-node enrol --url ... --token ...`, once,
+        # as this user) the helper has no certificate and exits; retry
+        # slowly instead of hitting the start limit, so enrolling later is
+        # enough without touching the service.
+        Restart = "always";
+        RestartSec = 15;
+        # The network may not be up when the user manager starts at boot
+        # (user units cannot wait for network-online.target); the helper
+        # reconnects by itself and Restart= covers early exits.
+        KillMode = "mixed";
+      };
+      # Hardening is intentionally minimal: on Linux nodes isolation comes
+      # from rootless containers, and the helper must start podman, run nix,
+      # and read hardware information for the capability report (R7.2).
+    };
+  };
+}

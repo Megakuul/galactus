@@ -1,0 +1,89 @@
+package agent
+
+import (
+	_ "embed"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// MemoryFiles are the project memory files (requirement R3.1), relative to
+// the working tree.
+var MemoryFiles = []string{"docs/STATUS.md", "docs/DECISIONS.md", "docs/IDEA.md", "docs/REQUIREMENTS.md"}
+
+// MemoryReminder is what the agent is told when a turn changed files without
+// bringing the project memory up to date. The CLI's own end-of-turn hook
+// sends it where that exists; otherwise the session manager sends it as one
+// automatic follow-up turn.
+const MemoryReminder = "Before you stop: this turn changed files in the repository, but the project memory was not updated. " +
+	"Update docs/STATUS.md so it describes the current state (what is done, what is in progress, what is next), " +
+	"and docs/DECISIONS.md, docs/REQUIREMENTS.md or docs/IDEA.md if this turn decided or changed anything they cover. " +
+	"These files hold the current state, not a log of the conversation. Then commit your work, including the memory files. " +
+	"If the memory really needs no change, say so in one sentence and stop."
+
+//go:embed hook.sh
+var hookScript string
+
+const hookFile = "hook.sh"
+
+// installHook writes the end-of-turn hook into s.InstallDir. decisions are
+// the hook-protocol words for "do not stop yet" the session's CLI may be
+// answered with.
+func installHook(s Session, decisions ...string) error {
+	if s.InstallDir == "" || s.StateDir == "" {
+		return fmt.Errorf("agent: install needs InstallDir and StateDir")
+	}
+	script := strings.ReplaceAll(hookScript, "@STATE@", shellQuote(s.StateDir))
+	script = strings.ReplaceAll(script, "@MEMORY_PATTERN@", strings.Join(MemoryFiles, " | "))
+	if err := os.WriteFile(filepath.Join(s.InstallDir, hookFile), []byte(script), 0o755); err != nil {
+		return err
+	}
+	for _, d := range decisions {
+		// One line, so the hook can print it with the shell's read builtin.
+		b, err := json.Marshal(map[string]string{"decision": d, "reason": MemoryReminder})
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(s.InstallDir, "stop-"+d+".json"), append(b, '\n'), 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// HookArgv is the command that runs the installed hook script in the given
+// mode ("base" or "check") from the session manager, inside the sandbox.
+func HookArgv(s Session, mode string) []string {
+	return []string{"/bin/sh", filepath.Join(s.InstallDir, hookFile), mode}
+}
+
+// HookRan reports whether the CLI's own end-of-turn hook ran since the last
+// "base". If it did, it has already done the memory check for the turn.
+func HookRan(s Session) bool {
+	_, err := os.Stat(filepath.Join(s.StateDir, "hook-ran"))
+	return err == nil
+}
+
+// stopHookCommand is the shell command line a CLI is configured to run as
+// its end-of-turn hook.
+func stopHookCommand(s Session, decision string) string {
+	return "/bin/sh " + shellQuote(filepath.Join(s.InstallDir, hookFile)) + " stop " + decision
+}
+
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// writeInstructions puts the session's instruction text where the command
+// line points the CLI to, or removes the file when there is none.
+func writeInstructions(path, text string) error {
+	if text == "" {
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		return nil
+	}
+	return os.WriteFile(path, []byte(text), 0o644)
+}

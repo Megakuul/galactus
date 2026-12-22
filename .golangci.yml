@@ -1,0 +1,202 @@
+# golangci-lint v2 configuration. Run with `just lint`.
+#
+# Only linters that find bugs are enabled. Style-only linters (revive,
+# stylecheck naming rules, lll, wsl, gocritic style checks, ...) are left out
+# on purpose: with fifteen people writing in parallel they would bury the
+# real findings under hundreds of opinions.
+version: "2"
+
+run:
+  timeout: 10m
+  tests: true
+  # The tree is often mid-change (docs/CONTRIBUTING.md, "Second wave"):
+  # report what can be analysed instead of stopping at the first package
+  # that does not compile.
+  allow-parallel-runners: true
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
+linters:
+  default: none
+  enable:
+    - govet
+    - staticcheck
+    - errcheck
+    - ineffassign
+    - unused
+    - gosec
+    - bodyclose
+    - contextcheck
+    - nilerr
+    - errorlint
+    - copyloopvar
+    - unconvert
+    - misspell
+
+  settings:
+    govet:
+      enable:
+        # Shadowing `err` in a nested scope is idiomatic Go; non-strict mode
+        # only reports a shadow when the outer variable is used after the
+        # inner one was assigned, which is where the bugs are.
+        - shadow
+      settings:
+        shadow:
+          strict: false
+
+    staticcheck:
+      checks:
+        - all
+        # stylecheck (naming, comment and error-string form) and the
+        # quickfix suggestions (De Morgan, tagged switch) are taste, not bugs.
+        - -ST1*
+        - -QF*
+
+    errcheck:
+      # Type assertions are checked by the compiler for the two-value form;
+      # unchecked single-value ones panic visibly, which is intended.
+      check-type-assertions: false
+      check-blank: false
+      exclude-functions:
+        # Writes to in-memory buffers cannot fail.
+        - (*bytes.Buffer).Write
+        - (*bytes.Buffer).WriteString
+        - (*bytes.Buffer).WriteByte
+        - (*bytes.Buffer).WriteRune
+        - (*strings.Builder).Write
+        - (*strings.Builder).WriteString
+        - (*strings.Builder).WriteByte
+        - (*strings.Builder).WriteRune
+        - (hash.Hash).Write
+        # Once the response headers are out there is nobody to report a
+        # failed body write to; the client sees a truncated response.
+        - (net/http.ResponseWriter).Write
+        - (*encoding/json.Encoder).Encode
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+        # Best-effort cleanup and teardown: the error carries no action.
+        # Close is excluded for connections, pipes, file descriptors and
+        # files alike because nearly every unchecked Close in this tree is
+        # on an error path or a pipe end. The price: a missing check of
+        # Close after *writing* a file is not reported; review that by hand.
+        - (io.Closer).Close
+        - (io.ReadCloser).Close
+        - (io.WriteCloser).Close
+        - (*os.File).Close
+        - (net.Conn).Close
+        - (net.Listener).Close
+        - (*net.TCPConn).CloseWrite
+        - (*io.PipeReader).Close
+        - (*io.PipeWriter).Close
+        - (*github.com/coder/websocket.Conn).Close
+        - (*github.com/coder/websocket.Conn).CloseNow
+        - golang.org/x/sys/unix.Close
+        - (*net.UnixConn).Close
+        - (*net.TCPConn).Close
+        - (*database/sql.DB).Close
+        - os.Remove
+        - os.RemoveAll
+        - (*os.Root).Remove
+        - (*os.Root).RemoveAll
+        - (*os.Root).Close
+        - (*database/sql.Tx).Rollback
+        - (*os.Process).Kill
+        - (*os.Process).Signal
+        - syscall.Kill
+        - io.Copy
+        # CLI output: a failed write to the terminal has nowhere to go.
+        - (*text/tabwriter.Writer).Flush
+        - (io.Writer).Write
+        - syscall.Close
+
+    errorlint:
+      # %v instead of %w is mostly deliberate here (messages for people,
+      # wrapped types kept private); comparisons and type assertions on
+      # errors, which break on wrapping, stay checked.
+      errorf: false
+
+    gosec:
+      # This code drives git, ssh, nix, bubblewrap, podman, restic and agent
+      # CLIs by design, and reads files from configured paths. The generic
+      # "variable in exec/open" rules fire on every one of those. The rules
+      # that remain find path traversal in archives, weak crypto, file
+      # permissions, TLS settings, missing timeouts and unsafe templating.
+      excludes:
+        - G104 # unchecked errors: errcheck does this with better exclusions
+        - G204 # subprocess launched with variable
+        - G304 # file inclusion via variable: paths come from config/data dir
+        - G107 # HTTP request with variable URL: URLs come from config
+        - G115 # integer overflow conversion: noisy on sizes and fds
+        - G702 # command injection via taint analysis: same as G204
+        - G703 # path traversal via taint analysis: same as G304
+        - G704 # SSRF via taint analysis: same as G107
+      config:
+        global:
+          audit: false
+        # Directories: flag only group/world-writable ones. 0755 on a data
+        # directory is normal; the files inside are what holds secrets.
+        G301: "0755"
+        # Files: anything readable by others is flagged, because this code
+        # writes keys, tokens, agent credentials and session data.
+        G302: "0600"
+        G306: "0600"
+
+    misspell:
+      # No locale on purpose: the code uses British spelling (organisation,
+      # licence) and without a locale both are accepted.
+      ignore-rules:
+        - hardlinked # misspell suggests "hardline"
+
+  exclusions:
+    generated: lax
+    warn-unused: false
+    rules:
+      # Deferred Close of any type (response bodies, rows, the package's own
+      # services): on read paths the data was already consumed and the error
+      # carries no information. A Close that completes a write (gzip, tar,
+      # the package's own writers) is not deferred in correct code and stays
+      # checked unless its type is in errcheck.exclude-functions above.
+      - linters: [errcheck]
+        source: '^\s*defer\s+[\w.()\[\]]+\.Close\(\)'
+      - linters: [errcheck]
+        source: '^\s*defer\s+func\(\)\s*\{\s*_?\s*=?\s*[\w.()\[\]]+\.Close\(\)'
+      # Test code: fixtures are written world-readable to temp dirs, fake
+      # credentials are literals, and the test servers do not need timeouts.
+      - path: _test\.go
+        linters: [gosec, bodyclose, contextcheck, errcheck]
+      - path: (internal/node/nodetest|internal/agentapi/agentapitest|internal/agent/fakecli)/
+        linters: [gosec, errcheck, contextcheck]
+      # Control files under /sys/fs/cgroup: the mode argument is ignored by
+      # the kernel, the permission findings there are meaningless.
+      - path: cgroup_linux\.go
+        linters: [gosec]
+        text: "G30[126]"
+      # contextcheck's "should pass the context parameter" fires on every
+      # persistence or event helper that deliberately uses its own context
+      # so that a cancelled request cannot leave half-written state. The
+      # "Non-inherited new context" reports stay: those are the bugs.
+      - linters: [contextcheck]
+        text: should pass the context parameter
+      # Shadowing and swallowed errors in tests are mostly table-driven
+      # re-declarations and deliberate fuzz-test tolerance.
+      - path: _test\.go
+        linters: [govet, nilerr]
+        text: "shadow:|error is not nil"
+      # `if err := ...; err != nil` inside a function that has an outer err
+      # is idiomatic and was 95% of all shadow reports. Shadowing any other
+      # name is still reported.
+      - linters: [govet]
+        text: 'shadow: declaration of "(err|ctx)" shadows'
+      # The web UI demo server is a local development tool with fake data.
+      - path: internal/web/devserver/
+        linters: [gosec, errcheck, contextcheck]
+      # Repository tooling that walks the developer's own checkout.
+      - path: ^tools/
+        linters: [gosec, nilerr]
+
+formatters:
+  enable:
+    - gofmt

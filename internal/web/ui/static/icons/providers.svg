@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+<!-- Galactus provider glyphs: original drawings for this project, NOT vendor
+     logos (see internal/web/VENDORED.md, "Provider glyphs"). 24px grid, round
+     strokes plus filled dots; stroke width and colour come from the .mark
+     class of the referencing <svg>. Used through avatar() in js/ui/kit.js,
+     always next to the product's name.
+       claude       an open orbit around a core (reads as a C)
+       codex        code brackets around a point
+       antigravity  a body lifting off, three trails falling away below
+       gemini       the astronomical sign of the Twins
+       unknown      neutral fallback for a provider without a glyph -->
+<symbol id="claude" viewBox="0 0 24 24"><path d="M17.750 7.180A7.500 7.500 0 1 0 17.750 16.820"/><circle cx="12" cy="12" r="2.300" fill="currentColor" stroke="none"/></symbol>
+<symbol id="codex" viewBox="0 0 24 24"><path d="M8.500 6.500 3.500 12l5 5.500M15.500 6.500l5 5.500-5 5.500"/><circle cx="12" cy="12" r="2.200" fill="currentColor" stroke="none"/></symbol>
+<symbol id="antigravity" viewBox="0 0 24 24"><path d="M12 13v7M7 13v3.500M17 13v3.500"/><circle cx="12" cy="7" r="3" fill="currentColor" stroke="none"/></symbol>
+<symbol id="gemini" viewBox="0 0 24 24"><path d="M9 7v10M15 7v10M5.500 4.500Q12 8 18.500 4.500M5.500 19.500Q12 16 18.500 19.500"/></symbol>
+<symbol id="unknown" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="4"/><circle cx="12" cy="12" r="2.200" fill="currentColor" stroke="none"/></symbol>
+</svg>

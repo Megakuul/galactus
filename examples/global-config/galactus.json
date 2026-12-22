@@ -1,0 +1,9 @@
+{
+  "include": [
+    "guides/go.md",
+    "guides/rust.md",
+    "guides/typescript.md",
+    "guides/python.md",
+    "guides/nix.md"
+  ]
+}

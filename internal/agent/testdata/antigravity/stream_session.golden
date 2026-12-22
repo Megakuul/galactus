@@ -1,0 +1,10 @@
+REF         641ce09a-d87b-4e10-a7d3-470422c4b439
+DELTA       {"Text":"pong ","Thinking":false,"Tool":null,"Parent":""}
+DELTA       {"Text":"from the mock.","Thinking":false,"Tool":null,"Parent":""}
+assistant   {"text":"pong from the mock."}
+usage       {"input_tokens":100,"output_tokens":10,"thinking_tokens":3,"cache_read_tokens":0,"total_tokens":110}
+TURN-END    {"Failed":false,"Interrupted":false,"Message":"","Limit":null,"Spontaneous":false,"NoRetry":false}
+usage       {"input_tokens":100,"output_tokens":10,"thinking_tokens":3,"cache_read_tokens":0,"total_tokens":110}
+error       {"message":"agent executor error: generating and executing: Error 400, Message: mock says no, Status: INVALID_ARGUMENT, Details: []"}
+TURN-END    {"Failed":true,"Interrupted":false,"Message":"agent executor error: generating and executing: Error 400, Message: mock says no, Status: INVALID_ARGUMENT, Details: []","Limit":null,"Spontaneous":false,"NoRetry":false}
+-- process exits 0 --

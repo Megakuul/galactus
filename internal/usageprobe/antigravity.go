@@ -1,0 +1,196 @@
+package usageprobe
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/megakuul/galactus/internal/core"
+)
+
+// Antigravity reads plan quota with `agy usage --json` (CLI 1.5.22 and
+// later), which the documentation describes as the way to "check your quota
+// without starting an interactive session"; the same report as
+// `agy -p "/usage"`, which runs "without starting an agent turn, spending
+// quota, or leaving a conversation behind" (changelog 1.1.11).
+//
+// NOT VERIFIED against a signed-in account: Google documents the command
+// and the names of a quota bucket's fields, but shows no example of this
+// command's JSON. The parser therefore does not assume a layout. It looks
+// for objects that carry the documented bucket fields anywhere in the
+// output and takes a bucket's name from the object itself or from the key
+// it is stored under. If it recognises nothing it says so; it never
+// guesses a number. See the spike for what has to be checked with a login.
+//
+// The CLI finds its login only under $HOME/.gemini; the Runner has to run
+// the command with the home directory the account's sessions use (the
+// session manager links $HOME/.gemini into the account's directory).
+type Antigravity struct {
+	// Bin is the CLI's path; empty means "agy".
+	Bin string
+	// Now is the clock; nil means time.Now.
+	Now func() time.Time
+}
+
+func (a Antigravity) Probe(ctx context.Context, acct core.Account, run Runner) (core.Usage, error) {
+	if err := needRunner(run); err != nil {
+		return core.Usage{}, err
+	}
+	argv := []string{binOr(a.Bin, "agy"), "usage", "--json"}
+	stdout, stderr, code, err := run.Run(ctx, argv, map[string]string{"AGY_CLI_DISABLE_AUTO_UPDATE": "true"}, nil)
+	if err != nil {
+		return core.Usage{}, fmt.Errorf("usageprobe: running agy: %w", err)
+	}
+	if code != 0 {
+		out := excerpt(append(stderr, stdout...))
+		switch {
+		// Seen with 1.5.29 signed out: exit 1, "Error: Please sign in to
+		// view account usage. Launch the CLI without arguments to sign in."
+		case strings.Contains(out, "sign in"):
+			return core.Usage{}, fmt.Errorf("usageprobe: agy: %s: %w", out, ErrNotLoggedIn)
+		// Documented: with a Gemini API key the command explains that a key
+		// has no account quota and exits 2.
+		case code == 2:
+			return core.Usage{}, fmt.Errorf("%w: agy usage exited 2 (%s); it has no account quota to show for an API key", ErrNotAvailable, out)
+		}
+		return core.Usage{}, fmt.Errorf("usageprobe: agy usage exited %d: %s: %w", code, out, ErrNoData)
+	}
+	return ParseAntigravityUsage(stdout, nowOr(a.Now))
+}
+
+// agyBucket is one quota limit with the documented fields: how much is left
+// as a fraction (0-1) or as a count, and when it resets.
+type agyBucket struct {
+	name     string
+	fraction *float64
+	resets   time.Time
+	disabled bool
+}
+
+// ParseAntigravityUsage reads the JSON of `agy usage --json`.
+//
+// A bucket's used share is 1 - remaining_fraction. A bucket that only has a
+// count (remaining_amount) has no known total, so no percentage can be
+// derived, except that a count of 0 is 100% used. Buckets are sorted into
+// the five-hour and the weekly limit by their name; several model groups
+// collapse to the fullest bucket of each kind.
+func ParseAntigravityUsage(stdout []byte, now time.Time) (core.Usage, error) {
+	var buckets []agyBucket
+	dec := json.NewDecoder(bytes.NewReader(stdout))
+	docs := 0
+	for {
+		var v any
+		if err := dec.Decode(&v); err != nil {
+			break
+		}
+		docs++
+		agyWalk(v, "", &buckets)
+	}
+	if docs == 0 {
+		return core.Usage{}, fmt.Errorf("usageprobe: agy usage --json printed no JSON: %s: %w", excerpt(stdout), ErrNoData)
+	}
+	u := core.Usage{WindowPercent: -1, WeeklyPercent: -1, UpdatedAt: now}
+	found := false
+	var unplaced []string
+	for _, b := range buckets {
+		if b.disabled || b.fraction == nil {
+			continue
+		}
+		pct := (1 - min(max(*b.fraction, 0), 1)) * 100
+		switch agyPeriod(b.name) {
+		case "weekly":
+			if worse(u.WeeklyPercent, pct) {
+				u.WeeklyPercent, u.WeeklyResets = pct, b.resets
+			}
+			found = true
+		case "window":
+			if worse(u.WindowPercent, pct) {
+				u.WindowPercent, u.WindowResets = pct, b.resets
+			}
+			found = true
+		default:
+			unplaced = append(unplaced, b.name)
+		}
+	}
+	if !found {
+		if len(unplaced) > 0 {
+			sort.Strings(unplaced)
+			return core.Usage{}, fmt.Errorf("usageprobe: agy reported quota buckets whose names say neither weekly nor five-hour (%s): %w", strings.Join(unplaced, ", "), ErrNoData)
+		}
+		return core.Usage{}, fmt.Errorf("usageprobe: no quota bucket with a remaining share in the output of agy usage --json: %w", ErrNoData)
+	}
+	return u, nil
+}
+
+// agyWalk collects every object that has remaining_fraction or
+// remaining_amount, wherever it sits.
+func agyWalk(v any, key string, out *[]agyBucket) {
+	switch t := v.(type) {
+	case []any:
+		for _, e := range t {
+			agyWalk(e, key, out)
+		}
+	case map[string]any:
+		frac, hasFrac := t["remaining_fraction"].(float64)
+		amount, hasAmount := t["remaining_amount"].(float64)
+		if hasFrac || hasAmount {
+			b := agyBucket{name: key}
+			// Names found in the object say more than the key it is under,
+			// and the surrounding group's name may be needed too.
+			var names []string
+			for _, k := range []string{"id", "bucket", "bucket_id", "name", "limit", "window", "period", "type", "display_name", "label"} {
+				if s, ok := t[k].(string); ok && s != "" {
+					names = append(names, s)
+				}
+			}
+			if len(names) > 0 {
+				b.name = strings.TrimSpace(key + " " + strings.Join(names, " "))
+			}
+			switch {
+			case hasFrac:
+				b.fraction = &frac
+			case amount == 0:
+				zero := 0.0
+				b.fraction = &zero
+			}
+			if s, ok := t["reset_time"].(string); ok {
+				b.resets, _ = time.Parse(time.RFC3339, s)
+			}
+			b.disabled, _ = t["disabled"].(bool)
+			*out = append(*out, b)
+			return
+		}
+		keys := make([]string, 0, len(t))
+		for k := range t {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			// A generic container key adds nothing to a bucket's name.
+			sub := strings.TrimSpace(key + " " + k)
+			switch k {
+			case "quota", "buckets", "limits", "groups", "data", "result", "usage", "command", "items":
+				sub = key
+			}
+			agyWalk(t[k], sub, out)
+		}
+	}
+}
+
+// agyPeriod sorts a bucket by its name. The one bucket ID Google documents
+// is "gemini-weekly"; the five-hour spellings are what the documentation's
+// prose suggests and are not confirmed.
+func agyPeriod(name string) string {
+	n := strings.ToLower(name)
+	switch {
+	case strings.Contains(n, "week"), strings.Contains(n, "7d"), strings.Contains(n, "7-day"), strings.Contains(n, "7 day"):
+		return "weekly"
+	case strings.Contains(n, "5h"), strings.Contains(n, "5-h"), strings.Contains(n, "5 h"), strings.Contains(n, "five"), strings.Contains(n, "hour"), strings.Contains(n, "session"):
+		return "window"
+	}
+	return ""
+}

@@ -1,0 +1,232 @@
+// The settings of a project: its name, default agent and pinned account,
+// who the code is written for (the audience profile) and whether the
+// repository may show that agents worked on it (AI traces). The two choices
+// are shared by the settings tab of a project and the sheet that creates
+// one; the badges by the project cards and the session panel.
+//
+// The profiles and the trace modes come from /meta. A server that does not
+// list them does not have the settings, and nothing of them is shown.
+
+import { h, icon, mount as render } from '../core/dom.js';
+import * as api from '../core/api.js';
+import * as data from '../core/data.js';
+import { agentLabel } from '../lib/format.js';
+import { settingsOf, changedFields, rebase, audienceOf, tracesOf } from '../lib/project.js';
+import { markdown } from '../ui/content.js';
+import { tag, choiceCards, segmented, note, skeleton, errorBox, button, busy, toast, section, field } from '../ui/kit.js';
+import { accountPicker } from './session/handoff.js';
+
+const TRACES = {
+  hidden: { title: 'Hidden', text: 'Nothing in the repository or on GitHub shows that agents did the work: no agent co-author lines, no agent folders or instruction files committed.' },
+  visible: { title: 'Visible', text: 'Commits name the agent as co-author, pull requests say so, and folders such as .claude or .codex may be committed.' },
+};
+
+/** True when the server has at least one of the two settings (and so PATCH /projects/{id}). */
+export const hasProjectSettings = () => data.audiences().length > 0 || data.traceModes().length > 0;
+
+/** What the badges of a project say, as text: changes when they would. */
+export function badgeSig(p) {
+  const a = audienceOf(p.audience, data.audiences());
+  return [data.audiences().length, a ? a.name : p.audience, data.traceModes().length, p.ai_traces].join('~');
+}
+
+/**
+ * The rules agents work under in a project, as tags: the audience profile by
+ * its name and the AI traces mode. Empty on a server without the settings.
+ */
+export function projectBadges(p) {
+  if (!p) return [];
+  const out = [];
+  const profiles = data.audiences();
+  if (profiles.length) {
+    const a = audienceOf(p.audience, profiles);
+    if (a) out.push(tag(a.name, { icon: 'user', title: `Written for: ${a.name}. ${a.description || ''}`.trim() }));
+    else out.push(tag(p.audience, { icon: 'user', title: 'An audience profile this server no longer lists. Sessions work with the default profile.' }));
+  }
+  if (data.traceModes().length) {
+    const mode = tracesOf(p.ai_traces);
+    const known = TRACES[mode];
+    out.push(tag(`AI traces ${known ? known.title.toLowerCase() : mode}`, { icon: 'eye', title: known ? known.text : null }));
+  }
+  return out;
+}
+
+// --------------------------------------------------------------- audience
+
+/**
+ * "Who is this project for": one card per profile of /meta, and what the
+ * chosen one tells the agents. Returns null when the server lists none.
+ * @param {{value: string, onchange: (id: string) => void, existing?: boolean}} opts
+ *   existing: the project exists, so the choice changes a running project.
+ */
+export function audienceField({ value, onchange, existing = false }) {
+  const profiles = data.audiences();
+  if (!profiles.length) return null;
+  let chosen = value;
+  const effective = () => audienceOf(chosen, profiles);
+  const unknown = h('div');
+  const docHost = h('div', { class: 'audience-doc' });
+  const docName = h('span', { class: 'faint' });
+  const fold = h('details', { class: 'dp-fold audience-fold' }, h('summary', null, icon('chevron-right'), 'What this changes', docName), docHost);
+  const cards = choiceCards(profiles.map((p) => ({ value: p.id, title: p.name, text: p.description })), effective()?.id ?? '', (id) => { chosen = id; paint(); onchange(id); },
+    { label: 'Who is this project for', grid: true });
+
+  // The instructions per profile, fetched when first shown.
+  const docs = new Map();
+  let token = 0;
+  const showDoc = async () => {
+    const p = effective();
+    const mine = ++token;
+    if (!p) { render(docHost, h('p', { class: 'small muted' }, 'Choose a profile to see what it tells the agents.')); return; }
+    if (!docs.has(p.id)) {
+      render(docHost, skeleton({ rows: 2 }));
+      try {
+        docs.set(p.id, await api.audiences.get(p.id));
+      } catch (err) {
+        if (mine !== token) return;
+        render(docHost, api.isMissing(err) ? note('This server does not offer a preview of this profile.') : errorBox(err, showDoc, 'The profile could not be loaded'));
+        return;
+      }
+    }
+    if (mine !== token) return;
+    const text = String(docs.get(p.id)?.instructions || '').trim();
+    render(docHost, text
+      ? [h('p', { class: 'xs faint audience-doc-lead' }, 'What agents working on this project are told:'), markdown(text)]
+      : h('p', { class: 'small muted' }, 'This profile adds no instructions.'));
+  };
+  fold.addEventListener('toggle', () => { if (fold.open) showDoc(); });
+
+  function paint() {
+    const p = effective();
+    cards.set(p ? p.id : '');
+    docName.textContent = p ? p.name : '';
+    render(unknown, !p && chosen
+      ? note(['This project uses the profile ', h('code', null, chosen), ', which this server no longer lists. Its sessions work with the default profile until you choose one.'], { tone: 'warning', icon: 'alert' })
+      : null);
+    if (fold.open) showDoc();
+  }
+
+  const el = h('div', { class: 'rule-field' }, unknown, cards, fold,
+    existing ? note('Applies to new sessions. Agents move existing code to the new style gradually, as they touch it; they do not rewrite the project unasked.') : null);
+  el.set = (v) => { if (v !== chosen) { chosen = v; paint(); } };
+  paint();
+  return el;
+}
+
+// -------------------------------------------------------------- AI traces
+
+/**
+ * "AI traces": hidden or visible, each explained. Returns null when the
+ * server does not list the modes.
+ * @param {{value: string, onchange: (mode: string) => void, existing?: boolean}} opts
+ */
+export function tracesField({ value, onchange, existing = false }) {
+  const modes = data.traceModes();
+  if (!modes.length) return null;
+  const cards = choiceCards(modes.map((m) => ({ value: m, title: TRACES[m] ? TRACES[m].title : m, text: TRACES[m] ? TRACES[m].text : '' })), tracesOf(value), onchange, { label: 'AI traces', grid: true });
+  const el = h('div', { class: 'rule-field' }, cards,
+    existing ? note('Applies to new commits. History is never rewritten: existing commits, files and pull requests stay as they are.') : null);
+  el.set = (v) => cards.set(tracesOf(v));
+  return el;
+}
+
+// ----------------------------------------------------------- settings tab
+
+/** The Settings tab of a project. Follows the project as it changes on the server. */
+export function settingsPanel(panel, id, s) {
+  let base = settingsOf(data.projects.get(id));
+  let draft = { ...base };
+
+  const nameIn = h('input', { class: 'input', type: 'text', required: true, maxlength: '80', autocomplete: 'off' });
+  nameIn.addEventListener('input', () => { draft.name = nameIn.value.trim(); paintBar(); });
+
+  // The project's own agent stays selectable even if /meta does not offer it.
+  const providers = [...new Set([...data.providers(), base.default_agent].filter(Boolean))];
+  const agentSeg = segmented(providers.map((p) => ({ value: p, label: agentLabel(p) })), draft.default_agent, (v) => {
+    draft.default_agent = v;
+    // A pin belongs to one agent's accounts.
+    const pinned = data.accounts.get(draft.account_id);
+    if (draft.account_id && (!pinned || pinned.provider !== v)) draft.account_id = '';
+    if (!draft.account_id && v === base.default_agent) draft.account_id = base.account_id;
+    paintAccounts(); paintBar();
+  }, { label: 'Default agent', block: true });
+
+  const accountHost = h('div');
+  function paintAccounts() {
+    const st = data.stateOf('accounts').value;
+    if (st.status === 'error') { render(accountHost, errorBox(st.error, () => data.refresh('accounts'), 'The accounts could not be loaded')); return; }
+    if (st.status !== 'ready') { render(accountHost, skeleton({ rows: 2 })); return; }
+    const accts = data.accounts.value.filter((a) => a.provider === draft.default_agent);
+    const gone = draft.account_id && !accts.some((a) => a.id === draft.account_id);
+    render(accountHost,
+      gone ? note('The pinned account no longer exists. Choose another one, or let the pool pick.', { tone: 'warning', icon: 'alert' }) : null,
+      accountPicker(accts, { value: draft.account_id, auto: 'No pin: the pool gives each session the account with the most usage left', onchange: (v) => { draft.account_id = v; paintBar(); } }),
+      accts.length ? null : h('p', { class: 'field-hint' }, 'No ', agentLabel(draft.default_agent), ' account is registered. ', h('a', { href: '/accounts' }, 'Add one'), ' to pin it.'));
+  }
+
+  const audience = audienceField({ value: draft.audience, existing: true, onchange: (v) => { draft.audience = v; paintBar(); } });
+  const traces = tracesField({ value: draft.ai_traces, existing: true, onchange: (v) => { draft.ai_traces = v; paintBar(); } });
+
+  const err = h('div');
+  const status = h('span', { class: 'small muted grow' });
+  const discard = button('Discard', { kind: 'ghost', onclick: () => { draft = { ...base }; err.replaceChildren(); paintAll(); } });
+  const save = h('button', { class: 'btn btn-primary', type: 'submit' }, icon('check'), 'Save changes');
+  function paintBar() {
+    const n = Object.keys(changedFields(base, draft)).length;
+    save.disabled = !n;
+    discard.hidden = !n;
+    status.textContent = n ? (n === 1 ? '1 unsaved change' : `${n} unsaved changes`) : 'Everything is saved.';
+  }
+  function paintAll() {
+    if (nameIn.value.trim() !== draft.name) nameIn.value = draft.name;
+    agentSeg.set(draft.default_agent);
+    paintAccounts();
+    audience?.set(draft.audience);
+    traces?.set(draft.ai_traces);
+    paintBar();
+  }
+
+  const form = h('form', { class: 'project-settings', novalidate: true });
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    busy(save, async () => {
+      const fields = changedFields(base, draft);
+      if (!Object.keys(fields).length) return;
+      if ('name' in fields && !fields.name) { nameIn.focus(); throw new Error('Give the project a name.'); }
+      // The subscription below takes the answer in as the new saved state.
+      data.projects.upsert(await api.projects.update(id, fields));
+      toast('Project settings saved.', { tone: 'ok' });
+    }, err);
+  });
+
+  const group = (title, hint, ...kids) => {
+    const sec = section(title);
+    if (hint) sec.append(h('p', { class: 'small muted rule-lead' }, hint));
+    sec.append(...kids.filter(Boolean));
+    return sec;
+  };
+  render(form,
+    group('General', null, h('div', { class: 'card project-general' },
+      field('Name', nameIn),
+      h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Default agent'), agentSeg, h('span', { class: 'field-hint' }, 'New sessions start with this agent unless you pick another.')),
+      h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Account'), accountHost))),
+    audience ? group('Who is this project for', 'The profile changes how agents write and maintain the code: testing depth, comments, structure, documentation and what done means.', audience) : null,
+    traces ? group('AI traces', 'Whether the repository and GitHub may show that agents did the work.', traces) : null,
+    // The error sits in the bar, which stays in view however long the form is.
+    h('div', { class: 'project-save' }, err, h('div', { class: 'project-save-row' }, status, discard, save)));
+  render(panel, form);
+
+  s.on(data.projects, () => {
+    const p = data.projects.get(id);
+    if (!p) return;
+    const next = settingsOf(p);
+    if (!Object.keys(changedFields(base, next)).length) return;
+    draft = rebase(draft, base, next);
+    base = next;
+    paintAll();
+  });
+  s.on(data.accounts, paintAccounts);
+  s.on(data.stateOf('accounts'), paintAccounts);
+  data.need('accounts').catch(() => {});
+  paintAll();
+}

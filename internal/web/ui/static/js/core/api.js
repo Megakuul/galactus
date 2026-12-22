@@ -1,0 +1,335 @@
+// The one client for docs/API.md (revisions 1 to 5). Every route the UI uses
+// is a function here, so the contract with the server can be read in one
+// place.
+//
+// Every failure becomes an ApiError whose message is what the user should
+// read: the server's {"error": "..."} text when there is one, otherwise a
+// description of what went wrong on the way.
+//
+// Routes answer 501 when their part of galactusd is not wired; `optional()`
+// turns that (and 404/405) into a fallback value so the screen still works.
+//
+// A 403 with {"reauth_required": true} means the action needs a passkey
+// confirmation made in the last few minutes: the handler registered with
+// onReauth() runs the ceremony and the request is repeated once.
+//
+// Only routes that docs/API.md describes are called. What the UI derives
+// instead of asking for: the queue and the changed files of a session come
+// from its events; a node's jobs from the jobs of the open sessions.
+
+import { play as sound } from '../ui/sound.js';
+
+export const BASE = '/api/v1';
+
+export class ApiError extends Error {
+  constructor(message, status, extra) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    // A 503 for "no account available" carries when one frees up.
+    this.until = extra && extra.until ? extra.until : null;
+    this.reauth = !!(extra && extra.reauth_required);
+  }
+}
+
+/** True when the server does not have the route, or it is switched off. */
+export const isMissing = (err) => err instanceof ApiError && (err.status === 404 || err.status === 405 || err.status === 501);
+
+let reauth = null;
+/** Registers the function that gets a fresh passkey confirmation. */
+export function onReauth(fn) { reauth = fn; }
+
+async function errorFrom(res) {
+  let msg = '';
+  let extra = null;
+  try {
+    const text = await res.text();
+    try {
+      const j = JSON.parse(text);
+      msg = j && (j.error || j.message);
+      extra = j;
+    } catch {
+      msg = text.trim().slice(0, 300);
+    }
+  } catch { /* body unreadable */ }
+  return new ApiError(msg || `${res.status} ${res.statusText || 'request failed'}`, res.status, extra);
+}
+
+async function send(method, path, init, opts, retried = false) {
+  let res;
+  try {
+    res = await fetch(BASE + path, { method, credentials: 'same-origin', signal: opts.signal, ...init });
+  } catch (err) {
+    if (err && err.name === 'AbortError') throw err;
+    throw heard(method, new ApiError(typeof navigator !== 'undefined' && navigator.onLine === false
+      ? 'You are offline. The request was not sent.'
+      : 'Could not reach the server. Check the connection and try again.', 0));
+  }
+  if (res.status === 401 && !opts.quiet401 && typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('galactus:unauthorized'));
+  }
+  if (!res.ok) {
+    const err = await errorFrom(res);
+    if (err.reauth && reauth && !retried && !opts.noReauth) {
+      // Resolves once confirmed; rejects if the user backs out.
+      await reauth();
+      return send(method, path, init, opts, true);
+    }
+    throw heard(method, err);
+  }
+  return res;
+}
+
+/**
+ * The one place a failure is heard: a request that was meant to change
+ * something and did not. Reading (GET) is silent, and so are an expired
+ * login (401), a passkey confirmation that is still to come, and a route
+ * this server does not have (callers fall back from those).
+ */
+function heard(method, err) {
+  if (method !== 'GET' && method !== 'HEAD' && err.status !== 401 && !err.reauth && err.status !== 405 && err.status !== 501) sound('error');
+  return err;
+}
+/** Passes a result on, playing `name` on the way. */
+const sounding = (name) => (value) => { sound(name); return value; };
+
+/**
+ * @param {string} method
+ * @param {string} path below /api/v1
+ * @param {object} [body] JSON body
+ * @param {{signal?: AbortSignal, quiet401?: boolean}} [opts]
+ */
+export async function request(method, path, body, opts = {}) {
+  const init = { headers: { Accept: 'application/json' } };
+  if (body !== undefined) {
+    init.headers['Content-Type'] = 'application/json';
+    init.body = JSON.stringify(body);
+  }
+  const res = await send(method, path, init, opts);
+  if (res.status === 204) return {};
+  const ct = res.headers.get('Content-Type') || '';
+  if (!ct.includes('json')) return {};
+  return res.json();
+}
+
+const get = (p, o) => request('GET', p, undefined, o);
+const post = (p, b, o) => request('POST', p, b === undefined ? {} : b, o);
+const put = (p, b, o) => request('PUT', p, b, o);
+const patch = (p, b, o) => request('PATCH', p, b, o);
+const del = (p, o) => request('DELETE', p, undefined, o);
+const e = encodeURIComponent;
+
+/** Query string from an object, skipping empty values. */
+export function qs(params) {
+  const parts = [];
+  for (const [k, v] of Object.entries(params || {})) {
+    if (v === undefined || v === null || v === '' || v === false) continue;
+    parts.push(`${e(k)}=${e(v === true ? '1' : v)}`);
+  }
+  return parts.length ? '?' + parts.join('&') : '';
+}
+
+const list = (p, o) => get(p, o).then((v) => (Array.isArray(v) ? v : []));
+
+/**
+ * For assumed routes: resolves to `fallback` when the server does not have
+ * the route, so a screen built on it still renders.
+ */
+export function optional(promise, fallback) {
+  return promise.catch((err) => { if (isMissing(err)) return fallback; throw err; });
+}
+
+/** Plain text body (logs, diffs). */
+async function text(path, opts = {}) {
+  const res = await send('GET', path, { headers: { Accept: 'text/plain' } }, opts);
+  return res.text();
+}
+
+/**
+ * Follows a text/plain stream, calling onChunk with each decoded piece.
+ * Resolves when the stream ends; rejects with AbortError when aborted.
+ */
+async function follow(path, onChunk, opts = {}) {
+  const res = await send('GET', path, { headers: { Accept: 'text/plain' } }, opts);
+  if (!res.body) { onChunk(await res.text()); return; }
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    onChunk(dec.decode(value, { stream: true }));
+  }
+  const rest = dec.decode();
+  if (rest) onChunk(rest);
+}
+
+async function blob(path, opts = {}) {
+  const res = await send('GET', path, {}, opts);
+  return res.blob();
+}
+
+/** WebSocket URL for an API path, on the page's own origin. */
+export function wsURL(path) {
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${proto}//${location.host}${BASE}${path}`;
+}
+
+export const auth = {
+  state: () => get('/auth/state', { quiet401: true }),
+  registerBegin: (body) => post('/auth/register/begin', body, { quiet401: true }),
+  registerFinish: (cred) => post('/auth/register/finish', cred, { quiet401: true }),
+  loginBegin: () => post('/auth/login/begin', {}, { quiet401: true }),
+  loginFinish: (cred) => post('/auth/login/finish', cred, { quiet401: true }),
+  reauthBegin: () => post('/auth/reauth/begin', {}, { noReauth: true }),
+  reauthFinish: (cred) => post('/auth/reauth/finish', cred, { noReauth: true }),
+  logout: () => post('/auth/logout', {}, { quiet401: true }),
+  passkeys: () => list('/auth/passkeys'),
+  removePasskey: (id) => del(`/auth/passkeys/${e(id)}`),
+};
+
+export const meta = () => get('/meta');
+
+/** One call for the home screen; null when the server does not have it. */
+export const overview = (o) => optional(get('/overview', o), null);
+
+export const projects = {
+  list: (o) => list('/projects', o),
+  get: (id, o) => get(`/projects/${e(id)}`, o),
+  create: (body) => post('/projects', body),
+  archive: (id) => del(`/projects/${e(id)}`),
+  memory: (id, o) => get(`/projects/${e(id)}/memory`, o),
+  /** Any subset of {name, default_agent, account_id, ai_traces, audience}; resolves to the project. */
+  update: (id, fields) => patch(`/projects/${e(id)}`, fields),
+  /** The profile the project's sessions work with: {profile, instructions}. */
+  audience: (id, o) => get(`/projects/${e(id)}/audience`, o),
+};
+
+/** An audience profile with the instructions agents are given for it: {profile, instructions}. */
+export const audiences = {
+  get: (id, o) => get(`/audiences/${e(id)}`, o),
+};
+
+/**
+ * The GitHub token, the owner of new repositories and the commit identity:
+ * {github: {token_set, token_source, login, owner, checked_at, error}, git: {name, email}}.
+ * The token is only ever sent, never returned.
+ */
+export const integrations = {
+  get: (o) => get('/settings/integrations', o),
+  /** {token?, owner?}; token '' removes it. Asks for a passkey confirmation. */
+  setGitHub: (body) => put('/settings/integrations/github', body),
+  setGit: (body) => put('/settings/integrations/git', body),
+};
+
+export const sessions = {
+  list: (project, o) => list('/sessions' + qs({ project }), o),
+  get: (id, o) => get(`/sessions/${e(id)}`, o),
+  start: (body) => post('/sessions', body).then(sounding('signature')),
+  /** Newest n events before `before` (omit for the latest), ascending. */
+  tail: (id, n, before, o) => list(`/sessions/${e(id)}/events` + qs({ tail: n, before }), o),
+  after: (id, seq, limit, o) => list(`/sessions/${e(id)}/events` + qs({ after: String(seq), limit }), o),
+  /** now: deliver into the running turn (interrupting it) instead of queueing. */
+  send: (id, textBody, now = false) => post(`/sessions/${e(id)}/messages`, now ? { text: textBody, now: true } : { text: textBody }),
+  /** Removes a queued message; its ID comes from the "queued" state event. */
+  unqueue: (id, messageID) => del(`/sessions/${e(id)}/queue/${e(messageID)}`),
+  interrupt: (id) => post(`/sessions/${e(id)}/interrupt`),
+  close: (id) => post(`/sessions/${e(id)}/close`),
+  remove: (id) => del(`/sessions/${e(id)}`),
+  handoff: (id, accountID) => post(`/sessions/${e(id)}/handoff`, { account_id: accountID }),
+  openPR: (id, title, body) => post(`/sessions/${e(id)}/pr`, { title, body }),
+  jobs: (id, o) => list(`/sessions/${e(id)}/jobs`, o),
+  /** {branch, default_branch, ahead, behind, uncommitted, unpushed, last_commit_subject, last_commit_time} */
+  checkout: (id, o) => optional(get(`/sessions/${e(id)}/checkout`, o), null),
+  /** Fetches the default branch into the checkout: {default_branch, fetched, new_commits, message}. */
+  sync: (id) => post(`/sessions/${e(id)}/sync`),
+  /** [{name, size, sha256, created_at, session_id, project_id}] */
+  artifacts: (id, o) => optional(list(`/sessions/${e(id)}/artifacts`, o), []),
+  /** May be used as an <a href download> target. */
+  artifactURL: (id, name) => `${BASE}/sessions/${e(id)}/artifacts/${e(name)}`,
+  terminalURL: (id, cols, rows) => wsURL(`/sessions/${e(id)}/terminal?cols=${cols}&rows=${rows}`),
+  /** Sends the raw file; resolves to {path, name, size}. path is where the agent finds it. */
+  async upload(id, file, name, o = {}) {
+    const res = await send('POST', `/sessions/${e(id)}/files` + qs({ name }), {
+      body: file, headers: { Accept: 'application/json', 'Content-Type': file.type && !file.type.startsWith('multipart/') ? file.type : 'application/octet-stream' },
+    }, o);
+    return res.json();
+  },
+};
+
+export const questions = {
+  open: (project, o) => list('/questions' + qs({ project }), o),
+  answer: (id, answer) => post(`/questions/${e(id)}/answer`, { answer }).then(sounding('answer')),
+};
+
+export const ideas = {
+  list: (project, unassigned, o) => list('/ideas' + qs({ project, unassigned }), o),
+  add: (projectID, textBody) => post('/ideas', { project_id: projectID || '', text: textBody }),
+  start: (id, body) => post(`/ideas/${e(id)}/start`, body).then(sounding('signature')),
+  move: (id, projectID) => post(`/ideas/${e(id)}/move`, { project_id: projectID || '' }),
+};
+
+export const pullRequests = (project, limit, o) => list('/pull-requests' + qs({ project, limit }), o);
+
+export const accounts = {
+  list: (o) => list('/accounts', o),
+  add: (provider, label) => post('/accounts', { provider, label }),
+  remove: (id) => del(`/accounts/${e(id)}`),
+  setDisabled: (id, disabled) => post(`/accounts/${e(id)}/disabled`, { disabled }),
+  loginURL: (id, cols, rows) => wsURL(`/accounts/${e(id)}/login?cols=${cols}&rows=${rows}`),
+};
+
+export const nodes = {
+  list: (o) => list('/nodes', o),
+  get: (id, o) => get(`/nodes/${e(id)}`, o),
+  remove: (id) => del(`/nodes/${e(id)}`),
+  setLimits: (id, limits) => put(`/nodes/${e(id)}/limits`, limits),
+  enrolToken: (ttlMinutes) => post('/nodes/enrol-token', { ttl_minutes: ttlMinutes }),
+  // Must be fetched and shown from a blob: URL; an <img src> is refused.
+  screenshot: (id, o) => blob(`/nodes/${e(id)}/screenshot`, o),
+};
+
+export const jobs = {
+  get: (id, o) => get(`/jobs/${e(id)}`, o),
+  cancel: (id) => post(`/jobs/${e(id)}/cancel`),
+  logs: (id, o) => text(`/jobs/${e(id)}/logs`, o),
+  followLogs: (id, onChunk, o) => follow(`/jobs/${e(id)}/logs?follow=1`, onChunk, o),
+};
+
+export const previews = {
+  list: (session, o) => list('/previews' + qs({ session }), o),
+  create: (body) => post('/previews', body),
+  remove: (id) => del(`/previews/${e(id)}`),
+  /** A top-level navigation target, never fetched. */
+  openURL: (id) => `${BASE}/previews/${e(id)}/open`,
+};
+
+
+export const deploy = {
+  keys: (o) => list('/deploy/keys', o),
+  generateKey: (name) => post('/deploy/keys', { name }),
+  importKey: (name, privateKey) => post('/deploy/keys/import', { name, private_key: privateKey }),
+  removeKey: (id) => del(`/deploy/keys/${e(id)}`),
+  targets: (o) => list('/deploy/targets', o),
+  addTarget: (t) => post('/deploy/targets', t),
+  updateTarget: (id, t) => put(`/deploy/targets/${e(id)}`, t),
+  removeTarget: (id) => del(`/deploy/targets/${e(id)}`),
+  checkTarget: (id) => post(`/deploy/targets/${e(id)}/check`),
+  audit: (id, limit, o) => list(`/deploy/targets/${e(id)}/audit` + qs({ limit }), o),
+  list: (filter, o) => list('/deployments' + qs(filter), o),
+  start: (req) => post('/deployments', req),
+  get: (id, o) => get(`/deployments/${e(id)}`, o),
+  logs: (id, o) => text(`/deployments/${e(id)}/logs`, o),
+  followLogs: (id, onChunk, o) => follow(`/deployments/${e(id)}/logs?follow=1`, onChunk, o),
+  rollback: (projectID, targetID) => post('/deployments/rollback', { project_id: projectID, target_id: targetID }),
+  backups: (projectID, targetID, o) => get('/backups' + qs({ project: projectID, target: targetID }), o),
+  backupNow: (projectID, targetID) => post('/backups', { project_id: projectID, target_id: targetID }),
+  restore: (projectID, targetID, snapshotID) => post('/backups/restore', { project_id: projectID, target_id: targetID, snapshot_id: snapshotID }),
+};
+
+export const push = {
+  key: () => get('/push/key'),
+  subscribe: (sub) => post('/push/subscribe', sub),
+  unsubscribe: (endpoint) => post('/push/unsubscribe', { endpoint }),
+};
+
+export const EVENTS_URL = BASE + '/events';

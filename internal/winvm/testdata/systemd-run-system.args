@@ -1,0 +1,10 @@
+--unit=galactus-winvm-win11-tpm.service
+--description=TPM
+--collect
+--quiet
+-p
+StandardOutput=append:/var/lib/galactus/winvm/win11/swtpm.log
+-p
+StandardError=append:/var/lib/galactus/winvm/win11/swtpm.log
+--
+/bin/swtpm

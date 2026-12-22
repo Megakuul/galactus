@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  org.galactus.node: the Galactus node helper as a per-user LaunchAgent.
+
+  A LaunchAgent (not a LaunchDaemon) because jobs run natively as you
+  (decision D5) and must reach your GUI session: screenshots and GUI tests
+  need the logged-in user's window server, which a daemon cannot see. It
+  therefore runs while you are logged in, not before.
+
+  install.sh replaces __HOME__ with your home directory, __USER__ with your
+  user name and __BIN__ with the helper's path (launchd does not expand ~ or
+  $HOME). By hand:
+    sed -e "s|__HOME__|$HOME|g" -e "s|__USER__|$(id -un)|g" \
+      -e "s|__BIN__|$HOME/.local/bin/galactus-node|g" \
+      org.galactus.node.plist > ~/Library/LaunchAgents/org.galactus.node.plist
+    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/org.galactus.node.plist
+-->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>org.galactus.node</string>
+
+	<key>ProgramArguments</key>
+	<array>
+		<string>__BIN__</string>
+		<string>run</string>
+	</array>
+
+	<!-- Start at login (bootstrap into the gui/<uid> domain) and whenever
+	     it exits: before enrolment it exits at once and is retried. -->
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<!-- Wait 15 s between restarts, as the Linux unit does. -->
+	<key>ThrottleInterval</key>
+	<integer>15</integer>
+	<!-- Time to stop jobs and report them on logout or bootout. -->
+	<key>ExitTimeOut</key>
+	<integer>60</integer>
+
+	<!-- launchd's default PATH is /usr/bin:/bin:/usr/sbin:/sbin. Jobs need
+	     Nix (`nix develop` for projects with a flake) and Homebrew tools:
+	     the Nix profile locations first, then Homebrew on Apple silicon
+	     (/opt/homebrew) and Intel (/usr/local). -->
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PATH</key>
+		<string>__HOME__/.local/bin:__HOME__/.nix-profile/bin:/etc/profiles/per-user/__USER__/bin:/nix/var/nix/profiles/default/bin:/run/current-system/sw/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+	</dict>
+
+	<!-- Builds want the CPU when you grant it; the Background and Standard
+	     process types let macOS throttle the helper and its jobs
+	     (launchd.plist(5)). Limits come from the control panel. -->
+	<key>ProcessType</key>
+	<string>Interactive</string>
+
+	<!-- launchd starts agents with 256 open files; compilers and test
+	     runners need far more. 10240 is OPEN_MAX on macOS. -->
+	<key>SoftResourceLimits</key>
+	<dict>
+		<key>NumberOfFiles</key>
+		<integer>10240</integer>
+	</dict>
+
+	<key>StandardOutPath</key>
+	<string>__HOME__/Library/Logs/galactus-node.log</string>
+	<key>StandardErrorPath</key>
+	<string>__HOME__/Library/Logs/galactus-node.log</string>
+</dict>
+</plist>

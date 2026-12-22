@@ -1,0 +1,13 @@
+REF         8603b820-e0c6-48f6-8832-1a002bd909b2
+DELTA       {"Text":"I will run a","Thinking":false,"Tool":null,"Parent":""}
+DELTA       {"Text":" tool. ","Thinking":false,"Tool":null,"Parent":""}
+assistant   {"text":"I will run a tool. "}
+tool_use    {"id":"step-2","name":"run_command","input":{"CommandLine":"echo mock_tool_ran \u003e mock_tool.txt \u0026\u0026 cat mock_tool.txt"}}
+tool_result {"id":"step-2","output":"Command exited with code 0.\n\nCommand output:\nmock_tool_ran\r\n","is_error":false}
+DELTA       {"Text":"pong ","Thinking":false,"Tool":null,"Parent":""}
+DELTA       {"Text":"from the moc","Thinking":false,"Tool":null,"Parent":""}
+DELTA       {"Text":"k.","Thinking":false,"Tool":null,"Parent":""}
+assistant   {"text":"pong from the mock."}
+usage       {"input_tokens":200,"output_tokens":20,"thinking_tokens":6,"cache_read_tokens":0,"total_tokens":220}
+TURN-END    {"Failed":false,"Interrupted":false,"Message":"","Limit":null,"Spontaneous":false,"NoRetry":false}
+-- process exits 0 --

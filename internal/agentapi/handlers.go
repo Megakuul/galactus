@@ -1,0 +1,627 @@
+package agentapi
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/megakuul/galactus/internal/agentapi/wire"
+	"github.com/megakuul/galactus/internal/core"
+)
+
+func (ss *session) handleNodes(w http.ResponseWriter, r *http.Request) {
+	nodes, err := ss.srv.deps.Nodes.List(r.Context())
+	if err != nil {
+		writeCoreErr(w, err)
+		return
+	}
+	out := make([]wire.NodeView, 0, len(nodes))
+	for _, n := range nodes {
+		out = append(out, nodeView(n))
+	}
+	writeJSON(w, out)
+}
+
+// ---------------------------------------------------------------- inbox
+
+// Bounds of one question; the user reads it on a phone.
+const (
+	maxQuestionBytes = 16 << 10
+	maxOptions       = 20
+	maxOptionBytes   = 500
+)
+
+func (ss *session) handleAsk(w http.ResponseWriter, r *http.Request) {
+	var req wire.AskRequest
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	req.Text = strings.TrimSpace(req.Text)
+	if req.Text == "" {
+		writeErr(w, http.StatusBadRequest, wire.CodeBadRequest, "the question is empty")
+		return
+	}
+	if len(req.Text) > maxQuestionBytes || len(req.Options) > maxOptions || slices.ContainsFunc(req.Options, func(o string) bool { return len(o) > maxOptionBytes }) {
+		writeErr(w, http.StatusBadRequest, wire.CodeBadRequest, fmt.Sprintf("the question is too long: at most %d bytes of text and %d options of %d bytes each. Put details in a file you commit or an artifact and refer to it", maxQuestionBytes, maxOptions, maxOptionBytes))
+		return
+	}
+	if open, err := ss.openQuestions(r.Context()); err == nil && len(open) >= ss.srv.maxOpenQuestions {
+		writeErr(w, http.StatusConflict, wire.CodeConflict, fmt.Sprintf("this session has %d unanswered questions, the most it may have; wait for answers (galactus questions) and fold new points into fewer questions", len(open)))
+		return
+	}
+	// The inbox assigns the ID and the time.
+	q, err := ss.srv.deps.Inbox.Ask(r.Context(), core.Question{
+		ProjectID: ss.s.ProjectID,
+		SessionID: ss.s.ID,
+		Text:      req.Text,
+		Options:   req.Options,
+	})
+	if err != nil {
+		writeCoreErr(w, err)
+		return
+	}
+	writeJSON(w, q)
+}
+
+func (ss *session) handleQuestions(w http.ResponseWriter, r *http.Request) {
+	qs, err := ss.openQuestions(r.Context())
+	if err != nil {
+		writeCoreErr(w, err)
+		return
+	}
+	writeJSON(w, qs)
+}
+
+func (ss *session) openQuestions(ctx context.Context) ([]core.Question, error) {
+	all, err := ss.srv.deps.Inbox.Open(ctx, ss.s.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	out := []core.Question{}
+	for _, q := range all {
+		if q.SessionID == ss.s.ID && !q.Answered {
+			out = append(out, q)
+		}
+	}
+	return out, nil
+}
+
+// handleQuestion returns one of this session's questions, optionally waiting
+// for the answer. A wait that times out returns the still-open question; the
+// client turns that into "not answered yet".
+func (ss *session) handleQuestion(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	q, err := ss.srv.deps.Inbox.Get(r.Context(), id)
+	if err != nil || q.SessionID != ss.s.ID {
+		// Another session's question is reported as missing, not forbidden,
+		// so its existence does not leak.
+		writeErr(w, http.StatusNotFound, wire.CodeNotFound, "no question "+id+" from this session (see galactus questions)")
+		return
+	}
+	if q.Answered || r.URL.Query().Get("wait") != "1" {
+		writeJSON(w, q)
+		return
+	}
+	ctx := r.Context()
+	if t := r.URL.Query().Get("timeout"); t != "" {
+		d, err := time.ParseDuration(t)
+		if err != nil || d <= 0 {
+			writeErr(w, http.StatusBadRequest, wire.CodeBadRequest, "invalid timeout "+strconv.Quote(t))
+			return
+		}
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, d)
+		defer cancel()
+	}
+	defer ss.enter()()
+	answered, err := ss.srv.deps.Inbox.Wait(ctx, id)
+	switch {
+	case err == nil:
+		writeJSON(w, answered)
+	case errors.Is(err, context.DeadlineExceeded) && r.Context().Err() == nil:
+		writeJSON(w, q)
+	default:
+		writeCoreErr(w, err)
+	}
+}
+
+// ---------------------------------------------------------------- preview
+
+const previewsOff = "previews are not available: the control plane has no preview domain configured. To show the user a running program, take a picture with \"galactus screenshot\", or deploy to a test target (galactus targets) and give them its address"
+
+func (ss *session) previewView(ctx context.Context, p core.Preview) wire.PreviewView {
+	v := wire.PreviewView{Preview: p, NodeName: p.NodeID}
+	if n, err := ss.srv.deps.Nodes.Get(ctx, p.NodeID); err == nil && n.Name != "" {
+		v.NodeName = n.Name
+	}
+	return v
+}
+
+func (ss *session) previews(ctx context.Context) ([]wire.PreviewView, error) {
+	out := []wire.PreviewView{}
+	if ss.srv.deps.Previews == nil {
+		return out, nil
+	}
+	ps, err := ss.srv.deps.Previews.List(ctx, ss.s.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range ps {
+		if p.SessionID == ss.s.ID {
+			out = append(out, ss.previewView(ctx, p))
+		}
+	}
+	return out, nil
+}
+
+func (ss *session) handlePreviews(w http.ResponseWriter, r *http.Request) {
+	out, err := ss.previews(r.Context())
+	if err != nil {
+		writeCoreErr(w, err)
+		return
+	}
+	writeJSON(w, out)
+}
+
+// maxPreviews bounds the previews one session keeps open.
+const maxPreviews = 20
+
+func (ss *session) handlePreviewCreate(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	var req wire.PreviewRequest
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	if req.Port < 1 || req.Port > 65535 {
+		writeErr(w, http.StatusBadRequest, wire.CodeBadRequest, "--port must be a TCP port number (1-65535)")
+		return
+	}
+	if ss.srv.deps.Previews == nil {
+		writeUnavailable(w, previewsOff)
+		return
+	}
+	nodeArg, jobID := req.Node, req.Job
+	if req.Local && (nodeArg == "" || jobID != "") {
+		writeErr(w, http.StatusBadRequest, wire.CodeBadRequest, "--local reaches a machine's own localhost outside any job: give --node NODE and no --job")
+		return
+	}
+
+	jobs, err := ss.sessionJobs(ctx)
+	if err != nil {
+		writeCoreErr(w, err)
+		return
+	}
+	var node core.Node
+	switch {
+	case req.Local:
+		if node, err = ss.srv.deps.Nodes.Get(ctx, nodeArg); err != nil {
+			writeErr(w, http.StatusNotFound, wire.CodeNotFound, "no machine "+nodeArg+" (see galactus nodes)")
+			return
+		}
+		// The machine decides whether its own localhost may be reached
+		// (its helper refuses unless started with --allow-local-tunnels).
+		// Try it before anything is created, and pass its answer on.
+		dctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		c, err := ss.srv.deps.Nodes.Dial(dctx, node.ID, "", req.Port)
+		cancel()
+		if err != nil {
+			code, status := wire.CodeBadRequest, http.StatusBadRequest
+			if strings.Contains(err.Error(), "allow-local-tunnels") {
+				code, status = wire.CodeForbidden, http.StatusForbidden
+			}
+			writeErr(w, status, code, fmt.Sprintf("cannot reach port %d on %s's own localhost: %v. A machine allows this only when its owner starts its helper with --allow-local-tunnels; otherwise preview a job of yours (galactus run --detach, then --job JOB)", req.Port, node.Name, err))
+			return
+		}
+		c.Close()
+	case jobID == "":
+		// The common case is one dev server started with --detach, on
+		// --node if given.
+		var live []wire.JobInfo
+		for _, j := range jobs {
+			if !isFinal(j.State) && j.NodeID != "" && (j.Detached || nodeArg != "") &&
+				(nodeArg == "" || nodeArg == j.NodeID || nodeArg == j.NodeName) {
+				live = append(live, j)
+			}
+		}
+		if len(live) != 1 {
+			where := ""
+			if nodeArg != "" {
+				where = " on " + nodeArg
+			}
+			writeErr(w, http.StatusBadRequest, wire.CodeBadRequest, fmt.Sprintf("%d jobs of this session are running%s; a preview reaches a job of yours, say which with --job JOB (galactus jobs). A machine's own localhost outside any job needs --local --node NODE", len(live), where))
+			return
+		}
+		jobID = live[0].ID
+		fallthrough
+	default:
+		i := slices.IndexFunc(jobs, func(j wire.JobInfo) bool { return j.ID == jobID })
+		if i < 0 {
+			writeErr(w, http.StatusNotFound, wire.CodeNotFound, "no job "+jobID+" in this session (see galactus jobs)")
+			return
+		}
+		if isFinal(jobs[i].State) {
+			writeErr(w, http.StatusBadRequest, wire.CodeBadRequest, fmt.Sprintf("job %s has ended (%s), nothing listens there any more; start the server again with galactus run --detach", jobID, jobs[i].State))
+			return
+		}
+		if node, err = ss.srv.deps.Nodes.Get(ctx, jobs[i].NodeID); err != nil {
+			writeCoreErr(w, err)
+			return
+		}
+		if nodeArg != "" && nodeArg != node.ID && nodeArg != node.Name {
+			writeErr(w, http.StatusBadRequest, wire.CodeBadRequest, fmt.Sprintf("job %s runs on %s, not %s", jobID, node.Name, nodeArg))
+			return
+		}
+	}
+
+	if open, err := ss.previews(ctx); err == nil && len(open) >= maxPreviews &&
+		!slices.ContainsFunc(open, func(p wire.PreviewView) bool { return p.NodeID == node.ID && p.JobID == jobID && p.Port == req.Port }) {
+		writeErr(w, http.StatusConflict, wire.CodeConflict, fmt.Sprintf("this session has %d previews open, the most it may have; close those no longer needed with galactus preview --close ID (galactus previews)", len(open)))
+		return
+	}
+
+	p, err := ss.srv.deps.Previews.Create(ctx, core.Preview{
+		ProjectID: ss.s.ProjectID,
+		SessionID: ss.s.ID,
+		NodeID:    node.ID,
+		JobID:     jobID,
+		Port:      req.Port,
+	})
+	if err != nil {
+		// The port and the node were validated above, so what is left to be
+		// invalid is the configuration.
+		if errors.Is(err, core.ErrInvalid) {
+			ss.srv.previewsOK.Store(-1)
+			writeUnavailable(w, previewsOff+" ("+err.Error()+")")
+			return
+		}
+		writeCoreErr(w, err)
+		return
+	}
+	ss.srv.previewsOK.Store(1)
+	resp := wire.PreviewView{Preview: p, NodeName: node.Name}
+	if !req.Local {
+		// A URL to nothing wastes the user's testing window, so check first.
+		dctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		if c, err := ss.srv.deps.Nodes.Dial(dctx, node.ID, jobID, req.Port); err != nil {
+			resp.Warning = fmt.Sprintf("nothing answers on port %d on %s yet (%v); the URL works once the server listens", req.Port, node.Name, err)
+		} else {
+			c.Close()
+		}
+	}
+	writeJSON(w, resp)
+}
+
+func (ss *session) handlePreviewDelete(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if ss.srv.deps.Previews == nil {
+		writeUnavailable(w, previewsOff)
+		return
+	}
+	p, err := ss.srv.deps.Previews.Get(r.Context(), id)
+	if err != nil || p.SessionID != ss.s.ID {
+		writeErr(w, http.StatusNotFound, wire.CodeNotFound, "no preview "+id+" in this session (see galactus previews)")
+		return
+	}
+	if err := ss.srv.deps.Previews.Delete(r.Context(), id); err != nil {
+		writeCoreErr(w, err)
+		return
+	}
+	writeJSON(w, ss.previewView(r.Context(), p))
+}
+
+// ---------------------------------------------------------------- screenshot
+
+func (ss *session) handleScreenshot(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	arg := r.URL.Query().Get("node")
+	// A screenshot shows the owner's real screen (mail, passwords, ...).
+	// It takes the owner's consent on the machine itself, and a session
+	// only looks at machines it is working on: those that ran one of its
+	// jobs.
+	jobs, err := ss.sessionJobs(ctx)
+	if err != nil {
+		writeCoreErr(w, err)
+		return
+	}
+	used := map[string]bool{}
+	for _, j := range jobs {
+		if j.NodeID != "" {
+			used[j.NodeID] = true
+		}
+	}
+	var node core.Node
+	if arg != "" {
+		n, err := ss.srv.deps.Nodes.Get(ctx, arg)
+		if err != nil {
+			writeErr(w, http.StatusNotFound, wire.CodeNotFound, "no machine "+arg+" (see galactus nodes)")
+			return
+		}
+		if why := screenshotRefusal(n, used); why != "" {
+			writeErr(w, http.StatusForbidden, wire.CodeForbidden, why)
+			return
+		}
+		node = n
+	} else {
+		nodes, err := ss.srv.deps.Nodes.List(ctx)
+		if err != nil {
+			writeCoreErr(w, err)
+			return
+		}
+		var cands []core.Node
+		var refused []string
+		for _, n := range nodes {
+			if !n.Online || len(n.Capabilities.Displays) == 0 {
+				continue
+			}
+			if why := screenshotRefusal(n, used); why != "" {
+				refused = append(refused, why)
+				continue
+			}
+			cands = append(cands, n)
+		}
+		if len(cands) != 1 {
+			names := make([]string, len(cands))
+			for i, n := range cands {
+				names[i] = n.Name
+			}
+			msg := "no online machine with a display may be captured by this session"
+			if len(refused) > 0 {
+				msg += ": " + strings.Join(refused, "; ")
+			}
+			if len(cands) > 1 {
+				msg = "several machines can be captured (" + strings.Join(names, ", ") + "); choose one with --node"
+			}
+			writeErr(w, http.StatusBadRequest, wire.CodeBadRequest, msg)
+			return
+		}
+		node = cands[0]
+	}
+	png, err := ss.srv.deps.Nodes.Screenshot(ctx, node.ID)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, wire.CodeInternal, "screenshot on "+node.Name+" failed: "+err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set(wire.HeaderNode, node.Name)
+	w.Write(png)
+}
+
+// screenshotRefusal says why this session may not capture n's screen, or "".
+func screenshotRefusal(n core.Node, usedByJobs map[string]bool) string {
+	if n.Capabilities.Screenshots != "on" {
+		return n.Name + ": the owner has not enabled screen capture on this machine (it is off unless they start its helper with --allow-screenshots). If you need to see its screen, ask with galactus ask --no-wait and say why"
+	}
+	if !usedByJobs[n.ID] {
+		return n.Name + ": this session has not run a job there; a session may only capture machines it ran a job on (galactus run --on " + n.Name + " first)"
+	}
+	return ""
+}
+
+// ---------------------------------------------------------------- pr, sync
+
+func (ss *session) handlePR(w http.ResponseWriter, r *http.Request) {
+	var req wire.PRRequest
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	req.Title = strings.TrimSpace(req.Title)
+	if req.Title == "" {
+		writeErr(w, http.StatusBadRequest, wire.CodeBadRequest, "a pull request needs a --title")
+		return
+	}
+	// Projects knows a working tree by the session that created it, which
+	// after a handoff is not this session: the checkout names the tree and
+	// branch, this session is recorded as the one that opened the pull
+	// request (prOpener). It also announces the pull request on the bus.
+	//
+	// A push the project's AI-traces check refuses comes back wrapping
+	// core.ErrInvalid; its text names the commit and what was found and is
+	// passed on as it is (exit code 2), so the agent amends and retries.
+	var pr core.PullRequest
+	var err error
+	if po, ok := ss.srv.deps.Projects.(prOpener); ok {
+		pr, err = po.OpenPRAs(r.Context(), ss.s.ProjectID, ss.s.Checkout(), ss.s.ID, req.Title, req.Body)
+	} else {
+		pr, err = ss.srv.deps.Projects.OpenPR(r.Context(), ss.s.ProjectID, ss.s.Checkout(), req.Title, req.Body)
+	}
+	if err != nil {
+		writeCoreErr(w, err)
+		return
+	}
+	writeJSON(w, pr)
+}
+
+// prOpener is the optional capability of Deps.Projects (*project.Service has
+// it) to open a pull request for a session that works in another session's
+// checkout.
+type prOpener interface {
+	OpenPRAs(ctx context.Context, projectID, checkoutID, actingSessionID, title, body string) (core.PullRequest, error)
+}
+
+// Syncer is the optional capability of Deps.Projects behind `galactus sync`
+// when Deps.Sync is not set. sessionID is Session.Checkout().
+type Syncer interface {
+	SyncCheckout(ctx context.Context, projectID, sessionID string) (core.SyncResult, error)
+}
+
+// CheckoutStatuser is the optional capability of Deps.Projects that adds the
+// git view of the checkout to `galactus status` when Deps.CheckoutStatus is
+// not set.
+type CheckoutStatuser interface {
+	CheckoutStatus(ctx context.Context, projectID, sessionID string) (core.CheckoutStatus, error)
+}
+
+const syncOff = "sync is not available on this control plane yet. Your checkout has what the default branch held when the session started; the pull request will show conflicts, if any"
+
+func (ss *session) handleSync(w http.ResponseWriter, r *http.Request) {
+	sync := ss.srv.deps.Sync
+	if sync == nil {
+		writeUnavailable(w, syncOff)
+		return
+	}
+	got, err := sync(r.Context(), ss.s.ProjectID, ss.s.Checkout())
+	if err != nil {
+		writeCoreErr(w, err)
+		return
+	}
+	res := wire.SyncResult{DefaultBranch: got.DefaultBranch, Fetched: got.Fetched, NewCommits: got.NewCommits, Message: got.Message}
+	if res.DefaultBranch == "" {
+		if p, err := ss.srv.deps.Projects.Get(r.Context(), ss.s.ProjectID); err == nil {
+			res.DefaultBranch = p.DefaultBranch
+		}
+	}
+	if res.DefaultBranch != "" {
+		res.Ref = "origin/" + res.DefaultBranch
+	}
+	writeJSON(w, res)
+}
+
+// ---------------------------------------------------------------- status
+
+func (ss *session) handleStatus(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	cur := ss.current()
+	st := wire.Status{Session: cur, Branch: cur.Branch}
+	p, err := ss.srv.deps.Projects.Get(ctx, ss.s.ProjectID)
+	if err != nil {
+		writeCoreErr(w, err)
+		return
+	}
+	st.Project = p
+	if st.OpenQuestions, err = ss.openQuestions(ctx); err != nil {
+		writeCoreErr(w, err)
+		return
+	}
+	if st.Jobs, err = ss.sessionJobs(ctx); err != nil {
+		writeCoreErr(w, err)
+		return
+	}
+	if st.Previews, err = ss.previews(ctx); err != nil {
+		// Status is what an agent reads when something is odd; a preview
+		// service in trouble must not take it away.
+		st.Previews = []wire.PreviewView{}
+	}
+	if cs := ss.srv.deps.CheckoutStatus; cs != nil {
+		// Likewise optional: git trouble leaves the field out.
+		if c, err := cs(ctx, ss.s.ProjectID, ss.s.Checkout()); err == nil {
+			st.Checkout = &c
+		}
+	}
+	writeJSON(w, st)
+}
+
+// ---------------------------------------------------------------- doctor
+
+func (ss *session) handleDoctor(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	d := ss.srv.deps
+	var checks []wire.Check
+	add := func(name, status, detail, hint string) {
+		checks = append(checks, wire.Check{Name: name, Status: status, Detail: detail, Hint: hint})
+	}
+
+	cur := ss.current()
+	detail := fmt.Sprintf("%s, state %s, branch %s", cur.ID, cur.State, cur.Branch)
+	if p, err := d.Projects.Get(ctx, ss.s.ProjectID); err != nil {
+		add("session", wire.CheckFail, detail+"; the project cannot be read: "+err.Error(), "")
+	} else {
+		detail += ", project " + p.Name
+		switch {
+		case p.GitHubRepo == "":
+			add("session", wire.CheckWarn, detail+"; the project is not linked to GitHub", "galactus pr cannot open a pull request until the user links a repository")
+		default:
+			add("session", wire.CheckOK, detail+" (github.com/"+p.GitHubRepo+")", "")
+		}
+	}
+
+	if nodes, err := d.Nodes.List(ctx); err != nil {
+		add("run", wire.CheckFail, "the machine list cannot be read: "+err.Error(), "")
+	} else {
+		now := time.Now()
+		var usable, down []string
+		for _, n := range nodes {
+			if why := unavailable(n, now); why != "" {
+				down = append(down, n.Name+" ("+why+")")
+			} else {
+				usable = append(usable, n.Name)
+			}
+		}
+		switch {
+		case len(nodes) == 0:
+			add("run", wire.CheckUnavailable, "no machines are enrolled, so galactus run, matrix, fetch and screenshot cannot work", "ask the user to enrol a machine; meanwhile work in the sandbox")
+		case len(usable) == 0:
+			add("run", wire.CheckUnavailable, "no machine can take jobs now: "+strings.Join(down, ", "), "ask the user to start or unpause one (galactus ask --no-wait ...)")
+		case len(down) > 0:
+			add("run", wire.CheckOK, "usable: "+strings.Join(usable, ", ")+"; not now: "+strings.Join(down, ", "), "")
+		default:
+			add("run", wire.CheckOK, "usable: "+strings.Join(usable, ", "), "")
+		}
+	}
+
+	switch {
+	case d.Previews == nil:
+		add("preview", wire.CheckUnavailable, "previews are switched off on this control plane", "use galactus screenshot or a test deployment to show results")
+	case d.PreviewDomain != "" || ss.srv.previewsOK.Load() > 0:
+		s := "preview URLs can be created"
+		if d.PreviewDomain != "" {
+			s += " (under " + d.PreviewDomain + ")"
+		}
+		add("preview", wire.CheckOK, s, "")
+	case ss.srv.previewsOK.Load() < 0:
+		add("preview", wire.CheckUnavailable, "no preview domain is configured", "use galactus screenshot or a test deployment to show results")
+	default:
+		add("preview", wire.CheckWarn, "not tried yet; galactus preview says so if no preview domain is configured", "")
+	}
+
+	if d.Deployments == nil {
+		add("deploy", wire.CheckUnavailable, "deployments are switched off on this control plane", "")
+	} else if targets, err := d.Deployments.ListTargets(ctx); err != nil {
+		add("deploy", wire.CheckFail, "the targets cannot be read: "+err.Error(), "")
+	} else {
+		var ready, unready []string
+		for _, t := range targets {
+			s := t.Name + " (" + string(t.Kind) + ")"
+			if t.HostKey == "" {
+				unready = append(unready, s)
+			} else {
+				ready = append(ready, s)
+			}
+		}
+		switch {
+		case len(targets) == 0:
+			add("deploy", wire.CheckUnavailable, "no deployment targets are registered", "the user registers servers in the control panel; ask if the task needs one")
+		case len(ready) == 0:
+			add("deploy", wire.CheckUnavailable, "no target is ready; never checked by the user: "+strings.Join(unready, ", "), "the user has to check the target once in the control panel (this pins its host key)")
+		case len(unready) > 0:
+			add("deploy", wire.CheckOK, "targets: "+strings.Join(ready, ", ")+"; not ready (never checked by the user): "+strings.Join(unready, ", "), "galactus targets shows what runs where")
+		default:
+			add("deploy", wire.CheckOK, "targets: "+strings.Join(ready, ", "), "galactus targets shows what runs where")
+		}
+	}
+
+	if d.ArtifactsDir == "" {
+		add("artifact", wire.CheckUnavailable, "artifacts are switched off on this control plane", "")
+	} else if as, err := ss.srv.Artifacts(ss.s.ID); err != nil {
+		add("artifact", wire.CheckFail, "the artifact store cannot be read: "+err.Error(), "")
+	} else {
+		var used int64
+		for _, a := range as {
+			used += a.Size
+		}
+		add("artifact", wire.CheckOK, fmt.Sprintf("%d of at most %d stored, %s of %s used, at most %s per file; when the control plane's store is full, the oldest artifacts of all sessions are removed", len(as), ss.srv.maxArtifacts, wire.FormatBytes(uint64(used)), wire.FormatBytes(uint64(d.ArtifactMaxSession)), wire.FormatBytes(uint64(d.ArtifactMaxFile))), "")
+	}
+
+	if d.Sync == nil {
+		add("sync", wire.CheckUnavailable, "galactus sync is not available on this control plane yet", "")
+	} else {
+		add("sync", wire.CheckOK, "galactus sync fetches the default branch", "")
+	}
+	writeJSON(w, wire.Doctor{Checks: checks})
+}

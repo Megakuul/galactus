@@ -1,0 +1,620 @@
+package agent
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/megakuul/galactus/internal/core"
+)
+
+// Claude drives Claude Code (researched against 2.1.318, re-verified against
+// 2.1.347).
+//
+// One `claude -p` process with stream-json on both stdin and stdout serves
+// many turns: a user message is one JSON line on stdin, every turn ends with
+// one `result` line, and a turn is stopped with an `interrupt` control
+// request that leaves the process (its background shells, MCP servers and
+// caches) alive. This is the same protocol the Claude Agent SDK speaks to
+// the CLI.
+type Claude struct{}
+
+func (Claude) Kind() core.AgentKind { return core.AgentClaude }
+func (Claude) LongLived() bool      { return true }
+
+// NewRef: claude accepts a caller-chosen session UUID (--session-id).
+func (Claude) NewRef() string { return newUUID() }
+
+func (Claude) Usage(Session) (core.Usage, bool) {
+	// Usage arrives in the output stream (rate_limit_event).
+	return core.Usage{}, false
+}
+
+const (
+	claudeSettingsFile     = "claude-settings.json"
+	claudeInstructionsFile = "claude-instructions.md"
+)
+
+// The session's private CLAUDE_CONFIG_DIR gets the owner's settings, user
+// memory, skills, agents, commands, plugins and output styles, and
+// .claude.json (MCP servers of user scope, the finished onboarding) without
+// its per-project records, which name the owner's other projects.
+// Conversations (projects/), history and caches are the session's own.
+func (Claude) SeedConfig(account, private string) error {
+	if err := seedConfig(account, private, "settings.json", "CLAUDE.md", "keybindings.json", "skills", "agents", "commands", "plugins", "output-styles", "rules"); err != nil {
+		return err
+	}
+	b, err := os.ReadFile(filepath.Join(account, ".claude.json"))
+	if err != nil {
+		return nil // a new account has none
+	}
+	var state map[string]json.RawMessage
+	if json.Unmarshal(b, &state) != nil {
+		return nil // not ours to repair; the CLI starts without it
+	}
+	delete(state, "projects")
+	if b, err = json.Marshal(state); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(private, ".claude.json"), b, 0o600)
+}
+
+func (Claude) CredentialFiles() []string { return []string{".credentials.json"} }
+
+func (Claude) ValidCredential(_ string, data []byte) bool {
+	return jsonHasStrings(data, []string{"claudeAiOauth"}, "accessToken", "refreshToken")
+}
+
+// UserInstructions: the text is appended to the system prompt from a file in
+// the session's read-only install directory.
+func (Claude) UserInstructions() bool { return true }
+
+func (Claude) EgressHosts() []string {
+	return []string{"api.anthropic.com", "claude.ai", "*.claude.ai", "console.anthropic.com", "platform.claude.com", "*.claude.com",
+		"statsig.anthropic.com", "mcp-proxy.anthropic.com", "downloads.claude.ai"}
+}
+
+func (Claude) Install(s Session) error {
+	if err := installHook(s, "block"); err != nil {
+		return err
+	}
+	// Passed with --settings: an extra settings layer for this process, so
+	// neither the account's settings.json nor the project's .claude/ is
+	// edited, and the project's own settings and hooks keep working.
+	settings := map[string]any{
+		"hooks": map[string]any{
+			"Stop": []any{map[string]any{
+				"hooks": []any{map[string]any{
+					"type":    "command",
+					"command": stopHookCommand(s, "block"),
+					"timeout": 120, // seconds
+				}},
+			}},
+		},
+		// Pre-accepts the one-time "running in Bypass Permissions mode"
+		// dialog of the interactive UI (Attach).
+		"skipDangerousModePermissionPrompt": true,
+	}
+	if s.NoAttribution {
+		// [RUN] the settings schema text of Claude Code 2.1.347 documents
+		// "attribution" with the fields commit, pr and sessionUrl; empty
+		// strings and false hide all of it. The object form is the one older
+		// versions accept too.
+		settings["attribution"] = map[string]any{"commit": "", "pr": "", "sessionUrl": false}
+	}
+	b, err := json.MarshalIndent(settings, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(s.InstallDir, claudeSettingsFile), append(b, '\n'), 0o644); err != nil {
+		return err
+	}
+	return writeInstructions(filepath.Join(s.InstallDir, claudeInstructionsFile), s.Instructions)
+}
+
+func (Claude) env(s Session) []string {
+	return []string{
+		// Relocates .claude.json, .credentials.json, settings.json and the
+		// conversation transcripts.
+		"CLAUDE_CONFIG_DIR=" + s.ConfigDir,
+		// The CLI is installed read-only by the host.
+		"DISABLE_AUTOUPDATER=1",
+	}
+}
+
+func (Claude) common(s Session) []string {
+	argv := []string{
+		// The sandbox is the boundary; nothing may block on a prompt.
+		"--permission-mode", "bypassPermissions",
+		"--settings", filepath.Join(s.InstallDir, claudeSettingsFile),
+	}
+	if s.Instructions != "" {
+		// An addition to the CLI's own system prompt; CLAUDE.md files of the
+		// account and the project are loaded as always. The CLI records the
+		// system prompt with the conversation and re-renders it only after
+		// a compaction, so a change of the instructions reaches a running
+		// conversation then.
+		argv = append(argv, "--append-system-prompt-file", filepath.Join(s.InstallDir, claudeInstructionsFile))
+	}
+	if s.Model != "" {
+		argv = append(argv, "--model", s.Model)
+	}
+	if s.Effort != "" {
+		argv = append(argv, "--effort", s.Effort)
+	}
+	switch {
+	case s.Ref == "":
+	case s.RefAssigned:
+		argv = append(argv, "--session-id", s.Ref)
+	default:
+		argv = append(argv, "--resume", s.Ref)
+	}
+	return argv
+}
+
+func (c Claude) Headless(s Session, _ string) (Command, error) {
+	argv := []string{s.Bin, "--print",
+		"--input-format", "stream-json",
+		"--output-format", "stream-json",
+		"--verbose", // required by stream-json output in print mode
+		// One stream_event line per token; shown live, never stored.
+		"--include-partial-messages",
+		// Text and thinking of sub-agents, marked with parent_tool_use_id.
+		"--forward-subagent-text",
+	}
+	return Command{Argv: append(argv, c.common(s)...), Env: c.env(s)}, nil
+}
+
+func (Claude) Input(text string) ([]byte, error) {
+	type message struct {
+		Role    string `json:"role"`
+		Content string `json:"content"`
+	}
+	b, err := json.Marshal(struct {
+		Type    string  `json:"type"`
+		Message message `json:"message"`
+	}{"user", message{"user", text}})
+	if err != nil {
+		return nil, err
+	}
+	return append(b, '\n'), nil
+}
+
+var claudeRequestSeq atomic.Int64
+
+func (Claude) InterruptInput() []byte {
+	return []byte(fmt.Sprintf(`{"type":"control_request","request_id":"galactus-%d","request":{"subtype":"interrupt"}}`+"\n", claudeRequestSeq.Add(1)))
+}
+
+func (c Claude) Attach(s Session) (Command, error) {
+	return Command{Argv: append([]string{s.Bin}, c.common(s)...), Env: c.env(s)}, nil
+}
+
+func (c Claude) Login(s Session) (Command, error) {
+	// Prints a URL and accepts the pasted code when no browser can be opened.
+	return Command{Argv: []string{s.Bin, "auth", "login", "--claudeai"}, Env: c.env(s)}, nil
+}
+
+func (Claude) NewParser() Parser { return &claudeParser{} }
+
+type claudeParser struct {
+	// rejected is the last rate-limit report that refused a request; the
+	// result line that follows names the error but not the reset time.
+	rejected *claudeRateLimit
+	// apiError is the text of the last synthetic API-error message, which
+	// the result line repeats.
+	apiError string
+	// context is the size of the last request of the main conversation: what
+	// the context window holds now.
+	context int64
+	// tools maps the content block index of the message being streamed to
+	// the tool call written there, per (sub-)agent.
+	tools map[string]*ToolRef
+}
+
+type claudeLine struct {
+	Type      string `json:"type"`
+	Subtype   string `json:"subtype"`
+	SessionID string `json:"session_id"`
+	Message   *struct {
+		Content json.RawMessage `json:"content"`
+		Usage   *claudeUsage    `json:"usage"`
+	} `json:"message"`
+	ParentToolUseID *string         `json:"parent_tool_use_id"`
+	AgentID         string          `json:"agent_id"`
+	Event           json.RawMessage `json:"event"`       // stream_event
+	Status          *string         `json:"status"`      // system/status
+	Tasks           json.RawMessage `json:"tasks"`       // system/background_tasks_changed
+	Summary         string          `json:"summary"`     // system/task_notification
+	TaskID          string          `json:"task_id"`     //
+	Description     string          `json:"description"` // system/task_started
+	TaskType        string          `json:"task_type"`   //
+	ToolUseID       string          `json:"tool_use_id"` //
+	Compact         json.RawMessage `json:"compact_metadata"`
+	CompactResult   string          `json:"compact_result"`
+	Origin          json.RawMessage `json:"origin"` // result: set for turns the CLI started itself
+	ModelUsage      map[string]struct {
+		ContextWindow int64 `json:"contextWindow"`
+	} `json:"modelUsage"`
+	IsAPIError    bool            `json:"is_api_error_message"`
+	IsReplay      bool            `json:"isReplay"`
+	IsSynthetic   bool            `json:"isSynthetic"`
+	Error         string          `json:"error"`
+	RateLimitInfo json.RawMessage `json:"rate_limit_info"`
+	// result
+	IsError        bool            `json:"is_error"`
+	Result         string          `json:"result"`
+	Errors         []string        `json:"errors"`
+	APIErrorStatus int             `json:"api_error_status"`
+	APIError       string          `json:"api_error"`
+	TerminalReason string          `json:"terminal_reason"`
+	Usage          json.RawMessage `json:"usage"`
+	TotalCostUSD   *float64        `json:"total_cost_usd"`
+	NumTurns       *int            `json:"num_turns"`
+	DurationMS     *int64          `json:"duration_ms"`
+	// system/api_retry, system/permission_denied
+	Attempt    int    `json:"attempt"`
+	MaxRetries int    `json:"max_retries"`
+	ToolName   string `json:"tool_name"`
+}
+
+type claudeUsage struct {
+	InputTokens         int64 `json:"input_tokens"`
+	CacheCreationTokens int64 `json:"cache_creation_input_tokens"`
+	CacheReadTokens     int64 `json:"cache_read_input_tokens"`
+}
+
+// claudeStream is the Messages API streaming event inside a stream_event.
+type claudeStream struct {
+	Type         string `json:"type"`
+	Index        int    `json:"index"`
+	ContentBlock *struct {
+		Type string `json:"type"`
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	} `json:"content_block"`
+	Delta *struct {
+		Type        string `json:"type"`
+		Text        string `json:"text"`
+		Thinking    string `json:"thinking"`
+		PartialJSON string `json:"partial_json"`
+	} `json:"delta"`
+}
+
+type claudeBlock struct {
+	Type      string          `json:"type"`
+	Text      string          `json:"text"`
+	Thinking  string          `json:"thinking"`
+	ID        string          `json:"id"`
+	Name      string          `json:"name"`
+	Input     json.RawMessage `json:"input"`
+	ToolUseID string          `json:"tool_use_id"`
+	Content   json.RawMessage `json:"content"`
+	IsError   bool            `json:"is_error"`
+}
+
+type claudeRateLimit struct {
+	Status         string   `json:"status"`
+	ResetsAt       int64    `json:"resetsAt"` // unix seconds
+	RateLimitType  string   `json:"rateLimitType"`
+	Utilization    *float64 `json:"utilization"` // 0-1
+	UnifiedWindows map[string]struct {
+		Utilization *float64 `json:"utilization"`
+		ResetsAt    int64    `json:"resetsAt"`
+		Status      string   `json:"status"`
+	} `json:"unifiedWindows"`
+}
+
+func (p *claudeParser) Line(line []byte) Output {
+	var l claudeLine
+	if err := json.Unmarshal(line, &l); err != nil || l.Type == "" {
+		return Output{}
+	}
+	var out Output
+	parent := ""
+	if l.ParentToolUseID != nil {
+		parent = *l.ParentToolUseID
+	}
+	// with marks events of subagents, so a UI can nest them under the tool
+	// call that started the sub-agent.
+	with := func(data map[string]any) map[string]any {
+		if parent != "" {
+			data["parent_tool_use_id"] = parent
+		}
+		if l.AgentID != "" {
+			data["agent_id"] = l.AgentID
+		}
+		return data
+	}
+	switch l.Type {
+	case "stream_event":
+		out.Transient = true
+		out.Deltas = p.stream(l.Event, parent)
+	case "system":
+		switch l.Subtype {
+		case "init":
+			out.Ref = l.SessionID
+			out.TurnStart = true
+		case "thinking_tokens":
+			out.Transient = true // a counter per thinking token
+		case "status":
+			switch {
+			case l.Status != nil && *l.Status == "compacting":
+				out.Notices = append(out.Notices, Notice{Detail: "the agent is compacting its conversation to free context", Data: map[string]any{"compacting": true}})
+			case l.CompactResult != "" && l.CompactResult != "success":
+				out.Notices = append(out.Notices, Notice{Detail: "compacting the conversation failed: " + l.CompactResult, Data: map[string]any{"compacting": false}})
+			}
+		case "compact_boundary":
+			var m struct {
+				Trigger    string `json:"trigger"`
+				PreTokens  int64  `json:"pre_tokens"`
+				PostTokens int64  `json:"post_tokens"`
+			}
+			_ = json.Unmarshal(l.Compact, &m)
+			p.context = m.PostTokens
+			out.Notices = append(out.Notices, Notice{
+				Detail: fmt.Sprintf("the agent compacted its conversation (%s): %d tokens of context before, %d after. Older messages are now a summary.",
+					firstNonEmpty(m.Trigger, "auto"), m.PreTokens, m.PostTokens),
+				Data: map[string]any{"compaction": map[string]any{"trigger": m.Trigger, "pre_tokens": m.PreTokens, "post_tokens": m.PostTokens}},
+			})
+		case "background_tasks_changed":
+			var raw []struct {
+				TaskID      string `json:"task_id"`
+				TaskType    string `json:"task_type"`
+				Description string `json:"description"`
+			}
+			_ = json.Unmarshal(l.Tasks, &raw)
+			tasks := make([]Task, 0, len(raw))
+			for _, t := range raw {
+				tasks = append(tasks, Task{ID: t.TaskID, Kind: t.TaskType, Description: t.Description})
+			}
+			out.Tasks = &tasks
+		case "task_started":
+			out.Notices = append(out.Notices, Notice{
+				Detail: "background work started: " + firstNonEmpty(l.Description, l.TaskType, l.TaskID),
+				Data:   map[string]any{"task": map[string]any{"id": l.TaskID, "kind": l.TaskType, "status": "started", "tool_use_id": l.ToolUseID}},
+			})
+		case "task_notification":
+			status := "ended"
+			if l.Status != nil && *l.Status != "" {
+				status = *l.Status
+			}
+			out.Notices = append(out.Notices, Notice{
+				Detail: "background work " + status + ": " + firstNonEmpty(l.Summary, l.TaskID),
+				Data:   map[string]any{"task": map[string]any{"id": l.TaskID, "status": status, "tool_use_id": l.ToolUseID}},
+			})
+		case "api_retry":
+			out.Events = append(out.Events, event(core.EventError, map[string]any{
+				"message": fmt.Sprintf("API request failed (%s), retrying (attempt %d of %d)", firstNonEmpty(l.Error, "error"), l.Attempt, l.MaxRetries),
+				"warning": true,
+			}))
+		case "permission_denied":
+			var m struct {
+				Message string `json:"message"`
+			}
+			_ = json.Unmarshal(line, &m)
+			out.Events = append(out.Events, event(core.EventError, map[string]any{"message": m.Message, "warning": true}))
+		}
+	case "assistant":
+		if l.Message == nil {
+			break
+		}
+		if u := l.Message.Usage; u != nil && parent == "" && !l.IsAPIError {
+			if n := u.InputTokens + u.CacheCreationTokens + u.CacheReadTokens; n > 0 {
+				p.context = n
+			}
+		}
+		for _, b := range claudeBlocks(l.Message.Content) {
+			switch b.Type {
+			case "text":
+				if l.IsAPIError {
+					// A synthetic message carrying an API error ("Not
+					// logged in", a usage limit); the result line follows.
+					p.apiError = b.Text
+					out.Events = append(out.Events, event(core.EventError, errorData{b.Text}))
+				} else if b.Text != "" {
+					out.Events = append(out.Events, event(core.EventAssistant, with(map[string]any{"text": b.Text})))
+				}
+			case "thinking":
+				if b.Thinking != "" {
+					out.Events = append(out.Events, event(core.EventThinking, with(map[string]any{"text": b.Thinking})))
+				}
+			case "tool_use", "server_tool_use", "mcp_tool_use":
+				out.Events = append(out.Events, event(core.EventToolUse, with(map[string]any{"id": b.ID, "name": b.Name, "input": rawOrNull(b.Input)})))
+			}
+		}
+	case "user":
+		if l.Message == nil || l.IsReplay {
+			break
+		}
+		for _, b := range claudeBlocks(l.Message.Content) {
+			switch b.Type {
+			case "tool_result":
+				out.Events = append(out.Events, event(core.EventToolResult, with(map[string]any{"id": b.ToolUseID, "output": rawOrNull(b.Content), "is_error": b.IsError})))
+			case "text":
+				// Text the CLI itself put into the conversation: stop-hook
+				// feedback, the interruption marker.
+				if b.Text != "" {
+					out.Events = append(out.Events, event(core.EventUser, with(map[string]any{"text": b.Text, "synthetic": true})))
+				}
+			}
+		}
+	case "rate_limit_event":
+		var info claudeRateLimit
+		if json.Unmarshal(l.RateLimitInfo, &info) != nil {
+			break
+		}
+		out.Events = append(out.Events, core.Event{Kind: core.EventUsage, Data: l.RateLimitInfo})
+		u := info.usage()
+		out.Usage = &u
+		if info.Status == "rejected" {
+			p.rejected = &info
+		} else {
+			p.rejected = nil
+		}
+	case "result":
+		usage := map[string]any{}
+		if len(l.Usage) > 0 {
+			usage["usage"] = l.Usage
+		}
+		if l.TotalCostUSD != nil {
+			// Cumulative for the process; for a subscription it is the
+			// API-price equivalent, not money owed.
+			usage["total_cost_usd"] = *l.TotalCostUSD
+		}
+		if l.NumTurns != nil {
+			usage["num_turns"] = *l.NumTurns
+		}
+		if l.DurationMS != nil {
+			usage["duration_ms"] = *l.DurationMS
+		}
+		if p.context > 0 {
+			// How full the context window is: the number a person watches
+			// in the CLI's status line.
+			usage["context_tokens"] = p.context
+			var window int64
+			for _, m := range l.ModelUsage {
+				if m.ContextWindow > window {
+					window = m.ContextWindow
+				}
+			}
+			if window > 0 {
+				usage["context_window"] = window
+			}
+		}
+		if len(usage) > 0 {
+			out.Events = append(out.Events, event(core.EventUsage, usage))
+		}
+		out.Turn = p.result(l)
+		// The CLI names what started a turn it began on its own (the end of
+		// a background task); a turn answering a message has no origin.
+		out.Turn.Spontaneous = len(l.Origin) > 0 && string(l.Origin) != "null"
+		p.tools = nil
+		if out.Turn.Failed && out.Turn.Message != p.apiError {
+			out.Events = append(out.Events, event(core.EventError, errorData{out.Turn.Message}))
+		}
+		p.apiError = ""
+	}
+	return out
+}
+
+// stream turns one Messages API streaming event into deltas.
+func (p *claudeParser) stream(raw json.RawMessage, parent string) []Delta {
+	var e claudeStream
+	if json.Unmarshal(raw, &e) != nil {
+		return nil
+	}
+	key := fmt.Sprintf("%s/%d", parent, e.Index)
+	switch e.Type {
+	case "content_block_start":
+		if b := e.ContentBlock; b != nil && strings.HasSuffix(b.Type, "tool_use") {
+			if p.tools == nil {
+				p.tools = map[string]*ToolRef{}
+			}
+			ref := &ToolRef{ID: b.ID, Name: b.Name}
+			p.tools[key] = ref
+			return []Delta{{Tool: ref, Parent: parent}}
+		}
+	case "content_block_delta":
+		if e.Delta == nil {
+			return nil
+		}
+		switch e.Delta.Type {
+		case "text_delta":
+			if e.Delta.Text != "" {
+				return []Delta{{Text: e.Delta.Text, Parent: parent}}
+			}
+		case "thinking_delta":
+			if e.Delta.Thinking != "" {
+				return []Delta{{Text: e.Delta.Thinking, Thinking: true, Parent: parent}}
+			}
+		case "input_json_delta":
+			if ref := p.tools[key]; ref != nil && e.Delta.PartialJSON != "" {
+				return []Delta{{Text: e.Delta.PartialJSON, Tool: ref, Parent: parent}}
+			}
+		}
+	case "content_block_stop":
+		delete(p.tools, key)
+	}
+	return nil
+}
+
+// result classifies a result line. The subtype is not enough: API and login
+// failures arrive as subtype "success" with is_error set.
+func (p *claudeParser) result(l claudeLine) *TurnEnd {
+	if !l.IsError {
+		return &TurnEnd{}
+	}
+	msg := firstNonEmpty(l.Result, strings.Join(l.Errors, "; "), "claude reported an error ("+firstNonEmpty(l.TerminalReason, l.Subtype)+")")
+	if l.APIErrorStatus == 429 || l.APIError == "usage_limit_reached" {
+		limit := &Limit{Message: msg}
+		if p.rejected != nil && p.rejected.ResetsAt > 0 {
+			limit.Until = time.Unix(p.rejected.ResetsAt, 0)
+		}
+		return &TurnEnd{Failed: true, Message: msg, Limit: limit}
+	}
+	if strings.HasPrefix(l.TerminalReason, "aborted") {
+		return &TurnEnd{Interrupted: true, Message: "interrupted"}
+	}
+	return &TurnEnd{Failed: true, Message: msg}
+}
+
+func (p *claudeParser) Exit(code int, stderr string, interrupted bool) Output {
+	if interrupted {
+		return Output{Turn: &TurnEnd{Interrupted: true, Message: "interrupted"}}
+	}
+	msg := firstNonEmpty(lastLines(stderr, 5), fmt.Sprintf("claude exited with status %d before the turn ended", code))
+	// A conversation that cannot be created or found is not repaired by
+	// running the same command again.
+	noRetry := strings.Contains(msg, "already in use") || strings.Contains(msg, "No conversation found")
+	return Output{Turn: &TurnEnd{Failed: true, Message: msg, NoRetry: noRetry}}
+}
+
+// claudeBlocks reads message content, which is a string or a list of blocks.
+func claudeBlocks(raw json.RawMessage) []claudeBlock {
+	var blocks []claudeBlock
+	if json.Unmarshal(raw, &blocks) == nil {
+		return blocks
+	}
+	var text string
+	if json.Unmarshal(raw, &text) == nil && text != "" {
+		return []claudeBlock{{Type: "text", Text: text}}
+	}
+	return nil
+}
+
+func (r claudeRateLimit) usage() core.Usage {
+	u := unknownUsage(now())
+	set := func(kind string, util *float64, resets int64) {
+		if util == nil {
+			return
+		}
+		var at time.Time
+		if resets > 0 {
+			at = time.Unix(resets, 0)
+		}
+		switch {
+		case kind == "five_hour":
+			u.WindowPercent, u.WindowResets = *util*100, at
+		case strings.HasPrefix(kind, "seven_day") && (kind == "seven_day" || u.WeeklyPercent < *util*100):
+			// Model-specific weekly windows count when they are fuller.
+			u.WeeklyPercent, u.WeeklyResets = *util*100, at
+		}
+	}
+	set(r.RateLimitType, r.Utilization, r.ResetsAt)
+	for _, kind := range []string{"seven_day_overage_included", "seven_day", "five_hour"} {
+		if w, ok := r.UnifiedWindows[kind]; ok {
+			set(kind, w.Utilization, w.ResetsAt)
+		}
+	}
+	if r.Status == "rejected" && r.ResetsAt > 0 {
+		u.LimitedUntil = time.Unix(r.ResetsAt, 0)
+	}
+	return u
+}
+
+func (Claude) SkillsDir(s Session) string { return filepath.Join(s.ConfigDir, "skills") }

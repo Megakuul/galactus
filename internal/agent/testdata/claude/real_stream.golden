@@ -1,0 +1,37 @@
+TURN-START 
+REF         5dff339d-d1c3-4d72-8bf5-da54a6613022
+DELTA       {"Text":"let ","Thinking":true,"Tool":null,"Parent":""}
+DELTA       {"Text":"me ","Thinking":true,"Tool":null,"Parent":""}
+DELTA       {"Text":"think ","Thinking":true,"Tool":null,"Parent":""}
+DELTA       {"Text":"about ","Thinking":true,"Tool":null,"Parent":""}
+DELTA       {"Text":"this ","Thinking":true,"Tool":null,"Parent":""}
+DELTA       {"Text":"carefully","Thinking":true,"Tool":null,"Parent":""}
+thinking    {"text":"let me think about this carefully"}
+DELTA       {"Text":"hello ","Thinking":false,"Tool":null,"Parent":""}
+DELTA       {"Text":"there ","Thinking":false,"Tool":null,"Parent":""}
+DELTA       {"Text":"this ","Thinking":false,"Tool":null,"Parent":""}
+DELTA       {"Text":"is ","Thinking":false,"Tool":null,"Parent":""}
+DELTA       {"Text":"a ","Thinking":false,"Tool":null,"Parent":""}
+DELTA       {"Text":"streamed ","Thinking":false,"Tool":null,"Parent":""}
+DELTA       {"Text":"reply","Thinking":false,"Tool":null,"Parent":""}
+assistant   {"text":"hello there this is a streamed reply"}
+DELTA       {"Text":"","Thinking":false,"Tool":{"id":"toolu_mock870266682","name":"Bash"},"Parent":""}
+DELTA       {"Text":"{\"command\": \"echo hi","Thinking":false,"Tool":{"id":"toolu_mock870266682","name":"Bash"},"Parent":""}
+DELTA       {"Text":"-from-tool\", \"descri","Thinking":false,"Tool":{"id":"toolu_mock870266682","name":"Bash"},"Parent":""}
+DELTA       {"Text":"ption\": \"mock comman","Thinking":false,"Tool":{"id":"toolu_mock870266682","name":"Bash"},"Parent":""}
+DELTA       {"Text":"d\"}","Thinking":false,"Tool":{"id":"toolu_mock870266682","name":"Bash"},"Parent":""}
+tool_use    {"id":"toolu_mock870266682","input":{"command":"echo hi-from-tool","description":"mock command"},"name":"Bash"}
+usage       {"status":"allowed","resetsAt":1797890626,"rateLimitType":"five_hour","isUsingOverage":false,"unifiedWindows":{"five_hour":{"utilization":0.37,"resetsAt":1797890626,"status":"allowed"},"seven_day":{"utilization":0.42,"resetsAt":1798190626,"status":"allowed"}}}
+USAGE       {"window_percent":37,"weekly_percent":42,"window_resets":"2026-12-21T22:03:46Z","weekly_resets":"2026-12-25T09:23:46Z","limited_until":"0001-01-01T00:00:00Z","updated_at":"2026-12-21T20:00:00Z","active_sessions":0}
+tool_result {"id":"toolu_mock870266682","is_error":false,"output":"hi-from-tool"}
+DELTA       {"Text":"The ","Thinking":false,"Tool":null,"Parent":""}
+DELTA       {"Text":"tool ","Thinking":false,"Tool":null,"Parent":""}
+DELTA       {"Text":"finished. ","Thinking":false,"Tool":null,"Parent":""}
+DELTA       {"Text":"Done.","Thinking":false,"Tool":null,"Parent":""}
+assistant   {"text":"The tool finished. Done."}
+usage       {"status":"allowed","resetsAt":1797890627,"rateLimitType":"five_hour","isUsingOverage":false,"unifiedWindows":{"five_hour":{"utilization":0.37,"resetsAt":1797890627,"status":"allowed"},"seven_day":{"utilization":0.42,"resetsAt":1798190627,"status":"allowed"}}}
+USAGE       {"window_percent":37,"weekly_percent":42,"window_resets":"2026-12-21T22:03:47Z","weekly_resets":"2026-12-25T09:23:47Z","limited_until":"0001-01-01T00:00:00Z","updated_at":"2026-12-21T20:00:00Z","active_sessions":0}
+usage       {"context_tokens":4000,"context_window":1000000,"duration_ms":807,"num_turns":2,"total_cost_usd":0.012400000000000001,"usage":{"input_tokens":6000,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":40,"output_tokens_details":{"thinking_tokens":0},"server_tool_use":{"web_search_requests":0,"web_fetch_requests":0},"service_tier":"standard","cache_creation":{"ephemeral_1h_input_tokens":0,"ephemeral_5m_input_tokens":0},"inference_geo":"","iterations":[],"speed":"standard","fallback_credit":null}}
+TURN-END    {"Failed":false,"Interrupted":false,"Message":"","Limit":null,"Spontaneous":false,"NoRetry":false}
+-- process exits 0 --
+TURN-END    {"Failed":true,"Interrupted":false,"Message":"claude exited with status 0 before the turn ended","Limit":null,"Spontaneous":false,"NoRetry":false}

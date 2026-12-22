@@ -1,0 +1,91 @@
+/* Markdown, code, diffs. */
+
+.md { line-height: 1.62; overflow-wrap: anywhere; min-width: 0; }
+.md > :first-child { margin-top: 0; }
+.md > :last-child { margin-bottom: 0; }
+.md p, .md ul, .md ol, .md blockquote, .md .code, .md .md-table, .md hr { margin: 0 0 .85em; }
+.md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { margin: 1.4em 0 .5em; line-height: 1.3; }
+.md h1 { font-size: 1.4em; } .md h2 { font-size: 1.22em; } .md h3 { font-size: 1.08em; }
+.md h4, .md h5, .md h6 { font-size: 1em; font-family: var(--font-ui); }
+.md ul, .md ol { padding-left: 1.4em; }
+.md ul { list-style: disc; } .md ol { list-style: decimal; }
+.md ul ul { list-style: circle; }
+.md li { margin: .2em 0; }
+.md li > ul, .md li > ol { margin: .2em 0; }
+.md li::marker { color: var(--text-3); }
+.md li.md-task { list-style: none; margin-left: -1.4em; padding-left: 0; display: flex; gap: .55em; align-items: baseline; }
+.md li.md-task input { margin: 0; accent-color: var(--accent-strong); transform: translateY(2px); flex: none; }
+.md .md-tight { display: inline; }
+.md a { text-decoration: underline; text-decoration-color: var(--accent-line); text-underline-offset: 3px; }
+.md a:hover { text-decoration-color: currentColor; }
+.md strong { font-weight: 650; }
+.md code { padding: .12em .38em; border-radius: 5px; background: var(--surface-3); font-size: .86em; overflow-wrap: anywhere; }
+.md blockquote { padding: .1em 0 .1em 1em; border-left: 3px solid var(--line-2); color: var(--text-2); }
+.md hr { border: 0; border-top: 1px solid var(--line); margin: 1.4em 0; }
+.md .md-table { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r-md); }
+.md table { border-collapse: collapse; width: 100%; font-size: .93em; }
+.md th, .md td { padding: 7px 12px; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.md td { white-space: normal; min-width: 80px; }
+.md th { background: var(--surface-2); font-weight: 600; font-size: .92em; color: var(--text-2); }
+.md tr:last-child td { border-bottom: 0; }
+.md .md-right { text-align: right; } .md .md-center { text-align: center; }
+.md mark, mark { background: color-mix(in srgb, var(--warn) 35%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
+.md.doc { font-size: var(--fs-md); max-width: 74ch; }
+.md.doc h1 { font-size: 1.6em; } .md.doc h2 { font-size: 1.28em; padding-bottom: .3em; border-bottom: 1px solid var(--line); }
+
+.code { border: 1px solid var(--line); border-radius: var(--r-md); background: var(--code-bg); overflow: hidden; min-width: 0; }
+.code.flush { border: 0; border-radius: 0; }
+.code-head { display: flex; align-items: center; gap: 2px; padding: 2px 4px 2px 12px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--surface-2) 70%, transparent); min-height: 36px; }
+.code-pre { margin: 0; padding: 12px 14px; overflow-x: auto; font: 400 12.75px/1.6 var(--font-mono); tab-size: 4; color: var(--text); max-height: 520px; overflow-y: auto; }
+.code-pre.wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
+.code-pre code, .md .code-pre code { padding: 0; background: none; font-size: inherit; border-radius: 0; overflow-wrap: normal; }
+.code-pre.wrap code { overflow-wrap: anywhere; }
+
+.tk-com { color: var(--syn-com); font-style: italic; }
+.tk-str { color: var(--syn-str); }
+.tk-num, .tk-lit { color: var(--syn-num); }
+.tk-kw { color: var(--syn-kw); }
+.tk-type { color: var(--syn-type); }
+.tk-fn { color: var(--syn-fn); }
+.tk-prop { color: var(--syn-prop); }
+.tk-tag { color: var(--syn-tag); }
+.tk-attr { color: var(--syn-attr); }
+.tk-op { color: var(--syn-op); }
+.tk-meta { color: var(--syn-meta); }
+.tk-add { color: var(--ok); }
+.tk-del { color: var(--danger); }
+
+.log-more {
+  display: block; width: 100%; margin: 4px 0; padding: 6px; border: 1px dashed var(--line-2); border-radius: var(--r-sm);
+  background: none; color: var(--accent); font: 500 var(--fs-xs)/1.2 var(--font-ui); text-align: center;
+}
+.log-more:hover { background: var(--accent-soft); }
+.log.is-error { border-color: color-mix(in srgb, var(--danger) 35%, var(--line)); }
+.log-wrap { min-width: 0; }
+.log-status { padding: 4px 2px 0; }
+
+.diff { border: 1px solid var(--line); border-radius: var(--r-md); background: var(--code-bg); overflow: hidden; min-width: 0; }
+.diff.flush { border: 0; border-radius: 0; }
+.diff-head {
+  display: flex; align-items: center; gap: var(--s-2); min-height: 40px; padding: 4px 12px 4px 8px; cursor: pointer; list-style: none;
+  background: color-mix(in srgb, var(--surface-2) 70%, transparent); font-size: var(--fs-sm);
+}
+.diff-head::-webkit-details-marker { display: none; }
+.diff[open] > .diff-head { border-bottom: 1px solid var(--line); }
+.diff-head .icon { width: 16px; height: 16px; color: var(--text-3); }
+.twist { transition: transform var(--dur-1); }
+details[open] > summary .twist { transform: rotate(90deg); }
+.diff-path { flex: 1; }
+.diffstat { display: inline-flex; gap: 6px; font: 600 var(--fs-xs)/1 var(--font-mono); flex: none; }
+.diffstat .add { color: var(--ok); } .diffstat .del { color: var(--danger); }
+.diff-body { overflow-x: auto; max-height: 560px; overflow-y: auto; font: 400 12.5px/1.55 var(--font-mono); padding: 4px 0; }
+.diff-line { display: flex; min-width: max-content; }
+.diff-no { flex: none; width: 4ch; padding: 0 6px 0 0; text-align: right; color: var(--text-3); opacity: .7; user-select: none; -webkit-user-select: none; box-sizing: content-box; }
+.diff-sign { flex: none; width: 2ch; text-align: center; color: var(--text-3); user-select: none; -webkit-user-select: none; }
+.diff-code { white-space: pre; padding-right: 14px; tab-size: 4; flex: 1; }
+.diff-add { background: var(--diff-add); } .diff-add .diff-sign { color: var(--ok); }
+.diff-del { background: var(--diff-del); } .diff-del .diff-sign { color: var(--danger); }
+.diff-add .diff-mark { background: var(--diff-add-strong); border-radius: 2px; }
+.diff-del .diff-mark { background: var(--diff-del-strong); border-radius: 2px; }
+.diff-hunk { padding: 3px 12px; color: var(--text-3); background: var(--surface-2); font-size: 11.5px; border-block: 1px solid var(--line); margin: 4px 0; position: sticky; left: 0; }
+.diff-empty { padding: var(--s-3) var(--s-4); color: var(--text-3); font: 400 var(--fs-sm)/1.4 var(--font-ui); }

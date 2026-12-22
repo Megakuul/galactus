@@ -1,0 +1,964 @@
+// Package fakecli is a stand-in for the agent CLIs in tests. It speaks the
+// headless wire formats documented in docs/spikes/agent-clis.md closely
+// enough to exercise process handling end to end, and it does no model
+// calls: what a turn does is scripted by words in the prompt.
+//
+// A test binary turns itself into the fake by calling Main from TestMain
+// when the environment variable Env is set (see Install).
+//
+// Prompt directives, separated by white space:
+//
+//	say:TEXT     reply with TEXT (underscores become spaces)
+//	write:PATH   create or change the file PATH in the working tree
+//	think        emit a reasoning item
+//	env          reply with GALACTUS_SOCKET, GALACTUS_SESSION and where
+//	             `galactus` is on PATH
+//	sleep        work until interrupted
+//	limit        hit the account's usage limit (limit:N lifts in N seconds)
+//	fail         end the turn with an error
+//	crash        die without ending the turn
+//	crashonce    die like crash, but only the first time in this account
+//	quiet:MS     produce nothing for MS milliseconds
+//	cat:PATH     reply with the content of the file PATH
+//	token        reply with the login token the fake finds in its config
+//	refresh      replace the credential file with a new token, the way a
+//	             CLI does when its OAuth token has expired
+//	sh:COMMAND   run COMMAND with /bin/sh (underscores become spaces) and
+//	             reply with its output
+//
+// Claude only, shaped after runs of the real CLI (docs/spikes/agent-clis.md):
+//
+//	bg[:MS]      start a background task that ends after MS milliseconds
+//	             (default 300); the CLI then starts a turn of its own
+//	sub          run a sub-agent whose messages carry parent_tool_use_id
+//	compact      compact the conversation
+//	selfturn     report the end of a turn the CLI started by itself in the
+//	             middle of this one
+//
+// With --include-partial-messages the fake Claude streams its messages as
+// stream_event lines before it sends them whole.
+//
+// A prompt mentioning docs/STATUS.md (the memory reminder, a handoff
+// request) makes the fake update that file, unless the account's config
+// directory contains a file named fake-ignore-memory. With a file named
+// fake-run-hooks there, the fake Claude and the fake Antigravity run the
+// configured Stop hook the way the real CLIs do.
+package fakecli
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"syscall"
+	"time"
+)
+
+// Env selects the CLI to impersonate: "claude", "codex", "gemini" or
+// "antigravity".
+const Env = "GALACTUS_FAKE_CLI"
+
+// Install writes an executable into dir that runs testBinary (os.Args[0] of
+// a test whose TestMain calls Main) as the fake for kind, and returns its
+// path. It is what cfg.Agents[kind] points to in tests.
+func Install(dir, kind, testBinary string) (string, error) {
+	path := filepath.Join(dir, "fake-"+kind)
+	// A race-instrumented binary sleeps a second at exit by default.
+	script := fmt.Sprintf("#!/bin/sh\nGORACE=atexit_sleep_ms=0 %s=%s exec '%s' \"$@\"\n", Env, kind, strings.ReplaceAll(testBinary, "'", `'\''`))
+	return path, os.WriteFile(path, []byte(script), 0o755)
+}
+
+// Main runs the fake and exits. Call it first thing in TestMain if
+// os.Getenv(Env) is set.
+func Main() {
+	f := &fake{kind: os.Getenv(Env), args: os.Args[1:], out: bufio.NewWriter(os.Stdout)}
+	code := f.run()
+	f.out.Flush()
+	os.Exit(code)
+}
+
+type fake struct {
+	kind      string
+	args      []string
+	out       *bufio.Writer
+	configDir string
+	session   string
+	// limitIn is when the limit hit by this turn lifts.
+	limitIn time.Duration
+	// Claude: partial says to stream messages; bgDue and bgTask are the
+	// background task in flight.
+	partial bool
+	bgDue   time.Time
+	bgTask  string
+	bgTool  string
+}
+
+func (f *fake) emit(v any) {
+	b, _ := json.Marshal(v)
+	f.out.Write(b)
+	f.out.WriteByte('\n')
+	f.out.Flush()
+}
+
+type obj = map[string]any
+
+func (f *fake) flag(name string) (string, bool) {
+	for i, a := range f.args {
+		if a == name && i+1 < len(f.args) {
+			return f.args[i+1], true
+		}
+	}
+	return "", false
+}
+
+func (f *fake) has(name string) bool {
+	for _, a := range f.args {
+		if a == name {
+			return true
+		}
+	}
+	return false
+}
+
+// MarkersEnv names a directory in which tests leave marker files for the
+// fake, besides the config directory: a session's config directory is its
+// own, and a test cannot reach into it before the session exists.
+const MarkersEnv = "GALACTUS_FAKE_MARKERS"
+
+func (f *fake) marker(name string) bool {
+	if dir := os.Getenv(MarkersEnv); dir != "" {
+		if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
+			return true
+		}
+	}
+	_, err := os.Stat(filepath.Join(f.configDir, name))
+	return err == nil
+}
+
+// credential is where the impersonated CLI keeps its login, relative to the
+// fake's config directory, and how a file with the given token looks. The
+// shapes are the real ones, reduced to what the adapters check.
+func (f *fake) credential(token string) (file, content string) {
+	switch f.kind {
+	case "claude":
+		return ".credentials.json", fmt.Sprintf(`{"claudeAiOauth":{"accessToken":%q,"refreshToken":%q,"expiresAt":4102444800000}}`, token, "refresh-"+token)
+	case "codex":
+		return "auth.json", fmt.Sprintf(`{"OPENAI_API_KEY":null,"tokens":{"access_token":%q,"refresh_token":%q},"last_refresh":"2026-12-21T00:00:00Z"}`, token, "refresh-"+token)
+	case "gemini":
+		return "oauth_creds.json", fmt.Sprintf(`{"access_token":%q,"refresh_token":%q,"token_type":"Bearer"}`, token, "refresh-"+token)
+	}
+	return "fake-oauth-token.json", fmt.Sprintf(`{"fake":%q}`, token)
+}
+
+var tokenRe = regexp.MustCompile(`"(?:accessToken|access_token|fake)":"([^"]*)"`)
+
+// token reads the login the fake is running with.
+func (f *fake) token() string {
+	file, _ := f.credential("")
+	b, err := os.ReadFile(filepath.Join(f.configDir, file))
+	if err != nil {
+		return "none"
+	}
+	if m := tokenRe.FindSubmatch(b); m != nil {
+		return string(m[1])
+	}
+	return "unreadable"
+}
+
+func (f *fake) historyFile(id string) string {
+	return filepath.Join(f.configDir, "fake-sessions", id+".log")
+}
+
+func (f *fake) exists(id string) bool {
+	_, err := os.Stat(f.historyFile(id))
+	return err == nil
+}
+
+// record appends a prompt to the conversation and returns its length.
+func (f *fake) record(prompt string) int {
+	os.MkdirAll(filepath.Dir(f.historyFile(f.session)), 0o755)
+	h, err := os.OpenFile(f.historyFile(f.session), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err == nil {
+		fmt.Fprintln(h, strings.ReplaceAll(prompt, "\n", " "))
+		h.Close()
+	}
+	b, _ := os.ReadFile(f.historyFile(f.session))
+	return strings.Count(string(b), "\n")
+}
+
+func (f *fake) run() int {
+	switch f.kind {
+	case "claude":
+		f.configDir = os.Getenv("CLAUDE_CONFIG_DIR")
+	case "codex":
+		f.configDir = os.Getenv("CODEX_HOME")
+	case "gemini":
+		f.configDir = filepath.Join(os.Getenv("GEMINI_CLI_HOME"), ".gemini")
+	case "antigravity":
+		// agy has no variable for its home; it is $HOME/.gemini.
+		if home := os.Getenv("HOME"); home != "" {
+			f.configDir = filepath.Join(home, ".gemini", "antigravity-cli")
+		}
+	default:
+		fmt.Fprintf(os.Stderr, "fakecli: unknown kind %q\n", f.kind)
+		return 2
+	}
+	if f.configDir == "" || strings.HasPrefix(f.configDir, ".gemini") {
+		fmt.Fprintln(os.Stderr, "fakecli: the config home variable is not set")
+		return 2
+	}
+	os.MkdirAll(f.configDir, 0o755)
+	// Tests inspect how the CLI was invoked.
+	if log, err := os.OpenFile(filepath.Join(f.configDir, "fake-invocations.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
+		b, _ := json.Marshal(obj{"args": f.args, "cwd": cwd(), "home": os.Getenv("HOME"), "session": os.Getenv("GALACTUS_SESSION")})
+		log.Write(append(b, '\n'))
+		log.Close()
+	}
+	switch f.kind {
+	case "claude":
+		return f.claude()
+	case "codex":
+		return f.codex()
+	case "antigravity":
+		return f.antigravity()
+	default:
+		return f.gemini()
+	}
+}
+
+func cwd() string {
+	d, _ := os.Getwd()
+	return d
+}
+
+// ------------------------------------------------------------------ script
+
+// sink is how a turn's actions are written in one CLI's format.
+type sink interface {
+	text(s string)
+	thinking(s string)
+	tool(name string, input obj, output string)
+}
+
+type outcome int
+
+const (
+	done outcome = iota
+	failed
+	limited
+	interrupted
+	crashed
+)
+
+// turn plays the prompt's script. wait blocks until the turn is interrupted.
+func (f *fake) turn(s sink, prompt string, wait func()) outcome {
+	n := f.record(prompt)
+	said := false
+	for _, word := range strings.Fields(prompt) {
+		key, arg, _ := strings.Cut(word, ":")
+		switch key {
+		case "say":
+			if arg == "" {
+				continue // the word in a sentence, not a directive
+			}
+			s.text(strings.ReplaceAll(arg, "_", " "))
+			said = true
+		case "think":
+			s.thinking("considering the request")
+		case "write":
+			if arg == "" {
+				continue
+			}
+			os.MkdirAll(filepath.Dir(arg), 0o755)
+			os.WriteFile(arg, []byte(fmt.Sprintf("written in turn %d at %s\n", n, time.Now().Format(time.RFC3339Nano))), 0o644)
+			s.tool("write_file", obj{"path": arg}, "wrote "+arg)
+		case "env":
+			bin, _ := exec.LookPath("galactus")
+			s.text(fmt.Sprintf("socket=%s session=%s galactus=%s", os.Getenv("GALACTUS_SOCKET"), os.Getenv("GALACTUS_SESSION"), bin))
+			said = true
+		case "sleep":
+			s.text("working")
+			wait()
+			return interrupted
+		case "limit":
+			f.limitIn = 2 * time.Hour
+			if n, err := time.ParseDuration(arg + "s"); err == nil && arg != "" {
+				f.limitIn = n
+			}
+			return limited
+		case "fail":
+			return failed
+		case "crash":
+			return crashed
+		case "crashonce":
+			if !f.marker("fake-crashed-once") {
+				os.WriteFile(filepath.Join(f.configDir, "fake-crashed-once"), nil, 0o644)
+				return crashed
+			}
+		case "token":
+			s.text("token=" + f.token())
+			said = true
+		case "refresh":
+			// What a CLI does when its OAuth token has expired: get a new
+			// one and rewrite the credential file. Codex replaces the file
+			// (refresh), Claude Code and Gemini CLI write into it
+			// (refresh:inplace is that way for any of the fakes).
+			file, content := f.credential(f.token() + "+")
+			path := filepath.Join(f.configDir, file)
+			if arg == "inplace" {
+				os.WriteFile(path, []byte(content), 0o600)
+			} else {
+				os.WriteFile(path+".tmp", []byte(content), 0o600)
+				if err := os.Rename(path+".tmp", path); err != nil {
+					s.text("refresh failed: " + err.Error())
+					said = true
+					continue
+				}
+			}
+			s.text("refreshed to " + f.token())
+			said = true
+		case "quiet":
+			if ms, err := time.ParseDuration(arg + "ms"); err == nil {
+				time.Sleep(ms)
+			}
+		case "sh":
+			if arg == "" {
+				continue
+			}
+			out, err := exec.Command("/bin/sh", "-c", strings.ReplaceAll(arg, "_", " ")).CombinedOutput()
+			reply := "output: " + strings.TrimSpace(string(out))
+			if err != nil {
+				reply += " (" + err.Error() + ")"
+			}
+			s.text(reply)
+			said = true
+		case "cat":
+			b, err := os.ReadFile(arg)
+			if err != nil {
+				s.text("cannot read " + arg + ": " + err.Error())
+			} else {
+				s.text("content of " + arg + ": " + strings.TrimSpace(string(b)))
+			}
+			said = true
+		default:
+			if sp, ok := s.(interface{ special(key, arg string) bool }); ok && sp.special(key, arg) {
+				said = true
+			}
+		}
+	}
+	if strings.Contains(prompt, "docs/STATUS.md") && !f.marker("fake-ignore-memory") {
+		os.MkdirAll("docs", 0o755)
+		os.WriteFile("docs/STATUS.md", []byte(fmt.Sprintf("# Status\n\nupdated by the fake %s in turn %d at %s\n", f.kind, n, time.Now().Format(time.RFC3339Nano))), 0o644)
+		s.tool("write_file", obj{"path": "docs/STATUS.md"}, "wrote docs/STATUS.md")
+	}
+	if !said {
+		s.text(fmt.Sprintf("ack %d: %s", n, head(prompt, 60)))
+	}
+	return done
+}
+
+func head(s string, n int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if len(s) > n {
+		return s[:n]
+	}
+	return s
+}
+
+func newID() string {
+	b := make([]byte, 16)
+	if f, err := os.Open("/dev/urandom"); err == nil {
+		io.ReadFull(f, b)
+		f.Close()
+	}
+	return fmt.Sprintf("%x-%x-4%x-a%x-%x", b[0:4], b[4:6], b[6:8][:1], b[8:10][:1], b[10:16])
+}
+
+// interactive is the stand-in for a CLI's terminal UI: it shows which
+// conversation it is on and records every line typed as a turn.
+func (f *fake) interactive() int {
+	b, _ := os.ReadFile(f.historyFile(f.session))
+	fmt.Printf("FAKE %s INTERACTIVE session=%s history=%d\r\n", strings.ToUpper(f.kind), f.session, strings.Count(string(b), "\n"))
+	in := bufio.NewReader(os.Stdin)
+	for {
+		line, err := in.ReadString('\n')
+		line = strings.TrimSpace(line)
+		if line == "exit" || (err != nil && line == "") {
+			fmt.Print("bye\r\n")
+			return 0
+		}
+		if line != "" {
+			fmt.Printf("recorded turn %d: %s\r\n", f.record(line), line)
+		}
+		if err != nil {
+			return 0
+		}
+	}
+}
+
+func (f *fake) login(file string) int {
+	fmt.Print("Open https://example.invalid/authorize and paste the code here: ")
+	code, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+	code = strings.TrimSpace(code)
+	if code == "" {
+		fmt.Print("\r\nLogin cancelled\r\n")
+		return 1
+	}
+	_, content := f.credential(code)
+	os.WriteFile(filepath.Join(f.configDir, file), []byte(content), 0o600)
+	fmt.Print("\r\nLogin successful\r\n")
+	return 0
+}
+
+// ------------------------------------------------------------------ claude
+
+type claudeSink struct{ f *fake }
+
+func (s claudeSink) message(block obj, parent any) {
+	s.f.emit(obj{"type": "assistant", "message": obj{"type": "message", "id": "msg_fake", "role": "assistant", "model": "claude-fake",
+		"content": []obj{block}, "stop_reason": nil, "usage": obj{"input_tokens": 12, "cache_read_input_tokens": 4000, "cache_creation_input_tokens": 100, "output_tokens": 5}},
+		"parent_tool_use_id": parent, "session_id": s.f.session, "uuid": newID()})
+}
+
+// stream emits the Messages API streaming events for one content block, the
+// way --include-partial-messages forwards them.
+func (s claudeSink) stream(start obj, deltaType, field string, pieces []string) {
+	if !s.f.partial {
+		return
+	}
+	ev := func(e obj) {
+		s.f.emit(obj{"type": "stream_event", "event": e, "session_id": s.f.session, "parent_tool_use_id": nil, "uuid": newID()})
+	}
+	ev(obj{"type": "content_block_start", "index": 0, "content_block": start})
+	for _, piece := range pieces {
+		ev(obj{"type": "content_block_delta", "index": 0, "delta": obj{"type": deltaType, field: piece}})
+	}
+	ev(obj{"type": "content_block_stop", "index": 0})
+}
+
+func pieces(t string) []string {
+	var out []string
+	for _, w := range strings.SplitAfter(t, " ") {
+		if w != "" {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
+func (s claudeSink) assistant(block obj) { s.message(block, nil) }
+func (s claudeSink) text(t string) {
+	s.stream(obj{"type": "text", "text": ""}, "text_delta", "text", pieces(t))
+	s.assistant(obj{"type": "text", "text": t})
+}
+func (s claudeSink) thinking(t string) {
+	s.stream(obj{"type": "thinking", "thinking": "", "signature": ""}, "thinking_delta", "thinking", pieces(t))
+	s.assistant(obj{"type": "thinking", "thinking": t, "signature": "sig"})
+}
+func (s claudeSink) toolResult(id, output string, parent any) {
+	s.f.emit(obj{"type": "user", "message": obj{"role": "user", "content": []obj{{"tool_use_id": id, "type": "tool_result", "content": output, "is_error": false}}},
+		"parent_tool_use_id": parent, "session_id": s.f.session, "uuid": newID()})
+}
+func (s claudeSink) tool(name string, input obj, output string) {
+	id := "toolu_" + newID()[:8]
+	in, _ := json.Marshal(input)
+	s.stream(obj{"type": "tool_use", "id": id, "name": name, "input": obj{}}, "input_json_delta", "partial_json", []string{string(in[:len(in)/2]), string(in[len(in)/2:])})
+	s.assistant(obj{"type": "tool_use", "id": id, "name": name, "input": input})
+	s.toolResult(id, output, nil)
+}
+
+func (s claudeSink) system(subtype string, more obj) {
+	l := obj{"type": "system", "subtype": subtype, "session_id": s.f.session, "uuid": newID()}
+	for k, v := range more {
+		l[k] = v
+	}
+	s.f.emit(l)
+}
+
+// special plays the directives only Claude Code has an equivalent for.
+func (s claudeSink) special(key, arg string) bool {
+	f := s.f
+	switch key {
+	case "bg":
+		after := 300 * time.Millisecond
+		if d, err := time.ParseDuration(arg + "ms"); err == nil && arg != "" {
+			after = d
+		}
+		f.bgTool, f.bgTask, f.bgDue = "toolu_"+newID()[:8], "task"+newID()[:6], time.Now().Add(after)
+		s.assistant(obj{"type": "tool_use", "id": f.bgTool, "name": "Bash", "input": obj{"command": "sleep 1; echo bg-done", "run_in_background": true}})
+		s.system("background_tasks_changed", obj{"tasks": []obj{{"task_id": f.bgTask, "task_type": "local_bash", "description": "fake background command"}}})
+		s.system("task_started", obj{"task_id": f.bgTask, "tool_use_id": f.bgTool, "description": "fake background command", "is_backgrounded": true, "task_type": "local_bash"})
+		s.toolResult(f.bgTool, "Command running in background with ID: "+f.bgTask, nil)
+		s.text("started it in the background")
+		return true
+	case "sub":
+		id := "toolu_" + newID()[:8]
+		s.assistant(obj{"type": "tool_use", "id": id, "name": "Agent", "input": obj{"description": "fake subtask", "prompt": "look around", "subagent_type": "general-purpose"}})
+		inner := "toolu_" + newID()[:8]
+		agent := obj{"agent_id": "agent" + id[6:]}
+		for _, l := range []obj{
+			{"type": "assistant", "message": obj{"role": "assistant", "content": []obj{{"type": "text", "text": "sub-agent looking around"}}}},
+			{"type": "assistant", "message": obj{"role": "assistant", "content": []obj{{"type": "tool_use", "id": inner, "name": "Read", "input": obj{"file_path": "main.go"}}}}},
+			{"type": "user", "message": obj{"role": "user", "content": []obj{{"tool_use_id": inner, "type": "tool_result", "content": "package main"}}}},
+		} {
+			l["parent_tool_use_id"], l["session_id"], l["uuid"], l["agent_id"] = id, f.session, newID(), agent["agent_id"]
+			f.emit(l)
+		}
+		s.toolResult(id, "The sub-agent found main.go.", nil)
+		return false
+	case "compact":
+		s.system("status", obj{"status": "compacting"})
+		s.system("status", obj{"status": nil, "compact_result": "success"})
+		s.system("compact_boundary", obj{"compact_metadata": obj{"trigger": "auto", "pre_tokens": 180000, "post_tokens": 9000}})
+		return false
+	case "selfturn":
+		// What a message sent while the CLI is busy with a turn of its own
+		// sees first: that turn's result, marked with its origin.
+		s.text("finishing my own turn")
+		f.emit(obj{"type": "result", "subtype": "success", "is_error": false, "num_turns": 1, "result": "own turn", "terminal_reason": "completed",
+			"origin": obj{"kind": "task-notification", "producer": "session-task"}, "session_id": f.session, "uuid": newID()})
+		return false
+	}
+	return false
+}
+
+// bgFinish ends the background task and runs the turn Claude Code starts on
+// its own to tell the model about it.
+func (f *fake) bgFinish(index *int) {
+	s := claudeSink{f}
+	s.system("task_updated", obj{"task_id": f.bgTask, "patch": obj{"status": "completed"}})
+	s.system("task_notification", obj{"task_id": f.bgTask, "tool_use_id": f.bgTool, "status": "completed", "summary": "Background command \"fake background command\" completed (exit code 0)"})
+	s.system("background_tasks_changed", obj{"tasks": []obj{}})
+	f.bgTask, f.bgDue = "", time.Time{}
+	f.claudeInit()
+	if f.marker("fake-bg-limit") {
+		// The account runs dry while the agent works on its own.
+		f.emitLimit(*index, obj{"kind": "task-notification", "producer": "session-task"})
+		*index++
+		return
+	}
+	s.text("the background task has finished")
+	f.emit(obj{"type": "result", "subtype": "success", "is_error": false, "num_turns": 1, "duration_ms": 5, "result": "the background task has finished",
+		"terminal_reason": "completed", "origin": obj{"kind": "task-notification", "producer": "session-task"}, "result_index": *index,
+		"usage": obj{"input_tokens": 24, "output_tokens": 10}, "modelUsage": obj{"claude-fake": obj{"contextWindow": 200000}}, "session_id": f.session, "uuid": newID()})
+	*index++
+}
+
+func (f *fake) claudeInit() {
+	f.emit(obj{"type": "system", "subtype": "init", "cwd": cwd(), "session_id": f.session, "tools": []string{"Bash", "Edit", "Read", "Write"},
+		"model": "claude-fake", "permissionMode": "bypassPermissions", "apiKeySource": "none", "claude_code_version": "0.0.0-fake", "uuid": newID()})
+}
+
+// emitLimit writes what Claude Code prints when the account's limit is hit.
+func (f *fake) emitLimit(index int, origin any) {
+	resets := time.Now().Add(f.limitOr(2 * time.Hour)).Unix()
+	const msg = "You've hit your 5-hour limit · resets 9:32pm (Europe/Paris)"
+	f.emit(obj{"type": "rate_limit_event", "rate_limit_info": obj{"status": "rejected", "resetsAt": resets, "rateLimitType": "five_hour", "overageStatus": "rejected", "isUsingOverage": false,
+		"unifiedWindows": obj{"five_hour": obj{"utilization": 1, "resetsAt": resets, "status": "rejected"}, "seven_day": obj{"utilization": 0.42, "resetsAt": resets + 300000, "status": "allowed"}}},
+		"uuid": newID(), "session_id": f.session})
+	f.emit(obj{"type": "assistant", "message": obj{"type": "message", "role": "assistant", "model": "<synthetic>", "content": []obj{{"type": "text", "text": msg}}},
+		"parent_tool_use_id": nil, "session_id": f.session, "uuid": newID(), "error": "rate_limit", "is_api_error_message": true, "api_error_status": 429, "api_error": "usage_limit_reached"})
+	r := obj{"type": "result", "subtype": "success", "is_error": true, "num_turns": 1, "duration_ms": 12, "result": msg, "terminal_reason": "api_error",
+		"api_error_status": 429, "api_error": "usage_limit_reached", "result_index": index, "session_id": f.session, "uuid": newID()}
+	if origin != nil {
+		r["origin"] = origin
+	}
+	f.emit(r)
+}
+
+func (f *fake) limitOr(d time.Duration) time.Duration {
+	if f.limitIn > 0 {
+		return f.limitIn
+	}
+	return d
+}
+
+func (f *fake) claude() int {
+	if len(f.args) >= 2 && f.args[0] == "auth" && f.args[1] == "login" {
+		return f.login(".credentials.json")
+	}
+	if id, ok := f.flag("--resume"); ok {
+		if !f.exists(id) {
+			fmt.Fprintf(os.Stderr, "No conversation found with session ID: %s\n", id)
+			return 1
+		}
+		f.session = id
+	} else if id, ok := f.flag("--session-id"); ok {
+		if f.exists(id) {
+			fmt.Fprintf(os.Stderr, "Error: Session ID %s is already in use.\n", id)
+			return 1
+		}
+		f.session = id
+	} else {
+		f.session = newID()
+	}
+	if !f.has("--print") && !f.has("-p") {
+		if mode, _ := f.flag("--permission-mode"); mode != "bypassPermissions" {
+			fmt.Print("Do you trust the files in this folder? (the fake would block here)\r\n")
+			return 1
+		}
+		return f.interactive()
+	}
+	if out, _ := f.flag("--output-format"); out != "stream-json" || !f.has("--verbose") {
+		fmt.Fprintln(os.Stderr, "Error: When using --print, --output-format=stream-json requires --verbose")
+		return 1
+	}
+	if in, _ := f.flag("--input-format"); in != "stream-json" {
+		fmt.Fprintln(os.Stderr, "fakecli: only --input-format stream-json is implemented")
+		return 1
+	}
+	if path, ok := f.flag("--append-system-prompt-file"); ok {
+		if _, err := os.Stat(path); err != nil {
+			fmt.Fprintf(os.Stderr, "Error: cannot read the system prompt file: %v\n", err)
+			return 1
+		}
+	}
+	f.partial = f.has("--include-partial-messages")
+	lines := make(chan string, 64)
+	go func() {
+		sc := bufio.NewScanner(os.Stdin)
+		sc.Buffer(make([]byte, 64<<10), 32<<20)
+		for sc.Scan() {
+			lines <- sc.Text()
+		}
+		close(lines)
+	}()
+	index := 0
+	rateLimitSent := false
+	lastError := false
+	for {
+		var line string
+		var ok bool
+		var due <-chan time.Time
+		if !f.bgDue.IsZero() {
+			due = time.After(time.Until(f.bgDue))
+		}
+		select {
+		case line, ok = <-lines:
+			if !ok {
+				if lastError {
+					return 1
+				}
+				return 0
+			}
+		case <-due:
+			f.bgFinish(&index)
+			continue
+		}
+		var in struct {
+			Type      string `json:"type"`
+			RequestID string `json:"request_id"`
+			Request   struct {
+				Subtype string `json:"subtype"`
+			} `json:"request"`
+			Message struct {
+				Content json.RawMessage `json:"content"`
+			} `json:"message"`
+		}
+		if json.Unmarshal([]byte(line), &in) != nil {
+			continue
+		}
+		if in.Type == "control_request" {
+			// Interrupting while idle succeeds too.
+			f.emit(obj{"type": "control_response", "response": obj{"subtype": "success", "request_id": in.RequestID, "response": obj{"still_queued": []string{}}}})
+			continue
+		}
+		if in.Type != "user" {
+			continue
+		}
+		var prompt string
+		if json.Unmarshal(in.Message.Content, &prompt) != nil {
+			var blocks []struct {
+				Text string `json:"text"`
+			}
+			json.Unmarshal(in.Message.Content, &blocks)
+			for _, b := range blocks {
+				prompt += b.Text
+			}
+		}
+		f.claudeInit()
+		wait := func() {
+			for l := range lines {
+				var c struct {
+					Type      string `json:"type"`
+					RequestID string `json:"request_id"`
+				}
+				if json.Unmarshal([]byte(l), &c) == nil && c.Type == "control_request" {
+					f.emit(obj{"type": "control_response", "response": obj{"subtype": "success", "request_id": c.RequestID, "response": obj{"still_queued": []string{}}}})
+					return
+				}
+			}
+			os.Exit(0) // stdin closed mid-turn
+		}
+		res := f.turn(claudeSink{f}, prompt, wait)
+		if res == done && f.marker("fake-run-hooks") {
+			f.claudeStopHooks(prompt)
+		}
+		if !rateLimitSent && res != limited {
+			rateLimitSent = true
+			f.emit(obj{"type": "rate_limit_event", "rate_limit_info": obj{"status": "allowed", "resetsAt": time.Now().Add(3 * time.Hour).Unix(), "rateLimitType": "five_hour", "isUsingOverage": false,
+				"unifiedWindows": obj{"five_hour": obj{"utilization": 0.37, "resetsAt": time.Now().Add(3 * time.Hour).Unix(), "status": "allowed"},
+					"seven_day": obj{"utilization": 0.42, "resetsAt": time.Now().Add(100 * time.Hour).Unix(), "status": "allowed"}}},
+				"uuid": newID(), "session_id": f.session})
+		}
+		result := obj{"type": "result", "subtype": "success", "is_error": false, "num_turns": 1, "duration_ms": 12, "total_cost_usd": 0.0001,
+			"usage": obj{"input_tokens": 24, "output_tokens": 10}, "modelUsage": obj{"claude-fake": obj{"contextWindow": 200000}},
+			"result_index": index, "session_id": f.session, "uuid": newID(), "api_error_status": nil}
+		lastError = res != done
+		switch res {
+		case done:
+			result["result"], result["stop_reason"], result["terminal_reason"] = "done", "end_turn", "completed"
+		case failed:
+			result["is_error"], result["terminal_reason"], result["result"] = true, "model_error", "The fake model failed on request"
+		case limited:
+			f.emitLimit(index, nil)
+			index++
+			continue
+		case interrupted:
+			f.emit(obj{"type": "user", "message": obj{"role": "user", "content": []obj{{"type": "text", "text": "[Request interrupted by user]"}}},
+				"parent_tool_use_id": nil, "session_id": f.session, "uuid": newID()})
+			result["subtype"], result["is_error"], result["terminal_reason"] = "error_during_execution", true, "aborted_streaming"
+			result["errors"] = []string{"[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=null"}
+		case crashed:
+			fmt.Fprintln(os.Stderr, "fake claude: crashing as asked")
+			return 3
+		}
+		index++
+		f.emit(result)
+	}
+}
+
+// claudeStopHooks runs the Stop hook from --settings the way Claude Code
+// does: a "block" decision is fed back as a synthetic user message and the
+// turn goes on, then the hook runs again with stop_hook_active.
+func (f *fake) claudeStopHooks(prompt string) {
+	path, _ := f.flag("--settings")
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	var settings struct {
+		Hooks struct {
+			Stop []struct {
+				Hooks []struct {
+					Command string `json:"command"`
+				} `json:"hooks"`
+			} `json:"Stop"`
+		} `json:"hooks"`
+	}
+	if json.Unmarshal(b, &settings) != nil {
+		return
+	}
+	for round := 0; round < 3; round++ {
+		blocked := ""
+		for _, group := range settings.Hooks.Stop {
+			for _, h := range group.Hooks {
+				cmd := exec.Command("/bin/sh", "-c", h.Command)
+				in, _ := json.Marshal(obj{"session_id": f.session, "cwd": cwd(), "hook_event_name": "Stop", "stop_hook_active": round > 0, "last_assistant_message": "done"})
+				cmd.Stdin = strings.NewReader(string(in))
+				out, err := cmd.Output()
+				if err != nil {
+					continue
+				}
+				var d struct {
+					Decision string `json:"decision"`
+					Reason   string `json:"reason"`
+				}
+				if json.Unmarshal(out, &d) == nil && d.Decision == "block" {
+					blocked = d.Reason
+				}
+			}
+		}
+		if blocked == "" {
+			return
+		}
+		f.emit(obj{"type": "user", "message": obj{"role": "user", "content": []obj{{"type": "text", "text": "Stop hook feedback:\n" + blocked}}},
+			"parent_tool_use_id": nil, "session_id": f.session, "uuid": newID(), "isSynthetic": true})
+		f.turn(claudeSink{f}, blocked, func() {})
+	}
+}
+
+// ------------------------------------------------------------------- codex
+
+type codexSink struct {
+	f *fake
+	n *int
+}
+
+func (s codexSink) id() string { *s.n++; return fmt.Sprintf("item_%d", *s.n-1) }
+func (s codexSink) text(t string) {
+	s.f.emit(obj{"type": "item.completed", "item": obj{"id": s.id(), "type": "agent_message", "text": t}})
+}
+func (s codexSink) thinking(t string) {
+	s.f.emit(obj{"type": "item.completed", "item": obj{"id": s.id(), "type": "reasoning", "text": "**" + t + "**"}})
+}
+func (s codexSink) tool(name string, input obj, output string) {
+	id := s.id()
+	if path, ok := input["path"].(string); ok {
+		abs, _ := filepath.Abs(path)
+		s.f.emit(obj{"type": "item.completed", "item": obj{"id": id, "type": "file_change", "changes": []obj{{"path": abs, "kind": "update"}}, "status": "completed"}})
+		return
+	}
+	s.f.emit(obj{"type": "item.started", "item": obj{"id": id, "type": "command_execution", "command": name, "aggregated_output": "", "exit_code": nil, "status": "in_progress"}})
+	s.f.emit(obj{"type": "item.completed", "item": obj{"id": id, "type": "command_execution", "command": name, "aggregated_output": output, "exit_code": 0, "status": "completed"}})
+}
+
+func (f *fake) codex() int {
+	if len(f.args) >= 1 && f.args[0] == "login" {
+		if !f.has("--device-auth") {
+			fmt.Fprintln(os.Stderr, "fake codex: the browser login cannot work on a server")
+			return 1
+		}
+		return f.login("auth.json")
+	}
+	if !f.has("--dangerously-bypass-approvals-and-sandbox") {
+		fmt.Fprintln(os.Stderr, "fake codex: would run in its read-only sandbox and block")
+		return 1
+	}
+	if len(f.args) >= 1 && f.args[0] == "resume" {
+		f.session = f.args[len(f.args)-1]
+		if !f.exists(f.session) {
+			fmt.Fprintf(os.Stderr, "Error: thread/resume: thread/resume failed: no rollout found for thread id %s (code -32600)\n", f.session)
+			return 1
+		}
+		return f.interactive()
+	}
+	if len(f.args) < 2 || f.args[0] != "exec" || !f.has("--json") || f.args[len(f.args)-1] != "-" {
+		fmt.Fprintln(os.Stderr, "fake codex: expected `exec --json ... -`")
+		return 2
+	}
+	for i, a := range f.args {
+		if a == "resume" && i+1 < len(f.args) {
+			f.session = f.args[i+1]
+			if !f.exists(f.session) {
+				fmt.Fprintf(os.Stderr, "Error: thread/resume: thread/resume failed: no rollout found for thread id %s (code -32600)\n", f.session)
+				return 1
+			}
+		}
+	}
+	if f.session == "" {
+		f.session = newID()
+	}
+	promptBytes, _ := io.ReadAll(os.Stdin)
+	prompt := string(promptBytes)
+	sigint := make(chan os.Signal, 1)
+	signal.Notify(sigint, syscall.SIGINT)
+
+	f.emit(obj{"type": "thread.started", "thread_id": f.session})
+	f.emit(obj{"type": "turn.started"})
+	n := 0
+	switch f.turn(codexSink{f, &n}, prompt, func() { <-sigint }) {
+	case done:
+		f.codexRollout()
+		f.emit(obj{"type": "turn.completed", "usage": obj{"input_tokens": 24763, "cached_input_tokens": 24448, "cache_write_input_tokens": 0, "output_tokens": 122, "reasoning_output_tokens": 0}})
+		return 0
+	case failed:
+		f.emit(obj{"type": "error", "message": "stream disconnected before completion"})
+		f.emit(obj{"type": "turn.failed", "error": obj{"message": "stream disconnected before completion"}})
+	case limited:
+		msg := "You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at " +
+			time.Now().Add(2*time.Hour).Format("Jan 2") + "th, " + time.Now().Add(2*time.Hour).Format("2006 3:04 PM") + "."
+		f.emit(obj{"type": "error", "message": msg})
+		f.emit(obj{"type": "turn.failed", "error": obj{"message": msg}})
+	case interrupted:
+		// The real CLI prints no terminal event when interrupted.
+	case crashed:
+		fmt.Fprintln(os.Stderr, "fake codex: crashing as asked")
+		return 3
+	}
+	return 1
+}
+
+// codexRollout leaves the rate-limit snapshot where the real CLI stores it.
+func (f *fake) codexRollout() {
+	dir := filepath.Join(f.configDir, "sessions", "2026", "12", "21")
+	os.MkdirAll(dir, 0o755)
+	line, _ := json.Marshal(obj{"timestamp": time.Now().Format(time.RFC3339), "type": "event_msg", "payload": obj{"type": "token_count", "info": nil,
+		"rate_limits": obj{"primary": obj{"used_percent": 12.5, "window_minutes": 300, "resets_at": time.Now().Add(time.Hour).Unix()},
+			"secondary": obj{"used_percent": 40.0, "window_minutes": 10080, "resets_at": time.Now().Add(90 * time.Hour).Unix()}}}})
+	if h, err := os.OpenFile(filepath.Join(dir, "rollout-2026-12-21T20-28-14-"+f.session+".jsonl"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
+		h.Write(append(line, '\n'))
+		h.Close()
+	}
+}
+
+// ------------------------------------------------------------------ gemini
+
+type geminiSink struct{ f *fake }
+
+func ts() string { return time.Now().UTC().Format("2006-01-02T15:04:05.000Z") }
+func (s geminiSink) text(t string) {
+	// The real CLI only sends deltas.
+	half := len(t) / 2
+	for _, part := range []string{t[:half], t[half:]} {
+		s.f.emit(obj{"type": "message", "timestamp": ts(), "role": "assistant", "content": part, "delta": true})
+	}
+}
+func (s geminiSink) thinking(string) {} // thoughts are not emitted in headless mode
+func (s geminiSink) tool(name string, input obj, output string) {
+	id := name + "-" + newID()[:8]
+	s.f.emit(obj{"type": "tool_use", "timestamp": ts(), "tool_name": name, "tool_id": id, "parameters": input})
+	s.f.emit(obj{"type": "tool_result", "timestamp": ts(), "tool_id": id, "status": "success", "output": output})
+}
+
+func (f *fake) gemini() int {
+	if os.Getenv("GEMINI_CLI_TRUST_WORKSPACE") != "true" && !f.has("--skip-trust") {
+		fmt.Fprintln(os.Stderr, "Gemini CLI is not running in a trusted directory.")
+		return 55
+	}
+	prompt, headless := f.flag("--prompt")
+	if id, ok := f.flag("--resume"); ok {
+		if !f.exists(id) {
+			fmt.Fprintf(os.Stderr, "Error resuming session: Invalid session identifier %q\n", id)
+			return 42
+		}
+		f.session = id
+	} else if id, ok := f.flag("--session-id"); ok {
+		if f.exists(id) {
+			fmt.Fprintf(os.Stderr, "Session ID %q already exists. Use --resume to continue it.\n", id)
+			return 42
+		}
+		f.session = id
+	} else {
+		f.session = newID()
+	}
+	if !headless {
+		if os.Getenv("NO_BROWSER") != "" && !f.marker("oauth_creds.json") {
+			return f.login("oauth_creds.json")
+		}
+		return f.interactive()
+	}
+	if out, _ := f.flag("--output-format"); out != "stream-json" {
+		fmt.Fprintln(os.Stderr, "fake gemini: only --output-format stream-json is implemented")
+		return 1
+	}
+	if stdin, _ := io.ReadAll(os.Stdin); len(stdin) > 0 {
+		prompt = string(stdin) + "\n\n" + prompt
+	}
+	sigint := make(chan os.Signal, 1)
+	signal.Notify(sigint, syscall.SIGINT)
+	f.emit(obj{"type": "init", "timestamp": ts(), "session_id": f.session, "model": "auto"})
+	f.emit(obj{"type": "message", "timestamp": ts(), "role": "user", "content": prompt})
+	stats := obj{"total_tokens": 30, "input_tokens": 20, "output_tokens": 10, "cached": 0, "input": 20, "duration_ms": 1234, "tool_calls": 0}
+	switch f.turn(geminiSink{f}, prompt, func() { <-sigint }) {
+	case done:
+		f.emit(obj{"type": "result", "timestamp": ts(), "status": "success", "stats": stats})
+		return 0
+	case failed:
+		f.emit(obj{"type": "result", "timestamp": ts(), "status": "error", "error": obj{"type": "unknown", "message": "[API Error: the fake model failed on request]"}, "stats": stats})
+		return 144
+	case limited:
+		f.emit(obj{"type": "result", "timestamp": ts(), "status": "error", "error": obj{"type": "unknown", "message": "You have exhausted your daily quota on this model.\nSuggested retry after 1h30m0s."}, "stats": stats})
+		return 1
+	case interrupted:
+		return 0 // the real CLI cleans up and exits 0 without a result
+	}
+	fmt.Fprintln(os.Stderr, "fake gemini: crashing as asked")
+	return 3
+}

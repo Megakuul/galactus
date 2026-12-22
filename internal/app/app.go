@@ -1,0 +1,628 @@
+// Package app wires the packages of galactusd into one running control
+// plane. It is the only package that imports the implementations; they talk
+// to each other through the interfaces of internal/core.
+//
+// Lifecycle: New constructs every service and binds both listeners, Run
+// serves until its context ends or a listener fails, Close shuts down in
+// dependency order. cmd/galactusd is a thin main around these three; tests
+// build the same App with a temporary data directory and port 0.
+package app
+
+import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/megakuul/galactus/internal/accounts"
+	"github.com/megakuul/galactus/internal/agentapi"
+	"github.com/megakuul/galactus/internal/api"
+	"github.com/megakuul/galactus/internal/bus"
+	"github.com/megakuul/galactus/internal/config"
+	"github.com/megakuul/galactus/internal/core"
+	"github.com/megakuul/galactus/internal/deploy"
+	"github.com/megakuul/galactus/internal/discord"
+	"github.com/megakuul/galactus/internal/inbox"
+	"github.com/megakuul/galactus/internal/nodes"
+	"github.com/megakuul/galactus/internal/preview"
+	"github.com/megakuul/galactus/internal/project"
+	"github.com/megakuul/galactus/internal/session"
+	"github.com/megakuul/galactus/internal/settings"
+	"github.com/megakuul/galactus/internal/store"
+	"github.com/megakuul/galactus/internal/web"
+)
+
+// Version is reported by GET /api/v1/meta and in the start log line. main
+// sets it before New from its -X main.version value; empty lets the API fall
+// back to the VCS revision of the build.
+var Version = ""
+
+// ShutdownTimeout bounds a graceful shutdown. It matches TimeoutStopSec of
+// the systemd unit: what is still running after it is killed by systemd.
+const ShutdownTimeout = 30 * time.Second
+
+// App is a constructed galactusd. The exported service fields are set by New
+// and are never nil on an App that New returned without error.
+type App struct {
+	Store       *store.Store
+	Bus         *bus.Bus
+	Projects    *project.Service
+	Settings    *settings.Store
+	Accounts    *accounts.Pool
+	Inbox       *inbox.Inbox
+	Nodes       *nodes.Service
+	Sessions    *session.Manager
+	Deployments *deploy.Service
+	Previews    *preview.Service
+	AgentAPI    *agentapi.Server
+	API         *api.Server
+	Discord     *discord.Bot
+
+	// Event retention (see maintenance.go). Change these before Run; a zero
+	// or negative EventRetention or EventPruneInterval switches pruning off.
+	//
+	// EventRetention is how long events of the kinds in EventPruneKinds are
+	// kept, EventPruneInterval how often they are pruned, and
+	// MaintenanceDelay how long after start the first run happens (so that a
+	// daemon that is restarted more often than the interval still prunes).
+	EventRetention     time.Duration
+	EventPruneInterval time.Duration
+	EventPruneKinds    []core.EventKind
+	MaintenanceDelay   time.Duration
+
+	cfg config.Config
+	log *slog.Logger
+
+	webLn, nodeLn   net.Listener
+	webSrv, nodeSrv *http.Server
+	webNew, nodeNew unusedConns
+	// webSocket is the path of the web listener when it is a unix socket.
+	webSocket string
+
+	// ctx ends when Close begins; it stops the background loops and makes
+	// Run return even when the context Run was given is still alive.
+	ctx    context.Context
+	cancel context.CancelFunc
+	bg     sync.WaitGroup
+
+	// mu orders the start of Run against the start of Close, so that Close
+	// waits for exactly the goroutines Run started.
+	mu        sync.Mutex
+	started   atomic.Bool
+	ready     atomic.Bool
+	closing   atomic.Bool
+	closeOnce sync.Once
+	closeErr  error
+}
+
+// New validates cfg, prepares the data directory, constructs every service
+// in dependency order and binds the web and the node listener. Nothing is
+// served until Run. On error everything that was already constructed is
+// closed again.
+func New(cfg config.Config, log *slog.Logger) (*App, error) {
+	if log == nil {
+		log = slog.Default()
+	}
+	rep := Check(cfg)
+	for _, w := range rep.Warnings {
+		log.Warn("config: " + w)
+	}
+	if err := rep.Err(); err != nil {
+		return nil, err
+	}
+	if discordUnconfigured(cfg) {
+		// Warned about above; the bot is off as with an empty token_file.
+		cfg.Discord.TokenFile = ""
+	}
+	if err := prepareDataDir(cfg.DataDir); err != nil {
+		return nil, err
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	a := &App{
+		cfg: cfg, log: log, ctx: ctx, cancel: cancel,
+		EventRetention:     DefaultEventRetention,
+		EventPruneInterval: DefaultEventPruneInterval,
+		EventPruneKinds:    []core.EventKind{core.EventRaw},
+		MaintenanceDelay:   DefaultMaintenanceDelay,
+	}
+	if err := a.build(); err != nil {
+		// A failed start must not leave listeners, the database lock or
+		// background goroutines behind: tests construct many Apps in one
+		// process.
+		closeCtx, done := context.WithTimeout(context.Background(), ShutdownTimeout)
+		defer done()
+		_ = a.Close(closeCtx)
+		return nil, err
+	}
+	return a, nil
+}
+
+func (a *App) build() error {
+	cfg, log := a.cfg, a.log
+	var err error
+
+	if a.Store, err = store.Open(cfg.DBPath()); err != nil {
+		return fmt.Errorf("store: %w", err)
+	}
+	a.Bus = bus.New()
+
+	if a.Projects, err = project.New(cfg, a.Store, a.Bus); err != nil {
+		return fmt.Errorf("projects: %w", err)
+	}
+	a.Projects.Log = log
+	// What the owner sets in the console (Settings > Integrations) wins
+	// over the configuration file, and is read at every operation.
+	if a.Settings, err = settings.New(cfg); err != nil {
+		return err
+	}
+	a.Projects.TokenSource = a.Settings.GitHubToken
+	a.Projects.Identity = func() (owner, name, email string) {
+		v := a.Settings.Get()
+		return v.GitHubOwner, v.GitName, v.GitEmail
+	}
+	a.Accounts = accounts.New(cfg, a.Store, a.Bus)
+	a.Inbox = inbox.New(a.Store, a.Bus)
+
+	if a.Nodes, err = nodes.New(cfg, a.Store, a.Bus); err != nil {
+		return fmt.Errorf("nodes: %w", err)
+	}
+	// deploy asserts ResolveCommit on its Projects value, so it gets the
+	// concrete service, as does everything else below.
+	if a.Deployments, err = deploy.New(cfg, a.Store, a.Projects, a.Nodes, a.Bus); err != nil {
+		return fmt.Errorf("deployments: %w", err)
+	}
+	if a.Previews, err = preview.New(cfg, a.Store, a.Nodes, a.Bus); err != nil {
+		return fmt.Errorf("previews: %w", err)
+	}
+
+	a.AgentAPI = agentapi.New(agentapi.Deps{
+		Nodes:       a.Nodes,
+		Inbox:       a.Inbox,
+		Projects:    a.Projects,
+		Bus:         a.Bus,
+		Deployments: a.Deployments,
+		Previews:    a.Previews,
+		// Unix socket paths are limited to about 100 bytes, so the sockets
+		// live directly under the data dir.
+		SocketDir:     filepath.Join(cfg.DataDir, "sock"),
+		ArtifactsDir:  filepath.Join(cfg.DataDir, "artifacts"),
+		PreviewDomain: cfg.PreviewDomain,
+		// agentapi cannot name the result types of internal/project. The
+		// conversions stop compiling when the two shapes drift apart, which
+		// is the moment somebody has to look.
+		Sync: func(ctx context.Context, projectID, checkoutID string) (core.SyncResult, error) {
+			r, err := a.Projects.SyncCheckout(ctx, projectID, checkoutID)
+			return core.SyncResult(r), err
+		},
+		CheckoutStatus: func(ctx context.Context, projectID, checkoutID string) (core.CheckoutStatus, error) {
+			r, err := a.Projects.CheckoutStatus(ctx, projectID, checkoutID)
+			return core.CheckoutStatus(r), err
+		},
+	})
+
+	if a.Sessions, err = session.New(cfg, session.Deps{
+		Store:       a.Store,
+		Projects:    a.Projects,
+		Accounts:    a.Accounts,
+		Inbox:       a.Inbox,
+		Bus:         a.Bus,
+		AgentSocket: a.AgentAPI,
+		Logger:      log,
+		AgentPolicy: func(ctx context.Context, projectID string) (session.AgentPolicy, error) {
+			p, err := a.Projects.AgentPolicy(ctx, projectID)
+			out := session.AgentPolicy{Attribution: p.Attribution}
+			for _, f := range p.Skills {
+				out.Skills = append(out.Skills, session.SkillFile{RelPath: f.RelPath, Content: f.Content})
+			}
+			return out, err
+		},
+		Identity: func() (name, email string) {
+			v := a.Settings.Get()
+			return v.GitName, v.GitEmail
+		},
+	}); err != nil {
+		return fmt.Errorf("sessions: %w", err)
+	}
+
+	// `galactus delegate` starts sessions; the manager exists only now.
+	a.AgentAPI.SetDelegates(a.Sessions)
+
+	if a.API, err = api.New(cfg, api.Deps{
+		Store:    a.Store,
+		Projects: a.Projects,
+		// With Delete added; see sessionsForAPI.
+		Sessions:    sessionsForAPI{Manager: a.Sessions, store: a.Store, artifacts: a.AgentAPI},
+		Accounts:    a.Accounts,
+		Nodes:       a.Nodes,
+		Inbox:       a.Inbox,
+		Bus:         a.Bus,
+		Static:      web.Handler(),
+		Deployments: a.Deployments,
+		// The *preview.Service itself: api asserts OpenURL, RevokeLogin and
+		// HostAllowed on it, which a wrapper would hide.
+		Previews: a.Previews,
+		CheckoutStatus: func(ctx context.Context, projectID, checkoutID string) (any, error) {
+			return a.Projects.CheckoutStatus(ctx, projectID, checkoutID)
+		},
+		SyncCheckout: func(ctx context.Context, projectID, checkoutID string) (any, error) {
+			return a.Projects.SyncCheckout(ctx, projectID, checkoutID)
+		},
+		UpdateProject:        a.Projects.Update,
+		Audiences:            a.Projects.Audiences,
+		AudienceInstructions: a.Projects.AudienceInstructions,
+		Audience:             a.Projects.AudienceByID,
+		OpenPR:               a.Projects.OpenPRAs,
+		Integrations: &api.Integrations{
+			TokenSource: a.Settings.GitHubTokenSource,
+			SetToken:    a.Settings.SetGitHubToken,
+			CheckToken:  a.Projects.GitHubLogin,
+			Identity: func() (owner, name, email string) {
+				v := a.Settings.Get()
+				return v.GitHubOwner, v.GitName, v.GitEmail
+			},
+			SetOwner: func(owner string) error {
+				return a.Settings.Update(func(v *settings.Values) { v.GitHubOwner = owner })
+			},
+			SetGitIdentity: func(name, email string) error {
+				return a.Settings.Update(func(v *settings.Values) { v.GitName, v.GitEmail = name, email })
+			},
+		},
+		Artifacts: func(sessionID string) (any, error) {
+			return a.AgentAPI.Artifacts(sessionID)
+		},
+		OpenArtifact: func(sessionID, name string) (io.ReadSeekCloser, error) {
+			f, _, err := a.AgentAPI.OpenArtifact(sessionID, name)
+			return f, err
+		},
+		Version: Version,
+		Log:     log,
+	}); err != nil {
+		return fmt.Errorf("api: %w", err)
+	}
+
+	if a.Discord, err = discord.New(cfg, discord.Deps{
+		Store:       a.Store,
+		Projects:    a.Projects,
+		Sessions:    a.Sessions,
+		Inbox:       a.Inbox,
+		Nodes:       a.Nodes,
+		Bus:         a.Bus,
+		Accounts:    a.Accounts,
+		Deployments: a.Deployments,
+		Logger:      log,
+	}); err != nil {
+		return fmt.Errorf("discord: %w", err)
+	}
+
+	// Streams (SSE, terminals, previews, logs) set their own per-write
+	// deadlines, so there is no WriteTimeout.
+	a.webSrv = &http.Server{
+		// Host routing first: nothing under the preview domain may reach the
+		// UI and API handler, and /healthz must not shadow a path of a
+		// previewed app.
+		Handler:           a.untilClose(a.Previews.Route(a.healthz(a.API.Handler()))),
+		ConnState:         a.webNew.track,
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		ErrorLog:          slog.NewLogLogger(log.With("listener", "web").Handler(), slog.LevelDebug),
+	}
+	a.nodeSrv = &http.Server{
+		Handler:           a.Nodes.Handler(),
+		ConnState:         a.nodeNew.track,
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		// Failed handshakes of port scanners end up here; they are not
+		// worth more than debug level.
+		ErrorLog: slog.NewLogLogger(log.With("listener", "nodes").Handler(), slog.LevelDebug),
+	}
+
+	if path, ok := unixSocketPath(cfg.Listen); ok {
+		if a.webLn, err = listenUnix(path); err != nil {
+			return fmt.Errorf("listen %s (listen): %w", cfg.Listen, err)
+		}
+		a.webSocket = path
+	} else if a.webLn, err = net.Listen("tcp", cfg.Listen); err != nil {
+		return fmt.Errorf("listen %s (listen): %w", cfg.Listen, err)
+	}
+	// nodes.TLSConfig offers only http/1.1: the node WebSocket needs a
+	// hijackable connection.
+	if a.nodeLn, err = tls.Listen("tcp", cfg.NodeListen, a.Nodes.TLSConfig()); err != nil {
+		return fmt.Errorf("listen %s (node_listen): %w", cfg.NodeListen, err)
+	}
+	return nil
+}
+
+// WebAddr is the address the web listener is bound to ("127.0.0.1:41873"),
+// which differs from config.Listen when that names port 0. For a unix socket
+// it is config.Listen as it is ("unix:/run/galactus/web.sock").
+func (a *App) WebAddr() string {
+	if a.webSocket != "" {
+		return a.cfg.Listen
+	}
+	return a.webLn.Addr().String()
+}
+
+// NodeAddr is the address the mutual-TLS node listener is bound to.
+func (a *App) NodeAddr() string { return a.nodeLn.Addr().String() }
+
+// Run serves both listeners and runs the Discord bot and the maintenance
+// loops. It blocks until ctx ends or Close is called (nil), or until a
+// listener fails (its error). It does not shut anything down: call Close
+// afterwards. Run may be called once.
+func (a *App) Run(ctx context.Context) error {
+	if !a.started.CompareAndSwap(false, true) {
+		return errors.New("app: Run was already called")
+	}
+	a.mu.Lock()
+	if a.closing.Load() {
+		a.mu.Unlock()
+		return errors.New("app: Run after Close")
+	}
+	// Background work ends with whichever comes first: the caller's context
+	// or Close.
+	runCtx, stop := context.WithCancel(ctx)
+	defer stop()
+	defer context.AfterFunc(a.ctx, stop)()
+
+	errc := make(chan error, 2)
+	go func() { errc <- serve("web", a.webSrv, a.webLn) }()
+	go func() { errc <- serve("node", a.nodeSrv, a.nodeLn) }()
+
+	a.bg.Add(1)
+	go func() {
+		defer a.bg.Done()
+		if err := a.Discord.Run(runCtx); err != nil && !errors.Is(err, context.Canceled) {
+			a.log.Error("discord bot stopped", "error", err)
+		}
+	}()
+	a.startMaintenance(runCtx)
+
+	a.ready.Store(true)
+	a.log.Info("galactusd started", "version", Version, "web", a.WebAddr(), "nodes", a.NodeAddr(),
+		"public_url", a.cfg.PublicURL, "data_dir", a.cfg.DataDir)
+	if err := sdNotify("READY=1"); err != nil {
+		a.log.Warn("systemd readiness notification failed", "error", err)
+	}
+	a.mu.Unlock()
+
+	select {
+	case <-runCtx.Done():
+		return nil
+	case err := <-errc:
+		// nil here means a server was closed, which only Close does.
+		return err
+	}
+}
+
+func serve(name string, s *http.Server, ln net.Listener) error {
+	if err := s.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return fmt.Errorf("%s listener: %w", name, err)
+	}
+	return nil
+}
+
+// Close shuts down in dependency order: sessions first so that no agent
+// process outlives the daemon, then deployments, the API and its listener,
+// the nodes, and the store last. ctx bounds the waiting parts; when it ends,
+// what is left is cut off rather than waited for. Close is safe to call more
+// than once and on a partly constructed App; later calls return the first
+// result.
+func (a *App) Close(ctx context.Context) error {
+	a.closeOnce.Do(func() { a.closeErr = a.close(ctx) })
+	return a.closeErr
+}
+
+func (a *App) close(ctx context.Context) error {
+	a.mu.Lock()
+	a.closing.Store(true)
+	a.mu.Unlock()
+	// A start that failed in New is not a shutdown: systemd was never told
+	// READY and the caller reports the error.
+	if a.ready.Swap(false) {
+		if err := sdNotify("STOPPING=1"); err != nil {
+			a.log.Warn("systemd stop notification failed", "error", err)
+		}
+		a.log.Info("shutting down")
+	}
+	// Maintenance and the Discord bot stop taking new work now; they are
+	// waited for below, before the store closes.
+	a.cancel()
+
+	var errs []error
+	step := func(name string, fn func() error) {
+		start := time.Now()
+		if err := fn(); err != nil {
+			a.log.Error("shutdown: "+name, "error", err)
+			errs = append(errs, fmt.Errorf("%s: %w", name, err))
+			return
+		}
+		a.log.Debug("shutdown: "+name+" done", "took", time.Since(start).Round(time.Millisecond))
+	}
+
+	if a.Sessions != nil {
+		// Sessions get most of the budget but not all of it, so the steps
+		// after them still run inside the bound when an agent is slow to die.
+		sctx, done := reserve(ctx, 3*time.Second)
+		step("sessions", func() error { return a.Sessions.Shutdown(sctx) })
+		done()
+	}
+	if a.AgentAPI != nil {
+		// After the sessions: each session closes its own socket, this only
+		// ends the bus subscription.
+		step("agent api", a.AgentAPI.Close)
+	}
+	if a.Deployments != nil {
+		step("deployments", a.Deployments.Close)
+	}
+	// API and previews end their long-lived streams themselves; without that
+	// http.Server.Shutdown would wait for every open SSE stream.
+	if a.API != nil {
+		step("api", a.API.Close)
+	}
+	if a.Previews != nil {
+		step("previews", a.Previews.Close)
+	}
+	step("web listener", func() error { return a.shutdownServer(ctx, "web", a.webSrv, a.webLn, &a.webNew) })
+	if a.webSocket != "" {
+		// The listener unlinks it on close; this covers a socket whose
+		// listener was replaced or never closed cleanly.
+		if err := os.Remove(a.webSocket); err != nil && !errors.Is(err, os.ErrNotExist) {
+			a.log.Warn("shutdown: removing the web socket", "error", err)
+		}
+	}
+	if a.Nodes != nil {
+		step("nodes", a.Nodes.Close)
+	}
+	step("node listener", func() error { return a.shutdownServer(ctx, "node", a.nodeSrv, a.nodeLn, &a.nodeNew) })
+
+	step("background loops", func() error { return waitGroup(ctx, &a.bg) })
+	if a.Accounts != nil {
+		a.Accounts.Close()
+	}
+	if a.Store != nil {
+		step("store", a.Store.Close)
+	}
+	return errors.Join(errs...)
+}
+
+// reserve returns ctx with its deadline moved forward by keep, when there is
+// a deadline with more than twice that left.
+func reserve(ctx context.Context, keep time.Duration) (context.Context, context.CancelFunc) {
+	dl, ok := ctx.Deadline()
+	if !ok || time.Until(dl) < 2*keep {
+		return context.WithCancel(ctx)
+	}
+	return context.WithDeadline(ctx, dl.Add(-keep))
+}
+
+// unusedConns holds the connections of a server on which no request has
+// arrived yet. Browsers open such connections ahead of need, and
+// http.Server.Shutdown waits five seconds for each before it gives up on it,
+// which would make every shutdown take that long.
+type unusedConns struct {
+	mu    sync.Mutex
+	conns map[net.Conn]struct{}
+}
+
+func (u *unusedConns) track(c net.Conn, state http.ConnState) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if state == http.StateNew {
+		if u.conns == nil {
+			u.conns = map[net.Conn]struct{}{}
+		}
+		u.conns[c] = struct{}{}
+		return
+	}
+	delete(u.conns, c)
+}
+
+func (u *unusedConns) closeAll() {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	for c := range u.conns {
+		c.Close()
+	}
+}
+
+// shutdownServer stops accepting, gives requests in flight a moment and then
+// cuts off what is left. The listener is closed separately because a server
+// that never served (New failed, or Run was never called) does not own it.
+func (a *App) shutdownServer(ctx context.Context, name string, srv *http.Server, ln net.Listener, unused *unusedConns) error {
+	if ln != nil {
+		defer ln.Close()
+	}
+	if srv == nil {
+		return nil
+	}
+	ctx, done := context.WithTimeout(ctx, 5*time.Second)
+	defer done()
+	result := make(chan error, 1)
+	go func() { result <- srv.Shutdown(ctx) }()
+	// Shutdown closes the listener first. A connection that was accepted
+	// just before that shows up a moment later, hence the second sweep.
+	unused.closeAll()
+	sweep := time.AfterFunc(200*time.Millisecond, unused.closeAll)
+	defer sweep.Stop()
+	if err := <-result; err != nil && ctx.Err() != nil {
+		// Long-lived streams end with their services, which were closed
+		// before this; whatever is still open gets no more time.
+		a.log.Warn("shutdown: cutting off requests that did not finish", "listener", name, "error", err)
+		return srv.Close()
+	}
+	return nil
+}
+
+func waitGroup(ctx context.Context, wg *sync.WaitGroup) error {
+	done := make(chan struct{})
+	go func() { wg.Wait(); close(done) }()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("still running: %w", ctx.Err())
+	}
+}
+
+// prepareDataDir creates the data directory and makes it private. It holds
+// the node CA key, deploy SSH keys, agent logins and passkeys, so nobody but
+// the service user may even list it.
+func prepareDataDir(dir string) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("data_dir: %w", err)
+	}
+	fi, err := os.Stat(dir)
+	if err != nil {
+		return fmt.Errorf("data_dir: %w", err)
+	}
+	if fi.Mode().Perm()&0o077 != 0 {
+		if err := os.Chmod(dir, 0o700); err != nil {
+			return fmt.Errorf("data_dir %s has mode %04o and cannot be made private (run: chmod 700 %s): %w",
+				dir, fi.Mode().Perm(), dir, err)
+		}
+	}
+	if err := probeWritable(dir); err != nil {
+		return fmt.Errorf("data_dir %s is not writable for this user: %w", dir, err)
+	}
+	return nil
+}
+
+// sessionsForAPI is the session manager as the API sees it. The API deletes
+// a closed session through an optional Delete method and otherwise only
+// removes the store row, which would leave the session's artifacts on disk
+// for good: nothing else knows that the session is gone. Every other method,
+// including the optional ones the API finds by type assertion, is the
+// manager's own.
+type sessionsForAPI struct {
+	*session.Manager
+	store     core.Store
+	artifacts interface{ DeleteArtifacts(sessionID string) error }
+}
+
+func (s sessionsForAPI) Delete(ctx context.Context, sessionID string) error {
+	// Should the manager grow its own Delete, it knows more about what a
+	// session owns than this does.
+	if d, ok := any(s.Manager).(interface {
+		Delete(ctx context.Context, sessionID string) error
+	}); ok {
+		if err := d.Delete(ctx, sessionID); err != nil {
+			return err
+		}
+	} else if err := s.store.DeleteSession(ctx, sessionID); err != nil {
+		return err
+	}
+	if err := s.artifacts.DeleteArtifacts(sessionID); err != nil {
+		return fmt.Errorf("session deleted, but its artifacts could not be removed: %w", err)
+	}
+	return nil
+}

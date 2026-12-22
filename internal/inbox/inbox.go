@@ -1,0 +1,245 @@
+// Package inbox implements core.Inbox: questions agents file while blocked
+// on a decision (requirement R1.5) and ideas the user drops without a session.
+package inbox
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/megakuul/galactus/internal/core"
+)
+
+// waiter is shared by every Wait call on one question. ch is closed when the
+// question is answered; n counts the Wait calls still holding it so the entry
+// can be dropped when the last one gives up.
+type waiter struct {
+	ch chan struct{}
+	n  int
+}
+
+type Inbox struct {
+	store core.Store
+	bus   core.Bus
+	now   func() time.Time
+
+	// mu makes "read the question, register as waiter" in Wait atomic with
+	// "persist the answer, wake waiters" in Answer, so an answer can never
+	// fall between a waiter's check and its registration. It also serialises
+	// answers so a question is answered exactly once.
+	mu      sync.Mutex
+	waiters map[string]*waiter
+
+	// ideaMu serialises the read-modify-write cycles of AssignIdea and
+	// MoveIdea, so neither can undo the other.
+	ideaMu sync.Mutex
+}
+
+var _ core.Inbox = (*Inbox)(nil)
+
+func New(store core.Store, bus core.Bus) *Inbox {
+	return &Inbox{store: store, bus: bus, now: time.Now, waiters: map[string]*waiter{}}
+}
+
+func (b *Inbox) Ask(ctx context.Context, q core.Question) (core.Question, error) {
+	q.Text = strings.TrimSpace(q.Text)
+	if q.Text == "" {
+		return core.Question{}, fmt.Errorf("%w: question text is empty", core.ErrInvalid)
+	}
+	q.Answer, q.Answered, q.AnsweredAt = "", false, time.Time{}
+	if q.AskedAt.IsZero() {
+		q.AskedAt = b.now()
+	}
+	if q.ID == "" {
+		q.ID = core.NewID()
+		if err := b.store.PutQuestion(ctx, q); err != nil {
+			return core.Question{}, fmt.Errorf("store question: %w", err)
+		}
+	} else if err := b.putNewQuestion(ctx, q); err != nil {
+		return core.Question{}, err
+	}
+	b.bus.Publish(core.TopicQuestion, q)
+	return q, nil
+}
+
+// putNewQuestion stores a question whose ID the caller chose. Writing it over
+// an existing question would silently reopen an answered one or swap the text
+// under a waiting agent, so a taken ID is a conflict. b.mu keeps the check and
+// the write together against a concurrent Answer or Ask.
+func (b *Inbox) putNewQuestion(ctx context.Context, q core.Question) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	_, err := b.store.GetQuestion(ctx, q.ID)
+	switch {
+	case err == nil:
+		return fmt.Errorf("%w: question %s already exists", core.ErrConflict, q.ID)
+	case !errors.Is(err, core.ErrNotFound):
+		return fmt.Errorf("look up question: %w", err)
+	}
+	if err := b.store.PutQuestion(ctx, q); err != nil {
+		return fmt.Errorf("store question: %w", err)
+	}
+	return nil
+}
+
+func (b *Inbox) Wait(ctx context.Context, questionID string) (core.Question, error) {
+	b.mu.Lock()
+	q, err := b.store.GetQuestion(ctx, questionID)
+	if err != nil || q.Answered {
+		b.mu.Unlock()
+		return q, err
+	}
+	w := b.waiters[questionID]
+	if w == nil {
+		w = &waiter{ch: make(chan struct{})}
+		b.waiters[questionID] = w
+	}
+	w.n++
+	b.mu.Unlock()
+
+	select {
+	case <-w.ch:
+		// Answer removed the entry already. The store is the source of
+		// truth for the answer text. The answer has arrived, so a ctx
+		// cancelled in the meantime must not turn it into an error.
+		return b.store.GetQuestion(context.WithoutCancel(ctx), questionID)
+	case <-ctx.Done():
+		b.mu.Lock()
+		w.n--
+		if w.n == 0 && b.waiters[questionID] == w {
+			delete(b.waiters, questionID)
+		}
+		b.mu.Unlock()
+		return core.Question{}, ctx.Err()
+	}
+}
+
+func (b *Inbox) Answer(ctx context.Context, questionID, answer string) error {
+	answer = strings.TrimSpace(answer)
+	if answer == "" {
+		return fmt.Errorf("%w: answer is empty", core.ErrInvalid)
+	}
+	b.mu.Lock()
+	q, err := b.store.GetQuestion(ctx, questionID)
+	if err != nil {
+		b.mu.Unlock()
+		return err
+	}
+	if q.Answered {
+		b.mu.Unlock()
+		return fmt.Errorf("%w: question %s is already answered", core.ErrConflict, questionID)
+	}
+	q.Answer, q.Answered, q.AnsweredAt = answer, true, b.now()
+	if err := b.store.PutQuestion(ctx, q); err != nil {
+		b.mu.Unlock()
+		return fmt.Errorf("store answer: %w", err)
+	}
+	if w := b.waiters[questionID]; w != nil {
+		close(w.ch)
+		delete(b.waiters, questionID)
+	}
+	b.mu.Unlock()
+	b.bus.Publish(core.TopicQuestion, q)
+	return nil
+}
+
+func (b *Inbox) Open(ctx context.Context, projectID string) ([]core.Question, error) {
+	return b.store.ListQuestions(ctx, projectID, true)
+}
+
+func (b *Inbox) Get(ctx context.Context, questionID string) (core.Question, error) {
+	return b.store.GetQuestion(ctx, questionID)
+}
+
+func (b *Inbox) AddIdea(ctx context.Context, idea core.Idea) (core.Idea, error) {
+	idea.Text = strings.TrimSpace(idea.Text)
+	if idea.Text == "" {
+		return core.Idea{}, fmt.Errorf("%w: idea text is empty", core.ErrInvalid)
+	}
+	idea.ID = core.NewID()
+	idea.CreatedAt = b.now()
+	idea.SessionID = ""
+	if idea.Source == "" {
+		idea.Source = "web"
+	}
+	if err := b.store.PutIdea(ctx, idea); err != nil {
+		return core.Idea{}, fmt.Errorf("store idea: %w", err)
+	}
+	b.bus.Publish(core.TopicIdea, idea)
+	return idea, nil
+}
+
+// Ideas: projectID "" = all projects and unsorted ideas.
+func (b *Inbox) Ideas(ctx context.Context, projectID string, unassignedOnly bool) ([]core.Idea, error) {
+	return b.store.ListIdeas(ctx, projectID, unassignedOnly)
+}
+
+func (b *Inbox) GetIdea(ctx context.Context, ideaID string) (core.Idea, error) {
+	return b.store.GetIdea(ctx, ideaID)
+}
+
+// MoveIdea files an idea under another project ("" = unsorted). An idea that
+// was handed to a session stays where it is: the session belongs to the old
+// project, and moving the idea would detach it from the work done on it.
+func (b *Inbox) MoveIdea(ctx context.Context, ideaID, projectID string) error {
+	b.ideaMu.Lock()
+	defer b.ideaMu.Unlock()
+	idea, err := b.store.GetIdea(ctx, ideaID)
+	if err != nil {
+		return err
+	}
+	if idea.SessionID != "" {
+		return fmt.Errorf("%w: idea %s is already assigned to session %s", core.ErrConflict, ideaID, idea.SessionID)
+	}
+	if idea.ProjectID == projectID {
+		return nil
+	}
+	if projectID != "" {
+		p, err := b.store.GetProject(ctx, projectID)
+		switch {
+		case errors.Is(err, core.ErrNotFound):
+			return fmt.Errorf("%w: project %s does not exist", core.ErrInvalid, projectID)
+		case err != nil:
+			return fmt.Errorf("look up project: %w", err)
+		case p.Archived:
+			return fmt.Errorf("%w: project %s is archived", core.ErrInvalid, projectID)
+		}
+	}
+	idea.ProjectID = projectID
+	if err := b.store.PutIdea(ctx, idea); err != nil {
+		return fmt.Errorf("store idea: %w", err)
+	}
+	b.bus.Publish(core.TopicIdea, idea)
+	return nil
+}
+
+// AssignIdea hands an idea to a session. Assigning it again to the same
+// session is a no-op; to a different session it is a conflict, because the
+// first session already works on it.
+func (b *Inbox) AssignIdea(ctx context.Context, ideaID, sessionID string) error {
+	if sessionID == "" {
+		return fmt.Errorf("%w: session id is empty", core.ErrInvalid)
+	}
+	b.ideaMu.Lock()
+	defer b.ideaMu.Unlock()
+	idea, err := b.store.GetIdea(ctx, ideaID)
+	if err != nil {
+		return err
+	}
+	switch idea.SessionID {
+	case sessionID:
+		return nil
+	case "":
+	default:
+		return fmt.Errorf("%w: idea %s is already assigned to session %s", core.ErrConflict, ideaID, idea.SessionID)
+	}
+	idea.SessionID = sessionID
+	if err := b.store.PutIdea(ctx, idea); err != nil {
+		return fmt.Errorf("store idea: %w", err)
+	}
+	b.bus.Publish(core.TopicIdea, idea)
+	return nil
+}

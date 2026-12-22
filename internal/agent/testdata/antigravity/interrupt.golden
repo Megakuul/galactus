@@ -1,0 +1,4 @@
+REF         4fa43261-ea0f-47a2-bd3b-1370bd0b09ee
+usage       {"input_tokens":0,"output_tokens":0,"thinking_tokens":0,"cache_read_tokens":0,"total_tokens":0}
+TURN-END    {"Failed":false,"Interrupted":true,"Message":"interrupted","Limit":null,"Spontaneous":false,"NoRetry":false}
+-- process exits 0 --

@@ -1,0 +1,12 @@
+REF         83827a56-b6b8-4714-b5d4-5fbc3f8a9282
+DELTA       {"Text":"pong ","Thinking":false,"Tool":null,"Parent":""}
+DELTA       {"Text":"from the moc","Thinking":false,"Tool":null,"Parent":""}
+DELTA       {"Text":"k.","Thinking":false,"Tool":null,"Parent":""}
+assistant   {"text":"pong from the mock."}
+DELTA       {"Text":"pong ","Thinking":false,"Tool":null,"Parent":""}
+DELTA       {"Text":"from the moc","Thinking":false,"Tool":null,"Parent":""}
+DELTA       {"Text":"k.","Thinking":false,"Tool":null,"Parent":""}
+assistant   {"text":"pong from the mock."}
+usage       {"input_tokens":200,"output_tokens":20,"thinking_tokens":6,"cache_read_tokens":0,"total_tokens":220}
+TURN-END    {"Failed":false,"Interrupted":false,"Message":"","Limit":null,"Spontaneous":false,"NoRetry":false}
+-- process exits 0 --

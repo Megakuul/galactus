@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>Screen</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="viewer.css">
+</head>
+<body>
+<div id="stage"><canvas id="screen" width="16" height="9"></canvas></div>
+<p id="message" hidden></p>
+<div id="bar">
+  <span id="info">connecting</span>
+  <button id="kbd" type="button" hidden>Keyboard</button>
+  <button id="fit" type="button" hidden>Fit</button>
+  <button id="full" type="button" hidden>Fullscreen</button>
+</div>
+<textarea id="keys" rows="1" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Type into the remote screen"></textarea>
+<script src="viewer.js"></script>
+</body>
+</html>

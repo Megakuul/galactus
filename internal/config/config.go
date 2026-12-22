@@ -1,0 +1,161 @@
+// Package config is the configuration of galactusd. It is read from a JSON
+// file (path in -config or $GALACTUS_CONFIG); the NixOS module generates it.
+// Secrets are never in this file, only paths to files holding them.
+package config
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+)
+
+type Config struct {
+	// DataDir holds everything: galactus.db, projects/, accounts/, ca/.
+	DataDir string `json:"data_dir"`
+	// Listen is the address of the single HTTP listener, e.g. "127.0.0.1:8420".
+	// TLS is terminated by a reverse proxy for browsers.
+	Listen string `json:"listen"`
+	// NodeListen is the address of the mutual-TLS listener for nodes, e.g.
+	// ":8421". galactusd terminates TLS itself here with its own CA, so a
+	// reverse proxy must pass this port through untouched.
+	NodeListen string `json:"node_listen"`
+	// PublicURL is how browsers reach the UI, e.g. "https://galactus.example.org".
+	// It is the WebAuthn relying party origin.
+	PublicURL string `json:"public_url"`
+	// NodeURL is how nodes reach NodeListen, e.g. "https://galactus.example.org:8421".
+	NodeURL string `json:"node_url"`
+
+	// GitHubTokenFile holds a fine-grained personal access token.
+	GitHubTokenFile string `json:"github_token_file"`
+	// GitHubOwner is the user or organisation new repositories are created under.
+	GitHubOwner string `json:"github_owner"`
+	GitName     string `json:"git_name"`
+	GitEmail    string `json:"git_email"`
+
+	// GlobalConfigRepo is "owner/name" of the repository with the user's
+	// defaults for all projects (requirement R5). Optional.
+	GlobalConfigRepo string `json:"global_config_repo"`
+
+	Discord Discord `json:"discord"`
+
+	// Agents maps an agent kind (claude, codex, gemini) to the path of its CLI.
+	Agents map[string]string `json:"agents"`
+	// GalactusBin is the path of the `galactus` CLI made available inside sandboxes.
+	GalactusBin string `json:"galactus_bin"`
+	// NodeHelperFlake is the flake the enrol command shown in the UI runs the
+	// node helper from (`nix run <flake>#galactus-node`). Empty: the command
+	// assumes galactus-node is installed.
+	NodeHelperFlake string `json:"node_helper_flake"`
+
+	// PreviewDomain is the domain under which previews are served, each on
+	// its own subdomain: "preview.example.org" serves <id>.preview.example.org.
+	// It needs a wildcard DNS record and must not be a parent or child of the
+	// PublicURL host. Empty disables previews.
+	PreviewDomain string `json:"preview_domain"`
+	// TrustProxy makes galactusd take the client address from the last
+	// X-Forwarded-For element. Set it only behind a reverse proxy.
+	TrustProxy bool `json:"trust_proxy"`
+	// GitHubAPIURL and GitHubGitURL override the GitHub endpoints (GitHub
+	// Enterprise, tests). Empty: api.github.com and github.com.
+	GitHubAPIURL string `json:"github_api_url"`
+	GitHubGitURL string `json:"github_git_url"`
+
+	Sandbox Sandbox `json:"sandbox"`
+
+	// Backup is the repository for TEST targets; BackupProduction the one for
+	// PRODUCTION targets. They must be different repositories with different
+	// credentials, so that root on a test server cannot read or delete
+	// production backups. There is no fallback between them: a kind whose
+	// repository is empty has no backups.
+	Backup           Backup `json:"backup"`
+	BackupProduction Backup `json:"backup_production"`
+}
+
+type Discord struct {
+	TokenFile string `json:"token_file"` // empty disables the bot
+	GuildID   string `json:"guild_id"`
+	// UserID is the only Discord user the bot obeys.
+	UserID string `json:"user_id"`
+}
+
+type Sandbox struct {
+	// Disabled runs agent CLIs without bubblewrap (development only).
+	Disabled bool `json:"disabled"`
+	// CPUQuota (cores) and MemoryMax (bytes) per session; zero = unlimited.
+	CPUQuota  float64 `json:"cpu_quota"`
+	MemoryMax uint64  `json:"memory_max"`
+	// ExtraROPaths are additional host paths visible read-only inside
+	// sandboxes (/nix/store is always included).
+	ExtraROPaths []string `json:"extra_ro_paths"`
+}
+
+func Default() Config {
+	return Config{
+		DataDir:         "/var/lib/galactus",
+		Listen:          "127.0.0.1:8420",
+		NodeListen:      ":8421",
+		PublicURL:       "http://localhost:8420",
+		NodeURL:         "https://localhost:8421",
+		GitName:         "galactus",
+		GitEmail:        "galactus@localhost",
+		Agents:          map[string]string{"claude": "claude", "codex": "codex", "gemini": "gemini", "antigravity": "agy"},
+		GalactusBin:     "galactus",
+		NodeHelperFlake: "github:Megakuul/galactus",
+	}
+}
+
+func Load(path string) (Config, error) {
+	c := Default()
+	if path == "" {
+		return c, nil
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return c, err
+	}
+	if err := json.Unmarshal(b, &c); err != nil {
+		return c, fmt.Errorf("%s: %w", path, err)
+	}
+	return c, nil
+}
+
+func (c Config) ProjectsDir() string { return filepath.Join(c.DataDir, "projects") }
+func (c Config) AccountsDir() string { return filepath.Join(c.DataDir, "accounts") }
+func (c Config) DBPath() string      { return filepath.Join(c.DataDir, "galactus.db") }
+
+// SessionsDir holds per-session state outside the working tree.
+func (c Config) SessionsDir() string { return filepath.Join(c.DataDir, "sessions") }
+
+// JobLogsDir holds the stored output of jobs.
+func (c Config) JobLogsDir() string { return filepath.Join(c.DataDir, "joblogs") }
+
+// Secret reads a secret file and trims the trailing newline.
+func Secret(path string) (string, error) {
+	if path == "" {
+		return "", nil
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	for len(b) > 0 && (b[len(b)-1] == '\n' || b[len(b)-1] == '\r') {
+		b = b[:len(b)-1]
+	}
+	return string(b), nil
+}
+
+// Backup is where backups of deployed projects go (requirement R10.6).
+type Backup struct {
+	// Repository is a restic repository URL, e.g. "s3:https://host/bucket"
+	// or "sftp:user@host:/path". Empty disables backups.
+	Repository string `json:"repository"`
+	// PasswordFile holds the repository encryption password.
+	PasswordFile string `json:"password_file"`
+	// EnvFile holds KEY=VALUE lines with storage credentials (e.g.
+	// AWS_ACCESS_KEY_ID) passed to restic.
+	EnvFile string `json:"env_file"`
+	// Schedule is a systemd OnCalendar expression for scheduled backups on
+	// targets. Default "daily".
+	Schedule string `json:"schedule"`
+}

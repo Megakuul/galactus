@@ -1,0 +1,147 @@
+package runner
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+)
+
+func systemMemory() uint64 {
+	b, _ := os.ReadFile("/proc/meminfo")
+	for _, line := range strings.Split(string(b), "\n") {
+		if rest, ok := strings.CutPrefix(line, "MemTotal:"); ok {
+			f := strings.Fields(rest)
+			if len(f) > 0 {
+				n, _ := strconv.ParseUint(f[0], 10, 64)
+				return n << 10
+			}
+		}
+	}
+	return 0
+}
+
+func maxRSSBytes(ru *syscall.Rusage) uint64 { return uint64(ru.Maxrss) << 10 }
+
+// groupUsage sums CPU time and resident memory of the process group, from
+// /proc. CPU time of members that have exited and were reaped is found in
+// their parents' children counters.
+func groupUsage(pgid int) (cpu float64, rss uint64, ok bool) {
+	ents, err := os.ReadDir("/proc")
+	if err != nil {
+		return 0, 0, false
+	}
+	page := uint64(os.Getpagesize())
+	var ticks uint64
+	for _, e := range ents {
+		if c := e.Name()[0]; c < '0' || c > '9' {
+			continue
+		}
+		b, err := os.ReadFile("/proc/" + e.Name() + "/stat")
+		if err != nil {
+			continue
+		}
+		// The command name may contain spaces and parentheses; fields
+		// are counted from the last ')'.
+		i := strings.LastIndexByte(string(b), ')')
+		if i < 0 {
+			continue
+		}
+		f := strings.Fields(string(b[i+1:]))
+		if len(f) < 22 {
+			continue
+		}
+		if g, _ := strconv.Atoi(f[2]); g != pgid {
+			continue
+		}
+		ok = true
+		for _, idx := range []int{11, 12, 13, 14} { // utime stime cutime cstime
+			n, _ := strconv.ParseUint(f[idx], 10, 64)
+			ticks += n
+		}
+		pages, _ := strconv.ParseUint(f[21], 10, 64)
+		rss += pages * page
+	}
+	// USER_HZ is 100 on every Linux architecture Go supports.
+	return float64(ticks) / 100, rss, ok
+}
+
+// detectLauncher picks the strongest way to run jobs that works here:
+// rootless containers, then a delegated cgroup, then a systemd scope, then
+// plain processes with soft limits.
+func detectLauncher(cfg *Config) (launcher, error) {
+	var notes []string
+	if cfg.Mode == "" || cfg.Mode == "container" {
+		l, err := detectContainer(cfg)
+		if err == nil {
+			return l, nil
+		}
+		if cfg.Mode == "container" {
+			return nil, fmt.Errorf("container mode requested but not usable: %w", err)
+		}
+		notes = append(notes, containerNotes(err)...)
+	} else if cfg.Mode != "native" {
+		return nil, fmt.Errorf("unknown mode %q", cfg.Mode)
+	}
+
+	want := cfg.Limiter
+	if want == "" || want == "cgroup" {
+		d, err := setupDelegated()
+		if err == nil {
+			return &cgroupLauncher{d: d, notes: notes}, nil
+		}
+		if want == "cgroup" {
+			return nil, fmt.Errorf("delegated cgroup requested but not usable: %w", err)
+		}
+		notes = append(notes, "no delegated cgroup: "+err.Error())
+	}
+	if want == "" || want == "scope" {
+		l, err := detectScope(cfg)
+		if err == nil {
+			l.notes = append(notes, l.notes...)
+			return l, nil
+		}
+		if want == "scope" {
+			return nil, fmt.Errorf("systemd scope requested but not usable: %w", err)
+		}
+		notes = append(notes, "no systemd user scope: "+err.Error())
+	}
+	if want != "" && want != "soft" {
+		return nil, fmt.Errorf("unknown limiter %q", want)
+	}
+	return &softLauncher{notes: notes}, nil
+}
+
+func detectScope(cfg *Config) (*scopeLauncher, error) {
+	run, err := exec.LookPath("systemd-run")
+	if err != nil {
+		return nil, errors.New("systemd-run not found")
+	}
+	ctl, err := exec.LookPath("systemctl")
+	if err != nil {
+		return nil, errors.New("systemctl not found")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	// The proof is a real scope with real limits.
+	out, err := exec.CommandContext(ctx, run, "--user", "--scope", "--quiet", "--collect", "--expand-environment=no", "-p", "CPUQuota=100%", "-p", "MemoryMax=1G", "--", cfg.HelperPath, helperOK).CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "ok") {
+		return nil, fmt.Errorf("trial scope failed: %v: %s", err, strings.TrimSpace(string(out)))
+	}
+	l := &scopeLauncher{systemdRun: run, systemctl: ctl, helper: cfg.HelperPath}
+	// A scope is created whatever is delegated; only the controllers the
+	// user manager was given are enforced inside it.
+	cpu, mem, notes := delegationNotes(userControllers())
+	l.hard = cpu && mem
+	l.notes = append(l.notes, notes...)
+	return l, nil
+}
+
+// softStarted: nothing more to do for a soft-limited job on Linux, where
+// soft limits are the last resort after three kernel-enforced mechanisms.
+func softStarted(pgid int) {}
