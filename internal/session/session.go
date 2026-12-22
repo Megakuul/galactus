@@ -146,9 +146,13 @@ var (
 	// pauseTimeout bounds the turn in which an agent writes down its status
 	// for a pause.
 	pauseTimeout = 5 * time.Minute
-	// assumedLimit is used when a CLI reports a usage limit without saying
-	// when it lifts.
-	assumedLimit = time.Hour
+	// limitSteps are the waits after a usage limit when neither the CLI nor
+	// the account's usage says when it lifts: the first for the first limit,
+	// longer ones for every further limit without a finished turn between.
+	limitSteps = []time.Duration{5 * time.Minute, 15 * time.Minute, 30 * time.Minute, time.Hour, 2 * time.Hour}
+	// proveTimeout is how long the sessions of an account wait for the one
+	// that was continued first after a limit to show that the account works.
+	proveTimeout = 5 * time.Minute
 	// questionPoll is how often open inbox questions are re-read for
 	// sessions that are working, in case a bus message was dropped.
 	questionPoll = 30 * time.Second
@@ -192,9 +196,10 @@ type Manager struct {
 	log  *slog.Logger
 	sb   *sandbox.Runner
 
-	idleTimeout, interruptGrace, exitGrace, hookTimeout, handoffTimeout, assumedLimit time.Duration
-	pauseTimeout                                                                      time.Duration
-	stallTimeout, deltaInterval, backgroundSettle                                     time.Duration
+	idleTimeout, interruptGrace, exitGrace, hookTimeout, handoffTimeout time.Duration
+	pauseTimeout, proveTimeout                                          time.Duration
+	limitSteps                                                          []time.Duration
+	stallTimeout, deltaInterval, backgroundSettle                       time.Duration
 	// egress: sessions get a network namespace of their own behind a proxy.
 	// egressMode says what the proxy lets through (GALACTUS_SANDBOX_EGRESS).
 	egress      bool
@@ -221,6 +226,7 @@ type Manager struct {
 	// owner asking (probe.go; GALACTUS_ACCOUNT_CHECKS).
 	autoChecks bool
 	probes     probes
+	limits     limits
 
 	stop chan struct{}
 	wg   sync.WaitGroup
@@ -246,8 +252,8 @@ func New(cfg config.Config, deps Deps) (*Manager, error) {
 	m := &Manager{
 		cfg: cfg, deps: deps, log: log, sb: sb,
 		idleTimeout: idleTimeout, interruptGrace: interruptGrace, exitGrace: exitGrace,
-		hookTimeout: hookTimeout, handoffTimeout: handoffTimeout, assumedLimit: assumedLimit,
-		pauseTimeout: pauseTimeout,
+		hookTimeout: hookTimeout, handoffTimeout: handoffTimeout,
+		pauseTimeout: pauseTimeout, proveTimeout: proveTimeout, limitSteps: limitSteps,
 		stallTimeout: stallTimeout, deltaInterval: deltaInterval, backgroundSettle: backgroundSettle,
 		runs:       map[string]*run{},
 		moves:      map[string]moveSide{},
@@ -255,6 +261,7 @@ func New(cfg config.Config, deps Deps) (*Manager, error) {
 		chats:      map[string]*chatAnswer{},
 		stop:       make(chan struct{}),
 		probes:     probes{attempts: map[string]time.Time{}, infoAttempts: map[string]time.Time{}, busy: map[string]chan struct{}{}},
+		limits:     limits{proving: map[string]proof{}, lifted: map[string]time.Time{}},
 	}
 	if v := os.Getenv("GALACTUS_STALL_TIMEOUT"); v != "" {
 		d, err := time.ParseDuration(v)
@@ -881,6 +888,8 @@ type sessionMeta struct {
 	Turn string `json:"turn,omitempty"`
 	// Continued counts how often Turn was continued after a restart.
 	Continued int `json:"continued,omitempty"`
+	// Limits counts the usage limits since the last finished turn.
+	Limits int `json:"limits,omitempty"`
 	// DelegateOf is the ID of the session this one does one isolated task
 	// for, in that session's working tree (StartDelegate).
 	DelegateOf string `json:"delegate_of,omitempty"`

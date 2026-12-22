@@ -6,7 +6,8 @@ import { h, icon, mount as fill, reconcile, isTouch } from '../core/dom.js';
 import { scope } from '../core/store.js';
 import * as api from '../core/api.js';
 import * as data from '../core/data.js';
-import { agentLabel, agentShort, isZeroTime, plural, usageLimits } from '../lib/format.js';
+import { agentLabel, agentShort, fmtClock, isZeroTime, plural, usageLimits } from '../lib/format.js';
+import { windowUsedUpAt } from '../lib/usage.js';
 import {
   sheet, confirm, busy, button, iconButton, pill, tag, avatar, meter, countdown, timeEl, toggle, field,
   gate, skeleton, empty, note, section, pageHead, pullToRefresh, toast, toastError,
@@ -235,7 +236,8 @@ export function mount(root, _params, ctx) {
     const week = meter('Week');
     const winReset = h('div', { class: 'ac-reset' });
     const weekReset = h('div', { class: 'ac-reset' });
-    const winBox = h('div', null, win, winReset);
+    const pace = h('div', { class: 'ac-reset' });
+    const winBox = h('div', null, win, winReset, pace);
     const weekBox = h('div', null, week, weekReset);
     const hint = h('p', { class: 'ac-hint' });
     const sessions = h('a', { class: 'ac-fact', href: '/sessions' });
@@ -254,6 +256,22 @@ export function mount(root, _params, ctx) {
         input.disabled = false;
       }
     }, 'Use this account for new sessions');
+    const keep = toggle(!!a0.keep_window, async (on, input) => {
+      const id = cur.id;
+      data.accounts.patch(id, { keep_window: on });
+      input.disabled = true;
+      try {
+        await api.accounts.setKeepWindow(id, on);
+      } catch (err) {
+        data.accounts.patch(id, { keep_window: !on });
+        toastError(err);
+      } finally {
+        input.disabled = false;
+      }
+    }, 'Keep the 5-hour window running');
+    // Only where Galactus knows how to start a window.
+    const keepRow = a0.provider === 'claude' ? h('label', { class: 'ac-keep' }, keep, h('span', null, 'Keep the 5-hour window running',
+      h('small', null, 'Starts the next window right after the last one ends, with one tiny Haiku request, so the reset comes sooner when you need it.'))) : null;
     const models = h('details', { class: 'ac-models' });
     const check = button('Check now', { icon: 'refresh', size: 'sm', title: 'Ask the CLI for plan, models and usage', onclick: () => busy(check, () => checkAccount(cur)).catch(() => {}) });
     const login = button('Log in', { icon: 'terminal', size: 'sm', href: `/accounts/${encodeURIComponent(a0.id)}/login` });
@@ -263,6 +281,7 @@ export function mount(root, _params, ctx) {
       h('div', { class: 'ac-meters' }, winBox, weekBox),
       hint,
       models,
+      keepRow,
       h('div', { class: 'ac-facts' }, sessions, updated),
       h('div', { class: 'ac-actions' },
         h('label', { class: 'ac-enable' }, sw, h('span', null, 'In the pool')),
@@ -316,6 +335,9 @@ export function mount(root, _params, ctx) {
       week.update(u.weekly_percent);
       resetLine(winReset, u.window_resets, `${u.window_resets}|${future(u.window_resets)}`);
       resetLine(weekReset, u.weekly_resets, `${u.weekly_resets}|${future(u.weekly_resets)}`);
+      const out = st === 'ready' ? windowUsedUpAt(u) : null;
+      pace.hidden = !out;
+      if (out) pace.textContent = `At this pace used up at ${fmtClock(out)}`;
       hint.hidden = st !== 'unknown' && st !== 'signedout' && !info.error;
       hint.textContent = st === 'signedout' ? 'The CLI has no login for this account. Log in once; plan, models and usage are read right after.'
         : info.error ? `The last check told nothing: ${info.error}`
@@ -328,6 +350,7 @@ export function mount(root, _params, ctx) {
         fill(updated, icon('clock'), isZeroTime(u.updated_at) ? 'Usage never read' : h('span', null, 'Usage read ', timeEl(u.updated_at)));
       }
       if (sw.input.checked === !!a.disabled && !sw.input.disabled) sw.input.checked = !a.disabled;
+      if (keep.input.checked !== !!a.keep_window && !keep.input.disabled) keep.input.checked = !!a.keep_window;
     };
     el.update(a0);
     return el;

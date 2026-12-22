@@ -38,6 +38,8 @@ export function createModel(id) {
     pr: signal(null),
     /** The last push of this session onto the default branch (a Delivered), or null. */
     delivery: signal(null),
+    /** whether the session continues by itself after a usage limit; null: unknown */
+    autoResume: signal(null),
     checkout: signal(undefined), // undefined: not loaded, null: not available
     /** open/closed state of collapsible items, by item key */
     open: new Map(),
@@ -98,6 +100,7 @@ export function createModel(id) {
     const sess = m.session.value;
     const settle = (p, apply) => p.then(apply).catch(() => {});
     settle(api.sessions.jobs(id), (v) => { m.jobs.set(v); for (const j of v) data.jobs.upsert(j); });
+    settle(api.sessions.autoResume(id), (v) => m.autoResume.set(!!v.on));
     settle(api.previews.list(id), (v) => m.previews.set(v));
     settle(api.sessions.artifacts(id), (v) => m.artifacts.set(v));
     settle(api.sessions.checkout(id), (v) => m.checkout.set(v));
@@ -136,6 +139,11 @@ export function createModel(id) {
   s.add(sse.on('session.event', (ev) => {
     if (ev.session_id !== id || m.status.value.status !== 'ready') return;
     if (tl.add(ev)) bump();
+    // Switched, here or in another window.
+    if (ev.kind === 'state') {
+      const d = typeof ev.data === 'string' ? safeParse(ev.data) : ev.data;
+      if (d && typeof d.auto_resume === 'boolean') m.autoResume.set(d.auto_resume);
+    }
     if (ev.kind === 'tool_result' || ev.kind === 'state') refreshAround();
   }));
   s.add(sse.on('session.delta', (ev) => {

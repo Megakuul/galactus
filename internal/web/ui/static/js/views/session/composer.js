@@ -316,7 +316,8 @@ export function createComposer(model, opts) {
     }
     let content = null;
     if (sess.state === 'limited') {
-      content = [icon('hourglass'), h('span', { class: 'grow' }, 'The account hit its usage limit', sess.limited_until ? [' · lifts in ', countdown(sess.limited_until, { done: 'a moment' })] : null),
+      content = [icon('hourglass'), h('span', { class: 'grow' }, 'The account hit its usage limit', sess.limited_until ? [' · lifts in ', countdown(sess.limited_until, { done: 'a moment' })] : null,
+        model.autoResume.value == null ? null : model.autoResume.value ? ', then the session continues by itself' : ', then it waits for you'),
         button('Hand off', { size: 'sm', onclick: opts.onHandoff })];
       banner.dataset.tone = 'warning';
     } else if (sess.state === 'waiting' && model.questions.value.length) {
@@ -340,6 +341,7 @@ export function createComposer(model, opts) {
 
   s.on(model.session, paintState);
   s.on(model.questions, paintState);
+  s.on(model.autoResume, paintState);
   s.on(model.changed, () => { paintSend(); paintQueue(); });
   s.listen(window, 'resize', fit);
   s.add(() => { if (rec) rec.abort(); saveDraft.flush(); for (const f of files) if (f.url) URL.revokeObjectURL(f.url); });

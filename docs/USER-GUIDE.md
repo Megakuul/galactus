@@ -115,17 +115,34 @@ CLI reports nothing stays "unknown" until it hits a limit.
 
 **Limits.** When a CLI reports that the account's allowance is used up:
 
-- the session goes to **limited** and shows when the limit lifts (if the
-  CLI does not say, Galactus assumes one hour);
+- the session goes to **limited** and shows when the limit lifts. If the CLI
+  does not say, the time comes from the account's usage; if that does not
+  explain the limit either, Galactus tries again after 5, 15, 30, 60 and
+  then every 120 minutes;
 - the account counts as limited for new sessions until then;
 - the agent process stops; queued messages are kept;
 - when the limit lifts, the session continues by itself **on the same
   account**: the cut-off turn is picked up with a short "continue where you
   stopped" prompt. Galactus never moves a session to another account on its
-  own (D31). Automatic continuation is on for every session; there is no
-  switch for it in the UI yet.
+  own (D31);
+- of several sessions on the account, the one that has waited longest goes
+  first; the others follow once it has shown that the account works. If the
+  account turns out to be limited still, they all wait for the new time.
+- **Continue by itself after a usage limit** in the session's side panel is
+  on for every session. Turned off, the session waits for your message.
 - To continue sooner, send a message (it tries the same account again) or
   hand the session off.
+
+**Planning the 5-hour windows.** A window starts with the first request
+after the last one ended, so an account that rests until you need it has its
+whole wait ahead when a long job uses it up. **Keep the 5-hour window
+running** on a Claude account's card starts the next window as soon as the
+last one ended: one request to Haiku of about 600 tokens, up to five times a
+day. By the time you need the account its window is well under way and resets
+sooner. It is off until you turn it on, does nothing while the week is used
+up or a turn is running, and is not offered for Codex and Antigravity. While a
+window runs, the card says when it will be used up at the average pace so
+far, if that is before it resets.
 
 **Disable** an account under **Accounts** to keep the pool from choosing
 it; sessions already on it continue. **Remove** deletes the login; it is

@@ -178,6 +178,15 @@ func (f *fakeSessions) Send(_ context.Context, id, text string) error {
 func (f *fakeSessions) Interrupt(_ context.Context, id string) error {
 	return f.rec.call("Sessions.Interrupt %s", id)
 }
+func (f *fakeSessions) SetAutoResume(_ context.Context, id string, on bool) error {
+	return f.rec.call("Sessions.SetAutoResume %s %v", id, on)
+}
+func (f *fakeSessions) AutoResume(_ context.Context, id string) (bool, error) {
+	return true, f.rec.call("Sessions.AutoResume %s", id)
+}
+func (f *fakeSessions) SetKeepWindow(_ context.Context, id string, on bool) error {
+	return f.rec.call("Sessions.SetKeepWindow %s %v", id, on)
+}
 func (f *fakeSessions) Pause(_ context.Context, id string) error {
 	return f.rec.call("Sessions.Pause %s", id)
 }

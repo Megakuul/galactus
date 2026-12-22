@@ -17,12 +17,12 @@ security review) are in the backlog of `docs/STATUS.md`.
 
 ## The queue of 2026-12-22
 
-1. [~] oh and also implement a concept that ensures that galactus automatically continues working after a limit reset and plans the 5 hour windows properly
-   **Audit:** A limited session continues on its account when the limit lifts, also
-   after a restart (`internal/session/limit.go`, D31, tested). Missing: when the
-   CLI names no reset time a fixed wait is assumed although the account's
-   usage may know it; all sessions of an account resume at once; nothing plans
-   the 5-hour windows; the per-session switch (`SetAutoResume`) has no route.
+1. [x] oh and also implement a concept that ensures that galactus automatically continues working after a limit reset and plans the 5 hour windows properly
+   **Done** (D31, D57, `internal/session/limit.go`, `window.go`): continues after
+   the reset the CLI or the account's usage names, one session per account
+   first; a switch per session; per Claude account a switch that starts each next
+   window right after the last one, and a forecast of when a window is used up.
+   Tested with stand-ins; not yet seen with a real limit or a real window.
 2. [~] and all changes should be recorded in conventional git commits if that makes sense. For a project by default auto push but allow me to toggle it on projects
    **Audit:** The rules given to every agent ask for Conventional Commits
    (`internal/project/templates/rules.md.tmpl`). Missing: automatic push, on by

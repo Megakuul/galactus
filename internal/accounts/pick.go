@@ -46,34 +46,8 @@ func effectivePercent(pct float64, resets, now time.Time) float64 {
 	return min(pct, 100)
 }
 
-// limitedUntil reports whether the account cannot take work at now and, if
-// so, when it can again: once every blocker has lifted, so the latest of them.
-//
-// A period at 100% blocks only while its reset time is known and ahead. With
-// no reset time we could never age the block out, and since no session would
-// run on the account no new report would arrive to clear it; such an account
-// stays usable with 0 headroom (a last resort), and a real hard limit is
-// what LimitedUntil is for.
-func limitedUntil(u core.Usage, now time.Time) (bool, time.Time) {
-	limited := false
-	var until time.Time
-	block := func(t time.Time) {
-		limited = true
-		if t.After(until) {
-			until = t
-		}
-	}
-	if u.LimitedUntil.After(now) {
-		block(u.LimitedUntil)
-	}
-	if u.WindowPercent >= 100 && u.WindowResets.After(now) {
-		block(u.WindowResets)
-	}
-	if u.WeeklyPercent >= 100 && u.WeeklyResets.After(now) {
-		block(u.WeeklyResets)
-	}
-	return limited, until
-}
+// limitedUntil is core.Usage.Blocked, which has the rule.
+func limitedUntil(u core.Usage, now time.Time) (bool, time.Time) { return u.Blocked(now) }
 
 // Headroom returns the percentage of allowance left on the account at now,
 // following the rule above. Limited accounts have 0.

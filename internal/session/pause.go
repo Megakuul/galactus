@@ -305,10 +305,7 @@ func (m *Manager) Resume(ctx context.Context, sessionID string) error {
 // pausedLimit records that the account ran dry while the session was being
 // paused. The caller holds stateMu.
 func (r *run) pausedLimit(end agent.TurnEnd) {
-	until := end.Limit.Until
-	if until.Before(time.Now()) {
-		until = time.Now().Add(r.m.assumedLimit)
-	}
+	until, _ := r.limitLifts(end)
 	r.mu.Lock()
 	if rec := r.meta.Pause; rec != nil {
 		rec.Limited, rec.LimitedUntil = true, until

@@ -361,10 +361,7 @@ func (c *chatRun) ask(ctx context.Context) (problem string, err error) {
 		problem := got.problem()
 		if got.end != nil && got.end.Limit != nil {
 			// The next question goes to another account, if there is one.
-			until := got.end.Limit.Until
-			if !until.After(time.Now()) {
-				until = time.Now().Add(m.assumedLimit)
-			}
+			until, _ := m.limitLifts(account.ID, got.end.Limit.Until, 0)
 			if err := m.deps.Accounts.ReportUsage(context.WithoutCancel(ctx), account.ID, core.Usage{WindowPercent: -1, WeeklyPercent: -1, LimitedUntil: until}); err != nil {
 				m.log.Warn("session: cannot report usage", "account", account.ID, "err", err)
 			}

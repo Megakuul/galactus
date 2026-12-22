@@ -560,6 +560,11 @@ func (r *run) runTurn(t *turn, msg message) {
 	if end.Limit != nil || end.Failed {
 		r.hold = true
 	}
+	finished := end.Limit == nil && !end.Failed && !end.Interrupted
+	recovered := finished && r.meta.Limits > 0
+	if recovered {
+		r.meta.Limits = 0
+	}
 	if end.Interrupted && t.forAttach.Load() {
 		r.resumeAfterAttach = true
 	}
@@ -573,6 +578,9 @@ func (r *run) runTurn(t *turn, msg message) {
 	background := len(r.tasks) > 0 || r.selfTurn
 	nTasks := len(r.tasks)
 	moving := r.moving
+	if recovered {
+		r.saveMetaLocked()
+	}
 	stopping := false
 	select {
 	case <-r.stopped:
@@ -583,6 +591,7 @@ func (r *run) runTurn(t *turn, msg message) {
 		r.turnOverLocked()
 	}
 	r.mu.Unlock()
+	r.m.proved(r.id, r.account.ID, finished)
 
 	switch {
 	case stopping:
@@ -1026,6 +1035,10 @@ func (r *run) handle(h *headless, out agent.Output) {
 	}
 	for _, e := range out.Events {
 		r.emitEvent(e)
+		if e.Kind == core.EventToolUse || e.Kind == core.EventThinking {
+			// Not on assistant messages: a CLI words the limit as one.
+			r.m.proved(r.id, r.account.ID, true)
+		}
 	}
 	for _, n := range out.Notices {
 		r.note(n.Detail, n.Data)

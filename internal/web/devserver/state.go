@@ -123,6 +123,7 @@ type server struct {
 	queue      map[string][]queued
 	runners    map[string]*runner
 	pausedWork map[string]bool     // paused sessions whose turn was cut off
+	noResume   map[string]bool     // sessions that do not continue by themselves after a limit
 	turnJobs   map[string][]string // jobs started by the running turn, canceled on interrupt
 	questions  map[string]*core.Question
 	askTool    map[string]string // question ID -> tool_use ID of the blocked `galactus ask`
@@ -185,6 +186,7 @@ func newServer(opt options) *server {
 		runners:     map[string]*runner{},
 		turnJobs:    map[string][]string{},
 		pausedWork:  map[string]bool{},
+		noResume:    map[string]bool{},
 		questions:   map[string]*core.Question{},
 		askTool:     map[string]string{},
 		ideas:       map[string]*core.Idea{},

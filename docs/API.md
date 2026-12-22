@@ -41,6 +41,8 @@ in needs no token.
 | GET | `/sessions/{id}/events?after={seq}&limit={n}` | -> `[Event]` |
 | POST | `/sessions/{id}/messages` | `{"text": "..."}` -> `{}` |
 | POST | `/sessions/{id}/interrupt` | -> `{}` |
+| GET | `/sessions/{id}/auto-resume` | -> `{"on": bool}`: whether the session continues by itself after a usage limit |
+| PUT | `/sessions/{id}/auto-resume` | `{"on": bool}` -> `{}`; a `state` event with `auto_resume` follows |
 | POST | `/sessions/{id}/pause` | -> `{}` once the pause is under way, see below |
 | POST | `/sessions/{id}/resume` | -> `{}`; 409 while the session is not paused or still writes its status |
 | POST | `/sessions/{id}/close` | -> `{}` |
@@ -77,6 +79,7 @@ no error. 409 when a terminal is attached or the session is a delegate.
 | POST | `/accounts` | `{"provider": "claude", "label": "..."}` -> `Account` |
 | DELETE | `/accounts/{id}` | -> `{}` |
 | POST | `/accounts/{id}/disabled` | `{"disabled": bool}` -> `{}` |
+| POST | `/accounts/{id}/keep-window` | `{"on": bool}` -> `{}`; sets `Account.keep_window`. 400 for a provider other than claude, 409 with `GALACTUS_ACCOUNT_CHECKS=manual` |
 | GET (WebSocket) | `/accounts/{id}/login?cols=&rows=` | terminal running the CLI login |
 
 ## Nodes

@@ -529,6 +529,21 @@ func (s *server) routes(mux *http.ServeMux) {
 		s.publish(core.TopicAccount, a)
 		return empty{}, nil
 	})
+	api("POST /accounts/{id}/keep-window", func(r *http.Request) (any, error) {
+		var in struct {
+			On bool `json:"on"`
+		}
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		a := s.accounts[r.PathValue("id")]
+		if a == nil {
+			return nil, notFound("account")
+		}
+		a.KeepWindow = in.On
+		s.publish(core.TopicAccount, a)
+		return empty{}, nil
+	})
 	raw("GET /accounts/{id}/login", func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		a := s.accounts[r.PathValue("id")]

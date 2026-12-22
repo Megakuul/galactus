@@ -272,6 +272,9 @@ export const sessions = {
   /** Answers when the pause is under way; the state becomes "paused" once the agent wrote its status. */
   pause: (id) => post(`/sessions/${e(id)}/pause`),
   resume: (id) => post(`/sessions/${e(id)}/resume`),
+  /** Whether the session continues by itself after a usage limit: {on}. */
+  autoResume: (id, o) => get(`/sessions/${e(id)}/auto-resume`, o),
+  setAutoResume: (id, on) => put(`/sessions/${e(id)}/auto-resume`, { on }),
   /**
    * Asks a side question of a copy of the conversation and calls onEvent for
    * each piece of the answer ({aside}, {delta}, {step}, {text}, {error},
@@ -335,6 +338,8 @@ export const accounts = {
   add: (provider, label) => post('/accounts', { provider, label }),
   remove: (id) => del(`/accounts/${e(id)}`),
   setDisabled: (id, disabled) => post(`/accounts/${e(id)}/disabled`, { disabled }),
+  /** Starts each next 5-hour window right after the last one ended. */
+  setKeepWindow: (id, on) => post(`/accounts/${e(id)}/keep-window`, { on }),
   loginURL: (id, cols, rows) => wsURL(`/accounts/${e(id)}/login?cols=${cols}&rows=${rows}`),
   /** Asks the account's CLI for its plan, models and usage now; resolves to the account. */
   check: (id) => post(`/accounts/${e(id)}/check`),

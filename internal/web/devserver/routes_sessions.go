@@ -173,6 +173,28 @@ func (s *server) sessionRoutes(api apiFunc, raw rawFunc) {
 		s.interrupt(ss.ID)
 		return empty{}, nil
 	})
+	api("GET /sessions/{id}/auto-resume", func(r *http.Request) (any, error) {
+		ss, err := s.session(r)
+		if err != nil {
+			return nil, err
+		}
+		return obj{"on": !s.noResume[ss.ID]}, nil
+	})
+	api("PUT /sessions/{id}/auto-resume", func(r *http.Request) (any, error) {
+		var in struct {
+			On bool `json:"on"`
+		}
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		ss, err := s.session(r)
+		if err != nil {
+			return nil, err
+		}
+		s.noResume[ss.ID] = !in.On
+		s.note(ss.ID, map[bool]string{true: "automatic continuation after a usage limit is on", false: "automatic continuation after a usage limit is off"}[in.On], obj{"auto_resume": in.On})
+		return empty{}, nil
+	})
 	api("POST /sessions/{id}/pause", func(r *http.Request) (any, error) {
 		ss, err := s.session(r)
 		if err != nil {

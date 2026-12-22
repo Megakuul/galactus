@@ -99,6 +99,8 @@ func (s *Server) routes() {
 	h("DELETE /sessions/{id}/asides/{asideID}", ruleSession(access.Use), s.closeAside)
 	h("POST /sessions/{id}/files", ruleSession(access.Use), s.addSessionFile)
 	h("POST /sessions/{id}/interrupt", ruleSession(access.Use), s.interruptSession)
+	h("GET /sessions/{id}/auto-resume", ruleSession(access.Read), s.getAutoResume)
+	h("PUT /sessions/{id}/auto-resume", ruleSession(access.Use), s.setAutoResume)
 	h("POST /sessions/{id}/pause", ruleSession(access.Use), s.pauseSession)
 	h("POST /sessions/{id}/resume", ruleSession(access.Use), s.resumeSession)
 	h("POST /sessions/{id}/close", ruleSession(access.Use), s.closeSession)
@@ -127,6 +129,7 @@ func (s *Server) routes() {
 	h("DELETE /accounts/{id}", ruleOn(access.Account, access.Manage), s.removeAccount)
 	h("POST /accounts/{id}/disabled", ruleOn(access.Account, access.Manage), s.setAccountDisabled)
 	h("GET /accounts/{id}/login", ruleOn(access.Account, access.Manage), s.accountLogin)
+	h("POST /accounts/{id}/keep-window", ruleOn(access.Account, access.Manage), s.setKeepWindow)
 	h("POST /accounts/{id}/check", ruleOn(access.Account, access.Use), s.checkAccount)
 	h("GET /agents", ruleOpen, s.listAgents)
 
@@ -363,6 +366,13 @@ type (
 	pauser interface {
 		Pause(ctx context.Context, sessionID string) error
 		Resume(ctx context.Context, sessionID string) error
+	}
+	autoResumer interface {
+		SetAutoResume(ctx context.Context, sessionID string, on bool) error
+		AutoResume(ctx context.Context, sessionID string) (bool, error)
+	}
+	windowKeeper interface {
+		SetKeepWindow(ctx context.Context, accountID string, on bool) error
 	}
 	nowSender interface {
 		SendNow(ctx context.Context, sessionID, text string) error
@@ -725,6 +735,56 @@ func (s *Server) addSessionFile(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) interruptSession(w http.ResponseWriter, r *http.Request) {
 	if err := s.deps.Sessions.Interrupt(r.Context(), r.PathValue("id")); err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, empty)
+}
+
+// onOff is the body and the answer of the routes that are one switch.
+type onOff struct {
+	On *bool `json:"on"`
+}
+
+func readOnOff(w http.ResponseWriter, r *http.Request) (on, ok bool) {
+	var in onOff
+	if !readJSON(w, r, &in, false) {
+		return false, false
+	}
+	if in.On == nil {
+		httpError(w, http.StatusBadRequest, "on is required")
+		return false, false
+	}
+	return *in.On, true
+}
+
+// getAutoResume says whether the session continues by itself after a usage
+// limit.
+func (s *Server) getAutoResume(w http.ResponseWriter, r *http.Request) {
+	a, ok := s.deps.Sessions.(autoResumer)
+	if !ok {
+		missing(w, "continuing after a usage limit")
+		return
+	}
+	on, err := a.AutoResume(r.Context(), r.PathValue("id"))
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, onOff{On: &on})
+}
+
+func (s *Server) setAutoResume(w http.ResponseWriter, r *http.Request) {
+	a, ok := s.deps.Sessions.(autoResumer)
+	if !ok {
+		missing(w, "continuing after a usage limit")
+		return
+	}
+	on, ok := readOnOff(w, r)
+	if !ok {
+		return
+	}
+	if err := a.SetAutoResume(r.Context(), r.PathValue("id"), on); err != nil {
 		s.writeErr(w, r, err)
 		return
 	}
@@ -1265,6 +1325,23 @@ func (s *Server) setAccountDisabled(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.deps.Accounts.SetDisabled(r.Context(), r.PathValue("id"), *in.Disabled); err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, empty)
+}
+
+func (s *Server) setKeepWindow(w http.ResponseWriter, r *http.Request) {
+	k, ok := s.deps.Sessions.(windowKeeper)
+	if !ok {
+		missing(w, "keeping usage windows running")
+		return
+	}
+	on, ok := readOnOff(w, r)
+	if !ok {
+		return
+	}
+	if err := k.SetKeepWindow(r.Context(), r.PathValue("id"), on); err != nil {
 		s.writeErr(w, r, err)
 		return
 	}

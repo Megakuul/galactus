@@ -1,8 +1,11 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"slices"
+	"sync"
 	"time"
 
 	"github.com/megakuul/galactus/internal/agent"
@@ -15,11 +18,7 @@ const limitContinuePrompt = "Your last turn was cut off because the account had 
 // limited records that the account's usage limit stopped a turn. The caller
 // holds stateMu and has set hold.
 func (r *run) limited(end agent.TurnEnd) {
-	until := end.Limit.Until
-	assumed := false
-	if until.IsZero() || until.Before(time.Now()) {
-		until, assumed = time.Now().Add(r.m.assumedLimit), true
-	}
+	until, source := r.limitLifts(end)
 	r.mu.Lock()
 	queued := 0
 	for _, q := range r.queue {
@@ -35,9 +34,12 @@ func (r *run) limited(end agent.TurnEnd) {
 	r.reportUsage(core.Usage{WindowPercent: -1, WeeklyPercent: -1, LimitedUntil: until})
 
 	detail := fmt.Sprintf("the %s account %q reached its usage limit: %s. ", r.s.Agent, firstNonEmpty(r.account.Label, r.account.ID), firstNonEmpty(end.Limit.Message, end.Message, "limit reached"))
-	if assumed {
-		detail += fmt.Sprintf("The CLI did not say when the limit lifts; assuming %s. ", until.Format(time.RFC3339))
-	} else {
+	switch source {
+	case liftAssumed:
+		detail += fmt.Sprintf("Neither the CLI nor the account's usage says when the limit lifts; trying again at %s. ", until.Format(time.RFC3339))
+	case liftUsage:
+		detail += fmt.Sprintf("By the account's usage it lifts at %s. ", until.Format(time.RFC3339))
+	default:
 		detail += fmt.Sprintf("It lifts at %s. ", until.Format(time.RFC3339))
 	}
 	detail += "Nothing is switched automatically: "
@@ -55,6 +57,94 @@ func (r *run) limited(end agent.TurnEnd) {
 	r.note(detail, map[string]any{"auto_resume": auto})
 }
 
+// How limitLifts knows its answer.
+const (
+	liftCLI     = "cli"     // the CLI named the time
+	liftUsage   = "usage"   // the account's usage has it
+	liftAssumed = "assumed" // nobody knows; one of limitSteps
+)
+
+// nearlyFull is the percentage from which a period may be the one that ran
+// out although it does not say 100: usage reports lag behind.
+const nearlyFull = 90
+
+// limitLifts says when the limit a turn ran into lifts: by the CLI's own
+// word, else by what the account's usage says, else after a wait that grows
+// with every limit in a row. It counts the limit.
+func (r *run) limitLifts(end agent.TurnEnd) (time.Time, string) {
+	r.mu.Lock()
+	n := r.meta.Limits
+	r.meta.Limits++
+	r.mu.Unlock()
+	return r.m.limitLifts(r.account.ID, end.Limit.Until, n)
+}
+
+// limitLifts answers for an account that ran into a limit the CLI says lifts
+// at until (zero: it does not say), after n limits in a row before this one.
+func (m *Manager) limitLifts(accountID string, until time.Time, n int) (time.Time, string) {
+	now := time.Now()
+	if until.After(now) {
+		return until, liftCLI
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if a, err := m.deps.Accounts.Get(ctx, accountID); err == nil {
+		if t := usageLifts(a.Usage, now); !t.IsZero() {
+			return t, liftUsage
+		}
+	}
+	steps := m.limitSteps
+	return now.Add(steps[min(n, len(steps)-1)]), liftAssumed
+}
+
+// usageLifts reads from an account's usage when a limit it just ran into
+// lifts; zero when the usage does not tell.
+func usageLifts(u core.Usage, now time.Time) time.Time {
+	if blocked, until := u.Blocked(now); blocked {
+		return until
+	}
+	window := u.WindowPercent >= nearlyFull && u.WindowResets.After(now)
+	week := u.WeeklyPercent >= nearlyFull && u.WeeklyResets.After(now)
+	switch {
+	case window && (!week || u.WindowPercent >= u.WeeklyPercent):
+		return u.WindowResets
+	case week:
+		return u.WeeklyResets
+	}
+	return time.Time{}
+}
+
+// limits is what is known about accounts whose limit has just lifted. After
+// a limit one session per account goes first; the others follow once it has
+// shown that the account works, so a limit that is still there costs one
+// request and not one per session.
+type limits struct {
+	mu sync.Mutex
+	// proving is the session that went first, per account.
+	proving map[string]proof
+	// lifted is when an account was last seen to work.
+	lifted map[string]time.Time
+}
+
+type proof struct {
+	session string
+	since   time.Time
+}
+
+// proved takes in what the session that went first found out: worked says
+// that the account answered. Of any other session it changes nothing.
+func (m *Manager) proved(sessionID, accountID string, worked bool) {
+	m.limits.mu.Lock()
+	defer m.limits.mu.Unlock()
+	if m.limits.proving[accountID].session != sessionID {
+		return
+	}
+	delete(m.limits.proving, accountID)
+	if worked {
+		m.limits.lifted[accountID] = time.Now()
+	}
+}
+
 // watchLimits continues sessions whose usage limit has lifted. It reads the
 // Store rather than the runtimes so that it also covers sessions that were
 // limited before galactusd was restarted.
@@ -68,32 +158,93 @@ func (m *Manager) watchLimits(poll time.Duration) {
 			return
 		case <-tick.C:
 		}
-		sessions, err := m.deps.Store.ListSessions(context.Background(), "")
-		if err != nil {
+		m.continueLimited(time.Now())
+	}
+}
+
+func (m *Manager) continueLimited(now time.Time) {
+	ctx := context.Background()
+	sessions, err := m.deps.Store.ListSessions(ctx, "")
+	if err != nil {
+		return
+	}
+	due := map[string][]core.Session{}
+	for _, s := range sessions {
+		if s.State != core.SessionLimited || s.LimitedUntil.IsZero() || now.Before(s.LimitedUntil) {
 			continue
 		}
-		now := time.Now()
-		for _, s := range sessions {
-			if s.State != core.SessionLimited || s.LimitedUntil.IsZero() || now.Before(s.LimitedUntil) {
+		if meta, err := m.loadMeta(ctx, s.ID); err == nil && meta.autoResume() {
+			due[s.AccountID] = append(due[s.AccountID], s)
+		}
+	}
+	for accountID, list := range due {
+		// The one that has waited longest goes first.
+		slices.SortFunc(list, func(a, b core.Session) int {
+			return cmp.Or(a.UpdatedAt.Compare(b.UpdatedAt), cmp.Compare(a.ID, b.ID))
+		})
+		var blockedUntil time.Time
+		if a, err := m.deps.Accounts.Get(ctx, accountID); err == nil {
+			_, blockedUntil = a.Usage.Blocked(now)
+		}
+		for _, s := range list {
+			if blockedUntil.IsZero() && !m.mayTry(accountID, s, now) {
 				continue
 			}
-			meta, err := m.loadMeta(context.Background(), s.ID)
-			if err != nil || !meta.autoResume() {
-				continue
-			}
-			r, err := m.active(context.Background(), s.ID)
+			r, err := m.active(ctx, s.ID)
 			if err != nil {
+				m.proved(s.ID, accountID, false)
 				continue // shutting down, or the session cannot run; it stays limited
 			}
-			r.resumeAfterLimit()
+			if !blockedUntil.IsZero() {
+				// Another session ran into a limit meanwhile, or the week
+				// is used up as well.
+				r.postpone(blockedUntil)
+				continue
+			}
+			if !r.resumeAfterLimit() {
+				m.proved(s.ID, accountID, false) // it had nothing to do
+			}
 		}
 	}
 }
 
+// mayTry says whether a session whose limit has passed may try now:
+// when the account has been seen to work since, or when nobody else is
+// trying; it is then the one that goes first.
+func (m *Manager) mayTry(accountID string, s core.Session, now time.Time) bool {
+	m.limits.mu.Lock()
+	defer m.limits.mu.Unlock()
+	if m.limits.lifted[accountID].After(s.LimitedUntil) {
+		return true
+	}
+	p, trying := m.limits.proving[accountID]
+	if trying && now.Sub(p.since) < m.proveTimeout {
+		return false
+	}
+	m.limits.proving[accountID] = proof{session: s.ID, since: now}
+	return true
+}
+
+// postpone moves the time a limited session waits for.
+func (r *run) postpone(until time.Time) {
+	r.stateMu.Lock()
+	defer r.stateMu.Unlock()
+	r.mu.Lock()
+	ok := !r.closed && r.turn == nil && r.s.State == core.SessionLimited && r.s.LimitedUntil.Before(until)
+	r.mu.Unlock()
+	if !ok {
+		return
+	}
+	r.update(func(s *core.Session) { s.LimitedUntil = until })
+	r.note(fmt.Sprintf("the account is at a usage limit until %s; the session waits until then", until.Format(time.RFC3339)),
+		map[string]any{"auto_resume": true})
+}
+
 // resumeAfterLimit continues a session on the same account after its limit
 // lifted: the turn that was cut off is picked up with a short prompt, and
-// the queued messages follow. No account is ever switched here.
-func (r *run) resumeAfterLimit() {
+// the queued messages follow. No account is ever switched here. It reports
+// whether the agent has something to do now.
+func (r *run) resumeAfterLimit() bool {
 	r.stateMu.Lock()
 	r.mu.Lock()
 	ok := !r.closed && r.hold && r.turn == nil && r.s.State == core.SessionLimited && r.meta.autoResume() &&
@@ -107,7 +258,7 @@ func (r *run) resumeAfterLimit() {
 	r.mu.Unlock()
 	r.stateMu.Unlock()
 	if !ok {
-		return
+		return false
 	}
 	r.saveMeta()
 	r.note(fmt.Sprintf("the usage limit of the %s account %q has lifted; the session continues automatically on the same account", r.s.Agent, firstNonEmpty(r.account.Label, r.account.ID)),
@@ -115,19 +266,21 @@ func (r *run) resumeAfterLimit() {
 	if midTurn {
 		if _, err := r.enqueue(message{Text: limitContinuePrompt, Auto: true}, true); err != nil {
 			r.m.log.Warn("session: cannot continue after the usage limit", "session", r.id, "err", err)
+			return false
 		}
-		return
+		return true
 	}
 	if queued > 0 {
 		r.stateMu.Lock()
 		r.setState(core.SessionRunning, "")
 		r.stateMu.Unlock()
 		r.kick()
-		return
+		return true
 	}
 	r.stateMu.Lock()
 	r.setState(core.SessionIdle, "")
 	r.stateMu.Unlock()
+	return false
 }
 
 // SetAutoResume turns the automatic continuation after a usage limit on or

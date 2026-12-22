@@ -327,6 +327,7 @@ dialog .panel-block { padding-inline: 0; }
 .panel-activity { display: flex; align-items: center; gap: var(--s-2); font-weight: 550; min-width: 0; overflow-wrap: anywhere; }
 .panel-activity[data-tone='live'] { color: var(--live); } .panel-activity[data-tone='attention'] { color: var(--attention); }
 .panel-activity[data-tone='warning'] { color: var(--warn); } .panel-activity[data-tone='danger'] { color: var(--danger); }
+.panel-auto { display: flex; align-items: center; gap: var(--s-3); min-height: var(--touch); color: var(--text-2); font-size: var(--fs-sm); cursor: pointer; }
 .panel-account { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-3); border-radius: var(--r-md); background: var(--surface-2); border: 1px solid var(--line); }
 .panel-link, .panel-file { display: flex; align-items: center; gap: var(--s-2); min-height: 38px; padding: 4px 8px; margin: 0 -8px; border: 0; border-radius: var(--r-sm); background: none; color: var(--text); font-size: var(--fs-sm); text-align: left; text-decoration: none; min-width: 0; width: calc(100% + 16px); }
 .panel-link:hover, .panel-file:hover { background: var(--surface-3); text-decoration: none; }

@@ -364,6 +364,7 @@ func (m *Manager) watchAccounts(poll, startDelay time.Duration) {
 			if ctx.Err() != nil {
 				return
 			}
+			m.keepWindow(ctx, a)
 			pol, ok := usageprobe.PolicyFor(a.Provider)
 			if !ok || a.Disabled {
 				continue

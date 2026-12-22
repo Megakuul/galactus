@@ -256,22 +256,10 @@ Half-done, committed as it is:
   read, assume the multi-user change broke an end-to-end scenario. The run
   before the sandbox guard and the stream change was green.
 
-Not started:
-
-- Continuing after a usage limit more robustly and planning the 5-hour
-  windows. What exists is D31 (a limited session continues on the same
-  account when the limit lifts). The plan, none of it written: take the
-  reset time from the account's usage when the CLI names none, and back off
-  in steps instead of assuming an hour; continue one session per account
-  first and the others once it runs; a route and a switch for a session's
-  `auto_resume` (`Manager.SetAutoResume` has no caller); per account an
-  opt-in "keep a window running" that starts the next window as soon as the
-  last one ended, plus a forecast of when the window is used up. The start
-  turn was tried once against the real Claude Code 2.1.347 and answered
-  with about 580 tokens on Haiku:
-  `claude -p "OK?" --model haiku --max-turns 1 --output-format json
-  --no-session-persistence --system-prompt "Reply with the single word OK."
-  --tools ""`. Whether such a turn starts a window was not observed.
+Written, not seen with a real subscription: keeping an account's 5-hour
+window running (D57, `internal/session/window.go`). The request itself was
+answered by the real Claude Code 2.1.347; whether it starts a window, as
+Anthropic counts it, was not observed.
 
 Known test caveats: the unix-socket tests fail with a long temporary
 directory, as a node's jobs have; `just` sets `TMPDIR=/tmp`, set it yourself

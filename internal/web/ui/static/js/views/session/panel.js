@@ -8,7 +8,7 @@ import { agentLabel, fmtCount, fmtBytes, STATE_LABEL, stateTone, plural, isZeroT
 import { activity, touchedFiles, toolsIn } from '../../lib/timeline.js';
 import { shortPath } from '../../lib/tools.js';
 import { diffStat, fileDiff, fileView, markdown } from '../../ui/content.js';
-import { pill, statePill, tag, meter, timeEl, countdown, sheet, button, busy, avatar, progress } from '../../ui/kit.js';
+import { pill, statePill, tag, meter, timeEl, countdown, sheet, button, busy, avatar, progress, toggle, toastError } from '../../ui/kit.js';
 import { planList, answerBox, openJobLog } from './toolviews.js';
 import { projectBadges, pushes } from '../project-settings.js';
 
@@ -52,6 +52,15 @@ export function createPanel(model, ctx, { onShowPlan, onShip, onHandoff, onSync,
 
   // ---------------------------------------------------------------- status
   const statusB = block('Status');
+  const autoSwitch = () => toggle(model.autoResume.value, async (on) => {
+    try {
+      await api.sessions.setAutoResume(model.id, on);
+      model.autoResume.set(on);
+    } catch (err) {
+      toastError(err);
+      paintStatus();
+    }
+  }, 'Continue by itself after a usage limit');
   const paintStatus = () => {
     const sess = model.session.value;
     if (!sess) return;
@@ -89,6 +98,7 @@ export function createPanel(model, ctx, { onShowPlan, onShip, onHandoff, onSync,
       parts.push(h('div', { class: 'panel-account' },
         h('div', { class: 'hstack between' }, h('a', { href: '/accounts', class: 'small' }, acct.label || 'Account'), limited ? h('span', { class: 'small' }, 'limited for ', countdown(u.limited_until)) : acct.disabled ? pill('Disabled', 'muted') : null),
         has.window ? win : null, has.week ? week : null,
+        sess.state !== 'closed' && model.autoResume.value != null ? h('label', { class: 'panel-auto' }, autoSwitch(), h('span', null, 'Continue by itself after a usage limit')) : null,
         sess.state !== 'closed' ? button('Switch model or account', { size: 'sm', icon: 'handoff', onclick: onHandoff }) : null));
     } else if (sess.account_id) {
       parts.push(h('p', { class: 'faint small' }, 'The account of this session no longer exists.'));
@@ -275,6 +285,7 @@ export function createPanel(model, ctx, { onShowPlan, onShip, onHandoff, onSync,
     if (act !== lastAct) { lastAct = act; paintStatus(); }
   });
   s.on(data.accounts, paintStatus);
+  s.on(model.autoResume, paintStatus);
   s.on(data.sessions, paintStatus);
   s.on(data.projects, paintStatus);
   s.on(data.meta, paintStatus);

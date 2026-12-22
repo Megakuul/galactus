@@ -301,10 +301,19 @@ func (p *Pool) Remove(ctx context.Context, id string) error {
 }
 
 func (p *Pool) SetDisabled(ctx context.Context, id string, disabled bool) error {
+	return p.change(ctx, id, func(a *core.Account) { a.Disabled = disabled })
+}
+
+func (p *Pool) SetKeepWindow(ctx context.Context, id string, on bool) error {
+	return p.change(ctx, id, func(a *core.Account) { a.KeepWindow = on })
+}
+
+// change edits one stored account and publishes the result.
+func (p *Pool) change(ctx context.Context, id string, edit func(a *core.Account)) error {
 	p.mu.Lock()
 	a, err := p.store.GetAccount(ctx, id)
 	if err == nil {
-		a.Disabled = disabled
+		edit(&a)
 		err = p.store.PutAccount(ctx, a)
 	}
 	if err != nil {

@@ -198,7 +198,11 @@ type Account struct {
 	// (e.g. used as CLAUDE_CONFIG_DIR / CODEX_HOME). One directory per account.
 	ConfigDir string `json:"config_dir"`
 	Disabled  bool   `json:"disabled"`
-	Usage     Usage  `json:"usage"`
+	// KeepWindow: start the next usage window as soon as the last one ended,
+	// with one tiny request, so that its reset is not put off until somebody
+	// needs the account. Off unless the owner turns it on.
+	KeepWindow bool  `json:"keep_window"`
+	Usage      Usage `json:"usage"`
 	// Info is what the account's CLI said about itself when it was last
 	// asked: the plan, the CLI's version and the models it offers.
 	Info AgentInfo `json:"info"`
@@ -312,6 +316,32 @@ type Usage struct {
 	ActiveSessions int `json:"active_sessions"`
 }
 
+// Blocked reports whether an account with this usage cannot take work at now
+// and, if so, when it can again: once every blocker has lifted, so the latest
+// of them.
+//
+// A period at 100% blocks only while its reset time is known and ahead. With
+// no reset time the block could never age out, and since no session would run
+// on the account no new report would arrive to clear it; such an account
+// stays usable as a last resort, and a real hard limit is what LimitedUntil
+// is for.
+func (u Usage) Blocked(now time.Time) (bool, time.Time) {
+	var until time.Time
+	block := func(t time.Time) {
+		if t.After(now) && t.After(until) {
+			until = t
+		}
+	}
+	block(u.LimitedUntil)
+	if u.WindowPercent >= 100 {
+		block(u.WindowResets)
+	}
+	if u.WeeklyPercent >= 100 {
+		block(u.WeeklyResets)
+	}
+	return !until.IsZero(), until
+}
+
 type Accounts interface {
 	List(ctx context.Context) ([]Account, error)
 	Get(ctx context.Context, id string) (Account, error)
@@ -320,6 +350,8 @@ type Accounts interface {
 	Add(ctx context.Context, provider AgentKind, label string) (Account, error)
 	Remove(ctx context.Context, id string) error
 	SetDisabled(ctx context.Context, id string, disabled bool) error
+	// SetKeepWindow turns Account.KeepWindow on or off.
+	SetKeepWindow(ctx context.Context, id string, on bool) error
 	// Pick chooses the account with the most usage left for the provider.
 	// prefer, if non-empty and usable, wins.
 	Pick(ctx context.Context, provider AgentKind, prefer string) (Account, error)

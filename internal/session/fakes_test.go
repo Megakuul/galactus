@@ -349,6 +349,18 @@ func (a *fakeAccounts) Pick(_ context.Context, provider core.AgentKind, prefer s
 	return a.accounts[ids[0]], nil
 }
 
+func (a *fakeAccounts) SetKeepWindow(_ context.Context, id string, on bool) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	acc, ok := a.accounts[id]
+	if !ok {
+		return core.ErrNotFound
+	}
+	acc.KeepWindow = on
+	a.accounts[id] = acc
+	return nil
+}
+
 func (a *fakeAccounts) ReportInfo(_ context.Context, id string, info core.AgentInfo) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
