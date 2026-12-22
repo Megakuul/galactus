@@ -58,7 +58,9 @@ let
       before=$(locked_rev)
       cp "$flake/flake.lock" "$state/flake.lock.before"
 
-      nix flake update "$input" --flake "$flake"
+      # --refresh: without it Nix reuses its cached answer for the branch for
+      # up to an hour and reports "up to date" right after a push.
+      nix flake update "$input" --flake "$flake" --refresh
       after=$(locked_rev)
 
       if [ "$before" = "$after" ]; then
