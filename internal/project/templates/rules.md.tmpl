@@ -40,6 +40,21 @@ every command.
   reverse), file it with `galactus ask --no-wait "<question>"` and keep
   working on whatever does not depend on the answer. Make small, reversible
   calls yourself and record them.
+- **Build what was asked.** When a request names a tool, a design or an
+  outcome, that is the task. If you believe something else is better, say
+  so with `galactus ask --no-wait` and work on another part meanwhile; do
+  not quietly build your own variant and report the request as done.
+- **Say what you ran.** Report as working only what you built and ran, on a
+  node where it needs one. Name what is untested, half-done or skipped, in
+  your summary and in `docs/STATUS.md`.
+- **Many requests, one at a time.** One pull request per request, on its
+  own branch. When the project keeps a list of open requests
+  (`docs/REQUESTS.md`), it is the source of truth: before building, check
+  each entry against the code; tick an entry off in the pull request that
+  finishes it; after an interruption or a usage limit, read it again and
+  continue with the first open entry. Keep your context small with
+  sub-agents for self-contained parts, and `galactus delegate` when another
+  model is clearly better at one; a few things at once, not many.
 - **Project memory.** `docs/IDEA.md`, `docs/REQUIREMENTS.md`,
   `docs/STATUS.md` and `docs/DECISIONS.md` are how the next session, maybe
   another model, picks this project up. Keep them current as state, not as
