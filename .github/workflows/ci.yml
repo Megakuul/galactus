@@ -1,7 +1,12 @@
-# Every step calls the justfile, so whatever fails here reproduces locally
-# with `nix develop -c just <recipe>`. `just check` runs the static, test and
-# build jobs in sequence; the VM and e2e jobs are `just test-vm` and
-# `just test-e2e`.
+# CI: the fast checks only. It must stay green and take a few minutes.
+#
+# What runs here: build, vet, gofmt, and the unit tests that need nothing but
+# Go. What does not: anything that needs a particular machine (rootless
+# containers, a Nix daemon with network, an SSH server, a GPU, KVM), the
+# end-to-end suite, the race detector, the linter report and the NixOS VM
+# tests. Those are run on a node (`just test`, `just test-e2e`,
+# `just test-vm`), where the environment is the real one. A test that only
+# passes on one kind of machine does not belong in this file.
 name: CI
 
 on:
@@ -21,14 +26,16 @@ defaults:
     shell: bash
 
 env:
-  # `just` from the flake's nixpkgs until the dev shell provides it.
-  JUST: nix develop --quiet -c tools/nixtool just -- just
+  # Unix socket paths are limited to about 100 bytes; the runner's default
+  # temporary directory is too deep for the tests that create sockets.
+  TMPDIR: /tmp
+  GO: nix develop --quiet -c go
 
 jobs:
-  static:
-    name: fmt, contracts, vet, lint
+  check:
+    name: build, vet, fast tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:
@@ -37,159 +44,31 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
-          cache-key: static
-      - name: fmt-check
-        run: $JUST fmt-check 2>&1 | tee -a logs.txt
-      - name: contracts
-        if: success() || failure()
-        run: $JUST contracts 2>&1 | tee -a logs.txt
+          cache-key: check
+
+      - name: gofmt
+        run: |
+          out=$(nix develop --quiet -c gofmt -l cmd internal tools)
+          if [ -n "$out" ]; then echo "not gofmt-ed:"; echo "$out"; exit 1; fi
+
+      - name: build
+        run: $GO build ./...
+
       - name: vet
-        if: success() || failure()
-        run: $JUST vet 2>&1 | tee -a logs.txt
-      - name: lint
-        if: success() || failure()
-        env:
-          LINT_JSON: ${{ github.workspace }}/golangci-lint.json
-        run: $JUST lint 2>&1 | tee -a logs.txt
-      - name: Workflow and shell script lint
-        if: success() || failure()
-        run: $JUST lint-ci 2>&1 | tee -a logs.txt
-      - if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: static-logs
-          path: |
-            logs.txt
-            golangci-lint.json
-          if-no-files-found: ignore
-          retention-days: 14
+        run: $GO vet ./...
 
-  test:
-    name: unit tests
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-        with:
-          cache-key: test
-      # Ubuntu's AppArmor blocks unprivileged user namespaces, which
-      # bubblewrap and rootless podman need; without this the sandbox tests
-      # skip instead of running.
-      - name: Allow unprivileged user namespaces
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - name: test
-        run: $JUST test 2>&1 | tee test.log
-      - name: test-ui
-        if: success() || failure()
-        run: $JUST test-ui 2>&1 | tee test-ui.log
-      - name: test-race
-        if: success() || failure()
-        run: $JUST test-race 2>&1 | tee test-race.log
-      - if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: test-logs
-          path: |
-            test.log
-            test-ui.log
-            test-race.log
-          if-no-files-found: ignore
-          retention-days: 14
-
-  build:
-    name: cross builds, flake packages and non-VM checks
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-        with:
-          cache-key: build
-      - name: cross
-        run: $JUST cross 2>&1 | tee -a logs.txt
-      - name: build-nix
-        if: success() || failure()
-        run: $JUST build-nix 2>&1 | tee -a logs.txt
-      # nix flake check, minus the VM tests: evaluates everything, then
-      # builds the sandboxed go vet / go test and the Caddyfile check.
-      - name: flake-check
-        if: success() || failure()
-        run: $JUST flake-check 2>&1 | tee -a logs.txt
-      - if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: build-logs
-          path: logs.txt
-          retention-days: 14
-
-  vm-list:
-    name: list VM checks
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    outputs:
-      checks: ${{ steps.list.outputs.checks }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
-        with:
-          enable_kvm: false
-      - id: list
-        run: echo "checks=$(nix run --inputs-from . nixpkgs#just -- vm-list --json)" >>"$GITHUB_OUTPUT"
-
-  vm:
-    name: VM ${{ matrix.check }}
-    needs: [vm-list, build]
-    if: needs.vm-list.outputs.checks != '[]'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        check: ${{ fromJSON(needs.vm-list.outputs.checks) }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-        with:
-          cache-key: vm-${{ matrix.check }}
-          go-cache: "false"
-      - name: Check KVM
+      - name: fast tests
+        # -short skips the slow cases. The excluded packages test against
+        # real containers, Nix, SSH, hardware or a whole running system.
         run: |
-          ls -l /dev/kvm
-          test -w /dev/kvm
-      - name: test-vm ${{ matrix.check }}
-        env:
-          CHECK: ${{ matrix.check }}
-        run: |
-          nix run --inputs-from . nixpkgs#just -- test-vm "$CHECK" 2>&1 | tee vm.log
-      - if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: vm-${{ matrix.check }}-log
-          path: vm.log
-          retention-days: 14
+          pkgs=$($GO list ./... | grep -v -E '/internal/(e2e|deploy|winvm|screencast|sandbox|session|node/runner|node/probe|node/agent|nodes|app)(/|$)|/cmd/(galactusd|galactus-node)(/|$)')
+          # shellcheck disable=SC2086
+          $GO test -short -count=1 -timeout 8m $pkgs
 
-  e2e:
-    name: end-to-end
-    needs: [test]
+  helpers:
+    name: node helper for every platform
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
@@ -198,14 +77,19 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
-          cache-key: test
-      - name: Allow unprivileged user namespaces
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - name: test-e2e
-        run: $JUST test-e2e -v 2>&1 | tee e2e.log
-      - if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+          cache-key: check
+      - name: cross-compile
+        run: |
+          mkdir -p dist
+          for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
+            os=${t%/*}; arch=${t#*/}; ext=""; [ "$os" = windows ] && ext=".exe"
+            CGO_ENABLED=0 GOOS=$os GOARCH=$arch $GO build -trimpath \
+              -ldflags "-s -w -X main.version=${GITHUB_SHA::7}" \
+              -o "dist/galactus-node-$os-$arch$ext" ./cmd/galactus-node
+          done
+          (cd dist && sha256sum galactus-node-* > SHA256SUMS)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: e2e-log
-          path: e2e.log
-          retention-days: 14
+          name: galactus-node
+          path: dist/
+          retention-days: 30
