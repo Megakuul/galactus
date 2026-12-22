@@ -28,10 +28,12 @@ security review) are in the backlog of `docs/STATUS.md`.
    Conventional Commits; what a session commits is pushed to its branch after each
    turn, with a switch in the project's settings. Tested against a stand-in for
    GitHub.
-3. [ ] oh and can you make the primary buttons like New on the ui of galactus a bit more subtle?
-   **Audit:** `.btn-primary` is still a solid accent fill (`css/kit.css`).
-4. [ ] oh and use astra to generate new icon and also a new background galactus effect it is not epic and detailled and mystical enough (should still be very cthul hidden style though)
-   **Audit:** The icon and `stars.svg` are the ones from the first commit.
+3. [x] oh and can you make the primary buttons like New on the ui of galactus a bit more subtle?
+   **Done** (D52): flat, muted slate blue; a filled button only for the one main
+   action of a view, no gradients or glows.
+4. [x] oh and use astra to generate new icon and also a new background galactus effect it is not epic and detailled and mystical enough (should still be very cthul hidden style though)
+   **Done** as asked: the engraved eye as the app mark and the relief of
+   limbs and a broken astrolabe behind the console (`internal/web/DESIGN.md`).
 5. [~] oh and also please ensure that you by default on claude and astra and gemini if possible disable training of data etc
    **Done as far as it is possible** (D59): error reports, feedback, surveys,
    analytics and usage statistics of the CLIs are off by default. Training itself

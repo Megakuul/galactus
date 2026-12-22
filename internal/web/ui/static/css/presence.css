@@ -14,8 +14,9 @@
   --ex: 64vw; --ey: 45px; --sep: 190px; --ew: 52px; --eh: 10.5px;
   /* the head: an ellipse far larger than the screen, cropped by it */
   --hx: 68vw; --hy: 58vh; --hrx: 62vw; --hry: 92vh;
-  /* the shoulder: the edge of a disc of radius --sr, its crest off to the right */
-  --sr: 150vmax; --sx: 108vw; --sy: 73vh;
+  /* The brow in the relief is at (41%, 10%). Anchor it to the gaze.
+     Always bleed past the right and bottom edges of the screen. */
+  --relief-w: max(63vw, 99vh); --relief-h: max(112vh, 60vw);
 }
 .app { position: relative; z-index: 1; }
 :root:not([data-presence='off']) .app { background: none; }
@@ -30,8 +31,9 @@
     radial-gradient(ellipse 70vw 46vh at 4% -6vh, var(--p-haze-a), transparent 72%),
     radial-gradient(ellipse 50vw 60vh at -6% 104%, var(--p-haze-b), transparent 70%);
 }
-.presence-sky::after {
-  content: ''; position: absolute; inset: 0; background: var(--p-star);
+.presence-body::after {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(110deg, var(--p-star), transparent 35%, transparent 58%, var(--p-star) 82%);
   -webkit-mask: url(../icons/stars.svg) center / cover no-repeat;
   mask: url(../icons/stars.svg) center / cover no-repeat;
 }
@@ -44,15 +46,17 @@
     radial-gradient(ellipse calc(var(--hrx) * 1.16) calc(var(--hry) * 1.12) at var(--hx) var(--hy), transparent 78%, var(--p-rim) 87%, transparent 100%);
 }
 
-/* Further down, light catches one more edge: a shoulder, or the world it
-   leans over. A hairline and a little glow above it, nothing else. */
+/* Striated folds and the broken astrolabe. Only the highlights of the
+   engraving survive in the alpha channel. Let the left fall into shadow. */
 .presence-limb {
-  inset: 0;
-  background: radial-gradient(circle var(--sr) at var(--sx) calc(var(--sy) + var(--sr)),
-    var(--p-body) 0, var(--p-body) calc(var(--sr) - 1.6px), var(--p-limb) calc(var(--sr) - .6px),
-    var(--p-rim) calc(var(--sr) + .4px), transparent calc(var(--sr) + 13vh));
-  -webkit-mask-image: linear-gradient(100deg, transparent 22%, #000 78%);
-  mask-image: linear-gradient(100deg, transparent 22%, #000 78%);
+  /* Keep the top edge outside the viewport even with a tall safe area. */
+  --bleed-h: max(var(--relief-h), var(--ey) * 10);
+  width: var(--relief-w); height: var(--bleed-h);
+  left: calc(var(--ex) - var(--relief-w) * .41);
+  top: calc(var(--ey) - var(--bleed-h) * .10);
+  background: linear-gradient(110deg, transparent 17%, var(--p-fold) 39%, var(--p-limb) 61%, var(--p-ice) 86%);
+  -webkit-mask: url(../icons/presence-relief.webp) center / 100% 100% no-repeat;
+  mask: url(../icons/presence-relief.webp) center / 100% 100% no-repeat;
 }
 
 /* A low pulse through the backdrop when something starts or asks. */
@@ -112,9 +116,9 @@
 /* ---- level: subtle (the default on phones). Dimmer, smaller, no gaze. */
 :root[data-presence='subtle'] .presence { --ew: 40px; --eh: 8px; --sep: 132px; }
 :root[data-presence='subtle'] .presence-eyes { opacity: .7; }
-:root[data-presence='subtle'] .presence-sky::after { opacity: .55; }
+:root[data-presence='subtle'] .presence-body::after { opacity: .55; }
 :root[data-presence='subtle'] .presence-body { opacity: .8; }
-:root[data-presence='subtle'] .presence-limb { opacity: .6; }
+:root[data-presence='subtle'] .presence-limb { opacity: .72; }
 :root[data-presence='subtle'] .presence-pulse { visibility: hidden; }
 
 /* ---- scene: work (a session, a terminal). Nothing looks at the reader. */
@@ -123,6 +127,7 @@
 /* ---- scene: door (login, first run). The one place it comes forward. */
 .presence[data-scene='door'] {
   --ex: 50vw; --ey: max(54px, 9.5vh); --sep: min(640px, 62vw); --ew: 104px; --eh: 17px;
+  --relief-w: max(min(148vw, 1870px), 108vh, 88vw); --relief-h: max(112vh, min(95vw, 1450px));
   --hx: 50vw; --hy: 72vh; --hrx: 47vw; --hry: 94vh;
   --p-eye: var(--p-door-eye); --p-eye-core: var(--p-door-core); --p-eye-hot: var(--p-door-hot); --p-eye-glow: var(--p-door-glow);
 }
@@ -130,15 +135,25 @@
   background: radial-gradient(ellipse 110vw 80vh at 50% -8vh, var(--p-door-haze), transparent 74%);
 }
 .presence[data-scene='door'] .presence-eyes { opacity: 1; }
-.presence[data-scene='door'] .presence-limb { display: none; }
+.presence[data-scene='door'] .presence-limb {
+  background: radial-gradient(ellipse at 42% 5%, var(--p-door-rim), var(--p-limb) 54%, transparent 85%);
+}
 .presence[data-scene='door'] .eye-l { rotate: 8deg; }
 .presence[data-scene='door'] .eye-r { rotate: -8deg; scale: 1; top: 0; }
 
 /* ---- phones */
 @media (max-width: 899px) {
-  .presence { --ex: 70vw; --ey: calc(var(--safe-t) + 21px); --sep: 96px; --ew: 34px; --eh: 7px; --hx: 60vw; --hy: 52vh; --hrx: 92vw; --hry: 74vh; }
+  .presence {
+    --relief-w: max(82vw, 66vh); --relief-h: max(112vh, 68vw);
+    --ex: 61vw; --ey: calc(var(--safe-t) + 21px); --sep: 96px; --ew: 34px; --eh: 7px;
+    --hx: 60vw; --hy: 52vh; --hrx: 92vw; --hry: 74vh;
+  }
   :root[data-presence='subtle'] .presence { --ew: 30px; --eh: 6px; --sep: 88px; }
-  .presence[data-scene='door'] { --ex: 50vw; --ey: calc(var(--safe-t) + max(34px, 4.6dvh)); --sep: min(250px, 62vw); --ew: 72px; --eh: 14px; --hx: 50vw; --hy: 66vh; --hrx: 78vw; --hry: 84vh; }
+  .presence[data-scene='door'] {
+    --relief-w: max(145vw, 76vh);
+    --ex: 50vw; --ey: calc(var(--safe-t) + max(34px, 4.6dvh)); --sep: min(250px, 62vw); --ew: 72px; --eh: 14px;
+    --hx: 50vw; --hy: 66vh; --hrx: 78vw; --hry: 84vh;
+  }
 }
 
 /* A display that cannot animate cheaply, or a user who asked for stillness,

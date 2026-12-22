@@ -55,7 +55,8 @@ Markdown, syntax highlighting, diffing and ANSI colour parsing are small
 modules of our own under `ui/static/js/lib/` (with tests), not libraries.
 The icon set (`ui/static/icons/sprite.svg`) was drawn for this project.
 So were the app mark (`icons/icon.svg` and the PNGs rendered from it) and the
-star dust of the backdrop (`icons/stars.svg`, generated once with a fixed seed).
+star dust of the backdrop (`icons/stars.svg`, generated once with a fixed seed)
+and its relief (`icons/presence-relief.webp`).
 
 ## Provider marks
 

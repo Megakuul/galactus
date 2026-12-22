@@ -109,9 +109,10 @@
   --diff-del: rgba(255, 112, 112, .12); --diff-del-strong: rgba(255, 112, 112, .32);
   /* the presence (css/presence.css): at rest nothing here is brighter than
      what --text-3 needs for AA on the bare backdrop; the door is the exception */
-  --p-haze-a: rgba(124, 107, 255, .095); --p-haze-b: rgba(92, 70, 210, .07);
-  --p-star: rgba(208, 214, 255, .095);
-  --p-body: #050609; --p-rim: rgba(146, 132, 255, .085); --p-limb: rgba(170, 160, 255, .13); --p-pulse: rgba(150, 136, 255, .09);
+  --p-haze-a: rgba(124, 107, 255, .065); --p-haze-b: rgba(92, 70, 210, .05);
+  --p-star: rgba(35, 30, 60, .95);
+  --p-body: #050609; --p-rim: rgba(35, 30, 60, .35); --p-pulse: rgba(34, 29, 64, .48);
+  --p-fold: #211832; --p-limb: #201c40; --p-ice: #161f3d; --p-door-rim: #60449c;
   --p-eye: #1a153d; --p-eye-core: #2d1637; --p-eye-hot: #351529; --p-eye-glow: rgba(120, 70, 190, .05);
   --p-door-eye: #3b2a9e; --p-door-core: #9a58c4; --p-door-hot: rgba(255, 196, 226, .62); --p-door-glow: rgba(150, 104, 255, .11); --p-door-haze: rgba(124, 107, 255, .12);
 }
@@ -150,9 +151,10 @@
   --diff-add: rgba(11, 125, 76, .10); --diff-add-strong: rgba(11, 125, 76, .26);
   --diff-del: rgba(198, 40, 40, .08); --diff-del-strong: rgba(198, 40, 40, .24);
   /* the presence in daylight: a cold, faint shadow */
-  --p-haze-a: rgba(96, 118, 170, .08); --p-haze-b: rgba(96, 118, 170, .06);
+  --p-haze-a: rgba(96, 118, 170, .05); --p-haze-b: rgba(96, 118, 170, .06);
   --p-star: transparent;
-  --p-body: rgba(54, 66, 108, .034); --p-rim: transparent; --p-limb: rgba(54, 66, 108, .04); --p-pulse: rgba(70, 80, 150, .05);
+  --p-body: rgba(54, 66, 108, .021); --p-rim: transparent; --p-pulse: rgba(222, 226, 241, .43);
+  --p-fold: #e4e8f1; --p-limb: #dde3f1; --p-ice: #dce6f3; --p-door-rim: #b4bbda;
   --p-eye: rgba(46, 58, 110, .026); --p-eye-core: rgba(46, 58, 110, .028); --p-eye-hot: rgba(46, 58, 110, .012); --p-eye-glow: transparent;
   --p-door-eye: rgba(60, 62, 140, .22); --p-door-core: rgba(70, 52, 170, .42); --p-door-hot: rgba(40, 30, 120, .5); --p-door-glow: rgba(90, 80, 200, .08); --p-door-haze: rgba(96, 118, 170, .16);
   --agent-claude: #c15f3c;

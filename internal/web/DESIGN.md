@@ -104,10 +104,12 @@ Sizes as for provider marks, plus 40 on a project's own card; below 24px the
 tile holds one letter. The image is someone else's drawing: it is never
 recoloured, cropped or animated.
 
-**The app mark** (`icons/icon.svg`, the PNGs are rendered from it) is an
-orbit ring as an iris, a vertical slit for a pupil and one body on the ring,
-in the ultraviolet-to-pink gradient on near-black. It must read at 16px (ring and
-slit) and inside the maskable safe zone. It is also the loading state: the
+**The app mark** (`icons/icon.svg`; `tools/render-icons.py` renders the PNGs
+from it) is an engraved instrument that turns out to be an eye: an orbit ring
+as an iris, a burning vertical slit for a pupil, one body on the ring, two
+limbs curling out of the lower dark and a circle of invented glyphs, in the
+ultraviolet-to-pink gradient on near-black. The fine parts vanish when it is small; it
+must still read at 16px (ring and slit) and inside the maskable safe zone. It is also the loading state: the
 mark holds still and one thin arc turns around it.
 
 ## The presence
@@ -125,8 +127,10 @@ markup in `index.html`, life in `js/ui/presence.js`, colours `--p-*`):
   a little light caught along its edge (upper left on a desktop).
 - **The eyes**: two slits high in the dark, slightly unequal, about one
   hairline bright at rest. They are meant to be discovered, not noticed.
-- **The limb**: one hairline arc low on the right, the edge of something
-  whose centre is far off screen (a shoulder, or the world it leans over).
+- **The relief** (`icons/presence-relief.webp`, an alpha mask coloured by the
+  theme): folds, barnacled limbs and a broken astrolabe on the right side,
+  only the light their edges catch. It hangs from the gaze, runs off the
+  right and bottom edges and sinks into the dark toward the text on the left.
 - In the **light theme** all of it is a cold shadow a few levels darker
   than the paper; there are no stars.
 
@@ -157,8 +161,9 @@ What it may not do:
 - Look at the reader while they work: in a session or a terminal (scene
   `work`, set per route in `app.js`) the eyes are not shown.
 - Move on its own beyond the list above, loop, follow quickly, react to
-  errors or destructive actions, show a mouth, a face, teeth, tentacles or
-  anything else that completes the picture, or use a status colour.
+  errors or destructive actions, show a mouth, a face, teeth or anything
+  else that completes the picture, or use a status colour. Limbs may be seen
+  in part; what they belong to may not.
 - Run when it should not: timers stop while the tab is hidden; under
   `prefers-reduced-motion` (or a slow-updating display) it is the still
   picture; on a device that reports little memory, few cores or data saving
