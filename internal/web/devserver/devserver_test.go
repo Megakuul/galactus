@@ -1891,6 +1891,27 @@ func TestOnlyDocumentedRoutes(t *testing.T) {
 	}
 }
 
+// TestAutoIdeas: the settings and the states the console draws, and an idea
+// that starts by itself.
+func TestAutoIdeas(t *testing.T) {
+	h := demo(t)
+	var st core.AutoIdeaStatus
+	h.want(200, "GET", "/ideas/auto", nil, &st)
+	if st.Settings != core.DefaultAutoIdeaSettings || len(st.Ideas) != 0 {
+		t.Fatalf("at first: %+v", st)
+	}
+	h.want(400, "PUT", "/ideas/auto", obj{"max_parallel": 0}, nil)
+	h.want(200, "POST", "/ideas/idea-wol/hold", obj{"hold": true}, nil)
+	h.want(200, "PUT", "/ideas/auto", obj{"enabled": true}, &st)
+	got := map[string]core.AutoIdeaState{}
+	for _, i := range st.Ideas {
+		got[i.IdeaID] = i.State
+	}
+	if got["idea-wol"] != core.AutoIdeaHeld || got["idea-restir"] != core.AutoIdeaBlocked || got["idea-share"] != core.AutoIdeaNext || got["idea-rss"] != core.AutoIdeaUnsorted {
+		t.Errorf("states: %v", got)
+	}
+}
+
 // TestProjectSettings: the two project settings of Revision 4 (AI traces and
 // audience): /meta lists the choices, POST and PATCH validate them, PATCH
 // changes only what it is sent and publishes the project, and the audience

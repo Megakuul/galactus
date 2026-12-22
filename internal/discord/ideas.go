@@ -166,15 +166,20 @@ func (b *Bot) startFromIdea(i *dg.Interaction, projectID, ideaID string) {
 	}
 	ctx, cancel := b.ctx(startTimeout)
 	defer cancel()
-	idea, err := b.deps.Inbox.GetIdea(ctx, ideaID)
+	idea, release, err := b.deps.Inbox.ClaimIdea(ctx, ideaID)
+	if errors.Is(err, core.ErrConflict) {
+		if idea, gerr := b.deps.Inbox.GetIdea(ctx, ideaID); gerr == nil && idea.SessionID != "" {
+			b.finishIdeaMessage(ctx, i, idea.SessionID, "Already started")
+			return
+		}
+		b.followupErr(i, "This idea is just being started", err)
+		return
+	}
 	if err != nil {
 		b.followupErr(i, "Could not find the idea", err)
 		return
 	}
-	if idea.SessionID != "" {
-		b.finishIdeaMessage(ctx, i, idea.SessionID, "Already started")
-		return
-	}
+	defer release()
 	if idea.ProjectID != "" {
 		projectID = idea.ProjectID // moved since the button was posted
 	}
@@ -206,6 +211,25 @@ func (b *Bot) startFromIdea(i *dg.Interaction, projectID, ideaID string) {
 	}
 	b.kvDel(ctx, nsIdeaFiles, idea.ID)
 	b.finishIdeaMessage(ctx, i, s.ID, "Session started")
+}
+
+// IdeaHasFiles reports whether the idea was written down with attachments
+// that a session started from it should get.
+func (b *Bot) IdeaHasFiles(ctx context.Context, ideaID string) bool {
+	var refs []fileRef
+	b.kvGetJSON(ctx, nsIdeaFiles, ideaID, &refs)
+	_, canAdd := b.deps.Sessions.(fileAdder)
+	return canAdd && len(refs) > 0
+}
+
+// AddIdeaFiles copies the idea's attachments into a session that was started
+// from it elsewhere and returns text with their paths in place of the URLs.
+func (b *Bot) AddIdeaFiles(ctx context.Context, sessionID, ideaID, text string) string {
+	var refs []fileRef
+	b.kvGetJSON(ctx, nsIdeaFiles, ideaID, &refs)
+	text = b.withFiles(ctx, sessionID, text, refs)
+	b.kvDel(ctx, nsIdeaFiles, ideaID)
+	return text
 }
 
 // startFailed explains a failed start after a deferred response. When no

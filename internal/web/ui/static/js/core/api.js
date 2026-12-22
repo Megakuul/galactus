@@ -308,6 +308,9 @@ export const ideas = {
   add: (projectID, textBody) => post('/ideas', { project_id: projectID || '', text: textBody }),
   start: (id, body) => post(`/ideas/${e(id)}/start`, body).then(sounding('signature')),
   move: (id, projectID) => post(`/ideas/${e(id)}/move`, { project_id: projectID || '' }),
+  hold: (id, hold) => post(`/ideas/${e(id)}/hold`, { hold }),
+  auto: (o) => get('/ideas/auto', o),
+  setAuto: (settings) => put('/ideas/auto', settings),
 };
 
 export const pullRequests = (project, limit, o) => list('/pull-requests' + qs({ project, limit }), o);

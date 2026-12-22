@@ -11,6 +11,7 @@ import { markdown, fileDiff } from '../ui/content.js';
 import { projectMark } from '../ui/project-icon.js';
 import { avatar, timeEl, tabs, segmented, skeleton, empty, button, busy, confirm, toast, toastError, pageHead, pill, statePill, tag, errorBox, menu, iconButton, select, sheet, field, note, spinner } from '../ui/kit.js';
 import { ideaBox } from './home.js';
+import { autoIdeasBar, autoLine, autoSig, holdButton } from './ideas-auto.js';
 import { settingsPanel, projectBadges, badgeSig, hasProjectSettings, pushes } from './project-settings.js';
 
 const FILES = [
@@ -110,7 +111,7 @@ function ideasPanel(panel, project, s, ctx) {
   const other = h('div', { class: 'list boxed idea-list' });
   const mineEmpty = h('div');
   const otherWrap = h('section', { class: 'section', hidden: true }, h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, 'Unsorted ideas'), h('span', { class: 'small muted' }, 'not in a project yet')), other);
-  render(panel, h('div', { class: 'card idea-capture' }, ideaBoxFor(project, ctx)), h('section', { class: 'section' }, h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, `Ideas for ${project.name}`)), mineEmpty, mine), otherWrap);
+  render(panel, h('div', { class: 'card idea-capture' }, ideaBoxFor(project, ctx)), autoIdeasBar(s), h('section', { class: 'section' }, h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, `Ideas for ${project.name}`)), mineEmpty, mine), otherWrap);
 
   const rowFor = (here) => (idea) => {
     const el = h('div', { class: 'idea-row' });
@@ -124,10 +125,10 @@ function ideasPanel(panel, project, s, ctx) {
         const targets = [{ label: 'Unsorted', id: '' }, ...data.projects.value.filter((p) => !p.archived && p.id !== project.id).map((p) => ({ label: p.name, id: p.id }))];
         menu(moveBtn, targets.map((t) => ({ icon: t.id ? 'projects' : 'inbox', label: t.label, run: async () => { try { data.ideas.upsert(await api.ideas.move(idea.id, t.id)); toast(`Moved to ${t.label}.`, { tone: 'ok' }); } catch (err) { toastError(err); } } })), { title: 'Move idea to' });
       });
-      actions.append(moveBtn, button('Start session', { size: 'sm', icon: 'play', onclick: () => ctx.newSession({ prompt: idea.text, ideaID: idea.id, projectID: project.id }) }));
+      actions.append(...[here && holdButton(idea)].filter(Boolean), moveBtn, button('Start session', { size: 'sm', icon: 'play', onclick: () => ctx.newSession({ prompt: idea.text, ideaID: idea.id, projectID: project.id }) }));
     }
     el.append(h('div', { class: 'grow' }, h('div', { class: 'idea-row-text' }, idea.text),
-      h('div', { class: 'xs faint hstack gap-1' }, idea.source === 'discord' ? [icon('discord', { size: 13 }), 'Discord · '] : null, timeEl(idea.created_at), idea.session_id ? [' · ', pill('Started', 'ok', { dot: false })] : null)), actions);
+      h('div', { class: 'xs faint hstack gap-1' }, idea.source === 'discord' ? [icon('discord', { size: 13 }), 'Discord · '] : null, timeEl(idea.created_at), idea.session_id ? [' · ', pill(idea.auto ? 'Started automatically' : 'Started', 'ok', { dot: false })] : null, here ? autoLine(idea) : null)), actions);
     return el;
   };
   const paint = () => {
@@ -136,11 +137,12 @@ function ideasPanel(panel, project, s, ctx) {
     const loose = all.filter((i) => !i.project_id && !i.session_id);
     render(mineEmpty, own.length ? null : h('p', { class: 'muted small' }, 'Nothing here yet. Ideas also arrive from Discord.'));
     mine.hidden = !own.length;
-    reconcile(mine, own, (i) => `${i.id}:${i.session_id}:${i.project_id}`, rowFor(true));
+    reconcile(mine, own, (i) => `${i.id}:${i.session_id}:${i.project_id}:${autoSig(i)}`, rowFor(true));
     otherWrap.hidden = !loose.length;
     reconcile(other, loose, (i) => i.id, rowFor(false));
   };
   s.on(data.ideas, paint);
+  s.on(data.autoIdeas, paint);
   s.on(data.projects, paint);
   data.need('ideas').then(paint).catch((err) => render(mineEmpty, errorBox(err, () => data.refresh('ideas'))));
 }

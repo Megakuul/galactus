@@ -583,6 +583,18 @@ func (f *fake) claude() int {
 	if len(f.args) >= 2 && f.args[0] == "auth" && f.args[1] == "login" {
 		return f.login(".credentials.json")
 	}
+	if f.has("--no-session-persistence") {
+		// The two questions of internal/usageprobe: a signed-in account with
+		// little used.
+		if prompt, _ := f.flag("-p"); prompt == "/usage" {
+			f.emit(obj{"type": "result", "subtype": "success", "result": "", "usage_report": obj{"rate_limits": obj{"limits": []obj{
+				{"kind": "session", "percent": 10, "resets_at": time.Now().Add(4 * time.Hour).UTC().Format(time.RFC3339)}}}}})
+			return 0
+		}
+		f.emit(obj{"type": "control_response", "response": obj{"subtype": "success", "request_id": "galactus-init", "response": obj{
+			"claude_code_version": "2.1.347", "models": []obj{{"value": "opus", "displayName": "Opus"}}, "account": obj{"subscriptionType": "Claude Max"}}}})
+		return 0
+	}
 	if id, ok := f.flag("--resume"); ok {
 		if !f.exists(id) {
 			fmt.Fprintf(os.Stderr, "No conversation found with session ID: %s\n", id)

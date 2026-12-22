@@ -107,6 +107,9 @@ type Deps struct {
 	// token and the commit identity the owner sets in the console. Nil: the
 	// routes answer 501 and /meta reports the configuration file's token.
 	Integrations *Integrations
+	// AutoIdeas backs /ideas/auto: starting ideas without the user. Nil:
+	// the routes answer 501.
+	AutoIdeas core.AutoIdeas
 	// ProjectIcon backs GET /projects/{id}/icon and the "icon" field of
 	// every project the API sends (*project.Service.Icon). It answers
 	// core.ErrNotFound for a project without an icon and must be cheap to

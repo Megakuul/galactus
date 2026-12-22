@@ -163,6 +163,14 @@ shared account, a member's job on a shared node. Limits to know:
   a user and use every account and node.
 - All users see each other's names and roles.
 
+Ideas that start by themselves (D45, R2.6): built with unit tests for every
+rule, one end-to-end run with the stand-in CLI, and the console looked at in
+headless Chromium against the demo server. Not seen for real: a start with a
+real subscription and its real usage numbers, and an idea with Discord
+attachments started this way (Discord's links to them expire, so after a long
+wait the file may be gone; the session is then told so). Claude's terms for
+unattended use are still an open question, see "Still open".
+
 ### Where the work stopped (2026-12-22)
 
 Finished and committed:

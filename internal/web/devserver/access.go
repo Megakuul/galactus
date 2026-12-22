@@ -300,8 +300,10 @@ func (s *server) guard(pattern string, r *http.Request) error {
 	switch {
 	case path == "/meta", path == "/overview", path == "/agents", path == "/events", path == "/users",
 		path == "/shares", path == "/shares/{kind}/{id}", path == "/audiences/{id}", strings.HasPrefix(path, "/push/"),
-		path == "/sessions", path == "/questions", path == "/ideas", path == "/pull-requests", path == "/deliveries", path == "/previews", path == "/nodes":
+		path == "/sessions", path == "/questions", path == "/ideas", path == "/ideas/auto" && read, path == "/pull-requests", path == "/deliveries", path == "/previews", path == "/nodes":
 		return nil
+	case path == "/ideas/auto":
+		return permitted("instance.manage")
 	case path == "/projects":
 		return permitted("projects.create")
 	case path == "/accounts":

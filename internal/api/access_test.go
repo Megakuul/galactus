@@ -383,7 +383,7 @@ func TestNoRouteIsOpenByAccident(t *testing.T) {
 		"GET /pull-requests": true, "GET /deliveries": true, "GET /sessions": true, "GET /questions": true, "GET /ideas": true,
 		"GET /accounts": true, "GET /agents": true, "GET /nodes": true, "GET /previews": true,
 		"GET /events": true, "GET /push/key": true, "POST /push/subscribe": true, "POST /push/unsubscribe": true,
-		"GET /users": true, "GET /shares": true,
+		"GET /users": true, "GET /shares": true, "GET /ideas/auto": true,
 	}
 	for _, rt := range e.srv.routeList {
 		if open[rt] {

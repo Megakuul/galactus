@@ -15,6 +15,7 @@ import { avatar, timeEl, countdown, segmented, skeleton, empty, button, busy, to
 import { openNotifications } from '../ui/notify.js';
 import { answerBox } from './session/toolviews.js';
 import { openHandoff } from './session/handoff.js';
+import { autoIdeasBar } from './ideas-auto.js';
 
 const DAY = 86_400_000;
 
@@ -171,7 +172,7 @@ export function mount(root, params, ctx) {
     h('div', { class: 'cols-2 home-cols' },
       h('div', null,
         h('section', { class: 'section', id: 'needs' }, h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, 'Needs you'), needsCount), limitsHost, needsHost),
-        h('section', { class: 'section', id: 'capture' }, h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, 'Capture an idea')), h('div', { class: 'card' }, capture)),
+        h('section', { class: 'section', id: 'capture' }, h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, 'Capture an idea')), h('div', { class: 'card' }, capture), autoIdeasBar(s)),
         h('section', { class: 'section', id: 'ideas' }, ideasHost)),
       h('section', { class: 'section home-digest' }, h('div', { class: 'section-head wrap' }, h('h2', { class: 'section-title' }, 'While you were away'), h('div', { class: 'section-actions' }, rangeEl)), digestHost))));
   const fab = h('button', { class: 'fab', type: 'button', onclick: () => ctx.newSession() }, icon('plus'), 'New session');

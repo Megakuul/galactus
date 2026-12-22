@@ -1,0 +1,25 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { waitText, autoText, autoSummary } from '../ui/static/js/lib/auto-ideas.js';
+
+test('waits read like a person would say them', () => {
+  assert.deepEqual([0, 15, 60, 240, 1440, 10080, 90].map(waitText), ['at once', '15 minutes', '1 hour', '4 hours', '1 day', '7 days', '90 minutes']);
+});
+
+test('every state of an idea has a line', () => {
+  const now = Date.parse('2026-12-22T12:00:00Z');
+  const at = '2026-12-22T12:30:00Z';
+  assert.equal(autoText(null), '');
+  for (const state of ['held', 'unsorted', 'resting', 'capacity', 'queued', 'next', 'blocked']) {
+    const text = autoText({ state, reason: 'a reason', at }, now);
+    assert.ok(text && !/undefined|null/.test(text), `${state}: ${text}`);
+  }
+  assert.equal(autoText({ state: 'capacity', reason: 'no claude allowance to spare' }, now), 'no claude allowance to spare');
+  assert.match(autoText({ state: 'blocked', reason: 'it failed', at }, now), /it failed \(next try .+\)$/);
+});
+
+test('the summary names the wait, the reserve and what works', () => {
+  const settings = { enabled: false, wait_minutes: 60, max_parallel: 1, reserve_percent: 30 };
+  assert.equal(autoSummary({ settings, working: 0 }), 'Ideas wait until you start them.');
+  assert.match(autoSummary({ settings: { ...settings, enabled: true }, working: 2 }), /after 1 hour.*30%.*2 working now/);
+});

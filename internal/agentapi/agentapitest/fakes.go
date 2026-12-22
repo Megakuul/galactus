@@ -623,6 +623,12 @@ func (f *Inbox) GetIdea(ctx context.Context, ideaID string) (core.Idea, error) {
 func (f *Inbox) MoveIdea(ctx context.Context, ideaID, projectID string) error {
 	return errNotImplemented
 }
+func (f *Inbox) HoldIdea(ctx context.Context, ideaID string, hold bool) error {
+	return errNotImplemented
+}
+func (f *Inbox) ClaimIdea(ctx context.Context, ideaID string) (core.Idea, func(), error) {
+	return core.Idea{}, nil, errNotImplemented
+}
 func (f *Inbox) AssignIdea(ctx context.Context, ideaID, sessionID string) error {
 	return errNotImplemented
 }

@@ -36,12 +36,14 @@ type Inbox struct {
 	// ideaMu serialises the read-modify-write cycles of AssignIdea and
 	// MoveIdea, so neither can undo the other.
 	ideaMu sync.Mutex
+	// claimed holds the ideas a session is being started for (ideaMu).
+	claimed map[string]bool
 }
 
 var _ core.Inbox = (*Inbox)(nil)
 
 func New(store core.Store, bus core.Bus) *Inbox {
-	return &Inbox{store: store, bus: bus, now: time.Now, waiters: map[string]*waiter{}}
+	return &Inbox{store: store, bus: bus, now: time.Now, waiters: map[string]*waiter{}, claimed: map[string]bool{}}
 }
 
 func (b *Inbox) Ask(ctx context.Context, q core.Question) (core.Question, error) {
@@ -161,7 +163,7 @@ func (b *Inbox) AddIdea(ctx context.Context, idea core.Idea) (core.Idea, error) 
 	}
 	idea.ID = core.NewID()
 	idea.CreatedAt = b.now()
-	idea.SessionID = ""
+	idea.SessionID, idea.Auto = "", false
 	if idea.Source == "" {
 		idea.Source = "web"
 	}
@@ -197,6 +199,9 @@ func (b *Inbox) MoveIdea(ctx context.Context, ideaID, projectID string) error {
 	if idea.ProjectID == projectID {
 		return nil
 	}
+	if b.claimed[ideaID] {
+		return fmt.Errorf("%w: a session is being started for idea %s", core.ErrConflict, ideaID)
+	}
 	if projectID != "" {
 		p, err := b.store.GetProject(ctx, projectID)
 		switch {
@@ -220,6 +225,62 @@ func (b *Inbox) MoveIdea(ctx context.Context, ideaID, projectID string) error {
 // session is a no-op; to a different session it is a conflict, because the
 // first session already works on it.
 func (b *Inbox) AssignIdea(ctx context.Context, ideaID, sessionID string) error {
+	return b.assign(ctx, ideaID, sessionID, false)
+}
+
+// AssignIdeaAuto is AssignIdea for a session that was started without the
+// user (Idea.Auto).
+func (b *Inbox) AssignIdeaAuto(ctx context.Context, ideaID, sessionID string) error {
+	return b.assign(ctx, ideaID, sessionID, true)
+}
+
+// HoldIdea keeps an idea from starting by itself, or lets it again. For an
+// idea that has a session there is nothing left to hold.
+func (b *Inbox) HoldIdea(ctx context.Context, ideaID string, hold bool) error {
+	b.ideaMu.Lock()
+	defer b.ideaMu.Unlock()
+	idea, err := b.store.GetIdea(ctx, ideaID)
+	if err != nil {
+		return err
+	}
+	if idea.SessionID != "" || b.claimed[ideaID] {
+		return fmt.Errorf("%w: idea %s has already been started", core.ErrConflict, ideaID)
+	}
+	if idea.Hold == hold {
+		return nil
+	}
+	idea.Hold = hold
+	if err := b.store.PutIdea(ctx, idea); err != nil {
+		return fmt.Errorf("store idea: %w", err)
+	}
+	b.bus.Publish(core.TopicIdea, idea)
+	return nil
+}
+
+// ClaimIdea implements core.Inbox. Claims live in memory: they last as long
+// as one start does, and a restart ends both.
+func (b *Inbox) ClaimIdea(ctx context.Context, ideaID string) (core.Idea, func(), error) {
+	b.ideaMu.Lock()
+	defer b.ideaMu.Unlock()
+	idea, err := b.store.GetIdea(ctx, ideaID)
+	if err != nil {
+		return core.Idea{}, nil, err
+	}
+	if idea.SessionID != "" {
+		return core.Idea{}, nil, fmt.Errorf("%w: idea was already handed to session %s", core.ErrConflict, idea.SessionID)
+	}
+	if b.claimed[ideaID] {
+		return core.Idea{}, nil, fmt.Errorf("%w: a session is already being started for this idea", core.ErrConflict)
+	}
+	b.claimed[ideaID] = true
+	return idea, sync.OnceFunc(func() {
+		b.ideaMu.Lock()
+		delete(b.claimed, ideaID)
+		b.ideaMu.Unlock()
+	}), nil
+}
+
+func (b *Inbox) assign(ctx context.Context, ideaID, sessionID string, auto bool) error {
 	if sessionID == "" {
 		return fmt.Errorf("%w: session id is empty", core.ErrInvalid)
 	}
@@ -236,7 +297,7 @@ func (b *Inbox) AssignIdea(ctx context.Context, ideaID, sessionID string) error 
 	default:
 		return fmt.Errorf("%w: idea %s is already assigned to session %s", core.ErrConflict, ideaID, idea.SessionID)
 	}
-	idea.SessionID = sessionID
+	idea.SessionID, idea.Auto = sessionID, auto
 	if err := b.store.PutIdea(ctx, idea); err != nil {
 		return fmt.Errorf("store idea: %w", err)
 	}

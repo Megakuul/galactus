@@ -360,6 +360,13 @@ func (f *fakeInbox) Ideas(_ context.Context, projectID string, unassigned bool) 
 		{ID: "i-unsorted", Text: "loose"},
 	}, f.rec.call("Inbox.Ideas %s %v", projectID, unassigned)
 }
+func (f *fakeInbox) HoldIdea(_ context.Context, id string, hold bool) error {
+	return f.rec.call("Inbox.HoldIdea %s %v", id, hold)
+}
+func (f *fakeInbox) ClaimIdea(ctx context.Context, id string) (core.Idea, func(), error) {
+	i, err := f.GetIdea(ctx, id)
+	return i, func() { _ = f.rec.call("release %s", id) }, err
+}
 func (f *fakeInbox) AssignIdea(_ context.Context, ideaID, sessionID string) error {
 	return f.rec.call("Inbox.AssignIdea %s %s", ideaID, sessionID)
 }

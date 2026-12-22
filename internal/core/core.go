@@ -599,6 +599,13 @@ type Idea struct {
 	CreatedAt time.Time `json:"created_at"`
 	// SessionID is set once the idea was handed to a session.
 	SessionID string `json:"session_id"`
+	// UserID is the user who wrote the idea down, "" for the installation
+	// (Discord). A session that starts by itself works for this user.
+	UserID string `json:"user_id"`
+	// Hold keeps the idea for later: it never starts by itself.
+	Hold bool `json:"hold"`
+	// Auto is set when the session was started by AutoIdeas.
+	Auto bool `json:"auto"`
 }
 
 type Inbox interface {
@@ -618,6 +625,13 @@ type Inbox interface {
 	// MoveIdea sets the project of an idea and publishes TopicIdea.
 	MoveIdea(ctx context.Context, ideaID, projectID string) error
 	AssignIdea(ctx context.Context, ideaID, sessionID string) error
+	// HoldIdea sets Idea.Hold and publishes TopicIdea.
+	HoldIdea(ctx context.Context, ideaID string, hold bool) error
+	// ClaimIdea reserves an idea while a session is started for it, so that
+	// two callers never start one each, and returns it as it stands. It is
+	// ErrConflict when the idea is claimed or already has a session. The
+	// caller calls release once the idea is assigned or the start failed.
+	ClaimIdea(ctx context.Context, ideaID string) (idea Idea, release func(), err error)
 }
 
 // --------------------------------------------------------------------- bus

@@ -27,6 +27,7 @@ import (
 	"github.com/megakuul/galactus/internal/accounts"
 	"github.com/megakuul/galactus/internal/agentapi"
 	"github.com/megakuul/galactus/internal/api"
+	"github.com/megakuul/galactus/internal/autoidea"
 	"github.com/megakuul/galactus/internal/bus"
 	"github.com/megakuul/galactus/internal/config"
 	"github.com/megakuul/galactus/internal/core"
@@ -68,6 +69,7 @@ type App struct {
 	AgentAPI    *agentapi.Server
 	API         *api.Server
 	Discord     *discord.Bot
+	AutoIdeas   *autoidea.Service
 
 	// Event retention (see maintenance.go). Change these before Run; a zero
 	// or negative EventRetention or EventPruneInterval switches pruning off.
@@ -247,6 +249,33 @@ func (a *App) build() error {
 	// `galactus delegate` starts sessions; the manager exists only now.
 	a.AgentAPI.SetDelegates(a.Sessions)
 
+	if a.Discord, err = discord.New(cfg, discord.Deps{
+		Store:       a.Store,
+		Projects:    a.Projects,
+		Sessions:    a.Sessions,
+		Inbox:       a.Inbox,
+		Nodes:       a.Nodes,
+		Bus:         a.Bus,
+		Accounts:    a.Accounts,
+		Deployments: a.Deployments,
+		Logger:      log,
+	}); err != nil {
+		return fmt.Errorf("discord: %w", err)
+	}
+
+	// Before the API, which shows and configures it.
+	a.AutoIdeas = autoidea.New(autoidea.Deps{
+		Store:    a.Store,
+		Ideas:    a.Inbox,
+		Projects: a.Projects,
+		Accounts: a.Accounts,
+		Sessions: a.Sessions,
+		Access:   a.Access,
+		MayDrive: a.mayDrive,
+		Files:    a.Discord,
+		Log:      log,
+	})
+
 	if a.API, err = api.New(cfg, api.Deps{
 		Store:    a.Store,
 		Projects: a.Projects,
@@ -275,6 +304,7 @@ func (a *App) build() error {
 		OpenPR:               a.Projects.OpenPRAs,
 		Deliver:              a.Projects.Deliver,
 		Deliveries:           a.Projects.Deliveries,
+		AutoIdeas:            a.AutoIdeas,
 		Integrations: &api.Integrations{
 			TokenSource: a.Settings.GitHubTokenSource,
 			SetToken:    a.Settings.SetGitHubToken,
@@ -305,20 +335,6 @@ func (a *App) build() error {
 		Log:     log,
 	}); err != nil {
 		return fmt.Errorf("api: %w", err)
-	}
-
-	if a.Discord, err = discord.New(cfg, discord.Deps{
-		Store:       a.Store,
-		Projects:    a.Projects,
-		Sessions:    a.Sessions,
-		Inbox:       a.Inbox,
-		Nodes:       a.Nodes,
-		Bus:         a.Bus,
-		Accounts:    a.Accounts,
-		Deployments: a.Deployments,
-		Logger:      log,
-	}); err != nil {
-		return fmt.Errorf("discord: %w", err)
 	}
 
 	// Streams (SSE, terminals, previews, logs) set their own per-write
@@ -355,6 +371,19 @@ func (a *App) build() error {
 	// hijackable connection.
 	if a.nodeLn, err = tls.Listen("tcp", cfg.NodeListen, a.Nodes.TLSConfig()); err != nil {
 		return fmt.Errorf("listen %s (node_listen): %w", cfg.NodeListen, err)
+	}
+	return nil
+}
+
+// mayDrive is the API's rule for who may tell an agent what to do, for
+// sessions that start on a user's behalf without a request of theirs: with
+// the sandbox off only administrators may.
+func (a *App) mayDrive(ctx context.Context, userID string) error {
+	if userID == "" || !a.cfg.Sandbox.Disabled {
+		return nil
+	}
+	if u, err := a.Access.User(ctx, userID); err != nil || !u.Admin() {
+		return errors.New("the session sandbox is switched off, so only administrators' ideas start")
 	}
 	return nil
 }
@@ -401,6 +430,11 @@ func (a *App) Run(ctx context.Context) error {
 		if err := a.Discord.Run(runCtx); err != nil && !errors.Is(err, context.Canceled) {
 			a.log.Error("discord bot stopped", "error", err)
 		}
+	}()
+	a.bg.Add(1)
+	go func() {
+		defer a.bg.Done()
+		a.AutoIdeas.Run(runCtx)
 	}()
 	a.startMaintenance(runCtx)
 

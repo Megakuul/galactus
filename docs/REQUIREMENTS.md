@@ -57,6 +57,10 @@ never run on those systems. `docs/STATUS.md` lists what was verified and how.
   **Met.** The old agent updates the memory files first (skipped when its
   account is limited), the new session's first turn reports its
   understanding. There is no separate confirm step.
+- R2.6 (added) Ideas are worked on automatically after a while when an account
+  has allowance to spare, so that limits are used and not lost. **Met** in
+  code and end to end with the stand-in CLI (D44); not yet observed with a
+  real subscription. Off until switched on.
 
 ## R3 Project memory
 
