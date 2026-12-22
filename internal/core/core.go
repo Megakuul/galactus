@@ -524,6 +524,29 @@ type AsideEvent struct {
 	Done  bool   `json:"done,omitempty"`
 }
 
+// ChatMessage is one message of a project chat: a question of the user or
+// the answer to it.
+type ChatMessage struct {
+	Role string    `json:"role"` // "user" or "assistant"
+	Text string    `json:"text"`
+	Time time.Time `json:"time"`
+	// Error is why an answer is missing or incomplete.
+	Error string `json:"error,omitempty"`
+	// Agent and Commit say who answered and which commit of the default
+	// branch it looked at. Answers only.
+	Agent  AgentKind `json:"agent,omitempty"`
+	Commit string    `json:"commit,omitempty"`
+}
+
+// Chat is a user's chat about a project: questions about its state, answered
+// by an agent that sees a read-only copy of the default branch and a summary
+// of what the project's sessions are doing.
+type Chat struct {
+	Messages []ChatMessage `json:"messages"`
+	// Busy: the last question is being answered right now.
+	Busy bool `json:"busy"`
+}
+
 // JobReasonNodeLost is the proto.JobExit.Reason of a job whose node went
 // away while it ran and did not come back in time, or was removed.
 const JobReasonNodeLost = "node_lost"

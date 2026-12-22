@@ -70,6 +70,10 @@ type Deps struct {
 	// the next process without a restart; an empty value falls back to the
 	// configuration's.
 	Identity func() (name, email string)
+	// Deployments, when set, returns the project's latest deployments for
+	// the project chat, with the target's name as TargetID, or nothing if
+	// userID may not see them.
+	Deployments func(ctx context.Context, userID, projectID string) ([]core.Deployment, error)
 }
 
 // AgentPolicy is what a project decides about its sessions' CLIs.
@@ -199,6 +203,8 @@ type Manager struct {
 	// moves holds the sessions of handoffs under way: the one being left
 	// and, until its runtime exists, the one taking over.
 	moves map[string]moveSide
+	// chats holds the project chat answers being written (chat.go).
+	chats map[string]*chatAnswer
 
 	// autoChecks: accounts are asked for their models and usage without the
 	// owner asking (probe.go; GALACTUS_ACCOUNT_CHECKS).
@@ -233,6 +239,7 @@ func New(cfg config.Config, deps Deps) (*Manager, error) {
 		stallTimeout: stallTimeout, deltaInterval: deltaInterval, backgroundSettle: backgroundSettle,
 		runs:   map[string]*run{},
 		moves:  map[string]moveSide{},
+		chats:  map[string]*chatAnswer{},
 		stop:   make(chan struct{}),
 		probes: probes{attempts: map[string]time.Time{}, infoAttempts: map[string]time.Time{}, busy: map[string]chan struct{}{}},
 	}

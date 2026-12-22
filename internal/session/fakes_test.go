@@ -114,6 +114,8 @@ func (s *memStore) TailEvents(_ context.Context, sessionID string, before int64,
 	return append([]core.Event(nil), all...), nil
 }
 
+func (s *memStore) ListJobs(context.Context, string, int) ([]core.Job, error) { return nil, nil }
+
 func (s *memStore) KVGet(_ context.Context, ns, key string) ([]byte, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -283,6 +285,19 @@ func (p *fakeProjects) Checkout(_ context.Context, projectID, sessionID string) 
 	return dir, "galactus/" + sessionID, nil
 }
 
+// LookCopy hands out a plain directory with the memory files.
+func (p *fakeProjects) LookCopy(ctx context.Context, projectID, key string) (string, string, error) {
+	dir := p.dir("look-" + key)
+	if err := os.MkdirAll(filepath.Join(dir, "docs"), 0o755); err != nil {
+		return "", "", err
+	}
+	return dir, "0123456789abcdef", os.WriteFile(filepath.Join(dir, "docs", "STATUS.md"), []byte("the status\n"), 0o644)
+}
+
+func (p *fakeProjects) PullRequests(context.Context, string, int) ([]core.PullRequestOpened, error) {
+	return nil, nil
+}
+
 func (p *fakeProjects) WriteInstructions(_ context.Context, projectID, dir string, kind core.AgentKind) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -415,6 +430,10 @@ func (i *fakeInbox) Open(_ context.Context, projectID string) ([]core.Question, 
 		}
 	}
 	return out, nil
+}
+
+func (i *fakeInbox) Ideas(context.Context, string, bool) ([]core.Idea, error) {
+	return []core.Idea{{ID: "i1", ProjectID: "p1", Text: "a dark mode", CreatedAt: time.Now()}}, nil
 }
 
 func (i *fakeInbox) ask(sessionID string) string {

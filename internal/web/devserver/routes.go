@@ -193,6 +193,7 @@ func (s *server) routes(mux *http.ServeMux) {
 	s.integrationRoutes(api)
 	s.iconRoutes(raw)
 	s.asideRoutes(raw)
+	s.chatRoutes(api, raw)
 	s.accessRoutes(api)
 
 	api("GET /meta", func(r *http.Request) (any, error) {

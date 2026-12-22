@@ -417,3 +417,11 @@ dialog .panel-block { padding-inline: 0; }
 .aside-send { color: var(--accent); } .aside-stop { color: var(--danger); }
 .aside-send[hidden], .aside-stop[hidden] { display: none; }
 @media (max-width: 640px) { .aside-win { right: 0; left: 0; top: auto; bottom: 0; width: auto; max-height: 80%; border-radius: var(--r-xl) var(--r-xl) 0 0; border-width: 1px 0 0; } }
+
+/* The project chat: the side window, over every screen. */
+.chat-win { position: fixed; top: auto; right: var(--s-4); bottom: var(--s-4); z-index: 60; width: min(480px, calc(100vw - 2 * var(--s-4))); height: min(720px, calc(100dvh - 2 * var(--s-4))); max-height: none; }
+.chat-pick { min-width: 0; }
+.chat-pick .select { width: 100%; font-weight: 600; }
+.chat-starters { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-top: var(--s-3); }
+.chat-by { margin-top: 4px; }
+@media (max-width: 640px) { .chat-win { inset: auto 0 0 0; width: auto; height: 86dvh; padding-bottom: var(--safe-b); } }

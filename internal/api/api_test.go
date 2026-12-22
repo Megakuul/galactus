@@ -74,6 +74,9 @@ var routes = []route{
 	{"POST", "/accounts", `{"provider":"antigravity","label":"g"}`, "Accounts.Add antigravity g", `"id":"a-new"`, true},
 	{"DELETE", "/accounts/a1", "", "Accounts.Remove a1", `{}`, true},
 	{"POST", "/accounts/a1/disabled", `{"disabled":true}`, "Accounts.SetDisabled a1 true", `{}`, true},
+	{"GET", "/projects/p1/chat", "", "Sessions.Chat p1", `"text":"how is it going?"`, true},
+	{"DELETE", "/projects/p1/chat", "", "Sessions.ClearChat p1", `{}`, true},
+	{"DELETE", "/projects/p1/chat/answer", "", "Sessions.StopChat p1", `{}`, true},
 	{"DELETE", "/sessions/s1/asides/b1", "", "Sessions.CloseAside s1 b1", `{}`, true},
 	{"POST", "/accounts/a1/check", "", "Sessions.CheckAccount a1", `"plan":"Max"`, true},
 	{"GET", "/agents", "", "Accounts.List", `"id":"claude-fable-5-2"`, true},
@@ -598,4 +601,14 @@ func TestAsideStream(t *testing.T) {
 		t.Errorf("Cache-Control %q", cc)
 	}
 	wantStatus(t, e.do("POST", "/api/v1/sessions/s1/asides", `{"text":" "}`), 400)
+
+	// The project chat answers in the same form.
+	want = `{"text":"Fine."}` + "\n" + `{"done":true}` + "\n"
+	if body := wantStatus(t, e.do("POST", "/api/v1/projects/p1/chat", `{"text":"status?"}`), 200); body != want {
+		t.Errorf("chat: %q, want %q", body, want)
+	}
+	if body := wantStatus(t, e.do("GET", "/api/v1/projects/p1/chat/answer", ""), 200); body != `{"done":true}`+"\n" {
+		t.Errorf("following the chat: %q", body)
+	}
+	wantStatus(t, e.do("POST", "/api/v1/projects/p1/chat", `{"text":""}`), 400)
 }

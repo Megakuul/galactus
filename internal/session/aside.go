@@ -11,6 +11,7 @@ import (
 
 	"github.com/megakuul/galactus/internal/agent"
 	"github.com/megakuul/galactus/internal/core"
+	"github.com/megakuul/galactus/internal/sandbox"
 )
 
 // A side question is asked of a branch of the session's conversation: a copy
@@ -91,16 +92,85 @@ func (m *Manager) Aside(ctx context.Context, sessionID, asideID, question string
 		r.dropAside(asider, a)
 		return fmt.Errorf("%w: %v", core.ErrConflict, err)
 	}
-	r.syncCredentials()
-	p, err := m.sb.Start(r.spec(cmd.Argv, cmd.Env, nil))
+	got, err := r.answer(ctx, r.spec(cmd.Argv, cmd.Env, nil), cmd, func(kill func()) {
+		r.asides.mu.Lock()
+		a.kill = kill
+		r.asides.mu.Unlock()
+		emit(AsideEvent{Aside: a.ref})
+	}, emit)
 	if err != nil {
 		r.dropAside(asider, a)
 		return err
 	}
-	r.asides.mu.Lock()
-	a.kill = p.Kill
-	r.asides.mu.Unlock()
-	emit(AsideEvent{Aside: a.ref})
+
+	switch {
+	case got.stopped:
+		// The window was closed or the question withdrawn; nobody listens.
+		if first {
+			r.dropAside(asider, a)
+		}
+		return ctx.Err()
+	case got.problem() != "":
+		emit(AsideEvent{Error: got.problem()})
+	default:
+		r.asides.mu.Lock()
+		a.created = true
+		r.asides.mu.Unlock()
+		emit(AsideEvent{Done: true})
+		return nil
+	}
+	if first {
+		// A branch whose first question failed may not exist; the next
+		// question starts a new one.
+		r.dropAside(asider, a)
+	}
+	return nil
+}
+
+// answered is how a process that answers one question ended.
+type answered struct {
+	// text is what the agent said, its messages separated by blank lines.
+	text    string
+	end     *agent.TurnEnd
+	stopped bool
+	stderr  string
+	// ref is the conversation ID the CLI reported, if it did.
+	ref string
+}
+
+// problem says why there is no proper answer, "" when there is one.
+func (a answered) problem() string {
+	switch {
+	case a.end != nil && a.end.Limit != nil:
+		return "the account's usage limit is reached: " + firstNonEmpty(a.end.Message, "no answer until it lifts")
+	case a.end != nil && a.end.Failed && a.text != "" && strings.HasSuffix(a.text, a.end.Message):
+		// Claude Code marks an answer as an error when it could not decide
+		// whether a command was safe and did not run it. The answer is
+		// complete all the same.
+		return ""
+	case a.end != nil && a.end.Failed, a.text == "":
+		if a.end != nil && a.end.Message != "" {
+			return a.end.Message
+		}
+		if s := strings.TrimSpace(a.stderr); s != "" {
+			return lastLine(s)
+		}
+		return "the agent gave no answer"
+	}
+	return ""
+}
+
+// answer runs a process that answers one question and exits, and reports
+// what it says through emit. started is called once the process runs. The
+// end of ctx or of the session kills it.
+func (r *run) answer(ctx context.Context, spec sandbox.Spec, cmd agent.Command, started func(kill func()), emit func(AsideEvent)) (answered, error) {
+	var got answered
+	r.syncCredentials()
+	p, err := r.m.sb.Start(spec)
+	if err != nil {
+		return got, err
+	}
+	started(p.Kill)
 
 	go func() {
 		if len(cmd.Stdin) > 0 {
@@ -133,9 +203,11 @@ func (m *Manager) Aside(ctx context.Context, sessionID, asideID, question string
 	}()
 
 	parser := r.adapter.NewParser()
-	var end *agent.TurnEnd
-	answered := false
+	var said []string
 	handle := func(out agent.Output) {
+		if out.Ref != "" {
+			got.ref = out.Ref
+		}
 		for _, d := range out.Deltas {
 			if d.Tool == nil && !d.Thinking && d.Parent == "" && d.Text != "" {
 				emit(AsideEvent{Delta: d.Text})
@@ -152,7 +224,7 @@ func (m *Manager) Aside(ctx context.Context, sessionID, asideID, question string
 			switch {
 			case d.Parent != "":
 			case e.Kind == core.EventAssistant && strings.TrimSpace(d.Text) != "":
-				answered = true
+				said = append(said, d.Text)
 				emit(AsideEvent{Text: d.Text})
 			case e.Kind == core.EventToolUse:
 				emit(AsideEvent{Step: asideStep(d.Name, d.Input)})
@@ -161,8 +233,8 @@ func (m *Manager) Aside(ctx context.Context, sessionID, asideID, question string
 		if out.Usage != nil {
 			r.reportUsage(*out.Usage)
 		}
-		if out.Turn != nil && end == nil {
-			end = out.Turn
+		if out.Turn != nil && got.end == nil {
+			got.end = out.Turn
 		}
 	}
 	_ = agent.ReadLines(p.Stdout(), agent.MaxLine, func(line []byte, truncated bool) {
@@ -173,39 +245,11 @@ func (m *Manager) Aside(ctx context.Context, sessionID, asideID, question string
 	})
 	<-stderrDone
 	exit, _ := p.Wait()
-	stopped := ctx.Err() != nil
-	handle(parser.Exit(exit.Code, stderr.String(), stopped))
-
-	switch {
-	case stopped:
-		// The window was closed or the question withdrawn; nobody listens.
-		if first {
-			r.dropAside(asider, a)
-		}
-		return ctx.Err()
-	case end != nil && end.Limit != nil:
-		emit(AsideEvent{Error: "the account's usage limit is reached: " + firstNonEmpty(end.Message, "no answer until it lifts")})
-	case end != nil && end.Failed, !answered:
-		msg := "the agent gave no answer"
-		if end != nil && end.Message != "" {
-			msg = end.Message
-		} else if s := strings.TrimSpace(stderr.String()); s != "" {
-			msg = lastLine(s)
-		}
-		emit(AsideEvent{Error: msg})
-	default:
-		r.asides.mu.Lock()
-		a.created = true
-		r.asides.mu.Unlock()
-		emit(AsideEvent{Done: true})
-		return nil
-	}
-	if first {
-		// A branch whose first question failed may not exist; the next
-		// question starts a new one.
-		r.dropAside(asider, a)
-	}
-	return nil
+	got.stopped = ctx.Err() != nil
+	got.stderr = stderr.String()
+	handle(parser.Exit(exit.Code, got.stderr, got.stopped))
+	got.text = strings.Join(said, "\n\n")
+	return got, nil
 }
 
 // CloseAside ends a side conversation: an answer being written stops and

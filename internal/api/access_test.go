@@ -407,6 +407,7 @@ func TestNoSandboxNoAgentsForMembers(t *testing.T) {
 	bob := e.user("Bob", access.RoleMember)
 	e.share(access.Project, "p1", map[string]access.Level{bob.ID: access.Use})
 	e.loginAs(bob)
+	wantStatus(t, e.do("POST", "/api/v1/projects/p1/chat", `{"text":"status?"}`), 403)
 	wantStatus(t, e.do("GET", "/api/v1/sessions/s1", ""), 200)
 	wantStatus(t, e.do("POST", "/api/v1/sessions", `{"project_id":"p1"}`), 403)
 	wantStatus(t, e.do("POST", "/api/v1/sessions/s1/messages", `{"text":"cat /etc/shadow"}`), 403)

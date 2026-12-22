@@ -22,6 +22,7 @@ function items() {
   const add = (group, ic, title, sub, run, extra = '') => out.push({ group, icon: ic, title, sub, run, keys: [title, sub || '', extra] });
   add('Actions', 'plus', 'New session', 'Start an agent on a project', () => import('../views/session/new.js').then((m) => m.openNewSession({}, { navigate: go })));
   add('Actions', 'bulb', 'Capture an idea', 'Write it down for later', () => import('../views/home.js').then((m) => m.openIdeaCapture()));
+  add('Actions', 'question', 'Ask about a project', 'What is going on, what is left', () => import('./chat.js').then((m) => m.openChat()), 'chat btw status');
   add('Actions', 'fleet', 'Add a node', 'Enrol a machine', () => go('/nodes?enrol=1'));
   add('Actions', 'bell', 'Open notifications', '', () => import('./notify.js').then((m) => m.openNotifications()));
   add('Actions', prefs.theme.value === 'light' ? 'moon' : 'sun', 'Switch theme', `Now: ${prefs.theme.value}`, () => {

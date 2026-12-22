@@ -65,6 +65,27 @@ func (f *fakeSessionsPlus) Aside(_ context.Context, sessionID, asideID, question
 func (f *fakeSessionsPlus) CloseAside(_ context.Context, sessionID, asideID string) error {
 	return f.rec.call("Sessions.CloseAside %s %s", sessionID, asideID)
 }
+func (f *fakeSessionsPlus) Chat(ctx context.Context, projectID string) (core.Chat, error) {
+	return core.Chat{Messages: []core.ChatMessage{{Role: "user", Text: "how is it going?"}}}, f.rec.call("Sessions.Chat %s", projectID)
+}
+func (f *fakeSessionsPlus) AskChat(_ context.Context, projectID, question string, emit func(core.AsideEvent)) error {
+	if err := f.rec.call("Sessions.AskChat %s %s", projectID, question); err != nil {
+		return err
+	}
+	emit(core.AsideEvent{Text: "Fine."})
+	emit(core.AsideEvent{Done: true})
+	return nil
+}
+func (f *fakeSessionsPlus) FollowChat(_ context.Context, projectID string, emit func(core.AsideEvent)) error {
+	emit(core.AsideEvent{Done: true})
+	return f.rec.call("Sessions.FollowChat %s", projectID)
+}
+func (f *fakeSessionsPlus) StopChat(_ context.Context, projectID string) error {
+	return f.rec.call("Sessions.StopChat %s", projectID)
+}
+func (f *fakeSessionsPlus) ClearChat(_ context.Context, projectID string) error {
+	return f.rec.call("Sessions.ClearChat %s", projectID)
+}
 func (f *fakeSessionsPlus) SendNow(_ context.Context, sessionID, text string) error {
 	return f.rec.call("Sessions.SendNow %s %s", sessionID, text)
 }

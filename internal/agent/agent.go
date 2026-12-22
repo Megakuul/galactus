@@ -383,6 +383,15 @@ type Asider interface {
 	AsideFiles(s Session, ref string) []string
 }
 
+// Looker is implemented by adapters whose CLI has a mode that only looks: one
+// prompt, one answer, no change to the working tree. Session.Ref and
+// RefAssigned name the conversation as for Headless. The project chat uses
+// it; for a CLI that starts one process per turn anyway, Headless with the
+// tree mounted read-only does the same.
+type Looker interface {
+	Look(s Session, prompt string) (Command, error)
+}
+
 // AsidePreface opens every side question, so the model answers it instead
 // of carrying on with the work it was in the middle of.
 const AsidePreface = "[A side question from the user, asked in a separate window. The work above continues elsewhere without you: do not continue it, do not change any file and do not run anything that changes state. Answer the question from what you know of this conversation, reading files if that is needed, briefly and in plain language.]\n\n"

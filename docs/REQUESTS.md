@@ -163,3 +163,10 @@ also please add an RBAC / permission concept and multiple users so that the firs
 page, no invitation page (the link the API hands out leads nowhere), no sharing
 controls, no hiding of what a role may not do, no name in the first-run setup.
 The demo backend builds, but its `TestPasskeyFlow` and `TestDemoPasskeys` fail.
+
+### Written down as an idea, started 2026-12-22
+allow me to have a general btw chat about a project that I can open always and kinda just answers me questiosn about the state of the project?
+
+**Audit:** [x] The project chat: **Ask** in the navigation, key q (D47,
+tested; the console was driven in headless Chromium). Not tried with a real
+subscription.

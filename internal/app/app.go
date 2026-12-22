@@ -243,6 +243,7 @@ func (a *App) build() error {
 			v := a.Settings.Get()
 			return v.GitName, v.GitEmail
 		},
+		Deployments: a.deploymentsFor,
 	}); err != nil {
 		return fmt.Errorf("sessions: %w", err)
 	}
@@ -387,6 +388,32 @@ func (a *App) mayDrive(ctx context.Context, userID string) error {
 		return errors.New("the session sandbox is switched off, so only administrators' ideas start")
 	}
 	return nil
+}
+
+// deploymentsFor is what the project chat tells a user about deployments.
+// As in the API, they are for administrators.
+func (a *App) deploymentsFor(ctx context.Context, userID, projectID string) ([]core.Deployment, error) {
+	if userID != "" {
+		if u, err := a.Access.User(ctx, userID); err != nil || !u.Admin() {
+			return nil, err
+		}
+	}
+	ds, err := a.Deployments.List(ctx, projectID, "", 5)
+	if err != nil || len(ds) == 0 {
+		return nil, err
+	}
+	targets, err := a.Deployments.ListTargets(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for i := range ds {
+		for _, t := range targets {
+			if t.ID == ds[i].TargetID {
+				ds[i].TargetID = t.Name
+			}
+		}
+	}
+	return ds, nil
 }
 
 // WebAddr is the address the web listener is bound to ("127.0.0.1:41873"),

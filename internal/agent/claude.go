@@ -202,24 +202,13 @@ func (Claude) NewAsideRef() string { return newUUID() }
 //
 // The session's settings file is left out on purpose: its Stop hook writes
 // the end-of-turn marker of the session, which a side question must not do.
-func (Claude) Aside(s Session, ref string, first bool, question string) (Command, error) {
+func (c Claude) Aside(s Session, ref string, first bool, question string) (Command, error) {
 	if s.Ref == "" || s.RefAssigned {
 		return Command{}, errors.New("the session has no conversation yet")
 	}
-	argv := []string{s.Bin, "--print",
-		"--output-format", "stream-json",
-		"--verbose",
-		"--include-partial-messages",
-		"--permission-mode", "plan",
-	}
+	argv := c.look(s)
 	if s.Instructions != "" {
 		argv = append(argv, "--append-system-prompt-file", filepath.Join(s.InstallDir, claudeInstructionsFile))
-	}
-	if s.Model != "" {
-		argv = append(argv, "--model", s.Model)
-	}
-	if s.Effort != "" {
-		argv = append(argv, "--effort", s.Effort)
 	}
 	if first {
 		argv = append(argv, "--resume", s.Ref, "--fork-session", "--session-id", ref)
@@ -228,7 +217,40 @@ func (Claude) Aside(s Session, ref string, first bool, question string) (Command
 	}
 	// The prompt goes through stdin: as an argument a question that starts
 	// with a dash would be read as an option.
-	return Command{Argv: argv, Env: Claude{}.env(s), Stdin: []byte(AsidePreface + question), CloseStdin: true}, nil
+	return Command{Argv: argv, Env: c.env(s), Stdin: []byte(AsidePreface + question), CloseStdin: true}, nil
+}
+
+// look is a process that answers one prompt and changes nothing: plan mode,
+// and none of the session's settings.
+func (Claude) look(s Session) []string {
+	argv := []string{s.Bin, "--print",
+		"--output-format", "stream-json",
+		"--verbose",
+		"--include-partial-messages",
+		"--permission-mode", "plan",
+	}
+	if s.Model != "" {
+		argv = append(argv, "--model", s.Model)
+	}
+	if s.Effort != "" {
+		argv = append(argv, "--effort", s.Effort)
+	}
+	return argv
+}
+
+// Look starts or continues a conversation of its own in plan mode, with the
+// prompt on stdin like Aside.
+func (c Claude) Look(s Session, prompt string) (Command, error) {
+	argv := c.look(s)
+	switch {
+	case s.Ref == "":
+		return Command{}, errors.New("claude needs a conversation ID")
+	case s.RefAssigned:
+		argv = append(argv, "--session-id", s.Ref)
+	default:
+		argv = append(argv, "--resume", s.Ref)
+	}
+	return Command{Argv: argv, Env: c.env(s), Stdin: []byte(prompt), CloseStdin: true}, nil
 }
 
 // AsideFiles: transcripts live under projects/<working directory with every

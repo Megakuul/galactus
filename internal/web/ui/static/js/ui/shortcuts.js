@@ -12,6 +12,7 @@ const GROUPS = [
   ['Everywhere', [
     [[MOD, 'K'], 'Search and commands'],
     [['C'], 'New session'],
+    [['Q'], 'Ask about a project'],
     [['N'], 'Notifications'],
     [['?'], 'This list'],
     [['Esc'], 'Close a sheet or panel'],
@@ -54,7 +55,7 @@ export function screenKeys(map) {
   return () => { for (const k of Object.keys(map)) local.delete(k); };
 }
 
-export function bindShortcuts({ isActive, go, palette, newSession, notifications, help }) {
+export function bindShortcuts({ isActive, go, palette, newSession, notifications, chat, help }) {
   let gAt = 0;
   document.addEventListener('keydown', (e) => {
     if (!isActive()) return;
@@ -74,6 +75,7 @@ export function bindShortcuts({ isActive, go, palette, newSession, notifications
     if (key === '?') { e.preventDefault(); help(); return; }
     if (local.has(key)) { e.preventDefault(); local.get(key)(e); return; }
     if (key === 'c') { e.preventDefault(); newSession(); return; }
-    if (key === 'n') { e.preventDefault(); notifications(); }
+    if (key === 'n') { e.preventDefault(); notifications(); return; }
+    if (key === 'q') { e.preventDefault(); chat(); }
   });
 }

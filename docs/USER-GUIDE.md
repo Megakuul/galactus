@@ -297,6 +297,25 @@ read piped input and `galactus run --no-rerun` are not run again. A machine
 whose limits you lower while a job runs throttles the job; it is not
 moved.
 
+### Asking about a project
+
+**Ask** in the navigation (key **q**; on a phone under **More**, on the
+project's page and in a session's menu) opens a chat about a project, over
+whatever screen you are on: what is going on, what waits for you, what was
+finished, what is missing, why something was decided. It opens on the project
+you are looking at; the list at its top switches to another.
+
+An agent answers. It reads a fresh copy of the default branch and is told
+what the open sessions were last asked and said, and which questions, ideas,
+deliveries and (for administrators) deployments there are. It cannot change
+anything, and no session notices. Work a session has not delivered yet is
+known only from what the session says about it.
+
+The chat is yours alone, one per project, and stays until you forget it with
+the bin: close it, come back on another device, ask on. An answer is finished
+even if you close the window. Answers use an account like any other turn: one
+of the project's agent, or of another agent while that one is at its limit.
+
 ### Side questions
 
 The speech-bubble button in a session's header (key **b**) opens a small

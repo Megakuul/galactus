@@ -16,6 +16,7 @@ import { toast, menu, errorBox } from './ui/kit.js';
 import { openPalette } from './ui/palette.js';
 import { openShortcuts, bindShortcuts } from './ui/shortcuts.js';
 import { openNotifications, syncNotifyPrefs } from './ui/notify.js';
+import { openChat, toggleChat, disposeChat } from './ui/chat.js';
 import { requestReauth } from './ui/reauth.js';
 import * as presence from './ui/presence.js';
 import * as sound from './ui/sound.js';
@@ -90,6 +91,7 @@ function buildChrome() {
   const rail = h('nav', { class: 'rail', aria: { label: 'Main' } },
     h('a', { class: 'rail-brand', href: '/', aria: { label: 'Galactus home' } }, h('img', { src: document.querySelector('link[rel="icon"]').href, alt: '', width: 34, height: 34 })),
     h('button', { class: 'rail-new', type: 'button', title: 'New session (C)', onclick: () => newSession() }, h('span', { class: 'rail-new-disc' }, icon('plus')), h('span', null, 'New')),
+    h('button', { type: 'button', title: 'Ask about a project (Q)', onclick: () => toggleChat() }, icon('question'), h('span', null, 'Ask')),
     NAV.filter((n) => n.id !== 'settings').map(link),
     h('div', { class: 'rail-spacer' }),
     conn,
@@ -103,6 +105,7 @@ function buildChrome() {
     menu(null, [
       ...NAV.filter((n) => n.more).map((n) => ({ icon: n.icon, label: n.label, run: () => navigate(n.href) })),
       'sep',
+      { icon: 'question', label: 'Ask about a project', hint: 'What is going on, what is left', run: () => openChat() },
       { icon: 'bell', label: 'Notifications', hint: unread ? `${unread} new` : 'Recent activity', run: () => openNotifications() },
       { icon: 'search', label: 'Search and commands', hint: 'Jump to any project, session or node', run: () => openPalette() },
     ], { title: 'More' });
@@ -282,6 +285,7 @@ function leave() {
   data.clear();
   chrome?.dispose();
   chrome = null;
+  disposeChat();
   appEl.classList.add('is-anon');
   disposeCurrent();
 }
@@ -307,6 +311,7 @@ bindShortcuts({
   palette: () => openPalette(),
   newSession: () => newSession(),
   notifications: () => openNotifications(),
+  chat: () => toggleChat(),
   help: () => openShortcuts(),
 });
 

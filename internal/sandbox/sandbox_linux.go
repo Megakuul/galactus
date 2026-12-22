@@ -284,7 +284,7 @@ func (r *Runner) bwrapArgs(spec Spec, runDir string, unsetEnv []string) ([]strin
 	}
 	for _, p := range append([]string{spec.Home, spec.WorkDir, spec.ConfigDir, spec.SocketPath}, spec.RW...) {
 		if p != "" {
-			mounts = append(mounts, mount{p, true})
+			mounts = append(mounts, mount{p, !(spec.ReadOnly && p == spec.WorkDir)})
 		}
 	}
 	// Parents before children, so a nested mount is not hidden by its parent.

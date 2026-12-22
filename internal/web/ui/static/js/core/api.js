@@ -165,7 +165,8 @@ async function follow(path, onChunk, opts = {}) {
 
 /** Sends JSON and reads the answer as one JSON object per line. */
 async function lines(method, path, body, onLine, opts = {}) {
-  const res = await send(method, path, { headers: { 'Content-Type': 'application/json', Accept: 'text/plain' }, body: JSON.stringify(body) }, opts);
+  const res = await send(method, path, body === undefined ? { headers: { Accept: 'text/plain' } }
+    : { headers: { 'Content-Type': 'application/json', Accept: 'text/plain' }, body: JSON.stringify(body) }, opts);
   let buf = '';
   const feed = (chunk) => {
     buf += chunk;
@@ -229,6 +230,14 @@ export const projects = {
   update: (id, fields) => patch(`/projects/${e(id)}`, fields),
   /** The profile the project's sessions work with: {profile, instructions}. */
   audience: (id, o) => get(`/projects/${e(id)}/audience`, o),
+  /** The user's chat about the project: {messages: [{role, text, time, error?, agent?, commit?}], busy}. */
+  chat: (id, o) => get(`/projects/${e(id)}/chat`, o),
+  /** Asks in the chat; onEvent gets {step}, {delta}, {text}, and last {done} or {error}. Aborting does not stop the answer. */
+  askChat: (id, textBody, onEvent, o) => lines('POST', `/projects/${e(id)}/chat`, { text: textBody }, onEvent, o),
+  /** The answer being written, from its start, as askChat reports it. */
+  followChat: (id, onEvent, o) => lines('GET', `/projects/${e(id)}/chat/answer`, undefined, onEvent, o),
+  stopChat: (id) => del(`/projects/${e(id)}/chat/answer`),
+  clearChat: (id) => del(`/projects/${e(id)}/chat`),
 };
 
 /** An audience profile with the instructions agents are given for it: {profile, instructions}. */

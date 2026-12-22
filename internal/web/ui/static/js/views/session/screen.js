@@ -2,6 +2,7 @@
 // conversation, the message box and the context panel.
 
 import { createAside } from './aside.js';
+import { openChat } from '../../ui/chat.js';
 import { h, icon, mount, isPhone } from '../../core/dom.js';
 import * as api from '../../core/api.js';
 import * as data from '../../core/data.js';
@@ -361,6 +362,7 @@ export function mountSession(root, id, ctx, opts = {}) {
     return [
       running ? { icon: 'stop', label: 'Interrupt', hint: 'Stop the current turn', run: () => model.interrupt().then(() => toast('Interrupt sent.')).catch(toastError) } : null,
       pr ? { icon: 'pr', label: `Pull request #${pr.pr.number}`, hint: pr.pr.title, href: pr.pr.url, external: true } : closed ? null : shipAction,
+      { icon: 'question', label: 'Ask about the project', hint: 'How it is doing as a whole, not just here', run: () => openChat(sess.project_id) },
       closed ? null : { icon: 'refresh', label: 'Sync with the default branch', hint: 'Fetch it and ask the agent to merge', run: sync },
       closed ? null : { icon: 'rocket', label: 'Deploy to a target', hint: 'NixOS rebuild of this branch', run: deployTo },
       closed ? null : { icon: 'handoff', label: 'Switch model or account', hint: 'Continue with the queue and a written handover', run: handoff },

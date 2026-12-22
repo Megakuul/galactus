@@ -77,6 +77,11 @@ func (s *Server) routes() {
 	h("DELETE /projects/{id}", ruleOn(access.Project, access.Manage), s.archiveProject)
 	h("PATCH /projects/{id}", ruleOn(access.Project, access.Manage), s.updateProject)
 	h("GET /projects/{id}/memory", ruleOn(access.Project, access.Read), s.projectMemory)
+	h("GET /projects/{id}/chat", ruleOn(access.Project, access.Use), s.projectChat)
+	h("POST /projects/{id}/chat", ruleOn(access.Project, access.Use), s.askProjectChat)
+	h("DELETE /projects/{id}/chat", ruleOn(access.Project, access.Use), s.clearProjectChat)
+	h("GET /projects/{id}/chat/answer", ruleOn(access.Project, access.Use), s.followProjectChat)
+	h("DELETE /projects/{id}/chat/answer", ruleOn(access.Project, access.Use), s.stopProjectChat)
 	h("GET /projects/{id}/icon", ruleOn(access.Project, access.Read), s.projectIcon)
 	h("GET /projects/{id}/audience", ruleOn(access.Project, access.Read), s.projectAudience)
 	h("GET /audiences/{id}", ruleOpen, s.audience)
@@ -576,9 +581,16 @@ func (s *Server) askAside(w http.ResponseWriter, r *http.Request) {
 		missing(w, "side questions")
 		return
 	}
+	s.streamAnswer(w, r, func(emit func(core.AsideEvent)) error {
+		return a.Aside(r.Context(), r.PathValue("id"), in.Aside, in.Text, emit)
+	})
+}
+
+// streamAnswer sends what answer emits as one JSON object per line.
+func (s *Server) streamAnswer(w http.ResponseWriter, r *http.Request, answer func(emit func(core.AsideEvent)) error) {
 	out := newLogStream(w)
 	enc := json.NewEncoder(out)
-	err := a.Aside(r.Context(), r.PathValue("id"), in.Aside, in.Text, func(e core.AsideEvent) { _ = enc.Encode(e) })
+	err := answer(func(e core.AsideEvent) { _ = enc.Encode(e) })
 	switch {
 	case err == nil || r.Context().Err() != nil:
 	case !out.started:

@@ -466,6 +466,63 @@ var realCLIs = []struct {
 	account string
 }{{core.AgentClaude, "claude", "claude-a"}, {core.AgentCodex, "codex", "codex-a"}, {core.AgentGemini, "gemini", "gemini-a"}, {core.AgentAntigravity, "agy", "agy-a"}}
 
+// TestRealClaudeChat: the project chat with the real CLI, which has to work
+// in a directory it cannot write, resume, and not write there when told to.
+func TestRealClaudeChat(t *testing.T) {
+	claude, err := exec.LookPath("claude")
+	if err != nil {
+		t.Skip("claude is not on PATH")
+	}
+	mock := &mockAPI{}
+	upstream := httptest.NewServer(mock)
+	defer upstream.Close()
+	h := newHarness(t, config.Sandbox{ExtraROPaths: []string{filepath.Dir(os.Args[0])}})
+	h.cfg.Agents["claude"] = claude
+	h.shutdown(h.m)
+	h.open()
+	testAgentEnv = append(testAgentEnv, "ANTHROPIC_BASE_URL=http://mock.test")
+	h.routeHTTP(upstream.URL)
+	acc, _ := h.accounts.Get(ctx, "claude-a")
+	os.WriteFile(filepath.Join(acc.ConfigDir, ".credentials.json"), []byte(`{"claudeAiOauth":{"accessToken":"sk-ant-oat01-mock-token","refreshToken":"sk-ant-ort01-mock",`+
+		`"expiresAt":4102444800000,"scopes":["user:inference","user:profile"],"subscriptionType":"max","rateLimitTier":"default_claude_max_5x"}}`), 0o600)
+
+	evs, err := h.ask(ctx, "MOCK:text:{it is going well}")
+	if m := last(h.chat(ctx)); err != nil || m.Text != "it is going well" || m.Error != "" {
+		t.Fatalf("%v %+v\n%+v", err, m, evs)
+	}
+	ref := func() string {
+		rec, err := h.m.loadChat(ctx, chatKey("p1", "installation"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rec.Ref
+	}
+	first := ref()
+	if _, err := h.ask(ctx, "MOCK:bash:{echo broken > docs/STATUS.md}"); err != nil {
+		t.Fatal(err)
+	}
+	if m := last(h.chat(ctx)); !strings.Contains(m.Text, "The tool finished") || m.Error != "" {
+		t.Errorf("second answer %+v", m)
+	}
+	if ref() != first {
+		t.Errorf("the conversation was not continued: %s, then %s", first, ref())
+	}
+	if b, _ := os.ReadFile(filepath.Join(h.projects.dir("look-installation"), "docs", "STATUS.md")); string(b) != "the status\n" {
+		t.Errorf("the copy was changed: %q", b)
+	}
+	if _, err := h.ask(ctx, "MOCK:limit"); err != nil {
+		t.Fatal(err)
+	}
+	if m := last(h.chat(ctx)); !strings.Contains(m.Error, "usage limit") {
+		t.Errorf("at the limit: %+v", m)
+	}
+	for i, r := range mock.seen() {
+		if strings.Contains(r.Last, "MOCK:text") && !strings.Contains(r.Last, "<project_state>") {
+			t.Errorf("request %d carries no project state: %s", i, r.Last)
+		}
+	}
+}
+
 // TestRealProxyProbe shows, in the default network mode, whether each CLI
 // sends its traffic through the session's proxy, and to which hosts. Codex
 // and Gemini CLI get a made-up API key (no login exists here), agy runs

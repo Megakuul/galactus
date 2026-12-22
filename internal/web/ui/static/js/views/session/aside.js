@@ -6,7 +6,7 @@
 
 import { h, icon } from '../../core/dom.js';
 import * as api from '../../core/api.js';
-import { markdown, setMarkdown } from '../../ui/content.js';
+import { answerView, questionBubble } from '../../ui/answer.js';
 import { iconButton, autoGrow } from '../../ui/kit.js';
 
 export function createAside(sessionID, { onClose } = {}) {
@@ -65,36 +65,21 @@ export function createAside(sessionID, { onClose } = {}) {
     input.value = '';
     input.dispatchEvent(new Event('input'));
     intro.remove();
-    const step = h('div', { class: 'aside-step' }, h('span', { class: 'orbit is-live' }), h('span', null, asideID ? 'Thinking…' : 'Copying the conversation…'));
-    const box = markdown('', { cls: 'md is-streaming' });
-    const answer = h('div', { class: 'aside-a' }, box, step);
-    thread.append(h('div', { class: 'aside-q' }, text), answer);
+    const answer = answerView(asideID ? 'Thinking…' : 'Copying the conversation…', toEnd);
+    thread.append(questionBubble(text), answer.el);
     toEnd();
     busy(true);
     const ctl = new AbortController();
     abort = ctl;
-    let done = '';     // finished pieces of the answer
-    let live = '';     // the piece being written
-    let failed = '';
-    const paint = () => { setMarkdown(box, done + (done && live ? '\n\n' : '') + live); toEnd(); };
+    let failure = null;
     try {
       await api.sessions.aside(sessionID, text, asideID, (ev) => {
         if (ev.aside) asideID = ev.aside;
-        if (ev.delta) { live += ev.delta; step.lastChild.textContent = 'Writing…'; paint(); }
-        if (ev.text) { done += (done ? '\n\n' : '') + ev.text; live = ''; paint(); }
-        if (ev.step) step.lastChild.textContent = ev.step;
-        if (ev.error) failed = ev.error;
+        answer.event(ev);
       }, { signal: ctl.signal });
-    } catch (err) {
-      if (err && err.name === 'AbortError') failed = done || live ? '' : 'Stopped.';
-      else failed = (err && err.message) || 'The question could not be asked.';
-    }
+    } catch (err) { failure = err; }
     if (abort === ctl) abort = null;
-    box.classList.remove('is-streaming');
-    step.remove();
-    if (!done && live) { done = live; live = ''; paint(); }
-    if (failed) answer.append(h('div', { class: 'aside-err' }, icon('alert-circle'), h('span', null, failed)));
-    else if (!done) answer.append(h('div', { class: 'aside-err' }, icon('alert-circle'), h('span', null, 'No answer came back.')));
+    answer.finish(failure, 'The question could not be asked.');
     busy(false);
     toEnd();
     if (open) input.focus();

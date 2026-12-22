@@ -61,6 +61,9 @@ type Spec struct {
 	// WorkDir is the session's working tree: read-write, and the process's
 	// current directory.
 	WorkDir string
+	// ReadOnly mounts WorkDir read-only, for a process that only looks.
+	// Without effect when the sandbox is disabled.
+	ReadOnly bool
 	// ConfigDir is the account's CLI config/credential directory: read-write.
 	// Empty mounts nothing.
 	ConfigDir string

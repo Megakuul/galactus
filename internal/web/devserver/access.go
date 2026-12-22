@@ -310,6 +310,8 @@ func (s *server) guard(pattern string, r *http.Request) error {
 		return permitted("accounts.add")
 	case path == "/nodes/enrol-token":
 		return permitted("nodes.enrol")
+	case strings.HasPrefix(path, "/projects/{id}/chat"):
+		return atLeast(s.projectLevel(u, id), levelUse)
 	case strings.HasPrefix(path, "/projects/{id}"):
 		if !read {
 			want = levelManage

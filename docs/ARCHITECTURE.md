@@ -107,8 +107,10 @@ module), mode 0700.
 | `galactus.db` | SQLite: projects, sessions and their events, jobs, questions, ideas, nodes, accounts, pull requests; a key-value space with passkeys and login sessions, the node CA and enrolment tokens, deployment keys' metadata, targets, deployments, audit log and backup status, session queues, Discord channel maps |
 | `projects/<slug>/repo.git` | the project's bare repository, mirroring GitHub |
 | `projects/<slug>/sessions/<session>/` | a session's working tree (a standalone clone, D19) |
+| `projects/<slug>/look/<user>/` | the copy of the default branch a user's project chat reads (D47); replaced as a whole |
 | `accounts/<account>/` | one CLI config home per account: the subscription login and the account's own settings |
 | `sessions/<session>/` | per-session state outside the working tree: `ro/` (settings, hook, the `galactus` link; read-only inside), `home/`, `state/`, `uploads/` (files the user attached) |
+| `sessions/chat-<project>-<user>/` | the CLI's files of a project chat, removed whenever its conversation starts anew |
 | `sock/` | one unix socket per session for the `galactus` CLI |
 | `artifacts/<session>/` | files agents handed over (`index.json`, `files/`) |
 | `joblogs/` | stored output of jobs, capped per job |

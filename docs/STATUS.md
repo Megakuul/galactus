@@ -140,6 +140,13 @@ its own process is in the middle of a turn has not been tried. A branch
 left open when galactusd restarts or the browser dies is forgotten but its
 transcript stays in the account's directory.
 
+Project chat (D47): the console was driven in headless Chromium against the
+demo server; the server side runs with stand-ins for all CLIs, and with the
+real Claude Code against a mock API in the real sandbox. Not tried: an answer
+of a real model with a real subscription, so neither its quality nor its cost
+is known. Removing a user or archiving a project leaves the chat's record
+(`chat/` in the KV store) and files (`sessions/chat-*`, `projects/*/look/`).
+
 Users, roles and sharing (D40 to D43, R11): built and covered by tests at
 every enforcement point (API routes, lists, stream filter, account pool,
 scheduler, agent API, invitation and login with virtual passkeys, the
@@ -224,7 +231,9 @@ Known test caveats: `internal/winvm` `TestConfigDefaults` and the unix-socket
 tests fail when the checkout sits under a long path, as it does in a node's
 job workspace; run with `TMPDIR=/tmp`. `internal/agentapi`
 `TestArtifactCapsProp` fails on a case-insensitive file system (macOS).
-`internal/app` needs Linux. `internal/session` `TestBackgroundWork` failed once in a full run and passes alone (timing). One e2e run of the usage-limit scenario failed
+`internal/app` needs Linux. `internal/session` `TestBackgroundWork` failed once in a full run and passes alone (timing). `internal/access` `TestInvite`
+fails about one run in ten: its "wrong token" is sometimes the right one. `internal/node/runner`
+`TestNixDevelop` fails where Nix wants to update the lock file of its copied flake. One e2e run of the usage-limit scenario failed
 and passed on the next run without a change.
 
 `docs/security-review.md` is not published yet. Its critical and high

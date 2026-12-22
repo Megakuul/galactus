@@ -10,6 +10,7 @@ import { agentLabel, agentShort, plural, STATE_LABEL, stateTone, shortCommit, is
 import { markdown, fileDiff } from '../ui/content.js';
 import { projectMark } from '../ui/project-icon.js';
 import { avatar, timeEl, tabs, segmented, skeleton, empty, button, busy, confirm, toast, toastError, pageHead, pill, statePill, tag, errorBox, menu, iconButton, select, sheet, field, note, spinner } from '../ui/kit.js';
+import { openChat } from '../ui/chat.js';
 import { ideaBox } from './home.js';
 import { autoIdeasBar, autoLine, autoSig, holdButton } from './ideas-auto.js';
 import { settingsPanel, projectBadges, badgeSig, hasProjectSettings, pushes } from './project-settings.js';
@@ -298,7 +299,7 @@ export function mount(root, params, ctx) {
     const head = pageHead(project.name, {
       back: { href: '/projects', label: 'Projects' },
       sub: sub(),
-      actions: [button('New session', { kind: 'primary', icon: 'plus', onclick: () => ctx.newSession({ projectID: project.id }) }), moreBtn],
+      actions: [button('New session', { kind: 'primary', icon: 'plus', onclick: () => ctx.newSession({ projectID: project.id }) }), button('Ask', { icon: 'question', title: 'Ask how this project is doing', onclick: () => openChat(project.id) }), moreBtn],
     });
     head.classList.add('project-head');
     const count = (list) => (list.length ? list.length : null);
