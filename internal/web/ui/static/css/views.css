@@ -90,6 +90,9 @@ form > .note { margin-top: var(--s-4); }
 .pick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: var(--s-2); }
 .rule-field { display: flex; flex-direction: column; gap: var(--s-3); min-width: 0; }
 .rule-lead { margin-bottom: var(--s-3); max-width: 74ch; }
+.repo-now { margin-bottom: var(--s-4); }
+.repo-lead { margin-top: var(--s-4); }
+.repo-cases { margin: var(--s-2) 0 var(--s-4); padding-left: 1.2em; list-style: disc; display: grid; gap: var(--s-1); }
 .rule-later { margin-top: var(--s-2); }
 .audience-fold > summary .faint { font-family: var(--font-ui); }
 .audience-doc { padding: var(--s-3) var(--s-4); border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-2); font-size: var(--fs-sm); min-width: 0; }

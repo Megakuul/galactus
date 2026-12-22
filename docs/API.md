@@ -599,14 +599,15 @@ means the default. `AudienceProfile` is `{"id", "name", "description"}`;
 `UpdateProject` is any subset of `{"name", "default_agent", "account_id",
 "ai_traces", "audience", "auto_push"}`. A field that is absent is left alone.
 `"account_id": ""` removes the pin, `"audience": ""` means `"balanced"`,
-`"ai_traces": ""` means `"hidden"`, `"auto_push": ""` means `"on"`. The slug, the repository and the default
-branch cannot be changed.
+`"ai_traces": ""` means `"hidden"`, `"auto_push": ""` means `"on"`. The slug cannot be changed. The repository has a route of its
+own, and the default branch is the repository's.
 
 ## Routes
 
 | Method | Path | Body -> Response |
 |---|---|---|
 | PATCH | `/projects/{id}` | `UpdateProject` -> `Project` |
+| PUT | `/projects/{id}/repository` | `{"github_repo": "owner/name"}` -> `Project`. **Needs a fresh passkey confirmation** |
 | GET | `/projects/{id}/audience` | -> `{"profile": AudienceProfile, "instructions": "markdown"}` |
 | GET | `/audiences/{id}` | -> the same shape for any profile, for a preview before it is selected |
 | GET | `/meta` | additionally `"audiences": [AudienceProfile]` and `"ai_traces": ["hidden", "visible"]` |
@@ -619,6 +620,14 @@ branch cannot be changed.
   agent, or `name` is empty. Nothing is changed when any field is refused.
   404 for an unknown project. A `project` event is published on the live
   stream, as for every project change.
+- `PUT /projects/{id}/repository` links the project to another repository, or
+  one without a repository to its first. It needs `manage` on the project and
+  the permission `projects.create`. With the project's history in it, only
+  the link changes; an empty one gets the project's default branch first; one
+  with another history replaces the project's copy, and answers 409 while a
+  session still has a working tree. 400 when the repository cannot be read,
+  is the current one, or has no commit on its default branch. Nothing is
+  changed on an error. A `project` event is published.
 - `POST /projects` validates `ai_traces` and `audience` the same way.
 - `audiences` in `/meta` is in display order: the built-in profiles below
   first, then the owner's own. The list is read when asked for, so a profile

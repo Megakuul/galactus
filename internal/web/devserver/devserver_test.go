@@ -168,6 +168,8 @@ func TestRoutes(t *testing.T) {
 
 		{"GET", "/projects", nil, 200, true, []string{"id", "slug", "name", "github_repo", "default_agent", "ai_traces", "audience"}},
 		{"PATCH", "/projects/birdsong", obj{"audience": "developers"}, 200, false, []string{"id", "ai_traces", "audience"}},
+		{"PUT", "/projects/birdsong/repository", obj{"github_repo": "octocat/birdsong"}, 200, false, []string{"id", "github_repo"}},
+		{"PUT", "/projects/birdsong/repository", obj{"github_repo": "octocat/other"}, 409, false, nil},
 		{"GET", "/projects/birdsong/audience", nil, 200, false, []string{"profile", "instructions"}},
 		{"GET", "/audiences/agents", nil, 200, false, []string{"profile", "instructions"}},
 		{"GET", "/projects/orbit-notes", nil, 200, false, []string{"id", "name"}},
@@ -1813,6 +1815,7 @@ func TestReauth(t *testing.T) {
 		{"PUT", "/deploy/targets/nope", obj{}, 404},
 		{"DELETE", "/deploy/targets/tgt-edge", nil, 200},
 		{"PUT", "/settings/integrations/github", obj{"owner": "acme"}, 200},
+		{"PUT", "/projects/orbit-notes/repository", obj{"github_repo": "acme/orbit"}, 200},
 		{"DELETE", "/auth/passkeys/" + keys[1].ID, nil, 200},
 		{"POST", "/auth/register/begin", obj{"name": "Third"}, 200},
 	}

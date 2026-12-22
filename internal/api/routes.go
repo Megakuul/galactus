@@ -76,6 +76,9 @@ func (s *Server) routes() {
 	h("GET /projects/{id}", ruleOn(access.Project, access.Read), s.getProject)
 	h("DELETE /projects/{id}", ruleOn(access.Project, access.Manage), s.archiveProject)
 	h("PATCH /projects/{id}", ruleOn(access.Project, access.Manage), s.updateProject)
+	// Linking a repository reads it with the installation's GitHub access,
+	// so it takes the right to create projects as well.
+	h("PUT /projects/{id}/repository", ruleAll(ruleOn(access.Project, access.Manage), ruleCan(access.CreateProjects)), s.setRepository)
 	h("GET /projects/{id}/memory", ruleOn(access.Project, access.Read), s.projectMemory)
 	h("GET /projects/{id}/chat", ruleOn(access.Project, access.Use), s.projectChat)
 	h("POST /projects/{id}/chat", ruleOn(access.Project, access.Use), s.askProjectChat)
@@ -303,6 +306,31 @@ func (s *Server) updateProject(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, r, err)
 		return
 	}
+	writeJSON(w, http.StatusOK, s.withIcon(r.Context(), p))
+}
+
+// setRepository links the project to another GitHub repository.
+func (s *Server) setRepository(w http.ResponseWriter, r *http.Request) {
+	if s.deps.SetRepository == nil {
+		missing(w, "changing a project's repository")
+		return
+	}
+	if !s.requireFresh(w, r) {
+		return
+	}
+	var in struct {
+		GitHubRepo string `json:"github_repo"`
+	}
+	if !readJSON(w, r, &in, false) {
+		return
+	}
+	id := r.PathValue("id")
+	p, err := s.deps.SetRepository(r.Context(), id, in.GitHubRepo)
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	s.log.Info("api: project repository changed", "project", id, "repository", p.GitHubRepo, "by", currentUser(r).ID)
 	writeJSON(w, http.StatusOK, s.withIcon(r.Context(), p))
 }
 

@@ -312,6 +312,11 @@ func (s *server) guard(pattern string, r *http.Request) error {
 		return permitted("nodes.enrol")
 	case strings.HasPrefix(path, "/projects/{id}/chat"):
 		return atLeast(s.projectLevel(u, id), levelUse)
+	case path == "/projects/{id}/repository":
+		if err := atLeast(s.projectLevel(u, id), levelManage); err != nil {
+			return err
+		}
+		return permitted("projects.create")
 	case strings.HasPrefix(path, "/projects/{id}"):
 		if !read {
 			want = levelManage

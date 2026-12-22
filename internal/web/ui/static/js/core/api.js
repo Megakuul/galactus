@@ -228,6 +228,8 @@ export const projects = {
   icon: (id, version, o) => blob(`/projects/${e(id)}/icon` + qs({ v: version }), o),
   /** Any subset of {name, default_agent, account_id, ai_traces, audience, auto_push}; resolves to the project. */
   update: (id, fields) => patch(`/projects/${e(id)}`, fields),
+  /** Links the project to another GitHub repository ("owner/name"); needs a fresh passkey confirmation. */
+  setRepository: (id, repo) => put(`/projects/${e(id)}/repository`, { github_repo: repo }),
   /** The profile the project's sessions work with: {profile, instructions}. */
   audience: (id, o) => get(`/projects/${e(id)}/audience`, o),
   /** The user's chat about the project: {messages: [{role, text, time, error?, agent?, commit?}], busy}. */

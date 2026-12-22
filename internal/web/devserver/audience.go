@@ -269,6 +269,34 @@ func (s *server) audienceRoutes(api apiFunc) {
 		s.publish(core.TopicProject, p)
 		return p, nil
 	})
+	api("PUT /projects/{id}/repository", func(r *http.Request) (any, error) {
+		if err := s.fresh(r); err != nil {
+			return nil, err
+		}
+		var in struct {
+			GitHubRepo string `json:"github_repo"`
+		}
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		p := s.projects[r.PathValue("id")]
+		repo := strings.TrimSpace(in.GitHubRepo)
+		owner, name, _ := strings.Cut(repo, "/")
+		switch {
+		case p == nil:
+			return nil, notFound("project")
+		case owner == "" || name == "" || strings.Contains(name, "/"):
+			return nil, invalid("github_repo %q is not owner/name", repo)
+		case strings.EqualFold(repo, p.GitHubRepo):
+			return nil, invalid("the project is linked to %s already", repo)
+		case strings.HasPrefix(name, "other"):
+			// Stands for a repository with a history of its own.
+			return nil, conflict("%s has another history than this project, and 2 session(s) still have a working tree of the old one. Close them first; what they committed is then kept", repo)
+		}
+		p.GitHubRepo = repo
+		s.publish(core.TopicProject, p)
+		return withIcon(p), nil
+	})
 	api("GET /projects/{id}/audience", func(r *http.Request) (any, error) {
 		p := s.projects[r.PathValue("id")]
 		if p == nil {

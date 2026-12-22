@@ -71,6 +71,18 @@ func ruleOn(k access.Kind, want access.Level) rule {
 	}
 }
 
+// ruleAll guards a route with several rules, asked in order.
+func ruleAll(rules ...rule) rule {
+	return func(s *Server, r *http.Request, u access.User) error {
+		for _, may := range rules {
+			if err := may(s, r, u); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+}
+
 // projectLevel is the user's access to a project. Things without a project
 // (unsorted ideas) are the administrators'.
 func (s *Server) projectLevel(ctx context.Context, u access.User, projectID string) access.Level {

@@ -423,6 +423,12 @@ func fakeAdapters(rec *recorder, d *Deps) {
 		}
 		return p, rec.call("Projects.Update %s name=%v", id, in.Name != nil)
 	}
+	d.SetRepository = func(_ context.Context, id, repo string) (core.Project, error) {
+		if repo == "o/other" {
+			return core.Project{}, fmt.Errorf("%w: another history", core.ErrConflict)
+		}
+		return core.Project{ID: id, GitHubRepo: repo}, rec.call("Projects.SetRepository %s %s", id, repo)
+	}
 	d.Audiences = func(context.Context) ([]core.AudienceProfile, error) { return profiles, nil }
 	d.AudienceInstructions = func(_ context.Context, projectID string) (core.AudienceProfile, string, error) {
 		return profiles[1], "Tests are the specification.", rec.call("Projects.AudienceInstructions %s", projectID)

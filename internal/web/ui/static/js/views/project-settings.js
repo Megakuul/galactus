@@ -14,7 +14,8 @@ import * as data from '../core/data.js';
 import { agentLabel } from '../lib/format.js';
 import { settingsOf, changedFields, rebase, audienceOf, autoPushes, tracesOf, deliveryOf } from '../lib/project.js';
 import { markdown } from '../ui/content.js';
-import { tag, choiceCards, segmented, note, skeleton, errorBox, button, busy, toast, section, field, setting, toggle } from '../ui/kit.js';
+import { tag, choiceCards, segmented, note, skeleton, errorBox, button, busy, toast, section, field, setting, sheet, toggle } from '../ui/kit.js';
+import { githubMissingNote } from './integrations.js';
 import { accountPicker } from './session/handoff.js';
 
 const TRACES = {
@@ -215,6 +216,15 @@ export function settingsPanel(panel, id, s) {
   const push = known && known.auto_push && known.github_repo
     ? toggle(autoPushes(draft.auto_push), (on) => { draft.auto_push = on ? 'on' : 'off'; paintBar(); }, 'Push commits automatically') : null;
 
+  const repoHint = h('span');
+  const repoBtn = button('', { size: 'sm', onclick: () => openRepository(data.projects.get(id)) });
+  function paintRepo() {
+    const p = data.projects.get(id);
+    if (!p) return;
+    repoHint.textContent = p.github_repo ? `${p.github_repo}, default branch ${p.default_branch || 'main'}` : 'Not linked. The project is only on this server, without pull requests.';
+    repoBtn.textContent = p.github_repo ? 'Change…' : 'Link…';
+  }
+
   const err = h('div');
   const status = h('span', { class: 'small muted grow' });
   const discard = button('Discard', { kind: 'ghost', onclick: () => { draft = { ...base }; err.replaceChildren(); paintAll(); } });
@@ -262,8 +272,8 @@ export function settingsPanel(panel, id, s) {
       h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Account'), accountHost))),
     audience ? group('Who is this project for', 'The profile changes how agents write and maintain the code: testing depth, comments, structure, documentation and what done means.', audience) : null,
     delivery ? group('How finished work reaches the repository', 'What happens when a session ships its commits.', delivery) : null,
-    push ? group('GitHub', null, h('div', { class: 'card' }, setting('Push commits automatically',
-      'After each turn, what the agent committed goes to the session\'s own branch, never to the default branch. While the session\'s pull request is open, only the agent\'s own update of it moves the branch.', push))) : null,
+    group('GitHub', null, h('div', { class: 'card' }, setting('Repository', repoHint, repoBtn), push ? setting('Push commits automatically',
+      'After each turn, what the agent committed goes to the session\'s own branch, never to the default branch. While the session\'s pull request is open, only the agent\'s own update of it moves the branch.', push) : null)),
     traces ? group('AI traces', 'Whether the repository and GitHub may show that agents did the work.', traces) : null,
     // The error sits in the bar, which stays in view however long the form is.
     h('div', { class: 'project-save' }, err, h('div', { class: 'project-save-row' }, status, discard, save)));
@@ -272,6 +282,7 @@ export function settingsPanel(panel, id, s) {
   s.on(data.projects, () => {
     const p = data.projects.get(id);
     if (!p) return;
+    paintRepo();
     const next = settingsOf(p);
     if (!Object.keys(changedFields(base, next)).length) return;
     draft = rebase(draft, base, next);
@@ -281,5 +292,42 @@ export function settingsPanel(panel, id, s) {
   s.on(data.accounts, paintAccounts);
   s.on(data.stateOf('accounts'), paintAccounts);
   data.need('accounts').catch(() => {});
+  paintRepo();
   paintAll();
+}
+
+// ------------------------------------------------------------- repository
+
+/** Asks for the GitHub repository a project is linked to from now on. */
+function openRepository(p) {
+  if (!p) return null;
+  const linked = !!p.github_repo;
+  return sheet({ title: linked ? 'Change the repository' : 'Link a repository' }, (close) => {
+    const input = h('input', { class: 'input mono', type: 'text', required: true, placeholder: 'owner/name', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', autofocus: true });
+    const err = h('div');
+    const ok = h('button', { class: 'btn btn-primary', type: 'button', onclick: () => form.requestSubmit() }, linked ? 'Change repository' : 'Link repository');
+    const form = h('form', { novalidate: true },
+      githubMissingNote('a project cannot be linked to a repository', () => close()),
+      linked ? h('p', { class: 'repo-now' }, 'Now linked to ', h('code', null, p.github_repo), '.') : null,
+      field('GitHub repository', input),
+      h('p', { class: 'small muted repo-lead' }, 'What happens depends on what is in it:'),
+      h('ul', { class: 'small muted repo-cases' },
+        h('li', null, h('b', null, 'The same history'), ' (renamed, moved or forked): only the link changes. Sessions go on and push there.'),
+        h('li', null, h('b', null, 'Empty'), ': the default branch is pushed to it first.'),
+        h('li', null, h('b', null, 'Another history'), ': it replaces the project\'s code here. All sessions must be closed first; the old copy stays on the server.')),
+      note('GitHub is not changed otherwise: the old repository and its pull requests stay as they are.'),
+      err);
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      busy(ok, async () => {
+        const repo = input.value.trim().replace(/^(https?:\/\/|git@)github\.com[/:]/i, '').replace(/(\.git)?\/?$/, '');
+        if (!repo) { input.focus(); throw new Error('Enter the repository as owner/name.'); }
+        const next = await api.projects.setRepository(p.id, repo);
+        data.projects.upsert(next);
+        toast(`Linked to ${next.github_repo}.`, { tone: 'ok' });
+        close(true);
+      }, err);
+    });
+    return { body: form, foot: [button('Cancel', { kind: 'ghost', onclick: () => close() }), ok] };
+  });
 }

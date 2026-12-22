@@ -195,8 +195,8 @@ terminal attached cannot be handed off; close the terminal first.
 **Create a project:** **Projects > New project**:
 
 - **Name** only: a new local repository with a starter `flake.nix` and the
-  four memory files under `docs/`. It is not on GitHub, and cannot be linked
-  to a repository later; use the next option if you want pull requests.
+  four memory files under `docs/`. It is not on GitHub; you can link
+  it to a repository later in its settings.
 - **Name** and **create on GitHub**: the same, plus a private repository
   under `github.owner`.
 - **GitHub repository** `owner/name`: clones an existing repository. The
@@ -213,6 +213,20 @@ on). At the end of every turn Galactus checks whether files changed while
 none of the four did; if so the agent is asked once to update them before it
 stops. The check is the same script for every CLI; it was seen working with
 Claude Code against a mock only.
+
+**Change the repository:** **Projects > a project > Settings > GitHub >
+Change** (or **Link**, for a project that is not on GitHub yet). It asks for
+your passkey. What happens depends on what the new repository holds:
+
+- The project's own history (you renamed, moved or forked it): only the link
+  changes. Open sessions go on and push to the new repository.
+- Nothing: the default branch is pushed to it first, then as above.
+- Another history: it replaces the project's code in Galactus. Close all
+  sessions of the project first. The old copy stays on the server as
+  `repo.git.before-<time>` in the project's directory.
+
+Nothing else on GitHub changes: the old repository and its pull requests stay
+as they are.
 
 **Project page** (**Projects > a project**) has tabs:
 

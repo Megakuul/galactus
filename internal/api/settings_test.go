@@ -51,6 +51,16 @@ func TestProjectSettings(t *testing.T) {
 	}
 }
 
+func TestSetRepository(t *testing.T) {
+	e := newEnv(t).login()
+	if got := wantStatus(t, e.do("PUT", "/api/v1/projects/p1/repository", `{"github_repo":"o/new"}`), 200); !strings.Contains(got, `"github_repo":"o/new"`) {
+		t.Errorf("answer: %s", got)
+	}
+	wantStatus(t, e.do("PUT", "/api/v1/projects/p1/repository", `{"github_repo":"o/other"}`), 409)
+	e.srv.deps.SetRepository = nil
+	wantStatus(t, e.do("PUT", "/api/v1/projects/p1/repository", `{"github_repo":"o/new"}`), 501)
+}
+
 func TestProjectSettingsNotWired(t *testing.T) {
 	e := newEnv(t, func(s *envSetup) {
 		s.deps.UpdateProject, s.deps.Audiences, s.deps.AudienceInstructions, s.deps.Audience, s.deps.OpenPR, s.deps.Deliver, s.deps.Deliveries = nil, nil, nil, nil, nil, nil, nil

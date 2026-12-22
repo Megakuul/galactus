@@ -302,6 +302,7 @@ func (a *App) build() error {
 			return a.Projects.SyncCheckout(ctx, projectID, checkoutID)
 		},
 		UpdateProject:        a.Projects.Update,
+		SetRepository:        a.Projects.SetRepository,
 		Audiences:            a.Projects.Audiences,
 		AudienceInstructions: a.Projects.AudienceInstructions,
 		Audience:             a.Projects.AudienceByID,

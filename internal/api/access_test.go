@@ -77,6 +77,7 @@ func TestSharing(t *testing.T) {
 	wantStatus(t, e.do("PATCH", "/api/v1/users/"+admin.ID, `{"role":"guest"}`), 403)
 	wantStatus(t, e.do("DELETE", "/api/v1/users/"+admin.ID, ""), 403)
 	wantStatus(t, e.do("PUT", "/api/v1/shares/project/p1", `{"grants":{"*":"use"}}`), 404)
+	wantStatus(t, e.do("PUT", "/api/v1/projects/p1/repository", `{"github_repo":"o/new"}`), 404)
 	var ov overviewBody
 	if err := json.Unmarshal([]byte(wantStatus(t, e.do("GET", "/api/v1/overview", ""), 200)), &ov); err != nil {
 		t.Fatal(err)
@@ -101,6 +102,7 @@ func TestSharing(t *testing.T) {
 	wantStatus(t, e.do("POST", "/api/v1/sessions", `{"project_id":"p1"}`), 403)
 	wantStatus(t, e.do("POST", "/api/v1/questions/q1/answer", `{"answer":"x"}`), 403)
 	wantStatus(t, e.do("POST", "/api/v1/ideas", `{"project_id":"p1","text":"x"}`), 403)
+	wantStatus(t, e.do("PUT", "/api/v1/projects/p1/repository", `{"github_repo":"o/new"}`), 403)
 
 	// Use: work in it, on accounts that are also shared.
 	e.share(access.Project, "p1", map[string]access.Level{access.Everyone: access.Use})
