@@ -344,6 +344,17 @@ jobs, previews, artifacts and open questions.
   that message first. The work done so far is kept; the agent sees that it
   was interrupted.
 - **Interrupt** (`Esc`) stops the current turn.
+- **Pause** (the button in the header) stops the session so that it can
+  continue later exactly where it is. The turn is interrupted, the agent
+  writes down where it and each of its sub-agents are (its last message
+  before the pause; it has five minutes for it), then every process of the
+  session ends. A paused session uses no subscription, survives a restart of
+  Galactus and does nothing by itself: messages you send are kept. **Resume**
+  gives the agent its own note and what Galactus saw of the sub-agents, so it
+  starts them again with what was left, and then delivers the queue. Jobs
+  that were not started in the background are stopped by a pause; detached
+  ones keep running on their machine. At a usage limit the agent cannot write
+  a note; then what Galactus recorded has to do.
 - **Attach files**: they are stored next to the session, read-only for the
   agent, and the message refers to their path.
 - **Open terminal** (session menu) attaches the CLI's own interactive UI to
@@ -360,7 +371,8 @@ jobs, previews, artifacts and open questions.
   starts a new one on the same project.
 
 States: **running**, **idle** (waiting for you), **waiting** (blocked on a
-question), **limited** (section 2), **failed** (send a message to try
+question), **limited** (section 2), **paused** (until you resume it),
+**failed** (send a message to try
 again), **closed**. A turn that produces nothing for 30 minutes is reported
 as stalled. An idle agent process is stopped after 10 minutes and resumed
 with your next message; the conversation is kept, shells it left running in

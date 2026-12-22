@@ -99,6 +99,8 @@ func (s *Server) routes() {
 	h("DELETE /sessions/{id}/asides/{asideID}", ruleSession(access.Use), s.closeAside)
 	h("POST /sessions/{id}/files", ruleSession(access.Use), s.addSessionFile)
 	h("POST /sessions/{id}/interrupt", ruleSession(access.Use), s.interruptSession)
+	h("POST /sessions/{id}/pause", ruleSession(access.Use), s.pauseSession)
+	h("POST /sessions/{id}/resume", ruleSession(access.Use), s.resumeSession)
 	h("POST /sessions/{id}/close", ruleSession(access.Use), s.closeSession)
 	h("POST /sessions/{id}/handoff", ruleSession(access.Use), s.handoffSession)
 	h("POST /sessions/{id}/ship", ruleSession(access.Use), s.shipSession)
@@ -357,6 +359,10 @@ func knownAgent(a core.AgentKind) bool {
 type (
 	queueCanceller interface {
 		CancelQueued(ctx context.Context, sessionID, messageID string) error
+	}
+	pauser interface {
+		Pause(ctx context.Context, sessionID string) error
+		Resume(ctx context.Context, sessionID string) error
 	}
 	nowSender interface {
 		SendNow(ctx context.Context, sessionID, text string) error
@@ -719,6 +725,34 @@ func (s *Server) addSessionFile(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) interruptSession(w http.ResponseWriter, r *http.Request) {
 	if err := s.deps.Sessions.Interrupt(r.Context(), r.PathValue("id")); err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, empty)
+}
+
+// pauseSession answers when the pause is under way; the session's state
+// becomes "paused" once the agent has written down its status.
+func (s *Server) pauseSession(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.deps.Sessions.(pauser)
+	if !ok {
+		missing(w, "pausing a session")
+		return
+	}
+	if err := p.Pause(r.Context(), r.PathValue("id")); err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, empty)
+}
+
+func (s *Server) resumeSession(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.deps.Sessions.(pauser)
+	if !ok {
+		missing(w, "resuming a session")
+		return
+	}
+	if err := p.Resume(r.Context(), r.PathValue("id")); err != nil {
 		s.writeErr(w, r, err)
 		return
 	}

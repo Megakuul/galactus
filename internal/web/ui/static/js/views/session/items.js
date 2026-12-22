@@ -68,6 +68,7 @@ function stateItem(item) {
     failed: ['alert-circle', 'The session stopped with an error', 'danger'],
     waiting: ['question', 'Waiting for your answer', 'attention'],
     closed: ['archive', 'Session closed', 'muted'],
+    paused: ['pause', 'Session paused', 'muted'],
     idle: ['info', 'Idle', 'muted'],
   };
   const [ic, text, tone] = map[item.state] || ['info', item.state, 'muted'];

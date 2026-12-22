@@ -10,7 +10,8 @@
 // meta record.
 //
 // Beyond core.Sessions the Manager has methods the API exposes directly:
-// SendNow, CancelQueued, Queued, AddFile, SetAutoResume and AutoResume.
+// SendNow, CancelQueued, Queued, AddFile, SetAutoResume, AutoResume, Pause and
+// Resume.
 //
 // Read from the environment until config has fields for them:
 //
@@ -142,6 +143,9 @@ var (
 	hookTimeout = 2 * time.Minute
 	// handoffTimeout bounds the old agent's memory update during a handoff.
 	handoffTimeout = 15 * time.Minute
+	// pauseTimeout bounds the turn in which an agent writes down its status
+	// for a pause.
+	pauseTimeout = 5 * time.Minute
 	// assumedLimit is used when a CLI reports a usage limit without saying
 	// when it lifts.
 	assumedLimit = time.Hour
@@ -189,6 +193,7 @@ type Manager struct {
 	sb   *sandbox.Runner
 
 	idleTimeout, interruptGrace, exitGrace, hookTimeout, handoffTimeout, assumedLimit time.Duration
+	pauseTimeout                                                                      time.Duration
 	stallTimeout, deltaInterval, backgroundSettle                                     time.Duration
 	// egress: sessions get a network namespace of their own behind a proxy.
 	// egressMode says what the proxy lets through (GALACTUS_SANDBOX_EGRESS).
@@ -242,6 +247,7 @@ func New(cfg config.Config, deps Deps) (*Manager, error) {
 		cfg: cfg, deps: deps, log: log, sb: sb,
 		idleTimeout: idleTimeout, interruptGrace: interruptGrace, exitGrace: exitGrace,
 		hookTimeout: hookTimeout, handoffTimeout: handoffTimeout, assumedLimit: assumedLimit,
+		pauseTimeout: pauseTimeout,
 		stallTimeout: stallTimeout, deltaInterval: deltaInterval, backgroundSettle: backgroundSettle,
 		runs:       map[string]*run{},
 		moves:      map[string]moveSide{},
@@ -332,13 +338,21 @@ func (m *Manager) recover(ctx context.Context) ([]string, error) {
 			continue
 		}
 		if s.State == core.SessionRunning || s.State == core.SessionWaiting {
+			detail := crashDetail + " The turn was cut off; the conversation is kept."
 			s.State = core.SessionIdle
+			if meta, err := m.loadMeta(ctx, s.ID); err == nil && meta.Pause != nil {
+				// It died while the agent wrote its status for a pause.
+				s.State, detail = core.SessionPaused, pauseCutOff
+				meta.Pause.Settled, meta.Pause.NoStatus = true, "galactusd was restarted"
+				if err := m.saveMeta(ctx, s.ID, meta); err != nil {
+					return nil, err
+				}
+			}
 			s.UpdatedAt = time.Now()
 			if err := m.deps.Store.PutSession(ctx, s); err != nil {
 				return nil, err
 			}
-			m.record(ctx, s.ID, core.EventState, stateData{State: core.SessionIdle,
-				Detail: crashDetail + " The turn was cut off; the conversation is kept."})
+			m.record(ctx, s.ID, core.EventState, stateData{State: s.State, Detail: detail})
 			m.deps.Bus.Publish(core.TopicSessionState, s)
 		}
 		meta, err := m.loadMeta(ctx, s.ID)
@@ -873,6 +887,9 @@ type sessionMeta struct {
 	// CheckoutKept is why the working tree survived the session's Close;
 	// empty when it was released or is used by a successor.
 	CheckoutKept string `json:"checkout_kept,omitempty"`
+	// Pause is set from the moment the user pauses the session until they
+	// resume it (pause.go).
+	Pause *pauseRecord `json:"pause,omitempty"`
 }
 
 func (meta sessionMeta) autoResume() bool { return meta.AutoResume == nil || *meta.AutoResume }

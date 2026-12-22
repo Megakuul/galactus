@@ -188,6 +188,8 @@ export function createModel(id) {
     await api.sessions.unqueue(id, q.id).catch(() => {});
   };
   m.interrupt = () => api.sessions.interrupt(id);
+  m.pause = () => api.sessions.pause(id);
+  m.resume = () => api.sessions.resume(id);
   m.refreshAround = refreshAround;
 
   m.dispose = () => { refreshAround.cancel(); s.dispose(); };

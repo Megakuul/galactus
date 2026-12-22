@@ -61,7 +61,7 @@ func (r *run) checkQuestions() {
 		return
 	}
 	r.mu.Lock()
-	working := r.turn != nil
+	working := r.turn != nil && r.meta.Pause == nil
 	projectID := r.s.ProjectID
 	r.mu.Unlock()
 	if !working {
@@ -82,7 +82,7 @@ func (r *run) checkQuestions() {
 	r.stateMu.Lock()
 	defer r.stateMu.Unlock()
 	r.mu.Lock()
-	working = r.turn != nil
+	working = r.turn != nil && r.meta.Pause == nil
 	changed := r.waiting != open
 	if working {
 		r.waiting = open

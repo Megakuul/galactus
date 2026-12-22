@@ -111,12 +111,15 @@ func (m *Manager) Handoff(ctx context.Context, sessionID string, to core.Handoff
 		err = fmt.Errorf("session %s is already being handed off: %w", sessionID, core.ErrConflict)
 	case old.attached:
 		err = fmt.Errorf("session %s has a terminal attached; detach it first: %w", sessionID, core.ErrConflict)
+	case old.meta.Pause != nil && !old.meta.Pause.Settled:
+		err = fmt.Errorf("session %s is still writing down its status; hand it off when it is paused: %w", sessionID, core.ErrConflict)
 	default:
 		old.moving = true
 	}
 	stopped := old.turn != nil || len(old.tasks) > 0 || old.selfTurn
 	// A turn that a limit or a failure cut off is unfinished work too.
-	unfinished := stopped || old.s.State == core.SessionFailed || (old.s.State == core.SessionLimited && old.meta.LimitedMidTurn)
+	unfinished := stopped || old.s.State == core.SessionFailed || (old.s.State == core.SessionLimited && old.meta.LimitedMidTurn) ||
+		(old.meta.Pause != nil && old.meta.Pause.Working)
 	old.mu.Unlock()
 	if err != nil {
 		return core.Session{}, err
@@ -327,6 +330,17 @@ func (r *run) takeOver(start message, queue []message) error {
 // new agent about how reliable the memory files and the handover are; empty
 // when all went well.
 func (m *Manager) handoffMemory(old *run, targetName string) string {
+	old.mu.Lock()
+	rec := old.meta.Pause
+	old.mu.Unlock()
+	if rec != nil {
+		// A paused session runs nothing, but it wrote down where it was.
+		note := "The previous session was paused and could not bring the memory files up to date before the handoff; they may be behind the code."
+		if rec.Status != "" {
+			note += " This is the status its agent wrote down for the pause:\n\n" + rec.Status
+		}
+		return note
+	}
 	prev := old.session()
 	now := time.Now()
 	limited := prev.State == core.SessionLimited && (prev.LimitedUntil.IsZero() || prev.LimitedUntil.After(now))

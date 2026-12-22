@@ -14,7 +14,7 @@ import { mountDraft } from './session/new.js';
 // The place of a session that is being set up: /sessions/new.
 const DRAFT = 'new';
 
-const ORDER = { waiting: 0, failed: 1, limited: 2, running: 3, idle: 4, closed: 5 };
+const ORDER = { waiting: 0, failed: 1, limited: 2, running: 3, idle: 4, paused: 5, closed: 6 };
 
 function rowFor(s) {
   return h('a', { class: 'row sess-row', href: `/sessions/${s.id}` },

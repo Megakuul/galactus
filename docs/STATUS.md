@@ -134,7 +134,9 @@ jobs survive the loss of their machine by running again (D36); the Go
 build of the flake is split into per-package derivations (`nix/go.nix`).
 The console changes of this round were loaded in headless Chromium against
 the demo server (no script errors, screenshots looked at), not used by hand.
-Side questions (D39): the exact Claude Code invocation was run for real
+Pausing a session (D56) is covered by tests with stand-ins for all four CLIs;
+what a real agent writes as its status, and how well it starts its sub-agents
+again from it, has not been seen yet. Side questions (D39): the exact Claude Code invocation was run for real
 against a small conversation that was idle; branching a conversation while
 its own process is in the middle of a turn has not been tried. A branch
 left open when galactusd restarts or the browser dies is forgotten but its
@@ -270,8 +272,6 @@ Not started:
   `claude -p "OK?" --model haiku --max-turns 1 --output-format json
   --no-session-persistence --system-prompt "Reply with the single word OK."
   --tools ""`. Whether such a turn starts a window was not observed.
-- The pull request: `galactus pr` is refused by GitHub with 403 (the
-  token lacks write access to contents and pull requests).
 
 Known test caveats: the unix-socket tests fail with a long temporary
 directory, as a node's jobs have; `just` sets `TMPDIR=/tmp`, set it yourself

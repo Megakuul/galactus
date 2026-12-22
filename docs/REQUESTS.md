@@ -55,9 +55,10 @@ security review) are in the backlog of `docs/STATUS.md`.
    **Audit:** done by `setup` on all three systems (`cmd/galactus-node/awake.go`,
    `setup_*.go`, D50), off with `--keep-power-settings`. Not tried: closing a
    real lid. The scheduled task of `install.ps1` does not do it.
-11. [ ] also create a pause mechanism to pause a session. This should shutdown all subagents and make them write their exact status down so that I can stop the session but then pick of exactly where I left of does that make sense?
-   **Audit:** Only interrupting a turn exists. Nothing asks for a written status,
-   stops sub-agents or keeps a session paused.
+11. [x] also create a pause mechanism to pause a session. This should shutdown all subagents and make them write their exact status down so that I can stop the session but then pick of exactly where I left of does that make sense?
+   **Done** (D56, `internal/session/pause.go`): the pause button in the session
+   header. Tested with stand-ins for all four CLIs; not yet tried with a real
+   subscription.
 
 Also asked for the same day:
 

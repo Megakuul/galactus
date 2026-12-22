@@ -173,6 +173,20 @@ func (s *server) sessionRoutes(api apiFunc, raw rawFunc) {
 		s.interrupt(ss.ID)
 		return empty{}, nil
 	})
+	api("POST /sessions/{id}/pause", func(r *http.Request) (any, error) {
+		ss, err := s.session(r)
+		if err != nil {
+			return nil, err
+		}
+		return empty{}, s.pauseSession(ss)
+	})
+	api("POST /sessions/{id}/resume", func(r *http.Request) (any, error) {
+		ss, err := s.session(r)
+		if err != nil {
+			return nil, err
+		}
+		return empty{}, s.resumeSession(ss)
+	})
 	api("POST /sessions/{id}/close", func(r *http.Request) (any, error) {
 		ss, err := s.session(r)
 		if err != nil {

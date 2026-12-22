@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -39,6 +40,9 @@ type message struct {
 	// handoff marks the last turn of a session that is being handed off. It
 	// is never stored: after a restart there is no handoff to finish.
 	handoff bool
+	// Pause marks the turn in which the agent writes down its status, the
+	// only one that runs while the session is being paused.
+	Pause bool `json:"pause,omitempty"`
 	// done receives how the turn ended; only for callers in this process.
 	done chan agent.TurnEnd
 }
@@ -261,7 +265,12 @@ func (r *run) activate(ctx context.Context) error {
 	r.queue = m.loadQueue(ctx, r.id)
 	// A limit or failure that stopped the session before a restart of
 	// galactusd still holds its queue.
-	r.hold = s.State == core.SessionLimited || (len(r.queue) > 0 && s.State == core.SessionFailed)
+	if p := r.meta.Pause; p != nil {
+		r.hold = p.Limited || p.Failed
+		// A status turn that did not get to run before a restart.
+		r.queue = slices.DeleteFunc(r.queue, func(q message) bool { return q.Pause })
+	}
+	r.hold = r.hold || s.State == core.SessionLimited || (len(r.queue) > 0 && s.State == core.SessionFailed)
 	r.wake = make(chan struct{}, 1)
 	r.stopped = make(chan struct{})
 	r.loopDone = make(chan struct{})
@@ -558,6 +567,7 @@ func (r *run) runTurn(t *turn, msg message) {
 		r.queue = append([]message{*follow}, r.queue...)
 		r.saveQueueLocked()
 	}
+	pausing := r.meta.Pause != nil
 	more := len(r.queue) > 0 && !r.hold
 	attaching := r.attached
 	background := len(r.tasks) > 0 || r.selfTurn
@@ -577,6 +587,11 @@ func (r *run) runTurn(t *turn, msg message) {
 	switch {
 	case stopping:
 		// shutdown records the state with its own explanation.
+	case pausing:
+		// The pause records the state when everything has ended.
+		if end.Limit != nil {
+			r.pausedLimit(end)
+		}
 	case end.Limit != nil:
 		r.limited(end)
 	case end.Failed:
@@ -1084,8 +1099,12 @@ func (r *run) selfTurnEnded(h *headless, end agent.TurnEnd) {
 			if still {
 				r.hold = true
 			}
+			pausing := r.meta.Pause != nil
 			r.mu.Unlock()
-			if still {
+			switch {
+			case still && pausing:
+				r.pausedLimit(end)
+			case still:
 				r.limited(end)
 			}
 		}()
@@ -1102,7 +1121,7 @@ func (r *run) background() {
 	defer r.stateMu.Unlock()
 	r.mu.Lock()
 	busy := len(r.tasks) > 0 || r.selfTurn
-	quiet := r.turn != nil || r.closed || r.attached || r.hold
+	quiet := r.turn != nil || r.closed || r.attached || r.hold || r.meta.Pause != nil
 	state := r.s.State
 	if r.settle != nil {
 		r.settle.Stop()
@@ -1121,7 +1140,7 @@ func (r *run) settleIdle() {
 	r.stateMu.Lock()
 	defer r.stateMu.Unlock()
 	r.mu.Lock()
-	done := len(r.tasks) == 0 && !r.selfTurn && r.turn == nil && len(r.queue) == 0 && !r.closed && r.s.State == core.SessionRunning
+	done := r.meta.Pause == nil && len(r.tasks) == 0 && !r.selfTurn && r.turn == nil && len(r.queue) == 0 && !r.closed && r.s.State == core.SessionRunning
 	if done {
 		r.turnOverLocked()
 	}
@@ -1193,7 +1212,17 @@ func (r *run) shutdown(detail string) {
 	if r.egress != nil {
 		r.egress.close()
 	}
-	if detail != "" && working {
+	r.mu.Lock()
+	pausing := r.meta.Pause != nil && !r.meta.Pause.Settled
+	if pausing && detail != "" {
+		r.meta.Pause.NoStatus = "galactusd was restarted"
+	}
+	r.mu.Unlock()
+	if pausing && detail != "" {
+		r.stateMu.Lock()
+		r.settlePauseLocked(pauseCutOff)
+		r.stateMu.Unlock()
+	} else if detail != "" && working {
 		r.setState(core.SessionIdle, detail)
 	}
 	r.m.forget(r)

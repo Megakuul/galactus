@@ -72,6 +72,7 @@ export function buildOverview(d, opts) {
     else if (s.state === 'closed') kind = 'closed';
     else if (s.state === 'failed') kind = 'failed';
     else if (s.state === 'limited') kind = 'limited';
+    else if (s.state === 'paused') kind = 'paused';
     else if (s.state === 'waiting') kind = 'waiting';
     add(s.project_id, { kind, time: updated, session: s, started });
   }
@@ -118,6 +119,7 @@ export function digestSummary(g) {
   if (n('waiting')) parts.push(`${n('waiting')} waiting for you`);
   if (n('failed')) parts.push(`${n('failed')} failed`);
   if (n('limited')) parts.push(`${n('limited')} hit a limit`);
+  if (n('paused')) parts.push(`${n('paused')} paused`);
   if (n('pr')) parts.push(`${n('pr')} pull request${n('pr') === 1 ? '' : 's'}`);
   if (n('deploy')) parts.push(`${n('deploy')} deployment${n('deploy') === 1 ? '' : 's'}`);
   if (n('idea')) parts.push(`${n('idea')} new idea${n('idea') === 1 ? '' : 's'}`);

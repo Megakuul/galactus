@@ -110,6 +110,7 @@ export class Timeline {
     this.usage = { input: 0, output: 0, cached: 0, cost: 0, durationMs: 0, turns: 0, rate: null };
     this.stream = { text: '', thinking: '', tool: null }; // tool: {id, name, size} of the call being written
     this.files = new Map(); // path -> {path, added: bool, calls: [tool item]}
+    this.pausing = false;  // the agent is writing down its status for a pause
     this.queue = new Map(); // message id -> {id, text, time}: sent, waiting for the turn to end
     this.rev = 0;          // bumped on every change
     this.changed = new Set(); // keys of items changed since takeChanged()
@@ -281,18 +282,20 @@ export class Timeline {
         // bookkeeping is shown as chips at the message box, an attached file
         // with the message that names it; everything else that has something
         // to say becomes a line. Plain running/idle is visible from the turn.
+        if (d.pausing) this.pausing = true;
+        else if (d.state !== 'running') this.pausing = false;
         if (d.queued && d.queued.id) {
           this.queue.set(str(d.queued.id), { id: str(d.queued.id), text: str(d.queued.text), time: d.queued.time || ev.time });
         } else if (d.cancelled) {
           this.queue.delete(str(d.cancelled));
         } else if (d.file) {
           // nothing to show
-        } else if (['limited', 'failed', 'closed'].includes(d.state) || d.detail) {
-          const major = ['limited', 'failed', 'closed', 'waiting'].includes(d.state) && !('attached' in d) && !('stalled' in d) && !('auto_resume' in d);
+        } else if (['limited', 'failed', 'closed', 'paused'].includes(d.state) || d.detail) {
+          const major = d.paused === true || ['limited', 'failed', 'closed', 'waiting'].includes(d.state) && !('attached' in d) && !('stalled' in d) && !('auto_resume' in d);
           this.#push({ ...base, type: 'state', state: str(d.state), detail: str(d.detail), until: d.until || null, note: !major });
         }
         if (d.state === 'closed') this.queue.clear();
-        if (d.state === 'idle' || d.state === 'failed' || d.state === 'closed' || d.state === 'limited') {
+        if (d.state === 'idle' || d.state === 'failed' || d.state === 'closed' || d.state === 'limited' || d.state === 'paused') {
           this.stream.text = '';
           this.stream.thinking = '';
           this.stream.tool = null;
@@ -429,9 +432,11 @@ export function preparing(name) {
 export function activity(tl, state) {
   if (state === 'waiting') return { text: 'Waiting for your answer', tone: 'attention' };
   if (state === 'limited') return { text: 'Usage limit reached', tone: 'warning' };
+  if (state === 'paused') return { text: 'Paused', tone: 'muted' };
   if (state === 'failed') return { text: 'Stopped with an error', tone: 'danger' };
   if (state === 'closed') return { text: 'Closed', tone: 'muted' };
   if (state !== 'running') return { text: 'Waiting for your next message', tone: 'muted' };
+  if (tl.pausing) return { text: 'Pausing: writing down where it is', tone: 'live' };
   if (tl.stream.text) return { text: 'Writing a reply', tone: 'live' };
   const running = tl.running();
   const t = running[running.length - 1];

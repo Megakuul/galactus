@@ -71,17 +71,21 @@ func (r *run) enqueue(msg message, front bool) (string, error) {
 	} else {
 		r.queue = append(r.queue, msg)
 	}
-	if !msg.Auto {
+	paused := r.meta.Pause != nil
+	if !msg.Auto && !paused {
 		r.hold = false // the user acted; try again after a limit or failure
 	}
 	r.saveQueueLocked()
 	n := len(r.queue)
-	busy := r.turn != nil || r.attached || r.moving || n > 1
+	busy := r.turn != nil || r.attached || r.moving || paused || n > 1
 	r.mu.Unlock()
 	if busy && !msg.Auto {
 		detail := "message queued; it is delivered when the current turn ends"
 		if n > 1 && !front {
 			detail = fmt.Sprintf("message queued behind %d others; it is delivered when the current turn ends", n-1)
+		}
+		if paused {
+			detail = "message queued; it is delivered when the session is resumed"
 		}
 		r.note(detail, map[string]any{"queued": QueuedMessage{ID: msg.ID, Text: msg.Text, Time: msg.Time}})
 	}
@@ -91,7 +95,7 @@ func (r *run) enqueue(msg message, front bool) (string, error) {
 	// reads the state must not see "idle".
 	r.stateMu.Lock()
 	r.mu.Lock()
-	pending := (len(r.queue) > 0 || r.turn != nil) && !r.attached && !r.hold && !r.closed && !r.waiting
+	pending := (len(r.queue) > 0 || r.turn != nil) && !r.attached && !r.hold && !r.closed && !r.waiting && (!paused || msg.Pause)
 	r.mu.Unlock()
 	if pending {
 		r.setState(core.SessionRunning, "")
@@ -114,9 +118,11 @@ func (r *run) next() (message, *turn, bool) {
 		if i = slices.IndexFunc(r.queue, func(q message) bool { return q.handoff }); i < 0 {
 			return message{}, nil, false
 		}
+	} else if r.meta.Pause != nil && !r.queue[0].Pause {
+		return message{}, nil, false
 	}
 	msg := r.queue[i]
-	if !msg.handoff {
+	if !msg.handoff && !msg.Pause {
 		// Before the message leaves the stored queue, so that a crash in
 		// between does not lose it.
 		r.meta.Turn = firstNonEmpty(msg.Continues, msg.Text)
@@ -208,7 +214,9 @@ func (m *Manager) SendNow(ctx context.Context, sessionID, text string) error {
 		return err
 	}
 	r.mu.Lock()
-	t, busy := r.turn, r.attached || r.moving
+	// While the session is being paused the turn is the one that writes the
+	// status; the message waits like any other.
+	t, busy := r.turn, r.attached || r.moving || r.meta.Pause != nil
 	r.mu.Unlock()
 	if t != nil && !busy {
 		// Not waited for: the caller wants the message on its way, and the

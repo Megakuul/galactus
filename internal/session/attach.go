@@ -79,6 +79,10 @@ func (m *Manager) Attach(ctx context.Context, sessionID string, cols, rows int) 
 		}
 		return nil, fmt.Errorf("session %s already has a terminal attached: %w", sessionID, core.ErrConflict)
 	}
+	if r.meta.Pause != nil {
+		r.mu.Unlock()
+		return nil, fmt.Errorf("session %s is paused; resume it first: %w", sessionID, core.ErrConflict)
+	}
 	// From here the loop starts no new turn.
 	r.attached = true
 	r.mu.Unlock()

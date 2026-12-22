@@ -165,6 +165,8 @@ func (b *Bot) onState(ctx context.Context, sid string, st core.SessionState, det
 		}
 	case core.SessionLimited:
 		line = b.userMention() + " ⏳ **Usage limit reached**" + b.limitLifts(ctx, sid, detail, until)
+	case core.SessionPaused:
+		line, mention = "-# ⏸️ Session paused.", false
 	case core.SessionClosed:
 		line, mention = "-# Session closed.", false
 	case core.SessionWaiting:

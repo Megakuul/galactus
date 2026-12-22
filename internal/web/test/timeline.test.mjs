@@ -202,6 +202,26 @@ test('state notes, stale tools, plan from TodoWrite', () => {
   assert.equal(tl.items.length, 3, 'plain running/idle makes no line');
 });
 
+test('a pause is announced, recorded as a milestone, and over when resumed', () => {
+  const tl = build([
+    ev(1, 'tool_use', { id: 't1', name: 'Bash', input: { command: 'sleep 100' } }),
+    ev(2, 'state', { state: 'running', detail: 'pausing: the agent is stopped', pausing: true }),
+  ]);
+  assert.equal(tl.pausing, true);
+  assert.match(activity(tl, 'running').text, /^Pausing/);
+  tl.add(ev(3, 'state', { state: 'running', detail: '' }));
+  assert.equal(tl.pausing, true, 'the status turn is part of the pause');
+  tl.add(ev(4, 'state', { state: 'paused', detail: 'paused.', paused: true, status: 'here' }));
+  assert.equal(tl.pausing, false);
+  assert.equal(tl.items.at(-1).note, false);
+  assert.equal(flat(tl)[0].stale, true);
+  assert.equal(activity(tl, 'paused').text, 'Paused');
+  tl.add(ev(5, 'state', { state: 'paused', detail: 'message queued', queued: { id: 'q1', text: 'later' } }));
+  assert.equal(tl.queue.size, 1);
+  tl.add(ev(6, 'state', { state: 'running', detail: 'resumed', paused: false }));
+  assert.equal(tl.items.at(-1).note, true);
+});
+
 test('prepend rebuilds and resolves results whose call was on an earlier page', () => {
   const all = [
     ev(1, 'user', { text: 'first' }),

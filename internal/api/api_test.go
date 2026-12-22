@@ -51,6 +51,8 @@ var routes = []route{
 	{"POST", "/sessions/s1/messages", `{"text":"stop that","now":true}`, "Sessions.SendNow s1 stop that", `{}`, true},
 	{"DELETE", "/sessions/s1/queue/m1", "", "Sessions.CancelQueued s1 m1", `{}`, true},
 	{"POST", "/sessions/s1/interrupt", "", "Sessions.Interrupt s1", `{}`, true},
+	{"POST", "/sessions/s1/pause", "", "Sessions.Pause s1", `{}`, true},
+	{"POST", "/sessions/s1/resume", "", "Sessions.Resume s1", `{}`, true},
 	{"POST", "/sessions/s1/close", "", "Sessions.Close s1", `{}`, true},
 	{"POST", "/sessions/s1/handoff", `{"account_id":"a2"}`, "Sessions.Handoff s1 a2", `"id":"s-handoff"`, true},
 	{"POST", "/sessions/s1/handoff", `{"account_id":"a2","model":"m1","effort":"high"}`, "Sessions.Handoff s1 a2 m1 high", `"id":"s-handoff"`, true},

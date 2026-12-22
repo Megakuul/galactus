@@ -116,6 +116,7 @@ export const STATE_LABEL = {
   running: 'Working',
   waiting: 'Needs you',
   limited: 'Limited',
+  paused: 'Paused',
   failed: 'Failed',
   closed: 'Closed',
   queued: 'Queued',

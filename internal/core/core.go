@@ -343,6 +343,7 @@ const (
 	SessionRunning SessionState = "running" // the agent is working
 	SessionWaiting SessionState = "waiting" // blocked on an inbox question
 	SessionLimited SessionState = "limited" // the account hit its usage limit
+	SessionPaused  SessionState = "paused"  // stopped by the user until they resume it
 	SessionFailed  SessionState = "failed"
 	SessionClosed  SessionState = "closed"
 )

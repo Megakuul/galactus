@@ -122,6 +122,7 @@ type server struct {
 	seq        map[string]int64
 	queue      map[string][]queued
 	runners    map[string]*runner
+	pausedWork map[string]bool     // paused sessions whose turn was cut off
 	turnJobs   map[string][]string // jobs started by the running turn, canceled on interrupt
 	questions  map[string]*core.Question
 	askTool    map[string]string // question ID -> tool_use ID of the blocked `galactus ask`
@@ -183,6 +184,7 @@ func newServer(opt options) *server {
 		queue:       map[string][]queued{},
 		runners:     map[string]*runner{},
 		turnJobs:    map[string][]string{},
+		pausedWork:  map[string]bool{},
 		questions:   map[string]*core.Question{},
 		askTool:     map[string]string{},
 		ideas:       map[string]*core.Idea{},
@@ -427,17 +429,56 @@ func (s *server) interrupt(sid string) {
 	s.setState(sid, core.SessionIdle, "turn interrupted")
 }
 
+// pauseSession stops a session at once with a made-up status note; the real one
+// takes the agent a turn to write: locked.
+func (s *server) pauseSession(ss *core.Session) error {
+	switch ss.State {
+	case core.SessionClosed:
+		return conflict("the session is closed")
+	case core.SessionPaused:
+		return nil
+	case core.SessionRunning, core.SessionWaiting:
+		s.stopRunner(ss.ID)
+		s.appendEvent(ss.ID, core.EventUser, obj{"synthetic": true, "text": "[Request interrupted by user]"})
+		s.note(ss.ID, "pausing: the agent is stopped and writes down where it is, then its processes and sub-agents end", obj{"pausing": true})
+		s.appendEvent(ss.ID, core.EventAssistant, obj{"text": "**Status at the pause**\n\n1. The change is written, its tests are not run yet.\n2. Next: run the tests, then commit."})
+		s.pausedWork[ss.ID] = true
+	}
+	ss.State = core.SessionPaused
+	s.note(ss.ID, "Every process of the session has ended; resume it to continue. Messages sent until then are kept.", obj{"paused": true})
+	s.publish(core.TopicSessionState, ss)
+	return nil
+}
+
+// resumeSession continues a paused session: locked.
+func (s *server) resumeSession(ss *core.Session) error {
+	if ss.State != core.SessionPaused {
+		return conflict("the session is not paused")
+	}
+	if !s.pausedWork[ss.ID] {
+		s.turnEnded(ss.ID)
+		return nil
+	}
+	delete(s.pausedWork, ss.ID)
+	const prompt = "The user has resumed this session. Continue exactly where you stopped."
+	s.setState(ss.ID, core.SessionRunning, "resumed")
+	s.appendEvent(ss.ID, core.EventUser, obj{"text": prompt, "auto": true})
+	s.startTurn(ss.ID, s.replyScript(ss.Agent, prompt))
+	return nil
+}
+
 // userMessage is a message from the user. While a turn runs it is queued,
 // or with now it interrupts the turn and goes first; otherwise it is
 // answered at once: locked.
 func (s *server) userMessage(sid, text string, now bool) error {
 	ss := s.sess[sid]
 	msg := queued{ID: core.NewID(), Text: text, Time: time.Now().UTC()}
-	busy := ss.State == core.SessionRunning || ss.State == core.SessionWaiting
+	paused := ss.State == core.SessionPaused
+	busy := ss.State == core.SessionRunning || ss.State == core.SessionWaiting || paused
 	switch {
 	case ss.State == core.SessionClosed:
 		return fmt.Errorf("session %s is closed: %w", sid, core.ErrConflict)
-	case busy && now:
+	case busy && now && !paused:
 		s.queue[sid] = append([]queued{msg}, s.queue[sid]...)
 		s.interrupt(sid)
 		return nil
@@ -451,6 +492,9 @@ func (s *server) userMessage(sid, text string, now bool) error {
 		detail := "message queued; it is delivered when the current turn ends"
 		if n > 1 {
 			detail = fmt.Sprintf("message queued behind %d others; it is delivered when the current turn ends", n-1)
+		}
+		if paused {
+			detail = "message queued; it is delivered when the session is resumed"
 		}
 		s.note(sid, detail, obj{"queued": msg})
 		s.publish(core.TopicSessionState, ss)

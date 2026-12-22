@@ -73,11 +73,12 @@ export function createComposer(model, opts) {
     sendBtn.disabled = !ready() || sending;
     const state = model.session.value ? model.session.value.state : 'idle';
     const running = state === 'running';
-    stopBtn.hidden = !running;
-    sendBtn.title = running ? 'Queue for the end of this turn (Ctrl+Enter)' : 'Send (Ctrl+Enter)';
-    sendBtn.classList.toggle('is-queue', running);
-    hint.textContent = running && input.value.trim() ? 'Queued until this turn ends' : '';
-    nowBtn.hidden = !running || !ready() || sending;
+    const paused = state === 'paused' || model.tl.pausing;
+    stopBtn.hidden = !running || paused;
+    sendBtn.title = paused ? 'Queue until the session is resumed (Ctrl+Enter)' : running ? 'Queue for the end of this turn (Ctrl+Enter)' : 'Send (Ctrl+Enter)';
+    sendBtn.classList.toggle('is-queue', running || paused);
+    hint.textContent = paused && input.value.trim() ? 'Queued until you resume' : running && input.value.trim() ? 'Queued until this turn ends' : '';
+    nowBtn.hidden = !running || paused || !ready() || sending;
   };
 
   // ------------------------------------------------------------- sending
@@ -90,7 +91,7 @@ export function createComposer(model, opts) {
     if (paths.length) text = `${text}${text ? '\n\n' : ''}Attached files: ${paths.join(', ')}`;
     sending = true;
     // During a turn a plain send only joins the queue; it sounds different.
-    const queued = now !== true && model.session.value?.state === 'running';
+    const queued = now !== true && ['running', 'paused'].includes(model.session.value?.state);
     paintSend();
     try {
       try {
@@ -198,16 +199,17 @@ export function createComposer(model, opts) {
     const count = Math.max(list.length, sess ? sess.queued_messages || 0 : 0);
     queueEl.hidden = count === 0 || !sess || sess.state === 'closed';
     if (queueEl.hidden) return;
+    const paused = sess.state === 'paused' || model.tl.pausing;
     const chips = list.map((q) => {
       const now = h('button', { class: 'chip-act', type: 'button', title: 'Interrupt the current turn and deliver this message now' }, 'Send now');
       now.addEventListener('click', () => busy(now, async () => { await model.sendQueuedNow(q); toast('Delivering now.'); }));
       const x = h('button', { class: 'chip-x', type: 'button', aria: { label: 'Remove from queue' } }, icon('x'));
       x.addEventListener('click', () => busy(x, () => model.unqueue(q.id)));
-      return h('span', { class: 'chip queue-chip', title: q.text }, icon('queue'), h('span', { class: 'truncate' }, q.text.split('\n')[0]), now, x);
+      return h('span', { class: 'chip queue-chip', title: q.text }, icon('queue'), h('span', { class: 'truncate' }, q.text.split('\n')[0]), paused ? null : now, x);
     });
     // Messages queued before the loaded part of the history are only counted.
     if (count > list.length) chips.push(h('span', { class: 'chip queue-chip' }, icon('queue'), plural(count - list.length, 'earlier message')));
-    mount(queueEl, h('span', { class: 'label' }, 'Queued for the end of this turn'), h('div', { class: 'queue-chips' }, chips));
+    mount(queueEl, h('span', { class: 'label' }, paused ? 'Queued until you resume' : 'Queued for the end of this turn'), h('div', { class: 'queue-chips' }, chips));
   }
 
   // --------------------------------------------------------- quick prompts
@@ -321,20 +323,24 @@ export function createComposer(model, opts) {
       content = [icon('question'), h('span', { class: 'grow' }, plural(model.questions.value.length, 'question'), ' waiting for your answer'),
         button('Show', { size: 'sm', onclick: opts.onShowQuestion })];
       banner.dataset.tone = 'attention';
+    } else if (sess.state === 'paused') {
+      const go = button('Resume', { size: 'sm', icon: 'play', onclick: () => busy(go, () => model.resume()).catch(() => {}) });
+      content = [icon('pause'), h('span', { class: 'grow' }, 'Paused. Nothing of this session is running; it continues where it left off.'), go];
+      banner.dataset.tone = 'muted';
     } else if (sess.state === 'failed') {
       content = [icon('alert-circle'), h('span', { class: 'grow' }, 'The session stopped with an error. Send a message to try again.')];
       banner.dataset.tone = 'danger';
     }
     banner.hidden = !content || closed;
     if (content) mount(banner, content);
-    input.placeholder = sess.state === 'running' ? 'Queue a message for the end of this turn…' : sess.state === 'waiting' ? 'Answer above, or send a message…' : 'Message the agent…';
+    input.placeholder = sess.state === 'paused' ? 'Queue a message for when you resume…' : sess.state === 'running' ? 'Queue a message for the end of this turn…' : sess.state === 'waiting' ? 'Answer above, or send a message…' : 'Message the agent…';
     paintSend();
     paintQueue();
   }
 
   s.on(model.session, paintState);
   s.on(model.questions, paintState);
-  s.on(model.changed, paintQueue);
+  s.on(model.changed, () => { paintSend(); paintQueue(); });
   s.listen(window, 'resize', fit);
   s.add(() => { if (rec) rec.abort(); saveDraft.flush(); for (const f of files) if (f.url) URL.revokeObjectURL(f.url); });
 

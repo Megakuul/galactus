@@ -254,6 +254,7 @@ sse.on('session.state', (s) => {
   const url = `/sessions/${s.id}`;
   if (s.state === 'idle' && prev.state === 'running') notify({ id: `turn:${s.id}:${s.updated_at}`, kind: 'session', title: 'Turn finished', body: title, url, tone: 'ok' });
   else if (s.state === 'failed') notify({ id: `fail:${s.id}:${s.updated_at}`, kind: 'session', title: 'Session failed', body: title, url, tone: 'danger' });
+  else if (s.state === 'paused' && prev.state === 'running') notify({ id: `pause:${s.id}:${s.updated_at}`, kind: 'session', title: 'Session paused', body: title, url, tone: 'ok' });
   else if (s.state === 'limited') notify({ id: `limit:${s.id}:${s.updated_at}`, kind: 'session', title: 'Usage limit reached', body: title, url, tone: 'warning' });
 });
 sse.on('question', (q) => {

@@ -30,6 +30,8 @@
   .sess-title { font-size: var(--fs-lg); }
 }
 @media (max-width: 420px) { .sess-head .sess-pill { display: none; } }
+/* The session menu and the banner of a paused session offer it there. */
+@media (max-width: 520px) { .sess-actions .sess-pause { display: none; } }
 
 .sess-activity {
   display: flex; align-items: center; gap: var(--s-2); flex: none; min-height: 30px; padding: 4px var(--s-4);

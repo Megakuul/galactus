@@ -41,11 +41,23 @@ in needs no token.
 | GET | `/sessions/{id}/events?after={seq}&limit={n}` | -> `[Event]` |
 | POST | `/sessions/{id}/messages` | `{"text": "..."}` -> `{}` |
 | POST | `/sessions/{id}/interrupt` | -> `{}` |
+| POST | `/sessions/{id}/pause` | -> `{}` once the pause is under way, see below |
+| POST | `/sessions/{id}/resume` | -> `{}`; 409 while the session is not paused or still writes its status |
 | POST | `/sessions/{id}/close` | -> `{}` |
 | POST | `/sessions/{id}/handoff` | `{"account_id", "model", "effort"}` -> `Session` (the new one). At least one is required. No `account_id`: the session's own account. No `model`: the current one within a provider, the default with another. 400 if nothing would change. Stops the running turn, has the agent write its context down, and moves the queued messages (same IDs) and attached files to the new session; answers when that is done (minutes), and goes on if the client disconnects. 409 while a handoff is under way or a terminal is attached |
 | POST | `/sessions/{id}/pr` | `{"title": "...", "body": "..."}` -> `PullRequest` |
 | GET | `/sessions/{id}/jobs` | -> `[Job]` |
 | GET (WebSocket) | `/sessions/{id}/terminal?cols=&rows=` | terminal, see below |
+
+Pausing: a `state` event with `"pausing": true` opens it, the agent's status
+turn follows (its prompt is a `user` event with `"auto": true`), and a `state`
+event with `"state": "paused", "paused": true` closes it. That event carries
+`working` (whether work was cut off), `status` (what the agent wrote) and
+`agents` (the sub-agents that were at work: `id`, `description`, `kind`,
+`prompt`, `background`, `steps`, `recent`, `said`), each only when there is
+something. A session at rest is paused at once. While `Session.state` is
+`paused`, messages are accepted and queued, `now` included. Pausing twice is
+no error. 409 when a terminal is attached or the session is a delegate.
 
 ## Inbox
 

@@ -45,11 +45,13 @@ export function mountSession(root, id, ctx, opts = {}) {
   const moreBtn = iconButton('more-v', 'Session actions', { onclick: () => menu(moreBtn, actions(), { title: 'Session' }) });
   moreBtn.setAttribute('aria-haspopup', 'menu');
   const asideBtn = iconButton('message', 'Ask a side question (b)', { onclick: () => toggleAside() });
+  const pauseBtn = iconButton('pause', 'Pause: the agent writes down where it is and stops', { onclick: () => togglePause() });
+  pauseBtn.classList.add('sess-pause');
   const header = h('header', { class: 'sess-head' },
     h('a', { class: 'icon-btn sess-back', href: opts.back || '/sessions', aria: { label: 'Back to sessions' } }, icon('chevron-left')),
     mark,
     h('div', { class: 'grow sess-heading' }, h('div', { class: 'hstack' }, titleEl, pillSlot), subEl),
-    h('div', { class: 'sess-actions' }, asideBtn, searchBtn, outlineBtn, panelBtn, moreBtn));
+    h('div', { class: 'sess-actions' }, pauseBtn, asideBtn, searchBtn, outlineBtn, panelBtn, moreBtn));
 
   // -------------------------------------------------------- search bar
   const searchInput = h('input', { class: 'input', type: 'search', placeholder: 'Search this session…', aria: { label: 'Search this session' }, enterkeyhint: 'search' });
@@ -92,6 +94,24 @@ export function mountSession(root, id, ctx, opts = {}) {
 
   // ------------------------------------------------------------ painting
 
+  async function togglePause() {
+    const paused = model.session.value?.state === 'paused';
+    const ok = await busy(pauseBtn, async () => { await (paused ? model.resume() : model.pause()); return true; });
+    if (ok && !paused && model.session.value?.state === 'running') toast({ title: 'Pausing', body: 'The agent writes down where it and its sub-agents are, then everything stops.' });
+  }
+
+  function paintPause() {
+    const state = model.session.value?.state;
+    const paused = state === 'paused';
+    pauseBtn.hidden = !state || state === 'closed';
+    pauseBtn.disabled = model.tl.pausing;
+    const text = paused ? 'Resume where it left off' : 'Pause: the agent writes down where it is and stops';
+    if (pauseBtn.title === text) return;
+    pauseBtn.title = text;
+    pauseBtn.setAttribute('aria-label', text);
+    mount(pauseBtn, icon(paused ? 'play' : 'pause'));
+  }
+
   function paintHead() {
     const sess = model.session.value;
     if (!sess) return;
@@ -103,6 +123,7 @@ export function mountSession(root, id, ctx, opts = {}) {
     mount(subEl, h('a', { href: `/projects/${sess.project_id}` }, data.projectName(sess.project_id)), ' · ', agentShort(sess.agent),
       sess.model ? [' · ', h('span', { class: 'mono' }, sess.model)] : null,
       sess.branch ? [' · ', h('span', { class: 'mono' }, sess.branch)] : null);
+    paintPause();
     paintActivity();
     ambience.working(`session ${id}`, sess.state === 'running');
   }
@@ -363,12 +384,13 @@ export function mountSession(root, id, ctx, opts = {}) {
       : { icon: 'pr', label: 'Open pull request', hint: 'Push the branch and open a PR', run: ship };
     return [
       running ? { icon: 'stop', label: 'Interrupt', hint: 'Stop the current turn', run: () => model.interrupt().then(() => toast('Interrupt sent.')).catch(toastError) } : null,
+      closed || model.tl.pausing ? null : sess.state === 'paused' ? { icon: 'play', label: 'Resume', hint: 'Continue where it left off', run: togglePause } : { icon: 'pause', label: 'Pause session', hint: 'Write down the exact state, then stop everything', run: togglePause },
       pr ? { icon: 'pr', label: `Pull request #${pr.pr.number}`, hint: pr.pr.title, href: pr.pr.url, external: true } : closed ? null : shipAction,
       { icon: 'question', label: 'Ask about the project', hint: 'How it is doing as a whole, not just here', run: () => openChat(sess.project_id) },
       closed ? null : { icon: 'refresh', label: 'Sync with the default branch', hint: 'Fetch it and ask the agent to merge', run: sync },
       closed ? null : { icon: 'rocket', label: 'Deploy to a target', hint: 'NixOS rebuild of this branch', run: deployTo },
       closed ? null : { icon: 'handoff', label: 'Switch model or account', hint: 'Continue with the queue and a written handover', run: handoff },
-      closed ? null : { icon: 'terminal', label: 'Open terminal', hint: 'The agent CLI itself, attached', run: () => ctx.navigate(`/sessions/${id}/terminal`) },
+      closed || sess.state === 'paused' ? null : { icon: 'terminal', label: 'Open terminal', hint: 'The agent CLI itself, attached', run: () => ctx.navigate(`/sessions/${id}/terminal`) },
       { icon: 'file-diff', label: 'Files changed', hint: 'What this session edited', run: () => import('./panel.js').then((m) => m.openDiff(model, '')) },
       'sep',
       closed ? { icon: 'plus', label: 'Start a follow-up session', run: followUp } : { icon: 'archive', label: 'Close session', run: closeSession },
@@ -408,7 +430,7 @@ export function mountSession(root, id, ctx, opts = {}) {
   });
   s.on(model.session, paintHead);
   s.add(() => ambience.working(`session ${id}`, false));
-  s.on(model.changed, () => { paintActivity(); paintPlan(); });
+  s.on(model.changed, () => { paintPause(); paintActivity(); paintPlan(); });
   s.on(model.streamed, paintActivity);
   s.on(data.projects, paintHead);
 

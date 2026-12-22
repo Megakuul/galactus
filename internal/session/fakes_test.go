@@ -89,6 +89,14 @@ func (s *memStore) AppendEvent(_ context.Context, e core.Event) (core.Event, err
 	return e, nil
 }
 
+func (s *memStore) TailEvents(ctx context.Context, id string, before int64, limit int) ([]core.Event, error) {
+	all, err := s.ListEvents(ctx, id, 0, 0)
+	for before > 0 && len(all) > 0 && all[len(all)-1].Seq >= before {
+		all = all[:len(all)-1]
+	}
+	return all[max(0, len(all)-limit):], err
+}
+
 func (s *memStore) ListEvents(_ context.Context, sessionID string, after int64, limit int) ([]core.Event, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -99,19 +107,6 @@ func (s *memStore) ListEvents(_ context.Context, sessionID string, after int64, 
 		}
 	}
 	return out, nil
-}
-
-func (s *memStore) TailEvents(_ context.Context, sessionID string, before int64, limit int) ([]core.Event, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	all := s.events[sessionID]
-	if before > 0 && int(before)-1 < len(all) {
-		all = all[:before-1]
-	}
-	if len(all) > limit {
-		all = all[len(all)-limit:]
-	}
-	return append([]core.Event(nil), all...), nil
 }
 
 func (s *memStore) ListJobs(context.Context, string, int) ([]core.Job, error) { return nil, nil }

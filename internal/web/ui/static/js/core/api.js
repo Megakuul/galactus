@@ -269,6 +269,9 @@ export const sessions = {
   /** Removes a queued message; its ID comes from the "queued" state event. */
   unqueue: (id, messageID) => del(`/sessions/${e(id)}/queue/${e(messageID)}`),
   interrupt: (id) => post(`/sessions/${e(id)}/interrupt`),
+  /** Answers when the pause is under way; the state becomes "paused" once the agent wrote its status. */
+  pause: (id) => post(`/sessions/${e(id)}/pause`),
+  resume: (id) => post(`/sessions/${e(id)}/resume`),
   /**
    * Asks a side question of a copy of the conversation and calls onEvent for
    * each piece of the answer ({aside}, {delta}, {step}, {text}, {error},

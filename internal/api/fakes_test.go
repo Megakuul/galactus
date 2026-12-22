@@ -178,6 +178,12 @@ func (f *fakeSessions) Send(_ context.Context, id, text string) error {
 func (f *fakeSessions) Interrupt(_ context.Context, id string) error {
 	return f.rec.call("Sessions.Interrupt %s", id)
 }
+func (f *fakeSessions) Pause(_ context.Context, id string) error {
+	return f.rec.call("Sessions.Pause %s", id)
+}
+func (f *fakeSessions) Resume(_ context.Context, id string) error {
+	return f.rec.call("Sessions.Resume %s", id)
+}
 func (f *fakeSessions) Close(_ context.Context, id string) error {
 	return f.rec.call("Sessions.Close %s", id)
 }

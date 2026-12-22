@@ -313,6 +313,8 @@ func stateIcon(s core.SessionState) string {
 	case core.SessionWaiting:
 		return "❓"
 	case core.SessionIdle:
+		return "💤"
+	case core.SessionPaused:
 		return "⏸️"
 	case core.SessionLimited:
 		return "⏳"

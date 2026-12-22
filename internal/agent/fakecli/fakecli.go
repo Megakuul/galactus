@@ -31,6 +31,7 @@
 //	bg[:MS]      start a background task that ends after MS milliseconds
 //	             (default 300); the CLI then starts a turn of its own
 //	sub          run a sub-agent whose messages carry parent_tool_use_id
+//	subhang      run a sub-agent that works until the turn is interrupted
 //	compact      compact the conversation
 //	selfturn     report the end of a turn the CLI started by itself in the
 //	             middle of this one
@@ -287,6 +288,12 @@ func (f *fake) turn(s sink, prompt string, wait func()) outcome {
 			s.text("working")
 			wait()
 			return interrupted
+		case "subhang":
+			if c, ok := s.(claudeSink); ok {
+				c.special("subhang", "")
+				wait()
+				return interrupted
+			}
 		case "limit":
 			f.limitIn = 2 * time.Hour
 			if n, err := time.ParseDuration(arg + "s"); err == nil && arg != "" {
@@ -505,7 +512,7 @@ func (s claudeSink) special(key, arg string) bool {
 		s.toolResult(f.bgTool, "Command running in background with ID: "+f.bgTask, nil)
 		s.text("started it in the background")
 		return true
-	case "sub":
+	case "sub", "subhang":
 		id := "toolu_" + newID()[:8]
 		s.assistant(obj{"type": "tool_use", "id": id, "name": "Agent", "input": obj{"description": "fake subtask", "prompt": "look around", "subagent_type": "general-purpose"}})
 		inner := "toolu_" + newID()[:8]
@@ -517,6 +524,9 @@ func (s claudeSink) special(key, arg string) bool {
 		} {
 			l["parent_tool_use_id"], l["session_id"], l["uuid"], l["agent_id"] = id, f.session, newID(), agent["agent_id"]
 			f.emit(l)
+		}
+		if key == "subhang" {
+			return true
 		}
 		s.toolResult(id, "The sub-agent found main.go.", nil)
 		return false
