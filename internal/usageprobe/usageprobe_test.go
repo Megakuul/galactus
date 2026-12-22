@@ -382,6 +382,9 @@ func (shRunner) Run(ctx context.Context, argv []string, env map[string]string, s
 }
 
 func TestCodexWrapper(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs a shell wrapper with a fifo and real timing; not for the fast run")
+	}
 	if runtime.GOOS == "windows" {
 		t.Skip("the wrapper is a POSIX shell script for the Linux sandbox")
 	}
