@@ -31,3 +31,57 @@ Also asked for the same day and not built:
   queue, ideas wait until a session is started from them.
 - A queued message must be delivered even while the agent keeps background
   work running, and messages must not overtake older ones.
+
+## Requests the first session received
+
+These reached the first Galactus session (2026-12-22) before its work was
+moved here. Some were built, some partly, and nobody has checked each one
+against the code. They are the owner's words. **Audit them before assuming
+anything is done**: for each numbered point decide done / partly / not done
+from the code and tests, and record that here.
+
+Known so far:
+
+- Point 7 of the first message asked for something like gobuild.nix, where
+  every Go package is its own Nix derivation. What was built instead is
+  `nix/go.nix`: four shared layers (modules, dependency cache, own-package
+  cache, link). That is not what was asked. Not done as requested.
+- Multiple users and roles: backend done; console and demo backend not (see
+  "Where the work stopped" in `docs/STATUS.md`).
+- Official provider logos (point 2): not done. The console uses original
+  glyphs because the vendors' brand terms were read as requiring permission;
+  the owner has now asked for the real icons twice.
+
+### Sent 11:23 UTC
+okay I have a lot of confusion. We are now first session on galactus building galactus itself but i have a lot of questions:
+
+  1. after enrollment what happens exactly because I believe I called that command and now I have to keep it open is that right? can I also permanently install it as a agent that always works?
+  The screenshot thing is good but please ensure that all those security features are explicitly enabled as this can be dangerous on my work machine. Or can I now close this nix run command fo enrollment??
+  2. The agents I logged in with all show usage unknown but ready and also im very confused as the claude and antigravity etc still dont use the google codex or claude icons wtf... do i have
+  to tell it 500 times?
+3. Also in the settings I dont even see fable and i also just see opus and not exact models and I feel like that is not correct... I AND YOU should have exact information on what models there are and what the capabilities of those models are.... For example this session should run opus 5.6 or fable 5.2 but i see just an option to select opus, sonnet and haiku (sonnet and haiku, which I would not use for such though tasks)....
+4. Please autodiscover the usage, models, etc of all clis when I register them via a ping/pong or echo command
+5. When I start a new session like I do right now... dont give me first a different prompt window... just open the actual agent window directly. 
+6. Also please for projects try to figure out an icon for each project (e.g. the favicon of it) and use it to display the project in the galactus console.
+7. Galactus itself takes long and intensively to rebuild its gitops process, I heard around 15 minutes. Can you please use something like gobuild.nix to split up packages into nix derivations so that a rebuild is highly efficient and lightweight?
+
+### Sent 13:20 UTC
+please also on the chat UI where you talk to me right now please ensure that it has a little buffer so that if the chat writes json {"command"... that it does not write this to the output until the full json is retreived if that makes sense
+
+### Sent 13:26 UTC
+oh and then another thing: please show commands you run more condensed (it doesnt help me that much if you show me every single command in the history) or stacked or something.
+
+Then also show jobs and subagents more clearly in the UI and also show what model they use and what machine they use etc
+
+### Sent 13:28 UTC
+and please also ensure that this whole system is very resilient and retries etc if e.g. a fleet machine goes down mid work or has less resources mid work or whatever, I think you get  it
+
+### Sent 14:44 UTC
+the same I told for commands please also do it for descriptions in general for everything in json... I dont want to retrieve raw json on the UI that is what I mean
+
+### Sent 14:47 UTC
+oh and also build me a very clean way on the UI to ask btw questions in a separate window or something. for me to clearup. Also ensure that I can ask follow up questions so that it then forks and then after I close it closes (I sometimes need this to kinda get what is going on right now)
+
+### Sent 14:57 UTC
+also please add an RBAC / permission concept and multiple users so that the first user as admin can assign roles and users  and invite them and allow them to also have dedicated accounts (bring their own accounts / use my sessions  or only their own projects. With the idea that we could share the fleet or agents etc.
+
