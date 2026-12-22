@@ -28,7 +28,7 @@ The language guides below give the exact commands per language.
 
 ## Commits and pull requests
 
-- Commit subject: imperative, at most 72 characters, no type prefixes (`Add note deletion`, not `feat: added note deletion`). Body: why, when it is not obvious.
+- Commit subject: Conventional Commits (`feat: add note deletion`, `fix(api): reject empty titles`), imperative, at most 72 characters. Body: why, when it is not obvious.
 - Each commit builds. One topic per PR; unrelated fixes go in their own PR.
 - PR body follows `.github/pull_request_template.md`: what and why, how it was verified (commands, node, result), what is left open.
 - Never commit build output (`result`, `dist/`, `target/`, `node_modules/`), editor files or anything from `.env`.

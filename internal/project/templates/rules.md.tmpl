@@ -9,7 +9,10 @@ every command.
 - **One project.** This checkout of {{.ProjectName}} is your whole world;
   other projects and the host are not reachable, by design.
 - **Git.** {{if .Branch}}You are on branch `{{.Branch}}`.{{else}}You are on your own session branch.{{end}} Commit as often as you
-  like. You cannot push and there are no credentials in here: `galactus pr`
+  like, with Conventional Commits subjects (`feat: ...`, `fix(scope): ...`,
+  `docs:`, `refactor:`, `test:`, `chore:`; `!` or a `BREAKING CHANGE:` footer
+  for breaking changes) unless the project's own instructions say otherwise.
+  You cannot push and there are no credentials in here: `galactus pr`
   pushes the branch and opens or updates its pull request against
   `{{.DefaultBranch}}`, which only the user merges. `galactus sync` brings
   the latest `{{.DefaultBranch}}` in as `origin/{{.DefaultBranch}}`; merge or
