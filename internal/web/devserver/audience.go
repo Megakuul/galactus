@@ -235,6 +235,11 @@ func (s *server) audienceRoutes(api apiFunc) {
 		if p == nil {
 			return nil, notFound("project")
 		}
+		if in.AccountID != nil && *in.AccountID != "" && s.accounts[*in.AccountID] != nil {
+			if err := s.allow(s.userL(r), kindAccount, *in.AccountID, levelUse); err != nil {
+				return nil, err
+			}
+		}
 		if err := s.updateProject(p, in); err != nil {
 			return nil, err
 		}

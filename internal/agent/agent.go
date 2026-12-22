@@ -367,3 +367,22 @@ var now = time.Now
 type SkillsDir interface {
 	SkillsDir(s Session) string
 }
+
+// Asider is implemented by adapters whose CLI can branch a conversation: a
+// copy that knows everything said so far, is asked something on the side,
+// and leaves the conversation itself as it was.
+type Asider interface {
+	// NewAsideRef returns the conversation ID for a new branch.
+	NewAsideRef() string
+	// Aside returns the command that puts question to the branch ref and
+	// exits after the answer. first is true for the question that creates
+	// the branch from the conversation s.Ref. The process must not be able
+	// to change the working tree.
+	Aside(s Session, ref string, first bool, question string) (Command, error)
+	// AsideFiles lists what the CLI stored for the branch, for removal.
+	AsideFiles(s Session, ref string) []string
+}
+
+// AsidePreface opens every side question, so the model answers it instead
+// of carrying on with the work it was in the middle of.
+const AsidePreface = "[A side question from the user, asked in a separate window. The work above continues elsewhere without you: do not continue it, do not change any file and do not run anything that changes state. Answer the question from what you know of this conversation, reading files if that is needed, briefly and in plain language.]\n\n"

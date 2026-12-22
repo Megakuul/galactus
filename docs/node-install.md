@@ -30,6 +30,79 @@ Windows scripts have **not** run on a Mac or on Windows. They passed only
 static checks: shellcheck, plist validation and PSScriptAnalyzer. See
 [For maintainers](#for-maintainers) for what was checked and how.
 
+## After enrolling
+
+The short answers, for a machine enrolled with the command from the web UI.
+
+**Do I have to keep the terminal open?** With `galactus-node run`, yes: it
+runs in the foreground, and the node goes offline when the terminal closes,
+you log out or the machine reboots. Nothing is lost: the enrolment stays, and
+`galactus-node run` connects again without a new token. The token was used
+once and is worthless afterwards.
+
+**Can it be installed permanently?** Yes:
+
+```sh
+galactus-node service install     # stop a running `galactus-node run` first
+galactus-node service status      # installed? enabled? running? which executable? what is allowed?
+galactus-node service uninstall   # the enrolment and the workspaces stay
+```
+
+| Machine | What `service install` does |
+|---|---|
+| Linux | writes `~/.config/systemd/user/galactus-node.service` (the settings of `packaging/linux/galactus-node.service`), then `systemctl --user daemon-reload` and `enable --now`. It tries `loginctl enable-linger $USER` so that the service starts at boot and survives logout; if that needs an administrator it prints `sudo loginctl enable-linger <user>` for you to run. It never calls sudo |
+| Linux, helper started with `nix run` | as above, and it registers `<state-dir>/helper-gcroot` as a garbage collector root (`nix-store --realise <store path> --add-root ...`) so that `nix-collect-garbage` cannot delete the helper under the service. The service keeps starting that exact version; after an update, run `service install` again from the new one |
+| NixOS | works as above, but the `services.galactus-node` module ([section 2](#2-nixos)) is the better way: it is declarative, and it sets up what a user command cannot (rootless podman, subordinate ids, cgroup delegation), which is what makes jobs run in containers with enforced limits. `service install` refuses to shadow a service the module already defines |
+| macOS | writes `~/Library/LaunchAgents/org.galactus.node.plist` and loads it with `launchctl bootstrap gui/<uid>`; the helper then runs while you are logged in. **Not run on a real Mac** |
+| Windows | not supported by this command yet. It prints the installer command; use `packaging\windows\install.ps1` ([section 5](#5-windows)) |
+
+The unit gets a fixed `PATH` (NixOS' `/run/wrappers/bin` for `newuidmap`,
+the helper's own directory, your profile and the system directories), not
+the `PATH` of the shell that ran the command; `service install` prints it
+and says if `podman`, `nix` or `git` are not on it. `service install` was
+tested with unit tests against stand-ins for `systemctl`, `loginctl` and
+`nix-store`, **not against a real systemd**.
+
+**What is this machine allowing?** `enrol` writes every setting to
+`config.json` in the state directory and prints it; `galactus-node config`
+shows it again and changes it, and a running helper logs it at every start.
+Screenshots, tunnels to the machine's own localhost ports and the real
+display are **off** unless you turn them on, on the machine. `enrol`,
+`run`, `service install` and `config` all take the same flags
+(`--allow-screenshots=false` and so on), and a flag you do not give leaves
+the stored decision alone. See
+[section 6](#6-after-enrolling-what-this-machine-allows).
+
+**What does `isolation: none` mean?** Jobs are an agent's build and test
+commands. With isolation `container` they run in a rootless podman
+container and can write only their workspace. With `none` they run as the
+user the helper runs as, and can read and write everything that user can:
+the home directory, SSH keys, browser profiles. That is always the case on
+macOS and Windows (decision D5), and on Linux when rootless podman does not
+work for that user, which is common for a helper started from a terminal on
+a machine that was not set up for it. `galactus-node status`, the helper's
+log (a `WARNING` line at start) and the node's page in the web UI
+("Not isolated") all say so.
+
+**Strict mode.** On a machine you work at, make the helper refuse instead:
+
+```sh
+galactus-node config --require-isolation          # or pass it to enrol, run or service install
+galactus-node config --require-isolation=false    # take it back
+```
+
+With it, a node that cannot isolate jobs runs none. Every job fails at once
+with an error that reaches the agent ("this node's owner only allows
+isolated jobs, and no rootless container runtime works here: ..."), the
+node stays online and its notes in the web UI say why. Nothing a job or the
+control plane sends can lift it (decision D33). Once podman works (on
+NixOS: the module; elsewhere [3.1](#31-packages) and
+[Jobs are not isolated](#jobs-are-not-isolated-podman-not-rootless-or-not-used))
+and the helper is restarted, jobs run again, in containers. On macOS and
+Windows there is no isolation to wait for: `--require-isolation` there
+means the node refuses every job. The enrol dialog of the web UI adds the
+flag by default ("Only run jobs in containers").
+
 ## Contents
 
 1. [Getting the binary](#1-getting-the-binary)
@@ -496,16 +569,24 @@ program folder `%LOCALAPPDATA%\Galactus`.
 
 Some powers can only be granted on the machine itself, never from the
 control plane. The helper stores them in its state directory, and a
-running helper applies a change within seconds. Two flags are off by
-default:
+running helper applies a change within seconds. Every permission is off by
+default, and one restriction (`--require-isolation`, see
+[After enrolling](#after-enrolling)) can be added:
 
 ```sh
 galactus-node config                        # show what is allowed
 galactus-node config --allow-screenshots    # screenshots and screen streaming of the real display
 galactus-node config --allow-display        # Linux: container jobs may use your display session
 galactus-node config --max-cores 8 --max-memory 16GiB   # caps on whatever the UI sets
+galactus-node config --allow-local-tunnels  # tunnels to this machine's own localhost ports
+galactus-node config --require-isolation    # containers only: refuse jobs that would run as you
 galactus-node config --allow-screenshots=false          # revoke
 ```
+
+The web UI shows these settings on the node's page ("What the owner
+allows") but cannot change them. If `config.json` becomes unreadable, a
+running helper allows nothing extra and runs jobs only in containers until
+it is fixed.
 
 Leave screenshots and display access off on a machine someone works at,
 and turn them on for dedicated test machines. On NixOS, use

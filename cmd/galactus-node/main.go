@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"runtime"
@@ -52,7 +53,9 @@ const usage = `galactus-node lends this machine's compute to a Galactus control 
 
 Usage:
   galactus-node enrol --url <node URL> --token <one-time token> [--name N]
-  galactus-node run      connect and run jobs until stopped
+  galactus-node run      connect and run jobs until stopped (in the foreground)
+  galactus-node service  install, uninstall or show the background service that
+                         keeps "run" going after logout and reboot
   galactus-node probe    print what this machine can do, as JSON
   galactus-node status   show enrolment, connection and how jobs would run
   galactus-node gc       remove least recently used workspaces over the disk budget
@@ -93,6 +96,8 @@ func main() {
 		err = cmdStatus(os.Args[2:])
 	case "config":
 		err = cmdConfig(os.Args[2:])
+	case "service":
+		err = cmdService(os.Args[2:])
 	case "gc":
 		err = cmdGC(os.Args[2:])
 	case "cat":
@@ -190,6 +195,7 @@ func cmdEnrol(args []string) error {
 	caFile := fs.String("ca-file", "", "PEM file with the CA the control plane's certificate must chain to, for a token without a fingerprint")
 	caFP := fs.String("ca-fingerprint", "", "SHA-256 fingerprint of the control plane's CA (sha256:<hex>), for a token without a fingerprint")
 	force := fs.Bool("force", false, "replace an existing enrolment")
+	applyConsent := consentFlags(fs)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -202,6 +208,16 @@ func cmdEnrol(args []string) error {
 	}
 	if old, err := identity.Load(c.stateDir); err == nil && !*force {
 		return fmt.Errorf("already enrolled as node %s at %s; use --force to enrol again", old.NodeID, old.URL)
+	}
+	// What the owner allows, before the token is spent on a mistake in it:
+	// the decisions already stored (an enrolment replaced with --force keeps
+	// them), changed by the flags given now.
+	local, err := loadConfig(c.stateDir)
+	if err != nil {
+		return err
+	}
+	if _, err := applyConsent(&local); err != nil {
+		return err
 	}
 	opts := identity.EnrolOptions{URL: *nodeURL, Token: *token, Name: *name, StateDir: c.stateDir, CAFingerprint: *caFP}
 	if *caFile != "" {
@@ -219,8 +235,39 @@ func cmdEnrol(args []string) error {
 	}
 	fmt.Printf("Enrolled as node %s (%s) at %s.\nIdentity stored in %s.\n", id.NodeID, id.Name, id.URL, c.stateDir)
 	fmt.Printf("The control plane's certificate was verified before the token was sent; its CA is pinned:\n  %s\n", id.CAFingerprint)
-	fmt.Println("Start the helper with: galactus-node run")
+	// Written even when nothing was given: the file then says "false" for
+	// everything instead of saying nothing.
+	if err := saveConfig(c.stateDir, local); err != nil {
+		return fmt.Errorf("enrolled, but the owner settings could not be stored: %w", err)
+	}
+	self := selfCommand()
+	fmt.Printf("\nWhat you, the owner of this machine, allow the control plane (stored in %s, changed only on this machine with `%s config`):\n", filepath.Join(c.stateDir, configFile), self)
+	local.print()
+	fmt.Printf(`
+The token is used up and no longer needed: the identity above is what the helper connects with from now on.
+Next, one of:
+  %[1]s run               connect now, in the foreground; the node goes offline when this terminal closes
+  %[1]s service install   install a background service that keeps the node online after logout and reboot
+`, self)
 	return nil
+}
+
+// selfCommand is how to call this helper again from a shell: by name when
+// that finds this binary, otherwise by its path (a helper started with
+// `nix run` is on no PATH).
+func selfCommand() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return "galactus-node"
+	}
+	if p, err := exec.LookPath("galactus-node"); err == nil {
+		a, _ := filepath.EvalSymlinks(p)
+		b, _ := filepath.EvalSymlinks(exe)
+		if a != "" && a == b {
+			return "galactus-node"
+		}
+	}
+	return exe
 }
 
 func cmdProbe(args []string) error {
@@ -403,9 +450,10 @@ func cmdStatus(args []string) error {
 	fmt.Printf("jobs run:        isolation %q via %s; %s\n", info.Isolation, info.Limiter, hard)
 	// What the owner of this machine allows the control plane.
 	if local, err := loadConfig(c.stateDir); err != nil {
-		fmt.Printf("owner settings:  unreadable, nothing extra is allowed: %v\n", err)
+		fmt.Printf("owner settings:  unreadable; a running helper allows nothing extra and runs jobs only in containers: %v\n", err)
 	} else {
 		local.print()
+		local.printIsolation(info)
 	}
 	for _, n := range info.Notes {
 		fmt.Printf("                 note: %s\n", n)
@@ -481,6 +529,18 @@ func cmdRun(args []string) error {
 	log.Printf("galactus-node %s: jobs run with isolation %q via %s (kernel-enforced limits: %v)", helperVersion(), info.Isolation, info.Limiter, info.HardLimits)
 	for _, n := range info.Notes {
 		log.Printf("note: %s", n)
+	}
+	// What the owner has decided, every time the helper starts: these are
+	// the settings a person forgets they made.
+	start := owner.get()
+	for _, l := range start.lines() {
+		log.Printf("owner setting: %s", l)
+	}
+	switch refusal := runner.IsolationRefusal(start.policy(), info); {
+	case refusal != nil:
+		log.Printf("WARNING: no jobs will run: %v", refusal)
+	case !info.Isolated():
+		log.Printf("WARNING: %s", notIsolatedWarning)
 	}
 
 	popts := probe.Options{WorkDir: c.workDir, Isolation: info.Isolation, HardLimits: info.HardLimits}

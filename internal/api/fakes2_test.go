@@ -46,6 +46,25 @@ type fakeSessionsPlus struct {
 func (f *fakeSessionsPlus) CancelQueued(_ context.Context, sessionID, messageID string) error {
 	return f.rec.call("Sessions.CancelQueued %s %s", sessionID, messageID)
 }
+func (f *fakeSessionsPlus) CheckAccount(_ context.Context, accountID string) (core.Account, error) {
+	if err := f.rec.call("Sessions.CheckAccount %s", accountID); err != nil {
+		return core.Account{}, err
+	}
+	return core.Account{ID: accountID, Provider: core.AgentClaude, Info: core.AgentInfo{LoggedIn: true, Plan: "Max"}}, nil
+}
+func (f *fakeSessionsPlus) Aside(_ context.Context, sessionID, asideID, question string, emit func(core.AsideEvent)) error {
+	if err := f.rec.call("Sessions.Aside %s %q %s", sessionID, asideID, question); err != nil {
+		return err
+	}
+	emit(core.AsideEvent{Aside: "b1"})
+	emit(core.AsideEvent{Delta: "It "})
+	emit(core.AsideEvent{Text: "It builds."})
+	emit(core.AsideEvent{Done: true})
+	return nil
+}
+func (f *fakeSessionsPlus) CloseAside(_ context.Context, sessionID, asideID string) error {
+	return f.rec.call("Sessions.CloseAside %s %s", sessionID, asideID)
+}
 func (f *fakeSessionsPlus) SendNow(_ context.Context, sessionID, text string) error {
 	return f.rec.call("Sessions.SendNow %s %s", sessionID, text)
 }

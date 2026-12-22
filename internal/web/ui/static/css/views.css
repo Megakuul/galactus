@@ -71,7 +71,8 @@
 
 /* projects */
 .project-card { display: flex; flex-direction: column; gap: var(--s-3); }
-.project-mark { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--r-md); background: var(--grad); color: #fff; font: 700 var(--fs-lg)/1 var(--font-display); }
+.project-mark { flex: none; display: grid; }
+.project-head .page-title { display: flex; align-items: center; gap: var(--s-3); min-width: 0; }
 .project-status { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-height: 24px; }
 .project-foot { margin-top: 0; }
 .form-box { margin-top: var(--s-4); }
@@ -120,3 +121,12 @@ form > .note { margin-top: var(--s-4); }
 .deploy-history > summary .icon { width: 13px; height: 13px; }
 .deploy-history .row { padding-inline: 0; min-height: 44px; }
 .wrap-any { overflow-wrap: anywhere; }
+
+/* An account's models, as its CLI listed them. */
+.ac-models > summary { display: flex; align-items: center; gap: 6px; min-height: 32px; list-style: none; cursor: pointer; color: var(--text-2); font-size: var(--fs-sm); }
+.ac-models > summary::-webkit-details-marker { display: none; }
+.ac-models > summary .icon { width: 14px; height: 14px; flex: none; transition: transform var(--dur-1); }
+.ac-models[open] > summary .icon { transform: rotate(90deg); }
+.ac-model-list { list-style: none; margin: var(--s-2) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-2); max-height: 320px; overflow-y: auto; }
+.ac-model-list li > div:first-child { display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; }
+.ac-model-list .xs { overflow-wrap: anywhere; }

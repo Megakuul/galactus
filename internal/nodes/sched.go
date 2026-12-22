@@ -357,6 +357,13 @@ func usedLocked(ns *nodeState, limCores float64, detachedOnly bool) (cores float
 	return cores, mem
 }
 
+// denied reports whether the user the job's session works for may not use
+// the node. The answer can change while the job waits: a node is shared or
+// withdrawn at any time.
+func (j *job) denied(n core.Node) bool {
+	return j.scope != "" && j.s.Access != nil && !j.s.Access.MayUse(j.s.bg, j.scope, core.KindNode, n.ID)
+}
+
 // nodeFit says why a node can or cannot start a job right now.
 type nodeFit int
 
@@ -375,7 +382,7 @@ const (
 func (s *Service) fitLocked(j *job, ns *nodeState) (nodeFit, candidate) {
 	n := ns.node
 	switch {
-	case !pinned(n, j.req.Needs.Node) || len(mismatches(n, j.req.Needs)) > 0:
+	case j.denied(n) || !pinned(n, j.req.Needs.Node) || len(mismatches(n, j.req.Needs)) > 0:
 		return fitNever, candidate{}
 	case j.barred[n.ID]:
 		return fitBarred, candidate{}
@@ -471,6 +478,17 @@ func waitDetail(why [fitOK][]string) string {
 // explainJobLocked is explainNoCapacity for a queued job: it also leaves out
 // the nodes the job is barred from.
 func (s *Service) explainJobLocked(nodes []core.Node, j *job) error {
+	if j.scope != "" {
+		// Nodes the session's user may not use do not exist for the job, and
+		// are not named in what it is told.
+		mine := make([]core.Node, 0, len(nodes))
+		for _, n := range nodes {
+			if !j.denied(n) {
+				mine = append(mine, n)
+			}
+		}
+		nodes = mine
+	}
 	if len(j.barred) == 0 {
 		return explainNoCapacity(nodes, j.req.Needs)
 	}
@@ -500,7 +518,7 @@ func (s *Service) explainJobLocked(nodes []core.Node, j *job) error {
 // end, must leave enough room.
 func (s *Service) reservableLocked(j *job, ns *nodeState) bool {
 	n := ns.node
-	if ns.conn == nil || n.Limits.Paused || j.barred[n.ID] || !pinned(n, j.req.Needs.Node) || len(mismatches(n, j.req.Needs)) > 0 {
+	if ns.conn == nil || n.Limits.Paused || j.barred[n.ID] || j.denied(n) || !pinned(n, j.req.Needs.Node) || len(mismatches(n, j.req.Needs)) > 0 {
 		return false
 	}
 	limCores, limMem := effectiveLimits(n)
@@ -622,7 +640,7 @@ func (j *job) classKey() (string, bool) {
 		return "", false
 	}
 	if j.needsKey == "" {
-		j.needsKey = fmt.Sprintf("%+v", j.req.Needs)
+		j.needsKey = fmt.Sprintf("%+v|%s", j.req.Needs, j.scope)
 	}
 	return j.needsKey, true
 }

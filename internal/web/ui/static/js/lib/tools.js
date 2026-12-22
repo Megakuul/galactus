@@ -67,6 +67,77 @@ export function outputText(output) {
   try { return JSON.stringify(output, null, 2); } catch { return String(output); }
 }
 
+/**
+ * A tool's input or result as data, when it is data: an object or array, or
+ * text that is JSON for one. Null for plain text, for the text-block shapes
+ * outputText reads, and for JSON that is only a number or a word.
+ */
+export function structured(value) {
+  let v = value;
+  if (typeof v === 'string') {
+    const t = v.trim();
+    if (t.length < 2 || t.length > 400_000 || !'{['.includes(t[0]) || !'}]'.includes(t[t.length - 1])) return null;
+    try { v = JSON.parse(t); } catch { return null; }
+  }
+  if (!v || typeof v !== 'object') return null;
+  if (Array.isArray(v)) {
+    if (v.length && v.every((b) => b && typeof b === 'object' && (typeof b.text === 'string' || b.type === 'image'))) {
+      // Text blocks: data only if the text they carry is.
+      return v.length === 1 && typeof v[0].text === 'string' ? structured(v[0].text) : null;
+    }
+    return v;
+  }
+  if (Array.isArray(v.content) && Object.keys(v).every((k) => ['content', 'isError', 'is_error', 'structuredContent'].includes(k))) {
+    return v.structuredContent && typeof v.structuredContent === 'object' ? v.structuredContent : structured(v.content);
+  }
+  return v;
+}
+
+const ACRONYMS = new Set(['id', 'url', 'uri', 'api', 'cpu', 'gpu', 'os', 'pr', 'ip', 'ui', 'cli', 'json', 'html', 'http', 'https', 'sha', 'mcp', 'tty', 'vm']);
+
+/** "max_memory_bytes" and "maxMemoryBytes" as "Max memory bytes". */
+export function fieldLabel(key) {
+  const words = str(key).replace(/([a-z0-9])([A-Z])/g, '$1 $2').split(/[\s_.-]+/).filter(Boolean).map((w) => w.toLowerCase());
+  if (!words.length) return str(key);
+  const out = words.map((w) => (ACRONYMS.has(w) ? w.toUpperCase() : w));
+  if (!ACRONYMS.has(words[0])) out[0] = out[0][0].toUpperCase() + out[0].slice(1);
+  return out.join(' ');
+}
+
+// The fields that say what a call is about, most telling first.
+const GIST = ['description', 'title', 'query', 'q', 'question', 'prompt', 'command', 'cmd', 'path', 'file_path', 'url', 'uri', 'name', 'id', 'text', 'message', 'pattern'];
+
+/** One line saying what a call with this input is about; '' when nothing does. */
+export function gist(input) {
+  const o = obj(input);
+  for (const k of GIST) {
+    const v = o[k];
+    if (typeof v === 'string' && v.trim()) return oneLine(v, 100);
+    if (Array.isArray(v) && v.length && v.every((x) => typeof x === 'string')) return oneLine(v.join(' '), 100);
+  }
+  for (const v of Object.values(o)) if (typeof v === 'string' && v.trim() && v.length <= 200) return oneLine(v, 100);
+  return '';
+}
+
+/**
+ * An error as a sentence. CLIs pass on what the provider answered, often as
+ * `API Error: 529 {"type":"error","error":{"message":"Overloaded"}}`; the
+ * message inside is what there is to read.
+ */
+export function plainError(text) {
+  const s = str(text);
+  const at = s.indexOf('{');
+  if (at < 0) return s;
+  let j;
+  try { j = JSON.parse(s.slice(at)); } catch { return s; }
+  if (!j || typeof j !== 'object') return s;
+  const inner = j.error && typeof j.error === 'object' ? j.error : j;
+  const msg = [inner.message, j.message, typeof j.error === 'string' ? j.error : '', inner.detail, j.detail, inner.error_description].find((m) => typeof m === 'string' && m.trim());
+  if (!msg) return s;
+  const head = s.slice(0, at).trim().replace(/[:\s]+$/, '');
+  return head ? `${head}: ${msg}` : msg;
+}
+
 /** Plan items from any CLI's todo tool input. */
 export function todoItems(input) {
   const o = obj(input);
@@ -209,12 +280,13 @@ export function describe(name, input) {
     case 'task':
       return {
         kind, description: str(o.description || o.title || o.name), prompt: str(o.prompt || o.task || o.instructions),
-        agent: str(o.subagent_type || o.agent || o.agent_type), title: str(o.description || o.title) || oneLine(o.prompt || o.task || 'Sub-agent', 80), verb: 'Sub-agent',
+        agent: str(o.subagent_type || o.agent || o.agent_type), model: str(o.model), background: o.run_in_background === true,
+        worktree: str(o.isolation) === 'worktree', title: str(o.description || o.title) || oneLine(o.prompt || o.task || 'Sub-agent', 80), verb: 'Sub-agent',
       };
     case 'mcp':
-      return { kind, server: mcp.server, tool: mcp.tool, title: mcp.tool.replace(/_/g, ' '), verb: mcp.server };
+      return { kind, server: mcp.server, tool: mcp.tool, title: [fieldLabel(mcp.tool), gist(o)].filter(Boolean).join(': '), verb: mcp.server };
     default:
-      return { kind: 'generic', title: n || 'tool', verb: 'Tool' };
+      return { kind: 'generic', title: gist(o) || fieldLabel(n) || 'tool', verb: n && gist(o) ? fieldLabel(n) : 'Tool' };
   }
 }
 

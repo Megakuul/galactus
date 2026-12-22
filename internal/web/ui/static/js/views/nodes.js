@@ -34,6 +34,20 @@ const loadOf = (n) => n.load || {};
 const nodeHref = (n) => `/nodes/${encodeURIComponent(n.id)}`;
 const osName = (n) => OS_NAME[capsOf(n).os] || capsOf(n).os || 'Unknown OS';
 const apiName = (k) => API_NAME[k] || k;
+// What the machine's owner decided on the machine; null from a helper that
+// does not report it yet.
+const ownerOf = (n) => capsOf(n).owner || null;
+const isolated = (n) => capsOf(n).isolation === 'container';
+// Containers only, on a machine without them: it takes no job at all.
+const refusesJobs = (n) => !isolated(n) && !!ownerOf(n)?.require_isolation;
+// Shown wherever a node appears: its jobs are an agent's commands running
+// as the person whose machine it is.
+function isolationWarning(n) {
+  if (isolated(n) || !capsOf(n).os) return null;
+  return refusesJobs(n)
+    ? { text: 'Refuses jobs: containers only', title: 'Its owner only allows jobs in containers, and no container runtime works on it' }
+    : { text: 'Not isolated: jobs run as the machine’s user', title: 'Jobs can read and write everything that user can' };
+}
 const apisOf = (g) => Object.keys(g.apis || {}).sort((a, b) => (API_ORDER.indexOf(a) + 99) % 99 - (API_ORDER.indexOf(b) + 99) % 99 || a.localeCompare(b));
 
 function nodeIcon(n) {
@@ -179,6 +193,9 @@ function cardBadges(n) {
   const c = capsOf(n);
   const cpu = cpuOf(n);
   const out = [];
+  // First, so that it is never among the badges cut off at the end.
+  const warn = isolationWarning(n);
+  if (warn) out.push({ text: refusesJobs(n) ? 'refuses jobs' : 'not isolated', icon: 'alert', tone: 'warning', title: `${warn.text}. ${warn.title}.` });
   if (cpu.threads) out.push({ text: `${cpu.threads} threads`, icon: 'cpu', title: `${cpu.cores || cpu.threads} cores, ${cpu.threads} threads` });
   if (c.memory_bytes) out.push({ text: fmtBytes(c.memory_bytes, 0), icon: 'memory', title: 'Memory' });
   for (const g of gpusOf(n)) {
@@ -186,7 +203,7 @@ function cardBadges(n) {
     const apis = apisOf(g).slice(0, 2).map(apiName);
     if (apis.length) out.push({ text: apis.join(' · '), title: 'Graphics and compute APIs' });
   }
-  out.push(c.isolation === 'container' ? { text: 'containers', icon: 'box', title: 'Jobs run in rootless containers' } : { text: 'no isolation', title: 'Jobs run as the helper’s user' });
+  if (isolated(n)) out.push({ text: 'containers', icon: 'box', title: 'Jobs run in rootless containers' });
   out.push(displaysOf(n).length ? { text: 'display', icon: 'display', title: displaysOf(n).join(', ') } : { text: 'headless', title: 'No display' });
   if (c.kvm) out.push({ text: 'KVM', icon: 'vm', title: 'Hardware virtualisation is usable' });
   if (c.nix) out.push({ text: 'Nix', icon: 'nix', title: `Nix ${c.nix}` });
@@ -409,7 +426,7 @@ function detailHead(n) {
   el.update = (node) => {
     const c = capsOf(node);
     const l = loadOf(node);
-    const next = JSON.stringify([node.name, nodeIcon(node), node.online, node.limits?.paused, l.on_battery, c.is_vm, c.os_version, c.os, c.arch, c.kernel, node.helper_version, node.enrolled_at, node.online ? '' : node.last_seen]);
+    const next = JSON.stringify([node.name, nodeIcon(node), node.online, node.limits?.paused, l.on_battery, c.is_vm, c.os_version, c.os, c.arch, c.kernel, node.helper_version, node.enrolled_at, node.online ? '' : node.last_seen, c.isolation, refusesJobs(node)]);
     if (next === sig) return;
     sig = next;
     title.textContent = node.name;
@@ -418,7 +435,8 @@ function detailHead(n) {
       node.online ? pill('Online', 'ok') : pill('Offline', 'muted'),
       node.limits?.paused ? pill('Paused', 'warning') : null,
       node.online && l.on_battery ? pill('On battery', 'warning') : null,
-      c.is_vm ? tag('virtual machine', { icon: 'vm' }) : null);
+      c.is_vm ? tag('virtual machine', { icon: 'vm' }) : null,
+      isolationWarning(node) ? tag(isolationWarning(node).text, { tone: 'warning', icon: 'alert', title: isolationWarning(node).title }) : null);
     const item = (name, value) => h('div', null, h('dt', { class: 'label' }, name), h('dd', null, value));
     fill(meta,
       item('System', [c.os_version || osName(node), c.arch].filter(Boolean).join(' · ') || 'unknown'),
@@ -645,11 +663,38 @@ function flagTags(flags) {
   return host;
 }
 
+// What the owner of the machine allows the control plane. It is decided on
+// the machine (galactus-node config) and only shown here.
+function ownerCard(n) {
+  const o = ownerOf(n);
+  const where = h('p', { class: 'small muted cap-tags' }, 'Decided on the machine itself with ', mono('galactus-node config'), '. Nothing in this console can change it.');
+  if (!o) {
+    return capCard('What the owner allows', 'shield',
+      kv([['Screenshots', yesNo(capsOf(n).screenshots === 'on', 'Allowed')]]),
+      h('p', { class: 'small muted cap-tags' }, 'This helper is older than the control plane and does not report its other settings.'));
+  }
+  return capCard('What the owner allows', 'shield',
+    kv([
+      ['Screenshots', yesNo(o.allow_screenshots, 'Allowed')],
+      ['Tunnels to its own ports', yesNo(o.allow_local_tunnels, 'Allowed')],
+      ['Its real display for jobs', yesNo(o.allow_display, 'Allowed')],
+      ['Containers only', yesNo(o.require_isolation, 'Required: no job runs outside one')],
+      ['Most cores', o.max_cores ? fmtCores(o.max_cores) : 'No cap'],
+      ['Most memory', o.max_memory_bytes ? fmtBytes(o.max_memory_bytes) : 'No cap'],
+    ]),
+    where);
+}
+
 function capabilities(n) {
   const c = capsOf(n);
   const cpu = cpuOf(n);
   const sec = section('Capabilities');
   const notes = (c.notes || []).map((t) => note(t));
+  if (refusesJobs(n)) {
+    notes.unshift(note(['This node takes no jobs. Its owner only allows jobs in containers, and no container runtime works on it. Rootless podman on the machine changes that; so does ', mono('galactus-node config --require-isolation=false'), ', run there.'], { tone: 'warning', icon: 'alert' }));
+  } else if (isolationWarning(n)) {
+    notes.unshift(note(['Not isolated: jobs run as the machine’s user and can read and write everything that user can. On Linux, rootless podman puts them in containers; the owner can also refuse jobs until then with ', mono('galactus-node config --require-isolation'), '.'], { tone: 'warning', icon: 'alert' }));
+  }
   const disks = (c.disks || []).map((d) => {
     const used = d.total_bytes ? ((d.total_bytes - d.free_bytes) / d.total_bytes) * 100 : -1;
     const m = meter(d.mount || 'disk', { thin: true });
@@ -692,7 +737,7 @@ function capabilities(n) {
         ['Kernel', c.kernel ? mono(c.kernel) : null],
         ['Architecture', c.arch ? mono(c.arch) : null],
         ['Hostname', c.hostname ? mono(c.hostname) : null],
-        ['Isolation', c.isolation === 'container' ? 'Rootless containers' : 'None: jobs run as the helper’s user'],
+        ['Isolation', isolated(n) ? 'Rootless containers' : 'None: jobs run as the machine’s user'],
         ['Containers', yesNo(!!c.container_rt, c.container_rt)],
         ['Hard limits', yesNo(!!c.hard_limits, 'Enforced')],
         ['cgroup v2', yesNo(!!c.cgroup_v2)],
@@ -701,6 +746,7 @@ function capabilities(n) {
         ['Virtual machine', yesNo(!!c.is_vm)],
         ['Battery', yesNo(!!c.has_battery, loadOf(n).on_battery ? 'Yes, in use' : 'Yes, on mains')],
       ])),
+      ownerCard(n),
       capCard('Disks', 'disk', disks.length ? disks : h('p', { class: 'small muted' }, 'No disk was reported.')),
       capCard('Displays', 'display', displays.length ? h('div', { class: 'node-tags' }, displays.map((d) => tag(d))) : h('p', { class: 'small muted' }, 'Headless: no display server is running.')),
       capCard('Tools', 'tool', tools.length ? kv(tools.map(([name, ver]) => [mono(name), ver ? mono(ver) : h('span', { class: 'faint' }, 'found')])) : h('p', { class: 'small muted' }, 'No tools that matter for scheduling were found on PATH.'))));
@@ -949,7 +995,7 @@ export function openEnrol() {
     const step = (num, title, text) => h('li', null, h('span', { class: 'enrol-num', 'aria-hidden': 'true' }, num), h('div', null, h('div', { class: 'setting-title' }, title), h('div', { class: 'setting-hint' }, text)));
     const steps = h('ol', { class: 'enrol-steps' },
       step('1', 'Create a one-time token', 'It lets exactly one machine join, and only while it is valid.'),
-      step('2', 'Run the command on that machine', 'The helper runs on Linux, macOS and Windows.'),
+      step('2', 'Run the command on that machine', 'The helper runs on Linux, macOS and Windows. The command says what the machine allows: screenshots, tunnels to its own ports and its real display stay off.'),
       step('3', 'It appears here', 'The helper connects outbound only: no port to open, nothing listens on the machine.'));
 
     const start = (problem) => {
@@ -972,10 +1018,34 @@ export function openEnrol() {
 
     const waiting = (res, known, expires) => {
       wait = s.child();
-      const command = res.command || `galactus-node enrol --token ${res.token}`;
-      fill(stage,
-        h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Run this on the new machine'), copyField(command, { wrap: true, label: 'Copy command' }),
-          h('span', { class: 'field-hint' }, 'Works once. Expires in ', countdown(expires, { done: 'a moment' }), '.')),
+      // A control plane older than this dialog returns the command in one
+      // piece only.
+      const whole = res.command || `galactus-node enrol --token ${res.token}`;
+      let strict = true;
+      const line = (then) => `${[res.enrol, ...(res.permission_flags || []), strict ? res.isolation_flag : null].filter(Boolean).join(' ')} && ${then}`;
+      const variant = (title, hint) => {
+        const cmd = h('div');
+        const el = h('div', { class: 'field' }, h('span', { class: 'field-label' }, title), cmd, h('span', { class: 'field-hint' }, hint));
+        el.show = (text) => fill(cmd, copyField(text, { wrap: true, label: `Copy command: ${title}` }));
+        return el;
+      };
+      const run = variant('Run until I close the terminal', 'The node is online while this runs. Closing the terminal, logging out or a reboot takes it offline.');
+      const service = variant('Install as a background service', 'Keeps the node online after logout and reboot, as a service of your user (systemd on Linux, launchd on macOS). Nothing runs as root.');
+      const show = () => { run.show(line(res.run)); service.show(line(res.service)); };
+      const validity = h('span', { class: 'field-hint' }, 'Either command works once. Expires in ', countdown(expires, { done: 'a moment' }), '.');
+      const strictTitle = 'Only run jobs in containers (recommended on a machine you work at)';
+      const parts = !!(res.enrol && res.run && res.service);
+      const body = parts
+        ? [
+          h('div', { class: 'card enrol-opts' }, setting(strictTitle,
+            ['Adds ', mono(res.isolation_flag), '. Without a working rootless container runtime the node then refuses jobs instead of running them as your user. macOS and Windows have no containers: switch this off there, or the node takes no jobs.'],
+            toggle(strict, (on) => { strict = on; show(); }, strictTitle))),
+          run, service, validity,
+          h('p', { class: 'small muted enrol-after' }, 'Enrolling stores an identity on that machine and uses up the token. From then on ', mono('galactus-node run'), ' reconnects without a new one. What the machine allows can only be changed on it, with ', mono('galactus-node config'), '.'),
+        ]
+        : [h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Run this on the new machine'), copyField(whole, { wrap: true, label: 'Copy command' }), validity)];
+      if (parts) show();
+      fill(stage, body,
         h('div', { class: 'enrol-wait', role: 'status' }, h('span', { class: 'orbit is-live' }), h('span', null, 'Waiting for the node to come online…')),
         button('Create a different token', { kind: 'ghost', size: 'sm', onclick: () => start() }));
       const timer = setTimeout(() => start(note('That token expired before a machine used it. Create a new one.', { tone: 'warning', icon: 'hourglass' })), Math.max(0, new Date(expires).getTime() - Date.now()));

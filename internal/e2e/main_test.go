@@ -45,6 +45,8 @@ func TestMain(m *testing.M) {
 		os.Exit(runTool(tool))
 	}
 	flag.Parse()
+	// The fake agent CLIs do not answer the account checks.
+	os.Setenv("GALACTUS_ACCOUNT_CHECKS", "manual")
 	os.Exit(runSuite(m))
 }
 

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { Timeline, activity, search, splitAttachments, touchedFiles } from '../ui/static/js/lib/timeline.js';
+import { Timeline, activity, search, splitAttachments, touchedFiles, stepSummary, toolsIn, preparing } from '../ui/static/js/lib/timeline.js';
 
 // The golden files of internal/agent are what each CLI adapter really
 // produces: "kind   {json}" per line. Upper-case lines are adapter metadata.
@@ -16,20 +16,27 @@ function golden(name) {
 }
 const ev = (seq, kind, data) => ({ session_id: 's', seq, time: new Date(1e12 + seq * 1000).toISOString(), kind, data });
 const build = (events) => { const tl = new Timeline(); tl.add(events); return tl; };
+// The items with every stack of steps replaced by its steps.
+const flat = (tl) => tl.items.flatMap((i) => (i.type === 'steps' ? i.children : [i]));
 
 test('claude turn: sub-agent events nest under their Task, results pair up', () => {
   const tl = build(golden('claude/turn'));
-  const types = tl.items.map((i) => i.type);
+  assert.deepEqual(tl.items.map((i) => i.type), ['steps', 'assistant', 'steps', 'tool', 'error', 'assistant', 'system', 'assistant', 'turnend']);
+  const types = flat(tl).map((i) => i.type);
   assert.deepEqual(types, ['thinking', 'assistant', 'tool', 'tool', 'error', 'assistant', 'system', 'assistant', 'turnend']);
-  const bash = tl.items[2];
+  const bash = tl.items[2].children[0];
   assert.equal(bash.view.kind, 'shell');
   assert.equal(bash.done, true);
   assert.equal(bash.output, 'README.md\nmain.go');
   const task = tl.items[3];
   assert.equal(task.view.kind, 'task');
   assert.equal(task.children.length, 1);
-  assert.equal(task.children[0].view.kind, 'read');
-  assert.equal(task.children[0].done, true);
+  const inner = toolsIn(task.children);
+  assert.equal(inner.length, 1);
+  assert.equal(inner[0].view.kind, 'read');
+  assert.equal(inner[0].done, true);
+  assert.equal(Timeline.inThread(inner[0]), true);
+  assert.equal(Timeline.inThread(bash), false);
   assert.equal(task.done, true);
   assert.equal(tl.items[4].warning, true);
   assert.equal(tl.usage.rate.status, 'allowed');
@@ -48,13 +55,13 @@ test('claude limit and interrupt', () => {
 
 test('codex turn: repeated todo_list updates one item and sets the plan', () => {
   const tl = build(golden('codex/turn'));
-  const todos = tl.items.filter((i) => i.type === 'tool' && i.view.kind === 'todo');
+  const todos = flat(tl).filter((i) => i.type === 'tool' && i.view.kind === 'todo');
   assert.equal(todos.length, 1);
   assert.equal(tl.plan.total, 2);
   assert.equal(tl.plan.done, 2, 'the final tool_result carries the finished list');
-  const kinds = tl.items.filter((i) => i.type === 'tool').map((i) => i.view.kind);
+  const kinds = flat(tl).filter((i) => i.type === 'tool').map((i) => i.view.kind);
   assert.deepEqual(kinds, ['todo', 'shell', 'shell', 'files', 'galactus', 'websearch']);
-  const shells = tl.items.filter((i) => i.type === 'tool' && i.view.kind === 'shell');
+  const shells = flat(tl).filter((i) => i.type === 'tool' && i.view.kind === 'shell');
   assert.equal(shells[0].view.command, 'ls', 'bash -lc is unwrapped');
   assert.equal(shells[1].isError, true);
   assert.deepEqual(touchedFiles(tl).map((f) => [f.path, f.status]).sort(), [['/work/main.go', 'modified'], ['/work/main_test.go', 'added']]);
@@ -67,14 +74,15 @@ test('codex item ids restart every turn', () => {
     ev(3, 'tool_use', { id: 'item_1', name: 'command_execution', input: { command: 'bash -lc pwd' } }),
     ev(4, 'tool_result', { id: 'item_1', output: '/work', is_error: false }),
   ]);
-  assert.equal(tl.items.length, 2);
-  assert.equal(tl.items[0].output, 'a');
-  assert.equal(tl.items[1].output, '/work');
+  assert.equal(tl.items.length, 1, 'both calls share a stack');
+  assert.equal(flat(tl).length, 2);
+  assert.equal(flat(tl)[0].output, 'a');
+  assert.equal(flat(tl)[1].output, '/work');
 });
 
 test('gemini turn: structured error output', () => {
   const tl = build(golden('gemini/turn'));
-  const replace = tl.items.find((i) => i.type === 'tool' && i.view.kind === 'edit');
+  const replace = flat(tl).find((i) => i.type === 'tool' && i.view.kind === 'edit');
   assert.equal(replace.isError, true);
   assert.deepEqual(replace.view.edits, [{ old: 'teh', new: 'the' }]);
   assert.equal(touchedFiles(tl).length, 0, 'a failed edit changed nothing');
@@ -94,6 +102,73 @@ test('deltas accumulate and are replaced by the complete message', () => {
   assert.equal(tl.items.at(-1).text, 'Hello there');
   tl.add({ session_id: 's', seq: 0, kind: 'delta', data: { text: 'x' } });
   assert.equal(tl.items.length, 3, 'delta and raw events never become items');
+});
+
+test('a tool call being written is named, its input never reaches the reply', () => {
+  const tl = build([ev(1, 'user', { text: 'hi' })]);
+  tl.delta({ text: 'Let me look.' });
+  tl.delta({ text: '', tool: { id: 't1', name: 'Bash' } });
+  tl.delta({ text: '{"command": "ls', tool: { id: 't1', name: 'Bash' } });
+  tl.delta({ text: ' -la"}', tool: { id: 't1', name: 'Bash' } });
+  assert.equal(tl.stream.text, 'Let me look.');
+  assert.deepEqual(tl.stream.tool, { id: 't1', name: 'Bash', size: 21 });
+  assert.equal(activity(tl, 'running').text, 'Writing a reply');
+  tl.add(ev(2, 'assistant', { text: 'Let me look.' }));
+  tl.delta({ text: '{"comm', tool: { id: 't1', name: 'Bash' } });
+  assert.equal(activity(tl, 'running').text, 'Writing a command');
+  tl.add(ev(3, 'tool_use', { id: 't1', name: 'Bash', input: { command: 'ls -la' } }));
+  assert.equal(tl.stream.tool, null, 'the finished call replaces the note');
+  assert.equal(tl.stream.text, '');
+  // What a sub-agent writes is not the main agent's reply.
+  tl.delta({ text: 'inner words', parent_tool_use_id: 't9' });
+  tl.delta({ text: '{"x":1}', tool: { id: 't2', name: 'Read' }, parent_tool_use_id: 't9' });
+  assert.equal(tl.stream.text, '');
+  assert.equal(tl.stream.tool, null);
+  tl.delta({ text: '{"file', tool: { id: 't3', name: 'Edit' } });
+  tl.add(ev(4, 'state', { state: 'idle' }));
+  assert.equal(tl.stream.tool, null, 'an ended turn leaves nothing half-written');
+  assert.equal(preparing('Task'), 'Briefing a sub-agent');
+  assert.equal(preparing('mcp__x__y'), 'Preparing mcp__x__y');
+});
+
+test('consecutive steps share a stack; replies, cards and sub-agents end it', () => {
+  const tl = build([
+    ev(1, 'user', { text: 'go' }),
+    ev(2, 'thinking', { text: 'hm' }),
+    ev(3, 'tool_use', { id: 'a', name: 'Bash', input: { command: 'ls' } }),
+    ev(4, 'tool_result', { id: 'a', output: 'x', is_error: false }),
+    ev(5, 'tool_use', { id: 'b', name: 'Read', input: { file_path: '/x' } }),
+    ev(6, 'tool_result', { id: 'b', output: 'nope', is_error: true }),
+    ev(7, 'tool_use', { id: 'c', name: 'Bash', input: { command: 'make' } }),
+    ev(8, 'tool_use', { id: 'd', name: 'Bash', input: { command: 'galactus run -- go test ./...' } }),
+    ev(9, 'tool_use', { id: 'e', name: 'Task', input: { description: 'Look around', prompt: 'p', model: 'haiku', subagent_type: 'Explore' } }),
+    ev(10, 'tool_use', { id: 'f', name: 'Grep', input: { pattern: 'x' }, parent_tool_use_id: 'e' }),
+    ev(11, 'tool_use', { id: 'g', name: 'Edit', input: { file_path: '/y', old_string: 'a', new_string: 'b' } }),
+    ev(12, 'assistant', { text: 'done' }),
+  ]);
+  assert.deepEqual(tl.items.map((i) => i.type), ['user', 'steps', 'tool', 'tool', 'steps', 'assistant']);
+  const stack = tl.items[1];
+  assert.equal(stack.key, 'gs2');
+  assert.deepEqual(stack.children.map((c) => c.key), ['s2', 's3', 's5', 's7']);
+  const sum = stepSummary(stack);
+  assert.equal(sum.steps, 3);
+  assert.deepEqual(sum.parts, ['2 commands', '1 read']);
+  assert.equal(sum.failed, 1);
+  assert.deepEqual(sum.running.map((r) => r.id), ['c']);
+  assert.equal(tl.items[2].view.sub, 'run', 'a job is a card of its own');
+  const task = tl.items[3];
+  assert.equal(task.view.model, 'haiku');
+  assert.equal(task.view.agent, 'Explore');
+  assert.deepEqual(task.children.map((c) => c.type), ['steps']);
+  assert.deepEqual(tl.agents().map((t) => t.id), ['e']);
+  assert.deepEqual(tl.running().map((t) => t.id), ['c', 'd', 'e', 'f', 'g']);
+  // A change deep inside redraws the top-level item that holds it.
+  tl.takeChanged();
+  tl.add(ev(13, 'tool_result', { id: 'f', output: '', is_error: false }));
+  assert.deepEqual([...tl.takeChanged()], ['s9']);
+  tl.add(ev(14, 'tool_result', { id: 'c', output: '', is_error: false }));
+  assert.deepEqual([...tl.takeChanged()], ['gs2']);
+  assert.deepEqual(search(tl, 'make'), ['gs2']);
 });
 
 test('queue is derived from state notes', () => {
@@ -118,13 +193,13 @@ test('state notes, stale tools, plan from TodoWrite', () => {
   assert.equal(activity(tl, 'running').text, 'Running sleep 100');
   assert.equal(tl.plan.done, 1);
   tl.add(ev(3, 'state', { state: 'idle', detail: 'turn interrupted' }));
-  assert.equal(tl.items[1].stale, true);
+  assert.equal(flat(tl)[1].stale, true);
   assert.equal(tl.items.at(-1).note, true);
   assert.equal(activity(tl, 'idle').tone, 'muted');
   tl.add(ev(4, 'state', { state: 'limited', detail: 'limit', until: '2030-01-01T00:00:00Z' }));
   assert.equal(tl.items.at(-1).note, false);
   tl.add(ev(5, 'state', { state: 'running', detail: '' }));
-  assert.equal(tl.items.length, 4, 'plain running/idle makes no line');
+  assert.equal(tl.items.length, 3, 'plain running/idle makes no line');
 });
 
 test('prepend rebuilds and resolves results whose call was on an earlier page', () => {
@@ -137,8 +212,8 @@ test('prepend rebuilds and resolves results whose call was on an earlier page', 
   const tl = build(all.slice(2));
   assert.equal(tl.items.length, 1, 'orphan result is dropped');
   assert.equal(tl.prepend(all.slice(0, 2)), 2);
-  assert.deepEqual(tl.items.map((i) => i.type), ['user', 'tool', 'assistant']);
-  assert.equal(tl.items[1].done, true);
+  assert.deepEqual(tl.items.map((i) => i.type), ['user', 'steps', 'assistant']);
+  assert.equal(flat(tl)[1].done, true);
   assert.equal(tl.firstSeq, 1);
   assert.equal(tl.add(all), 0, 'events already seen are ignored');
 });
@@ -151,7 +226,7 @@ test('search and attachments', () => {
   ]);
   assert.deepEqual(tl.items[0].files, ['/up/a.png', '/up/b.txt']);
   assert.equal(tl.items[0].text, 'Fix the parser');
-  assert.deepEqual(search(tl, 'tokenizer'), ['s2', 's3']);
+  assert.deepEqual(search(tl, 'tokenizer'), ['gs2', 's3']);
   assert.deepEqual(search(tl, ''), []);
   assert.deepEqual(splitAttachments('no files here'), { text: 'no files here', files: [] });
 });

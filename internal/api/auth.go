@@ -25,6 +25,7 @@ import (
 	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/go-webauthn/webauthn/webauthn"
 
+	"github.com/megakuul/galactus/internal/access"
 	"github.com/megakuul/galactus/internal/core"
 )
 
@@ -58,6 +59,8 @@ type sessionRecord struct {
 	Expires time.Time `json:"expires"`
 	// Confirmed is when a passkey was last presented in this session.
 	Confirmed time.Time `json:"confirmed"`
+	// User is who logged in.
+	User string `json:"user"`
 }
 
 // session is a validated login session of the current request.
@@ -66,6 +69,9 @@ type session struct {
 	// leaked database does not contain usable cookies.
 	hash string
 	rec  sessionRecord
+	// user is the record's user as of this request: role changes and
+	// disabling take effect on the next one.
+	user access.User
 }
 
 type storedPasskey struct {
@@ -73,6 +79,8 @@ type storedPasskey struct {
 	Name       string              `json:"name"`
 	CreatedAt  time.Time           `json:"created_at"`
 	LastUsedAt time.Time           `json:"last_used_at"`
+	// User is whose passkey this is.
+	User string `json:"user"`
 }
 
 type ceremonyKind int
@@ -96,7 +104,13 @@ type ceremony struct {
 	// owner is the login session that started an "add passkey" registration
 	// or a re-authentication;
 	// only that session may finish it.
-	owner   string
+	owner string
+	// handle and userName are the WebAuthn user the registration is for:
+	// an existing user's, or those of the user it will create.
+	handle   []byte
+	userName string
+	// invite is the invitation token a registration redeems.
+	invite  string
 	expires time.Time
 }
 
@@ -120,15 +134,16 @@ type auth struct {
 	loose  *limiter // state and logout, which the UI calls on every load
 }
 
-// waUser is the single user of the installation.
+// waUser is a user as the WebAuthn library wants to see one.
 type waUser struct {
 	id    []byte
+	name  string
 	creds []webauthn.Credential
 }
 
 func (u *waUser) WebAuthnID() []byte                         { return u.id }
-func (u *waUser) WebAuthnName() string                       { return "galactus" }
-func (u *waUser) WebAuthnDisplayName() string                { return "Galactus" }
+func (u *waUser) WebAuthnName() string                       { return u.name }
+func (u *waUser) WebAuthnDisplayName() string                { return u.name }
 func (u *waUser) WebAuthnCredentials() []webauthn.Credential { return u.creds }
 
 func newAuth(s *Server) (*auth, error) {
@@ -171,6 +186,9 @@ func newAuth(s *Server) (*auth, error) {
 	keys, err := a.passkeys(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("api: loading passkeys: %w", err)
+	}
+	if err := a.adopt(ctx, keys); err != nil {
+		return nil, fmt.Errorf("api: moving the existing login to a user: %w", err)
 	}
 	if len(keys) == 0 {
 		token, err := randomToken()
@@ -268,31 +286,96 @@ func (a *auth) putPasskey(ctx context.Context, p storedPasskey) error {
 	return a.s.deps.Store.KVPut(ctx, nsPasskeys, base64.RawURLEncoding.EncodeToString(p.Credential.ID), b)
 }
 
-// user loads the single user. The user handle is random and created once; it
-// is what a passkey returns at login to say whose it is.
-func (a *auth) user(ctx context.Context) (*waUser, error) {
-	keys, err := a.passkeys(ctx)
-	if err != nil {
-		return nil, err
+// adopt turns an installation from before there were users into one with a
+// single administrator: the passkeys and logins that belong to nobody become
+// theirs. The administrator keeps the old user handle, which is what the
+// existing passkeys answer with at login.
+func (a *auth) adopt(ctx context.Context, keys []storedPasskey) error {
+	var orphans []storedPasskey
+	for _, k := range keys {
+		if k.User == "" {
+			orphans = append(orphans, k)
+		}
 	}
-	a.regMu.Lock()
-	defer a.regMu.Unlock()
+	if len(orphans) == 0 {
+		return nil
+	}
+	handle, err := a.legacyHandle(ctx)
+	if err != nil {
+		return err
+	}
+	if handle == nil {
+		return errors.New("passkeys without a user exist, but the user handle they were registered for is gone")
+	}
+	owner, err := a.s.access.UserByHandle(ctx, handle)
+	if errors.Is(err, core.ErrNotFound) {
+		owner, err = a.s.access.CreateUser(ctx, "Admin", access.RoleAdmin, handle)
+	}
+	if err != nil {
+		return err
+	}
+	for _, k := range orphans {
+		k.User = owner.ID
+		if err := a.putPasskey(ctx, k); err != nil {
+			return err
+		}
+	}
+	all, err := a.s.deps.Store.KVList(ctx, nsSessions)
+	if err != nil {
+		return err
+	}
+	for hash, raw := range all {
+		var rec sessionRecord
+		if json.Unmarshal(raw, &rec) != nil || rec.User != "" {
+			continue
+		}
+		rec.User = owner.ID
+		if b, err := json.Marshal(rec); err == nil {
+			if err := a.s.deps.Store.KVPut(ctx, nsSessions, hash, b); err != nil {
+				return err
+			}
+		}
+	}
+	a.s.log.Info("api: the existing passkeys now belong to the first administrator", "user", owner.ID, "passkeys", len(orphans))
+	return nil
+}
+
+// legacyHandle is the user handle of the installation's single user from
+// before there were users, nil when there never was one.
+func (a *auth) legacyHandle(ctx context.Context) ([]byte, error) {
 	id, err := a.s.deps.Store.KVGet(ctx, nsAuth, keyUserID)
 	if errors.Is(err, core.ErrNotFound) || (err == nil && len(id) == 0) {
-		id = make([]byte, 32)
-		if _, err := io.ReadFull(rand.Reader, id); err != nil {
-			return nil, err
-		}
-		err = a.s.deps.Store.KVPut(ctx, nsAuth, keyUserID, id)
+		return nil, nil
 	}
+	return id, err
+}
+
+// passkeysOf returns one user's passkeys.
+func (a *auth) passkeysOf(ctx context.Context, userID string) ([]storedPasskey, error) {
+	all, err := a.passkeys(ctx)
 	if err != nil {
 		return nil, err
 	}
-	u := &waUser{id: id}
-	for _, k := range keys {
-		u.creds = append(u.creds, k.Credential)
+	out := all[:0]
+	for _, k := range all {
+		if k.User == userID {
+			out = append(out, k)
+		}
 	}
-	return u, nil
+	return out, nil
+}
+
+// waFor is the user with their passkeys, for a ceremony.
+func (a *auth) waFor(ctx context.Context, u access.User) (*waUser, error) {
+	keys, err := a.passkeysOf(ctx, u.ID)
+	if err != nil {
+		return nil, err
+	}
+	w := &waUser{id: u.Handle, name: u.Name}
+	for _, k := range keys {
+		w.creds = append(w.creds, k.Credential)
+	}
+	return w, nil
 }
 
 func (rec sessionRecord) valid(now time.Time) bool {
@@ -330,6 +413,17 @@ func (a *auth) authenticate(w http.ResponseWriter, r *http.Request) (*session, e
 			a.revoke(hash)
 			continue
 		}
+		// A login is only as good as its user: removed or disabled, and it
+		// is over, whatever the cookie says.
+		user, err := a.s.access.User(r.Context(), rec.User)
+		if err != nil && !errors.Is(err, core.ErrNotFound) {
+			return nil, err
+		}
+		if err != nil || user.Disabled {
+			_ = a.s.deps.Store.KVDelete(r.Context(), nsSessions, hash)
+			a.revoke(hash)
+			continue
+		}
 		if rec.Expires.Sub(now) < sessionIdle-sessionTouch {
 			rec.Expires = now.Add(sessionIdle)
 			if b, err := json.Marshal(rec); err == nil {
@@ -341,7 +435,7 @@ func (a *auth) authenticate(w http.ResponseWriter, r *http.Request) (*session, e
 				}
 			}
 		}
-		return &session{hash: hash, rec: rec}, nil
+		return &session{hash: hash, rec: rec, user: user}, nil
 	}
 	return nil, nil
 }
@@ -380,7 +474,7 @@ func (a *auth) clearCookie(w http.ResponseWriter) {
 
 // login creates a fresh session. The ID is always new, so a cookie planted
 // before the login never becomes a logged-in one.
-func (a *auth) login(ctx context.Context, w http.ResponseWriter) error {
+func (a *auth) login(ctx context.Context, w http.ResponseWriter, userID string) error {
 	var raw [32]byte
 	if _, err := io.ReadFull(rand.Reader, raw[:]); err != nil {
 		return err
@@ -388,7 +482,7 @@ func (a *auth) login(ctx context.Context, w http.ResponseWriter) error {
 	value := base64.RawURLEncoding.EncodeToString(raw[:])
 	now := a.s.now()
 	// A login is itself a fresh passkey assertion.
-	rec := sessionRecord{Created: now, Expires: now.Add(sessionIdle), Confirmed: now}
+	rec := sessionRecord{Created: now, Expires: now.Add(sessionIdle), Confirmed: now, User: userID}
 	b, err := json.Marshal(rec)
 	if err != nil {
 		return err
@@ -575,12 +669,45 @@ func (a *auth) handleState(w http.ResponseWriter, r *http.Request) {
 		// ConfirmedUntil is when the passkey has to be presented again for
 		// destructive actions; null when that is now.
 		ConfirmedUntil *time.Time `json:"confirmed_until"`
+		// User is who is logged in, with what their role allows; null
+		// when nobody is.
+		User *stateUser `json:"user"`
 	}{SetupNeeded: len(keys) == 0, LoggedIn: sess != nil}
+	if sess != nil {
+		out.User = &stateUser{ID: sess.user.ID, Name: sess.user.Name, Role: sess.user.Role, Permissions: access.Permissions(sess.user.Role)}
+	}
 	if a.confirmed(sess) {
 		t := sess.rec.Confirmed.Add(reauthWindow).UTC()
 		out.ConfirmedUntil = &t
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+type stateUser struct {
+	ID          string              `json:"id"`
+	Name        string              `json:"name"`
+	Role        access.Role         `json:"role"`
+	Permissions []access.Permission `json:"permissions"`
+}
+
+// handleInvite tells the holder of an invitation whom it is for, so the
+// page can greet them before they create a passkey. It does not use it up.
+func (a *auth) handleInvite(w http.ResponseWriter, r *http.Request) {
+	if a.limited(a.strict, w, r) {
+		return
+	}
+	var in struct {
+		Invite string `json:"invite"`
+	}
+	if !readJSON(w, r, &in, false) {
+		return
+	}
+	inv, err := a.s.access.LookInvite(r.Context(), in.Invite)
+	if err != nil {
+		httpError(w, http.StatusNotFound, "this invitation is not valid any more; ask for a new one")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"name": inv.Name, "role": inv.Role, "expires_at": inv.Expires})
 }
 
 func passkeyName(name string) string {
@@ -597,7 +724,12 @@ func (a *auth) handleRegisterBegin(w http.ResponseWriter, r *http.Request) {
 	}
 	var in struct {
 		SetupToken string `json:"setup_token"`
-		Name       string `json:"name"`
+		// Invite is an invitation token: the registration creates the
+		// invited user.
+		Invite string `json:"invite"`
+		Name   string `json:"name"`
+		// UserName is what the first user is called; "Admin" when empty.
+		UserName string `json:"user_name"`
 	}
 	if !readJSON(w, r, &in, true) {
 		return
@@ -607,33 +739,64 @@ func (a *auth) handleRegisterBegin(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, "session lookup", err)
 		return
 	}
-	user, err := a.user(r.Context())
+	all, err := a.passkeys(r.Context())
 	if err != nil {
-		a.fail(w, "loading user", err)
+		a.fail(w, "loading passkeys", err)
 		return
 	}
 
 	c := &ceremony{kind: ceremonyRegister, name: passkeyName(in.Name)}
+	user := &waUser{}
 	switch {
+	case in.Invite != "":
+		if sess != nil {
+			httpError(w, http.StatusConflict, "you are logged in; log out to accept an invitation for someone else")
+			return
+		}
+		inv, err := a.s.access.LookInvite(r.Context(), in.Invite)
+		if err != nil {
+			httpError(w, http.StatusForbidden, "this invitation is not valid any more; ask for a new one")
+			return
+		}
+		c.invite, c.userName = in.Invite, inv.Name
 	case sess != nil:
 		// A new passkey is a permanent way in. Whoever holds only the
 		// session cookie must not be able to create one.
+		if user, err = a.waFor(r.Context(), sess.user); err != nil {
+			a.fail(w, "loading user", err)
+			return
+		}
 		if len(user.creds) > 0 && !a.confirmed(sess) {
 			writeReauthRequired(w)
 			return
 		}
-		c.owner = sess.hash
-	case len(user.creds) == 0:
+		c.owner, c.handle, c.userName = sess.hash, user.id, user.name
+	case len(all) == 0:
 		if !a.checkSetupToken(in.SetupToken) {
 			httpError(w, http.StatusForbidden, "invalid setup token")
 			return
 		}
 		c.viaToken = true
+		c.userName = strings.Join(strings.Fields(in.UserName), " ")
+		if c.userName == "" {
+			c.userName = "Admin"
+		}
+		c.userName = truncate(c.userName, 64)
 	default:
-		// A passkey exists: the setup token is void and only the owner,
-		// logged in, may add another.
+		// A passkey exists: the setup token is void. A new one is added by
+		// its user, logged in, or comes with an invitation.
 		httpError(w, http.StatusUnauthorized, "login required")
 		return
+	}
+	if c.handle == nil {
+		// A user that does not exist yet: the handle its passkey will
+		// answer with is chosen now and becomes the user's at the finish.
+		c.handle = make([]byte, 32)
+		if _, err := io.ReadFull(rand.Reader, c.handle); err != nil {
+			a.fail(w, "random", err)
+			return
+		}
+		user = &waUser{id: c.handle, name: c.userName}
 	}
 
 	opts, data, err := a.wa.BeginRegistration(user,
@@ -674,12 +837,11 @@ func (a *auth) handleRegisterFinish(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusUnauthorized, "login required")
 		return
 	}
-	user, err := a.user(r.Context())
-	if err != nil {
-		a.fail(w, "loading user", err)
+	if c.owner == "" && sess != nil {
+		httpError(w, http.StatusConflict, "you are logged in; log out to register as someone else")
 		return
 	}
-	cred, err := a.wa.CreateCredential(user, c.data, parsed)
+	cred, err := a.wa.CreateCredential(&waUser{id: c.handle, name: c.userName}, c.data, parsed)
 	if err != nil {
 		a.reject(w, http.StatusBadRequest, "registration failed", err)
 		return
@@ -691,16 +853,19 @@ func (a *auth) handleRegisterFinish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Whose passkey it is. For the setup token and an invitation the user
+	// is created here, after the passkey proved to be good, and under the
+	// lock: both are good for exactly one user.
 	a.regMu.Lock()
-	if c.viaToken {
+	var user access.User
+	switch {
+	case c.viaToken:
 		existing, err := a.passkeys(r.Context())
 		if err != nil {
 			a.regMu.Unlock()
 			a.fail(w, "loading passkeys", err)
 			return
 		}
-		// The token is good for exactly one passkey. A second ceremony that
-		// was begun with it loses here.
 		a.mu.Lock()
 		tokenValid := a.setupToken != nil
 		a.mu.Unlock()
@@ -709,8 +874,27 @@ func (a *auth) handleRegisterFinish(w http.ResponseWriter, r *http.Request) {
 			httpError(w, http.StatusForbidden, "setup token already used")
 			return
 		}
+		user, err = a.s.access.CreateUser(r.Context(), c.userName, access.RoleAdmin, c.handle)
+		if err != nil {
+			a.regMu.Unlock()
+			a.fail(w, "creating the first user", err)
+			return
+		}
+	case c.invite != "":
+		user, err = a.s.access.Redeem(r.Context(), c.invite, c.handle)
+		if err != nil {
+			a.regMu.Unlock()
+			if errors.Is(err, core.ErrNotFound) {
+				httpError(w, http.StatusForbidden, "this invitation is not valid any more; ask for a new one")
+				return
+			}
+			a.fail(w, "redeeming invitation", err)
+			return
+		}
+	default:
+		user = sess.user
 	}
-	err = a.putPasskey(r.Context(), storedPasskey{Credential: *cred, Name: c.name, CreatedAt: a.s.now()})
+	err = a.putPasskey(r.Context(), storedPasskey{Credential: *cred, Name: c.name, CreatedAt: a.s.now(), User: user.ID})
 	if err == nil && c.viaToken {
 		a.mu.Lock()
 		a.setupToken = nil
@@ -721,10 +905,10 @@ func (a *auth) handleRegisterFinish(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, "storing passkey", err)
 		return
 	}
-	a.s.log.Info("api: passkey registered", "first", c.viaToken, "client", a.s.clientIP(r))
+	a.s.log.Info("api: passkey registered", "user", user.ID, "first", c.viaToken, "invited", c.invite != "", "client", a.s.clientIP(r))
 
 	if sess == nil {
-		if err := a.login(r.Context(), w); err != nil {
+		if err := a.login(r.Context(), w, user.ID); err != nil {
 			a.fail(w, "creating session", err)
 			return
 		}
@@ -765,46 +949,49 @@ func (a *auth) beginAssertion(w http.ResponseWriter, r *http.Request, c *ceremon
 // finishAssertion verifies the answer to a login or re-authentication
 // challenge and records the passkey's use. It has written the response when
 // it returns false.
-func (a *auth) finishAssertion(w http.ResponseWriter, r *http.Request, kind ceremonyKind, owner func(c *ceremony) bool) bool {
+func (a *auth) finishAssertion(w http.ResponseWriter, r *http.Request, kind ceremonyKind, owner func(c *ceremony) bool) (access.User, bool) {
+	var who access.User
 	body, ok := readAuthBody(w, r)
 	if !ok {
-		return false
+		return who, false
 	}
 	parsed, err := protocol.ParseCredentialRequestResponseBytes(body)
 	if err != nil {
 		a.reject(w, http.StatusBadRequest, "invalid login response", err)
-		return false
+		return who, false
 	}
 	c := a.takeCeremony(parsed.Response.CollectedClientData.Challenge, kind)
 	if c == nil {
 		httpError(w, http.StatusBadRequest, "login expired, start again")
-		return false
+		return who, false
 	}
 	if !owner(c) {
 		httpError(w, http.StatusUnauthorized, "login required")
-		return false
+		return who, false
 	}
-	user, err := a.user(r.Context())
-	if err != nil {
-		a.fail(w, "loading user", err)
-		return false
-	}
+	// The passkey says whose it is; the signature is then checked against
+	// that user's passkeys only.
 	find := func(rawID, userHandle []byte) (webauthn.User, error) {
-		if !bytes.Equal(userHandle, user.id) {
+		u, err := a.s.access.UserByHandle(r.Context(), userHandle)
+		if err != nil {
 			return nil, errors.New("unknown user handle")
 		}
-		return user, nil
+		if u.Disabled {
+			return nil, errors.New("the user is disabled")
+		}
+		who = u
+		return a.waFor(r.Context(), u)
 	}
 	_, cred, err := a.wa.ValidatePasskeyLogin(find, c.data, parsed)
 	if err != nil {
 		// One message for every reason: a caller without a valid passkey
 		// learns nothing about why it was refused.
 		a.reject(w, http.StatusUnauthorized, "login failed", err)
-		return false
+		return who, false
 	}
 	if !cred.Flags.UserVerified {
 		a.reject(w, http.StatusUnauthorized, "login failed", errors.New("user verification flag not set"))
-		return false
+		return who, false
 	}
 	if cred.Authenticator.CloneWarning {
 		// The signature counter went backwards: two copies of the key are in
@@ -812,31 +999,32 @@ func (a *auth) finishAssertion(w http.ResponseWriter, r *http.Request, kind cere
 		// authenticator (the one with the higher counter) keeps working.
 		a.s.log.Error("api: passkey signature counter went backwards, login refused (possible cloned authenticator)", "client", a.s.clientIP(r))
 		httpError(w, http.StatusUnauthorized, "login failed")
-		return false
+		return who, false
 	}
 	for _, k := range mustPasskeys(a, r.Context()) {
-		if bytes.Equal(k.Credential.ID, cred.ID) {
+		if k.User == who.ID && bytes.Equal(k.Credential.ID, cred.ID) {
 			k.Credential = *cred
 			k.LastUsedAt = a.s.now()
 			if err := a.putPasskey(r.Context(), k); err != nil {
 				// Without the new counter stored, clone detection would
 				// silently stop working, so the login fails instead.
 				a.fail(w, "storing passkey counter", err)
-				return false
+				return who, false
 			}
 		}
 	}
-	return true
+	return who, true
 }
 
 func (a *auth) handleLoginFinish(w http.ResponseWriter, r *http.Request) {
 	if a.limited(a.strict, w, r) {
 		return
 	}
-	if !a.finishAssertion(w, r, ceremonyLogin, func(*ceremony) bool { return true }) {
+	who, ok := a.finishAssertion(w, r, ceremonyLogin, func(*ceremony) bool { return true })
+	if !ok {
 		return
 	}
-	if err := a.login(r.Context(), w); err != nil {
+	if err := a.login(r.Context(), w, who.ID); err != nil {
 		a.fail(w, "creating session", err)
 		return
 	}
@@ -875,7 +1063,13 @@ func (a *auth) handleReauthFinish(w http.ResponseWriter, r *http.Request) {
 	}
 	// Only the login session that asked for the challenge is confirmed by
 	// its answer.
-	if !a.finishAssertion(w, r, ceremonyReauth, func(c *ceremony) bool { return c.owner == sess.hash }) {
+	who, ok := a.finishAssertion(w, r, ceremonyReauth, func(c *ceremony) bool { return c.owner == sess.hash })
+	if !ok {
+		return
+	}
+	if who.ID != sess.user.ID {
+		// Somebody else's passkey, however valid, confirms nothing here.
+		httpError(w, http.StatusUnauthorized, "login failed")
 		return
 	}
 	sess.rec.Confirmed = a.s.now()
@@ -923,10 +1117,11 @@ func (a *auth) handlePasskeys(w http.ResponseWriter, r *http.Request) {
 	if a.limited(a.loose, w, r) {
 		return
 	}
-	if _, ok := a.need(w, r); !ok {
+	sess, ok := a.need(w, r)
+	if !ok {
 		return
 	}
-	keys, err := a.passkeys(r.Context())
+	keys, err := a.passkeysOf(r.Context(), sess.user.ID)
 	if err != nil {
 		a.fail(w, "loading passkeys", err)
 		return
@@ -966,7 +1161,7 @@ func (a *auth) handlePasskeyDelete(w http.ResponseWriter, r *http.Request) {
 	// Under the registration lock, so that two deletions cannot each see
 	// "one other passkey left" and together remove the last way in.
 	a.regMu.Lock()
-	keys, err := a.passkeys(r.Context())
+	keys, err := a.passkeysOf(r.Context(), sess.user.ID)
 	if err != nil {
 		a.regMu.Unlock()
 		a.fail(w, "loading passkeys", err)
@@ -983,7 +1178,7 @@ func (a *auth) handlePasskeyDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	case len(keys) <= 1:
 		a.regMu.Unlock()
-		httpError(w, http.StatusConflict, "the last passkey cannot be deleted: nobody could log in any more")
+		httpError(w, http.StatusConflict, "your last passkey cannot be deleted: you could not log in any more")
 		return
 	}
 	err = a.s.deps.Store.KVDelete(r.Context(), nsPasskeys, id)
@@ -996,27 +1191,46 @@ func (a *auth) handlePasskeyDelete(w http.ResponseWriter, r *http.Request) {
 
 	// A passkey is deleted because its device is gone or not trusted any
 	// more. Logins made with it must not outlive it, and since sessions do
-	// not record which passkey made them, every other session ends.
-	if err := a.endOtherSessions(r.Context(), sess.hash); err != nil {
+	// not record which passkey made them, every other session of the user
+	// ends.
+	if err := a.endUserSessions(r.Context(), sess.user.ID, sess.hash); err != nil {
 		a.fail(w, "ending other sessions", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, empty)
 }
 
-func (a *auth) endOtherSessions(ctx context.Context, keep string) error {
+// endUserSessions ends the logins of a user, except keep.
+func (a *auth) endUserSessions(ctx context.Context, userID, keep string) error {
 	all, err := a.s.deps.Store.KVList(ctx, nsSessions)
 	if err != nil {
 		return err
 	}
-	for hash := range all {
-		if hash == keep {
+	for hash, raw := range all {
+		var rec sessionRecord
+		if hash == keep || (json.Unmarshal(raw, &rec) == nil && rec.User != userID) {
 			continue
 		}
 		if err := a.s.deps.Store.KVDelete(ctx, nsSessions, hash); err != nil && !errors.Is(err, core.ErrNotFound) {
 			return err
 		}
 		a.revoke(hash)
+	}
+	return nil
+}
+
+// deleteUserPasskeys removes every passkey of a user who was removed.
+func (a *auth) deleteUserPasskeys(ctx context.Context, userID string) error {
+	a.regMu.Lock()
+	defer a.regMu.Unlock()
+	keys, err := a.passkeysOf(ctx, userID)
+	if err != nil {
+		return err
+	}
+	for _, k := range keys {
+		if err := a.s.deps.Store.KVDelete(ctx, nsPasskeys, passkeyID(k)); err != nil && !errors.Is(err, core.ErrNotFound) {
+			return err
+		}
 	}
 	return nil
 }

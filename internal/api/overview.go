@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/megakuul/galactus/internal/access"
 	"github.com/megakuul/galactus/internal/core"
 	"github.com/megakuul/galactus/internal/proto"
 )
@@ -69,6 +70,16 @@ func needsAttention(st core.SessionState) bool {
 func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), overviewTimeout)
 	defer cancel()
+	// Every part shows the user their own share of the installation.
+	me := currentUser(r)
+	var seesMu sync.Mutex
+	seesProject := s.sees(r)
+	sees := func(projectID string) bool {
+		seesMu.Lock()
+		defer seesMu.Unlock()
+		return seesProject(projectID)
+	}
+	usesNode, usesAccount := s.uses(r, access.Node), s.uses(r, access.Account)
 
 	out := overviewBody{
 		Questions:    []core.Question{},
@@ -100,6 +111,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
+		v = keep(v, func(q core.Question) bool { return sees(q.ProjectID) })
 		sort.SliceStable(v, func(i, j int) bool { return v[i].AskedAt.After(v[j].AskedAt) })
 		mu.Lock()
 		out.Questions = list(v)
@@ -114,6 +126,9 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 		attention := []core.Session{}
 		running := 0
 		for _, sess := range all {
+			if !sees(sess.ProjectID) {
+				continue
+			}
 			if sess.State == core.SessionRunning {
 				running++
 			}
@@ -131,16 +146,25 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 	part("pull_requests", func() error {
-		v, err := s.deps.Projects.PullRequests(ctx, "", overviewPRs)
+		n := overviewPRs
+		if !me.Admin() {
+			// The newest ones of everybody, cut down to the user's.
+			n = maxListLimit
+		}
+		v, err := s.deps.Projects.PullRequests(ctx, "", n)
 		if err != nil {
 			return err
+		}
+		v = keep(v, func(p core.PullRequestOpened) bool { return sees(p.ProjectID) })
+		if len(v) > overviewPRs {
+			v = v[:overviewPRs]
 		}
 		mu.Lock()
 		out.PullRequests = list(v)
 		mu.Unlock()
 		return nil
 	})
-	if s.deps.Deployments != nil {
+	if s.deps.Deployments != nil && me.Can(access.ManageInstance) {
 		part("deployments", func() error {
 			v, err := s.deps.Deployments.List(ctx, "", "", 5*overviewDeployments)
 			if err != nil {
@@ -169,6 +193,9 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 		nodes := []overviewNode{}
 		offline := 0
 		for _, n := range v {
+			if !usesNode(n.ID) {
+				continue
+			}
 			if !n.Online {
 				offline++
 				continue
@@ -187,7 +214,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		mu.Lock()
-		out.Accounts = list(v)
+		out.Accounts = keep(v, func(a core.Account) bool { return usesAccount(a.ID) })
 		mu.Unlock()
 		return nil
 	})

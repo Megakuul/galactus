@@ -238,9 +238,13 @@ func (m *Manager) Login(ctx context.Context, accountID string, cols, rows int) (
 			<-p.Done()
 		}
 		cleanup()
-		// The account may be usable now; let the UI refresh it.
+		// The account may be usable now; let the UI refresh it, and ask the
+		// CLI what the login offers and how much of it is used.
 		if acc, err := m.deps.Accounts.Get(context.Background(), accountID); err == nil {
 			m.deps.Bus.Publish(core.TopicAccount, acc)
+		}
+		if m.autoChecks {
+			m.checkSoon(accountID)
 		}
 	}()
 	return &terminal{p: p}, nil

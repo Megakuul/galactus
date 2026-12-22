@@ -127,6 +127,98 @@ unit made `clone3()` fail, so no sandbox could start (the VM test used a
 stand-in for galactusd and missed it); unused backup credential paths blocked
 startup.
 
+Since then: accounts are checked through their CLIs (models, plan, usage;
+D35); the node helper can install itself as a user service and refuse
+unisolated jobs (D33); projects show an icon found in their repository;
+jobs survive the loss of their machine by running again (D36); the Go
+build of the flake is split into per-package derivations (`nix/go.nix`).
+The console changes of this round were loaded in headless Chromium against
+the demo server (no script errors, screenshots looked at), not used by hand.
+Side questions (D39): the exact Claude Code invocation was run for real
+against a small conversation that was idle; branching a conversation while
+its own process is in the middle of a turn has not been tried. A branch
+left open when galactusd restarts or the browser dies is forgotten but its
+transcript stays in the account's directory.
+
+Users, roles and sharing (D40 to D43, R11): built and covered by tests at
+every enforcement point (API routes, lists, stream filter, account pool,
+scheduler, agent API, invitation and login with virtual passkeys, the
+upgrade of a single-user installation). Not done for real: a second person
+with a real passkey on a second device, a member's real agent session on a
+shared account, a member's job on a shared node. Limits to know:
+
+- Sharing an account hands over its login in effect: the CLI's credentials
+  are inside the sandbox of every session that runs on it, and an agent can
+  be told to print them. Share accounts only with people you would give the
+  subscription to.
+- Everybody pushes and opens pull requests through the installation's one
+  GitHub token, so GitHub shows the same author for all users.
+- Deploy keys, targets, deployments and backups are for administrators only
+  in the web API. A session in a project can still deploy to that project's
+  targets where the target allows sessions (D15), whoever steers it: do not
+  share a project "to work in" with someone who must not deploy it.
+- A preview that was opened stays open in that browser until its login
+  ends, also if the share is withdrawn in between.
+- Sessions started by the installation itself (Discord bot) are not tied to
+  a user and use every account and node.
+- All users see each other's names and roles.
+
+### Where the work stopped (2026-12-22)
+
+Finished and committed:
+
+- Users, roles and sharing in the backend (`internal/access`, the rules in
+  `internal/api/access.go`, the scoping in `internal/session`,
+  `internal/nodes`, `internal/accounts`, `internal/agentapi`), with tests
+  and the documentation (D40 to D43, R11, USER-GUIDE 16, API.md).
+- The guard that lets only administrators drive agents while the sandbox is
+  off, and "removed" notices passing the stream filter for every user. Their
+  tests passed in `internal/api`.
+
+Half-done, committed as it is:
+
+- The console for users and sharing. Nothing of it exists in
+  `internal/web/ui/static`: no Users page, no invitation page at
+  `#/invite/<token>` (the link the API hands out leads nowhere yet), no
+  sharing controls, no hiding of what a role may not do, no "Your name"
+  field in the first-run setup. USER-GUIDE section 16 describes that
+  console as if it existed.
+- The demo backend for it (`internal/web/devserver/access.go`,
+  `seed_access.go` and edits to `routes.go`, `routes_sessions.go`,
+  `seed.go`, `state.go`, `audience.go`): written, never compiled, never
+  run, not reviewed. It may not build; `go build ./internal/web/...` is the
+  first thing to run.
+- The last complete `go test ./...` reported a failure in `internal/e2e`
+  whose message was cut off; the rerun to read it was stopped. Until it is
+  read, assume the multi-user change broke an end-to-end scenario. The run
+  before the sandbox guard and the stream change was green.
+
+Not started:
+
+- Continuing after a usage limit more robustly and planning the 5-hour
+  windows. What exists is D31 (a limited session continues on the same
+  account when the limit lifts). The plan, none of it written: take the
+  reset time from the account's usage when the CLI names none, and back off
+  in steps instead of assuming an hour; continue one session per account
+  first and the others once it runs; a route and a switch for a session's
+  `auto_resume` (`Manager.SetAutoResume` has no caller); per account an
+  opt-in "keep a window running" that starts the next window as soon as the
+  last one ended, plus a forecast of when the window is used up. The start
+  turn was tried once against the real Claude Code 2.1.347 and answered
+  with about 580 tokens on Haiku:
+  `claude -p "OK?" --model haiku --max-turns 1 --output-format json
+  --no-session-persistence --system-prompt "Reply with the single word OK."
+  --tools ""`. Whether such a turn starts a window was not observed.
+- The pull request: `galactus pr` is refused by GitHub with 403 (the
+  token lacks write access to contents and pull requests).
+
+Known test caveats: `internal/winvm` `TestConfigDefaults` and the unix-socket
+tests fail when the checkout sits under a long path, as it does in a node's
+job workspace; run with `TMPDIR=/tmp`. `internal/agentapi`
+`TestArtifactCapsProp` fails on a case-insensitive file system (macOS).
+`internal/app` needs Linux. `internal/session` `TestBackgroundWork` failed once in a full run and passes alone (timing). One e2e run of the usage-limit scenario failed
+and passed on the next run without a change.
+
 `docs/security-review.md` is not published yet. Its critical and high
 findings are fixed in code; a second review of those fixes is outstanding.
 
@@ -157,8 +249,13 @@ Ordered. Each item is sized to be one session's work.
 6. **Wire screen streaming** (`internal/screencast`) into the node helper,
    `galactus screen` and the UI, and make `galactus run --display` use a
    virtual display by default.
-7. **Wire subscription usage probing** (`internal/usageprobe`) into the
-   session manager, so accounts show usage before a limit is hit.
+7. **Account checks, remaining parts.** Plan, models and usage are read
+   from each CLI (D35). Seen with a real account: Claude Code (models, plan,
+   `/usage` with session and weekly windows). Not seen signed in: Codex
+   (`account/read`, rate limits) and Antigravity (`agy models` prints an
+   error when signed out; its real layout is unknown and the parser is a
+   tolerant guess). Check both after the first real login and add fixtures.
+   A project-level default model is not there yet.
 8. **Account switching policy.** OpenAI's and Google's terms treat moving
    work between accounts to get past a limit as prohibited
    (`docs/spikes/subscription-usage.md`). Decide whether automatic

@@ -1,0 +1,804 @@
+// Package access holds the users of an installation and who may do what
+// with its projects, model accounts and nodes.
+//
+// The model is small on purpose. A user has one role. Every project, account
+// and node has one owner, who may share it with single users or with
+// everyone, at a level. Administrators may do everything. A resource nobody
+// owns (everything that existed before there were users) belongs to the
+// administrators.
+//
+// The package only answers questions. Enforcing the answers is the job of
+// whoever serves a request: the web API for people, the agent API and the
+// session manager for what a session does on its user's behalf.
+package access
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base32"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/megakuul/galactus/internal/core"
+)
+
+// Role is what a user may do beyond what is shared with them.
+type Role string
+
+const (
+	// RoleAdmin may do everything, including managing users.
+	RoleAdmin Role = "admin"
+	// RoleMember may create projects, bring model accounts and enrol nodes,
+	// which are then theirs, and use what is shared with them.
+	RoleMember Role = "member"
+	// RoleGuest may only use what is shared with them.
+	RoleGuest Role = "guest"
+)
+
+func (r Role) Valid() bool { return r == RoleAdmin || r == RoleMember || r == RoleGuest }
+
+// Permission is something a role allows regardless of any one resource.
+type Permission string
+
+const (
+	ManageUsers    Permission = "users.manage"
+	ManageInstance Permission = "instance.manage" // deploy keys and targets, global settings
+	CreateProjects Permission = "projects.create"
+	AddAccounts    Permission = "accounts.add"
+	EnrolNodes     Permission = "nodes.enrol"
+)
+
+var rolePermissions = map[Role][]Permission{
+	RoleAdmin:  {ManageUsers, ManageInstance, CreateProjects, AddAccounts, EnrolNodes},
+	RoleMember: {CreateProjects, AddAccounts, EnrolNodes},
+	RoleGuest:  {},
+}
+
+// Permissions lists what the role allows, for display.
+func Permissions(r Role) []Permission { return append([]Permission{}, rolePermissions[r]...) }
+
+// Level is how far a user's access to one resource goes. Levels are ordered.
+type Level int
+
+const (
+	None Level = iota
+	// Read: see it. A project's sessions and their output; an account's or
+	// node's existence is not something Read is granted for.
+	Read
+	// Use: work with it. Start and steer sessions in a project; run sessions
+	// on an account; run jobs on a node.
+	Use
+	// Manage: change, share and remove it. The owner and administrators.
+	Manage
+)
+
+func (l Level) String() string {
+	switch l {
+	case Read:
+		return "read"
+	case Use:
+		return "use"
+	case Manage:
+		return "manage"
+	}
+	return "none"
+}
+
+// ParseLevel reads a level that can be granted: "read" or "use".
+func ParseLevel(s string) (Level, error) {
+	switch s {
+	case "read":
+		return Read, nil
+	case "use":
+		return Use, nil
+	}
+	return None, fmt.Errorf("%w: level %q (want read or use)", core.ErrInvalid, s)
+}
+
+func (l Level) MarshalJSON() ([]byte, error) { return json.Marshal(l.String()) }
+func (l *Level) UnmarshalJSON(b []byte) error {
+	var s string
+	if err := json.Unmarshal(b, &s); err != nil {
+		return err
+	}
+	switch s {
+	case "manage":
+		*l = Manage
+	case "none", "":
+		*l = None
+	default:
+		v, err := ParseLevel(s)
+		if err != nil {
+			return err
+		}
+		*l = v
+	}
+	return nil
+}
+
+// Kind names what a share is about.
+type Kind string
+
+const (
+	Project Kind = "project"
+	Account Kind = "account"
+	Node    Kind = "node"
+)
+
+func (k Kind) Valid() bool { return k == Project || k == Account || k == Node }
+
+// Everyone is the grantee that stands for every user, present and future.
+const Everyone = "*"
+
+// User is a person with a login.
+type User struct {
+	ID       string    `json:"id"`
+	Name     string    `json:"name"`
+	Role     Role      `json:"role"`
+	Disabled bool      `json:"disabled"`
+	Created  time.Time `json:"created_at"`
+	// Handle is the WebAuthn user handle: what a passkey returns at login to
+	// say whose it is. Random, never shown.
+	Handle []byte `json:"handle"`
+}
+
+// Can reports whether the user's role allows p. A disabled user can nothing.
+func (u User) Can(p Permission) bool {
+	if u.Disabled {
+		return false
+	}
+	for _, have := range rolePermissions[u.Role] {
+		if have == p {
+			return true
+		}
+	}
+	return false
+}
+
+func (u User) Admin() bool { return u.Role == RoleAdmin && !u.Disabled }
+
+// Invite lets one person register a passkey and become a user. The token is
+// shown once; only its hash is kept.
+type Invite struct {
+	ID      string    `json:"id"`
+	Name    string    `json:"name"`
+	Role    Role      `json:"role"`
+	By      string    `json:"invited_by"`
+	Created time.Time `json:"created_at"`
+	Expires time.Time `json:"expires_at"`
+}
+
+// Share is who may reach one resource.
+type Share struct {
+	Owner string `json:"owner"`
+	// Grants maps a user ID, or Everyone, to Read or Use.
+	Grants map[string]Level `json:"grants"`
+}
+
+// KV is the part of core.Store this package needs.
+type KV interface {
+	KVGet(ctx context.Context, ns, key string) ([]byte, error)
+	KVPut(ctx context.Context, ns, key string, value []byte) error
+	KVDelete(ctx context.Context, ns, key string) error
+	KVList(ctx context.Context, ns string) (map[string][]byte, error)
+}
+
+const (
+	nsUsers    = "users"
+	nsInvites  = "invites"
+	nsShares   = "shares"
+	nsSessions = "session-users"
+
+	// InviteTTL is how long an invitation can be redeemed.
+	InviteTTL = 7 * 24 * time.Hour
+	maxName   = 64
+)
+
+// Service is safe for concurrent use. Users and shares are read on every
+// request, so both are kept in memory and written through.
+type Service struct {
+	kv  KV
+	now func() time.Time
+
+	mu       sync.RWMutex
+	loaded   bool
+	users    map[string]User
+	shares   map[string]Share  // "kind/id"
+	sessions map[string]string // session ID -> user ID
+}
+
+func New(kv KV) *Service { return &Service{kv: kv, now: time.Now} }
+
+func shareKey(k Kind, id string) string { return string(k) + "/" + id }
+
+func (s *Service) load(ctx context.Context) error {
+	s.mu.RLock()
+	ok := s.loaded
+	s.mu.RUnlock()
+	if ok {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.loaded {
+		return nil
+	}
+	users, shares, sessions := map[string]User{}, map[string]Share{}, map[string]string{}
+	raw, err := s.kv.KVList(ctx, nsUsers)
+	if err != nil {
+		return err
+	}
+	for k, v := range raw {
+		var u User
+		if err := json.Unmarshal(v, &u); err != nil {
+			return fmt.Errorf("access: user %s: %w", k, err)
+		}
+		users[u.ID] = u
+	}
+	if raw, err = s.kv.KVList(ctx, nsShares); err != nil {
+		return err
+	}
+	for k, v := range raw {
+		var sh Share
+		if err := json.Unmarshal(v, &sh); err != nil {
+			return fmt.Errorf("access: share %s: %w", k, err)
+		}
+		shares[k] = sh
+	}
+	if raw, err = s.kv.KVList(ctx, nsSessions); err != nil {
+		return err
+	}
+	for k, v := range raw {
+		sessions[k] = string(v)
+	}
+	s.users, s.shares, s.sessions, s.loaded = users, shares, sessions, true
+	return nil
+}
+
+func cleanName(name string) (string, error) {
+	name = strings.Join(strings.Fields(name), " ")
+	if name == "" || len(name) > maxName {
+		return "", fmt.Errorf("%w: a name of 1 to %d characters is required", core.ErrInvalid, maxName)
+	}
+	return name, nil
+}
+
+// ---------------------------------------------------------------- users
+
+// Users lists every user, administrators first, then by name.
+func (s *Service) Users(ctx context.Context) ([]User, error) {
+	if err := s.load(ctx); err != nil {
+		return nil, err
+	}
+	s.mu.RLock()
+	out := make([]User, 0, len(s.users))
+	for _, u := range s.users {
+		out = append(out, u)
+	}
+	s.mu.RUnlock()
+	sort.Slice(out, func(i, j int) bool {
+		if (out[i].Role == RoleAdmin) != (out[j].Role == RoleAdmin) {
+			return out[i].Role == RoleAdmin
+		}
+		if out[i].Name != out[j].Name {
+			return out[i].Name < out[j].Name
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out, nil
+}
+
+func (s *Service) User(ctx context.Context, id string) (User, error) {
+	if err := s.load(ctx); err != nil {
+		return User{}, err
+	}
+	s.mu.RLock()
+	u, ok := s.users[id]
+	s.mu.RUnlock()
+	if !ok {
+		return User{}, fmt.Errorf("user %q: %w", id, core.ErrNotFound)
+	}
+	return u, nil
+}
+
+// UserByHandle finds the user a passkey names.
+func (s *Service) UserByHandle(ctx context.Context, handle []byte) (User, error) {
+	if err := s.load(ctx); err != nil {
+		return User{}, err
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, u := range s.users {
+		if len(handle) > 0 && string(u.Handle) == string(handle) {
+			return u, nil
+		}
+	}
+	return User{}, fmt.Errorf("user: %w", core.ErrNotFound)
+}
+
+func (s *Service) putUser(ctx context.Context, u User) error {
+	b, err := json.Marshal(u)
+	if err != nil {
+		return err
+	}
+	if err := s.kv.KVPut(ctx, nsUsers, u.ID, b); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.users[u.ID] = u
+	s.mu.Unlock()
+	return nil
+}
+
+// CreateUser adds a user. handle is nil for a fresh random one; the first
+// administrator of an installation that already has passkeys keeps theirs.
+func (s *Service) CreateUser(ctx context.Context, name string, role Role, handle []byte) (User, error) {
+	if err := s.load(ctx); err != nil {
+		return User{}, err
+	}
+	name, err := cleanName(name)
+	if err != nil {
+		return User{}, err
+	}
+	if !role.Valid() {
+		return User{}, fmt.Errorf("%w: role %q (want admin, member or guest)", core.ErrInvalid, role)
+	}
+	if handle == nil {
+		handle = make([]byte, 32)
+		if _, err := rand.Read(handle); err != nil {
+			return User{}, err
+		}
+	}
+	u := User{ID: core.NewID(), Name: name, Role: role, Created: s.now().UTC(), Handle: handle}
+	return u, s.putUser(ctx, u)
+}
+
+// UserChange is what UpdateUser may change; nil fields stay.
+type UserChange struct {
+	Name     *string `json:"name"`
+	Role     *Role   `json:"role"`
+	Disabled *bool   `json:"disabled"`
+}
+
+// UpdateUser changes a user. It refuses to leave the installation without
+// an administrator who can log in.
+func (s *Service) UpdateUser(ctx context.Context, id string, c UserChange) (User, error) {
+	u, err := s.User(ctx, id)
+	if err != nil {
+		return User{}, err
+	}
+	was := u.Admin()
+	if c.Name != nil {
+		if u.Name, err = cleanName(*c.Name); err != nil {
+			return User{}, err
+		}
+	}
+	if c.Role != nil {
+		if !c.Role.Valid() {
+			return User{}, fmt.Errorf("%w: role %q (want admin, member or guest)", core.ErrInvalid, *c.Role)
+		}
+		u.Role = *c.Role
+	}
+	if c.Disabled != nil {
+		u.Disabled = *c.Disabled
+	}
+	if was && !u.Admin() && s.admins(id) == 0 {
+		return User{}, fmt.Errorf("%w: this is the last administrator", core.ErrConflict)
+	}
+	return u, s.putUser(ctx, u)
+}
+
+// admins counts the active administrators other than except.
+func (s *Service) admins(except string) int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	n := 0
+	for _, u := range s.users {
+		if u.ID != except && u.Admin() {
+			n++
+		}
+	}
+	return n
+}
+
+// RemoveUser deletes a user. What they owned goes to heir (an
+// administrator), what was shared with them is withdrawn, and the sessions
+// they started count as heir's.
+func (s *Service) RemoveUser(ctx context.Context, id, heir string) error {
+	u, err := s.User(ctx, id)
+	if err != nil {
+		return err
+	}
+	if id == heir {
+		return fmt.Errorf("%w: you cannot remove yourself", core.ErrConflict)
+	}
+	if h, err := s.User(ctx, heir); err != nil || !h.Admin() {
+		return fmt.Errorf("%w: what the user owns must go to an administrator", core.ErrInvalid)
+	}
+	if u.Admin() && s.admins(id) == 0 {
+		return fmt.Errorf("%w: this is the last administrator", core.ErrConflict)
+	}
+	s.mu.Lock()
+	type change struct {
+		key string
+		sh  Share
+	}
+	var changes []change
+	for k, sh := range s.shares {
+		_, granted := sh.Grants[id]
+		if sh.Owner != id && !granted {
+			continue
+		}
+		next := Share{Owner: sh.Owner, Grants: map[string]Level{}}
+		for g, l := range sh.Grants {
+			if g != id {
+				next.Grants[g] = l
+			}
+		}
+		if next.Owner == id {
+			next.Owner = heir
+		}
+		changes = append(changes, change{k, next})
+	}
+	var sessions []string
+	for sid, uid := range s.sessions {
+		if uid == id {
+			sessions = append(sessions, sid)
+		}
+	}
+	s.mu.Unlock()
+	for _, c := range changes {
+		if err := s.putShare(ctx, c.key, c.sh); err != nil {
+			return err
+		}
+	}
+	for _, sid := range sessions {
+		if err := s.SetSessionUser(ctx, sid, heir); err != nil {
+			return err
+		}
+	}
+	if err := s.kv.KVDelete(ctx, nsUsers, id); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	delete(s.users, id)
+	s.mu.Unlock()
+	return nil
+}
+
+// -------------------------------------------------------------- invites
+
+func hashToken(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+
+// Invite creates an invitation and returns it with its token, which cannot
+// be read again.
+func (s *Service) Invite(ctx context.Context, by, name string, role Role) (Invite, string, error) {
+	name, err := cleanName(name)
+	if err != nil {
+		return Invite{}, "", err
+	}
+	if !role.Valid() {
+		return Invite{}, "", fmt.Errorf("%w: role %q (want admin, member or guest)", core.ErrInvalid, role)
+	}
+	var b [20]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return Invite{}, "", err
+	}
+	token := strings.ToLower(base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(b[:]))
+	now := s.now().UTC()
+	inv := Invite{ID: hashToken(token)[:16], Name: name, Role: role, By: by, Created: now, Expires: now.Add(InviteTTL)}
+	raw, err := json.Marshal(inv)
+	if err != nil {
+		return Invite{}, "", err
+	}
+	return inv, token, s.kv.KVPut(ctx, nsInvites, hashToken(token), raw)
+}
+
+// Invites lists the invitations that can still be redeemed, oldest first,
+// and deletes the expired ones.
+func (s *Service) Invites(ctx context.Context) ([]Invite, error) {
+	raw, err := s.kv.KVList(ctx, nsInvites)
+	if err != nil {
+		return nil, err
+	}
+	out := []Invite{}
+	for k, v := range raw {
+		var inv Invite
+		if json.Unmarshal(v, &inv) != nil || !s.now().Before(inv.Expires) {
+			_ = s.kv.KVDelete(ctx, nsInvites, k)
+			continue
+		}
+		out = append(out, inv)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Created.Before(out[j].Created) })
+	return out, nil
+}
+
+// LookInvite returns the invitation a token stands for without using it.
+func (s *Service) LookInvite(ctx context.Context, token string) (Invite, error) {
+	if len(token) != 32 {
+		return Invite{}, fmt.Errorf("invitation: %w", core.ErrNotFound)
+	}
+	raw, err := s.kv.KVGet(ctx, nsInvites, hashToken(token))
+	if err != nil {
+		return Invite{}, fmt.Errorf("invitation: %w", core.ErrNotFound)
+	}
+	var inv Invite
+	if json.Unmarshal(raw, &inv) != nil || !s.now().Before(inv.Expires) {
+		return Invite{}, fmt.Errorf("invitation: %w", core.ErrNotFound)
+	}
+	return inv, nil
+}
+
+// Redeem turns an invitation into a user with the given passkey handle (nil
+// for a random one). The invitation is gone afterwards,
+// whether or not the caller then manages to store a passkey for the user;
+// in that case the administrator invites again.
+func (s *Service) Redeem(ctx context.Context, token string, handle []byte) (User, error) {
+	s.mu.Lock()
+	// One at a time, so a token cannot be redeemed twice in a race.
+	inv, err := func() (Invite, error) {
+		defer s.mu.Unlock()
+		inv, err := s.LookInvite(ctx, token)
+		if err != nil {
+			return Invite{}, err
+		}
+		return inv, s.kv.KVDelete(ctx, nsInvites, hashToken(token))
+	}()
+	if err != nil {
+		return User{}, err
+	}
+	return s.CreateUser(ctx, inv.Name, inv.Role, handle)
+}
+
+// RevokeInvite deletes an invitation by its ID.
+func (s *Service) RevokeInvite(ctx context.Context, id string) error {
+	raw, err := s.kv.KVList(ctx, nsInvites)
+	if err != nil {
+		return err
+	}
+	for k, v := range raw {
+		var inv Invite
+		if json.Unmarshal(v, &inv) == nil && inv.ID == id {
+			return s.kv.KVDelete(ctx, nsInvites, k)
+		}
+	}
+	return fmt.Errorf("invitation %q: %w", id, core.ErrNotFound)
+}
+
+// ---------------------------------------------------------------- shares
+
+func (s *Service) putShare(ctx context.Context, key string, sh Share) error {
+	if sh.Grants == nil {
+		sh.Grants = map[string]Level{}
+	}
+	b, err := json.Marshal(sh)
+	if err != nil {
+		return err
+	}
+	if err := s.kv.KVPut(ctx, nsShares, key, b); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.shares[key] = sh
+	s.mu.Unlock()
+	return nil
+}
+
+// Share returns who may reach a resource. One nobody recorded anything for
+// has no owner and no grants: it is the administrators'.
+func (s *Service) Share(ctx context.Context, k Kind, id string) (Share, error) {
+	if err := s.load(ctx); err != nil {
+		return Share{}, err
+	}
+	s.mu.RLock()
+	sh := s.shares[shareKey(k, id)]
+	s.mu.RUnlock()
+	out := Share{Owner: sh.Owner, Grants: map[string]Level{}}
+	for g, l := range sh.Grants {
+		out.Grants[g] = l
+	}
+	return out, nil
+}
+
+// SetOwner records who owns a resource, keeping its grants.
+func (s *Service) SetOwner(ctx context.Context, k Kind, id, owner string) error {
+	sh, err := s.Share(ctx, k, id)
+	if err != nil {
+		return err
+	}
+	sh.Owner = owner
+	delete(sh.Grants, owner)
+	return s.putShare(ctx, shareKey(k, id), sh)
+}
+
+// SetGrants replaces whom a resource is shared with. Grantees must be users
+// or Everyone, levels Read or Use; accounts and nodes are only ever used.
+func (s *Service) SetGrants(ctx context.Context, k Kind, id string, grants map[string]Level) error {
+	sh, err := s.Share(ctx, k, id)
+	if err != nil {
+		return err
+	}
+	next := map[string]Level{}
+	for g, l := range grants {
+		if l == None || g == sh.Owner {
+			continue
+		}
+		if l != Read && l != Use {
+			return fmt.Errorf("%w: a resource is shared for reading or for use", core.ErrInvalid)
+		}
+		if k != Project && l != Use {
+			return fmt.Errorf("%w: an %s is shared for use", core.ErrInvalid, k)
+		}
+		if g != Everyone {
+			if _, err := s.User(ctx, g); err != nil {
+				return fmt.Errorf("%w: unknown user %q", core.ErrInvalid, g)
+			}
+		}
+		next[g] = l
+	}
+	sh.Grants = next
+	return s.putShare(ctx, shareKey(k, id), sh)
+}
+
+// Forget drops what is recorded about a resource that no longer exists.
+func (s *Service) Forget(ctx context.Context, k Kind, id string) error {
+	if err := s.load(ctx); err != nil {
+		return err
+	}
+	if err := s.kv.KVDelete(ctx, nsShares, shareKey(k, id)); err != nil && !errors.Is(err, core.ErrNotFound) {
+		return err
+	}
+	s.mu.Lock()
+	delete(s.shares, shareKey(k, id))
+	s.mu.Unlock()
+	return nil
+}
+
+// Level reports how far u's access to a resource goes.
+func (s *Service) Level(ctx context.Context, u User, k Kind, id string) Level {
+	if u.Disabled || s.load(ctx) != nil {
+		return None
+	}
+	if u.Admin() {
+		return Manage
+	}
+	s.mu.RLock()
+	sh := s.shares[shareKey(k, id)]
+	s.mu.RUnlock()
+	if sh.Owner != "" && sh.Owner == u.ID {
+		return Manage
+	}
+	return max(sh.Grants[u.ID], sh.Grants[Everyone])
+}
+
+// Allowed lists the IDs of the resources of a kind that u reaches at least
+// at the given level. all is true for an administrator, who reaches every
+// one, recorded here or not.
+func (s *Service) Allowed(ctx context.Context, u User, k Kind, min Level) (ids []string, all bool) {
+	if u.Disabled || s.load(ctx) != nil {
+		return nil, false
+	}
+	if u.Admin() {
+		return nil, true
+	}
+	prefix := string(k) + "/"
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for key, sh := range s.shares {
+		if !strings.HasPrefix(key, prefix) {
+			continue
+		}
+		l := max(sh.Grants[u.ID], sh.Grants[Everyone])
+		if sh.Owner == u.ID {
+			l = Manage
+		}
+		if l >= min {
+			ids = append(ids, strings.TrimPrefix(key, prefix))
+		}
+	}
+	sort.Strings(ids)
+	return ids, false
+}
+
+// -------------------------------------------------------- session users
+
+// SetSessionUser records on whose behalf a session works: the user whose
+// accounts and nodes it may use.
+func (s *Service) SetSessionUser(ctx context.Context, sessionID, userID string) error {
+	if err := s.load(ctx); err != nil {
+		return err
+	}
+	if err := s.kv.KVPut(ctx, nsSessions, sessionID, []byte(userID)); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.sessions[sessionID] = userID
+	s.mu.Unlock()
+	return nil
+}
+
+// SessionUser returns the user a session works for. ok is false for a
+// session nobody is recorded for (one from before there were users, or one
+// the installation started itself): it is not restricted.
+func (s *Service) SessionUser(ctx context.Context, sessionID string) (u User, ok bool) {
+	if s.load(ctx) != nil {
+		return User{}, false
+	}
+	s.mu.RLock()
+	id, has := s.sessions[sessionID]
+	u, known := s.users[id]
+	s.mu.RUnlock()
+	if !has {
+		return User{}, false
+	}
+	if !known {
+		// Its user is gone and nobody inherited it: it may use nothing.
+		return User{ID: id, Role: RoleGuest, Disabled: true}, true
+	}
+	return u, true
+}
+
+// ForgetSession drops the record of a deleted session.
+func (s *Service) ForgetSession(ctx context.Context, sessionID string) {
+	if s.load(ctx) != nil {
+		return
+	}
+	_ = s.kv.KVDelete(ctx, nsSessions, sessionID)
+	s.mu.Lock()
+	delete(s.sessions, sessionID)
+	s.mu.Unlock()
+}
+
+// ------------------------------------------------------------ core.Access
+
+// MayUse implements core.Access.
+func (s *Service) MayUse(ctx context.Context, userID, kind, id string) bool {
+	if userID == "" {
+		return true
+	}
+	u, err := s.User(ctx, userID)
+	if err != nil {
+		return false
+	}
+	return s.Level(ctx, u, Kind(kind), id) >= Use
+}
+
+// SessionActor implements core.Access. A session whose user was removed
+// without an heir keeps the removed ID, which may use nothing.
+func (s *Service) SessionActor(ctx context.Context, sessionID string) string {
+	if s.load(ctx) != nil {
+		return ""
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.sessions[sessionID]
+}
+
+// BindSession implements core.Access.
+func (s *Service) BindSession(ctx context.Context, sessionID, userID string) error {
+	if userID == "" {
+		return nil
+	}
+	return s.SetSessionUser(ctx, sessionID, userID)
+}
+
+// Own implements core.Access.
+func (s *Service) Own(ctx context.Context, kind, id, userID string) error {
+	if userID == "" {
+		return nil
+	}
+	return s.SetOwner(ctx, Kind(kind), id, userID)
+}
+
+var _ core.Access = (*Service)(nil)

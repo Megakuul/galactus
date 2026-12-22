@@ -53,7 +53,7 @@ func (s *server) sessionRoutes(api apiFunc, raw rawFunc) {
 		if in.ProjectID == "" {
 			return nil, invalid("project_id is required")
 		}
-		return s.startSession(in)
+		return s.startSession(s.userL(r), in)
 	})
 	api("GET /sessions/{id}", func(r *http.Request) (any, error) { return s.session(r) })
 	api("DELETE /sessions/{id}", func(r *http.Request) (any, error) {
@@ -194,6 +194,11 @@ func (s *server) sessionRoutes(api apiFunc, raw rawFunc) {
 			return nil, err
 		}
 		a := s.accounts[in.AccountID]
+		if a != nil {
+			if err := s.allow(s.userL(r), kindAccount, a.ID, levelUse); err != nil {
+				return nil, err
+			}
+		}
 		switch {
 		case a == nil:
 			return nil, notFound("account")
@@ -573,6 +578,9 @@ func (s *server) workRoutes(api apiFunc, raw rawFunc) {
 			return nil, notFound("node")
 		case in.Port < 1 || in.Port > 65535:
 			return nil, invalid("port must be between 1 and 65535")
+		}
+		if err := atLeast(s.previewLevel(s.userL(r), &in), levelUse); err != nil {
+			return nil, err
 		}
 		for _, p := range s.previews {
 			if p.NodeID == in.NodeID && p.JobID == in.JobID && p.Port == in.Port {

@@ -259,14 +259,15 @@ export function tag(text, { tone, icon: ic, title } = {}) {
 
 export const label = (text) => h('span', { class: 'label' }, text);
 
-// Provider glyphs are our own drawings (not vendor logos), kept apart from the
-// UI icon set; like the sprite they sit under the versioned static prefix.
+// The products' own marks (Claude, Codex, Antigravity, Gemini), kept apart
+// from the UI icon set; like the sprite they sit under the versioned static
+// prefix.
 const PROVIDERS = new URL('../../icons/providers.svg', import.meta.url).pathname;
 const AGENT_GLYPH = { claude: 'claude', codex: 'codex', antigravity: 'antigravity', gemini: 'gemini' };
 const AVATAR_SIZE = { 16: 'avatar-2xs', 20: 'avatar-xs', 24: 'avatar-sm' };
 
 /**
- * The mark of an agent/provider: its glyph on a tile in its colour. 32px, or
+ * The mark of an agent/provider: its logo on a tile in its colour. 32px, or
  * `size` 16/20/24 (`small` is 24). Decorative by default because the name
  * stands next to it; pass `label: true` where it does not, and the mark
  * carries the name itself.

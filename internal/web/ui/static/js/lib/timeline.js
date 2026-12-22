@@ -8,7 +8,7 @@
 // with prepend(), which rebuilds: a tool result whose tool_use was on an
 // earlier page only resolves then.
 
-import { describe, todoItems, outputText, oneLine } from './tools.js';
+import { describe, todoItems, outputText, oneLine, plainError } from './tools.js';
 import { diffTexts } from './diff.js';
 
 function dataOf(ev) {
@@ -40,6 +40,61 @@ export function splitAttachments(text) {
   return { text: text.slice(0, m.index).trimEnd(), files };
 }
 
+/** The `galactus` commands shown as cards: things the user acts on. */
+export const CARD_SUBS = ['run', 'ask', 'preview', 'deploy', 'pr', 'artifact'];
+
+/** Whether a tool call is drawn as a card of its own. */
+export const isCard = (item) => item.type === 'tool' && item.view.kind === 'galactus' && CARD_SUBS.includes(item.view.sub);
+
+// What goes into a stack of steps: the routine work between two things worth
+// reading (a reply, a card, a sub-agent). Thoughts ride along, or every stack
+// would end at the next one.
+function stackable(item) {
+  if (item.type === 'thinking') return true;
+  return item.type === 'tool' && item.view.kind !== 'task' && !isCard(item);
+}
+
+const STEP_WORDS = {
+  shell: ['command', 'commands'], galactus: ['command', 'commands'], read: ['read', 'reads'], edit: ['edit', 'edits'], write: ['edit', 'edits'],
+  files: ['edit', 'edits'], patch: ['edit', 'edits'], search: ['search', 'searches'], fetch: ['web lookup', 'web lookups'],
+  websearch: ['web lookup', 'web lookups'], todo: ['plan update', 'plan updates'],
+};
+
+/**
+ * What a stack of steps did, for its one-line header:
+ * {steps, parts: ['7 commands', '2 edits'], running: [item], failed, last}.
+ */
+export function stepSummary(group) {
+  const counts = new Map();
+  const running = [];
+  let steps = 0;
+  let failed = 0;
+  let last = null;
+  for (const it of group.children) {
+    if (it.type !== 'tool') continue;
+    steps++;
+    last = it;
+    if (it.isError) failed++;
+    if (!it.done && !it.stale) running.push(it);
+    const words = STEP_WORDS[it.view.kind] || ['tool call', 'tool calls'];
+    const c = counts.get(words[0]) || { n: 0, words };
+    c.n++;
+    counts.set(words[0], c);
+  }
+  const parts = [...counts.values()].map((c) => `${c.n} ${c.n === 1 ? c.words[0] : c.words[1]}`);
+  return { steps, parts, running, failed, last };
+}
+
+/** Every tool call under a list of items, looking through stacks (not into sub-agents). */
+export function toolsIn(items) {
+  const out = [];
+  for (const it of items) {
+    if (it.type === 'steps') out.push(...it.children.filter((c) => c.type === 'tool'));
+    else if (it.type === 'tool') out.push(it);
+  }
+  return out;
+}
+
 export class Timeline {
   constructor() { this.reset(); }
 
@@ -53,7 +108,7 @@ export class Timeline {
     this.lastSeq = 0;
     this.state = null;     // last state event: {state, detail, until, time}
     this.usage = { input: 0, output: 0, cached: 0, cost: 0, durationMs: 0, turns: 0, rate: null };
-    this.stream = { text: '', thinking: '' };
+    this.stream = { text: '', thinking: '', tool: null }; // tool: {id, name, size} of the call being written
     this.files = new Map(); // path -> {path, added: bool, calls: [tool item]}
     this.queue = new Map(); // message id -> {id, text, time}: sent, waiting for the turn to end
     this.rev = 0;          // bumped on every change
@@ -88,7 +143,21 @@ export class Timeline {
 
   /** A streaming piece from the session.delta topic. */
   delta(d) {
-    const piece = str(d && d.text);
+    if (!d) return;
+    const piece = str(d.text);
+    // A sub-agent's writing belongs to its thread, which shows the finished
+    // pieces; mixed into the main reply it would read as the agent's own.
+    if (d.parent_tool_use_id) return;
+    if (d.tool) {
+      // The input of a tool call arrives as fragments of JSON. They are held
+      // back: the call appears as a step once it is complete.
+      const id = str(d.tool.id);
+      const cur = this.stream.tool;
+      if (cur && cur.id === id) cur.size += piece.length;
+      else this.stream.tool = { id, name: str(d.tool.name), size: piece.length };
+      this.rev++;
+      return;
+    }
     if (!piece) return;
     if (d.thinking) this.stream.thinking += piece;
     else this.stream.text += piece;
@@ -111,14 +180,23 @@ export class Timeline {
   }
 
   #push(item, parentID) {
-    const parent = parentID ? this.tools.get(parentID) : null;
-    if (parent) {
-      item.parent = parent;
-      parent.children.push(item);
+    const parent = (parentID && this.tools.get(parentID)) || null;
+    const list = parent ? parent.children : this.items;
+    if (stackable(item)) {
+      // Consecutive steps share one stack. It exists from the first step on,
+      // so the list never has to swap an item for its stack later.
+      let stack = list[list.length - 1];
+      if (!stack || stack.type !== 'steps') {
+        stack = { key: 'g' + item.key, seq: item.seq, time: item.time, rev: 0, parent, type: 'steps', children: [] };
+        list.push(stack);
+      }
+      item.parent = stack;
+      stack.children.push(item);
       this.#touch(item);
       return;
     }
-    this.items.push(item);
+    item.parent = parent;
+    list.push(item);
     this.#touch(item);
   }
 
@@ -146,7 +224,7 @@ export class Timeline {
         break;
       }
       case 'assistant':
-        if (!parentID) this.stream.text = '';
+        if (!parentID) { this.stream.text = ''; this.stream.tool = null; }
         this.#push({ ...base, type: 'assistant', text: textOf(d) }, parentID);
         break;
       case 'thinking':
@@ -163,11 +241,13 @@ export class Timeline {
           existing.input = d.input;
           existing.view = describe(existing.name, d.input);
           existing.updated = ev.time;
+          if (this.stream.tool && this.stream.tool.id === id) this.stream.tool = null;
           this.#touch(existing);
           this.#track(existing, seq, ev.time);
           break;
         }
         if (!parentID) { this.stream.text = ''; this.stream.thinking = ''; }
+        if (this.stream.tool && (!parentID || this.stream.tool.id === id)) this.stream.tool = null;
         const item = {
           ...base, type: 'tool', id, name: str(d.name), input: d.input, view: describe(str(d.name), d.input),
           output: undefined, isError: false, done: false, endTime: null, children: [],
@@ -215,6 +295,7 @@ export class Timeline {
         if (d.state === 'idle' || d.state === 'failed' || d.state === 'closed' || d.state === 'limited') {
           this.stream.text = '';
           this.stream.thinking = '';
+          this.stream.tool = null;
           // Whatever still looks like it is running is not: the turn ended.
           for (const t of this.tools.values()) {
             if (!t.done && !t.stale) { t.stale = true; this.#touch(t); }
@@ -243,7 +324,7 @@ export class Timeline {
         break;
       }
       case 'error':
-        this.#push({ ...base, type: 'error', message: str(d.message) || 'Unknown error', warning: !!d.warning }, parentID);
+        this.#push({ ...base, type: 'error', message: plainError(str(d.message)) || 'Unknown error', warning: !!d.warning }, parentID);
         break;
       default:
         break;
@@ -274,12 +355,26 @@ export class Timeline {
     const out = [];
     const walk = (list) => {
       for (const it of list) {
+        if (it.type === 'steps') { walk(it.children); continue; }
         if (it.type !== 'tool') continue;
         if (!it.done && !it.stale) out.push(it);
         if (it.children.length) walk(it.children);
       }
     };
     walk(this.items.slice(-40));
+    return out;
+  }
+
+  /** Whether an item sits inside a sub-agent's thread. */
+  static inThread(item) {
+    for (let p = item.parent; p; p = p.parent) if (p.type === 'tool') return true;
+    return false;
+  }
+
+  /** Sub-agents that are working now. */
+  agents() {
+    const out = [];
+    for (const t of this.tools.values()) if (t.view.kind === 'task' && !t.done && !t.stale) out.push(t);
     return out;
   }
 }
@@ -318,6 +413,19 @@ export function touchedFiles(tl) {
  * What the agent is doing right now, in words. `state` is the session's
  * state; `open` is whether a question of this session is waiting.
  */
+/** What the agent is writing when it is writing a tool call, in words. */
+export function preparing(name) {
+  switch (describe(str(name), {}).kind) {
+    case 'shell': case 'galactus': return 'Writing a command';
+    case 'edit': case 'files': case 'patch': return 'Writing an edit';
+    case 'write': return 'Writing a file';
+    case 'task': return 'Briefing a sub-agent';
+    case 'todo': return 'Updating the plan';
+    case 'search': case 'read': return 'Looking something up';
+    default: return name ? `Preparing ${name}` : 'Preparing a step';
+  }
+}
+
 export function activity(tl, state) {
   if (state === 'waiting') return { text: 'Waiting for your answer', tone: 'attention' };
   if (state === 'limited') return { text: 'Usage limit reached', tone: 'warning' };
@@ -329,7 +437,7 @@ export function activity(tl, state) {
   const t = running[running.length - 1];
   if (t) {
     const v = t.view;
-    const inAgent = t.parent ? 'Sub-agent: ' : '';
+    const inAgent = Timeline.inThread(t) ? 'Sub-agent: ' : '';
     switch (v.kind) {
       case 'shell': return { text: `${inAgent}Running ${oneLine(v.command, 60)}`, tone: 'live', code: true };
       case 'read': return { text: `${inAgent}Reading ${v.title}`, tone: 'live' };
@@ -348,6 +456,7 @@ export function activity(tl, state) {
       default: return { text: `${inAgent}Using ${t.name}`, tone: 'live' };
     }
   }
+  if (tl.stream.tool) return { text: preparing(tl.stream.tool.name), tone: 'live' };
   if (tl.stream.thinking) return { text: 'Thinking', tone: 'live' };
   const active = tl.plan && tl.plan.items.find((p) => p.status === 'in_progress');
   if (active) return { text: active.active || active.text, tone: 'live' };
@@ -362,6 +471,7 @@ export function search(tl, query) {
   const q = str(query).trim().toLowerCase();
   if (!q) return [];
   const hit = (it) => {
+    if (it.type === 'steps') return it.children.some(hit);
     if (it.type === 'tool') {
       const v = it.view;
       const hay = [it.name, v.title, v.command, v.path, v.pattern, v.url, v.query, v.prompt, v.description, v.question, outputText(it.output)].filter(Boolean).join('\n').toLowerCase();

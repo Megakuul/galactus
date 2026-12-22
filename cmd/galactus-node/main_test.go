@@ -119,6 +119,15 @@ func TestEnrolRunShutdown(t *testing.T) {
 	if fi, err := os.Stat(filepath.Join(state, "node.key")); err != nil || fi.Mode().Perm() != 0o600 {
 		t.Fatalf("key: %v %v", fi, err)
 	}
+	// Enrolling spells out what the owner allows, in the output and in the
+	// file, and says how to go on.
+	if !strings.Contains(out, "screenshots:     off") || !strings.Contains(out, "containers only: off") || !strings.Contains(out, " run ") || !strings.Contains(out, " service install ") {
+		t.Fatalf("enrol output:\n%s", out)
+	}
+	if b, _ := os.ReadFile(filepath.Join(state, "config.json")); !strings.Contains(string(b), `"allow_screenshots": false`) || !strings.Contains(string(b), `"allow_local_tunnels": false`) ||
+		!strings.Contains(string(b), `"allow_display": false`) || !strings.Contains(string(b), `"require_isolation": false`) {
+		t.Fatalf("config.json after enrol:\n%s", b)
+	}
 	if _, errOut, code := run(t, "enrol", "--state-dir", state, "--url", cp.Srv.URL, "--token", "tok-2"); code != 1 || !strings.Contains(errOut, "already enrolled") {
 		t.Fatalf("second enrol: %d %q", code, errOut)
 	}
@@ -204,6 +213,11 @@ func TestEnrolRunShutdown(t *testing.T) {
 	out, _, _ = run(t, "status", "--state-dir", state, "--mode", "native")
 	if !strings.Contains(out, "not running") {
 		t.Errorf("status after stop:\n%s", out)
+	}
+	// The helper said at its start what its owner allows and that jobs are
+	// not isolated in this mode.
+	if l := log.String(); !strings.Contains(l, "owner setting: screenshots:     off") || !strings.Contains(l, "owner setting: containers only: off") || !strings.Contains(l, "WARNING: jobs are NOT isolated") {
+		t.Errorf("the start of the helper's log lacks the owner settings or the warning:\n%s", l)
 	}
 }
 
@@ -381,6 +395,10 @@ func ownerConsentCLI(t *testing.T, c *nodetest.Conn, state string, helper *os.Pr
 	if s := c.Hello.Capabilities.Screenshots; s != "off" {
 		t.Fatalf("screenshots are reported as %q by default", s)
 	}
+	// Every setting is reported, not only what was switched on.
+	if o := c.Hello.Capabilities.Owner; o == nil || *o != (proto.OwnerSettings{}) {
+		t.Fatalf("owner settings in the hello: %+v", o)
+	}
 	shot := func(id string) proto.Screenshot {
 		c.Send(proto.MsgScreenshot, id, nil)
 		e := c.Next(t, 60*time.Second, "screenshot result", func(e proto.Envelope) bool { return e.Type == proto.MsgScreenshotResult && e.ID == id })
@@ -426,6 +444,35 @@ func ownerConsentCLI(t *testing.T, c *nodetest.Conn, state string, helper *os.Pr
 	}
 	if out, _, _ := run(t, "config", "--state-dir", state); !strings.Contains(out, "screenshots:     off") || !strings.Contains(out, "1.50 cores") {
 		t.Fatalf("config without flags must show the stored settings: %q", out)
+	}
+
+	// Containers only, on a helper that has none (--mode native): every job
+	// is refused with the reason, and the control plane is told so.
+	if out, _, code := run(t, "config", "--state-dir", state, "--require-isolation"); code != 0 || !strings.Contains(out, "containers only: on") {
+		t.Fatalf("config --require-isolation: %q", out)
+	}
+	c.Send(proto.MsgJobStart, "strict", proto.JobSpec{JobID: "strict", WorkspaceID: "ws", Toolchain: proto.ToolchainNone, Argv: []string{"sh", "-c", "echo ran"}})
+	if r := c.Job(t, "strict", 30*time.Second); r.Stdout != "" || r.Exit.Reason != "start_failed" || !strings.Contains(r.Exit.Error, "only allows isolated jobs") || !strings.Contains(r.Exit.Error, "--require-isolation=false") {
+		t.Fatalf("job on a node that requires isolation and has none: %+v", r)
+	}
+	reprobeNow(helper)
+	e = c.Next(t, 60*time.Second, "the requirement to be announced", func(e proto.Envelope) bool {
+		var caps proto.Capabilities
+		return e.Type == proto.MsgCapabilities && json.Unmarshal(e.Payload, &caps) == nil && caps.Owner != nil && caps.Owner.RequireIsolation
+	})
+	caps = proto.Capabilities{}
+	json.Unmarshal(e.Payload, &caps)
+	if len(caps.Notes) == 0 || !strings.HasPrefix(caps.Notes[0], "NO JOBS RUN ON THIS NODE") || caps.Owner.MaxCores != 1.5 || caps.Owner.AllowScreenshots {
+		t.Fatalf("announced: owner %+v, notes %q", caps.Owner, caps.Notes)
+	}
+	if out, _, _ := run(t, "status", "--state-dir", state, "--mode", "native"); !strings.Contains(out, "NO JOBS RUN HERE") {
+		t.Fatalf("status does not say that jobs are refused:\n%s", out)
+	}
+	if out, _, code := run(t, "config", "--state-dir", state, "--require-isolation=false"); code != 0 || !strings.Contains(out, "containers only: off") {
+		t.Fatalf("revoking --require-isolation: %q", out)
+	}
+	if out, _, _ := run(t, "status", "--state-dir", state, "--mode", "native"); !strings.Contains(out, "WARNING: jobs are NOT isolated") {
+		t.Fatalf("status does not warn that jobs are not isolated:\n%s", out)
 	}
 }
 

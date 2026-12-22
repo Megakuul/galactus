@@ -776,6 +776,21 @@ nix build -L .#checks.x86_64-linux.vm-galactus       # the real galactusd behind
 nix build -L .#checks.x86_64-linux.deploy            # deployments against a NixOS target
 ```
 
-`nix/package.nix` holds the single `vendorHash` for all binaries. After any
-change to `go.mod`/`go.sum` (with all Go files `git add`-ed) run
-`nix/update-vendor-hash.sh`.
+`nix/go.nix` holds the single `vendorHash` for all binaries. After any
+change to `go.mod`/`go.sum` run `nix/update-vendor-hash.sh` (`just
+vendor-hash`); nothing else needs refreshing.
+
+The build is split so that a rebuild after a commit is cheap (`nix/go.nix`
+explains how):
+
+| Derivation | Contains | Rebuilt when |
+| --- | --- | --- |
+| `galactus-go-modules`, `galactus-go-modcache` | downloaded and unpacked dependencies | `go.mod`/`go.sum` change |
+| `galactus-go-deps-<os>-<arch>` | compiled standard library and dependencies | `go.mod`/`go.sum` change, nixpkgs bump |
+| `galactus-go-pkgs-<os>-<arch>` | Galactus's own packages, compiled once for all binaries | a non-test file under `cmd/` or `internal/` changes |
+| `galactusd`, `galactus`, `galactus-node`, ... | the linked binary | every commit (the version carries the revision); links only |
+
+A commit that touches only docs, tests, `examples/`, `packaging/` or `nix/`
+links the binaries again and compiles nothing. A server with
+`services.galactus.selfUpdate.enable` keeps the caches of its running version
+out of garbage collection (about 1 GB).

@@ -70,7 +70,7 @@
   --grad: linear-gradient(135deg, #7c6bff 0%, #b46cff 55%, #ff7ac3 100%);
 
   /* agent identities (always shown with the name, never colour alone) */
-  --agent-claude: #e8855b;
+  --agent-claude: #d97757;
   --agent-codex: #1fbfae;
   --agent-antigravity: #5b9dff;
   --agent-gemini: #b4d45f;
@@ -158,7 +158,7 @@
   --p-body: rgba(54, 66, 108, .034); --p-rim: transparent; --p-limb: rgba(54, 66, 108, .04); --p-pulse: rgba(70, 80, 150, .05);
   --p-eye: rgba(46, 58, 110, .026); --p-eye-core: rgba(46, 58, 110, .028); --p-eye-hot: rgba(46, 58, 110, .012); --p-eye-glow: transparent;
   --p-door-eye: rgba(60, 62, 140, .22); --p-door-core: rgba(70, 52, 170, .42); --p-door-hot: rgba(40, 30, 120, .5); --p-door-glow: rgba(90, 80, 200, .08); --p-door-haze: rgba(96, 118, 170, .16);
-  --agent-claude: #b9532a;
+  --agent-claude: #c15f3c;
   --agent-codex: #0c7f73;
   --agent-antigravity: #1f5fd0;
   --agent-gemini: #587a0e;

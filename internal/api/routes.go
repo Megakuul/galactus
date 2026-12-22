@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"mime"
@@ -12,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/megakuul/galactus/internal/access"
 	"github.com/megakuul/galactus/internal/core"
 	"github.com/megakuul/galactus/internal/proto"
 )
@@ -30,6 +32,7 @@ func (s *Server) routes() {
 	am.HandleFunc("POST "+apiPrefix+"/auth/login/begin", s.auth.handleLoginBegin)
 	am.HandleFunc("POST "+apiPrefix+"/auth/login/finish", s.auth.handleLoginFinish)
 	am.HandleFunc("POST "+apiPrefix+"/auth/logout", s.auth.handleLogout)
+	am.HandleFunc("POST "+apiPrefix+"/auth/invite", s.auth.handleInvite)
 	// The routes below need a login, which their handlers check themselves:
 	// this mux is the one that is reachable without.
 	am.HandleFunc("POST "+apiPrefix+"/auth/reauth/begin", s.auth.handleReauthBegin)
@@ -39,99 +42,122 @@ func (s *Server) routes() {
 	s.authMux = am
 
 	m := http.NewServeMux()
-	h := func(pattern string, fn http.HandlerFunc) {
+	// Every route names who may call it (access.go). A rule sees the path
+	// only; what the body names is checked by the handler.
+	h := func(pattern string, may rule, fn http.HandlerFunc) {
 		method, path, _ := strings.Cut(pattern, " ")
-		m.HandleFunc(method+" "+apiPrefix+path, fn)
+		s.routeList = append(s.routeList, pattern)
+		m.HandleFunc(method+" "+apiPrefix+path, func(w http.ResponseWriter, r *http.Request) {
+			if err := may(s, r, currentUser(r)); err != nil {
+				s.writeErr(w, r, err)
+				return
+			}
+			fn(w, r)
+		})
 	}
 
-	h("GET /meta", s.meta)
-	h("GET /overview", s.overview)
+	h("GET /users", ruleOpen, s.listUsers)
+	h("PATCH /users/{id}", ruleCan(access.ManageUsers), s.updateUser)
+	h("DELETE /users/{id}", ruleCan(access.ManageUsers), s.deleteUser)
+	h("GET /invites", ruleCan(access.ManageUsers), s.listInvites)
+	h("POST /invites", ruleCan(access.ManageUsers), s.createInvite)
+	h("DELETE /invites/{id}", ruleCan(access.ManageUsers), s.deleteInvite)
+	h("GET /shares", ruleOpen, s.listShares)
+	h("PUT /shares/{kind}/{id}", ruleOpen, s.putShare)
 
-	h("GET /projects", s.listProjects)
-	h("POST /projects", s.createProject)
-	h("GET /projects/{id}", s.getProject)
-	h("DELETE /projects/{id}", s.archiveProject)
-	h("PATCH /projects/{id}", s.updateProject)
-	h("GET /projects/{id}/memory", s.projectMemory)
-	h("GET /projects/{id}/audience", s.projectAudience)
-	h("GET /audiences/{id}", s.audience)
-	h("GET /settings/integrations", s.getIntegrations)
-	h("PUT /settings/integrations/github", s.putGitHubIntegration)
-	h("PUT /settings/integrations/git", s.putGitIdentity)
-	h("GET /pull-requests", s.listPullRequests)
+	h("GET /meta", ruleOpen, s.meta)
+	h("GET /overview", ruleOpen, s.overview)
+	h("GET /settings/integrations", ruleCan(access.ManageInstance), s.getIntegrations)
+	h("PUT /settings/integrations/github", ruleCan(access.ManageInstance), s.putGitHubIntegration)
+	h("PUT /settings/integrations/git", ruleCan(access.ManageInstance), s.putGitIdentity)
 
-	h("GET /sessions", s.listSessions)
-	h("POST /sessions", s.startSession)
-	h("GET /sessions/{id}", s.getSession)
-	h("DELETE /sessions/{id}", s.deleteSession)
-	h("GET /sessions/{id}/events", s.sessionEvents)
-	h("POST /sessions/{id}/messages", s.sendMessage)
-	h("DELETE /sessions/{id}/queue/{messageID}", s.cancelQueued)
-	h("POST /sessions/{id}/files", s.addSessionFile)
-	h("POST /sessions/{id}/interrupt", s.interruptSession)
-	h("POST /sessions/{id}/close", s.closeSession)
-	h("POST /sessions/{id}/handoff", s.handoffSession)
-	h("POST /sessions/{id}/pr", s.openPR)
-	h("GET /sessions/{id}/jobs", s.sessionJobs)
-	h("GET /sessions/{id}/checkout", s.sessionCheckout)
-	h("POST /sessions/{id}/sync", s.syncSession)
-	h("GET /sessions/{id}/artifacts", s.sessionArtifacts)
-	h("GET /sessions/{id}/artifacts/{name}", s.downloadArtifact)
-	h("GET /sessions/{id}/terminal", s.sessionTerminal)
+	h("GET /projects", ruleOpen, s.listProjects)
+	h("POST /projects", ruleCan(access.CreateProjects), s.createProject)
+	h("GET /projects/{id}", ruleOn(access.Project, access.Read), s.getProject)
+	h("DELETE /projects/{id}", ruleOn(access.Project, access.Manage), s.archiveProject)
+	h("PATCH /projects/{id}", ruleOn(access.Project, access.Manage), s.updateProject)
+	h("GET /projects/{id}/memory", ruleOn(access.Project, access.Read), s.projectMemory)
+	h("GET /projects/{id}/icon", ruleOn(access.Project, access.Read), s.projectIcon)
+	h("GET /projects/{id}/audience", ruleOn(access.Project, access.Read), s.projectAudience)
+	h("GET /audiences/{id}", ruleOpen, s.audience)
+	h("GET /pull-requests", ruleOpen, s.listPullRequests)
 
-	h("GET /questions", s.listQuestions)
-	h("POST /questions/{id}/answer", s.answerQuestion)
-	h("GET /ideas", s.listIdeas)
-	h("POST /ideas", s.addIdea)
-	h("POST /ideas/{id}/start", s.startIdea)
-	h("POST /ideas/{id}/move", s.moveIdea)
+	h("GET /sessions", ruleOpen, s.listSessions)
+	h("POST /sessions", ruleOpen, s.startSession)
+	h("GET /sessions/{id}", ruleSession(access.Read), s.getSession)
+	h("DELETE /sessions/{id}", ruleSession(access.Use), s.deleteSession)
+	h("GET /sessions/{id}/events", ruleSession(access.Read), s.sessionEvents)
+	h("POST /sessions/{id}/messages", ruleSession(access.Use), s.sendMessage)
+	h("DELETE /sessions/{id}/queue/{messageID}", ruleSession(access.Use), s.cancelQueued)
+	h("POST /sessions/{id}/asides", ruleSession(access.Use), s.askAside)
+	h("DELETE /sessions/{id}/asides/{asideID}", ruleSession(access.Use), s.closeAside)
+	h("POST /sessions/{id}/files", ruleSession(access.Use), s.addSessionFile)
+	h("POST /sessions/{id}/interrupt", ruleSession(access.Use), s.interruptSession)
+	h("POST /sessions/{id}/close", ruleSession(access.Use), s.closeSession)
+	h("POST /sessions/{id}/handoff", ruleSession(access.Use), s.handoffSession)
+	h("POST /sessions/{id}/pr", ruleSession(access.Use), s.openPR)
+	h("GET /sessions/{id}/jobs", ruleSession(access.Read), s.sessionJobs)
+	h("GET /sessions/{id}/checkout", ruleSession(access.Read), s.sessionCheckout)
+	h("POST /sessions/{id}/sync", ruleSession(access.Use), s.syncSession)
+	h("GET /sessions/{id}/artifacts", ruleSession(access.Read), s.sessionArtifacts)
+	h("GET /sessions/{id}/artifacts/{name}", ruleSession(access.Read), s.downloadArtifact)
+	h("GET /sessions/{id}/terminal", ruleSession(access.Use), s.sessionTerminal)
 
-	h("GET /accounts", s.listAccounts)
-	h("POST /accounts", s.addAccount)
-	h("DELETE /accounts/{id}", s.removeAccount)
-	h("POST /accounts/{id}/disabled", s.setAccountDisabled)
-	h("GET /accounts/{id}/login", s.accountLogin)
+	h("GET /questions", ruleOpen, s.listQuestions)
+	h("POST /questions/{id}/answer", ruleQuestion(access.Use), s.answerQuestion)
+	h("GET /ideas", ruleOpen, s.listIdeas)
+	h("POST /ideas", ruleOpen, s.addIdea)
+	h("POST /ideas/{id}/start", ruleIdea(access.Use), s.startIdea)
+	h("POST /ideas/{id}/move", ruleIdea(access.Use), s.moveIdea)
 
-	h("GET /nodes", s.listNodes)
-	h("POST /nodes/enrol-token", s.enrolToken)
-	h("GET /nodes/{id}", s.getNode)
-	h("DELETE /nodes/{id}", s.removeNode)
-	h("PUT /nodes/{id}/limits", s.setNodeLimits)
-	h("GET /nodes/{id}/screenshot", s.nodeScreenshot)
-	h("GET /jobs/{id}", s.getJob)
-	h("GET /jobs/{id}/logs", s.jobLogs)
-	h("POST /jobs/{id}/cancel", s.cancelJob)
+	h("GET /accounts", ruleOpen, s.listAccounts)
+	h("POST /accounts", ruleCan(access.AddAccounts), s.addAccount)
+	h("DELETE /accounts/{id}", ruleOn(access.Account, access.Manage), s.removeAccount)
+	h("POST /accounts/{id}/disabled", ruleOn(access.Account, access.Manage), s.setAccountDisabled)
+	h("GET /accounts/{id}/login", ruleOn(access.Account, access.Manage), s.accountLogin)
+	h("POST /accounts/{id}/check", ruleOn(access.Account, access.Use), s.checkAccount)
+	h("GET /agents", ruleOpen, s.listAgents)
+
+	h("GET /nodes", ruleOpen, s.listNodes)
+	h("POST /nodes/enrol-token", ruleCan(access.EnrolNodes), s.enrolToken)
+	h("GET /nodes/{id}", ruleOn(access.Node, access.Use), s.getNode)
+	h("DELETE /nodes/{id}", ruleOn(access.Node, access.Manage), s.removeNode)
+	h("PUT /nodes/{id}/limits", ruleOn(access.Node, access.Manage), s.setNodeLimits)
+	h("GET /nodes/{id}/screenshot", ruleOn(access.Node, access.Manage), s.nodeScreenshot)
+	h("GET /jobs/{id}", ruleJob(access.Read), s.getJob)
+	h("GET /jobs/{id}/logs", ruleJob(access.Read), s.jobLogs)
+	h("POST /jobs/{id}/cancel", ruleJob(access.Use), s.cancelJob)
 
 	// GET /previews/{id}/open is not here: it is a page navigation with its
 	// own request checks, routed in serveAPI.
-	h("GET /previews", s.listPreviews)
-	h("POST /previews", s.createPreview)
-	h("DELETE /previews/{id}", s.deletePreview)
+	h("GET /previews", ruleOpen, s.listPreviews)
+	h("POST /previews", ruleOpen, s.createPreview)
+	h("DELETE /previews/{id}", rulePreview(access.Use), s.deletePreview)
 
-	h("GET /deploy/keys", s.listDeployKeys)
-	h("POST /deploy/keys", s.generateDeployKey)
-	h("POST /deploy/keys/import", s.importDeployKey)
-	h("DELETE /deploy/keys/{id}", s.deleteDeployKey)
-	h("GET /deploy/targets", s.listTargets)
-	h("POST /deploy/targets", s.createTarget)
-	h("PUT /deploy/targets/{id}", s.updateTarget)
-	h("DELETE /deploy/targets/{id}", s.deleteTarget)
-	h("POST /deploy/targets/{id}/check", s.checkTarget)
-	h("GET /deploy/targets/{id}/audit", s.targetAudit)
-	h("GET /deployments", s.listDeployments)
-	h("POST /deployments", s.startDeployment)
-	h("POST /deployments/rollback", s.rollbackDeployment)
-	h("GET /deployments/{id}", s.getDeployment)
-	h("GET /deployments/{id}/logs", s.deploymentLogs)
-	h("GET /backups", s.listBackups)
-	h("POST /backups", s.startBackup)
-	h("POST /backups/restore", s.restoreBackup)
+	h("GET /deploy/keys", ruleCan(access.ManageInstance), s.listDeployKeys)
+	h("POST /deploy/keys", ruleCan(access.ManageInstance), s.generateDeployKey)
+	h("POST /deploy/keys/import", ruleCan(access.ManageInstance), s.importDeployKey)
+	h("DELETE /deploy/keys/{id}", ruleCan(access.ManageInstance), s.deleteDeployKey)
+	h("GET /deploy/targets", ruleCan(access.ManageInstance), s.listTargets)
+	h("POST /deploy/targets", ruleCan(access.ManageInstance), s.createTarget)
+	h("PUT /deploy/targets/{id}", ruleCan(access.ManageInstance), s.updateTarget)
+	h("DELETE /deploy/targets/{id}", ruleCan(access.ManageInstance), s.deleteTarget)
+	h("POST /deploy/targets/{id}/check", ruleCan(access.ManageInstance), s.checkTarget)
+	h("GET /deploy/targets/{id}/audit", ruleCan(access.ManageInstance), s.targetAudit)
+	h("GET /deployments", ruleCan(access.ManageInstance), s.listDeployments)
+	h("POST /deployments", ruleCan(access.ManageInstance), s.startDeployment)
+	h("POST /deployments/rollback", ruleCan(access.ManageInstance), s.rollbackDeployment)
+	h("GET /deployments/{id}", ruleCan(access.ManageInstance), s.getDeployment)
+	h("GET /deployments/{id}/logs", ruleCan(access.ManageInstance), s.deploymentLogs)
+	h("GET /backups", ruleCan(access.ManageInstance), s.listBackups)
+	h("POST /backups", ruleCan(access.ManageInstance), s.startBackup)
+	h("POST /backups/restore", ruleCan(access.ManageInstance), s.restoreBackup)
 
-	h("GET /events", s.handleEvents)
+	h("GET /events", ruleOpen, s.handleEvents)
 
-	h("GET /push/key", s.push.handleKey)
-	h("POST /push/subscribe", s.push.handleSubscribe)
-	h("POST /push/unsubscribe", s.push.handleUnsubscribe)
+	h("GET /push/key", ruleOpen, s.push.handleKey)
+	h("POST /push/subscribe", ruleOpen, s.push.handleSubscribe)
+	h("POST /push/unsubscribe", ruleOpen, s.push.handleUnsubscribe)
 	s.apiMux = m
 }
 
@@ -191,7 +217,9 @@ func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, list(v))
+	sees := s.sees(r)
+	v = keep(v, func(p core.Project) bool { return sees(p.ID) })
+	writeJSON(w, http.StatusOK, s.withIcons(r.Context(), v))
 }
 
 func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
@@ -212,7 +240,8 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, p)
+	s.own(r, access.Project, p.ID)
+	writeJSON(w, http.StatusOK, s.withIcon(r.Context(), p))
 }
 
 func (s *Server) getProject(w http.ResponseWriter, r *http.Request) {
@@ -221,7 +250,7 @@ func (s *Server) getProject(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, p)
+	writeJSON(w, http.StatusOK, s.withIcon(r.Context(), p))
 }
 
 func (s *Server) archiveProject(w http.ResponseWriter, r *http.Request) {
@@ -243,12 +272,15 @@ func (s *Server) updateProject(w http.ResponseWriter, r *http.Request) {
 	}
 	// The projects service validates every field (core.ErrInvalid is 400)
 	// and changes nothing when one is refused.
+	if in.AccountID != nil && *in.AccountID != "" && !s.allow(w, r, access.Account, *in.AccountID, access.Use) {
+		return
+	}
 	p, err := s.deps.UpdateProject(r.Context(), r.PathValue("id"), in)
 	if err != nil {
 		s.writeErr(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, p)
+	writeJSON(w, http.StatusOK, s.withIcon(r.Context(), p))
 }
 
 func (s *Server) audienceCall(w http.ResponseWriter, r *http.Request, fn func(ctx context.Context, id string) (core.AudienceProfile, string, error)) {
@@ -291,7 +323,8 @@ func (s *Server) listPullRequests(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, list(v))
+	sees := s.sees(r)
+	writeJSON(w, http.StatusOK, keep(v, func(p core.PullRequestOpened) bool { return sees(p.ProjectID) }))
 }
 
 // ----------------------------------------------------------------- sessions
@@ -315,6 +348,10 @@ type (
 	fileAdder interface {
 		AddFile(ctx context.Context, sessionID, name string, r io.Reader) (path string, err error)
 	}
+	asider interface {
+		Aside(ctx context.Context, sessionID, asideID, question string, emit func(core.AsideEvent)) error
+		CloseAside(ctx context.Context, sessionID, asideID string) error
+	}
 	sessionDeleter interface {
 		Delete(ctx context.Context, sessionID string) error
 	}
@@ -326,7 +363,8 @@ func (s *Server) listSessions(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, list(v))
+	sees := s.sees(r)
+	writeJSON(w, http.StatusOK, keep(v, func(x core.Session) bool { return sees(x.ProjectID) }))
 }
 
 func (s *Server) startSession(w http.ResponseWriter, r *http.Request) {
@@ -349,11 +387,22 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusBadRequest, "model and effort must be short single-line texts")
 		return
 	}
+	if !s.allow(w, r, access.Project, in.ProjectID, access.Use) {
+		return
+	}
+	if in.AccountID != "" && !s.allow(w, r, access.Account, in.AccountID, access.Use) {
+		return
+	}
+	if err := s.sandboxed(currentUser(r)); err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
 	sess, err := s.deps.Sessions.Start(r.Context(), in)
 	if err != nil {
 		s.writeErr(w, r, err)
 		return
 	}
+	s.bind(r, sess.ID)
 	writeJSON(w, http.StatusOK, sess)
 }
 
@@ -398,6 +447,7 @@ func (s *Server) deleteSession(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, r, err)
 		return
 	}
+	s.access.ForgetSession(r.Context(), sess.ID)
 	writeJSON(w, http.StatusOK, empty)
 }
 
@@ -492,6 +542,53 @@ func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request) {
 		err = s.deps.Sessions.Send(r.Context(), r.PathValue("id"), in.Text)
 	}
 	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, empty)
+}
+
+// askAside puts a side question to a branch of the session's conversation
+// and streams the answer as one JSON object per line (core.AsideEvent).
+// A question that cannot be asked at all is an ordinary error response; once
+// the stream has begun, a failure is its last line. The client ending the
+// request stops the answer.
+func (s *Server) askAside(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Text  string `json:"text"`
+		Aside string `json:"aside"`
+	}
+	if !readJSON(w, r, &in, false) {
+		return
+	}
+	if strings.TrimSpace(in.Text) == "" {
+		httpError(w, http.StatusBadRequest, "text is required")
+		return
+	}
+	a, ok := s.deps.Sessions.(asider)
+	if !ok {
+		missing(w, "side questions")
+		return
+	}
+	out := newLogStream(w)
+	enc := json.NewEncoder(out)
+	err := a.Aside(r.Context(), r.PathValue("id"), in.Aside, in.Text, func(e core.AsideEvent) { _ = enc.Encode(e) })
+	switch {
+	case err == nil || r.Context().Err() != nil:
+	case !out.started:
+		s.writeErr(w, r, err)
+	default:
+		_ = enc.Encode(core.AsideEvent{Error: err.Error()})
+	}
+}
+
+func (s *Server) closeAside(w http.ResponseWriter, r *http.Request) {
+	a, ok := s.deps.Sessions.(asider)
+	if !ok {
+		missing(w, "side questions")
+		return
+	}
+	if err := a.CloseAside(r.Context(), r.PathValue("id"), r.PathValue("asideID")); err != nil {
 		s.writeErr(w, r, err)
 		return
 	}
@@ -624,11 +721,15 @@ func (s *Server) handoffSession(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusBadRequest, "account_id is required")
 		return
 	}
+	if !s.allow(w, r, access.Account, in.AccountID, access.Use) {
+		return
+	}
 	sess, err := s.deps.Sessions.Handoff(r.Context(), r.PathValue("id"), in.AccountID)
 	if err != nil {
 		s.writeErr(w, r, err)
 		return
 	}
+	s.bind(r, sess.ID)
 	writeJSON(w, http.StatusOK, sess)
 }
 
@@ -758,7 +859,8 @@ func (s *Server) listQuestions(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, list(v))
+	sees := s.sees(r)
+	writeJSON(w, http.StatusOK, keep(v, func(q core.Question) bool { return sees(q.ProjectID) }))
 }
 
 func (s *Server) answerQuestion(w http.ResponseWriter, r *http.Request) {
@@ -788,7 +890,8 @@ func (s *Server) listIdeas(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, list(v))
+	sees := s.sees(r)
+	writeJSON(w, http.StatusOK, keep(v, func(i core.Idea) bool { return sees(i.ProjectID) }))
 }
 
 func (s *Server) addIdea(w http.ResponseWriter, r *http.Request) {
@@ -801,6 +904,10 @@ func (s *Server) addIdea(w http.ResponseWriter, r *http.Request) {
 	}
 	if strings.TrimSpace(in.Text) == "" {
 		httpError(w, http.StatusBadRequest, "text is required")
+		return
+	}
+	// An idea without a project is in the administrators' unsorted pile.
+	if !s.allow(w, r, access.Project, in.ProjectID, access.Use) {
 		return
 	}
 	idea, err := s.deps.Inbox.AddIdea(r.Context(), core.Idea{ProjectID: in.ProjectID, Text: in.Text, Source: "web"})
@@ -849,6 +956,16 @@ func (s *Server) startIdea(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusBadRequest, "project_id is required: the idea is not sorted into a project")
 		return
 	}
+	if !s.allow(w, r, access.Project, projectID, access.Use) {
+		return
+	}
+	if in.AccountID != "" && !s.allow(w, r, access.Account, in.AccountID, access.Use) {
+		return
+	}
+	if err := s.sandboxed(currentUser(r)); err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
 	title := strings.TrimSpace(in.Title)
 	if title == "" {
 		title = titleFrom(idea.Text)
@@ -866,6 +983,7 @@ func (s *Server) startIdea(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, r, err)
 		return
 	}
+	s.bind(r, sess.ID)
 	if err := s.deps.Inbox.AssignIdea(r.Context(), idea.ID, sess.ID); err != nil {
 		// The session runs. Failing the request would invite a retry and a
 		// second session for the same idea, so the session is returned and
@@ -885,6 +1003,9 @@ func (s *Server) moveIdea(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.ProjectID == nil {
 		httpError(w, http.StatusBadRequest, "project_id is required (empty for unsorted)")
+		return
+	}
+	if !s.allow(w, r, access.Project, *in.ProjectID, access.Use) {
 		return
 	}
 	id := r.PathValue("id")
@@ -922,7 +1043,8 @@ func (s *Server) listAccounts(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, list(v))
+	uses := s.uses(r, access.Account)
+	writeJSON(w, http.StatusOK, keep(v, func(a core.Account) bool { return uses(a.ID) }))
 }
 
 func (s *Server) addAccount(w http.ResponseWriter, r *http.Request) {
@@ -942,13 +1064,78 @@ func (s *Server) addAccount(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, r, err)
 		return
 	}
+	s.own(r, access.Account, a.ID)
 	writeJSON(w, http.StatusOK, a)
+}
+
+// accountChecker is the part of the session manager that asks an account's
+// CLI for its plan, models and usage. It is optional like the manager's
+// other extras: without it the route answers 501.
+type accountChecker interface {
+	CheckAccount(ctx context.Context, accountID string) (core.Account, error)
+}
+
+// checkAccount asks the account's CLI now and answers with the account as it
+// stands afterwards. That the CLI is signed out or told nothing is in the
+// account (info.error), not an error of this request: the check itself ran.
+func (s *Server) checkAccount(w http.ResponseWriter, r *http.Request) {
+	c, ok := s.deps.Sessions.(accountChecker)
+	if !ok {
+		httpError(w, http.StatusNotImplemented, "this server cannot check accounts")
+		return
+	}
+	a, err := c.CheckAccount(r.Context(), r.PathValue("id"))
+	if err != nil && a.ID == "" {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, a)
+}
+
+// listAgents answers with what each provider offers across the accounts in
+// the pool: the models their CLIs listed, with the efforts each takes.
+// Providers no account has reported for are listed without models.
+func (s *Server) listAgents(w http.ResponseWriter, r *http.Request) {
+	accounts, err := s.deps.Accounts.List(r.Context())
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	uses := s.uses(r, access.Account)
+	accounts = keep(accounts, func(a core.Account) bool { return uses(a.ID) })
+	catalog := core.Catalog(accounts)
+	out := []core.AgentCatalog{}
+	seen := map[core.AgentKind]bool{}
+	add := func(k core.AgentKind) {
+		if seen[k] {
+			return
+		}
+		seen[k] = true
+		c, ok := catalog[k]
+		if !ok {
+			c = core.AgentCatalog{Agent: k}
+		}
+		if c.Models == nil {
+			c.Models = []core.Model{}
+		}
+		out = append(out, c)
+	}
+	for _, k := range offeredProviders {
+		add(k)
+	}
+	for _, a := range accounts {
+		add(a.Provider)
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) removeAccount(w http.ResponseWriter, r *http.Request) {
 	if err := s.deps.Accounts.Remove(r.Context(), r.PathValue("id")); err != nil {
 		s.writeErr(w, r, err)
 		return
+	}
+	if err := s.access.Forget(r.Context(), access.Account, r.PathValue("id")); err != nil {
+		s.log.Warn("api: sharing of a removed account not dropped", "err", err)
 	}
 	writeJSON(w, http.StatusOK, empty)
 }
@@ -979,7 +1166,8 @@ func (s *Server) listNodes(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, list(v))
+	uses := s.uses(r, access.Node)
+	writeJSON(w, http.StatusOK, keep(v, func(n core.Node) bool { return uses(n.ID) }))
 }
 
 func (s *Server) getNode(w http.ResponseWriter, r *http.Request) {
@@ -995,6 +1183,9 @@ func (s *Server) removeNode(w http.ResponseWriter, r *http.Request) {
 	if err := s.deps.Nodes.Remove(r.Context(), r.PathValue("id")); err != nil {
 		s.writeErr(w, r, err)
 		return
+	}
+	if err := s.access.Forget(r.Context(), access.Node, r.PathValue("id")); err != nil {
+		s.log.Warn("api: sharing of a removed node not dropped", "err", err)
 	}
 	writeJSON(w, http.StatusOK, empty)
 }
@@ -1037,12 +1228,10 @@ func (s *Server) enrolToken(w http.ResponseWriter, r *http.Request) {
 	if s.cfg.NodeHelperFlake != "" {
 		helper = "nix run " + s.cfg.NodeHelperFlake + "#galactus-node --"
 	}
-	writeJSON(w, http.StatusOK, map[string]string{
-		"token": token,
-		// Enrol once, then keep the helper running in the foreground. The
-		// node installers and the NixOS module run it as a service instead.
-		"command": helper + " enrol --url " + s.cfg.NodeURL + " --token " + token + " && " + helper + " run",
-	})
+	// The command in one piece (enrol, then run in the foreground) and its
+	// parts, from which the dialog offers "run until I close the terminal"
+	// and "install as a background service".
+	writeJSON(w, http.StatusOK, core.NewEnrolCommand(helper, s.cfg.NodeURL, token))
 }
 
 var pngMagic = []byte("\x89PNG\r\n\x1a\n")

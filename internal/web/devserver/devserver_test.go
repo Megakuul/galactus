@@ -227,7 +227,7 @@ func TestRoutes(t *testing.T) {
 		{"GET", "/nodes/atlas", nil, 200, false, []string{"capabilities"}},
 		{"PUT", "/nodes/atlas/limits", obj{"cores": 8, "memory_bytes": 8 << 30, "paused": false}, 200, false, nil},
 		{"PUT", "/nodes/atlas/limits", obj{"cores": 800}, 400, false, nil},
-		{"POST", "/nodes/enrol-token", obj{"ttl_minutes": 30}, 200, false, []string{"token", "command"}},
+		{"POST", "/nodes/enrol-token", obj{"ttl_minutes": 30}, 200, false, []string{"token", "command", "enrol", "permission_flags", "isolation_flag", "run", "service"}},
 		{"DELETE", "/nodes/callisto", nil, 200, false, nil},
 
 		{"GET", "/jobs/" + jobDev, nil, 200, false, []string{"id", "detach"}},
@@ -1425,10 +1425,15 @@ func TestDeployAndNodes(t *testing.T) {
 	}
 
 	// Enrolment: the new node appears by itself.
-	var tok struct{ Token, Command string }
+	var tok core.EnrolCommand
 	h.want(200, "POST", "/nodes/enrol-token", obj{"ttl_minutes": 30}, &tok)
-	if !strings.HasPrefix(tok.Command, "galactus-node enrol --url http://") || !strings.HasSuffix(tok.Command, "--token "+tok.Token) {
+	if !strings.HasPrefix(tok.Command, "galactus-node enrol --url http://") || !strings.HasSuffix(tok.Command, "--token "+tok.Token+" && galactus-node run") {
 		t.Errorf("enrol command: %q", tok.Command)
+	}
+	// The parts the dialog builds its two variants from, as the real API
+	// returns them.
+	if want := tok.Enrol + " --allow-screenshots=false --allow-local-tunnels=false --allow-display=false --require-isolation && galactus-node service install"; tok.Line(true, true) != want || tok.Enrol == "" {
+		t.Errorf("service variant: %q", tok.Line(true, true))
 	}
 	h.waitFor("ganymede to enrol", func() bool { code, _ := h.do("GET", "/nodes/ganymede", nil); return code == 200 })
 	h.want(200, "PUT", "/nodes/ganymede/limits", obj{"cores": 4, "memory_bytes": 4 << 30, "paused": true}, nil)

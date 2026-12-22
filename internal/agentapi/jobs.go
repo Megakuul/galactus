@@ -207,7 +207,7 @@ func (ss *session) queueExplanation(jr core.JobRequest, since time.Time) string 
 	if d := ss.schedulerDetail(ctx, jr, since); d != "" {
 		return d
 	}
-	nodes, err := ss.srv.deps.Nodes.List(ctx)
+	nodes, err := ss.nodes().List(ctx)
 	if err != nil {
 		return "waiting for a machine with free capacity"
 	}
@@ -253,6 +253,7 @@ func (ss *session) runJob(sc *streamConn, jr core.JobRequest, req wire.RunReques
 	// Control frames from the client. Stdin frames are only sent by the
 	// client once it has seen FrameJob, so the handle is set by then.
 	gone := make(chan struct{})
+	var stdinUsed atomic.Bool
 	go func() {
 		defer close(gone)
 		warned := false
@@ -277,6 +278,11 @@ func (ss *session) runJob(sc *streamConn, jr core.JobRequest, req wire.RunReques
 				if h == nil {
 					continue
 				}
+				if len(p) > 0 {
+					// What was typed or piped in is gone with the run that
+					// read it: such a job is not run a second time.
+					stdinUsed.Store(true)
+				}
 				if err := h.Stdin(p, typ == wire.FrameStdinEOF); err != nil {
 					slog.Debug("agentapi: stdin", "job", entry.id, "err", err)
 				}
@@ -290,6 +296,63 @@ func (ss *session) runJob(sc *streamConn, jr core.JobRequest, req wire.RunReques
 		}
 	}()
 
+	// A job whose machine went away for good (switched off, crashed, off the
+	// network for longer than the scheduler waits) runs again from the start:
+	// as a new job, on whichever machine fits now, the same one included once
+	// it is back. Not when the run cannot be repeated faithfully: someone is
+	// at its terminal, it was fed input, or the client asked for one run.
+	reruns := ss.srv.jobReruns
+	if req.NoRerun || jr.TTY || jr.Detach {
+		reruns = 0
+	}
+	var exit *proto.JobExit
+	for attempt := 1; ; attempt++ {
+		var ok bool
+		exit, ok = ss.runAttempt(runCtx, runCancel, sc, entry, jr, req)
+		if !ok {
+			return
+		}
+		entry.mu.Lock()
+		canceled := entry.canceled
+		entry.mu.Unlock()
+		if exit.Reason != core.JobReasonNodeLost || canceled || attempt > reruns || stdinUsed.Load() || runCtx.Err() != nil {
+			break
+		}
+		select {
+		case <-gone:
+			// Nobody is left to read the second run.
+		default:
+			sc.sendJSON(wire.FrameState, proto.JobStateUpdate{Phase: wire.PhaseQueued, Notice: true,
+				Detail: fmt.Sprintf("%s lost its machine (%s); running it again from the start, attempt %d of %d", entry.id, exit.Error, attempt+1, reruns+1)})
+			entry.mu.Lock()
+			entry.handle = nil
+			entry.mu.Unlock()
+			continue
+		}
+		break
+	}
+
+	entry.mu.Lock()
+	// As the scheduler decides: a canceled job is canceled even when its
+	// exit carries an error (a cancel the node never confirmed has one).
+	switch {
+	case entry.canceled:
+		entry.job.State = core.JobCanceled
+	case exit.Error != "":
+		entry.job.State = core.JobFailed
+	default:
+		entry.job.State = core.JobDone
+	}
+	entry.job.Exit = exit
+	entry.job.EndedAt = time.Now()
+	entry.mu.Unlock()
+	sc.sendJSON(wire.FrameExit, exit)
+}
+
+// runAttempt places the job once and relays it to the client until it ends.
+// ok is false when the client has already been told how the request ended
+// (the job could not be placed).
+func (ss *session) runAttempt(runCtx context.Context, runCancel context.CancelFunc, sc *streamConn, entry *jobEntry, jr core.JobRequest, req wire.RunRequest) (exit *proto.JobExit, ok bool) {
 	// While the scheduler holds the job, say what it waits for: an agent
 	// that only sees silence cannot tell a busy machine from one that is
 	// switched off for the night.
@@ -346,15 +409,15 @@ func (ss *session) runJob(sc *streamConn, jr core.JobRequest, req wire.RunReques
 				QueueTimeout: true,
 				Message:      fmt.Sprintf("no machine became free within %s: %s", time.Duration(req.QueueTimeoutMS)*time.Millisecond, ss.queueExplanation(jr, queuedAt)),
 			})
-			return
+			return nil, false
 		}
 		sc.sendJSON(wire.FrameError, ss.runError(jr.Needs, err))
-		return
+		return nil, false
 	}
 
 	job := h.Job()
 	nodeName := job.NodeID
-	if n, err := ss.srv.deps.Nodes.Get(ss.ctx, job.NodeID); err == nil && n.Name != "" {
+	if n, err := ss.nodes().Get(ss.ctx, job.NodeID); err == nil && n.Name != "" {
 		nodeName = n.Name
 	}
 	entry.mu.Lock()
@@ -395,7 +458,6 @@ func (ss *session) runJob(sc *streamConn, jr core.JobRequest, req wire.RunReques
 		}
 	}
 
-	var exit *proto.JobExit
 	for msg := range h.Output() {
 		switch {
 		case msg.State != nil:
@@ -422,22 +484,7 @@ func (ss *session) runJob(sc *streamConn, jr core.JobRequest, req wire.RunReques
 		}
 		exit = &e
 	}
-
-	entry.mu.Lock()
-	// As the scheduler decides: a canceled job is canceled even when its
-	// exit carries an error (a cancel the node never confirmed has one).
-	switch {
-	case entry.canceled:
-		entry.job.State = core.JobCanceled
-	case exit.Error != "":
-		entry.job.State = core.JobFailed
-	default:
-		entry.job.State = core.JobDone
-	}
-	entry.job.Exit = exit
-	entry.job.EndedAt = time.Now()
-	entry.mu.Unlock()
-	sc.sendJSON(wire.FrameExit, exit)
+	return exit, true
 }
 
 func phaseState(p proto.JobPhase) core.JobState {
@@ -476,7 +523,7 @@ func (ss *session) runError(needs core.JobNeeds, err error) wire.Error {
 		return we
 	}
 	if errors.Is(err, core.ErrNoCapacity) || errors.Is(err, core.ErrNotFound) {
-		nodes, lerr := ss.srv.deps.Nodes.List(ss.ctx)
+		nodes, lerr := ss.nodes().List(ss.ctx)
 		if lerr != nil {
 			return wire.Error{Code: wire.CodeNoCapacity, Message: err.Error()}
 		}
@@ -498,7 +545,7 @@ func (ss *session) sessionJobs(ctx context.Context) ([]wire.JobInfo, error) {
 		return nil, err
 	}
 	names := map[string]string{}
-	if nodes, err := ss.srv.deps.Nodes.List(ctx); err == nil {
+	if nodes, err := ss.nodes().List(ctx); err == nil {
 		for _, n := range nodes {
 			names[n.ID] = n.Name
 		}

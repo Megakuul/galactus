@@ -184,6 +184,9 @@
 }
 .enrol-stage { display: grid; gap: var(--s-4); grid-template-columns: minmax(0, 1fr); }
 .enrol-stage > .btn-ghost { justify-self: start; }
+.enrol-opts { padding: 0; }
+.enrol-stage > .field + .field { margin-top: 0; }
+.enrol-after { margin: 0; }
 .enrol-wait {
   display: flex; align-items: center; gap: var(--s-3); padding: var(--s-3) var(--s-4);
   border: 1px solid var(--accent-line); border-radius: var(--r-md); background: var(--accent-soft); font-weight: 550;

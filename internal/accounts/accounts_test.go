@@ -711,3 +711,30 @@ func TestPeriodResetPublishedAndTimerFollowsEarliest(t *testing.T) {
 		t.Fatalf("armed after Close: %v", got)
 	}
 }
+
+// A caller acting for a user is only handed that user's accounts, however
+// much better another one looks.
+func TestPickWithAccountFilter(t *testing.T) {
+	ctx := context.Background()
+	p, _, _ := newTestPool(t)
+	mine, err := p.Add(ctx, core.AgentClaude, "mine")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := p.Add(ctx, core.AgentClaude, "other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	only := func(id string) context.Context {
+		return core.WithAccountFilter(ctx, func(a string) bool { return a == id })
+	}
+	for i := 0; i < 4; i++ {
+		got, err := p.Pick(only(mine.ID), core.AgentClaude, other.ID)
+		if err != nil || got.ID != mine.ID {
+			t.Fatalf("pick %d = %q, %v; want the caller's own account", i, got.ID, err)
+		}
+	}
+	if _, err := p.Pick(only("none"), core.AgentClaude, ""); !errors.Is(err, core.ErrNoAccount) {
+		t.Fatalf("pick with no account allowed: %v", err)
+	}
+}

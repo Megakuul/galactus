@@ -23,6 +23,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/megakuul/galactus/internal/access"
 	"github.com/megakuul/galactus/internal/accounts"
 	"github.com/megakuul/galactus/internal/agentapi"
 	"github.com/megakuul/galactus/internal/api"
@@ -54,6 +55,7 @@ const ShutdownTimeout = 30 * time.Second
 // and are never nil on an App that New returned without error.
 type App struct {
 	Store       *store.Store
+	Access      *access.Service
 	Bus         *bus.Bus
 	Projects    *project.Service
 	Settings    *settings.Store
@@ -173,9 +175,14 @@ func (a *App) build() error {
 	a.Accounts = accounts.New(cfg, a.Store, a.Bus)
 	a.Inbox = inbox.New(a.Store, a.Bus)
 
+	// One answer to "who may use what" for every part that enforces it:
+	// the web API, the session manager, the scheduler and the agent API.
+	a.Access = access.New(a.Store)
+
 	if a.Nodes, err = nodes.New(cfg, a.Store, a.Bus); err != nil {
 		return fmt.Errorf("nodes: %w", err)
 	}
+	a.Nodes.Access = a.Access
 	// deploy asserts ResolveCommit on its Projects value, so it gets the
 	// concrete service, as does everything else below.
 	if a.Deployments, err = deploy.New(cfg, a.Store, a.Projects, a.Nodes, a.Bus); err != nil {
@@ -192,6 +199,8 @@ func (a *App) build() error {
 		Bus:         a.Bus,
 		Deployments: a.Deployments,
 		Previews:    a.Previews,
+		Accounts:    a.Accounts,
+		Access:      a.Access,
 		// Unix socket paths are limited to about 100 bytes, so the sockets
 		// live directly under the data dir.
 		SocketDir:     filepath.Join(cfg.DataDir, "sock"),
@@ -217,6 +226,7 @@ func (a *App) build() error {
 		Inbox:       a.Inbox,
 		Bus:         a.Bus,
 		AgentSocket: a.AgentAPI,
+		Access:      a.Access,
 		Logger:      log,
 		AgentPolicy: func(ctx context.Context, projectID string) (session.AgentPolicy, error) {
 			p, err := a.Projects.AgentPolicy(ctx, projectID)
@@ -247,6 +257,7 @@ func (a *App) build() error {
 		Inbox:       a.Inbox,
 		Bus:         a.Bus,
 		Static:      web.Handler(),
+		Access:      a.Access,
 		Deployments: a.Deployments,
 		// The *preview.Service itself: api asserts OpenURL, RevokeLogin and
 		// HostAllowed on it, which a wrapper would hide.
@@ -276,6 +287,10 @@ func (a *App) build() error {
 			SetGitIdentity: func(name, email string) error {
 				return a.Settings.Update(func(v *settings.Values) { v.GitName, v.GitEmail = name, email })
 			},
+		},
+		ProjectIcon: func(ctx context.Context, projectID string) (api.ProjectIcon, error) {
+			ic, err := a.Projects.Icon(ctx, projectID)
+			return api.ProjectIcon{Data: ic.Data, ContentType: ic.ContentType, ETag: ic.ETag}, err
 		},
 		Artifacts: func(sessionID string) (any, error) {
 			return a.AgentAPI.Artifacts(sessionID)

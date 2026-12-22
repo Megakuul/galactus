@@ -57,9 +57,9 @@ DEPLOYING
   backup TARGET, backups TARGET
 SESSION
   status                     session, project, branch, questions, jobs
+  models                     exact model IDs and efforts each agent CLI offers
   doctor                     what works right now; run it when something is odd
-  mcp                        these commands as MCP tools, served on stdio
-  help --json                every command with its flags and exit codes
+  mcp, help --json           the commands as MCP tools on stdio; as a JSON tree
 
 "galactus COMMAND --help" has flags and examples; listings take --json.
 
@@ -198,6 +198,7 @@ var commands = map[string]func(a *app, args []string) int{
 	"backup":      (*app).cmdBackup,
 	"backups":     (*app).cmdBackups,
 	"status":      (*app).cmdStatus,
+	"models":      (*app).cmdModels,
 	"doctor":      (*app).cmdDoctor,
 }
 

@@ -58,6 +58,12 @@ func (s *server) seed() {
 			WeeklyResets: now.Add(6 * day), UpdatedAt: ago(9 * day)}},
 	} {
 		a.ConfigDir = "/var/lib/galactus/accounts/" + a.ID
+		// The Antigravity account was added and never logged in.
+		if plan, ok := map[string]string{"acc-claude-max": "Claude Max", "acc-claude-team": "Claude Team", "acc-codex": "pro", "acc-codex-old": "plus"}[a.ID]; ok {
+			a.Info = seedInfo(a.Provider, plan, ago(40*time.Minute))
+		} else {
+			a.Info = core.AgentInfo{CheckedAt: ago(40 * time.Minute), Error: "not signed in"}
+		}
 		s.accounts[a.ID] = a
 	}
 
@@ -223,6 +229,7 @@ func (s *server) seed() {
 	pr("homelab-infra", "", 9, "gateway: pin the kernel to 6.18", 6*day)
 
 	s.seedDeploy(now)
+	s.seedAccess(now)
 }
 
 func (s *server) seedNodes(now time.Time) {
@@ -242,7 +249,9 @@ func (s *server) seedNodes(now time.Time) {
 				Isolation: "container", HardLimits: true, KVM: true, ContainerRT: "podman 5.4.0", CgroupV2: true, Nix: "2.31.2",
 				Displays: []string{"x11"},
 				Tools:    map[string]string{"git": "2.51.0", "go": "1.27.4", "cargo": "1.92.0", "node": "24.21.0", "cmake": "4.1.2", "docker": "", "qemu-system-x86_64": "10.1.0", "xvfb-run": "21.1.18"},
-				Notes:    []string{"display :0 is a real X11 session; jobs that need a display run on it", "the Windows VM io-win is split off this machine (8 threads, 16 GiB)"}},
+				Notes:    []string{"display :0 is a real X11 session; jobs that need a display run on it", "the Windows VM io-win is split off this machine (8 threads, 16 GiB)"},
+				// A dedicated build machine: its owner lets the agents see and use its screen.
+				Screenshots: "on", Owner: &proto.OwnerSettings{AllowScreenshots: true, AllowDisplay: true, RequireIsolation: true}},
 			Limits: proto.Limits{Cores: 24, MemoryBytes: 96 * gib},
 			Load: proto.Load{Time: now, CPUPercent: 34, MemoryUsedBytes: 41 * gib, JobCores: 6.5, JobMemoryBytes: 11 * gib, RunningJobs: 2,
 				GPUs: []proto.GPULoad{{UtilPercent: 38, VRAMUsedBytes: 7 * gib}}}},
@@ -256,7 +265,9 @@ func (s *server) seedNodes(now time.Time) {
 				Tools: map[string]string{"git": "2.50.1", "xcodebuild": "17.2", "go": "1.27.4", "node": "24.21.0"},
 				Notes: []string{"macOS has no rootless containers: jobs run as the helper's user without isolation",
 					"core and memory limits are best effort (no cgroups on macOS)",
-					"screenshots need the Screen Recording permission for galactus-node, which is not granted"}},
+					"screenshots need the Screen Recording permission for galactus-node, which is not granted"},
+				// A laptop someone works at: nothing extra allowed, and macOS cannot isolate jobs.
+				Screenshots: "off", Owner: &proto.OwnerSettings{MaxCores: 8, MaxMemoryBytes: 24 * gib}},
 			Load: proto.Load{Time: now, CPUPercent: 9, MemoryUsedBytes: 19 * gib, OnBattery: true, GPUs: []proto.GPULoad{{UtilPercent: 2, VRAMUsedBytes: 3 * gib}}}},
 		{ID: "io-win", Online: true, LastSeen: now, EnrolledAt: ago(16 * day), HelperVersion: "0.8.4",
 			Capabilities: proto.Capabilities{Hostname: "IO-WIN", OS: "windows", OSVersion: "Windows 11 24H2", Kernel: "10.0.26100", Arch: "amd64",
@@ -276,8 +287,9 @@ func (s *server) seedNodes(now time.Time) {
 				Disks:       []proto.Disk{{Mount: "/", FS: "ext4", TotalBytes: 80 * gib, FreeBytes: 52 * gib}},
 				GPUs:        []proto.GPU{},
 				Isolation:   "container", HardLimits: true, ContainerRT: "podman 5.4.0", CgroupV2: true, Nix: "2.31.2",
-				Displays: []string{},
-				Tools:    map[string]string{"git": "2.51.0", "go": "1.27.4"}},
+				Displays:    []string{},
+				Tools:       map[string]string{"git": "2.51.0", "go": "1.27.4"},
+				Screenshots: "off", Owner: &proto.OwnerSettings{RequireIsolation: true}},
 			Limits: proto.Limits{Cores: 4, MemoryBytes: 7 * gib},
 			Load:   proto.Load{Time: now, CPUPercent: 6, MemoryUsedBytes: 2 * gib}},
 		{ID: "callisto", Online: false, LastSeen: ago(3*day + 2*time.Hour), EnrolledAt: ago(51 * day), HelperVersion: "0.8.4",
@@ -298,8 +310,8 @@ func (s *server) seedNodes(now time.Time) {
 	}
 }
 
-// enrolGanymede adds a node, as if someone ran the enrol command: locked.
-func (s *server) enrolGanymede() {
+// enrolGanymede adds a node, as if owner ran the enrol command: locked.
+func (s *server) enrolGanymede(owner string) {
 	name := "ganymede"
 	for i := 2; s.nodes[name] != nil; i++ {
 		name = fmt.Sprintf("ganymede-%d", i)
@@ -314,10 +326,13 @@ func (s *server) enrolGanymede() {
 			Isolation: "container", HardLimits: true, KVM: true, ContainerRT: "podman 5.6.1", CgroupV2: true,
 			Displays: []string{"wayland"},
 			Tools:    map[string]string{"git": "2.51.0"},
-			Notes:    []string{"nix is not installed: jobs run on the bare environment"}},
+			Notes:    []string{"nix is not installed: jobs run on the bare environment"},
+			// Enrolled with the dialog's defaults.
+			Screenshots: "off", Owner: &proto.OwnerSettings{RequireIsolation: true}},
 		Load: proto.Load{Time: now, CPUPercent: 4, MemoryUsedBytes: 6 * gib, GPUs: []proto.GPULoad{{UtilPercent: 1, VRAMUsedBytes: gib}}}}
 	s.nodes[name] = n
 	s.nodeBase[name] = 5
+	s.shares[kindNode+"/"+name] = &share{Owner: owner, Grants: map[string]level{}}
 	s.publish(core.TopicNode, n)
 }
 

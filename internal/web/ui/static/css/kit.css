@@ -97,24 +97,19 @@
   background: var(--surface-2); color: var(--text-2); font: 500 11px/1 var(--font-mono);
 }
 
-/* Agent mark: the provider's glyph (icons/providers.svg, our own drawings) on
-   a tile in the agent's colour, always next to its name. Tile / glyph / stroke
-   per size: 32/20/2, 24/16/2.1, 20/14/2.3, 16/12/2.5 (strokes in 24-grid units,
-   heavier as the glyph shrinks so it stays above 1.25 device px). */
+/* Agent mark: the product's own mark (icons/providers.svg) on a tile in the
+   agent's colour. Tile / mark per size: 32/20, 24/16, 20/14, 16/12. */
 .avatar {
-  --av: 32px; --av-glyph: 20px; --av-r: var(--r-md); --av-stroke: 2;
+  --av: 32px; --av-glyph: 20px; --av-r: var(--r-md);
   display: inline-grid; place-items: center; flex: none; width: var(--av); height: var(--av); border-radius: var(--av-r); vertical-align: middle;
   background: color-mix(in srgb, var(--agent, var(--accent)) 17%, var(--surface-2));
   color: var(--agent, var(--accent));
   border: 1px solid color-mix(in srgb, var(--agent, var(--accent)) 32%, transparent);
 }
-.avatar .mark {
-  display: block; width: var(--av-glyph); height: var(--av-glyph);
-  fill: none; stroke: currentColor; stroke-width: var(--av-stroke); stroke-linecap: round; stroke-linejoin: round;
-}
-.avatar-sm { --av: 24px; --av-glyph: 16px; --av-r: var(--r-sm); --av-stroke: 2.1; }
-.avatar-xs { --av: 20px; --av-glyph: 14px; --av-r: 6px; --av-stroke: 2.3; }
-.avatar-2xs { --av: 16px; --av-glyph: 12px; --av-r: 5px; --av-stroke: 2.5; }
+.avatar .mark { display: block; width: var(--av-glyph); height: var(--av-glyph); fill: currentColor; stroke: none; }
+.avatar-sm { --av: 24px; --av-glyph: 16px; --av-r: var(--r-sm); }
+.avatar-xs { --av: 20px; --av-glyph: 14px; --av-r: 6px; }
+.avatar-2xs { --av: 16px; --av-glyph: 12px; --av-r: 5px; }
 .avatar[data-agent='claude'] { --agent: var(--agent-claude); }
 .avatar[data-agent='codex'] { --agent: var(--agent-codex); }
 .avatar[data-agent='antigravity'] { --agent: var(--agent-antigravity); }
@@ -508,3 +503,29 @@ dialog.palette[open] { animation: dialog-in var(--dur-2) var(--ease); }
 @media (max-width: 899px) and (pointer: coarse) {
   .btn-sm, .chip, .seg-btn { min-height: 40px; }
 }
+
+/* Project mark (js/ui/project-icon.js): the project's own icon, found in its
+   repository, on a neutral plate; without one, the project's initials on a
+   tile tinted with a hue derived from the project (--pm-hue, set per element),
+   built like the agent mark's tile. Sizes follow the agent mark: 32 (default),
+   24, 20, 16, and 40 on a project's own card. */
+.pmark {
+  --pm: 32px; --pm-r: var(--r-md); --pm-fs: 13px;
+  --pm-ink: hsl(var(--pm-hue, 252) 62% 76%);
+  display: inline-grid; place-items: center; flex: none; box-sizing: border-box; width: var(--pm); height: var(--pm); border-radius: var(--pm-r); overflow: hidden; vertical-align: middle;
+  background: color-mix(in srgb, var(--pm-ink) 17%, var(--surface-2));
+  border: 1px solid color-mix(in srgb, var(--pm-ink) 32%, transparent);
+  color: var(--pm-ink);
+  font: 650 var(--pm-fs)/1 var(--font-display); letter-spacing: 0; text-transform: none; white-space: nowrap; user-select: none;
+}
+:root[data-theme='light'] .pmark { --pm-ink: hsl(var(--pm-hue, 252) 58% 36%); }
+.pmark-lg { --pm: 40px; --pm-fs: 15px; }
+.pmark-sm { --pm: 24px; --pm-r: var(--r-sm); --pm-fs: 10px; }
+.pmark-xs { --pm: 20px; --pm-r: 6px; --pm-fs: 11px; }
+.pmark-2xs { --pm: 16px; --pm-r: 5px; --pm-fs: 9.5px; }
+/* A plate that neither a dark nor a light transparent logo disappears on. */
+.pmark.has-icon { background: var(--line-2); border-color: var(--line); }
+:root[data-theme='light'] .pmark.has-icon { background: var(--surface-3); }
+.pmark-img { display: block; width: 100%; height: 100%; object-fit: contain; }
+/* Mark and name in running text (projectRef): inline, so the line still ends in an ellipsis. */
+.pref > .pmark { margin-right: 6px; position: relative; top: -1px; }

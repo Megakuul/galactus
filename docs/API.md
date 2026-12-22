@@ -75,7 +75,7 @@ in needs no token.
 | GET | `/nodes/{id}` | -> `Node` |
 | DELETE | `/nodes/{id}` | -> `{}` |
 | PUT | `/nodes/{id}/limits` | `Limits` -> `{}` |
-| POST | `/nodes/enrol-token` | `{"ttl_minutes": 30}` -> `{"token": "...", "command": "galactus-node enrol ..."}` |
+| POST | `/nodes/enrol-token` | `{"ttl_minutes": 30}` -> `EnrolCommand`: `{"token": "...", "command": "galactus-node enrol ... && galactus-node run", "enrol": "galactus-node enrol --url ... --token ...", "permission_flags": ["--allow-screenshots=false", "--allow-local-tunnels=false", "--allow-display=false"], "isolation_flag": "--require-isolation", "run": "galactus-node run", "service": "galactus-node service install"}` (see "Enrol command" below) |
 | GET | `/nodes/{id}/screenshot` | -> `image/png` |
 | POST | `/jobs/{id}/cancel` | -> `{}` |
 
@@ -768,3 +768,191 @@ Galactus should work on, and the repository permissions **Contents: read and
 write**, **Pull requests: read and write** and **Metadata: read**.
 **Administration: read and write** only if Galactus should create new
 repositories. The UI should say exactly this next to the field.
+
+# Revision 6
+
+Project icons. Everything above still holds unless changed here.
+
+## Types
+
+`Project` gains `icon` in every response that carries a project
+(`GET /projects`, `GET`/`POST`/`PATCH` of one): the version of the project's
+icon, a short opaque string that changes when the image does, or `""` when the
+project has none. The `project` event of the live stream does not carry the
+field; a client keeps the value it has.
+
+## Routes
+
+| Method | Path | Body -> Response |
+|---|---|---|
+| GET | `/projects/{id}/icon` | -> the image itself, not JSON |
+
+- The icon is found in the repository: the tree of the default branch as the
+  control plane last fetched it. In order: a file with a well-known name
+  (`favicon.*`, `icon.*`, `app-icon.*`, `icon-192.png`,
+  `android-chrome-192x192.png`, `apple-touch-icon*.png`, `logo.*`, Android
+  launcher icons, iOS app icons, size-named files in an `icons` directory),
+  preferring files near the root and in directories such as `public`,
+  `static`, `assets` or `icons`, SVG over PNG over ICO, and rasters of at
+  least 64px; then the icons of a web manifest; then `<link rel="icon">` of
+  an `index.html`. Dependency, fixture and build directories
+  (`node_modules`, `vendor`, `third_party`, `testdata`, `examples`, `dist`,
+  ...) and files over 512 KiB are ignored. To choose the icon of a project,
+  commit a `favicon.svg` or `icon.svg` at the root of its repository.
+- `Content-Type` is one of `image/svg+xml`, `image/png`, `image/x-icon`,
+  `image/jpeg`, `image/webp`, `image/gif`, decided from the content of the
+  file. An SVG with a script, an event handler, a `foreignObject`, a
+  `javascript:` URL or a reference to anything outside itself is not used.
+- 404 when the project has no icon or does not exist; 501 when icons are not
+  wired, and `icon` is then always `""`.
+- **Changed** for this route only: the response is cacheable
+  (`Cache-Control: private, max-age=300`) and has an `ETag`; a request with a
+  matching `If-None-Match` is answered 304. Ask for
+  `/projects/{id}/icon?v=<icon>` so that a new version is fetched at once.
+- The rules of "How the UI must call the API" apply unchanged: the route
+  answers `fetch()` only, so an `<img src>` pointing at it gets 403. Fetch
+  it and show the result from a `blob:` URL, as with a node's screenshot.
+  The response carries `Content-Security-Policy: default-src 'none';
+  style-src 'unsafe-inline'; sandbox`, `X-Content-Type-Options: nosniff`
+  and `Content-Disposition: inline`.
+- `icon` is computed when a project is sent, from a cache keyed by the commit
+  of the default branch. It can lag a push by the time until the control
+  plane next fetches the repository, and a list that is asked for right
+  after a start may report `""` for a project whose icon was not found
+  within two seconds; the next request has it.
+
+## Enrol command
+
+`POST /nodes/enrol-token` answers with `core.EnrolCommand`. `token` and
+`command` are as before: `command` enrols and then runs the helper in the
+foreground and names no owner setting, so it works with every helper
+version. The other fields are additive and let a client offer variants:
+
+| Field | Meaning |
+|---|---|
+| `enrol` | the enrolment alone: `<helper> enrol --url <node_url> --token <token>` |
+| `permission_flags` | the helper's defaults written out (`--allow-screenshots=false`, `--allow-local-tunnels=false`, `--allow-display=false`); append to `enrol` |
+| `isolation_flag` | `--require-isolation`; append to `enrol` to make the node refuse jobs it cannot run in a container |
+| `run` | `<helper> run`: what follows `enrol &&` to stay in the foreground |
+| `service` | `<helper> service install`: what follows `enrol &&` to install the background service |
+
+A full line is `enrol + " " + flags + " && " + (run or service)`. `<helper>`
+is `galactus-node`, or `nix run <node_helper_flake>#galactus-node --` when
+the flake is configured. The consent flags on `enrol` and the `service`
+command need a helper of the version that introduced them; older helpers
+only understand `command`.
+
+`Node.capabilities` gained `owner` (omitted by older helpers): what the
+machine's owner decided on the machine, for display only.
+`{"allow_screenshots": false, "allow_local_tunnels": false, "allow_display":
+false, "require_isolation": true, "max_cores": 8, "max_memory_bytes": 0}`.
+With `require_isolation` set and `isolation` other than `"container"`, the
+node refuses every job; the job fails with `reason: "start_failed"` and an
+error that says so.
+
+## Account checks and the model catalogue
+
+| Method | Path | Body -> answer |
+|---|---|---|
+| POST | `/accounts/{id}/check` | -> `Account`. Asks the account's CLI now for plan, version, models and usage, without a model turn. Takes a few seconds; 501 when the session manager cannot run checks |
+| GET | `/agents` | -> `[AgentCatalog]`: per agent the union of what its accounts reported; agents nobody has checked yet come with `models: []` |
+
+`Account.info` is what the last check found:
+
+```
+{
+  "plan": "Claude Max", "cli_version": "2.1.347", "logged_in": true,
+  "checked_at": "...", "error": "",
+  "models": [{"id": "claude-fable-5-2", "name": "Fable 5.2", "resolved": "",
+              "description": "...", "efforts": ["low","medium","high","xhigh","max"],
+              "default_effort": "high", "default": false, "legacy": false,
+              "features": ["..."]}]
+}
+```
+
+`id` is what `Session.model` takes. An alias (`opus`) carries the model it
+stands for today in `resolved`. A check that fails keeps the models, plan
+and version of the last good one and sets `error`. `AgentCatalog` is
+`{"agent", "models", "plans", "cli_version", "checked_at"}`.
+
+## Jobs that lose their machine
+
+A job of `galactus run` whose node is lost ends with `exit.reason:
+"node_lost"` as before. The agent API then starts the same request again as
+a new job (so `GET /sessions/{id}/jobs` lists both, the first one failed),
+at most two more times. `RunRequest.no_rerun` turns that off.
+
+## Side questions
+
+| Method | Path | Body -> answer |
+|---|---|---|
+| POST | `/sessions/{id}/asides` | `{"text": "...", "aside": ""}` -> a stream, see below. `aside` is empty for a new branch of the conversation and the ID an earlier answer began with for a follow-up |
+| DELETE | `/sessions/{id}/asides/{aside}` | -> `{}`. Stops an answer being written and deletes the branch. Unknown IDs are not an error |
+
+The answer is `text/plain`, one JSON object (`core.AsideEvent`) per line, in
+this order: `{"aside": "<id>"}`, then any number of `{"delta": "..."}`
+(text as it is written), `{"step": "Read internal/x.go"}` (what the agent
+looks at) and `{"text": "..."}` (a finished piece of the answer, replacing
+the deltas since the last one), and last `{"done": true}` or `{"error":
+"..."}`. A question that cannot be asked at all is an ordinary error
+response: 400 for an agent whose CLI cannot branch a conversation (today
+everything but Claude Code) or an empty question, 404 for a closed branch,
+409 while the previous question of the branch is still being answered, when
+four branches are open, or when the session has no conversation yet.
+Ending the request stops the answer. Nothing of this appears in the
+session's events. Branches are also dropped when the session closes.
+
+## Users, roles and sharing
+
+Every request acts as the logged-in user. `GET /auth/state` adds `user`:
+null, or `{"id", "name", "role", "permissions"}` with role `admin`,
+`member` or `guest` and permissions out of `users.manage`,
+`instance.manage`, `projects.create`, `accounts.add`, `nodes.enrol`.
+
+What the user may not see answers **404**, exactly like something that does
+not exist; what they may see but not do answers **403**. Lists, `/overview`,
+`/agents`, the event stream and push notifications contain only what the
+user may see. Each project, account and node has a level per user: `read`,
+`use` or `manage` (owner and administrators).
+
+| Needs | Routes |
+|---|---|
+| any user | `/meta`, `/overview`, the list routes, `/events`, `/push/*`, `GET /users`, `GET /shares` |
+| `projects.create` | `POST /projects` (the caller becomes the owner) |
+| `accounts.add` | `POST /accounts` (owner) |
+| `nodes.enrol` | `POST /nodes/enrol-token` (the node enrolled with the token is the caller's) |
+| project `read` | `GET /projects/{id}` and below, `GET /sessions/{id}`, its events, jobs, checkout, artifacts, `GET /jobs/{id}`, its logs |
+| project `use` | `POST /sessions`, every other `/sessions/{id}/...` route, `DELETE /sessions/{id}`, `POST /jobs/{id}/cancel`, answering questions, ideas, previews of the project |
+| project `manage` | `PATCH`, `DELETE /projects/{id}` |
+| account `use` | `POST /accounts/{id}/check`, naming it in `POST /sessions`, in a handoff or as a project's account |
+| account `manage` | remove, disable, the login terminal |
+| node `use` | `GET /nodes/{id}`, `POST /previews` for it |
+| node `manage` | remove, limits, screenshot |
+| `instance.manage` | `/deploy/*`, `/deployments`, `/backups` |
+| `users.manage` | `PATCH`, `DELETE /users/{id}`, `/invites` |
+
+With the sandbox switched off (`sandbox.disabled`), routes that tell an
+agent something answer 403 for everyone but administrators.
+
+| Method | Path | Body -> answer |
+|---|---|---|
+| GET | `/users` | -> `[{"id", "name", "role", "disabled", "created_at", "passkeys"}]`; `passkeys` (a count) only for administrators |
+| PATCH | `/users/{id}` | `{"name"?, "role"?, "disabled"?}` -> the user. Re-authentication. 409 for one's own role or disabling, and for the last administrator. Disabling ends the user's logins |
+| DELETE | `/users/{id}` | -> `{}`. Re-authentication. What the user owned goes to the caller; their passkeys and logins are deleted. 409 for oneself and the last administrator |
+| GET | `/invites` | -> `[{"id", "name", "role", "invited_by", "created_at", "expires_at"}]` |
+| POST | `/invites` | `{"name", "role"}` (role defaults to `member`) -> `{"invite", "token", "url"}`. Re-authentication. `url` is the link to send; the token is not stored and cannot be read again |
+| DELETE | `/invites/{id}` | -> `{}` |
+| GET | `/shares` | -> `{"project": {"<id>": info}, "account": {...}, "node": {...}}` for everything the caller may at least see. `info` is `{"owner", "level", "grants"}`: `owner` a user ID or `""` (the administrators), `level` the caller's, `grants` (only at level `manage`) a map from user ID or `"*"` (everyone) to `read` or `use` |
+| PUT | `/shares/{kind}/{id}` | `{"grants"?: {...}, "owner"?: "<user>"}` -> info. Needs `manage`. `grants` replaces the whole map; projects take `read` and `use`, accounts and nodes `use`. `owner` only for administrators |
+
+Accepting an invitation needs no login and must be done logged out:
+
+| Method | Path | Body -> answer |
+|---|---|---|
+| POST | `/auth/invite` | `{"invite": "<token>"}` -> `{"name", "role", "expires_at"}`, 404 when it is not valid (any more). Does not use it up |
+| POST | `/auth/register/begin` | `{"invite": "<token>", "name": "<passkey name>"}` -> creation options; 403 for an invalid invitation, 409 with a login cookie. `/auth/register/finish` then creates the user, stores the passkey and logs in; of two registrations begun with one invitation the second gets 403 |
+
+The first registration (`setup_token`) takes `user_name` for what the
+administrator is called (default "Admin"). `/auth/passkeys` lists and
+deletes the caller's own passkeys only.
+

@@ -93,6 +93,7 @@ var summaries = map[string]string{
 	"backup":      "back up this project's data on a target now",
 	"backups":     "show backup state and snapshots on a target",
 	"status":      "show the session, project, branch, questions, jobs, previews",
+	"models":      "list the models and reasoning efforts each agent CLI offers",
 	"doctor":      "check what works right now",
 	"mcp":         "serve these commands as Model Context Protocol tools on stdio",
 }
@@ -145,6 +146,7 @@ var commandExits = map[string][]int{
 	"backup":      {wire.ExitNotFound, wire.ExitConflict, wire.ExitHostKeyChanged, wire.ExitUnavailable},
 	"backups":     {wire.ExitNotFound, wire.ExitUnavailable},
 	"status":      {},
+	"models":      {wire.ExitNotFound},
 	"doctor":      {},
 	"mcp":         {},
 }

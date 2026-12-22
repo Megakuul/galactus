@@ -146,11 +146,42 @@ export function traceModes() {
   return Array.isArray(t) ? t.filter((v) => typeof v === 'string' && v) : [];
 }
 
-// Free text passed to the CLI; these are suggestions, not a closed list.
-const MODEL_HINTS = { claude: ['opus', 'sonnet', 'haiku'] };
-const EFFORT_HINTS = { claude: ['low', 'medium', 'high'], codex: ['low', 'medium', 'high'] };
-export const modelHints = (provider) => meta.value?.models?.[provider] || MODEL_HINTS[provider] || [];
-export const effortHints = (provider) => meta.value?.efforts?.[provider] || EFFORT_HINTS[provider] || [];
+/**
+ * The models a provider offers, as the accounts' CLIs listed them
+ * (account.info.models): [{id, name, resolved, description, efforts,
+ * default_effort, default, legacy, features}]. With accountID only that
+ * account's list; otherwise the union over the provider's accounts, the one
+ * checked last first, accounts in the pool before disabled ones. Empty until
+ * an account of the provider has been checked.
+ */
+export function modelCatalog(provider, accountID = '') {
+  const list = accounts.value.filter((a) => a.provider === provider && a.info && Array.isArray(a.info.models) && a.info.models.length);
+  const one = accountID && list.find((a) => a.id === accountID);
+  const from = one ? [one] : [...list].sort((a, b) => Number(!!a.disabled) - Number(!!b.disabled) || String(b.info.checked_at).localeCompare(String(a.info.checked_at)));
+  const seen = new Set();
+  const out = [];
+  for (const a of from) for (const m of a.info.models) if (m && m.id && !seen.has(m.id)) { seen.add(m.id); out.push(m); }
+  return out;
+}
+
+/** The efforts `modelID` of a provider takes; for '' those of the CLI's default model. */
+export function modelEfforts(provider, modelID = '', accountID = '') {
+  const cat = modelCatalog(provider, accountID);
+  const m = cat.find((x) => x.id === modelID) || (!modelID && (cat.find((x) => x.default) || cat[0])) || null;
+  if (m) return m.efforts || [];
+  // A model typed by hand: offer what any model of the provider takes.
+  return [...new Set(cat.flatMap((x) => x.efforts || []))];
+}
+
+/** "Fable 5.2" for "claude-fable-5-2"; the ID itself when the CLI never listed it. */
+export function modelName(provider, modelID) {
+  if (!modelID) return '';
+  const m = modelCatalog(provider).find((x) => x.id === modelID);
+  return (m && m.name) || modelID;
+}
+
+export const modelHints = (provider) => modelCatalog(provider).filter((m) => !m.legacy && !m.default).map((m) => m.id);
+export const effortHints = (provider) => modelEfforts(provider);
 
 // -------------------------------------------------------- node load history
 
@@ -233,7 +264,9 @@ sse.on('pull_request', (p) => {
   pullRequests.upsert(p);
   if (fresh) notify({ id: `pr:${p.pr.url}`, kind: 'pull_request', title: `Pull request #${p.pr.number} opened`, body: p.pr.title, url: p.session_id ? `/sessions/${p.session_id}` : `/projects/${p.project_id}`, tone: 'ok' });
 });
-sse.on('project', (p) => projects.upsert(p));
+// The event is the stored project; `icon` is derived by the API when it
+// sends one, so the value from the last such answer is kept.
+sse.on('project', (p) => projects.upsert(p.icon === undefined ? { ...p, icon: projects.get(p.id)?.icon || '' } : p));
 sse.on('deployment', (d) => {
   const prev = deployments.get(d.id);
   deployments.upsert(d);

@@ -7,6 +7,7 @@ import * as prefs from '../core/prefs.js';
 import { rank } from '../lib/fuzzy.js';
 import { STATE_LABEL, agentShort } from '../lib/format.js';
 import { avatar } from './kit.js';
+import { projectMark } from './project-icon.js';
 import * as sound from './sound.js';
 
 let openDialog = null;
@@ -46,6 +47,7 @@ function items() {
   for (const p of data.projects.value) {
     if (p.archived) continue;
     add('Projects', 'projects', p.name, p.github_repo || p.slug, () => go(`/projects/${p.id}`), p.slug);
+    out[out.length - 1].project = p;
   }
   for (const n of data.nodes.value) add('Nodes', 'fleet', n.name, `${n.capabilities?.os || ''} ${n.capabilities?.arch || ''} · ${n.online ? 'online' : 'offline'}`, () => go(`/nodes/${n.id}`));
   for (const t of data.targets.value) add('Targets', t.kind === 'production' ? 'production' : 'flask', t.name, `${t.kind} · ${t.host}`, () => go(`/deploy/targets/${t.id}`));
@@ -98,7 +100,7 @@ export function openPalette() {
     let group = '';
     shown.forEach((r, idx) => {
       if (!q && r.item.group !== group) { group = r.item.group; list.append(h('div', { class: 'palette-group label' }, group)); }
-      const el = h('button', { class: 'palette-item', type: 'button', role: 'option', id: `pal-${idx}` }, r.item.agent ? avatar(r.item.agent, { size: 20 }) : icon(r.item.icon),
+      const el = h('button', { class: 'palette-item', type: 'button', role: 'option', id: `pal-${idx}` }, r.item.agent ? avatar(r.item.agent, { size: 20 }) : r.item.project ? projectMark(r.item.project, { size: 20 }) : icon(r.item.icon),
         h('span', { class: 'grow truncate' }, marked(r.item.title, r.ranges)),
         r.item.sub ? h('span', { class: 'faint xs truncate' }, q ? `${r.item.group} · ${r.item.sub}` : r.item.sub) : q ? h('span', { class: 'faint xs' }, r.item.group) : null);
       el.addEventListener('click', () => run(r.item));

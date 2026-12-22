@@ -38,8 +38,13 @@ func describe(ctx context.Context, o probe.Options, info runner.Info, mode strin
 		notes = append(notes, installed+" was found after the helper had started without a usable container runtime: restart the helper to run jobs in containers")
 	}
 	notes = append(notes, local.notes()...)
+	if err := runner.IsolationRefusal(local.policy(), info); err != nil {
+		// First: it is the one note that explains every failed job.
+		notes = append([]string{"NO JOBS RUN ON THIS NODE: " + err.Error()}, notes...)
+	}
 	c.Notes = append(notes, c.Notes...)
 	c.Screenshots = onOff(local.AllowScreenshots)
+	c.Owner = local.report()
 	return c
 }
 

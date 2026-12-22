@@ -107,6 +107,8 @@ type Service struct {
 	// skipFormatProbe makes createRemote rely on the refused push alone
 	// (tests of that fallback).
 	skipFormatProbe bool
+	// icons caches Icon per project (icon.go).
+	icons iconCache
 }
 
 var _ core.Projects = (*Service)(nil)
@@ -622,6 +624,8 @@ func (s *Service) refresh(ctx context.Context, p *core.Project, maxAge time.Dura
 	s.mu.Lock()
 	s.fetched[repo] = s.now()
 	s.mu.Unlock()
+	// The default branch may have moved; Icon looks again.
+	s.icons.stale(p.ID)
 	return nil
 }
 

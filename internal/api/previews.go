@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/megakuul/galactus/internal/access"
 	"github.com/megakuul/galactus/internal/core"
 )
 
@@ -39,7 +40,10 @@ func (s *Server) listPreviews(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, list(v))
+	me := currentUser(r)
+	writeJSON(w, http.StatusOK, keep(v, func(x core.Preview) bool {
+		return s.previewLevel(r.Context(), me, x) >= access.Read
+	}))
 }
 
 func (s *Server) createPreview(w http.ResponseWriter, r *http.Request) {
@@ -62,6 +66,25 @@ func (s *Server) createPreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// ID, URL and CreatedAt are the service's to assign.
+	// A preview opens a port of a node to the browser, so the node must be
+	// the user's to use, and what it is filed under theirs to work in.
+	if !s.allow(w, r, access.Node, in.NodeID, access.Use) {
+		return
+	}
+	me := currentUser(r)
+	if in.SessionID != "" {
+		if err := atLeast(s.sessionLevel(r.Context(), me, in.SessionID), access.Use); err != nil {
+			s.writeErr(w, r, err)
+			return
+		}
+	}
+	if in.ProjectID != "" && !s.allow(w, r, access.Project, in.ProjectID, access.Use) {
+		return
+	}
+	if in.SessionID == "" && in.ProjectID == "" && !s.allow(w, r, access.Node, in.NodeID, access.Manage) {
+		// Filed under nothing, it is a window into the node itself.
+		return
+	}
 	out, err := p.Create(r.Context(), core.Preview{
 		NodeID: in.NodeID, JobID: in.JobID, Port: in.Port, SessionID: in.SessionID, ProjectID: in.ProjectID,
 	})
@@ -161,6 +184,12 @@ func (s *Server) openPreview(w http.ResponseWriter, r *http.Request, id string) 
 		return
 	}
 
+	// The same answer for a preview that is not the user's as for one that
+	// does not exist.
+	if pv, err := s.deps.Previews.Get(r.Context(), id); err != nil || s.previewLevel(r.Context(), sess.user, pv) < access.Read {
+		page(w, http.StatusNotFound, "There is no such preview, or it is not shared with you.", [2]string{"/", "Back to Galactus"})
+		return
+	}
 	target, err := s.gate.OpenURL(r.Context(), id, sess.hash)
 	if err != nil {
 		if errors.Is(err, core.ErrNotFound) {

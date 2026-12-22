@@ -26,6 +26,8 @@ type options struct {
 	noReauth bool
 	big      int
 	latency  time.Duration
+	// as is who the demo answers as: admin (also ""), member or guest.
+	as string
 	// speed divides every scripted delay. 1 is real time; the tests run the
 	// same scripts hundreds of times faster instead of using other scripts.
 	speed float64
@@ -39,6 +41,8 @@ type passkey struct {
 	Name       string     `json:"name"`
 	CreatedAt  time.Time  `json:"created_at"`
 	LastUsedAt *time.Time `json:"last_used_at"` // null until used
+	// User is whose way in it is.
+	User string `json:"-"`
 }
 
 type queued struct {
@@ -75,6 +79,13 @@ type runner struct {
 	cancel context.CancelFunc
 }
 
+// subscriber is one reader of the event stream: the topics it asked for
+// (none: all) and the user it is cut down for.
+type subscriber struct {
+	topics map[string]bool
+	user   string
+}
+
 type sseMsg struct {
 	topic string
 	data  []byte
@@ -88,11 +99,21 @@ type server struct {
 	rng *mrand.Rand
 	gen int // makes tool IDs of successive live scripts differ
 
+	// Side conversations: how many questions each has had.
+	asides   map[string]int
+	asideSeq int
+
 	passkeys []passkey
 	// logins maps a login session (cookie value; "demo" with -demo) to the
 	// time until which it counts as confirmed by a fresh passkey assertion.
 	logins     map[string]time.Time
 	challenges map[string]challenge
+	// who maps a login session to its user; a session that is not in it is
+	// not logged in.
+	who     map[string]string
+	users   map[string]*user
+	invites map[string]*invite // by token
+	shares  map[string]*share  // key: kind + "/" + ID
 
 	projects  map[string]*core.Project
 	memory    map[string]core.Memory
@@ -124,7 +145,7 @@ type server struct {
 	backups     map[string]*backupSet // key: project + "|" + target
 	audit       []core.AuditEntry
 
-	subs  map[chan sseMsg]map[string]bool
+	subs  map[chan sseMsg]subscriber
 	push  map[string]json.RawMessage
 	vapid string
 
@@ -145,6 +166,10 @@ func newServer(opt options) *server {
 		rng:         mrand.New(mrand.NewPCG(7, 11)),
 		logins:      map[string]time.Time{},
 		challenges:  map[string]challenge{},
+		who:         map[string]string{},
+		users:       map[string]*user{},
+		invites:     map[string]*invite{},
+		shares:      map[string]*share{},
 		projects:    map[string]*core.Project{},
 		memory:      map[string]core.Memory{},
 		sess:        map[string]*core.Session{},
@@ -170,7 +195,7 @@ func newServer(opt options) *server {
 		targets:     map[string]*core.DeployTarget{},
 		deployments: map[string]*core.Deployment{},
 		backups:     map[string]*backupSet{},
-		subs:        map[chan sseMsg]map[string]bool{},
+		subs:        map[chan sseMsg]subscriber{},
 		push:        map[string]json.RawMessage{},
 		vapid:       b64(key),
 		resume:      map[string][]step{},
@@ -232,8 +257,11 @@ func (s *server) publish(topic string, payload any) {
 	if err != nil {
 		panic(fmt.Sprintf("devserver: unmarshalable %s payload: %v", topic, err))
 	}
-	for ch, topics := range s.subs {
-		if len(topics) > 0 && !topics[topic] {
+	for ch, sub := range s.subs {
+		if len(sub.topics) > 0 && !sub.topics[topic] {
+			continue
+		}
+		if !s.visible(s.users[sub.user], topic, payload) {
 			continue
 		}
 		select {
@@ -440,11 +468,11 @@ func (s *server) addArtifact(sid, name string, body []byte, at time.Time) *artif
 }
 
 // pickAccount mirrors Accounts.Pick: the preferred account if usable, else
-// the usable one with the most window left: locked.
-func (s *server) pickAccount(provider core.AgentKind, prefer string) (*core.Account, error) {
+// the usable one with the most window left, among those u may use: locked.
+func (s *server) pickAccount(u *user, provider core.AgentKind, prefer string) (*core.Account, error) {
 	now := time.Now()
 	usable := func(a *core.Account) bool {
-		return a.Provider == provider && !a.Disabled && !a.Usage.LimitedUntil.After(now)
+		return a.Provider == provider && !a.Disabled && !a.Usage.LimitedUntil.After(now) && s.levelOf(u, kindAccount, a.ID) >= levelUse
 	}
 	if a := s.accounts[prefer]; a != nil && usable(a) {
 		return a, nil
@@ -456,7 +484,7 @@ func (s *server) pickAccount(provider core.AgentKind, prefer string) (*core.Acco
 			if best == nil || a.Usage.WindowPercent < best.Usage.WindowPercent {
 				best = a
 			}
-		} else if a.Provider == provider && !a.Disabled && (until.IsZero() || a.Usage.LimitedUntil.Before(until)) {
+		} else if a.Provider == provider && !a.Disabled && s.levelOf(u, kindAccount, a.ID) >= levelUse && (until.IsZero() || a.Usage.LimitedUntil.Before(until)) {
 			until = a.Usage.LimitedUntil
 		}
 	}
@@ -466,11 +494,15 @@ func (s *server) pickAccount(provider core.AgentKind, prefer string) (*core.Acco
 	return best, nil
 }
 
-// startSession: locked.
-func (s *server) startSession(in core.StartSession) (*core.Session, error) {
+// startSession starts a session for u, who needs to work in the project
+// and to use the account it names: locked.
+func (s *server) startSession(u *user, in core.StartSession) (*core.Session, error) {
 	pr := s.projects[in.ProjectID]
 	if pr == nil {
 		return nil, fmt.Errorf("%w: project", core.ErrNotFound)
+	}
+	if err := s.allow(u, kindProject, pr.ID, levelUse); err != nil {
+		return nil, err
 	}
 	agent := in.Agent
 	if agent == "" {
@@ -486,6 +518,9 @@ func (s *server) startSession(in core.StartSession) (*core.Session, error) {
 		if a == nil {
 			return nil, fmt.Errorf("%w: account", core.ErrNotFound)
 		}
+		if err := s.allow(u, kindAccount, a.ID, levelUse); err != nil {
+			return nil, err
+		}
 		if a.Provider != agent {
 			return nil, fmt.Errorf("%w: account %q is a %s account, not %s", core.ErrInvalid, a.Label, a.Provider, agent)
 		}
@@ -500,7 +535,7 @@ func (s *server) startSession(in core.StartSession) (*core.Session, error) {
 	if prefer == "" {
 		prefer = pr.AccountID
 	}
-	acct, err := s.pickAccount(agent, prefer)
+	acct, err := s.pickAccount(u, agent, prefer)
 	if err != nil {
 		return nil, err
 	}

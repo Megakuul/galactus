@@ -921,7 +921,7 @@ func TestEveryListingHasJSON(t *testing.T) {
 	h.deploys.Backups = map[string]core.BackupStatus{"t1": {Configured: true}}
 	for _, args := range [][]string{
 		{"nodes"}, {"jobs"}, {"questions"}, {"previews"}, {"artifacts"}, {"targets"}, {"deployments"},
-		{"backups", "staging"}, {"status"}, {"doctor"},
+		{"backups", "staging"}, {"status"}, {"models"}, {"doctor"},
 	} {
 		code, out, errOut := h.run(t, append(args, "--json")...)
 		var v any

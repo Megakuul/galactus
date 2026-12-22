@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/megakuul/galactus/internal/access"
 	"github.com/megakuul/galactus/internal/config"
 	"github.com/megakuul/galactus/internal/core"
 	"github.com/megakuul/galactus/internal/proto"
@@ -265,7 +266,10 @@ type fakeAccounts struct {
 }
 
 func (f *fakeAccounts) List(context.Context) ([]core.Account, error) {
-	return []core.Account{{ID: "a1", Provider: core.AgentClaude}}, f.rec.call("Accounts.List")
+	return []core.Account{{ID: "a1", Provider: core.AgentClaude, Info: core.AgentInfo{
+		LoggedIn: true, Plan: "Max", CheckedAt: time.Unix(1700000000, 0),
+		Models: []core.Model{{ID: "claude-fable-5-2", Name: "Fable 5.2", Efforts: []string{"low", "high"}}},
+	}}}, f.rec.call("Accounts.List")
 }
 func (f *fakeAccounts) Add(_ context.Context, provider core.AgentKind, label string) (core.Account, error) {
 	return core.Account{ID: "a-new", Provider: provider, Label: label}, f.rec.call("Accounts.Add %s %s", provider, label)
@@ -556,8 +560,40 @@ func (e *env) setupToken() string {
 // login creates a session directly, for tests that are not about the login.
 func (e *env) login() *env {
 	e.t.Helper()
+	return e.loginAs(e.admin())
+}
+
+// admin returns the installation's administrator, creating one when the
+// test did not register.
+func (e *env) admin() access.User {
+	e.t.Helper()
+	users, err := e.srv.access.Users(context.Background())
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	for _, u := range users {
+		if u.Admin() {
+			return u
+		}
+	}
+	return e.user("Admin", access.RoleAdmin)
+}
+
+// user creates a user without a passkey.
+func (e *env) user(name string, role access.Role) access.User {
+	e.t.Helper()
+	u, err := e.srv.access.CreateUser(context.Background(), name, role, nil)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return u
+}
+
+// loginAs creates a login session of the user and makes it the one e sends.
+func (e *env) loginAs(u access.User) *env {
+	e.t.Helper()
 	rr := httptest.NewRecorder()
-	if err := e.srv.auth.login(context.Background(), rr); err != nil {
+	if err := e.srv.auth.login(context.Background(), rr, u.ID); err != nil {
 		e.t.Fatal(err)
 	}
 	e.cookie = rr.Result().Cookies()[0]

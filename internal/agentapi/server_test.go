@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -646,5 +647,67 @@ func TestLogsFollow(t *testing.T) {
 	}
 	if len(seq) != 3 || seq[0] != "o:a\n" || seq[1] != "e:b\n" || !strings.Contains(seq[2], `"exit_code":4`) {
 		t.Fatalf("logs %q", seq)
+	}
+}
+
+// A job whose machine is lost for good is run again from the start as a new
+// job; one that must not happen twice, or that read input, is not.
+func TestRunAgainAfterNodeLost(t *testing.T) {
+	lost := proto.JobExit{ExitCode: -1, Reason: core.JobReasonNodeLost, Error: "connection lost and did not reconnect within 1m0s"}
+	f := newFixture(t, workstation())
+	var runs atomic.Int32
+	var always atomic.Bool
+	f.nodes.Script = func(j *agentapitest.Job) {
+		j.Phase(proto.PhaseRunning, "")
+		if runs.Add(1) == 1 || always.Load() {
+			j.Stdout("half\n")
+			j.ExitWith(lost)
+			return
+		}
+		j.Stdout("whole\n")
+		j.Exit(0)
+	}
+	path, _ := f.open(t, "s1", "p1")
+	r := (cl{path}).run(t, wire.RunRequest{Argv: []string{"make"}, Cwd: f.dir}).collect(t)
+	if r.exit == nil || r.exit.ExitCode != 0 || r.exit.Reason != "" {
+		t.Fatalf("exit %+v err %+v, want the second run's", r.exit, r.err)
+	}
+	if got := r.stdout.String(); got != "half\nwhole\n" {
+		t.Fatalf("stdout %q", got)
+	}
+	if n := len(f.nodes.Reqs()); n != 2 {
+		t.Fatalf("%d placements, want 2", n)
+	}
+
+	// Every run loses its machine: it ends after the allowed attempts.
+	always.Store(true)
+	r = (cl{path}).run(t, wire.RunRequest{Argv: []string{"make"}, Cwd: f.dir}).collect(t)
+	if r.exit == nil || r.exit.Reason != core.JobReasonNodeLost {
+		t.Fatalf("exit %+v err %+v, want node_lost", r.exit, r.err)
+	}
+	if n := len(f.nodes.Reqs()); n != 5 {
+		t.Fatalf("%d placements, want 2 + 3", n)
+	}
+
+	// Asked to run once.
+	r = (cl{path}).run(t, wire.RunRequest{Argv: []string{"./deploy"}, Cwd: f.dir, NoRerun: true}).collect(t)
+	if r.exit == nil || r.exit.Reason != core.JobReasonNodeLost || len(f.nodes.Reqs()) != 6 {
+		t.Fatalf("exit %+v after %d placements, want node_lost after 6", r.exit, len(f.nodes.Reqs()))
+	}
+
+	// Input cannot be given a second time.
+	f.nodes.Script = func(j *agentapitest.Job) {
+		j.ReadAllStdin()
+		j.ExitWith(lost)
+	}
+	s := (cl{path}).run(t, wire.RunRequest{Argv: []string{"cat"}, Cwd: f.dir})
+	if typ, _ := s.next(t); typ != wire.FrameJob {
+		t.Fatalf("first frame %c, want job", typ)
+	}
+	wire.WriteFrame(s.conn, wire.FrameStdin, []byte("once"))
+	wire.WriteFrame(s.conn, wire.FrameStdinEOF, nil)
+	r = s.collect(t)
+	if r.exit == nil || r.exit.Reason != core.JobReasonNodeLost || len(f.nodes.Reqs()) != 7 {
+		t.Fatalf("exit %+v after %d placements, want node_lost after 7", r.exit, len(f.nodes.Reqs()))
 	}
 }

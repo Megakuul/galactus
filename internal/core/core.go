@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -154,6 +155,97 @@ type Account struct {
 	ConfigDir string `json:"config_dir"`
 	Disabled  bool   `json:"disabled"`
 	Usage     Usage  `json:"usage"`
+	// Info is what the account's CLI said about itself when it was last
+	// asked: the plan, the CLI's version and the models it offers.
+	Info AgentInfo `json:"info"`
+}
+
+// AgentInfo is what an agent CLI reports about itself for one account. It is
+// read from the CLI (never typed in), so it is as exact as the CLI is: the
+// model names are the values its --model option takes.
+type AgentInfo struct {
+	// Plan is the subscription as the CLI names it ("Claude Max", "pro").
+	Plan string `json:"plan,omitempty"`
+	// CLIVersion is the version of the CLI that answered.
+	CLIVersion string `json:"cli_version,omitempty"`
+	// Models are the models this login can use, in the CLI's own order.
+	Models []Model `json:"models,omitempty"`
+	// LoggedIn says whether the CLI had a usable login at CheckedAt.
+	LoggedIn bool `json:"logged_in"`
+	// CheckedAt is when the CLI was last asked; zero if never.
+	CheckedAt time.Time `json:"checked_at"`
+	// Error is why the last check told nothing (not signed in, the CLI
+	// failed); empty after a check that worked.
+	Error string `json:"error,omitempty"`
+}
+
+// Model is one model an agent CLI offers.
+type Model struct {
+	// ID is what the CLI's model option takes ("opus", "claude-fable-5-2",
+	// "gpt-6.3-astra").
+	ID string `json:"id"`
+	// Name is the CLI's display name ("Fable 5.2").
+	Name string `json:"name,omitempty"`
+	// Resolved is the exact model an alias stands for right now
+	// ("claude-opus-5-5" for "opus"); empty when ID is exact already.
+	Resolved    string `json:"resolved,omitempty"`
+	Description string `json:"description,omitempty"`
+	// Efforts are the reasoning efforts the model takes, weakest first;
+	// empty when it has no such setting.
+	Efforts       []string `json:"efforts,omitempty"`
+	DefaultEffort string   `json:"default_effort,omitempty"`
+	// Default marks the model the CLI uses when none is named.
+	Default bool `json:"default,omitempty"`
+	// Legacy marks models the CLI lists apart from its current ones.
+	Legacy bool `json:"legacy,omitempty"`
+	// Features are further things the CLI says the model can do, in its
+	// words made lower case ("fast mode", "image input").
+	Features []string `json:"features,omitempty"`
+}
+
+// AgentCatalog is what one provider offers across the accounts in the pool.
+type AgentCatalog struct {
+	Agent AgentKind `json:"agent"`
+	// Models is the union over the provider's accounts that are logged in
+	// and not disabled, in the order of the account checked last.
+	Models     []Model   `json:"models"`
+	Plans      []string  `json:"plans,omitempty"`
+	CLIVersion string    `json:"cli_version,omitempty"`
+	CheckedAt  time.Time `json:"checked_at"`
+}
+
+// Catalog merges the accounts' reports into one catalogue per provider.
+// Providers without any report are left out.
+func Catalog(accounts []Account) map[AgentKind]AgentCatalog {
+	out := map[AgentKind]AgentCatalog{}
+	seen := map[AgentKind]map[string]bool{}
+	// Newest report first, so that its order and wording win.
+	sorted := append([]Account(nil), accounts...)
+	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Info.CheckedAt.After(sorted[j].Info.CheckedAt) })
+	for _, a := range sorted {
+		if a.Info.CheckedAt.IsZero() || len(a.Info.Models) == 0 {
+			continue
+		}
+		c := out[a.Provider]
+		if seen[a.Provider] == nil {
+			seen[a.Provider] = map[string]bool{}
+			c = AgentCatalog{Agent: a.Provider, CLIVersion: a.Info.CLIVersion, CheckedAt: a.Info.CheckedAt}
+		}
+		if a.Disabled && len(c.Models) > 0 {
+			continue
+		}
+		for _, m := range a.Info.Models {
+			if !seen[a.Provider][m.ID] {
+				seen[a.Provider][m.ID] = true
+				c.Models = append(c.Models, m)
+			}
+		}
+		if a.Info.Plan != "" && !slices.Contains(c.Plans, a.Info.Plan) {
+			c.Plans = append(c.Plans, a.Info.Plan)
+		}
+		out[a.Provider] = c
+	}
+	return out
 }
 
 // Usage is the last known subscription usage of an account.
@@ -185,6 +277,10 @@ type Accounts interface {
 	// ReportUsage merges: percentages of -1 and zero times keep the stored
 	// value, so a caller that only knows LimitedUntil can send just that.
 	ReportUsage(ctx context.Context, id string, u Usage) error
+	// ReportInfo stores what the account's CLI said about itself, replacing
+	// the earlier report. A report without models (a failed check) keeps the
+	// models of the last one that had some.
+	ReportInfo(ctx context.Context, id string, info AgentInfo) error
 }
 
 // ---------------------------------------------------------------- sessions
@@ -356,6 +452,24 @@ const (
 	JobFailed    JobState = "failed" // could not run
 	JobCanceled  JobState = "canceled"
 )
+
+// AsideEvent is one piece of the answer to a side question (a question put
+// to a branch of a session's conversation, which the session never sees), in
+// order: the branch's ID first, then text as it is written (Delta), what the
+// agent looks at meanwhile (Step), each finished piece of the answer (Text),
+// and last either Done or Error.
+type AsideEvent struct {
+	Aside string `json:"aside,omitempty"`
+	Delta string `json:"delta,omitempty"`
+	Text  string `json:"text,omitempty"`
+	Step  string `json:"step,omitempty"`
+	Error string `json:"error,omitempty"`
+	Done  bool   `json:"done,omitempty"`
+}
+
+// JobReasonNodeLost is the proto.JobExit.Reason of a job whose node went
+// away while it ran and did not come back in time, or was removed.
+const JobReasonNodeLost = "node_lost"
 
 type Job struct {
 	ID        string         `json:"id"`

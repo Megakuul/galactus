@@ -8,7 +8,7 @@
 
 import { h, icon, mount, nearBottom, reducedMotion } from '../../core/dom.js';
 import { fmtTime } from '../../lib/format.js';
-import { search } from '../../lib/timeline.js';
+import { search, preparing } from '../../lib/timeline.js';
 import { markdown, setMarkdown } from '../../ui/content.js';
 import { spinner, empty, toastError } from '../../ui/kit.js';
 import { fill, renderList, depSignature, holderKind } from './items.js';
@@ -25,6 +25,7 @@ function estimate(item) {
     case 'assistant': return 40 + Math.min(900, Math.ceil(item.text.length / 70) * 24);
     case 'tool': return item.view.kind === 'galactus' ? 120 : 44;
     case 'thinking': return 40;
+    case 'steps': return 44 * Math.min(2, item.children.length);
     case 'error': return 64;
     default: return 36;
   }
@@ -184,7 +185,7 @@ export function createTimelineView(model) {
   // -------------------------------------------------------------- top area
 
   function paintTop() {
-    if (!tl.items.length && !tl.stream.text) {
+    if (!tl.items.length && !tl.stream.text && !tl.stream.tool) {
       mount(top, empty('message', 'Awaiting instruction', 'Tell the agent what you want done. It works in the background and files a question if it needs a decision.'));
       return;
     }
@@ -270,20 +271,33 @@ export function createTimelineView(model) {
   let lastPaint = 0;
   let streamBox = null;
   let thinkBox = null;
+  let toolBox = null;
 
   function paintStream() {
-    const { text, thinking } = tl.stream;
-    if (!text && !thinking) {
+    const { text, thinking, tool } = tl.stream;
+    if (!text && !thinking && !tool) {
       if (!streamEl.hidden) { streamEl.hidden = true; streamEl.replaceChildren(); }
-      shown = 0; streamBox = null; thinkBox = null;
+      shown = 0; streamBox = null; thinkBox = null; toolBox = null;
       if (raf) { cancelAnimationFrame(raf); raf = 0; }
       return;
     }
     streamEl.hidden = false;
+    // A tool call being written is named, never spelled out: its input is
+    // JSON in fragments, and the finished call follows as a step.
+    if (tool) {
+      if (!toolBox) toolBox = h('div', { class: 'tl-preparing' }, h('span', { class: 'orbit is-live' }), h('span'));
+      toolBox.lastChild.textContent = preparing(tool.name) + '…';
+      if (toolBox.parentNode !== streamEl) streamEl.append(toolBox);
+    } else if (toolBox) { toolBox.remove(); toolBox = null; }
+    if (!text && !thinking) {
+      if (streamBox || thinkBox) { streamEl.replaceChildren(toolBox); streamBox = null; thinkBox = null; shown = 0; }
+      return;
+    }
     if (thinking && !text) {
       if (!thinkBox) {
         thinkBox = h('div', { class: 'thinking is-live' }, h('div', { class: 'thinking-live-head' }, h('span', { class: 'orbit is-live' }), 'Thinking'), h('div', { class: 'thinking-live-text' }));
         streamEl.replaceChildren(thinkBox);
+        if (toolBox) streamEl.append(toolBox);
         streamBox = null;
       }
       // The tail of the thought is what is being written; show that.
@@ -293,6 +307,7 @@ export function createTimelineView(model) {
     if (!streamBox) {
       streamBox = markdown('', { cls: 'md is-streaming' });
       streamEl.replaceChildren(h('div', { class: 'msg msg-assistant' }, streamBox));
+      if (toolBox) streamEl.append(toolBox);
       thinkBox = null;
       shown = 0;
     }
@@ -360,7 +375,7 @@ export function createTimelineView(model) {
     const w = holders.get(key);
     if (!w) return;
     // A hit inside a collapsed tool call is only visible when it is open.
-    if (w.item.type === 'tool' || w.item.type === 'thinking') {
+    if (w.item.type === 'tool' || w.item.type === 'thinking' || w.item.type === 'steps') {
       if (model.open.get(key) !== true) { model.open.set(key, true); if (w.rendered) { delete w.el.dataset.item; fill(w.el, w.item, env); } }
     }
     for (const x of holders.values()) x.el.classList.remove('is-current');

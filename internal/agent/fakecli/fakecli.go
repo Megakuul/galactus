@@ -589,6 +589,27 @@ func (f *fake) claude() int {
 			return 1
 		}
 		f.session = id
+		if f.has("--fork-session") {
+			// A branch: a new conversation that starts with the old one's
+			// history, which itself stays as it is.
+			branch, ok := f.flag("--session-id")
+			if !ok {
+				branch = newID()
+			}
+			if f.exists(branch) {
+				fmt.Fprintf(os.Stderr, "Error: Session ID %s is already in use.\n", branch)
+				return 1
+			}
+			old, _ := os.ReadFile(f.historyFile(id))
+			if err := os.WriteFile(f.historyFile(branch), old, 0o644); err != nil {
+				fmt.Fprintf(os.Stderr, "fakecli: %v\n", err)
+				return 1
+			}
+			f.session = branch
+		} else if f.has("--session-id") {
+			fmt.Fprintln(os.Stderr, "Error: --session-id can only be used with --continue or --resume if --fork-session is also specified.")
+			return 1
+		}
 	} else if id, ok := f.flag("--session-id"); ok {
 		if f.exists(id) {
 			fmt.Fprintf(os.Stderr, "Error: Session ID %s is already in use.\n", id)
@@ -609,7 +630,9 @@ func (f *fake) claude() int {
 		fmt.Fprintln(os.Stderr, "Error: When using --print, --output-format=stream-json requires --verbose")
 		return 1
 	}
-	if in, _ := f.flag("--input-format"); in != "stream-json" {
+	// Without --input-format the whole of stdin is the one prompt.
+	inFormat, hasInFormat := f.flag("--input-format")
+	if hasInFormat && inFormat != "stream-json" {
 		fmt.Fprintln(os.Stderr, "fakecli: only --input-format stream-json is implemented")
 		return 1
 	}
@@ -622,12 +645,18 @@ func (f *fake) claude() int {
 	f.partial = f.has("--include-partial-messages")
 	lines := make(chan string, 64)
 	go func() {
+		defer close(lines)
+		if !hasInFormat {
+			text, _ := io.ReadAll(os.Stdin)
+			b, _ := json.Marshal(obj{"type": "user", "message": obj{"role": "user", "content": string(text)}})
+			lines <- string(b)
+			return
+		}
 		sc := bufio.NewScanner(os.Stdin)
 		sc.Buffer(make([]byte, 64<<10), 32<<20)
 		for sc.Scan() {
 			lines <- sc.Text()
 		}
-		close(lines)
 	}()
 	index := 0
 	rateLimitSent := false

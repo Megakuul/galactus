@@ -32,6 +32,7 @@ incomplete, the section says so.
 13. [The Discord bot](#13-the-discord-bot)
 14. [Notifications](#14-notifications)
 15. [When things go wrong](#15-when-things-go-wrong)
+16. [Users, roles and sharing](#16-users-roles-and-sharing)
 
 ## 1. First login and passkeys
 
@@ -77,7 +78,20 @@ CLI) and a label. A terminal opens with that CLI's own login running on the
 server: follow the link or device code it shows in your own browser and
 paste back a code if it asks. The login is stored in
 `/var/lib/galactus/accounts/<account>/` and never leaves the server.
-**Not yet run with a real login for any of the three CLIs.**
+
+**What Galactus learns from the login.** As soon as the login terminal
+closes, Galactus asks the account's own CLI, without spending a model turn,
+for the plan, the CLI version, the models this subscription can use (exact
+IDs, display names, the efforts each one takes, which one is the CLI's
+default) and the current usage. The account card shows all of it; **Check
+now** asks again, and it is repeated in the background (models every six
+hours, usage every few minutes where the provider allows it;
+`GALACTUS_ACCOUNT_CHECKS=manual` in the service environment turns the
+background part off). The model picker of a new session is built from this
+list, so a model the provider ships tomorrow appears after the next check.
+An account whose CLI says it is signed out shows **Not logged in**.
+Seen with a real account: Claude Code. Codex and Antigravity were only
+checked signed out.
 
 Gemini CLI still has an adapter but Google no longer serves it for personal
 logins (decision D20); it is not offered in the UI. To use it with a paid
@@ -94,11 +108,10 @@ known to be lightly used. Ties go to the account with fewer active
 sessions. Disabled and limited accounts are skipped. If none is left, the
 start fails and says when the first one frees up.
 
-Where the numbers come from: Claude Code reports its 5-hour and 7-day usage
-in its output, Codex in its rollout files. Gemini CLI and Antigravity report
-nothing, so their accounts stay "unknown" until they hit a limit. All of
-this was reconstructed from the CLIs' code and mocks, not seen with a real
-account.
+Where the numbers come from: the account checks above (Claude Code's
+`/usage`, Codex's rate limits, `agy usage`), and between checks what Claude
+Code reports in its output and Codex in its rollout files. An account whose
+CLI reports nothing stays "unknown" until it hits a limit.
 
 **Limits.** When a CLI reports that the account's allowance is used up:
 
@@ -225,10 +238,12 @@ whether or not you are watching.
 ### Starting one
 
 **Agents > New session** (also from a project's **Sessions** tab, or **Start
-a session from this idea** on an idea): pick the project, the agent, and
-optionally the model and effort (free text passed to the CLI; empty means
-the CLI's default) and the account (empty: the pool chooses). Write the
-first message, attach files if useful, and **Start session**. Saved
+a session from this idea** on an idea) opens the session window itself, not
+a form in front of it: above the message box you pick the project, the
+agent, the model and its effort from what the accounts' CLIs listed (or type
+a model name; nothing chosen means the CLI's default), and under **More**
+the account (empty: the pool chooses) and a title. The session starts with
+your first message. The last project, agent and model are remembered. Saved
 **Quick prompts** (managed under **Settings > Quick prompts**) fill the
 message box.
 
@@ -248,7 +263,14 @@ inside a session prints this, grouped the same way:
 | Showing results | `preview --port P`, `previews`, `preview --close ID`, `screenshot [--node N]`, `artifact PATH`, `artifacts` | previews, screenshots, files for download |
 | Shipping | `sync`, `pr --title T [--body B]` | bring in the default branch; push the branch and open or update its pull request |
 | Deploying | `targets`, `deploy TARGET`, `deployments`, `deploy-logs [ID] [-f]`, `rollback TARGET`, `exec TARGET -- CMD`, `backup TARGET`, `backups TARGET` | deployments, section 12 |
-| Session | `status`, `doctor` | what this session has; what works right now |
+| Session | `status`, `models [AGENT]`, `doctor` | what this session has; the models and efforts each agent CLI offers; what works right now |
+
+In the conversation, runs of routine steps (commands, reads, edits) fold
+into one line such as "14 steps · 9 commands · 3 edits" that opens on a
+click; whatever is running right now stays visible under it. Replies,
+questions, jobs and sub-agents always stand on their own. A sub-agent shows
+its kind, its model and that it runs on the control plane; a job shows the
+machine it runs on. The side panel lists both.
 
 `galactus run` syncs the working tree, uncommitted changes included, to the
 chosen node and runs the command there in the project's devShell; output,
@@ -256,6 +278,29 @@ exit code and Ctrl-C behave as if it ran locally. A job that no node can
 ever run fails at once and says which need excluded which node; a job that
 fits a node that is busy, paused or offline waits (`--queue-timeout` bounds
 the wait).
+
+If a machine drops off the network mid-job, the helper keeps the job alive
+for a minute and the job continues when the machine is back in that time.
+If it stays away, the job is run again from the start (up to two more
+times) on whichever machine fits then, including the same one once it is
+back; the job card says so. Jobs with a terminal, detached jobs, jobs that
+read piped input and `galactus run --no-rerun` are not run again. A machine
+whose limits you lower while a job runs throttles the job; it is not
+moved.
+
+### Side questions
+
+The speech-bubble button in a session's header (key **b**) opens a small
+window for questions *about* the session: what is it doing, why did it
+change that file, what does this error mean. The answer comes from a copy of
+the conversation as it stood when you asked first, so it knows everything
+the agent knows. The agent keeps working and never sees the question or the
+answer; the copy can read files but cannot change anything. Follow-up
+questions stay in that copy. Closing the window (or the circular arrow, to
+start over from the conversation as it is now) discards it. Answers use the
+session's account like any other turn, usually cheaply, since the
+conversation is already cached. Available for Claude Code sessions; Codex
+and Antigravity cannot branch a conversation from the command line yet.
 
 ### Steering it
 
@@ -323,14 +368,46 @@ send. Nothing connects to the node.
 ### Enrolling
 
 1. **Fleet > Add a node**, choose how long the token stays valid (15, 30 or
-   60 minutes), **Create enrolment command**. The UI shows a command like
-   `galactus-node enrol --server https://galactus.example.org:8421 --token
-   <secret>.<fingerprint>` and waits for the node.
-2. Run it on the machine. The token carries the fingerprint of the control
-   plane's CA; the helper checks it before sending the token, so a wrong
-   server is refused and there is no "trust this certificate?" step.
-3. Start the helper (`galactus-node run`) as a service. The node appears
-   online in **Fleet**.
+   60 minutes), **Create enrolment command**. The dialog shows two commands
+   and waits for the node:
+   - **Run until I close the terminal**: `galactus-node enrol --url
+     https://galactus.example.org:8421 --token <secret>.<fingerprint>
+     --allow-screenshots=false --allow-local-tunnels=false
+     --allow-display=false --require-isolation && galactus-node run`
+   - **Install as a background service**: the same, ending in
+     `&& galactus-node service install`.
+
+   The switch **Only run jobs in containers** (on by default) is the
+   `--require-isolation` in both. Switch it off for macOS and Windows
+   nodes, which have no containers and would refuse every job with it.
+2. Run one of them on the machine. The token carries the fingerprint of the
+   control plane's CA; the helper checks it before sending the token, so a
+   wrong server is refused and there is no "trust this certificate?" step.
+3. The node appears online in **Fleet**.
+
+What happens then:
+
+- The token is used once. Enrolling stores the node's identity (a key and a
+  certificate) on that machine; from then on `galactus-node run` reconnects
+  without a new token.
+- With the first command the node is online while that terminal stays
+  open. Closing it, logging out or rebooting takes the node offline until
+  someone runs `galactus-node run` again.
+- `galactus-node service install` keeps it online: a service of your own
+  user (systemd on Linux, launchd on macOS) that starts the helper at login
+  or boot. It can be run at any time after enrolling; stop the foreground
+  helper first. `galactus-node service status` and `service uninstall` are
+  its counterparts. On NixOS the module in the table below is the better
+  way, and on Windows the installer's scheduled task.
+- What the machine allows is written out by `enrol` and shown by
+  `galactus-node config`: screenshots, tunnels to the machine's own ports
+  and its real display are off unless someone at the machine turns them on.
+  The node's page shows the same under **What the owner allows**.
+- A node tagged **Not isolated** runs jobs as the user the helper runs as:
+  an agent's commands can read and write everything that user can. That is
+  always so on macOS and Windows, and on Linux without working rootless
+  podman. With **Only run jobs in containers** such a node refuses jobs
+  instead ([node-install.md](node-install.md#after-enrolling)).
 
 Per OS (details and service files in [deploy.md](deploy.md#6-nodes)):
 
@@ -622,3 +699,88 @@ remove the target and add it again, which loses its rollback history.
 **A deployment ended "unknown".** The target could not be verified. Log in
 to the server, look at `systemctl list-units 'galactus-revert-*'` and the
 running system, and fix it by hand before the next deploy.
+
+## 16. Users, roles and sharing
+
+Galactus starts with one person: whoever registers the first passkey with
+the setup token is the administrator. Others come in by invitation.
+
+### Inviting someone
+
+**Users → Invite someone**: give a name and a role. Galactus shows a link
+once. Send it over a channel you trust; it is good for one registration and
+seven days. The person opens it, creates a passkey on their device and is
+in. There are no passwords, and nothing is e-mailed. An invitation that was
+not used can be revoked in the same place.
+
+Inviting, changing a role and removing a user ask for your passkey again.
+
+### Roles
+
+| Role | Can do |
+|---|---|
+| Admin | Everything: all projects, accounts and nodes, users, deployment targets and keys, backups |
+| Member | Create projects, add their own model accounts, enrol their own machines. These are theirs. Plus whatever is shared with them |
+| Guest | Only what is shared with them. Cannot create or add anything |
+
+A role says what someone may create. What they can reach is decided by
+ownership and sharing.
+
+### Owning and sharing
+
+Every project, model account and node has an owner: the person who created
+or enrolled it. Everything that existed before you invited anyone belongs
+to the administrators. Only the owner and administrators see a thing until
+it is shared.
+
+The owner shares from the thing itself (the account's card, the node's
+page, the project's settings), with single people or with everyone:
+
+| Thing | Shared to | Means |
+|---|---|---|
+| Project | view | See its sessions, their output, questions, pull requests, jobs |
+| Project | work | Also start sessions, send messages, answer questions, interrupt, close, open pull requests |
+| Account | use | Run sessions on it. It joins that person's pool |
+| Node | use | Their sessions' jobs may run on it |
+
+Typical setups:
+
+- **They bring their own subscription and work on their own things**: invite
+  as member, share nothing. They add their account and projects; you (as
+  administrator) can see them, other members cannot.
+- **They work on your project with their own account**: share the project
+  "to work in". Sessions they start run on their accounts.
+- **They use your subscription**: share the account too.
+- **A shared fleet**: share your nodes with everyone; members can enrol
+  theirs and do the same.
+
+A session works for the person who started it, also when nobody is logged
+in: it only runs on that person's accounts and its jobs only go to machines
+that person may use. Whoever may work in a project may steer every session
+in it, including yours; a message they send runs on the session's account.
+
+### What sharing really gives away
+
+- **An account**: treat it as handing over the subscription. The CLI's
+  login lives inside every session that runs on the account, and an agent
+  can be told to show it.
+- **A node**: their agents' commands run on that machine, isolated the way
+  section 8 describes. Enrol with `--require-isolation` on a machine you
+  work at.
+- **A project, to work in**: they can push branches and open pull requests
+  (through the installation's GitHub token, so GitHub shows one author for
+  everybody), and their sessions can deploy to the project's targets where
+  the target allows agents to.
+
+If the session sandbox is switched off in the configuration, only
+administrators can start sessions or send messages: without the sandbox an
+agent can read everything on the control plane.
+
+### Disabling and removing
+
+Disabling a user ends their logins at once; their passkeys stop working
+until you enable them again. Their sessions keep what they have but can no
+longer take accounts or machines. Removing a user also deletes their
+passkeys; what they owned becomes yours. The last administrator cannot be
+demoted, disabled or removed, and nobody changes their own role.
+

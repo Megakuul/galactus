@@ -15,7 +15,7 @@ import (
 )
 
 func (ss *session) handleNodes(w http.ResponseWriter, r *http.Request) {
-	nodes, err := ss.srv.deps.Nodes.List(r.Context())
+	nodes, err := ss.nodes().List(r.Context())
 	if err != nil {
 		writeCoreErr(w, err)
 		return
@@ -23,6 +23,28 @@ func (ss *session) handleNodes(w http.ResponseWriter, r *http.Request) {
 	out := make([]wire.NodeView, 0, len(nodes))
 	for _, n := range nodes {
 		out = append(out, nodeView(n))
+	}
+	writeJSON(w, out)
+}
+
+// handleModels answers what each agent CLI offers. The accounts themselves
+// (who is signed in, how much is used, where the login lives) are the
+// user's business: only the merged catalogue is sent.
+func (ss *session) handleModels(w http.ResponseWriter, r *http.Request) {
+	out := map[core.AgentKind]core.AgentCatalog{}
+	if ss.srv.deps.Accounts != nil {
+		accounts, err := ss.srv.deps.Accounts.List(r.Context())
+		if err != nil {
+			writeCoreErr(w, err)
+			return
+		}
+		mine := accounts[:0:0]
+		for _, a := range accounts {
+			if ss.mayUse(r.Context(), core.KindAccount, a.ID) {
+				mine = append(mine, a)
+			}
+		}
+		out = core.Catalog(mine)
 	}
 	writeJSON(w, out)
 }
@@ -136,7 +158,7 @@ const previewsOff = "previews are not available: the control plane has no previe
 
 func (ss *session) previewView(ctx context.Context, p core.Preview) wire.PreviewView {
 	v := wire.PreviewView{Preview: p, NodeName: p.NodeID}
-	if n, err := ss.srv.deps.Nodes.Get(ctx, p.NodeID); err == nil && n.Name != "" {
+	if n, err := ss.nodes().Get(ctx, p.NodeID); err == nil && n.Name != "" {
 		v.NodeName = n.Name
 	}
 	return v
@@ -199,7 +221,7 @@ func (ss *session) handlePreviewCreate(w http.ResponseWriter, r *http.Request) {
 	var node core.Node
 	switch {
 	case req.Local:
-		if node, err = ss.srv.deps.Nodes.Get(ctx, nodeArg); err != nil {
+		if node, err = ss.nodes().Get(ctx, nodeArg); err != nil {
 			writeErr(w, http.StatusNotFound, wire.CodeNotFound, "no machine "+nodeArg+" (see galactus nodes)")
 			return
 		}
@@ -248,7 +270,7 @@ func (ss *session) handlePreviewCreate(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusBadRequest, wire.CodeBadRequest, fmt.Sprintf("job %s has ended (%s), nothing listens there any more; start the server again with galactus run --detach", jobID, jobs[i].State))
 			return
 		}
-		if node, err = ss.srv.deps.Nodes.Get(ctx, jobs[i].NodeID); err != nil {
+		if node, err = ss.nodes().Get(ctx, jobs[i].NodeID); err != nil {
 			writeCoreErr(w, err)
 			return
 		}
@@ -337,7 +359,7 @@ func (ss *session) handleScreenshot(w http.ResponseWriter, r *http.Request) {
 	}
 	var node core.Node
 	if arg != "" {
-		n, err := ss.srv.deps.Nodes.Get(ctx, arg)
+		n, err := ss.nodes().Get(ctx, arg)
 		if err != nil {
 			writeErr(w, http.StatusNotFound, wire.CodeNotFound, "no machine "+arg+" (see galactus nodes)")
 			return
@@ -348,7 +370,7 @@ func (ss *session) handleScreenshot(w http.ResponseWriter, r *http.Request) {
 		}
 		node = n
 	} else {
-		nodes, err := ss.srv.deps.Nodes.List(ctx)
+		nodes, err := ss.nodes().List(ctx)
 		if err != nil {
 			writeCoreErr(w, err)
 			return
@@ -382,7 +404,7 @@ func (ss *session) handleScreenshot(w http.ResponseWriter, r *http.Request) {
 		}
 		node = cands[0]
 	}
-	png, err := ss.srv.deps.Nodes.Screenshot(ctx, node.ID)
+	png, err := ss.nodes().Screenshot(ctx, node.ID)
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, wire.CodeInternal, "screenshot on "+node.Name+" failed: "+err.Error())
 		return

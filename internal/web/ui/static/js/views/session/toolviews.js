@@ -6,7 +6,8 @@
 import { h, icon } from '../../core/dom.js';
 import * as api from '../../core/api.js';
 import * as data from '../../core/data.js';
-import { outputText, exitCode, parseRunOutput, shortPath } from '../../lib/tools.js';
+import { outputText, exitCode, parseRunOutput, shortPath, structured, fieldLabel } from '../../lib/tools.js';
+import { stepSummary, toolsIn } from '../../lib/timeline.js';
 import { fmtDuration, secondsBetween, fmtBytes, STATE_LABEL, stateTone, plural } from '../../lib/format.js';
 import { diffTexts } from '../../lib/diff.js';
 import { stripAnsi } from '../../lib/ansi.js';
@@ -78,10 +79,57 @@ function labelled(name, node) {
   return h('div', { class: 'tool-field' }, h('div', { class: 'label' }, name), node);
 }
 
-function jsonBlock(value, title) {
-  let text;
-  try { text = typeof value === 'string' ? value : JSON.stringify(value, null, 2); } catch { text = String(value); }
-  return codeBlock(text ?? '', { lang: 'json', title, wrap: true });
+const scalar = (v) => v == null || typeof v !== 'object';
+
+function scalarView(v) {
+  if (v == null || v === '') return h('span', { class: 'faint' }, 'none');
+  if (typeof v === 'boolean') return h('span', null, v ? 'yes' : 'no');
+  if (typeof v === 'number') return h('span', { class: 'num' }, String(v));
+  const s = String(v);
+  if (/^https?:\/\/\S+$/.test(s)) return h('a', { href: s, target: '_blank', rel: 'noopener noreferrer' }, s);
+  if (s.includes('\n') || s.length > 160) {
+    // Long text may itself be data (a tool that answers with JSON in a string).
+    const inner = structured(s);
+    if (inner) return dataView(inner, 1);
+    return h('div', { class: 'data-text' }, s.length > 6000 ? s.slice(0, 6000) + '\n…' : s);
+  }
+  return h('span', null, s);
+}
+
+/**
+ * Data as something to read: fields with their names in words, lists as
+ * lists, nested data indented. This is what stands where a tool's input or
+ * result is JSON; the JSON itself can still be copied.
+ */
+export function dataView(value, depth = 0) {
+  if (scalar(value)) return scalarView(value);
+  if (depth > 5) return h('span', { class: 'faint' }, Array.isArray(value) ? plural(value.length, 'item') : 'more fields');
+  if (Array.isArray(value)) {
+    if (!value.length) return h('span', { class: 'faint' }, 'none');
+    if (value.every(scalar) && value.join(', ').length <= 120) return h('span', null, value.map((v) => (v == null ? 'none' : String(v))).join(', '));
+    const shown = value.slice(0, 50);
+    const list = h('ol', { class: 'data-list' }, shown.map((v) => h('li', null, dataView(v, depth + 1))));
+    if (value.length > shown.length) list.append(h('li', { class: 'faint' }, `and ${value.length - shown.length} more`));
+    return list;
+  }
+  const keys = Object.keys(value);
+  if (!keys.length) return h('span', { class: 'faint' }, 'none');
+  const dl = h('dl', { class: 'kv data-kv' });
+  for (const k of keys.slice(0, 80)) {
+    const v = value[k];
+    const wide = !scalar(v) || (typeof v === 'string' && (v.includes('\n') || v.length > 160));
+    dl.append(h('dt', { class: wide && 'is-wide' }, fieldLabel(k)), h('dd', { class: wide && 'is-wide' }, dataView(v, depth + 1)));
+  }
+  if (keys.length > 80) dl.append(h('dt', null, ''), h('dd', { class: 'faint' }, `and ${keys.length - 80} more fields`));
+  return dl;
+}
+
+/** A titled block of data with a way to copy it as it was sent. */
+function dataBlock(value, title) {
+  const raw = () => { try { return typeof value === 'string' ? value : JSON.stringify(value, null, 2); } catch { return String(value); } };
+  return h('div', { class: 'data-block' },
+    h('div', { class: 'data-head' }, h('span', { class: 'label' }, title), copyButton(raw, 'Copy as JSON')),
+    dataView(structured(value) ?? value));
 }
 
 function detail(item, env) {
@@ -109,7 +157,7 @@ function detail(item, env) {
         const d = diffTexts(v.edits[0].old, v.edits[0].new);
         parts.push(h('div', { class: 'diff' }, d.hunks.length ? diffBody(d.hunks, langFromPath(v.path)) : h('div', { class: 'diff-empty' }, 'No textual changes')));
       } else for (const e of v.edits) parts.push(fileDiff(v.path, { old: e.old, new: e.new }));
-      if (!v.edits.length) parts.push(jsonBlock(item.input, 'Input'));
+      if (!v.edits.length) parts.push(dataBlock(item.input, 'Input'));
       if (item.isError) parts.push(outputBlock(out, { error: true }));
       break;
     case 'write':
@@ -139,10 +187,10 @@ function detail(item, env) {
     case 'fetch':
       parts.push(h('p', { class: 'small' }, h('a', { href: v.url, target: '_blank', rel: 'noopener noreferrer', class: 'mono' }, v.url)));
       if (v.prompt) parts.push(labelled('Asked', h('p', { class: 'small' }, v.prompt)));
-      if (item.done && out.trim()) parts.push(labelled('Result', h('div', { class: 'tool-prose' }, markdown(out.length > 6000 ? out.slice(0, 6000) + '\n\n…' : out))));
+      if (item.done && out.trim()) parts.push(structured(item.output) ? dataBlock(structured(item.output), 'Result') : labelled('Result', h('div', { class: 'tool-prose' }, markdown(out.length > 6000 ? out.slice(0, 6000) + '\n\n…' : out))));
       break;
     case 'websearch':
-      if (item.done && out.trim()) parts.push(h('div', { class: 'tool-prose' }, markdown(out.length > 6000 ? out.slice(0, 6000) + '\n\n…' : out)));
+      if (item.done && out.trim()) parts.push(structured(item.output) ? dataBlock(structured(item.output), 'Result') : h('div', { class: 'tool-prose' }, markdown(out.length > 6000 ? out.slice(0, 6000) + '\n\n…' : out)));
       break;
     case 'todo':
       parts.push(planList(v.items));
@@ -150,10 +198,10 @@ function detail(item, env) {
     case 'mcp':
     case 'generic':
     default:
-      if (item.input != null && !(typeof item.input === 'object' && !Object.keys(item.input).length)) parts.push(jsonBlock(item.input, 'Input'));
+      if (item.input != null && !(typeof item.input === 'object' && !Object.keys(item.input).length)) parts.push(dataBlock(item.input, 'Input'));
       if (item.done) {
-        const structured = item.output && typeof item.output === 'object' && out.trim().startsWith('{');
-        parts.push(structured ? jsonBlock(out, 'Result') : out.trim() ? outputBlock(out, { error: item.isError }) : h('p', { class: 'faint small' }, 'No output.'));
+        const data = structured(item.output);
+        parts.push(data ? dataBlock(data, item.isError ? 'Error' : 'Result') : out.trim() ? outputBlock(out, { error: item.isError }) : h('p', { class: 'faint small' }, 'No output.'));
       }
       break;
   }
@@ -211,7 +259,72 @@ export function toolView(item, env) {
   return h('div', { class: 'tool', dataset: { kind: v.kind, status: st } }, head, body);
 }
 
+// ------------------------------------------------------------------ stack
+
+// From this many steps on a run of routine work is one line that opens.
+const STACK_MIN = 3;
+
+/**
+ * A run of consecutive steps (commands, reads, edits, thoughts). Short runs
+ * are listed as they are; longer ones fold into one line saying what was
+ * done, with whatever is running right now kept in view under it.
+ */
+export function stepsView(item, env) {
+  const el = h('div', { class: 'steps' });
+  const verb = h('span', { class: 'tool-verb' });
+  const title = h('span', { class: 'tool-title' });
+  const meta = h('span', { class: 'tool-meta num' });
+  const mark = h('span', { class: 'steps-mark' });
+  const head = h('button', { class: 'tool-head steps-head', type: 'button' },
+    h('span', { class: 'tool-ic' }, icon('layers')), verb, title, meta, mark, icon('chevron-right', { cls: 'tool-chev' }));
+  const list = h('div', { class: 'steps-items' });
+  const paint = () => {
+    const sum = stepSummary(item);
+    const stacked = sum.steps >= STACK_MIN;
+    const open = !stacked || env.model.open.get(item.key) === true;
+    el.dataset.stacked = String(stacked);
+    el.dataset.status = sum.running.length ? 'running' : sum.failed ? 'error' : 'ok';
+    head.hidden = !stacked;
+    if (stacked) {
+      verb.textContent = plural(sum.steps, 'step');
+      title.textContent = sum.parts.join(' · ');
+      const took = sum.running.length ? null : secondsBetween(item.time, sum.last && sum.last.endTime);
+      meta.replaceChildren(...[
+        sum.failed ? h('span', { class: 'tool-exit is-error' }, `${sum.failed} failed`) : null,
+        took != null && took >= 1 ? h('span', null, fmtDuration(took)) : null,
+      ].filter(Boolean));
+      mark.replaceChildren(sum.running.length ? h('span', { class: 'orbit is-live tool-state', role: 'img', aria: { label: 'Running' } }) : '');
+      head.setAttribute('aria-expanded', String(open));
+    }
+    const shown = open ? item.children : sum.running;
+    list.hidden = !shown.length;
+    env.renderChildren(list, shown);
+  };
+  head.addEventListener('click', () => {
+    env.model.open.set(item.key, env.model.open.get(item.key) !== true);
+    paint();
+  });
+  el.append(head, list);
+  el.update = paint;
+  paint();
+  return el;
+}
+
 // -------------------------------------------------------------- sub-agent
+
+/** Where and as what a sub-agent runs: its kind, its model, the machine. */
+function agentFacts(v, env) {
+  const sess = env.model.session.value;
+  const provider = sess ? sess.agent : '';
+  const facts = h('div', { class: 'thread-facts' });
+  if (v.agent) facts.append(tag(v.agent, { icon: 'subagent', title: 'Kind of sub-agent' }));
+  if (v.model) facts.append(tag(data.modelName(provider, v.model), { icon: 'bolt', title: 'Model this sub-agent was started with' }));
+  else facts.append(tag(sess && sess.model ? data.modelName(provider, sess.model) : 'session model', { icon: 'bolt', title: 'No model was named for this sub-agent: it uses the session\'s' }));
+  facts.append(tag('control plane', { icon: 'fleet', title: 'Sub-agents run inside the session\'s sandbox on the control plane. Only jobs (galactus run) go to fleet machines.' }));
+  if (v.background) facts.append(tag('background'));
+  if (v.worktree) facts.append(tag('own worktree', { icon: 'branch' }));
+  return facts;
+}
 
 function subAgent(item, env) {
   const v = item.view;
@@ -227,6 +340,7 @@ function subAgent(item, env) {
   const list = h('div', { class: 'thread-items' });
   const tail = h('div');
   const thread = h('div', { class: 'thread-body' },
+    agentFacts(v, env),
     v.prompt ? h('details', { class: 'thread-prompt' }, h('summary', null, icon('chevron-right', { cls: 'twist' }), h('span', { class: 'label' }, 'Brief')), h('div', { class: 'small' }, markdown(v.prompt))) : null,
     list, tail);
   let tailFor = '';
@@ -235,7 +349,7 @@ function subAgent(item, env) {
   const paint = () => {
     const st = status(item);
     el.dataset.status = st;
-    const steps = item.children.filter((c) => c.type === 'tool').length;
+    const steps = toolsIn(item.children).length;
     meta.replaceChildren(...[steps ? h('span', null, plural(steps, 'step')) : null, duration(item) ? h('span', null, duration(item)) : null].filter(Boolean));
     pillSlot.replaceChildren(st === 'running' ? pill('Working', 'live') : st === 'error' ? pill('Failed', 'danger') : st === 'stale' ? pill('Stopped', 'muted') : pill('Done', 'ok'));
     thread.hidden = !open;
@@ -246,7 +360,8 @@ function subAgent(item, env) {
     tailFor = st;
     if (item.done) {
       const text = outputText(item.output).trim();
-      tail.replaceChildren(text ? h('div', { class: 'thread-result' }, h('div', { class: 'label' }, item.isError ? 'Failed' : 'Report'), markdown(text)) : '');
+      const data = structured(item.output);
+      tail.replaceChildren(text ? h('div', { class: 'thread-result' }, h('div', { class: 'label' }, item.isError ? 'Failed' : 'Report'), data ? dataView(data) : markdown(text)) : '');
     } else if (!item.stale) {
       tail.replaceChildren(h('div', { class: 'thread-working faint small' }, h('span', { class: 'orbit is-live' }), 'Working…'));
     } else tail.replaceChildren();
@@ -281,16 +396,28 @@ function matchJob(item, env) {
   const want = JSON.stringify(v.argv);
   const t0 = new Date(item.time).getTime() - 5000;
   const t1 = item.endTime ? new Date(item.endTime).getTime() + 2000 : Infinity;
-  let best = null;
+  const at = (j) => new Date(j.created_at).getTime();
+  const lostRun = (j) => !!(j.exit && j.exit.reason === 'node_lost');
+  const mine = [];
+  let exact = null;
   for (const j of jobs) {
-    if (parsed && parsed.jobID && j.id === parsed.jobID) return j;
-    if (v.detach && text.includes(j.id)) return j;
+    if (parsed && parsed.jobID && j.id === parsed.jobID) exact = j;
+    else if (v.detach && text.includes(j.id)) exact = j;
     if (JSON.stringify(j.argv) !== want) continue;
-    const c = new Date(j.created_at).getTime();
-    if (c >= t0 && c <= t1 && (!best || c < new Date(best.created_at).getTime())) best = j;
+    const c = at(j);
+    if (c >= t0 && c <= t1) mine.push(j);
   }
+  mine.sort((a, b) => at(a) - at(b));
+  // A run that lost its machine is started again as a new job: the card
+  // follows the latest of them and says how many came before.
+  const lost = mine.filter(lostRun);
+  const best = exact || mine.find((j) => !lostRun(j)) || mine[mine.length - 1] || null;
+  if (best) lastLost.set(best.id, lost.filter((j) => j !== best));
   return best;
 }
+
+/** job id -> the earlier runs of the same call that lost their machine. */
+const lastLost = new Map();
 
 /** Opens a job's full output, following it while it runs. */
 export function openJobLog(job) {
@@ -328,11 +455,19 @@ function runCard(item, env) {
   if (node) facts.append(tag(node, { icon: 'fleet', title: 'Node' }));
   for (const n of v.needs) facts.append(tag(n));
   if (took) facts.append(tag(took, { icon: 'clock', title: 'Duration' }));
+  const before = (job && lastLost.get(job.id)) || [];
+  if (before.length) {
+    const names = [...new Set(before.map((j) => data.nodeName(j.node_id)).filter(Boolean))].join(', ');
+    facts.append(tag(`run again after ${names || 'a machine'} was lost`, { icon: 'refresh', tone: 'warning', title: `${plural(before.length, 'earlier run')} of this command lost its machine mid-run; it was started again from the beginning.` }));
+  }
   if (job && job.exit && job.exit.peak_memory_bytes) facts.append(tag(`peak ${fmtBytes(job.exit.peak_memory_bytes)}`, { icon: 'memory' }));
   if (facts.children.length) el.append(facts);
 
   const err = (job && job.exit && job.exit.error) || parsed.error;
   if (err) el.append(h('p', { class: 'inline-error' }, err));
+  // What the scheduler says about a job that is not simply running: queued
+  // for a busy machine, moved to another one, waiting for its node to return.
+  else if (job && job.detail && running) el.append(h('p', { class: 'gcard-note small muted' }, icon('info'), job.detail));
 
   if (running && job && !item.done) {
     // A live tail while the agent waits on the job.

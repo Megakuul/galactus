@@ -160,6 +160,25 @@ type Capabilities struct {
 	// (set locally on the node with `galactus-node run --allow-screenshots`).
 	// Virtual displays created for a job are not covered by this switch.
 	Screenshots string `json:"screenshots"`
+	// Owner is everything the owner of the machine has decided about it on
+	// the machine itself, for display: the helper enforces these whatever
+	// the control plane believes. Nil from helpers that predate the field,
+	// which is "not reported", not "nothing allowed".
+	Owner *OwnerSettings `json:"owner,omitempty"`
+}
+
+// OwnerSettings is the owner's local configuration of a node as the helper
+// reports it (`galactus-node config` on the node shows and changes it).
+type OwnerSettings struct {
+	AllowScreenshots  bool `json:"allow_screenshots"`
+	AllowLocalTunnels bool `json:"allow_local_tunnels"`
+	AllowDisplay      bool `json:"allow_display"`
+	// RequireIsolation: the node refuses jobs unless Isolation is
+	// "container".
+	RequireIsolation bool `json:"require_isolation"`
+	// MaxCores and MaxMemoryBytes cap what Limits can grant; zero is no cap.
+	MaxCores       float64 `json:"max_cores,omitempty"`
+	MaxMemoryBytes uint64  `json:"max_memory_bytes,omitempty"`
 }
 
 type CPU struct {

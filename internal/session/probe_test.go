@@ -1,0 +1,98 @@
+package session
+
+import (
+	"context"
+	"errors"
+	"os"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/megakuul/galactus/internal/config"
+	"github.com/megakuul/galactus/internal/core"
+	"github.com/megakuul/galactus/internal/usageprobe"
+)
+
+// stubCLI answers the account checks in place of a CLI. It still goes
+// through the account's Runner, so the command runs the way a real one would.
+type stubCLI struct {
+	info  core.AgentInfo
+	usage core.Usage
+	err   error
+	calls atomic.Int32
+	// ran is what the command run through the Runner printed.
+	ran atomic.Value
+}
+
+func (s *stubCLI) Info(ctx context.Context, acct core.Account, run usageprobe.Runner) (core.AgentInfo, error) {
+	s.calls.Add(1)
+	out, _, code, err := run.Run(ctx, []string{"/bin/sh", "-c", `cat; printf ' %s' "$GALACTUS_PROBE" "$HOME"`}, map[string]string{"GALACTUS_PROBE": "env-reached"}, []byte("stdin-reached"))
+	if err != nil || code != 0 {
+		return core.AgentInfo{}, errors.Join(err, errors.New("the command did not run"))
+	}
+	s.ran.Store(string(out))
+	return s.info, s.err
+}
+
+func (s *stubCLI) Probe(context.Context, core.Account, usageprobe.Runner) (core.Usage, error) {
+	return s.usage, s.err
+}
+
+func stubChecks(t *testing.T, s *stubCLI) {
+	t.Helper()
+	oldInfo, oldProbe := informerFor, proberFor
+	informerFor = func(core.AgentKind, string) (usageprobe.Informer, bool) { return s, true }
+	proberFor = func(core.AgentKind, string) (usageprobe.Prober, bool) { return s, true }
+	t.Cleanup(func() { informerFor, proberFor = oldInfo, oldProbe })
+}
+
+func TestCheckAccount(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	account := kinds[0].account
+	now := time.Now()
+	stub := &stubCLI{
+		info: core.AgentInfo{Plan: "Claude Max", CLIVersion: "2.1.347", LoggedIn: true, CheckedAt: now,
+			Models: []core.Model{{ID: "claude-fable-5-2", Name: "Fable 5.2", Efforts: []string{"low", "high"}}}},
+		usage: core.Usage{WindowPercent: 65, WeeklyPercent: 17, UpdatedAt: now},
+	}
+	stubChecks(t, stub)
+
+	got, err := h.m.CheckAccount(ctx, account)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Info.Plan != "Claude Max" || len(got.Info.Models) != 1 || got.Info.Models[0].ID != "claude-fable-5-2" {
+		t.Errorf("info = %+v", got.Info)
+	}
+	if got.Usage.WindowPercent != 65 || got.Usage.WeeklyPercent != 17 {
+		t.Errorf("usage = %+v", got.Usage)
+	}
+	ran, _ := stub.ran.Load().(string)
+	if !strings.HasPrefix(ran, "stdin-reached env-reached ") {
+		t.Errorf("the command's stdin and environment did not arrive: %q", ran)
+	}
+	if entries, _ := os.ReadDir(h.cfg.SessionsDir()); len(entries) != 0 {
+		t.Errorf("the check's scratch directory was not removed: %v", entries)
+	}
+}
+
+// A CLI that cannot be asked is recorded on the account instead of failing
+// silently, and what was known about the login stays.
+func TestCheckAccountFailure(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	account := kinds[0].account
+	stub := &stubCLI{err: usageprobe.ErrNoData}
+	stubChecks(t, stub)
+
+	got, err := h.m.CheckAccount(ctx, account)
+	if !errors.Is(err, usageprobe.ErrNoData) {
+		t.Fatalf("err = %v", err)
+	}
+	if got.ID != account || got.Info.Error == "" || got.Info.CheckedAt.IsZero() {
+		t.Errorf("the failure must be on the account: %+v", got.Info)
+	}
+	if _, err := h.m.CheckAccount(ctx, "no-such-account"); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("unknown account: %v", err)
+	}
+}

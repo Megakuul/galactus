@@ -1,6 +1,7 @@
 // One session: header with the live activity line, the pinned plan, the
 // conversation, the message box and the context panel.
 
+import { createAside } from './aside.js';
 import { h, icon, mount, isPhone } from '../../core/dom.js';
 import * as api from '../../core/api.js';
 import * as data from '../../core/data.js';
@@ -40,11 +41,12 @@ export function mountSession(root, id, ctx, opts = {}) {
   const panelBtn = iconButton('panel', 'Context panel (I)', { onclick: () => togglePanel(), pressed: false });
   const moreBtn = iconButton('more-v', 'Session actions', { onclick: () => menu(moreBtn, actions(), { title: 'Session' }) });
   moreBtn.setAttribute('aria-haspopup', 'menu');
+  const asideBtn = iconButton('message', 'Ask a side question (b)', { onclick: () => toggleAside() });
   const header = h('header', { class: 'sess-head' },
     h('a', { class: 'icon-btn sess-back', href: opts.back || '/sessions', aria: { label: 'Back to sessions' } }, icon('chevron-left')),
     mark,
     h('div', { class: 'grow sess-heading' }, h('div', { class: 'hstack' }, titleEl, pillSlot), subEl),
-    h('div', { class: 'sess-actions' }, searchBtn, outlineBtn, panelBtn, moreBtn));
+    h('div', { class: 'sess-actions' }, asideBtn, searchBtn, outlineBtn, panelBtn, moreBtn));
 
   // -------------------------------------------------------- search bar
   const searchInput = h('input', { class: 'input', type: 'search', placeholder: 'Search this session…', aria: { label: 'Search this session' }, enterkeyhint: 'search' });
@@ -67,6 +69,17 @@ export function mountSession(root, id, ctx, opts = {}) {
   const side = h('aside', { class: 'sess-side', aria: { label: 'Session context' }, hidden: true });
   const el = h('div', { class: 'sess' }, main, side);
   mount(root, el);
+
+  // Side questions: built on first use, part of this screen until it closes.
+  let aside = null;
+  function toggleAside() {
+    if (!aside) {
+      aside = createAside(id, { onClose: () => asideBtn.setAttribute('aria-pressed', 'false') });
+      main.append(aside.el);
+    }
+    aside.toggle();
+    asideBtn.setAttribute('aria-pressed', String(aside.isOpen()));
+  }
 
   let view = null;
   let composer = null;
@@ -122,7 +135,7 @@ export function mountSession(root, id, ctx, opts = {}) {
   // -------------------------------------------------------------- panel
 
   function ensurePanel() {
-    if (!panel) panel = createPanel(model, ctx, { onShowPlan: showPlan, onOpenPR: openPR, onHandoff: handoff, onSync: sync });
+    if (!panel) panel = createPanel(model, ctx, { onShowPlan: showPlan, onOpenPR: openPR, onHandoff: handoff, onSync: sync, onJump: (key) => view.scrollToKey(key, { block: 'center' }) });
     return panel;
   }
 
@@ -377,10 +390,11 @@ export function mountSession(root, id, ctx, opts = {}) {
     k: () => view?.stepTurn(-1),
     e: () => view?.toBottom(),
     i: () => togglePanel(),
+    b: () => toggleAside(),
     o: () => openOutline(),
     t: () => { if (model.session.value && model.session.value.state !== 'closed') ctx.navigate(`/sessions/${id}/terminal`); },
   }));
-  s.add(() => { clearTimeout(searchTimer); view?.dispose(); composer?.dispose(); panel?.dispose(); document.querySelector('dialog.side[open]')?.close(); });
+  s.add(() => { clearTimeout(searchTimer); view?.dispose(); composer?.dispose(); panel?.dispose(); aside?.dispose(); document.querySelector('dialog.side[open]')?.close(); });
 
   return { dispose: () => s.dispose() };
 }

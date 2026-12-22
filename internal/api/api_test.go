@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/megakuul/galactus/internal/config"
 	"github.com/megakuul/galactus/internal/core"
 )
 
@@ -70,6 +71,9 @@ var routes = []route{
 	{"POST", "/accounts", `{"provider":"antigravity","label":"g"}`, "Accounts.Add antigravity g", `"id":"a-new"`, true},
 	{"DELETE", "/accounts/a1", "", "Accounts.Remove a1", `{}`, true},
 	{"POST", "/accounts/a1/disabled", `{"disabled":true}`, "Accounts.SetDisabled a1 true", `{}`, true},
+	{"DELETE", "/sessions/s1/asides/b1", "", "Sessions.CloseAside s1 b1", `{}`, true},
+	{"POST", "/accounts/a1/check", "", "Sessions.CheckAccount a1", `"plan":"Max"`, true},
+	{"GET", "/agents", "", "Accounts.List", `"id":"claude-fable-5-2"`, true},
 
 	{"GET", "/nodes", "", "Nodes.List", `"id":"n1"`, true},
 	{"GET", "/nodes/n1", "", "Nodes.Get n1", `"id":"n1"`, true},
@@ -183,7 +187,7 @@ func TestIdeaStart(t *testing.T) {
 
 func TestEnrolTokenCommand(t *testing.T) {
 	e := newEnv(t).login()
-	var out struct{ Token, Command string }
+	var out core.EnrolCommand
 	body := wantStatus(t, e.do("POST", "/api/v1/nodes/enrol-token", ""), 200)
 	if err := json.Unmarshal([]byte(body), &out); err != nil {
 		t.Fatal(err)
@@ -193,6 +197,31 @@ func TestEnrolTokenCommand(t *testing.T) {
 	}
 	if !strings.Contains(out.Command, "galactus-node -- enrol ") || !strings.Contains(out.Command, "https://nodes.example:8421") || !strings.Contains(out.Command, out.Token) {
 		t.Errorf("command %q", out.Command)
+	}
+	// The old field is unchanged: enrol, then run, no owner settings named.
+	helper := "nix run " + config.Default().NodeHelperFlake + "#galactus-node --"
+	if want := helper + " enrol --url https://nodes.example:8421 --token " + out.Token + " && " + helper + " run"; out.Command != want {
+		t.Errorf("command %q, want %q", out.Command, want)
+	}
+	// The parts: both variants name every permission, and containers-only
+	// is one flag more.
+	flags := " --allow-screenshots=false --allow-local-tunnels=false --allow-display=false"
+	enrol := helper + " enrol --url https://nodes.example:8421 --token " + out.Token
+	for _, c := range []struct {
+		service, strict bool
+		want            string
+	}{
+		{false, true, enrol + flags + " --require-isolation && " + helper + " run"},
+		{true, true, enrol + flags + " --require-isolation && " + helper + " service install"},
+		{false, false, enrol + flags + " && " + helper + " run"},
+		{true, false, enrol + flags + " && " + helper + " service install"},
+	} {
+		if got := out.Line(c.service, c.strict); got != c.want {
+			t.Errorf("service %v, containers only %v:\n got %q\nwant %q", c.service, c.strict, got, c.want)
+		}
+	}
+	if !strings.Contains(body, `"permission_flags":["--allow-screenshots=false","--allow-local-tunnels=false","--allow-display=false"]`) || !strings.Contains(body, `"isolation_flag":"--require-isolation"`) {
+		t.Errorf("body %s", body)
 	}
 	wantStatus(t, e.do("POST", "/api/v1/nodes/enrol-token", `{"ttl_minutes":100000}`), 400)
 }
@@ -547,4 +576,22 @@ func TestSecurityHeaders(t *testing.T) {
 			t.Errorf("UI CSP %q lacks %q", csp, want)
 		}
 	}
+}
+
+// The answer to a side question is streamed as one JSON object per line.
+func TestAsideStream(t *testing.T) {
+	e := newEnv(t).login()
+	res := e.do("POST", "/api/v1/sessions/s1/asides", `{"text":"and?","aside":"b1"}`)
+	body := wantStatus(t, res, 200)
+	want := `{"aside":"b1"}` + "\n" + `{"delta":"It "}` + "\n" + `{"text":"It builds."}` + "\n" + `{"done":true}` + "\n"
+	if body != want {
+		t.Errorf("body %q, want %q", body, want)
+	}
+	if !e.rec.has(`Sessions.Aside s1 "b1" and?`) {
+		t.Errorf("calls:\n%s", e.rec.all())
+	}
+	if cc := res.Header.Get("Cache-Control"); !strings.Contains(cc, "no-store") {
+		t.Errorf("Cache-Control %q", cc)
+	}
+	wantStatus(t, e.do("POST", "/api/v1/sessions/s1/asides", `{"text":" "}`), 400)
 }

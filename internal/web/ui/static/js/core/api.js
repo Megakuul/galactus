@@ -163,6 +163,30 @@ async function follow(path, onChunk, opts = {}) {
   if (rest) onChunk(rest);
 }
 
+/** Sends JSON and reads the answer as one JSON object per line. */
+async function lines(method, path, body, onLine, opts = {}) {
+  const res = await send(method, path, { headers: { 'Content-Type': 'application/json', Accept: 'text/plain' }, body: JSON.stringify(body) }, opts);
+  let buf = '';
+  const feed = (chunk) => {
+    buf += chunk;
+    for (let i = buf.indexOf('\n'); i >= 0; i = buf.indexOf('\n')) {
+      const line = buf.slice(0, i).trim();
+      buf = buf.slice(i + 1);
+      if (!line) continue;
+      try { onLine(JSON.parse(line)); } catch { /* a line that is not ours */ }
+    }
+  };
+  if (!res.body) { feed(await res.text() + '\n'); return; }
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    feed(dec.decode(value, { stream: true }));
+  }
+  feed(dec.decode() + '\n');
+}
+
 async function blob(path, opts = {}) {
   const res = await send('GET', path, {}, opts);
   return res.blob();
@@ -198,6 +222,9 @@ export const projects = {
   create: (body) => post('/projects', body),
   archive: (id) => del(`/projects/${e(id)}`),
   memory: (id, o) => get(`/projects/${e(id)}/memory`, o),
+  // The image as a Blob, to show from a blob: URL; an <img src> is refused.
+  // `version` is the project's `icon`: it only keeps the HTTP cache apart.
+  icon: (id, version, o) => blob(`/projects/${e(id)}/icon` + qs({ v: version }), o),
   /** Any subset of {name, default_agent, account_id, ai_traces, audience}; resolves to the project. */
   update: (id, fields) => patch(`/projects/${e(id)}`, fields),
   /** The profile the project's sessions work with: {profile, instructions}. */
@@ -233,6 +260,16 @@ export const sessions = {
   /** Removes a queued message; its ID comes from the "queued" state event. */
   unqueue: (id, messageID) => del(`/sessions/${e(id)}/queue/${e(messageID)}`),
   interrupt: (id) => post(`/sessions/${e(id)}/interrupt`),
+  /**
+   * Asks a side question of a copy of the conversation and calls onEvent for
+   * each piece of the answer ({aside}, {delta}, {step}, {text}, {error},
+   * {done}). aside is '' for a new copy, else the ID an earlier call gave.
+   * Aborting the signal stops the answer.
+   */
+  aside: (id, textBody, aside, onEvent, o) => lines('POST', `/sessions/${e(id)}/asides`, aside ? { text: textBody, aside } : { text: textBody }, onEvent, o),
+  closeAside: (id, aside, o = {}) => (o.keepalive
+    ? fetch(`${BASE}/sessions/${e(id)}/asides/${e(aside)}`, { method: 'DELETE', credentials: 'same-origin', keepalive: true }).then(() => null)
+    : del(`/sessions/${e(id)}/asides/${e(aside)}`, o)),
   close: (id) => post(`/sessions/${e(id)}/close`),
   remove: (id) => del(`/sessions/${e(id)}`),
   handoff: (id, accountID) => post(`/sessions/${e(id)}/handoff`, { account_id: accountID }),
@@ -276,7 +313,12 @@ export const accounts = {
   remove: (id) => del(`/accounts/${e(id)}`),
   setDisabled: (id, disabled) => post(`/accounts/${e(id)}/disabled`, { disabled }),
   loginURL: (id, cols, rows) => wsURL(`/accounts/${e(id)}/login?cols=${cols}&rows=${rows}`),
+  /** Asks the account's CLI for its plan, models and usage now; resolves to the account. */
+  check: (id) => post(`/accounts/${e(id)}/check`),
 };
+
+/** [{agent, models, plans, cli_version, checked_at}]: what each provider offers. */
+export const agents = { list: (o) => list('/agents', o) };
 
 export const nodes = {
   list: (o) => list('/nodes', o),

@@ -48,3 +48,39 @@ export function audienceOf(id, profiles) {
 
 /** `ai_traces` with the empty value read as the default. */
 export const tracesOf = (value) => value || DEFAULT_TRACES;
+
+// ----------------------------------------------------------- project mark
+
+/**
+ * The letters a project without an icon is shown with: the initials of its
+ * first two words ("Orbit Notes", "orbit-notes" and "OrbitNotes" are "ON"),
+ * one letter for a single word, "?" for no name. Never more than `max`.
+ */
+export function projectInitials(name, max = 2) {
+  const words = String(name || '')
+    // A capital after a lower-case letter or digit starts a word.
+    .replace(/([\p{Ll}\p{N}])(\p{Lu})/gu, '$1 $2')
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+  if (!words.length) return '?';
+  return words.slice(0, Math.max(1, max)).map((w) => Array.from(w)[0].toLocaleUpperCase()).join('');
+}
+
+// Hues for the initials tile. Evenly spread, so that two projects rarely
+// look alike; the tile is a tint with a letter on it, never a status.
+export const PROJECT_HUES = [252, 282, 318, 352, 22, 48, 96, 152, 182, 212];
+
+/**
+ * The hue of a project's initials tile, derived from its ID (or, without
+ * one, its name): the same project has the same colour everywhere and after
+ * every reload.
+ */
+export function projectHue(key) {
+  // FNV-1a, 32 bit.
+  let hash = 0x811c9dc5;
+  for (const ch of String(key || '')) {
+    hash ^= ch.codePointAt(0);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return PROJECT_HUES[hash % PROJECT_HUES.length];
+}

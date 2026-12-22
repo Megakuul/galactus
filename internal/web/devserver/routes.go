@@ -157,14 +157,32 @@ func (s *server) routes(mux *http.ServeMux) {
 		method, path, _ := strings.Cut(pattern, " ")
 		mux.HandleFunc(method+" "+apiPrefix+path, s.authed(func(w http.ResponseWriter, r *http.Request) {
 			time.Sleep(s.opt.latency)
-			s.respond(w, r, f)
+			s.respond(w, r, func(r *http.Request) (any, error) {
+				if err := s.guard(pattern, r); err != nil {
+					return nil, err
+				}
+				v, err := f(r)
+				if err != nil {
+					return nil, err
+				}
+				return s.cut(r, v), nil
+			})
 		}))
 	}
 	// raw registers a route that writes its own response (streams, files,
 	// WebSockets). It takes the lock itself.
 	raw := func(pattern string, h http.HandlerFunc) {
 		method, path, _ := strings.Cut(pattern, " ")
-		mux.HandleFunc(method+" "+apiPrefix+path, s.authed(h))
+		mux.HandleFunc(method+" "+apiPrefix+path, s.authed(func(w http.ResponseWriter, r *http.Request) {
+			s.mu.Lock()
+			err := s.guard(pattern, r)
+			s.mu.Unlock()
+			if err != nil {
+				writeErr(w, err)
+				return
+			}
+			h(w, r)
+		}))
 	}
 
 	s.authRoutes(mux)
@@ -173,6 +191,9 @@ func (s *server) routes(mux *http.ServeMux) {
 	s.deployRoutes(api, raw)
 	s.audienceRoutes(api)
 	s.integrationRoutes(api)
+	s.iconRoutes(raw)
+	s.asideRoutes(raw)
+	s.accessRoutes(api)
 
 	api("GET /meta", func(r *http.Request) (any, error) {
 		meta := obj{
@@ -190,14 +211,14 @@ func (s *server) routes(mux *http.ServeMux) {
 		}
 		return meta, nil
 	})
-	api("GET /overview", func(r *http.Request) (any, error) { return s.overview(), nil })
+	api("GET /overview", func(r *http.Request) (any, error) { return s.overview(s.userL(r)), nil })
 
 	// --- projects
 	api("GET /projects", func(r *http.Request) (any, error) {
-		out := []*core.Project{}
+		out := []projectView{}
 		for _, p := range sorted(s.projects, func(a, b *core.Project) bool { return a.CreatedAt.Before(b.CreatedAt) }) {
 			if !p.Archived {
-				out = append(out, p)
+				out = append(out, withIcon(p))
 			}
 		}
 		return out, nil
@@ -234,13 +255,14 @@ func (s *server) routes(mux *http.ServeMux) {
 			p.GitHubRepo = "megakuul/" + id
 		}
 		s.projects[id] = p
+		s.own(r, kindProject, id)
 		s.memory[id] = core.Memory{Idea: "# " + in.Name + "\n\nNothing written yet. The first session fills this in.\n"}
 		s.publish(core.TopicProject, p)
 		return p, nil
 	})
 	api("GET /projects/{id}", func(r *http.Request) (any, error) {
 		if p := s.projects[r.PathValue("id")]; p != nil {
-			return p, nil
+			return withIcon(p), nil
 		}
 		return nil, notFound("project")
 	})
@@ -317,6 +339,9 @@ func (s *server) routes(mux *http.ServeMux) {
 		if in.ProjectID != "" && s.projects[in.ProjectID] == nil {
 			return nil, notFound("project")
 		}
+		if err := s.allow(s.userL(r), kindProject, in.ProjectID, levelUse); err != nil {
+			return nil, err
+		}
 		i := &core.Idea{ID: core.NewID(), ProjectID: in.ProjectID, Text: in.Text, Source: "web", CreatedAt: time.Now().UTC()}
 		s.ideas[i.ID] = i
 		s.publish(core.TopicIdea, i)
@@ -338,6 +363,9 @@ func (s *server) routes(mux *http.ServeMux) {
 		}
 		if *in.ProjectID != "" && s.projects[*in.ProjectID] == nil {
 			return nil, notFound("project")
+		}
+		if err := s.allow(s.userL(r), kindProject, *in.ProjectID, levelUse); err != nil {
+			return nil, err
 		}
 		i.ProjectID = *in.ProjectID
 		s.publish(core.TopicIdea, i)
@@ -367,7 +395,7 @@ func (s *server) routes(mux *http.ServeMux) {
 			in.Title = firstLine(i.Text)
 		}
 		in.Prompt = i.Text
-		ss, err := s.startSession(in)
+		ss, err := s.startSession(s.userL(r), in)
 		if err != nil {
 			return nil, err
 		}
@@ -416,6 +444,7 @@ func (s *server) routes(mux *http.ServeMux) {
 		a := &core.Account{ID: id, Provider: in.Provider, Label: strings.TrimSpace(in.Label),
 			ConfigDir: "/var/lib/galactus/accounts/" + id, Usage: core.Usage{WindowPercent: -1, WeeklyPercent: -1}}
 		s.accounts[id] = a
+		s.own(r, kindAccount, id)
 		s.publish(core.TopicAccount, a)
 		return a, nil
 	})
@@ -425,8 +454,47 @@ func (s *server) routes(mux *http.ServeMux) {
 			return nil, notFound("account")
 		}
 		delete(s.accounts, id)
+		delete(s.shares, kindAccount+"/"+id)
 		s.publish(core.TopicAccountRemoved, id)
 		return empty{}, nil
+	})
+	// The demo's CLIs always answer: a check signs the account in and reads
+	// the list a real CLI of that provider printed.
+	api("POST /accounts/{id}/check", func(r *http.Request) (any, error) {
+		a := s.accounts[r.PathValue("id")]
+		if a == nil {
+			return nil, notFound("account")
+		}
+		plan := a.Info.Plan
+		if plan == "" {
+			plan = map[core.AgentKind]string{core.AgentClaude: "Claude Max", core.AgentCodex: "pro", core.AgentAntigravity: "Google AI Ultra"}[a.Provider]
+		}
+		a.Info = seedInfo(a.Provider, plan, time.Now())
+		if a.Usage.WindowPercent < 0 {
+			a.Usage.WindowPercent, a.Usage.WeeklyPercent = 4, 11
+			a.Usage.WindowResets, a.Usage.WeeklyResets = time.Now().Add(4*time.Hour), time.Now().Add(6*24*time.Hour)
+		}
+		a.Usage.UpdatedAt = time.Now()
+		s.publish(core.TopicAccount, a)
+		return a, nil
+	})
+	api("GET /agents", func(r *http.Request) (any, error) {
+		var all []core.Account
+		for _, a := range s.accounts {
+			if s.levelOf(s.userL(r), kindAccount, a.ID) >= levelUse {
+				all = append(all, *a)
+			}
+		}
+		catalog := core.Catalog(all)
+		out := []core.AgentCatalog{}
+		for _, k := range []core.AgentKind{core.AgentClaude, core.AgentCodex, core.AgentAntigravity} {
+			c, ok := catalog[k]
+			if !ok {
+				c = core.AgentCatalog{Agent: k, Models: []core.Model{}}
+			}
+			out = append(out, c)
+		}
+		return out, nil
 	})
 	api("POST /accounts/{id}/disabled", func(r *http.Request) (any, error) {
 		var in struct {
@@ -485,6 +553,7 @@ func (s *server) routes(mux *http.ServeMux) {
 			return nil, notFound("node")
 		}
 		delete(s.nodes, id)
+		delete(s.shares, kindNode+"/"+id)
 		s.publish(core.TopicNodeRemoved, id)
 		return empty{}, nil
 	})
@@ -523,8 +592,9 @@ func (s *server) routes(mux *http.ServeMux) {
 		tok := b64(randBytes(18)) + "." + b64(randBytes(32))
 		// Nobody runs the command against a fake, so the node enrols itself:
 		// the UI's "waiting for the node" state then completes.
-		s.after(12*time.Second, s.enrolGanymede)
-		return obj{"token": tok, "command": "galactus-node enrol --url http://" + r.Host + " --token " + tok}, nil
+		owner := s.userL(r).ID
+		s.after(12*time.Second, func() { s.enrolGanymede(owner) })
+		return core.NewEnrolCommand("galactus-node", "http://"+r.Host, tok), nil
 	})
 	raw("GET /nodes/{id}/screenshot", func(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(s.opt.latency * 5) // a real capture takes a moment
@@ -618,7 +688,11 @@ func (s *server) serveEvents(w http.ResponseWriter, r *http.Request) {
 	// Deltas come in bursts of dozens per second; the buffer absorbs them.
 	ch := make(chan sseMsg, 1024)
 	s.mu.Lock()
-	s.subs[ch] = topics
+	sub := subscriber{topics: topics}
+	if u := s.userL(r); u != nil {
+		sub.user = u.ID
+	}
+	s.subs[ch] = sub
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
@@ -656,17 +730,22 @@ func (s *server) serveEvents(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// overview is the home screen in one call: locked. Arrays are never null.
-func (s *server) overview() obj {
+// overview is the home screen in one call, cut down to what u may see:
+// locked. Arrays are never null.
+func (s *server) overview(u *user) obj {
+	sees := func(project string) bool { return s.projectLevel(u, project) >= levelRead }
 	questions := []*core.Question{}
 	for _, q := range sorted(s.questions, func(a, b *core.Question) bool { return a.AskedAt.After(b.AskedAt) }) {
-		if !q.Answered {
+		if !q.Answered && sees(q.ProjectID) {
 			questions = append(questions, q)
 		}
 	}
 	sessions := []*core.Session{}
 	running := 0
 	for _, ss := range sorted(s.sess, func(a, b *core.Session) bool { return a.UpdatedAt.After(b.UpdatedAt) }) {
+		if !sees(ss.ProjectID) {
+			continue
+		}
 		switch ss.State {
 		case core.SessionRunning:
 			running++
@@ -676,11 +755,14 @@ func (s *server) overview() obj {
 			}
 		}
 	}
-	prs := append([]core.PullRequestOpened{}, s.prs...)
+	prs := keep(s.prs, func(p core.PullRequestOpened) bool { return sees(p.ProjectID) })
 	sort.SliceStable(prs, func(i, j int) bool { return prs[i].OpenedAt.After(prs[j].OpenedAt) })
 	prs = prs[:min(10, len(prs))]
 	depRunning, depRecent := []*core.Deployment{}, []*core.Deployment{}
 	for _, d := range sorted(s.deployments, func(a, b *core.Deployment) bool { return a.StartedAt.After(b.StartedAt) }) {
+		if !u.admin() {
+			break // deployments are the administrators'
+		}
 		if !deployEnded(d.State) {
 			depRunning = append(depRunning, d)
 		} else if len(depRecent) < 10 {
@@ -690,6 +772,9 @@ func (s *server) overview() obj {
 	nodes := []obj{}
 	offline := 0
 	for _, n := range sorted(s.nodes, func(a, b *core.Node) bool { return a.Name < b.Name }) {
+		if s.levelOf(u, kindNode, n.ID) < levelUse {
+			continue
+		}
 		if !n.Online {
 			offline++
 			continue
@@ -700,11 +785,11 @@ func (s *server) overview() obj {
 		"questions": questions, "sessions": sessions, "sessions_running": running, "pull_requests": prs,
 		"deployments": obj{"running": depRunning, "recent": depRecent},
 		"nodes":       nodes, "nodes_offline": offline,
-		"accounts": sorted(s.accounts, func(a, b *core.Account) bool {
+		"accounts": keep(sorted(s.accounts, func(a, b *core.Account) bool {
 			if a.Provider != b.Provider {
 				return a.Provider < b.Provider
 			}
 			return a.Label < b.Label
-		}),
+		}), func(a *core.Account) bool { return s.levelOf(u, kindAccount, a.ID) >= levelUse }),
 	}
 }

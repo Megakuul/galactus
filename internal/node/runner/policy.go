@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"runtime"
+	"strings"
 )
 
 // Policy is what the owner of the machine allows the control plane beyond
@@ -24,6 +26,12 @@ type Policy struct {
 	// jobs with proto.Limits, whatever it sends. Zero: no local cap.
 	MaxCores       float64
 	MaxMemoryBytes uint64
+	// RequireIsolation refuses every job while this runner cannot put jobs
+	// in containers (Info.Isolation is not "container"). Unlike the fields
+	// above it takes something away: for an owner who would rather have a
+	// node that runs nothing than one that runs an agent's commands as
+	// their own user.
+	RequireIsolation bool
 }
 
 // The flags that change the policy, named in refusals so that whoever reads
@@ -31,6 +39,7 @@ type Policy struct {
 const (
 	FlagLocalTunnels = "--allow-local-tunnels"
 	FlagDisplay      = "--allow-display"
+	FlagIsolation    = "--require-isolation"
 )
 
 func (r *Runner) policy() Policy {
@@ -55,6 +64,57 @@ func (p Policy) clamp(b alloc) alloc {
 		b.mem = minMem
 	}
 	return b
+}
+
+// Isolated reports whether jobs of this runner run in containers.
+func (i Info) Isolated() bool { return i.Isolation == "container" }
+
+// WhyNotIsolated is the reason jobs are not isolated here, in words for the
+// people on both ends: what the runner found when it looked for a container
+// runtime, or that this platform has none to look for.
+func (i Info) WhyNotIsolated() string {
+	var why []string
+	for _, n := range i.Notes {
+		l := strings.ToLower(n)
+		// The launcher's notes also cover cgroups and limits; only those
+		// about the container runtime answer this question.
+		if strings.Contains(l, "container") || strings.Contains(l, "rootless") || strings.Contains(l, "podman") || strings.Contains(l, "docker") {
+			why = append(why, n)
+		}
+	}
+	if len(why) > 0 {
+		return strings.Join(why, "; ")
+	}
+	switch runtime.GOOS {
+	case "darwin":
+		return "galactus-node cannot isolate jobs on macOS, they always run as the helper's user"
+	case "windows":
+		return "galactus-node cannot isolate jobs on Windows, they always run as the helper's user"
+	}
+	return "the helper was started to run jobs without containers (--mode native)"
+}
+
+// IsolationRefusal is the error every job gets on a node whose owner
+// requires isolation while the runner has none; nil when jobs may run.
+// The helper's own reports (capability notes, `galactus-node status`) use
+// the same words.
+func IsolationRefusal(p Policy, info Info) error {
+	if !p.RequireIsolation || info.Isolated() {
+		return nil
+	}
+	fix := "install podman so that it runs rootless for the helper's user and restart the helper"
+	if runtime.GOOS != "linux" {
+		fix = "there is nothing to install that changes this"
+	}
+	return fmt.Errorf("this node's owner only allows isolated jobs, and no rootless container runtime works here: %s. No job runs on this node until that changes: %s, or the owner lifts the requirement on the node with `galactus-node config %s=false`", info.WhyNotIsolated(), fix, FlagIsolation)
+}
+
+// refuseUnisolated is asked when a job is accepted and again right before
+// its command is built. Nothing in a job's specification takes part in the
+// decision: how jobs run is fixed when the helper starts, and whether that
+// is good enough is the owner's word alone.
+func (r *Runner) refuseUnisolated() error {
+	return IsolationRefusal(r.policy(), r.launcher.info())
 }
 
 var errLocalTunnels = errors.New("tunnels to this node's own localhost are off: only tunnels into a job are allowed unless the owner of the machine starts the helper with " + FlagLocalTunnels)

@@ -42,6 +42,15 @@ machines it waits for and why, and again when that changes. An offline
 machine may stay off for hours: bound the wait with --queue-timeout (exit 75
 when it passes) and do other work, or ask the user to start the machine.
 
+A LOST MACHINE
+A machine that drops off the network keeps the job alive for a minute and
+the job carries on when it is back in that time; nothing is lost. If it
+stays away (switched off, crashed), the job is run again from the start, up
+to two more times, on whichever machine fits then, and galactus says so on
+stderr. Output of the interrupted run has already been printed. A job with
+-t, --detach or piped input is not run again, and neither is one started
+with --no-rerun: use that for commands that must not happen twice.
+
 DETACHED JOBS
 With --detach (servers, long jobs) galactus prints the job ID on stdout once
 the command started and returns; the job keeps running after you return and
@@ -100,6 +109,7 @@ func (o *runOpts) register(fs *flagSet, matrix bool) {
 	fs.Var(sizeFlag{&n.MemoryBytes}, "memory", "`SIZE` of memory to reserve, e.g. 16G (default: whatever is free)")
 	fs.DurationVar(&o.timeout, "timeout", 0, "kill the command after this long, e.g. 30m")
 	fs.DurationVar(&o.queueTimeout, "queue-timeout", 0, "give up with exit 75 if no machine is free after this long, e.g. 5m (default: wait)")
+	fs.BoolVar(&o.req.NoRerun, "no-rerun", false, "do not run CMD again from the start when its machine is lost mid-run")
 	fs.BoolVar(&o.noNix, "no-nix", false, "do not enter the project's Nix devShell")
 	fs.StringVar(&o.subdir, "C", "", "run in `DIR` (relative to the current directory)")
 	fs.Var(repeatFlag{&o.env}, "e", "set `KEY=VALUE` in the environment of CMD, repeatable")
@@ -253,6 +263,7 @@ type runner struct {
 	tty                    terminal // local terminal to put in raw mode, with -t
 	detach                 bool
 	quiet                  bool
+	jobSeen                bool // the first job frame has arrived
 
 	conn net.Conn
 	wmu  sync.Mutex
@@ -414,6 +425,12 @@ func (r *runner) handle(f frame, canceledBy os.Signal) (int, bool) {
 		if r.node == "" {
 			r.node = r.job.NodeID
 		}
+		// A job that lost its machine is announced again when it is run a
+		// second time; its input was only ever there once.
+		if r.jobSeen {
+			break
+		}
+		r.jobSeen = true
 		if r.stdin != nil {
 			go r.forwardStdin()
 		} else {

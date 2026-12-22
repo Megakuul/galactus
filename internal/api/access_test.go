@@ -1,0 +1,416 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/megakuul/galactus/internal/access"
+	"github.com/megakuul/galactus/internal/core"
+)
+
+func (f *fakeAccounts) Get(_ context.Context, id string) (core.Account, error) {
+	if id != "a1" {
+		return core.Account{}, fmt.Errorf("account %s: %w", id, core.ErrNotFound)
+	}
+	return core.Account{ID: id, Provider: core.AgentClaude}, nil
+}
+
+func (f *fakeInbox) Get(_ context.Context, id string) (core.Question, error) {
+	return core.Question{ID: id, ProjectID: "p1"}, nil
+}
+
+func (e *env) share(k access.Kind, id string, grants map[string]access.Level) {
+	e.t.Helper()
+	if err := e.srv.access.SetGrants(context.Background(), k, id, grants); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+func ids(t *testing.T, body string) string {
+	t.Helper()
+	var v []struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal([]byte(body), &v); err != nil {
+		t.Fatalf("%v: %s", err, body)
+	}
+	out := make([]string, 0, len(v))
+	for _, x := range v {
+		out = append(out, x.ID)
+	}
+	return strings.Join(out, ",")
+}
+
+// A member starts with nothing and gets exactly what is shared, at the
+// level it is shared at.
+func TestSharing(t *testing.T) {
+	e := newEnv(t)
+	admin := e.admin()
+	bob := e.user("Bob", access.RoleMember)
+
+	e.loginAs(bob)
+	for _, path := range []string{"/projects", "/sessions", "/questions", "/accounts", "/nodes", "/pull-requests"} {
+		if got := wantStatus(t, e.do("GET", "/api/v1"+path, ""), 200); got != "[]\n" && got != "[]" {
+			t.Errorf("GET %s for a user nothing is shared with: %s", path, got)
+		}
+	}
+	// What is hidden looks like what does not exist.
+	wantStatus(t, e.do("GET", "/api/v1/projects/p1", ""), 404)
+	wantStatus(t, e.do("GET", "/api/v1/sessions/s1", ""), 404)
+	wantStatus(t, e.do("GET", "/api/v1/sessions/s1/events", ""), 404)
+	wantStatus(t, e.do("POST", "/api/v1/sessions/s1/messages", `{"text":"hi"}`), 404)
+	wantStatus(t, e.do("GET", "/api/v1/nodes/n1", ""), 404)
+	wantStatus(t, e.do("GET", "/api/v1/jobs/j1", ""), 404)
+	wantStatus(t, e.do("POST", "/api/v1/questions/q1/answer", `{"answer":"x"}`), 404)
+	wantStatus(t, e.do("POST", "/api/v1/sessions", `{"project_id":"p1"}`), 404)
+	// What a role does not allow is refused.
+	wantStatus(t, e.do("GET", "/api/v1/deploy/targets", ""), 403)
+	wantStatus(t, e.do("GET", "/api/v1/deployments", ""), 403)
+	wantStatus(t, e.do("POST", "/api/v1/backups", `{}`), 403)
+	wantStatus(t, e.do("GET", "/api/v1/invites", ""), 403)
+	wantStatus(t, e.do("POST", "/api/v1/invites", `{"name":"x"}`), 403)
+	wantStatus(t, e.do("PATCH", "/api/v1/users/"+admin.ID, `{"role":"guest"}`), 403)
+	wantStatus(t, e.do("DELETE", "/api/v1/users/"+admin.ID, ""), 403)
+	wantStatus(t, e.do("PUT", "/api/v1/shares/project/p1", `{"grants":{"*":"use"}}`), 404)
+	var ov overviewBody
+	if err := json.Unmarshal([]byte(wantStatus(t, e.do("GET", "/api/v1/overview", ""), 200)), &ov); err != nil {
+		t.Fatal(err)
+	}
+	if len(ov.Sessions)+len(ov.Questions)+len(ov.Nodes)+len(ov.Accounts)+len(ov.PullRequests)+ov.SessionsRunning+ov.NodesOffline != 0 {
+		t.Errorf("overview for a user nothing is shared with: %+v", ov)
+	}
+
+	// Read: look, do not touch.
+	e.share(access.Project, "p1", map[string]access.Level{bob.ID: access.Read})
+	if got := ids(t, wantStatus(t, e.do("GET", "/api/v1/projects", ""), 200)); got != "p1" {
+		t.Errorf("projects with read: %s", got)
+	}
+	if got := ids(t, wantStatus(t, e.do("GET", "/api/v1/sessions", ""), 200)); got != "s1,s2,s3" {
+		t.Errorf("sessions with read: %s", got)
+	}
+	wantStatus(t, e.do("GET", "/api/v1/sessions/s1", ""), 200)
+	wantStatus(t, e.do("GET", "/api/v1/jobs/j1", ""), 200)
+	wantStatus(t, e.do("POST", "/api/v1/sessions/s1/messages", `{"text":"hi"}`), 403)
+	wantStatus(t, e.do("POST", "/api/v1/sessions/s1/interrupt", ""), 403)
+	wantStatus(t, e.do("POST", "/api/v1/jobs/j1/cancel", ""), 403)
+	wantStatus(t, e.do("POST", "/api/v1/sessions", `{"project_id":"p1"}`), 403)
+	wantStatus(t, e.do("POST", "/api/v1/questions/q1/answer", `{"answer":"x"}`), 403)
+	wantStatus(t, e.do("POST", "/api/v1/ideas", `{"project_id":"p1","text":"x"}`), 403)
+
+	// Use: work in it, on accounts that are also shared.
+	e.share(access.Project, "p1", map[string]access.Level{access.Everyone: access.Use})
+	wantStatus(t, e.do("POST", "/api/v1/sessions/s1/messages", `{"text":"hi"}`), 200)
+	wantStatus(t, e.do("POST", "/api/v1/questions/q1/answer", `{"answer":"x"}`), 200)
+	wantStatus(t, e.do("POST", "/api/v1/sessions", `{"project_id":"p1"}`), 200)
+	if got := e.srv.access.SessionActor(context.Background(), "s-new"); got != bob.ID {
+		t.Errorf("the new session works for %q, want bob", got)
+	}
+	wantStatus(t, e.do("POST", "/api/v1/sessions", `{"project_id":"p1","account_id":"a1"}`), 404)
+	wantStatus(t, e.do("POST", "/api/v1/sessions/s1/handoff", `{"account_id":"a1"}`), 404)
+	wantStatus(t, e.do("PATCH", "/api/v1/projects/p1", `{"name":"mine now"}`), 403)
+	wantStatus(t, e.do("DELETE", "/api/v1/projects/p1", ""), 403)
+	wantStatus(t, e.do("PUT", "/api/v1/shares/project/p1", `{"grants":{"*":"use"}}`), 403)
+	// An idea without a project is in the administrators' pile.
+	wantStatus(t, e.do("POST", "/api/v1/ideas", `{"text":"loose"}`), 404)
+	if got := ids(t, wantStatus(t, e.do("GET", "/api/v1/ideas", ""), 200)); got != "i1,i-taken" {
+		t.Errorf("ideas: %s", got)
+	}
+
+	e.share(access.Account, "a1", map[string]access.Level{bob.ID: access.Use})
+	e.share(access.Node, "n2", map[string]access.Level{bob.ID: access.Use})
+	wantStatus(t, e.do("POST", "/api/v1/sessions", `{"project_id":"p1","account_id":"a1"}`), 200)
+	if got := ids(t, wantStatus(t, e.do("GET", "/api/v1/accounts", ""), 200)); got != "a1" {
+		t.Errorf("accounts: %s", got)
+	}
+	if got := ids(t, wantStatus(t, e.do("GET", "/api/v1/nodes", ""), 200)); got != "n2" {
+		t.Errorf("nodes: %s", got)
+	}
+	// Using is not managing.
+	wantStatus(t, e.do("DELETE", "/api/v1/accounts/a1", ""), 403)
+	wantStatus(t, e.do("POST", "/api/v1/accounts/a1/disabled", `{"disabled":true}`), 403)
+	wantStatus(t, e.do("DELETE", "/api/v1/nodes/n2", ""), 403)
+	wantStatus(t, e.do("PUT", "/api/v1/nodes/n2/limits", `{"cores":1}`), 403)
+	wantStatus(t, e.do("GET", "/api/v1/nodes/n2/screenshot", ""), 403)
+	wantStatus(t, e.do("GET", "/api/v1/nodes/n1", ""), 404)
+
+	// What the user is told about their access.
+	var shares map[string]map[string]shareInfo
+	if err := json.Unmarshal([]byte(wantStatus(t, e.do("GET", "/api/v1/shares", ""), 200)), &shares); err != nil {
+		t.Fatal(err)
+	}
+	if got := shares["project"]["p1"]; got.Level != access.Use || got.Grants != nil {
+		t.Errorf("share of p1 as bob sees it: %+v", got)
+	}
+	if _, ok := shares["node"]["n1"]; ok {
+		t.Error("bob is told about a node that is not shared with him")
+	}
+}
+
+// What a member creates is theirs: they manage and share it, others do not
+// see it.
+func TestOwnership(t *testing.T) {
+	e := newEnv(t)
+	e.admin()
+	bob := e.user("Bob", access.RoleMember)
+	eve := e.user("Eve", access.RoleGuest)
+
+	e.loginAs(eve)
+	wantStatus(t, e.do("POST", "/api/v1/projects", `{"name":"x"}`), 403)
+	wantStatus(t, e.do("POST", "/api/v1/accounts", `{"provider":"claude"}`), 403)
+	wantStatus(t, e.do("POST", "/api/v1/nodes/enrol-token", ""), 403)
+
+	e.loginAs(bob)
+	wantStatus(t, e.do("POST", "/api/v1/projects", `{"name":"x"}`), 200)
+	wantStatus(t, e.do("GET", "/api/v1/projects/p-new", ""), 200)
+	wantStatus(t, e.do("PATCH", "/api/v1/projects/p-new", `{"name":"y"}`), 200)
+	wantStatus(t, e.do("POST", "/api/v1/nodes/enrol-token", ""), 200)
+	wantStatus(t, e.do("PUT", "/api/v1/shares/project/p-new", `{"grants":{"`+eve.ID+`":"read"}}`), 200)
+	wantStatus(t, e.do("PUT", "/api/v1/shares/project/p-new", `{"grants":{"nobody":"read"}}`), 400)
+	wantStatus(t, e.do("PUT", "/api/v1/shares/project/p-new", `{"grants":{"`+eve.ID+`":"manage"}}`), 400)
+	// Handing it to somebody else is the administrators' call.
+	wantStatus(t, e.do("PUT", "/api/v1/shares/project/p-new", `{"owner":"`+eve.ID+`"}`), 403)
+
+	e.loginAs(eve)
+	wantStatus(t, e.do("GET", "/api/v1/projects/p-new", ""), 200)
+	wantStatus(t, e.do("PATCH", "/api/v1/projects/p-new", `{"name":"z"}`), 403)
+	wantStatus(t, e.do("GET", "/api/v1/projects/p1", ""), 404)
+}
+
+func TestUsersAndInvites(t *testing.T) {
+	e := newEnv(t)
+	pk := register(t, e)
+	_ = pk
+	var st struct {
+		User *stateUser `json:"user"`
+	}
+	if err := json.Unmarshal([]byte(wantStatus(t, e.do("GET", "/api/v1/auth/state", ""), 200)), &st); err != nil {
+		t.Fatal(err)
+	}
+	if st.User == nil || st.User.Role != access.RoleAdmin || st.User.Name != "Admin" {
+		t.Fatalf("the first user: %+v", st.User)
+	}
+	adminCookie, adminID := e.cookie, st.User.ID
+
+	// Inviting needs a fresh passkey confirmation.
+	e.confirmAgo(reauthWindow + time.Minute)
+	wantStatus(t, e.do("POST", "/api/v1/invites", `{"name":"Bob","role":"member"}`), 403)
+	e.confirmAgo(time.Second)
+	wantStatus(t, e.do("POST", "/api/v1/invites", `{"name":"Bob","role":"owner"}`), 400)
+	var inv struct {
+		Token  string        `json:"token"`
+		URL    string        `json:"url"`
+		Invite access.Invite `json:"invite"`
+	}
+	if err := json.Unmarshal([]byte(wantStatus(t, e.do("POST", "/api/v1/invites", `{"name":"Bob","role":"member"}`), 200)), &inv); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(inv.URL, "/#/invite/"+inv.Token) || inv.Token == "" {
+		t.Fatalf("invitation: %+v", inv)
+	}
+	if strings.Contains(wantStatus(t, e.do("GET", "/api/v1/invites", ""), 200), inv.Token) {
+		t.Fatal("the invitation list contains the token")
+	}
+
+	// The invited person: no login, only the token.
+	wantStatus(t, e.do("POST", "/api/v1/auth/invite", `{"invite":"`+strings.Repeat("a", 32)+`"}`, noCookie()), 404)
+	if got := wantStatus(t, e.do("POST", "/api/v1/auth/invite", `{"invite":"`+inv.Token+`"}`, noCookie()), 200); !strings.Contains(got, `"Bob"`) {
+		t.Fatalf("invitation as its holder sees it: %s", got)
+	}
+	wantStatus(t, e.do("POST", "/api/v1/auth/register/begin", `{"invite":"wrong"}`, noCookie()), 403)
+	// Logged in as somebody, an invitation is not accepted.
+	wantStatus(t, e.do("POST", "/api/v1/auth/register/begin", `{"invite":"`+inv.Token+`"}`), 409)
+
+	bobKey := newPasskey(e)
+	options := wantStatus(t, e.do("POST", "/api/v1/auth/register/begin", `{"invite":"`+inv.Token+`"}`, noCookie()), 200)
+	// A second ceremony begun with the same invitation loses.
+	options2 := wantStatus(t, e.do("POST", "/api/v1/auth/register/begin", `{"invite":"`+inv.Token+`"}`, noCookie()), 200)
+	res := e.do("POST", "/api/v1/auth/register/finish", bobKey.attest(t, options), noCookie())
+	wantStatus(t, res, 200)
+	bobCookie := sessionCookie(t, e, res)
+	wantStatus(t, e.do("POST", "/api/v1/auth/register/finish", newPasskey(e).attest(t, options2), noCookie()), 403)
+
+	e.cookie = bobCookie
+	if err := json.Unmarshal([]byte(wantStatus(t, e.do("GET", "/api/v1/auth/state", ""), 200)), &st); err != nil {
+		t.Fatal(err)
+	}
+	if st.User == nil || st.User.Role != access.RoleMember || st.User.Name != "Bob" || st.User.ID == adminID {
+		t.Fatalf("the invited user: %+v", st.User)
+	}
+	bobID := st.User.ID
+	// Each sees their own passkeys only.
+	var keys []passkeyInfo
+	if err := json.Unmarshal([]byte(wantStatus(t, e.do("GET", "/api/v1/auth/passkeys", ""), 200)), &keys); err != nil || len(keys) != 1 {
+		t.Fatalf("bob's passkeys: %v %v", keys, err)
+	}
+	bobKeyID := keys[0].ID
+	e.cookie = adminCookie
+	wantStatus(t, e.do("DELETE", "/api/v1/auth/passkeys/"+bobKeyID, ""), 404)
+
+	// Bob logs in with his passkey and is Bob; the admin's passkey still
+	// makes an admin.
+	res = loginWith(t, e, bobKey)
+	wantStatus(t, res, 200)
+	e.cookie = sessionCookie(t, e, res)
+	wantStatus(t, e.do("GET", "/api/v1/invites", ""), 403)
+	res = loginWith(t, e, pk)
+	wantStatus(t, res, 200)
+	e.cookie = sessionCookie(t, e, res)
+	wantStatus(t, e.do("GET", "/api/v1/invites", ""), 200)
+	adminCookie = e.cookie
+
+	// Nobody changes their own role; the last administrator stays one.
+	wantStatus(t, e.do("PATCH", "/api/v1/users/"+adminID, `{"role":"member"}`), 409)
+	wantStatus(t, e.do("DELETE", "/api/v1/users/"+adminID, ""), 409)
+
+	// Disabled: the login ends at once and the passkey opens nothing.
+	wantStatus(t, e.do("PATCH", "/api/v1/users/"+bobID, `{"disabled":true}`), 200)
+	e.cookie = bobCookie
+	wantStatus(t, e.do("GET", "/api/v1/projects", ""), 401)
+	wantStatus(t, loginWith(t, e, bobKey), 401)
+	e.cookie = adminCookie
+	wantStatus(t, e.do("PATCH", "/api/v1/users/"+bobID, `{"disabled":false,"role":"guest"}`), 200)
+	res = loginWith(t, e, bobKey)
+	wantStatus(t, res, 200)
+	bobCookie = sessionCookie(t, e, res)
+
+	// Removed: gone with passkeys and logins.
+	e.cookie = adminCookie
+	wantStatus(t, e.do("DELETE", "/api/v1/users/"+bobID, ""), 200)
+	e.cookie = bobCookie
+	wantStatus(t, e.do("GET", "/api/v1/projects", ""), 401)
+	wantStatus(t, loginWith(t, e, bobKey), 401)
+	if n := e.store.count(nsPasskeys); n != 1 {
+		t.Fatalf("%d passkeys left, want the admin's one", n)
+	}
+}
+
+// An installation from before there were users: its passkeys and logins
+// become the first administrator's, and the passkey still logs in.
+func TestAdoptSingleUser(t *testing.T) {
+	old := newEnv(t)
+	pk := register(t, old)
+	ctx := context.Background()
+	// Take it back to the old shape: one handle, passkeys and logins that
+	// name nobody, no users.
+	users, _ := old.srv.access.Users(ctx)
+	old.store.KVPut(ctx, nsAuth, keyUserID, users[0].Handle)
+	old.store.KVDelete(ctx, "users", users[0].ID)
+	for _, ns := range []string{nsPasskeys, nsSessions} {
+		all, _ := old.store.KVList(ctx, ns)
+		for k, raw := range all {
+			var m map[string]any
+			if err := json.Unmarshal(raw, &m); err != nil {
+				t.Fatal(err)
+			}
+			delete(m, "user")
+			b, _ := json.Marshal(m)
+			old.store.KVPut(ctx, ns, k, b)
+		}
+	}
+
+	e := newEnv(t, func(s *envSetup) {
+		s.deps.Store = old.store
+		s.cfg.PublicURL = old.origin
+	})
+	e.origin = old.origin
+	e.cookie = old.cookie
+	var st struct {
+		User *stateUser `json:"user"`
+	}
+	if err := json.Unmarshal([]byte(wantStatus(t, e.do("GET", "/api/v1/auth/state", ""), 200)), &st); err != nil {
+		t.Fatal(err)
+	}
+	if st.User == nil || st.User.Role != access.RoleAdmin {
+		t.Fatalf("the old login after the upgrade: %+v", st.User)
+	}
+	wantStatus(t, e.do("GET", "/api/v1/deploy/targets", ""), 200)
+	res := loginWith(t, e, pk)
+	wantStatus(t, res, 200)
+}
+
+func TestStreamVisibility(t *testing.T) {
+	e := newEnv(t)
+	admin := e.admin()
+	bob := e.user("Bob", access.RoleMember)
+	e.share(access.Project, "p1", map[string]access.Level{bob.ID: access.Read})
+	e.share(access.Node, "n1", map[string]access.Level{bob.ID: access.Use})
+	ctx := context.Background()
+	cases := []struct {
+		topic   string
+		payload any
+		bob     bool
+	}{
+		{core.TopicSessionState, core.Session{ID: "sx", ProjectID: "p1"}, true},
+		{core.TopicSessionState, core.Session{ID: "sy", ProjectID: "p2"}, false},
+		{core.TopicSessionEvent, core.Event{SessionID: "sx"}, true},
+		{core.TopicSessionEvent, core.Event{SessionID: "sy"}, false},
+		{core.TopicQuestion, core.Question{ProjectID: "p2"}, false},
+		{core.TopicIdea, core.Idea{}, false},
+		{core.TopicJob, core.Job{ProjectID: "p1"}, true},
+		{core.TopicNode, core.Node{ID: "n1"}, true},
+		{core.TopicNode, core.Node{ID: "n2"}, false},
+		{core.TopicAccount, core.Account{ID: "a1"}, false},
+		{core.TopicDeployment, core.Deployment{}, false},
+		{core.TopicTarget, struct{}{}, false},
+		{core.TopicNodeRemoved, "n2", true},
+		{topicPreviewRemoved, "pv1", true},
+		{core.TopicNode, "n2", false},
+	}
+	for _, c := range cases {
+		if got := e.srv.visible(ctx, bob, c.topic, c.payload); got != c.bob {
+			t.Errorf("%s %+v visible to bob = %v, want %v", c.topic, c.payload, got, c.bob)
+		}
+		if !e.srv.visible(ctx, admin, c.topic, c.payload) {
+			t.Errorf("%s %+v not visible to the admin", c.topic, c.payload)
+		}
+	}
+}
+
+// Every route of the API refuses a user who has nothing: no route was
+// registered without a rule that means something.
+func TestNoRouteIsOpenByAccident(t *testing.T) {
+	e := newEnv(t)
+	e.admin()
+	e.loginAs(e.user("Eve", access.RoleGuest))
+	// These answer every user, with their own share of things.
+	open := map[string]bool{
+		"GET /meta": true, "GET /overview": true, "GET /projects": true, "GET /audiences/{id}": true,
+		"GET /pull-requests": true, "GET /sessions": true, "GET /questions": true, "GET /ideas": true,
+		"GET /accounts": true, "GET /agents": true, "GET /nodes": true, "GET /previews": true,
+		"GET /events": true, "GET /push/key": true, "POST /push/subscribe": true, "POST /push/unsubscribe": true,
+		"GET /users": true, "GET /shares": true,
+	}
+	for _, rt := range e.srv.routeList {
+		if open[rt] {
+			continue
+		}
+		method, path, _ := strings.Cut(rt, " ")
+		path = strings.NewReplacer("{id}", "x1", "{kind}", "project", "{name}", "f", "{messageID}", "m", "{asideID}", "a").Replace(path)
+		res := e.do(method, "/api/v1"+path, `{"project_id":"p1","node_id":"n1","port":80,"text":"t","title":"t","account_id":"a1","answer":"a","name":"n","provider":"claude"}`)
+		body := readBody(t, res)
+		if res.StatusCode != http.StatusForbidden && res.StatusCode != http.StatusNotFound {
+			t.Errorf("%s as a guest with nothing shared: %d %s", rt, res.StatusCode, body)
+		}
+	}
+}
+
+// Without the sandbox an agent can read everything galactusd can, so only
+// administrators may tell one what to do.
+func TestNoSandboxNoAgentsForMembers(t *testing.T) {
+	e := newEnv(t, func(s *envSetup) { s.cfg.Sandbox.Disabled = true })
+	e.admin()
+	bob := e.user("Bob", access.RoleMember)
+	e.share(access.Project, "p1", map[string]access.Level{bob.ID: access.Use})
+	e.loginAs(bob)
+	wantStatus(t, e.do("GET", "/api/v1/sessions/s1", ""), 200)
+	wantStatus(t, e.do("POST", "/api/v1/sessions", `{"project_id":"p1"}`), 403)
+	wantStatus(t, e.do("POST", "/api/v1/sessions/s1/messages", `{"text":"cat /etc/shadow"}`), 403)
+	wantStatus(t, e.do("POST", "/api/v1/ideas/i1/start", ""), 403)
+	e.login()
+	wantStatus(t, e.do("POST", "/api/v1/sessions/s1/messages", `{"text":"hi"}`), 200)
+}
