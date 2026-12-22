@@ -17,7 +17,7 @@ func trayIcon(s trayState) []byte { return iconICO(32, s) }
 
 // trayPreflight waits for the icon of an earlier version to notice that its
 // program was replaced (replacedCheck), then takes its place.
-func trayPreflight(string) (func(), error) {
+func trayPreflight(_ string, replaced func() bool) (func(), error) {
 	name, err := windows.UTF16PtrFromString(`Local\GalactusNodeTray`)
 	if err != nil {
 		return nil, err
@@ -29,6 +29,10 @@ func trayPreflight(string) (func(), error) {
 		}
 		if h != 0 {
 			windows.CloseHandle(h)
+		}
+		if replaced() {
+			// Waiting any longer would only keep the old file in use.
+			return nil, errors.New("this version of the tray icon was replaced")
 		}
 		if !errors.Is(err, windows.ERROR_ALREADY_EXISTS) || time.Now().After(end) {
 			return nil, fmt.Errorf("the tray icon is already there: %w", err)
@@ -84,14 +88,7 @@ func retireTray(exe string) error {
 		}
 		return err
 	}
-	for end := time.Now().Add(3 * trayPoll); os.Remove(old) != nil; time.Sleep(200 * time.Millisecond) {
-		if time.Now().After(end) {
-			if p, err := windows.UTF16PtrFromString(old); err == nil {
-				windows.MoveFileEx(p, nil, windows.MOVEFILE_DELAY_UNTIL_REBOOT)
-			}
-			break
-		}
-	}
+	removeOld(exe+".old-*", 4*trayPoll)
 	return nil
 }
 

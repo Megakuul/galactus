@@ -26,6 +26,7 @@ var trayScript string
 const trayLabel = agentLabel + ".tray"
 
 func cmdTray(args []string) error {
+	replaced := replacedCheck()
 	fs := flag.NewFlagSet("tray", flag.ContinueOnError)
 	stateDir := fs.String("state-dir", "", "state directory of the node to show (default: the background service's)")
 	if err := fs.Parse(args); err != nil {
@@ -76,7 +77,6 @@ func cmdTray(args []string) error {
 	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
-	replaced := replacedCheck()
 	t := time.NewTicker(trayPoll)
 	defer t.Stop()
 	for {

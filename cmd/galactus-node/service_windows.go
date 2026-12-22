@@ -471,12 +471,35 @@ func setAside(exe string) error {
 		}
 		return err
 	}
-	if os.Remove(old) != nil {
-		if p, err := windows.UTF16PtrFromString(old); err == nil {
-			windows.MoveFileEx(p, nil, windows.MOVEFILE_DELAY_UNTIL_REBOOT)
+	removeOld(strings.TrimSuffix(exe, ".exe")+".old-*", 3*time.Second)
+	return nil
+}
+
+// removeOld deletes programs that were renamed to make way, those of earlier
+// updates included. A program stays in use for a moment after it ended (virus
+// scanners look at it too), so it tries for a while; what is left then is
+// deleted at the next boot.
+func removeOld(pattern string, patience time.Duration) {
+	for end := time.Now().Add(patience); ; time.Sleep(200 * time.Millisecond) {
+		var left []string
+		olds, _ := filepath.Glob(pattern)
+		for _, f := range olds {
+			if err := os.Remove(f); err != nil && !os.IsNotExist(err) {
+				left = append(left, f)
+			}
+		}
+		if len(left) == 0 {
+			return
+		}
+		if time.Now().After(end) {
+			for _, f := range left {
+				if p, err := windows.UTF16PtrFromString(f); err == nil {
+					windows.MoveFileEx(p, nil, windows.MOVEFILE_DELAY_UNTIL_REBOOT)
+				}
+			}
+			return
 		}
 	}
-	return nil
 }
 
 func platformInstall(e *svcEnv) error {

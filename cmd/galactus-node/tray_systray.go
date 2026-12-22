@@ -12,6 +12,7 @@ import (
 )
 
 func cmdTray(args []string) error {
+	replaced := replacedCheck()
 	fs := flag.NewFlagSet("tray", flag.ContinueOnError)
 	stateDir := fs.String("state-dir", "", "state directory of the node to show (default: the background service's)")
 	auto := fs.Bool("autostart", false, "started at login: end without a word on a machine whose user has no node")
@@ -30,17 +31,16 @@ func cmdTray(args []string) error {
 			return nil
 		}
 	}
-	unlock, err := trayPreflight(*stateDir)
+	unlock, err := trayPreflight(*stateDir, replaced)
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	systray.Run(func() { trayMenu(*stateDir) }, nil)
+	systray.Run(func() { trayMenu(*stateDir, replaced) }, nil)
 	return nil
 }
 
-func trayMenu(stateDir string) {
-	replaced := replacedCheck()
+func trayMenu(stateDir string, replaced func() bool) {
 	var lines []*systray.MenuItem
 	for range 3 {
 		m := systray.AddMenuItem("", "")

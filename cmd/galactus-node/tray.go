@@ -83,7 +83,8 @@ func readTray(stateDir string, alive func(pid int) bool) trayView {
 }
 
 // replacedCheck reports when this program's file is gone or another one: the
-// helper was removed or updated, and this copy should make way.
+// helper was removed or updated, and this copy should make way. Call it first
+// thing: what is replaced before that goes unnoticed.
 func replacedCheck() func() bool {
 	exe, err := os.Executable()
 	if err != nil {
@@ -91,7 +92,7 @@ func replacedCheck() func() bool {
 	}
 	was, err := os.Stat(exe)
 	if err != nil {
-		return func() bool { return false }
+		return func() bool { return os.IsNotExist(err) }
 	}
 	return func() bool {
 		now, err := os.Stat(exe)

@@ -11,7 +11,7 @@ import (
 
 func trayIcon(s trayState) []byte { return iconPNG(64, s, false) }
 
-func trayPreflight(stateDir string) (func(), error) {
+func trayPreflight(stateDir string, _ func() bool) (func(), error) {
 	if os.Getenv("DBUS_SESSION_BUS_ADDRESS") == "" {
 		if _, err := os.Stat(filepath.Join(os.Getenv("XDG_RUNTIME_DIR"), "bus")); err != nil {
 			return nil, errors.New("there is no desktop session here to show an icon in (no session bus)")
