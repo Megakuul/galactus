@@ -87,6 +87,9 @@ type Project struct {
 	// DeliveryPush (default: a fast-forward of the default branch) or
 	// DeliveryPullRequest (a pull request per session). Empty: push.
 	Delivery string `json:"delivery"`
+	// AutoPush: what a session commits goes to its branch on GitHub after
+	// each turn. AutoPushOn (also when empty) or AutoPushOff.
+	AutoPush string `json:"auto_push"`
 }
 
 // How finished work reaches a project's repository (Project.Delivery).
@@ -128,6 +131,22 @@ type Delivered struct {
 	DeliveredAt time.Time `json:"delivered_at"`
 }
 
+// Values of Project.AutoPush.
+const (
+	AutoPushOn  = "on"
+	AutoPushOff = "off"
+)
+
+// PushResult is what an automatic push did. All zero: there was nothing to
+// push, or the project has it off.
+type PushResult struct {
+	Branch  string `json:"branch"`
+	Commits int    `json:"commits"`
+	// HeldBy is the open pull request that kept the commits from being
+	// pushed, 0 if they were.
+	HeldBy int `json:"held_by,omitempty"`
+}
+
 // Memory is the content of a project's memory files (docs/IDEA.md, ...).
 type Memory struct {
 	Idea         string `json:"idea"`
@@ -144,6 +163,7 @@ type CreateProject struct {
 	AITraces     string    `json:"ai_traces"` // empty: hidden
 	Audience     string    `json:"audience"`  // empty: balanced
 	Delivery     string    `json:"delivery"`  // empty: push
+	AutoPush     string    `json:"auto_push"` // empty: on
 }
 
 type PullRequest struct {
@@ -966,4 +986,5 @@ type UpdateProject struct {
 	AITraces     *string    `json:"ai_traces,omitempty"`
 	Audience     *string    `json:"audience,omitempty"`
 	Delivery     *string    `json:"delivery,omitempty"`
+	AutoPush     *string    `json:"auto_push,omitempty"`
 }

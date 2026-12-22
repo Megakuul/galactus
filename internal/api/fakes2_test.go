@@ -408,6 +408,9 @@ func fakeAdapters(rec *recorder, d *Deps) {
 				return p, fmt.Errorf("%w: ai_traces must be \"hidden\" or \"visible\"", core.ErrInvalid)
 			}
 		}
+		if in.AutoPush != nil {
+			p.AutoPush = *in.AutoPush
+		}
 		if in.Audience != nil {
 			p.Audience = *in.Audience
 		}

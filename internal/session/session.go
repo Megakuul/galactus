@@ -117,6 +117,11 @@ type (
 	mountProvider interface {
 		CheckoutMounts(ctx context.Context, projectID, sessionID string) (readOnly []string, err error)
 	}
+	// autoPusher (Projects): send what a session committed to GitHub after
+	// a turn, where the project wants it.
+	autoPusher interface {
+		AutoPush(ctx context.Context, projectID, checkoutID string) (core.PushResult, error)
+	}
 	// activeCalls (AgentSocket): whether the session's agent is waiting on
 	// galactus right now (a job, a blocking question). Such a turn is silent
 	// for a reason and is not reported as stalled.

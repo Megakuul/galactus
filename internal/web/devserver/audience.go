@@ -214,6 +214,12 @@ func (s *server) updateProject(p *core.Project, in core.UpdateProject) error {
 		}
 		next.AITraces = v
 	}
+	if in.AutoPush != nil {
+		if *in.AutoPush != core.AutoPushOn && *in.AutoPush != core.AutoPushOff && *in.AutoPush != "" {
+			return invalid("auto_push must be on or off")
+		}
+		next.AutoPush = *in.AutoPush
+	}
 	if in.Audience != nil {
 		v, err := normAudience(*in.Audience)
 		if err != nil {

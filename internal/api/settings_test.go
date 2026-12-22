@@ -18,7 +18,10 @@ func TestProjectSettings(t *testing.T) {
 		}
 	}
 
-	body := wantStatus(t, e.do("PATCH", "/api/v1/projects/p1", `{"ai_traces":"visible","audience":"agents"}`), 200)
+	body := wantStatus(t, e.do("PATCH", "/api/v1/projects/p1", `{"ai_traces":"visible","audience":"agents","auto_push":"off"}`), 200)
+	if !strings.Contains(body, `"auto_push":"off"`) {
+		t.Errorf("auto_push: %s", body)
+	}
 	if !strings.Contains(body, `"ai_traces":"visible"`) || !strings.Contains(body, `"audience":"agents"`) || !e.rec.has("Projects.Update p1 name=false") {
 		t.Errorf("patch: %s\n%s", body, e.rec.all())
 	}

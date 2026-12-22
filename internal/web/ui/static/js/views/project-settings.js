@@ -12,9 +12,9 @@ import { h, icon, mount as render } from '../core/dom.js';
 import * as api from '../core/api.js';
 import * as data from '../core/data.js';
 import { agentLabel } from '../lib/format.js';
-import { settingsOf, changedFields, rebase, audienceOf, tracesOf, deliveryOf } from '../lib/project.js';
+import { settingsOf, changedFields, rebase, audienceOf, autoPushes, tracesOf, deliveryOf } from '../lib/project.js';
 import { markdown } from '../ui/content.js';
-import { tag, choiceCards, segmented, note, skeleton, errorBox, button, busy, toast, section, field } from '../ui/kit.js';
+import { tag, choiceCards, segmented, note, skeleton, errorBox, button, busy, toast, section, field, setting, toggle } from '../ui/kit.js';
 import { accountPicker } from './session/handoff.js';
 
 const TRACES = {
@@ -210,6 +210,11 @@ export function settingsPanel(panel, id, s) {
   const traces = tracesField({ value: draft.ai_traces, existing: true, onchange: (v) => { draft.ai_traces = v; paintBar(); } });
   const delivery = deliveryField({ value: draft.delivery, existing: true, branch: data.projects.get(id)?.default_branch, onchange: (v) => { draft.delivery = v; paintBar(); } });
 
+  // A server without the setting sends no value for it.
+  const known = data.projects.get(id);
+  const push = known && known.auto_push && known.github_repo
+    ? toggle(autoPushes(draft.auto_push), (on) => { draft.auto_push = on ? 'on' : 'off'; paintBar(); }, 'Push commits automatically') : null;
+
   const err = h('div');
   const status = h('span', { class: 'small muted grow' });
   const discard = button('Discard', { kind: 'ghost', onclick: () => { draft = { ...base }; err.replaceChildren(); paintAll(); } });
@@ -227,6 +232,7 @@ export function settingsPanel(panel, id, s) {
     audience?.set(draft.audience);
     traces?.set(draft.ai_traces);
     delivery?.set(draft.delivery);
+    if (push) push.input.checked = autoPushes(draft.auto_push);
     paintBar();
   }
 
@@ -256,6 +262,8 @@ export function settingsPanel(panel, id, s) {
       h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Account'), accountHost))),
     audience ? group('Who is this project for', 'The profile changes how agents write and maintain the code: testing depth, comments, structure, documentation and what done means.', audience) : null,
     delivery ? group('How finished work reaches the repository', 'What happens when a session ships its commits.', delivery) : null,
+    push ? group('GitHub', null, h('div', { class: 'card' }, setting('Push commits automatically',
+      'After each turn, what the agent committed goes to the session\'s own branch, never to the default branch. While the session\'s pull request is open, only the agent\'s own update of it moves the branch.', push))) : null,
     traces ? group('AI traces', 'Whether the repository and GitHub may show that agents did the work.', traces) : null,
     // The error sits in the bar, which stays in view however long the form is.
     h('div', { class: 'project-save' }, err, h('div', { class: 'project-save-row' }, status, discard, save)));

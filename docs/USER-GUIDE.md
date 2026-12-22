@@ -657,6 +657,12 @@ applies. `galactus pr` is the older name of `galactus ship` and still
 works; Discord's `/pr` does the same. A session's own `git push` fails in
 both modes.
 
+With **Push commits automatically** (on unless you turn it off in the
+project's settings) Galactus also pushes the session's own branch to GitHub
+after each turn that left new commits, so that work is visible and safe there
+before it is shipped. While a pull request of the branch is open it does not:
+then only `galactus ship` moves what you are reviewing.
+
 ## 12. Deployments
 
 A deployment target is a NixOS server that runs a project. The full

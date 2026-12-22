@@ -173,10 +173,8 @@ func (p ghPull) core() core.PullRequest {
 
 // upsertPR updates the open pull request of branch or creates one.
 func (c *githubClient) upsertPR(ctx context.Context, repo, branch, base, title, body string) (core.PullRequest, error) {
-	owner, _, _ := strings.Cut(repo, "/")
-	q := url.Values{"state": {"open"}, "head": {owner + ":" + branch}}
-	var open []ghPull
-	if err := c.do(ctx, http.MethodGet, "/repos/"+repo+"/pulls?"+q.Encode(), nil, &open); err != nil {
+	open, err := c.openPulls(ctx, repo, branch)
+	if err != nil {
 		return core.PullRequest{}, err
 	}
 	var pr ghPull

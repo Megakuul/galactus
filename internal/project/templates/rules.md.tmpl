@@ -22,7 +22,9 @@ every command.
   only work that builds and passes its tests, in small complete steps.
 {{- else}} `galactus ship`
   pushes the branch and opens or updates its pull request against
-  `{{.DefaultBranch}}`, which only the user merges. `galactus sync` brings
+  `{{.DefaultBranch}}`, which only the user merges.{{if .AutoPush}} Galactus pushes your commits
+  to the branch after each turn, but not while its pull request is open:
+  then only `galactus ship` moves it.{{end}} `galactus sync` brings
   the latest `{{.DefaultBranch}}` in as `origin/{{.DefaultBranch}}`; merge or
   rebase it yourself.
 {{- end}}

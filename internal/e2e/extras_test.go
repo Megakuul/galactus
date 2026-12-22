@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -214,7 +215,9 @@ func TestSessionLife(t *testing.T) {
 	var all []core.Event
 	c.await("the three queued messages to be answered", turnTimeout, func() (bool, string) {
 		all = c.events(se.ID, after)
-		return countKind(all, core.EventAssistant) == 3 && c.session(se.ID).State == core.SessionIdle, describeEvents(all)
+		// The record says idle a moment before the event about it is stored.
+		told := len(all) > 0 && slices.ContainsFunc(all, func(e core.Event) bool { d, ok := eventState(e); return ok && d.State == core.SessionIdle })
+		return countKind(all, core.EventAssistant) == 3 && told && c.session(se.ID).State == core.SessionIdle, describeEvents(all)
 	})
 	var texts []string
 	idles := 0
@@ -250,6 +253,9 @@ func TestSessionLife(t *testing.T) {
 	// Work that is not on GitHub is not thrown away by closing.
 	out := c.agentSh(se.ID, `echo precious > precious.txt; echo "# Status" > docs/STATUS.md; git add -A; git commit -q -m precious; pwd | sed 's/^/dir=/'`)
 	dir := field(out, "dir")
+	c.await("the commit to be pushed after the turn", turnTimeout, func() (bool, string) {
+		return s.gh.rev(p.GitHubRepo, c.session(se.ID).Branch) != "", describeEvents(c.events(se.ID, after))
+	})
 	c.want(200, "POST", "/sessions/"+se.ID+"/close", nil)
 	if st := c.session(se.ID).State; st != core.SessionClosed {
 		t.Fatalf("state after close: %s", st)

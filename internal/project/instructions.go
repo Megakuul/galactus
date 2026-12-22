@@ -245,6 +245,8 @@ type rulesData struct {
 	OtherFiles []string
 	// Hidden: the project hides AI traces (traces.go).
 	Hidden bool
+	// AutoPush: commits go to GitHub after each turn (autopush.go).
+	AutoPush bool
 	// CoAuthor is the commit trailer for this agent when traces are visible.
 	CoAuthor string
 	// Push: finished work goes straight onto the default branch
@@ -256,6 +258,7 @@ type rulesData struct {
 // profile) and layer 2 (the user's defaults).
 func (s *Service) compose(ctx context.Context, p core.Project, agent core.AgentKind, d rulesData) (string, error) {
 	d.Hidden = tracesHidden(p)
+	d.AutoPush = p.GitHubRepo != "" && effectiveAutoPush(p.AutoPush) == core.AutoPushOn
 	d.CoAuthor = CoAuthorTrailer(agent)
 	d.Push = effectiveDelivery(p.Delivery) == core.DeliveryPush
 	var rules bytes.Buffer

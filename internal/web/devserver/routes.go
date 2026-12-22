@@ -253,7 +253,7 @@ func (s *server) routes(mux *http.ServeMux) {
 			return nil, err
 		}
 		p := &core.Project{ID: id, Slug: id, Name: in.Name, GitHubRepo: in.GitHubRepo, DefaultBranch: "main",
-			DefaultAgent: in.DefaultAgent, AITraces: traces, Audience: audience, Delivery: delivery, CreatedAt: time.Now().UTC()}
+			DefaultAgent: in.DefaultAgent, AITraces: traces, Audience: audience, Delivery: delivery, AutoPush: core.AutoPushOn, CreatedAt: time.Now().UTC()}
 		if p.DefaultAgent == "" {
 			p.DefaultAgent = core.AgentClaude
 		}

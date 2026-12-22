@@ -119,7 +119,12 @@ type run struct {
 	tasks    []agent.Task
 	selfTurn bool
 	settle   *time.Timer
-	closed   bool
+	// pushing: an automatic push is under way; pushSaid is the obstacle the
+	// last one met and told about (autopush.go).
+	pushing   bool
+	pushAgain bool // a turn ended meanwhile
+	pushSaid  string
+	closed    bool
 	// deniedHosts are the hosts the egress allowlist refused, each reported
 	// once.
 	deniedHosts map[string]bool
@@ -592,6 +597,7 @@ func (r *run) runTurn(t *turn, msg message) {
 	}
 	r.mu.Unlock()
 	r.m.proved(r.id, r.account.ID, finished)
+	r.autoPush()
 
 	switch {
 	case stopping:
@@ -1122,6 +1128,9 @@ func (r *run) selfTurnEnded(h *headless, end agent.TurnEnd) {
 			}
 		}()
 		return
+	}
+	if !own {
+		r.autoPush()
 	}
 	r.background()
 }

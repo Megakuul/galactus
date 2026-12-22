@@ -5,10 +5,10 @@ import { settingsOf, changedFields, rebase, audienceOf, tracesOf, deliveryOf } f
 const project = { id: 'orbit', slug: 'orbit', name: 'Orbit', default_agent: 'claude', account_id: 'acc-1', ai_traces: 'hidden', audience: 'production', delivery: 'pull_request', archived: false };
 
 test('settingsOf keeps the editable fields only', () => {
-  assert.deepEqual(settingsOf(project), { name: 'Orbit', default_agent: 'claude', account_id: 'acc-1', ai_traces: 'hidden', audience: 'production', delivery: 'pull_request' });
+  assert.deepEqual(settingsOf(project), { name: 'Orbit', default_agent: 'claude', account_id: 'acc-1', ai_traces: 'hidden', audience: 'production', delivery: 'pull_request', auto_push: '' });
   // An older server does not send the newer fields.
-  assert.deepEqual(settingsOf({ name: 'Old', default_agent: 'codex' }), { name: 'Old', default_agent: 'codex', account_id: '', ai_traces: '', audience: '', delivery: '' });
-  assert.deepEqual(settingsOf(null), { name: '', default_agent: '', account_id: '', ai_traces: '', audience: '', delivery: '' });
+  assert.deepEqual(settingsOf({ name: 'Old', default_agent: 'codex' }), { name: 'Old', default_agent: 'codex', account_id: '', ai_traces: '', audience: '', delivery: '', auto_push: '' });
+  assert.deepEqual(settingsOf(null), { name: '', default_agent: '', account_id: '', ai_traces: '', audience: '', delivery: '', auto_push: '' });
 });
 
 test('changedFields is the body of a PATCH', () => {
@@ -25,7 +25,7 @@ test('rebase: untouched fields follow the server, edited ones stay', () => {
   const base = settingsOf(project);
   const draft = { ...base, name: 'My edit', audience: 'library' };
   const next = { ...base, name: 'Renamed elsewhere', ai_traces: 'visible', audience: 'agents' };
-  assert.deepEqual(rebase(draft, base, next), { name: 'My edit', default_agent: 'claude', account_id: 'acc-1', ai_traces: 'visible', audience: 'library', delivery: 'pull_request' });
+  assert.deepEqual(rebase(draft, base, next), { name: 'My edit', default_agent: 'claude', account_id: 'acc-1', ai_traces: 'visible', audience: 'library', delivery: 'pull_request', auto_push: '' });
   // After a save the draft equals the new base: nothing is left to send.
   const saved = rebase(draft, base, { ...base, name: 'My edit', audience: 'library' });
   assert.deepEqual(changedFields({ ...base, name: 'My edit', audience: 'library' }, saved), {});

@@ -18,6 +18,7 @@ import (
 // before the settings existed have empty values.
 func withDefaults(p core.Project) core.Project {
 	p.AITraces = effectiveTraces(p.AITraces)
+	p.AutoPush = effectiveAutoPush(p.AutoPush)
 	if p.Audience == "" {
 		p.Audience = DefaultAudience
 	}
@@ -80,6 +81,11 @@ func (s *Service) Update(ctx context.Context, id string, in core.UpdateProject) 
 	}
 	if in.Delivery != nil {
 		if p.Delivery, err = checkDeliveryValue(*in.Delivery); err != nil {
+			return core.Project{}, err
+		}
+	}
+	if in.AutoPush != nil {
+		if p.AutoPush, err = checkAutoPushValue(*in.AutoPush); err != nil {
 			return core.Project{}, err
 		}
 	}

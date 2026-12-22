@@ -23,10 +23,11 @@ security review) are in the backlog of `docs/STATUS.md`.
    first; a switch per session; per Claude account a switch that starts each next
    window right after the last one, and a forecast of when a window is used up.
    Tested with stand-ins; not yet seen with a real limit or a real window.
-2. [~] and all changes should be recorded in conventional git commits if that makes sense. For a project by default auto push but allow me to toggle it on projects
-   **Audit:** The rules given to every agent ask for Conventional Commits
-   (`internal/project/templates/rules.md.tmpl`). Missing: automatic push, on by
-   default, and its switch per project.
+2. [x] and all changes should be recorded in conventional git commits if that makes sense. For a project by default auto push but allow me to toggle it on projects
+   **Done** (D58, `internal/project/autopush.go`): the rules ask every agent for
+   Conventional Commits; what a session commits is pushed to its branch after each
+   turn, with a switch in the project's settings. Tested against a stand-in for
+   GitHub.
 3. [ ] oh and can you make the primary buttons like New on the ui of galactus a bit more subtle?
    **Audit:** `.btn-primary` is still a solid accent fill (`css/kit.css`).
 4. [ ] oh and use astra to generate new icon and also a new background galactus effect it is not epic and detailled and mystical enough (should still be very cthul hidden style though)

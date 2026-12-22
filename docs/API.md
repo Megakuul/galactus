@@ -587,15 +587,17 @@ unless changed here.
 
 - `ai_traces`: `"hidden"` (default) or `"visible"`.
 - `audience`: the ID of an audience profile; `"balanced"` is the default.
+- `auto_push` (added later): `"on"` (default) or `"off"`: whether what a
+  session commits goes to its branch on GitHub after each turn.
 
-`CreateProject` accepts the same two fields; leaving one out or sending `""`
+`CreateProject` accepts the same fields; leaving one out or sending `""`
 means the default. `AudienceProfile` is `{"id", "name", "description"}`;
 `description` is one or two plain sentences for a picker.
 
 `UpdateProject` is any subset of `{"name", "default_agent", "account_id",
-"ai_traces", "audience"}`. A field that is absent is left alone.
+"ai_traces", "audience", "auto_push"}`. A field that is absent is left alone.
 `"account_id": ""` removes the pin, `"audience": ""` means `"balanced"`,
-`"ai_traces": ""` means `"hidden"`. The slug, the repository and the default
+`"ai_traces": ""` means `"hidden"`, `"auto_push": ""` means `"on"`. The slug, the repository and the default
 branch cannot be changed.
 
 ## Routes

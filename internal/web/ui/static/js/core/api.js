@@ -226,7 +226,7 @@ export const projects = {
   // The image as a Blob, to show from a blob: URL; an <img src> is refused.
   // `version` is the project's `icon`: it only keeps the HTTP cache apart.
   icon: (id, version, o) => blob(`/projects/${e(id)}/icon` + qs({ v: version }), o),
-  /** Any subset of {name, default_agent, account_id, ai_traces, audience}; resolves to the project. */
+  /** Any subset of {name, default_agent, account_id, ai_traces, audience, auto_push}; resolves to the project. */
   update: (id, fields) => patch(`/projects/${e(id)}`, fields),
   /** The profile the project's sessions work with: {profile, instructions}. */
   audience: (id, o) => get(`/projects/${e(id)}/audience`, o),

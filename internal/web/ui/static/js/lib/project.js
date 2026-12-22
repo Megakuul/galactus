@@ -3,13 +3,16 @@
 // meets a half-edited form. Pure, so it can be tested without a browser.
 
 /** The fields PATCH /projects/{id} takes (docs/API.md, Revisions 4 and 7). */
-export const SETTING_KEYS = ['name', 'default_agent', 'account_id', 'ai_traces', 'audience', 'delivery'];
+export const SETTING_KEYS = ['name', 'default_agent', 'account_id', 'ai_traces', 'audience', 'delivery', 'auto_push'];
 
 // What the API means by an empty value. Only these two IDs are known to the
 // UI; names, descriptions and the list of profiles always come from /meta.
 export const DEFAULT_AUDIENCE = 'balanced';
 export const DEFAULT_TRACES = 'hidden';
 export const DEFAULT_DELIVERY = 'push';
+
+/** Whether a project pushes by itself: `auto_push` with the empty value read as on. */
+export const autoPushes = (value) => value !== 'off';
 
 /** The editable fields of a project, with missing ones as ''. */
 export function settingsOf(project) {
