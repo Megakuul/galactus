@@ -390,6 +390,8 @@ func (f *fakeInbox) GetIdea(_ context.Context, id string) (core.Idea, error) {
 	return core.Idea{}, core.ErrNotFound
 }
 
+func (f *fakeInbox) PrioritizeIdea(context.Context, string, core.Priority) error { return nil }
+
 // MoveIdea does not publish here, so a test can tell that the bot does not
 // publish TopicIdea itself.
 func (f *fakeInbox) MoveIdea(_ context.Context, id, pid string) error {

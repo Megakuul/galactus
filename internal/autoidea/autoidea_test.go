@@ -377,3 +377,17 @@ func TestContinuingSessionKeepsItsPlace(t *testing.T) {
 		t.Fatalf("starts %+v", w.starts)
 	}
 }
+
+func TestStartsByPriority(t *testing.T) {
+	w, s, _ := setup(t)
+	low, normal, high := old("i1", "p1"), old("i2", "p1"), old("i3", "p1")
+	low.Priority, high.Priority = core.PriorityLow, core.PriorityHigh
+	w.ideas = []core.Idea{high, normal, low} // as the store lists them
+	for n, want := range []string{"build i3", "build i2", "build i1"} {
+		step(t, s)
+		if len(w.starts) != n+1 || w.starts[n].Title != want {
+			t.Fatalf("start %d, want %q: %+v", n+1, want, w.starts)
+		}
+		w.sessions[n].State = core.SessionIdle
+	}
+}

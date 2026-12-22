@@ -11,6 +11,7 @@ import { markdown, fileDiff } from '../ui/content.js';
 import { projectMark } from '../ui/project-icon.js';
 import { avatar, timeEl, tabs, segmented, skeleton, empty, button, busy, confirm, toast, toastError, pageHead, pill, statePill, tag, errorBox, menu, iconButton, select, sheet, field, note, spinner } from '../ui/kit.js';
 import { openChat } from '../ui/chat.js';
+import { priorityFlag } from '../ui/priority.js';
 import { ideaBox } from './home.js';
 import { autoIdeasBar, autoLine, autoSig, holdButton } from './ideas-auto.js';
 import { settingsPanel, projectBadges, badgeSig, hasProjectSettings, pushes } from './project-settings.js';
@@ -128,6 +129,7 @@ function ideasPanel(panel, project, s, ctx) {
       });
       actions.append(...[here && holdButton(idea)].filter(Boolean), moveBtn, button('Start session', { size: 'sm', icon: 'play', onclick: () => ctx.newSession({ prompt: idea.text, ideaID: idea.id, projectID: project.id }) }));
     }
+    if (!idea.session_id) el.append(priorityFlag(idea.priority, async (p) => data.ideas.upsert(await api.ideas.prioritize(idea.id, p))));
     el.append(h('div', { class: 'grow' }, h('div', { class: 'idea-row-text' }, idea.text),
       h('div', { class: 'xs faint hstack gap-1' }, idea.source === 'discord' ? [icon('discord', { size: 13 }), 'Discord · '] : null, timeEl(idea.created_at), idea.session_id ? [' · ', pill(idea.auto ? 'Started automatically' : 'Started', 'ok', { dot: false })] : null, here ? autoLine(idea) : null)), actions);
     return el;
@@ -138,9 +140,9 @@ function ideasPanel(panel, project, s, ctx) {
     const loose = all.filter((i) => !i.project_id && !i.session_id);
     render(mineEmpty, own.length ? null : h('p', { class: 'muted small' }, 'Nothing here yet. Ideas also arrive from Discord.'));
     mine.hidden = !own.length;
-    reconcile(mine, own, (i) => `${i.id}:${i.session_id}:${i.project_id}:${autoSig(i)}`, rowFor(true));
+    reconcile(mine, own, (i) => `${i.id}:${i.session_id}:${i.project_id}:${i.priority}:${autoSig(i)}`, rowFor(true));
     otherWrap.hidden = !loose.length;
-    reconcile(other, loose, (i) => i.id, rowFor(false));
+    reconcile(other, loose, (i) => `${i.id}:${i.priority}`, rowFor(false));
   };
   s.on(data.ideas, paint);
   s.on(data.autoIdeas, paint);

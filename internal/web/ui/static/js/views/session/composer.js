@@ -8,8 +8,10 @@ import * as api from '../../core/api.js';
 import * as prefs from '../../core/prefs.js';
 import { fmtBytes, plural, debounce } from '../../lib/format.js';
 import { fuzzy } from '../../lib/fuzzy.js';
+import { byPriority } from '../../lib/priority.js';
 import { markdown } from '../../ui/content.js';
 import { busy, toast, toastError, menu, iconButton, countdown, button } from '../../ui/kit.js';
+import { priorityFlag } from '../../ui/priority.js';
 import * as sound from '../../ui/sound.js';
 
 // The server takes a plain file name: no directories or control characters.
@@ -196,7 +198,7 @@ export function createComposer(model, opts) {
   // message, removed when it is delivered or cancelled).
   function paintQueue() {
     const sess = model.session.value;
-    const list = [...model.tl.queue.values()];
+    const list = [...model.tl.queue.values()].sort(byPriority);
     const count = Math.max(list.length, sess ? sess.queued_messages || 0 : 0);
     queueEl.hidden = count === 0 || !sess || sess.state === 'closed';
     if (queueEl.hidden) return;
@@ -207,7 +209,7 @@ export function createComposer(model, opts) {
       now.addEventListener('click', () => busy(now, async () => { await model.sendQueuedNow(q); toast('Delivering now.'); }));
       const x = h('button', { class: 'chip-x', type: 'button', aria: { label: 'Remove from queue' } }, icon('x'));
       x.addEventListener('click', () => busy(x, () => model.unqueue(q.id)));
-      return h('span', { class: 'chip queue-chip', title: q.text }, icon('queue'), h('span', { class: 'truncate' }, q.text.split('\n')[0]), paused ? null : now, x);
+      return h('span', { class: 'chip queue-chip', title: q.text }, priorityFlag(q.priority, (p) => api.sessions.prioritize(id, q.id, p)), h('span', { class: 'truncate' }, q.text.split('\n')[0]), paused ? null : now, x);
     });
     // Messages queued before the loaded part of the history are only counted.
     if (count > list.length) chips.push(h('span', { class: 'chip queue-chip' }, icon('queue'), plural(count - list.length, 'earlier message')));

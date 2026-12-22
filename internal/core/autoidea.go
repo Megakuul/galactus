@@ -60,7 +60,8 @@ type AutoIdeaStatus struct {
 	Settings AutoIdeaSettings `json:"settings"`
 	// Working is how many automatically started sessions work right now.
 	Working int `json:"working"`
-	// Ideas are the ideas without a session, oldest first; empty while the
+	// Ideas are the ideas without a session, in the order they start: by
+	// priority, then oldest first; empty while the
 	// automatic start is off.
 	Ideas []AutoIdea `json:"ideas"`
 }

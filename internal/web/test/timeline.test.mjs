@@ -179,8 +179,10 @@ test('queue is derived from state notes', () => {
   ]);
   assert.deepEqual([...tl.queue.keys()], ['q1', 'q2']);
   assert.equal(tl.items.length, 1, 'queue notes are not conversation items');
-  tl.add(ev(4, 'state', { state: 'running', detail: 'queued message cancelled', cancelled: 'q2' }));
-  tl.add(ev(5, 'user', { text: 'also this', id: 'q1' }));
+  tl.add(ev(4, 'state', { state: 'running', detail: 'priority of a queued message changed', prioritized: { id: 'q1', priority: 'low' } }));
+  assert.deepEqual([...tl.queue.values()].map((q) => [q.id, q.priority]), [['q2', ''], ['q1', 'low']]);
+  tl.add(ev(5, 'state', { state: 'running', detail: 'queued message cancelled', cancelled: 'q2' }));
+  tl.add(ev(6, 'user', { text: 'also this', id: 'q1' }));
   assert.equal(tl.queue.size, 0);
   assert.equal(tl.turns.length, 2);
 });

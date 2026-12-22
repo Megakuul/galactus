@@ -162,6 +162,26 @@ func (s *server) sessionRoutes(api apiFunc, raw rawFunc) {
 		// Delivered or cancelled already.
 		return nil, notFound("queued message")
 	})
+	api("PUT /sessions/{id}/queue/{qid}", func(r *http.Request) (any, error) {
+		p, err := priority(r)
+		if err != nil {
+			return nil, err
+		}
+		ss, err := s.session(r)
+		if err != nil {
+			return nil, err
+		}
+		q := s.queue[ss.ID]
+		for i, m := range q {
+			if m.ID == r.PathValue("qid") {
+				m.Priority = p
+				s.queue[ss.ID] = place(append(q[:i:i], q[i+1:]...), m)
+				s.note(ss.ID, "priority of a queued message changed", obj{"prioritized": obj{"id": m.ID, "priority": p}})
+				return empty{}, nil
+			}
+		}
+		return nil, notFound("queued message")
+	})
 	api("POST /sessions/{id}/interrupt", func(r *http.Request) (any, error) {
 		ss, err := s.session(r)
 		if err != nil {

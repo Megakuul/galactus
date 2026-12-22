@@ -135,6 +135,10 @@ func (f *fakeInbox) MoveIdea(_ context.Context, id, projectID string) error {
 	return f.rec.call("Inbox.MoveIdea %s %s", id, projectID)
 }
 
+func (f *fakeInbox) PrioritizeIdea(_ context.Context, id string, p core.Priority) error {
+	return f.rec.call("Inbox.PrioritizeIdea %s %s", id, p)
+}
+
 func (f *fakeNodes) GetJob(_ context.Context, id string) (core.Job, error) {
 	return core.Job{ID: id, NodeID: "n1", SessionID: "s1", ProjectID: "p1", State: core.JobRunning}, f.rec.call("Nodes.GetJob %s", id)
 }

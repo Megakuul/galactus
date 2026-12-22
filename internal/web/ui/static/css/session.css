@@ -303,6 +303,13 @@
 .composer-queue { display: flex; flex-direction: column; gap: 6px; padding: 0 4px; }
 .queue-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .queue-chip { max-width: 100%; border-style: dashed; }
+.prio-flag { display: inline-grid; place-items: center; width: 24px; height: 24px; margin: 0 -2px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--text-3); flex: none; }
+.prio-flag:hover { background: var(--surface-3); color: var(--text); }
+.prio-flag .icon { width: 14px; height: 14px; }
+.prio-flag.is-high { color: var(--warn); }
+.prio-flag.is-high .icon { fill: currentColor; }
+.prio-flag.is-low { opacity: .55; }
+@media (pointer: coarse) { .prio-flag { width: 36px; height: 36px; } }
 .chip-act { border: 0; background: none; color: var(--accent); font-size: var(--fs-xs); font-weight: 650; padding: 4px 6px; flex: none; }
 .composer-banner { display: flex; align-items: center; gap: var(--s-2); padding: 8px 12px; border-radius: var(--r-md); font-size: var(--fs-sm); background: var(--surface-2); }
 .composer-banner[data-tone='warning'] { background: var(--warn-soft); } .composer-banner[data-tone='warning'] > .icon { color: var(--warn); }

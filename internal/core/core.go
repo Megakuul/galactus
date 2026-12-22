@@ -702,6 +702,8 @@ type Idea struct {
 	Hold bool `json:"hold"`
 	// Auto is set when the session was started by AutoIdeas.
 	Auto bool `json:"auto"`
+	// Priority orders the ideas that wait.
+	Priority Priority `json:"priority"`
 }
 
 type Inbox interface {
@@ -715,7 +717,8 @@ type Inbox interface {
 	Get(ctx context.Context, questionID string) (Question, error)
 
 	AddIdea(ctx context.Context, idea Idea) (Idea, error)
-	// Ideas: projectID "" = all projects and unsorted ideas.
+	// Ideas: highest priority first, then newest; projectID "" = all
+	// projects and unsorted ideas.
 	Ideas(ctx context.Context, projectID string, unassignedOnly bool) ([]Idea, error)
 	GetIdea(ctx context.Context, ideaID string) (Idea, error)
 	// MoveIdea sets the project of an idea and publishes TopicIdea.
@@ -728,6 +731,8 @@ type Inbox interface {
 	// ErrConflict when the idea is claimed or already has a session. The
 	// caller calls release once the idea is assigned or the start failed.
 	ClaimIdea(ctx context.Context, ideaID string) (idea Idea, release func(), err error)
+	// PrioritizeIdea sets the priority of an idea and publishes TopicIdea.
+	PrioritizeIdea(ctx context.Context, ideaID string, p Priority) error
 }
 
 // --------------------------------------------------------------------- bus
@@ -815,7 +820,7 @@ type Store interface {
 
 	PutIdea(ctx context.Context, i Idea) error
 	GetIdea(ctx context.Context, id string) (Idea, error)
-	// ListIdeas: newest first; projectID "" = all.
+	// ListIdeas: highest priority first, then newest; projectID "" = all.
 	ListIdeas(ctx context.Context, projectID string, unassignedOnly bool) ([]Idea, error)
 
 	// KV is a small namespaced key-value space for package-private state

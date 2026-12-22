@@ -111,7 +111,7 @@ export class Timeline {
     this.stream = { text: '', thinking: '', tool: null }; // tool: {id, name, size} of the call being written
     this.files = new Map(); // path -> {path, added: bool, calls: [tool item]}
     this.pausing = false;  // the agent is writing down its status for a pause
-    this.queue = new Map(); // message id -> {id, text, time}: sent, waiting for the turn to end
+    this.queue = new Map(); // message id -> {id, text, time, priority}: sent, waiting for the turn to end
     this.rev = 0;          // bumped on every change
     this.changed = new Set(); // keys of items changed since takeChanged()
   }
@@ -285,7 +285,12 @@ export class Timeline {
         if (d.pausing) this.pausing = true;
         else if (d.state !== 'running') this.pausing = false;
         if (d.queued && d.queued.id) {
-          this.queue.set(str(d.queued.id), { id: str(d.queued.id), text: str(d.queued.text), time: d.queued.time || ev.time });
+          this.queue.set(str(d.queued.id), { id: str(d.queued.id), text: str(d.queued.text), time: d.queued.time || ev.time, priority: str(d.queued.priority) });
+        } else if (d.prioritized) {
+          // It goes behind what already waits with the same priority, so it
+          // is also the last of them here.
+          const q = this.queue.get(str(d.prioritized.id));
+          if (q) { this.queue.delete(q.id); this.queue.set(q.id, { ...q, priority: str(d.prioritized.priority) }); }
         } else if (d.cancelled) {
           this.queue.delete(str(d.cancelled));
         } else if (d.file) {

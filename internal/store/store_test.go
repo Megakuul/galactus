@@ -941,6 +941,19 @@ func TestIdeas(t *testing.T) {
 		}
 		eq(t, list, []core.Idea{u(a)})
 
+		// Priority goes before age.
+		a.Priority, c.Priority = core.PriorityHigh, core.PriorityLow
+		for _, i := range []core.Idea{a, c} {
+			if err := s.PutIdea(ctx, i); err != nil {
+				t.Fatal(err)
+			}
+		}
+		list, err = s.ListIdeas(ctx, "", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		eq(t, list, []core.Idea{u(a), u(b), u(c)})
+
 		a.SessionID = "s9"
 		if err := s.PutIdea(ctx, a); err != nil {
 			t.Fatal(err)

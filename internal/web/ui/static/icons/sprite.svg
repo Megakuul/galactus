@@ -60,6 +60,7 @@
 <symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500"/><path d="M12 11v5.500M12 8h.01"/></symbol>
 <symbol id="question" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500"/><path d="M9.500 9.500a2.600 2.600 0 1 1 3.700 2.400c-.800.400-1.200 1-1.200 1.800M12 16.500h.01"/></symbol>
 <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500"/><path d="M12 7.500V12l3 2"/></symbol>
+<symbol id="flag" viewBox="0 0 24 24"><path d="M6 21V4M6 4.500c4-2 7 2 12 0v9c-5 2-8-2-12 0"/></symbol>
 <symbol id="hourglass" viewBox="0 0 24 24"><path d="M7 3.500h10M7 20.500h10M8 3.500c0 5 8 5 8 8.500s-8 3.500-8 8.500M16 3.500c0 5-8 5-8 8.500s8 3.500 8 8.500"/></symbol>
 <symbol id="bolt" viewBox="0 0 24 24"><path d="M13 3L5 13.500h6.500L11 21l8-10.500h-6.500z"/></symbol>
 <symbol id="bulb" viewBox="0 0 24 24"><path d="M9 17.500h6M10 20.500h4M12 3.500a6 6 0 0 0-3.800 10.600c.600.500.800 1.100.800 1.900v1.500h6V16c0-.800.200-1.400.800-1.900A6 6 0 0 0 12 3.500z"/></symbol>

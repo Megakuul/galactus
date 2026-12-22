@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"math"
 	mrand "math/rand/v2"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -49,6 +50,17 @@ type queued struct {
 	ID   string    `json:"id"`
 	Text string    `json:"text"`
 	Time time.Time `json:"time"`
+	// Priority as in session.QueuedMessage.
+	Priority core.Priority `json:"priority,omitempty"`
+}
+
+// place inserts a message as internal/session does.
+func place(q []queued, msg queued) []queued {
+	i := 0
+	for i < len(q) && q[i].Priority.Rank() >= msg.Priority.Rank() {
+		i++
+	}
+	return slices.Insert(slices.Clone(q), i, msg)
 }
 
 // artifact has the JSON shape of internal/agentapi/wire.Artifact.
@@ -494,7 +506,7 @@ func (s *server) userMessage(sid, text string, now bool) error {
 		if len(s.queue[sid]) >= 50 {
 			return fmt.Errorf("session %s already has 50 messages waiting: %w", sid, core.ErrConflict)
 		}
-		s.queue[sid] = append(s.queue[sid], msg)
+		s.queue[sid] = place(s.queue[sid], msg)
 		n := len(s.queue[sid])
 		ss.QueuedMessages = n
 		detail := "message queued; it is delivered when the current turn ends"

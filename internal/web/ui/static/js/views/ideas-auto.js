@@ -49,7 +49,7 @@ function openSettings() {
     }));
     return {
       body: [
-        setting('Start ideas by themselves', 'Those in a project, oldest first, each in a session of its own that ends in a pull request or a question to you. This includes ideas that are already written down.', toggle(v.enabled, (on) => { v.enabled = on; }, 'Start ideas by themselves')),
+        setting('Start ideas by themselves', 'Those in a project, by priority and then oldest first, each in a session of its own that ends in a pull request or a question to you. This includes ideas that are already written down.', toggle(v.enabled, (on) => { v.enabled = on; }, 'Start ideas by themselves')),
         field('Wait first', wait, 'How long an idea rests after you wrote it down.'),
         field('At the same time', parallel, 'How many of these sessions work at once.'),
         h('div', { class: 'field' }, h('div', { class: 'setting-title' }, 'Keep free for you'),

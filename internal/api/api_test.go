@@ -71,6 +71,7 @@ var routes = []route{
 	{"GET", "/ideas?project=p1&unassigned=1", "", "Inbox.Ideas p1 true", `"id":"i1"`, true},
 	{"POST", "/ideas", `{"project_id":"p1","text":"an idea"}`, "Inbox.AddIdea p1 an idea web", `"id":"i-new"`, true},
 	{"POST", "/ideas/i1/start", `{"project_id":"p1"}`, "Inbox.AssignIdea i1 s-new", `"id":"s-new"`, true},
+	{"PUT", "/ideas/i1/priority", `{"priority":"high"}`, "Inbox.PrioritizeIdea i1 high", `"id":"i1"`, true},
 	{"POST", "/ideas/i1/move", `{"project_id":"p2"}`, "Inbox.MoveIdea i1 p2", `"project_id":"p2"`, true},
 
 	{"GET", "/accounts", "", "Accounts.List", `"id":"a1"`, true},

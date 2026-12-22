@@ -306,7 +306,7 @@ func (m *Manager) reopen(ctx context.Context, id string) {
 func (r *run) takeOver(start message, queue []message) error {
 	start.ID, start.Time = core.NewID(), time.Now()
 	for _, q := range queue {
-		r.note("message taken over from the previous session's queue", map[string]any{"queued": QueuedMessage{ID: q.ID, Text: q.Text, Time: q.Time}})
+		r.note("message taken over from the previous session's queue", map[string]any{"queued": QueuedMessage{ID: q.ID, Text: q.Text, Time: q.Time, Priority: q.Priority}})
 	}
 	r.mu.Lock()
 	if r.closed {
@@ -314,7 +314,11 @@ func (r *run) takeOver(start message, queue []message) error {
 		return fmt.Errorf("session %s was closed meanwhile: %w", r.id, core.ErrConflict)
 	}
 	// Whatever was sent to this session already is newer than the rest.
-	r.queue = append(append([]message{start}, queue...), r.queue...)
+	later := r.queue
+	r.queue = append([]message{start}, queue...)
+	for _, q := range later {
+		r.queue = place(r.queue, q)
+	}
 	r.moving = false
 	r.saveQueueLocked()
 	r.mu.Unlock()

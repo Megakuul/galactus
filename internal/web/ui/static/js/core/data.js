@@ -8,6 +8,7 @@ import * as sse from './sse.js';
 import { signal, collection } from './store.js';
 import { pref } from './prefs.js';
 import { isZeroTime } from '../lib/format.js';
+import { byPriority } from '../lib/priority.js';
 
 const byName = (a, b) => String(a.name || '').localeCompare(String(b.name || ''));
 const newest = (field) => (a, b) => String(b[field] || '').localeCompare(String(a[field] || ''));
@@ -16,7 +17,7 @@ export const meta = signal(null);
 export const projects = collection((p) => p.id, byName);
 export const sessions = collection((s) => s.id, newest('updated_at'));
 export const questions = collection((q) => q.id, (a, b) => String(a.asked_at).localeCompare(String(b.asked_at)));
-export const ideas = collection((i) => i.id, newest('created_at'));
+export const ideas = collection((i) => i.id, (a, b) => byPriority(a, b) || newest('created_at')(a, b));
 /** Starting ideas automatically: {settings, working, ideas: [{idea_id, state, reason, at}]}. */
 export const autoIdeas = signal(null);
 export const accounts = collection((a) => a.id, (a, b) => String(a.provider + a.label).localeCompare(String(b.provider + b.label)));

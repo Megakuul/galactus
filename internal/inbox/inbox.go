@@ -161,6 +161,9 @@ func (b *Inbox) AddIdea(ctx context.Context, idea core.Idea) (core.Idea, error) 
 	if idea.Text == "" {
 		return core.Idea{}, fmt.Errorf("%w: idea text is empty", core.ErrInvalid)
 	}
+	if !idea.Priority.Valid() {
+		return core.Idea{}, fmt.Errorf("%w: unknown priority %q", core.ErrInvalid, idea.Priority)
+	}
 	idea.ID = core.NewID()
 	idea.CreatedAt = b.now()
 	idea.SessionID, idea.Auto = "", false
@@ -177,6 +180,28 @@ func (b *Inbox) AddIdea(ctx context.Context, idea core.Idea) (core.Idea, error) 
 // Ideas: projectID "" = all projects and unsorted ideas.
 func (b *Inbox) Ideas(ctx context.Context, projectID string, unassignedOnly bool) ([]core.Idea, error) {
 	return b.store.ListIdeas(ctx, projectID, unassignedOnly)
+}
+
+// PrioritizeIdea sets how early an idea is listed among those that wait.
+func (b *Inbox) PrioritizeIdea(ctx context.Context, ideaID string, p core.Priority) error {
+	if !p.Valid() {
+		return fmt.Errorf("%w: unknown priority %q", core.ErrInvalid, p)
+	}
+	b.ideaMu.Lock()
+	defer b.ideaMu.Unlock()
+	idea, err := b.store.GetIdea(ctx, ideaID)
+	if err != nil {
+		return err
+	}
+	if idea.Priority == p {
+		return nil
+	}
+	idea.Priority = p
+	if err := b.store.PutIdea(ctx, idea); err != nil {
+		return fmt.Errorf("store idea: %w", err)
+	}
+	b.bus.Publish(core.TopicIdea, idea)
+	return nil
 }
 
 func (b *Inbox) GetIdea(ctx context.Context, ideaID string) (core.Idea, error) {

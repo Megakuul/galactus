@@ -321,6 +321,27 @@ func TestIdeas(t *testing.T) {
 	}
 }
 
+func TestPrioritizeIdea(t *testing.T) {
+	ib, _, bus := newInbox()
+	ctx := context.Background()
+	idea, err := ib.AddIdea(ctx, core.Idea{Text: "offline mode"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := len(bus.topics())
+	for range 2 { // the second changes nothing and publishes nothing
+		if err := ib.PrioritizeIdea(ctx, idea.ID, core.PriorityHigh); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, _ := ib.GetIdea(ctx, idea.ID); got.Priority != core.PriorityHigh || len(bus.topics()) != n+1 {
+		t.Errorf("idea %+v, published %v", got, bus.topics())
+	}
+	if err := ib.PrioritizeIdea(ctx, idea.ID, "urgent"); !errors.Is(err, core.ErrInvalid) {
+		t.Errorf("unknown priority: %v", err)
+	}
+}
+
 func TestMoveIdea(t *testing.T) {
 	ib, st, bus := newInbox()
 	st.projects = []core.Project{{ID: "p1"}, {ID: "p2"}, {ID: "old", Archived: true}}

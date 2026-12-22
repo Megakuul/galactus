@@ -70,6 +70,7 @@ type Deps struct {
 	// Sessions may additionally implement (all on *session.Manager):
 	//
 	//	CancelQueued(ctx context.Context, sessionID, messageID string) error
+	//	PrioritizeQueued(ctx context.Context, sessionID, messageID string, p core.Priority) error
 	//	SendNow(ctx context.Context, sessionID, text string) error
 	//	AddFile(ctx context.Context, sessionID, name string, r io.Reader) (path string, err error)
 	//	Delete(ctx context.Context, sessionID string) error

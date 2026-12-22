@@ -629,6 +629,9 @@ func (f *Inbox) HoldIdea(ctx context.Context, ideaID string, hold bool) error {
 func (f *Inbox) ClaimIdea(ctx context.Context, ideaID string) (core.Idea, func(), error) {
 	return core.Idea{}, nil, errNotImplemented
 }
+func (f *Inbox) PrioritizeIdea(ctx context.Context, ideaID string, p core.Priority) error {
+	return errNotImplemented
+}
 func (f *Inbox) AssignIdea(ctx context.Context, ideaID, sessionID string) error {
 	return errNotImplemented
 }

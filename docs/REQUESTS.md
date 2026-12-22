@@ -46,9 +46,9 @@ security review) are in the backlog of `docs/STATUS.md`.
    flake and `release.yml` publishes them on a `v*` tag; CI cross-compiles both on
    every pull request. Since then `node-release.yml` publishes the program of
    the main branch, and `windows.yml` runs it on Windows Server.
-8. [ ] Then Also ensure the queue is reordered by priority so that higher priority things of galactus are done first
-   **Audit:** Messages and ideas have no priority; a queue is strictly first in,
-   first out, and cannot be reordered.
+8. [x] Then Also ensure the queue is reordered by priority so that higher priority things of galactus are done first
+   Queued messages and ideas carry a priority (high, normal, low), set with the
+   flag beside them; higher ones go first (D60).
 9. [x] Next thing is that the agents should have the ability to install themselves on the system so that they start automatically on startup on windows mac and linux! ALSO for desktops like laptops and mac and windows ensure the galactus node engine shows a tray icon and can be exited while working completely (that shuts it down but should still start after reboot).
    **Audit:** done (D48, D50). `galactus-node setup` installs the background
    service and the tray icon on Linux, macOS and Windows; quitting the icon

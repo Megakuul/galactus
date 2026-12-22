@@ -296,13 +296,13 @@ const (
 	nodeCols     = "id, name, online, last_seen, capabilities, limits, load, enrolled_at, helper_version"
 	jobCols      = "id, node_id, project_id, session_id, argv, state, exit, created_at, ended_at, detach, detail"
 	questionCols = "id, project_id, session_id, text, options, answer, answered, asked_at, answered_at"
-	ideaCols     = "id, project_id, text, source, created_at, session_id, user_id, hold, auto"
+	ideaCols     = "id, project_id, text, source, created_at, session_id, user_id, hold, auto, priority"
 
 	// Open questions are an inbox: oldest first. The full list is history:
 	// newest first.
 	questionsAllOrder  = " ORDER BY asked_at DESC, id DESC"
 	questionsOpenOrder = " ORDER BY asked_at ASC, id ASC"
-	ideasOrder         = " ORDER BY created_at DESC, id DESC"
+	ideasOrder         = " ORDER BY CASE priority WHEN 'high' THEN 0 WHEN 'low' THEN 2 ELSE 1 END, created_at DESC, id DESC"
 )
 
 func upsert(table, cols string) string {
@@ -999,14 +999,14 @@ func (s *Store) PutIdea(ctx context.Context, i core.Idea) error {
 		return e.err
 	}
 	_, err := s.exec(ctx, s.putIdea, "put idea",
-		i.ID, i.ProjectID, i.Text, i.Source, created, i.SessionID, i.UserID, boolInt(i.Hold), boolInt(i.Auto))
+		i.ID, i.ProjectID, i.Text, i.Source, created, i.SessionID, i.UserID, boolInt(i.Hold), boolInt(i.Auto), string(i.Priority))
 	return err
 }
 
 func scanIdea(r scanner) (core.Idea, error) {
 	var i core.Idea
 	var created sql.NullInt64
-	if err := r.Scan(&i.ID, &i.ProjectID, &i.Text, &i.Source, &created, &i.SessionID, &i.UserID, &i.Hold, &i.Auto); err != nil {
+	if err := r.Scan(&i.ID, &i.ProjectID, &i.Text, &i.Source, &created, &i.SessionID, &i.UserID, &i.Hold, &i.Auto, &i.Priority); err != nil {
 		return i, wrapScan(err)
 	}
 	i.CreatedAt = decTime(created)
@@ -1018,7 +1018,7 @@ func (s *Store) GetIdea(ctx context.Context, id string) (core.Idea, error) {
 }
 
 // ListIdeas returns the ideas of a project ("" = all projects, including
-// unsorted ideas), newest first. unassignedOnly drops ideas already handed to
+// unsorted ideas), highest priority first, then newest. unassignedOnly drops ideas already handed to
 // a session.
 func (s *Store) ListIdeas(ctx context.Context, projectID string, unassignedOnly bool) ([]core.Idea, error) {
 	switch {

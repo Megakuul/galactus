@@ -371,6 +371,8 @@ jobs, previews, artifacts and open questions.
 - **Send** (`Ctrl+Enter`): while the agent works, the message is **queued**
   and delivered when the turn ends. Queued messages show above the box;
   remove one before it is delivered with its **Remove from queue** button.
+  The flag beside a message sets its priority: **High** goes before the
+  others, **Low** after them, and the same priority keeps the order you sent.
 - **Send now** on a queued message interrupts the current turn and delivers
   that message first. The work done so far is kept; the agent sees that it
   was interrupted.
@@ -430,7 +432,9 @@ An idea is a note without a session: **Home > Capture an idea**, a
 project's **Ideas** tab, a message in a project's Discord channel, or a
 direct message to the bot. Ideas without a project land in **Home > Ideas
 to sort**, where **Move** files them under a project. **Start a session
-from this idea** turns one into the first message of a session.
+from this idea** turns one into the first message of a session. The flag
+beside an idea sets its priority; the lists show high ones first, then the
+newest.
 
 ### Ideas that start by themselves
 

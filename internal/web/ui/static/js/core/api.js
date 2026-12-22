@@ -267,6 +267,8 @@ export const sessions = {
   /** now: deliver into the running turn (interrupting it) instead of queueing. */
   send: (id, textBody, now = false) => post(`/sessions/${e(id)}/messages`, now ? { text: textBody, now: true } : { text: textBody }),
   /** Removes a queued message; its ID comes from the "queued" state event. */
+  /** priority: 'high', '' (normal) or 'low'. */
+  prioritize: (id, messageID, priority) => put(`/sessions/${e(id)}/queue/${e(messageID)}`, { priority }),
   unqueue: (id, messageID) => del(`/sessions/${e(id)}/queue/${e(messageID)}`),
   interrupt: (id) => post(`/sessions/${e(id)}/interrupt`),
   /** Answers when the pause is under way; the state becomes "paused" once the agent wrote its status. */
@@ -323,6 +325,7 @@ export const ideas = {
   list: (project, unassigned, o) => list('/ideas' + qs({ project, unassigned }), o),
   add: (projectID, textBody) => post('/ideas', { project_id: projectID || '', text: textBody }),
   start: (id, body) => post(`/ideas/${e(id)}/start`, body).then(sounding('signature')),
+  prioritize: (id, priority) => put(`/ideas/${e(id)}/priority`, { priority }),
   move: (id, projectID) => post(`/ideas/${e(id)}/move`, { project_id: projectID || '' }),
   hold: (id, hold) => post(`/ideas/${e(id)}/hold`, { hold }),
   auto: (o) => get('/ideas/auto', o),

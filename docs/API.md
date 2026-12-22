@@ -170,6 +170,7 @@ finish 401; rate limits 429 with `Retry-After`.
 | POST | `/ideas/{id}/hold` | `{"hold": true}` keeps the idea from starting by itself -> `Idea`; 409 once it has a session |
 | GET | `/ideas/auto` | starting ideas automatically: `{"settings": {"enabled", "wait_minutes", "max_parallel", "reserve_percent"}, "working": 0, "ideas": [{"idea_id", "project_id", "state", "reason", "at"}]}` (`core.AutoIdeaStatus`) |
 | PUT | `/ideas/auto` | any of the settings; the others stay -> as GET. Needs `instance.manage` |
+| PUT | `/ideas/{id}/priority` | `{"priority": "high" \| "normal" \| "low"}` -> `Idea`. Ideas are listed by priority, then newest first |
 | GET | `/pull-requests?project={id}&limit={n}` | -> `[PullRequestOpened]`, newest first |
 
 ## Jobs
@@ -392,6 +393,7 @@ The response is 200 even when a part fails: that part is empty and named in
 |---|---|---|
 | POST | `/sessions/{id}/messages` | `{"text", "now": bool}` -> `{}`. With `"now": true` the message is delivered into the running turn instead of being queued. A session whose account is at its usage limit keeps messages until it lifts, unless `now` is true |
 | DELETE | `/sessions/{id}/queue/{messageID}` | removes a queued message -> `{}` |
+| PUT | `/sessions/{id}/queue/{messageID}` | `{"priority": "high" \| "normal" \| "low"}` -> `{}`. The message moves behind what waits with the same or a higher priority; a state event carries `prioritized: {id, priority}` |
 | POST | `/sessions/{id}/files?name={file name}` | the file -> `{"path", "name", "size"}` |
 | GET | `/sessions/{id}/checkout` | -> the working tree status (shape defined by `internal/project`: `CheckoutStatus`) |
 | POST | `/sessions/{id}/sync` | synchronises the working tree with the remote -> the result of `SyncCheckout`, `{}` if it has none |

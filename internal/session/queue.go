@@ -16,6 +16,19 @@ type QueuedMessage struct {
 	ID   string    `json:"id"`
 	Text string    `json:"text"`
 	Time time.Time `json:"time"`
+	// Priority: higher ones are delivered first.
+	Priority core.Priority `json:"priority,omitempty"`
+}
+
+// place inserts a message behind everything of the same or a higher
+// priority. Prompts Galactus wrote belong to where they are: those at the
+// head of the queue stay there.
+func place(queue []message, msg message) []message {
+	i := 0
+	for i < len(queue) && (queue[i].Auto || queue[i].Priority.Rank() >= msg.Priority.Rank()) {
+		i++
+	}
+	return slices.Insert(queue, i, msg)
 }
 
 func (r *run) saveQueueLocked() {
@@ -75,7 +88,7 @@ func (r *run) enqueue(msg message, front bool) (string, error) {
 	if front {
 		r.queue = append([]message{msg}, r.queue...)
 	} else {
-		r.queue = append(r.queue, msg)
+		r.queue = place(r.queue, msg)
 	}
 	paused := r.meta.Pause != nil
 	limited := !paused && !front && r.hold && r.s.State == core.SessionLimited && time.Now().Before(r.s.LimitedUntil)
@@ -92,6 +105,7 @@ func (r *run) enqueue(msg message, front bool) (string, error) {
 	}
 	r.saveQueueLocked()
 	n := len(r.queue)
+	ahead := slices.IndexFunc(r.queue, func(q message) bool { return q.ID == msg.ID })
 	busy := r.turn != nil || r.attached || r.moving || paused || limited || n > 1
 	r.mu.Unlock()
 	if wrote {
@@ -99,8 +113,8 @@ func (r *run) enqueue(msg message, front bool) (string, error) {
 	}
 	if busy && !msg.Auto {
 		detail := "message queued; it is delivered when the current turn ends"
-		if n > 1 && !front {
-			detail = fmt.Sprintf("message queued behind %d others; it is delivered when the current turn ends", n-1)
+		if ahead > 0 {
+			detail = fmt.Sprintf("message queued behind %d others; it is delivered when the current turn ends", ahead)
 		}
 		if limited {
 			detail = "message queued; it is delivered when the usage limit has lifted, at " + until.Format(time.RFC3339)
@@ -108,7 +122,7 @@ func (r *run) enqueue(msg message, front bool) (string, error) {
 		if paused {
 			detail = "message queued; it is delivered when the session is resumed"
 		}
-		r.note(detail, map[string]any{"queued": QueuedMessage{ID: msg.ID, Text: msg.Text, Time: msg.Time}})
+		r.note(detail, map[string]any{"queued": QueuedMessage{ID: msg.ID, Text: msg.Text, Time: msg.Time, Priority: msg.Priority}})
 	}
 	r.syncQueued()
 	// The session is working from the moment it has something to do, not
@@ -175,7 +189,7 @@ func (m *Manager) Queued(ctx context.Context, sessionID string) ([]QueuedMessage
 	out := []QueuedMessage{}
 	for _, q := range queue {
 		if !q.Auto {
-			out = append(out, QueuedMessage{ID: q.ID, Text: q.Text, Time: q.Time})
+			out = append(out, QueuedMessage{ID: q.ID, Text: q.Text, Time: q.Time, Priority: q.Priority})
 		}
 	}
 	return out, nil
@@ -219,6 +233,36 @@ func (m *Manager) CancelQueued(ctx context.Context, sessionID, messageID string)
 	return nil
 }
 
+// PrioritizeQueued changes the priority of a queued user message and moves it
+// to where that belongs: behind what already waits with the same or a higher
+// one. It returns core.ErrNotFound when no such message is waiting.
+func (m *Manager) PrioritizeQueued(ctx context.Context, sessionID, messageID string, p core.Priority) error {
+	if !p.Valid() {
+		return fmt.Errorf("%w: unknown priority %q", core.ErrInvalid, p)
+	}
+	r, err := m.active(ctx, sessionID)
+	if err != nil {
+		return err
+	}
+	r.mu.Lock()
+	i := slices.IndexFunc(r.queue, func(q message) bool { return q.ID == messageID && !q.Auto })
+	if i < 0 {
+		r.mu.Unlock()
+		return fmt.Errorf("session %s has no queued message %q: %w", sessionID, messageID, core.ErrNotFound)
+	}
+	msg := r.queue[i]
+	if msg.Priority == p {
+		r.mu.Unlock()
+		return nil
+	}
+	msg.Priority = p
+	r.queue = place(slices.Delete(slices.Clone(r.queue), i, i+1), msg)
+	r.saveQueueLocked()
+	r.mu.Unlock()
+	r.note("priority of a queued message changed", map[string]any{"prioritized": map[string]any{"id": messageID, "priority": p}})
+	return nil
+}
+
 // SendNow delivers a message at once: a running turn is interrupted and the
 // agent continues with this message, ahead of everything queued. With no
 // turn running it is the same as Send, except that it does not wait for a
@@ -232,7 +276,7 @@ func (m *Manager) SendNow(ctx context.Context, sessionID, text string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := r.enqueue(message{Text: text}, true); err != nil {
+	if _, err := r.enqueue(message{Text: text, Priority: core.PriorityHigh}, true); err != nil {
 		return err
 	}
 	r.mu.Lock()

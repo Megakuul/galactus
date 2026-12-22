@@ -95,6 +95,7 @@ func (s *Server) routes() {
 	h("GET /sessions/{id}/events", ruleSession(access.Read), s.sessionEvents)
 	h("POST /sessions/{id}/messages", ruleSession(access.Use), s.sendMessage)
 	h("DELETE /sessions/{id}/queue/{messageID}", ruleSession(access.Use), s.cancelQueued)
+	h("PUT /sessions/{id}/queue/{messageID}", ruleSession(access.Use), s.prioritizeQueued)
 	h("POST /sessions/{id}/asides", ruleSession(access.Use), s.askAside)
 	h("DELETE /sessions/{id}/asides/{asideID}", ruleSession(access.Use), s.closeAside)
 	h("POST /sessions/{id}/files", ruleSession(access.Use), s.addSessionFile)
@@ -123,6 +124,7 @@ func (s *Server) routes() {
 	h("POST /ideas/{id}/hold", ruleIdea(access.Use), s.holdIdea)
 	h("POST /ideas/{id}/start", ruleIdea(access.Use), s.startIdea)
 	h("POST /ideas/{id}/move", ruleIdea(access.Use), s.moveIdea)
+	h("PUT /ideas/{id}/priority", ruleIdea(access.Use), s.prioritizeIdea)
 
 	h("GET /accounts", ruleOpen, s.listAccounts)
 	h("POST /accounts", ruleCan(access.AddAccounts), s.addAccount)
@@ -362,6 +364,9 @@ func knownAgent(a core.AgentKind) bool {
 type (
 	queueCanceller interface {
 		CancelQueued(ctx context.Context, sessionID, messageID string) error
+	}
+	queuePrioritizer interface {
+		PrioritizeQueued(ctx context.Context, sessionID, messageID string, p core.Priority) error
 	}
 	pauser interface {
 		Pause(ctx context.Context, sessionID string) error
@@ -641,6 +646,41 @@ func (s *Server) cancelQueued(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := qc.CancelQueued(r.Context(), r.PathValue("id"), r.PathValue("messageID")); err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, empty)
+}
+
+// readPriority reads {"priority": "high" | "" | "low"}; "normal" is "".
+func readPriority(w http.ResponseWriter, r *http.Request) (core.Priority, bool) {
+	var in struct {
+		Priority *core.Priority `json:"priority"`
+	}
+	if !readJSON(w, r, &in, false) {
+		return "", false
+	}
+	if in.Priority != nil && *in.Priority == "normal" {
+		*in.Priority = core.PriorityNormal
+	}
+	if in.Priority == nil || !in.Priority.Valid() {
+		httpError(w, http.StatusBadRequest, "priority must be high, normal or low")
+		return "", false
+	}
+	return *in.Priority, true
+}
+
+func (s *Server) prioritizeQueued(w http.ResponseWriter, r *http.Request) {
+	qp, ok := s.deps.Sessions.(queuePrioritizer)
+	if !ok {
+		missing(w, "changing the priority of a queued message")
+		return
+	}
+	p, ok := readPriority(w, r)
+	if !ok {
+		return
+	}
+	if err := qp.PrioritizeQueued(r.Context(), r.PathValue("id"), r.PathValue("messageID"), p); err != nil {
 		s.writeErr(w, r, err)
 		return
 	}
@@ -1164,6 +1204,24 @@ func (s *Server) startIdea(w http.ResponseWriter, r *http.Request) {
 		s.log.Error("api: session started but idea could not be assigned", "idea", idea.ID, "session", sess.ID, "err", err)
 	}
 	writeJSON(w, http.StatusOK, sess)
+}
+
+func (s *Server) prioritizeIdea(w http.ResponseWriter, r *http.Request) {
+	p, ok := readPriority(w, r)
+	if !ok {
+		return
+	}
+	id := r.PathValue("id")
+	if err := s.deps.Inbox.PrioritizeIdea(r.Context(), id, p); err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	idea, err := s.deps.Inbox.GetIdea(r.Context(), id)
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, idea)
 }
 
 func (s *Server) moveIdea(w http.ResponseWriter, r *http.Request) {

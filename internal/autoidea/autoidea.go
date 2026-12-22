@@ -2,8 +2,8 @@
 // while nobody is there, with the part of the subscriptions' allowance the
 // user is not going to need.
 //
-// Once a minute it looks at the ideas without a session, oldest first, and
-// starts at most one. An idea starts when it has a project, has rested long
+// Once a minute it looks at the ideas without a session, by priority and then
+// oldest first, and starts at most one. An idea starts when it has a project, has rested long
 // enough, is not kept for later, fewer than the allowed number of such
 // sessions work, and an account of the project's agent has allowance to
 // spare (see spare).
@@ -243,7 +243,10 @@ func (s *Service) plan(ctx context.Context, set core.AutoIdeaSettings) (plan, er
 	}
 
 	slots := set.MaxParallel - p.working
-	for _, i := range slices.Backward(ideas) { // the list is newest first
+	ideas = slices.Clone(ideas)
+	slices.Reverse(ideas) // the list is newest first
+	slices.SortStableFunc(ideas, func(a, b core.Idea) int { return b.Priority.Rank() - a.Priority.Rank() })
+	for _, i := range ideas {
 		s.mu.Lock()
 		done, fail := s.started[i.ID], s.failures[i.ID]
 		s.mu.Unlock()

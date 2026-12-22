@@ -275,7 +275,7 @@ a.row:hover, button.row:hover { background: var(--surface-2); text-decoration: n
 button.chip:hover { background: var(--surface-3); color: var(--text); }
 .chip[aria-pressed='true'], .chip[aria-checked='true'] { border-color: var(--accent-line); background: var(--accent-soft); color: var(--text); }
 .chip .icon { width: 15px; height: 15px; }
-.chip-x { display: inline-grid; place-items: center; width: 22px; height: 22px; margin: 0 -6px 0 0; border: 0; border-radius: 50%; background: none; color: var(--text-3); }
+.chip-x { flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; margin: 0 -6px 0 0; border: 0; border-radius: 50%; background: none; color: var(--text-3); }
 .chip-x:hover { background: var(--surface-3); color: var(--text); }
 .chip-x .icon { width: 13px; height: 13px; }
 

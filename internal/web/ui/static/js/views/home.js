@@ -12,6 +12,7 @@ import { agentShort, STATE_LABEL, stateTone, plural, fmtCountdown, shortCommit }
 import { markdown } from '../ui/content.js';
 import { projectRef } from '../ui/project-icon.js';
 import { avatar, timeEl, countdown, segmented, skeleton, empty, button, busy, toast, toastError, select, sheet, errorBox, pullToRefresh, autoGrow, menu, iconButton } from '../ui/kit.js';
+import { priorityFlag } from '../ui/priority.js';
 import { openNotifications } from '../ui/notify.js';
 import { answerBox } from './session/toolviews.js';
 import { openHandoff } from './session/handoff.js';
@@ -288,13 +289,13 @@ export function mount(root, params, ctx) {
         if (!proj.value) return;
         try { data.ideas.upsert(await api.ideas.move(idea.id, proj.value)); toast(`Moved to ${data.projectName(proj.value)}.`, { tone: 'ok' }); } catch (err) { proj.value = ''; toastError(err); }
       });
-      return h('div', { class: 'idea-row' },
+      return h('div', { class: 'idea-row' }, priorityFlag(idea.priority, async (p) => data.ideas.upsert(await api.ideas.prioritize(idea.id, p))),
         h('div', { class: 'grow' }, h('div', { class: 'idea-row-text clamp-3' }, idea.text), h('div', { class: 'xs faint hstack gap-1' }, idea.source === 'discord' ? [icon('discord', { size: 13 }), 'Discord · '] : null, timeEl(idea.created_at))),
         h('div', { class: 'idea-row-actions' }, proj, button('Start', { size: 'sm', icon: 'play', onclick: () => ctx.newSession({ prompt: idea.text, ideaID: idea.id }) })));
     };
     if (!ideasHost.firstChild) ideasHost.append(h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, 'Ideas to sort'), h('span', { class: 'count' })), h('div', { class: 'list boxed idea-list' }));
     ideasHost.querySelector('.count').textContent = String(unsorted.length);
-    reconcile(ideasHost.querySelector('.idea-list'), unsorted, (i) => i.id, rowFor);
+    reconcile(ideasHost.querySelector('.idea-list'), unsorted, (i) => `${i.id}:${i.priority}`, rowFor);
   }
 
   // A burst of live events repaints once, and never more than twice a second.

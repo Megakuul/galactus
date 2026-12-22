@@ -26,6 +26,8 @@ type message struct {
 	ID   string    `json:"id"`
 	Text string    `json:"text"`
 	Time time.Time `json:"time"`
+	// Priority places the message among those waiting.
+	Priority core.Priority `json:"priority,omitempty"`
 	// Auto marks a prompt Galactus wrote itself (memory reminder, handoff,
 	// continuation after a terminal attach or a usage limit). It belongs to
 	// the user turn before it: the memory check is not restarted for it.

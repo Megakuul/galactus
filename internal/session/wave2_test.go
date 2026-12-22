@@ -438,6 +438,58 @@ func TestStall(t *testing.T) {
 	}
 }
 
+// Queued messages are delivered by priority, in the order they came among
+// equals.
+func TestQueuePriority(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	s := h.start(core.StartSession{Prompt: "sleep"})
+	h.waitEvent(s.ID, 0, core.EventAssistant, "working")
+	for _, n := range []string{"one", "two", "three", "four"} {
+		h.send(s.ID, "say:"+n)
+	}
+	q, _ := h.m.Queued(ctx, s.ID)
+	set := func(i int, p core.Priority) {
+		t.Helper()
+		if err := h.m.PrioritizeQueued(ctx, s.ID, q[i].ID, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	order := func(want string) {
+		t.Helper()
+		now, _ := h.m.Queued(ctx, s.ID)
+		var got []string
+		for _, m := range now {
+			got = append(got, strings.TrimPrefix(m.Text, "say:"))
+		}
+		if strings.Join(got, " ") != want {
+			t.Fatalf("order %q, want %q", got, want)
+		}
+	}
+	set(0, core.PriorityLow)
+	order("two three four one")
+	set(3, core.PriorityHigh)
+	order("four two three one")
+	set(2, core.PriorityHigh)
+	order("four three two one")
+	h.send(s.ID, "say:five") // a new one goes before what is marked low
+	order("four three two five one")
+	h.waitEvent(s.ID, 0, core.EventState, fmt.Sprintf(`"prioritized":{"id":%q,"priority":"high"}`, q[2].ID))
+	if err := h.m.PrioritizeQueued(ctx, s.ID, "nope", core.PriorityHigh); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("unknown message: %v", err)
+	}
+	if err := h.m.PrioritizeQueued(ctx, s.ID, q[0].ID, "urgent"); !errors.Is(err, core.ErrInvalid) {
+		t.Errorf("unknown priority: %v", err)
+	}
+	if err := h.m.Interrupt(ctx, s.ID); err != nil {
+		t.Fatal(err)
+	}
+	seq := int64(0)
+	for _, n := range []string{"four", "three", "two", "five", "one"} {
+		seq = h.waitEvent(s.ID, seq, core.EventUser, "say:"+n).Seq
+	}
+	h.waitState(s.ID, core.SessionIdle)
+}
+
 func TestQueuedMessages(t *testing.T) {
 	h := newHarness(t, config.Sandbox{Disabled: true})
 	s := h.start(core.StartSession{Prompt: "sleep"})

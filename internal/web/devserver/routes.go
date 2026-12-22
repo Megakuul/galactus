@@ -325,7 +325,12 @@ func (s *server) routes(mux *http.ServeMux) {
 		pid := r.URL.Query().Get("project")
 		unassigned := r.URL.Query().Get("unassigned") == "1"
 		out := []*core.Idea{}
-		for _, i := range sorted(s.ideas, func(a, b *core.Idea) bool { return a.CreatedAt.After(b.CreatedAt) }) {
+		for _, i := range sorted(s.ideas, func(a, b *core.Idea) bool {
+			if a.Priority != b.Priority {
+				return a.Priority.Rank() > b.Priority.Rank()
+			}
+			return a.CreatedAt.After(b.CreatedAt)
+		}) {
 			if (pid == "" || i.ProjectID == pid) && (!unassigned || i.SessionID == "") {
 				out = append(out, i)
 			}
@@ -351,6 +356,19 @@ func (s *server) routes(mux *http.ServeMux) {
 		}
 		i := &core.Idea{ID: core.NewID(), ProjectID: in.ProjectID, Text: in.Text, Source: "web", CreatedAt: time.Now().UTC()}
 		s.ideas[i.ID] = i
+		s.publish(core.TopicIdea, i)
+		return i, nil
+	})
+	api("PUT /ideas/{id}/priority", func(r *http.Request) (any, error) {
+		p, err := priority(r)
+		if err != nil {
+			return nil, err
+		}
+		i := s.ideas[r.PathValue("id")]
+		if i == nil {
+			return nil, notFound("idea")
+		}
+		i.Priority = p
 		s.publish(core.TopicIdea, i)
 		return i, nil
 	})
@@ -825,4 +843,21 @@ func (s *server) overview(u *user) obj {
 			return a.Label < b.Label
 		}), func(a *core.Account) bool { return s.levelOf(u, kindAccount, a.ID) >= levelUse }),
 	}
+}
+
+// priority reads {"priority": "high" | "normal" | "low"}.
+func priority(r *http.Request) (core.Priority, error) {
+	var in struct {
+		Priority *core.Priority `json:"priority"`
+	}
+	if err := decode(r, &in); err != nil {
+		return "", err
+	}
+	if in.Priority != nil && *in.Priority == "normal" {
+		*in.Priority = core.PriorityNormal
+	}
+	if in.Priority == nil || !in.Priority.Valid() {
+		return "", invalid("priority must be high, normal or low")
+	}
+	return *in.Priority, nil
 }
