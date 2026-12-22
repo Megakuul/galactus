@@ -17,6 +17,8 @@ export const projects = collection((p) => p.id, byName);
 export const sessions = collection((s) => s.id, newest('updated_at'));
 export const questions = collection((q) => q.id, (a, b) => String(a.asked_at).localeCompare(String(b.asked_at)));
 export const ideas = collection((i) => i.id, newest('created_at'));
+/** Starting ideas automatically: {settings, working, ideas: [{idea_id, state, reason, at}]}. */
+export const autoIdeas = signal(null);
 export const accounts = collection((a) => a.id, (a, b) => String(a.provider + a.label).localeCompare(String(b.provider + b.label)));
 export const nodes = collection((n) => n.id, (a, b) => Number(b.online) - Number(a.online) || byName(a, b));
 export const jobs = collection((j) => j.id, newest('created_at'));
@@ -56,6 +58,7 @@ resource('projects', api.projects.list, (v) => projects.replace(v));
 resource('sessions', () => api.sessions.list(), (v) => sessions.replace(v));
 resource('questions', () => api.questions.open(), (v) => questions.replace(v.filter((q) => !q.answered)));
 resource('ideas', () => api.ideas.list(), (v) => ideas.replace(v));
+resource('autoIdeas', () => api.ideas.auto(), (v) => autoIdeas.set(v || null));
 resource('accounts', api.accounts.list, (v) => accounts.replace(v));
 resource('nodes', api.nodes.list, (v) => { nodes.replace(v); for (const n of v) recordLoad(n); });
 resource('pullRequests', () => api.pullRequests('', 100), (v) => pullRequests.replace(v.filter((p) => p && p.pr && p.pr.url)));
@@ -104,6 +107,7 @@ export function clear() {
   overviewLoaded.set(false);
   for (const r of Object.values(resources)) r.state.set({ status: 'idle', error: null });
   meta.set(null);
+  autoIdeas.set(null);
 }
 
 /**

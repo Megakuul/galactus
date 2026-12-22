@@ -458,3 +458,47 @@ func TestConcurrentAssignOneWins(t *testing.T) {
 		t.Fatalf("wins = %d", wins.Load())
 	}
 }
+
+func TestHoldAndClaimIdea(t *testing.T) {
+	ctx := context.Background()
+	ib, _, _ := newInbox()
+	idea, err := ib.AddIdea(ctx, core.Idea{ProjectID: "p1", Text: "x", UserID: "u1", Auto: true})
+	if err != nil || idea.Auto || idea.UserID != "u1" {
+		t.Fatalf("%+v %v", idea, err)
+	}
+	if err := ib.HoldIdea(ctx, idea.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	got, release, err := ib.ClaimIdea(ctx, idea.ID)
+	if err != nil || !got.Hold {
+		t.Fatalf("%+v %v", got, err)
+	}
+	// While a session is being started nobody else starts, moves or holds it.
+	if _, _, err := ib.ClaimIdea(ctx, idea.ID); !errors.Is(err, core.ErrConflict) {
+		t.Errorf("second claim: %v", err)
+	}
+	if err := ib.MoveIdea(ctx, idea.ID, ""); !errors.Is(err, core.ErrConflict) {
+		t.Errorf("move of a claimed idea: %v", err)
+	}
+	if err := ib.HoldIdea(ctx, idea.ID, false); !errors.Is(err, core.ErrConflict) {
+		t.Errorf("hold of a claimed idea: %v", err)
+	}
+	release()
+	release()
+	if _, release, err = ib.ClaimIdea(ctx, idea.ID); err != nil {
+		t.Fatalf("claim after release: %v", err)
+	}
+	if err := ib.AssignIdeaAuto(ctx, idea.ID, "s1"); err != nil {
+		t.Fatal(err)
+	}
+	release()
+	if got, _ := ib.GetIdea(ctx, idea.ID); !got.Auto || got.SessionID != "s1" {
+		t.Errorf("%+v", got)
+	}
+	if _, _, err := ib.ClaimIdea(ctx, idea.ID); !errors.Is(err, core.ErrConflict) {
+		t.Errorf("claim of a started idea: %v", err)
+	}
+	if _, _, err := ib.ClaimIdea(ctx, "nope"); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("claim of nothing: %v", err)
+	}
+}

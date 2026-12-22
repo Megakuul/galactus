@@ -139,6 +139,9 @@ type server struct {
 	prs       []core.PullRequestOpened
 	integ     integrations
 
+	autoIdeas    core.AutoIdeaSettings
+	autoIdeasGen int // ends the starter of earlier settings
+
 	keys        map[string]*core.SSHKey
 	targets     map[string]*core.DeployTarget
 	deployments map[string]*core.Deployment
@@ -181,6 +184,7 @@ func newServer(opt options) *server {
 		questions:   map[string]*core.Question{},
 		askTool:     map[string]string{},
 		ideas:       map[string]*core.Idea{},
+		autoIdeas:   core.DefaultAutoIdeaSettings,
 		accounts:    map[string]*core.Account{},
 		nodes:       map[string]*core.Node{},
 		nodeBase:    map[string]float64{},

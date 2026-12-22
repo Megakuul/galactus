@@ -464,6 +464,14 @@ func (f *fakeInbox) Ideas(_ context.Context, pid string, unassigned bool) ([]cor
 	return out, nil
 }
 
+func (f *fakeInbox) ClaimIdea(ctx context.Context, id string) (core.Idea, func(), error) {
+	i, err := f.GetIdea(ctx, id)
+	if err == nil && i.SessionID != "" {
+		return core.Idea{}, nil, core.ErrConflict
+	}
+	return i, func() {}, err
+}
+
 func (f *fakeInbox) AssignIdea(_ context.Context, ideaID, sid string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()

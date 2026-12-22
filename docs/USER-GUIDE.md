@@ -358,6 +358,44 @@ direct message to the bot. Ideas without a project land in **Home > Ideas
 to sort**, where **Move** files them under a project. **Start a session
 from this idea** turns one into the first message of a session.
 
+### Ideas that start by themselves
+
+Under the box for new ideas, **Set up** lets Galactus start ideas on its
+own, so that allowance you would not use is not lost. It is off until you
+switch it on; ideas already written down are included then.
+
+Once a minute Galactus looks at the ideas that are in a project, oldest
+first, and starts one if
+
+- it has rested long enough since you wrote it down (**Wait first**, one hour
+  at first),
+- fewer than the allowed number of such sessions are working (**At the same
+  time**, one at first), and
+- an account of the project's agent has more left than **Keep free for you**
+  (30 % at first), in the short window and in the week. That reserve is
+  whole at the start of a period and shrinks evenly until the reset: with
+  30 %, half way through the week 15 % must be left. Usage older than five
+  minutes is read again before a start.
+
+The session gets the idea with the instruction to check first that it still
+makes sense, then to build it and open a pull request, and to put decisions
+in your inbox. Each idea says when it starts or what it waits for. **Keep for
+later** takes one out until you press **Let it start**. A start that fails is
+tried again after 5 minutes, then at growing intervals up to 6 hours.
+
+What it does not do:
+
+- Unsorted ideas never start: Galactus does not guess the project.
+- Projects whose agent is Antigravity are left out, because Google does not
+  support automatic background use on personal plans.
+- A session that is already working is not stopped when it eats into your
+  reserve.
+- A project pinned to an account waits for that account.
+
+The session works for whoever wrote the idea down, with the accounts and
+nodes that user may use; ideas from Discord work for the installation. Only
+administrators can change the settings.
+
 ## 8. Nodes
 
 A node is a machine that lends cores, memory, a GPU or a display to the

@@ -107,6 +107,9 @@ func (s *Server) routes() {
 	h("POST /questions/{id}/answer", ruleQuestion(access.Use), s.answerQuestion)
 	h("GET /ideas", ruleOpen, s.listIdeas)
 	h("POST /ideas", ruleOpen, s.addIdea)
+	h("GET /ideas/auto", ruleOpen, s.getAutoIdeas)
+	h("PUT /ideas/auto", ruleCan(access.ManageInstance), s.putAutoIdeas)
+	h("POST /ideas/{id}/hold", ruleIdea(access.Use), s.holdIdea)
 	h("POST /ideas/{id}/start", ruleIdea(access.Use), s.startIdea)
 	h("POST /ideas/{id}/move", ruleIdea(access.Use), s.moveIdea)
 
@@ -910,7 +913,7 @@ func (s *Server) addIdea(w http.ResponseWriter, r *http.Request) {
 	if !s.allow(w, r, access.Project, in.ProjectID, access.Use) {
 		return
 	}
-	idea, err := s.deps.Inbox.AddIdea(r.Context(), core.Idea{ProjectID: in.ProjectID, Text: in.Text, Source: "web"})
+	idea, err := s.deps.Inbox.AddIdea(r.Context(), core.Idea{ProjectID: in.ProjectID, Text: in.Text, Source: "web", UserID: currentUser(r).ID})
 	if err != nil {
 		s.writeErr(w, r, err)
 		return
@@ -966,6 +969,14 @@ func (s *Server) startIdea(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, r, err)
 		return
 	}
+	// From here on nobody else starts it: not a second click, not Discord,
+	// not the automatic start.
+	idea, release, err := s.deps.Inbox.ClaimIdea(r.Context(), idea.ID)
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	defer release()
 	title := strings.TrimSpace(in.Title)
 	if title == "" {
 		title = titleFrom(idea.Text)
