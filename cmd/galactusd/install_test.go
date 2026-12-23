@@ -21,7 +21,7 @@ func TestStopWaitsForInstall(t *testing.T) {
 	needBinary(t)
 	d := writeConfig(t, nil)
 	dir := filepath.Join(d.dataDir, "deploy", "install", "m1")
-	for _, p := range []string{dir, filepath.Join(d.dataDir, "deploy", "logs")} {
+	for _, p := range []string{dir, filepath.Join(d.dataDir, "deploy", "install-requests"), filepath.Join(d.dataDir, "deploy", "logs")} {
 		if err := os.MkdirAll(p, 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -32,7 +32,7 @@ func TestStopWaitsForInstall(t *testing.T) {
 	}
 	boot, _ := os.ReadFile("/proc/sys/kernel/random/boot_id")
 	req, _ := json.Marshal(map[string]any{"program": prog, "boot_id": strings.TrimSpace(string(boot))})
-	if err := os.WriteFile(filepath.Join(dir, "request.json"), req, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(d.dataDir, "deploy", "install-requests", "m1.json"), req, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	rec, _ := json.Marshal(map[string]any{"id": "m1", "name": "box", "host": "192.0.2.9", "state": "installing", "started_at": time.Now()})

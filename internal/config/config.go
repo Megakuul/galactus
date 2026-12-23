@@ -52,7 +52,7 @@ type Config struct {
 	// assumes galactus-node is installed.
 	NodeHelperFlake string `json:"node_helper_flake"`
 	// InstallUnit: a systemd unit outside galactusd's own runs
-	// `galactusd run-install` when <data_dir>/deploy/install/*/request.json
+	// `galactusd run-install` when <data_dir>/deploy/install-requests/*.json
 	// appears (the NixOS module's galactus-install.path). Otherwise galactusd
 	// starts that itself, and a systemd service that restarts waits for it.
 	InstallUnit bool `json:"install_unit"`

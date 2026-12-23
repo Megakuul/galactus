@@ -25,11 +25,15 @@ import (
 // a request file appears and serves all there are; elsewhere galactusd starts
 // a detached process for each installation.
 //
-// Both sides meet in <data dir>/deploy/install/<id>:
+// Both sides meet in <data dir>/deploy:
 //
-//	request.json  what to install; the runner deletes it when it takes it
-//	lock          held by the runner while the installation runs
-//	result.json   how it ended
+//	install-requests/<id>.json  what to install; the runner deletes it when
+//	                            it takes it
+//	install/<id>/lock           held by the runner while the installation runs
+//	install/<id>/result.json    how it ended
+//
+// The requests are in one directory because systemd notices new files only
+// there, not in directories that are new themselves.
 //
 // So whoever gets the lock and finds neither file knows that the runner died.
 
@@ -59,8 +63,11 @@ func (s *Service) installDir(id string) installDir {
 	return installDir(filepath.Join(s.dir, "install", id))
 }
 
-func (d installDir) request() string { return filepath.Join(string(d), "request.json") }
-func (d installDir) result() string  { return filepath.Join(string(d), "result.json") }
+func (d installDir) request() string {
+	return filepath.Join(filepath.Dir(filepath.Dir(string(d))), "install-requests", filepath.Base(string(d))+".json")
+}
+
+func (d installDir) result() string { return filepath.Join(string(d), "result.json") }
 
 // lock returns nil without an error when somebody else holds it and wait is
 // false.
@@ -127,8 +134,10 @@ func bootID() string {
 
 // put hands a request to the runner.
 func (d installDir) put(req installRequest) error {
-	if err := mkPrivateDir(string(d)); err != nil {
-		return err
+	for _, dir := range []string{string(d), filepath.Dir(d.request())} {
+		if err := mkPrivateDir(dir); err != nil {
+			return err
+		}
 	}
 	l, err := d.lock(false)
 	if err != nil {
@@ -242,13 +251,13 @@ func runInstalls(ctx context.Context, dataDir string) error {
 	running := map[string]bool{}
 	var failed error
 	for {
-		found, err := filepath.Glob(filepath.Join(dataDir, "deploy", "install", "*", "request.json"))
+		found, err := filepath.Glob(filepath.Join(dataDir, "deploy", "install-requests", "*.json"))
 		if err != nil {
 			return err
 		}
 		for _, f := range found {
 			// One that failed stays marked: it is not tried in a loop.
-			id := filepath.Base(filepath.Dir(f))
+			id := strings.TrimSuffix(filepath.Base(f), ".json")
 			if _, known := running[id]; known || ctx.Err() != nil {
 				continue
 			}

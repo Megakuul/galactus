@@ -1073,7 +1073,7 @@ in
       systemd.paths.galactus-install = {
         description = "Installations of machines asked for by Galactus";
         wantedBy = [ "multi-user.target" ];
-        pathConfig.PathExistsGlob = "${cfg.dataDir}/deploy/install/*/request.json";
+        pathConfig.PathExistsGlob = "${cfg.dataDir}/deploy/install-requests/*.json";
       };
       systemd.services.galactus-install = {
         description = "Install machines for Galactus";

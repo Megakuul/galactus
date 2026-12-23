@@ -92,7 +92,7 @@ longer starts.
 
 Without the NixOS module, set `"install_unit": true` and have a unit outside
 galactusd's run `galactusd run-install <data_dir>` as the same user whenever
-`<data_dir>/deploy/install/*/request.json` exists, with the installers on its
+`<data_dir>/deploy/install-requests/*.json` exists, with the installers on its
 PATH (`nix/module.nix` shows both units).
 
 **The server keeps a root login on every machine it installs**, with that key.
