@@ -52,13 +52,15 @@ type MachineInstallRequest struct {
 	// AuthorizedKey is one more public key that may log in afterwards, next
 	// to the control plane's.
 	AuthorizedKey string `json:"authorized_key,omitempty"`
-	// EnrolToken is made by the API, never by the client. Fleet machines only.
+	// EnrolToken never comes from the client. Fleet machines only; when it is
+	// empty, one is made as the installation starts.
 	EnrolToken string `json:"-"`
 }
 
 type MachineInstallState string
 
 const (
+	MachineQueued     MachineInstallState = "queued" // waits for others, nothing is changed yet
 	MachineInstalling MachineInstallState = "installing"
 	MachineInstalled  MachineInstallState = "installed"
 	MachineFailed     MachineInstallState = "failed"
@@ -66,8 +68,6 @@ const (
 	// server Galactus runs on went down. The machine may be half installed.
 	MachineInterrupted MachineInstallState = "interrupted"
 )
-
-const TopicMachine = "machine" // MachineInstall (began, ended, or a restart waits for it)
 
 type MachineInstall struct {
 	ID        string              `json:"id"`
@@ -80,7 +80,13 @@ type MachineInstall struct {
 	Error     string              `json:"error,omitempty"`
 	StartedAt time.Time           `json:"started_at"`
 	EndedAt   time.Time           `json:"ended_at,omitzero"`
+	// HoldsRestart: Galactus was told to stop and waits for this one, which
+	// would end with it.
+	HoldsRestart bool `json:"holds_restart,omitempty"`
 }
+
+// TopicMachines carries every installation, as MachineInstalls returns them.
+const TopicMachines = "machines" // []MachineInstall
 
 type Machines interface {
 	// MachinesReady returns why this server cannot install machines of a
@@ -89,15 +95,17 @@ type Machines interface {
 	// LookAtMachine logs in and changes nothing.
 	LookAtMachine(ctx context.Context, l MachineLogin) (MachineFacts, error)
 	// InstallMachine erases the disk and installs. It returns at once, and
-	// the installation goes on when galactusd restarts; one
-	// installation runs at a time, a second one returns ErrConflict.
+	// what runs goes on when galactusd restarts. Several
+	// run side by side as far as the control plane's memory carries them, the
+	// others are queued. A machine that is being installed already returns
+	// ErrConflict.
 	InstallMachine(ctx context.Context, req MachineInstallRequest) (MachineInstall, error)
 	// MachineInstalls returns the latest installations, newest first.
 	MachineInstalls(ctx context.Context) ([]MachineInstall, error)
+	// RemoveMachineInstall takes one out of the queue, or forgets one that
+	// ended. One that is running returns ErrConflict.
+	RemoveMachineInstall(ctx context.Context, id string) error
 	// MachineLog writes an installation's output to w. With follow it blocks
 	// until the installation ends.
 	MachineLog(ctx context.Context, id string, w io.Writer, follow bool) error
-	// RestartWaits is what a requested restart of galactusd waits for: an
-	// installation that would end with it. "" when none does.
-	RestartWaits() string
 }

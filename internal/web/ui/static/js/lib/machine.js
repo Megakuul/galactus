@@ -1,4 +1,4 @@
-// The address field of "Let this server install it".
+// Installing machines, as far as it can be worked out without a page.
 
 const HOST = /^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$/;
 
@@ -28,19 +28,31 @@ export function machineName(name) {
   return (name || '').replace(/[^A-Za-z0-9-]/g, '').replace(/^-+/, '').slice(0, 63).replace(/-+$/, '');
 }
 
-const UNFINISHED = ['installing', 'interrupted', 'failed'];
+/** Ended without a machine: it failed, or was cut off halfway. */
+export const notInstalled = (m) => m.state === 'failed' || m.state === 'interrupted';
+
+/** What a restart of Galactus waits for, as a sentence, or ''. */
+export function restartWaits(installs) {
+  const names = installs.filter((m) => m.holds_restart).map((m) => m.name);
+  return names.length ? `Galactus was asked to restart. It waits until the installation of ${names.join(', ')} is over.` : '';
+}
+
+/** [text, tone] of an installation's state. */
+export function installState(m) {
+  return { queued: ['waiting', 'muted'], installing: ['installing', 'live'], installed: ['installed', 'ok'], failed: ['failed', 'danger'], interrupted: ['interrupted', 'danger'] }[m.state] || ['unknown', 'muted'];
+}
 
 /**
- * The installation to show outside its dialog: the latest one of a role that
- * runs or did not end well. Not once it was dismissed, nor when the machine
- * got there another way (`present`: names and addresses that are there).
+ * The installations of a role ('' is the fleet) still worth showing, first
+ * come first: those that have not ended, and failed or interrupted ones that nobody
+ * dismissed or tried again since.
  */
-export function openInstall(installs, role, dismissed = '', present = []) {
-  const last = (installs || []).find((m) => (m.role || 'fleet') === (role || 'fleet'));
-  if (!last || !UNFINISHED.includes(last.state)) return null;
-  if (last.state === 'installing') return last;
-  const there = present.some((p) => p === last.host || p.toLowerCase() === last.name.toLowerCase());
-  return last.id === dismissed || there ? null : last;
+export function openInstalls(installs, role) {
+  const mine = installs.filter((m) => (m.role === 'cluster') === (role === 'cluster'));
+  const at = (m) => Date.parse(m.started_at) || 0;
+  return mine
+    .filter((m) => m.state === 'installing' || m.state === 'queued' || (notInstalled(m) && !mine.some((o) => o.host === m.host && at(o) > at(m))))
+    .sort((a, b) => at(a) - at(b));
 }
 
 /** Drops what a follower has seen already from a log that is sent from its start again. */

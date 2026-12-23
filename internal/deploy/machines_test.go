@@ -4,11 +4,14 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -29,7 +32,7 @@ case "$*" in
 	echo '{"system":"x86_64-linux","name":"rescue","host_key":"` + testFingerprint + `","disks":[{"path":"/dev/sda","size":"20GB","model":"X"}]}' ;;
 *)
 	echo "using $GALACTUS_ENROL_TOKEN"
-	while [ ! -e "$0.go" ]; do [ -e "$0" ] || exit 1; sleep 0.05; done
+	while [ ! -e "$0.go" ] && [ ! -e "$0.go-${1#*@}" ]; do [ -e "$0" ] || exit 1; sleep 0.05; done
 	case $1 in *@bad) echo "install-fleet-machine: it broke" >&2; exit 1 ;; esac
 	echo connected ;;
 esac
@@ -115,6 +118,94 @@ func TestMachineInstall(t *testing.T) {
 	}
 }
 
+type tokenNodes struct {
+	core.Nodes
+	made atomic.Int32
+}
+
+func (n *tokenNodes) NewEnrolToken(context.Context, time.Duration) (string, error) {
+	return fmt.Sprintf("fresh-token-%d", n.made.Add(1)), nil
+}
+
+// Several at once: as many as the memory carries run, the others wait their
+// turn, and one that waits can be taken back.
+func TestMachineInstallsSideBySide(t *testing.T) {
+	w, prog, key := machineWorld(t)
+	nodes := &tokenNodes{}
+	w.svc.nodes = nodes
+	w.svc.freeMemory = func() int { return 2*machineMemoryMB + 100 }
+	ctx := context.Background()
+	install := func(host, name string) (core.MachineInstall, error) {
+		return w.svc.InstallMachine(ctx, core.MachineInstallRequest{MachineLogin: core.MachineLogin{Host: host, KeyID: key.ID}, Name: name, Disk: "/dev/sda", HostKey: testFingerprint})
+	}
+	ids := map[string]string{}
+	for i, want := range []core.MachineInstallState{core.MachineInstalling, core.MachineInstalling, core.MachineQueued, core.MachineQueued} {
+		name := string(rune('a' + i))
+		m, err := install("host-"+name, name)
+		if err != nil || m.State != want {
+			t.Fatalf("%s: %+v %v, want %s", name, m, err, want)
+		}
+		ids[name] = m.ID
+	}
+	if _, err := install("host-a", "other"); !errors.Is(err, core.ErrConflict) {
+		t.Errorf("the same machine twice: %v", err)
+	}
+	if _, err := install("elsewhere", "C"); !errors.Is(err, core.ErrConflict) {
+		t.Errorf("the name of one that waits: %v", err)
+	}
+	if err := w.svc.RemoveMachineInstall(ctx, ids["a"]); !errors.Is(err, core.ErrConflict) {
+		t.Errorf("a running one was removed: %v", err)
+	}
+	if err := w.svc.RemoveMachineInstall(ctx, ids["c"]); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.svc.RemoveMachineInstall(ctx, ids["c"]); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("removed twice: %v", err)
+	}
+	if a, _ := w.svc.Audit(ctx, ids["c"], 0); len(a) != 1 || !strings.Contains(a[0].Result, "nothing was changed") {
+		t.Errorf("audit: %+v", a)
+	}
+
+	// When one ends, the next one starts by itself.
+	os.WriteFile(prog+".go-host-a", nil, 0o600)
+	os.WriteFile(prog+".go-host-d", nil, 0o600)
+	var log bytes.Buffer
+	if err := w.svc.MachineLog(ctx, ids["d"], &log, true); err != nil {
+		t.Fatal(err)
+	}
+	if s := log.String(); !strings.Contains(s, "waiting: ") || !strings.Contains(s, "d is a node") || strings.Contains(s, "fresh-token") {
+		t.Errorf("log:\n%s", s)
+	}
+	all, err := w.svc.MachineInstalls(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]core.MachineInstallState{}
+	for _, m := range all {
+		got[m.Name] = m.State
+	}
+	if want := map[string]core.MachineInstallState{"a": core.MachineInstalled, "b": core.MachineInstalling, "d": core.MachineInstalled}; !maps.Equal(got, want) {
+		t.Errorf("%v, want %v", got, want)
+	}
+	os.WriteFile(prog+".go", nil, 0o600)
+	w.svc.MachineLog(ctx, ids["b"], &log, true)
+	if n := nodes.made.Load(); n != 3 {
+		t.Errorf("%d tokens for three installations", n)
+	}
+	if args, _ := os.ReadFile(prog + ".args"); strings.Contains(string(args), "host-c") {
+		t.Error("the one that was taken back was installed")
+	}
+	if err := w.svc.RemoveMachineInstall(ctx, ids["a"]); err != nil {
+		t.Errorf("forgetting one that ended: %v", err)
+	}
+	w.bus.mu.Lock()
+	last := w.bus.msgs[len(w.bus.msgs)-1]
+	w.bus.mu.Unlock()
+	if list, ok := last.Payload.([]core.MachineInstall); !ok || last.Topic != core.TopicMachines || len(list) != 2 {
+		t.Errorf("last event: %+v", last)
+	}
+}
+
 func TestMachineInstallRefuses(t *testing.T) {
 	w, prog, key := machineWorld(t)
 	good := core.MachineInstallRequest{MachineLogin: core.MachineLogin{Host: "h", KeyID: key.ID}, Name: "box", Disk: "/dev/sda", HostKey: testFingerprint, EnrolToken: "t"}
@@ -151,21 +242,24 @@ func TestMachineInstallRefuses(t *testing.T) {
 // stopInstaller ends what a test left running, before its directory goes.
 func stopInstaller(t *testing.T, w *world) {
 	t.Cleanup(func() {
-		d := w.svc.installDir()
-		if l, _ := d.lock(false); l != nil {
-			l.Close()
-			return
-		}
-		signalRunner(t, w, syscall.SIGTERM)
-		if l, err := d.lock(true); err == nil {
-			l.Close()
+		all, _ := filepath.Glob(string(w.svc.installDir("*")))
+		for _, p := range all {
+			d := installDir(p)
+			if l, _ := d.lock(false); l != nil {
+				l.Close()
+				continue
+			}
+			signalRunner(t, d, syscall.SIGTERM)
+			if l, err := d.lock(true); err == nil {
+				l.Close()
+			}
 		}
 	})
 }
 
-func signalRunner(t *testing.T, w *world, sig syscall.Signal) {
+func signalRunner(t *testing.T, d installDir, sig syscall.Signal) {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join(string(w.svc.installDir()), "lock"))
+	b, err := os.ReadFile(filepath.Join(string(d), "lock"))
 	pid, _ := strconv.Atoi(strings.TrimSpace(string(b)))
 	if err != nil || pid < 2 {
 		t.Fatalf("no runner: %q %v", b, err)
@@ -222,7 +316,7 @@ func TestMachineInstallSurvivesRestart(t *testing.T) {
 			w.svc.Close()
 			if while == "away" {
 				os.WriteFile(prog+".go", nil, 0o600)
-				l, err := w.svc.installDir().lock(true)
+				l, err := w.svc.installDir(m.ID).lock(true)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -260,6 +354,9 @@ func TestMachineInstallSurvivesRestart(t *testing.T) {
 			w.svc.Close()
 			got.State, got.EndedAt = core.MachineInstalling, time.Time{}
 			kvPutJSON(context.Background(), w.kv, nsMachines, m.ID, got)
+			d := w.svc.installDir(m.ID)
+			mkPrivateDir(string(d))
+			writeJSONFile(d.result(), installResult{})
 			w.start()
 			if got, log := endOf(t, w.world, m.ID); got.State != core.MachineInstalled {
 				t.Errorf("joined twice: %+v\n%s", got, log)
@@ -280,7 +377,7 @@ func mustRead(t *testing.T, path string) string {
 func TestMachineInstallSurvivesRestartFleet(t *testing.T) {
 	w, prog, key := machineWorld(t)
 	m := beginInstall(t, w, prog, key, core.MachineFleet)
-	if _, err := os.Stat(w.svc.installDir().request()); err == nil {
+	if _, err := os.Stat(w.svc.installDir(m.ID).request()); err == nil {
 		t.Error("the token is still on the disk")
 	}
 	w.svc.Close()
@@ -296,7 +393,7 @@ func TestMachineInstallInterrupted(t *testing.T) {
 	w, prog, key := machineWorld(t)
 	m := beginInstall(t, w, prog, key, core.MachineFleet)
 	w.svc.Close()
-	signalRunner(t, w, syscall.SIGKILL)
+	signalRunner(t, w.svc.installDir(m.ID), syscall.SIGKILL)
 	var rec machineRecord
 	kvGetJSON(context.Background(), w.kv, nsMachines, m.ID, &rec)
 	rec.BootID = "the boot before"
@@ -314,7 +411,7 @@ func TestMachineInstallInterruptedAtBoot(t *testing.T) {
 	w, prog := clusterInstallWorld(t)
 	m := beginInstall(t, w.world, prog, w.key, core.MachineCluster)
 	w.svc.Close()
-	signalRunner(t, w.world, syscall.SIGKILL)
+	signalRunner(t, w.svc.installDir(m.ID), syscall.SIGKILL)
 	w.svc.appendLog(m.ID, "x\nwaiting for One to start")
 	w.start()
 	if got, log := endOf(t, w.world, m.ID); got.State != core.MachineInstalled || len(w.view().Machines) != 1 {
@@ -336,14 +433,15 @@ func TestMachineInstallUnit(t *testing.T) {
 	if got, _ := endOf(t, w, m.ID); got.State != core.MachineFailed || !strings.Contains(got.Error, "nothing was changed") {
 		t.Errorf("%+v", got)
 	}
-	if _, err := os.Stat(w.svc.installDir().request()); err == nil {
+	if _, err := os.Stat(w.svc.installDir(m.ID).request()); err == nil {
 		t.Error("the request is left for a later start of the unit")
 	}
 	os.WriteFile(prog+".go", nil, 0o600)
 	if m, err = w.svc.InstallMachine(context.Background(), req); err != nil {
 		t.Fatal(err)
 	}
-	if err := runInstall(context.Background(), w.cfg.DataDir); err != nil {
+	eventually(t, "the request", func() bool { _, err := os.Stat(w.svc.installDir(m.ID).request()); return err == nil })
+	if err := runInstalls(context.Background(), w.cfg.DataDir); err != nil {
 		t.Fatal(err)
 	}
 	w.svc.MachineLog(context.Background(), m.ID, io.Discard, true)
@@ -357,20 +455,23 @@ func TestAwaitInstall(t *testing.T) {
 	w, prog, key := machineWorld(t)
 	m := beginInstall(t, w, prog, key, core.MachineFleet)
 	ctx := context.Background()
-	w.svc.AwaitInstall(ctx, func(string) { t.Error("waits although it survives") })
+	w.svc.AwaitInstalls(ctx, func(string) { t.Error("waits although it survives") })
 	w.svc.installSurvives = false
 	said, done := make(chan string, 9), make(chan struct{})
 	go func() {
 		defer close(done)
-		w.svc.AwaitInstall(ctx, func(what string) { said <- what })
+		w.svc.AwaitInstalls(ctx, func(what string) { said <- what })
 	}()
-	if what := <-said; what != "the installation of One (192.0.2.9)" || w.svc.RestartWaits() != what {
-		t.Errorf("waits for %q, says %q", what, w.svc.RestartWaits())
+	if what := <-said; what != "the installation of One" {
+		t.Errorf("waits for %q", what)
 	}
 	select {
 	case <-done:
 		t.Fatal("did not wait")
 	case <-time.After(300 * time.Millisecond):
+	}
+	if all, _ := w.svc.MachineInstalls(ctx); !all[0].HoldsRestart {
+		t.Errorf("not said: %+v", all[0])
 	}
 	os.WriteFile(prog+".go", nil, 0o600)
 	<-done
@@ -379,5 +480,75 @@ func TestAwaitInstall(t *testing.T) {
 	}
 	if _, err := w.svc.InstallMachine(ctx, core.MachineInstallRequest{MachineLogin: core.MachineLogin{Host: "h", KeyID: key.ID}, Name: "box", Disk: "/dev/sda", HostKey: testFingerprint, EnrolToken: "t"}); !errors.Is(err, core.ErrConflict) || !strings.Contains(err.Error(), "about to restart") {
 		t.Errorf("a new one while stopping: %v", err)
+	}
+}
+
+// Several at once, one of them waiting: a restart takes up those that run and
+// gives up the one that waits, untouched.
+func TestMachineInstallsSurviveRestart(t *testing.T) {
+	w, prog, key := machineWorld(t)
+	stopInstaller(t, w)
+	ids := map[string]string{}
+	add := func(name string, free int) {
+		w.svc.freeMemory = func() int { return free }
+		m, err := w.svc.InstallMachine(context.Background(), core.MachineInstallRequest{MachineLogin: core.MachineLogin{Host: "host-" + name, KeyID: key.ID}, Name: name, Disk: "/dev/sda", HostKey: testFingerprint, EnrolToken: "t"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[name] = m.ID
+	}
+	add("a", 1<<20)
+	add("b", 1<<20)
+	add("c", 0)
+	eventually(t, "both installers run", func() bool {
+		b, _ := os.ReadFile(prog + ".env")
+		return strings.Count(string(b), "\n") == 2
+	})
+	w.svc.Close()
+	os.WriteFile(prog+".go-host-a", nil, 0o600)
+	w.start()
+	w.svc.MachineLog(context.Background(), ids["a"], io.Discard, true)
+	state := func(name string) core.MachineInstall {
+		var m core.MachineInstall
+		kvGetJSON(context.Background(), w.kv, nsMachines, ids[name], &m)
+		return m
+	}
+	if a, b, c := state("a"), state("b"), state("c"); a.State != core.MachineInstalled || b.State != core.MachineInstalling || c.State != core.MachineFailed || !strings.Contains(c.Error, "Nothing was changed") {
+		t.Errorf("%+v\n%+v\n%+v", a, b, c)
+	}
+	os.WriteFile(prog+".go", nil, 0o600)
+	w.svc.MachineLog(context.Background(), ids["b"], io.Discard, true)
+	if b := state("b"); b.State != core.MachineInstalled {
+		t.Errorf("%+v", b)
+	}
+	if left, _ := filepath.Glob(string(w.svc.installDir("*"))); len(left) > 0 {
+		t.Errorf("left: %v", left)
+	}
+}
+
+// The unit is one process for all, also for what comes while it is at work.
+func TestRunInstalls(t *testing.T) {
+	w, prog, _ := machineWorld(t)
+	put := func(id string) {
+		if err := w.svc.installDir(id).put(installRequest{Program: prog, Args: []string{"root@" + id}, BootID: bootID()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("one")
+	done := make(chan error)
+	go func() { done <- runInstalls(context.Background(), w.cfg.DataDir) }()
+	eventually(t, "the first is taken", func() bool { p, _, _ := w.svc.installDir("one").look(); return p == installRunning })
+	put("two")
+	os.WriteFile(prog+".go-two", nil, 0o600)
+	eventually(t, "the second ends", func() bool { p, _, _ := w.svc.installDir("two").look(); return p == installEnded })
+	if p, _, _ := w.svc.installDir("one").look(); p != installRunning {
+		t.Errorf("the first: %v", p)
+	}
+	os.WriteFile(prog+".go-one", nil, 0o600)
+	if err := <-done; err != nil {
+		t.Error(err)
+	}
+	if p, res, _ := w.svc.installDir("one").look(); p != installEnded || res.Error != "" {
+		t.Errorf("%v %+v", p, res)
 	}
 }

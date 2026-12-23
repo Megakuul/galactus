@@ -63,8 +63,14 @@ made), put its public half on the machine and enter the address. The console
 shows the host key and the disks, you choose the disk and type the machine's
 name, and the output of the installation is shown as it runs.
 
-The server runs the program above, one machine at a time. It evaluates the
-new system, which takes about 700 MB of its memory for some seconds; the
+**Several at once.** Every installation has a dialog of its own. Close it, or
+choose **Install another machine**, and add the next one; those under way are
+listed above the nodes and lead back to their output. As many run side by side
+as the server's memory carries (1 GB each, at most eight). The others wait and
+start by themselves; the cross takes one out again.
+
+The server runs the program above. It evaluates the
+new system, which takes about 700 MB of its memory; the
 machine builds it. When the server runs out of memory the installation ends
 first.
 
@@ -75,7 +81,7 @@ machine joins even if its installer ended while Galactus was away.
 
 | What happens | What you see |
 |---|---|
-| galactusd restarts, crashes or is updated | the installation goes on |
+| galactusd restarts, crashes or is updated | what is being installed goes on. Machines that were still waiting are unchanged, but have to be added again |
 | galactusd runs as a systemd service of your own, without `install_unit` | a stop waits until the installation is over; Deploy > Cluster, Fleet and `systemctl status` say for what. galactusd asks systemd for the time, so the unit needs `Type=notify` |
 | this server itself restarts or crashes | **interrupted**, with the reason and **Try again**, in Deploy > Cluster or Fleet. If the new system was on the disk already, Galactus first waits ten minutes for the machine and finishes the rest |
 | galactusd is the first process of a container, or a service without `Type=notify` | a stop cuts it off: interrupted, as above |
@@ -86,7 +92,7 @@ longer starts.
 
 Without the NixOS module, set `"install_unit": true` and have a unit outside
 galactusd's run `galactusd run-install <data_dir>` as the same user whenever
-`<data_dir>/deploy/install/request.json` exists, with the installers on its
+`<data_dir>/deploy/install/*/request.json` exists, with the installers on its
 PATH (`nix/module.nix` shows both units).
 
 **The server keeps a root login on every machine it installs**, with that key.

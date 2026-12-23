@@ -198,14 +198,18 @@
 .enrol-after { margin: 0; }
 .machine-key { overflow-wrap: anywhere; }
 .enrol-stage .log-wrap { min-width: 0; }
+.installs { margin-bottom: var(--s-5); }
+.install-row { padding: 0 var(--s-2) 0 0; gap: var(--s-1); }
+.install-open {
+  display: flex; align-items: center; gap: var(--s-3); flex: 1; min-width: 0; min-height: 56px;
+  padding: var(--s-3) var(--s-2) var(--s-3) var(--s-4); background: none; border: 0; color: inherit; text-align: left;
+}
+.install-open:hover { background: var(--surface-2); }
 .enrol-wait {
   display: flex; align-items: center; gap: var(--s-3); padding: var(--s-3) var(--s-4);
   border: 1px solid var(--accent-line); border-radius: var(--r-md); background: var(--accent-soft); font-weight: 550;
 }
 .enrol-wait .orbit { color: var(--accent); }
-.install-notice { display: grid; gap: var(--s-3); margin-bottom: var(--s-5); }
-.install-notice[hidden] { display: none; }
-.install-actions { display: flex; gap: var(--s-2); }
 .enrol-stage .empty { padding: var(--s-2) 0 var(--s-4); }
 .enrol-stage .empty-art .icon { color: var(--ok); }
 

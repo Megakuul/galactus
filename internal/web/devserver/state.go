@@ -268,7 +268,7 @@ var allTopics = map[string]bool{
 	core.TopicSessionEvent: true, core.TopicSessionState: true, topicSessionDelta: true,
 	core.TopicQuestion: true, core.TopicIdea: true, core.TopicNode: true, core.TopicJob: true,
 	core.TopicAccount: true, core.TopicPullRequest: true, core.TopicDelivery: true, core.TopicProject: true,
-	core.TopicDeployment: true, core.TopicTarget: true, core.TopicPreview: true, core.TopicCluster: true, core.TopicMachine: true,
+	core.TopicDeployment: true, core.TopicTarget: true, core.TopicPreview: true, core.TopicCluster: true, core.TopicMachines: true,
 	topicPreviewRemoved: true, core.TopicNodeRemoved: true, core.TopicAccountRemoved: true,
 }
 

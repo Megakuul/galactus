@@ -82,7 +82,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		// A second signal ends the waiting.
 		hold, done := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 		defer done()
-		a.AwaitInstall(hold)
+		a.AwaitInstalls(hold)
 		endRun()
 	}()
 

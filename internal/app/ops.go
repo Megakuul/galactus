@@ -90,18 +90,18 @@ func notifyTo(socket, state string) error {
 	return err
 }
 
-// AwaitInstall keeps a stop that was asked for from cutting off the
-// installation of a machine that would end with galactusd: it blocks until
+// AwaitInstalls keeps a stop that was asked for from cutting off the
+// installations of machines that would end with galactusd: it blocks until
 // that is over or ctx ends, while everything goes on as before. Where
 // installations survive a restart it returns at once. So it does when the
 // server itself goes down, and when systemd cannot be asked for more time:
 // it would then kill the sessions instead of letting them end.
-func (a *App) AwaitInstall(ctx context.Context) {
+func (a *App) AwaitInstalls(ctx context.Context) {
 	if notifySocket == "" || serverStops(ctx) {
 		return
 	}
 	said := false
-	a.Deployments.AwaitInstall(ctx, func(what string) {
+	a.Deployments.AwaitInstalls(ctx, func(what string) {
 		if !said {
 			said = true
 			a.log.Info("asked to stop; waiting for " + what)

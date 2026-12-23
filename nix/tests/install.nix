@@ -25,9 +25,9 @@ let
     boot=$(cat /proc/sys/kernel/random/boot_id)
     now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
     sqlite3 /var/lib/galactus/galactus.db "insert into kv values ('deploy.machines', '$id', '{\"id\":\"$id\",\"host\":\"192.0.2.9\",\"name\":\"box\",\"disk\":\"/dev/sda\",\"key_id\":\"k\",\"state\":\"installing\",\"started_at\":\"$now\",\"boot_id\":\"$boot\"}')"
-    d=/var/lib/galactus/deploy/install
+    d=/var/lib/galactus/deploy/install/$id
     mkdir -p $d
-    echo "{\"id\":\"$id\",\"program\":\"install-fleet-machine\",\"args\":[],\"token\":\"secret-token\",\"boot_id\":\"$boot\"}" > $d/new
+    echo "{\"program\":\"install-fleet-machine\",\"args\":[],\"token\":\"secret-token\",\"boot_id\":\"$boot\"}" > $d/new
     mv $d/new $d/request.json
   '';
 in
@@ -71,7 +71,7 @@ pkgs.testers.runNixOSTest {
     with subtest("a restart of galactusd leaves the installer alone"):
         pid = begin("m1")
         server.succeed(f"grep -q galactus-install.service /proc/{pid}/cgroup")
-        server.fail(f"test -e {base}/deploy/install/request.json")
+        server.fail(f"test -e {base}/deploy/install/m1/request.json")
         server.succeed("systemctl restart galactus.service")
         server.succeed("systemctl kill -s KILL galactus.service")
         server.wait_until_succeeds("test $(systemctl show -p NRestarts --value galactus.service) -ge 1", timeout=60)

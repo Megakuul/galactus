@@ -1073,10 +1073,10 @@ in
       systemd.paths.galactus-install = {
         description = "Installations of machines asked for by Galactus";
         wantedBy = [ "multi-user.target" ];
-        pathConfig.PathExists = "${cfg.dataDir}/deploy/install/request.json";
+        pathConfig.PathExistsGlob = "${cfg.dataDir}/deploy/install/*/request.json";
       };
       systemd.services.galactus-install = {
-        description = "Install a machine for Galactus";
+        description = "Install machines for Galactus";
         # An update of this server leaves a running installation alone.
         restartIfChanged = false;
         stopIfChanged = false;

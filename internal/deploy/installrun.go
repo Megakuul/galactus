@@ -18,16 +18,17 @@ import (
 	"github.com/megakuul/galactus/internal/core"
 )
 
-// The installer of a machine runs in a process of its own, `galactusd
-// run-install <data dir>`, so that it outlives a restart or update of
-// galactusd: a machine whose installation is cut off has no system. With the
-// NixOS module it is a systemd unit (galactus-install.service) that starts
-// when the request file appears; elsewhere galactusd starts it detached.
+// The installer of a machine runs outside galactusd, as `galactusd
+// run-install <data dir> [id]`, so that it outlives a restart or update of
+// it: a machine whose installation is cut off has no system. With the NixOS
+// module that is a systemd unit (galactus-install.service), which starts when
+// a request file appears and serves all there are; elsewhere galactusd starts
+// a detached process for each installation.
 //
-// Both sides meet in <data dir>/deploy/install:
+// Both sides meet in <data dir>/deploy/install/<id>:
 //
 //	request.json  what to install; the runner deletes it when it takes it
-//	lock          held by the runner for as long as it lives
+//	lock          held by the runner while the installation runs
 //	result.json   how it ended
 //
 // So whoever gets the lock and finds neither file knows that the runner died.
@@ -38,7 +39,6 @@ const (
 )
 
 type installRequest struct {
-	ID      string           `json:"id"`
 	Role    core.MachineRole `json:"role,omitempty"`
 	Program string           `json:"program"`
 	Args    []string         `json:"args"`
@@ -49,14 +49,15 @@ type installRequest struct {
 }
 
 type installResult struct {
-	ID string `json:"id"`
 	// Error is empty when the machine is installed.
 	Error string `json:"error,omitempty"`
 }
 
 type installDir string
 
-func (s *Service) installDir() installDir { return installDir(filepath.Join(s.dir, "install")) }
+func (s *Service) installDir(id string) installDir {
+	return installDir(filepath.Join(s.dir, "install", id))
+}
 
 func (d installDir) request() string { return filepath.Join(string(d), "request.json") }
 func (d installDir) result() string  { return filepath.Join(string(d), "result.json") }
@@ -134,12 +135,9 @@ func (d installDir) put(req installRequest) error {
 		return err
 	}
 	if l == nil {
-		return fmt.Errorf("%w: another installation still runs", core.ErrConflict)
+		return fmt.Errorf("%w: this installation runs already", core.ErrConflict)
 	}
 	defer l.Close()
-	if err := os.Remove(d.result()); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
 	return writeJSONFile(d.request(), req)
 }
 
@@ -152,8 +150,8 @@ const (
 	installLost // the runner died
 )
 
-// look tells how far installation id is.
-func (d installDir) look(id string) (installPhase, installResult, error) {
+// look tells how far the installation is.
+func (d installDir) look() (installPhase, installResult, error) {
 	var res installResult
 	if _, err := os.Stat(string(d)); errors.Is(err, os.ErrNotExist) {
 		return installLost, res, nil
@@ -166,32 +164,27 @@ func (d installDir) look(id string) (installPhase, installResult, error) {
 		return installRunning, res, nil
 	}
 	defer l.Close()
-	if err := readJSONFile(d.result(), &res); err == nil && res.ID == id {
+	if err := readJSONFile(d.result(), &res); err == nil {
 		return installEnded, res, nil
 	}
-	var req installRequest
-	if err := readJSONFile(d.request(), &req); err == nil && req.ID == id {
+	if _, err := os.Stat(d.request()); err == nil {
 		return installWaiting, installResult{}, nil
 	}
 	return installLost, installResult{}, nil
 }
 
 // withdraw takes back a request that no runner took. False: one just did.
-func (d installDir) withdraw(id string) bool {
+func (d installDir) withdraw() bool {
 	l, err := d.lock(false)
 	if err != nil || l == nil {
 		return false
 	}
 	defer l.Close()
-	var req installRequest
-	if err := readJSONFile(d.request(), &req); err != nil || req.ID != id {
-		return false
-	}
 	return os.Remove(d.request()) == nil
 }
 
-// spawnRunner starts the runner detached from this process.
-func spawnRunner(dataDir string) error {
+// spawnRunner starts the runner of one installation detached from this process.
+func spawnRunner(dataDir, id string) error {
 	self, err := os.Executable()
 	if err != nil {
 		return err
@@ -199,7 +192,7 @@ func spawnRunner(dataDir string) error {
 	if dataDir, err = filepath.Abs(dataDir); err != nil {
 		return err
 	}
-	c := exec.Command(self, runInstallCommand, dataDir)
+	c := exec.Command(self, runInstallCommand, dataDir, id)
 	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := c.Start(); err != nil {
 		return err
@@ -216,24 +209,76 @@ func outlivesUs() bool {
 	return pid != 1 && os.Getenv("SYSTEMD_EXEC_PID") != strconv.Itoa(pid)
 }
 
-// MaybeRunInstall makes the process the runner of an installation and exits,
+// MaybeRunInstall makes the process the runner of installations and exits,
 // if it was started as one. Programs that use this package call it first.
 func MaybeRunInstall() {
-	if len(os.Args) != 3 || os.Args[1] != runInstallCommand {
+	if len(os.Args) < 3 || os.Args[1] != runInstallCommand {
 		return
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
-	if err := runInstall(ctx, os.Args[2]); err != nil {
+	var err error
+	if len(os.Args) > 3 {
+		err = runInstall(ctx, os.Args[2], os.Args[3])
+	} else {
+		err = runInstalls(ctx, os.Args[2])
+	}
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "galactusd run-install:", err)
 		os.Exit(1)
 	}
 	os.Exit(0)
 }
 
-func runInstall(ctx context.Context, dataDir string) error {
+// runInstalls runs every installation asked for, also those that are asked for
+// while it is at it, and returns when none is left. systemd starts it again
+// for a request that comes in just then.
+func runInstalls(ctx context.Context, dataDir string) error {
+	type end struct {
+		id  string
+		err error
+	}
+	ends := make(chan end)
+	running := map[string]bool{}
+	var failed error
+	for {
+		found, err := filepath.Glob(filepath.Join(dataDir, "deploy", "install", "*", "request.json"))
+		if err != nil {
+			return err
+		}
+		for _, f := range found {
+			// One that failed stays marked: it is not tried in a loop.
+			id := filepath.Base(filepath.Dir(f))
+			if _, known := running[id]; known || ctx.Err() != nil {
+				continue
+			}
+			running[id] = true
+			go func() { ends <- end{id, runInstall(ctx, dataDir, id)} }()
+		}
+		busy := false
+		for _, r := range running {
+			busy = busy || r
+		}
+		if !busy {
+			return failed
+		}
+		select {
+		case e := <-ends:
+			running[e.id] = false
+			if e.err != nil {
+				failed = errors.Join(failed, fmt.Errorf("%s: %w", e.id, e.err))
+			}
+		case <-time.After(installPoll):
+		}
+	}
+}
+
+func runInstall(ctx context.Context, dataDir, id string) error {
+	if !idRE.MatchString(id) {
+		return fmt.Errorf("invalid installation %q", id)
+	}
 	dir := filepath.Join(dataDir, "deploy")
-	d := installDir(filepath.Join(dir, "install"))
+	d := installDir(filepath.Join(dir, "install", id))
 	l, err := d.lock(true)
 	if err != nil {
 		return err
@@ -256,15 +301,12 @@ func runInstall(ctx context.Context, dataDir string) error {
 	if err != nil {
 		return err
 	}
-	if !idRE.MatchString(req.ID) {
-		return fmt.Errorf("invalid installation %q", req.ID)
-	}
 	if req.BootID != bootID() {
-		return writeJSONFile(d.result(), installResult{ID: req.ID, Error: "this server restarted before the installation began; nothing was changed"})
+		return writeJSONFile(d.result(), installResult{Error: "this server restarted before the installation began; nothing was changed"})
 	}
-	lg, err := openLogFile(filepath.Join(dir, "logs", req.ID+".log"))
+	lg, err := openLogFile(filepath.Join(dir, "logs", id+".log"))
 	if err != nil {
-		return errors.Join(err, writeJSONFile(d.result(), installResult{ID: req.ID, Error: "the installation did not begin: " + err.Error()}))
+		return errors.Join(err, writeJSONFile(d.result(), installResult{Error: "the installation did not begin: " + err.Error()}))
 	}
 	defer lg.Close()
 	var secrets []string
@@ -280,7 +322,7 @@ func runInstall(ctx context.Context, dataDir string) error {
 	w := io.MultiWriter(lg, said)
 	c.Stdout, c.Stderr = w, w
 	err = c.Run()
-	res := installResult{ID: req.ID}
+	res := installResult{}
 	if err != nil {
 		if ctx.Err() != nil {
 			// No result: that is how galactusd sees that it was cut off.

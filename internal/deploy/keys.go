@@ -132,11 +132,8 @@ func (s *Service) DeleteKey(ctx context.Context, id string) error {
 			return fmt.Errorf("%w: key %q is used by the cluster machine %s", core.ErrConflict, k.Name, m.Name)
 		}
 	}
-	s.mu.Lock()
-	m := s.machine
-	s.mu.Unlock()
-	if m != nil && m.KeyID == id {
-		return fmt.Errorf("%w: key %q is installing %s", core.ErrConflict, k.Name, m.Name)
+	if name := s.keyInstalls(id); name != "" {
+		return fmt.Errorf("%w: key %q is installing %s", core.ErrConflict, k.Name, name)
 	}
 	if err := os.Remove(s.keysDir() + "/" + id); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err

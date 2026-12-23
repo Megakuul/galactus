@@ -98,12 +98,17 @@ type Service struct {
 	active map[string]chan struct{} // deployment ID -> closed when it ends
 	runs   map[string]*run          // deployment ID -> what Cancel needs (cancel.go)
 	audits int
+	// installs are the machines being installed and those waiting for it, in
+	// the order they were asked for (machines.go).
+	installs []*machineJob
+	// installsPub keeps the published lists of installations in order.
+	installsPub sync.Mutex
+	// freeMemory is what this server could give to installers, in MB.
+	freeMemory func() int
 	// saveLock orders the writes of deployment records; it is taken before mu.
 	saveLock sync.Mutex
-	// machine is the one being installed (machines.go), if any.
-	machine *core.MachineInstall
-	// stopping: galactusd waits for that installation before it restarts and
-	// takes no further one.
+	// stopping: galactusd was told to stop and waits for the installations
+	// that would end with it; no further one starts.
 	stopping bool
 	// installer replaces the program that does it in tests.
 	installer string
@@ -152,6 +157,7 @@ func newService(cfg config.Config, store core.Store, projects core.Projects, nod
 		clusterLock: make(chan struct{}, 1),
 		clusterSeen: map[string]machineSeen{},
 		clusterBusy: map[string]bool{},
+		freeMemory:  availableMemory,
 		// The unit is not part of galactusd's.
 		installSurvives: cfg.InstallUnit || outlivesUs(),
 	}

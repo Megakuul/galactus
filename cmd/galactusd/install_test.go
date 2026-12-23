@@ -20,7 +20,7 @@ import (
 func TestStopWaitsForInstall(t *testing.T) {
 	needBinary(t)
 	d := writeConfig(t, nil)
-	dir := filepath.Join(d.dataDir, "deploy", "install")
+	dir := filepath.Join(d.dataDir, "deploy", "install", "m1")
 	for _, p := range []string{dir, filepath.Join(d.dataDir, "deploy", "logs")} {
 		if err := os.MkdirAll(p, 0o700); err != nil {
 			t.Fatal(err)
@@ -31,7 +31,7 @@ func TestStopWaitsForInstall(t *testing.T) {
 		t.Fatal(err)
 	}
 	boot, _ := os.ReadFile("/proc/sys/kernel/random/boot_id")
-	req, _ := json.Marshal(map[string]any{"id": "m1", "program": prog, "boot_id": strings.TrimSpace(string(boot))})
+	req, _ := json.Marshal(map[string]any{"program": prog, "boot_id": strings.TrimSpace(string(boot))})
 	if err := os.WriteFile(filepath.Join(dir, "request.json"), req, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func TestStopWaitsForInstall(t *testing.T) {
 		t.Fatalf("%q", s)
 	}
 	cmd.Process.Signal(syscall.SIGTERM)
-	if s := said(); !strings.Contains(s, "EXTEND_TIMEOUT_USEC=") || !strings.Contains(s, "until the installation of box (192.0.2.9) is over") {
+	if s := said(); !strings.Contains(s, "EXTEND_TIMEOUT_USEC=") || !strings.Contains(s, "until the installation of box is over") {
 		t.Fatalf("told to stop, it says %q", s)
 	}
 	select {

@@ -26,9 +26,12 @@ func init() { deploy.MaybeRunInstall() }
 // endInstaller stops the runner in data, which waits for the machine on port
 // 22. It would outlive the test.
 func endInstaller(t *testing.T, data string) {
-	b, _ := os.ReadFile(filepath.Join(data, "deploy", "install", "lock"))
-	if pid, _ := strconv.Atoi(strings.TrimSpace(string(b))); pid > 1 {
-		syscall.Kill(pid, syscall.SIGTERM)
+	locks, _ := filepath.Glob(filepath.Join(data, "deploy", "install", "*", "lock"))
+	for _, l := range locks {
+		b, _ := os.ReadFile(l)
+		if pid, _ := strconv.Atoi(strings.TrimSpace(string(b))); pid > 1 {
+			syscall.Kill(pid, syscall.SIGTERM)
+		}
 	}
 }
 

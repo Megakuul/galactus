@@ -123,6 +123,7 @@ func TestMissingCollaborators(t *testing.T) {
 		{method: "GET", path: "/previews/" + fakePreviewID + "/open"},
 		{method: "GET", path: "/machines"},
 		{method: "POST", path: "/machines", body: `{}`},
+		{method: "DELETE", path: "/machines/m1"},
 		{method: "GET", path: "/cluster"},
 		{method: "POST", path: "/cluster/machines", body: `{}`},
 		{method: "POST", path: "/cluster/machines/cm1/drain", body: `{"drain":true}`},

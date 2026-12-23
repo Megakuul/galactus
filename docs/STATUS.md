@@ -243,6 +243,13 @@ its first message.
 - **The console's "Add a node" dialog**, with the installation by the server,
   in headless Chromium against the demo server, wide and phone-sized, without
   script errors.
+- **Several installations at once** (D75): the queue, taking one out, a restart
+  and the tokens in `internal/deploy/machines_test.go` with a stand-in for the
+  installer; the dialogs and the list in headless Chromium against the demo
+  server, wide and phone-sized, for the cluster and the fleet. Not run: two real
+  machines side by side, how much memory that takes on the server, and
+  `TestRollout` and `TestClusterInstall` (virtual machines) since that change:
+  jobs on the nodes had no `/dev/kvm`.
 - **Windows**: `.github/workflows/windows.yml` on Windows Server, started by hand
   since D53 (before, at every push).
 
@@ -490,7 +497,7 @@ phone. The `deploy` VM test has two cases for it (a hanging `pre_activate`
 through sudo, and a system that is active already); no finished run of them is
 recorded yet. Never tried on a real server.
 
-Installations that survive a restart (D75): tested with a stand-in installer
+Installations that survive a restart (D76): tested with a stand-in installer
 for galactusd going away while it runs and while it ends, for cluster and fleet
 machines, and for a runner that is killed (`internal/deploy`, with the race
 detector); a stop that waits, with the real binary (`cmd/galactusd`); the real
