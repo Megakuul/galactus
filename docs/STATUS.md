@@ -489,3 +489,13 @@ SSH server; the console with the demo data in headless Chromium, desktop and
 phone. The `deploy` VM test has two cases for it (a hanging `pre_activate`
 through sudo, and a system that is active already); no finished run of them is
 recorded yet. Never tried on a real server.
+
+Installations that survive a restart (D75): tested with a stand-in installer
+for galactusd going away while it runs and while it ends, for cluster and fleet
+machines, and for a runner that is killed (`internal/deploy`, with the race
+detector); a stop that waits, with the real binary (`cmd/galactusd`); the real
+units through a restart, a kill and a crash of the server (`vm-install`, run
+through its driver without KVM). The console with the demo data in headless
+Chromium. Not run: a real NixOS installation through
+the runner (`just test-rollout`, adapted to it, needs KVM, which no node gives
+its jobs), and a real server.

@@ -49,8 +49,8 @@ export function installNotice(s, role, watched, present) {
       !m ? null : m.state === 'installing'
         ? h('div', { class: 'enrol-wait', role: 'status' }, h('span', { class: 'orbit is-live' }), h('span', { class: 'grow' }, `Installing ${m.name} (${m.host})`), button('Show', { size: 'sm', onclick: () => openMachine(role) }))
         : h('div', { class: 'error-box', role: 'alert' }, icon('alert-circle'), h('div', { class: 'grow' },
-          h('div', { class: 'error-box-title' }, unfinished(m)),
-          h('div', { class: 'error-box-text' }, `${m.error}. ${m.host}`),
+          h('div', { class: 'error-box-title' }, unfinished(m), ' · ', h('span', { class: 'mono small' }, m.host)),
+          h('div', { class: 'error-box-text' }, `${m.error.charAt(0).toUpperCase()}${m.error.slice(1)}.`),
           h('div', { class: 'install-actions' }, button('Try again', { icon: 'refresh', size: 'sm', onclick: () => openMachine(role, m) }),
             button('Dismiss', { kind: 'ghost', size: 'sm', onclick: () => dismissed.set(m.id) })))));
   });

@@ -204,7 +204,7 @@ Types are in `internal/core/deploy.go`.
 
 | Method | Path | Body -> Response |
 |---|---|---|
-| GET | `/machines` | -> `{"unavailable"?, "cluster_unavailable"?, "installs": [MachineInstall]}`, newest first; the first two say why this server cannot install fleet or cluster machines |
+| GET | `/machines` | -> `{"unavailable"?, "cluster_unavailable"?, "restart_waits"?, "installs": [MachineInstall]}`, newest first; the first two say why this server cannot install fleet or cluster machines, `restart_waits` for which installation a requested restart of Galactus waits. `state` is `installing`, `installed`, `failed` or `interrupted` (cut off, `error` says why) |
 | POST | `/machines/look` | `{"host", "port"?, "user"?, "key_id", "role"?}` logs in and changes nothing; `role` is `fleet` (default) or `cluster` -> `{"system", "name", "host_key", "disks": [{"path", "size", "model"}]}` |
 | POST | `/machines` | the same, and `"name", "disk", "host_key", "authorized_key"?`: erases the disk and installs a fleet machine, or a cluster machine, which then joins -> `MachineInstall`; 409 while another one runs |
 | GET | `/machines/{id}/logs?follow=1` | -> `text/plain` stream |
@@ -240,7 +240,8 @@ Types are in `internal/core/deploy.go`.
 ## Live updates additions
 
 Further SSE topics: `project`, `deployment`, `target`, `cluster` (payload:
-`ClusterView`, administrators only), `preview`,
+`ClusterView`, administrators only), `machine` (payload: `MachineInstall`,
+administrators only), `preview`,
 `preview.removed` (payload: the preview ID as a JSON string), `session.delta`
 (see "Session additions" and Revision 3),
 `node.removed` and `account.removed` (payload: the ID as a JSON string). The
@@ -474,7 +475,7 @@ is not a PNG.
 - Topics: `session.event`, `session.state`, `session.delta`, `question`,
   `idea`, `node`, `node.removed`, `job`, `account`, `account.removed`,
   `pull_request`, `project`, `preview`, `preview.removed`, `deployment`,
-  `target`, `cluster`. A stream without `?topics=` delivers exactly these.
+  `target`, `cluster`, `machine`. A stream without `?topics=` delivers exactly these.
 - `session.delta` is coalesced per client: the pieces of one session that
   arrive within about 50 ms are joined into one event (`Event` with kind
   `delta`, `seq` 0, data `{"text", "thinking": bool}`; a change between
