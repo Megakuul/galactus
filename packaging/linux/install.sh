@@ -432,7 +432,7 @@ need() {
 if command -v podman >/dev/null 2>&1; then
 	say "podman: $(podman --version 2>/dev/null)"
 else
-	say "podman: MISSING. Without it jobs run unisolated as $ME."
+	say "podman: MISSING. Without it jobs run unisolated as $ME, or not at all with --isolation=standard."
 	need podman
 fi
 # Debian ships newuidmap setuid root, Fedora with file capabilities; getcap

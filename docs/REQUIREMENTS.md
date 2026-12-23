@@ -145,10 +145,11 @@ never run on those systems. `docs/STATUS.md` lists what was verified and how.
 - R7.4 Linux: work runs in rootless containers with cgroup limits, with shared
   access to the host GPU. **Partly.** Rootless podman with `/dev/dri` and
   NVIDIA through CDI; without a working rootless runtime jobs run natively,
-  unless the node's owner requires isolation (D33), in which case the node
-  refuses them.
+  unless the node's level is `standard` or `strong` (D33, D70), in which case
+  the node refuses them. `strong` adds walls inside the container.
   GPU access was not checked on real NVIDIA, AMD or Intel hardware.
-- R7.5 macOS and Windows: work runs natively as the user, without isolation.
+- R7.5 macOS and Windows: work runs natively as the user, without isolation;
+  on macOS its own sandbox can be switched on (D70).
   No VMs are used on these machines. **Partly**:
   jobs ran on a real Mac and on Windows Server in CI; STATUS says what did not.
 - R7.6 A Linux node can optionally split off part of its capacity into a

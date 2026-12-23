@@ -220,7 +220,7 @@ func TestEnrolRunShutdown(t *testing.T) {
 	}
 	// The helper said at its start what its owner allows and that jobs are
 	// not isolated in this mode.
-	if l := log.String(); !strings.Contains(l, "owner setting: screenshots:     off") || !strings.Contains(l, "owner setting: containers only: off") || !strings.Contains(l, "WARNING: jobs are NOT isolated") {
+	if l := log.String(); !strings.Contains(l, "owner setting: screenshots:     off") || !strings.Contains(l, "owner setting: isolation:       auto") || !strings.Contains(l, "WARNING: jobs are NOT isolated") {
 		t.Errorf("the start of the helper's log lacks the owner settings or the warning:\n%s", l)
 	}
 }

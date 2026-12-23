@@ -49,8 +49,8 @@ every command.
   record in `docs/STATUS.md` what runs where. Do not bend the project for
   it: what needs containers, KVM, systemd or Linux itself stays on Linux, and
   what ships for a platform is tested on that platform before you deliver it.
-  Jobs on macOS and Windows run as the user without isolation: keep to
-  the working tree there.
+  Jobs on macOS and Windows usually run as the user without isolation: keep
+  to the working tree there.
 - **Toolchain.** Everything the project needs is declared in `flake.nix`
   (its devShell); nodes build their environment from it. Add tools there
   rather than installing them ad hoc.

@@ -80,7 +80,7 @@ The NixOS module brings the program along
 
 A minimal NixOS with the node helper under an account of its own. Jobs run in
 rootless containers with enforced limits, and nowhere else: the node is
-enrolled with `--require-isolation`. The machine never sleeps, also with its
+enrolled with isolation `standard`; it can be raised to `strong`. The machine never sleeps, also with its
 lid closed. Mesa's GPU drivers are installed.
 
 Its configuration is in `/etc/nixos` on the machine:

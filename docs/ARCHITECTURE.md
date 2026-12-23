@@ -211,8 +211,10 @@ The threat is a confused or prompt-injected agent, not a hostile one (D3).
   questions, previews, artifacts, pull requests (never to the default
   branch), deployments (production included, D15; backup not skippable,
   D22), commands on targets that allow them, no restore (D30).
-- **Nodes:** Linux jobs run in rootless containers; macOS and Windows jobs
-  run as the user with no isolation (D5), the weakest point. A node only
+- **Nodes:** each has an isolation level (D70). Linux jobs run in rootless
+  containers, with further walls on `strong`; macOS jobs run as the user or, on
+  `standard`, in the system's sandbox; Windows jobs run as the user (D5), the
+  weakest point. A node only
   holds its own certificate.
 - **The public side:** passkey login with short reauthentication for
   destructive actions, a `__Host-` session cookie, same-origin checks on

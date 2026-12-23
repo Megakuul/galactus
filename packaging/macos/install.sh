@@ -2,8 +2,9 @@
 # Install the Galactus node helper on macOS as a per-user LaunchAgent.
 #
 # Read this before running it; every step says what it does, and every step
-# is safe to repeat. Jobs on macOS run natively as you, without isolation,
-# and their core and memory limits are best effort (decision D5).
+# is safe to repeat. Jobs on macOS run natively as you, without isolation
+# unless you ask for it (D70), and their core and memory limits are best
+# effort (decision D5).
 #
 # Usage, as the user whose compute the node lends, logged in at the Mac:
 #
@@ -321,7 +322,8 @@ Permissions macOS will ask for (System Settings, Privacy & Security):
     it allowed there or it will not start at login.
 
 Limits on macOS are soft: core limits are applied by pausing and resuming
-jobs, memory limits are reported, not enforced. Jobs run as you, unisolated.
+jobs, memory limits are reported, not enforced. Jobs run as you, unisolated,
+unless you run: galactus-node config --isolation=standard
 
 Check it:
   $DEST status                    enrolment, connection, how jobs run

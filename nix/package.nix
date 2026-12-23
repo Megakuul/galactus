@@ -60,7 +60,9 @@ stdenv.mkDerivation {
     mkdir -p $out/bin
     # -v names the packages that are compiled here. With a current lock that
     # is the main package alone: any other one was missing from the parts.
-    go build -v -o $out/bin/ -ldflags="-s -w -X main.version=${version}${lib.concatMapStrings (f: " ${f}") ldflags}" ${path}
+    go build -v -o $out/bin/ -ldflags="-s -w -X main.version=${version}${
+      lib.concatMapStrings (f: " ${f}") ldflags
+    }" ${path}
     runHook postBuild
   '';
 

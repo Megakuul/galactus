@@ -11,7 +11,7 @@ served by the control plane, and notes for maintainers.
 |---|---|---|---|
 | NixOS | systemd user service, from `services.galactus-node` | rootless podman container | enforced by the kernel (cgroup v2) |
 | Debian, Ubuntu, Fedora, Arch | systemd user service, from `packaging/linux/install.sh` | rootless podman container | enforced by the kernel once the controllers are delegated |
-| macOS | LaunchAgent, from `packaging/macos/install.sh` | natively as you, not isolated (D5) | best effort: CPU by pausing and resuming jobs, memory only reported |
+| macOS | LaunchAgent, from `packaging/macos/install.sh` | natively as you, or in macOS's sandbox with `--isolation=standard` (D70) | best effort: CPU by pausing and resuming jobs, memory only reported |
 | Windows server | Windows service from boot, from `galactus-node setup` | natively as the service's own account, not isolated (D48) | Job Object: CPU rate and memory |
 | Windows desktop, for GUI tests | logon scheduled task, from `packaging/windows/install.ps1` | natively as you, not isolated (D5) | Job Object: CPU rate and memory |
 
@@ -96,37 +96,80 @@ the stored decision alone. See
 
 **What does `isolation: none` mean?** Jobs are an agent's build and test
 commands. With isolation `container` they run in a rootless podman
-container and can write only their workspace. With `none` they run as the
-user the helper runs as, and can read and write everything that user can:
-the home directory, SSH keys, browser profiles. That is always the case on
-macOS and Windows (decision D5), and on Linux when rootless podman does not
-work for that user, which is common for a helper started from a terminal on
-a machine that was not set up for it. `galactus-node status`, the helper's
-log (a `WARNING` line at start) and the node's page in the web UI
-("Not isolated") all say so.
+container and can write only their workspace. With `sandbox` (macOS) they
+run in the system's own sandbox and cannot read home directories or
+keychains. With `none` they run as the user the helper runs as, and can read
+and write everything that user can: the home directory, SSH keys, browser
+profiles. That is the default on macOS, always the case on Windows, and
+happens on Linux when rootless podman does not work for that user.
+`galactus-node status`, the helper's log (a `WARNING` line at start) and the
+node's page in the web UI ("Not isolated") all say so.
 
-**Strict mode.** On a machine you work at, make the helper refuse instead:
+The Linux helper built with Nix (`nix run`, the NixOS module) brings podman
+along and uses it when none is installed. It still needs `newuidmap` and a
+range in `/etc/subuid` and `/etc/subgid`, which NixOS sets up for normal
+users.
+
+**Isolation levels.** Choose by what the machine holds (decision D70):
 
 ```sh
-galactus-node config --require-isolation          # or pass it to enrol, run or service install
-galactus-node config --require-isolation=false    # take it back
+galactus-node config --isolation=strong    # or none, auto, standard; also accepted by enrol, setup, run and service install
 ```
 
-With it, a node that cannot isolate jobs runs none. Every job fails at once
-with an error that reaches the agent ("this node's owner only allows
-isolated jobs, and no rootless container runtime works here: ..."), the
-node stays online and its notes in the web UI say why. The scheduler knows
-and places jobs on other machines; `galactus nodes` lists the node as
-"refuses jobs". Docker with its usual root daemon does not count as a
-container runtime here. Nothing a job or the
-control plane sends can lift it (decision D33). Once podman works (on
-NixOS: the module, or `virtualisation.podman.enable = true;` for a helper set
-up by hand; elsewhere [3.1](#31-packages) and
-[Jobs are not isolated](#jobs-are-not-isolated-podman-not-rootless-or-not-used))
-and the helper is restarted, jobs run again, in containers. On macOS and
-Windows there is no isolation to wait for: `--require-isolation` there
-means the node refuses every job. The enrol dialog of the web UI adds the
-flag by default ("Only run jobs in containers").
+| Level | Linux | macOS | Windows |
+|---|---|---|---|
+| `none` | as the user, also where containers would work | as the user | as the user |
+| `auto` (default) | container where that works, otherwise as the user | as the user | as the user |
+| `standard` | container, or no jobs | macOS sandbox | no jobs |
+| `strong` | container with further walls, or no jobs | no jobs | no jobs |
+
+- `none` suits a machine with nothing to protect: a build server, a Mac or
+  Windows machine kept for tests.
+- `standard` suits a machine someone works at. Jobs do not see its files.
+  They still reach the network, the local one included.
+- `strong` suits a machine with tokens or access to other systems.
+
+The level can also be raised on the node's page in the web UI. The stricter
+of the two counts: the console can never go below what is set here, so
+nothing the control plane or a job sends can lift it (D33).
+On NixOS, `services.galactus-node.extraArgs = [ "--isolation=strong" ];` sets it.
+`--require-isolation` is the older name of `--isolation=standard`.
+
+Where the level does not work, the node runs no jobs. A job fails at once with
+the reason, the node stays online, its page says why, and `galactus nodes`
+lists it as "refuses jobs". Docker with its usual root daemon does not count
+as a container runtime: its jobs would be root on the machine. Once podman
+works ([Jobs are not isolated](#jobs-are-not-isolated-podman-not-rootless-or-not-used))
+and the helper is restarted, jobs run again.
+
+**What `strong` adds** to the rootless container, each layer on its own:
+
+- Landlock, a second lock on files that the kernel enforces even if the
+  container's own view of them were wrong (kernel 5.19 or newer);
+- no capabilities, no way to gain privileges, a limit on processes;
+- only the few files of `/etc` that programs need, no `/opt`, and of the GPU
+  only its render nodes;
+- no private networks: the local network, directly attached networks and
+  VPNs with private addresses are unreachable, only the machine's first name
+  server stays;
+- no display, screenshots or tunnels to local ports, even where allowed
+  below.
+
+It costs jobs that need one of these: tests against another machine in the
+network, a proxy or package mirror there, containers inside the job. It is
+refused when the helper runs as root, with `--network`, with a single-user
+Nix, or when its user is a trusted user of Nix, because each of those is a way
+around the walls.
+
+What it does not cover: a hole in the kernel (containers share it), VPN routes
+to public addresses, and the downloads of Nix builds, which Nix's own service
+makes from the machine's network. It is no virtual machine (D3, D4).
+
+**The macOS sandbox** (`standard`) blocks home directories, keychains, other
+programs' windows and events, and launching programs outside of it. Compilers,
+Nix and the network work. Programs that need a window session or start a
+sandbox of their own (simulators, some of Xcode) may not: use `none` on a Mac
+kept for those.
 
 ## What `setup` does on Linux and macOS
 
@@ -405,8 +448,10 @@ jobs run:        isolation "container" via ...; limits enforced by the kernel
 `galactus-node probe` prints the full capability report as JSON. These
 fields matter:
 
-- `"isolation": "container"` means jobs run in rootless podman.
-  `"none"` means they run as you.
+- `"isolation": "container"` means jobs run in rootless podman, `"sandbox"`
+  in macOS's sandbox. `"none"` means they run as you.
+- `"isolation_level"` is the level in force, and `"isolation_unavailable"`
+  says for each level that does not work here why.
 - `"hard_limits": true` means the kernel enforces core and memory limits.
 - `"container_rt"` names the runtime that is actually used.
 - `"notes"` says why something is weaker than it could be, and how to fix
@@ -433,7 +478,8 @@ in memory only, or only for root. In that case, run
 
 ## 4. macOS
 
-Jobs run natively as you, without isolation (decision D5). Limits are best
+Jobs run natively as you, unless you ask for the sandbox with
+`--isolation=standard` ([Isolation levels](#after-enrolling)). Limits are best
 effort: cores are limited by pausing and resuming the job's processes, and
 memory use is only reported, never enforced. The helper runs as a
 **LaunchAgent**, while you are logged in. It is not a daemon, because
@@ -535,12 +581,13 @@ launchctl print gui/$(id -u)/org.galactus.node | head -30
 tail -f ~/Library/Logs/galactus-node.log
 ```
 
-On macOS, `probe` reports `"isolation": "none"` and
-`"hard_limits": false`. That is how macOS nodes work, not an error.
+On macOS, `probe` reports `"hard_limits": false`, and `"isolation": "none"`
+unless you chose `standard`. That is how macOS nodes work, not an error.
 
 ## 5. Windows
 
-Jobs run natively, without isolation (D5). Each job sits in a Job Object,
+Jobs run natively, without isolation (D5); `standard` and `strong` mean no
+jobs here. Each job sits in a Job Object,
 which enforces its CPU rate and memory and can change them while it runs.
 
 There are two ways to install, for two uses:
@@ -703,7 +750,7 @@ program folder `%LOCALAPPDATA%\Galactus`.
 Some powers can only be granted on the machine itself, never from the
 control plane. The helper stores them in its state directory, and a
 running helper applies a change within seconds. Every permission is off by
-default, and one restriction (`--require-isolation`, see
+default, and one restriction (`--isolation`, see
 [After enrolling](#after-enrolling)) can be added:
 
 ```sh
@@ -713,14 +760,14 @@ galactus-node config --allow-display        # Linux: container jobs may use your
 galactus-node config --max-cores 8 --max-memory 16GiB   # caps on whatever the UI sets
 galactus-node config --allow-local-tunnels  # tunnels to this machine's own localhost ports
 galactus-node config --keep-awake           # Linux, macOS: no sleep while the helper runs (setup turns it on)
-galactus-node config --require-isolation    # containers only: refuse jobs that would run as you
+galactus-node config --isolation=strong     # none, auto, standard or strong: how jobs are kept away from this machine
 galactus-node config --allow-screenshots=false          # revoke
 ```
 
 The web UI shows these settings on the node's page ("What the owner
-allows") but cannot change them. If `config.json` becomes unreadable, a
-running helper allows nothing extra and runs jobs only in containers until
-it is fixed.
+allows"). It cannot change them, except that it can ask for stronger
+isolation. If `config.json` becomes unreadable, the helper allows nothing
+extra and isolates as with `strong` until it is fixed.
 
 Leave screenshots and display access off on a machine someone works at,
 and turn them on for dedicated test machines. On NixOS, use
@@ -831,7 +878,9 @@ list-sessions`) or reboot.
 
 ### Jobs are not isolated (podman not rootless, or not used)
 
-`probe` reports `"isolation": "none"` although podman is installed.
+`probe` reports `"isolation": "none"` on Linux, or a node with level
+`standard` or `strong` refuses jobs. `isolation_unavailable` in `probe` and
+the node's page say why.
 
 - In the current helper, when it falls back to a delegated cgroup, `notes`
   may not say why containers failed. Ask directly:

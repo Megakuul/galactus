@@ -1139,12 +1139,12 @@ export function openEnrol() {
         standard: 'Jobs run in a container (Linux) or in macOS’s sandbox, without your files. Where that does not work the node runs no jobs.',
         strong: 'Containers with further walls, and no way to your local network, VPN or display. For a machine with tokens or access to other systems. Linux only: elsewhere the node runs no jobs.',
       };
-      const leastText = h('div', { class: 'setting-hint' });
+      const leastText = h('span', { class: 'field-hint' });
       const pickLeast = (v) => { least = v; leastText.textContent = LEAST[v]; if (current) show(); };
-      const strictCard = h('div', { class: 'card enrol-opts' }, h('div', { class: 'field' },
+      const strictCard = h('div', { class: 'field' },
         h('span', { class: 'field-label' }, 'Isolation of jobs'),
         segmented([{ value: 'none', label: 'None' }, { value: 'standard', label: 'Standard' }, { value: 'strong', label: 'Strong' }], least, pickLeast, { label: 'Isolation of jobs', block: true }),
-        leastText));
+        leastText);
       // One way per kind of machine; what a control plane older than this
       // dialog does not offer is left out.
       const ways = [];

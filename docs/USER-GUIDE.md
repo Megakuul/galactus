@@ -530,9 +530,11 @@ send. Nothing connects to the node.
    - **Just try it**: `galactus-node enrol ... && galactus-node run`, online
      until you close the terminal.
 
-   The switch **Only run jobs in containers** (on by default) is the
-   `--require-isolation` in the command. Switch it off for a Mac, which has no
-   containers and would refuse every job with it.
+   **Isolation of jobs** is the `--isolation` in the command: the least this
+   machine accepts. **Standard** is chosen at first. Take **Strong** for
+   a Linux machine that holds tokens or reaches other systems. The command
+   for Windows leaves it out, because nothing but None runs jobs there
+   ([Isolation](#isolation)).
 2. Run one of them on the machine. The token carries the fingerprint of the
    control plane's CA; the helper checks it before sending the token, so a
    wrong server is refused and there is no "trust this certificate?" step.
@@ -563,9 +565,8 @@ What happens then:
   The node's page shows the same under **What the owner allows**.
 - A node tagged **Not isolated** runs jobs as the user the helper runs as:
   an agent's commands can read and write everything that user can. That is
-  always so on macOS and Windows, and on Linux without working rootless
-  podman. With **Only run jobs in containers** such a node refuses jobs
-  instead ([node-install.md](node-install.md#after-enrolling)).
+  the default on macOS, always so on Windows, and happens on Linux without
+  working rootless podman. Change it under [Isolation](#isolation).
 
 Per OS (details and service files in [deploy.md](deploy.md#6-nodes)):
 
@@ -646,16 +647,41 @@ programs that ignore the number (virtual machines above all), are not bound by
 that. For a hard limit cap the daemon itself, which takes root: `nixDaemon` in
 [deploy.md, section 6](deploy.md#6-nodes).
 
-### Isolation per OS
+### Isolation
+
+On the node's page, **Isolation** sets how far jobs are kept away from the
+rest of the machine:
+
+| Level | What jobs can reach | For |
+|---|---|---|
+| **None** | everything the machine's user can | build servers, a Mac or Windows machine kept for tests |
+| **Auto** (Linux) | as Standard where containers work, otherwise as None | machines you did not decide on yet |
+| **Standard** | their workspace and the network, not the machine's files | a machine someone works at |
+| **Strong** (Linux) | their workspace and the internet, not the local network, private VPN addresses, the display or services on the machine | a machine with tokens or access to other systems |
+
+A level that does not work on a machine makes it refuse jobs; the console says
+why and asks before you choose one. The machine has its own setting, and the
+stricter one counts, so the console can only add walls:
+
+```sh
+galactus-node config --isolation=none      # on the machine: none, auto, standard or strong
+```
+
+None set there also ends the "Not isolated" warning. A helper from before
+these levels has to be updated and restarted first. The layers of Strong and
+what it does not cover are in
+[node-install.md](node-install.md#after-enrolling).
+
+### How jobs run per OS
 
 | Node | How jobs run | Limits |
 |---|---|---|
 | Linux with rootless podman | one container per job, by default a read-only view of the host system (`--image` for an OCI image); GPU through `/dev/dri`, NVIDIA through CDI | hard, live (cgroups) |
 | Linux without a usable container runtime | native process as the helper's user | hard with a delegated cgroup or systemd scope, else best effort (`--limiter`) |
-| macOS | native process as you, no isolation (D5) | CPU throttled by pausing and resuming the job; memory only reported. Never run |
+| macOS | native process as you, or in macOS's sandbox with Standard (D70) | CPU throttled by pausing and resuming the job; memory only reported. Never run |
 | Windows | native process as you, no isolation (D5), in a job object | CPU rate and memory, hard. Never run |
 
-On macOS and Windows an agent's job can do anything you can on that
+Without isolation an agent's job can do anything you can on that
 machine. GPU access in containers was not tried on real NVIDIA, AMD or
 Intel hardware.
 
@@ -1001,7 +1027,7 @@ in it, including yours; a message they send runs on the session's account.
   login lives inside every session that runs on the account, and an agent
   can be told to show it.
 - **A node**: their agents' commands run on that machine, isolated the way
-  section 8 describes. Enrol with `--require-isolation` on a machine you
+  section 8 describes. Use Standard or Strong isolation on a machine you
   work at.
 - **A project, to work in**: they can push branches and open pull requests
   (through the installation's GitHub token, so GitHub shows one author for

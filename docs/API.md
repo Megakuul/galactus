@@ -91,7 +91,7 @@ no error. 409 when a terminal is attached or the session is a delegate.
 | DELETE | `/nodes/{id}` | -> `{}` |
 | PUT | `/nodes/{id}/name` | `{"name"}` -> `{}`. 1 to 63 letters, digits, `.`, `_`, `-`, starting with a letter or digit (else 400); 409 when another node has the name, in any case |
 | PUT | `/nodes/{id}/limits` | `Limits` -> `{}` |
-| POST | `/nodes/enrol-token` | `{"ttl_minutes": 30}` -> `EnrolCommand`: `{"token": "...", "command": "galactus-node enrol ... && galactus-node run", "enrol": "galactus-node enrol --url ... --token ...", "permission_flags": ["--allow-screenshots=false", "--allow-local-tunnels=false", "--allow-display=false"], "isolation_flag": "--require-isolation", "run": "galactus-node run", "service": "galactus-node service install"}` (see "Enrol command" below) |
+| POST | `/nodes/enrol-token` | `{"ttl_minutes": 30}` -> `EnrolCommand`: `{"token": "...", "command": "galactus-node enrol ... && galactus-node run", "enrol": "galactus-node enrol --url ... --token ...", "permission_flags": ["--allow-screenshots=false", "--allow-local-tunnels=false", "--allow-display=false"], "isolation_flag": "--require-isolation", "isolation_option": "--isolation", "run": "galactus-node run", "service": "galactus-node service install"}` (see "Enrol command" below) |
 | GET | `/nodes/{id}/screenshot` | -> `image/png` |
 | POST | `/jobs/{id}/cancel` | -> `{}` |
 
@@ -887,6 +887,7 @@ version. The other fields are additive and let a client offer variants:
 | `enrol` | the enrolment alone: `<helper> enrol --url <node_url> --token <token>` |
 | `permission_flags` | the helper's defaults written out (`--allow-screenshots=false`, `--allow-local-tunnels=false`, `--allow-display=false`); append to `enrol` |
 | `isolation_flag` | `--require-isolation`; append to `enrol` to make the node refuse jobs it cannot run in a container |
+| `isolation_option` | `--isolation`; append `=none`, `=standard` or `=strong` to it and the result to `enrol`. Replaces `isolation_flag`, which older helpers know |
 | `run` | `<helper> run`: what follows `enrol &&` to stay in the foreground |
 | `service` | `<helper> service install`: what follows `enrol &&` to install the background service |
 | `setup` | the whole command for a Windows server: `.\galactus-node-windows-amd64.exe setup --url <node_url> --token <token>`; `permission_flags` may be appended, `isolation_flag` should not (Windows has no containers) |
@@ -903,10 +904,23 @@ only understand `command`.
 `Node.capabilities` gained `owner` (omitted by older helpers): what the
 machine's owner decided on the machine, for display only.
 `{"allow_screenshots": false, "allow_local_tunnels": false, "allow_display":
-false, "require_isolation": true, "max_cores": 8, "max_memory_bytes": 0}`.
-With `require_isolation` set and `isolation` other than `"container"`, the
-node refuses every job; the job fails with `reason: "start_failed"` and an
-error that says so.
+false, "require_isolation": true, "isolation": "standard", "max_cores": 8, "max_memory_bytes": 0}`.
+`require_isolation` is true for `standard` and `strong`, for older readers.
+
+Isolation of a node (D70). `Node.limits.isolation` is the level asked for in
+the console: `none`, `auto`, `standard`, `strong`, or omitted for no wish; a
+`PUT` of the limits without the field keeps what is stored. The stricter of it
+and `capabilities.owner.isolation` is in force. `Node.capabilities` reports:
+
+| Field | Meaning |
+|---|---|
+| `isolation` | what jobs get: `container`, `sandbox` (macOS) or `none` |
+| `isolation_level` | the level in force; omitted by helpers that know no levels |
+| `isolation_unavailable` | `{level: reason}` for levels that do not work on the machine |
+| `jobs_refused` | why the node runs no jobs at all; omitted when it does |
+
+A job on a node that refuses jobs fails with `reason: "start_failed"` and that
+reason.
 
 ## Account checks and the model catalogue
 
