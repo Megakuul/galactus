@@ -355,12 +355,12 @@ Make the node helper self-contained and self-updating. Linux isolation: keep Pod
 **Audit:** [x] Bubblewrap comes with every Linux helper and takes over where
 podman does not work (D77); the console names it. [x] Helpers update themselves
 to signed builds and go back if one does not work (D78), with a notice and an
-opt-in timer on NixOS. What was tested, and that Windows was only run under Wine
-so far, is in `docs/STATUS.md`.
+opt-in timer on NixOS. What was tested is in `docs/STATUS.md`.
 
-- [ ] **For the owner:** run `just node-signing-key` once and push
-  `internal/node/update/keys.txt`. Until then nothing is signed and no helper
-  updates itself. Update each helper by hand one last time after that.
+- [x] The owner made the signing key, and the first signed release is out
+  (2026-12-23).
+- [ ] **For the owner:** update each helper by hand one last time; from then on
+  they update themselves.
 
 ### Written down as an idea, started 2026-12-23 (GitHub accounts, who signs)
 add support for multiple github tokens to attach e.g. multiple github user accounts and github orgas. For the commit signing, please ensure that this is a per user setting that can configure with which user it signs the commits (so that if person A) prompted this, this person is responsible and therefore signs it and galactus can be set as supported by)
