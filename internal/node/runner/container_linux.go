@@ -271,6 +271,24 @@ func isDir(p string) bool {
 	return err == nil && fi.IsDir()
 }
 
+// hostMount returns what to mount at the system directory d, "" for nothing.
+// A symlink at the top level is part of the skeleton. Below it, as with
+// NixOS's /run/current-system and /run/opengl-driver, the container has
+// nothing that could hold the link, so what it points to is mounted.
+func hostMount(d string) string {
+	if isDir(d) {
+		return d
+	}
+	if strings.Count(d, "/") == 1 {
+		return ""
+	}
+	real, err := filepath.EvalSymlinks(d)
+	if err != nil || !isDir(real) || strings.Contains(real, ":") {
+		return ""
+	}
+	return real
+}
+
 func exists(p string) bool {
 	_, err := os.Stat(p)
 	return err == nil
@@ -416,8 +434,8 @@ func (l *containerLauncher) runArgs(ls launchSpec, name string) ([]string, []str
 	}
 	if l.rootfs != "" {
 		for _, d := range l.systemDirs() {
-			if isDir(d) {
-				vol(d + ":" + d + ":ro")
+			if src := hostMount(d); src != "" {
+				vol(src + ":" + d + ":ro")
 			}
 		}
 		if l.strong {

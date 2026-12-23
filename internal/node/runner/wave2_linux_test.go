@@ -48,6 +48,24 @@ func TestRuntimeOutput(t *testing.T) {
 	}
 }
 
+// TestHostMount: NixOS keeps its programs and GPU drivers behind symlinks in
+// /run, which a container has to get as directories.
+func TestHostMount(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	system, link, broken := filepath.Join(dir, "system"), filepath.Join(dir, "current-system"), filepath.Join(dir, "broken")
+	os.Mkdir(system, 0o755)
+	os.Symlink(system, link)
+	os.Symlink(filepath.Join(dir, "gone"), broken)
+	for d, want := range map[string]string{system: system, link: system, broken: "", filepath.Join(dir, "missing"): "", "/missing": ""} {
+		if got := hostMount(d); got != want {
+			t.Errorf("%s: %q, want %q", d, got, want)
+		}
+	}
+}
+
 func TestContainerNotes(t *testing.T) {
 	none := errors.Join(fmt.Errorf("podman: %w", errNotInstalled), fmt.Errorf("docker: %w", errNotInstalled))
 	if n := containerNotes(none); len(n) != 1 || !strings.HasPrefix(n[0], "no container runtime") {
