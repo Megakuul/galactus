@@ -309,6 +309,32 @@ Not run: the new helper on the owner's desktop and laptop; `strong` with a GPU,
 with a VPN or on a distribution other than NixOS; Xcode and simulators in the
 macOS sandbox. Windows only compiles, and has no isolation to test.
 
+### Bubblewrap and updates of the helper (D76, D77): what was run
+
+@@BWRAP@@
+- **Updating, a bad signature and going back** (`TestUpdate`,
+  `cmd/galactus-node/update_test.go`): real programs, signed with a key of the
+  test, against a stand-in control plane, on Linux and on a real Mac (M4). A
+  foreign signature, a changed download, an update that waits for a job, a
+  restart, a version that crashes, one that does not connect, one that is
+  cleared because the control plane was away, the owner's settings kept, updates
+  turned off, and a stop with a job running.
+- **Windows:** the same test only under Wine, which cannot run the helper's jobs,
+  so waiting for one was left out there. Not run on real Windows: the owner's
+  Windows Server still refuses every job with "The parameter is incorrect". The
+  release workflow runs it on Windows Server before anything is published.
+- **The NixOS timer:** its script with stand-ins for nix, systemd and the helper
+  (`TestNixUpdateTimer`); that the module evaluates.
+- **The console:** headless Chromium against the demo server, wide and
+  phone-sized.
+
+Not run: the release workflow itself and a signature with the real key, which
+its owner has to make first (`just node-signing-key`; until then helpers do not
+update); a helper that updates from GitHub; an update under a real systemd,
+launchd or Windows service, or of `nix run` with the podman it brings along; the
+timer on a real NixOS machine; bubblewrap with a GPU, a display, on arm64 or on a
+distribution other than NixOS.
+
 ### Room a machine keeps for itself (D74): what was run
 
 - Rules, scheduler, rerun and console: Go and JavaScript tests, and the limits
@@ -408,7 +434,8 @@ in `TestCollectDeterministic`, `TestCollectThisMachine` (no os-release),
 the same machine outside it. the unix-socket tests fail with a long temporary
 directory, as a node's jobs have; `just` sets `TMPDIR=/tmp`, set it yourself
 for a bare `go test`. `internal/agentapi`
-`TestArtifactCapsProp` fails on a case-insensitive file system (macOS).
+`TestArtifactCapsProp` fails on a case-insensitive file system (macOS), and
+`internal/node/runner` `TestCancelKillsWholeTree/soft` on the Mac mini, also before D76.
 `internal/app` needs Linux. `internal/session` `TestBackgroundWork` failed once in a full run and passes alone (timing). One e2e run of the usage-limit scenario failed
 and passed on the next run without a change.
 

@@ -17,6 +17,7 @@ import { liveLog } from '../ui/content.js';
 import { installList, openMachineInstall } from './machine.js';
 import { chipMark, nodeNameProblem, osMark, vendorName } from '../lib/vendor.js';
 import * as iso from '../lib/isolation.js';
+import { updateCare, updateLine } from '../lib/helper-update.js';
 import { grantedOf, reserveOf, shortOf } from '../lib/reserve.js';
 import { GiB, clamp, debounce, fmtBytes, fmtCores, fmtDuration, fmtPercent, isZeroTime, plural, secondsBetween } from '../lib/format.js';
 
@@ -207,7 +208,7 @@ function cardBadges(n) {
     const apis = apisOf(g).slice(0, 2).map(apiName);
     if (apis.length) out.push({ text: apis.join(' · '), title: 'Graphics and compute APIs' });
   }
-  if (iso.isolated(n)) out.push({ text: c.isolation_level === 'strong' ? 'strong isolation' : c.isolation === 'sandbox' ? 'sandbox' : 'containers', icon: c.isolation_level === 'strong' ? 'shield' : 'box', title: iso.meaning(n, iso.levelOf(n)) });
+  if (iso.isolated(n)) out.push({ text: c.isolation_level === 'strong' ? 'strong isolation' : c.isolation === 'sandbox' ? 'sandbox' : (iso.runtime(n) || { name: 'containers' }).name, icon: c.isolation_level === 'strong' ? 'shield' : 'box', title: `${iso.current(n)}. ${iso.meaning(n, iso.levelOf(n))}` });
   out.push(displaysOf(n).length ? { text: 'display', icon: 'display', title: displaysOf(n).join(', ') } : { text: 'headless', title: 'No display' });
   if (c.kvm) out.push({ text: 'KVM', icon: 'vm', title: 'Hardware virtualisation is usable' });
   if (c.nix) out.push({ text: 'Nix', icon: 'nix', title: `Nix ${c.nix}` });
@@ -411,6 +412,8 @@ function overview(s) {
       else if (grantOf(n).paused) cares.push({ key: `${n.id}/paused`, node: n, icon: 'pause', text: 'Paused: no jobs start here and running ones are frozen' });
       if (n.online && loadOf(n).on_battery) cares.push({ key: `${n.id}/battery`, node: n, icon: 'battery', text: 'Running on battery' });
       if (n.online && !capsOf(n).hard_limits) cares.push({ key: `${n.id}/advisory`, node: n, icon: 'info', text: 'Limits are advisory: this machine cannot enforce them' });
+      const update = n.online && updateCare(n);
+      if (update) cares.push({ key: `${n.id}/${update.key}`, node: n, icon: 'info', text: update.text });
     }
     reconcile(care, cares, (c) => c.key, careRow);
     care.hidden = !cares.length;
@@ -461,7 +464,7 @@ function detailHead(n) {
     const c = capsOf(node);
     const l = loadOf(node);
     const whose = ownerTag('node', node.id);
-    const next = JSON.stringify([whose && whose.textContent, node.name, nodeIcon(node), node.online, node.limits?.paused, l.on_battery, c.is_vm, c.os_version, c.os, c.arch, c.kernel, node.helper_version, node.enrolled_at, node.online ? '' : node.last_seen, c.isolation, iso.isolationWarning(node)]);
+    const next = JSON.stringify([whose && whose.textContent, node.name, nodeIcon(node), node.online, node.limits?.paused, l.on_battery, c.is_vm, c.os_version, c.os, c.arch, c.kernel, node.helper_version, node.enrolled_at, node.online ? '' : node.last_seen, updateLine(node), l.updating, c.isolation, iso.isolationWarning(node)]);
     if (next === sig) return;
     sig = next;
     const warn = iso.isolationWarning(node);
@@ -470,6 +473,7 @@ function detailHead(n) {
     fill(pills,
       node.online ? pill('Online', 'ok') : pill('Offline', 'muted'),
       node.limits?.paused ? pill('Paused', 'warning') : null,
+      node.online && l.updating ? pill('Updating', 'muted') : null,
       node.online && l.on_battery ? pill('On battery', 'warning') : null,
       whose,
       c.is_vm ? tag('virtual machine', { icon: 'vm' }) : null,
@@ -479,6 +483,7 @@ function detailHead(n) {
       item('System', [osMark(c) ? kindIcon(node) : null, [c.os_version || osName(node), c.arch].filter(Boolean).join(' · ')]),
       item('Kernel', c.kernel || 'unknown'),
       item('Helper', node.helper_version ? `galactus-node ${node.helper_version}` : 'unknown'),
+      updateLine(node) ? item('Helper updates', updateLine(node)) : null,
       item('Enrolled', timeEl(node.enrolled_at)),
       item('Last seen', node.online ? 'connected now' : timeEl(node.last_seen)));
   };
@@ -505,7 +510,7 @@ function loadSection(spark, n) {
   const perGpu = gpus.map((g) => ({ g, util: meter('Utilisation', { thin: true }), vram: meter('VRAM', { thin: true }) }));
   const gpuCard = perGpu.length ? h('div', { class: 'card gpu-loads' }, perGpu.map((p) => h('div', { class: 'gpu-load' },
     h('div', { class: 'gpu-load-name' }, icon('gpu'), h('span', { class: 'truncate' }, gpuShort(p.g))), p.util, p.vram))) : null;
-  sec.append(grid, gpuCard);
+  sec.append(...[grid, gpuCard].filter(Boolean));
   sec.update = (node) => {
     const c = capsOf(node);
     const l = loadOf(node);
@@ -712,7 +717,7 @@ function isolationSection(s, n) {
     node = next;
     const c = capsOf(node);
     const level = iso.levelOf(node);
-    const now = JSON.stringify([level, iso.ownerLevel(node), iso.knowsLevels(node), c.isolation_unavailable, c.jobs_refused, c.os]);
+    const now = JSON.stringify([level, iso.ownerLevel(node), iso.knowsLevels(node), c.isolation_unavailable, c.jobs_refused, c.os, c.isolation, c.container_rt]);
     if (now === sig) return;
     sig = now;
     if (!iso.knowsLevels(node)) {
@@ -724,6 +729,7 @@ function isolationSection(s, n) {
     const why = c.jobs_refused || '';
     fill(host, seg,
       h('p', { class: 'small isolation-meaning' }, iso.meaning(node, level)),
+      iso.isolated(node) ? h('p', { class: 'small muted' }, `In use: ${iso.current(node)}.${(iso.runtime(node) || {}).name === 'bubblewrap' ? ' The helper brings it along; podman does not work on this machine.' : ''}`) : null,
       why ? note(`No jobs run here. ${why}`, { tone: 'warning', icon: 'alert' }) : null,
       h('p', { class: 'small muted' }, options.length < 2 ? 'The machine’s owner requires this level. ' : 'You can go as low as the machine’s owner allows. ', 'The least is set on the machine, for example with ', mono('galactus-node config --isolation=none'), '.'));
   };
@@ -811,7 +817,7 @@ function capabilities(n) {
   const displays = displaysOf(n);
 
   sec.append(
-    notes.length ? h('div', { class: 'cap-notes' }, notes) : null,
+    ...(notes.length ? [h('div', { class: 'cap-notes' }, notes)] : []),
     h('div', { class: 'cap-grid' },
       capCard('Processor', markOr(chipMark(cpu), 'cpu'),
         kv([
@@ -834,7 +840,7 @@ function capabilities(n) {
         ['Architecture', c.arch ? mono(c.arch) : null],
         ['Hostname', c.hostname ? mono(c.hostname) : null],
         ['Isolation', iso.current(n)],
-        ['Containers', yesNo(!!c.container_rt, c.container_rt)],
+        ['Containers', yesNo(!!c.container_rt, (iso.runtime(n) || {}).text)],
         ['Hard limits', yesNo(!!c.hard_limits, 'Enforced')],
         ['cgroup v2', yesNo(!!c.cgroup_v2)],
         ['KVM', yesNo(!!c.kvm, 'Usable')],

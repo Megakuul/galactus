@@ -84,6 +84,9 @@ func (l *containerLauncher) info() Info {
 func (l *containerLauncher) rusage() bool { return false }
 
 func detectContainer(cfg *Config) (*containerLauncher, error) {
+	if cfg.Runtime == RuntimeBubblewrap {
+		return nil, errors.New("the helper was started with --runtime " + RuntimeBubblewrap)
+	}
 	candidates := []string{"podman", "docker"}
 	if cfg.Runtime != "" {
 		candidates = []string{cfg.Runtime}
@@ -377,6 +380,79 @@ func nvidiaCDI() bool {
 	return false
 }
 
+// volumes are the places of the host a job sees, "source:target" with ":ro"
+// where it may only read. Bubblewrap mounts the same ones.
+func (l *containerLauncher) volumes(ls launchSpec) []string {
+	var out []string
+	if l.rootfs != "" {
+		for _, d := range l.systemDirs() {
+			if src := hostMount(d); src != "" {
+				out = append(out, src+":"+d+":ro")
+			}
+		}
+		if l.strong {
+			out = append(out, etcVolumes()...)
+		}
+	}
+	if isDir("/nix") {
+		if exists(nixDaemonSocket) {
+			out = append(out, "/nix:/nix:ro")
+		} else {
+			out = append(out, "/nix:/nix")
+		}
+	}
+	out = append(out,
+		// Same paths inside as outside, so anything that records an absolute
+		// path (nix GC roots, build caches, error messages) stays valid.
+		ls.tree+":"+ls.tree,
+		ls.home+":"+ls.home,
+		ls.runDir+":"+ls.runDir,
+		// Scratch space on disk: a tmpfs /tmp would count against the job's
+		// memory limit.
+		filepath.Join(ls.runDir, "tmp")+":/tmp",
+		filepath.Join(ls.runDir, "xdg")+":"+l.runtimeDir())
+	for _, d := range ls.readOnly {
+		out = append(out, d+":"+d+":ro")
+	}
+	return append(out, l.cfg.HelperPath+":"+helperInContainer+":ro")
+}
+
+func (l *containerLauncher) runtimeDir() string { return fmt.Sprintf("/run/user/%d", l.uid) }
+
+// environ is a job's whole environment: nothing else of the helper's own
+// reaches it.
+func (l *containerLauncher) environ(ls launchSpec) map[string]string {
+	env := map[string]string{
+		"HOME":            ls.home,
+		"XDG_RUNTIME_DIR": l.runtimeDir(),
+		"TMPDIR":          "/tmp",
+	}
+	// A node behind a proxy reaches the network only through it; native
+	// jobs inherit these from the helper, containers get them here.
+	for _, k := range []string{"USER", "LOGNAME", "LANG", "LC_ALL", "TZ", "SSL_CERT_FILE", "NIX_SSL_CERT_FILE", "NIX_PATH",
+		"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "no_proxy", "all_proxy"} {
+		if v := os.Getenv(k); v != "" {
+			env[k] = v
+		}
+	}
+	if ls.tty {
+		env["TERM"] = "xterm-256color"
+		if t := os.Getenv("TERM"); t != "" && t != "dumb" {
+			env["TERM"] = t
+		}
+	}
+	if l.rootfs != "" {
+		env["PATH"] = hostPath()
+	}
+	if exists(nixDaemonSocket) {
+		env["NIX_REMOTE"] = "daemon"
+	}
+	for k, v := range ls.env {
+		env[k] = v
+	}
+	return env
+}
+
 // runArgs builds the runtime command line for a job.
 func (l *containerLauncher) runArgs(ls launchSpec, name string) ([]string, []string) {
 	var notes []string
@@ -415,57 +491,10 @@ func (l *containerLauncher) runArgs(ls launchSpec, name string) ([]string, []str
 			l.ensureMountpoint(ls, f[0], f[1])
 		}
 	}
-	inner := fmt.Sprintf("/run/user/%d", l.uid)
-	env := map[string]string{
-		"HOME":            ls.home,
-		"XDG_RUNTIME_DIR": inner,
-		"TMPDIR":          "/tmp",
+	env := l.environ(ls)
+	for _, v := range l.volumes(ls) {
+		vol(v)
 	}
-	for _, k := range []string{"USER", "LOGNAME", "LANG", "LC_ALL", "TZ", "SSL_CERT_FILE", "NIX_SSL_CERT_FILE", "NIX_PATH"} {
-		if v := os.Getenv(k); v != "" {
-			env[k] = v
-		}
-	}
-	if ls.tty {
-		env["TERM"] = "xterm-256color"
-		if t := os.Getenv("TERM"); t != "" && t != "dumb" {
-			env["TERM"] = t
-		}
-	}
-	if l.rootfs != "" {
-		for _, d := range l.systemDirs() {
-			if src := hostMount(d); src != "" {
-				vol(src + ":" + d + ":ro")
-			}
-		}
-		if l.strong {
-			for _, v := range etcVolumes() {
-				vol(v)
-			}
-		}
-		env["PATH"] = hostPath()
-	}
-	if isDir("/nix") {
-		if exists(nixDaemonSocket) {
-			vol("/nix:/nix:ro")
-			env["NIX_REMOTE"] = "daemon"
-		} else {
-			vol("/nix:/nix")
-		}
-	}
-	// Same paths inside as outside, so anything that records an absolute
-	// path (nix GC roots, build caches, error messages) stays valid.
-	vol(ls.tree + ":" + ls.tree)
-	vol(ls.home + ":" + ls.home)
-	vol(ls.runDir + ":" + ls.runDir)
-	// Scratch space on disk: a tmpfs /tmp would count against the job's
-	// memory limit.
-	vol(filepath.Join(ls.runDir, "tmp") + ":/tmp")
-	vol(filepath.Join(ls.runDir, "xdg") + ":" + inner)
-	for _, d := range ls.readOnly {
-		vol(d + ":" + d + ":ro")
-	}
-	vol(l.cfg.HelperPath + ":" + helperInContainer + ":ro")
 
 	if ls.gpu {
 		if l.strong {
@@ -510,13 +539,6 @@ func (l *containerLauncher) runArgs(ls launchSpec, name string) ([]string, []str
 			vol(m)
 		}
 		for k, v := range denv {
-			env[k] = v
-		}
-	}
-	// A node behind a proxy reaches the network only through it; native
-	// jobs inherit these from the helper, containers get them here.
-	for _, k := range []string{"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "no_proxy", "all_proxy"} {
-		if v := os.Getenv(k); v != "" {
 			env[k] = v
 		}
 	}

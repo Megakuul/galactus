@@ -80,7 +80,7 @@ func newSvcEnv(stateDir string) (*svcEnv, error) {
 	if err != nil {
 		return nil, fmt.Errorf("cannot find your home directory: %w", err)
 	}
-	exe, err := os.Executable()
+	exe, err := installedExe()
 	if err != nil {
 		return nil, fmt.Errorf("cannot find the path of this program: %w", err)
 	}
@@ -236,13 +236,13 @@ func serviceInstall(e *svcEnv, apply func(*localConfig) (bool, error)) error {
 	switch none := local.Isolation.Norm() == proto.IsolationNone; {
 	case local.RequireIsolation && runtime.GOOS == "windows", local.Isolation == proto.IsolationStrong && runtime.GOOS != "linux":
 		e.say("WARNING: this node runs no jobs: this system has no %s isolation for them. `galactus-node config --isolation=none` lets them run as the account of the service.", local.Isolation)
-	case local.RequireIsolation && runtime.GOOS == "linux" && bundledPodman == "":
+	case local.Isolation == proto.IsolationStrong && bundledPodman == "":
 		if _, err := e.lookPath("podman"); err != nil {
 			fix := "Install podman"
 			if e.nixOS {
 				fix = "Set `virtualisation.podman.enable = true;` in your NixOS configuration, run `nixos-rebuild switch`"
 			}
-			e.say("WARNING: this node runs no jobs: they may only run in containers, and podman is not installed. %s and run `systemctl --user restart galactus-node`; or `galactus-node config --isolation=none` lets jobs run as you.", fix)
+			e.say("WARNING: this node runs no jobs: strong isolation takes podman, which is not installed. %s and run `systemctl --user restart galactus-node`; or `galactus-node config --isolation=standard`, which does with the bubblewrap that comes with the helper.", fix)
 		}
 	case runtime.GOOS == "windows":
 		e.say("                 Jobs are not isolated on Windows: they run as the account of the service, not as you.")
@@ -334,7 +334,7 @@ func pinStorePath(e *svcEnv) {
 		return
 	}
 	e.say("The helper runs from the Nix store; registered %s as a garbage collector root for %s.", root, store)
-	e.say("The service keeps starting exactly this version. After an update, run `service install` again from the new one.")
+	e.say("The service always starts from this version, which installs newer signed builds next to its state and runs those (`galactus-node config --auto-update=false` turns that off).")
 }
 
 // ------------------------------------------------------- systemd (Linux)

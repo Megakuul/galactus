@@ -930,6 +930,19 @@ and `capabilities.owner.isolation` is in force. `Node.capabilities` reports:
 | `isolation_unavailable` | `{level: reason}` for levels that do not work on the machine |
 | `jobs_refused` | why the node runs no jobs at all; omitted when it does |
 
+`container_rt` names what isolates the jobs of a Linux node: `podman 5.4.0`,
+`docker ...` or `bubblewrap 0.13.1` (D76).
+
+`Node.capabilities.update` (omitted by older helpers) is what a helper says
+about its own updates (D77). It is for display; nothing in this API starts one.
+`mode` is `auto`, `off` (by the machine's owner), `nixos` or `nixos-timer` (the
+program comes from the machine's configuration) or `none` (not from a signed
+release); `available` is the version of a newer signed build, `waiting` is true
+when it is verified and waits for jobs to end, `reverted` names a version that
+did not work and was taken back, and `error` says why the last look failed.
+`Node.load.updating` is true just before the change; the node gets no new jobs
+then.
+
 A job on a node that refuses jobs fails with `reason: "start_failed"` and that
 reason.
 

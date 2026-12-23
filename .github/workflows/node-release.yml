@@ -2,6 +2,9 @@
 # platform, at stable addresses. packaging/get.sh and the Windows download
 # link in the control panel use it:
 #   https://github.com/megakuul/galactus/releases/download/node/<file>
+# Helpers that are already installed update themselves from here, which is why
+# nothing is published before the tests have passed on all three systems, and
+# why the list of files is signed.
 # Versioned releases (release.yml) are separate and not touched.
 name: Node release
 
@@ -13,6 +16,7 @@ on:
       - internal/node/**
       - internal/proto/**
       - packaging/**
+      - tools/node-release/**
       - go.mod
       - go.sum
       - .github/workflows/node-release.yml
@@ -25,12 +29,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  publish:
-    name: build and publish
+  build:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
-      contents: write
+      contents: read
+    outputs:
+      commit: ${{ steps.build.outputs.commit }}
+      released: ${{ steps.build.outputs.released }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,12 +45,107 @@ jobs:
         with:
           go-version-file: go.mod
       - name: build
-        run: packaging/node-assets.sh dist "${GITHUB_SHA::7}"
+        id: build
+        run: |
+          packaging/node-assets.sh dist "${GITHUB_SHA::7}"
+          echo "commit=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"
+          echo "released=$(git log -1 --format=%ct)" >>"$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist
+          if-no-files-found: error
+          retention-days: 3
+
+  # Helpers install what is published below by themselves. These are the
+  # very files, on every system they are for: updating (a bad signature,
+  # rolling back), connecting and running a job.
+  test:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            file: galactus-node-linux-amd64
+          - os: macos-15
+            file: galactus-node-darwin-arm64
+          - os: windows-2025
+            file: galactus-node-windows-amd64.exe
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+      - name: updating
+        run: go test -count=1 -timeout 10m -run '^TestUpdate$' -v ./cmd/galactus-node
+      - name: the program that is published
+        run: |
+          chmod +x "dist/$FILE"
+          export GALACTUS_NODE_BINARY="$PWD/dist/$FILE"
+          go test -count=1 -timeout 10m -v -run '^(TestProbeCommand|TestCommandErrors|TestEnrolRunShutdown|TestRunFlagsPersistConsent|TestEnrolKeepsOwnerSettings)$' ./cmd/galactus-node
+          go test -count=1 -timeout 5m ./internal/node/update ./internal/proto/...
+        env:
+          FILE: ${{ matrix.file }}
+
+  publish:
+    needs: [build, test]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    # Has the key helpers trust, and is for the main branch only
+    # (`just node-signing-key`).
+    environment: node-release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+      - name: sign
+        env:
+          NODE_SIGNING_KEY: ${{ secrets.NODE_SIGNING_KEY }}
+          COMMIT: ${{ needs.build.outputs.commit }}
+          RELEASED: ${{ needs.build.outputs.released }}
+        run: |
+          (cd dist && sha256sum --check --quiet SHA256SUMS)
+          if [ -z "$NODE_SIGNING_KEY" ]; then
+            echo "::warning::There is no NODE_SIGNING_KEY: the files are published without a signature, and helpers do not update themselves. Run: just node-signing-key"
+            exit 0
+          fi
+          go run ./tools/node-release sign -version "${COMMIT::7}" -commit "$COMMIT" -released "$RELEASED" dist
       - name: publish
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           gh release view node >/dev/null 2>&1 || gh release create node --prerelease \
             --title "Node helper (rolling)" \
-            --notes "The node helper of the main branch, replaced with every change. Installation: docs/node-install.md. The programs are not code-signed."
-          gh release upload node --clobber dist/*
+            --notes "The node helper of the main branch, replaced with every change. Installation: docs/node-install.md. The programs are not code-signed by Apple or Microsoft; helpers verify galactus-node-release.signed before they update themselves."
+          gh release upload node --clobber dist/galactus-node-*-* dist/galactus-node-packaging.tar.gz dist/SHA256SUMS
+          # Last: it is what helpers look at.
+          if [ -e dist/galactus-node-release.signed ]; then
+            gh release upload node --clobber dist/galactus-node-release.signed
+          fi

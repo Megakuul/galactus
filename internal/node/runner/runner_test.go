@@ -723,3 +723,22 @@ func TestFlakeShadow(t *testing.T) {
 		t.Fatal("unknown file list must use the tree itself")
 	}
 }
+
+// TestCloseIfIdle: an update must never slip in between a job and its start.
+func TestCloseIfIdle(t *testing.T) {
+	skipWindows(t)
+	r := newRunner(t, Config{Mode: "native", Limiter: "soft", Threads: 2, MemoryBytes: 1 << 30})
+	rec := newRecorder()
+	if err := r.Start(sh("a", "sleep 100"), rec); err != nil {
+		t.Fatal(err)
+	}
+	if r.CloseIfIdle() {
+		t.Fatal("closed with a job")
+	}
+	r.Cancel("a")
+	rec.wait(t, "a", 20*time.Second)
+	waitFor(t, 5*time.Second, "an idle runner to close", r.CloseIfIdle)
+	if err := r.Start(sh("b", "true"), rec); err == nil {
+		t.Fatal("a closed runner took a job")
+	}
+}

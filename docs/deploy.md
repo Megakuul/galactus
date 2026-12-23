@@ -374,6 +374,7 @@ services.galactus-node = {
   # extraArgs = [ "--mode" "native" ];   # see `galactus-node run -h`
   # windowsVm.enable = true; # experimental, x86_64 only (R7.6)
   # allowScreenshots = true;  # lets the control plane and agents capture this screen
+  # autoUpdate.enable = true; # follow the signed releases (node-install.md, section 7)
 };
 ```
 

@@ -53,6 +53,9 @@ func hardConfigs(t *testing.T) map[string]Config {
 	} else {
 		t.Logf("containers not usable here: %v", err)
 	}
+	if cfg, ok := bwrapConfig(t); ok {
+		out["bubblewrap"] = cfg
+	}
 	return out
 }
 
@@ -280,8 +283,35 @@ func containerRunner(t *testing.T) *Runner {
 	return newRunner(t, Config{Mode: "container", WorkRoot: root, Threads: 8, MemoryBytes: 8 << 30})
 }
 
-func TestContainerEndToEnd(t *testing.T) {
-	r := containerRunner(t)
+// bwrapConfig runs jobs in bubblewrap also where podman works.
+func bwrapConfig(t *testing.T) (Config, bool) {
+	root := t.TempDir()
+	if _, err := detectBwrap(&Config{WorkRoot: root, HelperPath: os.Args[0]}); err != nil {
+		t.Logf("bubblewrap not usable here: %v", err)
+		return Config{}, false
+	}
+	return Config{Mode: "container", Runtime: RuntimeBubblewrap, WorkRoot: root, Threads: 8, MemoryBytes: 8 << 30}, true
+}
+
+// inContainers runs a test in podman and in bubblewrap, which have to look
+// the same to a job.
+func inContainers(t *testing.T, test func(*testing.T, *Runner)) {
+	t.Run("podman", func(t *testing.T) { test(t, containerRunner(t)) })
+	t.Run("bubblewrap", func(t *testing.T) { test(t, bwrapRunner(t)) })
+}
+
+func bwrapRunner(t *testing.T) *Runner {
+	t.Helper()
+	cfg, ok := bwrapConfig(t)
+	if !ok {
+		t.Skip("no bubblewrap with enforced limits here")
+	}
+	return newRunner(t, cfg)
+}
+
+func TestContainerEndToEnd(t *testing.T) { inContainers(t, containerEndToEnd) }
+
+func containerEndToEnd(t *testing.T, r *Runner) {
 	info := r.Info()
 	t.Logf("runner: %+v", info)
 	if info.Isolation != "container" || info.ContainerRT == "" {
@@ -341,9 +371,6 @@ exit 3`
 	if e.PeakMemoryBytes == 0 || e.CPUSeconds <= 0 || e.WallSeconds <= 0 {
 		t.Errorf("usage of a short container job is missing: %+v", e)
 	}
-	if false {
-		t.Logf("usage of a short container job was not sampled: %+v", e)
-	}
 
 	// The home survives between jobs of a workspace (build caches).
 	if err := r.Start(sh("c2", `cat "$HOME/cache-file"; [ -e /tmp/x ] && echo TMP-SHARED; true`), rec); err != nil {
@@ -370,8 +397,9 @@ exit 3`
 	}
 }
 
-func TestContainerTTYAndGPU(t *testing.T) {
-	r := containerRunner(t)
+func TestContainerTTYAndGPU(t *testing.T) { inContainers(t, containerTTYAndGPU) }
+
+func containerTTYAndGPU(t *testing.T, r *Runner) {
 	rec := newRecorder()
 	spec := sh("t1", `[ -t 0 ] && [ -t 1 ] && echo is-a-tty; echo "TERM=$TERM"`)
 	spec.TTY = true
@@ -426,8 +454,9 @@ func TestContainerTTYAndGPU(t *testing.T) {
 	}
 }
 
-func TestContainerCancelPauseTunnel(t *testing.T) {
-	r := containerRunner(t)
+func TestContainerCancelPauseTunnel(t *testing.T) { inContainers(t, containerCancelPauseTunnel) }
+
+func containerCancelPauseTunnel(t *testing.T, r *Runner) {
 	rec := newRecorder()
 	spec := proto.JobSpec{JobID: "srv", WorkspaceID: "ws", Toolchain: proto.ToolchainNone, Detach: true,
 		Argv: []string{helperInContainer, "__test-echo", "7654"}}
@@ -464,13 +493,19 @@ func TestContainerCancelPauseTunnel(t *testing.T) {
 	waitFor(t, 15*time.Second, "thaw", func() bool { return strings.Contains(cgroupFile(t, r, "srv", "cgroup.events"), "frozen 0") })
 
 	// Cancel removes the container and everything in it.
-	l := r.launchers.auto.(*containerLauncher)
 	start := time.Now()
 	r.Cancel("srv")
 	e := rec.wait(t, "srv", 30*time.Second)
 	t.Logf("cancel took %v: %+v", time.Since(start), e)
 	if e.Reason != ReasonCancelled {
 		t.Errorf("%+v", e)
+	}
+	l, ok := r.launchers.auto.(*containerLauncher)
+	if !ok {
+		if left, _ := filepath.Glob(filepath.Join(r.cfg.WorkRoot, ".bwrap", "*")); len(left) > 0 {
+			t.Errorf("left behind: %v", left)
+		}
+		return
 	}
 	out, _ := exec.Command(l.rt, "ps", "-a", "--format", "{{.Names}}").Output()
 	if strings.Contains(string(out), "galactus-srv-") {
@@ -573,6 +608,9 @@ func TestNixDevelop(t *testing.T) {
 	root := t.TempDir()
 	if _, err := detectContainer(&Config{WorkRoot: root, HelperPath: os.Args[0]}); err == nil {
 		modes["container"] = Config{Mode: "container", WorkRoot: root}
+	}
+	if cfg, ok := bwrapConfig(t); ok {
+		modes["bubblewrap"] = cfg
 	}
 	for name, cfg := range modes {
 		t.Run(name, func(t *testing.T) {

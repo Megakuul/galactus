@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/megakuul/galactus/internal/core"
@@ -247,6 +248,7 @@ func (s *server) seedNodes(now time.Time) {
 				GPUs: []proto.GPU{{Vendor: "nvidia", Model: "NVIDIA GeForce RTX 4090", VRAMBytes: 24 * gib, Driver: "nvidia 565.77",
 					APIs: map[string]string{"vulkan": "1.3.296", "cuda": "12.7", "opengl": "4.6", "opencl": "3.0"}, RenderNode: "/dev/dri/renderD128"}},
 				Isolation: "container", HardLimits: true, KVM: true, ContainerRT: "podman 5.4.0", CgroupV2: true, Nix: "2.31.2",
+				Update:   &proto.HelperUpdate{Mode: proto.UpdateNixOS, Available: "0.9.1"},
 				Displays: []string{"x11"},
 				Tools:    map[string]string{"git": "2.51.0", "go": "1.27.4", "cargo": "1.92.0", "node": "24.21.0", "cmake": "4.1.2", "docker": "", "qemu-system-x86_64": "10.1.0", "xvfb-run": "21.1.18"},
 				Notes:    []string{"display :0 is a real X11 session; jobs that need a display run on it", "the Windows VM io-win is split off this machine (8 threads, 16 GiB)"},
@@ -261,6 +263,7 @@ func (s *server) seedNodes(now time.Time) {
 				MemoryBytes: 48 * gib,
 				Disks:       []proto.Disk{{Mount: "/", FS: "apfs", TotalBytes: 994 * gib, FreeBytes: 388 * gib}},
 				GPUs:        []proto.GPU{{Vendor: "apple", Model: "Apple M4 Pro GPU (20 cores)", VRAMBytes: 48 * gib, Integrated: true, APIs: map[string]string{"metal": "4.0"}}},
+				Update:      &proto.HelperUpdate{Mode: proto.UpdateAuto},
 				Isolation:   "none", HasBattery: true, Displays: []string{"quartz"}, Nix: "2.31.2",
 				Tools: map[string]string{"git": "2.50.1", "xcodebuild": "17.2", "go": "1.27.4", "node": "24.21.0"},
 				Notes: []string{"jobs run natively as this user, without isolation",
@@ -281,12 +284,14 @@ func (s *server) seedNodes(now time.Time) {
 			Limits: proto.Limits{Cores: 4, MemoryBytes: 8 * gib, Paused: true},
 			Load:   proto.Load{Time: now, CPUPercent: 3, MemoryUsedBytes: 5 * gib}},
 		{ID: "titan", Online: true, LastSeen: now, EnrolledAt: ago(44 * day), HelperVersion: "0.9.0",
-			Capabilities: proto.Capabilities{Hostname: "titan", OS: "linux", OSVersion: "NixOS 26.11 (Yarara)", Kernel: "6.18.2", Arch: "arm64",
+			Capabilities: proto.Capabilities{Hostname: "titan", OS: "linux", OSVersion: "Ubuntu 26.04 LTS", Kernel: "6.18.2", Arch: "arm64",
 				CPU:         proto.CPU{Model: "Ampere Altra (Neoverse-N1)", Vendor: "ARM", Sockets: 1, Cores: 4, Threads: 4, MaxMHz: 3000, Flags: []string{"neon", "asimd", "aes", "sha2", "crc32", "atomics"}},
 				MemoryBytes: 8 * gib,
 				Disks:       []proto.Disk{{Mount: "/", FS: "ext4", TotalBytes: 80 * gib, FreeBytes: 52 * gib}},
 				GPUs:        []proto.GPU{},
-				Isolation:   "container", HardLimits: true, ContainerRT: "podman 5.4.0", CgroupV2: true, Nix: "2.31.2",
+				// No podman there: the helper's own bubblewrap does it.
+				Isolation: "container", HardLimits: true, ContainerRT: "bubblewrap 0.13.1", CgroupV2: true, Nix: "2.31.2",
+				Update:      &proto.HelperUpdate{Mode: proto.UpdateAuto, Available: "0.9.1", Waiting: true},
 				Displays:    []string{},
 				Tools:       map[string]string{"git": "2.51.0", "go": "1.27.4"},
 				Screenshots: "off", Owner: &proto.OwnerSettings{Isolation: proto.IsolationStandard, RequireIsolation: true}},
@@ -325,6 +330,14 @@ func (s *server) applyIsolation(n *core.Node) {
 	}
 	c.IsolationLevel, c.JobsRefused, c.IsolationUnavailable = level, "", nil
 	how := map[proto.Isolation]string{proto.IsolationNone: "none", proto.IsolationAuto: "container", proto.IsolationStandard: "container", proto.IsolationStrong: "container"}
+	if strings.HasPrefix(c.ContainerRT, "bubblewrap") {
+		how[proto.IsolationStrong] = "none"
+		why := "strong isolation needs podman, and that does not work here: not installed (to change that: install podman so that it runs rootless for the helper's user and restart the helper)"
+		c.IsolationUnavailable = map[proto.Isolation]string{proto.IsolationStrong: why}
+		if level == proto.IsolationStrong {
+			c.JobsRefused = "this node only runs isolated jobs (isolation level \"strong\"), and that does not work here: " + why
+		}
+	}
 	if c.OS == "darwin" {
 		how[proto.IsolationAuto], how[proto.IsolationStandard], how[proto.IsolationStrong] = "none", "sandbox", "none"
 		why := "strong isolation needs Linux containers; on macOS \"standard\" is the most there is"

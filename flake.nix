@@ -49,6 +49,10 @@
         pkgs.callPackage ./nix/package.nix (
           {
             inherit version;
+            # What a helper compares releases with (internal/node/update).
+            # Nothing for a tree with changes: it is not any revision.
+            commit = self.rev or "";
+            released = if self ? rev then toString self.lastModified else "";
             gobuild-nix = import gobuild-nix { };
           }
           // args
@@ -157,6 +161,8 @@
             runtime = pkgs.callPackage ./nix/winvm.nix { };
           in
           {
+            # What the Linux helper carries along (internal/node/tools).
+            galactus-node-tools = import ./nix/node-tools.nix { inherit lib pkgs; };
             galactus-winvm-runtime = runtime;
             galactus-winvm = (mkGalactus pkgs { cmd = "galactus-winvm"; }).overrideAttrs (old: {
               nativeBuildInputs = old.nativeBuildInputs ++ [ pkgs.makeWrapper ];
@@ -200,6 +206,7 @@
                 gotools
                 git
                 sqlite
+                jq
                 nixos-anywhere
                 nixos-rebuild-ng
                 nixfmt
@@ -263,11 +270,28 @@
             inherit pkgs modules;
             inherit (p) galactus-node;
           };
+          # The same level where podman cannot work, with what the helper
+          # for download brings along.
+          vm-bubblewrap = import ./nix/tests/bubblewrap.nix {
+            inherit pkgs;
+            inherit (p) galactus-node;
+            download = p."galactus-node-linux-${pkgs.stdenv.hostPlatform.go.GOARCH}";
+          };
           # The generated Caddyfile parses and provisions with this Caddy.
           caddyfile = import ./nix/tests/caddyfile.nix {
             inherit pkgs modules;
             inherit (nixpkgs.lib) nixosSystem;
           };
+        }
+        // lib.optionalAttrs (system == "x86_64-linux") {
+          # The programs in internal/node/tools are those of this nixpkgs.
+          node-tools = pkgs.runCommand "node-tools" { } ''
+            mkdir -p internal/node
+            cp -r ${./internal/node/tools} internal/node/tools
+            cp -r ${./tools} tools
+            bash tools/update-node-tools.sh --check ${p.galactus-node-tools}
+            touch $out
+          '';
         }
         // {
           # The machines of dataplane/ evaluate, without building them. The

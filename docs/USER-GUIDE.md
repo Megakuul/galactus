@@ -697,7 +697,7 @@ rest of the machine:
 | **None** | everything the machine's user can | build servers, a Mac or Windows machine kept for tests |
 | **Auto** (Linux) | as Standard where containers work, otherwise as None | machines you did not decide on yet |
 | **Standard** | their workspace and the network, not the machine's files | a machine someone works at |
-| **Strong** (Linux) | their workspace and the internet, not the local network, private VPN addresses, the display or services on the machine | a machine with tokens or access to other systems |
+| **Strong** (Linux, needs podman) | their workspace and the internet, not the local network, private VPN addresses, the display or services on the machine | a machine with tokens or access to other systems |
 
 A level that does not work on a machine makes it refuse jobs; the console says
 why and asks before you choose one. The machine has its own setting, and the
@@ -707,17 +707,29 @@ stricter one counts, so the console can only add walls:
 galactus-node config --isolation=none      # on the machine: none, auto, standard or strong
 ```
 
+The section and the node's **System** card name what isolates the jobs: Podman
+or Bubblewrap with its version, or macOS's sandbox.
+
 None set there also ends the "Not isolated" warning. A helper from before
 these levels has to be updated and restarted first. The layers of Strong and
 what it does not cover are in
 [node-install.md](node-install.md#after-enrolling).
+
+### Updates of the helper
+
+Helpers update themselves to signed builds when no job runs and go back if a
+version does not work (D77). The node's page says so under **Helper updates**.
+Only the machine can turn it off: `galactus-node config --auto-update=false`. On
+NixOS the overview says when a newer build is there; see
+[node-install.md, section 7](node-install.md#7-updating-the-helper).
 
 ### How jobs run per OS
 
 | Node | How jobs run | Limits |
 |---|---|---|
 | Linux with rootless podman | one container per job, by default a read-only view of the host system (`--image` for an OCI image); GPU through `/dev/dri`, NVIDIA through CDI | hard, live (cgroups) |
-| Linux without a usable container runtime | native process as the helper's user | hard with a delegated cgroup or systemd scope, else best effort (`--limiter`) |
+| Linux without a working podman | the same view of the system in bubblewrap, which the helper brings along (D76); GPU through `/dev/dri` | hard, live (cgroups); without enforced limits bubblewrap is not used |
+| Linux where neither works | native process as the helper's user | hard with a delegated cgroup or systemd scope, else best effort (`--limiter`) |
 | macOS | native process as you, or in macOS's sandbox with Standard (D70) | CPU throttled by pausing and resuming the job; memory only reported. Never run |
 | Windows | native process as you, no isolation (D5), in a job object | CPU rate and memory, hard. Never run |
 

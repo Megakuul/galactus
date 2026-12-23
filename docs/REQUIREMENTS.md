@@ -132,6 +132,8 @@ never run on those systems. `docs/STATUS.md` lists what was verified and how.
   with a background service, no sleep and a tray icon (D48, D50). A whole
   machine becomes a self-updating NixOS node with `install-fleet-machine`
   (D49). STATUS, "Machines and setup", says what was tried.
+  Helpers keep themselves up to date with signed builds, on by default, and
+  go back when one does not work (D77).
 - R7.2 Each node reports exactly what it can do: CPU model, cores, instruction
   set flags, memory, disk, GPU model, VRAM, driver and API support (Vulkan,
   CUDA, Metal, DirectX), OS and architecture, virtualisation support, power
@@ -145,7 +147,8 @@ never run on those systems. `docs/STATUS.md` lists what was verified and how.
   and only reports memory (never run).
 - R7.4 Linux: work runs in rootless containers with cgroup limits, with shared
   access to the host GPU. **Partly.** Rootless podman with `/dev/dri` and
-  NVIDIA through CDI; without a working rootless runtime jobs run natively,
+  NVIDIA through CDI; without a working podman in bubblewrap, which the helper
+  brings along (D76); where neither works jobs run natively,
   unless the node's level is `standard` or `strong` (D33, D70), in which case
   the node refuses them. `strong` adds walls inside the container.
   GPU access was not checked on real NVIDIA, AMD or Intel hardware.

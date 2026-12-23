@@ -10,7 +10,7 @@ served by the control plane, and notes for maintainers.
 | Machine | How the helper runs | Jobs run | Limits |
 |---|---|---|---|
 | NixOS | systemd user service, from `services.galactus-node` | rootless podman container | enforced by the kernel (cgroup v2) |
-| Debian, Ubuntu, Fedora, Arch | systemd user service, from `packaging/linux/install.sh` | rootless podman container | enforced by the kernel once the controllers are delegated |
+| Debian, Ubuntu, Fedora, Arch | systemd user service, from `packaging/linux/install.sh` | rootless podman container, or bubblewrap where podman does not work (D76) | enforced by the kernel once the controllers are delegated |
 | macOS | LaunchAgent, from `packaging/macos/install.sh` | natively as you, or in macOS's sandbox with `--isolation=standard` (D70) | best effort: CPU by pausing and resuming jobs, memory only reported |
 | Windows server | Windows service from boot, from `galactus-node setup` | natively as the service's own account, not isolated (D48) | Job Object: CPU rate and memory |
 | Windows desktop, for GUI tests | logon scheduled task, from `packaging/windows/install.ps1` | natively as you, not isolated (D5) | Job Object: CPU rate and memory |
@@ -96,12 +96,13 @@ the stored decision alone. See
 
 **What does `isolation: none` mean?** Jobs are an agent's build and test
 commands. With isolation `container` they run in a rootless podman
-container and can write only their workspace. With `sandbox` (macOS) they
+container, or in bubblewrap where podman does not work, and can write only
+their workspace. With `sandbox` (macOS) they
 run in the system's own sandbox and cannot read home directories or
 keychains. With `none` they run as the user the helper runs as, and can read
 and write everything that user can: the home directory, SSH keys, browser
 profiles. That is the default on macOS, always the case on Windows, and
-happens on Linux when rootless podman does not work for that user.
+happens on Linux when neither podman nor bubblewrap works for that user.
 `galactus-node status`, the helper's log (a `WARNING` line at start) and the
 node's page in the web UI ("Not isolated") all say so.
 
@@ -109,6 +110,25 @@ The Linux helper built with Nix (`nix run`, the NixOS module) brings podman
 along and uses it when none is installed. It still needs `newuidmap` and a
 range in `/etc/subuid` and `/etc/subgid`, which NixOS sets up for normal
 users.
+
+**Without podman.** Every Linux helper, the download included, carries
+bubblewrap and pasta (`internal/node/tools`). Where podman, `newuidmap` or the
+subordinate ids are missing, it runs jobs in those instead (D76). Jobs see the
+same files as in a podman container, have a private network that reaches the
+internet and the local network but not this machine's localhost, and have core
+and memory limits enforced by the kernel. `galactus-node status` and the
+node's page in the web UI name what is in use, for example "Podman 5.4.0" or
+"Bubblewrap 0.13.1". It takes:
+
+- a kernel that lets ordinary users create user namespaces. Ubuntu 23.10 and
+  later forbid that to programs without an AppArmor profile; there,
+  install podman, or Ubuntu's own `bubblewrap` package if it has one;
+- delegated cgroup controllers for cores and memory
+  ([3.2](#32-run-the-installer)), as limits would otherwise be promises only;
+- a helper that does not run as root, and no `--image` or `--network`.
+
+If one is missing, bubblewrap is not used, and `standard` refuses jobs with the
+reason. `strong` always needs podman.
 
 **Isolation levels.** Choose by what the machine holds (decision D70):
 
@@ -314,7 +334,8 @@ sudo pacman -S --needed podman shadow passt git pciutils
 What each package is for:
 
 - `podman` runs every job in its own rootless container. Without it, jobs
-  run as you, without isolation.
+  run in the bubblewrap that comes with the helper
+  ([Without podman](#after-enrolling)).
 - `uidmap` (Debian) or `shadow-utils`/`shadow` (Fedora, Arch) provide
   `newuidmap` and `newgidmap`. Rootless podman uses them to map container
   users onto your subordinate id range.
@@ -448,12 +469,12 @@ jobs run:        isolation "container" via ...; limits enforced by the kernel
 `galactus-node probe` prints the full capability report as JSON. These
 fields matter:
 
-- `"isolation": "container"` means jobs run in rootless podman, `"sandbox"`
-  in macOS's sandbox. `"none"` means they run as you.
+- `"isolation": "container"` means jobs run in rootless podman or bubblewrap,
+  `"sandbox"` in macOS's sandbox. `"none"` means they run as you.
 - `"isolation_level"` is the level in force, and `"isolation_unavailable"`
   says for each level that does not work here why.
 - `"hard_limits": true` means the kernel enforces core and memory limits.
-- `"container_rt"` names the runtime that is actually used.
+- `"container_rt"` names what is actually used: podman or bubblewrap.
 - `"notes"` says why something is weaker than it could be, and how to fix
   it.
 
@@ -762,6 +783,7 @@ galactus-node config --allow-local-tunnels  # tunnels to this machine's own loca
 galactus-node config --keep-awake           # Linux, macOS: no sleep while the helper runs (setup turns it on)
 galactus-node config --isolation=strong     # none, auto, standard or strong: how jobs are kept away from this machine
 galactus-node config --allow-screenshots=false          # revoke
+galactus-node config --auto-update=false    # no automatic updates (section 7)
 ```
 
 The web UI shows these settings on the node's page ("What the owner
@@ -775,9 +797,62 @@ and turn them on for dedicated test machines. On NixOS, use
 
 ## 7. Updating the helper
 
+**It updates itself** on Linux, macOS and Windows, however it was started:
+`nix run`, a service, the task or a terminal (D77). The helper looks every few
+hours for a newer build of the main branch and installs it when no job runs.
+
+- **Only signed builds.** The release workflow signs a build after its tests
+  passed on all three systems. The helper has the public key compiled in and
+  checks the signature and the checksum before the download is kept and again
+  before every start. The control plane has no part in it and cannot start,
+  skip or redirect an update; a build older than the running one is refused.
+- **Jobs are waited for.** If there has been no quiet moment for a day, the
+  node takes no new jobs until the running ones have ended.
+- **Settings, enrolment and workspaces stay.**
+- **It goes back by itself.** The program you installed stays where it is and
+  runs the newer one from `updates/` in the state directory. If that ends, or
+  does not connect within five minutes, the version before runs again and the
+  failed one is not tried again. If the version before does not connect either,
+  the network is to blame and the new one gets another chance.
+
+```sh
+galactus-node status                       # what runs, and what the updates do
+galactus-node update                       # is there something newer? Installs nothing
+galactus-node config --auto-update=false   # off; the helper then does not even look
+```
+
+The node's page in the web UI shows the same. A machine that does not reach
+GitHub can get releases from a copy: set `GALACTUS_NODE_RELEASES` to its
+address in the service's environment. The signature is needed there as well.
+
+- **macOS** ties Screen Recording to the exact program, so screenshots need the
+  permission again after an update (4.4). On a Mac used for GUI tests you may
+  prefer to turn updates off.
+- **NixOS module.** The helper belongs to the machine's configuration, so it
+  only says that something newer is there, on the node's page and in `status`.
+  A timer can do the rest:
+
+  ```nix
+  services.galactus-node.autoUpdate = {
+    enable = true;
+    flake = "/etc/nixos";   # with the input "galactus"; both are options
+  };
+  ```
+
+  It builds the machine's configuration with the revision of the newest signed
+  release, switches when no job runs, and switches back if the node does not
+  connect again. It does nothing while the files hold changes that are not in
+  use yet, and it does not touch `flake.lock`: a `nixos-rebuild switch` by hand
+  goes back to the locked version until the timer runs again.
+- **Fleet machines** ([machines.md](machines.md)) follow the main branch as a
+  whole system. That does not check the signature.
+- **Not updated:** builds from a checkout with changes, and helpers from before
+  this existed. Those need one last update by hand.
+
+**By hand**, for example to replace the program that everything falls back to:
+
 - **Installed with `setup`.** Run the same command again, without URL and
   token.
-- **A fleet machine** ([machines.md](machines.md)) updates itself.
 - **NixOS.** Update the flake input and rebuild:
   `nix flake update galactus && nixos-rebuild switch`.
 - **Linux.** Run `install.sh` again with the new `--url`/`--sha256` (or
@@ -899,6 +974,8 @@ the node's page say why.
   from elsewhere needs its own profile.
 - **Older Debian kernels** need
   `sysctl kernel.unprivileged_userns_clone=1`.
+- "bubblewrap cannot take the place of a container runtime here" in `notes`
+  says what the fallback lacks ([Without podman](#after-enrolling)).
 - Podman installed after the helper started: restart the service. The
   helper decides how jobs run when it starts, and its `notes` say so.
 
@@ -1124,6 +1201,22 @@ option these commands use; nothing in `packaging/` has to change.
   binaries independently of the server that serves them.
 
 ## For maintainers
+
+**The release and its key.** `.github/workflows/node-release.yml` builds the
+helpers from every relevant change on main, tests those files on Linux, macOS
+and Windows, then signs the list of their checksums
+(`galactus-node-release.signed`) and publishes it as the release `node`.
+`just node-signing-key` makes the key, once: the private half goes straight into
+the secret of the GitHub environment `node-release`, which only the main branch
+can use; the public half is added to `internal/node/update/keys.txt` and has to
+be committed. Without a key files are published unsigned and helpers do not
+update. To replace a key, add the new one, wait until all helpers have updated,
+sign with the new one, then remove the old line. Whoever can push to main can
+run code on every node that updates itself, as the tests decide only whether a
+build works.
+
+**The bundled programs.** `just node-tools` renews bubblewrap and pasta from the
+locked nixpkgs; do that after `nix flake update`, or the `node-tools` check fails.
 
 **Files:**
 
