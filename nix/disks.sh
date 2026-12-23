@@ -1,4 +1,4 @@
-# Takes the disks nobody uses for Galactus (decision D89) and says in
+# Takes the disks nobody uses for Galactus (decision D90) and says in
 # DIR/report.json what became of each disk. Run by the NixOS module as root, at
 # boot and every few minutes, so that a disk that is added is used without a
 # restart.

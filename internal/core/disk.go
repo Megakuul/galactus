@@ -52,3 +52,34 @@ type DiskStatus struct {
 // TopicDisk is published when the level changes, and with every look while
 // space is short.
 const TopicDisk = "disk" // DiskStatus
+
+// DiskKind is a kind of data on the disk of the control plane.
+type DiskKind string
+
+const (
+	DiskSessions DiskKind = "sessions" // without their caches
+	DiskCaches   DiskKind = "caches"   // of sessions and projects; can be made again
+	DiskProjects DiskKind = "projects" // repositories and working trees
+	DiskLogs     DiskKind = "logs"     // of jobs and deployments
+	DiskSystem   DiskKind = "system"   // everything else on the disk
+)
+
+type DiskKindUsage struct {
+	Kind  DiskKind `json:"kind"`
+	Bytes uint64   `json:"bytes"`
+}
+
+// DiskUsage is what uses the disk, as last measured.
+type DiskUsage struct {
+	Kinds      []DiskKindUsage `json:"kinds"`       // null before the first measurement
+	MeasuredAt time.Time       `json:"measured_at"` // zero before it
+	Measuring  bool            `json:"measuring"`   // a new measurement is under way
+}
+
+// CacheCleanup is what deleting the caches gave.
+type CacheCleanup struct {
+	FreedBytes int64 `json:"freed_bytes"`
+	// AtWork is how many sessions had a process running. Their caches and
+	// those of their projects stayed.
+	AtWork int `json:"at_work"`
+}

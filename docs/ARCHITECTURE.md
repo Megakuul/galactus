@@ -69,7 +69,7 @@ modules, not its siblings; `internal/app` imports them all.
 | `deploy` | `core.Deployments`: SSH keys, targets with pinned host keys, the deploy pipeline with guarded activation, the production cluster, rollback, brokered commands, restic backups and restore, the audit log. `deploy/cmd/deploy-vmtest` drives it in the VM test. |
 | `api` | The public HTTP server: passkey login, the JSON API, the event stream (SSE), terminal WebSockets, Web Push, the preview handoff. |
 | `web` | The browser UI as plain HTML, CSS and JavaScript modules, embedded without a build step. `web/devserver` serves it against a fake API. |
-| `disk` | Watches the free space of the data directory: warns, and refuses new work below a second level (D83). |
+| `disk` | Measures what uses the disk (D89) and watches the free space of the data directory: warns, and refuses new work below a second level (D83). |
 | `discord` | The Discord bot: ideas, questions, sessions, handoff, deployments, quiet hours; obeys one user in one guild. |
 | `node/agent` | Helper side of the node protocol: the WebSocket, reconnects, output spooling while disconnected. |
 | `node/identity` | Enrolment and the node's key, certificate and pinned CA. |
@@ -79,7 +79,7 @@ modules, not its siblings; `internal/app` imports them all.
 | `node/winenv` | Windows toolchain from `scoopfile.json` and `.vsconfig` (never run on Windows). |
 | `node/nodetest` | An in-process control plane for testing the helper. |
 | `winvm` | The Windows guest on QEMU/KVM: disk, firmware, unattended install, live CPU and memory share. |
-| `storage` | Which disk a session's directories, working tree and artifacts and a project's caches are on (D89). |
+| `storage` | Which disk a session's directories, working tree and artifacts and a project's caches are on (D90). |
 | `hoststat` | How the control plane's own machine is doing, for Fleet > This server. |
 | `e2e` | End-to-end tests: the control plane as `app` wires it, the real `galactus` CLI and node helper, a fake GitHub and the fake CLI. |
 

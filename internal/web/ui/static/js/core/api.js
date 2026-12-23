@@ -368,6 +368,10 @@ export const disk = {
   status: (o) => optional(get('/disk', o), null),
   /** Any of the settings; the others stay. */
   configure: (settings) => put('/disk', settings),
+  /** What uses the disk: {kinds: [{kind, bytes}], measured_at, measuring}. refresh measures again. */
+  usage: (refresh) => get('/disk/usage' + qs({ refresh: refresh ? 1 : '' })),
+  /** Deletes the caches nobody uses: {freed_bytes, at_work}. */
+  clean: () => post('/disk/clean'),
 };
 
 export const questions = {

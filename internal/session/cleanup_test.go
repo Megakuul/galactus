@@ -509,7 +509,7 @@ func TestCleanCaches(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := h.m.cleanCaches(ctx, s.ID); err != nil {
+	if _, err := h.m.cleanCaches(ctx, s.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	for _, p := range caches {

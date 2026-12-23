@@ -451,13 +451,21 @@ Tests use small stand-in files and a made-up reading of the free space.
   garbage collection, failures included. The finished update script was built.
 - **Job logs** (D88): the size limit, the age limit with room to spare, an open
   job's output kept in both (`internal/nodes`).
+- **What uses the disk** (D89): the kinds with stand-in files, hard links, places
+  inside each other (`internal/disk`); the button and the hourly run while space
+  is short leave alone what has a process (`internal/session`); only
+  administrators may (`internal/api`). Settings > About in Chromium against the
+  demo server, the button included.
+- On the real server the shared store and the Go cache variables were seen in a
+  session after the updates.
 
-Never tried on the real server: a disk that really gets short; the first sweep
+Never tried on the real server: measuring its disk and the button there, so how
+long both take is not known; a disk that really gets short; the first sweep
 over its old sessions; the shared store with a whole devShell in it and with many
 sessions at once; the deletion of its 44 system generations, which happens at the
 first self-update after the one that brings it.
 
-### The server's own page and its disks (D89): what was run
+### The server's own page and its disks (D90): what was run
 
 - **Disks** (`checks.vm-disks`, KVM, 45 seconds): of eight disks a blank one, an
   empty ext4 and an empty xfs one are taken; files, random data, partitions, LVM
@@ -480,6 +488,9 @@ first self-update after the one that brings it.
   display, and passes on `thebeast`; `TestServiceBackupCycleWithRestic` runs into
   its time limits on `linus.laptop.nix`, without this change too, and passes on
   `linus.desktop.home`.
+- **What uses the disks** (D89) counts further disks too: `internal/disk` with
+  stand-in files on a second one; the button and the hourly cleaning with caches
+  on another disk (`TestCleanCachesOnDisk`).
 - The backup leaves out the caches of projects: only the setting, no backup was made.
 
 Not run: the real server, whose second disk (`sdb`, 40 GB, no partitions) was

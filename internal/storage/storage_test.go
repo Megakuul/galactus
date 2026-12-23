@@ -217,30 +217,15 @@ func TestMissingDiskAndSweep(t *testing.T) {
 	}
 }
 
-func TestUsage(t *testing.T) {
+func TestPlaced(t *testing.T) {
 	f := setup(t, "a")
-	s := f.mkdir("sessions/1")
-	os.Link(filepath.Join(s, "file"), filepath.Join(s, "again"))
-	f.mkdir("projects/p/sessions/1")
-	f.mkdir("artifacts/1")
-	f.mkdir("caches/p")
-	os.MkdirAll(filepath.Join(f.dataDir, "projects", "p", "repo.git"), 0o700)
-	os.WriteFile(filepath.Join(f.dataDir, "projects", "p", "repo.git", "pack"), make([]byte, 300_000), 0o600)
-	os.WriteFile(filepath.Join(f.dataDir, "galactus.db"), make([]byte, 200_000), 0o600)
-	u, err := f.Usage(context.Background())
-	if err != nil {
-		t.Fatal(err)
+	p := f.mkdir("sessions/1")
+	dir := filepath.Join(f.dataDir, "sessions")
+	os.MkdirAll(filepath.Join(dir, "2"), 0o700)
+	if got := f.Placed(dir); len(got) != 2 || got[0] != dir || got[1] != f.target(p) {
+		t.Errorf("%v", got)
 	}
-	near := func(name string, got, want uint64) {
-		if got < want || got > want+50_000 {
-			t.Errorf("%s: %d bytes, want about %d", name, got, want)
-		}
+	if !f.Elsewhere(p) || f.Elsewhere(filepath.Join(dir, "2")) {
+		t.Error("which one is on the other disk?")
 	}
-	near("sessions", u.Sessions, 100_000)
-	near("trees", u.Trees, 100_000)
-	near("artifacts", u.Artifacts, 100_000)
-	near("caches", u.Caches, 100_000)
-	near("repositories", u.Repositories, 300_000)
-	near("database", u.Database, 200_000)
-	near("other", u.Other, 0)
 }

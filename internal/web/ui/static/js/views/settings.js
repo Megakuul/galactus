@@ -17,6 +17,7 @@ import { slider } from '../ui/kit.js';
 import { integrations } from './integrations.js';
 import { commits } from './commits.js';
 import { cleanup } from './cleanup.js';
+import { diskUsage } from './diskusage.js';
 import { pushState, enablePush, disablePush, openNotifications } from '../ui/notify.js';
 import {
   sheet, confirm, busy, button, iconButton, pill, tag, timeEl, segmented, toggle, setting, field,
@@ -522,5 +523,6 @@ function about(s) {
       keys);
   });
   data.need('meta').catch(() => {});
+  if (can('instance.manage')) sec.append(diskUsage(s));
   return sec;
 }

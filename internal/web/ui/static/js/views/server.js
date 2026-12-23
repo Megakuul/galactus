@@ -4,9 +4,10 @@
 import { h, icon, mount as fill, reconcile } from '../core/dom.js';
 import * as data from '../core/data.js';
 import { isMissing } from '../core/api.js';
-import { button, copyField, empty, errorBox, label, meter, note, pill, section, skeleton, tag, timeEl } from '../ui/kit.js';
-import { fmtBytes, fmtPercent, isZeroTime } from '../lib/format.js';
-import { bytesOf, diskName, diskPercent, diskPurpose, diskTotal, memoryPercent, serverState, sessionsText, since, usageHint, usageName } from '../lib/server.js';
+import { button, copyField, empty, errorBox, label, meter, note, pill, section, skeleton, tag } from '../ui/kit.js';
+import { fmtBytes, fmtPercent } from '../lib/format.js';
+import { bytesOf, diskName, diskPercent, diskPurpose, diskTotal, memoryPercent, serverState, sessionsText, since } from '../lib/server.js';
+import { diskUsage } from './diskusage.js';
 
 /** The server in place of a node's ID. No node can be called this. */
 export const SERVER_ID = '@server';
@@ -99,10 +100,8 @@ export function serverDetail(s, host, spark, focus) {
   const list = h('div');
   disks.append(h('p', { class: 'small muted fleet-lead' }, 'A new session goes to the disk with the most room. The system and the database stay on theirs.'), h('div', { class: 'card' }, list));
 
-  const usage = section('What Galactus stores');
-  const parts = h('div', { class: 'card server-usage' });
-  const when = h('p', { class: 'xs faint' });
-  usage.append(parts, when, h('p', { class: 'small muted' }, 'Finished sessions are closed and their files deleted by themselves: ', h('a', { href: '/settings#cleanup' }, 'Settings > Cleanup'), '.'));
+  const usage = section('What uses them');
+  usage.append(diskUsage(s), h('p', { class: 'small muted' }, 'Finished sessions are closed and their files deleted by themselves: ', h('a', { href: '/settings#cleanup' }, 'Settings > Cleanup'), '.'));
 
   const el = h('div', null,
     h('header', { class: 'page-head node-head' }, h('div', { class: 'grow' },
@@ -110,12 +109,6 @@ export function serverDetail(s, host, spark, focus) {
       h('div', { class: 'node-title' }, h('span', { class: 'node-glyph node-glyph-lg', 'aria-hidden': 'true' }, icon('database')), title, state), meta)),
     load, h('div', { class: 'detail-cols' }, disks, usage));
 
-  const usageRow = (u) => {
-    const m = meter(usageName(u.what), { thin: true, warnAt: 101, dangerAt: 101 });
-    m.title = usageHint(u.what);
-    m.update(u.percent, { valueText: fmtBytes(u.bytes) });
-    return m;
-  };
   let metaSig = '';
   const paint = () => {
     const st = data.server.value;
@@ -134,12 +127,6 @@ export function serverDetail(s, host, spark, focus) {
     cpu.set(fmtPercent(st.cpu_percent), `load ${st.load.map((x) => x.toFixed(2)).join(', ')} on ${st.threads} threads`);
     mem.set(fmtPercent(memoryPercent(st)), bytesOf(st.memory_used_bytes, st.memory_bytes) + (st.swap_bytes ? ` · swap ${bytesOf(st.swap_used_bytes, st.swap_bytes)}` : ''));
     reconcile(list, st.disks, (d) => `${d.use}/${d.device}/${d.mount}`, diskRow, (row, d) => row.update(d));
-
-    const sum = st.usage.reduce((n, u) => n + u.bytes, 0);
-    const rows = st.usage.map((u) => ({ ...u, percent: sum ? (u.bytes / sum) * 100 : 0 }));
-    const counted = !isZeroTime(st.usage_at);
-    if (counted) fill(parts, rows.map(usageRow)); else fill(parts, h('p', { class: 'small muted' }, 'Being counted. This can take some minutes.'));
-    fill(when, counted ? ['Counted ', timeEl(st.usage_at)] : null);
   };
   const gate = () => {
     if (data.server.value) { if (!host.contains(el)) { fill(host, el); if (focus) title.focus({ preventScroll: true }); } paint(); return; }

@@ -1,5 +1,5 @@
 // Package storage spreads the large directories of the control plane over the
-// disks of the server (decision D89): session directories, working trees,
+// disks of the server (decision D90): session directories, working trees,
 // artifacts and what the sessions of a project share. The database, the repositories and everything else small stay in
 // the data directory.
 //
@@ -237,16 +237,31 @@ func (d *Disks) Sweep(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
+// Elsewhere reports whether path was placed on a further disk.
+func (d *Disks) Elsewhere(path string) bool { return d.target(path) != "" }
+
+// Placed returns dir and where those of its entries are that were placed on
+// a further disk.
+func (d *Disks) Placed(dir string) []string {
+	out := []string{dir}
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		if to := d.target(filepath.Join(dir, e.Name())); to != "" {
+			out = append(out, to)
+		}
+	}
+	return out
+}
+
 // places are the directories whose entries may be on another disk.
-func (d *Disks) places() (sessions, trees, artifacts, caches []string) {
-	trees, _ = filepath.Glob(filepath.Join(d.dataDir, "projects", "*", "sessions"))
-	return []string{filepath.Join(d.dataDir, "sessions")}, trees, []string{filepath.Join(d.dataDir, "artifacts")}, []string{filepath.Join(d.dataDir, "caches")}
+func (d *Disks) places() []string {
+	trees, _ := filepath.Glob(filepath.Join(d.dataDir, "projects", "*", "sessions"))
+	return append(trees, filepath.Join(d.dataDir, "sessions"), filepath.Join(d.dataDir, "artifacts"), filepath.Join(d.dataDir, "caches"))
 }
 
 func (d *Disks) links() (map[string]bool, error) {
 	out := map[string]bool{}
-	sessions, trees, artifacts, caches := d.places()
-	for _, dir := range slices.Concat(sessions, trees, artifacts, caches) {
+	for _, dir := range d.places() {
 		entries, err := os.ReadDir(dir)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return nil, err // rather delete nothing than too much
@@ -258,76 +273,4 @@ func (d *Disks) links() (map[string]bool, error) {
 		}
 	}
 	return out, nil
-}
-
-// Usage is what the control plane's own files take up, in bytes.
-type Usage struct {
-	Sessions, Trees, Artifacts, Caches, Repositories, Database, Other uint64
-}
-
-// Usage adds up the sizes of all files, which takes a while.
-func (d *Disks) Usage(ctx context.Context) (Usage, error) {
-	var u Usage
-	seen := map[inode]bool{}
-	sessions, trees, artifacts, caches := d.places()
-	placed := func(dirs []string) (n uint64) {
-		for _, dir := range dirs {
-			entries, _ := os.ReadDir(dir)
-			for _, e := range entries {
-				p := filepath.Join(dir, e.Name())
-				if to := d.target(p); to != "" {
-					p = to
-				}
-				n += size(ctx, p, seen, nil)
-			}
-		}
-		return n
-	}
-	u.Sessions, u.Trees, u.Artifacts, u.Caches = placed(sessions), placed(trees), placed(artifacts), placed(caches)
-	skip := map[string]bool{}
-	for _, dir := range slices.Concat(sessions, trees, artifacts, caches) {
-		skip[dir] = true
-	}
-	u.Repositories = size(ctx, filepath.Join(d.dataDir, "projects"), seen, skip)
-	skip[filepath.Join(d.dataDir, "projects")] = true
-	db, _ := filepath.Glob(filepath.Join(d.dataDir, "galactus.db*"))
-	for _, p := range db {
-		u.Database += size(ctx, p, seen, nil)
-		skip[p] = true
-	}
-	u.Other = size(ctx, d.dataDir, seen, skip)
-	return u, ctx.Err()
-}
-
-type inode struct{ dev, ino uint64 }
-
-// size is what the files at path take on the disk, those with several names
-// once. What cannot be read is left out.
-func size(ctx context.Context, path string, seen map[inode]bool, skip map[string]bool) (n uint64) {
-	_ = filepath.WalkDir(path, func(p string, e fs.DirEntry, err error) error {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		if skip[p] {
-			if e != nil && e.IsDir() {
-				return fs.SkipDir
-			}
-			return nil
-		}
-		if err != nil || e == nil {
-			return nil
-		}
-		if fi, err := e.Info(); err == nil {
-			b, id, several := blocks(fi)
-			if several {
-				if seen[id] {
-					return nil
-				}
-				seen[id] = true
-			}
-			n += b
-		}
-		return nil
-	})
-	return n
 }

@@ -80,6 +80,10 @@ type cleanup struct {
 	sweepMu sync.Mutex
 	// trashMu: one deletion at a time.
 	trashMu sync.Mutex
+	// busyMu guards busy, the running processes by session and by project,
+	// and is held while the caches of one that has none are moved away.
+	busyMu sync.Mutex
+	busy   map[string]int
 
 	mu      sync.Mutex
 	past    map[string]past      // by session
@@ -689,7 +693,7 @@ func (m *Manager) tidy(ctx context.Context, s core.Session, set core.CleanupSett
 	if expired(s, set) {
 		return m.removeFiles(ctx, s.ID)
 	}
-	_, err := m.cleanCaches(ctx, s.ID)
+	_, err := m.cleanCaches(ctx, s.ID, false)
 	return err
 }
 

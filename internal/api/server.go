@@ -122,6 +122,7 @@ type Deps struct {
 	Disk interface {
 		Status(ctx context.Context) (core.DiskStatus, error)
 		Configure(ctx context.Context, set core.DiskSettings) error
+		Usage(ctx context.Context, refresh bool) (core.DiskUsage, error)
 	}
 	// ProjectIcon backs GET /projects/{id}/icon and the "icon" field of
 	// every project the API sends (*project.Service.Icon). It answers

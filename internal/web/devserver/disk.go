@@ -36,4 +36,18 @@ func (s *server) diskRoutes(api func(string, func(*http.Request) (any, error))) 
 		s.publish(core.TopicDisk, s.diskStatus())
 		return s.diskStatus(), nil
 	})
+	api("GET /disk/usage", func(*http.Request) (any, error) {
+		return core.DiskUsage{MeasuredAt: time.Now().Add(-4 * time.Minute).UTC(), Kinds: []core.DiskKindUsage{
+			{Kind: core.DiskSessions, Bytes: 310 << 20},
+			{Kind: core.DiskCaches, Bytes: s.diskCaches},
+			{Kind: core.DiskProjects, Bytes: 2300 << 20},
+			{Kind: core.DiskLogs, Bytes: 180 << 20},
+			{Kind: core.DiskSystem, Bytes: 9 << 30},
+		}}, nil
+	})
+	api("POST /disk/clean", func(*http.Request) (any, error) {
+		freed := s.diskCaches - s.diskCaches/4
+		s.diskCaches -= freed
+		return core.CacheCleanup{FreedBytes: int64(freed), AtWork: 2}, nil
+	})
 }

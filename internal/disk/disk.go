@@ -21,6 +21,7 @@ const (
 	// Interval is how often Run looks.
 	Interval = 30 * time.Second
 	gib      = 1 << 30
+	lowEvery = time.Hour
 )
 
 type kv interface {
@@ -38,6 +39,14 @@ type Guard struct {
 	// OnFull is called when space gets short of the lower limit, and not
 	// again before it was above the upper one. Set it before Run.
 	OnFull func(core.DiskStatus)
+	// OnLow is called while space on this disk is short of the upper limit, at most once
+	// an hour, to delete what can be made again. Set it before Run.
+	OnLow func()
+	// Places says where which kind of data is, for Usage. Set it before use.
+	Places func() []Place
+	// Extra lists directories on the further disks Galactus uses, one each,
+	// whose used space counts in Usage. Set it before use.
+	Extra func() []string
 
 	store kv
 	bus   publisher
@@ -47,6 +56,9 @@ type Guard struct {
 	mu   sync.Mutex
 	last core.DiskLevel
 	told bool // OnFull was called for this shortage
+	// lowAt is when OnLow was called last.
+	lowAt time.Time
+	usage core.DiskUsage
 }
 
 func New(store kv, bus publisher, dir string, log *slog.Logger) *Guard {
@@ -155,7 +167,14 @@ func (g *Guard) look(ctx context.Context) {
 	case core.DiskOK:
 		g.told = false
 	}
+	low := (st.Level == core.DiskLow || st.Level == core.DiskFull) && time.Since(g.lowAt) >= lowEvery
+	if low {
+		g.lowAt = time.Now()
+	}
 	g.mu.Unlock()
+	if low && g.OnLow != nil {
+		g.OnLow()
+	}
 	if changed {
 		g.log.Info("disk: free space", "level", st.Level, "free", GB(st.FreeBytes), "total", GB(st.TotalBytes))
 	}

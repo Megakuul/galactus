@@ -99,7 +99,7 @@ func (r *run) spec(argv, extraEnv []string, pty *sandbox.Winsize) sandbox.Spec {
 // what it printed. It runs there and not in galactusd because it runs git on
 // a repository the agent controls.
 func (r *run) hook(mode string) (string, error) {
-	p, err := r.m.sb.Start(r.spec(agent.HookArgv(r.agentSession(), mode), nil, nil))
+	p, err := r.startProcess(r.spec(agent.HookArgv(r.agentSession(), mode), nil, nil))
 	if err != nil {
 		return "", err
 	}
@@ -137,7 +137,7 @@ func (r *run) usageByCommand() (core.Usage, bool) {
 	if !ok {
 		return core.Usage{}, false
 	}
-	p, err := r.m.sb.Start(r.spec(cmd.Argv, cmd.Env, nil))
+	p, err := r.startProcess(r.spec(cmd.Argv, cmd.Env, nil))
 	if err != nil {
 		return core.Usage{}, false
 	}

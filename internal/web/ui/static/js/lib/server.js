@@ -2,18 +2,6 @@
 
 import { fmtBytes, isZeroTime, plural } from './format.js';
 
-const USAGE = {
-  sessions: ['Session homes', 'What agents installed for themselves, attached files and the files of their CLIs'],
-  working_trees: ['Working trees', 'One clone of the project for each session'],
-  caches: ['Project caches', 'The Nix store and the Go caches the sessions of a project share'],
-  artifacts: ['Artifacts', 'Files the agents handed over'],
-  repositories: ['Repositories', 'Every project’s Git history'],
-  database: ['Database', 'Conversations, ideas and settings'],
-  other: ['Everything else', 'Logs of jobs and account logins'],
-};
-export const usageName = (what) => (USAGE[what] || [what])[0];
-export const usageHint = (what) => (USAGE[what] || ['', ''])[1];
-
 /** What stands for a disk: its device, else where it is mounted. */
 export const diskName = (d) => [d.device || d.mount || 'Disk', d.model].filter(Boolean).join(' · ');
 

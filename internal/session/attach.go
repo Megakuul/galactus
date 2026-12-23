@@ -123,7 +123,7 @@ func (m *Manager) Attach(ctx context.Context, sessionID string, cols, rows int) 
 	if err != nil {
 		return fail(err)
 	}
-	p, err := m.sb.Start(r.spec(cmd.Argv, cmd.Env, winsize(cols, rows)))
+	p, err := r.startProcess(r.spec(cmd.Argv, cmd.Env, winsize(cols, rows)))
 	if err != nil {
 		return fail(err)
 	}

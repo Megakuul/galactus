@@ -174,7 +174,7 @@ func (n *nixStore) handle(c net.Conn) error {
 	if err := n.makeDirs(); err != nil {
 		return err
 	}
-	p, err := n.r.m.sb.Start(n.spec())
+	p, err := n.r.startProcess(n.spec())
 	if err != nil {
 		return err
 	}

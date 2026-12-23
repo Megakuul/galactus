@@ -34,11 +34,6 @@ type ServerStatus struct {
 	SessionsWorking int `json:"sessions_working"`
 
 	Disks []ServerDisk `json:"disks"`
-	// Usage is what Galactus's own files take, the largest first. It is
-	// counted now and then in the background: UsageAt, zero before the first
-	// time.
-	Usage   []ServerUsage `json:"usage"`
-	UsageAt time.Time     `json:"usage_at,omitzero"`
 }
 
 type ServerSample struct {
@@ -50,12 +45,12 @@ type ServerSample struct {
 type ServerDiskUse string
 
 const (
-	// DiskSystem: a file system with the system or the data directory.
-	DiskSystem ServerDiskUse = "system"
-	// DiskStorage: a further disk Galactus stores sessions on.
-	DiskStorage ServerDiskUse = "storage"
-	// DiskUnused: a disk Galactus found and leaves alone; Note says why.
-	DiskUnused ServerDiskUse = "unused"
+	// ServerDiskSystem: a file system with the system or the data directory.
+	ServerDiskSystem ServerDiskUse = "system"
+	// ServerDiskStorage: a further disk Galactus stores sessions on.
+	ServerDiskStorage ServerDiskUse = "storage"
+	// ServerDiskUnused: a disk Galactus found and leaves alone; Note says why.
+	ServerDiskUnused ServerDiskUse = "unused"
 )
 
 type ServerDisk struct {
@@ -71,13 +66,6 @@ type ServerDisk struct {
 	// Erase is the command that empties an unused disk, after which Galactus
 	// takes it. Empty where that would not help or is not advisable.
 	Erase string `json:"erase,omitempty"`
-}
-
-type ServerUsage struct {
-	// What is sessions, working_trees, artifacts, caches, repositories,
-	// database or other.
-	What  string `json:"what"`
-	Bytes uint64 `json:"bytes"`
 }
 
 // ServerMonitor reports on the machine galactusd runs on.

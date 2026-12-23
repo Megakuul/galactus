@@ -493,6 +493,12 @@ than 6 GB free, a bar on every page says so. With less than 3 GB, no new
 session, idea, delegate or handoff starts until there is room again; sessions at
 work go on, get a note in their timeline, and their agent is asked to clean up
 after itself. An administrator changes both levels under **Settings > Cleanup**.
+Already below the first level, caches nobody uses are deleted by themselves.
+
+**Settings > About** shows administrators what uses the disk: sessions, caches,
+projects, logs, and the system with everything else. **Clean caches now** deletes
+the caches of all sessions and projects where nothing runs at the moment. That
+loses nothing, but the next build there takes longer.
 
 ## 6. Questions and the inbox
 
@@ -585,10 +591,7 @@ send. Nothing connects to the node.
 
 On top of **Fleet**, administrators see the machine Galactus itself runs on:
 processor, memory and disk space. Its page shows the last hour, how long it has
-been up, every disk, and what Galactus stores: session homes, working trees,
-artifacts, the caches a project's sessions share (their Nix store among them),
-repositories and the database. These sizes are counted while the page is open, at most every 15
-minutes.
+been up, every disk, and what uses them, with the button that cleans caches.
 
 Galactus uses all disks of the server. New sessions go to the disk with the
 most room; the system and the database stay where they are. A disk you add is

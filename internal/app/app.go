@@ -266,6 +266,28 @@ func (a *App) build() error {
 		return fmt.Errorf("sessions: %w", err)
 	}
 	a.Disk.OnFull = a.Sessions.TellDiskFull
+	a.Disk.OnLow = func() {
+		go func() {
+			if _, err := a.Sessions.CleanMainDisk(context.Background()); err != nil {
+				log.Warn("disk: deleting caches while space is short", "err", err)
+			}
+		}()
+	}
+	disks := storage.New(cfg.DataDir, cfg.DisksDir)
+	a.Disk.Extra = disks.Extra
+	a.Disk.Places = func() []disk.Place {
+		projects := []string{filepath.Join(cfg.DataDir, "projects")}
+		trees, _ := filepath.Glob(filepath.Join(projects[0], "*", "sessions"))
+		for _, dir := range trees {
+			projects = append(projects, disks.Placed(dir)[1:]...)
+		}
+		return []disk.Place{
+			{Kind: core.DiskSessions, Dirs: disks.Placed(cfg.SessionsDir())},
+			{Kind: core.DiskCaches, Dirs: append(disks.Placed(cfg.CachesDir()), a.Sessions.CacheDirs()...)},
+			{Kind: core.DiskProjects, Dirs: projects},
+			{Kind: core.DiskLogs, Dirs: []string{cfg.JobLogsDir(), filepath.Join(cfg.DataDir, "deploy", "logs")}},
+		}
+	}
 
 	// `galactus delegate` starts sessions; the manager exists only now.
 	a.AgentAPI.SetDelegates(a.Sessions)

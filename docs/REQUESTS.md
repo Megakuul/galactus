@@ -400,17 +400,17 @@ job logs, none of it ever deleted.
   (D87).
 - [x] 6. Job logs: a size and an age limit, oldest deleted first (D88). There was a
   size limit before, but of 2 GB.
-- [ ] 7. Settings > About shows what uses the disk, with a button to clean caches.
-  (What uses the disk is on Fleet > This server since D89; the button is open.)
+- [x] 7. Settings > About shows what uses the disk, with a button to clean caches
+  (D89). The same happens by itself while space is short.
 
 ### Written down as an idea, started 2026-12-23 (the server itself)
 Provide a panel (or maybe show it in the fleet panel) that shows stats about the galactus node itself. Then also ensure that old sessions / finished ideas are automatically cleaned up (I think I already asked for that) including their private nix stores etc etc etc. Also ensure that the galactus server uses all available disks for storage not just the main one
 
 **Audit:** [x] **Fleet > This server**: load, memory, the last hour, disks and
-what Galactus stores. [x] Cleaning up was finished the same day (D82, D84), private
+what uses them. [x] Cleaning up was finished the same day (D82, D84), private
 Nix stores included; it now also works on further disks. [x] All disks are used:
 free ones are taken by themselves, those with data are listed and left alone
-(D89). What was tested is in `docs/STATUS.md`.
+(D90). What was tested is in `docs/STATUS.md`.
 
 - [ ] **For the owner:** look at Fleet > This server after the update. If the
   server's second disk (40 GB, `sdb`) is listed as **Not used**, it has something
