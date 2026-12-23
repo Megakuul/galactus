@@ -60,6 +60,8 @@ func outcome(d core.Deployment) string {
 		return wire.OutcomeLive
 	case core.DeployRolledBack:
 		return wire.OutcomeRolledBack
+	case core.DeployCanceled:
+		return wire.OutcomeCanceled
 	case core.DeployFailed:
 		switch d.Outcome {
 		case "unchanged":

@@ -206,7 +206,8 @@ Types are in `internal/core/deploy.go`.
 |---|---|---|
 | GET | `/machines` | -> `{"unavailable"?, "cluster_unavailable"?, "installs": [MachineInstall]}`, newest first; the first two say why this server cannot install fleet or cluster machines |
 | POST | `/machines/look` | `{"host", "port"?, "user"?, "key_id", "role"?}` logs in and changes nothing; `role` is `fleet` (default) or `cluster` -> `{"system", "name", "host_key", "disks": [{"path", "size", "model"}]}` |
-| POST | `/machines` | the same, and `"name", "disk", "host_key", "authorized_key"?`: erases the disk and installs a fleet machine, or a cluster machine, which then joins -> `MachineInstall`; 409 while another one runs |
+| POST | `/machines` | the same, and `"name", "disk", "host_key", "authorized_key"?`: erases the disk and installs a fleet machine, or a cluster machine, which then joins -> `MachineInstall`, with the state `installing`, or `queued` while this server has no memory for one more; 409 while the same address or name is being installed |
+| DELETE | `/machines/{id}` | takes a queued installation back, or forgets one that ended -> `{}`; 409 while it runs |
 | GET | `/machines/{id}/logs?follow=1` | -> `text/plain` stream |
 | GET | `/deploy/keys` | -> `[SSHKey]` |
 | POST | `/deploy/keys` | `{"name"}` generates -> `SSHKey` |
@@ -230,6 +231,7 @@ Types are in `internal/core/deploy.go`.
 | GET | `/deployments?project={id}&target={id}&limit={n}` | -> `[Deployment]` |
 | POST | `/deployments` | `DeployRequest` -> `Deployment` |
 | GET | `/deployments/{id}` | -> `Deployment` |
+| POST | `/deployments/{id}/cancel` | -> `Deployment` with `canceling: true`; it ends as `canceled`. 409 when it has ended or is being confirmed or undone |
 | GET | `/deployments/{id}/logs?follow=1` | -> `text/plain` stream |
 | POST | `/deployments/rollback` | `{"project_id", "target_id"}` -> `Deployment` |
 | GET | `/backups?project={id}&target={id}` | -> `{"status": BackupStatus, "snapshots": [BackupSnapshot]}` |
@@ -239,7 +241,8 @@ Types are in `internal/core/deploy.go`.
 ## Live updates additions
 
 Further SSE topics: `project`, `deployment`, `target`, `cluster` (payload:
-`ClusterView`, administrators only), `preview`,
+`ClusterView`, administrators only), `machines` (payload: every
+`MachineInstall`, administrators only), `preview`,
 `preview.removed` (payload: the preview ID as a JSON string), `session.delta`
 (see "Session additions" and Revision 3),
 `node.removed` and `account.removed` (payload: the ID as a JSON string). The
@@ -473,7 +476,7 @@ is not a PNG.
 - Topics: `session.event`, `session.state`, `session.delta`, `question`,
   `idea`, `node`, `node.removed`, `job`, `account`, `account.removed`,
   `pull_request`, `project`, `preview`, `preview.removed`, `deployment`,
-  `target`, `cluster`. A stream without `?topics=` delivers exactly these.
+  `target`, `cluster`, `machines`. A stream without `?topics=` delivers exactly these.
 - `session.delta` is coalesced per client: the pieces of one session that
   arrive within about 50 ms are joined into one event (`Event` with kind
   `delta`, `seq` 0, data `{"text", "thinking": bool}`; a change between
@@ -978,8 +981,8 @@ the project. While the sandbox is off only administrators may ask.
 
 | Method | Path | Body -> answer |
 |---|---|---|
-| GET | `/projects/{id}/chat` | -> `{"messages": [{"role": "user" or "assistant", "text", "time", "error"?, "agent"?, "commit"?}], "busy": false}`. `error` is why an answer is missing or incomplete, `commit` what it looked at |
-| POST | `/projects/{id}/chat` | `{"text": "..."}` -> a stream as for side questions, without `aside`. 409 while the last question is being answered. Ending the request does not stop the answer |
+| GET | `/projects/{id}/chat` | -> `{"messages": [{"role": "user" or "assistant", "text", "time", "error"?, "agent"?, "commit"?, "ideas"?: [{"id", "text", "priority"}]}], "busy": false}`. `ideas` are what the answer added to the project's ideas. `error` is why an answer is missing or incomplete, `commit` what it looked at |
+| POST | `/projects/{id}/chat` | `{"text": "..."}` -> a stream as for side questions, without `aside`, and with `{"idea": {"id", "text", "priority"}}` for each idea the answer added (source `chat`, written by the asking user). 409 while the last question is being answered. Ending the request does not stop the answer |
 | GET | `/projects/{id}/chat/answer` | -> the stream of the answer being written, from its start; only `{"done": true}` when there is none |
 | DELETE | `/projects/{id}/chat/answer` | -> `{}`. Stops the answer; what it said is kept |
 | DELETE | `/projects/{id}/chat` | -> `{}`. Forgets the chat |

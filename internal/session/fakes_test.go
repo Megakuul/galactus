@@ -1,6 +1,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -212,6 +213,8 @@ type fakeProjects struct {
 	unsaved  map[string]bool
 	released []string
 	forced   []string
+	// agent is the project's DefaultAgent, Claude if empty.
+	agent core.AgentKind
 }
 
 func (p *fakeProjects) ReleaseCheckout(_ context.Context, projectID, sessionID string) error {
@@ -249,7 +252,7 @@ func (p *fakeProjects) Get(_ context.Context, id string) (core.Project, error) {
 	if id != "p1" {
 		return core.Project{}, core.ErrNotFound
 	}
-	return core.Project{ID: "p1", Slug: "p1", Name: "Project One", DefaultAgent: core.AgentClaude, DefaultBranch: "main"}, nil
+	return core.Project{ID: "p1", Slug: "p1", Name: "Project One", DefaultAgent: cmp.Or(p.agent, core.AgentClaude), DefaultBranch: "main"}, nil
 }
 
 func (p *fakeProjects) dir(key string) string { return filepath.Join(p.root, "projects", "p1", key) }
@@ -429,6 +432,20 @@ type fakeInbox struct {
 	bus *memBus
 	mu  sync.Mutex
 	qs  map[string]core.Question
+
+	added  []core.Idea
+	addErr error
+}
+
+func (i *fakeInbox) AddIdea(_ context.Context, idea core.Idea) (core.Idea, error) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	if i.addErr != nil {
+		return core.Idea{}, i.addErr
+	}
+	idea.ID = core.NewID()
+	i.added = append(i.added, idea)
+	return idea, nil
 }
 
 func (i *fakeInbox) Open(_ context.Context, projectID string) ([]core.Question, error) {

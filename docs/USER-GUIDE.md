@@ -359,7 +359,14 @@ was said and done in every open one and in the latest closed ones (of a very
 long session the newest part), and the commits the open ones have not delivered
 yet. Of changes that are not committed it sees the file names, and the edits as
 far as the session's transcript shows them. Everything is as it was when you
-asked. It cannot change anything, and no session notices.
+asked. It changes nothing in the project, and no session notices.
+
+One thing it does when you tell it to: "write that down as an idea" adds an
+idea to the project, in words a session can work from, also several at once and
+with a priority if you name one. Each appears in a box under the answer that
+leads to the list, where it is marked "Ask" and is like any other idea: it can
+start by itself if that is switched on, and **Keep for later** holds it back. Ask adds
+none unasked, and cannot change or remove the ones that exist.
 
 The chat is yours alone, one per project, and stays until you forget it with
 the bin: close it, come back on another device, ask on. An answer is finished
@@ -837,7 +844,7 @@ accept that for.
 
 - **Agents** run `galactus deploy TARGET`: it deploys the commit they are
   on and follows the log until the system is live and healthy. Exit 10:
-  failed, target unchanged; 11: failed and reverted itself; 12: target
+  failed or canceled by you, target unchanged; 11: failed and reverted itself; 12: target
   busy; 13: state unknown, the agent is told to stop and tell you.
 - **You**: **Deploy…** on a target or in a project's **Deployments** tab,
   **Deploy to a target** in a session, or `/deploy` on Discord.
@@ -850,6 +857,12 @@ control plane loses the server, the target returns to the previous system
 by itself. A failed deployment ends as **unchanged**, **reverted** or
 **unknown** (look at the server). Logs are in **Deploy > History** and on
 the deployment's page.
+
+**Cancel** stops a deployment that is still running: on its page, on the
+target and in the project's **Deployments** tab. Before the activation nothing
+has changed on the server; during it the server goes back to the previous
+system. Once the new system is being confirmed it is too late; roll back
+instead.
 
 **Test versus production.**
 
@@ -871,7 +884,7 @@ refused.
 
 Instead of a server per project, a few servers can share everything:
 **Deploy > Cluster > Add a server** installs one you rented, given its address
-and an SSH key. Projects say in `galactus.json` which services they have and
+and an SSH key; you can add several at the same time. Projects say in `galactus.json` which services they have and
 how much memory each needs; `galactus deploy cluster` or **Deploy…** puts them
 where there is room. The tab shows what runs where, and moves a service,
 empties a server, shows logs and restores backups from the **…** menus.

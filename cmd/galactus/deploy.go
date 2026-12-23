@@ -222,7 +222,7 @@ It is a production target.
 
 EXIT CODES
   0   live
-  10  failed; the target still runs what it ran before
+  10  failed, or canceled by the user; the target still runs what it ran before
   11  activated, found broken, reverted automatically to the previous system
   12  another deployment, rollback or backup is running on the target; wait
       (galactus deployments) and try again
@@ -461,6 +461,9 @@ func (a *app) reportDeployment(d wire.DeploymentView, tail *tailBuffer) int {
 	}
 	code := wire.ExitDeployFailed
 	switch d.Outcome {
+	case wire.OutcomeCanceled:
+		fmt.Fprintf(w, "galactus: CANCELED by the user%s: %s runs what it ran before. Do not deploy again unless the user asks for it.\n", took, d.TargetName)
+		return code
 	case wire.OutcomeReverted:
 		code = wire.ExitDeployReverted
 		fmt.Fprintf(w, "galactus: REVERTED%s: the new system was activated on %s, did not pass, and the server went back to the previous system by itself.\n", took, d.TargetName)
@@ -490,10 +493,10 @@ const deploymentsUsage = `usage: galactus deployments [--target T] [--limit N] [
 Lists this project's deployments and rollbacks, newest first: ID, target,
 result, commit, when, how long, who started it (you, another session or the
 user) and why it failed. RESULT is live, rolled_back, failed (target
-unchanged), reverted (activated, then reverted automatically), attention
-(target state unknown), or the current step of one that still runs
-(pending, backing_up, building, activating). A rollback that did not finish
-is marked "(rollback)".
+unchanged), reverted (activated, then reverted automatically), canceled (by
+the user, target unchanged), attention (target state unknown), or the
+current step of one that still runs (pending, backing_up, building,
+activating). A rollback that did not finish is marked "(rollback)".
 `
 
 func (a *app) cmdDeployments(args []string) int {
@@ -559,9 +562,9 @@ given). This works for every target, also where "galactus exec" is not
 allowed.
 
 With -f it follows a running deployment to its end and exits like
-"galactus deploy": 0 live or rolled back, 10 failed, 11 reverted, 13 target
-state unknown. Without -f it prints what there is, then one line with the
-state on stderr, and exits 0.
+"galactus deploy": 0 live or rolled back, 10 failed or canceled,
+11 reverted, 13 target state unknown. Without -f it prints what there is,
+then one line with the state on stderr, and exits 0.
 `
 
 func (a *app) cmdDeployLogs(args []string) int {

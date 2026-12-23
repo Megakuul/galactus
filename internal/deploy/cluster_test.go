@@ -32,6 +32,9 @@ type fakeCluster struct {
 	hostKey  string
 	// block, if set, holds builds until it is closed.
 	block chan struct{}
+	// slow is a package whose health check lasts until ctx ends.
+	slow     string
+	checking bool
 }
 
 func (c *fakeCluster) reach(t core.DeployTarget) error {
@@ -97,7 +100,7 @@ func (f *fakeRemote) clusterBuild(ctx context.Context, t core.DeployTarget, _, c
 
 func (f *fakeRemote) clusterTidy(context.Context, core.DeployTarget, string, string) {}
 
-func (f *fakeRemote) clusterHealth(_ context.Context, t core.DeployTarget, p healthProbe, log io.Writer) error {
+func (f *fakeRemote) clusterHealth(ctx context.Context, t core.DeployTarget, p healthProbe, log io.Writer) error {
 	c := &f.cluster
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -105,6 +108,13 @@ func (f *fakeRemote) clusterHealth(_ context.Context, t core.DeployTarget, p hea
 		return err
 	}
 	unit := c.specs[t.Host].Units[p.ServiceID]
+	if c.slow != "" && strings.Contains(unit, c.slow) {
+		c.checking = true
+		c.mu.Unlock()
+		<-ctx.Done()
+		c.mu.Lock()
+		return ctx.Err()
+	}
 	for bad := range c.sick {
 		if strings.Contains(unit, bad) {
 			fmt.Fprintln(log, "panic: broken")

@@ -90,6 +90,7 @@ type Service struct {
 	mu     sync.Mutex
 	busy   map[string]string        // target ID -> what holds it
 	active map[string]chan struct{} // deployment ID -> closed when it ends
+	runs   map[string]*run          // deployment ID -> what Cancel needs (cancel.go)
 	audits int
 	// installs are the machines being installed and those waiting for it, in
 	// the order they were asked for (machines.go).
@@ -98,6 +99,8 @@ type Service struct {
 	installsPub sync.Mutex
 	// freeMemory is what this server could give to installers, in MB.
 	freeMemory func() int
+	// saveLock orders the writes of deployment records; it is taken before mu.
+	saveLock sync.Mutex
 	// installer replaces the program that does it in tests.
 	installer string
 
@@ -139,6 +142,7 @@ func newService(cfg config.Config, store core.Store, projects core.Projects, nod
 		busy:            map[string]string{},
 		keepDeployments: 50, keepAudit: 5000,
 		active:      map[string]chan struct{}{},
+		runs:        map[string]*run{},
 		clusterLock: make(chan struct{}, 1),
 		clusterSeen: map[string]machineSeen{},
 		clusterBusy: map[string]bool{},

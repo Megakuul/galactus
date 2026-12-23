@@ -163,6 +163,11 @@ sandbox, and with the real Claude Code against a mock API (its Read tool and its
 shell both reach the transcripts). Not tried: a real model, so whether it reads
 them when it should, and what long transcripts cost.
 
+Project chat writing ideas down (D73): tested with the stand-ins of all three
+CLIs in the real sandbox and with the real Claude Code against a mock API; the
+console was looked at in headless Chromium. Not tried: a real model, so neither
+how well it words an idea nor whether it always waits to be told.
+
 Project chat (D47): the console was driven in headless Chromium against the
 demo server; the server side runs with stand-ins for all CLIs, and with the
 real Claude Code against a mock API in the real sandbox. Not tried: an answer
@@ -238,6 +243,11 @@ its first message.
 - **The console's "Add a node" dialog**, with the installation by the server,
   in headless Chromium against the demo server, wide and phone-sized, without
   script errors.
+- **Several installations at once** (D74): the queue, taking one out, a restart
+  and the tokens in `internal/deploy/machines_test.go` with a stand-in for the
+  installer; the dialogs and the list in headless Chromium against the demo
+  server, wide and phone-sized, for the cluster and the fleet. Not run: two real
+  machines side by side, and how much memory that takes on the server.
 - **Windows**: `.github/workflows/windows.yml` on Windows Server, started by hand
   since D53 (before, at every push).
 
@@ -456,3 +466,11 @@ Answering a question closes it before the server confirms
 Driven in headless Chromium against the demo server, home wide and phone-sized,
 the session wide only, also with a refused request. Not tried in Safari or
 Firefox.
+
+Canceling a deployment (D72): tested against the fake target at every stage,
+for rollbacks and in the cluster, with the race detector; ending the commands
+left on a target with the real ssh client and scripts against the in-process
+SSH server; the console with the demo data in headless Chromium, desktop and
+phone. The `deploy` VM test has two cases for it (a hanging `pre_activate`
+through sudo, and a system that is active already); no finished run of them is
+recorded yet. Never tried on a real server.

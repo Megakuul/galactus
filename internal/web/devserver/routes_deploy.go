@@ -14,7 +14,7 @@ import (
 var targetName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
 func deployEnded(st core.DeploymentState) bool {
-	return st == core.DeployLive || st == core.DeployFailed || st == core.DeployRolledBack
+	return st == core.DeployLive || st == core.DeployFailed || st == core.DeployRolledBack || st == core.DeployCanceled
 }
 
 // target finds a target by ID or name: locked.
@@ -66,7 +66,7 @@ func (s *server) advance(id string, steps []depStep) {
 	st := steps[0]
 	s.after(st.wait, func() {
 		d := s.deployments[id]
-		if d == nil || deployEnded(d.State) {
+		if d == nil || d.Canceling || deployEnded(d.State) {
 			return
 		}
 		s.logAppend("dep:"+id, st.log)
@@ -487,6 +487,32 @@ func (s *server) deployRoutes(api apiFunc, raw rawFunc) {
 			return d, nil
 		}
 		return nil, notFound("deployment")
+	})
+	api("POST /deployments/{id}/cancel", func(r *http.Request) (any, error) {
+		d := s.deployments[r.PathValue("id")]
+		switch {
+		case d == nil:
+			return nil, notFound("deployment")
+		case deployEnded(d.State):
+			return nil, conflict("the deployment has already ended")
+		case d.Canceling:
+			return d, nil
+		}
+		d.Canceling = true
+		s.addAudit(d.TargetID, d.ProjectID, "", "cancel", "cancel "+d.ID, "requested", time.Now())
+		s.publish(core.TopicDeployment, d)
+		s.after(2*time.Second, func() {
+			d.Error, d.Outcome = "canceled; nothing was changed", "unchanged"
+			if d.State == core.DeployActivating {
+				d.Error, d.Outcome = "canceled; the target runs the previous system "+d.PreviousSystem+" again", "reverted"
+			}
+			d.State, d.Canceling, d.EndedAt = core.DeployCanceled, false, time.Now().UTC()
+			s.logAppend("dep:"+d.ID, "galactus: "+d.Error+"\n")
+			s.logs["dep:"+d.ID].done = true
+			s.addAudit(d.TargetID, d.ProjectID, d.SessionID, "deploy", d.FlakeAttr+" @ "+d.Commit, d.Error, d.EndedAt)
+			s.publish(core.TopicDeployment, d)
+		})
+		return d, nil
 	})
 	raw("GET /deployments/{id}/logs", func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()

@@ -65,7 +65,7 @@ never run on those systems. `docs/STATUS.md` lists what was verified and how.
   real subscription. Off until switched on.
 - R2.7 (added) A chat per project that is always there and answers questions
   about the state of the project, without a session and without changing
-  anything. **Met** in code, with the stand-in CLIs and with the real Claude
+  anything in it; told to, it adds ideas (D73). **Met** in code, with the stand-in CLIs and with the real Claude
   Code against a mock API (D47); not yet with a real subscription.
 
 ## R3 Project memory

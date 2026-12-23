@@ -5,11 +5,11 @@ import { h, icon, mount, reconcile } from '../../core/dom.js';
 import * as api from '../../core/api.js';
 import * as data from '../../core/data.js';
 import { scope, signal } from '../../core/store.js';
-import { button, iconButton, copyButton, select, tag, toast, statePill, timeEl, gate, skeleton, empty, errorBox, section, pageHead, label } from '../../ui/kit.js';
+import { button, iconButton, copyButton, select, tag, toast, statePill, timeEl, gate, skeleton, empty, errorBox, note, section, pageHead, label } from '../../ui/kit.js';
 import { liveLog } from '../../ui/content.js';
 import { shortCommit, fmtTime, isZeroTime, shortID } from '../../lib/format.js';
 import { CLUSTER } from '../../lib/cluster.js';
-import { targetPath, deploymentPath, storeName, kindBadge, whoEl, durationEl, tickDurations, stepper, inProgress, liveDeployment, canUndo, openDeploySheet, rollback } from './shared.js';
+import { targetPath, deploymentPath, storeName, kindBadge, whoEl, durationEl, tickDurations, stepper, inProgress, liveDeployment, canUndo, openDeploySheet, rollback, cancelButton } from './shared.js';
 
 const STATES = [
   { id: '', label: 'All', match: () => true },
@@ -17,6 +17,7 @@ const STATES = [
   { id: 'live', label: 'Live', match: (d) => d.state === 'live' },
   { id: 'failed', label: 'Failed', match: (d) => d.state === 'failed' },
   { id: 'rolled_back', label: 'Rolled back', match: (d) => d.state === 'rolled_back' },
+  { id: 'canceled', label: 'Canceled', match: (d) => d.state === 'canceled' },
 ];
 
 function historyRow(d) {
@@ -135,6 +136,7 @@ function buildDeployment(host, s, ctx, id, current) {
   const steps = stepper(first);
   const hero = h('div', { class: 'card dp-hero' }, h('div', { class: 'dp-hero-top' }, stateEl, h('span', { class: 'dp-h-dur muted' }, icon('clock'), dur)), steps);
   const errorHost = h('div');
+  const cancelBtn = cancelButton(current);
   const facts = h('dl', { class: 'kv' });
 
   const log = liveLog((onChunk, sig) => api.deploy.followLogs(id, onChunk, { signal: sig }), { emptyText: 'This deployment wrote no output.' });
@@ -177,13 +179,15 @@ function buildDeployment(host, s, ctx, id, current) {
     head.setSub(h('span', { class: 'dp-sub' }, t ? kindBadge(t.kind) : null,
       t ? h('a', { class: 'dp-host', href: targetPath(t.id) }, t.name) : h('span', { class: 'faint' }, 'This target was deleted'),
       d.commit ? tag(shortCommit(d.commit), { icon: 'branch' }) : null));
-    mount(stateEl, statePill(d.state), h('span', { class: 'small muted' }, inProgress(d) ? timeEl(d.started_at, { prefix: 'started ' }) : timeEl(d.ended_at, { prefix: d.state === 'failed' ? 'failed ' : 'finished ' })));
+    mount(stateEl, statePill(d.state), h('span', { class: 'small muted' }, inProgress(d) ? timeEl(d.started_at, { prefix: 'started ' }) : timeEl(d.ended_at, { prefix: { failed: 'failed ', canceled: 'canceled ' }[d.state] || 'finished ' })));
     dur.update(d);
     steps.update(d);
-    mount(errorHost, d.state === 'failed' ? errorBox(new Error(d.error || 'The deployment failed without a message. The log below has the details.'), null, 'This deployment failed') : null);
+    mount(errorHost, d.state === 'failed' ? errorBox(new Error(d.error || 'The deployment failed without a message. The log below has the details.'), null, 'This deployment failed')
+      : d.state === 'canceled' ? note(`${(d.error || 'canceled').replace(/^c/, 'C')}.`, { icon: 'stop' }) : null);
 
     const canRollBack = t && liveDeployment(d.project_id, d.target_id)?.id === d.id && canUndo(d);
     mount(actions,
+      inProgress(d) ? cancelBtn.update(d) : null,
       canRollBack ? button('Roll back', { icon: 'history', onclick: () => rollback(ctx, d.project_id, t) }) : null,
       t && !inProgress(d) ? button('Deploy again', { icon: 'rocket', kind: 'primary', onclick: () => openDeploySheet(ctx, { projectID: d.project_id, targetID: d.target_id, ref: d.commit, flakeAttr: d.flake_attr }) }) : null);
 

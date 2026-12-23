@@ -20,7 +20,9 @@
 #      session cannot skip the production backup, and a target whose kind
 #      changes gets the other repository's credentials with nothing of the
 #      first left on it;
-#  10. a changed host key stops every operation.
+#  10. canceling: a command that still runs on the target is ended, through
+#      sudo too, and a system that is active already is taken back;
+#  11. a changed host key stops every operation.
 #
 # The VMs have no network beyond each other. The target evaluates the flake
 # itself (nixos-rebuild build --flake), which needs nixpkgs: it is a `path:`
@@ -131,8 +133,9 @@ let
     }
   '';
 
-  declaration =
-    health:
+  declaration = declarationWith { };
+  declarationWith =
+    extra: health:
     builtins.toFile "galactus.json" (
       builtins.toJSON {
         version = 1;
@@ -164,11 +167,15 @@ let
               };
               backup.retention.keep_last = 20;
             };
-            target-sudo = common;
+            target-sudo = common // extra;
           };
       }
     );
   healthy = declaration "systemctl is-active --quiet demo-app && test -s /etc/galactus-version";
+  slowBefore = declarationWith {
+    pre_activate = [ "touch /run/pre-started; sleep 1234; touch /run/pre-went-on" ];
+  } "true";
+  slowHealth = declaration "sleep 9; false";
   unhealthy = declaration "echo the application does not answer >&2; exit 1";
 
   # Production and test targets have separate repositories and passwords.
@@ -423,6 +430,24 @@ pkgs.testers.runNixOSTest {
         print(control.succeed(f"{DRV} deploy target-sudo 2>&1"))
         target.fail("test -e /var/lib/galactus-deploy/projects/demo/backup.env")
         assert version() == "v2" and running() == V2 and boot_default() == V2
+
+    with subtest("cancel before the activation"):
+        commit("v1", "${slowBefore}", "slow-before")
+        status, out = control.execute(f"{DRV} --cancel-on 'pre_activate: ' deploy target-sudo 2>&1")
+        print(out)
+        assert status != 0 and "deployment ended canceled: canceled while building; nothing was changed\n" in out, out
+        target.fail("pgrep -f 'sleep 123[4]'")
+        target.fail("test -e /run/pre-went-on")
+        assert version() == "v2" and running() == V2 and boot_default() == V2
+
+    with subtest("cancel once it is active"):
+        commit("v1", "${slowHealth}", "slow-health")
+        status, out = control.execute(f"{DRV} --cancel-on 'answers on a new connection' deploy target-sudo 2>&1")
+        print(out)
+        assert status != 0 and "deployment ended canceled: canceled; the target runs the previous system" in out, out
+        assert json.loads(control.succeed(f"{DRV} list"))[0]["outcome"] == "reverted"
+        assert version() == "v2" and running() == V2 and boot_default() == V2
+        target.fail("systemctl list-timers --all | grep galactus-revert")
 
     with subtest("a changed host key stops everything"):
         target.succeed("rm /etc/ssh/ssh_host_*; systemctl restart sshd-keygen.service 2>/dev/null || ssh-keygen -A; systemctl restart sshd.service 2>/dev/null || systemctl restart sshd.socket")

@@ -159,6 +159,7 @@ export function openInstall(m) {
 export function installList(s, role = '') {
   const sec = section('Being installed');
   const rows = h('div', { class: 'list boxed' });
+  sec.classList.add('installs');
   sec.append(rows);
   sec.hidden = true;
   const row = () => {

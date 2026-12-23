@@ -24,7 +24,9 @@ served. Only moving and deploying need it.
   system. Galactus logs in over SSH with a key from its key store, shows the
   host key and the disks, asks which disk to erase, installs `dataplane/cluster`
   with nixos-anywhere and adds the machine. The server compiles its own
-  system; it needs 1.5 GB of memory.
+  system; it needs 1.5 GB of memory. Several servers can be installed at the
+  same time, each in its own dialog
+  ([machines.md](machines.md#from-the-console)).
 - **It is a cluster machine already.** Either installed by hand:
 
   ```sh

@@ -184,6 +184,7 @@ func (s *Server) routes() {
 	h("POST /deployments", ruleCan(access.ManageInstance), s.startDeployment)
 	h("POST /deployments/rollback", ruleCan(access.ManageInstance), s.rollbackDeployment)
 	h("GET /deployments/{id}", ruleCan(access.ManageInstance), s.getDeployment)
+	h("POST /deployments/{id}/cancel", ruleCan(access.ManageInstance), s.cancelDeployment)
 	h("GET /deployments/{id}/logs", ruleCan(access.ManageInstance), s.deploymentLogs)
 	h("GET /backups", ruleCan(access.ManageInstance), s.listBackups)
 	h("POST /backups", ruleCan(access.ManageInstance), s.startBackup)
