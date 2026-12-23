@@ -229,7 +229,7 @@ function deployPanel(panel, project, s, ctx) {
       const b = backups.get(t.id);
       const bk = b && b !== 'none' && b.status ? b.status : null;
       const stale = bk && !isZeroTime(bk.last_success) && Date.now() - new Date(bk.last_success).getTime() > 48 * 3_600_000;
-      const actions = h('div', { class: 'card-foot' }, button('Deploy', { size: 'sm', kind: 'primary', icon: 'rocket', onclick: () => deploySheet(t) }));
+      const actions = h('div', { class: 'card-foot' }, button('Deploy', { size: 'sm', icon: 'rocket', onclick: () => deploySheet(t) }));
       if (live) actions.append(button('Roll back', { size: 'sm', icon: 'history', onclick: () => rollback(t, live) }));
       if (bk && bk.configured) {
         const now = button('Back up now', { size: 'sm', kind: 'ghost', icon: 'database' });

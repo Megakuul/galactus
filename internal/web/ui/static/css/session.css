@@ -219,7 +219,7 @@
 
 /* galactus cards */
 .gcard { border: 1px solid var(--line-2); border-radius: var(--r-lg); background: var(--surface); padding: var(--s-3) var(--s-4) var(--s-4); display: flex; flex-direction: column; gap: var(--s-3); min-width: 0; box-shadow: var(--shadow-1); }
-.gcard[data-tone='attention'] { border-color: color-mix(in srgb, var(--attention) 55%, var(--line)); background: linear-gradient(180deg, var(--attention-soft), transparent 70px), var(--surface); }
+.gcard[data-tone='attention'] { border-color: color-mix(in srgb, var(--attention) 28%, var(--line)); }
 .gcard[data-tone='danger'] { border-color: color-mix(in srgb, var(--danger) 40%, var(--line)); }
 .gcard-head { display: flex; align-items: center; gap: var(--s-3); min-width: 0; }
 .gcard-ic { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: var(--r-md); background: var(--accent-soft); color: var(--accent); }
@@ -244,7 +244,7 @@
 
 .answer { display: flex; flex-direction: column; gap: var(--s-2); }
 .answer-options { display: flex; flex-wrap: wrap; gap: var(--s-2); }
-.answer-options .btn { white-space: normal; text-align: left; min-height: var(--touch); padding-block: 8px; border-color: var(--accent-line); }
+.answer-options .btn { white-space: normal; text-align: left; min-height: var(--touch); padding-block: 8px; }
 .answer-form { display: flex; gap: var(--s-2); align-items: flex-end; }
 .answer-form .textarea { min-height: var(--touch); resize: none; flex: 1; }
 .answer-given { padding: var(--s-2) var(--s-3); border-radius: var(--r-md); background: var(--surface-2); }

@@ -340,3 +340,7 @@ the stand-in CLI. Not tried: how good a handover a real model writes, and how
 a real Codex or Antigravity process takes the interrupt just before it.
 Messages sent to the old session in the instant it closes are refused, not
 forwarded.
+
+Usage limits a plan lacks (D52) are tested with constructed CLI answers, not
+with a real account whose plan lost its weekly limit. The number disappears
+with the account's next full check ("Check now" does it at once).

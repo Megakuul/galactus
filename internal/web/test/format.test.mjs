@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fmtBytes, fmtRelative, isZeroTime, fmtPercent, debounce, fmtDuration } from '../ui/static/js/lib/format.js';
+import { fmtBytes, fmtRelative, isZeroTime, fmtPercent, debounce, fmtDuration, usageLimits } from '../ui/static/js/lib/format.js';
 
 test('bytes', () => {
   assert.equal(fmtBytes(0), '0 B');
@@ -46,4 +46,14 @@ test('debounce flush and cancel', async () => {
   d(4);
   await new Promise((r) => setTimeout(r, 40));
   assert.deepEqual(calls, [2, 4]);
+});
+
+test('only the limits a plan has are shown', () => {
+  assert.deepEqual(usageLimits({ window_percent: 37, weekly_percent: 42 }), { window: true, week: true });
+  assert.deepEqual(usageLimits({ window_percent: 37, weekly_percent: -1, no_weekly: true }), { window: true, week: false });
+  assert.deepEqual(usageLimits({ window_percent: -1, weekly_percent: 61, no_window: true }), { window: false, week: true });
+  // Not reported (yet) next to a known one; nothing known at all.
+  assert.deepEqual(usageLimits({ window_percent: 37, weekly_percent: -1 }), { window: true, week: false });
+  assert.deepEqual(usageLimits({ window_percent: -1, weekly_percent: -1 }), { window: true, week: true });
+  assert.deepEqual(usageLimits(undefined), { window: true, week: true });
 });

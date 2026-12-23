@@ -4,7 +4,7 @@
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--s-2);
   min-height: var(--touch); padding: 0 var(--s-4);
-  border: 1px solid var(--line-2); border-radius: var(--r-md);
+  border: 1px solid var(--line-2); border-radius: var(--r-sm);
   background: var(--surface-2); color: var(--text);
   font-weight: 550; font-size: var(--fs-base); line-height: 1.2; white-space: nowrap; text-decoration: none;
   transition: background var(--dur-1), border-color var(--dur-1), transform var(--dur-1), opacity var(--dur-1);
@@ -13,9 +13,11 @@
 .btn:hover { background: var(--surface-3); text-decoration: none; }
 .btn:active { transform: scale(.98); }
 .btn:disabled, .btn[aria-disabled='true'] { opacity: .5; cursor: not-allowed; transform: none; }
-.btn .icon { width: 18px; height: 18px; }
+.btn .icon { width: 17px; height: 17px; }
 .btn-primary { background: var(--accent-strong); border-color: transparent; color: var(--on-accent); }
 .btn-primary:hover { background: var(--accent-hover); }
+/* Nothing to do yet: no colour until the action is possible. */
+.btn-primary:disabled:not(.is-busy) { background: var(--surface-3); border-color: var(--line-2); color: var(--text-2); }
 .btn-ghost { background: transparent; border-color: transparent; color: var(--text-2); }
 .btn-ghost:hover { background: var(--surface-3); color: var(--text); }
 .btn-danger { background: var(--danger-strong); border-color: transparent; color: #fff; }
@@ -23,7 +25,7 @@
 .btn-danger-quiet { color: var(--danger); background: transparent; border-color: var(--line-2); }
 .btn-danger-quiet:hover { background: var(--danger-soft); }
 .btn-sm { min-height: 34px; padding: 0 var(--s-3); font-size: var(--fs-sm); border-radius: var(--r-sm); }
-.btn-lg { min-height: 50px; padding: 0 var(--s-6); font-size: var(--fs-md); border-radius: var(--r-lg); }
+.btn-lg { min-height: 50px; padding: 0 var(--s-6); font-size: var(--fs-md); border-radius: var(--r-md); }
 .btn-block { display: flex; width: 100%; }
 .btn.is-busy { position: relative; color: transparent !important; pointer-events: none; }
 .btn.is-busy::after {
@@ -47,9 +49,9 @@
 .fab {
   position: absolute; right: calc(var(--s-4) + var(--safe-r)); bottom: var(--s-4); z-index: 5;
   display: inline-flex; align-items: center; gap: var(--s-2);
-  height: 54px; padding: 0 var(--s-5) 0 var(--s-4); border: 0; border-radius: var(--r-full);
-  background: var(--grad); color: #fff; font-weight: 650;
-  box-shadow: 0 10px 28px rgba(124, 107, 255, .42), 0 2px 6px rgba(0, 0, 0, .3);
+  height: 50px; padding: 0 var(--s-5) 0 var(--s-4); border: 0; border-radius: var(--r-lg);
+  background: var(--accent-strong); color: var(--on-accent); font-weight: 600;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .28);
 }
 .fab:active { transform: scale(.97); }
 @media (min-width: 900px) { .fab { display: none; } }
@@ -135,7 +137,7 @@ a.card:active, button.card:active { transform: scale(.995); }
 .card-sub { color: var(--text-2); font-size: var(--fs-sm); }
 .card-foot { display: flex; align-items: center; gap: var(--s-2); margin-top: var(--s-3); flex-wrap: wrap; }
 .card.flat { box-shadow: none; background: var(--surface-2); }
-.card[data-tone='attention'] { border-color: color-mix(in srgb, var(--attention) 45%, var(--line)); }
+.card[data-tone='attention'] { border-color: color-mix(in srgb, var(--attention) 22%, var(--line)); }
 .card[data-tone='danger'] { border-color: color-mix(in srgb, var(--danger) 40%, var(--line)); }
 .card[data-tone='warning'] { border-color: color-mix(in srgb, var(--warn) 40%, var(--line)); }
 .card-stripe::before {
@@ -248,7 +250,7 @@ a.row:hover, button.row:hover { background: var(--surface-2); text-decoration: n
 }
 .tab:hover { color: var(--text); }
 .tab[aria-selected='true'] { color: var(--text); }
-.tab[aria-selected='true']::after { content: ''; position: absolute; left: var(--s-3); right: var(--s-3); bottom: -1px; height: 2px; border-radius: 2px; background: var(--grad); }
+.tab[aria-selected='true']::after { content: ''; position: absolute; left: var(--s-3); right: var(--s-3); bottom: -1px; height: 2px; border-radius: 2px; background: var(--accent); }
 .tab-panel { padding-top: var(--s-5); }
 
 /* segmented control: one choice of a few */
@@ -291,7 +293,7 @@ button.chip:hover { background: var(--surface-3); color: var(--text); }
 .meter-bar.unknown { background: repeating-linear-gradient(-45deg, var(--surface-3) 0 6px, transparent 6px 12px); }
 
 .progress { height: 4px; border-radius: 2px; background: var(--surface-3); overflow: hidden; }
-.progress > i { display: block; height: 100%; width: 0; background: var(--grad); border-radius: 2px; transition: width var(--dur-3) var(--ease); }
+.progress > i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 2px; transition: width var(--dur-3) var(--ease); }
 .progress.indeterminate > i { width: 35%; animation: slide 1.3s ease-in-out infinite; }
 @keyframes slide { 0% { transform: translateX(-110%); } 100% { transform: translateX(300%); } }
 

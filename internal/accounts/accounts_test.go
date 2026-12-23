@@ -431,6 +431,50 @@ func TestReportUsageMerges(t *testing.T) {
 	}
 }
 
+// A plan can lose a limit: a full report without it drops what was stored,
+// and the account is no longer held back by it.
+func TestReportDropsLimitThePlanLost(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t)
+	p := h.p
+	a, _ := p.Add(ctx, core.AgentClaude, "")
+	week := t0.Add(72 * time.Hour)
+	report := func(u core.Usage) core.Usage {
+		t.Helper()
+		if err := p.ReportUsage(ctx, a.ID, u); err != nil {
+			t.Fatal(err)
+		}
+		got, err := p.Get(ctx, a.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.Usage
+	}
+	report(core.Usage{WindowPercent: 10, WeeklyPercent: 100, WeeklyResets: week, LimitedUntil: week})
+	if _, err := p.Pick(ctx, core.AgentClaude, ""); err == nil {
+		t.Fatal("picked an account whose week is used up")
+	}
+
+	u := report(core.Usage{WindowPercent: 20, WeeklyPercent: -1, NoWeekly: true})
+	if !u.NoWeekly || u.WeeklyPercent != -1 || !u.WeeklyResets.IsZero() || !u.LimitedUntil.IsZero() || u.WindowPercent != 20 {
+		t.Fatalf("weekly limit still on record: %+v", u)
+	}
+	if h := Headroom(u, t0); h != 80 {
+		t.Fatalf("headroom %v, want 80", h)
+	}
+	if _, err := p.Pick(ctx, core.AgentClaude, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	// A partial report keeps the mark, a weekly percentage takes it back.
+	if u = report(core.Usage{WindowPercent: 25, WeeklyPercent: -1}); !u.NoWeekly {
+		t.Fatalf("mark lost: %+v", u)
+	}
+	if u = report(core.Usage{WindowPercent: 25, WeeklyPercent: 5}); u.NoWeekly || u.WeeklyPercent != 5 {
+		t.Fatalf("weekly limit not back: %+v", u)
+	}
+}
+
 func TestReportAfterResetStartsNewPeriod(t *testing.T) {
 	ctx := context.Background()
 	h := newHarness(t)

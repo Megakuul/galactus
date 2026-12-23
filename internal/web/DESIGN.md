@@ -1,7 +1,7 @@
 # Galactus web UI: design system
 
 The UI is an **observatory console**: a night-sky surface, hairline
-instruments, small mono "telemetry" labels, one ultraviolet signal colour,
+instruments, small mono "telemetry" labels, one quiet slate-blue accent,
 and an orbit as the mark of activity. It is a tool for directing a fleet of
 agents and machines in a short window of attention, mostly from a phone, so
 it is dense where the user reads and generous where the user taps.
@@ -34,7 +34,8 @@ and sections; it is the one decorative type treatment.
   `--bg` → `--surface` → `--surface-2` → `--surface-3` with a 1px `--line`.
   Shadows are for things that float: popovers (`--shadow-2`), sheets and
   dialogs (`--shadow-3`).
-- Touch targets are at least 44px (`--touch`); 38px in compact density,
+- Touch targets are at least 44px (`--touch`); 40px on a desktop with a
+  mouse; 38px in compact density,
   which is meant for desktop.
 
 ## Colour
@@ -44,9 +45,12 @@ Dark is the home theme; light is equal in function: a pale, cold variant
 Both are defined as the same token names. Text tokens meet WCAG AA on their surfaces (`--text-3`,
 the weakest, is ≥ 4.5:1 on `--surface`).
 
-- **Accent (ultraviolet)**: interactive things and selection. `--grad`
-  (ultraviolet → corona pink) is reserved for the mark, the primary "new"
-  action, the selected tab and progress.
+- **Accent (slate blue)**: interactive things and selection, always as a flat
+  colour. No gradients, glows or coloured shadows on controls; the
+  ultraviolet gradient lives only in the app mark. A filled button
+  (`-primary`) is the one main action of a view or dialog: actions that
+  repeat per card or row are plain buttons, and a primary button that cannot
+  be used yet is grey.
 - **Status colours are reserved** and never used as decoration; each always
   comes with a word or icon:
   `live` (blue, working), `ok` (green), `warning` (amber, limited/queued),
@@ -102,7 +106,7 @@ recoloured, cropped or animated.
 
 **The app mark** (`icons/icon.svg`, the PNGs are rendered from it) is an
 orbit ring as an iris, a vertical slit for a pupil and one body on the ring,
-in the signature gradient on near-black. It must read at 16px (ring and
+in the ultraviolet-to-pink gradient on near-black. It must read at 16px (ring and
 slit) and inside the maskable safe zone. It is also the loading state: the
 mark holds still and one thin arc turns around it.
 
@@ -268,7 +272,7 @@ Gains are peak linear amplitude before the master.
 | Project mark | `.pmark`, `projectMark()`, `projectRef()` | the project's icon or its initials, next to its name |
 | Switch | `toggle()`, `setting()` | applies at once |
 | Slider | `slider()` | range plus numeric entry, same value |
-| Meter / progress | `meter()`, `progress()`, `.orbit`, `.spinner` | unknown is hatched, never 0 |
+| Meter / progress | `meter()`, `progress()`, `.orbit`, `.spinner` | unknown is hatched, never 0; a limit the plan does not have is not shown (`usageLimits()`) |
 | Skeleton | `skeleton()` | shape of what is loading |
 | Empty | `empty()` | says what belongs here and offers the next step |
 | Error | `errorBox()`, `gate()` | what failed, the server's words, retry |

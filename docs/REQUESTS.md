@@ -40,9 +40,8 @@ security review) are in the backlog of `docs/STATUS.md`.
 7. [x] Then ALSO ensure the galactus github pipeline builds the windows binary for the agent
    **Audit:** `tools/release.sh` builds windows-amd64 and windows-arm64 through the
    flake and `release.yml` publishes them on a `v*` tag; CI cross-compiles both on
-   every pull request. Both flake packages were built in this audit. No tag has
-   been pushed yet, so no release has been published, and no binary has been
-   started on Windows.
+   every pull request. Since then `node-release.yml` publishes the program of
+   the main branch, and `windows.yml` runs it on Windows Server.
 8. [ ] Then Also ensure the queue is reordered by priority so that higher priority things of galactus are done first
    **Audit:** Messages and ideas have no priority; a queue is strictly first in,
    first out, and cannot be reordered.
@@ -80,9 +79,12 @@ Also asked for the same day:
   `TestBackgroundWork` fails now and then on a timing assumption of the test
   (it reads the published states before the last one arrives).
 
-- [ ] the workflow should build a windows binary that I can use to install the galactus node agent on windows servers (and there it should also ensure that lid close does not shutdown or not enable hibernation / sleep etc)
-  **State:** written (`galactus-node setup`, `.github/workflows/windows.yml`,
-  D48); not yet run on Windows.
+- [x] the workflow should build a windows binary that I can use to install the galactus node agent on windows servers (and there it should also ensure that lid close does not shutdown or not enable hibernation / sleep etc)
+  **Audit:** done (`galactus-node setup`, D48). The rolling release `node` has
+  the program; `.github/workflows/windows.yml` installs it on Windows Server
+  2025, runs a job as the service, checks the lid, sleep and hibernation
+  settings in every power plan, updates and uninstalls (passed at 667a28f).
+  Not tried: closing a real lid, and a reboot.
 
 ## Requests the first session received
 

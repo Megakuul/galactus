@@ -8,7 +8,7 @@
 .ac-verdict > .icon { width: 22px; height: 22px; margin-top: 1px; color: var(--text-3); }
 .ac-verdict[data-tone='ok'] > .icon { color: var(--ok); }
 .ac-verdict[data-tone='warning'] > .icon { color: var(--warn); }
-.ac-verdict strong { font-weight: 600; color: var(--accent); }
+.ac-verdict strong { font-weight: 600; }
 .ac-overview { margin-bottom: var(--s-8); }
 .ac-pool { display: grid; gap: var(--s-3); grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); }
 .ac-tile {
@@ -33,7 +33,7 @@ a.ac-fact:hover { color: var(--text); }
 .ac-card .card-title { line-height: 24px; }
 .ac-card[data-state='disabled'] .ac-meters, .ac-card[data-state='disabled'] .card-title { opacity: .55; }
 .ac-tags { display: flex; flex-wrap: wrap; gap: var(--s-1); margin-top: 6px; }
-.ac-meters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-4); }
+.ac-meters { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--s-4); }
 .ac-reset { margin-top: 6px; color: var(--text-3); font-size: var(--fs-xs); line-height: 1.3; }
 .ac-hint { color: var(--text-2); font-size: var(--fs-sm); line-height: 1.45; }
 .ac-actions { display: flex; align-items: center; gap: var(--s-2); margin-top: auto; padding-top: var(--s-3); border-top: 1px solid var(--line); }
