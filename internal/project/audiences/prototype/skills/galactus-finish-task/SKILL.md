@@ -15,8 +15,8 @@ Keep this quick; the goal is something the user can try.
    `// SHORTCUT: ...` marker and one line in the "Debt" list of
    `docs/STATUS.md` (what was skipped, what doing it properly takes).
 4. Check the three things a prototype never skips: no secret in the
-   repository, nothing destructive against real data or production
-   targets, no paid or external service signed up for without asking.
+   repository, nothing destructive against real data or a
+   cluster, no paid or external service signed up for without asking.
 5. Do not polish: no refactoring, no extra tests, no documentation beyond
    the status file.
 6. Commit (a subject line is enough) and `galactus ship`; the description

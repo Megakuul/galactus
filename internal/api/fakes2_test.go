@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -209,34 +210,48 @@ func (f fakeMachines) MachineLog(_ context.Context, id string, w io.Writer, _ bo
 
 // ----------------------------------------------------------------- cluster
 
-type fakeCluster struct{ rec *recorder }
+type fakeClusters struct{ rec *recorder }
 
-func (f fakeCluster) ClusterState(context.Context) (core.ClusterView, error) {
-	return core.ClusterView{Machines: []core.ClusterMachine{{ID: "cm1", Name: "one"}}}, f.rec.call("Cluster.State")
+var fakeClusterViews = []core.ClusterView{{
+	Cluster:  core.Cluster{ID: "c1", Name: "main"},
+	Machines: []core.ClusterMachine{{ID: "cm1", ClusterID: "c1", Name: "one"}},
+}}
+
+func (f fakeClusters) Clusters(context.Context) ([]core.ClusterView, error) {
+	return slices.Clone(fakeClusterViews), f.rec.call("Cluster.List")
 }
-func (f fakeCluster) JoinCluster(_ context.Context, r core.ClusterJoin) (core.ClusterMachine, error) {
-	return core.ClusterMachine{ID: "cm2", Name: r.Name}, f.rec.call("Cluster.Join %s %s %s", r.Name, r.Host, r.KeyID)
+func (f fakeClusters) CreateCluster(_ context.Context, name string) (core.Cluster, error) {
+	return core.Cluster{ID: "c-new", Name: name}, f.rec.call("Cluster.Create %q", name)
 }
-func (f fakeCluster) DrainMachine(_ context.Context, id string, drain bool) error {
+func (f fakeClusters) RenameCluster(_ context.Context, id, name string) (core.Cluster, error) {
+	return core.Cluster{ID: id, Name: name}, f.rec.call("Cluster.Rename %s %q", id, name)
+}
+func (f fakeClusters) DeleteCluster(_ context.Context, id string) error {
+	return f.rec.call("Cluster.Delete %s", id)
+}
+func (f fakeClusters) JoinCluster(_ context.Context, r core.ClusterJoin) (core.ClusterMachine, error) {
+	return core.ClusterMachine{ID: "cm2", Name: r.Name}, f.rec.call("Cluster.Join %s %s %s %s", r.ClusterID, r.Name, r.Host, r.KeyID)
+}
+func (f fakeClusters) DrainMachine(_ context.Context, id string, drain bool) error {
 	return f.rec.call("Cluster.Drain %s %t", id, drain)
 }
-func (f fakeCluster) RemoveMachine(_ context.Context, id string) error {
+func (f fakeClusters) RemoveMachine(_ context.Context, id string) error {
 	return f.rec.call("Cluster.RemoveMachine %s", id)
 }
-func (f fakeCluster) MoveService(_ context.Context, id string, r core.MoveRequest) error {
+func (f fakeClusters) MoveService(_ context.Context, id string, r core.MoveRequest) error {
 	return f.rec.call("Cluster.Move %s %s %t", id, r.MachineID, r.FromBackup)
 }
-func (f fakeCluster) RemoveService(_ context.Context, id string) error {
+func (f fakeClusters) RemoveService(_ context.Context, id string) error {
 	return f.rec.call("Cluster.RemoveService %s", id)
 }
-func (f fakeCluster) ServiceLogs(_ context.Context, id string, lines int, w io.Writer) error {
+func (f fakeClusters) ServiceLogs(_ context.Context, id string, lines int, w io.Writer) error {
 	io.WriteString(w, "it said this\n")
 	return f.rec.call("Cluster.Logs %s %d", id, lines)
 }
-func (f fakeCluster) ServiceSnapshots(_ context.Context, id string) ([]core.BackupSnapshot, error) {
+func (f fakeClusters) ServiceSnapshots(_ context.Context, id string) ([]core.BackupSnapshot, error) {
 	return []core.BackupSnapshot{{ID: "snap1"}}, f.rec.call("Cluster.Snapshots %s", id)
 }
-func (f fakeCluster) RestoreService(_ context.Context, id, snapshot string) error {
+func (f fakeClusters) RestoreService(_ context.Context, id, snapshot string) error {
 	return f.rec.call("Cluster.Restore %s %s", id, snapshot)
 }
 
@@ -270,34 +285,21 @@ func (f *fakeDeployments) ListKeys(context.Context) ([]core.SSHKey, error) {
 func (f *fakeDeployments) DeleteKey(_ context.Context, id string) error {
 	return f.rec.call("Deploy.DeleteKey %s", id)
 }
-func (f *fakeDeployments) PutTarget(_ context.Context, t core.DeployTarget) (core.DeployTarget, error) {
-	err := f.rec.call("Deploy.PutTarget %q %s %s %q", t.ID, t.Name, t.Host, t.HostKey)
-	if t.ID == "" {
-		t.ID = "t-new"
+func (f *fakeDeployments) Clusters(context.Context) ([]core.ClusterView, error) {
+	return slices.Clone(fakeClusterViews), f.rec.call("Deploy.Clusters")
+}
+func (f *fakeDeployments) Cluster(_ context.Context, idOrName string) (core.ClusterView, error) {
+	if err := f.rec.call("Deploy.Cluster %s", idOrName); err != nil {
+		return core.ClusterView{}, err
 	}
-	return t, err
-}
-func (f *fakeDeployments) GetTarget(_ context.Context, idOrName string) (core.DeployTarget, error) {
-	if err := f.rec.call("Deploy.GetTarget %s", idOrName); err != nil {
-		return core.DeployTarget{}, err
+	if v := fakeClusterViews[0]; idOrName == v.ID || idOrName == v.Name {
+		return v, nil
 	}
-	if idOrName != "t1" && idOrName != "web" {
-		return core.DeployTarget{}, fmt.Errorf("target %s: %w", idOrName, core.ErrNotFound)
-	}
-	return core.DeployTarget{ID: "t1", Name: "web", Kind: core.TargetProduction, Host: "web.example", KeyID: "k1", HostKey: "ssh-ed25519 PINNED"}, nil
-}
-func (f *fakeDeployments) ListTargets(context.Context) ([]core.DeployTarget, error) {
-	return []core.DeployTarget{{ID: "t1", Name: "web"}}, f.rec.call("Deploy.ListTargets")
-}
-func (f *fakeDeployments) DeleteTarget(_ context.Context, id string) error {
-	return f.rec.call("Deploy.DeleteTarget %s", id)
-}
-func (f *fakeDeployments) CheckTarget(_ context.Context, id string) (core.TargetInfo, error) {
-	return core.TargetInfo{Reachable: true, System: "x86_64-linux"}, f.rec.call("Deploy.CheckTarget %s", id)
+	return core.ClusterView{}, fmt.Errorf("cluster %s: %w", idOrName, core.ErrNotFound)
 }
 func (f *fakeDeployments) Deploy(_ context.Context, req core.DeployRequest) (core.Deployment, error) {
-	return core.Deployment{ID: "d-new", ProjectID: req.ProjectID, TargetID: "t1", State: core.DeployPending},
-		f.rec.call("Deploy.Deploy %s %s %q", req.ProjectID, req.Target, req.Ref)
+	return core.Deployment{ID: "d-new", ProjectID: req.ProjectID, ClusterID: "c1", State: core.DeployPending},
+		f.rec.call("Deploy.Deploy %s %s %q", req.ProjectID, req.Cluster, req.Ref)
 }
 func (f *fakeDeployments) Get(_ context.Context, id string) (core.Deployment, error) {
 	if err := f.rec.call("Deploy.Get %s", id); err != nil {
@@ -306,13 +308,13 @@ func (f *fakeDeployments) Get(_ context.Context, id string) (core.Deployment, er
 	if id == "nope" {
 		return core.Deployment{}, fmt.Errorf("deployment %s: %w", id, core.ErrNotFound)
 	}
-	return core.Deployment{ID: id, ProjectID: "p1", TargetID: "t1", State: core.DeployBuilding}, nil
+	return core.Deployment{ID: id, ProjectID: "p1", ClusterID: "c1", State: core.DeployBuilding}, nil
 }
-func (f *fakeDeployments) List(_ context.Context, projectID, targetID string, limit int) ([]core.Deployment, error) {
+func (f *fakeDeployments) List(_ context.Context, projectID, clusterID string, limit int) ([]core.Deployment, error) {
 	return []core.Deployment{
-		{ID: "d2", ProjectID: "p1", TargetID: "t1", State: core.DeployBuilding},
-		{ID: "d1", ProjectID: "p1", TargetID: "t1", State: core.DeployLive},
-	}, f.rec.call("Deploy.List %q %q %d", projectID, targetID, limit)
+		{ID: "d2", ProjectID: "p1", ClusterID: "c1", State: core.DeployBuilding},
+		{ID: "d1", ProjectID: "p1", ClusterID: "c1", State: core.DeployLive},
+	}, f.rec.call("Deploy.List %q %q %d", projectID, clusterID, limit)
 }
 
 // Logs replays two lines. With follow it then writes what the test feeds
@@ -354,26 +356,20 @@ func (f *fakeDeployments) Logs(ctx context.Context, id string, w io.Writer, foll
 func (f *fakeDeployments) Cancel(_ context.Context, id string) (core.Deployment, error) {
 	return core.Deployment{ID: id, State: core.DeployBuilding, Canceling: true}, f.rec.call("Deploy.Cancel %s", id)
 }
-func (f *fakeDeployments) Rollback(_ context.Context, projectID, targetID, sessionID string) (core.Deployment, error) {
-	return core.Deployment{ID: "d-rb", State: core.DeployPending}, f.rec.call("Deploy.Rollback %s %s %q", projectID, targetID, sessionID)
+func (f *fakeDeployments) Rollback(_ context.Context, projectID, clusterID, sessionID string) (core.Deployment, error) {
+	return core.Deployment{ID: "d-rb", State: core.DeployPending}, f.rec.call("Deploy.Rollback %s %s %q", projectID, clusterID, sessionID)
 }
-func (f *fakeDeployments) Exec(context.Context, string, string, []string, io.Reader, io.Writer, io.Writer) (int, error) {
-	return 0, f.rec.call("Deploy.Exec")
+func (f *fakeDeployments) Backup(_ context.Context, projectID, clusterID, sessionID string) (core.BackupSnapshot, error) {
+	return core.BackupSnapshot{ID: "snap-new"}, f.rec.call("Deploy.Backup %s %s %q", projectID, clusterID, sessionID)
 }
-func (f *fakeDeployments) Backup(_ context.Context, projectID, targetID, sessionID string) (core.BackupSnapshot, error) {
-	return core.BackupSnapshot{ID: "snap-new"}, f.rec.call("Deploy.Backup %s %s %q", projectID, targetID, sessionID)
+func (f *fakeDeployments) Snapshots(_ context.Context, projectID, clusterID string) ([]core.BackupSnapshot, error) {
+	return []core.BackupSnapshot{{ID: "snap1"}}, f.rec.call("Deploy.Snapshots %s %s", projectID, clusterID)
 }
-func (f *fakeDeployments) Snapshots(_ context.Context, projectID, targetID string) ([]core.BackupSnapshot, error) {
-	return []core.BackupSnapshot{{ID: "snap1"}}, f.rec.call("Deploy.Snapshots %s %s", projectID, targetID)
+func (f *fakeDeployments) BackupStatus(_ context.Context, projectID, clusterID string) (core.BackupStatus, error) {
+	return core.BackupStatus{ProjectID: projectID, ClusterID: clusterID, Configured: true}, f.rec.call("Deploy.BackupStatus %s %s", projectID, clusterID)
 }
-func (f *fakeDeployments) Restore(_ context.Context, projectID, targetID, snapshotID string) error {
-	return f.rec.call("Deploy.Restore %s %s %s", projectID, targetID, snapshotID)
-}
-func (f *fakeDeployments) BackupStatus(_ context.Context, projectID, targetID string) (core.BackupStatus, error) {
-	return core.BackupStatus{ProjectID: projectID, TargetID: targetID, Configured: true}, f.rec.call("Deploy.BackupStatus %s %s", projectID, targetID)
-}
-func (f *fakeDeployments) Audit(_ context.Context, targetID string, limit int) ([]core.AuditEntry, error) {
-	return []core.AuditEntry{{TargetID: targetID, Action: "deploy"}}, f.rec.call("Deploy.Audit %s %d", targetID, limit)
+func (f *fakeDeployments) Audit(_ context.Context, clusterID string, limit int) ([]core.AuditEntry, error) {
+	return []core.AuditEntry{{ClusterID: clusterID, Action: "deploy"}}, f.rec.call("Deploy.Audit %s %d", clusterID, limit)
 }
 
 // ---------------------------------------------------------------- previews

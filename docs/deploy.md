@@ -13,10 +13,9 @@ updates, rollback).
 | `packages.x86_64-linux.galactus-winvm`, `galactus-winvm-runtime` | Windows VM tooling for Linux nodes (experimental) |
 | `nixosModules.galactus` | `services.galactus`, see `nix/module.nix` |
 | `nixosModules.galactus-node` | `services.galactus-node`, see `nix/node-module.nix` |
-| `nixosModules.deploy-target` | `services.galactus-deploy-target` for servers Galactus deploys to, see `nix/deploy-target.nix` |
-| `nixosModules.cluster-base` | `services.galactus-cluster-machine` for your own NixOS server in the production cluster, see `docs/cluster.md` |
-| `nixosModules.fleet-machine`, `cluster-machine`, `deployment-machine` | complete minimal systems for nodes and for deployment targets, see `docs/machines.md` |
-| `packages.<system>.install-fleet-machine`, `install-cluster-machine`, `install-deployment-machine` | install such a machine over SSH |
+| `nixosModules.cluster-base` | `services.galactus-cluster-machine` for your own NixOS server in a cluster, see `docs/cluster.md` |
+| `nixosModules.fleet-machine`, `cluster-machine` | complete minimal systems for nodes and for servers of a cluster, see `docs/machines.md` |
+| `packages.<system>.install-fleet-machine`, `install-cluster-machine` | install such a machine over SSH |
 | `deploy/` | example server configuration (its own flake) |
 
 **What was verified and what was not.** The module, the example
@@ -40,7 +39,7 @@ the preview domain. Replace both with your own names.
 4. [First login](#4-first-login)
 5. [Model accounts](#5-model-accounts)
 6. [Nodes](#6-nodes)
-7. [Deployment targets](#7-deployment-targets)
+7. [Clusters](#7-clusters)
 8. [Backups and restoring the control plane](#8-backups-and-restoring-the-control-plane)
 9. [Updating and rolling back](#9-updating-and-rolling-back)
 10. [Troubleshooting](#10-troubleshooting)
@@ -64,7 +63,7 @@ the preview domain. Replace both with your own names.
 | 8421/tcp | nodes; mutual TLS terminated by galactusd itself, never proxied |
 
 Outbound, the server needs HTTPS (GitHub, the model providers, the backup
-storage) and SSH to your deployment targets.
+storage) and SSH to the servers of your clusters.
 
 ## 1. DNS
 
@@ -302,8 +301,8 @@ restic repository cannot be read.
 |---|---|---|
 | `github-token` | galactusd only, never sessions | fine-grained GitHub token, below |
 | `discord-token` | galactusd | Discord bot token (also set `discord.tokenFile`) |
-| `backup-test-password`, `backup-production-password` | galactusd, sent to targets of that kind | restic password of that repository |
-| `backup-test-env`, `backup-production-env` | galactusd, sent to targets of that kind | `KEY=VALUE` lines, e.g. `AWS_ACCESS_KEY_ID=...` and `AWS_SECRET_ACCESS_KEY=...` |
+| `backup-production-password` | galactusd, sent to the servers of the clusters | restic password of that repository |
+| `backup-production-env` | galactusd, sent to the servers of the clusters | `KEY=VALUE` lines, e.g. `AWS_ACCESS_KEY_ID=...` and `AWS_SECRET_ACCESS_KEY=...` |
 | `galactus-state/password`, `galactus-state/env` | root (restic timer) | the same for the control plane's own state backup |
 
 Agent subscription logins and deploy SSH keys are not files you create.
@@ -573,104 +572,44 @@ schtasks /Run /TN "Galactus node"
 
 **(not run)**
 
-## 7. Deployment targets
+## 7. Clusters
 
-A deployment target is a NixOS server that runs a project for weeks or
-months (R10). The full design is in `docs/deployments.md`. In short: the
-control plane holds an SSH key for the target, sends the project's
-committed tree over SSH, **builds the system on the target**, activates it
-with an automatic revert if the control plane cannot reach it again or the
-health check fails, and makes it the boot default only after that.
+Projects are deployed to clusters: a few NixOS servers that Galactus installs
+over SSH and that share the services of all projects (R10). [cluster.md](cluster.md)
+is the whole guide. In short:
 
-Because the build runs on the target and the control plane only runs `ssh`,
-**no Nix trust is needed on the control plane**. galactusd copies no store
-paths, so `nix.settings.trusted-users` stays `[ "root" ]` on both machines.
-Sessions get the local nix daemon only with `sandbox.nixDaemon = true`
-(section 2). Building on a node is not implemented yet
-(docs/deployments.md, "Not implemented").
+1. **Deploy > SSH keys**: generate a key, or import an unencrypted Ed25519,
+   ECDSA or RSA key. The private half is stored as
+   `/var/lib/galactus/deploy/keys/<id>` (0600) and never enters a session.
+2. Set up the [repository for backups](#81-project-backups). Services with data
+   cannot be deployed without, unless you skip the backup.
+3. **Deploy > Clusters > New cluster**, then **Add a server**.
+4. Declare the project's services in its `galactus.json` and deploy.
 
-### 7.1 Generate a key
-
-In the UI under **Deploy > Keys**, generate a key (or import an existing
-unencrypted Ed25519, ECDSA or RSA key). The private half is stored as
-`/var/lib/galactus/deploy/keys/<id>` (directory 0700, file 0600, inside the
-0700 state directory) and never enters a session. Copy the **public key**
-the UI shows.
-
-### 7.2 Prepare the target's NixOS configuration
-
-For a new server, `install-deployment-machine` does this section
-([machines.md](machines.md#install-a-deployment-machine)). By hand:
-
-The target's configuration is the one the project's flake exposes under
-`nixosConfigurations.<name>`. It must:
-
-- import `galactus.nixosModules.deploy-target` and authorise the key;
-- log in as root, or as a user with passwordless sudo (everything Galactus
-  does as root goes through `sudo -n`);
-- have `nix.enable` and `system.switch.enable` (the module asserts both),
-  and enough memory to evaluate and build its own system;
-- accept SSH (port 22 or the port you enter) from the control plane's IP.
-
-```nix
-# in the project's flake: inputs.galactus.url = "github:megakuul/galactus";
-{
-  imports = [ galactus.nixosModules.deploy-target ];
-  services.galactus-deploy-target = {
-    enable = true;
-    authorizedKeys = [ "ssh-ed25519 AAAA... galactus" ];   # from 7.1
-    # user = "deploy";   # instead of root; then also:
-  };
-  # users.users.deploy = { isNormalUser = true; extraGroups = [ "wheel" ]; };
-  # security.sudo.wheelNeedsPassword = false;
-}
-```
-
-The module installs restic, the scheduled backup timer and the login key.
-Install this first generation yourself, once, for example with
-`nixos-anywhere --flake .#<name> --target-host root@<target>` or
-`nixos-rebuild switch --flake .#<name> --target-host root@<target>`. From
-then on Galactus deploys.
-
-### 7.3 Register the target
-
-In the UI under **Deploy > Targets**, add the target: a name (`[a-z0-9-]`,
-which is also the default `flake_attr`), the kind **test** or
-**production**, the host, port, login user and key. Then press **Check**.
-The first check accepts the server's host key and pins it. Compare the
-fingerprint the UI shows with the one on the target:
-
-```sh
-ssh root@<target> ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
-```
-
-From then on a changed host key stops every operation until you clear the
-pin yourself. The check also reports the NixOS version and whether the
-login user can activate a system. The project then describes its targets,
-data and health check in `galactus.json` (docs/deployments.md).
-**(not run end to end through the UI. The pipeline itself is covered by
-`nix build .#checks.x86_64-linux.deploy`, which currently stops in Go code
-being revised; see the report.)**
+Packages are built on the servers and the control plane only runs `ssh`, so
+**no Nix trust is needed on the control plane**: `nix.settings.trusted-users`
+stays `[ "root" ]`. Sessions get the local nix daemon only with
+`sandbox.nixDaemon = true` (section 2).
 
 ## 8. Backups and restoring the control plane
 
-There are three backup repositories, each with its own credentials:
+There are two backup repositories, each with its own credentials:
 
 | Option | Holds | restic runs on | Who can read the credentials |
 |---|---|---|---|
-| `services.galactus.backup.test` | data of projects on **test** targets | each test target | root on every test target |
-| `services.galactus.backup.production` | data of projects on **production** targets | each production target | root on every production target |
+| `services.galactus.backup.production` | data of persistent services in all clusters | the server a service runs on | root on every such server |
 | `services.galactus.stateBackup` | this server's `/var/lib/galactus` | the control plane (root) | root on the control plane |
 
-Why three repositories: restic runs on the targets, and scheduled backups
-need the password and storage credentials stored there (docs/deployments.md,
-"Backups"). Root on a test server, which agents can run commands on, could
-otherwise read or delete production backups. The state backup contains the
-deploy SSH keys of every target, so it must not be readable from any
-target. The module refuses equal repositories.
+Why two: scheduled backups need the password and storage credentials on the
+servers ([cluster.md](cluster.md#backups)). The state backup contains the SSH
+keys of all of them, so none of them may read it. The module refuses equal
+repositories.
+
+`services.galactus.backup.test`, for the test targets there used to be, has no
+effect any more. A configuration that sets it still evaluates, with a warning.
 
 **Use append-only credentials** wherever the storage supports them, so that
-a compromised target can add snapshots but not delete existing ones:
+a compromised server can add snapshots but not delete existing ones:
 
 - restic's `rest-server --append-only`, with one user per repository;
 - S3 with object lock (retention) and a key without `s3:DeleteObject`;
@@ -680,33 +619,23 @@ a compromised target can add snapshots but not delete existing ones:
   separate credentials).
 
 With append-only credentials, `restic forget --prune` (retention) on the
-targets fails. Run pruning yourself from a trusted machine with full
+servers fails. Run pruning yourself from a trusted machine with full
 credentials. **(not run)**
 
-### 8.1 Project backups (test and production)
+### 8.1 Project backups
 
 ```nix
-services.galactus.backup = {
-  test = {
-    repository = "s3:https://s3.example.org/galactus-test";
-    passwordFile = "/var/lib/secrets/galactus/backup-test-password";
-    envFile = "/var/lib/secrets/galactus/backup-test-env";
-    schedule = "daily";                 # systemd OnCalendar, on the targets
-  };
-  production = {
-    repository = "s3:https://s3.example.org/galactus-production";
-    passwordFile = "/var/lib/secrets/galactus/backup-production-password";
-    envFile = "/var/lib/secrets/galactus/backup-production-env";
-    schedule = "*-*-* 03:00:00";
-  };
+services.galactus.backup.production = {
+  repository = "s3:https://s3.example.org/galactus-production";
+  passwordFile = "/var/lib/secrets/galactus/backup-production-password";
+  envFile = "/var/lib/secrets/galactus/backup-production-env";
+  schedule = "*-*-* 03:00:00";        # systemd OnCalendar, on the servers
 };
 ```
 
-The targets must reach the repositories. A kind without a repository has no
-backups, and there is no fallback to the other kind's repository. With
-state declared and no repository for production, production deploys fail
-unless the backup is skipped explicitly. Restoring a project's data is done
-in the UI and is the user's action only.
+The servers must reach the repository. Without one, deployments with
+persistent services fail unless you skip the backup explicitly. Restoring a
+service's data is done in the UI and is the user's action only.
 
 ### 8.2 The control plane's own state
 
@@ -714,9 +643,9 @@ in the UI and is the user's action only.
 
 | Path | Contents | Lost means |
 |---|---|---|
-| `galactus.db` | SQLite: projects, sessions, inbox, nodes, passkeys, targets, pinned host keys | re-register passkeys, nodes and targets |
+| `galactus.db` | SQLite: projects, sessions, inbox, nodes, passkeys, clusters with their servers and services, pinned host keys | re-register passkeys, nodes and clusters |
 | `ca/` | the node CA key | re-enrol every node |
-| `deploy/keys/` | deploy SSH keys | new keys on every target |
+| `deploy/keys/` | deploy SSH keys | new keys on every server of a cluster |
 | `accounts/` | agent subscription logins | log in again |
 | `projects/` | one git repository per project | work not yet pushed to GitHub |
 | `sessions/`, `joblogs/` | session state, job output | history |
@@ -773,7 +702,7 @@ chmod 0700 /var/lib/galactus
 systemctl start galactus
 ```
 
-Nodes, passkeys and deploy targets work again as before. Sessions that were
+Nodes, passkeys and clusters work again as before. Sessions that were
 running when the backup was taken are not resumed. **(not run against a real
 repository; the job definition is evaluated)**
 
@@ -843,7 +772,7 @@ nix flake check                                      # go vet, go test, Caddyfil
 nix build -L .#checks.x86_64-linux.caddyfile         # generated Caddyfile adapts and provisions
 nix build -L .#checks.x86_64-linux.vm-sandbox-probe  # no Go needed: unit, sandbox, nix, ssh, Caddy
 nix build -L .#checks.x86_64-linux.vm-galactus       # the real galactusd behind Caddy
-nix build -L .#checks.x86_64-linux.deploy            # deployments against a NixOS target
+nix build -L .#checks.x86_64-linux.cluster           # deployments to a cluster of three servers
 ```
 
 The Go build is split with [gobuild.nix](https://github.com/adisbladis/gobuild.nix)

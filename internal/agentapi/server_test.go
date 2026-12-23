@@ -60,13 +60,9 @@ func laptop() core.Node {
 	}
 }
 
-func staging() core.DeployTarget {
-	return core.DeployTarget{ID: "t1", Name: "staging", Kind: core.TargetTest, Host: "staging.example.com", HostKey: "ssh-ed25519 AAAA", AllowExec: true}
-}
+func staging() core.ClusterView { return agentapitest.NewCluster("staging") }
 
-func prod() core.DeployTarget {
-	return core.DeployTarget{ID: "t2", Name: "prod", Kind: core.TargetProduction, Host: "example.com", Port: 2222, HostKey: "ssh-ed25519 BBBB"}
-}
+func prod() core.ClusterView { return agentapitest.NewCluster("prod") }
 
 func newFixture(t *testing.T, nodes ...core.Node) *fixture {
 	t.Helper()

@@ -73,7 +73,7 @@ func main() {
 	case *noReauth:
 		fmt.Println("  -no-reauth: destructive actions need no fresh passkey confirmation.")
 	case *demo:
-		fmt.Println("  Destructive actions (restore, removing keys, targets or passkeys, adding a passkey) still ask for a\n  passkey confirmation. Any passkey your browser offers for this host is accepted; nothing is verified.\n  A browser without one cannot complete it: start with -no-reauth then.")
+		fmt.Println("  Destructive actions (restore, removing keys, servers or passkeys, adding a passkey) still ask for a\n  passkey confirmation. Any passkey your browser offers for this host is accepted; nothing is verified.\n  A browser without one cannot complete it: start with -no-reauth then.")
 	}
 	if *quiet {
 		fmt.Println("  -quiet: nothing moves on its own; user actions are still answered.")

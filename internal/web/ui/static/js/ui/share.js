@@ -10,7 +10,7 @@ import { EVERYONE, GRANTS, shareable, shareSummary, roleLabel } from '../lib/acc
 import { sheet, select, setting, button, busy, note, toast, skeleton, errorBox } from './kit.js';
 
 const TEXT = {
-  project: { lead: 'Viewing shows its sessions with everything the agents say and run. Working in it also means starting and steering sessions, answering questions and shipping what they made.', warn: 'Whoever works in a project can have its sessions deploy to the targets that allow it.' },
+  project: { lead: 'Viewing shows its sessions with everything the agents say and run. Working in it also means starting and steering sessions, answering questions and shipping what they made.', warn: 'Whoever works in a project can have its sessions deploy to your clusters.' },
   account: { lead: 'Sessions of the people you choose may run on this subscription.', warn: 'This gives the subscription away in effect: its login is inside every session that runs on it, and an agent can be told to show it.' },
   node: { lead: 'Jobs of the sessions of the people you choose may run on this machine.', warn: 'Their agents run commands on it, in containers where the machine has them.' },
 };

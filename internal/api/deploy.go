@@ -10,11 +10,10 @@ import (
 	"github.com/megakuul/galactus/internal/core"
 )
 
-// The routes in this file reach servers that run the user's projects, over
-// SSH keys this process holds. Those that can take a production system or
-// its data away, or redirect where deployments go, need a fresh passkey
-// confirmation (requireFresh); the list is in docs/API.md under
-// "Re-authentication".
+// The routes in this file and in cluster.go reach servers that run the user's
+// projects, over SSH keys this process holds. Those that can take a service or
+// its data away need a fresh passkey confirmation (requireFresh); the list is
+// in docs/API.md under "Re-authentication".
 
 // deployments returns the collaborator or answers 501.
 func (s *Server) deployments(w http.ResponseWriter) core.Deployments {
@@ -101,128 +100,6 @@ func (s *Server) deleteDeployKey(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, empty)
 }
 
-// ------------------------------------------------------------------ targets
-
-func (s *Server) listTargets(w http.ResponseWriter, r *http.Request) {
-	d := s.deployments(w)
-	if d == nil {
-		return
-	}
-	v, err := d.ListTargets(r.Context())
-	if err != nil {
-		s.writeErr(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, list(v))
-}
-
-func validTarget(w http.ResponseWriter, t core.DeployTarget) bool {
-	switch {
-	case strings.TrimSpace(t.Name) == "", strings.TrimSpace(t.Host) == "", t.KeyID == "":
-		httpError(w, http.StatusBadRequest, "name, host and key_id are required")
-	case t.Kind != core.TargetTest && t.Kind != core.TargetProduction:
-		httpError(w, http.StatusBadRequest, "kind must be test or production")
-	case t.Port < 0 || t.Port > 65535:
-		httpError(w, http.StatusBadRequest, "port must be between 0 and 65535")
-	default:
-		return true
-	}
-	return false
-}
-
-func (s *Server) createTarget(w http.ResponseWriter, r *http.Request) {
-	d := s.deployments(w)
-	if d == nil {
-		return
-	}
-	var in core.DeployTarget
-	if !readJSON(w, r, &in, false) || !validTarget(w, in) {
-		return
-	}
-	// A body with an ID would be an update of that target, which has its own
-	// route and its own guard.
-	in.ID = ""
-	t, err := d.PutTarget(r.Context(), in)
-	if err != nil {
-		s.writeErr(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, t)
-}
-
-// updateTarget can point an existing target, production included, at another
-// machine, replace the pinned host key or let agents run commands there.
-func (s *Server) updateTarget(w http.ResponseWriter, r *http.Request) {
-	d := s.deployments(w)
-	if d == nil || !s.requireFresh(w, r) {
-		return
-	}
-	var in core.DeployTarget
-	if !readJSON(w, r, &in, false) || !validTarget(w, in) {
-		return
-	}
-	old, err := d.GetTarget(r.Context(), r.PathValue("id"))
-	if err != nil {
-		s.writeErr(w, r, err)
-		return
-	}
-	// GetTarget also finds by name; the route is by ID.
-	if old.ID != r.PathValue("id") {
-		httpError(w, http.StatusNotFound, "no target with this id")
-		return
-	}
-	in.ID = old.ID
-	in.CreatedAt = old.CreatedAt
-	t, err := d.PutTarget(r.Context(), in)
-	if err != nil {
-		s.writeErr(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, t)
-}
-
-func (s *Server) deleteTarget(w http.ResponseWriter, r *http.Request) {
-	d := s.deployments(w)
-	if d == nil || !s.requireFresh(w, r) {
-		return
-	}
-	if err := d.DeleteTarget(r.Context(), r.PathValue("id")); err != nil {
-		s.writeErr(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, empty)
-}
-
-func (s *Server) checkTarget(w http.ResponseWriter, r *http.Request) {
-	d := s.deployments(w)
-	if d == nil {
-		return
-	}
-	info, err := d.CheckTarget(r.Context(), r.PathValue("id"))
-	if err != nil {
-		s.writeErr(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, info)
-}
-
-func (s *Server) targetAudit(w http.ResponseWriter, r *http.Request) {
-	d := s.deployments(w)
-	if d == nil {
-		return
-	}
-	limit, ok := queryLimit(w, r)
-	if !ok {
-		return
-	}
-	v, err := d.Audit(r.Context(), r.PathValue("id"), limit)
-	if err != nil {
-		s.writeErr(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, list(v))
-}
-
 // -------------------------------------------------------------- deployments
 
 func (s *Server) listDeployments(w http.ResponseWriter, r *http.Request) {
@@ -235,7 +112,7 @@ func (s *Server) listDeployments(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	v, err := d.List(r.Context(), q.Get("project"), q.Get("target"), limit)
+	v, err := d.List(r.Context(), q.Get("project"), q.Get("cluster"), limit)
 	if err != nil {
 		s.writeErr(w, r, err)
 		return
@@ -252,8 +129,8 @@ func (s *Server) startDeployment(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in, false) {
 		return
 	}
-	if in.ProjectID == "" || in.Target == "" {
-		httpError(w, http.StatusBadRequest, "project_id and target are required")
+	if in.ProjectID == "" || in.Cluster == "" {
+		httpError(w, http.StatusBadRequest, "project_id and cluster are required")
 		return
 	}
 	dep, err := d.Deploy(r.Context(), in)
@@ -292,19 +169,18 @@ func (s *Server) cancelDeployment(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, dep)
 }
 
-type projectTarget struct {
-	ProjectID  string `json:"project_id"`
-	TargetID   string `json:"target_id"`
-	SnapshotID string `json:"snapshot_id"`
+type projectCluster struct {
+	ProjectID string `json:"project_id"`
+	ClusterID string `json:"cluster_id"`
 }
 
-func readProjectTarget(w http.ResponseWriter, r *http.Request) (projectTarget, bool) {
-	var in projectTarget
+func readProjectCluster(w http.ResponseWriter, r *http.Request) (projectCluster, bool) {
+	var in projectCluster
 	if !readJSON(w, r, &in, false) {
 		return in, false
 	}
-	if in.ProjectID == "" || in.TargetID == "" {
-		httpError(w, http.StatusBadRequest, "project_id and target_id are required")
+	if in.ProjectID == "" || in.ClusterID == "" {
+		httpError(w, http.StatusBadRequest, "project_id and cluster_id are required")
 		return in, false
 	}
 	return in, true
@@ -315,11 +191,11 @@ func (s *Server) rollbackDeployment(w http.ResponseWriter, r *http.Request) {
 	if d == nil {
 		return
 	}
-	in, ok := readProjectTarget(w, r)
+	in, ok := readProjectCluster(w, r)
 	if !ok {
 		return
 	}
-	dep, err := d.Rollback(r.Context(), in.ProjectID, in.TargetID, "")
+	dep, err := d.Rollback(r.Context(), in.ProjectID, in.ClusterID, "")
 	if err != nil {
 		s.writeErr(w, r, err)
 		return
@@ -335,17 +211,17 @@ func (s *Server) listBackups(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	project, target := q.Get("project"), q.Get("target")
-	if project == "" || target == "" {
-		httpError(w, http.StatusBadRequest, "project and target are required")
+	project, cluster := q.Get("project"), q.Get("cluster")
+	if project == "" || cluster == "" {
+		httpError(w, http.StatusBadRequest, "project and cluster are required")
 		return
 	}
-	status, err := d.BackupStatus(r.Context(), project, target)
+	status, err := d.BackupStatus(r.Context(), project, cluster)
 	if err != nil {
 		s.writeErr(w, r, err)
 		return
 	}
-	snaps, err := d.Snapshots(r.Context(), project, target)
+	snaps, err := d.Snapshots(r.Context(), project, cluster)
 	if err != nil {
 		s.writeErr(w, r, err)
 		return
@@ -361,40 +237,16 @@ func (s *Server) startBackup(w http.ResponseWriter, r *http.Request) {
 	if d == nil {
 		return
 	}
-	in, ok := readProjectTarget(w, r)
+	in, ok := readProjectCluster(w, r)
 	if !ok {
 		return
 	}
-	snap, err := d.Backup(r.Context(), in.ProjectID, in.TargetID, "")
+	snap, err := d.Backup(r.Context(), in.ProjectID, in.ClusterID, "")
 	if err != nil {
 		s.writeErr(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, snap)
-}
-
-// restoreBackup replaces the live data of a deployment. It is a user action
-// only (requirement R10.6), and of all routes the one where a forgotten,
-// unlocked browser does the most damage.
-func (s *Server) restoreBackup(w http.ResponseWriter, r *http.Request) {
-	d := s.deployments(w)
-	if d == nil || !s.requireFresh(w, r) {
-		return
-	}
-	in, ok := readProjectTarget(w, r)
-	if !ok {
-		return
-	}
-	if in.SnapshotID == "" {
-		httpError(w, http.StatusBadRequest, "snapshot_id is required")
-		return
-	}
-	s.log.Warn("api: restoring backup", "project", in.ProjectID, "target", in.TargetID, "snapshot", in.SnapshotID, "client", s.clientIP(r))
-	if err := d.Restore(r.Context(), in.ProjectID, in.TargetID, in.SnapshotID); err != nil {
-		s.writeErr(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, empty)
 }
 
 // --------------------------------------------------------------------- logs

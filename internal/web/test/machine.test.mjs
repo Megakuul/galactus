@@ -23,14 +23,16 @@ test('a name is made of what a host name may have', () => {
 test('installations are shown until they are done, failed ones until tried again', () => {
   const at = (min) => new Date(Date.UTC(2026, 0, 1, 0, min)).toISOString();
   const all = [
-    { id: 'wait', host: 'd', role: 'cluster', state: 'queued', started_at: at(9) },
-    { id: 'again', host: 'a', role: 'cluster', state: 'installing', started_at: at(8) },
+    { id: 'wait', host: 'd', role: 'cluster', cluster_id: 'c', state: 'queued', started_at: at(9) },
+    { id: 'again', host: 'a', role: 'cluster', cluster_id: 'c', state: 'installing', started_at: at(8) },
     { id: 'node', host: 'f', state: 'installing', started_at: at(7) },
-    { id: 'done', host: 'c', role: 'cluster', state: 'installed', started_at: at(6) },
-    { id: 'bad', host: 'b', role: 'cluster', state: 'interrupted', started_at: at(5) },
-    { id: 'old', host: 'a', role: 'cluster', state: 'failed', started_at: at(4) },
+    { id: 'done', host: 'c', role: 'cluster', cluster_id: 'c', state: 'installed', started_at: at(6) },
+    { id: 'bad', host: 'b', role: 'cluster', cluster_id: 'c', state: 'interrupted', started_at: at(5) },
+    { id: 'old', host: 'a', role: 'cluster', cluster_id: 'c', state: 'failed', started_at: at(4) },
   ];
-  assert.deepEqual(openInstalls(all, 'cluster').map((m) => m.id), ['bad', 'again', 'wait']);
+  all.push({ id: 'other', host: 'a', role: 'cluster', cluster_id: 'd', state: 'failed', started_at: at(3) });
+  assert.deepEqual(openInstalls(all, 'c').map((m) => m.id), ['bad', 'again', 'wait']);
+  assert.deepEqual(openInstalls(all, 'd').map((m) => m.id), ['other']);
   assert.deepEqual(openInstalls(all, '').map((m) => m.id), ['node']);
   assert.equal(installState({ state: 'queued' })[0], 'waiting');
 });

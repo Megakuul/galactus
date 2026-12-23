@@ -426,3 +426,11 @@ button in the left bar; `Ctrl/Cmd-K` still opens it, and on a phone the More men
 
 - [ ] **For the owner:** create a signing key once with your own password
   manager or passkey and see that its prompt is in front.
+
+### Written down as an idea, started 2026-12-23 (several clusters, no targets)
+remove the target feature for deployment... for simplification remove that and instead enhance the cluster one to allow multiple clusters to be there (migrate the current cluster to be named hetzer as single cluster)
+
+**Audit:** [x] Clusters are created, renamed and deleted under Deploy > Clusters,
+and a deployment names one. Single servers, the test and production kinds,
+`galactus exec` and the second backup repository are gone (D92). The first start
+names the existing cluster `hetzer`. What was tested is in `docs/STATUS.md`.

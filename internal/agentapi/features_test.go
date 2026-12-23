@@ -535,7 +535,7 @@ func TestPreviews(t *testing.T) {
 	// Without a preview domain the agent is told what to do instead.
 	f.previews.Domain = ""
 	code, we, _ = a.call(t, "POST", wire.PathPreviews, jsonBody(wire.PreviewRequest{Port: 5000, Node: "workstation"}), nil)
-	if code != http.StatusNotImplemented || we.Code != wire.CodeUnavailable || !strings.Contains(we.Message, "no preview domain") || !strings.Contains(we.Message, "galactus screenshot") || !strings.Contains(we.Message, "test target") {
+	if code != http.StatusNotImplemented || we.Code != wire.CodeUnavailable || !strings.Contains(we.Message, "no preview domain") || !strings.Contains(we.Message, "galactus screenshot") || !strings.Contains(we.Message, "deploy it to a cluster") {
 		t.Fatalf("no domain: %d %+v", code, we)
 	}
 }
@@ -565,31 +565,31 @@ func TestDeployFlowAndScoping(t *testing.T) {
 	c1, c2 := cl{path1}, cl{path2}
 
 	var d wire.DeploymentView
-	if code, we, _ := c1.call(t, "POST", wire.PathDeployments, jsonBody(wire.DeployRequest{Target: "staging", Ref: "abc123", FlakeAttr: "web"}), &d); code != 200 {
+	if code, we, _ := c1.call(t, "POST", wire.PathDeployments, jsonBody(wire.DeployRequest{Cluster: "staging", Ref: "abc123"}), &d); code != 200 {
 		t.Fatalf("deploy: %d %+v", code, we)
 	}
-	if d.TargetName != "staging" || d.TargetKind != core.TargetTest || d.Outcome != wire.OutcomeRunning || !d.ByThisSession || d.Commit != "abc123" {
+	if d.ClusterName != "staging" || d.Outcome != wire.OutcomeRunning || !d.ByThisSession || d.Commit != "abc123" {
 		t.Fatalf("deployment %+v", d)
 	}
 	// It goes through core.Deployments as this session, for this project,
 	// and never without the backup.
 	req := f.deploys.Requests()[0]
-	if req.SessionID != "s1" || req.ProjectID != "p1" || req.SkipBackup || req.Ref != "abc123" || req.FlakeAttr != "web" {
+	if req.SessionID != "s1" || req.ProjectID != "p1" || req.SkipBackup || req.Ref != "abc123" {
 		t.Fatalf("core request %+v", req)
 	}
 	// A body cannot smuggle the fields the socket does not offer.
-	c2.call(t, "POST", wire.PathDeployments, strings.NewReader(`{"target":"prod","skip_backup":true,"project_id":"p1","session_id":"x"}`), nil)
+	c2.call(t, "POST", wire.PathDeployments, strings.NewReader(`{"cluster":"prod","skip_backup":true,"project_id":"p1","session_id":"x"}`), nil)
 	if req := f.deploys.Requests()[1]; req.SkipBackup || req.ProjectID != "p2" || req.SessionID != "s2" {
 		t.Fatalf("smuggled request %+v", req)
 	}
 
-	// One operation per target.
-	code, we, _ := c1.call(t, "POST", wire.PathDeployments, jsonBody(wire.DeployRequest{Target: "staging"}), nil)
+	// One operation per cluster.
+	code, we, _ := c1.call(t, "POST", wire.PathDeployments, jsonBody(wire.DeployRequest{Cluster: "staging"}), nil)
 	if code != http.StatusConflict || we.Code != wire.CodeConflict || !strings.Contains(we.Message, "busy") {
 		t.Fatalf("second deploy: %d %+v", code, we)
 	}
-	if code, we, _ := c1.call(t, "POST", wire.PathDeployments, jsonBody(wire.DeployRequest{Target: "nowhere"}), nil); code != 404 || !strings.Contains(we.Message, "galactus targets") {
-		t.Fatalf("unknown target: %d %+v", code, we)
+	if code, we, _ := c1.call(t, "POST", wire.PathDeployments, jsonBody(wire.DeployRequest{Cluster: "nowhere"}), nil); code != 404 || !strings.Contains(we.Message, "galactus clusters") {
+		t.Fatalf("unknown cluster: %d %+v", code, we)
 	}
 
 	// The log is followed live, to the end.
@@ -622,15 +622,15 @@ func TestDeployFlowAndScoping(t *testing.T) {
 		}
 	}
 	var list []wire.DeploymentView
-	c2.call(t, "GET", wire.PathDeployments+"?target=staging", nil, &list)
+	c2.call(t, "GET", wire.PathDeployments+"?cluster=staging", nil, &list)
 	if len(list) != 0 {
 		t.Fatalf("project p2 lists p1's deployments: %+v", list)
 	}
-	if code, _, _ := c2.call(t, "POST", "/v1/targets/staging/rollback", nil, nil); code != 404 {
+	if code, _, _ := c2.call(t, "POST", "/v1/clusters/staging/rollback", nil, nil); code != 404 {
 		t.Fatalf("project p2 rolling back p1's deployment: %d", code)
 	}
 	var latest wire.DeploymentView
-	c1.call(t, "GET", "/v1/deployments/latest?target=staging", nil, &latest)
+	c1.call(t, "GET", "/v1/deployments/latest?cluster=staging", nil, &latest)
 	if latest.ID != d.ID {
 		t.Fatalf("latest %+v", latest)
 	}
@@ -638,7 +638,7 @@ func TestDeployFlowAndScoping(t *testing.T) {
 	// Rollback ends rolled_back.
 	f.deploys.Script = nil
 	var rb wire.DeploymentView
-	if code, we, _ := c1.call(t, "POST", "/v1/targets/staging/rollback", nil, &rb); code != 200 {
+	if code, we, _ := c1.call(t, "POST", "/v1/clusters/staging/rollback", nil, &rb); code != 200 {
 		t.Fatalf("rollback: %d %+v", code, we)
 	}
 	waitFor(t, "rolled back", func() bool {
@@ -646,62 +646,58 @@ func TestDeployFlowAndScoping(t *testing.T) {
 		return rb.Outcome == wire.OutcomeRolledBack
 	})
 
-	// Failures are told apart by what became of the target: from
-	// core.Deployment.Outcome, and from the wording only for records that
-	// have none.
-	for _, tc := range []struct{ target, err, outcome string }{
-		{"unchanged", "nixos-rebuild build failed: error: attribute 'web' missing", wire.OutcomeFailed},
+	// Failures are told apart by what became of the services:
+	// from core.Deployment.Outcome, never from the wording.
+	for _, tc := range []struct{ cluster, err, outcome string }{
+		{"unchanged", "nix build failed: error: attribute 'web' missing", wire.OutcomeFailed},
 		{"reverted", "the health check failed", wire.OutcomeReverted},
 		{"unknown", "activation failed; REVERT FAILED (exit 1)", wire.OutcomeAttention},
 		// The field wins over words that would say otherwise.
-		{"unchanged", "the target runs the previous system; needs attention", wire.OutcomeFailed},
+		{"unchanged", "the services run as before; needs attention", wire.OutcomeFailed},
 		{"something-new", "a failure", wire.OutcomeAttention},
-		{"", "nixos-rebuild build failed: error: attribute 'web' missing", wire.OutcomeFailed},
-		{"", "the health check failed; the target runs the previous system /nix/store/x again", wire.OutcomeReverted},
-		{"", "activation failed; REVERT FAILED (exit 1): the target runs /nix/store/y, not the previous system /nix/store/x. It needs attention", wire.OutcomeAttention},
-		{"", "ssh: timeout; the target could not be reached to verify the revert (timeout). Its own timer was set to return it to /nix/store/x at 12:00; check the target", wire.OutcomeAttention},
+		{"", "nix build failed: error: attribute 'web' missing", wire.OutcomeFailed},
 	} {
 		inner := deployScript(nil, nil, errors.New(tc.err))
 		f.deploys.Script = func(d *agentapitest.Deploy) error {
-			if tc.target != "" {
-				d.Outcome(tc.target)
+			if tc.cluster != "" {
+				d.Outcome(tc.cluster)
 			}
 			return inner(d)
 		}
 		var fd wire.DeploymentView
-		c1.call(t, "POST", wire.PathDeployments, jsonBody(wire.DeployRequest{Target: "staging"}), &fd)
+		c1.call(t, "POST", wire.PathDeployments, jsonBody(wire.DeployRequest{Cluster: "staging"}), &fd)
 		waitFor(t, tc.outcome, func() bool {
 			c1.call(t, "GET", "/v1/deployments/"+fd.ID, nil, &fd)
 			return fd.Outcome != wire.OutcomeRunning
 		})
-		if fd.Outcome != tc.outcome || fd.Error != tc.err || fd.TargetOutcome != tc.target {
-			t.Errorf("outcome %q (target %q) for %q/%q, want %q", fd.Outcome, fd.TargetOutcome, tc.target, tc.err, tc.outcome)
+		if fd.Outcome != tc.outcome || fd.Error != tc.err || fd.ClusterOutcome != tc.cluster {
+			t.Errorf("outcome %q (cluster %q) for %q/%q, want %q", fd.Outcome, fd.ClusterOutcome, tc.cluster, tc.err, tc.outcome)
 		}
 	}
 	if !rb.Rollback {
 		t.Errorf("the rollback is not marked as one: %+v", rb)
 	}
 	c1.call(t, "GET", wire.PathDeployments+"?limit=3", nil, &list)
-	if len(list) != 3 || list[0].Outcome != wire.OutcomeAttention {
+	if len(list) != 3 || list[1].Outcome != wire.OutcomeAttention {
 		t.Fatalf("list %+v", list)
 	}
 
 	// A changed host key has its own code and says who can fix it.
-	f.deploys.DeployErr = fmt.Errorf("deploy: target staging: %w: got ssh-ed25519 CCCC", core.ErrHostKeyChanged)
-	code, we, _ = c1.call(t, "POST", wire.PathDeployments, jsonBody(wire.DeployRequest{Target: "staging"}), nil)
+	f.deploys.DeployErr = fmt.Errorf("deploy: machine staging-1: %w: got ssh-ed25519 CCCC", core.ErrHostKeyChanged)
+	code, we, _ = c1.call(t, "POST", wire.PathDeployments, jsonBody(wire.DeployRequest{Cluster: "staging"}), nil)
 	if code != http.StatusBadGateway || we.Code != wire.CodeHostKeyChanged || !strings.Contains(we.Message, "Only the user") || !strings.Contains(we.Message, "galactus ask") {
 		t.Fatalf("host key changed: %d %+v", code, we)
 	}
 
 	// An immediate rejection is passed on as it is.
-	f.deploys.DeployErr = fmt.Errorf("%w: galactus.json: targets.staging.state.directories[0]: must be an absolute path", core.ErrInvalid)
-	code, we, _ = c1.call(t, "POST", wire.PathDeployments, jsonBody(wire.DeployRequest{Target: "staging"}), nil)
-	if code != 400 || !strings.Contains(we.Message, "targets.staging.state.directories[0]") {
+	f.deploys.DeployErr = fmt.Errorf("%w: galactus.json: cluster.services.web.memory_mb: must be positive", core.ErrInvalid)
+	code, we, _ = c1.call(t, "POST", wire.PathDeployments, jsonBody(wire.DeployRequest{Cluster: "staging"}), nil)
+	if code != 400 || !strings.Contains(we.Message, "cluster.services.web.memory_mb") {
 		t.Fatalf("rejection: %d %+v", code, we)
 	}
 
 	// Everything was recorded under the acting session.
-	audit, _ := f.deploys.Audit(context.Background(), "t1", 0)
+	audit, _ := f.deploys.Audit(context.Background(), "c-staging", 0)
 	if len(audit) < 6 {
 		t.Fatalf("audit %+v", audit)
 	}
@@ -712,137 +708,86 @@ func TestDeployFlowAndScoping(t *testing.T) {
 	}
 }
 
-func TestTargets(t *testing.T) {
+func TestClusters(t *testing.T) {
 	f := newFixture(t, workstation())
-	f.deploys.AddTarget(core.DeployTarget{ID: "t3", Name: "fresh", Kind: core.TargetTest, Host: "10.0.0.9"})
-	f.deploys.Info = map[string]core.TargetInfo{"t2": {Reachable: false, Error: "ssh: connect to host example.com port 2222: timed out"}}
-	f.deploys.Backups = map[string]core.BackupStatus{"t1": {Configured: true, LastSuccess: time.Now().Add(-2 * time.Hour)}}
+	const down = "ssh: connect to host example.com port 2222: timed out"
+	f.deploys.AddCluster(core.ClusterView{
+		Cluster: core.Cluster{ID: "c-shared", Name: "shared"},
+		Machines: []core.ClusterMachine{
+			{ID: "m1", Name: "alpha", Host: "192.0.2.7", KeyID: "k1", HostKey: "ssh-ed25519 AAAA", System: "x86_64-linux", Reachable: true},
+			{ID: "m2", Name: "beta", Host: "192.0.2.8", Error: down},
+		},
+		Services: []core.ClusterService{
+			{ID: "cs1", ProjectID: "p1", Name: "web", MachineID: "m1", State: core.ServiceRunning, Commit: "abc", Spec: core.ClusterServiceSpec{Domains: []string{"web.example"}}},
+			{ID: "cs2", ProjectID: "p2", Name: "foreign", MachineID: "m1", State: core.ServiceRunning},
+		},
+	})
+	f.deploys.Backups = map[string]core.BackupStatus{"c-shared": {Configured: true, LastSuccess: time.Now().Add(-2 * time.Hour)}}
 	path, _ := f.open(t, "s1", "p1")
 	c := cl{path}
 	var d wire.DeploymentView
-	c.call(t, "POST", wire.PathDeployments, jsonBody(wire.DeployRequest{Target: "staging", Ref: "abc"}), &d)
+	c.call(t, "POST", wire.PathDeployments, jsonBody(wire.DeployRequest{Cluster: "shared", Ref: "abc"}), &d)
 	waitFor(t, "live", func() bool {
 		c.call(t, "GET", "/v1/deployments/"+d.ID, nil, &d)
 		return d.Outcome == wire.OutcomeLive
 	})
 
-	var ts []wire.TargetView
-	_, _, raw := c.call(t, "GET", wire.PathTargets, nil, &ts)
-	if len(ts) != 3 || ts[0].Name != "fresh" || ts[1].Name != "prod" || ts[2].Name != "staging" {
-		t.Fatalf("targets %+v", ts)
+	var cs []wire.ClusterView
+	_, _, raw := c.call(t, "GET", wire.PathClusters, nil, &cs)
+	if len(cs) != 3 || cs[0].Name != "staging" || cs[1].Name != "prod" || cs[2].Name != "shared" {
+		t.Fatalf("clusters %+v", cs)
 	}
-	fresh, pr, st := ts[0], ts[1], ts[2]
-	if fresh.Ready || fresh.Checked {
-		t.Fatalf("a target the user never checked was contacted: %+v", fresh)
-	}
-	for _, id := range f.deploys.Checked() {
-		if id == "t3" {
-			t.Fatal("CheckTarget was called for an unpinned target; that would pin its host key")
-		}
-	}
-	if !pr.Ready || !pr.Checked || pr.Reachable || !strings.Contains(pr.Error, "timed out") || pr.AllowExec || pr.Kind != core.TargetProduction || pr.Host != "example.com:2222" || pr.Current != nil {
+	if pr := cs[1]; len(pr.Machines) != 1 || len(pr.Services) != 0 || pr.Current != nil || pr.Backup != nil {
 		t.Fatalf("prod %+v", pr)
 	}
-	if !st.Reachable || st.System != "x86_64-linux" || st.NixOSVersion != "26.11" || !st.AllowExec || st.Current == nil || st.Current.ID != d.ID || st.Last != nil || st.Backup == nil || !st.Backup.Configured {
-		t.Fatalf("staging %+v", st)
+	sh := cs[2]
+	if len(sh.Machines) != 2 || !sh.Machines[0].Reachable || sh.Machines[1].Reachable || sh.Machines[1].Error != down {
+		t.Fatalf("machines %+v", sh.Machines)
 	}
-	for _, secret := range []string{"host_key", "key_id", "AAAA", `"user"`} {
+	if len(sh.Services) != 1 || sh.Services[0].Name != "web" || sh.Services[0].Machine != "alpha" || sh.Services[0].State != core.ServiceRunning {
+		t.Fatalf("services %+v", sh.Services)
+	}
+	if sh.Current == nil || sh.Current.ID != d.ID || sh.Last != nil || sh.Backup == nil || !sh.Backup.Configured {
+		t.Fatalf("shared %+v", sh)
+	}
+	// Neither how to log in nor what other projects run there.
+	for _, secret := range []string{"host_key", "key_id", "AAAA", "192.0.2.7", "foreign"} {
 		if strings.Contains(string(raw), secret) {
-			t.Errorf("the target listing carries %q", secret)
+			t.Errorf("the cluster listing carries %q", secret)
 		}
-	}
-
-	n := len(f.deploys.Checked())
-	c.call(t, "GET", wire.PathTargets+"?check=0", nil, &ts)
-	if len(f.deploys.Checked()) != n || ts[2].Checked || ts[2].Current == nil {
-		t.Fatalf("check=0 contacted targets or lost the deployment: %+v", ts[2])
-	}
-}
-
-func TestExec(t *testing.T) {
-	f := newFixture(t, workstation())
-	f.deploys.ExecFn = func(tg core.DeployTarget, argv []string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
-		in, _ := io.ReadAll(stdin)
-		fmt.Fprintf(stdout, "%s on %s: %s", strings.Join(argv, " "), tg.Name, strings.ToUpper(string(in)))
-		fmt.Fprint(stderr, "warn\n")
-		return 7, nil
-	}
-	path, _ := f.open(t, "s1", "p1")
-	c := cl{path}
-	s := c.stream(t, "/v1/targets/staging/exec", wire.ExecRequest{Argv: []string{"tr", "a-z", "A-Z"}})
-	wire.WriteFrame(s.conn, wire.FrameStdin, []byte("hello"))
-	wire.WriteFrame(s.conn, wire.FrameStdinEOF, nil)
-	r := s.collect(t)
-	if r.exit == nil || r.exit.ExitCode != 7 || r.stdout.String() != "tr a-z A-Z on staging: HELLO" || r.stderr.String() != "warn\n" {
-		t.Fatalf("exec: %+v out %q err %q", r.exit, r.stdout.String(), r.stderr.String())
-	}
-
-	r = c.stream(t, "/v1/targets/prod/exec", wire.ExecRequest{Argv: []string{"id"}}).collect(t)
-	if r.err == nil || r.err.Code != wire.CodeForbidden || !strings.Contains(r.err.Message, "does not allow remote commands for agents") || !strings.Contains(r.err.Message, "galactus deploy-logs") {
-		t.Fatalf("exec on production: %+v", r)
-	}
-	if code, _, _ := c.call(t, "POST", "/v1/targets/nowhere/exec", jsonBody(wire.ExecRequest{Argv: []string{"id"}}), nil); code != 404 {
-		t.Fatalf("exec on an unknown target: %d", code)
-	}
-	if code, _, _ := c.call(t, "POST", "/v1/targets/staging/exec", jsonBody(wire.ExecRequest{}), nil); code != 400 {
-		t.Fatalf("exec without a command: %d", code)
-	}
-	// Both the allowed and the refused command are on record with the session.
-	for _, id := range []string{"t1", "t2"} {
-		audit, _ := f.deploys.Audit(context.Background(), id, 0)
-		if len(audit) != 1 || audit[0].Action != "exec" || audit[0].SessionID != "s1" {
-			t.Fatalf("audit of %s: %+v", id, audit)
-		}
-	}
-
-	// A command that never ends is ended by the client going away.
-	started, ended := make(chan struct{}), make(chan struct{})
-	f.deploys.ExecFn = func(tg core.DeployTarget, argv []string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
-		close(started)
-		io.Copy(io.Discard, stdin)
-		close(ended)
-		return 0, nil
-	}
-	s = c.stream(t, "/v1/targets/staging/exec", wire.ExecRequest{Argv: []string{"tail", "-f"}})
-	<-started
-	s.conn.Close()
-	select {
-	case <-ended:
-	case <-time.After(5 * time.Second):
-		t.Fatal("exec not ended after the client left")
 	}
 }
 
 func TestBackupsAndNoRestore(t *testing.T) {
 	f := newFixture(t, workstation())
-	f.deploys.Backups = map[string]core.BackupStatus{"t1": {Configured: true}}
+	f.deploys.Backups = map[string]core.BackupStatus{"c-staging": {Configured: true}}
 	path, _ := f.open(t, "s1", "p1")
 	c := cl{path}
-	if code, _, _ := c.call(t, "POST", "/v1/targets/staging/backups", nil, nil); code != 404 {
+	if code, _, _ := c.call(t, "POST", "/v1/clusters/staging/backups", nil, nil); code != 404 {
 		t.Fatalf("backup without a deployment: %d", code)
 	}
 	var d wire.DeploymentView
-	c.call(t, "POST", wire.PathDeployments, jsonBody(wire.DeployRequest{Target: "staging", Ref: "abc"}), &d)
+	c.call(t, "POST", wire.PathDeployments, jsonBody(wire.DeployRequest{Cluster: "staging", Ref: "abc"}), &d)
 	var snap core.BackupSnapshot
-	if code, we, _ := c.call(t, "POST", "/v1/targets/staging/backups", nil, &snap); code != 200 || snap.ID == "" || snap.Commit != "abc" {
+	if code, we, _ := c.call(t, "POST", "/v1/clusters/staging/backups", nil, &snap); code != 200 || snap.ID == "" || snap.Commit != "abc" {
 		t.Fatalf("backup: %d %+v %+v", code, we, snap)
 	}
 	var b wire.Backups
-	c.call(t, "GET", "/v1/targets/staging/backups", nil, &b)
-	if !b.Status.Configured || b.Status.Snapshots != 1 || len(b.Snapshots) != 1 || b.Snapshots[0].ID != snap.ID {
+	c.call(t, "GET", "/v1/clusters/staging/backups", nil, &b)
+	if !b.Status.Configured || len(b.Snapshots) != 1 || b.Snapshots[0].ID != snap.ID {
 		t.Fatalf("backups %+v", b)
 	}
 
 	// What stays with the user has no endpoint at all.
 	for _, tc := range [][2]string{
-		{"POST", "/v1/targets/staging/restore"},
-		{"POST", "/v1/targets/staging/backups/" + snap.ID + "/restore"},
-		{"POST", "/v1/targets"},
-		{"PUT", "/v1/targets/staging"},
-		{"DELETE", "/v1/targets/staging"},
+		{"POST", "/v1/clusters/staging/restore"},
+		{"POST", "/v1/clusters/staging/backups/" + snap.ID + "/restore"},
+		{"POST", "/v1/clusters"},
+		{"PUT", "/v1/clusters/staging"},
+		{"DELETE", "/v1/clusters/staging"},
 		{"GET", "/v1/keys"},
 		{"POST", "/v1/keys"},
-		{"POST", "/v1/targets/staging/check"},
+		{"POST", "/v1/clusters/staging/exec"},
 	} {
 		if code, _, _ := c.call(t, tc[0], tc[1], strings.NewReader("{}"), nil); code != 404 && code != 405 {
 			t.Errorf("%s %s: %d, want no such endpoint", tc[0], tc[1], code)
@@ -864,11 +809,11 @@ func TestDeploymentsSwitchedOff(t *testing.T) {
 	defer closeFn()
 	c := cl{path}
 	for _, tc := range [][2]string{
-		{"GET", wire.PathTargets}, {"POST", wire.PathDeployments}, {"GET", wire.PathDeployments},
-		{"POST", "/v1/targets/x/rollback"}, {"POST", "/v1/targets/x/exec"}, {"GET", "/v1/targets/x/backups"},
+		{"GET", wire.PathClusters}, {"POST", wire.PathDeployments}, {"GET", wire.PathDeployments},
+		{"POST", "/v1/clusters/x/rollback"}, {"GET", "/v1/clusters/x/backups"},
 		{"POST", wire.PathPreviews}, {"GET", wire.PathArtifacts}, {"POST", wire.PathArtifacts + "?name=a"}, {"POST", wire.PathSync},
 	} {
-		body := `{"target":"x","port":80,"argv":["id"]}`
+		body := `{"cluster":"x","port":80}`
 		code, we, _ := c.call(t, tc[0], tc[1], strings.NewReader(body), nil)
 		if code != http.StatusNotImplemented || we.Code != wire.CodeUnavailable || we.Message == "" {
 			t.Errorf("%s %s: %d %+v, want unavailable", tc[0], tc[1], code, we)
@@ -1089,7 +1034,7 @@ func TestSync(t *testing.T) {
 
 func TestDoctor(t *testing.T) {
 	f := newFixture(t, workstation(), laptop())
-	f.deploys.AddTarget(core.DeployTarget{ID: "t3", Name: "fresh", Kind: core.TargetTest})
+	f.deploys.AddCluster(core.ClusterView{Cluster: core.Cluster{ID: "c-fresh", Name: "fresh"}})
 	path, _ := f.open(t, "s1", "p1")
 	c := cl{path}
 	status := func() map[string]wire.Check {
@@ -1112,11 +1057,8 @@ func TestDoctor(t *testing.T) {
 	if !strings.Contains(m["run"].Detail, "usable: workstation") || !strings.Contains(m["run"].Detail, "laptop (offline") {
 		t.Errorf("run: %s", m["run"].Detail)
 	}
-	if !strings.Contains(m["deploy"].Detail, "staging (test), prod (production)") || !strings.Contains(m["deploy"].Detail, "not ready (never checked by the user): fresh (test)") {
+	if !strings.Contains(m["deploy"].Detail, "staging, prod") || !strings.Contains(m["deploy"].Detail, "without machines: fresh") {
 		t.Errorf("deploy: %s", m["deploy"].Detail)
-	}
-	if len(f.deploys.Checked()) != 0 {
-		t.Error("doctor contacted targets")
 	}
 
 	// What it learned from use: previews work, or have no domain.

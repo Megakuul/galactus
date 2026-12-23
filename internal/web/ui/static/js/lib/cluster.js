@@ -1,7 +1,4 @@
-// The production cluster, as far as it can be worked out without a page.
-
-/** The ID and name of the deployment target that stands for the cluster. */
-export const CLUSTER = 'cluster';
+// The clusters, as far as it can be worked out without a page.
 
 /** What services reserve on a machine, and what of it there is, in MB. */
 export function reserved(machine, services) {
@@ -16,11 +13,11 @@ export function byProject(services, name) {
 }
 
 /**
- * The commit a rollback of the project would return to, or ''. `deps` is
+ * The commit a rollback of the project would return to in a cluster, or ''. `deps` is
  * newest first. After a rollback there is no second one, as on the server.
  */
-export function rollbackCommit(deps, projectID) {
-  const ran = deps.filter((d) => d.project_id === projectID && d.target_id === CLUSTER && (d.state === 'live' || d.state === 'rolled_back'));
+export function rollbackCommit(deps, projectID, clusterID) {
+  const ran = deps.filter((d) => d.project_id === projectID && d.cluster_id === clusterID && (d.state === 'live' || d.state === 'rolled_back'));
   if (!ran.length || ran[0].state !== 'live') return '';
   return ran.find((d) => d.commit !== ran[0].commit)?.commit || '';
 }
@@ -37,5 +34,5 @@ export function serviceState(v) {
   return { running: ['running', 'ok'], failing: ['failing', 'danger'], down: ['down', 'danger'] }[v.state] || ['unknown', 'muted'];
 }
 
-/** Why `name` cannot be a machine of the cluster, or ''. */
+/** Why `name` cannot be a cluster or a machine of one, or ''. */
 export const nameProblem = (name) => (/^[a-z0-9][a-z0-9-]*$/.test(name) ? '' : 'The name may have lowercase letters, digits and dashes.');

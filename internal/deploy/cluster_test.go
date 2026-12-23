@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -20,16 +21,15 @@ import (
 // fakeCluster models machines by host name: the units each runs, and data.
 // *fakeRemote answers for it.
 type fakeCluster struct {
-	mu       sync.Mutex
-	down     map[string]bool
-	specs    map[string]syncSpec
-	stopped  map[string]bool   // host/service
-	data     map[string]string // host/service -> content
-	builds   []string          // host/package@commit
-	sick     map[string]bool   // package paths whose health check fails
-	restored []string
-	memory   int
-	hostKey  string
+	mu      sync.Mutex
+	down    map[string]bool
+	specs   map[string]syncSpec
+	stopped map[string]bool   // host/service
+	data    map[string]string // host/service -> content
+	builds  []string          // host/package@commit
+	sick    map[string]bool   // package paths whose health check fails
+	memory  int
+	hostKey string
 	// block, if set, holds builds until it is closed.
 	block chan struct{}
 	// slow is a package whose health check lasts until ctx ends.
@@ -37,7 +37,7 @@ type fakeCluster struct {
 	checking bool
 }
 
-func (c *fakeCluster) reach(t core.DeployTarget) error {
+func (c *fakeCluster) reach(t clusterMachine) error {
 	if c.down[t.Host] {
 		return fmt.Errorf("%w: no route to host", errConn)
 	}
@@ -48,7 +48,7 @@ func fakePackage(pkg, commit string) string {
 	return fakeSystem(commit[:6]) + "-" + pkg
 }
 
-func (f *fakeRemote) clusterJoin(_ context.Context, t core.DeployTarget) (joinInfo, error) {
+func (f *fakeRemote) clusterJoin(_ context.Context, t clusterMachine) (joinInfo, error) {
 	c := &f.cluster
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -59,7 +59,7 @@ func (f *fakeRemote) clusterJoin(_ context.Context, t core.DeployTarget) (joinIn
 	return joinInfo{NetKey: key, System: "x86_64-linux", MemoryMB: c.memory}, nil
 }
 
-func (f *fakeRemote) clusterSync(_ context.Context, t core.DeployTarget, spec syncSpec, _ io.Writer) (map[string]unitStatus, error) {
+func (f *fakeRemote) clusterSync(_ context.Context, t clusterMachine, spec syncSpec, _ io.Writer) (map[string]unitStatus, error) {
 	c := &f.cluster
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -78,7 +78,7 @@ func (f *fakeRemote) clusterSync(_ context.Context, t core.DeployTarget, spec sy
 	return st, nil
 }
 
-func (f *fakeRemote) clusterBuild(ctx context.Context, t core.DeployTarget, _, commit, _, pkg string, log io.Writer) (string, error) {
+func (f *fakeRemote) clusterBuild(ctx context.Context, t clusterMachine, _, commit, _, pkg string, log io.Writer) (string, error) {
 	c := &f.cluster
 	c.mu.Lock()
 	block := c.block
@@ -98,9 +98,9 @@ func (f *fakeRemote) clusterBuild(ctx context.Context, t core.DeployTarget, _, c
 	return fakePackage(pkg, commit), nil
 }
 
-func (f *fakeRemote) clusterTidy(context.Context, core.DeployTarget, string, string) {}
+func (f *fakeRemote) clusterTidy(context.Context, clusterMachine, string, string) {}
 
-func (f *fakeRemote) clusterHealth(ctx context.Context, t core.DeployTarget, p healthProbe, log io.Writer) error {
+func (f *fakeRemote) clusterHealth(ctx context.Context, t clusterMachine, p healthProbe, log io.Writer) error {
 	c := &f.cluster
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -127,7 +127,7 @@ func (f *fakeRemote) clusterHealth(ctx context.Context, t core.DeployTarget, p h
 	return nil
 }
 
-func (f *fakeRemote) clusterStop(_ context.Context, t core.DeployTarget, id string, _ io.Writer) error {
+func (f *fakeRemote) clusterStop(_ context.Context, t clusterMachine, id string, _ io.Writer) error {
 	c := &f.cluster
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -135,7 +135,7 @@ func (f *fakeRemote) clusterStop(_ context.Context, t core.DeployTarget, id stri
 	return c.reach(t)
 }
 
-func (f *fakeRemote) clusterCopyState(_ context.Context, from, to core.DeployTarget, id string, _ io.Writer) error {
+func (f *fakeRemote) clusterCopyState(_ context.Context, from, to clusterMachine, id string, _ io.Writer) error {
 	c := &f.cluster
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -146,33 +146,34 @@ func (f *fakeRemote) clusterCopyState(_ context.Context, from, to core.DeployTar
 	return nil
 }
 
-func (f *fakeRemote) clusterLogs(_ context.Context, _ core.DeployTarget, id string, _ int, w io.Writer) error {
+func (f *fakeRemote) clusterLogs(_ context.Context, _ clusterMachine, id string, _ int, w io.Writer) error {
 	_, err := io.WriteString(w, "log of "+id+"\n")
 	return err
 }
 
 // ------------------------------------------------------------------- world
 
-const clusterDecl = `{"version": 1, "cluster": {"services": {
-  "web": {"memory_mb": 300, "domains": ["app.example.org"], "health_path": "/healthz", "env": {"GREETING": "50% \"off\""}},
-  "db": {"memory_mb": 500, "persistent": true, "command": ["bin/dbd", "--cost", "$5"]}
-}}}`
-
+// clusterWorld is a world with a cluster called "main".
 type clusterWorld struct {
 	*world
 	key core.SSHKey
+	id  string
 }
 
 func newClusterWorld(t *testing.T, tick time.Duration, hosts ...string) *clusterWorld {
 	t.Helper()
-	w := newWorld(t)
+	return newClusterWorldFormat(t, "sha1", tick, hosts...)
+}
+
+func newClusterWorldFormat(t *testing.T, format string, tick time.Duration, hosts ...string) *clusterWorld {
+	t.Helper()
+	w := newWorldFormat(t, format)
 	w.svc.Close()
 	pw := filepath.Join(t.TempDir(), "pw")
 	os.WriteFile(pw, []byte("prod-password"), 0o600)
 	w.cfg.BackupProduction.Repository, w.cfg.BackupProduction.PasswordFile = "/repo", pw
 	w.tm.clusterTick, w.tm.clusterGone = tick, 100*time.Millisecond
 	w.projects.projects["proj2"] = core.Project{ID: "proj2", Slug: "demo", DefaultBranch: "main"}
-	w.commit(map[string]string{DeclarationFile: clusterDecl}, "cluster")
 	w.rem.cluster.hostKey = testHostKey(t)
 	w.start()
 	c := &clusterWorld{world: w}
@@ -180,17 +181,42 @@ func newClusterWorld(t *testing.T, tick time.Duration, hosts ...string) *cluster
 	if c.key, err = w.svc.GenerateKey(context.Background(), "cluster"); err != nil {
 		t.Fatal(err)
 	}
+	c.id = c.create("main")
 	for _, h := range hosts {
-		if _, err := w.svc.JoinCluster(context.Background(), core.ClusterJoin{Name: h, MachineLogin: core.MachineLogin{Host: h, KeyID: c.key.ID}}); err != nil {
-			t.Fatal(err)
-		}
+		c.join("main", h)
 	}
 	return c
 }
 
+func (w *clusterWorld) create(name string) string {
+	w.t.Helper()
+	c, err := w.svc.CreateCluster(context.Background(), name)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return c.ID
+}
+
+// join adds a machine to a cluster; its name is its host.
+func (w *clusterWorld) join(cluster, host string) {
+	w.t.Helper()
+	v, err := w.svc.Cluster(context.Background(), cluster)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	if _, err := w.svc.JoinCluster(context.Background(), core.ClusterJoin{ClusterID: v.ID, Name: host, MachineLogin: core.MachineLogin{Host: host, KeyID: w.key.ID}}); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
 func (w *clusterWorld) view() core.ClusterView {
 	w.t.Helper()
-	v, err := w.svc.ClusterState(context.Background())
+	return w.viewOf("main")
+}
+
+func (w *clusterWorld) viewOf(cluster string) core.ClusterView {
+	w.t.Helper()
+	v, err := w.svc.Cluster(context.Background(), cluster)
 	if err != nil {
 		w.t.Fatal(err)
 	}
@@ -200,7 +226,12 @@ func (w *clusterWorld) view() core.ClusterView {
 // at returns a service and the name of its machine.
 func (w *clusterWorld) at(name string) (core.ClusterService, string) {
 	w.t.Helper()
-	v := w.view()
+	return w.atIn("main", name)
+}
+
+func (w *clusterWorld) atIn(cluster, name string) (core.ClusterService, string) {
+	w.t.Helper()
+	v := w.viewOf(cluster)
 	for _, s := range v.Services {
 		if s.Name == name {
 			for _, m := range v.Machines {
@@ -231,11 +262,23 @@ func (w *clusterWorld) set(f func(c *fakeCluster)) {
 
 func (w *clusterWorld) up(project string) core.Deployment {
 	w.t.Helper()
-	d, err := w.svc.Deploy(context.Background(), core.DeployRequest{ProjectID: project, Target: core.ClusterTarget})
+	return w.deploy(core.DeployRequest{ProjectID: project})
+}
+
+// deploy deploys the project "proj1" to "main" unless req says otherwise.
+func (w *clusterWorld) deploy(req core.DeployRequest) core.Deployment {
+	w.t.Helper()
+	return w.wait(w.begin(req).ID)
+}
+
+func (w *clusterWorld) begin(req core.DeployRequest) core.Deployment {
+	w.t.Helper()
+	req.ProjectID, req.Cluster = cmp.Or(req.ProjectID, "proj1"), cmp.Or(req.Cluster, "main")
+	d, err := w.svc.Deploy(context.Background(), req)
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	return w.wait(d.ID)
+	return d
 }
 
 func eventually(t *testing.T, what string, f func() bool) {
@@ -260,7 +303,7 @@ func other(name string) string {
 func TestClusterDeploy(t *testing.T) {
 	w := newClusterWorld(t, 0, "a", "b")
 	d := w.up("proj1")
-	if d.State != core.DeployLive || d.TargetID != core.ClusterTarget {
+	if d.State != core.DeployLive || d.ClusterID != w.id {
 		t.Fatalf("%+v\n%s", d, w.log(d.ID))
 	}
 	web, webOn := w.at("web")
@@ -299,7 +342,7 @@ func TestClusterDeploy(t *testing.T) {
 			}
 		}
 	})
-	if n := len(w.rem.installed); n != 1 || w.rem.installed[0].ProjectID != db.ID || w.rem.installed[0].State.Directories[0] != clusterStateDir(db.ID) {
+	if n := len(w.rem.installed); n != 1 || w.rem.installed[0].ServiceID != db.ID || w.rem.installed[0].ClusterID != w.id || w.rem.installed[0].Dir != clusterStateDir(db.ID) {
 		t.Errorf("scheduled backups: %+v", w.rem.installed)
 	}
 
@@ -312,12 +355,12 @@ func TestClusterDeploy(t *testing.T) {
 	if on != webOn || web2.Port != web.Port || web2.ID != web.ID || web2.StorePath == web.StorePath {
 		t.Errorf("%+v on %s", web2, on)
 	}
-	if len(w.rem.backups) != 1 || w.rem.backups[0].ProjectID != db.ID || w.rem.backups[0].Reason != "pre-deploy" {
+	if len(w.rem.backups) != 1 || w.rem.backups[0].ServiceID != db.ID || w.rem.backups[0].Reason != "pre-deploy" {
 		t.Errorf("backups: %+v", w.rem.backups)
 	}
 
 	// Back to the first, and not further.
-	r, err := w.svc.Rollback(context.Background(), "proj1", core.ClusterTarget, "")
+	r, err := w.svc.Rollback(context.Background(), "proj1", "main", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -327,7 +370,7 @@ func TestClusterDeploy(t *testing.T) {
 	if v, _ := w.at("web"); v.StorePath != web.StorePath {
 		t.Errorf("rolled back to %s", v.StorePath)
 	}
-	if _, err := w.svc.Rollback(context.Background(), "proj1", core.ClusterTarget, ""); !errors.Is(err, core.ErrConflict) {
+	if _, err := w.svc.Rollback(context.Background(), "proj1", "main", ""); !errors.Is(err, core.ErrConflict) {
 		t.Errorf("a second rollback: %v", err)
 	}
 
@@ -379,8 +422,11 @@ func TestClusterDeployBroken(t *testing.T) {
 func TestClusterRefuses(t *testing.T) {
 	ctx := context.Background()
 	w := newClusterWorld(t, 0)
-	if _, err := w.svc.Deploy(ctx, core.DeployRequest{ProjectID: "proj1", Target: core.ClusterTarget}); !errors.Is(err, core.ErrNotFound) {
-		t.Errorf("no cluster yet: %v", err)
+	if _, err := w.svc.Deploy(ctx, core.DeployRequest{ProjectID: "proj1", Cluster: "main"}); !errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), "main has no machines") {
+		t.Errorf("no machine yet: %v", err)
+	}
+	if _, err := w.svc.Deploy(ctx, core.DeployRequest{ProjectID: "proj1", Cluster: "elsewhere"}); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("no such cluster: %v", err)
 	}
 	w = newClusterWorld(t, 0, "a")
 	w.up("proj1")
@@ -389,17 +435,17 @@ func TestClusterRefuses(t *testing.T) {
 	}{
 		"domain taken": {`{"version":1,"cluster":{"services":{"site":{"domains":["app.example.org"]}}}}`, "another project's service web"},
 		"too big":      {`{"version":1,"cluster":{"services":{"site":{"memory_mb":90000}}}}`, "no machine of the cluster can take site"},
-		"nothing":      {`{"version":1,"targets":{}}`, "declares nothing for the cluster"},
+		"nothing":      {`{"version":1,"targets":{}}`, "not supported any more"},
 	} {
 		w.commit(map[string]string{DeclarationFile: c.decl}, name)
-		if _, err := w.svc.Deploy(ctx, core.DeployRequest{ProjectID: "proj2", Target: core.ClusterTarget}); !errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), c.want) {
+		if _, err := w.svc.Deploy(ctx, core.DeployRequest{ProjectID: "proj2", Cluster: "main"}); !errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if _, err := w.svc.Deploy(ctx, core.DeployRequest{ProjectID: "proj1", SessionID: "s", SkipBackup: true, Target: core.ClusterTarget}); !errors.Is(err, core.ErrForbidden) {
+	if _, err := w.svc.Deploy(ctx, core.DeployRequest{ProjectID: "proj1", SessionID: "s", SkipBackup: true, Cluster: "main"}); !errors.Is(err, core.ErrForbidden) {
 		t.Errorf("a session skips the backup: %v", err)
 	}
-	if _, err := w.svc.JoinCluster(ctx, core.ClusterJoin{Name: "a", MachineLogin: core.MachineLogin{Host: "z", KeyID: w.key.ID}}); !errors.Is(err, core.ErrConflict) {
+	if _, err := w.svc.JoinCluster(ctx, core.ClusterJoin{ClusterID: w.id, Name: "a", MachineLogin: core.MachineLogin{Host: "z", KeyID: w.key.ID}}); !errors.Is(err, core.ErrConflict) {
 		t.Errorf("a name twice: %v", err)
 	}
 	if err := w.svc.RemoveMachine(ctx, w.machine("a").ID); !errors.Is(err, core.ErrConflict) {
@@ -407,12 +453,6 @@ func TestClusterRefuses(t *testing.T) {
 	}
 	if err := w.svc.DeleteKey(ctx, w.key.ID); !errors.Is(err, core.ErrConflict) {
 		t.Errorf("its key is deleted: %v", err)
-	}
-	if _, err := w.svc.PutTarget(ctx, core.DeployTarget{Name: "cluster", Kind: core.TargetTest, Host: "h", KeyID: w.key.ID}); !errors.Is(err, core.ErrInvalid) {
-		t.Errorf("a target with the cluster's name: %v", err)
-	}
-	if _, err := w.svc.Exec(ctx, core.ClusterTarget, "", []string{"true"}, nil, io.Discard, io.Discard); !errors.Is(err, core.ErrInvalid) {
-		t.Errorf("exec: %v", err)
 	}
 }
 
@@ -487,11 +527,11 @@ func TestClusterFailover(t *testing.T) {
 	ctx := context.Background()
 	w := newClusterWorld(t, 10*time.Millisecond, "a")
 	w.up("proj1")
-	if _, err := w.svc.JoinCluster(ctx, core.ClusterJoin{Name: "b", MachineLogin: core.MachineLogin{Host: "b", KeyID: w.key.ID}}); err != nil {
+	if _, err := w.svc.JoinCluster(ctx, core.ClusterJoin{ClusterID: w.id, Name: "b", MachineLogin: core.MachineLogin{Host: "b", KeyID: w.key.ID}}); err != nil {
 		t.Fatal(err)
 	}
 	db, _ := w.at("db")
-	if _, err := w.svc.Backup(ctx, "proj1", core.ClusterTarget, ""); err != nil {
+	if _, err := w.svc.Backup(ctx, "proj1", "main", ""); err != nil {
 		t.Fatal(err)
 	}
 	w.set(func(c *fakeCluster) { c.down["a"], c.down["b"] = true, true })
@@ -512,7 +552,7 @@ func TestClusterFailover(t *testing.T) {
 		t.Fatal(err)
 	}
 	eventually(t, "db moves", func() bool { v, on := w.at("db"); return on == "b" && !v.Moving })
-	if len(w.rem.restored) != 1 {
+	if len(w.rem.restored) != 1 || !strings.HasPrefix(w.rem.restored[0], "b/") {
 		t.Errorf("restored: %v", w.rem.restored)
 	}
 	// It comes back and is told that nothing of it is needed any more.
@@ -554,11 +594,11 @@ func TestClusterRestart(t *testing.T) {
 	commit := w.commit(map[string]string{"x": "2"}, "second")
 	block := make(chan struct{})
 	w.set(func(c *fakeCluster) { c.block = block })
-	d, err := w.svc.Deploy(context.Background(), core.DeployRequest{ProjectID: "proj1", Target: core.ClusterTarget})
+	d, err := w.svc.Deploy(context.Background(), core.DeployRequest{ProjectID: "proj1", Cluster: "main"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.svc.Deploy(context.Background(), core.DeployRequest{ProjectID: "proj1", Target: core.ClusterTarget}); !errors.Is(err, core.ErrConflict) {
+	if _, err := w.svc.Deploy(context.Background(), core.DeployRequest{ProjectID: "proj1", Cluster: "main"}); !errors.Is(err, core.ErrConflict) {
 		t.Errorf("two at once: %v", err)
 	}
 	eventually(t, "the build starts", func() bool {
@@ -581,15 +621,16 @@ func TestClusterRestart(t *testing.T) {
 }
 
 func TestClusterDeclaration(t *testing.T) {
-	d, err := ParseDeclaration([]byte(clusterDecl))
+	d, err := ParseDeclaration([]byte(testDecl))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if w := d.Cluster["web"]; w.Package != "web" || w.Command[0] != "bin/web" || w.HealthSeconds != defaultHealthSeconds {
+	if w := d.Services["web"]; w.Package != "web" || w.Command[0] != "bin/web" || w.HealthSeconds != defaultHealthSeconds {
 		t.Errorf("defaults: %+v", w)
 	}
 	for bad, want := range map[string]string{
 		`{}`:                    "cluster.services: is required",
+		`{"services":{}}`:       "cluster.services: is required",
 		`{"services":{"A":{}}}`: "lowercase",
 		`{"services":{"a":{"command":["../x"]}}}`:                            "not a path inside the package",
 		`{"services":{"a":{"command":["/bin/sh"]}}}`:                         "not a path inside the package",
@@ -613,7 +654,7 @@ func TestClusterInstall(t *testing.T) {
 	os.WriteFile(prog+".go", nil, 0o600)
 	w.svc.installer = prog
 	ctx := context.Background()
-	req := core.MachineInstallRequest{MachineLogin: core.MachineLogin{Host: "192.0.2.9", KeyID: w.key.ID, Role: core.MachineCluster}, Name: "one", Disk: "/dev/sda", HostKey: testFingerprint}
+	req := core.MachineInstallRequest{ClusterID: w.id, MachineLogin: core.MachineLogin{Host: "192.0.2.9", KeyID: w.key.ID, Role: core.MachineCluster}, Name: "one", Disk: "/dev/sda", HostKey: testFingerprint}
 	m, err := w.svc.InstallMachine(ctx, req)
 	if err != nil {
 		t.Fatal(err)

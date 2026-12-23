@@ -215,18 +215,10 @@ func commitFiles(t testing.TB, dir string, files map[string]string, msg string) 
 
 // ----------------------------------------------------------------- world
 
-const testDecl = `{
-  "version": 1,
-  "targets": {
-    "staging": {"confirm_timeout_seconds": 40, "health_check": {"command": "health", "timeout_seconds": 1, "retries": 2, "interval_seconds": 1}},
-    "prod": {
-      "flake_attr": "prodbox",
-      "state": {"directories": ["/var/lib/app"], "services": ["app"]},
-      "confirm_timeout_seconds": 40,
-      "health_check": {"command": "health", "timeout_seconds": 1, "retries": 2, "interval_seconds": 1}
-    }
-  }
-}`
+const testDecl = `{"version": 1, "cluster": {"services": {
+  "web": {"memory_mb": 300, "domains": ["app.example.org"], "health_path": "/healthz", "env": {"GREETING": "50% \"off\""}},
+  "db": {"memory_mb": 500, "persistent": true, "command": ["bin/dbd", "--cost", "$5"]}
+}}}`
 
 // world is a service wired to fakes, with one project in a real git
 // repository.
@@ -244,10 +236,7 @@ type world struct {
 
 func testTimings() timings {
 	return timings{
-		unit:         10 * time.Millisecond,
 		poll:         10 * time.Millisecond,
-		commitMargin: 50 * time.Millisecond,
-		revertGrace:  time.Second,
 		probe:        5 * time.Second,
 		backup:       5 * time.Second,
 		upload:       5 * time.Second,
@@ -318,27 +307,6 @@ func (w *world) start() {
 	w.t.Cleanup(func() { svc.Close() })
 }
 
-// target registers a target whose host key is already pinned.
-func (w *world) target(name string, kind core.TargetKind) core.DeployTarget {
-	w.t.Helper()
-	ctx := context.Background()
-	keys, _ := w.svc.ListKeys(ctx)
-	var key core.SSHKey
-	if len(keys) > 0 {
-		key = keys[0]
-	} else {
-		var err error
-		if key, err = w.svc.GenerateKey(ctx, "deploy"); err != nil {
-			w.t.Fatal(err)
-		}
-	}
-	tg, err := w.svc.PutTarget(ctx, core.DeployTarget{Name: name, Kind: kind, Host: "192.0.2.1", User: "root", KeyID: key.ID, HostKey: testHostKey(w.t)})
-	if err != nil {
-		w.t.Fatal(err)
-	}
-	return tg
-}
-
 func testHostKey(t testing.TB) string {
 	pub, _, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -379,18 +347,6 @@ func (w *world) log(id string) string {
 	return b.String()
 }
 
-func (w *world) deploy(req core.DeployRequest) core.Deployment {
-	w.t.Helper()
-	if req.ProjectID == "" {
-		req.ProjectID = "proj1"
-	}
-	d, err := w.svc.Deploy(context.Background(), req)
-	if err != nil {
-		w.t.Fatalf("Deploy: %v", err)
-	}
-	return w.wait(d.ID)
-}
-
 // ----------------------------------------------------------- fake remote
 
 func fakeSystem(tag string) string {
@@ -398,79 +354,29 @@ func fakeSystem(tag string) string {
 	return "/nix/store/" + h[len(h)-32:] + "-nixos-system-" + tag
 }
 
-type fakeArm struct {
-	prev      string
-	timer     *time.Timer
-	known     bool
-	done      bool
-	exit      int
-	reverted  bool
-	revDone   bool
-	committed bool
-}
-
-// fakeRemote models a target: a running system, a boot default, and the
-// revert timer with its markers. Failures are injected through its fields.
+// fakeRemote stands in for the machines. What they run is in cluster
+// (cluster_test.go); failures are injected through its fields.
 type fakeRemote struct {
-	mu          sync.Mutex
-	current     string
-	profile     string
-	nixos       bool
-	canActivate bool
-	calls       []string
-	arms        map[string]*fakeArm
-	uploads     map[string][]byte
-	backups     []backupSpec
-	installed   []backupSpec
-	snaps       []snapshotInfo
-	restored    []string
-	removed     []string
+	mu        sync.Mutex
+	calls     []string
+	uploads   map[string][]byte
+	backups   []backupSpec
+	installed []backupSpec
+	snaps     []snapshotInfo
+	restored  []string // host/snapshot
+	removed   []string // service IDs
 
-	probeErr    error
-	backupErr   error
-	buildErr    error
-	armErr      error
-	activateErr error // returned instead of activating
-	// activateExit is the exit status of switch-to-configuration.
-	activateExit int
-	// lockout: the activation works but the target becomes unreachable
-	// until its timer reverts it (a deploy that breaks the network).
-	lockout bool
-	// unreachable makes every call fail with errConn.
-	unreachable bool
-	// staysDown keeps the target unreachable even after the revert.
-	staysDown  bool
-	hookErr    map[string]error
-	commitErr  error
-	revertFail bool // the revert does not restore the previous system
-	// blockBuild, if set, makes build wait until it is closed or ctx ends.
-	blockBuild chan struct{}
-	// blockActivate makes activate wait for ctx to end, like an
-	// activation that is still running when galactusd stops.
-	blockActivate bool
-	hookStarted   chan string
-	// blockHook makes the hook with this command wait for ctx to end.
-	blockHook string
+	backupErr error
 	stopErr   error
 
-	cluster fakeCluster // cluster_test.go
+	cluster fakeCluster
 }
 
 func newFakeRemote() *fakeRemote {
-	base := fakeSystem("base")
 	return &fakeRemote{
-		current: base, profile: base, nixos: true, canActivate: true,
 		cluster: fakeCluster{down: map[string]bool{}, specs: map[string]syncSpec{}, stopped: map[string]bool{}, data: map[string]string{}, sick: map[string]bool{}, memory: 4096},
-		arms:    map[string]*fakeArm{}, uploads: map[string][]byte{}, hookErr: map[string]error{},
+		uploads: map[string][]byte{},
 	}
-}
-
-func (f *fakeRemote) call(name string) error {
-	f.calls = append(f.calls, name)
-	if f.unreachable {
-		return fmt.Errorf("%s: %w: connection refused", name, errConn)
-	}
-	return nil
 }
 
 func (f *fakeRemote) called(name string) int {
@@ -485,246 +391,41 @@ func (f *fakeRemote) called(name string) int {
 	return n
 }
 
-func (f *fakeRemote) state() (current, profile string) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.current, f.profile
-}
-
 func (f *fakeRemote) set(fn func(*fakeRemote)) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	fn(f)
 }
 
-func (f *fakeRemote) pin(_ context.Context, t core.DeployTarget) (string, error) {
-	if f.cluster.hostKey != "" {
-		return f.cluster.hostKey, f.cluster.reach(t)
-	}
-	return "", errors.New("not used")
+func (f *fakeRemote) pin(_ context.Context, t clusterMachine) (string, error) {
+	f.cluster.mu.Lock()
+	defer f.cluster.mu.Unlock()
+	return f.cluster.hostKey, f.cluster.reach(t)
 }
 
-func (f *fakeRemote) disconnect(core.DeployTarget) {}
+func (f *fakeRemote) disconnect(clusterMachine) {}
 
-func (f *fakeRemote) probe(context.Context, core.DeployTarget) (probeInfo, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if err := f.call("probe"); err != nil {
-		return probeInfo{}, err
-	}
-	if f.probeErr != nil {
-		return probeInfo{}, f.probeErr
-	}
-	return probeInfo{User: "root", NixOS: f.nixos, Version: "26.11", System: "x86_64-linux", Current: f.current, Profile: f.profile, CanActivate: f.canActivate}, nil
-}
-
-func (f *fakeRemote) exec(_ context.Context, _ core.DeployTarget, argv []string, stdin io.Reader, stdout, _ io.Writer) (int, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if err := f.call("exec"); err != nil {
-		return -1, err
-	}
-	fmt.Fprintf(stdout, "SECRET-OUTPUT of %s", argv[0])
-	if argv[0] == "false" {
-		return 1, nil
-	}
-	return 0, nil
-}
-
-func (f *fakeRemote) upload(_ context.Context, _ core.DeployTarget, projectID, commit string, tar io.Reader, _ io.Writer) (string, error) {
+func (f *fakeRemote) upload(_ context.Context, _ clusterMachine, projectID, commit string, tar io.Reader, _ io.Writer) (string, error) {
 	data, _ := io.ReadAll(tar)
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if err := f.call("upload"); err != nil {
-		return "", err
-	}
+	f.calls = append(f.calls, "upload")
 	f.uploads[commit] = data
 	return remoteBase + "/projects/" + projectID + "/src/" + commit, nil
 }
 
-func (f *fakeRemote) build(ctx context.Context, _ core.DeployTarget, _, srcDir, attr string, log io.Writer) (string, error) {
-	f.mu.Lock()
-	block := f.blockBuild
-	f.mu.Unlock()
-	if block != nil {
-		select {
-		case <-block:
-		case <-ctx.Done():
-			return "", ctx.Err()
-		}
-	}
+func (f *fakeRemote) stop(context.Context, clusterMachine, string, io.Writer) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if err := f.call("build"); err != nil {
-		return "", err
-	}
-	fmt.Fprintf(log, "building %s\n", attr)
-	if f.buildErr != nil {
-		return "", f.buildErr
-	}
-	return fakeSystem(attr + "-" + filepath.Base(srcDir)[:8]), nil
-}
-
-func (f *fakeRemote) stop(_ context.Context, _ core.DeployTarget, _ string, _ io.Writer) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if err := f.call("stop"); err != nil {
-		return err
-	}
+	f.calls = append(f.calls, "stop")
 	return f.stopErr
 }
 
-func (f *fakeRemote) hook(ctx context.Context, _ core.DeployTarget, command string, _ time.Duration, _ bool, _ io.Writer) error {
+func (f *fakeRemote) cleanup(context.Context, clusterMachine, string, string) {}
+
+func (f *fakeRemote) backup(_ context.Context, _ clusterMachine, spec backupSpec, log io.Writer) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if err := f.call("hook:" + command); err != nil {
-		return err
-	}
-	if f.hookStarted != nil {
-		select {
-		case f.hookStarted <- command:
-		default:
-		}
-	}
-	if command == f.blockHook {
-		f.mu.Unlock()
-		<-ctx.Done()
-		f.mu.Lock()
-		return ctx.Err()
-	}
-	return f.hookErr[command]
-}
-
-// fire is the revert timer going off on the target.
-func (f *fakeRemote) fire(id string) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.revertLocked(id)
-}
-
-func (f *fakeRemote) revertLocked(id string) {
-	a := f.arms[id]
-	if a == nil || a.committed || a.reverted {
-		return
-	}
-	a.reverted, a.revDone = true, true
-	if !f.revertFail {
-		f.current = a.prev
-	}
-	if !f.staysDown {
-		f.unreachable = false
-	}
-}
-
-func (f *fakeRemote) arm(_ context.Context, _ core.DeployTarget, id, prev string, after time.Duration, _ io.Writer) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if err := f.call("arm"); err != nil {
-		return err
-	}
-	if f.armErr != nil {
-		return f.armErr
-	}
-	a := &fakeArm{prev: prev, known: true}
-	a.timer = time.AfterFunc(after, func() { f.fire(id) })
-	f.arms[id] = a
-	return nil
-}
-
-func (f *fakeRemote) activate(ctx context.Context, _ core.DeployTarget, id, system string, _ io.Writer) error {
-	f.mu.Lock()
-	if err := f.call("activate"); err != nil {
-		f.mu.Unlock()
-		return err
-	}
-	if f.blockActivate {
-		f.mu.Unlock()
-		<-ctx.Done()
-		return ctx.Err()
-	}
-	defer f.mu.Unlock()
-	if f.activateErr != nil {
-		return f.activateErr
-	}
-	a := f.arms[id]
-	if a == nil {
-		return &exitError{what: "activate", code: 1}
-	}
-	a.done, a.exit = true, f.activateExit
-	f.current = system
-	if f.lockout {
-		f.unreachable = true
-		return fmt.Errorf("%w: connection reset", errConn)
-	}
-	if f.activateExit != 0 {
-		return &exitError{what: "switch-to-configuration test", code: f.activateExit}
-	}
-	return nil
-}
-
-func (f *fakeRemote) activation(_ context.Context, _ core.DeployTarget, id string) (activationState, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if err := f.call("activation"); err != nil {
-		return activationState{}, err
-	}
-	st := activationState{Current: f.current, Profile: f.profile}
-	if a := f.arms[id]; a != nil && a.known {
-		st.Known, st.ActivateDone, st.ActivateExit = true, a.done, a.exit
-		st.Reverted, st.RevertDone, st.Committed = a.reverted, a.revDone, a.committed
-		st.TimerActive = !a.reverted && !a.committed
-	}
-	return st, nil
-}
-
-func (f *fakeRemote) commit(_ context.Context, _ core.DeployTarget, id, system string, _ io.Writer) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if err := f.call("commit"); err != nil {
-		return err
-	}
-	a := f.arms[id]
-	if a == nil || a.reverted {
-		return &exitError{what: "commit", code: commitAlreadyReverted}
-	}
-	if f.commitErr != nil {
-		return f.commitErr
-	}
-	if f.current != system {
-		return &exitError{what: "commit", code: commitNotRunning}
-	}
-	a.committed = true
-	a.timer.Stop()
-	f.profile = system
-	return nil
-}
-
-func (f *fakeRemote) revert(_ context.Context, _ core.DeployTarget, id string, _ io.Writer) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if err := f.call("revert"); err != nil {
-		return err
-	}
-	a := f.arms[id]
-	if a == nil || !a.known {
-		return &exitError{what: "revert", code: 6}
-	}
-	a.timer.Stop()
-	f.revertLocked(id)
-	if f.revertFail {
-		return &exitError{what: "revert", code: 1}
-	}
-	return nil
-}
-
-func (f *fakeRemote) cleanup(context.Context, core.DeployTarget, string, string) {}
-
-func (f *fakeRemote) backup(_ context.Context, t core.DeployTarget, spec backupSpec, log io.Writer) (string, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if err := f.call("backup"); err != nil {
-		return "", err
-	}
 	// A real backup tool might echo what it was given.
 	fmt.Fprintf(log, "repository %s opened with %s\n", spec.Creds.Repository, spec.Creds.Password)
 	if f.backupErr != nil {
@@ -733,53 +434,46 @@ func (f *fakeRemote) backup(_ context.Context, t core.DeployTarget, spec backupS
 	f.backups = append(f.backups, spec)
 	id := fmt.Sprintf("%064x", len(f.snaps)+1)
 	f.snaps = append(f.snaps, snapshotInfo{
-		ID: id, Time: time.Now().UTC(), Size: 1234, Paths: append([]string{}, spec.State.Directories...),
-		Tags: []string{"galactus", "project=" + spec.ProjectID, "target=" + spec.TargetID, "commit=" + tagValue(spec.Commit), "reason=" + spec.Reason},
+		ID: id, Time: time.Now().UTC(), Size: 1234, Paths: []string{spec.Dir},
+		Tags: []string{"galactus", "project=" + spec.ServiceID, "target=" + spec.ClusterID, "commit=" + tagValue(spec.Commit), "reason=" + spec.Reason},
 	})
 	return id, nil
 }
 
-func (f *fakeRemote) installBackup(_ context.Context, _ core.DeployTarget, spec backupSpec, _ string, _ io.Writer) (bool, error) {
+func (f *fakeRemote) installBackup(_ context.Context, _ clusterMachine, spec backupSpec, _ string, _ io.Writer) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if err := f.call("installBackup"); err != nil {
-		return false, err
-	}
 	f.installed = append(f.installed, spec)
 	return true, nil
 }
 
-func (f *fakeRemote) snapshots(_ context.Context, t core.DeployTarget, _ backupCreds, projectID, targetID string) ([]snapshotInfo, error) {
+func (f *fakeRemote) removeBackup(_ context.Context, _ clusterMachine, serviceID string, _ io.Writer) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if err := f.call("snapshots"); err != nil {
-		return nil, err
-	}
+	f.removed = append(f.removed, serviceID)
+	return nil
+}
+
+func (f *fakeRemote) snapshots(_ context.Context, _ clusterMachine, _ backupCreds, serviceID, clusterID string) ([]snapshotInfo, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	var out []snapshotInfo
 	for _, s := range f.snaps {
-		if s.tag("project") == projectID && s.tag("target") == targetID {
+		if s.tag("project") == serviceID && s.tag("target") == clusterID {
 			out = append(out, s)
 		}
 	}
 	return out, nil
 }
 
-func (f *fakeRemote) restore(_ context.Context, _ core.DeployTarget, _ backupSpec, snapshotID string, _ io.Writer) error {
+func (f *fakeRemote) restore(_ context.Context, t clusterMachine, _ backupSpec, snapshotID, _ string, _ io.Writer) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if err := f.call("restore"); err != nil {
-		return err
-	}
-	f.restored = append(f.restored, snapshotID)
+	f.restored = append(f.restored, t.Host+"/"+snapshotID)
 	return nil
 }
 
-func (f *fakeRemote) backupState(context.Context, core.DeployTarget, string) (remoteBackupState, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if err := f.call("backupState"); err != nil {
-		return remoteBackupState{}, err
-	}
+func (f *fakeRemote) backupState(context.Context, clusterMachine, string) (remoteBackupState, error) {
 	return remoteBackupState{Timer: true}, nil
 }
 
@@ -931,7 +625,7 @@ type sshWorld struct {
 	rem    *sshRemote
 	svc    *Service
 	kv     *kvStore
-	target core.DeployTarget
+	target clusterMachine
 }
 
 func needSSH(t testing.TB) {
@@ -942,8 +636,8 @@ func needSSH(t testing.TB) {
 	}
 }
 
-// newSSHWorld builds a service on the real ssh client with a registered,
-// not yet pinned target that points at the in-process server.
+// newSSHWorld builds a service on the real ssh client and a machine, whose
+// host key is not pinned yet, that is the in-process server.
 func newSSHWorld(t testing.TB) *sshWorld {
 	t.Helper()
 	needSSH(t)
@@ -959,7 +653,6 @@ func newSSHWorld(t testing.TB) *sshWorld {
 	}
 	rem := newSSHRemote(x)
 	rem.base = filepath.Join(data, "remote-base")
-	rem.run = filepath.Join(data, "remote-run")
 	kv := newKV()
 	svc, err := newService(cfg, kv, &fakeProjects{}, nil, &fakeBus{}, rem, testTimings())
 	if err != nil {
@@ -972,37 +665,20 @@ func newSSHWorld(t testing.TB) *sshWorld {
 		t.Fatal(err)
 	}
 	srv := startSSHServer(t, key.PublicKey)
-	// User root: scripts that want root then run directly instead of
-	// through sudo. The server runs them as the user running the tests.
-	tg, err := svc.PutTarget(ctx, core.DeployTarget{Name: "local", Kind: core.TargetTest, Host: "127.0.0.1", Port: srv.port(), User: "root", KeyID: key.ID})
-	if err != nil {
-		t.Fatal(err)
-	}
+	// It runs the scripts as the user running the tests.
+	tg := clusterMachine{ID: core.NewID(), Name: "local", Host: "127.0.0.1", Port: srv.port(), KeyID: key.ID}
 	t.Cleanup(func() { x.closeMaster(tg) })
 	return &sshWorld{srv: srv, x: x, rem: rem, svc: svc, kv: kv, target: tg}
 }
 
-// pinned checks the target once, which pins the server's host key.
-func (w *sshWorld) pinned(t testing.TB) core.DeployTarget {
+// pinned makes the first contact, which pins the server's host key.
+func (w *sshWorld) pinned(t testing.TB) clusterMachine {
 	t.Helper()
-	info, err := w.svc.CheckTarget(context.Background(), w.target.ID)
-	if err != nil || !info.Reachable {
-		t.Fatalf("CheckTarget: %v %+v", err, info)
-	}
-	tg, err := w.svc.GetTarget(context.Background(), w.target.ID)
+	hk, err := w.rem.pin(context.Background(), w.target)
 	if err != nil {
 		t.Fatal(err)
 	}
-	w.target = tg
-	return tg
-}
-
-func (f *fakeRemote) removeBackup(_ context.Context, _ core.DeployTarget, projectID string, _ io.Writer) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if err := f.call("removeBackup"); err != nil {
-		return err
-	}
-	f.removed = append(f.removed, projectID)
-	return nil
+	w.target.HostKey = hk
+	t.Cleanup(func() { w.x.closeMaster(w.target) })
+	return w.target
 }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { reserved, byProject, rollbackCommit, machineState, serviceState, nameProblem } from '../ui/static/js/lib/cluster.js';
 
 const svc = (name, project_id, machine_id, memory_mb) => ({ name, project_id, machine_id, spec: { memory_mb } });
-const dep = (commit, state, project_id = 'p', target_id = 'cluster') => ({ commit, state, project_id, target_id });
+const dep = (commit, state, project_id = 'p', cluster_id = 'c') => ({ commit, state, project_id, cluster_id });
 
 test('memory is what the services on a machine reserve', () => {
   const all = [svc('a', 'p', 'm1', 256), svc('b', 'p', 'm2', 512), svc('c', 'q', 'm1', 100)];
@@ -17,10 +17,18 @@ test('services are grouped by project, both in order of their names', () => {
 });
 
 test('a rollback goes to the version before the live one, once', () => {
-  assert.equal(rollbackCommit([], 'p'), '');
-  assert.equal(rollbackCommit([dep('a', 'live')], 'p'), '');
-  assert.equal(rollbackCommit([dep('c', 'failed'), dep('b', 'live'), dep('b', 'live'), dep('x', 'live', 'q'), dep('y', 'live', 'p', 't'), dep('a', 'live')], 'p'), 'a');
-  assert.equal(rollbackCommit([dep('a', 'rolled_back'), dep('b', 'live'), dep('a', 'live')], 'p'), '');
+  assert.equal(rollbackCommit([], 'p', 'c'), '');
+  assert.equal(rollbackCommit([dep('a', 'live')], 'p', 'c'), '');
+  assert.equal(rollbackCommit([dep('c', 'failed'), dep('b', 'live'), dep('b', 'live'), dep('x', 'live', 'q'), dep('y', 'live', 'p', 't'), dep('a', 'live')], 'p', 'c'), 'a');
+  assert.equal(rollbackCommit([dep('a', 'rolled_back'), dep('b', 'live'), dep('a', 'live')], 'p', 'c'), '');
+});
+
+test('every cluster has its own version to go back to', () => {
+  const deps = [dep('c', 'live', 'p', 'one'), dep('c', 'live', 'p', 'two'), dep('b', 'live', 'p', 'one'), dep('a', 'live', 'p', 'two')];
+  assert.equal(rollbackCommit(deps, 'p', 'one'), 'b');
+  assert.equal(rollbackCommit(deps, 'p', 'two'), 'a');
+  assert.equal(rollbackCommit(deps, 'p', 'three'), '');
+  assert.equal(rollbackCommit([dep('b', 'rolled_back', 'p', 'one'), ...deps], 'p', 'two'), 'a', 'a rollback elsewhere changes nothing here');
 });
 
 test('states', () => {
@@ -31,7 +39,7 @@ test('states', () => {
   assert.equal(serviceState({ state: 'failing' })[1], 'danger');
 });
 
-test('names of machines', () => {
+test('names of clusters and machines', () => {
   assert.equal(nameProblem('node-1'), '');
   for (const bad of ['', 'Node', '-a', 'a.b']) assert.notEqual(nameProblem(bad), '', bad);
 });

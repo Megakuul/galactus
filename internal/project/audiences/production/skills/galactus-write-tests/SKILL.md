@@ -23,5 +23,5 @@ Tests here protect users and data; test the ways things go wrong.
    the fix, named after the symptom.
 8. Tests are deterministic: injected clock, no sleeps, no shared state
    between tests, no dependence on the public network.
-9. Run the suite on a node (`galactus run -- <command>`); after deploying
-   to a test target, check its health endpoint.
+9. Run the suite on a node (`galactus run -- <command>`); start the
+   built package there too and check its health endpoint.

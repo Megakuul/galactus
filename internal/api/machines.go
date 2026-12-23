@@ -9,7 +9,7 @@ import (
 )
 
 // The routes in this file turn a machine reachable over SSH into a fleet
-// machine (docs/machines.md) or one of the production cluster. The installation erases a disk and leaves this
+// machine (docs/machines.md) or one of a cluster. The installation erases a disk and leaves this
 // server with a root login there, so it needs a fresh passkey confirmation.
 
 func (s *Server) machines(w http.ResponseWriter) core.Machines {
@@ -33,7 +33,7 @@ func (s *Server) listMachines(w http.ResponseWriter, r *http.Request) {
 	out := struct {
 		// Unavailable says why this server cannot install machines.
 		Unavailable string `json:"unavailable,omitempty"`
-		// ClusterUnavailable: the same for machines of the cluster.
+		// ClusterUnavailable: the same for machines of a cluster.
 		ClusterUnavailable string                `json:"cluster_unavailable,omitempty"`
 		Installs           []core.MachineInstall `json:"installs"`
 	}{Installs: list(v)}

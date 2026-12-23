@@ -241,7 +241,7 @@ func TestDeploymentNotices(t *testing.T) {
 	h.sync()
 	ctx := context.Background()
 	th, _ := h.bot.ensureThread(ctx, h.sessions.sessions["s1"])
-	d := core.Deployment{ID: "d1", ProjectID: "proj1", TargetID: "t1", SessionID: "s1", Commit: "abcdef1234", State: core.DeployPending}
+	d := core.Deployment{ID: "d1", ProjectID: "proj1", ClusterID: "c1", SessionID: "s1", Commit: "abcdef1234", State: core.DeployPending}
 	before := len(h.api.msgsIn(th))
 	for _, s := range []core.DeploymentState{core.DeployPending, core.DeployBuilding, core.DeployActivating, core.DeployLive, core.DeployLive} {
 		d.State = s
@@ -253,21 +253,21 @@ func TestDeploymentNotices(t *testing.T) {
 	if len(msgs) != 2 {
 		t.Fatalf("%d posts", len(msgs))
 	}
-	if c := msgs[0].Content; !strings.Contains(c, "started") || !strings.Contains(c, "**staging** (test)") || !strings.Contains(c, "`abcdef1`") || pinged(*msgs[0]) {
+	if c := msgs[0].Content; !strings.Contains(c, "started") || !strings.Contains(c, "**staging**") || !strings.Contains(c, "`abcdef1`") || !pinged(*msgs[0]) {
 		t.Fatalf("start = %+v", msgs[0])
 	}
-	if c := msgs[1].Content; !strings.Contains(c, "is live") || pinged(*msgs[1]) {
+	if c := msgs[1].Content; !strings.Contains(c, "is live") || !pinged(*msgs[1]) {
 		t.Fatalf("live = %+v", msgs[1])
 	}
 
-	// Outside a session: project channel. Production: the user is pinged.
+	// Outside a session: project channel.
 	ch := h.kv(nsProjectChan, "proj1")
-	h.bot.handleBus(ctx, depMsg(core.Deployment{ID: "d2", ProjectID: "proj1", TargetID: "t2", Commit: "fedcba9876", State: core.DeployFailed, Error: "health check failed: 502"}))
+	h.bot.handleBus(ctx, depMsg(core.Deployment{ID: "d2", ProjectID: "proj1", ClusterID: "c2", Commit: "fedcba9876", State: core.DeployFailed, Error: "health check failed: 502"}))
 	m := h.lastIn(ch)
-	if !strings.Contains(m.Content, "failed: health check failed: 502") || !strings.Contains(m.Content, "**prod** (production)") || !pinged(m) {
+	if !strings.Contains(m.Content, "failed: health check failed: 502") || !strings.Contains(m.Content, "**prod**") || !pinged(m) {
 		t.Fatalf("failed = %+v", m)
 	}
-	h.bot.handleBus(ctx, depMsg(core.Deployment{ID: "d3", ProjectID: "proj1", TargetID: "t2", Commit: "1111111aaa", State: core.DeployRolledBack}))
+	h.bot.handleBus(ctx, depMsg(core.Deployment{ID: "d3", ProjectID: "proj1", ClusterID: "c2", Commit: "1111111aaa", State: core.DeployRolledBack}))
 	if m := h.lastIn(ch); !strings.Contains(m.Content, "rolled back to `1111111`") || !pinged(m) {
 		t.Fatalf("rolled back = %+v", m)
 	}
@@ -276,13 +276,13 @@ func TestDeploymentNotices(t *testing.T) {
 	h.noDeploy = true
 	h.bot = h.newBot()
 	n := h.api.calls()
-	h.bot.handleBus(ctx, depMsg(core.Deployment{ID: "d4", ProjectID: "proj1", TargetID: "t1", State: core.DeployLive}))
+	h.bot.handleBus(ctx, depMsg(core.Deployment{ID: "d4", ProjectID: "proj1", ClusterID: "c1", State: core.DeployLive}))
 	if h.api.calls() != n {
 		t.Fatal("posted without Deployments")
 	}
-	h.bot.onInteraction(h.command(ch, "targets"))
+	h.bot.onInteraction(h.command(ch, "clusters"))
 	if !strings.Contains(h.respContent(), "not configured") {
-		t.Fatalf("targets without Deployments: %q", h.respContent())
+		t.Fatalf("clusters without Deployments: %q", h.respContent())
 	}
 }
 
@@ -300,26 +300,30 @@ func TestDeployCommand(t *testing.T) {
 	h.sync()
 	ch := h.kv(nsProjectChan, "proj1")
 
-	// A test target deploys at once, the default branch tip, as the user.
-	h.bot.onInteraction(h.command(ch, "deploy", opt("target", "staging")))
-	if len(h.deploys.requests) != 1 || h.deploys.requests[0] != (core.DeployRequest{ProjectID: "proj1", Target: "t1"}) {
+	// Confirmed, it deploys the default branch tip, as the user.
+	h.bot.onInteraction(h.command(ch, "deploy", opt("cluster", "staging")))
+	if len(h.deploys.requests) != 0 {
+		t.Fatal("deployed without confirmation")
+	}
+	h.bot.onInteraction(h.componentClick("eph", ch, cidConfirm+confirmToken(t, h.api.lastResponse())))
+	if len(h.deploys.requests) != 1 || h.deploys.requests[0] != (core.DeployRequest{ProjectID: "proj1", Cluster: "c1"}) {
 		t.Fatalf("requests = %+v", h.deploys.requests)
 	}
 	if c := h.lastWebEdit(); !strings.Contains(c, "Deploying `0123456`") || !strings.Contains(c, "<#"+ch+">") {
 		t.Fatalf("reply = %q", c)
 	}
 
-	// Production asks first, showing project, target and commit.
-	h.deploys.deps = append(h.deploys.deps, core.Deployment{ID: "old", ProjectID: "proj1", TargetID: "t2", Commit: "9999999abc", State: core.DeployLive})
-	h.bot.onInteraction(h.command(h.kv(nsMeta, "inbox"), "deploy", opt("target", "prod"), opt("project", "rocket")))
+	// The question shows project, cluster and commit.
+	h.deploys.deps = append(h.deploys.deps, core.Deployment{ID: "old", ProjectID: "proj1", ClusterID: "c2", Commit: "9999999abc", State: core.DeployLive})
+	h.bot.onInteraction(h.command(h.kv(nsMeta, "inbox"), "deploy", opt("cluster", "prod"), opt("project", "rocket")))
 	r := h.api.lastResponse()
 	if len(h.deploys.requests) != 1 {
-		t.Fatal("production deployed without confirmation")
+		t.Fatal("deployed without confirmation")
 	}
 	if r.Data.Flags&dg.MessageFlagsEphemeral == 0 {
 		t.Fatal("confirmation is not ephemeral")
 	}
-	for _, want := range []string{"Rocket", "**prod**", "production", "tip of `main`", "live now: `9999999`", "expires"} {
+	for _, want := range []string{"Rocket", "**prod**", "tip of `main`", "live now: `9999999`", "expires"} {
 		if !strings.Contains(r.Data.Content, want) {
 			t.Fatalf("confirmation lacks %q: %q", want, r.Data.Content)
 		}
@@ -341,7 +345,7 @@ func TestDeployCommand(t *testing.T) {
 	// After a restart the user's click still works, once.
 	h.bot = h.newBot()
 	click(cidConfirm+token, testUser)
-	if len(h.deploys.requests) != 2 || h.deploys.requests[1].Target != "t2" || h.deploys.requests[1].ProjectID != "proj1" {
+	if len(h.deploys.requests) != 2 || h.deploys.requests[1].Cluster != "c2" || h.deploys.requests[1].ProjectID != "proj1" {
 		t.Fatalf("requests = %+v", h.deploys.requests)
 	}
 	if e := h.api.webEdits[len(h.api.webEdits)-1]; e.Components == nil || len(*e.Components) != 0 {
@@ -353,7 +357,7 @@ func TestDeployCommand(t *testing.T) {
 	}
 
 	// Expired.
-	h.bot.onInteraction(h.command(ch, "deploy", opt("target", "prod")))
+	h.bot.onInteraction(h.command(ch, "deploy", opt("cluster", "prod")))
 	token = confirmToken(t, h.api.lastResponse())
 	h.advance(confirmTTL + time.Second)
 	click(cidConfirm+token, testUser)
@@ -362,7 +366,7 @@ func TestDeployCommand(t *testing.T) {
 	}
 
 	// Cancelled.
-	h.bot.onInteraction(h.command(ch, "deploy", opt("target", "prod")))
+	h.bot.onInteraction(h.command(ch, "deploy", opt("cluster", "prod")))
 	token = confirmToken(t, h.api.lastResponse())
 	click(cidCancel+token, testUser)
 	click(cidConfirm+token, testUser)
@@ -371,37 +375,37 @@ func TestDeployCommand(t *testing.T) {
 	}
 
 	// Pruning removes stale confirmations.
-	h.bot.onInteraction(h.command(ch, "deploy", opt("target", "prod")))
+	h.bot.onInteraction(h.command(ch, "deploy", opt("cluster", "prod")))
 	h.advance(confirmTTL + time.Second)
 	h.sync()
 	if n := len(h.store.kv[nsConfirm]); n != 0 {
 		t.Fatalf("%d confirmations left", n)
 	}
 
-	// Unknown target and no project context.
-	h.bot.onInteraction(h.command(ch, "deploy", opt("target", "nope")))
-	if !strings.Contains(h.respContent(), "Unknown target") {
+	// Unknown cluster and no project context.
+	h.bot.onInteraction(h.command(ch, "deploy", opt("cluster", "nope")))
+	if !strings.Contains(h.respContent(), "Unknown cluster") {
 		t.Fatal(h.respContent())
 	}
-	h.bot.onInteraction(h.command(h.kv(nsMeta, "inbox"), "deploy", opt("target", "staging")))
+	h.bot.onInteraction(h.command(h.kv(nsMeta, "inbox"), "deploy", opt("cluster", "staging")))
 	if !strings.Contains(h.respContent(), "name a project") {
 		t.Fatal(h.respContent())
 	}
 }
 
-func TestRollbackTargetsDeployments(t *testing.T) {
+func TestRollbackClustersDeployments(t *testing.T) {
 	h := newHarness(t)
 	h.sync()
 	ch := h.kv(nsProjectChan, "proj1")
-	h.bot.onInteraction(h.command(ch, "rollback", opt("target", "staging"), opt("project", "rocket")))
+	h.bot.onInteraction(h.command(ch, "rollback", opt("cluster", "staging"), opt("project", "rocket")))
 	if !strings.Contains(h.respContent(), "Nothing to roll back") {
 		t.Fatal(h.respContent())
 	}
 	h.deploys.deps = []core.Deployment{
-		{ID: "x2", ProjectID: "proj1", TargetID: "t1", Commit: "bbbbbbbbbb", State: core.DeployFailed, Error: "build failed\nlong log", StartedAt: h.now()},
-		{ID: "x1", ProjectID: "proj1", TargetID: "t1", Commit: "aaaaaaaaaa", State: core.DeployLive, StartedAt: h.now().Add(-time.Hour)},
+		{ID: "x2", ProjectID: "proj1", ClusterID: "c1", Commit: "bbbbbbbbbb", State: core.DeployFailed, Error: "build failed\nlong log", StartedAt: h.now()},
+		{ID: "x1", ProjectID: "proj1", ClusterID: "c1", Commit: "aaaaaaaaaa", State: core.DeployLive, StartedAt: h.now().Add(-time.Hour)},
 	}
-	h.bot.onInteraction(h.command(ch, "rollback", opt("target", "staging"), opt("project", "rocket")))
+	h.bot.onInteraction(h.command(ch, "rollback", opt("cluster", "staging"), opt("project", "rocket")))
 	r := h.api.lastResponse()
 	if !strings.Contains(r.Data.Content, "`aaaaaaa`") {
 		t.Fatalf("rollback confirmation = %q", r.Data.Content)
@@ -411,19 +415,19 @@ func TestRollbackTargetsDeployments(t *testing.T) {
 		t.Fatal("rolled back without confirmation")
 	}
 	h.bot.onInteraction(h.componentClick("eph", ch, cidConfirm+token))
-	if !slices.Equal(h.deploys.rollbacks, []string{"proj1/t1"}) {
+	if !slices.Equal(h.deploys.rollbacks, []string{"proj1/c1"}) {
 		t.Fatalf("rollbacks = %v", h.deploys.rollbacks)
 	}
 
-	h.bot.onInteraction(h.command(ch, "targets"))
-	if c := h.respContent(); !strings.Contains(c, "**staging**") || !strings.Contains(c, "**prod** · 🔴 production") || !strings.Contains(c, "`bbbbbbb`") {
-		t.Fatalf("targets = %q", c)
+	h.bot.onInteraction(h.command(ch, "clusters"))
+	if c := h.respContent(); !strings.Contains(c, "**staging**") || !strings.Contains(c, "🔴 beta does not answer") || !strings.Contains(c, "`bbbbbbb`") {
+		t.Fatalf("clusters = %q", c)
 	}
-	h.bot.onInteraction(h.command(ch, "deployments", opt("target", "staging")))
+	h.bot.onInteraction(h.command(ch, "deployments", opt("cluster", "staging")))
 	if c := h.respContent(); !strings.Contains(c, "Deployments** (2)") || !strings.Contains(c, "build failed") || strings.Contains(c, "long log") {
 		t.Fatalf("deployments = %q", c)
 	}
-	ac := h.command(ch, "deploy", &dg.ApplicationCommandInteractionDataOption{Name: "target", Value: "pro", Focused: true})
+	ac := h.command(ch, "deploy", &dg.ApplicationCommandInteractionDataOption{Name: "cluster", Value: "pro", Focused: true})
 	ac.Type = dg.InteractionApplicationCommandAutocomplete
 	h.bot.onInteraction(ac)
 	if r := h.api.lastResponse(); len(r.Data.Choices) != 1 || r.Data.Choices[0].Value != "prod" {
@@ -572,7 +576,7 @@ func TestDigest(t *testing.T) {
 	h.bot.handleBus(ctx, ev("s1", 3, core.EventState, map[string]string{"state": "idle"}))
 	h.ask(core.Question{ID: "qd1", SessionID: "s1", ProjectID: "proj1", Text: "Colour?", AskedAt: h.now()})
 	h.bot.handleBus(ctx, core.Message{Topic: core.TopicPullRequest, Payload: core.PullRequestOpened{ProjectID: "proj1", SessionID: "s1", OpenedAt: h.now(), PR: core.PullRequest{Number: 7, URL: "https://github.com/o/r/pull/7"}}})
-	h.bot.handleBus(ctx, depMsg(core.Deployment{ID: "dg1", ProjectID: "proj2", TargetID: "t1", Commit: "abcdef0000", State: core.DeployLive, EndedAt: h.now()}))
+	h.bot.handleBus(ctx, depMsg(core.Deployment{ID: "dg1", ProjectID: "proj2", ClusterID: "c1", Commit: "abcdef0000", State: core.DeployLive, EndedAt: h.now()}))
 	// Not seen (bot offline): only in the stores.
 	h.inbox.questions["qd2"] = core.Question{ID: "qd2", ProjectID: "proj2", Text: "Size?", AskedAt: h.now(), Answered: true, Answer: "L", AnsweredAt: h.now()}
 	h.projects.opened = []core.PullRequestOpened{{ProjectID: "proj1", OpenedAt: h.now(), PR: core.PullRequest{Number: 7, URL: "https://github.com/o/r/pull/7"}}}
@@ -582,7 +586,7 @@ func TestDigest(t *testing.T) {
 
 	h.bot.onInteraction(h.command(inbox, "digest"))
 	d := h.respContent()
-	for _, want := range []string{"**Garden**", "**Rocket**", "1 turn completed in 1 session", "1 question asked, 0 answered", "1 question asked, 1 answered", "PR #7", "`abcdef0` → staging (test): live", "2 questions still open"} {
+	for _, want := range []string{"**Garden**", "**Rocket**", "1 turn completed in 1 session", "1 question asked, 0 answered", "1 question asked, 1 answered", "PR #7", "`abcdef0` → staging: live", "2 questions still open"} {
 		if !strings.Contains(d, want) {
 			t.Fatalf("digest lacks %q:\n%s", want, d)
 		}
@@ -648,7 +652,7 @@ func TestQuietHours(t *testing.T) {
 	if pinged(m) || !strings.Contains(m.Content, "<@"+testUser+">") {
 		t.Fatalf("night question = %+v", m)
 	}
-	h.bot.handleBus(ctx, depMsg(core.Deployment{ID: "dq", ProjectID: "proj1", TargetID: "t2", State: core.DeployFailed}))
+	h.bot.handleBus(ctx, depMsg(core.Deployment{ID: "dq", ProjectID: "proj1", ClusterID: "c2", State: core.DeployFailed}))
 	if pinged(h.lastIn(h.kv(nsProjectChan, "proj1"))) {
 		t.Fatal("production notice pinged during quiet hours")
 	}
@@ -726,7 +730,7 @@ func TestAuthorisationSecondWave(t *testing.T) {
 	ch := h.kv(nsProjectChan, "proj1")
 
 	// A real pending confirmation, so a foreign click has something to take.
-	h.bot.onInteraction(h.command(ch, "deploy", opt("target", "prod")))
+	h.bot.onInteraction(h.command(ch, "deploy", opt("cluster", "prod")))
 	token := confirmToken(t, h.api.lastResponse())
 	h.store.KVDelete(ctx, nsMeta, metaLastSeen)
 	before := h.api.calls()
@@ -742,10 +746,10 @@ func TestAuthorisationSecondWave(t *testing.T) {
 	add("usage")
 	add("digest")
 	add("quiet", opt("from", "0:00"), opt("to", "23:59"))
-	add("deploy", opt("target", "staging"), opt("project", "rocket"))
-	add("deploy", opt("target", "prod"), opt("project", "rocket"))
-	add("rollback", opt("target", "staging"), opt("project", "rocket"))
-	add("targets")
+	add("deploy", opt("cluster", "staging"), opt("project", "rocket"))
+	add("deploy", opt("cluster", "prod"), opt("project", "rocket"))
+	add("rollback", opt("cluster", "staging"), opt("project", "rocket"))
+	add("clusters")
 	add("deployments")
 
 	intruders := []func(*dg.Interaction){
@@ -760,7 +764,7 @@ func TestAuthorisationSecondWave(t *testing.T) {
 			mut(i)
 			h.bot.onInteraction(i)
 			// Autocomplete of the same command.
-			ac := h.command(th, name, &dg.ApplicationCommandInteractionDataOption{Name: "target", Value: "", Focused: true})
+			ac := h.command(th, name, &dg.ApplicationCommandInteractionDataOption{Name: "cluster", Value: "", Focused: true})
 			ac.Type = dg.InteractionApplicationCommandAutocomplete
 			mut(ac)
 			h.bot.onInteraction(ac)

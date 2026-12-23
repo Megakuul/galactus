@@ -680,35 +680,35 @@ func (f *fakeAccounts) Get(_ context.Context, id string) (core.Account, error) {
 type fakeDeployments struct {
 	core.Deployments
 	mu        sync.Mutex
-	targets   []core.DeployTarget
+	clusters  []core.ClusterView
 	deps      []core.Deployment // newest first
 	requests  []core.DeployRequest
-	rollbacks []string // "project/target"
+	rollbacks []string // "project/cluster"
 }
 
-func (f *fakeDeployments) GetTarget(_ context.Context, idOrName string) (core.DeployTarget, error) {
+func (f *fakeDeployments) Cluster(_ context.Context, idOrName string) (core.ClusterView, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	for _, t := range f.targets {
-		if t.ID == idOrName || t.Name == idOrName {
-			return t, nil
+	for _, c := range f.clusters {
+		if c.ID == idOrName || c.Name == idOrName {
+			return c, nil
 		}
 	}
-	return core.DeployTarget{}, core.ErrNotFound
+	return core.ClusterView{}, core.ErrNotFound
 }
 
-func (f *fakeDeployments) ListTargets(context.Context) ([]core.DeployTarget, error) {
+func (f *fakeDeployments) Clusters(context.Context) ([]core.ClusterView, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return append([]core.DeployTarget(nil), f.targets...), nil
+	return append([]core.ClusterView(nil), f.clusters...), nil
 }
 
-func (f *fakeDeployments) List(_ context.Context, pid, tid string, limit int) ([]core.Deployment, error) {
+func (f *fakeDeployments) List(_ context.Context, pid, cid string, limit int) ([]core.Deployment, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	var out []core.Deployment
 	for _, d := range f.deps {
-		if (pid == "" || d.ProjectID == pid) && (tid == "" || d.TargetID == tid) && (limit <= 0 || len(out) < limit) {
+		if (pid == "" || d.ProjectID == pid) && (cid == "" || d.ClusterID == cid) && (limit <= 0 || len(out) < limit) {
 			out = append(out, d)
 		}
 	}
@@ -719,23 +719,23 @@ func (f *fakeDeployments) Deploy(_ context.Context, req core.DeployRequest) (cor
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.requests = append(f.requests, req)
-	var tid string
-	for _, t := range f.targets {
-		if t.ID == req.Target || t.Name == req.Target {
-			tid = t.ID
+	var cid string
+	for _, c := range f.clusters {
+		if c.ID == req.Cluster || c.Name == req.Cluster {
+			cid = c.ID
 		}
 	}
-	d := core.Deployment{ID: fmt.Sprintf("dep%d", len(f.requests)), ProjectID: req.ProjectID, TargetID: tid, SessionID: req.SessionID,
+	d := core.Deployment{ID: fmt.Sprintf("dep%d", len(f.requests)), ProjectID: req.ProjectID, ClusterID: cid, SessionID: req.SessionID,
 		Commit: "0123456789abcdef", State: core.DeployPending, StartedAt: time.Now()}
 	f.deps = append([]core.Deployment{d}, f.deps...)
 	return d, nil
 }
 
-func (f *fakeDeployments) Rollback(_ context.Context, pid, tid, sid string) (core.Deployment, error) {
+func (f *fakeDeployments) Rollback(_ context.Context, pid, cid, sid string) (core.Deployment, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.rollbacks = append(f.rollbacks, pid+"/"+tid)
-	return core.Deployment{ID: "rb1", ProjectID: pid, TargetID: tid, State: core.DeployPending}, nil
+	f.rollbacks = append(f.rollbacks, pid+"/"+cid)
+	return core.Deployment{ID: "rb1", ProjectID: pid, ClusterID: cid, State: core.DeployPending}, nil
 }
 
 type fakeNodes struct {
@@ -849,9 +849,9 @@ func newHarness(t *testing.T) *harness {
 		{ID: "acc1", Provider: core.AgentClaude, Label: "personal", Usage: core.Usage{WindowPercent: 42, WeeklyPercent: -1}},
 		{ID: "acc2", Provider: core.AgentAntigravity, Label: "google", Usage: core.Usage{WindowPercent: 5, WeeklyPercent: 10, LimitedUntil: testNow.Add(time.Hour)}},
 	}}
-	h.deploys = &fakeDeployments{targets: []core.DeployTarget{
-		{ID: "t1", Name: "staging", Kind: core.TargetTest, Host: "staging.example", AllowExec: true},
-		{ID: "t2", Name: "prod", Kind: core.TargetProduction, Host: "prod.example"},
+	h.deploys = &fakeDeployments{clusters: []core.ClusterView{
+		{Cluster: core.Cluster{ID: "c1", Name: "staging"}, Machines: []core.ClusterMachine{{ID: "m1", Name: "alpha", Reachable: true}}},
+		{Cluster: core.Cluster{ID: "c2", Name: "prod"}, Machines: []core.ClusterMachine{{ID: "m2", Name: "beta"}}},
 	}}
 	h.bot = h.newBot()
 	return h

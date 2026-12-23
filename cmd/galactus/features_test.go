@@ -275,7 +275,7 @@ func TestPreviewCommands(t *testing.T) {
 	if code != wire.ExitUnavailable || out != "" {
 		t.Fatalf("no preview domain: %d %q", code, out)
 	}
-	contains(t, "stderr", errOut, "no preview domain configured", "galactus screenshot", "test target")
+	contains(t, "stderr", errOut, "no preview domain configured", "galactus screenshot", "deploy it to a cluster")
 }
 
 // ---------------------------------------------------------------- deploy
@@ -293,16 +293,16 @@ func scripted(err error, lines ...string) agentapitest.DeployScript {
 
 func TestDeploy(t *testing.T) {
 	h := newHarness(t, workstation())
-	h.deploys.Script = scripted(nil, "building nixosConfigurations.staging", "activating", "health check passed")
+	h.deploys.Script = scripted(nil, "building web", "activating", "health check passed")
 
 	code, out, errOut := h.run(t, "deploy", "staging")
 	if code != 0 {
 		t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
 	}
-	if out != "building nixosConfigurations.staging\nactivating\nhealth check passed\n" {
+	if out != "building web\nactivating\nhealth check passed\n" {
 		t.Fatalf("the log on stdout: %q", out)
 	}
-	contains(t, "stderr", errOut, "commit 0123456789ab to staging (test)", "galactus: LIVE: staging runs commit 0123456789ab")
+	contains(t, "stderr", errOut, "commit 0123456789ab to staging", "galactus: LIVE: staging runs commit 0123456789ab")
 	req := h.deploys.Requests()[0]
 	if req.Ref != h.head || req.SessionID != "s1" || req.ProjectID != "p1" || req.SkipBackup {
 		t.Fatalf("request %+v", req)
@@ -319,12 +319,12 @@ func TestDeploy(t *testing.T) {
 	if code != 0 || len(h.deploys.Requests()) != 2 {
 		t.Fatalf("--allow-dirty: exit %d\n%s", code, errOut)
 	}
-	contains(t, "stderr", errOut, "WITHOUT these uncommitted changes", "notes.txt", "to prod (production)")
+	contains(t, "stderr", errOut, "WITHOUT these uncommitted changes", "notes.txt", "to prod")
 	// A named ref is deployed whatever the tree looks like.
-	if code, _, _ = h.run(t, "deploy", "staging", "--ref", "v1.2", "--attr", "web"); code != 0 {
+	if code, _, _ = h.run(t, "deploy", "staging", "--ref", "v1.2"); code != 0 {
 		t.Fatalf("--ref: exit %d", code)
 	}
-	if req := h.deploys.Requests()[2]; req.Ref != "v1.2" || req.FlakeAttr != "web" {
+	if req := h.deploys.Requests()[2]; req.Ref != "v1.2" {
 		t.Fatalf("request %+v", req)
 	}
 	h.dirty = ""
@@ -334,10 +334,10 @@ func TestDeploy(t *testing.T) {
 		t.Fatalf("--no-backup: %d %q", code, errOut)
 	}
 	if code, _, _ := h.run(t, "deploy", "nowhere"); code != wire.ExitNotFound {
-		t.Fatalf("unknown target: %d", code)
+		t.Fatalf("unknown cluster: %d", code)
 	}
 	if code, _, _ := h.run(t, "deploy"); code != wire.ExitUsage {
-		t.Fatalf("no target: %d", code)
+		t.Fatalf("no cluster: %d", code)
 	}
 	h.head = ""
 	if code, _, errOut := h.run(t, "deploy", "staging"); code != wire.ExitUsage || !strings.Contains(errOut, "Commit first") {
@@ -347,19 +347,24 @@ func TestDeploy(t *testing.T) {
 
 	// Each way of failing has its exit code, its reason and the log's end.
 	for _, tc := range []struct {
-		err   string
-		code  int
-		wants []string
+		outcome string
+		err     string
+		code    int
+		wants   []string
 	}{
-		{"nixos-rebuild build failed: error: attribute 'web' missing", wire.ExitDeployFailed, []string{"galactus: FAILED after", "staging still runs what it ran before", "fix the cause, commit, and deploy again"}},
-		{"the health check failed 5 times; the target runs the previous system /nix/store/old again", wire.ExitDeployReverted, []string{"galactus: REVERTED", "went back to the previous system by itself"}},
-		{"REVERT FAILED (exit 1): the target runs /nix/store/new, not the previous system /nix/store/old. It needs attention", wire.ExitDeployAttention, []string{"could not be confirmed", "tell the user"}},
+		{"unchanged", "nix build failed: error: attribute 'web' missing", wire.ExitDeployFailed, []string{"galactus: FAILED after", "staging still runs what it ran before", "fix the cause, commit, and deploy again"}},
+		{"reverted", "web did not become healthy", wire.ExitDeployReverted, []string{"galactus: REVERTED", "what ran before runs again"}},
+		{"unknown", "web could not be put back", wire.ExitDeployAttention, []string{"could not be confirmed", "tell the user"}},
 	} {
 		var lines []string
 		for i := 1; i <= 40; i++ {
 			lines = append(lines, fmt.Sprintf("build line %d", i))
 		}
-		h.deploys.Script = scripted(errors.New(tc.err), lines...)
+		inner := scripted(errors.New(tc.err), lines...)
+		h.deploys.Script = func(d *agentapitest.Deploy) error {
+			d.Outcome(tc.outcome)
+			return inner(d)
+		}
 		code, out, errOut := h.run(t, "deploy", "staging")
 		if code != tc.code {
 			t.Errorf("%q: exit %d, want %d\n%s", tc.err, code, tc.code, errOut)
@@ -374,9 +379,9 @@ func TestDeploy(t *testing.T) {
 	}
 
 	// A rejection by the control plane is printed as it is.
-	h.deploys.DeployErr = fmt.Errorf("%w: galactus.json: targets.staging.health_check.retries: must be 1 to 20", core.ErrInvalid)
+	h.deploys.DeployErr = fmt.Errorf("%w: galactus.json: cluster.services.web.memory_mb: must be 16 or more", core.ErrInvalid)
 	code, _, errOut = h.run(t, "deploy", "staging")
-	if code != wire.ExitUsage || !strings.Contains(errOut, "targets.staging.health_check.retries: must be 1 to 20") {
+	if code != wire.ExitUsage || !strings.Contains(errOut, "cluster.services.web.memory_mb: must be 16 or more") {
 		t.Fatalf("rejection: %d %q", code, errOut)
 	}
 	h.deploys.DeployErr = errors.New("the host key of staging changed: pinned SHA256:aaa, the server presents SHA256:bbb")
@@ -407,7 +412,7 @@ func TestDeployConflictLogsHistoryRollback(t *testing.T) {
 	if code != wire.ExitConflict || out != "" {
 		t.Fatalf("conflict: exit %d %q", code, out)
 	}
-	contains(t, "stderr", errOut, "busy", "nothing was started", "galactus deployments --target staging")
+	contains(t, "stderr", errOut, "busy", "nothing was started", "galactus deployments --cluster staging")
 	if code, _, _ := h.run(t, "rollback", "staging"); code != wire.ExitNotFound && code != wire.ExitConflict {
 		t.Fatalf("rollback while deploying: %d", code)
 	}
@@ -451,37 +456,47 @@ func TestDeployConflictLogsHistoryRollback(t *testing.T) {
 	}
 	close(hold2)
 	waitFor(t, "prod live", func() bool {
-		_, out, _ := h.run(t, "deployments", "--target", "prod")
+		_, out, _ := h.run(t, "deployments", "--cluster", "prod")
 		return strings.Contains(out, "live")
 	})
 
 	h.deploys.Script = scripted(nil, "switching back")
 	code, out, errOut = h.run(t, "rollback", "staging")
-	if code != 0 || out != "switching back\n" || !strings.Contains(errOut, "ROLLED BACK: staging runs the previous system again") {
+	if code != 0 || out != "switching back\n" || !strings.Contains(errOut, "ROLLED BACK: staging runs the previous version again") {
 		t.Fatalf("rollback: %d %q %q", code, out, errOut)
 	}
 	if code, _, _ := h.run(t, "deploy-logs", "nope"); code != wire.ExitNotFound {
 		t.Fatalf("unknown deployment: %d", code)
 	}
 	var ds []wire.DeploymentView
-	_, out, _ = h.run(t, "deployments", "--json", "--target", "staging")
+	_, out, _ = h.run(t, "deployments", "--json", "--cluster", "staging")
 	if err := json.Unmarshal([]byte(out), &ds); err != nil || len(ds) != 2 || ds[0].Outcome != wire.OutcomeRolledBack || !ds[0].ByThisSession {
 		t.Fatalf("deployments --json: %v %s", err, out)
 	}
 }
 
-func TestTargetsTable(t *testing.T) {
+func TestClustersTable(t *testing.T) {
 	h := newHarness(t, workstation())
-	h.deploys.AddTarget(core.DeployTarget{ID: "t3", Name: "fresh", Kind: core.TargetTest, Host: "10.0.0.9"})
-	h.deploys.Backups = map[string]core.BackupStatus{"t1": {Configured: true, LastSuccess: time.Now().Add(-3 * time.Hour)}}
-	h.deploys.Info = map[string]core.TargetInfo{"t2": {Error: "ssh: connection timed out"}}
-	if code, _, _ := h.run(t, "deploy", "staging"); code != 0 {
+	h.deploys.AddCluster(core.ClusterView{Cluster: core.Cluster{ID: "c-fresh", Name: "fresh"}})
+	h.deploys.AddCluster(core.ClusterView{
+		Cluster: core.Cluster{ID: "c-shared", Name: "shared"},
+		Machines: []core.ClusterMachine{
+			{ID: "m1", Name: "alpha", System: "x86_64-linux", Reachable: true},
+			{ID: "m2", Name: "beta", Error: "ssh: connection timed out"},
+		},
+		Services: []core.ClusterService{
+			{ID: "cs1", ProjectID: "p1", Name: "web", MachineID: "m1", State: core.ServiceRunning, Spec: core.ClusterServiceSpec{Domains: []string{"web.example"}}},
+			{ID: "cs2", ProjectID: "p1", Name: "db", MachineID: "m2", State: core.ServiceDown, MoveError: "no machine has room"},
+		},
+	})
+	h.deploys.Backups = map[string]core.BackupStatus{"c-shared": {Configured: true, LastSuccess: time.Now().Add(-3 * time.Hour)}}
+	if code, _, _ := h.run(t, "deploy", "shared"); code != 0 {
 		t.Fatal(code)
 	}
 	h.deploys.Script = scripted(errors.New("build failed: syntax error"))
-	h.run(t, "deploy", "staging")
+	h.run(t, "deploy", "shared")
 
-	code, out, _ := h.run(t, "targets")
+	code, out, _ := h.run(t, "clusters")
 	if code != 0 {
 		t.Fatal(code)
 	}
@@ -491,79 +506,52 @@ func TestTargetsTable(t *testing.T) {
 		f := regexp.MustCompile(`\s{2,}`).Split(strings.TrimSpace(l), -1)
 		rows[f[0]] = f
 	}
-	if got := strings.Join(rows["NAME"], "|"); got != "NAME|KIND|HOST|SYSTEM|RUNNING|EXEC|BACKUP" {
+	if got := strings.Join(rows["NAME"], "|"); got != "NAME|MACHINES|RUNNING|BACKUP" {
 		t.Fatalf("header %q", got)
 	}
-	st := rows["staging"]
-	if len(st) != 7 || st[1] != "test" || st[2] != "staging.example.com" || st[3] != "x86_64-linux NixOS 26.11" || !regexp.MustCompile(`^0123456789ab live \d+s ago$`).MatchString(st[4]) || st[5] != "yes" || st[6] != "3h ago" {
-		t.Fatalf("staging row %q", st)
+	if sh := rows["shared"]; len(sh) != 4 || sh[1] != "1 of 2" || !regexp.MustCompile(`^0123456789ab live \d+s ago$`).MatchString(sh[2]) || sh[3] != "3h ago" {
+		t.Fatalf("shared row %q", sh)
 	}
-	if pr := rows["prod"]; pr[1] != "production" || pr[3] != "unreachable" || pr[4] != "nothing of this project" || pr[5] != "no" {
+	if pr := rows["prod"]; len(pr) != 4 || pr[1] != "1 of 1" || pr[2] != "nothing of this project" || pr[3] != "-" {
 		t.Fatalf("prod row %q", pr)
 	}
-	if fr := rows["fresh"]; fr[3] != "not ready" {
-		t.Fatalf("fresh row %q", fr)
-	}
-	contains(t, "notes", out,
-		"note: fresh: never checked by the user",
-		"note: prod: cannot be reached: ssh: connection timed out",
-		"note: staging: the latest deployment (", "did not go live: build failed: syntax error")
+	contains(t, "services and notes", out,
+		"shared: web on alpha, running web.example\n",
+		"shared: db on beta, down\n",
+		"note: fresh: has no machines yet",
+		"note: shared: beta: ssh: connection timed out",
+		"note: shared: db could not be moved: no machine has room",
+		"note: shared: the latest deployment (", "did not go live: build failed: syntax error")
 
-	var ts []wire.TargetView
-	_, out, _ = h.run(t, "targets", "--json", "--no-check")
-	if err := json.Unmarshal([]byte(out), &ts); err != nil || len(ts) != 3 || ts[2].Checked || ts[2].Current == nil {
-		t.Fatalf("targets --json: %v %s", err, out)
+	var cs []wire.ClusterView
+	_, out, _ = h.run(t, "clusters", "--json")
+	if err := json.Unmarshal([]byte(out), &cs); err != nil || len(cs) != 4 || cs[3].Current == nil || len(cs[3].Services) != 2 {
+		t.Fatalf("clusters --json: %v %s", err, out)
 	}
-	contains(t, "json field names", out, `"name"`, `"kind"`, `"host"`, `"allow_exec"`, `"ready"`, `"current"`, `"backup"`, `"outcome"`, `"commit"`)
-}
+	contains(t, "json field names", out, `"name"`, `"machines"`, `"services"`, `"current"`, `"backup"`, `"outcome"`, `"commit"`)
 
-func TestExecCommand(t *testing.T) {
-	h := newHarness(t, workstation())
-	h.deploys.ExecFn = func(tg core.DeployTarget, argv []string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
-		in, _ := io.ReadAll(stdin)
-		fmt.Fprintf(stdout, "%s|%s|%s", tg.Name, strings.Join(argv, ","), in)
-		fmt.Fprint(stderr, "unit app.service is failed\n")
-		return 3, nil
-	}
-	inv := h.app("piped", true)
-	code := inv.a.main([]string{"exec", "staging", "--", "systemctl", "status", "--no-pager", "app"})
-	if code != 3 || inv.stdout.String() != "staging|systemctl,status,--no-pager,app|piped" || inv.stderr.String() != "unit app.service is failed\n" {
-		t.Fatalf("exec: %d %q %q", code, inv.stdout.String(), inv.stderr.String())
-	}
-	// Without piped input the command reads EOF instead of hanging.
-	if code, out, _ := h.run(t, "exec", "staging", "--", "cat"); code != 3 || out != "staging|cat|" {
-		t.Fatalf("exec without stdin: %d %q", code, out)
-	}
-
-	code, out, errOut := h.run(t, "exec", "prod", "--", "id")
-	if code != wire.ExitForbidden || out != "" {
-		t.Fatalf("exec on production: %d %q", code, out)
-	}
-	contains(t, "stderr", errOut, "target prod does not allow remote commands for agents", "galactus deploy-logs")
-	if code, _, _ := h.run(t, "exec", "nowhere", "--", "id"); code != wire.ExitNotFound {
-		t.Fatalf("unknown target: %d", code)
-	}
-	if code, _, _ := h.run(t, "exec", "staging"); code != wire.ExitUsage {
-		t.Fatalf("no command: %d", code)
+	// A cluster without machines takes no deployment.
+	if code, _, errOut := h.run(t, "deploy", "fresh"); code != wire.ExitUsage || !strings.Contains(errOut, "no machines") {
+		t.Fatalf("deploy to an empty cluster: %d %q", code, errOut)
 	}
 }
 
 func TestBackupCommands(t *testing.T) {
 	h := newHarness(t, workstation())
-	h.deploys.Backups = map[string]core.BackupStatus{"t1": {Configured: true, LastSuccess: time.Now().Add(-26 * time.Hour), LastError: "no active backup timer on the target"}}
+	h.deploys.Backups = map[string]core.BackupStatus{"c-staging": {Configured: true, LastSuccess: time.Now().Add(-26 * time.Hour), LastError: "the bucket is gone"}}
 	if code, _, errOut := h.run(t, "backup", "staging"); code != wire.ExitNotFound || !strings.Contains(errOut, "no deployment") {
 		t.Fatalf("backup before any deployment: %d %q", code, errOut)
 	}
 	h.run(t, "deploy", "staging")
 	code, out, errOut := h.run(t, "backup", "staging")
-	if code != 0 || !strings.Contains(out, "snapshot snap0001: 5M of commit 0123456789ab on staging") {
+	if code != 0 || !strings.Contains(out, "snapshot snap0001: 5M of commit 0123456789ab in staging") {
 		t.Fatalf("backup: %d %q %q", code, out, errOut)
 	}
 	code, out, _ = h.run(t, "backups", "staging")
 	if code != 0 {
 		t.Fatal(code)
 	}
-	contains(t, "backups", out, "backups: configured, last success 26h ago", "last error: no active backup timer", "SNAPSHOT", "snap0001", "0123456789ab")
+	contains(t, "backups", out, "backups: configured, last success 26h ago", "last error: the bucket is gone", "SNAPSHOT", "snap0001", "0123456789ab")
 	var b wire.Backups
 	_, out, _ = h.run(t, "backups", "staging", "--json")
 	if err := json.Unmarshal([]byte(out), &b); err != nil || len(b.Snapshots) != 1 || !b.Status.Configured {
@@ -859,7 +847,7 @@ func TestDoctorCommand(t *testing.T) {
 			t.Errorf("%s is %q, want %q", name, status[name], want)
 		}
 	}
-	contains(t, "doctor", out, "usable: workstation; not now: laptop (offline, last seen 3h ago)", "staging (test), prod (production)", "1 uncommitted path(s)", "-> galactus run uses them")
+	contains(t, "doctor", out, "usable: workstation; not now: laptop (offline, last seen 3h ago)", "staging, prod", "1 uncommitted path(s)", "-> galactus run uses them")
 
 	var rep wire.Doctor
 	_, out, _ = h.run(t, "doctor", "--json")
@@ -908,7 +896,7 @@ func TestHelpIsABriefing(t *testing.T) {
 	}
 	// What an agent must learn from the deploy help.
 	_, out, _ := h.run(t, "deploy", "--help")
-	contains(t, "deploy --help", out, "real data and real users", "reverted", "galactus.json", "nixosConfigurations", `"version": 1`, "docs/deployments.md", "host key", "cannot be skipped")
+	contains(t, "deploy --help", out, "real data and real users", "go back to what ran before", "galactus.json", `"version": 1`, "docs/cluster.md", "SSH key", "cannot be skipped")
 	if _, out, _ := h.run(t, "help", "deploy"); !strings.HasPrefix(out, "usage: galactus deploy") {
 		t.Errorf("galactus help deploy: %q", out)
 	}
@@ -918,9 +906,9 @@ func TestHelpIsABriefing(t *testing.T) {
 func TestEveryListingHasJSON(t *testing.T) {
 	h := newHarness(t, workstation())
 	h.run(t, "deploy", "staging")
-	h.deploys.Backups = map[string]core.BackupStatus{"t1": {Configured: true}}
+	h.deploys.Backups = map[string]core.BackupStatus{"c-staging": {Configured: true}}
 	for _, args := range [][]string{
-		{"nodes"}, {"jobs"}, {"questions"}, {"previews"}, {"artifacts"}, {"targets"}, {"deployments"},
+		{"nodes"}, {"jobs"}, {"questions"}, {"previews"}, {"artifacts"}, {"clusters"}, {"deployments"},
 		{"backups", "staging"}, {"status"}, {"models"}, {"doctor"},
 	} {
 		code, out, errOut := h.run(t, append(args, "--json")...)

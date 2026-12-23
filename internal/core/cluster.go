@@ -6,22 +6,26 @@ import (
 	"time"
 )
 
-// The production cluster (docs/cluster.md): a few servers of the user that
-// together run the services projects declare, instead of one server per
-// project. The control plane decides where a service runs, moves it when its
-// machine is gone or emptied, and tells every machine where to send requests.
-// Owner: internal/deploy.
+// Clusters (docs/cluster.md): each is a few servers of the user that together
+// run the services projects declare, instead of one server per project. The
+// control plane decides where a service runs, moves it when its machine is
+// gone or emptied, and tells every machine where to send requests. Clusters
+// share nothing: a machine is in one of them, and each has its own private
+// network and proxy. Owner: internal/deploy.
 
-// ClusterTarget is the name under which the cluster is deployed to, and the
-// Deployment.TargetID of what was deployed there.
-const ClusterTarget = "cluster"
+type Cluster struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"` // unique, [a-z0-9-]
+	CreatedAt time.Time `json:"created_at"`
+}
 
 type ClusterMachine struct {
-	ID    string `json:"id"`
-	Name  string `json:"name"`
-	Host  string `json:"host"`
-	Port  int    `json:"port"`
-	KeyID string `json:"key_id"`
+	ID        string `json:"id"`
+	ClusterID string `json:"cluster_id"`
+	Name      string `json:"name"` // unique in its cluster
+	Host      string `json:"host"`
+	Port      int    `json:"port"`
+	KeyID     string `json:"key_id"`
 	// HostKey is pinned when the machine joins.
 	HostKey string `json:"host_key"`
 	// Address is the machine's address in the cluster's private network.
@@ -69,6 +73,7 @@ type ClusterServiceSpec struct {
 
 type ClusterService struct {
 	ID        string `json:"id"`
+	ClusterID string `json:"cluster_id"`
 	ProjectID string `json:"project_id"`
 	Name      string `json:"name"`
 	MachineID string `json:"machine_id"`
@@ -87,14 +92,17 @@ type ClusterService struct {
 	Moving bool                `json:"moving,omitempty"`
 }
 
+// ClusterView is a cluster with what is in it.
 type ClusterView struct {
+	Cluster
 	Machines []ClusterMachine `json:"machines"`
 	Services []ClusterService `json:"services"`
 }
 
 type ClusterJoin struct {
 	MachineLogin
-	Name string `json:"name"`
+	ClusterID string `json:"cluster_id"`
+	Name      string `json:"name"`
 }
 
 // MoveRequest moves a service. An empty MachineID lets the control plane
@@ -107,12 +115,19 @@ type MoveRequest struct {
 	FromBackup bool `json:"from_backup"`
 }
 
-const TopicCluster = "cluster" // ClusterView
+// TopicClusters carries every cluster, as Clusters returns them.
+const TopicClusters = "clusters" // []ClusterView
 
-// Cluster is what the user does with the cluster. Projects deploy to it with
-// Deployments.Deploy and the target ClusterTarget.
-type Cluster interface {
-	ClusterState(ctx context.Context) (ClusterView, error)
+// Clusters is what the user does with the clusters. Projects deploy to one
+// with Deployments.Deploy.
+type Clusters interface {
+	// Clusters returns all of them, by name.
+	Clusters(ctx context.Context) ([]ClusterView, error)
+	CreateCluster(ctx context.Context, name string) (Cluster, error)
+	// RenameCluster changes only the name: what runs there stays.
+	RenameCluster(ctx context.Context, clusterID, name string) (Cluster, error)
+	// DeleteCluster refuses while the cluster has machines.
+	DeleteCluster(ctx context.Context, clusterID string) error
 	// JoinCluster adds a machine that runs the cluster-machine NixOS module.
 	JoinCluster(ctx context.Context, req ClusterJoin) (ClusterMachine, error)
 	// DrainMachine stops or resumes placing services on a machine. Draining

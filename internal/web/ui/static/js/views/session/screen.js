@@ -11,7 +11,7 @@ import { can, mayUse, shares } from '../../core/me.js';
 import { scope } from '../../core/store.js';
 import { agentShort, fmtClock, plural } from '../../lib/format.js';
 import { activity } from '../../lib/timeline.js';
-import { statePill, avatar, iconButton, menu, sheet, confirm, busy, toast, toastError, errorBox, skeleton, field, select, note, progress, button } from '../../ui/kit.js';
+import { statePill, avatar, iconButton, menu, sheet, confirm, busy, toast, toastError, errorBox, skeleton, field, note, progress, button } from '../../ui/kit.js';
 import * as ambience from '../../ui/ambience.js';
 import { screenKeys } from '../../ui/shortcuts.js';
 import { createModel } from './model.js';
@@ -20,6 +20,7 @@ import { createComposer } from './composer.js';
 import { createPanel } from './panel.js';
 import { planList } from './toolviews.js';
 import { openHandoff } from './handoff.js';
+import { openDeploySheet } from '../deploy/shared.js';
 import { githubMissingNote } from '../integrations.js';
 import { pushes } from '../project-settings.js';
 
@@ -325,32 +326,7 @@ export function mountSession(root, id, ctx, opts = {}) {
 
   function deployTo() {
     const sess = model.session.value;
-    data.need('targets').catch(() => {});
-    sheet({ title: 'Deploy this branch' }, (close) => {
-      const targets = data.targets.value;
-      if (!targets.length) return { body: [h('p', { class: 'muted' }, 'No deployment targets yet.'), button('Add a target', { href: '/deploy', kind: 'primary' })] };
-      const sel = select(targets.map((t) => ({ value: t.id, label: `${t.name} (${t.kind})` })), targets[0].id);
-      const warn = h('div');
-      const paint = () => {
-        const t = data.targets.get(sel.value);
-        mount(warn, t && t.kind === 'production' ? note('This is a production target. A backup is taken first; the previous system stays available for rollback.', { tone: 'warning', icon: 'production' }) : null);
-      };
-      sel.addEventListener('change', paint);
-      paint();
-      const err = h('div');
-      const ok = h('button', { class: 'btn btn-primary', type: 'button' }, icon('rocket'), 'Deploy');
-      ok.addEventListener('click', () => busy(ok, async () => {
-        const dep = await api.deploy.start({ project_id: sess.project_id, session_id: id, target: sel.value });
-        data.deployments.upsert(dep);
-        model.deployments.set([dep, ...model.deployments.value]);
-        close();
-        toast('Deployment started.', { tone: 'ok', action: { label: 'Watch', run: () => ctx.navigate(`/deploy/deployments/${dep.id}`) } });
-      }, err));
-      return {
-        body: [h('p', { class: 'muted small' }, 'Deploys the tip of ', h('span', { class: 'mono' }, sess.branch || 'the session branch'), ' as a NixOS rebuild of the project flake.'), field('Target', sel), warn, err],
-        foot: [h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => close() }, 'Cancel'), ok],
-      };
-    });
+    openDeploySheet(ctx, { projectID: sess.project_id, session: sess, onstart: (dep) => model.deployments.set([dep, ...model.deployments.value.filter((d) => d.id !== dep.id)]) });
   }
 
   async function closeSession() {
@@ -399,7 +375,7 @@ export function mountSession(root, id, ctx, opts = {}) {
       pr ? { icon: 'pr', label: `Pull request #${pr.pr.number}`, hint: pr.pr.title, href: pr.pr.url, external: true } : closed ? null : shipAction,
       { icon: 'question', label: 'Ask about the project', hint: 'How it is doing as a whole, not just here', run: () => openChat(sess.project_id) },
       closed ? null : { icon: 'refresh', label: 'Sync with the default branch', hint: 'Fetch it and ask the agent to merge', run: sync },
-      closed || !can('instance.manage') ? null : { icon: 'rocket', label: 'Deploy to a target', hint: 'NixOS rebuild of this branch', run: deployTo },
+      closed || !can('instance.manage') ? null : { icon: 'rocket', label: 'Deploy this branch', hint: 'Run its services in a cluster', run: deployTo },
       closed ? null : { icon: 'handoff', label: 'Switch model or account', hint: 'Continue with the queue and a written handover', run: handoff },
       closed || sess.state === 'paused' ? null : { icon: 'terminal', label: 'Open terminal', hint: 'The agent CLI itself, attached', run: () => ctx.navigate(`/sessions/${id}/terminal`) },
       { icon: 'file-diff', label: 'Files changed', hint: 'What this session edited', run: () => import('./panel.js').then((m) => m.openDiff(model, '')) },

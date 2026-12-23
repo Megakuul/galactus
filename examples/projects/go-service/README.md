@@ -2,21 +2,19 @@
 
 A small notes API in Go (`GET /health`, `GET|POST /notes`,
 `GET|DELETE /notes/{id}`) stored in SQLite, and the reference for a project
-Galactus deploys: a NixOS system per target, a hardened systemd service with
-its state under `/var/lib`, and a `galactus.json` that declares backups and
-the health check.
+Galactus deploys: a package of the flake that runs as a service in a
+[cluster](../../../docs/cluster.md), and a `galactus.json` that declares its
+memory, domain, health check and persistent data.
 
 ## Layout
 
 | Path | What |
 |---|---|
 | `main.go`, `server.go`, `store.go`, `server_test.go` | the service |
-| `flake.nix` | package, devShell, NixOS module, one `nixosConfigurations` entry per target, checks |
+| `flake.nix` | the package `go-service`, devShell, checks |
 | `nix/package.nix` | `buildGoModule`: static binary (`CGO_ENABLED=0`), version from git, tests in `checkPhase` |
-| `nix/module.nix` | `services.go-service`: user, state directory, hardening |
-| `nix/hosts/` | `common.nix` (every server), `test.nix`, `prod.nix`, a hardware placeholder |
-| `nix/vm-test.nix` | boots the service in a VM and runs the health check, dump and restore commands of `galactus.json` |
-| `galactus.json` | deploy declaration for the targets `test` and `prod` |
+| `nix/vm-test.nix` | runs the package in a VM the way a cluster does, with what `galactus.json` declares |
+| `galactus.json` | what a cluster runs of this project: the service `notes` |
 | `docs/` | project memory: IDEA, REQUIREMENTS, STATUS, DECISIONS |
 
 ## Commands
@@ -26,7 +24,6 @@ nix develop -c go test ./...          # tests
 nix develop -c golangci-lint run      # lint
 nix flake check -L                    # package + tests + VM test (needs KVM)
 nix build                             # ./result/bin/go-service
-nix eval .#nixosConfigurations.prod.config.system.build.toplevel.drvPath
 ```
 
 Inside a Galactus session the same through a node: `galactus run -- go test ./...`,
@@ -34,38 +31,31 @@ Inside a Galactus session the same through a node: `galactus run -- go test ./..
 
 ## Deploying
 
-1. Register the servers in Galactus as targets named `test` (kind test) and
-   `prod` (kind production).
-2. Put the control plane's public key into `nix/hosts/common.nix`
-   (`authorizedKeys`) and the server's real hardware configuration in place
-   of `nix/hosts/hardware-placeholder.nix`.
-3. Install the first generation by hand (`nixos-anywhere --flake .#prod root@host`
-   or `nixos-rebuild switch --flake .#prod --target-host root@host`). From
-   then on: `galactus deploy test`, `galactus deploy prod`.
+1. Have a cluster in Galactus (**Deploy > Clusters**, `docs/cluster.md` in the
+   Galactus repository) and a repository for backups.
+2. Put your own host name into `domains` in `galactus.json` and point its DNS
+   record to one of the cluster's servers.
+3. `galactus deploy <cluster>`. `galactus clusters` lists them.
 
-A deploy builds on the server, activates, runs the health check
-(`curl /health`, which also pings the database) and reverts by itself if the
-server becomes unreachable or unhealthy. Production deploys take a backup
-first.
+There is nothing about a particular cluster in this repository: the same
+declaration runs in each one you deploy to.
 
-## Why `galactus.json` declares a database and no directory
+A deploy backs up the notes, builds the package on the server it will run on,
+starts it and asks `/health`, which also pings the database. If that fails,
+the version from before runs again.
 
-The only state is `/var/lib/go-service/notes.sqlite`. A file snapshot of a
-live SQLite file is not guaranteed consistent, so it is declared as a
-database: `sqlite3 .dump` writes a consistent SQL dump (WAL mode lets it read
-while the service writes) and the restore replaces the file from that dump
-while `go-service.service` is stopped. Listing `/var/lib/go-service` under
-`state.directories` as well would back up the raw file a second time for
-nothing. A service with files besides its database (uploads) lists their
-directory there.
+## What the service does for the cluster
 
-The commands use `runuser -u go-service` so restored files keep the
-service's owner, and `test -f` so that a dump before the very first start
-fails instead of creating an empty database.
+- It listens on `$HOST:$PORT`. Without them, by hand, on `127.0.0.1:8080`.
+- It keeps its database in `$STATE_DIRECTORY`, the only place it can write to.
+  `"persistent": true` in `galactus.json` asks for that directory; it is
+  backed up and moves with the service.
+- It logs to standard output and ends on SIGTERM.
+
+A backup copies the files while the service runs. SQLite survives that like a
+power cut, which is what the VM test checks. A database that does not has to
+write its own dumps into the directory.
 
 ## Using this as a starter
 
-Copy the directory into its own repository, then change the `galactus`
-input in `flake.nix` from `path:../../..` to `github:megakuul/galactus` and
-run `nix flake lock`. The relative path only works inside the Galactus
-repository.
+Copy the directory into its own repository.

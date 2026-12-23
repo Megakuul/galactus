@@ -1,4 +1,4 @@
-# What fleet machines and deployment machines have in common: a minimal
+# What fleet machines and cluster machines have in common: a minimal
 # NixOS on one disk, reachable by SSH key only. The machine's own values
 # (disk, keys, name) are in the machine.nix the installer writes.
 {

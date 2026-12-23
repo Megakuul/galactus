@@ -40,19 +40,18 @@ func commitText(c string) string {
 	return "`" + shortSHA(c) + "`"
 }
 
-// targetLabel is "**name** (kind)", falling back to the ID when the target
-// is gone.
-func (b *Bot) targetLabel(ctx context.Context, id string) (string, bool) {
-	t, err := b.deps.Deployments.GetTarget(ctx, id)
+// clusterLabel is "**name**", falling back to the ID when the cluster is gone.
+func (b *Bot) clusterLabel(ctx context.Context, id string) string {
+	c, err := b.deps.Deployments.Cluster(ctx, id)
 	if err != nil {
-		return "**" + shortID(id) + "**", false
+		return "**" + shortID(id) + "**"
 	}
-	return fmt.Sprintf("**%s** (%s)", t.Name, t.Kind), t.Kind == core.TargetProduction
+	return "**" + c.Name + "**"
 }
 
 // onDeployment posts start, live, failure and revert of a deployment in the
 // session thread, or the project channel when no session started it.
-// Production posts mention the user so the phone notifies.
+// They mention the user so the phone notifies.
 func (b *Bot) onDeployment(ctx context.Context, d core.Deployment) {
 	if b.deps.Deployments == nil || d.ID == "" {
 		return
@@ -66,38 +65,36 @@ func (b *Bot) onDeployment(ctx context.Context, d core.Deployment) {
 	if rec.Final != "" || (!terminal && rec.Started) {
 		return
 	}
-	target, prod := b.targetLabel(ctx, d.TargetID)
+	cluster := b.clusterLabel(ctx, d.ClusterID)
 	var text string
 	switch d.State {
 	case core.DeployLive:
-		text = fmt.Sprintf("✅ %s is live on %s.", commitText(d.Commit), target)
+		text = fmt.Sprintf("✅ %s is live on %s.", commitText(d.Commit), cluster)
 	case core.DeployFailed:
 		reason := strings.TrimSpace(d.Error)
 		if reason == "" {
 			reason = "no reason given; see the log in the web UI"
 		}
-		text = fmt.Sprintf("❌ Deployment of %s to %s failed: %s", commitText(d.Commit), target, truncate(reason, 800))
+		text = fmt.Sprintf("❌ Deployment of %s to %s failed: %s", commitText(d.Commit), cluster, truncate(reason, 800))
 	case core.DeployRolledBack:
-		text = fmt.Sprintf("↩️ %s was rolled back to %s.", target, commitText(d.Commit))
+		text = fmt.Sprintf("↩️ %s was rolled back to %s.", cluster, commitText(d.Commit))
 	case core.DeployCanceled:
-		text = fmt.Sprintf("🚫 Deployment of %s to %s was canceled.", commitText(d.Commit), target)
+		text = fmt.Sprintf("🚫 Deployment of %s to %s was canceled.", commitText(d.Commit), cluster)
 	default:
-		text = fmt.Sprintf("🚀 Deployment of %s to %s started.", commitText(d.Commit), target)
+		text = fmt.Sprintf("🚀 Deployment of %s to %s started.", commitText(d.Commit), cluster)
 	}
-	if prod {
-		text = b.userMention() + " " + text
-	}
+	text = b.userMention() + " " + text
 	b.record(ctx, histEntry{Key: "dep:" + d.ID, T: orNow(d.EndedAt, orNow(d.StartedAt, b.now())), Kind: histDeploy,
-		ProjectID: d.ProjectID, SessionID: d.SessionID, Text: deployHistText(target, d)})
+		ProjectID: d.ProjectID, SessionID: d.SessionID, Text: deployHistText(cluster, d)})
 
 	var err error
 	if d.SessionID != "" {
-		_, err = b.postToSession(ctx, d.SessionID, []string{text}, prod)
+		_, err = b.postToSession(ctx, d.SessionID, []string{text}, true)
 		if errors.Is(err, core.ErrNotFound) && d.ProjectID != "" {
-			_, err = b.postToProject(ctx, d.ProjectID, []string{text}, prod)
+			_, err = b.postToProject(ctx, d.ProjectID, []string{text}, true)
 		}
 	} else if d.ProjectID != "" {
-		_, err = b.postToProject(ctx, d.ProjectID, []string{text}, prod)
+		_, err = b.postToProject(ctx, d.ProjectID, []string{text}, true)
 	}
 	if err != nil {
 		b.log.Warn("post deployment", "deployment", d.ID, "err", err)
@@ -113,8 +110,8 @@ func (b *Bot) onDeployment(ctx context.Context, d core.Deployment) {
 	}
 }
 
-func deployHistText(target string, d core.Deployment) string {
-	return fmt.Sprintf("%s → %s: %s", commitText(d.Commit), strings.ReplaceAll(target, "**", ""), d.State)
+func deployHistText(cluster string, d core.Deployment) string {
+	return fmt.Sprintf("%s → %s: %s", commitText(d.Commit), strings.ReplaceAll(cluster, "**", ""), d.State)
 }
 
 // ------------------------------------------------------------ confirmation
@@ -124,7 +121,7 @@ func deployHistText(target string, d core.Deployment) string {
 type pendingConfirm struct {
 	Action    string    `json:"action"` // "deploy" or "rollback"
 	ProjectID string    `json:"project_id"`
-	TargetID  string    `json:"target_id"`
+	ClusterID string    `json:"cluster_id"`
 	UserID    string    `json:"user_id"`
 	Expires   time.Time `json:"expires"`
 }
@@ -136,11 +133,11 @@ const (
 	cidCancel  = "c:n:" // c:n:<token>
 )
 
-func (b *Bot) newConfirm(ctx context.Context, i *dg.Interaction, action, projectID, targetID string) (string, time.Time, error) {
+func (b *Bot) newConfirm(ctx context.Context, i *dg.Interaction, action, projectID, clusterID string) (string, time.Time, error) {
 	token := core.NewID()
 	exp := b.now().Add(confirmTTL)
 	err := b.kvPutJSON(ctx, nsConfirm, token, pendingConfirm{
-		Action: action, ProjectID: projectID, TargetID: targetID,
+		Action: action, ProjectID: projectID, ClusterID: clusterID,
 		UserID: interactionUser(i), Expires: exp,
 	})
 	return token, exp, err
@@ -216,9 +213,9 @@ func (b *Bot) onConfirm(i *dg.Interaction, token string, yes bool) {
 	var content string
 	switch pc.Action {
 	case "deploy":
-		content = b.doDeploy(ctx, pc.ProjectID, pc.TargetID)
+		content = b.doDeploy(ctx, pc.ProjectID, pc.ClusterID)
 	case "rollback":
-		content = b.doRollback(ctx, pc.ProjectID, pc.TargetID)
+		content = b.doRollback(ctx, pc.ProjectID, pc.ClusterID)
 	default:
 		content = "⚠️ Unknown action."
 	}
@@ -269,9 +266,9 @@ func (b *Bot) projectFor(ctx context.Context, i *dg.Interaction, name string) (c
 	return core.Project{}, errors.New("name a project, or use the command in a project channel")
 }
 
-// lastLive is the latest live deployment of the project on the target.
-func (b *Bot) lastLive(ctx context.Context, projectID, targetID string) (core.Deployment, bool) {
-	ds, err := b.deps.Deployments.List(ctx, projectID, targetID, 20)
+// lastLive is the latest live deployment of the project in the cluster.
+func (b *Bot) lastLive(ctx context.Context, projectID, clusterID string) (core.Deployment, bool) {
+	ds, err := b.deps.Deployments.List(ctx, projectID, clusterID, 20)
 	if err != nil {
 		return core.Deployment{}, false
 	}
@@ -289,9 +286,9 @@ func (b *Bot) cmdDeploy(i *dg.Interaction, o cmdOpts) {
 	}
 	ctx, cancel := b.ctx(callTimeout)
 	defer cancel()
-	t, err := b.deps.Deployments.GetTarget(ctx, o.str("target"))
+	c, err := b.deps.Deployments.Cluster(ctx, o.str("cluster"))
 	if err != nil {
-		b.respondEphemeral(i, "⚠️ Unknown target: "+err.Error(), nil)
+		b.respondEphemeral(i, "⚠️ Unknown cluster: "+err.Error(), nil)
 		return
 	}
 	p, err := b.projectFor(ctx, i, o.str("project"))
@@ -303,28 +300,25 @@ func (b *Bot) cmdDeploy(i *dg.Interaction, o cmdOpts) {
 		b.respondEphemeral(i, "⚠️ "+p.Name+" is archived.", nil)
 		return
 	}
-	if t.Kind == core.TargetProduction {
-		token, exp, err := b.newConfirm(ctx, i, "deploy", p.ID, t.ID)
-		if err != nil {
-			b.respondEphemeral(i, "⚠️ "+err.Error(), nil)
-			return
-		}
-		branch := p.DefaultBranch
-		if branch == "" {
-			branch = "default branch"
-		}
-		var sb strings.Builder
-		sb.WriteString("⚠️ **Deploy to production?**\n")
-		fmt.Fprintf(&sb, "Project: **%s**\nTarget: **%s** (production, %s)\n", p.Name, t.Name, t.Host)
-		fmt.Fprintf(&sb, "Commit: tip of `%s`, resolved when the deployment starts", branch)
-		if d, ok := b.lastLive(ctx, p.ID, t.ID); ok {
-			fmt.Fprintf(&sb, " (live now: `%s`)", shortSHA(d.Commit))
-		}
-		fmt.Fprintf(&sb, "\n-# A backup is taken first. This button expires <t:%d:R>.", exp.Unix())
-		b.respondEphemeral(i, sb.String(), confirmButtons(token, "Deploy to production"))
+	// What runs in a cluster is for real, so it is always asked.
+	token, exp, err := b.newConfirm(ctx, i, "deploy", p.ID, c.ID)
+	if err != nil {
+		b.respondEphemeral(i, "⚠️ "+err.Error(), nil)
 		return
 	}
-	b.deferred(i, func(ctx context.Context) string { return b.doDeploy(ctx, p.ID, t.ID) })
+	branch := p.DefaultBranch
+	if branch == "" {
+		branch = "default branch"
+	}
+	var sb strings.Builder
+	sb.WriteString("⚠️ **Deploy?**\n")
+	fmt.Fprintf(&sb, "Project: **%s**\nCluster: **%s**\n", p.Name, c.Name)
+	fmt.Fprintf(&sb, "Commit: tip of `%s`, resolved when the deployment starts", branch)
+	if d, ok := b.lastLive(ctx, p.ID, c.ID); ok {
+		fmt.Fprintf(&sb, " (live now: `%s`)", shortSHA(d.Commit))
+	}
+	fmt.Fprintf(&sb, "\n-# Its data is backed up first. This button expires <t:%d:R>.", exp.Unix())
+	b.respondEphemeral(i, sb.String(), confirmButtons(token, "Deploy"))
 }
 
 // deferred answers within Discord's 3 s with a "thinking" ephemeral reply
@@ -351,7 +345,7 @@ func (b *Bot) deferredFor(i *dg.Interaction, d time.Duration, fn func(ctx contex
 
 func deployErr(what string, err error) string {
 	if errors.Is(err, core.ErrConflict) {
-		return "⚠️ " + what + ": the target is busy with another deployment, rollback or backup."
+		return "⚠️ " + what + ": the project's services there are busy with another deployment, rollback, move or backup."
 	}
 	return "⚠️ " + what + ": " + err.Error()
 }
@@ -363,23 +357,23 @@ func (b *Bot) where(ctx context.Context, projectID string) string {
 	return ""
 }
 
-func (b *Bot) doDeploy(ctx context.Context, projectID, targetID string) string {
+func (b *Bot) doDeploy(ctx context.Context, projectID, clusterID string) string {
 	// No session and no Ref: the tip of the default branch (core contract).
-	d, err := b.deps.Deployments.Deploy(ctx, core.DeployRequest{ProjectID: projectID, Target: targetID})
+	d, err := b.deps.Deployments.Deploy(ctx, core.DeployRequest{ProjectID: projectID, Cluster: clusterID})
 	if err != nil {
 		return deployErr("Could not deploy", err)
 	}
-	target, _ := b.targetLabel(ctx, d.TargetID)
-	return fmt.Sprintf("🚀 Deploying %s to %s.%s", commitText(d.Commit), target, b.where(ctx, projectID))
+	cluster := b.clusterLabel(ctx, d.ClusterID)
+	return fmt.Sprintf("🚀 Deploying %s to %s.%s", commitText(d.Commit), cluster, b.where(ctx, projectID))
 }
 
-func (b *Bot) doRollback(ctx context.Context, projectID, targetID string) string {
-	d, err := b.deps.Deployments.Rollback(ctx, projectID, targetID, "")
+func (b *Bot) doRollback(ctx context.Context, projectID, clusterID string) string {
+	d, err := b.deps.Deployments.Rollback(ctx, projectID, clusterID, "")
 	if err != nil {
 		return deployErr("Could not roll back", err)
 	}
-	target, _ := b.targetLabel(ctx, d.TargetID)
-	return fmt.Sprintf("↩️ Rolling back %s.%s", target, b.where(ctx, projectID))
+	cluster := b.clusterLabel(ctx, d.ClusterID)
+	return fmt.Sprintf("↩️ Rolling back %s.%s", cluster, b.where(ctx, projectID))
 }
 
 func (b *Bot) cmdRollback(i *dg.Interaction, o cmdOpts) {
@@ -388,9 +382,9 @@ func (b *Bot) cmdRollback(i *dg.Interaction, o cmdOpts) {
 	}
 	ctx, cancel := b.ctx(callTimeout)
 	defer cancel()
-	t, err := b.deps.Deployments.GetTarget(ctx, o.str("target"))
+	c, err := b.deps.Deployments.Cluster(ctx, o.str("cluster"))
 	if err != nil {
-		b.respondEphemeral(i, "⚠️ Unknown target: "+err.Error(), nil)
+		b.respondEphemeral(i, "⚠️ Unknown cluster: "+err.Error(), nil)
 		return
 	}
 	p, err := b.projectFor(ctx, i, o.str("project"))
@@ -398,20 +392,20 @@ func (b *Bot) cmdRollback(i *dg.Interaction, o cmdOpts) {
 		b.respondEphemeral(i, "⚠️ "+err.Error(), nil)
 		return
 	}
-	live, ok := b.lastLive(ctx, p.ID, t.ID)
+	live, ok := b.lastLive(ctx, p.ID, c.ID)
 	if !ok {
-		b.respondEphemeral(i, fmt.Sprintf("Nothing to roll back: %s has no live deployment on %s.", p.Name, t.Name), nil)
+		b.respondEphemeral(i, fmt.Sprintf("Nothing to roll back: %s has no live deployment in %s.", p.Name, c.Name), nil)
 		return
 	}
-	token, exp, err := b.newConfirm(ctx, i, "rollback", p.ID, t.ID)
+	token, exp, err := b.newConfirm(ctx, i, "rollback", p.ID, c.ID)
 	if err != nil {
 		b.respondEphemeral(i, "⚠️ "+err.Error(), nil)
 		return
 	}
 	var sb strings.Builder
 	sb.WriteString("↩️ **Roll back?**\n")
-	fmt.Fprintf(&sb, "Project: **%s**\nTarget: **%s** (%s, %s)\n", p.Name, t.Name, t.Kind, t.Host)
-	fmt.Fprintf(&sb, "Live now: `%s` since %s; returns to the system that ran before it.\n", shortSHA(live.Commit), discordTime(orNow(live.EndedAt, live.StartedAt)))
+	fmt.Fprintf(&sb, "Project: **%s**\nCluster: **%s**\n", p.Name, c.Name)
+	fmt.Fprintf(&sb, "Live now: `%s` since %s; returns to the version that ran before it.\n", shortSHA(live.Commit), discordTime(orNow(live.EndedAt, live.StartedAt)))
 	fmt.Fprintf(&sb, "-# Data is not touched. This button expires <t:%d:R>.", exp.Unix())
 	b.respondEphemeral(i, sb.String(), confirmButtons(token, "Roll back"))
 }
@@ -430,35 +424,33 @@ func deployIcon(s core.DeploymentState) string {
 	return "⏳"
 }
 
-func (b *Bot) cmdTargets(i *dg.Interaction) {
+func (b *Bot) cmdClusters(i *dg.Interaction) {
 	if b.noDeployments(i) {
 		return
 	}
 	ctx, cancel := b.ctx(callTimeout)
 	defer cancel()
-	ts, err := b.deps.Deployments.ListTargets(ctx)
+	cs, err := b.deps.Deployments.Clusters(ctx)
 	if err != nil {
 		b.respondEphemeral(i, "⚠️ "+err.Error(), nil)
 		return
 	}
 	names := b.projectNames(ctx)
 	var lines []string
-	for _, t := range ts {
-		kind := "🧪 test"
-		if t.Kind == core.TargetProduction {
-			kind = "🔴 production"
+	for _, c := range cs {
+		l := fmt.Sprintf("• **%s** · %d machine%s · %d service%s", c.Name, len(c.Machines), plural(len(c.Machines)), len(c.Services), plural(len(c.Services)))
+		for _, m := range c.Machines {
+			if !m.Reachable {
+				l += "\n  🔴 " + m.Name + " does not answer"
+			}
 		}
-		l := fmt.Sprintf("• **%s** · %s · %s", t.Name, kind, t.Host)
-		if t.AllowExec {
-			l += " · agent exec allowed"
-		}
-		if ds, err := b.deps.Deployments.List(ctx, "", t.ID, 1); err == nil && len(ds) > 0 {
+		if ds, err := b.deps.Deployments.List(ctx, "", c.ID, 1); err == nil && len(ds) > 0 {
 			d := ds[0]
 			l += fmt.Sprintf("\n  -# last: %s %s `%s` %s", deployIcon(d.State), names[d.ProjectID], shortSHA(d.Commit), discordTime(d.StartedAt))
 		}
 		lines = append(lines, l)
 	}
-	b.respondEphemeral(i, fitLines(fmt.Sprintf("**Targets** (%d)", len(ts)), lines, msgLimit), nil)
+	b.respondEphemeral(i, fitLines(fmt.Sprintf("**Clusters** (%d)", len(cs)), lines, msgLimit), nil)
 }
 
 func (b *Bot) cmdDeployments(i *dg.Interaction, o cmdOpts) {
@@ -467,7 +459,7 @@ func (b *Bot) cmdDeployments(i *dg.Interaction, o cmdOpts) {
 	}
 	ctx, cancel := b.ctx(callTimeout)
 	defer cancel()
-	var pid, tid string
+	var pid, cid string
 	if s := o.str("project"); s != "" {
 		p, err := b.resolveProject(ctx, s)
 		if err != nil {
@@ -476,29 +468,29 @@ func (b *Bot) cmdDeployments(i *dg.Interaction, o cmdOpts) {
 		}
 		pid = p.ID
 	}
-	if s := o.str("target"); s != "" {
-		t, err := b.deps.Deployments.GetTarget(ctx, s)
+	if s := o.str("cluster"); s != "" {
+		c, err := b.deps.Deployments.Cluster(ctx, s)
 		if err != nil {
-			b.respondEphemeral(i, "⚠️ Unknown target: "+err.Error(), nil)
+			b.respondEphemeral(i, "⚠️ Unknown cluster: "+err.Error(), nil)
 			return
 		}
-		tid = t.ID
+		cid = c.ID
 	}
-	ds, err := b.deps.Deployments.List(ctx, pid, tid, 15)
+	ds, err := b.deps.Deployments.List(ctx, pid, cid, 15)
 	if err != nil {
 		b.respondEphemeral(i, "⚠️ "+err.Error(), nil)
 		return
 	}
 	names := b.projectNames(ctx)
-	tnames := map[string]string{}
-	if ts, err := b.deps.Deployments.ListTargets(ctx); err == nil {
-		for _, t := range ts {
-			tnames[t.ID] = t.Name
+	cnames := map[string]string{}
+	if cs, err := b.deps.Deployments.Clusters(ctx); err == nil {
+		for _, c := range cs {
+			cnames[c.ID] = c.Name
 		}
 	}
 	var lines []string
 	for _, d := range ds {
-		l := fmt.Sprintf("• %s `%s` %s → **%s** · %s · %s", deployIcon(d.State), shortSHA(d.Commit), names[d.ProjectID], tnames[d.TargetID], d.State, discordTime(d.StartedAt))
+		l := fmt.Sprintf("• %s `%s` %s → **%s** · %s · %s", deployIcon(d.State), shortSHA(d.Commit), names[d.ProjectID], cnames[d.ClusterID], d.State, discordTime(d.StartedAt))
 		if d.State == core.DeployFailed && d.Error != "" {
 			l += "\n  -# " + truncate(firstLine(d.Error), 150)
 		}

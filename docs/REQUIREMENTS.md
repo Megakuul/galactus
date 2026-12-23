@@ -202,40 +202,35 @@ never run on those systems. `docs/STATUS.md` lists what was verified and how.
 - Git hosts other than GitHub.
 - GPU access inside the Windows VM.
 
-## R10 Deployment targets
+## R10 Deployments to clusters
 
-Added 2026-12-21. Implemented in `internal/deploy`; behaviour in
-`docs/deployments.md`.
+Added 2026-12-21 for single servers ("targets"), which D92 removed on
+2026-12-23. Implemented in `internal/deploy`; behaviour in `docs/cluster.md`.
 
-- R10.1 Servers can be registered as deployment targets that run a project
-  for weeks or months, for testing or productively. Each is marked `test` or
-  `production`. **Met.**
-- R10.2 Deployment is a NixOS rebuild of the project's flake pushed over SSH.
-  The build runs on the target or on a node, not on the control plane.
-  The previous system generation can be rolled back to. **Partly.** Builds
-  run on the target only (D28). Activation reverts itself on failure (D29).
+- R10.1 A few servers form a cluster that runs the services of projects for
+  weeks or months. There can be several clusters; they have names and share
+  nothing. **Met.**
+- R10.2 Deployment is pushed over SSH from the project's flake. The build runs
+  on the servers, not on the control plane (D28). The previous version can be
+  rolled back to, and comes back by itself when the new one fails its health
+  check. **Met.**
 - R10.3 The user gives SSH keys to the control plane (generated there or
   imported). Private keys never enter a session. Host keys are pinned.
   **Met.**
-- R10.4 Agents may deploy to any target, including production, without
-  approval. **Met**, with a backup before every production deploy that
-  agents cannot skip (D22).
-- R10.5 Agents can run commands and read logs on a target through the control
-  plane where the target allows it (default: test targets only). Every action
-  on a target is recorded in an audit log. **Met.**
-- R10.6 Each project declares its persistent data (directories, databases).
-  Galactus runs scheduled, encrypted backups to a storage location configured
-  once, shows the last successful backup per deployment, takes a backup before
-  each production deploy, and can restore. Restore is a user action only.
-  **Met**, with two storage locations instead of one (D21).
-
-- R10.7 (2026-12-23) A few servers can form a production cluster: the user
-  registers them with an SSH key, Galactus installs NixOS on them, decides
-  which project's services run where, moves services when a server is full,
-  emptied or gone, and routes to wherever they run. **Met** except that DNS
-  records have to be changed by hand when the server they point to is gone
-  (`docs/cluster.md`, D66). Tested on virtual servers; a real one is untried,
-  see STATUS.
+- R10.4 Agents may deploy to any cluster without approval. **Met**, with a
+  backup of persistent services before every deployment that agents cannot
+  skip (D22).
+- R10.5 Every action in a cluster is recorded in an audit log. **Met.** Agents
+  running commands on servers went away with the targets (D92).
+- R10.6 Each project declares which of its services keep data. Galactus runs
+  scheduled, encrypted backups to a storage location configured once, shows the
+  last successful one, takes one before each deployment, and can restore.
+  Restore is a user action only. **Met.**
+- R10.7 (2026-12-23) The user registers servers with an SSH key, Galactus
+  installs NixOS on them, decides which project's services run where, moves
+  services when a server is full, emptied or gone, and routes to wherever they
+  run. **Met** except that DNS records have to be changed by hand when the
+  server they point to is gone (D66). See STATUS for what was tried where.
 
 Not in the first version: GitOps pull, running a deployment on a reserved
 slice of a node, custom deploy scripts, building on a node.

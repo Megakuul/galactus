@@ -176,25 +176,23 @@ func (s *Server) routes() {
 	h("POST /machines/look", ruleCan(access.ManageInstance), s.lookAtMachine)
 	h("DELETE /machines/{id}", ruleCan(access.ManageInstance), s.removeMachineInstall)
 	h("GET /machines/{id}/logs", ruleCan(access.ManageInstance), s.machineLogs)
-	h("GET /cluster", ruleCan(access.ManageInstance), s.clusterState)
-	h("POST /cluster/machines", ruleCan(access.ManageInstance), s.joinCluster)
-	h("POST /cluster/machines/{id}/drain", ruleCan(access.ManageInstance), s.drainMachine)
-	h("DELETE /cluster/machines/{id}", ruleCan(access.ManageInstance), s.removeMachine)
-	h("DELETE /cluster/services/{id}", ruleCan(access.ManageInstance), s.removeService)
-	h("POST /cluster/services/{id}/move", ruleCan(access.ManageInstance), s.moveService)
-	h("GET /cluster/services/{id}/logs", ruleCan(access.ManageInstance), s.serviceLogs)
-	h("GET /cluster/services/{id}/snapshots", ruleCan(access.ManageInstance), s.serviceSnapshots)
-	h("POST /cluster/services/{id}/restore", ruleCan(access.ManageInstance), s.restoreService)
+	h("GET /clusters", ruleCan(access.ManageInstance), s.listClusters)
+	h("POST /clusters", ruleCan(access.ManageInstance), s.createCluster)
+	h("PUT /clusters/{id}", ruleCan(access.ManageInstance), s.renameCluster)
+	h("DELETE /clusters/{id}", ruleCan(access.ManageInstance), s.deleteCluster)
+	h("GET /clusters/{id}/audit", ruleCan(access.ManageInstance), s.clusterAudit)
+	h("POST /clusters/{id}/machines", ruleCan(access.ManageInstance), s.joinCluster)
+	h("POST /clusters/machines/{id}/drain", ruleCan(access.ManageInstance), s.drainMachine)
+	h("DELETE /clusters/machines/{id}", ruleCan(access.ManageInstance), s.removeMachine)
+	h("DELETE /clusters/services/{id}", ruleCan(access.ManageInstance), s.removeService)
+	h("POST /clusters/services/{id}/move", ruleCan(access.ManageInstance), s.moveService)
+	h("GET /clusters/services/{id}/logs", ruleCan(access.ManageInstance), s.serviceLogs)
+	h("GET /clusters/services/{id}/snapshots", ruleCan(access.ManageInstance), s.serviceSnapshots)
+	h("POST /clusters/services/{id}/restore", ruleCan(access.ManageInstance), s.restoreService)
 	h("GET /deploy/keys", ruleCan(access.ManageInstance), s.listDeployKeys)
 	h("POST /deploy/keys", ruleCan(access.ManageInstance), s.generateDeployKey)
 	h("POST /deploy/keys/import", ruleCan(access.ManageInstance), s.importDeployKey)
 	h("DELETE /deploy/keys/{id}", ruleCan(access.ManageInstance), s.deleteDeployKey)
-	h("GET /deploy/targets", ruleCan(access.ManageInstance), s.listTargets)
-	h("POST /deploy/targets", ruleCan(access.ManageInstance), s.createTarget)
-	h("PUT /deploy/targets/{id}", ruleCan(access.ManageInstance), s.updateTarget)
-	h("DELETE /deploy/targets/{id}", ruleCan(access.ManageInstance), s.deleteTarget)
-	h("POST /deploy/targets/{id}/check", ruleCan(access.ManageInstance), s.checkTarget)
-	h("GET /deploy/targets/{id}/audit", ruleCan(access.ManageInstance), s.targetAudit)
 	h("GET /deployments", ruleCan(access.ManageInstance), s.listDeployments)
 	h("POST /deployments", ruleCan(access.ManageInstance), s.startDeployment)
 	h("POST /deployments/rollback", ruleCan(access.ManageInstance), s.rollbackDeployment)
@@ -203,7 +201,6 @@ func (s *Server) routes() {
 	h("GET /deployments/{id}/logs", ruleCan(access.ManageInstance), s.deploymentLogs)
 	h("GET /backups", ruleCan(access.ManageInstance), s.listBackups)
 	h("POST /backups", ruleCan(access.ManageInstance), s.startBackup)
-	h("POST /backups/restore", ruleCan(access.ManageInstance), s.restoreBackup)
 
 	h("GET /events", ruleOpen, s.handleEvents)
 
@@ -260,7 +257,7 @@ func (s *Server) meta(w http.ResponseWriter, r *http.Request) {
 		"providers":         offeredProviders,
 		"preview_domain":    s.cfg.PreviewDomain,
 		"node_url":          s.cfg.NodeURL,
-		"backup_configured": s.cfg.Backup.Repository != "",
+		"backup_configured": s.cfg.BackupProduction.Repository != "",
 		"github_configured": s.githubConfigured(),
 		"discord_enabled":   s.cfg.Discord.TokenFile != "",
 		"upload_max_bytes":  maxUploadBody,

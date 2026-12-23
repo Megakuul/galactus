@@ -38,13 +38,13 @@ var (
 	// ErrNoAccount: no enabled account with usage left for the provider.
 	ErrNoAccount = errors.New("no account available")
 	// ErrForbidden: the caller is not allowed to do this (e.g. a session
-	// running commands on a target that does not allow it).
+	// skipping the backup before a deployment).
 	ErrForbidden = errors.New("forbidden")
 	// ErrInvalid: the request itself is wrong (bad name, missing field).
 	// Wrap it with a message the user can act on.
 	ErrInvalid = errors.New("invalid")
-	// ErrHostKeyChanged: a deployment target presented a different SSH host
-	// key than the pinned one. Only the user can re-pin.
+	// ErrHostKeyChanged: a cluster machine presented a different SSH host
+	// key than the pinned one. Only the user can re-pin, by adding it again.
 	ErrHostKeyChanged = errors.New("host key changed")
 )
 

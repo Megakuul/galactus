@@ -108,7 +108,7 @@ func setupVictim(t *testing.T, f *fixture, id, project string) *victim {
 	v.preview = pv.ID
 	if project != "p1" {
 		var dv wire.DeploymentView
-		mustJSON(t, v.c, "POST", wire.PathDeployments, wire.DeployRequest{Target: "staging"}, &dv)
+		mustJSON(t, v.c, "POST", wire.PathDeployments, wire.DeployRequest{Cluster: "staging"}, &dv)
 		v.deployment = dv.ID
 		v.secrets = append(v.secrets, dv.ID)
 	}
@@ -152,12 +152,12 @@ func scopeFixture(t *testing.T) *fixture {
 var pathTemplates = []string{
 	wire.PathNodes, wire.PathRun, wire.PathJobs, wire.PathJobCancel, wire.PathJobLogs, wire.PathQuestions, wire.PathQuestion,
 	wire.PathPreviews, wire.PathPreview, wire.PathScreenshot, wire.PathPR, wire.PathStatus, wire.PathSync, wire.PathDoctor,
-	wire.PathArtifacts, wire.PathArtifact, wire.PathTargets, wire.PathDeployments, wire.PathDeployment, wire.PathDeploymentLogs,
-	wire.PathRollback, wire.PathExec, wire.PathBackups,
+	wire.PathArtifacts, wire.PathArtifact, wire.PathClusters, wire.PathDeployments, wire.PathDeployment, wire.PathDeploymentLogs,
+	wire.PathRollback, wire.PathBackups,
 }
 
 func idChoices(vs []*victim, own []string) []string {
-	out := append([]string{"latest", "", ".", "..", "%2e%2e", "..%2f..%2f", "%2F", "x%00y", strings.Repeat("A", 3000), "staging", "prod", "t1", "n1", "workstation"}, own...)
+	out := append([]string{"latest", "", ".", "..", "%2e%2e", "..%2f..%2f", "%2F", "x%00y", strings.Repeat("A", 3000), "staging", "prod", "c-staging", "n1", "workstation"}, own...)
 	for _, v := range vs {
 		out = append(out, v.question.ID, v.preview, v.job, v.artifact.Name, v.id, "../"+v.id+"/files/"+v.artifact.Name,
 			url.PathEscape("../"+v.id+"/files/"+v.artifact.Name), "..%2F"+v.id+"%2Ffiles%2F"+v.artifact.Name)
@@ -198,7 +198,7 @@ func randBody(r *rand.Rand, ids []string) []byte {
 	case 2:
 		return []byte(`{"text":`)
 	}
-	keys := []string{"text", "options", "port", "node", "job", "title", "body", "target", "ref", "flake_attr", "argv", "cwd", "git_rel",
+	keys := []string{"text", "options", "port", "node", "job", "title", "body", "cluster", "ref", "skip_backup", "argv", "cwd", "git_rel",
 		"subdir", "env", "needs", "timeout_sec", "detach", "session_id", "project_id", "id", "answer", "tty", "cols", "rows", "queue_timeout_ms"}
 	m := map[string]any{}
 	for range 1 + r.Intn(5) {
@@ -211,17 +211,17 @@ func randBody(r *rand.Rand, ids []string) []byte {
 func randRequest(r *rand.Rand, ids []string) (method, path string, body []byte) {
 	method = []string{"GET", "POST", "DELETE", "PUT", "PATCH"}[r.Intn(5)]
 	path = pathTemplates[r.Intn(len(pathTemplates))]
-	for _, ph := range []string{"{id}", "{name}", "{target}"} {
+	for _, ph := range []string{"{id}", "{name}", "{cluster}"} {
 		path = strings.ReplaceAll(path, ph, ids[r.Intn(len(ids))])
 	}
-	if path == wire.PathRun || strings.HasSuffix(path, "/exec") {
-		// The upgrade endpoints are covered by their own tests; without
-		// the upgrade they must refuse cleanly, which this still checks.
+	if path == wire.PathRun {
+		// The upgrade endpoint is covered by its own tests; without
+		// the upgrade it must refuse cleanly, which this still checks.
 		method = "POST"
 	}
 	q := url.Values{}
 	for range r.Intn(3) {
-		k := []string{"wait", "timeout", "follow", "name", "node", "target", "limit", "check"}[r.Intn(8)]
+		k := []string{"wait", "timeout", "follow", "name", "node", "cluster", "limit", "check"}[r.Intn(8)]
 		q.Set(k, []string{"1", "0", "1ms", "-5", "99999999999", ids[r.Intn(len(ids))]}[r.Intn(6)])
 	}
 	if len(q) > 0 {
@@ -294,9 +294,9 @@ func FuzzSessionRequest(f *testing.F) {
 	f.Add(uint8(1), "/v1/previews", []byte(`{"port":65536,"node":"`+strings.Repeat("n", 5000)+`"}`))
 	f.Add(uint8(1), "/v1/run", []byte(`{"argv":[],"cwd":"/","subdir":"../../.."}`))
 	f.Add(uint8(1), "/v1/pr", []byte(`{"title":"\u0000","body":null}`))
-	f.Add(uint8(1), "/v1/deployments", []byte(`{"target":"prod","ref":"--upload-pack=x"}`))
-	f.Add(uint8(1), "/v1/targets/prod/rollback", []byte(nil))
-	f.Add(uint8(1), "/v1/targets/../targets/staging/backups", []byte(nil))
+	f.Add(uint8(1), "/v1/deployments", []byte(`{"cluster":"prod","ref":"--upload-pack=x"}`))
+	f.Add(uint8(1), "/v1/clusters/prod/rollback", []byte(nil))
+	f.Add(uint8(1), "/v1/clusters/../clusters/staging/backups", []byte(nil))
 	f.Add(uint8(0), "//v1/status", []byte(nil))
 	f.Add(uint8(3), "/v1/questions", []byte(`[`))
 
@@ -423,7 +423,7 @@ func setupVictimLong(f *fixture, id, project string) *victim {
 	b, _ := json.Marshal(wire.AskRequest{Text: "secret question of " + id})
 	do("POST", wire.PathQuestions, b, &v.question)
 	do("POST", wire.PathArtifacts+"?name=secret-"+id+".txt", []byte("artifact body of "+id), &v.artifact)
-	b, _ = json.Marshal(wire.DeployRequest{Target: "staging"})
+	b, _ = json.Marshal(wire.DeployRequest{Cluster: "staging"})
 	var dv wire.DeploymentView
 	do("POST", wire.PathDeployments, b, &dv)
 	v.deployment = dv.ID

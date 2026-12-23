@@ -24,35 +24,34 @@ import (
 // EnvSocket names the environment variable holding the socket path.
 const EnvSocket = "GALACTUS_SOCKET"
 
-// HTTP paths. {id} is a job, question, preview or deployment ID; {target} is
-// a deployment target name.
+// HTTP paths. {id} is a job, question, preview or deployment ID; {cluster}
+// is the name of a cluster.
 const (
-	PathNodes          = "/v1/nodes"                     // GET -> []NodeView
-	PathRun            = "/v1/run"                       // POST RunRequest, upgrades to frames
-	PathJobs           = "/v1/jobs"                      // GET -> []JobInfo
-	PathJobCancel      = "/v1/jobs/{id}/cancel"          // POST -> JobInfo
-	PathJobLogs        = "/v1/jobs/{id}/logs"            // GET [?follow=1] -> frames
-	PathQuestions      = "/v1/questions"                 // GET -> []core.Question (open), POST AskRequest -> core.Question
-	PathQuestion       = "/v1/questions/{id}"            // GET [?wait=1&timeout=5m] -> core.Question
-	PathPreviews       = "/v1/previews"                  // GET -> []PreviewView, POST PreviewRequest -> PreviewView
-	PathPreview        = "/v1/previews/{id}"             // DELETE
-	PathScreenshot     = "/v1/screenshot"                // GET ?node= -> image/png
-	PathPR             = "/v1/pr"                        // POST PRRequest -> ShipResult (the older name of PathShip)
-	PathShip           = "/v1/ship"                      // POST PRRequest -> ShipResult
-	PathStatus         = "/v1/status"                    // GET -> Status
-	PathSync           = "/v1/sync"                      // POST -> SyncResult
-	PathSignCommit     = "/v1/sign-commit"               // POST SignRequest -> SignResponse
-	PathDoctor         = "/v1/doctor"                    // GET -> Doctor
-	PathModels         = "/v1/models"                    // GET -> map[core.AgentKind]core.AgentCatalog
-	PathArtifacts      = "/v1/artifacts"                 // GET -> []Artifact, POST ?name= (body: the file) -> Artifact
-	PathArtifact       = "/v1/artifacts/{name}"          // DELETE -> Artifact (the removed one)
-	PathTargets        = "/v1/targets"                   // GET [?check=0] -> []TargetView
-	PathDeployments    = "/v1/deployments"               // GET [?target=&limit=] -> []DeploymentView, POST DeployRequest -> DeploymentView
-	PathDeployment     = "/v1/deployments/{id}"          // GET -> DeploymentView; id "latest" [?target=]
-	PathDeploymentLogs = "/v1/deployments/{id}/logs"     // GET [?follow=1] -> text/plain stream
-	PathRollback       = "/v1/targets/{target}/rollback" // POST -> DeploymentView
-	PathExec           = "/v1/targets/{target}/exec"     // POST ExecRequest, upgrades to frames
-	PathBackups        = "/v1/targets/{target}/backups"  // GET -> Backups, POST -> core.BackupSnapshot
+	PathNodes          = "/v1/nodes"                       // GET -> []NodeView
+	PathRun            = "/v1/run"                         // POST RunRequest, upgrades to frames
+	PathJobs           = "/v1/jobs"                        // GET -> []JobInfo
+	PathJobCancel      = "/v1/jobs/{id}/cancel"            // POST -> JobInfo
+	PathJobLogs        = "/v1/jobs/{id}/logs"              // GET [?follow=1] -> frames
+	PathQuestions      = "/v1/questions"                   // GET -> []core.Question (open), POST AskRequest -> core.Question
+	PathQuestion       = "/v1/questions/{id}"              // GET [?wait=1&timeout=5m] -> core.Question
+	PathPreviews       = "/v1/previews"                    // GET -> []PreviewView, POST PreviewRequest -> PreviewView
+	PathPreview        = "/v1/previews/{id}"               // DELETE
+	PathScreenshot     = "/v1/screenshot"                  // GET ?node= -> image/png
+	PathPR             = "/v1/pr"                          // POST PRRequest -> ShipResult (the older name of PathShip)
+	PathShip           = "/v1/ship"                        // POST PRRequest -> ShipResult
+	PathStatus         = "/v1/status"                      // GET -> Status
+	PathSync           = "/v1/sync"                        // POST -> SyncResult
+	PathSignCommit     = "/v1/sign-commit"                 // POST SignRequest -> SignResponse
+	PathDoctor         = "/v1/doctor"                      // GET -> Doctor
+	PathModels         = "/v1/models"                      // GET -> map[core.AgentKind]core.AgentCatalog
+	PathArtifacts      = "/v1/artifacts"                   // GET -> []Artifact, POST ?name= (body: the file) -> Artifact
+	PathArtifact       = "/v1/artifacts/{name}"            // DELETE -> Artifact (the removed one)
+	PathClusters       = "/v1/clusters"                    // GET -> []ClusterView
+	PathDeployments    = "/v1/deployments"                 // GET [?cluster=&limit=] -> []DeploymentView, POST DeployRequest -> DeploymentView
+	PathDeployment     = "/v1/deployments/{id}"            // GET -> DeploymentView; id "latest" [?cluster=]
+	PathDeploymentLogs = "/v1/deployments/{id}/logs"       // GET [?follow=1] -> text/plain stream
+	PathRollback       = "/v1/clusters/{cluster}/rollback" // POST -> DeploymentView
+	PathBackups        = "/v1/clusters/{cluster}/backups"  // GET -> Backups, POST -> core.BackupSnapshot
 )
 
 // SignRequest asks for a signature over a git commit, as git hands it to its
@@ -66,7 +65,7 @@ type SignResponse struct {
 	Signature string `json:"signature"`
 }
 
-// RunUpgrade is the Upgrade token for PathRun and PathExec. After the 101
+// RunUpgrade is the Upgrade token for PathRun. After the 101
 // response the connection carries frames in both directions.
 const RunUpgrade = "galactus-run/1"
 
@@ -74,22 +73,22 @@ const RunUpgrade = "galactus-run/1"
 const HeaderNode = "X-Galactus-Node"
 
 // Exit codes of the CLI, shared so tests and help text agree. A remote
-// command's own exit code (0-255) passes through unchanged for run, logs -f
-// and exec.
+// command's own exit code (0-255) passes through unchanged for run and
+// logs -f.
 const (
-	ExitNotFound    = 1 // no such job, question, machine, target, deployment
+	ExitNotFound    = 1 // no such job, question, machine, cluster, deployment
 	ExitUsage       = 2
 	ExitNotAnswered = 3 // question still open
 	// Deployments (deploy, rollback, deploy-logs -f).
-	ExitDeployFailed    = 10  // failed; the target still runs what it ran before
-	ExitDeployReverted  = 11  // activated, found broken, reverted automatically
-	ExitConflict        = 12  // another operation runs on the target; retry later
-	ExitDeployAttention = 13  // the state of the target could not be verified
-	ExitHostKeyChanged  = 14  // the target presented another SSH host key; only the user can re-pin
+	ExitDeployFailed    = 10  // failed; the cluster still runs what it ran before
+	ExitDeployReverted  = 11  // started, found broken, taken back automatically
+	ExitConflict        = 12  // another operation runs there; retry later
+	ExitDeployAttention = 13  // the state of the cluster could not be verified
+	ExitHostKeyChanged  = 14  // a machine presented another SSH host key; only the user can re-pin
 	ExitUnavailable     = 69  // EX_UNAVAILABLE: the feature is not configured on this control plane
 	ExitNoCapacity      = 75  // EX_TEMPFAIL: no machine can take the job now
 	ExitFailure         = 125 // galactus itself failed, like docker run
-	ExitForbidden       = 126 // the target does not allow this for agents
+	ExitForbidden       = 126 // the machine does not allow this for agents
 	ExitSIGINT          = 130
 	ExitSIGTERM         = 143
 )
@@ -103,7 +102,7 @@ const (
 	CodeForbidden   = "forbidden"
 	CodeUnavailable = "unavailable"
 	CodeInternal    = "internal"
-	// CodeHostKeyChanged: a deployment target presented an SSH host key
+	// CodeHostKeyChanged: a cluster machine presented an SSH host key
 	// other than the pinned one (core.ErrHostKeyChanged).
 	CodeHostKeyChanged = "host_key_changed"
 )
@@ -287,71 +286,72 @@ type Doctor struct {
 // ---------------------------------------------------------------- deployments
 
 type DeployRequest struct {
-	Target string `json:"target"`
+	Cluster string `json:"cluster"`
 	// Ref is the commit to deploy. The CLI sends the commit its working tree
 	// is on; empty means the tip of the session branch.
-	Ref       string `json:"ref,omitempty"`
-	FlakeAttr string `json:"flake_attr,omitempty"`
+	Ref string `json:"ref,omitempty"`
 }
 
 // Outcomes of a deployment, a finer reading of its state.
 const (
 	OutcomeRunning    = "running"     // not finished yet
-	OutcomeLive       = "live"        // the target runs the new system
+	OutcomeLive       = "live"        // the cluster runs the new version
 	OutcomeRolledBack = "rolled_back" // a rollback finished
-	OutcomeFailed     = "failed"      // failed; the target was not left changed
-	OutcomeReverted   = "reverted"    // activated, then reverted automatically
-	OutcomeCanceled   = "canceled"    // canceled by the user; the target was not left changed
-	OutcomeAttention  = "attention"   // the target's state is unknown or wrong
+	OutcomeFailed     = "failed"      // failed; the cluster was not left changed
+	OutcomeReverted   = "reverted"    // started, then taken back automatically
+	OutcomeCanceled   = "canceled"    // canceled by the user; the cluster was not left changed
+	OutcomeAttention  = "attention"   // the cluster's state is unknown or wrong
 )
 
 type DeploymentView struct {
 	core.Deployment
-	TargetName string          `json:"target_name"`
-	TargetKind core.TargetKind `json:"target_kind"`
+	ClusterName string `json:"cluster_name"`
 	// Outcome is one of the Outcome constants below. It shadows
-	// core.Deployment.Outcome in JSON; that value is TargetOutcome.
+	// core.Deployment.Outcome in JSON; that value is ClusterOutcome.
 	Outcome string `json:"outcome"`
-	// TargetOutcome is core.Deployment.Outcome: "unchanged", "reverted" or
+	// ClusterOutcome is core.Deployment.Outcome: "unchanged", "reverted" or
 	// "unknown" for a failed deployment, empty otherwise.
-	TargetOutcome string `json:"target_outcome,omitempty"`
+	ClusterOutcome string `json:"cluster_outcome,omitempty"`
 	// ByThisSession is true when this session started it.
 	ByThisSession bool `json:"by_this_session"`
 }
 
-// TargetView is a deployment target as an agent sees it. It carries no key
-// material.
-type TargetView struct {
-	Name      string          `json:"name"`
-	Kind      core.TargetKind `json:"kind"`
-	Host      string          `json:"host"`
-	AllowExec bool            `json:"allow_exec"`
-	// Ready is false until the user has checked the target once (its host
-	// key is pinned); deployments are refused before that.
-	Ready bool `json:"ready"`
-	// Checked is true when the target was probed for this listing.
-	Checked   bool `json:"checked"`
-	Reachable bool `json:"reachable"`
-	// HostKeyChanged: the target presented another SSH host key than the
-	// pinned one. Everything on it is refused until the user re-pins.
-	HostKeyChanged bool   `json:"host_key_changed,omitempty"`
-	Error          string `json:"error,omitempty"`
-	NixOSVersion   string `json:"nixos_version,omitempty"`
-	System         string `json:"system,omitempty"` // e.g. x86_64-linux
-	// Current is this project's deployment that runs on the target, Last its
+// ClusterView is a cluster as an agent sees it: its machines, and what of the
+// session's own project runs there. That other projects run something too is
+// not said.
+type ClusterView struct {
+	Name     string           `json:"name"`
+	Machines []ClusterMachine `json:"machines"`
+	Services []ProjectService `json:"services"`
+	// Current is this project's deployment that runs in the cluster, Last its
 	// most recent attempt when that is a different one (running or failed).
 	Current *DeploymentView    `json:"current"`
 	Last    *DeploymentView    `json:"last,omitempty"`
 	Backup  *core.BackupStatus `json:"backup"`
 }
 
+type ClusterMachine struct {
+	Name      string `json:"name"`
+	System    string `json:"system"` // e.g. x86_64-linux
+	Reachable bool   `json:"reachable"`
+	// Drained machines get no services.
+	Drained bool   `json:"drained,omitempty"`
+	Error   string `json:"error,omitempty"`
+}
+
+type ProjectService struct {
+	Name    string                   `json:"name"`
+	State   core.ClusterServiceState `json:"state,omitempty"`
+	Machine string                   `json:"machine"`
+	Commit  string                   `json:"commit"`
+	Domains []string                 `json:"domains,omitempty"`
+	// Error is why it could not be moved to another machine.
+	Error string `json:"error,omitempty"`
+}
+
 type Backups struct {
 	Status    core.BackupStatus     `json:"status"`
 	Snapshots []core.BackupSnapshot `json:"snapshots"`
-}
-
-type ExecRequest struct {
-	Argv []string `json:"argv"`
 }
 
 // ---------------------------------------------------------------- frames

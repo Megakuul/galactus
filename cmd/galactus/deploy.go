@@ -17,36 +17,27 @@ import (
 	"github.com/megakuul/galactus/internal/core"
 )
 
-// ---------------------------------------------------------------- targets
+// --------------------------------------------------------------- clusters
 
-const targetsUsage = `usage: galactus targets [--json] [--no-check]
+const clustersUsage = `usage: galactus clusters [--json]
 
-Lists the servers the user registered as deployment targets, and what of
-this project runs on each:
+Lists the clusters this project can be deployed to, and what of it runs in
+each. A cluster is a few servers of the user that share the services of
+several projects; Galactus decides which machine runs a service.
 
-  NAME     the name to pass to deploy, exec, rollback, backup
-  KIND     test or production. Production holds real data and real users
-  HOST     where it is
-  SYSTEM   platform and NixOS version, or why it cannot be reached;
-           HOST KEY CHANGED: nothing can be done there until the user
-           re-pins it, report it with galactus ask
-  RUNNING  this project's deployment there: commit, state, age
-  EXEC     yes if "galactus exec" is allowed on it (default: test only)
-  BACKUP   time of the last successful backup of this project's data
+  NAME      the name to pass to deploy, rollback, backup
+  MACHINES  how many answer, of how many
+  RUNNING   this project's deployment there: commit, state, age
+  BACKUP    time of the last successful backup of this project's data
 
-"cluster" is not one server but the user's production cluster, which runs
-services of several projects (see galactus deploy --help).
-
-Targets that answer are probed over SSH for this listing (a few seconds);
---no-check skips that and leaves SYSTEM and BACKUP empty. A target marked
-"not ready" was never checked by the user and refuses deployments; only the
-user can do that. You cannot add or change targets.
+Below that: each of this project's services with its machine, state and
+domains. You cannot add or change clusters or machines; the user does that in
+the control panel.
 `
 
-func (a *app) cmdTargets(args []string) int {
-	fs := a.flags("targets", targetsUsage)
+func (a *app) cmdClusters(args []string) int {
+	fs := a.flags("clusters", clustersUsage)
 	asJSON := fs.Bool("json", false, "print JSON")
-	noCheck := fs.Bool("no-check", false, "do not contact the targets")
 	if code, done := fs.noArgs(args); done {
 		return code
 	}
@@ -54,80 +45,72 @@ func (a *app) cmdTargets(args []string) int {
 	if !ok {
 		return code
 	}
-	q := url.Values{}
-	if *noCheck {
-		q.Set("check", "0")
-	}
-	var ts []wire.TargetView
-	if err := c.do(context.Background(), "GET", wire.PathTargets, q, nil, &ts); err != nil {
+	var cs []wire.ClusterView
+	if err := c.do(context.Background(), "GET", wire.PathClusters, nil, nil, &cs); err != nil {
 		return a.fail(err)
 	}
 	if *asJSON {
-		return a.printJSON(ts)
+		return a.printJSON(cs)
 	}
-	if len(ts) == 0 {
-		fmt.Fprintln(a.stdout, "no deployment targets are registered; the user adds servers in the control panel")
+	if len(cs) == 0 {
+		fmt.Fprintln(a.stdout, "there is no cluster; the user creates one in the control panel")
 		return 0
 	}
 	now := time.Now()
 	tw := tabwriter.NewWriter(a.stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "NAME\tKIND\tHOST\tSYSTEM\tRUNNING\tEXEC\tBACKUP")
-	var notes []string
-	for _, t := range ts {
-		system := "-"
-		switch {
-		case !t.Ready:
-			system = "not ready"
-			notes = append(notes, t.Name+": never checked by the user, so deployments to it are refused. Ask the user to check the target in the control panel.")
-		case t.HostKeyChanged:
-			system = "HOST KEY CHANGED"
-			notes = append(notes, t.Name+": "+strings.Join(strings.Fields(t.Error), " "))
-		case t.Checked && !t.Reachable:
-			system = "unreachable"
-			notes = append(notes, t.Name+": cannot be reached: "+oneLine(t.Error))
-		case t.Checked:
-			system = t.System
-			if t.NixOSVersion != "" {
-				system = strings.TrimSpace(system + " NixOS " + t.NixOSVersion)
+	fmt.Fprintln(tw, "NAME\tMACHINES\tRUNNING\tBACKUP")
+	var services, notes []string
+	for _, c := range cs {
+		up := 0
+		for _, m := range c.Machines {
+			if m.Reachable {
+				up++
 			}
-			if t.Error != "" {
-				notes = append(notes, t.Name+": "+oneLine(t.Error))
+			if m.Error != "" {
+				notes = append(notes, fmt.Sprintf("%s: %s: %s", c.Name, m.Name, oneLine(m.Error)))
 			}
+		}
+		if len(c.Machines) == 0 {
+			notes = append(notes, c.Name+": has no machines yet, so deployments to it are refused. The user adds them in the control panel.")
 		}
 		running := "nothing of this project"
-		if d := t.Current; d != nil {
+		if d := c.Current; d != nil && len(c.Services) > 0 {
 			running = fmt.Sprintf("%s %s %s ago", shortCommit(d.Commit), d.Outcome, ago(now.Sub(d.StartedAt)))
 		}
-		if d := t.Last; d != nil {
+		if d := c.Last; d != nil {
 			switch d.Outcome {
 			case wire.OutcomeRunning:
-				notes = append(notes, fmt.Sprintf("%s: deployment %s of %s is in progress (%s): galactus deploy-logs %s -f", t.Name, d.ID, shortCommit(d.Commit), d.State, d.ID))
+				notes = append(notes, fmt.Sprintf("%s: deployment %s of %s is in progress (%s): galactus deploy-logs %s -f", c.Name, d.ID, shortCommit(d.Commit), d.State, d.ID))
 			case wire.OutcomeLive, wire.OutcomeRolledBack:
 			default:
-				notes = append(notes, fmt.Sprintf("%s: the latest deployment (%s, %s, %s ago) did not go live: %s", t.Name, d.ID, shortCommit(d.Commit), ago(now.Sub(d.StartedAt)), oneLine(d.Error)))
+				notes = append(notes, fmt.Sprintf("%s: the latest deployment (%s, %s, %s ago) did not go live: %s", c.Name, d.ID, shortCommit(d.Commit), ago(now.Sub(d.StartedAt)), oneLine(d.Error)))
 			}
 		}
-		exec := "no"
-		if t.AllowExec {
-			exec = "yes"
-		}
 		backup := "-"
-		if b := t.Backup; b != nil {
+		if b := c.Backup; b != nil {
 			switch {
 			case !b.Configured:
-				backup = "not configured"
 			case b.LastSuccess.IsZero():
 				backup = "none yet"
 			default:
 				backup = ago(now.Sub(b.LastSuccess)) + " ago"
 			}
 			if b.LastError != "" {
-				notes = append(notes, t.Name+": backup: "+oneLine(b.LastError))
+				notes = append(notes, c.Name+": backup: "+oneLine(b.LastError))
 			}
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", t.Name, t.Kind, t.Host, system, running, exec, backup)
+		fmt.Fprintf(tw, "%s\t%d of %d\t%s\t%s\n", c.Name, up, len(c.Machines), running, backup)
+		for _, s := range c.Services {
+			services = append(services, strings.TrimSpace(fmt.Sprintf("%s: %s on %s, %s %s", c.Name, s.Name, orDash(s.Machine), orDash(string(s.State)), strings.Join(s.Domains, " "))))
+			if s.Error != "" {
+				notes = append(notes, fmt.Sprintf("%s: %s could not be moved: %s", c.Name, s.Name, oneLine(s.Error)))
+			}
+		}
 	}
 	tw.Flush()
+	for _, s := range services {
+		fmt.Fprintln(a.stdout, s)
+	}
 	for _, n := range notes {
 		fmt.Fprintln(a.stdout, "note: "+n)
 	}
@@ -143,12 +126,13 @@ func shortCommit(c string) string {
 
 // ---------------------------------------------------------------- deploy
 
-const deployUsage = `usage: galactus deploy TARGET [--ref REF] [--attr FLAKE_ATTR] [--allow-dirty] [--no-wait]
+const deployUsage = `usage: galactus deploy CLUSTER [--ref REF] [--allow-dirty] [--no-wait]
 
-Deploys this project to TARGET (see galactus targets): the control plane
-sends the commit to the server, the server builds the NixOS system from the
-project's flake and activates it. The log streams to stdout; galactus exits
-0 only when the new system is live and confirmed healthy.
+Deploys this project's services to CLUSTER (see galactus clusters): the
+control plane decides which machine runs each, sends the commit there, the
+machine builds the packages from the project's flake and starts them. The log
+streams to stdout; galactus exits 0 only when all of them are live and
+healthy.
 
 WHAT IS DEPLOYED
 A commit, never your working tree: by default the commit you are on (HEAD).
@@ -156,55 +140,27 @@ With uncommitted changes galactus stops and lists the files that would not
 be deployed; commit them, or pass --allow-dirty to deploy HEAD without them.
 --ref deploys another commit or branch of this checkout.
 
-TEST OR PRODUCTION
-Use a test target to try things; deploy there as often as you need.
-A production target holds real data and real users. Deploy there when the
-task says so, with a commit you have already seen working, not to
-experiment. Before a production deploy the project's declared data is backed
-up automatically; that cannot be skipped. You need no approval for either
-kind; everything you do on a target is recorded for the user.
+WHEN
+What runs in a cluster has real data and real users, unless its name or the
+user says it is there for trying things out. Deploy when the task says so,
+with a commit you have already seen working, not to experiment. The data of
+persistent services is backed up first; that cannot be skipped. You need no
+approval, and everything you do there is recorded for the user.
 
 IF IT GOES WRONG
-A build or check that fails changes nothing on the server (exit 10). A new
-system that breaks the server (it cannot be reached any more, or the health
-check fails) is reverted to the previous one automatically, also when the
-control plane loses contact (exit 11). On failure the reason and the last
-log lines are printed on stderr: fix, commit, deploy again. Exit 13 means
-the state of the server could not be verified: stop and tell the user.
-Exit 14 means the server now identifies itself with another SSH key
-(reinstalled, or the connection is intercepted): nothing was done, only the
-user can re-pin the key; report it with galactus ask and do not retry.
-To go back after a deploy that went live: galactus rollback TARGET.
+A build that fails changes nothing (exit 10). If a service does not become
+healthy, all of them go back to what ran before (exit 11). On failure the
+reason and the last log lines are printed on stderr: fix, commit, deploy
+again. Exit 13 means that not every machine could be put back: stop and tell
+the user. Exit 14 means a machine now identifies itself with another SSH key
+(reinstalled, or the connection is intercepted): nothing was done; report it
+with galactus ask and do not retry. To go back after a deploy that went live:
+galactus rollback CLUSTER.
 
-HOW A PROJECT DECLARES ITS DEPLOYMENT
-1. flake.nix has an output nixosConfigurations.<name> for the server. <name>
-   is the target name unless galactus.json or --attr says otherwise.
-2. galactus.json at the repository root (optional; read from the deployed
-   commit) names the persistent data to back up and how to tell that the
-   deployment is healthy. Unknown fields are errors. Minimal example:
-     {
-       "version": 1,
-       "targets": {
-         "staging": {
-           "flake_attr": "web",
-           "state": { "directories": ["/var/lib/app"] },
-           "health_check": { "command": "curl -fsS http://127.0.0.1:8080/health" }
-         }
-       }
-     }
-   Once the file exists it must list every target you deploy to ("prod": {}
-   is enough). More fields (databases with dump/restore commands, services,
-   pre_activate/post_activate commands, a health check by "url", retention,
-   confirm_timeout_seconds) are described in docs/deployments.md of
-   Galactus; a rejected file is answered with the field and what is allowed.
-   Always declare a health check: without one, "live" only means the server
-   still answers SSH.
-
-THE CLUSTER
-If galactus targets lists "cluster", the user has servers that share the
-services of several projects. A project needs no server of its own there, and
-no nixosConfigurations: it declares services, each a package of its flake that
-listens on $HOST:$PORT, and Galactus decides which machine runs them:
+HOW A PROJECT DECLARES ITS SERVICES
+In galactus.json at the repository root, read from the deployed commit. Each
+service is a package of the project's flake whose program listens on
+$HOST:$PORT:
      {
        "version": 1,
        "cluster": { "services": {
@@ -215,35 +171,37 @@ listens on $HOST:$PORT, and Galactus decides which machine runs them:
          }
        } }
      }
-The other fields (package, command, env, persistent, health_timeout_seconds)
-are in docs/cluster.md of Galactus. "galactus deploy cluster" deploys all of
-the project's services at once; a version that is not healthy is taken back.
-It is a production target.
+The same declaration goes to whichever cluster you name. The other fields
+(package, command, env, persistent, health_timeout_seconds) are in
+docs/cluster.md of Galactus; unknown ones are errors, and a rejected file is
+answered with the field and what is allowed. Always declare a health_path:
+without one, "live" only means that the program runs. A service that is not
+declared any more is stopped. A domain must point at the cluster's machines,
+and belongs to one project in a cluster.
 
 EXIT CODES
   0   live
-  10  failed, or canceled by the user; the target still runs what it ran before
-  11  activated, found broken, reverted automatically to the previous system
-  12  another deployment, rollback or backup is running on the target; wait
-      (galactus deployments) and try again
-  13  the state of the target is unknown or wrong; tell the user
-  14  the target presented another SSH host key than the one the user
-      confirmed; nothing was done. Only the user can re-pin it: report it with
-      galactus ask --no-wait and do not retry
-  1   no such target    2 rejected at once (bad ref, invalid galactus.json,
-      uncommitted changes); nothing was started    125 galactus failed
+  10  failed, or canceled by the user; the cluster runs what it ran before
+  11  started, found broken, taken back automatically
+  12  another deployment, rollback, move or backup of this project is running
+      there; wait (galactus deployments) and try again
+  13  not every machine could be put back; tell the user
+  14  a machine presented another SSH host key than the one it was added
+      with; nothing was done. Report it with galactus ask --no-wait and do
+      not retry
+  1   no such cluster    2 rejected at once (bad ref, invalid galactus.json,
+      no room, uncommitted changes); nothing was started    125 galactus failed
   130 you interrupted; the deployment itself continues
 
 Examples:
-  galactus deploy staging
-  galactus deploy staging 2>&1 | tail -40
-  ID=$(galactus deploy prod --no-wait); galactus deploy-logs "$ID" -f
+  galactus deploy hetzer
+  galactus deploy hetzer 2>&1 | tail -40
+  ID=$(galactus deploy hetzer --no-wait); galactus deploy-logs "$ID" -f
 `
 
 func (a *app) cmdDeploy(args []string) int {
 	fs := a.flags("deploy", deployUsage)
 	ref := fs.String("ref", "", "deploy this commit or branch `REF` instead of HEAD")
-	attr := fs.String("attr", "", "nixosConfigurations attribute `FLAKE_ATTR` (default: from galactus.json, else the target name)")
 	allowDirty := fs.Bool("allow-dirty", false, "deploy HEAD although there are uncommitted changes (they are not deployed)")
 	noWait := fs.Bool("no-wait", false, "print the deployment ID and return; follow with galactus deploy-logs ID -f")
 	pos, code, done := fs.parse(args, true)
@@ -251,9 +209,9 @@ func (a *app) cmdDeploy(args []string) int {
 		return code
 	}
 	if len(pos) != 1 {
-		return fs.usageErr("want exactly one target name (see galactus targets)")
+		return fs.usageErr("want exactly one cluster name (see galactus clusters)")
 	}
-	req := wire.DeployRequest{Target: pos[0], Ref: *ref, FlakeAttr: *attr}
+	req := wire.DeployRequest{Cluster: pos[0], Ref: *ref}
 	if req.Ref == "" {
 		commit, code, ok := a.headCommit(*allowDirty)
 		if !ok {
@@ -269,16 +227,12 @@ func (a *app) cmdDeploy(args []string) int {
 	if err := c.do(context.Background(), "POST", wire.PathDeployments, nil, req, &d); err != nil {
 		var we *wire.Error
 		if errors.As(err, &we) && we.Code == wire.CodeConflict {
-			fmt.Fprintf(a.stderr, "galactus: %v\ngalactus: nothing was started. See what is running with \"galactus deployments --target %s\" and try again when it has ended\n", err, req.Target)
+			fmt.Fprintf(a.stderr, "galactus: %v\ngalactus: nothing was started. See what is running with \"galactus deployments --cluster %s\" and try again when it has ended\n", err, req.Cluster)
 			return wire.ExitConflict
 		}
 		return a.fail(err)
 	}
-	kind := ""
-	if d.TargetKind != "" {
-		kind = " (" + string(d.TargetKind) + ")"
-	}
-	fmt.Fprintf(a.stderr, "galactus: deployment %s: commit %s to %s%s\n", d.ID, shortCommit(d.Commit), d.TargetName, kind)
+	fmt.Fprintf(a.stderr, "galactus: deployment %s: commit %s to %s\n", d.ID, shortCommit(d.Commit), d.ClusterName)
 	if *noWait {
 		fmt.Fprintln(a.stdout, d.ID)
 		fmt.Fprintf(a.stderr, "galactus: it continues in the background; follow it with: galactus deploy-logs %s -f\n", d.ID)
@@ -453,25 +407,25 @@ func (a *app) reportDeployment(d wire.DeploymentView, tail *tailBuffer) int {
 	}
 	switch d.Outcome {
 	case wire.OutcomeLive:
-		fmt.Fprintf(w, "galactus: LIVE: %s runs commit %s%s (deployment %s)\n", d.TargetName, shortCommit(d.Commit), took, d.ID)
+		fmt.Fprintf(w, "galactus: LIVE: %s runs commit %s%s (deployment %s)\n", d.ClusterName, shortCommit(d.Commit), took, d.ID)
 		return 0
 	case wire.OutcomeRolledBack:
-		fmt.Fprintf(w, "galactus: ROLLED BACK: %s runs the previous system again, commit %s%s (deployment %s)\n", d.TargetName, shortCommit(d.Commit), took, d.ID)
+		fmt.Fprintf(w, "galactus: ROLLED BACK: %s runs the previous version again, commit %s%s (deployment %s)\n", d.ClusterName, shortCommit(d.Commit), took, d.ID)
 		return 0
 	}
 	code := wire.ExitDeployFailed
 	switch d.Outcome {
 	case wire.OutcomeCanceled:
-		fmt.Fprintf(w, "galactus: CANCELED by the user%s: %s runs what it ran before. Do not deploy again unless the user asks for it.\n", took, d.TargetName)
+		fmt.Fprintf(w, "galactus: CANCELED by the user%s: %s runs what it ran before. Do not deploy again unless the user asks for it.\n", took, d.ClusterName)
 		return code
 	case wire.OutcomeReverted:
 		code = wire.ExitDeployReverted
-		fmt.Fprintf(w, "galactus: REVERTED%s: the new system was activated on %s, did not pass, and the server went back to the previous system by itself.\n", took, d.TargetName)
+		fmt.Fprintf(w, "galactus: REVERTED%s: the new version was started in %s, did not pass, and what ran before runs again.\n", took, d.ClusterName)
 	case wire.OutcomeAttention:
 		code = wire.ExitDeployAttention
-		fmt.Fprintf(w, "galactus: FAILED%s, and the state of %s could not be confirmed. Do not deploy again; tell the user (galactus ask) what happened.\n", took, d.TargetName)
+		fmt.Fprintf(w, "galactus: FAILED%s, and the state of %s could not be confirmed. Do not deploy again; tell the user (galactus ask) what happened.\n", took, d.ClusterName)
 	default:
-		fmt.Fprintf(w, "galactus: FAILED%s: %s still runs what it ran before.\n", took, d.TargetName)
+		fmt.Fprintf(w, "galactus: FAILED%s: %s still runs what it ran before.\n", took, d.ClusterName)
 	}
 	fmt.Fprintf(w, "galactus: reason: %s\n", strings.TrimSpace(d.Error))
 	if tail != nil && len(tail.lines) > 0 {
@@ -488,20 +442,20 @@ func (a *app) reportDeployment(d wire.DeploymentView, tail *tailBuffer) int {
 
 // ---------------------------------------------------------------- history
 
-const deploymentsUsage = `usage: galactus deployments [--target T] [--limit N] [--json]
+const deploymentsUsage = `usage: galactus deployments [--cluster C] [--limit N] [--json]
 
-Lists this project's deployments and rollbacks, newest first: ID, target,
+Lists this project's deployments and rollbacks, newest first: ID, cluster,
 result, commit, when, how long, who started it (you, another session or the
-user) and why it failed. RESULT is live, rolled_back, failed (target
-unchanged), reverted (activated, then reverted automatically), canceled (by
-the user, target unchanged), attention (target state unknown), or the
+user) and why it failed. RESULT is live, rolled_back, failed (nothing
+changed), reverted (started, then taken back automatically), canceled (by the
+user, nothing changed), attention (state of the cluster unknown), or the
 current step of one that still runs (pending, backing_up, building,
 activating). A rollback that did not finish is marked "(rollback)".
 `
 
 func (a *app) cmdDeployments(args []string) int {
 	fs := a.flags("deployments", deploymentsUsage)
-	target := fs.String("target", "", "only deployments to `TARGET`")
+	cluster := fs.String("cluster", "", "only deployments to `CLUSTER`")
 	limit := fs.Int("limit", 20, "show at most `N`")
 	asJSON := fs.Bool("json", false, "print JSON")
 	if code, done := fs.noArgs(args); done {
@@ -512,8 +466,8 @@ func (a *app) cmdDeployments(args []string) int {
 		return code
 	}
 	q := url.Values{"limit": {strconv.Itoa(*limit)}}
-	if *target != "" {
-		q.Set("target", *target)
+	if *cluster != "" {
+		q.Set("cluster", *cluster)
 	}
 	var ds []wire.DeploymentView
 	if err := c.do(context.Background(), "GET", wire.PathDeployments, q, nil, &ds); err != nil {
@@ -523,12 +477,12 @@ func (a *app) cmdDeployments(args []string) int {
 		return a.printJSON(ds)
 	}
 	if len(ds) == 0 {
-		fmt.Fprintln(a.stdout, "this project has not been deployed yet (targets: galactus targets)")
+		fmt.Fprintln(a.stdout, "this project has not been deployed yet (clusters: galactus clusters)")
 		return 0
 	}
 	now := time.Now()
 	tw := tabwriter.NewWriter(a.stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "DEPLOYMENT\tTARGET\tRESULT\tCOMMIT\tSTARTED\tTOOK\tBY\tERROR")
+	fmt.Fprintln(tw, "DEPLOYMENT\tCLUSTER\tRESULT\tCOMMIT\tSTARTED\tTOOK\tBY\tERROR")
 	for _, d := range ds {
 		result := d.Outcome
 		if result == wire.OutcomeRunning {
@@ -548,29 +502,28 @@ func (a *app) cmdDeployments(args []string) int {
 		case d.SessionID != "":
 			by = "session " + d.SessionID
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s ago\t%s\t%s\t%s\n", d.ID, d.TargetName, result, shortCommit(d.Commit), ago(now.Sub(d.StartedAt)), took, by, orDash(oneLine(d.Error)))
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s ago\t%s\t%s\t%s\n", d.ID, d.ClusterName, result, shortCommit(d.Commit), ago(now.Sub(d.StartedAt)), took, by, orDash(oneLine(d.Error)))
 	}
 	tw.Flush()
 	return 0
 }
 
-const deployLogsUsage = `usage: galactus deploy-logs [ID] [-f] [--target T]
+const deployLogsUsage = `usage: galactus deploy-logs [ID] [-f] [--cluster C]
 
 Prints the log of a deployment or rollback of this project to stdout. ID is
-from "galactus deployments"; without it, the latest one (of --target T, if
-given). This works for every target, also where "galactus exec" is not
-allowed.
+from "galactus deployments"; without it, the latest one (to --cluster C, if
+given).
 
 With -f it follows a running deployment to its end and exits like
 "galactus deploy": 0 live or rolled back, 10 failed or canceled,
-11 reverted, 13 target state unknown. Without -f it prints what there is,
+11 reverted, 13 state unknown. Without -f it prints what there is,
 then one line with the state on stderr, and exits 0.
 `
 
 func (a *app) cmdDeployLogs(args []string) int {
 	fs := a.flags("deploy-logs", deployLogsUsage)
 	follow := fs.Bool("f", false, "follow until the deployment ends; exit code as for deploy")
-	target := fs.String("target", "", "without ID: the latest deployment to `TARGET`")
+	cluster := fs.String("cluster", "", "without ID: the latest deployment to `CLUSTER`")
 	pos, code, done := fs.parse(args, true)
 	if done {
 		return code
@@ -586,8 +539,8 @@ func (a *app) cmdDeployLogs(args []string) int {
 	q := url.Values{}
 	if len(pos) == 1 {
 		id = pos[0]
-	} else if *target != "" {
-		q.Set("target", *target)
+	} else if *cluster != "" {
+		q.Set("cluster", *cluster)
 	}
 	var d wire.DeploymentView
 	if err := c.do(context.Background(), "GET", pathFor(wire.PathDeployment, id), q, nil, &d); err != nil {
@@ -608,16 +561,16 @@ func (a *app) cmdDeployLogs(args []string) int {
 	if state == wire.OutcomeRunning {
 		state = "still running (" + string(d.State) + "); follow it with -f"
 	}
-	fmt.Fprintf(a.stderr, "galactus: deployment %s of %s to %s: %s\n", d.ID, shortCommit(d.Commit), d.TargetName, state)
+	fmt.Fprintf(a.stderr, "galactus: deployment %s of %s to %s: %s\n", d.ID, shortCommit(d.Commit), d.ClusterName, state)
 	return 0
 }
 
-const rollbackUsage = `usage: galactus rollback TARGET [--no-wait]
+const rollbackUsage = `usage: galactus rollback CLUSTER [--no-wait]
 
-Returns TARGET to the system that ran before this project's latest live
-deployment there. Nothing is built; the switch is guarded like a deployment
-(a rollback that breaks the server is itself reverted). The log streams to
-stdout; exit codes as for "galactus deploy", 0 when the rollback is done.
+Returns this project's services in CLUSTER to the version that ran before
+their latest live deployment there. It is checked like a deployment, and what
+does not become healthy is taken back. The log streams to stdout; exit codes
+as for "galactus deploy", 0 when the rollback is done.
 
 A rollback does not touch data. If the newer version migrated a database,
 the old code now runs against the new schema: say so to the user, who alone
@@ -633,7 +586,7 @@ func (a *app) cmdRollback(args []string) int {
 		return code
 	}
 	if len(pos) != 1 {
-		return fs.usageErr("want exactly one target name (see galactus targets)")
+		return fs.usageErr("want exactly one cluster name (see galactus clusters)")
 	}
 	c, code, ok := a.connect()
 	if !ok {
@@ -643,7 +596,7 @@ func (a *app) cmdRollback(args []string) int {
 	if err := c.do(context.Background(), "POST", pathFor(wire.PathRollback, pos[0]), nil, nil, &d); err != nil {
 		return a.fail(err)
 	}
-	fmt.Fprintf(a.stderr, "galactus: rollback %s on %s started\n", d.ID, d.TargetName)
+	fmt.Fprintf(a.stderr, "galactus: rollback %s on %s started\n", d.ID, d.ClusterName)
 	if *noWait {
 		fmt.Fprintln(a.stdout, d.ID)
 		return 0
@@ -651,96 +604,18 @@ func (a *app) cmdRollback(args []string) int {
 	return a.followDeployment(c, d.ID)
 }
 
-// ---------------------------------------------------------------- exec
-
-const execUsage = `usage: galactus exec TARGET -- CMD [ARGS...]
-
-Runs CMD on a deployment target through the control plane, as the login
-user of that target, to look at a deployment: service state, logs, files.
-stdout, stderr and piped stdin are streamed, and galactus exits with CMD's
-exit code. CMD is executed directly; for pipes or && use sh -c '...'. You
-never get SSH access or keys; every command is recorded for the user.
-
-Targets decide whether agents may do this: by default test targets allow it
-and production targets do not. Where it is not allowed, galactus exits 126;
-the logs of your deployments are still available with "galactus
-deploy-logs", and "galactus targets" shows what runs. Do not change a
-server by hand with exec: changes belong in the flake, or the next deploy
-undoes them.
-
-Examples:
-  galactus exec staging -- systemctl status app --no-pager
-  galactus exec staging -- journalctl -u app -n 100 --no-pager
-  galactus exec staging -- sh -c 'curl -fsS localhost:8080/health | head -c 300'
-`
-
-// parseExec returns the target and the command. ok is false when code
-// should be returned.
-func (a *app) parseExec(args []string) (target string, argv []string, code int, ok bool) {
-	fs := a.flags("exec", execUsage)
-	pos, code, done := fs.parse(args, false)
-	if done {
-		return "", nil, code, false
-	}
-	// Parsing stops at TARGET, so the "--" before the command is still there.
-	if len(pos) > 1 && pos[1] == "--" {
-		pos = append(pos[:1], pos[2:]...)
-	}
-	if len(pos) < 2 {
-		return "", nil, fs.usageErr("want a target and a command: galactus exec TARGET -- CMD [ARGS...]"), false
-	}
-	return pos[0], pos[1:], 0, true
-}
-
-// execOn runs argv on target through r, whose writers, stdin and signals
-// the caller set.
-func execOn(c *client, r *runner, target string, argv []string) int {
-	conn, br, err := c.startRun(pathFor(wire.PathExec, target), wire.ExecRequest{Argv: argv})
-	if err != nil {
-		return r.fail(err)
-	}
-	defer conn.Close()
-	r.conn, r.quiet, r.node = conn, true, target
-	if r.stdin != nil {
-		go r.forwardStdin()
-	} else {
-		go r.send(wire.FrameStdinEOF, nil)
-	}
-	return r.loop(br)
-}
-
-func (a *app) cmdExec(args []string) int {
-	target, argv, code, ok := a.parseExec(args)
-	if !ok {
-		return code
-	}
-	c, code, ok := a.connect()
-	if !ok {
-		return code
-	}
-	r := &runner{a: a, stdout: a.stdout, stderr: a.stderr, errlog: a.stderr}
-	if a.forwardStdin {
-		r.stdin = a.stdin
-	}
-	sigs, stop := a.signals()
-	defer stop()
-	r.sigs = sigs
-	return execOn(c, r, target, argv)
-}
-
 // ---------------------------------------------------------------- backups
 
-const backupUsage = `usage: galactus backup TARGET [--json]
+const backupUsage = `usage: galactus backup CLUSTER [--json]
 
-Takes a backup now of the data this project declares in galactus.json
-(directories and database dumps) on TARGET, and prints the snapshot. It
-blocks until the backup is stored. Backups also run on a schedule and
-before every production deploy, so you rarely need this; take one before a
-risky migration on a test target that has data worth keeping.
+Takes a backup now of the data of this project's persistent services in
+CLUSTER, and prints the last snapshot. It blocks until the backup is stored.
+Backups also run on a schedule and before every deployment, so you rarely
+need this.
 
 There is no restore command. Restoring replaces live data and is the
 user's action: if data must be brought back, tell the user which snapshot
-(galactus backups TARGET) and why.
+(galactus backups CLUSTER) and why.
 `
 
 func (a *app) cmdBackup(args []string) int {
@@ -751,7 +626,7 @@ func (a *app) cmdBackup(args []string) int {
 		return code
 	}
 	if len(pos) != 1 {
-		return fs.usageErr("want exactly one target name (see galactus targets)")
+		return fs.usageErr("want exactly one cluster name (see galactus clusters)")
 	}
 	c, code, ok := a.connect()
 	if !ok {
@@ -764,17 +639,17 @@ func (a *app) cmdBackup(args []string) int {
 	if *asJSON {
 		return a.printJSON(snap)
 	}
-	fmt.Fprintf(a.stdout, "snapshot %s: %s of commit %s on %s\n", snap.ID, wire.FormatBytes(snap.SizeBytes), shortCommit(snap.Commit), pos[0])
+	fmt.Fprintf(a.stdout, "snapshot %s: %s of commit %s in %s\n", snap.ID, wire.FormatBytes(snap.SizeBytes), shortCommit(snap.Commit), pos[0])
 	return 0
 }
 
-const backupsUsage = `usage: galactus backups TARGET [--json]
+const backupsUsage = `usage: galactus backups CLUSTER [--json]
 
-Shows the backup state of this project on TARGET: whether backups are
-configured (the control plane has a backup location and the deployed commit
-declares data in galactus.json), the last successful backup, the last
-error, and the snapshots with time, size and the commit that was deployed
-when each was taken.
+Shows the backup state of this project in CLUSTER: whether backups are
+configured (the control plane has a backup location and a service of the
+project is persistent), the last successful backup, the last error, and the
+snapshots with time, size and the commit that was deployed when each was
+taken.
 
 There is no restore command: restoring replaces live data and is the user's
 action. To have data restored, tell the user the snapshot ID and the reason.
@@ -788,7 +663,7 @@ func (a *app) cmdBackups(args []string) int {
 		return code
 	}
 	if len(pos) != 1 {
-		return fs.usageErr("want exactly one target name (see galactus targets)")
+		return fs.usageErr("want exactly one cluster name (see galactus clusters)")
 	}
 	c, code, ok := a.connect()
 	if !ok {
@@ -805,7 +680,7 @@ func (a *app) cmdBackups(args []string) int {
 	w := a.stdout
 	switch {
 	case !b.Status.Configured:
-		fmt.Fprintln(w, "backups: not configured for this project on this target (no backup location on the control plane, or the deployed commit declares no state in galactus.json)")
+		fmt.Fprintln(w, "backups: not configured for this project in this cluster (no backup location on the control plane, or no persistent service)")
 	case b.Status.LastSuccess.IsZero():
 		fmt.Fprintln(w, "backups: configured, none succeeded yet")
 	default:

@@ -108,7 +108,7 @@ func decodeError(resp *http.Response) error {
 	return &wire.Error{Code: wire.CodeInternal, Message: "control plane: " + msg}
 }
 
-// startRun opens a bidirectional frame stream (run, exec). net/http's client cannot
+// startRun opens a bidirectional frame stream (run). net/http's client cannot
 // stream a request body and the response at the same time, so the request
 // is written by hand and the connection upgraded.
 func (c *client) startRun(path string, req any) (net.Conn, *bufio.Reader, error) {

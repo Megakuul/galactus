@@ -1,21 +1,5 @@
 {
   "nodes": {
-    "galactus": {
-      "inputs": {
-        "nixpkgs": [
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "path": "../../..",
-        "type": "path"
-      },
-      "original": {
-        "path": "../../..",
-        "type": "path"
-      },
-      "parent": []
-    },
     "nixpkgs": {
       "locked": {
         "lastModified": 1797460341,
@@ -34,7 +18,6 @@
     },
     "root": {
       "inputs": {
-        "galactus": "galactus",
         "nixpkgs": "nixpkgs"
       }
     }

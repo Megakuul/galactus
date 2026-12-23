@@ -613,17 +613,16 @@ function deployCard(item, env) {
   const v = item.view;
   const out = item.done ? outputText(item.output) : '';
   const t0 = new Date(item.time).getTime() - 5000;
-  const target = data.targets.value.find((t) => t.name === v.target || t.id === v.target);
+  const cluster = data.clusters.value.find((c) => c.name === v.cluster || c.id === v.cluster);
   const dep = env.model.deployments.value
-    .filter((d) => (out && out.includes(d.id)) || ((!target || d.target_id === target.id) && new Date(d.started_at).getTime() >= t0 && (!item.endTime || new Date(d.started_at).getTime() <= new Date(item.endTime).getTime() + 2000)))
+    .filter((d) => (out && out.includes(d.id)) || ((!cluster || d.cluster_id === cluster.id) && new Date(d.started_at).getTime() >= t0 && (!item.endTime || new Date(d.started_at).getTime() <= new Date(item.endTime).getTime() + 2000)))
     .sort((a, b) => String(a.started_at).localeCompare(String(b.started_at)))[0] || null;
   const state = dep ? dep.state : item.done ? (item.isError ? 'failed' : 'live') : 'pending';
   const el = cardShell(item, {
-    ic: 'rocket', eyebrow: target && target.kind === 'production' ? 'Production deployment' : 'Deployment',
-    title: `to ${v.target || (dep ? data.targetName(dep.target_id) : 'target')}`, tone: stateTone(state), pillEl: pill(STATE_LABEL[state] || state, stateTone(state)),
+    ic: 'rocket', eyebrow: 'Deployment',
+    title: `to ${v.cluster || (dep ? data.clusterName(dep.cluster_id) : 'a cluster')}`, tone: stateTone(state), pillEl: pill(STATE_LABEL[state] || state, stateTone(state)),
   });
   const facts = h('div', { class: 'gcard-facts' });
-  if (target) facts.append(tag(target.kind, { icon: target.kind === 'production' ? 'production' : 'flask', tone: target.kind === 'production' ? 'warning' : null }));
   if (dep && dep.commit) facts.append(tag(dep.commit.slice(0, 8), { icon: 'branch', title: 'Commit' }));
   if (dep) facts.append(tag(timeLabel(dep.started_at), { icon: 'clock' }));
   if (facts.children.length) el.append(facts);

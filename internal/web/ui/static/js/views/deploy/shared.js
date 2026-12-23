@@ -1,4 +1,4 @@
-// Pieces every deploy screen uses: the kind badge, the phase stepper, who
+// Pieces every deploy screen uses: the phase stepper, who
 // started something, and the two actions reachable from several places
 // (deploy, cancel, roll back).
 
@@ -7,20 +7,15 @@ import * as api from '../../core/api.js';
 import * as data from '../../core/data.js';
 import { sheet, confirm, busy, field, select, toggle, setting, note, toast, toastError, errorBox } from '../../ui/kit.js';
 import { fmtDuration, secondsBetween, isZeroTime, shortID, shortCommit } from '../../lib/format.js';
-import { CLUSTER, rollbackCommit } from '../../lib/cluster.js';
+import { rollbackCommit } from '../../lib/cluster.js';
 
 export const ENDED = new Set(['live', 'failed', 'rolled_back', 'canceled']);
 export const inProgress = (d) => !!d && !ENDED.has(d.state);
 export const NAME_RE = /^[a-z0-9][a-z0-9-]*$/;
 export const NAME_HINT = 'Lowercase letters, digits and dashes.';
 
-export const targetPath = (id) => `/deploy/targets/${encodeURIComponent(id)}`;
+export const clusterPath = (id) => `/deploy?cluster=${encodeURIComponent(id)}`;
 export const deploymentPath = (id) => `/deploy/deployments/${encodeURIComponent(id)}`;
-
-export const hostLine = (t) => `${t.user || 'root'}@${t.host}:${t.port || 22}`;
-
-/** The store path without /nix/store/<hash>-, which is the part a person reads. */
-export const storeName = (path) => String(path || '').replace(/^\/nix\/store\/[a-z0-9]{32}-/, '');
 
 export const textInput = (attrs) => h('input', { class: 'input', type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', ...attrs });
 
@@ -35,20 +30,6 @@ export function checkedField(labelContent, control, hint) {
     if (msg) control.setAttribute('aria-invalid', 'true'); else control.removeAttribute('aria-invalid');
   };
   return el;
-}
-
-/** Test is calm, production is loud: the difference decides how careful to be. */
-export function kindBadge(kind, { compact = false } = {}) {
-  const prod = kind === 'production';
-  const text = prod ? 'Production' : 'Test';
-  // Compact drops the word on a phone, where a row has no room for it; the title keeps it available.
-  return h('span', { class: ['tag dp-kind', compact && 'dp-kind-compact'], dataset: { kind: prod ? 'production' : 'test' }, title: compact ? ` target` : null },
-    icon(prod ? 'production' : 'flask', compact ? { label: ` target` } : {}), h('span', null, text));
-}
-
-export function kindTile(kind) {
-  const prod = kind === 'production';
-  return h('span', { class: 'dp-ico', dataset: { kind: prod ? 'production' : 'test' }, 'aria-hidden': 'true' }, icon(prod ? 'production' : 'flask'));
 }
 
 export function whoEl(sessionID) {
@@ -100,16 +81,12 @@ export function stepper(dep) {
   el.update = (d) => {
     const running = inProgress(d);
     if (running) { seen.add(d.state); lastRunning = d.state; }
-    const kind = data.targets.get(d.target_id)?.kind;
-    const next = `${d.state}|${kind}|${lastRunning}`;
+    const next = `${d.state}|${lastRunning}`;
     if (next === sig) return el;
     sig = next;
-    // A rollback only activates; a backup only precedes production deploys.
-    const phases = PHASES.filter(([id]) => {
-      if (d.state === 'rolled_back') return id === 'pending' || id === 'activating';
-      if (id === 'backing_up') return kind === 'production' || seen.has('backing_up');
-      return true;
-    });
+    // A rollback only activates.
+    const back = d.rollback || d.state === 'rolled_back';
+    const phases = PHASES.filter(([id]) => !back || id === 'pending' || id === 'activating');
     const order = (id) => PHASES.findIndex(([p]) => p === id);
     const watchedFrom = Math.min(...[...seen].map(order));
     // Watching from before a phase and never seeing it means it was skipped;
@@ -158,100 +135,92 @@ export function fingerprintEl(line) {
 
 // ------------------------------------------------------- deploy, roll back
 
-/** The newest deployment per project on a target; `deps` is newest first. */
-export function latestByProject(deps, targetID) {
-  const out = new Map();
-  for (const d of deps) if (d.target_id === targetID && !out.has(d.project_id)) out.set(d.project_id, d);
-  return [...out.values()];
-}
-
-/** What occupies a target. In the cluster every project deploys on its own. */
-export const runningOn = (targetID, projectID) => data.deployments.value.find((d) => d.target_id === targetID && inProgress(d) && (targetID !== CLUSTER || !projectID || d.project_id === projectID));
+/** The deployment of the project that is under way in the cluster; every project deploys on its own. */
+const runningIn = (clusterID, projectID) => data.deployments.value.find((d) => d.cluster_id === clusterID && d.project_id === projectID && inProgress(d));
 
 /** Whether a rollback of the deployment `d`, the live one, has somewhere to go. */
-export const canUndo = (d) => (d.target_id === CLUSTER ? !!rollbackCommit(data.deployments.value, d.project_id) : !!d.previous_system);
+export const canUndo = (d) => !!rollbackCommit(data.deployments.value, d.project_id, d.cluster_id);
 
-/** The deployment a rollback would undo: the newest live one of the pair. */
-export const liveDeployment = (projectID, targetID) =>
-  data.deployments.value.find((d) => d.project_id === projectID && d.target_id === targetID && d.state === 'live');
+/** The deployment a rollback would undo: the newest live one of the project in the cluster. */
+export const liveDeployment = (projectID, clusterID) =>
+  data.deployments.value.find((d) => d.project_id === projectID && d.cluster_id === clusterID && d.state === 'live');
 
-const alreadyRunning = (target) => {
-  const running = runningOn(target.id);
+const alreadyRunning = (cluster, projectID) => {
+  const running = runningIn(cluster.id, projectID);
   return h('p', { class: 'inline-error', role: 'alert' },
-    `A deployment to ${target.name} is already running, and only one runs per target at a time. `,
+    `A deployment of ${data.projectName(projectID)} to ${cluster.name} is already running, and only one runs at a time. `,
     running ? h('a', { href: deploymentPath(running.id) }, 'Open it') : 'Wait for it to finish', running ? ' or try again when it has finished.' : ', then try again.');
 };
 
-export async function openDeploySheet(ctx, { projectID = '', targetID = '', ref = '', flakeAttr = '' } = {}) {
+/**
+ * Asks what to deploy where, and starts it. With `session` it is the tip of
+ * that session's branch, and the user stays where they are.
+ */
+export async function openDeploySheet(ctx, { projectID = '', clusterID = '', ref = '', session = null, onstart } = {}) {
   try {
-    await data.need('projects', 'targets');
+    await data.need('projects', 'clusters');
   } catch (err) {
     toastError(err);
     return;
   }
-  const projects = data.projects.value.filter((p) => !p.archived);
-  const targets = data.targets.value;
-  if (!targets.length || !projects.length) {
-    toast(targets.length ? 'There is no project to deploy yet.' : 'Add a target before deploying.', { tone: 'warning' });
+  const projects = data.projects.value.filter((p) => !p.archived || p.id === projectID);
+  const clusters = data.clusters.value;
+  const ready = clusters.filter((c) => c.machines.length);
+  if (!ready.length || !projects.length) {
+    toast(ready.length ? 'There is no project to deploy yet.' : 'Add a server to a cluster before deploying.', { tone: 'warning', action: ready.length ? undefined : { label: 'Open Deploy', run: () => ctx.navigate('/deploy') } });
     return;
   }
-  await sheet({ title: 'Deploy a project' }, (close) => {
+  await sheet({ title: session ? 'Deploy this branch' : 'Deploy a project' }, (close) => {
     const formID = uid('deploy');
     const hasProject = projects.some((p) => p.id === projectID);
     const projectSel = select([...(hasProject ? [] : [{ value: '', label: 'Choose a project…', disabled: true }]), ...projects.map((p) => ({ value: p.id, label: p.name }))], hasProject ? projectID : '', { required: true });
-    const targetSel = select(targets.map((t) => ({ value: t.id, label: `${t.name} (${t.kind})` })), targets.some((t) => t.id === targetID) ? targetID : targets[0].id);
+    // Nothing is guessed where there is a choice.
+    const chosen = ready.find((c) => c.id === clusterID) || (ready.length === 1 ? ready[0] : null);
+    const clusterSel = select([...(chosen ? [] : [{ value: '', label: 'Choose a cluster…', disabled: true }]),
+      ...clusters.map((c) => ({ value: c.id, label: c.machines.length ? c.name : `${c.name} (no servers)`, disabled: !c.machines.length }))], chosen ? chosen.id : '', { required: true });
     const refIn = textInput({ class: 'input mono', value: ref, placeholder: 'default branch tip' });
-    const attrIn = textInput({ class: 'input mono', value: flakeAttr });
-    const attrField = field('Flake attribute', attrIn, 'The nixosConfigurations attribute to build. Empty takes it from the project.');
     const projectField = checkedField('Project', projectSel);
+    const clusterField = checkedField('Cluster', clusterSel);
 
     const skipNote = note('Without it there is no snapshot of the data from right before this deploy. If the new version damages data, the newest backup you can restore is the last scheduled one.', { tone: 'warning', icon: 'alert' });
     skipNote.hidden = true;
     const skip = toggle(false, (on) => { skipNote.hidden = !on; }, 'Skip the backup before this deploy');
-    const prodBox = h('div', { class: 'dp-form' },
-      note('This goes to production. The declared data is backed up first; if that backup fails, the deploy stops.', { tone: 'warning', icon: 'production' }),
-      h('div', { class: 'dp-box' }, setting('Skip the backup', 'Deploy at once, without the snapshot.', skip)),
-      skipNote);
-    const target = () => data.targets.get(targetSel.value);
-    const sync = () => {
-      const t = target();
-      prodBox.hidden = !t || t.kind !== 'production';
-      // The cluster runs the services a project declares, not a whole system.
-      attrField.hidden = targetSel.value === CLUSTER;
-      attrIn.placeholder = t ? `project's declaration, else ${t.name}` : '';
-    };
-    targetSel.addEventListener('change', sync);
     projectSel.addEventListener('change', () => projectField.setError(''));
-    sync();
+    clusterSel.addEventListener('change', () => clusterField.setError(''));
 
     const errEl = h('div');
     const go = h('button', { class: 'btn btn-primary', type: 'submit', form: formID }, icon('rocket'), 'Deploy');
     const submit = async (e) => {
       e.preventDefault();
-      const t = target();
-      if (!projectSel.value) { projectField.setError('Choose the project to deploy.'); return; }
-      if (!t) return;
+      const cluster = data.clusters.get(clusterSel.value);
+      if (!projectSel.value) projectField.setError('Choose the project to deploy.');
+      if (!cluster) clusterField.setError('Choose the cluster to deploy to.');
+      if (!projectSel.value || !cluster) return;
       const d = await busy(go, async () => {
         errEl.replaceChildren();
         try {
-          return await api.deploy.start({ project_id: projectSel.value, target: t.id, ref: refIn.value.trim(), flake_attr: t.id === CLUSTER ? '' : attrIn.value.trim(), skip_backup: t.kind === 'production' && skip.input.checked });
+          return await api.deploy.start({ project_id: projectSel.value, session_id: session ? session.id : undefined, cluster: cluster.id, ref: refIn.value.trim(), skip_backup: skip.input.checked });
         } catch (err) {
           if (err.status !== 409) throw err;
-          mount(errEl, alreadyRunning(t));
+          // The refusal may be about something else than another deployment.
+          mount(errEl, runningIn(cluster.id, projectSel.value) || !err.message ? alreadyRunning(cluster, projectSel.value) : h('p', { class: 'inline-error', role: 'alert' }, err.message));
           return undefined;
         }
       }, null);
       if (!d) return;
       data.deployments.upsert(d);
+      onstart?.(d);
       close();
-      ctx.navigate(deploymentPath(d.id));
+      if (session) toast('Deployment started.', { tone: 'ok', action: { label: 'Watch', run: () => ctx.navigate(deploymentPath(d.id)) } });
+      else ctx.navigate(deploymentPath(d.id));
     };
     return {
-      body: h('form', { class: 'dp-form', id: formID, onsubmit: submit },
-        projectField, field('Target', targetSel),
-        field('Commit or ref', refIn, 'A commit hash, branch or tag. Empty deploys the tip of the default branch.'),
-        attrField,
-        prodBox, errEl),
+      body: h('form', { class: 'dp-form', id: formID, onsubmit: submit, novalidate: true },
+        session ? h('p', { class: 'muted small' }, 'Deploys the services that galactus.json declares, from the tip of ', h('span', { class: 'mono' }, session.branch || 'the session branch'), '.') : projectField,
+        clusterField,
+        session ? null : field('Commit or ref', refIn, 'A commit hash, branch or tag. Empty deploys the tip of the default branch.'),
+        h('div', { class: 'dp-box' }, setting('Skip the backup', 'Services that keep data are backed up first, and a failed backup stops the deploy.', skip)),
+        skipNote, errEl),
       foot: [h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => close() }, 'Cancel'), go],
     };
   });
@@ -272,7 +241,7 @@ export function cancelButton(get, attrs = {}) {
 
 /** Asks, then stops a deployment that is in progress. */
 export async function cancelDeployment(d) {
-  const where = data.targetName(d.target_id);
+  const where = data.clusterName(d.cluster_id);
   const ok = await confirm({
     title: `Cancel this ${d.rollback ? 'rollback' : 'deployment'}?`,
     message: `${data.projectName(d.project_id)} on ${where} keeps running the version from before.`,
@@ -291,35 +260,32 @@ export async function cancelDeployment(d) {
   }
 }
 
-/** Asks, then rolls the project on the target back to the system before its latest live deployment. */
-export async function rollback(ctx, projectID, target) {
+/** Asks, then takes the project in the cluster back to the version before its latest live deployment. */
+export async function rollback(ctx, projectID, cluster) {
   const name = data.projectName(projectID);
-  if (runningOn(target.id, projectID)) {
-    toast(`A deployment to ${target.name} is running. Roll back when it has finished.`, { tone: 'warning' });
+  if (runningIn(cluster.id, projectID)) {
+    toast(`A deployment of ${name} to ${cluster.name} is running. Roll back when it has finished.`, { tone: 'warning' });
     return;
   }
-  const live = liveDeployment(projectID, target.id);
+  const live = liveDeployment(projectID, cluster.id);
   if (!live || !canUndo(live)) {
-    toast(target.id === CLUSTER ? `${name} has no earlier version in the cluster to roll back to.` : `There is no earlier system generation of ${name} on ${target.name} to roll back to.`, { tone: 'warning' });
+    toast(`${name} has no earlier version in ${cluster.name} to roll back to.`, { tone: 'warning' });
     return;
   }
-  const prod = target.kind === 'production';
-  const gen = (labelText, path) => h('div', { class: 'dp-gen' }, h('span', { class: 'label' }, labelText), h('strong', null, storeName(path) || 'unknown'), h('code', { class: 'dp-path' }, path || ''));
-  const whole = target.id !== CLUSTER;
   const version = (labelText, commit) => h('div', { class: 'dp-gen' }, h('span', { class: 'label' }, labelText), h('strong', { class: 'mono' }, shortCommit(commit)));
   const ok = await confirm({
-    title: `Roll back ${name} on ${target.name}?`,
-    message: whole ? `${target.name} switches back to the system generation that ran before the latest deployment.` : 'All services of the project go back to the version that ran before.',
+    title: `Roll back ${name} in ${cluster.name}?`,
+    message: 'All services of the project go back to the version that ran before.',
     detail: h('div', { class: 'dp-form' },
-      h('div', { class: 'dp-box dp-gens' }, whole ? [gen('Returns to', live.previous_system), gen('Replaces', live.system)] : [version('Returns to', rollbackCommit(data.deployments.value, projectID)), version('Replaces', live.commit)]),
-      note(`Only the ${whole ? 'system is' : 'services are'} rolled back. Data stays as it is now; restoring a backup is a separate decision.`, prod ? { tone: 'warning', icon: 'production' } : {})),
+      h('div', { class: 'dp-box dp-gens' }, version('Returns to', rollbackCommit(data.deployments.value, projectID, cluster.id)), version('Replaces', live.commit)),
+      note('Only the services are rolled back. Data stays as it is now; restoring a backup is a separate decision.', { tone: 'warning', icon: 'production' })),
     confirmLabel: 'Roll back',
     danger: true,
-    typed: prod ? target.name : undefined,
+    typed: cluster.name,
   });
   if (!ok) return;
   try {
-    const d = await api.deploy.rollback(projectID, target.id);
+    const d = await api.deploy.rollback(projectID, cluster.id);
     data.deployments.upsert(d);
     ctx.navigate(deploymentPath(d.id));
   } catch (err) {

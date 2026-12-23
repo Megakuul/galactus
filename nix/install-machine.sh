@@ -1,5 +1,4 @@
-# The body of install-fleet-machine, install-cluster-machine and
-# install-deployment-machine
+# The body of install-fleet-machine and install-cluster-machine
 # (nix/install-machine.nix, which sets role, name, template and release and
 # checks this file with shellcheck).
 
@@ -410,10 +409,7 @@ if [ "$role" = fleet ]; then
 	else
 		die "the node has not connected. On the machine: journalctl -u galactus-node-enrol; journalctl _SYSTEMD_USER_UNIT=galactus-node.service"
 	fi
-elif [ "$role" = cluster ]; then
-	after test -e /etc/galactus-cluster-machine || die "the machine runs, but not as a cluster machine: does $flake_url have one?"
-	say "Next, unless the control panel installed it: Deploy, Cluster, Add a server, \"It is a cluster machine already\"."
 else
-	say "Next: in the control panel, Deploy, Targets, add $host_name with this address, user root and your key; then Check."
-	say "The project's flake describes this machine from the first deployment on: docs/machines.md."
+	after test -e /etc/galactus-cluster-machine || die "the machine runs, but not as a cluster machine: does $flake_url have one?"
+	say "Next, unless the control panel installed it: Deploy, Clusters, Add a server, \"It is a cluster machine already\"."
 fi

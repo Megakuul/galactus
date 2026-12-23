@@ -1,8 +1,8 @@
 // Package deploy implements core.Deployments (requirement R10): SSH keys held
-// by the control plane, NixOS servers as deployment targets, deployments with
-// an automatic revert, brokered remote commands, and restic backups.
+// by the control plane, clusters of NixOS servers, deployments of projects'
+// services to them, and restic backups.
 //
-// docs/deployments.md describes the behaviour; this package is its
+// docs/cluster.md describes the behaviour; this package is its
 // implementation. The private keys under <DataDir>/deploy/keys are read by
 // exactly one thing, the ssh client this package starts.
 package deploy
@@ -27,7 +27,6 @@ var _ core.Deployments = (*Service)(nil)
 // KV namespaces of this package.
 const (
 	nsKeys        = "deploy.keys"
-	nsTargets     = "deploy.targets"
 	nsDeployments = "deploy.deployments"
 	nsAudit       = "deploy.audit"
 	nsBackup      = "deploy.backup"
@@ -35,22 +34,14 @@ const (
 
 // timings are the waits of the pipeline. Tests shrink them.
 type timings struct {
-	// unit is what one declared "second" lasts.
-	unit time.Duration
-	// poll is the pause between attempts to reach a target.
-	poll time.Duration
-	// commitMargin is kept free at the end of the confirm window so the
-	// commit cannot race the revert timer.
-	commitMargin time.Duration
-	// revertGrace is how long after the revert was due the control plane
-	// keeps trying to learn its outcome.
-	revertGrace time.Duration
-	probe       time.Duration
-	backup      time.Duration
-	upload      time.Duration
-	build       time.Duration
-	hook        time.Duration
-	// clusterTick is the pause between two looks at the cluster's machines,
+	// poll is the pause between attempts to reach a machine.
+	poll   time.Duration
+	probe  time.Duration
+	backup time.Duration
+	upload time.Duration
+	build  time.Duration
+	hook   time.Duration
+	// clusterTick is the pause between two looks at the machines,
 	// clusterGone how long one must be silent before its services move.
 	clusterTick time.Duration
 	clusterGone time.Duration
@@ -62,10 +53,7 @@ type timings struct {
 
 func defaultTimings() timings {
 	return timings{
-		unit:         time.Second,
 		poll:         3 * time.Second,
-		commitMargin: 15 * time.Second,
-		revertGrace:  2 * time.Minute,
 		probe:        45 * time.Second,
 		backup:       3 * time.Hour,
 		upload:       15 * time.Minute,
@@ -94,7 +82,7 @@ type Service struct {
 	wg     sync.WaitGroup
 
 	mu     sync.Mutex
-	busy   map[string]string        // target ID -> what holds it
+	busy   map[hold]string          // what a project's services in a cluster are busy with
 	active map[string]chan struct{} // deployment ID -> closed when it ends
 	runs   map[string]*run          // deployment ID -> what Cancel needs (cancel.go)
 	audits int
@@ -115,22 +103,28 @@ type Service struct {
 	// installSurvives: installations go on while galactusd is away.
 	installSurvives bool
 
-	// clusterLock is held while what runs in the cluster changes (cluster.go).
-	clusterLock chan struct{}
-	// The rest is guarded by mu: what the last look at each machine showed,
-	// and the services being moved.
-	clusterSeen map[string]machineSeen
-	clusterBusy map[string]bool
+	// The rest is guarded by mu. clusterLocks has a lock for each cluster,
+	// held while what runs there changes (cluster.go); clusterSeen what the
+	// last look at each machine showed; clusterBusy the services being moved;
+	// evacuating the clusters whose services are being moved off machines.
+	clusterLocks map[string]chan struct{}
+	clusterSeen  map[string]machineSeen
+	clusterBusy  map[string]bool
+	evacuating   map[string]bool
+	// clustersLock orders changes of the list of clusters.
+	clustersLock sync.Mutex
+	// joinLock lets one machine at a time into a cluster.
+	joinLock sync.Mutex
 
 	// keepDeployments is how many finished deployments (records and logs)
-	// are kept per project and target; keepAudit how many audit entries per
-	// target. Older ones are dropped.
+	// are kept per project and cluster; keepAudit how many audit entries per
+	// cluster. Older ones are dropped.
 	keepDeployments int
 	keepAudit       int
 }
 
 // New opens the deployment service. Deployments that an earlier galactusd
-// left unfinished are resolved against their targets in the background.
+// left unfinished are settled.
 func New(cfg config.Config, store core.Store, projects core.Projects, nodes core.Nodes, bus core.Bus) (*Service, error) {
 	dir := filepath.Join(cfg.DataDir, "deploy")
 	if err := mkPrivateDir(dir); err != nil {
@@ -150,14 +144,15 @@ func newService(cfg config.Config, store core.Store, projects core.Projects, nod
 	s := &Service{
 		cfg: cfg, store: store, projects: projects, nodes: nodes, bus: bus,
 		dir: filepath.Join(cfg.DataDir, "deploy"), rem: rem, tm: tm,
-		busy:            map[string]string{},
+		busy:            map[hold]string{},
 		keepDeployments: 50, keepAudit: 5000,
-		active:      map[string]chan struct{}{},
-		runs:        map[string]*run{},
-		clusterLock: make(chan struct{}, 1),
-		clusterSeen: map[string]machineSeen{},
-		clusterBusy: map[string]bool{},
-		freeMemory:  availableMemory,
+		active:       map[string]chan struct{}{},
+		runs:         map[string]*run{},
+		clusterLocks: map[string]chan struct{}{},
+		clusterSeen:  map[string]machineSeen{},
+		clusterBusy:  map[string]bool{},
+		evacuating:   map[string]bool{},
+		freeMemory:   availableMemory,
 		// The unit is not part of galactusd's.
 		installSurvives: cfg.InstallUnit || outlivesUs(),
 	}
@@ -167,6 +162,10 @@ func newService(cfg config.Config, store core.Store, projects core.Projects, nod
 			return nil, fmt.Errorf("deploy: %w", err)
 		}
 	}
+	if err := s.migrateCluster(s.ctx); err != nil {
+		s.cancel()
+		return nil, fmt.Errorf("deploy: giving the cluster a name: %w", err)
+	}
 	s.pruneAudit(s.ctx)
 	if err := s.recoverMachines(); err != nil {
 		s.cancel()
@@ -174,14 +173,14 @@ func newService(cfg config.Config, store core.Store, projects core.Projects, nod
 	}
 	if err := s.recoverInterrupted(); err != nil {
 		s.cancel()
-		return nil, fmt.Errorf("deploy: resolving interrupted deployments: %w", err)
+		return nil, fmt.Errorf("deploy: settling interrupted deployments: %w", err)
 	}
 	s.startCluster()
 	return s, nil
 }
 
 // Close stops background work. Running deployments are not failed: they stay
-// recorded as running and the next start resolves them against the target.
+// recorded as running and the next start settles them.
 func (s *Service) Close() error {
 	s.cancel()
 	s.wg.Wait()
@@ -199,21 +198,24 @@ func (s *Service) publish(topic string, payload any) {
 	}
 }
 
-// acquire takes the target for one operation. Deployments, rollbacks,
-// backups and restores exclude each other per target.
-func (s *Service) acquire(t core.DeployTarget, what string) error {
+// hold is what an operation occupies: the services of one project in one
+// cluster. Deployments, rollbacks, moves, backups and restores exclude each
+// other there.
+type hold struct{ clusterID, projectID string }
+
+func (s *Service) acquire(h hold, what string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if holder, ok := s.busy[t.ID]; ok {
-		return fmt.Errorf("%w: target %s is busy with %s", core.ErrConflict, t.Name, holder)
+	if holder, ok := s.busy[h]; ok {
+		return fmt.Errorf("%w: the project's services there are busy with %s", core.ErrConflict, holder)
 	}
-	s.busy[t.ID] = what
+	s.busy[h] = what
 	return nil
 }
 
-func (s *Service) release(targetID string) {
+func (s *Service) release(h hold) {
 	s.mu.Lock()
-	delete(s.busy, targetID)
+	delete(s.busy, h)
 	s.mu.Unlock()
 }
 
@@ -296,7 +298,7 @@ func (s *Service) setAuditResult(key, result string) {
 	_ = kvPutJSON(ctx, s.store, nsAudit, key, rec)
 }
 
-// pruneAudit drops the oldest entries of every target beyond keepAudit.
+// pruneAudit drops the oldest entries of every cluster beyond keepAudit.
 func (s *Service) pruneAudit(ctx context.Context) {
 	recs, err := kvListJSON[auditRecord](ctx, s.store, nsAudit)
 	if err != nil || len(recs) <= s.keepAudit {
@@ -310,19 +312,17 @@ func (s *Service) pruneAudit(ctx context.Context) {
 	})
 	seen := map[string]int{}
 	for _, r := range recs {
-		seen[r.TargetID]++
-		if seen[r.TargetID] > s.keepAudit {
+		seen[r.ClusterID]++
+		if seen[r.ClusterID] > s.keepAudit {
 			_ = s.store.KVDelete(ctx, nsAudit, r.Key)
 		}
 	}
 }
 
 // pruneDeployments keeps the newest keepDeployments finished deployments of
-// a project on a target, with their logs. Two older records are kept
-// whatever their age, because the service still reads them: the one that
-// describes what runs on the target now, and the one that produced the
-// system a rollback would return to.
-func (s *Service) pruneDeployments(projectID, targetID string) {
+// a project in a cluster, with their logs. Older ones stay while a rollback
+// needs them: the last two versions that went live.
+func (s *Service) pruneDeployments(projectID, clusterID string) {
 	ctx := context.WithoutCancel(s.ctx)
 	recs, err := s.records(ctx)
 	if err != nil {
@@ -330,7 +330,7 @@ func (s *Service) pruneDeployments(projectID, targetID string) {
 	}
 	var mine []record
 	for _, r := range recs {
-		if r.ProjectID == projectID && r.TargetID == targetID {
+		if r.ProjectID == projectID && r.ClusterID == clusterID {
 			mine = append(mine, r)
 		}
 	}
@@ -338,18 +338,9 @@ func (s *Service) pruneDeployments(projectID, targetID string) {
 		return
 	}
 	keep := map[string]bool{}
-	for i, r := range mine {
-		if r.State != core.DeployLive && r.State != core.DeployRolledBack {
-			continue
-		}
+	live := lastLive(recs, projectID, clusterID)
+	for _, r := range live[:min(2, len(live))] {
 		keep[r.ID] = true
-		for _, o := range mine[i+1:] {
-			if o.System == r.PreviousSystem && (o.State == core.DeployLive || o.State == core.DeployRolledBack) {
-				keep[o.ID] = true
-				break
-			}
-		}
-		break
 	}
 	for _, r := range mine[s.keepDeployments:] {
 		if keep[r.ID] || !terminal(r.State) {
@@ -360,7 +351,7 @@ func (s *Service) pruneDeployments(projectID, targetID string) {
 	}
 }
 
-func (s *Service) Audit(ctx context.Context, targetID string, limit int) ([]core.AuditEntry, error) {
+func (s *Service) Audit(ctx context.Context, clusterID string, limit int) ([]core.AuditEntry, error) {
 	recs, err := kvListJSON[auditRecord](ctx, s.store, nsAudit)
 	if err != nil {
 		return nil, err
@@ -374,7 +365,7 @@ func (s *Service) Audit(ctx context.Context, targetID string, limit int) ([]core
 	})
 	out := []core.AuditEntry{}
 	for _, r := range recs {
-		if targetID != "" && r.TargetID != targetID {
+		if clusterID != "" && r.ClusterID != clusterID {
 			continue
 		}
 		out = append(out, r.AuditEntry)

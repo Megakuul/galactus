@@ -139,11 +139,11 @@ See [REQUIREMENTS](REQUIREMENTS.md) for what "done" means.
 
 ## R10 Deployments
 
-Long-lived NixOS servers are deployment *targets*. SSH keys never enter a session sandbox:
+Projects declare services, which run in *clusters* of NixOS servers. SSH keys never enter a session sandbox:
 
 §§§sh
 galactus deploy staging        # the agent asks, the control plane acts
-galactus exec staging -- journalctl -u app -n 50
+galactus rollback staging      # back to the version before
 §§§
 `),
 		Status: t(`# Status

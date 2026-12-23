@@ -433,7 +433,7 @@ for owner, n in sorted(rows, key=lambda r: -r[1]):
 
 1. The conflict view only shows *their* version; a side-by-side merge is a separate piece of work.
 2. §docs/api.md§ does not describe §revision§ and §POST /api/sync§ yet.
-3. Nothing is deployed. See [the staging target](https://staging.notes.example.org) once you say so.
+3. Nothing is deployed. See [staging](https://staging.notes.example.org) once you say so.
 
 *Tests:* §go test ./...§ passes on §atlas§ (job §` + jobTestPass + `§).`))
 	b.Synthetic("Stop hook feedback:\nBefore you stop: this turn changed files in the repository, but the project memory was not updated. Update docs/STATUS.md (and docs/DECISIONS.md if a decision was made), then stop.")
@@ -518,21 +518,15 @@ for owner, n in sorted(rows, key=lambda r: -r[1]):
 		s.addArtifact(sid, tarballName, tarball, at)
 	})
 	b.Result(art, artifactLine(tarballName, tarball))
-	dep := b.Shell("galactus deploy staging", "Deploy the branch to the staging target")
+	dep := b.Shell("galactus deploy staging", "Deploy the branch to staging")
 	b.Hook(func(s *server, sid string, at time.Time) {
-		s.deployments[depShowcase] = &core.Deployment{ID: depShowcase, ProjectID: "orbit-notes", TargetID: "tgt-staging", SessionID: sid,
-			Commit: "a41c9e7d02b6", FlakeAttr: "staging", State: core.DeployLive, System: storePath("staging-26.11.a41c9e7"),
-			PreviousSystem: storePath("staging-26.11.77d0b3a"), StartedAt: at.UTC(), EndedAt: at.Add(38 * time.Second).UTC()}
+		s.deployments[depShowcase] = &core.Deployment{ID: depShowcase, ProjectID: "orbit-notes", ClusterID: staging, SessionID: sid,
+			Commit: "a41c9e7d02b6", State: core.DeployLive, StartedAt: at.UTC(), EndedAt: at.Add(38 * time.Second).UTC()}
 		s.logs["dep:"+depShowcase] = &logBuf{done: true, data: []byte(seedDeployLog("a41c9e7d02b6", "staging", "orbit-notes", ""))}
-		s.addAudit("tgt-staging", "orbit-notes", sid, "deploy", "staging @ a41c9e7d02b6", "live", at.Add(38*time.Second))
+		s.addAudit(staging, "orbit-notes", sid, "deploy", "a41c9e7d02b6", "live", at.Add(38*time.Second))
 	})
-	b.Wait(38*time.Second).Result(dep, "galactus: deployment "+depShowcase+": commit a41c9e7d02b6 to staging (test)\ngalactus: building on the target\ngalactus: activating\ngalactus: LIVE: staging runs commit a41c9e7d02b6 after 38s (deployment "+depShowcase+")\n")
-	b.Sh("galactus exec staging -- systemctl is-active orbit-notes && galactus exec staging -- journalctl -u orbit-notes -n 3 --no-pager", "Check the service on staging",
-		"active\nDec 21 10:04:11 staging notesd[1841]: migrate: schema 3 -> 4\nDec 21 10:04:11 staging notesd[1841]: store: journal_mode=wal\nDec 21 10:04:11 staging notesd[1841]: listening on 127.0.0.1:8080\n")
-	b.Hook(func(s *server, sid string, at time.Time) {
-		s.addAudit("tgt-staging", "orbit-notes", sid, "exec", "systemctl is-active orbit-notes", "exit 0", at.Add(-2*time.Second))
-		s.addAudit("tgt-staging", "orbit-notes", sid, "exec", "journalctl -u orbit-notes -n 3 --no-pager", "exit 0", at)
-	})
+	b.Wait(38*time.Second).Result(dep, "galactus: deployment "+depShowcase+": commit a41c9e7d02b6 to staging\ngalactus: building\ngalactus: activating\ngalactus: LIVE: staging runs commit a41c9e7d02b6 after 38s (deployment "+depShowcase+")\n")
+	b.Sh("curl -fsS https://staging.notes.example.org/healthz", "Check the service on staging", "{\"status\":\"ok\",\"schema\":4}\n")
 	pr := b.Shell(`galactus pr --title "Offline edits with conflict detection" --body "Notes get a revision; a write against an old revision answers 409 with the stored note. The browser queues edits in IndexedDB and sends them when it is back online. Closes ORB-198."`, "Open the pull request")
 	b.Hook(func(s *server, sid string, at time.Time) {
 		s.prs = append(s.prs, core.PullRequestOpened{ProjectID: "orbit-notes", SessionID: sid, OpenedAt: at.UTC(),

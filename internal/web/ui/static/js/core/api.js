@@ -453,35 +453,32 @@ export const deploy = {
   generateKey: (name) => post('/deploy/keys', { name }),
   importKey: (name, privateKey) => post('/deploy/keys/import', { name, private_key: privateKey }),
   removeKey: (id) => del(`/deploy/keys/${e(id)}`),
-  targets: (o) => list('/deploy/targets', o),
-  addTarget: (t) => post('/deploy/targets', t),
-  updateTarget: (id, t) => put(`/deploy/targets/${e(id)}`, t),
-  removeTarget: (id) => del(`/deploy/targets/${e(id)}`),
-  checkTarget: (id) => post(`/deploy/targets/${e(id)}/check`),
-  audit: (id, limit, o) => list(`/deploy/targets/${e(id)}/audit` + qs({ limit }), o),
   list: (filter, o) => list('/deployments' + qs(filter), o),
   start: (req) => post('/deployments', req),
   get: (id, o) => get(`/deployments/${e(id)}`, o),
   logs: (id, o) => text(`/deployments/${e(id)}/logs`, o),
   followLogs: (id, onChunk, o) => follow(`/deployments/${e(id)}/logs?follow=1`, onChunk, o),
   cancel: (id) => post(`/deployments/${e(id)}/cancel`),
-  rollback: (projectID, targetID) => post('/deployments/rollback', { project_id: projectID, target_id: targetID }),
-  backups: (projectID, targetID, o) => get('/backups' + qs({ project: projectID, target: targetID }), o),
-  backupNow: (projectID, targetID) => post('/backups', { project_id: projectID, target_id: targetID }),
-  restore: (projectID, targetID, snapshotID) => post('/backups/restore', { project_id: projectID, target_id: targetID, snapshot_id: snapshotID }),
+  rollback: (projectID, clusterID) => post('/deployments/rollback', { project_id: projectID, cluster_id: clusterID }),
+  backups: (projectID, clusterID, o) => get('/backups' + qs({ project: projectID, cluster: clusterID }), o),
+  backupNow: (projectID, clusterID) => post('/backups', { project_id: projectID, cluster_id: clusterID }),
 };
 
-/** The production cluster; administrators only. */
-export const cluster = {
-  state: (o) => get('/cluster', o),
-  join: (req) => post('/cluster/machines', req),
-  drain: (id, on) => post(`/cluster/machines/${e(id)}/drain`, { drain: on }),
-  removeMachine: (id) => del(`/cluster/machines/${e(id)}`),
-  move: (id, req) => post(`/cluster/services/${e(id)}/move`, req),
-  removeService: (id) => del(`/cluster/services/${e(id)}`),
-  logs: (id, lines, o) => text(`/cluster/services/${e(id)}/logs` + qs({ lines }), o),
-  snapshots: (id, o) => list(`/cluster/services/${e(id)}/snapshots`, o),
-  restore: (id, snapshotID) => post(`/cluster/services/${e(id)}/restore`, { snapshot_id: snapshotID }),
+/** The clusters projects run in; administrators only. */
+export const clusters = {
+  list: (o) => list('/clusters', o),
+  create: (name) => post('/clusters', { name }),
+  rename: (id, name) => put(`/clusters/${e(id)}`, { name }),
+  remove: (id) => del(`/clusters/${e(id)}`),
+  audit: (id, limit, o) => list(`/clusters/${e(id)}/audit` + qs({ limit }), o),
+  join: (id, req) => post(`/clusters/${e(id)}/machines`, req),
+  drain: (machineID, on) => post(`/clusters/machines/${e(machineID)}/drain`, { drain: on }),
+  removeMachine: (machineID) => del(`/clusters/machines/${e(machineID)}`),
+  move: (serviceID, req) => post(`/clusters/services/${e(serviceID)}/move`, req),
+  removeService: (serviceID) => del(`/clusters/services/${e(serviceID)}`),
+  logs: (serviceID, lines, o) => text(`/clusters/services/${e(serviceID)}/logs` + qs({ lines }), o),
+  snapshots: (serviceID, o) => list(`/clusters/services/${e(serviceID)}/snapshots`, o),
+  restore: (serviceID, snapshotID) => post(`/clusters/services/${e(serviceID)}/restore`, { snapshot_id: snapshotID }),
 };
 
 export const push = {

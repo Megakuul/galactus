@@ -3,26 +3,26 @@ package api
 import (
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/megakuul/galactus/internal/core"
 )
 
-// The routes in this file are the user's side of the production cluster
-// (docs/cluster.md). Projects deploy to it through /deployments, with the
-// target "cluster". What gives a server away or loses data needs a fresh
-// passkey confirmation.
+// The routes in this file are the user's side of the clusters
+// (docs/cluster.md). Projects deploy to one through /deployments. What gives a
+// server away or loses data needs a fresh passkey confirmation.
 
-func (s *Server) cluster(w http.ResponseWriter) core.Cluster {
-	if s.deps.Cluster == nil {
-		missing(w, "the production cluster")
+func (s *Server) clusters(w http.ResponseWriter) core.Clusters {
+	if s.deps.Clusters == nil {
+		missing(w, "clusters")
 		return nil
 	}
-	return s.deps.Cluster
+	return s.deps.Clusters
 }
 
 // clusterDo answers a request that has no other result than its error.
-func (s *Server) clusterDo(w http.ResponseWriter, r *http.Request, fresh bool, do func(c core.Cluster, id string) error) {
-	c := s.cluster(w)
+func (s *Server) clusterDo(w http.ResponseWriter, r *http.Request, fresh bool, do func(c core.Clusters, id string) error) {
+	c := s.clusters(w)
 	if c == nil || (fresh && !s.requireFresh(w, r)) {
 		return
 	}
@@ -33,22 +33,77 @@ func (s *Server) clusterDo(w http.ResponseWriter, r *http.Request, fresh bool, d
 	writeJSON(w, http.StatusOK, empty)
 }
 
-func (s *Server) clusterState(w http.ResponseWriter, r *http.Request) {
-	c := s.cluster(w)
+func (s *Server) listClusters(w http.ResponseWriter, r *http.Request) {
+	c := s.clusters(w)
 	if c == nil {
 		return
 	}
-	v, err := c.ClusterState(r.Context())
+	v, err := c.Clusters(r.Context())
 	if err != nil {
 		s.writeErr(w, r, err)
 		return
 	}
-	v.Machines, v.Services = list(v.Machines), list(v.Services)
+	for i := range v {
+		v[i].Machines, v[i].Services = list(v[i].Machines), list(v[i].Services)
+	}
+	writeJSON(w, http.StatusOK, list(v))
+}
+
+// nameCluster answers a request whose body is a name with the cluster that do
+// gave it to.
+func (s *Server) nameCluster(w http.ResponseWriter, r *http.Request, do func(c core.Clusters, name string) (core.Cluster, error)) {
+	c := s.clusters(w)
+	if c == nil {
+		return
+	}
+	var in struct {
+		Name string `json:"name"`
+	}
+	if !readJSON(w, r, &in, false) {
+		return
+	}
+	v, err := do(c, strings.TrimSpace(in.Name))
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, v)
 }
 
+func (s *Server) createCluster(w http.ResponseWriter, r *http.Request) {
+	s.nameCluster(w, r, func(c core.Clusters, name string) (core.Cluster, error) { return c.CreateCluster(r.Context(), name) })
+}
+
+func (s *Server) renameCluster(w http.ResponseWriter, r *http.Request) {
+	s.nameCluster(w, r, func(c core.Clusters, name string) (core.Cluster, error) {
+		return c.RenameCluster(r.Context(), r.PathValue("id"), name)
+	})
+}
+
+// deleteCluster needs no confirmation: only an empty cluster can go.
+func (s *Server) deleteCluster(w http.ResponseWriter, r *http.Request) {
+	s.clusterDo(w, r, false, func(c core.Clusters, id string) error { return c.DeleteCluster(r.Context(), id) })
+}
+
+func (s *Server) clusterAudit(w http.ResponseWriter, r *http.Request) {
+	d := s.deployments(w)
+	if d == nil {
+		return
+	}
+	limit, ok := queryLimit(w, r)
+	if !ok {
+		return
+	}
+	v, err := d.Audit(r.Context(), r.PathValue("id"), limit)
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, list(v))
+}
+
 func (s *Server) joinCluster(w http.ResponseWriter, r *http.Request) {
-	c := s.cluster(w)
+	c := s.clusters(w)
 	if c == nil || !s.requireFresh(w, r) {
 		return
 	}
@@ -56,6 +111,7 @@ func (s *Server) joinCluster(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in, false) {
 		return
 	}
+	in.ClusterID = r.PathValue("id")
 	m, err := c.JoinCluster(r.Context(), in)
 	if err != nil {
 		s.writeErr(w, r, err)
@@ -71,15 +127,15 @@ func (s *Server) drainMachine(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in, false) {
 		return
 	}
-	s.clusterDo(w, r, false, func(c core.Cluster, id string) error { return c.DrainMachine(r.Context(), id, in.Drain) })
+	s.clusterDo(w, r, false, func(c core.Clusters, id string) error { return c.DrainMachine(r.Context(), id, in.Drain) })
 }
 
 func (s *Server) removeMachine(w http.ResponseWriter, r *http.Request) {
-	s.clusterDo(w, r, true, func(c core.Cluster, id string) error { return c.RemoveMachine(r.Context(), id) })
+	s.clusterDo(w, r, true, func(c core.Clusters, id string) error { return c.RemoveMachine(r.Context(), id) })
 }
 
 func (s *Server) removeService(w http.ResponseWriter, r *http.Request) {
-	s.clusterDo(w, r, true, func(c core.Cluster, id string) error { return c.RemoveService(r.Context(), id) })
+	s.clusterDo(w, r, true, func(c core.Clusters, id string) error { return c.RemoveService(r.Context(), id) })
 }
 
 func (s *Server) moveService(w http.ResponseWriter, r *http.Request) {
@@ -88,11 +144,11 @@ func (s *Server) moveService(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// With a backup, what was written since is given up.
-	s.clusterDo(w, r, in.FromBackup, func(c core.Cluster, id string) error { return c.MoveService(r.Context(), id, in) })
+	s.clusterDo(w, r, in.FromBackup, func(c core.Clusters, id string) error { return c.MoveService(r.Context(), id, in) })
 }
 
 func (s *Server) serviceLogs(w http.ResponseWriter, r *http.Request) {
-	c := s.cluster(w)
+	c := s.clusters(w)
 	if c == nil {
 		return
 	}
@@ -104,7 +160,7 @@ func (s *Server) serviceLogs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) serviceSnapshots(w http.ResponseWriter, r *http.Request) {
-	c := s.cluster(w)
+	c := s.clusters(w)
 	if c == nil {
 		return
 	}
@@ -117,7 +173,7 @@ func (s *Server) serviceSnapshots(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) restoreService(w http.ResponseWriter, r *http.Request) {
-	c := s.cluster(w)
+	c := s.clusters(w)
 	if c == nil || !s.requireFresh(w, r) {
 		return
 	}
@@ -127,7 +183,7 @@ func (s *Server) restoreService(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in, false) {
 		return
 	}
-	s.clusterDo(w, r, false, func(c core.Cluster, id string) error {
+	s.clusterDo(w, r, false, func(c core.Clusters, id string) error {
 		return c.RestoreService(r.Context(), id, in.SnapshotID)
 	})
 }

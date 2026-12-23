@@ -1,4 +1,4 @@
-// Command palette (Ctrl/Cmd-K): jump to any project, session, node, target
+// Command palette (Ctrl/Cmd-K): jump to any project, session, node, cluster
 // or screen, or run an action, by typing a few letters.
 
 import { h, icon, mount } from '../core/dom.js';
@@ -6,7 +6,7 @@ import * as data from '../core/data.js';
 import * as prefs from '../core/prefs.js';
 import { can } from '../core/me.js';
 import { rank } from '../lib/fuzzy.js';
-import { STATE_LABEL, agentShort } from '../lib/format.js';
+import { STATE_LABEL, agentShort, plural } from '../lib/format.js';
 import { avatar } from './kit.js';
 import { projectMark } from './project-icon.js';
 import * as sound from './sound.js';
@@ -39,7 +39,7 @@ function items() {
   }, 'audio volume silence quiet');
   add('Actions', 'keyboard', 'Keyboard shortcuts', '', () => import('./shortcuts.js').then((m) => m.openShortcuts()));
   for (const [ic, title, path] of [['home', 'Home', '/'], ['agents', 'Agents', '/sessions'], ['projects', 'Projects', '/projects'], ['fleet', 'Fleet', '/nodes'],
-    ['rocket', 'Deploy', '/deploy'], ['layers', 'Production cluster', '/deploy?tab=cluster'], ['history', 'Deployment history', '/deploy?tab=history'], ['key', 'SSH keys', '/deploy?tab=keys'], ['accounts', 'Accounts', '/accounts'], ['user', 'Profile', '/profile'], ['user', 'Users and roles', '/settings#users'], ['settings', 'Settings', '/settings']]) {
+    ['rocket', 'Deploy', '/deploy'], ['history', 'Deployment history', '/deploy?tab=history'], ['key', 'SSH keys', '/deploy?tab=keys'], ['accounts', 'Accounts', '/accounts'], ['user', 'Profile', '/profile'], ['user', 'Users and roles', '/settings#users'], ['settings', 'Settings', '/settings']]) {
     if ((path.startsWith('/deploy') || path.startsWith('/settings')) && !can('instance.manage')) continue;
     add('Go to', ic, title, '', () => go(path));
   }
@@ -54,7 +54,7 @@ function items() {
     out[out.length - 1].project = p;
   }
   for (const n of data.nodes.value) add('Nodes', 'fleet', n.name, `${n.capabilities?.os || ''} ${n.capabilities?.arch || ''} · ${n.online ? 'online' : 'offline'}`, () => go(`/nodes/${n.id}`));
-  for (const t of data.targets.value) add('Targets', t.kind === 'production' ? 'production' : 'flask', t.name, `${t.kind} · ${t.host}`, () => go(`/deploy/targets/${t.id}`));
+  for (const c of data.clusters.value) add('Clusters', 'layers', c.name, `cluster · ${plural(c.machines.length, 'server')}`, () => go(`/deploy?cluster=${encodeURIComponent(c.id)}`));
   return out;
 }
 
@@ -74,7 +74,7 @@ function marked(text, ranges) {
 export function openPalette() {
   if (openDialog) { openDialog.querySelector('input').focus(); return; }
   // Jump targets need the collections; they fill in as they arrive.
-  data.need('sessions', 'projects', 'nodes', 'targets').then(() => { if (openDialog) draw(); }).catch(() => {});
+  data.need('sessions', 'projects', 'nodes', 'clusters').then(() => { if (openDialog) draw(); }).catch(() => {});
 
   const input = h('input', { type: 'text', placeholder: 'Jump to or run…', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', role: 'combobox', aria: { label: 'Search projects, sessions, nodes and actions', expanded: 'true', controls: 'palette-list', autocomplete: 'list' } });
   const list = h('div', { class: 'palette-list', id: 'palette-list', role: 'listbox' });
@@ -98,7 +98,7 @@ export function openPalette() {
     const all = items();
     const ranked = rank(q, all, (it) => it.keys, q ? 40 : 200);
     // Without a query show a useful start: actions, screens, live sessions.
-    shown = q ? ranked : ranked.filter((r) => r.item.group !== 'Nodes' && r.item.group !== 'Targets').slice(0, 30);
+    shown = q ? ranked : ranked.filter((r) => r.item.group !== 'Nodes' && r.item.group !== 'Clusters').slice(0, 30);
     list.replaceChildren();
     if (!shown.length) { mount(list, h('div', { class: 'empty compact' }, h('div', { class: 'empty-title' }, 'No match'), h('p', { class: 'empty-text' }, 'Try the name of a project, session, node or screen.'))); return; }
     let group = '';

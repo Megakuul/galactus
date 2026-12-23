@@ -60,8 +60,8 @@ type Deps struct {
 	Deployments core.Deployments
 	// Machines backs /machines: installing whole fleet machines.
 	Machines core.Machines
-	// Cluster backs /cluster: the production cluster.
-	Cluster core.Cluster
+	// Clusters backs /clusters.
+	Clusters core.Clusters
 	// Server backs GET /server: the machine galactusd runs on. Nil: 501.
 	Server core.ServerMonitor
 	// Previews backs /previews. When the value also has the methods of

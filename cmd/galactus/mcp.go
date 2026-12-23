@@ -321,7 +321,7 @@ func buildVersion() string {
 	return "dev"
 }
 
-const mcpInstructions = `Galactus tools: use the user's machines, talk to the user, ship and deploy your work. You run in a small sandbox; send builds, test suites, dev servers, GPU, GUI and other-OS work to the user's machines with run or matrix. Questions go to the user's inbox and may be answered hours later: ask (non-blocking by default), then keep working and check with answer. The only way work leaves the sandbox is pr. Deploy to a test target to try things; production only when the task says so. Run doctor when something behaves oddly.`
+const mcpInstructions = `Galactus tools: use the user's machines, talk to the user, ship and deploy your work. You run in a small sandbox; send builds, test suites, dev servers, GPU, GUI and other-OS work to the user's machines with run or matrix. Questions go to the user's inbox and may be answered hours later: ask (non-blocking by default), then keep working and check with answer. The only way work leaves the sandbox is pr. What runs in a cluster has real data and real users: deploy when the task says so, not to experiment. Run doctor when something behaves oddly.`
 
 // ---------------------------------------------------------------- tools
 
@@ -824,35 +824,6 @@ func callRun(s *mcpServer, ctx context.Context, argv []string, args map[string]a
 	return structuredResult(rep, true, fmt.Sprintf("the job could not run (exit %d: %s)", code, exitMeaning(code)))
 }
 
-func callExec(s *mcpServer, ctx context.Context, argv []string, args map[string]any, progress func(string)) toolResult {
-	var usage lockedBuf
-	parser := s.subApp(ctx, io.Discard, &usage)
-	target, cmd, _, ok := parser.parseExec(argv)
-	if !ok {
-		return usageResult(usage.String())
-	}
-	c, err := parser.client()
-	if err != nil {
-		return toolError("%v", err)
-	}
-	r, rc, stop := s.newRunner(ctx, outputLimit(args), progress)
-	defer stop()
-	if in, ok := args["stdin"].(string); ok && in != "" {
-		r.stdin = strings.NewReader(in)
-	}
-	start := time.Now()
-	code := execOn(c, r, target, cmd)
-	rep := rc.report(r, code, time.Since(start))
-	delete(rep, "job_id")
-	rep["target"] = target
-	delete(rep, "node")
-	if r.end == endExit {
-		return structuredResult(rep, false, fmt.Sprintf("exit code %d on %s", code, target))
-	}
-	msg := strings.TrimSpace(rc.msgs.String())
-	return structuredResult(rep, true, fmt.Sprintf("exit code %d (%s): %s", code, exitMeaning(code), msg))
-}
-
 func callMatrix(s *mcpServer, ctx context.Context, argv []string, args map[string]any, progress func(string)) toolResult {
 	var usage lockedBuf
 	parser := s.subApp(ctx, io.Discard, &usage)
@@ -1073,59 +1044,49 @@ func mcpTools() []*mcpTool {
 				{name: "timeout", typ: "string", flag: "timeout", desc: "Stop the delegate after this long, e.g. \"15m\". Default 30m."},
 			},
 			desc: "Hand one isolated task to another coding agent and wait for its final message. The delegate runs in THIS working tree: it sees your uncommitted work and may edit files. Use it for a task another model is clearly better at, or for an independent second opinion or review; not for splitting ordinary work. Every call spends the other subscription's usage. At most 2 at a time; a delegate cannot delegate, open pull requests or deploy."},
-		{name: "targets", title: "Deployment targets", cli: "targets", fixed: []string{"--json"}, readOnly: true, skip: sel("json", skipJSON),
-			params: []mcpParam{{name: "no_check", typ: "boolean", flag: "no-check", desc: "Do not contact the targets (faster; no reachability, system or backup state)."}},
-			desc:   "List the servers this project can deploy to: name, kind (test or production), host, whether it is ready, reachable, its system, whether exec is allowed, this project's current and latest deployment there, and backup state."},
+		{name: "clusters", title: "Clusters", cli: "clusters", fixed: []string{"--json"}, readOnly: true, skip: sel("json", skipJSON),
+			desc: "List the clusters this project can be deployed to: name, machines and whether they answer, this project's services there with their machine, state and domains, its current and latest deployment, and backup state."},
 		{name: "deploy", title: "Deploy", cli: "deploy", destructive: true,
 			params: []mcpParam{
-				{name: "target", typ: "string", pos: 1, required: true, desc: "Target name from targets."},
+				{name: "cluster", typ: "string", pos: 1, required: true, desc: "Cluster name from clusters."},
 				{name: "ref", typ: "string", flag: "ref", desc: "Commit or branch to deploy. Default: the commit the working tree is on (HEAD)."},
-				{name: "attr", typ: "string", flag: "attr", desc: "nixosConfigurations attribute (default: from galactus.json, else the target name)."},
 				{name: "allow_dirty", typ: "boolean", flag: "allow-dirty", desc: "Deploy HEAD although there are uncommitted changes (they are not deployed)."},
 				{name: "wait", typ: "boolean", flag: "no-wait", invert: true, def: true, desc: "Follow the deployment until it ends (often minutes). False: return the deployment ID at once; follow with deploy_logs."},
 			},
-			desc: "Deploy a commit of this project to a target: the server builds the NixOS system from the project's flake and activates it; a system that breaks the server reverts itself. The result is an error unless the new system is live; its text gives the exit code: 10 failed or canceled by the user (target unchanged), 11 reverted, 12 target busy, 13 state unknown (tell the user), 14 host key changed (tell the user, do not retry). Use test targets to try things; production only when the task says so."},
+			desc: "Deploy a commit of this project to a cluster: the services in galactus.json are built from the project's flake on the machines that will run them and started; if one does not become healthy, what ran before runs again. The result is an error unless the new version is live; its text gives the exit code: 10 failed or canceled by the user (nothing changed), 11 reverted, 12 busy, 13 state unknown (tell the user), 14 host key changed (tell the user, do not retry). Deploy when the task says so, not to experiment."},
 		{name: "deployments", title: "Deployment history", cli: "deployments", fixed: []string{"--json"}, readOnly: true, skip: sel("json", skipJSON),
 			params: []mcpParam{
-				{name: "target", typ: "string", flag: "target", desc: "Only deployments to this target."},
+				{name: "cluster", typ: "string", flag: "cluster", desc: "Only deployments to this cluster."},
 				{name: "limit", typ: "integer", flag: "limit", desc: "At most this many (default 20)."},
 			},
 			desc: "List this project's deployments and rollbacks, newest first, with outcome (live, rolled_back, failed, reverted, attention, or the running step), commit, times, who started it and the error."},
 		{name: "deploy_logs", title: "Deployment log", cli: "deploy-logs", readOnly: true,
 			params: []mcpParam{
-				{name: "id", typ: "string", pos: 1, desc: "Deployment ID. Default: the latest one (of target)."},
-				{name: "target", typ: "string", flag: "target", desc: "Without id: the latest deployment to this target."},
+				{name: "id", typ: "string", pos: 1, desc: "Deployment ID. Default: the latest one (of cluster)."},
+				{name: "cluster", typ: "string", flag: "cluster", desc: "Without id: the latest deployment to this cluster."},
 				{name: "follow", typ: "boolean", flag: "f", desc: "Follow a running deployment to its end; then the result reports it like deploy."},
 				{name: "max_output", typ: "integer", desc: "Keep at most this many bytes of the log (the end is kept). Default 30000."},
 			},
-			desc: "Return the log of a deployment or rollback of this project. Works on every target, also where exec is not allowed."},
+			desc: "Return the log of a deployment or rollback of this project."},
 		{name: "rollback", title: "Roll back", cli: "rollback", destructive: true,
 			params: []mcpParam{
-				{name: "target", typ: "string", pos: 1, required: true, desc: "Target name."},
+				{name: "cluster", typ: "string", pos: 1, required: true, desc: "Cluster name."},
 				{name: "wait", typ: "boolean", flag: "no-wait", invert: true, def: true, desc: "Follow until done (default). False: return the deployment ID at once."},
 			},
-			desc: "Return a target to the system that ran before this project's latest live deployment there. Data is not touched; if the newer version migrated a database, tell the user. Two rollbacks in a row are refused."},
-		{name: "exec", title: "Run a command on a target", cli: "exec", call: callExec,
-			params: []mcpParam{
-				{name: "target", typ: "string", pos: 1, required: true, desc: "Target name."},
-				cmdParam,
-				{name: "stdin", typ: "string", desc: "Data the command reads on stdin."},
-				{name: "max_output", typ: "integer", desc: "Keep at most this many bytes of stdout and of stderr. Default 30000."},
-			},
-			desc: "Run a command on a deployment target to look at a deployment (service state, journal, files), where the target allows it (test targets by default; never production unless the user allowed it). Returns exit_code, stdout and stderr. Do not change servers by hand: changes belong in the flake."},
+			desc: "Return this project's services in a cluster to the version that ran before the latest live deployment there. Data is not touched; if the newer version migrated a database, tell the user. Two rollbacks in a row are refused."},
 		{name: "backup", title: "Back up now", cli: "backup", fixed: []string{"--json"}, skip: sel("json", skipJSON),
-			params: []mcpParam{{name: "target", typ: "string", pos: 1, required: true, desc: "Target name."}},
-			desc:   "Back up this project's declared data on a target now and return the snapshot. Backups also run on a schedule and before every production deploy. There is no restore: that is the user's action."},
+			params: []mcpParam{{name: "cluster", typ: "string", pos: 1, required: true, desc: "Cluster name."}},
+			desc:   "Back up the data of this project's persistent services in a cluster now and return the last snapshot. Backups also run on a schedule and before every deployment. There is no restore: that is the user's action."},
 		{name: "backups", title: "Backup state", cli: "backups", fixed: []string{"--json"}, readOnly: true, skip: sel("json", skipJSON),
-			params: []mcpParam{{name: "target", typ: "string", pos: 1, required: true, desc: "Target name."}},
-			desc:   "Show whether backups are configured for this project on a target, the last success and error, and the snapshots."},
+			params: []mcpParam{{name: "cluster", typ: "string", pos: 1, required: true, desc: "Cluster name."}},
+			desc:   "Show whether backups are configured for this project in a cluster, the last success and error, and the snapshots."},
 		{name: "status", title: "Session status", cli: "status", fixed: []string{"--json"}, readOnly: true, skip: sel("json", skipJSON),
 			desc: "Show this session as it is now (state, model, queued user messages), the project, the branch and checkout state, open questions, jobs and previews."},
 		{name: "models", title: "List models", cli: "models", fixed: []string{"--json"}, readOnly: true, skip: sel("json", skipJSON),
 			params: []mcpParam{{name: "agent", typ: "string", pos: 1, desc: "Only this agent CLI: claude, codex, gemini, ..."}},
 			desc:   "List per agent CLI the models its accounts offer: the exact id to name, display name, what an alias resolves to, the reasoning efforts with the default, and which model is the default or legacy; also the CLI version, plans and when this was checked. These are the ids to name when asking the user to start or hand off a session on a specific model. This session's own model is in status."},
 		{name: "doctor", title: "Check what works", cli: "doctor", fixed: []string{"--json"}, readOnly: true, skip: sel("json", skipJSON),
-			desc: "Check without changing anything what works right now: the control plane connection, the session, machines for run, previews, deployment targets, artifacts, sync, and the working tree. Run it when something behaves oddly."},
+			desc: "Check without changing anything what works right now: the control plane connection, the session, machines for run, previews, clusters, artifacts, sync, and the working tree. Run it when something behaves oddly."},
 	}
 }
 

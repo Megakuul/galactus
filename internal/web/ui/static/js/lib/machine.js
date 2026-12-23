@@ -43,12 +43,12 @@ export function installState(m) {
 }
 
 /**
- * The installations of a role ('' is the fleet) still worth showing, first
+ * The installations for a cluster ('' is the fleet) still worth showing, first
  * come first: those that have not ended, and failed or interrupted ones that nobody
  * dismissed or tried again since.
  */
-export function openInstalls(installs, role) {
-  const mine = installs.filter((m) => (m.role === 'cluster') === (role === 'cluster'));
+export function openInstalls(installs, clusterID = '') {
+  const mine = installs.filter((m) => (clusterID ? m.cluster_id === clusterID : m.role !== 'cluster'));
   const at = (m) => Date.parse(m.started_at) || 0;
   return mine
     .filter((m) => m.state === 'installing' || m.state === 'queued' || (notInstalled(m) && !mine.some((o) => o.host === m.host && at(o) > at(m))))

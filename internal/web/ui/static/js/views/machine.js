@@ -1,5 +1,5 @@
 // "Let this server install it": the control plane turns a machine it reaches
-// over SSH into a fleet machine, or into one of the production cluster. One
+// over SSH into a fleet machine, or into one of a cluster. One
 // dialog asks (look first, show what will be erased), and every installation
 // has a dialog of its own that follows it. Several run at once: closing a
 // dialog stops nothing, and installList() leads back to each of them.
@@ -10,7 +10,7 @@ import * as api from '../core/api.js';
 import { scope } from '../core/store.js';
 import { busy, button, confirm, copyField, errorBox, field, iconButton, note, pill, section, select, sheet, timeEl, toastError } from '../ui/kit.js';
 import { liveLog } from '../ui/content.js';
-import { CLUSTER, nameProblem } from '../lib/cluster.js';
+import { nameProblem } from '../lib/cluster.js';
 import { hostProblem, installState, loginOf, machineName, notInstalled, openInstalls, restartWaits, resumeLog } from '../lib/machine.js';
 
 const input = (attrs) => h('input', { class: 'input mono', type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', ...attrs });
@@ -24,20 +24,19 @@ const typed = new Map();
 const sentence = (text) => (text ? text.charAt(0).toUpperCase() + text.slice(1) : '');
 
 /**
- * Asks for a machine and installs it. `role` is CLUSTER for a machine of the
- * production cluster; `again` is an installation to try once more.
+ * Asks for a machine and installs it. `clusterID` is the cluster it joins, ''
+ * for a machine of the fleet; `again` is an installation to try once more.
  */
-export function openMachineInstall(role = '', again = null) {
+export function openMachineInstall(clusterID = '', again = null) {
   const s = scope();
-  return sheet({ title: role === CLUSTER ? 'Install a new server' : 'Install a machine', onClose: () => s.dispose() }, (close) => {
+  return sheet({ title: clusterID ? `Install a new server for ${data.clusterName(clusterID)}` : 'Install a machine', onClose: () => s.dispose() }, (close) => {
     const stage = h('div', { class: 'enrol-stage' });
-    ask(stage, s, close, role, again);
+    ask(stage, s, close, clusterID, again);
     return stage;
   });
 }
 
-function ask(stage, s, close, role, again) {
-  const inCluster = role === CLUSTER;
+function ask(stage, s, close, clusterID, again) {
   const cancel = () => button('Cancel', { kind: 'ghost', size: 'sm', onclick: () => close() });
   // What was typed survives a failed attempt.
   const last = { host: again ? typed.get(again.id) || again.host : '', key: again?.key_id || keep.key, extra: keep.extra, name: again?.name || '' };
@@ -73,7 +72,7 @@ function ask(stage, s, close, role, again) {
       last.key = key.value;
       const problem = hostProblem(last.host);
       if (problem) throw new Error(problem);
-      const who = { ...loginOf(last.host), key_id: last.key, role };
+      const who = { ...loginOf(last.host), key_id: last.key, role: clusterID ? 'cluster' : '' };
       const facts = await api.machines.look(who);
       if (s.alive) decide(who, facts);
     }, err));
@@ -91,7 +90,7 @@ function ask(stage, s, close, role, again) {
       fill(stage, errorBox(new Error('It has no disk that an installation could use.'), login, `${who.host} cannot be installed`), cancel());
       return;
     }
-    const name = input({ value: last.name || (inCluster ? machineName(facts.name).toLowerCase() : machineName(facts.name)), maxlength: 63 });
+    const name = input({ value: last.name || (clusterID ? machineName(facts.name).toLowerCase() : machineName(facts.name)), maxlength: 63 });
     // Several disks: nothing is preselected, the user has to say which.
     const several = facts.disks.length > 1;
     const disk = select([...(several ? [{ value: '', label: 'Choose the disk to erase', disabled: true }] : []),
@@ -103,15 +102,15 @@ function ask(stage, s, close, role, again) {
       last.extra = extra.value.trim();
       if (!disk.value) throw new Error('Choose the disk to erase.');
       if (machineName(last.name) !== last.name || !last.name) throw new Error('The name may have letters, digits and dashes.');
-      if (inCluster && nameProblem(last.name)) throw new Error(nameProblem(last.name));
+      if (clusterID && nameProblem(last.name)) throw new Error(nameProblem(last.name));
       const chosen = facts.disks.find((d) => d.path === disk.value);
       const sure = await confirm({
         title: `Erase ${who.host}?`,
-        message: `Everything on ${[chosen.size, chosen.model].filter(Boolean).join(' ')} (${short(chosen.path)}) will be lost. The machine becomes ${last.name}, ${inCluster ? 'a NixOS server of the production cluster' : 'a NixOS that is only a node'}.`,
+        message: `Everything on ${[chosen.size, chosen.model].filter(Boolean).join(' ')} (${short(chosen.path)}) will be lost. The machine becomes ${last.name}, ${clusterID ? `a NixOS server of the cluster ${data.clusterName(clusterID)}` : 'a NixOS that is only a node'}.`,
         confirmLabel: 'Erase and install', danger: true, typed: last.name,
       });
       if (!sure) return;
-      const m = await api.machines.install({ ...who, name: last.name, disk: disk.value, host_key: facts.host_key, authorized_key: last.extra });
+      const m = await api.machines.install({ ...who, cluster_id: clusterID || undefined, name: last.name, disk: disk.value, host_key: facts.host_key, authorized_key: last.extra });
       typed.set(m.id, last.host);
       Object.assign(keep, { key: last.key, extra: last.extra });
       data.installs.upsert(m);
@@ -154,29 +153,29 @@ export function openInstall(m) {
       }
     });
     s.add(() => log.stop());
-    const next = (label, icon, again) => button(label, { icon, onclick: () => { close(); openMachineInstall(m.role, again); } });
+    const next = (label, icon, again) => button(label, { icon, onclick: () => { close(); openMachineInstall(m.cluster_id, again); } });
     const wait = (text) => h('div', { class: 'enrol-wait' }, h('span', { class: 'orbit is-live' }), h('span', null, text));
     let shown = '';
     s.watch([data.installs, data.nodes], (installs, nodes) => {
       const now = installs.find((x) => x.id === m.id) || m;
-      const node = now.state === 'installed' && now.role !== CLUSTER ? nodes.find((n) => n.name === now.name) : null;
+      const node = now.state === 'installed' && now.role !== 'cluster' ? nodes.find((n) => n.name === now.name) : null;
       const sig = `${now.state} ${node?.id || ''}`;
       if (sig === shown) return;
       shown = sig;
       if (notInstalled(now)) fill(state, errorBox(new Error(sentence(now.error)), null, now.state === 'interrupted' ? `The installation of ${now.name} was interrupted` : `${now.name} was not installed`));
-      else if (now.state === 'installed') fill(state, note(now.role === CLUSTER ? `${now.name} is installed and in the cluster.` : `${now.name} is installed.`, { tone: 'ok', icon: 'circle-check' }));
+      else if (now.state === 'installed') fill(state, note(now.role === 'cluster' ? `${now.name} is installed and in the cluster ${data.clusterName(now.cluster_id)}.` : `${now.name} is installed.`, { tone: 'ok', icon: 'circle-check' }));
       else if (now.state === 'queued') fill(state, wait(`${now.name} waits until this server has memory for one more installation, then it starts by itself. You can close this dialog and add the next one.`));
       else fill(state, wait(`Installing ${now.name}. This can take ten minutes; you can close this dialog and add the next one. A restart of Galactus does not stop it.`));
       fill(foot, notInstalled(now) ? next('Try again', 'refresh', now) : null,
         node ? h('a', { class: 'btn', href: `/nodes/${encodeURIComponent(node.id)}`, onclick: () => close() }, 'Open ', node.name) : null,
-        next(now.role === CLUSTER ? 'Install another server' : 'Install another machine', 'plus'));
+        next(now.role === 'cluster' ? 'Install another server' : 'Install another machine', 'plus'));
     });
     return { body: h('div', { class: 'enrol-stage' }, state, log), foot };
   });
 }
 
-/** The installations of a role that are under way or did not end well; hidden while there are none. */
-export function installList(s, role = '') {
+/** The installations for a cluster ('' is the fleet) that are under way or did not end well; hidden while there are none. */
+export function installList(s, clusterID = '') {
   const sec = section('Being installed');
   const rows = h('div', { class: 'list boxed' });
   const holds = h('div');
@@ -197,7 +196,7 @@ export function installList(s, role = '') {
       }
       await data.refresh('installs');
     }) });
-    const again = button('Try again', { icon: 'refresh', size: 'sm', onclick: () => openMachineInstall(role, m) });
+    const again = button('Try again', { icon: 'refresh', size: 'sm', onclick: () => openMachineInstall(clusterID, m) });
     const el = h('div', { class: 'row install-row' }, open, again, drop);
     el.update = (next) => {
       m = next;
@@ -214,10 +213,10 @@ export function installList(s, role = '') {
   };
   let said = '';
   s.watch([data.installs], (all) => {
-    const list = openInstalls(all, role);
+    const list = openInstalls(all, clusterID);
     sec.hidden = !list.length;
     sec.setCount(list.length || null);
-    const waits = restartWaits(all);
+    const waits = restartWaits(list);
     if (waits !== said) {
       said = waits;
       fill(holds, waits ? note(waits, { tone: 'warning', icon: 'clock' }) : null);

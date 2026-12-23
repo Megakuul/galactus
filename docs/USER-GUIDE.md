@@ -51,8 +51,8 @@ the computer's own authenticator). Then, at once, add a second one under
 name, and with your only one lost you are locked out.
 
 - A login lasts until 14 days without use, and at most 90 days.
-- Changing or removing a deploy target, removing a deploy key and
-  restoring a backup ask for your passkey again if you have not used it in
+- Adding or removing a server or a service of a cluster, removing a deploy
+  key and restoring a backup ask for your passkey again if you have not used it in
   the last 5 minutes. Other destructive actions do not yet (security
   review, L2).
 - **Profile > Passkeys** also lists and removes passkeys; **Log out** is
@@ -318,7 +318,7 @@ inside a session prints this, grouped the same way:
 | The user | `ask [--no-wait] [--option O] QUESTION`, `answer ID [--wait]`, `questions` | your inbox |
 | Showing results | `preview --port P`, `previews`, `preview --close ID`, `screenshot [--node N]`, `artifact PATH`, `artifacts` | previews, screenshots, files for download |
 | Shipping | `sync`, `ship [--title T] [--body B]` (older name: `pr`) | bring in the default branch; put the commits on the default branch, or open or update the pull request, as the project is set |
-| Deploying | `targets`, `deploy TARGET`, `deployments`, `deploy-logs [ID] [-f]`, `rollback TARGET`, `exec TARGET -- CMD`, `backup TARGET`, `backups TARGET` | deployments, section 12 |
+| Deploying | `clusters`, `deploy CLUSTER`, `deployments`, `deploy-logs [ID] [-f]`, `rollback CLUSTER`, `backup CLUSTER`, `backups CLUSTER` | deployments, section 12 |
 | Session | `status`, `models [AGENT]`, `doctor` | what this session has; the models and efforts each agent CLI offers; what works right now |
 
 In the conversation, runs of routine steps (commands, reads, edits) fold
@@ -886,130 +886,97 @@ then only `galactus ship` moves what you are reviewing.
 
 ## 12. Deployments
 
-A deployment target is a NixOS server that runs a project. The full
-behaviour is in [deployments.md](deployments.md); setup in
-[deploy.md, section 7](deploy.md#7-deployment-targets).
+Projects are deployed to clusters: a few NixOS servers that share the services
+of all projects. Everything about them is in [cluster.md](cluster.md); this is
+the short version.
 
-**Know the risk first.** Any session of any project can deploy to any
-registered target, and the project's deploy hooks run as root there. A
-prompt-injected agent is therefore root on every target, production
-included (security review, "accepted risks"). Register only servers you
-accept that for.
+**Know the risk first.** Any session of any project can deploy to any cluster
+without asking (D15), and what it deploys serves your users and their data. It
+runs without privileges, but its package is built on the server, next to
+the services of your other projects.
 
 ### Setting up
 
-1. **Backups** (optional but recommended): set
-   `services.galactus.backup.test` and `.production` to two different restic
-   repositories with different credentials (D21).
-2. **Deploy > SSH keys**: generate a key (or import an unencrypted Ed25519,
-   ECDSA or RSA key). Copy its public key.
-3. On the server: import `galactus.nixosModules.deploy-target` in its NixOS
-   configuration, set `services.galactus-deploy-target = { enable = true;
-   authorizedKeys = [ "<public key>" ]; };`, and install that first
-   generation yourself.
-4. **Deploy > Targets > Add target**: name (`[a-z0-9-]`), kind **Test** or
-   **Production**, host, user (root, or a user with passwordless sudo),
-   port, key, and **Agents may run commands on this target** (on by
-   default for test, off for production). Leave **Build on** at **On the
-   target itself**: building on a node is not implemented and is refused.
-5. On the target's page, **Check connection**: the first check pins the
-   server's host key. Compare the fingerprint with
-   `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the server.
-6. In the project: a `nixosConfigurations.<target name>` output in
-   `flake.nix`, and optionally `galactus.json` at the root:
+1. **Backups**: set `services.galactus.backup.production` to a restic
+   repository ([deploy.md](deploy.md#81-project-backups)). Without it, services
+   with data can only be deployed by you, skipping the backup.
+2. **Deploy > SSH keys**: generate a key, or import an unencrypted Ed25519,
+   ECDSA or RSA key.
+3. **Deploy > Clusters > New cluster**, then **Add a server**: give the address
+   of one you rented and the key, and Galactus installs it. You can add several
+   at the same time.
+4. In the project, `galactus.json` at the root says which services it has. Each
+   is a package of its flake:
 
    ```json
    {
      "version": 1,
-     "targets": {
-       "staging": {},
-       "prod": {
-         "state": {
-           "directories": ["/var/lib/app"],
-           "databases": [{ "name": "app",
-                           "dump": "runuser -u postgres -- pg_dump -Fc app",
-                           "restore": "runuser -u postgres -- pg_restore --clean --if-exists -d app" }],
-           "services": ["app"]
-         },
-         "health_check": { "command": "curl -fsS http://127.0.0.1:8080/health" }
+     "cluster": {
+       "services": {
+         "web": {
+           "package": "web",
+           "memory_mb": 512,
+           "domains": ["shop.example.org"],
+           "health_path": "/healthz",
+           "persistent": true
+         }
        }
      }
    }
    ```
 
-   Once the file exists it must name every target the project deploys to.
-   All fields are in [deployments.md](deployments.md#the-deploy-declaration-galactusjson).
+   All fields are in [cluster.md](cluster.md#declare-services).
+
+You can have several clusters. They share nothing, and a project can run in
+more than one.
 
 ### Deploying
 
-- **Agents** run `galactus deploy TARGET`: it deploys the commit they are
-  on and follows the log until the system is live and healthy. Exit 10:
-  failed or canceled by you, target unchanged; 11: failed and reverted itself; 12: target
-  busy; 13: state unknown, the agent is told to stop and tell you.
-- **You**: **Deploy…** on a target or in a project's **Deployments** tab,
-  **Deploy to a target** in a session, or `/deploy` on Discord.
+- **Agents** run `galactus deploy CLUSTER`: it deploys the commit they are
+  on and follows the log until the services are healthy. Exit 10: failed or
+  canceled by you, nothing changed; 11: failed, and the version before runs
+  again; 12: busy; 13: state unknown, the agent is told to stop and tell you.
+- **You**: **Deploy…** on a cluster or in a project's **Deployments** tab, or
+  `/deploy` on Discord.
 
-What happens: the committed tree is copied to the target and built there;
-a revert timer is armed on the target; the new system is activated, then
-confirmed over a fresh SSH connection and by the health check; only then
-does it become the boot default. If anything after activation fails, or the
-control plane loses the server, the target returns to the previous system
-by itself. A failed deployment ends as **unchanged**, **reverted** or
-**unknown** (look at the server). Logs are in **Deploy > History** and on
-the deployment's page.
+What happens: services with data are backed up, every package is built on the
+server it will run on, the new versions start, and their health is checked. If
+one fails, all services of the project go back to what ran before. A failed
+deployment ends as **unchanged**, **reverted** or **unknown** (look at the
+servers). Logs are in **Deploy > History** and on the deployment's page.
 
-**Cancel** stops a deployment that is still running: on its page, on the
-target and in the project's **Deployments** tab. Before the activation nothing
-has changed on the server; during it the server goes back to the previous
-system. Once the new system is being confirmed it is too late; roll back
-instead.
+**Cancel** stops a deployment that is still running, until its new versions are
+confirmed. Then it is too late; roll back instead.
 
-**Test versus production.**
-
-| | Test | Production |
-|---|---|---|
-| Agents may deploy | yes | yes, without approval (D15); they are told to do it only when the task calls for it |
-| Backup before each deploy | no | yes, of the data `galactus.json` declares; fails the deploy if it cannot be made |
-| Skip that backup | | only you, with **Skip the backup** in the deploy sheet; agents cannot (D22) |
-| `galactus exec` for agents | allowed by default | off by default |
-| Backup repository | `backup.test` | `backup.production` |
-
-**Rollback** returns the target to the system before the project's last
-live deployment, through the same guarded activation; it does not touch
-data. Agents: `galactus rollback TARGET`; you: the project's
+**Rollback** returns to the version before the project's last live deployment.
+It does not touch data. Agents: `galactus rollback CLUSTER`; you: the project's
 **Deployments** tab or `/rollback` on Discord. Two rollbacks in a row are
 refused.
 
-### The production cluster
+Agents cannot skip the backup (D22); you can, with **Skip the backup**.
 
-Instead of a server per project, a few servers can share everything:
-**Deploy > Cluster > Add a server** installs one you rented, given its address
-and an SSH key; you can add several at the same time. Projects say in `galactus.json` which services they have and
-how much memory each needs; `galactus deploy cluster` or **Deploy…** puts them
-where there is room. The tab shows what runs where, and moves a service,
-empties a server, shows logs and restores backups from the **…** menus.
+### Running a cluster
 
-If a server dies, services without data start on the others after about three
-minutes. A service with data waits for you: move it, and it starts from its
-latest backup. If your domains point to the dead server, point them to another
-one. All of it is in [cluster.md](cluster.md).
+The page of a cluster shows what runs where. The **…** menus move a service,
+empty a server, show logs and restore backups.
+
+If a server dies, services without data start on the others of its cluster
+after about three minutes. A service with data waits for you: move it, and it
+starts from its latest backup. If your domains point to the dead server, point
+them to another one.
 
 ### Backups and restore
 
-Backups run on the target with restic: on a schedule (the module's timer,
-`schedule` of the repository settings, default daily), before every
-production deploy, and on demand (`galactus backup TARGET`, or **Backup**
-on the target's page). The target's page shows the last successful backup
-and the snapshots.
+Backups run on the servers with restic: on a schedule (`schedule` of the
+repository settings, default daily), before every deployment, and on demand
+(`galactus backup CLUSTER`).
 
-**Restore** is yours only; agents have no command for it. On the target's
-page under **Backups**, pick a snapshot and **Restore**. Galactus backs up
-the current data first (best effort), stops the declared services, restores
-the directories exactly as in the snapshot and feeds database dumps to
-their `restore` commands, starts the services, and runs the health check.
+**Restore** is yours only; agents have no command for it. In the menu of a
+service, pick a snapshot. Galactus backs up the current data first (best
+effort), stops the service, restores its directory exactly as in the snapshot,
+starts it and checks its health.
 
-Every action on a target, by you or an agent, is in the target's **Audit
-log**.
+Every action in a cluster, by you or an agent, is in its **audit log**.
 
 ## 13. The Discord bot
 
@@ -1045,13 +1012,13 @@ UI does not route (its page is `/deploy/deployments/<id>`).
 | galactusd | `journalctl -u galactus -f`; `journalctl -u caddy -f` for the proxy |
 | a session | its timeline: errors, state changes and their reasons are events |
 | a job | the session's side panel, or `galactus logs JOB` in the session |
-| a deployment | **Deploy > History** and the deployment's page; the target's **Audit log** |
+| a deployment | **Deploy > History** and the deployment's page; the cluster's **audit log** |
 | a node | `journalctl --user -u galactus-node` as the helper's user (NixOS: `journalctl _SYSTEMD_USER_UNIT=galactus-node.service`); `galactus-node status` |
 | the configuration | `galactusd -check-config -config <file>` prints every error and warning without starting |
 | health | `curl https://galactus.example.org/healthz` answers `ok` when galactusd serves and its database answers |
 
 **`galactus doctor`.** Inside a session it checks the socket, the session,
-nodes, previews, targets, artifacts, sync and the git tree, and says what
+nodes, previews, clusters, artifacts, sync and the git tree, and says what
 to do about each. Ask the agent to run it when its `galactus` commands
 behave oddly.
 
@@ -1076,16 +1043,15 @@ expired login), log the account in again from **Accounts**.
 **A session seems stuck.** A turn silent for 30 minutes is flagged as
 stalled. **Interrupt**, or **Open terminal** to look at the CLI directly.
 
-**A target's host key changed.** Every operation on it stops, agents
-included, until you act. Find out why first (reinstalled server, or someone
-in the middle). If the change is legitimate, the pin has to be cleared and
-the target checked again. The API supports that (saving the target with an
-empty host key), but the web UI has no control for it yet; until it does,
-remove the target and add it again, which loses its rollback history.
+**A server's host key changed.** Everything that needs the server stops until
+you act. Find out why first (reinstalled server, or someone in the middle). If
+the change is legitimate, the server is a new one to Galactus: move its
+services away, remove it from the cluster and add it again.
 
-**A deployment ended "unknown".** The target could not be verified. Log in
-to the server, look at `systemctl list-units 'galactus-revert-*'` and the
-running system, and fix it by hand before the next deploy.
+**A deployment ended "unknown".** Not every server could be put back to what ran
+before, usually because it does not answer. Galactus keeps trying every 30
+seconds. Look at the cluster's page, and on the server at
+`systemctl list-units 'galactus-app-*'`, before the next deploy.
 
 ## 16. Users, roles and sharing
 
@@ -1106,7 +1072,7 @@ Inviting, changing a role and removing a user ask for your passkey again.
 
 | Role | Can do |
 |---|---|
-| Admin | Everything: all projects, accounts and nodes, users, deployment targets and keys, backups |
+| Admin | Everything: all projects, accounts and nodes, users, clusters and their keys, backups |
 | Member | Create projects, add their own model accounts, enrol their own machines. These are theirs. Plus whatever is shared with them |
 | Guest | Only what is shared with them. Cannot create or add anything |
 
@@ -1184,8 +1150,7 @@ repository goes to.
   work at.
 - **A project, to work in**: they can push branches and open pull requests
   (through the installation's GitHub token for that owner, so GitHub shows the
-  token's user as who pushed; commits carry the name of the person who asked), and their sessions can deploy to the project's targets where
-  the target allows agents to.
+  token's user as who pushed; commits carry the name of the person who asked), and their sessions can deploy it to every cluster.
 
 If the session sandbox is switched off in the configuration, only
 administrators can start sessions or send messages: without the sandbox an

@@ -76,12 +76,8 @@ type Config struct {
 
 	Sandbox Sandbox `json:"sandbox"`
 
-	// Backup is the repository for TEST targets; BackupProduction the one for
-	// PRODUCTION targets. They must be different repositories with different
-	// credentials, so that root on a test server cannot read or delete
-	// production backups. There is no fallback between them: a kind whose
-	// repository is empty has no backups.
-	Backup           Backup `json:"backup"`
+	// BackupProduction is where the data of what runs in the clusters is
+	// backed up. (There was a second repository, "backup", for test servers.)
 	BackupProduction Backup `json:"backup_production"`
 }
 
@@ -174,6 +170,6 @@ type Backup struct {
 	// AWS_ACCESS_KEY_ID) passed to restic.
 	EnvFile string `json:"env_file"`
 	// Schedule is a systemd OnCalendar expression for scheduled backups on
-	// targets. Default "daily".
+	// the machines. Default "daily".
 	Schedule string `json:"schedule"`
 }

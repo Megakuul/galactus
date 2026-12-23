@@ -69,7 +69,7 @@ func TestSharing(t *testing.T) {
 	wantStatus(t, e.do("POST", "/api/v1/questions/q1/answer", `{"answer":"x"}`), 404)
 	wantStatus(t, e.do("POST", "/api/v1/sessions", `{"project_id":"p1"}`), 404)
 	// What a role does not allow is refused.
-	wantStatus(t, e.do("GET", "/api/v1/deploy/targets", ""), 403)
+	wantStatus(t, e.do("GET", "/api/v1/clusters", ""), 403)
 	wantStatus(t, e.do("GET", "/api/v1/deployments", ""), 403)
 	wantStatus(t, e.do("POST", "/api/v1/backups", `{}`), 403)
 	wantStatus(t, e.do("GET", "/api/v1/invites", ""), 403)
@@ -331,7 +331,7 @@ func TestAdoptSingleUser(t *testing.T) {
 	if st.User == nil || st.User.Role != access.RoleAdmin {
 		t.Fatalf("the old login after the upgrade: %+v", st.User)
 	}
-	wantStatus(t, e.do("GET", "/api/v1/deploy/targets", ""), 200)
+	wantStatus(t, e.do("GET", "/api/v1/clusters", ""), 200)
 	res := loginWith(t, e, pk)
 	wantStatus(t, res, 200)
 }
@@ -359,7 +359,7 @@ func TestStreamVisibility(t *testing.T) {
 		{core.TopicNode, core.Node{ID: "n2"}, false},
 		{core.TopicAccount, core.Account{ID: "a1"}, false},
 		{core.TopicDeployment, core.Deployment{}, false},
-		{core.TopicTarget, struct{}{}, false},
+		{core.TopicClusters, []core.ClusterView{}, false},
 		{core.TopicMachines, []core.MachineInstall{{ID: "m1"}}, false},
 		{core.TopicNodeRemoved, "n2", true},
 		{topicPreviewRemoved, "pv1", true},

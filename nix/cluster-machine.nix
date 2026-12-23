@@ -1,4 +1,4 @@
-# A machine of the production cluster (dataplane/cluster): a complete system
+# A machine of a cluster (dataplane/cluster): a complete system
 # with disk layout and login around cluster-base.nix.
 { config, ... }:
 {

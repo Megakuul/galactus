@@ -79,16 +79,16 @@ func (s *server) background() {
 			// A new production deployment follows a while after the last.
 			busy := false
 			for _, d := range s.deployments {
-				busy = busy || (d.TargetID == "tgt-prod" && !deployEnded(d.State))
+				busy = busy || (d.ClusterID == hetzer && d.ProjectID == "orbit-notes" && !deployEnded(d.State))
 			}
 			switch {
 			case busy:
 				prodFree = time.Time{}
 			case prodFree.IsZero():
 				prodFree = now
-			case now.Sub(prodFree) > s.scaled(100*time.Second) && s.targets["tgt-prod"] != nil && s.projects["orbit-notes"] != nil:
+			case now.Sub(prodFree) > s.scaled(100*time.Second) && s.clusters[hetzer] != nil && s.projects["orbit-notes"] != nil:
 				prodFree = time.Time{}
-				s.startDeployment(core.DeployRequest{ProjectID: "orbit-notes", Target: "tgt-prod"})
+				s.startDeployment(core.DeployRequest{ProjectID: "orbit-notes", Cluster: hetzer})
 			}
 			s.mu.Unlock()
 		case <-load.C:

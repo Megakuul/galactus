@@ -25,9 +25,9 @@ interfaces), `internal/proto/proto.go` (node protocol),
         | WebSocket over mutual TLS (outbound     | SSH (outbound)
         | from the node)                          |
  +------+-------+--------------+-------------+    +-------------------+
- | galactus-node| galactus-node| galactus-node|   | NixOS targets     |
- | Linux:       | macOS:       | Windows:     |   | deploy-target     |
- | rootless     | native       | native,      |   | module, restic    |
+ | galactus-node| galactus-node| galactus-node|   | clusters of NixOS |
+ | Linux:       | macOS:       | Windows:     |   | servers: units,   |
+ | rootless     | native       | native,      |   | Caddy, WireGuard  |
  | podman       | (untested)   | job objects  |   +-------------------+
  |              |              | (untested)   |
  +--------------+--------------+--------------+
@@ -66,7 +66,7 @@ modules, not its siblings; `internal/app` imports them all.
 | `nodes` | Control-plane side of nodes: private CA, enrolment, one WebSocket per node, the scheduler, workspace downloads, stored job output, TCP tunnels, screenshots. |
 | `wsync` | Moves a working tree to a node: a manifest of content hashes; the node fetches only what changed and keeps build outputs. |
 | `preview` | Previews: registry, access gate (one-time token for a per-preview cookie) and reverse proxy over node tunnels, each on its own host. |
-| `deploy` | `core.Deployments`: SSH keys, targets with pinned host keys, the deploy pipeline with guarded activation, the production cluster, rollback, brokered commands, restic backups and restore, the audit log. `deploy/cmd/deploy-vmtest` drives it in the VM test. |
+| `deploy` | `core.Deployments`: SSH keys, clusters of servers with pinned host keys, placement, the deploy pipeline, rollback, moving services, restic backups and restore, the audit log. `deploy/cmd/deploy-vmtest` drives it in the VM test. |
 | `api` | The public HTTP server: passkey login, the JSON API, the event stream (SSE), terminal WebSockets, Web Push, the preview handoff. |
 | `web` | The browser UI as plain HTML, CSS and JavaScript modules, embedded without a build step. `web/devserver` serves it against a fake API. |
 | `disk` | Measures what uses the disk (D89) and watches the free space of the data directory: warns, and refuses new work below a second level (D83). |
@@ -107,7 +107,7 @@ module), mode 0700.
 
 | Path | Content |
 |---|---|
-| `galactus.db` | SQLite: projects, sessions and their events, jobs, questions, ideas, nodes, accounts, pull requests; a key-value space with passkeys and login sessions, the node CA and enrolment tokens, deployment keys' metadata, targets, deployments, audit log and backup status, session queues, Discord channel maps |
+| `galactus.db` | SQLite: projects, sessions and their events, jobs, questions, ideas, nodes, accounts, pull requests; a key-value space with passkeys and login sessions, the node CA and enrolment tokens, deployment keys' metadata, clusters with their machines and services, deployments, audit log and backup status, session queues, Discord channel maps |
 | `projects/<slug>/repo.git` | the project's bare repository, mirroring GitHub |
 | `projects/<slug>/sessions/<session>/` | a session's working tree (a standalone clone, D19); one being deleted is called `.removing-...`, here and under `sessions/` |
 | `projects/<slug>/look/<user>/` | the copy of the default branch a user's project chat reads (D47); replaced as a whole |
@@ -120,7 +120,7 @@ module), mode 0700.
 | `joblogs/` | stored output of jobs: 16 MB per job, 256 MB in all, 30 days (D88) |
 | `global-config.git` | mirror of the global defaults repository |
 | `deploy/keys/` | deployment SSH private keys (0600) |
-| `deploy/known_hosts/`, `deploy/cm/`, `deploy/git/` | generated known_hosts per target, SSH connection sockets, the repository used to export commits |
+| `deploy/known_hosts/`, `deploy/cm/`, `deploy/git/` | generated known_hosts per machine, SSH connection sockets, the repository used to export commits |
 | `deploy/logs/` | deployment logs |
 
 The node CA is in the database, not in a directory of its own.
@@ -183,18 +183,18 @@ period (D27). See `internal/proto/proto.go`.
 
 ## Deployments
 
-Covered in full by `docs/deployments.md`. In short: galactusd exports the
-committed tree, streams it over SSH to the target, builds the system there,
-arms a revert timer on the target, activates, confirms over a fresh
-connection and the health check, and only then makes it the boot default.
-restic runs on the targets, with credentials of the target's kind (D21).
+Covered in full by `docs/cluster.md` (D66, D92). In short: a cluster is a few
+servers that share the services of all projects, and there can be several that
+share nothing. For a deployment, galactusd exports the committed tree, streams
+it over SSH to the servers, builds each package on the one it will run on,
+starts it and checks its health; if one fails, all services of the project go
+back to what ran before. restic runs on the servers.
 
-The target `cluster` is not one server but several, which share the services
-of all projects (`docs/cluster.md`, D66). Records in the store say which
-service belongs on which machine; every change, and a look every 30 seconds,
-derives from them what each machine should have (units, WireGuard peers,
-Caddyfile) and writes it as a whole. The servers need the control plane only
-for changes.
+Records in the store say which service belongs on which machine; every change,
+and a look every 30 seconds, derives from them what each machine should have
+(units, WireGuard peers, Caddyfile) and writes it as a whole. The servers need
+the control plane only for changes. Each cluster has its own lock, network and
+look, so one that is busy or gone does not hold up another.
 
 ## Security model
 
@@ -217,7 +217,7 @@ The threat is a confused or prompt-injected agent, not a hostile one (D3).
 - **Agents' reach** beyond the sandbox is the agent API: jobs on nodes,
   questions, previews, artifacts, pull requests (never to the default
   branch), deployments (production included, D15; backup not skippable,
-  D22), commands on targets that allow them, no restore (D30).
+  D22), no restore (D30) and no commands on servers (D92).
 - **Nodes:** each has an isolation level (D70). Linux jobs run in rootless
   containers, with further walls on `strong`; macOS jobs run as the user or, on
   `standard`, in the system's sandbox; Windows jobs run as the user (D5), the
@@ -226,10 +226,10 @@ The threat is a confused or prompt-injected agent, not a hostile one (D3).
 - **The public side:** passkey login with short reauthentication for
   destructive actions, a `__Host-` session cookie, same-origin checks on
   every API request, rate limiting; previews on separate origins (D18).
-- **Targets:** any session of any project may deploy to any registered
-  target, and deploy hooks run as root there, so a prompt-injected agent is
-  root on every target; `galactus exec` is allowed per target, not per
-  project. These follow from D15 and D16.
+- **Clusters:** any session of any project may deploy to any cluster (D15).
+  What it deploys is built on the server by its Nix daemon and runs there
+  without privileges, under a user of its own, but in one network with the
+  services of the other projects.
 
 `docs/security-review.md` (2026-12-21) checked these claims against the
 code. Its verdict: not yet safe to expose with real credentials. It found a
@@ -251,7 +251,7 @@ the node's consent (H3). Read it before a real installation.
 - The Discord bot has never talked to real Discord.
 - No live screen streaming with input (R9.3); no secrets store for
   projects' test credentials; no MCP server for agents.
-- Deployments build only on the target (D28).
+- Deployments build only on the servers (D28).
 - The egress allowlist is off by default and was not run with real logins.
 - Usage numbers for Gemini CLI and Antigravity are not read.
 - A project created without a GitHub repository cannot be linked to one

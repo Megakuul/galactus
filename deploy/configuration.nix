@@ -65,19 +65,16 @@ in
     };
     reverseProxy = "caddy";
 
-    # Backups of deployed projects (R10.6), one repository per target kind
-    # with its own credentials: root on a test server can read the test
-    # repository's credentials and must not reach production backups.
-    # Leave repository null to run without backups of that kind.
-    backup.test = {
-      repository = null; # REPLACE-ME e.g. "s3:https://s3.example.org/galactus-test"
-    };
+    # Backups of the persistent services in the clusters (R10.6). Root on
+    # their servers can read the credentials. Leave repository null to run
+    # without backups; projects with persistent services cannot be deployed
+    # then, unless you skip the backup.
     backup.production = {
       repository = null; # REPLACE-ME e.g. "s3:https://s3.example.org/galactus-production"
     };
 
     # Backup of this server's own state (/var/lib/galactus): node CA,
-    # passkeys, deploy keys, agent logins. A third repository, read by root.
+    # passkeys, deploy keys, agent logins. Another repository, read by root.
     stateBackup = {
       enable = false; # REPLACE-ME: true once the repository below exists
       repository = "REPLACE-ME e.g. s3:https://s3.example.org/galactus-state";

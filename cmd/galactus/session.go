@@ -324,7 +324,7 @@ const doctorUsage = `usage: galactus doctor [--json]
 
 Checks, without changing anything, what you can use right now and prints one
 line per area: the socket to the control plane, the session, machines for
-"galactus run", previews, deployment targets, artifacts, sync, and the git
+"galactus run", previews, clusters, artifacts, sync, and the git
 working tree you are in. Each line is ok, warn (works, with a caveat),
 unavailable (not usable now; the rest still works) or fail (galactus itself
 is broken), followed by what to do about it.

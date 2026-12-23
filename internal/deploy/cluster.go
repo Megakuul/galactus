@@ -18,15 +18,16 @@ import (
 	"github.com/megakuul/galactus/internal/core"
 )
 
-// The production cluster (docs/cluster.md). The records in the store say
-// which service runs where; everything on the machines is derived from them.
+// Clusters (docs/cluster.md). The records in the store say which service runs
+// where; everything on the machines is derived from them.
 // A change is made on the machines first, checked, and recorded once it
 // works. Whatever is cut off in between is undone by the next look at the
 // machines, which makes them run what is recorded.
 
-var _ core.Cluster = (*Service)(nil)
+var _ core.Clusters = (*Service)(nil)
 
 const (
+	nsClusters        = "deploy.clusters"
 	nsClusterMachines = "deploy.cluster.machines"
 	nsClusterServices = "deploy.cluster.services"
 
@@ -42,8 +43,9 @@ const (
 	clusterRetry = 10 * time.Minute
 )
 
-// clusterNet is the private network of the machines (nix/cluster-machine.nix
-// opens its firewall for the interface, not for these addresses).
+// clusterNet is the private network of a cluster's machines, the same in each:
+// no machine is in two of them (nix/cluster-base.nix opens its firewall for
+// the interface, not for these addresses).
 var clusterNet = netip.MustParsePrefix("10.87.0.0/24")
 
 type (
@@ -71,52 +73,30 @@ type narrator interface {
 
 func (t *tailBuffer) Printf(format string, args ...any) { fmt.Fprintf(t, format+"\n", args...) }
 
-func machineTarget(m clusterMachine) core.DeployTarget {
-	return core.DeployTarget{ID: m.ID, Name: m.Name, Kind: core.TargetProduction, Host: m.Host, Port: m.Port, User: "root", KeyID: m.KeyID, HostKey: m.HostKey}
-}
-
-// clusterAsTarget is how the cluster looks to what deals with targets.
-func clusterAsTarget(ms []clusterMachine) core.DeployTarget {
-	names := make([]string, len(ms))
-	for i, m := range ms {
-		names[i] = m.Name
-	}
-	return core.DeployTarget{ID: core.ClusterTarget, Name: core.ClusterTarget, Kind: core.TargetProduction,
-		Host: strings.Join(names, ","), HostKey: core.ClusterTarget, BuildOn: buildOnTarget, CreatedAt: ms[0].CreatedAt}
-}
-
-func isClusterTarget(t core.DeployTarget) bool { return t.ID == core.ClusterTarget }
-
-func (s *Service) isCluster(ctx context.Context, idOrName string) bool {
-	t, err := s.GetTarget(ctx, idOrName)
-	return err == nil && isClusterTarget(t)
-}
-
-// clusterHold is what a change of one project's services occupies.
-func clusterHold(projectID string) core.DeployTarget {
-	return core.DeployTarget{ID: core.ClusterTarget + "/" + projectID, Name: core.ClusterTarget}
-}
-
-func (s *Service) clusterMachines(ctx context.Context) ([]clusterMachine, error) {
+// clusterMachines returns the machines of a cluster, or of all with "".
+func (s *Service) clusterMachines(ctx context.Context, clusterID string) ([]clusterMachine, error) {
 	ms, err := kvListJSON[clusterMachine](ctx, s.store, nsClusterMachines)
+	ms = slices.DeleteFunc(ms, func(m clusterMachine) bool { return clusterID != "" && m.ClusterID != clusterID })
 	slices.SortFunc(ms, func(a, b clusterMachine) int { return strings.Compare(a.Name, b.Name) })
 	return ms, err
 }
 
-func (s *Service) clusterServices(ctx context.Context) ([]clusterService, error) {
+// clusterServices returns the services of a cluster, or of all with "".
+func (s *Service) clusterServices(ctx context.Context, clusterID string) ([]clusterService, error) {
 	v, err := kvListJSON[clusterService](ctx, s.store, nsClusterServices)
+	v = slices.DeleteFunc(v, func(v clusterService) bool { return clusterID != "" && v.ClusterID != clusterID })
 	slices.SortFunc(v, func(a, b clusterService) int {
 		return cmp.Or(strings.Compare(a.ProjectID, b.ProjectID), strings.Compare(a.Name, b.Name))
 	})
 	return v, err
 }
 
-func (s *Service) clusterRecords(ctx context.Context) ([]clusterMachine, []clusterService, error) {
-	ms, err := s.clusterMachines(ctx)
+func (s *Service) clusterRecords(ctx context.Context, clusterID string) ([]clusterMachine, []clusterService, error) {
+	ms, err := s.clusterMachines(ctx, clusterID)
 	if err != nil {
 		return nil, nil, err
 	}
-	svcs, err := s.clusterServices(ctx)
+	svcs, err := s.clusterServices(ctx, clusterID)
 	return ms, svcs, err
 }
 
@@ -134,11 +114,23 @@ func (s *Service) clusterServiceByID(ctx context.Context, id string) (clusterSer
 
 var errClusterBusy = fmt.Errorf("%w: the cluster is being changed; try again in a minute", core.ErrConflict)
 
+func (s *Service) clusterLock(id string) chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	l := s.clusterLocks[id]
+	if l == nil {
+		l = make(chan struct{}, 1)
+		s.clusterLocks[id] = l
+	}
+	return l
+}
+
 // lockCluster waits until nothing else changes what runs in the cluster.
-func (s *Service) lockCluster(ctx context.Context) (unlock func(), err error) {
+func (s *Service) lockCluster(ctx context.Context, id string) (unlock func(), err error) {
+	l := s.clusterLock(id)
 	select {
-	case s.clusterLock <- struct{}{}:
-		return func() { <-s.clusterLock }, nil
+	case l <- struct{}{}:
+		return func() { <-l }, nil
 	case <-ctx.Done():
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return nil, errClusterBusy
@@ -148,10 +140,10 @@ func (s *Service) lockCluster(ctx context.Context) (unlock func(), err error) {
 }
 
 // lockClusterSoon is for requests somebody waits for.
-func (s *Service) lockClusterSoon(ctx context.Context) (func(), error) {
+func (s *Service) lockClusterSoon(ctx context.Context, id string) (func(), error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	return s.lockCluster(ctx)
+	return s.lockCluster(ctx, id)
 }
 
 func (s *Service) machineDown(id string) (why string, since time.Time, down bool) {
@@ -163,21 +155,31 @@ func (s *Service) machineDown(id string) (why string, since time.Time, down bool
 
 // ------------------------------------------------------------------- state
 
-func (s *Service) ClusterState(ctx context.Context) (core.ClusterView, error) {
-	ms, svcs, err := s.clusterRecords(ctx)
+func (s *Service) Clusters(ctx context.Context) ([]core.ClusterView, error) {
+	cs, err := s.clusterList(ctx)
 	if err != nil {
-		return core.ClusterView{}, err
+		return nil, err
 	}
-	v := core.ClusterView{Machines: ms, Services: svcs}
+	ms, svcs, err := s.clusterRecords(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	out := make([]core.ClusterView, len(cs))
+	at := map[string]*core.ClusterView{}
+	for i, c := range cs {
+		out[i] = core.ClusterView{Cluster: c, Machines: []clusterMachine{}, Services: []clusterService{}}
+		at[c.ID] = &out[i]
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for i := range v.Machines {
-		m := &v.Machines[i]
+	for _, m := range ms {
 		seen, looked := s.clusterSeen[m.ID]
 		m.Reachable, m.LastSeen, m.Error = looked && seen.err == "", seen.ok, cmp.Or(seen.err, seen.trouble)
+		if v := at[m.ClusterID]; v != nil {
+			v.Machines = append(v.Machines, m)
+		}
 	}
-	for i := range v.Services {
-		c := &v.Services[i]
+	for _, c := range svcs {
 		seen := s.clusterSeen[c.MachineID]
 		c.Moving = s.clusterBusy[c.ID]
 		switch {
@@ -188,52 +190,41 @@ func (s *Service) ClusterState(ctx context.Context) (core.ClusterView, error) {
 		case seen.units[c.ID].Active != "":
 			c.State = core.ServiceFailing
 		}
+		if v := at[c.ClusterID]; v != nil {
+			v.Services = append(v.Services, c)
+		}
 	}
-	if v.Machines == nil {
-		v.Machines = []clusterMachine{}
-	}
-	if v.Services == nil {
-		v.Services = []clusterService{}
-	}
-	return v, nil
+	return out, nil
 }
 
-func (s *Service) publishCluster() {
-	if v, err := s.ClusterState(context.WithoutCancel(s.ctx)); err == nil {
-		s.publish(core.TopicCluster, v)
-	}
-}
-
-// clusterInfo answers a check of the target "cluster".
-func (s *Service) clusterInfo(ctx context.Context) (core.TargetInfo, error) {
-	v, err := s.ClusterState(ctx)
+func (s *Service) Cluster(ctx context.Context, idOrName string) (core.ClusterView, error) {
+	c, err := s.clusterNamed(ctx, idOrName)
 	if err != nil {
-		return core.TargetInfo{}, err
+		return core.ClusterView{}, err
 	}
-	info := core.TargetInfo{}
-	var silent, systems []string
-	for _, m := range v.Machines {
-		if m.Error != "" {
-			silent = append(silent, m.Name)
-		} else {
-			info.Reachable = true
-		}
-		if !slices.Contains(systems, m.System) {
-			systems = append(systems, m.System)
+	all, err := s.Clusters(ctx)
+	if err != nil {
+		return core.ClusterView{}, err
+	}
+	for _, v := range all {
+		if v.ID == c.ID {
+			return v, nil
 		}
 	}
-	info.System = strings.Join(systems, ",")
-	if len(silent) > 0 {
-		info.Error = "not reachable: " + strings.Join(silent, ", ")
+	return core.ClusterView{}, fmt.Errorf("cluster %q: %w", idOrName, core.ErrNotFound)
+}
+
+func (s *Service) publishClusters() {
+	if v, err := s.Clusters(context.WithoutCancel(s.ctx)); err == nil {
+		s.publish(core.TopicClusters, v)
 	}
-	return info, nil
 }
 
 // --------------------------------------------------------------- machines
 
 func (s *Service) checkJoin(ctx context.Context, req core.ClusterJoin) error {
 	switch {
-	case !targetNameRE.MatchString(req.Name):
+	case !nameRE.MatchString(req.Name):
 		return invalidf("machine name %q: use lowercase letters, digits and dashes", req.Name)
 	case !hostRE.MatchString(req.Host):
 		return invalidf("host %q is not a host name or IP address", req.Host)
@@ -248,19 +239,18 @@ func (s *Service) checkJoin(ctx context.Context, req core.ClusterJoin) error {
 	if err := kvGetJSON(ctx, s.store, nsKeys, req.KeyID, &key); err != nil {
 		return err
 	}
-	ms, err := s.clusterMachines(ctx)
+	var c core.Cluster
+	if err := kvGetJSON(ctx, s.store, nsClusters, req.ClusterID, &c); err != nil {
+		return fmt.Errorf("cluster %q: %w", req.ClusterID, err)
+	}
+	// A machine belongs to one cluster, so its address is looked for in all.
+	ms, err := s.clusterMachines(ctx, "")
 	if err != nil {
 		return err
 	}
-	if len(ms) == 0 {
-		// From before the name was taken: it would be ambiguous.
-		if t, err := s.GetTarget(ctx, core.ClusterTarget); err == nil {
-			return fmt.Errorf("%w: the deployment target %s (%s) has the name of the cluster; rename it first", core.ErrConflict, t.Name, t.Host)
-		}
-	}
 	for _, m := range ms {
-		if m.Name == req.Name || m.Host == req.Host {
-			return fmt.Errorf("%w: %s (%s) is in the cluster already", core.ErrConflict, m.Name, m.Host)
+		if m.Host == req.Host || (m.Name == req.Name && m.ClusterID == req.ClusterID) {
+			return fmt.Errorf("%w: %s (%s) is in %s already", core.ErrConflict, m.Name, m.Host, s.clusterName(ctx, m.ClusterID))
 		}
 	}
 	return nil
@@ -273,8 +263,8 @@ func (s *Service) JoinCluster(ctx context.Context, req core.ClusterJoin) (cluste
 	if err := s.checkJoin(ctx, req); err != nil {
 		return clusterMachine{}, err
 	}
-	m := clusterMachine{ID: core.NewID(), Name: req.Name, Host: req.Host, Port: req.Port, KeyID: req.KeyID, CreatedAt: s.now()}
-	_, done := s.audit(core.AuditEntry{TargetID: core.ClusterTarget, Action: "add machine", Detail: fmt.Sprintf("%s (%s)", m.Name, m.Host)})
+	m := clusterMachine{ID: core.NewID(), ClusterID: req.ClusterID, Name: req.Name, Host: req.Host, Port: req.Port, KeyID: req.KeyID, CreatedAt: s.now()}
+	_, done := s.audit(core.AuditEntry{ClusterID: m.ClusterID, Action: "add machine", Detail: fmt.Sprintf("%s (%s)", m.Name, m.Host)})
 	m, err := s.join(ctx, m, req)
 	if err != nil {
 		done("failed: " + err.Error())
@@ -288,10 +278,10 @@ func (s *Service) join(ctx context.Context, m clusterMachine, req core.ClusterJo
 	pctx, cancel := context.WithTimeout(ctx, s.tm.probe)
 	defer cancel()
 	var err error
-	if m.HostKey, err = s.rem.pin(pctx, machineTarget(m)); err != nil {
+	if m.HostKey, err = s.rem.pin(pctx, m); err != nil {
 		return m, invalidf("first contact with %s failed: %v", m.Host, err)
 	}
-	info, err := s.rem.clusterJoin(pctx, machineTarget(m))
+	info, err := s.rem.clusterJoin(pctx, m)
 	if err != nil {
 		return m, invalidf("%s: %v", m.Name, err)
 	}
@@ -299,7 +289,11 @@ func (s *Service) join(ctx context.Context, m clusterMachine, req core.ClusterJo
 	if m.MemoryMB < defaultServiceMemory {
 		return m, invalidf("%s has %d MB of memory; a cluster machine needs more than %d", m.Name, info.MemoryMB, clusterReserveMB+defaultServiceMemory)
 	}
-	unlock, err := s.lockClusterSoon(ctx)
+	// Two joining at once must not get the same address, nor one machine into
+	// two clusters.
+	s.joinLock.Lock()
+	defer s.joinLock.Unlock()
+	unlock, err := s.lockClusterSoon(ctx, m.ClusterID)
 	if err != nil {
 		return m, err
 	}
@@ -308,14 +302,18 @@ func (s *Service) join(ctx context.Context, m clusterMachine, req core.ClusterJo
 	if err := s.checkJoin(ctx, req); err != nil {
 		return m, err
 	}
-	ms, svcs, err := s.clusterRecords(ctx)
+	all, err := s.clusterMachines(ctx, "")
 	if err != nil {
 		return m, err
 	}
-	for _, o := range ms {
+	for _, o := range all {
 		if o.NetKey == m.NetKey {
 			return m, fmt.Errorf("%w: %s is this machine", core.ErrConflict, o.Name)
 		}
+	}
+	ms, svcs, err := s.clusterRecords(ctx, m.ClusterID)
+	if err != nil {
+		return m, err
 	}
 	if m.Address, err = freeAddress(ms); err != nil {
 		return m, err
@@ -330,8 +328,7 @@ func (s *Service) join(ctx context.Context, m clusterMachine, req core.ClusterJo
 	if err := kvPutJSON(ctx, s.store, nsClusterMachines, m.ID, m); err != nil {
 		return m, err
 	}
-	s.publish(core.TopicTarget, clusterAsTarget(ms))
-	s.publishCluster()
+	s.publishClusters()
 	return m, nil
 }
 
@@ -345,28 +342,40 @@ func freeAddress(ms []clusterMachine) (string, error) {
 }
 
 func (s *Service) forgetMachine(ctx context.Context, m clusterMachine) {
-	s.rem.disconnect(machineTarget(m))
+	s.rem.disconnect(m)
 	s.mu.Lock()
 	delete(s.clusterSeen, m.ID)
 	s.mu.Unlock()
 	_ = s.store.KVDelete(context.WithoutCancel(ctx), nsClusterMachines, m.ID)
 }
 
+// lockMachine locks the cluster of a machine and returns the machine as it is
+// then.
+func (s *Service) lockMachine(ctx context.Context, id string) (m clusterMachine, unlock func(), err error) {
+	if err := kvGetJSON(ctx, s.store, nsClusterMachines, id, &m); err != nil {
+		return m, nil, fmt.Errorf("cluster machine %q: %w", id, err)
+	}
+	if unlock, err = s.lockClusterSoon(ctx, m.ClusterID); err != nil {
+		return m, nil, err
+	}
+	if err := kvGetJSON(ctx, s.store, nsClusterMachines, id, &m); err != nil {
+		unlock()
+		return m, nil, fmt.Errorf("cluster machine %q: %w", id, err)
+	}
+	return m, unlock, nil
+}
+
 func (s *Service) DrainMachine(ctx context.Context, id string, drain bool) error {
-	unlock, err := s.lockClusterSoon(ctx)
+	m, unlock, err := s.lockMachine(ctx, id)
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	var m clusterMachine
-	if err := kvGetJSON(ctx, s.store, nsClusterMachines, id, &m); err != nil {
-		return err
-	}
 	what := "drain"
 	if !drain {
 		what = "resume"
 	}
-	_, done := s.audit(core.AuditEntry{TargetID: core.ClusterTarget, Action: what, Detail: m.Name})
+	_, done := s.audit(core.AuditEntry{ClusterID: m.ClusterID, Action: what, Detail: m.Name})
 	m.Drained = drain
 	if err := kvPutJSON(ctx, s.store, nsClusterMachines, m.ID, m); err != nil {
 		done("failed: " + err.Error())
@@ -379,26 +388,21 @@ func (s *Service) DrainMachine(ctx context.Context, id string, drain bool) error
 		s.clusterSeen[m.ID] = seen
 	}
 	s.mu.Unlock()
-	s.publishCluster()
-	s.background(s.evacuate)
+	s.publishClusters()
+	s.background(func() { s.evacuate(m.ClusterID) })
 	return nil
 }
 
 func (s *Service) RemoveMachine(ctx context.Context, id string) error {
-	unlock, err := s.lockClusterSoon(ctx)
+	m, unlock, err := s.lockMachine(ctx, id)
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	ms, svcs, err := s.clusterRecords(ctx)
+	ms, svcs, err := s.clusterRecords(ctx, m.ClusterID)
 	if err != nil {
 		return err
 	}
-	i := slices.IndexFunc(ms, func(m clusterMachine) bool { return m.ID == id })
-	if i < 0 {
-		return fmt.Errorf("cluster machine %q: %w", id, core.ErrNotFound)
-	}
-	m := ms[i]
 	var here []string
 	for _, v := range svcs {
 		if v.MachineID == id {
@@ -408,10 +412,10 @@ func (s *Service) RemoveMachine(ctx context.Context, id string) error {
 	if len(here) > 0 {
 		return fmt.Errorf("%w: %s still runs %s; drain it first, or move them", core.ErrConflict, m.Name, strings.Join(here, ", "))
 	}
-	_, done := s.audit(core.AuditEntry{TargetID: core.ClusterTarget, Action: "remove machine", Detail: fmt.Sprintf("%s (%s)", m.Name, m.Host)})
+	_, done := s.audit(core.AuditEntry{ClusterID: m.ClusterID, Action: "remove machine", Detail: fmt.Sprintf("%s (%s)", m.Name, m.Host)})
 	// Best effort: it stops serving, and knows none of the others any more.
 	sctx, cancel := context.WithTimeout(ctx, clusterSyncTime)
-	_, err = s.rem.clusterSync(sctx, machineTarget(m), clusterSpec(m, []clusterMachine{m}, nil), io.Discard)
+	_, err = s.rem.clusterSync(sctx, m, clusterSpec(m, []clusterMachine{m}, nil), io.Discard)
 	cancel()
 	s.forgetMachine(ctx, m)
 	if err != nil {
@@ -419,8 +423,8 @@ func (s *Service) RemoveMachine(ctx context.Context, id string) error {
 	} else {
 		done("removed")
 	}
-	s.syncMachines(ctx, slices.Delete(ms, i, i+1), svcs, nil)
-	s.publishCluster()
+	s.syncMachines(ctx, slices.DeleteFunc(ms, func(o clusterMachine) bool { return o.ID == id }), svcs, nil)
+	s.publishClusters()
 	return nil
 }
 
@@ -612,7 +616,7 @@ func (s *Service) syncEach(ctx context.Context, ms []clusterMachine, spec func(c
 		wg.Go(func() {
 			sctx, cancel := context.WithTimeout(ctx, clusterSyncTime)
 			defer cancel()
-			units, err := s.rem.clusterSync(sctx, machineTarget(m), sp, log)
+			units, err := s.rem.clusterSync(sctx, m, sp, log)
 			if ctx.Err() != nil {
 				err = ctx.Err()
 			} else {
@@ -689,15 +693,15 @@ func (s *Service) place(ms []clusterMachine, svcs []clusterService, name string,
 	return best, nil
 }
 
-// plan returns the services of the whole cluster with those of one project
+// plan returns the services of a whole cluster with those of one project
 // replaced by specs. prefer names the machines a plan made earlier chose.
-func (s *Service) plan(ms []clusterMachine, svcs []clusterService, projectID string, specs map[string]core.ClusterServiceSpec, prefer map[string]string) ([]clusterService, error) {
+func (s *Service) plan(ms []clusterMachine, svcs []clusterService, h hold, specs map[string]core.ClusterServiceSpec, prefer map[string]string) ([]clusterService, error) {
 	var next []clusterService
 	old := map[string]clusterService{}
 	ports := map[int]bool{}
 	for _, v := range svcs {
 		ports[v.Port] = true
-		if v.ProjectID == projectID {
+		if v.ProjectID == h.projectID {
 			old[v.Name] = v
 			continue
 		}
@@ -730,7 +734,7 @@ func (s *Service) plan(ms []clusterMachine, svcs []clusterService, projectID str
 		spec := specs[name]
 		v, exists := old[name]
 		if !exists {
-			v = clusterService{ID: core.NewID(), ProjectID: projectID, Name: name}
+			v = clusterService{ID: core.NewID(), ClusterID: h.clusterID, ProjectID: h.projectID, Name: name}
 			for p := clusterPortBase; p < clusterPortEnd && v.Port == 0; p++ {
 				if !ports[p] {
 					v.Port, ports[p] = p, true
@@ -879,7 +883,7 @@ func (s *Service) checkHealth(ctx context.Context, ms []clusterMachine, svcs []c
 		if v.Spec.HealthPath != "" || len(v.Spec.Domains) > 0 {
 			p.URL = "http://" + serviceAddr(v, ms) + cmp.Or(v.Spec.HealthPath, "/")
 		}
-		if err := s.rem.clusterHealth(ctx, machineTarget(ms[i]), p, log); err != nil {
+		if err := s.rem.clusterHealth(ctx, ms[i], p, log); err != nil {
 			return fmt.Errorf("%s does not work on %s: %w", v.Name, ms[i].Name, err)
 		}
 		log.Printf("%s works on %s", v.Name, ms[i].Name)
@@ -907,7 +911,7 @@ func (s *Service) startCluster() {
 	if s.tm.clusterTick <= 0 {
 		return
 	}
-	if ms, err := s.clusterMachines(s.ctx); err == nil {
+	if ms, err := s.clusterMachines(s.ctx, ""); err == nil {
 		s.mu.Lock()
 		for _, m := range ms {
 			// Silence counts from here, not from before a restart.
@@ -919,13 +923,15 @@ func (s *Service) startCluster() {
 		last := ""
 		for {
 			s.look()
-			if v, err := s.ClusterState(s.ctx); err == nil {
-				for i := range v.Machines {
-					v.Machines[i].LastSeen = time.Time{}
+			if v, err := s.Clusters(s.ctx); err == nil {
+				for _, c := range v {
+					for i := range c.Machines {
+						c.Machines[i].LastSeen = time.Time{}
+					}
 				}
 				if b, _ := json.Marshal(v); string(b) != last {
 					last = string(b)
-					s.publishCluster()
+					s.publishClusters()
 				}
 			}
 			if !s.sleep(s.ctx, s.tm.clusterTick) {
@@ -935,40 +941,55 @@ func (s *Service) startCluster() {
 	})
 }
 
-// look makes every machine run what is recorded, and sees to services whose
-// machine is gone or drained.
+// look sees to every cluster, all at once: one with silent machines takes
+// longer and must not hold up the others.
 func (s *Service) look() {
+	cs, err := s.clusterList(s.ctx)
+	if err != nil {
+		return
+	}
+	var wg sync.WaitGroup
+	for _, c := range cs {
+		wg.Go(func() { s.lookAt(c.ID) })
+	}
+	wg.Wait()
+}
+
+// lookAt makes every machine of a cluster run what is recorded, and sees to
+// services whose machine is gone or drained.
+func (s *Service) lookAt(clusterID string) {
+	l := s.clusterLock(clusterID)
 	select {
-	case s.clusterLock <- struct{}{}:
+	case l <- struct{}{}:
 	default:
 		return // being changed: whoever does it looks at the machines too
 	}
-	ms, svcs, err := s.clusterRecords(s.ctx)
+	ms, svcs, err := s.clusterRecords(s.ctx, clusterID)
 	if err == nil && len(ms) > 0 {
 		s.syncMachines(s.ctx, ms, svcs, nil)
 	}
-	<-s.clusterLock
+	<-l
 	if err == nil && len(ms) > 0 && s.ctx.Err() == nil {
-		s.background(s.evacuate)
+		s.background(func() { s.evacuate(clusterID) })
 	}
 }
 
-// evacuate moves services off machines that are drained or have been silent
-// for too long, one after the other.
-func (s *Service) evacuate() {
+// evacuate moves services off machines of a cluster that are drained or have
+// been silent for too long, one after the other.
+func (s *Service) evacuate(clusterID string) {
 	s.mu.Lock()
-	if s.clusterBusy[""] {
+	if s.evacuating[clusterID] {
 		s.mu.Unlock()
 		return
 	}
-	s.clusterBusy[""] = true
+	s.evacuating[clusterID] = true
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
-		delete(s.clusterBusy, "")
+		delete(s.evacuating, clusterID)
 		s.mu.Unlock()
 	}()
-	ms, svcs, err := s.clusterRecords(s.ctx)
+	ms, svcs, err := s.clusterRecords(s.ctx, clusterID)
 	if err != nil {
 		return
 	}

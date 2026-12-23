@@ -106,7 +106,7 @@ export function createModel(id) {
     settle(api.sessions.artifacts(id), (v) => m.artifacts.set(v));
     settle(api.sessions.checkout(id), (v) => m.checkout.set(v));
     data.need('questions').then(() => m.questions.set(data.questions.value.filter(mine))).catch(() => {});
-    data.need('accounts', 'targets').catch(() => {});
+    data.need('accounts', 'clusters').catch(() => {});
     if (sess) {
       if (can('instance.manage')) settle(api.deploy.list({ project: sess.project_id, limit: 50 }), (v) => m.deployments.set(v.filter(mine)));
       settle(api.pullRequests(sess.project_id, 50), (v) => m.pr.set(v.find(mine) || null));

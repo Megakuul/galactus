@@ -1,5 +1,5 @@
 # A Galactus cluster machine: one of the servers that together run the
-# services projects deploy to the production cluster. It is written by
+# services projects deploy to a cluster. It is written by
 #   nix run github:megakuul/galactus#install-cluster-machine
 # or by the control panel (docs/cluster.md).
 #

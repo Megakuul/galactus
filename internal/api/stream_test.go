@@ -272,7 +272,7 @@ func TestTerminalEndsOnLogoutAndRejectsBadSize(t *testing.T) {
 func TestSSETopics(t *testing.T) {
 	e := newEnv(t).login()
 	// Every topic of docs/API.md can be asked for by name.
-	all := "session.event,session.state,question,idea,node,job,account,pull_request,project,deployment,target,preview,preview.removed,node.removed,account.removed,session.delta"
+	all := "session.event,session.state,question,idea,node,job,account,pull_request,project,deployment,clusters,preview,preview.removed,node.removed,account.removed,session.delta"
 	res, _ := openSSE(t, e, "?topics="+all)
 	if res.StatusCode != 200 {
 		t.Fatalf("status %d for %s", res.StatusCode, all)
@@ -288,9 +288,9 @@ func TestSSETopics(t *testing.T) {
 	// Topics that exist on the bus for other parts of galactusd stay there,
 	// also for a stream without a filter.
 	e.bus.Publish("internal.secret", "do not show")
-	e.bus.Publish(core.TopicTarget, core.DeployTarget{ID: "t1"})
+	e.bus.Publish(core.TopicClusters, []core.ClusterView{})
 	want := []sseEvent{
-		{"deployment", ""}, {"node.removed", `"n1"`}, {"preview.removed", `"pv1"`}, {"preview", ""}, {"target", ""},
+		{"deployment", ""}, {"node.removed", `"n1"`}, {"preview.removed", `"pv1"`}, {"preview", ""}, {"clusters", ""},
 	}
 	for _, w := range want {
 		ev := recv(t, events, w.event)

@@ -155,7 +155,7 @@ func TestMCPSession(t *testing.T) {
 	h := newHarness(t, ws, winvm())
 	h.nodes.PNG = []byte("\x89PNG fake")
 	h.nodes.Listening = map[int]bool{3000: true}
-	h.deploys.Backups = map[string]core.BackupStatus{"t1": {Configured: true}}
+	h.deploys.Backups = map[string]core.BackupStatus{"c-staging": {Configured: true}}
 	tarScript := fakeTar(map[string][]tarEntry{"report.txt": {{name: "./report.txt", typ: tar.TypeReg, data: []byte("all green")}}})
 	h.nodes.SetScript(func(j *agentapitest.Job) {
 		j.Phase(proto.PhaseRunning, "")
@@ -214,7 +214,7 @@ func TestMCPSession(t *testing.T) {
 			t.Errorf("tool %v: schema or description missing", tool["name"])
 		}
 	}
-	for _, want := range []string{"nodes", "run", "job_logs", "job_cancel", "jobs", "matrix", "fetch", "ask", "answer", "questions", "preview", "previews", "screenshot", "artifact", "artifacts", "sync", "ship", "targets", "deploy", "deployments", "deploy_logs", "rollback", "exec", "backup", "backups", "status", "models", "doctor"} {
+	for _, want := range []string{"nodes", "run", "job_logs", "job_cancel", "jobs", "matrix", "fetch", "ask", "answer", "questions", "preview", "previews", "screenshot", "artifact", "artifacts", "sync", "ship", "clusters", "deploy", "deployments", "deploy_logs", "rollback", "backup", "backups", "status", "models", "doctor"} {
 		if !slices.Contains(names, want) {
 			t.Errorf("tool %s missing", want)
 		}
@@ -306,20 +306,13 @@ func TestMCPSession(t *testing.T) {
 		t.Fatalf("sync without the capability: %+v", r)
 	}
 	m.ok("ship", map[string]any{"title": "Add queue", "body": "## Why"}, "github.com/u/demo/pull/1")
-	m.ok("targets", map[string]any{"no_check": true}, `"name": "staging"`)
-	m.ok("deploy", map[string]any{"target": "staging"}, "LIVE")
+	m.ok("clusters", nil, `"name": "staging"`)
+	m.ok("deploy", map[string]any{"cluster": "staging"}, "LIVE")
 	m.ok("deployments", nil, `"outcome": "live"`)
-	m.ok("deploy_logs", map[string]any{"target": "staging"})
-	m.ok("rollback", map[string]any{"target": "staging"}, "ROLLED BACK")
-	r = m.ok("exec", map[string]any{"target": "staging", "command": []any{"systemctl", "status"}}, "exit code 0 on staging")
-	if r.structured["target"] != "staging" {
-		t.Fatalf("exec %v", r.structured)
-	}
-	if r := m.call("exec", map[string]any{"target": "prod", "command": []any{"ls"}}); !r.isError || !strings.Contains(r.text, "126") {
-		t.Fatalf("exec on production: %+v", r)
-	}
-	m.ok("backup", map[string]any{"target": "staging"}, "snap0001")
-	m.ok("backups", map[string]any{"target": "staging"}, "snap0001")
+	m.ok("deploy_logs", map[string]any{"cluster": "staging"})
+	m.ok("rollback", map[string]any{"cluster": "staging"}, "ROLLED BACK")
+	m.ok("backup", map[string]any{"cluster": "staging"}, "snap0001")
+	m.ok("backups", map[string]any{"cluster": "staging"}, "snap0001")
 	m.ok("status", nil, `"session"`)
 	m.ok("doctor", nil, `"checks"`)
 

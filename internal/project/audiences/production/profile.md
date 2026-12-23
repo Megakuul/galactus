@@ -17,9 +17,9 @@ back without anyone noticing.
   service is unhealthy.
 - **Health check and deploy declaration are mandatory.** The service has a
   health endpoint that exercises its real dependencies (e.g. one database
-  query), `galactus.json` declares the target with that check, and the
-  flake builds the deployable system. A feature is not done before it ran
-  on a test target.
+  query), `galactus.json` declares the service with that check, and the
+  flake builds the package it runs. A feature is not done before the built
+  package ran and its health check was green.
 - **Data changes are expand, migrate, contract.** Schema changes are
   numbered migrations that work while the previous version of the code is
   still running; removing a column or field is a later, separate change.
@@ -38,6 +38,5 @@ back without anyone noticing.
   database engine, a test for each migration on a copy of the previous
   schema, and a regression test for every incident or bug fixed.
 
-Done means: checks pass, the change ran on a test target with a green
-health check, the pull request names risks and the rollback, and
+Done means: checks pass, the built package ran with a green health check, the pull request names risks and the rollback, and
 `docs/STATUS.md` lists what is monitored and what is not.

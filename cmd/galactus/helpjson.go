@@ -85,14 +85,13 @@ var summaries = map[string]string{
 	"ship":        "deliver the session's commits: onto the default branch, or as a pull request, as the project is set",
 	"pr":          "the older name of ship",
 	"delegate":    "hand one isolated task to another coding agent and wait for its answer",
-	"targets":     "list the deployment targets and what of this project runs there",
-	"deploy":      "deploy a commit to a target and follow it until live",
+	"clusters":    "list the clusters this project can be deployed to and what of it runs there",
+	"deploy":      "deploy a commit to a cluster and follow it until live",
 	"deployments": "list this project's deployments and rollbacks",
 	"deploy-logs": "print or follow the log of a deployment",
-	"rollback":    "return a target to the system that ran before",
-	"exec":        "run a command on a deployment target, where it allows that",
-	"backup":      "back up this project's data on a target now",
-	"backups":     "show backup state and snapshots on a target",
+	"rollback":    "return a cluster to the version that ran before",
+	"backup":      "back up this project's data in a cluster now",
+	"backups":     "show backup state and snapshots in a cluster",
 	"status":      "show the session, project, branch, questions, jobs, previews",
 	"models":      "list the models and reasoning efforts each agent CLI offers",
 	"doctor":      "check what works right now",
@@ -101,18 +100,18 @@ var summaries = map[string]string{
 
 var globalExits = []exitDoc{
 	{0, "success"},
-	{wire.ExitNotFound, "not found: no such job, question, machine, target, deployment, file"},
+	{wire.ExitNotFound, "not found: no such job, question, machine, cluster, deployment, file"},
 	{wire.ExitUsage, "usage error or request rejected at once; nothing was started"},
 	{wire.ExitNotAnswered, "the question is not answered yet"},
-	{wire.ExitDeployFailed, "deployment failed or was canceled by the user; the target still runs what it ran before"},
-	{wire.ExitDeployReverted, "deployment activated, found broken, reverted automatically"},
-	{wire.ExitConflict, "busy: another operation runs (on the target), or a per-session limit is reached; retry later. ship: the default branch moved; sync, rebase or merge, ship again"},
-	{wire.ExitDeployAttention, "the state of the target is unknown or wrong; tell the user"},
-	{wire.ExitHostKeyChanged, "the target's SSH host key changed; tell the user, do not retry"},
+	{wire.ExitDeployFailed, "deployment failed or was canceled by the user; the cluster still runs what it ran before"},
+	{wire.ExitDeployReverted, "deployment started, found broken, taken back automatically"},
+	{wire.ExitConflict, "busy: another operation runs (in the cluster), or a per-session limit is reached; retry later. ship: the default branch moved; sync, rebase or merge, ship again"},
+	{wire.ExitDeployAttention, "the state of the cluster is unknown or wrong; tell the user"},
+	{wire.ExitHostKeyChanged, "a machine's SSH host key changed; tell the user, do not retry"},
 	{wire.ExitUnavailable, "the feature is not configured on this control plane"},
 	{wire.ExitNoCapacity, "no machine can take the job now"},
 	{wire.ExitFailure, "galactus itself failed"},
-	{wire.ExitForbidden, "not allowed (target or machine setting, owner's consent)"},
+	{wire.ExitForbidden, "not allowed (machine setting, owner's consent)"},
 	{wire.ExitSIGINT, "interrupted by SIGINT; a remote job that was not detached was canceled"},
 	{wire.ExitSIGTERM, "interrupted by SIGTERM"},
 }
@@ -139,12 +138,11 @@ var commandExits = map[string][]int{
 	"ship":        {wire.ExitConflict},
 	"pr":          {wire.ExitConflict},
 	"delegate":    {wire.ExitConflict, wire.ExitUnavailable, wire.ExitForbidden},
-	"targets":     {wire.ExitUnavailable},
+	"clusters":    {wire.ExitUnavailable},
 	"deploy":      {wire.ExitNotFound, wire.ExitDeployFailed, wire.ExitDeployReverted, wire.ExitConflict, wire.ExitDeployAttention, wire.ExitHostKeyChanged, wire.ExitUnavailable, wire.ExitSIGINT},
 	"deployments": {wire.ExitNotFound, wire.ExitUnavailable},
 	"deploy-logs": {wire.ExitNotFound, wire.ExitDeployFailed, wire.ExitDeployReverted, wire.ExitDeployAttention, wire.ExitUnavailable, wire.ExitSIGINT},
 	"rollback":    {wire.ExitNotFound, wire.ExitDeployFailed, wire.ExitDeployReverted, wire.ExitConflict, wire.ExitDeployAttention, wire.ExitHostKeyChanged, wire.ExitUnavailable, wire.ExitSIGINT},
-	"exec":        {wire.ExitNotFound, wire.ExitConflict, wire.ExitHostKeyChanged, wire.ExitUnavailable, wire.ExitForbidden, wire.ExitSIGINT, wire.ExitSIGTERM},
 	"backup":      {wire.ExitNotFound, wire.ExitConflict, wire.ExitHostKeyChanged, wire.ExitUnavailable},
 	"backups":     {wire.ExitNotFound, wire.ExitUnavailable},
 	"status":      {},
@@ -153,7 +151,7 @@ var commandExits = map[string][]int{
 	"mcp":         {},
 }
 
-var passesExitCode = map[string]bool{"run": true, "logs": true, "exec": true}
+var passesExitCode = map[string]bool{"run": true, "logs": true}
 
 func exitMeaning(code int) string {
 	for _, e := range globalExits {

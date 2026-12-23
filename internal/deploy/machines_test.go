@@ -9,6 +9,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -104,7 +105,7 @@ func TestMachineInstall(t *testing.T) {
 	if strings.Contains(string(args), "secret-token") || !strings.Contains(string(env), "agent= token=secret-token") {
 		t.Errorf("the token belongs into the environment only: %s", env)
 	}
-	if a, _ := w.svc.Audit(ctx, m.ID, 0); len(a) != 1 || a[0].Result != "installed" || !strings.Contains(a[0].Detail, "erase /dev/sda on 192.0.2.7") {
+	if a := installAudit(w.svc, "192.0.2.7"); len(a) != 1 || a[0].Result != "installed" || !strings.Contains(a[0].Detail, "erase /dev/sda on 192.0.2.7") {
 		t.Errorf("audit: %+v", a)
 	}
 
@@ -162,7 +163,7 @@ func TestMachineInstallsSideBySide(t *testing.T) {
 	if err := w.svc.RemoveMachineInstall(ctx, ids["c"]); !errors.Is(err, core.ErrNotFound) {
 		t.Errorf("removed twice: %v", err)
 	}
-	if a, _ := w.svc.Audit(ctx, ids["c"], 0); len(a) != 1 || !strings.Contains(a[0].Result, "nothing was changed") {
+	if a := installAudit(w.svc, "host-c"); len(a) != 1 || !strings.Contains(a[0].Result, "nothing was changed") {
 		t.Errorf("audit: %+v", a)
 	}
 
@@ -269,15 +270,23 @@ func signalRunner(t *testing.T, d installDir, sig syscall.Signal) {
 	}
 }
 
-func beginInstall(t *testing.T, w *world, prog string, key core.SSHKey, role core.MachineRole) core.MachineInstall {
+func beginInstall(t *testing.T, w *world, prog string, key core.SSHKey, role core.MachineRole, cluster ...string) core.MachineInstall {
 	t.Helper()
 	stopInstaller(t, w)
-	m, err := w.svc.InstallMachine(context.Background(), core.MachineInstallRequest{MachineLogin: core.MachineLogin{Host: "192.0.2.9", KeyID: key.ID, Role: role}, Name: "One", Disk: "/dev/sda", HostKey: testFingerprint, EnrolToken: "secret-token"})
+	m, err := w.svc.InstallMachine(context.Background(), core.MachineInstallRequest{ClusterID: strings.Join(cluster, ""), MachineLogin: core.MachineLogin{Host: "192.0.2.9", KeyID: key.ID, Role: role}, Name: "One", Disk: "/dev/sda", HostKey: testFingerprint, EnrolToken: "secret-token"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "the installer runs", func() bool { _, err := os.Stat(prog + ".env"); return err == nil })
 	return m
+}
+
+// installAudit is what the audit log says about installations on host.
+func installAudit(s *Service, host string) []core.AuditEntry {
+	all, _ := s.Audit(context.Background(), "", 0)
+	return slices.DeleteFunc(all, func(e core.AuditEntry) bool {
+		return e.Action != "install machine" || !strings.Contains(e.Detail, " on "+host+",")
+	})
 }
 
 func endOf(t *testing.T, w *world, id string) (core.MachineInstall, string) {
@@ -312,7 +321,7 @@ func TestMachineInstallSurvivesRestart(t *testing.T) {
 	for _, while := range []string{"running", "away"} {
 		t.Run(while, func(t *testing.T) {
 			w, prog := clusterInstallWorld(t)
-			m := beginInstall(t, w.world, prog, w.key, core.MachineCluster)
+			m := beginInstall(t, w.world, prog, w.key, core.MachineCluster, w.id)
 			w.svc.Close()
 			if while == "away" {
 				os.WriteFile(prog+".go", nil, 0o600)
@@ -346,7 +355,7 @@ func TestMachineInstallSurvivesRestart(t *testing.T) {
 			if n := strings.Count(mustRead(t, prog+".env"), "\n"); n != 1 {
 				t.Errorf("the installer ran %d times", n)
 			}
-			if a, _ := w.svc.Audit(context.Background(), m.ID, 0); len(a) != 1 || a[0].Result != "installed" {
+			if a := installAudit(w.svc, "192.0.2.9"); len(a) != 1 || a[0].Result != "installed" {
 				t.Errorf("audit: %+v", a)
 			}
 
@@ -409,7 +418,7 @@ func TestMachineInstallInterrupted(t *testing.T) {
 // It went down when the system was on the disk and only starting.
 func TestMachineInstallInterruptedAtBoot(t *testing.T) {
 	w, prog := clusterInstallWorld(t)
-	m := beginInstall(t, w.world, prog, w.key, core.MachineCluster)
+	m := beginInstall(t, w.world, prog, w.key, core.MachineCluster, w.id)
 	w.svc.Close()
 	signalRunner(t, w.svc.installDir(m.ID), syscall.SIGKILL)
 	w.svc.appendLog(m.ID, "x\nwaiting for One to start")

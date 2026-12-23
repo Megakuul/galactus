@@ -10,7 +10,7 @@
 
 ## Deployment
 
-<!-- Target and commit if deployed (`galactus deploy test`), with what was checked there. Otherwise: not deployed. -->
+<!-- Cluster and commit if deployed (`galactus deploy <cluster>`), with what was checked there. Otherwise: not deployed. -->
 
 ## Open
 

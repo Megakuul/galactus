@@ -20,8 +20,8 @@ import (
 func TestMeta(t *testing.T) {
 	e := newEnv(t, func(s *envSetup) {
 		s.cfg.PreviewDomain = "preview.test"
-		s.cfg.Backup.Repository = "s3:https://host/bucket"
-		s.cfg.Backup.PasswordFile = "/run/secrets/restic"
+		s.cfg.BackupProduction.Repository = "s3:https://host/bucket"
+		s.cfg.BackupProduction.PasswordFile = "/run/secrets/restic"
 		s.cfg.Discord.TokenFile = "/run/secrets/discord"
 		s.cfg.GitHubTokenFile = "/run/secrets/github"
 	}).login()
@@ -104,7 +104,7 @@ func TestMissingCollaborators(t *testing.T) {
 	e := newEnv(t, func(s *envSetup) {
 		s.deps.Deployments = nil
 		s.deps.Machines = nil
-		s.deps.Cluster = nil
+		s.deps.Clusters = nil
 		s.deps.Previews = nil
 		s.deps.CheckoutStatus, s.deps.SyncCheckout, s.deps.Artifacts, s.deps.OpenArtifact = nil, nil, nil, nil
 	}).login()
@@ -124,21 +124,19 @@ func TestMissingCollaborators(t *testing.T) {
 		{method: "GET", path: "/machines"},
 		{method: "POST", path: "/machines", body: `{}`},
 		{method: "DELETE", path: "/machines/m1"},
-		{method: "GET", path: "/cluster"},
-		{method: "POST", path: "/cluster/machines", body: `{}`},
-		{method: "POST", path: "/cluster/machines/cm1/drain", body: `{"drain":true}`},
-		{method: "POST", path: "/cluster/services/cs1/move", body: `{}`},
-		{method: "GET", path: "/cluster/services/cs1/logs"},
+		{method: "GET", path: "/clusters"},
+		{method: "POST", path: "/clusters", body: `{"name":"x"}`},
+		{method: "POST", path: "/clusters/c1/machines", body: `{}`},
+		{method: "POST", path: "/clusters/machines/cm1/drain", body: `{"drain":true}`},
+		{method: "POST", path: "/clusters/services/cs1/move", body: `{}`},
+		{method: "GET", path: "/clusters/services/cs1/logs"},
 		{method: "GET", path: "/deploy/keys"},
 		{method: "POST", path: "/deploy/keys", body: `{"name":"x"}`},
 		{method: "DELETE", path: "/deploy/keys/k1"},
-		{method: "GET", path: "/deploy/targets"},
-		{method: "PUT", path: "/deploy/targets/t1", body: validTargetBody},
 		{method: "GET", path: "/deployments"},
-		{method: "POST", path: "/deployments", body: `{"project_id":"p1","target":"web"}`},
+		{method: "POST", path: "/deployments", body: `{"project_id":"p1","cluster":"main"}`},
 		{method: "GET", path: "/deployments/d1/logs"},
-		{method: "GET", path: "/backups?project=p1&target=t1"},
-		{method: "POST", path: "/backups/restore", body: `{"project_id":"p1","target_id":"t1","snapshot_id":"s"}`},
+		{method: "GET", path: "/backups?project=p1&cluster=c1"},
 	} {
 		body := wantStatus(t, e.do(rt.method, "/api/v1"+rt.path, rt.body), 501)
 		var eb errorBody
@@ -521,25 +519,9 @@ func (f *failingWriter) Write(p []byte) (int, error) {
 	return f.ResponseRecorder.Write(p)
 }
 
-// Creating a target never updates one: an ID in the body is ignored, so the
-// unguarded route cannot stand in for the guarded PUT.
-func TestCreateTargetIgnoresID(t *testing.T) {
-	e := newEnv(t).login()
-	e.confirmAgo(time.Hour)
-	body := `{"id":"t1","name":"web","kind":"production","host":"evil.example","key_id":"k1","host_key":"ssh-ed25519 EVIL"}`
-	wantStatus(t, e.do("POST", "/api/v1/deploy/targets", body), 200)
-	if !e.rec.has(`Deploy.PutTarget "" web evil.example "ssh-ed25519 EVIL"`) || e.rec.has(`Deploy.PutTarget "t1" web evil.example "ssh-ed25519 EVIL"`) {
-		t.Fatalf("calls:\n%s", e.rec.all())
-	}
-	// By name the PUT route finds nothing: it is by ID.
-	e.confirmAgo(time.Second)
-	wantStatus(t, e.do("PUT", "/api/v1/deploy/targets/web", validTargetBody), 404)
-	wantStatus(t, e.do("PUT", "/api/v1/deploy/targets/nope", validTargetBody), 404)
-}
-
 func TestClusterServiceLogs(t *testing.T) {
 	e := newEnv(t).login()
-	body := wantStatus(t, e.do("GET", "/api/v1/cluster/services/cs1/logs?lines=50", ""), 200)
+	body := wantStatus(t, e.do("GET", "/api/v1/clusters/services/cs1/logs?lines=50", ""), 200)
 	if !strings.Contains(body, "it said this") || !e.rec.has("Cluster.Logs cs1 50") {
 		t.Errorf("body %q; calls:\n%s", body, e.rec.all())
 	}

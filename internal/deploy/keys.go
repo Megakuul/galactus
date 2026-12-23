@@ -114,16 +114,7 @@ func (s *Service) DeleteKey(ctx context.Context, id string) error {
 	if err := kvGetJSON(ctx, s.store, nsKeys, id, &k); err != nil {
 		return err
 	}
-	targets, err := s.ListTargets(ctx)
-	if err != nil {
-		return err
-	}
-	for _, t := range targets {
-		if t.KeyID == id {
-			return fmt.Errorf("%w: key %q is used by target %s", core.ErrConflict, k.Name, t.Name)
-		}
-	}
-	machines, err := s.clusterMachines(ctx)
+	machines, err := s.clusterMachines(ctx, "")
 	if err != nil {
 		return err
 	}

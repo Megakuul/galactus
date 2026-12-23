@@ -8,7 +8,7 @@ import (
 
 // Installing whole machines (docs/machines.md): the control plane turns a
 // machine it reaches over SSH into a fleet machine, a NixOS that is only a
-// node, or into a machine of the production cluster (docs/cluster.md).
+// node, or into a machine of a cluster (docs/cluster.md).
 // Owner: internal/deploy, which holds the SSH keys.
 
 // MachineRole is what a machine becomes.
@@ -45,6 +45,8 @@ type MachineFacts struct {
 type MachineInstallRequest struct {
 	MachineLogin
 	Name string `json:"name"`
+	// ClusterID is the cluster a cluster machine joins.
+	ClusterID string `json:"cluster_id,omitempty"`
 	// Disk is erased. HostKey is the one of the MachineFacts the user agreed
 	// to: another machine at the same address is left alone.
 	Disk    string `json:"disk"`
@@ -76,6 +78,7 @@ type MachineInstall struct {
 	Disk      string              `json:"disk"`
 	KeyID     string              `json:"key_id"`
 	Role      MachineRole         `json:"role,omitempty"`
+	ClusterID string              `json:"cluster_id,omitempty"`
 	State     MachineInstallState `json:"state"`
 	Error     string              `json:"error,omitempty"`
 	StartedAt time.Time           `json:"started_at"`

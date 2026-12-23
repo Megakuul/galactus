@@ -1,4 +1,4 @@
-# NixOS VM test of the production cluster (docs/cluster.md) with real
+# NixOS VM test of clusters (docs/cluster.md) with real
 # components: WireGuard, Caddy, systemd, nix, restic, and internal/deploy
 # through its test driver.
 #
@@ -13,7 +13,8 @@
 #   5. a persistent service moves with its data;
 #   6. a reboot brings a machine's services back without the control plane;
 #   7. a machine that dies loses its stateless service to another one, and
-#      its persistent service is started elsewhere from the backup.
+#      its persistent service is started elsewhere from the backup;
+#   8. another cluster has nothing of all this, and an empty one can go.
 #
 # There is no network: the project's flake has no inputs and builds with a
 # busybox that the build sandbox of the machines has under /tools.
@@ -136,8 +137,8 @@ pkgs.testers.runNixOSTest {
       ADDR = {"m1": "${ip "m1"}", "m2": "${ip "m2"}", "m3": "${ip "m3"}"}
       servers = {"m1": m1, "m2": m2, "m3": m3}
 
-      def cluster():
-          return json.loads(control.succeed(f"{DRV} cluster"))
+      def cluster(name="hetzer"):
+          return json.loads(control.succeed(f"{DRV} cluster {name}"))
 
       def where(service):
           v = cluster()
@@ -163,18 +164,19 @@ pkgs.testers.runNixOSTest {
           "git init -q -b main /root/demo && git -C /root/demo remote add origin /var/lib/galactus/projects/demo/repo.git",
           "cp ${flake} /root/demo/flake.nix; cp ${declaration} /root/demo/galactus.json",
       )
-      key = control.succeed(f"{DRV} keygen cluster").strip()
+      key = control.succeed(f"{DRV} keygen servers").strip()
       for m in servers.values():
           m.succeed(f"mkdir -p /root/.ssh && echo '{key}' >> /root/.ssh/authorized_keys")
 
       with subtest("machines join and find each other"):
+          control.succeed(f"{DRV} create hetzer", f"{DRV} create spare")
           for name in servers:
-              control.succeed(f"{DRV} join {name} {ADDR[name]}")
+              control.succeed(f"{DRV} join hetzer {name} {ADDR[name]}")
           m1.wait_until_succeeds("ping -c 1 -W 2 10.87.0.2 && ping -c 1 -W 2 10.87.0.3", timeout=60)
 
       with subtest("a deploy runs the services, and every machine answers for them"):
           commit("v1")
-          print(control.succeed(f"{DRV} deploy cluster 2>&1"))
+          print(control.succeed(f"{DRV} deploy hetzer 2>&1"))
           for name in servers:
               assert control.succeed(ask(name)) == f"v1 {where('web')}"
               assert control.succeed(ask(name, "/data")) == f"v1 {where('data')} 0"
@@ -186,7 +188,7 @@ pkgs.testers.runNixOSTest {
 
       with subtest("a version that does not start is taken back"):
           commit("broken")
-          status, out = control.execute(f"{DRV} deploy cluster 2>&1")
+          status, out = control.execute(f"{DRV} deploy hetzer 2>&1")
           print(out)
           assert status != 0 and "cannot start" in out, out
           assert control.succeed(ask("m1")).startswith("v1 ")
@@ -197,12 +199,12 @@ pkgs.testers.runNixOSTest {
           for _ in range(3):
               m1.succeed(f"curl -sSf http://{address}:{port}/add")
           to = next(n for n in servers if n not in (holder, where("web")))
-          print(control.succeed(f"{DRV} move data {to} 2>&1"))
+          print(control.succeed(f"{DRV} move hetzer data {to} 2>&1"))
           assert control.succeed(ask("m1", "/data")) == f"v1 {to} 3"
 
       with subtest("a second deploy backs up first"):
           commit("v2")
-          out = control.succeed(f"{DRV} deploy cluster 2>&1")
+          out = control.succeed(f"{DRV} deploy hetzer 2>&1")
           print(out)
           assert control.succeed(ask("m2", "/data")) == f"v2 {where('data')} 3"
 
@@ -216,16 +218,23 @@ pkgs.testers.runNixOSTest {
           # Both services on one machine, the one that is going to die.
           gone = where("web")
           if where("data") != gone:
-              print(control.succeed(f"{DRV} move data {gone} 2>&1"))
+              print(control.succeed(f"{DRV} move hetzer data {gone} 2>&1"))
           commit("v3")
-          control.succeed(f"{DRV} deploy cluster 2>&1")
+          control.succeed(f"{DRV} deploy hetzer 2>&1")
           servers[gone].crash()
-          print(control.succeed(f"{DRV} watch web 2>&1", timeout=900))
+          print(control.succeed(f"{DRV} watch hetzer web 2>&1", timeout=900))
           now = where("web")
           assert now != gone
           assert control.succeed(ask(now)) == f"v3 {now}"
           assert where("data") == gone, "a persistent service must not move by itself"
-          print(control.succeed(f"{DRV} move data {now} backup 2>&1"))
+          print(control.succeed(f"{DRV} move hetzer data {now} backup 2>&1"))
           assert control.succeed(ask(now, "/data")) == f"v3 {now} 3"
+
+      with subtest("the other cluster stayed empty and can be deleted"):
+          other = cluster("spare")
+          assert not other["machines"] and not other["services"], other
+          control.fail(f"{DRV} deploy spare")
+          control.succeed(f"{DRV} delete spare")
+          control.fail(f"{DRV} cluster spare", f"{DRV} delete hetzer")
     '';
 }

@@ -11,11 +11,12 @@ import { scope } from '../core/store.js';
 import { agentLabel, agentShort, plural, STATE_LABEL, stateTone, shortCommit, isZeroTime, fmtTime } from '../lib/format.js';
 import { markdown, fileDiff } from '../ui/content.js';
 import { projectMark } from '../ui/project-icon.js';
-import { avatar, timeEl, tabs, segmented, skeleton, empty, button, busy, confirm, toast, toastError, pageHead, pill, statePill, tag, errorBox, menu, iconButton, select, sheet, field, note, spinner } from '../ui/kit.js';
+import { avatar, timeEl, tabs, segmented, skeleton, empty, button, busy, confirm, toast, toastError, pageHead, pill, statePill, tag, errorBox, menu, iconButton, spinner } from '../ui/kit.js';
 import { openChat } from '../ui/chat.js';
 import { priorityFlag } from '../ui/priority.js';
 import { ideaBox } from './home.js';
-import { cancelButton, inProgress } from './deploy/shared.js';
+import { cancelButton, clusterPath, inProgress, openDeploySheet, rollback } from './deploy/shared.js';
+import { rollbackCommit } from '../lib/cluster.js';
 import { autoIdeasBar, autoLine, autoSig, holdButton } from './ideas-auto.js';
 import { settingsPanel, projectBadges, badgeSig, hasProjectSettings, pushes } from './project-settings.js';
 
@@ -182,79 +183,39 @@ function prsPanel(panel, project, s) {
 
 function deployPanel(panel, project, s, ctx) {
   const host = h('div', { class: 'grid wide-cards' });
-  const backups = new Map(); // target id -> {status} | 'none'
-
-  function deploySheet(target) {
-    sheet({ title: `Deploy ${project.name}` }, (close) => {
-      const sel = select(data.targets.value.map((t) => ({ value: t.id, label: `${t.name} (${t.kind})` })), target ? target.id : data.targets.value[0].id);
-      const ref = h('input', { class: 'input mono', type: 'text', placeholder: `tip of ${project.default_branch || 'the default branch'}`, autocapitalize: 'off', spellcheck: 'false' });
-      const warn = h('div');
-      const paintWarn = () => {
-        const t = data.targets.get(sel.value);
-        render(warn, t && t.kind === 'production' ? note('Production. A backup is taken before the new system is activated; the previous system stays available for rollback.', { tone: 'warning', icon: 'production' }) : null);
-      };
-      sel.addEventListener('change', paintWarn);
-      paintWarn();
-      const err = h('div');
-      const ok = h('button', { class: 'btn btn-primary', type: 'button' }, icon('rocket'), 'Deploy');
-      ok.addEventListener('click', () => busy(ok, async () => {
-        const dep = await api.deploy.start({ project_id: project.id, target: sel.value, ref: ref.value.trim() });
-        data.deployments.upsert(dep);
-        close();
-        ctx.navigate(`/deploy/deployments/${dep.id}`);
-      }, err));
-      return { body: [field('Target', sel), field('Commit or branch', ref, 'Optional.'), warn, err], foot: [h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => close() }, 'Cancel'), ok] };
-    });
-  }
-
-  async function rollback(target, latest) {
-    const ok = await confirm({
-      title: `Roll back ${target.name}?`,
-      message: `Activates the system that ran before the latest deployment of ${project.name} on ${target.name}.`,
-      detail: latest && latest.previous_system ? h('p', { class: 'mono xs muted wrap-any' }, latest.previous_system) : null,
-      confirmLabel: 'Roll back', danger: true, typed: target.kind === 'production' ? target.name : undefined,
-    });
-    if (!ok) return;
-    try {
-      const dep = await api.deploy.rollback(project.id, target.id);
-      data.deployments.upsert(dep);
-      toast('Rollback started.', { tone: 'ok', action: { label: 'Watch', run: () => ctx.navigate(`/deploy/deployments/${dep.id}`) } });
-    } catch (err) { toastError(err); }
-  }
+  const backups = new Map(); // cluster id -> {status, snapshots} | 'none'
 
   function paint() {
-    const targets = data.targets.value;
-    if (!targets.length) {
-      render(panel, empty('rocket', 'No deployment targets', 'Register a server to run this project for testing or in production.', button('Add a target', { kind: 'primary', href: '/deploy' }), { compact: true }));
+    const clusters = data.clusters.value;
+    if (!clusters.length) {
+      render(panel, empty('rocket', 'No cluster yet', 'A cluster is a few servers of yours that run what your projects deploy.', button('Set one up', { kind: 'primary', href: '/deploy' }), { compact: true }));
       return;
     }
     const mine = data.deployments.value.filter((d) => d.project_id === project.id);
-    const cards = targets.map((t) => {
-      const list = mine.filter((d) => d.target_id === t.id);
+    const cards = clusters.map((c) => {
+      const list = mine.filter((d) => d.cluster_id === c.id);
       const latest = list[0];
-      const live = list.find((d) => d.state === 'live');
-      const b = backups.get(t.id);
+      const b = backups.get(c.id);
       const bk = b && b !== 'none' && b.status ? b.status : null;
       const stale = bk && !isZeroTime(bk.last_success) && Date.now() - new Date(bk.last_success).getTime() > 48 * 3_600_000;
-      const actions = h('div', { class: 'card-foot' }, button('Deploy', { size: 'sm', icon: 'rocket', onclick: () => deploySheet(t) }));
+      const actions = h('div', { class: 'card-foot' }, button('Deploy', { size: 'sm', icon: 'rocket', onclick: () => openDeploySheet(ctx, { projectID: project.id, clusterID: c.id }) }));
       if (inProgress(latest)) actions.append(cancelButton(() => latest, { small: true }));
-      if (live) actions.append(button('Roll back', { size: 'sm', icon: 'history', onclick: () => rollback(t, live) }));
+      if (rollbackCommit(list, project.id, c.id)) actions.append(button('Roll back', { size: 'sm', icon: 'history', onclick: () => rollback(ctx, project.id, c) }));
       if (bk && bk.configured) {
         const now = button('Back up now', { size: 'sm', kind: 'ghost', icon: 'database' });
-        now.addEventListener('click', () => busy(now, async () => { await api.deploy.backupNow(project.id, t.id); toast('Backup taken.', { tone: 'ok' }); loadBackup(t); }));
+        now.addEventListener('click', () => busy(now, async () => { await api.deploy.backupNow(project.id, c.id); toast('Backup taken.', { tone: 'ok' }); loadBackup(c); }));
         actions.append(now);
       }
-      return h('div', { class: 'card', dataset: { key: t.id } },
-        h('div', { class: 'card-head' }, h('span', { class: 'digest-ic', dataset: { tone: t.kind === 'production' ? 'warning' : 'muted' } }, icon(t.kind === 'production' ? 'production' : 'flask')),
-          h('div', { class: 'grow', style: { 'min-width': '0' } }, h('a', { class: 'card-title', href: `/deploy/targets/${t.id}` }, t.name), h('div', { class: 'card-sub mono truncate' }, `${t.user || 'root'}@${t.host}`)),
-          tag(t.kind, { tone: t.kind === 'production' ? 'warning' : null })),
+      return h('div', { class: 'card', dataset: { key: c.id } },
+        h('div', { class: 'card-head' }, h('span', { class: 'digest-ic', dataset: { tone: 'muted' } }, icon('layers')),
+          h('div', { class: 'grow', style: { 'min-width': '0' } }, h('a', { class: 'card-title', href: clusterPath(c.id) }, c.name), h('div', { class: 'card-sub truncate' }, plural(c.machines.length, 'server')))),
         latest ? h('a', { class: 'deploy-latest', href: `/deploy/deployments/${latest.id}` }, statePill(latest.state),
           h('span', { class: 'mono small' }, shortCommit(latest.commit) || 'no commit'), h('span', { class: 'grow' }), h('span', { class: 'xs faint' }, timeEl(isZeroTime(latest.ended_at) ? latest.started_at : latest.ended_at)))
           : h('p', { class: 'small muted deploy-latest' }, 'Not deployed here yet.'),
         latest && latest.state === 'failed' && latest.error ? h('p', { class: 'inline-error clamp-2' }, latest.error) : null,
         h('div', { class: 'small backup-line', dataset: { tone: stale || (bk && bk.last_error) ? 'warning' : '' } }, icon('database'),
           b === undefined ? 'Checking backups…' : !bk || !bk.configured ? 'No backups configured for this deployment.'
-            : [isZeroTime(bk.last_success) ? 'No successful backup yet' : ['Last backup ', timeEl(bk.last_success)], ` · ${plural(bk.snapshots || 0, 'snapshot')}`, bk.last_error ? ` · last error: ${bk.last_error}` : '']),
+            : [isZeroTime(bk.last_success) ? 'No successful backup yet' : ['Last backup ', timeEl(bk.last_success)], ` · ${plural((b.snapshots || []).length, 'snapshot')}`, bk.last_error ? ` · last error: ${bk.last_error}` : '']),
         actions,
         list.length > 1 ? h('details', { class: 'deploy-history' }, h('summary', null, icon('chevron-right', { cls: 'twist' }), `${list.length - 1} earlier`), h('div', { class: 'list' }, list.slice(1, 8).map((d) =>
           h('a', { class: 'row', href: `/deploy/deployments/${d.id}` }, h('div', { class: 'row-body' }, h('div', { class: 'row-title mono small' }, shortCommit(d.commit) || d.id.slice(-6)), h('div', { class: 'row-sub' }, timeEl(d.started_at))), pill(STATE_LABEL[d.state] || d.state, stateTone(d.state)))))) : null);
@@ -263,18 +224,18 @@ function deployPanel(panel, project, s, ctx) {
     if (!host.isConnected) render(panel, host);
   }
 
-  function loadBackup(t) {
-    api.deploy.backups(project.id, t.id).then((b) => { backups.set(t.id, b || 'none'); paint(); }).catch(() => { backups.set(t.id, 'none'); paint(); });
+  function loadBackup(c) {
+    api.deploy.backups(project.id, c.id).then((b) => { backups.set(c.id, b || 'none'); paint(); }).catch(() => { backups.set(c.id, 'none'); paint(); });
   }
 
   render(panel, skeleton({ cards: 2 }));
-  data.need('targets', 'deployments').then(() => {
+  data.need('clusters', 'deployments').then(() => {
     paint();
-    for (const t of data.targets.value) if (data.deployments.value.some((d) => d.project_id === project.id && d.target_id === t.id)) loadBackup(t); else backups.set(t.id, 'none');
+    for (const c of data.clusters.value) if (data.deployments.value.some((d) => d.project_id === project.id && d.cluster_id === c.id)) loadBackup(c); else backups.set(c.id, 'none');
     paint();
     s.on(data.deployments, paint);
-    s.on(data.targets, paint);
-  }).catch((err) => render(panel, errorBox(err, () => data.refresh('targets', 'deployments'))));
+    s.on(data.clusters, paint);
+  }).catch((err) => render(panel, errorBox(err, () => data.refresh('clusters', 'deployments'))));
 }
 
 export function mount(root, params, ctx) {

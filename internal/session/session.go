@@ -75,7 +75,7 @@ type Deps struct {
 	// asked at every turn and by RefreshIdentity.
 	Identity func(userID string) core.GitIdentity
 	// Deployments, when set, returns the project's latest deployments for
-	// the project chat, with the target's name as TargetID, or nothing if
+	// the project chat, with the cluster's name as ClusterID, or nothing if
 	// userID may not see them.
 	Deployments func(ctx context.Context, userID, projectID string) ([]core.Deployment, error)
 	// DiskFull, when set, returns why nothing new may start for want of disk

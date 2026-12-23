@@ -384,77 +384,55 @@ func (s *server) seedDeploy(now time.Time) {
 	s.keys["key-deploy"] = &core.SSHKey{ID: "key-deploy", Name: "deploy", PublicKey: fakePublicKey("deploy"), CreatedAt: ago(40 * day)}
 	s.keys["key-hetzner"] = &core.SSHKey{ID: "key-hetzner", Name: "hetzner-rescue", PublicKey: fakePublicKey("hetzner-rescue"), CreatedAt: ago(12 * day)}
 
-	s.targets["tgt-staging"] = &core.DeployTarget{ID: "tgt-staging", Name: "staging", Kind: core.TargetTest, Host: "staging.notes.example.org", User: "root",
-		KeyID: "key-deploy", HostKey: fakeHostKey(), AllowExec: true, BuildOn: "target", CreatedAt: ago(39 * day)}
-	s.targets["tgt-prod"] = &core.DeployTarget{ID: "tgt-prod", Name: "prod", Kind: core.TargetProduction, Host: "notes.example.org", User: "deploy",
-		KeyID: "key-deploy", HostKey: fakeHostKey(), AllowExec: false, BuildOn: "target", CreatedAt: ago(38 * day)}
-	s.targets["tgt-edge"] = &core.DeployTarget{ID: "tgt-edge", Name: "edge", Kind: core.TargetTest, Host: "203.0.113.40", Port: 2222, User: "root",
-		KeyID: "key-deploy", AllowExec: true, BuildOn: "target", CreatedAt: ago(2 * h)}
+	s.seedClusters(ago)
 
-	s.seedCluster(ago)
-
-	// Per project and target the deployments form a chain: each one's
-	// previous system is the system of the live one before it.
-	prev := map[string]string{}
-	dep := func(id, project, target, session, commit string, st core.DeploymentState, age, dur time.Duration, errText string) {
-		t := s.targets[target]
-		key := project + "|" + target
-		d := &core.Deployment{ID: id, ProjectID: project, TargetID: target, SessionID: session, Commit: commit, FlakeAttr: t.Name,
-			State: st, PreviousSystem: prev[key], Error: errText, StartedAt: ago(age), EndedAt: ago(age - dur)}
-		switch st {
-		case core.DeployLive:
-			d.System = storePath(t.Name + "-26.11." + commit[:7])
-			prev[key] = d.System
-		case core.DeployRolledBack:
-			// A rollback activates the system before the latest live one.
-			d.System, d.PreviousSystem = storePath(t.Name+"-26.11.rollback"), prev[key]
-			prev[key] = d.System
-		}
+	dep := func(id, project, cluster, session, commit string, st core.DeploymentState, age, dur time.Duration, errText string) {
+		d := &core.Deployment{ID: id, ProjectID: project, ClusterID: cluster, SessionID: session, Commit: commit,
+			State: st, Rollback: st == core.DeployRolledBack, Error: errText, StartedAt: ago(age), EndedAt: ago(age - dur)}
 		s.deployments[id] = d
-		s.logs["dep:"+id] = &logBuf{done: true, data: []byte(seedDeployLog(commit, t.Name, project, errText))}
+		s.logs["dep:"+id] = &logBuf{done: true, data: []byte(seedDeployLog(commit, s.clusters[cluster].Name, project, errText))}
 		action, result := "deploy", string(st)
 		if st == core.DeployRolledBack {
 			action, result = "rollback", "rolled back"
 		} else if st == core.DeployFailed {
 			result = "failed: " + errText
+			d.Outcome = "unchanged"
 		}
-		s.addAudit(target, project, session, action, t.Name+" @ "+commit, result, d.EndedAt)
+		s.addAudit(cluster, project, session, action, commit, result, d.EndedAt)
 	}
-	dep("dep-orbit-staging-08", "orbit-notes", "tgt-staging", "", "5c0e91ab7730", core.DeployLive, 9*day, 41*time.Second, "")
-	dep("dep-orbit-staging-09", "orbit-notes", "tgt-staging", "closed", "77d0b3a4c1e2", core.DeployLive, 6*day, 37*time.Second, "")
-	dep("dep-orbit-prod-03", "orbit-notes", "tgt-prod", "", "77d0b3a4c1e2", core.DeployLive, 6*day-2*h, 58*time.Second, "")
-	dep("dep-orbit-staging-10", "orbit-notes", "tgt-staging", "showcase-claude", "e19f4420d7aa", core.DeployFailed, 26*h, 22*time.Second,
-		"activation failed: orbit-notes.service entered the failed state (exit code 1): migrate: no such column: revision")
-	dep("dep-orbit-staging-11", "orbit-notes", "tgt-staging", "", "e19f4420d7aa", core.DeployRolledBack, 26*h-3*m, 9*time.Second, "")
-	dep("dep-galactus-prod-02", "galactus", "tgt-prod", "", "3f9a2c1b88d0", core.DeployLive, 4*day, 63*time.Second, "")
-	dep("dep-home-staging-01", "homelab-infra", "tgt-staging", "failed", "b27710ce4f19", core.DeployFailed, 3*h+5*m, 14*time.Second,
+	dep("dep-orbit-staging-08", "orbit-notes", staging, "", "5c0e91ab7730", core.DeployLive, 9*day, 41*time.Second, "")
+	dep("dep-orbit-staging-09", "orbit-notes", staging, "closed", "77d0b3a4c1e2", core.DeployLive, 6*day, 37*time.Second, "")
+	dep("dep-orbit-prod-03", "orbit-notes", hetzer, "", "77d0b3a4c1e2", core.DeployLive, 6*day-2*h, 58*time.Second, "")
+	dep("dep-orbit-staging-10", "orbit-notes", staging, "showcase-claude", "e19f4420d7aa", core.DeployFailed, 26*h, 22*time.Second,
+		"web does not work on stage-1: it ended with exit code 1: migrate: no such column: revision")
+	dep("dep-orbit-staging-11", "orbit-notes", staging, "", "5c0e91ab7730", core.DeployRolledBack, 26*h-3*m, 9*time.Second, "")
+	dep("dep-galactus-prod-02", "galactus", hetzer, "", "3f9a2c1b88d0", core.DeployLive, 4*day, 63*time.Second, "")
+	dep("dep-home-staging-01", "homelab-infra", staging, "failed", "b27710ce4f19", core.DeployFailed, 3*h+5*m, 14*time.Second,
 		"build failed: error: attribute 'acme-dns01' missing\n       at /nix/store/…-source/hosts/gateway/tls.nix:14:23")
-	dep("dep-orbit-prod-04", "orbit-notes", "tgt-prod", "", "9d1b55e03c6f", core.DeployLive, 2*day, 55*time.Second, "")
-	dep("dep-pt-staging-01", "pathtracer", "tgt-staging", "showcase-agy", "c8e2f1a09b34", core.DeployLive, 100*m, 33*time.Second, "")
-	dep("dep-orbit-cluster-01", "orbit-notes", core.ClusterTarget, "", "77d0b3a4c1e2", core.DeployLive, 5*day, 48*time.Second, "")
-	dep("dep-orbit-cluster-02", "orbit-notes", core.ClusterTarget, "", "9d1b55e03c6f", core.DeployLive, 2*day, 44*time.Second, "")
-	dep("dep-home-cluster-01", "homelab-infra", core.ClusterTarget, "", "b27710ce4f19", core.DeployLive, 30*h, 29*time.Second, "")
+	dep("dep-orbit-prod-04", "orbit-notes", hetzer, "", "9d1b55e03c6f", core.DeployLive, 2*day, 55*time.Second, "")
+	dep("dep-pt-staging-01", "pathtracer", staging, "showcase-agy", "c8e2f1a09b34", core.DeployLive, 100*m, 33*time.Second, "")
+	dep("dep-home-prod-01", "homelab-infra", hetzer, "", "b27710ce4f19", core.DeployLive, 30*h, 29*time.Second, "")
 	// dep-orbit-staging-12 (live, a few minutes ago) comes from the showcase.
 
 	// One deployment is on its way. With simulation it advances from here
 	// and a new one follows later; with -quiet it stays as it is.
-	t := s.targets["tgt-prod"]
-	cur := &core.Deployment{ID: "dep-orbit-prod-05", ProjectID: "orbit-notes", TargetID: t.ID, Commit: "a41c9e7d02b6", FlakeAttr: "prod",
-		State: core.DeployPending, System: storePath("prod-26.11.a41c9e7"), PreviousSystem: prev["orbit-notes|tgt-prod"], StartedAt: now}
+	cur := &core.Deployment{ID: "dep-orbit-prod-05", ProjectID: "orbit-notes", ClusterID: hetzer, Commit: "a41c9e7d02b6",
+		State: core.DeployPending, StartedAt: now}
 	s.deployments[cur.ID] = cur
 	s.logs["dep:"+cur.ID] = &logBuf{}
+	steps := deploySteps(cur, s.clusters[hetzer], true)
 	if s.opt.quiet {
 		cur.State, cur.StartedAt = core.DeployBuilding, ago(14*time.Second)
-		for _, st := range deploySteps(cur, t, true)[:5] {
+		for _, st := range steps[:5] {
 			s.logAppend("dep:"+cur.ID, st.log)
 		}
 	} else {
-		s.advance(cur.ID, deploySteps(cur, t, true))
+		s.advance(cur.ID, steps)
 	}
 
 	// ----------------------------------------------------------- backups
-	snaps := func(project, target string, lastErr string, commits ...string) {
-		b := &backupSet{status: core.BackupStatus{ProjectID: project, TargetID: target, Configured: true, LastError: lastErr}}
+	snaps := func(project, cluster string, lastErr string, commits ...string) {
+		b := &backupSet{status: core.BackupStatus{ProjectID: project, ClusterID: cluster, Configured: true, LastError: lastErr}}
 		for i, c := range commits {
 			at := ago(time.Duration(i)*day + 3*h + time.Duration(i*7)*m)
 			if lastErr != "" {
@@ -463,55 +441,52 @@ func (s *server) seedDeploy(now time.Time) {
 			b.snapshots = append(b.snapshots, core.BackupSnapshot{ID: fmt.Sprintf("%08x", 0x5b2e9d41+uint32(i)*0x1f3a77c1+uint32(len(project))*0x9e3779b1),
 				Time: at, SizeBytes: 2_480_000_000 - uint64(i)*37_500_000, Commit: c})
 		}
-		b.status.LastSuccess, b.status.Snapshots = b.snapshots[0].Time, len(b.snapshots)
-		s.backups[project+"|"+target] = b
+		b.status.LastSuccess = b.snapshots[0].Time
+		s.backups[project+"|"+cluster] = b
 		for i, sn := range b.snapshots {
 			session := ""
 			if i == 2 {
 				session = "showcase-claude"
 			}
 			if i < 4 {
-				s.addAudit(target, project, session, "backup", "snapshot "+sn.ID, "ok", sn.Time)
+				s.addAudit(cluster, project, session, "backup", "snapshot "+sn.ID, "ok", sn.Time)
 			}
 		}
 	}
-	snaps("orbit-notes", "tgt-prod", "", "9d1b55e03c6f", "9d1b55e03c6f", "77d0b3a4c1e2", "77d0b3a4c1e2", "77d0b3a4c1e2", "77d0b3a4c1e2")
-	snaps("orbit-notes", "tgt-staging", "", "a41c9e7d02b6", "77d0b3a4c1e2", "77d0b3a4c1e2", "77d0b3a4c1e2", "5c0e91ab7730", "5c0e91ab7730")
-	snaps("galactus", "tgt-prod", "restic: unable to create lock in backend: repository is already locked by PID 4411 on prod by root (UID 0, GID 0)",
+	snaps("orbit-notes", hetzer, "", "9d1b55e03c6f", "9d1b55e03c6f", "77d0b3a4c1e2", "77d0b3a4c1e2", "77d0b3a4c1e2", "77d0b3a4c1e2")
+	snaps("orbit-notes", staging, "", "a41c9e7d02b6", "77d0b3a4c1e2", "77d0b3a4c1e2", "77d0b3a4c1e2", "5c0e91ab7730", "5c0e91ab7730")
+	snaps("galactus", hetzer, "restic: unable to create lock in backend: repository is already locked by PID 4411 on node-2 by root (UID 0, GID 0)",
 		"3f9a2c1b88d0", "3f9a2c1b88d0", "3f9a2c1b88d0", "1c77e0a92b5d", "1c77e0a92b5d", "1c77e0a92b5d")
 
 	// ------------------------------------------------------------- audit
-	// Deployments and backups are in already; these are the commands.
+	// Deployments and backups are in already.
 	for _, a := range []struct {
-		target, project, session, action, detail, result string
-		age                                              time.Duration
+		cluster, project, action, detail, result string
+		age                                      time.Duration
 	}{
-		{"tgt-staging", "orbit-notes", "showcase-claude", "exec", "journalctl -u orbit-notes -n 50 --no-pager", "exit 0", 26*h - 1*m},
-		{"tgt-staging", "orbit-notes", "showcase-claude", "exec", "sqlite3 /var/lib/orbit-notes/notes.db 'PRAGMA table_info(notes)'", "exit 0", 26*h - 2*m},
-		{"tgt-staging", "orbit-notes", "showcase-claude", "exec", "systemctl status orbit-notes --no-pager", "exit 3", 26*h - 150*time.Second},
-		{"tgt-staging", "homelab-infra", "failed", "exec", "nixos-version", "exit 0", 3*h + 6*m},
-		{"tgt-staging", "orbit-notes", "", "exec", "df -h /var/lib", "exit 0", 5 * day},
-		{"tgt-staging", "pathtracer", "showcase-agy", "exec", "nvidia-smi --query-gpu=name --format=csv", "exit 127", 99 * m},
-		{"tgt-prod", "orbit-notes", "waiting", "exec", "journalctl -u orbit-notes --since -1h", "refused: prod does not allow commands from sessions", 40 * m},
-		{"tgt-prod", "orbit-notes", "", "exec", "systemctl is-active orbit-notes nginx", "exit 0", 2*day - 4*m},
-		{"tgt-prod", "orbit-notes", "", "restore", "snapshot 5b2e9d41 from " + ago(8*day).Format("2006-01-02 15:04"), "ok", 7 * day},
-		{"tgt-prod", "galactus", "", "exec", "restic -r /srv/backup unlock", "exit 0", 30 * h},
+		{hetzer, "", "create cluster", "hetzer", "created", 20 * day},
+		{hetzer, "", "join", "node-1 (198.51.100.11)", "joined", 20 * day},
+		{hetzer, "", "join", "node-2 (198.51.100.12)", "joined", 20 * day},
+		{hetzer, "", "join", "node-3 (198.51.100.13)", "joined", 20 * day},
+		{hetzer, "orbit-notes", "restore", "sync, snapshot 5b2e9d41 from " + ago(8*day).Format("2006-01-02 15:04"), "ok", 7 * day},
+		{hetzer, "orbit-notes", "move", "sync from node-1 to node-3", "ok", 3 * day},
+		{hetzer, "galactus", "move", "docs from node-3 to node-1", "failed: node-1 has 64 MB left, docs reserves 128 MB", 30 * h},
+		{staging, "", "create cluster", "staging", "created", 10 * day},
+		{staging, "", "join", "stage-1 (198.51.100.40)", "joined", 10 * day},
 	} {
-		s.addAudit(a.target, a.project, a.session, a.action, a.detail, a.result, ago(a.age))
+		s.addAudit(a.cluster, a.project, "", a.action, a.detail, a.result, ago(a.age))
 	}
 }
 
 // seedDeployLog is the stored output of a deployment that ended.
-func seedDeployLog(commit, target, project, errText string) string {
-	out := fmt.Sprintf("galactus: deploying %s to %s, flake attribute %s\ngalactus: connecting, host key matches the pinned key\ngalactus: building .#nixosConfigurations.%s.config.system.build.toplevel\nevaluating derivation 'git+file:///var/lib/galactus/deploy/%s#nixosConfigurations.%s.config.system.build.toplevel'...\n",
-		commit, target, target, target, project, target)
-	if errText != "" && len(errText) > 5 && errText[:5] == "build" {
-		return out + "error:\n       … while calling the 'head' builtin\n         at /nix/store/…-source/lib/attrsets.nix:1534:13\n\n       … while evaluating the module argument `config'\n\n       " + errText + "\ngalactus: failed\n"
+func seedDeployLog(commit, cluster, project, errText string) string {
+	out := fmt.Sprintf("galactus: deploying %s to %s\ngalactus: building .#web\nevaluating derivation 'git+file:///var/lib/galactus/deploy/%s#web'...\n", commit, cluster, project)
+	if strings.HasPrefix(errText, "build") {
+		return out + "error:\n       … while calling the 'head' builtin\n         at /nix/store/…-source/lib/attrsets.nix:1534:13\n\n       " + errText + "\ngalactus: failed\n"
 	}
-	out += fmt.Sprintf("these 4 derivations will be built:\n  /nix/store/4h2m9s7d0v6c1x3z8b5n2k7q0w4r6y1f-%s-0.9.2.drv\n  /nix/store/7c5v1b9n3m6x2z8l4k0j7h5g3f1d9s6a-unit-%s.service.drv\n  /nix/store/9z3x7c1v5b8n2m6l0k4j8h2g6f0d4s8a-system-units.drv\n  /nix/store/d0s6a2p8o4i0u6y2t8r4e0w6q2l8k4j0-nixos-system-%s-26.11.drv\nbuilding '/nix/store/4h2m9s7d0v6c1x3z8b5n2k7q0w4r6y1f-%s-0.9.2.drv'...\nbuilding '/nix/store/d0s6a2p8o4i0u6y2t8r4e0w6q2l8k4j0-nixos-system-%s-26.11.drv'...\ngalactus: activating\nstopping the following units: %s.service\nactivating the configuration...\nsetting up /etc...\nstarting the following units: %s.service\n",
-		project, project, target, project, target, project, project)
+	out += fmt.Sprintf("this derivation will be built:\n  /nix/store/4h2m9s7d0v6c1x3z8b5n2k7q0w4r6y1f-%s-web-0.9.2.drv\nbuilding '/nix/store/4h2m9s7d0v6c1x3z8b5n2k7q0w4r6y1f-%s-web-0.9.2.drv'...\ngalactus: copying the services\ngalactus: starting web on port 20000\n", project, project)
 	if errText != "" {
-		return out + fmt.Sprintf("warning: the following units failed: %s.service\n\n\x1b[1;31m×\x1b[0m %s.service - %s\n     Active: \x1b[1;31mfailed\x1b[0m (Result: exit-code)\n    Process: ExecStart=/nix/store/…/bin/notesd (code=exited, status=1/FAILURE)\n\ngalactus: %s\ngalactus: failed\n", project, project, project, errText)
+		return out + fmt.Sprintf("\x1b[1;31m×\x1b[0m %s-web.service\n     Active: \x1b[1;31mfailed\x1b[0m (Result: exit-code)\n    Process: ExecStart=/nix/store/…/bin/web (code=exited, status=1/FAILURE)\n\ngalactus: %s\ngalactus: the version from before keeps running\ngalactus: failed\n", project, errText)
 	}
-	return out + "galactus: health check http://127.0.0.1:8080/healthz: 200 OK after 1.1s\ngalactus: live\n"
+	return out + "web: GET /healthz: 200 OK after 1.1s\ngalactus: live\n"
 }

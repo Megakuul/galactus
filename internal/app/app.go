@@ -350,7 +350,7 @@ func (a *App) build() error {
 		Access:      a.Access,
 		Deployments: a.Deployments,
 		Machines:    a.Deployments,
-		Cluster:     a.Deployments,
+		Clusters:    a.Deployments,
 		Server:      a.Host,
 		// The *preview.Service itself: api asserts OpenURL, RevokeLogin and
 		// HostAllowed on it, which a wrapper would hide.
@@ -474,14 +474,14 @@ func (a *App) deploymentsFor(ctx context.Context, userID, projectID string) ([]c
 	if err != nil || len(ds) == 0 {
 		return nil, err
 	}
-	targets, err := a.Deployments.ListTargets(ctx)
+	clusters, err := a.Deployments.Clusters(ctx)
 	if err != nil {
 		return nil, err
 	}
 	for i := range ds {
-		for _, t := range targets {
-			if t.ID == ds[i].TargetID {
-				ds[i].TargetID = t.Name
+		for _, c := range clusters {
+			if c.ID == ds[i].ClusterID {
+				ds[i].ClusterID = c.Name
 			}
 		}
 	}

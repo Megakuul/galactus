@@ -21,7 +21,7 @@ shortens the way to something the user can try.
   what was skipped and what it would take to do properly, in the same
   commit.
 - **Never shortcut these:** secrets stay out of the repository, nothing
-  destructive runs against real data or production targets, and paid or
+  destructive runs against real data or a cluster, and paid or
   external services are not signed up for without asking.
 - **Comments only as markers.** `// SHORTCUT: no auth, see STATUS debt` at
   each shortcut so a search finds them. No other commentary is expected.

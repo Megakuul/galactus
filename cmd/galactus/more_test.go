@@ -74,7 +74,7 @@ func TestDeployExitCodesFromOutcome(t *testing.T) {
 		msg     string
 		code    int
 	}{
-		{"unchanged", "the health check failed; the target runs the previous system", wire.ExitDeployFailed},
+		{"unchanged", "the health check failed", wire.ExitDeployFailed},
 		{"reverted", "build failed", wire.ExitDeployReverted},
 		{"unknown", "build failed", wire.ExitDeployAttention},
 	} {
@@ -93,7 +93,7 @@ func TestDeployExitCodesFromOutcome(t *testing.T) {
 	if code, _, errOut := h.run(t, "deploy", "staging"); code != wire.ExitDeployFailed || !strings.Contains(errOut, "CANCELED by the user") || strings.Contains(errOut, "deploy again.") {
 		t.Errorf("canceled: exit %d\n%s", code, errOut)
 	}
-	h.deploys.DeployErr = fmt.Errorf("target staging: %w", core.ErrHostKeyChanged)
+	h.deploys.DeployErr = fmt.Errorf("machine staging-1: %w", core.ErrHostKeyChanged)
 	code, _, errOut := h.run(t, "deploy", "staging")
 	if code != wire.ExitHostKeyChanged || !strings.Contains(errOut, "Only the user can") || !strings.Contains(errOut, "do not retry") {
 		t.Fatalf("host key changed: %d %s", code, errOut)

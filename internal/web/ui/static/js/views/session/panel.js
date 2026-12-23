@@ -276,7 +276,7 @@ export function createPanel(model, ctx, { onShowPlan, onShip, onHandoff, onSync,
     deploysB.setCount(list.length);
     if (deploysB.hidden) return;
     mount(deploysB.body, list.slice(0, 10).map((d) => h('a', { class: 'panel-link', href: `/deploy/deployments/${d.id}` }, icon('rocket'),
-      h('span', { class: 'grow truncate' }, data.targetName(d.target_id), d.commit ? h('span', { class: 'mono faint xs' }, ' ' + shortCommit(d.commit)) : null), statePill(d.state))));
+      h('span', { class: 'grow truncate' }, data.clusterName(d.cluster_id), d.commit ? h('span', { class: 'mono faint xs' }, ' ' + shortCommit(d.commit)) : null), statePill(d.state))));
   };
 
   const el = h('div', { class: 'panel' }, statusB, questionsB, planB, branchB, filesB, agentsB, jobsB, previewsB, artifactsB, deploysB);
@@ -316,7 +316,7 @@ export function createPanel(model, ctx, { onShowPlan, onShip, onHandoff, onSync,
   s.on(model.previews, paintPreviews);
   s.on(model.artifacts, paintArtifacts);
   s.on(model.deployments, paintDeploys);
-  s.on(data.targets, paintDeploys);
+  s.on(data.clusters, paintDeploys);
   for (const fn of [paintStatus, paintPlan, paintBranch, paintFiles, paintQuestions, paintAgents, paintJobs, paintPreviews, paintArtifacts, paintDeploys]) fn();
 
   return { el, dispose: () => s.dispose() };

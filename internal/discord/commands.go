@@ -78,16 +78,16 @@ func (b *Bot) commandDefs() []*dg.ApplicationCommand {
 	}
 	if b.deps.Deployments != nil {
 		cmds = append(cmds,
-			cmd("deploy", "Deploy the default branch tip to a target",
-				str("target", "Target", true, true),
+			cmd("deploy", "Deploy the default branch tip to a cluster",
+				str("cluster", "Cluster", true, true),
 				str("project", "Project (default: this channel's)", false, true)),
-			cmd("rollback", "Return a target to the system before the project's live deployment",
-				str("target", "Target", true, true),
+			cmd("rollback", "Return a project's services in a cluster to the version before the live one",
+				str("cluster", "Cluster", true, true),
 				str("project", "Project", true, true)),
-			cmd("targets", "List deployment targets"),
+			cmd("clusters", "List the clusters"),
 			cmd("deployments", "Recent deployments",
 				str("project", "Only this project", false, true),
-				str("target", "Only this target", false, true)))
+				str("cluster", "Only this cluster", false, true)))
 	}
 	return cmds
 }
@@ -170,8 +170,8 @@ func (b *Bot) handleCommand(i *dg.Interaction) {
 		b.cmdDeploy(i, o)
 	case "rollback":
 		b.cmdRollback(i, o)
-	case "targets":
-		b.cmdTargets(i)
+	case "clusters":
+		b.cmdClusters(i)
 	case "deployments":
 		b.cmdDeployments(i, o)
 	default:
@@ -780,11 +780,11 @@ func (b *Bot) handleAutocomplete(i *dg.Interaction) {
 				}
 			}
 		}
-	case "target":
+	case "cluster":
 		if b.deps.Deployments != nil {
-			if ts, err := b.deps.Deployments.ListTargets(ctx); err == nil {
-				for _, t := range ts {
-					add(t.Name+" ("+string(t.Kind)+")", t.Name)
+			if cs, err := b.deps.Deployments.Clusters(ctx); err == nil {
+				for _, c := range cs {
+					add(c.Name, c.Name)
 				}
 			}
 		}

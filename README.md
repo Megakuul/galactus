@@ -21,9 +21,9 @@ backups.
  +------^---------------------------------------------|-------+
         | outbound WebSocket, mutual TLS              | SSH
  +------+--------+---------------+--------------+     v
- | galactus-node | galactus-node | galactus-node |  NixOS deployment
- | Linux         | macOS         | Windows       |  targets (test /
- | rootless      | native        | native        |  production),
+ | galactus-node | galactus-node | galactus-node |  your clusters:
+ | Linux         | macOS         | Windows       |  NixOS servers
+ | rootless      | native        | native        |  with services,
  | containers    |               |               |  restic backups
  +---------------+---------------+---------------+
 ```
@@ -54,11 +54,11 @@ Implemented and tested:
   Nix devShells, detached jobs, previews, screenshots.
 - Previews on their own subdomains behind your login; artifacts for
   download.
-- Deployments to NixOS targets: SSH keys held by the control plane, pinned
-  host keys, build on the target, guarded activation with automatic revert,
-  rollback, brokered commands, restic backups and restore, audit log.
-  Tested with the real ssh client and restic; a two-machine NixOS VM test
-  exists.
+- Deployments to clusters of NixOS servers: SSH keys held by the control
+  plane, pinned host keys, placement by memory, builds on the servers, health
+  checks with return to the version before, moving services off a dead server,
+  rollback, restic backups and restore, audit log. Tested with the real ssh
+  client and restic, and on virtual machines.
 - Web UI (PWA, push notifications) and the NixOS modules for the server and
   for Linux nodes.
 
@@ -142,7 +142,7 @@ missing or risky in a configuration without starting anything. If
 `docs/STATUS.md`.
 
 **A real installation** on a VPS, with Caddy, ACME, secrets, nodes on every
-OS, deployment targets and backups: [docs/deploy.md](docs/deploy.md).
+OS, clusters and backups: [docs/deploy.md](docs/deploy.md).
 **Day-to-day use:** [docs/USER-GUIDE.md](docs/USER-GUIDE.md).
 
 ## Documentation
@@ -151,8 +151,7 @@ OS, deployment targets and backups: [docs/deploy.md](docs/deploy.md).
 |---|---|
 | [docs/USER-GUIDE.md](docs/USER-GUIDE.md) | how to use Galactus, task by task |
 | [docs/deploy.md](docs/deploy.md) | installing and operating the server and nodes |
-| [docs/cluster.md](docs/cluster.md) | the production cluster: a few servers that share the services of all projects |
-| [docs/deployments.md](docs/deployments.md) | deployment targets, `galactus.json`, revert, backups |
+| [docs/cluster.md](docs/cluster.md) | clusters: servers that share the services of all projects; `galactus.json`, deploying, backups |
 | [docs/discord-setup.md](docs/discord-setup.md) | the Discord bot |
 | [docs/API.md](docs/API.md) | HTTP API between server and web UI |
 | [docs/IDEA.md](docs/IDEA.md), [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md), [docs/DECISIONS.md](docs/DECISIONS.md) | why and what |
@@ -174,7 +173,7 @@ OS, deployment targets and backups: [docs/deploy.md](docs/deploy.md).
 | `internal/*` | one package per component, see `docs/ARCHITECTURE.md` |
 | `internal/web/ui` | the web UI (plain JavaScript modules, no build step); `internal/web/devserver` its demo server |
 | `internal/e2e` | end-to-end tests |
-| `nix/` | packages, NixOS modules (`module.nix`, `node-module.nix`, `deploy-target.nix`), VM tests |
+| `nix/` | packages, NixOS modules (`module.nix`, `node-module.nix`, `cluster-machine.nix`), VM tests |
 | `deploy/` | example server configuration (its own flake) |
 | `docs/` | documentation |
 

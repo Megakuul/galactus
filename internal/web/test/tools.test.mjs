@@ -32,7 +32,7 @@ test('galactus commands are recognised', () => {
   assert.equal(ask.question, 'Which database?');
   assert.deepEqual(ask.options, ['Postgres', 'SQLite']);
   assert.equal(describe('command_execution', { command: "bash -lc 'galactus preview --port 5173 --job j1'" }).port, 5173);
-  assert.equal(describe('Bash', { command: 'galactus deploy staging' }).target, 'staging');
+  assert.equal(describe('Bash', { command: 'galactus deploy staging' }).cluster, 'staging');
   assert.equal(describe('Bash', { command: 'galactus pr --title "Add x" --body "y"' }).prTitle, 'Add x');
   // ship is the same card as its older name pr.
   const ship = describe('Bash', { command: 'galactus ship --title "Add y"' });

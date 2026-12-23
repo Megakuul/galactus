@@ -8,9 +8,11 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 )
@@ -19,8 +21,10 @@ import (
 var version = "dev"
 
 func main() {
-	addr := flag.String("addr", envOr("GO_SERVICE_ADDR", "127.0.0.1:8080"), "listen address")
-	db := flag.String("db", envOr("GO_SERVICE_DB", "notes.sqlite"), "SQLite database file")
+	// A Galactus cluster sets HOST, PORT and STATE_DIRECTORY. The defaults
+	// are for running it by hand.
+	addr := flag.String("addr", net.JoinHostPort(envOr("HOST", "127.0.0.1"), envOr("PORT", "8080")), "listen address")
+	db := flag.String("db", filepath.Join(os.Getenv("STATE_DIRECTORY"), "notes.sqlite"), "SQLite database file")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
 	if *showVersion {

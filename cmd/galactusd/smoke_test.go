@@ -225,7 +225,7 @@ func TestSmoke(t *testing.T) {
 		t.Errorf("no usable setup token in the log")
 	}
 
-	for _, path := range []string{"/api/v1/projects", "/api/v1/sessions", "/api/v1/nodes", "/api/v1/deploy/targets", "/api/v1/previews", "/api/v1/events"} {
+	for _, path := range []string{"/api/v1/projects", "/api/v1/sessions", "/api/v1/nodes", "/api/v1/clusters", "/api/v1/previews", "/api/v1/events"} {
 		if code, _ := get(t, http.DefaultClient, base+path); code != http.StatusUnauthorized {
 			t.Errorf("GET %s without login = %d, want 401", path, code)
 		}
@@ -391,7 +391,6 @@ func TestCheckConfigFlag(t *testing.T) {
 		"preview_domain":    "preview.galactus.example.org",
 		"node_url":          "https://",
 		"github_token_file": "/nonexistent/token",
-		"backup":            map[string]any{"repository": "s3:https://h/b", "password_file": "/nonexistent/pw"},
 		"backup_production": map[string]any{"repository": "s3:https://h/b", "password_file": "/nonexistent/pw"},
 		"agents":            map[string]string{"claude": "galactus-test-no-such-binary"},
 	})
@@ -403,7 +402,7 @@ func TestCheckConfigFlag(t *testing.T) {
 	}
 	for _, want := range []string{
 		"error: public_url", "error: preview_domain", "error: node_url", "error: github_token_file",
-		"error: backup.repository and backup_production.repository are the same",
+		"error: backup_production.password_file",
 		"warning: agents.claude", "\ninvalid: ",
 	} {
 		if !strings.Contains(string(out), want) {

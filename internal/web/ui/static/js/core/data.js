@@ -15,8 +15,6 @@ import { can, mayUse, shares, isAdmin, forget } from './me.js';
 const byName = (a, b) => String(a.name || '').localeCompare(String(b.name || ''));
 const newest = (field) => (a, b) => String(b[field] || '').localeCompare(String(a[field] || ''));
 
-const noCluster = () => ({ machines: [], services: [] });
-
 export const meta = signal(null);
 export const projects = collection((p) => p.id, byName);
 export const sessions = collection((s) => s.id, newest('updated_at'));
@@ -34,10 +32,9 @@ export const nodes = collection((n) => n.id, (a, b) => Number(b.online) - Number
 export const server = signal(null);
 export const jobs = collection((j) => j.id, newest('created_at'));
 export const pullRequests = collection((p) => p.pr.url, newest('opened_at'));
-export const targets = collection((t) => t.id, byName);
 export const deployments = collection((d) => d.id, newest('started_at'));
-/** The production cluster: {machines, services}. */
-export const cluster = signal(noCluster());
+/** The clusters projects run in, each with its machines and services. */
+export const clusters = collection((c) => c.id, byName);
 /** Machines being installed, waiting for it, or done with it. */
 export const installs = collection((m) => m.id, newest('started_at'));
 export const keys = collection((k) => k.id, byName);
@@ -83,9 +80,8 @@ resource('server', () => (can('instance.manage') ? api.server() : Promise.resolv
 resource('pullRequests', () => api.pullRequests('', 100), (v) => pullRequests.replace(v.filter((p) => p && p.pr && p.pr.url)));
 // Deployments belong to the administrators; for everybody else there are none.
 const deploys = (fetch) => () => (can('instance.manage') ? fetch() : Promise.resolve([]));
-resource('targets', deploys(api.deploy.targets), (v) => targets.replace(v));
 resource('deployments', deploys(() => api.deploy.list({ limit: 100 })), (v) => deployments.replace(v));
-resource('cluster', () => (can('instance.manage') ? api.cluster.state() : Promise.resolve(null)), (v) => cluster.set(v || noCluster()));
+resource('clusters', deploys(api.clusters.list), (v) => clusters.replace(v));
 resource('installs', deploys(() => api.machines.list().then((v) => v.installs || [])), (v) => installs.replace(v));
 resource('keys', deploys(api.deploy.keys), (v) => keys.replace(v));
 resource('previews', () => api.previews.list(), (v) => previews.replace(v));
@@ -129,8 +125,7 @@ export async function loadOverview() {
 /** Forgets everything (logout). */
 export function clear() {
   answers.clear();
-  for (const c of [projects, sessions, questions, ideas, accounts, nodes, jobs, pullRequests, targets, deployments, installs, keys, previews, users]) c.replace([]);
-  cluster.set(noCluster());
+  for (const c of [projects, sessions, questions, ideas, accounts, nodes, jobs, pullRequests, clusters, deployments, installs, keys, previews, users]) c.replace([]);
   forget();
   overviewLoaded.set(false);
   for (const r of Object.values(resources)) r.state.set({ status: 'idle', error: null });
@@ -206,7 +201,7 @@ export const mayStart = () => can('projects.create') || workable().length > 0;
 
 export const projectName = (id) => (id ? projects.get(id)?.name || 'Unknown project' : 'No project');
 export const nodeName = (id) => nodes.get(id)?.name || (id ? String(id).slice(-6) : '');
-export const targetName = (id) => targets.get(id)?.name || (id ? String(id).slice(-6) : '');
+export const clusterName = (id) => clusters.get(id)?.name || (id ? String(id).slice(-6) : '');
 export const accountLabel = (id) => accounts.get(id)?.label || '';
 export const sessionTitle = (s) => (s && (s.title || `Session ${String(s.id).slice(-6)}`)) || 'Session';
 
@@ -376,18 +371,17 @@ sse.on('deployment', (d) => {
   if (prev && prev.state === d.state) return;
   if (d.state === 'live' || d.state === 'failed' || d.state === 'rolled_back') {
     const what = d.state === 'live' ? 'Deployment is live' : d.state === 'failed' ? 'Deployment failed' : 'Deployment rolled back';
-    notify({ id: `dep:${d.id}:${d.state}`, kind: 'deployment', title: what, body: `${projectName(d.project_id)} → ${targetName(d.target_id)}`, url: `/deployments/${d.id}`, tone: d.state === 'live' ? 'ok' : d.state === 'failed' ? 'danger' : 'warning' });
+    notify({ id: `dep:${d.id}:${d.state}`, kind: 'deployment', title: what, body: `${projectName(d.project_id)} → ${clusterName(d.cluster_id)}`, url: `/deployments/${d.id}`, tone: d.state === 'live' ? 'ok' : d.state === 'failed' ? 'danger' : 'warning' });
   }
 });
-sse.on('target', (t) => targets.upsert(t));
 sse.on('disk', (v) => disk.set(v));
-sse.on('cluster', (v) => cluster.set(v));
+sse.on('clusters', (v) => clusters.replace(v));
 sse.on('machines', (list) => {
   for (const m of list) {
     const prev = installs.get(m.id);
     if (!prev || prev.state === m.state || (m.state !== 'installed' && !notInstalled(m))) continue;
     const failed = notInstalled(m);
-    notify({ id: `machine:${m.id}`, kind: 'deployment', title: m.state === 'interrupted' ? `The installation of ${m.name} was interrupted` : failed ? `${m.name} was not installed` : `${m.name} is installed`, body: failed ? m.error : m.host, url: m.role === 'cluster' ? '/deploy?tab=cluster' : '/nodes', tone: failed ? 'danger' : 'ok' });
+    notify({ id: `machine:${m.id}`, kind: 'deployment', title: m.state === 'interrupted' ? `The installation of ${m.name} was interrupted` : failed ? `${m.name} was not installed` : `${m.name} is installed`, body: failed ? m.error : m.host, url: m.role === 'cluster' ? '/deploy' : '/nodes', tone: failed ? 'danger' : 'ok' });
   }
   installs.replace(list);
 });

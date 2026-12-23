@@ -160,46 +160,45 @@ let
     text = builtins.readFile ./disks.sh;
   };
 
-  # Options of one project backup repository (config.Backup).
-  backupOptions = kind: {
+  # The repository for the backups of services in clusters (config.Backup).
+  backupOptions = {
     repository = mkOption {
       type = types.nullOr types.str;
       default = null;
-      example = "s3:https://s3.example.org/galactus-${kind}";
+      example = "s3:https://s3.example.org/galactus-production";
       description = ''
-        restic repository for the backups of projects on ${kind}
-        deployment targets (R10.6). restic runs on the targets and writes
-        there directly, so they must reach it. null: no backups on ${kind}
-        targets (there is no fallback to the other kind's repository).
+        restic repository for the backups of persistent services in all
+        clusters (R10.6). restic runs on the servers and writes there
+        directly, so they must reach it. null: no backups.
 
-        Root on every ${kind} target with scheduled backups can read this
-        repository's password and credentials (docs/deployments.md). Use
+        Root on every server that runs a persistent service can read this
+        repository's password and credentials (docs/cluster.md). Use
         append-only credentials where the storage offers them, and never
-        share a repository between test, production and
+        share the repository with
         {option}`services.galactus.stateBackup`.
       '';
     };
     passwordFile = mkOption {
       type = secretPath;
       default = null;
-      example = "/var/lib/secrets/galactus/backup-${kind}-password";
-      description = "File with the ${kind} repository's encryption password, readable by the galactus user.";
+      example = "/var/lib/secrets/galactus/backup-production-password";
+      description = "File with the repository's encryption password, readable by the galactus user.";
     };
     envFile = mkOption {
       type = secretPath;
       default = null;
-      example = "/var/lib/secrets/galactus/backup-${kind}-env";
+      example = "/var/lib/secrets/galactus/backup-production-env";
       description = ''
         File with `KEY=VALUE` lines of storage credentials for restic
         (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, ...), readable by the
-        galactus user. galactusd hands them to the ${kind} targets.
+        galactus user. galactusd hands them to the servers of the clusters.
       '';
     };
     schedule = mkOption {
       type = types.str;
       default = "daily";
       example = "*-*-* 03:00:00";
-      description = "systemd OnCalendar expression of the scheduled backups on ${kind} targets.";
+      description = "systemd OnCalendar expression of the scheduled backups.";
     };
   };
 
@@ -209,11 +208,6 @@ let
     env_file = nullStr b.envFile;
     inherit (b) schedule;
   };
-
-  backupRepos = lib.filter (r: r != null) [
-    cfg.backup.test.repository
-    cfg.backup.production.repository
-  ];
 
   # Mirrors internal/config/config.go (Config). Keep field names in sync.
   generated = {
@@ -246,7 +240,6 @@ let
       memory_max = if cfg.sandbox.memoryMax == null then 0 else toBytes cfg.sandbox.memoryMax;
       extra_ro_paths = cfg.sandbox.extraReadOnlyPaths;
     };
-    backup = backupJSON cfg.backup.test;
     backup_production = backupJSON cfg.backup.production;
   };
 
@@ -299,7 +292,7 @@ in
       type = types.nullOr types.package;
       default = null;
       description = ''
-        The program with which the console installs machines of the production
+        The program with which the console installs machines of a
         cluster (`install-cluster-machine` of this flake). null: they can only
         be joined once they are installed. Sessions never get it.
       '';
@@ -504,11 +497,16 @@ in
       '';
     };
 
-    # One repository per target kind (internal/config: backup for test
-    # targets, backup_production for production targets), no fallback.
     backup = {
-      test = backupOptions "test";
-      production = backupOptions "production";
+      production = backupOptions;
+      # Test targets are gone. Kept so that configurations from before still
+      # evaluate; setting it only warns.
+      test = mkOption {
+        type = types.attrsOf types.anything;
+        default = { };
+        visible = false;
+        description = "Has no effect any more.";
+      };
     };
 
     stateBackup = {
@@ -516,17 +514,16 @@ in
         a scheduled restic backup of the control plane's own state directory
         (database, node CA, passkeys, deploy keys, agent logins, project
         repositories). Losing it means re-enrolling every node, registering
-        new passkeys and new deploy keys on every target'';
+        new passkeys and new deploy keys on every server of the clusters'';
       repository = mkOption {
         type = types.nullOr types.str;
         default = null;
         example = "sftp:u123456@u123456.your-storagebox.de:/galactus-state";
         description = ''
-          restic repository for the state backup, a third one besides
-          {option}`services.galactus.backup.test.repository` and
-          `backup.production.repository`: deployment targets can read those
-          repositories' credentials, and this backup contains the SSH keys of
-          every target.
+          restic repository for the state backup, another one than
+          {option}`services.galactus.backup.production.repository`: the
+          servers of the clusters can read that one's credentials, and this
+          backup contains the SSH keys of all of them.
         '';
       };
       passwordFile = mkOption {
@@ -852,6 +849,10 @@ in
 
   config = mkIf cfg.enable (mkMerge [
     {
+      warnings =
+        lib.optional (cfg.backup.test != { })
+          "services.galactus.backup.test has no effect any more: single servers as deployment targets are gone, and clusters use services.galactus.backup.production. Remove it.";
+
       assertions = [
         {
           assertion = cfg.listenAddress == "127.0.0.1" || cfg.listenAddress == "::1" || !proxyEnabled;
@@ -876,15 +877,8 @@ in
           message = "services.galactus: previews with nginx need a wildcard certificate (services.galactus.nginx.previewCertificateFile and previewCertificateKeyFile); nginx cannot get certificates on demand. Caddy can.";
         }
         {
-          assertion = lib.all (b: b.repository == null || b.passwordFile != null) [
-            cfg.backup.test
-            cfg.backup.production
-          ];
-          message = "services.galactus.backup.{test,production}.repository needs the passwordFile next to it.";
-        }
-        {
-          assertion = lib.length backupRepos == lib.length (lib.unique backupRepos);
-          message = "services.galactus.backup.test.repository and backup.production.repository must differ: root on a test server can read the test repository's credentials and must not be able to read or delete production backups.";
+          assertion = cfg.backup.production.repository == null || cfg.backup.production.passwordFile != null;
+          message = "services.galactus.backup.production.repository needs the passwordFile next to it.";
         }
         {
           assertion =
@@ -893,8 +887,9 @@ in
           message = "services.galactus.stateBackup needs repository and passwordFile.";
         }
         {
-          assertion = !cfg.stateBackup.enable || !(lib.elem cfg.stateBackup.repository backupRepos);
-          message = "services.galactus.stateBackup.repository must differ from the project backup repositories: deployment targets can read those repositories' credentials, and the state backup holds the SSH keys of every target.";
+          assertion =
+            !cfg.stateBackup.enable || cfg.stateBackup.repository != cfg.backup.production.repository;
+          message = "services.galactus.stateBackup.repository must differ from services.galactus.backup.production.repository: the servers of the clusters can read that one's credentials, and the state backup holds the SSH keys of all of them.";
         }
         {
           # Sandboxes with nixDaemon use the host's Nix through its socket.
@@ -940,8 +935,8 @@ in
         restartTriggers = [ configFile ];
 
         # ssh and nix are also what deployments shell out to
-        # (docs/deployments.md): ssh to the targets with keys from
-        # <dataDir>/deploy/keys; the build runs on the target, so the
+        # (docs/cluster.md): ssh to the servers with keys from
+        # <dataDir>/deploy/keys; the build runs on the server, so the
         # service needs no trusted-users entry on this machine.
         path = servicePackages;
 
@@ -1083,7 +1078,7 @@ in
           PrivateUsers = false;
 
           # Netlink: bwrap brings up loopback in new network namespaces.
-          # INET/INET6 cover outbound SSH to deployment targets; UNIX the nix
+          # INET/INET6 cover outbound SSH to the servers; UNIX the nix
           # daemon socket and ssh's ControlMaster sockets.
           RestrictAddressFamilies = [
             "AF_UNIX"

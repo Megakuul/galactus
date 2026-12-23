@@ -318,7 +318,7 @@ func TestAgentTextNeverPingsProp(t *testing.T) {
 				h.bot.handleBus(ctx, core.Message{Topic: core.TopicPullRequest, Payload: core.PullRequestOpened{
 					ProjectID: "proj1", SessionID: "s1", PR: core.PullRequest{Number: int(next()), URL: "https://github.com/o/r/pull/1 " + agentText(r), Title: agentText(r)}}})
 			case 5:
-				h.bot.handleBus(ctx, depMsg(core.Deployment{ID: fmt.Sprintf("d%d", next()), ProjectID: "proj1", TargetID: "t1", SessionID: "s1",
+				h.bot.handleBus(ctx, depMsg(core.Deployment{ID: fmt.Sprintf("d%d", next()), ProjectID: "proj1", ClusterID: "c1", SessionID: "s1",
 					Commit: agentText(r), State: core.DeployFailed, Error: agentText(r)}))
 			case 6:
 				h.bot.onInteraction(h.command("", "status"))
@@ -374,7 +374,7 @@ func TestConfirmationTokensProp(t *testing.T) {
 		h.sync()
 		ctx := context.Background()
 		token := core.NewID()
-		pc := pendingConfirm{UserID: testUser, ProjectID: "proj1", TargetID: "t1", Action: "deploy", Expires: h.now().Add(time.Minute)}
+		pc := pendingConfirm{UserID: testUser, ProjectID: "proj1", ClusterID: "c1", Action: "deploy", Expires: h.now().Add(time.Minute)}
 		if err := h.bot.kvPutJSON(ctx, nsConfirm, token, pc); err != nil {
 			t.Fatal(err)
 		}

@@ -10,8 +10,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/megakuul/galactus/internal/core"
 )
 
 // What the cluster needs done on a machine. Everything a machine holds is
@@ -20,18 +18,18 @@ import (
 // the next one.
 type clusterRemote interface {
 	// clusterJoin checks that t is a cluster machine and returns what it is.
-	clusterJoin(ctx context.Context, t core.DeployTarget) (joinInfo, error)
+	clusterJoin(ctx context.Context, t clusterMachine) (joinInfo, error)
 	// clusterSync makes the machine run exactly spec and reports on it.
-	clusterSync(ctx context.Context, t core.DeployTarget, spec syncSpec, log io.Writer) (map[string]unitStatus, error)
+	clusterSync(ctx context.Context, t clusterMachine, spec syncSpec, log io.Writer) (map[string]unitStatus, error)
 	// clusterBuild builds a package of the flake in srcDir and keeps it.
-	clusterBuild(ctx context.Context, t core.DeployTarget, serviceID, commit, srcDir, pkg string, log io.Writer) (string, error)
+	clusterBuild(ctx context.Context, t clusterMachine, serviceID, commit, srcDir, pkg string, log io.Writer) (string, error)
 	// clusterTidy drops what clusterBuild kept of other commits.
-	clusterTidy(ctx context.Context, t core.DeployTarget, serviceID, commit string)
-	clusterHealth(ctx context.Context, t core.DeployTarget, c healthProbe, log io.Writer) error
-	clusterStop(ctx context.Context, t core.DeployTarget, serviceID string, log io.Writer) error
+	clusterTidy(ctx context.Context, t clusterMachine, serviceID, commit string)
+	clusterHealth(ctx context.Context, t clusterMachine, c healthProbe, log io.Writer) error
+	clusterStop(ctx context.Context, t clusterMachine, serviceID string, log io.Writer) error
 	// clusterCopyState replaces the data of a service on to with that on from.
-	clusterCopyState(ctx context.Context, from, to core.DeployTarget, serviceID string, log io.Writer) error
-	clusterLogs(ctx context.Context, t core.DeployTarget, serviceID string, lines int, w io.Writer) error
+	clusterCopyState(ctx context.Context, from, to clusterMachine, serviceID string, log io.Writer) error
+	clusterLogs(ctx context.Context, t clusterMachine, serviceID string, lines int, w io.Writer) error
 }
 
 type joinInfo struct {
@@ -80,7 +78,7 @@ var netKeyRE = regexp.MustCompile(`^[A-Za-z0-9+/]{43}=$`)
 func clusterUnit(serviceID string) string     { return clusterPrefix + serviceID + ".service" }
 func clusterStateDir(serviceID string) string { return clusterState + "/" + clusterPrefix + serviceID }
 
-func (r *sshRemote) clusterJoin(ctx context.Context, t core.DeployTarget) (joinInfo, error) {
+func (r *sshRemote) clusterJoin(ctx context.Context, t clusterMachine) (joinInfo, error) {
 	script := `set -eu; umask 077
 if [ ! -e /etc/galactus-cluster-machine ]; then
   echo "this server is not a cluster machine: install it as one, or import Galactus' cluster-machine NixOS module" >&2
@@ -122,7 +120,7 @@ func put(path, content, dirty string) string {
 	return "put " + shellQuote(path) + " " + shellQuote(dirty) + " <<'" + d + "'\n" + content + d + "\n"
 }
 
-func (r *sshRemote) clusterSync(ctx context.Context, t core.DeployTarget, spec syncSpec, log io.Writer) (map[string]unitStatus, error) {
+func (r *sshRemote) clusterSync(ctx context.Context, t clusterMachine, spec syncSpec, log io.Writer) (map[string]unitStatus, error) {
 	ids := sortedKeys(spec.Units)
 	var b strings.Builder
 	b.WriteString(`set -u; umask 022
@@ -200,7 +198,7 @@ exit "$rc"
 	return st, nil
 }
 
-func (r *sshRemote) clusterBuild(ctx context.Context, t core.DeployTarget, serviceID, commit, srcDir, pkg string, log io.Writer) (string, error) {
+func (r *sshRemote) clusterBuild(ctx context.Context, t clusterMachine, serviceID, commit, srcDir, pkg string, log io.Writer) (string, error) {
 	if !idRE.MatchString(serviceID) || !commitRE.MatchString(commit) || !flakeAttrRE.MatchString(pkg) {
 		return "", fmt.Errorf("invalid build of %q", pkg)
 	}
@@ -222,7 +220,7 @@ echo "GALACTUS_PACKAGE=$(readlink -f "$R/"` + shellQuote(commit) + `)"
 	return p, nil
 }
 
-func (r *sshRemote) clusterTidy(ctx context.Context, t core.DeployTarget, serviceID, commit string) {
+func (r *sshRemote) clusterTidy(ctx context.Context, t clusterMachine, serviceID, commit string) {
 	if !idRE.MatchString(serviceID) || !commitRE.MatchString(commit) {
 		return
 	}
@@ -232,7 +230,7 @@ for l in *; do [ "$l" = ` + shellQuote(commit) + ` ] || rm -f -- "$l"; done
 	_ = r.script(ctx, t, "cleanup", script, false, nil, nil, nil)
 }
 
-func (r *sshRemote) clusterHealth(ctx context.Context, t core.DeployTarget, c healthProbe, log io.Writer) error {
+func (r *sshRemote) clusterHealth(ctx context.Context, t clusterMachine, c healthProbe, log io.Writer) error {
 	if !idRE.MatchString(c.ServiceID) {
 		return fmt.Errorf("invalid service id %q", c.ServiceID)
 	}
@@ -269,14 +267,14 @@ exit 1
 	return r.script(cctx, t, "health check", script, false, nil, log, log)
 }
 
-func (r *sshRemote) clusterStop(ctx context.Context, t core.DeployTarget, serviceID string, log io.Writer) error {
+func (r *sshRemote) clusterStop(ctx context.Context, t clusterMachine, serviceID string, log io.Writer) error {
 	if !idRE.MatchString(serviceID) {
 		return fmt.Errorf("invalid service id %q", serviceID)
 	}
 	return r.script(ctx, t, "stopping the service", "systemctl stop "+clusterUnit(serviceID)+"\n", false, nil, log, log)
 }
 
-func (r *sshRemote) clusterCopyState(ctx context.Context, from, to core.DeployTarget, serviceID string, log io.Writer) error {
+func (r *sshRemote) clusterCopyState(ctx context.Context, from, to clusterMachine, serviceID string, log io.Writer) error {
 	if !idRE.MatchString(serviceID) {
 		return fmt.Errorf("invalid service id %q", serviceID)
 	}
@@ -324,7 +322,7 @@ sync -f "$D"
 `, false, nil, log, log)
 }
 
-func (r *sshRemote) clusterLogs(ctx context.Context, t core.DeployTarget, serviceID string, lines int, w io.Writer) error {
+func (r *sshRemote) clusterLogs(ctx context.Context, t clusterMachine, serviceID string, lines int, w io.Writer) error {
 	if !idRE.MatchString(serviceID) {
 		return fmt.Errorf("invalid service id %q", serviceID)
 	}

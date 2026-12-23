@@ -5,7 +5,7 @@ import { h, icon, mount, reconcile, uid } from '../../core/dom.js';
 import * as api from '../../core/api.js';
 import * as data from '../../core/data.js';
 import { sheet, confirm, busy, button, iconButton, note, tag, toast, toastError, timeEl, copyField, gate, skeleton, empty, label } from '../../ui/kit.js';
-import { NAME_RE, NAME_HINT, targetPath, textInput, checkedField, fingerprintEl, kindBadge, passkeyHint } from './shared.js';
+import { NAME_RE, NAME_HINT, clusterPath, textInput, checkedField, fingerprintEl, passkeyHint } from './shared.js';
 
 const MAX_KEY_FILE = 64 * 1024;
 
@@ -117,7 +117,8 @@ export function openImportKey() {
   });
 }
 
-const usersOf = (keyID) => data.targets.value.filter((t) => t.key_id === keyID);
+/** The cluster machines this key logs in to, each with its cluster. */
+const usersOf = (keyID) => data.clusters.value.flatMap((c) => c.machines.filter((m) => m.key_id === keyID).map((m) => ({ m, c })));
 
 async function removeKey(key) {
   const ok = await confirm({
@@ -134,15 +135,15 @@ async function removeKey(key) {
     toast(`Key “${key.name}” deleted`, { tone: 'ok' });
   } catch (err) {
     if (err.status !== 409) { toastError(err); return; }
-    // Our list of targets may be older than the server's refusal.
-    await data.refresh('targets');
+    // Our list of machines may be older than the server's refusal.
+    await data.refresh('clusters');
     const users = usersOf(key.id);
     sheet({ title: 'This key is still in use' }, (close) => ({
       body: h('div', { class: 'dp-form' },
         h('p', null, users.length
-          ? `“${key.name}” cannot be deleted while ${users.length === 1 ? 'this target logs' : 'these targets log'} in with it. Give ${users.length === 1 ? 'it' : 'each of them'} another key first (Edit on the target’s page), then delete this one.`
+          ? `“${key.name}” cannot be deleted while Galactus logs in to ${users.length === 1 ? 'this server' : 'these servers'} with it. Remove ${users.length === 1 ? 'it' : 'them'} from the cluster first, or keep the key.`
           : `The server refused to delete “${key.name}”: ${err.message}`),
-        users.length ? h('div', { class: 'list boxed' }, users.map((t) => h('a', { class: 'row', href: targetPath(t.id) }, h('span', { class: 'row-body' }, h('span', { class: 'row-title mono' }, t.name)), kindBadge(t.kind), icon('chevron-right', { cls: 'chev' })))) : null),
+        users.length ? h('div', { class: 'list boxed' }, users.map(({ m, c }) => h('a', { class: 'row', href: clusterPath(c.id) }, h('span', { class: 'row-body' }, h('span', { class: 'row-title mono' }, m.name), h('span', { class: 'row-sub' }, c.name)), icon('chevron-right', { cls: 'chev' })))) : null),
       foot: [h('button', { class: 'btn', type: 'button', onclick: () => close() }, 'Close')],
     }));
   }
@@ -162,8 +163,8 @@ function keyCard(key) {
   el.update = () => {
     const list = usersOf(key.id);
     mount(users, list.length
-      ? list.map((t) => h('a', { class: 'dp-taglink', href: targetPath(t.id) }, tag(t.name, { icon: t.kind === 'production' ? 'production' : 'flask', tone: t.kind === 'production' ? 'warning' : undefined })))
-      : h('span', { class: 'small faint' }, data.stateOf('targets').value.status === 'ready' ? 'No target uses this key yet.' : '…'));
+      ? list.map(({ m, c }) => h('a', { class: 'dp-taglink', href: clusterPath(c.id), title: c.name }, tag(m.name, { icon: 'production' })))
+      : h('span', { class: 'small faint' }, data.stateOf('clusters').value.status === 'ready' ? 'No server of a cluster uses this key.' : '…'));
     return el;
   };
   return el.update();
@@ -185,7 +186,7 @@ export function keysTab(panel, s) {
         'Galactus logs in to your servers with a key pair it keeps on the control plane. Generate one here and put its public half on the server, or import a key you already use.',
         h('div', { class: 'hstack wrap dp-center' }, button('Generate key', { icon: 'plus', kind: 'primary', onclick: generate }), button('Import', { icon: 'upload', onclick: () => openImportKey() })));
       el.append(bar, grid, none);
-      s.watch([data.keys, data.targets, data.stateOf('targets')], (keys) => {
+      s.watch([data.keys, data.clusters, data.stateOf('clusters')], (keys) => {
         bar.hidden = grid.hidden = !keys.length;
         none.hidden = keys.length > 0;
         reconcile(grid, keys, (k) => k.id, keyCard, (card) => card.update());

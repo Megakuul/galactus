@@ -8,7 +8,7 @@ import { isZeroTime } from './format.js';
 const ts = (t) => (isZeroTime(t) ? 0 : new Date(t).getTime());
 
 /**
- * @param {{sessions, questions, accounts, projects, pullRequests, deployments, ideas, targets, nodes}} d arrays
+ * @param {{sessions, questions, accounts, projects, pullRequests, deployments, ideas, nodes}} d arrays
  * @param {{since: number, seen: Record<string,string>, now?: number}} opts
  *   since: epoch ms the digest starts at; seen: sessionID -> updated_at last looked at
  */
@@ -19,7 +19,6 @@ export function buildOverview(d, opts) {
   const projects = new Map((d.projects || []).map((p) => [p.id, p]));
   const sessions = (d.sessions || []).filter((s) => s);
   const byID = new Map(sessions.map((s) => [s.id, s]));
-  const targets = new Map((d.targets || []).map((t) => [t.id, t]));
 
   // ------------------------------------------------------------ needs me
   const needs = [];
@@ -37,10 +36,10 @@ export function buildOverview(d, opts) {
   }
   for (const dep of d.deployments || []) {
     if (dep.state !== 'failed' || ts(dep.ended_at) < since) continue;
-    // A later deployment to the same target supersedes the failure.
-    const later = (d.deployments || []).some((o) => o.project_id === dep.project_id && o.target_id === dep.target_id && ts(o.started_at) > ts(dep.started_at));
+    // A later deployment to the same cluster supersedes the failure.
+    const later = (d.deployments || []).some((o) => o.project_id === dep.project_id && o.cluster_id === dep.cluster_id && ts(o.started_at) > ts(dep.started_at));
     if (later) continue;
-    needs.push({ kind: 'deploy-failed', key: 'd:' + dep.id, time: ts(dep.ended_at), deployment: dep, target: targets.get(dep.target_id) || null, projectID: dep.project_id, rank: 1 });
+    needs.push({ kind: 'deploy-failed', key: 'd:' + dep.id, time: ts(dep.ended_at), deployment: dep, projectID: dep.project_id, rank: 1 });
   }
   needs.sort((a, b) => a.rank - b.rank || b.time - a.time);
 
@@ -83,7 +82,7 @@ export function buildOverview(d, opts) {
   for (const dep of d.deployments || []) {
     const t = ts(dep.ended_at) || ts(dep.started_at);
     if (t < since) continue;
-    add(dep.project_id, { kind: 'deploy', time: t, deployment: dep, target: targets.get(dep.target_id) || null });
+    add(dep.project_id, { kind: 'deploy', time: t, deployment: dep });
   }
   for (const idea of d.ideas || []) {
     if (ts(idea.created_at) < since || idea.session_id) continue;

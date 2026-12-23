@@ -1,20 +1,20 @@
-# Machines: rolling out nodes and deployment servers
+# Machines: rolling out nodes and servers
 
-Galactus uses three kinds of machine. They have nothing in common but their
-base, and each has its own flake in `dataplane/`. This page is about two of
-them; the third, `dataplane/cluster`, is a server of the
-[production cluster](cluster.md), installed from **Deploy > Cluster** or with
-`install-cluster-machine`.
+Galactus installs two kinds of machine. They have nothing in common but their
+base, and each has its own flake in `dataplane/`.
 
-| | Fleet machine | Deployment machine |
+| | Fleet machine | Cluster machine |
 |---|---|---|
-| Purpose | lends compute to agents | runs a project for weeks or months |
-| Flake | `dataplane/fleet` | `dataplane/deployment` |
-| Module | `nixosModules.fleet-machine` | `nixosModules.deployment-machine` |
-| What runs on it | the node helper, jobs in rootless containers | sshd, restic, whatever the project deploys |
-| Who changes it | itself: it follows this repository | deployments only |
+| Purpose | lends compute to agents | runs the services of projects |
+| Flake | `dataplane/fleet` | `dataplane/cluster` |
+| Module | `nixosModules.fleet-machine` | `nixosModules.cluster-machine` |
+| What runs on it | the node helper, jobs in rootless containers | sshd, restic, a proxy, services as systemd units |
+| Who changes it | itself: it follows this repository | Galactus the services, you the base system |
 | How Galactus reaches it | the machine dials out, no open port but SSH | Galactus logs in over SSH |
-| Command | `install-fleet-machine` | `install-deployment-machine` |
+| Command | `install-fleet-machine` | `install-cluster-machine` |
+
+This page is about fleet machines, and about installing either kind from the
+console. The rest about clusters is in [cluster.md](cluster.md).
 
 A machine that keeps its own operating system needs neither: see
 [the other ways](#a-machine-that-keeps-its-system) below.
@@ -170,38 +170,6 @@ To stop following, set `galactus.machine.autoUpdate.enable = false;` in
 
 **Whoever can push to that branch controls every fleet machine**, as they do
 the control plane that follows it.
-
-## Install a deployment machine
-
-```sh
-nix run github:megakuul/galactus#install-deployment-machine -- root@192.0.2.20 \
-  --ssh-key ~/.ssh/id_ed25519 \
-  --authorized-key "ssh-ed25519 AAAA... galactus" \
-  --name shop-prod --save nix/hosts/shop-prod
-```
-
-`--authorized-key` is the public key of the control plane (**Deploy > Keys**).
-Then add the machine under **Deploy > Targets** and press **Check**.
-
-The first deployment replaces the whole system with the one in the project's
-flake. For the machine to boot and to let Galactus in afterwards, the project
-has to contain what the installer found out, which `--save` writes into the
-project:
-
-```nix
-nixosConfigurations.shop-prod = nixpkgs.lib.nixosSystem {
-  modules = [
-    galactus.nixosModules.deployment-machine
-    ./nix/hosts/shop-prod/hardware-configuration.nix
-    ./nix/hosts/shop-prod/machine.nix
-    ./nix/modules/shop.nix          # the project itself
-  ];
-};
-```
-
-The saved `flake.nix` and `flake.lock` are not needed there. A deployment
-machine does not update itself: it would put the empty system back over the
-project. It gets a new nixpkgs when the project is deployed with one.
 
 ## A machine that keeps its system
 

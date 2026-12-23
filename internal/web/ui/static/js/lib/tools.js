@@ -181,7 +181,7 @@ function galactusView(g, line) {
     case 'preview':
       return { ...base, port: Number(flag('port')) || 0, job: str(flag('job')), node: str(flag('node')), title: `Port ${flag('port') || '?'}`, verb: 'Preview' };
     case 'deploy':
-      return { ...base, target: str(g.args[0] || flag('target')), title: str(g.args[0] || flag('target')) || 'deploy', verb: 'Deployment' };
+      return { ...base, cluster: str(g.args[0]), title: str(g.args[0]) || 'deploy', verb: 'Deployment' };
     // `ship` and its older name `pr` are one card: what it shows (a push onto
     // the default branch or a pull request) is the project's setting.
     case 'ship':
@@ -217,7 +217,7 @@ export function describe(name, input) {
     const g = {
       sub: mcp.tool,
       flags: { ...flags, ...(o.options ? { option: o.options } : {}) },
-      args: [o.question || o.target || o.path || o.job || o.title].filter(Boolean),
+      args: [o.question || o.cluster || o.path || o.job || o.title].filter(Boolean),
       command: Array.isArray(o.argv) ? o.argv : Array.isArray(o.command) ? o.command : [],
     };
     return { ...galactusView(g, `galactus ${mcp.tool}`), mcp: true };

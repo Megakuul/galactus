@@ -537,7 +537,7 @@ func newEnv(t *testing.T, opts ...envOpt) *env {
 		Inbox:       &fakeInbox{rec: e.rec},
 		Deployments: e.deploys,
 		Machines:    fakeMachines{rec: e.rec},
-		Cluster:     fakeCluster{rec: e.rec},
+		Clusters:    fakeClusters{rec: e.rec},
 		Previews:    e.previews,
 		Version:     "test-1",
 		Bus:         e.bus,

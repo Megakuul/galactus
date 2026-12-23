@@ -121,7 +121,11 @@ func TestClusterInstall(t *testing.T) {
 	step("the installed system is up")
 
 	svc = open()
-	joined, err := svc.JoinCluster(t.Context(), core.ClusterJoin{MachineLogin: core.MachineLogin{Host: "127.0.0.1", Port: port, KeyID: k.ID}, Name: "s1"})
+	cluster, err := svc.CreateCluster(t.Context(), "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined, err := svc.JoinCluster(t.Context(), core.ClusterJoin{ClusterID: cluster.ID, MachineLogin: core.MachineLogin{Host: "127.0.0.1", Port: port, KeyID: k.ID}, Name: "s1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +133,7 @@ func TestClusterInstall(t *testing.T) {
 		t.Errorf("the machine that joined: %+v", joined)
 	}
 	waitFor(t, "the cluster to see its machine", 2*time.Minute, func() bool {
-		v, err := svc.ClusterState(t.Context())
+		v, err := svc.Cluster(t.Context(), "main")
 		if err != nil {
 			t.Fatal(err)
 		}

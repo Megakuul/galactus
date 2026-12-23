@@ -8,8 +8,7 @@ import { scope, signal } from '../../core/store.js';
 import { button, iconButton, copyButton, select, tag, toast, statePill, timeEl, gate, skeleton, empty, errorBox, note, section, pageHead, label } from '../../ui/kit.js';
 import { liveLog } from '../../ui/content.js';
 import { shortCommit, fmtTime, isZeroTime, shortID } from '../../lib/format.js';
-import { CLUSTER } from '../../lib/cluster.js';
-import { targetPath, deploymentPath, storeName, kindBadge, whoEl, durationEl, tickDurations, stepper, inProgress, liveDeployment, canUndo, openDeploySheet, rollback, cancelButton } from './shared.js';
+import { clusterPath, deploymentPath, whoEl, durationEl, tickDurations, stepper, inProgress, liveDeployment, canUndo, openDeploySheet, rollback, cancelButton } from './shared.js';
 
 const STATES = [
   { id: '', label: 'All', match: () => true },
@@ -32,13 +31,11 @@ function historyRow(d) {
   let sig = '';
   el.update = (dep) => {
     dur.update(dep);
-    const t = data.targets.get(dep.target_id);
-    const next = [dep.state, dep.commit, dep.error, dep.session_id, data.projectName(dep.project_id), t?.name, t?.kind, data.sessions.get(dep.session_id)?.title].join('|');
+    const next = [dep.state, dep.commit, dep.error, dep.session_id, data.projectName(dep.project_id), data.clusterName(dep.cluster_id), data.sessions.get(dep.session_id)?.title].join('|');
     if (next === sig) return el;
     sig = next;
     mount(what, h('a', { class: 'dp-h-link', href: deploymentPath(dep.id) },
-      h('span', { class: 'truncate' }, data.projectName(dep.project_id)), icon('arrow-right'), h('span', { class: 'truncate' }, data.targetName(dep.target_id))),
-    t ? kindBadge(t.kind, { compact: true }) : null);
+      h('span', { class: 'truncate' }, data.projectName(dep.project_id)), icon('arrow-right'), h('span', { class: 'truncate' }, data.clusterName(dep.cluster_id))));
     mount(state, statePill(dep.state));
     mount(commit, dep.commit ? tag(shortCommit(dep.commit), { icon: 'branch' }) : h('span', { class: 'faint' }, 'no commit'));
     mount(when, timeEl(dep.started_at));
@@ -50,7 +47,11 @@ function historyRow(d) {
   return el.update(d);
 }
 
+const filterOf = (query) => ({ project: query.project || '', cluster: query.cluster || '', state: STATES.some((x) => x.id === query.state) ? query.state : '' });
+
+/** Returns a function that filters the list as another link asks for. */
 export function historyTab(panel, s, ctx, query) {
+  const filter = signal(filterOf(query));
   const host = h('div');
   panel.append(host);
   tickDurations(s, panel);
@@ -60,9 +61,8 @@ export function historyTab(panel, s, ctx, query) {
     loading: () => skeleton({ rows: 6 }),
     retry: () => data.need('deployments').catch(() => {}),
     content: (el) => {
-      const filter = signal({ project: query.project || '', target: query.target || '', state: STATES.some((x) => x.id === query.state) ? query.state : '' });
       const projectSel = select([], '', { aria: { label: 'Project' } });
-      const targetSel = select([], '', { aria: { label: 'Target' } });
+      const clusterSel = select([], '', { aria: { label: 'Cluster' } });
       const chips = h('div', { class: 'dp-chips', role: 'group', aria: { label: 'State' } }, STATES.map((st) => h('button', {
         class: 'chip', type: 'button', dataset: { state: st.id }, onclick: () => filter.update((f) => ({ ...f, state: st.id })),
       }, st.label)));
@@ -70,19 +70,24 @@ export function historyTab(panel, s, ctx, query) {
       const head = h('div', { class: 'dp-hhead', 'aria-hidden': 'true' }, ['Deployment', 'State', 'Commit', 'Started', 'Duration', 'Started by'].map((t) => label(t)));
       const list = h('div', { class: 'list boxed' });
       const none = h('div');
-      el.append(h('div', { class: 'dp-toolbar' }, projectSel, targetSel, chips), count, head, list, none);
+      el.append(h('div', { class: 'dp-toolbar' }, projectSel, clusterSel, chips), count, head, list, none);
 
       // The collection holds the newest 100 overall; a filter reaches further back for its own subject.
+      let reached = '|';
       const reach = async () => {
-        const { project, target } = filter.value;
-        if (!project && !target) return;
+        const { project, cluster } = filter.value;
+        const subject = `${project}|${cluster}`;
+        if (subject === reached) return;
+        reached = subject;
+        if (subject === '|') return;
         try {
-          for (const d of await api.deploy.list({ project, target, limit: 100 }, { signal: abort })) data.deployments.upsert(d);
+          for (const d of await api.deploy.list({ project, cluster, limit: 100 }, { signal: abort })) data.deployments.upsert(d);
         } catch { /* the loaded part still shows */ }
       };
       const abort = s.abort();
-      projectSel.addEventListener('change', () => { filter.update((f) => ({ ...f, project: projectSel.value })); reach(); });
-      targetSel.addEventListener('change', () => { filter.update((f) => ({ ...f, target: targetSel.value })); reach(); });
+      projectSel.addEventListener('change', () => { filter.update((f) => ({ ...f, project: projectSel.value })); });
+      clusterSel.addEventListener('change', () => { filter.update((f) => ({ ...f, cluster: clusterSel.value })); });
+      s.on(filter, reach);
       reach();
 
       const options = (sel, all, ids, name, value) => {
@@ -93,24 +98,27 @@ export function historyTab(panel, s, ctx, query) {
         sel.value = want.includes(value) ? value : '';
       };
 
-      s.watch([data.deployments, filter, data.projects, data.targets, data.sessions], (deps, f) => {
+      s.watch([data.deployments, filter, data.projects, data.clusters, data.sessions], (deps, f) => {
         const ids = (field, known) => [...new Set([...deps.map((d) => d[field]), ...known])].filter(Boolean);
         options(projectSel, 'All projects', ids('project_id', f.project ? [f.project] : []).sort((a, b) => data.projectName(a).localeCompare(data.projectName(b))), data.projectName, f.project);
-        options(targetSel, 'All targets', ids('target_id', data.targets.value.map((t) => t.id)).sort((a, b) => data.targetName(a).localeCompare(data.targetName(b))), data.targetName, f.target);
+        const known = ids('cluster_id', data.clusters.value.map((c) => c.id));
+        options(clusterSel, 'All clusters', known.sort((a, b) => data.clusterName(a).localeCompare(data.clusterName(b))), data.clusterName, f.cluster);
+        clusterSel.hidden = known.length < 2 && !f.cluster;
         for (const c of chips.children) c.setAttribute('aria-pressed', String(c.dataset.state === f.state));
         const match = STATES.find((x) => x.id === f.state).match;
-        const shown = deps.filter((d) => (!f.project || d.project_id === f.project) && (!f.target || d.target_id === f.target) && match(d));
+        const shown = deps.filter((d) => (!f.project || d.project_id === f.project) && (!f.cluster || d.cluster_id === f.cluster) && match(d));
         reconcile(list, shown, (d) => d.id, historyRow, (row, d) => row.update(d));
         list.hidden = head.hidden = !shown.length;
-        const filtered = f.project || f.target || f.state;
+        const filtered = f.project || f.cluster || f.state;
         count.textContent = shown.length ? `${shown.length} ${shown.length === 1 ? 'deployment' : 'deployments'}${filtered ? ` of ${deps.length}` : ''}` : '';
         count.hidden = !shown.length;
         if (shown.length) none.replaceChildren();
         else if (!deps.length) mount(none, empty('history', 'Nothing has been deployed', 'Every deployment, by you or by an agent, is listed here with its log, and can be rolled back.', button('Deploy…', { icon: 'rocket', kind: 'primary', onclick: () => openDeploySheet(ctx) })));
-        else mount(none, empty('filter', 'No deployment matches', 'Nothing in the history fits this filter.', button('Clear the filter', { onclick: () => filter.set({ project: '', target: '', state: '' }) }), { compact: true }));
+        else mount(none, empty('filter', 'No deployment matches', 'Nothing in the history fits this filter.', button('Clear the filter', { onclick: () => filter.set({ project: '', cluster: '', state: '' }) }), { compact: true }));
       });
     },
   });
+  return (q) => filter.set(filterOf(q));
 }
 
 // ------------------------------------------------------- one deployment
@@ -150,7 +158,7 @@ function buildDeployment(host, s, ctx, id, current) {
   const fileName = () => {
     const d = current();
     const part = (v) => String(v).toLowerCase().replace(/[^a-z0-9.-]+/g, '-').replace(/^-+|-+$/g, '');
-    return ['deploy', part(data.projects.get(d.project_id)?.slug || data.projectName(d.project_id)), part(data.targetName(d.target_id)), shortCommit(d.commit) || shortID(id)].filter(Boolean).join('-') + '.log';
+    return ['deploy', part(data.projects.get(d.project_id)?.slug || data.projectName(d.project_id)), part(data.clusterName(d.cluster_id)), shortCommit(d.commit) || shortID(id)].filter(Boolean).join('-') + '.log';
   };
   const saveBtn = iconButton('download', 'Download the log', { onclick: () => {
     const text = log.text();
@@ -167,17 +175,15 @@ function buildDeployment(host, s, ctx, id, current) {
   tickDurations(s, host);
 
   const fact = (name, value) => [h('dt', null, name), h('dd', null, value)];
-  const system = (path) => (path ? [h('div', null, storeName(path)), h('span', { class: 'dp-path' }, path)] : h('span', { class: 'faint' }, 'none'));
   const time = (t) => (isZeroTime(t) ? h('span', { class: 'faint' }, 'not yet') : [fmtTime(t), ' ', h('span', { class: 'faint' }, '(', timeEl(t), ')')]);
 
-  s.watch([data.deployments, data.projects, data.targets, data.sessions], () => {
+  s.watch([data.deployments, data.projects, data.clusters, data.sessions], () => {
     const d = current();
-    const t = data.targets.get(d.target_id);
+    const c = data.clusters.get(d.cluster_id);
     const project = data.projectName(d.project_id);
-    ctx.setTitle(`${project} → ${data.targetName(d.target_id)}`);
-    head.setTitle(`${project} → ${data.targetName(d.target_id)}`);
-    head.setSub(h('span', { class: 'dp-sub' }, t ? kindBadge(t.kind) : null,
-      t ? h('a', { class: 'dp-host', href: targetPath(t.id) }, t.name) : h('span', { class: 'faint' }, 'This target was deleted'),
+    ctx.setTitle(`${project} → ${data.clusterName(d.cluster_id)}`);
+    head.setTitle(`${project} → ${data.clusterName(d.cluster_id)}`);
+    head.setSub(h('span', { class: 'dp-sub' }, c ? h('a', { class: 'dp-host', href: clusterPath(c.id) }, c.name) : h('span', { class: 'faint' }, 'This cluster was deleted'),
       d.commit ? tag(shortCommit(d.commit), { icon: 'branch' }) : null));
     mount(stateEl, statePill(d.state), h('span', { class: 'small muted' }, inProgress(d) ? timeEl(d.started_at, { prefix: 'started ' }) : timeEl(d.ended_at, { prefix: { failed: 'failed ', canceled: 'canceled ' }[d.state] || 'finished ' })));
     dur.update(d);
@@ -185,18 +191,16 @@ function buildDeployment(host, s, ctx, id, current) {
     mount(errorHost, d.state === 'failed' ? errorBox(new Error(d.error || 'The deployment failed without a message. The log below has the details.'), null, 'This deployment failed')
       : d.state === 'canceled' ? note(`${(d.error || 'canceled').replace(/^c/, 'C')}.`, { icon: 'stop' }) : null);
 
-    const canRollBack = t && liveDeployment(d.project_id, d.target_id)?.id === d.id && canUndo(d);
+    const canRollBack = c && liveDeployment(d.project_id, d.cluster_id)?.id === d.id && canUndo(d);
     mount(actions,
       inProgress(d) ? cancelBtn.update(d) : null,
-      canRollBack ? button('Roll back', { icon: 'history', onclick: () => rollback(ctx, d.project_id, t) }) : null,
-      t && !inProgress(d) ? button('Deploy again', { icon: 'rocket', kind: 'primary', onclick: () => openDeploySheet(ctx, { projectID: d.project_id, targetID: d.target_id, ref: d.commit, flakeAttr: d.flake_attr }) }) : null);
+      canRollBack ? button('Roll back', { icon: 'history', onclick: () => rollback(ctx, d.project_id, c) }) : null,
+      c && !inProgress(d) ? button('Deploy again', { icon: 'rocket', kind: 'primary', onclick: () => openDeploySheet(ctx, { projectID: d.project_id, clusterID: d.cluster_id, ref: d.commit }) }) : null);
 
     mount(facts,
       fact('Project', h('a', { href: `/projects/${encodeURIComponent(d.project_id)}` }, project)),
-      fact('Target', t ? h('a', { href: targetPath(t.id) }, t.name) : data.targetName(d.target_id)),
+      fact('Cluster', c ? h('a', { href: clusterPath(c.id) }, c.name) : data.clusterName(d.cluster_id)),
       fact('Commit', d.commit ? h('span', { class: 'dp-path' }, d.commit) : h('span', { class: 'faint' }, 'not resolved')),
-      d.target_id === CLUSTER ? null : fact('Flake attr', d.flake_attr ? h('span', { class: 'mono' }, d.flake_attr) : h('span', { class: 'faint' }, 'default')),
-      d.target_id === CLUSTER ? null : [fact('System', system(d.system)), fact('Previous', system(d.previous_system))],
       fact('Started', time(d.started_at)),
       fact('Ended', time(d.ended_at)),
       fact('Started by', whoEl(d.session_id)),
@@ -209,7 +213,7 @@ export function deploymentScreen(root, id, ctx) {
   const inner = h('div', { class: 'page-inner dp-gate' });
   root.append(h('div', { class: 'page' }, inner));
   ctx.setTitle('Deployment');
-  data.need('targets', 'projects').catch(() => {});
+  data.need('clusters', 'projects').catch(() => {});
   data.need('deployments').catch(() => {});
   data.need('sessions').catch(() => {});
 

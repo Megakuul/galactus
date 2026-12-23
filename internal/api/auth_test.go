@@ -499,16 +499,13 @@ func TestConcurrentDeletesKeepOnePasskey(t *testing.T) {
 
 // destructive are the routes that need a fresh passkey confirmation.
 var destructive = []route{
-	{method: "POST", path: "/backups/restore", body: `{"project_id":"p1","target_id":"t1","snapshot_id":"snap1"}`, call: "Deploy.Restore p1 t1 snap1"},
-	{method: "POST", path: "/cluster/machines", body: `{"name":"two","host":"h","key_id":"k1"}`, call: "Cluster.Join two h k1"},
-	{method: "DELETE", path: "/cluster/machines/cm1", call: "Cluster.RemoveMachine cm1"},
-	{method: "DELETE", path: "/cluster/services/cs1", call: "Cluster.RemoveService cs1"},
-	{method: "POST", path: "/cluster/services/cs1/restore", body: `{"snapshot_id":"snap1"}`, call: "Cluster.Restore cs1 snap1"},
+	{method: "POST", path: "/clusters/c1/machines", body: `{"name":"two","host":"h","key_id":"k1"}`, call: "Cluster.Join c1 two h k1"},
+	{method: "DELETE", path: "/clusters/machines/cm1", call: "Cluster.RemoveMachine cm1"},
+	{method: "DELETE", path: "/clusters/services/cs1", call: "Cluster.RemoveService cs1"},
+	{method: "POST", path: "/clusters/services/cs1/restore", body: `{"snapshot_id":"snap1"}`, call: "Cluster.Restore cs1 snap1"},
 	{method: "POST", path: "/machines", body: `{"host":"h","key_id":"k1","name":"box","disk":"/dev/sda"}`, call: "Machines.Install h box /dev/sda "},
 	{method: "PUT", path: "/projects/p1/repository", body: `{"github_repo":"o/new"}`, call: "Projects.SetRepository p1 o/new"},
 	{method: "DELETE", path: "/deploy/keys/k1", call: "Deploy.DeleteKey k1"},
-	{method: "DELETE", path: "/deploy/targets/t1", call: "Deploy.DeleteTarget t1"},
-	{method: "PUT", path: "/deploy/targets/t1", body: validTargetBody, call: `Deploy.PutTarget "t1" web web.example "ssh-ed25519 NEW"`},
 }
 
 func TestReauthForDestructiveRoutes(t *testing.T) {
@@ -532,7 +529,7 @@ func TestReauthForDestructiveRoutes(t *testing.T) {
 		wantReauth(t, e.do(rt.method, "/api/v1"+rt.path, `{"nonsense":`))
 	}
 	// Moving a service from its backup gives up what it wrote since.
-	wantReauth(t, e.do("POST", "/api/v1/cluster/services/cs1/move", `{"from_backup":true}`))
+	wantReauth(t, e.do("POST", "/api/v1/clusters/services/cs1/move", `{"from_backup":true}`))
 	wantReauth(t, e.do("POST", "/api/v1/auth/register/begin", `{"name":"backdoor"}`))
 	keys := listPasskeys(t, e)
 	wantReauth(t, e.do("DELETE", "/api/v1/auth/passkeys/"+keys[0].ID, ""))
@@ -540,10 +537,10 @@ func TestReauthForDestructiveRoutes(t *testing.T) {
 		t.Fatalf("destructive calls without confirmation:\n%s", calls)
 	}
 	// Everything else works as before.
-	wantStatus(t, e.do("POST", "/api/v1/cluster/services/cs1/move", `{"machine_id":"cm2"}`), 200)
-	wantStatus(t, e.do("GET", "/api/v1/deploy/targets", ""), 200)
-	wantStatus(t, e.do("POST", "/api/v1/deployments", `{"project_id":"p1","target":"web"}`), 200)
-	wantStatus(t, e.do("POST", "/api/v1/deployments/rollback", `{"project_id":"p1","target_id":"t1"}`), 200)
+	wantStatus(t, e.do("POST", "/api/v1/clusters/services/cs1/move", `{"machine_id":"cm2"}`), 200)
+	wantStatus(t, e.do("GET", "/api/v1/clusters", ""), 200)
+	wantStatus(t, e.do("POST", "/api/v1/deployments", `{"project_id":"p1","cluster":"main"}`), 200)
+	wantStatus(t, e.do("POST", "/api/v1/deployments/rollback", `{"project_id":"p1","cluster_id":"c1"}`), 200)
 	e.rec.calls = nil
 
 	// Confirming with the passkey opens the window again.
@@ -592,7 +589,7 @@ func TestReauthRejections(t *testing.T) {
 	first := e.cookie
 	clk.advance(reauthWindow + time.Second)
 	restore := func() *http.Response {
-		return e.do("POST", "/api/v1/backups/restore", `{"project_id":"p1","target_id":"t1","snapshot_id":"snap1"}`)
+		return e.do("POST", "/api/v1/clusters/services/cs1/restore", `{"snapshot_id":"snap1"}`)
 	}
 
 	t.Run("needs a login", func(t *testing.T) {
@@ -639,7 +636,7 @@ func TestReauthRejections(t *testing.T) {
 	})
 	e.rec.calls = nil
 	wantReauth(t, restore())
-	if e.rec.has("Deploy.Restore p1 t1 snap1") {
+	if e.rec.has("Cluster.Restore cs1 snap1") {
 		t.Fatal("restore ran without a valid confirmation")
 	}
 	wantStatus(t, reauth(t, e, pk), 200)

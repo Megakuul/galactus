@@ -41,7 +41,7 @@ type Deps struct {
 	// Accounts is optional. Without it /usage and /handoff are not offered.
 	Accounts core.Accounts
 	// Deployments is optional. Without it there are no deployment notices
-	// and no /deploy, /rollback, /targets or /deployments.
+	// and no /deploy, /rollback, /clusters or /deployments.
 	Deployments core.Deployments
 	// Logger is optional; slog.Default() is used when nil.
 	Logger *slog.Logger

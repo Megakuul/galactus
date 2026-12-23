@@ -24,9 +24,9 @@ the pull request rather than skipping silently.
    route or action; parameterised queries; no new secret in code, logs or
    error messages; new dependencies pinned and justified.
 7. Deploy: the health check exercises real dependencies and is declared in
-   `galactus.json`; deploy to a test target (`galactus targets`,
-   `galactus deploy`) and see the health check green. Do not deploy to a
-   production target unless the task says so.
+   `galactus.json`; run the built package on a node and see the health
+   check green. Deploy to a cluster (`galactus clusters`,
+   `galactus deploy <cluster>`) only when the task says so.
 8. `docs/STATUS.md` lists what is monitored and what is not.
 9. `galactus ship`: the description names the risks, how to roll back, and
-   what was verified on which target.
+   what was verified where.

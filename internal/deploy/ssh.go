@@ -21,21 +21,21 @@ import (
 	"github.com/megakuul/galactus/internal/core"
 )
 
-// ErrHostKeyChanged is core.ErrHostKeyChanged: the target presented a host
+// ErrHostKeyChanged is core.ErrHostKeyChanged: a machine presented a host
 // key other than the pinned one. Errors wrap it with both fingerprints and
-// the way to re-pin.
+// what to do.
 var ErrHostKeyChanged = core.ErrHostKeyChanged
 
 // errConn: ssh itself failed (could not connect, lost the connection, was
 // refused). The remote command may or may not have run.
 var errConn = errors.New("ssh connection failed")
 
-// sshExec runs the system ssh client against targets. It is the only code
+// sshExec runs the system ssh client against machines. It is the only code
 // that passes a private key path to a subprocess.
 type sshExec struct {
 	bin     string // ssh binary
 	keysDir string
-	khDir   string // per-target known_hosts files
+	khDir   string // known_hosts files, one per machine
 	cmDir   string // ControlMaster sockets
 
 	mu sync.Mutex // serialises known_hosts rewrites
@@ -86,11 +86,10 @@ func (x *sshExec) keyPath(keyID string) string { return filepath.Join(x.keysDir,
 
 var (
 	hostRE = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9._:-]*[A-Za-z0-9])?$`)
-	userRE = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
 	idRE   = regexp.MustCompile(`^[a-z0-9]{1,64}$`)
 )
 
-func hostAlias(targetID string) string { return "galactus-" + targetID }
+func hostAlias(machineID string) string { return "galactus-" + machineID }
 
 // knownHostsLine parses a pinned host key ("type base64 [comment]") and
 // returns it normalised, without a comment.
@@ -118,9 +117,9 @@ func hostKeyAlgorithms(pk ssh.PublicKey) string {
 	return ""
 }
 
-// writeKnownHosts regenerates the target's known_hosts file from the pinned
-// key. The file is derived state: the pin lives in the target record.
-func (x *sshExec) writeKnownHosts(t core.DeployTarget) (path, algos string, err error) {
+// writeKnownHosts regenerates the machine's known_hosts file from the pinned
+// key. The file is derived state: the pin lives in the machine's record.
+func (x *sshExec) writeKnownHosts(t clusterMachine) (path, algos string, err error) {
 	line, pk, err := normalizeHostKey(t.HostKey)
 	if err != nil {
 		return "", "", err
@@ -155,34 +154,27 @@ func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
 }
 
 type sshCall struct {
-	target core.DeployTarget
-	// script is fed to `bash -s` on the target. Whatever follows it on
+	target clusterMachine
+	// script is fed to `bash -s` on the machine, as root. Whatever follows it on
 	// stdin belongs to the commands the script starts.
 	script string
 	stdin  io.Reader
 	stdout io.Writer
 	stderr io.Writer
-	// root runs the script as root: directly for a root login, through
-	// `sudo -n` otherwise.
-	root bool
-	// fresh opens a new connection instead of reusing the shared one. The
-	// confirmation after an activation must prove that a NEW connection
-	// still works; an old one survives a firewall that locks everyone out.
+	// fresh opens a new connection instead of reusing the shared one, which
+	// may be the one that hangs.
 	fresh bool
 	// pinTo, if set, makes this the first contact: the host key is accepted
 	// and written to this file instead of being checked.
 	pinTo string
 }
 
-func (x *sshExec) baseArgs(t core.DeployTarget) ([]string, error) {
+func (x *sshExec) baseArgs(t clusterMachine) ([]string, error) {
 	if !hostRE.MatchString(t.Host) {
 		return nil, fmt.Errorf("invalid host %q", t.Host)
 	}
-	if !userRE.MatchString(t.User) {
-		return nil, fmt.Errorf("invalid user %q", t.User)
-	}
 	if !idRE.MatchString(t.KeyID) {
-		return nil, fmt.Errorf("target %s has no usable key", t.Name)
+		return nil, fmt.Errorf("machine %s has no usable key", t.Name)
 	}
 	port := t.Port
 	if port == 0 {
@@ -213,7 +205,7 @@ func (x *sshExec) baseArgs(t core.DeployTarget) ([]string, error) {
 		"-o", "LogLevel=ERROR",
 		"-i", x.keyPath(t.KeyID),
 		"-p", strconv.Itoa(port),
-		"-l", t.User,
+		"-l", "root",
 	}, nil
 }
 
@@ -231,7 +223,7 @@ func (x *sshExec) args(c sshCall) ([]string, error) {
 	} else {
 		kh, algos, err := x.writeKnownHosts(t)
 		if err != nil {
-			return nil, fmt.Errorf("target %s: %w", t.Name, err)
+			return nil, fmt.Errorf("machine %s: %w", t.Name, err)
 		}
 		a = append(a, "-o", "StrictHostKeyChecking=yes", "-o", "UserKnownHostsFile="+kh)
 		if algos != "" {
@@ -246,15 +238,9 @@ func (x *sshExec) args(c sshCall) ([]string, error) {
 				"-o", "ControlPersist=60")
 		}
 	}
-	a = append(a, "--", t.Host)
 	// Fixed words only: no user data ever reaches the remote login shell's
 	// command line, so its quoting rules do not matter.
-	if c.root && t.User != "root" {
-		a = append(a, "sudo", "-n", "--", "bash", "-s")
-	} else {
-		a = append(a, "bash", "-s")
-	}
-	return a, nil
+	return append(a, "--", t.Host, "bash", "-s"), nil
 }
 
 // sshEnv is the whole environment of the ssh process: no SSH_AUTH_SOCK, no
@@ -355,7 +341,7 @@ func (x *sshExec) run(ctx context.Context, c sshCall) (int, error) {
 	}
 }
 
-func classifySSHFailure(t core.DeployTarget, stderr string) error {
+func classifySSHFailure(t clusterMachine, stderr string) error {
 	if strings.Contains(stderr, "REMOTE HOST IDENTIFICATION HAS CHANGED") ||
 		strings.Contains(stderr, "Host key verification failed") ||
 		strings.Contains(stderr, "No matching host key type found") ||
@@ -365,7 +351,7 @@ func classifySSHFailure(t core.DeployTarget, stderr string) error {
 	return fmt.Errorf("%w: %s", errConn, lastLine(stderr))
 }
 
-func hostKeyChangedError(t core.DeployTarget, presented string) error {
+func hostKeyChangedError(t clusterMachine, presented string) error {
 	pinned := "unknown"
 	if _, pk, err := normalizeHostKey(t.HostKey); err == nil {
 		pinned = ssh.FingerprintSHA256(pk)
@@ -373,9 +359,9 @@ func hostKeyChangedError(t core.DeployTarget, presented string) error {
 	if presented == "" {
 		presented = "a different key"
 	}
-	return fmt.Errorf("%w: target %q is pinned to %s but the server at %s presents %s. "+
+	return fmt.Errorf("%w: %s is pinned to %s but the server at %s presents %s. "+
 		"Nothing was sent to it. If the server was reinstalled or its host key was rotated on purpose, "+
-		"clear the pin (save the target with an empty host_key) and run the target check again to pin the new key; "+
+		"move its services away, remove it from the cluster and add it again to pin the new key; "+
 		"otherwise something is intercepting the connection",
 		ErrHostKeyChanged, t.Name, pinned, t.Host, presented)
 }
@@ -392,9 +378,9 @@ func lastLine(s string) string {
 	return s
 }
 
-// pin makes the first contact with a target: it accepts whatever host key
+// pin makes the first contact with a machine: it accepts whatever host key
 // the server presents, proves the login works, and returns the key.
-func (x *sshExec) pin(ctx context.Context, t core.DeployTarget) (string, error) {
+func (x *sshExec) pin(ctx context.Context, t clusterMachine) (string, error) {
 	tmp, err := os.MkdirTemp(x.khDir, ".pin-*")
 	if err != nil {
 		return "", err
@@ -427,8 +413,8 @@ func (x *sshExec) pin(ctx context.Context, t core.DeployTarget) (string, error) 
 	return "", errors.New("ssh did not record a host key")
 }
 
-// closeMaster ends the shared connection to a target, if one exists.
-func (x *sshExec) closeMaster(t core.DeployTarget) {
+// closeMaster ends the shared connection to a machine, if one exists.
+func (x *sshExec) closeMaster(t clusterMachine) {
 	if t.HostKey == "" {
 		return
 	}

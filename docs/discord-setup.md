@@ -136,9 +136,9 @@ stored by galactusd and survive restarts).
 - **Questions** appear in the session's thread and mention you. Answer with a
   button, the *Answer with text* box, or by replying to the question. Answers
   from the web UI update the message too.
-- **Deployments** (when deployment targets are set up): start, live, failure
+- **Deployments** (when there is a cluster): start, live, failure
   (with the reason) and rollback are posted in the session thread, or in the
-  project channel when you deployed. Production deployments mention you.
+  project channel when you deployed. They mention you.
 
 ### Slash commands
 
@@ -153,9 +153,9 @@ visible to you.
 | `/usage` | Accounts with window and weekly usage, resets and limits. |
 | `/digest [hours]` | Per project, what happened since you last used the bot: turns completed, questions asked and answered, pull requests, deployments. |
 | `/quiet [from to timezone]` | Quiet hours, e.g. `/quiet from:22:00 to:07:00 timezone:Europe/Zurich`. No mentions then (messages are still posted); afterwards one message mentions you with the questions still open and a digest of the night. `/quiet from:off` turns it off; no options shows the setting. |
-| `/deploy target [project]` | Deploy the tip of the default branch. Production targets ask for confirmation first, showing project, target and branch. |
-| `/rollback target project` | Return the target to the system before the project's live deployment, after confirmation. Data is not touched; restoring a backup is a web UI action only. |
-| `/targets`, `/deployments [project] [target]` | List targets with their last deployment; recent deployments. |
+| `/deploy cluster [project]` | Deploy the tip of the default branch, after a confirmation that shows project, cluster and branch. |
+| `/rollback cluster project` | Return the project in that cluster to the version before its live deployment, after confirmation. Data is not touched; restoring a backup is a web UI action only. |
+| `/clusters`, `/deployments [project] [cluster]` | List the clusters with their servers and services; recent deployments. |
 | `/projects`, `/sessions`, `/status`, `/nodes` | Overviews. |
 | `/limit node cores memory`, `/pause node`, `/resume node` | Node limits. |
 | `/interrupt`, `/pr` | For the session of the thread (or a named one). |

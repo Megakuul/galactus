@@ -40,7 +40,7 @@ demand (H3). These come before the first real installation.
 | Real tools on Linux | bubblewrap sandboxes and cgroup caps (`internal/sandbox`, inside a delegated systemd scope, not a system service); rootless podman, native jobs, live limits and pause (`internal/node/runner`); Nix devShells; git and a fake GitHub over smart HTTP (`internal/project`, `internal/e2e`); the real `ssh` client against an in-process SSH server and real restic against a local repository (`internal/deploy`); QEMU/KVM, swtpm and the config drive (`internal/winvm`) | part of `go test` where the tools are on PATH (the dev shell has them) |
 | Real CLI binaries against mock APIs | Claude Code 2.1.347: full turns, tools, streaming, background tasks, sub-agents, compaction, interrupt, resume, Stop hook, behind the egress proxy. Antigravity 1.5.29: tool turn, Stop hook, resume, limit, SIGINT. Codex 0.177.4 and Gemini CLI 0.47.0 only logged out or with made-up keys (error paths and proxy use, no turn) | `go test -tags realcli ./internal/session/`; `GALACTUS_AGY_BIN=... GALACTUS_AGY_GEMINI_URL=... go test ./internal/agent/` |
 | Fake agent CLI | process handling, queue, interrupt, limits, handoff, attach, memory hook end to end | `internal/agent/fakecli`, used by `internal/session` and `internal/e2e` |
-| NixOS VM tests | `vm-sandbox-probe` passed: the hardened unit with bubblewrap, cgroups, the nix daemon, outbound SSH, Caddy with SSE, WebSockets and on-demand preview certificates, and a node with rootless podman. `vm-galactus` (the real galactusd behind Caddy) needs galactusd to compile and has not passed yet. `deploy` (two machines: deploy, revert by the target's timer, rollback, backup and restore, brokered commands, sudo, changed host key) is defined; no passing run is recorded. `cluster` (three servers, one of which dies) passed on 2026-12-23. `caddyfile` checks the generated Caddyfile | `nix build -L .#checks.x86_64-linux.<name>` |
+| NixOS VM tests | `vm-sandbox-probe` passed: the hardened unit with bubblewrap, cgroups, the nix daemon, outbound SSH, Caddy with SSE, WebSockets and on-demand preview certificates, and a node with rootless podman. `vm-galactus` (the real galactusd behind Caddy) has not passed yet: its build stops before the test (`galactus-sandbox-tests`: no `sandbox.test` to install). `cluster` (three servers, one of which dies, and a second cluster beside them): see "Clusters: what was run". `caddyfile` checks the generated Caddyfile | `nix build -L .#checks.x86_64-linux.<name>` |
 | Web UI | JavaScript library tests with `node:test`; Go tests of the UI server (content types, caching, CSP compliance of every file) and of the demo server. No browser test is committed | `nix shell nixpkgs#nodejs -c node --test internal/web/test/`; `nix develop -c go test ./internal/web/...` |
 
 ## Never run for real
@@ -96,7 +96,7 @@ The original milestones M1 to M8 are written in code, with the gaps listed
 in `REQUIREMENTS.md`. What remains, in order:
 
 1. **One daemon.** `cmd/galactusd` on `internal/app` (done); `go test
-   ./...`, `internal/e2e`, `vm-galactus` and `deploy` green.
+   ./...`, `internal/e2e`, `vm-galactus` and `cluster` green.
 2. **Security fixes.** C1, H1, H2 and H3 of `docs/security-review.md`, then
    M1 and M2; `govulncheck`.
 3. **First install.** `docs/deploy.md` on a real server: DNS, ACME, first
@@ -190,10 +190,10 @@ shared account, a member's job on a shared node. Limits to know:
   tokens (one per owner of repositories, D79), so GitHub shows the token's user
   as who pushed and who opened the pull request. The commits name the person
   who asked, if they set that up.
-- Deploy keys, targets, deployments and backups are for administrators only
-  in the web API. A session in a project can still deploy to that project's
-  targets where the target allows sessions (D15), whoever steers it: do not
-  share a project "to work in" with someone who must not deploy it.
+- Deploy keys, clusters, deployments and backups are for administrators only
+  in the web API. A session in a project can still deploy that project to every
+  cluster (D15), whoever steers it: do not share a project "to work in" with
+  someone who must not deploy it.
 - A preview that was opened stays open in that browser until its login
   ends, also if the share is withdrawn in between.
 - Sessions started by the installation itself (Discord bot) are not tied to
@@ -271,8 +271,6 @@ its first message.
 
 Not run:
 
-- `install-deployment-machine` as a whole (it builds; it shares the script and
-  the disk layout with the fleet machine), and a first deployment onto one.
 - UEFI, a real rented server, a server without DHCP (the installer keeps its
   addresses, the installed system asks for one by DHCP and is not reached), a
   machine that runs another Linux than NixOS, aarch64, real hardware.
@@ -499,10 +497,22 @@ that fails while sessions use it; a backup and restore with further disks. The c
 project that has some already stay on the main disk until they are deleted
 after a week without a session; only new ones are placed.
 
-### Production cluster: what was run
+### Clusters: what was run
 
-Built on 2026-12-23 (D66, `docs/cluster.md`).
+Built on 2026-12-23 (D66, `docs/cluster.md`). Since D92, the same day, there can
+be several, and they replace the single servers ("targets"). The cluster from
+before is named `hetzer` by the first start of the new version and keeps its
+ID, so its servers, services and backups stay as they are.
 
+- **Several clusters:** creating, renaming and deleting them, servers and
+  services that stay apart, the change of old records and that a second start
+  changes nothing (`internal/deploy/clusters_test.go`, against fake servers); the
+  API, the CLI, the MCP tools and the Discord commands with fakes. The change of
+  the old records was never run on a copy of the real server's data.
+- `internal/e2e` (`TestClusters`): galactusd and a session as processes, a
+  server that is no cluster machine refused. Run without bubblewrap only,
+  because the nodes' containers do not let it set a hostname; so that a session
+  cannot read the SSH keys was not checked in this run.
 - Placement, deployments that fail halfway, moves, failover, emptying, restarts
   of galactusd: `internal/deploy/cluster_test.go`, against fake servers. The
   scripts for the servers run there in a real shell with stand-ins for
@@ -518,15 +528,18 @@ Built on 2026-12-23 (D66, `docs/cluster.md`).
   taken back, a persistent service moves with its data, a backup is made before
   the next deployment, a restarted server brings its services back without the
   control plane, and when a server dies its stateless service moves by itself
-  and the persistent one is started from its backup.
+  and the persistent one is started from its backup. Since D92 also: an empty
+  second cluster is created, refuses a deployment and is deleted, while the first,
+  with servers in it, is not.
 - **An installation** (`TestClusterInstall`, passed on 2026-12-23): a virtual
   machine in a rescue system is looked at, erased and installed over SSH by the
   code behind the console's "Install a server", joins the cluster, and comes
   back with network and proxy after a restart. The test joins it in a second
   step, because the installer expects port 22 and the test has another.
-- The Cluster tab in headless Chromium against the demo server, wide and
-  phone-sized: move, start from the backup, empty, log, backups, rollback,
-  deploy, both ways to add a server. No script errors.
+- The Clusters tab in headless Chromium against the demo server, wide and
+  phone-sized: create, rename, add and install a server, deploy, rollback, audit
+  log, links from before. Move, start from the backup, empty and restore were
+  driven there before D92 only; deleting a cluster never was.
 
 Not run: **a real rented server**, joining by itself at the end of the
 installation, certificates from Let's Encrypt (the test uses Caddy's own
@@ -590,9 +603,8 @@ findings are fixed in code; a second review of those fixes is outstanding.
 
 Ordered. Each item is sized to be one session's work.
 
-1. **Run `vm-galactus` and the flake's `deploy` check with the real binary.**
-   Both are written and have never passed inside the flake. They would have
-   caught the `RestrictNamespaces` defect.
+1. **Run `vm-galactus` with the real binary.** It would have caught the
+   `RestrictNamespaces` defect.
 2. **Second security review** of the fixes for C1, H1 to H3, M1 and M2, and of
    the areas the first review did not read (node runner, deploy pipeline,
    passkey ceremonies, secrets in logs). Then publish the review.
@@ -607,8 +619,8 @@ Ordered. Each item is sized to be one session's work.
    that writes the memory files for an imported repository.
 5. **Roll back and forward from the console.** A new commit on the default
    branch whose tree equals a chosen earlier commit (never a history
-   rewrite), behind passkey confirmation; deployment targets that follow a
-   branch and deploy when it moves. A rollback restores code, not data: say
+   rewrite), behind passkey confirmation; deployments that follow a
+   branch when it moves. A rollback restores code, not data: say
    so and offer the pre-deploy backup.
 6. **Wire screen streaming** (`internal/screencast`) into the node helper,
    `galactus screen` and the UI, and make `galactus run --display` use a
@@ -632,7 +644,7 @@ Ordered. Each item is sized to be one session's work.
 11. **Machines and setup, remaining parts:** an MSI and a signed .exe
     (needs a code signing certificate); try what is listed as not run under
     "Machines and setup".
-12. **Production cluster, remaining parts:** the first real server; a store for secrets; updates of the
+12. **Clusters, remaining parts:** the first real server; a store for secrets; updates of the
     servers' base system (today by hand); several copies of a service.
 13. **Smaller:** `POST /ideas/{id}/start` extra fields in the UI; a route and
     switch for session auto-resume; pinning a project to an account and
@@ -660,13 +672,11 @@ Driven in headless Chromium against the demo server, home wide and phone-sized,
 the session wide only, also with a refused request. Not tried in Safari or
 Firefox.
 
-Canceling a deployment (D72): tested against the fake target at every stage,
-for rollbacks and in the cluster, with the race detector; ending the commands
-left on a target with the real ssh client and scripts against the in-process
-SSH server; the console with the demo data in headless Chromium, desktop and
-phone. The `deploy` VM test has two cases for it (a hanging `pre_activate`
-through sudo, and a system that is active already); no finished run of them is
-recorded yet. Never tried on a real server.
+Canceling a deployment (D72): tested against fake servers at every stage and
+for rollbacks, with the race detector; ending the commands left on a server with
+the real ssh client and scripts against the in-process SSH server; the console
+with the demo data in headless Chromium, desktop and phone. Never tried on a
+real server.
 
 Installations that survive a restart (D76): tested with a stand-in installer
 for galactusd going away while it runs and while it ends, for cluster and fleet

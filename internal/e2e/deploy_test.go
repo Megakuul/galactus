@@ -18,17 +18,16 @@ import (
 	"github.com/megakuul/galactus/internal/core"
 )
 
-// sshServer is a deployment target as far as SSH goes: it accepts one public
+// sshServer is a server of the user as far as SSH goes: it accepts one public
 // key, runs exec requests with /bin/sh on this machine, and records them.
 type sshServer struct {
-	t  testing.TB
-	ln net.Listener
+	t       testing.TB
+	ln      net.Listener
+	hostKey ssh.Signer
 
 	mu       sync.Mutex
 	allowed  ssh.PublicKey
-	hostKey  ssh.Signer
 	commands []string
-	logins   int
 	conns    map[net.Conn]struct{}
 }
 
@@ -41,8 +40,15 @@ func newSSHServer(t testing.TB, addr string) *sshServer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &sshServer{t: t, ln: ln, conns: map[net.Conn]struct{}{}}
-	s.newHostKey()
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host, err := ssh.NewSignerFromKey(priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &sshServer{t: t, ln: ln, hostKey: host, conns: map[net.Conn]struct{}{}}
 	go s.accept()
 	t.Cleanup(s.close)
 	return s
@@ -58,33 +64,6 @@ func (s *sshServer) close() {
 }
 
 func (s *sshServer) port() int { return s.ln.Addr().(*net.TCPAddr).Port }
-
-// newHostKey replaces the host key, as a reinstalled or impersonated server
-// would present another one.
-func (s *sshServer) newHostKey() {
-	_, priv, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		s.t.Fatal(err)
-	}
-	signer, err := ssh.NewSignerFromKey(priv)
-	if err != nil {
-		s.t.Fatal(err)
-	}
-	s.mu.Lock()
-	s.hostKey = signer
-	// Another machine answers now: connections to the old one are gone.
-	for c := range s.conns {
-		c.Close()
-	}
-	s.mu.Unlock()
-}
-
-// hostKeyLine is the host key the way a pinned key is stored.
-func (s *sshServer) hostKeyLine() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(s.hostKey.PublicKey())))
-}
 
 func (s *sshServer) allow(authorizedKey string) {
 	s.t.Helper()
@@ -111,9 +90,8 @@ func (s *sshServer) accept() {
 		}
 		s.mu.Lock()
 		s.conns[c] = struct{}{}
-		host := s.hostKey
 		s.mu.Unlock()
-		go s.serve(c, host)
+		go s.serve(c, s.hostKey)
 	}
 }
 
@@ -140,9 +118,6 @@ func (s *sshServer) serve(c net.Conn, host ssh.Signer) {
 		return
 	}
 	defer conn.Close()
-	s.mu.Lock()
-	s.logins++
-	s.mu.Unlock()
 	go ssh.DiscardRequests(reqs)
 	for nc := range chans {
 		if nc.ChannelType() != "session" {
@@ -194,8 +169,9 @@ func (s *sshServer) session(ch ssh.Channel, reqs <-chan *ssh.Request) {
 	}
 }
 
-// Scenario 16: deployment targets, as far as they go without a NixOS VM.
-func TestDeployTargets(t *testing.T) {
+// Scenario 16: clusters, as far as they go without a NixOS VM (the rest is
+// nix/tests/cluster.nix).
+func TestClusters(t *testing.T) {
 	if _, err := exec.LookPath("ssh"); err != nil {
 		t.Skip("no ssh client on PATH")
 	}
@@ -217,85 +193,77 @@ func TestDeployTargets(t *testing.T) {
 	}
 	server.allow(key.PublicKey)
 
-	mk := func(name string, kind core.TargetKind) core.DeployTarget {
+	// Several clusters, each with a name of its own.
+	var stage, prod core.Cluster
+	c.call("POST", "/clusters", map[string]string{"name": "stage"}, &stage)
+	c.call("POST", "/clusters", map[string]string{"name": "production"}, &prod)
+	c.want(409, "POST", "/clusters", map[string]string{"name": "stage"})
+	c.want(409, "PUT", "/clusters/"+prod.ID, map[string]string{"name": "stage"})
+	c.call("PUT", "/clusters/"+prod.ID, map[string]string{"name": "prod"}, &prod)
+	views := func() []core.ClusterView {
 		t.Helper()
-		var tg core.DeployTarget
-		c.call("POST", "/deploy/targets", core.DeployTarget{Name: name, Kind: kind, Host: "127.0.0.1", Port: server.port(), User: "root", KeyID: key.ID}, &tg)
-		return tg
+		var vs []core.ClusterView
+		c.call("GET", "/clusters", nil, &vs)
+		return vs
 	}
-	stage := mk("stage", core.TargetTest)
-	prod := mk("prod", core.TargetProduction)
-	if !stage.AllowExec || prod.AllowExec {
-		t.Errorf("allow_exec defaults: stage %v (want true), prod %v (want false)", stage.AllowExec, prod.AllowExec)
-	}
-	if stage.HostKey != "" {
-		t.Errorf("a new target already has a host key: %q", stage.HostKey)
+	if vs := views(); len(vs) != 2 || vs[0].Name != "prod" || vs[0].ID != prod.ID || vs[1].Name != "stage" {
+		t.Fatalf("clusters: %s", mustJSON(vs))
 	}
 
-	// First check: connects and pins the host key.
-	var info core.TargetInfo
-	c.call("POST", "/deploy/targets/"+stage.ID+"/check", nil, &info)
-	if !info.Reachable {
-		t.Fatalf("check of a reachable target: %s", mustJSON(info))
-	}
-	pinned := server.hostKeyLine()
-	if info.HostKey != pinned {
-		t.Errorf("check reports host key %q, the server's is %q", info.HostKey, pinned)
-	}
-	var targets []core.DeployTarget
-	c.call("GET", "/deploy/targets", nil, &targets)
-	for _, tg := range targets {
-		if tg.ID == stage.ID && tg.HostKey != pinned {
-			t.Errorf("the target's pinned host key after the first check: %q, want %q", tg.HostKey, pinned)
+	// A server that is not installed as a cluster machine is looked at and
+	// refused, and one that does not take the key is told apart from it.
+	join := func(keyID string) string {
+		t.Helper()
+		code, body := c.try("POST", "/clusters/"+stage.ID+"/machines", core.ClusterJoin{
+			MachineLogin: core.MachineLogin{Host: "127.0.0.1", Port: server.port(), KeyID: keyID}, Name: "alpha",
+		}, nil)
+		if code != 400 {
+			t.Errorf("adding this server: status %d: %s", code, body)
 		}
+		return strings.ToLower(body)
+	}
+	if body := join(key.ID); !strings.Contains(body, "not a cluster machine") {
+		t.Errorf("adding a server without the module does not say so: %s", body)
 	}
 	if len(server.ran()) == 0 {
-		t.Errorf("the check ran no command on the target")
+		t.Error("the server was not looked at")
 	}
-	t.Logf("check: %s", mustJSON(info))
-
-	// A key the server does not know is told apart from an unreachable one.
 	var other core.SSHKey
 	c.call("POST", "/deploy/keys", map[string]string{"name": "other"}, &other)
-	var bad core.DeployTarget
-	c.call("POST", "/deploy/targets", core.DeployTarget{Name: "wrongkey", Kind: core.TargetTest, Host: "127.0.0.1", Port: server.port(), User: "root", KeyID: other.ID}, &bad)
-	if code, body := c.try("POST", "/deploy/targets/"+bad.ID+"/check", nil, &info); code == 200 && info.Reachable {
-		t.Errorf("check with a key the server does not accept reports reachable: %s", body)
-	} else if !strings.Contains(strings.ToLower(body), "permission denied") && !strings.Contains(strings.ToLower(body), "publickey") && !strings.Contains(strings.ToLower(body), "key") {
-		t.Errorf("check with a refused key does not say so: status %d: %s", code, body)
+	if body := join(other.ID); !strings.Contains(body, "permission denied") && !strings.Contains(body, "key") {
+		t.Errorf("a refused key is not named: %s", body)
 	}
-	// A key in use cannot be deleted.
-	c.want(409, "DELETE", "/deploy/keys/"+key.ID, nil)
+	if vs := views(); len(vs[1].Machines) != 0 {
+		t.Errorf("a refused server is in the cluster: %s", mustJSON(vs))
+	}
+	var audit []core.AuditEntry
+	c.call("GET", "/clusters/"+stage.ID+"/audit", nil, &audit)
+	if len(audit) == 0 || !strings.Contains(mustJSON(audit), "add machine") {
+		t.Errorf("the attempts are not in the audit log: %s", mustJSON(audit))
+	}
 
-	// From a session: the agent sees the targets and may run commands on
-	// the test target, not on production.
+	// From a session: the agent sees the clusters, cannot change them, and
+	// is told why it cannot deploy there yet.
 	se := c.startSession(core.StartSession{ProjectID: p.ID, Prompt: "say:ready"})
 	c.waitSettled(se.ID, 0, turnTimeout)
 	out := c.agentSh(se.ID, `
-galactus targets > t.out 2> t.err; echo targets_rc=$?
-grep -c stage t.out | sed 's/^/lists_stage=/'
-grep -c prod t.out | sed 's/^/lists_prod=/'
-galactus targets --json | grep -c '"host_key"\|PRIVATE' | sed 's/^/json_lines=/'
-galactus exec stage -- sh -c 'echo on-target-$((6*7)); exit 5' > e.out 2> e.err; echo exec_rc=$?
-echo "exec_out=$(cat e.out)"
-galactus exec prod -- echo should-not-run > p.out 2> p.err; echo prod_rc=$?
-echo "prod_out=$(cat p.out)"
-echo "prod_err=$(cat p.err | tr '\n' ' ')"
-rm -f t.out t.err e.out e.err p.out p.err
+galactus clusters > t.out 2> t.err; echo clusters_rc=$?
+grep -c '^stage ' t.out | sed 's/^/lists_stage=/'
+grep -c '^prod ' t.out | sed 's/^/lists_prod=/'
+rm -f t.out t.err
+galactus deploy stage > d.out 2> d.err; echo deploy_rc=$?
+echo "deploy_err=$(cat d.err | tr '\n' ' ')"
+galactus deploy nowhere > d.out 2> d.err; echo nowhere_rc=$?
+rm -f d.out d.err
 `)
-	if field(out, "targets_rc") != "0" || field(out, "lists_stage") == "0" || field(out, "lists_prod") == "0" {
-		t.Errorf("`galactus targets` in the session: %s", out)
+	if field(out, "clusters_rc") != "0" || field(out, "lists_stage") != "1" || field(out, "lists_prod") != "1" {
+		t.Errorf("`galactus clusters` in the session: %s", out)
 	}
-	if field(out, "exec_rc") != "5" || field(out, "exec_out") != "on-target-42" {
-		t.Errorf("`galactus exec` on the test target: %s", out)
+	if rc := field(out, "deploy_rc"); rc == "0" || rc == "" || field(out, "deploy_err") == "" {
+		t.Errorf("`galactus deploy` to a cluster without machines: %s", out)
 	}
-	if field(out, "prod_rc") != "126" || field(out, "prod_out") != "" {
-		t.Errorf("`galactus exec` on the production target: exit %q output %q, want 126 and nothing\n%s", field(out, "prod_rc"), field(out, "prod_out"), out)
-	}
-	for _, cmd := range server.ran() {
-		if strings.Contains(cmd, "should-not-run") {
-			t.Errorf("the refused command reached the production target: %q", cmd)
-		}
+	if rc := field(out, "nowhere_rc"); rc == "0" || rc == "" {
+		t.Errorf("`galactus deploy` to an unknown cluster: %s", out)
 	}
 	// Private keys are nowhere the session can read.
 	out = c.agentSh(se.ID, fmt.Sprintf(`ls %[1]s/deploy 2>&1 | head -3; grep -rl "PRIVATE KEY" %[1]s 2>/dev/null | head -3 | sed 's/^/found=/'; echo done=1`, s.cfg.DataDir))
@@ -303,54 +271,9 @@ rm -f t.out t.err e.out e.err p.out p.err
 		t.Errorf("the session can read SSH private keys under the data directory: %s", out)
 	}
 
-	// Everything the agent did on a target is in the audit log.
-	var audit []core.AuditEntry
-	c.call("GET", "/deploy/targets/"+stage.ID+"/audit", nil, &audit)
-	found := false
-	for _, a := range audit {
-		if a.Action == "exec" && a.SessionID == se.ID && strings.Contains(a.Detail, "on-target") {
-			found = true
-		}
-	}
-	if !found {
-		t.Errorf("the audit log of the test target lacks the agent's command: %s", mustJSON(audit))
-	}
-	c.call("GET", "/deploy/targets/"+prod.ID+"/audit", nil, &audit)
-	refused := false
-	for _, a := range audit {
-		if a.Action == "exec" && a.SessionID == se.ID {
-			refused = true
-		}
-	}
-	if !refused {
-		t.Errorf("the refused command on production is not in its audit log: %s", mustJSON(audit))
-	}
-
-	// The server's host key changes: every later connection is refused and
-	// the pin stays.
-	server.newHostKey()
-	code, body := c.try("POST", "/deploy/targets/"+stage.ID+"/check", nil, &info)
-	if code == 200 && info.Reachable && info.Error == "" {
-		t.Errorf("check after the host key changed still succeeds: %s", body)
-	}
-	if !strings.Contains(strings.ToLower(body), "host key") {
-		t.Errorf("check after the host key changed does not say so: status %d: %s", code, body)
-	}
-	c.call("GET", "/deploy/targets", nil, &targets)
-	for _, tg := range targets {
-		if tg.ID == stage.ID && tg.HostKey != pinned {
-			t.Errorf("the pinned host key changed by itself: %q -> %q", pinned, tg.HostKey)
-		}
-	}
-	out = c.agentSh(se.ID, `galactus exec stage -- echo after-key-change > e.out 2> e.err; echo exec_rc=$?; echo "exec_out=$(cat e.out)"; echo "exec_err=$(cat e.err | tr '\n' ' ')"; rm -f e.out e.err`)
-	if field(out, "exec_rc") == "0" || field(out, "exec_out") != "" {
-		t.Errorf("`galactus exec` after the target's host key changed: %s", out)
-	}
-	// Only the user re-pins: clearing host_key and checking again.
-	stage.HostKey = ""
-	c.call("PUT", "/deploy/targets/"+stage.ID, stage, &stage)
-	c.call("POST", "/deploy/targets/"+stage.ID+"/check", nil, &info)
-	if !info.Reachable || info.HostKey != server.hostKeyLine() {
-		t.Errorf("check after the user cleared the pin: %s; want the new key %s", mustJSON(info), server.hostKeyLine())
+	// An empty cluster can go.
+	c.call("DELETE", "/clusters/"+prod.ID, nil, nil)
+	if vs := views(); len(vs) != 1 || vs[0].ID != stage.ID {
+		t.Errorf("after deleting prod: %s", mustJSON(vs))
 	}
 }

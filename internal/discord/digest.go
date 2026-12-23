@@ -187,8 +187,8 @@ func (b *Bot) buildDigest(ctx context.Context, since time.Time) map[string]*proj
 		if ds, err := b.deps.Deployments.List(ctx, "", "", 50); err == nil {
 			for _, d := range ds {
 				if d.StartedAt.After(since) || d.EndedAt.After(since) {
-					target, _ := b.targetLabel(ctx, d.TargetID)
-					get(d.ProjectID).deploys["dep:"+d.ID] = deployHistText(target, d)
+					cluster := b.clusterLabel(ctx, d.ClusterID)
+					get(d.ProjectID).deploys["dep:"+d.ID] = deployHistText(cluster, d)
 				}
 			}
 		}

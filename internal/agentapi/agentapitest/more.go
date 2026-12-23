@@ -166,49 +166,46 @@ func (d *Deploy) Deployment() core.Deployment {
 	return dep
 }
 
-// ExecFunc plays a command on a target.
-type ExecFunc func(target core.DeployTarget, argv []string, stdin io.Reader, stdout, stderr io.Writer) (int, error)
-
-// Deployments is an in-memory core.Deployments. Key and target management
-// are not implemented; add targets with AddTarget.
+// Deployments is an in-memory core.Deployments. Key management is not
+// implemented; add clusters with AddCluster.
 type Deployments struct {
 	Script DeployScript
-	ExecFn ExecFunc
 	// DeployErr, if set, is returned by Deploy as an immediate rejection.
 	DeployErr error
-	// Info is what CheckTarget reports per target ID; missing: reachable.
-	Info map[string]core.TargetInfo
-	// Backups is the BackupStatus per target ID.
+	// Backups is the BackupStatus per cluster ID.
 	Backups map[string]core.BackupStatus
 
 	mu        sync.Mutex
-	targets   []core.DeployTarget
+	clusters  []core.ClusterView
 	deps      []core.Deployment // newest first
 	logs      map[string]string
-	running   map[string]bool // by target ID
+	running   map[string]bool // by cluster ID
 	changed   chan struct{}
-	snapshots map[string][]core.BackupSnapshot // by project/target
+	snapshots map[string][]core.BackupSnapshot // by project/cluster
 	audit     []core.AuditEntry
 	requests  []core.DeployRequest
-	checked   []string
 }
 
-func NewDeployments(targets ...core.DeployTarget) *Deployments {
+func NewDeployments(clusters ...core.ClusterView) *Deployments {
 	f := &Deployments{logs: map[string]string{}, running: map[string]bool{}, changed: make(chan struct{}), snapshots: map[string][]core.BackupSnapshot{}}
-	for _, t := range targets {
-		f.AddTarget(t)
+	for _, c := range clusters {
+		f.AddCluster(c)
 	}
 	return f
 }
 
-// AddTarget registers a target; an empty ID becomes the name.
-func (f *Deployments) AddTarget(t core.DeployTarget) {
+// NewCluster is a cluster with one machine that answers, for NewDeployments.
+func NewCluster(name string) core.ClusterView {
+	return core.ClusterView{
+		Cluster:  core.Cluster{ID: "c-" + name, Name: name},
+		Machines: []core.ClusterMachine{{ID: "m-" + name, Name: name + "-1", System: "x86_64-linux", Reachable: true}},
+	}
+}
+
+func (f *Deployments) AddCluster(c core.ClusterView) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if t.ID == "" {
-		t.ID = "t-" + t.Name
-	}
-	f.targets = append(f.targets, t)
+	f.clusters = append(f.clusters, c)
 }
 
 func (f *Deployments) wake() {
@@ -235,61 +232,37 @@ func (f *Deployments) ListKeys(ctx context.Context) ([]core.SSHKey, error) {
 	return nil, errNotImplemented
 }
 func (f *Deployments) DeleteKey(ctx context.Context, id string) error { return errNotImplemented }
-func (f *Deployments) PutTarget(ctx context.Context, t core.DeployTarget) (core.DeployTarget, error) {
-	return core.DeployTarget{}, errNotImplemented
-}
-func (f *Deployments) DeleteTarget(ctx context.Context, id string) error { return errNotImplemented }
-func (f *Deployments) Restore(ctx context.Context, projectID, targetID, snapshotID string) error {
-	return errNotImplemented
-}
 
-func (f *Deployments) GetTarget(ctx context.Context, idOrName string) (core.DeployTarget, error) {
+func (f *Deployments) Cluster(ctx context.Context, idOrName string) (core.ClusterView, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	for _, t := range f.targets {
-		if t.ID == idOrName || t.Name == idOrName {
-			return t, nil
+	for _, c := range f.clusters {
+		if c.ID == idOrName || c.Name == idOrName {
+			return c, nil
 		}
 	}
-	return core.DeployTarget{}, fmt.Errorf("deployment target %q: %w", idOrName, core.ErrNotFound)
+	return core.ClusterView{}, fmt.Errorf("cluster %q: %w", idOrName, core.ErrNotFound)
 }
 
-func (f *Deployments) ListTargets(ctx context.Context) ([]core.DeployTarget, error) {
+func (f *Deployments) Clusters(ctx context.Context) ([]core.ClusterView, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return slices.Clone(f.targets), nil
+	return slices.Clone(f.clusters), nil
 }
 
-func (f *Deployments) CheckTarget(ctx context.Context, id string) (core.TargetInfo, error) {
+func (f *Deployments) start(c core.ClusterView, dep core.Deployment, okState core.DeploymentState, action string) (core.Deployment, error) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.checked = append(f.checked, id)
-	if info, ok := f.Info[id]; ok {
-		return info, nil
-	}
-	return core.TargetInfo{Reachable: true, NixOSVersion: "26.11", System: "x86_64-linux"}, nil
-}
-
-// Checked returns the target IDs CheckTarget was called for.
-func (f *Deployments) Checked() []string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return slices.Clone(f.checked)
-}
-
-func (f *Deployments) start(t core.DeployTarget, dep core.Deployment, okState core.DeploymentState, action string) (core.Deployment, error) {
-	f.mu.Lock()
-	if f.running[t.ID] {
+	if f.running[c.ID] {
 		f.mu.Unlock()
-		return core.Deployment{}, fmt.Errorf("%w: target %s is busy with a deployment", core.ErrConflict, t.Name)
+		return core.Deployment{}, fmt.Errorf("%w: cluster %s is busy with a deployment", core.ErrConflict, c.Name)
 	}
-	f.running[t.ID] = true
+	f.running[c.ID] = true
 	dep.ID = core.NewID()
-	dep.TargetID = t.ID
+	dep.ClusterID = c.ID
 	dep.State = core.DeployPending
 	dep.StartedAt = time.Now()
 	f.deps = append([]core.Deployment{dep}, f.deps...)
-	f.audit = append(f.audit, core.AuditEntry{Time: dep.StartedAt, TargetID: t.ID, ProjectID: dep.ProjectID, SessionID: dep.SessionID, Action: action})
+	f.audit = append(f.audit, core.AuditEntry{Time: dep.StartedAt, ClusterID: c.ID, ProjectID: dep.ProjectID, SessionID: dep.SessionID, Action: action})
 	script := f.Script
 	f.wake()
 	f.mu.Unlock()
@@ -310,14 +283,14 @@ func (f *Deployments) start(t core.DeployTarget, dep core.Deployment, okState co
 				d.State = okState
 			}
 		})
-		delete(f.running, t.ID)
+		delete(f.running, c.ID)
 		f.mu.Unlock()
 	}()
 	return dep, nil
 }
 
 func (f *Deployments) Deploy(ctx context.Context, req core.DeployRequest) (core.Deployment, error) {
-	t, err := f.GetTarget(ctx, req.Target)
+	c, err := f.Cluster(ctx, req.Cluster)
 	if err != nil {
 		return core.Deployment{}, err
 	}
@@ -328,18 +301,14 @@ func (f *Deployments) Deploy(ctx context.Context, req core.DeployRequest) (core.
 	if rejected != nil {
 		return core.Deployment{}, rejected
 	}
-	if t.HostKey == "" {
-		return core.Deployment{}, fmt.Errorf("%w: target %s was never checked; its host key is not pinned", core.ErrInvalid, t.Name)
+	if len(c.Machines) == 0 {
+		return core.Deployment{}, fmt.Errorf("%w: the cluster %s has no machines yet", core.ErrInvalid, c.Name)
 	}
 	commit := req.Ref
 	if commit == "" {
 		commit = strings.Repeat("0", 40)
 	}
-	attr := req.FlakeAttr
-	if attr == "" {
-		attr = t.Name
-	}
-	return f.start(t, core.Deployment{ProjectID: req.ProjectID, SessionID: req.SessionID, Commit: commit, FlakeAttr: attr}, core.DeployLive, "deploy")
+	return f.start(c, core.Deployment{ProjectID: req.ProjectID, SessionID: req.SessionID, Commit: commit}, core.DeployLive, "deploy")
 }
 
 // Requests returns what Deploy was called with.
@@ -360,12 +329,12 @@ func (f *Deployments) Get(ctx context.Context, id string) (core.Deployment, erro
 	return core.Deployment{}, fmt.Errorf("deployment %s: %w", id, core.ErrNotFound)
 }
 
-func (f *Deployments) List(ctx context.Context, projectID, targetID string, limit int) ([]core.Deployment, error) {
+func (f *Deployments) List(ctx context.Context, projectID, clusterID string, limit int) ([]core.Deployment, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	var out []core.Deployment
 	for _, d := range f.deps {
-		if (projectID != "" && d.ProjectID != projectID) || (targetID != "" && d.TargetID != targetID) {
+		if (projectID != "" && d.ProjectID != projectID) || (clusterID != "" && d.ClusterID != clusterID) {
 			continue
 		}
 		out = append(out, d)
@@ -415,79 +384,60 @@ func (f *Deployments) Cancel(context.Context, string) (core.Deployment, error) {
 	return core.Deployment{}, core.ErrForbidden
 }
 
-func (f *Deployments) Rollback(ctx context.Context, projectID, targetID, sessionID string) (core.Deployment, error) {
-	t, err := f.GetTarget(ctx, targetID)
+func (f *Deployments) Rollback(ctx context.Context, projectID, clusterID, sessionID string) (core.Deployment, error) {
+	c, err := f.Cluster(ctx, clusterID)
 	if err != nil {
 		return core.Deployment{}, err
 	}
-	live, _ := f.List(ctx, projectID, t.ID, 0)
+	live, _ := f.List(ctx, projectID, c.ID, 0)
 	i := slices.IndexFunc(live, func(d core.Deployment) bool { return d.State == core.DeployLive })
 	if i < 0 {
-		return core.Deployment{}, fmt.Errorf("project %s has no live deployment on %s: %w", projectID, t.Name, core.ErrNotFound)
+		return core.Deployment{}, fmt.Errorf("project %s has no live deployment on %s: %w", projectID, c.Name, core.ErrNotFound)
 	}
-	return f.start(t, core.Deployment{ProjectID: projectID, SessionID: sessionID, Commit: live[i].Commit, Rollback: true}, core.DeployRolledBack, "rollback")
+	return f.start(c, core.Deployment{ProjectID: projectID, SessionID: sessionID, Commit: live[i].Commit, Rollback: true}, core.DeployRolledBack, "rollback")
 }
 
-func (f *Deployments) Exec(ctx context.Context, targetID, sessionID string, argv []string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
-	t, err := f.GetTarget(ctx, targetID)
-	if err != nil {
-		return -1, err
-	}
-	f.mu.Lock()
-	f.audit = append(f.audit, core.AuditEntry{Time: time.Now(), TargetID: t.ID, SessionID: sessionID, Action: "exec", Detail: strings.Join(argv, " ")})
-	fn := f.ExecFn
-	f.mu.Unlock()
-	if sessionID != "" && !t.AllowExec {
-		return -1, fmt.Errorf("%w: target %s does not allow commands from agent sessions (allow_exec is off)", core.ErrForbidden, t.Name)
-	}
-	if fn == nil {
-		return 0, nil
-	}
-	return fn(t, argv, stdin, stdout, stderr)
-}
-
-func (f *Deployments) Backup(ctx context.Context, projectID, targetID, sessionID string) (core.BackupSnapshot, error) {
-	t, err := f.GetTarget(ctx, targetID)
+func (f *Deployments) Backup(ctx context.Context, projectID, clusterID, sessionID string) (core.BackupSnapshot, error) {
+	c, err := f.Cluster(ctx, clusterID)
 	if err != nil {
 		return core.BackupSnapshot{}, err
 	}
-	deps, _ := f.List(ctx, projectID, t.ID, 1)
+	deps, _ := f.List(ctx, projectID, c.ID, 1)
 	if len(deps) == 0 {
-		return core.BackupSnapshot{}, fmt.Errorf("project %s has no deployment on %s: %w", projectID, t.Name, core.ErrNotFound)
+		return core.BackupSnapshot{}, fmt.Errorf("project %s has no deployment on %s: %w", projectID, c.Name, core.ErrNotFound)
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	key := projectID + "/" + t.ID
+	key := projectID + "/" + c.ID
 	snap := core.BackupSnapshot{ID: fmt.Sprintf("snap%04d", len(f.snapshots[key])+1), Time: time.Now(), SizeBytes: 5 << 20, Commit: deps[0].Commit}
 	f.snapshots[key] = append(f.snapshots[key], snap)
-	f.audit = append(f.audit, core.AuditEntry{Time: snap.Time, TargetID: t.ID, ProjectID: projectID, SessionID: sessionID, Action: "backup"})
+	f.audit = append(f.audit, core.AuditEntry{Time: snap.Time, ClusterID: c.ID, ProjectID: projectID, SessionID: sessionID, Action: "backup"})
 	return snap, nil
 }
 
-func (f *Deployments) Snapshots(ctx context.Context, projectID, targetID string) ([]core.BackupSnapshot, error) {
+func (f *Deployments) Snapshots(ctx context.Context, projectID, clusterID string) ([]core.BackupSnapshot, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return slices.Clone(f.snapshots[projectID+"/"+targetID]), nil
+	return slices.Clone(f.snapshots[projectID+"/"+clusterID]), nil
 }
 
-func (f *Deployments) BackupStatus(ctx context.Context, projectID, targetID string) (core.BackupStatus, error) {
+func (f *Deployments) BackupStatus(ctx context.Context, projectID, clusterID string) (core.BackupStatus, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	st, ok := f.Backups[targetID]
+	st, ok := f.Backups[clusterID]
 	if !ok {
 		return core.BackupStatus{}, errors.New("no backup status in fake")
 	}
-	st.ProjectID, st.TargetID = projectID, targetID
-	st.Snapshots = len(f.snapshots[projectID+"/"+targetID])
+	st.ProjectID, st.ClusterID = projectID, clusterID
 	return st, nil
 }
 
-func (f *Deployments) Audit(ctx context.Context, targetID string, limit int) ([]core.AuditEntry, error) {
+func (f *Deployments) Audit(ctx context.Context, clusterID string, limit int) ([]core.AuditEntry, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	var out []core.AuditEntry
 	for _, e := range f.audit {
-		if targetID == "" || e.TargetID == targetID {
+		if clusterID == "" || e.ClusterID == clusterID {
 			out = append(out, e)
 		}
 	}

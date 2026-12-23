@@ -81,22 +81,14 @@ func TestValidate(t *testing.T) {
 		}, "discord.token_file"},
 		{"discord without user", func(c *config.Config) { c.Discord = config.Discord{TokenFile: pw1, GuildID: "1"} }, "discord.user_id are required"},
 		{"backup env file missing", func(c *config.Config) {
-			c.Backup = config.Backup{Repository: "s3:https://h/test", PasswordFile: pw1, EnvFile: missing}
-		}, "backup.env_file"},
-		{"backup without password", func(c *config.Config) { c.Backup = config.Backup{Repository: "s3:https://h/test"} }, "backup.password_file is not"},
-		{"production password missing", func(c *config.Config) {
+			c.BackupProduction = config.Backup{Repository: "s3:https://h/prod", PasswordFile: pw1, EnvFile: missing}
+		}, "backup_production.env_file"},
+		{"backup without password", func(c *config.Config) { c.BackupProduction = config.Backup{Repository: "s3:https://h/prod"} }, "backup_production.password_file is not"},
+		{"backup password file missing", func(c *config.Config) {
 			c.BackupProduction = config.Backup{Repository: "s3:https://h/prod", PasswordFile: missing}
 		}, "backup_production.password_file"},
 
-		{"backups differ", func(c *config.Config) {
-			c.Backup = config.Backup{Repository: "s3:https://h/test", PasswordFile: pw1}
-			c.BackupProduction = config.Backup{Repository: "s3:https://h/prod", PasswordFile: pw2}
-		}, ""},
-		{"backups same repository", func(c *config.Config) {
-			c.Backup = config.Backup{Repository: "s3:https://h/bucket", PasswordFile: pw1}
-			c.BackupProduction = config.Backup{Repository: "s3:https://h/bucket/", PasswordFile: pw2}
-		}, "are the same"},
-		{"only production backup", func(c *config.Config) {
+		{"backup ok", func(c *config.Config) {
 			c.BackupProduction = config.Backup{Repository: "s3:https://h/prod", PasswordFile: pw2}
 		}, ""},
 
@@ -225,14 +217,6 @@ func TestWarnings(t *testing.T) {
 	if r := Check(cfg); !has(r, "is not https") || has(r, "trust_proxy") {
 		t.Errorf("warnings for a plain http public listener:\n%s", strings.Join(r.Warnings, "\n"))
 	}
-
-	pw := writeFile(t, "pw\n")
-	cfg = validConfig(t)
-	cfg.Backup = config.Backup{Repository: "s3:https://h/test", PasswordFile: pw}
-	cfg.BackupProduction = config.Backup{Repository: "s3:https://h/prod", PasswordFile: pw}
-	if r := Check(cfg); r.Err() != nil || !has(r, "same password_file") {
-		t.Errorf("shared backup password: err %v, warnings:\n%s", r.Err(), strings.Join(r.Warnings, "\n"))
-	}
 }
 
 func TestSdNotify(t *testing.T) {
@@ -332,14 +316,13 @@ func TestEnvironmentSwitches(t *testing.T) {
 func TestUnusedCredentialFilesOnlyWarn(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "nope")
 	cfg := validConfig(t)
-	cfg.Backup = config.Backup{PasswordFile: missing, EnvFile: missing}
 	cfg.BackupProduction = config.Backup{PasswordFile: missing, EnvFile: missing}
 	cfg.Discord = config.Discord{TokenFile: missing}
 	r := Check(cfg)
 	if err := r.Err(); err != nil {
 		t.Fatalf("credential files of unconfigured features fail the check: %v", err)
 	}
-	for _, want := range []string{"backup has a password_file", "backup_production has a password_file", "the Discord bot is off"} {
+	for _, want := range []string{"backup_production has a password_file", "the Discord bot is off"} {
 		found := false
 		for _, w := range r.Warnings {
 			found = found || strings.Contains(w, want)
@@ -349,11 +332,11 @@ func TestUnusedCredentialFilesOnlyWarn(t *testing.T) {
 		}
 	}
 
-	cfg.Backup.Repository = "s3:https://h/test"
-	if err := Validate(cfg); err == nil || !strings.Contains(err.Error(), "backup.password_file") || strings.Contains(err.Error(), "backup_production") {
+	cfg.BackupProduction.Repository = "s3:https://h/prod"
+	if err := Validate(cfg); err == nil || !strings.Contains(err.Error(), "backup_production.password_file") {
 		t.Fatalf("a repository with an unreadable password file: %v", err)
 	}
-	cfg.Backup = config.Backup{}
+	cfg.BackupProduction = config.Backup{}
 	cfg.Discord.GuildID = "1"
 	if err := Validate(cfg); err == nil || !strings.Contains(err.Error(), "discord.token_file") {
 		t.Fatalf("a configured Discord bot with an unreadable token file: %v", err)

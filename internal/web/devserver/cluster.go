@@ -10,74 +10,130 @@ import (
 	"github.com/megakuul/galactus/internal/core"
 )
 
-// The production cluster of the fake: three machines, one of which does not
-// answer, and the services of two projects.
+// The clusters of the fake: hetzer has three machines, one of which does not
+// answer, and the services of three projects; staging is a single machine.
+// The first has the ID it got when there could be only one, as on servers
+// that were set up before there were several.
+const (
+	hetzer  = "cluster"
+	staging = "cl-staging"
+)
 
-func (s *server) seedCluster(ago func(time.Duration) time.Time) {
+func (s *server) seedClusters(ago func(time.Duration) time.Time) {
 	const day = 24 * time.Hour
-	s.targets[core.ClusterTarget] = &core.DeployTarget{ID: core.ClusterTarget, Name: core.ClusterTarget, Kind: core.TargetProduction,
-		Host: "3 machines", BuildOn: "target", HostKey: fakeHostKey(), CreatedAt: ago(20 * day)}
-	machine := func(id, host, address string, mb int, seen time.Duration) core.ClusterMachine {
-		return core.ClusterMachine{ID: id, Name: id, Host: host, Port: 22, KeyID: "key-hetzner", HostKey: fakeHostKey(), Address: address,
-			System: "x86_64-linux", MemoryMB: mb, CreatedAt: ago(20 * day), Reachable: true, LastSeen: ago(seen)}
+	machine := func(cluster, id, host, address, key string, mb int, age, seen time.Duration) core.ClusterMachine {
+		return core.ClusterMachine{ID: id, ClusterID: cluster, Name: id, Host: host, Port: 22, KeyID: key, HostKey: fakeHostKey(), Address: address,
+			System: "x86_64-linux", MemoryMB: mb, CreatedAt: ago(age), Reachable: true, LastSeen: ago(seen)}
 	}
-	gone := machine("node-3", "198.51.100.13", "10.87.0.3", 3200, 26*time.Minute)
+	gone := machine(hetzer, "node-3", "198.51.100.13", "10.87.0.3", "key-hetzner", 3200, 20*day, 26*time.Minute)
 	gone.Reachable, gone.Error = false, "ssh: connect to host 198.51.100.13 port 22: Connection timed out"
-	service := func(id, project, name, machine, commit string, port int, spec core.ClusterServiceSpec) core.ClusterService {
+	service := func(cluster, id, project, name, machine, commit string, port int, spec core.ClusterServiceSpec) core.ClusterService {
 		spec.Package, spec.Command, spec.HealthSeconds = name, []string{"bin/" + name}, 60
-		return core.ClusterService{ID: id, ProjectID: project, Name: name, MachineID: machine, Port: port, Commit: commit,
+		return core.ClusterService{ID: id, ClusterID: cluster, ProjectID: project, Name: name, MachineID: machine, Port: port, Commit: commit,
 			StorePath: storePath(name), Spec: spec, UpdatedAt: ago(2 * day), State: core.ServiceRunning}
 	}
-	db := service("svc-orbit-sync", "orbit-notes", "sync", "node-3", "9d1b55e03c6f", 20001, core.ClusterServiceSpec{MemoryMB: 1024, Persistent: true})
+	db := service(hetzer, "svc-orbit-sync", "orbit-notes", "sync", "node-3", "9d1b55e03c6f", 20001, core.ClusterServiceSpec{MemoryMB: 1024, Persistent: true})
 	db.State = core.ServiceDown
-	s.machines["install-node-4"] = &core.MachineInstall{ID: "install-node-4", Host: "198.51.100.14", Name: "node-4", Disk: "/dev/sda", KeyID: "key-hetzner", Role: core.MachineCluster,
+	s.machines["install-node-4"] = &core.MachineInstall{ID: "install-node-4", Host: "198.51.100.14", Name: "node-4", Disk: "/dev/sda", KeyID: "key-hetzner", Role: core.MachineCluster, ClusterID: hetzer,
 		State: core.MachineInterrupted, StartedAt: ago(3 * time.Hour), EndedAt: ago(170 * time.Minute),
 		Error: "the server that runs Galactus restarted or crashed during the installation. The machine may be half installed"}
 	s.logs["machine:install-node-4"] = &logBuf{done: true}
-	s.cluster = core.ClusterView{
-		Machines: []core.ClusterMachine{machine("node-1", "198.51.100.11", "10.87.0.1", 3200, 9*time.Second), machine("node-2", "198.51.100.12", "10.87.0.2", 7300, 9*time.Second), gone},
+	s.clusters[hetzer] = &core.ClusterView{
+		Cluster: core.Cluster{ID: hetzer, Name: "hetzer", CreatedAt: ago(20 * day)},
+		Machines: []core.ClusterMachine{machine(hetzer, "node-1", "198.51.100.11", "10.87.0.1", "key-hetzner", 3200, 20*day, 9*time.Second),
+			machine(hetzer, "node-2", "198.51.100.12", "10.87.0.2", "key-hetzner", 7300, 20*day, 9*time.Second), gone},
 		Services: []core.ClusterService{
-			service("svc-orbit-web", "orbit-notes", "web", "node-1", "9d1b55e03c6f", 20000, core.ClusterServiceSpec{MemoryMB: 512, Domains: []string{"notes.example.org", "www.notes.example.org"}, HealthPath: "/healthz"}),
+			service(hetzer, "svc-orbit-web", "orbit-notes", "web", "node-1", "9d1b55e03c6f", 20000, core.ClusterServiceSpec{MemoryMB: 512, Domains: []string{"notes.example.org", "www.notes.example.org"}, HealthPath: "/healthz"}),
 			db,
-			service("svc-home-status", "homelab-infra", "status", "node-2", "b27710ce4f19", 20002, core.ClusterServiceSpec{MemoryMB: 256, Domains: []string{"status.example.org"}}),
+			service(hetzer, "svc-home-status", "homelab-infra", "status", "node-2", "b27710ce4f19", 20002, core.ClusterServiceSpec{MemoryMB: 256, Domains: []string{"status.example.org"}}),
+			service(hetzer, "svc-galactus-docs", "galactus", "docs", "node-2", "3f9a2c1b88d0", 20003, core.ClusterServiceSpec{MemoryMB: 128, Domains: []string{"docs.galactus.example.org"}}),
+		},
+	}
+	s.clusters[staging] = &core.ClusterView{
+		Cluster:  core.Cluster{ID: staging, Name: "staging", CreatedAt: ago(10 * day)},
+		Machines: []core.ClusterMachine{machine(staging, "stage-1", "198.51.100.40", "10.87.0.1", "key-deploy", 3200, 10*day, 7*time.Second)},
+		Services: []core.ClusterService{
+			service(staging, "svc-stage-web", "orbit-notes", "web", "stage-1", "a41c9e7d02b6", 20000, core.ClusterServiceSpec{MemoryMB: 512, Domains: []string{"staging.notes.example.org"}, HealthPath: "/healthz"}),
+			service(staging, "svc-stage-sync", "orbit-notes", "sync", "stage-1", "a41c9e7d02b6", 20001, core.ClusterServiceSpec{MemoryMB: 512, Persistent: true}),
+			service(staging, "svc-stage-viewer", "pathtracer", "viewer", "stage-1", "c8e2f1a09b34", 20002, core.ClusterServiceSpec{MemoryMB: 256, Domains: []string{"viewer.example.org"}}),
 		},
 	}
 }
 
-// publishCluster: locked.
-func (s *server) publishCluster() { s.publish(core.TopicCluster, s.cluster) }
+// clusterList is every cluster, by name: locked.
+func (s *server) clusterList() []*core.ClusterView {
+	return sorted(s.clusters, func(a, b *core.ClusterView) bool { return a.Name < b.Name })
+}
+
+// clusterNamed finds a cluster by ID or name: locked.
+func (s *server) clusterNamed(idOrName string) *core.ClusterView {
+	for _, c := range s.clusters {
+		if c.ID == idOrName || c.Name == idOrName {
+			return c
+		}
+	}
+	return nil
+}
+
+// publishClusters: locked.
+func (s *server) publishClusters() { s.publish(core.TopicClusters, s.clusterList()) }
 
 // joinCluster: locked.
-func (s *server) joinCluster(name, host, key string) core.ClusterMachine {
+func (s *server) joinCluster(c *core.ClusterView, name, host, key string) core.ClusterMachine {
 	now := time.Now().UTC()
-	m := core.ClusterMachine{ID: core.NewID(), Name: name, Host: host, Port: 22, KeyID: key, HostKey: fakeHostKey(),
-		Address: fmt.Sprintf("10.87.0.%d", len(s.cluster.Machines)+1), System: "x86_64-linux", MemoryMB: 3200, CreatedAt: now, Reachable: true, LastSeen: now}
-	s.cluster.Machines = append(slices.Clone(s.cluster.Machines), m)
-	s.publishCluster()
+	m := core.ClusterMachine{ID: core.NewID(), ClusterID: c.ID, Name: name, Host: host, Port: 22, KeyID: key, HostKey: fakeHostKey(),
+		Address: fmt.Sprintf("10.87.0.%d", len(c.Machines)+1), System: "x86_64-linux", MemoryMB: 3200, CreatedAt: now, Reachable: true, LastSeen: now}
+	c.Machines = append(c.Machines, m)
+	s.addAudit(c.ID, "", "", "join", name+" ("+host+")", "joined", now)
+	s.publishClusters()
 	return m
 }
 
 // moveTo puts a service on a machine after a moment: locked.
 func (s *server) moveTo(v *core.ClusterService, machineID string) {
 	v.Moving = true
-	s.publishCluster()
+	s.publishClusters()
 	id := v.ID
 	s.after(3*time.Second, func() {
-		for i := range s.cluster.Services {
-			if v := &s.cluster.Services[i]; v.ID == id {
-				v.MachineID, v.Moving, v.State, v.UpdatedAt = machineID, false, core.ServiceRunning, time.Now().UTC()
-			}
+		if c, v := s.clusterService(id); v != nil {
+			v.MachineID, v.Moving, v.State, v.UpdatedAt = machineID, false, core.ServiceRunning, time.Now().UTC()
+			s.addAudit(c.ID, v.ProjectID, "", "move", v.Name, "ok", v.UpdatedAt)
 		}
-		s.publishCluster()
+		s.publishClusters()
 	})
 }
 
-// emptiest is the machine with the most memory free besides not: locked.
-func (s *server) emptiest(not string) (string, error) {
+// clusterService finds a service and its cluster: locked.
+func (s *server) clusterService(id string) (*core.ClusterView, *core.ClusterService) {
+	for _, c := range s.clusters {
+		for i := range c.Services {
+			if c.Services[i].ID == id {
+				return c, &c.Services[i]
+			}
+		}
+	}
+	return nil, nil
+}
+
+// clusterMachine finds a machine and its cluster: locked.
+func (s *server) clusterMachine(id string) (*core.ClusterView, *core.ClusterMachine) {
+	for _, c := range s.clusters {
+		for i := range c.Machines {
+			if c.Machines[i].ID == id {
+				return c, &c.Machines[i]
+			}
+		}
+	}
+	return nil, nil
+}
+
+// emptiest is the machine of the cluster with the most memory free besides
+// not: locked.
+func (s *server) emptiest(c *core.ClusterView, not string) (string, error) {
 	best, most := "", -1
-	for _, m := range s.cluster.Machines {
+	for _, m := range c.Machines {
 		free := m.MemoryMB
-		for _, v := range s.cluster.Services {
+		for _, v := range c.Services {
 			if v.MachineID == m.ID {
 				free -= v.Spec.MemoryMB
 			}
@@ -93,25 +149,105 @@ func (s *server) emptiest(not string) (string, error) {
 }
 
 func (s *server) clusterRoutes(api apiFunc, raw rawFunc) {
-	machine := func(r *http.Request) (*core.ClusterMachine, error) {
-		for i := range s.cluster.Machines {
-			if s.cluster.Machines[i].ID == r.PathValue("id") {
-				return &s.cluster.Machines[i], nil
+	cluster := func(r *http.Request) (*core.ClusterView, error) {
+		if c := s.clusters[r.PathValue("id")]; c != nil {
+			return c, nil
+		}
+		return nil, notFound("cluster")
+	}
+	machine := func(r *http.Request) (*core.ClusterView, *core.ClusterMachine, error) {
+		if c, m := s.clusterMachine(r.PathValue("id")); m != nil {
+			return c, m, nil
+		}
+		return nil, nil, notFound("machine")
+	}
+	service := func(r *http.Request) (*core.ClusterView, *core.ClusterService, error) {
+		if c, v := s.clusterService(r.PathValue("id")); v != nil {
+			return c, v, nil
+		}
+		return nil, nil, notFound("service")
+	}
+	// name reads the name for the cluster id, "" for a new one.
+	name := func(r *http.Request, id string) (string, error) {
+		var in struct {
+			Name string `json:"name"`
+		}
+		if err := decode(r, &in); err != nil {
+			return "", err
+		}
+		if !nameRE.MatchString(in.Name) {
+			return "", invalid("cluster name %q: use lowercase letters, digits and dashes", in.Name)
+		}
+		if o := s.clusterNamed(in.Name); o != nil && o.ID != id {
+			return "", conflict("the name %q belongs to another cluster", in.Name)
+		}
+		return in.Name, nil
+	}
+	api("GET /clusters", func(*http.Request) (any, error) { return s.clusterList(), nil })
+	api("POST /clusters", func(r *http.Request) (any, error) {
+		n, err := name(r, "")
+		if err != nil {
+			return nil, err
+		}
+		c := &core.ClusterView{Cluster: core.Cluster{ID: core.NewID(), Name: n, CreatedAt: time.Now().UTC()},
+			Machines: []core.ClusterMachine{}, Services: []core.ClusterService{}}
+		s.clusters[c.ID] = c
+		s.addAudit(c.ID, "", "", "create cluster", n, "created", c.CreatedAt)
+		s.publishClusters()
+		return c.Cluster, nil
+	})
+	api("PUT /clusters/{id}", func(r *http.Request) (any, error) {
+		c, err := cluster(r)
+		if err != nil {
+			return nil, err
+		}
+		n, err := name(r, c.ID)
+		if err != nil {
+			return nil, err
+		}
+		s.addAudit(c.ID, "", "", "rename cluster", c.Name+" to "+n, "renamed", time.Now())
+		c.Name = n
+		s.publishClusters()
+		return c.Cluster, nil
+	})
+	api("DELETE /clusters/{id}", func(r *http.Request) (any, error) {
+		c, err := cluster(r)
+		if err != nil {
+			return nil, err
+		}
+		if len(c.Machines) > 0 {
+			return nil, conflict("%s still has %d machine(s); remove them first", c.Name, len(c.Machines))
+		}
+		for _, m := range s.machines {
+			if m.ClusterID == c.ID && (m.State == core.MachineInstalling || m.State == core.MachineQueued) {
+				return nil, conflict("%s is being installed for %s", m.Name, c.Name)
 			}
 		}
-		return nil, notFound("machine")
-	}
-	service := func(r *http.Request) (*core.ClusterService, error) {
-		for i := range s.cluster.Services {
-			if s.cluster.Services[i].ID == r.PathValue("id") {
-				return &s.cluster.Services[i], nil
+		delete(s.clusters, c.ID)
+		s.publishClusters()
+		return empty{}, nil
+	})
+	api("GET /clusters/{id}/audit", func(r *http.Request) (any, error) {
+		c, err := cluster(r)
+		if err != nil {
+			return nil, err
+		}
+		out := []core.AuditEntry{}
+		for _, a := range s.audit {
+			if a.ClusterID == c.ID {
+				out = append(out, a)
 			}
 		}
-		return nil, notFound("service")
-	}
-	api("GET /cluster", func(*http.Request) (any, error) { return s.cluster, nil })
-	api("POST /cluster/machines", func(r *http.Request) (any, error) {
+		// Seeded and live entries are appended out of order.
+		slices.SortStableFunc(out, func(a, b core.AuditEntry) int { return b.Time.Compare(a.Time) })
+		return limited(r, out)
+	})
+	api("POST /clusters/{id}/machines", func(r *http.Request) (any, error) {
 		if err := s.fresh(r); err != nil {
+			return nil, err
+		}
+		c, err := cluster(r)
+		if err != nil {
 			return nil, err
 		}
 		var in core.ClusterJoin
@@ -119,34 +255,36 @@ func (s *server) clusterRoutes(api apiFunc, raw rawFunc) {
 			return nil, err
 		}
 		switch {
-		case !targetName.MatchString(in.Name) || in.Host == "":
+		case !nameRE.MatchString(in.Name) || in.Host == "":
 			return nil, invalid("a machine needs a name and a host")
 		case s.keys[in.KeyID] == nil:
 			return nil, notFound("key")
 		}
-		for _, m := range s.cluster.Machines {
-			if m.Name == in.Name || m.Host == in.Host {
-				return nil, conflict("%s (%s) is in the cluster already", m.Name, m.Host)
+		for _, o := range s.clusters {
+			for _, m := range o.Machines {
+				if (o == c && m.Name == in.Name) || m.Host == in.Host {
+					return nil, conflict("%s (%s) is in %s already", m.Name, m.Host, o.Name)
+				}
 			}
 		}
-		return s.joinCluster(in.Name, in.Host, in.KeyID), nil
+		return s.joinCluster(c, in.Name, in.Host, in.KeyID), nil
 	})
-	api("POST /cluster/machines/{id}/drain", func(r *http.Request) (any, error) {
+	api("POST /clusters/machines/{id}/drain", func(r *http.Request) (any, error) {
 		var in struct {
 			Drain bool `json:"drain"`
 		}
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
-		m, err := machine(r)
+		c, m, err := machine(r)
 		if err != nil {
 			return nil, err
 		}
 		m.Drained = in.Drain
 		if in.Drain {
-			for i := range s.cluster.Services {
-				if v := &s.cluster.Services[i]; v.MachineID == m.ID {
-					if to, err := s.emptiest(m.ID); err == nil {
+			for i := range c.Services {
+				if v := &c.Services[i]; v.MachineID == m.ID {
+					if to, err := s.emptiest(c, m.ID); err == nil {
 						s.moveTo(v, to)
 					} else {
 						v.MoveError = err.Error()
@@ -154,28 +292,28 @@ func (s *server) clusterRoutes(api apiFunc, raw rawFunc) {
 				}
 			}
 		}
-		s.publishCluster()
+		s.publishClusters()
 		return empty{}, nil
 	})
-	api("DELETE /cluster/machines/{id}", func(r *http.Request) (any, error) {
+	api("DELETE /clusters/machines/{id}", func(r *http.Request) (any, error) {
 		if err := s.fresh(r); err != nil {
 			return nil, err
 		}
-		m, err := machine(r)
+		c, m, err := machine(r)
 		if err != nil {
 			return nil, err
 		}
-		for _, v := range s.cluster.Services {
+		for _, v := range c.Services {
 			if v.MachineID == m.ID {
 				return nil, conflict("%s still has %s; move it away first", m.Name, v.Name)
 			}
 		}
 		id := m.ID
-		s.cluster.Machines = slices.DeleteFunc(slices.Clone(s.cluster.Machines), func(m core.ClusterMachine) bool { return m.ID == id })
-		s.publishCluster()
+		c.Machines = slices.DeleteFunc(slices.Clone(c.Machines), func(m core.ClusterMachine) bool { return m.ID == id })
+		s.publishClusters()
 		return empty{}, nil
 	})
-	api("POST /cluster/services/{id}/move", func(r *http.Request) (any, error) {
+	api("POST /clusters/services/{id}/move", func(r *http.Request) (any, error) {
 		var in core.MoveRequest
 		if err := decode(r, &in); err != nil {
 			return nil, err
@@ -185,7 +323,7 @@ func (s *server) clusterRoutes(api apiFunc, raw rawFunc) {
 				return nil, err
 			}
 		}
-		v, err := service(r)
+		c, v, err := service(r)
 		if err != nil {
 			return nil, err
 		}
@@ -194,29 +332,29 @@ func (s *server) clusterRoutes(api apiFunc, raw rawFunc) {
 		}
 		to := in.MachineID
 		if to == "" {
-			if to, err = s.emptiest(v.MachineID); err != nil {
+			if to, err = s.emptiest(c, v.MachineID); err != nil {
 				return nil, err
 			}
 		}
 		s.moveTo(v, to)
 		return empty{}, nil
 	})
-	api("DELETE /cluster/services/{id}", func(r *http.Request) (any, error) {
+	api("DELETE /clusters/services/{id}", func(r *http.Request) (any, error) {
 		if err := s.fresh(r); err != nil {
 			return nil, err
 		}
-		v, err := service(r)
+		c, v, err := service(r)
 		if err != nil {
 			return nil, err
 		}
 		id := v.ID
-		s.cluster.Services = slices.DeleteFunc(slices.Clone(s.cluster.Services), func(v core.ClusterService) bool { return v.ID == id })
-		s.publishCluster()
+		c.Services = slices.DeleteFunc(slices.Clone(c.Services), func(v core.ClusterService) bool { return v.ID == id })
+		s.publishClusters()
 		return empty{}, nil
 	})
-	raw("GET /cluster/services/{id}/logs", func(w http.ResponseWriter, r *http.Request) {
+	raw("GET /clusters/services/{id}/logs", func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
-		v, err := service(r)
+		_, v, err := service(r)
 		var name string
 		if err == nil {
 			name = v.Name
@@ -236,8 +374,8 @@ func (s *server) clusterRoutes(api apiFunc, raw rawFunc) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = w.Write([]byte(b.String()))
 	})
-	api("GET /cluster/services/{id}/snapshots", func(r *http.Request) (any, error) {
-		v, err := service(r)
+	api("GET /clusters/services/{id}/snapshots", func(r *http.Request) (any, error) {
+		_, v, err := service(r)
 		if err != nil {
 			return nil, err
 		}
@@ -247,7 +385,7 @@ func (s *server) clusterRoutes(api apiFunc, raw rawFunc) {
 		}
 		return out, nil
 	})
-	api("POST /cluster/services/{id}/restore", func(r *http.Request) (any, error) {
+	api("POST /clusters/services/{id}/restore", func(r *http.Request) (any, error) {
 		if err := s.fresh(r); err != nil {
 			return nil, err
 		}
@@ -257,7 +395,7 @@ func (s *server) clusterRoutes(api apiFunc, raw rawFunc) {
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
-		v, err := service(r)
+		_, v, err := service(r)
 		if err != nil {
 			return nil, err
 		}

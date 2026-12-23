@@ -41,7 +41,7 @@ func (s *server) runInstall(m *core.MachineInstall, owner string) {
 	key := "machine:" + m.ID
 	last, fails := m.Name+" is connected to the control plane.", strings.HasPrefix(m.Host, "bad-")
 	if m.Role == core.MachineCluster {
-		last = m.Name + " is in the cluster."
+		last = m.Name + " is in the cluster " + s.clusters[m.ClusterID].Name + "."
 	}
 	if fails {
 		last = "FAILED: the machine has not come back within 5 minutes"
@@ -56,7 +56,9 @@ func (s *server) runInstall(m *core.MachineInstall, owner string) {
 		case fails:
 			m.State, m.Error = core.MachineFailed, "the machine has not come back within 5 minutes"
 		case m.Role == core.MachineCluster:
-			s.joinCluster(m.Name, m.Host, m.KeyID)
+			if c := s.clusters[m.ClusterID]; c != nil {
+				s.joinCluster(c, m.Name, m.Host, m.KeyID)
+			}
 		default:
 			s.enrolGanymede(owner)
 		}

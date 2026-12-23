@@ -49,7 +49,7 @@ type Permission string
 
 const (
 	ManageUsers    Permission = "users.manage"
-	ManageInstance Permission = "instance.manage" // deploy keys and targets, global settings
+	ManageInstance Permission = "instance.manage" // deploy keys and clusters, global settings
 	CreateProjects Permission = "projects.create"
 	AddAccounts    Permission = "accounts.add"
 	EnrolNodes     Permission = "nodes.enrol"

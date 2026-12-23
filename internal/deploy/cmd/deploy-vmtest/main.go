@@ -1,5 +1,5 @@
 // deploy-vmtest drives internal/deploy from the command line for the NixOS
-// VM tests (nix/tests/deploy.nix and cluster.nix). It is not part of the product: galactusd
+// VM test (nix/tests/cluster.nix). It is not part of the product: galactusd
 // wires the same service to the real store and project packages. Here the
 // store is a JSON file and the only project is "demo", whose repository is
 // <data>/projects/demo/repo.git.
@@ -144,19 +144,17 @@ func main() {
 
 func run() error {
 	data := flag.String("data", "/var/lib/galactus", "data directory")
-	repo := flag.String("backup-repo", "", "restic repository for test targets")
-	prodRepo := flag.String("prod-backup-repo", "", "restic repository for production targets")
-	prodPwFile := flag.String("prod-backup-password-file", "", "password file of the production repository")
-	pwFile := flag.String("backup-password-file", "", "password file of the test repository")
+	prodRepo := flag.String("prod-backup-repo", "", "restic repository")
+	prodPwFile := flag.String("prod-backup-password-file", "", "password file of the repository")
 	schedule := flag.String("backup-schedule", "", "OnCalendar expression for scheduled backups")
 	session := flag.String("session", "", "act as this agent session")
 	ref := flag.String("ref", "", "commit to deploy")
-	skipBackup := flag.Bool("skip-backup", false, "skip the backup before a production deploy")
+	skipBackup := flag.Bool("skip-backup", false, "skip the backup before a deploy")
 	cancelOn := flag.String("cancel-on", "", "cancel the deployment when its log contains this")
 	flag.Parse()
 	args := flag.Args()
 	if len(args) == 0 {
-		return errors.New("usage: deploy-vmtest [flags] keygen|target|kind|check|deploy|rollback|exec|backup|snapshots|restore|status|audit|list|join|cluster|move|drain|watch ...")
+		return errors.New("usage: deploy-vmtest [flags] keygen|create|delete|join|cluster|deploy|rollback|backup|snapshots|restore|status|audit|list|move|drain|watch ... (a cluster comes first where one is meant)")
 	}
 	arg := func(i int) string {
 		if len(args) > i {
@@ -173,7 +171,6 @@ func run() error {
 	}
 	cfg := config.Default()
 	cfg.DataDir = *data
-	cfg.Backup = config.Backup{Repository: *repo, PasswordFile: *pwFile, Schedule: *schedule}
 	cfg.BackupProduction = config.Backup{Repository: *prodRepo, PasswordFile: *prodPwFile, Schedule: *schedule}
 	svc, err := deploy.New(cfg, kv, oneProject{repo: filepath.Join(*data, "projects", projectID, "repo.git")}, nil, noBus{})
 	if err != nil {
@@ -206,9 +203,9 @@ func run() error {
 		return nil
 	}
 
-	// service finds a service of the cluster by its name.
-	service := func(name string) (core.ClusterService, error) {
-		v, err := svc.ClusterState(ctx)
+	// service finds a service of a cluster by its name.
+	service := func(cluster, name string) (core.ClusterService, error) {
+		v, err := svc.Cluster(ctx, cluster)
 		if err != nil {
 			return core.ClusterService{}, err
 		}
@@ -219,8 +216,8 @@ func run() error {
 		}
 		return core.ClusterService{}, fmt.Errorf("no service %q", name)
 	}
-	machine := func(name string) (string, error) {
-		v, err := svc.ClusterState(ctx)
+	machine := func(cluster, name string) (string, error) {
+		v, err := svc.Cluster(ctx, cluster)
 		for _, m := range v.Machines {
 			if m.Name == name {
 				return m.ID, nil
@@ -229,9 +226,9 @@ func run() error {
 		return "", fmt.Errorf("no machine %q (%v)", name, err)
 	}
 	// settled waits until the service is on a machine that ok accepts.
-	settled := func(name string, ok func(machineID string) bool, wait time.Duration) error {
+	settled := func(cluster, name string, ok func(machineID string) bool, wait time.Duration) error {
 		for end := time.Now().Add(wait); time.Now().Before(end); time.Sleep(time.Second) {
-			s, err := service(name)
+			s, err := service(cluster, name)
 			if err != nil {
 				return err
 			}
@@ -246,32 +243,48 @@ func run() error {
 	}
 
 	switch args[0] {
-	case "join": // join NAME HOST: a machine of the cluster
+	case "create": // create CLUSTER
+		c, err := svc.CreateCluster(ctx, arg(1))
+		if err != nil {
+			return err
+		}
+		printJSON(c)
+	case "delete": // delete CLUSTER
+		c, err := svc.Cluster(ctx, arg(1))
+		if err != nil {
+			return err
+		}
+		return svc.DeleteCluster(ctx, c.ID)
+	case "join": // join CLUSTER NAME HOST
 		keys, err := svc.ListKeys(ctx)
 		if err != nil || len(keys) == 0 {
 			return fmt.Errorf("no key: run keygen first (%v)", err)
 		}
-		m, err := svc.JoinCluster(ctx, core.ClusterJoin{Name: arg(1), MachineLogin: core.MachineLogin{Host: arg(2), KeyID: keys[0].ID}})
+		c, err := svc.Cluster(ctx, arg(1))
+		if err != nil {
+			return err
+		}
+		m, err := svc.JoinCluster(ctx, core.ClusterJoin{ClusterID: c.ID, Name: arg(2), MachineLogin: core.MachineLogin{Host: arg(3), KeyID: keys[0].ID}})
 		if err != nil {
 			return err
 		}
 		printJSON(m)
-	case "cluster":
-		v, err := svc.ClusterState(ctx)
+	case "cluster": // cluster CLUSTER
+		v, err := svc.Cluster(ctx, arg(1))
 		if err != nil {
 			return err
 		}
 		printJSON(v)
-	case "move": // move SERVICE MACHINE [backup]
-		s, err := service(arg(1))
+	case "move": // move CLUSTER SERVICE MACHINE [backup]
+		s, err := service(arg(1), arg(2))
 		if err != nil {
 			return err
 		}
-		to, err := machine(arg(2))
+		to, err := machine(arg(1), arg(3))
 		if err != nil {
 			return err
 		}
-		req := core.MoveRequest{MachineID: to, FromBackup: arg(3) == "backup"}
+		req := core.MoveRequest{MachineID: to, FromBackup: arg(4) == "backup"}
 		err = svc.MoveService(ctx, s.ID, req)
 		// This process has just started: whether a machine is gone shows
 		// after its first look at them.
@@ -281,132 +294,70 @@ func run() error {
 		if err != nil {
 			return err
 		}
-		return settled(arg(1), func(id string) bool { return id == to }, 5*time.Minute)
-	case "drain": // drain MACHINE SERVICE: until SERVICE has left
-		from, err := machine(arg(1))
+		return settled(arg(1), arg(2), func(id string) bool { return id == to }, 5*time.Minute)
+	case "drain": // drain CLUSTER MACHINE SERVICE: until SERVICE has left
+		from, err := machine(arg(1), arg(2))
 		if err != nil {
 			return err
 		}
 		if err := svc.DrainMachine(ctx, from, true); err != nil {
 			return err
 		}
-		return settled(arg(2), func(id string) bool { return id != from }, 5*time.Minute)
-	case "watch": // watch SERVICE: until it left its machine by itself
-		s, err := service(arg(1))
+		return settled(arg(1), arg(3), func(id string) bool { return id != from }, 5*time.Minute)
+	case "watch": // watch CLUSTER SERVICE: until it left its machine by itself
+		s, err := service(arg(1), arg(2))
 		if err != nil {
 			return err
 		}
-		return settled(arg(1), func(id string) bool { return id != s.MachineID }, 10*time.Minute)
+		return settled(arg(1), arg(2), func(id string) bool { return id != s.MachineID }, 10*time.Minute)
 	case "keygen":
 		k, err := svc.GenerateKey(ctx, arg(1))
 		if err != nil {
 			return err
 		}
 		fmt.Println(k.PublicKey)
-	case "target": // target NAME KIND HOST [USER]
-		keys, err := svc.ListKeys(ctx)
-		if err != nil || len(keys) == 0 {
-			return fmt.Errorf("no key: run keygen first (%v)", err)
-		}
-		t, err := svc.PutTarget(ctx, core.DeployTarget{Name: arg(1), Kind: core.TargetKind(arg(2)), Host: arg(3), User: arg(4), KeyID: keys[0].ID})
-		if err != nil {
-			return err
-		}
-		printJSON(t)
-	case "kind": // kind NAME KIND: change an existing target's kind
-		t, err := svc.GetTarget(ctx, arg(1))
-		if err != nil {
-			return err
-		}
-		t.Kind = core.TargetKind(arg(2))
-		if t, err = svc.PutTarget(ctx, t); err != nil {
-			return err
-		}
-		printJSON(t)
-	case "check":
-		info, err := svc.CheckTarget(ctx, arg(1))
-		printJSON(info)
-		if err != nil {
-			return err
-		}
-		if !info.Reachable || info.Error != "" {
-			return fmt.Errorf("target not usable: %s", info.Error)
-		}
 	case "deploy":
-		d, err := svc.Deploy(ctx, core.DeployRequest{ProjectID: projectID, SessionID: *session, Target: arg(1), Ref: *ref, SkipBackup: *skipBackup})
+		d, err := svc.Deploy(ctx, core.DeployRequest{ProjectID: projectID, SessionID: *session, Cluster: arg(1), Ref: *ref, SkipBackup: *skipBackup})
 		if err != nil {
 			return err
 		}
 		return follow(d, core.DeployLive)
 	case "rollback":
-		t, err := svc.GetTarget(ctx, arg(1))
-		if err != nil {
-			return err
-		}
-		d, err := svc.Rollback(ctx, projectID, t.ID, *session)
+		d, err := svc.Rollback(ctx, projectID, arg(1), *session)
 		if err != nil {
 			return err
 		}
 		return follow(d, core.DeployRolledBack)
-	case "exec":
-		t, err := svc.GetTarget(ctx, arg(1))
-		if err != nil {
-			return err
-		}
-		argv := args[2:]
-		if len(argv) > 0 && argv[0] == "--" {
-			argv = argv[1:]
-		}
-		code, err := svc.Exec(ctx, t.ID, *session, argv, os.Stdin, os.Stdout, os.Stderr)
-		if err != nil {
-			return err
-		}
-		if code != 0 {
-			svc.Close()
-			os.Exit(code)
-		}
 	case "backup":
-		t, err := svc.GetTarget(ctx, arg(1))
-		if err != nil {
-			return err
-		}
-		s, err := svc.Backup(ctx, projectID, t.ID, *session)
+		s, err := svc.Backup(ctx, projectID, arg(1), *session)
 		if err != nil {
 			return err
 		}
 		printJSON(s)
 	case "snapshots":
-		t, err := svc.GetTarget(ctx, arg(1))
-		if err != nil {
-			return err
-		}
-		l, err := svc.Snapshots(ctx, projectID, t.ID)
+		l, err := svc.Snapshots(ctx, projectID, arg(1))
 		if err != nil {
 			return err
 		}
 		printJSON(l)
-	case "restore":
-		t, err := svc.GetTarget(ctx, arg(1))
+	case "restore": // restore CLUSTER SERVICE SNAPSHOT
+		s, err := service(arg(1), arg(2))
 		if err != nil {
 			return err
 		}
-		return svc.Restore(ctx, projectID, t.ID, arg(2))
+		return svc.RestoreService(ctx, s.ID, arg(3))
 	case "status":
-		t, err := svc.GetTarget(ctx, arg(1))
-		if err != nil {
-			return err
-		}
-		st, err := svc.BackupStatus(ctx, projectID, t.ID)
+		st, err := svc.BackupStatus(ctx, projectID, arg(1))
 		if err != nil {
 			return err
 		}
 		printJSON(st)
 	case "audit":
-		t, err := svc.GetTarget(ctx, arg(1))
+		c, err := svc.Cluster(ctx, arg(1))
 		if err != nil {
 			return err
 		}
-		l, err := svc.Audit(ctx, t.ID, 0)
+		l, err := svc.Audit(ctx, c.ID, 0)
 		if err != nil {
 			return err
 		}

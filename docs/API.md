@@ -216,42 +216,39 @@ Types are in `internal/core/deploy.go`.
 |---|---|---|
 | GET | `/machines` | -> `{"unavailable"?, "cluster_unavailable"?, "installs": [MachineInstall]}`, newest first; the first two say why this server cannot install fleet or cluster machines. `state` is `queued`, `installing`, `installed`, `failed` or `interrupted` (cut off, `error` says why); `holds_restart`: Galactus was told to stop and waits for this one |
 | POST | `/machines/look` | `{"host", "port"?, "user"?, "key_id", "role"?}` logs in and changes nothing; `role` is `fleet` (default) or `cluster` -> `{"system", "name", "host_key", "disks": [{"path", "size", "model"}]}` |
-| POST | `/machines` | the same, and `"name", "disk", "host_key", "authorized_key"?`: erases the disk and installs a fleet machine, or a cluster machine, which then joins -> `MachineInstall`, with the state `installing`, or `queued` while this server has no memory for one more; 409 while the same address or name is being installed |
+| POST | `/machines` | the same, and `"name", "disk", "host_key", "authorized_key"?`, for a cluster machine also `"cluster_id"`: erases the disk and installs a fleet machine, or a cluster machine, which then joins -> `MachineInstall`, with the state `installing`, or `queued` while this server has no memory for one more; 409 while the same address or name is being installed |
 | DELETE | `/machines/{id}` | takes a queued installation back, or forgets one that ended -> `{}`; 409 while it runs |
 | GET | `/machines/{id}/logs?follow=1` | -> `text/plain` stream |
 | GET | `/deploy/keys` | -> `[SSHKey]` |
 | POST | `/deploy/keys` | `{"name"}` generates -> `SSHKey` |
 | POST | `/deploy/keys/import` | `{"name", "private_key"}` -> `SSHKey` |
-| DELETE | `/deploy/keys/{id}` | 409 while a target uses it -> `{}` |
-| GET | `/cluster` | -> `ClusterView`: `{"machines": [ClusterMachine], "services": [ClusterService]}` (docs/cluster.md) |
-| POST | `/cluster/machines` | `{"name", "host", "port"?, "key_id"}` adds a server that is a cluster machine already -> `ClusterMachine` |
-| POST | `/cluster/machines/{id}/drain` | `{"drain": bool}` moves its services away and places none, or ends that -> `{}` at once |
-| DELETE | `/cluster/machines/{id}` | -> `{}`; 409 while services are placed there |
-| POST | `/cluster/services/{id}/move` | `{"machine_id"?, "from_backup"?}` -> `{}` when the move has started; without a machine, where most memory is free |
-| DELETE | `/cluster/services/{id}` | stops it; its data stays on the machine -> `{}` |
-| GET | `/cluster/services/{id}/logs?lines={n}` | -> `text/plain`, the last lines it printed |
-| GET | `/cluster/services/{id}/snapshots` | -> `[BackupSnapshot]` |
-| POST | `/cluster/services/{id}/restore` | `{"snapshot_id"}` -> `{}` |
-| GET | `/deploy/targets` | -> `[DeployTarget]`; with a cluster also the one with the ID `cluster`, which cannot be changed or deleted here |
-| POST | `/deploy/targets` | `DeployTarget` without ID -> `DeployTarget` |
-| PUT | `/deploy/targets/{id}` | `DeployTarget` -> `DeployTarget` |
-| DELETE | `/deploy/targets/{id}` | -> `{}` |
-| POST | `/deploy/targets/{id}/check` | -> `TargetInfo` |
-| GET | `/deploy/targets/{id}/audit?limit={n}` | -> `[AuditEntry]` |
-| GET | `/deployments?project={id}&target={id}&limit={n}` | -> `[Deployment]` |
-| POST | `/deployments` | `DeployRequest` -> `Deployment` |
+| DELETE | `/deploy/keys/{id}` | 409 while a machine uses it -> `{}` |
+| GET | `/clusters` | -> `[ClusterView]`, by name: `{"id", "name", "created_at", "machines": [ClusterMachine], "services": [ClusterService]}` (docs/cluster.md) |
+| POST | `/clusters` | `{"name"}` -> `Cluster`; 409 when the name is taken |
+| PUT | `/clusters/{id}` | `{"name"}` renames it -> `Cluster` |
+| DELETE | `/clusters/{id}` | -> `{}`; 409 while it has machines |
+| POST | `/clusters/{id}/machines` | `{"name", "host", "port"?, "key_id"}` adds a server that is a cluster machine already -> `ClusterMachine` |
+| GET | `/clusters/{id}/audit?limit={n}` | -> `[AuditEntry]` |
+| POST | `/clusters/machines/{id}/drain` | `{"drain": bool}` moves its services away and places none, or ends that -> `{}` at once |
+| DELETE | `/clusters/machines/{id}` | -> `{}`; 409 while services are placed there |
+| POST | `/clusters/services/{id}/move` | `{"machine_id"?, "from_backup"?}` -> `{}` when the move has started; without a machine, where most memory is free. Only within its cluster |
+| DELETE | `/clusters/services/{id}` | stops it; its data stays on the machine -> `{}` |
+| GET | `/clusters/services/{id}/logs?lines={n}` | -> `text/plain`, the last lines it printed |
+| GET | `/clusters/services/{id}/snapshots` | -> `[BackupSnapshot]` |
+| POST | `/clusters/services/{id}/restore` | `{"snapshot_id"}` -> `{}` |
+| GET | `/deployments?project={id}&cluster={id}&limit={n}` | -> `[Deployment]` |
+| POST | `/deployments` | `{"project_id", "cluster", "ref"?, "skip_backup"?}`, `cluster` is an ID or a name -> `Deployment` |
 | GET | `/deployments/{id}` | -> `Deployment` |
 | POST | `/deployments/{id}/cancel` | -> `Deployment` with `canceling: true`; it ends as `canceled`. 409 when it has ended or is being confirmed or undone |
 | GET | `/deployments/{id}/logs?follow=1` | -> `text/plain` stream |
-| POST | `/deployments/rollback` | `{"project_id", "target_id"}` -> `Deployment` |
-| GET | `/backups?project={id}&target={id}` | -> `{"status": BackupStatus, "snapshots": [BackupSnapshot]}` |
-| POST | `/backups` | `{"project_id", "target_id"}` -> `BackupSnapshot` |
-| POST | `/backups/restore` | `{"project_id", "target_id", "snapshot_id"}` -> `{}` |
+| POST | `/deployments/rollback` | `{"project_id", "cluster_id"}` -> `Deployment` |
+| GET | `/backups?project={id}&cluster={id}` | -> `{"status": BackupStatus, "snapshots": [BackupSnapshot]}` |
+| POST | `/backups` | `{"project_id", "cluster_id"}` -> `BackupSnapshot` |
 
 ## Live updates additions
 
-Further SSE topics: `project`, `deployment`, `target`, `cluster` (payload:
-`ClusterView`, administrators only), `machines` (payload: every
+Further SSE topics: `project`, `deployment`, `clusters` (payload:
+`[ClusterView]`, every cluster, administrators only), `machines` (payload: every
 `MachineInstall`, administrators only), `disk` (payload: `DiskStatus`, when the
 level changes and every 30 s while space is short), `preview`,
 `preview.removed` (payload: the preview ID as a JSON string), `session.delta`
@@ -351,20 +348,18 @@ Routes that need a confirmed session:
 
 | Route | Why |
 |---|---|
-| `POST /backups/restore` | replaces the live data of a deployment |
 | `POST /machines` | erases a disk, and this server keeps a root login there |
-| `POST /cluster/machines` | the server is given production services and their data |
-| `DELETE /cluster/machines/{id}`, `DELETE /cluster/services/{id}` | takes production down |
-| `POST /cluster/services/{id}/move` with `from_backup` | gives up what was written since the backup |
-| `POST /cluster/services/{id}/restore` | replaces the live data of a service |
+| `POST /clusters/{id}/machines` | the server is given services and their data |
+| `DELETE /clusters/machines/{id}`, `DELETE /clusters/services/{id}` | takes down what runs there |
+| `POST /clusters/services/{id}/move` with `from_backup` | gives up what was written since the backup |
+| `POST /clusters/services/{id}/restore` | replaces the live data of a service |
 | `DELETE /deploy/keys/{id}` | the private key cannot be recovered |
-| `DELETE /deploy/targets/{id}` | removes the target with its pinned host key and audit trail |
-| `PUT /deploy/targets/{id}` | can point a (production) target at another machine, replace the pinned host key, or open it to agent commands |
 | `DELETE /auth/passkeys/{id}` | removes a way to log in |
 | `POST /auth/register/begin` while logged in and a passkey exists | a new passkey is a permanent way in; a stolen session cookie must not be able to create one |
 
 Not in the set, deliberately: starting deployments and rollbacks (agents may
-do both without approval, R10.4), archiving projects, removing nodes and
+do both without approval, R10.4), creating, renaming and deleting (empty)
+clusters, archiving projects, removing nodes and
 accounts (all can be undone or redone from the UI), deleting a closed session.
 
 ## Auth additions (details)
@@ -472,23 +467,17 @@ is not a PNG.
 
 ## Deployments (details)
 
-- `POST /deploy/targets` ignores an `id` in the body (it always creates).
-  `name`, `host`, `key_id` are required, `kind` is `test` or `production`.
-- `PUT /deploy/targets/{id}` replaces the target with the body (send the whole
-  object, including `host_key`; an empty `host_key` un-pins it). 404 if `{id}`
-  is not a target ID. Needs a confirmed session.
 - `POST /deploy/keys/import`: the private key is passed to the key store and
   appears in no response or log.
-- `GET /backups` needs both `project` and `target`.
-- `POST /deployments/rollback`, `POST /backups` and `POST /backups/restore`
-  act as the user (no session).
+- `GET /backups` needs both `project` and `cluster`.
+- `POST /deployments/rollback` and `POST /backups` act as the user (no session).
 
 ## Live updates (details)
 
 - Topics: `session.event`, `session.state`, `session.delta`, `question`,
   `idea`, `node`, `node.removed`, `job`, `account`, `account.removed`,
   `pull_request`, `project`, `preview`, `preview.removed`, `deployment`,
-  `target`, `cluster`, `machines`, `disk`. A stream without `?topics=` delivers exactly these.
+  `clusters`, `machines`, `disk`. A stream without `?topics=` delivers exactly these.
 - `session.delta` is coalesced per client: the pieces of one session that
   arrive within about 50 ms are joined into one event (`Event` with kind
   `delta`, `seq` 0, data `{"text", "thinking": bool}`; a change between
@@ -1104,7 +1093,7 @@ user may see. Each project, account and node has a level per user: `read`,
 | account `manage` | remove, disable, the login terminal |
 | node `use` | `GET /nodes/{id}`, `POST /previews` for it |
 | node `manage` | remove, limits, screenshot |
-| `instance.manage` | `/deploy/*`, `/deployments`, `/backups` |
+| `instance.manage` | `/deploy/*`, `/clusters`, `/deployments`, `/backups` |
 | `users.manage` | `PATCH`, `DELETE /users/{id}`, `/invites` |
 
 With the sandbox switched off (`sandbox.disabled`), routes that tell an

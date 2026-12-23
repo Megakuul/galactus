@@ -15,8 +15,8 @@ import (
 //
 // A deployment runs under a context of its own (run.ctx). Cancel ends it, and
 // the pipeline then does what it does after any other failure: before the
-// activation there is nothing to undo, during it the target goes back to the
-// previous system. The two never race for the target: settle decides, once,
+// activation there is nothing to undo, during it the cluster goes back to what
+// ran before. The two never race: settle decides, once,
 // whether a deployment can still be canceled, and it is asked right before
 // the step that cannot be taken back.
 
@@ -69,7 +69,7 @@ func (s *Service) Cancel(ctx context.Context, deploymentID string) (core.Deploym
 	if err != nil {
 		return core.Deployment{}, err
 	}
-	_, done := s.audit(core.AuditEntry{TargetID: rec.TargetID, ProjectID: rec.ProjectID, Action: "cancel",
+	_, done := s.audit(core.AuditEntry{ClusterID: rec.ClusterID, ProjectID: rec.ProjectID, Action: "cancel",
 		Detail: fmt.Sprintf("cancel %s %s while %s", rec.Kind, rec.ID, rec.State)})
 	done("requested")
 	rec.Canceling = true
@@ -78,14 +78,14 @@ func (s *Service) Cancel(ctx context.Context, deploymentID string) (core.Deploym
 	return rec.Deployment, nil
 }
 
-// stopLeft ends what a canceled deployment still runs on the targets: a
+// stopLeft ends what a canceled deployment still runs on the machines: a
 // command outlives the connection it was started over. It returns a remark
 // for the user when that could not be made sure of.
-func (s *Service) stopLeft(rec *record, lg *deployLog, targets ...core.DeployTarget) string {
+func (s *Service) stopLeft(rec *record, lg *deployLog, machines ...clusterMachine) string {
 	var mu sync.Mutex
 	var failed []string
 	var wg sync.WaitGroup
-	for _, t := range targets {
+	for _, t := range machines {
 		wg.Go(func() {
 			ctx, cancel := context.WithTimeout(s.ctx, s.tm.probe)
 			defer cancel()
@@ -108,7 +108,7 @@ func (s *Service) stopLeft(rec *record, lg *deployLog, targets ...core.DeployTar
 
 type markKey struct{}
 
-// withMark makes the commands started on a target under ctx recognisable as
+// withMark makes the commands started on a machine under ctx recognisable as
 // those of the deployment, so that stop finds them.
 func withMark(ctx context.Context, deployID string) context.Context {
 	return context.WithValue(ctx, markKey{}, deployID)
@@ -129,7 +129,7 @@ func markOf(ctx context.Context) string {
 // not carry it and get to clean up; as they may start another command then, it
 // looks until nothing is left. What systemd runs, an activation above all, is
 // not touched.
-func (r *sshRemote) stop(ctx context.Context, t core.DeployTarget, deployID string, log io.Writer) error {
+func (r *sshRemote) stop(ctx context.Context, t clusterMachine, deployID string, log io.Writer) error {
 	if !idRE.MatchString(deployID) {
 		return fmt.Errorf("invalid deployment id %q", deployID)
 	}

@@ -109,13 +109,10 @@ func newHarnessWith(t *testing.T, tweak func(h *harness, d *agentapi.Deps), node
 		inbox:    agentapitest.NewInbox(),
 		projects: agentapitest.NewProjects(core.Project{ID: "p1", Slug: "demo", Name: "Demo", GitHubRepo: "u/demo", DefaultBranch: "main", Delivery: core.DeliveryPullRequest}),
 		previews: &agentapitest.Previews{Domain: "preview.example.com"},
-		deploys: agentapitest.NewDeployments(
-			core.DeployTarget{ID: "t1", Name: "staging", Kind: core.TargetTest, Host: "staging.example.com", HostKey: "ssh-ed25519 AAAA", AllowExec: true},
-			core.DeployTarget{ID: "t2", Name: "prod", Kind: core.TargetProduction, Host: "example.com", HostKey: "ssh-ed25519 BBBB"},
-		),
-		bus:  &agentapitest.Bus{},
-		dir:  t.TempDir(),
-		head: "0123456789abcdef0123456789abcdef01234567",
+		deploys:  agentapitest.NewDeployments(agentapitest.NewCluster("staging"), agentapitest.NewCluster("prod")),
+		bus:      &agentapitest.Bus{},
+		dir:      t.TempDir(),
+		head:     "0123456789abcdef0123456789abcdef01234567",
 	}
 	// The CLI looks for the enclosing git working tree.
 	if err := os.Mkdir(filepath.Join(h.dir, ".git"), 0o755); err != nil {

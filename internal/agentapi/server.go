@@ -231,7 +231,7 @@ func (s *Server) followSessions(ch <-chan core.Message) {
 }
 
 // Active reports whether the agent of the session is waiting on galactus
-// right now: a `galactus run` (or matrix, fetch, exec) stream is attached, a
+// right now: a `galactus run` (or matrix, fetch) stream is attached, a
 // followed job or deployment log is open, a deployment or backup request is in
 // flight, or a blocking `galactus ask` / `answer --wait` is pending. The
 // session manager uses it to tell a working agent from a stalled one.
@@ -356,7 +356,7 @@ type session struct {
 
 	// busy counts requests during which the agent waits on galactus.
 	busy atomic.Int32
-	// streams counts open run and exec streams, bounded by maxStreams.
+	// streams counts open run streams, bounded by maxStreams.
 	streams atomic.Int32
 	// delegating counts the delegates this session waits for (delegate.go).
 	delegating atomic.Int32
@@ -401,13 +401,12 @@ func newSession(srv *Server, s core.Session, dir, path string) *session {
 	mux.HandleFunc("GET "+wire.PathArtifacts, ss.handleArtifacts)
 	mux.HandleFunc("POST "+wire.PathArtifacts, ss.handleArtifactPut)
 	mux.HandleFunc("DELETE "+wire.PathArtifact, ss.handleArtifactDelete)
-	mux.HandleFunc("GET "+wire.PathTargets, ss.handleTargets)
+	mux.HandleFunc("GET "+wire.PathClusters, ss.handleClusters)
 	mux.HandleFunc("GET "+wire.PathDeployments, ss.handleDeployments)
 	mux.HandleFunc("POST "+wire.PathDeployments, ss.handleDeploy)
 	mux.HandleFunc("GET "+wire.PathDeployment, ss.handleDeployment)
 	mux.HandleFunc("GET "+wire.PathDeploymentLogs, ss.handleDeploymentLogs)
 	mux.HandleFunc("POST "+wire.PathRollback, ss.handleRollback)
-	mux.HandleFunc("POST "+wire.PathExec, ss.handleExec)
 	mux.HandleFunc("POST "+wire.PathDelegate, ss.handleDelegate)
 	mux.HandleFunc("GET "+wire.PathBackups, ss.handleBackups)
 	mux.HandleFunc("POST "+wire.PathBackups, ss.handleBackup)
@@ -500,7 +499,7 @@ func (ss *session) untrackConn(c net.Conn) {
 
 // ---------------------------------------------------------------- streams
 
-// streamConn is the hijacked connection of one `galactus run` or `exec`.
+// streamConn is the hijacked connection of one `galactus run`.
 type streamConn struct {
 	conn net.Conn
 	br   *bufio.Reader
@@ -518,7 +517,7 @@ func (ss *session) upgrade(w http.ResponseWriter, r *http.Request) (sc *streamCo
 	}
 	if n := ss.streams.Add(1); n > int32(ss.srv.maxStreams) {
 		ss.streams.Add(-1)
-		writeErr(w, http.StatusTooManyRequests, wire.CodeConflict, fmt.Sprintf("this session already has %d run, matrix, fetch or exec streams open, the most it may have; wait for some to end, or start long-running servers with --detach", ss.srv.maxStreams))
+		writeErr(w, http.StatusTooManyRequests, wire.CodeConflict, fmt.Sprintf("this session already has %d run, matrix or fetch streams open, the most it may have; wait for some to end, or start long-running servers with --detach", ss.srv.maxStreams))
 		return nil, nil, false
 	}
 	conn, brw, err := http.NewResponseController(w).Hijack()

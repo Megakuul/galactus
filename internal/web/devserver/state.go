@@ -147,7 +147,7 @@ type server struct {
 	chatty     map[string]func(n int) string // running jobs that keep printing
 	chattyN    map[string]int
 	machines   map[string]*core.MachineInstall
-	cluster    core.ClusterView
+	clusters   map[string]*core.ClusterView
 	logs       map[string]*logBuf // key: job ID or "dep:"+deployment ID
 	previews   map[string]*core.Preview
 	artifacts  map[string]*artifact // key: session ID + "/" + name
@@ -163,9 +163,8 @@ type server struct {
 	autoIdeasGen int // ends the starter of earlier settings
 
 	keys        map[string]*core.SSHKey
-	targets     map[string]*core.DeployTarget
 	deployments map[string]*core.Deployment
-	backups     map[string]*backupSet // key: project + "|" + target
+	backups     map[string]*backupSet // key: project + "|" + cluster
 	audit       []core.AuditEntry
 
 	subs  map[chan sseMsg]subscriber
@@ -222,7 +221,7 @@ func newServer(opt options) *server {
 		artifacts:   map[string]*artifact{},
 		uploads:     map[string]bool{},
 		keys:        map[string]*core.SSHKey{},
-		targets:     map[string]*core.DeployTarget{},
+		clusters:    map[string]*core.ClusterView{},
 		deployments: map[string]*core.Deployment{},
 		backups:     map[string]*backupSet{},
 		subs:        map[chan sseMsg]subscriber{},
@@ -274,7 +273,7 @@ var allTopics = map[string]bool{
 	core.TopicSessionEvent: true, core.TopicSessionState: true, topicSessionDelta: true,
 	core.TopicQuestion: true, core.TopicIdea: true, core.TopicNode: true, core.TopicJob: true,
 	core.TopicAccount: true, core.TopicPullRequest: true, core.TopicDelivery: true, core.TopicProject: true,
-	core.TopicDeployment: true, core.TopicTarget: true, core.TopicPreview: true, core.TopicCluster: true, core.TopicMachines: true, core.TopicDisk: true,
+	core.TopicDeployment: true, core.TopicPreview: true, core.TopicClusters: true, core.TopicMachines: true, core.TopicDisk: true,
 	topicPreviewRemoved: true, core.TopicNodeRemoved: true, core.TopicAccountRemoved: true,
 }
 

@@ -1,6 +1,6 @@
-# What makes a NixOS server a machine of the production cluster
-# (docs/cluster.md): the private network between the machines, the reverse
-# proxy, and what Galactus needs to deploy and back up over SSH.
+# What makes a NixOS server a machine of a cluster (docs/cluster.md): the
+# private network between the machines, the reverse proxy, and what Galactus
+# needs to deploy and back up over SSH.
 #
 # Nothing here says which services run. The control plane writes that to
 # /var/lib/galactus-cluster (addresses, peers, Caddyfile) and
@@ -20,12 +20,12 @@ let
   interface = "galactus0";
   netPort = 51871;
   caddy = lib.getExe cfg.caddyPackage;
+  # Sources and the scheduled backups, written by the control plane.
+  deployDir = "/var/lib/galactus-deploy";
 in
 {
-  imports = [ ./deploy-target.nix ];
-
   options.services.galactus-cluster-machine = {
-    enable = lib.mkEnableOption "being a machine of the Galactus production cluster";
+    enable = lib.mkEnableOption "being a machine of a Galactus cluster";
 
     authorizedKeys = lib.mkOption {
       type = lib.types.listOf lib.types.str;
@@ -44,14 +44,20 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    services.galactus-deploy-target = {
-      enable = true;
-      authorizedKeys = cfg.authorizedKeys;
-    };
+    assertions = [
+      {
+        assertion = config.nix.enable;
+        message = "services.galactus-cluster-machine needs nix.enable: services are built on the machine.";
+      }
+    ];
+
+    services.openssh.enable = lib.mkDefault true;
+    users.users.root.openssh.authorizedKeys.keys = cfg.authorizedKeys;
 
     environment.etc."galactus-cluster-machine".text = "1\n";
     environment.systemPackages = [
       pkgs.curl
+      pkgs.restic # run by Galactus for every backup and restore
       pkgs.wireguard-tools
     ];
 
@@ -74,7 +80,60 @@ in
       ];
     };
 
-    systemd.tmpfiles.rules = [ "d ${base} 0755 root root -" ];
+    systemd.tmpfiles.rules = [
+      "d ${base} 0755 root root -"
+      "d ${deployDir} 0700 root root -"
+      "d ${deployDir}/projects 0700 root root -"
+      "d /var/cache/galactus-deploy 0700 root root -"
+    ];
+
+    # The script and the repository's credentials (backup.env, root only) of
+    # each service with data are delivered over SSH after a deployment, and so
+    # is the schedule, as a drop-in of the timer.
+    systemd.services.galactus-backup = {
+      description = "Galactus: scheduled backup of deployed services";
+      # Backups must reach the repository; a failed attempt is retried at the
+      # next timer run, not in a loop.
+      after = [ "network-online.target" ];
+      wants = [ "network-online.target" ];
+      path = [
+        pkgs.restic
+        pkgs.bash
+        pkgs.coreutils
+        pkgs.gnused
+        pkgs.util-linux
+        pkgs.openssh # restic sftp: repositories
+      ];
+      serviceConfig = {
+        Type = "oneshot";
+        UMask = "0077";
+        # A backup must not make the service it backs up slow.
+        Nice = 10;
+        IOSchedulingClass = "idle";
+      };
+      # Each script records its own result in backup.last_success or
+      # backup.last_error, which Galactus reads.
+      script = ''
+        rc=0
+        shopt -s nullglob
+        for script in ${deployDir}/projects/*/backup.sh; do
+          echo "running $script"
+          bash "$script" scheduled || rc=1
+        done
+        exit "$rc"
+      '';
+    };
+
+    systemd.timers.galactus-backup = {
+      description = "Galactus: scheduled backup of deployed services";
+      wantedBy = [ "timers.target" ];
+      timerConfig = {
+        OnCalendar = "daily"; # until the control plane delivered its own
+        # Catch up after downtime instead of skipping a day.
+        Persistent = true;
+        RandomizedDelaySec = "5m";
+      };
+    };
 
     # Restarting this changes the peers in place: tunnels that stay keep
     # their connections.

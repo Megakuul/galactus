@@ -260,23 +260,20 @@ func TestRoutes(t *testing.T) {
 		{"POST", "/deploy/keys/import", obj{"name": "imported", "private_key": "hello"}, 400, false, nil},
 		{"POST", "/deploy/keys/import", obj{"name": "imported", "private_key": "-----BEGIN OPENSSH PRIVATE KEY-----\nb3Blbg==\n-----END OPENSSH PRIVATE KEY-----\n"}, 200, false, []string{"id"}},
 		{"DELETE", "/deploy/keys/key-deploy", nil, 409, false, nil},
-		{"DELETE", "/deploy/keys/key-hetzner", nil, 200, false, nil},
-		{"GET", "/deploy/targets", nil, 200, true, []string{"id", "name", "kind", "host", "key_id", "allow_exec", "build_on"}},
-		{"POST", "/deploy/targets", obj{"name": "canary", "kind": "test", "host": "canary.example.org", "key_id": "key-deploy", "allow_exec": true}, 200, false, []string{"id", "name"}},
-		{"POST", "/deploy/targets", obj{"name": "Bad Name", "kind": "test", "host": "x", "key_id": "key-deploy"}, 400, false, nil},
-		{"PUT", "/deploy/targets/tgt-edge", obj{"name": "edge", "kind": "test", "host": "203.0.113.41", "key_id": "key-deploy"}, 200, false, []string{"host"}},
-		{"POST", "/deploy/targets/tgt-staging/check", nil, 200, false, []string{"reachable", "host_key", "nixos_version", "system", "current_system"}},
-		{"POST", "/deploy/targets/tgt-edge/check", nil, 200, false, []string{"reachable", "error"}},
-		{"GET", "/deploy/targets/tgt-staging/audit?limit=5", nil, 200, true, []string{"time", "target_id", "action", "detail", "result"}},
-		{"GET", "/deployments", nil, 200, true, []string{"id", "project_id", "target_id", "state", "commit", "started_at"}},
-		{"GET", "/deployments?project=orbit-notes&target=tgt-staging&limit=3", nil, 200, true, []string{"id"}},
+		{"DELETE", "/deploy/keys/key-hetzner", nil, 409, false, nil},
+		{"GET", "/clusters", nil, 200, true, []string{"id", "name", "created_at", "machines", "services"}},
+		{"POST", "/clusters", obj{"name": "canary"}, 200, false, []string{"id", "name", "created_at"}},
+		{"POST", "/clusters", obj{"name": "Bad Name"}, 400, false, nil},
+		{"POST", "/clusters", obj{"name": "staging"}, 409, false, nil},
+		{"GET", "/clusters/cl-staging/audit?limit=5", nil, 200, true, []string{"time", "cluster_id", "action", "detail", "result"}},
+		{"GET", "/deploy/targets", nil, 404, false, nil}, // from before there were several clusters
+		{"GET", "/deployments", nil, 200, true, []string{"id", "project_id", "cluster_id", "state", "commit", "started_at"}},
+		{"GET", "/deployments?project=orbit-notes&cluster=cl-staging&limit=3", nil, 200, true, []string{"id"}},
 		{"GET", "/deployments/" + depShowcase, nil, 200, false, []string{"id", "session_id"}},
-		{"POST", "/deployments", obj{"project_id": "orbit-notes", "target": "prod"}, 409, false, nil}, // one is on its way
-		{"POST", "/deployments", obj{"project_id": "orbit-notes", "target": "staging"}, 200, false, []string{"id", "state"}},
-		{"GET", "/backups?project=orbit-notes&target=tgt-prod", nil, 200, false, []string{"status", "snapshots"}},
-		{"POST", "/backups", obj{"project_id": "orbit-notes", "target_id": "tgt-prod"}, 200, false, []string{"id", "time", "size_bytes", "commit"}},
-		{"POST", "/backups/restore", obj{"project_id": "orbit-notes", "target_id": "tgt-prod", "snapshot_id": "nope"}, 404, false, nil},
-		{"DELETE", "/deploy/targets/tgt-edge", nil, 200, false, nil},
+		{"POST", "/deployments", obj{"project_id": "orbit-notes", "cluster": "hetzer"}, 409, false, nil}, // one is on its way
+		{"POST", "/deployments", obj{"project_id": "orbit-notes", "cluster": "staging"}, 200, false, []string{"id", "state"}},
+		{"GET", "/backups?project=orbit-notes&cluster=cluster", nil, 200, false, []string{"status", "snapshots"}},
+		{"POST", "/backups", obj{"project_id": "orbit-notes", "cluster_id": "cluster"}, 200, false, []string{"id", "time", "size_bytes", "commit"}},
 
 		{"GET", "/push/key", nil, 200, false, []string{"public_key"}},
 		{"POST", "/push/subscribe", obj{"endpoint": "https://push.example/abc", "keys": obj{"p256dh": "x", "auth": "y"}}, 200, false, nil},
@@ -1406,15 +1403,17 @@ func TestDeployAndNodes(t *testing.T) {
 	// A deployment to staging goes through its states to live and its log
 	// can be followed to the end.
 	var d core.Deployment
-	h.want(200, "POST", "/deployments", obj{"project_id": "orbit-notes", "target": "staging"}, &d)
-	h.want(409, "POST", "/deployments", obj{"project_id": "galactus", "target": "tgt-staging"}, nil)
+	h.want(200, "POST", "/deployments", obj{"project_id": "orbit-notes", "cluster": "staging"}, &d)
+	h.want(409, "POST", "/deployments", obj{"project_id": "orbit-notes", "cluster": "cl-staging"}, nil)
+	// Another project, or another cluster, does not wait for it.
+	h.want(200, "POST", "/deployments", obj{"project_id": "galactus", "cluster": "cl-staging"}, nil)
 	res, err := h.c.Get(h.srv.URL + apiPrefix + "/deployments/" + d.ID + "/logs?follow=1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	log, _ := io.ReadAll(res.Body)
 	res.Body.Close()
-	if !strings.Contains(string(log), "building '/nix/store/") || !strings.HasSuffix(strings.TrimSpace(string(log)), d.PreviousSystem) {
+	if !strings.Contains(string(log), "building '/nix/store/") || !strings.HasSuffix(strings.TrimSpace(string(log)), "galactus: live") {
 		t.Errorf("followed log: %.300s", log)
 	}
 	h.want(200, "GET", "/deployments/"+d.ID, nil, &d)
@@ -1422,26 +1421,27 @@ func TestDeployAndNodes(t *testing.T) {
 		t.Errorf("after the log ended the deployment is %s", d.State)
 	}
 	var rb core.Deployment
-	h.want(200, "POST", "/deployments/rollback", obj{"project_id": "orbit-notes", "target_id": "tgt-staging"}, &rb)
+	h.want(200, "POST", "/deployments/rollback", obj{"project_id": "orbit-notes", "cluster_id": "cl-staging"}, &rb)
 	h.waitFor("the rollback", func() bool {
 		h.want(200, "GET", "/deployments/"+rb.ID, nil, &rb)
 		return rb.State == core.DeployRolledBack
 	})
-	if rb.System != d.PreviousSystem {
-		t.Errorf("rolled back to %s, want %s", rb.System, d.PreviousSystem)
+	if rb.Commit != "a41c9e7d02b6" || !rb.Rollback {
+		t.Errorf("rolled back to %+v", rb)
 	}
+	h.want(409, "POST", "/deployments/rollback", obj{"project_id": "orbit-notes", "cluster_id": "cl-staging"}, nil)
 	var stopped core.Deployment
-	h.want(200, "POST", "/deployments", obj{"project_id": "orbit-notes", "target": "staging"}, &stopped)
+	h.want(200, "POST", "/deployments", obj{"project_id": "orbit-notes", "cluster": "staging"}, &stopped)
 	h.want(200, "POST", "/deployments/"+stopped.ID+"/cancel", nil, nil)
 	h.waitFor("the cancellation", func() bool {
 		h.want(200, "GET", "/deployments/"+stopped.ID, nil, &stopped)
 		return stopped.State == core.DeployCanceled
 	})
 	h.want(409, "POST", "/deployments/"+stopped.ID+"/cancel", nil, nil)
-	// A target that was never checked fails.
+	// A deployment that fails.
 	var bad core.Deployment
-	h.want(200, "POST", "/deployments", obj{"project_id": "orbit-notes", "target": "edge"}, &bad)
-	h.waitFor("the deployment to edge to fail", func() bool {
+	h.want(200, "POST", "/deployments", obj{"project_id": "orbit-notes", "cluster": "staging", "ref": "broken"}, &bad)
+	h.waitFor("the deployment to fail", func() bool {
 		h.want(200, "GET", "/deployments/"+bad.ID, nil, &bad)
 		return bad.State == core.DeployFailed && bad.Error != ""
 	})
@@ -1454,39 +1454,33 @@ func TestDeployAndNodes(t *testing.T) {
 	if len(all) < 10 || !seen[core.DeployLive] || !seen[core.DeployFailed] || !seen[core.DeployRolledBack] {
 		t.Errorf("%d deployments, states %v", len(all), seen)
 	}
-	var info core.TargetInfo
-	h.want(200, "POST", "/deploy/targets/tgt-edge/check", nil, &info)
-	if info.Reachable || info.Error == "" {
-		t.Errorf("edge should fail its check: %+v", info)
-	}
 	var backups struct {
 		Status    core.BackupStatus
 		Snapshots []core.BackupSnapshot
 	}
-	h.want(200, "GET", "/backups?project=orbit-notes&target=tgt-prod", nil, &backups)
+	h.want(200, "GET", "/backups?project=orbit-notes&cluster=cluster", nil, &backups)
 	if len(backups.Snapshots) != 6 || !backups.Status.Configured {
 		t.Errorf("backups: %+v", backups)
 	}
-	h.want(200, "POST", "/backups", obj{"project_id": "orbit-notes", "target_id": "tgt-prod"}, nil)
-	h.want(200, "POST", "/backups/restore", obj{"project_id": "orbit-notes", "target_id": "tgt-prod", "snapshot_id": backups.Snapshots[0].ID}, nil)
-	h.want(200, "GET", "/backups?project=orbit-notes&target=tgt-prod", nil, &backups)
-	if len(backups.Snapshots) != 7 || backups.Status.Snapshots != 7 {
+	h.want(200, "POST", "/backups", obj{"project_id": "orbit-notes", "cluster_id": "cluster"}, nil)
+	h.want(200, "GET", "/backups?project=orbit-notes&cluster=cluster", nil, &backups)
+	if len(backups.Snapshots) != 7 {
 		t.Errorf("after a backup: %d snapshots", len(backups.Snapshots))
 	}
 	var audit []core.AuditEntry
 	total := 0
 	actions := map[string]bool{}
-	for _, tgt := range []string{"tgt-staging", "tgt-prod"} {
-		h.want(200, "GET", "/deploy/targets/"+tgt+"/audit", nil, &audit)
+	for _, c := range []string{"cl-staging", "cluster"} {
+		h.want(200, "GET", "/clusters/"+c+"/audit", nil, &audit)
 		total += len(audit)
 		for i, a := range audit {
 			actions[a.Action] = true
 			if i > 0 && a.Time.After(audit[i-1].Time) {
-				t.Errorf("audit of %s is not newest first", tgt)
+				t.Errorf("audit of %s is not newest first", c)
 			}
 		}
 	}
-	if total < 25 || !actions["deploy"] || !actions["exec"] || !actions["backup"] || !actions["rollback"] || !actions["restore"] {
+	if total < 25 || !actions["deploy"] || !actions["move"] || !actions["backup"] || !actions["rollback"] || !actions["restore"] {
 		t.Errorf("audit: %d entries, actions %v", total, actions)
 	}
 
@@ -1859,10 +1853,11 @@ func TestReauth(t *testing.T) {
 		body         any
 		after        int // status once confirmed
 	}{
-		{"POST", "/backups/restore", obj{"project_id": "orbit-notes", "target_id": "tgt-prod", "snapshot_id": "nope"}, 404},
-		{"DELETE", "/deploy/keys/key-hetzner", nil, 200},
-		{"PUT", "/deploy/targets/nope", obj{}, 404},
-		{"DELETE", "/deploy/targets/tgt-edge", nil, 200},
+		{"POST", "/clusters/services/svc-orbit-sync/restore", obj{"snapshot_id": "nope"}, 404},
+		{"DELETE", "/deploy/keys/key-hetzner", nil, 409},
+		{"POST", "/clusters/nope/machines", obj{}, 404},
+		{"DELETE", "/clusters/machines/node-1", nil, 409},
+		{"DELETE", "/clusters/services/svc-home-status", nil, 200},
 		{"PUT", "/settings/integrations/github", obj{"owner": "acme"}, 200},
 		{"POST", "/settings/integrations/github/accounts", obj{"token": "x", "owners": []string{"widgets"}}, 200},
 		{"DELETE", "/settings/integrations/github/accounts/gh-acme", nil, 200},
@@ -1884,7 +1879,7 @@ func TestReauth(t *testing.T) {
 		}
 	}
 	// Not in the set: these work without a confirmation.
-	h.want(200, "POST", "/deployments", obj{"project_id": "orbit-notes", "target": "staging"}, nil)
+	h.want(200, "POST", "/deployments", obj{"project_id": "orbit-notes", "cluster": "staging"}, nil)
 	h.want(200, "DELETE", "/nodes/callisto", nil, nil)
 	h.want(200, "POST", "/deploy/keys", obj{"name": "another"}, nil)
 
@@ -2161,75 +2156,81 @@ func TestIntegrations(t *testing.T) {
 	}
 }
 
-// TestTargetHostKey: a PUT with an empty host_key un-pins the target and the
-// next check pins again; build_on takes only "target", as the real server.
-func TestTargetHostKey(t *testing.T) {
+// TestClusters: the Clusters tab's routes, with the states it draws.
+func TestClusters(t *testing.T) {
 	h := demo(t)
-	var list []core.DeployTarget
-	h.want(200, "GET", "/deploy/targets", nil, &list)
-	var staging core.DeployTarget
-	for _, x := range list {
-		if x.BuildOn != "target" {
-			t.Errorf("target %s is seeded with build_on %q", x.Name, x.BuildOn)
+	ch := h.sse("?topics=clusters")
+	all := func() map[string]core.ClusterView {
+		var list []core.ClusterView
+		h.want(200, "GET", "/clusters", nil, &list)
+		out := map[string]core.ClusterView{}
+		for i, c := range list {
+			if i > 0 && c.Name < list[i-1].Name {
+				t.Errorf("%s comes after %s", c.Name, list[i-1].Name)
+			}
+			out[c.Name] = c
 		}
-		if x.ID == "tgt-staging" {
-			staging = x
+		return out
+	}
+	cs := all()
+	if v := cs["hetzer"]; len(cs) != 2 || v.ID != "cluster" || len(v.Machines) != 3 || len(v.Services) != 4 || v.Machines[2].Reachable || len(cs["staging"].Machines) != 1 {
+		t.Fatalf("seed: %+v", cs)
+	}
+	h.want(200, "POST", "/clusters/machines/node-1/drain", obj{"drain": true}, nil)
+	select {
+	case m := <-ch:
+		var list []core.ClusterView
+		if err := json.Unmarshal([]byte(m[1]), &list); err != nil || len(list) != 2 {
+			t.Errorf("the event carries %s: %v", m[1], err)
 		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("no clusters event")
 	}
-	if staging.HostKey == "" {
-		t.Fatal("staging should start with a pinned host key")
-	}
-	forget := staging
-	forget.HostKey = ""
-	var got core.DeployTarget
-	h.want(200, "PUT", "/deploy/targets/tgt-staging", forget, &got)
-	if got.HostKey != "" || got.Name != staging.Name || got.KeyID != staging.KeyID || got.AllowExec != staging.AllowExec {
-		t.Errorf("after forgetting the host key: %+v", got)
-	}
-	var info core.TargetInfo
-	h.want(200, "POST", "/deploy/targets/tgt-staging/check", nil, &info)
-	h.want(200, "GET", "/deploy/targets", nil, &list)
-	for _, x := range list {
-		if x.ID == "tgt-staging" && (x.HostKey == "" || x.HostKey != info.HostKey) {
-			t.Errorf("the check did not pin again: target %q, check %q", x.HostKey, info.HostKey)
-		}
-	}
-	onNode := staging
-	onNode.BuildOn = "atlas"
-	h.want(400, "PUT", "/deploy/targets/tgt-staging", onNode, nil)
-	h.want(400, "POST", "/deploy/targets", obj{"name": "built-elsewhere", "kind": "test", "host": "x.example.org", "key_id": "key-deploy", "build_on": "atlas"}, nil)
-}
-
-// TestCluster: the Cluster tab's routes, with the states it draws.
-func TestCluster(t *testing.T) {
-	h := demo(t)
-	ch := h.sse("?topics=cluster")
-	var v core.ClusterView
-	state := func() core.ClusterView {
-		v = core.ClusterView{}
-		h.want(200, "GET", "/cluster", nil, &v)
-		return v
-	}
-	if state(); len(v.Machines) != 3 || len(v.Services) != 3 || v.Machines[2].Reachable {
-		t.Fatalf("seed: %+v", v)
-	}
-	h.want(200, "POST", "/cluster/machines/node-1/drain", obj{"drain": true}, nil)
-	<-ch
-	h.waitFor("the services to leave node-1", func() bool {
-		h.s.mu.Lock()
-		defer h.s.mu.Unlock()
-		for _, s := range h.s.cluster.Services {
-			if s.MachineID == "node-1" {
+	h.waitFor("the services to leave node-1 for another machine of their cluster", func() bool {
+		for _, v := range all()["hetzer"].Services {
+			if v.MachineID == "node-1" || v.MachineID == "stage-1" {
 				return false
 			}
 		}
 		return true
 	})
 	// The data of a machine that is gone comes from the backup or not at all.
-	h.want(409, "POST", "/cluster/services/svc-orbit-sync/move", obj{}, nil)
-	h.want(409, "GET", "/cluster/services/svc-orbit-sync/logs", nil, nil)
-	h.want(200, "GET", "/cluster/services/svc-orbit-web/logs?lines=5", nil, nil)
-	h.want(200, "POST", "/deployments", obj{"project_id": "orbit-notes", "target": "cluster"}, nil)
+	h.want(409, "POST", "/clusters/services/svc-orbit-sync/move", obj{}, nil)
+	h.want(409, "GET", "/clusters/services/svc-orbit-sync/logs", nil, nil)
+	h.want(200, "GET", "/clusters/services/svc-orbit-web/logs?lines=5", nil, nil)
+
+	// A second one from nothing to a machine and away again.
+	var c core.Cluster
+	h.want(200, "POST", "/clusters", obj{"name": "spare"}, &c)
+	h.want(409, "PUT", "/clusters/"+c.ID, obj{"name": "hetzer"}, nil)
+	h.want(409, "PUT", "/clusters/"+c.ID, obj{"name": "cluster"}, nil) // the ID of hetzer
+	h.want(200, "PUT", "/clusters/"+c.ID, obj{"name": "lab"}, &c)
+	if v := all()["lab"]; v.ID != c.ID || v.Machines == nil || v.Services == nil {
+		t.Errorf("renamed: %+v", v)
+	}
+	h.want(400, "POST", "/deployments", obj{"project_id": "orbit-notes", "cluster": "lab"}, nil)
+	join := obj{"name": "node-1", "host": "198.51.100.77", "key_id": "key-deploy"}
+	var m core.ClusterMachine
+	h.want(200, "POST", "/clusters/"+c.ID+"/machines", join, &m) // hetzer has a node-1 as well
+	if m.ClusterID != c.ID {
+		t.Errorf("joined: %+v", m)
+	}
+	h.want(409, "POST", "/clusters/cl-staging/machines", join, nil) // one machine, one cluster
+	h.want(409, "DELETE", "/clusters/"+c.ID, nil, nil)
+	h.want(200, "DELETE", "/clusters/machines/"+m.ID, nil, nil)
+	h.want(200, "DELETE", "/clusters/"+c.ID, nil, nil)
+	h.want(404, "DELETE", "/clusters/"+c.ID, nil, nil)
+
+	// An installation says which cluster the machine is for.
+	in := obj{"host": "box.example.org", "key_id": "key-deploy", "name": "stage-2", "disk": "/dev/sda", "role": "cluster"}
+	h.want(400, "POST", "/machines", in, nil)
+	in["cluster_id"] = "cl-staging"
+	var inst core.MachineInstall
+	h.want(200, "POST", "/machines", in, &inst)
+	if inst.ClusterID != "cl-staging" {
+		t.Errorf("installation: %+v", inst)
+	}
+	h.waitFor("stage-2 to join staging", func() bool { return len(all()["staging"].Machines) == 2 })
 }
 
 func TestServerStatus(t *testing.T) {

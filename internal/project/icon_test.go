@@ -36,7 +36,7 @@ README.md
 cmd/galactusd/main.go
 cmd/galactus-node/main.go
 docs/API.md
-docs/deployments.md
+docs/cluster.md
 examples/projects/web-app/public/index.html
 flake.nix
 go.mod

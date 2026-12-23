@@ -112,13 +112,6 @@
         lib.mkDefault
         self.packages.${pkgs.stdenv.hostPlatform.system}.galactus-node;
     };
-
-    # Owned by the deployments work; exported when present so this flake
-    # evaluates with or without it.
-    hasDeployTarget = builtins.pathExists ./nix/deploy-target.nix;
-    hasDeployTest =
-      builtins.pathExists ./nix/tests/deploy.nix
-      && builtins.pathExists ./internal/deploy/cmd/deploy-vmtest;
   in {
     packages = forAll (
       system: pkgs: let
@@ -176,7 +169,6 @@
           # Turn a machine reachable over SSH into one of dataplane/.
           install-fleet-machine = pkgs.callPackage ./nix/install-machine.nix {role = "fleet";};
           install-cluster-machine = pkgs.callPackage ./nix/install-machine.nix {role = "cluster";};
-          install-deployment-machine = pkgs.callPackage ./nix/install-machine.nix {role = "deployment";};
         }
     );
 
@@ -326,20 +318,11 @@
             pkgs.writeText "dataplane" ''
               ${drv fleet}
               ${drv (machine self.lib.clusterMachine {})}
-              ${drv (machine self.lib.deploymentMachine {})}
               ${fleet.systemd.services.galactus-machine-update.serviceConfig.ExecStart}
             '';
         }
-        // lib.optionalAttrs (hasDeployTest && system == "x86_64-linux") {
-          # Deployments end to end against a NixOS target (docs/deployments.md).
-          deploy = import ./nix/tests/deploy.nix {
-            inherit pkgs nixpkgs;
-            driver = mkGalactus pkgs {
-              cmd = "deploy-vmtest";
-              subPackage = "internal/deploy/cmd/deploy-vmtest";
-            };
-          };
-          # The production cluster on three machines (docs/cluster.md).
+        // lib.optionalAttrs (system == "x86_64-linux") {
+          # A cluster on three machines (docs/cluster.md).
           cluster = import ./nix/tests/cluster.nix {
             inherit pkgs;
             driver = mkGalactus pkgs {
@@ -358,8 +341,6 @@
           settings.formatter.nixfmt.excludes = [
             "internal/**"
             "nix/winvm.nix" # owned by the winvm package owner
-            "nix/deploy-target.nix" # owned by the deployments owner
-            "nix/tests/deploy.nix" # owned by the deployments owner
           ];
         }
     );
@@ -369,7 +350,6 @@
     lib = {
       fleetMachine = modules: nixpkgs.lib.nixosSystem {modules = [self.nixosModules.fleet-machine] ++ modules;};
       clusterMachine = modules: nixpkgs.lib.nixosSystem {modules = [self.nixosModules.cluster-machine] ++ modules;};
-      deploymentMachine = modules: nixpkgs.lib.nixosSystem {modules = [self.nixosModules.deployment-machine] ++ modules;};
     };
 
     templates = {
@@ -379,73 +359,59 @@
       };
       cluster-machine = {
         path = ./dataplane/cluster;
-        description = "A machine of the production cluster";
-      };
-      deployment-machine = {
-        path = ./dataplane/deployment;
-        description = "A server Galactus deploys projects to";
+        description = "A machine of a cluster";
       };
     };
 
-    nixosModules =
-      {
-        galactus = {pkgs, ...}: {
-          imports = [
-            ./nix/module.nix
-            ./nix/self-update.nix
-          ];
-          services.galactus = {
-            package = lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.galactusd;
-            cliPackage = lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.galactus;
-            machineInstaller =
-              lib.mkDefault
-              self.packages.${pkgs.stdenv.hostPlatform.system}.install-fleet-machine;
-            clusterInstaller =
-              lib.mkDefault
-              self.packages.${pkgs.stdenv.hostPlatform.system}.install-cluster-machine;
-            # Agent CLIs from their own, newer pin of nixpkgs (see inputs).
-            agents = lib.mkDefault (
-              let
-                ap = import nixpkgs-agents {
-                  system = pkgs.stdenv.hostPlatform.system;
-                  config.allowUnfreePredicate = p: builtins.elem (lib.getName p) unfreeAgents;
-                };
-              in {
-                claude = ap.claude-code;
-                codex = ap.codex;
-                antigravity = ap.antigravity-cli;
-              }
-            );
-          };
+    nixosModules = {
+      galactus = {pkgs, ...}: {
+        imports = [
+          ./nix/module.nix
+          ./nix/self-update.nix
+        ];
+        services.galactus = {
+          package = lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.galactusd;
+          cliPackage = lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.galactus;
+          machineInstaller =
+            lib.mkDefault
+            self.packages.${pkgs.stdenv.hostPlatform.system}.install-fleet-machine;
+          clusterInstaller =
+            lib.mkDefault
+            self.packages.${pkgs.stdenv.hostPlatform.system}.install-cluster-machine;
+          # Agent CLIs from their own, newer pin of nixpkgs (see inputs).
+          agents = lib.mkDefault (
+            let
+              ap = import nixpkgs-agents {
+                system = pkgs.stdenv.hostPlatform.system;
+                config.allowUnfreePredicate = p: builtins.elem (lib.getName p) unfreeAgents;
+              };
+            in {
+              claude = ap.claude-code;
+              codex = ap.codex;
+              antigravity = ap.antigravity-cli;
+            }
+          );
         };
-        galactus-node.imports = [
-          ./nix/node-module.nix
-          nodePackage
-        ];
-        # The kinds of machine in dataplane/, complete systems with disk
-        # layout and login.
-        fleet-machine.imports = [
-          disko.nixosModules.disko
-          ./nix/fleet-machine.nix
-          nodePackage
-        ];
-        cluster-machine.imports = [
-          disko.nixosModules.disko
-          ./nix/cluster-machine.nix
-        ];
-        deployment-machine.imports = [
-          disko.nixosModules.disko
-          ./nix/deployment-machine.nix
-        ];
-        default = self.nixosModules.galactus;
-      }
-      // lib.optionalAttrs hasDeployTarget {
-        # For servers Galactus deploys projects to (scheduled backups, the
-        # control plane's login): services.galactus-deploy-target.
-        deploy-target = ./nix/deploy-target.nix;
-        # The same for a NixOS server of your own that joins the production
-        # cluster: services.galactus-cluster-machine.
-        cluster-base = ./nix/cluster-base.nix;
       };
+      galactus-node.imports = [
+        ./nix/node-module.nix
+        nodePackage
+      ];
+      # The kinds of machine in dataplane/, complete systems with disk
+      # layout and login.
+      fleet-machine.imports = [
+        disko.nixosModules.disko
+        ./nix/fleet-machine.nix
+        nodePackage
+      ];
+      cluster-machine.imports = [
+        disko.nixosModules.disko
+        ./nix/cluster-machine.nix
+      ];
+      # For a NixOS server of your own that joins a cluster:
+      # services.galactus-cluster-machine.
+      cluster-base = ./nix/cluster-base.nix;
+      default = self.nixosModules.galactus;
+    };
   };
 }

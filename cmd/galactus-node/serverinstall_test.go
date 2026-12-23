@@ -149,11 +149,15 @@ func TestServerInstallOddKeys(t *testing.T) {
 		t.Error("the key was not placed, or the installer not started: this tested something else")
 	}
 	port, _ := strconv.Atoi(vm.port)
-	if _, err := svc.JoinCluster(t.Context(), core.ClusterJoin{MachineLogin: core.MachineLogin{Host: "127.0.0.1", Port: port, KeyID: keyID}, Name: "s1"}); err != nil {
+	cluster, err := svc.CreateCluster(t.Context(), "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.JoinCluster(t.Context(), core.ClusterJoin{ClusterID: cluster.ID, MachineLogin: core.MachineLogin{Host: "127.0.0.1", Port: port, KeyID: keyID}, Name: "s1"}); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, "the cluster to see its machine", 2*time.Minute, func() bool {
-		v, err := svc.ClusterState(t.Context())
+		v, err := svc.Cluster(t.Context(), "main")
 		return err == nil && len(v.Machines) == 1 && v.Machines[0].Reachable && v.Machines[0].Error == ""
 	})
 	step("joined")

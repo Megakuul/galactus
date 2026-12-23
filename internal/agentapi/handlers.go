@@ -154,7 +154,7 @@ func (ss *session) handleQuestion(w http.ResponseWriter, r *http.Request) {
 
 // ---------------------------------------------------------------- preview
 
-const previewsOff = "previews are not available: the control plane has no preview domain configured. To show the user a running program, take a picture with \"galactus screenshot\", or deploy to a test target (galactus targets) and give them its address"
+const previewsOff = "previews are not available: the control plane has no preview domain configured. To show the user a running program, take a picture with \"galactus screenshot\", or deploy it to a cluster (galactus clusters) under a domain of its own if the task allows that"
 
 func (ss *session) previewView(ctx context.Context, p core.Preview) wire.PreviewView {
 	v := wire.PreviewView{Preview: p, NodeName: p.NodeID}
@@ -611,7 +611,7 @@ func (ss *session) handleDoctor(w http.ResponseWriter, r *http.Request) {
 
 	switch {
 	case d.Previews == nil:
-		add("preview", wire.CheckUnavailable, "previews are switched off on this control plane", "use galactus screenshot or a test deployment to show results")
+		add("preview", wire.CheckUnavailable, "previews are switched off on this control plane", "use galactus screenshot or a deployment to show results")
 	case d.PreviewDomain != "" || ss.srv.previewsOK.Load() > 0:
 		s := "preview URLs can be created"
 		if d.PreviewDomain != "" {
@@ -619,34 +619,32 @@ func (ss *session) handleDoctor(w http.ResponseWriter, r *http.Request) {
 		}
 		add("preview", wire.CheckOK, s, "")
 	case ss.srv.previewsOK.Load() < 0:
-		add("preview", wire.CheckUnavailable, "no preview domain is configured", "use galactus screenshot or a test deployment to show results")
+		add("preview", wire.CheckUnavailable, "no preview domain is configured", "use galactus screenshot or a deployment to show results")
 	default:
 		add("preview", wire.CheckWarn, "not tried yet; galactus preview says so if no preview domain is configured", "")
 	}
 
 	if d.Deployments == nil {
 		add("deploy", wire.CheckUnavailable, "deployments are switched off on this control plane", "")
-	} else if targets, err := d.Deployments.ListTargets(ctx); err != nil {
-		add("deploy", wire.CheckFail, "the targets cannot be read: "+err.Error(), "")
+	} else if clusters, err := d.Deployments.Clusters(ctx); err != nil {
+		add("deploy", wire.CheckFail, "the clusters cannot be read: "+err.Error(), "")
 	} else {
-		var ready, unready []string
-		for _, t := range targets {
-			s := t.Name + " (" + string(t.Kind) + ")"
-			if t.HostKey == "" {
-				unready = append(unready, s)
+		var ready, empty []string
+		for _, c := range clusters {
+			if len(c.Machines) == 0 {
+				empty = append(empty, c.Name)
 			} else {
-				ready = append(ready, s)
+				ready = append(ready, c.Name)
 			}
 		}
-		switch {
-		case len(targets) == 0:
-			add("deploy", wire.CheckUnavailable, "no deployment targets are registered", "the user registers servers in the control panel; ask if the task needs one")
-		case len(ready) == 0:
-			add("deploy", wire.CheckUnavailable, "no target is ready; never checked by the user: "+strings.Join(unready, ", "), "the user has to check the target once in the control panel (this pins its host key)")
-		case len(unready) > 0:
-			add("deploy", wire.CheckOK, "targets: "+strings.Join(ready, ", ")+"; not ready (never checked by the user): "+strings.Join(unready, ", "), "galactus targets shows what runs where")
-		default:
-			add("deploy", wire.CheckOK, "targets: "+strings.Join(ready, ", "), "galactus targets shows what runs where")
+		without := ""
+		if len(empty) > 0 {
+			without = "; without machines: " + strings.Join(empty, ", ")
+		}
+		if len(ready) == 0 {
+			add("deploy", wire.CheckUnavailable, "there is no cluster to deploy to"+without, "the user adds servers in the control panel; ask if the task needs one")
+		} else {
+			add("deploy", wire.CheckOK, "clusters: "+strings.Join(ready, ", ")+without, "galactus clusters shows what runs where")
 		}
 	}
 

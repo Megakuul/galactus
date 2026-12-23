@@ -229,10 +229,6 @@ func checkSecrets(r *Report, cfg config.Config) {
 	}
 	// Without a repository the backup credentials are not used; checkBackups
 	// warns about them.
-	if cfg.Backup.Repository != "" {
-		secret("backup.password_file", cfg.Backup.PasswordFile)
-		readable("backup.env_file", cfg.Backup.EnvFile)
-	}
 	if cfg.BackupProduction.Repository != "" {
 		secret("backup_production.password_file", cfg.BackupProduction.PasswordFile)
 		readable("backup_production.env_file", cfg.BackupProduction.EnvFile)
@@ -258,51 +254,13 @@ func discordUnconfigured(cfg config.Config) bool {
 }
 
 func checkBackups(r *Report, cfg config.Config) {
-	t, p := cfg.Backup, cfg.BackupProduction
-	for _, b := range []struct {
-		name string
-		b    config.Backup
-	}{{"backup", t}, {"backup_production", p}} {
-		if b.b.Repository != "" && b.b.PasswordFile == "" {
-			r.errf("%s.repository is set but %s.password_file is not: restic repositories are always encrypted", b.name, b.name)
-		}
-		if b.b.Repository == "" && (b.b.PasswordFile != "" || b.b.EnvFile != "") {
-			r.warnf("%s has a password_file or env_file but no repository: the files are not read and backups of these targets are off", b.name)
-		}
+	b := cfg.BackupProduction
+	if b.Repository != "" && b.PasswordFile == "" {
+		r.errf("backup_production.repository is set but backup_production.password_file is not: restic repositories are always encrypted")
 	}
-	if t.Repository == "" || p.Repository == "" {
-		return
+	if b.Repository == "" && (b.PasswordFile != "" || b.EnvFile != "") {
+		r.warnf("backup_production has a password_file or env_file but no repository: the files are not read and what runs in the clusters is not backed up")
 	}
-	// Test servers hold the credentials of the test repository. If that were
-	// also where production backups go, root on a test server could read or
-	// delete them.
-	if sameRepository(t.Repository, p.Repository) {
-		r.errf("backup.repository and backup_production.repository are the same (%s): production backups need their own repository with their own credentials", t.Repository)
-		return
-	}
-	if samePath(t.PasswordFile, p.PasswordFile) {
-		r.warnf("backup and backup_production use the same password_file: a test server that learns it can decrypt production backups it gets hold of")
-	}
-	if t.EnvFile != "" && samePath(t.EnvFile, p.EnvFile) {
-		r.warnf("backup and backup_production use the same env_file: test servers then hold storage credentials that reach the production repository")
-	}
-}
-
-func sameRepository(a, b string) bool {
-	norm := func(s string) string { return strings.TrimRight(strings.TrimSpace(s), "/") }
-	return norm(a) == norm(b)
-}
-
-func samePath(a, b string) bool {
-	if a == "" || b == "" {
-		return false
-	}
-	if filepath.Clean(a) == filepath.Clean(b) {
-		return true
-	}
-	fa, errA := os.Stat(a)
-	fb, errB := os.Stat(b)
-	return errA == nil && errB == nil && os.SameFile(fa, fb)
 }
 
 // checkBinaries only warns: an agent CLI that is not installed makes its

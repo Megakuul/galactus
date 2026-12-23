@@ -104,7 +104,7 @@ function needCard(n, ctx) {
     const d = n.deployment;
     return h('article', { class: 'card card-stripe need', dataset: { tone: 'danger', kind: n.kind } },
       h('div', { class: 'need-top' }, h('span', { class: 'label' }, 'Deployment failed'), h('span', { class: 'grow' }), h('span', { class: 'xs faint' }, timeEl(d.ended_at))),
-      h('div', { class: 'need-title' }, projectRef(d.project_id, { size: 20 }), ' → ', data.targetName(d.target_id)),
+      h('div', { class: 'need-title' }, projectRef(d.project_id, { size: 20 }), ' → ', data.clusterName(d.cluster_id)),
       d.error ? h('p', { class: 'small muted clamp-2' }, d.error) : null,
       h('div', { class: 'need-actions' }, button('Open log', { size: 'sm', icon: 'terminal', href: `/deploy/deployments/${d.id}` })));
   }
@@ -138,7 +138,7 @@ function digestEntry(e) {
   if (e.kind === 'pr') return row('pr', 'ok', e.pr.pr.url, `Pull request #${e.pr.pr.number}: ${e.pr.pr.title}`, e.session ? `from ${data.sessionTitle(e.session)}` : e.pr.pr.branch, e.time, true);
   if (e.kind === 'deploy') {
     const d = e.deployment;
-    return row('rocket', stateTone(d.state), `/deploy/deployments/${d.id}`, `Deployed to ${data.targetName(d.target_id)}: ${(STATE_LABEL[d.state] || d.state).toLowerCase()}`, d.commit ? `commit ${shortCommit(d.commit)}` : '', e.time);
+    return row('rocket', stateTone(d.state), `/deploy/deployments/${d.id}`, `Deployed to ${data.clusterName(d.cluster_id)}: ${(STATE_LABEL[d.state] || d.state).toLowerCase()}`, d.commit ? `commit ${shortCommit(d.commit)}` : '', e.time);
   }
   if (e.kind === 'idea') return row('bulb', 'muted', e.idea.project_id ? `/projects/${e.idea.project_id}?tab=ideas` : '/#ideas', e.idea.text.split('\n')[0], `idea from ${e.idea.source || 'web'}`, e.time);
   const s = e.session;
@@ -199,7 +199,7 @@ export function mount(root, params, ctx) {
   // start work) in one request; the full lists load behind it.
   let state = 'loading';
   let loadError = null;
-  const full = ['sessions', 'projects', 'questions', 'accounts', 'ideas', 'pullRequests', 'deployments', 'targets', 'nodes'];
+  const full = ['sessions', 'projects', 'questions', 'accounts', 'ideas', 'pullRequests', 'deployments', 'clusters', 'nodes'];
   async function refresh() {
     await Promise.all([data.loadOverview().catch(() => false), data.refresh(...full)]);
   }
@@ -238,7 +238,7 @@ export function mount(root, params, ctx) {
     const since = sinceFor(range.value);
     const o = buildOverview({
       sessions: data.sessions.value, questions: data.questions.value, accounts: data.accounts.value, projects: data.projects.value,
-      pullRequests: data.pullRequests.value, deployments: data.deployments.value, ideas: data.ideas.value, targets: data.targets.value, nodes: data.nodes.value,
+      pullRequests: data.pullRequests.value, deployments: data.deployments.value, ideas: data.ideas.value, nodes: data.nodes.value,
     }, { since, seen: prefs.seen.value });
 
     // What the user may only look at is for somebody else to deal with.
@@ -323,7 +323,7 @@ export function mount(root, params, ctx) {
   // A burst of live events repaints once, and never more than twice a second.
   let timer = null;
   const soon = () => { if (!timer) timer = setTimeout(() => { timer = null; paint(); }, 400); };
-  for (const c of [data.sessions, data.accounts, data.projects, data.pullRequests, data.deployments, data.ideas, data.targets, prefs.seen]) s.on(c, soon);
+  for (const c of [data.sessions, data.accounts, data.projects, data.pullRequests, data.deployments, data.ideas, data.clusters, prefs.seen]) s.on(c, soon);
   // An answered question closes with the click, not with the next repaint.
   let asked = 0;
   s.on(data.questions, (list) => { if (list.length < asked) paint(); else soon(); asked = list.length; }, { immediate: true });

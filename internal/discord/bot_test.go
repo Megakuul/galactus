@@ -170,7 +170,7 @@ func TestSyncCreatesStructure(t *testing.T) {
 			}
 		}
 	}
-	for _, want := range []string{"idea", "new", "usage", "handoff", "digest", "quiet", "deploy", "rollback", "targets", "deployments"} {
+	for _, want := range []string{"idea", "new", "usage", "handoff", "digest", "quiet", "deploy", "rollback", "clusters", "deployments"} {
 		if !slices.Contains(names, want) {
 			t.Fatalf("/%s not registered: %v", want, names)
 		}
@@ -196,7 +196,7 @@ func TestSyncCreatesStructure(t *testing.T) {
 	b.deps.Accounts = nil
 	for _, c := range b.commandDefs() {
 		switch c.Name {
-		case "deploy", "rollback", "targets", "deployments", "usage", "handoff":
+		case "deploy", "rollback", "clusters", "deployments", "usage", "handoff":
 			t.Fatalf("/%s registered without its service", c.Name)
 		}
 	}

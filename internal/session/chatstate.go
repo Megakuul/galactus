@@ -139,7 +139,7 @@ func (m *Manager) projectState(ctx context.Context, p core.Project, commit strin
 				if d.Error != "" {
 					why = ": " + oneLine(d.Error, 300)
 				}
-				line("- %s, %.12s to %s: %s%s", ago(d.StartedAt), d.Commit, d.TargetID, d.State, why)
+				line("- %s, %.12s to %s: %s%s", ago(d.StartedAt), d.Commit, d.ClusterID, d.State, why)
 			}
 		}
 	}

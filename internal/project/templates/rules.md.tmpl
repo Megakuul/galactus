@@ -54,13 +54,12 @@ every command.
 - **Toolchain.** Everything the project needs is declared in `flake.nix`
   (its devShell); nodes build their environment from it. Add tools there
   rather than installing them ad hoc.
-- **Deployments.** A deployable project declares its targets in
-  `galactus.json` and has a `nixosConfigurations` output in its flake.
-  `galactus targets`, `galactus deploy`, `galactus rollback`,
-  `galactus deploy-logs`, `galactus exec` and `galactus backup` act on
-  targets through the control plane. Deploy to test targets freely while
-  iterating. Production targets hold real data: deploy there only when the
-  task calls for it, never to experiment.
+- **Deployments.** A deployable project declares its services in
+  `galactus.json`, each one a package of its flake. They run in a cluster of
+  the user's servers. `galactus clusters`, `galactus deploy <cluster>`,
+  `galactus rollback`, `galactus deploy-logs` and `galactus backup` act on
+  it through the control plane. A cluster holds real data and serves real
+  users: deploy only when the task calls for it, never to experiment.
 - **Ask instead of guessing on real decisions.** When a choice is the
   user's (product direction, paid or external services, anything costly to
   reverse), file it with `galactus ask --no-wait "<question>"` and keep

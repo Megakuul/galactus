@@ -255,6 +255,6 @@ export function start() {
     if (deploymentsSeen.has(d.id)) return;
     deploymentsSeen.add(d.id);
     const running = d.state === 'pending' || d.state === 'backing_up' || d.state === 'building' || d.state === 'activating';
-    if (running && data.targets.get(d.target_id)?.kind === 'production') pulse();
+    if (running) pulse();
   });
 }

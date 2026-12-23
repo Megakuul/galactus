@@ -1,10 +1,19 @@
-# The production cluster
+# Clusters
 
-A few servers that together run what your projects deploy, so that not every
-project needs a server of its own. You rent the servers (Hetzner or anybody
-else), Galactus installs NixOS on them, decides which service runs where,
-moves services when a server is emptied or gone, and lets every server answer
-for every domain.
+Requirement R10, decisions D66 and D92. Implemented by `internal/deploy`.
+
+A cluster is a few servers that together run what your projects deploy, so
+that not every project needs a server of its own. You rent the servers
+(Hetzner or anybody else), Galactus installs NixOS on them, decides which
+service runs where, moves services when a server is emptied or gone, and lets
+every server answer for every domain. Clusters are the only place projects are
+deployed to.
+
+You can have several, for example one per provider, or one to try things on.
+They share nothing: a server is in one cluster, and each cluster has its own
+private network, proxies, ports and placement. A service never moves to
+another cluster, and changing one does not hold up another. The keys and the
+backup repository are shared.
 
 It is not for Galactus itself and not for [fleet machines](machines.md),
 which lend compute to agents. It is also not Kubernetes: no containers, no
@@ -16,9 +25,19 @@ The servers do not depend on the control plane to keep running: while it is
 away, services stay up, restart after a crash or a reboot, and domains are
 served. Only moving and deploying need it.
 
+## Create a cluster
+
+**Deploy > Clusters > New cluster**, with a name (lowercase letters, digits,
+dashes) that no other has. Sessions deploy to it by that name. You can rename
+it at any time; what runs there and its history stay. A cluster can be deleted
+once it has no servers.
+
+An installation from before there could be several has its servers in a cluster
+named `hetzer`, with all history and backups. Rename it if you like.
+
 ## Add servers
 
-**Deploy > Cluster > Add a server.**
+**Deploy > Clusters > Add a server**, on the cluster it is for.
 
 - **Install a new server.** It may run any Linux, for example the rescue
   system. Galactus logs in over SSH with a key from its key store, shows the
@@ -44,12 +63,31 @@ If your provider has a firewall in front of the servers, open TCP 22, 80 and
 One server is enough to start with; from two on, services can move.
 
 Adding and removing servers asks for your passkey. Galactus holds a root key
-to every server of the cluster.
+to every server.
+
+### Keys and host keys
+
+**Deploy > SSH keys** generates an Ed25519 key or imports an unencrypted one
+(Ed25519, ECDSA, RSA from 2048 bits). It is stored as
+`<data_dir>/deploy/keys/<id>` (0600) and nowhere else. No session, log or API
+answer contains the private half, and a key cannot be deleted while a server
+uses it.
+
+A server's host key is pinned when it joins: the one you confirmed during the
+installation, or the first one seen when it was a cluster machine already
+(compare it if you do not trust the network between). From then on another key
+is an error for everything that needs the server, and nothing is sent to it.
+Galactus never replaces a pin by itself. If you reinstalled the server, it is a
+new one: move its services away, remove it and add it again. If you did not,
+find out who answers there.
 
 ## Declare services
 
-In the project's `galactus.json`. A project may have `targets`, `cluster`, or
-both.
+In `galactus.json` at the root of the project's repository. It names no
+cluster: the same declaration is used for whichever one you deploy to. The file
+is read from the commit being deployed. Agents write it, so unknown fields,
+wrong types and unsafe values are errors that name the place and are reported
+all at once. `targets`, from before there were clusters, is refused.
 
 ```json
 {
@@ -96,16 +134,17 @@ read the machine's keys.
 
 ## Deploy
 
-The cluster is a production target named `cluster`: `galactus deploy cluster`
-in a session, **Deploy…** in the console, `/deploy` on Discord. History, logs,
-`rollback`, and the automatic backup before each deployment work as for other
-[targets](deployments.md). For a deployment, Galactus
+`galactus deploy CLUSTER` in a session, **Deploy…** in the console, `/deploy`
+on Discord. `galactus clusters` lists the clusters and what of the project runs
+there. Only committed content is deployed: the given commit, else the tip of the
+session's branch, else the tip of the default branch. For a deployment,
+Galactus
 
-1. checks the declaration, that domains are not taken by another project, and
+1. checks the declaration, that no other project in this cluster has the domains, and
    that every service has a place;
-2. backs up the persistent services. A session cannot skip that. Without the
-   `backup_production` storage a deployment with persistent services is refused,
-   unless you skip the backup yourself;
+2. backs up the persistent services. A session cannot skip that (D22). Without a
+   [backup repository](#backups) a deployment with persistent services is
+   refused, unless you skip the backup yourself;
 3. builds every package on the machine it will run on;
 4. starts the new versions and checks their health. If one fails, all services
    of the project go back to what ran before;
@@ -116,7 +155,33 @@ A stateless service that changes machines starts on the new one first, and
 requests follow once it is healthy. Where a service stays, it is restarted, and
 the proxy holds requests for up to 20 seconds meanwhile.
 
-`galactus rollback cluster` returns to the version before. Data is not touched.
+One deployment of a project runs per cluster at a time. Its states are
+`pending`, `backing_up`, `building`, `activating`, then `live`, `failed` or
+`canceled`. When it did not go live, the outcome says what the cluster runs now:
+
+| Outcome | Meaning |
+|---|---|
+| `unchanged` | nothing was started; what ran before still runs |
+| `reverted` | new versions were started and then taken back |
+| `unknown` | not every server could be put back yet: have a look |
+
+**Rolling back.** `galactus rollback CLUSTER`, the project's **Deployments**
+tab, or `/rollback` on Discord return to the version before. Data is
+not touched: if the newer version changed the format of its data, restore a
+backup as well. Two rollbacks in a row are refused; deploy a commit instead.
+
+**Canceling.** The **Cancel** button stops a deployment or rollback until its
+new versions are confirmed. What it still runs on the servers is ended too: it
+outlives the SSH connection, so everything a deployment starts carries
+`GALACTUS_DEPLOYMENT=<id>` in its environment and is interrupted, after 10
+seconds with TERM and after 20 with KILL. Only you can cancel, not a session;
+the agent is told so and not to deploy again.
+
+**If galactusd restarts meanwhile**, the deployment is marked failed, and the
+servers go back to what is recorded, which is what ran before.
+
+History keeps the newest 50 deployments per project and cluster with their logs
+(16 MiB each at most).
 
 ## Where services run
 
@@ -141,21 +206,67 @@ After three minutes of silence
   and confirm **Start from the backup**. What was written since that
   backup is lost.
 
-If no server answers, the fault is more likely on the control plane's side,
-and nothing is moved. When a silent server comes back, it is told what it
+If no server of a cluster answers, the fault is more likely in between, and
+nothing of it is moved, even if another cluster answers. When a silent server comes back, it is told what it
 should run now, and stops the rest.
 
 ## Domains
 
-Every server runs a reverse proxy (Caddy) that knows all domains and passes
+Every server runs a reverse proxy (Caddy) that knows all domains of its cluster and passes
 requests on through the private network. So point the DNS records of your
-domains to any one of the servers. That server fetches the certificates from
+domains to any one of that cluster's servers. That server fetches the certificates from
 Let's Encrypt when the first request arrives.
 
 If that server is gone, point the records to another one. **This is the one
 step that is not automatic.** Keep the TTL of the records short, or use your
 provider's load balancer or floating address in front of the servers (TCP
 80 and 443, passed through).
+
+## Backups
+
+Persistent services are backed up with restic: every day (or as `schedule`
+says), before each deployment, and when you or a session ask for it
+(`galactus backup CLUSTER`). One repository serves all clusters:
+
+```nix
+services.galactus.backup.production = {
+  repository = "s3:https://s3.example.org/galactus-production";
+  passwordFile = "/var/lib/secrets/galactus/backup-production-password";
+  envFile = "/var/lib/secrets/galactus/backup-production-env"; # storage credentials
+};
+```
+
+restic runs on the servers and writes to the repository directly, so backups go
+on while the control plane is away. For backups you ask for, the credentials
+are sent over the SSH connection and are in no file. For the scheduled ones they
+are stored on each server that runs a persistent service, for root only.
+
+**So root on such a server can read the repository's password**, and with it
+the backups of all persistent services, and could delete them. Services do not
+run as root and cannot read it. If that is not enough, use storage that only
+lets these credentials add (`rest-server --append-only`, object lock on S3).
+Galactus' own state must be backed up elsewhere, and the module insists on it.
+
+A backup is one snapshot of the service's directory, taken while it runs.
+What is kept: the latest 5, and 7 daily, 4 weekly and 6 monthly ones.
+
+**Restoring** replaces live data, so only you can do it, from the menu of a
+service. Galactus backs up the current data first if it can, stops the service,
+puts the directory back exactly as in the snapshot, starts the service and
+checks its health.
+
+## What sessions may do
+
+Any session can deploy its project to any cluster, roll back and back up, without approval (D15). Agents are told to do it only when the
+task calls for it. They cannot skip the backup before a deployment, restore, see
+or change servers and keys, run commands on a server, or cancel.
+
+A service that an agent wrote runs without privileges, but its package is
+built on the server and it can reach the ports of its neighbours. Run only
+projects together that may be neighbours; otherwise make a second cluster.
+
+Every action in a cluster, by you or by a session, is in its **audit log**, also
+if it was refused. It keeps the newest 5000 entries per cluster.
 
 ## Limits
 
@@ -183,8 +294,13 @@ provider's load balancer or floating address in front of the servers (TCP
 | `/var/lib/galactus-cluster` | the private key of the network, peers, Caddyfile, and links that keep the packages from being garbage-collected |
 | `galactus-cluster-net.service` | WireGuard, interface `galactus0`, 10.87.0.0/24 |
 | `galactus-cluster-proxy.service` | Caddy |
+| `/var/lib/galactus-deploy/projects/<project>/src/<commit>` | the source that was built |
+| `/var/lib/galactus-deploy/projects/<service id>` | script, credentials and result of the scheduled backup |
+| `galactus-backup.timer` | runs those backups; its schedule is a drop-in Galactus writes |
 
-The control plane keeps the machines and the services as records. After every
+Every cluster uses the same addresses and names; they never meet.
+
+The control plane keeps the clusters, the machines and the services as records. After every
 change, and every 30 seconds, it derives from them what each server should
 have and writes it as a whole. A server that missed a change is right again
 after the next look; nothing has to be repaired by hand. Files that did not
@@ -194,9 +310,42 @@ The commits that run are kept as archives in `<data>/deploy/cluster`, so a
 service can be built on another server even when the branch it came from is
 gone.
 
+On the control plane, under `<data_dir>/deploy` (0700):
+
+| Path | |
+|---|---|
+| `keys/<id>` | private keys |
+| `known_hosts/<machine id>` | generated from the pinned host key |
+| `cm/` | sockets of shared SSH connections |
+| `logs/<deployment id>.log` | output of deployments |
+| `cluster/` | source of the commits that run |
+| `git/` | empty repository used to export commits, so that nothing in a session's own git configuration runs here |
+
+Snapshots carry the tags `galactus`, `project=<service id>`,
+`target=<cluster id>`, `commit=...` and `reason=manual|pre-deploy|pre-restore|scheduled`;
+the restic host is the cluster's id. A cluster keeps its id when it is renamed.
+
 To look at a server: `journalctl -u galactus-app-<id>`,
 `systemctl status galactus-cluster-proxy`, `wg show`. The id is in the unit
 names; `systemctl list-units 'galactus-app-*'` shows project and service.
+
+### How the control plane connects
+
+With the system `ssh`, started with exactly these properties:
+
+| Option | Why |
+|---|---|
+| `-F none` | no ssh configuration takes part |
+| `BatchMode=yes`, public key only | never prompts, never falls back to passwords |
+| `StrictHostKeyChecking=yes`, `UserKnownHostsFile=<per machine>`, `GlobalKnownHostsFile=/dev/null`, `HostKeyAlias=galactus-<id>`, `HostKeyAlgorithms=<type of the pin>` | only the pinned host key is accepted |
+| `IdentitiesOnly=yes`, `IdentityAgent=none`, `-i <key file>` | exactly one key, no agent |
+| `ForwardAgent=no`, `ForwardX11=no`, `ClearAllForwardings=yes` | nothing is forwarded |
+| `ControlMaster=auto`, `ControlPath`, `ControlPersist=60` | one connection is reused |
+| `ConnectTimeout=15`, `ServerAliveInterval=15`, `ServerAliveCountMax=3` | a dead server is noticed within a minute |
+
+The remote command is always the fixed words `bash -s`. What should run travels
+as a script on standard input, so nothing a project says is parsed by a login
+shell, and secrets are in no process list.
 
 ## Tests
 
@@ -204,7 +353,8 @@ names; `systemctl list-units 'galactus-app-*'` shows project and service.
   halfway, moves, failover, emptying and restarts of galactusd, against fake
   servers; the scripts themselves run in a real shell.
 - `nix build -L .#checks.x86_64-linux.cluster`: three virtual servers with real
-  WireGuard, Caddy, systemd and restic, one of which dies. Needs KVM.
+  WireGuard, Caddy, systemd and restic, one of which dies, and a second, empty
+  cluster. Needs KVM.
 - `just test-rollout`: among others `TestClusterInstall` and
   `TestServerInstallOddKeys`, which install a virtual server, from a rescue
   system and from a running one with its SSH keys in an unusual place, and add

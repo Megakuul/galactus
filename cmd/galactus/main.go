@@ -51,11 +51,10 @@ SHIPPING
   ship [--title T], pr       land commits: on the default branch or as a PR
   delegate [--agent A] TASK  isolated task or second opinion by another agent
 DEPLOYING
-  targets                    servers this project deploys to, what runs there
-  deploy TARGET              deploy the commit you are on, follow until live
-  deployments, deploy-logs [ID] [-f], rollback TARGET
-  exec TARGET -- CMD...      run a command on a target, where it allows that
-  backup TARGET, backups TARGET
+  clusters                   where this project can be deployed, what runs there
+  deploy CLUSTER             deploy the commit you are on, follow until live
+  deployments, deploy-logs [ID] [-f], rollback CLUSTER
+  backup CLUSTER, backups CLUSTER
 SESSION
   status                     session, project, branch, questions, jobs
   models                     exact model IDs and efforts each agent CLI offers
@@ -86,18 +85,18 @@ RULES
   Ask the user for product decisions with several reasonable answers,
   missing credentials, irreversible steps, machines that are off; not for
   what you can find out or decide yourself. Prefer --no-wait and go on.
-  Deploy to a test target to try things. Production has real data and real
-  users: deploy there when the task says so, never to experiment. A deploy
-  that breaks the server reverts itself. Only the user can restore a backup.
+  What runs in a cluster has real data and real users: deploy when the task
+  says so, never to experiment. A version that is not healthy is taken back
+  by itself. Only the user can restore a backup.
 
 EXIT CODES
-  0-255  run, logs -f, exec: the remote command's own exit code
+  0-255  run, logs -f: the remote command's own exit code
   1 not found    2 usage error    3 question not answered yet
-  10 deploy failed, target unchanged    11 deploy reverted itself
-  12 busy; ship: default branch moved   13 target state unknown: tell the user
-  14 the target's SSH host key changed: tell the user, do not retry
+  10 deploy failed, nothing changed    11 deploy reverted itself
+  12 busy; ship: default branch moved   13 cluster state unknown: tell the user
+  14 a machine's SSH host key changed: tell the user, do not retry
   69 not configured on this control plane    75 no machine free for the job
-  125 galactus itself failed    126 not allowed on this target
+  125 galactus itself failed    126 not allowed on this machine
   130 interrupted (143: SIGTERM); the remote job was canceled
 `
 
@@ -194,12 +193,11 @@ var commands = map[string]func(a *app, args []string) int{
 	"ship":        (*app).cmdShip,
 	"pr":          (*app).cmdPR,
 	"delegate":    (*app).cmdDelegate,
-	"targets":     (*app).cmdTargets,
+	"clusters":    (*app).cmdClusters,
 	"deploy":      (*app).cmdDeploy,
 	"deployments": (*app).cmdDeployments,
 	"deploy-logs": (*app).cmdDeployLogs,
 	"rollback":    (*app).cmdRollback,
-	"exec":        (*app).cmdExec,
 	"backup":      (*app).cmdBackup,
 	"backups":     (*app).cmdBackups,
 	"status":      (*app).cmdStatus,

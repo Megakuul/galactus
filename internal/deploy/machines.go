@@ -34,6 +34,7 @@ const (
 )
 
 var (
+	userRE        = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
 	machineNameRE = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)
 	diskRE        = regexp.MustCompile(`^/dev/[A-Za-z0-9/._:+@-]+$`)
 	hostKeyRE     = regexp.MustCompile(`^SHA256:[A-Za-z0-9+/]{43}$`)
@@ -169,9 +170,11 @@ func (s *Service) InstallMachine(ctx context.Context, req core.MachineInstallReq
 	case req.Role != core.MachineCluster && req.EnrolToken == "" && s.nodes == nil:
 		return none, errors.New("no enrolment token")
 	}
-	if req.Role == core.MachineCluster {
+	if req.Role != core.MachineCluster {
+		req.ClusterID = ""
+	} else {
 		// Found out now, not after the disk is erased.
-		if err := s.checkJoin(ctx, joinOf(core.MachineInstall{Host: req.Host, KeyID: req.KeyID, Name: req.Name})); err != nil {
+		if err := s.checkJoin(ctx, joinOf(core.MachineInstall{ClusterID: req.ClusterID, Host: req.Host, KeyID: req.KeyID, Name: req.Name})); err != nil {
 			return none, err
 		}
 	}
@@ -193,7 +196,7 @@ func (s *Service) InstallMachine(ctx context.Context, req core.MachineInstallReq
 	args = append(args, "--", "--build-on", "remote")
 
 	j := &machineJob{token: req.EnrolToken, args: args, bootID: bootID(),
-		m: core.MachineInstall{ID: core.NewID(), Host: req.Host, Name: req.Name, Disk: req.Disk, KeyID: req.KeyID, Role: req.Role, State: core.MachineQueued, StartedAt: s.now()}}
+		m: core.MachineInstall{ID: core.NewID(), Host: req.Host, Name: req.Name, Disk: req.Disk, KeyID: req.KeyID, Role: req.Role, ClusterID: req.ClusterID, State: core.MachineQueued, StartedAt: s.now()}}
 	m := j.m
 	if j.log, err = s.openLog(m.ID); err != nil {
 		return none, err
@@ -221,7 +224,7 @@ func (s *Service) InstallMachine(ctx context.Context, req core.MachineInstallReq
 		s.endInstall(j)
 		return undo(err)
 	}
-	j.auditKey, _ = s.audit(core.AuditEntry{TargetID: m.ID, Action: "install machine", Detail: fmt.Sprintf("erase %s on %s, install %s", m.Disk, m.Host, m.Name)})
+	j.auditKey, _ = s.audit(core.AuditEntry{ClusterID: m.ClusterID, Action: "install machine", Detail: fmt.Sprintf("erase %s on %s, install %s", m.Disk, m.Host, m.Name)})
 	s.mu.Lock()
 	j.ready = true
 	s.mu.Unlock()
@@ -265,9 +268,9 @@ func (s *Service) putMachine(j *machineJob, m core.MachineInstall) error {
 	return kvPutJSON(context.WithoutCancel(s.ctx), s.store, nsMachines, m.ID, machineRecord{MachineInstall: m, AuditKey: j.auditKey, BootID: j.bootID})
 }
 
-// joinOf is what adds the installed machine to the cluster.
+// joinOf is what adds the installed machine to its cluster.
 func joinOf(m core.MachineInstall) core.ClusterJoin {
-	return core.ClusterJoin{MachineLogin: core.MachineLogin{Host: m.Host, KeyID: m.KeyID}, Name: strings.ToLower(m.Name)}
+	return core.ClusterJoin{MachineLogin: core.MachineLogin{Host: m.Host, KeyID: m.KeyID}, ClusterID: m.ClusterID, Name: strings.ToLower(m.Name)}
 }
 
 const (
@@ -538,7 +541,7 @@ func (s *Service) finishInstall(j *machineJob, m core.MachineInstall, booting bo
 		if errors.Is(err, errClusterBusy) && s.ctx.Err() == nil {
 			// Another server is joining or a deployment is running.
 			j.log.Printf("the cluster is being changed; waiting")
-			if unlock, err := s.lockCluster(s.ctx); err == nil {
+			if unlock, err := s.lockCluster(s.ctx, m.ClusterID); err == nil {
 				unlock()
 			}
 			continue
@@ -558,7 +561,7 @@ func (s *Service) finishInstall(j *machineJob, m core.MachineInstall, booting bo
 
 func (s *Service) joinInstalled(m core.MachineInstall) error {
 	join := joinOf(m)
-	ms, err := s.clusterMachines(s.ctx)
+	ms, err := s.clusterMachines(s.ctx, m.ClusterID)
 	if err != nil {
 		return err
 	}

@@ -319,7 +319,7 @@ func TestPushClientRefusesInternalAddresses(t *testing.T) {
 
 func TestPushDeployments(t *testing.T) {
 	e, b := pushEnv(t)
-	dep := core.Deployment{ID: "d1", ProjectID: "p1", TargetID: "t1", SessionID: "s1", Commit: "0123456789abcdef", State: core.DeployBuilding}
+	dep := core.Deployment{ID: "d1", ProjectID: "p1", ClusterID: "c1", SessionID: "s1", Commit: "0123456789abcdef", State: core.DeployBuilding}
 
 	// The steps on the way are not news.
 	for _, st := range []core.DeploymentState{core.DeployPending, core.DeployBackingUp, core.DeployBuilding, core.DeployActivating} {
@@ -334,7 +334,7 @@ func TestPushDeployments(t *testing.T) {
 	if p.Kind != "deployment" || p.DeploymentID != "d1" || p.ProjectID != "p1" || p.URL != "/deployments/d1" || p.Tag != "deployment-d1" {
 		t.Fatalf("payload %+v", p)
 	}
-	if p.Title != "Proj p1: Deployment is live" || p.Body != "web (production) at 0123456789" {
+	if p.Title != "Proj p1: Deployment is live" || p.Body != "main at 0123456789" {
 		t.Fatalf("texts %q / %q", p.Title, p.Body)
 	}
 	// Published again unchanged: no second notification.
@@ -349,9 +349,9 @@ func TestPushDeployments(t *testing.T) {
 	if p, _ := b.next("rollback"); p.Title != "Proj p1: Deployment rolled back" {
 		t.Fatalf("payload %+v", p)
 	}
-	e.bus.Publish(core.TopicDeployment, core.Deployment{ID: "d2", ProjectID: "p1", TargetID: "gone", State: core.DeployFailed, Error: "activation failed: unit nginx.service\n" + strings.Repeat("x", 1000)})
+	e.bus.Publish(core.TopicDeployment, core.Deployment{ID: "d2", ProjectID: "p1", ClusterID: "gone", State: core.DeployFailed, Error: "activation failed: unit nginx.service\n" + strings.Repeat("x", 1000)})
 	p, req := b.next("failed deployment")
-	if p.Title != "Proj p1: Deployment failed" || !strings.HasPrefix(p.Body, "target gone: activation failed") || len([]rune(p.Body)) > maxPushBody {
+	if p.Title != "Proj p1: Deployment failed" || !strings.HasPrefix(p.Body, "cluster gone: activation failed") || len([]rune(p.Body)) > maxPushBody {
 		t.Fatalf("payload %+v", p)
 	}
 	if req.header.Get("Urgency") != "high" {

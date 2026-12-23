@@ -4,17 +4,15 @@
 
 - API with tests (`go test ./...`), lint clean (`golangci-lint run`).
 - `nix build`: static binary, tests run in the build.
-- `nixosConfigurations.test` and `.prod` evaluate; hardware is a placeholder.
-- `nix flake check` runs the VM test: service starts, health check passes,
-  notes survive a restart, dump/restore from `galactus.json` round-trips.
+- `nix flake check` runs the VM test: the service starts as in a cluster, the
+  health check passes, notes survive a restart and come back from a copy.
 
 ## In progress
 
 ## Next
 
-- Replace `nix/hosts/hardware-placeholder.nix` and the placeholder key with a real server's.
-- Reverse proxy with TLS on `prod`.
+- Put a real host name into `galactus.json` and deploy.
 
 ## Known problems
 
-- Not yet deployed to a real target.
+- Not yet deployed to a real cluster.

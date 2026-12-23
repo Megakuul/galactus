@@ -461,7 +461,7 @@ export function activity(tl, state) {
       case 'galactus':
         if (v.sub === 'run') return { text: `Running a job${v.node ? ' on ' + v.node : ''}: ${oneLine(v.title, 48)}`, tone: 'live' };
         if (v.sub === 'ask') return { text: 'Asking you a question', tone: 'attention' };
-        if (v.sub === 'deploy') return { text: `Deploying to ${v.target || 'a target'}`, tone: 'live' };
+        if (v.sub === 'deploy') return { text: `Deploying to ${v.cluster || 'a cluster'}`, tone: 'live' };
         return { text: `${v.verb}: ${oneLine(v.title, 50)}`, tone: 'live' };
       default: return { text: `${inAgent}Using ${t.name}`, tone: 'live' };
     }

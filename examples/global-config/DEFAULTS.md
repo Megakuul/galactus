@@ -50,12 +50,11 @@ Decide yourself and record it in `docs/DECISIONS.md`: choosing between comparabl
 
 ## Deployments
 
-- A deployable service has one `nixosConfigurations.<name>` per Galactus target and a `galactus.json` naming every target.
-- Every target in `galactus.json` has a `health_check` that proves the service works (an endpoint that touches its database), not only that the process runs.
-- Declare all persistent data: files under `state.directories`, each database with `dump` and `restore` commands, and `state.services` to stop during a restore. Never list the data directory of a live database as a directory.
-- The service is a NixOS module: systemd unit, own user, state in `/var/lib/<name>` (`StateDirectory`), hardening (`ProtectSystem=strict`, `NoNewPrivileges`, `PrivateTmp`, empty `CapabilityBoundingSet`).
-- `checks.<system>.vm`: a NixOS VM test that boots the service and runs the declared health check.
-- Order: VM test, then `galactus deploy <test target>` and try it there, then production with the same commit, only when the task asks for it.
+- A deployable service is a package of the flake and an entry under `cluster.services` in `galactus.json`. It listens on `$HOST:$PORT`, logs to standard output and ends on SIGTERM.
+- Every service with a port has a `health_path` that proves it works (an endpoint that touches its database), not only that the process runs.
+- Persistent data goes into `$STATE_DIRECTORY` (`"persistent": true`) and nowhere else. It is copied while the service runs: use a database that survives a power cut, or write dumps there.
+- `checks.<system>.vm`: a NixOS VM test that runs the package as a cluster would (dynamic user, `StateDirectory`, `HOST` and `PORT`) and asks the declared health path.
+- Order: VM test, then `galactus deploy <cluster>`, only when the task asks for it. A cluster holds real data.
 - A deploy can be reverted and rolled back, data cannot. Schema changes must keep working with the previous release's code.
 
 ## Secrets

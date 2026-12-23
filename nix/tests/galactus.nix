@@ -8,7 +8,7 @@
 #                  cpu/memory limits, start a bubblewrap sandbox with all
 #                  namespaces, a fresh /proc, a hostname, a private network,
 #                  the host's nix daemon socket and GALACTUS_SANDBOX_PATH, use
-#                  git, and reach a deployment target over SSH (ssh and
+#                  git, and reach a server over SSH (ssh and
 #                  `nix store info --store ssh-ng://`) with a key under
 #                  deploy/keys. A Python stand-in on galactusd's port checks
 #                  the proxy: SSE unbuffered, WebSockets, Host passed on,
@@ -55,7 +55,7 @@ let
   previewDomain = "preview.localhost";
   askPort = 8429;
 
-  # A store path the probe copies to the "deployment target".
+  # A store path the probe copies to the cluster machine.
   copied = pkgs.writeText "copied-over-ssh" "payload";
 
   probeScript = pkgs.writeShellScriptBin "galactusd" ''
@@ -220,7 +220,7 @@ pkgs.testers.runNixOSTest {
       # has authorised its key; the default 90 s start timeout is too short.
       systemd.services.galactus.serviceConfig.TimeoutStartSec = lib.mkIf probe "10min";
 
-      # The SSH "deployment target" of the probe.
+      # The SSH cluster machine of the probe.
       services.openssh.enable = true;
 
       environment.systemPackages = [

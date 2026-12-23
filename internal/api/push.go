@@ -480,7 +480,7 @@ func (p *pusher) forDeployment(d core.Deployment) *pushPayload {
 		return nil
 	}
 	n.Title = p.title(what, d.ProjectID)
-	n.Body = p.targetName(d.TargetID)
+	n.Body = p.clusterName(d.ClusterID)
 	if short := d.Commit; short != "" {
 		if len(short) > 10 {
 			short = short[:10]
@@ -494,21 +494,18 @@ func (p *pusher) forDeployment(d core.Deployment) *pushPayload {
 	return n
 }
 
-// targetName is the name of a deployment target for a notification text.
-func (p *pusher) targetName(id string) string {
+// clusterName is the name of a cluster for a notification text.
+func (p *pusher) clusterName(id string) string {
 	if p.s.deps.Deployments == nil || id == "" {
-		return "target " + id
+		return "cluster " + id
 	}
 	ctx, cancel := context.WithTimeout(p.s.ctx, 3*time.Second)
 	defer cancel()
-	t, err := p.s.deps.Deployments.GetTarget(ctx, id)
-	if err != nil || t.Name == "" {
-		return "target " + id
+	c, err := p.s.deps.Deployments.Cluster(ctx, id)
+	if err != nil || c.Name == "" {
+		return "cluster " + id
 	}
-	if t.Kind == core.TargetProduction {
-		return t.Name + " (production)"
-	}
-	return t.Name
+	return c.Name
 }
 
 func (p *pusher) title(what, projectID string) string {
