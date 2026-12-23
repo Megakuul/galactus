@@ -22,6 +22,7 @@ type fakeInteg struct {
 	config      string // token of the configuration file
 	owner       string
 	name, email string
+	assisted    bool
 	checks      []string
 	checkErr    error
 }
@@ -84,6 +85,17 @@ func (f *fakeInteg) deps() *Integrations {
 			f.mu.Lock()
 			defer f.mu.Unlock()
 			f.name, f.email = n, e
+			return nil
+		},
+		AssistedBy: func() bool {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			return f.assisted
+		},
+		SetAssistedBy: func(on bool) error {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			f.assisted = on
 			return nil
 		},
 	}
@@ -308,10 +320,21 @@ func TestGitIdentity(t *testing.T) {
 		t.Fatalf("a refused identity was stored: %s", got)
 	}
 	v := decodeInteg(t, wantStatus(t, e.do("PUT", integPath+"/git", `{"name":" Ada Lovelace ","email":" ada@example.org "}`), 200))
-	if v.Git != (gitIdentity{"Ada Lovelace", "ada@example.org"}) || !strings.HasSuffix(f.state(), `git="Ada Lovelace" <ada@example.org>`) {
+	if v.Git.Name != "Ada Lovelace" || v.Git.Email != "ada@example.org" || *v.Git.AssistedBy || !strings.HasSuffix(f.state(), `git="Ada Lovelace" <ada@example.org>`) {
 		t.Fatalf("stored %+v, %s", v.Git, f.state())
 	}
 	if v = decodeInteg(t, wantStatus(t, e.do("GET", integPath, ""), 200)); v.Git.Name != "Ada Lovelace" {
 		t.Fatalf("GET: %+v", v.Git)
+	}
+	// The Assisted-by line is switched with the identity, and left alone by
+	// a request that does not mention it.
+	const ada = `{"name":"Ada Lovelace","email":"ada@example.org"`
+	for _, tc := range []struct {
+		body string
+		want bool
+	}{{ada + `,"assisted_by":true}`, true}, {ada + `}`, true}, {ada + `,"assisted_by":false}`, false}} {
+		if v = decodeInteg(t, wantStatus(t, e.do("PUT", integPath+"/git", tc.body), 200)); *v.Git.AssistedBy != tc.want {
+			t.Fatalf("%s: assisted_by is %v", tc.body, *v.Git.AssistedBy)
+		}
 	}
 }

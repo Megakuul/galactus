@@ -19,6 +19,7 @@ type integrations struct {
 	checkedAt time.Time
 	name      string
 	email     string
+	assisted  bool
 }
 
 const demoLogin = "nova-lindqvist"
@@ -38,7 +39,7 @@ func (s *server) integrationsView() obj {
 	}
 	return obj{
 		"github": obj{"token_set": g.token != "", "token_source": source, "login": g.login, "owner": g.owner, "checked_at": checked, "error": nil},
-		"git":    obj{"name": g.name, "email": g.email},
+		"git":    obj{"name": g.name, "email": g.email, "assisted_by": g.assisted},
 	}
 }
 
@@ -94,8 +95,9 @@ func (s *server) integrationRoutes(api apiFunc) {
 	})
 	api("PUT /settings/integrations/git", func(r *http.Request) (any, error) {
 		var in struct {
-			Name  string `json:"name"`
-			Email string `json:"email"`
+			Name       string `json:"name"`
+			Email      string `json:"email"`
+			AssistedBy *bool  `json:"assisted_by"`
 		}
 		if err := decode(r, &in); err != nil {
 			return nil, err
@@ -112,6 +114,9 @@ func (s *server) integrationRoutes(api apiFunc) {
 			return nil, invalid("email must be an address like name@example.org")
 		}
 		s.integ.name, s.integ.email = name, email
+		if in.AssistedBy != nil {
+			s.integ.assisted = *in.AssistedBy
+		}
 		return s.integrationsView(), nil
 	})
 }

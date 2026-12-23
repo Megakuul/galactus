@@ -39,6 +39,9 @@ type Values struct {
 	GitHubOwner string `json:"github_owner"`
 	GitName     string `json:"git_name"`
 	GitEmail    string `json:"git_email"`
+	// GitAssisted: commits made in sessions end with an Assisted-by line
+	// naming Galactus.
+	GitAssisted bool `json:"git_assisted,omitempty"`
 }
 
 // Dir is the directory the store of cfg lives in.

@@ -75,6 +75,10 @@ type Service struct {
 	// configuration's github_owner, git_name and git_email. Asked at every
 	// operation; an empty name or e-mail falls back to the configuration's.
 	Identity func() (owner, name, email string)
+	// AssistedBy, when set, says whether commits made in sessions end with
+	// AssistedByTrailer. Like the identity it is that of the moment a
+	// checkout is made; projects that hide AI traces never get the line.
+	AssistedBy func() bool
 	// RefreshInterval bounds how often read paths (Memory, global config)
 	// fetch from GitHub. Checkout, SyncCheckout and Push always fetch.
 	RefreshInterval time.Duration

@@ -174,6 +174,7 @@ func (a *App) build() error {
 		v := a.Settings.Get()
 		return v.GitHubOwner, v.GitName, v.GitEmail
 	}
+	a.Projects.AssistedBy = func() bool { return a.Settings.Get().GitAssisted }
 	a.Accounts = accounts.New(cfg, a.Store, a.Bus)
 	a.Inbox = inbox.New(a.Store, a.Bus)
 
@@ -323,6 +324,10 @@ func (a *App) build() error {
 			},
 			SetGitIdentity: func(name, email string) error {
 				return a.Settings.Update(func(v *settings.Values) { v.GitName, v.GitEmail = name, email })
+			},
+			AssistedBy: func() bool { return a.Settings.Get().GitAssisted },
+			SetAssistedBy: func(on bool) error {
+				return a.Settings.Update(func(v *settings.Values) { v.GitAssisted = on })
 			},
 		},
 		ProjectIcon: func(ctx context.Context, projectID string) (api.ProjectIcon, error) {

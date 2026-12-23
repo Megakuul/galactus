@@ -36,6 +36,10 @@ type Integrations struct {
 	// so that the configuration file's value applies again.
 	SetOwner       func(owner string) error
 	SetGitIdentity func(name, email string) error
+	// AssistedBy says whether commits made in sessions name Galactus as
+	// their helper; SetAssistedBy changes it.
+	AssistedBy    func() bool
+	SetAssistedBy func(on bool) error
 }
 
 const (
@@ -76,6 +80,8 @@ type githubIntegration struct {
 type gitIdentity struct {
 	Name  string `json:"name"`
 	Email string `json:"email"`
+	// AssistedBy is optional in a request: absent leaves it alone.
+	AssistedBy *bool `json:"assisted_by"`
 }
 
 type integrationsBody struct {
@@ -110,9 +116,10 @@ func (s *Server) integrationsView(ctx context.Context, in *Integrations) (integr
 		return integrationsBody{}, err
 	}
 	owner, name, email := in.Identity()
+	assisted := in.AssistedBy()
 	out := integrationsBody{
 		GitHub: githubIntegration{TokenSet: src != "none", TokenSource: src, Owner: owner},
-		Git:    gitIdentity{Name: name, Email: email},
+		Git:    gitIdentity{Name: name, Email: email, AssistedBy: &assisted},
 	}
 	if src == "none" {
 		return out, nil
@@ -291,6 +298,12 @@ func (s *Server) putGitIdentity(w http.ResponseWriter, r *http.Request) {
 		if err := in.SetGitIdentity(name, email); err != nil {
 			s.writeErr(w, r, err)
 			return
+		}
+		if body.AssistedBy != nil {
+			if err := in.SetAssistedBy(*body.AssistedBy); err != nil {
+				s.writeErr(w, r, err)
+				return
+			}
 		}
 		s.writeIntegrations(w, r, in)
 	}

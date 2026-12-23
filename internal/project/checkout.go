@@ -272,6 +272,11 @@ func (s *Service) Checkout(ctx context.Context, projectID, sessionID string) (st
 			return "", "", err
 		}
 	}
+	if !tracesHidden(p) && s.AssistedBy != nil && s.AssistedBy() {
+		if err := writeAssistedByHook(tmp); err != nil {
+			return "", "", err
+		}
+	}
 	if tracesHidden(p) {
 		// Before the rename no session has seen the clone, so git may run in it.
 		tracked, err := s.git(ctx, tmp, "ls-files", "-z")

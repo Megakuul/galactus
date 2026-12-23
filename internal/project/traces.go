@@ -22,7 +22,9 @@ package project
 import (
 	"context"
 	"fmt"
+	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -278,6 +280,23 @@ func agentDisplayName(agent core.AgentKind) string {
 		return "Antigravity"
 	}
 	return "an AI agent"
+}
+
+// AssistedByTrailer names Galactus as the helper on commits whose author is
+// the owner. It is not a co-author: GitHub would look for an account.
+const AssistedByTrailer = "Assisted-by: Galactus"
+
+// writeAssistedByHook makes every commit in the clone at dir end with
+// AssistedByTrailer, once. The line is a courtesy, so the hook never stops a
+// commit; a project that sets core.hooksPath runs its own hooks instead.
+func writeAssistedByHook(dir string) error {
+	hooks := filepath.Join(dir, ".git", "hooks")
+	if err := os.MkdirAll(hooks, 0o755); err != nil {
+		return err
+	}
+	script := "#!/bin/sh\n# Galactus: Settings > Integrations > Commit identity.\n" +
+		"git interpret-trailers --in-place --if-exists addIfDifferent --trailer '" + AssistedByTrailer + "' \"$1\" || true\n"
+	return os.WriteFile(filepath.Join(hooks, "prepare-commit-msg"), []byte(script), 0o755)
 }
 
 // CoAuthorTrailer is the commit trailer for an agent in a project with

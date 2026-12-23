@@ -739,7 +739,7 @@ next operation, without a restart.
 {"github": {"token_set": bool, "token_source": "console"|"config"|"none",
             "login": "...", "owner": "...",
             "checked_at": RFC3339|null, "error": "..."|null},
- "git": {"name": "...", "email": "..."}}
+ "git": {"name": "...", "email": "...", "assisted_by": bool}}
 ```
 
 - `token_source` says where the token in force comes from; `token_set` is
@@ -762,7 +762,7 @@ next operation, without a restart.
 |---|---|---|
 | GET | `/settings/integrations` | -> `Integrations` |
 | PUT | `/settings/integrations/github` | `{"token": "...", "owner": "..."}` -> `Integrations`. **Needs a fresh passkey confirmation** |
-| PUT | `/settings/integrations/git` | `{"name": "...", "email": "..."}` -> `Integrations` |
+| PUT | `/settings/integrations/git` | `{"name": "...", "email": "...", "assisted_by": bool}` -> `Integrations` |
 | GET | `/meta` | additionally `"github_configured": bool`: whether a token is in force |
 
 - `PUT /settings/integrations/github`: both fields are optional, at least
@@ -791,6 +791,9 @@ next operation, without a restart.
   created from then on; commits that exist are not rewritten. A project
   with hidden AI traces should use the owner's own name and address here,
   since this is what GitHub shows as the author.
+  `assisted_by` (optional; absent leaves it alone, off by default) makes
+  commits of sessions started from then on end with `Assisted-by: Galactus`.
+  Projects that hide AI traces never carry the line.
 - On a server where the settings are not wired the three routes answer 501
   and `github_configured` tells whether the configuration names a token
   file.

@@ -9,7 +9,7 @@ import { h, icon, mount as fill } from '../core/dom.js';
 import * as api from '../core/api.js';
 import * as data from '../core/data.js';
 import { can } from '../core/me.js';
-import { confirm, busy, pill, field, skeleton, errorBox, note, section, toast, timeEl } from '../ui/kit.js';
+import { confirm, busy, pill, field, skeleton, errorBox, note, section, setting, toggle, toast, timeEl } from '../ui/kit.js';
 
 const SECTION = '/settings#integrations';
 
@@ -121,11 +121,12 @@ function identity(v, paint) {
   const git = v.git || {};
   const name = h('input', { class: 'input', type: 'text', value: git.name || '', maxlength: 100, autocomplete: 'off', placeholder: 'Ada Lovelace' });
   const email = h('input', { class: 'input', type: 'email', value: git.email || '', maxlength: 254, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: 'ada@example.org' });
+  let assisted = !!git.assisted_by;
   const err = h('div');
   const save = h('button', { class: 'btn btn-primary', type: 'button' }, 'Save');
   const submit = () => busy(save, async () => {
     if (!name.value.trim()) throw new Error('Enter the name commits should carry.');
-    const res = await api.integrations.setGit({ name: name.value.trim(), email: email.value.trim() });
+    const res = await api.integrations.setGit({ name: name.value.trim(), email: email.value.trim(), assisted_by: assisted });
     toast('Commit identity saved', { tone: 'ok' });
     paint(res);
   }, err);
@@ -135,7 +136,10 @@ function identity(v, paint) {
   return card('Commit identity', 'user', null,
     h('p', { class: 'card-sub' }, 'This is what appears as the author of commits made in sessions. It applies to commits made from now on; existing commits are not changed.'),
     h('div', { class: 'field-row' }, field('Name', name), field('Email', email)),
+    setting('Assisted by Galactus', ['Ends each commit with the line ', h('code', null, 'Assisted-by: Galactus'), ', so you are the author and Galactus is named as the helper. Applies to new sessions. Projects that hide AI traces leave it out.'],
+      toggle(assisted, (on) => { assisted = on; }, 'Assisted by Galactus')),
     note('Projects with hidden AI traces should use your own name and address here: the author is what GitHub shows, and an address GitHub knows links the commits to your account.', { icon: 'eye' }),
+    note(['GitHub shows the picture of the account an address belongs to. To see Galactus there instead, make a GitHub account for it, enter that account\'s address above and give it ', h('a', { href: new URL('../../icons/icon-512.png', import.meta.url).href, download: 'galactus.png' }, 'this icon'), ' as its picture.'], { icon: 'user' }),
     err,
     h('div', { class: 'st-card-foot' }, save));
 }

@@ -93,3 +93,40 @@ func TestRuntimeTokenAndIdentity(t *testing.T) {
 		t.Fatal("create after the token was removed succeeded")
 	}
 }
+
+// With the line switched on, commits of a new checkout name Galactus once,
+// also after an amend, and the check for AI traces accepts what they carry;
+// a project that hides AI traces never gets the line.
+func TestAssistedBy(t *testing.T) {
+	e := newEnv(t, nil)
+	ctx := context.Background()
+	on := false
+	e.svc.AssistedBy = func() bool { return on }
+	message := func(traces, session string) string {
+		p, err := e.svc.Create(ctx, core.CreateProject{Name: "P " + session, AITraces: traces})
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir, _, err := e.svc.Checkout(ctx, p.ID, session)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gitT(t, dir, "commit", "-q", "--allow-empty", "-m", "feat: add b")
+		gitT(t, dir, "commit", "-q", "--allow-empty", "--amend", "--no-edit")
+		return strings.TrimSpace(gitT(t, dir, "log", "-1", "--format=%B"))
+	}
+	if got := message(core.AITracesVisible, "off"); got != "feat: add b" {
+		t.Errorf("switched off: %q", got)
+	}
+	on = true
+	got := message(core.AITracesVisible, "on")
+	if got != "feat: add b\n\n"+AssistedByTrailer {
+		t.Errorf("switched on: %q", got)
+	}
+	if line := attributionIn(got); line != "" {
+		t.Errorf("the line counts as an AI trace: %q", line)
+	}
+	if got := message(core.AITracesHidden, "hidden"); got != "feat: add b" {
+		t.Errorf("hidden traces: %q", got)
+	}
+}
