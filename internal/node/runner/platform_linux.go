@@ -12,10 +12,28 @@ import (
 	"time"
 )
 
-func systemMemory() uint64 {
+func systemMemory() uint64 { return memInfo("MemTotal") }
+
+func availableMemory() (uint64, bool) {
+	n := memInfo("MemAvailable")
+	return n, n > 0
+}
+
+// jobOOMScore makes the kernel kill a job before anything else when the
+// machine is out of memory. User services have 100 to 200, a desktop's
+// programs up to 300.
+const jobOOMScore = "800"
+
+// sacrificeFirst applies it to a job without a container; its children
+// inherit it. Raising the score needs no privilege.
+func sacrificeFirst(pid int) {
+	os.WriteFile(fmt.Sprintf("/proc/%d/oom_score_adj", pid), []byte(jobOOMScore), 0o644)
+}
+
+func memInfo(key string) uint64 {
 	b, _ := os.ReadFile("/proc/meminfo")
 	for _, line := range strings.Split(string(b), "\n") {
-		if rest, ok := strings.CutPrefix(line, "MemTotal:"); ok {
+		if rest, ok := strings.CutPrefix(line, key+":"); ok {
 			f := strings.Fields(rest)
 			if len(f) > 0 {
 				n, _ := strconv.ParseUint(f[0], 10, 64)

@@ -482,7 +482,7 @@ func TestParallelNeedsRoom(t *testing.T) {
 		{"only one that refuses jobs", []core.Node{refuses}, host(8 << 30), 3},
 		{"control plane full", nil, host(1 << 30), 1},
 		{"an idle machine", []core.Node{machine("n", 8, 32)}, host(8 << 30), 3},
-		{"room for two", []core.Node{machine("n", 4, 32)}, host(8 << 30), 2},
+		{"room for two", []core.Node{machine("n", 5, 32)}, host(8 << 30), 2},
 		{"none that can take work", []core.Node{full, paused, battery, off}, host(8 << 30), 1},
 		{"too little memory", []core.Node{small}, host(8 << 30), 1},
 	} {

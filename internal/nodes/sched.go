@@ -4,7 +4,8 @@ package nodes
 //
 // Eligibility. A job can run on a node when the node's reported capabilities
 // satisfy the job's needs and its cores and memory fit within the limits the
-// user set for the node (or the default of half the machine). A request no
+// user set for the node (or the default of half the machine), which never cover
+// what the machine keeps for itself (proto.Reserve). A request no
 // enrolled node is eligible for is refused with core.NoCapacityError; whether
 // a node is online, paused or busy never refuses a job, it only makes it wait.
 //
@@ -18,6 +19,10 @@ package nodes
 //     ceil(Tunables.MaxJobsFactor x core limit)) open jobs. The cap is what
 //     bounds jobs with small fractional core requests, which the reservation
 //     alone would let pile up.
+//   - the machine is not short of memory or disk space (core.Node.Short): it
+//     has more memory available than the reserve it keeps for itself plus what
+//     the job reserves. This is the one place where live load decides, because
+//     the programs of the machine's user are in no reservation.
 //   - the node is not kept free for another job (see Aging) and no earlier
 //     attempt to start this job there was interrupted (see Run).
 //
@@ -141,16 +146,19 @@ func mismatches(n core.Node, needs core.JobNeeds) []string {
 	cores, mem := effectiveLimits(n)
 	if needs.Cores > cores {
 		out = append(out, fmt.Sprintf("job needs %s cores, but only %s may be used here (%s; the machine has %d threads)",
-			fmtCores(needs.Cores), fmtCores(cores), limitSource(n.Limits.Cores != 0, "threads"), caps.CPU.Threads))
+			fmtCores(needs.Cores), fmtCores(cores), limitSource(n.Limits.Cores != 0, n.Limits.Cores > cores, "threads"), caps.CPU.Threads))
 	}
 	if needs.MemoryBytes > mem {
 		out = append(out, fmt.Sprintf("job needs %s memory, but only %s may be used here (%s; the machine has %s)",
-			fmtBytes(needs.MemoryBytes), fmtBytes(mem), limitSource(n.Limits.MemoryBytes != 0, "memory"), fmtBytes(caps.MemoryBytes)))
+			fmtBytes(needs.MemoryBytes), fmtBytes(mem), limitSource(n.Limits.MemoryBytes != 0, n.Limits.MemoryBytes > mem, "memory"), fmtBytes(caps.MemoryBytes)))
 	}
 	return out
 }
 
-func limitSource(set bool, what string) string {
+func limitSource(set, capped bool, what string) string {
+	if capped {
+		return "the rest is kept free for the system"
+	}
 	if set {
 		return "limit set by the user"
 	}
@@ -377,6 +385,7 @@ const (
 	fitPaused                  //
 	fitReserved                // kept free for an older job
 	fitBusy                    // reservation or job cap
+	fitShort                   // the machine itself is short of memory or disk space
 	fitOK
 )
 
@@ -406,6 +415,9 @@ func (s *Service) fitLocked(j *job, ns *nodeState) (nodeFit, candidate) {
 	if usedCores+jobCores(j, limCores) > limCores+capacityEps || usedMem+j.reserveMem > limMem {
 		return fitBusy, candidate{}
 	}
+	if n.Short(j.reserveMem) != "" {
+		return fitShort, candidate{}
+	}
 	cpu := n.Capabilities.CPU
 	freeCores := limCores - max(usedCores, n.Load.JobCores)
 	idle := min(freeCores, n.Load.FreeThreads(cpu, limCores))
@@ -429,7 +441,8 @@ func (s *Service) fitLocked(j *job, ns *nodeState) (nodeFit, candidate) {
 //
 // Admission is by reservation: the cores and memory of the jobs placed on a
 // node may not exceed its limits. Live load is deliberately only used to rank
-// nodes, not to admit, because it lags and would make placement erratic.
+// nodes, not to admit, because it lags and would make placement erratic; a
+// machine that is short of memory or disk space is the exception.
 func (s *Service) pickLocked(j *job) (*nodeState, string) {
 	if ns := s.bestLocked(j); ns != nil {
 		return ns, ""
@@ -464,6 +477,7 @@ func waitDetail(why [fitOK][]string) string {
 		what string
 	}{
 		{fitBusy, "busy"},
+		{fitShort, "short of memory or disk space"},
 		{fitReserved, "kept free for an older job"},
 		{fitPaused, "paused"},
 		{fitOffline, "offline"},
@@ -531,6 +545,14 @@ func (s *Service) explainJobLocked(nodes []core.Node, j *job) error {
 func (s *Service) reservableLocked(j *job, ns *nodeState) bool {
 	n := ns.node
 	if ns.conn == nil || n.Limits.Paused || j.barred[n.ID] || j.denied(n) || !pinned(n, j.req.Needs.Node) || len(mismatches(n, j.req.Needs)) > 0 {
+		return false
+	}
+	// What the machine will have once its jobs are gone.
+	drained := n
+	if drained.Load.MemoryAvailableBytes > 0 {
+		drained.Load.MemoryAvailableBytes += n.Load.JobMemoryBytes
+	}
+	if drained.Short(j.reserveMem) != "" {
 		return false
 	}
 	limCores, limMem := effectiveLimits(n)

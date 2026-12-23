@@ -11,20 +11,14 @@ import (
 	"github.com/megakuul/galactus/internal/proto"
 )
 
-// effectiveLimits resolves zero limits to the node default, half the threads
-// and half the memory (see proto.Limits).
+// effectiveLimits is what jobs may use of a node (see proto.Limits.Granted).
 func effectiveLimits(n core.Node) proto.Limits {
 	l := n.Limits
-	if l.Cores == 0 {
-		threads := n.Capabilities.CPU.Threads
-		if threads == 0 {
-			threads = n.Capabilities.CPU.Cores
-		}
-		l.Cores = float64(threads) / 2
+	threads := n.Capabilities.CPU.Threads
+	if threads == 0 {
+		threads = n.Capabilities.CPU.Cores
 	}
-	if l.MemoryBytes == 0 {
-		l.MemoryBytes = n.Capabilities.MemoryBytes / 2
-	}
+	l.Cores, l.MemoryBytes = l.Granted(threads, n.Capabilities.MemoryBytes)
 	return l
 }
 
@@ -40,7 +34,9 @@ func nodeView(n core.Node) wire.NodeView {
 		mem = l.MemoryBytes - n.Load.JobMemoryBytes
 	}
 	// The user's own programs on that machine count too.
-	if total := n.Capabilities.MemoryBytes; total > 0 && n.Load.MemoryUsedBytes > 0 {
+	if spare, ok := n.SpareMemory(); ok {
+		mem = min(mem, spare)
+	} else if total := n.Capabilities.MemoryBytes; total > 0 && n.Load.MemoryUsedBytes > 0 {
 		var machineFree uint64
 		if total > n.Load.MemoryUsedBytes {
 			machineFree = total - n.Load.MemoryUsedBytes
@@ -143,10 +139,10 @@ func mismatches(n core.Node, needs core.JobNeeds) []string {
 		r = append(r, "cpu lacks "+strings.Join(missing, ", "))
 	}
 	if needs.Cores > 0 && needs.Cores > l.Cores {
-		r = append(r, fmt.Sprintf("user allows at most %g cores, need %g", l.Cores, needs.Cores))
+		r = append(r, fmt.Sprintf("jobs may use at most %g cores there, need %g", l.Cores, needs.Cores))
 	}
 	if needs.MemoryBytes > 0 && needs.MemoryBytes > l.MemoryBytes {
-		r = append(r, fmt.Sprintf("user allows at most %s memory, need %s", wire.FormatBytes(l.MemoryBytes), wire.FormatBytes(needs.MemoryBytes)))
+		r = append(r, fmt.Sprintf("jobs may use at most %s memory there, need %s", wire.FormatBytes(l.MemoryBytes), wire.FormatBytes(needs.MemoryBytes)))
 	}
 	return r
 }
@@ -158,7 +154,15 @@ func moreMemory(nodes []core.Node, needs core.JobNeeds, had uint64, now time.Tim
 	if had == 0 {
 		return 0
 	}
-	asked := needs.MemoryBytes
+	want := min(max(2*had, needs.MemoryBytes), mostMemory(nodes, needs, now))
+	if want < had+had/4 {
+		return 0
+	}
+	return want
+}
+
+// mostMemory is what the largest machine that can take the job now may give it.
+func mostMemory(nodes []core.Node, needs core.JobNeeds, now time.Time) uint64 {
 	needs.MemoryBytes = 0
 	var most uint64
 	for _, n := range nodes {
@@ -169,11 +173,7 @@ func moreMemory(nodes []core.Node, needs core.JobNeeds, had uint64, now time.Tim
 			most = max(most, effectiveLimits(n).MemoryBytes)
 		}
 	}
-	want := min(max(2*had, asked), most)
-	if want < had+had/4 {
-		return 0
-	}
-	return want
+	return most
 }
 
 func gpuFits(g proto.GPU, needs core.JobNeeds) bool {
@@ -273,6 +273,9 @@ func queueDetail(nodes []core.Node, needs core.JobNeeds, now time.Time) string {
 				why += fmt.Sprintf(", %d jobs running", n.Load.RunningJobs)
 			}
 			why += ")"
+			if short := n.Short(needs.MemoryBytes); short != "" {
+				why += " and short of " + short
+			}
 		}
 		fit = append(fit, n.Name+" is "+why)
 	}

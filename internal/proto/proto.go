@@ -275,7 +275,8 @@ type GPU struct {
 
 // Limits is what the user grants the agent on a node (requirement R7.3).
 // Zero means "no limit set": the node then uses its own default, which is
-// half the threads and half the memory.
+// half the threads and half the memory. Granted resolves both and holds back
+// what the machine needs for itself.
 type Limits struct {
 	Cores       float64 `json:"cores"` // may be fractional
 	MemoryBytes uint64  `json:"memory_bytes"`
@@ -292,11 +293,16 @@ type Load struct {
 	CPUPercent      float64   `json:"cpu_percent"` // whole machine, 0-100
 	MemoryUsedBytes uint64    `json:"memory_used_bytes"`
 	// What galactus jobs use right now, out of Limits.
-	JobCores       float64   `json:"job_cores"`
-	JobMemoryBytes uint64    `json:"job_memory_bytes"`
-	RunningJobs    int       `json:"running_jobs"`
-	OnBattery      bool      `json:"on_battery"`
-	GPUs           []GPULoad `json:"gpus,omitempty"` // same order as Capabilities.GPUs
+	JobCores       float64 `json:"job_cores"`
+	JobMemoryBytes uint64  `json:"job_memory_bytes"`
+	RunningJobs    int     `json:"running_jobs"`
+	OnBattery      bool    `json:"on_battery"`
+	// MemoryAvailableBytes is what programs can still get without swapping.
+	// Zero from helpers that predate it and where the system does not tell.
+	MemoryAvailableBytes uint64 `json:"memory_available_bytes,omitempty"`
+	// DiskLow: the disk with the workspaces is too full for another job.
+	DiskLow bool      `json:"disk_low,omitempty"`
+	GPUs    []GPULoad `json:"gpus,omitempty"` // same order as Capabilities.GPUs
 }
 
 type GPULoad struct {
@@ -381,7 +387,8 @@ type JobExit struct {
 	CPUSeconds      float64 `json:"cpu_seconds,omitempty"`
 	WallSeconds     float64 `json:"wall_seconds,omitempty"`
 	// Reason says why the job ended when it was not its own exit: timeout,
-	// cancelled, oom, shutdown, start_failed, node_lost. Empty otherwise.
+	// cancelled, oom, shutdown, start_failed, node_lost,
+	// low_memory. Empty otherwise.
 	Reason string `json:"reason,omitempty"`
 }
 

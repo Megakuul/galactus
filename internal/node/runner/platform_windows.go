@@ -61,6 +61,27 @@ func systemMemory() uint64 {
 	return m.TotalPhys
 }
 
+func availableMemory() (uint64, bool) {
+	var m memoryStatusEx
+	m.Length = uint32(unsafe.Sizeof(m))
+	r, _, _ := procGlobalMemoryStatusEx.Call(uintptr(unsafe.Pointer(&m)))
+	// Windows refuses memory once the page file cannot back it, even while
+	// some is free.
+	return min(m.AvailPhys, m.AvailPageFile), r != 0
+}
+
+// sacrificeFirst: Windows ends nothing by itself, it refuses memory.
+func sacrificeFirst(int) {}
+
+func diskSpace(dir string) (free, total uint64, ok bool) {
+	p, err := windows.UTF16PtrFromString(dir)
+	if err != nil {
+		return 0, 0, false
+	}
+	err = windows.GetDiskFreeSpaceEx(p, &free, &total, nil)
+	return free, total, err == nil
+}
+
 // setupStdio wires the command to pipes. ConPTY is not implemented, so a
 // TTY request falls back to pipes and the caller tells the job's owner.
 func setupStdio(cmd *exec.Cmd, tty bool, cols, rows int) (*stdio, error) {

@@ -784,6 +784,26 @@ func TestRunAgainWithMoreMemory(t *testing.T) {
 	}
 }
 
+// A job ended because its machine ran short of memory runs again and reserves
+// what it held and half more, up to what a machine may give.
+func TestRunAgainAfterLowMemory(t *testing.T) {
+	f := newFixture(t, workstation())
+	f.nodes.Script = func(j *agentapitest.Job) {
+		j.Phase(proto.PhaseRunning, "")
+		if len(f.nodes.Reqs()) == 1 {
+			j.ExitWith(proto.JobExit{ExitCode: 137, Reason: core.JobReasonLowMemory, PeakMemoryBytes: 4 << 30})
+			return
+		}
+		j.Exit(0)
+	}
+	path, _ := f.open(t, "s1", "p1")
+	r := (cl{path}).run(t, wire.RunRequest{Argv: []string{"make"}, Cwd: f.dir}).collect(t)
+	reqs := f.nodes.Reqs()
+	if len(reqs) != 2 || reqs[1].Needs.MemoryBytes != 6<<30 || r.exit == nil || r.exit.Reason != "" {
+		t.Fatalf("requests %+v, exit %+v", reqs, r.exit)
+	}
+}
+
 // The second run goes to the machine that was asked for, also when it got
 // another name meanwhile.
 func TestRunAgainOnARenamedNode(t *testing.T) {

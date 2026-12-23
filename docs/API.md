@@ -908,6 +908,14 @@ machine's owner decided on the machine, for display only.
 false, "require_isolation": true, "isolation": "standard", "max_cores": 8, "max_memory_bytes": 0}`.
 `require_isolation` is true for `standard` and `strong`, for older readers.
 
+Room a machine keeps for itself (D74). `Node.limits` is what the user set;
+what applies is that less `proto.Reserve`. `Node.load.memory_available_bytes`
+(omitted if unknown) is what programs can get without swapping, and
+`Node.load.disk_low` is true when the disk with the workspaces is too full for
+another job. A node short of either gets no jobs. `exit.reason:
+"low_memory"`: the node ended the job because the machine was running out of
+memory; `peak_memory_bytes` is then what the job held at that moment.
+
 Isolation of a node (D70). `Node.limits.isolation` is the level asked for in
 the console: `none`, `auto`, `standard`, `strong`, or omitted for no wish; a
 `PUT` of the limits without the field keeps what is stored. The stricter of it

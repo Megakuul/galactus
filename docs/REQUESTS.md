@@ -340,3 +340,11 @@ on deployment also allow me to cancel a deployment to a server
 
 **Audit:** [x] A running deployment or rollback has a **Cancel** button, also in
 the cluster (D72). What was tested is in `docs/STATUS.md`.
+
+### Written down as an idea, started 2026-12-23 (room to breathe)
+ensure that fleet nodes automatically even if i use max capactiy. always have some room to breathe so that they never crash or that the system fails
+
+**Audit:** [x] Every node keeps some cores and memory back at any setting, gets no
+new jobs when memory or disk run short, and ends the largest job before the
+machine runs out (D74). The machines need the new helper for all but the lower
+limits. What was tested and what was not is in `docs/STATUS.md`.

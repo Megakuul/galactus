@@ -26,7 +26,7 @@
 
 .node-card { display: flex; flex-direction: column; gap: var(--s-3); }
 .node-card.is-active, .node-card.is-active:hover { border-color: var(--accent-line); box-shadow: 0 0 0 1px var(--accent-line); background: color-mix(in srgb, var(--accent-soft) 60%, var(--surface)); }
-.node-card[data-state='paused'] { border-color: color-mix(in srgb, var(--warn) 40%, var(--line)); }
+.node-card:is([data-state='paused'], [data-state='short']) { border-color: color-mix(in srgb, var(--warn) 40%, var(--line)); }
 /* An offline node has no present tense: only what it is and when it was last here. */
 .node-card[data-state='offline'] .node-card-live, .node-card[data-state='offline'] .node-card-use { display: none; }
 .node-card[data-state='offline'] .node-glyph, .node-card[data-state='offline'] .card-title, .node-card[data-state='offline'] .node-tags { opacity: .6; }

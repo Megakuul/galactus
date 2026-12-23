@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/creack/pty"
+	"golang.org/x/sys/unix"
 )
 
 // setupStdio wires the command to pipes or to a pseudo-terminal and puts it
@@ -333,4 +334,12 @@ func (l *softLauncher) prepare(ls launchSpec) (*exec.Cmd, control, error) {
 		return nil, nil, err
 	}
 	return cmd, newSoftCtl(ls.lim.cores, ls.lim.mem, ls.note), nil
+}
+
+func diskSpace(dir string) (free, total uint64, ok bool) {
+	var st unix.Statfs_t
+	if err := unix.Statfs(dir, &st); err != nil {
+		return 0, 0, false
+	}
+	return st.Bavail * uint64(st.Bsize), st.Blocks * uint64(st.Bsize), true
 }
