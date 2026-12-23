@@ -159,7 +159,10 @@ body.no-tabbar .tabbar { display: none; }
   background: var(--warn-soft); color: var(--warn); font-size: var(--fs-sm); font-weight: 550;
   border-bottom: 1px solid var(--line);
 }
-.offline-bar:not([hidden]) + .view .page-head, .offline-bar:not([hidden]) + .view .pane-head { padding-top: var(--s-2); }
+.offline-bar[data-tone='danger'] { background: var(--danger-soft); color: var(--danger); }
+.offline-bar a { color: inherit; text-decoration: underline; white-space: nowrap; }
+.offline-bar:not([hidden]) ~ .offline-bar { padding-top: 6px; }
+.offline-bar:not([hidden]) ~ .view .page-head, .offline-bar:not([hidden]) ~ .view .pane-head { padding-top: var(--s-2); }
 
 /* ------------------------------------------------------------- pages */
 

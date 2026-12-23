@@ -423,6 +423,16 @@ by Nix itself and the leftovers of its old sessions. The log says for each
 session what it freed (`deleted the files of a closed session`). The database
 is not made smaller by this: conversations stay.
 
+### A full disk (D83 and later): what was run
+
+Tests use small stand-in files and a made-up reading of the free space.
+
+- **Disk guard**: every level and the way back, settings, the refusal of
+  sessions, delegates, handoffs and ideas, and the message to a working session
+  (`internal/disk`, `internal/session`, `internal/autoidea`, `internal/api`).
+
+Never tried on the real server: a disk that really gets short.
+
 ### Production cluster: what was run
 
 Built on 2026-12-23 (D66, `docs/cluster.md`).

@@ -308,6 +308,8 @@ func (s *Server) visible(ctx context.Context, u access.User, topic string, paylo
 		return s.access.Level(ctx, u, access.Node, v.ID) >= access.Use
 	case core.Account:
 		return s.access.Level(ctx, u, access.Account, v.ID) >= access.Use
+	case core.DiskStatus:
+		return true // everybody's sessions stop when it is full
 	case string:
 		// "removed" messages carry a bare ID of something that is gone,
 		// which says nothing to a user who never saw it.

@@ -77,6 +77,9 @@ type Deps struct {
 	// the project chat, with the target's name as TargetID, or nothing if
 	// userID may not see them.
 	Deployments func(ctx context.Context, userID, projectID string) ([]core.Deployment, error)
+	// DiskFull, when set, returns why nothing new may start for want of disk
+	// space, nil if it may.
+	DiskFull func(ctx context.Context) error
 	// Deploying, when set, reports whether a deployment one of the sessions
 	// started is under way.
 	Deploying func(ctx context.Context, projectID string, sessionIDs []string) (bool, error)
@@ -470,6 +473,11 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, from *run, de
 	project, err := m.deps.Projects.Get(ctx, in.ProjectID)
 	if err != nil {
 		return core.Session{}, fmt.Errorf("project %q: %w", in.ProjectID, err)
+	}
+	if m.deps.DiskFull != nil {
+		if err := m.deps.DiskFull(ctx); err != nil {
+			return core.Session{}, err
+		}
 	}
 	kind := in.Agent
 	prefer := in.AccountID

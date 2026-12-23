@@ -52,6 +52,7 @@ var streamTopics = []string{
 	core.TopicTarget,
 	core.TopicCluster,
 	core.TopicMachines,
+	core.TopicDisk,
 	topicSessionDelta,
 }
 

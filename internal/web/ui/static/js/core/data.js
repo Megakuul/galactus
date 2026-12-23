@@ -26,6 +26,8 @@ export const ideas = collection((i) => i.id, (a, b) => byPriority(a, b) || newes
 export const autoIdeas = signal(null);
 /** Closing finished sessions: {settings, sessions: [{session_id, state, reason, at}]}. */
 export const cleanup = signal(null);
+/** Free space on the server's disk: {settings, level, free_bytes, total_bytes}. */
+export const disk = signal(null);
 export const accounts = collection((a) => a.id, (a, b) => String(a.provider + a.label).localeCompare(String(b.provider + b.label)));
 export const nodes = collection((n) => n.id, (a, b) => Number(b.online) - Number(a.online) || byName(a, b));
 export const jobs = collection((j) => j.id, newest('created_at'));
@@ -72,6 +74,7 @@ resource('questions', () => api.questions.open(), (v) => questions.replace(v.fil
 resource('ideas', () => api.ideas.list(), (v) => ideas.replace(v));
 resource('autoIdeas', () => api.ideas.auto(), (v) => autoIdeas.set(v || null));
 resource('cleanup', () => api.sessions.cleanup(), (v) => cleanup.set(v || null));
+resource('disk', () => api.disk.status(), (v) => disk.set(v || null));
 resource('accounts', api.accounts.list, (v) => accounts.replace(v));
 resource('nodes', api.nodes.list, (v) => { nodes.replace(v); for (const n of v) recordLoad(n); });
 resource('pullRequests', () => api.pullRequests('', 100), (v) => pullRequests.replace(v.filter((p) => p && p.pr && p.pr.url)));
@@ -131,6 +134,7 @@ export function clear() {
   meta.set(null);
   autoIdeas.set(null);
   cleanup.set(null);
+  disk.set(null);
 }
 
 /**
@@ -372,6 +376,7 @@ sse.on('deployment', (d) => {
   }
 });
 sse.on('target', (t) => targets.upsert(t));
+sse.on('disk', (v) => disk.set(v));
 sse.on('cluster', (v) => cluster.set(v));
 sse.on('machines', (list) => {
   for (const m of list) {

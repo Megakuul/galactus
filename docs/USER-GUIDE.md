@@ -482,6 +482,14 @@ it, the branch and the artifacts stay, and the timeline says that the session
 was closed automatically and why. What sessions closed by earlier versions
 left on the disk is removed as well, except working trees with unsaved work.
 
+### When the server's disk gets full
+
+All sessions, projects and logs share the disk of the control plane. With less
+than 6 GB free, a bar on every page says so. With less than 3 GB, no new
+session, idea, delegate or handoff starts until there is room again; sessions at
+work go on, get a note in their timeline, and their agent is asked to clean up
+after itself. An administrator changes both levels under **Settings > Cleanup**.
+
 ## 6. Questions and the inbox
 
 When an agent needs a decision from you it runs `galactus ask`. The

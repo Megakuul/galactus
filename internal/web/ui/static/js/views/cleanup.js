@@ -5,14 +5,17 @@ import { h, mount as fill } from '../core/dom.js';
 import * as api from '../core/api.js';
 import * as data from '../core/data.js';
 import { cleanupText, waitChoices } from '../lib/cleanup.js';
+import { gbChoices } from '../lib/disk.js';
+import { fmtBytes } from '../lib/format.js';
 import { section, setting, select, toggle, skeleton, errorBox, note, toastError } from '../ui/kit.js';
 
 export function cleanup(s) {
   const sec = section('Cleanup', { id: 'cleanup' });
   const body = h('div', { class: 'vstack gap-3' });
+  const space = h('div', { hidden: true });
   sec.append(
     h('p', { class: 'st-lead' }, 'A session that is done is closed after a while, which deletes its working tree and everything its agent installed. The conversation, the branch and the artifacts stay. A session with undelivered work, an open question, a queued message or a running job stays open.'),
-    body);
+    body, space);
 
   const change = async (part) => {
     try { data.cleanup.set(await api.sessions.setCleanup(part)); } catch (err) { toastError(err); paint(); }
@@ -39,6 +42,22 @@ export function cleanup(s) {
           h('div', { class: 'row-title' }, sess ? data.sessionTitle(sess) : x.session_id), h('div', { class: 'row-sub' }, cleanupText(x))));
       })) : null);
   };
+  const limit = (key, title, hint, v) => {
+    const el = select(gbChoices(v[key]), String(v[key]), { 'aria-label': title });
+    el.addEventListener('change', async () => {
+      try { data.disk.set(await api.disk.configure({ [key]: Number(el.value) })); } catch (err) { toastError(err); paintDisk(); }
+    });
+    return setting(title, hint, el);
+  };
+  const paintDisk = () => {
+    const d = data.disk.value;
+    space.hidden = !d;
+    if (!d) return;
+    fill(space, h('div', { class: 'list boxed st-group' },
+      setting('Disk of the server', 'Where all sessions, projects and logs are.', h('span', { class: 'muted' }, d.level === 'unknown' ? 'Unknown' : `${fmtBytes(d.free_bytes)} of ${fmtBytes(d.total_bytes)} free`)),
+      limit('warn_gb', 'Warn below', 'Every page of the console says so.', d.settings),
+      limit('stop_gb', 'Stop below', 'No new session or idea starts, and those at work are told.', d.settings)));
+  };
   const load = async () => {
     fill(body, h('div', { class: 'list boxed' }, skeleton({ rows: 4 })));
     try {
@@ -50,6 +69,7 @@ export function cleanup(s) {
     }
   };
   s.on(data.cleanup, paint);
+  s.on(data.disk, paintDisk, { immediate: true });
   s.on(data.sessions, paint);
   data.need('sessions').catch(() => {});
   load();

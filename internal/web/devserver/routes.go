@@ -328,6 +328,7 @@ func (s *server) routes(mux *http.ServeMux) {
 	})
 	s.autoIdeaRoutes(api)
 	s.cleanupRoutes(api)
+	s.diskRoutes(api)
 	api("GET /ideas", func(r *http.Request) (any, error) {
 		pid := r.URL.Query().Get("project")
 		unassigned := r.URL.Query().Get("unassigned") == "1"
