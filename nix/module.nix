@@ -218,6 +218,7 @@ let
     };
     agents = lib.mapAttrs (_: lib.getExe) cfg.agents;
     galactus_bin = lib.getExe cfg.cliPackage;
+    install_unit = installsMachines;
     sandbox = {
       disabled = !cfg.sandbox.enable;
       cpu_quota = cfg.sandbox.cpuQuota;
@@ -231,6 +232,8 @@ let
   configFile = json.generate "galactus.json" (lib.recursiveUpdate generated cfg.settings);
 
   proxyEnabled = cfg.reverseProxy != "none";
+
+  installsMachines = cfg.machineInstaller != null || cfg.clusterInstaller != null;
 in
 {
   imports = [
@@ -1061,6 +1064,63 @@ in
         };
       };
     }
+
+    # The installation of a machine (docs/machines.md) runs in a unit of its
+    # own: a restart or update of galactusd must not cut it off, because the
+    # machine would be left without a system. galactusd writes the request, the
+    # path unit sees it, and neither needs a privilege for that.
+    (mkIf installsMachines {
+      systemd.paths.galactus-install = {
+        description = "Installations of machines asked for by Galactus";
+        wantedBy = [ "multi-user.target" ];
+        pathConfig.PathExists = "${cfg.dataDir}/deploy/install/request.json";
+      };
+      systemd.services.galactus-install = {
+        description = "Install a machine for Galactus";
+        # An update of this server leaves a running installation alone.
+        restartIfChanged = false;
+        stopIfChanged = false;
+        path = servicePackages;
+        environment = {
+          HOME = cfg.dataDir;
+          NIX_REMOTE = "daemon";
+        };
+        serviceConfig = {
+          Type = "exec";
+          ExecStart = "${lib.getExe cfg.package} run-install ${cfg.dataDir}";
+          User = cfg.user;
+          Group = cfg.group;
+          WorkingDirectory = cfg.dataDir;
+          UMask = "0077";
+          # On stop only the runner is told; it ends the installer.
+          KillMode = "mixed";
+          TimeoutStopSec = 30;
+          # When the evaluation runs out of memory the runner still has to
+          # say so.
+          OOMPolicy = "continue";
+
+          CapabilityBoundingSet = "";
+          NoNewPrivileges = true;
+          ProtectSystem = "strict";
+          ReadWritePaths = [ cfg.dataDir ];
+          ProtectHome = true;
+          PrivateTmp = true;
+          PrivateDevices = true;
+          ProtectKernelModules = true;
+          ProtectKernelLogs = true;
+          ProtectControlGroups = true;
+          ProtectClock = true;
+          IPAddressDeny = [
+            "169.254.0.0/16"
+            "fe80::/10"
+          ];
+          SystemCallArchitectures = "native";
+          RestrictRealtime = true;
+          RestrictSUIDSGID = true;
+          LockPersonality = true;
+        };
+      };
+    })
 
     (mkIf (cfg.reverseProxy == "caddy") {
       # Directory of the admin socket: caddy only. Recreated on every start.

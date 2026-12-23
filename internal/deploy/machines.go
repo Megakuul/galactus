@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"regexp"
@@ -98,8 +99,8 @@ func (s *Service) machineArgs(ctx context.Context, l core.MachineLogin) ([]strin
 // installerCmd runs the installer in a process group of its own, so that
 // what it started ends with it, and as the first to go when memory runs out:
 // it evaluates a NixOS system on what may be a small server.
-func (s *Service) installerCmd(ctx context.Context, role core.MachineRole, args []string) *exec.Cmd {
-	c := exec.CommandContext(ctx, "sh", append([]string{"-c", `echo 900 >/proc/self/oom_score_adj 2>/dev/null; exec "$@"`, "sh", s.installerFor(role)}, args...)...)
+func installerCmd(ctx context.Context, program string, args []string) *exec.Cmd {
+	c := exec.CommandContext(ctx, "sh", append([]string{"-c", `echo 900 >/proc/self/oom_score_adj 2>/dev/null; exec "$@"`, "sh", program}, args...)...)
 	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGTERM) }
 	c.WaitDelay = 10 * time.Second
@@ -120,7 +121,7 @@ func (s *Service) LookAtMachine(ctx context.Context, l core.MachineLogin) (core.
 	}
 	ctx, cancel := context.WithTimeout(ctx, machineLookTime)
 	defer cancel()
-	c := s.installerCmd(ctx, l.Role, append(args, "--look"))
+	c := installerCmd(ctx, s.installerFor(l.Role), append(args, "--look"))
 	var out bytes.Buffer
 	said := &tailBuffer{max: 2000}
 	c.Stdout, c.Stderr = &out, said
@@ -167,10 +168,10 @@ func (s *Service) InstallMachine(ctx context.Context, req core.MachineInstallReq
 	case req.Role != core.MachineCluster && req.EnrolToken == "":
 		return none, errors.New("no enrolment token")
 	}
-	join := core.ClusterJoin{MachineLogin: core.MachineLogin{Host: req.Host, KeyID: req.KeyID}, Name: strings.ToLower(req.Name)}
+	m := machineRecord{MachineInstall: core.MachineInstall{ID: core.NewID(), Host: req.Host, Name: req.Name, Disk: req.Disk, KeyID: req.KeyID, Role: req.Role, State: core.MachineInstalling, StartedAt: s.now()}, BootID: bootID()}
 	if req.Role == core.MachineCluster {
 		// Found out now, not after the disk is erased.
-		if err := s.checkJoin(ctx, join); err != nil {
+		if err := s.checkJoin(ctx, m.join()); err != nil {
 			return none, err
 		}
 	}
@@ -191,93 +192,275 @@ func (s *Service) InstallMachine(ctx context.Context, req core.MachineInstallReq
 	// The machine builds for itself; this server only evaluates.
 	args = append(args, "--", "--build-on", "remote")
 
-	m := core.MachineInstall{ID: core.NewID(), Host: req.Host, Name: req.Name, Disk: req.Disk, KeyID: req.KeyID, Role: req.Role, State: core.MachineInstalling, StartedAt: s.now()}
-	s.mu.Lock()
-	if s.machine != nil {
-		busy := s.machine.Name
-		s.mu.Unlock()
-		return none, fmt.Errorf("%w: %s is being installed; one machine at a time", core.ErrConflict, busy)
-	}
-	s.machine = &m
-	s.active[m.ID] = make(chan struct{})
-	s.mu.Unlock()
-	end := func() {
-		s.mu.Lock()
-		s.machine = nil
-		close(s.active[m.ID])
-		delete(s.active, m.ID)
-		s.mu.Unlock()
+	end, err := s.beginMachine(m.MachineInstall)
+	if err != nil {
+		return none, err
 	}
 	lg, err := s.openLog(m.ID)
-	if err == nil {
-		err = kvPutJSON(ctx, s.store, nsMachines, m.ID, m)
-	}
 	if err != nil {
-		if lg != nil {
-			lg.Close()
-		}
 		end()
 		return none, err
 	}
-	if req.EnrolToken != "" {
-		lg.addSecrets([]string{req.EnrolToken})
-	}
-	_, audited := s.audit(core.AuditEntry{TargetID: m.ID, Action: "install machine", Detail: fmt.Sprintf("erase %s on %s, install %s", m.Disk, m.Host, m.Name)})
-	started := m
-
-	s.wg.Add(1)
-	go func() {
-		defer s.wg.Done()
-		defer end()
-		defer lg.Close()
-		cctx, cancel := context.WithTimeout(s.ctx, machineInstallTime)
-		defer cancel()
-		said := &tailBuffer{max: 2000}
-		c := s.installerCmd(cctx, req.Role, args)
-		c.Env = append(c.Env, "GALACTUS_ENROL_TOKEN="+req.EnrolToken)
-		w := io.MultiWriter(lg, said)
-		c.Stdout, c.Stderr = w, w
-		err := c.Run()
-		if s.ctx.Err() != nil {
-			// recoverMachines records it at the next start.
-			lg.Printf("galactusd is stopping; the installation is cut off")
-			return
-		}
-		if err == nil && req.Role == core.MachineCluster {
-			lg.Printf("adding %s to the cluster", join.Name)
-			if _, jerr := s.JoinCluster(cctx, join); jerr != nil {
-				err = jerr
-				said = &tailBuffer{max: 2000, buf: []byte("it is installed, but could not be added to the cluster: " + lastLine(jerr.Error()))}
+	m.AuditKey, _ = s.audit(core.AuditEntry{TargetID: m.ID, Action: "install machine", Detail: fmt.Sprintf("erase %s on %s, install %s", m.Disk, m.Host, m.Name)})
+	err = kvPutJSON(ctx, s.store, nsMachines, m.ID, m)
+	if err == nil {
+		err = s.installDir().put(installRequest{ID: m.ID, Role: req.Role, Program: s.installerFor(req.Role), Args: args, Token: req.EnrolToken, BootID: m.BootID})
+		if err == nil && !s.cfg.InstallUnit {
+			if err = spawnRunner(s.cfg.DataDir); err != nil {
+				s.installDir().withdraw(m.ID)
 			}
 		}
-		done := m
-		done.State, done.EndedAt = core.MachineInstalled, s.now()
 		if err != nil {
-			done.State, done.Error = core.MachineFailed, redact(machineSaid(said.buf, installerName(req.Role), err), []string{req.EnrolToken})
-			if cctx.Err() != nil {
-				done.Error = fmt.Sprintf("not finished after %s", machineInstallTime)
-			}
-			lg.Printf("FAILED: %s", done.Error)
-		} else {
-			what := "a node"
-			if req.Role == core.MachineCluster {
-				what = "a machine of the cluster"
-			}
-			lg.Printf("done: %s is %s", m.Name, what)
+			_ = s.store.KVDelete(context.WithoutCancel(ctx), nsMachines, m.ID)
 		}
-		s.saveMachine(done)
-		result := string(done.State)
-		if done.Error != "" {
-			result += ": " + done.Error
-		}
-		audited(result)
-	}()
-	return started, nil
+	}
+	if err != nil {
+		s.setAuditResult(m.AuditKey, "not started: "+err.Error())
+		lg.Close()
+		_ = os.Remove(s.logPath(m.ID))
+		end()
+		return none, err
+	}
+	s.publish(core.TopicMachine, m.MachineInstall)
+	s.wg.Add(1)
+	go s.watchMachine(m, lg, end, false)
+	return m.MachineInstall, nil
 }
 
-func (s *Service) saveMachine(m core.MachineInstall) {
+// machineRecord is an installation as persisted.
+type machineRecord struct {
+	core.MachineInstall
+	AuditKey string `json:"audit_key,omitempty"`
+	// BootID is the boot of this server it began in.
+	BootID string `json:"boot_id,omitempty"`
+}
+
+// join is what adds the installed machine to the cluster.
+func (m machineRecord) join() core.ClusterJoin {
+	return core.ClusterJoin{MachineLogin: core.MachineLogin{Host: m.Host, KeyID: m.KeyID}, Name: strings.ToLower(m.Name)}
+}
+
+// beginMachine makes m the installation that runs, until end is called.
+func (s *Service) beginMachine(m core.MachineInstall) (end func(), err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stopping {
+		return nil, fmt.Errorf("%w: Galactus is about to restart; try again in a minute", core.ErrConflict)
+	}
+	if s.machine != nil {
+		return nil, fmt.Errorf("%w: %s is being installed; one machine at a time", core.ErrConflict, s.machine.Name)
+	}
+	s.machine = &m
+	done := make(chan struct{})
+	s.active[m.ID] = done
+	return func() {
+		s.mu.Lock()
+		s.machine = nil
+		close(done)
+		delete(s.active, m.ID)
+		s.mu.Unlock()
+	}, nil
+}
+
+// watchMachine follows an installation to its end and does what is left then.
+// resumed: an earlier galactusd started it. When this one stops, the record
+// stays as it is and the next one goes on from there.
+func (s *Service) watchMachine(m machineRecord, lg *deployLog, end func(), resumed bool) {
+	defer s.wg.Done()
+	defer end()
+	defer lg.Close()
+	if resumed {
+		lg.Printf("Galactus is back and follows the installation again")
+	}
+	phase, res := s.awaitInstaller(m)
+	if s.ctx.Err() != nil {
+		return
+	}
+	state, problem := core.MachineInstalled, res.Error
+	booting := phase == installLost && s.wasBooting(m)
+	switch {
+	case phase == installWaiting:
+		state, problem = core.MachineFailed, "the installer did not start; nothing was changed"
+		if s.cfg.InstallUnit {
+			problem += ". On this server: systemctl status galactus-install.path galactus-install.service"
+		}
+	case phase == installLost && !booting:
+		state, problem = core.MachineInterrupted, m.lostBecause()
+	case problem != "":
+		state = core.MachineFailed
+	default:
+		if err := s.settleMachine(m, lg, resumed, booting); err != nil {
+			if s.ctx.Err() != nil {
+				return
+			}
+			state, problem = core.MachineFailed, "it is installed, but could not be added to the cluster: "+lastLine(err.Error())
+			if booting {
+				state, problem = core.MachineInterrupted, m.lostBecause()+". Its system was installed already, but it did not come back: "+lastLine(err.Error())
+			}
+		}
+	}
+	m.State, m.Error, m.EndedAt = state, problem, s.now()
+	switch state {
+	case core.MachineInstalled:
+		what := "a node"
+		if m.Role == core.MachineCluster {
+			what = "a machine of the cluster"
+		}
+		lg.Printf("done: %s is %s", m.Name, what)
+	case core.MachineInterrupted:
+		lg.Printf("INTERRUPTED: %s", problem)
+	default:
+		lg.Printf("FAILED: %s", problem)
+	}
+	s.saveMachine(m)
+	result := string(state)
+	if problem != "" {
+		result += ": " + problem
+	}
+	s.setAuditResult(m.AuditKey, result)
+}
+
+// awaitInstaller blocks until the installer is done, dead, or not coming.
+func (s *Service) awaitInstaller(m machineRecord) (installPhase, installResult) {
+	d := s.installDir()
+	giveUp := time.Now().Add(s.tm.installStart)
+	for {
+		phase, res, err := d.look(m.ID)
+		switch {
+		case err != nil:
+			slog.Warn("deploy: looking at the installation", "machine", m.Name, "error", err)
+		case phase == installEnded || phase == installLost:
+			return phase, res
+		case phase == installWaiting && time.Now().After(giveUp) && d.withdraw(m.ID):
+			return phase, res
+		}
+		select {
+		case <-s.ctx.Done():
+			return installRunning, res
+		case <-time.After(installPoll):
+		}
+	}
+}
+
+func (m machineRecord) lostBecause() string {
+	why := "the installer was stopped or killed"
+	switch now := bootID(); {
+	case m.BootID == "":
+		why = "Galactus restarted during the installation"
+	case now != "" && m.BootID != now:
+		why = "the server that runs Galactus restarted or crashed during the installation"
+	}
+	return why + ". The machine may be half installed"
+}
+
+// wasBooting reports whether the installer of a lost installation had
+// installed the system and was only waiting for it to start.
+func (s *Service) wasBooting(m machineRecord) bool {
+	b, err := os.ReadFile(s.logPath(m.ID))
+	return err == nil && bytes.Contains(b, []byte("\nwaiting for "+m.Name+" to start\n"))
+}
+
+// settleMachine does what is left once the system is on the disk. A cluster
+// machine joins. A fleet machine connects by itself, which is only looked at
+// if its installer could not.
+func (s *Service) settleMachine(m machineRecord, lg *deployLog, resumed, booting bool) error {
+	var step func() error
+	switch {
+	case m.Role == core.MachineCluster:
+		lg.Printf("adding %s to the cluster", m.join().Name)
+		step = func() error { return s.joinInstalled(m) }
+	case booting:
+		lg.Printf("waiting for %s to connect", m.Name)
+		step = func() error { return s.connected(m) }
+	default:
+		return nil
+	}
+	giveUp := time.Now().Add(s.tm.rejoin)
+	for {
+		err := step()
+		// After a break this server's own network may still be coming up,
+		// or the machine still starting.
+		if err == nil || !(resumed || booting) || errors.Is(err, core.ErrConflict) || time.Now().After(giveUp) {
+			return err
+		}
+		select {
+		case <-s.ctx.Done():
+			return err
+		case <-time.After(s.tm.poll):
+		}
+	}
+}
+
+func (s *Service) joinInstalled(m machineRecord) error {
+	join := m.join()
+	ms, err := s.clusterMachines(s.ctx)
+	if err != nil {
+		return err
+	}
+	for _, o := range ms {
+		// An earlier galactusd got this far.
+		if o.Name == join.Name && o.Host == join.Host {
+			return nil
+		}
+	}
+	_, err = s.JoinCluster(s.ctx, join)
+	return err
+}
+
+func (s *Service) connected(m machineRecord) error {
+	if s.nodes != nil {
+		all, err := s.nodes.List(s.ctx)
+		if err != nil {
+			return err
+		}
+		for _, n := range all {
+			if strings.EqualFold(n.Name, m.Name) && n.Online && n.EnrolledAt.After(m.StartedAt) {
+				return nil
+			}
+		}
+	}
+	return errors.New("the node has not connected")
+}
+
+// RestartWaits is what a planned restart of galactusd waits for now, or "".
+func (s *Service) RestartWaits() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.stopping || s.machine == nil {
+		return ""
+	}
+	return fmt.Sprintf("the installation of %s (%s)", s.machine.Name, s.machine.Host)
+}
+
+// AwaitInstall blocks while an installation runs that would end with
+// galactusd, or until ctx ends. beat is called every few seconds meanwhile.
+func (s *Service) AwaitInstall(ctx context.Context, beat func(what string)) {
+	s.mu.Lock()
+	m := s.machine
+	if m == nil || s.installSurvives {
+		s.mu.Unlock()
+		return
+	}
+	s.stopping = true
+	done := s.active[m.ID]
+	s.mu.Unlock()
+	s.publish(core.TopicMachine, *m)
+	for {
+		beat(s.RestartWaits())
+		select {
+		case <-done:
+			return
+		case <-ctx.Done():
+			return
+		case <-time.After(5 * time.Second):
+		}
+	}
+}
+
+func (s *Service) saveMachine(m machineRecord) {
 	ctx := context.WithoutCancel(s.ctx)
 	_ = kvPutJSON(ctx, s.store, nsMachines, m.ID, m)
+	s.publish(core.TopicMachine, m.MachineInstall)
 	all, err := s.MachineInstalls(ctx)
 	if err != nil {
 		return
@@ -307,20 +490,31 @@ func (s *Service) MachineLog(ctx context.Context, id string, w io.Writer, follow
 	return s.copyLog(ctx, id, w, follow)
 }
 
-// recoverMachines settles installations that an earlier galactusd did not
-// finish. They ended with it.
+// recoverMachines picks up the installation an earlier galactusd began. The
+// installer may still run, have ended meanwhile, or have died.
 func (s *Service) recoverMachines() error {
-	all, err := s.MachineInstalls(s.ctx)
+	all, err := kvListJSON[machineRecord](s.ctx, s.store, nsMachines)
 	if err != nil {
 		return err
 	}
 	for _, m := range all {
-		if m.State == core.MachineInstalling {
-			m.State, m.EndedAt = core.MachineFailed, s.now()
-			m.Error = "galactusd restarted during the installation. The machine may be half installed: start it in a rescue system and install it again"
-			s.appendLog(m.ID, "FAILED: "+m.Error)
-			s.saveMachine(m)
+		if m.State != core.MachineInstalling {
+			continue
 		}
+		end, err := s.beginMachine(m.MachineInstall)
+		if err != nil {
+			// Only one runs at a time, so this one cannot.
+			m.State, m.Error, m.EndedAt = core.MachineInterrupted, m.lostBecause(), s.now()
+			s.saveMachine(m)
+			continue
+		}
+		lg, err := s.openLog(m.ID)
+		if err != nil {
+			end()
+			return err
+		}
+		s.wg.Add(1)
+		go s.watchMachine(m, lg, end, true)
 	}
 	return nil
 }

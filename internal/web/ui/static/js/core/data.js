@@ -16,6 +16,8 @@ const newest = (field) => (a, b) => String(b[field] || '').localeCompare(String(
 
 const noCluster = () => ({ machines: [], services: [] });
 
+const noInstalls = () => ({ installs: [], restart_waits: '' });
+
 export const meta = signal(null);
 export const projects = collection((p) => p.id, byName);
 export const sessions = collection((s) => s.id, newest('updated_at'));
@@ -31,6 +33,8 @@ export const targets = collection((t) => t.id, byName);
 export const deployments = collection((d) => d.id, newest('started_at'));
 /** The production cluster: {machines, services}. */
 export const cluster = signal(noCluster());
+/** Installations of whole machines: {installs: [newest first], restart_waits}. */
+export const machines = signal(noInstalls());
 export const keys = collection((k) => k.id, byName);
 export const previews = collection((p) => p.id, newest('created_at'));
 export const users = collection((u) => u.id, (a, b) => Number(b.role === 'admin') - Number(a.role === 'admin') || byName(a, b));
@@ -74,6 +78,7 @@ const deploys = (fetch) => () => (can('instance.manage') ? fetch() : Promise.res
 resource('targets', deploys(api.deploy.targets), (v) => targets.replace(v));
 resource('deployments', deploys(() => api.deploy.list({ limit: 100 })), (v) => deployments.replace(v));
 resource('cluster', () => (can('instance.manage') ? api.cluster.state() : Promise.resolve(null)), (v) => cluster.set(v || noCluster()));
+resource('machines', () => (can('instance.manage') ? api.machines.list() : Promise.resolve(null)), (v) => machines.set(v || noInstalls()));
 resource('keys', deploys(api.deploy.keys), (v) => keys.replace(v));
 resource('previews', () => api.previews.list(), (v) => previews.replace(v));
 resource('users', () => api.users.list(), (v) => users.replace(v));
@@ -118,6 +123,7 @@ export function clear() {
   answers.clear();
   for (const c of [projects, sessions, questions, ideas, accounts, nodes, jobs, pullRequests, targets, deployments, keys, previews, users]) c.replace([]);
   cluster.set(noCluster());
+  machines.set(noInstalls());
   forget();
   overviewLoaded.set(false);
   for (const r of Object.values(resources)) r.state.set({ status: 'idle', error: null });
@@ -365,6 +371,7 @@ sse.on('deployment', (d) => {
 });
 sse.on('target', (t) => targets.upsert(t));
 sse.on('cluster', (v) => cluster.set(v));
+sse.on('machine', () => { if (loaded('machines')) refresh('machines'); });
 sse.on('preview', (p) => previews.upsert(p));
 sse.on('preview.removed', (id) => previews.remove(id));
 sse.on('reconnect', () => { refresh(); });

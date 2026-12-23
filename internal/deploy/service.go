@@ -54,6 +54,10 @@ type timings struct {
 	// clusterGone how long one must be silent before its services move.
 	clusterTick time.Duration
 	clusterGone time.Duration
+	// installStart is how long the installer may take to start, rejoin how
+	// long an installed machine may take to answer after galactusd was away.
+	installStart time.Duration
+	rejoin       time.Duration
 }
 
 func defaultTimings() timings {
@@ -69,6 +73,8 @@ func defaultTimings() timings {
 		hook:         10 * time.Minute,
 		clusterTick:  30 * time.Second,
 		clusterGone:  3 * time.Minute,
+		installStart: time.Minute,
+		rejoin:       10 * time.Minute,
 	}
 }
 
@@ -96,8 +102,13 @@ type Service struct {
 	saveLock sync.Mutex
 	// machine is the one being installed (machines.go), if any.
 	machine *core.MachineInstall
+	// stopping: galactusd waits for that installation before it restarts and
+	// takes no further one.
+	stopping bool
 	// installer replaces the program that does it in tests.
 	installer string
+	// installSurvives: installations go on while galactusd is away.
+	installSurvives bool
 
 	// clusterLock is held while what runs in the cluster changes (cluster.go).
 	clusterLock chan struct{}
@@ -141,6 +152,8 @@ func newService(cfg config.Config, store core.Store, projects core.Projects, nod
 		clusterLock: make(chan struct{}, 1),
 		clusterSeen: map[string]machineSeen{},
 		clusterBusy: map[string]bool{},
+		// The unit is not part of galactusd's.
+		installSurvives: cfg.InstallUnit || outlivesUs(),
 	}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	for _, d := range []string{s.dir, s.keysDir(), s.logsDir()} {
@@ -386,7 +399,11 @@ func (s *Service) logPath(deploymentID string) string {
 }
 
 func (s *Service) openLog(deploymentID string) (*deployLog, error) {
-	f, err := os.OpenFile(s.logPath(deploymentID), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	return openLogFile(s.logPath(deploymentID))
+}
+
+func openLogFile(path string) (*deployLog, error) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return nil, err
 	}

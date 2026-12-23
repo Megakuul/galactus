@@ -11,7 +11,7 @@ import { outputBlock } from '../../ui/content.js';
 import { fmtBytes, fmtTime, plural, shortCommit } from '../../lib/format.js';
 import { CLUSTER, reserved, byProject, rollbackCommit, machineState, serviceState, nameProblem } from '../../lib/cluster.js';
 import { hostProblem, loginOf } from '../../lib/machine.js';
-import { machineInstall } from '../machine.js';
+import { installNotice, machineInstall } from '../machine.js';
 import { deploymentPath, inProgress, loadError, openDeploySheet, passkeyHint, rollback, textInput } from './shared.js';
 
 const MB = 1024 * 1024;
@@ -302,7 +302,7 @@ export function clusterTab(panel, s, ctx) {
       const projectSec = section('Services');
       projectSec.append(projects, nothing);
       const full = h('div', null, machineSec, projectSec, dns);
-      el.append(none, full);
+      el.append(installNotice(s, CLUSTER, data.cluster, () => data.cluster.value.machines.flatMap((m) => [m.name, m.host])), none, full);
       let hosts = '';
       s.watch([data.cluster, data.deployments, data.projects], ({ machines: ms, services }, deps) => {
         none.hidden = ms.length > 0;

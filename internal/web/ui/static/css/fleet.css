@@ -203,6 +203,9 @@
   border: 1px solid var(--accent-line); border-radius: var(--r-md); background: var(--accent-soft); font-weight: 550;
 }
 .enrol-wait .orbit { color: var(--accent); }
+.install-notice { display: grid; gap: var(--s-3); margin-bottom: var(--s-5); }
+.install-notice[hidden] { display: none; }
+.install-actions { display: flex; gap: var(--s-2); }
 .enrol-stage .empty { padding: var(--s-2) 0 var(--s-4); }
 .enrol-stage .empty-art .icon { color: var(--ok); }
 

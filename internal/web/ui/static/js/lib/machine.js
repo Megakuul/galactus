@@ -27,3 +27,34 @@ export function hostProblem(text) {
 export function machineName(name) {
   return (name || '').replace(/[^A-Za-z0-9-]/g, '').replace(/^-+/, '').slice(0, 63).replace(/-+$/, '');
 }
+
+const UNFINISHED = ['installing', 'interrupted', 'failed'];
+
+/**
+ * The installation to show outside its dialog: the latest one of a role that
+ * runs or did not end well. Not once it was dismissed, nor when the machine
+ * got there another way (`present`: names and addresses that are there).
+ */
+export function openInstall(installs, role, dismissed = '', present = []) {
+  const last = (installs || []).find((m) => (m.role || 'fleet') === (role || 'fleet'));
+  if (!last || !UNFINISHED.includes(last.state)) return null;
+  if (last.state === 'installing') return last;
+  const there = present.some((p) => p === last.host || p.toLowerCase() === last.name.toLowerCase());
+  return last.id === dismissed || there ? null : last;
+}
+
+/** Drops what a follower has seen already from a log that is sent from its start again. */
+export function resumeLog(onChunk) {
+  let seen = 0;
+  let at = 0;
+  return {
+    restart() { at = 0; },
+    push(chunk) {
+      const fresh = chunk.slice(Math.max(0, seen - at));
+      at += chunk.length;
+      if (!fresh) return;
+      seen = at;
+      onChunk(fresh);
+    },
+  };
+}

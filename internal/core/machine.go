@@ -62,7 +62,12 @@ const (
 	MachineInstalling MachineInstallState = "installing"
 	MachineInstalled  MachineInstallState = "installed"
 	MachineFailed     MachineInstallState = "failed"
+	// MachineInterrupted: the installer was cut off, usually because the
+	// server Galactus runs on went down. The machine may be half installed.
+	MachineInterrupted MachineInstallState = "interrupted"
 )
+
+const TopicMachine = "machine" // MachineInstall (began, ended, or a restart waits for it)
 
 type MachineInstall struct {
 	ID        string              `json:"id"`
@@ -83,7 +88,8 @@ type Machines interface {
 	MachinesReady(role MachineRole) error
 	// LookAtMachine logs in and changes nothing.
 	LookAtMachine(ctx context.Context, l MachineLogin) (MachineFacts, error)
-	// InstallMachine erases the disk and installs. It returns at once; one
+	// InstallMachine erases the disk and installs. It returns at once, and
+	// the installation goes on when galactusd restarts; one
 	// installation runs at a time, a second one returns ErrConflict.
 	InstallMachine(ctx context.Context, req MachineInstallRequest) (MachineInstall, error)
 	// MachineInstalls returns the latest installations, newest first.
@@ -91,4 +97,7 @@ type Machines interface {
 	// MachineLog writes an installation's output to w. With follow it blocks
 	// until the installation ends.
 	MachineLog(ctx context.Context, id string, w io.Writer, follow bool) error
+	// RestartWaits is what a requested restart of galactusd waits for: an
+	// installation that would end with it. "" when none does.
+	RestartWaits() string
 }

@@ -3,27 +3,72 @@
 // install and follow the output. Part of the dialogs "Add a node" (nodes.js)
 // and "Add a server to the cluster" (deploy/cluster.js).
 
-import { h, mount as fill } from '../core/dom.js';
+import { h, icon, mount as fill } from '../core/dom.js';
 import * as data from '../core/data.js';
 import * as api from '../core/api.js';
-import { busy, button, confirm, copyField, errorBox, field, note, select } from '../ui/kit.js';
+import { scope } from '../core/store.js';
+import { pref } from '../core/prefs.js';
+import { busy, button, confirm, copyField, errorBox, field, note, select, sheet } from '../ui/kit.js';
 import { liveLog } from '../ui/content.js';
 import { CLUSTER, nameProblem } from '../lib/cluster.js';
-import { hostProblem, loginOf, machineName } from '../lib/machine.js';
+import { hostProblem, loginOf, machineName, openInstall, resumeLog } from '../lib/machine.js';
 
 const input = (attrs) => h('input', { class: 'input mono', type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', ...attrs });
 const short = (path) => path.replace(/^\/dev\/(disk\/by-id\/)?/, '');
 
+const unfinished = (m) => (m.state === 'interrupted' ? `The installation of ${m.name} was interrupted` : `${m.name} was not installed`);
+
+const dismissed = pref('install.dismissed', '');
+
+/** The flow in a dialog of its own: to follow an installation or try one again. */
+function openMachine(role, before = null) {
+  const s = scope();
+  return sheet({ title: before ? 'Try again' : 'Installation', onClose: () => s.dispose() }, (close) => {
+    const stage = h('div', { class: 'enrol-stage' });
+    machineInstall(stage, s, () => close(), role, before);
+    return stage;
+  });
+}
+
+/**
+ * The installation of a role that runs or did not end well, for the page
+ * its machine will be on; and what a restart of Galactus waits for.
+ * `present()` lists the names and addresses that are there already.
+ */
+export function installNotice(s, role, watched, present) {
+  const el = h('div', { class: 'install-notice', hidden: true });
+  let sig = '';
+  s.watch([data.machines, dismissed, watched], ({ installs, restart_waits: waits }) => {
+    const m = openInstall(installs, role, dismissed.value, present());
+    const now = JSON.stringify([m, waits]);
+    if (now === sig) return;
+    sig = now;
+    el.hidden = !m && !waits;
+    fill(el,
+      waits ? note(`Galactus was asked to restart. It waits until ${waits} is over.`, { tone: 'warning', icon: 'clock' }) : null,
+      !m ? null : m.state === 'installing'
+        ? h('div', { class: 'enrol-wait', role: 'status' }, h('span', { class: 'orbit is-live' }), h('span', { class: 'grow' }, `Installing ${m.name} (${m.host})`), button('Show', { size: 'sm', onclick: () => openMachine(role) }))
+        : h('div', { class: 'error-box', role: 'alert' }, icon('alert-circle'), h('div', { class: 'grow' },
+          h('div', { class: 'error-box-title' }, unfinished(m)),
+          h('div', { class: 'error-box-text' }, `${m.error}. ${m.host}`),
+          h('div', { class: 'install-actions' }, button('Try again', { icon: 'refresh', size: 'sm', onclick: () => openMachine(role, m) }),
+            button('Dismiss', { kind: 'ghost', size: 'sm', onclick: () => dismissed.set(m.id) })))));
+  });
+  data.need('machines').catch(() => {});
+  return el;
+}
+
 /**
  * Fills `stage` with the flow. `back` returns to the commands; `s` is a scope
  * that ends with the dialog. The dialog itself notices the new node. `role`
- * is CLUSTER for a machine of the production cluster.
+ * is CLUSTER for a machine of the production cluster. `before` is an
+ * installation that did not end well, to try again.
  */
-export function machineInstall(stage, s, back, role = '') {
+export function machineInstall(stage, s, back, role = '', before = null) {
   const inCluster = role === CLUSTER;
   const cancel = () => button('Back', { kind: 'ghost', size: 'sm', onclick: back });
   // What was typed survives a failed attempt.
-  const last = { host: '', key: '', extra: '', name: '' };
+  const last = { host: before?.host || '', key: before?.key_id || '', extra: '', name: before?.name || '' };
 
   const login = async () => {
     fill(stage, h('p', { class: 'small muted', role: 'status' }, 'Loading…'));
@@ -46,7 +91,7 @@ export function machineInstall(stage, s, back, role = '') {
     }
     const host = input({ value: last.host, placeholder: '192.0.2.10 or root@192.0.2.10:22', inputmode: 'url' });
     const publicKey = h('div');
-    const key = select(data.keys.value.map((k) => ({ value: k.id, label: k.name })), last.key || data.keys.value[0].id);
+    const key = select(data.keys.value.map((k) => ({ value: k.id, label: k.name })), data.keys.value.some((k) => k.id === last.key) ? last.key : data.keys.value[0].id);
     const showKey = () => fill(publicKey, copyField((data.keys.value.find((k) => k.id === key.value) || {}).public_key || '', { wrap: true, label: 'Copy the public key' }));
     key.addEventListener('change', showKey);
     showKey();
@@ -61,6 +106,7 @@ export function machineInstall(stage, s, back, role = '') {
       if (s.alive) decide(who, facts);
     }, err));
     fill(stage,
+      last.name ? note(`${last.name} may be half installed. If it does not answer, start it in your provider’s rescue system first; the key below must be allowed to log in there.`, { tone: 'warning' }) : null,
       field('Address', host, 'Any Linux with 1.5 GB of memory or more that this server reaches over SSH: a rescue system, a NixOS installer, or what is on it now. The user is root, or may use sudo without a password.'),
       field('SSH key', key, 'It must be allowed to log in there now, and is what this server logs in with afterwards.'),
       h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Its public half, for ~/.ssh/authorized_keys on the machine'), publicKey),
@@ -105,17 +151,30 @@ export function machineInstall(stage, s, back, role = '') {
   };
 
   const follow = (m) => {
-    const log = liveLog((onChunk, signal) => api.machines.followLogs(m.id, onChunk, { signal }).then(async () => {
-      if (!s.alive) return;
-      const now = (await api.machines.list()).installs.find((x) => x.id === m.id);
-      if (!s.alive || !now || now.state === 'installing') return;
-      const failed = now.state === 'failed';
-      fill(state, failed
-        ? [errorBox(new Error(now.error), null, `${now.name} was not installed`), button('Try again', { icon: 'refresh', onclick: login })]
-        : note(now.role === CLUSTER ? `${now.name} is installed and in the cluster.` : `${now.name} is installed.`, { tone: 'ok', icon: 'circle-check' }));
-    }));
+    // Galactus may restart meanwhile; the installation goes on without it, and
+    // so does this.
+    const start = async (onChunk, signal) => {
+      const text = resumeLog(onChunk);
+      for (;;) {
+        const now = await api.machines.followLogs(m.id, text.push, { signal })
+          .then(() => api.machines.list({ signal }))
+          .then((v) => v.installs.find((x) => x.id === m.id), (err) => {
+            if (err.name === 'AbortError' || err.status === 401 || err.status === 404) throw err;
+            return m;
+          });
+        if (!now || !s.alive) return;
+        if (now.state !== 'installing') { ended(now); return; }
+        await new Promise((next) => { setTimeout(next, 3000); });
+        if (!s.alive) return;
+        text.restart();
+      }
+    };
+    const ended = (now) => fill(state, now.state !== 'installed'
+      ? [errorBox(new Error(now.error), null, unfinished(now)), button('Try again', { icon: 'refresh', onclick: () => { last.host = last.host || now.host; last.name = now.name; login(); } })]
+      : note(now.role === CLUSTER ? `${now.name} is installed and in the cluster.` : `${now.name} is installed.`, { tone: 'ok', icon: 'circle-check' }));
+    const log = liveLog(start);
     s.add(() => log.stop());
-    const state = h('div', { class: 'enrol-wait', role: 'status' }, h('span', { class: 'orbit is-live' }), h('span', null, `Installing ${m.name}. This can take ten minutes; you can close this dialog.`));
+    const state = h('div', { class: 'enrol-wait', role: 'status' }, h('span', { class: 'orbit is-live' }), h('span', null, `Installing ${m.name}. This can take ten minutes; you can close this dialog, and Galactus may restart meanwhile.`));
     fill(stage, state, log);
   };
 

@@ -35,9 +35,11 @@ func (s *Server) listMachines(w http.ResponseWriter, r *http.Request) {
 		// Unavailable says why this server cannot install machines.
 		Unavailable string `json:"unavailable,omitempty"`
 		// ClusterUnavailable: the same for machines of the cluster.
-		ClusterUnavailable string                `json:"cluster_unavailable,omitempty"`
-		Installs           []core.MachineInstall `json:"installs"`
-	}{Installs: list(v)}
+		ClusterUnavailable string `json:"cluster_unavailable,omitempty"`
+		// RestartWaits is the installation a restart of Galactus waits for.
+		RestartWaits string                `json:"restart_waits,omitempty"`
+		Installs     []core.MachineInstall `json:"installs"`
+	}{RestartWaits: m.RestartWaits(), Installs: list(v)}
 	if err := m.MachinesReady(core.MachineFleet); err != nil {
 		out.Unavailable = err.Error()
 	}

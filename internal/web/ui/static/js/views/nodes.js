@@ -14,7 +14,7 @@ import {
   pullToRefresh, section, segmented, setting, sheet, skeleton, slider, statePill, tag, timeEl, toast, toggle, vendorMark,
 } from '../ui/kit.js';
 import { liveLog } from '../ui/content.js';
-import { machineInstall } from './machine.js';
+import { installNotice, machineInstall } from './machine.js';
 import { chipMark, nodeNameProblem, osMark, vendorName } from '../lib/vendor.js';
 import * as iso from '../lib/isolation.js';
 import { GiB, clamp, debounce, fmtBytes, fmtCores, fmtDuration, fmtPercent, isZeroTime, plural, secondsBetween } from '../lib/format.js';
@@ -276,6 +276,7 @@ function fleetList(s, spark, getSelected) {
     h('header', { class: 'page-head fleet-head' },
       h('div', { class: 'grow' }, h('h1', { class: 'page-title' }, 'Fleet'), sub),
       can('nodes.enrol') ? button('Add a node', { icon: 'plus', kind: 'primary', onclick: () => openEnrol() }) : null),
+    can('instance.manage') ? installNotice(s, 'fleet', data.nodes, () => data.nodes.value.filter((n) => n.online).map((n) => n.name)) : null,
     totals, host);
   pullToRefresh(scroller, () => data.refresh('nodes'));
 

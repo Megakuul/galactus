@@ -247,6 +247,7 @@ func (s *server) deployRoutes(api apiFunc, raw rawFunc) {
 		}
 		m := &core.MachineInstall{ID: core.NewID(), Host: in.Host, Name: in.Name, Disk: in.Disk, KeyID: in.KeyID, Role: in.Role, State: core.MachineInstalling, StartedAt: time.Now().UTC()}
 		s.machines[m.ID] = m
+		s.publish(core.TopicMachine, *m)
 		key := "machine:" + m.ID
 		s.logs[key] = &logBuf{}
 		owner := s.userL(r).ID
@@ -260,6 +261,7 @@ func (s *server) deployRoutes(api apiFunc, raw rawFunc) {
 		s.after(12*time.Second, func() {
 			m.State, m.EndedAt = core.MachineInstalled, time.Now().UTC()
 			s.logs[key].done = true
+			s.publish(core.TopicMachine, *m)
 			if m.Role == core.MachineCluster {
 				s.joinCluster(m.Name, m.Host, m.KeyID)
 				return

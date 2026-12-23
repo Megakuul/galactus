@@ -30,6 +30,10 @@ func (s *server) seedCluster(ago func(time.Duration) time.Time) {
 	}
 	db := service("svc-orbit-sync", "orbit-notes", "sync", "node-3", "9d1b55e03c6f", 20001, core.ClusterServiceSpec{MemoryMB: 1024, Persistent: true})
 	db.State = core.ServiceDown
+	s.machines["install-node-4"] = &core.MachineInstall{ID: "install-node-4", Host: "198.51.100.14", Name: "node-4", Disk: "/dev/sda", KeyID: "key-hetzner", Role: core.MachineCluster,
+		State: core.MachineInterrupted, StartedAt: ago(3 * time.Hour), EndedAt: ago(170 * time.Minute),
+		Error: "the server that runs Galactus restarted or crashed during the installation. The machine may be half installed"}
+	s.logs["machine:install-node-4"] = &logBuf{done: true}
 	s.cluster = core.ClusterView{
 		Machines: []core.ClusterMachine{machine("node-1", "198.51.100.11", "10.87.0.1", 3200, 9*time.Second), machine("node-2", "198.51.100.12", "10.87.0.2", 7300, 9*time.Second), gone},
 		Services: []core.ClusterService{
