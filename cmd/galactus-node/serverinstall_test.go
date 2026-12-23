@@ -105,6 +105,10 @@ func installState(t *testing.T, svc *deploy.Service, id string) core.MachineInst
 	return core.MachineInstall{}
 }
 
+func ended(m core.MachineInstall) bool {
+	return m.State == core.MachineInstalled || m.State == core.MachineFailed
+}
+
 // TestServerInstallOddKeys installs such a server from start to finish. It
 // needs what TestRollout needs, and 6 GB of memory.
 func TestServerInstallOddKeys(t *testing.T) {
@@ -122,7 +126,7 @@ func TestServerInstallOddKeys(t *testing.T) {
 		select {
 		case <-gone:
 		case <-time.After(time.Second):
-			if m := installState(t, svc, id); m.State != core.MachineInstalling {
+			if m := installState(t, svc, id); ended(m) {
 				t.Fatalf("it ended before the restart: %+v", m)
 			}
 			if time.Now().After(end) {
@@ -136,7 +140,7 @@ func TestServerInstallOddKeys(t *testing.T) {
 	vm.boot()
 	// By itself it joins on port 22, which this test has not got.
 	waitFor(t, "the installer to reach the new system", 10*time.Minute, func() bool { return strings.Contains(log.String(), "it runs NixOS") })
-	waitFor(t, "the installation to end", 3*time.Minute, func() bool { return installState(t, svc, id).State != core.MachineInstalling })
+	waitFor(t, "the installation to end", 3*time.Minute, func() bool { return ended(installState(t, svc, id)) })
 	if m := installState(t, svc, id); m.State != core.MachineInstalled && !strings.Contains(m.Error, "it is installed, but could not be added") {
 		t.Fatalf("%+v", m)
 	}
@@ -162,14 +166,14 @@ func TestServerInstallLockedOut(t *testing.T) {
 	vm := newTestVM(t, "nixos")
 	svc, _, id, _, log := serverInstall(t, vm, "nixos", rejectingSSH(t), "60")
 	waitFor(t, "the installer to start", 10*time.Minute, func() bool {
-		if m := installState(t, svc, id); m.State != core.MachineInstalling {
+		if m := installState(t, svc, id); ended(m) {
 			t.Fatalf("it ended before: %+v", m)
 		}
 		return strings.Contains(log.String(), "\nmachine will boot into nixos")
 	})
 	step("the installer starts")
 	started := time.Now()
-	for installState(t, svc, id).State == core.MachineInstalling {
+	for !ended(installState(t, svc, id)) {
 		if time.Since(started) > 3*time.Minute {
 			t.Fatal("it still tries to log in")
 		}

@@ -70,7 +70,7 @@ func TestInstallScript(t *testing.T) {
 	}{
 		"key cannot be placed": {unplaceable: true, want: []string{"cannot write /root/.ssh/authorized_keys", "Nothing was changed"}},
 		"installer rejects the key": {anywhere: hang, after: "root@h: Permission denied (publickey).", started: true,
-			want: []string{"rejects the key: root@h: Permission denied (publickey).", "The disk was not erased: a restart"}},
+			want: []string{"rejects the key: root@h: Permission denied (publickey). The disk was not erased: a restart"}},
 		"installer does not answer": {anywhere: hang, after: "ssh: connect to host h port 22: Connection timed out", started: true,
 			want: []string{"no answer: ssh: connect", "The disk was not erased: a restart"}},
 		"old system goes on": {anywhere: hang, after: "old", started: true,

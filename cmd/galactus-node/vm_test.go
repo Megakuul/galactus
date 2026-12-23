@@ -117,12 +117,17 @@ func (v *testVM) bootImage(root string, server bool) *exec.Cmd {
 	}
 	c := v.boot("-kernel", filepath.Join(rescue, "kernel"), "-initrd", filepath.Join(rescue, "initrd"),
 		"-append", strings.TrimSpace(string(cmdline)), "-fw_cfg", "name=opt/key,file="+v.key+".pub")
+	said := ""
 	waitFor(v.t, "the rescue system", 3*time.Minute, func() bool {
 		port := v.port
 		if server {
 			port = v.rescuePort
 		}
-		_, err := v.tryPort(port, "true")
+		out, err := v.tryPort(port, "true")
+		if err != nil && out != said {
+			said = out
+			v.t.Logf("not yet: %s", said)
+		}
 		return err == nil
 	})
 	return c

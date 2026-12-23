@@ -45,9 +45,13 @@ let
           };
           system.stateVersion = "27.05";
         }
-        // lib.optionalAttrs server {
+      )
+      (
+        { lib, pkgs, ... }:
+        lib.mkIf server {
           system.nixos.variant_id = lib.mkForce "server";
           environment.systemPackages = [ pkgs.cpio ];
+          services.journald.settings.Journal.ForwardToConsole = true;
           services.openssh.ports = [ 2222 ];
           services.openssh.authorizedKeysFiles = lib.mkForce [ "/srv/ssh-keys/%u" ];
         }

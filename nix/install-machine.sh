@@ -277,7 +277,8 @@ ssh_reason() {
 	*"Could not resolve"*) words="its name has no address" ;;
 	*) words="the SSH connection fails" ;;
 	esac
-	printf '%s: %s' "$words" "${last:-no error message}"
+	last=${last:-no error message}
+	printf '%s: %s' "$words" "${last%.}"
 }
 
 # outcome: what has become of the machine, for the end of an error.

@@ -250,6 +250,18 @@ its first message.
   machines side by side, how much memory that takes on the server, and
   `TestRollout` and `TestClusterInstall` (virtual machines) since that change:
   jobs on the nodes had no `/dev/kvm`.
+- **A server with its SSH keys in an unusual place** (D76), as from the console:
+  a virtual machine that runs no installer, with sshd on port 2222 and its keys
+  only in `/srv/ssh-keys/%u`. With the script from before D76 the installer
+  rejected the key and nixos-anywhere tried for ever. With it
+  the machine was installed from start to finish and joined the cluster
+  (`TestServerInstallOddKeys`, passed on 2026-12-23, emulated, 34 minutes); it joins
+  in a second step, as in `TestClusterInstall`, because port 22 is another here.
+  `TestServerInstallLockedOut` logs in as a user with sudo and puts an SSH
+  server that rejects every key in the installer's place: it ends after the
+  minute it was given, with SSH's error and that the disk is untouched, and the
+  real installer lets the key in. What the script says in each case of failure is
+  tested with stand-ins (`TestInstallScript`).
 - **Windows**: `.github/workflows/windows.yml` on Windows Server, started by hand
   since D53 (before, at every push).
 
@@ -257,8 +269,11 @@ Not run:
 
 - `install-deployment-machine` as a whole (it builds; it shares the script and
   the disk layout with the fleet machine), and a first deployment onto one.
-- UEFI, a machine that runs another Linux instead of a rescue system, aarch64,
-  real hardware.
+- UEFI, a real rented server, a server without DHCP (the installer keeps its
+  addresses, the installed system asks for one by DHCP and is not reached), a
+  machine that runs another Linux than NixOS, aarch64, real hardware.
+- `AuthorizedKeysCommand`, and the restart that brings the old system back after a
+  failure: the first is not looked at, the second follows from the untouched disk.
 - The installation from the console on the real server: whether its 4 GB hold
   the evaluation next to running sessions.
 - The update of a machine from GitHub itself, and a restart for a new kernel.

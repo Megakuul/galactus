@@ -205,5 +205,7 @@ names; `systemctl list-units 'galactus-app-*'` shows project and service.
   servers; the scripts themselves run in a real shell.
 - `nix build -L .#checks.x86_64-linux.cluster`: three virtual servers with real
   WireGuard, Caddy, systemd and restic, one of which dies. Needs KVM.
-- `just test-rollout`: among others `TestClusterInstall`, which installs a
-  virtual server from a rescue system and adds it to the cluster. Needs KVM.
+- `just test-rollout`: among others `TestClusterInstall` and
+  `TestServerInstallOddKeys`, which install a virtual server, from a rescue
+  system and from a running one with its SSH keys in an unusual place, and add
+  it to the cluster. Needs KVM.
