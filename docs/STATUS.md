@@ -473,10 +473,14 @@ first self-update after the one that brings it.
   `internal/storage` tests the choice of a disk, a missing one and leftovers.
 - **The page** in headless Chromium against the demo server, wide and phone-sized,
   without script errors; the numbers behind it on Linux (`internal/hoststat`).
-- The whole Go suite on Linux. Two tests failed because of where they ran:
-  `TestSandboxProcessesAreHidden` with the wrapper, which shows the job's
-  `/proc`, and `TestVirtualDisplayLifecycle` on `linus.laptop.nix`, which has a
-  display.
+- The whole Go suite on Linux, the tests of the interface, `vm-disks` and
+  `go-lock`. Three tests depend on where they run: `TestSandboxProcessesAreHidden`
+  fails with the wrapper, which shows the job's `/proc`, and passes in a session's
+  sandbox; `TestVirtualDisplayLifecycle` fails on `linus.laptop.nix`, which has a
+  display, and passes on `thebeast`; `TestServiceBackupCycleWithRestic` runs into
+  its time limits on `linus.laptop.nix`, without this change too, and passes on
+  `linus.desktop.home`.
+- The backup leaves out the caches of projects: only the setting, no backup was made.
 
 Not run: the real server, whose second disk (`sdb`, 40 GB, no partitions) was
 seen but not what is on it; how long counting the sizes takes there; a disk
