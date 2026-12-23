@@ -23,6 +23,8 @@ Usage: $name [USER@]HOST --ssh-key FILE [options]
   --flake-url URL       where the machine gets Galactus from
                         (default: github:megakuul/galactus)
   --yes                 do not ask before erasing
+  --host-key SHA256:... stop unless the machine shows this host key
+  --look                print what the machine is, as JSON, and change nothing
   -- ARGS...            more options for nixos-anywhere
 EOF
 }
@@ -36,13 +38,15 @@ die() {
 if [ "$role" = fleet ]; then
 	role_help="
   --url URL             node URL of the control plane
-  --token TOKEN         one-time token (control panel: Fleet, Add a node)"
+  --token TOKEN         one-time token (control panel: Fleet, Add a node), or
+                        in the environment as GALACTUS_ENROL_TOKEN"
 else
 	role_help="
                         Add the one the control panel shows under Deploy, Keys"
 fi
 
-target='' key='' node_url='' token='' host_name='' disk='' port=22 save='' yes=0
+target='' key='' node_url='' token=${GALACTUS_ENROL_TOKEN:-} host_name='' disk='' port=22 save='' yes=0 look=0 host_key=''
+unset GALACTUS_ENROL_TOKEN
 flake_url=github:megakuul/galactus
 authorized=() more=()
 while [ $# -gt 0 ]; do
@@ -57,6 +61,8 @@ while [ $# -gt 0 ]; do
 	--save) save=${2:?--save needs a directory} && shift 2 ;;
 	--flake-url) flake_url=${2:?--flake-url needs a URL} && shift 2 ;;
 	--yes) yes=1 && shift ;;
+	--host-key) host_key=${2:?--host-key needs a fingerprint} && shift 2 ;;
+	--look) look=1 && shift ;;
 	-h | --help) usage && exit 0 ;;
 	--) shift && more=("$@") && break ;;
 	-*) die "unknown option $1 (see --help)" ;;
@@ -73,7 +79,9 @@ if [ -z "$target" ] || [ -z "$key" ]; then
 fi
 case $target in *@*) ;; *) target=root@$target ;; esac
 [ "$target" != root@ADDRESS ] || die "replace ADDRESS with the address of the machine"
-if [ "$role" = fleet ]; then
+if [ "$look" = 1 ]; then
+	: # the rest is not needed for that
+elif [ "$role" = fleet ]; then
 	[ -n "$node_url" ] && [ -n "$token" ] || die "a fleet machine needs --url and --token (control panel: Fleet, Add a node)"
 elif [ -n "$node_url$token" ]; then
 	die "--url and --token are for fleet machines; Galactus reaches a deployment machine over SSH"
@@ -105,7 +113,7 @@ done
 # nixos-anywhere accepts whatever host key it meets, so the key shown below is
 # for the user to compare, not a guarantee.
 ssh_options=(-o "UserKnownHostsFile=$tmp/known_hosts" -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15)
-say "looking at $target"
+[ "$look" = 1 ] || say "looking at $target"
 # shellcheck disable=SC2016 # runs over there
 facts=$(ssh "${ssh_options[@]}" ${login[@]+"${login[@]}"} -p "$port" "$target" '
 	echo "arch=$(uname -m)"
@@ -123,6 +131,10 @@ facts=$(ssh "${ssh_options[@]}" ${login[@]+"${login[@]}"} -p "$port" "$target" '
 	done
 ') || die "cannot log in to $target"
 fact() { sed -n "s/^$1=//p" <<<"$facts"; }
+seen=$(ssh-keygen -lf "$tmp/known_hosts" | head -n 1)
+if [ -n "$host_key" ] && [ "$(cut -d ' ' -f 2 <<<"$seen")" != "$host_key" ]; then
+	die "$target shows another host key than before: $seen. Nothing was changed"
+fi
 
 case $(fact arch) in
 x86_64) system=x86_64-linux ;;
@@ -130,6 +142,13 @@ aarch64) system=aarch64-linux ;;
 *) die "no Galactus machine runs on the processor $(fact arch)" ;;
 esac
 [ -n "$host_name" ] || host_name=$(fact name | tr -cd 'A-Za-z0-9-')
+if [ "$look" = 1 ]; then
+	fact disk | jq -Rn --arg system "$system" --arg name "$host_name" --arg key "$(cut -d ' ' -f 2 <<<"$seen")" '{
+		system: $system, name: $name, host_key: $key,
+		disks: [inputs | capture("^(?<path>[^ ]+) (?<size>[^ ]+) ?(?<model>.*?) *$")]
+	}'
+	exit 0
+fi
 [[ $host_name =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$ ]] || die "'$host_name' cannot be a host name; give --name"
 disks=$(fact disk)
 if [ -z "$disk" ]; then
@@ -144,7 +163,7 @@ fi
 
 say ""
 say "  machine    $target ($system), will be called $host_name"
-say "  host key   $(ssh-keygen -lf "$tmp/known_hosts" | head -n 1)"
+say "  host key   $seen"
 say "  disks      ${disks//$'\n'/$'\n'             }"
 say "  to erase   $disk"
 say "  becomes    a Galactus $role machine"

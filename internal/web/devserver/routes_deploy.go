@@ -212,6 +212,63 @@ func (s *server) deployRoutes(api apiFunc, raw rawFunc) {
 		})
 	}
 
+	// --- machines
+	api("GET /machines", func(r *http.Request) (any, error) {
+		return map[string]any{"installs": sorted(s.machines, func(a, b *core.MachineInstall) bool { return a.StartedAt.After(b.StartedAt) })}, nil
+	})
+	api("POST /machines/look", func(r *http.Request) (any, error) {
+		var in core.MachineLogin
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		switch {
+		case s.keys[in.KeyID] == nil:
+			return nil, notFound("key")
+		case in.Host == "" || strings.HasPrefix(in.Host, "192.0.2."):
+			return nil, invalid("cannot log in to root@%s", in.Host)
+		}
+		return core.MachineFacts{System: "x86_64-linux", Name: "rescue", HostKey: "SHA256:5zEmHpTmFJ0yXoVnbM0Fj1yJ4uVq9mQ2rTgkJ8nXw3s",
+			Disks: []core.MachineDisk{{Path: "/dev/disk/by-id/nvme-SAMSUNG_MZVL2512HCJQ-00B00_S675NX0T", Size: "476GB", Model: "SAMSUNG MZVL2512HCJQ"}, {Path: "/dev/disk/by-id/ata-ST4000NM0245-1Z2107_ZC1A", Size: "3726GB", Model: "ST4000NM0245"}}}, nil
+	})
+	api("POST /machines", func(r *http.Request) (any, error) {
+		if err := s.fresh(r); err != nil {
+			return nil, err
+		}
+		var in core.MachineInstallRequest
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		for _, m := range s.machines {
+			if m.State == core.MachineInstalling {
+				return nil, conflict("%s is being installed; one machine at a time", m.Name)
+			}
+		}
+		m := &core.MachineInstall{ID: core.NewID(), Host: in.Host, Name: in.Name, Disk: in.Disk, KeyID: in.KeyID, State: core.MachineInstalling, StartedAt: time.Now().UTC()}
+		s.machines[m.ID] = m
+		key := "machine:" + m.ID
+		s.logs[key] = &logBuf{}
+		owner := s.userL(r).ID
+		for i, line := range []string{"looking at root@" + m.Host, "### Gathering machine facts ###", "### Formatting hard drive with disko ###", "### Building the system closure ###", "### Installing NixOS ###", "### Rebooting ###", "waiting for " + m.Name + " to start", m.Name + " is connected to the control plane."} {
+			s.after(time.Duration(i)*1500*time.Millisecond, func() { s.logAppend(key, line+"\n") })
+		}
+		s.after(12*time.Second, func() {
+			m.State, m.EndedAt = core.MachineInstalled, time.Now().UTC()
+			s.logs[key].done = true
+			s.enrolGanymede(owner)
+		})
+		return m, nil
+	})
+	raw("GET /machines/{id}/logs", func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		m := s.machines[r.PathValue("id")]
+		s.mu.Unlock()
+		if m == nil {
+			writeErr(w, notFound("installation"))
+			return
+		}
+		s.streamLog(w, r, "machine:"+m.ID)
+	})
+
 	// --- keys
 	api("GET /deploy/keys", func(r *http.Request) (any, error) {
 		return sorted(s.keys, func(a, b *core.SSHKey) bool { return a.CreatedAt.Before(b.CreatedAt) }), nil

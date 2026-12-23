@@ -187,6 +187,10 @@ Types are in `internal/core/deploy.go`.
 
 | Method | Path | Body -> Response |
 |---|---|---|
+| GET | `/machines` | -> `{"unavailable"?, "installs": [MachineInstall]}`, newest first; `unavailable` says why this server cannot install machines |
+| POST | `/machines/look` | `{"host", "port"?, "user"?, "key_id"}` logs in and changes nothing -> `{"system", "name", "host_key", "disks": [{"path", "size", "model"}]}` |
+| POST | `/machines` | the same, and `"name", "disk", "host_key", "authorized_key"?`: erases the disk and installs a fleet machine -> `MachineInstall`; 409 while another one runs |
+| GET | `/machines/{id}/logs?follow=1` | -> `text/plain` stream |
 | GET | `/deploy/keys` | -> `[SSHKey]` |
 | POST | `/deploy/keys` | `{"name"}` generates -> `SSHKey` |
 | POST | `/deploy/keys/import` | `{"name", "private_key"}` -> `SSHKey` |
@@ -306,6 +310,7 @@ Routes that need a confirmed session:
 | Route | Why |
 |---|---|
 | `POST /backups/restore` | replaces the live data of a deployment |
+| `POST /machines` | erases a disk, and this server keeps a root login there |
 | `DELETE /deploy/keys/{id}` | the private key cannot be recovered |
 | `DELETE /deploy/targets/{id}` | removes the target with its pinned host key and audit trail |
 | `PUT /deploy/targets/{id}` | can point a (production) target at another machine, replace the pinned host key, or open it to agent commands |

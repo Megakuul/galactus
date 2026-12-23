@@ -325,6 +325,9 @@
             services.galactus = {
               package = lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.galactusd;
               cliPackage = lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.galactus;
+              machineInstaller =
+                lib.mkDefault
+                  self.packages.${pkgs.stdenv.hostPlatform.system}.install-fleet-machine;
               # Agent CLIs from their own, newer pin of nixpkgs (see inputs).
               agents = lib.mkDefault (
                 let

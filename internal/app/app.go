@@ -291,6 +291,7 @@ func (a *App) build() error {
 		Static:      web.Handler(),
 		Access:      a.Access,
 		Deployments: a.Deployments,
+		Machines:    a.Deployments,
 		// The *preview.Service itself: api asserts OpenURL, RevokeLogin and
 		// HostAllowed on it, which a wrapper would hide.
 		Previews: a.Previews,

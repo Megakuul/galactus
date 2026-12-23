@@ -12,17 +12,22 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/megakuul/galactus/internal/config"
+	"github.com/megakuul/galactus/internal/core"
+	"github.com/megakuul/galactus/internal/deploy"
 	"github.com/megakuul/galactus/internal/node/nodetest"
 	"github.com/megakuul/galactus/internal/proto"
+	"github.com/megakuul/galactus/internal/store"
 )
 
 // TestRollout installs a fleet machine for real: a virtual machine with an
-// empty disk is booted into a rescue system, install-fleet-machine turns it
-// into a node over SSH, and the node then updates itself, waits for a job to
+// empty disk is booted into a rescue system, the control plane's installer
+// (install-fleet-machine) turns it into a node over SSH, and the node then updates itself, waits for a job to
 // end, and takes a broken version back. The control plane is a stand-in.
 //
 // It needs KVM, QEMU, Nix with network access, 4 GB of memory, 10 GB of disk
@@ -96,36 +101,70 @@ func TestRollout(t *testing.T) {
 	cp.Limits = proto.Limits{Cores: 2, MemoryBytes: 1 << 30}
 	nodeURL := strings.Replace(cp.Srv.URL, "127.0.0.1", hostInGuest, 1)
 
-	// The installer ends by waiting for the installed system on port 22,
-	// which this test has not got on 127.0.0.1; it reboots instead, and QEMU
-	// ends with the reboot.
-	install := exec.Command(filepath.Join(installer, "bin/install-fleet-machine"), "root@127.0.0.1", "--port", port, "--ssh-key", key,
-		"--url", nodeURL, "--token", cp.NewToken(), "--name", "rolled-out", "--flake-url", "path:"+root, "--save", filepath.Join(tmp, "saved"), "--yes")
-	var log bytes.Buffer
-	// Shown as it happens: this is the part that takes minutes.
-	install.Stdout = io.MultiWriter(&log, os.Stderr)
-	install.Stderr = install.Stdout
-	if err := install.Start(); err != nil {
+	// Installed by the control plane's own code, as from the console: it looks,
+	// and then erases what it was told to. Its program is the one a person
+	// runs by hand (docs/machines.md).
+	t.Setenv("PATH", filepath.Join(installer, "bin")+":"+os.Getenv("PATH"))
+	data := t.TempDir()
+	st, err := store.Open(filepath.Join(data, "galactus.db"))
+	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { install.Process.Kill(); install.Wait() })
+	defer st.Close()
+	svc, err := deploy.New(config.Config{DataDir: data, NodeURL: nodeURL, NodeHelperFlake: "path:" + root}, st, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer svc.Close()
+	private, err := os.ReadFile(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k, err := svc.ImportKey(t.Context(), "machines", private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sshPort, _ := strconv.Atoi(port)
+	login := core.MachineLogin{Host: "127.0.0.1", Port: sshPort, KeyID: k.ID}
+	facts, err := svc.LookAtMachine(t.Context(), login)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(facts.Disks) != 1 || facts.Disks[0].Size != "20GB" || facts.System != "x86_64-linux" {
+		t.Fatalf("what the machine is: %+v", facts)
+	}
+	req := core.MachineInstallRequest{MachineLogin: login, Name: "rolled-out", Disk: facts.Disks[0].Path, EnrolToken: cp.NewToken(),
+		HostKey: "SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU"}
+	run := func() (id string, log *syncBuffer) {
+		t.Helper()
+		m, err := svc.InstallMachine(t.Context(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		log = &syncBuffer{}
+		// Shown as it happens: this is the part that takes minutes.
+		go svc.MachineLog(t.Context(), m.ID, io.MultiWriter(log, os.Stderr), true)
+		return m.ID, log
+	}
+	id, _ := run()
+	waitFor(t, "the installer to refuse another host key", time.Minute, func() bool {
+		all, _ := svc.MachineInstalls(t.Context())
+		return all[0].ID == id && all[0].State == core.MachineFailed && strings.Contains(all[0].Error, "another host key")
+	})
+	req.HostKey = facts.HostKey
+	_, log := run()
+	// It ends by waiting for the installed system on port 22, which this test
+	// has not got on 127.0.0.1. It reboots before, and QEMU ends with that.
 	gone := make(chan struct{})
 	go func() { booted.Wait(); close(gone) }()
 	select {
 	case <-gone:
-	case <-time.After(15 * time.Minute):
-		t.Fatalf("the installation does not end:\n%s", log.String())
+	case <-time.After(20 * time.Minute):
+		t.Fatal("the installation does not end")
 	}
-	waitFor(t, "the installer to notice the reboot", 2*time.Minute, func() bool {
-		_, err := os.Stat(filepath.Join(tmp, "saved/hardware-configuration.nix"))
-		return err == nil
-	})
+	waitFor(t, "the installer to notice the reboot", 2*time.Minute, func() bool { return strings.Contains(log.String(), "waiting for rolled-out to start") })
 	step("installed")
-	install.Process.Kill()
-	install.Wait()
-	if s := log.String(); !strings.Contains(s, "will be called rolled-out") || !strings.Contains(s, "to erase   /dev/") {
-		t.Errorf("the installer does not say what it is about to do:\n%s", s)
-	}
+	svc.Close()
 	vm.boot()
 	waitFor(t, "the installed system", 3*time.Minute, func() bool { out, err := try("hostname"); return err == nil && out == "rolled-out" })
 	step("the installed system is up")
@@ -157,6 +196,12 @@ func TestRollout(t *testing.T) {
 	defer repo.Close()
 	repoURL := strings.Replace(repo.URL, "127.0.0.1", hostInGuest, 1) + "/galactus.tar.gz"
 	conf := filepath.Join(tmp, "saved")
+	os.Mkdir(conf, 0o755)
+	for _, f := range []string{"flake.nix", "flake.lock", "machine.nix", "hardware-configuration.nix"} {
+		if err := os.WriteFile(filepath.Join(conf, f), []byte(in("cat /etc/nixos/"+f)+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	publish := func(dir string) {
 		t.Helper()
 		a := dir + ".tar.gz"

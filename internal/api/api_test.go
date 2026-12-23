@@ -94,6 +94,10 @@ var routes = []route{
 	{"POST", "/previews", `{"node_id":"n1","job_id":"j1","port":3000,"session_id":"s1","project_id":"p1"}`, "Previews.Create n1 j1 3000", `"url":"https://` + fakePreviewID + `.preview.test"`, true},
 	{"DELETE", "/previews/" + fakePreviewID, "", "Previews.Delete " + fakePreviewID, `{}`, true},
 
+	{"POST", "/machines/look", `{"host":"192.0.2.7","key_id":"k1"}`, "Machines.Look 192.0.2.7 k1", `"disks":[]`, true},
+	// The token is the server's: one in the request is ignored.
+	{"POST", "/machines", `{"host":"192.0.2.7","key_id":"k1","name":"box","disk":"/dev/sda","host_key":"SHA256:x","EnrolToken":"mine"}`, "Machines.Install 192.0.2.7 box /dev/sda enrol-tok", `"id":"m1"`, true},
+
 	{"GET", "/deploy/keys", "", "Deploy.ListKeys", `"id":"k1"`, true},
 	{"POST", "/deploy/keys", `{"name":"main"}`, "Deploy.GenerateKey main", `"public_key":"ssh-ed25519 AAAA"`, true},
 	{"POST", "/deploy/keys/import", `{"name":"old","private_key":"-----BEGIN OPENSSH PRIVATE KEY-----"}`, "Deploy.ImportKey old 35", `"id":"k-imp"`, true},

@@ -103,6 +103,7 @@ func TestOverview(t *testing.T) {
 func TestMissingCollaborators(t *testing.T) {
 	e := newEnv(t, func(s *envSetup) {
 		s.deps.Deployments = nil
+		s.deps.Machines = nil
 		s.deps.Previews = nil
 		s.deps.CheckoutStatus, s.deps.SyncCheckout, s.deps.Artifacts, s.deps.OpenArtifact = nil, nil, nil, nil
 	}).login()
@@ -119,6 +120,8 @@ func TestMissingCollaborators(t *testing.T) {
 		{method: "POST", path: "/previews", body: `{"node_id":"n1","port":3000}`},
 		{method: "DELETE", path: "/previews/" + fakePreviewID},
 		{method: "GET", path: "/previews/" + fakePreviewID + "/open"},
+		{method: "GET", path: "/machines"},
+		{method: "POST", path: "/machines", body: `{}`},
 		{method: "GET", path: "/deploy/keys"},
 		{method: "POST", path: "/deploy/keys", body: `{"name":"x"}`},
 		{method: "DELETE", path: "/deploy/keys/k1"},

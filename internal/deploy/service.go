@@ -85,6 +85,10 @@ type Service struct {
 	busy   map[string]string        // target ID -> what holds it
 	active map[string]chan struct{} // deployment ID -> closed when it ends
 	audits int
+	// machine is the one being installed (machines.go), if any.
+	machine *core.MachineInstall
+	// installer is the program that does it; tests use another.
+	installer string
 
 	// keepDeployments is how many finished deployments (records and logs)
 	// are kept per project and target; keepAudit how many audit entries per
@@ -116,7 +120,8 @@ func newService(cfg config.Config, store core.Store, projects core.Projects, nod
 		dir: filepath.Join(cfg.DataDir, "deploy"), rem: rem, tm: tm,
 		busy:            map[string]string{},
 		keepDeployments: 50, keepAudit: 5000,
-		active: map[string]chan struct{}{},
+		active:    map[string]chan struct{}{},
+		installer: machineInstaller,
 	}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	for _, d := range []string{s.dir, s.keysDir(), s.logsDir()} {
@@ -125,6 +130,10 @@ func newService(cfg config.Config, store core.Store, projects core.Projects, nod
 		}
 	}
 	s.pruneAudit(s.ctx)
+	if err := s.recoverMachines(); err != nil {
+		s.cancel()
+		return nil, fmt.Errorf("deploy: settling interrupted installations: %w", err)
+	}
 	if err := s.recoverInterrupted(); err != nil {
 		s.cancel()
 		return nil, fmt.Errorf("deploy: resolving interrupted deployments: %w", err)

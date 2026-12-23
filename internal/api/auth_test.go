@@ -500,6 +500,7 @@ func TestConcurrentDeletesKeepOnePasskey(t *testing.T) {
 // destructive are the routes that need a fresh passkey confirmation.
 var destructive = []route{
 	{method: "POST", path: "/backups/restore", body: `{"project_id":"p1","target_id":"t1","snapshot_id":"snap1"}`, call: "Deploy.Restore p1 t1 snap1"},
+	{method: "POST", path: "/machines", body: `{"host":"h","key_id":"k1","name":"box","disk":"/dev/sda"}`, call: "Machines.Install h box /dev/sda enrol-tok"},
 	{method: "DELETE", path: "/deploy/keys/k1", call: "Deploy.DeleteKey k1"},
 	{method: "DELETE", path: "/deploy/targets/t1", call: "Deploy.DeleteTarget t1"},
 	{method: "PUT", path: "/deploy/targets/t1", body: validTargetBody, call: `Deploy.PutTarget "t1" web web.example "ssh-ed25519 NEW"`},

@@ -113,10 +113,16 @@ func (s *Service) Logs(ctx context.Context, deploymentID string, w io.Writer, fo
 	if _, err := s.Get(ctx, deploymentID); err != nil {
 		return err
 	}
+	return s.copyLog(ctx, deploymentID, w, follow)
+}
+
+// copyLog writes the log of a deployment or a machine's installation to w;
+// with follow, until that ends.
+func (s *Service) copyLog(ctx context.Context, id string, w io.Writer, follow bool) error {
 	s.mu.Lock()
-	done := s.active[deploymentID]
+	done := s.active[id]
 	s.mu.Unlock()
-	f, err := os.Open(s.logPath(deploymentID))
+	f, err := os.Open(s.logPath(id))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}

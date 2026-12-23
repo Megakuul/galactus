@@ -51,6 +51,28 @@ nixos-anywhere. The machine must have one disk for the system and get its
 address by DHCP on a cable. Wi-Fi, disk encryption, RAID and NVIDIA's driver
 are not set up; add what you need to `machine.nix` afterwards.
 
+### From the console
+
+**Fleet > Add a node > Whole machine > Let this server install it** does the
+same without another computer. It is for administrators and asks for the
+passkey again. You choose one of the keys of **Deploy > Keys** (or have one
+made), put its public half on the machine and enter the address. The console
+shows the host key and the disks, you choose the disk and type the machine's
+name, and the output of the installation is shown as it runs.
+
+The server runs the program above, one machine at a time. It evaluates the
+new system, which takes about 700 MB of its memory for some seconds; the
+machine builds it. When the server runs out of memory the installation ends
+first. A restart of galactusd ends it too: install the machine again from its
+rescue system then.
+
+**The server keeps a root login on every machine it installs**, with that key.
+To take it away, remove the key from `machine.nix` on the machine; add your
+own first (the dialog has a field for it).
+
+The NixOS module brings the program along
+(`services.galactus.machineInstaller`; `null` turns this off).
+
 ### What is on it
 
 A minimal NixOS with the node helper under an account of its own. Jobs run in

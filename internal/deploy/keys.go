@@ -123,6 +123,12 @@ func (s *Service) DeleteKey(ctx context.Context, id string) error {
 			return fmt.Errorf("%w: key %q is used by target %s", core.ErrConflict, k.Name, t.Name)
 		}
 	}
+	s.mu.Lock()
+	m := s.machine
+	s.mu.Unlock()
+	if m != nil && m.KeyID == id {
+		return fmt.Errorf("%w: key %q is installing %s", core.ErrConflict, k.Name, m.Name)
+	}
 	if err := os.Remove(s.keysDir() + "/" + id); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}

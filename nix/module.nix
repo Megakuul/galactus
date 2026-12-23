@@ -94,6 +94,7 @@ let
     pkgs.passt # pasta
     pkgs.slirp4netns
   ]
+  ++ lib.optional (cfg.machineInstaller != null) cfg.machineInstaller
   ++ sandboxPackages;
 
   # Reverse proxy settings shared by the UI site and the preview sites.
@@ -256,6 +257,16 @@ in
       description = ''
         The `galactus` CLI that agents use inside their sandboxes
         (`galactus run`, `galactus ask`, ...). Written to `galactus_bin`.
+      '';
+    };
+
+    machineInstaller = mkOption {
+      type = types.nullOr types.package;
+      default = null;
+      description = ''
+        The program with which the console installs whole machines as nodes
+        (`install-fleet-machine` of this flake). null: the console only shows
+        the command. Sessions never get it.
       '';
     };
 

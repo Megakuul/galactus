@@ -144,6 +144,11 @@ func (s *Server) routes() {
 	h("POST /previews", ruleOpen, s.createPreview)
 	h("DELETE /previews/{id}", rulePreview(access.Use), s.deletePreview)
 
+	// It uses the keys below, so it takes the same right.
+	h("GET /machines", ruleCan(access.ManageInstance), s.listMachines)
+	h("POST /machines", ruleCan(access.ManageInstance), s.installMachine)
+	h("POST /machines/look", ruleCan(access.ManageInstance), s.lookAtMachine)
+	h("GET /machines/{id}/logs", ruleCan(access.ManageInstance), s.machineLogs)
 	h("GET /deploy/keys", ruleCan(access.ManageInstance), s.listDeployKeys)
 	h("POST /deploy/keys", ruleCan(access.ManageInstance), s.generateDeployKey)
 	h("POST /deploy/keys/import", ruleCan(access.ManageInstance), s.importDeployKey)

@@ -452,7 +452,10 @@ send. Nothing connects to the node.
      ([node-install.md](node-install.md#51-a-windows-server-setup)).
    - **Whole machine**: run it on any computer with Nix. It **erases** the
      machine at the address you put in and installs a minimal NixOS that is
-     only a node and updates itself ([machines.md](machines.md)).
+     only a node and updates itself ([machines.md](machines.md)). An administrator
+     can also let this server do it: **Let this server install it** asks for
+     the address and one of the SSH keys, shows the disks, and erases the one
+     you choose ([docs/machines.md](machines.md#from-the-console)).
    - **Just try it**: `galactus-node enrol ... && galactus-node run`, online
      until you close the terminal.
 

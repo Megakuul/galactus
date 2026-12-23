@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -175,6 +176,28 @@ func (f *fakeNodes) Output(ctx context.Context, id string, follow bool) (<-chan 
 		}
 	}()
 	return ch, nil
+}
+
+// ---------------------------------------------------------------- machines
+
+type fakeMachines struct{ rec *recorder }
+
+func (f fakeMachines) MachinesReady() error { return errors.New("no installer") }
+func (f fakeMachines) LookAtMachine(_ context.Context, l core.MachineLogin) (core.MachineFacts, error) {
+	return core.MachineFacts{Name: "rescue", HostKey: "SHA256:x"}, f.rec.call("Machines.Look %s %s", l.Host, l.KeyID)
+}
+func (f fakeMachines) InstallMachine(_ context.Context, r core.MachineInstallRequest) (core.MachineInstall, error) {
+	return core.MachineInstall{ID: "m1", State: core.MachineInstalling}, f.rec.call("Machines.Install %s %s %s %s", r.Host, r.Name, r.Disk, r.EnrolToken)
+}
+func (f fakeMachines) MachineInstalls(context.Context) ([]core.MachineInstall, error) {
+	return nil, nil
+}
+func (f fakeMachines) MachineLog(_ context.Context, id string, w io.Writer, _ bool) error {
+	if id != "m1" {
+		return core.ErrNotFound
+	}
+	_, err := io.WriteString(w, "installing\n")
+	return err
 }
 
 // ------------------------------------------------------------- deployments

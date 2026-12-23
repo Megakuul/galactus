@@ -58,6 +58,8 @@ type Deps struct {
 
 	// Deployments backs /deploy/*, /deployments and /backups.
 	Deployments core.Deployments
+	// Machines backs /machines: installing whole fleet machines.
+	Machines core.Machines
 	// Previews backs /previews. When the value also has the methods of
 	// *preview.Service that are not part of core.Previews (OpenURL,
 	// RevokeLogin, HostAllowed), /previews/{id}/open and /internal/tls-check

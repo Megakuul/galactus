@@ -184,15 +184,17 @@ are recognised by their last event, for a day. An idea with attachments
 whose session is created in the very moment of a shutdown can be left without
 its first message.
 
-### Machines and setup (D48 to D50, R7.1)
+### Machines and setup (D48 to D50, D55, R7.1)
 
 `docs/machines.md` and `docs/node-install.md` describe it. What was run:
 
 - **A fleet machine, whole** (`TestRollout`, `just test-rollout`): a virtual
-  machine with an empty disk (BIOS) in a rescue system, `install-fleet-machine`
-  over SSH, first boot, enrolment, a job in a container; then an update that
-  waits for a running job, the update itself, nothing new, and a broken
-  version that is taken back and not tried again. The control plane is a
+  machine with an empty disk (BIOS) in a rescue system, installed over SSH by the
+  control plane's own code as from the console (D55), after refusing a
+  machine with another host key; it builds its own system. Then first boot,
+  enrolment, a job in a container, an update that waits for a running job, the
+  update itself, nothing new, and a broken version that is taken back and not
+  tried again. The control plane is a
   stand-in, and the update's source an archive on the test machine instead of
   GitHub.
 - **The script for Linux** (`TestGetScript`, `just test-get-script`): the
@@ -203,8 +205,9 @@ its first message.
 - **macOS**: the helper's tests, including keeping the machine awake, on a
   real Mac mini, and the menu bar icon by a script.
 - **The Linux tray icon** over D-Bus, without a real panel.
-- **The console's "Add a node" dialog** in headless Chromium against the demo
-  server, wide and phone-sized, without script errors.
+- **The console's "Add a node" dialog**, with the installation by the server,
+  in headless Chromium against the demo server, wide and phone-sized, without
+  script errors.
 - **Windows**: `.github/workflows/windows.yml` on Windows Server, started by hand
   since D53 (before, at every push).
 
@@ -214,14 +217,12 @@ Not run:
   the disk layout with the fleet machine), and a first deployment onto one.
 - UEFI, a machine that runs another Linux instead of a rescue system, aarch64,
   real hardware.
+- The installation from the console on the real server: whether its 4 GB hold
+  the evaluation next to running sessions.
 - The update of a machine from GitHub itself, and a restart for a new kernel.
 - `setup` and `packaging/get.sh` on a Mac, closing a real lid anywhere, the
   icon in a real Linux panel or on a Windows desktop.
 - Fedora, Arch, Ubuntu.
-
-Open question to the owner (`06h9vs8harfbmb6mabhhlcgn2o`): should the console
-install machines by itself? It would hold a root key to each of them. Until
-answered it shows the command to run.
 
 ### Where the work stopped (2026-12-22)
 

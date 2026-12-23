@@ -244,6 +244,11 @@ func TestRoutes(t *testing.T) {
 		{"GET", "/sessions/closed/artifacts", nil, 200, true, nil},
 		{"GET", "/artifacts", nil, 404, false, nil}, // an assumption of the first UI client that is gone
 
+		{"GET", "/machines", nil, 200, false, []string{"installs"}},
+		{"POST", "/machines/look", obj{"host": "box.example.org", "key_id": "key-deploy"}, 200, false, []string{"name", "host_key", "disks"}},
+		{"POST", "/machines/look", obj{"host": "192.0.2.1", "key_id": "key-deploy"}, 400, false, nil},
+		{"POST", "/machines", obj{"host": "box.example.org", "key_id": "key-deploy", "name": "box", "disk": "/dev/sda"}, 200, false, []string{"id", "state"}},
+
 		{"GET", "/deploy/keys", nil, 200, true, []string{"id", "name", "public_key"}},
 		{"POST", "/deploy/keys", obj{"name": "fresh-key"}, 200, false, []string{"id", "public_key"}},
 		{"POST", "/deploy/keys/import", obj{"name": "imported", "private_key": "hello"}, 400, false, nil},

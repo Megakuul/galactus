@@ -12,6 +12,7 @@ import {
   pullToRefresh, section, segmented, setting, sheet, skeleton, slider, statePill, tag, timeEl, toast, toggle,
 } from '../ui/kit.js';
 import { liveLog } from '../ui/content.js';
+import { machineInstall } from './machine.js';
 import { GiB, clamp, debounce, fmtBytes, fmtCores, fmtDuration, fmtPercent, isZeroTime, plural, secondsBetween } from '../lib/format.js';
 
 // ------------------------------------------------------------ node facts
@@ -1000,6 +1001,7 @@ export function openEnrol() {
 
     const start = (problem) => {
       if (wait) wait.dispose();
+      steps.hidden = false;
       const err = h('div');
       const create = button('Create enrolment command', { icon: 'key', kind: 'primary' });
       create.classList.add('btn-block');
@@ -1038,6 +1040,19 @@ export function openEnrol() {
       // One way per kind of machine; what a control plane older than this
       // dialog does not offer is left out.
       const ways = [];
+      // Only where this server can do it, and for administrators.
+      const itself = h('div');
+      api.machines.list().then(({ unavailable }) => {
+        if (unavailable || !s.alive) return;
+        fill(itself, h('div', { class: 'card enrol-opts' }, setting('Let this server install it',
+          'It logs in over SSH with a key it holds, shows you what it would erase, and installs. No other computer is needed.',
+          button('Start', { icon: 'fleet', onclick: () => {
+            // The dialog goes on waiting for the node, but not for the token.
+            clearTimeout(timer);
+            steps.hidden = true;
+            machineInstall(stage, wait, () => start());
+          } }))));
+      }).catch(() => {});
       const way = (value, label, items, card) => {
         const shown = items.filter(([command]) => command());
         if (shown.length) ways.push({ value, label, items: shown.map(([command, title, hint]) => ({ command, field: variant(title, hint) })), card });
@@ -1053,7 +1068,7 @@ export function openEnrol() {
       ]);
       way('machine', 'Whole machine', [
         [() => res.machine, 'From any computer with Nix', 'Erases the machine at ADDRESS and installs a minimal NixOS that is only a node: jobs in containers, no sleep, and it updates itself with every new version of Galactus. It must be reachable as root over SSH, for example in a rescue system. The key is the one that logs in, now and afterwards. It asks before it erases anything.'],
-      ]);
+      ], itself);
       way('try', 'Just try it', [
         [() => line(res.run), 'Run until I close the terminal', 'The node is online while this runs. Closing the terminal, logging out or a reboot takes it offline.'],
       ], strictCard);

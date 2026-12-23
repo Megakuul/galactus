@@ -132,6 +132,7 @@ type server struct {
 	jobs       map[string]*core.Job
 	chatty     map[string]func(n int) string // running jobs that keep printing
 	chattyN    map[string]int
+	machines   map[string]*core.MachineInstall
 	logs       map[string]*logBuf // key: job ID or "dep:"+deployment ID
 	previews   map[string]*core.Preview
 	artifacts  map[string]*artifact // key: session ID + "/" + name
@@ -192,6 +193,7 @@ func newServer(opt options) *server {
 		jobs:        map[string]*core.Job{},
 		chatty:      map[string]func(int) string{},
 		chattyN:     map[string]int{},
+		machines:    map[string]*core.MachineInstall{},
 		logs:        map[string]*logBuf{},
 		previews:    map[string]*core.Preview{},
 		artifacts:   map[string]*artifact{},
