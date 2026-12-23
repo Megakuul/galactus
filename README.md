@@ -151,6 +151,7 @@ OS, deployment targets and backups: [docs/deploy.md](docs/deploy.md).
 |---|---|
 | [docs/USER-GUIDE.md](docs/USER-GUIDE.md) | how to use Galactus, task by task |
 | [docs/deploy.md](docs/deploy.md) | installing and operating the server and nodes |
+| [docs/cluster.md](docs/cluster.md) | the production cluster: a few servers that share the services of all projects |
 | [docs/deployments.md](docs/deployments.md) | deployment targets, `galactus.json`, revert, backups |
 | [docs/discord-setup.md](docs/discord-setup.md) | the Discord bot |
 | [docs/API.md](docs/API.md) | HTTP API between server and web UI |

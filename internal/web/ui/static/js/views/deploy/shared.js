@@ -6,7 +6,8 @@ import { h, icon, mount, uid } from '../../core/dom.js';
 import * as api from '../../core/api.js';
 import * as data from '../../core/data.js';
 import { sheet, confirm, busy, field, select, toggle, setting, note, toast, toastError, errorBox } from '../../ui/kit.js';
-import { fmtDuration, secondsBetween, isZeroTime, shortID } from '../../lib/format.js';
+import { fmtDuration, secondsBetween, isZeroTime, shortID, shortCommit } from '../../lib/format.js';
+import { CLUSTER, rollbackCommit } from '../../lib/cluster.js';
 
 export const ENDED = new Set(['live', 'failed', 'rolled_back']);
 export const inProgress = (d) => !!d && !ENDED.has(d.state);
@@ -164,7 +165,11 @@ export function latestByProject(deps, targetID) {
   return [...out.values()];
 }
 
-export const runningOn = (targetID) => data.deployments.value.find((d) => d.target_id === targetID && inProgress(d));
+/** What occupies a target. In the cluster every project deploys on its own. */
+export const runningOn = (targetID, projectID) => data.deployments.value.find((d) => d.target_id === targetID && inProgress(d) && (targetID !== CLUSTER || !projectID || d.project_id === projectID));
+
+/** Whether a rollback of the deployment `d`, the live one, has somewhere to go. */
+export const canUndo = (d) => (d.target_id === CLUSTER ? !!rollbackCommit(data.deployments.value, d.project_id) : !!d.previous_system);
 
 /** The deployment a rollback would undo: the newest live one of the pair. */
 export const liveDeployment = (projectID, targetID) =>
@@ -197,6 +202,7 @@ export async function openDeploySheet(ctx, { projectID = '', targetID = '', ref 
     const targetSel = select(targets.map((t) => ({ value: t.id, label: `${t.name} (${t.kind})` })), targets.some((t) => t.id === targetID) ? targetID : targets[0].id);
     const refIn = textInput({ class: 'input mono', value: ref, placeholder: 'default branch tip' });
     const attrIn = textInput({ class: 'input mono', value: flakeAttr });
+    const attrField = field('Flake attribute', attrIn, 'The nixosConfigurations attribute to build. Empty takes it from the project.');
     const projectField = checkedField('Project', projectSel);
 
     const skipNote = note('Without it there is no snapshot of the data from right before this deploy. If the new version damages data, the newest backup you can restore is the last scheduled one.', { tone: 'warning', icon: 'alert' });
@@ -210,6 +216,8 @@ export async function openDeploySheet(ctx, { projectID = '', targetID = '', ref 
     const sync = () => {
       const t = target();
       prodBox.hidden = !t || t.kind !== 'production';
+      // The cluster runs the services a project declares, not a whole system.
+      attrField.hidden = targetSel.value === CLUSTER;
       attrIn.placeholder = t ? `project's declaration, else ${t.name}` : '';
     };
     targetSel.addEventListener('change', sync);
@@ -226,7 +234,7 @@ export async function openDeploySheet(ctx, { projectID = '', targetID = '', ref 
       const d = await busy(go, async () => {
         errEl.replaceChildren();
         try {
-          return await api.deploy.start({ project_id: projectSel.value, target: t.id, ref: refIn.value.trim(), flake_attr: attrIn.value.trim(), skip_backup: t.kind === 'production' && skip.input.checked });
+          return await api.deploy.start({ project_id: projectSel.value, target: t.id, ref: refIn.value.trim(), flake_attr: t.id === CLUSTER ? '' : attrIn.value.trim(), skip_backup: t.kind === 'production' && skip.input.checked });
         } catch (err) {
           if (err.status !== 409) throw err;
           mount(errEl, alreadyRunning(t));
@@ -242,7 +250,7 @@ export async function openDeploySheet(ctx, { projectID = '', targetID = '', ref 
       body: h('form', { class: 'dp-form', id: formID, onsubmit: submit },
         projectField, field('Target', targetSel),
         field('Commit or ref', refIn, 'A commit hash, branch or tag. Empty deploys the tip of the default branch.'),
-        field('Flake attribute', attrIn, 'The nixosConfigurations attribute to build. Empty takes it from the project.'),
+        attrField,
         prodBox, errEl),
       foot: [h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => close() }, 'Cancel'), go],
     };
@@ -252,23 +260,25 @@ export async function openDeploySheet(ctx, { projectID = '', targetID = '', ref 
 /** Asks, then rolls the project on the target back to the system before its latest live deployment. */
 export async function rollback(ctx, projectID, target) {
   const name = data.projectName(projectID);
-  if (runningOn(target.id)) {
+  if (runningOn(target.id, projectID)) {
     toast(`A deployment to ${target.name} is running. Roll back when it has finished.`, { tone: 'warning' });
     return;
   }
   const live = liveDeployment(projectID, target.id);
-  if (!live || !live.previous_system) {
-    toast(`There is no earlier system generation of ${name} on ${target.name} to roll back to.`, { tone: 'warning' });
+  if (!live || !canUndo(live)) {
+    toast(target.id === CLUSTER ? `${name} has no earlier version in the cluster to roll back to.` : `There is no earlier system generation of ${name} on ${target.name} to roll back to.`, { tone: 'warning' });
     return;
   }
   const prod = target.kind === 'production';
   const gen = (labelText, path) => h('div', { class: 'dp-gen' }, h('span', { class: 'label' }, labelText), h('strong', null, storeName(path) || 'unknown'), h('code', { class: 'dp-path' }, path || ''));
+  const whole = target.id !== CLUSTER;
+  const version = (labelText, commit) => h('div', { class: 'dp-gen' }, h('span', { class: 'label' }, labelText), h('strong', { class: 'mono' }, shortCommit(commit)));
   const ok = await confirm({
     title: `Roll back ${name} on ${target.name}?`,
-    message: `${target.name} switches back to the system generation that ran before the latest deployment.`,
+    message: whole ? `${target.name} switches back to the system generation that ran before the latest deployment.` : 'All services of the project go back to the version that ran before.',
     detail: h('div', { class: 'dp-form' },
-      h('div', { class: 'dp-box dp-gens' }, gen('Returns to', live.previous_system), gen('Replaces', live.system)),
-      note('Only the system is rolled back. Data stays as it is now; restoring a backup is a separate decision.', prod ? { tone: 'warning', icon: 'production' } : {})),
+      h('div', { class: 'dp-box dp-gens' }, whole ? [gen('Returns to', live.previous_system), gen('Replaces', live.system)] : [version('Returns to', rollbackCommit(data.deployments.value, projectID)), version('Replaces', live.commit)]),
+      note(`Only the ${whole ? 'system is' : 'services are'} rolled back. Data stays as it is now; restoring a backup is a separate decision.`, prod ? { tone: 'warning', icon: 'production' } : {})),
     confirmLabel: 'Roll back',
     danger: true,
     typed: prod ? target.name : undefined,

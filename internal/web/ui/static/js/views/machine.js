@@ -1,12 +1,14 @@
 // "Let this server install it": the control plane turns a machine it reaches
-// over SSH into a fleet machine. Look first, show what will be erased, then
-// install and follow the output. Part of the "Add a node" dialog (nodes.js).
+// over SSH into a fleet machine, or into one of the production cluster. Look first, show what will be erased, then
+// install and follow the output. Part of the dialogs "Add a node" (nodes.js)
+// and "Add a server to the cluster" (deploy/cluster.js).
 
 import { h, mount as fill } from '../core/dom.js';
 import * as data from '../core/data.js';
 import * as api from '../core/api.js';
 import { busy, button, confirm, copyField, errorBox, field, note, select } from '../ui/kit.js';
 import { liveLog } from '../ui/content.js';
+import { CLUSTER, nameProblem } from '../lib/cluster.js';
 import { hostProblem, loginOf, machineName } from '../lib/machine.js';
 
 const input = (attrs) => h('input', { class: 'input mono', type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', ...attrs });
@@ -14,9 +16,11 @@ const short = (path) => path.replace(/^\/dev\/(disk\/by-id\/)?/, '');
 
 /**
  * Fills `stage` with the flow. `back` returns to the commands; `s` is a scope
- * that ends with the dialog. The dialog itself notices the new node.
+ * that ends with the dialog. The dialog itself notices the new node. `role`
+ * is CLUSTER for a machine of the production cluster.
  */
-export function machineInstall(stage, s, back) {
+export function machineInstall(stage, s, back, role = '') {
+  const inCluster = role === CLUSTER;
   const cancel = () => button('Back', { kind: 'ghost', size: 'sm', onclick: back });
   // What was typed survives a failed attempt.
   const last = { host: '', key: '', extra: '', name: '' };
@@ -52,7 +56,7 @@ export function machineInstall(stage, s, back) {
       last.key = key.value;
       const problem = hostProblem(last.host);
       if (problem) throw new Error(problem);
-      const who = { ...loginOf(last.host), key_id: last.key };
+      const who = { ...loginOf(last.host), key_id: last.key, role };
       const facts = await api.machines.look(who);
       if (s.alive) decide(who, facts);
     }, err));
@@ -69,7 +73,7 @@ export function machineInstall(stage, s, back) {
       fill(stage, errorBox(new Error('It has no disk that an installation could use.'), login, `${who.host} cannot be installed`), cancel());
       return;
     }
-    const name = input({ value: last.name || machineName(facts.name), maxlength: 63 });
+    const name = input({ value: last.name || (inCluster ? machineName(facts.name).toLowerCase() : machineName(facts.name)), maxlength: 63 });
     // Several disks: nothing is preselected, the user has to say which.
     const several = facts.disks.length > 1;
     const disk = select([...(several ? [{ value: '', label: 'Choose the disk to erase', disabled: true }] : []),
@@ -81,10 +85,11 @@ export function machineInstall(stage, s, back) {
       last.extra = extra.value.trim();
       if (!disk.value) throw new Error('Choose the disk to erase.');
       if (machineName(last.name) !== last.name || !last.name) throw new Error('The name may have letters, digits and dashes.');
+      if (inCluster && nameProblem(last.name)) throw new Error(nameProblem(last.name));
       const chosen = facts.disks.find((d) => d.path === disk.value);
       const sure = await confirm({
         title: `Erase ${who.host}?`,
-        message: `Everything on ${[chosen.size, chosen.model].filter(Boolean).join(' ')} (${short(chosen.path)}) will be lost. The machine becomes ${last.name}, a NixOS that is only a node.`,
+        message: `Everything on ${[chosen.size, chosen.model].filter(Boolean).join(' ')} (${short(chosen.path)}) will be lost. The machine becomes ${last.name}, ${inCluster ? 'a NixOS server of the production cluster' : 'a NixOS that is only a node'}.`,
         confirmLabel: 'Erase and install', danger: true, typed: last.name,
       });
       if (!sure) return;
@@ -107,7 +112,7 @@ export function machineInstall(stage, s, back) {
       const failed = now.state === 'failed';
       fill(state, failed
         ? [errorBox(new Error(now.error), null, `${now.name} was not installed`), button('Try again', { icon: 'refresh', onclick: login })]
-        : note(`${now.name} is installed.`, { tone: 'ok', icon: 'circle-check' }));
+        : note(now.role === CLUSTER ? `${now.name} is installed and in the cluster.` : `${now.name} is installed.`, { tone: 'ok', icon: 'circle-check' }));
     }));
     s.add(() => log.stop());
     const state = h('div', { class: 'enrol-wait', role: 'status' }, h('span', { class: 'orbit is-live' }), h('span', null, `Installing ${m.name}. This can take ten minutes; you can close this dialog.`));

@@ -8,7 +8,8 @@ import { scope, signal } from '../../core/store.js';
 import { button, iconButton, copyButton, select, tag, toast, statePill, timeEl, gate, skeleton, empty, errorBox, section, pageHead, label } from '../../ui/kit.js';
 import { liveLog } from '../../ui/content.js';
 import { shortCommit, fmtTime, isZeroTime, shortID } from '../../lib/format.js';
-import { targetPath, deploymentPath, storeName, kindBadge, whoEl, durationEl, tickDurations, stepper, inProgress, liveDeployment, openDeploySheet, rollback } from './shared.js';
+import { CLUSTER } from '../../lib/cluster.js';
+import { targetPath, deploymentPath, storeName, kindBadge, whoEl, durationEl, tickDurations, stepper, inProgress, liveDeployment, canUndo, openDeploySheet, rollback } from './shared.js';
 
 const STATES = [
   { id: '', label: 'All', match: () => true },
@@ -181,7 +182,7 @@ function buildDeployment(host, s, ctx, id, current) {
     steps.update(d);
     mount(errorHost, d.state === 'failed' ? errorBox(new Error(d.error || 'The deployment failed without a message. The log below has the details.'), null, 'This deployment failed') : null);
 
-    const canRollBack = t && liveDeployment(d.project_id, d.target_id)?.id === d.id && d.previous_system;
+    const canRollBack = t && liveDeployment(d.project_id, d.target_id)?.id === d.id && canUndo(d);
     mount(actions,
       canRollBack ? button('Roll back', { icon: 'history', onclick: () => rollback(ctx, d.project_id, t) }) : null,
       t && !inProgress(d) ? button('Deploy again', { icon: 'rocket', kind: 'primary', onclick: () => openDeploySheet(ctx, { projectID: d.project_id, targetID: d.target_id, ref: d.commit, flakeAttr: d.flake_attr }) }) : null);
@@ -190,9 +191,8 @@ function buildDeployment(host, s, ctx, id, current) {
       fact('Project', h('a', { href: `/projects/${encodeURIComponent(d.project_id)}` }, project)),
       fact('Target', t ? h('a', { href: targetPath(t.id) }, t.name) : data.targetName(d.target_id)),
       fact('Commit', d.commit ? h('span', { class: 'dp-path' }, d.commit) : h('span', { class: 'faint' }, 'not resolved')),
-      fact('Flake attr', d.flake_attr ? h('span', { class: 'mono' }, d.flake_attr) : h('span', { class: 'faint' }, 'default')),
-      fact('System', system(d.system)),
-      fact('Previous', system(d.previous_system)),
+      d.target_id === CLUSTER ? null : fact('Flake attr', d.flake_attr ? h('span', { class: 'mono' }, d.flake_attr) : h('span', { class: 'faint' }, 'default')),
+      d.target_id === CLUSTER ? null : [fact('System', system(d.system)), fact('Previous', system(d.previous_system))],
       fact('Started', time(d.started_at)),
       fact('Ended', time(d.ended_at)),
       fact('Started by', whoEl(d.session_id)),

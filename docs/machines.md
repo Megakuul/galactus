@@ -1,7 +1,10 @@
 # Machines: rolling out nodes and deployment servers
 
-Galactus uses two kinds of machine. They have nothing in common but their
-base, and each has its own flake in `dataplane/`:
+Galactus uses three kinds of machine. They have nothing in common but their
+base, and each has its own flake in `dataplane/`. This page is about two of
+them; the third, `dataplane/cluster`, is a server of the
+[production cluster](cluster.md), installed from **Deploy > Cluster** or with
+`install-cluster-machine`.
 
 | | Fleet machine | Deployment machine |
 |---|---|---|

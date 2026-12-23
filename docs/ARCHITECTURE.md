@@ -66,7 +66,7 @@ modules, not its siblings; `internal/app` imports them all.
 | `nodes` | Control-plane side of nodes: private CA, enrolment, one WebSocket per node, the scheduler, workspace downloads, stored job output, TCP tunnels, screenshots. |
 | `wsync` | Moves a working tree to a node: a manifest of content hashes; the node fetches only what changed and keeps build outputs. |
 | `preview` | Previews: registry, access gate (one-time token for a per-preview cookie) and reverse proxy over node tunnels, each on its own host. |
-| `deploy` | `core.Deployments`: SSH keys, targets with pinned host keys, the deploy pipeline with guarded activation, rollback, brokered commands, restic backups and restore, the audit log. `deploy/cmd/deploy-vmtest` drives it in the VM test. |
+| `deploy` | `core.Deployments`: SSH keys, targets with pinned host keys, the deploy pipeline with guarded activation, the production cluster, rollback, brokered commands, restic backups and restore, the audit log. `deploy/cmd/deploy-vmtest` drives it in the VM test. |
 | `api` | The public HTTP server: passkey login, the JSON API, the event stream (SSE), terminal WebSockets, Web Push, the preview handoff. |
 | `web` | The browser UI as plain HTML, CSS and JavaScript modules, embedded without a build step. `web/devserver` serves it against a fake API. |
 | `discord` | The Discord bot: ideas, questions, sessions, handoff, deployments, quiet hours; obeys one user in one guild. |
@@ -183,6 +183,13 @@ committed tree, streams it over SSH to the target, builds the system there,
 arms a revert timer on the target, activates, confirms over a fresh
 connection and the health check, and only then makes it the boot default.
 restic runs on the targets, with credentials of the target's kind (D21).
+
+The target `cluster` is not one server but several, which share the services
+of all projects (`docs/cluster.md`, D66). Records in the store say which
+service belongs on which machine; every change, and a look every 30 seconds,
+derives from them what each machine should have (units, WireGuard peers,
+Caddyfile) and writes it as a whole. The servers need the control plane only
+for changes.
 
 ## Security model
 

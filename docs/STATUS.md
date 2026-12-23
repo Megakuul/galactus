@@ -4,7 +4,7 @@
 its own tests; the pieces are being wired into one daemon
 (`internal/app`) and tested together (`internal/e2e`). Nothing has been
 installed on a real server, and no agent has worked with a real
-subscription through Galactus yet. Last updated 2026-12-21.
+subscription through Galactus yet. Last updated 2026-12-23.
 
 Read `IDEA.md`, `REQUIREMENTS.md` (with the state of each requirement),
 `DECISIONS.md` and `ARCHITECTURE.md` first; this file says what is known to
@@ -238,6 +238,34 @@ Not run:
   icon in a real Linux panel or on a Windows desktop.
 - Fedora, Arch, Ubuntu.
 
+### Production cluster: what was run
+
+Built on 2026-12-23 (D66, `docs/cluster.md`).
+
+- Placement, deployments that fail halfway, moves, failover, emptying, restarts
+  of galactusd: `internal/deploy/cluster_test.go`, against fake servers. The
+  scripts for the servers run there in a real shell with stand-ins for
+  `systemctl` and `nix`.
+- One by one with the real tools, by hand: the generated Caddyfile in Caddy
+  2.11 (certificate for a known domain, none for another, reload without a
+  restart), the network script with real WireGuard between two network
+  namespaces (traffic, restart without losing the tunnel, new address), the
+  service unit through `systemd-analyze verify`.
+- `install-cluster-machine` builds, and the machine's system and the VM test
+  evaluate.
+- The Cluster tab in headless Chromium against the demo server, wide and
+  phone-sized: move, start from the backup, empty, log, backups, rollback,
+  deploy, both ways to add a server. No script errors.
+
+Not run: **the whole on real or virtual machines.** `checks.cluster` (three
+servers, one of which dies) is written, but no machine with KVM was online. An
+installation from the console, Let's Encrypt, and a provider's network are
+untried too. Do not trust it with data before the VM test has passed.
+
+In headless Chromium 159 two of the console's three fonts failed to load on the
+first visit and appeared after a reload, on pages of before too; the files are
+intact. Not looked into further.
+
 ### Users, roles and sharing: what is done
 
 Finished and committed:
@@ -281,8 +309,8 @@ findings are fixed in code; a second review of those fixes is outstanding.
 
 Ordered. Each item is sized to be one session's work.
 
-1. **Run `vm-galactus` and the flake's `deploy` check with the real binary.**
-   Both are written and have never passed inside the flake. They would have
+1. **Run `vm-galactus` and the flake's `deploy` and `cluster` checks with the
+   real binary.** All are written and have never passed inside the flake. They would have
    caught the `RestrictNamespaces` defect.
 2. **Second security review** of the fixes for C1, H1 to H3, M1 and M2, and of
    the areas the first review did not read (node runner, deploy pipeline,
@@ -323,7 +351,9 @@ Ordered. Each item is sized to be one session's work.
 11. **Machines and setup, remaining parts:** an MSI and a signed .exe
     (needs a code signing certificate); try what is listed as not run under
     "Machines and setup".
-12. **Smaller:** `POST /ideas/{id}/start` extra fields in the UI; a route and
+12. **Production cluster, remaining parts:** a store for secrets; updates of the
+    servers' base system (today by hand); several copies of a service.
+13. **Smaller:** `POST /ideas/{id}/start` extra fields in the UI; a route and
     switch for session auto-resume; pinning a project to an account and
     linking a local project to GitHub later; artifacts cleanup on session
     delete; the 147 lint findings in `.golangci.yml`'s report.

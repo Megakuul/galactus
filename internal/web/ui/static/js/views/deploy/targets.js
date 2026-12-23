@@ -5,6 +5,7 @@ import * as api from '../../core/api.js';
 import * as data from '../../core/data.js';
 import { sheet, confirm, busy, button, select, toggle, setting, note, tag, toast, toastError, statePill, timeEl, gate, skeleton, empty, segmented } from '../../ui/kit.js';
 import { shortCommit } from '../../lib/format.js';
+import { CLUSTER } from '../../lib/cluster.js';
 import { NAME_RE, NAME_HINT, targetPath, deploymentPath, hostLine, textInput, checkedField, kindBadge, kindTile, stepper, inProgress, latestByProject, openDeploySheet, passkeyHint, fingerprintEl } from './shared.js';
 
 const MAX_PROJECTS = 4;
@@ -90,7 +91,8 @@ export function targetsTab(panel, s, ctx, onAdd) {
         'A target is a NixOS server Galactus deploys your projects to over SSH, for testing or for production. Add the first one to deploy, roll back and back up from here.',
         button('Add target', { icon: 'plus', kind: 'primary', onclick: onAdd }));
       el.append(grid, none);
-      s.watch([data.targets, data.deployments, data.stateOf('deployments')], (targets, deps, depState) => {
+      s.watch([data.targets, data.deployments, data.stateOf('deployments')], (all, deps, depState) => {
+        const targets = all.filter((t) => t.id !== CLUSTER);
         none.hidden = targets.length > 0;
         grid.hidden = !targets.length;
         const paint = (card, t) => card.update(t, deps, depState);

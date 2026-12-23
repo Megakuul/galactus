@@ -132,7 +132,7 @@ func (s *server) startDeployment(req core.DeployRequest) (*core.Deployment, erro
 		return nil, notFound("target")
 	}
 	for _, d := range s.deployments {
-		if d.TargetID == t.ID && !deployEnded(d.State) {
+		if d.TargetID == t.ID && !deployEnded(d.State) && (t.ID != core.ClusterTarget || d.ProjectID == p.ID) {
 			return nil, conflict("a deployment to %s is already running", t.Name)
 		}
 	}
@@ -212,6 +212,8 @@ func (s *server) deployRoutes(api apiFunc, raw rawFunc) {
 		})
 	}
 
+	s.clusterRoutes(api, raw)
+
 	// --- machines
 	api("GET /machines", func(r *http.Request) (any, error) {
 		return map[string]any{"installs": sorted(s.machines, func(a, b *core.MachineInstall) bool { return a.StartedAt.After(b.StartedAt) })}, nil
@@ -243,17 +245,25 @@ func (s *server) deployRoutes(api apiFunc, raw rawFunc) {
 				return nil, conflict("%s is being installed; one machine at a time", m.Name)
 			}
 		}
-		m := &core.MachineInstall{ID: core.NewID(), Host: in.Host, Name: in.Name, Disk: in.Disk, KeyID: in.KeyID, State: core.MachineInstalling, StartedAt: time.Now().UTC()}
+		m := &core.MachineInstall{ID: core.NewID(), Host: in.Host, Name: in.Name, Disk: in.Disk, KeyID: in.KeyID, Role: in.Role, State: core.MachineInstalling, StartedAt: time.Now().UTC()}
 		s.machines[m.ID] = m
 		key := "machine:" + m.ID
 		s.logs[key] = &logBuf{}
 		owner := s.userL(r).ID
-		for i, line := range []string{"looking at root@" + m.Host, "### Gathering machine facts ###", "### Formatting hard drive with disko ###", "### Building the system closure ###", "### Installing NixOS ###", "### Rebooting ###", "waiting for " + m.Name + " to start", m.Name + " is connected to the control plane."} {
+		last := m.Name + " is connected to the control plane."
+		if m.Role == core.MachineCluster {
+			last = m.Name + " is in the cluster."
+		}
+		for i, line := range []string{"looking at root@" + m.Host, "### Gathering machine facts ###", "### Formatting hard drive with disko ###", "### Building the system closure ###", "### Installing NixOS ###", "### Rebooting ###", "waiting for " + m.Name + " to start", last} {
 			s.after(time.Duration(i)*1500*time.Millisecond, func() { s.logAppend(key, line+"\n") })
 		}
 		s.after(12*time.Second, func() {
 			m.State, m.EndedAt = core.MachineInstalled, time.Now().UTC()
 			s.logs[key].done = true
+			if m.Role == core.MachineCluster {
+				s.joinCluster(m.Name, m.Host, m.KeyID)
+				return
+			}
 			s.enrolGanymede(owner)
 		})
 		return m, nil

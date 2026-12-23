@@ -17,6 +17,12 @@ from a bad unattended deploy, and the design puts their correctness first:
   schedule and before every production deploy. Restoring is the user's
   action only.
 
+Several servers that share the services of many projects are the
+[production cluster](cluster.md). To everything below it is one more
+production target, named `cluster`, except that it runs services and not a
+whole NixOS system: there is no flake attribute, no guarded activation (a
+version that does not work is replaced by the one before), and no `exec`.
+
 ## Keys
 
 `GenerateKey` creates an Ed25519 key; `ImportKey` takes an unencrypted
@@ -111,7 +117,8 @@ Galactus deploys.
 
 ## The deploy declaration: `galactus.json`
 
-A project describes its targets in `galactus.json` at the root of its
+A project describes its targets, and its services in the
+[cluster](cluster.md#declare-services), in `galactus.json` at the root of its
 repository. The file is read from the commit being deployed. Agents write
 this file, so parsing is strict: unknown fields, wrong types and unsafe
 values are errors that name the path (`targets.prod.state.directories[0]`),

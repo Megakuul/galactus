@@ -433,6 +433,19 @@ export const deploy = {
   restore: (projectID, targetID, snapshotID) => post('/backups/restore', { project_id: projectID, target_id: targetID, snapshot_id: snapshotID }),
 };
 
+/** The production cluster; administrators only. */
+export const cluster = {
+  state: (o) => get('/cluster', o),
+  join: (req) => post('/cluster/machines', req),
+  drain: (id, on) => post(`/cluster/machines/${e(id)}/drain`, { drain: on }),
+  removeMachine: (id) => del(`/cluster/machines/${e(id)}`),
+  move: (id, req) => post(`/cluster/services/${e(id)}/move`, req),
+  removeService: (id) => del(`/cluster/services/${e(id)}`),
+  logs: (id, lines, o) => text(`/cluster/services/${e(id)}/logs` + qs({ lines }), o),
+  snapshots: (id, o) => list(`/cluster/services/${e(id)}/snapshots`, o),
+  restore: (id, snapshotID) => post(`/cluster/services/${e(id)}/restore`, { snapshot_id: snapshotID }),
+};
+
 export const push = {
   key: () => get('/push/key'),
   subscribe: (sub) => post('/push/subscribe', sub),

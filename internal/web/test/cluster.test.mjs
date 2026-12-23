@@ -1,0 +1,37 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { reserved, byProject, rollbackCommit, machineState, serviceState, nameProblem } from '../ui/static/js/lib/cluster.js';
+
+const svc = (name, project_id, machine_id, memory_mb) => ({ name, project_id, machine_id, spec: { memory_mb } });
+const dep = (commit, state, project_id = 'p', target_id = 'cluster') => ({ commit, state, project_id, target_id });
+
+test('memory is what the services on a machine reserve', () => {
+  const all = [svc('a', 'p', 'm1', 256), svc('b', 'p', 'm2', 512), svc('c', 'q', 'm1', 100)];
+  assert.equal(reserved({ id: 'm1' }, all), 356);
+  assert.equal(reserved({ id: 'm3' }, all), 0);
+});
+
+test('services are grouped by project, both in order of their names', () => {
+  const groups = byProject([svc('web', 'p2', 'm', 1), svc('db', 'p1', 'm', 1), svc('api', 'p2', 'm', 1)], (id) => ({ p1: 'Zebra', p2: 'Ant' })[id]);
+  assert.deepEqual(groups.map(([id, vs]) => [id, vs.map((v) => v.name)]), [['p2', ['api', 'web']], ['p1', ['db']]]);
+});
+
+test('a rollback goes to the version before the live one, once', () => {
+  assert.equal(rollbackCommit([], 'p'), '');
+  assert.equal(rollbackCommit([dep('a', 'live')], 'p'), '');
+  assert.equal(rollbackCommit([dep('c', 'failed'), dep('b', 'live'), dep('b', 'live'), dep('x', 'live', 'q'), dep('y', 'live', 'p', 't'), dep('a', 'live')], 'p'), 'a');
+  assert.equal(rollbackCommit([dep('a', 'rolled_back'), dep('b', 'live'), dep('a', 'live')], 'p'), '');
+});
+
+test('states', () => {
+  assert.equal(machineState({ reachable: false, drained: true })[1], 'danger');
+  assert.equal(machineState({ reachable: true, drained: true })[1], 'warning');
+  assert.equal(machineState({ reachable: true })[1], 'ok');
+  assert.equal(serviceState({ state: 'down', moving: true })[0], 'moving');
+  assert.equal(serviceState({ state: 'failing' })[1], 'danger');
+});
+
+test('names of machines', () => {
+  assert.equal(nameProblem('node-1'), '');
+  for (const bad of ['', 'Node', '-a', 'a.b']) assert.notEqual(nameProblem(bad), '', bad);
+});

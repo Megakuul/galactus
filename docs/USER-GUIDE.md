@@ -792,6 +792,20 @@ data. Agents: `galactus rollback TARGET`; you: the project's
 **Deployments** tab or `/rollback` on Discord. Two rollbacks in a row are
 refused.
 
+### The production cluster
+
+Instead of a server per project, a few servers can share everything:
+**Deploy > Cluster > Add a server** installs one you rented, given its address
+and an SSH key. Projects say in `galactus.json` which services they have and
+how much memory each needs; `galactus deploy cluster` or **Deploy…** puts them
+where there is room. The tab shows what runs where, and moves a service,
+empties a server, shows logs and restores backups from the **…** menus.
+
+If a server dies, services without data start on the others after about three
+minutes. A service with data waits for you: move it, and it starts from its
+latest backup. If your domains point to the dead server, point them to another
+one. All of it is in [cluster.md](cluster.md).
+
 ### Backups and restore
 
 Backups run on the target with restic: on a schedule (the module's timer,

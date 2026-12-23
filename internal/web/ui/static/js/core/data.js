@@ -14,6 +14,8 @@ import { can, mayUse, shares, isAdmin, forget } from './me.js';
 const byName = (a, b) => String(a.name || '').localeCompare(String(b.name || ''));
 const newest = (field) => (a, b) => String(b[field] || '').localeCompare(String(a[field] || ''));
 
+const noCluster = () => ({ machines: [], services: [] });
+
 export const meta = signal(null);
 export const projects = collection((p) => p.id, byName);
 export const sessions = collection((s) => s.id, newest('updated_at'));
@@ -27,6 +29,8 @@ export const jobs = collection((j) => j.id, newest('created_at'));
 export const pullRequests = collection((p) => p.pr.url, newest('opened_at'));
 export const targets = collection((t) => t.id, byName);
 export const deployments = collection((d) => d.id, newest('started_at'));
+/** The production cluster: {machines, services}. */
+export const cluster = signal(noCluster());
 export const keys = collection((k) => k.id, byName);
 export const previews = collection((p) => p.id, newest('created_at'));
 export const users = collection((u) => u.id, (a, b) => Number(b.role === 'admin') - Number(a.role === 'admin') || byName(a, b));
@@ -69,6 +73,7 @@ resource('pullRequests', () => api.pullRequests('', 100), (v) => pullRequests.re
 const deploys = (fetch) => () => (can('instance.manage') ? fetch() : Promise.resolve([]));
 resource('targets', deploys(api.deploy.targets), (v) => targets.replace(v));
 resource('deployments', deploys(() => api.deploy.list({ limit: 100 })), (v) => deployments.replace(v));
+resource('cluster', () => (can('instance.manage') ? api.cluster.state() : Promise.resolve(null)), (v) => cluster.set(v || noCluster()));
 resource('keys', deploys(api.deploy.keys), (v) => keys.replace(v));
 resource('previews', () => api.previews.list(), (v) => previews.replace(v));
 resource('users', () => api.users.list(), (v) => users.replace(v));
@@ -111,6 +116,7 @@ export async function loadOverview() {
 /** Forgets everything (logout). */
 export function clear() {
   for (const c of [projects, sessions, questions, ideas, accounts, nodes, jobs, pullRequests, targets, deployments, keys, previews, users]) c.replace([]);
+  cluster.set(noCluster());
   forget();
   overviewLoaded.set(false);
   for (const r of Object.values(resources)) r.state.set({ status: 'idle', error: null });
@@ -317,6 +323,7 @@ sse.on('deployment', (d) => {
   }
 });
 sse.on('target', (t) => targets.upsert(t));
+sse.on('cluster', (v) => cluster.set(v));
 sse.on('preview', (p) => previews.upsert(p));
 sse.on('preview.removed', (id) => previews.remove(id));
 sse.on('reconnect', () => { refresh(); });

@@ -203,15 +203,24 @@ Types are in `internal/core/deploy.go`.
 
 | Method | Path | Body -> Response |
 |---|---|---|
-| GET | `/machines` | -> `{"unavailable"?, "installs": [MachineInstall]}`, newest first; `unavailable` says why this server cannot install machines |
-| POST | `/machines/look` | `{"host", "port"?, "user"?, "key_id"}` logs in and changes nothing -> `{"system", "name", "host_key", "disks": [{"path", "size", "model"}]}` |
-| POST | `/machines` | the same, and `"name", "disk", "host_key", "authorized_key"?`: erases the disk and installs a fleet machine -> `MachineInstall`; 409 while another one runs |
+| GET | `/machines` | -> `{"unavailable"?, "cluster_unavailable"?, "installs": [MachineInstall]}`, newest first; the first two say why this server cannot install fleet or cluster machines |
+| POST | `/machines/look` | `{"host", "port"?, "user"?, "key_id", "role"?}` logs in and changes nothing; `role` is `fleet` (default) or `cluster` -> `{"system", "name", "host_key", "disks": [{"path", "size", "model"}]}` |
+| POST | `/machines` | the same, and `"name", "disk", "host_key", "authorized_key"?`: erases the disk and installs a fleet machine, or a cluster machine, which then joins -> `MachineInstall`; 409 while another one runs |
 | GET | `/machines/{id}/logs?follow=1` | -> `text/plain` stream |
 | GET | `/deploy/keys` | -> `[SSHKey]` |
 | POST | `/deploy/keys` | `{"name"}` generates -> `SSHKey` |
 | POST | `/deploy/keys/import` | `{"name", "private_key"}` -> `SSHKey` |
 | DELETE | `/deploy/keys/{id}` | 409 while a target uses it -> `{}` |
-| GET | `/deploy/targets` | -> `[DeployTarget]` |
+| GET | `/cluster` | -> `ClusterView`: `{"machines": [ClusterMachine], "services": [ClusterService]}` (docs/cluster.md) |
+| POST | `/cluster/machines` | `{"name", "host", "port"?, "key_id"}` adds a server that is a cluster machine already -> `ClusterMachine` |
+| POST | `/cluster/machines/{id}/drain` | `{"drain": bool}` moves its services away and places none, or ends that -> `{}` at once |
+| DELETE | `/cluster/machines/{id}` | -> `{}`; 409 while services are placed there |
+| POST | `/cluster/services/{id}/move` | `{"machine_id"?, "from_backup"?}` -> `{}` when the move has started; without a machine, where most memory is free |
+| DELETE | `/cluster/services/{id}` | stops it; its data stays on the machine -> `{}` |
+| GET | `/cluster/services/{id}/logs?lines={n}` | -> `text/plain`, the last lines it printed |
+| GET | `/cluster/services/{id}/snapshots` | -> `[BackupSnapshot]` |
+| POST | `/cluster/services/{id}/restore` | `{"snapshot_id"}` -> `{}` |
+| GET | `/deploy/targets` | -> `[DeployTarget]`; with a cluster also the one with the ID `cluster`, which cannot be changed or deleted here |
 | POST | `/deploy/targets` | `DeployTarget` without ID -> `DeployTarget` |
 | PUT | `/deploy/targets/{id}` | `DeployTarget` -> `DeployTarget` |
 | DELETE | `/deploy/targets/{id}` | -> `{}` |
@@ -228,7 +237,8 @@ Types are in `internal/core/deploy.go`.
 
 ## Live updates additions
 
-Further SSE topics: `project`, `deployment`, `target`, `preview`,
+Further SSE topics: `project`, `deployment`, `target`, `cluster` (payload:
+`ClusterView`, administrators only), `preview`,
 `preview.removed` (payload: the preview ID as a JSON string), `session.delta`
 (see "Session additions" and Revision 3),
 `node.removed` and `account.removed` (payload: the ID as a JSON string). The
@@ -327,6 +337,10 @@ Routes that need a confirmed session:
 |---|---|
 | `POST /backups/restore` | replaces the live data of a deployment |
 | `POST /machines` | erases a disk, and this server keeps a root login there |
+| `POST /cluster/machines` | the server is given production services and their data |
+| `DELETE /cluster/machines/{id}`, `DELETE /cluster/services/{id}` | takes production down |
+| `POST /cluster/services/{id}/move` with `from_backup` | gives up what was written since the backup |
+| `POST /cluster/services/{id}/restore` | replaces the live data of a service |
 | `DELETE /deploy/keys/{id}` | the private key cannot be recovered |
 | `DELETE /deploy/targets/{id}` | removes the target with its pinned host key and audit trail |
 | `PUT /deploy/targets/{id}` | can point a (production) target at another machine, replace the pinned host key, or open it to agent commands |
@@ -458,7 +472,7 @@ is not a PNG.
 - Topics: `session.event`, `session.state`, `session.delta`, `question`,
   `idea`, `node`, `node.removed`, `job`, `account`, `account.removed`,
   `pull_request`, `project`, `preview`, `preview.removed`, `deployment`,
-  `target`. A stream without `?topics=` delivers exactly these.
+  `target`, `cluster`. A stream without `?topics=` delivers exactly these.
 - `session.delta` is coalesced per client: the pieces of one session that
   arrive within about 50 ms are joined into one event (`Event` with kind
   `delta`, `seq` 0, data `{"text", "thinking": bool}`; a change between

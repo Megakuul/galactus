@@ -14,8 +14,9 @@ updates, rollback).
 | `nixosModules.galactus` | `services.galactus`, see `nix/module.nix` |
 | `nixosModules.galactus-node` | `services.galactus-node`, see `nix/node-module.nix` |
 | `nixosModules.deploy-target` | `services.galactus-deploy-target` for servers Galactus deploys to, see `nix/deploy-target.nix` |
-| `nixosModules.fleet-machine`, `deployment-machine` | complete minimal systems for nodes and for deployment targets, see `docs/machines.md` |
-| `packages.<system>.install-fleet-machine`, `install-deployment-machine` | install such a machine over SSH |
+| `nixosModules.cluster-base` | `services.galactus-cluster-machine` for your own NixOS server in the production cluster, see `docs/cluster.md` |
+| `nixosModules.fleet-machine`, `cluster-machine`, `deployment-machine` | complete minimal systems for nodes and for deployment targets, see `docs/machines.md` |
+| `packages.<system>.install-fleet-machine`, `install-cluster-machine`, `install-deployment-machine` | install such a machine over SSH |
 | `deploy/` | example server configuration (its own flake) |
 
 **What was verified and what was not.** The module, the example

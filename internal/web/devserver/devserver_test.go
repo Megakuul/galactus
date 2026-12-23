@@ -2181,3 +2181,35 @@ func TestTargetHostKey(t *testing.T) {
 	h.want(400, "PUT", "/deploy/targets/tgt-staging", onNode, nil)
 	h.want(400, "POST", "/deploy/targets", obj{"name": "built-elsewhere", "kind": "test", "host": "x.example.org", "key_id": "key-deploy", "build_on": "atlas"}, nil)
 }
+
+// TestCluster: the Cluster tab's routes, with the states it draws.
+func TestCluster(t *testing.T) {
+	h := demo(t)
+	ch := h.sse("?topics=cluster")
+	var v core.ClusterView
+	state := func() core.ClusterView {
+		v = core.ClusterView{}
+		h.want(200, "GET", "/cluster", nil, &v)
+		return v
+	}
+	if state(); len(v.Machines) != 3 || len(v.Services) != 3 || v.Machines[2].Reachable {
+		t.Fatalf("seed: %+v", v)
+	}
+	h.want(200, "POST", "/cluster/machines/node-1/drain", obj{"drain": true}, nil)
+	<-ch
+	h.waitFor("the services to leave node-1", func() bool {
+		h.s.mu.Lock()
+		defer h.s.mu.Unlock()
+		for _, s := range h.s.cluster.Services {
+			if s.MachineID == "node-1" {
+				return false
+			}
+		}
+		return true
+	})
+	// The data of a machine that is gone comes from the backup or not at all.
+	h.want(409, "POST", "/cluster/services/svc-orbit-sync/move", obj{}, nil)
+	h.want(409, "GET", "/cluster/services/svc-orbit-sync/logs", nil, nil)
+	h.want(200, "GET", "/cluster/services/svc-orbit-web/logs?lines=5", nil, nil)
+	h.want(200, "POST", "/deployments", obj{"project_id": "orbit-notes", "target": "cluster"}, nil)
+}

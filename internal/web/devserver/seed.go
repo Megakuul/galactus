@@ -351,6 +351,8 @@ func (s *server) seedDeploy(now time.Time) {
 	s.targets["tgt-edge"] = &core.DeployTarget{ID: "tgt-edge", Name: "edge", Kind: core.TargetTest, Host: "203.0.113.40", Port: 2222, User: "root",
 		KeyID: "key-deploy", AllowExec: true, BuildOn: "target", CreatedAt: ago(2 * h)}
 
+	s.seedCluster(ago)
+
 	// Per project and target the deployments form a chain: each one's
 	// previous system is the system of the live one before it.
 	prev := map[string]string{}
@@ -389,6 +391,9 @@ func (s *server) seedDeploy(now time.Time) {
 		"build failed: error: attribute 'acme-dns01' missing\n       at /nix/store/…-source/hosts/gateway/tls.nix:14:23")
 	dep("dep-orbit-prod-04", "orbit-notes", "tgt-prod", "", "9d1b55e03c6f", core.DeployLive, 2*day, 55*time.Second, "")
 	dep("dep-pt-staging-01", "pathtracer", "tgt-staging", "showcase-agy", "c8e2f1a09b34", core.DeployLive, 100*m, 33*time.Second, "")
+	dep("dep-orbit-cluster-01", "orbit-notes", core.ClusterTarget, "", "77d0b3a4c1e2", core.DeployLive, 5*day, 48*time.Second, "")
+	dep("dep-orbit-cluster-02", "orbit-notes", core.ClusterTarget, "", "9d1b55e03c6f", core.DeployLive, 2*day, 44*time.Second, "")
+	dep("dep-home-cluster-01", "homelab-infra", core.ClusterTarget, "", "b27710ce4f19", core.DeployLive, 30*h, 29*time.Second, "")
 	// dep-orbit-staging-12 (live, a few minutes ago) comes from the showcase.
 
 	// One deployment is on its way. With simulation it advances from here

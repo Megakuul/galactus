@@ -147,6 +147,7 @@ type server struct {
 	chatty     map[string]func(n int) string // running jobs that keep printing
 	chattyN    map[string]int
 	machines   map[string]*core.MachineInstall
+	cluster    core.ClusterView
 	logs       map[string]*logBuf // key: job ID or "dep:"+deployment ID
 	previews   map[string]*core.Preview
 	artifacts  map[string]*artifact // key: session ID + "/" + name
@@ -267,7 +268,7 @@ var allTopics = map[string]bool{
 	core.TopicSessionEvent: true, core.TopicSessionState: true, topicSessionDelta: true,
 	core.TopicQuestion: true, core.TopicIdea: true, core.TopicNode: true, core.TopicJob: true,
 	core.TopicAccount: true, core.TopicPullRequest: true, core.TopicDelivery: true, core.TopicProject: true,
-	core.TopicDeployment: true, core.TopicTarget: true, core.TopicPreview: true,
+	core.TopicDeployment: true, core.TopicTarget: true, core.TopicPreview: true, core.TopicCluster: true,
 	topicPreviewRemoved: true, core.TopicNodeRemoved: true, core.TopicAccountRemoved: true,
 }
 
