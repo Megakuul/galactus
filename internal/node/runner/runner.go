@@ -59,7 +59,8 @@ type Config struct {
 	// (delegated cgroup), "scope" (systemd transient scope) or "soft".
 	Limiter string
 	// Runtime is the container runtime binary; empty tries podman, then
-	// rootless docker.
+	// rootless docker, then the bubblewrap that comes with the helper.
+	// "bubblewrap" takes that one at once.
 	Runtime string
 	// BundledRuntime is a podman that comes with the helper, used when the
 	// machine has none of its own.
@@ -95,7 +96,7 @@ type Config struct {
 type Info struct {
 	Isolation   string // IsolatedContainer, IsolatedSandbox or NotIsolated
 	HardLimits  bool   // kernel-enforced CPU and memory limits
-	ContainerRT string // e.g. "podman 5.4.0" when Isolation is "container"
+	ContainerRT string // e.g. "podman 5.4.0" or "bubblewrap 0.13.1" when Isolation is "container"
 	Limiter     string // mechanism, for humans and logs
 	Notes       []string
 	// Level is the isolation level in force, and Refused why no job runs
@@ -447,6 +448,18 @@ func (r *Runner) Wait(jobID string) {
 	if j != nil {
 		<-j.done
 	}
+}
+
+// CloseIfIdle stops accepting jobs if there are none, and reports whether it
+// did. Shutdown is still needed.
+func (r *Runner) CloseIfIdle() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.jobs) > 0 {
+		return false
+	}
+	r.closed = true
+	return true
 }
 
 // Limits returns the limits last set by the control plane.

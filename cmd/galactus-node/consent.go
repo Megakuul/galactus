@@ -44,18 +44,21 @@ type localConfig struct {
 	// KeepAwake: ask the operating system not to sleep while the helper
 	// runs (awake.go). Not a permission; `setup` switches it on.
 	KeepAwake bool `json:"keep_awake"`
+	// AutoUpdate: the helper installs signed builds by itself (update.go). A
+	// file that does not say, from before there was a choice, means yes.
+	AutoUpdate bool `json:"auto_update"`
 }
 
 const configFile = "config.json"
 
 func loadConfig(stateDir string) (localConfig, error) {
-	var c localConfig
+	c := localConfig{AutoUpdate: true}
 	b, err := os.ReadFile(filepath.Join(stateDir, configFile))
 	if os.IsNotExist(err) {
 		return c, nil
 	}
 	if err != nil {
-		return c, err
+		return localConfig{}, err
 	}
 	if err := json.Unmarshal(b, &c); err != nil {
 		// Guessing here could switch something on or off behind the
@@ -105,6 +108,7 @@ func consentFlags(fs *flag.FlagSet) func(c *localConfig) (changed bool, err erro
 	mem := fs.String("max-memory", "", "most memory the control plane can grant jobs, e.g. 8GiB (stored; 0: no local cap)")
 	isolation := fs.String("isolation", "", isolationHelp())
 	require := fs.Bool("require-isolation", false, "older name of --isolation=standard (=false: --isolation=auto)")
+	auto := fs.Bool("auto-update", true, "install newer builds of the helper by itself, only signed ones and only while no job runs (stored; =false turns it off)")
 	awake := new(bool)
 	if runtime.GOOS != "windows" { // setup changes the power plans there
 		awake = fs.Bool("keep-awake", false, "ask this system not to sleep while the helper runs (stored; =false lets it sleep)")
@@ -148,6 +152,8 @@ func consentFlags(fs *flag.FlagSet) func(c *localConfig) (changed bool, err erro
 				case !*require && c.RequireIsolation:
 					c.setIsolation(proto.IsolationAuto)
 				}
+			case "auto-update":
+				c.AutoUpdate = *auto
 			case "keep-awake":
 				c.KeepAwake = *awake
 			}
@@ -160,7 +166,7 @@ func consentFlags(fs *flag.FlagSet) func(c *localConfig) (changed bool, err erro
 var isolationMeaning = map[proto.Isolation]string{
 	proto.IsolationNone:     "jobs run directly as this user and reach everything this user can",
 	proto.IsolationAuto:     "in containers where they work, otherwise directly as this user",
-	proto.IsolationStandard: "in a container (Linux) or the system's sandbox (macOS), or not at all",
+	proto.IsolationStandard: "in a container (Linux: podman, or bubblewrap where podman does not work) or the system's sandbox (macOS), or not at all",
 	proto.IsolationStrong:   "standard and more walls: no private network, display or tunnels to this machine; or not at all",
 }
 
@@ -243,6 +249,7 @@ func (c localConfig) lines() []string {
 	}
 	out = append(out, fmt.Sprintf("local caps:      %s, %s (--max-cores, --max-memory)", cores, mem))
 	out = append(out, fmt.Sprintf("isolation:       %s: %s (--isolation)", c.Isolation.Norm(), isolationMeaning[c.Isolation.Norm()]))
+	out = append(out, fmt.Sprintf("auto-update:     %s, signed builds only (--auto-update)", onOff(c.AutoUpdate)))
 	if runtime.GOOS != "windows" {
 		out = append(out, fmt.Sprintf("keep awake:      %s while the helper runs (--keep-awake)", onOff(c.KeepAwake)))
 	}
@@ -272,7 +279,7 @@ func (c localConfig) printIsolation(info runner.Info) {
 // notIsolatedWarning is what isolation "none" means for the person whose
 // machine this is, and what they can do about it.
 const notIsolatedWarning = "jobs are NOT isolated on this machine. They run as this user and can read and write everything this user can (home directory, SSH keys, browser profiles). " +
-	"`galactus-node config --isolation=standard` allows only isolated jobs (on Linux that takes rootless podman: install it and restart the helper; on macOS nothing); " +
+	"`galactus-node config --isolation=standard` allows only isolated jobs (`galactus-node status` says why that does not work on a Linux machine); " +
 	"`--isolation=none` says that this is fine here"
 
 // consent is the live view of localConfig for a running helper: the file is

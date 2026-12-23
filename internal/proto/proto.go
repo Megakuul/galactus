@@ -131,7 +131,7 @@ type Capabilities struct {
 	GPUs        []GPU  `json:"gpus"`
 
 	// Isolation is what jobs get on this node right now: "container" (Linux,
-	// rootless), "sandbox" (macOS, its own sandbox) or "none".
+	// rootless podman or bubblewrap, see ContainerRT), "sandbox" (macOS, its own sandbox) or "none".
 	Isolation string `json:"isolation"`
 	// IsolationLevel is the level in force, the stricter of the owner's and
 	// the console's. Empty from helpers that predate levels.
@@ -146,7 +146,7 @@ type Capabilities struct {
 	HardLimits bool `json:"hard_limits"`
 
 	KVM         bool   `json:"kvm"`          // /dev/kvm usable
-	ContainerRT string `json:"container_rt"` // e.g. "podman 5.4.0", empty if none
+	ContainerRT string `json:"container_rt"` // what isolates jobs, e.g. "podman 5.4.0" or "bubblewrap 0.13.1"; empty if nothing
 	CgroupV2    bool   `json:"cgroup_v2"`
 	Nix         string `json:"nix"` // nix version, empty if not installed
 
@@ -173,7 +173,43 @@ type Capabilities struct {
 	// the control plane believes. Nil from helpers that predate the field,
 	// which is "not reported", not "nothing allowed".
 	Owner *OwnerSettings `json:"owner,omitempty"`
+	// Update is how the helper keeps itself current, for display. The control
+	// plane has no say in it: there is no message that starts, stops or
+	// chooses an update. Nil from helpers that predate it.
+	Update *HelperUpdate `json:"update,omitempty"`
 }
+
+// HelperUpdate is the state of the helper's own updates.
+type HelperUpdate struct {
+	Mode UpdateMode `json:"mode"`
+	// Available is the version of a newer signed build, empty when there is
+	// none or nobody looked.
+	Available string `json:"available,omitempty"`
+	// Waiting: that build is downloaded and verified, and is installed once
+	// the running jobs have ended.
+	Waiting bool `json:"waiting,omitempty"`
+	// Reverted is a version that did not work here and was taken back.
+	Reverted string `json:"reverted,omitempty"`
+	// Error is why the last look for an update failed.
+	Error string `json:"error,omitempty"`
+}
+
+type UpdateMode string
+
+const (
+	// UpdateAuto: the helper installs signed builds by itself.
+	UpdateAuto UpdateMode = "auto"
+	// UpdateOff: the owner of the machine switched that off.
+	UpdateOff UpdateMode = "off"
+	// UpdateNixOS: the helper comes from the machine's NixOS configuration.
+	// It says when there is a newer build and does not install it.
+	UpdateNixOS UpdateMode = "nixos"
+	// UpdateNixOSTimer: the same, and a timer of that configuration does.
+	UpdateNixOSTimer UpdateMode = "nixos-timer"
+	// UpdateNone: a build that is not from a release, or has no key to verify
+	// one with.
+	UpdateNone UpdateMode = "none"
+)
 
 // RefusesJobs reports whether the node turns every job away because it only
 // takes isolated ones (D33, D70) and cannot isolate them. The helper decides;
@@ -301,8 +337,11 @@ type Load struct {
 	// Zero from helpers that predate it and where the system does not tell.
 	MemoryAvailableBytes uint64 `json:"memory_available_bytes,omitempty"`
 	// DiskLow: the disk with the workspaces is too full for another job.
-	DiskLow bool      `json:"disk_low,omitempty"`
-	GPUs    []GPULoad `json:"gpus,omitempty"` // same order as Capabilities.GPUs
+	DiskLow bool `json:"disk_low,omitempty"`
+	// Updating: the helper takes no new jobs because it is about to restart
+	// as a newer version, once the running ones have ended.
+	Updating bool      `json:"updating,omitempty"`
+	GPUs     []GPULoad `json:"gpus,omitempty"` // same order as Capabilities.GPUs
 }
 
 type GPULoad struct {

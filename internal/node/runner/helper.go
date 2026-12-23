@@ -19,6 +19,8 @@ import (
 //	__init <usage-file> -- argv...   run argv as a child, see initMain
 //	__nixenv ...                     run argv in the flake's cached dev environment, see nixEnvMain
 //	__strong <dirs> -- argv...       build the inner walls of strong isolation, then exec argv, see strongMain
+//	__bwrap <spec>                   start a bubblewrap sandbox and its network, see bwrapMain
+//	__bwrap-init <fd> <usage-file> -- argv...   the first process in it, see bwrapInitMain
 //	__cat <file>... / __tar <path>... send build results through stdout, see artifact.go
 const (
 	helperShim   = "__shim"
@@ -29,6 +31,9 @@ const (
 	helperCat    = "__cat"
 	helperTar    = "__tar"
 	helperStrong = "__strong"
+	helperBwrap  = "__bwrap"
+
+	helperBwrapInit = "__bwrap-init"
 
 	usageFileName = "usage.json"
 )
@@ -50,6 +55,10 @@ func MaybeHelper() {
 		os.Exit(initMain(os.Args[2:]))
 	case helperStrong:
 		os.Exit(strongMain(os.Args[2:]))
+	case helperBwrap:
+		os.Exit(bwrapMain(os.Args[2:]))
+	case helperBwrapInit:
+		os.Exit(bwrapInitMain(os.Args[2:]))
 	case helperNixEnv:
 		os.Exit(nixEnvMain(os.Args[2:]))
 	case helperCat:

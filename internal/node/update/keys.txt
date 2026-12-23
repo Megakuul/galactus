@@ -1,0 +1,5 @@
+# Public keys (Ed25519, base64) that releases of the node helper are signed
+# with, one per line, a comment may follow. `just node-signing-key` adds one.
+# To replace a key: add the new one, let every helper update, then sign with
+# the new one and remove the old one. While there is no key here helpers do
+# not update themselves.

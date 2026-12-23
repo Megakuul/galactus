@@ -107,7 +107,7 @@ dir = "/cmd/galactus"
 require = ["github.com/megakuul/galactus/internal/agentapi/wire", "github.com/megakuul/galactus/internal/core", "github.com/megakuul/galactus/internal/proto"]
 [package."github.com/megakuul/galactus/cmd/galactus-node"]
 dir = "/cmd/galactus-node"
-require = ["github.com/megakuul/galactus/internal/node/agent", "github.com/megakuul/galactus/internal/node/identity", "github.com/megakuul/galactus/internal/node/probe", "github.com/megakuul/galactus/internal/node/runner", "github.com/megakuul/galactus/internal/node/screenshot", "github.com/megakuul/galactus/internal/proto"]
+require = ["github.com/megakuul/galactus/internal/node/agent", "github.com/megakuul/galactus/internal/node/identity", "github.com/megakuul/galactus/internal/node/probe", "github.com/megakuul/galactus/internal/node/runner", "github.com/megakuul/galactus/internal/node/screenshot", "github.com/megakuul/galactus/internal/node/update", "github.com/megakuul/galactus/internal/proto"]
 [package."github.com/megakuul/galactus/cmd/galactus-winvm"]
 dir = "/cmd/galactus-winvm"
 require = ["github.com/megakuul/galactus/internal/winvm"]
@@ -161,7 +161,7 @@ dir = "/internal/deploy/cmd/deploy-vmtest"
 require = ["github.com/megakuul/galactus/internal/config", "github.com/megakuul/galactus/internal/core", "github.com/megakuul/galactus/internal/deploy"]
 [package."github.com/megakuul/galactus/internal/discord"]
 dir = "/internal/discord"
-require = ["github.com/megakuul/galactus/internal/config", "github.com/megakuul/galactus/internal/core", "github.com/megakuul/galactus/internal/proto"]
+require = ["github.com/megakuul/galactus/internal/config", "github.com/megakuul/galactus/internal/core"]
 [package."github.com/megakuul/galactus/internal/e2e"]
 dir = "/internal/e2e"
 require = []
@@ -182,9 +182,15 @@ dir = "/internal/node/probe"
 require = ["github.com/megakuul/galactus/internal/proto"]
 [package."github.com/megakuul/galactus/internal/node/runner"]
 dir = "/internal/node/runner"
-require = ["github.com/megakuul/galactus/internal/node/winenv", "github.com/megakuul/galactus/internal/proto"]
+require = ["github.com/megakuul/galactus/internal/node/tools", "github.com/megakuul/galactus/internal/node/winenv", "github.com/megakuul/galactus/internal/proto"]
 [package."github.com/megakuul/galactus/internal/node/screenshot"]
 dir = "/internal/node/screenshot"
+require = []
+[package."github.com/megakuul/galactus/internal/node/tools"]
+dir = "/internal/node/tools"
+require = []
+[package."github.com/megakuul/galactus/internal/node/update"]
+dir = "/internal/node/update"
 require = []
 [package."github.com/megakuul/galactus/internal/node/winenv"]
 dir = "/internal/node/winenv"

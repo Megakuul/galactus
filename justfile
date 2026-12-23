@@ -187,6 +187,32 @@ lint-ci:
 go-lock:
     nix run path:.#update-go-lock
 
+# Renew the programs the Linux helper carries (bubblewrap, pasta) after nixpkgs was updated
+[group('build')]
+node-tools:
+    tools/update-node-tools.sh
+
+# Make the key that node helper releases are signed with: the private half goes straight into the
+# repository's GitHub secret, the public one into internal/node/update/keys.txt (commit that)
+[group('meta')]
+node-signing-key:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    {{reenter}} node-signing-key
+    tools/nixtool gh -- gh auth status
+    # Only the "node-release" environment gets it: jobs of other workflows,
+    # and of other branches than main, cannot read it.
+    repo=$(tools/nixtool gh -- gh repo view --json nameWithOwner --jq .nameWithOwner)
+    tools/nixtool gh -- gh api --silent -X PUT "repos/$repo/environments/node-release" --input - \
+      <<<'{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}'
+    tools/nixtool gh -- gh api "repos/$repo/environments/node-release/deployment-branch-policies" --jq '.branch_policies[].name' | grep -qx main ||
+      tools/nixtool gh -- gh api --silent -X POST "repos/$repo/environments/node-release/deployment-branch-policies" -f name=main
+    go build -o bin/node-release ./tools/node-release
+    pub=$(mktemp); trap 'rm -f "$pub"' EXIT
+    bin/node-release keygen 2>"$pub" | tools/nixtool gh -- gh secret set NODE_SIGNING_KEY --env node-release
+    echo "$(cat "$pub") $(date +%F)" >>internal/node/update/keys.txt
+    echo "Done. The private key is only in GitHub. Now commit internal/node/update/keys.txt and push it to main."
+
 # Time what a one-file change costs to rebuild through the flake
 [group('build')]
 measure-rebuild *args:

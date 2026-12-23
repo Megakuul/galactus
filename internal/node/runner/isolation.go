@@ -113,7 +113,7 @@ func (i Info) WhyNotIsolated() string {
 		l := strings.ToLower(n)
 		// The launcher's notes also cover cgroups and limits; only those
 		// about the container runtime answer this question.
-		if strings.Contains(l, "container") || strings.Contains(l, "rootless") || strings.Contains(l, "podman") || strings.Contains(l, "docker") {
+		if strings.Contains(l, "container") || strings.Contains(l, "rootless") || strings.Contains(l, "podman") || strings.Contains(l, "docker") || strings.Contains(l, "bubblewrap") {
 			why = append(why, n)
 		}
 	}

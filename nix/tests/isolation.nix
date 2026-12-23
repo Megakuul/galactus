@@ -12,21 +12,7 @@
 }:
 
 let
-  parts = galactus-node.goParts;
-  runnerTest = pkgs.stdenv.mkDerivation {
-    name = "galactus-runner-test";
-    src = parts.checkSrc;
-    nativeBuildInputs = [ parts.goSet.hooks.goAppHook ];
-    buildInputs = pkgs.lib.attrValues parts.packages;
-    inherit (parts) env;
-    buildPhase = ''
-      ${parts.useCores}
-      mkdir -p $out/bin
-      go test -c -o $out/bin/runner-test ./internal/node/runner
-    '';
-    dontInstall = true;
-    dontFixup = true;
-  };
+  runnerTest = import ./runner-test.nix { inherit pkgs galactus-node; };
 in
 pkgs.testers.runNixOSTest {
   name = "galactus-isolation";
@@ -85,7 +71,7 @@ pkgs.testers.runNixOSTest {
         node.wait_for_unit(f"user@{uid}.service")
         out = node.succeed(as_user("galactus-node", "${runnerTest}/bin/runner-test -test.v -test.run 'TestContainer|TestStrong|TestGuard' -test.timeout 20m 2>&1"))
         print(out)
-        for name in ["TestContainerEndToEnd", "TestContainerStrong", "TestStrongWalls", "TestGuardEndsJobHere/container", "TestGuardEndsJobHere/cgroup", "TestGuardEndsJobHere/scope"]:
+        for name in ["TestContainerEndToEnd/podman", "TestContainerEndToEnd/bubblewrap", "TestContainerStrong", "TestStrongWalls", "TestGuardEndsJobHere/container", "TestGuardEndsJobHere/cgroup", "TestGuardEndsJobHere/scope"]:
             assert f"--- PASS: {name}" in out, f"{name} did not run"
   '';
 }

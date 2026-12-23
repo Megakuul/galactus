@@ -276,6 +276,9 @@ func queueDetail(nodes []core.Node, needs core.JobNeeds, now time.Time) string {
 			if short := n.Short(needs.MemoryBytes); short != "" {
 				why += " and short of " + short
 			}
+			if n.Load.Updating {
+				why += " and about to update its helper"
+			}
 		}
 		fit = append(fit, n.Name+" is "+why)
 	}
