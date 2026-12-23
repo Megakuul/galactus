@@ -274,6 +274,7 @@ func (a *App) build() error {
 		Projects: a.Projects,
 		Accounts: a.Accounts,
 		Sessions: a.Sessions,
+		Nodes:    a.Nodes,
 		Access:   a.Access,
 		MayDrive: a.mayDrive,
 		Files:    a.Discord,

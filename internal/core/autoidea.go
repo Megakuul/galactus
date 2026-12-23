@@ -12,7 +12,8 @@ type AutoIdeaSettings struct {
 	// WaitMinutes is how long an idea rests after it was written down, so
 	// that the user can still change their mind.
 	WaitMinutes int `json:"wait_minutes"`
-	// MaxParallel is how many sessions started this way work at once.
+	// MaxParallel is how many sessions started this way work at once at most;
+	// 0 leaves the number to what the allowance and the machines carry.
 	MaxParallel int `json:"max_parallel"`
 	// ReservePercent of an account's allowance stays free for the user. The
 	// reserve shrinks evenly to nothing until the allowance resets, because
@@ -20,15 +21,18 @@ type AutoIdeaSettings struct {
 	ReservePercent int `json:"reserve_percent"`
 }
 
+// MaxAutoIdeas is the most sessions started for ideas that ever work at once.
+const MaxAutoIdeas = 8
+
 // DefaultAutoIdeaSettings apply until the user changes them.
-var DefaultAutoIdeaSettings = AutoIdeaSettings{WaitMinutes: 60, MaxParallel: 1, ReservePercent: 30}
+var DefaultAutoIdeaSettings = AutoIdeaSettings{WaitMinutes: 60, MaxParallel: 0, ReservePercent: 30}
 
 func (s AutoIdeaSettings) Validate() error {
 	switch {
 	case s.WaitMinutes < 0 || s.WaitMinutes > 30*24*60:
 		return fmt.Errorf("%w: wait_minutes must be between 0 and 43200 (30 days)", ErrInvalid)
-	case s.MaxParallel < 1 || s.MaxParallel > 8:
-		return fmt.Errorf("%w: max_parallel must be between 1 and 8", ErrInvalid)
+	case s.MaxParallel < 0 || s.MaxParallel > MaxAutoIdeas:
+		return fmt.Errorf("%w: max_parallel must be between 1 and %d, or 0 for as many as fit", ErrInvalid, MaxAutoIdeas)
 	case s.ReservePercent < 0 || s.ReservePercent > 90:
 		return fmt.Errorf("%w: reserve_percent must be between 0 and 90", ErrInvalid)
 	}
@@ -43,7 +47,7 @@ const (
 	AutoIdeaResting  AutoIdeaState = "resting"  // WaitMinutes are not over; At
 	AutoIdeaBlocked  AutoIdeaState = "blocked"  // cannot start; Reason, At for the next try
 	AutoIdeaCapacity AutoIdeaState = "capacity" // no account has allowance to spare; At if known
-	AutoIdeaQueued   AutoIdeaState = "queued"   // MaxParallel is reached
+	AutoIdeaQueued   AutoIdeaState = "queued"   // waits for the sessions before it; Reason unless MaxParallel is reached
 	AutoIdeaNext     AutoIdeaState = "next"     // starts at the next look
 )
 

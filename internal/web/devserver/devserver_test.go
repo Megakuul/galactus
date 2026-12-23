@@ -1957,7 +1957,7 @@ func TestAutoIdeas(t *testing.T) {
 	if st.Settings != core.DefaultAutoIdeaSettings || len(st.Ideas) != 0 {
 		t.Fatalf("at first: %+v", st)
 	}
-	h.want(400, "PUT", "/ideas/auto", obj{"max_parallel": 0}, nil)
+	h.want(400, "PUT", "/ideas/auto", obj{"max_parallel": 9}, nil)
 	h.want(200, "POST", "/ideas/idea-wol/hold", obj{"hold": true}, nil)
 	h.want(200, "PUT", "/ideas/auto", obj{"enabled": true}, &st)
 	got := map[string]core.AutoIdeaState{}

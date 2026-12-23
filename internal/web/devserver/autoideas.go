@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"net/http"
 	"slices"
 	"time"
@@ -24,7 +25,7 @@ func (s *server) autoIdeaStatus() core.AutoIdeaStatus {
 	if !s.autoIdeas.Enabled {
 		return out
 	}
-	slots := s.autoIdeas.MaxParallel - out.Working
+	slots := cmp.Or(s.autoIdeas.MaxParallel, 2) - out.Working // 0: as many as fit, which here is two
 	for _, i := range sorted(s.ideas, func(a, b *core.Idea) bool { return a.CreatedAt.Before(b.CreatedAt) }) {
 		if i.SessionID != "" {
 			continue

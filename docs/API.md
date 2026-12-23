@@ -170,7 +170,7 @@ finish 401; rate limits 429 with `Retry-After`.
 | POST | `/ideas/{id}/move` | `{"project_id": "..."}` -> `Idea` |
 | POST | `/ideas/{id}/hold` | `{"hold": true}` keeps the idea from starting by itself -> `Idea`; 409 once it has a session |
 | GET | `/ideas/auto` | starting ideas automatically: `{"settings": {"enabled", "wait_minutes", "max_parallel", "reserve_percent"}, "working": 0, "ideas": [{"idea_id", "project_id", "state", "reason", "at"}]}` (`core.AutoIdeaStatus`) |
-| PUT | `/ideas/auto` | any of the settings; the others stay -> as GET. Needs `instance.manage` |
+| PUT | `/ideas/auto` | any of the settings; the others stay -> as GET. `max_parallel` is 1 to 8, or 0 for as many as the allowance and the machines carry. Needs `instance.manage` |
 | PUT | `/ideas/{id}/priority` | `{"priority": "high" \| "normal" \| "low"}` -> `Idea`. Ideas are listed by priority, then newest first |
 | GET | `/pull-requests?project={id}&limit={n}` | -> `[PullRequestOpened]`, newest first |
 

@@ -467,17 +467,33 @@ own, so that allowance you would not use is not lost. It is off until you
 switch it on; ideas already written down are included then.
 
 Once a minute Galactus looks at the ideas that are in a project, oldest
-first, and starts one if
+first within a priority, and starts one if
 
 - it has rested long enough since you wrote it down (**Wait first**, one hour
-  at first),
-- fewer than the allowed number of such sessions are working (**At the same
-  time**, one at first), and
+  at first), and
 - an account of the project's agent has more left than **Keep free for you**
   (30 % at first), in the short window and in the week. That reserve is
   whole at the start of a period and shrinks evenly until the reset: with
   30 %, half way through the week 15 % must be left. Usage older than five
   minutes is read again before a start.
+
+While such sessions work, more start beside them, one a minute, as long as
+
+- the allowance covers them too: every session at work is counted with
+  another 15 % of the short window and 3 % of the week, on top of your
+  reserve,
+- your machines have 2 free cores and 2 GB of memory for each of them (paused
+  machines and laptops on battery do not count; without machines this is
+  skipped), and the control plane has 1.5 GB of memory free, and
+- **At the same time** allows it. **As many as fit**, the setting at first,
+  goes up to 8, and up to 3 in one project; a number is the most that work at
+  once, in one project too.
+
+Among ideas of the same priority, those go first in whose project none is
+being worked on. A session that joins others in its project is told which
+they are, to stay clear of their work and to take in what they shipped before
+it ships. Galactus does not judge whether two ideas depend on each other: use
+**Keep for later** for one that has to wait, or choose **One**.
 
 The session gets the idea with the instruction to check first that it still
 makes sense, then to build it and open a pull request, and to put decisions

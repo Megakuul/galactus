@@ -69,6 +69,8 @@ type world struct {
 	// continuing are the sessions about to continue after a restart.
 	continuing map[string]bool
 
+	nodes []core.Node
+
 	startErr, assignErr error
 	onCheck             func()
 }
@@ -127,6 +129,10 @@ type accounts struct{ *world }
 
 func (a accounts) List(context.Context) ([]core.Account, error) { return a.accounts, nil }
 
+type nodes struct{ *world }
+
+func (n nodes) List(context.Context) ([]core.Node, error) { return n.nodes, nil }
+
 type sessions struct{ *world }
 
 func (s sessions) List(context.Context, string) ([]core.Session, error) { return s.sessions, nil }
@@ -136,7 +142,7 @@ func (s sessions) Start(ctx context.Context, in core.StartSession) (core.Session
 	}
 	s.starts = append(s.starts, in)
 	s.actors = append(s.actors, core.Actor(ctx))
-	x := core.Session{ID: "s" + string(rune('0'+len(s.starts))), AccountID: in.AccountID, State: core.SessionRunning}
+	x := core.Session{ID: "s" + string(rune('0'+len(s.starts))), AccountID: in.AccountID, ProjectID: in.ProjectID, Title: in.Title, Branch: "work/x", State: core.SessionRunning}
 	s.sessions = append(s.sessions, x)
 	return x, nil
 }
@@ -159,7 +165,7 @@ func setup(t *testing.T) (*world, *Service, *time.Time) {
 		projects: []core.Project{{ID: "p1"}, {ID: "px", DefaultAgent: core.AgentCodex}, {ID: "pg", DefaultAgent: core.AgentAntigravity}},
 		accounts: []core.Account{{ID: "a1", Provider: core.AgentClaude, Usage: core.Usage{UpdatedAt: t0}}},
 	}
-	s := New(Deps{Store: w, Ideas: w, Projects: projects{w}, Accounts: accounts{w}, Sessions: sessions{w}, Access: w, Files: w,
+	s := New(Deps{Store: w, Ideas: w, Projects: projects{w}, Accounts: accounts{w}, Sessions: sessions{w}, Nodes: nodes{w}, Access: w, Files: w,
 		MayDrive: func(_ context.Context, user string) error {
 			if user == "undrivable" {
 				return errors.New("no sandbox")
@@ -168,6 +174,7 @@ func setup(t *testing.T) (*world, *Service, *time.Time) {
 		}})
 	now := t0
 	s.now = func() time.Time { return now }
+	s.hostMemory = func() (uint64, bool) { return 0, false }
 	if err := s.Configure(t.Context(), core.AutoIdeaSettings{Enabled: true, WaitMinutes: 60, MaxParallel: 1, ReservePercent: 30}); err != nil {
 		t.Fatal(err)
 	}
@@ -352,7 +359,7 @@ func TestFilesComeWithTheText(t *testing.T) {
 
 func TestSettingsAreChecked(t *testing.T) {
 	_, s, _ := setup(t)
-	for _, bad := range []core.AutoIdeaSettings{{MaxParallel: 0}, {MaxParallel: 9}, {MaxParallel: 1, WaitMinutes: -1}, {MaxParallel: 1, ReservePercent: 95}} {
+	for _, bad := range []core.AutoIdeaSettings{{MaxParallel: -1}, {MaxParallel: 9}, {MaxParallel: 1, WaitMinutes: -1}, {MaxParallel: 1, ReservePercent: 95}} {
 		if err := s.Configure(t.Context(), bad); !errors.Is(err, core.ErrInvalid) {
 			t.Errorf("%+v: %v", bad, err)
 		}
@@ -389,5 +396,174 @@ func TestStartsByPriority(t *testing.T) {
 			t.Fatalf("start %d, want %q: %+v", n+1, want, w.starts)
 		}
 		w.sessions[n].State = core.SessionIdle
+	}
+}
+
+func parallel(t *testing.T, s *Service, n int) {
+	t.Helper()
+	if err := s.Configure(t.Context(), core.AutoIdeaSettings{Enabled: true, MaxParallel: n, ReservePercent: 30}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// machine grants all of its threads and memory.
+func machine(id string, threads int, gib uint64) core.Node {
+	n := core.Node{ID: id, Online: true}
+	n.Capabilities.CPU.Threads, n.Capabilities.MemoryBytes = threads, gib<<30
+	n.Limits.Cores, n.Limits.MemoryBytes = float64(threads), gib<<30
+	return n
+}
+
+func TestParallelWhileTheAllowanceCoversAll(t *testing.T) {
+	w, s, _ := setup(t)
+	parallel(t, s, 0)
+	for _, p := range []string{"q1", "q2", "q3", "q4", "q5"} {
+		w.projects = append(w.projects, core.Project{ID: p})
+		w.ideas = append(w.ideas, old("i-"+p, p))
+	}
+	// 40 % are free, 30 % of them the user's: one more beside none, but not
+	// beside one that still needs its share.
+	w.accounts[0].Usage.WindowPercent = 60
+	step(t, s)
+	step(t, s)
+	m := states(t, s)
+	if len(w.starts) != 1 || m["i-q1"].State != core.AutoIdeaQueued || !strings.Contains(m["i-q1"].Reason, "allowance") {
+		t.Fatalf("%d starts, %+v", len(w.starts), m)
+	}
+	// A second account takes the next two, with 55 and then 40 % to count on;
+	// 25 % is too little for a third.
+	w.accounts = append(w.accounts, core.Account{ID: "a2", Provider: core.AgentClaude, Usage: core.Usage{UpdatedAt: t0, WindowPercent: 45}})
+	for range 5 {
+		step(t, s)
+	}
+	if len(w.starts) != 3 || w.starts[1].AccountID != "a2" || w.starts[2].AccountID != "a2" {
+		t.Fatalf("%+v", w.starts)
+	}
+}
+
+func TestExpect(t *testing.T) {
+	over := t0.Add(-time.Minute)
+	for _, c := range []struct {
+		name     string
+		in, want core.Usage
+	}{
+		{"known", core.Usage{WindowPercent: 10, WeeklyPercent: 99}, core.Usage{WindowPercent: 40, WeeklyPercent: 100}},
+		{"unknown", core.Usage{WindowPercent: -1, WeeklyPercent: -1, NoWeekly: true}, core.Usage{WindowPercent: 80, WeeklyPercent: -1, NoWeekly: true}},
+		{"window over", core.Usage{WindowPercent: 90, WindowResets: over}, core.Usage{WindowPercent: 30, WeeklyPercent: 6}},
+	} {
+		if c.want.WeeklyPercent == 0 {
+			c.want.WeeklyPercent = 6
+		}
+		if got := expect(c.in, 2, t0); got != c.want {
+			t.Errorf("%s: %+v, want %+v", c.name, got, c.want)
+		}
+		if got := expect(c.in, 0, t0); got != c.in {
+			t.Errorf("%s: changed for nobody: %+v", c.name, got)
+		}
+	}
+}
+
+func TestParallelNeedsRoom(t *testing.T) {
+	full, paused, battery, off, refuses := machine("n1", 8, 32), machine("n2", 8, 32), machine("n3", 8, 32), machine("n4", 8, 32), machine("n5", 8, 32)
+	full.Load.CPUPercent = 90
+	paused.Limits.Paused = true
+	battery.Load.OnBattery = true
+	off.Online = false
+	refuses.Capabilities.IsolationLevel, refuses.Capabilities.JobsRefused = "standard", "no podman"
+	small := machine("n6", 8, 3)
+	host := func(b uint64) func() (uint64, bool) { return func() (uint64, bool) { return b, true } }
+	for _, c := range []struct {
+		name  string
+		nodes []core.Node
+		host  func() (uint64, bool)
+		want  int
+	}{
+		{"no machines at all", nil, host(8 << 30), 3},
+		{"only one that refuses jobs", []core.Node{refuses}, host(8 << 30), 3},
+		{"control plane full", nil, host(1 << 30), 1},
+		{"an idle machine", []core.Node{machine("n", 8, 32)}, host(8 << 30), 3},
+		{"room for two", []core.Node{machine("n", 4, 32)}, host(8 << 30), 2},
+		{"none that can take work", []core.Node{full, paused, battery, off}, host(8 << 30), 1},
+		{"too little memory", []core.Node{small}, host(8 << 30), 1},
+	} {
+		w, s, _ := setup(t)
+		parallel(t, s, 0)
+		s.hostMemory = c.host
+		w.nodes = c.nodes
+		w.ideas = []core.Idea{old("i3", "p1"), old("i2", "p1"), old("i1", "p1")}
+		for range 4 {
+			step(t, s)
+		}
+		if len(w.starts) != c.want {
+			t.Errorf("%s: %d work at once, want %d: %+v", c.name, len(w.starts), c.want, states(t, s))
+		}
+	}
+	// A machine the user may not use is no room for them.
+	w, s, _ := setup(t)
+	parallel(t, s, 0)
+	w.nodes = []core.Node{full, machine("foreign", 32, 64)}
+	w.denied["u1 node foreign"] = true
+	for _, id := range []string{"i2", "i1"} {
+		i := old(id, "p1")
+		i.UserID = "u1"
+		w.ideas = append(w.ideas, i)
+	}
+	step(t, s)
+	step(t, s)
+	if len(w.starts) != 1 {
+		t.Errorf("started on somebody else's machine: %+v", w.starts)
+	}
+}
+
+func TestParallelPrefersOtherProjects(t *testing.T) {
+	w, s, _ := setup(t)
+	parallel(t, s, 0)
+	w.projects = append(w.projects, core.Project{ID: "p2"})
+	w.ideas = []core.Idea{old("other", "p2"), old("i5", "p1"), old("i4", "p1"), old("i3", "p1"), old("i2", "p1"), old("i1", "p1")}
+	w.accounts = append(w.accounts, core.Account{ID: "a2", Provider: core.AgentClaude, Usage: core.Usage{UpdatedAt: t0}})
+	for range 7 {
+		step(t, s)
+	}
+	var got []string
+	for _, x := range w.starts {
+		got = append(got, strings.TrimPrefix(x.Title, "build "))
+	}
+	if strings.Join(got, " ") != "i1 other i2 i3" {
+		t.Fatalf("started %v", got)
+	}
+	if m := states(t, s); m["i4"].State != core.AutoIdeaQueued || !strings.Contains(m["i4"].Reason, "3 are being worked on") {
+		t.Errorf("%+v", m["i4"])
+	}
+	// Who joins others in a project hears about them, nobody else does.
+	for n, want := range []bool{false, false, true, true} {
+		if got := strings.Contains(w.starts[n].Prompt, `"build i1" on work/x`); got != want {
+			t.Errorf("start %d told about i1: %v", n, got)
+		}
+	}
+}
+
+func TestFixedNumberIsTheMost(t *testing.T) {
+	w, s, _ := setup(t)
+	parallel(t, s, 2)
+	w.ideas = []core.Idea{old("i3", "p1"), old("i2", "p1"), old("i1", "p1")}
+	for range 4 {
+		step(t, s)
+	}
+	if len(w.starts) != 2 {
+		t.Fatalf("%+v", w.starts)
+	}
+}
+
+func TestOldDefaultBecomesAutomatic(t *testing.T) {
+	w, s, _ := setup(t)
+	for stored, want := range map[string]int{
+		`{"enabled":true,"max_parallel":1}`:             0,
+		`{"enabled":true,"max_parallel":3}`:             3,
+		`{"version":2,"enabled":true,"max_parallel":1}`: 1,
+	} {
+		w.kv[kvSettings] = []byte(stored)
+		if set, err := s.settings(t.Context()); err != nil || set.MaxParallel != want || !set.Enabled {
+			t.Errorf("%s: %+v %v", stored, set, err)
+		}
 	}
 }

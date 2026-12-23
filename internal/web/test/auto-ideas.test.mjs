@@ -15,6 +15,8 @@ test('every state of an idea has a line', () => {
     assert.ok(text && !/undefined|null/.test(text), `${state}: ${text}`);
   }
   assert.equal(autoText({ state: 'capacity', reason: 'no claude allowance to spare' }, now), 'no claude allowance to spare');
+  assert.equal(autoText({ state: 'queued' }, now), 'starts by itself when the ones before it are done');
+  assert.match(autoText({ state: 'queued', reason: 'no machine is free' }, now), /done: no machine is free$/);
   assert.match(autoText({ state: 'blocked', reason: 'it failed', at }, now), /it failed \(next try .+\)$/);
 });
 
