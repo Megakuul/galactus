@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/megakuul/galactus/internal/core"
@@ -36,6 +37,9 @@ func (s *Server) githubAccounts(w http.ResponseWriter) *Integrations {
 type accountInput struct {
 	Token  string   `json:"token"`
 	Owners []string `json:"owners"`
+	// Of a GitHub App instead of a token.
+	AppID      string `json:"app_id"`
+	PrivateKey string `json:"private_key"`
 }
 
 func (s *Server) addGitHubAccount(w http.ResponseWriter, r *http.Request) {
@@ -47,9 +51,13 @@ func (s *Server) addGitHubAccount(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &body, false) {
 		return
 	}
+	if body.AppID != "" || body.PrivateKey != "" {
+		s.addGitHubApp(w, r, in, body)
+		return
+	}
 	token := strings.TrimSpace(body.Token)
 	if token == "" {
-		httpError(w, http.StatusBadRequest, "token is required")
+		httpError(w, http.StatusBadRequest, "token, or app_id and private_key, is required")
 		return
 	}
 	login, ok := s.checkNewToken(w, r, in, token)
@@ -79,6 +87,10 @@ func (s *Server) putGitHubAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, token, login := r.PathValue("id"), strings.TrimSpace(body.Token), ""
+	if slices.ContainsFunc(in.Accounts.GitHubAccounts(), func(a core.GitHubAccount) bool { return a.ID == id && a.App != nil }) {
+		s.putGitHubApp(w, r, in, id, body)
+		return
+	}
 	if token != "" {
 		var ok bool
 		if login, ok = s.checkNewToken(w, r, in, token); !ok {

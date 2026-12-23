@@ -44,7 +44,8 @@ func seedIntegrations() integrations {
 	return integrations{
 		token: "seeded", login: demoLogin, owner: demoLogin, checkedAt: time.Now().Add(-4 * time.Minute),
 		name: "galactus", email: "galactus@localhost",
-		accounts: []core.GitHubAccount{{ID: "gh-acme", Login: "acme-bot", Owners: []string{"acme", "acme-labs"}}},
+		accounts: []core.GitHubAccount{{ID: "gh-acme", Login: "acme-bot", Owners: []string{"acme", "acme-labs"}},
+			demoApp("gh-app", "galactus-widgets", "1234567", core.GitHubInstallation{ID: 1, Owner: "widgets-inc", Missing: []string{"Pull requests: read and write"}})},
 	}
 }
 
@@ -56,7 +57,11 @@ func (s *server) integrationsView() obj {
 	}
 	accounts := []obj{}
 	for _, a := range g.accounts {
-		accounts = append(accounts, obj{"id": a.ID, "login": a.Login, "owners": a.Owners, "checked_at": g.checkedAt.UTC().Format(time.RFC3339), "error": nil})
+		o := obj{"id": a.ID, "login": a.Login, "owners": a.Owners, "checked_at": g.checkedAt.UTC().Format(time.RFC3339), "error": nil}
+		if a.App != nil {
+			o["app"] = a.App
+		}
+		accounts = append(accounts, o)
 	}
 	return obj{
 		"github": obj{"accounts": accounts, "token_set": g.token != "", "token_source": source, "login": g.login, "owner": g.owner, "checked_at": checked, "error": nil},

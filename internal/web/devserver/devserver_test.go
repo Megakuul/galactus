@@ -2120,6 +2120,7 @@ func TestIntegrations(t *testing.T) {
 	}
 	// Removed: nothing is connected, and /meta says so.
 	h.want(200, "DELETE", "/settings/integrations/github/accounts/gh-acme", nil, nil)
+	h.want(200, "DELETE", "/settings/integrations/github/accounts/gh-app", nil, nil)
 	h.want(200, "PUT", "/settings/integrations/github", obj{"token": "", "owner": ""}, &v)
 	if v.GitHub.TokenSet || v.GitHub.Source != "none" || v.GitHub.Login != "" || v.GitHub.Owner != "" || v.GitHub.CheckedAt != nil {
 		t.Fatalf("after removing: %+v", v.GitHub)

@@ -106,7 +106,7 @@ func cloneError(repo string, err error) error {
 		"authentication failed", "could not read username", "terminal prompts disabled", "403", "permission denied",
 	} {
 		if strings.Contains(msg, hint) {
-			return invalid("the GitHub repository %s does not exist or the configured GitHub token cannot read it (check the name and the token's repository access)", repo)
+			return invalid("the GitHub repository %s does not exist or the configured GitHub token or app cannot read it (check the name and its repository access)", repo)
 		}
 	}
 	return fmt.Errorf("clone %s: %w", repo, err)

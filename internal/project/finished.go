@@ -230,7 +230,7 @@ func (s *Service) branchPull(ctx context.Context, p core.Project, branch string)
 	if number == 0 {
 		return nil, nil
 	}
-	gh, err := s.github(p.GitHubRepo)
+	gh, err := s.github(ctx, p.GitHubRepo)
 	if err != nil {
 		return nil, err
 	}

@@ -51,7 +51,7 @@ func (s *Service) AutoPush(ctx context.Context, projectID, sessionID string) (co
 	if err != nil || n == 0 {
 		return res, err
 	}
-	gh, err := s.github(p.GitHubRepo)
+	gh, err := s.github(ctx, p.GitHubRepo)
 	if err != nil {
 		return res, err
 	}

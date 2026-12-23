@@ -75,6 +75,10 @@ type Service struct {
 	// GitHub user or organisation, in place of TokenSource, which is then
 	// only the main token.
 	TokenFor func(owner string) (string, error)
+	// Apps, when set, are the GitHub Apps in use. One installed at an owner
+	// is used for its repositories, unless a token is named for that owner.
+	Apps AppStore
+	apps appState
 	// UserIdentity, when set, supplies the name and e-mail of commits made
 	// for a user; empty values fall back to Identity.
 	UserIdentity func(userID string) (name, email string)
@@ -538,7 +542,7 @@ func (s *Service) buildInitial(ctx context.Context, p *core.Project, files map[s
 // repository reports, and if that told nothing and the push is refused for
 // the hash algorithm, the other one.
 func (s *Service) createRemote(ctx context.Context, p *core.Project, owner string, files map[string]file) error {
-	gh, err := s.github(owner)
+	gh, err := s.githubToCreate(ctx, owner)
 	if err != nil {
 		return err
 	}

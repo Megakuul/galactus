@@ -180,6 +180,7 @@ func (a *App) build() error {
 	}
 	a.Projects.TokenSource = a.Settings.GitHubToken
 	a.Projects.TokenFor = a.Settings.GitHubTokenFor
+	a.Projects.Apps = a.Settings
 	a.Projects.UserIdentity = func(userID string) (name, email string) {
 		id := a.Settings.IdentityFor(userID)
 		return id.Name, id.Email
@@ -395,6 +396,7 @@ func (a *App) build() error {
 				return a.Settings.Update(func(v *settings.Values) { v.GitName, v.GitEmail = name, email })
 			},
 			Accounts:        a.Settings,
+			Apps:            a.Projects,
 			Users:           a.Settings,
 			IdentityChanged: a.Sessions.RefreshIdentity,
 			AssistedBy:      func() bool { return a.Settings.Get().GitAssisted },

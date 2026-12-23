@@ -282,7 +282,7 @@ shell history.
 ```sh
 ssh root@galactus.example.org
 cd /var/lib/secrets/galactus
-install -m 0440 -o root -g galactus /dev/stdin github-token                  # required
+install -m 0440 -o root -g galactus /dev/stdin github-token                  # unless a GitHub App is used
 install -m 0440 -o root -g galactus /dev/stdin discord-token                 # only with the bot
 install -m 0440 -o root -g galactus /dev/stdin backup-test-password          # with backup.test
 install -m 0440 -o root -g galactus /dev/stdin backup-test-env               # with backup.test
@@ -334,6 +334,11 @@ Create a **fine-grained personal access token** at
 A fine-grained token reaches one owner's repositories. For further users and
 organisations add their tokens in the console, under Settings > Integrations >
 More GitHub accounts.
+
+**A GitHub App works as well**, beside the token or instead of it. It is added in
+the console (user guide, "A GitHub App instead of a token") with the same
+permissions; its key is stored in `/var/lib/galactus/settings`. Without a token,
+leave out `services.galactus.github.tokenFile` and the `github-token` file.
 
 Nothing else: no account permissions, and no Actions, Secrets, Issues or
 Webhooks. Administration write also allows deleting and reconfiguring

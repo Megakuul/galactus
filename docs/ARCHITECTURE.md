@@ -55,7 +55,7 @@ modules, not its siblings; `internal/app` imports them all.
 | `config` | The JSON configuration of galactusd; secrets only as file paths. |
 | `store` | `core.Store` on SQLite (pure Go driver, one writer connection, WAL readers), with SQL migrations. |
 | `bus` | In-process publish/subscribe for live updates; slow subscribers drop. |
-| `project` | `core.Projects`: bare repository per project, session clones, instruction files, the global defaults repository, GitHub pushes and pull requests. The only code that reads the GitHub token. |
+| `project` | `core.Projects`: bare repository per project, session clones, instruction files, the global defaults repository, GitHub pushes and pull requests. The only code that uses the GitHub tokens and the keys of GitHub Apps. |
 | `accounts` | `core.Accounts`: the subscription pool and the choice of account by headroom. |
 | `agent` | One adapter per agent CLI (Claude Code, Codex, Gemini CLI, Antigravity): command line, output parsing, hooks, usage and limit detection. The only agent-specific code. `agent/fakecli` stands in for all four in tests. |
 | `sandbox` | Runs a session's processes in bubblewrap with cgroup caps; optional egress proxy. |
@@ -67,7 +67,7 @@ modules, not its siblings; `internal/app` imports them all.
 | `wsync` | Moves a working tree to a node: a manifest of content hashes; the node fetches only what changed and keeps build outputs. |
 | `preview` | Previews: registry, access gate (one-time token for a per-preview cookie) and reverse proxy over node tunnels, each on its own host. |
 | `deploy` | `core.Deployments`: SSH keys, clusters of servers with pinned host keys, placement, the deploy pipeline, rollback, moving services, restic backups and restore, the audit log. `deploy/cmd/deploy-vmtest` drives it in the VM test. |
-| `backup` | `core.BackupSettings`: where the backups go, as set in the console (D93), and the root service that backs up the data directory, which is galactusd started as `state-backup`. `deploy` imports it for the repository of project data. |
+| `backup` | `core.BackupSettings`: where the backups go, as set in the console (D94), and the root service that backs up the data directory, which is galactusd started as `state-backup`. `deploy` imports it for the repository of project data. |
 | `api` | The public HTTP server: passkey login, the JSON API, the event stream (SSE), terminal WebSockets, Web Push, the preview handoff. |
 | `web` | The browser UI as plain HTML, CSS and JavaScript modules, embedded without a build step. `web/devserver` serves it against a fake API. |
 | `disk` | Measures what uses the disk (D89) and watches the free space of the data directory: warns, and refuses new work below a second level (D83). |

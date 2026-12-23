@@ -1,16 +1,16 @@
-// Settings > Integrations: the GitHub token, the owner of new repositories
+// Settings > Integrations: the GitHub token, GitHub Apps, the owner of new repositories
 // and the commit identity (docs/API.md, revision 5), and the note other
 // screens show while GitHub is not connected.
 //
-// The token goes one way: typed here, sent once, cleared. The server never
-// returns it, so there is nothing to show back.
+// Tokens and keys go one way: typed here, sent once, cleared. The server never
+// returns them, so there is nothing to show back.
 
 import { h, icon, mount as fill } from '../core/dom.js';
 import * as api from '../core/api.js';
 import * as data from '../core/data.js';
 import { can } from '../core/me.js';
 import { confirm, busy, button, iconButton, pill, field, sheet, skeleton, errorBox, note, section, setting, toggle, toast, timeEl } from '../ui/kit.js';
-import { ownerList } from '../lib/owners.js';
+import { newAppURL, ownerList } from '../lib/owners.js';
 
 const SECTION = '/settings#integrations';
 
@@ -35,7 +35,7 @@ export function integrations(s) {
     h('p', { class: 'st-lead' }, 'What Galactus uses to reach GitHub and to sign its commits. Set here, it is stored on the server and applies at once, without a restart.'),
     body);
 
-  const paint = (v) => { if (s.alive) fill(body, github(v, paint), accounts(v, paint), identity(v, paint)); };
+  const paint = (v) => { if (s.alive) fill(body, github(v, paint), apps(v, paint), accounts(v, paint), identity(v, paint)); };
   const load = async () => {
     fill(body, h('div', { class: 'list boxed' }, skeleton({ rows: 3 })));
     try {
@@ -53,10 +53,11 @@ export function integrations(s) {
 
 function github(v, paint) {
   const g = v.github || {};
-  const status = !g.token_set ? pill('Not connected', 'muted')
+  const others = g.accounts?.some((a) => a.owners.length);
+  const status = !g.token_set ? pill(others ? 'No main token' : 'Not connected', 'muted')
     : g.login ? pill(`Connected as ${g.login}`, 'ok')
       : pill('Token not accepted', 'danger');
-  const facts = !g.token_set && g.accounts?.length ? 'No main token is set, so only the repositories of the accounts below can be reached.'
+  const facts = !g.token_set && others ? 'No main token is set, so only the repositories of the apps and accounts below can be reached. That is fine if they cover everything.'
     : !g.token_set ? 'No token is set, so projects cannot be cloned from, pushed to or created on GitHub.'
     : [
       g.owner ? ['New repositories go to ', h('span', { class: 'mono' }, g.owner)] : 'No owner for new repositories is set',
@@ -119,10 +120,111 @@ function github(v, paint) {
     h('p', { class: 'st-foot' }, 'Changing this asks you to confirm with a passkey, unless you did so in the last few minutes.'));
 }
 
+const external = (href, ...text) => h('a', { href, target: '_blank', rel: 'noopener noreferrer' }, text);
+
+// GitHub Apps: installed by users and organisations on GitHub, which is also
+// what says whose repositories they are used for.
+function apps(v, paint) {
+  if (!v.github?.accounts) return null;
+  const list = v.github.accounts.filter((a) => a.app);
+  const done = (res, message) => {
+    toast(message, { tone: 'ok' });
+    data.refresh('meta');
+    paint(res);
+  };
+  const edit = (a) => sheet({ title: a ? `New key for ${a.login}` : 'Add a GitHub App' }, (close) => {
+    const id = h('input', { class: 'input mono', type: 'text', maxlength: 64, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: '1234567' });
+    const key = h('textarea', { class: 'textarea mono', rows: 4, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: '-----BEGIN RSA PRIVATE KEY-----' });
+    const file = h('input', { type: 'file', accept: '.pem', hidden: true });
+    file.addEventListener('change', async () => {
+      if (file.files[0]) key.value = await file.files[0].text();
+      file.value = '';
+    });
+    const org = h('input', { class: 'input mono', type: 'text', maxlength: 39, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: 'organisation, or empty for your own account' });
+    const create = external(newAppURL(''), icon('external'), 'Create an app on GitHub');
+    create.className = 'btn';
+    org.addEventListener('input', () => { create.href = newAppURL(ownerList(org.value)[0]); });
+    const err = h('div');
+    const save = h('button', { class: 'btn btn-primary', type: 'button' }, a ? 'Replace key' : 'Add app');
+    save.addEventListener('click', () => busy(save, async () => {
+      const body = { private_key: key.value.trim() };
+      if (!a) body.app_id = id.value.trim();
+      if (!a && !body.app_id) throw new Error('Enter the App ID.');
+      if (!body.private_key) throw new Error('Paste the private key or choose its file.');
+      const res = a ? await api.integrations.setApp(a.id, body) : await api.integrations.addApp(body);
+      key.value = '';
+      close();
+      done(res, a ? 'Key replaced' : 'GitHub App added');
+    }, err));
+    return {
+      body: [
+        a ? null : [
+          note([
+            'If you have no app yet: GitHub opens a form with everything Galactus needs filled in. Give the app a name and create it, then ',
+            h('strong', null, 'generate a private key'), ' on its page. GitHub downloads it as a .pem file. If agents may change GitHub Actions, also give it the permission Workflows.',
+          ], { icon: 'key' }),
+          field('Owner of the new app', org, 'A private app can only be installed by the account that owns it. For several, make it public in its settings, or add one app for each.'),
+          h('div', { class: 'st-field-action' }, create),
+          field('App ID', id, 'On the page of the app, under About. The client ID works as well.'),
+        ],
+        field('Private key', key, 'Stored on the server and never shown again.'),
+        h('div', { class: 'st-field-action' }, button('Choose the .pem file', { icon: 'file', onclick: () => file.click() }), file),
+        err,
+        h('p', { class: 'st-foot' }, 'You are asked to confirm with a passkey, unless you did so in the last few minutes.'),
+      ],
+      foot: [h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => close() }, 'Cancel'), save],
+    };
+  });
+  const refresh = async (a, btn) => {
+    btn.disabled = true;
+    try {
+      done(await api.integrations.setApp(a.id), 'Asked GitHub again');
+    } catch (err) {
+      toast(err.message || 'GitHub could not be asked', { tone: 'danger' });
+    } finally {
+      btn.disabled = false;
+    }
+  };
+  const remove = async (a) => {
+    const ok = await confirm({ title: `Remove the GitHub App ${a.login}?`, message: 'Its repositories are then reached with a token, if there is one that may. The app stays on GitHub; delete it or its key there if you no longer need it.', confirmLabel: 'Remove app', danger: true });
+    if (!ok) return;
+    try {
+      done(await api.integrations.removeAccount(a.id), 'GitHub App removed');
+    } catch (err) {
+      toast(err.message || 'The app could not be removed', { tone: 'danger' });
+    }
+  };
+  const row = (a) => {
+    const install = a.app.url ? `${a.app.url}/installations/new` : null;
+    const suspended = a.app.installations.filter((i) => i.suspended);
+    const lacking = a.app.installations.filter((i) => i.missing?.length);
+    const extra = [
+      install ? h('p', { class: 'st-foot' }, external(install, 'Install it or choose repositories on GitHub')) : null,
+      a.error ? note(['GitHub answered: ', a.error], { tone: 'danger', icon: 'alert' }) : null,
+      !a.owners.length && !a.error ? note('Install the app for your account or organisation on GitHub, then refresh.', { tone: 'warning', icon: 'alert' }) : null,
+      suspended.length ? note(`Suspended on GitHub for ${suspended.map((i) => i.owner).join(', ')}.`, { tone: 'warning', icon: 'alert' }) : null,
+      lacking.map((i) => note(`For ${i.owner} it lacks the permission ${i.missing.join('; ')}. Change that in the app's settings on GitHub, then accept it for ${i.owner}.`, { tone: 'warning', icon: 'alert' })),
+    ];
+    return [h('div', { class: 'row' },
+      h('div', { class: 'row-body' },
+        h('div', { class: 'row-title' }, a.login),
+        h('div', { class: 'row-sub' }, a.owners.length ? ['For ', h('span', { class: 'mono' }, a.owners.join(', '))] : 'Not installed anywhere',
+          !a.error && a.checked_at ? [' · checked ', timeEl(a.checked_at)] : null)),
+      iconButton('refresh', `Ask GitHub again about ${a.login}`, { onclick: (e) => refresh(a, e.currentTarget) }),
+      iconButton('key', `Replace the key of ${a.login}`, { onclick: () => edit(a) }),
+      iconButton('trash', `Remove ${a.login}`, { onclick: () => remove(a) })), h('div', { class: 'st-app-extra' }, extra)];
+  };
+  return card('GitHub Apps', 'key', list.length ? pill(String(list.length), 'muted') : null,
+    h('p', { class: 'card-sub' }, 'Instead of a personal access token, or beside one. An app belongs to no person, its access tokens last an hour, and you choose on GitHub which repositories it may use. It is used wherever it is installed. Pushes and pull requests then show the app as who made them.'),
+    list.length ? h('div', { class: 'list boxed' }, list.map(row)) : null,
+    h('p', { class: 'st-foot' }, 'GitHub lets apps create repositories in organisations, not in personal accounts. For those Galactus uses the main token, or you create the repository yourself and link it.'),
+    h('div', { class: 'st-card-foot' }, button('Add app', { icon: 'plus', onclick: () => edit(null) })));
+}
+
 const PERMISSIONS = 'It needs the same permissions as the main token: Contents and Pull requests read and write, Metadata read, and Administration if new repositories are created there.';
 
 function accounts(v, paint) {
-  const list = v.github?.accounts;
+  const list = v.github?.accounts?.filter((a) => !a.app);
   if (!list) return null;
   const done = (res, message) => {
     toast(message, { tone: 'ok' });
@@ -160,7 +262,7 @@ function accounts(v, paint) {
     };
   });
   const remove = async (a) => {
-    const ok = await confirm({ title: `Remove the GitHub account ${a.login}?`, message: `Repositories of ${a.owners.join(', ')} are then reached with the main token, if that one may.`, confirmLabel: 'Remove account', danger: true });
+    const ok = await confirm({ title: `Remove the GitHub account ${a.login}?`, message: `Repositories of ${a.owners.join(', ')} are then reached with an app installed there or the main token, if those may.`, confirmLabel: 'Remove account', danger: true });
     if (!ok) return;
     try {
       done(await api.integrations.removeAccount(a.id), 'GitHub account removed');
@@ -169,7 +271,7 @@ function accounts(v, paint) {
     }
   };
   return card('More GitHub accounts', 'accounts', list.length ? pill(String(list.length), 'muted') : null,
-    h('p', { class: 'card-sub' }, 'Tokens of other users and of organisations. Each is used for the repositories of the owners named with it; every other repository uses the main token above.'),
+    h('p', { class: 'card-sub' }, 'Tokens of other users and of organisations. Each is used for the repositories of the owners named with it, before any app; every other repository uses an app installed there, or the main token.'),
     list.length ? h('div', { class: 'list boxed' }, list.map((a) => h('div', { class: 'row' },
       h('span', { class: 'st-ic' }, icon('branch')),
       h('div', { class: 'row-body' },

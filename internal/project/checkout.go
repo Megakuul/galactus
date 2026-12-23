@@ -589,7 +589,7 @@ func (s *Service) OpenPRAs(ctx context.Context, projectID, checkoutID, actingSes
 	if err != nil {
 		return core.PullRequest{}, err
 	}
-	gh, err := s.github(p.GitHubRepo)
+	gh, err := s.github(ctx, p.GitHubRepo)
 	if err != nil {
 		return core.PullRequest{}, err
 	}
