@@ -39,7 +39,7 @@ function openSettings() {
   if (!waits.includes(v.wait_minutes)) waits.push(v.wait_minutes);
   const wait = select(waits.sort((a, b) => a - b).map((m) => ({ value: String(m), label: m ? waitText(m) : 'Start at once' })), String(v.wait_minutes), { 'aria-label': 'Wait before starting' });
   wait.addEventListener('change', () => { v.wait_minutes = Number(wait.value); });
-  const parallel = select(Array.from({ length: 8 }, (_, i) => String(i + 1)), String(v.max_parallel), { 'aria-label': 'Ideas worked on at once' });
+  const parallel = select([{ value: '0', label: 'As many as fit' }, ...Array.from({ length: 8 }, (_, i) => ({ value: String(i + 1), label: i ? `At most ${i + 1}` : 'One' }))], String(v.max_parallel), { 'aria-label': 'Ideas worked on at once' });
   parallel.addEventListener('change', () => { v.max_parallel = Number(parallel.value); });
   return sheet({ title: 'Start ideas automatically' }, (close) => {
     const save = button('Save', { kind: 'primary' });
@@ -52,7 +52,7 @@ function openSettings() {
       body: [
         setting('Start ideas by themselves', 'Those in a project, by priority and then oldest first, each in a session of its own that ends in a pull request or a question to you. This includes ideas that are already written down.', toggle(v.enabled, (on) => { v.enabled = on; }, 'Start ideas by themselves')),
         field('Wait first', wait, 'How long an idea rests after you wrote it down.'),
-        field('At the same time', parallel, 'How many of these sessions work at once.'),
+        field('At the same time', parallel, 'How many of these sessions work at once. One more starts beside others only while the allowance covers them all and your machines have room.'),
         h('div', { class: 'field' }, h('div', { class: 'setting-title' }, 'Keep free for you'),
           slider({ min: 0, max: 90, step: 5, value: v.reserve_percent, unit: '%', label: 'Keep free for you', onchange: (n) => { v.reserve_percent = n; } }),
           h('p', { class: 'field-hint' }, 'Nothing starts on an account with less than this left. The reserve shrinks towards each reset, of the short window and of the week, because what is left then is lost. A session that already runs is not stopped.')),

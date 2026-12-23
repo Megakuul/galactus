@@ -98,19 +98,8 @@ const (
 	capacityEps = 1e-9
 )
 
-// effectiveLimits is what the agent may use on a node. Unset limits fall back
-// to the helper's own default of half the threads and half the memory
-// (see proto.Limits), so the scheduler and the node agree.
-func effectiveLimits(n core.Node) (cores float64, mem uint64) {
-	cores, mem = n.Limits.Cores, n.Limits.MemoryBytes
-	if cores == 0 {
-		cores = float64(n.Capabilities.CPU.Threads) / 2
-	}
-	if mem == 0 {
-		mem = n.Capabilities.MemoryBytes / 2
-	}
-	return cores, mem
-}
+// effectiveLimits is what the agent may use on a node.
+func effectiveLimits(n core.Node) (cores float64, mem uint64) { return n.Granted() }
 
 func pinned(n core.Node, pin string) bool {
 	return pin == "" || n.ID == pin || strings.EqualFold(n.Name, pin)

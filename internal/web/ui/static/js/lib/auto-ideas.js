@@ -20,7 +20,7 @@ export function autoText(a, now = Date.now()) {
     case 'unsorted': return 'does not start by itself: needs a project';
     case 'resting': return `starts by itself after ${at}`;
     case 'capacity': return `${a.reason}${at ? `, probably from ${at}` : ''}`;
-    case 'queued': return 'starts by itself when the ones before it are done';
+    case 'queued': return `starts by itself when the ones before it are done${a.reason ? `: ${a.reason}` : ''}`;
     case 'next': return 'starts by itself in a moment';
     case 'blocked': return `does not start by itself: ${a.reason}${at ? ` (next try ${at})` : ''}`;
   }

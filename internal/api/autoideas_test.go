@@ -42,7 +42,7 @@ func TestAutoIdeas(t *testing.T) {
 	if strings.Contains(body, "0001-01-01") {
 		t.Errorf("zero times are sent: %s", body)
 	}
-	wantStatus(t, e.do("PUT", "/api/v1/ideas/auto", `{"max_parallel":0}`), 400)
+	wantStatus(t, e.do("PUT", "/api/v1/ideas/auto", `{"max_parallel":9}`), 400)
 	wantStatus(t, e.do("POST", "/api/v1/ideas/i1/hold", `{}`), 400)
 	wantStatus(t, e.do("POST", "/api/v1/ideas/i1/hold", `{"hold":true}`), 200)
 	if !e.rec.has("Inbox.HoldIdea i1 true") {

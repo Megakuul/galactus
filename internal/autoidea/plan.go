@@ -1,6 +1,10 @@
 package autoidea
 
 import (
+	"context"
+	"os"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/megakuul/galactus/internal/core"
@@ -15,6 +19,23 @@ const (
 	// unknownPercent is what an account that reports nothing counts as
 	// used, like in the account pool.
 	unknownPercent = 50
+
+	// What a session at work is expected to use yet, in percent of each
+	// allowance. Usage is only known minutes later, so without this several
+	// would start on the same free allowance. It is a cautious guess: plans
+	// differ by a factor of twenty.
+	windowPerSession = 15
+	weekPerSession   = 3
+
+	// maxPerProject bounds the sessions in one project while their number is
+	// automatic: each has to be merged with all the others.
+	maxPerProject = 3
+
+	// What a session needs of the machines to build and test without
+	// slowing the others down, and of the control plane for its agent.
+	coresPerSession = 2
+	memPerSession   = 2 << 30
+	hostPerSession  = 3 << 29 // 1.5 GiB
 )
 
 // spare reports whether an account can give allowance away at now without
@@ -74,6 +95,68 @@ func spare(u core.Usage, reserve float64, now time.Time) (ok bool, at time.Time)
 		at = time.Time{}
 	}
 	return ok, at
+}
+
+// expect is the usage once the n sessions at work have used their share.
+func expect(u core.Usage, n int, now time.Time) core.Usage {
+	if n == 0 {
+		return u
+	}
+	add := func(used *float64, resets *time.Time, none bool, each float64) {
+		switch {
+		case none:
+			return
+		case !resets.IsZero() && !resets.After(now): // a fresh period; its end is not known yet
+			*used, *resets = 0, time.Time{}
+		case *used < 0:
+			*used = unknownPercent
+		}
+		*used = min(*used+float64(n)*each, 100)
+	}
+	add(&u.WindowPercent, &u.WindowResets, u.NoWindow, windowPerSession)
+	add(&u.WeeklyPercent, &u.WeeklyResets, u.NoWeekly, weekPerSession)
+	return u
+}
+
+// room returns why the user's machines or the control plane cannot carry one
+// more session beside the working ones, "" if they can. Whoever has no
+// machine works on the control plane alone. Machines on battery do not count:
+// their owner is on the road with them.
+func (s *Service) room(ctx context.Context, nodes []core.Node, user string, working int) string {
+	if free, ok := s.hostMemory(); ok && free < hostPerSession {
+		return "the control plane is short of memory"
+	}
+	usable, places := false, 0
+	for _, n := range nodes {
+		if n.Capabilities.RefusesJobs() || !s.deps.Access.MayUse(ctx, user, core.KindNode, n.ID) {
+			continue
+		}
+		usable = true
+		if !n.Online || n.Limits.Paused || n.Load.OnBattery {
+			continue
+		}
+		cores, mem := n.Idle()
+		places += min(int(cores/coresPerSession), int(mem/memPerSession))
+	}
+	if usable && places <= working {
+		return "no machine has enough free for one more"
+	}
+	return ""
+}
+
+// hostMemory reads what this machine has available; only Linux says.
+func hostMemory() (uint64, bool) {
+	b, err := os.ReadFile("/proc/meminfo")
+	if err != nil {
+		return 0, false
+	}
+	for line := range strings.Lines(string(b)) {
+		if f := strings.Fields(line); len(f) >= 2 && f[0] == "MemAvailable:" {
+			kib, err := strconv.ParseUint(f[1], 10, 64)
+			return kib << 10, err == nil
+		}
+	}
+	return 0, false
 }
 
 // left is what remains of the scarcer allowance, to compare accounts by.

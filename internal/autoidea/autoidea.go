@@ -4,15 +4,22 @@
 //
 // Once a minute it looks at the ideas without a session, by priority and then
 // oldest first, and starts at most one. An idea starts when it has a project, has rested long
-// enough, is not kept for later, fewer than the allowed number of such
-// sessions work, and an account of the project's agent has allowance to
-// spare (see spare).
+// enough, is not kept for later, and an account of the project's agent has
+// allowance to spare (see spare).
+//
+// While other such sessions work, one more starts beside them only if the
+// allowance also covers what those are still going to use (see expect), the
+// machines and the control plane have room for it (see room), and the user's
+// limit on their number is not reached. Among ideas of equal priority those
+// go first in whose project none works yet: they cannot get in each other's
+// way. A session that joins others in its project is told about them.
 //
 // A session whose work a restart of galactusd cut off is continued by the
 // session manager and keeps its place meanwhile.
 package autoidea
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -30,6 +37,8 @@ import (
 const (
 	kvNamespace = "autoidea"
 	kvSettings  = "settings"
+	// settingsVersion 2: MaxParallel 0 is automatic, and the default.
+	settingsVersion = 2
 
 	interval = time.Minute
 	// usageMaxAge: older usage is read again before a session is started.
@@ -79,6 +88,9 @@ type Deps struct {
 		// CheckAccount reads the account's usage from its CLI now.
 		CheckAccount(ctx context.Context, accountID string) (core.Account, error)
 	}
+	Nodes interface {
+		List(ctx context.Context) ([]core.Node, error)
+	}
 	Access core.Access
 	// MayDrive says whether agents may be started for the user at all; the
 	// error is shown as the reason.
@@ -101,6 +113,8 @@ type Service struct {
 	deps Deps
 	now  func() time.Time
 	wake chan struct{}
+	// hostMemory is what the control plane has available, false if unknown.
+	hostMemory func() (uint64, bool)
 
 	// stepMu: one look at a time.
 	stepMu sync.Mutex
@@ -119,23 +133,31 @@ func New(deps Deps) *Service {
 	if deps.Log == nil {
 		deps.Log = slog.Default()
 	}
-	return &Service{deps: deps, now: time.Now, wake: make(chan struct{}, 1),
+	return &Service{deps: deps, now: time.Now, wake: make(chan struct{}, 1), hostMemory: hostMemory,
 		failures: map[string]failure{}, started: map[string]bool{}, checked: map[string]time.Time{}}
 }
 
+type storedSettings struct {
+	Version int `json:"version"`
+	core.AutoIdeaSettings
+}
+
 func (s *Service) settings(ctx context.Context) (core.AutoIdeaSettings, error) {
-	set := core.DefaultAutoIdeaSettings
+	set := storedSettings{AutoIdeaSettings: core.DefaultAutoIdeaSettings}
 	b, err := s.deps.Store.KVGet(ctx, kvNamespace, kvSettings)
 	if errors.Is(err, core.ErrNotFound) {
-		return set, nil
+		return set.AutoIdeaSettings, nil
 	}
 	if err != nil {
-		return set, err
+		return set.AutoIdeaSettings, err
 	}
 	if err := json.Unmarshal(b, &set); err != nil {
-		return set, fmt.Errorf("autoidea: stored settings: %w", err)
+		return set.AutoIdeaSettings, fmt.Errorf("autoidea: stored settings: %w", err)
 	}
-	return set, nil
+	if set.Version < 2 && set.MaxParallel == 1 {
+		set.MaxParallel = 0 // 1 was the default, stored with every other change
+	}
+	return set.AutoIdeaSettings, nil
 }
 
 // Configure implements core.AutoIdeas.
@@ -143,7 +165,7 @@ func (s *Service) Configure(ctx context.Context, set core.AutoIdeaSettings) erro
 	if err := set.Validate(); err != nil {
 		return err
 	}
-	b, err := json.Marshal(set)
+	b, err := json.Marshal(storedSettings{Version: settingsVersion, AutoIdeaSettings: set})
 	if err != nil {
 		return err
 	}
@@ -196,6 +218,8 @@ type item struct {
 	idea    core.Idea
 	agent   core.AgentKind
 	account core.Account // for AutoIdeaNext
+	// beside are the sessions that work in the project right now.
+	beside []core.Session
 }
 
 type plan struct {
@@ -221,9 +245,17 @@ func (s *Service) plan(ctx context.Context, set core.AutoIdeaSettings) (plan, er
 			auto[i.SessionID] = true
 		}
 	}
+	onAccount, inProject := map[string]int{}, map[string]int{} // of those that count as p.working
+	beside := map[string][]core.Session{}
 	for _, x := range sessions {
-		if auto[x.ID] && (works(x, now) || s.deps.Sessions.Continuing(x.ID)) {
+		if !works(x, now) && !s.deps.Sessions.Continuing(x.ID) {
+			continue
+		}
+		beside[x.ProjectID] = append(beside[x.ProjectID], x)
+		if auto[x.ID] {
 			p.working++
+			onAccount[x.AccountID]++
+			inProject[x.ProjectID]++
 		}
 	}
 	if !set.Enabled {
@@ -242,10 +274,22 @@ func (s *Service) plan(ctx context.Context, set core.AutoIdeaSettings) (plan, er
 		return p, err
 	}
 
-	slots := set.MaxParallel - p.working
+	nodes, err := s.deps.Nodes.List(ctx)
+	if err != nil {
+		return p, err
+	}
+
+	limit, perProject := set.MaxParallel, set.MaxParallel
+	if limit == 0 {
+		limit, perProject = core.MaxAutoIdeas, maxPerProject
+	}
+	working := p.working // and those that start before the idea at hand
+	joins := func(i core.Idea) int { return min(inProject[i.ProjectID], 1) }
 	ideas = slices.Clone(ideas)
 	slices.Reverse(ideas) // the list is newest first
-	slices.SortStableFunc(ideas, func(a, b core.Idea) int { return b.Priority.Rank() - a.Priority.Rank() })
+	slices.SortStableFunc(ideas, func(a, b core.Idea) int {
+		return cmp.Or(b.Priority.Rank()-a.Priority.Rank(), joins(a)-joins(b))
+	})
 	for _, i := range ideas {
 		s.mu.Lock()
 		done, fail := s.started[i.ID], s.failures[i.ID]
@@ -276,15 +320,34 @@ func (s *Service) plan(ctx context.Context, set core.AutoIdeaSettings) (plan, er
 				break
 			}
 			it.agent = agentOf(project)
-			acc, ok, at, reason := s.account(ctx, accounts, it.agent, project.AccountID, i.UserID, float64(set.ReservePercent), now)
-			switch {
-			case !ok:
+			alone := func(core.Account) int { return 0 }
+			shared := func(a core.Account) int { return onAccount[a.ID] }
+			choose := func(others func(core.Account) int) (core.Account, bool, time.Time, string) {
+				return s.account(ctx, accounts, it.agent, project.AccountID, i.UserID, float64(set.ReservePercent), others, now)
+			}
+			if _, ok, at, reason := choose(alone); !ok {
 				mark(core.AutoIdeaCapacity, reason, at)
-			case slots <= 0:
+				break
+			}
+			acc, ok, _, _ := choose(shared)
+			full := ""
+			if working > 0 {
+				full = s.room(ctx, nodes, i.UserID, working)
+			}
+			switch {
+			case working >= limit:
 				mark(core.AutoIdeaQueued, "", time.Time{})
+			case inProject[i.ProjectID] >= perProject:
+				mark(core.AutoIdeaQueued, fmt.Sprintf("%d are being worked on in its project", perProject), time.Time{})
+			case !ok:
+				mark(core.AutoIdeaQueued, "the "+string(it.agent)+" allowance to spare is needed for those", time.Time{})
+			case full != "":
+				mark(core.AutoIdeaQueued, full, time.Time{})
 			default:
-				slots--
-				it.account = acc
+				working++
+				onAccount[acc.ID]++
+				inProject[i.ProjectID]++
+				it.account, it.beside = acc, beside[i.ProjectID]
 				mark(core.AutoIdeaNext, "", time.Time{})
 			}
 		}
@@ -330,8 +393,9 @@ func (s *Service) refused(ctx context.Context, i core.Idea, p core.Project) stri
 
 // account chooses the account with the most allowance left among those that
 // have some to spare. A project that is pinned to an account waits for it.
-func (s *Service) account(ctx context.Context, all []core.Account, agent core.AgentKind, pinned, user string, reserve float64, now time.Time) (best core.Account, ok bool, at time.Time, reason string) {
-	usable := 0
+// others says how many sessions started for ideas already work on an account.
+func (s *Service) account(ctx context.Context, all []core.Account, agent core.AgentKind, pinned, user string, reserve float64, others func(core.Account) int, now time.Time) (best core.Account, ok bool, at time.Time, reason string) {
+	usable, most := 0, 0.0
 	for _, a := range all {
 		if a.Provider != agent || a.Disabled || (pinned != "" && a.ID != pinned) ||
 			!s.deps.Access.MayUse(ctx, user, core.KindAccount, a.ID) {
@@ -341,15 +405,16 @@ func (s *Service) account(ctx context.Context, all []core.Account, agent core.Ag
 			continue
 		}
 		usable++
-		free, t := spare(a.Usage, reserve, now)
+		usage := expect(a.Usage, others(a), now)
+		free, t := spare(usage, reserve, now)
 		if !free {
 			if !t.IsZero() && (at.IsZero() || t.Before(at)) {
 				at = t
 			}
 			continue
 		}
-		if !ok || left(a.Usage, now) > left(best.Usage, now) {
-			best, ok = a, true
+		if l := left(usage, now); !ok || l > most {
+			best, most, ok = a, l, true
 		}
 	}
 	switch {
@@ -424,7 +489,7 @@ func (s *Service) start(ctx context.Context, it item) error {
 		return nil // changed since the plan; the next look sees it
 	}
 
-	text := idea.Text + Note
+	text := idea.Text + Note + besideNote(it.beside)
 	files := s.deps.Files != nil && s.deps.Files.IdeaHasFiles(ctx, idea.ID)
 	in := core.StartSession{ProjectID: idea.ProjectID, Agent: it.agent, AccountID: it.account.ID, Title: title(idea.Text), Prompt: text}
 	if files {
@@ -465,6 +530,20 @@ func (s *Service) failed(ideaID string, err error) {
 	f := s.failures[ideaID]
 	wait := min(retryMin<<min(f.n, 10), retryMax)
 	s.failures[ideaID] = failure{n: f.n + 1, until: s.now().Add(wait), reason: err.Error()}
+}
+
+// besideNote tells a session about the others at work in its project.
+func besideNote(others []core.Session) string {
+	if len(others) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("\n- Other sessions are working in this project right now, each in a working tree and on a branch of its own:\n")
+	for _, x := range others {
+		fmt.Fprintf(&b, "  - %q on %s\n", title(x.Title), x.Branch)
+	}
+	b.WriteString("  Stay clear of what is theirs. Where your idea needs or reworks what one of them is changing, do the rest first. What they push shows after `galactus sync` as origin/<branch>. Before you ship, sync, bring in the default branch and test again: they may have shipped meanwhile.")
+	return b.String()
 }
 
 func title(text string) string {

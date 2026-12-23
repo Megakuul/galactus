@@ -200,6 +200,10 @@ real subscription and its real usage numbers, and an idea with Discord
 attachments started this way (Discord's links to them expire, so after a long
 wait the file may be gone; the session is then told so). Claude's terms for
 unattended use are still an open question, see "Still open".
+Several at once (D71): unit tests for every rule and an end-to-end run in
+which a second idea starts beside the first. Not seen: how well the expected
+use per session (15 % of the window, 3 % of the week) fits real plans, and how
+well agents in one project keep out of each other's way.
 After a restart of galactusd every session that was working continues (D51):
 tested per CLI stand-in for an orderly stop and a crash, and end to end for
 both; not with a real CLI. Sessions stopped by a galactusd from before this

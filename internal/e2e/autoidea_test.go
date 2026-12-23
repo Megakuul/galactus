@@ -70,7 +70,7 @@ func TestIdeaSessionContinuesAfterRestart(t *testing.T) {
 	p := c.createProject(core.CreateProject{Name: "Auto"})
 	var first, second core.Idea
 	c.call("POST", "/ideas", map[string]string{"project_id": p.ID, "text": "sleep"}, &first)
-	c.call("PUT", "/ideas/auto", map[string]any{"enabled": true, "wait_minutes": 0}, nil)
+	c.call("PUT", "/ideas/auto", map[string]any{"enabled": true, "wait_minutes": 0, "max_parallel": 1}, nil)
 	ideas := func() []core.Idea {
 		var l []core.Idea
 		c.call("GET", "/ideas?project="+p.ID, nil, &l)
@@ -116,5 +116,46 @@ func TestIdeaSessionContinuesAfterRestart(t *testing.T) {
 	c.call("GET", "/ideas/auto", nil, &st)
 	if l := ideas(); second.SessionID != "" || st.Working != 1 {
 		t.Errorf("a new session took the place: %s %s", mustJSON(st), mustJSON(l))
+	}
+}
+
+// While the allowance covers both, a second idea starts beside the first and
+// is told about it.
+func TestIdeasStartInParallel(t *testing.T) {
+	s := newStack(t, Opts{})
+	c := s.login()
+	c.addAccount(core.AgentClaude, "one")
+	p := c.createProject(core.CreateProject{Name: "Auto"})
+	add := func(text string) (i core.Idea) {
+		c.call("POST", "/ideas", map[string]string{"project_id": p.ID, "text": text}, &i)
+		return i
+	}
+	session := func(id string) string {
+		var l []core.Idea
+		c.call("GET", "/ideas?project="+p.ID, nil, &l)
+		for _, i := range l {
+			if i.ID == id {
+				return i.SessionID
+			}
+		}
+		return ""
+	}
+	first := add("sleep")
+	on := map[string]any{"enabled": true, "wait_minutes": 0}
+	c.call("PUT", "/ideas/auto", on, nil)
+	c.await("the first idea to start", turnTimeout, func() (bool, string) { return session(first.ID) != "", "" })
+	second := add("say:second")
+	c.call("PUT", "/ideas/auto", on, nil) // looks again at once
+	var st core.AutoIdeaStatus
+	c.await("the second idea to start", turnTimeout, func() (bool, string) {
+		c.call("GET", "/ideas/auto", nil, &st)
+		return session(second.ID) != "", mustJSON(st)
+	})
+	told := false
+	for _, e := range c.waitSettled(session(second.ID), 0, turnTimeout) {
+		told = told || e.Kind == core.EventUser && strings.Contains(eventText(e), `"sleep" on work/`)
+	}
+	if !told {
+		t.Error("the second session does not know about the first")
 	}
 }

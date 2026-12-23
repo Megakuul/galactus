@@ -309,3 +309,12 @@ the machine or on its page in the console; the stricter one counts. Strong is
 layered and Linux only. Why a node is not isolated is in
 [node-install.md](node-install.md#after-enrolling) and on the node's page. What
 was tested and what was not is in `docs/STATUS.md`.
+
+### Written down as an idea, started 2026-12-23 (ideas in parallel)
+optimize the idea scheduleer so that it also parallelizes idea execuetinos if viable, if enough limit left and if capacity is available
+
+**Audit:** [x] More ideas start beside those at work while the allowance covers
+them all and the machines have room (D71); **At the same time** is now "As many
+as fit" unless a number is chosen. Tested, also end to end with the stand-in
+CLI; not seen with a real subscription. Whether two ideas depend on each other
+is not judged beforehand: the later session is told about the others.
