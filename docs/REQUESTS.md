@@ -86,6 +86,11 @@ Also asked for the same day:
   settings in every power plan, updates and uninstalls (passed at 667a28f).
   Not tried: closing a real lid, and a reboot.
 
+- [x] stop creating 500 workflows that all fail on every run sending me mails i dont need and proving NOTHING.... workflows should be extremly fast slim and small and that is the rest of the tests can be done locally or also speed upped...
+  **State:** one small CI job, and one that publishes the node helper when it
+  changed, both without Nix (D53). The Windows Server test starts by hand only,
+  the weekly report is gone (`just vuln`). Not seen yet: their runs on GitHub.
+
 ## Requests the first session received
 
 These reached the first Galactus session (2026-12-22) before its work was
@@ -200,5 +205,5 @@ sessions keep their places (D51, tested with the stand-in CLIs).
 sounds please also remake them either now with opus 5.6 or with astra 6.3. The sounds are good but dont sound that professional and subtle often. Also there should be some VERY subtle background sounds like a little rumble when chat is doing something / spinning. Or a occasional deep sound that gives you the feeling of being in a large galactus hall.
 
 **Audit:** [x] All sounds remade by Opus 5.6, a rumble while the open chat works,
-a deep hall sound every few minutes (D53, tested; levels measured in headless
+a deep hall sound every few minutes (D54, tested; levels measured in headless
 Chromium). Nobody has judged them by ear yet.

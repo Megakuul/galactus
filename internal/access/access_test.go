@@ -207,7 +207,11 @@ func TestInvite(t *testing.T) {
 	if got, err := s.LookInvite(ctx, token); err != nil || got.ID != inv.ID {
 		t.Fatalf("look: %v %v", got, err)
 	}
-	if _, err := s.LookInvite(ctx, token[:31]+"x"); !errors.Is(err, core.ErrNotFound) {
+	wrong := []byte(token)
+	if wrong[0]++; token[0] == 'z' {
+		wrong[0] = 'a'
+	}
+	if _, err := s.LookInvite(ctx, string(wrong)); !errors.Is(err, core.ErrNotFound) {
 		t.Fatalf("wrong token: %v", err)
 	}
 	u, err := s.Redeem(ctx, token, []byte("handle-of-bob"))

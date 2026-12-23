@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
@@ -489,6 +490,7 @@ func nixFlakeDir(t *testing.T, tree string) []string {
 	if err != nil {
 		t.Skipf("no flake.lock to borrow nixpkgs from: %v", err)
 	}
+	lock = onlyNixpkgs(t, lock)
 	flake := `{
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
   outputs = { self, nixpkgs }:
@@ -518,6 +520,41 @@ func nixFlakeDir(t *testing.T, tree string) []string {
 		t.Skipf("the test flake does not build offline here: %v: %s", err, lastLines(string(out), 3))
 	}
 	return []string{"flake.nix", "flake.lock"}
+}
+
+// onlyNixpkgs drops every other input from a lock file: with inputs the test
+// flake does not have, nix wants to rewrite the lock, which it cannot in a
+// container and which changes the key of the cached environment.
+func onlyNixpkgs(t *testing.T, lock []byte) []byte {
+	t.Helper()
+	var l struct {
+		Nodes   map[string]json.RawMessage `json:"nodes"`
+		Root    string                     `json:"root"`
+		Version int                        `json:"version"`
+	}
+	if err := json.Unmarshal(lock, &l); err != nil {
+		t.Fatal(err)
+	}
+	var root struct {
+		Inputs map[string]json.RawMessage `json:"inputs"`
+	}
+	if err := json.Unmarshal(l.Nodes[l.Root], &root); err != nil {
+		t.Fatal(err)
+	}
+	var node string
+	if err := json.Unmarshal(root.Inputs["nixpkgs"], &node); err != nil {
+		t.Fatal(err)
+	}
+	l.Nodes = map[string]json.RawMessage{
+		"nixpkgs": l.Nodes[node],
+		"root":    json.RawMessage(`{"inputs":{"nixpkgs":"nixpkgs"}}`),
+	}
+	l.Root = "root"
+	out, err := json.MarshalIndent(l, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return append(out, '\n')
 }
 
 func lastLines(s string, n int) string {

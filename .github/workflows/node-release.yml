@@ -28,18 +28,18 @@ jobs:
   publish:
     name: build and publish
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          cache-key: check
+          go-version-file: go.mod
       - name: build
-        run: nix develop --quiet -c packaging/node-assets.sh dist "${GITHUB_SHA::7}"
+        run: packaging/node-assets.sh dist "${GITHUB_SHA::7}"
       - name: publish
         env:
           GH_TOKEN: ${{ github.token }}

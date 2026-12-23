@@ -205,7 +205,8 @@ its first message.
 - **The Linux tray icon** over D-Bus, without a real panel.
 - **The console's "Add a node" dialog** in headless Chromium against the demo
   server, wide and phone-sized, without script errors.
-- **Windows**: `.github/workflows/windows.yml` on Windows Server, at every push.
+- **Windows**: `.github/workflows/windows.yml` on Windows Server, started by hand
+  since D53 (before, at every push).
 
 Not run:
 
@@ -271,13 +272,11 @@ Not started:
 - The pull request: `galactus pr` is refused by GitHub with 403 (the
   token lacks write access to contents and pull requests).
 
-Known test caveats: `internal/winvm` `TestConfigDefaults` and the unix-socket
-tests fail when the checkout sits under a long path, as it does in a node's
-job workspace; run with `TMPDIR=/tmp`. `internal/agentapi`
+Known test caveats: the unix-socket tests fail with a long temporary
+directory, as a node's jobs have; `just` sets `TMPDIR=/tmp`, set it yourself
+for a bare `go test`. `internal/agentapi`
 `TestArtifactCapsProp` fails on a case-insensitive file system (macOS).
-`internal/app` needs Linux. `internal/session` `TestBackgroundWork` failed once in a full run and passes alone (timing). `internal/access` `TestInvite`
-fails about one run in ten: its "wrong token" is sometimes the right one. `internal/node/runner`
-`TestNixDevelop` fails where Nix wants to update the lock file of its copied flake. One e2e run of the usage-limit scenario failed
+`internal/app` needs Linux. `internal/session` `TestBackgroundWork` failed once in a full run and passes alone (timing). One e2e run of the usage-limit scenario failed
 and passed on the next run without a change.
 
 `docs/security-review.md` is not published yet. Its critical and high
@@ -345,6 +344,6 @@ Usage limits a plan lacks (D52) are tested with constructed CLI answers, not
 with a real account whose plan lost its weekly limit. The number disappears
 with the account's next full check ("Check now" does it at once).
 
-Sounds (D53): rendered and measured in headless Chromium, and the rumble
+Sounds (D54): rendered and measured in headless Chromium, and the rumble
 followed a working session in the demo console there. Not listened to by a
 person, and not tried in Safari, Firefox or on a phone.

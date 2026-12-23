@@ -50,6 +50,12 @@ are code:
 
 ## Running the tests
 
+GitHub Actions does one small job per push (`.github/workflows/ci.yml`):
+gofmt, `go vet` of everything, the tests of a few pure packages, and
+cross-compiling the node helper. `node-release.yml` publishes the helper when
+it changed. All other tests run on our own machines, with the commands below
+or `just check`, before shipping.
+
 All commands run from the repository root.
 
 | Tier | Command | Needs |
@@ -70,6 +76,8 @@ All commands run from the repository root.
 | Rolling out a fleet machine | `just test-rollout` | KVM, QEMU, Nix with network, 4 GB of memory, 10 GB of disk; installs a virtual machine over SSH, about five minutes |
 | The script for Linux | `just test-get-script IMAGE` | the same, and a cloud image (qcow2) with cloud-init, e.g. Debian's |
 | Everything Nix checks | `nix flake check` | KVM |
+| Windows service setup | start the *Windows* workflow by hand on GitHub (Actions tab) | nothing; it runs `TestWindowsSetup` on a throwaway Windows Server |
+| Known vulnerabilities | `just vuln` | network |
 | Windows VM by hand | `nix build .#galactus-winvm`, then `result/bin/galactus-winvm -config vm.json create` and `start` | KVM, a Windows ISO you supply; see `docs/spikes/windows-vm.md` |
 
 Tests that need a real tool skip when it is missing. A few read environment
