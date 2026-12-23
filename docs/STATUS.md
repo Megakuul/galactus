@@ -143,6 +143,11 @@ its own process is in the middle of a turn has not been tried. A branch
 left open when galactusd restarts or the browser dies is forgotten but its
 transcript stays in the account's directory.
 
+The painted backdrop (D64), the tab icon and the floating Ask button were
+checked in headless Chromium only. How fast a weak phone draws the backdrop
+was not measured. `Assisted-by` (D65) is tested with real git, not yet with an
+agent in a session.
+
 Project chat (D47): the console was driven in headless Chromium against the
 demo server; the server side runs with stand-ins for all CLIs, and with the
 real Claude Code against a mock API in the real sandbox. Not tried: an answer

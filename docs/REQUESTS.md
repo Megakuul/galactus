@@ -218,3 +218,21 @@ sounds please also remake them either now with opus 5.6 or with astra 6.3. The s
 **Audit:** [x] All sounds remade by Opus 5.6, a rumble while the open chat works,
 a deep hall sound every few minutes (D54, tested; levels measured in headless
 Chromium). Nobody has judged them by ear yet.
+
+### Sent 2026-12-23 (interface)
+1. not sure if you already changed the icon I see something on galactus (that looks good) but nothing on teh main favicon that changed... ALso can you also use this icon for the galactus github signing user? or instead sign it with my user and assisted by galactus as an option?
+2. the Ask in the menu is a bit misplaced... should be a floating button or something imo... Also the new seems a bit weirdly placed and unnecessary tbh. THe background galactus is still not epic and detailed etc... create a new one with astra 6.3 or with new opus model
+
+**Audit:**
+
+- [x] The browser tab has its own small form of the icon (`icons/tab.svg`), and
+  `/favicon.ico` is answered; it was a 404.
+- [x] Settings > Integrations > Commit identity: your own name and address, and
+  a switch for `Assisted-by: Galactus` (D65, tested with real git).
+- [ ] **Open for the owner:** the icon beside Galactus's own commits. GitHub
+  shows the picture of the account an address belongs to, so it takes a GitHub
+  account with Galactus's address; the settings link the picture to use.
+- [x] Ask is a floating button in the lower right corner; New is gone from the
+  menu (Home, Agents and the key c still start a session).
+- [x] New backdrop painted by Astra 6.3 (D64). Looked at in headless Chromium in
+  both themes, on desktop and phone sizes; text contrast measured.
