@@ -14,6 +14,8 @@ const (
 	DefaultEventRetention     = 14 * 24 * time.Hour
 	DefaultEventPruneInterval = 24 * time.Hour
 	DefaultMaintenanceDelay   = 5 * time.Minute
+
+	jobLogPruneInterval = 6 * time.Hour
 )
 
 // task is one periodic maintenance job owned by app.
@@ -26,15 +28,23 @@ type task struct {
 // startMaintenance starts one goroutine per task. They end with ctx and are
 // waited for in Close before the store is closed.
 func (a *App) startMaintenance(ctx context.Context) {
+	tasks := []task{{
+		name:  "job logs",
+		every: jobLogPruneInterval,
+		run: func(context.Context) ([]any, error) {
+			a.Nodes.PruneJobLogs()
+			return nil, nil
+		},
+	}}
 	if a.EventRetention <= 0 || a.EventPruneInterval <= 0 || len(a.EventPruneKinds) == 0 {
 		a.log.Info("maintenance: event retention is switched off")
-		return
+	} else {
+		tasks = append(tasks, task{
+			name:  "event retention",
+			every: a.EventPruneInterval,
+			run:   a.pruneEvents,
+		})
 	}
-	tasks := []task{{
-		name:  "event retention",
-		every: a.EventPruneInterval,
-		run:   a.pruneEvents,
-	}}
 	for _, t := range tasks {
 		a.bg.Add(1)
 		go func() {

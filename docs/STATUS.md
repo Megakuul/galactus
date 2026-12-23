@@ -449,6 +449,8 @@ Tests use small stand-in files and a made-up reading of the free space.
 - **Self-update** (D87): `checks.prune-generations` runs the real `nix-env` on a
   made-up profile with 44 generations, with stand-ins for the boot menu and the
   garbage collection, failures included. The finished update script was built.
+- **Job logs** (D88): the size limit, the age limit with room to spare, an open
+  job's output kept in both (`internal/nodes`).
 
 Never tried on the real server: a disk that really gets short; the first sweep
 over its old sessions; the shared store with a whole devShell in it and with many

@@ -35,8 +35,13 @@ type Tunables struct {
 	// JobLogDirBytes caps the stored output of all jobs together; the output
 	// of the jobs written to longest ago is deleted first, never that of an
 	// open job.
-	// Default 2 GiB.
+	// Default 256 MiB.
 	JobLogDirBytes int64
+
+	// JobLogMaxAge is how long the output of a job that has ended is stored
+	// after its last write.
+	// Default 30 days.
+	JobLogMaxAge time.Duration
 
 	// MaxJobsFactor bounds the open jobs of one node to
 	// max(1, ceil(MaxJobsFactor x core limit)); see "job cap" in sched.go.
@@ -77,7 +82,8 @@ func defaultTunables() Tunables {
 		ReconnectGrace:   60 * time.Second,
 		ReattachSettle:   10 * time.Second,
 		JobLogBytes:      16 << 20,
-		JobLogDirBytes:   2 << 30,
+		JobLogDirBytes:   256 << 20,
+		JobLogMaxAge:     30 * 24 * time.Hour,
 		MaxJobsFactor:    2,
 		StarvationAfter:  5 * time.Minute,
 		StartAttempts:    3,

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -392,6 +393,43 @@ func TestJobLogDirCap(t *testing.T) {
 		t.Fatalf("open job's output after pruning: %d messages", len(got))
 	}
 	n.send(proto.MsgJobExit, id, proto.JobExit{})
+	waitExit(t, h)
+}
+
+// Output older than the age limit goes even with room to spare; that of an
+// open job stays.
+func TestJobLogMaxAge(t *testing.T) {
+	r := newRig(t, func(s *Service) { s.JobLogMaxAge = time.Hour })
+	n := r.enrol("laptop")
+	n.connect(testCaps())
+	h := r.run(basicReq())
+	open := n.expectStart().JobID
+	n.out(open, 1, "still running")
+	eventually(t, func() bool { return lastSeq(h) == 1 })
+	dir := r.svc.cfg.JobLogsDir()
+	for name, age := range map[string]time.Duration{
+		open + ".log": 2 * time.Hour, "old.log": 2 * time.Hour, "old.tail.3": 2 * time.Hour,
+		"long.log": 2 * time.Hour, "long.tail.0": time.Minute, "new.log": 59 * time.Minute,
+	} {
+		p, when := filepath.Join(dir, name), time.Now().Add(-age)
+		if name != open+".log" {
+			if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.Chtimes(p, when, when); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.svc.PruneJobLogs()
+	_, files := logDirSize(t, dir)
+	slices.Sort(files)
+	want := []string{open + ".log", "long.log", "long.tail.0", "new.log"}
+	slices.Sort(want)
+	if !slices.Equal(files, want) {
+		t.Errorf("left %v, want %v", files, want)
+	}
+	n.send(proto.MsgJobExit, open, proto.JobExit{})
 	waitExit(t, h)
 }
 
