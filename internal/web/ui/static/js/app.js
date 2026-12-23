@@ -13,6 +13,7 @@ import * as data from './core/data.js';
 import * as prefs from './core/prefs.js';
 import { me, can, isAdmin, mayUse, shares } from './core/me.js';
 import { inviteToken } from './lib/access.js';
+import { movedTo } from './lib/settings.js';
 import { diskBanner } from './lib/disk.js';
 import { scope } from './core/store.js';
 import { toast, menu, errorBox, empty } from './ui/kit.js';
@@ -44,8 +45,8 @@ const ROUTES = [
   { re: /^\/(deployments)\/([^/]+)$/, nav: 'deploy', needs: 'instance.manage', view: view(() => import('./views/deploy.js')), params: ['kind', 'id'] },
   { re: /^\/accounts$/, nav: 'accounts', view: view(() => import('./views/accounts.js')) },
   { re: /^\/accounts\/([^/]+)\/login$/, nav: 'accounts', view: view(() => import('./views/terminal.js')), params: ['id'], args: { kind: 'login' }, immersive: true, scene: 'work' },
-  { re: /^\/users$/, nav: 'users', needs: 'users.manage', view: view(() => import('./views/users.js')) },
-  { re: /^\/settings$/, nav: 'settings', view: view(() => import('./views/settings.js')) },
+  { re: /^\/profile$/, nav: 'profile', view: view(() => import('./views/profile.js')) },
+  { re: /^\/settings$/, nav: 'settings', needs: 'instance.manage', view: view(() => import('./views/settings.js')) },
 ];
 
 const NAV = [
@@ -55,8 +56,8 @@ const NAV = [
   { id: 'nodes', href: '/nodes', label: 'Fleet', icon: 'fleet', key: 'f' },
   { id: 'deploy', href: '/deploy', label: 'Deploy', icon: 'rocket', key: 'd', more: true, needs: 'instance.manage' },
   { id: 'accounts', href: '/accounts', label: 'Accounts', icon: 'accounts', key: 'a', more: true },
-  { id: 'users', href: '/users', label: 'Users', icon: 'user', key: 'u', more: true, needs: 'users.manage' },
-  { id: 'settings', href: '/settings', label: 'Settings', icon: 'settings', key: ',', more: true },
+  { id: 'profile', href: '/profile', label: 'Profile', icon: 'user', key: 'm', more: true, foot: true },
+  { id: 'settings', href: '/settings', label: 'Settings', icon: 'settings', key: ',', more: true, foot: true, needs: 'instance.manage' },
 ];
 
 /** The screens this user has. */
@@ -101,12 +102,11 @@ function buildChrome() {
   const askBtn = h('button', { class: 'ask-fab', type: 'button', title: 'Ask about a project (Q)', aria: { label: 'Ask about a project' }, hidden: true, onclick: () => toggleChat() }, icon('message'));
   const rail = h('nav', { class: 'rail', aria: { label: 'Main' } },
     h('a', { class: 'rail-brand', href: '/', aria: { label: 'Galactus home' } }, h('img', { src: new URL('../icons/icon.svg', import.meta.url).href, alt: '', width: 34, height: 34 })),
-    nav().filter((n) => n.id !== 'settings').map(link),
+    nav().filter((n) => !n.foot).map(link),
     h('div', { class: 'rail-spacer' }),
     conn,
-    h('button', { type: 'button', title: 'Search and commands (Ctrl K)', onclick: () => openPalette() }, icon('search'), h('span', null, 'Search')),
     bell,
-    link(NAV.find((n) => n.id === 'settings')));
+    nav().filter((n) => n.foot).map(link));
 
   const moreBtn = h('button', { type: 'button', dataset: { nav: 'more' }, aria: { haspopup: 'dialog' } }, icon('more'), h('span', null, 'More'), badge());
   moreBtn.addEventListener('click', () => {
@@ -213,6 +213,8 @@ async function render() {
   // An invitation link is /#/invite/<token>: the fragment stays out of every
   // request log. The door handles it.
   if (path !== '/login' && inviteToken(location.hash)) { navigate(`/login${location.hash}`, { replace: true }); return; }
+  const moved = authed && movedTo(path, location.hash, can('instance.manage'));
+  if (moved) { navigate(moved, { replace: true }); return; }
   const found = match(path);
   if (!found) {
     disposeCurrent();

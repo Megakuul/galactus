@@ -359,8 +359,8 @@ ssh root@galactus.example.org journalctl -u galactus | grep -i 'setup token'
 ```
 
 Paste it into the setup page and register a passkey (phone, security key or
-platform authenticator). Register a second passkey right away under
-Settings: passkeys are bound to the UI host, and losing your only one locks
+platform authenticator). Register a second passkey right away in your
+Profile: passkeys are bound to the UI host, and losing your only one locks
 you out until you clear the passkeys in the database. **(not run against a
 real browser)**
 

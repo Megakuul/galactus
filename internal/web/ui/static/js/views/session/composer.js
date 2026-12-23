@@ -257,7 +257,7 @@ export function createComposer(model, opts) {
         b.addEventListener('click', () => pickSlash(p));
         return b;
       }) : h('div', { class: 'slash-empty small muted' }, 'No quick prompt matches.'),
-      h('a', { class: 'slash-manage xs', href: '/settings#prompts' }, icon('settings'), 'Manage quick prompts'));
+      h('a', { class: 'slash-manage xs', href: '/profile#prompts' }, icon('settings'), 'Manage quick prompts'));
   }
 
   function pickSlash(p) {

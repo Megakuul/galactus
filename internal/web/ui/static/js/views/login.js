@@ -88,7 +88,7 @@ export function mount(root, _params, ctx) {
           await auth.register({ setupToken: value, userName: who.value.trim(), name: name.value.trim() || auth.deviceName() });
         } catch (e2) {
           // Someone (you, elsewhere) already finished setup.
-          if (e2 && e2.status === 401) { showLogin('A passkey already exists on this server. Log in with it; more can be added in Settings.'); return; }
+          if (e2 && e2.status === 401) { showLogin('A passkey already exists on this server. Log in with it; more can be added in your profile.'); return; }
           if (e2 && e2.status === 403) token.select();
           throw new Error(explain(e2, 'setup'));
         }

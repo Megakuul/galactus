@@ -410,8 +410,19 @@ Provide a panel (or maybe show it in the fleet panel) that shows stats about the
 what uses them. [x] Cleaning up was finished the same day (D82, D84), private
 Nix stores included; it now also works on further disks. [x] All disks are used:
 free ones are taken by themselves, those with data are listed and left alone
-(D90). What was tested is in `docs/STATUS.md`.
+(D91). What was tested is in `docs/STATUS.md`.
 
 - [ ] **For the owner:** look at Fleet > This server after the update. If the
   server's second disk (40 GB, `sdb`) is listed as **Not used**, it has something
   on it; the page shows why and how to hand it over.
+
+### Written down as an idea, started 2026-12-23 (Profile and Settings)
+weird bug in the settings tab: if i say create signing key it asks for confirmation but that confirmation thing is BEHIND the settings wtf. Also while fixing this: please also change settings to have a settings (which is only for admins and also contains rbac or instance settings) and one for the user (user profile settings like commit things) split this up cleanly... what I dont need anymore on the other hand is the search button in the left bottom bar
+
+**Audit:** [x] Galactus's dialog makes way while a passkey prompt is open; the
+likely cause, seen with a stand-in for a password manager. [x] Profile for
+everybody, Settings with users and roles for administrators (D90). [x] No Search
+button in the left bar; `Ctrl/Cmd-K` still opens it, and on a phone the More menu.
+
+- [ ] **For the owner:** create a signing key once with your own password
+  manager or passkey and see that its prompt is in front.
