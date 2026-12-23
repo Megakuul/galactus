@@ -409,8 +409,8 @@ not signed.
 - `internal/project` with real git and a fake GitHub: delivered, pushed
   automatically but not delivered, pull requests open, closed, and merged by
   squashing with the branch deleted.
-- `TestFinishedSessionsClose` end to end: a shipped idea closes, its directory
-  with a read-only store is gone from the disk, and one with an undelivered
+- `TestFinishedSessionsClose` end to end: a shipped idea closes, its read-only
+  store is gone from the disk (since D84 the rest later), and one with an undelivered
   commit stays until it is shipped.
 - The settings and the session panel in headless Chromium against the demo
   server.
@@ -431,7 +431,13 @@ Tests use small stand-in files and a made-up reading of the free space.
   sessions, delegates, handoffs and ideas, and the message to a working session
   (`internal/disk`, `internal/session`, `internal/autoidea`, `internal/api`).
 
-Never tried on the real server: a disk that really gets short.
+- **Cleanup** (D84, changes D82): at the end only caches go, a week later the
+  rest, never unsaved work; sessions that ended earlier; links an agent made in
+  its home; a restart in between (`internal/session`, `internal/project`, and
+  `TestFinishedSessionsClose` end to end).
+
+Never tried on the real server: a disk that really gets short; the first sweep
+over its old sessions.
 
 ### Production cluster: what was run
 

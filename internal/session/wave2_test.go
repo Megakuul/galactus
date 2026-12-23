@@ -649,8 +649,8 @@ func TestAddFile(t *testing.T) {
 	}
 }
 
-// TestCheckoutLifecycle: Close releases the working tree, never silently
-// loses work in it, and discards it only on the explicit second Close.
+// TestCheckoutLifecycle: Close leaves the working tree, says what is only
+// there, and discards that only on the explicit second Close.
 func TestCheckoutLifecycle(t *testing.T) {
 	h := newHarness(t, config.Sandbox{Disabled: true})
 
@@ -708,6 +708,9 @@ func TestCheckoutLifecycle(t *testing.T) {
 	if err := h.m.Close(ctx, second.ID); err != nil {
 		t.Fatal(err)
 	}
+	h.age(first.ID, month)
+	h.age(second.ID, month)
+	h.sweep()
 	if !contains(h.projects.released, first.ID) || contains(h.projects.released, second.ID) {
 		t.Errorf("the successor releases the tree under the ID it was checked out for: %v", h.projects.released)
 	}

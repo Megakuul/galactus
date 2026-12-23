@@ -253,6 +253,7 @@ a.row:hover, button.row:hover { background: var(--surface-2); text-decoration: n
 .setting { display: flex; align-items: center; gap: var(--s-4); padding: var(--s-3) var(--s-4); min-height: 60px; }
 .setting + .setting { border-top: 1px solid var(--line); }
 .setting-text { flex: 1; min-width: 0; }
+.setting > .select { width: auto; max-width: 60%; flex: none; }
 .setting-title { font-weight: 550; }
 .setting-hint { color: var(--text-2); font-size: var(--fs-sm); line-height: 1.4; }
 

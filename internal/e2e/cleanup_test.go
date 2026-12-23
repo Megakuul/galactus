@@ -64,7 +64,15 @@ echo two > two.txt && echo two >> docs/DECISIONS.md && git add -A && git commit 
 	}
 
 	c.call("PUT", "/sessions/cleanup", map[string]any{"idea_minutes": 0, "intervened_minutes": 0, "other_minutes": 0}, nil)
-	c.await("the shipped session to close and its files to go", turnTimeout, func() (bool, string) {
+	c.await("the shipped session to close and its caches to go", turnTimeout, func() (bool, string) {
+		_, err := os.Lstat(filepath.Join(base(shipped.SessionID), "home", ".local", "share", "nix"))
+		return os.IsNotExist(err) && c.session(shipped.SessionID).State == core.SessionClosed, mustJSON(c.session(shipped.SessionID))
+	})
+	if _, err := os.Stat(filepath.Join(base(shipped.SessionID), "uploads")); err != nil || tree(shipped.SessionID) == "" {
+		t.Errorf("more than its caches is gone: %v", err)
+	}
+	c.call("PUT", "/sessions/cleanup", map[string]any{"folder_days": 0}, nil)
+	c.await("its other files to go when their time is over", turnTimeout, func() (bool, string) {
 		_, err := os.Lstat(base(shipped.SessionID))
 		se := c.session(shipped.SessionID)
 		left, _ := filepath.Glob(filepath.Join(s.dir, "data", "sessions", ".removing-*"))

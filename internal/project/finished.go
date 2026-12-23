@@ -34,6 +34,30 @@ func (s *Service) Unfinished(ctx context.Context, projectID, sessionID string) (
 	return s.finished(ctx, projectID, sessionID, false)
 }
 
+// Unsaved says what removing a checkout would lose: changes that are not
+// committed and commits that are only there. "" for nothing, also when there
+// is no checkout.
+func (s *Service) Unsaved(ctx context.Context, projectID, sessionID string) (string, error) {
+	p, err := s.store.GetProject(ctx, projectID)
+	if err != nil {
+		return "", err
+	}
+	unlock := s.lock(p.ID)
+	defer unlock()
+	dir, err := s.existingCheckout(p, sessionID)
+	if errors.Is(err, core.ErrNotFound) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	in, err := s.inspect(ctx, p, dir)
+	if err != nil {
+		return "", err
+	}
+	return in.wouldLose(p), nil
+}
+
 // ReleaseFinished removes a checkout if Unfinished has nothing to say about
 // it, in one step. Otherwise it returns an error wrapping core.ErrConflict
 // with what is missing and leaves the checkout alone.

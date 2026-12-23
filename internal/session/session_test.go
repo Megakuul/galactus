@@ -777,8 +777,8 @@ func TestCloseSession(t *testing.T) {
 	if got.QueuedMessages != 0 {
 		t.Errorf("a closed session has %d queued messages", got.QueuedMessages)
 	}
-	if !h.projects.wasReleased(s.ID) {
-		t.Error("closing must release a working tree that holds nothing unsaved")
+	if h.projects.wasReleased(s.ID) {
+		t.Error("closing deleted the working tree at once")
 	}
 }
 

@@ -390,8 +390,8 @@ job logs, none of it ever deleted.
 
 - [x] 1. Disk guard: a warning on every page, and below a second level nothing
   new starts (D83).
-- [ ] 2. Cleanup of what sessions leave behind: caches when a session ends, the
-  whole folder after a number of days.
+- [x] 2. Cleanup of what sessions leave behind: caches when a session ends, the
+  whole folder after a number of days (D84), also for sessions that ended before.
 - [ ] 3. One shared Nix store for sessions instead of a private one each, with the
   protection of M2 kept.
 - [ ] 4. One Go build cache and module cache per project.

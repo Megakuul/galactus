@@ -10,6 +10,13 @@ export function waitChoices(minutes) {
   return all.sort((a, b) => a - b).map((m) => ({ value: String(m), label: m ? waitText(m) : 'At once' }));
 }
 
+/** How long the files of closed sessions stay, with the time in force among the choices. */
+export function dayChoices(days) {
+  const all = [0, 1, 3, 7, 14, 30, 90];
+  if (!all.includes(days)) all.push(days);
+  return all.sort((a, b) => a - b).map((d) => ({ value: String(d), label: d ? `After ${d === 1 ? 'a day' : `${d} days`}` : 'At once' }));
+}
+
 /** One line on when an idle session closes: a core.CleanupSession, or null. */
 export function cleanupText(c, now = Date.now()) {
   if (!c) return '';

@@ -4,7 +4,7 @@
 import { h, mount as fill } from '../core/dom.js';
 import * as api from '../core/api.js';
 import * as data from '../core/data.js';
-import { cleanupText, waitChoices } from '../lib/cleanup.js';
+import { cleanupText, dayChoices, waitChoices } from '../lib/cleanup.js';
 import { gbChoices } from '../lib/disk.js';
 import { fmtBytes } from '../lib/format.js';
 import { section, setting, select, toggle, skeleton, errorBox, note, toastError } from '../ui/kit.js';
@@ -14,8 +14,8 @@ export function cleanup(s) {
   const body = h('div', { class: 'vstack gap-3' });
   const space = h('div', { hidden: true });
   sec.append(
-    h('p', { class: 'st-lead' }, 'A session that is done is closed after a while, which deletes its working tree and everything its agent installed. The conversation, the branch and the artifacts stay. A session with undelivered work, an open question, a queued message or a running job stays open.'),
-    body, space);
+    h('p', { class: 'st-lead' }, 'A session that is done is closed after a while. Closing deletes the caches of its agent at once, and its other files and working tree some days later. The conversation, the branch, the artifacts and work that is nowhere else stay. A session with undelivered work, an open question, a queued message or a running job stays open.'),
+    h('div', { class: 'vstack gap-3' }, body, space));
 
   const change = async (part) => {
     try { data.cleanup.set(await api.sessions.setCleanup(part)); } catch (err) { toastError(err); paint(); }
@@ -24,6 +24,12 @@ export function cleanup(s) {
     const el = select(waitChoices(v[key]), String(v[key]), { 'aria-label': title, disabled: !v.enabled });
     el.addEventListener('change', () => change({ [key]: Number(el.value) }));
     return setting(title, hint, el);
+  };
+  const folder = (v) => {
+    const title = 'Files of closed sessions';
+    const el = select(dayChoices(v.folder_days), String(v.folder_days), { 'aria-label': title });
+    el.addEventListener('change', () => change({ folder_days: Number(el.value) }));
+    return setting(title, 'When attached files, the working tree and the rest of a closed session are deleted.', el);
   };
   const paint = () => {
     const st = data.cleanup.value;
@@ -35,7 +41,8 @@ export function cleanup(s) {
         setting('Close finished sessions', 'Off, sessions stay until you close them.', toggle(v.enabled, (on) => change({ enabled: on }), 'Close finished sessions')),
         wait('idea_minutes', 'Ideas you left alone', 'After the idea was implemented and delivered.', v),
         wait('intervened_minutes', 'Ideas you took part in', 'After the last thing that happened, for example when you wrote a message in it.', v),
-        wait('other_minutes', 'All other sessions', 'After the last thing that happened.', v)),
+        wait('other_minutes', 'All other sessions', 'After the last thing that happened.', v),
+        folder(v)),
       kept.length ? h('div', { class: 'list boxed' }, kept.map((x) => {
         const sess = data.sessions.get(x.session_id);
         return h('a', { class: 'row', href: `/sessions/${x.session_id}` }, h('div', { class: 'row-body' },

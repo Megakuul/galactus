@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanupText, waitChoices, closedText } from '../ui/static/js/lib/cleanup.js';
+import { cleanupText, dayChoices, waitChoices, closedText } from '../ui/static/js/lib/cleanup.js';
 import { Timeline } from '../ui/static/js/lib/timeline.js';
 
 test('an idle session says when it closes or what keeps it', () => {
@@ -14,6 +14,7 @@ test('an idle session says when it closes or what keeps it', () => {
 test('a wait that is not among the choices is added in its place', () => {
   assert.deepEqual(waitChoices(120).map((c) => c.value), ['0', '10', '60', '120', '360', '1440', '4320', '10080', '43200']);
   assert.equal(waitChoices(10).length, 8);
+  assert.deepEqual(dayChoices(5).slice(2, 5).map((c) => c.label), ['After 3 days', 'After 5 days', 'After 7 days']);
 });
 
 test('the timeline knows that a session was closed automatically', () => {
