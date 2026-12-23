@@ -89,6 +89,7 @@ no error. 409 when a terminal is attached or the session is a delegate.
 | GET | `/nodes` | -> `[Node]` |
 | GET | `/nodes/{id}` | -> `Node` |
 | DELETE | `/nodes/{id}` | -> `{}` |
+| PUT | `/nodes/{id}/name` | `{"name"}` -> `{}`. 1 to 63 letters, digits, `.`, `_`, `-`, starting with a letter or digit (else 400); 409 when another node has the name, in any case |
 | PUT | `/nodes/{id}/limits` | `Limits` -> `{}` |
 | POST | `/nodes/enrol-token` | `{"ttl_minutes": 30}` -> `EnrolCommand`: `{"token": "...", "command": "galactus-node enrol ... && galactus-node run", "enrol": "galactus-node enrol --url ... --token ...", "permission_flags": ["--allow-screenshots=false", "--allow-local-tunnels=false", "--allow-display=false"], "isolation_flag": "--require-isolation", "run": "galactus-node run", "service": "galactus-node service install"}` (see "Enrol command" below) |
 | GET | `/nodes/{id}/screenshot` | -> `image/png` |

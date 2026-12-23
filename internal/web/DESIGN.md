@@ -92,6 +92,14 @@ it does not, pass `label: true` so it carries the name. Do not recolour a
 mark beyond the single agent colour, distort it, or combine it with other
 artwork.
 
+**Vendor marks** are a third set, `ui/static/icons/vendors.svg`, used only
+through `vendorMark()` (or `tag(text, { mark })`): the makers of a node's
+system, processor and graphics. `js/lib/vendor.js` decides which one applies.
+They take the colour of the text around them, never a brand colour, and the
+name is always written next to them or in the tooltip. Wordmarks (AMD, Intel,
+Arm) keep their proportions and are drawn lower so that they weigh the same.
+Without a mark the plain icon stands there.
+
 **Project marks** (`projectMark()` in `js/ui/project-icon.js`) stand next to
 a project's name wherever one is named. A project with an icon in its
 repository (a favicon or app icon; see docs/API.md, Revision 5) is shown with

@@ -306,6 +306,14 @@ func (ss *session) runJob(sc *streamConn, jr core.JobRequest, req wire.RunReques
 	if req.NoRerun || jr.TTY || jr.Detach {
 		reruns = 0
 	}
+	// A machine asked for by name stays the one meant when it is renamed
+	// while the job runs: the next run then asks for it by its ID.
+	pin := ""
+	if jr.Needs.Node != "" {
+		if n, err := ss.nodes().Get(ss.ctx, jr.Needs.Node); err == nil {
+			pin = n.ID
+		}
+	}
 	var exit *proto.JobExit
 	for attempt := 1; ; attempt++ {
 		var ok bool
@@ -318,6 +326,11 @@ func (ss *session) runJob(sc *streamConn, jr core.JobRequest, req wire.RunReques
 		entry.mu.Unlock()
 		if canceled || attempt > reruns || stdinUsed.Load() || runCtx.Err() != nil {
 			break
+		}
+		if pin != "" {
+			if n, err := ss.nodes().Get(ss.ctx, jr.Needs.Node); err != nil || n.ID != pin {
+				jr.Needs.Node = pin
+			}
 		}
 		var why string
 		switch exit.Reason {

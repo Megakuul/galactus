@@ -381,6 +381,7 @@ export const nodes = {
   list: (o) => list('/nodes', o),
   get: (id, o) => get(`/nodes/${e(id)}`, o),
   remove: (id) => del(`/nodes/${e(id)}`),
+  rename: (id, name) => put(`/nodes/${e(id)}/name`, { name }),
   setLimits: (id, limits) => put(`/nodes/${e(id)}/limits`, limits),
   enrolToken: (ttlMinutes) => post('/nodes/enrol-token', { ttl_minutes: ttlMinutes }),
   // Must be fetched and shown from a blob: URL; an <img src> is refused.

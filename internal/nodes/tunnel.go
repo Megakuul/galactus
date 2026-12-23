@@ -66,7 +66,7 @@ func (s *Service) Dial(ctx context.Context, nodeID, jobID string, port int) (io.
 			// there is nothing to tell the node.
 			t.abandon(false)
 			if err == nil || err == io.EOF {
-				err = fmt.Errorf("node %q closed the tunnel before it was open", c.nodeName)
+				err = fmt.Errorf("node %q closed the tunnel before it was open", c.name())
 			}
 			return nil, fmt.Errorf("port %d: %w", port, err)
 		}
@@ -76,7 +76,7 @@ func (s *Service) Dial(ctx context.Context, nodeID, jobID string, port int) (io.
 		return nil, ctx.Err()
 	case <-timer.C:
 		t.abandon(true)
-		return nil, fmt.Errorf("node %q did not answer the request to open port %d within %s", c.nodeName, port, s.tunnelOpenTimeout)
+		return nil, fmt.Errorf("node %q did not answer the request to open port %d within %s", c.name(), port, s.tunnelOpenTimeout)
 	}
 }
 
@@ -148,7 +148,7 @@ func (c *conn) onTunnelClose(id string, tc proto.TunnelClose) {
 	}
 	c.forget(t)
 	if tc.Error != "" {
-		t.fail(fmt.Errorf("node %q: %s", c.nodeName, tc.Error))
+		t.fail(fmt.Errorf("node %q: %s", c.name(), tc.Error))
 	} else {
 		t.fail(io.EOF)
 	}
@@ -375,14 +375,14 @@ func (s *Service) Screenshot(ctx context.Context, nodeID string) ([]byte, error)
 	select {
 	case shot := <-ch:
 		if shot.Error != "" {
-			return nil, fmt.Errorf("screenshot on node %q failed: %s", c.nodeName, shot.Error)
+			return nil, fmt.Errorf("screenshot on node %q failed: %s", c.name(), shot.Error)
 		}
 		if len(shot.PNG) == 0 {
-			return nil, fmt.Errorf("node %q returned an empty screenshot", c.nodeName)
+			return nil, fmt.Errorf("node %q returned an empty screenshot", c.name())
 		}
 		return shot.PNG, nil
 	case <-timer.C:
-		return nil, fmt.Errorf("node %q did not deliver a screenshot within %s", c.nodeName, s.screenshotTimeout)
+		return nil, fmt.Errorf("node %q did not deliver a screenshot within %s", c.name(), s.screenshotTimeout)
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}

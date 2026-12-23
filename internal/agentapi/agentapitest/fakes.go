@@ -77,6 +77,17 @@ func (f *Nodes) Remove(ctx context.Context, id string) error { return errNotImpl
 func (f *Nodes) SetLimits(ctx context.Context, id string, l proto.Limits) error {
 	return errNotImplemented
 }
+func (f *Nodes) Rename(ctx context.Context, id, name string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for i := range f.nodes {
+		if f.nodes[i].ID == id {
+			f.nodes[i].Name = name
+			return nil
+		}
+	}
+	return core.ErrNotFound
+}
 func (f *Nodes) NewEnrolToken(ctx context.Context, ttl time.Duration) (string, error) {
 	return "", errNotImplemented
 }

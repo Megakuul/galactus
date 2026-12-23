@@ -741,6 +741,33 @@ func TestRunAgainWithMoreMemory(t *testing.T) {
 	}
 }
 
+// The second run goes to the machine that was asked for, also when it got
+// another name meanwhile.
+func TestRunAgainOnARenamedNode(t *testing.T) {
+	f := newFixture(t, workstation())
+	node := workstation()
+	var runs atomic.Int32
+	f.nodes.Script = func(j *agentapitest.Job) {
+		j.Phase(proto.PhaseRunning, "")
+		if runs.Add(1) == 1 {
+			if err := f.nodes.Rename(context.Background(), node.ID, "renamed"); err != nil {
+				t.Error(err)
+			}
+			j.ExitWith(proto.JobExit{ExitCode: -1, Reason: core.JobReasonNodeLost, Error: "gone"})
+			return
+		}
+		j.Exit(0)
+	}
+	path, _ := f.open(t, "s1", "p1")
+	r := (cl{path}).run(t, wire.RunRequest{Argv: []string{"make"}, Cwd: f.dir, Needs: core.JobNeeds{Node: node.Name}}).collect(t)
+	if r.exit == nil || r.exit.ExitCode != 0 || r.exit.Reason != "" {
+		t.Fatalf("exit %+v err %+v, want the second run's", r.exit, r.err)
+	}
+	if reqs := f.nodes.Reqs(); len(reqs) != 2 || reqs[1].Needs.Node != node.ID {
+		t.Fatalf("requests %+v, want the second one pinned to %s", reqs, node.ID)
+	}
+}
+
 // A job whose machine is lost for good is run again from the start as a new
 // job; one that must not happen twice, or that read input, is not.
 func TestRunAgainAfterNodeLost(t *testing.T) {

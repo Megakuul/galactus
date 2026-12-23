@@ -253,8 +253,8 @@ export function statePill(state) {
   return pill(STATE_LABEL[state] || state || 'unknown', stateTone(state));
 }
 
-export function tag(text, { tone, icon: ic, title } = {}) {
-  return h('span', { class: 'tag', dataset: tone ? { tone } : null, title }, ic ? icon(ic) : null, text);
+export function tag(text, { tone, icon: ic, mark, title } = {}) {
+  return h('span', { class: 'tag', dataset: tone ? { tone } : null, title }, mark ? vendorMark(mark) : ic ? icon(ic) : null, text);
 }
 
 export const label = (text) => h('span', { class: 'label' }, text);
@@ -276,6 +276,17 @@ export function avatar(agent, { small = false, live = false, size = 0, label: na
   const glyph = h('svg:svg', { class: 'mark', 'aria-hidden': 'true', focusable: 'false' }, h('svg:use', { href: `${PROVIDERS}#${AGENT_GLYPH[agent] || 'unknown'}` }));
   return h('span', { class: ['avatar', AVATAR_SIZE[size] || (small && 'avatar-sm'), live && 'is-live'], dataset: { agent: agent || '' }, title: agentLabel(agent),
     role: named ? 'img' : null, 'aria-label': named ? agentLabel(agent) : null, 'aria-hidden': named ? null : 'true' }, glyph);
+}
+
+// The marks of the makers of a machine's system, processor and graphics.
+const VENDORS = new URL('../../icons/vendors.svg', import.meta.url).pathname;
+
+/**
+ * A maker's mark (see lib/vendor.js for the names), in the colour of the text
+ * around it. Decorative: what it stands for is always written next to it.
+ */
+export function vendorMark(mark) {
+  return h('svg:svg', { class: 'vmark', dataset: { mark }, 'aria-hidden': 'true', focusable: 'false' }, h('svg:use', { href: `${VENDORS}#${mark}` }));
 }
 
 export function agentTag(agent) {

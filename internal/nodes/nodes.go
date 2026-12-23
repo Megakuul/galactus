@@ -533,6 +533,64 @@ func (s *Service) Remove(ctx context.Context, id string) error {
 	return nil
 }
 
+// Rename gives a node another name. Everything stored goes by the node's ID,
+// so only what was asked for by name has to follow: jobs that have not ended
+// and are pinned to the old name stay pinned to the machine.
+func (s *Service) Rename(ctx context.Context, id, name string) error {
+	if !nodeNameRE.MatchString(name) {
+		return invalidf("%s", nodeNameRule)
+	}
+	// Enrolment checks and takes a name under the same lock.
+	s.enrolMu.Lock()
+	defer s.enrolMu.Unlock()
+
+	s.mu.Lock()
+	ns := s.nodes[id]
+	if ns == nil {
+		s.mu.Unlock()
+		return fmt.Errorf("node %q: %w", id, core.ErrNotFound)
+	}
+	if other := s.findLocked(name); other != nil && other != ns {
+		s.mu.Unlock()
+		return fmt.Errorf("nodes: %w: another node is already called %q", core.ErrConflict, other.node.Name)
+	}
+	old := ns.node.Name
+	if old == name {
+		s.mu.Unlock()
+		return nil
+	}
+	ns.node.Name = name
+	if ns.conn != nil {
+		ns.conn.nodeName.Store(&name)
+	}
+	for _, j := range s.jobs {
+		if strings.EqualFold(j.req.Needs.Node, old) {
+			j.req.Needs.Node, j.needsKey = id, ""
+		}
+	}
+	s.mu.Unlock()
+
+	if err := s.saveNode(ctx, ns); err != nil {
+		s.mu.Lock()
+		ns.node.Name = old
+		if ns.conn != nil {
+			ns.conn.nodeName.Store(&old)
+		}
+		s.mu.Unlock()
+		return fmt.Errorf("nodes: store name: %w", err)
+	}
+	s.mu.Lock()
+	snap, removed := ns.node, s.nodes[id] != ns
+	s.mu.Unlock()
+	if removed {
+		return fmt.Errorf("node %q: %w", id, core.ErrNotFound)
+	}
+	s.log.Info("node renamed", "node", name, "was", old, "id", id)
+	s.bus.Publish(core.TopicNode, snap)
+	s.kick() // what waiting jobs say they wait for names the node
+	return nil
+}
+
 // SetLimits stores what the user grants on a node and applies it to the
 // connected helper at once (requirement R7.3).
 func (s *Service) SetLimits(ctx context.Context, id string, l proto.Limits) error {

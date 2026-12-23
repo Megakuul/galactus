@@ -655,6 +655,9 @@ type Nodes interface {
 	Get(ctx context.Context, idOrName string) (Node, error)
 	Remove(ctx context.Context, id string) error
 	SetLimits(ctx context.Context, id string, l proto.Limits) error
+	// Rename gives a node another name. ErrInvalid for one it cannot have,
+	// ErrConflict when another node has it.
+	Rename(ctx context.Context, id, name string) error
 	// NewEnrolToken returns a one-time token valid for ttl.
 	NewEnrolToken(ctx context.Context, ttl time.Duration) (string, error)
 

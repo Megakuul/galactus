@@ -84,6 +84,8 @@ func (s *Service) pruneTokens(ctx context.Context) {
 	}
 }
 
+const nodeNameRule = "node name must be 1-63 characters of letters, digits, '.', '_' or '-' and start with a letter or digit"
+
 var nodeNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$`)
 
 func (s *Service) handleEnrol(w http.ResponseWriter, r *http.Request) {
@@ -148,7 +150,7 @@ func (s *Service) enrol(ctx context.Context, req proto.EnrolRequest) (proto.Enro
 	}
 
 	if !nodeNameRE.MatchString(req.Name) {
-		return none, http.StatusBadRequest, errors.New("node name must be 1-63 characters of letters, digits, '.', '_' or '-' and start with a letter or digit")
+		return none, http.StatusBadRequest, errors.New(nodeNameRule)
 	}
 	s.mu.Lock()
 	taken := s.findLocked(req.Name) != nil

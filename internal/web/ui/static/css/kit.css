@@ -140,6 +140,15 @@
   animation: orbit 1.6s linear infinite;
 }
 
+/* A maker's mark (icons/vendors.svg). --vm is the edge of a square mark; the
+   wide ones keep their proportions and are drawn lower, to weigh the same. */
+.vmark { --vm: 16px; --ratio: 1; --low: 1; display: block; flex: none; height: calc(var(--vm) * var(--low)); width: calc(var(--vm) * var(--low) * var(--ratio)); fill: currentColor; stroke: none; }
+.vmark[data-mark='nvidia'] { --ratio: 1.5; --low: .8; }
+.vmark[data-mark='intel'] { --ratio: 2.5; --low: .7; }
+.vmark[data-mark='arm'] { --ratio: 3.158; --low: .5; }
+.vmark[data-mark='amd'] { --ratio: 4; --low: .5; }
+.tag .vmark { --vm: 13px; }
+
 /* ------------------------------------------------------------------ cards */
 .card {
   display: block; position: relative; min-width: 0;

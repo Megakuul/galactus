@@ -83,7 +83,7 @@ func (h *bareHub) connect() *conn {
 	ctx, cancel := context.WithCancel(h.svc.bg)
 	h.sock = &scriptSocket{nullSocket: newNullSocket()}
 	c := &conn{
-		s: h.svc, nodeID: h.ns.node.ID, nodeName: h.ns.node.Name, ns: h.ns, ws: h.sock, ctx: ctx, cancel: cancel,
+		s: h.svc, nodeID: h.ns.node.ID, ns: h.ns, ws: h.sock, ctx: ctx, cancel: cancel,
 		async:   make(chan []byte, asyncSendBacklog),
 		orphans: map[string]bool{},
 		tunnels: map[string]*tunnel{},

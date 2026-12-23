@@ -324,6 +324,9 @@ func (f *fakeNodes) Remove(_ context.Context, id string) error {
 func (f *fakeNodes) SetLimits(_ context.Context, id string, l proto.Limits) error {
 	return f.rec.call("Nodes.SetLimits %s %v", id, l.Cores)
 }
+func (f *fakeNodes) Rename(_ context.Context, id, name string) error {
+	return f.rec.call("Nodes.Rename %s %s", id, name)
+}
 func (f *fakeNodes) NewEnrolToken(_ context.Context, ttl time.Duration) (string, error) {
 	return "enrol-tok", f.rec.call("Nodes.NewEnrolToken %s", ttl)
 }

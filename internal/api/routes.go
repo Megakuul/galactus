@@ -142,6 +142,7 @@ func (s *Server) routes() {
 	h("POST /nodes/enrol-token", ruleCan(access.EnrolNodes), s.enrolToken)
 	h("GET /nodes/{id}", ruleOn(access.Node, access.Use), s.getNode)
 	h("DELETE /nodes/{id}", ruleOn(access.Node, access.Manage), s.removeNode)
+	h("PUT /nodes/{id}/name", ruleOn(access.Node, access.Manage), s.renameNode)
 	h("PUT /nodes/{id}/limits", ruleOn(access.Node, access.Manage), s.setNodeLimits)
 	h("GET /nodes/{id}/screenshot", ruleOn(access.Node, access.Manage), s.nodeScreenshot)
 	h("GET /jobs/{id}", ruleJob(access.Read), s.getJob)
@@ -1471,6 +1472,20 @@ func (s *Server) removeNode(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.access.Forget(r.Context(), access.Node, r.PathValue("id")); err != nil {
 		s.log.Warn("api: sharing of a removed node not dropped", "err", err)
+	}
+	writeJSON(w, http.StatusOK, empty)
+}
+
+func (s *Server) renameNode(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Name string `json:"name"`
+	}
+	if !readJSON(w, r, &in, false) {
+		return
+	}
+	if err := s.deps.Nodes.Rename(r.Context(), r.PathValue("id"), in.Name); err != nil {
+		s.writeErr(w, r, err)
+		return
 	}
 	writeJSON(w, http.StatusOK, empty)
 }

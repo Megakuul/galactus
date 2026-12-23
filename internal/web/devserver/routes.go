@@ -7,6 +7,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -36,6 +37,10 @@ func notFound(what string) error { return fmt.Errorf("%s %w", what, core.ErrNotF
 func invalid(format string, a ...any) error {
 	return &apiError{http.StatusBadRequest, fmt.Sprintf(format, a...)}
 }
+
+// nodeNameRE is the rule of internal/nodes.
+var nodeNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$`)
+
 func conflict(format string, a ...any) error {
 	return &apiError{http.StatusConflict, fmt.Sprintf(format, a...)}
 }
@@ -606,6 +611,29 @@ func (s *server) routes(mux *http.ServeMux) {
 		delete(s.nodes, id)
 		delete(s.shares, kindNode+"/"+id)
 		s.publish(core.TopicNodeRemoved, id)
+		return empty{}, nil
+	})
+	api("PUT /nodes/{id}/name", func(r *http.Request) (any, error) {
+		var in struct {
+			Name string `json:"name"`
+		}
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		n := s.nodes[r.PathValue("id")]
+		switch {
+		case n == nil:
+			return nil, notFound("node")
+		case !nodeNameRE.MatchString(in.Name):
+			return nil, invalid("a node name has 1 to 63 letters, digits, '.', '_' or '-' and starts with a letter or digit")
+		}
+		for _, o := range s.nodes {
+			if o != n && (o.ID == in.Name || strings.EqualFold(o.Name, in.Name)) {
+				return nil, conflict("another node is already called %q", in.Name)
+			}
+		}
+		n.Name = in.Name
+		s.publish(core.TopicNode, n)
 		return empty{}, nil
 	})
 	api("PUT /nodes/{id}/limits", func(r *http.Request) (any, error) {

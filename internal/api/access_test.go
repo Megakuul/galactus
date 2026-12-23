@@ -136,6 +136,7 @@ func TestSharing(t *testing.T) {
 	wantStatus(t, e.do("DELETE", "/api/v1/accounts/a1", ""), 403)
 	wantStatus(t, e.do("POST", "/api/v1/accounts/a1/disabled", `{"disabled":true}`), 403)
 	wantStatus(t, e.do("DELETE", "/api/v1/nodes/n2", ""), 403)
+	wantStatus(t, e.do("PUT", "/api/v1/nodes/n2/name", `{"name":"mine"}`), 403)
 	wantStatus(t, e.do("PUT", "/api/v1/nodes/n2/limits", `{"cores":1}`), 403)
 	wantStatus(t, e.do("GET", "/api/v1/nodes/n2/screenshot", ""), 403)
 	wantStatus(t, e.do("GET", "/api/v1/nodes/n1", ""), 404)

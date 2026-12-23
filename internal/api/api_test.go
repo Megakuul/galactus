@@ -90,6 +90,7 @@ var routes = []route{
 	{"GET", "/nodes", "", "Nodes.List", `"id":"n1"`, true},
 	{"GET", "/nodes/n1", "", "Nodes.Get n1", `"id":"n1"`, true},
 	{"DELETE", "/nodes/n1", "", "Nodes.Remove n1", `{}`, true},
+	{"PUT", "/nodes/n1/name", `{"name":"mac-mini"}`, "Nodes.Rename n1 mac-mini", `{}`, true},
 	{"PUT", "/nodes/n1/limits", `{"cores":2.5,"memory_bytes":1024}`, "Nodes.SetLimits n1 2.5", `{}`, true},
 	{"POST", "/nodes/enrol-token", `{"ttl_minutes":5}`, "Nodes.NewEnrolToken 5m0s", `"token":"enrol-tok"`, true},
 	{"GET", "/nodes/n1/screenshot", "", "Nodes.Screenshot n1", "PNG", true},

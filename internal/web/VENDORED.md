@@ -89,6 +89,29 @@ and Gemini (Google). The fallback for an unknown provider is our own drawing.
   Galactus under their own name should make that decision again; replacing
   the five `<symbol>` elements is all it takes to ship without them.
 
+## Hardware and system marks
+
+`ui/static/icons/vendors.svg` holds the marks of the makers of a node's
+operating system, processor and graphics, shown in the fleet.
+
+- Package: `simple-icons` 16.41.0 (https://github.com/simple-icons/simple-icons,
+  CC0 1.0 for the packaging), `package/icons/<name>.svg`:
+  `apple`, `nixos`, `debian`, `ubuntu`, `fedora`, `archlinux`, `redhat`,
+  `opensuse`, `alpinelinux`, `rockylinux`, `almalinux`, `centos`, `linux`,
+  `nvidia`, `amd`, `intel`, `arm`, `qualcomm`. Integrity (npm
+  `dist.integrity`, verified on download 2026-12-23):
+  `sha512-29nOUWjDlGmcPn2IOPbYRsvDDPnQgtI3WHv2Fm/BD4eVe8rtdf+h07v4rAEco0B/jx9H3vsFjPbKZzrbzs/xbQ==`
+- `windows11` is from `simple-icons` 12.0.0; the current release has no
+  Windows mark. Integrity:
+  `sha512-KsqyGTRS1c9hp1oGEspCdp8qbqljjH199pUZZWR3DeStg2RBjzB3EJT9kLZ8tPlIrWOyktjj+TIgDQphYHq7XQ==`
+- Only the `d` attribute of each path is taken, unmodified. The `viewBox` of
+  the wide marks (NVIDIA, AMD, Intel, Arm) leaves out the empty space above
+  and below them.
+- The marks are trademarks of their owners, and CC0 covers the packaging, not
+  the trademarks. They are used as the provider marks above are: only to name
+  what a machine is made of, in one flat colour, unaltered (DECISIONS.md, D68).
+  This project is not affiliated with or endorsed by any of the owners.
+
 ## Notes
 
 - Both `.mjs` files end with a `sourceMappingURL` comment; the maps are not

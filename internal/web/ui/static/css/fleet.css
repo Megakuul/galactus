@@ -37,6 +37,10 @@
 }
 .node-glyph-lg { width: 44px; height: 44px; border-radius: var(--r-lg); }
 .node-glyph-lg .icon { width: 24px; height: 24px; }
+.node-glyph .vmark { --vm: 20px; }
+.node-glyph-lg .vmark { --vm: 24px; }
+/* What kind of machine it is, in front of its system. */
+.icon.node-kind { display: inline-block; width: 14px; height: 14px; margin-right: 5px; vertical-align: -2px; color: var(--text-3); }
 
 .node-card-live { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-4); align-items: end; }
 .node-card-fig { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; min-width: 52px; }

@@ -148,6 +148,9 @@ checked in headless Chromium only. How fast a weak phone draws the backdrop
 was not measured. `Assisted-by` (D65) is tested with real git, not yet with an
 agent in a session.
 
+Renaming nodes and the vendor marks in the fleet (D68) are tested and were
+looked at in headless Chromium with the demo data, not yet with the real fleet.
+
 The click sounds (tap, switches, sliders, copy) are short and almost dry since
 the owner heard the earlier ones as hollow; the other sounds are as in D54. They
 were measured in headless Chromium; the owner has not judged the new ones yet.

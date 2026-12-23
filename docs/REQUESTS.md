@@ -269,3 +269,12 @@ project and in the latest closed ones, and the work the open ones have not
 delivered (D67, tested; with the real Claude Code against a stand-in for its
 API). Not tried with a real model. Sessions of other projects stay out of reach;
 whether they should be is a question to the owner.
+
+### Written down as an idea, started 2026-12-23 (names and marks of nodes)
+ensure that I can rename fleet nodes in the panel and also give some vendor specific icons there
+
+**Audit:** [x] The pencil beside a node's name renames it, and nodes show the
+marks of their system, processor and graphics maker (D68). Tested; looked at in
+headless Chromium with the demo data, desktop and phone, dark and light. The
+maker of the computer itself (Dell, Lenovo, ...) is not shown: the helper does
+not report it. The helper's tray icon keeps the name from the enrolment.

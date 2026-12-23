@@ -229,6 +229,10 @@ func TestRoutes(t *testing.T) {
 		{"GET", "/nodes/atlas", nil, 200, false, []string{"capabilities"}},
 		{"PUT", "/nodes/atlas/limits", obj{"cores": 8, "memory_bytes": 8 << 30, "paused": false}, 200, false, nil},
 		{"PUT", "/nodes/atlas/limits", obj{"cores": 800}, 400, false, nil},
+		{"PUT", "/nodes/atlas/name", obj{"name": "atlas-2"}, 200, false, nil},
+		{"PUT", "/nodes/atlas/name", obj{"name": "two words"}, 400, false, nil},
+		{"PUT", "/nodes/atlas/name", obj{"name": "Callisto"}, 409, false, nil},
+		{"PUT", "/nodes/nope/name", obj{"name": "x"}, 404, false, nil},
 		{"POST", "/nodes/enrol-token", obj{"ttl_minutes": 30}, 200, false, []string{"token", "command", "enrol", "permission_flags", "isolation_flag", "run", "service", "setup", "install", "script", "machine"}},
 		{"DELETE", "/nodes/callisto", nil, 200, false, nil},
 

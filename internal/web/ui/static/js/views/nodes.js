@@ -10,11 +10,12 @@ import * as api from '../core/api.js';
 import { can, level, mayManage, mayUse, shares } from '../core/me.js';
 import { ownerTag, shareSetting } from '../ui/share.js';
 import {
-  busy, button, confirm, copyField, countdown, empty, errMsg, errorBox, gate, iconButton, label, meter, note, pill,
-  pullToRefresh, section, segmented, setting, sheet, skeleton, slider, statePill, tag, timeEl, toast, toggle,
+  busy, button, confirm, copyField, countdown, empty, errMsg, errorBox, field, gate, iconButton, label, meter, note, pill,
+  pullToRefresh, section, segmented, setting, sheet, skeleton, slider, statePill, tag, timeEl, toast, toggle, vendorMark,
 } from '../ui/kit.js';
 import { liveLog } from '../ui/content.js';
 import { machineInstall } from './machine.js';
+import { chipMark, nodeNameProblem, osMark, vendorName } from '../lib/vendor.js';
 import { GiB, clamp, debounce, fmtBytes, fmtCores, fmtDuration, fmtPercent, isZeroTime, plural, secondsBetween } from '../lib/format.js';
 
 // ------------------------------------------------------------ node facts
@@ -59,6 +60,14 @@ function nodeIcon(n) {
   if (c.has_battery) return 'laptop';
   return displaysOf(n).length ? 'display' : 'cpu';
 }
+
+const KIND_NAME = { vm: 'Virtual machine', laptop: 'Laptop', display: 'Desktop', cpu: 'Headless machine' };
+const kindIcon = (n) => icon(nodeIcon(n), { cls: 'node-kind', label: KIND_NAME[nodeIcon(n)] });
+
+/** The mark if there is one, else the plain icon. */
+const markOr = (mark, ic) => (mark ? vendorMark(mark) : icon(ic));
+/** What stands for a node: the mark of its system, else the kind of machine. */
+const nodeGlyph = (n) => markOr(osMark(capsOf(n)), nodeIcon(n));
 
 /** "RTX 4090" from "NVIDIA GeForce RTX 4090": the vendor is shown elsewhere. */
 function gpuShort(g) {
@@ -199,10 +208,10 @@ function cardBadges(n) {
   // First, so that it is never among the badges cut off at the end.
   const warn = isolationWarning(n);
   if (warn) out.push({ text: refusesJobs(n) ? 'refuses jobs' : 'not isolated', icon: 'alert', tone: 'warning', title: `${warn.text}. ${warn.title}.` });
-  if (cpu.threads) out.push({ text: `${cpu.threads} threads`, icon: 'cpu', title: `${cpu.cores || cpu.threads} cores, ${cpu.threads} threads` });
+  if (cpu.threads) out.push({ text: `${cpu.threads} threads`, icon: 'cpu', mark: chipMark(cpu), title: [cpu.model || vendorName(chipMark(cpu)), `${cpu.cores || cpu.threads} cores, ${cpu.threads} threads`].filter(Boolean).join(': ') });
   if (c.memory_bytes) out.push({ text: fmtBytes(c.memory_bytes, 0), icon: 'memory', title: 'Memory' });
   for (const g of gpusOf(n)) {
-    out.push({ text: gpuShort(g) + (g.vram_bytes ? ` · ${fmtBytes(g.vram_bytes, 0)}` : ''), icon: 'gpu', tone: 'accent', title: g.model });
+    out.push({ text: gpuShort(g) + (g.vram_bytes ? ` · ${fmtBytes(g.vram_bytes, 0)}` : ''), icon: 'gpu', mark: chipMark(g), tone: 'accent', title: g.model });
     const apis = apisOf(g).slice(0, 2).map(apiName);
     if (apis.length) out.push({ text: apis.join(' · '), title: 'Graphics and compute APIs' });
   }
@@ -239,9 +248,10 @@ function nodeCard(spark, n) {
     el.classList.toggle('is-active', selected);
     if (selected) el.setAttribute('aria-current', 'true'); else el.removeAttribute('aria-current');
     part('name', node.name, () => { name.textContent = node.name; });
-    part('glyph', nodeIcon(node), () => fill(glyph, icon(nodeIcon(node))));
+    part('glyph', osMark(c) + nodeIcon(node), () => fill(glyph, nodeGlyph(node)));
     part('state', st.key, () => fill(state, pill(st.text, st.tone)));
-    part('sub', [c.os_version, c.os, c.arch, node.online, node.last_seen].join('|'), () => fill(sub,
+    part('sub', [nodeIcon(node), c.os_version, c.os, c.arch, node.online, node.last_seen].join('|'), () => fill(sub,
+      osMark(c) ? kindIcon(node) : null,
       node.online ? null : [timeEl(node.last_seen, { prefix: 'last seen ' }), ' · '],
       [c.os_version || osName(node), c.arch].filter(Boolean).join(' · ')));
     cpu.textContent = node.online ? fmtPercent(l.cpu_percent) : '–';
@@ -350,10 +360,13 @@ function overview(s) {
 
   const gpuRow = (g) => {
     const m = meter('Utilisation', { thin: true });
+    const glyph = h('span', { class: 'node-glyph', 'aria-hidden': 'true' });
     const title = h('div', { class: 'row-title' });
     const sub = h('div', { class: 'row-sub' });
-    const row = h('a', { class: 'row', href: nodeHref(g.node) }, h('span', { class: 'node-glyph', 'aria-hidden': 'true' }, icon('gpu')), h('div', { class: 'row-body' }, title, sub), h('div', { class: 'fleet-gpu-meter' }, m));
+    const row = h('a', { class: 'row', href: nodeHref(g.node) }, glyph, h('div', { class: 'row-body' }, title, sub), h('div', { class: 'fleet-gpu-meter' }, m));
+    let mark = null;
     row.update = (x) => {
+      if (mark !== chipMark(x.gpu)) { mark = chipMark(x.gpu); fill(glyph, markOr(mark, 'gpu')); }
       title.textContent = gpuShort(x.gpu);
       sub.textContent = [x.node.name, x.gpu.vram_bytes ? `${fmtBytes(x.gpu.vram_bytes, 0)} VRAM` : null, apisOf(x.gpu).map(apiName).join(', ')].filter(Boolean).join(' · ');
       m.update(x.load ? x.load.util_percent : -1);
@@ -384,10 +397,10 @@ function overview(s) {
     gpuNone.hidden = gpus.length > 0;
 
     const count = new Map();
-    const add = (text, ic) => count.set(text, { n: (count.get(text)?.n || 0) + 1, icon: ic });
+    const add = (text, ic, mark) => count.set(text, { n: (count.get(text)?.n || 0) + 1, icon: ic, mark });
     for (const n of on) {
       const c = capsOf(n);
-      add(`${osName(n)} ${c.arch || ''}`.trim(), nodeIcon(n));
+      add(`${osName(n)} ${c.arch || ''}`.trim(), nodeIcon(n), c.os === 'linux' ? 'linux' : osMark(c));
       if (c.isolation === 'container') add('containers', 'box');
       if (c.kvm) add('KVM', 'vm');
       if (c.nix) add('Nix', 'nix');
@@ -397,7 +410,7 @@ function overview(s) {
     const sig = JSON.stringify([...count]);
     if (can.dataset.sig !== sig) {
       can.dataset.sig = sig;
-      fill(can, count.size ? [...count].sort((a, b) => b[1].n - a[1].n).map(([text, v]) => tag(`${text} ×${v.n}`, { icon: v.icon, title: `${plural(v.n, 'node')} online` })) : h('span', { class: 'small muted' }, 'Nothing while no node is online.'));
+      fill(can, count.size ? [...count].sort((a, b) => b[1].n - a[1].n).map(([text, v]) => tag(`${text} ×${v.n}`, { icon: v.icon, mark: v.mark, title: `${plural(v.n, 'node')} online` })) : h('span', { class: 'small muted' }, 'Nothing while no node is online.'));
     }
 
     const cares = [];
@@ -416,14 +429,40 @@ function overview(s) {
 
 // ------------------------------------------------------------ node detail
 
+/** Asks for another name. The certificate and everything else goes by the ID. */
+function openRename(n) {
+  return sheet({ title: `Rename ${n.name}` }, (close) => {
+    const name = h('input', { class: 'input', type: 'text', value: n.name, maxlength: 63, required: true, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', autofocus: true });
+    const err = h('div');
+    const ok = h('button', { class: 'btn btn-primary', type: 'button', onclick: () => form.requestSubmit() }, 'Save');
+    const form = h('form', { novalidate: true }, field('Name', name, 'Agents and you use it to pick this machine, as in galactus run --on NAME. The old name stops working at once; the machine’s own host name stays.'), err);
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      busy(ok, async () => {
+        const next = name.value.trim();
+        const problem = nodeNameProblem(next);
+        if (problem) throw new Error(problem);
+        if (next !== n.name) {
+          await api.nodes.rename(n.id, next);
+          data.nodes.patch(n.id, { name: next });
+          toast(`${n.name} is now ${next}`, { tone: 'ok' });
+        }
+        close(true);
+      }, err);
+    });
+    return { body: form, foot: [button('Cancel', { kind: 'ghost', onclick: () => close() }), ok] };
+  });
+}
+
 function detailHead(n) {
   const title = h('h1', { class: 'page-title truncate', tabindex: '-1' });
   const glyph = h('span', { class: 'node-glyph node-glyph-lg', 'aria-hidden': 'true' });
+  const rename = mayManage('node', n.id) ? iconButton('edit', 'Rename this node', { onclick: () => openRename(findNode(n.id) || n) }) : null;
   const pills = h('div', { class: 'node-pills' });
   const meta = h('dl', { class: 'node-meta' });
   const el = h('header', { class: 'page-head node-head' }, h('div', { class: 'grow' },
     h('a', { class: 'back', href: '/nodes' }, icon('chevron-left'), 'Fleet'),
-    h('div', { class: 'node-title' }, glyph, title, pills),
+    h('div', { class: 'node-title' }, glyph, title, rename, pills),
     meta));
   let sig = '';
   el.update = (node) => {
@@ -434,7 +473,7 @@ function detailHead(n) {
     if (next === sig) return;
     sig = next;
     title.textContent = node.name;
-    fill(glyph, icon(nodeIcon(node)));
+    fill(glyph, nodeGlyph(node));
     fill(pills,
       node.online ? pill('Online', 'ok') : pill('Offline', 'muted'),
       node.limits?.paused ? pill('Paused', 'warning') : null,
@@ -444,7 +483,7 @@ function detailHead(n) {
       isolationWarning(node) ? tag(isolationWarning(node).text, { tone: 'warning', icon: 'alert', title: isolationWarning(node).title }) : null);
     const item = (name, value) => h('div', null, h('dt', { class: 'label' }, name), h('dd', null, value));
     fill(meta,
-      item('System', [c.os_version || osName(node), c.arch].filter(Boolean).join(' · ') || 'unknown'),
+      item('System', [osMark(c) ? kindIcon(node) : null, [c.os_version || osName(node), c.arch].filter(Boolean).join(' · ')]),
       item('Kernel', c.kernel || 'unknown'),
       item('Helper', node.helper_version ? `galactus-node ${node.helper_version}` : 'unknown'),
       item('Enrolled', timeEl(node.enrolled_at)),
@@ -647,7 +686,7 @@ function yesNo(v, detail) {
 }
 
 const kv = (rows) => h('dl', { class: 'kv' }, rows.filter((r) => r && r[1] != null && r[1] !== '').map(([k, v]) => [h('dt', null, k), h('dd', null, v)]));
-const capCard = (title, ic, ...body) => h('div', { class: 'card cap-card' }, h('div', { class: 'cap-head' }, icon(ic), label(title)), body);
+const capCard = (title, ic, ...body) => h('div', { class: 'card cap-card' }, h('div', { class: 'cap-head' }, typeof ic === 'string' ? icon(ic) : ic, label(title)), body);
 const mono = (text) => h('span', { class: 'mono' }, text);
 
 function flagTags(flags) {
@@ -707,7 +746,7 @@ function capabilities(n) {
     m.classList.add('disk-meter');
     return h('div', { class: 'node-disk' }, m, h('div', { class: 'node-tags' }, d.fs ? tag(d.fs) : null, tag(d.rotational ? 'spinning disk' : 'solid state')));
   });
-  const gpuCards = gpusOf(n).map((g) => capCard(gpuShort(g), 'gpu',
+  const gpuCards = gpusOf(n).map((g) => capCard(gpuShort(g), markOr(chipMark(g), 'gpu'),
     kv([
       ['Model', g.model],
       ['Vendor', g.vendor],
@@ -723,7 +762,7 @@ function capabilities(n) {
   sec.append(
     notes.length ? h('div', { class: 'cap-notes' }, notes) : null,
     h('div', { class: 'cap-grid' },
-      capCard('Processor', 'cpu',
+      capCard('Processor', markOr(chipMark(cpu), 'cpu'),
         kv([
           ['Model', cpu.model || 'unknown'],
           ['Vendor', cpu.vendor],
@@ -737,7 +776,7 @@ function capabilities(n) {
         ['Swap', c.swap_bytes ? fmtBytes(c.swap_bytes) : 'none'],
       ])),
       gpuCards.length ? gpuCards : capCard('Graphics', 'gpu', h('p', { class: 'small muted' }, 'No GPU. Jobs that need one are placed on another node.')),
-      capCard('System', 'settings', kv([
+      capCard('System', markOr(osMark(c), 'settings'), kv([
         ['OS', [osName(n), c.os_version].filter(Boolean).join(' · ')],
         ['Kernel', c.kernel ? mono(c.kernel) : null],
         ['Architecture', c.arch ? mono(c.arch) : null],
@@ -969,8 +1008,9 @@ function nodeDetail(s, host, idOrName, ctx, spark, focus) {
     const access = share ? section('Access') : null;
     if (access) access.append(h('div', { class: 'card' }, share));
     fill(host, head, load, manage ? h('div', { class: 'detail-cols' }, limits, screen) : null, jobsSection(cs, n), access, capabilities(n), manage ? removeSection(n, ctx) : null);
-    ctx.setTitle(n.name);
-    return { scope: cs, id: n.id, sig: sigOf(n), update(node) { head.update(node); load.update(node); limits?.update(node); screen?.update(node); }, focus: head.focusTitle };
+    let { name } = n;
+    ctx.setTitle(name);
+    return { scope: cs, id: n.id, sig: sigOf(n), update(node) { if (node.name !== name) { name = node.name; ctx.setTitle(name); } head.update(node); load.update(node); limits?.update(node); screen?.update(node); }, focus: head.focusTitle };
   };
   s.watch([data.nodes, shares], () => {
     const n = findNode(idOrName);

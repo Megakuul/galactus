@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -54,8 +55,8 @@ type socket interface {
 type conn struct {
 	s        *Service
 	nodeID   string
-	nodeName string
-	ns       *nodeState // set at registration, for its counters
+	nodeName atomic.Pointer[string] // for messages, see name; Rename replaces it
+	ns       *nodeState             // set at registration, for its counters
 	async    chan []byte
 	ws       socket
 	ctx      context.Context
@@ -86,6 +87,14 @@ func (c *conn) send(t proto.MsgType, id string, payload any) error {
 	return c.writeLocked(data)
 }
 
+// name is what the node is called now, readable under any lock.
+func (c *conn) name() string {
+	if p := c.nodeName.Load(); p != nil {
+		return *p
+	}
+	return c.nodeID
+}
+
 func (c *conn) writeLocked(data []byte) error {
 	// A write that cannot complete in time means the node is not reading;
 	// the websocket library closes the connection when this context
@@ -93,7 +102,7 @@ func (c *conn) writeLocked(data []byte) error {
 	ctx, cancel := context.WithTimeout(c.ctx, c.s.writeTimeout)
 	defer cancel()
 	if err := c.ws.Write(ctx, websocket.MessageText, data); err != nil {
-		return fmt.Errorf("node %q is not reachable: %w", c.nodeName, err)
+		return fmt.Errorf("node %q is not reachable: %w", c.name(), err)
 	}
 	return nil
 }
@@ -207,7 +216,8 @@ func (s *Service) serveNode(nodeID string, ws socket) {
 	c.ns = ns
 	ns.connects++
 	ns.connectedSince = s.now()
-	c.nodeName = ns.node.Name
+	name := ns.node.Name
+	c.nodeName.Store(&name)
 	ns.node.Capabilities = hello.Capabilities
 	ns.node.HelperVersion = hello.HelperVer
 	ns.node.Online = true

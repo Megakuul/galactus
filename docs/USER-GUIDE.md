@@ -598,6 +598,20 @@ State lives in `~/.local/state/galactus-node` (Linux),
   (`--disconnect-grace`), and their output is spooled meanwhile.
 - Takes screenshots and opens TCP connections to job ports for previews.
 
+### Names and marks
+
+The pencil next to a node's name on **Fleet > a node** renames it; its owner
+and administrators can. A name has up to 63 letters, digits, dots, dashes and
+underscores, because it is also what `galactus run --on <name>` takes. The old
+name stops working at once; jobs that already wait for the machine under it
+still go there. The machine's own host name stays, and its tray icon and
+`galactus-node status` keep showing the name it was enrolled with.
+
+A node carries the mark of its system (Apple, Windows, the Linux
+distribution); its processor and graphics carry their maker's. The small icon
+before the system says whether it is a desktop, a laptop, a virtual machine or
+headless. What has no mark here shows a plain icon.
+
 ### Limits and pause
 
 On **Fleet > a node**, set how many cores and how much memory agents may
