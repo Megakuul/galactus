@@ -373,6 +373,8 @@ gigabytes within that second is left to the kernel.
   the real `ssh-keygen`; a signature for somebody else refused. Also in
   bubblewrap, on `thebeast`, with a wrapper that leaves out the host name and a
   `/proc` of its own, which a job's container may not set.
+  The sandboxed tests of `internal/session` fail on `thebeast` without that
+  wrapper and pass with it.
 - The console in headless Chromium against the demo server.
 
 Not run: GitHub.com with two real tokens, and its "Verified" mark for these
