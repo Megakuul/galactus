@@ -63,7 +63,7 @@ function resource(name, fetch, apply) {
 resource('meta', api.meta, (v) => meta.set(v || {}));
 resource('projects', api.projects.list, (v) => projects.replace(v));
 resource('sessions', () => api.sessions.list(), (v) => sessions.replace(v));
-resource('questions', () => api.questions.open(), (v) => questions.replace(v.filter((q) => !q.answered)));
+resource('questions', () => api.questions.open(), (v) => questions.replace(v.filter(isOpen)));
 resource('ideas', () => api.ideas.list(), (v) => ideas.replace(v));
 resource('autoIdeas', () => api.ideas.auto(), (v) => autoIdeas.set(v || null));
 resource('accounts', api.accounts.list, (v) => accounts.replace(v));
@@ -104,7 +104,7 @@ export async function loadOverview() {
   if (!o) return false;
   // Complete lists replace; partial ones are merged so that nothing the
   // full load already brought is lost.
-  if (!o.errors || !o.errors.questions) { questions.replace((o.questions || []).filter((q) => !q.answered)); resources.questions.state.set({ status: 'ready', error: null }); }
+  if (!o.errors || !o.errors.questions) { questions.replace((o.questions || []).filter(isOpen)); resources.questions.state.set({ status: 'ready', error: null }); }
   if (!o.errors || !o.errors.accounts) { accounts.replace(o.accounts || []); resources.accounts.state.set({ status: 'ready', error: null }); }
   if (resources.sessions.state.value.status !== 'ready') for (const s of o.sessions || []) sessions.upsert(s);
   if (resources.pullRequests.state.value.status !== 'ready') for (const p of o.pull_requests || []) if (p && p.pr && p.pr.url) pullRequests.upsert(p);
@@ -115,6 +115,7 @@ export async function loadOverview() {
 
 /** Forgets everything (logout). */
 export function clear() {
+  answers.clear();
   for (const c of [projects, sessions, questions, ideas, accounts, nodes, jobs, pullRequests, targets, deployments, keys, previews, users]) c.replace([]);
   cluster.set(noCluster());
   forget();
@@ -143,6 +144,41 @@ for (const [kind, c] of [['project', projects], ['account', accounts], ['node', 
     if (isAdmin() || sharesTimer || resources.shares.state.value.status !== 'ready' || list.every((x) => shares.value[kind][x.id])) return;
     sharesTimer = setTimeout(() => { sharesTimer = null; resources.shares.load(true).catch(() => {}); }, 300);
   });
+}
+
+// ----------------------------------------------------- answering questions
+
+/** question id -> {question, text, confirmed}: the answers given while the app is open. */
+const answers = new Map();
+
+const isOpen = (q) => !q.answered && !answers.has(q.id);
+
+/** The answer to a question that is no longer open, as far as it was seen: {question, text}. */
+export const answerTo = (match) => [...answers.values()].reverse().find((a) => match(a.question)) || null;
+
+/**
+ * Answers a question. It counts as answered at once, everywhere in the app;
+ * should the server not take the answer, the question opens again and the
+ * returned promise rejects.
+ */
+export async function answerQuestion(q, text) {
+  if (answers.has(q.id)) return;
+  const given = { question: q, text, confirmed: false };
+  answers.set(q.id, given);
+  questions.remove(q.id);
+  try {
+    await api.questions.answer(q.id, text);
+    given.confirmed = true;
+  } catch (err) {
+    // The event may have arrived although the response did not.
+    if (given.confirmed) return;
+    if (answers.get(q.id) === given) {
+      answers.delete(q.id);
+      // Gone or answered by somebody else: nothing is left to answer.
+      if (err.status !== 404 && err.status !== 409) questions.upsert(q);
+    }
+    throw err;
+  }
 }
 
 // ---------------------------------------------------------------- lookups
@@ -287,7 +323,12 @@ sse.on('session.state', (s) => {
   else if (s.state === 'limited') notify({ id: `limit:${s.id}:${s.updated_at}`, kind: 'session', title: 'Usage limit reached', body: title, url, tone: 'warning' });
 });
 sse.on('question', (q) => {
-  if (q.answered) { questions.remove(q.id); return; }
+  if (q.answered) {
+    answers.set(q.id, Object.assign(answers.get(q.id) || {}, { question: q, text: q.answer, confirmed: true }));
+    questions.remove(q.id);
+    return;
+  }
+  if (!isOpen(q)) return;
   const fresh = !questions.has(q.id);
   questions.upsert(q);
   if (fresh && loaded('questions')) notify({ id: `q:${q.id}`, kind: 'question', title: 'Question from an agent', body: q.text, url: `/sessions/${q.session_id}`, tone: 'attention' });

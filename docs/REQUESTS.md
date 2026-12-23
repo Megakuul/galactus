@@ -325,3 +325,12 @@ the ask agent should be able to create ideas if i tell him to
 **Audit:** [x] Told to, Ask adds one or more ideas to the project and shows each
 under its answer (D72). Tested, also with the real Claude Code against a
 stand-in for its API; not tried with a real model.
+
+### Written down as an idea, started 2026-12-23 (answering closes smoothly)
+when I answer a question on the Ui (this is a very small detail) and click on buttons it quickly flaps... I think that is because it waits for the server to confirm or whatever but if i click a button it should smoothly close please /( smoothly close the question window)
+
+**Audit:** [x] The click closes the question at once, on the home screen, in the
+session's side panel and in the conversation, where the card turns to "You
+answered". If the answer does not reach the server, the question opens again with
+the typed text and a message says so. Tested; driven in headless Chromium
+against the demo server with a slowed API.
