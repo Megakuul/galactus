@@ -28,8 +28,8 @@ never run on those systems. `docs/STATUS.md` lists what was verified and how.
   flags, settings files and Stop hooks; the tool is the `galactus` CLI. No
   MCP server is offered.
 - R1.3 Sessions run in the background and survive the user disconnecting.
-  **Met.** A restart of galactusd cuts off a running turn; the conversation
-  and the message queue survive and continue with the next message.
+  **Met.** A restart of galactusd cuts off a running turn; the session
+  continues it by itself afterwards, then the queued messages (D51).
 - R1.4 A raw terminal attach to any session exists as an escape hatch.
   **Met** (tested with the fake CLI). The headless run pauses while attached.
 - R1.5 When an agent is blocked on a decision, it files a question in an inbox

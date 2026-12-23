@@ -65,11 +65,11 @@ type world struct {
 	checks   []string
 	files    map[string]bool
 	denied   map[string]bool // "user kind id"
-	cut      map[string]bool // sessions a restart cut off
-	resumed  []string
+	// continuing are the sessions about to continue after a restart.
+	continuing map[string]bool
 
-	startErr, assignErr, continueErr error
-	onCheck                          func()
+	startErr, assignErr error
+	onCheck             func()
 }
 
 func (w *world) KVGet(_ context.Context, _, key string) ([]byte, error) {
@@ -143,20 +143,7 @@ func (s sessions) Send(_ context.Context, id, text string) error {
 	s.sent = append(s.sent, id+": "+text)
 	return nil
 }
-func (s sessions) CutOff(_ context.Context, id string) (bool, error) { return s.cut[id], nil }
-func (s sessions) Continue(_ context.Context, id string) error {
-	s.resumed = append(s.resumed, id)
-	if s.continueErr != nil {
-		return s.continueErr
-	}
-	delete(s.cut, id)
-	for k := range s.sessions {
-		if s.sessions[k].ID == id {
-			s.sessions[k].State = core.SessionRunning
-		}
-	}
-	return nil
-}
+func (s sessions) Continuing(id string) bool { return s.continuing[id] }
 func (s sessions) CheckAccount(_ context.Context, id string) (core.Account, error) {
 	s.checks = append(s.checks, id)
 	if s.onCheck != nil {
@@ -371,78 +358,21 @@ func TestSettingsAreChecked(t *testing.T) {
 	}
 }
 
-// cutWorld is what a restart leaves behind: i1's session was cut off, i2
-// waits for a place.
-func cutWorld(t *testing.T) (*world, *Service, *time.Time) {
-	w, s, now := setup(t)
+func TestContinuingSessionKeepsItsPlace(t *testing.T) {
+	w, s, _ := setup(t)
 	i1 := old("i1", "p1")
 	i1.SessionID, i1.Auto = "s1", true
 	w.ideas = []core.Idea{old("i2", "p1"), i1}
-	w.sessions = []core.Session{{ID: "s1", ProjectID: "p1", AccountID: "a1", Agent: core.AgentClaude, State: core.SessionIdle, CreatedAt: t0.Add(-time.Hour)}}
-	w.cut = map[string]bool{"s1": true}
-	return w, s, now
-}
-
-func TestCutOffSessionsContinueBeforeNewOnesStart(t *testing.T) {
-	w, s, _ := cutWorld(t)
-	// Allowance that is short keeps new ideas back, not half-done work.
-	w.accounts[0].Usage.WindowPercent = 90
-	if m := states(t, s); m["i2"].State != core.AutoIdeaCapacity {
-		t.Fatalf("%+v", m)
-	}
-	w.accounts[0].Usage.WindowPercent = 0
-	if m := states(t, s); m["i2"].State != core.AutoIdeaQueued {
-		t.Fatalf("the cut off session lost its place: %+v", m)
-	}
-	w.accounts[0].Usage.WindowPercent = 90
-	if err := s.resume(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	w.accounts[0].Usage.WindowPercent = 0
+	w.sessions = []core.Session{{ID: "s1", ProjectID: "p1", State: core.SessionIdle, CreatedAt: t0.Add(-time.Hour)}}
+	w.continuing = map[string]bool{"s1": true}
 	step(t, s)
-	if len(w.resumed) != 1 || w.resumed[0] != "s1" || len(w.starts) != 0 {
-		t.Fatalf("resumed %v, starts %+v", w.resumed, w.starts)
+	if m := states(t, s); len(w.starts) != 0 || m["i2"].State != core.AutoIdeaQueued {
+		t.Fatalf("a new session took the place: %+v, %+v", w.starts, m)
 	}
-	// The same from a tick alone.
-	w, s, _ = cutWorld(t)
+	// It could not be continued: the place is free.
+	w.continuing = nil
 	step(t, s)
-	if len(w.resumed) != 1 || len(w.starts) != 0 {
-		t.Fatalf("resumed %v, starts %+v", w.resumed, w.starts)
-	}
-}
-
-func TestCutOffSessionThatCannotContinueGivesItsPlace(t *testing.T) {
-	w, s, now := cutWorld(t)
-	w.continueErr = errors.New("no such CLI")
-	step(t, s)
-	step(t, s)
-	if len(w.resumed) != 1 || len(w.starts) != 1 {
-		t.Fatalf("resumed %v, starts %+v", w.resumed, w.starts)
-	}
-	w.continueErr = nil
-	*now = now.Add(retryMin + time.Second)
-	step(t, s)
-	if len(w.resumed) != 2 || w.cut["s1"] {
-		t.Fatalf("not tried again: %v", w.resumed)
-	}
-}
-
-func TestCutOffSessionsThatStayStopped(t *testing.T) {
-	for name, change := range map[string]func(*world, *Service){
-		"switched off": func(w *world, s *Service) {
-			_ = s.Configure(context.Background(), core.AutoIdeaSettings{MaxParallel: 1})
-		},
-		"started by the user": func(w *world, _ *Service) { w.ideas[1].Auto = false },
-		"project archived":    func(w *world, _ *Service) { w.projects[0].Archived = true },
-		"account disabled":    func(w *world, _ *Service) { w.accounts[0].Disabled = true },
-		"author lost access":  func(w *world, _ *Service) { w.denied[" project p1"] = true },
-		"closed":              func(w *world, _ *Service) { w.sessions[0].State = core.SessionClosed },
-	} {
-		w, s, _ := cutWorld(t)
-		change(w, s)
-		step(t, s)
-		if len(w.resumed) != 0 {
-			t.Errorf("%s: continued", name)
-		}
+	if len(w.starts) != 1 {
+		t.Fatalf("starts %+v", w.starts)
 	}
 }

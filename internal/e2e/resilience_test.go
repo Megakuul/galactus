@@ -177,9 +177,6 @@ func restartScenario(t *testing.T, hard, sandbox bool) {
 		t.Fatalf("the login cookie from before the restart: status %d: %s", code, body)
 	}
 	got := c.session(se.ID)
-	if got.State != core.SessionIdle {
-		t.Errorf("session state after the restart: %s, want idle (recoverable)", got.State)
-	}
 	if got.AgentRef != refBefore || refBefore == "" {
 		t.Errorf("the conversation reference changed over the restart: %q -> %q", refBefore, got.AgentRef)
 	}
@@ -193,6 +190,25 @@ func restartScenario(t *testing.T, hard, sandbox bool) {
 	if !explained {
 		t.Errorf("no state event tells the user that the turn was cut off by the restart:%s", describeEvents(evs))
 	}
+
+	// The turn that was cut off continues by itself. Its command sleeps
+	// again, so the user stops it.
+	c.await("the cut off turn to continue", turnTimeout, func() (bool, string) {
+		evs := c.events(se.ID, after)
+		resumed := false
+		for _, e := range evs {
+			resumed = resumed || e.Kind == core.EventUser && strings.Contains(string(e.Data), "Galactus was restarted while you were working")
+			if resumed && e.Kind == core.EventAssistant && eventText(e) == "working" {
+				return true, ""
+			}
+		}
+		return false, describeEvents(evs)
+	})
+	c.want(200, "POST", "/sessions/"+se.ID+"/interrupt", nil)
+	c.await("the continued turn to stop", turnTimeout, func() (bool, string) {
+		st := c.session(se.ID).State
+		return st == core.SessionIdle, string(st)
+	})
 
 	// The helper reconnects by itself and the detached job is still the
 	// same job, with its output continuing.

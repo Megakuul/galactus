@@ -275,9 +275,19 @@ func TestRestartRecovery(t *testing.T) {
 
 			h.open()
 			h.waitEvent(s.ID, mark, core.EventState, "galactusd was restarted")
-			// The queued message is delivered, on the same conversation:
-			// "sleep" was prompt 2, so this is prompt 3.
-			h.waitEvent(s.ID, mark, core.EventAssistant, "ack 3: after the restart")
+			// The turn that was cut off continues first; "sleep" again, so
+			// it has to be stopped. Then the queued message is delivered, on
+			// the same conversation: the turns before it were 2 and 3.
+			cont := h.waitEvent(s.ID, mark, core.EventUser, "Galactus was restarted")
+			if streamsLate(k.kind) {
+				time.Sleep(time.Second)
+			} else {
+				h.waitEvent(s.ID, cont.Seq, core.EventAssistant, "working")
+			}
+			if err := h.m.Interrupt(ctx, s.ID); err != nil {
+				t.Fatal(err)
+			}
+			h.waitEvent(s.ID, mark, core.EventAssistant, "ack 4: after the restart")
 			got := h.waitState(s.ID, core.SessionIdle)
 			if got.AgentRef != ref {
 				t.Errorf("conversation changed from %q to %q", ref, got.AgentRef)
@@ -288,7 +298,7 @@ func TestRestartRecovery(t *testing.T) {
 			// And it keeps working.
 			mark = h.lastSeq(s.ID)
 			h.send(s.ID, "still there")
-			h.waitEvent(s.ID, mark, core.EventAssistant, "ack 4: still there")
+			h.waitEvent(s.ID, mark, core.EventAssistant, "ack 5: still there")
 			h.waitState(s.ID, core.SessionIdle)
 		})
 	}

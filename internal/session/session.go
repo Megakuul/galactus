@@ -60,6 +60,9 @@ type Deps struct {
 	// and a delegate inherit it) and keeps it on the model accounts that
 	// user may use. Nil: no session is restricted.
 	Access core.Access
+	// MayDrive, when set, says whether agents may work for the user without
+	// a request of theirs; asked before a session continues after a restart.
+	MayDrive func(ctx context.Context, userID string) error
 	// AgentPolicy, when set, returns the project's settings that shape a
 	// session's CLI (*project.Service.AgentPolicy, converted by
 	// internal/app: this package does not import internal/project).
@@ -200,6 +203,9 @@ type Manager struct {
 	mu     sync.Mutex
 	runs   map[string]*run
 	closed bool
+	// continuing holds the sessions a restart cut off that are about to
+	// continue, with the message of the turn (restart.go).
+	continuing map[string]string
 	// moves holds the sessions of handoffs under way: the one being left
 	// and, until its runtime exists, the one taking over.
 	moves map[string]moveSide
@@ -218,7 +224,7 @@ type Manager struct {
 var _ core.Sessions = (*Manager)(nil)
 
 // New creates the session manager and recovers from a previous run of
-// galactusd: sessions recorded as working are marked idle, and messages that
+// galactusd: sessions that were cut off at work continue, and messages that
 // were still queued are delivered.
 func New(cfg config.Config, deps Deps) (*Manager, error) {
 	if deps.Store == nil || deps.Projects == nil || deps.Accounts == nil || deps.Inbox == nil || deps.Bus == nil || deps.AgentSocket == nil {
@@ -237,11 +243,12 @@ func New(cfg config.Config, deps Deps) (*Manager, error) {
 		idleTimeout: idleTimeout, interruptGrace: interruptGrace, exitGrace: exitGrace,
 		hookTimeout: hookTimeout, handoffTimeout: handoffTimeout, assumedLimit: assumedLimit,
 		stallTimeout: stallTimeout, deltaInterval: deltaInterval, backgroundSettle: backgroundSettle,
-		runs:   map[string]*run{},
-		moves:  map[string]moveSide{},
-		chats:  map[string]*chatAnswer{},
-		stop:   make(chan struct{}),
-		probes: probes{attempts: map[string]time.Time{}, infoAttempts: map[string]time.Time{}, busy: map[string]chan struct{}{}},
+		runs:       map[string]*run{},
+		moves:      map[string]moveSide{},
+		continuing: map[string]string{},
+		chats:      map[string]*chatAnswer{},
+		stop:       make(chan struct{}),
+		probes:     probes{attempts: map[string]time.Time{}, infoAttempts: map[string]time.Time{}, busy: map[string]chan struct{}{}},
 	}
 	if v := os.Getenv("GALACTUS_STALL_TIMEOUT"); v != "" {
 		d, err := time.ParseDuration(v)
@@ -293,7 +300,7 @@ func New(cfg config.Config, deps Deps) (*Manager, error) {
 				"missing", strings.Join(missing, " "), "path", sb.Path())
 		}
 	}
-	queued, err := m.recover(context.Background())
+	pending, err := m.recover(context.Background())
 	if err != nil {
 		return nil, fmt.Errorf("session: recovery: %w", err)
 	}
@@ -304,28 +311,22 @@ func New(cfg config.Config, deps Deps) (*Manager, error) {
 		m.wg.Add(1)
 		go m.watchAccounts(probePoll, probeStartDelay)
 	}
-	for _, id := range queued {
+	for _, id := range pending {
 		m.wg.Add(1)
-		go func() {
-			defer m.wg.Done()
-			if r, err := m.active(context.Background(), id); err != nil {
-				m.log.Error("session: cannot deliver messages queued before the restart", "session", id, "err", err)
-			} else {
-				r.kick()
-			}
-		}()
+		go m.resume(id)
 	}
 	return m, nil
 }
 
 // recover repairs session states left by a galactusd that did not shut down
-// cleanly, and returns the sessions with undelivered messages.
+// cleanly, and returns the sessions with something to do: a turn that was
+// cut off (noted in m.continuing) or undelivered messages.
 func (m *Manager) recover(ctx context.Context) ([]string, error) {
 	sessions, err := m.deps.Store.ListSessions(ctx, "")
 	if err != nil {
 		return nil, err
 	}
-	var queued []string
+	var pending []string
 	for _, s := range sessions {
 		if s.State == core.SessionClosed {
 			continue
@@ -337,14 +338,28 @@ func (m *Manager) recover(ctx context.Context) ([]string, error) {
 				return nil, err
 			}
 			m.record(ctx, s.ID, core.EventState, stateData{State: core.SessionIdle,
-				Detail: "galactusd was restarted while the agent was working. The turn was cut off; the conversation is kept and continues with the next message."})
+				Detail: crashDetail + " The turn was cut off; the conversation is kept."})
 			m.deps.Bus.Publish(core.TopicSessionState, s)
 		}
-		if q := m.loadQueue(ctx, s.ID); len(q) > 0 {
-			queued = append(queued, s.ID)
+		meta, err := m.loadMeta(ctx, s.ID)
+		if err != nil {
+			m.log.Error("session: cannot tell whether the session was cut off", "session", s.ID, "err", err)
+		}
+		turn, wasCut := m.cutOff(ctx, s, meta)
+		if wasCut {
+			if err := m.mayContinue(ctx, s); err != nil {
+				m.log.Info("session: not continued after the restart", "session", s.ID, "why", err)
+				wasCut = false
+			}
+		}
+		if wasCut {
+			m.continuing[s.ID] = turn
+		}
+		if wasCut || len(m.loadQueue(ctx, s.ID)) > 0 {
+			pending = append(pending, s.ID)
 		}
 	}
-	return queued, nil
+	return pending, nil
 }
 
 // Shutdown stops every agent process and waits for the session goroutines.
@@ -372,7 +387,7 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 				defer wg.Done()
 				<-r.ready
 				if r.err == nil {
-					r.shutdown("galactusd is shutting down. The conversation is kept and continues with the next message.")
+					r.shutdown(shutdownDetail + " The conversation is kept, and the session continues when galactusd is back.")
 				}
 			}()
 		}

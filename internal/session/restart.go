@@ -3,7 +3,9 @@ package session
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -52,59 +54,137 @@ func (r *run) turnOverLocked() {
 	r.saveMetaLocked()
 }
 
-// cutOff reports whether a restart of galactusd left work unfinished that
-// nothing else picks up: a queued message continues the session anyway.
-func cutOff(s core.Session, meta sessionMeta, queued int) bool {
-	return s.State == core.SessionIdle && meta.Turn != "" && meta.Continued < maxContinued && queued == 0
-}
+// The beginnings of the state events that say galactusd stopped a session at
+// work.
+const (
+	shutdownDetail = "galactusd is shutting down."
+	crashDetail    = "galactusd was restarted while the agent was working."
+)
 
-func (r *run) cutOffLocked() bool {
-	return !r.closed && !r.attached && !r.moving && !r.hold && r.turn == nil && cutOff(r.s, r.meta, len(r.queue))
-}
+// unrecordedMaxAge: work that was cut off without a record in the meta is
+// only continued when that happened recently.
+const unrecordedMaxAge = 24 * time.Hour
 
-// CutOff reports whether a restart of galactusd cut off the session's work
-// and it has not been continued since.
-func (m *Manager) CutOff(ctx context.Context, sessionID string) (bool, error) {
-	if r := m.lookup(sessionID); r != nil {
-		<-r.ready
-		if r.err == nil {
-			r.mu.Lock()
-			defer r.mu.Unlock()
-			return r.cutOffLocked(), nil
+// cutOff returns the message whose turn a restart of galactusd cut off, and
+// whether there is such a turn.
+func (m *Manager) cutOff(ctx context.Context, s core.Session, meta sessionMeta) (string, bool) {
+	if s.State != core.SessionIdle || meta.Continued >= maxContinued {
+		return "", false
+	}
+	if meta.Turn != "" {
+		// Still queued: galactusd died between recording and taking it.
+		q := m.loadQueue(ctx, s.ID)
+		return meta.Turn, len(q) == 0 || q[0].Text != meta.Turn
+	}
+	// Without a record: the agent's own turn about background work, or a
+	// galactusd from before the record existed. The last event tells.
+	events, err := m.deps.Store.TailEvents(ctx, s.ID, 0, 500)
+	if err != nil || len(events) == 0 {
+		return "", false
+	}
+	last := events[len(events)-1]
+	var st stateData
+	if last.Kind != core.EventState || json.Unmarshal(last.Data, &st) != nil || time.Since(last.Time) > unrecordedMaxAge ||
+		!(strings.HasPrefix(st.Detail, shutdownDetail) || strings.HasPrefix(st.Detail, crashDetail)) {
+		return "", false
+	}
+	for _, e := range slices.Backward(events) {
+		var u struct {
+			Text string `json:"text"`
+		}
+		if e.Kind == core.EventUser && json.Unmarshal(e.Data, &u) == nil && u.Text != "" {
+			return u.Text, true
 		}
 	}
-	s, err := m.deps.Store.GetSession(ctx, sessionID)
-	if err != nil {
-		return false, err
-	}
-	meta, err := m.loadMeta(ctx, sessionID)
-	if err != nil {
-		return false, err
-	}
-	return cutOff(s, meta, len(m.loadQueue(ctx, sessionID))), nil
+	return "(it is further up in this conversation)", true
 }
 
-// Continue picks up the work a restart of galactusd cut off, on the same
-// conversation. It does nothing when there is none (any more).
-func (m *Manager) Continue(ctx context.Context, sessionID string) error {
-	r, err := m.active(ctx, sessionID)
+// mayContinue returns why a session must not work without being asked, nil
+// if it may.
+func (m *Manager) mayContinue(ctx context.Context, s core.Session) error {
+	p, err := m.deps.Projects.Get(ctx, s.ProjectID)
 	if err != nil {
 		return err
 	}
+	if p.Archived {
+		return errors.New("its project is archived")
+	}
+	a, err := m.deps.Accounts.Get(ctx, s.AccountID)
+	if err != nil {
+		return err
+	}
+	if a.Disabled {
+		return errors.New("its account is disabled")
+	}
+	if acc := m.deps.Access; acc != nil {
+		if user := acc.SessionActor(ctx, s.ID); user != "" {
+			if !acc.MayUse(ctx, user, core.KindProject, s.ProjectID) || !acc.MayUse(ctx, user, core.KindAccount, s.AccountID) {
+				return errors.New("its user may no longer use the project or the account")
+			}
+			if m.deps.MayDrive != nil {
+				return m.deps.MayDrive(ctx, user)
+			}
+		}
+	}
+	return nil
+}
+
+// Continuing reports whether the session was cut off by a restart of
+// galactusd and is about to be continued.
+func (m *Manager) Continuing(sessionID string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	_, ok := m.continuing[sessionID]
+	return ok
+}
+
+// resume puts a session back to work after a restart: the turn that was cut
+// off first, then the queued messages.
+func (m *Manager) resume(sessionID string) {
+	defer m.wg.Done()
+	m.mu.Lock()
+	turn, wasCut := m.continuing[sessionID]
+	m.mu.Unlock()
+	defer func() {
+		m.mu.Lock()
+		delete(m.continuing, sessionID)
+		m.mu.Unlock()
+	}()
+	r, err := m.active(context.Background(), sessionID)
+	if err == nil && wasCut {
+		err = r.continueTurn(turn)
+	}
+	if err == nil {
+		r.kick()
+		return
+	}
+	if m.isClosed() {
+		return // the next galactusd tries again
+	}
+	m.log.Error("session: cannot continue after the restart", "session", sessionID, "err", err)
+	if wasCut {
+		m.record(context.Background(), sessionID, core.EventError, map[string]string{
+			"message": "the session could not be continued after the restart of galactusd: " + err.Error() + ". Send a message to try again."})
+	}
+}
+
+// continueTurn picks up the turn a restart cut off, on the same
+// conversation, unless something else happened in the session meanwhile.
+func (r *run) continueTurn(turn string) error {
 	r.mu.Lock()
-	if !r.cutOffLocked() {
+	if r.closed || r.attached || r.moving || r.hold || r.turn != nil || r.s.State != core.SessionIdle {
 		r.mu.Unlock()
 		return nil
 	}
-	msg := message{Text: r.meta.Turn, Continues: r.meta.Turn, Auto: true}
+	msg := message{Text: turn, Continues: turn, Auto: true}
 	if r.s.AgentRef != "" && r.meta.RefCreated {
-		msg.Text = restartContinuePrompt + msg.Text
+		msg.Text = restartContinuePrompt + turn
 	} // else the agent never saw the message
 	r.meta.Continued++
 	r.saveMetaLocked()
 	r.mu.Unlock()
-	r.note("galactusd was restarted while the agent was working; the session continues automatically", map[string]any{"resumed": true})
-	_, err = r.enqueue(msg, true)
+	r.note("galactusd is back; the session continues automatically", map[string]any{"resumed": true})
+	_, err := r.enqueue(msg, true)
 	return err
 }
 

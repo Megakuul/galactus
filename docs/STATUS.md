@@ -177,11 +177,10 @@ real subscription and its real usage numbers, and an idea with Discord
 attachments started this way (Discord's links to them expire, so after a long
 wait the file may be gone; the session is then told so). Claude's terms for
 unattended use are still an open question, see "Still open".
-After a restart of galactusd the sessions started this way continue before a
-new idea starts (D51): tested per CLI stand-in for an orderly stop and a
-crash, and end to end for an orderly stop; not with a real CLI. Sessions the
-user started still wait for a message. Turns cut off by a galactusd older
-than this were not recorded and do not continue. An idea with attachments
+After a restart of galactusd every session that was working continues (D51):
+tested per CLI stand-in for an orderly stop and a crash, and end to end for
+both; not with a real CLI. Sessions stopped by a galactusd from before this
+are recognised by their last event, for a day. An idea with attachments
 whose session is created in the very moment of a shutdown can be left without
 its first message.
 

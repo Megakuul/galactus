@@ -230,6 +230,7 @@ func (a *App) build() error {
 		Bus:         a.Bus,
 		AgentSocket: a.AgentAPI,
 		Access:      a.Access,
+		MayDrive:    a.mayDrive,
 		Logger:      log,
 		AgentPolicy: func(ctx context.Context, projectID string) (session.AgentPolicy, error) {
 			p, err := a.Projects.AgentPolicy(ctx, projectID)
@@ -385,7 +386,7 @@ func (a *App) mayDrive(ctx context.Context, userID string) error {
 		return nil
 	}
 	if u, err := a.Access.User(ctx, userID); err != nil || !u.Admin() {
-		return errors.New("the session sandbox is switched off, so only administrators' ideas start")
+		return errors.New("the session sandbox is switched off, so agents only work on their own for administrators")
 	}
 	return nil
 }

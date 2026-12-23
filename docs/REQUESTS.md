@@ -189,5 +189,7 @@ D49); `setup` and `packaging/get.sh` for machines that keep their system
 ### Sent 2026-12-23
 Ensure that if galactus shuts down that the idea scheduler restarts stopped sessions instead of starting new ones...
 
-**Audit:** [x] Sessions the scheduler started continue after a restart, before
-any new idea starts (D51, tested with the stand-in CLIs).
+can you not ensure that sessions are not stopped at all... if galactus reboots they should always restart automatically if that was the reason to stop
+
+**Audit:** [x] Every session a restart cut off continues by itself, and idea
+sessions keep their places (D51, tested with the stand-in CLIs).
