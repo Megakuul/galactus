@@ -440,15 +440,20 @@ Tests use small stand-in files and a made-up reading of the free space.
   (`TestSharedNixStore`): the second gets what the first built, neither can
   write to the store or turn the build sandbox off, it outlives the first
   session. Needs nix and nested sandboxes, so it is skipped in containers and
-  CI; it was run by hand in a session's sandbox on 2026-12-23. By hand with a
-  prototype: `nix shell nixpkgs#hello` from the binary cache.
+  CI; it was run by hand in a session's sandbox on 2026-12-23. On the real
+  server, in a session after the update: `Trusted: 0`, `nix shell nixpkgs#hello`
+  from the binary cache in 53 s, no private store.
 - **Go caches per project** (D86): two sessions of a project see each other's
   files, one of another project does not (`TestSharedGoCaches`). With stand-in
   files, not with a Go toolchain in the session.
+- **Self-update** (D87): `checks.prune-generations` runs the real `nix-env` on a
+  made-up profile with 44 generations, with stand-ins for the boot menu and the
+  garbage collection, failures included. The finished update script was built.
 
 Never tried on the real server: a disk that really gets short; the first sweep
-over its old sessions; the shared store under the systemd service, with a whole
-devShell in it, and with many sessions at once.
+over its old sessions; the shared store with a whole devShell in it and with many
+sessions at once; the deletion of its 44 system generations, which happens at the
+first self-update after the one that brings it.
 
 ### Production cluster: what was run
 

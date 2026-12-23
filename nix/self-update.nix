@@ -31,7 +31,7 @@ let
       nixos-rebuild-ng
       systemd
     ];
-    text = ''
+    text = builtins.readFile ./prune-generations.sh + ''
       flake=${lib.escapeShellArg cfg.flake}
       input=${lib.escapeShellArg cfg.input}
       attr=${lib.escapeShellArg cfg.attribute}
@@ -89,6 +89,8 @@ let
         echo "now running $after"
         echo "$after" > "$state/current"
         rm -f "$state/failed"
+        # Every update adds a system, which would fill the disk (D87).
+        prune_generations /nix/var/nix/profiles/system
         exit 0
       fi
 

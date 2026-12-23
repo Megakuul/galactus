@@ -396,6 +396,7 @@ job logs, none of it ever deleted.
   one each, with the protection of M2 kept (D85). One per project, not one for
   all: what is in a store can be read by everybody who sees it.
 - [x] 4. One Go build cache and module cache per project (D86).
-- [ ] 5. Self-update keeps the newest five system generations and collects garbage.
+- [x] 5. Self-update keeps the newest five system generations and collects garbage
+  (D87).
 - [ ] 6. Job logs: a size and an age limit, oldest deleted first.
 - [ ] 7. Settings > About shows what uses the disk, with a button to clean caches.

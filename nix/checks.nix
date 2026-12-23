@@ -12,7 +12,9 @@
   git,
   jq,
   lib,
+  nix,
   openssh,
+  runCommand,
   stdenv,
   writeText,
 }:
@@ -46,6 +48,31 @@ let
     };
 in
 {
+  # What the self-update deletes, with the real nix-env on a made-up profile.
+  prune-generations =
+    runCommand "galactus-prune-generations" { nativeBuildInputs = [ nix ]; }
+      ''
+        export HOME=$TMPDIR NIX_REMOTE="local?root=$TMPDIR/root"
+        mkdir -p system/bin bin
+        printf '#!%s\necho "$@" >> %s/calls; exit "''${BOOT:-0}"\n' "$SHELL" "$PWD" > system/bin/switch-to-configuration
+        printf '#!%s\necho garbage >> %s/calls\n' "$SHELL" "$PWD" > bin/nix-collect-garbage
+        chmod +x system/bin/* bin/*
+        PATH=$PWD/bin:$PATH
+        for i in $(seq 1 44); do ln -s "$PWD/system" "profile-$i-link"; done
+        ln -s profile-44-link profile
+        set -euo pipefail
+        source ${./prune-generations.sh}
+
+        BOOT=1 prune_generations "$PWD/profile"
+        [ "$(cat calls)" = boot ] # no garbage collection without a boot menu
+        [ "$(ls -d profile-*-link | sort -V | tr '\n' ' ')" = "profile-40-link profile-41-link profile-42-link profile-43-link profile-44-link " ]
+        prune_generations "$PWD/profile"
+        [ "$(tail -n 2 calls | tr '\n' ' ')" = "boot garbage " ]
+        [ "$(readlink profile)" = profile-44-link ]
+        prune_generations "$PWD/missing/profile" # fails, and goes on
+        touch $out
+      '';
+
   # The imports in gobuild-nix.lock are those of the code. A missing one makes
   # rebuilds slower, not wrong; this is where it is noticed.
   go-lock = goCheck "go-lock" ''
