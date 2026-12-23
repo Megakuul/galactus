@@ -39,8 +39,7 @@ func (h *harness) sh(id, script string) string {
 	return string(b)
 }
 
-// TestSharedNixStore runs the real nix in two sessions of a project and one
-// of another.
+// TestSharedNixStore runs the real nix in two sessions of a project.
 func TestSharedNixStore(t *testing.T) {
 	requireGit(t)
 	sb := config.Sandbox{ExtraROPaths: []string{filepath.Dir(os.Args[0])}} // the fake CLI
@@ -106,6 +105,30 @@ derivation { name = "shared"; system = builtins.currentSystem; builder = "/bin/s
 	}
 	h.shutdown(h.m)
 	h.waitNoProcesses()
+}
+
+// Sessions of a project share the Go caches, those of another do not see them.
+func TestSharedGoCaches(t *testing.T) {
+	requireGit(t)
+	sb := config.Sandbox{ExtraROPaths: []string{filepath.Dir(os.Args[0])}}
+	if _, err := sandbox.New(sb, nil); errors.Is(err, sandbox.ErrUnavailable) {
+		t.Skipf("bubblewrap not usable here: %v", err)
+	}
+	h := newHarness(t, sb)
+	var ids []string
+	for _, project := range []string{"p1", "p1", "p2"} {
+		s := h.start(core.StartSession{ProjectID: project, Prompt: "say:done"})
+		h.waitState(s.ID, core.SessionIdle)
+		ids = append(ids, s.ID)
+	}
+	first := h.m.projectCache("p1")
+	h.sh(ids[0], `echo built > "$GOCACHE/a"; echo module > "$GOMODCACHE/b"`)
+	if out := h.sh(ids[1], `cat "$GOCACHE/a" "$GOMODCACHE/b"`); out != "built\nmodule\n" {
+		t.Errorf("the second session sees %q", out)
+	}
+	if out := h.sh(ids[2], `ls "$GOCACHE" "$GOMODCACHE"; cat `+first+`/go-build/a`); strings.Contains(out, "built") || !strings.Contains(out, "No such file") {
+		t.Errorf("a session of another project sees %q", out)
+	}
 }
 
 // What a project's sessions shared goes when nobody has used it for the time

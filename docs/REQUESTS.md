@@ -395,7 +395,7 @@ job logs, none of it ever deleted.
 - [x] 3. One shared Nix store for the sessions of a project instead of a private
   one each, with the protection of M2 kept (D85). One per project, not one for
   all: what is in a store can be read by everybody who sees it.
-- [ ] 4. One Go build cache and module cache per project.
+- [x] 4. One Go build cache and module cache per project (D86).
 - [ ] 5. Self-update keeps the newest five system generations and collects garbage.
 - [ ] 6. Job logs: a size and an age limit, oldest deleted first.
 - [ ] 7. Settings > About shows what uses the disk, with a button to clean caches.

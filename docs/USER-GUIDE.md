@@ -480,8 +480,8 @@ Closing, by itself or by you, deletes the caches the session's agent filled
 goes: its home directory, the files you attached, the CLI's own copy of the
 conversation and the working tree. Work that is nowhere else is never deleted by
 itself. Change the time under **Settings > Cleanup > Files of closed sessions**;
-"At once" frees the most space. The Nix store that the sessions of a project
-share goes when none of them was open for that long. A closed session cannot be continued; start a
+"At once" frees the most space. The Nix store and the Go caches that the sessions of a project
+share go when none of them was open for that long. A closed session cannot be continued; start a
 follow-up instead. The conversation as you see it, the branch and the artifacts
 stay, and the timeline says that the session was closed automatically and why.
 Sessions closed by earlier versions are treated the same.

@@ -11,6 +11,7 @@ import (
 
 	"github.com/megakuul/galactus/internal/core"
 	"github.com/megakuul/galactus/internal/rmtree"
+	"github.com/megakuul/galactus/internal/sandbox"
 )
 
 // homeCaches are the places in a session's home where tools keep what they
@@ -88,6 +89,21 @@ func (r *run) touchCache() {
 	if os.MkdirAll(dir, 0o700) == nil {
 		now := time.Now()
 		_ = os.Chtimes(dir, now, now)
+	}
+}
+
+// shareGoCaches gives a process of the session the Go build cache and module
+// cache of its project, which all its sessions write to (decision D86). Go
+// locks them itself and checks what it downloads against go.sum.
+func (r *run) shareGoCaches(spec *sandbox.Spec) {
+	dir := r.m.projectCache(r.s.ProjectID)
+	for _, c := range [][2]string{{"GOCACHE", "go-build"}, {"GOMODCACHE", "go-mod"}} {
+		p := filepath.Join(dir, c[1])
+		if os.MkdirAll(p, 0o700) != nil {
+			continue // then Go uses the session's home
+		}
+		spec.RW = append(spec.RW, p)
+		spec.Env = append(spec.Env, c[0]+"="+p)
 	}
 }
 

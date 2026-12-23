@@ -337,10 +337,10 @@ func (p *fakeProjects) wasReleased(id string) bool {
 }
 
 func (p *fakeProjects) Get(_ context.Context, id string) (core.Project, error) {
-	if id != "p1" {
+	if id != "p1" && id != "p2" {
 		return core.Project{}, core.ErrNotFound
 	}
-	return core.Project{ID: "p1", Slug: "p1", Name: "Project One", DefaultAgent: cmp.Or(p.agent, core.AgentClaude), DefaultBranch: "main"}, nil
+	return core.Project{ID: id, Slug: id, Name: "Project One", DefaultAgent: cmp.Or(p.agent, core.AgentClaude), DefaultBranch: "main"}, nil
 }
 
 func (p *fakeProjects) dir(key string) string { return filepath.Join(p.root, "projects", "p1", key) }
