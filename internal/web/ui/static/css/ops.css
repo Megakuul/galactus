@@ -181,6 +181,15 @@ a.ac-fact:hover { color: var(--text); }
     backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: var(--shadow-2);
   }
 }
+/* The backdrop is the picture: the card leaves it the right of a desktop, and
+   the top of a phone. */
+@media (min-width: 1000px) {
+  :root:not([data-presence='off']) .lg { align-items: flex-start; padding-left: clamp(var(--s-10), 9vw, 260px); }
+  :root:not([data-presence='off']) .lg-foot { width: 400px; justify-content: center; }
+}
+@media (max-width: 599px) {
+  :root:not([data-presence='off']) .lg { padding-top: calc(29dvh + var(--safe-t)); }
+}
 /* ===== /login ===== */
 
 /* ===== terminal ===== */

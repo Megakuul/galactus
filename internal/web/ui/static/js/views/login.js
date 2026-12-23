@@ -27,12 +27,11 @@ export function mount(root, _params, ctx) {
   ctx.setTitle('Log in');
 
   const body = h('div', { class: 'lg-body' });
-  const mark = document.querySelector('link[rel="icon"]');
   fill(root, h('div', { class: 'lg' },
     h('div', { class: 'lg-sky', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'), h('i')),
     h('div', { class: 'lg-card' },
       h('div', { class: 'lg-brand' },
-        h('img', { class: 'lg-mark', src: mark ? mark.href : '', alt: '', width: 56, height: 56 }),
+        h('img', { class: 'lg-mark', src: new URL('../../icons/icon.svg', import.meta.url).href, alt: '', width: 56, height: 56 }),
         h('h1', { class: 'lg-name', tabindex: '-1' }, 'Galactus'),
         h('p', { class: 'lg-tag' }, 'Your fleet of coding agents and the machines they run on, in one console.')),
       body),

@@ -1,166 +1,116 @@
-/* The presence: something vast behind the interface, mostly unseen.
-   One fixed layer under the app shell. See "The presence" in
-   internal/web/DESIGN.md for what it may and may not do.
+/* The presence: something vast behind the interface.
+   One fixed layer under the app shell: a painting (icons/presence-*.webp) and
+   a little life on its eyes. See "The presence" in internal/web/DESIGN.md for
+   what it may and may not do.
 
-   Everything here is paint-once gradients plus transform/opacity changes on
-   a handful of small elements; nothing animates while it is at rest. The
-   brightest value at rest is kept below what --text-3 needs for AA contrast
-   on the bare backdrop (the rule and the numbers are in DESIGN.md). */
+   The painting is static. What moves are opacity and transform on a few small
+   elements, and nothing animates while it is at rest. Text on the bare
+   backdrop stays readable through the veil behind the content column. */
 
 .presence {
   position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none;
   contain: strict; background: var(--bg);
-  /* where the eyes are, and how large */
-  --ex: 64vw; --ey: 45px; --sep: 190px; --ew: 52px; --eh: 10.5px;
-  /* the head: an ellipse far larger than the screen, cropped by it */
-  --hx: 68vw; --hy: 58vh; --hrx: 62vw; --hry: 92vh;
-  /* The brow in the relief is at (41%, 10%). Anchor it to the gaze.
-     Always bleed past the right and bottom edges of the screen. */
-  --relief-w: max(63vw, 99vh); --relief-h: max(112vh, 60vw);
+  --art: url(../icons/presence-wide.webp); --ratio: 1.7768;
+  /* the two eyes in the painting: centre of each, and their width */
+  --lx: 70.1%; --ly: 34.4%; --rx: 76.75%; --ry: 32.6%; --ew: 3.8%; --tilt: -8deg;
 }
 .app { position: relative; z-index: 1; }
 :root:not([data-presence='off']) .app { background: none; }
 :root[data-presence='off'] .presence { display: none; }
 
-.presence > * { position: absolute; }
-
-/* Haze and star dust: the sky behind it. */
-.presence-sky {
-  inset: 0;
-  background:
-    radial-gradient(ellipse 70vw 46vh at 4% -6vh, var(--p-haze-a), transparent 72%),
-    radial-gradient(ellipse 50vw 60vh at -6% 104%, var(--p-haze-b), transparent 70%);
-}
-.presence-body::after {
-  content: ''; position: absolute; inset: 0;
-  background: linear-gradient(110deg, var(--p-star), transparent 35%, transparent 58%, var(--p-star) 82%);
-  -webkit-mask: url(../icons/stars.svg) center / cover no-repeat;
-  mask: url(../icons/stars.svg) center / cover no-repeat;
+/* Covers the screen like background-size: cover, as a box with the ratio of
+   the painting, so that the eyes can be placed in percent of it. The head
+   stays in the picture; what is cropped is the dark left and the ground. */
+.presence-art {
+  position: absolute; top: 0; right: 0;
+  width: max(100vw, 100vh * var(--ratio)); aspect-ratio: var(--ratio);
+  background: var(--art) center / 100% 100% no-repeat;
+  opacity: var(--p-art); filter: var(--p-art-filter);
+  transition: opacity .9s var(--ease);
 }
 
-/* The body: seen only as what it hides, and as light caught on its edge. */
-.presence-body {
-  inset: 0;
-  background:
-    radial-gradient(ellipse var(--hrx) var(--hry) at var(--hx) var(--hy), var(--p-body) 0, var(--p-body) 88%, transparent 100%),
-    radial-gradient(ellipse calc(var(--hrx) * 1.16) calc(var(--hry) * 1.12) at var(--hx) var(--hy), transparent 78%, var(--p-rim) 87%, transparent 100%);
-}
-
-/* Striated folds and the broken astrolabe. Only the highlights of the
-   engraving survive in the alpha channel. Let the left fall into shadow. */
-.presence-limb {
-  /* Keep the top edge outside the viewport even with a tall safe area. */
-  --bleed-h: max(var(--relief-h), var(--ey) * 10);
-  width: var(--relief-w); height: var(--bleed-h);
-  left: calc(var(--ex) - var(--relief-w) * .41);
-  top: calc(var(--ey) - var(--bleed-h) * .10);
-  background: linear-gradient(110deg, transparent 17%, var(--p-fold) 39%, var(--p-limb) 61%, var(--p-ice) 86%);
-  -webkit-mask: url(../icons/presence-relief.webp) center / 100% 100% no-repeat;
-  mask: url(../icons/presence-relief.webp) center / 100% 100% no-repeat;
-}
-
-/* A low pulse through the backdrop when something starts or asks. */
+/* A low swell of light from behind it when something starts or asks. */
 .presence-pulse {
-  inset: 0; opacity: 0;
-  background: radial-gradient(ellipse calc(var(--hrx) * 1.3) calc(var(--hry) * 1.25) at var(--hx) var(--hy), transparent 62%, var(--p-pulse) 80%, transparent 100%);
+  position: absolute; inset: 0; opacity: 0;
+  background: radial-gradient(ellipse 60% 70% at 78% 22%, var(--p-pulse), transparent 100%);
 }
 .presence.is-pulse .presence-pulse { animation: presence-pulse 2.8s var(--ease) 1; }
 @keyframes presence-pulse { 30% { opacity: 1; } 100% { opacity: 0; } }
 
-/* The eyes. The pair drifts as one (the gaze); each lid closes on its own. */
-.presence-eyes {
-  left: var(--ex); top: var(--ey); width: 0; height: 0;
-  transition: translate 2.6s cubic-bezier(.22, .7, .2, 1), opacity 1.2s var(--ease);
-}
+/* The eyes are painted. Over each lies a light, which leans where the gaze
+   goes and flares when it notices something, and a lid: a patch of the dark
+   around it that hides the eye. */
 .eye {
-  position: absolute; top: 0; width: var(--ew); height: var(--eh);
-  margin: calc(var(--eh) / -2) 0 0 calc(var(--ew) / -2);
+  position: absolute; left: var(--lx); top: var(--ly); width: var(--ew); aspect-ratio: 3.2;
+  translate: -50% -50%; rotate: var(--tilt);
 }
-.eye-l { left: calc(var(--sep) / -2); rotate: 7deg; }
-.eye-r { left: calc(var(--sep) / 2); rotate: -8deg; scale: .93; top: -3px; }
-/* light spilling around a lid */
+.eye-r { left: var(--rx); top: var(--ry); }
 .eye::before {
-  content: ''; position: absolute; inset: -160% -45%;
-  background: radial-gradient(closest-side, var(--p-eye-glow), transparent);
-  opacity: var(--p-glow, 1);
-  transition: opacity 1.6s var(--ease);
+  content: ''; position: absolute; inset: -70% -25%;
+  background: radial-gradient(closest-side, var(--p-eye-hot), var(--p-eye-glow) 34%, transparent);
+  opacity: .45; translate: var(--look, 0px) var(--look-y, 0px);
+  transition: translate 2.4s cubic-bezier(.22, .7, .2, 1), opacity 1.6s var(--ease);
 }
 .eye > i {
-  position: absolute; inset: 0; overflow: hidden;
-  background: linear-gradient(90deg, var(--p-eye) 0, var(--p-eye-core) 50%, var(--p-eye) 100%);
-  clip-path: polygon(0% 50%, 10% 37.5%, 20% 28.4%, 30% 21.6%, 40% 17.4%, 50% 16%, 60% 17.4%, 70% 21.6%, 80% 28.4%, 90% 37.5%, 100% 50%, 90% 67.4%, 80% 81%, 70% 91.3%, 60% 97.8%, 50% 100%, 40% 97.8%, 30% 91.3%, 20% 81%, 10% 67.4%);
-  transition: transform .26s cubic-bezier(.3, .7, .3, 1), opacity 1.6s var(--ease);
+  position: absolute; inset: -60% -22%; opacity: 0;
+  background: radial-gradient(closest-side, var(--p-lid) 62%, transparent);
+  transition: opacity .28s var(--ease);
 }
-/* the hotter middle of a slit; it leans where the gaze goes */
-.eye > i::after {
-  content: ''; position: absolute; top: 0; bottom: 0; left: 32%; width: 36%;
-  background: radial-gradient(closest-side, var(--p-eye-hot), transparent);
-  translate: var(--look, 0px) 0;
-  transition: translate 2.2s cubic-bezier(.22, .7, .2, 1);
-}
-
-.presence.is-blink .eye > i { transform: scaleY(.04); transition-duration: .09s; transition-timing-function: var(--ease-in); }
-.presence.is-blink-r .eye-r > i { transform: scaleY(.04); transition-duration: .09s; }
-/* long idle: the lids come down */
-.presence.is-drowsy .eye > i { transform: scaleY(.4); transition-duration: 5s; }
-.presence.is-drowsy.is-blink .eye > i { transform: scaleY(.04); transition-duration: .12s; }
+.presence.is-blink .eye > i { opacity: 1; transition-duration: .09s; }
+/* long idle: the lids come down most of the way */
+.presence.is-drowsy .eye > i { opacity: .72; transition-duration: 5s; }
+.presence.is-drowsy.is-blink .eye > i { opacity: 1; transition-duration: .12s; }
 /* it noticed */
-.presence.is-pulse .eye > i { transform: scaleY(1.28); transition-duration: .5s; }
-.presence.is-pulse { --p-glow: 1.9; }
+.presence.is-pulse .eye::before { opacity: 1; transition-duration: .5s; }
 /* closed: before the eyes open at the door */
-.presence.is-shut .eye > i { transform: scaleY(0); transition-duration: 0s; }
+.presence.is-shut .eye > i { opacity: 1; transition-duration: 0s; }
 .presence.is-shut .eye::before { opacity: 0; transition-duration: 0s; }
-.presence.is-opening .eye > i { transition: transform 2.2s cubic-bezier(.16, .8, .24, 1); }
+.presence.is-opening .eye > i { transition: opacity 2.2s cubic-bezier(.5, 0, .3, 1); }
 .presence.is-opening .eye::before { transition: opacity 2.8s var(--ease); }
 
-/* ---- level: subtle (the default on phones). Dimmer, smaller, no gaze. */
-:root[data-presence='subtle'] .presence { --ew: 40px; --eh: 8px; --sep: 132px; }
-:root[data-presence='subtle'] .presence-eyes { opacity: .7; }
-:root[data-presence='subtle'] .presence-body::after { opacity: .55; }
-:root[data-presence='subtle'] .presence-body { opacity: .8; }
-:root[data-presence='subtle'] .presence-limb { opacity: .72; }
+/* ---- level: subtle (the default on phones). Dimmer, no gaze, no swell. */
+:root[data-presence='subtle'] .presence-art { opacity: calc(var(--p-art) * .72); }
 :root[data-presence='subtle'] .presence-pulse { visibility: hidden; }
 
-/* ---- scene: work (a session, a terminal). Nothing looks at the reader. */
-.presence[data-scene='work'] .presence-eyes { opacity: 0; }
+/* ---- scene: work (a session, a terminal). It sinks back into the dark and
+   nothing looks at the reader. */
+.presence[data-scene='work'] .presence-art { opacity: var(--p-art-work); }
+.presence[data-scene='work'] .eye > i { opacity: 1; }
+.presence[data-scene='work'] .eye::before { opacity: 0; }
 
-/* ---- scene: door (login, first run). The one place it comes forward. */
-.presence[data-scene='door'] {
-  --ex: 50vw; --ey: max(54px, 9.5vh); --sep: min(640px, 62vw); --ew: 104px; --eh: 17px;
-  --relief-w: max(min(148vw, 1870px), 108vh, 88vw); --relief-h: max(112vh, min(95vw, 1450px));
-  --hx: 50vw; --hy: 72vh; --hrx: 47vw; --hry: 94vh;
-  --p-eye: var(--p-door-eye); --p-eye-core: var(--p-door-core); --p-eye-hot: var(--p-door-hot); --p-eye-glow: var(--p-door-glow);
+/* ---- scene: door (login, first run). The one place it comes forward; the
+   card stands in the dark on its left. */
+.presence[data-scene='door'] .presence-art { opacity: var(--p-art-door); }
+
+/* ---- the veil: behind the column of text the painting is darker, beside it
+   it is not. Belongs to the page, so it is as wide as the text is. */
+:root:not([data-presence='off']) .page-inner { position: relative; }
+:root:not([data-presence='off']) .page-inner::before {
+  content: ''; position: absolute; z-index: -1; inset: 0 -32px; pointer-events: none;
+  background: var(--p-veil);
+  /* Feathered at the sides, and at the end of a page shorter than the screen. */
+  mask: linear-gradient(90deg, transparent, #000 64px, #000 calc(100% - 64px), transparent), linear-gradient(0deg, transparent, #000 88px);
+  mask-composite: intersect;
 }
-.presence[data-scene='door'] .presence-sky {
-  background: radial-gradient(ellipse 110vw 80vh at 50% -8vh, var(--p-door-haze), transparent 74%);
-}
-.presence[data-scene='door'] .presence-eyes { opacity: 1; }
-.presence[data-scene='door'] .presence-limb {
-  background: radial-gradient(ellipse at 42% 5%, var(--p-door-rim), var(--p-limb) 54%, transparent 85%);
-}
-.presence[data-scene='door'] .eye-l { rotate: 8deg; }
-.presence[data-scene='door'] .eye-r { rotate: -8deg; scale: 1; top: 0; }
 
 /* ---- phones */
-@media (max-width: 899px) {
+@media (max-width: 899px) and (orientation: portrait) {
   .presence {
-    --relief-w: max(82vw, 66vh); --relief-h: max(112vh, 68vw);
-    --ex: 61vw; --ey: calc(var(--safe-t) + 21px); --sep: 96px; --ew: 34px; --eh: 7px;
-    --hx: 60vw; --hy: 52vh; --hrx: 92vw; --hry: 74vh;
+    --art: url(../icons/presence-tall.webp); --ratio: .5628;
+    --lx: 39.3%; --ly: 21.4%; --rx: 58.8%; --ry: 20.7%; --ew: 8%; --tilt: -3deg;
   }
-  :root[data-presence='subtle'] .presence { --ew: 30px; --eh: 6px; --sep: 88px; }
-  .presence[data-scene='door'] {
-    --relief-w: max(145vw, 76vh);
-    --ex: 50vw; --ey: calc(var(--safe-t) + max(34px, 4.6dvh)); --sep: min(250px, 62vw); --ew: 72px; --eh: 14px;
-    --hx: 50vw; --hy: 66vh; --hrx: 78vw; --hry: 84vh;
-  }
+  .presence-art { right: 50%; translate: 50% 0; }
+  /* The text covers the whole width here, badges included. */
+  :root:not([data-presence='off']) .page-inner::before { inset: 0; mask: linear-gradient(0deg, transparent, #000 88px); background: linear-gradient(var(--p-veil), var(--p-veil)), linear-gradient(color-mix(in srgb, var(--bg) 30%, transparent), color-mix(in srgb, var(--bg) 30%, transparent)); }
+  /* The form has no card on a phone; the painting ends above it. */
+  .presence[data-scene='door']::after { content: ''; position: absolute; inset: 0; background: linear-gradient(transparent 20%, var(--p-veil) 34%, var(--bg) 62%); }
 }
 
 /* A display that cannot animate cheaply, or a user who asked for stillness,
    gets the still picture: eyes open, nothing moves (presence.js schedules
    nothing either). */
 @media (prefers-reduced-motion: reduce), (update: slow) {
-  .presence-eyes, .eye > i, .eye > i::after, .eye::before { transition: none !important; }
+  .presence-art, .eye > i, .eye::before { transition: none !important; }
   .presence.is-pulse .presence-pulse { animation: none; }
 }
 

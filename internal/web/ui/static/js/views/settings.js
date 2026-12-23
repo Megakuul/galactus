@@ -492,7 +492,7 @@ function about(s) {
   const body = h('div', { class: 'st-about' });
   sec.append(body);
   const brand = h('div', { class: 'st-brand' },
-    h('img', { src: document.querySelector('link[rel="icon"]').href, alt: '', width: 40, height: 40 }),
+    h('img', { src: new URL('../../icons/icon.svg', import.meta.url).href, alt: '', width: 40, height: 40 }),
     h('div', { class: 'grow' }, h('div', { class: 'st-brand-name' }, 'Galactus'), h('div', { class: 'muted small' }, 'A console for a fleet of coding agents and the machines they run on.')));
   const keys = isTouch() ? null
     : group(setting('Keyboard shortcuts', 'Everything that can be done without the mouse.', button('Show', { icon: 'keyboard', size: 'sm', onclick: () => import('../ui/shortcuts.js').then((m) => m.openShortcuts()).catch(toastError) })));

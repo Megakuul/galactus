@@ -62,7 +62,6 @@ func TestNotFound(t *testing.T) {
 		"/static/" + Version() + "/js/missing.js",
 		"/static/" + Version() + "/",
 		"/static/x",
-		"/favicon.ico",
 		"/robots.txt",
 		"/static/" + Version() + "/../web.go",
 	} {
@@ -136,6 +135,7 @@ func TestStaticContentTypesAndCaching(t *testing.T) {
 	for p, want := range map[string]string{
 		"/sw.js":                "text/javascript; charset=utf-8",
 		"/manifest.webmanifest": "application/manifest+json",
+		"/favicon.ico":          "image/x-icon",
 	} {
 		r := get(t, p)
 		if r.StatusCode != 200 || r.Header.Get("Content-Type") != want || r.Header.Get("Cache-Control") != "no-cache" {

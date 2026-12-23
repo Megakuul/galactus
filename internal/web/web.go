@@ -155,6 +155,10 @@ func build(fsys fs.FS) (*site, error) {
 		}
 		s.root["/"+n] = a
 	}
+	// Browsers, bookmarks and link previews ask for this path unprompted.
+	if ico, ok := raw["static/icons/tab.ico"]; ok {
+		s.root["/favicon.ico"] = newAsset("favicon.ico", ico, cacheNone)
+	}
 	if s.index == nil {
 		return nil, fs.ErrNotExist
 	}
@@ -170,6 +174,7 @@ var contentTypes = map[string]string{
 	".webmanifest": "application/manifest+json",
 	".svg":         "image/svg+xml",
 	".png":         "image/png",
+	".webp":        "image/webp",
 	".ico":         "image/x-icon",
 	".txt":         "text/plain; charset=utf-8",
 	".md":          "text/markdown; charset=utf-8",

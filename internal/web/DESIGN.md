@@ -5,8 +5,8 @@ instruments, small mono "telemetry" labels, one quiet slate-blue accent,
 and an orbit as the mark of activity. It is a tool for directing a fleet of
 agents and machines in a short window of attention, mostly from a phone, so
 it is dense where the user reads and generous where the user taps.
-Behind the console sits **the presence**: something vast and watchful,
-almost entirely unseen (see "The presence").
+Behind the console sits **the presence**: something vast and watchful, half
+in the dark (see "The presence").
 
 Tokens live in `ui/static/css/tokens.css`, components in `css/kit.css` and
 `js/ui/kit.js`. Views compose components; they do not invent new ones.
@@ -114,65 +114,65 @@ mark holds still and one thin arc turns around it.
 
 ## The presence
 
-The product is called Galactus. Something that size does not fit on a
-screen, so the interface shows almost none of it: the rule is to show about a
-fifth and let the mind complete the rest. It must make the product feel
-larger and more expensive, never themed.
+The product is called Galactus. Behind the interface sits something of
+impossible size, half out of the dark: a crowned head with two narrow eyes in
+front of an eclipsed sun, limbs coiled around a broken astrolabe, ruins for
+scale. The owner asked for it to be epic, detailed and mystical, and still
+mostly hidden: the left of the picture and its ground are darkness, the face
+is shadow, and the console covers much of the rest.
 
-What is drawn (`css/presence.css`, one fixed layer under the app shell,
-markup in `index.html`, life in `js/ui/presence.js`, colours `--p-*`):
+What is drawn (`css/presence.css`, one fixed layer under the app shell, markup
+in `index.html`, life in `js/ui/presence.js`, tokens `--p-*`):
 
-- **The body** is never drawn. It is the dark that hides the haze and the
-  star dust: an ellipse far larger than the viewport and cropped by it, with
-  a little light caught along its edge (upper left on a desktop).
-- **The eyes**: two slits high in the dark, slightly unequal, about one
-  hairline bright at rest. They are meant to be discovered, not noticed.
-- **The relief** (`icons/presence-relief.webp`, an alpha mask coloured by the
-  theme): folds, barnacled limbs and a broken astrolabe on the right side,
-  only the light their edges catch. It hangs from the gaze, runs off the
-  right and bottom edges and sinks into the dark toward the text on the left.
-- In the **light theme** all of it is a cold shadow a few levels darker
-  than the paper; there are no stars.
+- **The painting**: `icons/presence-wide.webp`, and `presence-tall.webp` for
+  phones held upright. It covers the screen, anchored at the top right.
+  `tools/render-backdrop.py` makes both files from the originals and lifts
+  their black to `--bg`. `--p-art`, `--p-art-work` and `--p-art-door` say how
+  much of it shows on a page, in a session and at the login.
+- **The eyes** are part of the painting. Over each lie a light and a lid,
+  placed in percent of the picture (`--lx`, `--ly`, `--rx`, `--ry`); a new
+  painting needs new numbers.
+- **The veil**: behind the column of text (`.page-inner`) the painting is
+  darker, with soft edges; beside it, it is not.
+- In the **light theme** it is the same painting inverted, a pale engraving
+  on the paper.
 
 What it may do, each from one timer or event, as one transform or opacity
 change handed to the compositor (no script per frame, no layout):
 
 - **Blink**, both eyes, every 6 to 24 seconds at random, sometimes twice.
-- **Look**: the pair drifts at most 7px (4px vertically) toward the pointer,
-  easing over more than two seconds; on touch, toward the last touch and
-  then toward Home when a question is open. Level full only.
-- **Pulse**: one low swell along the edge and a brief widening of the eyes
-  when an agent starts working, a question arrives or a production
-  deployment starts; bursts within six seconds are one pulse.
-- **Narrow**: after four minutes without input or activity the lids come
-  down to 40%; any input opens them.
-- **Open** at the door: on the login and first-run screens the body is
-  centred behind the card and the eyes open over two seconds as the screen
-  appears. This is the one place it comes forward, and the only place the
-  eyes may be bright (no text sits near them).
+- **Look**: the light in the eyes leans at most 9px (4px vertically) toward
+  the pointer, easing over more than two seconds; on touch, toward the last
+  touch and then toward Home when a question is open. Level full only.
+- **Pulse**: one low swell of light behind the head and a flare of the eyes
+  when an agent starts working, a question arrives or a production deployment
+  starts; bursts within six seconds are one pulse.
+- **Narrow**: after four minutes without input or activity the lids come most
+  of the way down; any input opens them.
+- **Open** at the door: on the login and first-run screens the painting is at
+  full strength, the card stands in the dark on its left (on a phone, the form
+  below the head), and the eyes open over two seconds.
 
 What it may not do:
 
-- Reduce legibility. Cards, sheets and inputs are opaque and unchanged. On
-  the bare backdrop nothing at rest or in a pulse is brighter (dark) or
-  darker (light) than `--text-3`, the weakest text, needs for 4.5:1:
-  linear luminance at most 0.0168 in dark and at least 0.751 in light.
-  Measure a screenshot of the bare layer after changing any `--p-*` token.
+- Reduce legibility. Cards, sheets and inputs stay as they are, and text on
+  the bare backdrop keeps 4.5:1 against the picture behind it (3:1 when
+  large). After changing a painting, `--p-art*` or `--p-veil`, take a
+  screenshot with the text hidden and compare each text's colour with the
+  brightest pixels in its place, in both themes.
 - Look at the reader while they work: in a session or a terminal (scene
-  `work`, set per route in `app.js`) the eyes are not shown.
+  `work`, set per route in `app.js`) it sinks back and the eyes are shut.
 - Move on its own beyond the list above, loop, follow quickly, react to
-  errors or destructive actions, show a mouth, a face, teeth or anything
-  else that completes the picture, or use a status colour. Limbs may be seen
-  in part; what they belong to may not.
+  errors or destructive actions, or use a status colour.
 - Run when it should not: timers stop while the tab is hidden; under
   `prefers-reduced-motion` (or a slow-updating display) it is the still
   picture; on a device that reports little memory, few cores or data saving
   the default is off.
 
 **Levels** (Settings > Appearance > Presence, stored in this browser):
-`full` (default on a desktop), `subtle` (default below 900px: smaller and
-dimmer, no gaze, no swell) and `off` (the plain backdrop with the top-right
-glow, and the orbit rings on the login screen).
+`full` (default on a desktop), `subtle` (default below 900px: dimmer, no gaze,
+no swell) and `off` (the plain backdrop, and the orbit rings on the login
+screen).
 
 **Voice.** Empty states may carry one dry, terse line in the voice of
 something that watches ("Nothing requires you.", "All of it is watched.",

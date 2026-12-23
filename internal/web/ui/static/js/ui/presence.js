@@ -23,13 +23,13 @@ export const LEVELS = ['full', 'subtle', 'off'];
 
 const root = document.documentElement;
 const el = document.getElementById('presence');
-const eyes = el ? el.querySelector('.presence-eyes') : null;
+const eyes = el ? [...el.querySelectorAll('.eye')] : [];
 const still = matchMedia('(prefers-reduced-motion: reduce), (update: slow)');
 
 const IDLE_MS = 4 * 60_000;    // without input or activity, before the lids come down
 const GAZE_EVERY_MS = 320;     // the gaze follows at most this often
 const PULSE_EVERY_MS = 6000;   // a burst of events is one pulse
-const RANGE = { x: 7, y: 4, look: 9 }; // px: pair drift, and the lean of the hot middle
+const RANGE = { x: 9, y: 4 }; // px: how far the light in the eyes leans
 
 let scene = 'page';
 let started = false;
@@ -74,8 +74,8 @@ function scheduleBlink() {
 // ------------------------------------------------------------------- gaze
 
 function measure() {
-  const r = eyes.getBoundingClientRect();
-  centre = { x: r.left, y: r.top };
+  const [a, b] = eyes.map((e) => e.getBoundingClientRect());
+  centre = { x: (a.left + b.right) / 2, y: (a.top + b.bottom) / 2 };
 }
 
 /** Lets the gaze drift toward a point of the viewport. */
@@ -84,14 +84,14 @@ function lookAt(x, y) {
   if (!centre) measure();
   const dx = Math.max(-1, Math.min(1, (x - centre.x) / (window.innerWidth * 0.6)));
   const dy = Math.max(-1, Math.min(1, (y - centre.y) / (window.innerHeight * 0.7)));
-  eyes.style.translate = `${(dx * RANGE.x).toFixed(1)}px ${(dy * RANGE.y).toFixed(1)}px`;
-  el.style.setProperty('--look', `${(dx * RANGE.look).toFixed(1)}px`);
+  el.style.setProperty('--look', `${(dx * RANGE.x).toFixed(1)}px`);
+  el.style.setProperty('--look-y', `${(dy * RANGE.y).toFixed(1)}px`);
 }
 
 function lookAhead() {
-  if (!eyes) return;
-  eyes.style.translate = '';
+  if (!el) return;
   el.style.removeProperty('--look');
+  el.style.removeProperty('--look-y');
 }
 
 /** A glance at an element, then back to where the pointer is. */
