@@ -42,10 +42,12 @@ type Integrations struct {
 	AssistedBy    func() bool
 	SetAssistedBy func(on bool) error
 
-	// Accounts are further GitHub tokens, Users the commit identity of each
+	// Accounts are further GitHub tokens and apps, Apps what is done with the
+	// apps among them (*project.Service has it), Users the commit identity of each
 	// user (*settings.Store has both). IdentityChanged is called when the
 	// latter changed. Nil: not offered.
 	Accounts        GitHubAccounts
+	Apps            GitHubApps
 	Users           UserIdentities
 	IdentityChanged func()
 }
@@ -58,6 +60,16 @@ type GitHubAccounts interface {
 	AddGitHubAccount(token, login string, owners []string) (core.GitHubAccount, error)
 	UpdateGitHubAccount(id, token, login string, owners []string) error
 	RemoveGitHubAccount(id string) error
+}
+
+// GitHubApps asks GitHub about apps and stores what it says. An app or a key
+// GitHub refuses is an error that wraps core.ErrInvalid; no error contains
+// the key.
+type GitHubApps interface {
+	AddGitHubApp(ctx context.Context, appID, key string) (core.GitHubAccount, error)
+	SetGitHubAppKey(ctx context.Context, id, key string) error
+	// RefreshGitHubApp asks where the app is installed now.
+	RefreshGitHubApp(ctx context.Context, id string) (core.GitHubAccount, error)
 }
 
 const (
@@ -148,7 +160,8 @@ func (s *Server) githubConfigured() bool {
 	if in == nil {
 		return s.cfg.GitHubTokenFile != ""
 	}
-	if in.Accounts != nil && len(in.Accounts.GitHubAccounts()) > 0 {
+	// An app that is installed nowhere reaches nothing.
+	if in.Accounts != nil && slices.ContainsFunc(in.Accounts.GitHubAccounts(), func(a core.GitHubAccount) bool { return len(a.Owners) > 0 }) {
 		return true
 	}
 	src, err := in.TokenSource()
@@ -176,11 +189,18 @@ func (s *Server) githubOwners() []string {
 	if in.Accounts != nil {
 		for _, a := range in.Accounts.GitHubAccounts() {
 			for _, o := range a.Owners {
+				if a.App != nil && personal(a.App, o) {
+					continue // GitHub lets no app create repositories there
+				}
 				add(o)
 			}
 		}
 	}
 	return out
+}
+
+func personal(app *core.GitHubApp, owner string) bool {
+	return slices.ContainsFunc(app.Installations, func(in core.GitHubInstallation) bool { return in.Personal && in.Owner == owner })
 }
 
 func (s *Server) integrations(w http.ResponseWriter) *Integrations {
@@ -215,7 +235,7 @@ func (s *Server) integrationsView(ctx context.Context, in *Integrations) (integr
 	var wg sync.WaitGroup
 	if src != "none" {
 		wg.Go(func() {
-			c := s.checkToken(ctx, in, "", func() (string, error) { return "", nil })
+			c := s.checkToken(ctx, "", func(ctx context.Context) (string, error) { return in.CheckToken(ctx, "") })
 			out.GitHub.Login = c.login
 			out.GitHub.CheckedAt, out.GitHub.Error = c.view()
 		})
@@ -223,7 +243,27 @@ func (s *Server) integrationsView(ctx context.Context, in *Integrations) (integr
 	for i := range out.GitHub.Accounts {
 		a := &out.GitHub.Accounts[i]
 		wg.Go(func() {
-			c := s.checkToken(ctx, in, a.ID, func() (string, error) { return in.Accounts.GitHubAccountToken(a.ID) })
+			c := s.checkToken(ctx, a.ID, func(ctx context.Context) (string, error) {
+				if a.App != nil {
+					if in.Apps == nil {
+						return "", errors.New("GitHub Apps are not available")
+					}
+					now, err := in.Apps.RefreshGitHubApp(ctx, a.ID)
+					if err == nil {
+						a.GitHubAccount = now
+					}
+					return now.Login, err
+				}
+				token, err := in.Accounts.GitHubAccountToken(a.ID)
+				if err != nil {
+					return "", err
+				}
+				login, err := in.CheckToken(ctx, token)
+				if err != nil {
+					err = errors.New(strings.ReplaceAll(err.Error(), token, "***"))
+				}
+				return login, err
+			})
 			a.CheckedAt, a.Error = c.view()
 		})
 	}
@@ -239,9 +279,9 @@ func (c tokenCheck) view() (*time.Time, *string) {
 	return &at, &c.err
 }
 
-// checkToken returns the last check of a token, or a new one when that is
-// missing or old. An empty token is the main one.
-func (s *Server) checkToken(ctx context.Context, in *Integrations, id string, read func() (string, error)) tokenCheck {
+// checkToken returns the last check of a token or an app, or makes a new one
+// when that is missing or old.
+func (s *Server) checkToken(ctx context.Context, id string, check func(context.Context) (login string, err error)) tokenCheck {
 	c, ok := s.integ.get(id)
 	ttl := githubCheckTTL
 	if c.err != "" {
@@ -251,17 +291,11 @@ func (s *Server) checkToken(ctx context.Context, in *Integrations, id string, re
 		return c
 	}
 	c = tokenCheck{at: s.now()}
-	token, err := read()
-	if err == nil {
-		cctx, done := context.WithTimeout(ctx, githubCheckTimeout)
-		c.login, err = in.CheckToken(cctx, token)
-		done()
-	}
-	if err != nil {
+	cctx, done := context.WithTimeout(ctx, githubCheckTimeout)
+	defer done()
+	var err error
+	if c.login, err = check(cctx); err != nil {
 		c.login, c.err = "", err.Error()
-		if token != "" {
-			c.err = strings.ReplaceAll(c.err, token, "***")
-		}
 	}
 	s.integ.put(id, c)
 	return c

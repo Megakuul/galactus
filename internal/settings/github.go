@@ -15,8 +15,9 @@ import (
 	"github.com/megakuul/galactus/internal/core"
 )
 
-// Further GitHub tokens beside the main one: github-accounts.json says whose
-// repositories each is for, the token is in github-token-<id>.
+// Further GitHub tokens and apps beside the main token: github-accounts.json
+// says whose repositories each is for, the token is in github-token-<id>, the
+// private key of an app in github-app-key-<id>.
 const accountsFile = "github-accounts.json"
 
 func (s *Store) accountToken(id string) string { return filepath.Join(s.dir, tokenFile+"-"+id) }
@@ -47,7 +48,7 @@ func writeJSON(path string, v any) error {
 	return writeAtomic(path, append(b, '\n'))
 }
 
-// GitHubAccounts returns the further tokens' accounts in the order they were
+// GitHubAccounts returns the further tokens and apps in the order they were
 // added.
 func (s *Store) GitHubAccounts() []core.GitHubAccount {
 	s.mu.RLock()
@@ -72,8 +73,10 @@ func (s *Store) accountIndex(id string) (int, error) {
 func (s *Store) GitHubAccountToken(id string) (string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	if _, err := s.accountIndex(id); err != nil {
+	if i, err := s.accountIndex(id); err != nil {
 		return "", err
+	} else if s.accounts[i].App != nil {
+		return "", fmt.Errorf("%w: a GitHub App has no token of its own", core.ErrInvalid)
 	}
 	t, err := config.Secret(s.accountToken(id))
 	if err != nil {
@@ -86,10 +89,11 @@ func (s *Store) GitHubAccountToken(id string) (string, error) {
 }
 
 // GitHubTokenFor returns the token for the repositories of a GitHub user or
-// organisation: that of the account it was given to, otherwise the main one.
+// organisation: the one it was named with, otherwise the main one. Apps are
+// not looked at: their tokens come from GitHub (internal/project).
 func (s *Store) GitHubTokenFor(owner string) (string, error) {
 	s.mu.RLock()
-	i := slices.IndexFunc(s.accounts, func(a core.GitHubAccount) bool { return hasOwner(a.Owners, owner) })
+	i := slices.IndexFunc(s.accounts, func(a core.GitHubAccount) bool { return a.App == nil && hasOwner(a.Owners, owner) })
 	id := ""
 	if i >= 0 {
 		id = s.accounts[i].ID
@@ -108,8 +112,9 @@ func hasOwner(owners []string, owner string) bool {
 
 var ownerRe = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9_-]{0,99})$`)
 
-// checkOwners tidies the list and refuses an owner that another account has:
-// which token is used must not depend on an order.
+// checkOwners tidies the list and refuses an owner that another token has:
+// which token is used must not depend on an order. One an app is installed at
+// is fine, a token named for an owner goes before any app.
 func (s *Store) checkOwners(id string, owners []string) ([]string, error) {
 	var out []string
 	for _, o := range owners {
@@ -121,7 +126,7 @@ func (s *Store) checkOwners(id string, owners []string) ([]string, error) {
 			return nil, fmt.Errorf("%w: %q is not a GitHub user or organisation name", core.ErrInvalid, o)
 		}
 		for _, a := range s.accounts {
-			if a.ID != id && hasOwner(a.Owners, o) {
+			if a.App == nil && a.ID != id && hasOwner(a.Owners, o) {
 				return nil, fmt.Errorf("%w: the repositories of %s already use the token of %s", core.ErrConflict, o, a.Login)
 			}
 		}
@@ -162,6 +167,9 @@ func (s *Store) UpdateGitHubAccount(id, token, login string, owners []string) er
 	if err != nil {
 		return err
 	}
+	if s.accounts[i].App != nil {
+		return fmt.Errorf("%w: a GitHub App is used where it is installed; change that on GitHub", core.ErrInvalid)
+	}
 	next := slices.Clone(s.accounts)
 	if next[i].Owners, err = s.checkOwners(id, owners); err != nil {
 		return err
@@ -175,7 +183,7 @@ func (s *Store) UpdateGitHubAccount(id, token, login string, owners []string) er
 	return s.saveAccounts(next)
 }
 
-// RemoveGitHubAccount forgets a further token.
+// RemoveGitHubAccount forgets a further token or an app with its key.
 func (s *Store) RemoveGitHubAccount(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -183,10 +191,15 @@ func (s *Store) RemoveGitHubAccount(id string) error {
 	if err != nil {
 		return err
 	}
+	isApp := s.accounts[i].App != nil
 	if err := s.saveAccounts(slices.Delete(slices.Clone(s.accounts), i, i+1)); err != nil {
 		return err
 	}
-	if err := os.Remove(s.accountToken(id)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	secret := s.accountToken(id)
+	if isApp {
+		secret = s.appKey(id)
+	}
+	if err := os.Remove(secret); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("settings: %w", err)
 	}
 	return nil

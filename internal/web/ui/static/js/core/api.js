@@ -274,7 +274,7 @@ export const audiences = {
 /**
  * The GitHub token, the owner of new repositories and the commit identity:
  * {github: {token_set, token_source, login, owner, checked_at, error, accounts}, git: {name, email}}.
- * The token is only ever sent, never returned.
+ * Tokens and keys are only ever sent, never returned.
  */
 export const integrations = {
   get: (o) => get('/settings/integrations', o),
@@ -283,6 +283,10 @@ export const integrations = {
   setGit: (body) => put('/settings/integrations/git', body),
   /** Further tokens, each for the repositories of some owners: {token, owners}. */
   addAccount: (body) => post('/settings/integrations/github/accounts', body),
+  /** A GitHub App, used where it is installed: {app_id, private_key}. */
+  addApp: (body) => post('/settings/integrations/github/accounts', body),
+  /** {private_key?}; without one GitHub is only asked where the app is installed now. */
+  setApp: (id, body = {}) => put(`/settings/integrations/github/accounts/${e(id)}`, body),
   /** {owners, token?}; without a token the current one stays. */
   setAccount: (id, body) => put(`/settings/integrations/github/accounts/${e(id)}`, body),
   removeAccount: (id) => del(`/settings/integrations/github/accounts/${e(id)}`),

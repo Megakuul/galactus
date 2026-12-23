@@ -200,6 +200,15 @@ shared account, a member's job on a shared node. Limits to know:
   a user and use every account and node.
 - All users see each other's names and roles.
 
+GitHub Apps (D93): unit tests against a stand-in for GitHub that checks the
+app's signature (order of tokens and apps, paging, renewal, changed permissions,
+app removed or installed anew, GitHub down), and one end-to-end run in which a
+project of an organisation is created and shipped to with an app alone. The
+console's dialog was driven in headless Chromium against the demo server. **Not
+tried with GitHub.com.** That an app cannot create repositories in a personal
+account is from memory of GitHub's behaviour, not confirmed in its documentation;
+Galactus tries it when there is no main token, and explains a refusal.
+
 Ideas that start by themselves (D45, R2.6): built with unit tests for every
 rule, one end-to-end run with the stand-in CLI, and the console looked at in
 headless Chromium against the demo server. Not seen for real: a start with a

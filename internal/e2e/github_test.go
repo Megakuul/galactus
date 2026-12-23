@@ -1,8 +1,12 @@
 package e2e
 
 import (
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"net/http"
 	"net/http/cgi"
@@ -14,6 +18,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 const githubToken = "ghp_e2eSECRETtoken0123456789"
@@ -129,7 +134,9 @@ func (g *fakeGitHub) serveAPI(w http.ResponseWriter, r *http.Request) {
 	parts := strings.Split(strings.Trim(path, "/"), "/")
 	got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 	ok := got == githubToken
-	if path == "/user" {
+	if parts[0] == "app" {
+		ok = strings.Count(got, ".") == 2 // a JWT; internal/project checks its signature
+	} else if path == "/user" {
 		ok = ok || got == orgToken
 	} else if len(parts) > 1 {
 		ok = got == tokenOf(parts[1])
@@ -142,6 +149,13 @@ func (g *fakeGitHub) serveAPI(w http.ResponseWriter, r *http.Request) {
 	var in map[string]any
 	json.NewDecoder(r.Body).Decode(&in)
 	switch {
+	case path == "/app":
+		fmt.Fprint(w, `{"name":"my-galactus","html_url":"https://github.test/apps/my-galactus"}`)
+	case path == "/app/installations":
+		fmt.Fprint(w, `[{"id":7,"account":{"login":"acme","type":"Organization"},"permissions":{"contents":"write","pull_requests":"write"},"suspended_at":null,"updated_at":"2026-01-01T00:00:00Z"}]`)
+	case r.Method == "POST" && path == "/app/installations/7/access_tokens":
+		w.WriteHeader(201)
+		json.NewEncoder(w).Encode(map[string]any{"token": orgToken, "expires_at": time.Now().Add(time.Hour).UTC().Format(time.RFC3339)})
 	case r.Method == "GET" && path == "/user" && got == orgToken:
 		fmt.Fprint(w, `{"login":"org-bot"}`)
 	case r.Method == "GET" && path == "/user":
@@ -314,4 +328,13 @@ func (g *fakeGitHub) commit(repo, branch, path, content string) string {
 		}
 	}
 	return g.rev(repo, branch)
+}
+
+// appKeyPEM makes a private key like the one GitHub gives an app.
+func appKeyPEM(t testing.TB) string {
+	k, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(k)}))
 }

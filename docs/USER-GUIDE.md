@@ -1140,6 +1140,26 @@ with the main token. A fine-grained token belongs to one owner, so an
 organisation usually needs its own. A new project asks which owner its
 repository goes to.
 
+### A GitHub App instead of a token
+
+**Settings > Integrations > GitHub Apps > Add app** (administrators). An app
+belongs to no person, its access tokens last an hour, and you choose on GitHub
+which repositories it may use.
+
+1. **Create an app on GitHub** opens GitHub's form with the permissions filled in.
+   Enter the organisation first if the app should be its. Name it and create it.
+2. On the app's page, generate a private key; GitHub downloads a `.pem` file.
+3. Enter the App ID and the key in Galactus.
+4. **Install it or choose repositories on GitHub**, then press the refresh button
+   in Galactus. With *All repositories* it also reaches those made later.
+
+It is used for the repositories of everybody who installed it, unless a token is
+named for that owner under **More GitHub accounts**; whoever did not install it is
+reached with the main token, if there is one. GitHub shows the app as who pushed
+and who opened a pull request; commits still name the person who asked. An app can
+create repositories in organisations, not in a personal account: for that keep a
+main token, or create the repository on GitHub and link it.
+
 ### What sharing really gives away
 
 - **An account**: treat it as handing over the subscription. The CLI's

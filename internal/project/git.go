@@ -142,7 +142,7 @@ func (s *Service) gitEnv(ctx context.Context, auth string) (env []string, token 
 		{"http.lowSpeedTime", "60"},
 	}
 	if auth != "" {
-		token, err = s.token(auth)
+		token, err = s.token(ctx, auth)
 		if err != nil {
 			return nil, "", err
 		}
@@ -164,9 +164,25 @@ func (s *Service) gitEnv(ctx context.Context, auth string) (env []string, token 
 
 // token is the GitHub token in force now for repo ("owner/name"), or the main
 // one for "". It is read at every use and never kept, so one that is replaced
-// or removed takes effect at once.
-func (s *Service) token(repo string) (string, error) {
-	if owner, _, _ := strings.Cut(repo, "/"); owner != "" && s.TokenFor != nil {
+// or removed takes effect at once. The exception are the tokens of a GitHub
+// App, which GitHub makes for an hour (githubapp.go).
+func (s *Service) token(ctx context.Context, repo string) (string, error) {
+	owner, _, _ := strings.Cut(repo, "/")
+	inst, appErr := s.installationFor(ctx, owner)
+	if inst != nil {
+		return s.installationToken(ctx, owner, *inst)
+	}
+	t, err := s.ownToken(owner)
+	if err == nil && t == "" && appErr != nil {
+		return "", appErr
+	}
+	return t, err
+}
+
+// ownToken is the token somebody entered for the repositories of owner, or
+// the main one.
+func (s *Service) ownToken(owner string) (string, error) {
+	if owner != "" && s.TokenFor != nil {
 		t, err := s.TokenFor(owner)
 		if err != nil {
 			return "", fmt.Errorf("read GitHub token: %w", err)

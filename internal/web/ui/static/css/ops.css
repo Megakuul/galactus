@@ -123,6 +123,9 @@ a.ac-fact:hover { color: var(--text); }
 .st-card-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s-2); }
 .st-perms { margin-top: var(--s-2); padding-left: 1.2em; list-style: disc; }
 .st-perms li + li { margin-top: 2px; }
+/* What belongs to a GitHub App below its row, and a button below its field. */
+.st-app-extra { display: grid; gap: var(--s-2); padding: 0 var(--s-4) var(--s-3); }
+.st-field-action { margin: var(--s-2) 0 var(--s-4); }
 /* ===== /settings ===== */
 
 /* ===== login ===== */

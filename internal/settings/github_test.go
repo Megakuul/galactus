@@ -183,3 +183,50 @@ func TestUserIdentity(t *testing.T) {
 		t.Fatalf("a removed user left %+v, %v", s.UserGit("ada"), err)
 	}
 }
+
+func TestGitHubApps(t *testing.T) {
+	s, cfg := newStore(t)
+	app := core.GitHubApp{AppID: "1", URL: "https://github.test/apps/g", Installations: []core.GitHubInstallation{
+		{ID: 1, Owner: "acme", Missing: []string{}}, {ID: 2, Owner: "gone", Suspended: true, Missing: []string{}},
+	}}
+	a, err := s.AddGitHubApp("g", "KEY\nLINES", app)
+	if err != nil || strings.Join(a.Owners, ",") != "acme" {
+		t.Fatalf("added %+v, %v", a, err)
+	}
+	keyFile := s.appKey(a.ID)
+	if m := mode(t, keyFile); m != 0o600 {
+		t.Errorf("key file mode %04o", m)
+	}
+	if b, _ := os.ReadFile(filepath.Join(Dir(cfg), accountsFile)); strings.Contains(string(b), "KEY") {
+		t.Error("the key is in the list of accounts")
+	}
+	if s, err = New(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if k, err := s.GitHubAppKey(a.ID); err != nil || k != "KEY\nLINES" {
+		t.Errorf("key %q, %v", k, err)
+	}
+	if got := s.GitHubAccounts(); len(got) != 1 || got[0].App == nil || len(got[0].App.Installations) != 2 {
+		t.Errorf("after a restart: %+v", got)
+	}
+	// Neither can be used as the other.
+	if _, err := s.GitHubAccountToken(a.ID); !errors.Is(err, core.ErrInvalid) {
+		t.Errorf("token of an app: %v", err)
+	}
+	if err := s.UpdateGitHubAccount(a.ID, "t", "x", []string{"acme"}); !errors.Is(err, core.ErrInvalid) {
+		t.Errorf("owners of an app: %v", err)
+	}
+	tok, err := s.AddGitHubAccount("t", "ada", []string{"acme"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetGitHubAppKey(tok.ID, "K"); !errors.Is(err, core.ErrInvalid) {
+		t.Errorf("key of a token: %v", err)
+	}
+	if err := s.RemoveGitHubAccount(a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(keyFile); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("key file after removing: %v", err)
+	}
+}

@@ -833,6 +833,25 @@ token. An owner belongs to one account at most.
 | PUT | `/settings/integrations/github/accounts/{id}` | `{"owners": [...], "token"?: "..."}` -> `Integrations` |
 | DELETE | `/settings/integrations/github/accounts/{id}` | -> `Integrations` |
 
+An entry with `"app"` is a GitHub App instead of a token:
+`{"app_id", "url", "installations": [{"id", "owner", "personal": bool, "suspended": bool, "missing": [string], "updated_at"}]}`.
+`login` is the app's name and `owners` where it is installed and not suspended,
+as GitHub said at `checked_at`. `missing` are the permissions Galactus needs and
+was not given there. For the repositories of an owner Galactus uses a token
+named for that owner, else an app installed there, else the main token.
+
+- `POST .../accounts` with `{"app_id": "...", "private_key": "<PEM>"}` adds an
+  app after GitHub accepted both (400 if it did not, 502 if it could not be
+  asked, 409 if the app is there already). `app_id` is the App ID or the client
+  ID. The key is never returned. When no owner of new repositories is set, the
+  first organisation the app is installed in becomes it.
+- `PUT .../accounts/{id}` of an app takes `{"private_key"?: "..."}` and always
+  asks GitHub again where the app is installed; `{}` does only that. `owners`
+  is refused: that is decided on GitHub.
+- `github_configured` of `/meta` counts an app only once it is installed
+  somewhere, and `github_owners` leaves out personal accounts only an app
+  reaches, since GitHub lets no app create repositories there.
+
 All three are for administrators and need a fresh passkey confirmation. A
 token is checked like the main one before it is stored and is never returned.
 Without `owners` a new account is for the login of its token. 409 when an owner

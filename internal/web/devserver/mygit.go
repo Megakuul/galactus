@@ -11,10 +11,21 @@ import (
 // Further GitHub accounts and the user's own commit identity, as
 // internal/api has them. A token belongs to "<first owner>-bot".
 
+func demoApp(id, name, appID string, installed ...core.GitHubInstallation) core.GitHubAccount {
+	a := core.GitHubAccount{ID: id, Login: name, Owners: []string{},
+		App: &core.GitHubApp{AppID: appID, URL: "https://github.com/apps/" + name, Installations: append([]core.GitHubInstallation{}, installed...)}}
+	for _, in := range installed {
+		a.Owners = append(a.Owners, in.Owner)
+	}
+	return a
+}
+
 func (s *server) accountRoutes(api apiFunc) {
 	type input struct {
 		Token  string   `json:"token"`
 		Owners []string `json:"owners"`
+		AppID  string   `json:"app_id"`
+		Key    string   `json:"private_key"`
 	}
 	find := func(r *http.Request) (int, error) {
 		i := slices.IndexFunc(s.integ.accounts, func(a core.GitHubAccount) bool { return a.ID == r.PathValue("id") })
@@ -47,6 +58,13 @@ func (s *server) accountRoutes(api apiFunc) {
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
+		if in.AppID != "" || in.Key != "" {
+			if !strings.Contains(in.Key, "PRIVATE KEY") {
+				return nil, invalid("that is not the private key of a GitHub App: it is the whole content of the .pem file GitHub gives you, from -----BEGIN to the last line")
+			}
+			s.integ.accounts = append(slices.Clone(s.integ.accounts), demoApp(core.NewID(), "my-galactus", in.AppID))
+			return s.integrationsView(), nil
+		}
 		if strings.TrimSpace(in.Token) == "" {
 			return nil, invalid("token is required")
 		}
@@ -73,6 +91,14 @@ func (s *server) accountRoutes(api apiFunc) {
 		var in input
 		if err := decode(r, &in); err != nil {
 			return nil, err
+		}
+		if a := s.integ.accounts[i]; a.App != nil {
+			// Asked again, the demo's GitHub says it was installed.
+			if len(a.Owners) == 0 {
+				s.integ.accounts = slices.Clone(s.integ.accounts)
+				s.integ.accounts[i] = demoApp(a.ID, a.Login, a.App.AppID, core.GitHubInstallation{ID: 2, Owner: "nova-labs", Missing: []string{}})
+			}
+			return s.integrationsView(), nil
 		}
 		if len(in.Owners) == 0 {
 			return nil, invalid("name at least one user or organisation the token is for")

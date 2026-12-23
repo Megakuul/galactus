@@ -434,3 +434,12 @@ remove the target feature for deployment... for simplification remove that and i
 and a deployment names one. Single servers, the test and production kinds,
 `galactus exec` and the second backup repository are gone (D92). The first start
 names the existing cluster `hetzer`. What was tested is in `docs/STATUS.md`.
+
+### Written down as an idea, started 2026-12-23 (GitHub App)
+can you allow me to instead of using a github private access token (which I should still be able to use) also allow me to supply access via github app?
+
+**Audit:** [x] Settings > Integrations > GitHub Apps, beside or instead of tokens
+(D93). What was tested is in `docs/STATUS.md`.
+
+- [ ] **For the owner:** add a real app once; so far only a stand-in for GitHub
+  answered.

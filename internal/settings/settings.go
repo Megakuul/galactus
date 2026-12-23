@@ -4,7 +4,7 @@
 //	github-token   a secret, one file each, mode 0600
 //	settings.json  the values that are not secret
 //
-// and beside them further GitHub tokens (github.go) and the users' commit
+// and beside them further GitHub tokens and apps (github.go, githubapp.go) and the users' commit
 // identities (usergit.go).
 //
 // A value set here wins over the configuration file; while it is unset the
