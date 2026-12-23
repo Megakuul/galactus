@@ -1,0 +1,155 @@
+// Fleet > This server: the machine Galactus itself runs on. A card on top of
+// the list of nodes, and its page. Administrators only (GET /server).
+
+import { h, icon, mount as fill, reconcile } from '../core/dom.js';
+import * as data from '../core/data.js';
+import { isMissing } from '../core/api.js';
+import { button, copyField, empty, errorBox, label, meter, note, pill, section, skeleton, tag, timeEl } from '../ui/kit.js';
+import { fmtBytes, fmtPercent, isZeroTime } from '../lib/format.js';
+import { bytesOf, diskName, diskPercent, diskPurpose, diskTotal, memoryPercent, serverState, sessionsText, since, usageHint, usageName } from '../lib/server.js';
+
+/** The server in place of a node's ID. No node can be called this. */
+export const SERVER_ID = '@server';
+export const SERVER_HREF = `/nodes/${SERVER_ID}`;
+
+const REFRESH_MS = 10_000;
+const HOUR_MS = 3_600_000;
+
+/** Keeps data.server fresh for as long as the scope lives. */
+export function followServer(s) {
+  const load = () => data.refresh('server');
+  data.need('server').catch(() => {});
+  s.timer(() => { if (!document.hidden) load(); }, REFRESH_MS);
+  s.listen(document, 'visibilitychange', () => { if (!document.hidden) load(); });
+}
+
+const points = (field) => () => ((data.server.value || {}).history || []).map((p) => ({ t: new Date(p.time).getTime(), [field]: p[field] }));
+
+export function serverCard(s, spark) {
+  const state = h('span', { class: 'node-card-state' });
+  const sub = h('div', { class: 'card-sub truncate' });
+  const cpu = h('b', { class: 'num' });
+  const mem = meter('Memory', { thin: true });
+  const disk = meter('Disk', { thin: true });
+  const el = h('a', { class: 'card node-card server-card', href: SERVER_HREF, hidden: true },
+    h('div', { class: 'card-head' }, h('span', { class: 'node-glyph', 'aria-hidden': 'true' }, icon('database')),
+      h('div', { class: 'grow' }, h('div', { class: 'card-title truncate' }, 'This server'), sub), state),
+    h('div', { class: 'node-card-live' }, spark('', 'cpu_percent', 'CPU load', { points: points('cpu_percent'), span: HOUR_MS }), h('div', { class: 'node-card-fig' }, cpu, label('CPU'))),
+    h('div', { class: 'server-card-use' }, mem, disk));
+  const paint = () => {
+    const st = data.server.value;
+    el.hidden = !st;
+    if (!st) return;
+    const is = serverState(st);
+    fill(state, pill(is.text, is.tone));
+    sub.textContent = [st.hostname, sessionsText(st)].filter(Boolean).join(' · ');
+    cpu.textContent = fmtPercent(st.cpu_percent);
+    mem.update(memoryPercent(st), { valueText: bytesOf(st.memory_used_bytes, st.memory_bytes) });
+    const d = diskTotal(st.disks);
+    disk.update(d.percent, { valueText: `${fmtBytes(d.free)} free` });
+  };
+  el.select = (on) => {
+    el.classList.toggle('is-active', on);
+    if (on) el.setAttribute('aria-current', 'true'); else el.removeAttribute('aria-current');
+  };
+  s.on(data.server, paint);
+  paint();
+  return el;
+}
+
+function diskRow(d) {
+  const m = meter(diskName(d), { thin: true });
+  const tags = h('div', { class: 'node-tags' });
+  const more = h('div', { class: 'server-disk-note' });
+  const row = h('div', { class: 'node-disk' }, m, tags, more);
+  m.classList.add('disk-meter');
+  let sig = '';
+  row.update = (x) => {
+    const unused = x.use === 'unused';
+    m.update(unused ? 0 : diskPercent(x), { valueText: unused ? fmtBytes(x.total_bytes) : `${fmtBytes(x.free_bytes)} free of ${fmtBytes(x.total_bytes)}`, tone: unused ? 'muted' : undefined });
+    const next = JSON.stringify([x.use, x.mount, x.note, x.erase]);
+    if (next === sig) return;
+    sig = next;
+    fill(tags, tag(diskPurpose(x), { tone: unused ? 'warning' : undefined }), x.mount && x.device ? tag(x.mount) : null);
+    fill(more, unused ? h('p', { class: 'small muted' }, x.note, x.erase ? ' To give it to Galactus, run this as root on the server. It deletes everything on that disk; Galactus takes it within five minutes.' : null) : null,
+      x.erase ? copyField(x.erase, { wrap: true, label: 'Copy the command' }) : null);
+  };
+  row.update(d);
+  return row;
+}
+
+export function serverDetail(s, host, spark, focus) {
+  const title = h('h1', { class: 'page-title truncate', tabindex: '-1' }, 'This server');
+  const state = h('div', { class: 'node-pills' });
+  const meta = h('dl', { class: 'node-meta' });
+  const tile = (name, field, labelText) => {
+    const value = h('span');
+    const sub = h('div', { class: 'xs muted truncate' });
+    return {
+      el: h('div', { class: 'card load-tile' }, label(name), h('div', { class: 'stat-value' }, value), sub, spark('', field, labelText, { tall: true, points: points(field), span: HOUR_MS })),
+      set(v, rest) { value.textContent = v; sub.textContent = rest; },
+    };
+  };
+  const cpu = tile('CPU', 'cpu_percent', 'CPU load');
+  const mem = tile('Memory', 'memory_percent', 'Memory use');
+  const load = section('The last hour');
+  load.append(h('div', { class: 'load-grid' }, cpu.el, mem.el));
+
+  const disks = section('Disks');
+  const list = h('div');
+  disks.append(h('p', { class: 'small muted fleet-lead' }, 'A new session goes to the disk with the most room. The system and the database stay on theirs.'), h('div', { class: 'card' }, list));
+
+  const usage = section('What Galactus stores');
+  const parts = h('div', { class: 'card server-usage' });
+  const when = h('p', { class: 'xs faint' });
+  usage.append(parts, when, h('p', { class: 'small muted' }, 'Finished sessions are closed and their files deleted by themselves: ', h('a', { href: '/settings#cleanup' }, 'Settings > Cleanup'), '.'));
+
+  const el = h('div', null,
+    h('header', { class: 'page-head node-head' }, h('div', { class: 'grow' },
+      h('a', { class: 'back', href: '/nodes' }, icon('chevron-left'), 'Fleet'),
+      h('div', { class: 'node-title' }, h('span', { class: 'node-glyph node-glyph-lg', 'aria-hidden': 'true' }, icon('database')), title, state), meta)),
+    load, h('div', { class: 'detail-cols' }, disks, usage));
+
+  const usageRow = (u) => {
+    const m = meter(usageName(u.what), { thin: true, warnAt: 101, dangerAt: 101 });
+    m.title = usageHint(u.what);
+    m.update(u.percent, { valueText: fmtBytes(u.bytes) });
+    return m;
+  };
+  let metaSig = '';
+  const paint = () => {
+    const st = data.server.value;
+    if (!st) return;
+    const is = serverState(st);
+    fill(state, pill(is.text, is.tone));
+    const facts = [
+      ['Host name', st.hostname], ['System', [st.os_version, st.arch].filter(Boolean).join(' · ')], ['Kernel', st.kernel],
+      ['Processor', [st.cpu_model, `${st.threads} threads`].filter(Boolean).join(', ')],
+      ['Up for', since(st.booted_at)], ['Galactus', [st.version, `running for ${since(st.started_at)}`].filter(Boolean).join(', ')], ['Sessions', sessionsText(st)],
+    ].filter(([, v]) => v);
+    if (metaSig !== JSON.stringify(facts)) {
+      metaSig = JSON.stringify(facts);
+      fill(meta, facts.map(([k, v]) => h('div', null, h('dt', { class: 'label' }, k), h('dd', null, v))));
+    }
+    cpu.set(fmtPercent(st.cpu_percent), `load ${st.load.map((x) => x.toFixed(2)).join(', ')} on ${st.threads} threads`);
+    mem.set(fmtPercent(memoryPercent(st)), bytesOf(st.memory_used_bytes, st.memory_bytes) + (st.swap_bytes ? ` · swap ${bytesOf(st.swap_used_bytes, st.swap_bytes)}` : ''));
+    reconcile(list, st.disks, (d) => `${d.use}/${d.device}/${d.mount}`, diskRow, (row, d) => row.update(d));
+
+    const sum = st.usage.reduce((n, u) => n + u.bytes, 0);
+    const rows = st.usage.map((u) => ({ ...u, percent: sum ? (u.bytes / sum) * 100 : 0 }));
+    const counted = !isZeroTime(st.usage_at);
+    if (counted) fill(parts, rows.map(usageRow)); else fill(parts, h('p', { class: 'small muted' }, 'Being counted. This can take some minutes.'));
+    fill(when, counted ? ['Counted ', timeEl(st.usage_at)] : null);
+  };
+  const gate = () => {
+    if (data.server.value) { if (!host.contains(el)) { fill(host, el); if (focus) title.focus({ preventScroll: true }); } paint(); return; }
+    const st = data.stateOf('server').value;
+    if (st.status !== 'error') fill(host, h('div', { class: 'detail-loading' }, skeleton({ rows: 5 })));
+    else if (isMissing(st.error)) fill(host, note('This version of the server says nothing about itself.'));
+    else if (st.error && st.error.status === 403) fill(host, empty('lock', 'Only for administrators', '', button('Back to the fleet', { href: '/nodes' })));
+    else fill(host, errorBox(st.error, () => { data.need('server').catch(() => {}); }, 'The state of the server could not be loaded'));
+  };
+  s.on(data.server, gate);
+  s.on(data.stateOf('server'), gate);
+  gate();
+}

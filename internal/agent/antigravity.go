@@ -121,6 +121,9 @@ func (Antigravity) hookWorkspace(s Session) (string, bool) {
 	if !(filepath.Clean(s.WorkDir) < dir) {
 		return "", false
 	}
+	if s.Sandboxed {
+		return dir, true
+	}
 	// The CLI may compare resolved paths; be right for both spellings.
 	work, err1 := filepath.EvalSymlinks(s.WorkDir)
 	real, err2 := filepath.EvalSymlinks(dir)

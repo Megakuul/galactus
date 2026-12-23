@@ -51,6 +51,14 @@
 .node-tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-width: 0; }
 .node-tags .tag { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
+/* The machine Galactus itself runs on, above the nodes. */
+.server-card { margin-bottom: var(--s-4); }
+.server-card[hidden] { display: none; }
+.server-card-use { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-4); }
+.server-usage { display: grid; gap: var(--s-4); }
+.server-disk-note p { margin: var(--s-2) 0; }
+.server-usage + p { margin: var(--s-2) 0 var(--s-1); }
+
 /* -------------------------------------------------------------- sparkline */
 
 /* One hue, a thin line and a wash under it: the shape is the message. */

@@ -409,6 +409,9 @@ export const nodes = {
   screenshot: (id, o) => blob(`/nodes/${e(id)}/screenshot`, o),
 };
 
+/** The machine Galactus runs on: core.ServerStatus; administrators only. */
+export const server = (o) => get('/server', o);
+
 /** Installing whole machines as nodes; administrators only. */
 export const machines = {
   list: (o) => get('/machines', o),

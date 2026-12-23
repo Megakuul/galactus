@@ -44,6 +44,7 @@ import (
 	"github.com/megakuul/galactus/internal/config"
 	"github.com/megakuul/galactus/internal/core"
 	"github.com/megakuul/galactus/internal/sandbox"
+	"github.com/megakuul/galactus/internal/storage"
 )
 
 // Deps are the other parts of galactusd the session manager works with.
@@ -235,6 +236,7 @@ type Manager struct {
 	probes     probes
 	limits     limits
 	cleanup    *cleanup
+	disks      *storage.Disks
 
 	stop chan struct{}
 	wg   sync.WaitGroup
@@ -269,6 +271,7 @@ func New(cfg config.Config, deps Deps) (*Manager, error) {
 		chats:      map[string]*chatAnswer{},
 		stop:       make(chan struct{}),
 		cleanup:    newCleanup(cfg.SessionsDir()),
+		disks:      storage.New(cfg.DataDir, cfg.DisksDir),
 		probes:     probes{attempts: map[string]time.Time{}, infoAttempts: map[string]time.Time{}, busy: map[string]chan struct{}{}},
 		limits:     limits{proving: map[string]proof{}, lifted: map[string]time.Time{}},
 	}

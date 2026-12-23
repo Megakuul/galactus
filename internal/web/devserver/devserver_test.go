@@ -2232,6 +2232,15 @@ func TestCluster(t *testing.T) {
 	h.want(200, "POST", "/deployments", obj{"project_id": "orbit-notes", "target": "cluster"}, nil)
 }
 
+func TestServerStatus(t *testing.T) {
+	h := demo(t)
+	var st core.ServerStatus
+	h.want(200, "GET", "/server", nil, &st)
+	if st.Hostname == "" || len(st.Disks) != 3 || len(st.Usage) == 0 || len(st.History) < 2 {
+		t.Errorf("%+v", st)
+	}
+}
+
 func TestCleanup(t *testing.T) {
 	h := demo(t)
 	var st core.CleanupStatus

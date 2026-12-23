@@ -62,6 +62,8 @@ type Deps struct {
 	Machines core.Machines
 	// Cluster backs /cluster: the production cluster.
 	Cluster core.Cluster
+	// Server backs GET /server: the machine galactusd runs on. Nil: 501.
+	Server core.ServerMonitor
 	// Previews backs /previews. When the value also has the methods of
 	// *preview.Service that are not part of core.Previews (OpenURL,
 	// RevokeLogin, HostAllowed), /previews/{id}/open and /internal/tls-check

@@ -28,6 +28,8 @@ export const autoIdeas = signal(null);
 export const cleanup = signal(null);
 export const accounts = collection((a) => a.id, (a, b) => String(a.provider + a.label).localeCompare(String(b.provider + b.label)));
 export const nodes = collection((n) => n.id, (a, b) => Number(b.online) - Number(a.online) || byName(a, b));
+/** The machine Galactus runs on (core.ServerStatus); null for everybody but administrators. */
+export const server = signal(null);
 export const jobs = collection((j) => j.id, newest('created_at'));
 export const pullRequests = collection((p) => p.pr.url, newest('opened_at'));
 export const targets = collection((t) => t.id, byName);
@@ -74,6 +76,7 @@ resource('autoIdeas', () => api.ideas.auto(), (v) => autoIdeas.set(v || null));
 resource('cleanup', () => api.sessions.cleanup(), (v) => cleanup.set(v || null));
 resource('accounts', api.accounts.list, (v) => accounts.replace(v));
 resource('nodes', api.nodes.list, (v) => { nodes.replace(v); for (const n of v) recordLoad(n); });
+resource('server', () => (can('instance.manage') ? api.server() : Promise.resolve(null)), (v) => server.set(v || null));
 resource('pullRequests', () => api.pullRequests('', 100), (v) => pullRequests.replace(v.filter((p) => p && p.pr && p.pr.url)));
 // Deployments belong to the administrators; for everybody else there are none.
 const deploys = (fetch) => () => (can('instance.manage') ? fetch() : Promise.resolve([]));
@@ -131,6 +134,7 @@ export function clear() {
   meta.set(null);
   autoIdeas.set(null);
   cleanup.set(null);
+  server.set(null);
 }
 
 /**

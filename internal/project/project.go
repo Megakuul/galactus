@@ -52,6 +52,7 @@ import (
 
 	"github.com/megakuul/galactus/internal/config"
 	"github.com/megakuul/galactus/internal/core"
+	"github.com/megakuul/galactus/internal/storage"
 )
 
 var secretFile = config.Secret
@@ -100,6 +101,7 @@ type Service struct {
 	Log *slog.Logger
 
 	cfg    config.Config
+	disks  *storage.Disks
 	store  core.Store
 	bus    core.Bus
 	gitBin string
@@ -153,6 +155,7 @@ func New(cfg config.Config, store core.Store, bus core.Bus) (*Service, error) {
 		FlakeLockTimeout:     2 * time.Minute,
 		Log:                  slog.Default(),
 		cfg:                  cfg,
+		disks:                storage.New(cfg.DataDir, cfg.DisksDir),
 		store:                store,
 		bus:                  bus,
 		gitBin:               gitBin,

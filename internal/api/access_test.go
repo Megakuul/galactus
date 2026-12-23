@@ -404,6 +404,27 @@ func TestNoRouteIsOpenByAccident(t *testing.T) {
 	}
 }
 
+// How the server is doing is for administrators; without a monitor it says so.
+func TestServerStatus(t *testing.T) {
+	e := newEnv(t)
+	e.admin()
+	e.login()
+	wantStatus(t, e.do("GET", "/api/v1/server", ""), 501)
+	e.srv.deps.Server = fakeMonitor{}
+	res := e.do("GET", "/api/v1/server", "")
+	if body := readBody(t, res); res.StatusCode != 200 || !strings.Contains(body, `"hostname":"here"`) {
+		t.Errorf("%d %s", res.StatusCode, body)
+	}
+	e.loginAs(e.user("Bob", access.RoleMember))
+	wantStatus(t, e.do("GET", "/api/v1/server", ""), 403)
+}
+
+type fakeMonitor struct{}
+
+func (fakeMonitor) Status(context.Context) (core.ServerStatus, error) {
+	return core.ServerStatus{Hostname: "here"}, nil
+}
+
 // Without the sandbox an agent can read everything galactusd can, so only
 // administrators may tell one what to do.
 func TestNoSandboxNoAgentsForMembers(t *testing.T) {

@@ -2,11 +2,13 @@ package e2e
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/megakuul/galactus/internal/config"
 	"github.com/megakuul/galactus/internal/core"
 )
 
@@ -14,7 +16,12 @@ import (
 // itself and gives its disk space back, a read-only Nix store included. One
 // that leaves work behind stays and says why.
 func TestFinishedSessionsClose(t *testing.T) {
-	s := newStack(t, Opts{})
+	// Two disks: where a session is must make no difference to anything.
+	disk := filepath.Join(t.TempDir(), "one", "galactus")
+	if err := os.MkdirAll(disk, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	s := newStack(t, Opts{Sandbox: haveBwrap, Config: func(c *config.Config) { c.DisksDir = filepath.Dir(filepath.Dir(disk)) }})
 	c := s.login()
 	c.addAccount(core.AgentClaude, "one")
 	p := c.createProject(core.CreateProject{Name: "Clean", CreateRemote: true})
@@ -62,6 +69,10 @@ echo two > two.txt && echo two >> docs/DECISIONS.md && git add -A && git commit 
 	if _, err := os.Stat(filepath.Join(base(shipped.SessionID), "home", ".local", "share", "nix", "root", "nix", "store", "abc-pkg", "bin")); err != nil {
 		t.Fatalf("the store the session should leave: %v", err)
 	}
+	// Home directory and working tree of both.
+	if on, _ := os.ReadDir(disk); len(on) != 4 {
+		t.Fatalf("on the second disk: %v", on)
+	}
 
 	c.call("PUT", "/sessions/cleanup", map[string]any{"idea_minutes": 0, "intervened_minutes": 0, "other_minutes": 0}, nil)
 	c.await("the shipped session to close and its files to go", turnTimeout, func() (bool, string) {
@@ -105,4 +116,8 @@ echo two > two.txt && echo two >> docs/DECISIONS.md && git add -A && git commit 
 	if _, err := s.gh.show(p.GitHubRepo, "main", "two.txt"); err != nil {
 		t.Errorf("the second idea did not arrive: %v", err)
 	}
+	c.await("the second disk to be empty", turnTimeout, func() (bool, string) {
+		on, err := os.ReadDir(disk)
+		return err == nil && len(on) == 0, fmt.Sprint(on, err)
+	})
 }

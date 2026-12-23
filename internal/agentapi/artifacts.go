@@ -1,6 +1,7 @@
 package agentapi
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -150,7 +151,8 @@ func (s *Server) DeleteArtifacts(sessionID string) error {
 	}
 	s.artifactMu.Lock()
 	defer s.artifactMu.Unlock()
-	return os.RemoveAll(dir)
+	_, err = s.deps.Disks.Remove(context.Background(), dir)
+	return err
 }
 
 // deleteArtifact removes one artifact of a session and returns its record.
@@ -191,7 +193,7 @@ func (s *Server) allArtifactsLocked() map[string][]Artifact {
 		return out
 	}
 	for _, e := range entries {
-		if !e.IsDir() || !artifactOwnerRE.MatchString(e.Name()) {
+		if (!e.IsDir() && e.Type()&os.ModeSymlink == 0) || !artifactOwnerRE.MatchString(e.Name()) {
 			continue
 		}
 		as, err := readArtifactIndex(filepath.Join(s.deps.ArtifactsDir, e.Name()))
@@ -263,6 +265,9 @@ func (s *Server) putArtifact(sess core.Session, name string, r io.Reader) (Artif
 		return Artifact{}, nil, err
 	}
 	maxFile, maxAll, maxTotal := s.deps.ArtifactMaxFile, s.deps.ArtifactMaxSession, s.deps.ArtifactMaxTotal
+	if err := s.deps.Disks.Mkdir(dir); err != nil {
+		return Artifact{}, nil, err
+	}
 	if err := os.MkdirAll(filepath.Join(dir, "files"), 0o700); err != nil {
 		return Artifact{}, nil, err
 	}

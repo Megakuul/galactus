@@ -209,10 +209,38 @@ nix eval .#nixosConfigurations.galactus.config.system.build.toplevel.drvPath
   would be readable. Heavy work and project toolchains belong on nodes
   (R6.3). If you turn it on, keep the daemon limits of the example
   configuration (`max-jobs`, `cores`, `MemoryMax` on `nix-daemon.service`).
+- `galactus-disks.service` and its timer, which take the disks nobody uses; see
+  "Further disks" below.
 - Hardening that keeps bubblewrap, cgroup delegation, `/dev/net/tun` and
   outbound SSH working, and denies link-local addresses (the cloud
   metadata service at 169.254.169.254) to galactusd and every session
   (`IPAddressDeny`). `nix/module.nix` explains each setting.
+
+### Further disks
+
+Every five minutes, and before galactusd starts, `galactus-disks.service` looks
+at the server's disks and takes those that are free:
+
+- a blank disk (no signature, and zeros in its first 16 MiB) gets an ext4 file
+  system,
+- a disk with an ext4 or xfs file system that has no file in it, as providers
+  deliver volumes, is used as it is.
+
+Each is mounted at `/var/lib/galactus-disks/<UUID>`. Sessions, working trees
+and artifacts are spread over them. A disk with partitions, files or data of an
+unknown format, a removable one, and the disk of another Galactus installation
+are left as they are. **Fleet > This server** says why, and shows a command
+that empties the disk if you want it used.
+
+```nix
+services.galactus.storage.ignoreDisks = [ "/dev/disk/by-id/scsi-0HC_Volume_12345678" ];
+services.galactus.storage.useAllDisks = false;   # only the main disk
+```
+
+A blank disk you attach for something else is taken too, so list it in
+`ignoreDisks` first. Before you detach a disk for good, close the sessions; one
+whose files were on it cannot continue, everything else keeps working. Before
+you set `useAllDisks = false`, close them as well.
 
 ### First install
 
@@ -689,6 +717,9 @@ in the UI and is the user's action only.
 | `projects/` | one git repository per project | work not yet pushed to GitHub |
 | `sessions/`, `joblogs/` | session state, job output | history |
 
+With further disks, a part of `sessions/`, `artifacts/` and the working trees is
+in `/var/lib/galactus-disks`, which the backup includes.
+
 Enable the scheduled, encrypted backup:
 
 ```nix
@@ -728,7 +759,8 @@ restic-galactus-state snapshots --tag galactus-state
 # move the current state aside (or remove it on a fresh install)
 mv /var/lib/galactus /var/lib/galactus.old
 restic-galactus-state restore latest --tag galactus-state --target / \
-  --include /var/lib/galactus --include /var/backup/galactus-state
+  --include /var/lib/galactus --include /var/lib/galactus-disks \
+  --include /var/backup/galactus-state
 install -m 0600 /var/backup/galactus-state/galactus.db /var/lib/galactus/galactus.db
 rm -f /var/backup/galactus-state/galactus.db
 chown -R galactus:galactus /var/lib/galactus

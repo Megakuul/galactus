@@ -27,6 +27,7 @@ import (
 
 	"github.com/megakuul/galactus/internal/agentapi/wire"
 	"github.com/megakuul/galactus/internal/core"
+	"github.com/megakuul/galactus/internal/storage"
 )
 
 // maxSocketPath is the usable sun_path length on the strictest supported
@@ -61,6 +62,8 @@ type Deps struct {
 	// ArtifactsDir holds the files agents hand over with `galactus artifact`,
 	// one directory per session.
 	ArtifactsDir string
+	// Disks places them (nil: all in ArtifactsDir).
+	Disks *storage.Disks
 
 	// PreviewDomain is config.PreviewDomain. It is only used by `galactus
 	// doctor` to say whether previews are configured before one was created.

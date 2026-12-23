@@ -34,12 +34,14 @@ import (
 	"github.com/megakuul/galactus/internal/core"
 	"github.com/megakuul/galactus/internal/deploy"
 	"github.com/megakuul/galactus/internal/discord"
+	"github.com/megakuul/galactus/internal/hoststat"
 	"github.com/megakuul/galactus/internal/inbox"
 	"github.com/megakuul/galactus/internal/nodes"
 	"github.com/megakuul/galactus/internal/preview"
 	"github.com/megakuul/galactus/internal/project"
 	"github.com/megakuul/galactus/internal/session"
 	"github.com/megakuul/galactus/internal/settings"
+	"github.com/megakuul/galactus/internal/storage"
 	"github.com/megakuul/galactus/internal/store"
 	"github.com/megakuul/galactus/internal/web"
 )
@@ -71,6 +73,7 @@ type App struct {
 	API         *api.Server
 	Discord     *discord.Bot
 	AutoIdeas   *autoidea.Service
+	Host        *hoststat.Monitor
 
 	// Event retention (see maintenance.go). Change these before Run; a zero
 	// or negative EventRetention or EventPruneInterval switches pruning off.
@@ -215,6 +218,7 @@ func (a *App) build() error {
 		// live directly under the data dir.
 		SocketDir:     filepath.Join(cfg.DataDir, "sock"),
 		ArtifactsDir:  filepath.Join(cfg.DataDir, "artifacts"),
+		Disks:         storage.New(cfg.DataDir, cfg.DisksDir),
 		PreviewDomain: cfg.PreviewDomain,
 		// a.Sessions exists by the time a session can ask.
 		SignCommit: func(sessionID string, commit []byte) (string, error) {
@@ -289,6 +293,22 @@ func (a *App) build() error {
 		Log:      log,
 	})
 
+	a.Host = hoststat.New(hoststat.Options{
+		DataDir: cfg.DataDir, DisksDir: cfg.DisksDir, Version: Version, Log: log,
+		Sessions: func(ctx context.Context) (open, working int, err error) {
+			all, err := a.Store.ListSessions(ctx, "")
+			for _, s := range all {
+				if s.State != core.SessionClosed {
+					open++
+				}
+				if s.State == core.SessionRunning {
+					working++
+				}
+			}
+			return open, working, err
+		},
+	})
+
 	if a.API, err = api.New(cfg, api.Deps{
 		Store:    a.Store,
 		Projects: a.Projects,
@@ -303,6 +323,7 @@ func (a *App) build() error {
 		Deployments: a.Deployments,
 		Machines:    a.Deployments,
 		Cluster:     a.Deployments,
+		Server:      a.Host,
 		// The *preview.Service itself: api asserts OpenURL, RevokeLogin and
 		// HostAllowed on it, which a wrapper would hide.
 		Previews: a.Previews,
@@ -497,6 +518,11 @@ func (a *App) Run(ctx context.Context) error {
 	go func() {
 		defer a.bg.Done()
 		a.AutoIdeas.Run(runCtx)
+	}()
+	a.bg.Add(1)
+	go func() {
+		defer a.bg.Done()
+		a.Host.Run(runCtx)
 	}()
 	a.startMaintenance(runCtx)
 

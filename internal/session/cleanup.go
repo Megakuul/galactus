@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/megakuul/galactus/internal/core"
-	"github.com/megakuul/galactus/internal/rmtree"
 )
 
 // Cleanup (decision D82). A session holds a working tree, a home directory
@@ -500,6 +499,7 @@ func (m *Manager) sweep(ctx context.Context) {
 	}
 	warn("leftover session directories", m.sweepDirs(ctx))
 	warn("leftover working trees", m.sweepCheckouts(ctx))
+	warn("leftovers on further disks", m.disks.Sweep(ctx))
 	warn("finished sessions", m.sweepFinished(ctx))
 }
 
@@ -662,7 +662,7 @@ func (m *Manager) removeFiles(ctx context.Context, id string) error {
 	base := filepath.Join(m.cfg.SessionsDir(), id)
 	gone := filepath.Join(m.cfg.SessionsDir(), removingPrefix+id)
 	if _, err := os.Lstat(base); err == nil {
-		if _, err := rmtree.Remove(ctx, gone); err != nil {
+		if _, err := m.disks.Remove(ctx, gone); err != nil {
 			return err
 		}
 		// Moved away first: a last write of the CLI's credentials must not
@@ -673,7 +673,7 @@ func (m *Manager) removeFiles(ctx context.Context, id string) error {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	freed, err := rmtree.Remove(ctx, gone)
+	freed, err := m.disks.Remove(ctx, gone)
 	if freed > 0 {
 		m.log.Info("session: deleted the files of a closed session", "session", id, "freed_mib", freed>>20, "complete", err == nil)
 	}
@@ -701,7 +701,7 @@ func (m *Manager) sweepDirs(ctx context.Context) error {
 			continue
 		}
 		if slices.Contains(m.cleanup.stale, name) {
-			_, err := rmtree.Remove(ctx, filepath.Join(dir, name))
+			_, err := m.disks.Remove(ctx, filepath.Join(dir, name))
 			errs = append(errs, err)
 			continue
 		}

@@ -423,6 +423,28 @@ by Nix itself and the leftovers of its old sessions. The log says for each
 session what it freed (`deleted the files of a closed session`). The database
 is not made smaller by this: conversations stay.
 
+### The server's own page and its disks (D83): what was run
+
+- **Disks** (`checks.vm-disks`, KVM, 45 seconds): of eight disks a blank one, an
+  empty ext4 and an empty xfs one are taken; files, random data, partitions, LVM
+  and an ignored disk keep their checksums. Two disks emptied with the command
+  the console shows reach the running service without a restart. All of it is found
+  again after a reboot, and the disk of another installation is left alone.
+- **Sessions on a second disk:** `TestFinishedSessionsClose` end to end in the real
+  sandbox (with the wrapper named above): home and working tree of both sessions
+  are on the disk, one ships and closes, and the disk is empty in the end.
+  `internal/storage` tests the choice of a disk, a missing one and leftovers.
+- **The page** in headless Chromium against the demo server, wide and phone-sized,
+  without script errors; the numbers behind it on Linux (`internal/hoststat`).
+- The whole Go suite on Linux. Two tests failed because of where they ran:
+  `TestSandboxProcessesAreHidden` with the wrapper, which shows the job's
+  `/proc`, and `TestVirtualDisplayLifecycle` on `linus.laptop.nix`, which has a
+  display.
+
+Not run: the real server, whose second disk (`sdb`, 40 GB, no partitions) was
+seen but not what is on it; how long counting the sizes takes there; a disk
+that fails while sessions use it; a backup and restore with further disks.
+
 ### Production cluster: what was run
 
 Built on 2026-12-23 (D66, `docs/cluster.md`).

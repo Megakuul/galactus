@@ -569,6 +569,22 @@ agents. The helper `galactus-node` dials out to the control plane (port
 8421, mutual TLS), reports what the machine can do, and runs the jobs agents
 send. Nothing connects to the node.
 
+### This server
+
+On top of **Fleet**, administrators see the machine Galactus itself runs on:
+processor, memory and disk space. Its page shows the last hour, how long it has
+been up, every disk, and what Galactus stores: session homes (with the private
+Nix stores of the agents), working trees, artifacts, repositories and the
+database. These sizes are counted while the page is open, at most every 15
+minutes.
+
+Galactus uses all disks of the server. New sessions go to the disk with the
+most room; the system and the database stay where they are. A disk you add is
+taken within five minutes if it is blank or has an empty ext4 or xfs file
+system. One with anything on it is left alone and listed as **Not used**, with
+the reason and a command that empties it. More in
+[deploy.md, "Further disks"](deploy.md#further-disks).
+
 ### Enrolling
 
 1. **Fleet > Add a node**, choose how long the token stays valid (15, 30 or

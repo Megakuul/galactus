@@ -13,6 +13,10 @@ import (
 type Config struct {
 	// DataDir holds everything: galactus.db, projects/, accounts/, ca/.
 	DataDir string `json:"data_dir"`
+	// DisksDir is where further disks are mounted, one directory each; the
+	// large directories are spread over them (internal/storage). Empty:
+	// everything stays in DataDir.
+	DisksDir string `json:"disks_dir"`
 	// Listen is the address of the single HTTP listener, e.g. "127.0.0.1:8420".
 	// TLS is terminated by a reverse proxy for browsers.
 	Listen string `json:"listen"`

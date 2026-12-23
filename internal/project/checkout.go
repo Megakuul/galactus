@@ -63,7 +63,7 @@ import (
 	"strings"
 
 	"github.com/megakuul/galactus/internal/core"
-	"github.com/megakuul/galactus/internal/rmtree"
+	"github.com/megakuul/galactus/internal/storage"
 )
 
 // BranchPrefix starts the session branches of projects whose AI traces are
@@ -174,15 +174,10 @@ func (s *Service) existingCheckout(p core.Project, sessionID string) (string, er
 	if err != nil {
 		return "", err
 	}
-	fi, err := os.Lstat(dir)
-	if errors.Is(err, os.ErrNotExist) {
+	if err := storage.Check(dir); errors.Is(err, os.ErrNotExist) {
 		return "", fmt.Errorf("%w: no checkout for session %s in project %s", core.ErrNotFound, sessionID, p.Slug)
-	}
-	if err != nil {
+	} else if err != nil {
 		return "", err
-	}
-	if !fi.IsDir() {
-		return "", fmt.Errorf("%s exists and is not a directory", dir)
 	}
 	return dir, nil
 }
@@ -211,9 +206,9 @@ func (s *Service) Checkout(ctx context.Context, projectID, sessionID string) (st
 	unlock := s.lock(p.ID)
 	defer unlock()
 
-	if fi, err := os.Lstat(dir); err == nil {
-		if !fi.IsDir() {
-			return "", "", fmt.Errorf("%s exists and is not a directory", dir)
+	if _, err := os.Lstat(dir); err == nil {
+		if err := storage.Check(dir); err != nil {
+			return "", "", err
 		}
 		return dir, branch, nil
 	}
@@ -249,11 +244,11 @@ func (s *Service) Checkout(ctx context.Context, projectID, sessionID string) (st
 	if err := os.MkdirAll(sessions, 0o700); err != nil {
 		return "", "", err
 	}
-	tmp, err := os.MkdirTemp(sessions, ".tmp-"+sessionID+"-")
+	tmp, err := s.disks.MkdirTemp(sessions, ".tmp-"+sessionID+"-")
 	if err != nil {
 		return "", "", err
 	}
-	defer os.RemoveAll(tmp)
+	defer s.disks.Remove(context.WithoutCancel(ctx), tmp)
 	// --no-hardlinks: a hardlinked object file would let the session modify
 	// repo.git's objects in place.
 	if _, err := s.git(ctx, sessions, "clone", "--quiet", "--no-hardlinks", "--no-checkout", repo, tmp); err != nil {
@@ -389,14 +384,14 @@ func (s *Service) removeCheckout(p core.Project, sessionID, dir string) error {
 		return err
 	}
 	gone := filepath.Join(filepath.Dir(dir), removingPrefix+sessionID)
-	if _, err := rmtree.Remove(context.Background(), gone); err != nil {
+	if _, err := s.disks.Remove(context.Background(), gone); err != nil {
 		return err
 	}
 	if err := os.Rename(dir, gone); err != nil {
 		return err
 	}
 	os.Remove(s.branchFile(p, sessionID))
-	_, err := rmtree.Remove(context.Background(), gone)
+	_, err := s.disks.Remove(context.Background(), gone)
 	return err
 }
 

@@ -78,6 +78,8 @@ modules, not its siblings; `internal/app` imports them all.
 | `node/winenv` | Windows toolchain from `scoopfile.json` and `.vsconfig` (never run on Windows). |
 | `node/nodetest` | An in-process control plane for testing the helper. |
 | `winvm` | The Windows guest on QEMU/KVM: disk, firmware, unattended install, live CPU and memory share. |
+| `storage` | Which disk a session's directories, working tree and artifacts are on (D83). |
+| `hoststat` | How the control plane's own machine is doing, for Fleet > This server. |
 | `e2e` | End-to-end tests: the control plane as `app` wires it, the real `galactus` CLI and node helper, a fake GitHub and the fake CLI. |
 
 ## Wiring

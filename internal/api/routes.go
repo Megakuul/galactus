@@ -67,6 +67,7 @@ func (s *Server) routes() {
 
 	h("GET /meta", ruleOpen, s.meta)
 	h("GET /overview", ruleOpen, s.overview)
+	h("GET /server", ruleCan(access.ManageInstance), s.serverStatus)
 	h("GET /settings/integrations", ruleCan(access.ManageInstance), s.getIntegrations)
 	h("PUT /settings/integrations/github", ruleCan(access.ManageInstance), s.putGitHubIntegration)
 	h("POST /settings/integrations/github/accounts", ruleCan(access.ManageInstance), s.addGitHubAccount)

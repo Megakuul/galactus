@@ -15,6 +15,7 @@ import {
 } from '../ui/kit.js';
 import { liveLog } from '../ui/content.js';
 import { installList, openMachineInstall } from './machine.js';
+import { SERVER_ID, followServer, serverCard, serverDetail } from './server.js';
 import { chipMark, nodeNameProblem, osMark, vendorName } from '../lib/vendor.js';
 import * as iso from '../lib/isolation.js';
 import { updateCare, updateLine } from '../lib/helper-update.js';
@@ -132,6 +133,8 @@ const MIN_SPAN_MS = 6_000;
 
 /**
  * Returns spark(nodeID, field, label): an SVG area line of one load series.
+ * With points (a function returning [{t, [field]}]) and span (milliseconds) it
+ * draws those instead of a node's load.
  * SVG rather than canvas so that the stroke stays crisp at any pixel ratio
  * and follows the theme through CSS. Every sparkline on screen is redrawn in
  * one animation frame per load tick.
@@ -149,10 +152,11 @@ function sparklines(s) {
   const request = () => { if (!frame && !document.hidden) frame = requestAnimationFrame(redraw); };
   s.on(data.loadTick, request);
   s.on(data.nodes, request);
+  s.on(data.server, request);
   s.listen(document, 'visibilitychange', request);
   s.add(() => cancelAnimationFrame(frame));
 
-  return (nodeID, field, labelText, { tall = false } = {}) => {
+  return (nodeID, field, labelText, { tall = false, points = null, span: longest = WINDOW_MS } = {}) => {
     const gid = uid('spark');
     const area = h('svg:path', { class: 'spark-area', fill: `url(#${gid})` });
     const line = h('svg:path', { class: 'spark-line' });
@@ -163,9 +167,9 @@ function sparklines(s) {
       area, line);
     const draw = () => {
       const node = data.nodes.get(nodeID);
-      const all = node && node.online ? data.loadHistory(nodeID) : [];
+      const all = points ? points() : node && node.online ? data.loadHistory(nodeID) : [];
       const end = all.length ? all[all.length - 1].t : 0;
-      const pts = all.filter((p) => p[field] != null && end - p.t <= WINDOW_MS);
+      const pts = all.filter((p) => p[field] != null && end - p.t <= longest);
       if (pts.length < 2) {
         el.dataset.empty = 'true';
         line.setAttribute('d', '');
@@ -175,7 +179,7 @@ function sparklines(s) {
       el.dataset.empty = 'false';
       // A page that was just opened has seconds of history: it fills the
       // width instead of sitting in the corner, and scrolls once it is full.
-      const span = clamp(end - pts[0].t, MIN_SPAN_MS, WINDOW_MS);
+      const span = clamp(end - pts[0].t, MIN_SPAN_MS, longest);
       let d = '';
       for (const p of pts) {
         const x = 100 - ((end - p.t) / span) * 100;
@@ -275,12 +279,13 @@ function fleetList(s, spark, getSelected) {
   const tJobs = figure('Jobs');
   const totals = h('div', { class: 'fleet-totals', role: 'group', aria: { label: 'Fleet totals' } }, tOnline.el, tCores.el, tMemory.el, tJobs.el);
   const host = h('div', { class: 'fleet-cards' });
+  const ownCard = can('instance.manage') ? serverCard(s, spark) : null;
   const scroller = h('div', { class: 'fleet-scroll' },
     h('header', { class: 'page-head fleet-head' },
       h('div', { class: 'grow' }, h('h1', { class: 'page-title' }, 'Fleet'), sub),
       can('nodes.enrol') ? button('Add a node', { icon: 'plus', kind: 'primary', onclick: () => openEnrol() }) : null),
-    totals, can('instance.manage') ? installList(s) : null, host);
-  pullToRefresh(scroller, () => data.refresh('nodes', 'installs'));
+    ownCard, totals, can('instance.manage') ? installList(s) : null, host);
+  pullToRefresh(scroller, () => data.refresh('nodes', 'installs', ...(ownCard ? ['server'] : [])));
 
   const online = h('div', { class: 'node-list' });
   const offlineLabel = h('div', { class: 'label fleet-group' }, 'Offline');
@@ -299,6 +304,7 @@ function fleetList(s, spark, getSelected) {
     totals.hidden = !list.length;
     none.hidden = list.length > 0;
     const selected = getSelected();
+    if (ownCard) ownCard.select(selected === SERVER_ID);
     const paint = (el, n) => el.update(n, selected === n.id);
     const make = (n) => { const el = nodeCard(spark, n); paint(el, n); return el; };
     const off = list.filter((n) => !n.online);
@@ -1240,7 +1246,7 @@ export function mount(root, params, ctx) {
   let selected;
   let detail = null;
 
-  const list = fleetList(s, spark, () => (selected ? (findNode(selected) || {}).id : null));
+  const list = fleetList(s, spark, () => (selected === SERVER_ID ? selected : selected ? (findNode(selected) || {}).id : null));
   const detailEl = h('div', { class: 'split-detail' });
   const split = h('div', { class: 'split wide-list fleet', dataset: { detail: 'closed' } }, h('div', { class: 'split-list' }, list.el), detailEl);
   root.append(split);
@@ -1259,6 +1265,11 @@ export function mount(root, params, ctx) {
     }
     const inner = h('div', { class: 'page-inner node-detail' });
     fill(detailEl, h('div', { class: 'page' }, inner));
+    if (id === SERVER_ID) {
+      ctx.setTitle('This server');
+      serverDetail(detail, inner, spark, focus);
+      return;
+    }
     gate(detail, inner, data.stateOf('nodes'), {
       loading: () => h('div', { class: 'detail-loading' }, skeleton({ rows: 5 })),
       retry: () => { data.need('nodes').catch(() => {}); },
@@ -1273,6 +1284,7 @@ export function mount(root, params, ctx) {
     ctx.navigate('/nodes');
   });
 
+  if (can('instance.manage')) followServer(s);
   data.need('nodes').catch(() => {});
   data.need('users', 'shares').catch(() => {});
   show(params.id, false);

@@ -140,6 +140,26 @@ let
   # service; an online SQLite backup of it is written here and backed up.
   stateDump = "/var/backup/galactus-state";
 
+  # Where further disks are mounted. Not below dataDir: that belongs to the
+  # service, which could then make root mount them somewhere else.
+  disksDir = "/var/lib/galactus-disks";
+
+  takeDisks = pkgs.writeShellApplication {
+    name = "galactus-disks";
+    runtimeInputs = with pkgs; [
+      coreutils
+      diffutils
+      e2fsprogs
+      findutils
+      gnused
+      jq
+      config.systemd.package
+      util-linux
+      xfsprogs
+    ];
+    text = builtins.readFile ./disks.sh;
+  };
+
   # Options of one project backup repository (config.Backup).
   backupOptions = kind: {
     repository = mkOption {
@@ -198,6 +218,7 @@ let
   # Mirrors internal/config/config.go (Config). Keep field names in sync.
   generated = {
     data_dir = cfg.dataDir;
+    disks_dir = lib.optionalString cfg.storage.useAllDisks disksDir;
     inherit listen;
     node_listen = ":${toString cfg.nodePort}";
     public_url = cfg.publicUrl;
@@ -305,6 +326,27 @@ in
         logins), ca/ (the node CA key). Back this directory up. Fixed because
         it is managed by systemd's StateDirectory=.
       '';
+    };
+
+    storage = {
+      useAllDisks = mkOption {
+        type = types.bool;
+        default = true;
+        description = ''
+          Whether Galactus takes the disks of this server nobody uses, and
+          spreads sessions, working trees and artifacts over them. A blank disk
+          is formatted; one with an ext4 or xfs file system without files is
+          used as it is. Disks with anything on them are left alone and
+          listed under Fleet in the console. They are mounted below
+          /var/lib/galactus-disks.
+        '';
+      };
+      ignoreDisks = mkOption {
+        type = types.listOf types.str;
+        default = [ ];
+        example = [ "/dev/disk/by-id/scsi-0HC_Volume_12345678" ];
+        description = "Disks Galactus must not take although they are empty.";
+      };
     };
 
     domain = mkOption {
@@ -937,6 +979,8 @@ in
           # list it. systemd re-applies the mode on every start, and UMask
           # keeps everything created inside private as well.
           StateDirectoryMode = "0700";
+          # Disks that are mounted there while the service runs reach it too.
+          ReadWritePaths = lib.optional cfg.storage.useAllDisks "-${disksDir}";
           WorkingDirectory = cfg.dataDir;
           UMask = "0077";
           Restart = "on-failure";
@@ -1064,6 +1108,42 @@ in
         };
       };
     }
+
+    (mkIf cfg.storage.useAllDisks {
+      systemd.tmpfiles.rules = [ "d ${disksDir} 0755 root root -" ];
+      systemd.services.galactus-disks = {
+        description = "Take unused disks for Galactus";
+        # The sessions of a disk are there before galactusd looks for them. If
+        # this fails, galactusd starts without the disks.
+        wantedBy = [ "galactus.service" ];
+        before = [ "galactus.service" ];
+        after = [
+          "local-fs.target"
+          "systemd-tmpfiles-setup.service"
+        ];
+        # Nothing that gives it a mount namespace of its own: what it mounts is
+        # for the whole system.
+        serviceConfig = {
+          Type = "oneshot";
+          ExecStart = lib.escapeShellArgs (
+            [
+              (lib.getExe takeDisks)
+              disksDir
+              cfg.user
+              cfg.group
+            ]
+            ++ cfg.storage.ignoreDisks
+          );
+          TimeoutStartSec = "15min";
+        };
+      };
+      systemd.timers.galactus-disks = {
+        description = "Look for new disks for Galactus";
+        wantedBy = [ "timers.target" ];
+        timerConfig.OnUnitInactiveSec = "5min";
+        timerConfig.OnBootSec = "5min";
+      };
+    })
 
     # The installation of a machine (docs/machines.md) runs in a unit of its
     # own: a restart or update of galactusd must not cut it off, because the
@@ -1244,7 +1324,8 @@ in
         paths = [
           cfg.dataDir
           stateDump
-        ];
+        ]
+        ++ lib.optional cfg.storage.useAllDisks disksDir;
         extraBackupArgs = [
           "--tag galactus-state"
         ];

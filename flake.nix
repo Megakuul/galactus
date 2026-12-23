@@ -265,6 +265,11 @@
             inherit pkgs modules;
             inherit (p) galactusd galactus;
           };
+          # Which disks Galactus takes, and which it leaves alone.
+          vm-disks = import ./nix/tests/disks.nix {
+            inherit pkgs modules;
+            inherit (p) galactusd galactus;
+          };
           # Jobs in containers with standard and strong isolation, and the
           # podman that comes with the helper.
           vm-isolation = import ./nix/tests/isolation.nix {

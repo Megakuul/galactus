@@ -92,6 +92,7 @@ no error. 409 when a terminal is attached or the session is a delegate.
 | Method | Path | Body -> Response |
 |---|---|---|
 | GET | `/nodes` | -> `[Node]` |
+| GET | `/server` | the machine galactusd runs on (`core.ServerStatus`): what it is, load, memory, the last hour, its disks (`use`: `system`, `storage` or `unused`, with why in `note`) and what Galactus stores. `usage` is counted in the background, at most every 15 minutes and only while somebody asks: empty with no `usage_at` before the first time. Needs `instance.manage` |
 | GET | `/nodes/{id}` | -> `Node` |
 | DELETE | `/nodes/{id}` | -> `{}` |
 | PUT | `/nodes/{id}/name` | `{"name"}` -> `{}`. 1 to 63 letters, digits, `.`, `_`, `-`, starting with a letter or digit (else 400); 409 when another node has the name, in any case |

@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/megakuul/galactus/internal/core"
-	"github.com/megakuul/galactus/internal/rmtree"
 )
 
 // Automatic cleanup removes working trees nobody looks at any more, so it
@@ -266,7 +265,7 @@ func (s *Service) Checkouts(ctx context.Context, projectID string) (map[string]t
 	}
 	out := map[string]time.Time{}
 	for _, e := range entries {
-		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+		if (!e.IsDir() && e.Type()&os.ModeSymlink == 0) || strings.HasPrefix(e.Name(), ".") {
 			continue
 		}
 		if fi, err := e.Info(); err == nil {
@@ -305,7 +304,7 @@ func (s *Service) SweepCheckouts(ctx context.Context, projectID string) error {
 				continue
 			}
 		}
-		if _, err := rmtree.Remove(ctx, filepath.Join(dir, e.Name())); err != nil {
+		if _, err := s.disks.Remove(ctx, filepath.Join(dir, e.Name())); err != nil {
 			errs = append(errs, err)
 		}
 	}

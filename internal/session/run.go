@@ -166,6 +166,7 @@ func (r *run) agentSession() agent.Session {
 		Effort:        r.s.Effort,
 		Instructions:  r.instructions,
 		NoAttribution: r.noAttribution,
+		Sandboxed:     !r.m.cfg.Sandbox.Disabled,
 	}
 }
 
@@ -227,7 +228,7 @@ func (r *run) activate(ctx context.Context) error {
 	//   home/     the agent's $HOME, kept between turns                   (writable inside)
 	//   config/   the CLI's config directory of this session                (writable inside)
 	r.base = filepath.Join(m.cfg.SessionsDir(), r.id)
-	if err := os.MkdirAll(r.base, 0o700); err != nil {
+	if err := m.disks.Mkdir(r.base); err != nil {
 		return err
 	}
 	if err := r.prepareConfig(); err != nil {

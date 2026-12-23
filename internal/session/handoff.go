@@ -553,9 +553,38 @@ func moveUploads(from, to string) error {
 			continue
 		}
 		// A second name for the same file: both sessions only read it.
-		if err := os.Link(filepath.Join(from, e.Name()), filepath.Join(to, e.Name())); err != nil {
+		src, dst := filepath.Join(from, e.Name()), filepath.Join(to, e.Name())
+		err := os.Link(src, dst)
+		if err != nil && !errors.Is(err, os.ErrExist) {
+			// The two sessions can be on different disks.
+			err = copyFile(src, dst)
+		}
+		if err != nil {
 			errs = append(errs, err)
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// copyFile copies src to dst, which must not exist, with its permissions.
+func copyFile(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	fi, err := in.Stat()
+	if err != nil {
+		return err
+	}
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, fi.Mode().Perm())
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(out, in)
+	if err := errors.Join(err, out.Close()); err != nil {
+		os.Remove(dst)
+		return err
+	}
+	return nil
 }

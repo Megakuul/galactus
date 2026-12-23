@@ -166,7 +166,7 @@ func (s *Service) replaceRepo(ctx context.Context, old, next core.Project, fresh
 		return err
 	}
 	for _, e := range entries {
-		if e.IsDir() && !strings.HasPrefix(e.Name(), ".") {
+		if (e.IsDir() || e.Type()&os.ModeSymlink != 0) && !strings.HasPrefix(e.Name(), ".") {
 			open++
 		}
 	}
