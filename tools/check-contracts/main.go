@@ -62,7 +62,7 @@ var allowedImports = map[string][]string{
 	"nodes": {"wsync"},
 	// The repository of project data comes from the backup settings.
 	"deploy": {"backup"},
-	"node":  {"wsync"},
+	"node":   {"wsync"},
 }
 
 // allowedTestImports are allowed in _test.go files only.
