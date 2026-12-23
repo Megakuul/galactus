@@ -1430,6 +1430,14 @@ func TestDeployAndNodes(t *testing.T) {
 	if rb.System != d.PreviousSystem {
 		t.Errorf("rolled back to %s, want %s", rb.System, d.PreviousSystem)
 	}
+	var stopped core.Deployment
+	h.want(200, "POST", "/deployments", obj{"project_id": "orbit-notes", "target": "staging"}, &stopped)
+	h.want(200, "POST", "/deployments/"+stopped.ID+"/cancel", nil, nil)
+	h.waitFor("the cancellation", func() bool {
+		h.want(200, "GET", "/deployments/"+stopped.ID, nil, &stopped)
+		return stopped.State == core.DeployCanceled
+	})
+	h.want(409, "POST", "/deployments/"+stopped.ID+"/cancel", nil, nil)
 	// A target that was never checked fails.
 	var bad core.Deployment
 	h.want(200, "POST", "/deployments", obj{"project_id": "orbit-notes", "target": "edge"}, &bad)

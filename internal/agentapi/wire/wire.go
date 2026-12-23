@@ -289,6 +289,7 @@ const (
 	OutcomeRolledBack = "rolled_back" // a rollback finished
 	OutcomeFailed     = "failed"      // failed; the target was not left changed
 	OutcomeReverted   = "reverted"    // activated, then reverted automatically
+	OutcomeCanceled   = "canceled"    // canceled by the user; the target was not left changed
 	OutcomeAttention  = "attention"   // the target's state is unknown or wrong
 )
 

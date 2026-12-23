@@ -309,3 +309,9 @@ the machine or on its page in the console; the stricter one counts. Strong is
 layered and Linux only. Why a node is not isolated is in
 [node-install.md](node-install.md#after-enrolling) and on the node's page. What
 was tested and what was not is in `docs/STATUS.md`.
+
+### Asked 2026-12-23 (cancel a deployment)
+on deployment also allow me to cancel a deployment to a server
+
+**Audit:** [x] A running deployment or rollback has a **Cancel** button, also in
+the cluster (D71). What was tested is in `docs/STATUS.md`.
