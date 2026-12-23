@@ -19,7 +19,13 @@ Usage: $name [USER@]HOST --ssh-key FILE [options]
   --authorized-key KEY  another public key that may log in (repeatable)$role_help
   --name NAME           host name (default: what the machine is called now)
   --disk DEVICE         disk to erase (default: the only one, if there is one)
-  --port PORT           SSH port now (afterwards it is 22)
+  --port PORT           SSH port now
+  --port-after PORT     SSH port from the first restart on (default: 22). For a
+                        machine behind a router that forwards another one
+  --wait SECONDS        how long the machine may take to let us in after it
+                        started the installer, and half of how long after the
+                        last restart, which goes through the firmware
+                        (default: 300)
   --save DIR            also write the machine's configuration to DIR
   --flake-url URL       where the machine gets Galactus from
                         (default: github:megakuul/galactus)
@@ -46,7 +52,7 @@ else
                         Add the one the control panel shows under Deploy, Keys"
 fi
 
-target='' key='' node_url='' token=${GALACTUS_ENROL_TOKEN:-} host_name='' disk='' port=22 save='' yes=0 look=0 host_key=''
+target='' key='' node_url='' token=${GALACTUS_ENROL_TOKEN:-} host_name='' disk='' port=22 port_after=22 patience=300 save='' yes=0 look=0 host_key=''
 unset GALACTUS_ENROL_TOKEN
 flake_url=github:megakuul/galactus
 authorized=() more=()
@@ -59,6 +65,8 @@ while [ $# -gt 0 ]; do
 	--name) host_name=${2:?--name needs a name} && shift 2 ;;
 	--disk) disk=${2:?--disk needs a device} && shift 2 ;;
 	--port) port=${2:?--port needs a number} && shift 2 ;;
+	--port-after) port_after=${2:?--port-after needs a number} && shift 2 ;;
+	--wait) patience=${2:?--wait needs a number of seconds} && shift 2 ;;
 	--save) save=${2:?--save needs a directory} && shift 2 ;;
 	--flake-url) flake_url=${2:?--flake-url needs a URL} && shift 2 ;;
 	--yes) yes=1 && shift ;;
@@ -87,6 +95,7 @@ elif [ "$role" = fleet ]; then
 elif [ -n "$node_url$token" ]; then
 	die "--url and --token are for fleet machines; Galactus reaches a $role machine over SSH"
 fi
+[[ $patience =~ ^[1-9][0-9]{0,4}$ ]] || die "--wait needs a number of seconds: $patience"
 if [ -n "$save" ] && [ -e "$save" ]; then die "$save exists already"; fi
 
 umask 077
@@ -101,6 +110,9 @@ if first=$(head -n 1 "$key") && [[ $first == *"PRIVATE KEY"* ]]; then
 	public=$(ssh-keygen -y -f "$key") || die "cannot read $key"
 else
 	public=$first
+	# So that nixos-anywhere, too, asks the agent for this key.
+	printf '%s\n' "$public" >"$tmp/login.pub"
+	more+=(--ssh-option "IdentityFile=$tmp/login.pub")
 fi
 keys=()
 for k in "$public" ${authorized[@]+"${authorized[@]}"}; do
@@ -211,15 +223,152 @@ if [ "$role" = fleet ]; then
 	printf '%s\n' "$token" >"$files/var/lib/galactus-node-enrolment/token"
 fi
 
+# --- the login of the installer
+# The installer that nixos-anywhere starts in place of the running system lets
+# in the keys of ~/.ssh/authorized_keys and /etc/ssh/authorized_keys.d, and no
+# others. The sshd that lets us in now may read them anywhere else
+# (AuthorizedKeysFile, AuthorizedKeysCommand), and then nobody could log in any
+# more. ssh-copy-id, which nixos-anywhere runs, does not notice: the key works.
+say "making sure the installer will accept the key"
+placed=$(ssh "${ssh_options[@]}" ${login[@]+"${login[@]}"} -p "$port" "$target" "sh -s -- '${keys[0]}'" <<'THERE' 2>&1
+key=$1
+fail() { echo "$*"; exit 1; }
+user=$(id -un)
+as=
+home=/root
+if [ "$(id -u)" != 0 ]; then
+	as=sudo
+	command -v sudo >/dev/null || as=doas
+	$as -n true 2>/dev/null || fail "$user is not root and may not use sudo without a password"
+	case $user in *[!A-Za-z0-9._-]*) fail "the user name $user is not supported" ;; esac
+	home=$(eval "echo ~$user")
+fi
+# At the start of a line: what is in front of a key can restrict it.
+for f in "$home/.ssh/authorized_keys" "/etc/ssh/authorized_keys.d/$user"; do
+	$as grep -qs "^$key" "$f" && exit 0
+done
+f=$home/.ssh/authorized_keys
+umask 077
+{
+	mkdir -p "$home/.ssh" &&
+		if [ -s "$f" ] && [ -n "$(tail -c 1 "$f")" ]; then echo >>"$f"; fi &&
+		printf '%s galactus-install\n' "$key" >>"$f"
+} || fail "cannot write $f"
+chmod go-w "$home/.ssh" "$f" 2>/dev/null
+command -v restorecon >/dev/null && restorecon -R "$home/.ssh" 2>/dev/null
+$as grep -qs "^$key" "$f" || fail "root cannot read $f"
+echo "the key was added to $f"
+THERE
+) || die "the installer could not be reached after it has started, so it was not started: ${placed:-no answer}. It needs the key in ~/.ssh/authorized_keys of ${target%@*}. Nothing was changed"
+[ -z "$placed" ] || say "$placed"
+
 # --- the installation
+
+# ssh_reason FILE: what the errors of ssh in FILE mean.
+ssh_reason() {
+	local last words
+	last=$(grep -v '^Warning: Permanently added' "$1" | grep . | tail -n 1 | tr -d '\r') || true
+	case $(<"$1") in
+	*"HOST IDENTIFICATION HAS CHANGED"* | *"Host key verification failed"*) words="the host key has changed" ;;
+	*"Permission denied"* | *"Too many authentication failures"*) words="it answers, but rejects the key" ;;
+	*"Connection refused"*) words="it is there, but nothing answers on the SSH port (refused)" ;;
+	*"No route to host"* | *"Network is unreachable"*) words="no route to it" ;;
+	*"timed out"*) words="no answer" ;;
+	*"Could not resolve"*) words="its name has no address" ;;
+	*) words="the SSH connection fails" ;;
+	esac
+	printf '%s: %s' "$words" "${last:-no error message}"
+}
+
+# outcome: what has become of the machine, for the end of an error.
+outcome() {
+	if [ "$erased" = 1 ]; then
+		say "The disk was erased already: a restart does not bring the old system back. Install the machine again, now if the installer on it still answers, otherwise from a rescue system"
+	elif [ "$switched" = 1 ]; then
+		say "The disk was not erased: a restart (at your provider, or with the power button) brings back the system the machine had"
+	else
+		say "The disk was not erased, and the machine still runs the system it had"
+	fi
+}
+
+# Every login from here on is to a system that has just started. Its host key
+# is a new one, and which one is known only when it is the right system, so
+# none is remembered on the way.
+address=root@${target#*@}
+after_options=(-o "UserKnownHostsFile=$tmp/known_hosts.new" -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=accept-new -o ConnectTimeout=5 -o ServerAliveInterval=15 -o BatchMode=yes)
+# shellcheck disable=SC2029 # the commands are fixed words
+after() { ssh "${after_options[@]}" ${login[@]+"${login[@]}"} -p "$port_after" "$address" "$@"; }
+
+# nixos-anywhere tries for ever to log in, so it is watched: `deadline` is set
+# while it does nothing but that.
+step=starting erased=0 switched=0 deadline=0 rebooting=0 line='' last=''
+heard() {
+	case $1 in
+	"### Uploading install SSH keys ###") deadline=$((SECONDS + patience)) ;;
+	"machine will boot into nixos"*) switched=1 deadline=$((SECONDS + patience)) step="waiting for the installer" ;;
+	"### Gathering machine facts ###") deadline=0 ;;
+	"### Formatting hard drive with disko ###") erased=1 ;;
+	"### Waiting for the machine to become unreachable"*) rebooting=1 deadline=$((SECONDS + patience)) ;;
+	esac
+	if [[ $1 =~ ^"### "(.*)" ###"$ ]]; then step=${BASH_REMATCH[1]}; elif [[ $1 == *[![:space:]]* ]]; then last=$1; fi
+}
+mkfifo "$tmp/said"
 nixos-anywhere \
 	--flake "path:$conf#machine" \
 	--generate-hardware-config nixos-generate-config "$conf/hardware-configuration.nix" \
 	--extra-files "$files" \
 	--ssh-port "$port" \
+	--post-kexec-ssh-port "$port_after" \
+	--ssh-option ServerAliveInterval=30 \
+	--ssh-option ServerAliveCountMax=6 \
 	${login[@]+"${login[@]}"} \
 	${more[@]+"${more[@]}"} \
-	"$target"
+	"$target" >"$tmp/said" 2>&1 &
+anywhere=$!
+trap 'kill "$anywhere" 2>/dev/null; die "stopped while: $step. $(outcome)"' TERM INT
+late=0
+while :; do
+	part=''
+	if IFS= read -r -t 5 part <&3; then
+		printf '%s\n' "$part"
+		heard "$line$part"
+		line=''
+	elif [ $? -gt 128 ]; then
+		# Nothing new, or half a line.
+		printf '%s' "$part"
+		line+=$part
+		kill -0 "$anywhere" 2>/dev/null || break
+	else
+		[ -z "$part" ] || say "$part"
+		heard "$line$part"
+		break
+	fi
+	if [ "$deadline" != 0 ] && [ "$SECONDS" -ge "$deadline" ]; then
+		late=1
+		break
+	fi
+done 3<"$tmp/said"
+if [ "$late" = 1 ]; then
+	# Not waited for: it ends once the ssh it is in has ended.
+	kill "$anywhere" 2>/dev/null || true
+	trap - TERM INT
+	if [ "$rebooting" = 1 ]; then
+		say "the machine does not restart by itself"
+	elif [ "$switched" = 0 ]; then
+		die "$target does not let the installation in for $patience seconds: ${last:-no error message}. $(outcome)"
+	elif after 'grep -q "VARIANT_ID=.*installer" /etc/os-release' 2>"$tmp/ssh.err"; then
+		die "the installer runs and lets us in, but did not within $patience seconds. $(outcome)"
+	elif [ $? != 255 ]; then
+		die "the machine did not switch to the installer within $patience seconds; it still runs the system it had. $(outcome)"
+	else
+		die "the installer was started, but cannot be reached for $patience seconds. $(ssh_reason "$tmp/ssh.err"). $(outcome)"
+	fi
+else
+	status=0
+	wait "$anywhere" || status=$?
+	trap - TERM INT
+	[ "$status" = 0 ] || die "the installation failed (step: $step): ${last:-no error message}. $(outcome)"
+fi
 
 if [ -n "$save" ]; then
 	umask 022
@@ -230,19 +379,24 @@ fi
 
 # --- the machine as it is afterwards
 say "waiting for $host_name to start"
-target=root@${target#*@}
-ssh_options=(-o "UserKnownHostsFile=$tmp/known_hosts.new" -o StrictHostKeyChecking=accept-new -o ConnectTimeout=5 -o BatchMode=yes)
-# shellcheck disable=SC2029 # the commands are fixed words
-after() { ssh "${ssh_options[@]}" ${login[@]+"${login[@]}"} "$target" "$@"; }
-up=0
-for _ in $(seq 60); do
-	if after test -e /run/current-system/sw/bin/nixos-version 2>/dev/null; then
-		up=1
-		break
+up=0 shown='' end=$((SECONDS + 2 * patience))
+while :; do
+	rm -f "$tmp/known_hosts.new"
+	if now=$(after 'test -e /etc/nixos/machine.nix && echo installed || echo installer' 2>"$tmp/ssh.err"); then
+		if [ "$now" = installed ]; then
+			up=1
+			break
+		fi
+		why="it still runs the installer"
+	else
+		why=$(ssh_reason "$tmp/ssh.err")
 	fi
+	[ "$why" = "$shown" ] || say "  not yet: $why"
+	shown=$why
+	[ "$SECONDS" -lt "$end" ] || break
 	sleep 5
 done
-[ "$up" = 1 ] || die "the system is installed, but the machine has not come back within 5 minutes. Look at its screen or console"
+[ "$up" = 1 ] || die "the system is installed, but nobody can log in to it $((2 * patience)) seconds after the restart. $why. The disk was erased: a restart does not bring the old system back. Look at the machine's screen or console; it needs an address by DHCP on a cable"
 say "it runs NixOS $(after nixos-version); its host key from now on:"
 say "  $(ssh-keygen -lf "$tmp/known_hosts.new" | head -n 1)"
 if [ "$role" = fleet ]; then

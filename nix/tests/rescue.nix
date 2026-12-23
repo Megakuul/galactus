@@ -2,13 +2,20 @@
 # the NixOS installer booted from memory, as a provider's rescue system is.
 # The SSH key that may log in comes from QEMU (fw_cfg opt/key), so that the
 # image is built once and no key is in it.
-{ nixpkgs }:
+#
+# With `server` it is what a rented server runs instead: not an installer, so
+# nixos-anywhere has to start its own in its place, with sshd on port 2222 and
+# the keys of root and of nixos (who may use sudo) where only this sshd looks.
+{
+  nixpkgs,
+  server ? false,
+}:
 let
   system = nixpkgs.lib.nixosSystem {
     modules = [
       "${nixpkgs}/nixos/modules/installer/netboot/netboot-minimal.nix"
       (
-        { pkgs, ... }:
+        { lib, pkgs, ... }:
         {
           nixpkgs.hostPlatform = "x86_64-linux";
           networking.hostName = "rescue";
@@ -19,11 +26,30 @@ let
             serviceConfig.Type = "oneshot";
             script = ''
               ${pkgs.kmod}/bin/modprobe qemu_fw_cfg
-              install -d -m 0700 /root/.ssh
-              cat /sys/firmware/qemu_fw_cfg/by_name/opt/key/raw > /root/.ssh/authorized_keys
-            '';
+              key=/sys/firmware/qemu_fw_cfg/by_name/opt/key/raw
+            ''
+            + (
+              if server then
+                ''
+                  install -d -m 0755 /srv/ssh-keys
+                  cat $key > /srv/ssh-keys/root
+                  cat $key > /srv/ssh-keys/nixos
+                  chmod 0644 /srv/ssh-keys/*
+                ''
+              else
+                ''
+                  install -d -m 0700 /root/.ssh
+                  cat $key > /root/.ssh/authorized_keys
+                ''
+            );
           };
           system.stateVersion = "27.05";
+        }
+        // lib.optionalAttrs server {
+          system.nixos.variant_id = lib.mkForce "server";
+          environment.systemPackages = [ pkgs.cpio ];
+          services.openssh.ports = [ 2222 ];
+          services.openssh.authorizedKeysFiles = lib.mkForce [ "/srv/ssh-keys/%u" ];
         }
       )
     ];

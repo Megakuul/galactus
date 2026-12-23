@@ -54,6 +54,27 @@ nixos-anywhere. The machine must have one disk for the system and get its
 address by DHCP on a cable. Wi-Fi, disk encryption, RAID and NVIDIA's driver
 are not set up; add what you need to `machine.nix` afterwards.
 
+### When it fails
+
+Unless the machine runs a NixOS installer already, nixos-anywhere first starts
+one in place of the running system, from memory. That installer lets in only
+the keys of `~/.ssh/authorized_keys` and `/etc/ssh/authorized_keys.d`, and it
+listens on port 22, whatever the system before did. So before anything else the
+command puts its key into `~/.ssh/authorized_keys` of the user it logs in as,
+if it is in neither place, and stops if it cannot. Keys that are there stay.
+
+Afterwards it waits five minutes for the installer and ten for the installed
+system (`--wait` changes that), says in the output why it cannot log in yet, and
+ends with the last reason and with what became of the disk:
+
+- **not erased**: a restart, at your provider or with the power button, brings
+  back the system the machine had;
+- **erased**: only another installation helps, from a rescue system if the
+  installer does not answer any more.
+
+If the machine sits behind a router that forwards another port to its port 22,
+name that port with `--port-after` (on the command line only).
+
 ### From the console
 
 **Fleet > Add a node > Whole machine > Let this server install it** does the
