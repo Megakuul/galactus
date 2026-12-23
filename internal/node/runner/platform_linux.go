@@ -97,8 +97,19 @@ func detectLaunchers(cfg *Config) (*launchers, error) {
 	if err != nil {
 		return nil, err
 	}
-	no := never("%s", Info{Notes: notes}.WhyNotIsolated())
+	no := never("%s (to change that: %s)", Info{Notes: notes}.WhyNotIsolated(), isolationFix(cfg.Mode, exists("/etc/NIXOS")))
 	return &launchers{none: always(l), auto: l, standard: no, strong: no}, nil
+}
+
+// isolationFix is what makes containers work on this machine.
+func isolationFix(mode string, nixOS bool) string {
+	switch {
+	case mode == "native":
+		return "start the helper without --mode native"
+	case nixOS:
+		return "set `virtualisation.podman.enable = true;` in the NixOS configuration (the services.galactus-node module does), run `nixos-rebuild switch` and restart the helper with `systemctl --user restart galactus-node`"
+	}
+	return "install podman so that it runs rootless for the helper's user and restart the helper"
 }
 
 // detectNative picks how jobs without a container are limited; notes say why

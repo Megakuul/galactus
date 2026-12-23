@@ -33,6 +33,7 @@ func TestBetterThan(t *testing.T) {
 		{"its owner is using it", []core.Node{box, with(mini, func(n *core.Node) { n.Load.CPUPercent = 80 })}, core.JobRequest{Needs: linux}, ""},
 		{"on battery", []core.Node{box, with(mini, func(n *core.Node) { n.Load.OnBattery = true })}, core.JobRequest{Needs: linux}, ""},
 		{"paused", []core.Node{box, with(mini, func(n *core.Node) { n.Limits.Paused = true })}, core.JobRequest{Needs: linux}, ""},
+		{"refuses jobs", []core.Node{box, with(mini, func(n *core.Node) { n.Capabilities.Owner = &proto.OwnerSettings{RequireIsolation: true} })}, core.JobRequest{Needs: linux}, ""},
 		{"offline", []core.Node{box, with(mini, func(n *core.Node) { n.Online = false })}, core.JobRequest{Needs: linux}, ""},
 		{"never measured", []core.Node{box, with(mini, func(n *core.Node) { n.Capabilities.CPU.Speed = 0 })}, core.JobRequest{Needs: linux}, ""},
 		{"lacks another need", []core.Node{with(box, func(n *core.Node) { n.Capabilities.KVM = true }), mini}, core.JobRequest{Needs: core.JobNeeds{OS: "linux", KVM: true}}, ""},

@@ -117,8 +117,8 @@ func pinned(n core.Node, pin string) bool {
 }
 
 // mismatches lists, in words the agent can act on, every reason a node can
-// never run a job with these needs given its hardware and its user-set
-// limits. Empty means the node qualifies. Whether the node is online, paused
+// never run a job with these needs given its hardware, its user-set limits
+// and what its owner allows. Empty means the node qualifies. Whether the node is online, paused
 // or busy is not considered here: those pass.
 func mismatches(n core.Node, needs core.JobNeeds) []string {
 	caps := n.Capabilities
@@ -126,8 +126,8 @@ func mismatches(n core.Node, needs core.JobNeeds) []string {
 		return []string{"has never connected, so its capabilities are unknown"}
 	}
 	var out []string
-	if caps.JobsRefused != "" {
-		out = append(out, "runs no jobs: "+caps.JobsRefused)
+	if why := caps.Refusal(); why != "" {
+		out = append(out, "refuses every job: "+why)
 	}
 	if needs.OS != "" && !strings.EqualFold(needs.OS, caps.OS) {
 		out = append(out, fmt.Sprintf("os is %s, job needs %s", caps.OS, needs.OS))

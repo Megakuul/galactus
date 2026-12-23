@@ -18,6 +18,12 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+func TestIsolationFix(t *testing.T) {
+	if fix := isolationFix("", true); !strings.Contains(fix, "virtualisation.podman.enable = true;") {
+		t.Errorf("no NixOS option in %q", fix)
+	}
+}
+
 const strongTestStage = "GALACTUS_TEST_STRONG_STAGE"
 
 // TestStrongWalls runs strongMain in a user and network namespace of its own,

@@ -31,7 +31,7 @@ func effectiveLimits(n core.Node) proto.Limits {
 func nodeView(n core.Node) wire.NodeView {
 	l := effectiveLimits(n)
 	v := wire.NodeView{Node: n, EffectiveLimits: l}
-	if !n.Online || l.Paused {
+	if !n.Online || l.Paused || n.Capabilities.RefusesJobs() {
 		return v
 	}
 	v.Free.Cores = max(l.Cores-n.Load.JobCores, 0)
@@ -110,6 +110,9 @@ func mismatches(n core.Node, needs core.JobNeeds) []string {
 	var r []string
 	c := n.Capabilities
 	l := effectiveLimits(n)
+	if why := c.Refusal(); why != "" {
+		r = append(r, "refuses every job: "+why)
+	}
 	if needs.OS != "" && !strings.EqualFold(c.OS, needs.OS) {
 		r = append(r, fmt.Sprintf("os is %s, need %s", orUnknown(c.OS), needs.OS))
 	}

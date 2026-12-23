@@ -287,3 +287,16 @@ for macos it right now seems it is rarely used... ensure that the agent really k
 machine, `galactus run` points out a much faster free machine, and every agent
 is told to weigh a small port against it. Tested; the measurement was run on the
 Mac and the Linux machine. How agents act on it has not been observed yet.
+
+### Written down 2026-12-23 (a node refuses jobs)
+i feel like isolation does weird things. one of the fleet nodes now says refuses jobs (please fix)
+
+**Audit:** [x] Jobs no longer go to a node that refuses them, `galactus nodes`
+says "refuses jobs" instead of "online", and the helper names the NixOS option
+that is missing, also while it is being set up. Tested; the new helper has not run on the two machines.
+
+- [ ] **For the owner:** `linus.laptop.nix` and `linus.desktop.home` were enrolled
+  with "Only run jobs in containers" and have only Docker with a root daemon. On
+  each, either set `virtualisation.podman.enable = true;`, rebuild and restart the
+  helper, or run `galactus-node config --require-isolation=false`. Nothing else
+  can (D33).

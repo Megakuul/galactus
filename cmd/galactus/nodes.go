@@ -43,7 +43,10 @@ func nodeState(n wire.NodeView, now time.Time) string {
 		return "offline " + ago(now.Sub(n.LastSeen))
 	}
 	s := "online"
-	if n.EffectiveLimits.Paused {
+	switch {
+	case n.Capabilities.RefusesJobs():
+		s = "refuses jobs"
+	case n.EffectiveLimits.Paused:
 		s = "paused"
 	}
 	if n.Load.OnBattery {
@@ -99,7 +102,7 @@ func speedText(c proto.CPU) string {
 func fmtCores(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) }
 
 func coresText(n wire.NodeView) string {
-	if !n.Online || n.EffectiveLimits.Paused {
+	if !n.Online || n.EffectiveLimits.Paused || n.Capabilities.RefusesJobs() {
 		return "-/" + fmtCores(n.EffectiveLimits.Cores)
 	}
 	return fmtCores(round1(n.Free.Cores)) + "/" + fmtCores(n.EffectiveLimits.Cores)
@@ -107,7 +110,7 @@ func coresText(n wire.NodeView) string {
 
 func memText(n wire.NodeView) string {
 	max := wire.FormatBytes(n.EffectiveLimits.MemoryBytes)
-	if !n.Online || n.EffectiveLimits.Paused {
+	if !n.Online || n.EffectiveLimits.Paused || n.Capabilities.RefusesJobs() {
 		return "-/" + max
 	}
 	return wire.FormatBytes(n.Free.MemoryBytes) + "/" + max
@@ -168,9 +171,6 @@ func featuresText(c proto.Capabilities) string {
 	}
 	if c.IsolationLevel == proto.IsolationStrong {
 		f = append(f, "no-private-network")
-	}
-	if c.JobsRefused != "" {
-		f = append(f, "RUNS-NO-JOBS")
 	}
 	if c.Nix != "" {
 		f = append(f, "nix")

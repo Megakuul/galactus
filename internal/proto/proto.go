@@ -175,6 +175,23 @@ type Capabilities struct {
 	Owner *OwnerSettings `json:"owner,omitempty"`
 }
 
+// RefusesJobs reports whether the node turns every job away because it only
+// takes isolated ones (D33, D70) and cannot isolate them. The helper decides;
+// whoever places jobs asks this to not send any there.
+func (c Capabilities) RefusesJobs() bool { return c.Refusal() != "" }
+
+// Refusal is why the node turns every job away, empty when it does not.
+func (c Capabilities) Refusal() string {
+	if c.IsolationLevel != "" {
+		return c.JobsRefused
+	}
+	// A helper that predates levels leaves it to be worked out.
+	if c.Owner != nil && c.Owner.RequireIsolation && c.Isolation != "container" {
+		return "its owner only allows jobs in containers, and no rootless container runtime works there"
+	}
+	return ""
+}
+
 // OwnerSettings is the owner's local configuration of a node as the helper
 // reports it (`galactus-node config` on the node shows and changes it).
 type OwnerSettings struct {

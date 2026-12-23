@@ -110,8 +110,8 @@ function fleetTotals(list) {
     t.online++;
     t.threads += threads;
     t.memory += capsOf(n).memory_bytes || 0;
-    // A paused node lends nothing, whatever its sliders say.
-    if (!g.paused) { t.lentCores += g.cores; t.lentMemory += g.memory; }
+    // A paused node, or one that refuses jobs, lends nothing, whatever its sliders say.
+    if (!g.paused && !iso.refusal(n)) { t.lentCores += g.cores; t.lentMemory += g.memory; }
     t.jobs += l.running_jobs || 0;
     t.jobCores += l.job_cores || 0;
     t.jobMemory += l.job_memory_bytes || 0;
