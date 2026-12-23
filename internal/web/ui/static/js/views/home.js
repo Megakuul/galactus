@@ -2,7 +2,7 @@
 // (answerable in place), what happened meanwhile (per project), and a place
 // to drop an idea.
 
-import { h, icon, mount as render, reconcile } from '../core/dom.js';
+import { h, icon, mount as render, reconcile, leave } from '../core/dom.js';
 import * as api from '../core/api.js';
 import * as data from '../core/data.js';
 import * as prefs from '../core/prefs.js';
@@ -269,11 +269,15 @@ export function mount(root, params, ctx) {
     // needs: reconciled by key so that a half-typed answer survives updates
     needsCount.hidden = !n;
     needsCount.textContent = String(n);
-    if (!n) {
+    // Read again by the time a card has closed: something new may have come.
+    const closing = (el) => leave(el, () => { if (!needsHost.children.length) paint(); });
+    if (!n && needsHost.querySelector(':scope > .need')) {
+      reconcile(needsHost, [], String, null, null, closing);
+    } else if (!n) {
       render(needsHost, empty('circle-check', 'Nothing requires you', 'No question, failure or finished turn is waiting. Galactus keeps watch; new ones appear here and as notifications.', null, { compact: false }));
     } else {
       if (needsHost.querySelector(':scope > .empty, :scope > [role=status]')) needsHost.replaceChildren();
-      reconcile(needsHost, o.needs, (x) => x.key + ':' + x.kind, (x) => needCard(x, ctx));
+      reconcile(needsHost, o.needs, (x) => x.key + ':' + x.kind, (x) => needCard(x, ctx), null, closing);
     }
 
     // digest
@@ -319,7 +323,10 @@ export function mount(root, params, ctx) {
   // A burst of live events repaints once, and never more than twice a second.
   let timer = null;
   const soon = () => { if (!timer) timer = setTimeout(() => { timer = null; paint(); }, 400); };
-  for (const c of [data.sessions, data.questions, data.accounts, data.projects, data.pullRequests, data.deployments, data.ideas, data.targets, prefs.seen]) s.on(c, soon);
+  for (const c of [data.sessions, data.accounts, data.projects, data.pullRequests, data.deployments, data.ideas, data.targets, prefs.seen]) s.on(c, soon);
+  // An answered question closes with the click, not with the next repaint.
+  let asked = 0;
+  s.on(data.questions, (list) => { if (list.length < asked) paint(); else soon(); asked = list.length; }, { immediate: true });
   // Node load ticks every few seconds; only the online count matters here.
   let nodeSig = '';
   s.on(data.nodes, (list) => { const sig = list.map((x) => `${x.id}${x.online}${x.load ? x.load.running_jobs : 0}`).join(); if (sig !== nodeSig) { nodeSig = sig; soon(); } });

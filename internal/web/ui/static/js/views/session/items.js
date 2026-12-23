@@ -130,10 +130,11 @@ export function depSignature(item, model) {
 export function fill(holder, item, env) {
   const cur = holder.firstElementChild;
   if (cur && typeof cur.update === 'function' && holder.dataset.item === item.key) {
-    // A sub-agent thread updates in place and redraws only its changed steps.
+    // A sub-agent thread updates in place and redraws only its changed steps;
+    // a question keeps a half-typed answer and closes smoothly.
     holder.dataset.rev = String(item.rev);
     holder.dataset.sig = depSignature(item, env.model);
-    cur.update();
+    cur.update(item);
     return;
   }
   holder.dataset.item = item.key;

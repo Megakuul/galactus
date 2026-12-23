@@ -450,3 +450,9 @@ with the account's next full check ("Check now" does it at once).
 Sounds (D54): rendered and measured in headless Chromium, and the rumble
 followed a working session in the demo console there. Not listened to by a
 person, and not tried in Safari, Firefox or on a phone.
+
+Answering a question closes it before the server confirms
+(`answerQuestion` in `core/data.js`, `leave` and `resize` in `core/dom.js`).
+Driven in headless Chromium against the demo server, home wide and phone-sized,
+the session wide only, also with a refused request. Not tried in Safari or
+Firefox.

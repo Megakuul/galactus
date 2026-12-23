@@ -83,13 +83,19 @@ export const uid = (p = 'id') => `${p}-${++idCounter}`;
  * @param {(item) => string} key
  * @param {(item) => HTMLElement} create
  * @param {(el, item) => void} [update]
+ * @param {(el) => void} [remove] takes an element out; leave() does it smoothly
  */
-export function reconcile(parent, items, key, create, update) {
+export function reconcile(parent, items, key, create, update, remove = (el) => el.remove()) {
   const old = new Map();
   for (const el of parent.children) if (el.dataset.key !== undefined) old.set(el.dataset.key, el);
+  // What goes, goes first: the elements that stay need not move around it.
+  const keys = items.map((item) => String(key(item)));
+  const stay = new Set(keys);
+  for (const [k, el] of old) if (!stay.has(k)) { old.delete(k); remove(el); }
+  const present = (el) => { while (el && el.dataset.leaving !== undefined) el = el.nextElementSibling; return el; };
   let prev = null;
-  for (const item of items) {
-    const k = String(key(item));
+  for (const [i, item] of items.entries()) {
+    const k = keys[i];
     let el = old.get(k);
     if (el) {
       old.delete(k);
@@ -98,11 +104,47 @@ export function reconcile(parent, items, key, create, update) {
       el = create(item);
       el.dataset.key = k;
     }
-    const want = prev ? prev.nextElementSibling : parent.firstElementChild;
+    const want = present(prev ? prev.nextElementSibling : parent.firstElementChild);
     if (want !== el) parent.insertBefore(el, want);
     prev = el;
   }
-  for (const el of old.values()) el.remove();
+}
+
+const cssDuration = (name, fallback) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name)) || fallback;
+
+/**
+ * Closes an element and then removes it: it fades and folds up, and what is
+ * below it follows. It takes no input any more and reconcile() no longer
+ * counts it. `done` runs once it is gone.
+ */
+export function leave(el, done) {
+  if (el.dataset.leaving !== undefined) return;
+  delete el.dataset.key;
+  el.dataset.leaving = '';
+  el.inert = true;
+  const end = () => { el.remove(); if (done) done(); };
+  if (reducedMotion() || !el.animate || !el.offsetHeight) { end(); return; }
+  const css = getComputedStyle(el);
+  // The gap to its neighbour closes with it, or it would jump at the end.
+  const gap = parseFloat(getComputedStyle(el.parentElement).rowGap) || 0;
+  el.style.overflow = 'hidden';
+  el.style.minHeight = '0';
+  el.style.flexShrink = '0';
+  el.animate([
+    { height: `${el.offsetHeight}px`, paddingTop: css.paddingTop, paddingBottom: css.paddingBottom, borderTopWidth: css.borderTopWidth, borderBottomWidth: css.borderBottomWidth, marginBottom: css.marginBottom, opacity: 1 },
+    { opacity: 0, offset: .6 },
+    { height: 0, paddingTop: 0, paddingBottom: 0, borderTopWidth: 0, borderBottomWidth: 0, marginBottom: `${-gap}px`, opacity: 0 },
+  ], { duration: cssDuration('--dur-3', 300), easing: 'ease-in-out', fill: 'forwards' }).finished.then(end, end);
+}
+
+/** Runs `change`, which redraws `el`, and glides from the old height to the new one. */
+export function resize(el, change) {
+  const from = el.offsetHeight;
+  change();
+  if (reducedMotion() || !el.animate || !from) return;
+  const to = el.offsetHeight;
+  if (Math.abs(to - from) < 1) return;
+  el.animate([{ height: `${from}px`, overflow: 'hidden' }, { height: `${to}px`, overflow: 'hidden' }], { duration: cssDuration('--dur-3', 300), easing: 'ease-in-out' });
 }
 
 /** True when a scroller is within `slack` px of its end. */

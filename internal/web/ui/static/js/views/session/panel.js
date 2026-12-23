@@ -1,7 +1,7 @@
 // The session's context panel: everything around the conversation in one
 // place. A third pane on a desktop, a slide-over on a phone.
 
-import { h, icon, mount } from '../../core/dom.js';
+import { h, icon, mount, leave } from '../../core/dom.js';
 import * as api from '../../core/api.js';
 import * as data from '../../core/data.js';
 import { isAdmin, mayUse, shares } from '../../core/me.js';
@@ -180,16 +180,17 @@ export function createPanel(model, ctx, { onShowPlan, onShip, onHandoff, onSync,
   const questionsB = block('Open questions');
   const paintQuestions = () => {
     const list = model.questions.value.filter((q) => !q.answered);
-    questionsB.hidden = !list.length;
+    // The block stays until its last question has closed.
+    questionsB.hidden = !list.length && !questionsB.body.children.length;
     questionsB.setCount(list.length);
     if (questionsB.hidden) return;
     // Rebuilding would discard a half-typed answer; only add and remove.
-    const have = new Map([...questionsB.body.children].map((c) => [c.dataset.q, c]));
+    const have = new Map([...questionsB.body.children].filter((c) => c.dataset.leaving === undefined).map((c) => [c.dataset.q, c]));
     for (const q of list) {
       if (have.has(q.id)) { have.delete(q.id); continue; }
       questionsB.body.append(h('div', { class: 'panel-question', dataset: { q: q.id } }, h('div', { class: 'small panel-question-text' }, markdown(q.text)), mayUse('project', q.project_id) ? answerBox(q, { compact: true }) : null));
     }
-    for (const c of have.values()) c.remove();
+    for (const c of have.values()) leave(c, paintQuestions);
   };
 
   // ------------------------------------------------------------ sub-agents
