@@ -60,6 +60,8 @@ var allowedImports = map[string][]string{
 	// wsync is the workspace-sync library shared by both ends of the node
 	// protocol: the control plane (nodes) and the node helper (node/...).
 	"nodes": {"wsync"},
+	// The repository of project data comes from the backup settings.
+	"deploy": {"backup"},
 	"node":  {"wsync"},
 }
 
@@ -74,6 +76,7 @@ var allowedTestImports = map[string][]string{
 var allowedExits = map[string]string{
 	"internal/node/runner/helper.go":       "MaybeHelper: galactus-node re-executed as a job shim",
 	"internal/node/runner/exec_windows.go": "execReplace: emulates exec(2), which Windows lacks",
+	"internal/backup/runner.go":            "MaybeRun: galactusd started as the root service for its own backup",
 	"internal/sandbox/netfwd_linux.go":     "init: the sandbox network forwarder re-execs the binary",
 	"internal/agent/fakecli/fakecli.go":    "Main: a test binary re-executed as a fake agent CLI from TestMain",
 }
