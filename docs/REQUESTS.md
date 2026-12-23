@@ -400,4 +400,5 @@ job logs, none of it ever deleted.
   (D87).
 - [x] 6. Job logs: a size and an age limit, oldest deleted first (D88). There was a
   size limit before, but of 2 GB.
-- [ ] 7. Settings > About shows what uses the disk, with a button to clean caches.
+- [x] 7. Settings > About shows what uses the disk, with a button to clean caches
+  (D89). The same happens by itself while space is short.

@@ -451,8 +451,16 @@ Tests use small stand-in files and a made-up reading of the free space.
   garbage collection, failures included. The finished update script was built.
 - **Job logs** (D88): the size limit, the age limit with room to spare, an open
   job's output kept in both (`internal/nodes`).
+- **What uses the disk** (D89): the kinds with stand-in files, hard links, places
+  inside each other (`internal/disk`); the button and the hourly run while space
+  is short leave alone what has a process (`internal/session`); only
+  administrators may (`internal/api`). Settings > About in Chromium against the
+  demo server, the button included.
+- On the real server the shared store and the Go cache variables were seen in a
+  session after the updates.
 
-Never tried on the real server: a disk that really gets short; the first sweep
+Never tried on the real server: measuring its disk and the button there, so how
+long both take is not known; a disk that really gets short; the first sweep
 over its old sessions; the shared store with a whole devShell in it and with many
 sessions at once; the deletion of its 44 system generations, which happens at the
 first self-update after the one that brings it.

@@ -158,6 +158,7 @@ type server struct {
 
 	cleanup      core.CleanupSettings
 	disk         core.DiskSettings
+	diskCaches   uint64
 	autoIdeas    core.AutoIdeaSettings
 	autoIdeasGen int // ends the starter of earlier settings
 
@@ -208,6 +209,7 @@ func newServer(opt options) *server {
 		autoIdeas:   core.DefaultAutoIdeaSettings,
 		cleanup:     core.DefaultCleanupSettings,
 		disk:        core.DefaultDiskSettings,
+		diskCaches:  4 << 30,
 		accounts:    map[string]*core.Account{},
 		nodes:       map[string]*core.Node{},
 		nodeBase:    map[string]float64{},

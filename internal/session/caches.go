@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -38,28 +39,169 @@ var homeCaches = []string{
 }
 
 // cleanCaches deletes the caches in a session's home and nothing else. No
-// process of the session may be running.
-func (m *Manager) cleanCaches(ctx context.Context, id string) (freed int64, err error) {
+// process of the session may be running; with ifIdle that is checked, and
+// nothing happens if one is.
+func (m *Manager) cleanCaches(ctx context.Context, id string, ifIdle bool) (freed int64, err error) {
 	m.cleanup.trashMu.Lock()
 	defer m.cleanup.trashMu.Unlock()
-	home := filepath.Join(m.cfg.SessionsDir(), id, "home")
-	var errs []error
-	for _, rel := range homeCaches {
-		dir, ok := within(home, rel)
-		if !ok {
-			continue
-		}
-		n, err := rmtree.Remove(ctx, dir)
-		freed += n
-		errs = append(errs, err)
-		if ctx.Err() != nil {
-			break
-		}
+	base := filepath.Join(m.cfg.SessionsDir(), id)
+	// Moved away at once, so that a process that starts meanwhile finds
+	// either all of them or none.
+	gone := filepath.Join(base, removingPrefix+"caches")
+	freed, err = rmtree.Remove(ctx, gone)
+	if err != nil {
+		return freed, err
 	}
-	if freed > 0 {
+	move := func() error {
+		var errs []error
+		for i, rel := range homeCaches {
+			dir, ok := within(filepath.Join(base, "home"), rel)
+			if !ok {
+				continue
+			}
+			err := os.MkdirAll(gone, 0o700)
+			if err == nil {
+				err = os.Rename(dir, filepath.Join(gone, strconv.Itoa(i)))
+			}
+			errs = append(errs, err)
+		}
+		return errors.Join(errs...)
+	}
+	if ifIdle {
+		err = m.whileIdle(id, move)
+	} else {
+		err = move()
+	}
+	n, rmErr := rmtree.Remove(ctx, gone)
+	if freed += n; freed > 0 {
 		m.log.Info("session: deleted the caches of a session", "session", id, "freed_mib", freed>>20)
 	}
-	return freed, errors.Join(errs...)
+	return freed, errors.Join(err, rmErr)
+}
+
+// startProcess starts a process of the session and counts it while it runs.
+func (r *run) startProcess(spec sandbox.Spec) (*sandbox.Process, error) {
+	project := r.s.ProjectID
+	r.m.countProcess(r.id, project, 1)
+	// The caches may have been deleted since the spec was made.
+	r.makeGoCaches()
+	if r.nix != nil {
+		_ = r.nix.makeDirs()
+	}
+	p, err := r.m.sb.Start(spec)
+	if err != nil {
+		r.m.countProcess(r.id, project, -1)
+		return nil, err
+	}
+	go func() {
+		<-p.Done()
+		r.m.countProcess(r.id, project, -1)
+	}()
+	return p, nil
+}
+
+func (m *Manager) countProcess(sessionID, projectID string, n int) {
+	c := m.cleanup
+	c.busyMu.Lock()
+	defer c.busyMu.Unlock()
+	if c.busy == nil {
+		c.busy = map[string]int{}
+	}
+	for _, id := range []string{sessionID, projectID} {
+		if c.busy[id] += n; c.busy[id] == 0 {
+			delete(c.busy, id)
+		}
+	}
+}
+
+// whileIdle calls do, which must be quick, unless the session or project has
+// a process running. None starts meanwhile.
+func (m *Manager) whileIdle(id string, do func() error) error {
+	m.cleanup.busyMu.Lock()
+	defer m.cleanup.busyMu.Unlock()
+	if m.cleanup.busy[id] > 0 {
+		return nil
+	}
+	return do()
+}
+
+// CleanCaches deletes every cache nobody is using: those in the homes of
+// sessions, and what the sessions of a project share, where no process runs.
+// It goes on when ctx ends, until the manager stops.
+func (m *Manager) CleanCaches(context.Context) (core.CacheCleanup, error) {
+	var out core.CacheCleanup
+	m.mu.Lock()
+	if m.closed {
+		m.mu.Unlock()
+		return out, errors.New("session: galactusd is shutting down")
+	}
+	m.wg.Add(1)
+	m.mu.Unlock()
+	defer m.wg.Done()
+	ctx, cancel := m.stopContext()
+	defer cancel()
+
+	names := func(dir string) []string {
+		entries, _ := os.ReadDir(dir)
+		var out []string
+		for _, e := range entries {
+			if !strings.HasPrefix(e.Name(), removingPrefix) {
+				out = append(out, e.Name())
+			}
+		}
+		return out
+	}
+	var errs []error
+	for _, id := range names(m.cfg.SessionsDir()) {
+		if !sessionDirRE.MatchString(id) {
+			continue
+		}
+		n, err := m.cleanCaches(ctx, id, true)
+		out.FreedBytes += n
+		errs = append(errs, err)
+		m.cleanup.busyMu.Lock()
+		if m.cleanup.busy[id] > 0 {
+			out.AtWork++
+		}
+		m.cleanup.busyMu.Unlock()
+	}
+	dir := m.cfg.CachesDir()
+	for _, id := range names(dir) {
+		n, err := m.cleanProjectCache(ctx, dir, id)
+		out.FreedBytes += n
+		errs = append(errs, err)
+	}
+	m.log.Info("session: deleted the caches nobody uses", "freed_mib", out.FreedBytes>>20, "sessions_at_work", out.AtWork)
+	if ctx.Err() != nil {
+		return out, ctx.Err()
+	}
+	return out, errors.Join(errs...)
+}
+
+func (m *Manager) cleanProjectCache(ctx context.Context, dir, id string) (freed int64, err error) {
+	m.cleanup.trashMu.Lock()
+	defer m.cleanup.trashMu.Unlock()
+	gone := filepath.Join(dir, removingPrefix+id)
+	if freed, err = rmtree.Remove(ctx, gone); err != nil {
+		return freed, err
+	}
+	err = m.whileIdle(id, func() error { return os.Rename(filepath.Join(dir, id), gone) })
+	n, rmErr := rmtree.Remove(ctx, gone)
+	return freed + n, errors.Join(err, rmErr)
+}
+
+// CacheDirs lists the caches there are, for measuring them.
+func (m *Manager) CacheDirs() []string {
+	dirs := []string{m.cfg.CachesDir()}
+	entries, _ := os.ReadDir(m.cfg.SessionsDir())
+	for _, e := range entries {
+		for _, rel := range homeCaches {
+			if dir, ok := within(filepath.Join(m.cfg.SessionsDir(), e.Name(), "home"), rel); ok {
+				dirs = append(dirs, dir)
+			}
+		}
+	}
+	return dirs
 }
 
 // within returns the path of rel below home if it exists and no directory on
@@ -96,14 +238,25 @@ func (r *run) touchCache() {
 // cache of its project, which all its sessions write to (decision D86). Go
 // locks them itself and checks what it downloads against go.sum.
 func (r *run) shareGoCaches(spec *sandbox.Spec) {
-	dir := r.m.projectCache(r.s.ProjectID)
-	for _, c := range [][2]string{{"GOCACHE", "go-build"}, {"GOMODCACHE", "go-mod"}} {
-		p := filepath.Join(dir, c[1])
-		if os.MkdirAll(p, 0o700) != nil {
+	r.makeGoCaches()
+	for name, dir := range r.goCaches() {
+		if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
 			continue // then Go uses the session's home
 		}
-		spec.RW = append(spec.RW, p)
-		spec.Env = append(spec.Env, c[0]+"="+p)
+		spec.RW = append(spec.RW, dir)
+		spec.Env = append(spec.Env, name+"="+dir)
+	}
+}
+
+// goCaches are the shared Go caches by the variable that names them.
+func (r *run) goCaches() map[string]string {
+	dir := r.m.projectCache(r.s.ProjectID)
+	return map[string]string{"GOCACHE": filepath.Join(dir, "go-build"), "GOMODCACHE": filepath.Join(dir, "go-mod")}
+}
+
+func (r *run) makeGoCaches() {
+	for _, dir := range r.goCaches() {
+		_ = os.MkdirAll(dir, 0o700)
 	}
 }
 

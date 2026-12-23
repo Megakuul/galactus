@@ -936,7 +936,7 @@ func (r *run) ensureProc(prompt string) (h *headless, fresh bool, err error) {
 	if err != nil {
 		return nil, false, err
 	}
-	p, err := r.m.sb.Start(r.spec(cmd.Argv, cmd.Env, nil))
+	p, err := r.startProcess(r.spec(cmd.Argv, cmd.Env, nil))
 	if err != nil {
 		return nil, false, err
 	}

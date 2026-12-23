@@ -169,3 +169,86 @@ func TestSweepCaches(t *testing.T) {
 		t.Errorf("an interrupted deletion was not finished: %v", err)
 	}
 }
+
+// The button deletes the caches of what is at rest, whatever its state, and
+// leaves alone what a process may be using.
+func TestCleanUnusedCaches(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	var ids []string
+	for _, project := range []string{"p1", "p2"} {
+		s := h.start(core.StartSession{ProjectID: project, Prompt: "say:done"})
+		h.waitState(s.ID, core.SessionIdle)
+		ids = append(ids, s.ID)
+	}
+	file := func(parts ...string) string {
+		p := filepath.Join(parts...)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	there := func(want bool, paths ...string) {
+		t.Helper()
+		for _, p := range paths {
+			if _, err := os.Stat(p); (err == nil) != want {
+				t.Errorf("%s: %v, should be there: %v", p, err, want)
+			}
+		}
+	}
+	busyHome, busyShared := file(h.base(ids[0]), "home", ".cache", "f"), file(h.m.projectCache("p1"), "go-build", "f")
+	restHome, restShared := file(h.base(ids[1]), "home", ".cache", "f"), file(h.m.projectCache("p2"), "go-build", "f")
+	mine, upload := file(h.base(ids[1]), "home", "notes"), file(h.base(ids[1]), "uploads", "f")
+
+	// Whatever the fake CLIs are doing, the first is at work, the second not.
+	h.m.cleanup.busyMu.Lock()
+	h.m.cleanup.busy = map[string]int{ids[0]: 1, "p1": 1}
+	h.m.cleanup.busyMu.Unlock()
+	got, err := h.m.CleanCaches(ctx)
+	if err != nil || got.AtWork != 1 || got.FreedBytes == 0 {
+		t.Errorf("%+v, %v", got, err)
+	}
+	there(true, busyHome, busyShared, mine, upload)
+	there(false, restHome, restShared)
+	if left, _ := filepath.Glob(filepath.Join(h.base(ids[1]), removingPrefix+"*")); len(left) > 0 {
+		t.Errorf("left %v", left)
+	}
+}
+
+// Processes are counted from start to end, and find the shared caches even
+// if those were deleted after their spec was made.
+func TestProcessesAreCounted(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	s := h.start(core.StartSession{Prompt: "say:done"})
+	h.waitState(s.ID, core.SessionIdle)
+	r := h.m.lookup(s.ID)
+	busy := func(id string) int {
+		h.m.cleanup.busyMu.Lock()
+		defer h.m.cleanup.busyMu.Unlock()
+		return h.m.cleanup.busy[id]
+	}
+	before := busy(s.ID)
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("no sh")
+	}
+	spec := r.spec([]string{sh, "-c", "read x"}, nil, nil)
+	os.RemoveAll(h.m.projectCache("p1"))
+	p, err := r.startProcess(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if busy(s.ID) != before+1 || busy("p1") != before+1 {
+		t.Errorf("busy: %d and %d, before %d", busy(s.ID), busy("p1"), before)
+	}
+	if _, err := os.Stat(filepath.Join(h.m.projectCache("p1"), "go-mod")); err != nil {
+		t.Error(err)
+	}
+	p.Kill()
+	p.Wait()
+	for end := time.Now().Add(5 * time.Second); busy("p1") != before; time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("still %d after the end", busy("p1"))
+		}
+	}
+}

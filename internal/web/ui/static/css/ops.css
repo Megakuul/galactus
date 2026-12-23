@@ -106,6 +106,8 @@ a.ac-fact:hover { color: var(--text); }
 .st-about > * + * { margin-top: var(--s-3); }
 .st-brand { display: flex; align-items: center; gap: var(--s-3); }
 .st-brand-name { font: 600 var(--fs-lg)/1.2 var(--font-display); }
+.st-disk { margin-top: var(--s-3); }
+.st-size { flex: none; white-space: nowrap; }
 .st-kvs { margin-bottom: 0; }
 .st-restore { display: flex; justify-content: flex-end; margin-top: var(--s-2); }
 .st-kv { display: flex; align-items: center; justify-content: space-between; gap: var(--s-4); min-height: 50px; padding: var(--s-2) var(--s-4); }

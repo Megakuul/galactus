@@ -166,7 +166,7 @@ func (a answered) problem() string {
 func (r *run) answer(ctx context.Context, spec sandbox.Spec, cmd agent.Command, started func(kill func()), emit func(AsideEvent)) (answered, error) {
 	var got answered
 	r.syncCredentials()
-	p, err := r.m.sb.Start(spec)
+	p, err := r.startProcess(spec)
 	if err != nil {
 		return got, err
 	}

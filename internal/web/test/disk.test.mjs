@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { diskBanner, gbChoices } from '../ui/static/js/lib/disk.js';
+import { cleanedText, diskBanner, gbChoices, usageRows } from '../ui/static/js/lib/disk.js';
 
 const GB = 2 ** 30;
 
@@ -19,4 +19,18 @@ test('the banner shows only while space is short, and says what follows', () => 
 test('a limit that is not among the choices is added in its place', () => {
   assert.deepEqual(gbChoices(5).map((c) => c.value).slice(4, 7), ['4', '5', '6']);
   assert.equal(gbChoices(0)[0].label, 'Never');
+});
+
+test('every kind of data has a name, and an unknown one is shown as it is', () => {
+  assert.deepEqual(usageRows(null), []);
+  const rows = usageRows({ kinds: [{ kind: 'caches', bytes: 3 * GB }, { kind: 'new', bytes: 0 }] });
+  assert.equal(rows[0].title, 'Caches');
+  assert.equal(rows[0].size, '3 GiB');
+  assert.equal(rows[1].title, 'new');
+});
+
+test('cleaning says what it freed and who kept theirs', () => {
+  assert.equal(cleanedText({ freed_bytes: 2 * GB, at_work: 0 }), 'Freed 2 GiB.');
+  assert.equal(cleanedText({ freed_bytes: 0, at_work: 1 }), 'There was nothing to delete. One session is at work and kept theirs.');
+  assert.match(cleanedText({ freed_bytes: GB, at_work: 3 }), /3 sessions are at work/);
 });

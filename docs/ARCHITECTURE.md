@@ -69,7 +69,7 @@ modules, not its siblings; `internal/app` imports them all.
 | `deploy` | `core.Deployments`: SSH keys, targets with pinned host keys, the deploy pipeline with guarded activation, the production cluster, rollback, brokered commands, restic backups and restore, the audit log. `deploy/cmd/deploy-vmtest` drives it in the VM test. |
 | `api` | The public HTTP server: passkey login, the JSON API, the event stream (SSE), terminal WebSockets, Web Push, the preview handoff. |
 | `web` | The browser UI as plain HTML, CSS and JavaScript modules, embedded without a build step. `web/devserver` serves it against a fake API. |
-| `disk` | Watches the free space of the data directory: warns, and refuses new work below a second level (D83). |
+| `disk` | Measures what uses the disk (D89) and watches the free space of the data directory: warns, and refuses new work below a second level (D83). |
 | `discord` | The Discord bot: ideas, questions, sessions, handoff, deployments, quiet hours; obeys one user in one guild. |
 | `node/agent` | Helper side of the node protocol: the WebSocket, reconnects, output spooling while disconnected. |
 | `node/identity` | Enrolment and the node's key, certificate and pinned CA. |
