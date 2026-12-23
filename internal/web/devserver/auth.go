@@ -48,12 +48,13 @@ func (s *server) loggedIn(r *http.Request) bool {
 	return s.loggedInL(r)
 }
 
-// login starts a login session. Logging in is a passkey assertion, so the
-// new session is confirmed.
-func (s *server) login(w http.ResponseWriter) {
+// login starts a login session of a user. Logging in is a passkey assertion,
+// so the new session is confirmed.
+func (s *server) login(w http.ResponseWriter, uid string) {
 	v := b64(randBytes(16))
 	s.mu.Lock()
 	s.logins[v] = time.Now().Add(reauthWindow)
+	s.who[v] = uid
 	s.mu.Unlock()
 	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: v, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
 }
@@ -82,12 +83,52 @@ func (s *server) authRoutes(mux *http.ServeMux) {
 		if until := s.logins[s.loginKey(r)]; in && until.After(time.Now()) {
 			confirmed = until.UTC().Format(time.RFC3339)
 		}
+		var me any
+		if in {
+			me = stateUser(s.userL(r))
+		}
 		s.mu.Unlock()
-		writeJSON(w, 200, obj{"setup_needed": setup, "logged_in": in, "confirmed_until": confirmed})
+		writeJSON(w, 200, obj{"setup_needed": setup, "logged_in": in, "confirmed_until": confirmed, "user": me})
+	})
+	// What an invitation is for, before it is used.
+	mux.HandleFunc("POST "+p+"/invite", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Invite string `json:"invite"`
+		}
+		if err := decode(r, &in); err != nil {
+			writeErr(w, err)
+			return
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		inv := s.lookInvite(in.Invite)
+		if inv == nil {
+			fail(w, http.StatusNotFound, "this invitation is not valid (any more)")
+			return
+		}
+		writeJSON(w, 200, obj{"name": inv.Name, "role": inv.Role, "expires_at": inv.ExpiresAt})
 	})
 	mux.HandleFunc("POST "+p+"/register/begin", func(w http.ResponseWriter, r *http.Request) {
-		// The gate comes before the body is read.
-		if havePasskey() {
+		var in struct {
+			SetupToken string `json:"setup_token"`
+			Invite     string `json:"invite"`
+			UserName   string `json:"user_name"`
+			Name       string `json:"name"`
+		}
+		json.NewDecoder(r.Body).Decode(&in)
+		if in.Invite != "" {
+			s.mu.Lock()
+			inv, logged := s.lookInvite(in.Invite), s.loggedInL(r)
+			s.mu.Unlock()
+			if logged {
+				fail(w, http.StatusConflict, "log out first: an invitation creates a new user")
+				return
+			}
+			if inv == nil {
+				fail(w, http.StatusForbidden, "this invitation is not valid (any more)")
+				return
+			}
+		} else if havePasskey() {
 			if !s.loggedIn(r) {
 				fail(w, http.StatusUnauthorized, "log in to add a passkey")
 				return
@@ -100,12 +141,7 @@ func (s *server) authRoutes(mux *http.ServeMux) {
 				return
 			}
 		}
-		var in struct {
-			SetupToken string `json:"setup_token"`
-			Name       string `json:"name"`
-		}
-		json.NewDecoder(r.Body).Decode(&in)
-		if !havePasskey() && in.SetupToken != setupToken {
+		if in.Invite == "" && !havePasskey() && in.SetupToken != setupToken {
 			fail(w, http.StatusForbidden, "the setup token is wrong; the devserver printed it when it started")
 			return
 		}
@@ -119,7 +155,7 @@ func (s *server) authRoutes(mux *http.ServeMux) {
 		writeJSON(w, 200, obj{"publicKey": obj{
 			"rp":               obj{"name": "Galactus (devserver)", "id": hostOnly(r.Host)},
 			"user":             obj{"name": "owner", "displayName": "Owner", "id": b64(randBytes(16))},
-			"challenge":        s.newChallenge(name, s.loginKey(r)),
+			"challenge":        s.newRegistration(challenge{name: name, login: s.loginKey(r), invite: in.Invite, userName: in.UserName}),
 			"pubKeyCredParams": []obj{{"type": "public-key", "alg": -7}, {"type": "public-key", "alg": -257}},
 			"timeout":          60000,
 			"authenticatorSelection": obj{
@@ -140,11 +176,32 @@ func (s *server) authRoutes(mux *http.ServeMux) {
 			return
 		}
 		s.mu.Lock()
-		s.passkeys = append(s.passkeys, passkey{ID: cred["id"].(string), Name: ch.name, CreatedAt: time.Now().UTC()})
+		var uid string
 		known := s.loggedInL(r)
+		switch {
+		case ch.invite != "":
+			inv := s.lookInvite(ch.invite)
+			if inv == nil {
+				s.mu.Unlock()
+				fail(w, http.StatusForbidden, "this invitation is not valid (any more)")
+				return
+			}
+			delete(s.invites, ch.invite)
+			uid = "u-" + inv.ID
+			s.users[uid] = &user{ID: uid, Name: inv.Name, Role: inv.Role, CreatedAt: time.Now().UTC()}
+			known = false
+		case known:
+			uid = s.who[s.loginKey(r)]
+		default:
+			uid = userAdmin
+			if name, err := cleanName(ch.userName); err == nil {
+				s.users[uid].Name = name
+			}
+		}
+		s.passkeys = append(s.passkeys, passkey{ID: cred["id"].(string), Name: ch.name, CreatedAt: time.Now().UTC(), User: uid})
 		s.mu.Unlock()
 		if !known {
-			s.login(w) // the first registration logs in
+			s.login(w, uid) // a first registration logs in
 		}
 		writeJSON(w, 200, empty{})
 	})
@@ -185,7 +242,26 @@ func (s *server) authRoutes(mux *http.ServeMux) {
 			return
 		}
 		used(cred)
-		s.login(w)
+		s.mu.Lock()
+		uid := ""
+		for _, k := range s.passkeys {
+			if k.ID == cred["id"] {
+				uid = k.User
+			}
+		}
+		if s.users[uid] == nil {
+			// A passkey this server never saw, from a run before this one.
+			if a := s.firstAdmin(); a != nil {
+				uid = a.ID
+			}
+		}
+		disabled := s.users[uid] == nil || s.users[uid].Disabled
+		s.mu.Unlock()
+		if disabled {
+			fail(w, http.StatusForbidden, "this user is disabled")
+			return
+		}
+		s.login(w, uid)
 		writeJSON(w, 200, empty{})
 	})
 	mux.HandleFunc("POST "+p+"/reauth/begin", s.authed(func(w http.ResponseWriter, r *http.Request) {
@@ -217,6 +293,9 @@ func (s *server) authRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+p+"/logout", func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		delete(s.logins, s.loginKey(r))
+		if !s.opt.demo {
+			delete(s.who, s.loginKey(r))
+		}
 		s.mu.Unlock()
 		http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", MaxAge: -1})
 		writeJSON(w, 200, empty{})
@@ -224,7 +303,8 @@ func (s *server) authRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+p+"/passkeys", s.authed(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		writeJSON(w, 200, append([]passkey{}, s.passkeys...))
+		me := s.who[s.loginKey(r)]
+		writeJSON(w, 200, keep(s.passkeys, func(k passkey) bool { return k.User == me }))
 	}))
 	mux.HandleFunc("DELETE "+p+"/passkeys/{id}", s.authed(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
@@ -233,11 +313,12 @@ func (s *server) authRoutes(mux *http.ServeMux) {
 			writeErr(w, err)
 			return
 		}
+		mine := s.who[s.loginKey(r)]
 		for i, k := range s.passkeys {
-			if k.ID != r.PathValue("id") {
+			if k.ID != r.PathValue("id") || k.User != mine {
 				continue
 			}
-			if len(s.passkeys) == 1 {
+			if len(keep(s.passkeys, func(k passkey) bool { return k.User == mine })) == 1 {
 				fail(w, http.StatusConflict, "this is the last passkey; add another one before removing it")
 				return
 			}
@@ -246,7 +327,7 @@ func (s *server) authRoutes(mux *http.ServeMux) {
 			// login session ends with it.
 			me := s.loginKey(r)
 			for key := range s.logins {
-				if key != me {
+				if key != me && s.who[key] == mine {
 					delete(s.logins, key)
 				}
 			}
@@ -262,19 +343,28 @@ type challenge struct {
 	expires time.Time
 	name    string // passkey name given at register begin
 	login   string // login session that began it
+
+	invite   string // invitation the registration accepts
+	userName string // what the first user is called
 }
 
 func (s *server) newChallenge(name, login string) string {
+	return s.newRegistration(challenge{name: name, login: login})
+}
+
+// newRegistration files a ceremony and returns its challenge.
+func (s *server) newRegistration(ch challenge) string {
 	c := b64(randBytes(32))
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now()
-	for k, ch := range s.challenges {
-		if ch.expires.Before(now) {
+	for k, old := range s.challenges {
+		if old.expires.Before(now) {
 			delete(s.challenges, k)
 		}
 	}
-	s.challenges[c] = challenge{expires: now.Add(5 * time.Minute), name: name, login: login}
+	ch.expires = now.Add(5 * time.Minute)
+	s.challenges[c] = ch
 	return c
 }
 

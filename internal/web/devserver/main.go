@@ -32,13 +32,14 @@ const setupToken = "dev-setup-token"
 func main() {
 	addr := flag.String("addr", "127.0.0.1:8080", "listen address")
 	demo := flag.Bool("demo", false, "no login at all: start logged in with two canned passkeys")
+	as := flag.String("as", "", "with -demo, who the demo answers as: admin (default), member or guest")
 	big := flag.Int("big", 3000, "number of events in the long session (id \"big\")")
 	quiet := flag.Bool("quiet", false, "no simulated live activity")
 	noReauth := flag.Bool("no-reauth", false, "do not ask for a fresh passkey confirmation before destructive actions")
 	latency := flag.Duration("latency", 60*time.Millisecond, "artificial delay on API routes, so loading states are visible")
 	flag.Parse()
 
-	s := newServer(options{demo: *demo, quiet: *quiet, noReauth: *noReauth, big: *big, latency: *latency, speed: 1})
+	s := newServer(options{demo: *demo, as: *as, quiet: *quiet, noReauth: *noReauth, big: *big, latency: *latency, speed: 1})
 	s.seed()
 	if !*quiet {
 		s.simulate()

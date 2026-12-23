@@ -8,6 +8,7 @@
 import { h, icon, mount as fill } from '../core/dom.js';
 import * as api from '../core/api.js';
 import * as data from '../core/data.js';
+import { can } from '../core/me.js';
 import { confirm, busy, pill, field, skeleton, errorBox, note, section, toast, timeEl } from '../ui/kit.js';
 
 const SECTION = '/settings#integrations';
@@ -19,7 +20,7 @@ const SECTION = '/settings#integrations';
 export function githubMissingNote(what, onFollow) {
   if (data.meta.value?.github_configured !== false) return null;
   // onFollow lets a sheet close itself before the link navigates away.
-  return note([`GitHub is not connected, so ${what}. `, h('a', { href: SECTION, onclick: onFollow }, 'Connect it in Settings › Integrations'), '.'], { tone: 'warning', icon: 'alert' });
+  return note([`GitHub is not connected, so ${what}. `, !can('instance.manage') ? 'An administrator can connect it' : h('a', { href: SECTION, onclick: onFollow }, 'Connect it in Settings › Integrations'), '.'], { tone: 'warning', icon: 'alert' });
 }
 
 const card = (title, ic, status, ...body) => h('div', { class: 'card st-card' },

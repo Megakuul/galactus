@@ -11,8 +11,10 @@ import * as api from './core/api.js';
 import * as sse from './core/sse.js';
 import * as data from './core/data.js';
 import * as prefs from './core/prefs.js';
+import { me, can, isAdmin, mayUse, shares } from './core/me.js';
+import { inviteToken } from './lib/access.js';
 import { scope } from './core/store.js';
-import { toast, menu, errorBox } from './ui/kit.js';
+import { toast, menu, errorBox, empty } from './ui/kit.js';
 import { openPalette } from './ui/palette.js';
 import { openShortcuts, bindShortcuts } from './ui/shortcuts.js';
 import { openNotifications, syncNotifyPrefs } from './ui/notify.js';
@@ -35,12 +37,13 @@ const ROUTES = [
   { re: /^\/projects\/([^/]+)$/, nav: 'projects', view: view(() => import('./views/project.js')), params: ['id'] },
   { re: /^\/nodes$/, nav: 'nodes', view: view(() => import('./views/nodes.js')) },
   { re: /^\/nodes\/([^/]+)$/, nav: 'nodes', view: view(() => import('./views/nodes.js')), params: ['id'] },
-  { re: /^\/deploy$/, nav: 'deploy', view: view(() => import('./views/deploy.js')) },
-  { re: /^\/deploy\/(targets|deployments)\/([^/]+)$/, nav: 'deploy', view: view(() => import('./views/deploy.js')), params: ['kind', 'id'] },
+  { re: /^\/deploy$/, nav: 'deploy', needs: 'instance.manage', view: view(() => import('./views/deploy.js')) },
+  { re: /^\/deploy\/(targets|deployments)\/([^/]+)$/, nav: 'deploy', needs: 'instance.manage', view: view(() => import('./views/deploy.js')), params: ['kind', 'id'] },
   // Push notifications for deployments link here (docs/API.md).
-  { re: /^\/(deployments)\/([^/]+)$/, nav: 'deploy', view: view(() => import('./views/deploy.js')), params: ['kind', 'id'] },
+  { re: /^\/(deployments)\/([^/]+)$/, nav: 'deploy', needs: 'instance.manage', view: view(() => import('./views/deploy.js')), params: ['kind', 'id'] },
   { re: /^\/accounts$/, nav: 'accounts', view: view(() => import('./views/accounts.js')) },
   { re: /^\/accounts\/([^/]+)\/login$/, nav: 'accounts', view: view(() => import('./views/terminal.js')), params: ['id'], args: { kind: 'login' }, immersive: true, scene: 'work' },
+  { re: /^\/users$/, nav: 'users', needs: 'users.manage', view: view(() => import('./views/users.js')) },
   { re: /^\/settings$/, nav: 'settings', view: view(() => import('./views/settings.js')) },
 ];
 
@@ -49,10 +52,14 @@ const NAV = [
   { id: 'sessions', href: '/sessions', label: 'Agents', icon: 'agents', key: 's' },
   { id: 'projects', href: '/projects', label: 'Projects', icon: 'projects', key: 'p' },
   { id: 'nodes', href: '/nodes', label: 'Fleet', icon: 'fleet', key: 'f' },
-  { id: 'deploy', href: '/deploy', label: 'Deploy', icon: 'rocket', key: 'd', more: true },
+  { id: 'deploy', href: '/deploy', label: 'Deploy', icon: 'rocket', key: 'd', more: true, needs: 'instance.manage' },
   { id: 'accounts', href: '/accounts', label: 'Accounts', icon: 'accounts', key: 'a', more: true },
+  { id: 'users', href: '/users', label: 'Users', icon: 'user', key: 'u', more: true, needs: 'users.manage' },
   { id: 'settings', href: '/settings', label: 'Settings', icon: 'settings', key: ',', more: true },
 ];
+
+/** The screens this user has. */
+const nav = () => NAV.filter((n) => !n.needs || can(n.needs));
 
 const appEl = document.getElementById('app');
 const stage = document.getElementById('stage');
@@ -89,11 +96,13 @@ function buildChrome() {
   };
   const conn = h('span', { class: 'conn', role: 'status' }, h('span', { class: 'conn-text' }));
   const bell = h('button', { type: 'button', title: 'Notifications (N)', onclick: () => openNotifications() }, icon('bell'), h('span', null, 'Inbox'), badge());
+  const newBtn = h('button', { class: 'rail-new', type: 'button', title: 'New session (C)', onclick: () => newSession() }, h('span', { class: 'rail-new-disc' }, icon('plus')), h('span', null, 'New'));
+  const askBtn = h('button', { type: 'button', title: 'Ask about a project (Q)', onclick: () => toggleChat() }, icon('question'), h('span', null, 'Ask'));
   const rail = h('nav', { class: 'rail', aria: { label: 'Main' } },
     h('a', { class: 'rail-brand', href: '/', aria: { label: 'Galactus home' } }, h('img', { src: document.querySelector('link[rel="icon"]').href, alt: '', width: 34, height: 34 })),
-    h('button', { class: 'rail-new', type: 'button', title: 'New session (C)', onclick: () => newSession() }, h('span', { class: 'rail-new-disc' }, icon('plus')), h('span', null, 'New')),
-    h('button', { type: 'button', title: 'Ask about a project (Q)', onclick: () => toggleChat() }, icon('question'), h('span', null, 'Ask')),
-    NAV.filter((n) => n.id !== 'settings').map(link),
+    newBtn,
+    askBtn,
+    nav().filter((n) => n.id !== 'settings').map(link),
     h('div', { class: 'rail-spacer' }),
     conn,
     h('button', { type: 'button', title: 'Search and commands (Ctrl K)', onclick: () => openPalette() }, icon('search'), h('span', null, 'Search')),
@@ -104,9 +113,9 @@ function buildChrome() {
   moreBtn.addEventListener('click', () => {
     const unread = data.notifications.value.filter((n) => !n.read).length;
     menu(null, [
-      ...NAV.filter((n) => n.more).map((n) => ({ icon: n.icon, label: n.label, run: () => navigate(n.href) })),
+      ...nav().filter((n) => n.more).map((n) => ({ icon: n.icon, label: n.label, run: () => navigate(n.href) })),
       'sep',
-      { icon: 'question', label: 'Ask about a project', hint: 'What is going on, what is left', run: () => openChat() },
+      data.workable().length ? { icon: 'question', label: 'Ask about a project', hint: 'What is going on, what is left', run: () => openChat() } : null,
       { icon: 'bell', label: 'Notifications', hint: unread ? `${unread} new` : 'Recent activity', run: () => openNotifications() },
       { icon: 'search', label: 'Search and commands', hint: 'Jump to any project, session or node', run: () => openPalette() },
     ], { title: 'More' });
@@ -121,12 +130,15 @@ function buildChrome() {
 
   // What needs the user, on the Home tab; unread notifications on the bell.
   const setBadges = () => {
-    const needs = data.questions.value.length;
+    const needs = data.questions.value.filter((q) => mayUse('project', q.project_id)).length;
     for (const el of appEl.querySelectorAll('[data-nav="home"] .nav-badge')) { el.hidden = !needs; el.textContent = needs > 9 ? '9+' : String(needs); }
     const unread = data.notifications.value.filter((n) => !n.read).length;
     for (const el of [bell.querySelector('.nav-badge'), moreBtn.querySelector('.nav-badge')]) { el.hidden = !unread; el.textContent = unread > 9 ? '9+' : String(unread); }
   };
+  // Someone who may only look has nothing to start.
+  s.watch([data.projects, shares], () => { newBtn.hidden = !data.mayStart(); askBtn.hidden = !data.workable().length; });
   s.on(data.questions, setBadges);
+  s.on(shares, setBadges);
   s.on(data.notifications, setBadges);
   setBadges();
 
@@ -189,11 +201,13 @@ const ctx = {
 async function render() {
   const token = ++navToken;
   const path = location.pathname.replace(/\/+$/, '') || '/';
+  // An invitation link is /#/invite/<token>: the fragment stays out of every
+  // request log. The door handles it.
+  if (path !== '/login' && inviteToken(location.hash)) { navigate(`/login${location.hash}`, { replace: true }); return; }
   const found = match(path);
   if (!found) {
     disposeCurrent();
     ctx.setTitle('Not found');
-    const { empty } = await import('./ui/kit.js');
     mount(viewEl, h('div', { class: 'page' }, empty('search', 'Nothing here', `There is no screen at ${path}.`, h('a', { class: 'btn btn-primary', href: '/' }, 'Go home'))));
     setNav('', false);
     presence.setScene('page');
@@ -201,6 +215,14 @@ async function render() {
   }
   const { route, params } = found;
   if (!route.open && !authed) { navigate('/login', { replace: true }); return; }
+  if (route.needs && !can(route.needs)) {
+    disposeCurrent();
+    ctx.setTitle('Not for you');
+    mount(viewEl, h('div', { class: 'page' }, empty('lock', 'Only for administrators', 'Your role does not include this screen. Ask an administrator if you need something from it.', h('a', { class: 'btn btn-primary', href: '/' }, 'Go home'))));
+    setNav('', false);
+    presence.setScene('page');
+    return;
+  }
   params.query = Object.fromEntries(new URLSearchParams(location.search));
   const immersive = route.immersive && isPhone();
   setNav(route.nav, immersive);
@@ -268,7 +290,12 @@ async function newSession(opts) {
 
 // ------------------------------------------------------------------- auth
 
-async function enter() {
+/** user: who logged in, as GET /auth/state names them; null on a server without users. */
+async function enter(user) {
+  if (authed) return;
+  me.set(user || null);
+  // What is shared decides which actions the first screen offers.
+  if (!isAdmin()) await data.need('shares').catch(() => {});
   if (authed) return;
   authed = true;
   appEl.classList.remove('is-anon');
@@ -297,22 +324,22 @@ window.addEventListener('galactus:unauthorized', () => {
   toast('Your login expired. Log in again.', { tone: 'warning' });
   navigate('/login', { replace: true });
 });
-window.addEventListener('galactus:login', async () => {
-  await enter();
+window.addEventListener('galactus:login', async (e) => {
+  await enter(e.detail.user);
   navigate(sessionStorage.getItem('galactus.next') || '/', { replace: true });
   sessionStorage.removeItem('galactus.next');
 });
-window.addEventListener('galactus:logout', () => { leave(); navigate('/login', { replace: true }); });
+window.addEventListener('galactus:logout', (e) => { leave(); navigate((e.detail && e.detail.to) || '/login', { replace: true }); });
 
 // -------------------------------------------------------------- shortcuts
 
 bindShortcuts({
   isActive: () => authed,
-  go: (key) => { const n = NAV.find((x) => x.key === key); if (n) { sound.play('tap'); navigate(n.href); } },
+  go: (key) => { const n = nav().find((x) => x.key === key); if (n) { sound.play('tap'); navigate(n.href); } },
   palette: () => openPalette(),
-  newSession: () => newSession(),
+  newSession: () => { if (data.mayStart()) newSession(); },
   notifications: () => openNotifications(),
-  chat: () => toggleChat(),
+  chat: () => { if (data.workable().length) toggleChat(); },
   help: () => openShortcuts(),
 });
 
@@ -389,11 +416,11 @@ async function boot() {
     return;
   }
   if (st.logged_in && !st.setup_needed) {
-    await enter();
-    if (location.pathname === '/login') history.replaceState(null, '', '/');
+    await enter(st.user);
+    if (location.pathname === '/login' && !inviteToken(location.hash)) history.replaceState(null, '', '/');
   } else {
     appEl.classList.add('is-anon');
-    if (location.pathname !== '/login') {
+    if (location.pathname !== '/login' && !inviteToken(location.hash)) {
       try { sessionStorage.setItem('galactus.next', location.pathname + location.search); } catch { /* private mode */ }
       history.replaceState(null, '', '/login');
     }

@@ -8,6 +8,7 @@ import { h, icon, mount, isTouch } from '../../core/dom.js';
 import * as api from '../../core/api.js';
 import * as data from '../../core/data.js';
 import * as prefs from '../../core/prefs.js';
+import { can } from '../../core/me.js';
 import { scope } from '../../core/store.js';
 import { agentLabel, agentShort, fmtCountdown, plural, debounce } from '../../lib/format.js';
 import { toast, avatar, note, empty, button, errMsg, skeleton, tag } from '../../ui/kit.js';
@@ -111,7 +112,11 @@ export function mountDraft(root, query = {}, ctx, opts = {}) {
   });
 
   function build() {
-    const projects = data.projects.value.filter((p) => !p.archived);
+    const projects = data.workable();
+    if (!projects.length && !can('projects.create')) {
+      mount(setup, empty('projects', 'No project to work in', 'Nothing is shared with you to work in. The owner of a project or an administrator can change that.', null, { compact: true }));
+      return;
+    }
     if (!projects.length) {
       mount(setup, empty('projects', 'No project yet', 'A session works on a project. Create one first.', button('Projects', { href: '/projects', kind: 'primary' }), { compact: true }));
       return;
@@ -250,7 +255,7 @@ export function mountDraft(root, query = {}, ctx, opts = {}) {
       if (!accts.some((x) => x.id === account)) account = '';
       mount(accountHost, accts.length
         ? accountPicker(accts, { value: account, auto: 'The account with the most usage left', onchange: (id) => { account = id; paintModels(); paintEffort(); paintSummary(); } })
-        : note(['No ', agentLabel(agent), ' account is registered. ', h('a', { href: '/accounts' }, 'Add one'), ' before starting.'], { tone: 'warning', icon: 'alert' }));
+        : note(['No ', agentLabel(agent), ' account is ', can('accounts.add') ? ['registered. ', h('a', { href: '/accounts' }, 'Add one'), ' before starting.'] : 'shared with you. Ask an administrator for one.'], { tone: 'warning', icon: 'alert' }));
     }
 
     function paintSummary() {

@@ -4,6 +4,7 @@
 import { h, icon, mount } from '../../core/dom.js';
 import * as api from '../../core/api.js';
 import * as data from '../../core/data.js';
+import { isAdmin, mayUse, shares } from '../../core/me.js';
 import { agentLabel, fmtCount, fmtBytes, STATE_LABEL, stateTone, plural, isZeroTime, usageLimits, fmtDuration, secondsBetween, shortCommit } from '../../lib/format.js';
 import { activity, touchedFiles, toolsIn } from '../../lib/timeline.js';
 import { shortPath } from '../../lib/tools.js';
@@ -52,6 +53,8 @@ export function createPanel(model, ctx, { onShowPlan, onShip, onHandoff, onSync,
 
   // ---------------------------------------------------------------- status
   const statusB = block('Status');
+  /** Whether the user may change anything about it: it is open, and the project theirs to work in. */
+  const steers = (sess) => sess.state !== 'closed' && mayUse('project', sess.project_id);
   const autoSwitch = () => toggle(model.autoResume.value, async (on) => {
     try {
       await api.sessions.setAutoResume(model.id, on);
@@ -98,10 +101,10 @@ export function createPanel(model, ctx, { onShowPlan, onShip, onHandoff, onSync,
       parts.push(h('div', { class: 'panel-account' },
         h('div', { class: 'hstack between' }, h('a', { href: '/accounts', class: 'small' }, acct.label || 'Account'), limited ? h('span', { class: 'small' }, 'limited for ', countdown(u.limited_until)) : acct.disabled ? pill('Disabled', 'muted') : null),
         has.window ? win : null, has.week ? week : null,
-        sess.state !== 'closed' && model.autoResume.value != null ? h('label', { class: 'panel-auto' }, autoSwitch(), h('span', null, 'Continue by itself after a usage limit')) : null,
-        sess.state !== 'closed' ? button('Switch model or account', { size: 'sm', icon: 'handoff', onclick: onHandoff }) : null));
+        steers(sess) && model.autoResume.value != null ? h('label', { class: 'panel-auto' }, autoSwitch(), h('span', null, 'Continue by itself after a usage limit')) : null,
+        steers(sess) ? button('Switch model or account', { size: 'sm', icon: 'handoff', onclick: onHandoff }) : null));
     } else if (sess.account_id) {
-      parts.push(h('p', { class: 'faint small' }, 'The account of this session no longer exists.'));
+      parts.push(h('p', { class: 'faint small' }, isAdmin() ? 'The account of this session no longer exists.' : 'It runs on an account that is not shared with you.'));
     }
     mount(statusB.body, parts);
   };
@@ -135,7 +138,7 @@ export function createPanel(model, ctx, { onShowPlan, onShip, onHandoff, onSync,
       co && co.unpushed ? tag(`${co.unpushed} unpushed`, { title: 'Commits that are not on GitHub yet' }) : null));
     if (co && co.last_commit_subject) parts.push(h('p', { class: 'small muted clamp-2' }, 'Last commit: ', h('span', { class: 'panel-commit' }, co.last_commit_subject), isZeroTime(co.last_commit_time) ? null : [' · ', timeEl(co.last_commit_time)]));
     if (co === null) parts.push(h('p', { class: 'faint xs' }, 'The working tree is not available (not created yet, or already released).'));
-    if (co && co.behind && sess.state !== 'closed') parts.push(button(`Sync with ${base}`, { size: 'sm', icon: 'refresh', onclick: onSync }));
+    if (co && co.behind && steers(sess)) parts.push(button(`Sync with ${base}`, { size: 'sm', icon: 'refresh', onclick: onSync }));
     const project = data.projects.get(sess.project_id);
     const shipped = model.delivery.value;
     if (shipped && shipped.commit) {
@@ -146,7 +149,7 @@ export function createPanel(model, ctx, { onShowPlan, onShip, onHandoff, onSync,
     }
     if (pr) {
       parts.push(h('a', { class: 'panel-link', href: pr.pr.url, target: '_blank', rel: 'noopener noreferrer' }, icon('pr'), h('span', { class: 'grow truncate' }, `#${pr.pr.number} ${pr.pr.title}`), icon('external')));
-    } else if (sess.state !== 'closed') {
+    } else if (steers(sess)) {
       parts.push(pushes(project)
         ? button(`Ship to ${base}`, { size: 'sm', icon: 'upload', onclick: onShip })
         : button('Open pull request', { size: 'sm', icon: 'pr', onclick: onShip }));
@@ -184,7 +187,7 @@ export function createPanel(model, ctx, { onShowPlan, onShip, onHandoff, onSync,
     const have = new Map([...questionsB.body.children].map((c) => [c.dataset.q, c]));
     for (const q of list) {
       if (have.has(q.id)) { have.delete(q.id); continue; }
-      questionsB.body.append(h('div', { class: 'panel-question', dataset: { q: q.id } }, h('div', { class: 'small panel-question-text' }, markdown(q.text)), answerBox(q, { compact: true })));
+      questionsB.body.append(h('div', { class: 'panel-question', dataset: { q: q.id } }, h('div', { class: 'small panel-question-text' }, markdown(q.text)), mayUse('project', q.project_id) ? answerBox(q, { compact: true }) : null));
     }
     for (const c of have.values()) c.remove();
   };
@@ -247,7 +250,7 @@ export function createPanel(model, ctx, { onShowPlan, onShip, onHandoff, onSync,
       const close = h('button', { class: 'icon-btn icon-btn-sm', type: 'button', title: 'Stop sharing this port', aria: { label: 'Remove preview' } }, icon('x'));
       close.addEventListener('click', () => busy(close, async () => { await api.previews.remove(p.id); model.previews.set(model.previews.value.filter((x) => x.id !== p.id)); }));
       return h('div', { class: 'panel-row' },
-        h('a', { class: 'panel-link grow', href: api.previews.openURL(p.id), target: '_blank', rel: 'noopener' }, icon('eye'), h('span', { class: 'grow truncate' }, `Port ${p.port} on ${data.nodeName(p.node_id)}`), icon('external')), close);
+        h('a', { class: 'panel-link grow', href: api.previews.openURL(p.id), target: '_blank', rel: 'noopener' }, icon('eye'), h('span', { class: 'grow truncate' }, `Port ${p.port} on ${data.nodeName(p.node_id)}`), icon('external')), model.session.value && mayUse('project', model.session.value.project_id) ? close : null);
     }));
   };
 
@@ -284,6 +287,7 @@ export function createPanel(model, ctx, { onShowPlan, onShip, onHandoff, onSync,
     const act = activity(tl, model.session.value ? model.session.value.state : '').text;
     if (act !== lastAct) { lastAct = act; paintStatus(); }
   });
+  s.on(shares, () => { paintStatus(); paintBranch(); paintPreviews(); });
   s.on(data.accounts, paintStatus);
   s.on(model.autoResume, paintStatus);
   s.on(data.sessions, paintStatus);

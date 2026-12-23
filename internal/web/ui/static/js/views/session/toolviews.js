@@ -6,6 +6,7 @@
 import { h, icon } from '../../core/dom.js';
 import * as api from '../../core/api.js';
 import * as data from '../../core/data.js';
+import { mayUse } from '../../core/me.js';
 import { outputText, exitCode, parseRunOutput, shortPath, structured, fieldLabel } from '../../lib/tools.js';
 import { stepSummary, toolsIn } from '../../lib/timeline.js';
 import { fmtDuration, secondsBetween, fmtBytes, STATE_LABEL, stateTone, plural } from '../../lib/format.js';
@@ -488,7 +489,7 @@ function runCard(item, env) {
   const actions = h('div', { class: 'gcard-actions' });
   if (job) {
     actions.append(button('Full logs', { icon: 'terminal', size: 'sm', onclick: () => openJobLog(job) }));
-    if (['queued', 'syncing', 'preparing', 'running'].includes(job.state)) {
+    if (['queued', 'syncing', 'preparing', 'running'].includes(job.state) && mayUse('project', job.project_id)) {
       const cancel = button('Cancel job', { size: 'sm', kind: 'danger-quiet' });
       cancel.addEventListener('click', () => busy(cancel, async () => { await api.jobs.cancel(job.id); toast('Job canceled.', { tone: 'ok' }); }));
       actions.append(cancel);
@@ -538,7 +539,7 @@ function askCard(item, env) {
   });
   el.querySelector('.gcard-title').replaceWith(h('div', { class: 'gcard-question' }, markdown(open ? open.text : v.question)));
   if (open) {
-    el.append(answerBox(open));
+    if (mayUse('project', open.project_id)) el.append(answerBox(open));
   } else if (answered) {
     const text = outputText(item.output).split('\n').filter((l) => !l.startsWith('galactus:')).join('\n').trim();
     if (v.noWait) el.append(h('p', { class: 'faint small' }, 'Filed without waiting; the answer arrives later.'));

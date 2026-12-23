@@ -4,6 +4,7 @@
 import { h, icon, mount as render } from '../core/dom.js';
 import * as api from '../core/api.js';
 import * as data from '../core/data.js';
+import { can } from '../core/me.js';
 import { autoText, autoSummary, waitText } from '../lib/auto-ideas.js';
 import { button, busy, toast, sheet, setting, field, toggle, select, slider } from '../ui/kit.js';
 
@@ -68,7 +69,7 @@ export function autoIdeasBar(s) {
     const st = data.autoIdeas.value;
     el.hidden = !st;
     if (!st) return;
-    render(el, icon('hourglass'), h('span', { class: 'grow' }, autoSummary(st)), button(st.settings.enabled ? 'Change' : 'Set up', { size: 'sm', kind: 'ghost', onclick: openSettings }));
+    render(el, icon('hourglass'), h('span', { class: 'grow' }, autoSummary(st)), !can('instance.manage') ? null : button(st.settings.enabled ? 'Change' : 'Set up', { size: 'sm', kind: 'ghost', onclick: openSettings }));
   };
   s.on(data.autoIdeas, paint);
   paint();

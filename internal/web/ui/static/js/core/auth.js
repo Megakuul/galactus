@@ -18,13 +18,17 @@ function explain(err) {
 }
 
 /**
- * Registers a passkey. setupToken is required only on first run; name is
- * what the passkey is called in the list (e.g. "Pixel 9").
+ * Registers a passkey. name is what it is called in the list (e.g. "Pixel 9").
+ * On the first run setupToken is required and userName is what the
+ * administrator is called; invite is the token of an invitation link, which
+ * makes a new user.
  */
-export async function register({ setupToken, name } = {}) {
+export async function register({ setupToken, userName, invite, name } = {}) {
   if (!supported()) throw new Error('This browser does not support passkeys.');
   const body = {};
   if (setupToken) body.setup_token = setupToken;
+  if (userName) body.user_name = userName;
+  if (invite) body.invite = invite;
   if (name) body.name = name;
   const opts = await auth.registerBegin(body);
   let cred;

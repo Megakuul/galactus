@@ -4,6 +4,7 @@
 import { h, mount as render, reconcile, isPhone } from '../core/dom.js';
 import * as data from '../core/data.js';
 import * as prefs from '../core/prefs.js';
+import { shares } from '../core/me.js';
 import { scope } from '../core/store.js';
 import { agentShort, STATE_LABEL, stateTone, fmtCountdown } from '../lib/format.js';
 import { avatar, timeEl, segmented, gate, skeleton, empty, button, pullToRefresh, pill, iconButton } from '../ui/kit.js';
@@ -53,9 +54,11 @@ export function mount(root, params, ctx) {
   const filterEl = segmented([{ value: 'active', label: 'Active' }, { value: 'needs', label: 'Needs you' }, { value: 'all', label: 'All' }], filter, (v) => { filter = v; prefs.ui.set('sessions.filter', v); paintList(); }, { label: 'Filter sessions', block: true });
   const search = h('input', { class: 'input', type: 'search', placeholder: 'Filter by title or project', aria: { label: 'Filter sessions' } });
   search.addEventListener('input', () => { needle = search.value.trim().toLowerCase(); paintList(); });
+  const newBtn = iconButton('plus', 'New session (C)', { onclick: () => ctx.newSession() });
+  s.watch([data.projects, shares], () => { newBtn.hidden = !data.mayStart(); });
   const listPane = h('aside', { class: 'split-list', aria: { label: 'Sessions' } },
     h('div', { class: 'pane-head' }, h('h1', { class: 'pane-title grow' }, 'Agents'),
-      iconButton('plus', 'New session (C)', { onclick: () => ctx.newSession() })),
+      newBtn),
     h('div', { class: 'pane-tools' }, filterEl, search),
     scroller);
   const detail = h('section', { class: 'split-detail' });
@@ -81,6 +84,7 @@ export function mount(root, params, ctx) {
       const all = data.sessions.value.length;
       render(listHost, all
         ? empty('filter', 'Nothing matches', filter === 'needs' ? 'No session needs you right now.' : 'Try another filter.', null, { compact: true })
+        : !data.mayStart() ? empty('agents', 'No agents at work', 'Nothing runs in the projects shared with you.')
         : empty('agents', 'No agents at work', 'Nothing runs. Start an agent on a project; it keeps working after you close this page.', button('New session', { kind: 'primary', icon: 'plus', onclick: () => ctx.newSession() })));
       return;
     }
@@ -111,8 +115,8 @@ export function mount(root, params, ctx) {
       ctx.setTitle('Agents');
       const running = data.sessions.value.filter((x) => x.state === 'running').length;
       render(detail, h('div', { class: 'pane-empty' }, empty('agents', running ? `${running} working. All of it is watched.` : 'Pick a session',
-        'Select a session to read its conversation, answer its questions and steer it. Press C to start a new one.',
-        button('New session', { kind: 'primary', icon: 'plus', onclick: () => ctx.newSession() }))));
+        data.mayStart() ? 'Select a session to read its conversation, answer its questions and steer it. Press C to start a new one.' : 'Select a session to read its conversation.',
+        !data.mayStart() ? null : button('New session', { kind: 'primary', icon: 'plus', onclick: () => ctx.newSession() }))));
     }
     paintList();
   }

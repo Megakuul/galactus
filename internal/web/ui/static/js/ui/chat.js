@@ -63,7 +63,7 @@ function build() {
     clearBtn.disabled = on;
   };
 
-  const projects = () => data.projects.value.filter((p) => !p.archived);
+  const projects = () => data.workable();
 
   let pickSig = '';
   function paintPick() {

@@ -227,7 +227,7 @@ Not run:
   icon in a real Linux panel or on a Windows desktop.
 - Fedora, Arch, Ubuntu.
 
-### Where the work stopped (2026-12-22)
+### Users, roles and sharing: what is done
 
 Finished and committed:
 
@@ -238,24 +238,15 @@ Finished and committed:
 - The guard that lets only administrators drive agents while the sandbox is
   off, and "removed" notices passing the stream filter for every user. Their
   tests passed in `internal/api`.
-
-Half-done, committed as it is:
-
-- The console for users and sharing. Nothing of it exists in
-  `internal/web/ui/static`: no Users page, no invitation page at
-  `#/invite/<token>` (the link the API hands out leads nowhere yet), no
-  sharing controls, no hiding of what a role may not do, no "Your name"
-  field in the first-run setup. USER-GUIDE section 16 describes that
-  console as if it existed.
-- The demo backend for it (`internal/web/devserver/access.go`,
-  `seed_access.go` and edits to `routes.go`, `routes_sessions.go`,
-  `seed.go`, `state.go`, `audience.go`): written, never compiled, never
-  run, not reviewed. It may not build; `go build ./internal/web/...` is the
-  first thing to run.
-- The last complete `go test ./...` reported a failure in `internal/e2e`
-  whose message was cut off; the rerun to read it was stopped. Until it is
-  read, assume the multi-user change broke an end-to-end scenario. The run
-  before the sandbox guard and the stream change was green.
+- The console for it: the Users page (`views/users.js`), the invitation page
+  (`/#/invite/<token>`, in `views/login.js`), sharing (`ui/share.js`) from a
+  project's settings, an account's card and a node's page, and "Your name" in
+  the first-run setup. What a role or a share does not allow is left out of
+  every screen (`core/me.js`, rules in `lib/access.js`); the server decides
+  either way. Checked in a browser against the demo backend as administrator,
+  member and guest (`devserver -demo -as member|guest`), with a virtual
+  passkey for setup and invitation. Not checked against a real galactusd with
+  a second person.
 
 Written, not seen with a real subscription: keeping an account's 5-hour
 window running (D57, `internal/session/window.go`). The request itself was

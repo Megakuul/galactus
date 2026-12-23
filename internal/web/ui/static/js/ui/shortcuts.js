@@ -3,6 +3,7 @@
 // goes to a screen.
 
 import { h } from '../core/dom.js';
+import { can } from '../core/me.js';
 import { sheet } from './kit.js';
 
 const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -22,8 +23,9 @@ const GROUPS = [
     [['G', 'S'], 'Agents'],
     [['G', 'P'], 'Projects'],
     [['G', 'F'], 'Fleet'],
-    [['G', 'D'], 'Deploy'],
+    [['G', 'D'], 'Deploy', 'instance.manage'],
     [['G', 'A'], 'Accounts'],
+    [['G', 'U'], 'Users', 'users.manage'],
     [['G', ','], 'Settings'],
   ]],
   ['In a session', [
@@ -42,7 +44,7 @@ const GROUPS = [
 
 export function openShortcuts() {
   return sheet({ title: 'Keyboard shortcuts', size: 'wide', focus: false }, () => h('div', { class: 'shortcuts' }, GROUPS.map(([name, rows]) =>
-    h('div', null, h('div', { class: 'label' }, name), rows.map(([keys, what]) =>
+    h('div', null, h('div', { class: 'label' }, name), rows.filter(([, , needs]) => !needs || can(needs)).map(([keys, what]) =>
       h('div', { class: 'shortcut' }, h('span', null, what), h('span', { class: 'keys' }, keys.map((k, i) => [i > 0 && keys[0] === 'G' ? 'then' : null, h('span', { class: 'kbd' }, k)]))))))));
 }
 

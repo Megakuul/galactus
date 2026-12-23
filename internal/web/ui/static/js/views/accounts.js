@@ -6,6 +6,8 @@ import { h, icon, mount as fill, reconcile, isTouch } from '../core/dom.js';
 import { scope } from '../core/store.js';
 import * as api from '../core/api.js';
 import * as data from '../core/data.js';
+import { can, me, mayManage, shares } from '../core/me.js';
+import { openShare, ownerTag, summary } from '../ui/share.js';
 import { agentLabel, agentShort, fmtClock, isZeroTime, plural, usageLimits } from '../lib/format.js';
 import { windowUsedUpAt } from '../lib/usage.js';
 import {
@@ -111,7 +113,7 @@ export function mount(root, _params, ctx) {
   const head = pageHead('Accounts', {
     actions: [
       iconButton('refresh', 'Check every account now', { cls: 'ac-refresh', onclick: (e) => refresh(e.currentTarget) }),
-      button('Add account', { icon: 'plus', kind: 'primary', onclick: () => addAccount(ctx) }),
+      can('accounts.add') ? button('Add account', { icon: 'plus', kind: 'primary', onclick: () => addAccount(ctx) }) : null,
     ],
   });
   const body = h('div');
@@ -141,7 +143,7 @@ export function mount(root, _params, ctx) {
     content: (host) => {
       const overview = h('div', { class: 'ac-pool' });
       const groups = h('div', { class: 'ac-groups' });
-      const none = empty('accounts', 'No accounts yet',
+      const none = !can('accounts.add') ? empty('accounts', 'No account is shared with you', 'Sessions run on a model account. Ask an administrator to share one with you.') : empty('accounts', 'No accounts yet',
         'Galactus runs agents on your own subscriptions, not on API keys. Add one, log in once through its CLI, and new sessions go to the account with the most usage left.',
         button('Add account', { icon: 'plus', kind: 'primary', onclick: () => addAccount(ctx) }));
       const verdict = h('p', { class: 'ac-verdict', role: 'status' });
@@ -178,12 +180,13 @@ export function mount(root, _params, ctx) {
         none.hidden = all.length > 0;
         groups.hidden = !all.length;
       };
-      s.watch([data.accounts, data.meta], draw);
+      s.watch([data.accounts, data.meta, shares, data.users], draw);
       // Limits lapse without any event from the server.
       s.timer(draw, 15_000);
     },
   });
   load();
+  data.need('users', 'shares').catch(() => {});
 
   function poolTile(p0) {
     const title = h('div', { class: 'ac-tile-name truncate' }, agentLabel(p0.provider));
@@ -201,7 +204,7 @@ export function mount(root, _params, ctx) {
       const text = !p.total ? 'No account' : p.usable ? 'Ready' : p.nextFree ? 'Limited' : 'Disabled';
       fill(state, pill(text, tone));
       el.dataset.state = !p.total ? 'none' : p.usable ? 'ready' : 'blocked';
-      add.hidden = p.total > 0;
+      add.hidden = p.total > 0 || !can('accounts.add');
       state.hidden = !p.total;
       fill(figure, p.total ? [h('b', null, String(p.usable)), ` of ${p.total} usable now`] : 'Not set up');
       room.hidden = !p.total;
@@ -288,17 +291,20 @@ export function mount(root, _params, ctx) {
     const check = button('Check now', { icon: 'refresh', size: 'sm', title: 'Ask the CLI for plan, models and usage', onclick: () => busy(check, () => checkAccount(cur)).catch(() => {}) });
     const login = button('Log in', { icon: 'terminal', size: 'sm', href: `/accounts/${encodeURIComponent(a0.id)}/login` });
     const remove = iconButton('trash', 'Remove account', { onclick: () => removeAccount(cur) });
+    const share = button('Share…', { icon: 'user', size: 'sm', onclick: () => openShare('account', cur.id, cur.label || 'this account') });
+    const pool = h('label', { class: 'ac-enable' }, sw, h('span', null, 'In the pool'));
+    const training = TRAINING[a0.provider] ? h('details', { class: 'ac-models' }, h('summary', null, icon('chevron-right', { cls: 'twist' }), h('span', null, 'Training on your data')), trainingNote(a0.provider)) : null;
+    const shared = h('span', { class: 'ac-fact' });
     const el = h('article', { class: 'card ac-card' },
       h('div', { class: 'card-head' }, h('div', { class: 'grow' }, title, tags), state),
       h('div', { class: 'ac-meters' }, winBox, weekBox),
       hint,
       models,
       keepRow,
-      TRAINING[a0.provider] ? h('details', { class: 'ac-models' }, h('summary', null, icon('chevron-right', { cls: 'twist' }), h('span', null, 'Training on your data')), trainingNote(a0.provider)) : null,
-      h('div', { class: 'ac-facts' }, sessions, updated),
+      training,
+      h('div', { class: 'ac-facts' }, sessions, updated, shared),
       h('div', { class: 'ac-actions' },
-        h('label', { class: 'ac-enable' }, sw, h('span', null, 'In the pool')),
-        h('span', { class: 'grow' }), check, login, remove));
+        pool, h('span', { class: 'grow' }), check, login, share, remove));
 
     const resetLine = (host, t, key) => {
       if (host.dataset.t === key) return;
@@ -313,6 +319,12 @@ export function mount(root, _params, ctx) {
       const st = stateOfAccount(a);
       const until = limitedUntil(a);
       title.textContent = a.label || 'Unnamed account';
+      // Switching, logging in, sharing and removing are its owner's.
+      const manage = mayManage('account', a.id);
+      for (const x of [pool, login, share, remove, keepRow, training]) if (x) x.hidden = !manage;
+      const said = manage && me.value ? summary('account', a.id) : '';
+      shared.hidden = !said;
+      if (shared.dataset.t !== said) { shared.dataset.t = said; fill(shared, icon('user'), said); }
       el.dataset.state = st;
       const key = `${st}|${until || ''}`;
       if (key !== shown) {
@@ -328,7 +340,9 @@ export function mount(root, _params, ctx) {
       const list = Array.isArray(info.models) ? info.models : [];
       fill(tags, info.plan ? tag(info.plan, { icon: 'accounts', title: 'Plan, as the CLI names it' }) : null,
         info.cli_version ? tag(`CLI ${info.cli_version}`, { icon: 'terminal', title: 'Version of the agent CLI' }) : null);
-      tags.hidden = !info.plan && !info.cli_version;
+      const whose = ownerTag('account', a.id);
+      if (whose) tags.append(whose);
+      tags.hidden = !tags.firstChild;
       const sig = `${info.checked_at}|${list.length}`;
       if (models.dataset.sig !== sig) {
         models.dataset.sig = sig;
@@ -436,6 +450,8 @@ async function addAccount(ctx, preset) {
       if (!text) { fill(err, h('p', { class: 'inline-error', role: 'alert' }, 'Give the account a label.')); name.focus(); return; }
       busy(submit, async () => {
         const acct = await api.accounts.add(provider, text);
+        // That it is mine is only in the shares.
+        await data.refresh('shares');
         data.accounts.upsert(acct);
         close(acct);
       }, err);

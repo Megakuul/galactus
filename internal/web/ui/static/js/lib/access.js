@@ -1,0 +1,67 @@
+// Who may do what, as docs/API.md ("Users, roles and sharing") defines it:
+// a role gives permissions, ownership and sharing give each user a level per
+// project, account and node. The server decides; the UI only leaves out what
+// it would refuse.
+
+const ORDER = { none: 0, read: 1, use: 2, manage: 3 };
+
+export const EVERYONE = '*';
+
+export const ROLES = [
+  { value: 'admin', label: 'Admin', text: 'Everything: all projects, accounts and machines, users, deployments and backups.' },
+  { value: 'member', label: 'Member', text: 'Own projects, model accounts and machines, plus what is shared with them.' },
+  { value: 'guest', label: 'Guest', text: 'Only what is shared with them. Cannot create or add anything.' },
+];
+
+export const roleLabel = (role) => ROLES.find((r) => r.value === role)?.label || role || '';
+
+/** What a thing can be shared for, the strongest last. */
+export const GRANTS = {
+  project: [{ value: 'read', label: 'Can view' }, { value: 'use', label: 'Can work in it' }],
+  account: [{ value: 'use', label: 'Can use it' }],
+  node: [{ value: 'use', label: 'Can use it' }],
+};
+
+/** user is the `user` of GET /auth/state; without one (an older server) nothing is held back. */
+export const can = (user, permission) => !user || (user.permissions || []).includes(permission);
+
+export function levelOf(user, shares, kind, id) {
+  if (!user || user.role === 'admin') return 'manage';
+  const info = shares && shares[kind] && shares[kind][id];
+  return (info && info.level) || 'none';
+}
+
+export const reaches = (level, want) => (ORDER[level] || 0) >= ORDER[want];
+
+/**
+ * The people a thing can be shared with: everybody but its owner and the
+ * administrators, who have it anyway. A disabled user is listed only while a
+ * grant is left to withdraw.
+ */
+export function shareable(users, info) {
+  const grants = (info && info.grants) || {};
+  return users.filter((u) => u.role !== 'admin' && u.id !== (info && info.owner) && (!u.disabled || grants[u.id]));
+}
+
+/** Who has access besides owner and administrators, in one line. */
+export function shareSummary(info, users) {
+  const grants = (info && info.grants) || {};
+  const names = shareable(users, info).filter((u) => grants[u.id]).map((u) => u.name);
+  const who = names.length > 2 ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} more` : names.join(' and ');
+  if (grants[EVERYONE]) return `Shared with everyone${who ? `, and with ${who}` : ''}`;
+  return who ? `Shared with ${who}` : 'Not shared';
+}
+
+/** The token of an invitation link (/#/invite/<token>); '' for any other fragment. */
+export function inviteToken(hash) {
+  const m = /^#\/invite\/([^/?#]+)$/.exec(hash || '');
+  if (!m) return '';
+  try { return decodeURIComponent(m[1]); } catch { return ''; }
+}
+
+/** One or two letters for a person. */
+export function initials(name) {
+  const words = String(name || '').trim().split(/\s+/).filter(Boolean);
+  const first = (w) => [...w][0] || '';
+  return (words.length > 1 ? first(words[0]) + first(words[words.length - 1]) : first(words[0] || '?')).toUpperCase();
+}

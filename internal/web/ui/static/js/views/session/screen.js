@@ -7,6 +7,7 @@ import { h, icon, mount, isPhone } from '../../core/dom.js';
 import * as api from '../../core/api.js';
 import * as data from '../../core/data.js';
 import * as prefs from '../../core/prefs.js';
+import { can, mayUse, shares } from '../../core/me.js';
 import { scope } from '../../core/store.js';
 import { agentShort, fmtClock, plural } from '../../lib/format.js';
 import { activity } from '../../lib/timeline.js';
@@ -77,7 +78,10 @@ export function mountSession(root, id, ctx, opts = {}) {
 
   // Side questions: built on first use, part of this screen until it closes.
   let aside = null;
+  /** False for someone the project is only shared with to view. */
+  const steers = () => !!model.session.value && mayUse('project', model.session.value.project_id);
   function toggleAside() {
+    if (!steers()) return;
     if (!aside) {
       aside = createAside(id, { onClose: () => asideBtn.setAttribute('aria-pressed', 'false') });
       main.append(aside.el);
@@ -103,7 +107,8 @@ export function mountSession(root, id, ctx, opts = {}) {
   function paintPause() {
     const state = model.session.value?.state;
     const paused = state === 'paused';
-    pauseBtn.hidden = !state || state === 'closed';
+    pauseBtn.hidden = !state || state === 'closed' || !steers();
+    asideBtn.hidden = !steers();
     pauseBtn.disabled = model.tl.pausing;
     const text = paused ? 'Resume where it left off' : 'Pause: the agent writes down where it is and stops';
     if (pauseBtn.title === text) return;
@@ -377,6 +382,12 @@ export function mountSession(root, id, ctx, opts = {}) {
     const closed = sess.state === 'closed';
     const running = sess.state === 'running';
     const pr = model.pr.value;
+    if (!steers()) {
+      return [
+        pr ? { icon: 'pr', label: `Pull request #${pr.pr.number}`, hint: pr.pr.title, href: pr.pr.url, external: true } : null,
+        { icon: 'file-diff', label: 'Files changed', hint: 'What this session edited', run: () => import('./panel.js').then((m) => m.openDiff(model, '')) },
+      ];
+    }
     const project = data.projects.get(sess.project_id);
     const base = (project && project.default_branch) || 'the default branch';
     const shipAction = pushes(project)
@@ -388,7 +399,7 @@ export function mountSession(root, id, ctx, opts = {}) {
       pr ? { icon: 'pr', label: `Pull request #${pr.pr.number}`, hint: pr.pr.title, href: pr.pr.url, external: true } : closed ? null : shipAction,
       { icon: 'question', label: 'Ask about the project', hint: 'How it is doing as a whole, not just here', run: () => openChat(sess.project_id) },
       closed ? null : { icon: 'refresh', label: 'Sync with the default branch', hint: 'Fetch it and ask the agent to merge', run: sync },
-      closed ? null : { icon: 'rocket', label: 'Deploy to a target', hint: 'NixOS rebuild of this branch', run: deployTo },
+      closed || !can('instance.manage') ? null : { icon: 'rocket', label: 'Deploy to a target', hint: 'NixOS rebuild of this branch', run: deployTo },
       closed ? null : { icon: 'handoff', label: 'Switch model or account', hint: 'Continue with the queue and a written handover', run: handoff },
       closed || sess.state === 'paused' ? null : { icon: 'terminal', label: 'Open terminal', hint: 'The agent CLI itself, attached', run: () => ctx.navigate(`/sessions/${id}/terminal`) },
       { icon: 'file-diff', label: 'Files changed', hint: 'What this session edited', run: () => import('./panel.js').then((m) => m.openDiff(model, '')) },
@@ -400,6 +411,7 @@ export function mountSession(root, id, ctx, opts = {}) {
 
   // ---------------------------------------------------------------- wire
 
+  s.on(shares, paintHead);
   s.watch([model.status], (st) => {
     if (st.status === 'loading') { mount(body, skeleton({ rows: 6 })); return; }
     if (st.status === 'error') {
@@ -444,7 +456,7 @@ export function mountSession(root, id, ctx, opts = {}) {
     e.preventDefault();
     dragDepth = 0;
     el.classList.remove('is-drop');
-    if (composer && e.dataTransfer.files.length) composer.addFiles(e.dataTransfer.files);
+    if (composer && steers() && e.dataTransfer.files.length) composer.addFiles(e.dataTransfer.files);
   });
 
   s.add(screenKeys({
@@ -456,7 +468,7 @@ export function mountSession(root, id, ctx, opts = {}) {
     i: () => togglePanel(),
     b: () => toggleAside(),
     o: () => openOutline(),
-    t: () => { if (model.session.value && model.session.value.state !== 'closed') ctx.navigate(`/sessions/${id}/terminal`); },
+    t: () => { if (steers() && model.session.value.state !== 'closed') ctx.navigate(`/sessions/${id}/terminal`); },
   }));
   s.add(() => { clearTimeout(searchTimer); view?.dispose(); composer?.dispose(); panel?.dispose(); aside?.dispose(); document.querySelector('dialog.side[open]')?.close(); });
 

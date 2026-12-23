@@ -928,6 +928,10 @@ page, the project's settings), with single people or with everyone:
 | Account | use | Run sessions on it. It joins that person's pool |
 | Node | use | Their sessions' jobs may run on it |
 
+The console leaves out what someone may not do: whoever can only view a
+project reads its sessions without a message box, and nobody but
+administrators has the Deploy and Users screens.
+
 Typical setups:
 
 - **They bring their own subscription and work on their own things**: invite

@@ -7,6 +7,8 @@ import { h, icon, mount as fill, reconcile, uid } from '../core/dom.js';
 import { scope } from '../core/store.js';
 import * as data from '../core/data.js';
 import * as api from '../core/api.js';
+import { can, level, mayManage, mayUse, shares } from '../core/me.js';
+import { ownerTag, shareSetting } from '../ui/share.js';
 import {
   busy, button, confirm, copyField, countdown, empty, errMsg, errorBox, gate, iconButton, label, meter, note, pill,
   pullToRefresh, section, segmented, setting, sheet, skeleton, slider, statePill, tag, timeEl, toast, toggle,
@@ -273,14 +275,14 @@ function fleetList(s, spark, getSelected) {
   const scroller = h('div', { class: 'fleet-scroll' },
     h('header', { class: 'page-head fleet-head' },
       h('div', { class: 'grow' }, h('h1', { class: 'page-title' }, 'Fleet'), sub),
-      button('Add a node', { icon: 'plus', kind: 'primary', onclick: () => openEnrol() })),
+      can('nodes.enrol') ? button('Add a node', { icon: 'plus', kind: 'primary', onclick: () => openEnrol() }) : null),
     totals, host);
   pullToRefresh(scroller, () => data.refresh('nodes'));
 
   const online = h('div', { class: 'node-list' });
   const offlineLabel = h('div', { class: 'label fleet-group' }, 'Offline');
   const offline = h('div', { class: 'node-list' });
-  const none = empty('fleet', 'No machine answers yet', 'A node is any machine that lends cores, memory or a GPU to your agents. Add one and its capabilities show up here.',
+  const none = !can('nodes.enrol') ? empty('fleet', 'No machine is shared with you', 'Machines appear here as soon as their owner or an administrator shares them with you.') : empty('fleet', 'No machine answers yet', 'A node is any machine that lends cores, memory or a GPU to your agents. Add one and its capabilities show up here.',
     button('Add a node', { icon: 'plus', onclick: () => openEnrol() }));
 
   const render = () => {
@@ -427,7 +429,8 @@ function detailHead(n) {
   el.update = (node) => {
     const c = capsOf(node);
     const l = loadOf(node);
-    const next = JSON.stringify([node.name, nodeIcon(node), node.online, node.limits?.paused, l.on_battery, c.is_vm, c.os_version, c.os, c.arch, c.kernel, node.helper_version, node.enrolled_at, node.online ? '' : node.last_seen, c.isolation, refusesJobs(node)]);
+    const whose = ownerTag('node', node.id);
+    const next = JSON.stringify([whose && whose.textContent, node.name, nodeIcon(node), node.online, node.limits?.paused, l.on_battery, c.is_vm, c.os_version, c.os, c.arch, c.kernel, node.helper_version, node.enrolled_at, node.online ? '' : node.last_seen, c.isolation, refusesJobs(node)]);
     if (next === sig) return;
     sig = next;
     title.textContent = node.name;
@@ -436,6 +439,7 @@ function detailHead(n) {
       node.online ? pill('Online', 'ok') : pill('Offline', 'muted'),
       node.limits?.paused ? pill('Paused', 'warning') : null,
       node.online && l.on_battery ? pill('On battery', 'warning') : null,
+      whose,
       c.is_vm ? tag('virtual machine', { icon: 'vm' }) : null,
       isolationWarning(node) ? tag(isolationWarning(node).text, { tone: 'warning', icon: 'alert', title: isolationWarning(node).title }) : null);
     const item = (name, value) => h('div', null, h('dt', { class: 'label' }, name), h('dd', null, value));
@@ -773,7 +777,7 @@ function jobRow(j) {
     const argv = (job.argv || []).join(' ') || '(no command)';
     const active = ACTIVE_JOB.has(job.state);
     const took = job.exit && job.exit.wall_seconds ? job.exit.wall_seconds : secondsBetween(job.created_at, job.ended_at);
-    const cancel = active ? h('button', { class: 'btn btn-sm btn-danger-quiet', type: 'button' }, 'Cancel') : null;
+    const cancel = active && mayUse('project', job.project_id) ? h('button', { class: 'btn btn-sm btn-danger-quiet', type: 'button' }, 'Cancel') : null;
     if (cancel) cancel.addEventListener('click', () => busy(cancel, async () => { await api.jobs.cancel(job.id); toast('Cancel requested'); }));
     fill(el,
       h('div', { class: 'row-body' },
@@ -951,17 +955,24 @@ function removeSection(n, ctx) {
 function nodeDetail(s, host, idOrName, ctx, spark, focus) {
   let built = null;
   let missing = false;
+  // What the sections are made of: the hardware, and what the user may do with it.
+  const sigOf = (n) => JSON.stringify([capsOf(n), level('node', n.id)]);
   const build = (n) => {
     const cs = s.child();
     const head = detailHead(n);
     const load = loadSection(spark, n);
-    const limits = limitsSection(cs, n);
-    const screen = screenSection(cs, n);
-    fill(host, head, load, h('div', { class: 'detail-cols' }, limits, screen), jobsSection(cs, n), capabilities(n), removeSection(n, ctx));
+    // Limits, screen, sharing and removal are its owner's.
+    const manage = mayManage('node', n.id);
+    const limits = manage ? limitsSection(cs, n) : null;
+    const screen = manage ? screenSection(cs, n) : null;
+    const share = shareSetting(cs, 'node', n.id, () => (findNode(n.id) || n).name);
+    const access = share ? section('Access') : null;
+    if (access) access.append(h('div', { class: 'card' }, share));
+    fill(host, head, load, manage ? h('div', { class: 'detail-cols' }, limits, screen) : null, jobsSection(cs, n), access, capabilities(n), manage ? removeSection(n, ctx) : null);
     ctx.setTitle(n.name);
-    return { scope: cs, id: n.id, sig: JSON.stringify(capsOf(n)), update(node) { head.update(node); load.update(node); limits.update(node); screen.update(node); }, focus: head.focusTitle };
+    return { scope: cs, id: n.id, sig: sigOf(n), update(node) { head.update(node); load.update(node); limits?.update(node); screen?.update(node); }, focus: head.focusTitle };
   };
-  s.watch([data.nodes], () => {
+  s.watch([data.nodes, shares], () => {
     const n = findNode(idOrName);
     if (!n) {
       if (missing) return;
@@ -975,7 +986,7 @@ function nodeDetail(s, host, idOrName, ctx, spark, focus) {
     }
     // What the machine is changed (new hardware report, another node under
     // this name): every section depends on it, so start over.
-    if (built && (built.id !== n.id || built.sig !== JSON.stringify(capsOf(n)))) { built.scope.dispose(); built = null; }
+    if (built && (built.id !== n.id || built.sig !== sigOf(n))) { built.scope.dispose(); built = null; }
     if (built) { built.update(n); return; }
     missing = false;
     built = build(n);
@@ -1042,7 +1053,7 @@ export function openEnrol() {
       const ways = [];
       // Only where this server can do it, and for administrators.
       const itself = h('div');
-      api.machines.list().then(({ unavailable }) => {
+      if (can('instance.manage')) api.machines.list().then(({ unavailable }) => {
         if (unavailable || !s.alive) return;
         fill(itself, h('div', { class: 'card enrol-opts' }, setting('Let this server install it',
           'It logs in over SSH with a key it holds, shows you what it would erase, and installs. No other computer is needed.',
@@ -1158,7 +1169,10 @@ export function mount(root, params, ctx) {
   });
 
   data.need('nodes').catch(() => {});
+  data.need('users', 'shares').catch(() => {});
   show(params.id, false);
+  // The command palette leads here to add one.
+  if (params.query && params.query.enrol && can('nodes.enrol')) { history.replaceState(null, '', '/nodes'); openEnrol(); }
 
   return {
     update(next) { if (next.id !== selected) show(next.id, true); },

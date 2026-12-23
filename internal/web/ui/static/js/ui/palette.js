@@ -4,6 +4,7 @@
 import { h, icon, mount } from '../core/dom.js';
 import * as data from '../core/data.js';
 import * as prefs from '../core/prefs.js';
+import { can } from '../core/me.js';
 import { rank } from '../lib/fuzzy.js';
 import { STATE_LABEL, agentShort } from '../lib/format.js';
 import { avatar } from './kit.js';
@@ -20,10 +21,11 @@ function go(path) {
 function items() {
   const out = [];
   const add = (group, ic, title, sub, run, extra = '') => out.push({ group, icon: ic, title, sub, run, keys: [title, sub || '', extra] });
-  add('Actions', 'plus', 'New session', 'Start an agent on a project', () => import('../views/session/new.js').then((m) => m.openNewSession({}, { navigate: go })));
-  add('Actions', 'bulb', 'Capture an idea', 'Write it down for later', () => import('../views/home.js').then((m) => m.openIdeaCapture()));
-  add('Actions', 'question', 'Ask about a project', 'What is going on, what is left', () => import('./chat.js').then((m) => m.openChat()), 'chat btw status');
-  add('Actions', 'fleet', 'Add a node', 'Enrol a machine', () => go('/nodes?enrol=1'));
+  if (data.mayStart()) add('Actions', 'plus', 'New session', 'Start an agent on a project', () => import('../views/session/new.js').then((m) => m.openNewSession({}, { navigate: go })));
+  if (can('instance.manage') || data.workable().length) add('Actions', 'bulb', 'Capture an idea', 'Write it down for later', () => import('../views/home.js').then((m) => m.openIdeaCapture()));
+  if (data.workable().length) add('Actions', 'question', 'Ask about a project', 'What is going on, what is left', () => import('./chat.js').then((m) => m.openChat()), 'chat btw status');
+  if (can('users.manage')) add('Actions', 'user', 'Invite someone', 'Give a person a login', () => go('/users'));
+  if (can('nodes.enrol')) add('Actions', 'fleet', 'Add a node', 'Enrol a machine', () => go('/nodes?enrol=1'));
   add('Actions', 'bell', 'Open notifications', '', () => import('./notify.js').then((m) => m.openNotifications()));
   add('Actions', prefs.theme.value === 'light' ? 'moon' : 'sun', 'Switch theme', `Now: ${prefs.theme.value}`, () => {
     const dark = document.documentElement.dataset.theme === 'dark';
@@ -37,7 +39,8 @@ function items() {
   }, 'audio volume silence quiet');
   add('Actions', 'keyboard', 'Keyboard shortcuts', '', () => import('./shortcuts.js').then((m) => m.openShortcuts()));
   for (const [ic, title, path] of [['home', 'Home', '/'], ['agents', 'Agents', '/sessions'], ['projects', 'Projects', '/projects'], ['fleet', 'Fleet', '/nodes'],
-    ['rocket', 'Deploy', '/deploy'], ['history', 'Deployment history', '/deploy?tab=history'], ['key', 'SSH keys', '/deploy?tab=keys'], ['accounts', 'Accounts', '/accounts'], ['settings', 'Settings', '/settings']]) {
+    ['rocket', 'Deploy', '/deploy'], ['history', 'Deployment history', '/deploy?tab=history'], ['key', 'SSH keys', '/deploy?tab=keys'], ['accounts', 'Accounts', '/accounts'], ['user', 'Users', '/users'], ['settings', 'Settings', '/settings']]) {
+    if ((path.startsWith('/deploy') && !can('instance.manage')) || (path === '/users' && !can('users.manage'))) continue;
     add('Go to', ic, title, '', () => go(path));
   }
   for (const s of data.sessions.value) {

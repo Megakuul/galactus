@@ -3,6 +3,8 @@
 import { h, mount as render, reconcile } from '../core/dom.js';
 import * as api from '../core/api.js';
 import * as data from '../core/data.js';
+import { can, level, shares } from '../core/me.js';
+import { ownerTag } from '../ui/share.js';
 import { scope } from '../core/store.js';
 import { agentLabel, plural, STATE_LABEL, stateTone } from '../lib/format.js';
 import { githubMissingNote } from './integrations.js';
@@ -49,6 +51,8 @@ export function openCreateProject(ctx) {
       if (deliveryEl && delivery) body.delivery = delivery;
       const p = await api.projects.create(body);
       data.projects.upsert(p);
+      // That it is mine is only in the shares.
+      await data.refresh('shares');
       close();
       toast(`${p.name} created.`, { tone: 'ok' });
       ctx.navigate(`/projects/${p.id}`);
@@ -77,12 +81,13 @@ function paintCard(el, p) {
   const last = sessions.reduce((t, s) => (s.updated_at > t ? s.updated_at : t), '');
   const deps = new Map();
   for (const d of data.deployments.value) if (d.project_id === p.id && !deps.has(d.target_id)) deps.set(d.target_id, d);
-  const sig = [p.name, p.github_repo, p.default_agent, running, questions, trouble, ideas, last, live.length, [...deps.values()].map((d) => d.id + d.state).join(), badgeSig(p), p.icon].join('|');
+  const whose = ownerTag('project', p.id);
+  const sig = [p.name, p.github_repo, p.default_agent, running, questions, trouble, ideas, last, live.length, [...deps.values()].map((d) => d.id + d.state).join(), badgeSig(p), p.icon, level('project', p.id), whose && whose.textContent].join('|');
   if (el.dataset.sig === sig) return;
   el.dataset.sig = sig;
   // Under which rules agents work here: audience profile and AI traces.
   const rules = el.querySelector('.project-rules');
-  render(rules, projectBadges(p));
+  render(rules, whose, level('project', p.id) === 'read' ? tag('view only', { icon: 'eye', title: 'You can look at its sessions but not steer them' }) : null, projectBadges(p));
   rules.hidden = !rules.firstChild;
   render(el.querySelector('.project-mark'), projectMark(p, { size: 40 }));
   el.querySelector('.card-title').textContent = p.name;
@@ -105,7 +110,7 @@ export function mount(root, params, ctx) {
   ctx.setTitle('Projects');
   const host = h('div');
   const page = h('div', { class: 'page' }, h('div', { class: 'page-inner' },
-    pageHead('Projects', { sub: 'Each project keeps its idea, requirements, status and decisions in its repository.', actions: button('New project', { kind: 'primary', icon: 'plus', onclick: () => openCreateProject(ctx) }) }),
+    pageHead('Projects', { sub: 'Each project keeps its idea, requirements, status and decisions in its repository.', actions: can('projects.create') ? button('New project', { kind: 'primary', icon: 'plus', onclick: () => openCreateProject(ctx) }) : null }),
     host));
   render(root, page);
   pullToRefresh(page, () => data.refresh('projects', 'sessions', 'questions', 'ideas', 'deployments'));
@@ -115,6 +120,10 @@ export function mount(root, params, ctx) {
     if (!grid) return;
     const list = data.projects.value.filter((p) => !p.archived);
     if (!list.length) {
+      if (!can('projects.create')) {
+        render(host, empty('projects', 'Nothing is shared with you yet', 'Projects appear here as soon as their owner or an administrator shares them with you.'));
+        return;
+      }
       render(host, empty('projects', 'Nothing to oversee yet', 'A project is a repository with its memory files. Create one, then start an agent on it.', button('New project', { kind: 'primary', icon: 'plus', onclick: () => openCreateProject(ctx) })));
       return;
     }
@@ -129,10 +138,10 @@ export function mount(root, params, ctx) {
   });
   data.need('projects').catch(() => {});
   // The cards' live status; a failure here only leaves the counts out.
-  data.need('sessions', 'questions', 'ideas', 'deployments', 'targets').catch(() => {});
+  data.need('sessions', 'questions', 'ideas', 'deployments', 'targets', 'users', 'shares').catch(() => {});
   let timer = null;
   const soon = () => { if (!timer) timer = setTimeout(() => { timer = null; paint(); }, 300); };
-  for (const c of [data.projects, data.sessions, data.questions, data.ideas, data.deployments, data.targets, data.meta]) s.on(c, soon);
+  for (const c of [data.projects, data.sessions, data.questions, data.ideas, data.deployments, data.targets, data.meta, shares, data.users]) s.on(c, soon);
   s.add(() => clearTimeout(timer));
 
   return { dispose: () => s.dispose() };

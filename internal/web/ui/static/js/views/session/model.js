@@ -7,6 +7,7 @@ import * as api from '../../core/api.js';
 import * as sse from '../../core/sse.js';
 import * as data from '../../core/data.js';
 import * as prefs from '../../core/prefs.js';
+import { can } from '../../core/me.js';
 import { signal, scope } from '../../core/store.js';
 import { Timeline } from '../../lib/timeline.js';
 import { debounce } from '../../lib/format.js';
@@ -107,7 +108,7 @@ export function createModel(id) {
     data.need('questions').then(() => m.questions.set(data.questions.value.filter(mine))).catch(() => {});
     data.need('accounts', 'targets').catch(() => {});
     if (sess) {
-      settle(api.deploy.list({ project: sess.project_id, limit: 50 }), (v) => m.deployments.set(v.filter(mine)));
+      if (can('instance.manage')) settle(api.deploy.list({ project: sess.project_id, limit: 50 }), (v) => m.deployments.set(v.filter(mine)));
       settle(api.pullRequests(sess.project_id, 50), (v) => m.pr.set(v.find(mine) || null));
       settle(api.deliveries(sess.project_id, 50), (v) => m.delivery.set(v.find(mine) || null));
     }

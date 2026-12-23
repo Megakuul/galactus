@@ -6,6 +6,7 @@
 import { h, icon, mount, isTouch } from '../../core/dom.js';
 import * as api from '../../core/api.js';
 import * as prefs from '../../core/prefs.js';
+import { mayUse, shares } from '../../core/me.js';
 import { fmtBytes, plural, debounce, agentShort } from '../../lib/format.js';
 import { fuzzy } from '../../lib/fuzzy.js';
 import { byPriority } from '../../lib/priority.js';
@@ -212,7 +213,7 @@ export function createComposer(model, opts) {
     const sess = model.session.value;
     const list = [...model.tl.queue.values()].sort(byPriority);
     const count = Math.max(list.length, sess ? sess.queued_messages || 0 : 0);
-    queueEl.hidden = count === 0 || !sess || sess.state === 'closed';
+    queueEl.hidden = count === 0 || !sess || sess.state === 'closed' || !mayUse('project', sess.project_id);
     if (queueEl.hidden) return;
     const paused = sess.state === 'paused' || model.tl.pausing;
     const limited = sess.state === 'limited';
@@ -325,9 +326,13 @@ export function createComposer(model, opts) {
     const sess = model.session.value;
     if (!sess) return;
     const closed = sess.state === 'closed';
-    form.hidden = closed;
-    closedEl.hidden = !closed;
-    if (closed) {
+    // Shared with the user to view: they read, somebody else steers.
+    const watching = !mayUse('project', sess.project_id);
+    form.hidden = closed || watching;
+    closedEl.hidden = !form.hidden;
+    if (watching) {
+      mount(closedEl, icon('eye'), h('span', { class: 'grow' }, closed ? 'This session is closed.' : 'You can follow this session. To steer it, ask for its project to be shared with you to work in.'));
+    } else if (closed) {
       mount(closedEl, icon('archive'), h('span', { class: 'grow' }, 'This session is closed. Its branch and history are kept.'), button('Start a follow-up', { size: 'sm', kind: 'primary', onclick: opts.onFollowUp }));
     }
     let content = null;
@@ -349,7 +354,7 @@ export function createComposer(model, opts) {
       content = [icon('alert-circle'), h('span', { class: 'grow' }, 'The session stopped with an error. Send a message to try again.')];
       banner.dataset.tone = 'danger';
     }
-    banner.hidden = !content || closed;
+    banner.hidden = !content || closed || watching;
     if (content) mount(banner, content);
     const who = agentShort(sess.agent);
     input.placeholder = sess.state === 'waiting' ? 'Answer above, or send a message…' : `Message ${who}…`;
@@ -360,6 +365,7 @@ export function createComposer(model, opts) {
   }
 
   s.on(model.session, paintState);
+  s.on(shares, paintState);
   s.on(model.questions, paintState);
   s.on(model.autoResume, paintState);
   s.on(model.changed, () => { paintSend(); paintQueue(); });

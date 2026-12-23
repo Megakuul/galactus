@@ -15,6 +15,8 @@ import { agentLabel } from '../lib/format.js';
 import { settingsOf, changedFields, rebase, audienceOf, autoPushes, tracesOf, deliveryOf } from '../lib/project.js';
 import { markdown } from '../ui/content.js';
 import { tag, choiceCards, segmented, note, skeleton, errorBox, button, busy, toast, section, field, setting, sheet, toggle } from '../ui/kit.js';
+import { can } from '../core/me.js';
+import { shareSetting } from '../ui/share.js';
 import { githubMissingNote } from './integrations.js';
 import { accountPicker } from './session/handoff.js';
 
@@ -265,14 +267,16 @@ export function settingsPanel(panel, id, s) {
     sec.append(...kids.filter(Boolean));
     return sec;
   };
+  const access = shareSetting(s, 'project', id, () => data.projects.get(id)?.name || 'the project');
   render(form,
     group('General', null, h('div', { class: 'card project-general' },
       field('Name', nameIn),
       h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Default agent'), agentSeg, h('span', { class: 'field-hint' }, 'New sessions start with this agent unless you pick another.')),
       h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Account'), accountHost))),
+    access ? group('Access', null, h('div', { class: 'card' }, access)) : null,
     audience ? group('Who is this project for', 'The profile changes how agents write and maintain the code: testing depth, comments, structure, documentation and what done means.', audience) : null,
     delivery ? group('How finished work reaches the repository', 'What happens when a session ships its commits.', delivery) : null,
-    group('GitHub', null, h('div', { class: 'card' }, setting('Repository', repoHint, repoBtn), push ? setting('Push commits automatically',
+    group('GitHub', null, h('div', { class: 'card' }, setting('Repository', repoHint, can('projects.create') ? repoBtn : null), push ? setting('Push commits automatically',
       'After each turn, what the agent committed goes to the session\'s own branch, never to the default branch. While the session\'s pull request is open, only the agent\'s own update of it moves the branch.', push) : null)),
     traces ? group('AI traces', 'Whether the repository and GitHub may show that agents did the work.', traces) : null,
     // The error sits in the bar, which stays in view however long the form is.

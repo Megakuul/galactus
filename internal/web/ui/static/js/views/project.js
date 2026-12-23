@@ -5,6 +5,8 @@ import { h, icon, mount as render, reconcile } from '../core/dom.js';
 import * as api from '../core/api.js';
 import * as data from '../core/data.js';
 import * as prefs from '../core/prefs.js';
+import { can, isAdmin, mayUse, mayManage } from '../core/me.js';
+import { ownerTag } from '../ui/share.js';
 import { scope } from '../core/store.js';
 import { agentLabel, agentShort, plural, STATE_LABEL, stateTone, shortCommit, isZeroTime, fmtTime } from '../lib/format.js';
 import { markdown, fileDiff } from '../ui/content.js';
@@ -97,7 +99,7 @@ function sessionsPanel(panel, project, s, ctx) {
   const paint = () => {
     const list = data.sessions.value.filter((x) => x.project_id === project.id);
     if (!list.length) {
-      render(panel, empty('agents', 'No sessions yet', `Start an agent on ${project.name}. It works on its own branch and ${pushes(project) ? `ships finished work to ${project.default_branch || 'the default branch'}` : 'opens a pull request'}.`, button('New session', { kind: 'primary', icon: 'plus', onclick: () => ctx.newSession({ projectID: project.id }) }), { compact: true }));
+      render(panel, empty('agents', 'No sessions yet', `Start an agent on ${project.name}. It works on its own branch and ${pushes(project) ? `ships finished work to ${project.default_branch || 'the default branch'}` : 'opens a pull request'}.`, !mayUse('project', project.id) ? null : button('New session', { kind: 'primary', icon: 'plus', onclick: () => ctx.newSession({ projectID: project.id }) }), { compact: true }));
       return;
     }
     if (!host.isConnected) render(panel, host);
@@ -113,23 +115,25 @@ function ideasPanel(panel, project, s, ctx) {
   const other = h('div', { class: 'list boxed idea-list' });
   const mineEmpty = h('div');
   const otherWrap = h('section', { class: 'section', hidden: true }, h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, 'Unsorted ideas'), h('span', { class: 'small muted' }, 'not in a project yet')), other);
-  render(panel, h('div', { class: 'card idea-capture' }, ideaBoxFor(project, ctx)), autoIdeasBar(s), h('section', { class: 'section' }, h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, `Ideas for ${project.name}`)), mineEmpty, mine), otherWrap);
+  const work = mayUse('project', project.id);
+  render(panel, work ? h('div', { class: 'card idea-capture' }, ideaBoxFor(project, ctx)) : null, work ? autoIdeasBar(s) : null, h('section', { class: 'section' }, h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, `Ideas for ${project.name}`)), mineEmpty, mine), otherWrap);
 
   const rowFor = (here) => (idea) => {
     const el = h('div', { class: 'idea-row' });
     const actions = h('div', { class: 'idea-row-actions' });
     if (idea.session_id) {
       actions.append(button('Open session', { size: 'sm', href: `/sessions/${idea.session_id}` }));
-    } else {
+    } else if (work) {
       const moveBtn = button(here ? 'Move' : `Move here`, { size: 'sm', kind: 'ghost', icon: 'swap' });
       moveBtn.addEventListener('click', () => {
         if (!here) { busy(moveBtn, async () => { data.ideas.upsert(await api.ideas.move(idea.id, project.id)); }); return; }
-        const targets = [{ label: 'Unsorted', id: '' }, ...data.projects.value.filter((p) => !p.archived && p.id !== project.id).map((p) => ({ label: p.name, id: p.id }))];
+        // Ideas without a project are the administrators'.
+        const targets = [...(isAdmin() ? [{ label: 'Unsorted', id: '' }] : []), ...data.workable().filter((p) => p.id !== project.id).map((p) => ({ label: p.name, id: p.id }))];
         menu(moveBtn, targets.map((t) => ({ icon: t.id ? 'projects' : 'inbox', label: t.label, run: async () => { try { data.ideas.upsert(await api.ideas.move(idea.id, t.id)); toast(`Moved to ${t.label}.`, { tone: 'ok' }); } catch (err) { toastError(err); } } })), { title: 'Move idea to' });
       });
       actions.append(...[here && holdButton(idea)].filter(Boolean), moveBtn, button('Start session', { size: 'sm', icon: 'play', onclick: () => ctx.newSession({ prompt: idea.text, ideaID: idea.id, projectID: project.id }) }));
     }
-    if (!idea.session_id) el.append(priorityFlag(idea.priority, async (p) => data.ideas.upsert(await api.ideas.prioritize(idea.id, p))));
+    if (!idea.session_id && work) el.append(priorityFlag(idea.priority, async (p) => data.ideas.upsert(await api.ideas.prioritize(idea.id, p))));
     el.append(h('div', { class: 'grow' }, h('div', { class: 'idea-row-text' }, idea.text),
       h('div', { class: 'xs faint hstack gap-1' }, idea.source === 'discord' ? [icon('discord', { size: 13 }), 'Discord · '] : null, timeEl(idea.created_at), idea.session_id ? [' · ', pill(idea.auto ? 'Started automatically' : 'Started', 'ok', { dot: false })] : null, here ? autoLine(idea) : null)), actions);
     return el;
@@ -281,14 +285,16 @@ export function mount(root, params, ctx) {
   function build(initial) {
     // A copy of its own, kept current below: the panels read it when they paint.
     const project = { ...initial };
-    const withSettings = hasProjectSettings();
+    const work = mayUse('project', id);
+    const manage = mayManage('project', id);
+    const withSettings = hasProjectSettings() && manage;
     ctx.setTitle(project.name);
     const moreBtn = iconButton('more-v', 'Project actions', { onclick: () => menu(moreBtn, [
       project.github_repo ? { icon: 'external', label: 'Open on GitHub', href: `https://github.com/${project.github_repo}`, external: true } : null,
-      { icon: 'bulb', label: 'Capture an idea', run: () => tabsEl.select('ideas') },
+      work ? { icon: 'bulb', label: 'Capture an idea', run: () => tabsEl.select('ideas') } : null,
       withSettings ? { icon: 'settings', label: 'Project settings', run: () => tabsEl.select('settings') } : null,
-      'sep',
-      { icon: 'archive', label: 'Archive project', danger: true, run: archive },
+      manage ? 'sep' : null,
+      manage ? { icon: 'archive', label: 'Archive project', danger: true, run: archive } : null,
     ], { title: project.name }) });
     async function archive() {
       const ok = await confirm({ title: `Archive ${project.name}?`, message: 'The project disappears from the lists. Its repository and GitHub are not touched; open sessions should be closed first.', confirmLabel: 'Archive', danger: true });
@@ -297,11 +303,11 @@ export function mount(root, params, ctx) {
     }
     const sub = () => h('span', { class: 'hstack wrap' }, project.github_repo ? tag(project.github_repo, { icon: 'branch' }) : tag('not on GitHub', { tone: 'warning' }),
       tag(project.default_branch || 'main', { title: 'Default branch' }), h('span', { class: 'hstack gap-1 small muted' }, avatar(project.default_agent, { small: true }), agentLabel(project.default_agent)),
-      projectBadges(project));
+      ownerTag('project', id), work ? null : tag('view only', { icon: 'eye', title: 'You can look at its sessions but not steer them' }), projectBadges(project));
     const head = pageHead(project.name, {
       back: { href: '/projects', label: 'Projects' },
       sub: sub(),
-      actions: [button('New session', { kind: 'primary', icon: 'plus', onclick: () => ctx.newSession({ projectID: project.id }) }), button('Ask', { icon: 'question', title: 'Ask how this project is doing', onclick: () => openChat(project.id) }), moreBtn],
+      actions: [work ? button('New session', { kind: 'primary', icon: 'plus', onclick: () => ctx.newSession({ projectID: project.id }) }) : null, work ? button('Ask', { icon: 'question', title: 'Ask how this project is doing', onclick: () => openChat(project.id) }) : null, work || project.github_repo ? moreBtn : null],
     });
     head.classList.add('project-head');
     const count = (list) => (list.length ? list.length : null);
@@ -310,7 +316,7 @@ export function mount(root, params, ctx) {
       { id: 'sessions', label: 'Sessions', count: count(data.sessions.value.filter((x) => x.project_id === id && x.state !== 'closed')), render: (p) => sessionsPanel(p, project, s, ctx) },
       { id: 'ideas', label: 'Ideas', count: count(data.ideas.value.filter((x) => x.project_id === id && !x.session_id)), render: (p) => ideasPanel(p, project, s, ctx) },
       { id: 'prs', label: 'Pull requests', count: count(data.pullRequests.value.filter((x) => x.project_id === id)), render: (p) => prsPanel(p, project, s) },
-      { id: 'deploy', label: 'Deployments', render: (p) => deployPanel(p, project, s, ctx) },
+      !can('instance.manage') ? null : { id: 'deploy', label: 'Deployments', render: (p) => deployPanel(p, project, s, ctx) },
       withSettings ? { id: 'settings', label: 'Settings', render: (p) => settingsPanel(p, id, s) } : null,
       // Settings are visited, not lived in: the next project opens on the tab used before them.
     ].filter(Boolean), { initial: params.query.tab || prefs.ui.get('project.tab', 'memory'), label: 'Project sections', onchange: (t) => { if (t !== 'settings') prefs.ui.set('project.tab', t); history.replaceState(null, '', `/projects/${id}?tab=${t}`); } });
@@ -345,7 +351,8 @@ export function mount(root, params, ctx) {
     h('p', null, button('All projects', { href: '/projects' })));
   const load = async () => {
     // /meta says whether the server has project settings, which decides the tabs.
-    await data.need('meta').catch(() => {});
+    // The shares say what the user may do in it, the users whose it is.
+    await Promise.allSettled([data.need('meta'), data.need('shares'), data.need('users')]);
     if (!s.alive) return;
     const known = data.projects.get(id);
     if (known) { build(known); return; }

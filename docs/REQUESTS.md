@@ -182,11 +182,11 @@ sessions only. Not tried while a real turn is running.
 ### Sent 14:57 UTC
 also please add an RBAC / permission concept and multiple users so that the first user as admin can assign roles and users  and invite them and allow them to also have dedicated accounts (bring their own accounts / use my sessions  or only their own projects. With the idea that we could share the fleet or agents etc.
 
-**Audit:** [~] The backend is complete and tested (`internal/access`,
-`internal/api/access.go`, D40 to D43). The console has nothing of it: no users
-page, no invitation page (the link the API hands out leads nowhere), no sharing
-controls, no hiding of what a role may not do, no name in the first-run setup.
-The demo backend builds, but its `TestPasskeyFlow` and `TestDemoPasskeys` fail.
+**Audit:** [x] Backend (`internal/access`, `internal/api/access.go`, D40 to
+D43) and console: users page, invitation page, sharing of projects, accounts
+and machines, a name in the first-run setup, and every screen without what the
+role or the share does not allow. Checked in a browser with the demo backend as
+administrator, member and guest; not yet with a real second person.
 
 ### Written down as an idea, started 2026-12-22
 allow me to have a general btw chat about a project that I can open always and kinda just answers me questiosn about the state of the project?

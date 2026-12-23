@@ -9,6 +9,7 @@ import { signal, collection } from './store.js';
 import { pref } from './prefs.js';
 import { isZeroTime } from '../lib/format.js';
 import { byPriority } from '../lib/priority.js';
+import { can, mayUse, shares, isAdmin, forget } from './me.js';
 
 const byName = (a, b) => String(a.name || '').localeCompare(String(b.name || ''));
 const newest = (field) => (a, b) => String(b[field] || '').localeCompare(String(a[field] || ''));
@@ -28,6 +29,7 @@ export const targets = collection((t) => t.id, byName);
 export const deployments = collection((d) => d.id, newest('started_at'));
 export const keys = collection((k) => k.id, byName);
 export const previews = collection((p) => p.id, newest('created_at'));
+export const users = collection((u) => u.id, (a, b) => Number(b.role === 'admin') - Number(a.role === 'admin') || byName(a, b));
 
 // ---------------------------------------------------------------- loading
 
@@ -63,10 +65,14 @@ resource('autoIdeas', () => api.ideas.auto(), (v) => autoIdeas.set(v || null));
 resource('accounts', api.accounts.list, (v) => accounts.replace(v));
 resource('nodes', api.nodes.list, (v) => { nodes.replace(v); for (const n of v) recordLoad(n); });
 resource('pullRequests', () => api.pullRequests('', 100), (v) => pullRequests.replace(v.filter((p) => p && p.pr && p.pr.url)));
-resource('targets', api.deploy.targets, (v) => targets.replace(v));
-resource('deployments', () => api.deploy.list({ limit: 100 }), (v) => deployments.replace(v));
-resource('keys', api.deploy.keys, (v) => keys.replace(v));
+// Deployments belong to the administrators; for everybody else there are none.
+const deploys = (fetch) => () => (can('instance.manage') ? fetch() : Promise.resolve([]));
+resource('targets', deploys(api.deploy.targets), (v) => targets.replace(v));
+resource('deployments', deploys(() => api.deploy.list({ limit: 100 })), (v) => deployments.replace(v));
+resource('keys', deploys(api.deploy.keys), (v) => keys.replace(v));
 resource('previews', () => api.previews.list(), (v) => previews.replace(v));
+resource('users', () => api.users.list(), (v) => users.replace(v));
+resource('shares', () => api.shares.get(), (v) => { if (v) shares.set({ project: v.project || {}, account: v.account || {}, node: v.node || {} }); });
 
 /** Loads the named collections (once). Rejects if any fails for the first time. */
 export function need(...names) {
@@ -104,7 +110,8 @@ export async function loadOverview() {
 
 /** Forgets everything (logout). */
 export function clear() {
-  for (const c of [projects, sessions, questions, ideas, accounts, nodes, jobs, pullRequests, targets, deployments, keys, previews]) c.replace([]);
+  for (const c of [projects, sessions, questions, ideas, accounts, nodes, jobs, pullRequests, targets, deployments, keys, previews, users]) c.replace([]);
+  forget();
   overviewLoaded.set(false);
   for (const r of Object.values(resources)) r.state.set({ status: 'idle', error: null });
   meta.set(null);
@@ -122,7 +129,22 @@ export async function loadOpenJobs() {
   for (const r of lists) if (r.status === 'fulfilled') for (const j of r.value) jobs.upsert(j);
 }
 
+// Something new came into view (created here, shared, enrolled): its level
+// is only in the shares. An administrator has every level anyway.
+let sharesTimer = null;
+for (const [kind, c] of [['project', projects], ['account', accounts], ['node', nodes]]) {
+  c.subscribe((list) => {
+    if (isAdmin() || sharesTimer || resources.shares.state.value.status !== 'ready' || list.every((x) => shares.value[kind][x.id])) return;
+    sharesTimer = setTimeout(() => { sharesTimer = null; resources.shares.load(true).catch(() => {}); }, 300);
+  });
+}
+
 // ---------------------------------------------------------------- lookups
+
+/** The projects the user may start sessions in and give ideas to. */
+export const workable = () => projects.value.filter((p) => !p.archived && mayUse('project', p.id));
+/** False for someone who can only look: there is nothing "New session" could lead to. */
+export const mayStart = () => can('projects.create') || workable().length > 0;
 
 export const projectName = (id) => (id ? projects.get(id)?.name || 'Unknown project' : 'No project');
 export const nodeName = (id) => nodes.get(id)?.name || (id ? String(id).slice(-6) : '');

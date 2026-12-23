@@ -6,6 +6,7 @@ import { h, icon, mount as render, reconcile } from '../core/dom.js';
 import * as api from '../core/api.js';
 import * as data from '../core/data.js';
 import * as prefs from '../core/prefs.js';
+import { isAdmin, mayUse, shares } from '../core/me.js';
 import { scope, signal } from '../core/store.js';
 import { buildOverview, digestSummary } from '../lib/overview.js';
 import { agentShort, STATE_LABEL, stateTone, plural, fmtCountdown, shortCommit } from '../lib/format.js';
@@ -31,8 +32,9 @@ function greeting() {
 
 /** Project choice for an idea: unsorted or one of the projects. */
 function projectSelect(value = '', { unsorted = 'Unsorted' } = {}) {
-  const opts = [{ value: '', label: unsorted }, ...data.projects.value.filter((p) => !p.archived).map((p) => ({ value: p.id, label: p.name }))];
-  return select(opts, value, { 'aria-label': 'Project' });
+  // Ideas without a project are the administrators'.
+  const opts = [...(isAdmin() ? [{ value: '', label: unsorted }] : []), ...data.workable().map((p) => ({ value: p.id, label: p.name }))];
+  return select(opts, value || (opts[0] && opts[0].value), { 'aria-label': 'Project' });
 }
 
 /** The idea capture form. onSaved(idea) after it is stored. */
@@ -61,6 +63,8 @@ export function ideaBox({ projectID = '', onSaved, autofocus = false } = {}) {
   });
   text.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); form.requestSubmit(); } });
   form.startButton = start;
+  /** Takes in projects that were loaded or shared since; keeps the choice. */
+  form.refresh = () => { const next = projectSelect(proj.value); if (next.innerHTML !== proj.innerHTML) { const was = proj.value; proj.replaceChildren(...next.children); proj.value = was; if (proj.selectedIndex < 0) proj.selectedIndex = 0; } };
   form.value = () => ({ text: text.value.trim(), projectID: proj.value });
   form.clear = () => { text.value = ''; text.dispatchEvent(new Event('input')); };
   return form;
@@ -168,18 +172,26 @@ export function mount(root, params, ctx) {
     { icon: 'check', label: 'Mark all finished turns as seen', run: () => { for (const x of data.sessions.value) if (x.state === 'idle') prefs.markSeen(x); } },
   ]) });
 
+  const newBtn = h('span', { class: 'wide-only' }, button('New session', { kind: 'primary', icon: 'plus', onclick: () => ctx.newSession() }));
+  const captureSec = h('section', { class: 'section', id: 'capture' }, h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, 'Capture an idea')), h('div', { class: 'card' }, capture), autoIdeasBar(s));
   const page = h('div', { class: 'page home' }, h('div', { class: 'page-inner' },
     h('header', { class: 'page-head' }, h('div', { class: 'grow' }, h('h1', { class: 'page-title', tabindex: '-1' }, greeting()), sub),
-      h('div', { class: 'page-actions' }, h('span', { class: 'wide-only' }, button('New session', { kind: 'primary', icon: 'plus', onclick: () => ctx.newSession() })), moreBtn)),
+      h('div', { class: 'page-actions' }, newBtn, moreBtn)),
     stats,
     h('div', { class: 'cols-2 home-cols' },
       h('div', null,
         h('section', { class: 'section', id: 'needs' }, h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, 'Needs you'), needsCount), limitsHost, needsHost),
-        h('section', { class: 'section', id: 'capture' }, h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, 'Capture an idea')), h('div', { class: 'card' }, capture), autoIdeasBar(s)),
+        captureSec,
         h('section', { class: 'section', id: 'ideas' }, ideasHost)),
       h('section', { class: 'section home-digest' }, h('div', { class: 'section-head wrap' }, h('h2', { class: 'section-title' }, 'While you were away'), h('div', { class: 'section-actions' }, rangeEl)), digestHost))));
   const fab = h('button', { class: 'fab', type: 'button', onclick: () => ctx.newSession() }, icon('plus'), 'New session');
   render(root, page, fab);
+  // Someone who may only look has nothing to start and nowhere to put an idea.
+  s.watch([data.projects, shares], () => {
+    newBtn.hidden = fab.hidden = !data.mayStart();
+    captureSec.hidden = !isAdmin() && !data.workable().length;
+    capture.refresh();
+  });
   const scroller = page;
 
   // ------------------------------------------------------------- loading
@@ -229,8 +241,12 @@ export function mount(root, params, ctx) {
       pullRequests: data.pullRequests.value, deployments: data.deployments.value, ideas: data.ideas.value, targets: data.targets.value, nodes: data.nodes.value,
     }, { since, seen: prefs.seen.value });
 
+    // What the user may only look at is for somebody else to deal with.
+    o.needs = o.needs.filter((x) => mayUse('project', (x.session || x.question || x.deployment).project_id));
+
     // head
     const n = o.needs.length;
+    const asked = o.needs.filter((x) => x.kind === 'question').length;
     sub.textContent = n ? `${plural(n, 'thing')} ${n === 1 ? 'needs' : 'need'} you${o.stats.running ? ` · ${plural(o.stats.running, 'agent')} working` : ''}.` : o.stats.running ? `Nothing needs you. ${plural(o.stats.running, 'agent')} working.` : 'Nothing needs you. Nothing is running.';
 
     // stats
@@ -239,7 +255,7 @@ export function mount(root, params, ctx) {
     const tile = (href, name, value, small, extra) => h('a', { class: 'stat', href }, h('span', { class: 'label' }, name), h('div', { class: 'stat-value' }, value, small ? h('small', null, small) : null), extra || null);
     render(stats,
       tile('/sessions', 'Working', String(o.stats.running), o.stats.running === 1 ? 'agent' : 'agents'),
-      tile('#needs', 'Need you', String(n), o.stats.waiting ? `${o.stats.waiting} question${o.stats.waiting === 1 ? '' : 's'}` : ''),
+      tile('#needs', 'Need you', String(n), asked ? plural(asked, 'question') : ''),
       tile('/nodes', 'Fleet', `${o.stats.nodesOnline}`, `of ${o.stats.nodesTotal} online · ${plural(o.stats.jobs, 'job')}`),
       tile('/accounts', 'Accounts free', String(usable), `of ${data.accounts.value.filter((a) => !a.disabled).length}`, nextLift ? h('div', { class: 'xs muted stat-extra' }, 'next lifts in ', countdown(nextLift.until)) : null));
 

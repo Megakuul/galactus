@@ -201,6 +201,8 @@ export function wsURL(path) {
 
 export const auth = {
   state: () => get('/auth/state', { quiet401: true }),
+  /** What an invitation is for: {name, role, expires_at}; 404 when it is not valid any more. */
+  invite: (token) => post('/auth/invite', { invite: token }, { quiet401: true }),
   registerBegin: (body) => post('/auth/register/begin', body, { quiet401: true }),
   registerFinish: (cred) => post('/auth/register/finish', cred, { quiet401: true }),
   loginBegin: () => post('/auth/login/begin', {}, { quiet401: true }),
@@ -213,6 +215,28 @@ export const auth = {
 };
 
 export const meta = () => get('/meta');
+
+export const users = {
+  /** [{id, name, role, disabled, created_at, passkeys}]; the count of passkeys only for administrators. */
+  list: (o) => optional(list('/users', o), []),
+  /** {name?, role?, disabled?}; asks for a passkey confirmation. */
+  update: (id, fields) => patch(`/users/${e(id)}`, fields),
+  remove: (id) => del(`/users/${e(id)}`),
+};
+
+export const invites = {
+  list: (o) => list('/invites', o),
+  /** {invite, token, url}; the link is not stored and cannot be read again. */
+  create: (name, role) => post('/invites', { name, role }),
+  remove: (id) => del(`/invites/${e(id)}`),
+};
+
+/** Who owns and may use what: {project: {id: {owner, level, grants}}, account, node}. */
+export const shares = {
+  get: (o) => optional(get('/shares', o), null),
+  /** {grants?, owner?}; grants replaces the whole map of user ID or "*" to "read" or "use". */
+  set: (kind, id, body) => put(`/shares/${kind}/${e(id)}`, body),
+};
 
 /** One call for the home screen; null when the server does not have it. */
 export const overview = (o) => optional(get('/overview', o), null);

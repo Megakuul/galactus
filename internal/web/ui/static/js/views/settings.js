@@ -8,6 +8,8 @@ import * as api from '../core/api.js';
 import * as auth from '../core/auth.js';
 import * as data from '../core/data.js';
 import * as prefs from '../core/prefs.js';
+import { can, me } from '../core/me.js';
+import { roleLabel } from '../lib/access.js';
 import * as presence from '../ui/presence.js';
 import * as sound from '../ui/sound.js';
 import * as ambience from '../ui/ambience.js';
@@ -21,7 +23,7 @@ import {
 
 const SECTIONS = [
   { id: 'passkeys', label: 'Passkeys', icon: 'fingerprint' },
-  { id: 'integrations', label: 'Integrations', icon: 'link' },
+  { id: 'integrations', label: 'Integrations', icon: 'link', needs: 'instance.manage' },
   { id: 'notifications', label: 'Notifications', icon: 'bell' },
   { id: 'appearance', label: 'Appearance', icon: 'sun' },
   { id: 'sound', label: 'Sound', icon: 'activity' },
@@ -40,13 +42,13 @@ export function mount(root, _params, ctx) {
   ctx.setTitle('Settings');
 
   const nav = h('nav', { class: 'st-nav', aria: { label: 'Sections' } },
-    SECTIONS.map((x) => h('a', { class: 'chip', href: `/settings#${x.id}` }, icon(x.icon), x.label)));
+    SECTIONS.filter((x) => !x.needs || can(x.needs)).map((x) => h('a', { class: 'chip', href: `/settings#${x.id}` }, icon(x.icon), x.label)));
   const page = h('div', { class: 'page' },
     h('div', { class: 'page-inner narrow st-page' },
-      pageHead('Settings', { sub: 'This browser, this login, and how Galactus reaches you.' }),
+      pageHead('Settings', { sub: ['This browser, this login, and how Galactus reaches you.', me.value ? [' You are ', h('b', null, me.value.name), `, ${roleLabel(me.value.role).toLowerCase()}.`] : null] }),
       nav,
       passkeys(s),
-      integrations(s),
+      can('instance.manage') ? integrations(s) : null,
       notifications(s),
       appearance(s),
       sounds(s),

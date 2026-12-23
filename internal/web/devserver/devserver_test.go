@@ -503,6 +503,43 @@ func TestDemoPasskeys(t *testing.T) {
 	h.want(409, "DELETE", "/auth/passkeys/"+keys[1].ID, nil, nil)
 }
 
+// An invitation makes a new user who sees only what is shared.
+func TestInviteFlow(t *testing.T) {
+	h := newHarness(t, options{quiet: true})
+	var info struct{ Name, Role string }
+	h.want(404, "POST", "/auth/invite", obj{"invite": "nope"}, nil)
+	h.want(403, "POST", "/auth/register/begin", obj{"invite": "nope"}, nil)
+	h.want(200, "POST", "/auth/invite", obj{"invite": demoInvite}, &info)
+	if info.Name != "Selin" || info.Role != roleMember {
+		t.Fatalf("invitation: %+v", info)
+	}
+	var begin struct {
+		PublicKey struct{ Challenge string } `json:"publicKey"`
+	}
+	h.want(200, "POST", "/auth/register/begin", obj{"invite": demoInvite, "name": "Phone"}, &begin)
+	h.want(200, "POST", "/auth/register/finish", fakeCredential("webauthn.create", begin.PublicKey.Challenge, "attestationObject"), nil)
+	var st struct {
+		LoggedIn bool `json:"logged_in"`
+		User     struct {
+			Name, Role  string
+			Permissions []string
+		}
+	}
+	h.want(200, "GET", "/auth/state", nil, &st)
+	if !st.LoggedIn || st.User.Name != "Selin" || st.User.Role != roleMember || len(st.User.Permissions) != 3 {
+		t.Fatalf("after accepting: %+v", st)
+	}
+	h.want(404, "POST", "/auth/invite", obj{"invite": demoInvite}, nil) // used up
+	h.want(409, "POST", "/auth/register/begin", obj{"invite": demoInvite}, nil)
+	var projects []struct{ ID string }
+	h.want(200, "GET", "/projects", nil, &projects)
+	if len(projects) != 1 || projects[0].ID != "orbit-notes" {
+		t.Fatalf("a new member sees %+v, want only what is shared with everyone", projects)
+	}
+	h.want(403, "GET", "/deployments", nil, nil)
+	h.want(403, "GET", "/invites", nil, nil)
+}
+
 // ----------------------------------------------------------------- events
 
 func TestEventPaging(t *testing.T) {

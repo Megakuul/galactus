@@ -472,3 +472,19 @@ a.dp-who { color: var(--accent); }
   .dp-main { grid-column: 1; grid-row: 1; }
 }
 /* ===== end deploy ===== */
+
+/* ===== users and sharing ===== */
+.user-row { gap: var(--s-2); }
+.role-lead { margin-bottom: var(--s-3); }
+.user-row .row-title { display: flex; align-items: center; gap: var(--s-2); }
+.user-row .select { flex: none; width: 112px; }
+.user-row.is-off .user-mark, .user-row.is-off .row-body { opacity: .6; }
+.user-mark { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-strong); font: 600 var(--fs-sm)/1 var(--font-display); }
+.user-mark.is-open { background: none; border: 1px dashed var(--accent-line); color: var(--text-3); }
+.role-list { display: grid; grid-template-columns: max-content 1fr; gap: var(--s-2) var(--s-4); font-size: var(--fs-sm); color: var(--text-2); }
+.role-list dt { font-weight: 600; color: var(--text); }
+.role-list dd { margin: 0; }
+.share { display: flex; flex-direction: column; gap: var(--s-4); }
+.share .setting { min-height: 54px; padding-block: var(--s-2); }
+.share .select { width: auto; max-width: 55%; }
+/* ===== end users ===== */
