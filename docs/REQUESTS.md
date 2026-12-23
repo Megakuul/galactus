@@ -244,3 +244,15 @@ oh and the sounds of the clicks are a bit too "hohl" if that makes sense
 reverberation and have overtones and a contact noise. Measured in headless
 Chromium: a click is over in 24 ms (was 51), its energy lies around 655 Hz (was
 333). Not judged by ear yet.
+
+### Sent 2026-12-22, never recorded (production cluster)
+oh and can you also consider the feature of having a prod cluster where I can register nodes e.g. from hetzner directly as prod cluster nodes (e.g. by giving an ssh key) and galactus installs a full fledged galactus data plane nixos flake on them via nixos anywhere and sets up a little orchestrator that allows me to e.g. have 3 hetzner nodes that run various loads (so that I do not pay too much) without however having the full kubernetes overhead ...?
+
+**Audit:** [ ] Not built and not designed. It was put off during the first
+build and then left out of this list and of the backlog; found missing on
+2026-12-23. What exists and can carry it: deployment targets with NixOS
+rebuilds over SSH (`internal/deploy`), and since 2026-12-23 the console
+installing fleet machines itself. What is missing is everything that makes
+several servers one cluster: registering production machines as a group,
+deciding which project's services run on which machine, moving a service when
+a machine is full or gone, and routing to wherever it runs.
