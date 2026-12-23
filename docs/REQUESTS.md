@@ -373,3 +373,10 @@ what was not is in `docs/STATUS.md`.
 
 - [ ] **For everybody who wants signed commits:** create the key there and add it
   to GitHub as a Signing Key.
+
+### Written down as an idea, started 2026-12-23 (toasts)
+use more modern small and spring based little toasts instead of the ones we have right now (they are not aligned that well)
+
+**Audit:** [x] Pills as wide as their text, centred under the top bar, moved by a
+spring; they can be swiped away and stay while pointed at. What was tested is in
+`docs/STATUS.md`.

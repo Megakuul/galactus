@@ -601,3 +601,9 @@ through its driver without KVM, which takes about eight minutes). The console wi
 Chromium. Not run: a real NixOS installation through
 the runner (`just test-rollout`, adapted to it, needs KVM, which no node gives
 its jobs), and a real server.
+
+Toasts (`ui/toast.js`, moved by `lib/spring.js`): the spring has unit tests;
+driven in headless Chromium against the demo server, desktop and phone-sized,
+dark and light: the stack, its limit of three, the time on screen, hovering,
+swiping with emulated touch, inside a dialog, reduced motion. Not tried in
+Safari, Firefox or on a real phone.

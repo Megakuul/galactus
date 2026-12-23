@@ -62,7 +62,8 @@ the weakest, is ≥ 4.5:1 on `--surface`).
 ## Motion
 
 Short and purposeful: 110ms for hover/press, 190ms for state changes, 300ms
-for sheets. One easing (`--ease`). Things that are **live** move: the orbit
+for sheets. One easing (`--ease`); toasts hang on a spring instead
+(`lib/spring.js`), because their stack changes while it moves. Things that are **live** move: the orbit
 spinner, the pulsing dot of a working pill, the streaming caret. Nothing
 else loops (the presence does not loop either: it is still until a timer or
 an event moves it once). Everything is switched off under `prefers-reduced-motion`.
@@ -279,7 +280,7 @@ Gains are peak linear amplitude before the master.
 | List | `.list.boxed` + `.row`, `reconcile()` | rows are whole-row links |
 | Sheet / dialog | `sheet()`, `confirm()` (optionally typed) | one component, two shapes |
 | Menu | `menu()` | action sheet on phone, popover on desktop |
-| Toast | `toast()` | transient result; errors stay longer |
+| Toast | `toast()` | transient result, a pill as wide as its text under the top bar, newest first, three at most; errors stay longer, all stay while pointed at; swiped up to dismiss |
 | Sound | `sound.play(name)`, `data-sound` | synthesised tones for the user's own actions; see "Sound" |
 | Tabs | `tabs()` | sections of one screen, lazy panels |
 | Segmented | `segmented()` | one of a few modes |

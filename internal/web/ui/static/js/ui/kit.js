@@ -4,54 +4,13 @@
 import { h, icon, mount, uid, copyText, isPhone, reducedMotion } from '../core/dom.js';
 import { fmtRelative, fmtTime, fmtCountdown, isZeroTime, STATE_LABEL, stateTone, agentLabel, agentShort } from '../lib/format.js';
 import * as sound from './sound.js';
+import { toast } from './toast.js';
 
 export const errMsg = (err) => (err && err.message) || String(err || 'Something went wrong');
 
 // ------------------------------------------------------------------ toasts
 
-function toastHost() {
-  let host = document.getElementById('toasts');
-  if (!host) {
-    host = h('div', { id: 'toasts', class: 'toasts', role: 'region', aria: { live: 'polite', label: 'Notifications' } });
-    document.body.append(host);
-  }
-  // A modal dialog is in the top layer; toasts raised while one is open go
-  // inside it so they are not hidden underneath.
-  const modal = [...document.querySelectorAll('dialog[open]')].pop();
-  const parent = modal || document.body;
-  if (host.parentNode !== parent) parent.append(host);
-  return host;
-}
-
-const TONE_ICON = { ok: 'circle-check', danger: 'alert-circle', warning: 'alert', attention: 'question', info: 'info' };
-
-/**
- * @param {string|{title, body}} message
- * @param {{tone?: string, ms?: number, action?: {label, run}, sound?: boolean}} [opts]
- *   sound: false for a toast that is not the result of the user's own action.
- */
-export function toast(message, { tone = 'info', ms, action, sound: audible = true } = {}) {
-  // The one place a success is heard. Failures are heard where they happen
-  // (core/api.js), so a danger toast stays silent and nothing plays twice.
-  if (tone === 'ok' && audible) sound.play('success');
-  const host = toastHost();
-  const m = typeof message === 'string' ? { body: message } : message;
-  const el = h('div', { class: 'toast', dataset: { tone }, role: tone === 'danger' ? 'alert' : 'status' },
-    icon(TONE_ICON[tone] || 'info'),
-    h('div', { class: 'toast-body' }, m.title ? h('div', { class: 'toast-title' }, m.title) : null, m.body ? h('div', { class: m.title ? 'clamp-2 muted' : '' }, m.body) : null));
-  const close = () => {
-    if (!el.isConnected) return;
-    el.classList.add('leaving');
-    setTimeout(() => el.remove(), reducedMotion() ? 0 : 200);
-  };
-  if (action) el.append(h('button', { class: 'toast-action', type: 'button', onclick: () => { close(); action.run(); } }, action.label));
-  el.append(h('button', { class: 'icon-btn icon-btn-sm', type: 'button', aria: { label: 'Dismiss' }, onclick: close }, icon('x')));
-  host.append(el);
-  while (host.children.length > 4) host.firstElementChild.remove();
-  setTimeout(close, ms ?? (tone === 'danger' ? 9000 : action ? 7000 : 3800));
-  return close;
-}
-
+export { toast };
 export const toastError = (err) => toast(errMsg(err), { tone: 'danger' });
 
 // ---------------------------------------------------- sheets and dialogs
