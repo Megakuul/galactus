@@ -19,138 +19,135 @@
     flake = false;
   };
 
-  outputs =
-    {
-      self,
-      nixpkgs,
-      gobuild-nix,
-      nixpkgs-agents,
-      disko,
-    }:
-    let
-      lib = nixpkgs.lib;
+  outputs = {
+    self,
+    nixpkgs,
+    gobuild-nix,
+    nixpkgs-agents,
+    disko,
+  }: let
+    lib = nixpkgs.lib;
 
-      linux = [
-        "x86_64-linux"
-        "aarch64-linux"
-      ];
-      # x86_64-darwin is gone from nixpkgs (26.11). Intel Macs still get a
-      # node helper: packages.*.galactus-node-darwin-amd64 is cross-built.
-      darwin = [ "aarch64-darwin" ];
-      systems = linux ++ darwin;
-      forAll = f: lib.genAttrs systems (system: f system nixpkgs.legacyPackages.${system});
-      forLinux = f: lib.genAttrs linux (system: f system nixpkgs.legacyPackages.${system});
+    linux = [
+      "x86_64-linux"
+      "aarch64-linux"
+    ];
+    # x86_64-darwin is gone from nixpkgs (26.11). Intel Macs still get a
+    # node helper: packages.*.galactus-node-darwin-amd64 is cross-built.
+    darwin = ["aarch64-darwin"];
+    systems = linux ++ darwin;
+    forAll = f: lib.genAttrs systems (system: f system nixpkgs.legacyPackages.${system});
+    forLinux = f: lib.genAttrs linux (system: f system nixpkgs.legacyPackages.${system});
 
-      # Version from the flake's git revision; "dirty" for uncommitted trees.
-      version = "0.1.0-" + (self.shortRev or self.dirtyShortRev or "dirty");
+    # Version from the flake's git revision; "dirty" for uncommitted trees.
+    version = "0.1.0-" + (self.shortRev or self.dirtyShortRev or "dirty");
 
-      mkGalactus =
-        pkgs: args:
-        pkgs.callPackage ./nix/package.nix (
-          {
-            inherit version;
-            # What a helper compares releases with (internal/node/update).
-            # Nothing for a tree with changes: it is not any revision.
-            commit = self.rev or "";
-            released = if self ? rev then toString self.lastModified else "";
-            gobuild-nix = import gobuild-nix { };
-          }
-          // args
-        );
+    mkGalactus = pkgs: args:
+      pkgs.callPackage ./nix/package.nix (
+        {
+          inherit version;
+          # What a helper compares releases with (internal/node/update).
+          # Nothing for a tree with changes: it is not any revision.
+          commit = self.rev or "";
+          released =
+            if self ? rev
+            then toString self.lastModified
+            else "";
+          gobuild-nix = import gobuild-nix {};
+        }
+        // args
+      );
 
-      # Node helpers for machines without Nix or with another OS (R7.1).
-      crossTargets = [
-        {
-          goos = "windows";
-          goarch = "amd64";
-        }
-        {
-          goos = "windows";
-          goarch = "arm64";
-        }
-        {
-          goos = "darwin";
-          goarch = "arm64";
-        }
-        {
-          goos = "darwin";
-          goarch = "amd64";
-        }
-        {
-          goos = "linux";
-          goarch = "amd64";
-        }
-        {
-          goos = "linux";
-          goarch = "arm64";
-        }
-      ];
+    # Node helpers for machines without Nix or with another OS (R7.1).
+    crossTargets = [
+      {
+        goos = "windows";
+        goarch = "amd64";
+      }
+      {
+        goos = "windows";
+        goarch = "arm64";
+      }
+      {
+        goos = "darwin";
+        goarch = "arm64";
+      }
+      {
+        goos = "darwin";
+        goarch = "amd64";
+      }
+      {
+        goos = "linux";
+        goarch = "amd64";
+      }
+      {
+        goos = "linux";
+        goarch = "arm64";
+      }
+    ];
 
-      # claude-code and antigravity-cli are unfree; allow exactly the agent
-      # CLIs, nothing else. deploy/configuration.nix does the same.
-      unfreeAgents = [
-        "claude-code"
-        "antigravity-cli"
-      ];
-      pkgsWithAgents =
-        system:
-        import nixpkgs {
-          inherit system;
-          config.allowUnfreePredicate = p: builtins.elem (lib.getName p) unfreeAgents;
-          # nixpkgs marks gemini-cli for removal (Google moved free and
-          # AI Pro/Ultra users to antigravity-cli); it still works for paid
-          # API/Workspace tiers. Silence the warning on every `nix develop`.
-          config.problems.handlers.gemini-cli.removal = "ignore";
-        };
-
-      modules = {
-        galactus = self.nixosModules.galactus;
-        galactus-node = self.nixosModules.galactus-node;
+    # claude-code and antigravity-cli are unfree; allow exactly the agent
+    # CLIs, nothing else. deploy/configuration.nix does the same.
+    unfreeAgents = [
+      "claude-code"
+      "antigravity-cli"
+    ];
+    pkgsWithAgents = system:
+      import nixpkgs {
+        inherit system;
+        config.allowUnfreePredicate = p: builtins.elem (lib.getName p) unfreeAgents;
+        # nixpkgs marks gemini-cli for removal (Google moved free and
+        # AI Pro/Ultra users to antigravity-cli); it still works for paid
+        # API/Workspace tiers. Silence the warning on every `nix develop`.
+        config.problems.handlers.gemini-cli.removal = "ignore";
       };
 
-      nodePackage =
-        { pkgs, ... }:
-        {
-          services.galactus-node.package =
-            lib.mkDefault
-              self.packages.${pkgs.stdenv.hostPlatform.system}.galactus-node;
-        };
+    modules = {
+      galactus = self.nixosModules.galactus;
+      galactus-node = self.nixosModules.galactus-node;
+    };
 
-      # Owned by the deployments work; exported when present so this flake
-      # evaluates with or without it.
-      hasDeployTarget = builtins.pathExists ./nix/deploy-target.nix;
-      hasDeployTest =
-        builtins.pathExists ./nix/tests/deploy.nix
-        && builtins.pathExists ./internal/deploy/cmd/deploy-vmtest;
-    in
-    {
-      packages = forAll (
-        system: pkgs:
-        let
-          isLinux = pkgs.stdenv.hostPlatform.isLinux;
-          native = {
+    nodePackage = {pkgs, ...}: {
+      services.galactus-node.package =
+        lib.mkDefault
+        self.packages.${pkgs.stdenv.hostPlatform.system}.galactus-node;
+    };
+
+    # Owned by the deployments work; exported when present so this flake
+    # evaluates with or without it.
+    hasDeployTarget = builtins.pathExists ./nix/deploy-target.nix;
+    hasDeployTest =
+      builtins.pathExists ./nix/tests/deploy.nix
+      && builtins.pathExists ./internal/deploy/cmd/deploy-vmtest;
+  in {
+    packages = forAll (
+      system: pkgs: let
+        isLinux = pkgs.stdenv.hostPlatform.isLinux;
+        native =
+          {
             galactus-node = mkGalactus pkgs {
               cmd = "galactus-node";
               # `nix run` on a machine without podman isolates jobs too.
               ldflags = lib.optional isLinux "-X main.bundledPodman=${lib.getExe pkgs.podman}";
             };
-            galactus = mkGalactus pkgs { cmd = "galactus"; };
+            galactus = mkGalactus pkgs {cmd = "galactus";};
           }
           // lib.optionalAttrs isLinux {
-            galactusd = mkGalactus pkgs { cmd = "galactusd"; };
+            galactusd = mkGalactus pkgs {cmd = "galactusd";};
           };
-          cross = lib.listToAttrs (
-            map (t: {
-              name = "galactus-node-${t.goos}-${t.goarch}";
-              value = mkGalactus pkgs (t // { cmd = "galactus-node"; });
-            }) crossTargets
-          );
-        in
+        cross = lib.listToAttrs (
+          map (t: {
+            name = "galactus-node-${t.goos}-${t.goarch}";
+            value = mkGalactus pkgs (t // {cmd = "galactus-node";});
+          })
+          crossTargets
+        );
+      in
         native
         // cross
         // {
           update-go-lock = pkgs.callPackage ./nix/update-go-lock.nix {
-            gobuild-nix = import gobuild-nix { };
+            gobuild-nix = import gobuild-nix {};
           };
         }
         # QEMU, firmware and drivers for the Windows VM node (R7.6), and
@@ -158,14 +155,13 @@
         # that runtime.
         // lib.optionalAttrs (system == "x86_64-linux") (
           let
-            runtime = pkgs.callPackage ./nix/winvm.nix { };
-          in
-          {
+            runtime = pkgs.callPackage ./nix/winvm.nix {};
+          in {
             # What the Linux helper carries along (internal/node/tools).
-            galactus-node-tools = import ./nix/node-tools.nix { inherit lib pkgs; };
+            galactus-node-tools = import ./nix/node-tools.nix {inherit lib pkgs;};
             galactus-winvm-runtime = runtime;
-            galactus-winvm = (mkGalactus pkgs { cmd = "galactus-winvm"; }).overrideAttrs (old: {
-              nativeBuildInputs = old.nativeBuildInputs ++ [ pkgs.makeWrapper ];
+            galactus-winvm = (mkGalactus pkgs {cmd = "galactus-winvm";}).overrideAttrs (old: {
+              nativeBuildInputs = old.nativeBuildInputs ++ [pkgs.makeWrapper];
               postFixup = ''
                 wrapProgram $out/bin/galactus-winvm ${lib.escapeShellArgs runtime.wrapperArgs}
               '';
@@ -173,82 +169,82 @@
           }
         )
         // {
-          default = if isLinux then native.galactusd else native.galactus-node;
+          default =
+            if isLinux
+            then native.galactusd
+            else native.galactus-node;
           # Turn a machine reachable over SSH into one of dataplane/.
-          install-fleet-machine = pkgs.callPackage ./nix/install-machine.nix { role = "fleet"; };
-          install-cluster-machine = pkgs.callPackage ./nix/install-machine.nix { role = "cluster"; };
-          install-deployment-machine = pkgs.callPackage ./nix/install-machine.nix { role = "deployment"; };
+          install-fleet-machine = pkgs.callPackage ./nix/install-machine.nix {role = "fleet";};
+          install-cluster-machine = pkgs.callPackage ./nix/install-machine.nix {role = "cluster";};
+          install-deployment-machine = pkgs.callPackage ./nix/install-machine.nix {role = "deployment";};
         }
-      );
+    );
 
-      apps = forAll (
-        system: pkgs: {
-          galactus-node = {
-            type = "app";
-            program = lib.getExe self.packages.${system}.galactus-node;
-            meta.description = "Galactus node helper";
-          };
-        }
-      );
+    apps = forAll (
+      system: pkgs: {
+        galactus-node = {
+          type = "app";
+          program = lib.getExe self.packages.${system}.galactus-node;
+          meta.description = "Galactus node helper";
+        };
+      }
+    );
 
-      devShells = forAll (
-        system: pkgs:
-        let
-          agentPkgs = pkgsWithAgents system;
-          available = p: lib.meta.availableOn pkgs.stdenv.hostPlatform p;
-        in
-        {
-          default = pkgs.mkShell {
-            packages =
-              (with pkgs; [
-                go
-                gopls
-                gotools
-                git
-                sqlite
-                jq
-                nixos-anywhere
-                nixos-rebuild-ng
-                nixfmt
-                # internal/deploy tests use the real ssh client and restic.
-                openssh
-                restic
-              ])
-              ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux (
-                with pkgs;
-                [
-                  bubblewrap
-                  podman
-                ]
-              )
-              # The agent CLIs galactusd drives, for manual and adapter tests.
-              ++ lib.filter available (
-                with agentPkgs;
+    devShells = forAll (
+      system: pkgs: let
+        agentPkgs = pkgsWithAgents system;
+        available = p: lib.meta.availableOn pkgs.stdenv.hostPlatform p;
+      in {
+        default = pkgs.mkShell {
+          packages =
+            (with pkgs; [
+              go
+              gopls
+              gotools
+              git
+              sqlite
+              jq
+              nixos-anywhere
+              nixos-rebuild-ng
+              nixfmt
+              just
+              # internal/deploy tests use the real ssh client and restic.
+              openssh
+              restic
+            ])
+            ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux (
+              with pkgs; [
+                bubblewrap
+                podman
+              ]
+            )
+            # The agent CLIs galactusd drives, for manual and adapter tests.
+            ++ lib.filter available (
+              with agentPkgs;
                 [
                   claude-code
                   codex
                   gemini-cli
                 ]
                 ++ lib.optional (agentPkgs ? antigravity-cli) antigravity-cli
-              );
-          };
-        }
-      );
+            );
+        };
+      }
+    );
 
-      checks = forLinux (
-        system: pkgs:
-        let
-          p = self.packages.${system};
-          vm =
-            probe:
-            import ./nix/tests/galactus.nix {
-              inherit pkgs modules probe;
-              inherit (p) galactusd galactus galactus-node;
-            };
-        in
+    checks = forLinux (
+      system: pkgs: let
+        p = self.packages.${system};
+        vm = probe:
+          import ./nix/tests/galactus.nix {
+            inherit pkgs modules probe;
+            inherit (p) galactusd galactus galactus-node;
+          };
+      in
         import ./nix/checks.nix {
           inherit (p) galactusd;
-          inherit (pkgs)
+          inherit
+            (pkgs)
             git
             jq
             lib
@@ -290,7 +286,7 @@
         }
         // lib.optionalAttrs (system == "x86_64-linux") {
           # The programs in internal/node/tools are those of this nixpkgs.
-          node-tools = pkgs.runCommand "node-tools" { } ''
+          node-tools = pkgs.runCommand "node-tools" {} ''
             mkdir -p internal/node
             cp -r ${./internal/node/tools} internal/node/tools
             cp -r ${./tools} tools
@@ -301,31 +297,29 @@
         // {
           # The machines of dataplane/ evaluate, without building them. The
           # update script is built: that lints it.
-          dataplane =
-            let
-              machine =
-                make: extra:
-                (make [
-                  {
-                    nixpkgs.hostPlatform = system;
-                    networking.hostName = "check";
-                    galactus.machine = {
-                      disk = "/dev/vda";
-                      authorizedKeys = [ "ssh-ed25519 AAAA check" ];
-                    };
-                    system.stateVersion = "27.05";
-                  }
-                  extra
-                ]).config;
-              fleet = machine self.lib.fleetMachine {
-                services.galactus-node.enrolment.url = "https://check:8421";
-              };
-              drv = config: builtins.unsafeDiscardStringContext config.system.build.toplevel.drvPath;
-            in
+          dataplane = let
+            machine = make: extra:
+              (make [
+                {
+                  nixpkgs.hostPlatform = system;
+                  networking.hostName = "check";
+                  galactus.machine = {
+                    disk = "/dev/vda";
+                    authorizedKeys = ["ssh-ed25519 AAAA check"];
+                  };
+                  system.stateVersion = "27.05";
+                }
+                extra
+              ]).config;
+            fleet = machine self.lib.fleetMachine {
+              services.galactus-node.enrolment.url = "https://check:8421";
+            };
+            drv = config: builtins.unsafeDiscardStringContext config.system.build.toplevel.drvPath;
+          in
             pkgs.writeText "dataplane" ''
               ${drv fleet}
-              ${drv (machine self.lib.clusterMachine { })}
-              ${drv (machine self.lib.deploymentMachine { })}
+              ${drv (machine self.lib.clusterMachine {})}
+              ${drv (machine self.lib.deploymentMachine {})}
               ${fleet.systemd.services.galactus-machine-update.serviceConfig.ExecStart}
             '';
         }
@@ -347,12 +341,12 @@
             };
           };
         }
-      );
+    );
 
-      # `nix fmt`: nixfmt over the packaging files. Templates and other
-      # files under internal/ belong to their package owners and are left alone.
-      formatter = forAll (
-        system: pkgs:
+    # `nix fmt`: nixfmt over the packaging files. Templates and other
+    # files under internal/ belong to their package owners and are left alone.
+    formatter = forAll (
+      system: pkgs:
         pkgs.nixfmt-tree.override {
           settings.formatter.nixfmt.excludes = [
             "internal/**"
@@ -361,67 +355,62 @@
             "nix/tests/deploy.nix" # owned by the deployments owner
           ];
         }
-      );
+    );
 
-      # A machine of dataplane/ from its own modules, with the nixpkgs this
-      # repository is locked to.
-      lib = {
-        fleetMachine =
-          modules: nixpkgs.lib.nixosSystem { modules = [ self.nixosModules.fleet-machine ] ++ modules; };
-        clusterMachine =
-          modules: nixpkgs.lib.nixosSystem { modules = [ self.nixosModules.cluster-machine ] ++ modules; };
-        deploymentMachine =
-          modules: nixpkgs.lib.nixosSystem { modules = [ self.nixosModules.deployment-machine ] ++ modules; };
+    # A machine of dataplane/ from its own modules, with the nixpkgs this
+    # repository is locked to.
+    lib = {
+      fleetMachine = modules: nixpkgs.lib.nixosSystem {modules = [self.nixosModules.fleet-machine] ++ modules;};
+      clusterMachine = modules: nixpkgs.lib.nixosSystem {modules = [self.nixosModules.cluster-machine] ++ modules;};
+      deploymentMachine = modules: nixpkgs.lib.nixosSystem {modules = [self.nixosModules.deployment-machine] ++ modules;};
+    };
+
+    templates = {
+      fleet-machine = {
+        path = ./dataplane/fleet;
+        description = "A machine that is only a Galactus node";
       };
-
-      templates = {
-        fleet-machine = {
-          path = ./dataplane/fleet;
-          description = "A machine that is only a Galactus node";
-        };
-        cluster-machine = {
-          path = ./dataplane/cluster;
-          description = "A machine of the production cluster";
-        };
-        deployment-machine = {
-          path = ./dataplane/deployment;
-          description = "A server Galactus deploys projects to";
-        };
+      cluster-machine = {
+        path = ./dataplane/cluster;
+        description = "A machine of the production cluster";
       };
+      deployment-machine = {
+        path = ./dataplane/deployment;
+        description = "A server Galactus deploys projects to";
+      };
+    };
 
-      nixosModules = {
-        galactus =
-          { pkgs, ... }:
-          {
-            imports = [
-              ./nix/module.nix
-              ./nix/self-update.nix
-            ];
-            services.galactus = {
-              package = lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.galactusd;
-              cliPackage = lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.galactus;
-              machineInstaller =
-                lib.mkDefault
-                  self.packages.${pkgs.stdenv.hostPlatform.system}.install-fleet-machine;
-              clusterInstaller =
-                lib.mkDefault
-                  self.packages.${pkgs.stdenv.hostPlatform.system}.install-cluster-machine;
-              # Agent CLIs from their own, newer pin of nixpkgs (see inputs).
-              agents = lib.mkDefault (
-                let
-                  ap = import nixpkgs-agents {
-                    system = pkgs.stdenv.hostPlatform.system;
-                    config.allowUnfreePredicate = p: builtins.elem (lib.getName p) unfreeAgents;
-                  };
-                in
-                {
-                  claude = ap.claude-code;
-                  codex = ap.codex;
-                  antigravity = ap.antigravity-cli;
-                }
-              );
-            };
+    nixosModules =
+      {
+        galactus = {pkgs, ...}: {
+          imports = [
+            ./nix/module.nix
+            ./nix/self-update.nix
+          ];
+          services.galactus = {
+            package = lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.galactusd;
+            cliPackage = lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.galactus;
+            machineInstaller =
+              lib.mkDefault
+              self.packages.${pkgs.stdenv.hostPlatform.system}.install-fleet-machine;
+            clusterInstaller =
+              lib.mkDefault
+              self.packages.${pkgs.stdenv.hostPlatform.system}.install-cluster-machine;
+            # Agent CLIs from their own, newer pin of nixpkgs (see inputs).
+            agents = lib.mkDefault (
+              let
+                ap = import nixpkgs-agents {
+                  system = pkgs.stdenv.hostPlatform.system;
+                  config.allowUnfreePredicate = p: builtins.elem (lib.getName p) unfreeAgents;
+                };
+              in {
+                claude = ap.claude-code;
+                codex = ap.codex;
+                antigravity = ap.antigravity-cli;
+              }
+            );
           };
+        };
         galactus-node.imports = [
           ./nix/node-module.nix
           nodePackage
@@ -451,5 +440,5 @@
         # cluster: services.galactus-cluster-machine.
         cluster-base = ./nix/cluster-base.nix;
       };
-    };
+  };
 }

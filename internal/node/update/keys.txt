@@ -3,3 +3,4 @@
 # To replace a key: add the new one, let every helper update, then sign with
 # the new one and remove the old one. While there is no key here helpers do
 # not update themselves.
+KLpUPWX3J5QRPVjY+rUxYkHUl8bPnCCMg5i/SoV8058= 2026-12-23
