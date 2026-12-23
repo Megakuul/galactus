@@ -10,7 +10,7 @@ import (
 )
 
 func TestCleanup(t *testing.T) {
-	e := newEnv(t, nil)
+	e := newEnv(t)
 	e.loginAs(e.admin())
 	bob := e.user("Bob", access.RoleMember)
 	e.share(access.Project, "p1", map[string]access.Level{bob.ID: access.Read})

@@ -28,10 +28,10 @@ mkdir -p $P && head -c 5000000 /dev/zero > $P/bin && chmod 444 $P/bin && chmod 5
 		return i
 	}
 	shipped := add(`
-echo one > one.txt && git add -A && git commit -q -m "Add one" && galactus ship
+echo one > one.txt && echo one >> docs/STATUS.md && git add -A && git commit -q -m "Add one" && galactus ship
 `)
 	forgotten := add(`
-echo two > two.txt && git add -A && git commit -q -m "Add two"
+echo two > two.txt && echo two >> docs/DECISIONS.md && git add -A && git commit -q -m "Add two"
 `)
 	c.call("PUT", "/ideas/auto", map[string]any{"enabled": true, "wait_minutes": 0}, nil)
 	c.await("both ideas to get a session", 2*turnTimeout, func() (bool, string) {
@@ -67,11 +67,9 @@ echo two > two.txt && git add -A && git commit -q -m "Add two"
 	c.await("the shipped session to close and its files to go", turnTimeout, func() (bool, string) {
 		_, err := os.Lstat(base(shipped.SessionID))
 		se := c.session(shipped.SessionID)
-		return os.IsNotExist(err) && se.State == core.SessionClosed && tree(shipped.SessionID) == "", mustJSON(se)
+		left, _ := filepath.Glob(filepath.Join(s.dir, "data", "sessions", ".removing-*"))
+		return os.IsNotExist(err) && len(left) == 0 && se.State == core.SessionClosed && tree(shipped.SessionID) == "", mustJSON(se) + " " + strings.Join(left, " ")
 	})
-	if left, _ := filepath.Glob(filepath.Join(s.dir, "data", "sessions", ".removing-*")); len(left) != 0 {
-		t.Errorf("half deleted: %v", left)
-	}
 	evs := c.events(shipped.SessionID, 0)
 	var last struct {
 		Auto   bool   `json:"auto_closed"`
@@ -98,7 +96,7 @@ echo two > two.txt && git add -A && git commit -q -m "Add two"
 	}
 	// Once it is delivered, it goes too; the user did that, so it counts as
 	// the user's session from the message on.
-	c.agentSh(forgotten.SessionID, "galactus sync > /dev/null; git rebase -q origin/main && galactus ship")
+	c.agentSh(forgotten.SessionID, "galactus sync > /dev/null; git rebase -q origin/main && echo shipped >> docs/DECISIONS.md && git commit -q -a -m \"Note it\" && galactus ship")
 	c.call("PUT", "/sessions/cleanup", map[string]any{"other_minutes": 0}, nil)
 	c.await("the other session to close", turnTimeout, func() (bool, string) {
 		_, err := os.Lstat(base(forgotten.SessionID))
