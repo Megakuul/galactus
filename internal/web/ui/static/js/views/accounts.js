@@ -6,7 +6,7 @@ import { h, icon, mount as fill, reconcile, isTouch } from '../core/dom.js';
 import { scope } from '../core/store.js';
 import * as api from '../core/api.js';
 import * as data from '../core/data.js';
-import { agentLabel, agentShort, isZeroTime, plural } from '../lib/format.js';
+import { agentLabel, agentShort, isZeroTime, plural, usageLimits } from '../lib/format.js';
 import {
   sheet, confirm, busy, button, iconButton, pill, tag, avatar, meter, countdown, timeEl, toggle, field,
   gate, skeleton, empty, note, section, pageHead, pullToRefresh, toast, toastError,
@@ -47,6 +47,12 @@ function stateOfAccount(a) {
   return known(u.window_percent) || known(u.weekly_percent) ? 'ready' : 'unknown';
 }
 
+/** What the check's toast says about usage, by the limits the plan has. */
+const usedText = (u) => [
+  known(u.window_percent) ? `${Math.round(u.window_percent)}% of the window used` : '',
+  !known(u.window_percent) && known(u.weekly_percent) ? `${Math.round(u.weekly_percent)}% of the week used` : '',
+].find(Boolean) || 'no usage numbers yet';
+
 /** Asks the account's CLI for plan, models and usage, and says what came of it. */
 async function checkAccount(a, { quiet = false } = {}) {
   const next = await api.accounts.check(a.id);
@@ -56,7 +62,7 @@ async function checkAccount(a, { quiet = false } = {}) {
   const n = (info.models || []).length;
   if (info.logged_in === false) toast({ title: `${next.label || 'Account'} is not logged in`, body: 'Log in once through its CLI; plan, models and usage are read right after.' }, { tone: 'warning' });
   else if (info.error) toast({ title: `${next.label || 'Account'} could not be read`, body: info.error }, { tone: 'danger' });
-  else toast({ title: `${next.label || 'Account'} checked`, body: [info.plan, n ? plural(n, 'model') : '', known((next.usage || {}).window_percent) ? `${Math.round(next.usage.window_percent)}% of the window used` : 'no usage numbers yet'].filter(Boolean).join(' · ') }, { tone: 'ok' });
+  else toast({ title: `${next.label || 'Account'} checked`, body: [info.plan, n ? plural(n, 'model') : '', usedText(next.usage || {})].filter(Boolean).join(' · ') }, { tone: 'ok' });
   return next;
 }
 
@@ -229,6 +235,8 @@ export function mount(root, _params, ctx) {
     const week = meter('Week');
     const winReset = h('div', { class: 'ac-reset' });
     const weekReset = h('div', { class: 'ac-reset' });
+    const winBox = h('div', null, win, winReset);
+    const weekBox = h('div', null, week, weekReset);
     const hint = h('p', { class: 'ac-hint' });
     const sessions = h('a', { class: 'ac-fact', href: '/sessions' });
     const updated = h('span', { class: 'ac-fact' });
@@ -252,7 +260,7 @@ export function mount(root, _params, ctx) {
     const remove = iconButton('trash', 'Remove account', { onclick: () => removeAccount(cur) });
     const el = h('article', { class: 'card ac-card' },
       h('div', { class: 'card-head' }, h('div', { class: 'grow' }, title, tags), state),
-      h('div', { class: 'ac-meters' }, h('div', null, win, winReset), h('div', null, week, weekReset)),
+      h('div', { class: 'ac-meters' }, winBox, weekBox),
       hint,
       models,
       h('div', { class: 'ac-facts' }, sessions, updated),
@@ -301,6 +309,9 @@ export function mount(root, _params, ctx) {
             h('div', { class: 'xs muted' }, h('span', { class: 'mono' }, m.id), m.resolved ? [' → ', h('span', { class: 'mono' }, m.resolved)] : null,
               m.efforts && m.efforts.length ? ` · effort ${m.efforts.join(', ')}` : '', m.features && m.features.length ? ` · ${m.features.join(', ')}` : '')))));
       }
+      const has = usageLimits(u);
+      winBox.hidden = !has.window;
+      weekBox.hidden = !has.week;
       win.update(u.window_percent);
       week.update(u.weekly_percent);
       resetLine(winReset, u.window_resets, `${u.window_resets}|${future(u.window_resets)}`);

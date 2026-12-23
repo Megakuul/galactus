@@ -689,11 +689,16 @@ func (b *Bot) cmdUsage(i *dg.Interaction) {
 	var lines []string
 	for _, a := range as {
 		u := a.Usage
-		l := fmt.Sprintf("• **%s** (%s) · window %s", a.Label, a.Provider, pct(u.WindowPercent))
+		l := fmt.Sprintf("• **%s** (%s)", a.Label, a.Provider)
+		if !u.NoWindow {
+			l += " · window " + pct(u.WindowPercent)
+		}
 		if u.WindowResets.After(now) {
 			l += " resets <t:" + fmt.Sprint(u.WindowResets.Unix()) + ":R>"
 		}
-		l += " · week " + pct(u.WeeklyPercent)
+		if !u.NoWeekly {
+			l += " · week " + pct(u.WeeklyPercent)
+		}
 		if u.WeeklyResets.After(now) {
 			l += " resets <t:" + fmt.Sprint(u.WeeklyResets.Unix()) + ":R>"
 		}

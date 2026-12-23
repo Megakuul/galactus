@@ -43,7 +43,11 @@ func spare(u core.Usage, reserve float64, now time.Time) (ok bool, at time.Time)
 		used   float64
 		resets time.Time
 		length time.Duration
-	}{{u.WindowPercent, u.WindowResets, windowPeriod}, {u.WeeklyPercent, u.WeeklyResets, weekPeriod}} {
+		none   bool
+	}{{u.WindowPercent, u.WindowResets, windowPeriod, u.NoWindow}, {u.WeeklyPercent, u.WeeklyResets, weekPeriod, u.NoWeekly}} {
+		if p.none {
+			continue // the plan has no such limit
+		}
 		used := p.used
 		if used < 0 {
 			used = unknownPercent
@@ -78,8 +82,10 @@ func left(u core.Usage, now time.Time) float64 {
 	for _, p := range []struct {
 		used   float64
 		resets time.Time
-	}{{u.WindowPercent, u.WindowResets}, {u.WeeklyPercent, u.WeeklyResets}} {
+		none   bool
+	}{{u.WindowPercent, u.WindowResets, u.NoWindow}, {u.WeeklyPercent, u.WeeklyResets, u.NoWeekly}} {
 		switch {
+		case p.none:
 		case !p.resets.IsZero() && !p.resets.After(now):
 		case p.used < 0:
 			l = min(l, 100-unknownPercent)

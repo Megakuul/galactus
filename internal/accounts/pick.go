@@ -24,6 +24,8 @@ import (
 // is known to be mostly used up, but an account known to be lightly used is
 // preferred over one we know nothing about.
 //
+// A limit the plan does not have (NoWindow, NoWeekly) counts as 0.
+//
 // headroom = 100 - max(effective window %, effective weekly %), because
 // whichever allowance runs out first ends the session. Higher wins. Headroom
 // is compared in whole percent, since reports are not more precise than that
@@ -79,8 +81,13 @@ func Headroom(u core.Usage, now time.Time) float64 {
 	if limited, _ := limitedUntil(u, now); limited {
 		return 0
 	}
-	used := max(effectivePercent(u.WindowPercent, u.WindowResets, now),
-		effectivePercent(u.WeeklyPercent, u.WeeklyResets, now))
+	var used float64
+	if !u.NoWindow {
+		used = effectivePercent(u.WindowPercent, u.WindowResets, now)
+	}
+	if !u.NoWeekly {
+		used = max(used, effectivePercent(u.WeeklyPercent, u.WeeklyResets, now))
+	}
 	return max(100-used, 0)
 }
 

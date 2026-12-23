@@ -4,7 +4,7 @@
 import { h, icon, mount } from '../../core/dom.js';
 import * as api from '../../core/api.js';
 import * as data from '../../core/data.js';
-import { agentLabel, fmtCount, fmtBytes, STATE_LABEL, stateTone, plural, isZeroTime, fmtDuration, secondsBetween, shortCommit } from '../../lib/format.js';
+import { agentLabel, fmtCount, fmtBytes, STATE_LABEL, stateTone, plural, isZeroTime, usageLimits, fmtDuration, secondsBetween, shortCommit } from '../../lib/format.js';
 import { activity, touchedFiles, toolsIn } from '../../lib/timeline.js';
 import { shortPath } from '../../lib/tools.js';
 import { diffStat, fileDiff, fileView, markdown } from '../../ui/content.js';
@@ -80,6 +80,7 @@ export function createPanel(model, ctx, { onShowPlan, onShip, onHandoff, onSync,
     const parts = [h('div', { class: 'panel-activity', dataset: { tone: act.tone } }, act.tone === 'live' ? h('span', { class: 'orbit is-live' }) : null, h('span', { class: act.code ? 'mono small' : null }, act.text)), rows];
     if (acct) {
       const u = acct.usage || {};
+      const has = usageLimits(u);
       const win = meter('5-hour window', { thin: true });
       win.update(u.window_percent);
       const week = meter('Week', { thin: true });
@@ -87,7 +88,7 @@ export function createPanel(model, ctx, { onShowPlan, onShip, onHandoff, onSync,
       const limited = !isZeroTime(u.limited_until) && new Date(u.limited_until) > new Date();
       parts.push(h('div', { class: 'panel-account' },
         h('div', { class: 'hstack between' }, h('a', { href: '/accounts', class: 'small' }, acct.label || 'Account'), limited ? h('span', { class: 'small' }, 'limited for ', countdown(u.limited_until)) : acct.disabled ? pill('Disabled', 'muted') : null),
-        win, week,
+        has.window ? win : null, has.week ? week : null,
         sess.state !== 'closed' ? button('Switch model or account', { size: 'sm', icon: 'handoff', onclick: onHandoff }) : null));
     } else if (sess.account_id) {
       parts.push(h('p', { class: 'faint small' }, 'The account of this session no longer exists.'));

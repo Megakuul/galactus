@@ -332,7 +332,8 @@ func validPercent(v float64) bool {
 }
 
 // mergeUsage applies a report to the stored usage as core.Accounts documents:
-// -1 percentages and zero times keep the stored value.
+// -1 percentages and zero times keep the stored value, unless the report says
+// that the plan has no such limit.
 func mergeUsage(old, u core.Usage, now time.Time) core.Usage {
 	m := old
 	// A fresh percentage without its reset time belongs to the current
@@ -340,12 +341,14 @@ func mergeUsage(old, u core.Usage, now time.Time) core.Usage {
 	// earlier period, and keeping it would make the new percentage count as
 	// aged out (0) right away.
 	if u.WindowPercent != -1 {
+		m.NoWindow = false
 		m.WindowPercent = u.WindowPercent
 		if u.WindowResets.IsZero() && !m.WindowResets.After(now) {
 			m.WindowResets = time.Time{}
 		}
 	}
 	if u.WeeklyPercent != -1 {
+		m.NoWeekly = false
 		m.WeeklyPercent = u.WeeklyPercent
 		if u.WeeklyResets.IsZero() && !m.WeeklyResets.After(now) {
 			m.WeeklyResets = time.Time{}
@@ -356,6 +359,22 @@ func mergeUsage(old, u core.Usage, now time.Time) core.Usage {
 	}
 	if !u.WeeklyResets.IsZero() {
 		m.WeeklyResets = u.WeeklyResets
+	}
+	// Plans change: a limit the plan no longer has must not stay on record,
+	// nor keep the account blocked until its reset.
+	drop := func(pct *float64, resets *time.Time) {
+		if !resets.IsZero() && m.LimitedUntil.Sub(*resets).Abs() < time.Minute {
+			m.LimitedUntil = time.Time{}
+		}
+		*pct, *resets = -1, time.Time{}
+	}
+	if u.NoWindow && u.WindowPercent == -1 {
+		m.NoWindow = true
+		drop(&m.WindowPercent, &m.WindowResets)
+	}
+	if u.NoWeekly && u.WeeklyPercent == -1 {
+		m.NoWeekly = true
+		drop(&m.WeeklyPercent, &m.WeeklyResets)
 	}
 	if !u.LimitedUntil.IsZero() {
 		m.LimitedUntil = u.LimitedUntil

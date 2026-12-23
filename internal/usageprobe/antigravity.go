@@ -96,8 +96,13 @@ func ParseAntigravityUsage(stdout []byte, now time.Time) (core.Usage, error) {
 	u := core.Usage{WindowPercent: -1, WeeklyPercent: -1, UpdatedAt: now}
 	found := false
 	var unplaced []string
+	countOnly := false
 	for _, b := range buckets {
-		if b.disabled || b.fraction == nil {
+		if b.disabled {
+			continue
+		}
+		if b.fraction == nil {
+			countOnly = true
 			continue
 		}
 		pct := (1 - min(max(*b.fraction, 0), 1)) * 100
@@ -122,6 +127,11 @@ func ParseAntigravityUsage(stdout []byte, now time.Time) (core.Usage, error) {
 			return core.Usage{}, fmt.Errorf("usageprobe: agy reported quota buckets whose names say neither weekly nor five-hour (%s): %w", strings.Join(unplaced, ", "), ErrNoData)
 		}
 		return core.Usage{}, fmt.Errorf("usageprobe: no quota bucket with a remaining share in the output of agy usage --json: %w", ErrNoData)
+	}
+	// With every bucket placed, a kind without one is a limit the plan does
+	// not have.
+	if len(unplaced) == 0 && !countOnly {
+		u.NoWindow, u.NoWeekly = u.WindowPercent < 0, u.WeeklyPercent < 0
 	}
 	return u, nil
 }

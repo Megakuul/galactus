@@ -177,6 +177,11 @@ func ParseCodexRateLimits(stdout []byte, now time.Time) (core.Usage, error) {
 		if snap == nil || !snap.apply(&u) {
 			return core.Usage{}, fmt.Errorf("usageprobe: codex answered without a rate-limit window: %w", ErrNoData)
 		}
+		// The answer lists every window of the plan, so one that is missing
+		// does not exist, unless a window came that could not be placed.
+		if snap.placed() {
+			u.NoWindow, u.NoWeekly = u.WindowPercent < 0, u.WeeklyPercent < 0
+		}
 		return u, nil
 	}
 	return core.Usage{}, errNoAnswer
@@ -211,6 +216,16 @@ func (s codexSnapshot) apply(u *core.Usage) bool {
 		found = true
 	}
 	return found
+}
+
+// placed reports whether apply can place every window of the snapshot.
+func (s codexSnapshot) placed() bool {
+	for _, w := range []*codexWindow{s.Primary, s.Secondary} {
+		if w != nil && !(codexSnapshot{Primary: w}).apply(&core.Usage{}) {
+			return false
+		}
+	}
+	return true
 }
 
 // CodexRollout returns the newest rate-limit snapshot in the rollout files

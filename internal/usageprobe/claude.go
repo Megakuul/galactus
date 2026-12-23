@@ -132,8 +132,18 @@ func ParseClaudeUsage(stdout []byte, now time.Time) (core.Usage, error) {
 	}
 
 	found := false
+	// Which kinds of limit the answer names, readable or not: a kind that is
+	// missing from an otherwise readable answer is one the plan does not have.
+	var hasWindow, hasWeekly bool
 	if report != nil && report.RateLimits != nil {
 		for _, l := range report.RateLimits.Limits {
+			if strings.HasPrefix(l.Kind, "weekly") {
+				hasWeekly = true
+			} else {
+				// The session window, or a kind not known here that may be
+				// the window under another name.
+				hasWindow = true
+			}
 			var resets time.Time
 			if l.ResetsAt != nil {
 				// An unreadable time stays unknown; the percentage still counts.
@@ -145,8 +155,12 @@ func ParseClaudeUsage(stdout []byte, now time.Time) (core.Usage, error) {
 		}
 	}
 	if !found {
+		hasWindow, hasWeekly = false, false
 		for _, line := range strings.Split(text, "\n") {
-			m := claudeRow.FindStringSubmatch(strings.TrimSpace(line))
+			line = strings.TrimSpace(line)
+			hasWindow = hasWindow || strings.HasPrefix(line, "Current session")
+			hasWeekly = hasWeekly || strings.HasPrefix(line, "Current week")
+			m := claudeRow.FindStringSubmatch(line)
 			if m == nil {
 				continue
 			}
@@ -176,6 +190,7 @@ func ParseClaudeUsage(stdout []byte, now time.Time) (core.Usage, error) {
 		}
 		return core.Usage{}, fmt.Errorf("usageprobe: claude answered /usage without plan limits (its request for them failed, or the plan has none): %w", ErrNoData)
 	}
+	u.NoWindow, u.NoWeekly = !hasWindow, !hasWeekly
 	return u, nil
 }
 

@@ -106,7 +106,9 @@ func (s *server) background() {
 			for _, id := range []string{"acc-claude-max", "acc-codex"} {
 				if a := s.accounts[id]; a != nil && !a.Disabled && a.Usage.WindowPercent >= 0 {
 					a.Usage.WindowPercent = math.Round(clamp(a.Usage.WindowPercent+0.3+s.rng.Float64()*0.6, 0, 96)*10) / 10
-					a.Usage.WeeklyPercent = math.Round(clamp(a.Usage.WeeklyPercent+0.05+s.rng.Float64()*0.1, 0, 97)*10) / 10
+					if !a.Usage.NoWeekly {
+						a.Usage.WeeklyPercent = math.Round(clamp(a.Usage.WeeklyPercent+0.05+s.rng.Float64()*0.1, 0, 97)*10) / 10
+					}
 					a.Usage.UpdatedAt = time.Now().UTC()
 					s.publish(core.TopicAccount, a)
 				}

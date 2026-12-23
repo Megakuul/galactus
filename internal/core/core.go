@@ -300,6 +300,11 @@ type Usage struct {
 	WeeklyPercent float64   `json:"weekly_percent"`
 	WindowResets  time.Time `json:"window_resets"`
 	WeeklyResets  time.Time `json:"weekly_resets"`
+	// NoWindow and NoWeekly say that the plan has no such limit: a full
+	// report of the account's limits came without it. The percentage is then
+	// -1. A later percentage for that limit takes the mark back.
+	NoWindow bool `json:"no_window,omitempty"`
+	NoWeekly bool `json:"no_weekly,omitempty"`
 	// LimitedUntil is set when the provider reported a hard limit.
 	LimitedUntil time.Time `json:"limited_until"`
 	UpdatedAt    time.Time `json:"updated_at"`
@@ -320,6 +325,8 @@ type Accounts interface {
 	Pick(ctx context.Context, provider AgentKind, prefer string) (Account, error)
 	// ReportUsage merges: percentages of -1 and zero times keep the stored
 	// value, so a caller that only knows LimitedUntil can send just that.
+	// NoWindow and NoWeekly drop the stored value of a limit the plan does
+	// not have (any more).
 	ReportUsage(ctx context.Context, id string, u Usage) error
 	// ReportInfo stores what the account's CLI said about itself, replacing
 	// the earlier report. A report without models (a failed check) keeps the

@@ -3,6 +3,16 @@
 const GO_ZERO = /^0001-01-01/;
 
 /** True for a missing timestamp or Go's zero time.Time. */
+/**
+ * Which usage limits to show for an account. A limit the plan does not have is
+ * left out, and so is one nothing is known about while the other is known.
+ */
+export function usageLimits(u) {
+  const known = (p) => typeof p === 'number' && Number.isFinite(p) && p >= 0;
+  const { window_percent: win, weekly_percent: week, no_window: noWin, no_weekly: noWeek } = u || {};
+  return { window: !noWin && (known(win) || !known(week)), week: !noWeek && (known(week) || !known(win)) };
+}
+
 export function isZeroTime(t) {
   return !t || (typeof t === 'string' && GO_ZERO.test(t)) || Number.isNaN(new Date(t).getTime());
 }

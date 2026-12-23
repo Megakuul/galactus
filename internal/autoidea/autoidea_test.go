@@ -22,6 +22,7 @@ func TestSpare(t *testing.T) {
 	}{
 		{"nothing used", core.Usage{}, true, time.Time{}},
 		{"unknown counts as half used", core.Usage{WindowPercent: -1, WeeklyPercent: -1}, true, time.Time{}},
+		{"a limit the plan lacks does not count", core.Usage{WindowPercent: 5, WeeklyPercent: -1, NoWeekly: true, WeeklyResets: t0.Add(time.Hour)}, true, time.Time{}},
 		{"reserve reached, reset unknown", core.Usage{WindowPercent: 70}, false, time.Time{}},
 		{"early in the window the reserve is whole", core.Usage{WindowPercent: 70, WindowResets: t0.Add(5 * time.Hour)}, false, t0.Add(75 * time.Minute)},
 		{"later the same use is fine", core.Usage{WindowPercent: 70, WindowResets: t0.Add(3 * time.Hour)}, true, time.Time{}},
