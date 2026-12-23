@@ -243,7 +243,7 @@ its first message.
 - **The console's "Add a node" dialog**, with the installation by the server,
   in headless Chromium against the demo server, wide and phone-sized, without
   script errors.
-- **Several installations at once** (D74): the queue, taking one out, a restart
+- **Several installations at once** (D75): the queue, taking one out, a restart
   and the tokens in `internal/deploy/machines_test.go` with a stand-in for the
   installer; the dialogs and the list in headless Chromium against the demo
   server, wide and phone-sized, for the cluster and the fleet. Not run: two real
@@ -308,6 +308,26 @@ are symlinks; fixed. A project with a flake did not notice the missing programs.
 Not run: the new helper on the owner's desktop and laptop; `strong` with a GPU,
 with a VPN or on a distribution other than NixOS; Xcode and simulators in the
 macOS sandbox. Windows only compiles, and has no isolation to test.
+
+### Room a machine keeps for itself (D74): what was run
+
+- Rules, scheduler, rerun and console: Go and JavaScript tests, and the limits
+  of a node in headless Chromium against the demo server.
+- The guard ending a real job that holds 200 MB, with a made-up figure for the
+  machine's free memory: on the Mac (M4) and on Linux. In
+  a NixOS VM (`vm-isolation`) also with rootless podman, a systemd scope and a
+  delegated cgroup, where the job had the raised OOM score each time. The VM ran
+  emulated, in two parts: the other container tests, then the guard's alone.
+- What the system reports as available memory was read on the Mac and on Linux
+  and compared with `vm_stat` and `free`.
+- The end-to-end suite passes on a node with bubblewrap taken off the PATH. With
+  it, every test that starts an agent fails there, because bubblewrap may not
+  set a host name inside a job's container.
+
+Not run: a machine really driven out of memory or disk; Windows (only
+compiled); the 90 % cap of the nix daemon in the NixOS module (evaluated only).
+The guard looks once a second, so a program outside of any limit that takes
+gigabytes within that second is left to the kernel.
 
 ### Production cluster: what was run
 

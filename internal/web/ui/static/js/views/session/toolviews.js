@@ -399,7 +399,7 @@ function matchJob(item, env) {
   const t0 = new Date(item.time).getTime() - 5000;
   const t1 = item.endTime ? new Date(item.endTime).getTime() + 2000 : Infinity;
   const at = (j) => new Date(j.created_at).getTime();
-  const lostRun = (j) => !!(j.exit && j.exit.reason === 'node_lost');
+  const lostRun = (j) => !!(j.exit && ['node_lost', 'low_memory'].includes(j.exit.reason));
   const mine = [];
   let exact = null;
   for (const j of jobs) {
@@ -460,7 +460,7 @@ function runCard(item, env) {
   const before = (job && lastLost.get(job.id)) || [];
   if (before.length) {
     const names = [...new Set(before.map((j) => data.nodeName(j.node_id)).filter(Boolean))].join(', ');
-    facts.append(tag(`run again after ${names || 'a machine'} was lost`, { icon: 'refresh', tone: 'warning', title: `${plural(before.length, 'earlier run')} of this command lost its machine mid-run; it was started again from the beginning.` }));
+    facts.append(tag(`run again after ${names || 'a machine'} gave out`, { icon: 'refresh', tone: 'warning', title: `${plural(before.length, 'earlier run')} of this command lost its machine or ran it short of memory; it was started again from the beginning.` }));
   }
   if (job && job.exit && job.exit.peak_memory_bytes) facts.append(tag(`peak ${fmtBytes(job.exit.peak_memory_bytes)}`, { icon: 'memory' }));
   if (facts.children.length) el.append(facts);

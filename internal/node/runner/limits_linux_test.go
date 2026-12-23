@@ -697,3 +697,17 @@ func TestNixDevelop(t *testing.T) {
 		})
 	}
 }
+
+// TestGuardEndsJobHere runs guardEndsJob with every way to run jobs that works
+// on this machine.
+func TestGuardEndsJobHere(t *testing.T) {
+	configs := hardConfigs(t)
+	configs["soft"] = Config{Mode: "native", Limiter: "soft"}
+	for name, cfg := range configs {
+		t.Run(name, func(t *testing.T) {
+			if out := guardEndsJob(t, cfg, "cat /proc/self/oom_score_adj"); !strings.HasPrefix(out, jobOOMScore+"\n") {
+				t.Errorf("oom_score_adj of the job: %q", out)
+			}
+		})
+	}
+}

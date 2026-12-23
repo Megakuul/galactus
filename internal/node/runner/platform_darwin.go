@@ -21,6 +21,25 @@ func systemMemory() uint64 {
 	return v
 }
 
+// availableMemory is what is free or can be dropped at once: file caches and
+// what programs marked as purgeable. kern.memorystatus_level, which macOS warns
+// programs by, also counts everything that could still be compressed and stays
+// high until the Mac is already crawling.
+func availableMemory() (uint64, bool) {
+	var pages uint64
+	for _, name := range []string{"vm.page_free_count", "vm.page_pageable_external_count", "vm.page_purgeable_count"} {
+		n, err := unix.SysctlUint32(name)
+		if err != nil {
+			return 0, false
+		}
+		pages += uint64(n)
+	}
+	return pages * uint64(unix.Getpagesize()), pages > 0
+}
+
+// sacrificeFirst: macOS chooses by itself what it ends.
+func sacrificeFirst(int) {}
+
 // ru_maxrss is in bytes on macOS (kilobytes on Linux).
 func maxRSSBytes(ru *syscall.Rusage) uint64 { return uint64(ru.Maxrss) }
 

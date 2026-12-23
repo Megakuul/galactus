@@ -642,12 +642,17 @@ func runHelper(ctx context.Context, stop func(), args []string) error {
 		publishStatus(c.stateDir, helperStatus{Status: s, PID: os.Getpid(), Updated: time.Now(), Name: id.Name, URL: id.URL})
 	}
 	a, err := agent.New(agent.Config{
-		URL:              id.URL,
-		HTTPClient:       client,
-		Version:          helperVersion(),
-		Runner:           r,
-		Capabilities:     caps.current,
-		Load:             sampler.Sample,
+		URL:          id.URL,
+		HTTPClient:   client,
+		Version:      helperVersion(),
+		Runner:       r,
+		Capabilities: caps.current,
+		Load: func(ctx context.Context) proto.Load {
+			l := sampler.Sample(ctx)
+			l.MemoryAvailableBytes, _ = r.AvailableMemory()
+			l.DiskLow = r.DiskLow()
+			return l
+		},
 		Screenshot:       screenshot.Capture,
 		AllowScreenshots: func() bool { return owner.get().AllowScreenshots && r.Level() != proto.IsolationStrong },
 		DisconnectGrace:  *grace,
@@ -712,27 +717,40 @@ func runHelper(ctx context.Context, stop func(), args []string) error {
 
 // collectWorkspaces keeps the workspaces within the disk budget: once at
 // start and then hourly, which is often enough for something that grows by
-// builds and cheap enough for a walk over every workspace.
+// builds and cheap enough for a walk over every workspace. When the disk is
+// nearly full it does not wait for the hour and removes more than the budget
+// asks for.
 func collectWorkspaces(ctx context.Context, workDir string, budget int64) {
-	t := time.NewTicker(time.Hour)
+	t := time.NewTicker(time.Minute)
 	defer t.Stop()
+	var last time.Time
 	for {
-		ws, err := runner.GC(workDir, runner.GCOptions{Budget: budget})
+		missing := runner.DiskMissing(workDir)
+		// A full disk may be full of other things: no walk every minute.
+		wait := time.Hour
+		if missing > 0 {
+			wait = 10 * time.Minute
+		}
+		if time.Since(last) < wait {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+			continue
+		}
+		last = time.Now()
+		ws, err := runner.GC(workDir, runner.GCOptions{Budget: budget, Free: int64(missing)})
 		if err != nil {
 			log.Printf("workspace garbage collection: %v", err)
 		}
 		for _, u := range ws {
 			switch {
 			case u.Removed:
-				log.Printf("workspace %s removed: %s, not used since %s, and the workspaces exceeded their budget of %s", u.ID, mib(u.Bytes), u.LastUsed.Local().Format(time.DateTime), mib(budget))
+				log.Printf("workspace %s removed: %s, not used since %s, and the workspaces exceeded their budget of %s or the disk was nearly full", u.ID, mib(u.Bytes), u.LastUsed.Local().Format(time.DateTime), mib(budget))
 			case u.Err != nil:
 				log.Printf("workspace %s could not be removed: %v", u.ID, u.Err)
 			}
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
 		}
 	}
 }

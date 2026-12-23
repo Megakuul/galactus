@@ -83,9 +83,9 @@ pkgs.testers.runNixOSTest {
         node.wait_for_unit("multi-user.target")
         uid = node.succeed("id -u galactus-node").strip()
         node.wait_for_unit(f"user@{uid}.service")
-        out = node.succeed(as_user("galactus-node", "${runnerTest}/bin/runner-test -test.v -test.run 'TestContainer|TestStrong' -test.timeout 20m 2>&1"))
+        out = node.succeed(as_user("galactus-node", "${runnerTest}/bin/runner-test -test.v -test.run 'TestContainer|TestStrong|TestGuard' -test.timeout 20m 2>&1"))
         print(out)
-        for name in ["TestContainerEndToEnd", "TestContainerStrong", "TestStrongWalls"]:
+        for name in ["TestContainerEndToEnd", "TestContainerStrong", "TestStrongWalls", "TestGuardEndsJobHere/container", "TestGuardEndsJobHere/cgroup", "TestGuardEndsJobHere/scope"]:
             assert f"--- PASS: {name}" in out, f"{name} did not run"
   '';
 }

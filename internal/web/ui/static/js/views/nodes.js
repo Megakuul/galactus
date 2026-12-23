@@ -17,6 +17,7 @@ import { liveLog } from '../ui/content.js';
 import { installList, openMachineInstall } from './machine.js';
 import { chipMark, nodeNameProblem, osMark, vendorName } from '../lib/vendor.js';
 import * as iso from '../lib/isolation.js';
+import { grantedOf, reserveOf, shortOf } from '../lib/reserve.js';
 import { GiB, clamp, debounce, fmtBytes, fmtCores, fmtDuration, fmtPercent, isZeroTime, plural, secondsBetween } from '../lib/format.js';
 
 // ------------------------------------------------------------ node facts
@@ -73,15 +74,14 @@ const gib = (bytes) => {
 
 /**
  * What the agents may use on a node. A zero limit means "not set": the
- * helper then lends half the machine (see proto.Limits).
+ * helper then lends half the machine. Some of it is never lent (lib/reserve.js).
  */
 function grantOf(n) {
   const l = n.limits || {};
   const threads = cpuOf(n).threads || 0;
   const mem = capsOf(n).memory_bytes || 0;
   return {
-    cores: l.cores > 0 ? l.cores : threads / 2,
-    memory: l.memory_bytes > 0 ? l.memory_bytes : mem / 2,
+    ...grantedOf(l, threads, mem),
     paused: !!l.paused,
     defaultCores: !(l.cores > 0),
     defaultMemory: !(l.memory_bytes > 0),
@@ -92,6 +92,8 @@ function grantOf(n) {
 function nodeState(n) {
   if (!n.online) return { key: 'offline', text: 'Offline', tone: 'muted' };
   if (n.limits && n.limits.paused) return { key: 'paused', text: 'Paused', tone: 'warning' };
+  const short = shortOf(n);
+  if (short) return { key: 'short', text: `Short of ${short}`, tone: 'warning' };
   if (loadOf(n).on_battery) return { key: 'battery', text: 'On battery', tone: 'warning' };
   return { key: 'online', text: 'Online', tone: 'ok' };
 }
@@ -542,11 +544,13 @@ function limitsSection(s, n) {
   const known = threads > 0 && total > 0;
   // Zero means "use the helper's default" on the wire, so the sliders stop
   // one step above it; Pause is how nothing is lent.
-  const coreMax = Math.max(0.5, threads);
-  const memStep = total / GiB <= 16 ? 0.5 : 1;
-  const memMax = Math.max(memStep, Math.floor(total / GiB / memStep) * memStep);
-  // The top of the slider is the whole machine, not the rounded-down figure.
-  const toBytes = (v) => (v >= memMax && total ? total : Math.round(v * GiB));
+  const keep = reserveOf(threads, total);
+  const most = total - keep.memory;
+  const coreMax = Math.max(0.5, Math.floor((threads - keep.cores) * 2) / 2);
+  const memStep = total / GiB <= 17 ? 0.5 : 1;
+  const memMax = Math.max(memStep, Math.floor(most / GiB / memStep) * memStep);
+  // The top of the slider is all that can be lent, not the rounded-down figure.
+  const toBytes = (v) => (v >= memMax && total ? most : Math.round(v * GiB));
   const fromBytes = (b) => clamp(Math.round(b / GiB / memStep) * memStep, memStep, memMax);
   const fromCores = (c) => clamp(Math.round(c * 2) / 2, 0.5, coreMax);
 
@@ -657,12 +661,14 @@ function limitsSection(s, n) {
     control('Cores the agent may use', cores, coreHint, coreUse),
     control('Memory', mem, memHint, memUse),
     setting('Pause this node', 'No new jobs start here and running ones are frozen until you resume.', pause));
+  const kept = h('p', { class: 'small muted' }, `${fmtCores(keep.cores)} ${keep.cores === 1 ? 'core' : 'cores'} and ${gib(keep.memory)} GiB always stay with the machine, so that it keeps running at the highest setting. If its memory runs out all the same, it gets no new jobs, and then the job that holds the most is ended.`);
+  kept.hidden = !known;
   const advisory = note('Limits are advisory on this machine. It has no way to enforce them, so jobs are scheduled within them but a job can use more than it was given.', { tone: 'warning', icon: 'alert' });
   const unknown = note('This node has not reported its hardware yet, so there is nothing to divide. The controls unlock when it connects.');
   unknown.hidden = known;
 
   const sec = section('Limits', { actions: status });
-  sec.append(box, error, advisory, unknown);
+  sec.append(box, kept, error, advisory, unknown);
   sec.update = (next) => {
     node = next;
     advisory.hidden = !!capsOf(node).hard_limits || !known;

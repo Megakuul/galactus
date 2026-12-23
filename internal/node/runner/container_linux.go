@@ -382,7 +382,7 @@ func (l *containerLauncher) runArgs(ls launchSpec, name string) ([]string, []str
 	var notes []string
 	// --rm removes the container when it ends. The label lets a later
 	// helper find containers that outlived the one that started them.
-	a := []string{"run", "--rm", "--name", name, "--label", helperLabel + "=" + strconv.Itoa(os.Getpid()), "-i", "--read-only", "--security-opt", "label=disable"}
+	a := []string{"run", "--rm", "--name", name, "--label", helperLabel + "=" + strconv.Itoa(os.Getpid()), "-i", "--read-only", "--security-opt", "label=disable", "--oom-score-adj", jobOOMScore}
 	if l.strong {
 		// NET_ADMIN over the container's own network, for strongMain, which
 		// drops it before the job's first program runs.
@@ -648,6 +648,14 @@ func (c *containerCtl) setLimits(cores float64, memHigh, memMax uint64) error {
 	}
 	// The runtimes have no notion of memory.high; set it next to theirs.
 	return scope.write("memory.high", memValue(memHigh))
+}
+
+func (c *containerCtl) held() (uint64, bool) {
+	scope, _, ok := c.dirs(0)
+	if !ok {
+		return 0, false
+	}
+	return scope.held()
 }
 
 func (c *containerCtl) stats() (usage, bool) {

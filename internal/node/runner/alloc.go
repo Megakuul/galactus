@@ -14,23 +14,13 @@ const (
 )
 
 // budget resolves the node limits: where the control plane has set nothing
-// the helper grants half the threads and half the memory (proto.Limits).
+// the helper grants half the threads and half the memory, and never what the
+// machine needs for itself (proto.Limits.Granted).
 func budget(l proto.Limits, threads int, totalMem uint64) alloc {
-	b := alloc{cores: l.Cores, mem: l.MemoryBytes}
-	if b.cores <= 0 {
-		b.cores = float64(threads) / 2
-	}
-	if b.cores > float64(threads) {
-		b.cores = float64(threads)
-	}
+	var b alloc
+	b.cores, b.mem = l.Granted(threads, totalMem)
 	if b.cores < minCores {
 		b.cores = minCores
-	}
-	if b.mem == 0 {
-		b.mem = totalMem / 2
-	}
-	if totalMem > 0 && b.mem > totalMem {
-		b.mem = totalMem
 	}
 	if b.mem < minMem {
 		b.mem = minMem

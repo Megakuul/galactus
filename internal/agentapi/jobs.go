@@ -301,7 +301,8 @@ func (ss *session) runJob(sc *streamConn, jr core.JobRequest, req wire.RunReques
 	// network for longer than the scheduler waits) runs again from the start:
 	// as a new job, on whichever machine fits now, the same one included once
 	// it is back. A job killed at its memory limit runs again with more memory,
-	// if a machine may give it more. Not when the run cannot be repeated faithfully: someone is
+	// if a machine may give it more, and so does one that was ended to keep its
+	// machine from running out of memory. Not when the run cannot be repeated faithfully: someone is
 	// at its terminal, it was fed input, or the client asked for one run.
 	reruns := ss.srv.jobReruns
 	if req.NoRerun || jr.TTY || jr.Detach {
@@ -352,6 +353,17 @@ func (ss *session) runJob(sc *streamConn, jr core.JobRequest, req wire.RunReques
 				jr.Needs.MemoryBytes = more
 				why = fmt.Sprintf("ran out of memory at %s and gets %s now", wire.FormatBytes(exit.PeakMemoryBytes), wire.FormatBytes(more))
 			}
+		case core.JobReasonLowMemory:
+			nodes, err := ss.nodes().List(ss.ctx)
+			if err != nil {
+				slog.Warn("agentapi: no rerun after a machine ran short of memory, listing nodes failed", "job", entry.id, "err", err)
+				break
+			}
+			// Half more than it held, so that it lands where there is room
+			// for it to grow.
+			held := exit.PeakMemoryBytes
+			jr.Needs.MemoryBytes = max(jr.Needs.MemoryBytes, min(held+held/2, mostMemory(nodes, jr.Needs, time.Now())))
+			why = fmt.Sprintf("was ended because its machine ran short of memory while it held %s", wire.FormatBytes(held))
 		}
 		if why == "" {
 			break
