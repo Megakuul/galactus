@@ -251,9 +251,10 @@ oh and can you also consider the feature of having a prod cluster where I can re
 **Audit:** [x] Built on 2026-12-23 (D66, `docs/cluster.md`). Deploy > Cluster
 installs NixOS on a server given its address and an SSH key, places the
 services projects declare by the memory they reserve, moves them when a server
-is emptied or gone, and every server routes to wherever they run. The test on
-three virtual servers passes, including one that dies. Installing a real server
-has not been tried, because there was none to erase.
+is emptied or gone, and every server routes to wherever they run. The tests
+pass that install a virtual server from a rescue system and that run three of
+them, one of which dies. A real rented server has not been tried: there was
+none to erase.
 
 - [ ] **For the owner:** add the first real server.
 - By design a person still has to do two things when a server dies: point the

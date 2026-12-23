@@ -106,10 +106,10 @@ test-vm *names:
       nix build -L --no-link ".#checks.{{system}}.$n"
     done
 
-# Install a fleet machine into a virtual machine over SSH, update it, break it (needs KVM, 10 GB of disk)
+# Install a fleet machine and a cluster machine into virtual machines over SSH, update, break it (needs KVM, 10 GB of disk)
 [group('test')]
 test-rollout:
-    {{dev}} env TMPDIR=/var/tmp GALACTUS_TEST_ROLLOUT=1 go test -count=1 -v -timeout 40m -run TestRollout ./cmd/galactus-node
+    {{dev}} env TMPDIR=/var/tmp GALACTUS_TEST_ROLLOUT=1 go test -count=1 -v -timeout 40m -run 'TestRollout|TestClusterInstall' ./cmd/galactus-node
 
 # The console's command for Linux in a fresh virtual machine made from a cloud image (qcow2, e.g. Debian's)
 [group('test')]

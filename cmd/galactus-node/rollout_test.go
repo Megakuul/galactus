@@ -4,7 +4,6 @@ package main
 
 import (
 	"bytes"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -79,22 +78,13 @@ func TestRollout(t *testing.T) {
 	good := version("good", usageLine, "GOOD "+usageLine)
 	bad := version("bad", "func cmdRun(args []string) error {\n", "func cmdRun(args []string) error {\n\tif len(args) >= 0 {\n\t\treturn errors.New(\"broken on purpose\")\n\t}\n")
 
-	step("building the rescue system")
-	rescue := nix("build", "--no-link", "--print-out-paths", "--impure", "--expr",
-		fmt.Sprintf(`import %s/nix/tests/rescue.nix { nixpkgs = (builtins.getFlake "path:%s").inputs.nixpkgs; }`, root, root))
 	installer := nix("build", "--no-link", "--print-out-paths", "path:"+root+"#install-fleet-machine")
 
 	vm := newTestVM(t, "root")
-	cmd("qemu-img", "create", "-q", "-f", "qcow2", vm.disk, "20G")
 	key, port, try, in := vm.key, vm.port, vm.try, vm.in
 
-	cmdline, err := os.ReadFile(filepath.Join(rescue, "cmdline"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	booted := vm.boot("-kernel", filepath.Join(rescue, "kernel"), "-initrd", filepath.Join(rescue, "initrd"),
-		"-append", strings.TrimSpace(string(cmdline)), "-fw_cfg", "name=opt/key,file="+key+".pub")
-	waitFor(t, "the rescue system", 3*time.Minute, func() bool { _, err := try("true"); return err == nil })
+	step("building the rescue system")
+	booted := vm.bootRescue(root)
 	step("the rescue system is up")
 
 	cp := nodetest.NewWith(t, nodetest.Options{IPs: []net.IP{net.ParseIP(hostInGuest)}})

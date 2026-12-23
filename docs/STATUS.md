@@ -258,18 +258,28 @@ Built on 2026-12-23 (D66, `docs/cluster.md`).
   the next deployment, a restarted server brings its services back without the
   control plane, and when a server dies its stateless service moves by itself
   and the persistent one is started from its backup.
-- `install-cluster-machine` builds. It has not installed a server.
+- **An installation** (`TestClusterInstall`, passed on 2026-12-23): a virtual
+  machine in a rescue system is looked at, erased and installed over SSH by the
+  code behind the console's "Install a server", joins the cluster, and comes
+  back with network and proxy after a restart. The test joins it in a second
+  step, because the installer expects port 22 and the test has another.
 - The Cluster tab in headless Chromium against the demo server, wide and
   phone-sized: move, start from the backup, empty, log, backups, rollback,
   deploy, both ways to add a server. No script errors.
 
-Not run: **an installation on a real server**, from the console or by hand (the
-VM test starts with NixOS already on the servers), certificates from Let's
-Encrypt (the test uses Caddy's own authority), and a provider's network and
-firewall. Try it with a service whose data does not matter first.
+Not run: **a real rented server**, joining by itself at the end of the
+installation, certificates from Let's Encrypt (the test uses Caddy's own
+authority), and a provider's network and firewall. Try it with a service whose data does not matter first.
 
 `internal/app` failed once in a parallel run of all Go tests and passed every
 time after; which test it was is not known.
+
+`TestIsolation` in `internal/e2e` fails on the node `power`, before this change
+too: `ls` of the user's home works inside the sandbox. Perhaps only because the
+node's workspaces lie under that home, so its path has to exist in there; not
+looked into. On the control plane's own host the e2e suite runs into time limits
+when a project is created (`TestRestart`), and `TestCollectThisMachine` finds no
+name of the operating system there.
 
 In headless Chromium 159 two of the console's three fonts failed to load on the
 first visit and appeared after a reload, on pages of before too; the files are
@@ -360,8 +370,7 @@ Ordered. Each item is sized to be one session's work.
 11. **Machines and setup, remaining parts:** an MSI and a signed .exe
     (needs a code signing certificate); try what is listed as not run under
     "Machines and setup".
-12. **Production cluster, remaining parts:** the first installation on a real
-    server; a store for secrets; updates of the
+12. **Production cluster, remaining parts:** the first real server; a store for secrets; updates of the
     servers' base system (today by hand); several copies of a service.
 13. **Smaller:** `POST /ideas/{id}/start` extra fields in the UI; a route and
     switch for session auto-resume; pinning a project to an account and

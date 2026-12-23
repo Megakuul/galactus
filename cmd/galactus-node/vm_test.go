@@ -62,6 +62,33 @@ func (v *testVM) boot(extra ...string) *exec.Cmd {
 	return c
 }
 
+// bootRescue starts the machine with an empty disk from a rescue system
+// (nix/tests/rescue.nix), as a rented server is before it is installed. root
+// is this repository.
+func (v *testVM) bootRescue(root string) *exec.Cmd {
+	v.t.Helper()
+	var errOut strings.Builder
+	build := exec.Command("nix", "--extra-experimental-features", "nix-command flakes", "build", "--no-link", "--print-out-paths", "--impure", "--expr",
+		fmt.Sprintf(`import %s/nix/tests/rescue.nix { nixpkgs = (builtins.getFlake "path:%s").inputs.nixpkgs; }`, root, root))
+	build.Stderr = &errOut
+	out, err := build.Output()
+	if err != nil {
+		v.t.Fatalf("the rescue system: %v\n%s", err, errOut.String())
+	}
+	rescue := strings.TrimSpace(string(out))
+	if out, err := exec.Command("qemu-img", "create", "-q", "-f", "qcow2", v.disk, "20G").CombinedOutput(); err != nil {
+		v.t.Fatalf("qemu-img: %v\n%s", err, out)
+	}
+	cmdline, err := os.ReadFile(filepath.Join(rescue, "cmdline"))
+	if err != nil {
+		v.t.Fatal(err)
+	}
+	c := v.boot("-kernel", filepath.Join(rescue, "kernel"), "-initrd", filepath.Join(rescue, "initrd"),
+		"-append", strings.TrimSpace(string(cmdline)), "-fw_cfg", "name=opt/key,file="+v.key+".pub")
+	waitFor(v.t, "the rescue system", 3*time.Minute, func() bool { _, err := v.try("true"); return err == nil })
+	return c
+}
+
 func (v *testVM) try(script string) (string, error) {
 	out, err := exec.Command("ssh", "-i", v.key, "-p", v.port, "-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
 		"-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR", v.user+"@127.0.0.1", script).CombinedOutput()
