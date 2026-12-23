@@ -360,6 +360,7 @@ func TestStreamVisibility(t *testing.T) {
 		{core.TopicAccount, core.Account{ID: "a1"}, false},
 		{core.TopicDeployment, core.Deployment{}, false},
 		{core.TopicTarget, struct{}{}, false},
+		{core.TopicMachines, []core.MachineInstall{{ID: "m1"}}, false},
 		{core.TopicNodeRemoved, "n2", true},
 		{topicPreviewRemoved, "pv1", true},
 		{core.TopicNode, "n2", false},

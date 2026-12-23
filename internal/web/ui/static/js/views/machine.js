@@ -1,29 +1,44 @@
 // "Let this server install it": the control plane turns a machine it reaches
-// over SSH into a fleet machine, or into one of the production cluster. Look first, show what will be erased, then
-// install and follow the output. Part of the dialogs "Add a node" (nodes.js)
-// and "Add a server to the cluster" (deploy/cluster.js).
+// over SSH into a fleet machine, or into one of the production cluster. One
+// dialog asks (look first, show what will be erased), and every installation
+// has a dialog of its own that follows it. Several run at once: closing a
+// dialog stops nothing, and installList() leads back to each of them.
 
-import { h, mount as fill } from '../core/dom.js';
+import { h, mount as fill, reconcile } from '../core/dom.js';
 import * as data from '../core/data.js';
 import * as api from '../core/api.js';
-import { busy, button, confirm, copyField, errorBox, field, note, select } from '../ui/kit.js';
+import { scope } from '../core/store.js';
+import { busy, button, confirm, copyField, errorBox, field, iconButton, note, pill, section, select, sheet, timeEl, toastError } from '../ui/kit.js';
 import { liveLog } from '../ui/content.js';
 import { CLUSTER, nameProblem } from '../lib/cluster.js';
-import { hostProblem, loginOf, machineName } from '../lib/machine.js';
+import { hostProblem, installState, loginOf, machineName, openInstalls } from '../lib/machine.js';
 
 const input = (attrs) => h('input', { class: 'input mono', type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', ...attrs });
 const short = (path) => path.replace(/^\/dev\/(disk\/by-id\/)?/, '');
 
+// Installing many machines: the keys stay the same from one to the next.
+const keep = { key: '', extra: '' };
+// installation id -> the address as it was typed, with user and port.
+const typed = new Map();
+
 /**
- * Fills `stage` with the flow. `back` returns to the commands; `s` is a scope
- * that ends with the dialog. The dialog itself notices the new node. `role`
- * is CLUSTER for a machine of the production cluster.
+ * Asks for a machine and installs it. `role` is CLUSTER for a machine of the
+ * production cluster; `again` is an installation to try once more.
  */
-export function machineInstall(stage, s, back, role = '') {
+export function openMachineInstall(role = '', again = null) {
+  const s = scope();
+  return sheet({ title: role === CLUSTER ? 'Install a new server' : 'Install a machine', onClose: () => s.dispose() }, (close) => {
+    const stage = h('div', { class: 'enrol-stage' });
+    ask(stage, s, close, role, again);
+    return stage;
+  });
+}
+
+function ask(stage, s, close, role, again) {
   const inCluster = role === CLUSTER;
-  const cancel = () => button('Back', { kind: 'ghost', size: 'sm', onclick: back });
+  const cancel = () => button('Cancel', { kind: 'ghost', size: 'sm', onclick: () => close() });
   // What was typed survives a failed attempt.
-  const last = { host: '', key: '', extra: '', name: '' };
+  const last = { host: again ? typed.get(again.id) || again.host : '', key: again?.key_id || keep.key, extra: keep.extra, name: again?.name || '' };
 
   const login = async () => {
     fill(stage, h('p', { class: 'small muted', role: 'status' }, 'Loading…'));
@@ -46,7 +61,7 @@ export function machineInstall(stage, s, back, role = '') {
     }
     const host = input({ value: last.host, placeholder: '192.0.2.10 or root@192.0.2.10:22', inputmode: 'url' });
     const publicKey = h('div');
-    const key = select(data.keys.value.map((k) => ({ value: k.id, label: k.name })), last.key || data.keys.value[0].id);
+    const key = select(data.keys.value.map((k) => ({ value: k.id, label: k.name })), data.keys.get(last.key) ? last.key : data.keys.value[0].id);
     const showKey = () => fill(publicKey, copyField((data.keys.value.find((k) => k.id === key.value) || {}).public_key || '', { wrap: true, label: 'Copy the public key' }));
     key.addEventListener('change', showKey);
     showKey();
@@ -94,7 +109,11 @@ export function machineInstall(stage, s, back, role = '') {
       });
       if (!sure) return;
       const m = await api.machines.install({ ...who, name: last.name, disk: disk.value, host_key: facts.host_key, authorized_key: last.extra });
-      if (s.alive) follow(m);
+      typed.set(m.id, last.host);
+      Object.assign(keep, { key: last.key, extra: last.extra });
+      data.installs.upsert(m);
+      close();
+      openInstall(m);
     }, err));
     fill(stage,
       h('div', { class: 'field' }, h('span', { class: 'field-label' }, `Host key of ${who.host}`), h('code', { class: 'machine-key' }, facts.host_key), h('span', { class: 'field-hint' }, 'Compare it with the one your provider shows, if it shows one.')),
@@ -104,26 +123,78 @@ export function machineInstall(stage, s, back, role = '') {
       go, err, button('Look at another machine', { kind: 'ghost', size: 'sm', onclick: login }));
   };
 
-  const follow = (m) => {
-    const log = liveLog((onChunk, signal) => api.machines.followLogs(m.id, onChunk, { signal }).then(async () => {
-      if (!s.alive) return;
-      const now = (await api.machines.list()).installs.find((x) => x.id === m.id);
-      if (!s.alive || !now || now.state === 'installing') return;
-      const failed = now.state === 'failed';
-      fill(state, failed
-        ? [errorBox(new Error(now.error), null, `${now.name} was not installed`), button('Try again', { icon: 'refresh', onclick: login })]
-        : note(now.role === CLUSTER ? `${now.name} is installed and in the cluster.` : `${now.name} is installed.`, { tone: 'ok', icon: 'circle-check' }));
-    }));
-    s.add(() => log.stop());
-    const state = h('div', { class: 'enrol-wait', role: 'status' }, h('span', { class: 'orbit is-live' }), h('span', null, `Installing ${m.name}. This can take ten minutes; you can close this dialog.`));
-    fill(stage, state, log);
-  };
+  login();
+}
 
-  // One that is still running comes first: a second one would be refused.
-  api.machines.list().then(({ installs }) => {
-    if (!s.alive) return;
-    const running = installs.find((m) => m.state === 'installing');
-    if (running) follow(running);
-    else login();
-  }).catch(() => { if (s.alive) login(); });
+/** Follows one installation. */
+export function openInstall(m) {
+  const s = scope();
+  return sheet({ title: `Installation of ${m.name}`, size: 'wide', onClose: () => s.dispose() }, (close) => {
+    const state = h('div', { role: 'status' });
+    const foot = h('div', { class: 'hstack' });
+    const log = liveLog((onChunk, signal) => api.machines.followLogs(m.id, onChunk, { signal }).then(() => data.refresh('installs')));
+    s.add(() => log.stop());
+    const next = (label, icon, again) => button(label, { icon, onclick: () => { close(); openMachineInstall(m.role, again); } });
+    const wait = (text) => h('div', { class: 'enrol-wait' }, h('span', { class: 'orbit is-live' }), h('span', null, text));
+    let shown = '';
+    s.watch([data.installs, data.nodes], (installs, nodes) => {
+      const now = installs.find((x) => x.id === m.id) || m;
+      const node = now.state === 'installed' && now.role !== CLUSTER ? nodes.find((n) => n.name === now.name) : null;
+      const sig = `${now.state} ${node?.id || ''}`;
+      if (sig === shown) return;
+      shown = sig;
+      if (now.state === 'failed') fill(state, errorBox(new Error(now.error), null, `${now.name} was not installed`));
+      else if (now.state === 'installed') fill(state, note(now.role === CLUSTER ? `${now.name} is installed and in the cluster.` : `${now.name} is installed.`, { tone: 'ok', icon: 'circle-check' }));
+      else if (now.state === 'queued') fill(state, wait(`${now.name} waits until this server has memory for one more installation, then it starts by itself. You can close this dialog and add the next one.`));
+      else fill(state, wait(`Installing ${now.name}. This can take ten minutes; you can close this dialog and add the next one.`));
+      fill(foot, now.state === 'failed' ? next('Try again', 'refresh', now) : null,
+        node ? h('a', { class: 'btn', href: `/nodes/${encodeURIComponent(node.id)}`, onclick: () => close() }, 'Open ', node.name) : null,
+        next(now.role === CLUSTER ? 'Install another server' : 'Install another machine', 'plus'));
+    });
+    return { body: h('div', { class: 'enrol-stage' }, state, log), foot };
+  });
+}
+
+/** The installations of a role that are under way or failed; hidden while there are none. */
+export function installList(s, role = '') {
+  const sec = section('Being installed');
+  const rows = h('div', { class: 'list boxed' });
+  sec.classList.add('installs');
+  sec.append(rows);
+  sec.hidden = true;
+  const row = () => {
+    let m = null;
+    const title = h('div', { class: 'row-title' });
+    const sub = h('div', { class: 'row-sub' });
+    const state = h('div');
+    const open = h('button', { class: 'install-open', type: 'button', onclick: () => openInstall(m) }, h('div', { class: 'row-body' }, title, sub), state);
+    const drop = iconButton('x', 'Remove', { small: true, onclick: () => busy(drop, async () => {
+      try {
+        await api.machines.remove(m.id);
+      } catch (err) {
+        toastError(err);
+      }
+      await data.refresh('installs');
+    }) });
+    const el = h('div', { class: 'row install-row' }, open, drop);
+    el.update = (next) => {
+      m = next;
+      title.textContent = m.name;
+      fill(sub, m.host, ' · ', m.state === 'failed' ? m.error : timeEl(m.started_at, { prefix: m.state === 'queued' ? 'asked for ' : 'started ' }));
+      fill(state, pill(...installState(m)));
+      drop.hidden = m.state === 'installing';
+      const what = m.state === 'queued' ? `Do not install ${m.name}` : `Dismiss the failed installation of ${m.name}`;
+      drop.title = what;
+      drop.setAttribute('aria-label', what);
+    };
+    return el;
+  };
+  s.watch([data.installs], (all) => {
+    const list = openInstalls(all, role);
+    sec.hidden = !list.length;
+    sec.setCount(list.length || null);
+    reconcile(rows, list, (m) => m.id, (m) => { const el = row(); el.update(m); return el; }, (el, m) => el.update(m));
+  });
+  data.need('installs').catch(() => {});
+  return sec;
 }

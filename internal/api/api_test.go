@@ -103,12 +103,13 @@ var routes = []route{
 
 	{"POST", "/machines/look", `{"host":"192.0.2.7","key_id":"k1"}`, "Machines.Look 192.0.2.7 k1", `"disks":[]`, true},
 	// The token is the server's: one in the request is ignored.
-	{"POST", "/machines", `{"host":"192.0.2.7","key_id":"k1","name":"box","disk":"/dev/sda","host_key":"SHA256:x","EnrolToken":"mine"}`, "Machines.Install 192.0.2.7 box /dev/sda enrol-tok", `"id":"m1"`, true},
+	{"POST", "/machines", `{"host":"192.0.2.7","key_id":"k1","name":"box","disk":"/dev/sda","host_key":"SHA256:x","EnrolToken":"mine"}`, "Machines.Install 192.0.2.7 box /dev/sda ", `"id":"m1"`, true},
 
 	{"GET", "/deploy/keys", "", "Deploy.ListKeys", `"id":"k1"`, true},
 	{"POST", "/deploy/keys", `{"name":"main"}`, "Deploy.GenerateKey main", `"public_key":"ssh-ed25519 AAAA"`, true},
 	{"POST", "/deploy/keys/import", `{"name":"old","private_key":"-----BEGIN OPENSSH PRIVATE KEY-----"}`, "Deploy.ImportKey old 35", `"id":"k-imp"`, true},
 	{"DELETE", "/deploy/keys/k1", "", "Deploy.DeleteKey k1", `{}`, true},
+	{"DELETE", "/machines/m1", "", "Machines.Remove m1", "{}", true},
 	{"POST", "/machines", `{"host":"192.0.2.7","key_id":"k1","name":"box","disk":"/dev/sda","host_key":"SHA256:x","role":"cluster"}`, "Machines.Install 192.0.2.7 box /dev/sda ", `"id":"m1"`, true},
 	{"GET", "/cluster", "", "Cluster.State", `"services":[]`, true},
 	{"POST", "/cluster/machines", `{"name":"two","host":"192.0.2.8","key_id":"k1"}`, "Cluster.Join two 192.0.2.8 k1", `"id":"cm2"`, true},

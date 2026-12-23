@@ -218,7 +218,7 @@ func TestPreviewEndToEnd(t *testing.T) {
 	x.rec.calls = nil
 	for _, p := range []string{"/api/v1/projects", "/api/v1/auth/state", "/internal/tls-check?domain=" + strings.Split(a.URL, "//")[1]} {
 		res := x.get(a, p, withCookie(session))
-		if body := wantStatus(t, res, 401); strings.Contains(body, "p1") || strings.Contains(body, "setup_needed") {
+		if body := wantStatus(t, res, 401); strings.Contains(body, `"p1"`) || strings.Contains(body, "setup_needed") {
 			t.Fatalf("%s on a preview host: %s", p, body)
 		}
 		// With access the path simply belongs to the app.

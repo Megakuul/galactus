@@ -901,7 +901,7 @@ refused.
 
 Instead of a server per project, a few servers can share everything:
 **Deploy > Cluster > Add a server** installs one you rented, given its address
-and an SSH key. Projects say in `galactus.json` which services they have and
+and an SSH key; you can add several at the same time. Projects say in `galactus.json` which services they have and
 how much memory each needs; `galactus deploy cluster` or **Deploy…** puts them
 where there is room. The tab shows what runs where, and moves a service,
 empties a server, shows logs and restores backups from the **…** menus.

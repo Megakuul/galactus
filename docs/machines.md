@@ -84,11 +84,18 @@ made), put its public half on the machine and enter the address. The console
 shows the host key and the disks, you choose the disk and type the machine's
 name, and the output of the installation is shown as it runs.
 
-The server runs the program above, one machine at a time. It evaluates the
-new system, which takes about 700 MB of its memory for some seconds; the
+**Several at once.** Every installation has a dialog of its own. Close it, or
+choose **Install another machine**, and add the next one; those under way are
+listed above the nodes and lead back to their output. As many run side by side
+as the server's memory carries (1 GB each, at most eight). The others wait and
+start by themselves; the cross takes one out again.
+
+The server runs the program above. It evaluates the
+new system, which takes about 700 MB of its memory; the
 machine builds it. When the server runs out of memory the installation ends
 first. A restart of galactusd ends it too: install the machine again from its
-rescue system then.
+rescue system then. Machines that were still waiting are unchanged, but have
+to be added again.
 
 **The server keeps a root login on every machine it installs**, with that key.
 To take it away, remove the key from `machine.nix` on the machine; add your

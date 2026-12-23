@@ -193,6 +193,9 @@ func (f fakeMachines) LookAtMachine(_ context.Context, l core.MachineLogin) (cor
 func (f fakeMachines) InstallMachine(_ context.Context, r core.MachineInstallRequest) (core.MachineInstall, error) {
 	return core.MachineInstall{ID: "m1", State: core.MachineInstalling}, f.rec.call("Machines.Install %s %s %s %s", r.Host, r.Name, r.Disk, r.EnrolToken)
 }
+func (f fakeMachines) RemoveMachineInstall(_ context.Context, id string) error {
+	return f.rec.call("Machines.Remove %s", id)
+}
 func (f fakeMachines) MachineInstalls(context.Context) ([]core.MachineInstall, error) {
 	return nil, nil
 }

@@ -52,13 +52,15 @@ type MachineInstallRequest struct {
 	// AuthorizedKey is one more public key that may log in afterwards, next
 	// to the control plane's.
 	AuthorizedKey string `json:"authorized_key,omitempty"`
-	// EnrolToken is made by the API, never by the client. Fleet machines only.
+	// EnrolToken never comes from the client. Fleet machines only; when it is
+	// empty, one is made as the installation starts.
 	EnrolToken string `json:"-"`
 }
 
 type MachineInstallState string
 
 const (
+	MachineQueued     MachineInstallState = "queued" // waits for others, nothing is changed yet
 	MachineInstalling MachineInstallState = "installing"
 	MachineInstalled  MachineInstallState = "installed"
 	MachineFailed     MachineInstallState = "failed"
@@ -77,17 +79,25 @@ type MachineInstall struct {
 	EndedAt   time.Time           `json:"ended_at,omitzero"`
 }
 
+// TopicMachines carries every installation, as MachineInstalls returns them.
+const TopicMachines = "machines" // []MachineInstall
+
 type Machines interface {
 	// MachinesReady returns why this server cannot install machines of a
 	// role, or nil.
 	MachinesReady(role MachineRole) error
 	// LookAtMachine logs in and changes nothing.
 	LookAtMachine(ctx context.Context, l MachineLogin) (MachineFacts, error)
-	// InstallMachine erases the disk and installs. It returns at once; one
-	// installation runs at a time, a second one returns ErrConflict.
+	// InstallMachine erases the disk and installs. It returns at once. Several
+	// run side by side as far as the control plane's memory carries them, the
+	// others are queued. A machine that is being installed already returns
+	// ErrConflict.
 	InstallMachine(ctx context.Context, req MachineInstallRequest) (MachineInstall, error)
 	// MachineInstalls returns the latest installations, newest first.
 	MachineInstalls(ctx context.Context) ([]MachineInstall, error)
+	// RemoveMachineInstall takes one out of the queue, or forgets one that
+	// ended. One that is running returns ErrConflict.
+	RemoveMachineInstall(ctx context.Context, id string) error
 	// MachineLog writes an installation's output to w. With follow it blocks
 	// until the installation ends.
 	MachineLog(ctx context.Context, id string, w io.Writer, follow bool) error

@@ -243,6 +243,13 @@ its first message.
 - **The console's "Add a node" dialog**, with the installation by the server,
   in headless Chromium against the demo server, wide and phone-sized, without
   script errors.
+- **Several installations at once** (D75): the queue, taking one out, a restart
+  and the tokens in `internal/deploy/machines_test.go` with a stand-in for the
+  installer; the dialogs and the list in headless Chromium against the demo
+  server, wide and phone-sized, for the cluster and the fleet. Not run: two real
+  machines side by side, how much memory that takes on the server, and
+  `TestRollout` and `TestClusterInstall` (virtual machines) since that change:
+  jobs on the nodes had no `/dev/kvm`.
 - **Windows**: `.github/workflows/windows.yml` on Windows Server, started by hand
   since D53 (before, at every push).
 

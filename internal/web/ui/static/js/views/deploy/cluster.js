@@ -11,7 +11,7 @@ import { outputBlock } from '../../ui/content.js';
 import { fmtBytes, fmtTime, plural, shortCommit } from '../../lib/format.js';
 import { CLUSTER, reserved, byProject, rollbackCommit, machineState, serviceState, nameProblem } from '../../lib/cluster.js';
 import { hostProblem, loginOf } from '../../lib/machine.js';
-import { machineInstall } from '../machine.js';
+import { installList, openMachineInstall } from '../machine.js';
 import { deploymentPath, inProgress, loadError, openDeploySheet, passkeyHint, rollback, textInput } from './shared.js';
 
 const MB = 1024 * 1024;
@@ -85,9 +85,9 @@ function openAddMachine() {
   return sheet({ title: 'Add a server to the cluster', onClose: () => s.dispose() }, (close) => {
     const stage = h('div', { class: 'enrol-stage' });
     const start = () => {
-      const install = button('Start', { icon: 'production', kind: 'primary', onclick: () => machineInstall(stage, s, start, CLUSTER) });
+      const install = button('Start', { icon: 'production', kind: 'primary', onclick: () => { close(); openMachineInstall(CLUSTER); } });
       const card = h('div', { class: 'card enrol-opts' }, setting('Install a new server',
-        'A server you rented, with any Linux on it. Galactus logs in with an SSH key, shows what it would erase, installs NixOS and adds it.', install));
+        'A server you rented, with any Linux on it. Galactus logs in with an SSH key, shows what it would erase, installs NixOS and adds it. You can install several at the same time.', install));
       mount(stage, card,
         h('div', { class: 'card enrol-opts' }, setting('It is a cluster machine already',
           'Installed with the install-cluster-machine command, or your own NixOS with the cluster-base module.', button('Add it', { icon: 'plus', onclick: join }))));
@@ -302,7 +302,7 @@ export function clusterTab(panel, s, ctx) {
       const projectSec = section('Services');
       projectSec.append(projects, nothing);
       const full = h('div', null, machineSec, projectSec, dns);
-      el.append(none, full);
+      el.append(installList(s, CLUSTER), none, full);
       let hosts = '';
       s.watch([data.cluster, data.deployments, data.projects], ({ machines: ms, services }, deps) => {
         none.hidden = ms.length > 0;

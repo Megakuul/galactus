@@ -1,4 +1,4 @@
-// The address field of "Let this server install it".
+// Installing machines, as far as it can be worked out without a page.
 
 const HOST = /^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$/;
 
@@ -26,4 +26,22 @@ export function hostProblem(text) {
 /** What of `name` can be a host name. */
 export function machineName(name) {
   return (name || '').replace(/[^A-Za-z0-9-]/g, '').replace(/^-+/, '').slice(0, 63).replace(/-+$/, '');
+}
+
+/** [text, tone] of an installation's state. */
+export function installState(m) {
+  return { queued: ['waiting', 'muted'], installing: ['installing', 'live'], installed: ['installed', 'ok'], failed: ['failed', 'danger'] }[m.state] || ['unknown', 'muted'];
+}
+
+/**
+ * The installations of a role ('' is the fleet) still worth showing, first
+ * come first: those that have not ended, and failed ones that nobody
+ * dismissed or tried again since.
+ */
+export function openInstalls(installs, role) {
+  const mine = installs.filter((m) => (m.role === 'cluster') === (role === 'cluster'));
+  const at = (m) => Date.parse(m.started_at) || 0;
+  return mine
+    .filter((m) => m.state === 'installing' || m.state === 'queued' || (m.state === 'failed' && !mine.some((o) => o.host === m.host && at(o) > at(m))))
+    .sort((a, b) => at(a) - at(b));
 }
