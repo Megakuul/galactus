@@ -9,7 +9,8 @@ import { h, icon, mount as fill } from '../core/dom.js';
 import * as api from '../core/api.js';
 import * as data from '../core/data.js';
 import { can } from '../core/me.js';
-import { confirm, busy, pill, field, skeleton, errorBox, note, section, setting, toggle, toast, timeEl } from '../ui/kit.js';
+import { confirm, busy, button, iconButton, pill, field, sheet, skeleton, errorBox, note, section, setting, toggle, toast, timeEl } from '../ui/kit.js';
+import { ownerList } from '../lib/owners.js';
 
 const SECTION = '/settings#integrations';
 
@@ -34,7 +35,7 @@ export function integrations(s) {
     h('p', { class: 'st-lead' }, 'What Galactus uses to reach GitHub and to sign its commits. Set here, it is stored on the server and applies at once, without a restart.'),
     body);
 
-  const paint = (v) => { if (s.alive) fill(body, github(v, paint), identity(v, paint)); };
+  const paint = (v) => { if (s.alive) fill(body, github(v, paint), accounts(v, paint), identity(v, paint)); };
   const load = async () => {
     fill(body, h('div', { class: 'list boxed' }, skeleton({ rows: 3 })));
     try {
@@ -55,7 +56,8 @@ function github(v, paint) {
   const status = !g.token_set ? pill('Not connected', 'muted')
     : g.login ? pill(`Connected as ${g.login}`, 'ok')
       : pill('Token not accepted', 'danger');
-  const facts = !g.token_set ? 'No token is set, so projects cannot be cloned from, pushed to or created on GitHub.'
+  const facts = !g.token_set && g.accounts?.length ? 'No main token is set, so only the repositories of the accounts below can be reached.'
+    : !g.token_set ? 'No token is set, so projects cannot be cloned from, pushed to or created on GitHub.'
     : [
       g.owner ? ['New repositories go to ', h('span', { class: 'mono' }, g.owner)] : 'No owner for new repositories is set',
       g.token_source === 'config' ? ' · token from the server’s configuration file' : ' · token set here',
@@ -117,6 +119,68 @@ function github(v, paint) {
     h('p', { class: 'st-foot' }, 'Changing this asks you to confirm with a passkey, unless you did so in the last few minutes.'));
 }
 
+const PERMISSIONS = 'It needs the same permissions as the main token: Contents and Pull requests read and write, Metadata read, and Administration if new repositories are created there.';
+
+function accounts(v, paint) {
+  const list = v.github?.accounts;
+  if (!list) return null;
+  const done = (res, message) => {
+    toast(message, { tone: 'ok' });
+    data.refresh('meta');
+    paint(res);
+  };
+  const edit = (a) => sheet({ title: a ? `GitHub account ${a.login}` : 'Add a GitHub account' }, (close) => {
+    const token = h('input', {
+      class: 'input mono', type: 'password', autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false',
+      maxlength: 512, placeholder: a ? 'Paste a new token to replace the current one' : 'github_pat_…',
+    });
+    const owners = h('input', { class: 'input mono', type: 'text', value: a ? a.owners.join(', ') : '', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: 'acme, ada-lovelace' });
+    const err = h('div');
+    const save = h('button', { class: 'btn btn-primary', type: 'button' }, a ? 'Save' : 'Add account');
+    const submit = () => busy(save, async () => {
+      const body = { owners: ownerList(owners.value) };
+      if (token.value.trim()) body.token = token.value.trim();
+      if (!a && !body.token) throw new Error('Paste the token of the account.');
+      if (a && !body.owners.length) throw new Error('Name at least one user or organisation.');
+      const res = a ? await api.integrations.setAccount(a.id, body) : await api.integrations.addAccount(body);
+      token.value = '';
+      close();
+      done(res, a ? 'GitHub account saved' : 'GitHub account added');
+    }, err);
+    save.addEventListener('click', submit);
+    for (const el of [token, owners]) el.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); submit(); } });
+    return {
+      body: [
+        field('Personal access token', token, a ? 'Leave empty to keep the current one.' : 'Stored on the server and never shown again. ' + PERMISSIONS),
+        field('Used for the repositories of', owners, a ? 'Users and organisations, separated by commas.' : 'Users and organisations, separated by commas. Left empty, it is the account the token belongs to.'),
+        err,
+        h('p', { class: 'st-foot' }, 'You are asked to confirm with a passkey, unless you did so in the last few minutes.'),
+      ],
+      foot: [h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => close() }, 'Cancel'), save],
+    };
+  });
+  const remove = async (a) => {
+    const ok = await confirm({ title: `Remove the GitHub account ${a.login}?`, message: `Repositories of ${a.owners.join(', ')} are then reached with the main token, if that one may.`, confirmLabel: 'Remove account', danger: true });
+    if (!ok) return;
+    try {
+      done(await api.integrations.removeAccount(a.id), 'GitHub account removed');
+    } catch (err) {
+      toast(err.message || 'The account could not be removed', { tone: 'danger' });
+    }
+  };
+  return card('More GitHub accounts', 'accounts', list.length ? pill(String(list.length), 'muted') : null,
+    h('p', { class: 'card-sub' }, 'Tokens of other users and of organisations. Each is used for the repositories of the owners named with it; every other repository uses the main token above.'),
+    list.length ? h('div', { class: 'list boxed' }, list.map((a) => h('div', { class: 'row' },
+      h('span', { class: 'st-ic' }, icon('branch')),
+      h('div', { class: 'row-body' },
+        h('div', { class: 'row-title' }, a.login),
+        h('div', { class: 'row-sub' }, 'For ', h('span', { class: 'mono' }, a.owners.join(', ')), a.error ? null : a.checked_at ? [' · checked ', timeEl(a.checked_at)] : null),
+        a.error ? note(['GitHub answered: ', a.error], { tone: 'danger', icon: 'alert' }) : null),
+      iconButton('edit', `Change ${a.login}`, { onclick: () => edit(a) }),
+      iconButton('trash', `Remove ${a.login}`, { onclick: () => remove(a) })))) : null,
+    h('div', { class: 'st-card-foot' }, button('Add account', { icon: 'plus', onclick: () => edit(null) })));
+}
+
 function identity(v, paint) {
   const git = v.git || {};
   const name = h('input', { class: 'input', type: 'text', value: git.name || '', maxlength: 100, autocomplete: 'off', placeholder: 'Ada Lovelace' });
@@ -133,10 +197,10 @@ function identity(v, paint) {
   save.addEventListener('click', submit);
   for (const el of [name, email]) el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
 
-  return card('Commit identity', 'user', null,
-    h('p', { class: 'card-sub' }, 'This is what appears as the author of commits made in sessions. It applies to commits made from now on; existing commits are not changed.'),
+  return card('Default commit identity', 'user', null,
+    h('p', { class: 'card-sub' }, ['The author of commits asked for by somebody who set no name of their own under ', h('a', { href: '/settings#commits' }, 'Your commits'), ', or by nobody in particular. It applies to commits made from now on; existing commits are not changed.']),
     h('div', { class: 'field-row' }, field('Name', name), field('Email', email)),
-    setting('Assisted by Galactus', ['Ends each commit with the line ', h('code', null, 'Assisted-by: Galactus'), ', so you are the author and Galactus is named as the helper. Applies to new sessions. Projects that hide AI traces leave it out.'],
+    setting('Assisted by Galactus', ['Ends each commit with the line ', h('code', null, 'Assisted-by: Galactus'), ', so the person who asked is the author and Galactus is named as the helper. Applies to new sessions. Projects that hide AI traces leave it out.'],
       toggle(assisted, (on) => { assisted = on; }, 'Assisted by Galactus')),
     note('Projects with hidden AI traces should use your own name and address here: the author is what GitHub shows, and an address GitHub knows links the commits to your account.', { icon: 'eye' }),
     note(['GitHub shows the picture of the account an address belongs to. To see Galactus there instead, make a GitHub account for it, enter that account\'s address above and give it ', h('a', { href: new URL('../../icons/icon-512.png', import.meta.url).href, download: 'galactus.png' }, 'this icon'), ' as its picture.'], { icon: 'user' }),

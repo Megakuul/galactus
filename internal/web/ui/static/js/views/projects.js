@@ -19,7 +19,12 @@ export function openCreateProject(ctx) {
     const repo = h('input', { class: 'input mono', type: 'text', placeholder: 'owner/name', autocapitalize: 'off', spellcheck: 'false' });
     let createRemote = false;
     let agent = data.providers()[0];
-    const remote = toggle(false, (on) => { createRemote = on; repo.disabled = on; if (on) repo.value = ''; }, 'Create a private GitHub repository');
+    const remote = toggle(false, (on) => { createRemote = on; repo.disabled = on; if (on) repo.value = ''; ownerField.hidden = !on || owners.length < 2; }, 'Create a private GitHub repository');
+    // Whose account the new repository goes to, where there is a choice.
+    const owners = data.meta.value?.github_owners || [];
+    const owner = h('select', { class: 'input' }, owners.map((o) => h('option', { value: o }, o)));
+    const ownerField = field('Owner of the new repository', owner);
+    ownerField.hidden = true;
     const err = h('div');
     const ok = h('button', { class: 'btn btn-primary', type: 'button' }, 'Create project');
     // Left alone, both are sent empty and the server applies its defaults,
@@ -34,7 +39,8 @@ export function openCreateProject(ctx) {
       field('Name', name),
       githubMissingNote('a project cannot be linked to a repository or get a new one', () => close()),
       field('Existing GitHub repository', repo, 'Optional. Cloned and kept in sync. How finished work gets there is chosen below.'),
-      h('div', { class: 'list boxed form-box' }, setting('Create a new private repository', 'On GitHub, under the account Galactus is linked to.', remote)),
+      h('div', { class: 'list boxed form-box' }, setting('Create a new private repository', owners.length > 1 ? 'On GitHub, under one of the linked accounts.' : 'On GitHub, under the account Galactus is linked to.', remote)),
+      ownerField,
       h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Default agent'), segmented(data.providers().map((p) => ({ value: p, label: agentLabel(p) })), agent, (v) => { agent = v; }, { label: 'Default agent', block: true })),
       audienceEl ? h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Who is this project for'), audienceEl) : null,
       deliveryEl ? h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'How finished work reaches the repository'), deliveryEl) : null,
@@ -46,6 +52,7 @@ export function openCreateProject(ctx) {
       if (!name.value.trim()) throw new Error('Give the project a name.');
       if (repo.value.trim() && !/^[\w.-]+\/[\w.-]+$/.test(repo.value.trim())) throw new Error('The repository is written as owner/name.');
       const body = { name: name.value.trim(), github_repo: repo.value.trim(), create_remote: createRemote, default_agent: agent };
+      if (createRemote && owners.length > 1) body.github_owner = owner.value;
       if (audienceEl && audience) body.audience = audience;
       if (tracesEl && traces) body.ai_traces = traces;
       if (deliveryEl && delivery) body.delivery = delivery;

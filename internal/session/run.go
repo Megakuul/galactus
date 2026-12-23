@@ -28,6 +28,8 @@ type message struct {
 	Time time.Time `json:"time"`
 	// Priority places the message among those waiting.
 	Priority core.Priority `json:"priority,omitempty"`
+	// By is the user who asked, "" for nobody in particular.
+	By string `json:"by,omitempty"`
 	// Auto marks a prompt Galactus wrote itself (memory reminder, handoff,
 	// continuation after a terminal attach or a usage limit). It belongs to
 	// the user turn before it: the memory check is not restarted for it.
@@ -100,6 +102,7 @@ type run struct {
 	proc     *headless
 	term     *terminal
 	attached bool
+	typing   string // the user at the attached terminal
 	// hold stops the queue after a usage limit or a failure until the user
 	// acts again (or the limit lifts), so nothing retries in a loop.
 	hold bool
@@ -131,6 +134,8 @@ type run struct {
 	// once.
 	deniedHosts map[string]bool
 
+	// gitMu keeps writes of the session's gitconfig apart.
+	gitMu sync.Mutex
 	// emitMu keeps events and session updates in one order in the Store and
 	// on the Bus.
 	emitMu sync.Mutex
@@ -242,6 +247,12 @@ func (r *run) activate(ctx context.Context) error {
 	_ = os.Remove(link)
 	if err := os.Symlink(galactus, link); err != nil {
 		return err
+	}
+	if r.meta.Prompter == "" {
+		r.meta.Prompter = m.askedBy(core.WithActor(ctx, ""), r.id)
+	}
+	if err := r.placeGitConfig(); err != nil {
+		return fmt.Errorf("the session's git identity: %w", err)
 	}
 	if err := r.adapter.Install(as); err != nil {
 		return fmt.Errorf("install %s hook and settings: %w", s.Agent, err)
@@ -498,6 +509,11 @@ const crashContinuePrompt = "The agent process ended unexpectedly in the middle 
 	"then continue. The message you were working on was:\n\n"
 
 func (r *run) runTurn(t *turn, msg message) {
+	if err := r.placeGitConfig(); err != nil {
+		// The commits would carry the name of whoever asked before.
+		r.m.log.Error("session: the git identity of the turn could not be set", "session", r.id, "err", err)
+		r.emit(core.EventError, map[string]any{"message": "the commit identity of who asked could not be set: " + err.Error(), "warning": true})
+	}
 	if !msg.Auto || msg.OwnWork {
 		// The reference point of the memory check for this user turn.
 		if _, err := r.hook("base"); err != nil {

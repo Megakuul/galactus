@@ -1,0 +1,134 @@
+package session
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/megakuul/galactus/internal/core"
+)
+
+// Commits are made as the user whose message the agent works on, who can
+// change from one turn to the next while the CLI's process keeps running. So
+// the identity is not in the process's environment: the environment names a
+// file of the session's read-only directory, which every git reads anew and
+// which is rewritten at the start of each turn.
+const (
+	gitConfigFile = "gitconfig"
+	// GitSignProgram is the name under which git calls the galactus CLI for
+	// a signature (cmd/galactus/sign.go).
+	GitSignProgram = "galactus-git-sign"
+)
+
+// askedBy is the user a message under ctx comes from: whoever is logged in,
+// otherwise (Discord) the user the session works for.
+func (m *Manager) askedBy(ctx context.Context, sessionID string) string {
+	if user := core.Actor(ctx); user != "" {
+		return user
+	}
+	if m.deps.Access == nil {
+		return ""
+	}
+	return m.deps.Access.SessionActor(ctx, sessionID)
+}
+
+// gitConfigEnv makes git read the session's gitconfig after, and so in
+// preference to, that of the clone.
+func gitConfigEnv(ro string) []string {
+	return []string{"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=include.path", "GIT_CONFIG_VALUE_0=" + filepath.Join(ro, gitConfigFile)}
+}
+
+func (m *Manager) identity(userID string) core.GitIdentity {
+	var id core.GitIdentity
+	if m.deps.Identity != nil {
+		id = m.deps.Identity(userID)
+	}
+	if id.Name == "" {
+		id.Name = m.cfg.GitName
+	}
+	if id.Email == "" {
+		id.Email = m.cfg.GitEmail
+	}
+	return id
+}
+
+// gitConfigText is the session's gitconfig.
+func gitConfigText(id core.GitIdentity, signProgram string) string {
+	quote := func(v string) string {
+		return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", " ", "\r", " ").Replace(v) + `"`
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "# Written by Galactus: who asked for the current turn.\n[user]\n\tname = %s\n\temail = %s\n", quote(id.Name), quote(id.Email))
+	if id.SigningKey != "" {
+		fmt.Fprintf(&b, "\tsigningkey = %s\n[gpg]\n\tformat = ssh\n[gpg \"ssh\"]\n\tprogram = %s\n[commit]\n\tgpgsign = true\n",
+			quote("key::"+id.SigningKey), quote(signProgram))
+	}
+	return b.String()
+}
+
+// placeGitConfig writes the identity of the user the session works for now.
+func (r *run) placeGitConfig() error {
+	r.gitMu.Lock()
+	defer r.gitMu.Unlock()
+	r.mu.Lock()
+	user := r.prompterLocked()
+	r.mu.Unlock()
+	ro := filepath.Join(r.base, "ro")
+	program := filepath.Join(ro, "bin", GitSignProgram)
+	if _, err := os.Lstat(program); errors.Is(err, os.ErrNotExist) {
+		if err := os.Symlink("galactus", program); err != nil {
+			return err
+		}
+	}
+	// Renamed into place: a git that runs right now reads one or the other.
+	path := filepath.Join(ro, gitConfigFile)
+	if err := os.WriteFile(path+".new", []byte(gitConfigText(r.m.identity(user), program)), 0o644); err != nil {
+		return err
+	}
+	return os.Rename(path+".new", path)
+}
+
+// RefreshIdentity gives running sessions the commit identity that was just
+// changed, instead of at their next turn: a signature asked for with a
+// setting that is gone would be refused.
+func (m *Manager) RefreshIdentity() {
+	m.mu.Lock()
+	runs := make([]*run, 0, len(m.runs))
+	for _, r := range m.runs {
+		runs = append(runs, r)
+	}
+	m.mu.Unlock()
+	for _, r := range runs {
+		select {
+		case <-r.ready:
+		default:
+			continue // it reads the new one at its first turn
+		}
+		if r.err != nil {
+			continue
+		}
+		if err := r.placeGitConfig(); err != nil {
+			m.log.Warn("session: the changed git identity could not be placed", "session", r.id, "err", err)
+		}
+	}
+}
+
+// Prompter returns the user whose request an active session works on, "" for
+// nobody in particular.
+func (m *Manager) Prompter(sessionID string) string {
+	r := m.lookup(sessionID)
+	if r == nil {
+		return ""
+	}
+	<-r.ready
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.prompterLocked()
+}
+
+// prompterLocked is who answers for what is being done: the user at the
+// terminal while one is attached, otherwise who asked for the turn.
+func (r *run) prompterLocked() string { return firstNonEmpty(r.typing, r.meta.Prompter) }

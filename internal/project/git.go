@@ -13,6 +13,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/megakuul/galactus/internal/core"
 )
 
 // passEnv are the only variables of galactusd's environment that reach git.
@@ -26,10 +28,11 @@ var passEnv = []string{
 
 // gitOpts tunes one git invocation.
 type gitOpts struct {
-	// auth adds the GitHub token for this one command. Only ever set for
-	// commands that run in repositories the control plane owns (repo.git,
-	// the global config clone), never in a session checkout.
-	auth  bool
+	// auth is the GitHub repository ("owner/name") the command talks to; its
+	// token is added for this one command. Only ever set for commands that
+	// run in repositories the control plane owns (repo.git, the global
+	// config clone), never in a session checkout.
+	auth  string
 	stdin []byte
 	env   []string // extra variables
 	// stdout, if set, receives the output instead of the returned buffer
@@ -43,8 +46,9 @@ func (s *Service) git(ctx context.Context, dir string, args ...string) (string, 
 	return s.gitWith(ctx, dir, gitOpts{}, args...)
 }
 
-func (s *Service) gitAuth(ctx context.Context, dir string, args ...string) (string, error) {
-	return s.gitWith(ctx, dir, gitOpts{auth: true}, args...)
+// gitAuth is git with the token for ghRepo ("owner/name").
+func (s *Service) gitAuth(ctx context.Context, dir, ghRepo string, args ...string) (string, error) {
+	return s.gitWith(ctx, dir, gitOpts{auth: ghRepo}, args...)
 }
 
 func (s *Service) gitWith(ctx context.Context, dir string, o gitOpts, args ...string) (string, error) {
@@ -54,7 +58,7 @@ func (s *Service) gitWith(ctx context.Context, dir string, o gitOpts, args ...st
 
 // gitBytes returns stdout unmodified, for file contents.
 func (s *Service) gitBytes(ctx context.Context, dir string, o gitOpts, args ...string) ([]byte, error) {
-	env, token, err := s.gitEnv(o.auth)
+	env, token, err := s.gitEnv(ctx, o.auth)
 	if err != nil {
 		return nil, err
 	}
@@ -104,7 +108,7 @@ func (e *gitError) Unwrap() error { return e.err }
 // GIT_CONFIG_COUNT (not argv, which /proc exposes to everyone), as an
 // http.extraHeader scoped to the GitHub git URL. Git never writes it to any
 // config file, remote URL or credential store.
-func (s *Service) gitEnv(auth bool) (env []string, token string, err error) {
+func (s *Service) gitEnv(ctx context.Context, auth string) (env []string, token string, err error) {
 	env = []string{
 		"HOME=" + os.DevNull,
 		"XDG_CONFIG_HOME=" + os.DevNull,
@@ -115,7 +119,7 @@ func (s *Service) gitEnv(auth bool) (env []string, token string, err error) {
 		"SSH_ASKPASS=",
 		"LC_ALL=C",
 	}
-	_, name, email := s.identity()
+	name, email := s.committer(ctx)
 	env = append(env,
 		"GIT_AUTHOR_NAME="+name,
 		"GIT_AUTHOR_EMAIL="+email,
@@ -137,8 +141,8 @@ func (s *Service) gitEnv(auth bool) (env []string, token string, err error) {
 		{"http.lowSpeedLimit", "1000"},
 		{"http.lowSpeedTime", "60"},
 	}
-	if auth {
-		token, err = s.token()
+	if auth != "" {
+		token, err = s.token(auth)
 		if err != nil {
 			return nil, "", err
 		}
@@ -158,9 +162,17 @@ func (s *Service) gitEnv(auth bool) (env []string, token string, err error) {
 	return env, token, nil
 }
 
-// token is the GitHub token in force now. It is read at every use and never
-// kept, so one that is replaced or removed takes effect at once.
-func (s *Service) token() (string, error) {
+// token is the GitHub token in force now for repo ("owner/name"), or the main
+// one for "". It is read at every use and never kept, so one that is replaced
+// or removed takes effect at once.
+func (s *Service) token(repo string) (string, error) {
+	if owner, _, _ := strings.Cut(repo, "/"); owner != "" && s.TokenFor != nil {
+		t, err := s.TokenFor(owner)
+		if err != nil {
+			return "", fmt.Errorf("read GitHub token: %w", err)
+		}
+		return t, nil
+	}
 	if s.TokenSource != nil {
 		t, err := s.TokenSource()
 		if err != nil {
@@ -192,6 +204,18 @@ func (s *Service) identity() (owner, name, email string) {
 		email = e
 	}
 	return o, name, email
+}
+
+// committer is who a commit made under ctx is made as: the user ctx acts for,
+// if they set an identity of their own, otherwise the installation.
+func (s *Service) committer(ctx context.Context) (name, email string) {
+	_, name, email = s.identity()
+	if s.UserIdentity != nil {
+		if n, e := s.UserIdentity(core.Actor(ctx)); n != "" && e != "" {
+			return n, e
+		}
+	}
+	return name, email
 }
 
 // revParse resolves ref in the repository at dir; "" if it does not exist.

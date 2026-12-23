@@ -1067,6 +1067,30 @@ in: it only runs on that person's accounts and its jobs only go to machines
 that person may use. Whoever may work in a project may steer every session
 in it, including yours; a message they send runs on the session's account.
 
+### Whose name is on the commits
+
+Whoever asks an agent for something answers for the result. Under
+**Settings > Your commits** everybody sets the name and address for the commits
+agents make for them; without one the default under Integrations applies. In a
+session several people write to, the commits of each turn name the one who
+asked for it. What Discord sends counts as the person the session works for.
+
+**Create signing key** makes a key on the server and switches signing on. Add
+the public key to your GitHub account as a *Signing Key*, and GitHub marks the
+commits as verified, if the address is one of your account's. The key never
+enters a session: agents can only have commits signed that name you, while they
+work for you. **Assisted by Galactus** (Integrations) adds a line to each commit
+that names Galactus as the helper.
+
+### Several GitHub accounts
+
+**Settings > Integrations > More GitHub accounts** (administrators) takes
+further tokens, for other users and for organisations. Name the owners each is
+for; their repositories are then cloned, pushed and created with it, all others
+with the main token. A fine-grained token belongs to one owner, so an
+organisation usually needs its own. A new project asks which owner its
+repository goes to.
+
 ### What sharing really gives away
 
 - **An account**: treat it as handing over the subscription. The CLI's
@@ -1076,8 +1100,8 @@ in it, including yours; a message they send runs on the session's account.
   section 8 describes. Use Standard or Strong isolation on a machine you
   work at.
 - **A project, to work in**: they can push branches and open pull requests
-  (through the installation's GitHub token, so GitHub shows one author for
-  everybody), and their sessions can deploy to the project's targets where
+  (through the installation's GitHub token for that owner, so GitHub shows the
+  token's user as who pushed; commits carry the name of the person who asked), and their sessions can deploy to the project's targets where
   the target allows agents to.
 
 If the session sandbox is switched off in the configuration, only

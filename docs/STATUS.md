@@ -186,8 +186,10 @@ shared account, a member's job on a shared node. Limits to know:
   are inside the sandbox of every session that runs on it, and an agent can
   be told to print them. Share accounts only with people you would give the
   subscription to.
-- Everybody pushes and opens pull requests through the installation's one
-  GitHub token, so GitHub shows the same author for all users.
+- Everybody pushes and opens pull requests through the installation's GitHub
+  tokens (one per owner of repositories, D77), so GitHub shows the token's user
+  as who pushed and who opened the pull request. The commits name the person
+  who asked, if they set that up.
 - Deploy keys, targets, deployments and backups are for administrators only
   in the web API. A session in a project can still deploy to that project's
   targets where the target allows sessions (D15), whoever steers it: do not
@@ -328,6 +330,20 @@ Not run: a machine really driven out of memory or disk; Windows (only
 compiled); the 90 % cap of the nix daemon in the NixOS module (evaluated only).
 The guard looks once a second, so a program outside of any limit that takes
 gigabytes within that second is left to the kernel.
+
+### GitHub accounts and commits per user (D77, D78): what was run
+
+- Go and JavaScript tests, and `TestCommitsOfTwoUsers` end to end with the
+  stand-in CLI and a fake GitHub: an organisation reached only by a further
+  token; two users prompting one session; commits signed, checked by git with
+  the real `ssh-keygen`; a signature for somebody else refused. Also in
+  bubblewrap, on `thebeast`, with a wrapper that leaves out the host name and a
+  `/proc` of its own, which a job's container may not set.
+- The console in headless Chromium against the demo server.
+
+Not run: GitHub.com with two real tokens, and its "Verified" mark for these
+signatures. A project's very first commit ("Start ...") names its creator but is
+not signed.
 
 ### Production cluster: what was run
 

@@ -260,7 +260,7 @@ func (s *Service) Checkout(ctx context.Context, projectID, sessionID string) (st
 	}
 	// The identity of this moment: a clone that exists keeps the one it was
 	// made with.
-	_, gitName, gitEmail := s.identity()
+	gitName, gitEmail := s.committer(ctx)
 	steps := [][]string{
 		{"checkout", "--quiet", "--no-track", "-b", branch, start},
 		{"config", "user.name", gitName},
@@ -413,7 +413,7 @@ func (s *Service) push(ctx context.Context, p core.Project, sessionID string) (s
 	if err := s.configureOrigin(ctx, repo, p.GitHubRepo); err != nil {
 		return "", err
 	}
-	remoteHead, err := s.remoteDefault(ctx, repo)
+	remoteHead, err := s.remoteDefault(ctx, repo, p.GitHubRepo)
 	if err != nil {
 		return "", err
 	}
@@ -431,9 +431,9 @@ func (s *Service) push(ctx context.Context, p core.Project, sessionID string) (s
 
 	// What GitHub has now, and what we last put there.
 	tracking := "refs/remotes/origin/" + branch
-	if _, err := s.gitAuth(ctx, repo, "fetch", "--quiet", "--no-tags", "origin", "+"+ref+":"+tracking); err != nil {
+	if _, err := s.gitAuth(ctx, repo, p.GitHubRepo, "fetch", "--quiet", "--no-tags", "origin", "+"+ref+":"+tracking); err != nil {
 		// A missing remote branch is not an error for us; anything else is.
-		if out, lerr := s.gitAuth(ctx, repo, "ls-remote", "--heads", "origin", ref); lerr != nil || strings.TrimSpace(out) != "" {
+		if out, lerr := s.gitAuth(ctx, repo, p.GitHubRepo, "ls-remote", "--heads", "origin", ref); lerr != nil || strings.TrimSpace(out) != "" {
 			return "", err
 		}
 		s.git(ctx, repo, "update-ref", "-d", tracking)
@@ -479,7 +479,7 @@ func (s *Service) push(ctx context.Context, p core.Project, sessionID string) (s
 		return "", err
 	}
 	args = append(args, "origin", refspec)
-	if _, err := s.gitAuth(ctx, repo, args...); err != nil {
+	if _, err := s.gitAuth(ctx, repo, p.GitHubRepo, args...); err != nil {
 		return "", fmt.Errorf("push %s: %w", branch, err)
 	}
 	if _, err := s.git(ctx, repo, "update-ref", pushedRef, sha); err != nil {
@@ -504,8 +504,8 @@ func checkPushTarget(ref, want, defaultBranch, remoteHead string) error {
 }
 
 // remoteDefault asks GitHub which branch its HEAD points to.
-func (s *Service) remoteDefault(ctx context.Context, repo string) (string, error) {
-	out, err := s.gitAuth(ctx, repo, "ls-remote", "--symref", "origin", "HEAD")
+func (s *Service) remoteDefault(ctx context.Context, repo, ghRepo string) (string, error) {
+	out, err := s.gitAuth(ctx, repo, ghRepo, "ls-remote", "--symref", "origin", "HEAD")
 	if err != nil {
 		return "", err
 	}
@@ -574,7 +574,7 @@ func (s *Service) OpenPRAs(ctx context.Context, projectID, checkoutID, actingSes
 	if err != nil {
 		return core.PullRequest{}, err
 	}
-	gh, err := s.github()
+	gh, err := s.github(p.GitHubRepo)
 	if err != nil {
 		return core.PullRequest{}, err
 	}

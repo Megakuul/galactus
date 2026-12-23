@@ -676,7 +676,7 @@ func TestGitEnvKeepsTokenOut(t *testing.T) {
 	e := newEnv(t, nil)
 	t.Setenv("GIT_DIR", "/elsewhere")
 	t.Setenv("SECRET_THING", "x")
-	envNoAuth, _, err := e.svc.gitEnv(false)
+	envNoAuth, _, err := e.svc.gitEnv(context.Background(), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -685,7 +685,7 @@ func TestGitEnvKeepsTokenOut(t *testing.T) {
 			t.Errorf("unexpected %q", kv)
 		}
 	}
-	envAuth, tok, err := e.svc.gitEnv(true)
+	envAuth, tok, err := e.svc.gitEnv(context.Background(), "me/x")
 	if err != nil || tok != testToken {
 		t.Fatal(err, tok)
 	}

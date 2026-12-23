@@ -300,6 +300,10 @@ Create a **fine-grained personal access token** at
 | Pull requests | Read and write | open, update and list pull requests |
 | Workflows | Read and write | *only* if agents may change `.github/workflows/*`; otherwise GitHub refuses pushes that touch them |
 
+A fine-grained token reaches one owner's repositories. For further users and
+organisations add their tokens in the console, under Settings > Integrations >
+More GitHub accounts.
+
 Nothing else: no account permissions, and no Actions, Secrets, Issues or
 Webhooks. Administration write also allows deleting and reconfiguring
 repositories, but it is the narrowest permission GitHub offers for creating

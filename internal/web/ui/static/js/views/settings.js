@@ -15,6 +15,7 @@ import * as sound from '../ui/sound.js';
 import * as ambience from '../ui/ambience.js';
 import { slider } from '../ui/kit.js';
 import { integrations } from './integrations.js';
+import { commits } from './commits.js';
 import { pushState, enablePush, disablePush, openNotifications } from '../ui/notify.js';
 import {
   sheet, confirm, busy, button, iconButton, pill, tag, timeEl, segmented, toggle, setting, field,
@@ -23,6 +24,7 @@ import {
 
 const SECTIONS = [
   { id: 'passkeys', label: 'Passkeys', icon: 'fingerprint' },
+  { id: 'commits', label: 'Your commits', icon: 'edit' },
   { id: 'integrations', label: 'Integrations', icon: 'link', needs: 'instance.manage' },
   { id: 'notifications', label: 'Notifications', icon: 'bell' },
   { id: 'appearance', label: 'Appearance', icon: 'sun' },
@@ -48,6 +50,7 @@ export function mount(root, _params, ctx) {
       pageHead('Settings', { sub: ['This browser, this login, and how Galactus reaches you.', me.value ? [' You are ', h('b', null, me.value.name), `, ${roleLabel(me.value.role).toLowerCase()}.`] : null] }),
       nav,
       passkeys(s),
+      commits(s),
       can('instance.manage') ? integrations(s) : null,
       notifications(s),
       appearance(s),

@@ -22,8 +22,10 @@ type githubClient struct {
 	http  *http.Client
 }
 
-func (s *Service) github() (*githubClient, error) {
-	tok, err := s.token()
+// github is a client with the token for repo ("owner/name", or an owner
+// alone); "" takes the main token.
+func (s *Service) github(repo string) (*githubClient, error) {
+	tok, err := s.token(repo)
 	if err != nil {
 		return nil, err
 	}
@@ -48,7 +50,7 @@ func (s *Service) githubWith(token string) *githubClient {
 // token is in neither.
 func (s *Service) GitHubLogin(ctx context.Context, token string) (string, error) {
 	if token == "" {
-		gh, err := s.github()
+		gh, err := s.github("")
 		if err != nil {
 			return "", err
 		}

@@ -348,3 +348,15 @@ ensure that fleet nodes automatically even if i use max capactiy. always have so
 new jobs when memory or disk run short, and ends the largest job before the
 machine runs out (D74). The machines need the new helper for all but the lower
 limits. What was tested and what was not is in `docs/STATUS.md`.
+
+### Written down as an idea, started 2026-12-23 (GitHub accounts, who signs)
+add support for multiple github tokens to attach e.g. multiple github user accounts and github orgas. For the commit signing, please ensure that this is a per user setting that can configure with which user it signs the commits (so that if person A) prompted this, this person is responsible and therefore signs it and galactus can be set as supported by)
+
+**Audit:** [x] Further tokens under Settings > Integrations, each for the owners
+named with it (D77). Settings > Your commits: name, address and a signing key per
+user; each turn's commits are made and signed as the person who asked (D78).
+"Supported by" is the existing `Assisted-by: Galactus` line. What was tested and
+what was not is in `docs/STATUS.md`.
+
+- [ ] **For everybody who wants signed commits:** create the key there and add it
+  to GitHub as a Signing Key.

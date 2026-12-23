@@ -736,7 +736,7 @@ func (s *Service) globalConfig(ctx context.Context) (*globalCfg, error) {
 		s.mu.Unlock()
 		if s.now().Sub(last) >= s.RefreshInterval {
 			if _, err := s.git(ctx, dir, "remote", "set-url", "origin", s.remoteURL(s.cfg.GlobalConfigRepo)); err == nil {
-				if _, err := s.gitAuth(ctx, dir, "fetch", "--quiet", "--prune", "origin"); err == nil {
+				if _, err := s.gitAuth(ctx, dir, s.cfg.GlobalConfigRepo, "fetch", "--quiet", "--prune", "origin"); err == nil {
 					s.mu.Lock()
 					s.fetched[dir] = s.now()
 					s.mu.Unlock()
@@ -756,7 +756,7 @@ func (s *Service) mirrorGlobal(ctx context.Context, dir string) error {
 		return err
 	}
 	defer os.RemoveAll(tmp)
-	if _, err := s.gitAuth(ctx, filepath.Dir(dir), "clone", "--bare", "--quiet", s.remoteURL(s.cfg.GlobalConfigRepo), tmp); err != nil {
+	if _, err := s.gitAuth(ctx, filepath.Dir(dir), s.cfg.GlobalConfigRepo, "clone", "--bare", "--quiet", s.remoteURL(s.cfg.GlobalConfigRepo), tmp); err != nil {
 		return fmt.Errorf("clone global config %s: %w", s.cfg.GlobalConfigRepo, err)
 	}
 	if _, err := s.git(ctx, tmp, "config", "remote.origin.fetch", "+refs/heads/*:refs/heads/*"); err != nil {

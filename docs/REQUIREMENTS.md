@@ -193,8 +193,9 @@ never run on those systems. `docs/STATUS.md` lists what was verified and how.
 
 ## Out of scope for now
 
-- Teams or groups of users, custom roles, a GitHub identity per user (R11
-  has users; all of them push through the installation's one GitHub token).
+- Teams or groups of users, custom roles, a GitHub login per user (R11
+  has users; they push through the installation's tokens, one per owner of
+  repositories, while their commits carry their own name and signature: D77, D78).
 - Git hosts other than GitHub.
 - GPU access inside the Windows VM.
 
