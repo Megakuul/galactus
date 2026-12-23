@@ -417,7 +417,7 @@ func TestResticBackupAndRestore(t *testing.T) {
 		t.Error("database dumps left on disk after the backup")
 	}
 
-	snaps, err := w.rem.snapshots(ctx, tg, creds, "proj1")
+	snaps, err := w.rem.snapshots(ctx, tg, creds, "proj1", tg.ID)
 	if err != nil || len(snaps) != 1 {
 		t.Fatalf("snapshots: %+v %v", snaps, err)
 	}
@@ -428,15 +428,15 @@ func TestResticBackupAndRestore(t *testing.T) {
 	// The encryption is real: the wrong password opens nothing.
 	wrong := creds
 	wrong.Password = "wrong"
-	if _, err := w.rem.snapshots(ctx, tg, wrong, "proj1"); err == nil {
+	if _, err := w.rem.snapshots(ctx, tg, wrong, "proj1", tg.ID); err == nil {
 		t.Error("the repository opened with a wrong password")
 	}
-	if l, err := w.rem.snapshots(ctx, tg, creds, "otherproject"); err != nil || len(l) != 0 {
+	if l, err := w.rem.snapshots(ctx, tg, creds, "otherproject", tg.ID); err != nil || len(l) != 0 {
 		t.Errorf("snapshots of another project: %+v %v", l, err)
 	}
 	fresh := creds
 	fresh.Repository = filepath.Join(root, "no-repo-yet")
-	if l, err := w.rem.snapshots(ctx, tg, fresh, "proj1"); err != nil || len(l) != 0 {
+	if l, err := w.rem.snapshots(ctx, tg, fresh, "proj1", tg.ID); err != nil || len(l) != 0 {
 		t.Errorf("snapshots of a repository that does not exist yet: %+v %v", l, err)
 	}
 	st, err := w.rem.backupState(ctx, tg, "proj1")
@@ -483,7 +483,7 @@ func TestResticBackupAndRestore(t *testing.T) {
 	if !strings.Contains(st.LastError, "produced no output") {
 		t.Errorf("last error: %q", st.LastError)
 	}
-	if l, _ := w.rem.snapshots(ctx, tg, creds, "proj1"); len(l) != 1 {
+	if l, _ := w.rem.snapshots(ctx, tg, creds, "proj1", tg.ID); len(l) != 1 {
 		t.Errorf("%d snapshots after two failed backups", len(l))
 	}
 	// A missing directory is an error, except where a first deploy allows it.
@@ -504,7 +504,7 @@ func TestResticBackupAndRestore(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if l, _ := w.rem.snapshots(ctx, tg, creds, "proj1"); len(l) != 2 {
+	if l, _ := w.rem.snapshots(ctx, tg, creds, "proj1", tg.ID); len(l) != 2 {
 		t.Errorf("%d snapshots kept, want 2 (keep_last)", len(l))
 	}
 
@@ -532,7 +532,7 @@ func TestResticBackupAndRestore(t *testing.T) {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("scheduled run: %v\n%s", err, out)
 	}
-	l, _ := w.rem.snapshots(ctx, tg, creds, "proj1")
+	l, _ := w.rem.snapshots(ctx, tg, creds, "proj1", tg.ID)
 	sortSnaps(l)
 	if len(l) != 2 || l[0].tag("reason") != "scheduled" || l[0].tag("commit") != spec.Commit {
 		t.Errorf("after the scheduled run: %+v", l)
@@ -570,8 +570,8 @@ type hybridRemote struct {
 func (h *hybridRemote) backup(ctx context.Context, t core.DeployTarget, spec backupSpec, log io.Writer) (string, error) {
 	return h.real.backup(ctx, t, spec, log)
 }
-func (h *hybridRemote) snapshots(ctx context.Context, t core.DeployTarget, c backupCreds, p string) ([]snapshotInfo, error) {
-	return h.real.snapshots(ctx, t, c, p)
+func (h *hybridRemote) snapshots(ctx context.Context, t core.DeployTarget, c backupCreds, p, target string) ([]snapshotInfo, error) {
+	return h.real.snapshots(ctx, t, c, p, target)
 }
 func (h *hybridRemote) restore(ctx context.Context, t core.DeployTarget, spec backupSpec, id string, log io.Writer) error {
 	return h.real.restore(ctx, t, spec, id, log)

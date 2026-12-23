@@ -1,5 +1,5 @@
-# The command that turns a machine reachable over SSH into a fleet machine or
-# a deployment machine: it writes the machine's local flake from dataplane/
+# The command that turns a machine reachable over SSH into a fleet, cluster
+# or deployment machine: it writes the machine's local flake from dataplane/
 # and hands it to nixos-anywhere. docs/machines.md.
 {
   lib,
@@ -10,7 +10,7 @@
   nix,
   nixos-anywhere,
   openssh,
-  role, # "fleet" or "deployment"
+  role, # "fleet", "cluster" or "deployment"
 }:
 
 let

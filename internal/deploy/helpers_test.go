@@ -441,13 +441,16 @@ type fakeRemote struct {
 	// activation that is still running when galactusd stops.
 	blockActivate bool
 	hookStarted   chan string
+
+	cluster fakeCluster // cluster_test.go
 }
 
 func newFakeRemote() *fakeRemote {
 	base := fakeSystem("base")
 	return &fakeRemote{
 		current: base, profile: base, nixos: true, canActivate: true,
-		arms: map[string]*fakeArm{}, uploads: map[string][]byte{}, hookErr: map[string]error{},
+		cluster: fakeCluster{down: map[string]bool{}, specs: map[string]syncSpec{}, stopped: map[string]bool{}, data: map[string]string{}, sick: map[string]bool{}, memory: 4096},
+		arms:    map[string]*fakeArm{}, uploads: map[string][]byte{}, hookErr: map[string]error{},
 	}
 }
 
@@ -483,7 +486,10 @@ func (f *fakeRemote) set(fn func(*fakeRemote)) {
 	fn(f)
 }
 
-func (f *fakeRemote) pin(context.Context, core.DeployTarget) (string, error) {
+func (f *fakeRemote) pin(_ context.Context, t core.DeployTarget) (string, error) {
+	if f.cluster.hostKey != "" {
+		return f.cluster.hostKey, f.cluster.reach(t)
+	}
 	return "", errors.New("not used")
 }
 
@@ -702,7 +708,7 @@ func (f *fakeRemote) backup(_ context.Context, t core.DeployTarget, spec backupS
 	id := fmt.Sprintf("%064x", len(f.snaps)+1)
 	f.snaps = append(f.snaps, snapshotInfo{
 		ID: id, Time: time.Now().UTC(), Size: 1234, Paths: append([]string{}, spec.State.Directories...),
-		Tags: []string{"galactus", "project=" + spec.ProjectID, "target=" + t.ID, "commit=" + tagValue(spec.Commit), "reason=" + spec.Reason},
+		Tags: []string{"galactus", "project=" + spec.ProjectID, "target=" + spec.TargetID, "commit=" + tagValue(spec.Commit), "reason=" + spec.Reason},
 	})
 	return id, nil
 }
@@ -717,7 +723,7 @@ func (f *fakeRemote) installBackup(_ context.Context, _ core.DeployTarget, spec 
 	return true, nil
 }
 
-func (f *fakeRemote) snapshots(_ context.Context, t core.DeployTarget, _ backupCreds, projectID string) ([]snapshotInfo, error) {
+func (f *fakeRemote) snapshots(_ context.Context, t core.DeployTarget, _ backupCreds, projectID, targetID string) ([]snapshotInfo, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.call("snapshots"); err != nil {
@@ -725,7 +731,7 @@ func (f *fakeRemote) snapshots(_ context.Context, t core.DeployTarget, _ backupC
 	}
 	var out []snapshotInfo
 	for _, s := range f.snaps {
-		if s.tag("project") == projectID && s.tag("target") == t.ID {
+		if s.tag("project") == projectID && s.tag("target") == targetID {
 			out = append(out, s)
 		}
 	}

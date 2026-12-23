@@ -90,7 +90,7 @@ func TestMachineInstall(t *testing.T) {
 	}
 	args, _ := os.ReadFile(prog + ".args")
 	env, _ := os.ReadFile(prog + ".env")
-	for _, want := range []string{"root@192.0.2.7\n--port\n22\n", "--name\nbox\n--disk\n/dev/sda\n--host-key\n" + testFingerprint + "\n--url\nhttps://galactus.example.org:8421\n--yes\n", "--\n--build-on\nremote\n"} {
+	for _, want := range []string{"root@192.0.2.7\n--port\n22\n", "--name\nbox\n--disk\n/dev/sda\n--host-key\n" + testFingerprint + "\n--yes\n--url\nhttps://galactus.example.org:8421\n", "--\n--build-on\nremote\n"} {
 		if !strings.Contains(string(args), want) {
 			t.Errorf("arguments lack %q:\n%s", want, args)
 		}
@@ -140,7 +140,7 @@ func TestMachineInstallRefuses(t *testing.T) {
 		t.Error("the installer ran")
 	}
 	w.svc.installer = filepath.Join(t.TempDir(), "missing")
-	if err := w.svc.MachinesReady(); err == nil {
+	if err := w.svc.MachinesReady(core.MachineFleet); err == nil {
 		t.Error("ready without an installer")
 	}
 }

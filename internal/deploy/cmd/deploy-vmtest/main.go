@@ -1,5 +1,5 @@
 // deploy-vmtest drives internal/deploy from the command line for the NixOS
-// VM test (nix/tests/deploy.nix). It is not part of the product: galactusd
+// VM tests (nix/tests/deploy.nix and cluster.nix). It is not part of the product: galactusd
 // wires the same service to the real store and project packages. Here the
 // store is a JSON file and the only project is "demo", whose repository is
 // <data>/projects/demo/repo.git.
@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/megakuul/galactus/internal/config"
 	"github.com/megakuul/galactus/internal/core"
@@ -135,7 +136,7 @@ func run() error {
 	flag.Parse()
 	args := flag.Args()
 	if len(args) == 0 {
-		return errors.New("usage: deploy-vmtest [flags] keygen|target|kind|check|deploy|rollback|exec|backup|snapshots|restore|status|audit|list ...")
+		return errors.New("usage: deploy-vmtest [flags] keygen|target|kind|check|deploy|rollback|exec|backup|snapshots|restore|status|audit|list|join|cluster|move|drain|watch ...")
 	}
 	arg := func(i int) string {
 		if len(args) > i {
@@ -177,7 +178,90 @@ func run() error {
 		return nil
 	}
 
+	// service finds a service of the cluster by its name.
+	service := func(name string) (core.ClusterService, error) {
+		v, err := svc.ClusterState(ctx)
+		if err != nil {
+			return core.ClusterService{}, err
+		}
+		for _, s := range v.Services {
+			if s.Name == name {
+				return s, nil
+			}
+		}
+		return core.ClusterService{}, fmt.Errorf("no service %q", name)
+	}
+	machine := func(name string) (string, error) {
+		v, err := svc.ClusterState(ctx)
+		for _, m := range v.Machines {
+			if m.Name == name {
+				return m.ID, nil
+			}
+		}
+		return "", fmt.Errorf("no machine %q (%v)", name, err)
+	}
+	// settled waits until the service is on a machine that ok accepts.
+	settled := func(name string, ok func(machineID string) bool, wait time.Duration) error {
+		for end := time.Now().Add(wait); time.Now().Before(end); time.Sleep(time.Second) {
+			s, err := service(name)
+			if err != nil {
+				return err
+			}
+			if s.MoveError != "" {
+				return fmt.Errorf("moving %s: %s", name, s.MoveError)
+			}
+			if !s.Moving && ok(s.MachineID) {
+				return nil
+			}
+		}
+		return fmt.Errorf("%s did not move within %s", name, wait)
+	}
+
 	switch args[0] {
+	case "join": // join NAME HOST: a machine of the cluster
+		keys, err := svc.ListKeys(ctx)
+		if err != nil || len(keys) == 0 {
+			return fmt.Errorf("no key: run keygen first (%v)", err)
+		}
+		m, err := svc.JoinCluster(ctx, core.ClusterJoin{Name: arg(1), MachineLogin: core.MachineLogin{Host: arg(2), KeyID: keys[0].ID}})
+		if err != nil {
+			return err
+		}
+		printJSON(m)
+	case "cluster":
+		v, err := svc.ClusterState(ctx)
+		if err != nil {
+			return err
+		}
+		printJSON(v)
+	case "move": // move SERVICE MACHINE [backup]
+		s, err := service(arg(1))
+		if err != nil {
+			return err
+		}
+		to, err := machine(arg(2))
+		if err != nil {
+			return err
+		}
+		if err := svc.MoveService(ctx, s.ID, core.MoveRequest{MachineID: to, FromBackup: arg(3) == "backup"}); err != nil {
+			return err
+		}
+		return settled(arg(1), func(id string) bool { return id == to }, 5*time.Minute)
+	case "drain": // drain MACHINE SERVICE: until SERVICE has left
+		from, err := machine(arg(1))
+		if err != nil {
+			return err
+		}
+		if err := svc.DrainMachine(ctx, from, true); err != nil {
+			return err
+		}
+		return settled(arg(2), func(id string) bool { return id != from }, 5*time.Minute)
+	case "watch": // watch SERVICE: until it left its machine by itself
+		s, err := service(arg(1))
+		if err != nil {
+			return err
+		}
+		return settled(arg(1), func(id string) bool { return id != s.MachineID }, 10*time.Minute)
 	case "keygen":
 		k, err := svc.GenerateKey(ctx, arg(1))
 		if err != nil {

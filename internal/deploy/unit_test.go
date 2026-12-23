@@ -454,7 +454,7 @@ func TestParseDeclarationErrors(t *testing.T) {
 		{"no version", `{"targets":{}}`, []string{"version", "required"}},
 		{"future version", `{"version":2,"targets":{}}`, []string{"unsupported value 2"}},
 		{"no targets", `{"version":1}`, []string{"targets", "required"}},
-		{"top typo", `{"version":1,"targets":{},"target":{}}`, []string{`unknown field "target"`, "allowed: targets, version"}},
+		{"top typo", `{"version":1,"targets":{},"target":{}}`, []string{`unknown field "target"`, "allowed: cluster, targets, version"}},
 		{"bad target name", `{"version":1,"targets":{"Prod Box":{}}}`, []string{"targets.Prod Box", "lowercase"}},
 		{"field typo", target(`{"healthcheck":{}}`), []string{"targets.prod", `unknown field "healthcheck"`, "health_check"}},
 		{"attr", target(`{"flake_attr":"a b"}`), []string{"targets.prod.flake_attr"}},

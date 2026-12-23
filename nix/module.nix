@@ -95,6 +95,7 @@ let
     pkgs.slirp4netns
   ]
   ++ lib.optional (cfg.machineInstaller != null) cfg.machineInstaller
+  ++ lib.optional (cfg.clusterInstaller != null) cfg.clusterInstaller
   ++ sandboxPackages;
 
   # Reverse proxy settings shared by the UI site and the preview sites.
@@ -267,6 +268,16 @@ in
         The program with which the console installs whole machines as nodes
         (`install-fleet-machine` of this flake). null: the console only shows
         the command. Sessions never get it.
+      '';
+    };
+
+    clusterInstaller = mkOption {
+      type = types.nullOr types.package;
+      default = null;
+      description = ''
+        The program with which the console installs machines of the production
+        cluster (`install-cluster-machine` of this flake). null: they can only
+        be joined once they are installed. Sessions never get it.
       '';
     };
 

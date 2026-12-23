@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/megakuul/galactus/internal/core"
 )
 
 // DeclarationFile is the path, inside the project repository, of the deploy
@@ -20,6 +22,8 @@ const DeclarationFile = "galactus.json"
 type Declaration struct {
 	Version int                   `json:"version"`
 	Targets map[string]TargetDecl `json:"targets"`
+	// Cluster is what the project runs in the production cluster, by name.
+	Cluster map[string]core.ClusterServiceSpec `json:"cluster,omitempty"`
 }
 
 // TargetDecl is what a project declares for one target. After validation all
@@ -236,7 +240,7 @@ func parseDeclaration(data []byte) (Declaration, error) {
 	if dec.More() {
 		return d, fmt.Errorf("%s: unexpected content after the top-level object", DeclarationFile)
 	}
-	top := e.object("", raw, "version", "targets")
+	top := e.object("", raw, "version", "targets", "cluster")
 	if top == nil {
 		return d, e
 	}
@@ -245,8 +249,13 @@ func parseDeclaration(data []byte) (Declaration, error) {
 	} else if d.Version = e.num("", top, "version", 0, 0, 1<<30); d.Version != 1 {
 		e.add("version", "unsupported value %d; the current format is 1", d.Version)
 	}
+	if raw, ok := top["cluster"]; ok {
+		d.Cluster = e.cluster(raw)
+	}
 	rawTargets, ok := top["targets"]
-	if !ok {
+	if !ok && d.Cluster != nil {
+		// A project may run in the cluster only.
+	} else if !ok {
 		e.add("targets", "is required: an object with one entry per deployment target name")
 	} else {
 		var targets map[string]json.RawMessage

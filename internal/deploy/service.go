@@ -50,6 +50,10 @@ type timings struct {
 	upload      time.Duration
 	build       time.Duration
 	hook        time.Duration
+	// clusterTick is the pause between two looks at the cluster's machines,
+	// clusterGone how long one must be silent before its services move.
+	clusterTick time.Duration
+	clusterGone time.Duration
 }
 
 func defaultTimings() timings {
@@ -63,6 +67,8 @@ func defaultTimings() timings {
 		upload:       15 * time.Minute,
 		build:        3 * time.Hour,
 		hook:         10 * time.Minute,
+		clusterTick:  30 * time.Second,
+		clusterGone:  3 * time.Minute,
 	}
 }
 
@@ -87,8 +93,15 @@ type Service struct {
 	audits int
 	// machine is the one being installed (machines.go), if any.
 	machine *core.MachineInstall
-	// installer is the program that does it; tests use another.
+	// installer replaces the program that does it in tests.
 	installer string
+
+	// clusterLock is held while what runs in the cluster changes (cluster.go).
+	clusterLock chan struct{}
+	// The rest is guarded by mu: what the last look at each machine showed,
+	// and the services being moved.
+	clusterSeen map[string]machineSeen
+	clusterBusy map[string]bool
 
 	// keepDeployments is how many finished deployments (records and logs)
 	// are kept per project and target; keepAudit how many audit entries per
@@ -120,8 +133,10 @@ func newService(cfg config.Config, store core.Store, projects core.Projects, nod
 		dir: filepath.Join(cfg.DataDir, "deploy"), rem: rem, tm: tm,
 		busy:            map[string]string{},
 		keepDeployments: 50, keepAudit: 5000,
-		active:    map[string]chan struct{}{},
-		installer: machineInstaller,
+		active:      map[string]chan struct{}{},
+		clusterLock: make(chan struct{}, 1),
+		clusterSeen: map[string]machineSeen{},
+		clusterBusy: map[string]bool{},
 	}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	for _, d := range []string{s.dir, s.keysDir(), s.logsDir()} {
@@ -138,6 +153,7 @@ func newService(cfg config.Config, store core.Store, projects core.Projects, nod
 		s.cancel()
 		return nil, fmt.Errorf("deploy: resolving interrupted deployments: %w", err)
 	}
+	s.startCluster()
 	return s, nil
 }
 

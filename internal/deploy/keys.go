@@ -123,6 +123,15 @@ func (s *Service) DeleteKey(ctx context.Context, id string) error {
 			return fmt.Errorf("%w: key %q is used by target %s", core.ErrConflict, k.Name, t.Name)
 		}
 	}
+	machines, err := s.clusterMachines(ctx)
+	if err != nil {
+		return err
+	}
+	for _, m := range machines {
+		if m.KeyID == id {
+			return fmt.Errorf("%w: key %q is used by the cluster machine %s", core.ErrConflict, k.Name, m.Name)
+		}
+	}
 	s.mu.Lock()
 	m := s.machine
 	s.mu.Unlock()

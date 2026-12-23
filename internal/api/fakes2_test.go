@@ -186,7 +186,7 @@ func (f *fakeNodes) Output(ctx context.Context, id string, follow bool) (<-chan 
 
 type fakeMachines struct{ rec *recorder }
 
-func (f fakeMachines) MachinesReady() error { return errors.New("no installer") }
+func (f fakeMachines) MachinesReady(core.MachineRole) error { return errors.New("no installer") }
 func (f fakeMachines) LookAtMachine(_ context.Context, l core.MachineLogin) (core.MachineFacts, error) {
 	return core.MachineFacts{Name: "rescue", HostKey: "SHA256:x"}, f.rec.call("Machines.Look %s %s", l.Host, l.KeyID)
 }
@@ -202,6 +202,39 @@ func (f fakeMachines) MachineLog(_ context.Context, id string, w io.Writer, _ bo
 	}
 	_, err := io.WriteString(w, "installing\n")
 	return err
+}
+
+// ----------------------------------------------------------------- cluster
+
+type fakeCluster struct{ rec *recorder }
+
+func (f fakeCluster) ClusterState(context.Context) (core.ClusterView, error) {
+	return core.ClusterView{Machines: []core.ClusterMachine{{ID: "cm1", Name: "one"}}}, f.rec.call("Cluster.State")
+}
+func (f fakeCluster) JoinCluster(_ context.Context, r core.ClusterJoin) (core.ClusterMachine, error) {
+	return core.ClusterMachine{ID: "cm2", Name: r.Name}, f.rec.call("Cluster.Join %s %s %s", r.Name, r.Host, r.KeyID)
+}
+func (f fakeCluster) DrainMachine(_ context.Context, id string, drain bool) error {
+	return f.rec.call("Cluster.Drain %s %t", id, drain)
+}
+func (f fakeCluster) RemoveMachine(_ context.Context, id string) error {
+	return f.rec.call("Cluster.RemoveMachine %s", id)
+}
+func (f fakeCluster) MoveService(_ context.Context, id string, r core.MoveRequest) error {
+	return f.rec.call("Cluster.Move %s %s %t", id, r.MachineID, r.FromBackup)
+}
+func (f fakeCluster) RemoveService(_ context.Context, id string) error {
+	return f.rec.call("Cluster.RemoveService %s", id)
+}
+func (f fakeCluster) ServiceLogs(_ context.Context, id string, lines int, w io.Writer) error {
+	io.WriteString(w, "it said this\n")
+	return f.rec.call("Cluster.Logs %s %d", id, lines)
+}
+func (f fakeCluster) ServiceSnapshots(_ context.Context, id string) ([]core.BackupSnapshot, error) {
+	return []core.BackupSnapshot{{ID: "snap1"}}, f.rec.call("Cluster.Snapshots %s", id)
+}
+func (f fakeCluster) RestoreService(_ context.Context, id, snapshot string) error {
+	return f.rec.call("Cluster.Restore %s %s", id, snapshot)
 }
 
 // ------------------------------------------------------------- deployments

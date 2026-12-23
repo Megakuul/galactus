@@ -24,12 +24,9 @@ import (
 var _ core.Machines = (*Service)(nil)
 
 const (
-	nsMachines = "deploy.machines"
-	// machineInstaller is the program of nix/install-machine.nix, the same
-	// one the user can run by hand.
-	machineInstaller = "install-fleet-machine"
-	keepMachines     = 20
-	machineLookTime  = 45 * time.Second
+	nsMachines      = "deploy.machines"
+	keepMachines    = 20
+	machineLookTime = 45 * time.Second
 	// An evaluation, a build of the helper on the machine, two boots.
 	machineInstallTime = 2 * time.Hour
 )
@@ -40,11 +37,27 @@ var (
 	hostKeyRE     = regexp.MustCompile(`^SHA256:[A-Za-z0-9+/]{43}$`)
 )
 
-func (s *Service) MachinesReady() error {
-	if _, err := exec.LookPath(s.installer); err != nil {
-		return fmt.Errorf("the program %s is not on galactusd's PATH (the NixOS module puts it there)", machineInstaller)
+// installerName is the program of nix/install-machine.nix for a role, the same
+// one the user can run by hand.
+func installerName(role core.MachineRole) string {
+	if role == core.MachineCluster {
+		return "install-cluster-machine"
 	}
-	if s.cfg.NodeURL == "" {
+	return "install-fleet-machine"
+}
+
+func (s *Service) installerFor(role core.MachineRole) string {
+	if s.installer != "" {
+		return s.installer
+	}
+	return installerName(role)
+}
+
+func (s *Service) MachinesReady(role core.MachineRole) error {
+	if _, err := exec.LookPath(s.installerFor(role)); err != nil {
+		return fmt.Errorf("the program %s is not on galactusd's PATH (the NixOS module puts it there)", installerName(role))
+	}
+	if role != core.MachineCluster && s.cfg.NodeURL == "" {
 		return errors.New("node_url is not configured, so a new node would not know where to connect")
 	}
 	return nil
@@ -53,7 +66,10 @@ func (s *Service) MachinesReady() error {
 // machineArgs checks a login and returns the arguments for it. Nothing the
 // user typed can be taken for an option: every value is matched first.
 func (s *Service) machineArgs(ctx context.Context, l core.MachineLogin) ([]string, error) {
-	if err := s.MachinesReady(); err != nil {
+	if l.Role != "" && l.Role != core.MachineFleet && l.Role != core.MachineCluster {
+		return nil, invalidf("role must be fleet or cluster")
+	}
+	if err := s.MachinesReady(l.Role); err != nil {
 		return nil, invalid(err)
 	}
 	if l.User == "" {
@@ -82,8 +98,8 @@ func (s *Service) machineArgs(ctx context.Context, l core.MachineLogin) ([]strin
 // installerCmd runs the installer in a process group of its own, so that
 // what it started ends with it, and as the first to go when memory runs out:
 // it evaluates a NixOS system on what may be a small server.
-func (s *Service) installerCmd(ctx context.Context, args []string) *exec.Cmd {
-	c := exec.CommandContext(ctx, "sh", append([]string{"-c", `echo 900 >/proc/self/oom_score_adj 2>/dev/null; exec "$@"`, "sh", s.installer}, args...)...)
+func (s *Service) installerCmd(ctx context.Context, role core.MachineRole, args []string) *exec.Cmd {
+	c := exec.CommandContext(ctx, "sh", append([]string{"-c", `echo 900 >/proc/self/oom_score_adj 2>/dev/null; exec "$@"`, "sh", s.installerFor(role)}, args...)...)
 	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGTERM) }
 	c.WaitDelay = 10 * time.Second
@@ -104,7 +120,7 @@ func (s *Service) LookAtMachine(ctx context.Context, l core.MachineLogin) (core.
 	}
 	ctx, cancel := context.WithTimeout(ctx, machineLookTime)
 	defer cancel()
-	c := s.installerCmd(ctx, append(args, "--look"))
+	c := s.installerCmd(ctx, l.Role, append(args, "--look"))
 	var out bytes.Buffer
 	said := &tailBuffer{max: 2000}
 	c.Stdout, c.Stderr = &out, said
@@ -112,7 +128,7 @@ func (s *Service) LookAtMachine(ctx context.Context, l core.MachineLogin) (core.
 		if ctx.Err() == context.DeadlineExceeded {
 			return f, invalidf("%s did not answer within %s", l.Host, machineLookTime)
 		}
-		return f, invalidf("%s", machineSaid(said.buf, err))
+		return f, invalidf("%s", machineSaid(said.buf, installerName(l.Role), err))
 	}
 	if err := json.Unmarshal(out.Bytes(), &f); err != nil {
 		return f, fmt.Errorf("the installer's answer is not understood: %w", err)
@@ -121,10 +137,10 @@ func (s *Service) LookAtMachine(ctx context.Context, l core.MachineLogin) (core.
 }
 
 // machineSaid turns the end of the installer's output into one message.
-func machineSaid(b []byte, err error) string {
+func machineSaid(b []byte, installer string, err error) string {
 	msg := strings.TrimSpace(string(b))
-	if i := strings.LastIndex(msg, machineInstaller+": "); i >= 0 {
-		return msg[i+len(machineInstaller)+2:]
+	if i := strings.LastIndex(msg, installer+": "); i >= 0 {
+		return msg[i+len(installer)+2:]
 	}
 	if i := strings.LastIndexByte(msg, '\n'); i >= 0 {
 		msg = msg[i+1:]
@@ -148,8 +164,15 @@ func (s *Service) InstallMachine(ctx context.Context, req core.MachineInstallReq
 		return none, invalidf("the disk must be a path under /dev")
 	case !hostKeyRE.MatchString(req.HostKey):
 		return none, invalidf("host_key must be the fingerprint the machine showed (SHA256:...)")
-	case req.EnrolToken == "":
+	case req.Role != core.MachineCluster && req.EnrolToken == "":
 		return none, errors.New("no enrolment token")
+	}
+	join := core.ClusterJoin{MachineLogin: core.MachineLogin{Host: req.Host, KeyID: req.KeyID}, Name: strings.ToLower(req.Name)}
+	if req.Role == core.MachineCluster {
+		// Found out now, not after the disk is erased.
+		if err := s.checkJoin(ctx, join); err != nil {
+			return none, err
+		}
 	}
 	if k := strings.TrimSpace(req.AuthorizedKey); k != "" {
 		pk, _, _, rest, err := ssh.ParseAuthorizedKey([]byte(k))
@@ -158,14 +181,17 @@ func (s *Service) InstallMachine(ctx context.Context, req core.MachineInstallReq
 		}
 		args = append(args, "--authorized-key", strings.TrimSpace(string(ssh.MarshalAuthorizedKey(pk))))
 	}
-	args = append(args, "--name", req.Name, "--disk", req.Disk, "--host-key", req.HostKey, "--url", s.cfg.NodeURL, "--yes")
+	args = append(args, "--name", req.Name, "--disk", req.Disk, "--host-key", req.HostKey, "--yes")
+	if req.Role != core.MachineCluster {
+		args = append(args, "--url", s.cfg.NodeURL)
+	}
 	if f := s.cfg.NodeHelperFlake; f != "" {
 		args = append(args, "--flake-url", f)
 	}
 	// The machine builds for itself; this server only evaluates.
 	args = append(args, "--", "--build-on", "remote")
 
-	m := core.MachineInstall{ID: core.NewID(), Host: req.Host, Name: req.Name, Disk: req.Disk, KeyID: req.KeyID, State: core.MachineInstalling, StartedAt: s.now()}
+	m := core.MachineInstall{ID: core.NewID(), Host: req.Host, Name: req.Name, Disk: req.Disk, KeyID: req.KeyID, Role: req.Role, State: core.MachineInstalling, StartedAt: s.now()}
 	s.mu.Lock()
 	if s.machine != nil {
 		busy := s.machine.Name
@@ -193,7 +219,9 @@ func (s *Service) InstallMachine(ctx context.Context, req core.MachineInstallReq
 		end()
 		return none, err
 	}
-	lg.addSecrets([]string{req.EnrolToken})
+	if req.EnrolToken != "" {
+		lg.addSecrets([]string{req.EnrolToken})
+	}
 	_, audited := s.audit(core.AuditEntry{TargetID: m.ID, Action: "install machine", Detail: fmt.Sprintf("erase %s on %s, install %s", m.Disk, m.Host, m.Name)})
 	started := m
 
@@ -205,7 +233,7 @@ func (s *Service) InstallMachine(ctx context.Context, req core.MachineInstallReq
 		cctx, cancel := context.WithTimeout(s.ctx, machineInstallTime)
 		defer cancel()
 		said := &tailBuffer{max: 2000}
-		c := s.installerCmd(cctx, args)
+		c := s.installerCmd(cctx, req.Role, args)
 		c.Env = append(c.Env, "GALACTUS_ENROL_TOKEN="+req.EnrolToken)
 		w := io.MultiWriter(lg, said)
 		c.Stdout, c.Stderr = w, w
@@ -215,16 +243,27 @@ func (s *Service) InstallMachine(ctx context.Context, req core.MachineInstallReq
 			lg.Printf("galactusd is stopping; the installation is cut off")
 			return
 		}
+		if err == nil && req.Role == core.MachineCluster {
+			lg.Printf("adding %s to the cluster", join.Name)
+			if _, jerr := s.JoinCluster(cctx, join); jerr != nil {
+				err = jerr
+				said = &tailBuffer{max: 2000, buf: []byte("it is installed, but could not be added to the cluster: " + lastLine(jerr.Error()))}
+			}
+		}
 		done := m
 		done.State, done.EndedAt = core.MachineInstalled, s.now()
 		if err != nil {
-			done.State, done.Error = core.MachineFailed, redact(machineSaid(said.buf, err), []string{req.EnrolToken})
+			done.State, done.Error = core.MachineFailed, redact(machineSaid(said.buf, installerName(req.Role), err), []string{req.EnrolToken})
 			if cctx.Err() != nil {
 				done.Error = fmt.Sprintf("not finished after %s", machineInstallTime)
 			}
 			lg.Printf("FAILED: %s", done.Error)
 		} else {
-			lg.Printf("done: %s is a node", m.Name)
+			what := "a node"
+			if req.Role == core.MachineCluster {
+				what = "a machine of the cluster"
+			}
+			lg.Printf("done: %s is %s", m.Name, what)
 		}
 		s.saveMachine(done)
 		result := string(done.State)

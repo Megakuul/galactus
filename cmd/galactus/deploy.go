@@ -34,6 +34,9 @@ this project runs on each:
   EXEC     yes if "galactus exec" is allowed on it (default: test only)
   BACKUP   time of the last successful backup of this project's data
 
+"cluster" is not one server but the user's production cluster, which runs
+services of several projects (see galactus deploy --help).
+
 Targets that answer are probed over SSH for this listing (a few seconds);
 --no-check skips that and leaves SYSTEM and BACKUP empty. A target marked
 "not ready" was never checked by the user and refuses deployments; only the
@@ -83,7 +86,10 @@ func (a *app) cmdTargets(args []string) int {
 			system = "unreachable"
 			notes = append(notes, t.Name+": cannot be reached: "+oneLine(t.Error))
 		case t.Checked:
-			system = strings.TrimSpace(t.System + " NixOS " + t.NixOSVersion)
+			system = t.System
+			if t.NixOSVersion != "" {
+				system = strings.TrimSpace(system + " NixOS " + t.NixOSVersion)
+			}
 			if t.Error != "" {
 				notes = append(notes, t.Name+": "+oneLine(t.Error))
 			}
@@ -193,6 +199,26 @@ HOW A PROJECT DECLARES ITS DEPLOYMENT
    Galactus; a rejected file is answered with the field and what is allowed.
    Always declare a health check: without one, "live" only means the server
    still answers SSH.
+
+THE CLUSTER
+If galactus targets lists "cluster", the user has servers that share the
+services of several projects. A project needs no server of its own there, and
+no nixosConfigurations: it declares services, each a package of its flake that
+listens on $HOST:$PORT, and Galactus decides which machine runs them:
+     {
+       "version": 1,
+       "cluster": { "services": {
+         "web": {
+           "memory_mb": 256,
+           "domains": ["app.example.org"],
+           "health_path": "/healthz"
+         }
+       } }
+     }
+The other fields (package, command, env, persistent, health_timeout_seconds)
+are in docs/cluster.md of Galactus. "galactus deploy cluster" deploys all of
+the project's services at once; a version that is not healthy is taken back.
+It is a production target.
 
 EXIT CODES
   0   live

@@ -134,6 +134,9 @@ func tailText(b *tailBuffer, secrets []string) string {
 }
 
 func (s *Service) Backup(ctx context.Context, projectID, targetID, sessionID string) (core.BackupSnapshot, error) {
+	if s.isCluster(ctx, targetID) {
+		return s.clusterBackup(ctx, projectID, sessionID)
+	}
 	t, cur, err := s.deployedState(ctx, projectID, targetID)
 	if err != nil {
 		return core.BackupSnapshot{}, err
@@ -184,7 +187,7 @@ func (s *Service) backupNow(ctx context.Context, t core.DeployTarget, cur *recor
 	snap := core.BackupSnapshot{ID: id, Time: now, Commit: cur.Commit}
 	// The size is known to the repository only; the snapshot itself is
 	// already safe if this lookup fails.
-	if list, err := s.rem.snapshots(ctx, t, creds, cur.ProjectID); err == nil {
+	if list, err := s.rem.snapshots(ctx, t, creds, cur.ProjectID, t.ID); err == nil {
 		for _, si := range list {
 			if si.ID == id {
 				snap.Time, snap.SizeBytes = si.Time, si.Size
@@ -202,7 +205,7 @@ func (s *Service) listSnapshots(ctx context.Context, t core.DeployTarget, projec
 	if t.HostKey == "" {
 		return nil, creds, errNotChecked(t)
 	}
-	list, err := s.rem.snapshots(ctx, t, creds, projectID)
+	list, err := s.rem.snapshots(ctx, t, creds, projectID, t.ID)
 	if err != nil {
 		return nil, creds, err
 	}
@@ -211,6 +214,9 @@ func (s *Service) listSnapshots(ctx context.Context, t core.DeployTarget, projec
 }
 
 func (s *Service) Snapshots(ctx context.Context, projectID, targetID string) ([]core.BackupSnapshot, error) {
+	if s.isCluster(ctx, targetID) {
+		return s.clusterSnapshots(ctx, projectID)
+	}
 	t, err := s.GetTarget(ctx, targetID)
 	if err != nil {
 		return nil, err
@@ -221,6 +227,10 @@ func (s *Service) Snapshots(ctx context.Context, projectID, targetID string) ([]
 	if err != nil {
 		return nil, err
 	}
+	return publicSnapshots(list), nil
+}
+
+func publicSnapshots(list []snapshotInfo) []core.BackupSnapshot {
 	out := make([]core.BackupSnapshot, 0, len(list))
 	for _, si := range list {
 		c := si.tag("commit")
@@ -229,13 +239,16 @@ func (s *Service) Snapshots(ctx context.Context, projectID, targetID string) ([]
 		}
 		out = append(out, core.BackupSnapshot{ID: si.ID, Time: si.Time, SizeBytes: si.Size, Commit: c})
 	}
-	return out, nil
+	return out
 }
 
 // Restore replaces the project's live data on the target with a snapshot.
 // It has no session parameter on purpose: it is a user action, and the
 // agent-facing API must not offer it.
 func (s *Service) Restore(ctx context.Context, projectID, targetID, snapshotID string) error {
+	if s.isCluster(ctx, targetID) {
+		return invalidf("restore one service of the cluster at a time (POST /cluster/services/{id}/restore)")
+	}
 	t, cur, err := s.deployedState(ctx, projectID, targetID)
 	if err != nil {
 		return err
@@ -333,6 +346,9 @@ func (s *Service) restore(ctx context.Context, t core.DeployTarget, cur *record,
 }
 
 func (s *Service) BackupStatus(ctx context.Context, projectID, targetID string) (core.BackupStatus, error) {
+	if s.isCluster(ctx, targetID) {
+		return s.clusterBackupStatus(ctx, projectID)
+	}
 	t, err := s.GetTarget(ctx, targetID)
 	if err != nil {
 		return core.BackupStatus{}, err

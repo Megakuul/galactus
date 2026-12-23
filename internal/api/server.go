@@ -60,6 +60,8 @@ type Deps struct {
 	Deployments core.Deployments
 	// Machines backs /machines: installing whole fleet machines.
 	Machines core.Machines
+	// Cluster backs /cluster: the production cluster.
+	Cluster core.Cluster
 	// Previews backs /previews. When the value also has the methods of
 	// *preview.Service that are not part of core.Previews (OpenURL,
 	// RevokeLogin, HostAllowed), /previews/{id}/open and /internal/tls-check

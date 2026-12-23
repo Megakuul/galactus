@@ -10,7 +10,7 @@ import (
 )
 
 // The routes in this file turn a machine reachable over SSH into a fleet
-// machine (docs/machines.md). The installation erases a disk and leaves this
+// machine (docs/machines.md) or one of the production cluster. The installation erases a disk and leaves this
 // server with a root login there, so it needs a fresh passkey confirmation.
 
 func (s *Server) machines(w http.ResponseWriter) core.Machines {
@@ -33,11 +33,16 @@ func (s *Server) listMachines(w http.ResponseWriter, r *http.Request) {
 	}
 	out := struct {
 		// Unavailable says why this server cannot install machines.
-		Unavailable string                `json:"unavailable,omitempty"`
-		Installs    []core.MachineInstall `json:"installs"`
+		Unavailable string `json:"unavailable,omitempty"`
+		// ClusterUnavailable: the same for machines of the cluster.
+		ClusterUnavailable string                `json:"cluster_unavailable,omitempty"`
+		Installs           []core.MachineInstall `json:"installs"`
 	}{Installs: list(v)}
-	if err := m.MachinesReady(); err != nil {
+	if err := m.MachinesReady(core.MachineFleet); err != nil {
 		out.Unavailable = err.Error()
+	}
+	if err := m.MachinesReady(core.MachineCluster); err != nil {
+		out.ClusterUnavailable = err.Error()
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -73,10 +78,12 @@ func (s *Server) installMachine(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in, false) {
 		return
 	}
-	var err error
-	if in.EnrolToken, err = s.deps.Nodes.NewEnrolToken(r.Context(), machineTokenTTL); err != nil {
-		s.writeErr(w, r, err)
-		return
+	if in.Role != core.MachineCluster {
+		var err error
+		if in.EnrolToken, err = s.deps.Nodes.NewEnrolToken(r.Context(), machineTokenTTL); err != nil {
+			s.writeErr(w, r, err)
+			return
+		}
 	}
 	v, err := m.InstallMachine(r.Context(), in)
 	if err != nil {

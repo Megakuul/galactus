@@ -8,14 +8,24 @@ import (
 
 // Installing whole machines (docs/machines.md): the control plane turns a
 // machine it reaches over SSH into a fleet machine, a NixOS that is only a
-// node. Owner: internal/deploy, which holds the SSH keys.
+// node, or into a machine of the production cluster (docs/cluster.md).
+// Owner: internal/deploy, which holds the SSH keys.
+
+// MachineRole is what a machine becomes.
+type MachineRole string
+
+const (
+	MachineFleet   MachineRole = "fleet" // also what an empty role means
+	MachineCluster MachineRole = "cluster"
+)
 
 // MachineLogin is how to reach a machine as it is before the installation.
 type MachineLogin struct {
-	Host  string `json:"host"`
-	Port  int    `json:"port,omitempty"` // default 22
-	User  string `json:"user,omitempty"` // default root
-	KeyID string `json:"key_id"`         // SSHKey.ID
+	Host  string      `json:"host"`
+	Port  int         `json:"port,omitempty"` // default 22
+	User  string      `json:"user,omitempty"` // default root
+	KeyID string      `json:"key_id"`         // SSHKey.ID
+	Role  MachineRole `json:"role,omitempty"`
 }
 
 type MachineDisk struct {
@@ -42,7 +52,7 @@ type MachineInstallRequest struct {
 	// AuthorizedKey is one more public key that may log in afterwards, next
 	// to the control plane's.
 	AuthorizedKey string `json:"authorized_key,omitempty"`
-	// EnrolToken is made by the API, never by the client.
+	// EnrolToken is made by the API, never by the client. Fleet machines only.
 	EnrolToken string `json:"-"`
 }
 
@@ -60,6 +70,7 @@ type MachineInstall struct {
 	Name      string              `json:"name"`
 	Disk      string              `json:"disk"`
 	KeyID     string              `json:"key_id"`
+	Role      MachineRole         `json:"role,omitempty"`
 	State     MachineInstallState `json:"state"`
 	Error     string              `json:"error,omitempty"`
 	StartedAt time.Time           `json:"started_at"`
@@ -67,8 +78,9 @@ type MachineInstall struct {
 }
 
 type Machines interface {
-	// MachinesReady returns why this server cannot install machines, or nil.
-	MachinesReady() error
+	// MachinesReady returns why this server cannot install machines of a
+	// role, or nil.
+	MachinesReady(role MachineRole) error
 	// LookAtMachine logs in and changes nothing.
 	LookAtMachine(ctx context.Context, l MachineLogin) (MachineFacts, error)
 	// InstallMachine erases the disk and installs. It returns at once; one

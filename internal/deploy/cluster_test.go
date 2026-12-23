@@ -1,0 +1,727 @@
+package deploy
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/megakuul/galactus/internal/core"
+)
+
+// fakeCluster models machines by host name: the units each runs, and data.
+// *fakeRemote answers for it.
+type fakeCluster struct {
+	mu       sync.Mutex
+	down     map[string]bool
+	specs    map[string]syncSpec
+	stopped  map[string]bool   // host/service
+	data     map[string]string // host/service -> content
+	builds   []string          // host/package@commit
+	sick     map[string]bool   // package paths whose health check fails
+	restored []string
+	memory   int
+	hostKey  string
+	// block, if set, holds builds until it is closed.
+	block chan struct{}
+}
+
+func (c *fakeCluster) reach(t core.DeployTarget) error {
+	if c.down[t.Host] {
+		return fmt.Errorf("%w: no route to host", errConn)
+	}
+	return nil
+}
+
+func fakePackage(pkg, commit string) string {
+	return fakeSystem(commit[:6]) + "-" + pkg
+}
+
+func (f *fakeRemote) clusterJoin(_ context.Context, t core.DeployTarget) (joinInfo, error) {
+	c := &f.cluster
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.reach(t); err != nil {
+		return joinInfo{}, err
+	}
+	key := strings.Repeat("A", 43-len(t.Host)) + strings.ReplaceAll(t.Host, ".", "/") + "="
+	return joinInfo{NetKey: key, System: "x86_64-linux", MemoryMB: c.memory}, nil
+}
+
+func (f *fakeRemote) clusterSync(_ context.Context, t core.DeployTarget, spec syncSpec, _ io.Writer) (map[string]unitStatus, error) {
+	c := &f.cluster
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.reach(t); err != nil {
+		return nil, err
+	}
+	c.specs[t.Host] = spec
+	st := map[string]unitStatus{}
+	for id := range spec.Units {
+		delete(c.stopped, t.Host+"/"+id)
+		if _, ok := c.data[t.Host+"/"+id]; !ok && strings.Contains(spec.Units[id], "StateDirectory=") {
+			c.data[t.Host+"/"+id] = "new"
+		}
+		st[id] = unitStatus{Active: "active", Sub: "running"}
+	}
+	return st, nil
+}
+
+func (f *fakeRemote) clusterBuild(ctx context.Context, t core.DeployTarget, _, commit, _, pkg string, log io.Writer) (string, error) {
+	c := &f.cluster
+	c.mu.Lock()
+	block := c.block
+	c.builds = append(c.builds, t.Host+"/"+pkg+"@"+commit)
+	err := c.reach(t)
+	c.mu.Unlock()
+	if err != nil {
+		return "", err
+	}
+	if block != nil {
+		select {
+		case <-block:
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+	}
+	return fakePackage(pkg, commit), nil
+}
+
+func (f *fakeRemote) clusterTidy(context.Context, core.DeployTarget, string, string) {}
+
+func (f *fakeRemote) clusterHealth(_ context.Context, t core.DeployTarget, p healthProbe, log io.Writer) error {
+	c := &f.cluster
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.reach(t); err != nil {
+		return err
+	}
+	unit := c.specs[t.Host].Units[p.ServiceID]
+	for bad := range c.sick {
+		if strings.Contains(unit, bad) {
+			fmt.Fprintln(log, "panic: broken")
+			return &exitError{what: "health check", code: 1}
+		}
+	}
+	if unit == "" {
+		return errors.New("no such unit")
+	}
+	return nil
+}
+
+func (f *fakeRemote) clusterStop(_ context.Context, t core.DeployTarget, id string, _ io.Writer) error {
+	c := &f.cluster
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.stopped[t.Host+"/"+id] = true
+	return c.reach(t)
+}
+
+func (f *fakeRemote) clusterCopyState(_ context.Context, from, to core.DeployTarget, id string, _ io.Writer) error {
+	c := &f.cluster
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.stopped[from.Host+"/"+id] {
+		return errors.New("copied while it runs")
+	}
+	c.data[to.Host+"/"+id] = c.data[from.Host+"/"+id]
+	return nil
+}
+
+func (f *fakeRemote) clusterLogs(_ context.Context, _ core.DeployTarget, id string, _ int, w io.Writer) error {
+	_, err := io.WriteString(w, "log of "+id+"\n")
+	return err
+}
+
+// ------------------------------------------------------------------- world
+
+const clusterDecl = `{"version": 1, "cluster": {"services": {
+  "web": {"memory_mb": 300, "domains": ["app.example.org"], "health_path": "/healthz", "env": {"GREETING": "50% \"off\""}},
+  "db": {"memory_mb": 500, "persistent": true, "command": ["bin/dbd", "--cost", "$5"]}
+}}}`
+
+type clusterWorld struct {
+	*world
+	key core.SSHKey
+}
+
+func newClusterWorld(t *testing.T, tick time.Duration, hosts ...string) *clusterWorld {
+	t.Helper()
+	w := newWorld(t)
+	w.svc.Close()
+	pw := filepath.Join(t.TempDir(), "pw")
+	os.WriteFile(pw, []byte("prod-password"), 0o600)
+	w.cfg.BackupProduction.Repository, w.cfg.BackupProduction.PasswordFile = "/repo", pw
+	w.tm.clusterTick, w.tm.clusterGone = tick, 100*time.Millisecond
+	w.projects.projects["proj2"] = core.Project{ID: "proj2", Slug: "demo", DefaultBranch: "main"}
+	w.commit(map[string]string{DeclarationFile: clusterDecl}, "cluster")
+	w.rem.cluster.hostKey = testHostKey(t)
+	w.start()
+	c := &clusterWorld{world: w}
+	var err error
+	if c.key, err = w.svc.GenerateKey(context.Background(), "cluster"); err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range hosts {
+		if _, err := w.svc.JoinCluster(context.Background(), core.ClusterJoin{Name: h, MachineLogin: core.MachineLogin{Host: h, KeyID: c.key.ID}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return c
+}
+
+func (w *clusterWorld) view() core.ClusterView {
+	w.t.Helper()
+	v, err := w.svc.ClusterState(context.Background())
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return v
+}
+
+// at returns a service and the name of its machine.
+func (w *clusterWorld) at(name string) (core.ClusterService, string) {
+	w.t.Helper()
+	v := w.view()
+	for _, s := range v.Services {
+		if s.Name == name {
+			for _, m := range v.Machines {
+				if m.ID == s.MachineID {
+					return s, m.Name
+				}
+			}
+		}
+	}
+	return core.ClusterService{}, ""
+}
+
+func (w *clusterWorld) machine(name string) core.ClusterMachine {
+	for _, m := range w.view().Machines {
+		if m.Name == name {
+			return m
+		}
+	}
+	w.t.Fatalf("no machine %s", name)
+	return core.ClusterMachine{}
+}
+
+func (w *clusterWorld) set(f func(c *fakeCluster)) {
+	w.rem.cluster.mu.Lock()
+	defer w.rem.cluster.mu.Unlock()
+	f(&w.rem.cluster)
+}
+
+func (w *clusterWorld) up(project string) core.Deployment {
+	w.t.Helper()
+	d, err := w.svc.Deploy(context.Background(), core.DeployRequest{ProjectID: project, Target: core.ClusterTarget})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return w.wait(d.ID)
+}
+
+func eventually(t *testing.T, what string, f func() bool) {
+	t.Helper()
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		if f() {
+			return
+		}
+	}
+	t.Fatalf("never: %s", what)
+}
+
+func other(name string) string {
+	if name == "a" {
+		return "b"
+	}
+	return "a"
+}
+
+// ------------------------------------------------------------------- tests
+
+func TestClusterDeploy(t *testing.T) {
+	w := newClusterWorld(t, 0, "a", "b")
+	d := w.up("proj1")
+	if d.State != core.DeployLive || d.TargetID != core.ClusterTarget {
+		t.Fatalf("%+v\n%s", d, w.log(d.ID))
+	}
+	web, webOn := w.at("web")
+	db, dbOn := w.at("db")
+	if webOn == dbOn {
+		t.Errorf("both on %s: the load is not spread", webOn)
+	}
+	if web.Port == db.Port || web.Commit != d.Commit || web.State != core.ServiceRunning {
+		t.Errorf("%+v", web)
+	}
+	w.set(func(c *fakeCluster) {
+		unit := c.specs[webOn].Units[web.ID]
+		for _, want := range []string{
+			"ExecStart=" + web.StorePath + "/bin/web\n", "MemoryMax=300M", `Environment="GREETING=50%% \"off\""`,
+			fmt.Sprintf(`"PORT=%d"`, web.Port), `"HOST=` + w.machine(webOn).Address + `"`,
+			fmt.Sprintf(`"GALACTUS_DB_ADDR=%s:%d"`, w.machine(dbOn).Address, db.Port),
+		} {
+			if !strings.Contains(unit, want) {
+				t.Errorf("web's unit lacks %s:\n%s", want, unit)
+			}
+		}
+		if unit := c.specs[dbOn].Units[db.ID]; !strings.Contains(unit, `/bin/dbd "--cost" "$$5"`) || !strings.Contains(unit, "StateDirectory="+clusterPrefix+db.ID) {
+			t.Errorf("db's unit:\n%s", unit)
+		}
+		if len(c.specs[webOn].Units) != 1 || len(c.specs[dbOn].Units) != 1 {
+			t.Error("a machine runs what is not placed on it")
+		}
+		// Every machine takes requests for every domain.
+		for _, h := range []string{"a", "b"} {
+			if p := c.specs[h].Proxy; !strings.Contains(p, "\napp.example.org {") || !strings.Contains(p, "domain=app.example.org") ||
+				!strings.Contains(p, fmt.Sprintf("reverse_proxy %s:%d", w.machine(webOn).Address, web.Port)) {
+				t.Errorf("proxy of %s:\n%s", h, p)
+			}
+			if p := c.specs[h].Peers; !strings.Contains(p, "AllowedIPs = "+w.machine(other(h)).Address+"/32") || strings.Contains(p, w.machine(h).Address) {
+				t.Errorf("peers of %s:\n%s", h, p)
+			}
+		}
+	})
+	if n := len(w.rem.installed); n != 1 || w.rem.installed[0].ProjectID != db.ID || w.rem.installed[0].State.Directories[0] != clusterStateDir(db.ID) {
+		t.Errorf("scheduled backups: %+v", w.rem.installed)
+	}
+
+	// The next version stays where it is, keeps its ports, and is backed up first.
+	w.commit(map[string]string{"x": "2"}, "second")
+	if d = w.up("proj1"); d.State != core.DeployLive {
+		t.Fatalf("%+v\n%s", d, w.log(d.ID))
+	}
+	web2, on := w.at("web")
+	if on != webOn || web2.Port != web.Port || web2.ID != web.ID || web2.StorePath == web.StorePath {
+		t.Errorf("%+v on %s", web2, on)
+	}
+	if len(w.rem.backups) != 1 || w.rem.backups[0].ProjectID != db.ID || w.rem.backups[0].Reason != "pre-deploy" {
+		t.Errorf("backups: %+v", w.rem.backups)
+	}
+
+	// Back to the first, and not further.
+	r, err := w.svc.Rollback(context.Background(), "proj1", core.ClusterTarget, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r = w.wait(r.ID); r.State != core.DeployRolledBack {
+		t.Fatalf("%+v\n%s", r, w.log(r.ID))
+	}
+	if v, _ := w.at("web"); v.StorePath != web.StorePath {
+		t.Errorf("rolled back to %s", v.StorePath)
+	}
+	if _, err := w.svc.Rollback(context.Background(), "proj1", core.ClusterTarget, ""); !errors.Is(err, core.ErrConflict) {
+		t.Errorf("a second rollback: %v", err)
+	}
+
+	// What is not declared any more stops.
+	w.commit(map[string]string{DeclarationFile: `{"version":1,"cluster":{"services":{"web":{"domains":["app.example.org"]}}}}`}, "no db")
+	if d = w.up("proj1"); d.State != core.DeployLive {
+		t.Fatal(w.log(d.ID))
+	}
+	if _, on := w.at("db"); on != "" {
+		t.Error("db is still there")
+	}
+	w.set(func(c *fakeCluster) {
+		if len(c.specs[dbOn].Units) != 0 {
+			t.Error("db still runs")
+		}
+	})
+	if !slices.Contains(w.rem.removed, db.ID) {
+		t.Errorf("its backup credentials stay: %v", w.rem.removed)
+	}
+}
+
+// A version that does not work is never recorded nor routed to.
+func TestClusterDeployBroken(t *testing.T) {
+	w := newClusterWorld(t, 0, "a", "b")
+	w.up("proj1")
+	before := w.view().Services
+	commit := w.commit(map[string]string{"x": "bad"}, "bad")
+	w.set(func(c *fakeCluster) { c.sick[fakePackage("web", commit)] = true })
+	d := w.up("proj1")
+	if d.State != core.DeployFailed || d.Outcome != outcomeReverted || !strings.Contains(d.Error, "web does not work") || !strings.Contains(w.log(d.ID), "panic: broken") {
+		t.Fatalf("%+v\n%s", d, w.log(d.ID))
+	}
+	for i, v := range w.view().Services {
+		if v.StorePath != before[i].StorePath || v.Commit != before[i].Commit {
+			t.Errorf("recorded: %+v", v)
+		}
+	}
+	w.set(func(c *fakeCluster) {
+		for h, spec := range c.specs {
+			for _, u := range spec.Units {
+				if strings.Contains(u, commit[:6]) {
+					t.Errorf("%s still runs the broken version", h)
+				}
+			}
+		}
+	})
+}
+
+func TestClusterRefuses(t *testing.T) {
+	ctx := context.Background()
+	w := newClusterWorld(t, 0)
+	if _, err := w.svc.Deploy(ctx, core.DeployRequest{ProjectID: "proj1", Target: core.ClusterTarget}); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("no cluster yet: %v", err)
+	}
+	w = newClusterWorld(t, 0, "a")
+	w.up("proj1")
+	for name, c := range map[string]struct {
+		decl, want string
+	}{
+		"domain taken": {`{"version":1,"cluster":{"services":{"site":{"domains":["app.example.org"]}}}}`, "another project's service web"},
+		"too big":      {`{"version":1,"cluster":{"services":{"site":{"memory_mb":90000}}}}`, "no machine of the cluster can take site"},
+		"nothing":      {`{"version":1,"targets":{}}`, "declares nothing for the cluster"},
+	} {
+		w.commit(map[string]string{DeclarationFile: c.decl}, name)
+		if _, err := w.svc.Deploy(ctx, core.DeployRequest{ProjectID: "proj2", Target: core.ClusterTarget}); !errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if _, err := w.svc.Deploy(ctx, core.DeployRequest{ProjectID: "proj1", SessionID: "s", SkipBackup: true, Target: core.ClusterTarget}); !errors.Is(err, core.ErrForbidden) {
+		t.Errorf("a session skips the backup: %v", err)
+	}
+	if _, err := w.svc.JoinCluster(ctx, core.ClusterJoin{Name: "a", MachineLogin: core.MachineLogin{Host: "z", KeyID: w.key.ID}}); !errors.Is(err, core.ErrConflict) {
+		t.Errorf("a name twice: %v", err)
+	}
+	if err := w.svc.RemoveMachine(ctx, w.machine("a").ID); !errors.Is(err, core.ErrConflict) {
+		t.Errorf("a machine in use is removed: %v", err)
+	}
+	if err := w.svc.DeleteKey(ctx, w.key.ID); !errors.Is(err, core.ErrConflict) {
+		t.Errorf("its key is deleted: %v", err)
+	}
+	if _, err := w.svc.PutTarget(ctx, core.DeployTarget{Name: "cluster", Kind: core.TargetTest, Host: "h", KeyID: w.key.ID}); !errors.Is(err, core.ErrInvalid) {
+		t.Errorf("a target with the cluster's name: %v", err)
+	}
+	if _, err := w.svc.Exec(ctx, core.ClusterTarget, "", []string{"true"}, nil, io.Discard, io.Discard); !errors.Is(err, core.ErrInvalid) {
+		t.Errorf("exec: %v", err)
+	}
+}
+
+func TestClusterMove(t *testing.T) {
+	ctx := context.Background()
+	w := newClusterWorld(t, 0, "a", "b")
+	w.up("proj1")
+	db, from := w.at("db")
+	w.set(func(c *fakeCluster) { c.data[from+"/"+db.ID] = "precious" })
+	if err := w.svc.MoveService(ctx, db.ID, core.MoveRequest{MachineID: db.MachineID}); !errors.Is(err, core.ErrInvalid) {
+		t.Errorf("to where it is: %v", err)
+	}
+	if err := w.svc.MoveService(ctx, db.ID, core.MoveRequest{FromBackup: true}); !errors.Is(err, core.ErrConflict) {
+		t.Errorf("from a backup although its machine answers: %v", err)
+	}
+	if err := w.svc.MoveService(ctx, db.ID, core.MoveRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "db moves", func() bool { v, on := w.at("db"); return on == other(from) && !v.Moving })
+	w.set(func(c *fakeCluster) {
+		if c.data[other(from)+"/"+db.ID] != "precious" {
+			t.Error("the data did not come along")
+		}
+		if _, ok := c.specs[from].Units[db.ID]; ok {
+			t.Error("it still runs where it was")
+		}
+		// web learned where db is now.
+		web, on := w.at("web")
+		if u := c.specs[on].Units[web.ID]; !strings.Contains(u, "GALACTUS_DB_ADDR="+w.machine(other(from)).Address+":") {
+			t.Errorf("web looks for db at the old place:\n%s", u)
+		}
+	})
+
+	// A move that fails leaves it running, with its data, and says why.
+	w.set(func(c *fakeCluster) { c.sick["/bin/dbd"] = true })
+	if err := w.svc.MoveService(ctx, db.ID, core.MoveRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the move fails", func() bool { v, _ := w.at("db"); return v.MoveError != "" && !v.Moving })
+	if v, on := w.at("db"); on != other(from) || !strings.Contains(v.MoveError, "db does not work on "+from) {
+		t.Errorf("%s: %+v", on, v)
+	}
+	w.set(func(c *fakeCluster) {
+		if _, ok := c.specs[from].Units[db.ID]; ok || c.stopped[other(from)+"/"+db.ID] {
+			t.Error("it was not put back")
+		}
+	})
+}
+
+// A machine that is gone: what has no data starts elsewhere by itself; data
+// waits for the owner.
+func TestClusterFailover(t *testing.T) {
+	ctx := context.Background()
+	w := newClusterWorld(t, 10*time.Millisecond, "a")
+	w.up("proj1")
+	if _, err := w.svc.JoinCluster(ctx, core.ClusterJoin{Name: "b", MachineLogin: core.MachineLogin{Host: "b", KeyID: w.key.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	db, _ := w.at("db")
+	if _, err := w.svc.Backup(ctx, "proj1", core.ClusterTarget, ""); err != nil {
+		t.Fatal(err)
+	}
+	w.set(func(c *fakeCluster) { c.down["a"], c.down["b"] = true, true })
+	time.Sleep(200 * time.Millisecond)
+	if _, on := w.at("web"); on != "a" {
+		t.Fatal("moved while no machine answered")
+	}
+	w.set(func(c *fakeCluster) { c.down["b"] = false })
+	eventually(t, "web moves", func() bool { _, on := w.at("web"); return on == "b" })
+	time.Sleep(50 * time.Millisecond)
+	if v, on := w.at("db"); on != "a" || v.State != core.ServiceDown {
+		t.Fatalf("db is on %s, %s", on, v.State)
+	}
+	if err := w.svc.MoveService(ctx, db.ID, core.MoveRequest{}); !errors.Is(err, core.ErrConflict) {
+		t.Errorf("without its data: %v", err)
+	}
+	if err := w.svc.MoveService(ctx, db.ID, core.MoveRequest{FromBackup: true}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "db moves", func() bool { v, on := w.at("db"); return on == "b" && !v.Moving })
+	if len(w.rem.restored) != 1 {
+		t.Errorf("restored: %v", w.rem.restored)
+	}
+	// It comes back and is told that nothing of it is needed any more.
+	w.set(func(c *fakeCluster) { c.down["a"] = false })
+	eventually(t, "a is empty", func() bool {
+		empty := false
+		w.set(func(c *fakeCluster) { empty = len(c.specs["a"].Units) == 0 })
+		return empty && w.machine("a").Reachable
+	})
+}
+
+func TestClusterDrain(t *testing.T) {
+	ctx := context.Background()
+	w := newClusterWorld(t, 0, "a", "b")
+	w.up("proj1")
+	a := w.machine("a")
+	if err := w.svc.DrainMachine(ctx, a.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "a is empty", func() bool {
+		_, web := w.at("web")
+		_, db := w.at("db")
+		return web == "b" && db == "b"
+	})
+	w.commit(map[string]string{"x": "2"}, "second")
+	if d := w.up("proj1"); d.State != core.DeployLive {
+		t.Fatal(w.log(d.ID))
+	}
+	eventually(t, "a can go", func() bool { return w.svc.RemoveMachine(ctx, a.ID) == nil })
+	if len(w.view().Machines) != 1 {
+		t.Error("it is still there")
+	}
+}
+
+// What was cut off by a restart goes back to what is recorded.
+func TestClusterRestart(t *testing.T) {
+	w := newClusterWorld(t, 0, "a")
+	w.up("proj1")
+	commit := w.commit(map[string]string{"x": "2"}, "second")
+	block := make(chan struct{})
+	w.set(func(c *fakeCluster) { c.block = block })
+	d, err := w.svc.Deploy(context.Background(), core.DeployRequest{ProjectID: "proj1", Target: core.ClusterTarget})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.svc.Deploy(context.Background(), core.DeployRequest{ProjectID: "proj1", Target: core.ClusterTarget}); !errors.Is(err, core.ErrConflict) {
+		t.Errorf("two at once: %v", err)
+	}
+	eventually(t, "the build starts", func() bool {
+		n := 0
+		w.set(func(c *fakeCluster) { n = len(c.builds) })
+		return n == 3
+	})
+	w.svc.Close()
+	w.set(func(c *fakeCluster) { c.block = nil })
+	w.start()
+	if d = w.wait(d.ID); d.State != core.DeployFailed || !strings.Contains(d.Error, "restarted") {
+		t.Errorf("%+v", d)
+	}
+	if v, _ := w.at("web"); v.Commit == commit {
+		t.Error("the unfinished version is recorded")
+	}
+	if d := w.up("proj1"); d.State != core.DeployLive {
+		t.Error(w.log(d.ID))
+	}
+}
+
+func TestClusterDeclaration(t *testing.T) {
+	d, err := ParseDeclaration([]byte(clusterDecl))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := d.Cluster["web"]; w.Package != "web" || w.Command[0] != "bin/web" || w.HealthSeconds != defaultHealthSeconds {
+		t.Errorf("defaults: %+v", w)
+	}
+	for bad, want := range map[string]string{
+		`{}`:                    "cluster.services: is required",
+		`{"services":{"A":{}}}`: "lowercase",
+		`{"services":{"a":{"command":["../x"]}}}`:                            "not a path inside the package",
+		`{"services":{"a":{"command":["/bin/sh"]}}}`:                         "not a path inside the package",
+		`{"services":{"a":{"domains":["localhost"]}}}`:                       "fully qualified",
+		`{"services":{"a":{"health_path":"x"}}}`:                             "must be a path",
+		`{"services":{"a":{"env":{"PORT":"1"}}}}`:                            "set by Galactus",
+		`{"services":{"a":{"env":{"A":"1\n2"}}}}`:                            "one line",
+		`{"services":{"a":{"memory":5}}}`:                                    "unknown field",
+		`{"services":{"a":{"domains":["x.org"]},"b":{"domains":["x.org"]}}}`: "also a domain of a",
+	} {
+		if _, err := ParseDeclaration([]byte(`{"version":1,"cluster":` + bad + `}`)); !errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", bad, err)
+		}
+	}
+}
+
+func TestClusterInstall(t *testing.T) {
+	w := newClusterWorld(t, 0)
+	prog := filepath.Join(t.TempDir(), "installer")
+	os.WriteFile(prog, []byte(fakeInstaller), 0o755)
+	os.WriteFile(prog+".go", nil, 0o600)
+	w.svc.installer = prog
+	ctx := context.Background()
+	req := core.MachineInstallRequest{MachineLogin: core.MachineLogin{Host: "192.0.2.9", KeyID: w.key.ID, Role: core.MachineCluster}, Name: "one", Disk: "/dev/sda", HostKey: testFingerprint}
+	m, err := w.svc.InstallMachine(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var log bytes.Buffer
+	w.svc.MachineLog(ctx, m.ID, &log, true)
+	if all, _ := w.svc.MachineInstalls(ctx); all[0].State != core.MachineInstalled {
+		t.Fatalf("%+v\n%s", all[0], log.String())
+	}
+	if ms := w.view().Machines; len(ms) != 1 || ms[0].Name != "one" || ms[0].Host != "192.0.2.9" {
+		t.Errorf("%+v", ms)
+	}
+	if args, _ := os.ReadFile(prog + ".args"); strings.Contains(string(args), "--url") {
+		t.Errorf("a cluster machine is no node:\n%s", args)
+	}
+	if _, err := w.svc.InstallMachine(ctx, req); !errors.Is(err, core.ErrConflict) {
+		t.Errorf("erased although it is in the cluster: %v", err)
+	}
+}
+
+// The real scripts, run by the in-process SSH server with stand-ins for the
+// programs that would change this machine.
+func TestClusterScripts(t *testing.T) {
+	w := newSSHWorld(t)
+	dir := t.TempDir()
+	w.rem.cluster = clusterDirs{filepath.Join(dir, "base"), filepath.Join(dir, "units"), filepath.Join(dir, "state")}
+	bin, calls := filepath.Join(dir, "bin"), filepath.Join(dir, "calls")
+	os.Mkdir(bin, 0o755)
+	stub := func(name, script string) {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stub("systemctl", `case "$1" in
+show) case "$3" in NRestarts) echo 0 ;; SubState) echo running ;; *) echo active ;; esac; exit ;;
+esac
+echo "$*" >> '`+calls+`'
+[ ! -e '`+dir+`/fail' ]
+`)
+	stub("nix", `while [ "$1" != --out-link ]; do shift; done; ln -sfn /nix/store/`+strings.Repeat("a", 32)+`-web "$2"`)
+	stub("readlink", `echo /nix/store/`+strings.Repeat("a", 32)+`-web`)
+	stub("curl", "printf 404")
+	stub("journalctl", "echo it said this")
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	tg := w.pinned(t)
+	ctx := context.Background()
+	took := func() string {
+		b, _ := os.ReadFile(calls)
+		os.Remove(calls)
+		return string(b)
+	}
+
+	spec := syncSpec{Net: "ADDRESS=10.0.0.1/24", Peers: "[Interface]", Proxy: "{\n}\n", Units: map[string]string{"one": "$(touch /tmp/no) `id` 'x'", "two": "2"}}
+	st, err := w.rem.clusterSync(ctx, tg, spec, io.Discard)
+	if err != nil || st["one"].Active != "active" || st["two"].Sub != "running" {
+		t.Fatalf("%+v %v", st, err)
+	}
+	got := took()
+	for _, want := range []string{"restart galactus-cluster-net.service\n", "daemon-reload\n", "restart galactus-app-one.service\n", "restart galactus-app-two.service\n", "reload-or-restart galactus-cluster-proxy.service\n"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the first sync lacks %q:\n%s", want, got)
+		}
+	}
+	unit := filepath.Join(w.rem.cluster.units, "galactus-app-one.service")
+	if b, _ := os.ReadFile(unit); string(b) != spec.Units["one"]+"\n" {
+		t.Errorf("the unit was changed on its way: %q", b)
+	}
+	if l, err := os.Stat(filepath.Join(w.rem.cluster.units, "multi-user.target.wants", "galactus-app-one.service")); err != nil || l.IsDir() {
+		t.Errorf("it does not start at boot: %v", err)
+	}
+	if _, err := w.rem.clusterSync(ctx, tg, spec, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if got := took(); got != "" {
+		t.Errorf("nothing changed, and yet:\n%s", got)
+	}
+
+	// The proxy refuses its new configuration: said, and tried again.
+	spec.Proxy = "new"
+	os.WriteFile(filepath.Join(dir, "fail"), nil, 0o600)
+	if _, err := w.rem.clusterSync(ctx, tg, spec, io.Discard); exitCode(err) != 1 {
+		t.Errorf("a failed reload: %v", err)
+	}
+	os.Remove(filepath.Join(dir, "fail"))
+	took()
+	delete(spec.Units, "two")
+	spec.Units["one"] = "1b"
+	if _, err := w.rem.clusterSync(ctx, tg, spec, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if got := took(); !strings.Contains(got, "stop galactus-app-two.service\n") || !strings.Contains(got, "restart galactus-app-one.service\n") || !strings.Contains(got, "reload-or-restart galactus-cluster-proxy") || strings.Contains(got, "cluster-net") {
+		t.Errorf("the change:\n%s", got)
+	}
+	if left, _ := filepath.Glob(filepath.Join(w.rem.cluster.units, "*two*")); len(left) > 0 {
+		t.Errorf("left: %v", left)
+	}
+
+	commit := strings.Repeat("c", 40)
+	if p, err := w.rem.clusterBuild(ctx, tg, "one", commit, "/src", "web", io.Discard); err != nil || !strings.HasSuffix(p, "-web") {
+		t.Errorf("build: %q %v", p, err)
+	}
+	root := filepath.Join(w.rem.cluster.base, "roots", "one", commit)
+	w.rem.clusterTidy(ctx, tg, "one", commit)
+	if _, err := os.Lstat(root); err != nil {
+		t.Error(err)
+	}
+	w.rem.clusterTidy(ctx, tg, "one", strings.Repeat("d", 40))
+	if _, err := os.Lstat(root); err == nil {
+		t.Error("an old build is kept")
+	}
+
+	var log bytes.Buffer
+	if err := w.rem.clusterHealth(ctx, tg, healthProbe{ServiceID: "one", URL: "http://x/", Seconds: 5}, &log); err != nil {
+		t.Errorf("a 404 without a health_path is an answer: %v", err)
+	}
+	if err := w.rem.clusterHealth(ctx, tg, healthProbe{ServiceID: "one", URL: "http://x/", Strict: true, Seconds: 1}, &log); err == nil || !strings.Contains(log.String(), "status 404") || !strings.Contains(log.String(), "it said this") {
+		t.Errorf("%v\n%s", err, log.String())
+	}
+
+	// Data is copied whole or not at all. Both ends are this directory, so
+	// the copy also shows that the old data is set aside.
+	data := filepath.Join(w.rem.cluster.state, "galactus-app-one")
+	if err := w.rem.clusterCopyState(ctx, tg, tg, "one", io.Discard); err != nil {
+		t.Errorf("no data yet: %v", err)
+	}
+	os.MkdirAll(filepath.Join(data, "sub"), 0o700)
+	os.WriteFile(filepath.Join(data, "sub", "f"), bytes.Repeat([]byte("x"), 1<<20), 0o640)
+	os.Chmod(filepath.Join(data, "sub", "f"), 0o640)
+	if err := w.rem.clusterCopyState(ctx, tg, tg, "one", io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{data, data + ".replaced"} {
+		if fi, err := os.Stat(filepath.Join(d, "sub", "f")); err != nil || fi.Size() != 1<<20 || fi.Mode().Perm() != 0o640 {
+			t.Errorf("%s: %v", d, err)
+		}
+	}
+	if _, err := os.Stat(data + ".incoming"); err == nil {
+		t.Error("the unpacked copy is left over")
+	}
+}

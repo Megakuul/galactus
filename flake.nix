@@ -166,6 +166,7 @@
           default = if isLinux then native.galactusd else native.galactus-node;
           # Turn a machine reachable over SSH into one of dataplane/.
           install-fleet-machine = pkgs.callPackage ./nix/install-machine.nix { role = "fleet"; };
+          install-cluster-machine = pkgs.callPackage ./nix/install-machine.nix { role = "cluster"; };
           install-deployment-machine = pkgs.callPackage ./nix/install-machine.nix { role = "deployment"; };
         }
       );
@@ -259,7 +260,7 @@
           };
         }
         // {
-          # Both machines of dataplane/ evaluate, without building them. The
+          # The machines of dataplane/ evaluate, without building them. The
           # update script is built: that lints it.
           dataplane =
             let
@@ -284,6 +285,7 @@
             in
             pkgs.writeText "dataplane" ''
               ${drv fleet}
+              ${drv (machine self.lib.clusterMachine { })}
               ${drv (machine self.lib.deploymentMachine { })}
               ${fleet.systemd.services.galactus-machine-update.serviceConfig.ExecStart}
             '';
@@ -292,6 +294,14 @@
           # Deployments end to end against a NixOS target (docs/deployments.md).
           deploy = import ./nix/tests/deploy.nix {
             inherit pkgs nixpkgs;
+            driver = mkGalactus pkgs {
+              cmd = "deploy-vmtest";
+              subPackage = "internal/deploy/cmd/deploy-vmtest";
+            };
+          };
+          # The production cluster on three machines (docs/cluster.md).
+          cluster = import ./nix/tests/cluster.nix {
+            inherit pkgs;
             driver = mkGalactus pkgs {
               cmd = "deploy-vmtest";
               subPackage = "internal/deploy/cmd/deploy-vmtest";
@@ -319,6 +329,8 @@
       lib = {
         fleetMachine =
           modules: nixpkgs.lib.nixosSystem { modules = [ self.nixosModules.fleet-machine ] ++ modules; };
+        clusterMachine =
+          modules: nixpkgs.lib.nixosSystem { modules = [ self.nixosModules.cluster-machine ] ++ modules; };
         deploymentMachine =
           modules: nixpkgs.lib.nixosSystem { modules = [ self.nixosModules.deployment-machine ] ++ modules; };
       };
@@ -327,6 +339,10 @@
         fleet-machine = {
           path = ./dataplane/fleet;
           description = "A machine that is only a Galactus node";
+        };
+        cluster-machine = {
+          path = ./dataplane/cluster;
+          description = "A machine of the production cluster";
         };
         deployment-machine = {
           path = ./dataplane/deployment;
@@ -348,6 +364,9 @@
               machineInstaller =
                 lib.mkDefault
                   self.packages.${pkgs.stdenv.hostPlatform.system}.install-fleet-machine;
+              clusterInstaller =
+                lib.mkDefault
+                  self.packages.${pkgs.stdenv.hostPlatform.system}.install-cluster-machine;
               # Agent CLIs from their own, newer pin of nixpkgs (see inputs).
               agents = lib.mkDefault (
                 let
@@ -368,12 +387,16 @@
           ./nix/node-module.nix
           nodePackage
         ];
-        # The two kinds of machine in dataplane/, complete systems with disk
+        # The kinds of machine in dataplane/, complete systems with disk
         # layout and login.
         fleet-machine.imports = [
           disko.nixosModules.disko
           ./nix/fleet-machine.nix
           nodePackage
+        ];
+        cluster-machine.imports = [
+          disko.nixosModules.disko
+          ./nix/cluster-machine.nix
         ];
         deployment-machine.imports = [
           disko.nixosModules.disko
@@ -385,6 +408,9 @@
         # For servers Galactus deploys projects to (scheduled backups, the
         # control plane's login): services.galactus-deploy-target.
         deploy-target = ./nix/deploy-target.nix;
+        # The same for a NixOS server of your own that joins the production
+        # cluster: services.galactus-cluster-machine.
+        cluster-base = ./nix/cluster-base.nix;
       };
     };
 }

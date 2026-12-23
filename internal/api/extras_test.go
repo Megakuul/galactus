@@ -104,6 +104,7 @@ func TestMissingCollaborators(t *testing.T) {
 	e := newEnv(t, func(s *envSetup) {
 		s.deps.Deployments = nil
 		s.deps.Machines = nil
+		s.deps.Cluster = nil
 		s.deps.Previews = nil
 		s.deps.CheckoutStatus, s.deps.SyncCheckout, s.deps.Artifacts, s.deps.OpenArtifact = nil, nil, nil, nil
 	}).login()
@@ -122,6 +123,11 @@ func TestMissingCollaborators(t *testing.T) {
 		{method: "GET", path: "/previews/" + fakePreviewID + "/open"},
 		{method: "GET", path: "/machines"},
 		{method: "POST", path: "/machines", body: `{}`},
+		{method: "GET", path: "/cluster"},
+		{method: "POST", path: "/cluster/machines", body: `{}`},
+		{method: "POST", path: "/cluster/machines/cm1/drain", body: `{"drain":true}`},
+		{method: "POST", path: "/cluster/services/cs1/move", body: `{}`},
+		{method: "GET", path: "/cluster/services/cs1/logs"},
 		{method: "GET", path: "/deploy/keys"},
 		{method: "POST", path: "/deploy/keys", body: `{"name":"x"}`},
 		{method: "DELETE", path: "/deploy/keys/k1"},
@@ -528,4 +534,12 @@ func TestCreateTargetIgnoresID(t *testing.T) {
 	e.confirmAgo(time.Second)
 	wantStatus(t, e.do("PUT", "/api/v1/deploy/targets/web", validTargetBody), 404)
 	wantStatus(t, e.do("PUT", "/api/v1/deploy/targets/nope", validTargetBody), 404)
+}
+
+func TestClusterServiceLogs(t *testing.T) {
+	e := newEnv(t).login()
+	body := wantStatus(t, e.do("GET", "/api/v1/cluster/services/cs1/logs?lines=50", ""), 200)
+	if !strings.Contains(body, "it said this") || !e.rec.has("Cluster.Logs cs1 50") {
+		t.Errorf("body %q; calls:\n%s", body, e.rec.all())
+	}
 }

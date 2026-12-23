@@ -34,6 +34,8 @@ type record struct {
 	AuditKey    string        `json:"audit_key"`
 	// Activated is saved before switch-to-configuration is started.
 	Activated bool `json:"activated"`
+	// Cluster is what the project declared for the cluster at Commit.
+	Cluster map[string]core.ClusterServiceSpec `json:"cluster,omitempty"`
 }
 
 func terminal(st core.DeploymentState) bool {
@@ -169,7 +171,16 @@ func (s *Service) end(rec *record, lg *deployLog) {
 		delete(s.active, rec.ID)
 	}
 	s.mu.Unlock()
-	s.release(rec.TargetID)
+	s.release(rec.holds())
+}
+
+// holds is what a deployment occupies: its target, or, in the cluster, only
+// its own project's services there.
+func (r *record) holds() string {
+	if r.TargetID == core.ClusterTarget {
+		return clusterHold(r.ProjectID).ID
+	}
+	return r.TargetID
 }
 
 // finish records the final state, unless the service is shutting down: then
@@ -199,6 +210,9 @@ func (s *Service) Deploy(ctx context.Context, req core.DeployRequest) (core.Depl
 	t, err := s.GetTarget(ctx, req.Target)
 	if err != nil {
 		return core.Deployment{}, err
+	}
+	if isClusterTarget(t) {
+		return s.deployCluster(ctx, req)
 	}
 	detail := fmt.Sprintf("deploy project=%s ref=%s flake_attr=%s skip_backup=%t", req.ProjectID, orDash(req.Ref), orDash(req.FlakeAttr), req.SkipBackup)
 	key, done := s.audit(core.AuditEntry{TargetID: t.ID, ProjectID: req.ProjectID, SessionID: req.SessionID, Action: "deploy", Detail: detail})
@@ -729,6 +743,9 @@ func (s *Service) Rollback(ctx context.Context, projectID, targetID, sessionID s
 	if err != nil {
 		return core.Deployment{}, err
 	}
+	if isClusterTarget(t) {
+		return s.rollbackCluster(ctx, projectID, sessionID)
+	}
 	key, done := s.audit(core.AuditEntry{TargetID: t.ID, ProjectID: projectID, SessionID: sessionID, Action: "rollback", Detail: "rollback project=" + projectID})
 	rec, lg, err := s.prepareRollback(ctx, projectID, sessionID, t)
 	if err != nil {
@@ -851,6 +868,9 @@ func (s *Service) recoverInterrupted() error {
 		if !rec.Armed {
 			rec.EndedAt = s.now()
 			rec.Error = fmt.Sprintf("galactusd restarted while the deployment was %s; nothing had been activated on the target", rec.State)
+			if rec.TargetID == core.ClusterTarget {
+				rec.Error = fmt.Sprintf("galactusd restarted while the deployment was %s; the cluster goes back to what ran before", rec.State)
+			}
 			rec.Outcome = outcomeUnchanged
 			s.appendLog(rec.ID, "FAILED: "+rec.Error)
 			s.setState(rec, core.DeployFailed)

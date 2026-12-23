@@ -19,6 +19,9 @@ func (s *Service) PutTarget(ctx context.Context, t core.DeployTarget) (core.Depl
 	if !targetNameRE.MatchString(t.Name) {
 		return t, invalidf("target name %q: use lowercase letters, digits and dashes", t.Name)
 	}
+	if t.Name == core.ClusterTarget || t.ID == core.ClusterTarget {
+		return t, invalidf("the name %q belongs to the production cluster", t.Name)
+	}
 	if t.Kind != core.TargetTest && t.Kind != core.TargetProduction {
 		return t, invalidf("target kind must be %q or %q", core.TargetTest, core.TargetProduction)
 	}
@@ -111,12 +114,21 @@ func (s *Service) GetTarget(ctx context.Context, idOrName string) (core.DeployTa
 	return t, fmt.Errorf("deployment target %q: %w", idOrName, core.ErrNotFound)
 }
 
+// ListTargets returns the registered targets and, if there is one, the
+// production cluster, which is deployed to like a target.
 func (s *Service) ListTargets(ctx context.Context) ([]core.DeployTarget, error) {
 	ts, err := kvListJSON[core.DeployTarget](ctx, s.store, nsTargets)
 	if err != nil {
 		return nil, err
 	}
 	sort.Slice(ts, func(i, j int) bool { return ts[i].Name < ts[j].Name })
+	ms, err := s.clusterMachines(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if len(ms) > 0 {
+		ts = append(ts, clusterAsTarget(ms))
+	}
 	return ts, nil
 }
 
@@ -124,6 +136,9 @@ func (s *Service) DeleteTarget(ctx context.Context, id string) error {
 	t, err := s.GetTarget(ctx, id)
 	if err != nil {
 		return err
+	}
+	if isClusterTarget(t) {
+		return invalidf("the cluster is not a single target; remove its machines instead")
 	}
 	if err := s.acquire(t, "its removal"); err != nil {
 		return err
@@ -144,6 +159,9 @@ func (s *Service) CheckTarget(ctx context.Context, id string) (core.TargetInfo, 
 	}
 	ctx, cancel := context.WithTimeout(ctx, s.tm.probe)
 	defer cancel()
+	if isClusterTarget(t) {
+		return s.clusterInfo(ctx)
+	}
 	info := core.TargetInfo{HostKey: t.HostKey}
 	if t.HostKey == "" {
 		hk, err := s.rem.pin(ctx, t)
@@ -208,6 +226,10 @@ func (s *Service) Exec(ctx context.Context, targetID, sessionID string, argv []s
 	if qerr != nil {
 		done("refused: " + qerr.Error())
 		return -1, invalid(qerr)
+	}
+	if isClusterTarget(t) {
+		done("refused: not one machine")
+		return -1, invalidf("the cluster is several machines, not one to run a command on")
 	}
 	if t.HostKey == "" {
 		done("refused: host key not pinned")

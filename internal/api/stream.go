@@ -50,6 +50,7 @@ var streamTopics = []string{
 	topicPreviewRemoved,
 	core.TopicDeployment,
 	core.TopicTarget,
+	core.TopicCluster,
 	topicSessionDelta,
 }
 

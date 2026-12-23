@@ -62,9 +62,11 @@ type remote interface {
 	installBackup(ctx context.Context, t core.DeployTarget, spec backupSpec, schedule string, log io.Writer) (timer bool, err error)
 	// removeBackup deletes the delivered script and credentials, if any.
 	removeBackup(ctx context.Context, t core.DeployTarget, projectID string, log io.Writer) error
-	snapshots(ctx context.Context, t core.DeployTarget, creds backupCreds, projectID string) ([]snapshotInfo, error)
+	snapshots(ctx context.Context, t core.DeployTarget, creds backupCreds, projectID, targetID string) ([]snapshotInfo, error)
 	restore(ctx context.Context, t core.DeployTarget, spec backupSpec, snapshotID string, log io.Writer) error
 	backupState(ctx context.Context, t core.DeployTarget, projectID string) (remoteBackupState, error)
+
+	clusterRemote
 
 	// disconnect drops the shared connection to the target.
 	disconnect(t core.DeployTarget)
@@ -156,10 +158,12 @@ type sshRemote struct {
 	x    *sshExec
 	base string // remoteBase, overridden in tests that run scripts locally
 	run  string // remoteRun
+
+	cluster clusterDirs
 }
 
 func newSSHRemote(x *sshExec) *sshRemote {
-	return &sshRemote{x: x, base: remoteBase, run: remoteRun}
+	return &sshRemote{x: x, base: remoteBase, run: remoteRun, cluster: clusterDirs{clusterBase, clusterUnits, clusterState}}
 }
 
 var (
@@ -798,16 +802,16 @@ type resticSnapshot struct {
 	} `json:"summary"`
 }
 
-func (r *sshRemote) snapshots(ctx context.Context, t core.DeployTarget, creds backupCreds, projectID string) ([]snapshotInfo, error) {
-	if !idRE.MatchString(projectID) {
-		return nil, fmt.Errorf("invalid project id %q", projectID)
+func (r *sshRemote) snapshots(ctx context.Context, t core.DeployTarget, creds backupCreds, projectID, targetID string) ([]snapshotInfo, error) {
+	if !idRE.MatchString(projectID) || !idRE.MatchString(targetID) {
+		return nil, fmt.Errorf("invalid project or target id %q, %q", projectID, targetID)
 	}
 	// Exit 10: there is no repository yet, which is an empty list, unlike a
 	// wrong password or an unreachable store.
 	script := credsPreamble(creds) + `export RESTIC_CACHE_DIR="${RESTIC_CACHE_DIR:-/var/cache/galactus-deploy/restic}"
 command -v restic >/dev/null 2>&1 || { echo "restic is not installed on the target: import Galactus' deploy-target NixOS module" >&2; exit 127; }
 rc=0
-restic snapshots --json --tag ` + shellQuote("project="+projectID+",target="+t.ID) + ` || rc=$?
+restic snapshots --json --tag ` + shellQuote("project="+projectID+",target="+targetID) + ` || rc=$?
 if [ "$rc" = 10 ]; then echo '[]'; exit 0; fi
 exit "$rc"
 `
