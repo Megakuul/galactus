@@ -11,6 +11,7 @@ import { scope } from '../core/store.js';
 import { chatProject } from '../lib/chat.js';
 import { agentLabel, shortCommit } from '../lib/format.js';
 import { iconButton, autoGrow, confirm, select, timeEl, errorBox, skeleton, toastError } from './kit.js';
+import * as ambience from './ambience.js';
 import { answerView, answerDone, questionBubble } from './answer.js';
 
 const STARTERS = ['What is going on right now?', 'What is waiting for me?', 'What was finished last?', 'What is still missing?'];
@@ -56,6 +57,7 @@ function build() {
   const follow = () => { if (thread.scrollHeight - thread.scrollTop - thread.clientHeight < 160) toEnd(); };
   const busy = (on) => {
     asking = on;
+    ambience.working('chat', on);
     sendBtn.hidden = on;
     stopBtn.hidden = !on;
     clearBtn.disabled = on;

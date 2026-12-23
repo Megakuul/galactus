@@ -44,6 +44,10 @@ export const presence = pref('presence', null);
 export const sound = pref('sound', true);
 export const soundVolume = pref('sound.volume', 0.6);
 export const soundEvents = pref('sound.events', null);
+// Background sounds (ui/ambience.js): on or off, same default as the chime,
+// and their loudness 0..1 relative to the volume.
+export const soundAmbience = pref('sound.ambience', null);
+export const soundAmbienceVolume = pref('sound.ambience.volume', 0.5);
 
 export const DEFAULT_PROMPTS = [
   { id: 'status', name: 'status', text: 'Summarise where this work stands: what is done, what is left, and anything you need from me.' },

@@ -175,19 +175,33 @@ plain.
 ## Sound
 
 Short synthesised sounds answer the user's own actions (`js/ui/sound.js`):
-soft, low, a little otherworldly; muted plucks and thuds, not bleeps. Every
-sound is made with the Web Audio API when it is played; there are no audio
-files. **Nobody has listened to these yet**: they were written from the
-recipes below by something that cannot hear, so expect to tune them. Ask for
-changes by name.
+soft, low, restrained; fingertips, damped keys and small bells in a large
+stone building, not bleeps. Every sound is made with the Web Audio API when
+it is played; there are no audio files. A voice is a **timbre** (`TIMBRES`:
+sine partials of which the upper ones die first), and every sound is sent into
+a **space** (`SPACES`: a short room, or the hall). The room is what makes them
+belong together. A sound keeps its pitch; only a few cents and half a dB vary.
+**They were written by something that cannot hear** and set by measurement:
+rendered in Chromium at volume 60%, most of them stay between -33 and -46 LUFS
+(100 ms, K-weighted, approximate). Expect to tune them by ear; ask for changes
+by name.
+
+**Background** (`js/ui/ambience.js`, own switch and volume). The *rumble*: a
+low hum while the session, side question or project chat on screen is working;
+it rises over seconds, settles lower after 14 s and fades at the end (about
+-38, then -43 LUFS; small speakers carry almost none of it). The *hall*: a deep
+distant sound (`hall-door`, `hall-swell`, `hall-toll`) first after one to two
+minutes, then every two and a half to six. Neither plays while the page is
+hidden or after ten minutes without input. A view only calls
+`ambience.working(key, on)`.
 
 Rules: sounds are for what the user does. Incoming events get one `chime` at
-most (one per 4 s, only while the tab is visible, own switch, off by default
-under `prefers-reduced-motion`). Nothing plays while the page is hidden or
+most (one per 4 s, only while the tab is visible, own switch). The chime and
+the background are off by default under `prefers-reduced-motion`. Nothing plays while the page is hidden or
 before the first gesture; a browser without audio is simply silent. The same
-sound plays at most every 50 ms and at most four at once. Settings > Sound
-has the master switch (on by default), volume, the chime switch and "Play
-sample"; the command palette has "Mute sounds".
+sound plays at most every 50 ms and at most six at once. Settings > Sound
+has the master switch (on by default), volume, the chime switch, "Play
+sample" and the background's switch, volume and sample; the command palette has "Mute sounds".
 
 Wiring is central: one delegated click listener maps an element to a sound
 (`data-sound="name"` wins, `data-sound="none"` silences; otherwise buttons

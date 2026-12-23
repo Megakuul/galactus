@@ -7,6 +7,7 @@
 import { h, icon } from '../../core/dom.js';
 import * as api from '../../core/api.js';
 import { answerView, questionBubble } from '../../ui/answer.js';
+import * as ambience from '../../ui/ambience.js';
 import { iconButton, autoGrow } from '../../ui/kit.js';
 
 export function createAside(sessionID, { onClose } = {}) {
@@ -38,6 +39,7 @@ export function createAside(sessionID, { onClose } = {}) {
   thread.append(intro);
 
   const busy = (on) => {
+    ambience.working('aside', on);
     sendBtn.hidden = on;
     stopBtn.hidden = !on;
     freshBtn.disabled = on;

@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  ROOT, SCALE, RECIPES, SOUNDS, stepFreq, duration, plan, pickBase, slideStep, createLimiter,
+  ROOT, SCALE, RECIPES, SOUNDS, HALL, TIMBRES, SPACES, stepFreq, duration, plan, pickBase, slideStep, createLimiter,
   soundFor, resolveSound, rangeFraction, createSound, play, chime, unlock, sample, install,
 } from '../ui/static/js/ui/sound.js';
+import { createAmbience, brownNoise, RUMBLE } from '../ui/static/js/ui/ambience.js';
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
@@ -30,6 +31,7 @@ function fakeAudio({ state = 'running', resume } = {}) {
     setValueAtTime(v, t) { this.events.push(['set', v, t]); }
     linearRampToValueAtTime(v, t) { this.events.push(['lin', v, t]); }
     exponentialRampToValueAtTime(v, t) { if (!(v > 0)) throw new RangeError('exponential ramp to 0'); this.events.push(['exp', v, t]); }
+    setTargetAtTime(v, t, tau) { this.events.push(['to', v, t, tau]); }
   }
   class Node {
     constructor(kind) { this.kind = kind; this.to = []; }
@@ -58,6 +60,7 @@ function fakeAudio({ state = 'running', resume } = {}) {
     createBiquadFilter() { const n = new Node('filter'); n.frequency = new Param(); n.Q = new Param(); return n; }
     createBufferSource() { return source(this, 'noise'); }
     createBuffer(_ch, len) { const d = new Float32Array(len); return { getChannelData: () => d }; }
+    createConvolver() { const n = new Node('room'); this.rooms = (this.rooms || 0) + 1; return n; }
     createDynamicsCompressor() { const n = new Node('comp'); for (const k of ['threshold', 'knee', 'ratio', 'attack', 'release']) n[k] = new Param(); return n; }
     resume() { this.resumes++; return resume ? resume(this) : Promise.resolve().then(() => { this.state = 'running'; }); }
     suspend() { this.suspends++; this.state = 'suspended'; return Promise.resolve(); }
@@ -87,21 +90,22 @@ function rig(over = {}) {
 
 // ------------------------------------------------------------------ table
 
-const WANTED = ['tap', 'toggle-on', 'toggle-off', 'open', 'close', 'send', 'queue', 'answer', 'success', 'error', 'danger', 'slide', 'copy', 'signature', 'chime'];
+const WANTED = ['tap', 'toggle-on', 'toggle-off', 'open', 'close', 'send', 'queue', 'answer', 'success', 'error', 'danger', 'slide', 'copy', 'signature', 'chime', 'hall-door', 'hall-swell', 'hall-toll'];
 
 test('the table has every sound, short and quiet', () => {
   assert.deepEqual([...SOUNDS].sort(), [...WANTED].sort());
   for (const name of SOUNDS) {
     const r = RECIPES[name];
     const d = duration(r);
-    if (name === 'signature') assert.ok(d > 0.3 && d <= 0.9, `${name} lasts ${d}`);
-    else assert.ok(d > 0 && d <= 0.2, `${name} lasts ${d}`);
+    const most = HALL.includes(name) ? 5.5 : name === 'signature' ? 1.8 : name === 'chime' ? 0.8 : 0.7;
+    assert.ok(d > 0 && d <= most, `${name} lasts ${d}`);
     assert.ok(r.base.length >= 1 && r.voices.length >= 1 && r.voices.length <= 4, name);
+    assert.ok(SPACES[r.space || 'room'], `${name}: a known room`);
     for (const x of r.voices) {
-      assert.ok(['sine', 'triangle'].includes(x.w), `${name}: soft waveforms only`);
-      assert.ok(x.g > 0 && x.g <= 0.35 && x.a > 0 && x.d > 0, `${name}: voice envelope`);
+      assert.ok(TIMBRES[x.w], `${name}: a known timbre`);
+      assert.ok(x.g > 0 && x.g <= 0.2 && x.a >= 0.002 && x.d > 0, `${name}: voice envelope`);
     }
-    if (r.noise) assert.ok(r.noise.g <= 0.1, `${name}: noise stays under the tone`);
+    if (r.noise) assert.ok(r.noise.g <= 0.06, `${name}: noise stays under the tone`);
   }
 });
 
@@ -128,12 +132,13 @@ test('stepFreq walks the pentatonic scale', () => {
 
 test('every pitch of every sound stays in the scale, whatever the dice say', () => {
   for (const name of SOUNDS) {
+    const deep = HALL.includes(name) || name === 'signature';
     for (let i = 0; i <= 40; i++) {
       const p = plan(name, { random: () => i / 40, value: i / 40 });
       for (const x of p.voices) {
         assert.ok(SCALE.includes(semis(x.freq)), `${name}: ${x.freq} Hz`);
         if (x.toFreq) assert.ok(SCALE.includes(semis(x.toFreq)), `${name} glides to ${x.toFreq} Hz`);
-        assert.ok(x.freq >= 50 && x.freq <= 1800, `${name}: ${x.freq} Hz is in the soft range`);
+        assert.ok(x.freq >= (deep ? 50 : 100) && x.freq <= 1800, `${name}: ${x.freq} Hz is in the soft range`);
       }
     }
   }
@@ -142,7 +147,7 @@ test('every pitch of every sound stays in the scale, whatever the dice say', () 
 });
 
 test('a repeat does not pick the pitch it just had', () => {
-  const r = RECIPES.tap;
+  const r = { base: [5, 6, 7, 8] };
   let last;
   for (let i = 0; i < 50; i++) {
     const next = pickBase(r, Math.random, last);
@@ -202,10 +207,10 @@ test('slide is held to about twelve a second', () => {
   let played = 0;
   for (let t = 0; t < 1000; t += 5) { st.now = 5000 + t; if (s.play('slide', { value: t / 1000 })) played++; }
   assert.ok(played >= 11 && played <= 13, `${played} in one second`);
-  assert.equal(ctx().started.length, played);
+  assert.equal(ctx().started.length, played * TIMBRES.wood.length);
 });
 
-test('a burst of the same sound plays once, and at most four at a time', () => {
+test('a burst of the same sound plays once, and at most six at a time', () => {
   const { s, st, ctx } = rig();
   s.unlock();
   assert.equal(s.play('tap'), true);
@@ -214,14 +219,9 @@ test('a burst of the same sound plays once, and at most four at a time', () => {
   assert.equal(s.play('tap'), false);
   st.now += 1;
   assert.equal(s.play('tap'), true);
-  // The first tap (72 ms) has ended, the second is sounding; three more fit,
-  // the fifth does not.
-  st.now += 30;
-  assert.equal(s.play('open'), true);
-  assert.equal(s.play('answer'), true);
-  assert.equal(s.play('danger'), true);
-  assert.equal(s.play('copy'), false);
-  st.now += 400;
+  for (const name of ['open', 'answer', 'danger', 'error']) assert.equal(s.play(name), true, name);
+  assert.equal(s.play('copy'), false, 'six are sounding');
+  st.now += 800;
   assert.equal(s.play('copy'), true);
   assert.ok(ctx().started.length > 0);
 });
@@ -320,6 +320,8 @@ test('data-sound wins, and "none" silences', () => {
 
 // ------------------------------------------------------------------ engine
 
+const partials = (name) => RECIPES[name].voices.reduce((n, x) => n + TIMBRES[x.w].length, 0);
+
 test('a play builds and starts its voices, quietly', () => {
   const { s, st, ctx } = rig();
   assert.equal(s.unlock(), true);
@@ -327,13 +329,14 @@ test('a play builds and starts its voices, quietly', () => {
   assert.equal(s.play('tap'), true);
   const c = ctx();
   const oscs = c.started.filter((n) => n.kind === 'osc');
-  assert.equal(oscs.length, RECIPES.tap.voices.length);
+  assert.equal(oscs.length, partials('tap'));
   assert.equal(c.started.filter((n) => n.kind === 'noise').length, 1);
   const osc = oscs[0];
-  assert.equal(osc.type, 'triangle');
-  assert.equal(osc.frequency.events[0][1], stepFreq(RECIPES.tap.base[0]));
+  assert.equal(osc.type, 'sine');
+  const cents = 1200 * Math.log2(osc.frequency.events[0][1] / stepFreq(RECIPES.tap.base[0]));
+  assert.ok(Math.abs(cents) <= 6.001, `${cents} cents off`);
   assert.ok(osc.startAt >= c.currentTime && osc.stopAt > osc.startAt && osc.stopAt - osc.startAt < 0.2);
-  // osc -> gain -> low-pass -> master -> limiter -> destination
+  // osc -> gain -> low-pass -> sum -> master -> limiter; sum -> send -> room -> master -> destination
   const gain = osc.to[0];
   assert.equal(gain.kind, 'gain');
   assert.deepEqual(gain.gain.events.map((e) => e[0]), ['set', 'lin', 'exp']);
@@ -342,7 +345,11 @@ test('a play builds and starts its voices, quietly', () => {
   assert.equal(bus.kind, 'filter');
   assert.equal(bus.type, 'lowpass');
   assert.equal(bus.frequency.value, RECIPES.tap.lp);
-  const master = bus.to[0];
+  const sum = bus.to[0];
+  const [master, send] = sum.to;
+  assert.equal(send.gain.value, RECIPES.tap.room);
+  assert.equal(send.to[0].kind, 'room');
+  assert.equal(send.to[0].to[0], master);
   assert.equal(master.gain.events.at(-1)[1], 0.25, 'master is the volume squared');
   assert.equal(master.to[0].kind, 'comp');
   assert.equal(master.to[0].to[0], c.destination);
@@ -350,6 +357,7 @@ test('a play builds and starts its voices, quietly', () => {
   const last = c.started.find((n) => typeof n.onended === 'function');
   last.onended();
   assert.deepEqual(bus.to, []);
+  assert.deepEqual(sum.to, []);
 });
 
 test('every sound renders on the fake context', () => {
@@ -357,7 +365,7 @@ test('every sound renders on the fake context', () => {
     const { s, ctx } = rig();
     s.unlock();
     assert.equal(s.play(name, { value: 0.5 }), true, name);
-    assert.equal(ctx().started.filter((n) => n.kind === 'osc').length, RECIPES[name].voices.length, name);
+    assert.equal(ctx().started.filter((n) => n.kind === 'osc').length, partials(name), name);
   }
 });
 
@@ -410,8 +418,10 @@ test('a hidden page plays nothing', () => {
   st.hidden = false;
   assert.equal(s.play('tap'), true);
   // Hiding the page also stops what is sounding.
+  const bus = ctx().started.find((n) => n.kind === 'osc').to[0].to[0];
   s.hush();
   assert.equal(ctx().suspends, 1);
+  assert.deepEqual(bus.to, [], 'nothing is left to ring when the context wakes');
 });
 
 test('unknown names are refused', () => {
@@ -483,7 +493,7 @@ test('a constructor that throws: nothing throws, and it is left alone after thre
 
 test('a context that breaks half-way never throws', () => {
   // Each factory method in turn throws; unlock/play must swallow it.
-  for (const broken of ['createGain', 'createOscillator', 'createBiquadFilter', 'createBufferSource', 'createBuffer', 'createDynamicsCompressor']) {
+  for (const broken of ['createGain', 'createOscillator', 'createBiquadFilter', 'createBufferSource', 'createBuffer', 'createDynamicsCompressor', 'createConvolver']) {
     const audio = fakeAudio();
     audio.FakeAudioContext.prototype[broken] = () => { throw new Error(`${broken} failed`); };
     const { s } = rig({ audio });
@@ -583,13 +593,159 @@ test('the sample plays its sounds in order and can be restarted', () => {
   s.unlock();
   const n = s.sample();
   assert.ok(n >= 4);
-  const first = st.timers.filter((t) => t.ms % 340 === 0 && t.ms < n * 340);
+  const first = st.timers.filter((t) => t.ms % 520 === 0 && t.ms < n * 520);
   assert.equal(first.length, n);
   s.sample(); // a second press cancels the first run
-  for (const t of first) { st.now += 340; t.fn(); }
+  for (const t of first) { st.now += 520; t.fn(); }
   assert.equal(ctx().started.length, 0);
-  for (const t of st.timers.slice(first.length, first.length + n)) { st.now += 340; t.fn(); }
+  for (const t of st.timers.slice(first.length, first.length + n)) { st.now += 520; t.fn(); }
   assert.ok(ctx().started.filter((x) => x.kind === 'osc').length >= n);
+});
+
+test('each space is made once, and a browser without them plays dry', () => {
+  const { s, st, ctx } = rig();
+  s.unlock();
+  for (const name of ['tap', 'open', 'signature', 'send']) { assert.equal(s.play(name), true); st.now += 3000; }
+  assert.equal(ctx().rooms, 2);
+  const audio = fakeAudio();
+  audio.FakeAudioContext.prototype.createConvolver = undefined;
+  const dry = rig({ audio });
+  dry.s.unlock();
+  assert.equal(dry.s.play('signature'), true);
+  assert.ok(dry.ctx().started.length > 0);
+});
+
+test('a held context is not suspended for being idle', () => {
+  const { s, st, ctx } = rig();
+  s.unlock();
+  const release = s.hold();
+  s.play('tap');
+  st.timers.at(-1).fn();
+  assert.equal(ctx().suspends, 0);
+  release();
+  release(); // twice counts once
+  st.timers.at(-1).fn();
+  assert.equal(ctx().suspends, 1);
+});
+
+// ------------------------------------------------------------- background
+
+/** The background on a fake engine; `fire` runs the pending timers up to ms. */
+function place(over = {}) {
+  const r = rig(over);
+  const env = { on: true, level: 0.36 };
+  let timers = [];
+  const a = createAmbience({
+    engine: r.s, on: () => env.on, level: () => env.level, hallLevel: () => 1,
+    hidden: () => r.st.hidden, now: () => r.st.now, random: () => 0,
+    setTimeout: (fn, ms) => { const t = { fn, at: r.st.now + ms }; timers.push(t); return t; },
+    clearTimeout: (t) => { timers = timers.filter((x) => x !== t); },
+  });
+  const pass = (ms) => { r.st.now += ms; const due = timers.filter((t) => t.at <= r.st.now); timers = timers.filter((t) => t.at > r.st.now); for (const t of due) t.fn(); };
+  return { ...r, a, env, pass, pending: () => timers.length };
+}
+/** What the rumble's gain was last told. */
+const rumbleGain = (ctx) => ctx.started.filter((n) => n.kind === 'noise' && n.to[0].kind === 'filter').at(-1).to[0].to[0].to[0];
+
+test('the rumble follows the work: up slowly, lower after a while, away at the end', () => {
+  const { s, a, ctx, pass } = place();
+  s.unlock();
+  a.working('one', true);
+  assert.equal(a.rumbling, true);
+  const g = rumbleGain(ctx());
+  assert.equal(g.gain.value, 0, 'from silence');
+  assert.deepEqual(g.gain.events.at(-1).slice(0, 2), ['to', RUMBLE * 0.36]);
+  assert.ok(g.gain.events.at(-1)[3] > 1, 'slowly');
+  const n = ctx().started.length;
+  a.working('two', true);
+  a.working('one', true);
+  assert.equal(ctx().started.length, n, 'two things working are one rumble');
+  assert.equal(g.gain.events.length, 1, 'and do not disturb the fade');
+  pass(15_000);
+  assert.ok(g.gain.events.at(-1)[1] < RUMBLE * 0.36);
+  a.working('one', false);
+  assert.equal(a.rumbling, true);
+  a.working('two', false);
+  assert.equal(a.rumbling, false);
+  assert.equal(g.gain.events.at(-1)[1], 0);
+  assert.ok(ctx().started.slice(-6).every((x) => x.stopAt > ctx().currentTime), 'stops after the fade');
+});
+
+test('the rumble waits for a gesture, and starts with it', () => {
+  let active = false;
+  const { a, audio } = place({ env: { active: () => active } });
+  a.working('one', true);
+  assert.equal(a.rumbling, false);
+  assert.equal(audio.made.length, 0);
+  active = true;
+  a.touched(true);
+  assert.equal(a.rumbling, true);
+});
+
+test('no background while hidden, switched off, or left alone', () => {
+  const { s, st, a, env, pass, pending } = place();
+  s.unlock();
+  a.working('one', true);
+  st.hidden = true;
+  a.update();
+  assert.equal(a.rumbling, false);
+  assert.equal(pending(), 0, 'no timers either');
+  st.hidden = false;
+  a.update();
+  assert.equal(a.rumbling, true);
+  env.on = false;
+  a.update();
+  assert.equal(a.rumbling, false);
+  env.on = true;
+  a.update();
+  pass(10 * 60_000);
+  a.check();
+  assert.equal(a.rumbling, false, 'nobody there');
+  assert.equal(pending(), 0);
+  a.touched(false);
+  assert.equal(a.rumbling, true, 'someone is back');
+});
+
+test('the rumble moves to a new context when the browser closed the old one', () => {
+  const { s, a, audio } = place();
+  s.unlock();
+  a.working('one', true);
+  audio.made[0].state = 'closed';
+  s.unlock();
+  a.update();
+  assert.equal(audio.made.length, 2);
+  assert.equal(a.rumbling, true);
+  assert.ok(audio.made[1].started.length > 0);
+});
+
+test('the hall is heard rarely, and not the same sound twice running', () => {
+  const { s, a, ctx, pass } = place();
+  s.unlock();
+  a.update();
+  const heard = () => ctx().started.length;
+  pass(40_000);
+  assert.equal(heard(), 0);
+  pass(10_000);
+  const first = heard();
+  assert.ok(first > 0);
+  const low = ctx().started.map((n) => n.frequency?.events[0][1]).filter(Boolean);
+  assert.ok(Math.max(...low) < 500, 'deep');
+  a.touched(false);
+  pass(140_000);
+  assert.equal(heard(), first, 'minutes apart');
+  pass(10_000);
+  assert.ok(heard() > first);
+});
+
+test('the noise of the rumble loops without a step', () => {
+  const data = [];
+  brownNoise({ createBuffer: (ch, n) => { for (let i = 0; i < ch; i++) data.push(new Float32Array(n)); return { getChannelData: (i) => data[i] }; } }, 3, 1000);
+  for (const d of data) {
+    let most = 0;
+    for (let i = 1; i < d.length; i++) most = Math.max(most, Math.abs(d[i] - d[i - 1]));
+    assert.ok(Math.abs(d[0] - d.at(-1)) <= most * 1.5);
+    assert.ok(d.every((x) => Number.isFinite(x) && Math.abs(x) < 3));
+  }
 });
 
 // ------------------------------------------- the app's instance, in Node

@@ -11,6 +11,7 @@ import { scope } from '../../core/store.js';
 import { agentShort, fmtClock, plural } from '../../lib/format.js';
 import { activity } from '../../lib/timeline.js';
 import { statePill, avatar, iconButton, menu, sheet, confirm, busy, toast, toastError, errorBox, skeleton, field, select, note, progress, button } from '../../ui/kit.js';
+import * as ambience from '../../ui/ambience.js';
 import { screenKeys } from '../../ui/shortcuts.js';
 import { createModel } from './model.js';
 import { createTimelineView } from './timeline.js';
@@ -103,6 +104,7 @@ export function mountSession(root, id, ctx, opts = {}) {
       sess.model ? [' · ', h('span', { class: 'mono' }, sess.model)] : null,
       sess.branch ? [' · ', h('span', { class: 'mono' }, sess.branch)] : null);
     paintActivity();
+    ambience.working(`session ${id}`, sess.state === 'running');
   }
 
   let lastAct = '';
@@ -405,6 +407,7 @@ export function mountSession(root, id, ctx, opts = {}) {
     if (!isPhone()) composer.focus();
   });
   s.on(model.session, paintHead);
+  s.add(() => ambience.working(`session ${id}`, false));
   s.on(model.changed, () => { paintActivity(); paintPlan(); });
   s.on(model.streamed, paintActivity);
   s.on(data.projects, paintHead);

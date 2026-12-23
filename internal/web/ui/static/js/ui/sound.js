@@ -8,6 +8,7 @@
 //   2. createSound(env): the engine around an injected AudioContext;
 //   3. the instance the app uses (play, chime, install, …), bound to the
 //      preferences in core/prefs.js.
+// The background (a rumble while an agent works, the hall) is ui/ambience.js.
 //
 // Rules the engine keeps: the AudioContext is only created inside a user
 // gesture; nothing plays while the page is hidden or the sounds are off;
@@ -44,67 +45,104 @@ export function stepFreq(n) {
 //   base   scale steps one is picked from at random for each play
 //   lp     cutoff (Hz) of the low-pass every voice of the sound goes through
 //   gap    least time (ms) between two plays of this sound (default 50)
-//   voices [{w: waveform, s: steps above the base, at: start, a: attack,
+//   room   how much of the sound goes into the room (0 = dry); `space` names
+//          the room, see SPACES
+//   voices [{w: timbre, s: steps above the base, at: start, a: attack,
 //            d: decay, g: peak gain, to: steps above the base the pitch
 //            glides to, over: glide time, oct: octaves to shift by}]
 //   noise  {type, f, q, at, a, d, g}: filtered white noise
 const v = (w, s, at, a, d, g, more) => ({ w, s, at, a, d, g, ...more });
 
-export const RECIPES = {
-  // Muted pluck with a faint click.
-  tap: { base: [5, 6, 7, 8], lp: 1400,
-    voices: [v('triangle', 0, 0, 0.002, 0.07, 0.22)],
-    noise: { type: 'bandpass', f: 1800, q: 0.8, at: 0, a: 0.001, d: 0.018, g: 0.05 } },
-  // Two notes going up, and the same two coming down.
-  'toggle-on': { base: [5, 6, 7], lp: 2000,
-    voices: [v('sine', 0, 0, 0.003, 0.08, 0.2), v('sine', 2, 0.055, 0.003, 0.08, 0.2)] },
-  'toggle-off': { base: [5, 6, 7], lp: 2000,
-    voices: [v('sine', 2, 0, 0.003, 0.08, 0.2), v('sine', 0, 0.055, 0.003, 0.08, 0.18)] },
-  // A short glide up with a breath of noise, and its mirror.
-  open: { base: [3, 4, 5], lp: 1600,
-    voices: [v('sine', 0, 0, 0.015, 0.15, 0.16, { to: 3, over: 0.12 })],
-    noise: { type: 'bandpass', f: 900, q: 0.7, at: 0, a: 0.03, d: 0.11, g: 0.03 } },
-  close: { base: [3, 4, 5], lp: 1600,
-    voices: [v('sine', 3, 0, 0.01, 0.14, 0.14, { to: 0, over: 0.11 })],
-    noise: { type: 'bandpass', f: 700, q: 0.7, at: 0, a: 0.02, d: 0.1, g: 0.025 } },
-  // Three plucks leaving upwards.
-  send: { base: [5, 6], lp: 1800,
-    voices: [v('triangle', 0, 0, 0.002, 0.07, 0.18), v('triangle', 3, 0.045, 0.002, 0.07, 0.16), v('sine', 5, 0.09, 0.003, 0.09, 0.12)] },
-  // The same pluck twice, the second quieter: set aside for later.
-  queue: { base: [5, 6, 7], lp: 1400,
-    voices: [v('triangle', 0, 0, 0.002, 0.06, 0.16), v('triangle', 0, 0.08, 0.002, 0.06, 0.11)] },
-  // Two notes at once: settled.
-  answer: { base: [6, 7], lp: 2000,
-    voices: [v('sine', 0, 0, 0.005, 0.16, 0.14), v('sine', 3, 0, 0.005, 0.16, 0.12)] },
-  // Three rising notes.
-  success: { base: [5, 6], lp: 2400, gap: 400,
-    voices: [v('sine', 0, 0, 0.003, 0.09, 0.16), v('sine', 2, 0.05, 0.003, 0.09, 0.16), v('sine', 4, 0.1, 0.003, 0.09, 0.15)] },
-  // Two low notes stepping down; dull, not an alarm.
-  error: { base: [3, 4], lp: 900, gap: 400,
-    voices: [v('triangle', 1, 0, 0.006, 0.11, 0.2), v('triangle', 0, 0.07, 0.006, 0.11, 0.2)] },
-  // A thud: the pitch drops an octave onto a low note.
-  danger: { base: [0, 1], lp: 700,
-    voices: [v('sine', 5, 0, 0.002, 0.18, 0.32, { to: 0, over: 0.06 }), v('triangle', 5, 0, 0.002, 0.12, 0.06)],
-    noise: { type: 'lowpass', f: 300, q: 0.7, at: 0, a: 0.002, d: 0.06, g: 0.08 } },
-  // A tick whose pitch is the slider's position (see slideStep()).
-  slide: { base: [5], lp: 2400, gap: 80,
-    voices: [v('sine', 0, 0, 0.002, 0.045, 0.1)] },
-  // Two small high ticks.
-  copy: { base: [10, 11], lp: 3000,
-    voices: [v('triangle', 0, 0, 0.001, 0.03, 0.1), v('triangle', 0, 0.055, 0.001, 0.03, 0.1)],
-    noise: { type: 'bandpass', f: 2500, q: 1, at: 0, a: 0.001, d: 0.012, g: 0.04 } },
-  // A low hum that swells and goes: root, its fifth, the octaves around it.
-  signature: { base: [0], lp: 700, gap: 1500,
-    voices: [
-      v('sine', 0, 0, 0.2, 0.65, 0.18, { oct: -1 }),
-      v('sine', 0, 0, 0.25, 0.6, 0.22),
-      v('sine', 3, 0.08, 0.3, 0.5, 0.1),
-      v('triangle', 5, 0.15, 0.35, 0.38, 0.05)],
-    noise: { type: 'lowpass', f: 400, q: 0.5, at: 0, a: 0.3, d: 0.5, g: 0.02 } },
-  // One soft bell-like note with a trace of its octave.
-  chime: { base: [10, 12, 13], lp: 3000,
-    voices: [v('sine', 0, 0, 0.006, 0.19, 0.12), v('sine', 5, 0, 0.006, 0.12, 0.035)] },
+/**
+ * What a voice is made of: sine partials [ratio, gain, decay], the last two
+ * relative to the voice. The upper partials die first, which is what makes a
+ * struck thing sound like a thing and a bare oscillator like a beep.
+ */
+export const TIMBRES = {
+  pure: [[1, 1, 1]],
+  felt: [[1, 1, 1], [2, 0.14, 0.5], [3, 0.03, 0.3]],        // a damped key
+  wood: [[1, 1, 1], [3.93, 0.1, 0.25]],                     // a soft mallet
+  glass: [[1, 1, 1], [2.002, 0.16, 0.7], [3.01, 0.045, 0.4]], // a small bell
+  stone: [[1, 1, 1], [1.498, 0.3, 0.7], [2.01, 0.22, 0.5], [2.74, 0.07, 0.3]], // something large, far away
 };
+
+/** The rooms: length and how fast they darken. Made once, in memory. */
+export const SPACES = {
+  room: { len: 1.3, rise: 0.004, dark: 0.5 },
+  hall: { len: 5.5, rise: 0.06, dark: 0.85 },
+};
+
+export const RECIPES = {
+  // A fingertip on wood.
+  tap: { base: [8], lp: 1900, room: 0.16,
+    voices: [v('wood', 0, 0, 0.003, 0.11, 0.1)],
+    noise: { type: 'bandpass', f: 1200, q: 0.7, at: 0, a: 0.001, d: 0.016, g: 0.02 } },
+  // Two notes going up, and the same two coming down.
+  'toggle-on': { base: [8], lp: 2000, room: 0.2,
+    voices: [v('felt', 0, 0, 0.004, 0.14, 0.07), v('felt', 2, 0.065, 0.004, 0.2, 0.07)] },
+  'toggle-off': { base: [8], lp: 1700, room: 0.2,
+    voices: [v('felt', 2, 0, 0.004, 0.14, 0.065), v('felt', 0, 0.065, 0.004, 0.2, 0.06)] },
+  // A breath with an open fifth in it; closing lets it go again.
+  open: { base: [5], lp: 1300, room: 0.3,
+    voices: [v('felt', 0, 0, 0.03, 0.28, 0.06), v('felt', 3, 0.035, 0.03, 0.3, 0.045)],
+    noise: { type: 'bandpass', f: 650, q: 0.6, at: 0, a: 0.05, d: 0.16, g: 0.016 } },
+  close: { base: [5], lp: 1000, room: 0.25,
+    voices: [v('felt', 3, 0, 0.015, 0.16, 0.035), v('felt', 0, 0.035, 0.015, 0.24, 0.05)],
+    noise: { type: 'bandpass', f: 480, q: 0.6, at: 0, a: 0.02, d: 0.13, g: 0.012 } },
+  // Three keys leaving upwards, each lighter than the one before.
+  send: { base: [5], lp: 2000, room: 0.35,
+    voices: [v('felt', 0, 0, 0.004, 0.18, 0.085), v('felt', 3, 0.06, 0.004, 0.22, 0.065), v('glass', 5, 0.12, 0.005, 0.36, 0.045)] },
+  // The same key twice, the second quieter: set aside for later.
+  queue: { base: [7], lp: 1500, room: 0.2,
+    voices: [v('felt', 0, 0, 0.004, 0.13, 0.075), v('felt', 0, 0.11, 0.004, 0.17, 0.045)] },
+  // Two notes at once: settled.
+  answer: { base: [6], lp: 1800, room: 0.35,
+    voices: [v('felt', 0, 0, 0.008, 0.42, 0.07), v('felt', 3, 0.012, 0.008, 0.38, 0.05)] },
+  // Root, fifth, octave, ringing into each other.
+  success: { base: [5], lp: 2400, gap: 400, room: 0.35,
+    voices: [v('felt', 0, 0, 0.005, 0.3, 0.06), v('felt', 3, 0.075, 0.005, 0.32, 0.055), v('glass', 5, 0.15, 0.006, 0.45, 0.05)] },
+  // Two low notes stepping down; dull, not an alarm.
+  error: { base: [5], lp: 750, gap: 400, room: 0.18,
+    voices: [v('felt', 1, 0, 0.008, 0.16, 0.11), v('felt', 0, 0.1, 0.008, 0.26, 0.11)] },
+  // A weight set down: the pitch drops an octave onto a low note.
+  danger: { base: [0], lp: 600, room: 0.25,
+    voices: [v('pure', 5, 0, 0.003, 0.3, 0.2, { to: 0, over: 0.05 }), v('stone', 5, 0, 0.004, 0.2, 0.05)],
+    noise: { type: 'lowpass', f: 260, q: 0.6, at: 0, a: 0.002, d: 0.07, g: 0.06 } },
+  // A tick whose pitch is the slider's position (see slideStep()).
+  slide: { base: [5], lp: 2200, gap: 80, room: 0.08,
+    voices: [v('wood', 0, 0, 0.003, 0.06, 0.05)] },
+  // Two small dry ticks.
+  copy: { base: [10], lp: 2600, room: 0.14,
+    voices: [v('wood', 0, 0, 0.002, 0.05, 0.05), v('wood', 3, 0.065, 0.002, 0.07, 0.04)],
+    noise: { type: 'bandpass', f: 2000, q: 0.8, at: 0, a: 0.001, d: 0.012, g: 0.012 } },
+  // The hall takes notice: root, its fifth, the octaves around it.
+  signature: { base: [0], lp: 650, gap: 2500, room: 0.5, space: 'hall',
+    voices: [
+      v('pure', 0, 0, 0.25, 1.3, 0.072, { oct: -1 }),
+      v('felt', 0, 0, 0.3, 1.2, 0.079),
+      v('felt', 3, 0.1, 0.35, 1, 0.036),
+      v('felt', 5, 0.2, 0.4, 0.8, 0.022)],
+    noise: { type: 'lowpass', f: 320, q: 0.5, at: 0, a: 0.4, d: 0.9, g: 0.01 } },
+  // One small bell, some way off.
+  chime: { base: [10], lp: 2600, room: 0.5,
+    voices: [v('glass', 0, 0, 0.006, 0.75, 0.05), v('pure', 3, 0.02, 0.01, 0.5, 0.014)] },
+
+  // The hall itself (ui/ambience.js): rare, deep, mostly reverberation.
+  // A great door closing somewhere else in the building.
+  'hall-door': { base: [0], lp: 320, room: 1.4, space: 'hall',
+    voices: [v('stone', 0, 0, 0.02, 0.9, 0.04), v('pure', 3, 0, 0.012, 0.6, 0.048, { to: 0, over: 0.12, oct: -1 })],
+    noise: { type: 'lowpass', f: 180, q: 0.5, at: 0, a: 0.015, d: 0.35, g: 0.04 } },
+  // Air moving through something very large.
+  'hall-swell': { base: [0], lp: 380, room: 1.1, space: 'hall',
+    voices: [v('pure', 0, 0, 1.8, 3, 0.026, { oct: -1 }), v('felt', 0, 0.3, 2, 2.8, 0.018), v('pure', 3, 0.8, 1.9, 2.4, 0.009)],
+    noise: { type: 'lowpass', f: 240, q: 0.4, at: 0, a: 1.9, d: 2.6, g: 0.01 } },
+  // One low note struck far away and left to ring.
+  'hall-toll': { base: [0, 3], lp: 520, room: 1.3, space: 'hall',
+    voices: [v('stone', 0, 0, 0.03, 2.4, 0.026), v('pure', 0, 0, 0.05, 2.8, 0.026, { oct: -1 })] },
+};
+
+/** The sounds that belong to the place, not to anything the user did. */
+export const HALL = Object.keys(RECIPES).filter((n) => n.startsWith('hall-'));
 
 export const SOUNDS = Object.keys(RECIPES);
 
@@ -152,9 +190,14 @@ export function plan(name, { value, random = Math.random, last } = {}) {
     name,
     base,
     lp: recipe.lp,
+    room: recipe.room || 0,
+    space: recipe.space || 'room',
+    // No two strikes of a real thing are the same: a few cents, half a dB.
+    tune: 2 ** (((random() - 0.5) * 12) / 1200),
+    level: 1 - random() * 0.08,
     dur: duration(recipe),
     voices: recipe.voices.map((x) => ({
-      wave: x.w,
+      timbre: x.w,
       freq: stepFreq(base + x.s) * shift(x),
       toFreq: x.to === undefined ? null : stepFreq(base + x.to) * shift(x),
       over: x.over || 0,
@@ -170,7 +213,7 @@ export function plan(name, { value, random = Math.random, last } = {}) {
  * Keeps bursts from stacking up: the same sound at most every `gap` ms, and
  * at most `voices` sounds at once. allow() records the play when it says yes.
  */
-export function createLimiter({ gap = DEFAULT_GAP, voices = 4 } = {}) {
+export function createLimiter({ gap = DEFAULT_GAP, voices = 6 } = {}) {
   const last = new Map();
   let ends = [];
   return {
@@ -300,6 +343,7 @@ export function rangeFraction(el) {
 
 const SILENT = 0.0001;
 const IDLE_MS = 30000;
+const DRY = 0.9; // the direct sound, next to what the room gives back
 const CHIME_GAP_MS = 4000;
 
 /**
@@ -325,7 +369,12 @@ export function createSound(env = {}) {
 
   let ctx = null;
   let master = null;
+  let output = null;     // what everything ends in: the limiter, or the device
   let noiseBuffer = null;
+  let rooms = new Map(); // space -> convolver
+  const impulses = new Map(); // space -> its impulse response, kept for the context
+  const live = new Set(); // the last node of every sound that still sounds
+  let holds = 0;         // background sounds that need the context awake
   let failures = 0;
   let dead = false;
   let idleTimer = null;
@@ -337,7 +386,8 @@ export function createSound(env = {}) {
 
   const drop = () => {
     const old = ctx;
-    ctx = null; master = null; noiseBuffer = null;
+    ctx = null; master = null; output = null; noiseBuffer = null;
+    rooms.clear(); impulses.clear(); live.clear();
     if (old && typeof old.close === 'function' && old.state !== 'closed') {
       try { const p = old.close(); if (p && typeof p.catch === 'function') p.catch(() => {}); } catch { /* gone anyway */ }
     }
@@ -375,6 +425,7 @@ export function createSound(env = {}) {
           out = comp;
         }
         master.connect(out);
+        output = out;
       } catch {
         drop();
         // A browser that refuses three times is left alone.
@@ -396,6 +447,39 @@ export function createSound(env = {}) {
     return noiseBuffer;
   }
 
+  /**
+   * The reverberation of a space: noise that builds up quickly, dies away
+   * and loses its treble as it does. Null where the browser has none.
+   */
+  function roomFor(space) {
+    if (typeof ctx.createConvolver !== 'function') return null;
+    let conv = rooms.get(space);
+    if (conv) return conv;
+    let ir = impulses.get(space);
+    if (!ir) {
+      const { len, rise, dark } = SPACES[space];
+      const rate = ctx.sampleRate || 44100;
+      const n = Math.floor(len * rate);
+      ir = ctx.createBuffer(2, n, rate);
+      for (let ch = 0; ch < 2; ch++) {
+        const d = ir.getChannelData(ch);
+        let y = 0;
+        for (let i = 0; i < n; i++) {
+          const x = i / n;
+          const k = 0.5 * (1 - dark) ** (2 * x); // one-pole low-pass, closing
+          y += k * (Math.random() * 2 - 1 - y);
+          d[i] = y * Math.min(1, i / (rise * rate)) * 10 ** (-3 * x) * (1 - x);
+        }
+      }
+      impulses.set(space, ir);
+    }
+    conv = ctx.createConvolver();
+    conv.buffer = ir;
+    conv.connect(master);
+    rooms.set(space, conv);
+    return conv;
+  }
+
   /** attack to `peak`, then an exponential decay to silence. */
   function envelope(param, t, a, d, peak) {
     param.value = 0;
@@ -404,32 +488,46 @@ export function createSound(env = {}) {
     param.exponentialRampToValueAtTime(SILENT, t + a + d);
   }
 
-  function render(p) {
+  function render(p, level = 1) {
     const t0 = ctx.currentTime + 0.005;
     const vol = clamp01(Number(volume()));
     master.gain.setValueAtTime(vol * vol, ctx.currentTime);
+    // voices -> low-pass -> sum -> master, and sum -> room -> master
+    const sum = ctx.createGain();
+    sum.gain.value = DRY * p.level * level;
+    sum.connect(master);
+    const conv = p.room > 0 ? roomFor(p.space) : null;
+    let send = null;
+    if (conv) {
+      send = ctx.createGain();
+      send.gain.value = p.room;
+      sum.connect(send);
+      send.connect(conv);
+    }
     const bus = ctx.createBiquadFilter();
     bus.type = 'lowpass';
     bus.frequency.value = p.lp;
     bus.Q.value = 0.5;
-    bus.connect(master);
+    bus.connect(sum);
     let lastNode = null;
     let lastEnd = 0;
     const track = (node, end) => { if (end >= lastEnd) { lastEnd = end; lastNode = node; } };
     for (const x of p.voices) {
       const start = t0 + x.at;
-      const end = start + x.a + x.d;
-      const osc = ctx.createOscillator();
-      osc.type = x.wave;
-      osc.frequency.setValueAtTime(x.freq, start);
-      if (x.toFreq) osc.frequency.exponentialRampToValueAtTime(x.toFreq, start + x.over);
-      const g = ctx.createGain();
-      envelope(g.gain, start, x.a, x.d, x.g);
-      osc.connect(g);
-      g.connect(bus);
-      osc.start(start);
-      osc.stop(end + 0.03);
-      track(osc, end);
+      for (const [ratio, gain, decay] of TIMBRES[x.timbre]) {
+        const end = start + x.a + x.d * decay;
+        const osc = ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(x.freq * ratio * p.tune, start);
+        if (x.toFreq) osc.frequency.exponentialRampToValueAtTime(x.toFreq * ratio * p.tune, start + x.over);
+        const g = ctx.createGain();
+        envelope(g.gain, start, x.a, x.d * decay, x.g * gain);
+        osc.connect(g);
+        g.connect(bus);
+        osc.start(start);
+        osc.stop(end + 0.03);
+        track(osc, end);
+      }
     }
     if (p.noise) {
       const x = p.noise;
@@ -437,6 +535,7 @@ export function createSound(env = {}) {
       const end = start + x.a + x.d;
       const src = ctx.createBufferSource();
       src.buffer = noise();
+      src.loop = true; // the long sounds outlast the buffer
       const f = ctx.createBiquadFilter();
       f.type = x.type;
       f.frequency.value = x.f;
@@ -445,13 +544,15 @@ export function createSound(env = {}) {
       envelope(g.gain, start, x.a, x.d, x.g);
       src.connect(f);
       f.connect(g);
-      g.connect(master);
+      g.connect(sum);
       src.start(start);
       src.stop(end + 0.03);
       track(src, end);
     }
     // Let go of the sound's own nodes once its last voice has ended.
-    if (lastNode) lastNode.onended = () => { try { bus.disconnect(); } catch { /* already gone */ } };
+    const free = () => { live.delete(free); for (const n of [bus, sum, send]) { try { if (n) n.disconnect(); } catch { /* already gone */ } } };
+    live.add(free);
+    if (lastNode) lastNode.onended = free;
   }
 
   const suspend = () => {
@@ -462,12 +563,13 @@ export function createSound(env = {}) {
   // An idle context keeps the audio device open; give it back after a while.
   function idle() {
     if (idleTimer != null) cancel(idleTimer);
-    idleTimer = later(() => { idleTimer = null; suspend(); }, IDLE_MS);
+    idleTimer = later(() => { idleTimer = null; if (holds > 0) idle(); else suspend(); }, IDLE_MS);
   }
 
   /**
    * Plays a sound by name. Returns true when it was accepted. opts.value
-   * (0..1) is the position for `slide`; opts.force skips the rate limit.
+   * (0..1) is the position for `slide`; opts.level scales the loudness;
+   * opts.force skips the rate limit.
    */
   function play(name, opts = {}) {
     if (!Object.prototype.hasOwnProperty.call(RECIPES, name)) return false;
@@ -484,7 +586,7 @@ export function createSound(env = {}) {
     lastBase.set(name, p.base);
     if (OUTCOMES.has(name)) lastOutcome = t;
     if (SPECIFIC.has(name)) lastSpecific = t;
-    const go = guard(() => { render(p); idle(); });
+    const go = guard(() => { render(p, opts.level); idle(); });
     if (ctx.state === 'running') { go(); return true; }
     // Suspended: scheduling now would pile the sounds up for later. Play only
     // if the context wakes at once.
@@ -507,15 +609,31 @@ export function createSound(env = {}) {
   }
 
   /** A few of the sounds in a row, for the settings page. */
-  function sample(names = ['tap', 'toggle-on', 'toggle-off', 'open', 'send', 'success', 'chime', 'signature'], stepMs = 340) {
+  function sample(names = ['tap', 'toggle-on', 'toggle-off', 'open', 'send', 'success', 'chime', 'signature'], stepMs = 520) {
     unlock();
     const run = ++sampleRun;
     names.forEach((name, i) => later(() => { if (run === sampleRun) play(name, { force: true }); }, i * stepMs));
     return names.length;
   }
 
-  /** The page was hidden: stop at once, tails included. */
-  function hush() { sampleRun++; suspend(); }
+  /**
+   * The page was hidden: stop at once. What still rings is cut off, or it
+   * would go on when the context wakes for something else.
+   */
+  function hush() {
+    sampleRun++;
+    for (const free of [...live]) free();
+    for (const conv of rooms.values()) { try { conv.disconnect(); } catch { /* already gone */ } }
+    rooms = new Map();
+    suspend();
+  }
+
+  /** Keeps the context awake while a background sound runs; returns the release. */
+  function hold() {
+    let held = true;
+    holds++;
+    return () => { if (held) { held = false; holds--; idle(); } };
+  }
 
   return {
     unlock: guard(unlock, false),
@@ -523,6 +641,9 @@ export function createSound(env = {}) {
     chime: guard(chime, false),
     sample: guard(sample, 0),
     hush: guard(hush),
+    hold,
+    /** Where background sounds connect to; null without a context. */
+    get output() { return output; },
     /** For tests and the settings page: the context, if there is one. */
     get context() { return ctx; },
   };
@@ -535,6 +656,9 @@ const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(pre
 /** Whether sounds are on at all. */
 export const isOn = () => prefs.sound.value !== false;
 
+/** The volume of all sounds, 0..1. */
+export const volume = () => { const x = Number(prefs.soundVolume.value); return Number.isFinite(x) ? clamp01(x) : 0.6; };
+
 /**
  * Whether incoming events chime. Until the user chooses, they do, except
  * where the device asks for reduced motion.
@@ -544,11 +668,18 @@ export function eventsOn() {
   return choice == null ? !reducedMotion() : choice !== false;
 }
 
-const main = createSound({
+/** Whether there are background sounds (ui/ambience.js); same default. */
+export function ambienceOn() {
+  const choice = prefs.soundAmbience.value;
+  return choice == null ? !reducedMotion() : choice !== false;
+}
+
+/** The app's engine; ui/ambience.js plays through it too. */
+export const main = createSound({
   audioContext: () => (typeof window !== 'undefined' ? window.AudioContext || window.webkitAudioContext : undefined),
   enabled: isOn,
   events: eventsOn,
-  volume: () => { const x = Number(prefs.soundVolume.value); return Number.isFinite(x) ? x : 0.6; },
+  volume,
   hidden: () => typeof document !== 'undefined' && document.visibilityState === 'hidden',
   // Creating a context before any gesture only earns a console warning.
   active: () => { const ua = typeof navigator !== 'undefined' ? navigator.userActivation : null; return !ua || ua.hasBeenActive !== false; },

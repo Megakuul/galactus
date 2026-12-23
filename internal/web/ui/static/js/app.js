@@ -20,6 +20,7 @@ import { openChat, toggleChat, disposeChat } from './ui/chat.js';
 import { requestReauth } from './ui/reauth.js';
 import * as presence from './ui/presence.js';
 import * as sound from './ui/sound.js';
+import * as ambience from './ui/ambience.js';
 
 api.onReauth(requestReauth);
 
@@ -375,6 +376,7 @@ window.addEventListener('pagehide', stamp);
 async function boot() {
   document.addEventListener('click', onLinkClick);
   sound.install();
+  ambience.install();
   window.addEventListener('popstate', render);
   registerWorker();
   presence.start();

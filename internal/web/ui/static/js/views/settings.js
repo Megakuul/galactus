@@ -10,6 +10,7 @@ import * as data from '../core/data.js';
 import * as prefs from '../core/prefs.js';
 import * as presence from '../ui/presence.js';
 import * as sound from '../ui/sound.js';
+import * as ambience from '../ui/ambience.js';
 import { slider } from '../ui/kit.js';
 import { integrations } from './integrations.js';
 import { pushState, enablePush, disablePush, openNotifications } from '../ui/notify.js';
@@ -336,6 +337,19 @@ function sounds(s) {
   const setVolume = (v) => prefs.soundVolume.set(v / 100);
   const volume = slider({ min: 0, max: 100, step: 5, value: percent(), unit: '%', label: 'Sound volume', oninput: setVolume, onchange: setVolume });
   const events = toggle(sound.eventsOn(), (on) => prefs.soundEvents.set(on), 'Chime for incoming events');
+  const background = toggle(sound.ambienceOn(), (on) => prefs.soundAmbience.set(on), 'Background sounds');
+  const share = () => Math.round(Math.min(1, Math.max(0, Number(prefs.soundAmbienceVolume.value) || 0)) * 100);
+  const setShare = (v) => prefs.soundAmbienceVolume.set(v / 100);
+  const backVolume = slider({ min: 0, max: 100, step: 5, value: share(), unit: '%', label: 'Background volume', oninput: setShare, onchange: setShare });
+  const backSample = button('Play background', { icon: 'play', size: 'sm', onclick: () => ambience.preview() });
+  backSample.dataset.sound = 'none';
+  const paintBackground = () => {
+    const on = sound.isOn() && sound.ambienceOn();
+    background.input.checked = sound.ambienceOn();
+    background.input.disabled = !sound.isOn();
+    backVolume.disable(!on);
+    backSample.disabled = !on;
+  };
   const sample = button('Play sample', { icon: 'play', size: 'sm', onclick: () => sound.sample() });
   // The sample is its own demonstration; no tap on top of it.
   sample.dataset.sound = 'none';
@@ -348,13 +362,18 @@ function sounds(s) {
     sample.disabled = !on;
   }, { immediate: true });
   s.on(prefs.soundVolume, () => { if (volume.get() !== percent()) volume.set(percent()); });
+  s.watch([prefs.sound, prefs.soundAmbience], paintBackground);
+  s.on(prefs.soundAmbienceVolume, () => { if (backVolume.get() !== share()) backVolume.set(share()); });
   s.on(prefs.soundEvents, () => { events.input.checked = sound.eventsOn(); });
 
   sec.append(group(
     setting('Interface sounds', 'Short, quiet tones for what you do here: a tap, a switch, a message sent. Made in this browser, nothing is downloaded. Kept in this browser.', master),
     h('div', { class: 'setting st-wrap' }, h('div', { class: 'setting-text' }, h('div', { class: 'setting-title' }, 'Volume'), h('div', { class: 'setting-hint' }, 'On top of the volume of the device.')), volume),
     setting('Chime for incoming events', 'One soft note when an agent asks something or finishes a turn while this tab is in front. At most one every few seconds.', events),
-    setting('Listen', 'A few of the sounds in a row, at the volume above.', sample)));
+    setting('Listen', 'A few of the sounds in a row, at the volume above.', sample),
+    setting('Background sounds', 'A very low rumble while the chat you have open is working, and every few minutes a deep sound from somewhere in the hall. Silent while this tab is in the background or left alone.', background),
+    h('div', { class: 'setting st-wrap' }, h('div', { class: 'setting-text' }, h('div', { class: 'setting-title' }, 'Background volume'), h('div', { class: 'setting-hint' }, 'Relative to the volume above. Small speakers carry little of it; headphones carry all.')), backVolume),
+    setting('Listen to the background', 'A few seconds of the rumble and one sound of the hall.', backSample)));
   return sec;
 }
 
