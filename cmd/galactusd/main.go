@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/megakuul/galactus/internal/app"
+	"github.com/megakuul/galactus/internal/backup"
 	"github.com/megakuul/galactus/internal/config"
 	"github.com/megakuul/galactus/internal/deploy"
 )
@@ -24,6 +25,7 @@ var version = "dev"
 
 func main() {
 	deploy.MaybeRunInstall()
+	backup.MaybeRun()
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 

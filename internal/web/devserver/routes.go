@@ -196,6 +196,7 @@ func (s *server) routes(mux *http.ServeMux) {
 	s.deployRoutes(api, raw)
 	s.audienceRoutes(api)
 	s.integrationRoutes(api)
+	s.backupRoutes(api)
 	s.iconRoutes(raw)
 	s.asideRoutes(raw)
 	s.chatRoutes(api, raw)
@@ -207,7 +208,8 @@ func (s *server) routes(mux *http.ServeMux) {
 			"providers":         []string{"claude", "codex", "antigravity"},
 			"preview_domain":    previewDomain,
 			"node_url":          "http://" + r.Host,
-			"backup_configured": true,
+			"backup_configured": s.backupConf[core.BackupOfState].Enabled && s.backupConf[core.BackupOfProjects].Enabled,
+			"backups":           s.backupSummary(),
 			"github_configured": s.integ.token != "" || len(s.integ.accounts) > 0,
 			"github_owners":     s.integ.owners(),
 			"discord_enabled":   true,

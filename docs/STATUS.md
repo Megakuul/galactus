@@ -40,7 +40,7 @@ demand (H3). These come before the first real installation.
 | Real tools on Linux | bubblewrap sandboxes and cgroup caps (`internal/sandbox`, inside a delegated systemd scope, not a system service); rootless podman, native jobs, live limits and pause (`internal/node/runner`); Nix devShells; git and a fake GitHub over smart HTTP (`internal/project`, `internal/e2e`); the real `ssh` client against an in-process SSH server and real restic against a local repository (`internal/deploy`); QEMU/KVM, swtpm and the config drive (`internal/winvm`) | part of `go test` where the tools are on PATH (the dev shell has them) |
 | Real CLI binaries against mock APIs | Claude Code 2.1.347: full turns, tools, streaming, background tasks, sub-agents, compaction, interrupt, resume, Stop hook, behind the egress proxy. Antigravity 1.5.29: tool turn, Stop hook, resume, limit, SIGINT. Codex 0.177.4 and Gemini CLI 0.47.0 only logged out or with made-up keys (error paths and proxy use, no turn) | `go test -tags realcli ./internal/session/`; `GALACTUS_AGY_BIN=... GALACTUS_AGY_GEMINI_URL=... go test ./internal/agent/` |
 | Fake agent CLI | process handling, queue, interrupt, limits, handoff, attach, memory hook end to end | `internal/agent/fakecli`, used by `internal/session` and `internal/e2e` |
-| NixOS VM tests | `vm-sandbox-probe` passed: the hardened unit with bubblewrap, cgroups, the nix daemon, outbound SSH, Caddy with SSE, WebSockets and on-demand preview certificates, and a node with rootless podman. `vm-galactus` (the real galactusd behind Caddy) has not passed yet: its build stops before the test (`galactus-sandbox-tests`: no `sandbox.test` to install). `cluster` (three servers, one of which dies, and a second cluster beside them): see "Clusters: what was run". `caddyfile` checks the generated Caddyfile | `nix build -L .#checks.x86_64-linux.<name>` |
+| NixOS VM tests | `vm-sandbox-probe` passed: the hardened unit with bubblewrap, cgroups, the nix daemon, outbound SSH, Caddy with SSE, WebSockets and on-demand preview certificates, and a node with rootless podman. `vm-galactus` (the real galactusd behind Caddy) has not passed yet: its build stops before the test (`galactus-sandbox-tests`: no `sandbox.test` to install). `cluster` (three servers, one of which dies, and a second cluster beside them): see "Clusters: what was run". `vm-backup`: see "Backups in the console: what was run". `caddyfile` checks the generated Caddyfile | `nix build -L .#checks.x86_64-linux.<name>` |
 | Web UI | JavaScript library tests with `node:test`; Go tests of the UI server (content types, caching, CSP compliance of every file) and of the demo server. No browser test is committed | `nix shell nixpkgs#nodejs -c node --test internal/web/test/`; `nix develop -c go test ./internal/web/...` |
 
 ## Never run for real
@@ -496,6 +496,34 @@ seen but not what is on it; how long counting the sizes takes there; a disk
 that fails while sessions use it; a backup and restore with further disks. The caches of a
 project that has some already stay on the main disk until they are deleted
 after a week without a session; only new ones are placed.
+
+### Backups in the console: what was run
+
+Built on 2026-12-23 (D93, `docs/deploy.md` 8.0). All against local restic
+repositories: directories, and a rest-server inside the virtual machines.
+
+- **Galactus itself** (`checks.vm-backup`, KVM, passed): under the real units and
+  without anything in the configuration, it is set up by request, tried, refused
+  until confirmed, backed up, and after database and keys were deleted restored
+  with nothing but address and password; galactusd starts with the old data.
+  galactusd's user cannot read the password, and it is in no log. A second server
+  with `services.galactus.stateBackup` keeps its settings, runs its job when asked
+  and reports a failure.
+- **Project data** (`checks.cluster`, KVM, passed): set up through the code behind
+  the console, tried from three servers, run by the timer's service, switched off
+  and on again without a deployment, and a service started elsewhere from its
+  backup.
+- `internal/backup` (schedules, addresses, hostile requests, secrets in files and
+  logs, the same repository twice), `internal/api` (administrators and passkey
+  only), `internal/deploy`.
+- The section in headless Chromium against the demo server, wide and phone-sized:
+  set up, recovery password, confirmation, run, test.
+
+Not run: **a real server**, a real passkey in front of a real backup, any storage
+but rest-server and directories (so S3, B2, Azure and SFTP only as addresses that
+are checked), append-only keys, a large data directory, further disks in the
+backup, the restore onto a second machine, and the first start on an installation
+whose servers got their settings from an earlier version.
 
 ### Clusters: what was run
 

@@ -214,7 +214,7 @@ function deployPanel(panel, project, s, ctx) {
           : h('p', { class: 'small muted deploy-latest' }, 'Not deployed here yet.'),
         latest && latest.state === 'failed' && latest.error ? h('p', { class: 'inline-error clamp-2' }, latest.error) : null,
         h('div', { class: 'small backup-line', dataset: { tone: stale || (bk && bk.last_error) ? 'warning' : '' } }, icon('database'),
-          b === undefined ? 'Checking backups…' : !bk || !bk.configured ? 'No backups configured for this deployment.'
+          b === undefined ? 'Checking backups…' : !bk || !bk.configured ? ['No backups of project data are set up.', can('instance.manage') ? [' ', h('a', { href: '/settings#backups' }, 'Set them up')] : null]
             : [isZeroTime(bk.last_success) ? 'No successful backup yet' : ['Last backup ', timeEl(bk.last_success)], ` · ${plural((b.snapshots || []).length, 'snapshot')}`, bk.last_error ? ` · last error: ${bk.last_error}` : '']),
         actions,
         list.length > 1 ? h('details', { class: 'deploy-history' }, h('summary', null, icon('chevron-right', { cls: 'twist' }), `${list.length - 1} earlier`), h('div', { class: 'list' }, list.slice(1, 8).map((d) =>

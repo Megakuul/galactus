@@ -897,8 +897,8 @@ the services of your other projects.
 
 ### Setting up
 
-1. **Backups**: set `services.galactus.backup.production` to a restic
-   repository ([deploy.md](deploy.md#81-project-backups)). Without it, services
+1. **Backups**: set up *Data of projects* in **Settings > Backups**
+   ([deploy.md](deploy.md#80-in-the-console)). Without it, services
    with data can only be deployed by you, skipping the backup.
 2. **Deploy > SSH keys**: generate a key, or import an unencrypted Ed25519,
    ECDSA or RSA key.
@@ -970,6 +970,12 @@ them to another one.
 Backups run on the servers with restic: on a schedule (`schedule` of the
 repository settings, default daily), before every deployment, and on demand
 (`galactus backup CLUSTER`).
+
+**Settings > Backups** (administrators) shows for project data and for Galactus
+itself where the backup goes, the last success and error, and whether it is
+overdue. There you set it up, switch it off, test the connection and start one.
+Save the recovery password of Galactus itself outside the server: it is shown
+once, and without it the backup is worthless when the server is lost.
 
 **Restore** is yours only; agents have no command for it. In the menu of a
 service, pick a snapshot. Galactus backs up the current data first (best

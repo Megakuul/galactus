@@ -14,6 +14,7 @@ import * as prefs from './core/prefs.js';
 import { me, can, isAdmin, mayUse, shares } from './core/me.js';
 import { inviteToken } from './lib/access.js';
 import { movedTo } from './lib/settings.js';
+import { backupBanner } from './lib/backups.js';
 import { diskBanner } from './lib/disk.js';
 import { scope } from './core/store.js';
 import { toast, menu, errorBox, empty } from './ui/kit.js';
@@ -133,9 +134,20 @@ function buildChrome() {
     diskBar.querySelector('span').textContent = b.text;
   }, { immediate: true });
 
+  // A backup that fails is noticed the day it is needed, unless it is said.
+  const backupBar = h('div', { class: 'offline-bar', hidden: true, role: 'status', dataset: { tone: 'warning' } }, icon('database'), h('span'), h('a', { href: '/settings#backups' }, 'Backups'));
+  if (can('instance.manage')) {
+    s.timer(() => { if (!document.hidden) data.refresh('meta'); }, 15 * 60_000);
+    s.on(data.meta, (m) => {
+      const text = backupBanner(m);
+      backupBar.hidden = !text;
+      backupBar.querySelector('span').textContent = text;
+    }, { immediate: true });
+  }
+
   appEl.prepend(rail);
   appEl.append(tabbar, askBtn);
-  stage.prepend(diskBar, offline);
+  stage.prepend(diskBar, backupBar, offline);
 
   // What needs the user, on the Home tab; unread notifications on the bell.
   const setBadges = () => {

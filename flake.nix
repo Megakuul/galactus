@@ -259,6 +259,11 @@
             inherit pkgs modules;
             inherit (p) galactusd galactus;
           };
+          # The backup of Galactus' own state and its root service.
+          vm-backup = import ./nix/tests/backup.nix {
+            inherit pkgs modules;
+            inherit (p) galactusd galactus;
+          };
           # Which disks Galactus takes, and which it leaves alone.
           vm-disks = import ./nix/tests/disks.nix {
             inherit pkgs modules;

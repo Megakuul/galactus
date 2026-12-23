@@ -155,6 +155,7 @@ type server struct {
 	prs        []core.PullRequestOpened
 	deliveries []core.Delivered
 	integ      integrations
+	backupConf map[core.BackupKind]*core.BackupSetting
 
 	cleanup      core.CleanupSettings
 	disk         core.DiskSettings

@@ -362,6 +362,7 @@ type fakeRemote struct {
 	uploads   map[string][]byte
 	backups   []backupSpec
 	installed []backupSpec
+	opened    []string
 	snaps     []snapshotInfo
 	restored  []string // host/snapshot
 	removed   []string // service IDs
@@ -471,6 +472,13 @@ func (f *fakeRemote) restore(_ context.Context, t clusterMachine, _ backupSpec, 
 	defer f.mu.Unlock()
 	f.restored = append(f.restored, t.Host+"/"+snapshotID)
 	return nil
+}
+
+func (f *fakeRemote) openRepository(_ context.Context, _ clusterMachine, creds backupCreds) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.opened = append(f.opened, creds.Repository)
+	return true, f.backupErr
 }
 
 func (f *fakeRemote) backupState(context.Context, clusterMachine, string) (remoteBackupState, error) {

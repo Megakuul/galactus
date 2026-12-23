@@ -29,6 +29,7 @@ import (
 	"github.com/megakuul/galactus/internal/agentapi"
 	"github.com/megakuul/galactus/internal/api"
 	"github.com/megakuul/galactus/internal/autoidea"
+	"github.com/megakuul/galactus/internal/backup"
 	"github.com/megakuul/galactus/internal/bus"
 	"github.com/megakuul/galactus/internal/config"
 	"github.com/megakuul/galactus/internal/core"
@@ -69,6 +70,7 @@ type App struct {
 	Nodes       *nodes.Service
 	Sessions    *session.Manager
 	Deployments *deploy.Service
+	Backups     *backup.Service
 	Previews    *preview.Service
 	AgentAPI    *agentapi.Server
 	API         *api.Server
@@ -203,6 +205,11 @@ func (a *App) build() error {
 	if a.Deployments, err = deploy.New(cfg, a.Store, a.Projects, a.Nodes, a.Bus); err != nil {
 		return fmt.Errorf("deployments: %w", err)
 	}
+	if a.Backups, err = backup.New(cfg, log); err != nil {
+		return err
+	}
+	a.Backups.UseProjects(a.Deployments)
+	a.Deployments.SetBackups(a.Backups.ProjectRepository)
 	if a.Previews, err = preview.New(cfg, a.Store, a.Nodes, a.Bus); err != nil {
 		return fmt.Errorf("previews: %w", err)
 	}
@@ -370,6 +377,7 @@ func (a *App) build() error {
 		Deliver:              a.Projects.Deliver,
 		Deliveries:           a.Projects.Deliveries,
 		AutoIdeas:            a.AutoIdeas,
+		Backups:              a.Backups,
 		Disk:                 a.Disk,
 		Integrations: &api.Integrations{
 			TokenSource: a.Settings.GitHubTokenSource,

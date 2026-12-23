@@ -109,7 +109,7 @@ func (s *Service) prepareDeploy(ctx context.Context, c core.Cluster, req core.De
 	}
 	if !req.SkipBackup && slices.ContainsFunc(next, func(v clusterService) bool { return v.ProjectID == p.ID && v.Spec.Persistent }) {
 		if _, err := s.backupCreds(); err != nil {
-			return fail(fmt.Errorf("a persistent service needs backups: %w. Nothing was changed. Configure backup_production; the owner (not a session) can also deploy with skip_backup", err))
+			return fail(fmt.Errorf("a persistent service needs backups: %w. Nothing was changed. Set one up; the owner (not a session) can also deploy with skip_backup", err))
 		}
 	}
 	rec := &record{
@@ -708,14 +708,7 @@ func (s *Service) scheduleBackup(ctx context.Context, v clusterService, m cluste
 	if !v.Spec.Persistent {
 		return
 	}
-	creds, err := s.backupCreds()
-	if err == nil {
-		if lg, ok := log.(*deployLog); ok {
-			lg.addSecrets(creds.secrets())
-		}
-		_, err = s.rem.installBackup(ctx, m, serviceBackup(v, "scheduled", creds), s.cfg.BackupProduction.Schedule, log)
-	}
-	if err != nil {
+	if err := s.deliverBackup(ctx, v, m, log); err != nil {
 		log.Printf("warning: %s has no scheduled backups: %v", v.Name, err)
 	}
 }
@@ -730,7 +723,7 @@ func (s *Service) dropBackup(ctx context.Context, ms []clusterMachine, v cluster
 }
 
 func (s *Service) serviceSnapshots(ctx context.Context, v clusterService, m clusterMachine) ([]snapshotInfo, error) {
-	creds, err := s.backupCreds()
+	creds, err := s.storedBackups()
 	if err != nil {
 		return nil, err
 	}
@@ -769,7 +762,7 @@ func (s *Service) ServiceSnapshots(ctx context.Context, id string) ([]core.Backu
 // restoreData puts a snapshot in the place of v's data on m. live says that v
 // runs there and has to be stopped and started around it.
 func (s *Service) restoreData(ctx context.Context, v clusterService, m clusterMachine, snapshot string, live bool, log io.Writer) error {
-	creds, err := s.backupCreds()
+	creds, err := s.storedBackups()
 	if err != nil {
 		return err
 	}
@@ -916,19 +909,7 @@ func (s *Service) BackupStatus(ctx context.Context, projectID, clusterID string)
 			return st, nil
 		}
 		st.Configured = true
-		var note backupNote
-		_ = kvGetJSON(ctx, s.store, nsBackup, noteKey(v), &note)
-		if _, _, down := s.machineDown(v.MachineID); !down {
-			pctx, cancel := context.WithTimeout(ctx, s.tm.probe)
-			rs, err := s.rem.backupState(pctx, machines[v.MachineID], v.ID)
-			cancel()
-			if err == nil {
-				if rs.LastSuccess.After(note.LastSuccess) {
-					note.LastSuccess = rs.LastSuccess
-				}
-				note.LastError = rs.LastError
-			}
-		}
+		note := s.lookAtBackup(ctx, v, machines[v.MachineID])
 		if first || note.LastSuccess.Before(st.LastSuccess) {
 			st.LastSuccess = note.LastSuccess
 		}

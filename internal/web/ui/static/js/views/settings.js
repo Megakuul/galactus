@@ -2,12 +2,14 @@
 // is somebody's own is in views/profile.js.
 
 import { h, mount as fill } from '../core/dom.js';
+import { backupTag } from '../lib/backups.js';
 import { fmtBytes } from '../lib/format.js';
 import * as data from '../core/data.js';
 import { SETTINGS_SECTIONS } from '../lib/settings.js';
 import { diskUsage } from './diskusage.js';
 import { users } from './users.js';
 import { integrations } from './integrations.js';
+import { backups } from './backups.js';
 import { cleanup } from './cleanup.js';
 import { settingsPage } from './settings-page.js';
 import { tag, skeleton, errorBox, section, copyField } from '../ui/kit.js';
@@ -18,7 +20,7 @@ export function mount(root, _params, ctx) {
     title: 'Settings',
     sub: ['This installation, for everybody who uses it. What is only yours is in your ', h('a', { href: '/profile' }, 'profile'), '.'],
     sections: SETTINGS_SECTIONS,
-    build: { users, integrations, cleanup, about },
+    build: { users, integrations, backups, cleanup, about },
   });
 }
 
@@ -35,6 +37,7 @@ function about(s) {
   s.watch([data.meta, data.stateOf('meta')], (meta, st) => {
     if (st.status === 'error') { fill(body, brand, errorBox(st.error, () => data.need('meta').catch(() => {}), 'Server details could not be loaded')); return; }
     if (!meta) { fill(body, brand, h('div', { class: 'list boxed' }, skeleton({ rows: 3 }))); return; }
+    const backups = backupTag(meta);
     const row = (name, value) => h('div', { class: 'st-kv' }, h('dt', { class: 'label' }, name), h('dd', null, value));
     fill(body, brand,
       h('dl', { class: 'list boxed st-group st-kvs' },
@@ -44,7 +47,7 @@ function about(s) {
         meta.reauth_seconds ? row('Passkey confirmation lasts', `${Math.max(1, Math.round(meta.reauth_seconds / 60))} min`) : null,
         row('Integrations', h('div', { class: 'hstack wrap st-tags' },
           meta.github_configured === undefined ? null : meta.github_configured ? tag('GitHub on', { tone: 'ok', icon: 'branch' }) : tag('GitHub not connected', { icon: 'branch' }),
-          meta.backup_configured ? tag('Backups on', { tone: 'ok', icon: 'database' }) : tag('Backups not set up', { icon: 'database' }),
+          h('a', { href: '/settings#backups' }, tag(backups.text, { tone: backups.tone, icon: 'database' })),
           meta.discord_enabled ? tag('Discord on', { tone: 'ok', icon: 'discord' }) : tag('Discord off', { icon: 'discord' })))),
       meta.node_url ? h('div', { class: 'st-node' }, h('span', { class: 'label' }, 'Node URL'), copyField(meta.node_url, { label: 'Copy node URL' }), h('p', { class: 'st-foot' }, 'The address machines use to join the fleet.')) : null);
   });

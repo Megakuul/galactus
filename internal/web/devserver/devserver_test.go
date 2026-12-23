@@ -164,6 +164,15 @@ func TestRoutes(t *testing.T) {
 		{"GET", "/meta", nil, 200, false, []string{"version", "providers", "preview_domain", "node_url", "backup_configured", "discord_enabled", "upload_max_bytes", "reauth_seconds", "audiences", "ai_traces", "github_configured"}},
 		{"GET", "/settings/integrations", nil, 200, false, []string{"github", "git"}},
 		{"PUT", "/settings/integrations/git", obj{"name": "Nova Lindqvist", "email": "nova@example.org"}, 200, false, []string{"github", "git"}},
+		{"GET", "/settings/backups", nil, 200, false, []string{"backups"}},
+		{"POST", "/settings/backups/projects/test", nil, 200, false, []string{"ok", "message"}},
+		{"POST", "/settings/backups/projects/run", nil, 200, false, []string{"backups"}},
+		{"POST", "/settings/backups/other/run", nil, 404, false, nil},
+		{"PUT", "/settings/backups/state", obj{"enabled": true, "repository": "s3:https://s3.example.org/orbit-projects"}, 409, false, nil},
+		{"PUT", "/settings/backups/state", obj{"enabled": true, "repository": "s3:https://s3.example.org/galactus"}, 200, false, []string{"backups", "password", "warnings"}},
+		{"POST", "/settings/backups/state/run", nil, 409, false, nil},
+		{"POST", "/settings/backups/state/confirm", nil, 200, false, []string{"backups"}},
+		{"DELETE", "/settings/backups/state", nil, 200, false, []string{"backups"}},
 		{"PUT", "/settings/integrations/git", obj{"name": "Nova <x>", "email": "nova@example.org"}, 400, false, nil},
 
 		{"GET", "/projects", nil, 200, true, []string{"id", "slug", "name", "github_repo", "default_agent", "ai_traces", "audience"}},
@@ -1944,8 +1953,8 @@ func TestOnlyDocumentedRoutes(t *testing.T) {
 	h.want(200, "GET", "/meta", nil, &meta)
 	// Revision 4 adds "audiences" and "ai_traces" to the eight keys of
 	// Revision 3, Revision 5 "github_configured", Revision 7 "delivery"; "github_owners"
-	// came with the further GitHub accounts.
-	if len(meta) != 13 || meta["github_owners"] == nil || meta["delivery"] == nil || meta["github_configured"] != true || meta["upload_max_bytes"] != float64(64<<20) || meta["reauth_seconds"] != 300.0 || meta["audiences"] == nil || meta["ai_traces"] == nil {
+	// came with the further GitHub accounts, "backups" with their settings.
+	if len(meta) != 14 || meta["backups"] == nil || meta["github_owners"] == nil || meta["delivery"] == nil || meta["github_configured"] != true || meta["upload_max_bytes"] != float64(64<<20) || meta["reauth_seconds"] != 300.0 || meta["audiences"] == nil || meta["ai_traces"] == nil {
 		t.Errorf("meta has other keys than documented: %v", meta)
 	}
 	// Revision 4: /ideas/{id}/start also takes agent, account_id, model, effort and title.

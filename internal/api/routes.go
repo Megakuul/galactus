@@ -80,6 +80,13 @@ func (s *Server) routes() {
 	h("DELETE /me/git/key", ruleOpen, s.deleteMyGitKey)
 	h("PUT /settings/integrations/git", ruleCan(access.ManageInstance), s.putGitIdentity)
 
+	h("GET /settings/backups", ruleCan(access.ManageInstance), s.getBackupSettings)
+	h("PUT /settings/backups/{kind}", ruleCan(access.ManageInstance), s.putBackupSettings)
+	h("DELETE /settings/backups/{kind}", ruleCan(access.ManageInstance), s.deleteBackupSettings)
+	h("POST /settings/backups/state/confirm", ruleCan(access.ManageInstance), s.confirmBackupPassword)
+	h("POST /settings/backups/{kind}/test", ruleCan(access.ManageInstance), s.testBackup)
+	h("POST /settings/backups/{kind}/run", ruleCan(access.ManageInstance), s.runBackup)
+
 	h("GET /projects", ruleOpen, s.listProjects)
 	h("POST /projects", ruleCan(access.CreateProjects), s.createProject)
 	h("GET /projects/{id}", ruleOn(access.Project, access.Read), s.getProject)
@@ -248,6 +255,7 @@ func (s *Server) meta(w http.ResponseWriter, r *http.Request) {
 	if currentUser(r).Can(access.CreateProjects) {
 		owners = s.githubOwners()
 	}
+	backups := s.backupSummary(r.Context())
 	writeJSON(w, http.StatusOK, map[string]any{
 		"github_owners":     owners,
 		"audiences":         audiences,
@@ -257,7 +265,8 @@ func (s *Server) meta(w http.ResponseWriter, r *http.Request) {
 		"providers":         offeredProviders,
 		"preview_domain":    s.cfg.PreviewDomain,
 		"node_url":          s.cfg.NodeURL,
-		"backup_configured": s.cfg.BackupProduction.Repository != "",
+		"backup_configured": allOn(backups),
+		"backups":           backups,
 		"github_configured": s.githubConfigured(),
 		"discord_enabled":   s.cfg.Discord.TokenFile != "",
 		"upload_max_bytes":  maxUploadBody,

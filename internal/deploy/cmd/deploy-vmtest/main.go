@@ -12,13 +12,16 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/megakuul/galactus/internal/backup"
 	"github.com/megakuul/galactus/internal/config"
 	"github.com/megakuul/galactus/internal/core"
 	"github.com/megakuul/galactus/internal/deploy"
@@ -154,7 +157,7 @@ func run() error {
 	flag.Parse()
 	args := flag.Args()
 	if len(args) == 0 {
-		return errors.New("usage: deploy-vmtest [flags] keygen|create|delete|join|cluster|deploy|rollback|backup|snapshots|restore|status|audit|list|move|drain|watch ... (a cluster comes first where one is meant)")
+		return errors.New("usage: deploy-vmtest [flags] keygen|create|delete|join|cluster|deploy|rollback|set-backups|backup|snapshots|restore|status|audit|list|move|drain|watch ... (a cluster comes first where one is meant)")
 	}
 	arg := func(i int) string {
 		if len(args) > i {
@@ -178,6 +181,12 @@ func run() error {
 	}
 	defer svc.Close()
 	ctx := context.Background()
+	backups, err := backup.New(cfg, slog.New(slog.NewTextHandler(os.Stderr, nil)))
+	if err != nil {
+		return err
+	}
+	backups.UseProjects(svc)
+	svc.SetBackups(backups.ProjectRepository)
 
 	// follow prints the deployment's log and reports its final state.
 	follow := func(d core.Deployment, want core.DeploymentState) error {
@@ -328,6 +337,34 @@ func run() error {
 			return err
 		}
 		return follow(d, core.DeployRolledBack)
+	case "set-backups": // set-backups REPOSITORY SCHEDULE|off, as the console does
+		c := core.BackupChange{Enabled: arg(2) != "off", Repository: arg(1)}
+		if c.Enabled {
+			c.Schedule = arg(2)
+		}
+		if _, _, err := backups.Configure(ctx, core.BackupOfProjects, c); err != nil {
+			return err
+		}
+		// Until every service has it, or has it no more.
+		for end := time.Now().Add(time.Minute); time.Now().Before(end); time.Sleep(time.Second) {
+			items, err := svc.BackupItems(ctx)
+			if err != nil {
+				return err
+			}
+			open := slices.ContainsFunc(items, func(i core.BackupItem) bool { return i.Since.IsZero() == c.Enabled || i.LastError != "" })
+			if open {
+				continue
+			}
+			if c.Enabled {
+				said, err := backups.Test(ctx, core.BackupOfProjects)
+				if err != nil {
+					return err
+				}
+				fmt.Println(said)
+			}
+			return nil
+		}
+		return errors.New("the settings did not reach the servers")
 	case "backup":
 		s, err := svc.Backup(ctx, projectID, arg(1), *session)
 		if err != nil {

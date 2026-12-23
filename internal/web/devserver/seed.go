@@ -24,6 +24,7 @@ func (s *server) seed() {
 	ago := func(d time.Duration) time.Time { return now.Add(-d) }
 	const day = 24 * time.Hour
 	s.integ = seedIntegrations()
+	s.backupConf = seedBackupSettings()
 
 	if s.opt.demo {
 		used := ago(3 * time.Hour)

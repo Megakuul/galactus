@@ -226,6 +226,10 @@ Added 2026-12-21 for single servers ("targets"), which D92 removed on
   scheduled, encrypted backups to a storage location configured once, shows the
   last successful one, takes one before each deployment, and can restore.
   Restore is a user action only. **Met.**
+- R10.8 (2026-12-23) Administrators set up, test and run the backups of project
+  data and of Galactus itself in the console, without a change of the server's
+  configuration, and see when one failed or is overdue. **Met.** Not for the
+  data of test targets, which went away with them (D92).
 - R10.7 (2026-12-23) The user registers servers with an SSH key, Galactus
   installs NixOS on them, decides which project's services run where, moves
   services when a server is full, emptied or gone, and routes to wherever they

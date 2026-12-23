@@ -289,6 +289,22 @@ export const integrations = {
 };
 
 /**
+ * The backups of the installation: {backups: [core.BackupSetting]}. Passwords
+ * and keys are only ever sent; a new password comes back once, as `password`.
+ */
+export const backups = {
+  get: (o) => get('/settings/backups', o),
+  /** {enabled, repository, schedule, password?, new_password?, env?}. Asks for a passkey confirmation, like remove and confirm. */
+  set: (kind, body) => put(`/settings/backups/${e(kind)}`, body),
+  remove: (kind) => del(`/settings/backups/${e(kind)}`),
+  /** The recovery password of the backup of Galactus itself is kept elsewhere. */
+  confirm: () => post('/settings/backups/state/confirm'),
+  /** {ok, message}, also when the storage does not answer. */
+  test: (kind) => post(`/settings/backups/${e(kind)}/test`),
+  run: (kind) => post(`/settings/backups/${e(kind)}/run`),
+};
+
+/**
  * Who the commits made on my request name, and whether they are signed:
  * {name, email, sign, public_key, default: {name, email}}.
  */

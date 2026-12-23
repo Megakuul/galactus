@@ -593,17 +593,21 @@ stays `[ "root" ]`. Sessions get the local nix daemon only with
 
 ## 8. Backups and restoring the control plane
 
-There are two backup repositories, each with its own credentials:
+There are two backups, each with a repository and credentials of its own:
 
-| Option | Holds | restic runs on | Who can read the credentials |
-|---|---|---|---|
-| `services.galactus.backup.production` | data of persistent services in all clusters | the server a service runs on | root on every such server |
-| `services.galactus.stateBackup` | this server's `/var/lib/galactus` | the control plane (root) | root on the control plane |
+| Settings > Backups | NixOS option | Holds | restic runs on | Who can read the credentials |
+|---|---|---|---|---|
+| Data of projects | `services.galactus.backup.production` | data of persistent services in all clusters | the server a service runs on | galactusd; root on every such server |
+| Galactus itself | `services.galactus.stateBackup` | this server's `/var/lib/galactus` | the control plane (root) | root on the control plane |
+
+**Set them up in the console** ([below](#80-in-the-console)) or with the NixOS
+options, each one where you like. What the NixOS configuration sets wins; the
+console shows it, tests it and runs it, but cannot change it.
 
 Why two: scheduled backups need the password and storage credentials on the
 servers ([cluster.md](cluster.md#backups)). The state backup contains the SSH
-keys of all of them, so none of them may read it. The module refuses equal
-repositories.
+keys of all of them, so none of them may read it. Galactus refuses equal
+repositories, and one inside the other, wherever they are set.
 
 `services.galactus.backup.test`, for the test targets there used to be, has no
 effect any more. A configuration that sets it still evaluates, with a warning.
@@ -622,7 +626,70 @@ With append-only credentials, `restic forget --prune` (retention) on the
 servers fails. Run pruning yourself from a trusted machine with full
 credentials. **(not run)**
 
+### 8.0 In the console
+
+**Settings > Backups**, for administrators; saving asks for your passkey.
+
+1. Make a bucket, or a directory or account on the storage, for each backup.
+2. **Set up**: the address of the restic repository (`s3:`, `rest:`, `b2:`,
+   `azure:` or `sftp:`), the access keys and a schedule. Leave the password empty
+   to have one made. A repository that exists needs its own password.
+3. For *Galactus itself*, **save the recovery password somewhere else**, with
+   the address and the keys. It is shown once. The backup does not run before you
+   confirmed that you have it: without it nobody can open the backup when this
+   server is lost.
+4. **Test connection** opens the storage without writing to it, for project data
+   from every server of your clusters. **Back up now** shows whether it can be
+   written to.
+
+Changes apply at once, without a rebuild. Project data: Galactus brings the
+settings to the servers over SSH, and to one that is away when it is back.
+Switched off, they are taken from the servers, and earlier snapshots can still be
+restored.
+
+The schedule is one of `hourly`, `daily`, `weekly`, `monthly`, or a time such as
+`03:00`, `Sun 04:30`, `Mon..Fri 22:00` or `*-*-* 00/6:00:00`. A backup is overdue
+when it is late by one more interval, but at least 3 hours and at most a day.
+Failed, overdue and unconfirmed backups are shown to administrators on every page.
+
+With `sftp:`, the root user of the machine that runs restic needs an SSH key that
+the storage accepts and its host key in `known_hosts`. The console cannot set
+those up. `rclone:` and local directories work through the NixOS options only.
+
+How the backup of *Galactus itself* gets its rights: galactusd has none. It
+writes a request to `/var/lib/galactus/backup/requests`, and
+`galactus-state-backup.service` (root, but limited to reading files and to
+becoming galactusd's user) checks and carries it out. Password and keys are in
+`/var/lib/galactus-backup/secret.json`, for root only.
+
+```sh
+journalctl -u galactus-state-backup.service
+galactus-state-restic snapshots        # restic with those settings, as root
+```
+
+**Restore** onto a fresh install with the same `domain`, or after data loss.
+Give restic the settings by hand; do not set the backup up in the new console
+first, because its first snapshot, of an empty Galactus, would be the latest:
+
+```sh
+systemctl stop galactus
+mv /var/lib/galactus /var/lib/galactus.old      # or remove it on a fresh install
+export RESTIC_REPOSITORY=s3:https://s3.example.org/galactus-state
+export RESTIC_PASSWORD=...                      # the recovery password
+export AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=...
+nix shell nixpkgs#restic -c restic restore latest --tag galactus-state --target /
+mv /var/lib/galactus/backup/dump/galactus.db /var/lib/galactus/galactus.db
+chown -R galactus:galactus /var/lib/galactus
+chmod 0700 /var/lib/galactus
+systemctl start galactus
+```
+
+Then set the backup of *Galactus itself* up again with the same address and
+password; its settings are not in its own backup. Those for project data are.
+
 ### 8.1 Project backups
+
+The same in the NixOS configuration:
 
 ```nix
 services.galactus.backup.production = {
@@ -654,7 +721,7 @@ service's data is done in the UI and is the user's action only.
 fills again. With further disks, a part of `sessions/`, `artifacts/` and the
 working trees is in `/var/lib/galactus-disks`, which the backup includes.
 
-Enable the scheduled, encrypted backup:
+To set its backup up in the NixOS configuration instead of the console:
 
 ```nix
 services.galactus.stateBackup = {
@@ -772,6 +839,7 @@ nix flake check                                      # go vet, go test, Caddyfil
 nix build -L .#checks.x86_64-linux.caddyfile         # generated Caddyfile adapts and provisions
 nix build -L .#checks.x86_64-linux.vm-sandbox-probe  # no Go needed: unit, sandbox, nix, ssh, Caddy
 nix build -L .#checks.x86_64-linux.vm-galactus       # the real galactusd behind Caddy
+nix build -L .#checks.x86_64-linux.vm-backup         # the backup of the state and its root service
 nix build -L .#checks.x86_64-linux.cluster           # deployments to a cluster of three servers
 ```
 

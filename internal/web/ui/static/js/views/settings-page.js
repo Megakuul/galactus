@@ -29,6 +29,17 @@ export function settingsPage(root, ctx, { path, title, sub, sections, build }) {
   };
   // After the first layout, so the section is where it will stay.
   requestAnimationFrame(() => toHash(false));
+  // Sections above it load their content later and push it down: follow it
+  // until the user moves, or for a few seconds.
+  const inner = root.querySelector('.st-page');
+  if (location.hash && typeof ResizeObserver === 'function') {
+    const follow = new ResizeObserver(() => toHash(false));
+    const stop = () => follow.disconnect();
+    follow.observe(inner);
+    for (const ev of ['wheel', 'touchstart', 'pointerdown', 'keydown']) s.listen(window, ev, stop, { passive: true });
+    const t = setTimeout(stop, 3000);
+    s.add(() => { clearTimeout(t); stop(); });
+  }
 
   return { update: () => toHash(true), dispose: () => s.dispose() };
 }

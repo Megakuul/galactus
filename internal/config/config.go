@@ -79,6 +79,20 @@ type Config struct {
 	// BackupProduction is where the data of what runs in the clusters is
 	// backed up. (There was a second repository, "backup", for test servers.)
 	BackupProduction Backup `json:"backup_production"`
+	// StateBackup is about the backup of DataDir itself, which galactusd
+	// cannot make: a root service does.
+	StateBackup StateBackup `json:"state_backup"`
+}
+
+// StateBackup is what the NixOS module tells about the backup of DataDir.
+type StateBackup struct {
+	// Dir is where the root service publishes its status (internal/backup).
+	// Empty: there is none, and this backup cannot be set up in the console.
+	Dir string `json:"dir"`
+	// Repository and Schedule are those of services.galactus.stateBackup when
+	// it is enabled, to show them. Empty: the console may set the backup up.
+	Repository string `json:"repository"`
+	Schedule   string `json:"schedule"`
 }
 
 type Discord struct {

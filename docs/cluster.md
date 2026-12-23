@@ -226,7 +226,9 @@ provider's load balancer or floating address in front of the servers (TCP
 
 Persistent services are backed up with restic: every day (or as `schedule`
 says), before each deployment, and when you or a session ask for it
-(`galactus backup CLUSTER`). One repository serves all clusters:
+(`galactus backup CLUSTER`). One repository serves all clusters. Set it up in
+**Settings > Backups** ([deploy.md](deploy.md#80-in-the-console)), or in the NixOS
+configuration:
 
 ```nix
 services.galactus.backup.production = {
@@ -245,7 +247,7 @@ are stored on each server that runs a persistent service, for root only.
 the backups of all persistent services, and could delete them. Services do not
 run as root and cannot read it. If that is not enough, use storage that only
 lets these credentials add (`rest-server --append-only`, object lock on S3).
-Galactus' own state must be backed up elsewhere, and the module insists on it.
+Galactus' own state must be backed up elsewhere, and Galactus insists on it.
 
 A backup is one snapshot of the service's directory, taken while it runs.
 What is kept: the latest 5, and 7 daily, 4 weekly and 6 monthly ones.

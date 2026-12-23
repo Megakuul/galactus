@@ -41,6 +41,9 @@ type remote interface {
 	snapshots(ctx context.Context, t clusterMachine, creds backupCreds, serviceID, clusterID string) ([]snapshotInfo, error)
 	restore(ctx context.Context, t clusterMachine, spec backupSpec, snapshotID, unit string, log io.Writer) error
 	backupState(ctx context.Context, t clusterMachine, serviceID string) (remoteBackupState, error)
+	// openRepository tries it without changing anything: false when there is
+	// none yet.
+	openRepository(ctx context.Context, t clusterMachine, creds backupCreds) (exists bool, err error)
 
 	clusterRemote
 

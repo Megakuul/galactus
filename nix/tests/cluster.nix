@@ -14,7 +14,9 @@
 #   6. a reboot brings a machine's services back without the control plane;
 #   7. a machine that dies loses its stateless service to another one, and
 #      its persistent service is started elsewhere from the backup;
-#   8. another cluster has nothing of all this, and an empty one can go.
+#   8. backups set up in the console reach the servers without a deployment,
+#      run there on their own, and leave them when they are switched off;
+#   9. another cluster has nothing of all this, and an empty one can go.
 #
 # There is no network: the project's flake has no inputs and builds with a
 # busybox that the build sandbox of the machines has under /tools.
@@ -133,7 +135,7 @@ pkgs.testers.runNixOSTest {
     ''
       import json
 
-      DRV = "deploy-vmtest --data /var/lib/galactus --prod-backup-repo rest:http://${ip "control"}:8000/prod --prod-backup-password-file /root/restic-password"
+      DRV = "deploy-vmtest --data /var/lib/galactus"
       ADDR = {"m1": "${ip "m1"}", "m2": "${ip "m2"}", "m3": "${ip "m3"}"}
       servers = {"m1": m1, "m2": m2, "m3": m3}
 
@@ -158,7 +160,6 @@ pkgs.testers.runNixOSTest {
           m.wait_for_unit("sshd.service")
       control.wait_for_unit("multi-user.target")
       control.succeed(
-          "echo vm-test-password > /root/restic-password",
           "git config --global user.email test@example.org; git config --global user.name test",
           "git init -q --bare /var/lib/galactus/projects/demo/repo.git",
           "git init -q -b main /root/demo && git -C /root/demo remote add origin /var/lib/galactus/projects/demo/repo.git",
@@ -176,6 +177,10 @@ pkgs.testers.runNixOSTest {
 
       with subtest("a deploy runs the services, and every machine answers for them"):
           commit("v1")
+          # It keeps data, so there have to be backups first.
+          assert "backup" in control.fail(f"{DRV} deploy hetzer 2>&1")
+          repo = "rest:http://${ip "control"}:8000/projects"
+          print(control.succeed(f"{DRV} set-backups {repo} 04:30 2>&1"))
           print(control.succeed(f"{DRV} deploy hetzer 2>&1"))
           for name in servers:
               assert control.succeed(ask(name)) == f"v1 {where('web')}"
@@ -201,6 +206,26 @@ pkgs.testers.runNixOSTest {
           to = next(n for n in servers if n not in (holder, where("web")))
           print(control.succeed(f"{DRV} move hetzer data {to} 2>&1"))
           assert control.succeed(ask("m1", "/data")) == f"v1 {to} 3"
+
+      with subtest("changed backup settings reach the servers without a deployment"):
+          holder = servers[where("data")]
+          holder.succeed("systemctl show -p TimersCalendar galactus-backup.timer | grep -q 04:30")
+          # The run of the timer, which needs nobody.
+          before = len(json.loads(control.succeed(f"{DRV} snapshots hetzer")))
+          holder.succeed("systemctl start galactus-backup.service")
+          assert len(json.loads(control.succeed(f"{DRV} snapshots hetzer"))) == before + 1
+          status = json.loads(control.succeed(f"{DRV} status hetzer"))
+          assert status["configured"] and not status.get("last_error"), status
+          # Off, the server has the password no more; what is there stays.
+          files = "/var/lib/galactus-deploy/projects/*/backup.env"
+          holder.succeed(f"ls {files}")
+          control.succeed(f"{DRV} set-backups {repo} off")
+          holder.fail(f"ls {files}")
+          assert len(json.loads(control.succeed(f"{DRV} snapshots hetzer"))) == before + 1
+          control.fail(f"{DRV} backup hetzer")
+          print(control.succeed(f"{DRV} set-backups {repo} 05:45 2>&1"))
+          holder.succeed(f"ls {files}")
+          holder.succeed("systemctl show -p TimersCalendar galactus-backup.timer | grep -q 05:45")
 
       with subtest("a second deploy backs up first"):
           commit("v2")

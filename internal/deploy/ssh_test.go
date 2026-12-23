@@ -313,8 +313,14 @@ func TestResticBackupAndRestore(t *testing.T) {
 	if s.ID != id1 || s.tag("commit") != spec.Commit || s.tag("project") != "svc1" || s.tag("target") != "c1" || s.tag("reason") != "manual" || s.Size == 0 || s.Time.IsZero() {
 		t.Errorf("snapshot: %+v", s)
 	}
+	if exists, err := w.rem.openRepository(ctx, tg, creds); err != nil || !exists {
+		t.Errorf("opening the repository: %v %v", exists, err)
+	}
 	wrong := creds
 	wrong.Password = "wrong"
+	if _, err := w.rem.openRepository(ctx, tg, wrong); err == nil || !strings.Contains(err.Error(), "password does not open it") {
+		t.Errorf("opening it with a wrong password: %v", err)
+	}
 	if _, err := w.rem.snapshots(ctx, tg, wrong, "svc1", "c1"); err == nil {
 		t.Error("the repository opened with a wrong password")
 	}
@@ -327,6 +333,9 @@ func TestResticBackupAndRestore(t *testing.T) {
 	fresh.Repository = filepath.Join(root, "no-repo-yet")
 	if l, err := w.rem.snapshots(ctx, tg, fresh, "svc1", "c1"); err != nil || len(l) != 0 {
 		t.Errorf("snapshots of a repository that does not exist yet: %+v %v", l, err)
+	}
+	if exists, err := w.rem.openRepository(ctx, tg, fresh); err != nil || exists {
+		t.Errorf("opening a repository that does not exist yet: %v %v", exists, err)
 	}
 	if st, err := w.rem.backupState(ctx, tg, "svc1"); err != nil || time.Since(st.LastSuccess) > time.Minute || st.LastError != "" {
 		t.Errorf("backup state: %+v %v", st, err)

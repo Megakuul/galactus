@@ -158,7 +158,7 @@ file from now on.
 
 | Method | Path | Body -> Response |
 |---|---|---|
-| GET | `/meta` | -> `{"version", "providers": ["claude", ...], "preview_domain", "node_url", "backup_configured": bool, "discord_enabled": bool}` |
+| GET | `/meta` | -> `{"version", "providers": ["claude", ...], "preview_domain", "node_url", "backup_configured": bool, "backups", "discord_enabled": bool}` |
 
 ## Auth additions
 
@@ -353,6 +353,7 @@ Routes that need a confirmed session:
 | `DELETE /clusters/machines/{id}`, `DELETE /clusters/services/{id}` | takes down what runs there |
 | `POST /clusters/services/{id}/move` with `from_backup` | gives up what was written since the backup |
 | `POST /clusters/services/{id}/restore` | replaces the live data of a service |
+| `PUT`, `DELETE /settings/backups/{kind}`, `POST /settings/backups/state/confirm` | whoever sets the storage of a backup gets all that is in it |
 | `DELETE /deploy/keys/{id}` | the private key cannot be recovered |
 | `DELETE /auth/passkeys/{id}` | removes a way to log in |
 | `POST /auth/register/begin` while logged in and a passkey exists | a new passkey is a permanent way in; a stolen session cookie must not be able to create one |
@@ -385,7 +386,9 @@ accounts (all can be undone or redone from the UI), deleting a closed session.
 `GET /meta` -> `{"version", "providers", "preview_domain", "node_url",
 "backup_configured", "discord_enabled", "upload_max_bytes", "reauth_seconds"}`.
 `providers` is `["claude", "codex", "antigravity"]`. `preview_domain` is empty
-when previews are disabled.
+when previews are disabled. `backups` is `{"state": {"on", "attention"},
+"projects": {"on", "attention"}}`; `attention` is a failed, overdue or
+unconfirmed backup. `backup_configured` is true when both are on.
 
 ## Overview
 
@@ -838,6 +841,29 @@ token is checked like the main one before it is stored and is never returned.
 Without `owners` a new account is for the login of its token. 409 when an owner
 has another account. `POST /projects` takes `github_owner` (optional): who gets
 the repository made with `create_remote`.
+
+## Backup settings
+
+For administrators. `kind` is `state` (Galactus itself) or `projects`.
+`BackupSettings` is `{"backups": [BackupSetting]}`, see `internal/core/backup.go`;
+it has the names of the access keys that are set, and no secret.
+
+| Method | Path | Body -> Response |
+|---|---|---|
+| GET | `/settings/backups` | -> `BackupSettings` |
+| PUT | `/settings/backups/{kind}` | `{"enabled", "repository", "schedule", "password"?, "new_password"?, "env"?}` -> `BackupSettings` with `"password"` and `"warnings": [string]`. **Needs a fresh passkey confirmation** |
+| DELETE | `/settings/backups/{kind}` | -> `BackupSettings`. Forgets the settings, not the snapshots. **Fresh confirmation** |
+| POST | `/settings/backups/state/confirm` | -> `BackupSettings`. The recovery password is kept elsewhere; starts the first backup. **Fresh confirmation** |
+| POST | `/settings/backups/{kind}/test` | -> `{"ok", "message"}`, 200 also when the storage does not answer |
+| POST | `/settings/backups/{kind}/run` | -> `BackupSettings`; the backup goes on in the background |
+
+- `password` in the answer is the new password, the only time it is told, or
+  `""`. Without one in the request the current one stays; the first time one is
+  made.
+- `env` are the access keys by the names restic knows (`AWS_ACCESS_KEY_ID`);
+  only those of the kind of storage are taken. Empty or missing keeps them.
+- 409 when the other backup uses the repository, and for a backup whose
+  `source` is `config`: `set_in` names the NixOS option.
 
 ## The user's own commit identity
 

@@ -22,6 +22,7 @@ func TestMeta(t *testing.T) {
 		s.cfg.PreviewDomain = "preview.test"
 		s.cfg.BackupProduction.Repository = "s3:https://host/bucket"
 		s.cfg.BackupProduction.PasswordFile = "/run/secrets/restic"
+		s.cfg.StateBackup.Repository = "s3:https://host/state-bucket"
 		s.cfg.Discord.TokenFile = "/run/secrets/discord"
 		s.cfg.GitHubTokenFile = "/run/secrets/github"
 	}).login()

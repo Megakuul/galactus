@@ -29,6 +29,7 @@ const (
 	nsKeys        = "deploy.keys"
 	nsDeployments = "deploy.deployments"
 	nsAudit       = "deploy.audit"
+	nsBackupSent  = "deploy.backup_sent"
 	nsBackup      = "deploy.backup"
 )
 
@@ -116,6 +117,15 @@ type Service struct {
 	// joinLock lets one machine at a time into a cluster.
 	joinLock sync.Mutex
 
+	// backupSource is where the repository for backups comes from, nil: the
+	// configuration. backupWake has the loop of backupsettings.go look now;
+	// backingUp: everything is being backed up on request; backupsSeen is when
+	// the last look at how the backups went began. Guarded by mu.
+	backupSource func() (core.BackupRepository, error)
+	backupWake   chan struct{}
+	backingUp    bool
+	backupsSeen  time.Time
+
 	// keepDeployments is how many finished deployments (records and logs)
 	// are kept per project and cluster; keepAudit how many audit entries per
 	// cluster. Older ones are dropped.
@@ -152,6 +162,7 @@ func newService(cfg config.Config, store core.Store, projects core.Projects, nod
 		clusterSeen:  map[string]machineSeen{},
 		clusterBusy:  map[string]bool{},
 		evacuating:   map[string]bool{},
+		backupWake:   make(chan struct{}, 1),
 		freeMemory:   availableMemory,
 		// The unit is not part of galactusd's.
 		installSurvives: cfg.InstallUnit || outlivesUs(),

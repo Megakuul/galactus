@@ -202,6 +202,42 @@ let
     };
   };
 
+  # The root service that makes the backup of the state set up in the console
+  # (internal/backup): its own directory, and what it is told.
+  stateBackupDir = "/var/lib/galactus-backup";
+  stateBackupUnit = "restic-backups-galactus-state.service";
+  stateBackupOptions = json.generate "galactus-state-backup.json" {
+    data_dir = cfg.dataDir;
+    dir = stateBackupDir;
+    paths = lib.optional cfg.storage.useAllDisks disksDir;
+    exclude = cfg.stateBackup.exclude;
+    prune_opts = cfg.stateBackup.pruneOpts;
+    job =
+      if cfg.stateBackup.enable then
+        {
+          unit = stateBackupUnit;
+          repository = nullStr cfg.stateBackup.repository;
+          password_file = nullStr cfg.stateBackup.passwordFile;
+          env_file = nullStr cfg.stateBackup.environmentFile;
+          inherit (cfg.stateBackup) schedule;
+        }
+      else
+        null;
+  };
+  stateBackupPackages = [
+    config.systemd.package
+    pkgs.bash
+    pkgs.coreutils
+    pkgs.openssh
+    pkgs.restic
+    pkgs.sqlite
+  ];
+  # restic with the settings of that backup, to look and to restore.
+  stateRestic = pkgs.writeShellScriptBin "galactus-state-restic" ''
+    export PATH=${lib.makeBinPath stateBackupPackages}:$PATH
+    exec ${lib.getExe cfg.package} state-backup ${stateBackupOptions} restic "$@"
+  '';
+
   backupJSON = b: {
     repository = nullStr b.repository;
     password_file = nullStr b.passwordFile;
@@ -241,6 +277,11 @@ let
       extra_ro_paths = cfg.sandbox.extraReadOnlyPaths;
     };
     backup_production = backupJSON cfg.backup.production;
+    state_backup = {
+      dir = stateBackupDir;
+      repository = lib.optionalString cfg.stateBackup.enable (nullStr cfg.stateBackup.repository);
+      schedule = lib.optionalString cfg.stateBackup.enable cfg.stateBackup.schedule;
+    };
   };
 
   configFile = json.generate "galactus.json" (lib.recursiveUpdate generated cfg.settings);
@@ -1307,7 +1348,94 @@ in
       };
     })
 
+    # The backup of the state reads everything, so it takes root, which
+    # galactusd is not. It asks this service in the way installations are asked
+    # for above: a request file, a path unit, no privilege. What may be asked
+    # is little, and checked there (internal/backup/runner.go).
+    {
+      environment.systemPackages = [ stateRestic ];
+      systemd.tmpfiles.rules = [ "d ${stateBackupDir} 0750 root ${cfg.group} -" ];
+      systemd.paths.galactus-state-backup = {
+        description = "Requests of Galactus about the backup of its state";
+        wantedBy = [ "multi-user.target" ];
+        pathConfig.PathExistsGlob = "${cfg.dataDir}/backup/requests/*.json";
+      };
+      systemd.timers.galactus-state-backup = {
+        description = "Look whether the backup of Galactus' state is due";
+        wantedBy = [ "timers.target" ];
+        timerConfig = {
+          OnBootSec = "2m";
+          OnUnitInactiveSec = "5m";
+        };
+      };
+      systemd.services.galactus-state-backup = {
+        description = "Back up the state of Galactus";
+        # An update of this server leaves a running backup alone.
+        restartIfChanged = false;
+        stopIfChanged = false;
+        wants = [ "network-online.target" ];
+        after = [ "network-online.target" ];
+        path = stateBackupPackages;
+        # Several requests in a row are normal.
+        startLimitIntervalSec = 0;
+        environment.HOME = "/root"; # ssh keys for sftp repositories
+        serviceConfig = {
+          Type = "exec";
+          ExecStart = "${lib.getExe cfg.package} state-backup ${stateBackupOptions}";
+          # Its group may delete requests and read the status.
+          Group = cfg.group;
+          StateDirectory = "galactus-backup";
+          StateDirectoryMode = "0750";
+          UMask = "0077";
+          Nice = 10;
+          IOSchedulingPriority = 7;
+          KillMode = "mixed";
+          TimeoutStopSec = 60;
+
+          # Reading everything, and becoming galactusd's user to copy the
+          # database. Not writing: nothing of galactusd's is changed by root.
+          CapabilityBoundingSet = [
+            "CAP_DAC_READ_SEARCH"
+            "CAP_SETUID"
+            "CAP_SETGID"
+          ];
+          NoNewPrivileges = true;
+          ProtectSystem = "strict";
+          ReadWritePaths = [ cfg.dataDir ];
+          ProtectHome = "read-only";
+          PrivateTmp = true;
+          PrivateDevices = true;
+          ProtectKernelModules = true;
+          ProtectKernelLogs = true;
+          ProtectKernelTunables = true;
+          ProtectControlGroups = true;
+          ProtectClock = true;
+          ProtectHostname = true;
+          RestrictNamespaces = true;
+          RestrictAddressFamilies = [
+            "AF_UNIX"
+            "AF_INET"
+            "AF_INET6"
+          ];
+          IPAddressDeny = [
+            "169.254.0.0/16"
+            "fe80::/10"
+          ];
+          MemoryDenyWriteExecute = true;
+          SystemCallArchitectures = "native";
+          SystemCallFilter = [ "@system-service" ];
+          RestrictRealtime = true;
+          RestrictSUIDSGID = true;
+          LockPersonality = true;
+        };
+      };
+    }
+
     (mkIf cfg.stateBackup.enable {
+      # How it ended, for the console.
+      systemd.services.restic-backups-galactus-state.serviceConfig.ExecStopPost = [
+        "-${lib.getExe cfg.package} state-backup ${stateBackupOptions} note"
+      ];
       services.restic.backups.galactus-state = {
         inherit (cfg.stateBackup)
           repository
