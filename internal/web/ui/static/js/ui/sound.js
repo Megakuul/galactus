@@ -61,7 +61,7 @@ const v = (w, s, at, a, d, g, more) => ({ w, s, at, a, d, g, ...more });
 export const TIMBRES = {
   pure: [[1, 1, 1]],
   felt: [[1, 1, 1], [2, 0.14, 0.5], [3, 0.03, 0.3]],        // a damped key
-  wood: [[1, 1, 1], [3.93, 0.1, 0.25]],                     // a soft mallet
+  key: [[1, 1, 1], [2, 0.5, 0.7], [3, 0.3, 0.5], [4.2, 0.16, 0.3]], // a solid key; without the overtones it sounds hollow
   glass: [[1, 1, 1], [2.002, 0.16, 0.7], [3.01, 0.045, 0.4]], // a small bell
   stone: [[1, 1, 1], [1.498, 0.3, 0.7], [2.01, 0.22, 0.5], [2.74, 0.07, 0.3]], // something large, far away
 };
@@ -73,15 +73,18 @@ export const SPACES = {
 };
 
 export const RECIPES = {
-  // A fingertip on wood.
-  tap: { base: [8], lp: 1900, room: 0.16,
-    voices: [v('wood', 0, 0, 0.003, 0.11, 0.1)],
-    noise: { type: 'bandpass', f: 1200, q: 0.7, at: 0, a: 0.001, d: 0.016, g: 0.02 } },
+  // What is clicked is dry and short: a contact, with just enough body to
+  // have a pitch. A long bare tone in a room sounds like a hollow box.
+  tap: { base: [10], lp: 4200, room: 0.03,
+    voices: [v('key', 0, 0, 0.002, 0.04, 0.05)],
+    noise: { type: 'bandpass', f: 2600, q: 0.5, at: 0, a: 0.001, d: 0.014, g: 0.05 } },
   // Two notes going up, and the same two coming down.
-  'toggle-on': { base: [8], lp: 2000, room: 0.2,
-    voices: [v('felt', 0, 0, 0.004, 0.14, 0.07), v('felt', 2, 0.065, 0.004, 0.2, 0.07)] },
-  'toggle-off': { base: [8], lp: 1700, room: 0.2,
-    voices: [v('felt', 2, 0, 0.004, 0.14, 0.065), v('felt', 0, 0.065, 0.004, 0.2, 0.06)] },
+  'toggle-on': { base: [9], lp: 3600, room: 0.05,
+    voices: [v('key', 0, 0, 0.002, 0.045, 0.045), v('key', 2, 0.055, 0.002, 0.07, 0.045)],
+    noise: { type: 'bandpass', f: 2400, q: 0.5, at: 0, a: 0.001, d: 0.012, g: 0.03 } },
+  'toggle-off': { base: [9], lp: 3000, room: 0.05,
+    voices: [v('key', 2, 0, 0.002, 0.045, 0.042), v('key', 0, 0.055, 0.002, 0.07, 0.04)],
+    noise: { type: 'bandpass', f: 2000, q: 0.5, at: 0, a: 0.001, d: 0.012, g: 0.03 } },
   // A breath with an open fifth in it; closing lets it go again.
   open: { base: [5], lp: 1300, room: 0.3,
     voices: [v('felt', 0, 0, 0.03, 0.28, 0.06), v('felt', 3, 0.035, 0.03, 0.3, 0.045)],
@@ -109,12 +112,12 @@ export const RECIPES = {
     voices: [v('pure', 5, 0, 0.003, 0.3, 0.2, { to: 0, over: 0.05 }), v('stone', 5, 0, 0.004, 0.2, 0.05)],
     noise: { type: 'lowpass', f: 260, q: 0.6, at: 0, a: 0.002, d: 0.07, g: 0.06 } },
   // A tick whose pitch is the slider's position (see slideStep()).
-  slide: { base: [5], lp: 2200, gap: 80, room: 0.08,
-    voices: [v('wood', 0, 0, 0.003, 0.06, 0.05)] },
+  slide: { base: [5], lp: 3600, gap: 80, room: 0.02,
+    voices: [v('key', 0, 0, 0.002, 0.035, 0.035)] },
   // Two small dry ticks.
-  copy: { base: [10], lp: 2600, room: 0.14,
-    voices: [v('wood', 0, 0, 0.002, 0.05, 0.05), v('wood', 3, 0.065, 0.002, 0.07, 0.04)],
-    noise: { type: 'bandpass', f: 2000, q: 0.8, at: 0, a: 0.001, d: 0.012, g: 0.012 } },
+  copy: { base: [10], lp: 4400, room: 0.03,
+    voices: [v('key', 0, 0, 0.002, 0.03, 0.035), v('key', 3, 0.06, 0.002, 0.04, 0.03)],
+    noise: { type: 'bandpass', f: 3000, q: 0.6, at: 0, a: 0.001, d: 0.012, g: 0.03 } },
   // The hall takes notice: root, its fifth, the octaves around it.
   signature: { base: [0], lp: 650, gap: 2500, room: 0.5, space: 'hall',
     voices: [

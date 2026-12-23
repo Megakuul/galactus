@@ -190,6 +190,9 @@ it is played; there are no audio files. A voice is a **timbre** (`TIMBRES`:
 sine partials of which the upper ones die first), and every sound is sent into
 a **space** (`SPACES`: a short room, or the hall). The room is what makes them
 belong together. A sound keeps its pitch; only a few cents and half a dB vary.
+What is clicked (`tap`, the toggles, `slide`, `copy`) is the exception: almost
+dry, under 50 ms a note, with a contact noise and full overtones. A longer bare
+tone in a room was heard as hollow.
 **They were written by something that cannot hear** and set by measurement:
 rendered in Chromium at volume 60%, most of them stay between -33 and -46 LUFS
 (100 ms, K-weighted, approximate). Expect to tune them by ear; ask for changes
@@ -230,9 +233,9 @@ Gains are peak linear amplitude before the master.
 
 | Sound | When | Base steps | Voices (wave, steps above base, start, attack/decay, gain) | Noise | Low-pass | Length |
 |---|---|---|---|---|---|---|
-| `tap` | buttons, links, navigation | 5–8 (A3–E4) | triangle +0, 0 ms, 2/70 ms, 0.22 | bandpass 1800 Hz, 1/18 ms, 0.05 | 1400 Hz | 72 ms |
-| `toggle-on` | a switch turned on | 5–7 | sine +0, 0 ms, 3/80 ms, 0.20; sine +2, 55 ms, 3/80 ms, 0.20 | none | 2000 Hz | 138 ms |
-| `toggle-off` | a switch turned off | 5–7 | sine +2, 0 ms, 3/80 ms, 0.20; sine +0, 55 ms, 3/80 ms, 0.18 | none | 2000 Hz | 138 ms |
+| `tap` | buttons, links, navigation | 10 (A4) | key +0, 2/40 ms, 0.05 | bandpass 2600 Hz, 1/14 ms, 0.05 | 4200 Hz | 42 ms |
+| `toggle-on` | a switch turned on | 9 | key +0, 0 ms, 2/45 ms, 0.045; key +2, 55 ms, 2/70 ms, 0.045 | bandpass 2400 Hz, 1/12 ms, 0.03 | 3600 Hz | 127 ms |
+| `toggle-off` | a switch turned off | 9 | key +2, 0 ms, 2/45 ms, 0.042; key +0, 55 ms, 2/70 ms, 0.04 | bandpass 2000 Hz, 1/12 ms, 0.03 | 3000 Hz | 127 ms |
 | `open` | sheet, dialog, menu, palette opens | 3–5 (E3–A3) | sine gliding +0 to +3 over 120 ms, 15/150 ms, 0.16 | bandpass 900 Hz, 30/110 ms, 0.03 | 1600 Hz | 165 ms |
 | `close` | the same closing | 3–5 | sine gliding +3 to +0 over 110 ms, 10/140 ms, 0.14 | bandpass 700 Hz, 20/100 ms, 0.025 | 1600 Hz | 150 ms |
 | `send` | message sent | 5–6 | triangle +0, 0 ms, 2/70 ms, 0.18; triangle +3, 45 ms, 2/70 ms, 0.16; sine +5, 90 ms, 3/90 ms, 0.12 | none | 1800 Hz | 183 ms |
@@ -241,8 +244,8 @@ Gains are peak linear amplitude before the master.
 | `success` | an `ok` toast (deploy started, PR opened, saved) | 5–6 | sine +0, +2, +4 at 0 / 50 / 100 ms, 3/90 ms each, 0.16 / 0.16 / 0.15 | none | 2400 Hz | 193 ms |
 | `error` | a state-changing request failed | 3–4 (E3, F#3) | triangle +1, 0 ms, 6/110 ms, 0.20; triangle +0, 70 ms, 6/110 ms, 0.20 | none | 900 Hz | 186 ms |
 | `danger` | a destructive button | 0–1 (A2, B2) | sine gliding +5 to +0 (an octave down) over 60 ms, 2/180 ms, 0.32; triangle +5, 2/120 ms, 0.06 | lowpass 300 Hz, 2/60 ms, 0.08 | 700 Hz | 182 ms |
-| `slide` | a slider moves | 5 + round(value × 10): A3 to A5 | sine +0, 2/45 ms, 0.10 | none | 2400 Hz | 47 ms, at most one per 80 ms |
-| `copy` | copied to the clipboard | 10–11 (A4, B4) | triangle +0, 0 ms, 1/30 ms, 0.10; same note, 55 ms, 1/30 ms, 0.10 | bandpass 2500 Hz, 1/12 ms, 0.04 | 3000 Hz | 86 ms |
+| `slide` | a slider moves | 5 + round(value × 10): A3 to A5 | key +0, 2/35 ms, 0.035 | none | 3600 Hz | 37 ms, at most one per 80 ms |
+| `copy` | copied to the clipboard | 10 (A4) | key +0, 0 ms, 2/30 ms, 0.035; key +3, 60 ms, 2/40 ms, 0.03 | bandpass 3000 Hz, 1/12 ms, 0.03 | 4400 Hz | 102 ms |
 | `signature` | the user starts a session | 0 (fixed) | sine A1 55 Hz, 0 ms, 200/650 ms, 0.18; sine A2, 0 ms, 250/600 ms, 0.22; sine E3, 80 ms, 300/500 ms, 0.10; triangle A3, 150 ms, 350/380 ms, 0.05 | lowpass 400 Hz, 300/500 ms, 0.02 | 700 Hz | 880 ms |
 | `chime` | an incoming event | 10, 12, 13 (A4, C#5, E5) | sine +0, 6/190 ms, 0.12; sine +5 (octave), 6/120 ms, 0.035 | none | 3000 Hz | 196 ms |
 

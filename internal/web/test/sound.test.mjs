@@ -207,7 +207,7 @@ test('slide is held to about twelve a second', () => {
   let played = 0;
   for (let t = 0; t < 1000; t += 5) { st.now = 5000 + t; if (s.play('slide', { value: t / 1000 })) played++; }
   assert.ok(played >= 11 && played <= 13, `${played} in one second`);
-  assert.equal(ctx().started.length, played * TIMBRES.wood.length);
+  assert.equal(ctx().started.length, played * TIMBRES.key.length);
 });
 
 test('a burst of the same sound plays once, and at most six at a time', () => {
@@ -219,7 +219,8 @@ test('a burst of the same sound plays once, and at most six at a time', () => {
   assert.equal(s.play('tap'), false);
   st.now += 1;
   assert.equal(s.play('tap'), true);
-  for (const name of ['open', 'answer', 'danger', 'error']) assert.equal(s.play(name), true, name);
+  // The first tap has ended by now.
+  for (const name of ['open', 'close', 'answer', 'danger', 'error']) assert.equal(s.play(name), true, name);
   assert.equal(s.play('copy'), false, 'six are sounding');
   st.now += 800;
   assert.equal(s.play('copy'), true);

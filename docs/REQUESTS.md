@@ -236,3 +236,11 @@ Chromium). Nobody has judged them by ear yet.
   menu (Home, Agents and the key c still start a session).
 - [x] New backdrop painted by Astra 6.3 (D64). Looked at in headless Chromium in
   both themes, on desktop and phone sizes; text contrast measured.
+
+### Sent 2026-12-23 (click sounds)
+oh and the sounds of the clicks are a bit too "hohl" if that makes sense
+
+**Audit:** [x] Clicks, switches, sliders and copy are shorter, almost without
+reverberation and have overtones and a contact noise. Measured in headless
+Chromium: a click is over in 24 ms (was 51), its energy lies around 655 Hz (was
+333). Not judged by ear yet.
