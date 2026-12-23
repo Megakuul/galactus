@@ -642,11 +642,11 @@ func runHelper(ctx context.Context, stop func(), args []string) error {
 		publishStatus(c.stateDir, helperStatus{Status: s, PID: os.Getpid(), Updated: time.Now(), Name: id.Name, URL: id.URL})
 	}
 	a, err := agent.New(agent.Config{
-		URL:              id.URL,
-		HTTPClient:       client,
-		Version:          helperVersion(),
-		Runner:           r,
-		Capabilities:     caps.current,
+		URL:          id.URL,
+		HTTPClient:   client,
+		Version:      helperVersion(),
+		Runner:       r,
+		Capabilities: caps.current,
 		Load: func(ctx context.Context) proto.Load {
 			l := sampler.Sample(ctx)
 			l.MemoryAvailableBytes, _ = r.AvailableMemory()

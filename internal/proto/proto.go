@@ -293,16 +293,16 @@ type Load struct {
 	CPUPercent      float64   `json:"cpu_percent"` // whole machine, 0-100
 	MemoryUsedBytes uint64    `json:"memory_used_bytes"`
 	// What galactus jobs use right now, out of Limits.
-	JobCores       float64   `json:"job_cores"`
-	JobMemoryBytes uint64    `json:"job_memory_bytes"`
-	RunningJobs    int       `json:"running_jobs"`
-	OnBattery      bool      `json:"on_battery"`
+	JobCores       float64 `json:"job_cores"`
+	JobMemoryBytes uint64  `json:"job_memory_bytes"`
+	RunningJobs    int     `json:"running_jobs"`
+	OnBattery      bool    `json:"on_battery"`
 	// MemoryAvailableBytes is what programs can still get without swapping.
 	// Zero from helpers that predate it and where the system does not tell.
 	MemoryAvailableBytes uint64 `json:"memory_available_bytes,omitempty"`
 	// DiskLow: the disk with the workspaces is too full for another job.
-	DiskLow bool `json:"disk_low,omitempty"`
-	GPUs           []GPULoad `json:"gpus,omitempty"` // same order as Capabilities.GPUs
+	DiskLow bool      `json:"disk_low,omitempty"`
+	GPUs    []GPULoad `json:"gpus,omitempty"` // same order as Capabilities.GPUs
 }
 
 type GPULoad struct {

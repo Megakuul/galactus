@@ -319,6 +319,15 @@ as fit" unless a number is chosen. Tested, also end to end with the stand-in
 CLI; not seen with a real subscription. Whether two ideas depend on each other
 is not judged beforehand: the later session is told about the others.
 
+### Written down as an idea, started 2026-12-23 (answering closes smoothly)
+when I answer a question on the Ui (this is a very small detail) and click on buttons it quickly flaps... I think that is because it waits for the server to confirm or whatever but if i click a button it should smoothly close please /( smoothly close the question window)
+
+**Audit:** [x] The click closes the question at once, on the home screen, in the
+session's side panel and in the conversation, where the card turns to "You
+answered". If the answer does not reach the server, the question opens again with
+the typed text and a message says so. Tested; driven in headless Chromium
+against the demo server with a slowed API.
+
 ### Written down as an idea, started 2026-12-23 (room to breathe)
 ensure that fleet nodes automatically even if i use max capactiy. always have some room to breathe so that they never crash or that the system fails
 

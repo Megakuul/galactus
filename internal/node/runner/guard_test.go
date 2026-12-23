@@ -1,6 +1,9 @@
 package runner
 
 import (
+	"runtime"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -91,4 +94,39 @@ func TestGuardLeavesBystanders(t *testing.T) {
 	if j, _ := heaviest(r.runningJobs(), 256*mib); j != b {
 		t.Fatal("what the nix daemon builds for a job must count as the job's")
 	}
+}
+
+func TestGuardEndsJob(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the job is a shell script")
+	}
+	guardEndsJob(t, Config{Mode: "native"}, "echo first")
+}
+
+// guardEndsJob starts a real job that holds about 300 MB and takes the
+// machine's memory away: the job must end and its exit say why and what it
+// held. It returns the job's output.
+func guardEndsJob(t *testing.T, cfg Config, first string) string {
+	t.Helper()
+	var low atomic.Bool
+	cfg.Threads, cfg.MemoryBytes, cfg.SampleInterval = 8, 8<<30, 100*time.Millisecond
+	cfg.FreeMemory = func() (uint64, bool) {
+		if low.Load() {
+			return 10 << 20, true
+		}
+		return 4 << 30, true
+	}
+	r := newRunner(t, cfg)
+	rec := newRecorder()
+	if err := r.Start(sh("big", first+`; x=$(head -c 300000000 /dev/zero | tr '\0' a); echo ready; sleep 300; echo ${#x}`), rec); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 60*time.Second, "the job to hold memory", func() bool { return strings.Contains(rec.output("big", "stdout"), "ready") })
+	time.Sleep(time.Second) // let its use be measured
+	low.Store(true)
+	e := rec.wait(t, "big", 20*time.Second)
+	if e.Reason != ReasonLowMemory || e.ExitCode == 0 || e.PeakMemoryBytes < 250<<20 || !strings.Contains(rec.stateLog("big"), "keep the machine running") {
+		t.Fatalf("%+v\n%s", e, rec.stateLog("big"))
+	}
+	return rec.output("big", "stdout")
 }

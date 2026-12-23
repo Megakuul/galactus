@@ -3,7 +3,7 @@
 // `galactus` commands are cards because they are the things the user acts
 // on (answer, open, download, watch). Unknown tools get a tidy generic view.
 
-import { h, icon } from '../../core/dom.js';
+import { h, icon, resize } from '../../core/dom.js';
 import * as api from '../../core/api.js';
 import * as data from '../../core/data.js';
 import { mayUse } from '../../core/me.js';
@@ -15,7 +15,7 @@ import { deliveryOf } from '../../lib/project.js';
 import { stripAnsi } from '../../lib/ansi.js';
 import { codeBlock, outputBlock, fileDiff, diffBody, diffStat, fileView, parseNumbered, liveLog, markdown, unifiedDiff } from '../../ui/content.js';
 import { langFromPath } from '../../lib/highlight.js';
-import { pill, tag, busy, sheet, button, copyButton, toast, autoGrow } from '../../ui/kit.js';
+import { pill, tag, busy, sheet, button, copyButton, toast, errMsg, autoGrow } from '../../ui/kit.js';
 
 const KIND_ICON = {
   shell: 'terminal', read: 'file', edit: 'edit', write: 'file-plus', files: 'file-diff', patch: 'file-diff', search: 'search',
@@ -499,54 +499,91 @@ function runCard(item, env) {
   return el;
 }
 
+/** Typed answers on their way, so that one the server refused can be sent again. */
+const drafts = new Map();
+
 /**
  * The answer controls for an open question: option buttons and free text.
- * Shared with the home screen and the side panel.
+ * Shared with the home screen and the side panel. The question closes with
+ * the click (data.answerQuestion), whoever shows it takes it away then.
  */
 export function answerBox(q, { onAnswered, compact = false } = {}) {
-  const err = h('div');
   const input = h('textarea', { class: 'textarea', rows: 1, placeholder: q.options && q.options.length ? 'Or answer in your own words…' : 'Your answer…', aria: { label: 'Your answer' } });
+  input.value = drafts.get(q.id) || '';
   autoGrow(input, 180);
-  const sendBtn = h('button', { class: compact ? 'btn' : 'btn btn-primary', type: 'submit', disabled: true }, icon('send'), compact ? null : 'Answer');
+  const sendBtn = h('button', { class: compact ? 'btn' : 'btn btn-primary', type: 'submit', disabled: !input.value }, icon('send'), compact ? null : 'Answer');
   if (compact) sendBtn.setAttribute('aria-label', 'Send answer');
   input.addEventListener('input', () => { sendBtn.disabled = !input.value.trim(); });
-  const answer = (text, btn) => busy(btn, async () => {
-    await api.questions.answer(q.id, text);
-    data.questions.remove(q.id);
-    if (onAnswered) onAnswered(text);
-  }, err);
+  const answer = async (text) => {
+    drafts.set(q.id, input.value.trim());
+    try {
+      await data.answerQuestion(q, text);
+      drafts.delete(q.id);
+      if (onAnswered) onAnswered(text);
+    } catch (err) {
+      toast({ title: 'Your answer did not arrive', body: errMsg(err) }, { tone: 'danger' });
+    }
+  };
   const form = h('form', { class: 'answer-form' }, input, sendBtn);
-  form.addEventListener('submit', (e) => { e.preventDefault(); if (input.value.trim()) answer(input.value.trim(), sendBtn); });
+  form.addEventListener('submit', (e) => { e.preventDefault(); if (input.value.trim()) answer(input.value.trim()); });
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); form.requestSubmit(); } });
-  const opts = (q.options || []).length ? h('div', { class: 'answer-options' }, q.options.map((o) => {
-    const b = h('button', { class: 'btn', type: 'button' }, o);
-    b.addEventListener('click', () => answer(o, b));
-    return b;
-  })) : null;
-  return h('div', { class: 'answer' }, opts, form, err);
+  const opts = (q.options || []).length ? h('div', { class: 'answer-options' }, q.options.map((o) => h('button', { class: 'btn', type: 'button', onclick: () => answer(o) }, o))) : null;
+  return h('div', { class: 'answer' }, opts, form);
 }
 
-function askCard(item, env) {
-  const v = item.view;
+function askCard(first, env) {
   const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim();
-  const open = env.model.questions.value.find((q) => !q.answered && norm(q.text) === norm(v.question))
-    || (!item.done && !item.stale ? env.model.questions.value.find((q) => !q.answered && new Date(q.asked_at).getTime() >= new Date(item.time).getTime() - 3000) : null);
-  const answered = item.done && !item.isError;
-  const tone = open ? 'attention' : answered ? 'ok' : 'muted';
-  const el = cardShell(item, {
-    ic: 'question', eyebrow: 'Question for you', title: '', tone,
-    pillEl: open ? pill('Needs you', 'attention') : answered ? pill('Answered', 'ok') : item.done ? pill('Not answered', 'muted') : v.noWait ? pill('Asked', 'muted') : pill('Waiting', 'attention'),
-  });
-  el.querySelector('.gcard-title').replaceWith(h('div', { class: 'gcard-question' }, markdown(open ? open.text : v.question)));
-  if (open) {
-    if (mayUse('project', open.project_id)) el.append(answerBox(open));
-  } else if (answered) {
-    const text = outputText(item.output).split('\n').filter((l) => !l.startsWith('galactus:')).join('\n').trim();
-    if (v.noWait) el.append(h('p', { class: 'faint small' }, 'Filed without waiting; the answer arrives later.'));
-    else if (text) el.append(h('div', { class: 'answer-given' }, h('div', { class: 'label' }, 'You answered'), h('div', null, text)));
-  } else if (v.options.length) {
-    el.append(h('div', { class: 'gcard-facts' }, v.options.map((o) => tag(o))));
-  }
+  let asked = null;  // the question this card showed as open
+  let shown = '';    // what is drawn, to redraw only when it differs
+
+  /** The card's state: {open} to answer, {text} once answered, or neither. */
+  const look = (item) => {
+    const v = item.view;
+    const list = env.model.questions.value.filter((q) => !q.answered);
+    const open = list.find((q) => norm(q.text) === norm(v.question))
+      || (!item.done && !item.stale ? list.find((q) => new Date(q.asked_at).getTime() >= new Date(item.time).getTime() - 3000) : null);
+    if (open) { asked = open; return { open }; }
+    const session = env.model.session.value;
+    const given = data.answerTo((q) => (asked ? q.id === asked.id : !!session && q.session_id === session.id && norm(q.text) === norm(v.question)));
+    if (given) return { answered: true, text: given.text };
+    if (!item.done || item.isError) return {};
+    return { answered: true, text: v.noWait ? '' : outputText(item.output).split('\n').filter((l) => !l.startsWith('galactus:')).join('\n').trim() };
+  };
+
+  const draw = (item, { open, answered, text }) => {
+    const v = item.view;
+    const el = cardShell(item, {
+      ic: 'question', eyebrow: 'Question for you', title: '', tone: open ? 'attention' : answered ? 'ok' : 'muted',
+      pillEl: open ? pill('Needs you', 'attention') : answered ? pill('Answered', 'ok') : item.done ? pill('Not answered', 'muted') : v.noWait ? pill('Asked', 'muted') : pill('Waiting', 'attention'),
+    });
+    el.querySelector('.gcard-title').replaceWith(h('div', { class: 'gcard-question' }, markdown(open ? open.text : asked ? asked.text : v.question)));
+    if (open) {
+      if (mayUse('project', open.project_id)) el.append(answerBox(open));
+    } else if (text) {
+      el.append(h('div', { class: 'answer-given' }, h('div', { class: 'label' }, 'You answered'), h('div', null, text)));
+    } else if (answered) {
+      if (v.noWait) el.append(h('p', { class: 'faint small' }, 'Filed without waiting; the answer arrives later.'));
+    } else if (v.options.length) {
+      el.append(h('div', { class: 'gcard-facts' }, v.options.map((o) => tag(o))));
+    }
+    return el;
+  };
+  const signature = (item, st) => (st.open ? `open:${st.open.id}` : JSON.stringify([!!st.answered, st.text || '', !!item.done]));
+
+  const now = look(first);
+  shown = signature(first, now);
+  const el = draw(first, now);
+  el.update = (item) => {
+    const st = look(item);
+    const sig = signature(item, st);
+    if (sig === shown) return;
+    shown = sig;
+    const next = draw(item, st);
+    resize(el, () => {
+      el.dataset.tone = next.dataset.tone;
+      el.replaceChildren(...next.children);
+    });
+  };
   return el;
 }
 
