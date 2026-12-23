@@ -553,6 +553,9 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, from *run, de
 	}
 
 	r, err := m.active(ctx, s.ID)
+	if err != nil && from == nil && m.isClosed() {
+		return s, m.keepPrompt(ctx, s.ID, in.Prompt)
+	}
 	if err != nil {
 		// The session exists but cannot run; leave a trace of why.
 		s.State = core.SessionFailed
@@ -564,6 +567,9 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, from *run, de
 	}
 	if strings.TrimSpace(in.Prompt) != "" {
 		if _, err := r.enqueue(message{Text: in.Prompt}, false); err != nil {
+			if from == nil && m.isClosed() {
+				return r.session(), m.keepPrompt(ctx, s.ID, in.Prompt)
+			}
 			return r.session(), err
 		}
 	}
@@ -840,6 +846,12 @@ type sessionMeta struct {
 	// LimitedMidTurn: the limit cut a turn off, so there is work to pick up
 	// when it lifts.
 	LimitedMidTurn bool `json:"limited_mid_turn,omitempty"`
+	// Turn is the message of the turn in progress. It is cleared when the
+	// work of the turn is over, however it ended, so one that a new
+	// galactusd finds was cut off (restart.go).
+	Turn string `json:"turn,omitempty"`
+	// Continued counts how often Turn was continued after a restart.
+	Continued int `json:"continued,omitempty"`
 	// DelegateOf is the ID of the session this one does one isolated task
 	// for, in that session's working tree (StartDelegate).
 	DelegateOf string `json:"delegate_of,omitempty"`

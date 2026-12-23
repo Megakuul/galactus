@@ -34,6 +34,8 @@ type message struct {
 	// OwnWork marks an Auto prompt that starts work of its own: the memory
 	// check measures from it like from a user's message.
 	OwnWork bool `json:"own_work,omitempty"`
+	// Continues is the message of the cut off turn this Auto prompt picks up.
+	Continues string `json:"continues,omitempty"`
 	// handoff marks the last turn of a session that is being handed off. It
 	// is never stored: after a restart there is no handoff to finish.
 	handoff bool
@@ -392,9 +394,12 @@ func (r *run) note(detail string, extra map[string]any) {
 
 func (r *run) saveMeta() {
 	r.mu.Lock()
-	meta := r.meta
-	r.mu.Unlock()
-	if err := r.m.saveMeta(context.Background(), r.id, meta); err != nil {
+	defer r.mu.Unlock()
+	r.saveMetaLocked()
+}
+
+func (r *run) saveMetaLocked() {
+	if err := r.m.saveMeta(context.Background(), r.id, r.meta); err != nil {
 		r.m.log.Error("session: cannot store session meta", "session", r.id, "err", err)
 	}
 }
@@ -558,14 +563,17 @@ func (r *run) runTurn(t *turn, msg message) {
 	background := len(r.tasks) > 0 || r.selfTurn
 	nTasks := len(r.tasks)
 	moving := r.moving
-	r.mu.Unlock()
-
 	stopping := false
 	select {
 	case <-r.stopped:
 		stopping = true
 	default:
 	}
+	if r.workOver(t, msg, end, stopping, background) {
+		r.turnOverLocked()
+	}
+	r.mu.Unlock()
+
 	switch {
 	case stopping:
 		// shutdown records the state with its own explanation.
@@ -1114,6 +1122,9 @@ func (r *run) settleIdle() {
 	defer r.stateMu.Unlock()
 	r.mu.Lock()
 	done := len(r.tasks) == 0 && !r.selfTurn && r.turn == nil && len(r.queue) == 0 && !r.closed && r.s.State == core.SessionRunning
+	if done {
+		r.turnOverLocked()
+	}
 	r.mu.Unlock()
 	select {
 	case <-r.stopped:

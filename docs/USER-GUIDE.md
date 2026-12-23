@@ -366,7 +366,9 @@ as stalled. An idle agent process is stopped after 10 minutes and resumed
 with your next message; the conversation is kept, shells it left running in
 the background are not. A restart of
 galactusd cuts off a running turn; the session becomes idle, keeps its
-conversation and delivers queued messages.
+conversation and delivers queued messages. Sessions that Galactus started for
+an idea on its own continue by themselves (section "Ideas that start by
+themselves").
 
 ## 6. Questions and the inbox
 
@@ -410,6 +412,13 @@ makes sense, then to build it and open a pull request, and to put decisions
 in your inbox. Each idea says when it starts or what it waits for. **Keep for
 later** takes one out until you press **Let it start**. A start that fails is
 tried again after 5 minutes, then at growing intervals up to 6 hours.
+
+When galactusd restarts while such sessions work, they continue on the same
+conversation as soon as it is back, and keep their places: no new idea starts
+instead of them. This does not look at your reserve, because half-done work
+would be lost. A session you stopped or closed stays stopped, and so does one
+that was cut off six times without getting to the end of its turn. Switched
+off, nothing continues by itself.
 
 What it does not do:
 

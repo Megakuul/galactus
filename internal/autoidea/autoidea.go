@@ -7,6 +7,9 @@
 // enough, is not kept for later, fewer than the allowed number of such
 // sessions work, and an account of the project's agent has allowance to
 // spare (see spare).
+//
+// Before anything new starts, sessions started this way whose work a restart
+// of galactusd cut off are continued. They keep their places meanwhile.
 package autoidea
 
 import (
@@ -70,6 +73,10 @@ type Deps struct {
 		List(ctx context.Context, projectID string) ([]core.Session, error)
 		Start(ctx context.Context, in core.StartSession) (core.Session, error)
 		Send(ctx context.Context, sessionID, text string) error
+		// CutOff reports whether a restart of galactusd cut off the
+		// session's work, and Continue picks that work up.
+		CutOff(ctx context.Context, sessionID string) (bool, error)
+		Continue(ctx context.Context, sessionID string) error
 		// CheckAccount reads the account's usage from its CLI now.
 		CheckAccount(ctx context.Context, accountID string) (core.Account, error)
 	}
@@ -100,7 +107,7 @@ type Service struct {
 	stepMu sync.Mutex
 
 	mu       sync.Mutex
-	failures map[string]failure
+	failures map[string]failure // by idea, or by session to continue
 	// started are the ideas a session was started for in this process. An
 	// idea whose assignment could not be stored must not start again.
 	started map[string]bool
@@ -155,6 +162,10 @@ func (s *Service) Configure(ctx context.Context, set core.AutoIdeaSettings) erro
 func (s *Service) Run(ctx context.Context) {
 	tick := time.NewTicker(interval)
 	defer tick.Stop()
+	// What a restart cut off does not wait for the first tick.
+	if err := s.resume(ctx); err != nil && ctx.Err() == nil {
+		s.deps.Log.Warn("autoidea: continuing sessions after the restart", "err", err)
+	}
 	for {
 		select {
 		case <-ctx.Done():
@@ -193,8 +204,9 @@ type item struct {
 }
 
 type plan struct {
-	working int
-	items   []item // none while switched off
+	working int            // with those in cut
+	cut     []core.Session // to continue; none while switched off
+	items   []item         // none while switched off
 }
 
 // plan says for every idea without a session what keeps it from starting.
@@ -209,14 +221,21 @@ func (s *Service) plan(ctx context.Context, set core.AutoIdeaSettings) (plan, er
 	if err != nil {
 		return p, err
 	}
-	auto := map[string]bool{}
+	auto := map[string]core.Idea{}
 	for _, i := range ideas {
 		if i.Auto {
-			auto[i.SessionID] = true
+			auto[i.SessionID] = i
 		}
 	}
+	var idle []core.Session
 	for _, x := range sessions {
-		if auto[x.ID] && works(x, now) {
+		if _, ok := auto[x.ID]; !ok {
+			continue
+		}
+		if x.State == core.SessionIdle {
+			idle = append(idle, x)
+		}
+		if works(x, now) {
 			p.working++
 		}
 	}
@@ -234,6 +253,24 @@ func (s *Service) plan(ctx context.Context, set core.AutoIdeaSettings) (plan, er
 	accounts, err := s.deps.Accounts.List(ctx)
 	if err != nil {
 		return p, err
+	}
+
+	for _, x := range idle {
+		cut, err := s.deps.Sessions.CutOff(ctx, x.ID)
+		if err != nil {
+			return p, err
+		}
+		s.mu.Lock()
+		waits := s.failures[x.ID].until.After(now)
+		s.mu.Unlock()
+		project, known := byID[x.ProjectID]
+		if !cut || waits || !known || project.Archived || !s.mayContinue(ctx, auto[x.ID], x, accounts) {
+			continue
+		}
+		p.cut = append(p.cut, x)
+		if !works(x, now) {
+			p.working++
+		}
 	}
 
 	slots := set.MaxParallel - p.working
@@ -282,6 +319,16 @@ func (s *Service) plan(ctx context.Context, set core.AutoIdeaSettings) (plan, er
 		p.items = append(p.items, it)
 	}
 	return p, nil
+}
+
+// mayContinue reports whether the session of an idea may still work without
+// the user. The reserve does not count: like for a session that is working,
+// half-done work costs more than it saves.
+func (s *Service) mayContinue(ctx context.Context, i core.Idea, x core.Session, accounts []core.Account) bool {
+	k := slices.IndexFunc(accounts, func(a core.Account) bool { return a.ID == x.AccountID })
+	return k >= 0 && !accounts[k].Disabled &&
+		s.deps.Access.MayUse(ctx, i.UserID, core.KindAccount, x.AccountID) &&
+		s.refused(ctx, i, core.Project{ID: x.ProjectID, DefaultAgent: x.Agent}) == ""
 }
 
 // works reports whether a session occupies one of the parallel places. One
@@ -352,6 +399,40 @@ func (s *Service) account(ctx context.Context, all []core.Account, agent core.Ag
 	return best, false, at, "no " + string(agent) + " allowance to spare"
 }
 
+// resume continues the sessions a restart cut off.
+func (s *Service) resume(ctx context.Context) error {
+	s.stepMu.Lock()
+	defer s.stepMu.Unlock()
+	set, err := s.settings(ctx)
+	if err != nil || !set.Enabled {
+		return err
+	}
+	p, err := s.plan(ctx, set)
+	if err != nil {
+		return err
+	}
+	return s.continueCut(ctx, p)
+}
+
+func (s *Service) continueCut(ctx context.Context, p plan) error {
+	for _, x := range p.cut {
+		err := s.deps.Sessions.Continue(ctx, x.ID)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err != nil {
+			s.failed(x.ID, err)
+			s.deps.Log.Warn("autoidea: a session could not be continued after the restart", "session", x.ID, "err", err)
+			continue
+		}
+		s.mu.Lock()
+		delete(s.failures, x.ID)
+		s.mu.Unlock()
+		s.deps.Log.Info("autoidea: continued a session after the restart", "session", x.ID, "project", x.ProjectID)
+	}
+	return nil
+}
+
 // step starts the first idea that can start, if there is one.
 func (s *Service) step(ctx context.Context) error {
 	s.stepMu.Lock()
@@ -364,6 +445,14 @@ func (s *Service) step(ctx context.Context) error {
 		p, err := s.plan(ctx, set)
 		if err != nil {
 			return err
+		}
+		if len(p.cut) > 0 {
+			// Look again afterwards. This ends: each of them works now or
+			// waits after its failure.
+			if err := s.continueCut(ctx, p); err != nil {
+				return err
+			}
+			continue
 		}
 		k := slices.IndexFunc(p.items, func(it item) bool { return it.State == core.AutoIdeaNext })
 		if k < 0 {
@@ -421,7 +510,9 @@ func (s *Service) start(ctx context.Context, it item) error {
 	if files {
 		in.Prompt = "" // files need a session to go to; the text follows them
 	}
-	x, err := s.deps.Sessions.Start(core.WithActor(ctx, idea.UserID), in)
+	// A shutdown must not leave a session behind that its idea does not know:
+	// the idea would start a second time.
+	x, err := s.deps.Sessions.Start(core.WithActor(context.WithoutCancel(ctx), idea.UserID), in)
 	if x.ID == "" {
 		if err == nil {
 			err = errors.New("no session was started")

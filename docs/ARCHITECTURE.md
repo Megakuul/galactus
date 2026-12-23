@@ -157,7 +157,10 @@ The node CA is in the database, not in a directory of its own.
    uncommitted changes or commits not on GitHub; then it is kept and the
    event says why. Closing again discards it.
 8. **Restart of galactusd.** Running turns are cut off; sessions become
-   idle, keep their conversation, and deliver queued messages.
+   idle, keep their conversation, and deliver queued messages. The message
+   of an unfinished turn stays in the session's meta record; for sessions
+   started by `internal/autoidea` the scheduler continues it before it starts
+   anything new (`internal/session/restart.go`, D51).
 
 ## Node protocol
 

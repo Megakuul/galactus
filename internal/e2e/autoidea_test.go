@@ -1,7 +1,9 @@
 package e2e
 
 import (
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/megakuul/galactus/internal/core"
 )
@@ -56,5 +58,63 @@ func TestIdeaStartsByItself(t *testing.T) {
 	c.call("GET", "/ideas/auto", nil, &st)
 	if !st.Settings.Enabled || st.Settings.WaitMinutes != 0 || len(st.Ideas) != 1 || st.Ideas[0].State != core.AutoIdeaHeld {
 		t.Errorf("after a restart: %s", mustJSON(st))
+	}
+}
+
+// A session that was started for an idea continues after a restart, and the
+// next idea does not take its place.
+func TestIdeaSessionContinuesAfterRestart(t *testing.T) {
+	s := newStack(t, Opts{})
+	c := s.login()
+	c.addAccount(core.AgentClaude, "one")
+	p := c.createProject(core.CreateProject{Name: "Auto"})
+	var first, second core.Idea
+	c.call("POST", "/ideas", map[string]string{"project_id": p.ID, "text": "sleep"}, &first)
+	c.call("PUT", "/ideas/auto", map[string]any{"enabled": true, "wait_minutes": 0}, nil)
+	ideas := func() []core.Idea {
+		var l []core.Idea
+		c.call("GET", "/ideas?project="+p.ID, nil, &l)
+		for _, i := range l {
+			switch i.ID {
+			case first.ID:
+				first = i
+			case second.ID:
+				second = i
+			}
+		}
+		return l
+	}
+	c.await("the idea to get a session", turnTimeout, func() (bool, string) { l := ideas(); return first.SessionID != "", mustJSON(l) })
+	c.call("POST", "/ideas", map[string]string{"project_id": p.ID, "text": "say:second"}, &second)
+	c.await("the session to work", turnTimeout, func() (bool, string) {
+		var evs []core.Event
+		c.call("GET", "/sessions/"+first.SessionID+"/events", nil, &evs)
+		for _, e := range evs {
+			if e.Kind == core.EventAssistant {
+				return true, ""
+			}
+		}
+		return false, mustJSON(evs)
+	})
+
+	s.stop()
+	s.start()
+	c.await("the session to continue", turnTimeout, func() (bool, string) {
+		var evs []core.Event
+		c.call("GET", "/sessions/"+first.SessionID+"/events", nil, &evs)
+		for _, e := range evs {
+			if e.Kind == core.EventUser && strings.Contains(string(e.Data), "Galactus was restarted while you were working") {
+				return true, ""
+			}
+		}
+		return false, mustJSON(evs)
+	})
+	// Another look, which must not start the second idea.
+	c.call("PUT", "/ideas/auto", map[string]any{"wait_minutes": 0}, nil)
+	time.Sleep(2 * time.Second)
+	var st core.AutoIdeaStatus
+	c.call("GET", "/ideas/auto", nil, &st)
+	if l := ideas(); second.SessionID != "" || st.Working != 1 {
+		t.Errorf("a new session took the place: %s %s", mustJSON(st), mustJSON(l))
 	}
 }

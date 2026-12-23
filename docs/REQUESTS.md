@@ -185,3 +185,9 @@ galactus should maintain this flake for deploying dataplanes. There should be on
 `install-fleet-machine` and `install-deployment-machine` (docs/machines.md,
 D49); `setup` and `packaging/get.sh` for machines that keep their system
 (D50). What was run and what was not is in STATUS, "Machines and setup".
+
+### Sent 2026-12-23
+Ensure that if galactus shuts down that the idea scheduler restarts stopped sessions instead of starting new ones...
+
+**Audit:** [x] Sessions the scheduler started continue after a restart, before
+any new idea starts (D51, tested with the stand-in CLIs).

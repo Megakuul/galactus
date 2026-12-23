@@ -116,6 +116,12 @@ func (r *run) next() (message, *turn, bool) {
 		}
 	}
 	msg := r.queue[i]
+	if !msg.handoff {
+		// Before the message leaves the stored queue, so that a crash in
+		// between does not lose it.
+		r.meta.Turn = firstNonEmpty(msg.Continues, msg.Text)
+		r.saveMetaLocked()
+	}
 	r.queue = append(append([]message(nil), r.queue[:i]...), r.queue[i+1:]...)
 	r.saveQueueLocked()
 	t := &turn{interrupt: make(chan struct{}), ended: make(chan struct{})}
