@@ -1,4 +1,4 @@
-# On a version tag: build every binary through the flake (tools/release.sh,
+# Runs only when a version tag is pushed: build every binary through the flake (tools/release.sh,
 # which also ships packaging/linux/ next to the binaries it installs), merge
 # the per-system directories, checksum them and publish a GitHub release.
 # Locally: `tools/release.sh dist` produces the same directory for your system.
@@ -37,10 +37,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup
-        with:
-          cache-key: release
-          go-cache: "false"
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
       - run: tools/release.sh "dist-${{ matrix.system }}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

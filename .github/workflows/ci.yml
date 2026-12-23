@@ -1,95 +1,42 @@
-# CI: the fast checks only. It must stay green and take a few minutes.
-#
-# What runs here: build, vet, gofmt, and the unit tests that need nothing but
-# Go. What does not: anything that needs a particular machine (rootless
-# containers, a Nix daemon with network, an SSH server, a GPU, KVM), the
-# end-to-end suite, the race detector, the linter report and the NixOS VM
-# tests. Those are run on a node (`just test`, `just test-e2e`,
-# `just test-vm`), where the environment is the real one. A test that only
-# passes on one kind of machine does not belong in this file.
+# Does the code build on a clean machine? One small job, no Nix. The other
+# automatic workflow, node-release.yml, publishes the node helper when it
+# changed. Everything else runs on our own machines: `just check`,
+# `just test-e2e`, `just test-vm`, `just vuln`. Before adding anything here:
+# a check that needs a particular machine, the network or luck with timing
+# sends failure mails that say nothing about the code.
 name: CI
 
 on:
   push:
     branches: [main]
+    paths-ignore: ["docs/**", "**.md"]
   pull_request:
+    paths-ignore: ["docs/**", "**.md"]
   workflow_dispatch:
 
-permissions: {}
-
-concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
-
-defaults:
-  run:
-    shell: bash
-
-env:
-  # Unix socket paths are limited to about 100 bytes; the runner's default
-  # temporary directory is too deep for the tests that create sockets.
-  TMPDIR: /tmp
-  GO: nix develop --quiet -c go
+permissions:
+  contents: read
 
 jobs:
   check:
-    name: build, vet, fast tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    permissions:
-      contents: read
+    timeout-minutes: 10
+    env:
+      CGO_ENABLED: "0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          cache-key: check
-
+          go-version-file: go.mod
       - name: gofmt
+        run: test -z "$(gofmt -l cmd internal tools | tee /dev/stderr)"
+      - name: compile and vet everything, tests included
+        run: go vet ./...
+      - name: tests of the pure packages
+        run: go test ./internal/config ./internal/core ./internal/autoidea ./internal/agentapi/wire ./internal/node/winenv
+      - name: the node helper compiles for the other systems
         run: |
-          out=$(nix develop --quiet -c gofmt -l cmd internal tools)
-          if [ -n "$out" ]; then echo "not gofmt-ed:"; echo "$out"; exit 1; fi
-
-      - name: build
-        run: $GO build ./...
-
-      - name: vet
-        run: $GO vet ./...
-
-      - name: fast tests
-        # -short skips the slow cases. The excluded packages test against
-        # real containers, Nix, SSH, hardware or a whole running system.
-        run: |
-          pkgs=$($GO list ./... | grep -v -E '/internal/(e2e|deploy|winvm|screencast|sandbox|session|node/runner|node/probe|node/agent|nodes|app)(/|$)|/cmd/(galactusd|galactus-node)(/|$)')
-          # shellcheck disable=SC2086
-          $GO test -short -count=1 -timeout 8m $pkgs
-
-  helpers:
-    name: node helper for every platform
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-        with:
-          cache-key: check
-      - name: cross-compile
-        run: |
-          mkdir -p dist
-          for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
-            os=${t%/*}; arch=${t#*/}; ext=""; [ "$os" = windows ] && ext=".exe"
-            CGO_ENABLED=0 GOOS=$os GOARCH=$arch $GO build -trimpath \
-              -ldflags "-s -w -X main.version=${GITHUB_SHA::7}" \
-              -o "dist/galactus-node-$os-$arch$ext" ./cmd/galactus-node
-          done
-          (cd dist && sha256sum galactus-node-* > SHA256SUMS)
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: galactus-node
-          path: dist/
-          retention-days: 30
+          GOOS=windows go build -o /dev/null ./cmd/galactus-node
+          GOOS=darwin GOARCH=arm64 go build -o /dev/null ./cmd/galactus-node

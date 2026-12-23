@@ -1,92 +1,36 @@
-# The Windows node helper: build galactus-node.exe, which is also its own
-# installer, and try it on Windows Server before anyone downloads it. The
-# test installs the service, enrols it with a stand-in control plane, runs a
-# job, checks that sleep, hibernation and the lid action are off, updates it
-# and removes it again.
-#
-# The result is the artifact "galactus-node-windows" of the run. Releases
-# (release.yml) publish the same program on version tags.
+# Started by hand only (Actions > Windows > Run workflow): installs the node
+# helper as a service on a throwaway Windows Server, runs a job, updates it
+# and removes it again. Worth a run after changing the setup or the service
+# on Windows, as none of our own machines runs it.
 name: Windows
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - cmd/galactus-node/**
-      - internal/node/**
-      - internal/proto/**
-      - go.mod
-      - go.sum
-      - .github/workflows/windows.yml
-  pull_request:
-    paths:
-      - cmd/galactus-node/**
-      - internal/node/**
-      - internal/proto/**
-      - go.mod
-      - go.sum
-      - .github/workflows/windows.yml
   workflow_dispatch:
 
-permissions: {}
-
-concurrency:
-  group: windows-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+permissions:
+  contents: read
 
 jobs:
-  build:
-    name: build
-    runs-on: ubuntu-24.04
+  setup:
+    name: install on Windows Server
+    runs-on: windows-2025
     timeout-minutes: 15
-    permissions:
-      contents: read
     env:
       CGO_ENABLED: "0"
-      GOOS: windows
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          cache-key: check
+          go-version-file: go.mod
       - name: build
         run: |
-          mkdir -p dist test
-          for arch in amd64 arm64; do
-            GOARCH=$arch nix develop --quiet -c go build -trimpath \
-              -ldflags "-s -w -X main.version=${GITHUB_SHA::7}" \
-              -o "dist/galactus-node-windows-$arch.exe" ./cmd/galactus-node
-          done
-          (cd dist && sha256sum galactus-node-* > SHA256SUMS)
-          GOARCH=amd64 nix develop --quiet -c go test -c -o test/setup.test.exe ./cmd/galactus-node
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: galactus-node-windows
-          path: dist/
-          if-no-files-found: error
-          retention-days: 90
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: windows-setup-test
-          path: test/
-          if-no-files-found: error
-          retention-days: 1
-
-  setup:
-    name: install on Windows Server
-    needs: [build]
-    runs-on: windows-2025
-    timeout-minutes: 15
-    permissions: {}
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: "*windows*"
-          merge-multiple: true
+          go build -trimpath -ldflags "-s -w" -o galactus-node-windows-amd64.exe ./cmd/galactus-node
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go test -c -o setup.test.exe ./cmd/galactus-node
+          exit $LASTEXITCODE
       - name: install, run a job, update, uninstall
-        shell: pwsh
         env:
           GALACTUS_TEST_SETUP: "1"
         run: |

@@ -1,11 +1,16 @@
-# Galactus task runner. `just` lists the recipes; `just check` is what CI
-# runs. Every tool comes from the flake: inside `nix develop` (or direnv)
+# Galactus task runner. `just` lists the recipes; `just check` is the
+# full check before shipping (CI only compiles, vets and runs a few
+# quick tests). Every tool comes from the flake: inside `nix develop` (or direnv)
 # recipes use the dev shell directly, outside it they enter it themselves.
 # Tools the dev shell does not carry yet (golangci-lint, govulncheck, node,
 # jq) come from the flake's locked nixpkgs through tools/nixtool.
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
 set positional-arguments
+
+# Unix socket paths are limited to about 100 bytes, and a job's own temporary
+# directory on a node is longer than that.
+export TMPDIR := "/tmp"
 
 dev := if env("IN_NIX_SHELL", "") != "" { "" } else { "nix develop --quiet -c" }
 # For multi-line recipes: re-run the whole recipe inside the dev shell once.
@@ -80,7 +85,7 @@ test-ui:
     {{dev}} tools/nixtool nodejs -- node --test internal/web/test/*.test.mjs
     {{dev}} go test ./internal/web/...
 
-# List the NixOS VM checks of the flake (--json for CI)
+# List the NixOS VM checks of the flake (--json for scripts)
 [group('test')]
 vm-list *args:
     #!/usr/bin/env bash
@@ -192,6 +197,6 @@ demo *args:
 run port="8420":
     {{dev}} tools/run-galactusd.sh "$@"
 
-# Everything CI checks except the VM and e2e jobs, in order, stopping at the first failure
+# Everything except the VM and e2e tests, in order, stopping at the first failure
 [group('meta')]
 check: fmt-check contracts vet lint test test-ui cross build-nix flake-check

@@ -17,7 +17,7 @@ import (
 
 // TestWindowsSetup installs the helper as a service on this very machine,
 // has it run a job, updates it, and removes it again. It changes the
-// machine, so it runs only where it is asked for: in
+// machine, so it runs only where it is asked for, in
 // .github/workflows/windows.yml, on a throwaway Windows Server.
 func TestWindowsSetup(t *testing.T) {
 	if os.Getenv("GALACTUS_TEST_SETUP") == "" {

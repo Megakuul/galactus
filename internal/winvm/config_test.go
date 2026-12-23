@@ -8,6 +8,9 @@ import (
 )
 
 func TestConfigDefaults(t *testing.T) {
+	// The state directory is relative to the working directory and has to
+	// stay short enough for unix sockets, wherever the checkout is.
+	t.Chdir("/")
 	t.Setenv(EnvOVMFCode, "/fw/code")
 	t.Setenv(EnvOVMFVars, "/fw/vars")
 	t.Setenv(EnvVirtioWin, "/virtio")
