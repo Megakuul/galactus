@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"time"
 
 	"github.com/megakuul/galactus/internal/core"
 )
@@ -65,10 +64,6 @@ func (s *Server) lookAtMachine(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, v)
 }
 
-// machineTokenTTL covers the build on the machine: the token is used at its
-// first boot.
-const machineTokenTTL = 3 * time.Hour
-
 func (s *Server) installMachine(w http.ResponseWriter, r *http.Request) {
 	m := s.machines(w)
 	if m == nil || !s.requireFresh(w, r) {
@@ -78,19 +73,24 @@ func (s *Server) installMachine(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in, false) {
 		return
 	}
-	if in.Role != core.MachineCluster {
-		var err error
-		if in.EnrolToken, err = s.deps.Nodes.NewEnrolToken(r.Context(), machineTokenTTL); err != nil {
-			s.writeErr(w, r, err)
-			return
-		}
-	}
 	v, err := m.InstallMachine(r.Context(), in)
 	if err != nil {
 		s.writeErr(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, v)
+}
+
+func (s *Server) removeMachineInstall(w http.ResponseWriter, r *http.Request) {
+	m := s.machines(w)
+	if m == nil {
+		return
+	}
+	if err := m.RemoveMachineInstall(r.Context(), r.PathValue("id")); err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, struct{}{})
 }
 
 func (s *Server) machineLogs(w http.ResponseWriter, r *http.Request) {

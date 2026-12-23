@@ -504,7 +504,7 @@ var destructive = []route{
 	{method: "DELETE", path: "/cluster/machines/cm1", call: "Cluster.RemoveMachine cm1"},
 	{method: "DELETE", path: "/cluster/services/cs1", call: "Cluster.RemoveService cs1"},
 	{method: "POST", path: "/cluster/services/cs1/restore", body: `{"snapshot_id":"snap1"}`, call: "Cluster.Restore cs1 snap1"},
-	{method: "POST", path: "/machines", body: `{"host":"h","key_id":"k1","name":"box","disk":"/dev/sda"}`, call: "Machines.Install h box /dev/sda enrol-tok"},
+	{method: "POST", path: "/machines", body: `{"host":"h","key_id":"k1","name":"box","disk":"/dev/sda"}`, call: "Machines.Install h box /dev/sda "},
 	{method: "PUT", path: "/projects/p1/repository", body: `{"github_repo":"o/new"}`, call: "Projects.SetRepository p1 o/new"},
 	{method: "DELETE", path: "/deploy/keys/k1", call: "Deploy.DeleteKey k1"},
 	{method: "DELETE", path: "/deploy/targets/t1", call: "Deploy.DeleteTarget t1"},

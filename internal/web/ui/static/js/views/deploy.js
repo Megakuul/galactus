@@ -44,7 +44,7 @@ function indexScreen(root, params, ctx) {
   });
   const page = h('div', { class: 'page' }, h('div', { class: 'page-inner' }, head, bar));
   root.append(page);
-  pullToRefresh(page, () => data.refresh('targets', 'deployments', 'keys', 'cluster'));
+  pullToRefresh(page, () => data.refresh('targets', 'deployments', 'keys', 'cluster', 'installs'));
 
   s.watch([data.targets, data.deployments, data.keys, data.stateOf('targets'), data.stateOf('keys'), data.cluster], (all, deps, keys, targetState, keyState, cluster) => {
     // The cluster is a target too, with a tab of its own.

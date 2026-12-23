@@ -14,7 +14,7 @@ import {
   pullToRefresh, section, segmented, setting, sheet, skeleton, slider, statePill, tag, timeEl, toast, toggle, vendorMark,
 } from '../ui/kit.js';
 import { liveLog } from '../ui/content.js';
-import { machineInstall } from './machine.js';
+import { installList, openMachineInstall } from './machine.js';
 import { chipMark, nodeNameProblem, osMark, vendorName } from '../lib/vendor.js';
 import * as iso from '../lib/isolation.js';
 import { GiB, clamp, debounce, fmtBytes, fmtCores, fmtDuration, fmtPercent, isZeroTime, plural, secondsBetween } from '../lib/format.js';
@@ -276,8 +276,8 @@ function fleetList(s, spark, getSelected) {
     h('header', { class: 'page-head fleet-head' },
       h('div', { class: 'grow' }, h('h1', { class: 'page-title' }, 'Fleet'), sub),
       can('nodes.enrol') ? button('Add a node', { icon: 'plus', kind: 'primary', onclick: () => openEnrol() }) : null),
-    totals, host);
-  pullToRefresh(scroller, () => data.refresh('nodes'));
+    totals, can('instance.manage') ? installList(s) : null, host);
+  pullToRefresh(scroller, () => data.refresh('nodes', 'installs'));
 
   const online = h('div', { class: 'node-list' });
   const offlineLabel = h('div', { class: 'label fleet-group' }, 'Offline');
@@ -1086,7 +1086,7 @@ function nodeDetail(s, host, idOrName, ctx, spark, focus) {
 /** The "Add a node" flow. Resolves when the sheet closes. */
 export function openEnrol() {
   const s = scope();
-  return sheet({ title: 'Add a node', onClose: () => s.dispose() }, () => {
+  return sheet({ title: 'Add a node', onClose: () => s.dispose() }, (close) => {
     const stage = h('div', { class: 'enrol-stage' });
     let ttl = 30;
     let wait = null;
@@ -1153,13 +1153,8 @@ export function openEnrol() {
       if (can('instance.manage')) api.machines.list().then(({ unavailable }) => {
         if (unavailable || !s.alive) return;
         fill(itself, h('div', { class: 'card enrol-opts' }, setting('Let this server install it',
-          'It logs in over SSH with a key it holds, shows you what it would erase, and installs. No other computer is needed.',
-          button('Start', { icon: 'fleet', onclick: () => {
-            // The dialog goes on waiting for the node, but not for the token.
-            clearTimeout(timer);
-            steps.hidden = true;
-            machineInstall(stage, wait, () => start());
-          } }))));
+          'It logs in over SSH with a key it holds, shows you what it would erase, and installs. No other computer is needed, and several can be installed at the same time.',
+          button('Start', { icon: 'fleet', onclick: () => { close(); openMachineInstall(); } }))));
       }).catch(() => {});
       const way = (value, label, items, card) => {
         const shown = items.filter(([command]) => command());

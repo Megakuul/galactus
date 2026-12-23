@@ -91,8 +91,13 @@ type Service struct {
 	busy   map[string]string        // target ID -> what holds it
 	active map[string]chan struct{} // deployment ID -> closed when it ends
 	audits int
-	// machine is the one being installed (machines.go), if any.
-	machine *core.MachineInstall
+	// installs are the machines being installed and those waiting for it, in
+	// the order they were asked for (machines.go).
+	installs []*machineJob
+	// installsPub keeps the published lists of installations in order.
+	installsPub sync.Mutex
+	// freeMemory is what this server could give to installers, in MB.
+	freeMemory func() int
 	// installer replaces the program that does it in tests.
 	installer string
 
@@ -137,6 +142,7 @@ func newService(cfg config.Config, store core.Store, projects core.Projects, nod
 		clusterLock: make(chan struct{}, 1),
 		clusterSeen: map[string]machineSeen{},
 		clusterBusy: map[string]bool{},
+		freeMemory:  availableMemory,
 	}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	for _, d := range []string{s.dir, s.keysDir(), s.logsDir()} {

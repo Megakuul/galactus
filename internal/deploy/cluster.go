@@ -132,6 +132,8 @@ func (s *Service) clusterServiceByID(ctx context.Context, id string) (clusterSer
 	return v, m, nil
 }
 
+var errClusterBusy = fmt.Errorf("%w: the cluster is being changed; try again in a minute", core.ErrConflict)
+
 // lockCluster waits until nothing else changes what runs in the cluster.
 func (s *Service) lockCluster(ctx context.Context) (unlock func(), err error) {
 	select {
@@ -139,7 +141,7 @@ func (s *Service) lockCluster(ctx context.Context) (unlock func(), err error) {
 		return func() { <-s.clusterLock }, nil
 	case <-ctx.Done():
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return nil, fmt.Errorf("%w: the cluster is being changed; try again in a minute", core.ErrConflict)
+			return nil, errClusterBusy
 		}
 		return nil, ctx.Err()
 	}

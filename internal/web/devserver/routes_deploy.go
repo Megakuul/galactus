@@ -216,7 +216,7 @@ func (s *server) deployRoutes(api apiFunc, raw rawFunc) {
 
 	// --- machines
 	api("GET /machines", func(r *http.Request) (any, error) {
-		return map[string]any{"installs": sorted(s.machines, func(a, b *core.MachineInstall) bool { return a.StartedAt.After(b.StartedAt) })}, nil
+		return map[string]any{"installs": s.installList()}, nil
 	})
 	api("POST /machines/look", func(r *http.Request) (any, error) {
 		var in core.MachineLogin
@@ -241,32 +241,32 @@ func (s *server) deployRoutes(api apiFunc, raw rawFunc) {
 			return nil, err
 		}
 		for _, m := range s.machines {
-			if m.State == core.MachineInstalling {
-				return nil, conflict("%s is being installed; one machine at a time", m.Name)
+			if (m.State == core.MachineInstalling || m.State == core.MachineQueued) && (m.Host == in.Host || m.Name == in.Name) {
+				return nil, conflict("%s (%s) is being installed already", m.Name, m.Host)
 			}
 		}
-		m := &core.MachineInstall{ID: core.NewID(), Host: in.Host, Name: in.Name, Disk: in.Disk, KeyID: in.KeyID, Role: in.Role, State: core.MachineInstalling, StartedAt: time.Now().UTC()}
+		m := &core.MachineInstall{ID: core.NewID(), Host: in.Host, Name: in.Name, Disk: in.Disk, KeyID: in.KeyID, Role: in.Role, State: core.MachineQueued, StartedAt: time.Now().UTC()}
 		s.machines[m.ID] = m
-		key := "machine:" + m.ID
-		s.logs[key] = &logBuf{}
-		owner := s.userL(r).ID
-		last := m.Name + " is connected to the control plane."
-		if m.Role == core.MachineCluster {
-			last = m.Name + " is in the cluster."
+		s.logs["machine:"+m.ID] = &logBuf{}
+		s.startInstalls(s.userL(r).ID)
+		if m.State == core.MachineQueued {
+			s.logAppend("machine:"+m.ID, "waiting: this server has no memory for one more installation until another one ends\n")
 		}
-		for i, line := range []string{"looking at root@" + m.Host, "### Gathering machine facts ###", "### Formatting hard drive with disko ###", "### Building the system closure ###", "### Installing NixOS ###", "### Rebooting ###", "waiting for " + m.Name + " to start", last} {
-			s.after(time.Duration(i)*1500*time.Millisecond, func() { s.logAppend(key, line+"\n") })
+		s.publishInstalls()
+		return *m, nil
+	})
+	api("DELETE /machines/{id}", func(r *http.Request) (any, error) {
+		m := s.machines[r.PathValue("id")]
+		switch {
+		case m == nil:
+			return nil, notFound("installation")
+		case m.State == core.MachineInstalling:
+			return nil, conflict("%s is being installed; that cannot be stopped", m.Name)
 		}
-		s.after(12*time.Second, func() {
-			m.State, m.EndedAt = core.MachineInstalled, time.Now().UTC()
-			s.logs[key].done = true
-			if m.Role == core.MachineCluster {
-				s.joinCluster(m.Name, m.Host, m.KeyID)
-				return
-			}
-			s.enrolGanymede(owner)
-		})
-		return m, nil
+		s.logs["machine:"+m.ID].done = true
+		delete(s.machines, m.ID)
+		s.publishInstalls()
+		return empty{}, nil
 	})
 	raw("GET /machines/{id}/logs", func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()

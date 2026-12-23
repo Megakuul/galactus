@@ -393,6 +393,7 @@ export const machines = {
   list: (o) => get('/machines', o),
   look: (login) => post('/machines/look', login),
   install: (req) => post('/machines', req),
+  remove: (id) => del(`/machines/${e(id)}`),
   followLogs: (id, onChunk, o) => follow(`/machines/${e(id)}/logs?follow=1`, onChunk, o),
 };
 
