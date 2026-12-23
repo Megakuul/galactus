@@ -149,7 +149,7 @@ func TestRollout(t *testing.T) {
 	go func() { booted.Wait(); close(gone) }()
 	select {
 	case <-gone:
-	case <-time.After(20 * time.Minute):
+	case <-time.After(20 * time.Minute * slow):
 		t.Fatal("the installation does not end")
 	}
 	waitFor(t, "the installer to notice the reboot", 2*time.Minute, func() bool { return strings.Contains(log.String(), "waiting for rolled-out to start") })

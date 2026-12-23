@@ -249,9 +249,12 @@ its first message.
   and the tokens in `internal/deploy/machines_test.go` with a stand-in for the
   installer; the dialogs and the list in headless Chromium against the demo
   server, wide and phone-sized, for the cluster and the fleet. Not run: two real
-  machines side by side, how much memory that takes on the server, and
-  `TestRollout` and `TestClusterInstall` (virtual machines) since that change:
-  jobs on the nodes had no `/dev/kvm`.
+  machines side by side, how much memory that takes on the server.
+- **The two installation tests since D75, D76 and D81**, emulated, because jobs on
+  the nodes get no `/dev/kvm` although the nodes report `kvm`:
+  `TestClusterInstall` installed, booted and joined; its restart at the end, and
+  everything in `TestRollout` after the disk was erased, ran into time limits of
+  the tests that are fixed since. Both have to be run again.
 - **A server with its SSH keys in an unusual place** (D81), as from the console:
   a virtual machine that runs no installer, with sshd on port 2222 and its keys
   only in `/srv/ssh-keys/%u`. With the script from before D81 the installer

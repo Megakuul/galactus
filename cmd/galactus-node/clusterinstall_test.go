@@ -109,14 +109,14 @@ func TestClusterInstall(t *testing.T) {
 	go func() { booted.Wait(); close(gone) }()
 	select {
 	case <-gone:
-	case <-time.After(20 * time.Minute):
+	case <-time.After(20 * time.Minute * slow):
 		t.Fatal("the installation does not end")
 	}
 	waitFor(t, "the installer to notice the reboot", 2*time.Minute, func() bool { return strings.Contains(log.String(), "waiting for s1 to start") })
 	step("installed")
 	svc.Close()
 	endInstaller(t, data)
-	vm.boot()
+	installed := vm.boot()
 	waitFor(t, "the installed system", 3*time.Minute, func() bool { out, err := vm.try("hostname"); return err == nil && out == "s1" })
 	step("the installed system is up")
 
@@ -154,7 +154,7 @@ func TestClusterInstall(t *testing.T) {
 	svc.Close()
 	vm.try("systemctl reboot")
 	waitFor(t, "the machine to go down", time.Minute, func() bool { _, err := vm.try("true"); return err != nil })
-	time.Sleep(3 * time.Second) // QEMU lets go of the disk
+	installed.Wait() // QEMU ends with the reboot and lets go of the disk
 	vm.boot()
 	waitFor(t, "the machine after a reboot", 3*time.Minute, func() bool { _, err := vm.try("true"); return err == nil })
 	running()
