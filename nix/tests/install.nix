@@ -38,6 +38,8 @@ pkgs.testers.runNixOSTest {
   nodes.server = {
     imports = [ modules.galactus ];
     virtualisation.memorySize = 1536;
+    # Without KVM one core takes longer to boot than the driver waits.
+    virtualisation.cores = 4;
     environment.systemPackages = [ pkgs.sqlite ];
     services.galactus = {
       enable = true;
