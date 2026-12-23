@@ -89,6 +89,7 @@ type run struct {
 	closeSocket   func() error
 	extraRO       []string
 	egress        *egress
+	nix           *nixStore // the way to the project's store; nil without one
 	deltas        *coalescer
 	wake          chan struct{}
 	stopped       chan struct{}
@@ -292,6 +293,11 @@ func (r *run) activate(ctx context.Context) error {
 	r.wake = make(chan struct{}, 1)
 	r.stopped = make(chan struct{})
 	r.loopDone = make(chan struct{})
+	r.touchCache()
+	if r.nix, err = r.newNixStore(); err != nil {
+		// Then nix makes a private store, which the cleanup deletes.
+		m.log.Warn("session: the project's nix store cannot be used", "session", r.id, "err", err)
+	}
 	go r.loop()
 	return nil
 }
@@ -1260,9 +1266,11 @@ func (r *run) shutdownIf(detail string, may func() bool) bool {
 			r.m.log.Warn("session: closing the agent socket", "session", r.id, "err", err)
 		}
 	}
+	r.nix.close()
 	if r.egress != nil {
 		r.egress.close()
 	}
+	r.touchCache()
 	r.mu.Lock()
 	pausing := r.meta.Pause != nil && !r.meta.Pause.Settled
 	if pausing && detail != "" {

@@ -392,8 +392,9 @@ job logs, none of it ever deleted.
   new starts (D83).
 - [x] 2. Cleanup of what sessions leave behind: caches when a session ends, the
   whole folder after a number of days (D84), also for sessions that ended before.
-- [ ] 3. One shared Nix store for sessions instead of a private one each, with the
-  protection of M2 kept.
+- [x] 3. One shared Nix store for the sessions of a project instead of a private
+  one each, with the protection of M2 kept (D85). One per project, not one for
+  all: what is in a store can be read by everybody who sees it.
 - [ ] 4. One Go build cache and module cache per project.
 - [ ] 5. Self-update keeps the newest five system generations and collects garbage.
 - [ ] 6. Job logs: a size and an age limit, oldest deleted first.

@@ -111,6 +111,7 @@ module), mode 0700.
 | `projects/<slug>/look/<user>/` | the copy of the default branch a user's project chat reads (D47); replaced as a whole |
 | `accounts/<account>/` | one CLI config home per account: the subscription login and the account's own settings |
 | `sessions/<session>/` | per-session state outside the working tree: `ro/` (settings, hook, the `galactus` link; read-only inside), `home/`, `state/`, `uploads/` (files the user attached). When the session closes, the caches in `home/` are deleted, the rest `folder_days` later (D84) |
+| `caches/<project>/` | what a project's sessions share: `nix/root`, their Nix store (D85). Deleted `folder_days` after its last session |
 | `sessions/chat-<project>-<user>/` | the CLI's files of a project chat, removed whenever its conversation starts anew; `sessions/` in it holds the transcripts and undelivered work it may read (D67), only while an answer is written |
 | `sock/` | one unix socket per session for the `galactus` CLI |
 | `artifacts/<session>/` | files agents handed over (`index.json`, `files/`) |
@@ -202,7 +203,8 @@ The threat is a confused or prompt-injected agent, not a hostile one (D3).
   projects, other accounts, the rest of the data directory or the host home
   (`docs/spikes/sandbox.md`). They share the host network unless the egress
   allowlist is switched on (D24). The account's login is readable inside its
-  sessions; the CLI needs it.
+  sessions; the CLI needs it. The sessions of one project share a Nix store
+  they cannot write to; a nix daemon in a sandbox of its own adds to it (D85).
 - **Credentials** that are not the CLI's own stay outside: the GitHub tokens
   (only in the environment of git processes on the bare repository), the
   users' signing keys (a sandbox asks for a signature over its socket),

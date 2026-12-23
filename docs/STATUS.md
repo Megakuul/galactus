@@ -436,8 +436,16 @@ Tests use small stand-in files and a made-up reading of the free space.
   its home; a restart in between (`internal/session`, `internal/project`, and
   `TestFinishedSessionsClose` end to end).
 
+- **Shared Nix store** (D85): the real nix in two sessions of a project
+  (`TestSharedNixStore`): the second gets what the first built, neither can
+  write to the store or turn the build sandbox off, it outlives the first
+  session. Needs nix and nested sandboxes, so it is skipped in containers and
+  CI; it was run by hand in a session's sandbox on 2026-12-23. By hand with a
+  prototype: `nix shell nixpkgs#hello` from the binary cache.
+
 Never tried on the real server: a disk that really gets short; the first sweep
-over its old sessions.
+over its old sessions; the shared store under the systemd service, with a whole
+devShell in it, and with many sessions at once.
 
 ### Production cluster: what was run
 

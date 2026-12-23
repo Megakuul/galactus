@@ -1,0 +1,148 @@
+package session
+
+import (
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/megakuul/galactus/internal/config"
+	"github.com/megakuul/galactus/internal/core"
+	"github.com/megakuul/galactus/internal/sandbox"
+)
+
+// sh runs a script the way a session's processes run and returns what it
+// printed.
+func (h *harness) sh(id, script string) string {
+	h.t.Helper()
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		h.t.Skip("bash not installed")
+	}
+	if bash, err = filepath.EvalSymlinks(bash); err != nil {
+		h.t.Fatal(err)
+	}
+	p, err := h.m.sb.Start(h.m.lookup(id).spec([]string{bash, "-c", "exec 2>&1\n" + script}, nil, nil))
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	p.Stdin().Close()
+	go io.Copy(io.Discard, p.Stderr())
+	stop := time.AfterFunc(time.Minute, p.Kill)
+	defer stop.Stop()
+	b, _ := io.ReadAll(p.Stdout())
+	p.Wait()
+	return string(b)
+}
+
+// TestSharedNixStore runs the real nix in two sessions of a project and one
+// of another.
+func TestSharedNixStore(t *testing.T) {
+	requireGit(t)
+	sb := config.Sandbox{ExtraROPaths: []string{filepath.Dir(os.Args[0])}} // the fake CLI
+	if _, err := sandbox.New(sb, nil); errors.Is(err, sandbox.ErrUnavailable) {
+		t.Skipf("bubblewrap not usable here: %v", err)
+	}
+	if _, err := exec.LookPath("nix-daemon"); err != nil {
+		t.Skip("nix not installed")
+	}
+	h := newHarness(t, sb)
+	session := func(project string) core.Session {
+		s := h.start(core.StartSession{ProjectID: project, Prompt: "say:done"})
+		h.waitState(s.ID, core.SessionIdle)
+		if h.m.lookup(s.ID).nix == nil {
+			t.Skip("the temporary directory has too long a path for sockets")
+		}
+		return s
+	}
+	a, b := session("p1"), session("p1")
+	const build = `nix --extra-experimental-features nix-command build --offline --no-link --print-out-paths --impure --expr '
+derivation { name = "shared"; system = builtins.currentSystem; builder = "/bin/sh"; args = [ "-c" "SCRIPT" ]; }'`
+	const plain = "echo made > $out"
+	root := h.m.lookup(a.ID).nix.root
+	out := h.sh(a.ID, strings.Replace(build, "SCRIPT", plain, 1))
+	if !strings.Contains(out, "building '") {
+		if strings.Contains(out, "namespace") || strings.Contains(out, "ermission") || strings.Contains(out, "ermitted") {
+			t.Skipf("nix cannot build in a sandbox here: %s", out)
+		}
+		t.Fatalf("the first build: %s", out)
+	}
+	if out := h.sh(b.ID, strings.Replace(build, "SCRIPT", plain, 1)); strings.Contains(out, "building '") || !strings.Contains(out, "-shared") {
+		t.Errorf("the second session did not get what the first one built: %s", out)
+	}
+	if out := h.sh(b.ID, "cat "+root+"/nix/store/*-shared; ls $HOME/.local/share/nix"); !strings.Contains(out, "made") || !strings.Contains(out, "No such file") {
+		t.Errorf("the store as a session sees it: %s", out)
+	}
+
+	// Sessions, and what they have built, cannot change the store, and the
+	// daemon does as it was told, not as its client wants.
+	if out := h.sh(b.ID, "echo x > "+root+"/nix/store/evil; rm -rf "+root+"/nix/store/*-shared; nix --extra-experimental-features nix-command store info"); !strings.Contains(out, "Read-only file system") || !strings.Contains(out, "Trusted: 0") {
+		t.Errorf("a session wrote to the store or is trusted: %s", out)
+	}
+	h.sh(b.ID, strings.Replace(strings.Replace(build, "SCRIPT", "echo x > "+root+"/nix/store/evil; echo y > $out", 1), "--offline", "--offline --option sandbox false --option sandbox-fallback true", 1))
+	if left, _ := filepath.Glob(filepath.Join(root, "nix", "store", "evil")); len(left) > 0 {
+		t.Error("a build wrote to the store")
+	}
+	if left, _ := filepath.Glob(filepath.Join(root, "nix", "store", "*-shared")); len(left) == 0 {
+		t.Error("a session deleted from the store")
+	}
+	// It is not left with the host's daemon either.
+	if out := h.sh(a.ID, "ls /nix/var/nix/daemon-socket"); !strings.Contains(out, "No such file") {
+		t.Errorf("the host's daemon can be seen: %s", out)
+	}
+
+	if err := h.m.Close(ctx, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if out := h.sh(b.ID, "cat "+root+"/nix/store/*-shared"); !strings.Contains(out, "made") {
+		t.Errorf("the store went with the first session: %s", out)
+	}
+	if _, err := os.Stat(filepath.Join(h.base(a.ID), "nx.sock")); !os.IsNotExist(err) {
+		t.Errorf("the socket of the closed session: %v", err)
+	}
+	h.shutdown(h.m)
+	h.waitNoProcesses()
+}
+
+// What a project's sessions shared goes when nobody has used it for the time
+// the files of a session are kept.
+func TestSweepCaches(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	s := h.start(core.StartSession{Prompt: "say:done"})
+	h.waitState(s.ID, core.SessionIdle)
+	h.shutdown(h.m)
+	dir := h.m.projectCache("p1")
+	pkg := filepath.Join(dir, "nix", "root", "nix", "store", "abc")
+	os.MkdirAll(pkg, 0o755)
+	os.WriteFile(filepath.Join(pkg, "f"), []byte("x"), 0o444)
+	os.Chmod(pkg, 0o555)
+	half := filepath.Join(h.cfg.CachesDir(), removingPrefix+"p2")
+	os.MkdirAll(half, 0o755)
+
+	old := time.Now().Add(-8 * 24 * time.Hour)
+	os.Chtimes(dir, old, old)
+	has := func(want bool, why string) {
+		t.Helper()
+		if err := h.m.sweepCaches(ctx, 7); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(pkg); (err == nil) != want {
+			t.Errorf("%s: %v", why, err)
+		}
+	}
+	has(true, "a session is open")
+	got, _ := h.store.GetSession(ctx, s.ID)
+	got.State = core.SessionClosed
+	_ = h.store.PutSession(ctx, got)
+	os.Chtimes(dir, time.Now(), time.Now())
+	has(true, "used just now")
+	os.Chtimes(dir, old, old)
+	has(false, "nobody used it for a week")
+	if _, err := os.Stat(half); !os.IsNotExist(err) {
+		t.Errorf("an interrupted deletion was not finished: %v", err)
+	}
+}

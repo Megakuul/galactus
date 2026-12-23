@@ -5,8 +5,11 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"time"
 
+	"github.com/megakuul/galactus/internal/core"
 	"github.com/megakuul/galactus/internal/rmtree"
 )
 
@@ -72,4 +75,56 @@ func within(home, rel string) (string, bool) {
 		}
 	}
 	return dir, true
+}
+
+// projectCache is the directory with what the sessions of a project share.
+func (m *Manager) projectCache(projectID string) string {
+	return filepath.Join(m.cfg.CachesDir(), projectID)
+}
+
+// touchCache notes that the project's shared caches are in use.
+func (r *run) touchCache() {
+	dir := r.m.projectCache(r.s.ProjectID)
+	if os.MkdirAll(dir, 0o700) == nil {
+		now := time.Now()
+		_ = os.Chtimes(dir, now, now)
+	}
+}
+
+// projectInUse reports whether a session of the project is open. In doubt
+// one is.
+func (m *Manager) projectInUse(ctx context.Context, projectID string) bool {
+	sessions, err := m.deps.Store.ListSessions(ctx, projectID)
+	return err != nil || slices.ContainsFunc(sessions, func(s core.Session) bool { return s.State != core.SessionClosed })
+}
+
+// sweepCaches deletes what the sessions of a project shared once no session
+// of it is open and none was for the time the files of sessions are kept.
+func (m *Manager) sweepCaches(ctx context.Context, days int) error {
+	dir := m.cfg.CachesDir()
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, e := range entries {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if strings.HasPrefix(e.Name(), removingPrefix) {
+			_, err := rmtree.Remove(ctx, filepath.Join(dir, e.Name()))
+			errs = append(errs, err)
+			continue
+		}
+		used, err := e.Info()
+		if err != nil || time.Since(used.ModTime()) < time.Duration(days)*24*time.Hour || m.projectInUse(ctx, e.Name()) {
+			continue
+		}
+		_, err = m.removeDir(ctx, dir, e.Name())
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
 }

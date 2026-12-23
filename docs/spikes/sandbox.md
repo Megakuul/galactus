@@ -97,11 +97,30 @@ and memory caps do not apply and store writes are bounded only by the disk;
 and fixed-output derivations are fetched by the daemon on the host's
 network, so an agent can reach any host and carry data out in request URLs
 whatever the egress mode says. With it off there is no socket inside and no
-`NIX_REMOTE`; `nix` on the PATH can still evaluate, but cannot build. The
-project's toolchain is then used the way the rules already ask for anything
-heavy: `galactus run`, which builds the flake's environment on a node
-(R6.3). An owner who turns it on should also limit the daemon on the host
+way to the host's daemon; `nix` uses the project's own store instead (next
+paragraph). Anything heavy still belongs on a node (R6.3). An owner who turns it on should also limit the daemon on the host
 (`max-jobs`, `cores`, a cgroup limit on `nix-daemon.service`).
+
+**The project's own store** (D85). Without a daemon nix used to make a private
+store in every session's home, 3.5 GB each. Now the sessions of a project share
+`<data>/caches/<project>/nix/root`, bound read-only, with
+`NIX_REMOTE=unix://<session>/nx.sock?root=<store>`. For every connection to that
+socket galactusd starts `nix-daemon --stdio --force-untrusted` in a sandbox like
+the session's, so nothing of M2 comes back:
+
+| M2 was | Here |
+|---|---|
+| builds run outside the session's CPU and memory limits | the daemon and its builds have the same limits as a process of the session; at most four at a time per session |
+| fetches use the host's network | the only network is the session's own proxy, with its egress mode |
+| the host's store is written to | only this one store is writable; the host's stays read-only |
+
+The client is not trusted: `sandbox = false` from a session is ignored, builds
+always run in Nix's sandbox, and an output can only come from its derivation, a
+signature or its own content. `TestSharedNixStore` checks this with the real nix.
+What remains: everything in the store can be read by the project's other
+sessions (hence one store per project, not one for all), and a session can
+ask for a garbage collection of it, which costs the others a download or build.
+`--force-untrusted` needs Nix's experimental feature `daemon-trust-override`.
 
 ### Things an administrator may want to add
 

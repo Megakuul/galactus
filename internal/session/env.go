@@ -90,6 +90,7 @@ func (r *run) spec(argv, extraEnv []string, pty *sandbox.Winsize) sandbox.Spec {
 	if gitDir != "" {
 		spec.RW = append(spec.RW, gitDir)
 	}
+	r.nix.extend(&spec)
 	return spec
 }
 
