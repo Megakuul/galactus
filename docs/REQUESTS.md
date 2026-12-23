@@ -296,7 +296,16 @@ says "refuses jobs" instead of "online", and the helper names the NixOS option
 that is missing, also while it is being set up. Tested; the new helper has not run on the two machines.
 
 - [ ] **For the owner:** `linus.laptop.nix` and `linus.desktop.home` were enrolled
-  with "Only run jobs in containers" and have only Docker with a root daemon. On
-  each, either set `virtualisation.podman.enable = true;`, rebuild and restart the
-  helper, or run `galactus-node config --require-isolation=false`. Nothing else
-  can (D33).
+  with "Only run jobs in containers" and have only Docker with a root daemon.
+  Update and restart the helper on each: since D70 it brings podman along. Or
+  allow jobs without isolation there with `galactus-node config --isolation=none`.
+  Nothing else can (D33).
+
+### Written down as an idea, started 2026-12-23 (isolation levels)
+the current power fleet node and also the macos thing say not isolated... why not? help me understand? Can you make nodes configurable that I can say e.g. "no isolation" "strong isolation" or something like this to decide how strong the isolation is based on if the machine otherwise contains critical data or workloads? (e.g. that no isolation is just fine e.g. on mac or on a windows or on a server but that I can like make the security very strong and maybe even layered for personal machines that contain tokens etc)?
+
+**Audit:** [x] Each node has a level: none, auto, standard or strong (D70), set on
+the machine or on its page in the console; the stricter one counts. Strong is
+layered and Linux only. Why a node is not isolated is in
+[node-install.md](node-install.md#after-enrolling) and on the node's page. What
+was tested and what was not is in `docs/STATUS.md`.

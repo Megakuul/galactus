@@ -129,7 +129,7 @@ startup.
 
 Since then: accounts are checked through their CLIs (models, plan, usage;
 D35); the node helper can install itself as a user service and refuse
-unisolated jobs (D33), and the scheduler places no job on a node that does;
+unisolated jobs (D33, levels: D70), and the scheduler places no job on a node that does;
 projects show an icon found in their repository;
 jobs survive the loss of their machine, or too little memory, by running
 again (D36, D63); the Go build of the flake has one derivation per package
@@ -267,6 +267,28 @@ Not run:
   fast is the right threshold for the notice (`betterFactor`).
 - `flake.nix` is read as text: systems that come from another file are
   taken as "says nothing", and then nothing is claimed.
+
+### Isolation levels (D70): what was run
+
+- In a NixOS VM (`vm-isolation`, `nix/tests/isolation.nix`): a machine without
+  podman and with an ordinary user isolates with the podman the helper brings
+  along, and a user Nix trusts is refused `strong`; on a machine set up with
+  the module, the runner's container tests and one job each on `standard` and
+  `strong` with the same probes. KVM was not available, so it ran emulated and
+  took ten minutes.
+- On the Linux server node: the walls of `strong` alone (routes, capabilities,
+  Landlock) in a namespace of the test's own.
+- On the Mac: the sandbox keeps a job from the home directory, keychains,
+  launchd, `open` and AppleEvents, while clang, Go, HTTPS and a Nix build work.
+- The console in headless Chromium against the demo server, wide and phone-sized.
+
+That VM also showed that jobs in containers on NixOS never had the system's
+programs or GPU drivers, because `/run/current-system` and `/run/opengl-driver`
+are symlinks; fixed. A project with a flake did not notice the missing programs.
+
+Not run: the new helper on the owner's desktop and laptop; `strong` with a GPU,
+with a VPN or on a distribution other than NixOS; Xcode and simulators in the
+macOS sandbox. Windows only compiles, and has no isolation to test.
 
 ### Production cluster: what was run
 
