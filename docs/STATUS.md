@@ -399,6 +399,30 @@ Not run: GitHub.com with two real tokens, and its "Verified" mark for these
 signatures. A project's very first commit ("Start ...") names its creator but is
 not signed.
 
+### Closing finished sessions (D82): what was run
+
+- Tests of `internal/session` with stand-ins for every case: an idea left
+  alone, one the user took part in, undelivered work, open questions, jobs, an
+  interrupted turn, a handoff successor in the same tree, a delegate, a message
+  that arrives while the session closes, a restart at each step, and what
+  sessions closed earlier left behind. Also with `-race`.
+- `internal/project` with real git and a fake GitHub: delivered, pushed
+  automatically but not delivered, pull requests open, closed, and merged by
+  squashing with the branch deleted.
+- `TestFinishedSessionsClose` end to end: a shipped idea closes, its directory
+  with a read-only store is gone from the disk, and one with an undelivered
+  commit stays until it is shipped.
+- The settings and the session panel in headless Chromium against the demo
+  server.
+
+The sandboxed tests ran on `thebeast` and `linus.laptop.nix` with the wrapper
+named above.
+
+Not run: the first sweep on the real control plane, with a private store made
+by Nix itself and the leftovers of its old sessions. The log says for each
+session what it freed (`deleted the files of a closed session`). The database
+is not made smaller by this: conversations stay.
+
 ### Production cluster: what was run
 
 Built on 2026-12-23 (D66, `docs/cluster.md`).
