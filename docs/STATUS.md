@@ -148,6 +148,12 @@ checked in headless Chromium only. How fast a weak phone draws the backdrop
 was not measured. `Assisted-by` (D65) is tested with real git, not yet with an
 agent in a session.
 
+The click sounds (tap, switches, sliders, copy) are short and almost dry since
+the owner heard the earlier ones as hollow; the other sounds are as in D54. They
+were measured in headless Chromium; the owner has not judged the new ones yet.
+Next here: the owner's verdict on the clicks and on the strength of the
+backdrop, and a GitHub account for Galactus if its commits should show the icon.
+
 Project chat (D47): the console was driven in headless Chromium against the
 demo server; the server side runs with stand-ins for all CLIs, and with the
 real Claude Code against a mock API in the real sandbox. Not tried: an answer
