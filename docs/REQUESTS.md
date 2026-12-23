@@ -260,3 +260,12 @@ none to erase.
 - By design a person still has to do two things when a server dies: point the
   DNS records to another server, and decide to start services with data from
   their backup.
+
+### Written down as an idea, started 2026-12-23 (Ask knows the sessions)
+the ask agent thing should have knowledge about all running sessions / should be able to read them so he can understand it
+
+**Audit:** [x] Ask can read everything said and done in every open session of the
+project and in the latest closed ones, and the work the open ones have not
+delivered (D67, tested; with the real Claude Code against a stand-in for its
+API). Not tried with a real model. Sessions of other projects stay out of reach;
+whether they should be is a question to the owner.

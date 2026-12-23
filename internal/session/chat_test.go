@@ -195,7 +195,7 @@ func TestProjectState(t *testing.T) {
 	h.waitState(s.ID, core.SessionIdle)
 	h.inbox.ask(s.ID)
 	p, _ := h.projects.Get(ctx, "p1")
-	got := h.m.projectState(ctx, p, "0123456789abcdef")
+	got := h.m.projectState(ctx, p, "0123456789abcdef", nil)
 	for _, want := range []string{"Open sessions: 1", "last told: say:the_parser_is_done", "last said: the parser is done", "Questions waiting for the user: 1", "a dark mode", "at 0123456789ab;"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("no %q in\n%s", want, got)

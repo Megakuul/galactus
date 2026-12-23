@@ -58,6 +58,8 @@ type Session struct {
 	// "Generated with" lines) is switched off where the CLI has a switch.
 	// Only Claude Code has one; the project's push check covers the rest.
 	NoAttribution bool
+	// ReadDirs are directories outside WorkDir that a Looker may read.
+	ReadDirs []string
 }
 
 // Command is a process to run inside the session's sandbox.

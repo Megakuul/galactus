@@ -353,10 +353,13 @@ finished, what is missing, why something was decided. It opens on the project
 you are looking at; the list at its top switches to another.
 
 An agent answers. It reads a fresh copy of the default branch and is told
-what the open sessions were last asked and said, and which questions, ideas,
-deliveries and (for administrators) deployments there are. It cannot change
-anything, and no session notices. Work a session has not delivered yet is
-known only from what the session says about it.
+which sessions, questions, ideas, deliveries and (for administrators)
+deployments there are. It can also read the sessions of the project: all that
+was said and done in every open one and in the latest closed ones (of a very
+long session the newest part), and the commits the open ones have not delivered
+yet. Of changes that are not committed it sees the file names, and the edits as
+far as the session's transcript shows them. Everything is as it was when you
+asked. It cannot change anything, and no session notices.
 
 The chat is yours alone, one per project, and stays until you forget it with
 the bin: close it, come back on another device, ask on. An answer is finished

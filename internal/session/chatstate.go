@@ -30,7 +30,9 @@ type deliveriesProvider interface {
 // projectState describes for the project chat what is not in the
 // repository: sessions, questions, ideas, deliveries, deployments. What
 // cannot be read is named as missing rather than left out.
-func (m *Manager) projectState(ctx context.Context, p core.Project, commit string) string {
+//
+// files are the sessions' files the chat can read (writeTranscripts).
+func (m *Manager) projectState(ctx context.Context, p core.Project, commit string, files map[string]sessionFiles) string {
 	now := time.Now()
 	var b strings.Builder
 	line := func(format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) }
@@ -55,14 +57,7 @@ func (m *Manager) projectState(ctx context.Context, p core.Project, commit strin
 	if sessions, err := m.deps.Store.ListSessions(ctx, p.ID); err != nil {
 		missing("sessions", err)
 	} else {
-		var open, closed []core.Session
-		for _, s := range sessions {
-			if s.State == core.SessionClosed {
-				closed = append(closed, s)
-			} else {
-				open = append(open, s)
-			}
-		}
+		open, closed := splitSessions(sessions)
 		line("\nOpen sessions: %d", len(open))
 		for i, s := range recent(open, stateOpenSessions) {
 			model := ""
@@ -78,12 +73,24 @@ func (m *Manager) projectState(ctx context.Context, p core.Project, commit strin
 				line("   last said: %s", oneLine(said, 900))
 			}
 			m.openJobs(ctx, s.ID, line)
+			if f := files[s.ID]; f.transcript != "" {
+				line("   everything said and done in it: %s", f.transcript)
+			}
+			if f := files[s.ID]; f.work != "" {
+				line("   its work that is not delivered: %s", f.work)
+			}
+		}
+		if len(open) > stateOpenSessions {
+			line("The others, in short:")
+			for _, s := range recent(open, len(open))[stateOpenSessions:] {
+				line("- %q: %s%s", oneLine(s.Title, 200), stateWord(s), transcriptWord(files[s.ID]))
+			}
 		}
 		if len(closed) > 0 {
 			line("\nClosed sessions: %d, the latest:", len(closed))
 			for _, s := range recent(closed, stateClosedSessions) {
 				_, said := m.lastWords(ctx, s.ID)
-				line("- %q, closed %s: %s", s.Title, ago(s.UpdatedAt), firstNonEmpty(oneLine(said, 300), "(said nothing)"))
+				line("- %q, closed %s: %s%s", s.Title, ago(s.UpdatedAt), firstNonEmpty(oneLine(said, 300), "(said nothing)"), transcriptWord(files[s.ID]))
 			}
 		}
 	}
@@ -137,6 +144,24 @@ func (m *Manager) projectState(ctx context.Context, p core.Project, commit strin
 		}
 	}
 	return b.String()
+}
+
+func splitSessions(all []core.Session) (open, closed []core.Session) {
+	for _, s := range all {
+		if s.State == core.SessionClosed {
+			closed = append(closed, s)
+		} else {
+			open = append(open, s)
+		}
+	}
+	return open, closed
+}
+
+func transcriptWord(f sessionFiles) string {
+	if f.transcript == "" {
+		return ""
+	}
+	return " (transcript: " + f.transcript + ")"
 }
 
 func stateWord(s core.Session) string {

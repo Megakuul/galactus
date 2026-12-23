@@ -154,6 +154,11 @@ were measured in headless Chromium; the owner has not judged the new ones yet.
 Next here: the owner's verdict on the clicks and on the strength of the
 backdrop, and a GitHub account for Galactus if its commits should show the icon.
 
+Project chat reading the sessions (D67): tested with the stand-ins in the real
+sandbox, and with the real Claude Code against a mock API (its Read tool and its
+shell both reach the transcripts). Not tried: a real model, so whether it reads
+them when it should, and what long transcripts cost.
+
 Project chat (D47): the console was driven in headless Chromium against the
 demo server; the server side runs with stand-ins for all CLIs, and with the
 real Claude Code against a mock API in the real sandbox. Not tried: an answer

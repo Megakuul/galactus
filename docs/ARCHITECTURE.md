@@ -110,7 +110,7 @@ module), mode 0700.
 | `projects/<slug>/look/<user>/` | the copy of the default branch a user's project chat reads (D47); replaced as a whole |
 | `accounts/<account>/` | one CLI config home per account: the subscription login and the account's own settings |
 | `sessions/<session>/` | per-session state outside the working tree: `ro/` (settings, hook, the `galactus` link; read-only inside), `home/`, `state/`, `uploads/` (files the user attached) |
-| `sessions/chat-<project>-<user>/` | the CLI's files of a project chat, removed whenever its conversation starts anew |
+| `sessions/chat-<project>-<user>/` | the CLI's files of a project chat, removed whenever its conversation starts anew; `sessions/` in it holds the transcripts and undelivered work it may read (D67), only while an answer is written |
 | `sock/` | one unix socket per session for the `galactus` CLI |
 | `artifacts/<session>/` | files agents handed over (`index.json`, `files/`) |
 | `joblogs/` | stored output of jobs, capped per job |

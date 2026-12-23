@@ -289,6 +289,10 @@ func (p *fakeProjects) LookCopy(ctx context.Context, projectID, key string) (str
 	return dir, "0123456789abcdef", os.WriteFile(filepath.Join(dir, "docs", "STATUS.md"), []byte("the status\n"), 0o644)
 }
 
+func (p *fakeProjects) Undelivered(_ context.Context, _, sessionID string, _ int) (string, error) {
+	return "diff of " + sessionID, nil
+}
+
 func (p *fakeProjects) PullRequests(context.Context, string, int) ([]core.PullRequestOpened, error) {
 	return nil, nil
 }

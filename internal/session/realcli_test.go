@@ -37,7 +37,7 @@ import (
 )
 
 // mockAPI answers /v1/messages. What it says is scripted by the last user
-// message: MOCK:text:{…} MOCK:think MOCK:bash:{cmd} MOCK:bgbash:{cmd}
+// message: MOCK:text:{…} MOCK:read:{path} MOCK:think MOCK:bash:{cmd} MOCK:bgbash:{cmd}
 // MOCK:slow MOCK:limit. After a tool result it says "The tool finished."
 type mockAPI struct {
 	mu       sync.Mutex
@@ -50,6 +50,7 @@ type mockRequest struct {
 	Stream bool
 	Last   string
 	System string
+	Result string // the output of the tools that ran
 }
 
 var mockDirective = regexp.MustCompile(`MOCK:(\w+)(?::\{(.*?)\})?`)
@@ -85,7 +86,7 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_ = json.Unmarshal(body, &req)
 	// The text of the user messages after the last assistant message.
 	var texts []string
-	toolResult := false
+	toolResult, result := false, ""
 	start := 0
 	for i, msg := range req.Messages {
 		if msg.Role == "assistant" {
@@ -102,14 +103,16 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		var blocks []struct {
-			Type string `json:"type"`
-			Text string `json:"text"`
+			Type    string          `json:"type"`
+			Text    string          `json:"text"`
+			Content json.RawMessage `json:"content"`
 		}
 		_ = json.Unmarshal(msg.Content, &blocks)
 		for _, b := range blocks {
 			switch {
 			case b.Type == "tool_result":
 				toolResult = true
+				result += string(b.Content)
 			case b.Type == "text" && !strings.Contains(b.Text, "<system-reminder>"):
 				texts = append(texts, b.Text)
 			}
@@ -117,7 +120,7 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	last := strings.Join(texts, "\n")
 	m.mu.Lock()
-	m.requests = append(m.requests, mockRequest{Model: req.Model, Effort: req.Output.Effort, Stream: req.Stream, Last: last, System: string(req.System)})
+	m.requests = append(m.requests, mockRequest{Model: req.Model, Effort: req.Output.Effort, Stream: req.Stream, Last: last, System: string(req.System), Result: result})
 	m.mu.Unlock()
 
 	type block struct {
@@ -140,6 +143,8 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				blocks = append(blocks, block{kind: "thinking", a: "let me think about this carefully"})
 			case "bash":
 				blocks = append(blocks, block{kind: "tool", a: "Bash", input: map[string]any{"command": d[2], "description": "mock command"}})
+			case "read":
+				blocks = append(blocks, block{kind: "tool", a: "Read", input: map[string]any{"file_path": d[2]}})
 			case "bgbash":
 				blocks = append(blocks, block{kind: "tool", a: "Bash", input: map[string]any{"command": d[2], "description": "mock background command", "run_in_background": true}})
 			case "slow":
@@ -509,6 +514,20 @@ func TestRealClaudeChat(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(filepath.Join(h.projects.dir("look-installation"), "docs", "STATUS.md")); string(b) != "the status\n" {
 		t.Errorf("the copy was changed: %q", b)
+	}
+	// The transcript of a session lies outside the working directory: its
+	// own tool may read it as well as the shell.
+	s := h.start(core.StartSession{Agent: core.AgentCodex, Prompt: "say:the_parser_is_done"})
+	h.waitState(s.ID, core.SessionIdle)
+	file := filepath.Join(h.m.chatDir("p1", "installation"), "sessions", s.ID+".md")
+	for _, q := range []string{"MOCK:read:{" + file + "}", "MOCK:bash:{tail -n 5 " + file + "}"} {
+		if _, err := h.ask(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+		seen := mock.seen()
+		if r := seen[len(seen)-1]; !strings.Contains(r.Result, "AGENT: the parser is done") {
+			t.Errorf("%s gave %q", q, r.Result)
+		}
 	}
 	if _, err := h.ask(ctx, "MOCK:limit"); err != nil {
 		t.Fatal(err)

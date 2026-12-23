@@ -259,6 +259,11 @@ func (c Claude) Look(s Session, prompt string) (Command, error) {
 	default:
 		argv = append(argv, "--resume", s.Ref)
 	}
+	// Without this, reading outside the working directory needs a permission
+	// that nobody is there to give.
+	for _, d := range s.ReadDirs {
+		argv = append(argv, "--add-dir", d)
+	}
 	return Command{Argv: argv, Env: c.env(s), Stdin: []byte(prompt), CloseStdin: true}, nil
 }
 
