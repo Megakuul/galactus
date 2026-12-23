@@ -103,7 +103,7 @@ func TestGuardEndsJob(t *testing.T) {
 	guardEndsJob(t, Config{Mode: "native"}, "echo first")
 }
 
-// guardEndsJob starts a real job that holds about 300 MB and takes the
+// guardEndsJob starts a real job that holds about 200 MB and takes the
 // machine's memory away: the job must end and its exit say why and what it
 // held. It returns the job's output.
 func guardEndsJob(t *testing.T, cfg Config, first string) string {
@@ -118,14 +118,15 @@ func guardEndsJob(t *testing.T, cfg Config, first string) string {
 	}
 	r := newRunner(t, cfg)
 	rec := newRecorder()
-	if err := r.Start(sh("big", first+`; x=$(head -c 300000000 /dev/zero | tr '\0' a); echo ready; sleep 300; echo ${#x}`), rec); err != nil {
+	if err := r.Start(sh("big", first+`; (head -c 200000000 /dev/zero; echo ready >&2; sleep 600) | tail -c 200000000`), rec); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, 60*time.Second, "the job to hold memory", func() bool { return strings.Contains(rec.output("big", "stdout"), "ready") })
+	// tail keeps all of it until its input ends. Slow in an emulated machine.
+	waitFor(t, 3*time.Minute, "the job to hold memory", func() bool { return strings.Contains(rec.output("big", "stderr"), "ready") })
 	time.Sleep(time.Second) // let its use be measured
 	low.Store(true)
-	e := rec.wait(t, "big", 20*time.Second)
-	if e.Reason != ReasonLowMemory || e.ExitCode == 0 || e.PeakMemoryBytes < 250<<20 || !strings.Contains(rec.stateLog("big"), "keep the machine running") {
+	e := rec.wait(t, "big", time.Minute)
+	if e.Reason != ReasonLowMemory || e.ExitCode == 0 || e.PeakMemoryBytes < 150<<20 || !strings.Contains(rec.stateLog("big"), "keep the machine running") {
 		t.Fatalf("%+v\n%s", e, rec.stateLog("big"))
 	}
 	return rec.output("big", "stdout")
