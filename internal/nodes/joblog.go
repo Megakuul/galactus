@@ -654,9 +654,13 @@ func (s *Service) runPrune() {
 	}
 }
 
-// pruneJobLogs keeps the log directory under its total cap by deleting the
-// stored output of the jobs that were written to longest ago. Open jobs are
-// never touched.
+// PruneJobLogs applies the limits on stored output now. The age limit needs
+// it to run now and then without a job ending.
+func (s *Service) PruneJobLogs() { s.pruneJobLogs() }
+
+// pruneJobLogs deletes stored output older than JobLogMaxAge and keeps the
+// log directory under its total cap by deleting that of the jobs written to
+// longest ago. Open jobs are never touched.
 func (s *Service) pruneJobLogs() {
 	s.pruneMu.Lock()
 	defer s.pruneMu.Unlock()
@@ -697,9 +701,6 @@ func (s *Service) pruneJobLogs() {
 		}
 		total += info.Size()
 	}
-	if total <= s.JobLogDirBytes {
-		return
-	}
 	// The open set is read after the listing: every listed file of a job
 	// that is open now is therefore protected.
 	s.mu.Lock()
@@ -723,8 +724,9 @@ func (s *Service) pruneJobLogs() {
 		}
 		return list[a].id < list[b].id
 	})
+	oldest := s.now().Add(-s.JobLogMaxAge)
 	for _, st := range list {
-		if total <= s.JobLogDirBytes {
+		if total <= s.JobLogDirBytes && !st.mod.Before(oldest) {
 			return
 		}
 		for _, f := range st.files {

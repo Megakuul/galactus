@@ -1,5 +1,5 @@
 // Package storage spreads the large directories of the control plane over the
-// disks of the server (decision D87): session directories, working trees,
+// disks of the server (decision D89): session directories, working trees,
 // artifacts and what the sessions of a project share. The database, the repositories and everything else small stay in
 // the data directory.
 //

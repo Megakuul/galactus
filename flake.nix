@@ -248,7 +248,9 @@
             git
             jq
             lib
+            nix
             openssh
+            runCommand
             stdenv
             writeText
             ;

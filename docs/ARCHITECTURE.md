@@ -79,7 +79,7 @@ modules, not its siblings; `internal/app` imports them all.
 | `node/winenv` | Windows toolchain from `scoopfile.json` and `.vsconfig` (never run on Windows). |
 | `node/nodetest` | An in-process control plane for testing the helper. |
 | `winvm` | The Windows guest on QEMU/KVM: disk, firmware, unattended install, live CPU and memory share. |
-| `storage` | Which disk a session's directories, working tree and artifacts and a project's caches are on (D87). |
+| `storage` | Which disk a session's directories, working tree and artifacts and a project's caches are on (D89). |
 | `hoststat` | How the control plane's own machine is doing, for Fleet > This server. |
 | `e2e` | End-to-end tests: the control plane as `app` wires it, the real `galactus` CLI and node helper, a fake GitHub and the fake CLI. |
 
@@ -117,7 +117,7 @@ module), mode 0700.
 | `sessions/chat-<project>-<user>/` | the CLI's files of a project chat, removed whenever its conversation starts anew; `sessions/` in it holds the transcripts and undelivered work it may read (D67), only while an answer is written |
 | `sock/` | one unix socket per session for the `galactus` CLI |
 | `artifacts/<session>/` | files agents handed over (`index.json`, `files/`) |
-| `joblogs/` | stored output of jobs, capped per job |
+| `joblogs/` | stored output of jobs: 16 MB per job, 256 MB in all, 30 days (D88) |
 | `global-config.git` | mirror of the global defaults repository |
 | `deploy/keys/` | deployment SSH private keys (0600) |
 | `deploy/known_hosts/`, `deploy/cm/`, `deploy/git/` | generated known_hosts per target, SSH connection sockets, the repository used to export commits |
