@@ -31,11 +31,15 @@ type localConfig struct {
 	// MaxCores and MaxMemoryBytes cap the limits the control plane can set.
 	MaxCores       float64 `json:"max_cores,omitempty"`
 	MaxMemoryBytes uint64  `json:"max_memory_bytes,omitempty"`
-	// RequireIsolation: run jobs only in containers; where the runner has
-	// none, refuse them all. The one setting that restricts instead of
-	// allowing, so a missing file still means the most permissive reading
-	// of it; `enrol` therefore writes the file with every decision spelled
-	// out.
+	// Isolation is the least isolation jobs must have here; from "standard"
+	// on, jobs that cannot get it are refused. The one setting that
+	// restricts instead of allowing, so a missing file still means the most
+	// permissive reading of it; `enrol` therefore writes the file with every
+	// decision spelled out.
+	Isolation proto.Isolation `json:"isolation,omitempty"`
+	// RequireIsolation is what Isolation was before it had levels. It is
+	// written along (true from "standard" on) for a helper of that time that
+	// is installed again, and read from files that have nothing else.
 	RequireIsolation bool `json:"require_isolation"`
 	// KeepAwake: ask the operating system not to sleep while the helper
 	// runs (awake.go). Not a permission; `setup` switches it on.
@@ -61,7 +65,19 @@ func loadConfig(stateDir string) (localConfig, error) {
 	if c.MaxCores < 0 {
 		return localConfig{}, fmt.Errorf("%s: max_cores is negative", filepath.Join(stateDir, configFile))
 	}
+	level, err := proto.ParseIsolation(string(c.Isolation))
+	if err != nil {
+		return localConfig{}, fmt.Errorf("%s: %w", filepath.Join(stateDir, configFile), err)
+	}
+	if c.RequireIsolation {
+		level = proto.StricterIsolation(level, proto.IsolationStandard)
+	}
+	c.setIsolation(level)
 	return c, nil
+}
+
+func (c *localConfig) setIsolation(level proto.Isolation) {
+	c.Isolation, c.RequireIsolation = level, level.AtLeast(proto.IsolationStandard)
 }
 
 func saveConfig(stateDir string, c localConfig) error {
@@ -87,13 +103,14 @@ func consentFlags(fs *flag.FlagSet) func(c *localConfig) (changed bool, err erro
 	display := fs.Bool("allow-display", false, "let container jobs use this machine's real display session; they can see and control it (stored; =false revokes)")
 	cores := fs.Float64("max-cores", 0, "most cores the control plane can grant jobs, whatever limits it sends (stored; 0: no local cap)")
 	mem := fs.String("max-memory", "", "most memory the control plane can grant jobs, e.g. 8GiB (stored; 0: no local cap)")
-	isolation := fs.Bool("require-isolation", false, requireIsolationHelp())
+	isolation := fs.String("isolation", "", isolationHelp())
+	require := fs.Bool("require-isolation", false, "older name of --isolation=standard (=false: --isolation=auto)")
 	awake := new(bool)
 	if runtime.GOOS != "windows" { // setup changes the power plans there
 		awake = fs.Bool("keep-awake", false, "ask this system not to sleep while the helper runs (stored; =false lets it sleep)")
 	}
 	return func(c *localConfig) (bool, error) {
-		before := *c
+		before, chosen := *c, false
 		var err error
 		fs.Visit(func(f *flag.Flag) {
 			switch f.Name {
@@ -114,8 +131,23 @@ func consentFlags(fs *flag.FlagSet) func(c *localConfig) (changed bool, err erro
 					err = perr
 				}
 				c.MaxMemoryBytes = uint64(n)
-			case "require-isolation":
-				c.RequireIsolation = *isolation
+			case "isolation":
+				level, perr := proto.ParseIsolation(*isolation)
+				if perr != nil {
+					err = perr
+					return
+				}
+				c.setIsolation(level)
+				chosen = true
+			case "require-isolation": // visited after "isolation"
+				switch {
+				case chosen && *require != c.RequireIsolation:
+					err = errors.New("--isolation and --require-isolation contradict each other: give only --isolation")
+				case *require && !c.RequireIsolation:
+					c.setIsolation(proto.IsolationStandard)
+				case !*require && c.RequireIsolation:
+					c.setIsolation(proto.IsolationAuto)
+				}
 			case "keep-awake":
 				c.KeepAwake = *awake
 			}
@@ -124,28 +156,37 @@ func consentFlags(fs *flag.FlagSet) func(c *localConfig) (changed bool, err erro
 	}
 }
 
-// requireIsolationHelp says on macOS and Windows what the flag amounts to
-// there: the helper has no isolation on those systems (decision D5).
-func requireIsolationHelp() string {
-	h := "only run jobs in rootless containers; while no container runtime works here, refuse every job instead of running it as this user (stored; =false revokes)"
+// isolationMeaning is each level in a few words, as shown behind it.
+var isolationMeaning = map[proto.Isolation]string{
+	proto.IsolationNone:     "jobs run directly as this user and reach everything this user can",
+	proto.IsolationAuto:     "in containers where they work, otherwise directly as this user",
+	proto.IsolationStandard: "in a container (Linux) or the system's sandbox (macOS), or not at all",
+	proto.IsolationStrong:   "standard and more walls: no private network, display or tunnels to this machine; or not at all",
+}
+
+func isolationHelp() string {
+	h := "how strongly jobs are kept away from the rest of this machine (stored). The console can only raise it"
+	for _, l := range proto.IsolationLevels {
+		h += fmt.Sprintf(".\n%s: %s", l, isolationMeaning[l])
+	}
 	switch runtime.GOOS {
 	case "darwin":
-		h += ". On macOS jobs are never isolated: with this set the node runs no jobs at all"
+		h += ".\nmacOS has no strong isolation: with it this node runs no jobs"
 	case "windows":
-		h += ". On Windows jobs are never isolated: with this set the node runs no jobs at all"
+		h += ".\nWindows has no isolation: with standard or strong this node runs no jobs"
 	}
 	return h
 }
 
 func (c localConfig) policy() runner.Policy {
-	return runner.Policy{AllowLocalTunnels: c.AllowLocalTunnels, AllowDisplay: c.AllowDisplay, MaxCores: c.MaxCores, MaxMemoryBytes: c.MaxMemoryBytes, RequireIsolation: c.RequireIsolation}
+	return runner.Policy{AllowLocalTunnels: c.AllowLocalTunnels, AllowDisplay: c.AllowDisplay, MaxCores: c.MaxCores, MaxMemoryBytes: c.MaxMemoryBytes, Isolation: c.Isolation}
 }
 
 // report is the configuration as the control plane is told it.
 func (c localConfig) report() *proto.OwnerSettings {
 	return &proto.OwnerSettings{
 		AllowScreenshots: c.AllowScreenshots, AllowLocalTunnels: c.AllowLocalTunnels, AllowDisplay: c.AllowDisplay,
-		RequireIsolation: c.RequireIsolation, MaxCores: c.MaxCores, MaxMemoryBytes: c.MaxMemoryBytes,
+		Isolation: c.Isolation.Norm(), RequireIsolation: c.RequireIsolation, MaxCores: c.MaxCores, MaxMemoryBytes: c.MaxMemoryBytes,
 	}
 }
 
@@ -163,7 +204,7 @@ func (c localConfig) notes() []string {
 		n = append(n, "the owner of this node allows jobs to use its real display session (--allow-display)")
 	}
 	if c.RequireIsolation {
-		n = append(n, "the owner of this node only allows jobs that run in containers (--require-isolation)")
+		n = append(n, fmt.Sprintf("the owner of this node only allows jobs with %s isolation or more (--isolation=%s)", c.Isolation, c.Isolation))
 	}
 	if c.MaxCores > 0 || c.MaxMemoryBytes > 0 {
 		cores, mem := "no cap", "no cap"
@@ -201,11 +242,7 @@ func (c localConfig) lines() []string {
 		mem = fmt.Sprintf("%.1f GiB", float64(c.MaxMemoryBytes)/(1<<30))
 	}
 	out = append(out, fmt.Sprintf("local caps:      %s, %s (--max-cores, --max-memory)", cores, mem))
-	isolation := "off: where no container runtime works, jobs run as this user (--require-isolation)"
-	if c.RequireIsolation {
-		isolation = "on: jobs run in containers or not at all (--require-isolation)"
-	}
-	out = append(out, "containers only: "+isolation)
+	out = append(out, fmt.Sprintf("isolation:       %s: %s (--isolation)", c.Isolation.Norm(), isolationMeaning[c.Isolation.Norm()]))
 	if runtime.GOOS != "windows" {
 		out = append(out, fmt.Sprintf("keep awake:      %s while the helper runs (--keep-awake)", onOff(c.KeepAwake)))
 	}
@@ -222,9 +259,11 @@ func (c localConfig) print() {
 // machine: the two cases its owner has to know about are jobs that run as
 // them, and a node that runs nothing.
 func (c localConfig) printIsolation(info runner.Info) {
-	switch err := runner.IsolationRefusal(c.policy(), info); {
-	case err != nil:
-		fmt.Printf("                 NO JOBS RUN HERE: %v\n", err)
+	switch {
+	case info.Refused != "":
+		fmt.Printf("                 NO JOBS RUN HERE: %s\n", info.Refused)
+	case c.Isolation == proto.IsolationNone:
+		// Chosen, so no warning.
 	case !info.Isolated():
 		fmt.Printf("                 WARNING: %s\n", notIsolatedWarning)
 	}
@@ -233,8 +272,8 @@ func (c localConfig) printIsolation(info runner.Info) {
 // notIsolatedWarning is what isolation "none" means for the person whose
 // machine this is, and what they can do about it.
 const notIsolatedWarning = "jobs are NOT isolated on this machine. They run as this user and can read and write everything this user can (home directory, SSH keys, browser profiles). " +
-	"To change that: install rootless podman and restart the helper (on NixOS: the services.galactus-node module sets it up); " +
-	"or refuse jobs until then with `galactus-node config --require-isolation`"
+	"`galactus-node config --isolation=standard` allows only isolated jobs (on Linux that takes rootless podman: install it and restart the helper; on macOS nothing); " +
+	"`--isolation=none` says that this is fine here"
 
 // consent is the live view of localConfig for a running helper: the file is
 // read again when it has changed, so `galactus-node config ...` takes
@@ -266,8 +305,9 @@ func (s *consent) get() localConfig {
 			// Nothing extra is allowed, and the one restriction the file
 			// can hold is assumed: a damaged file must not be the way jobs
 			// get out of their containers.
-			s.logf("local configuration unreadable; until it is fixed nothing extra is allowed and jobs run only in containers: %v", err)
-			c = localConfig{RequireIsolation: true}
+			s.logf("local configuration unreadable; until it is fixed nothing extra is allowed and jobs run only with strong isolation: %v", err)
+			c = localConfig{}
+			c.setIsolation(proto.IsolationStrong)
 		}
 		s.cfg, s.stamp = c, st
 	}
@@ -300,12 +340,11 @@ func cmdConfig(args []string) error {
 		fmt.Println("Stored. A running helper applies it within seconds.")
 	}
 	cfg.print()
-	if cfg.RequireIsolation {
-		if runtime.GOOS == "linux" {
-			fmt.Println("                 `galactus-node status` shows whether jobs can run in containers on this machine; while they cannot, every job is refused.")
-		} else {
-			fmt.Println("                 Jobs are never isolated on this operating system, so this node refuses every job. `galactus-node config --require-isolation=false` takes it back.")
-		}
+	switch {
+	case cfg.RequireIsolation && runtime.GOOS == "windows", cfg.Isolation == proto.IsolationStrong && runtime.GOOS != "linux":
+		fmt.Println("                 This operating system does not offer that, so this node refuses every job. `galactus-node config --isolation=auto` takes it back.")
+	case cfg.RequireIsolation:
+		fmt.Println("                 `galactus-node status` shows whether that works on this machine; while it does not, every job is refused.")
 	}
 	return nil
 }

@@ -78,14 +78,22 @@ func softStarted(pgid int) {
 	unix.Setpriority(unix.PRIO_PGRP, pgid, jobNice)
 }
 
-func detectLauncher(cfg *Config) (launcher, error) {
+func detectLaunchers(cfg *Config) (*launchers, error) {
 	if cfg.Mode == "container" {
-		return nil, errors.New("container mode is not available on macOS (decision D5: jobs run natively)")
+		return nil, errors.New("container mode is not available on macOS (decision D5)")
 	}
-	return &softLauncher{notes: []string{
-		"macOS has no cgroups: jobs run natively as this user, without isolation (decision D5), each in its own process group at nice " + strconv.Itoa(jobNice),
+	limits := []string{
 		"core limits are approximated by stopping and continuing the job's process group in a 100 ms cycle: accurate on average, bursty within the cycle",
 		"memory limits are not enforced on macOS: usage is measured twice a second and a job above its limit is reported, not stopped",
 		"usage figures cover the job's process group: a process that starts its own session leaves it and is neither limited nor counted",
-	}}, nil
+	}
+	native := &softLauncher{notes: append([]string{
+		"jobs run natively as this user, without isolation (the default on macOS, decision D5; isolation level \"standard\" puts them in macOS's sandbox), each in its own process group at nice " + strconv.Itoa(jobNice),
+	}, limits...)}
+	ls := &launchers{none: always(native), auto: native, strong: never("%w; on macOS \"standard\" is the most there is", errStrongLinuxOnly)}
+	ls.standard = once(func() (launcher, error) { return detectSandbox(cfg, limits) })
+	if cfg.Mode == "native" {
+		ls.standard = never("%s", Info{}.WhyNotIsolated())
+	}
+	return ls, nil
 }

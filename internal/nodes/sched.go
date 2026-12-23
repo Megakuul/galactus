@@ -126,6 +126,9 @@ func mismatches(n core.Node, needs core.JobNeeds) []string {
 		return []string{"has never connected, so its capabilities are unknown"}
 	}
 	var out []string
+	if caps.JobsRefused != "" {
+		out = append(out, "runs no jobs: "+caps.JobsRefused)
+	}
 	if needs.OS != "" && !strings.EqualFold(needs.OS, caps.OS) {
 		out = append(out, fmt.Sprintf("os is %s, job needs %s", caps.OS, needs.OS))
 	}

@@ -108,6 +108,9 @@
 
 /* ----------------------------------------------------------------- limits */
 
+.node-isolation { display: grid; gap: var(--s-3); }
+.node-isolation p { margin: 0; }
+
 .node-limits { padding: 0; }
 .limit-ctl { padding: var(--s-4); border-bottom: 1px solid var(--line); transition: opacity var(--dur-2); }
 /* Paused: the grant is kept and stays editable, it just is not in force. */

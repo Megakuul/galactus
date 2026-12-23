@@ -125,7 +125,7 @@ func TestEnrolRunShutdown(t *testing.T) {
 	}
 	// Enrolling spells out what the owner allows, in the output and in the
 	// file, and says how to go on.
-	if !strings.Contains(out, "screenshots:     off") || !strings.Contains(out, "containers only: off") || !strings.Contains(out, " run ") || !strings.Contains(out, " service install ") {
+	if !strings.Contains(out, "screenshots:     off") || !strings.Contains(out, "isolation:       auto") || !strings.Contains(out, " run ") || !strings.Contains(out, " service install ") {
 		t.Fatalf("enrol output:\n%s", out)
 	}
 	if b, _ := os.ReadFile(filepath.Join(state, "config.json")); !strings.Contains(string(b), `"allow_screenshots": false`) || !strings.Contains(string(b), `"allow_local_tunnels": false`) ||
@@ -400,7 +400,7 @@ func ownerConsentCLI(t *testing.T, c *nodetest.Conn, state string, helper *os.Pr
 		t.Fatalf("screenshots are reported as %q by default", s)
 	}
 	// Every setting is reported, not only what was switched on.
-	if o := c.Hello.Capabilities.Owner; o == nil || *o != (proto.OwnerSettings{}) {
+	if o := c.Hello.Capabilities.Owner; o == nil || *o != (proto.OwnerSettings{Isolation: proto.IsolationAuto}) {
 		t.Fatalf("owner settings in the hello: %+v", o)
 	}
 	shot := func(id string) proto.Screenshot {
@@ -452,11 +452,11 @@ func ownerConsentCLI(t *testing.T, c *nodetest.Conn, state string, helper *os.Pr
 
 	// Containers only, on a helper that has none (--mode native): every job
 	// is refused with the reason, and the control plane is told so.
-	if out, _, code := run(t, "config", "--state-dir", state, "--require-isolation"); code != 0 || !strings.Contains(out, "containers only: on") {
+	if out, _, code := run(t, "config", "--state-dir", state, "--require-isolation"); code != 0 || !strings.Contains(out, "isolation:       standard") {
 		t.Fatalf("config --require-isolation: %q", out)
 	}
 	c.Send(proto.MsgJobStart, "strict", proto.JobSpec{JobID: "strict", WorkspaceID: "ws", Toolchain: proto.ToolchainNone, Argv: []string{"sh", "-c", "echo ran"}})
-	if r := c.Job(t, "strict", 30*time.Second); r.Stdout != "" || r.Exit.Reason != "start_failed" || !strings.Contains(r.Exit.Error, "only allows isolated jobs") || !strings.Contains(r.Exit.Error, "--require-isolation=false") {
+	if r := c.Job(t, "strict", 30*time.Second); r.Stdout != "" || r.Exit.Reason != "start_failed" || !strings.Contains(r.Exit.Error, "only runs isolated jobs") || !strings.Contains(r.Exit.Error, "--isolation=") {
 		t.Fatalf("job on a node that requires isolation and has none: %+v", r)
 	}
 	reprobeNow(helper)
@@ -472,7 +472,7 @@ func ownerConsentCLI(t *testing.T, c *nodetest.Conn, state string, helper *os.Pr
 	if out, _, _ := run(t, "status", "--state-dir", state, "--mode", "native"); !strings.Contains(out, "NO JOBS RUN HERE") {
 		t.Fatalf("status does not say that jobs are refused:\n%s", out)
 	}
-	if out, _, code := run(t, "config", "--state-dir", state, "--require-isolation=false"); code != 0 || !strings.Contains(out, "containers only: off") {
+	if out, _, code := run(t, "config", "--state-dir", state, "--require-isolation=false"); code != 0 || !strings.Contains(out, "isolation:       auto") {
 		t.Fatalf("revoking --require-isolation: %q", out)
 	}
 	if out, _, _ := run(t, "status", "--state-dir", state, "--mode", "native"); !strings.Contains(out, "WARNING: jobs are NOT isolated") {

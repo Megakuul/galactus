@@ -111,11 +111,12 @@ func rusageOf(cmd *exec.Cmd) (cpu float64, rss uint64) {
 	return (cmd.ProcessState.UserTime() + cmd.ProcessState.SystemTime()).Seconds(), 0
 }
 
-func detectLauncher(cfg *Config) (launcher, error) {
+func detectLaunchers(cfg *Config) (*launchers, error) {
 	if cfg.Mode == "container" {
 		return nil, errors.New("container mode is not available on Windows (decision D5: jobs run natively)")
 	}
-	return &jobObjectLauncher{}, nil
+	l := &jobObjectLauncher{}
+	return &launchers{none: always(l), auto: l, standard: never("%s", l.info().WhyNotIsolated()), strong: never("%w", errStrongLinuxOnly)}, nil
 }
 
 type jobObjectLauncher struct{}

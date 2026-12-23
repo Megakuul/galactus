@@ -17,11 +17,12 @@ import (
 func describe(ctx context.Context, o probe.Options, info runner.Info, mode string, local localConfig) proto.Capabilities {
 	o.Isolation, o.HardLimits = info.Isolation, info.HardLimits
 	c := probe.Collect(ctx, o)
+	c.IsolationLevel, c.IsolationUnavailable, c.JobsRefused = info.Level, info.Unavailable, info.Refused
 	installed := c.ContainerRT
 	switch {
-	case info.Isolation == "container":
+	case info.Isolation == runner.IsolatedContainer:
 		c.ContainerRT = info.ContainerRT
-	case mode == "":
+	case mode == "" && info.Level != proto.IsolationNone:
 		// Containers were tried and did not work: a runtime that is
 		// installed but unusable would mislead the scheduler.
 		c.ContainerRT = ""
@@ -31,19 +32,19 @@ func describe(ctx context.Context, o probe.Options, info runner.Info, mode strin
 		notes = append(notes, "core and memory limits are best effort on this node, not enforced by the kernel: jobs are limited by "+info.Limiter)
 	}
 	notes = append(notes, info.Notes...)
-	if info.Isolation != "container" && installed != "" && mode == "native" {
+	if !info.Isolated() && installed != "" && mode == "native" {
 		notes = append(notes, installed+" is installed but the helper was started with --mode native: jobs run without isolation")
 	}
-	if info.Isolation != "container" && installed != "" && c.OS == "linux" && runnerStartedWithout(info, installed) {
+	if !info.Isolated() && installed != "" && c.OS == "linux" && runnerStartedWithout(info, installed) {
 		notes = append(notes, installed+" was found after the helper had started without a usable container runtime: restart the helper to run jobs in containers")
 	}
 	notes = append(notes, local.notes()...)
-	if err := runner.IsolationRefusal(local.policy(), info); err != nil {
+	if info.Refused != "" {
 		// First: it is the one note that explains every failed job.
-		notes = append([]string{"NO JOBS RUN ON THIS NODE: " + err.Error()}, notes...)
+		notes = append([]string{"NO JOBS RUN ON THIS NODE: " + info.Refused}, notes...)
 	}
 	c.Notes = append(notes, c.Notes...)
-	c.Screenshots = onOff(local.AllowScreenshots)
+	c.Screenshots = onOff(local.AllowScreenshots && info.Level != proto.IsolationStrong)
 	c.Owner = local.report()
 	return c
 }

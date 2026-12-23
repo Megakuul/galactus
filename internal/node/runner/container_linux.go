@@ -66,13 +66,14 @@ type containerLauncher struct {
 	hard    bool
 	notes   []string
 	uid     int
+	strong  bool // see strong_linux.go
 }
 
 func (l *containerLauncher) docker() bool { return l.rtName == "docker" }
 
 func (l *containerLauncher) info() Info {
 	return Info{
-		Isolation:   "container",
+		Isolation:   IsolatedContainer,
 		HardLimits:  l.hard,
 		ContainerRT: l.rtName + " " + l.version,
 		Limiter:     "rootless " + l.rtName + " (cgroup v2)",
@@ -86,6 +87,8 @@ func detectContainer(cfg *Config) (*containerLauncher, error) {
 	candidates := []string{"podman", "docker"}
 	if cfg.Runtime != "" {
 		candidates = []string{cfg.Runtime}
+	} else if _, err := exec.LookPath("podman"); err != nil && cfg.BundledRuntime != "" {
+		candidates[0] = cfg.BundledRuntime
 	}
 	var errs []error
 	for _, c := range candidates {
@@ -128,7 +131,9 @@ func tryRuntime(cfg *Config, name string) (*containerLauncher, error) {
 	if strings.Contains(filepath.Base(rt), "docker") {
 		l.rtName = "docker"
 	}
-	ver, err := rtOutput(10*time.Second, rt, "--version")
+	// Generous: found too slow, the machine would go without isolation until
+	// the next start, and the first start after booting reads it all from disk.
+	ver, err := rtOutput(30*time.Second, rt, "--version")
 	if err != nil {
 		return nil, err
 	}
@@ -149,7 +154,7 @@ func tryRuntime(cfg *Config, name string) (*containerLauncher, error) {
 			return nil, errors.New("docker needs an image (Config.Image); only podman can run jobs on the host's system directories")
 		}
 	} else if l.uid != 0 {
-		out, err := rtOutput(20*time.Second, rt, "info", "--format", "json")
+		out, err := rtOutput(time.Minute, rt, "info", "--format", "json")
 		if err != nil {
 			return nil, err
 		}
@@ -166,38 +171,16 @@ func tryRuntime(cfg *Config, name string) (*containerLauncher, error) {
 	}
 	if cfg.Image == "" {
 		l.rootfs = filepath.Join(cfg.WorkRoot, ".rootfs")
-		if err := buildSkeleton(l.rootfs); err != nil {
+		if err := buildSkeleton(l.rootfs, hostSystemDirs); err != nil {
 			return nil, err
 		}
 	}
 	// Prove it with a real container: with limits,
 	// then with less, to find out what this machine supports.
-	trial := func(hard bool) error {
-		l.hard = hard
-		dir, err := os.MkdirTemp(cfg.WorkRoot, ".trial-")
-		if err != nil {
-			return err
-		}
-		defer os.RemoveAll(dir)
-		for _, d := range []string{"tree", "home", "run/tmp", "run/xdg"} {
-			os.MkdirAll(filepath.Join(dir, d), 0o700)
-		}
-		ls := launchSpec{jobID: "trial", argv: []string{helperInContainer, helperOK}, env: map[string]string{},
-			tree: filepath.Join(dir, "tree"), dir: filepath.Join(dir, "tree"), home: filepath.Join(dir, "home"), runDir: filepath.Join(dir, "run"),
-			lim: alloc{cores: 1, mem: 256 << 20}}
-		args, _ := l.runArgs(ls, "galactus-trial-"+randSuffix())
-		out, err := rtOutput(60*time.Second, rt, args...)
-		if err != nil {
-			return err
-		}
-		if !strings.Contains(out, "ok") {
-			return fmt.Errorf("unexpected output %q", out)
-		}
-		return nil
-	}
 	var firstErr error
 	for _, hard := range []bool{true, false} {
-		err := trial(hard)
+		l.hard = hard
+		err := l.trial()
 		if err == nil {
 			if !hard {
 				l.notes = append(l.notes, "containers work but the runtime could not apply cgroup limits ("+firstErr.Error()+"): jobs are isolated, their core and memory limits are not enforced")
@@ -214,15 +197,40 @@ func tryRuntime(cfg *Config, name string) (*containerLauncher, error) {
 	return nil, fmt.Errorf("trial container failed: %w", firstErr)
 }
 
+// trial runs a container the way a job's is run.
+func (l *containerLauncher) trial() error {
+	dir, err := os.MkdirTemp(l.cfg.WorkRoot, ".trial-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	for _, d := range []string{"tree", "home", "run/tmp", "run/xdg"} {
+		os.MkdirAll(filepath.Join(dir, d), 0o700)
+	}
+	ls := launchSpec{jobID: "trial", env: map[string]string{},
+		tree: filepath.Join(dir, "tree"), dir: filepath.Join(dir, "tree"), home: filepath.Join(dir, "home"), runDir: filepath.Join(dir, "run"),
+		lim: alloc{cores: 1, mem: 256 << 20}}
+	ls.argv = l.strongArgv(ls, []string{helperInContainer, helperOK})
+	args, _ := l.runArgs(ls, "galactus-trial-"+randSuffix())
+	out, err := rtOutput(60*time.Second, l.rt, args...)
+	if err != nil {
+		return err
+	}
+	if !strings.Contains(out, "ok") {
+		return fmt.Errorf("unexpected output %q", out)
+	}
+	return nil
+}
+
 // buildSkeleton prepares the root directory for host-backed containers.
 // Top-level symlinks of the host (/bin -> usr/bin on merged-usr systems)
 // are mirrored, because a symlink cannot be a mount point; the runtime
 // creates the directories for the real mounts itself.
-func buildSkeleton(root string) error {
+func buildSkeleton(root string, dirs []string) error {
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return err
 	}
-	for _, d := range hostSystemDirs {
+	for _, d := range dirs {
 		if strings.Count(d, "/") != 1 {
 			continue
 		}
@@ -356,7 +364,17 @@ func (l *containerLauncher) runArgs(ls launchSpec, name string) ([]string, []str
 	var notes []string
 	// --rm removes the container when it ends. The label lets a later
 	// helper find containers that outlived the one that started them.
-	a := []string{"run", "--rm", "--name", name, "--label", helperLabel + "=" + strconv.Itoa(os.Getpid()), "-i", "--read-only", "--security-opt", "label=disable", "--pids-limit", "-1"}
+	a := []string{"run", "--rm", "--name", name, "--label", helperLabel + "=" + strconv.Itoa(os.Getpid()), "-i", "--read-only", "--security-opt", "label=disable"}
+	if l.strong {
+		// NET_ADMIN over the container's own network, for strongMain, which
+		// drops it before the job's first program runs.
+		a = append(a, "--cap-drop", "all", "--cap-add", "NET_ADMIN", "--security-opt", "no-new-privileges")
+	}
+	if l.strong && l.hard {
+		a = append(a, "--pids-limit", strongPids)
+	} else {
+		a = append(a, "--pids-limit", "-1")
+	}
 	if ls.tty {
 		a = append(a, "-t")
 	}
@@ -397,9 +415,14 @@ func (l *containerLauncher) runArgs(ls launchSpec, name string) ([]string, []str
 		}
 	}
 	if l.rootfs != "" {
-		for _, d := range hostSystemDirs {
+		for _, d := range l.systemDirs() {
 			if isDir(d) {
 				vol(d + ":" + d + ":ro")
+			}
+		}
+		if l.strong {
+			for _, v := range etcVolumes() {
+				vol(v)
 			}
 		}
 		env["PATH"] = hostPath()
@@ -427,7 +450,13 @@ func (l *containerLauncher) runArgs(ls launchSpec, name string) ([]string, []str
 	vol(l.cfg.HelperPath + ":" + helperInContainer + ":ro")
 
 	if ls.gpu {
-		if isDir("/dev/dri") {
+		if l.strong {
+			// The other nodes control the screens.
+			nodes, _ := filepath.Glob("/dev/dri/renderD*")
+			for _, d := range nodes {
+				a = append(a, "--device", d)
+			}
+		} else if isDir("/dev/dri") {
 			a = append(a, "--device", "/dev/dri")
 		}
 		switch {
@@ -493,6 +522,7 @@ func (l *containerLauncher) prepare(ls launchSpec) (*exec.Cmd, control, error) {
 	// The helper is the container's first process: it reaps orphans,
 	// forwards signals, and records the job's exact usage when it ends.
 	ls.argv = append([]string{helperInContainer, helperInit, filepath.Join(ls.runDir, usageFileName), "--"}, ls.argv...)
+	ls.argv = l.strongArgv(ls, ls.argv)
 	args, notes := l.runArgs(ls, name)
 	if ls.note != nil {
 		for _, n := range notes {
@@ -737,7 +767,7 @@ func (l *containerLauncher) ensureMountpoint(ls launchSpec, src, dest string) {
 		// On a tmpfs or in an image's own layer: gone with the container.
 		return
 	default:
-		for _, d := range hostSystemDirs {
+		for _, d := range l.systemDirs() {
 			if strings.HasPrefix(dest, d+"/") {
 				return // inside a read-only host mount; must exist already
 			}

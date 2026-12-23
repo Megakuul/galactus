@@ -10,7 +10,6 @@ import (
 	dg "github.com/bwmarrin/discordgo"
 
 	"github.com/megakuul/galactus/internal/core"
-	"github.com/megakuul/galactus/internal/proto"
 )
 
 // agentKinds are the agent CLIs a session can run, in the order offered.
@@ -485,7 +484,8 @@ func (b *Bot) cmdLimit(i *dg.Interaction, o cmdOpts) {
 		b.respondEphemeral(i, "⚠️ "+err.Error(), nil)
 		return
 	}
-	l := proto.Limits{Cores: cores, MemoryBytes: mem, Paused: n.Limits.Paused}
+	l := n.Limits
+	l.Cores, l.MemoryBytes = cores, mem
 	if err := b.deps.Nodes.SetLimits(ctx, n.ID, l); err != nil {
 		b.respondEphemeral(i, "⚠️ "+err.Error(), nil)
 		return

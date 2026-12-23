@@ -7,6 +7,7 @@
 #   goarch  e.g. "amd64", "arm64"; null = host
 #   subPackage  main package to build when it is not cmd/<cmd>, e.g. the
 #           deploy VM test driver internal/deploy/cmd/deploy-vmtest
+#   ldflags further flags for the linker
 #
 # Cross builds do not use pkgsCross: with CGO_ENABLED=0 Go cross-compiles by
 # itself, so we only set GOOS/GOARCH and reuse the host toolchain (no cross
@@ -25,6 +26,7 @@
   goos ? null,
   goarch ? null,
   subPackage ? "cmd/${cmd}",
+  ldflags ? [ ],
 }:
 
 let
@@ -58,7 +60,7 @@ stdenv.mkDerivation {
     mkdir -p $out/bin
     # -v names the packages that are compiled here. With a current lock that
     # is the main package alone: any other one was missing from the parts.
-    go build -v -o $out/bin/ -ldflags="-s -w -X main.version=${version}" ${path}
+    go build -v -o $out/bin/ -ldflags="-s -w -X main.version=${version}${lib.concatMapStrings (f: " ${f}") ldflags}" ${path}
     runHook postBuild
   '';
 

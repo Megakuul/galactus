@@ -36,6 +36,11 @@ import (
 // version is set at build time with -ldflags "-X main.version=...".
 var version = ""
 
+// bundledPodman is the podman the helper was built with, set by the Nix
+// package on Linux (-X main.bundledPodman=...). Without it a machine that has
+// no podman runs jobs without isolation, or none at all.
+var bundledPodman = ""
+
 func helperVersion() string {
 	if version != "" {
 		return version
@@ -195,7 +200,7 @@ func (c *common) resolve() error {
 }
 
 func (c *common) runnerConfig() runner.Config {
-	return runner.Config{WorkRoot: c.workDir, Mode: c.mode, Limiter: c.limiter, Runtime: c.runtime, Image: c.image, Network: c.network}
+	return runner.Config{WorkRoot: c.workDir, Mode: c.mode, Limiter: c.limiter, Runtime: c.runtime, BundledRuntime: bundledPodman, Image: c.image, Network: c.network}
 }
 
 func cmdEnrol(args []string) error {
@@ -298,12 +303,14 @@ func cmdProbe(args []string) error {
 	opts := probe.Options{WorkDir: c.workDir}
 	caps := probe.Collect(context.Background(), opts)
 	if !*quick {
-		r, err := runner.New(c.runnerConfig())
+		local, _ := loadConfig(c.stateDir)
+		cfg := c.runnerConfig()
+		cfg.Policy = local.policy
+		r, err := runner.New(cfg)
 		if err != nil {
 			return err
 		}
 		defer r.Shutdown(context.Background())
-		local, _ := loadConfig(c.stateDir)
 		caps = describe(context.Background(), opts, r.Info(), c.mode, local)
 	}
 	(&speedometer{}).fill(&caps)
@@ -451,6 +458,7 @@ func cmdStatus(args []string) error {
 		fmt.Printf("control plane:   %s\n", reach)
 	}
 	// What the running helper last wrote.
+	var asked proto.Isolation
 	if b, err := os.ReadFile(filepath.Join(c.stateDir, statusFile)); err == nil {
 		var st helperStatus
 		if json.Unmarshal(b, &st) == nil {
@@ -465,6 +473,7 @@ func cmdStatus(args []string) error {
 			}
 			if alive {
 				l := st.Limits
+				asked = l.Isolation
 				cores, mem := "half the threads (default)", "half the memory (default)"
 				if l.Cores > 0 {
 					cores = fmt.Sprintf("%.2f cores", l.Cores)
@@ -482,21 +491,31 @@ func cmdStatus(args []string) error {
 	} else {
 		fmt.Println("helper:          not running")
 	}
-	r, err := runner.New(c.runnerConfig())
+	local, localErr := loadConfig(c.stateDir)
+	if localErr != nil {
+		local.setIsolation(proto.IsolationStrong) // as the running helper does
+	}
+	rcfg := c.runnerConfig()
+	rcfg.Policy = local.policy
+	r, err := runner.New(rcfg)
 	if err != nil {
 		fmt.Printf("jobs:            cannot run: %v\n", err)
 		return nil
 	}
 	defer r.Shutdown(context.Background())
+	r.SetIsolation(asked)
 	info := r.Info()
+	if asked != "" {
+		fmt.Printf("isolation level: %s; the console asks for %s and this machine's owner for %s, the stricter one counts\n", info.Level, asked, local.Isolation.Norm())
+	}
 	hard := "limits are best effort"
 	if info.HardLimits {
 		hard = "limits enforced by the kernel"
 	}
 	fmt.Printf("jobs run:        isolation %q via %s; %s\n", info.Isolation, info.Limiter, hard)
 	// What the owner of this machine allows the control plane.
-	if local, err := loadConfig(c.stateDir); err != nil {
-		fmt.Printf("owner settings:  unreadable; a running helper allows nothing extra and runs jobs only in containers: %v\n", err)
+	if localErr != nil {
+		fmt.Printf("owner settings:  unreadable; a running helper allows nothing extra and runs jobs only with strong isolation: %v\n", localErr)
 	} else {
 		local.print()
 		local.printIsolation(info)
@@ -578,6 +597,14 @@ func runHelper(ctx context.Context, stop func(), args []string) error {
 	cfg.Logf = log.Printf
 	owner := &consent{stateDir: c.stateDir, logf: log.Printf}
 	cfg.Policy = func() runner.Policy { return owner.get().policy() }
+	// Both the owner's and the console's changes are worth a new report.
+	reprobe := make(chan struct{}, 1)
+	cfg.IsolationChanged = func() {
+		select {
+		case reprobe <- struct{}{}:
+		default:
+		}
+	}
 	r, err := runner.New(cfg)
 	if err != nil {
 		return err
@@ -593,19 +620,19 @@ func runHelper(ctx context.Context, stop func(), args []string) error {
 	for _, l := range start.lines() {
 		log.Printf("owner setting: %s", l)
 	}
-	switch refusal := runner.IsolationRefusal(start.policy(), info); {
-	case refusal != nil:
-		log.Printf("WARNING: no jobs will run: %v", refusal)
-	case !info.Isolated():
+	switch {
+	case info.Refused != "":
+		log.Printf("WARNING: no jobs will run: %s", info.Refused)
+	case !info.Isolated() && start.Isolation != proto.IsolationNone:
 		log.Printf("WARNING: %s", notIsolatedWarning)
 	}
 
 	popts := probe.Options{WorkDir: c.workDir, Isolation: info.Isolation, HardLimits: info.HardLimits}
 	speed := &speedometer{file: filepath.Join(c.stateDir, speedFile)}
 	caps := newCapsWatcher(
-		func() string { return probe.Signature(popts) + owner.fileStamp() },
+		func() string { return probe.Signature(popts) + owner.fileStamp() + string(r.Level()) },
 		func(ctx context.Context) proto.Capabilities {
-			caps := describe(ctx, popts, info, c.mode, owner.get())
+			caps := describe(ctx, popts, r.Info(), c.mode, owner.get())
 			speed.fill(&caps)
 			return caps
 		},
@@ -622,7 +649,7 @@ func runHelper(ctx context.Context, stop func(), args []string) error {
 		Capabilities:     caps.current,
 		Load:             sampler.Sample,
 		Screenshot:       screenshot.Capture,
-		AllowScreenshots: func() bool { return owner.get().AllowScreenshots },
+		AllowScreenshots: func() bool { return owner.get().AllowScreenshots && r.Level() != proto.IsolationStrong },
 		DisconnectGrace:  *grace,
 		SpoolDir:         filepath.Join(c.stateDir, "spool"),
 		SpillLimit:       spoolLimit,
@@ -639,7 +666,18 @@ func runHelper(ctx context.Context, stop func(), args []string) error {
 	go func() { done <- a.Run(runCtx) }()
 	// A driver loaded, a display that appeared, podman installed: the
 	// control plane learns of it without the helper being restarted.
-	go caps.watch(runCtx, reprobeSignal(runCtx), func(c proto.Capabilities) {
+	go func() {
+		sig := reprobeSignal(runCtx)
+		for {
+			select {
+			case <-runCtx.Done():
+				return
+			case <-sig:
+				cfg.IsolationChanged() // the same request
+			}
+		}
+	}()
+	go caps.watch(runCtx, reprobe, func(c proto.Capabilities) {
 		r.PolicyChanged()
 		if a.UpdateCapabilities(c) {
 			log.Printf("this machine's capabilities changed; the control plane was told")

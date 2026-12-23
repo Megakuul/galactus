@@ -158,7 +158,7 @@ func TestServiceCommandErrors(t *testing.T) {
 		t.Errorf("status takes no owner settings: %d %q", code, errOut)
 	}
 	out, errOut, code := svc("status", "--state-dir", state)
-	if code != 0 || !strings.Contains(out, "service:") || !strings.Contains(out, "not enrolled") || !strings.Contains(out, "screenshots:     off") || !strings.Contains(out, "containers only: off") {
+	if code != 0 || !strings.Contains(out, "service:") || !strings.Contains(out, "not enrolled") || !strings.Contains(out, "screenshots:     off") || !strings.Contains(out, "isolation:       auto") {
 		t.Errorf("status on a fresh machine: %d %q %q", code, out, errOut)
 	}
 }
@@ -178,7 +178,7 @@ func TestEnrolKeepsOwnerSettings(t *testing.T) {
 	}
 	out, errOut, code := run(t, "enrol", "--state-dir", state, "--url", cp.Srv.URL, "--token", cp.NewToken(), "--name", "strict",
 		"--allow-screenshots=false", "--allow-local-tunnels=false", "--allow-display=false", "--require-isolation")
-	if code != 0 || !strings.Contains(out, "containers only: on") || !strings.Contains(out, "screenshots:     off") {
+	if code != 0 || !strings.Contains(out, "isolation:       standard") || !strings.Contains(out, "screenshots:     off") {
 		t.Fatalf("enrol: %d %q %q", code, out, errOut)
 	}
 	if c := read(); !strings.Contains(c, `"require_isolation": true`) || !strings.Contains(c, `"allow_screenshots": false`) {
@@ -188,7 +188,7 @@ func TestEnrolKeepsOwnerSettings(t *testing.T) {
 		t.Fatal("config failed")
 	}
 	// Again, without flags: the decisions stay.
-	if out, errOut, code := run(t, "enrol", "--force", "--state-dir", state, "--url", cp.Srv.URL, "--token", cp.NewToken(), "--name", "strict-2"); code != 0 || !strings.Contains(out, "containers only: on") || !strings.Contains(out, "real display:    on") {
+	if out, errOut, code := run(t, "enrol", "--force", "--state-dir", state, "--url", cp.Srv.URL, "--token", cp.NewToken(), "--name", "strict-2"); code != 0 || !strings.Contains(out, "isolation:       standard") || !strings.Contains(out, "real display:    on") {
 		t.Fatalf("enrol --force: %d %q %q", code, out, errOut)
 	}
 	if c := read(); !strings.Contains(c, `"require_isolation": true`) || !strings.Contains(c, `"allow_display": true`) || !strings.Contains(c, `"max_cores": 2`) {

@@ -166,6 +166,12 @@ func featuresText(c proto.Capabilities) string {
 	if c.Isolation != "" {
 		f = append(f, "isolation:"+c.Isolation)
 	}
+	if c.IsolationLevel == proto.IsolationStrong {
+		f = append(f, "no-private-network")
+	}
+	if c.JobsRefused != "" {
+		f = append(f, "RUNS-NO-JOBS")
+	}
 	if c.Nix != "" {
 		f = append(f, "nix")
 	}

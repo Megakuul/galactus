@@ -32,6 +32,8 @@ type Runner interface {
 	// Stop ends a job; reason becomes JobExit.Reason.
 	Stop(jobID, reason string)
 	SetLimits(l proto.Limits)
+	// SetIsolation must return at once; see runner.Runner.
+	SetIsolation(level proto.Isolation)
 	Usage() (cores float64, mem uint64, running int)
 	Jobs() map[string]bool
 	Dial(ctx context.Context, jobID string, port int) (io.ReadWriteCloser, error)
@@ -750,7 +752,9 @@ func (a *Agent) UpdateCapabilities(c proto.Capabilities) bool {
 }
 
 // postLimits hands limits to the applier, replacing an unapplied older value.
+// The isolation level is set right here: the next message may be a job.
 func (a *Agent) postLimits(l proto.Limits) {
+	a.cfg.Runner.SetIsolation(l.Isolation)
 	for {
 		select {
 		case a.limitsQ <- l:

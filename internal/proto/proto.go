@@ -130,9 +130,17 @@ type Capabilities struct {
 	Disks       []Disk `json:"disks"` // at least the disk holding the work directory
 	GPUs        []GPU  `json:"gpus"`
 
-	// Isolation the runner uses on this node: "container" (Linux, rootless)
-	// or "none" (macOS, Windows, or Linux without a container runtime).
+	// Isolation is what jobs get on this node right now: "container" (Linux,
+	// rootless), "sandbox" (macOS, its own sandbox) or "none".
 	Isolation string `json:"isolation"`
+	// IsolationLevel is the level in force, the stricter of the owner's and
+	// the console's. Empty from helpers that predate levels.
+	IsolationLevel Isolation `json:"isolation_level,omitempty"`
+	// IsolationUnavailable says for each level that does not work on this
+	// machine why; with such a level the node runs no jobs.
+	IsolationUnavailable map[Isolation]string `json:"isolation_unavailable,omitempty"`
+	// JobsRefused is why this node runs no jobs at all, empty when it does.
+	JobsRefused string `json:"jobs_refused,omitempty"`
 	// HardLimits is true when core and memory limits are enforced by the
 	// kernel (cgroups, job objects) rather than best effort.
 	HardLimits bool `json:"hard_limits"`
@@ -173,8 +181,11 @@ type OwnerSettings struct {
 	AllowScreenshots  bool `json:"allow_screenshots"`
 	AllowLocalTunnels bool `json:"allow_local_tunnels"`
 	AllowDisplay      bool `json:"allow_display"`
-	// RequireIsolation: the node refuses jobs unless Isolation is
-	// "container".
+	// Isolation is the least the owner accepts; Limits.Isolation can only
+	// raise it. Empty from helpers that predate levels.
+	Isolation Isolation `json:"isolation,omitempty"`
+	// RequireIsolation is true from IsolationStandard on. Older helpers
+	// report only this.
 	RequireIsolation bool `json:"require_isolation"`
 	// MaxCores and MaxMemoryBytes cap what Limits can grant; zero is no cap.
 	MaxCores       float64 `json:"max_cores,omitempty"`
@@ -253,6 +264,9 @@ type Limits struct {
 	MemoryBytes uint64  `json:"memory_bytes"`
 	// Paused stops new jobs from starting and freezes running ones.
 	Paused bool `json:"paused"`
+	// Isolation is the level asked for in the console. The node applies the
+	// stricter of this and its owner's. Older helpers ignore it.
+	Isolation Isolation `json:"isolation,omitempty"`
 }
 
 // Load is the live state of a node.

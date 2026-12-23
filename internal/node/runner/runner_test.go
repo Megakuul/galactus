@@ -169,7 +169,7 @@ func nativeConfigs(t *testing.T) map[string]Config {
 	if runtime.GOOS == "linux" {
 		for _, lim := range []string{"scope", "cgroup"} {
 			cfg := Config{Mode: "native", Limiter: lim, WorkRoot: t.TempDir()}
-			if _, err := detectLauncher(&Config{Mode: "native", Limiter: lim, WorkRoot: cfg.WorkRoot, HelperPath: os.Args[0]}); err == nil {
+			if _, err := detectLaunchers(&Config{Mode: "native", Limiter: lim, WorkRoot: cfg.WorkRoot, HelperPath: os.Args[0]}); err == nil {
 				out[lim] = cfg
 			} else {
 				t.Logf("limiter %s not usable here: %v", lim, err)

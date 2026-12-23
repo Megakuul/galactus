@@ -57,11 +57,7 @@ const EnvNixFresh = "GALACTUS_NIX_FRESH"
 // nixArgv wraps argv in the flake's dev environment (see nixEnvMain). The
 // wrapper creates the ready file the moment the environment exists, which
 // is how the runner knows when "preparing" ends.
-func (r *Runner) nixArgv(cacheDir, key, flakeDir, ready string, argv []string) []string {
-	helper := r.cfg.HelperPath
-	if r.launcher.info().Isolation == "container" {
-		helper = helperInContainer
-	}
+func (r *Runner) nixArgv(helper, cacheDir, key, flakeDir, ready string, argv []string) []string {
 	return append([]string{helper, helperNixEnv, cacheDir, key, ready, r.nix, flakeDir, "--"}, argv...)
 }
 

@@ -18,6 +18,7 @@ import (
 //	__ok                             print "ok" (container self-test)
 //	__init <usage-file> -- argv...   run argv as a child, see initMain
 //	__nixenv ...                     run argv in the flake's cached dev environment, see nixEnvMain
+//	__strong <dirs> -- argv...       build the inner walls of strong isolation, then exec argv, see strongMain
 //	__cat <file>... / __tar <path>... send build results through stdout, see artifact.go
 const (
 	helperShim   = "__shim"
@@ -27,6 +28,7 @@ const (
 	helperNixEnv = "__nixenv"
 	helperCat    = "__cat"
 	helperTar    = "__tar"
+	helperStrong = "__strong"
 
 	usageFileName = "usage.json"
 )
@@ -46,6 +48,8 @@ func MaybeHelper() {
 		os.Exit(shimMain(os.Args[2:]))
 	case helperInit:
 		os.Exit(initMain(os.Args[2:]))
+	case helperStrong:
+		os.Exit(strongMain(os.Args[2:]))
 	case helperNixEnv:
 		os.Exit(nixEnvMain(os.Args[2:]))
 	case helperCat:

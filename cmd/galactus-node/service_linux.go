@@ -120,6 +120,9 @@ func platformInstall(e *svcEnv) error {
 	e.say("  PATH:    %s", strings.Join(dirs, ":"))
 	var missing []string
 	for _, tool := range []string{"podman", "nix", "git"} {
+		if tool == "podman" && bundledPodman != "" {
+			continue
+		}
 		if !onPath(dirs, tool) {
 			missing = append(missing, tool)
 		}

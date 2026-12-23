@@ -172,7 +172,7 @@ func TestServiceInstallSystemd(t *testing.T) {
 	if err != nil || !local.RequireIsolation || local.AllowScreenshots {
 		t.Errorf("stored settings: %+v %v", local, err)
 	}
-	for _, s := range []string{"containers only: on", "screenshots:     off", "garbage collector root", "Turned on lingering for alice", "services.galactus-node module", "node-1"} {
+	for _, s := range []string{"isolation:       standard", "screenshots:     off", "garbage collector root", "Turned on lingering for alice", "services.galactus-node module", "node-1"} {
 		if !strings.Contains(out.String(), s) {
 			t.Errorf("output lacks %q", s)
 		}
@@ -184,7 +184,7 @@ func TestServiceInstallSystemd(t *testing.T) {
 	if err := serviceStatus(e); err != nil {
 		t.Fatal(err)
 	}
-	for _, s := range []string{"installed (systemd user service, " + path, "enabled: at boot", "state:           running", "executable:      " + storeExe, "MISSING", "containers only: on"} {
+	for _, s := range []string{"installed (systemd user service, " + path, "enabled: at boot", "state:           running", "executable:      " + storeExe, "MISSING", "isolation:       standard"} {
 		if !strings.Contains(out.String(), s) {
 			t.Errorf("status lacks %q", s)
 		}

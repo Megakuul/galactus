@@ -637,7 +637,10 @@ func (s *server) routes(mux *http.ServeMux) {
 		return empty{}, nil
 	})
 	api("PUT /nodes/{id}/limits", func(r *http.Request) (any, error) {
-		var in proto.Limits
+		var in struct {
+			proto.Limits
+			Isolation *proto.Isolation `json:"isolation"`
+		}
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
@@ -650,7 +653,15 @@ func (s *server) routes(mux *http.ServeMux) {
 		case in.MemoryBytes > n.Capabilities.MemoryBytes:
 			return nil, invalid("memory exceeds what %s has (%d GiB)", n.Name, n.Capabilities.MemoryBytes>>30)
 		}
-		n.Limits = in
+		if in.Isolation == nil {
+			in.Isolation = &n.Limits.Isolation
+		}
+		if _, err := proto.ParseIsolation(string(*in.Isolation)); err != nil {
+			return nil, invalid("%v", err)
+		}
+		in.Limits.Isolation = *in.Isolation
+		n.Limits = in.Limits
+		s.applyIsolation(n)
 		if in.Paused {
 			n.Load.JobCores, n.Load.JobMemoryBytes, n.Load.RunningJobs = 0, 0, 0
 		}

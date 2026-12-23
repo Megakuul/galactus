@@ -16,6 +16,7 @@ import {
 import { liveLog } from '../ui/content.js';
 import { machineInstall } from './machine.js';
 import { chipMark, nodeNameProblem, osMark, vendorName } from '../lib/vendor.js';
+import * as iso from '../lib/isolation.js';
 import { GiB, clamp, debounce, fmtBytes, fmtCores, fmtDuration, fmtPercent, isZeroTime, plural, secondsBetween } from '../lib/format.js';
 
 // ------------------------------------------------------------ node facts
@@ -41,17 +42,6 @@ const apiName = (k) => API_NAME[k] || k;
 // What the machine's owner decided on the machine; null from a helper that
 // does not report it yet.
 const ownerOf = (n) => capsOf(n).owner || null;
-const isolated = (n) => capsOf(n).isolation === 'container';
-// Containers only, on a machine without them: it takes no job at all.
-const refusesJobs = (n) => !isolated(n) && !!ownerOf(n)?.require_isolation;
-// Shown wherever a node appears: its jobs are an agent's commands running
-// as the person whose machine it is.
-function isolationWarning(n) {
-  if (isolated(n) || !capsOf(n).os) return null;
-  return refusesJobs(n)
-    ? { text: 'Refuses jobs: containers only', title: 'Its owner only allows jobs in containers, and no container runtime works on it' }
-    : { text: 'Not isolated: jobs run as the machine’s user', title: 'Jobs can read and write everything that user can' };
-}
 const apisOf = (g) => Object.keys(g.apis || {}).sort((a, b) => (API_ORDER.indexOf(a) + 99) % 99 - (API_ORDER.indexOf(b) + 99) % 99 || a.localeCompare(b));
 
 function nodeIcon(n) {
@@ -206,8 +196,8 @@ function cardBadges(n) {
   const cpu = cpuOf(n);
   const out = [];
   // First, so that it is never among the badges cut off at the end.
-  const warn = isolationWarning(n);
-  if (warn) out.push({ text: refusesJobs(n) ? 'refuses jobs' : 'not isolated', icon: 'alert', tone: 'warning', title: `${warn.text}. ${warn.title}.` });
+  const warn = iso.isolationWarning(n);
+  if (warn) out.push({ text: warn.refuses ? 'runs no jobs' : 'not isolated', icon: 'alert', tone: 'warning', title: `${warn.text}. ${warn.title}.` });
   if (cpu.threads) out.push({ text: `${cpu.threads} threads`, icon: 'cpu', mark: chipMark(cpu), title: [cpu.model || vendorName(chipMark(cpu)), `${cpu.cores || cpu.threads} cores, ${cpu.threads} threads`].filter(Boolean).join(': ') });
   if (c.memory_bytes) out.push({ text: fmtBytes(c.memory_bytes, 0), icon: 'memory', title: 'Memory' });
   for (const g of gpusOf(n)) {
@@ -215,7 +205,7 @@ function cardBadges(n) {
     const apis = apisOf(g).slice(0, 2).map(apiName);
     if (apis.length) out.push({ text: apis.join(' · '), title: 'Graphics and compute APIs' });
   }
-  if (isolated(n)) out.push({ text: 'containers', icon: 'box', title: 'Jobs run in rootless containers' });
+  if (iso.isolated(n)) out.push({ text: c.isolation_level === 'strong' ? 'strong isolation' : c.isolation === 'sandbox' ? 'sandbox' : 'containers', icon: c.isolation_level === 'strong' ? 'shield' : 'box', title: iso.meaning(n, iso.levelOf(n)) });
   out.push(displaysOf(n).length ? { text: 'display', icon: 'display', title: displaysOf(n).join(', ') } : { text: 'headless', title: 'No display' });
   if (c.kvm) out.push({ text: 'KVM', icon: 'vm', title: 'Hardware virtualisation is usable' });
   if (c.nix) out.push({ text: 'Nix', icon: 'nix', title: `Nix ${c.nix}` });
@@ -469,9 +459,10 @@ function detailHead(n) {
     const c = capsOf(node);
     const l = loadOf(node);
     const whose = ownerTag('node', node.id);
-    const next = JSON.stringify([whose && whose.textContent, node.name, nodeIcon(node), node.online, node.limits?.paused, l.on_battery, c.is_vm, c.os_version, c.os, c.arch, c.kernel, node.helper_version, node.enrolled_at, node.online ? '' : node.last_seen, c.isolation, refusesJobs(node)]);
+    const next = JSON.stringify([whose && whose.textContent, node.name, nodeIcon(node), node.online, node.limits?.paused, l.on_battery, c.is_vm, c.os_version, c.os, c.arch, c.kernel, node.helper_version, node.enrolled_at, node.online ? '' : node.last_seen, c.isolation, iso.isolationWarning(node)]);
     if (next === sig) return;
     sig = next;
+    const warn = iso.isolationWarning(node);
     title.textContent = node.name;
     fill(glyph, nodeGlyph(node));
     fill(pills,
@@ -480,7 +471,7 @@ function detailHead(n) {
       node.online && l.on_battery ? pill('On battery', 'warning') : null,
       whose,
       c.is_vm ? tag('virtual machine', { icon: 'vm' }) : null,
-      isolationWarning(node) ? tag(isolationWarning(node).text, { tone: 'warning', icon: 'alert', title: isolationWarning(node).title }) : null);
+      warn ? tag(warn.text, { tone: 'warning', icon: 'alert', title: warn.title }) : null);
     const item = (name, value) => h('div', null, h('dt', { class: 'label' }, name), h('dd', null, value));
     fill(meta,
       item('System', [osMark(c) ? kindIcon(node) : null, [c.os_version || osName(node), c.arch].filter(Boolean).join(' · ')]),
@@ -618,7 +609,7 @@ function limitsSection(s, n) {
       await api.nodes.setLimits(id, want);
       // The `node` event will say the same; until it does the rest of the
       // screen (card, totals) should not show the old grant.
-      data.nodes.patch(id, { limits: want });
+      data.nodes.patch(id, { limits: { ...(findNode(id) || node).limits, ...want } });
     } catch (err) {
       failed = err;
     }
@@ -681,6 +672,59 @@ function limitsSection(s, n) {
   return sec;
 }
 
+/**
+ * The isolation level. The choice is saved at once; one that would leave the
+ * node without jobs is asked about first.
+ */
+function isolationSection(s, n) {
+  const sec = section('Isolation');
+  const host = h('div', { class: 'card node-isolation' });
+  const error = h('div');
+  sec.append(host, error);
+  let node = n;
+  let sig = '';
+  const choose = async (level, seg) => {
+    error.replaceChildren();
+    const why = iso.unavailable(node, level);
+    if (why && !(await confirm({ title: 'This node would run no jobs', message: `This level does not work on ${node.name}: ${why}.`, detail: 'Until that is solved or you choose another level, every job is refused there.', confirmLabel: 'Choose it anyway' }))) {
+      seg.set(iso.levelOf(node));
+      return;
+    }
+    // The grant is sent as it is; a level alone is not a request of its own.
+    const want = { ...(findNode(node.id) || node).limits, isolation: level };
+    try {
+      await api.nodes.setLimits(node.id, want);
+      data.nodes.patch(node.id, { limits: want });
+      toast(node.online ? 'Applies to every job that starts from now on' : 'Saved, applies when the node reconnects', { tone: 'ok' });
+    } catch (err) {
+      if (!s.alive) return;
+      seg.set(iso.levelOf(node));
+      fill(error, h('p', { class: 'inline-error', role: 'alert' }, `Not changed. ${errMsg(err)}`));
+    }
+  };
+  sec.update = (next) => {
+    node = next;
+    const c = capsOf(node);
+    const level = iso.levelOf(node);
+    const now = JSON.stringify([level, iso.ownerLevel(node), iso.knowsLevels(node), c.isolation_unavailable, c.jobs_refused, c.os]);
+    if (now === sig) return;
+    sig = now;
+    if (!iso.knowsLevels(node)) {
+      fill(host, h('p', { class: 'small muted' }, `Now: ${iso.current(node)}. This helper is too old to change it from here; update it on the machine.`));
+      return;
+    }
+    const options = iso.choices(node);
+    const seg = segmented(options, level, (v) => choose(v, seg), { label: 'Isolation of jobs', block: true });
+    const why = c.jobs_refused || '';
+    fill(host, seg,
+      h('p', { class: 'small isolation-meaning' }, iso.meaning(node, level)),
+      why ? note(`No jobs run here. ${why}`, { tone: 'warning', icon: 'alert' }) : null,
+      h('p', { class: 'small muted' }, options.length < 2 ? 'The machine’s owner requires this level. ' : 'You can go as low as the machine’s owner allows. ', 'The least is set on the machine, for example with ', mono('galactus-node config --isolation=none'), '.'));
+  };
+  sec.update(n);
+  return sec;
+}
+
 function yesNo(v, detail) {
   return h('span', { class: ['yes-no', !v && 'faint'] }, icon(v ? 'check' : 'x'), v ? detail || 'Yes' : 'No');
 }
@@ -711,7 +755,7 @@ function flagTags(flags) {
 // the machine (galactus-node config) and only shown here.
 function ownerCard(n) {
   const o = ownerOf(n);
-  const where = h('p', { class: 'small muted cap-tags' }, 'Decided on the machine itself with ', mono('galactus-node config'), '. Nothing in this console can change it.');
+  const where = h('p', { class: 'small muted cap-tags' }, 'Decided on the machine itself with ', mono('galactus-node config'), '. Nothing in this console can loosen it.');
   if (!o) {
     return capCard('What the owner allows', 'shield',
       kv([['Screenshots', yesNo(capsOf(n).screenshots === 'on', 'Allowed')]]),
@@ -722,7 +766,7 @@ function ownerCard(n) {
       ['Screenshots', yesNo(o.allow_screenshots, 'Allowed')],
       ['Tunnels to its own ports', yesNo(o.allow_local_tunnels, 'Allowed')],
       ['Its real display for jobs', yesNo(o.allow_display, 'Allowed')],
-      ['Containers only', yesNo(o.require_isolation, 'Required: no job runs outside one')],
+      ['Least isolation', { none: 'None', auto: 'Auto', standard: 'Standard', strong: 'Strong' }[iso.ownerLevel(n)] || iso.ownerLevel(n)],
       ['Most cores', o.max_cores ? fmtCores(o.max_cores) : 'No cap'],
       ['Most memory', o.max_memory_bytes ? fmtBytes(o.max_memory_bytes) : 'No cap'],
     ]),
@@ -734,10 +778,11 @@ function capabilities(n) {
   const cpu = cpuOf(n);
   const sec = section('Capabilities');
   const notes = (c.notes || []).map((t) => note(t));
-  if (refusesJobs(n)) {
-    notes.unshift(note(['This node takes no jobs. Its owner only allows jobs in containers, and no container runtime works on it. Rootless podman on the machine changes that; so does ', mono('galactus-node config --require-isolation=false'), ', run there.'], { tone: 'warning', icon: 'alert' }));
-  } else if (isolationWarning(n)) {
-    notes.unshift(note(['Not isolated: jobs run as the machine’s user and can read and write everything that user can. On Linux, rootless podman puts them in containers; the owner can also refuse jobs until then with ', mono('galactus-node config --require-isolation'), '.'], { tone: 'warning', icon: 'alert' }));
+  const warn = iso.isolationWarning(n);
+  if (warn && warn.refuses) {
+    notes.unshift(note(`This node takes no jobs. ${warn.title}`, { tone: 'warning', icon: 'alert' }));
+  } else if (warn) {
+    notes.unshift(note('Not isolated: jobs run as the machine’s user and can read and write everything that user can. Choose a level under Isolation, or None on the machine itself if that is fine here.', { tone: 'warning', icon: 'alert' }));
   }
   const disks = (c.disks || []).map((d) => {
     const used = d.total_bytes ? ((d.total_bytes - d.free_bytes) / d.total_bytes) * 100 : -1;
@@ -782,7 +827,7 @@ function capabilities(n) {
         ['Kernel', c.kernel ? mono(c.kernel) : null],
         ['Architecture', c.arch ? mono(c.arch) : null],
         ['Hostname', c.hostname ? mono(c.hostname) : null],
-        ['Isolation', isolated(n) ? 'Rootless containers' : 'None: jobs run as the machine’s user'],
+        ['Isolation', iso.current(n)],
         ['Containers', yesNo(!!c.container_rt, c.container_rt)],
         ['Hard limits', yesNo(!!c.hard_limits, 'Enforced')],
         ['cgroup v2', yesNo(!!c.cgroup_v2)],
@@ -1004,14 +1049,15 @@ function nodeDetail(s, host, idOrName, ctx, spark, focus) {
     // Limits, screen, sharing and removal are its owner's.
     const manage = mayManage('node', n.id);
     const limits = manage ? limitsSection(cs, n) : null;
+    const isolation = manage ? isolationSection(cs, n) : null;
     const screen = manage ? screenSection(cs, n) : null;
     const share = shareSetting(cs, 'node', n.id, () => (findNode(n.id) || n).name);
     const access = share ? section('Access') : null;
     if (access) access.append(h('div', { class: 'card' }, share));
-    fill(host, head, load, manage ? h('div', { class: 'detail-cols' }, limits, screen) : null, jobsSection(cs, n), access, capabilities(n), manage ? removeSection(n, ctx) : null);
+    fill(host, head, load, manage ? h('div', { class: 'detail-cols' }, limits, screen) : null, isolation, jobsSection(cs, n), access, capabilities(n), manage ? removeSection(n, ctx) : null);
     let { name } = n;
     ctx.setTitle(name);
-    return { scope: cs, id: n.id, sig: sigOf(n), update(node) { if (node.name !== name) { name = node.name; ctx.setTitle(name); } head.update(node); load.update(node); limits?.update(node); screen?.update(node); }, focus: head.focusTitle };
+    return { scope: cs, id: n.id, sig: sigOf(n), update(node) { if (node.name !== name) { name = node.name; ctx.setTitle(name); } head.update(node); load.update(node); limits?.update(node); isolation?.update(node); screen?.update(node); }, focus: head.focusTitle };
   };
   s.watch([data.nodes, shares], () => {
     const n = findNode(idOrName);
@@ -1075,20 +1121,30 @@ export function openEnrol() {
       // A control plane older than this dialog returns the command in one
       // piece only.
       const whole = res.command || `galactus-node enrol --token ${res.token}`;
-      let strict = true;
-      const line = (then) => `${[res.enrol, ...(res.permission_flags || []), strict ? res.isolation_flag : null].filter(Boolean).join(' ')} && ${then}`;
+      // What the machine's owner sets as the least; the console can add to it.
+      let least = 'standard';
+      let current = null;
+      const isolationFlag = () => (res.isolation_option ? `${res.isolation_option}=${least}` : least === 'none' || least === 'auto' ? null : res.isolation_flag);
+      const line = (then) => `${[res.enrol, ...(res.permission_flags || []), isolationFlag()].filter(Boolean).join(' ')} && ${then}`;
       const variant = (title, hint) => {
         const cmd = h('div');
         const el = h('div', { class: 'field' }, h('span', { class: 'field-label' }, title), cmd, h('span', { class: 'field-hint' }, hint));
         el.show = (text) => fill(cmd, copyField(text, { wrap: true, label: `Copy command: ${title}` }));
         return el;
       };
-      const flags = () => [...(res.permission_flags || []), strict ? res.isolation_flag : null];
+      const flags = () => [...(res.permission_flags || []), isolationFlag()];
       const words = (...parts) => parts.flat().filter(Boolean).join(' ');
-      const strictTitle = 'Only run jobs in containers (recommended on a machine you work at)';
-      const strictCard = h('div', { class: 'card enrol-opts' }, setting(strictTitle,
-        ['Adds ', mono(res.isolation_flag), '. Without a working rootless container runtime the node then refuses jobs instead of running them as your user. macOS has no containers: switch this off there, or the node takes no jobs.'],
-        toggle(strict, (on) => { strict = on; show(); }, strictTitle)));
+      const LEAST = {
+        none: 'Jobs run directly as your user and reach everything you can. For a machine with nothing to protect.',
+        standard: 'Jobs run in a container (Linux) or in macOS’s sandbox, without your files. Where that does not work the node runs no jobs.',
+        strong: 'Containers with further walls, and no way to your local network, VPN or display. For a machine with tokens or access to other systems. Linux only: elsewhere the node runs no jobs.',
+      };
+      const leastText = h('div', { class: 'setting-hint' });
+      const pickLeast = (v) => { least = v; leastText.textContent = LEAST[v]; if (current) show(); };
+      const strictCard = h('div', { class: 'card enrol-opts' }, h('div', { class: 'field' },
+        h('span', { class: 'field-label' }, 'Isolation of jobs'),
+        segmented([{ value: 'none', label: 'None' }, { value: 'standard', label: 'Standard' }, { value: 'strong', label: 'Strong' }], least, pickLeast, { label: 'Isolation of jobs', block: true }),
+        leastText));
       // One way per kind of machine; what a control plane older than this
       // dialog does not offer is left out.
       const ways = [];
@@ -1125,7 +1181,7 @@ export function openEnrol() {
         [() => line(res.run), 'Run until I close the terminal', 'The node is online while this runs. Closing the terminal, logging out or a reboot takes it offline.'],
       ], strictCard);
       const chosen = h('div', { class: 'enrol-way' });
-      let current = ways[0];
+      current = ways[0];
       const show = () => { for (const i of current.items) i.field.show(i.command()); };
       const pick = (value) => {
         current = ways.find((w) => w.value === value) || ways[0];
@@ -1141,6 +1197,7 @@ export function openEnrol() {
           h('p', { class: 'small muted enrol-after' }, 'Enrolling stores an identity on that machine and uses up the token. From then on ', mono('galactus-node run'), ' reconnects without a new one. What the machine allows can only be changed on it, with ', mono('galactus-node config'), '.'),
         ]
         : [h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Run this on the new machine'), copyField(whole, { wrap: true, label: 'Copy command' }), validity)];
+      pickLeast(least);
       if (parts) pick(current.value);
       fill(stage, body,
         h('div', { class: 'enrol-wait', role: 'status' }, h('span', { class: 'orbit is-live' }), h('span', null, 'Waiting for the node to come online…')),

@@ -20,6 +20,9 @@ type EnrolCommand struct {
 	// IsolationFlag, appended to Enrol, makes the node refuse jobs it cannot
 	// run in a container.
 	IsolationFlag string `json:"isolation_flag"`
+	// IsolationOption is the flag that takes a level: IsolationOption + "=" +
+	// one of proto.IsolationLevels.
+	IsolationOption string `json:"isolation_option"`
 	// Run and Service are what follows the enrolment ("&&"): the helper in
 	// the foreground, or installed as a background service.
 	Run     string `json:"run"`
@@ -27,7 +30,7 @@ type EnrolCommand struct {
 	// Setup is the whole command for a Windows server, for the downloaded
 	// program: it enrols, installs the service and keeps the machine awake.
 	// It takes PermissionFlags too, but not IsolationFlag: Windows nodes
-	// have no containers and would refuse every job.
+	// have no isolation and would refuse every job.
 	Setup string `json:"setup"`
 	// Install and Script do the same on Linux and macOS, for the user who
 	// runs them: enrol, background service, no sleep, tray icon. Install
@@ -67,6 +70,7 @@ func NewEnrolCommand(flake, nodeURL, token string) EnrolCommand {
 		Enrol:           enrol,
 		PermissionFlags: []string{"--allow-screenshots=false", "--allow-local-tunnels=false", "--allow-display=false"},
 		IsolationFlag:   "--require-isolation",
+		IsolationOption: "--isolation",
 		Run:             helper + " run",
 		Service:         helper + " service install",
 		Setup:           `.\galactus-node-windows-amd64.exe setup` + where,

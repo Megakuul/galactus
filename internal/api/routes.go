@@ -1491,7 +1491,10 @@ func (s *Server) renameNode(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) setNodeLimits(w http.ResponseWriter, r *http.Request) {
-	var in proto.Limits
+	var in struct {
+		proto.Limits
+		Isolation *proto.Isolation `json:"isolation"`
+	}
 	if !readJSON(w, r, &in, false) {
 		return
 	}
@@ -1499,7 +1502,18 @@ func (s *Server) setNodeLimits(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusBadRequest, "cores must not be negative")
 		return
 	}
-	if err := s.deps.Nodes.SetLimits(r.Context(), r.PathValue("id"), in); err != nil {
+	if in.Isolation != nil {
+		in.Limits.Isolation = *in.Isolation
+	} else {
+		// A client that does not know the level must not lower it.
+		n, err := s.deps.Nodes.Get(r.Context(), r.PathValue("id"))
+		if err != nil {
+			s.writeErr(w, r, err)
+			return
+		}
+		in.Limits.Isolation = n.Limits.Isolation
+	}
+	if err := s.deps.Nodes.SetLimits(r.Context(), r.PathValue("id"), in.Limits); err != nil {
 		s.writeErr(w, r, err)
 		return
 	}

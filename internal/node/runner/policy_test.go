@@ -23,38 +23,66 @@ func (c claimsContainers) info() Info {
 	return i
 }
 
-func TestIsolationRefusalText(t *testing.T) {
-	strict := Policy{RequireIsolation: true}
-	if err := IsolationRefusal(Policy{}, Info{Isolation: "none"}); err != nil {
-		t.Errorf("refused without the requirement: %v", err)
+func TestWhyNotIsolated(t *testing.T) {
+	why := Info{Isolation: NotIsolated, Notes: []string{
+		"no container runtime (podman, or rootless docker) is installed: jobs run as this user without isolation",
+		"no delegated cgroup: not in a delegated cgroup",
+	}}.WhyNotIsolated()
+	// Only the notes that answer "why no containers" are quoted.
+	if !strings.Contains(why, "no container runtime (podman, or rootless docker) is installed") || strings.Contains(why, "delegated cgroup") {
+		t.Errorf("%q", why)
 	}
-	if err := IsolationRefusal(strict, Info{Isolation: "container"}); err != nil {
-		t.Errorf("refused although jobs are isolated: %v", err)
+	// Without such a note there is still a reason.
+	if why := (Info{Isolation: NotIsolated}).WhyNotIsolated(); why == "" {
+		t.Error("no reason without notes")
 	}
 	// An Info without a word on isolation (a platform this was never
 	// written for) is not isolated.
-	if err := IsolationRefusal(strict, Info{}); err == nil {
-		t.Error("unknown isolation accepted")
+	if (Info{}).Isolated() {
+		t.Error("unknown isolation counts as isolation")
 	}
-	err := IsolationRefusal(strict, Info{Isolation: "none", Notes: []string{
-		"no container runtime (podman, or rootless docker) is installed: jobs run as this user without isolation",
-		"no delegated cgroup: not in a delegated cgroup",
-	}})
-	if err == nil {
-		t.Fatal("not refused")
+}
+
+// TestIsolationLevels: the stricter of the owner's and the console's level is
+// in force, and a refusal says which of the two has to give.
+func TestIsolationLevels(t *testing.T) {
+	skipWindows(t)
+	var owner atomic.Value
+	owner.Store(proto.IsolationNone)
+	changes := 0
+	r := newRunner(t, Config{Mode: "native", Limiter: "soft", IsolationChanged: func() { changes++ },
+		Policy: func() Policy {
+			return Policy{Isolation: owner.Load().(proto.Isolation), AllowDisplay: true, AllowLocalTunnels: true}
+		}})
+	if i := r.Info(); i.Level != proto.IsolationNone || i.Refused != "" || i.Unavailable[proto.IsolationStandard] == "" || i.Unavailable[proto.IsolationStrong] == "" {
+		t.Fatalf("%+v", i)
 	}
-	for _, want := range []string{"only allows isolated jobs", "no container runtime (podman, or rootless docker) is installed", "galactus-node config --require-isolation=false"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("refusal lacks %q:\n%v", want, err)
-		}
+	r.SetIsolation(proto.IsolationStrong)
+	r.SetIsolation(proto.IsolationStrong)
+	if changes != 1 {
+		t.Errorf("%d changes announced, want 1", changes)
 	}
-	// Only the notes that answer "why no containers" are quoted.
-	if strings.Contains(err.Error(), "delegated cgroup") {
-		t.Errorf("refusal quotes a note about limits:\n%v", err)
+	err := r.Start(sh("a", "true"), newRecorder())
+	if err == nil || !strings.Contains(err.Error(), "in the console") || !strings.Contains(r.Info().Refused, "in the console") {
+		t.Errorf("refusal by the console's level: %v", err)
 	}
-	// Without such a note there is still a reason.
-	if why := (Info{Isolation: "none"}).WhyNotIsolated(); why == "" {
-		t.Error("no reason without notes")
+	// Strong takes back what would lead around it.
+	if p := r.policy(); p.AllowDisplay || p.AllowLocalTunnels {
+		t.Errorf("%+v", p)
+	}
+	if _, err := r.Dial(context.Background(), "", 1); err != errLocalTunnels {
+		t.Errorf("tunnel to the machine under strong isolation: %v", err)
+	}
+	owner.Store(proto.IsolationStandard)
+	r.SetIsolation(proto.IsolationNone)
+	err = r.Start(sh("b", "true"), newRecorder())
+	if err == nil || !strings.Contains(err.Error(), "galactus-node config --isolation=") {
+		t.Errorf("the console lowered the owner's level: %v", err)
+	}
+	// Limits that come with a level do not set it: they are applied late.
+	r.SetLimits(proto.Limits{Isolation: proto.IsolationStrong})
+	if l := r.Level(); l != proto.IsolationStandard {
+		t.Errorf("level %q", l)
 	}
 }
 
@@ -70,7 +98,11 @@ func TestRequireIsolation(t *testing.T) {
 	root := t.TempDir()
 	r := newRunner(t, Config{Mode: "native", Limiter: "soft", WorkRoot: root,
 		Policy: func() Policy {
-			return Policy{RequireIsolation: strict.Load(), AllowDisplay: true, AllowLocalTunnels: true}
+			level := proto.IsolationNone
+			if strict.Load() {
+				level = proto.IsolationStandard
+			}
+			return Policy{Isolation: level, AllowDisplay: true, AllowLocalTunnels: true}
 		},
 		Sync: func(ctx context.Context, ws, job, dir string) ([]string, error) {
 			synced.Add(1)
@@ -95,7 +127,7 @@ func TestRequireIsolation(t *testing.T) {
 		if err == nil {
 			t.Fatalf("%s: accepted", id)
 		}
-		if !strings.Contains(err.Error(), "only allows isolated jobs") || !strings.Contains(err.Error(), FlagIsolation+"=false") {
+		if !strings.Contains(err.Error(), "only runs isolated jobs") || !strings.Contains(err.Error(), FlagIsolation+"=") {
 			t.Errorf("%s: refusal does not say why or what to do: %v", id, err)
 		}
 	}
@@ -120,7 +152,7 @@ func TestRequireIsolation(t *testing.T) {
 	strict.Store(true)
 	r.SetLimits(proto.Limits{})
 	e := rec.wait(t, "held", 20*time.Second)
-	if e.Reason != ReasonStartFailed || e.ExitCode != -1 || !strings.Contains(e.Error, "only allows isolated jobs") {
+	if e.Reason != ReasonStartFailed || e.ExitCode != -1 || !strings.Contains(e.Error, "only runs isolated jobs") {
 		t.Fatalf("held job: %+v", e)
 	}
 	if _, err := os.Stat(marker); err == nil {
@@ -138,7 +170,7 @@ func TestRequireIsolation(t *testing.T) {
 
 	// With isolation the requirement is met and changes nothing.
 	strict.Store(true)
-	r.launcher = claimsContainers{r.launcher}
+	r.launchers.standard = always(claimsContainers{r.launchers.auto})
 	if err := r.Start(sh("boxed", "echo ran"), rec); err != nil {
 		t.Fatal(err)
 	}

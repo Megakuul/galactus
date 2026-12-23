@@ -464,7 +464,7 @@ func TestContainerCancelPauseTunnel(t *testing.T) {
 	waitFor(t, 15*time.Second, "thaw", func() bool { return strings.Contains(cgroupFile(t, r, "srv", "cgroup.events"), "frozen 0") })
 
 	// Cancel removes the container and everything in it.
-	l := r.launcher.(*containerLauncher)
+	l := r.launchers.auto.(*containerLauncher)
 	start := time.Now()
 	r.Cancel("srv")
 	e := rec.wait(t, "srv", 30*time.Second)

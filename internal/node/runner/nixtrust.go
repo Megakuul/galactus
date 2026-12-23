@@ -14,20 +14,27 @@ import (
 // sandbox), so on such a machine a container is not the boundary it looks
 // like. It returns "" when the user is not trusted or that cannot be told.
 func nixTrustNote(nix string) string {
+	_, why, _ := nixTrust(nix)
+	return why
+}
+
+// nixTrust reports whether the helper's user is a trusted user, why that
+// matters if so, and an error when it cannot be told.
+func nixTrust(nix string) (bool, string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, nix, "--extra-experimental-features", "nix-command", "config", "show", "trusted-users").Output()
 	if err != nil {
-		return ""
+		return false, "", err
 	}
 	u, err := user.Current()
 	if err != nil {
-		return ""
+		return false, "", err
 	}
 	if trustedBy(strings.Fields(string(out)), u.Username, groupNames(u)) {
-		return "user " + u.Username + " is a trusted user of the nix daemon (trusted-users in nix.conf): a job can use the daemon to act as root on this machine, container or not. Run the helper as a user that is not trusted"
+		return true, "user " + u.Username + " is a trusted user of the nix daemon (trusted-users in nix.conf): a job can use the daemon to act as root on this machine, container or not. Run the helper as a user that is not trusted", nil
 	}
-	return ""
+	return false, "", nil
 }
 
 func groupNames(u *user.User) []string {

@@ -125,7 +125,11 @@
         let
           isLinux = pkgs.stdenv.hostPlatform.isLinux;
           native = {
-            galactus-node = mkGalactus pkgs { cmd = "galactus-node"; };
+            galactus-node = mkGalactus pkgs {
+              cmd = "galactus-node";
+              # `nix run` on a machine without podman isolates jobs too.
+              ldflags = lib.optional isLinux "-X main.bundledPodman=${lib.getExe pkgs.podman}";
+            };
             galactus = mkGalactus pkgs { cmd = "galactus"; };
           }
           // lib.optionalAttrs isLinux {
@@ -253,6 +257,12 @@
           # Needs cmd/galactusd, cmd/galactus, cmd/galactus-node and
           # internal/sandbox.
           vm-galactus = vm false;
+          # Jobs in containers with standard and strong isolation, and the
+          # podman that comes with the helper.
+          vm-isolation = import ./nix/tests/isolation.nix {
+            inherit pkgs modules;
+            inherit (p) galactus-node;
+          };
           # The generated Caddyfile parses and provisions with this Caddy.
           caddyfile = import ./nix/tests/caddyfile.nix {
             inherit pkgs modules;

@@ -71,15 +71,20 @@ func groupUsage(pgid int) (cpu float64, rss uint64, ok bool) {
 	return float64(ticks) / 100, rss, ok
 }
 
-// detectLauncher picks the strongest way to run jobs that works here:
-// rootless containers, then a delegated cgroup, then a systemd scope, then
-// plain processes with soft limits.
-func detectLauncher(cfg *Config) (launcher, error) {
+// detectLaunchers finds the ways to run jobs that work here. Without a level
+// chosen by anyone that is the strongest one: rootless containers, then a
+// delegated cgroup, then a systemd scope, then plain processes with soft
+// limits.
+func detectLaunchers(cfg *Config) (*launchers, error) {
 	var notes []string
 	if cfg.Mode == "" || cfg.Mode == "container" {
 		l, err := detectContainer(cfg)
 		if err == nil {
-			return l, nil
+			ls := &launchers{none: always(l), auto: l, standard: always(l), strong: once(l.strengthen)}
+			if cfg.Mode == "" {
+				ls.none = once(func() (launcher, error) { return detectNative(cfg, nil) })
+			}
+			return ls, nil
 		}
 		if cfg.Mode == "container" {
 			return nil, fmt.Errorf("container mode requested but not usable: %w", err)
@@ -88,7 +93,17 @@ func detectLauncher(cfg *Config) (launcher, error) {
 	} else if cfg.Mode != "native" {
 		return nil, fmt.Errorf("unknown mode %q", cfg.Mode)
 	}
+	l, err := detectNative(cfg, notes)
+	if err != nil {
+		return nil, err
+	}
+	no := never("%s", Info{Notes: notes}.WhyNotIsolated())
+	return &launchers{none: always(l), auto: l, standard: no, strong: no}, nil
+}
 
+// detectNative picks how jobs without a container are limited; notes say why
+// there is no container.
+func detectNative(cfg *Config, notes []string) (launcher, error) {
 	want := cfg.Limiter
 	if want == "" || want == "cgroup" {
 		d, err := setupDelegated()

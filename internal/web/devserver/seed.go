@@ -251,7 +251,7 @@ func (s *server) seedNodes(now time.Time) {
 				Tools:    map[string]string{"git": "2.51.0", "go": "1.27.4", "cargo": "1.92.0", "node": "24.21.0", "cmake": "4.1.2", "docker": "", "qemu-system-x86_64": "10.1.0", "xvfb-run": "21.1.18"},
 				Notes:    []string{"display :0 is a real X11 session; jobs that need a display run on it", "the Windows VM io-win is split off this machine (8 threads, 16 GiB)"},
 				// A dedicated build machine: its owner lets the agents see and use its screen.
-				Screenshots: "on", Owner: &proto.OwnerSettings{AllowScreenshots: true, AllowDisplay: true, RequireIsolation: true}},
+				Screenshots: "on", Owner: &proto.OwnerSettings{AllowScreenshots: true, AllowDisplay: true, Isolation: proto.IsolationStandard, RequireIsolation: true}},
 			Limits: proto.Limits{Cores: 24, MemoryBytes: 96 * gib},
 			Load: proto.Load{Time: now, CPUPercent: 34, MemoryUsedBytes: 41 * gib, JobCores: 6.5, JobMemoryBytes: 11 * gib, RunningJobs: 2,
 				GPUs: []proto.GPULoad{{UtilPercent: 38, VRAMUsedBytes: 7 * gib}}}},
@@ -263,10 +263,10 @@ func (s *server) seedNodes(now time.Time) {
 				GPUs:        []proto.GPU{{Vendor: "apple", Model: "Apple M4 Pro GPU (20 cores)", VRAMBytes: 48 * gib, Integrated: true, APIs: map[string]string{"metal": "4.0"}}},
 				Isolation:   "none", HasBattery: true, Displays: []string{"quartz"}, Nix: "2.31.2",
 				Tools: map[string]string{"git": "2.50.1", "xcodebuild": "17.2", "go": "1.27.4", "node": "24.21.0"},
-				Notes: []string{"macOS has no rootless containers: jobs run as the helper's user without isolation",
+				Notes: []string{"jobs run natively as this user, without isolation",
 					"core and memory limits are best effort (no cgroups on macOS)",
 					"screenshots need the Screen Recording permission for galactus-node, which is not granted"},
-				// A laptop someone works at: nothing extra allowed, and macOS cannot isolate jobs.
+				// A laptop someone works at: nothing extra allowed, but nobody chose to isolate its jobs either.
 				Screenshots: "off", Owner: &proto.OwnerSettings{MaxCores: 8, MaxMemoryBytes: 24 * gib}},
 			Load: proto.Load{Time: now, CPUPercent: 9, MemoryUsedBytes: 19 * gib, OnBattery: true, GPUs: []proto.GPULoad{{UtilPercent: 2, VRAMUsedBytes: 3 * gib}}}},
 		{ID: "io-win", Online: true, LastSeen: now, EnrolledAt: ago(16 * day), HelperVersion: "0.8.4",
@@ -289,7 +289,7 @@ func (s *server) seedNodes(now time.Time) {
 				Isolation:   "container", HardLimits: true, ContainerRT: "podman 5.4.0", CgroupV2: true, Nix: "2.31.2",
 				Displays:    []string{},
 				Tools:       map[string]string{"git": "2.51.0", "go": "1.27.4"},
-				Screenshots: "off", Owner: &proto.OwnerSettings{RequireIsolation: true}},
+				Screenshots: "off", Owner: &proto.OwnerSettings{Isolation: proto.IsolationStandard, RequireIsolation: true}},
 			Limits: proto.Limits{Cores: 4, MemoryBytes: 7 * gib},
 			Load:   proto.Load{Time: now, CPUPercent: 6, MemoryUsedBytes: 2 * gib}},
 		{ID: "callisto", Online: false, LastSeen: ago(3*day + 2*time.Hour), EnrolledAt: ago(51 * day), HelperVersion: "0.8.4",
@@ -305,9 +305,35 @@ func (s *server) seedNodes(now time.Time) {
 	}
 	for _, n := range nodes {
 		n.Name = n.ID
+		if n.HelperVersion == "0.9.0" { // older helpers know no levels
+			s.applyIsolation(n)
+		}
 		s.nodes[n.ID] = n
 		s.nodeBase[n.ID] = n.Load.CPUPercent
 	}
+}
+
+// applyIsolation does what a helper does when the level changes.
+func (s *server) applyIsolation(n *core.Node) {
+	c := &n.Capabilities
+	if c.Owner == nil {
+		return
+	}
+	level := c.Owner.Isolation.Norm()
+	if n.Limits.Isolation != "" {
+		level = proto.StricterIsolation(level, n.Limits.Isolation)
+	}
+	c.IsolationLevel, c.JobsRefused, c.IsolationUnavailable = level, "", nil
+	how := map[proto.Isolation]string{proto.IsolationNone: "none", proto.IsolationAuto: "container", proto.IsolationStandard: "container", proto.IsolationStrong: "container"}
+	if c.OS == "darwin" {
+		how[proto.IsolationAuto], how[proto.IsolationStandard], how[proto.IsolationStrong] = "none", "sandbox", "none"
+		why := "strong isolation needs Linux containers; on macOS \"standard\" is the most there is"
+		c.IsolationUnavailable = map[proto.Isolation]string{proto.IsolationStrong: why}
+		if level == proto.IsolationStrong {
+			c.JobsRefused = "this node only runs isolated jobs (isolation level \"strong\"), and that does not work here: " + why
+		}
+	}
+	c.Isolation = how[level]
 }
 
 // enrolGanymede adds a node, as if owner ran the enrol command: locked.
@@ -328,8 +354,9 @@ func (s *server) enrolGanymede(owner string) {
 			Tools:    map[string]string{"git": "2.51.0"},
 			Notes:    []string{"nix is not installed: jobs run on the bare environment"},
 			// Enrolled with the dialog's defaults.
-			Screenshots: "off", Owner: &proto.OwnerSettings{RequireIsolation: true}},
+			Screenshots: "off", Owner: &proto.OwnerSettings{Isolation: proto.IsolationStandard, RequireIsolation: true}},
 		Load: proto.Load{Time: now, CPUPercent: 4, MemoryUsedBytes: 6 * gib, GPUs: []proto.GPULoad{{UtilPercent: 1, VRAMUsedBytes: gib}}}}
+	s.applyIsolation(n)
 	s.nodes[name] = n
 	s.nodeBase[name] = 5
 	s.shares[kindNode+"/"+name] = &share{Owner: owner, Grants: map[string]level{}}

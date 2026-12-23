@@ -597,6 +597,13 @@ func (s *Service) SetLimits(ctx context.Context, id string, l proto.Limits) erro
 	if math.IsNaN(l.Cores) || math.IsInf(l.Cores, 0) || l.Cores < 0 {
 		return invalidf("core limit %v", l.Cores)
 	}
+	if l.Isolation != "" {
+		level, err := proto.ParseIsolation(string(l.Isolation))
+		if err != nil {
+			return invalidf("%v", err)
+		}
+		l.Isolation = level
+	}
 	s.mu.Lock()
 	ns := s.nodes[id]
 	if ns == nil {

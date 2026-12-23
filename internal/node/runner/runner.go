@@ -61,6 +61,9 @@ type Config struct {
 	// Runtime is the container runtime binary; empty tries podman, then
 	// rootless docker.
 	Runtime string
+	// BundledRuntime is a podman that comes with the helper, used when the
+	// machine has none of its own.
+	BundledRuntime string
 	// Image runs container jobs in an OCI image instead of a read-only view
 	// of the host's own system directories.
 	Image string
@@ -80,15 +83,24 @@ type Config struct {
 	// it is asked every time, so a change applies at once. Nil allows
 	// nothing extra.
 	Policy func() Policy
+	// IsolationChanged is called after SetIsolation changed the level. It
+	// must not block.
+	IsolationChanged func()
 }
 
 // Info describes how this runner executes jobs.
 type Info struct {
-	Isolation   string // "container" or "none"
+	Isolation   string // IsolatedContainer, IsolatedSandbox or NotIsolated
 	HardLimits  bool   // kernel-enforced CPU and memory limits
 	ContainerRT string // e.g. "podman 5.4.0" when Isolation is "container"
 	Limiter     string // mechanism, for humans and logs
 	Notes       []string
+	// Level is the isolation level in force, and Refused why no job runs
+	// with it here. Unavailable has the reason for each level that does not
+	// work on this machine. Only Runner.Info sets these.
+	Level       proto.Isolation
+	Refused     string
+	Unavailable map[proto.Isolation]string
 }
 
 type usage struct {
@@ -183,6 +195,7 @@ type job struct {
 	mu         sync.Mutex
 	running    bool
 	ctl        control
+	hardLimits bool   // the kernel enforces them for this job
 	target     alloc  // what the job should have
 	appliedMax uint64 // hard memory limit currently in force
 	memPending bool   // hard limit deferred because usage is above target
@@ -195,15 +208,16 @@ type job struct {
 }
 
 type Runner struct {
-	cfg      Config
-	launcher launcher
-	nix      string   // resolved nix binary, empty if none
-	notes    []string // remarks beyond the launcher's, for Info
+	cfg       Config
+	launchers *launchers
+	nix       string   // resolved nix binary, empty if none
+	notes     []string // remarks beyond the launcher's, for Info
 
 	mu     sync.Mutex
 	jobs   map[string]*job
 	limits proto.Limits
-	resume chan struct{} // closed while not paused
+	asked  proto.Isolation // by the control plane; see SetIsolation
+	resume chan struct{}   // closed while not paused
 	closed bool
 
 	// applyMu serialises everything that changes limits of running jobs,
@@ -250,13 +264,13 @@ func New(cfg Config) (*Runner, error) {
 	if cfg.Logf == nil {
 		cfg.Logf = func(string, ...any) {}
 	}
-	l, err := detectLauncher(&cfg)
+	l, err := detectLaunchers(&cfg)
 	if err != nil {
 		return nil, err
 	}
 	r := &Runner{
 		cfg:         cfg,
-		launcher:    l,
+		launchers:   l,
 		jobs:        map[string]*job{},
 		resume:      make(chan struct{}),
 		stopSampler: make(chan struct{}),
@@ -277,12 +291,6 @@ func New(cfg Config) (*Runner, error) {
 	r.wg.Add(1)
 	go r.sampler()
 	return r, nil
-}
-
-func (r *Runner) Info() Info {
-	info := r.launcher.info()
-	info.Notes = append(append([]string{}, info.Notes...), r.notes...)
-	return info
 }
 
 var idRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
@@ -314,7 +322,7 @@ func (r *Runner) Start(spec proto.JobSpec, sink Sink) error {
 		}
 	}
 	// Before anything is fetched or written for the job.
-	if err := r.refuseUnisolated(); err != nil {
+	if _, err := r.choose(); err != nil {
 		return err
 	}
 	ctx, cancel := context.WithCancelCause(context.Background())
@@ -535,7 +543,7 @@ func (r *Runner) rebalanceLocked(starting *job) alloc {
 		reqs[i] = alloc{cores: j.spec.Cores, mem: j.spec.MemoryBytes}
 	}
 	r.mu.Lock()
-	b := r.policy().clamp(budget(r.limits, r.cfg.Threads, r.cfg.MemoryBytes))
+	b := r.ownerPolicy().clamp(budget(r.limits, r.cfg.Threads, r.cfg.MemoryBytes))
 	r.mu.Unlock()
 	allocs := allocate(b, reqs)
 	for i, j := range jobs {
@@ -608,7 +616,7 @@ func (r *Runner) applier(j *job, ctl control, exited <-chan struct{}) {
 // installs the hard limit once usage fits.
 func (r *Runner) applyLimit(j *job, a alloc) {
 	j.mu.Lock()
-	ctl := j.ctl
+	ctl, hard := j.ctl, j.hardLimits
 	prevTarget, prevMax, wasPending := j.target, j.appliedMax, j.memPending
 	j.target = a
 	j.mu.Unlock()
@@ -621,7 +629,7 @@ func (r *Runner) applyLimit(j *job, a alloc) {
 	req := limitReq{cores: a.cores, max: a.mem}
 	pending := false
 	st, ok := ctl.stats()
-	if ok && st.memCurrent > a.mem && r.launcher.info().HardLimits {
+	if ok && st.memCurrent > a.mem && hard {
 		pending = true
 		req.high = a.mem
 		req.max = prevMax
@@ -855,17 +863,13 @@ func (w sinkWriter) Write(p []byte) (int, error) {
 // itself. A job is just a command, and `galactus-node cat <file>` (or tar)
 // is how build results travel back through the job's stdout on every
 // platform, including those without cat.
-func (r *Runner) selfArgv(argv []string) []string {
+func selfArgv(argv []string, helper string) []string {
 	if len(argv) < 2 || argv[0] != "galactus-node" {
 		return argv
 	}
 	sub, ok := map[string]string{"cat": helperCat, "tar": helperTar}[argv[1]]
 	if !ok {
 		return argv
-	}
-	helper := r.cfg.HelperPath
-	if r.launcher.info().Isolation == "container" {
-		helper = helperInContainer
 	}
 	return append([]string{helper, sub}, argv[2:]...)
 }
@@ -917,6 +921,13 @@ func (r *Runner) run(j *job) proto.JobExit {
 	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
 		return failed("working directory %q does not exist in the workspace", spec.Dir)
 	}
+	// Asked again: the level may have been raised while the job was queued or
+	// its tree was being fetched.
+	how, err := r.choose()
+	if err != nil {
+		return failed("%v", err)
+	}
+	helper := r.helperFor(how)
 	// Read again: a resize may have arrived while the job was waiting.
 	j.mu.Lock()
 	cols, rows := j.spec.TTYCols, j.spec.TTYRows
@@ -928,18 +939,16 @@ func (r *Runner) run(j *job) proto.JobExit {
 		rows = 40
 	}
 	ls := launchSpec{
-		jobID: spec.JobID, argv: r.selfArgv(spec.Argv), env: map[string]string{}, tree: tree, dir: dir, home: home, runDir: runDir,
+		jobID: spec.JobID, argv: selfArgv(spec.Argv, helper), env: map[string]string{}, tree: tree, dir: dir, home: home, runDir: runDir,
 		tty: spec.TTY, gpu: spec.GPU, display: spec.Display, note: j.note,
 	}
-	// Asked again: the owner may have required isolation while the job was
-	// queued or its tree was being fetched.
-	if err := r.refuseUnisolated(); err != nil {
-		return failed("%v", err)
-	}
-	// A job in a container sees the display only if it is handed in, so
+	// An isolated job sees the display only if it is handed in, so
 	// there the owner's word can be kept. A native job runs as the user
 	// and can reach the user's display whatever the helper does.
-	if spec.Display && r.launcher.info().Isolation == "container" && !r.policy().AllowDisplay {
+	if spec.Display && how.info().Isolated() && !r.policy().AllowDisplay {
+		if r.Level() == proto.IsolationStrong {
+			return failed("the job asks for this machine's display, which strongly isolated jobs never get")
+		}
 		return failed("the job asks for this machine's display, which its owner has not allowed: a program on the display can see and control the whole session (the owner allows it by starting the helper with %s)", FlagDisplay)
 	}
 	fold := runtime.GOOS == "windows"
@@ -983,7 +992,7 @@ func (r *Runner) run(j *job) proto.JobExit {
 		}
 		_, sh := nixEnvCached(cacheDir, key)
 		cached = sh != ""
-		ls.argv = r.nixArgv(cacheDir, key, flakeDir, ready, ls.argv)
+		ls.argv = r.nixArgv(helper, cacheDir, key, flakeDir, ready, ls.argv)
 	}
 
 	// Launch under applyMu so that the division of the budget this job
@@ -997,7 +1006,7 @@ func (r *Runner) run(j *job) proto.JobExit {
 		}
 		ls.env["NIX_CONFIG"] = nixLimits(inherited, ls.lim.cores)
 	}
-	cmd, ctl, err := r.launcher.prepare(ls)
+	cmd, ctl, err := how.prepare(ls)
 	if err != nil {
 		r.applyMu.Unlock()
 		return failed("%v", err)
@@ -1024,6 +1033,7 @@ func (r *Runner) run(j *job) proto.JobExit {
 	j.mu.Lock()
 	j.ctl, j.running, j.target, j.appliedMax = ctl, true, ls.lim, ls.lim.mem
 	j.resize = io_.resize
+	j.hardLimits = how.info().HardLimits
 	j.mu.Unlock()
 	r.applyMu.Unlock()
 
@@ -1190,7 +1200,7 @@ func (r *Runner) run(j *job) proto.JobExit {
 			u.oomKills = max(u.oomKills, rec.OOMKills)
 		}
 	}
-	if r.launcher.rusage() {
+	if how.rusage() {
 		cpu, rss := rusageOf(cmd)
 		if cpu > u.cpuSeconds {
 			u.cpuSeconds = cpu

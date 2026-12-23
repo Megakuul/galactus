@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/megakuul/galactus/internal/node/identity"
+	"github.com/megakuul/galactus/internal/proto"
 )
 
 // `galactus-node service` keeps `galactus-node run` going without a
@@ -31,7 +32,7 @@ const serviceUsage = `Usage:
       run the helper in the background from now on: it starts when you log in
       (on Linux with lingering: at boot) and is restarted when it exits.
       Needs an enrolled node. Accepts the settings of "galactus-node config"
-      (--require-isolation, --allow-screenshots=false, ...) and stores them.
+      (--isolation, --allow-screenshots=false, ...) and stores them.
   galactus-node service uninstall
       stop and remove that service. The enrolment and the workspaces stay.
   galactus-node service stop | start
@@ -234,12 +235,12 @@ func serviceInstall(e *svcEnv, apply func(*localConfig) (bool, error)) error {
 	}
 	if runtime.GOOS == "windows" {
 		if local.RequireIsolation {
-			e.say("WARNING: this node runs no jobs: Windows has no containers to isolate them in. `galactus-node config --require-isolation=false` allows them.")
+			e.say("WARNING: this node runs no jobs: Windows has no isolation for them. `galactus-node config --isolation=none` allows them.")
 		} else {
 			e.say("                 Jobs are not isolated on Windows: they run as the account of the service, not as you.")
 		}
-	} else if !local.RequireIsolation {
-		e.say("                 `galactus-node status` shows whether jobs are isolated on this machine. Where they are not, they run as you; `galactus-node config --require-isolation` refuses them instead.")
+	} else if local.Isolation.Norm() == proto.IsolationAuto {
+		e.say("                 `galactus-node status` shows whether jobs are isolated on this machine. Where they are not, they run as you; `galactus-node config --isolation=standard` allows only isolated ones.")
 	}
 	return nil
 }
