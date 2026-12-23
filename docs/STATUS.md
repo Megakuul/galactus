@@ -344,3 +344,7 @@ forwarded.
 Usage limits a plan lacks (D52) are tested with constructed CLI answers, not
 with a real account whose plan lost its weekly limit. The number disappears
 with the account's next full check ("Check now" does it at once).
+
+Sounds (D53): rendered and measured in headless Chromium, and the rumble
+followed a working session in the demo console there. Not listened to by a
+person, and not tried in Safari, Firefox or on a phone.

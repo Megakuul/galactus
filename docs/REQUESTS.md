@@ -195,3 +195,10 @@ can you not ensure that sessions are not stopped at all... if galactus reboots t
 
 **Audit:** [x] Every session a restart cut off continues by itself, and idea
 sessions keep their places (D51, tested with the stand-in CLIs).
+
+### Written down as an idea, started 2026-12-23
+sounds please also remake them either now with opus 5.6 or with astra 6.3. The sounds are good but dont sound that professional and subtle often. Also there should be some VERY subtle background sounds like a little rumble when chat is doing something / spinning. Or a occasional deep sound that gives you the feeling of being in a large galactus hall.
+
+**Audit:** [x] All sounds remade by Opus 5.6, a rumble while the open chat works,
+a deep hall sound every few minutes (D53, tested; levels measured in headless
+Chromium). Nobody has judged them by ear yet.
