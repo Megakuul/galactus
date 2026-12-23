@@ -101,7 +101,7 @@ code, kbd, pre, samp { font-family: var(--font-mono); font-size: .9em; }
 .tabbar [aria-current='page'] .icon { color: var(--accent); }
 .tabbar [aria-current='page']::before {
   content: ''; position: absolute; top: -1px; left: 50%; width: 26px; height: 2px; margin-left: -13px;
-  background: var(--grad); border-radius: 2px;
+  background: var(--accent); border-radius: 2px;
 }
 .nav-badge {
   position: absolute; top: 7px; left: calc(50% + 6px);
@@ -144,8 +144,8 @@ body.no-tabbar .tabbar { display: none; }
   .rail-spacer { flex: 1; }
   .rail-new { color: var(--text) !important; }
   .rail-new .rail-new-disc {
-    display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--r-lg);
-    background: var(--grad); color: #fff; box-shadow: 0 6px 18px rgba(124, 107, 255, .35);
+    display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--r-md);
+    border: 1px solid var(--line-2); background: var(--surface-2); color: var(--text);
   }
 }
 

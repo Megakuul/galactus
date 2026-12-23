@@ -103,7 +103,7 @@ function needCard(n, ctx) {
   }
   const tone = n.kind === 'failed' ? 'danger' : n.kind === 'limited' ? 'warning' : 'ok';
   const what = n.kind === 'failed' ? 'Session failed' : n.kind === 'limited' ? 'Usage limit' : 'Finished a turn';
-  const actions = h('div', { class: 'need-actions' }, button('Open', { size: 'sm', kind: n.kind === 'review' ? 'primary' : null, href: `/sessions/${s.id}` }));
+  const actions = h('div', { class: 'need-actions' }, button('Open', { size: 'sm', href: `/sessions/${s.id}` }));
   if (n.kind === 'review') {
     actions.append(button('Mark as seen', { size: 'sm', kind: 'ghost', onclick: () => prefs.markSeen(s) }));
   } else if (n.kind === 'limited') {

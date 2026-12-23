@@ -506,7 +506,7 @@ export function answerBox(q, { onAnswered, compact = false } = {}) {
   const err = h('div');
   const input = h('textarea', { class: 'textarea', rows: 1, placeholder: q.options && q.options.length ? 'Or answer in your own words…' : 'Your answer…', aria: { label: 'Your answer' } });
   autoGrow(input, 180);
-  const sendBtn = h('button', { class: 'btn btn-primary', type: 'submit', disabled: true }, icon('send'), compact ? null : 'Answer');
+  const sendBtn = h('button', { class: compact ? 'btn' : 'btn btn-primary', type: 'submit', disabled: true }, icon('send'), compact ? null : 'Answer');
   if (compact) sendBtn.setAttribute('aria-label', 'Send answer');
   input.addEventListener('input', () => { sendBtn.disabled = !input.value.trim(); });
   const answer = (text, btn) => busy(btn, async () => {
@@ -564,7 +564,7 @@ function previewCard(item, env) {
   if (p) {
     // Top-level navigation through the API, which hands the preview host its
     // own login cookie; the preview never shares an origin with this UI.
-    el.append(h('div', { class: 'gcard-actions' }, button('Open preview', { icon: 'external', kind: 'primary', size: 'sm', href: api.previews.openURL(p.id), external: true })));
+    el.append(h('div', { class: 'gcard-actions' }, button('Open preview', { icon: 'external', size: 'sm', href: api.previews.openURL(p.id), external: true })));
   } else if (item.done) {
     el.append(h('p', { class: 'faint small' }, 'This preview is no longer registered.'));
   }
@@ -635,7 +635,7 @@ function prCard(item, env) {
     el.append(h('details', { class: 'gcard-out' }, h('summary', null, icon('chevron-right', { cls: 'twist' }), 'Description'), h('div', { class: 'small gcard-prose' }, markdown(v.body))));
   }
   if (failed) el.append(outputBlock(out, { error: true }));
-  if (url && /^https?:\/\//.test(url)) el.append(h('div', { class: 'gcard-actions' }, button('Open on GitHub', { icon: 'external', size: 'sm', kind: 'primary', href: url, external: true })));
+  if (url && /^https?:\/\//.test(url)) el.append(h('div', { class: 'gcard-actions' }, button('Open on GitHub', { icon: 'external', size: 'sm', href: url, external: true })));
   return el;
 }
 
@@ -655,7 +655,7 @@ function artifactCard(item, env) {
   if (v.path) facts.append(tag(shortPath(v.path, 3), { icon: 'file' }));
   el.append(facts);
   if (a) {
-    const link = h('a', { class: 'btn btn-sm btn-primary', href: api.sessions.artifactURL(env.model.id, a.name), download: a.name }, icon('download'), 'Download');
+    const link = h('a', { class: 'btn btn-sm', href: api.sessions.artifactURL(env.model.id, a.name), download: a.name }, icon('download'), 'Download');
     el.append(h('div', { class: 'gcard-actions' }, link));
   } else if (item.done) {
     el.append(h('p', { class: 'faint small' }, 'The file is not available for download here.'));

@@ -66,9 +66,6 @@
   --safe-r: env(safe-area-inset-right, 0px);
   --pad: var(--s-4);
 
-  /* signature: ultraviolet into corona, used for the mark, primary actions and progress */
-  --grad: linear-gradient(135deg, #7c6bff 0%, #b46cff 55%, #ff7ac3 100%);
-
   /* agent identities (always shown with the name, never colour alone) */
   --agent-claude: #d97757;
   --agent-codex: #1fbfae;
@@ -88,19 +85,19 @@
   --text: #eef0f7;
   --text-2: #adb4c8;
   --text-3: #8089a1;
-  --accent: #a596ff;
-  --accent-strong: #6753f0;
-  --accent-hover: #7663f7;
+  --accent: #a3b1dc;
+  --accent-strong: #40508a;
+  --accent-hover: #4b5c9b;
   --on-accent: #ffffff;
-  --accent-soft: rgba(143, 125, 255, .15);
-  --accent-line: rgba(143, 125, 255, .42);
+  --accent-soft: rgba(140, 158, 214, .12);
+  --accent-line: rgba(140, 158, 214, .32);
   --ok: #3fd493; --ok-soft: rgba(63, 212, 147, .13);
   --warn: #f4b740; --warn-soft: rgba(244, 183, 64, .13);
   --danger: #ff7070; --danger-soft: rgba(255, 112, 112, .13);
-  --danger-strong: #d93a3a;
+  --danger-strong: #b23a3a;
   --live: #5ccaff; --live-soft: rgba(92, 202, 255, .13);
-  --attention: #ff86c8; --attention-soft: rgba(255, 134, 200, .14);
-  --glow: radial-gradient(900px 420px at 78% -120px, rgba(124, 107, 255, .16), transparent 70%);
+  --attention: #dd9ab8; --attention-soft: rgba(221, 154, 184, .12);
+  --glow: radial-gradient(900px 420px at 78% -120px, rgba(140, 158, 214, .07), transparent 70%);
   --scrim: rgba(3, 4, 8, .66);
   --shadow-1: 0 1px 0 rgba(255, 255, 255, .03) inset;
   --shadow-2: 0 8px 28px rgba(0, 0, 0, .5), 0 0 0 1px var(--line);
@@ -130,19 +127,19 @@
   --text: #13141c;
   --text-2: #464b5f;
   --text-3: #5d6479;
-  --accent: #5540dc;
-  --accent-strong: #5b45e6;
-  --accent-hover: #4a35d2;
+  --accent: #3d4f91;
+  --accent-strong: #40528f;
+  --accent-hover: #34447a;
   --on-accent: #ffffff;
-  --accent-soft: rgba(91, 69, 230, .09);
-  --accent-line: rgba(91, 69, 230, .38);
+  --accent-soft: rgba(64, 82, 143, .08);
+  --accent-line: rgba(64, 82, 143, .30);
   --ok: #0b7d4c; --ok-soft: rgba(11, 125, 76, .10);
   --warn: #9a5b00; --warn-soft: rgba(190, 120, 0, .12);
   --danger: #c62828; --danger-soft: rgba(198, 40, 40, .09);
   --danger-strong: #c62828;
   --live: #0a68b5; --live-soft: rgba(10, 104, 181, .09);
-  --attention: #b3146a; --attention-soft: rgba(179, 20, 106, .09);
-  --glow: radial-gradient(900px 420px at 78% -120px, rgba(124, 107, 255, .13), transparent 70%);
+  --attention: #9a2f63; --attention-soft: rgba(154, 47, 99, .08);
+  --glow: radial-gradient(900px 420px at 78% -120px, rgba(64, 82, 143, .06), transparent 70%);
   --scrim: rgba(20, 21, 32, .42);
   --shadow-1: 0 1px 2px rgba(20, 21, 40, .05);
   --shadow-2: 0 8px 28px rgba(20, 21, 40, .14), 0 0 0 1px var(--line);
@@ -173,4 +170,9 @@
 @media (min-width: 900px) {
   :root { --pad: var(--s-6); }
   :root[data-density='compact'] { --pad: var(--s-4); }
+}
+
+/* With a mouse, controls need no finger-sized height. */
+@media (min-width: 900px) and (pointer: fine) {
+  :root { --touch: 40px; }
 }
