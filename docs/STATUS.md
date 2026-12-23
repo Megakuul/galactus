@@ -247,7 +247,9 @@ its first message.
   and the tokens in `internal/deploy/machines_test.go` with a stand-in for the
   installer; the dialogs and the list in headless Chromium against the demo
   server, wide and phone-sized, for the cluster and the fleet. Not run: two real
-  machines side by side, and how much memory that takes on the server.
+  machines side by side, how much memory that takes on the server, and
+  `TestRollout` and `TestClusterInstall` (virtual machines) since that change:
+  jobs on the nodes had no `/dev/kvm`.
 - **Windows**: `.github/workflows/windows.yml` on Windows Server, started by hand
   since D53 (before, at every push).
 
