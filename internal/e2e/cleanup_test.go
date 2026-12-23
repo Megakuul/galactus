@@ -69,8 +69,8 @@ echo two > two.txt && echo two >> docs/DECISIONS.md && git add -A && git commit 
 	if _, err := os.Stat(filepath.Join(base(shipped.SessionID), "home", ".local", "share", "nix", "root", "nix", "store", "abc-pkg", "bin")); err != nil {
 		t.Fatalf("the store the session should leave: %v", err)
 	}
-	// Home directory and working tree of both.
-	if on, _ := os.ReadDir(disk); len(on) != 4 {
+	// Home directory and working tree of both, and the caches they share.
+	if on, _ := os.ReadDir(disk); len(on) != 5 {
 		t.Fatalf("on the second disk: %v", on)
 	}
 
@@ -124,7 +124,7 @@ echo two > two.txt && echo two >> docs/DECISIONS.md && git add -A && git commit 
 	if _, err := s.gh.show(p.GitHubRepo, "main", "two.txt"); err != nil {
 		t.Errorf("the second idea did not arrive: %v", err)
 	}
-	// Its working tree goes at the next look, a minute later; ask for it now.
+	// Its working tree and the shared caches go at the next look, a minute later; ask for it now.
 	c.call("PUT", "/sessions/cleanup", map[string]any{"other_minutes": 0}, nil)
 	c.await("the second disk to be empty", turnTimeout, func() (bool, string) {
 		on, err := os.ReadDir(disk)

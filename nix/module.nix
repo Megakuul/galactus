@@ -550,12 +550,17 @@ in
         type = types.listOf types.str;
         default = [
           "${cfg.dataDir}/.cache"
+          "${cfg.dataDir}/caches"
+          "${disksDir}/*/galactus/caches-*"
           "${cfg.dataDir}/deploy/cm"
           "node_modules"
           ".direnv"
         ];
         defaultText = literalExpression ''
-          [ "''${dataDir}/.cache" "''${dataDir}/deploy/cm" "node_modules" ".direnv" ]
+          [
+            "''${dataDir}/.cache" "''${dataDir}/caches" "/var/lib/galactus-disks/*/galactus/caches-*"
+            "''${dataDir}/deploy/cm" "node_modules" ".direnv"
+          ]
         '';
         description = ''
           restic exclude patterns: caches and sockets. The live database

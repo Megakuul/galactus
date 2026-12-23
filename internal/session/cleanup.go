@@ -504,6 +504,7 @@ func (m *Manager) sweep(ctx context.Context) {
 	}
 	warn("leftover session directories", m.sweepDirs(ctx, set))
 	warn("leftover working trees", m.sweepCheckouts(ctx, set))
+	warn("caches of projects at rest", m.sweepCaches(ctx, set.FolderDays))
 	warn("leftovers on further disks", m.disks.Sweep(ctx))
 	warn("finished sessions", m.sweepFinished(ctx))
 }
@@ -698,27 +699,31 @@ func expired(s core.Session, set core.CleanupSettings) bool {
 }
 
 func (m *Manager) removeFiles(ctx context.Context, id string) error {
+	_, err := m.removeDir(ctx, m.cfg.SessionsDir(), id)
+	return err
+}
+
+// removeDir deletes parent/name. It is moved away first: a last write, of the
+// CLI's credentials for one, must not bring it back.
+func (m *Manager) removeDir(ctx context.Context, parent, name string) (freed int64, err error) {
 	m.cleanup.trashMu.Lock()
 	defer m.cleanup.trashMu.Unlock()
-	base := filepath.Join(m.cfg.SessionsDir(), id)
-	gone := filepath.Join(m.cfg.SessionsDir(), removingPrefix+id)
+	base, gone := filepath.Join(parent, name), filepath.Join(parent, removingPrefix+name)
 	if _, err := os.Lstat(base); err == nil {
-		if _, err := m.disks.Remove(ctx, gone); err != nil {
-			return err
+		if freed, err = m.disks.Remove(ctx, gone); err != nil {
+			return freed, err
 		}
-		// Moved away first: a last write of the CLI's credentials must not
-		// bring the directory back.
 		if err := os.Rename(base, gone); err != nil {
-			return err
+			return freed, err
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
+		return 0, err
 	}
-	freed, err := m.disks.Remove(ctx, gone)
-	if freed > 0 {
-		m.log.Info("session: deleted the files of a closed session", "session", id, "freed_mib", freed>>20, "complete", err == nil)
+	n, err := m.disks.Remove(ctx, gone)
+	if freed += n; freed > 0 {
+		m.log.Info("session: deleted files nobody needs any more", "dir", base, "freed_mib", freed>>20, "complete", err == nil)
 	}
-	return err
+	return freed, err
 }
 
 // sweepDirs tidies up after sessions that are closed or deleted.

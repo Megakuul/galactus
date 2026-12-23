@@ -109,6 +109,24 @@ func TestPlacedWhereThereIsRoom(t *testing.T) {
 	}
 }
 
+// Sessions of a project that start together make its caches together.
+func TestMkdirTogether(t *testing.T) {
+	f := setup(t, "a")
+	p := filepath.Join(f.dataDir, "caches", "p")
+	errs := make(chan error)
+	for range 20 {
+		go func() { errs <- f.Mkdir(p) }()
+	}
+	for range 20 {
+		if err := <-errs; err != nil {
+			t.Error(err)
+		}
+	}
+	if left, _ := os.ReadDir(f.disk("a")); len(left) != 1 || f.on(p) != "a" || !strings.HasPrefix(left[0].Name(), "caches-p-") {
+		t.Errorf("on the disk: %v", left)
+	}
+}
+
 func TestRenameAndRemove(t *testing.T) {
 	f := setup(t, "a")
 	dir := filepath.Join(f.dataDir, "projects", "p", "sessions")
@@ -205,6 +223,7 @@ func TestUsage(t *testing.T) {
 	os.Link(filepath.Join(s, "file"), filepath.Join(s, "again"))
 	f.mkdir("projects/p/sessions/1")
 	f.mkdir("artifacts/1")
+	f.mkdir("caches/p")
 	os.MkdirAll(filepath.Join(f.dataDir, "projects", "p", "repo.git"), 0o700)
 	os.WriteFile(filepath.Join(f.dataDir, "projects", "p", "repo.git", "pack"), make([]byte, 300_000), 0o600)
 	os.WriteFile(filepath.Join(f.dataDir, "galactus.db"), make([]byte, 200_000), 0o600)
@@ -220,6 +239,7 @@ func TestUsage(t *testing.T) {
 	near("sessions", u.Sessions, 100_000)
 	near("trees", u.Trees, 100_000)
 	near("artifacts", u.Artifacts, 100_000)
+	near("caches", u.Caches, 100_000)
 	near("repositories", u.Repositories, 300_000)
 	near("database", u.Database, 200_000)
 	near("other", u.Other, 0)

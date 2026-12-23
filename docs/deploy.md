@@ -226,10 +226,10 @@ at the server's disks and takes those that are free:
 - a disk with an ext4 or xfs file system that has no file in it, as providers
   deliver volumes, is used as it is.
 
-Each is mounted at `/var/lib/galactus-disks/<UUID>`. Sessions, working trees
-and artifacts are spread over them. A disk with partitions, files or data of an
-unknown format, a removable one, and the disk of another Galactus installation
-are left as they are. **Fleet > This server** says why, and shows a command
+Each is mounted at `/var/lib/galactus-disks/<UUID>`. Sessions, working trees,
+artifacts and the caches of projects are spread over them. A disk with
+partitions, files or data of an unknown format, a removable one, and the disk
+of another Galactus installation are left as they are. **Fleet > This server** says why, and shows a command
 that empties the disk if you want it used.
 
 ```nix
@@ -721,8 +721,9 @@ in the UI and is the user's action only.
 | `projects/` | one git repository per project | work not yet pushed to GitHub |
 | `sessions/`, `joblogs/` | session state, job output | history |
 
-With further disks, a part of `sessions/`, `artifacts/` and the working trees is
-in `/var/lib/galactus-disks`, which the backup includes.
+`caches/` (the Nix store and Go caches of each project) is not backed up; it
+fills again. With further disks, a part of `sessions/`, `artifacts/` and the
+working trees is in `/var/lib/galactus-disks`, which the backup includes.
 
 Enable the scheduled, encrypted backup:
 
@@ -733,7 +734,7 @@ services.galactus.stateBackup = {
   passwordFile = "/var/lib/secrets/galactus-state/password";
   environmentFile = "/var/lib/secrets/galactus-state/env";   # e.g. S3 keys; optional for sftp
   schedule = "daily";
-  # exclude = [ ... ];   # default: .cache, deploy/cm (sockets), node_modules, .direnv
+  # exclude = [ ... ];   # default: .cache, caches of projects, deploy/cm (sockets), node_modules, .direnv
   # pruneOpts = [ "--keep-daily 7" "--keep-weekly 5" "--keep-monthly 12" ];
 };
 ```

@@ -480,7 +480,8 @@ Closing, by itself or by you, deletes the caches the session's agent filled
 goes: its home directory, the files you attached, the CLI's own copy of the
 conversation and the working tree. Work that is nowhere else is never deleted by
 itself. Change the time under **Settings > Cleanup > Files of closed sessions**;
-"At once" frees the most space. A closed session cannot be continued; start a
+"At once" frees the most space. The Nix store and the Go caches that the sessions of a project
+share go when none of them was open for that long. A closed session cannot be continued; start a
 follow-up instead. The conversation as you see it, the branch and the artifacts
 stay, and the timeline says that the session was closed automatically and why.
 Sessions closed by earlier versions are treated the same.
@@ -584,9 +585,9 @@ send. Nothing connects to the node.
 
 On top of **Fleet**, administrators see the machine Galactus itself runs on:
 processor, memory and disk space. Its page shows the last hour, how long it has
-been up, every disk, and what Galactus stores: session homes (with the private
-Nix stores of the agents), working trees, artifacts, repositories and the
-database. These sizes are counted while the page is open, at most every 15
+been up, every disk, and what Galactus stores: session homes, working trees,
+artifacts, the caches a project's sessions share (their Nix store among them),
+repositories and the database. These sizes are counted while the page is open, at most every 15
 minutes.
 
 Galactus uses all disks of the server. New sessions go to the disk with the

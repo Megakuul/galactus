@@ -51,7 +51,7 @@ func TestStatus(t *testing.T) {
 	if st.Threads == 0 || st.MemoryBytes == 0 || st.MemoryUsedBytes == 0 || st.BootedAt.IsZero() || st.Version != "v1" || st.SessionsOpen != 3 || st.SessionsWorking != 1 {
 		t.Errorf("%+v", st)
 	}
-	if u := st.Usage[0]; u.What != "sessions" || u.Bytes < 2<<20 || len(st.Usage) != 6 {
+	if u := st.Usage[0]; u.What != "sessions" || u.Bytes < 2<<20 || len(st.Usage) != 7 {
 		t.Errorf("usage: %+v", st.Usage)
 	}
 	if first := st.Disks[0]; first.Use != core.DiskSystem || first.Mount != data || first.TotalBytes == 0 {

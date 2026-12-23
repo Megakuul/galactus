@@ -5,9 +5,13 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"time"
 
+	"github.com/megakuul/galactus/internal/core"
 	"github.com/megakuul/galactus/internal/rmtree"
+	"github.com/megakuul/galactus/internal/sandbox"
 )
 
 // homeCaches are the places in a session's home where tools keep what they
@@ -72,4 +76,85 @@ func within(home, rel string) (string, bool) {
 		}
 	}
 	return dir, true
+}
+
+// projectCache is the directory with what the sessions of a project share.
+func (m *Manager) projectCache(projectID string) string {
+	return filepath.Join(m.cfg.CachesDir(), projectID)
+}
+
+// makeCache makes that directory unless it exists, on the disk with the most
+// room.
+func (m *Manager) makeCache(projectID string) (string, error) {
+	dir := m.projectCache(projectID)
+	return dir, m.disks.Mkdir(dir)
+}
+
+// touchCache notes that the project's shared caches are in use.
+func (r *run) touchCache() {
+	if dir, err := r.m.makeCache(r.s.ProjectID); err == nil {
+		now := time.Now()
+		_ = os.Chtimes(dir, now, now)
+	}
+}
+
+// shareGoCaches gives a process of the session the Go build cache and module
+// cache of its project, which all its sessions write to (decision D86). Go
+// locks them itself and checks what it downloads against go.sum.
+func (r *run) shareGoCaches(spec *sandbox.Spec) {
+	dir, err := r.m.makeCache(r.s.ProjectID)
+	if err != nil {
+		return // then Go uses the session's home
+	}
+	for _, c := range [][2]string{{"GOCACHE", "go-build"}, {"GOMODCACHE", "go-mod"}} {
+		p := filepath.Join(dir, c[1])
+		if os.MkdirAll(p, 0o700) != nil {
+			continue
+		}
+		spec.RW = append(spec.RW, p)
+		spec.Env = append(spec.Env, c[0]+"="+p)
+	}
+}
+
+// projectInUse reports whether a session of the project is open. In doubt
+// one is.
+func (m *Manager) projectInUse(ctx context.Context, projectID string) bool {
+	sessions, err := m.deps.Store.ListSessions(ctx, projectID)
+	return err != nil || slices.ContainsFunc(sessions, func(s core.Session) bool { return s.State != core.SessionClosed })
+}
+
+// sweepCaches deletes what the sessions of a project shared once no session
+// of it is open and none was for the time the files of sessions are kept.
+func (m *Manager) sweepCaches(ctx context.Context, days int) error {
+	dir := m.cfg.CachesDir()
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, e := range entries {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if strings.HasPrefix(e.Name(), removingPrefix) {
+			_, err := m.disks.Remove(ctx, filepath.Join(dir, e.Name()))
+			errs = append(errs, err)
+			continue
+		}
+		// The time is that of the directory itself, not of the link to
+		// another disk; without that disk the link's has to do.
+		used, err := os.Stat(filepath.Join(dir, e.Name()))
+		if err != nil {
+			used, err = e.Info()
+		}
+		if err != nil || time.Since(used.ModTime()) < time.Duration(days)*24*time.Hour || m.projectInUse(ctx, e.Name()) {
+			continue
+		}
+		_, err = m.removeDir(ctx, dir, e.Name())
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
 }

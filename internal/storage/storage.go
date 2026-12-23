@@ -1,6 +1,6 @@
 // Package storage spreads the large directories of the control plane over the
-// disks of the server (decision D85): session directories, working trees and
-// artifacts. The database, the repositories and everything else small stay in
+// disks of the server (decision D87): session directories, working trees,
+// artifacts and what the sessions of a project share. The database, the repositories and everything else small stay in
 // the data directory.
 //
 // A disk is a directory <disks_dir>/<name>/galactus that this user may write.
@@ -120,12 +120,17 @@ func (d *Disks) Mkdir(path string) error {
 		}
 		for _, disk := range d.candidates() {
 			// A disk that turned read-only or full is passed over.
-			target, err := os.MkdirTemp(disk, strings.TrimLeft(filepath.Base(path), ".")+"-*")
+			// The name says what it is; the backup leaves caches-* out.
+			name := filepath.Base(filepath.Dir(path)) + "-" + strings.TrimLeft(filepath.Base(path), ".") + "-*"
+			target, err := os.MkdirTemp(disk, name)
 			if err != nil {
 				continue
 			}
 			if err := os.Symlink(target, path); err != nil {
 				os.Remove(target)
+				if errors.Is(err, fs.ErrExist) {
+					return Check(path) // made by someone else just now
+				}
 				return err
 			}
 			return nil
@@ -233,15 +238,15 @@ func (d *Disks) Sweep(ctx context.Context) error {
 }
 
 // places are the directories whose entries may be on another disk.
-func (d *Disks) places() (sessions, trees, artifacts []string) {
+func (d *Disks) places() (sessions, trees, artifacts, caches []string) {
 	trees, _ = filepath.Glob(filepath.Join(d.dataDir, "projects", "*", "sessions"))
-	return []string{filepath.Join(d.dataDir, "sessions")}, trees, []string{filepath.Join(d.dataDir, "artifacts")}
+	return []string{filepath.Join(d.dataDir, "sessions")}, trees, []string{filepath.Join(d.dataDir, "artifacts")}, []string{filepath.Join(d.dataDir, "caches")}
 }
 
 func (d *Disks) links() (map[string]bool, error) {
 	out := map[string]bool{}
-	sessions, trees, artifacts := d.places()
-	for _, dir := range slices.Concat(sessions, trees, artifacts) {
+	sessions, trees, artifacts, caches := d.places()
+	for _, dir := range slices.Concat(sessions, trees, artifacts, caches) {
 		entries, err := os.ReadDir(dir)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return nil, err // rather delete nothing than too much
@@ -257,14 +262,14 @@ func (d *Disks) links() (map[string]bool, error) {
 
 // Usage is what the control plane's own files take up, in bytes.
 type Usage struct {
-	Sessions, Trees, Artifacts, Repositories, Database, Other uint64
+	Sessions, Trees, Artifacts, Caches, Repositories, Database, Other uint64
 }
 
 // Usage adds up the sizes of all files, which takes a while.
 func (d *Disks) Usage(ctx context.Context) (Usage, error) {
 	var u Usage
 	seen := map[inode]bool{}
-	sessions, trees, artifacts := d.places()
+	sessions, trees, artifacts, caches := d.places()
 	placed := func(dirs []string) (n uint64) {
 		for _, dir := range dirs {
 			entries, _ := os.ReadDir(dir)
@@ -278,9 +283,9 @@ func (d *Disks) Usage(ctx context.Context) (Usage, error) {
 		}
 		return n
 	}
-	u.Sessions, u.Trees, u.Artifacts = placed(sessions), placed(trees), placed(artifacts)
+	u.Sessions, u.Trees, u.Artifacts, u.Caches = placed(sessions), placed(trees), placed(artifacts), placed(caches)
 	skip := map[string]bool{}
-	for _, dir := range slices.Concat(sessions, trees, artifacts) {
+	for _, dir := range slices.Concat(sessions, trees, artifacts, caches) {
 		skip[dir] = true
 	}
 	u.Repositories = size(ctx, filepath.Join(d.dataDir, "projects"), seen, skip)

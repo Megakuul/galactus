@@ -436,10 +436,21 @@ Tests use small stand-in files and a made-up reading of the free space.
   its home; a restart in between (`internal/session`, `internal/project`, and
   `TestFinishedSessionsClose` end to end).
 
-Never tried on the real server: a disk that really gets short; the first sweep
-over its old sessions.
+- **Shared Nix store** (D85): the real nix in two sessions of a project
+  (`TestSharedNixStore`): the second gets what the first built, neither can
+  write to the store or turn the build sandbox off, it outlives the first
+  session. Needs nix and nested sandboxes, so it is skipped in containers and
+  CI; it was run by hand in a session's sandbox on 2026-12-23. By hand with a
+  prototype: `nix shell nixpkgs#hello` from the binary cache.
+- **Go caches per project** (D86): two sessions of a project see each other's
+  files, one of another project does not (`TestSharedGoCaches`). With stand-in
+  files, not with a Go toolchain in the session.
 
-### The server's own page and its disks (D85): what was run
+Never tried on the real server: a disk that really gets short; the first sweep
+over its old sessions; the shared store under the systemd service, with a whole
+devShell in it, and with many sessions at once.
+
+### The server's own page and its disks (D87): what was run
 
 - **Disks** (`checks.vm-disks`, KVM, 45 seconds): of eight disks a blank one, an
   empty ext4 and an empty xfs one are taken; files, random data, partitions, LVM
@@ -448,7 +459,10 @@ over its old sessions.
   again after a reboot, and the disk of another installation is left alone.
 - **Sessions on a second disk:** `TestFinishedSessionsClose` end to end in the real
   sandbox (with the wrapper named above): home and working tree of both sessions
-  are on the disk, one ships and closes, and the disk is empty in the end.
+  and the caches they share are on the disk, both ship and close, and the disk is
+  empty in the end. The real nix with the shared store on such a disk
+  (`TestNixStoreOnDisk`), run by hand in a session's sandbox like
+  `TestSharedNixStore`.
   `internal/storage` tests the choice of a disk, a missing one and leftovers.
 - **The page** in headless Chromium against the demo server, wide and phone-sized,
   without script errors; the numbers behind it on Linux (`internal/hoststat`).
@@ -459,7 +473,9 @@ over its old sessions.
 
 Not run: the real server, whose second disk (`sdb`, 40 GB, no partitions) was
 seen but not what is on it; how long counting the sizes takes there; a disk
-that fails while sessions use it; a backup and restore with further disks.
+that fails while sessions use it; a backup and restore with further disks. The caches of a
+project that has some already stay on the main disk until they are deleted
+after a week without a session; only new ones are placed.
 
 ### Production cluster: what was run
 

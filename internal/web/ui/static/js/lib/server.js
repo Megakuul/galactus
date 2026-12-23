@@ -3,12 +3,13 @@
 import { fmtBytes, isZeroTime, plural } from './format.js';
 
 const USAGE = {
-  sessions: ['Session homes', 'What agents installed, with their private Nix stores, and their CLI files'],
+  sessions: ['Session homes', 'What agents installed for themselves, attached files and the files of their CLIs'],
   working_trees: ['Working trees', 'One clone of the project for each session'],
+  caches: ['Project caches', 'The Nix store and the Go caches the sessions of a project share'],
   artifacts: ['Artifacts', 'Files the agents handed over'],
   repositories: ['Repositories', 'Every project’s Git history'],
   database: ['Database', 'Conversations, ideas and settings'],
-  other: ['Everything else', 'Logs of jobs, account logins and caches'],
+  other: ['Everything else', 'Logs of jobs and account logins'],
 };
 export const usageName = (what) => (USAGE[what] || [what])[0];
 export const usageHint = (what) => (USAGE[what] || ['', ''])[1];
@@ -16,7 +17,7 @@ export const usageHint = (what) => (USAGE[what] || ['', ''])[1];
 /** What stands for a disk: its device, else where it is mounted. */
 export const diskName = (d) => [d.device || d.mount || 'Disk', d.model].filter(Boolean).join(' · ');
 
-export const diskPurpose = (d) => ({ system: 'System, database and sessions', storage: 'Sessions, working trees and artifacts' }[d.use] || 'Not used');
+export const diskPurpose = (d) => ({ system: 'System, database and sessions', storage: 'Sessions, working trees, caches and artifacts' }[d.use] || 'Not used');
 
 /** Percent of a disk in use, -1 if it is not known. */
 export const diskPercent = (d) => (d.use !== 'unused' && d.total_bytes ? ((d.total_bytes - d.free_bytes) / d.total_bytes) * 100 : -1);

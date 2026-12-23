@@ -141,6 +141,10 @@ func (c Config) DBPath() string      { return filepath.Join(c.DataDir, "galactus
 // SessionsDir holds per-session state outside the working tree.
 func (c Config) SessionsDir() string { return filepath.Join(c.DataDir, "sessions") }
 
+// CachesDir holds what the sessions of a project share: a directory per
+// project ID.
+func (c Config) CachesDir() string { return filepath.Join(c.DataDir, "caches") }
+
 // JobLogsDir holds the stored output of jobs.
 func (c Config) JobLogsDir() string { return filepath.Join(c.DataDir, "joblogs") }
 

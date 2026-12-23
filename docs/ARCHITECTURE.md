@@ -69,7 +69,7 @@ modules, not its siblings; `internal/app` imports them all.
 | `deploy` | `core.Deployments`: SSH keys, targets with pinned host keys, the deploy pipeline with guarded activation, the production cluster, rollback, brokered commands, restic backups and restore, the audit log. `deploy/cmd/deploy-vmtest` drives it in the VM test. |
 | `api` | The public HTTP server: passkey login, the JSON API, the event stream (SSE), terminal WebSockets, Web Push, the preview handoff. |
 | `web` | The browser UI as plain HTML, CSS and JavaScript modules, embedded without a build step. `web/devserver` serves it against a fake API. |
-| `disk` | Watches the free space of the data directory: warns, and refuses new work below a second level (D85). |
+| `disk` | Watches the free space of the data directory: warns, and refuses new work below a second level (D83). |
 | `discord` | The Discord bot: ideas, questions, sessions, handoff, deployments, quiet hours; obeys one user in one guild. |
 | `node/agent` | Helper side of the node protocol: the WebSocket, reconnects, output spooling while disconnected. |
 | `node/identity` | Enrolment and the node's key, certificate and pinned CA. |
@@ -79,7 +79,7 @@ modules, not its siblings; `internal/app` imports them all.
 | `node/winenv` | Windows toolchain from `scoopfile.json` and `.vsconfig` (never run on Windows). |
 | `node/nodetest` | An in-process control plane for testing the helper. |
 | `winvm` | The Windows guest on QEMU/KVM: disk, firmware, unattended install, live CPU and memory share. |
-| `storage` | Which disk a session's directories, working tree and artifacts are on (D85). |
+| `storage` | Which disk a session's directories, working tree and artifacts and a project's caches are on (D87). |
 | `hoststat` | How the control plane's own machine is doing, for Fleet > This server. |
 | `e2e` | End-to-end tests: the control plane as `app` wires it, the real `galactus` CLI and node helper, a fake GitHub and the fake CLI. |
 
@@ -113,6 +113,7 @@ module), mode 0700.
 | `projects/<slug>/look/<user>/` | the copy of the default branch a user's project chat reads (D47); replaced as a whole |
 | `accounts/<account>/` | one CLI config home per account: the subscription login and the account's own settings |
 | `sessions/<session>/` | per-session state outside the working tree: `ro/` (settings, hook, the `galactus` link; read-only inside), `home/`, `state/`, `uploads/` (files the user attached). When the session closes, the caches in `home/` are deleted, the rest `folder_days` later (D84) |
+| `caches/<project>/` | what a project's sessions share: `nix/root`, their Nix store (D85), `go-build` and `go-mod`, their Go caches (D86). Deleted `folder_days` after its last session |
 | `sessions/chat-<project>-<user>/` | the CLI's files of a project chat, removed whenever its conversation starts anew; `sessions/` in it holds the transcripts and undelivered work it may read (D67), only while an answer is written |
 | `sock/` | one unix socket per session for the `galactus` CLI |
 | `artifacts/<session>/` | files agents handed over (`index.json`, `files/`) |
@@ -204,7 +205,8 @@ The threat is a confused or prompt-injected agent, not a hostile one (D3).
   projects, other accounts, the rest of the data directory or the host home
   (`docs/spikes/sandbox.md`). They share the host network unless the egress
   allowlist is switched on (D24). The account's login is readable inside its
-  sessions; the CLI needs it.
+  sessions; the CLI needs it. The sessions of one project share a Nix store
+  they cannot write to; a nix daemon in a sandbox of its own adds to it (D85).
 - **Credentials** that are not the CLI's own stay outside: the GitHub tokens
   (only in the environment of git processes on the bare repository), the
   users' signing keys (a sandbox asks for a signature over its socket),

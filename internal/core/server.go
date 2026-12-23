@@ -74,8 +74,8 @@ type ServerDisk struct {
 }
 
 type ServerUsage struct {
-	// What is sessions, working_trees, artifacts, repositories, database or
-	// other.
+	// What is sessions, working_trees, artifacts, caches, repositories,
+	// database or other.
 	What  string `json:"what"`
 	Bytes uint64 `json:"bytes"`
 }

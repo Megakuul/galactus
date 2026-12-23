@@ -124,7 +124,7 @@ func (m *Monitor) countUsage(ctx context.Context) {
 		return // the end of galactusd
 	}
 	list := []core.ServerUsage{
-		{What: "sessions", Bytes: u.Sessions}, {What: "working_trees", Bytes: u.Trees}, {What: "artifacts", Bytes: u.Artifacts},
+		{What: "sessions", Bytes: u.Sessions}, {What: "working_trees", Bytes: u.Trees}, {What: "artifacts", Bytes: u.Artifacts}, {What: "caches", Bytes: u.Caches},
 		{What: "repositories", Bytes: u.Repositories}, {What: "database", Bytes: u.Database}, {What: "other", Bytes: u.Other},
 	}
 	slices.SortStableFunc(list, func(a, b core.ServerUsage) int {

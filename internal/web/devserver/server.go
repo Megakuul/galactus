@@ -29,7 +29,7 @@ func (s *server) serverStatus() core.ServerStatus {
 				Erase: "wipefs --all /dev/disk/by-id/scsi-0HC_Volume_104 && dd if=/dev/zero of=/dev/disk/by-id/scsi-0HC_Volume_104 bs=1M count=16 conv=fsync"},
 		},
 		Usage: []core.ServerUsage{
-			{What: "sessions", Bytes: 9 * gib}, {What: "working_trees", Bytes: 3 * gib}, {What: "repositories", Bytes: gib},
+			{What: "caches", Bytes: 6 * gib}, {What: "sessions", Bytes: 4 * gib}, {What: "working_trees", Bytes: 3 * gib}, {What: "repositories", Bytes: gib},
 			{What: "database", Bytes: gib / 2}, {What: "artifacts", Bytes: gib / 5}, {What: "other", Bytes: gib / 20},
 		},
 		UsageAt: now.Add(-7 * time.Minute),
