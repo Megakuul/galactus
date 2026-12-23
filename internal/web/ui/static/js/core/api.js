@@ -256,9 +256,9 @@ export const projects = {
   setRepository: (id, repo) => put(`/projects/${e(id)}/repository`, { github_repo: repo }),
   /** The profile the project's sessions work with: {profile, instructions}. */
   audience: (id, o) => get(`/projects/${e(id)}/audience`, o),
-  /** The user's chat about the project: {messages: [{role, text, time, error?, agent?, commit?}], busy}. */
+  /** The user's chat about the project: {messages: [{role, text, time, error?, agent?, commit?, ideas?: [{id, text, priority}]}], busy}. */
   chat: (id, o) => get(`/projects/${e(id)}/chat`, o),
-  /** Asks in the chat; onEvent gets {step}, {delta}, {text}, and last {done} or {error}. Aborting does not stop the answer. */
+  /** Asks in the chat; onEvent gets {step}, {delta}, {text}, {idea}, and last {done} or {error}. Aborting does not stop the answer. */
   askChat: (id, textBody, onEvent, o) => lines('POST', `/projects/${e(id)}/chat`, { text: textBody }, onEvent, o),
   /** The answer being written, from its start, as askChat reports it. */
   followChat: (id, onEvent, o) => lines('GET', `/projects/${e(id)}/chat/answer`, undefined, onEvent, o),
@@ -428,6 +428,7 @@ export const deploy = {
   get: (id, o) => get(`/deployments/${e(id)}`, o),
   logs: (id, o) => text(`/deployments/${e(id)}/logs`, o),
   followLogs: (id, onChunk, o) => follow(`/deployments/${e(id)}/logs?follow=1`, onChunk, o),
+  cancel: (id) => post(`/deployments/${e(id)}/cancel`),
   rollback: (projectID, targetID) => post('/deployments/rollback', { project_id: projectID, target_id: targetID }),
   backups: (projectID, targetID, o) => get('/backups' + qs({ project: projectID, target: targetID }), o),
   backupNow: (projectID, targetID) => post('/backups', { project_id: projectID, target_id: targetID }),

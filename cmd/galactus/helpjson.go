@@ -104,7 +104,7 @@ var globalExits = []exitDoc{
 	{wire.ExitNotFound, "not found: no such job, question, machine, target, deployment, file"},
 	{wire.ExitUsage, "usage error or request rejected at once; nothing was started"},
 	{wire.ExitNotAnswered, "the question is not answered yet"},
-	{wire.ExitDeployFailed, "deployment failed; the target still runs what it ran before"},
+	{wire.ExitDeployFailed, "deployment failed or was canceled by the user; the target still runs what it ran before"},
 	{wire.ExitDeployReverted, "deployment activated, found broken, reverted automatically"},
 	{wire.ExitConflict, "busy: another operation runs (on the target), or a per-session limit is reached; retry later. ship: the default branch moved; sync, rebase or merge, ship again"},
 	{wire.ExitDeployAttention, "the state of the target is unknown or wrong; tell the user"},

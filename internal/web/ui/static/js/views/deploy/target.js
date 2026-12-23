@@ -7,12 +7,12 @@ import * as data from '../../core/data.js';
 import { scope } from '../../core/store.js';
 import { confirm, menu, busy, button, iconButton, toggle, setting, note, tag, toast, toastError, statePill, timeEl, copyField, gate, skeleton, empty, errorBox, section, pageHead, label } from '../../ui/kit.js';
 import { shortCommit, fmtBytes, fmtTime, isZeroTime } from '../../lib/format.js';
-import { ENDED, deploymentPath, hostLine, storeName, textInput, kindBadge, whoEl, stepper, inProgress, fingerprintEl, latestByProject, openDeploySheet, rollback, loadError, passkeyHint } from './shared.js';
+import { ENDED, deploymentPath, hostLine, storeName, textInput, kindBadge, whoEl, stepper, inProgress, fingerprintEl, latestByProject, openDeploySheet, rollback, cancelButton, loadError, passkeyHint } from './shared.js';
 import { openTargetSheet } from './targets.js';
 
 const STALE_BACKUP_MS = 48 * 3_600_000;
 const SNAPSHOTS_SHOWN = 5;
-const AUDIT_ACTIONS = ['deploy', 'rollback', 'exec', 'backup', 'restore'];
+const AUDIT_ACTIONS = ['deploy', 'cancel', 'rollback', 'exec', 'backup', 'restore'];
 const ACTION_TONE = { deploy: 'accent', rollback: 'warning', restore: 'danger', backup: 'ok' };
 
 /** Reads an audit result as success, failure or neither. */
@@ -135,11 +135,12 @@ function projectCard(s, ctx, target, onChange) {
   const error = h('p', { class: 'dp-dep-err clamp-2 small', hidden: true });
   let steps = null;
   const stepsHost = h('div', { hidden: true });
+  let dep = null;
+  const cancelBtn = cancelButton(() => dep);
   const deployBtn = button('Deploy…', { icon: 'rocket' });
   const rollBtn = button('Roll back', { icon: 'history' });
   const logLink = h('a', { class: 'btn btn-ghost' }, 'Log');
-  const el = h('article', { class: 'card dp-proj' }, head, meta, stepsHost, error, h('div', { class: 'dp-actions' }, deployBtn, rollBtn, logLink));
-  let dep = null;
+  const el = h('article', { class: 'card dp-proj' }, head, meta, stepsHost, error, h('div', { class: 'dp-actions' }, cancelBtn, deployBtn, rollBtn, logLink));
   let backups = null;
   deployBtn.addEventListener('click', () => openDeploySheet(ctx, { projectID: dep.project_id, targetID: target().id, flakeAttr: dep.flake_attr }));
   rollBtn.addEventListener('click', () => rollback(ctx, dep.project_id, target()));
@@ -151,6 +152,7 @@ function projectCard(s, ctx, target, onChange) {
     if (!steps || steps.dataset.dep !== d.id) { steps = stepper(d); steps.dataset.dep = d.id; mount(stepsHost, steps); }
     steps.update(d);
     stepsHost.hidden = !inProgress(d);
+    cancelBtn.update(d);
     logLink.href = deploymentPath(d.id);
     mount(head, h('a', { class: 'card-title truncate grow', href: `/projects/${encodeURIComponent(d.project_id)}` }, data.projectName(d.project_id)), statePill(d.state));
     mount(meta, d.commit ? tag(shortCommit(d.commit), { icon: 'branch' }) : null,

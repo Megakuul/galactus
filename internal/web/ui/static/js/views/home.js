@@ -312,7 +312,7 @@ export function mount(root, params, ctx) {
         try { data.ideas.upsert(await api.ideas.move(idea.id, proj.value)); toast(`Moved to ${data.projectName(proj.value)}.`, { tone: 'ok' }); } catch (err) { proj.value = ''; toastError(err); }
       });
       return h('div', { class: 'idea-row' }, priorityFlag(idea.priority, async (p) => data.ideas.upsert(await api.ideas.prioritize(idea.id, p))),
-        h('div', { class: 'grow' }, h('div', { class: 'idea-row-text clamp-3' }, idea.text), h('div', { class: 'xs faint hstack gap-1' }, idea.source === 'discord' ? [icon('discord', { size: 13 }), 'Discord · '] : null, timeEl(idea.created_at))),
+        h('div', { class: 'grow' }, h('div', { class: 'idea-row-text clamp-3' }, idea.text), h('div', { class: 'xs faint hstack gap-1' }, idea.source === 'discord' ? [icon('discord', { size: 13 }), 'Discord · '] : idea.source === 'chat' ? 'Ask · ' : null, timeEl(idea.created_at))),
         h('div', { class: 'idea-row-actions' }, proj, button('Start', { size: 'sm', icon: 'play', onclick: () => ctx.newSession({ prompt: idea.text, ideaID: idea.id }) })));
     };
     if (!ideasHost.firstChild) ideasHost.append(h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, 'Ideas to sort'), h('span', { class: 'count' })), h('div', { class: 'list boxed idea-list' }));

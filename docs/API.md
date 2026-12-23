@@ -230,6 +230,7 @@ Types are in `internal/core/deploy.go`.
 | GET | `/deployments?project={id}&target={id}&limit={n}` | -> `[Deployment]` |
 | POST | `/deployments` | `DeployRequest` -> `Deployment` |
 | GET | `/deployments/{id}` | -> `Deployment` |
+| POST | `/deployments/{id}/cancel` | -> `Deployment` with `canceling: true`; it ends as `canceled`. 409 when it has ended or is being confirmed or undone |
 | GET | `/deployments/{id}/logs?follow=1` | -> `text/plain` stream |
 | POST | `/deployments/rollback` | `{"project_id", "target_id"}` -> `Deployment` |
 | GET | `/backups?project={id}&target={id}` | -> `{"status": BackupStatus, "snapshots": [BackupSnapshot]}` |
@@ -907,7 +908,7 @@ machine's owner decided on the machine, for display only.
 false, "require_isolation": true, "isolation": "standard", "max_cores": 8, "max_memory_bytes": 0}`.
 `require_isolation` is true for `standard` and `strong`, for older readers.
 
-Room a machine keeps for itself (D72). `Node.limits` is what the user set;
+Room a machine keeps for itself (D74). `Node.limits` is what the user set;
 what applies is that less `proto.Reserve`. `Node.load.memory_available_bytes`
 (omitted if unknown) is what programs can get without swapping, and
 `Node.load.disk_low` is true when the disk with the workspaces is too full for
@@ -986,8 +987,8 @@ the project. While the sandbox is off only administrators may ask.
 
 | Method | Path | Body -> answer |
 |---|---|---|
-| GET | `/projects/{id}/chat` | -> `{"messages": [{"role": "user" or "assistant", "text", "time", "error"?, "agent"?, "commit"?}], "busy": false}`. `error` is why an answer is missing or incomplete, `commit` what it looked at |
-| POST | `/projects/{id}/chat` | `{"text": "..."}` -> a stream as for side questions, without `aside`. 409 while the last question is being answered. Ending the request does not stop the answer |
+| GET | `/projects/{id}/chat` | -> `{"messages": [{"role": "user" or "assistant", "text", "time", "error"?, "agent"?, "commit"?, "ideas"?: [{"id", "text", "priority"}]}], "busy": false}`. `ideas` are what the answer added to the project's ideas. `error` is why an answer is missing or incomplete, `commit` what it looked at |
+| POST | `/projects/{id}/chat` | `{"text": "..."}` -> a stream as for side questions, without `aside`, and with `{"idea": {"id", "text", "priority"}}` for each idea the answer added (source `chat`, written by the asking user). 409 while the last question is being answered. Ending the request does not stop the answer |
 | GET | `/projects/{id}/chat/answer` | -> the stream of the answer being written, from its start; only `{"done": true}` when there is none |
 | DELETE | `/projects/{id}/chat/answer` | -> `{}`. Stops the answer; what it said is kept |
 | DELETE | `/projects/{id}/chat` | -> `{}`. Forgets the chat |

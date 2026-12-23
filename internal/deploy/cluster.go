@@ -786,8 +786,11 @@ func (e *switchError) Unwrap() error { return e.err }
 // switchTo takes the cluster from old to next. New versions are started and
 // checked while requests still go to where they went before; only then are
 // they recorded and routed to, and what is not needed any more is stopped.
-// The caller holds the cluster lock.
-func (s *Service) switchTo(ctx context.Context, ms []clusterMachine, old, next []clusterService, log narrator) error {
+// The caller holds the cluster lock. ctx only ends the health check early: the
+// machines' updates are quick, and two of one machine must not overlap. settle,
+// if set, is asked before the change is made final and says no when it was
+// canceled.
+func (s *Service) switchTo(ctx context.Context, ms []clusterMachine, old, next []clusterService, log narrator, settle func() bool) error {
 	before := map[string]clusterService{}
 	for _, v := range old {
 		before[v.ID] = v
@@ -803,7 +806,7 @@ func (s *Service) switchTo(ctx context.Context, ms []clusterMachine, old, next [
 		}
 	}
 	first := slices.DeleteFunc(slices.Clone(ms), func(m clusterMachine) bool { return !touched[m.ID] })
-	errs := s.syncEach(ctx, first, func(m clusterMachine) syncSpec {
+	errs := s.syncEach(s.ctx, first, func(m clusterMachine) syncSpec {
 		spec := clusterSpec(m, ms, old)
 		for _, v := range placedOn(m, next) {
 			spec.Units[v.ID] = serviceUnit(v, m, ms, next)
@@ -827,6 +830,9 @@ func (s *Service) switchTo(ctx context.Context, ms []clusterMachine, old, next [
 	}()
 	if s.ctx.Err() != nil {
 		return s.ctx.Err()
+	}
+	if settle != nil && !settle() {
+		err = errCanceled
 	}
 	if err != nil {
 		log.Printf("%v", err)
@@ -852,7 +858,7 @@ func (s *Service) switchTo(ctx context.Context, ms []clusterMachine, old, next [
 			}
 		}
 	}
-	errs = s.syncMachines(ctx, ms, next, log)
+	errs = s.syncMachines(s.ctx, ms, next, log)
 	for _, m := range ms {
 		if err := errs[m.ID]; err != nil {
 			log.Printf("%s is not up to date and will be when it answers: %v", m.Name, err)

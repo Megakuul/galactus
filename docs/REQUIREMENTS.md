@@ -65,7 +65,7 @@ never run on those systems. `docs/STATUS.md` lists what was verified and how.
   real subscription. Off until switched on.
 - R2.7 (added) A chat per project that is always there and answers questions
   about the state of the project, without a session and without changing
-  anything. **Met** in code, with the stand-in CLIs and with the real Claude
+  anything in it; told to, it adds ideas (D73). **Met** in code, with the stand-in CLIs and with the real Claude
   Code against a mock API (D47); not yet with a real subscription.
 
 ## R3 Project memory
@@ -140,7 +140,7 @@ never run on those systems. `docs/STATUS.md` lists what was verified and how.
 - R7.3 The user sets per node how many cores and how much memory the agent may
   use, live from the control panel, while working on that machine. **Partly.**
   Live and hard on Linux (cgroups), plus a pause switch that freezes jobs.
-  Every machine keeps a reserve for itself at any setting (D72).
+  Every machine keeps a reserve for itself at any setting (D74).
   Windows uses job objects (never run); macOS throttles CPU by duty cycling
   and only reports memory (never run).
 - R7.4 Linux: work runs in rootless containers with cgroup limits, with shared

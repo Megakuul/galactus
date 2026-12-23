@@ -330,7 +330,7 @@ Properties that follow from the order of steps:
 ### What a failed deployment says about the target
 
 `Deployment.Error` is for people. Programs read `Deployment.Outcome`, which
-is set on every failed deployment and empty otherwise:
+is set on every failed and every canceled deployment and empty otherwise:
 
 | Outcome | Meaning | When |
 |---|---|---|
@@ -344,6 +344,33 @@ started, so the distinction survives a restart of galactusd.
 
 `Deployment.Rollback` is true for the records created by `Rollback`,
 whatever their end.
+
+### Canceling
+
+`Cancel` (`POST /api/v1/deployments/{id}/cancel`, the **Cancel** button in the
+console) stops a deployment or rollback that has not ended. `Canceling` is
+true until it has; then the state is `canceled` and the outcome says how far
+it had come:
+
+- Before the activation nothing has changed on the target. What the
+  deployment still runs there (a backup, the build, a `pre_activate` command)
+  is ended: it outlives the SSH connection, so everything a deployment starts
+  carries `GALACTUS_DEPLOYMENT=<id>` in its environment, and Galactus
+  interrupts the processes that have it (after 10 s with TERM, after 20 s with
+  KILL). If that fails, the deployment is canceled all the same and `Error`
+  says that a command may still be running. What a stopped `pre_activate`
+  command did before stays done.
+- From the activation on, the target is reverted as after a failed health
+  check (`reverted`). If it cannot be shown to run the previous system again,
+  the deployment is `failed` with the outcome `unknown`, not `canceled`.
+- From the commit on, and while a failed deployment is being undone, it is too
+  late: `Cancel` answers with a conflict.
+
+In the cluster it is the same per project: until the new versions are routed
+to, what ran before keeps running or is started again.
+
+Only administrators can cancel, not sessions. An agent that follows the
+deployment is told that the user canceled it and not to deploy again.
 
 ### galactusd restarting mid-deploy
 

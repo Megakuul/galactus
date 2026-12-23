@@ -11,6 +11,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -24,6 +25,24 @@ import (
 )
 
 const projectID = "demo"
+
+// watcher calls f once when text has passed through it.
+type watcher struct {
+	w    io.Writer
+	text string
+	seen string
+	f    func()
+}
+
+func (w *watcher) Write(p []byte) (int, error) {
+	if w.f != nil {
+		if w.seen += string(p); strings.Contains(w.seen, w.text) {
+			w.f()
+			w.f = nil
+		}
+	}
+	return w.w.Write(p)
+}
 
 // fileKV is the KV part of core.Store in one JSON file. Nothing else of the
 // store is used by internal/deploy.
@@ -133,6 +152,7 @@ func run() error {
 	session := flag.String("session", "", "act as this agent session")
 	ref := flag.String("ref", "", "commit to deploy")
 	skipBackup := flag.Bool("skip-backup", false, "skip the backup before a production deploy")
+	cancelOn := flag.String("cancel-on", "", "cancel the deployment when its log contains this")
 	flag.Parse()
 	args := flag.Args()
 	if len(args) == 0 {
@@ -164,7 +184,15 @@ func run() error {
 
 	// follow prints the deployment's log and reports its final state.
 	follow := func(d core.Deployment, want core.DeploymentState) error {
-		if err := svc.Logs(ctx, d.ID, os.Stderr, true); err != nil {
+		var log io.Writer = os.Stderr
+		if *cancelOn != "" {
+			log = &watcher{w: log, text: *cancelOn, f: func() {
+				if _, err := svc.Cancel(ctx, d.ID); err != nil {
+					fmt.Fprintln(os.Stderr, "cancel:", err)
+				}
+			}}
+		}
+		if err := svc.Logs(ctx, d.ID, log, true); err != nil {
 			return err
 		}
 		d, err := svc.Get(ctx, d.ID)

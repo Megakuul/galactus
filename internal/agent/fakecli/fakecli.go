@@ -9,6 +9,7 @@
 // Prompt directives, separated by white space:
 //
 //	say:TEXT     reply with TEXT (underscores become spaces)
+//	idea:TEXT    write the idea TEXT down the way the project chat is told to
 //	write:PATH   create or change the file PATH in the working tree
 //	think        emit a reasoning item
 //	env          reply with GALACTUS_SOCKET, GALACTUS_SESSION and where
@@ -241,6 +242,8 @@ func cwd() string {
 
 // ------------------------------------------------------------------ script
 
+var ideaTag = regexp.MustCompile(`<idea key="[0-9a-f]+">`)
+
 // sink is how a turn's actions are written in one CLI's format.
 type sink interface {
 	text(s string)
@@ -270,6 +273,13 @@ func (f *fake) turn(s sink, prompt string, wait func()) outcome {
 				continue // the word in a sentence, not a directive
 			}
 			s.text(strings.ReplaceAll(arg, "_", " "))
+			said = true
+		case "idea":
+			tag := ideaTag.FindString(prompt)
+			if arg == "" || tag == "" {
+				continue
+			}
+			s.text("On the list.\n\n" + tag + "\n" + strings.ReplaceAll(arg, "_", " ") + "\n</idea>\n")
 			said = true
 		case "think":
 			s.thinking("considering the request")
