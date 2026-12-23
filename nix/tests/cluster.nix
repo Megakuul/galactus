@@ -15,8 +15,8 @@
 #   7. a machine that dies loses its stateless service to another one, and
 #      its persistent service is started elsewhere from the backup.
 #
-# There is no network: the project's flake has no inputs and builds with what
-# is installed on the machine, for which the build sandbox is off.
+# There is no network: the project's flake has no inputs and builds with a
+# busybox that the build sandbox of the machines has under /tools.
 { pkgs, driver }:
 
 let
@@ -55,8 +55,8 @@ let
         packages.${pkgs.stdenv.hostPlatform.system}.app = derivation {
           name = "app";
           system = "${pkgs.stdenv.hostPlatform.system}";
-          builder = "${sw}/bash";
-          PATH = "${sw}";
+          builder = "/tools/sh";
+          PATH = "/tools";
           args = [ "-c" "mkdir -p $out/bin; cp ''${./app.py} $out/bin/app; chmod 755 $out/bin/app" ];
         };
       };
@@ -70,12 +70,13 @@ let
           package = "app";
           domains = [ "demo.test" ];
           health_path = "/";
-          health_timeout_seconds = 30;
+          health_timeout_seconds = 15;
         };
         data = {
           package = "app";
           persistent = true;
           health_path = "/";
+          health_timeout_seconds = 15;
         };
       };
     }
@@ -87,13 +88,14 @@ let
       imports = [ ../cluster-base.nix ];
       virtualisation.memorySize = 1536;
       virtualisation.writableStore = true;
+      virtualisation.writableStoreUseTmpfs = false; # what is built survives the reboot
       system.switch.enable = true; # off in test nodes, on everywhere else
       services.galactus-cluster-machine = {
         enable = true;
         proxyGlobalConfig = "local_certs";
       };
       nix.settings = {
-        sandbox = false;
+        extra-sandbox-paths = [ "/tools=${pkgs.pkgsStatic.busybox}/bin" ];
         substituters = lib.mkForce [ ];
       };
       environment.systemPackages = [ pkgs.python3 ];
@@ -132,7 +134,7 @@ pkgs.testers.runNixOSTest {
 
       DRV = "deploy-vmtest --data /var/lib/galactus --prod-backup-repo rest:http://${ip "control"}:8000/prod --prod-backup-password-file /root/restic-password"
       ADDR = {"m1": "${ip "m1"}", "m2": "${ip "m2"}", "m3": "${ip "m3"}"}
-      machines = {"m1": m1, "m2": m2, "m3": m3}
+      servers = {"m1": m1, "m2": m2, "m3": m3}
 
       def cluster():
           return json.loads(control.succeed(f"{DRV} cluster"))
@@ -151,7 +153,7 @@ pkgs.testers.runNixOSTest {
           )
 
       start_all()
-      for m in machines.values():
+      for m in servers.values():
           m.wait_for_unit("sshd.service")
       control.wait_for_unit("multi-user.target")
       control.succeed(
@@ -162,18 +164,18 @@ pkgs.testers.runNixOSTest {
           "cp ${flake} /root/demo/flake.nix; cp ${declaration} /root/demo/galactus.json",
       )
       key = control.succeed(f"{DRV} keygen cluster").strip()
-      for m in machines.values():
+      for m in servers.values():
           m.succeed(f"mkdir -p /root/.ssh && echo '{key}' >> /root/.ssh/authorized_keys")
 
       with subtest("machines join and find each other"):
-          for name in machines:
+          for name in servers:
               control.succeed(f"{DRV} join {name} {ADDR[name]}")
           m1.wait_until_succeeds("ping -c 1 -W 2 10.87.0.2 && ping -c 1 -W 2 10.87.0.3", timeout=60)
 
       with subtest("a deploy runs the services, and every machine answers for them"):
           commit("v1")
           print(control.succeed(f"{DRV} deploy cluster 2>&1"))
-          for name in machines:
+          for name in servers:
               assert control.succeed(ask(name)) == f"v1 {where('web')}"
               assert control.succeed(ask(name, "/data")) == f"v1 {where('data')} 0"
           # Another domain gets no certificate.
@@ -190,11 +192,11 @@ pkgs.testers.runNixOSTest {
           assert control.succeed(ask("m1")).startswith("v1 ")
 
       with subtest("a persistent service moves with its data"):
-          machine, port = where("data"), next(s["port"] for s in cluster()["services"] if s["name"] == "data")
-          address = next(m["address"] for m in cluster()["machines"] if m["name"] == machine)
+          holder, port = where("data"), next(s["port"] for s in cluster()["services"] if s["name"] == "data")
+          address = next(m["address"] for m in cluster()["machines"] if m["name"] == holder)
           for _ in range(3):
               m1.succeed(f"curl -sSf http://{address}:{port}/add")
-          to = next(n for n in machines if n not in (machine, where("web")))
+          to = next(n for n in servers if n not in (holder, where("web")))
           print(control.succeed(f"{DRV} move data {to} 2>&1"))
           assert control.succeed(ask("m1", "/data")) == f"v1 {to} 3"
 
@@ -206,8 +208,8 @@ pkgs.testers.runNixOSTest {
 
       with subtest("a reboot brings the services back on its own"):
           name = where("web")
-          machines[name].shutdown()
-          machines[name].start()
+          servers[name].shutdown()
+          servers[name].start()
           control.wait_until_succeeds(f"{ask(name)} | grep -q '^v2 {name}'", timeout=180)
 
       with subtest("a machine that dies"):
@@ -217,7 +219,7 @@ pkgs.testers.runNixOSTest {
               print(control.succeed(f"{DRV} move data {gone} 2>&1"))
           commit("v3")
           control.succeed(f"{DRV} deploy cluster 2>&1")
-          machines[gone].crash()
+          servers[gone].crash()
           print(control.succeed(f"{DRV} watch web 2>&1", timeout=900))
           now = where("web")
           assert now != gone

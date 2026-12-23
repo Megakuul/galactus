@@ -40,7 +40,7 @@ demand (H3). These come before the first real installation.
 | Real tools on Linux | bubblewrap sandboxes and cgroup caps (`internal/sandbox`, inside a delegated systemd scope, not a system service); rootless podman, native jobs, live limits and pause (`internal/node/runner`); Nix devShells; git and a fake GitHub over smart HTTP (`internal/project`, `internal/e2e`); the real `ssh` client against an in-process SSH server and real restic against a local repository (`internal/deploy`); QEMU/KVM, swtpm and the config drive (`internal/winvm`) | part of `go test` where the tools are on PATH (the dev shell has them) |
 | Real CLI binaries against mock APIs | Claude Code 2.1.347: full turns, tools, streaming, background tasks, sub-agents, compaction, interrupt, resume, Stop hook, behind the egress proxy. Antigravity 1.5.29: tool turn, Stop hook, resume, limit, SIGINT. Codex 0.177.4 and Gemini CLI 0.47.0 only logged out or with made-up keys (error paths and proxy use, no turn) | `go test -tags realcli ./internal/session/`; `GALACTUS_AGY_BIN=... GALACTUS_AGY_GEMINI_URL=... go test ./internal/agent/` |
 | Fake agent CLI | process handling, queue, interrupt, limits, handoff, attach, memory hook end to end | `internal/agent/fakecli`, used by `internal/session` and `internal/e2e` |
-| NixOS VM tests | `vm-sandbox-probe` passed: the hardened unit with bubblewrap, cgroups, the nix daemon, outbound SSH, Caddy with SSE, WebSockets and on-demand preview certificates, and a node with rootless podman. `vm-galactus` (the real galactusd behind Caddy) needs galactusd to compile and has not passed yet. `deploy` (two machines: deploy, revert by the target's timer, rollback, backup and restore, brokered commands, sudo, changed host key) is defined; no passing run is recorded. `caddyfile` checks the generated Caddyfile | `nix build -L .#checks.x86_64-linux.<name>` |
+| NixOS VM tests | `vm-sandbox-probe` passed: the hardened unit with bubblewrap, cgroups, the nix daemon, outbound SSH, Caddy with SSE, WebSockets and on-demand preview certificates, and a node with rootless podman. `vm-galactus` (the real galactusd behind Caddy) needs galactusd to compile and has not passed yet. `deploy` (two machines: deploy, revert by the target's timer, rollback, backup and restore, brokered commands, sudo, changed host key) is defined; no passing run is recorded. `cluster` (three servers, one of which dies) passed on 2026-12-23. `caddyfile` checks the generated Caddyfile | `nix build -L .#checks.x86_64-linux.<name>` |
 | Web UI | JavaScript library tests with `node:test`; Go tests of the UI server (content types, caching, CSP compliance of every file) and of the demo server. No browser test is committed | `nix shell nixpkgs#nodejs -c node --test internal/web/test/`; `nix develop -c go test ./internal/web/...` |
 
 ## Never run for real
@@ -251,16 +251,25 @@ Built on 2026-12-23 (D66, `docs/cluster.md`).
   restart), the network script with real WireGuard between two network
   namespaces (traffic, restart without losing the tunnel, new address), the
   service unit through `systemd-analyze verify`.
-- `install-cluster-machine` builds, and the machine's system and the VM test
-  evaluate.
+- **The whole on three virtual servers** (`checks.cluster`, KVM, passed on
+  2026-12-23) with real WireGuard, Caddy, systemd and restic: servers join, a
+  deployment is reachable through every server, a version that does not start is
+  taken back, a persistent service moves with its data, a backup is made before
+  the next deployment, a restarted server brings its services back without the
+  control plane, and when a server dies its stateless service moves by itself
+  and the persistent one is started from its backup.
+- `install-cluster-machine` builds. It has not installed a server.
 - The Cluster tab in headless Chromium against the demo server, wide and
   phone-sized: move, start from the backup, empty, log, backups, rollback,
   deploy, both ways to add a server. No script errors.
 
-Not run: **the whole on real or virtual machines.** `checks.cluster` (three
-servers, one of which dies) is written, but no machine with KVM was online. An
-installation from the console, Let's Encrypt, and a provider's network are
-untried too. Do not trust it with data before the VM test has passed.
+Not run: **an installation on a real server**, from the console or by hand (the
+VM test starts with NixOS already on the servers), certificates from Let's
+Encrypt (the test uses Caddy's own authority), and a provider's network and
+firewall. Try it with a service whose data does not matter first.
+
+`internal/app` failed once in a parallel run of all Go tests and passed every
+time after; which test it was is not known.
 
 In headless Chromium 159 two of the console's three fonts failed to load on the
 first visit and appeared after a reload, on pages of before too; the files are
@@ -309,8 +318,8 @@ findings are fixed in code; a second review of those fixes is outstanding.
 
 Ordered. Each item is sized to be one session's work.
 
-1. **Run `vm-galactus` and the flake's `deploy` and `cluster` checks with the
-   real binary.** All are written and have never passed inside the flake. They would have
+1. **Run `vm-galactus` and the flake's `deploy` check with the real binary.**
+   Both are written and have never passed inside the flake. They would have
    caught the `RestrictNamespaces` defect.
 2. **Second security review** of the fixes for C1, H1 to H3, M1 and M2, and of
    the areas the first review did not read (node runner, deploy pipeline,
@@ -351,7 +360,8 @@ Ordered. Each item is sized to be one session's work.
 11. **Machines and setup, remaining parts:** an MSI and a signed .exe
     (needs a code signing certificate); try what is listed as not run under
     "Machines and setup".
-12. **Production cluster, remaining parts:** a store for secrets; updates of the
+12. **Production cluster, remaining parts:** the first installation on a real
+    server; a store for secrets; updates of the
     servers' base system (today by hand); several copies of a service.
 13. **Smaller:** `POST /ideas/{id}/start` extra fields in the UI; a route and
     switch for session auto-resume; pinning a project to an account and

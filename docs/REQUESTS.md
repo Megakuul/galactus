@@ -248,16 +248,13 @@ Chromium: a click is over in 24 ms (was 51), its energy lies around 655 Hz (was
 ### Sent 2026-12-22, never recorded (production cluster)
 oh and can you also consider the feature of having a prod cluster where I can register nodes e.g. from hetzner directly as prod cluster nodes (e.g. by giving an ssh key) and galactus installs a full fledged galactus data plane nixos flake on them via nixos anywhere and sets up a little orchestrator that allows me to e.g. have 3 hetzner nodes that run various loads (so that I do not pay too much) without however having the full kubernetes overhead ...?
 
-**Audit:** [~] Built on 2026-12-23 (D66, `docs/cluster.md`), not yet run on
-real servers. Deploy > Cluster installs NixOS on a server given its address and
-an SSH key, places the services projects declare by the memory they reserve,
-moves them when a server is emptied or gone, and every server routes to
-wherever they run. Tested against fake servers, with the real scripts, a real
-WireGuard tunnel and a real Caddy one by one; the test of the whole on three
-virtual machines is written but has not run, because no machine with KVM was
-available.
+**Audit:** [x] Built on 2026-12-23 (D66, `docs/cluster.md`). Deploy > Cluster
+installs NixOS on a server given its address and an SSH key, places the
+services projects declare by the memory they reserve, moves them when a server
+is emptied or gone, and every server routes to wherever they run. The test on
+three virtual servers passes, including one that dies. Installing a real server
+has not been tried, because there was none to erase.
 
-- [ ] Run `nix build -L .#checks.x86_64-linux.cluster` on a node with KVM.
 - [ ] **For the owner:** add the first real server.
 - By design a person still has to do two things when a server dies: point the
   DNS records to another server, and decide to start services with data from

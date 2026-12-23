@@ -406,6 +406,25 @@ func TestClusterRefuses(t *testing.T) {
 	}
 }
 
+// What the owner is told about a machine is what is known about it.
+func TestClusterMachineReport(t *testing.T) {
+	w := newClusterWorld(t, 0, "a", "b")
+	w.up("proj1")
+	db, on := w.at("db")
+	id := w.machine(on).ID
+	w.svc.saw(id, nil, &exitError{what: "updating the machine", code: 1})
+	if m := w.machine(on); !m.Reachable || !strings.Contains(m.Error, "could not be set up") {
+		t.Errorf("a machine whose proxy does not start: %+v", m)
+	}
+	w.svc.mu.Lock()
+	w.svc.clusterSeen[id] = machineSeen{ok: time.Now()} // as after a restart
+	w.svc.mu.Unlock()
+	err := w.svc.MoveService(context.Background(), db.ID, core.MoveRequest{FromBackup: true})
+	if !errors.Is(err, core.ErrConflict) || strings.Contains(err.Error(), "can move with its current data") {
+		t.Errorf("from a backup before the first look: %v", err)
+	}
+}
+
 func TestClusterMove(t *testing.T) {
 	ctx := context.Background()
 	w := newClusterWorld(t, 0, "a", "b")
@@ -607,7 +626,7 @@ func TestClusterInstall(t *testing.T) {
 
 // The real scripts, run by the in-process SSH server with stand-ins for the
 // programs that would change this machine.
-func TestClusterScripts(t *testing.T) {
+func TestClusterShell(t *testing.T) {
 	w := newSSHWorld(t)
 	dir := t.TempDir()
 	w.rem.cluster = clusterDirs{filepath.Join(dir, "base"), filepath.Join(dir, "units"), filepath.Join(dir, "state")}

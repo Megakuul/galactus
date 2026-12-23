@@ -228,7 +228,8 @@ Added 2026-12-21. Implemented in `internal/deploy`; behaviour in
   which project's services run where, moves services when a server is full,
   emptied or gone, and routes to wherever they run. **Met** except that DNS
   records have to be changed by hand when the server they point to is gone
-  (`docs/cluster.md`, D66); not yet run on real servers, see STATUS.
+  (`docs/cluster.md`, D66). Tested on virtual servers; installing a real one is
+  untried, see STATUS.
 
 Not in the first version: GitOps pull, running a deployment on a reserved
 slice of a node, custom deploy scripts, building on a node.

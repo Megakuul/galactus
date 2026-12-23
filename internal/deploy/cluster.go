@@ -53,10 +53,14 @@ type (
 
 // machineSeen is what the last look at a machine showed.
 type machineSeen struct {
-	ok    time.Time // last answer; the start of galactusd before the first
-	err   string    // why the last look failed; empty: it did not
-	units map[string]unitStatus
-	retry map[string]time.Time // service ID -> no automatic move before
+	ok  time.Time // last answer; the start of galactusd before the first
+	err string    // why the last look failed; empty: it did not
+	// looked: there was one since the start. trouble is what a machine that
+	// answers could not be brought to do.
+	looked  bool
+	trouble string
+	units   map[string]unitStatus
+	retry   map[string]time.Time // service ID -> no automatic move before
 }
 
 // narrator is where a change tells what it does.
@@ -168,7 +172,7 @@ func (s *Service) ClusterState(ctx context.Context) (core.ClusterView, error) {
 	for i := range v.Machines {
 		m := &v.Machines[i]
 		seen, looked := s.clusterSeen[m.ID]
-		m.Reachable, m.LastSeen, m.Error = looked && seen.err == "", seen.ok, seen.err
+		m.Reachable, m.LastSeen, m.Error = looked && seen.err == "", seen.ok, cmp.Or(seen.err, seen.trouble)
 	}
 	for i := range v.Services {
 		c := &v.Services[i]
@@ -625,6 +629,7 @@ func (s *Service) saw(id string, units map[string]unitStatus, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	v := s.clusterSeen[id]
+	v.looked, v.trouble = true, ""
 	switch {
 	case err == nil:
 		v.ok, v.err, v.units = s.now(), "", units
@@ -632,6 +637,7 @@ func (s *Service) saw(id string, units map[string]unitStatus, err error) {
 		// It answers, but something of its configuration failed. That is no
 		// reason to take its services away.
 		v.ok, v.err = s.now(), ""
+		v.trouble = "it answers, but its network or proxy could not be set up (" + lastLine(err.Error()) + "); on the machine: systemctl status 'galactus-cluster-*'"
 	default:
 		v.err = lastLine(err.Error())
 	}

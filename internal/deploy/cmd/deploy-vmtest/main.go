@@ -243,7 +243,14 @@ func run() error {
 		if err != nil {
 			return err
 		}
-		if err := svc.MoveService(ctx, s.ID, core.MoveRequest{MachineID: to, FromBackup: arg(3) == "backup"}); err != nil {
+		req := core.MoveRequest{MachineID: to, FromBackup: arg(3) == "backup"}
+		err = svc.MoveService(ctx, s.ID, req)
+		// This process has just started: whether a machine is gone shows
+		// after its first look at them.
+		for end := time.Now().Add(time.Minute); req.FromBackup && errors.Is(err, core.ErrConflict) && time.Now().Before(end); err = svc.MoveService(ctx, s.ID, req) {
+			time.Sleep(time.Second)
+		}
+		if err != nil {
 			return err
 		}
 		return settled(arg(1), func(id string) bool { return id == to }, 5*time.Minute)

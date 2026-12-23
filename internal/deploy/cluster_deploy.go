@@ -401,6 +401,8 @@ func (s *Service) checkMove(ctx context.Context, id string, req core.MoveRequest
 	switch {
 	case req.FromBackup && !v.Spec.Persistent:
 		err = invalidf("%s has no data, so there is nothing to take from a backup", v.Name)
+	case req.FromBackup && !down && !s.lookedAt(from.ID):
+		err = fmt.Errorf("%w: Galactus has just started and does not know yet whether %s answers; try again in a minute", core.ErrConflict, from.Name)
 	case req.FromBackup && !down:
 		err = fmt.Errorf("%w: %s answers, so %s can move with its current data; to go back to a backup, restore it", core.ErrConflict, from.Name, v.Name)
 	case !req.FromBackup && v.Spec.Persistent && down:
@@ -423,6 +425,12 @@ func (s *Service) checkMove(ctx context.Context, id string, req core.MoveRequest
 	}
 	to, err = s.place(candidates, svcs, v.Name, v.Spec.MemoryMB, from.ID)
 	return
+}
+
+func (s *Service) lookedAt(machineID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.clusterSeen[machineID].looked
 }
 
 func (s *Service) MoveService(ctx context.Context, id string, req core.MoveRequest) error {
