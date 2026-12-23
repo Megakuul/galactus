@@ -84,23 +84,19 @@ func (h *harness) wantOpen(id, why string) {
 }
 
 // wantGone checks that the session is closed, says so, can still be read,
-// and holds no disk space.
+// and holds no caches; what else it had stays until its time is over.
 func (h *harness) wantGone(id string) {
 	h.t.Helper()
 	s, err := h.m.Get(ctx, id)
 	if err != nil || s.State != core.SessionClosed {
 		h.t.Fatalf("session %q: %v\n%s", s.State, err, h.dump(id))
 	}
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		left, _ := filepath.Glob(filepath.Join(h.cfg.SessionsDir(), "*"+id+"*"))
-		if len(left) == 0 {
-			break
-		}
-		if time.Now().After(deadline) {
-			h.t.Fatalf("still on disk: %v", left)
-		}
-		time.Sleep(10 * time.Millisecond)
+	h.wantNoFiles(filepath.Join(h.base(id), "home", ".local", "share", "nix"))
+	if _, err := os.Stat(filepath.Join(h.base(id), "uploads")); err != nil {
+		h.t.Errorf("the attached files are gone: %v", err)
+	}
+	if h.projects.wasReleased(id) {
+		h.t.Error("the working tree is gone")
 	}
 	events := h.events(id)
 	var last struct {
@@ -113,6 +109,22 @@ func (h *harness) wantGone(id string) {
 	}
 	if h.count(id, core.EventAssistant, "done") == 0 {
 		h.t.Error("the conversation is gone")
+	}
+}
+
+// wantNoFiles waits until nothing matches the pattern any more.
+func (h *harness) wantNoFiles(pattern string) {
+	h.t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		left, _ := filepath.Glob(pattern)
+		if len(left) == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			h.t.Fatalf("still on disk: %v", left)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 
@@ -154,6 +166,14 @@ func TestCleanupIdeaLeftAlone(t *testing.T) {
 	h.age(s.ID, 11*time.Minute)
 	h.sweep()
 	h.wantGone(s.ID)
+
+	// A week later the rest goes too.
+	h.age(s.ID, 6*24*time.Hour)
+	h.sweep()
+	h.wantGone(s.ID)
+	h.age(s.ID, 7*24*time.Hour)
+	h.sweep()
+	h.wantNoFiles(h.base("*" + s.ID + "*"))
 	if !h.projects.wasReleased(s.ID) {
 		t.Error("the working tree was not given back")
 	}
@@ -284,7 +304,11 @@ func TestCleanupLosesTheRace(t *testing.T) {
 	// While it closes nothing can start in it, and if the tree turns out to
 	// hold work after all, it can be used as before.
 	h.age(s.ID, month)
-	h.projects.onRelease = func() {
+	h.projects.looks = 0
+	h.projects.onLook = func(n int) {
+		if n != 2 {
+			return // the look before anything is stopped
+		}
 		if err := h.m.Send(ctx, s.ID, "x"); !errors.Is(err, core.ErrConflict) {
 			t.Errorf("a message while the session closes: %v", err)
 		}
@@ -292,7 +316,7 @@ func TestCleanupLosesTheRace(t *testing.T) {
 		h.projects.unsaved[s.ID] = true
 		h.projects.mu.Unlock()
 	}
-	h.wantKept(s.ID, "unpushed")
+	h.wantKept(s.ID, "not delivered")
 	h.send(s.ID, "say:alive")
 	h.waitEvent(s.ID, 0, core.EventAssistant, "alive")
 }
@@ -310,16 +334,7 @@ func TestCleanupHandoff(t *testing.T) {
 	}
 	h.waitState(ns.ID, core.SessionIdle)
 	h.sweep()
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		if _, err := os.Stat(h.base(s.ID)); os.IsNotExist(err) {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the directory of the session that was left is still there")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	h.wantNoFiles(filepath.Join(h.base(s.ID), "home", ".local", "share", "nix"))
 	// The successor lost nothing by that.
 	h.wantOpen(ns.ID, "it goes on")
 	if b, err := os.ReadFile(filepath.Join(h.base(ns.ID), "uploads", "spec.txt")); err != nil || string(b) != "the spec" {
@@ -335,6 +350,9 @@ func TestCleanupHandoff(t *testing.T) {
 	h.inbox.mu.Lock()
 	delete(h.inbox.qs, q)
 	h.inbox.mu.Unlock()
+	h.sweep()
+	h.age(s.ID, month)
+	h.age(ns.ID, month)
 	h.sweep()
 	if got, _ := h.m.Get(ctx, ns.ID); got.State != core.SessionClosed || !h.projects.wasReleased(s.ID) {
 		t.Errorf("the successor: %q, tree given back: %v", got.State, h.projects.wasReleased(s.ID))
@@ -370,10 +388,6 @@ func TestCleanupRestart(t *testing.T) {
 	}
 	h.shutdown(h.m)
 
-	// a: the working tree is gone, the session is not closed yet.
-	if err := h.projects.ReleaseFinished(ctx, "p1", a.ID); err != nil {
-		t.Fatal(err)
-	}
 	// b: closed, and its directory half deleted.
 	s, _ := h.store.GetSession(ctx, b.ID)
 	s.State = core.SessionClosed
@@ -410,6 +424,7 @@ func TestCleanupRestart(t *testing.T) {
 // Sessions that were closed before closing deleted anything.
 func TestCleanupLeftovers(t *testing.T) {
 	h := newHarness(t, config.Sandbox{Disabled: true})
+	recent := h.ideaSession()
 	clean, dirty, gone := h.ideaSession(), h.ideaSession(), h.ideaSession()
 	h.shutdown(h.m)
 	h.projects.unsaved[dirty.ID] = true
@@ -421,8 +436,19 @@ func TestCleanupLeftovers(t *testing.T) {
 	}
 	h.nixStore(gone.ID)
 	_ = h.store.DeleteSession(ctx, gone.ID)
+	for id, d := range map[string]time.Duration{clean.ID: month, dirty.ID: month, recent.ID: time.Hour} {
+		h.age(id, d)
+	}
+	h.nixStore(recent.ID)
+	r, _ := h.store.GetSession(ctx, recent.ID)
+	r.State = core.SessionClosed
+	_ = h.store.PutSession(ctx, r)
 	h.open()
 	h.sweep()
+	h.wantNoFiles(filepath.Join(h.base(recent.ID), "home", ".local", "share", "nix"))
+	if _, err := os.Stat(filepath.Join(h.base(recent.ID), "uploads")); err != nil || h.projects.wasReleased(recent.ID) {
+		t.Errorf("more than the caches of a session that ended an hour ago is gone: %v", err)
+	}
 	for _, s := range []core.Session{clean, dirty, gone} {
 		if _, err := os.Stat(h.base(s.ID)); !os.IsNotExist(err) {
 			t.Errorf("the directory of %s is still there: %v", s.ID, err)
@@ -457,5 +483,43 @@ func TestDeleteSession(t *testing.T) {
 	}
 	if _, err := h.store.KVGet(ctx, kvNamespace, "meta/"+s.ID); !errors.Is(err, core.ErrNotFound) {
 		t.Errorf("its record is still there: %v", err)
+	}
+}
+
+// Only caches go, and a link the agent made leads nowhere.
+func TestCleanCaches(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	s := h.ideaSession()
+	h.shutdown(h.m)
+	home := filepath.Join(h.base(s.ID), "home")
+	outside := filepath.Join(h.root, "outside")
+	put := func(p string) string {
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		if err := os.WriteFile(p, []byte("x"), 0o444); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	caches := []string{put(filepath.Join(home, ".cache", "go-build", "00", "a")), put(filepath.Join(home, "go", "pkg", "mod", "m@v1", "go.mod"))}
+	os.Chmod(filepath.Dir(caches[1]), 0o555)
+	keep := []string{put(filepath.Join(home, "notes.txt")), put(filepath.Join(home, "go", "bin", "tool")), put(filepath.Join(outside, "share", "nix", "root")), put(filepath.Join(outside, "f"))}
+	os.RemoveAll(filepath.Join(home, ".local"))
+	for link, to := range map[string]string{".local": outside, ".npm": outside} {
+		if err := os.Symlink(to, filepath.Join(home, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := h.m.cleanCaches(ctx, s.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range caches {
+		if _, err := os.Lstat(p); !os.IsNotExist(err) {
+			t.Errorf("%s is still there: %v", p, err)
+		}
+	}
+	for _, p := range keep {
+		if _, err := os.Stat(p); err != nil {
+			t.Errorf("deleted: %v", err)
+		}
 	}
 }

@@ -17,13 +17,20 @@ type CleanupSettings struct {
 	IntervenedMinutes int `json:"intervened_minutes"`
 	// OtherMinutes: every other session.
 	OtherMinutes int `json:"other_minutes"`
+	// FolderDays: how long after its end a session's own files (what was
+	// attached, the CLI's files, the working tree) stay. Its caches go at
+	// once. Counts also while Enabled is false.
+	FolderDays int `json:"folder_days"`
 }
+
+// MaxFolderDays is the longest time the files of a closed session are kept.
+const MaxFolderDays = 365
 
 // MaxCleanupMinutes is the longest wait before a session is closed.
 const MaxCleanupMinutes = 90 * 24 * 60
 
 // DefaultCleanupSettings apply until the user changes them.
-var DefaultCleanupSettings = CleanupSettings{Enabled: true, IdeaMinutes: 10, IntervenedMinutes: 24 * 60, OtherMinutes: 3 * 24 * 60}
+var DefaultCleanupSettings = CleanupSettings{Enabled: true, IdeaMinutes: 10, IntervenedMinutes: 24 * 60, OtherMinutes: 3 * 24 * 60, FolderDays: 7}
 
 func (s CleanupSettings) Validate() error {
 	for _, v := range []struct {
@@ -33,6 +40,9 @@ func (s CleanupSettings) Validate() error {
 		if v.minutes < 0 || v.minutes > MaxCleanupMinutes {
 			return fmt.Errorf("%w: %s must be between 0 and %d (90 days)", ErrInvalid, v.name, MaxCleanupMinutes)
 		}
+	}
+	if s.FolderDays < 0 || s.FolderDays > MaxFolderDays {
+		return fmt.Errorf("%w: folder_days must be between 0 and %d", ErrInvalid, MaxFolderDays)
 	}
 	return nil
 }

@@ -253,6 +253,7 @@ a.row:hover, button.row:hover { background: var(--surface-2); text-decoration: n
 .setting { display: flex; align-items: center; gap: var(--s-4); padding: var(--s-3) var(--s-4); min-height: 60px; }
 .setting + .setting { border-top: 1px solid var(--line); }
 .setting-text { flex: 1; min-width: 0; }
+.setting > .select { width: auto; max-width: 60%; flex: none; }
 .setting-title { font-weight: 550; }
 .setting-hint { color: var(--text-2); font-size: var(--fs-sm); line-height: 1.4; }
 
@@ -439,27 +440,41 @@ dialog.sheet.side .sheet-head { padding-top: calc(var(--s-4) + var(--safe-t)); }
 .popover .menu-item { min-height: 38px; font-size: var(--fs-sm); }
 
 /* ----------------------------------------------------------------- toasts */
+/* Under the top bar, in the middle of the stage: clear of the composer, the
+   Ask button and a phone's keyboard. ui/toast.js places and moves them. */
 .toasts {
-  position: fixed; z-index: 90; left: 0; right: 0; bottom: calc(var(--tabbar) + var(--safe-b) + var(--s-3));
-  display: flex; flex-direction: column; align-items: center; gap: var(--s-2); padding: 0 var(--s-3); pointer-events: none;
+  position: fixed; z-index: 90; inset: calc(var(--safe-t) + var(--topbar) + var(--s-2)) var(--safe-r) auto var(--safe-l);
+  display: grid; justify-items: center; align-items: start; padding: 0 var(--s-3); pointer-events: none;
 }
-body.no-tabbar .toasts { bottom: calc(var(--safe-b) + 96px); }
-@media (min-width: 900px) { .toasts { left: auto; right: var(--s-5); bottom: var(--s-5); align-items: flex-end; } }
+@media (min-width: 900px) { .toasts { left: var(--rail); } }
+dialog .toasts { top: calc(var(--safe-t) + var(--s-3)); left: 0; right: 0; }
 .toast {
-  pointer-events: auto; display: flex; align-items: flex-start; gap: var(--s-3);
-  width: min(440px, 100%); padding: var(--s-3) var(--s-3) var(--s-3) var(--s-4);
-  border-radius: var(--r-lg); background: var(--surface-3); color: var(--text); box-shadow: var(--shadow-2);
-  font-size: var(--fs-sm); line-height: 1.45; animation: rise var(--dur-2) var(--ease);
+  grid-area: 1 / 1; pointer-events: auto; touch-action: none; transform-origin: 50% 0; will-change: transform, opacity;
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; column-gap: var(--s-2);
+  max-width: min(380px, 100%); padding: 8px 8px 8px 11px;
+  border-radius: 17px; background: var(--surface-2); color: var(--text); box-shadow: var(--shadow-2);
+  font-size: var(--fs-sm); line-height: 18px;
 }
-.toast > .icon { margin-top: 1px; color: var(--text-2); width: 18px; height: 18px; }
+.toast:has(.toast-action) { grid-template-columns: auto minmax(0, 1fr) auto auto; }
+.toast > .icon { grid-area: 1 / 1; width: 16px; height: 16px; margin-top: 1px; color: var(--text-2); }
 .toast[data-tone='ok'] > .icon { color: var(--ok); }
 .toast[data-tone='danger'] > .icon { color: var(--danger); }
 .toast[data-tone='warning'] > .icon { color: var(--warn); }
 .toast[data-tone='attention'] > .icon { color: var(--attention); }
-.toast-body { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.toast-title { font-weight: 600; }
-.toast-action { border: 0; background: none; color: var(--accent); font-weight: 650; padding: 2px 6px; margin: -2px 0; flex: none; }
-.toast.leaving { opacity: 0; transform: translateY(6px); transition: opacity var(--dur-2), transform var(--dur-2); }
+/* The title shares its line with the buttons, the detail has the full width. */
+.toast-body { display: contents; font-weight: 500; }
+.toast-body > div { grid-area: 1 / 2; min-width: 0; overflow-wrap: anywhere; }
+.toast-body > .toast-title { font-weight: 600; }
+.toast-body > .toast-title + div { grid-area: 2 / 2 / auto / -1; padding-right: var(--s-2); font-weight: 400; }
+/* As high as a line of text, so a pill with a button is no taller; the area
+   that takes a finger is larger. */
+.toast-action, .toast-x { position: relative; grid-row: 1; height: 24px; margin: -3px 0; border: 0; border-radius: var(--r-full); transition: background var(--dur-1), color var(--dur-1); }
+.toast-action::after, .toast-x::after { content: ''; position: absolute; inset: -8px 0; }
+.toast-action { padding: 0 10px; white-space: nowrap; background: var(--accent-soft); color: var(--accent); font-size: var(--fs-xs); font-weight: 600; }
+.toast-action:hover { background: var(--accent-line); }
+.toast-x { display: grid; place-items: center; width: 24px; padding: 0; background: none; color: var(--text-3); }
+.toast-x:hover { background: var(--surface-3); color: var(--text); }
+.toast-x .icon { width: 13px; height: 13px; }
 
 /* ---------------------------------------------------------- copy field */
 .copy-field { display: flex; align-items: stretch; border: 1px solid var(--line-2); border-radius: var(--r-md); background: var(--code-bg); overflow: hidden; }

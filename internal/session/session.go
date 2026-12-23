@@ -78,6 +78,9 @@ type Deps struct {
 	// the project chat, with the target's name as TargetID, or nothing if
 	// userID may not see them.
 	Deployments func(ctx context.Context, userID, projectID string) ([]core.Deployment, error)
+	// DiskFull, when set, returns why nothing new may start for want of disk
+	// space, nil if it may.
+	DiskFull func(ctx context.Context) error
 	// Deploying, when set, reports whether a deployment one of the sessions
 	// started is under way.
 	Deploying func(ctx context.Context, projectID string, sessionIDs []string) (bool, error)
@@ -474,6 +477,11 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, from *run, de
 	if err != nil {
 		return core.Session{}, fmt.Errorf("project %q: %w", in.ProjectID, err)
 	}
+	if m.deps.DiskFull != nil {
+		if err := m.deps.DiskFull(ctx); err != nil {
+			return core.Session{}, err
+		}
+	}
 	kind := in.Agent
 	prefer := in.AccountID
 	if prefer == "" {
@@ -664,13 +672,12 @@ func (m *Manager) Interrupt(ctx context.Context, sessionID string) error {
 	return r.interrupt(ctx, false)
 }
 
-// Close ends the session: its processes stop, queued messages are dropped,
-// its private directory is deleted (cleanup.go),
-// and the working tree is released if no other session (a handoff successor)
-// uses it. Projects refuses to release a tree with uncommitted changes or
-// commits that are not on GitHub; the tree is then kept and the closing
-// event says why. Closing a session that is already closed is the explicit
-// request to discard such a kept tree.
+// Close ends the session: its processes stop, queued messages are dropped and
+// its caches are deleted. Its other files and the working tree follow some
+// days later (cleanup.go), a tree with uncommitted changes or commits that
+// are not on GitHub never by itself; the closing event says so. Closing a
+// session that is already closed is the explicit request to discard such a
+// tree.
 func (m *Manager) Close(ctx context.Context, sessionID string) error {
 	return m.close(ctx, sessionID, "session closed", true)
 }
@@ -708,19 +715,34 @@ func (m *Manager) closeWith(ctx context.Context, sessionID, detail string, relea
 	}
 	_ = m.deps.Store.KVDelete(ctx, kvNamespace, "queue/"+sessionID)
 	if release {
-		kept, err := m.releaseCheckout(ctx, s, false)
-		if err != nil {
-			m.log.Warn("session: releasing the working tree", "session", sessionID, "err", err)
-		}
-		if kept != "" {
+		if kept := m.unsaved(ctx, s); kept != "" {
 			detail += ". The working tree is kept: " + kept + ". Close the session again to discard the tree with everything in it."
 			extra["checkout_kept"] = true
 		}
 	}
 	m.recordState(ctx, sessionID, core.SessionClosed, detail, extra)
 	m.deps.Bus.Publish(core.TopicSessionState, s)
-	m.discardFiles(sessionID)
+	m.tidyLater(s)
 	return nil
+}
+
+// unsaved says what is only in the working tree of a session that is being
+// closed and records it, "" for nothing or when another session goes on
+// with the tree.
+func (m *Manager) unsaved(ctx context.Context, s core.Session) string {
+	f, ok := m.deps.Projects.(finisher)
+	if !ok || m.shared(ctx, s) {
+		return ""
+	}
+	left, err := f.Unsaved(ctx, s.ProjectID, s.Checkout())
+	if err != nil {
+		left = "whether it holds unsaved work cannot be told (" + err.Error() + ")"
+	}
+	if meta, err := m.loadMeta(ctx, s.ID); err == nil && meta.CheckoutKept != left {
+		meta.CheckoutKept = left
+		_ = m.saveMeta(ctx, s.ID, meta)
+	}
+	return left
 }
 
 // releaseCheckout gives the session's working tree back to Projects unless

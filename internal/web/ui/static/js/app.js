@@ -13,6 +13,7 @@ import * as data from './core/data.js';
 import * as prefs from './core/prefs.js';
 import { me, can, isAdmin, mayUse, shares } from './core/me.js';
 import { inviteToken } from './lib/access.js';
+import { diskBanner } from './lib/disk.js';
 import { scope } from './core/store.js';
 import { toast, menu, errorBox, empty } from './ui/kit.js';
 import { openPalette } from './ui/palette.js';
@@ -122,9 +123,19 @@ function buildChrome() {
 
   const offline = h('div', { class: 'offline-bar', hidden: true, role: 'status' }, icon('offline'), h('span'));
 
+  // Below its limits the disk stops everybody's work, so every page says so.
+  const diskBar = h('div', { class: 'offline-bar', hidden: true, role: 'status' }, icon('database'), h('span'), can('instance.manage') ? h('a', { href: '/settings#cleanup' }, 'Limits and cleanup') : null);
+  s.on(data.disk, (d) => {
+    const b = diskBanner(d);
+    diskBar.hidden = !b;
+    if (!b) return;
+    diskBar.dataset.tone = b.tone;
+    diskBar.querySelector('span').textContent = b.text;
+  }, { immediate: true });
+
   appEl.prepend(rail);
   appEl.append(tabbar, askBtn);
-  stage.prepend(offline);
+  stage.prepend(diskBar, offline);
 
   // What needs the user, on the Home tab; unread notifications on the bell.
   const setBadges = () => {
@@ -164,7 +175,7 @@ function buildChrome() {
     toast({ title: n.title, body: n.body }, { tone: n.tone || 'info', sound: false, action: n.url ? { label: 'Open', run: () => { data.markRead(n.id); navigate(n.url); } } : undefined });
   }));
 
-  s.add(() => { rail.remove(); tabbar.remove(); askBtn.remove(); offline.remove(); });
+  s.add(() => { rail.remove(); tabbar.remove(); askBtn.remove(); offline.remove(); diskBar.remove(); });
   return s;
 }
 
@@ -303,6 +314,7 @@ async function enter(user) {
   sse.start();
   // What every screen and the navigation need.
   data.need('meta').catch(() => {});
+  data.need('disk').catch(() => {});
   data.need('projects', 'questions').catch(() => {});
   syncNotifyPrefs();
 }

@@ -45,9 +45,11 @@ in needs no token.
 | PUT | `/sessions/{id}/auto-resume` | `{"on": bool}` -> `{}`; a `state` event with `auto_resume` follows |
 | POST | `/sessions/{id}/pause` | -> `{}` once the pause is under way, see below |
 | POST | `/sessions/{id}/resume` | -> `{}`; on a `limited` session: try the account again now; 409 while the session is not paused or still writes its status |
-| POST | `/sessions/{id}/close` | -> `{}`. Also deletes the session's private files on the control plane |
-| GET | `/sessions/cleanup` | closing finished sessions: `{"settings": {"enabled", "idea_minutes", "intervened_minutes", "other_minutes"}, "sessions": [{"session_id", "project_id", "state", "reason", "at"}]}` (`core.CleanupStatus`): the idle sessions, `scheduled` to close at `at` or `kept` for `reason`. None while it is off |
-| PUT | `/sessions/cleanup` | any of the settings (0 to 129600 minutes); the others stay -> as GET. Needs `instance.manage` |
+| POST | `/sessions/{id}/close` | -> `{}`. Also deletes the session's caches on the control plane; its other files and its working tree follow after `folder_days`, a tree with unsaved work only when the session is closed once more |
+| GET | `/disk` | free space of the data directory: `{"settings": {"warn_gb", "stop_gb"}, "level", "free_bytes", "total_bytes", "checked_at"}` (`core.DiskStatus`). `level` is `ok`, `low` (below `warn_gb`), `full` (below `stop_gb`: starting a session, a delegate or a handoff is 507) or `unknown` |
+| PUT | `/disk` | any of the settings, in GiB (0: never); the others stay -> as GET. Needs `instance.manage` |
+| GET | `/sessions/cleanup` | closing finished sessions: `{"settings": {"enabled", "idea_minutes", "intervened_minutes", "other_minutes", "folder_days"}, "sessions": [{"session_id", "project_id", "state", "reason", "at"}]}` (`core.CleanupStatus`): the idle sessions, `scheduled` to close at `at` or `kept` for `reason`. None while it is off |
+| PUT | `/sessions/cleanup` | any of the settings (0 to 129600 minutes; `folder_days` 0 to 365: how long the files of closed sessions stay, also while `enabled` is false); the others stay -> as GET. Needs `instance.manage` |
 | POST | `/sessions/{id}/handoff` | `{"account_id", "model", "effort"}` -> `Session` (the new one). At least one is required. No `account_id`: the session's own account. No `model`: the current one within a provider, the default with another. 400 if nothing would change. Stops the running turn, has the agent write its context down, and moves the queued messages (same IDs) and attached files to the new session; answers when that is done (minutes), and goes on if the client disconnects. 409 while a handoff is under way or a terminal is attached |
 | POST | `/sessions/{id}/pr` | `{"title": "...", "body": "..."}` -> `PullRequest` |
 | GET | `/sessions/{id}/jobs` | -> `[Job]` |
@@ -248,7 +250,8 @@ Types are in `internal/core/deploy.go`.
 
 Further SSE topics: `project`, `deployment`, `target`, `cluster` (payload:
 `ClusterView`, administrators only), `machines` (payload: every
-`MachineInstall`, administrators only), `preview`,
+`MachineInstall`, administrators only), `disk` (payload: `DiskStatus`, when the
+level changes and every 30 s while space is short), `preview`,
 `preview.removed` (payload: the preview ID as a JSON string), `session.delta`
 (see "Session additions" and Revision 3),
 `node.removed` and `account.removed` (payload: the ID as a JSON string). The
@@ -294,6 +297,7 @@ that like a feature that is switched off.
 | 421 | the request reached the UI/API handler under a preview host name |
 | 429 | rate limit, with `Retry-After` |
 | 501 | the route's backing service is not wired |
+| 507 | `ErrNoSpace`: the server's disk is nearly full |
 | 503 | `ErrNoCapacity` (`{"error"}`) or `ErrNoAccount` (`{"error", "until"}`; `until` is RFC 3339 UTC or `null`, the key is always present) |
 
 ## How the UI must call the API
@@ -482,7 +486,7 @@ is not a PNG.
 - Topics: `session.event`, `session.state`, `session.delta`, `question`,
   `idea`, `node`, `node.removed`, `job`, `account`, `account.removed`,
   `pull_request`, `project`, `preview`, `preview.removed`, `deployment`,
-  `target`, `cluster`, `machines`. A stream without `?topics=` delivers exactly these.
+  `target`, `cluster`, `machines`, `disk`. A stream without `?topics=` delivers exactly these.
 - `session.delta` is coalesced per client: the pieces of one session that
   arrive within about 50 ms are joined into one event (`Event` with kind
   `delta`, `seq` 0, data `{"text", "thinking": bool}`; a change between

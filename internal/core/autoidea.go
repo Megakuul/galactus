@@ -46,7 +46,7 @@ const (
 	AutoIdeaUnsorted AutoIdeaState = "unsorted" // has no project
 	AutoIdeaResting  AutoIdeaState = "resting"  // WaitMinutes are not over; At
 	AutoIdeaBlocked  AutoIdeaState = "blocked"  // cannot start; Reason, At for the next try
-	AutoIdeaCapacity AutoIdeaState = "capacity" // no account has allowance to spare; At if known
+	AutoIdeaCapacity AutoIdeaState = "capacity" // no account has allowance to spare (At if known), or the disk is nearly full
 	AutoIdeaQueued   AutoIdeaState = "queued"   // waits for the sessions before it; Reason unless MaxParallel is reached
 	AutoIdeaNext     AutoIdeaState = "next"     // starts at the next look
 )

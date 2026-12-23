@@ -100,7 +100,10 @@ type Deps struct {
 		IdeaHasFiles(ctx context.Context, ideaID string) bool
 		AddIdeaFiles(ctx context.Context, sessionID, ideaID, text string) string
 	}
-	Log *slog.Logger
+	// DiskFull, when set, returns why nothing new may start for want of disk
+	// space, nil if it may.
+	DiskFull func(ctx context.Context) error
+	Log      *slog.Logger
 }
 
 type failure struct {
@@ -279,6 +282,8 @@ func (s *Service) plan(ctx context.Context, set core.AutoIdeaSettings) (plan, er
 		return p, err
 	}
 
+	noSpace := s.deps.DiskFull != nil && s.deps.DiskFull(ctx) != nil
+
 	limit, perProject := set.MaxParallel, set.MaxParallel
 	if limit == 0 {
 		limit, perProject = core.MaxAutoIdeas, maxPerProject
@@ -317,6 +322,10 @@ func (s *Service) plan(ctx context.Context, set core.AutoIdeaSettings) (plan, er
 			}
 			if rested.After(now) {
 				mark(core.AutoIdeaResting, "", rested)
+				break
+			}
+			if noSpace {
+				mark(core.AutoIdeaCapacity, "the server's disk is nearly full", time.Time{})
 				break
 			}
 			it.agent = agentOf(project)

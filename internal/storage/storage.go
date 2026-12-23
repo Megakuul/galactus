@@ -1,5 +1,5 @@
 // Package storage spreads the large directories of the control plane over the
-// disks of the server (decision D83): session directories, working trees and
+// disks of the server (decision D85): session directories, working trees and
 // artifacts. The database, the repositories and everything else small stay in
 // the data directory.
 //
@@ -30,8 +30,9 @@ import (
 const (
 	// subdir is where Galactus's files are on a disk.
 	subdir = "galactus"
-	// minFree: a disk with less room gets nothing new.
-	minFree = 1 << 30
+	// minFree: a disk with less room gets nothing new. A session that builds
+	// a Nix environment of its own takes about 3.5 GB.
+	minFree = 4 << 30
 	// orphanAge is how long a directory without a link to it is left alone.
 	orphanAge = 24 * time.Hour
 )

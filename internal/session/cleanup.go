@@ -16,19 +16,18 @@ import (
 	"github.com/megakuul/galactus/internal/core"
 )
 
-// Cleanup (decision D82). A session holds a working tree, a home directory
-// with whatever its agent installed (a private Nix store of gigabytes), and
-// the CLI's own files. All of it is only needed to continue the session.
-// What a person wants to read later, the conversation, is in the Store, and
-// artifacts are stored apart.
+// Cleanup (decisions D82 and D84). A session holds a working tree, a home
+// directory with whatever its agent installed (a private Nix store of
+// gigabytes), and the CLI's own files. What a person wants to read later, the
+// conversation, is in the Store, and artifacts are stored apart.
 //
-// So closing a session deletes <sessions>/<id>, and sessions that are done
-// are closed by themselves some time after the last thing that happened in
-// them. Being idle does not make a session done: see assess. Every step can
-// be interrupted by the end of galactusd and is finished by the next one:
-// the working tree goes first, while the session is still open and could be
-// used again, then the session is closed, then its directory is deleted,
-// which the sweep does for every closed session that still has one.
+// Closing a session deletes the caches in its home (caches.go) and nothing
+// else. CleanupSettings.FolderDays later the rest of <sessions>/<id> goes,
+// and the working tree if it holds nothing that is nowhere else. Sessions
+// that are done are closed by themselves some time after the last thing that
+// happened in them. Being idle does not make a session done: see assess.
+// Every step can be interrupted by the end of galactusd: the sweep looks at
+// all closed sessions that still have files, whenever they were closed.
 
 var (
 	// cleanupPoll is how often finished sessions and leftovers are looked
@@ -57,10 +56,11 @@ const (
 var sessionDirRE = regexp.MustCompile(`^[0-9a-v]{26}$`)
 
 type (
-	// finisher (Projects): whether a checkout's work was delivered, and its
-	// removal if so.
+	// finisher (Projects): whether a checkout's work was delivered, its
+	// removal if so, and whether removing it would lose anything.
 	finisher interface {
 		Unfinished(ctx context.Context, projectID, checkoutID string) (string, error)
+		Unsaved(ctx context.Context, projectID, checkoutID string) (string, error)
 		ReleaseFinished(ctx context.Context, projectID, checkoutID string) error
 		Handed(ctx context.Context, projectID string, sessionIDs ...string) (bool, error)
 	}
@@ -497,8 +497,13 @@ func (m *Manager) sweep(ctx context.Context) {
 			m.log.Warn("session: cleanup: "+what, "err", err)
 		}
 	}
-	warn("leftover session directories", m.sweepDirs(ctx))
-	warn("leftover working trees", m.sweepCheckouts(ctx))
+	set, err := m.cleanupSettings(ctx)
+	if err != nil {
+		warn("reading the settings", err)
+		return
+	}
+	warn("leftover session directories", m.sweepDirs(ctx, set))
+	warn("leftover working trees", m.sweepCheckouts(ctx, set))
 	warn("leftovers on further disks", m.disks.Sweep(ctx))
 	warn("finished sessions", m.sweepFinished(ctx))
 }
@@ -609,16 +614,22 @@ func (m *Manager) closeFinished(ctx context.Context, s core.Session, a assessmen
 	}
 
 	if a.tree && !m.shared(ctx, s) {
-		switch err := f.ReleaseFinished(ctx, s.ProjectID, s.Checkout()); {
-		case errors.Is(err, core.ErrConflict):
-			return err.Error(), nil
-		case err != nil:
-			return "", err
+		// Again, now that nothing changes it any more.
+		if left, err := f.Unfinished(ctx, s.ProjectID, s.Checkout()); left != "" || err != nil {
+			return left, err
 		}
 	}
-	// The tree is gone, so this is not given up halfway.
+	set, err := m.cleanupSettings(ctx)
+	if err != nil {
+		return "", err
+	}
+	// Not given up halfway.
 	ctx = context.WithoutCancel(ctx)
-	if err := m.closeWith(ctx, s.ID, a.detail+". The conversation stays; the files only the session needed are deleted", false, map[string]any{"auto_closed": true}); err != nil {
+	when := "at once"
+	if set.FolderDays > 0 {
+		when = "in " + minutesText(set.FolderDays*24*60)
+	}
+	if err := m.closeWith(ctx, s.ID, a.detail+". The conversation stays. Its caches are deleted now, its other files "+when, false, map[string]any{"auto_closed": true}); err != nil {
 		return "", err
 	}
 	m.log.Info("session: closed automatically", "session", s.ID, "project", s.ProjectID, "why", a.detail)
@@ -636,9 +647,24 @@ func (m *Manager) shared(ctx context.Context, s core.Session) bool {
 
 // ---------------------------------------------------------------- deleting
 
-// discardFiles deletes the directory of a closed session in the background.
-// What a shutdown interrupts, the next sweep finishes.
+// tidyLater gives back in the background what a session that was just closed
+// does not need. What a shutdown interrupts, the next sweep finishes.
+func (m *Manager) tidyLater(s core.Session) {
+	m.later(s.ID, func(ctx context.Context) error {
+		set, err := m.cleanupSettings(ctx)
+		if err != nil {
+			return err
+		}
+		return m.tidy(ctx, s, set)
+	})
+}
+
+// discardFiles deletes the directory of a deleted session in the background.
 func (m *Manager) discardFiles(id string) {
+	m.later(id, func(ctx context.Context) error { return m.removeFiles(ctx, id) })
+}
+
+func (m *Manager) later(id string, do func(ctx context.Context) error) {
 	m.mu.Lock()
 	if m.closed {
 		m.mu.Unlock()
@@ -650,10 +676,25 @@ func (m *Manager) discardFiles(id string) {
 		defer m.wg.Done()
 		ctx, cancel := m.stopContext()
 		defer cancel()
-		if err := m.removeFiles(ctx, id); err != nil && ctx.Err() == nil {
+		if err := do(ctx); err != nil && ctx.Err() == nil {
 			m.log.Warn("session: deleting the files of a closed session; it is tried again", "session", id, "err", err)
 		}
 	}()
+}
+
+// tidy deletes what the closed session s has no use for any more: its caches,
+// and once its time is over its whole directory.
+func (m *Manager) tidy(ctx context.Context, s core.Session, set core.CleanupSettings) error {
+	if expired(s, set) {
+		return m.removeFiles(ctx, s.ID)
+	}
+	_, err := m.cleanCaches(ctx, s.ID)
+	return err
+}
+
+// expired reports whether the files of a closed session have had their time.
+func expired(s core.Session, set core.CleanupSettings) bool {
+	return time.Since(s.UpdatedAt) >= time.Duration(set.FolderDays)*24*time.Hour
 }
 
 func (m *Manager) removeFiles(ctx context.Context, id string) error {
@@ -680,8 +721,8 @@ func (m *Manager) removeFiles(ctx context.Context, id string) error {
 	return err
 }
 
-// sweepDirs deletes the directories of sessions that are closed or deleted.
-func (m *Manager) sweepDirs(ctx context.Context) error {
+// sweepDirs tidies up after sessions that are closed or deleted.
+func (m *Manager) sweepDirs(ctx context.Context, set core.CleanupSettings) error {
 	dir := m.cfg.SessionsDir()
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
@@ -712,7 +753,9 @@ func (m *Manager) sweepDirs(ctx context.Context) error {
 		// store does not know was deleted.
 		s, err := m.deps.Store.GetSession(ctx, name)
 		switch {
-		case err == nil && s.State == core.SessionClosed, errors.Is(err, core.ErrNotFound):
+		case err == nil && s.State == core.SessionClosed:
+			errs = append(errs, m.tidy(ctx, s, set))
+		case errors.Is(err, core.ErrNotFound):
 			errs = append(errs, m.removeFiles(ctx, name))
 		case err != nil:
 			errs = append(errs, err)
@@ -721,9 +764,9 @@ func (m *Manager) sweepDirs(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// sweepCheckouts gives back the working trees no open session uses, unless
-// they hold something that is nowhere else.
-func (m *Manager) sweepCheckouts(ctx context.Context) error {
+// sweepCheckouts gives back the working trees no open session used for the
+// time their files are kept, unless they hold something that is nowhere else.
+func (m *Manager) sweepCheckouts(ctx context.Context, set core.CleanupSettings) error {
 	cl, ok := m.deps.Projects.(checkoutLister)
 	if !ok {
 		return nil
@@ -767,7 +810,7 @@ func (m *Manager) sweepCheckouts(ctx context.Context) error {
 			m.cleanup.mu.Lock()
 			wait := time.Now().Before(m.cleanup.retries[key])
 			m.cleanup.mu.Unlock()
-			if open || wait || (last.ID == "" && time.Since(changed) < orphanAge) {
+			if open || wait || (last.ID == "" && time.Since(changed) < orphanAge) || (last.ID != "" && !expired(last, set)) {
 				continue
 			}
 			if err := m.releaseLeftover(ctx, p.ID, key, last); err != nil {
@@ -794,9 +837,17 @@ func (m *Manager) releaseLeftover(ctx context.Context, projectID, key string, s 
 	if err != nil {
 		return err
 	}
-	kept, err := m.releaseCheckout(ctx, s, false)
-	if err != nil || kept != "" {
-		return err
+	// Delivered work first: of a pull request that was merged by squashing
+	// releaseCheckout only sees commits that are nowhere else.
+	f, ok := m.deps.Projects.(finisher)
+	if !ok || m.shared(ctx, s) || f.ReleaseFinished(ctx, s.ProjectID, s.Checkout()) != nil {
+		if kept, err := m.releaseCheckout(ctx, s, false); err != nil || kept != "" {
+			return err
+		}
+	} else if before.CheckoutKept != "" {
+		after := before
+		after.CheckoutKept = ""
+		_ = m.saveMeta(ctx, s.ID, after)
 	}
 	if before.CheckoutKept != "" {
 		m.recordState(ctx, s.ID, core.SessionClosed, "the working tree was removed: it holds nothing any more that is not saved elsewhere", map[string]any{"checkout_released": true})

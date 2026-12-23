@@ -374,14 +374,40 @@ what was not is in `docs/STATUS.md`.
 - [ ] **For everybody who wants signed commits:** create the key there and add it
   to GitHub as a Signing Key.
 
+### Written down as an idea, started 2026-12-23 (toasts)
+use more modern small and spring based little toasts instead of the ones we have right now (they are not aligned that well)
+
+**Audit:** [x] Pills as wide as their text, centred under the top bar, moved by a
+spring; they can be swiped away and stay while pointed at. What was tested is in
+`docs/STATUS.md`.
+
+### Written down as an idea, started 2026-12-23 (a full disk cannot stop everything)
+The server's disk filled to 100 % on 2026-12-23 and stopped all sessions. Fix the causes in the software so it cannot happen again.
+
+Found on the server: ten sessions with a private Nix store of about 3.5 GB each,
+Go build caches of up to 570 MB per session, 44 system generations, 342 MB of
+job logs, none of it ever deleted.
+
+- [x] 1. Disk guard: a warning on every page, and below a second level nothing
+  new starts (D83).
+- [x] 2. Cleanup of what sessions leave behind: caches when a session ends, the
+  whole folder after a number of days (D84), also for sessions that ended before.
+- [ ] 3. One shared Nix store for sessions instead of a private one each, with the
+  protection of M2 kept.
+- [ ] 4. One Go build cache and module cache per project.
+- [ ] 5. Self-update keeps the newest five system generations and collects garbage.
+- [ ] 6. Job logs: a size and an age limit, oldest deleted first.
+- [ ] 7. Settings > About shows what uses the disk, with a button to clean caches.
+  (What uses the disk is on Fleet > This server since D85; the button is open.)
+
 ### Written down as an idea, started 2026-12-23 (the server itself)
 Provide a panel (or maybe show it in the fleet panel) that shows stats about the galactus node itself. Then also ensure that old sessions / finished ideas are automatically cleaned up (I think I already asked for that) including their private nix stores etc etc etc. Also ensure that the galactus server uses all available disks for storage not just the main one
 
 **Audit:** [x] **Fleet > This server**: load, memory, the last hour, disks and
-what Galactus stores. [x] Cleaning up was finished the same day (D82), private
+what Galactus stores. [x] Cleaning up was finished the same day (D82, D84), private
 Nix stores included; it now also works on further disks. [x] All disks are used:
 free ones are taken by themselves, those with data are listed and left alone
-(D83). What was tested is in `docs/STATUS.md`.
+(D85). What was tested is in `docs/STATUS.md`.
 
 - [ ] **For the owner:** look at Fleet > This server after the update. If the
   server's second disk (40 GB, `sdb`) is listed as **Not used**, it has something

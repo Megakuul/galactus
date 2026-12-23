@@ -475,12 +475,23 @@ Being idle is not enough. A session stays open while
 session's panel says it too, or when it closes. Undelivered work is looked at
 again every 15 minutes.
 
-Closing, by itself or by you, deletes the session's home directory, the files
-you attached and the CLI's own copy of the conversation, so a closed session
-cannot be continued; start a follow-up instead. The conversation as you see
-it, the branch and the artifacts stay, and the timeline says that the session
-was closed automatically and why. What sessions closed by earlier versions
-left on the disk is removed as well, except working trees with unsaved work.
+Closing, by itself or by you, deletes the caches the session's agent filled
+(a private Nix store, Go and npm caches and the like). A week later the rest
+goes: its home directory, the files you attached, the CLI's own copy of the
+conversation and the working tree. Work that is nowhere else is never deleted by
+itself. Change the time under **Settings > Cleanup > Files of closed sessions**;
+"At once" frees the most space. A closed session cannot be continued; start a
+follow-up instead. The conversation as you see it, the branch and the artifacts
+stay, and the timeline says that the session was closed automatically and why.
+Sessions closed by earlier versions are treated the same.
+
+### When the server's disk gets full
+
+All sessions, projects and logs share the disk of the control plane. With less
+than 6 GB free, a bar on every page says so. With less than 3 GB, no new
+session, idea, delegate or handoff starts until there is room again; sessions at
+work go on, get a note in their timeline, and their agent is asked to clean up
+after itself. An administrator changes both levels under **Settings > Cleanup**.
 
 ## 6. Questions and the inbox
 

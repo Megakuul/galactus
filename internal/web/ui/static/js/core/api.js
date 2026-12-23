@@ -363,6 +363,13 @@ export const sessions = {
   },
 };
 
+export const disk = {
+  /** Free space on the server: {settings: {warn_gb, stop_gb}, level: 'ok'|'low'|'full'|'unknown', free_bytes, total_bytes}. */
+  status: (o) => optional(get('/disk', o), null),
+  /** Any of the settings; the others stay. */
+  configure: (settings) => put('/disk', settings),
+};
+
 export const questions = {
   open: (project, o) => list('/questions' + qs({ project }), o),
   answer: (id, answer) => post(`/questions/${e(id)}/answer`, { answer }).then(sounding('answer')),

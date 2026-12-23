@@ -102,6 +102,8 @@ func (s *Server) routes() {
 
 	h("GET /sessions", ruleOpen, s.listSessions)
 	h("POST /sessions", ruleOpen, s.startSession)
+	h("GET /disk", ruleOpen, s.getDisk)
+	h("PUT /disk", ruleCan(access.ManageInstance), s.putDisk)
 	h("GET /sessions/cleanup", ruleOpen, s.getCleanup)
 	h("PUT /sessions/cleanup", ruleCan(access.ManageInstance), s.putCleanup)
 	h("GET /sessions/{id}", ruleSession(access.Read), s.getSession)

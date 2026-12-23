@@ -98,6 +98,12 @@ func (m *Manager) Handoff(ctx context.Context, sessionID string, to core.Handoff
 	if err != nil {
 		return core.Session{}, err
 	}
+	if m.deps.DiskFull != nil {
+		// Now, and not after the old session was interrupted for it.
+		if err := m.deps.DiskFull(ctx); err != nil {
+			return core.Session{}, err
+		}
+	}
 	prev := old.session()
 	in, targetName, err := m.handoffTarget(ctx, prev, to)
 	if err != nil {

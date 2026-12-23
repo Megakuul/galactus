@@ -47,6 +47,9 @@ func testReleaseFinished(t *testing.T) {
 		if left, err := e.svc.Unfinished(ctx, p.ID, id); err != nil || left != "" {
 			t.Fatalf("left %q %v", left, err)
 		}
+		if left, err := e.svc.Unsaved(ctx, p.ID, id); err != nil {
+			t.Errorf("%s: unsaved: %q %v", id, left, err)
+		}
 		if err := e.svc.ReleaseFinished(ctx, p.ID, id); err != nil {
 			t.Fatal(err)
 		}
@@ -68,6 +71,9 @@ func testReleaseFinished(t *testing.T) {
 	kept("sess0001", dir, "1 uncommitted file(s) (b.txt)")
 	commitIn(t, dir, "Add b", map[string]string{"b.txt": "b\n"})
 	kept("sess0001", dir, "1 commit(s) not on GitHub")
+	if left, err := e.svc.Unsaved(ctx, p.ID, "sess0001"); err != nil || !strings.Contains(left, "1 commit(s) not on GitHub") {
+		t.Errorf("unsaved: %q %v", left, err)
+	}
 	if _, err := e.svc.AutoPush(ctx, p.ID, "sess0001"); err != nil {
 		t.Fatal(err)
 	}

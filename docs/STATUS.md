@@ -409,8 +409,8 @@ not signed.
 - `internal/project` with real git and a fake GitHub: delivered, pushed
   automatically but not delivered, pull requests open, closed, and merged by
   squashing with the branch deleted.
-- `TestFinishedSessionsClose` end to end: a shipped idea closes, its directory
-  with a read-only store is gone from the disk, and one with an undelivered
+- `TestFinishedSessionsClose` end to end: a shipped idea closes, its read-only
+  store is gone from the disk (since D84 the rest later), and one with an undelivered
   commit stays until it is shipped.
 - The settings and the session panel in headless Chromium against the demo
   server.
@@ -423,7 +423,23 @@ by Nix itself and the leftovers of its old sessions. The log says for each
 session what it freed (`deleted the files of a closed session`). The database
 is not made smaller by this: conversations stay.
 
-### The server's own page and its disks (D83): what was run
+### A full disk (D83 and later): what was run
+
+Tests use small stand-in files and a made-up reading of the free space.
+
+- **Disk guard**: every level and the way back, settings, the refusal of
+  sessions, delegates, handoffs and ideas, and the message to a working session
+  (`internal/disk`, `internal/session`, `internal/autoidea`, `internal/api`).
+
+- **Cleanup** (D84, changes D82): at the end only caches go, a week later the
+  rest, never unsaved work; sessions that ended earlier; links an agent made in
+  its home; a restart in between (`internal/session`, `internal/project`, and
+  `TestFinishedSessionsClose` end to end).
+
+Never tried on the real server: a disk that really gets short; the first sweep
+over its old sessions.
+
+### The server's own page and its disks (D85): what was run
 
 - **Disks** (`checks.vm-disks`, KVM, 45 seconds): of eight disks a blank one, an
   empty ext4 and an empty xfs one are taken; files, random data, partitions, LVM
@@ -623,3 +639,9 @@ through its driver without KVM, which takes about eight minutes). The console wi
 Chromium. Not run: a real NixOS installation through
 the runner (`just test-rollout`, adapted to it, needs KVM, which no node gives
 its jobs), and a real server.
+
+Toasts (`ui/toast.js`, moved by `lib/spring.js`): the spring has unit tests;
+driven in headless Chromium against the demo server, desktop and phone-sized,
+dark and light: the stack, its limit of three, the time on screen, hovering,
+swiping with emulated touch, inside a dialog, reduced motion. Not tried in
+Safari, Firefox or on a real phone.

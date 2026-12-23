@@ -157,6 +157,7 @@ type server struct {
 	integ      integrations
 
 	cleanup      core.CleanupSettings
+	disk         core.DiskSettings
 	autoIdeas    core.AutoIdeaSettings
 	autoIdeasGen int // ends the starter of earlier settings
 
@@ -206,6 +207,7 @@ func newServer(opt options) *server {
 		ideas:       map[string]*core.Idea{},
 		autoIdeas:   core.DefaultAutoIdeaSettings,
 		cleanup:     core.DefaultCleanupSettings,
+		disk:        core.DefaultDiskSettings,
 		accounts:    map[string]*core.Account{},
 		nodes:       map[string]*core.Node{},
 		nodeBase:    map[string]float64{},
@@ -270,7 +272,7 @@ var allTopics = map[string]bool{
 	core.TopicSessionEvent: true, core.TopicSessionState: true, topicSessionDelta: true,
 	core.TopicQuestion: true, core.TopicIdea: true, core.TopicNode: true, core.TopicJob: true,
 	core.TopicAccount: true, core.TopicPullRequest: true, core.TopicDelivery: true, core.TopicProject: true,
-	core.TopicDeployment: true, core.TopicTarget: true, core.TopicPreview: true, core.TopicCluster: true, core.TopicMachines: true,
+	core.TopicDeployment: true, core.TopicTarget: true, core.TopicPreview: true, core.TopicCluster: true, core.TopicMachines: true, core.TopicDisk: true,
 	topicPreviewRemoved: true, core.TopicNodeRemoved: true, core.TopicAccountRemoved: true,
 }
 

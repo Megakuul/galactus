@@ -311,7 +311,7 @@ export function mountSession(root, id, ctx, opts = {}) {
       if (!res.new_commits) { toast(res.message || `Already up to date with ${base}.`, { tone: 'ok' }); return; }
       // The server only fetches; merging is the agent's work. Offer the
       // instruction rather than sending it unasked.
-      toast({ title: `${plural(res.new_commits, 'new commit')} on ${base}`, body: res.message || '' }, { tone: 'info', ms: 9000, action: { label: 'Ask the agent to merge', run: () => composer.setText(SYNC_PROMPT(base)) } });
+      toast({ title: `${plural(res.new_commits, 'new commit')} on ${base}`, body: res.message || '' }, { tone: 'info', ms: 9000, action: { label: 'Ask to merge', run: () => composer.setText(SYNC_PROMPT(base)) } });
       composer.setText(SYNC_PROMPT(base));
     } catch (err) {
       if (api.isMissing(err)) composer.setText(SYNC_PROMPT((model.checkout.value && model.checkout.value.default_branch) || 'main'));

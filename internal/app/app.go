@@ -34,6 +34,7 @@ import (
 	"github.com/megakuul/galactus/internal/core"
 	"github.com/megakuul/galactus/internal/deploy"
 	"github.com/megakuul/galactus/internal/discord"
+	"github.com/megakuul/galactus/internal/disk"
 	"github.com/megakuul/galactus/internal/hoststat"
 	"github.com/megakuul/galactus/internal/inbox"
 	"github.com/megakuul/galactus/internal/nodes"
@@ -74,6 +75,7 @@ type App struct {
 	Discord     *discord.Bot
 	AutoIdeas   *autoidea.Service
 	Host        *hoststat.Monitor
+	Disk        *disk.Guard
 
 	// Event retention (see maintenance.go). Change these before Run; a zero
 	// or negative EventRetention or EventPruneInterval switches pruning off.
@@ -163,6 +165,7 @@ func (a *App) build() error {
 		return fmt.Errorf("store: %w", err)
 	}
 	a.Bus = bus.New()
+	a.Disk = disk.New(a.Store, a.Bus, cfg.DataDir, log)
 
 	if a.Projects, err = project.New(cfg, a.Store, a.Bus); err != nil {
 		return fmt.Errorf("projects: %w", err)
@@ -258,9 +261,11 @@ func (a *App) build() error {
 		Identity:    a.Settings.IdentityFor,
 		Deployments: a.deploymentsFor,
 		Deploying:   a.deploying,
+		DiskFull:    a.Disk.Refuse,
 	}); err != nil {
 		return fmt.Errorf("sessions: %w", err)
 	}
+	a.Disk.OnFull = a.Sessions.TellDiskFull
 
 	// `galactus delegate` starts sessions; the manager exists only now.
 	a.AgentAPI.SetDelegates(a.Sessions)
@@ -290,6 +295,7 @@ func (a *App) build() error {
 		Access:   a.Access,
 		MayDrive: a.mayDrive,
 		Files:    a.Discord,
+		DiskFull: a.Disk.Refuse,
 		Log:      log,
 	})
 
@@ -342,6 +348,7 @@ func (a *App) build() error {
 		Deliver:              a.Projects.Deliver,
 		Deliveries:           a.Projects.Deliveries,
 		AutoIdeas:            a.AutoIdeas,
+		Disk:                 a.Disk,
 		Integrations: &api.Integrations{
 			TokenSource: a.Settings.GitHubTokenSource,
 			SetToken:    a.Settings.SetGitHubToken,
@@ -523,6 +530,11 @@ func (a *App) Run(ctx context.Context) error {
 	go func() {
 		defer a.bg.Done()
 		a.Host.Run(runCtx)
+	}()
+	a.bg.Add(1)
+	go func() {
+		defer a.bg.Done()
+		a.Disk.Run(runCtx)
 	}()
 	a.startMaintenance(runCtx)
 

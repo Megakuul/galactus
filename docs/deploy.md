@@ -237,6 +237,10 @@ services.galactus.storage.ignoreDisks = [ "/dev/disk/by-id/scsi-0HC_Volume_12345
 services.galactus.storage.useAllDisks = false;   # only the main disk
 ```
 
+The warning about a full disk, and the level below which nothing new starts
+(Settings > Cleanup), go by the disk with `/var/lib/galactus`: the database is
+there. A further disk with less than 4 GB free gets no new sessions.
+
 A blank disk you attach for something else is taken too, so list it in
 `ignoreDisks` first. Before you detach a disk for good, close the sessions; one
 whose files were on it cannot continue, everything else keeps working. Before

@@ -247,8 +247,9 @@ type fakeProjects struct {
 	forced   []string
 	// handed are the sessions that delivered something.
 	handed map[string]bool
-	// onRelease runs before ReleaseFinished looks.
-	onRelease func()
+	// onLook runs before Unfinished answers, with the number of the call.
+	onLook func(n int)
+	looks  int
 	// agent is the project's DefaultAgent, Claude if empty.
 	agent core.AgentKind
 }
@@ -276,6 +277,13 @@ func (p *fakeProjects) List(context.Context) ([]core.Project, error) {
 
 func (p *fakeProjects) Unfinished(_ context.Context, _, key string) (string, error) {
 	p.mu.Lock()
+	p.looks++
+	n, hook := p.looks, p.onLook
+	p.mu.Unlock()
+	if hook != nil {
+		hook(n)
+	}
+	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.unsaved[key] {
 		return "2 commits that were not delivered", nil
@@ -283,10 +291,15 @@ func (p *fakeProjects) Unfinished(_ context.Context, _, key string) (string, err
 	return "", nil
 }
 
-func (p *fakeProjects) ReleaseFinished(ctx context.Context, projectID, key string) error {
-	if p.onRelease != nil {
-		p.onRelease()
+func (p *fakeProjects) Unsaved(_ context.Context, _, key string) (string, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.unsaved[key] {
+		return "2 unpushed commits", nil
 	}
+	return "", nil
+}
+func (p *fakeProjects) ReleaseFinished(ctx context.Context, projectID, key string) error {
 	return p.ReleaseCheckout(ctx, projectID, key)
 }
 

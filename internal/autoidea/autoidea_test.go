@@ -205,6 +205,27 @@ func step(t *testing.T, s *Service) {
 	}
 }
 
+func TestNothingStartsOnAFullDisk(t *testing.T) {
+	w, s, _ := setup(t)
+	full := true
+	s.deps.DiskFull = func(context.Context) error {
+		if full {
+			return core.ErrNoSpace
+		}
+		return nil
+	}
+	w.ideas = []core.Idea{old("i1", "p1")}
+	step(t, s)
+	if got := states(t, s)["i1"]; len(w.starts) != 0 || got.State != core.AutoIdeaCapacity || !strings.Contains(got.Reason, "disk") {
+		t.Fatalf("starts %v, %+v", w.starts, got)
+	}
+	full = false
+	step(t, s)
+	if len(w.starts) != 1 {
+		t.Fatal("it did not start once there was room")
+	}
+}
+
 func TestOffByDefault(t *testing.T) {
 	w, s, _ := setup(t)
 	clear(w.kv)

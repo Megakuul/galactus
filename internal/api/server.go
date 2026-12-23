@@ -118,6 +118,11 @@ type Deps struct {
 	// AutoIdeas backs /ideas/auto: starting ideas without the user. Nil:
 	// the routes answer 501.
 	AutoIdeas core.AutoIdeas
+	// Disk backs /disk (*disk.Guard). Nil: the routes answer 501.
+	Disk interface {
+		Status(ctx context.Context) (core.DiskStatus, error)
+		Configure(ctx context.Context, set core.DiskSettings) error
+	}
 	// ProjectIcon backs GET /projects/{id}/icon and the "icon" field of
 	// every project the API sends (*project.Service.Icon). It answers
 	// core.ErrNotFound for a project without an icon and must be cheap to
@@ -673,6 +678,9 @@ func (s *Server) writeErr(w http.ResponseWriter, r *http.Request, err error) {
 			Error string     `json:"error"`
 			Until *time.Time `json:"until"`
 		}{err.Error(), until})
+		return
+	case errors.Is(err, core.ErrNoSpace):
+		httpError(w, http.StatusInsufficientStorage, err.Error())
 		return
 	case errors.Is(err, core.ErrNoCapacity):
 		status = http.StatusServiceUnavailable
