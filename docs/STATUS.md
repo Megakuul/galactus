@@ -311,7 +311,15 @@ macOS sandbox. Windows only compiles, and has no isolation to test.
 
 ### Bubblewrap and updates of the helper (D77, D78): what was run
 
-@@BWRAP@@
+- **Bubblewrap** (`checks.vm-bubblewrap`, a NixOS VM without podman, `newuidmap`
+  or subordinate ids; emulated, without KVM): the helper picks its own bubblewrap
+  and says so. A job reaches neither the machine's localhost, its abstract
+  sockets nor the helper's files, has no capabilities and cannot change its
+  limits; `strong` is refused; core and memory limits, changing them while a job
+  runs, running out of memory, pause, cancel, tunnels and artifacts work. With
+  user namespaces turned off no isolation is promised. `vm-isolation` passes with
+  podman and bubblewrap next to each other. The VM has no internet, so name
+  resolution from inside a sandbox was not seen to work.
 - **Updating, a bad signature and going back** (`TestUpdate`,
   `cmd/galactus-node/update_test.go`): real programs, signed with a key of the
   test, against a stand-in control plane, on Linux and on a real Mac (M4). A

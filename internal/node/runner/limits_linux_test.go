@@ -196,13 +196,12 @@ func TestMemoryLoweredBelowUsage(t *testing.T) {
 			}
 			rec := newRecorder()
 			r.SetLimits(proto.Limits{Cores: 2, MemoryBytes: 1 << 30})
-			// Hold roughly 150 MiB in a shell variable, then idle. The trailing
-			// command keeps the shell from exec'ing sleep in its own place,
-			// which would free the variable.
-			if err := r.Start(sh("hog", `x=$(head -c 150000000 /dev/zero | tr '\0' a); echo held ${#x}; sleep 300; echo end`), rec); err != nil {
+			// tail holds roughly 150 MB until its input ends. A shell variable
+			// of that size takes minutes to fill on an emulated machine.
+			if err := r.Start(sh("hog", `(head -c 150000000 /dev/zero; echo held >&2; sleep 300) | tail -c 150000000`), rec); err != nil {
 				t.Fatal(err)
 			}
-			waitFor(t, 60*time.Second, "allocation", func() bool { return strings.HasPrefix(rec.output("hog", "stdout"), "held 150000000") })
+			waitFor(t, 60*time.Second, "allocation", func() bool { return strings.Contains(rec.output("hog", "stderr"), "held") })
 			waitFor(t, 10*time.Second, "usage sample", func() bool { _, mem, _ := r.Usage(); return mem > 64<<20 })
 
 			// On a machine short of memory the kernel may already be
