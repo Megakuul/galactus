@@ -6,7 +6,7 @@ import { busy, button, errorBox, setting, skeleton, timeEl, toast, toastError } 
 import { cleanedText, usageRows } from '../lib/disk.js';
 
 /** What uses the disks of the server, and the button that cleans the caches. */
-export function diskUsage(s) {
+export function diskUsage(s, title = 'What uses the disk') {
   const box = h('div', { class: 'st-disk', hidden: true });
   let timer;
   s.add(() => clearTimeout(timer));
@@ -19,7 +19,7 @@ export function diskUsage(s) {
   const paint = (u) => {
     const rows = usageRows(u);
     fill(box, h('div', { class: 'list boxed st-group' },
-      setting('What uses the disk', rows.length ? ['Measured ', timeEl(u.measured_at), u.measuring ? ', measuring again' : ''] : 'Being measured', clean),
+      setting(title, rows.length ? ['Measured ', timeEl(u.measured_at), u.measuring ? ', measuring again' : ''] : 'Being measured', clean),
       rows.length ? rows.map((r) => setting(r.title, r.hint, h('span', { class: 'muted st-size' }, r.size))) : skeleton({ rows: 5 })));
   };
   const load = async (refresh) => {
