@@ -578,14 +578,15 @@ const (
 // to a branch of a session's conversation, which the session never sees), in
 // order: the branch's ID first, then text as it is written (Delta), what the
 // agent looks at meanwhile (Step), each finished piece of the answer (Text),
-// and last either Done or Error.
+// the ideas it wrote down (Idea, project chat only), and last either Done or Error.
 type AsideEvent struct {
-	Aside string `json:"aside,omitempty"`
-	Delta string `json:"delta,omitempty"`
-	Text  string `json:"text,omitempty"`
-	Step  string `json:"step,omitempty"`
-	Error string `json:"error,omitempty"`
-	Done  bool   `json:"done,omitempty"`
+	Aside string    `json:"aside,omitempty"`
+	Delta string    `json:"delta,omitempty"`
+	Text  string    `json:"text,omitempty"`
+	Step  string    `json:"step,omitempty"`
+	Idea  *ChatIdea `json:"idea,omitempty"`
+	Error string    `json:"error,omitempty"`
+	Done  bool      `json:"done,omitempty"`
 }
 
 // ChatMessage is one message of a project chat: a question of the user or
@@ -594,12 +595,21 @@ type ChatMessage struct {
 	Role string    `json:"role"` // "user" or "assistant"
 	Text string    `json:"text"`
 	Time time.Time `json:"time"`
+	// Ideas are what the answer added to the project's ideas.
+	Ideas []ChatIdea `json:"ideas,omitempty"`
 	// Error is why an answer is missing or incomplete.
 	Error string `json:"error,omitempty"`
 	// Agent and Commit say who answered and which commit of the default
 	// branch it looked at. Answers only.
 	Agent  AgentKind `json:"agent,omitempty"`
 	Commit string    `json:"commit,omitempty"`
+}
+
+// ChatIdea is an idea a project chat wrote down for its user, as it was then.
+type ChatIdea struct {
+	ID       string   `json:"id"`
+	Text     string   `json:"text"`
+	Priority Priority `json:"priority"`
 }
 
 // Chat is a user's chat about a project: questions about its state, answered
@@ -702,7 +712,7 @@ type Idea struct {
 	ID        string    `json:"id"`
 	ProjectID string    `json:"project_id"` // may be empty: unsorted
 	Text      string    `json:"text"`
-	Source    string    `json:"source"` // "web", "discord"
+	Source    string    `json:"source"` // "web", "discord", "chat" (written down by the project chat)
 	CreatedAt time.Time `json:"created_at"`
 	// SessionID is set once the idea was handed to a session.
 	SessionID string `json:"session_id"`

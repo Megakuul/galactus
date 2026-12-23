@@ -53,7 +53,7 @@ type mockRequest struct {
 	Result string // the output of the tools that ran
 }
 
-var mockDirective = regexp.MustCompile(`MOCK:(\w+)(?::\{(.*?)\})?`)
+var mockDirective = regexp.MustCompile(`(?s)MOCK:(\w+)(?::\{(.*?)\})?`)
 
 func (m *mockAPI) seen() []mockRequest {
 	m.mu.Lock()
@@ -528,6 +528,12 @@ func TestRealClaudeChat(t *testing.T) {
 		if r := seen[len(seen)-1]; !strings.Contains(r.Result, "AGENT: the parser is done") {
 			t.Errorf("%s gave %q", q, r.Result)
 		}
+	}
+	// An idea goes through the CLI's own streaming, too.
+	rec, _ := h.m.loadChat(ctx, chatKey("p1", "installation"))
+	evs, err = h.ask(ctx, "MOCK:text:{Noted.\n\n"+ideaOpen(rec.IdeaKey)+">\nexport notes\n</idea>}")
+	if m := last(h.chat(ctx)); err != nil || m.Text != "Noted." || len(m.Ideas) != 1 || m.Ideas[0].Text != "export notes" {
+		t.Errorf("writing an idea down: %v %+v\n%+v", err, m, evs)
 	}
 	if _, err := h.ask(ctx, "MOCK:limit"); err != nil {
 		t.Fatal(err)

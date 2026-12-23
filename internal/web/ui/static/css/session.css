@@ -437,4 +437,9 @@ dialog .panel-block { padding-inline: 0; }
 .chat-pick .select { width: 100%; font-weight: 600; }
 .chat-starters { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-top: var(--s-3); }
 .chat-by { margin-top: 4px; }
+.chat-idea { display: flex; align-items: flex-start; gap: var(--s-2); margin-top: var(--s-2); padding: var(--s-2) var(--s-3); border: 1px solid var(--accent-line); border-radius: var(--r-lg); background: var(--accent-soft); color: var(--text); text-decoration: none; }
+.chat-idea .icon { width: 16px; height: 16px; flex: none; margin-top: 2px; color: var(--accent); }
+.chat-idea .grow { min-width: 0; }
+.chat-idea-head { display: block; font-size: var(--fs-xs); color: var(--text-2); }
+.chat-idea-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 640px) { .chat-win { inset: auto 0 0 0; width: auto; height: 86dvh; padding-bottom: var(--safe-b); } }

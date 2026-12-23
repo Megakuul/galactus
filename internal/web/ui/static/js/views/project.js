@@ -135,14 +135,14 @@ function ideasPanel(panel, project, s, ctx) {
     }
     if (!idea.session_id && work) el.append(priorityFlag(idea.priority, async (p) => data.ideas.upsert(await api.ideas.prioritize(idea.id, p))));
     el.append(h('div', { class: 'grow' }, h('div', { class: 'idea-row-text' }, idea.text),
-      h('div', { class: 'xs faint hstack gap-1' }, idea.source === 'discord' ? [icon('discord', { size: 13 }), 'Discord · '] : null, timeEl(idea.created_at), idea.session_id ? [' · ', pill(idea.auto ? 'Started automatically' : 'Started', 'ok', { dot: false })] : null, here ? autoLine(idea) : null)), actions);
+      h('div', { class: 'xs faint hstack gap-1' }, idea.source === 'discord' ? [icon('discord', { size: 13 }), 'Discord · '] : idea.source === 'chat' ? 'Ask · ' : null, timeEl(idea.created_at), idea.session_id ? [' · ', pill(idea.auto ? 'Started automatically' : 'Started', 'ok', { dot: false })] : null, here ? autoLine(idea) : null)), actions);
     return el;
   };
   const paint = () => {
     const all = data.ideas.value;
     const own = all.filter((i) => i.project_id === project.id);
     const loose = all.filter((i) => !i.project_id && !i.session_id);
-    render(mineEmpty, own.length ? null : h('p', { class: 'muted small' }, 'Nothing here yet. Ideas also arrive from Discord.'));
+    render(mineEmpty, own.length ? null : h('p', { class: 'muted small' }, 'Nothing here yet. Ideas also arrive from Discord and from Ask, when you tell it to write one down.'));
     mine.hidden = !own.length;
     reconcile(mine, own, (i) => `${i.id}:${i.session_id}:${i.project_id}:${i.priority}:${autoSig(i)}`, rowFor(true));
     otherWrap.hidden = !loose.length;

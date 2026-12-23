@@ -108,6 +108,11 @@ func (s *server) chatRoutes(api func(string, func(*http.Request) (any, error)), 
 		a := &demoAnswer{stop: make(chan struct{}, 1)}
 		c.answer = a
 		text := s.chatAnswerL(p, len(c.messages)/2+1)
+		// Told to write an idea down, the demo writes down always the same.
+		idea := strings.Contains(strings.ToLower(in.Text), "idea")
+		if idea {
+			text = "I wrote it down. It waits with the other ideas until a session is started from it."
+		}
 		s.mu.Unlock()
 
 		go func() {
@@ -134,10 +139,20 @@ func (s *server) chatRoutes(api func(string, func(*http.Request) (any, error)), 
 			}
 			s.mu.Lock()
 			defer s.mu.Unlock()
-			c.messages = append(c.messages, core.ChatMessage{Role: "assistant", Text: said, Time: time.Now(), Error: problem, Agent: p.DefaultAgent, Commit: "4be1f0c2a97d"})
+			var ideas []core.ChatIdea
+			if problem == "" && idea {
+				i := &core.Idea{ID: core.NewID(), ProjectID: p.ID, Text: "Export the notes as Markdown files, one per note, from the menu of a notebook.", Source: "chat", CreatedAt: time.Now().UTC()}
+				s.ideas[i.ID] = i
+				s.publish(core.TopicIdea, i)
+				ideas = append(ideas, core.ChatIdea{ID: i.ID, Text: i.Text})
+				a.events = append(a.events, core.AsideEvent{Text: said}, core.AsideEvent{Idea: &ideas[0]})
+			}
+			c.messages = append(c.messages, core.ChatMessage{Role: "assistant", Text: said, Ideas: ideas, Time: time.Now(), Error: problem, Agent: p.DefaultAgent, Commit: "4be1f0c2a97d"})
 			c.answer = nil
 			if problem != "" {
 				a.events = append(a.events, core.AsideEvent{Error: problem})
+			} else if ideas != nil {
+				a.events = append(a.events, core.AsideEvent{Done: true})
 			} else {
 				a.events = append(a.events, core.AsideEvent{Text: said}, core.AsideEvent{Done: true})
 			}

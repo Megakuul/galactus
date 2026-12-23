@@ -79,13 +79,13 @@ function build() {
   function intro() {
     return h('div', { class: 'aside-intro' },
       h('p', null, 'Ask where this project stands: what the agents are doing, what was finished, what is left, why something was decided.'),
-      h('p', { class: 'faint' }, 'The answer comes from an agent that reads the default branch and all that was said and done in the sessions. It cannot change anything, and the sessions never notice. It uses one of your accounts.'),
+      h('p', { class: 'faint' }, 'The answer comes from an agent that reads the default branch and all that was said and done in the sessions. It changes nothing in the project, and the sessions never notice. Tell it to write something down and it adds an idea. It uses one of your accounts.'),
       h('div', { class: 'chat-starters' }, STARTERS.map((q) => h('button', { class: 'btn btn-sm', type: 'button', onclick: () => { input.value = q; ask(); } }, q))));
   }
 
   function message(m) {
     if (m.role === 'user') return questionBubble(m.text);
-    const a = answerDone(m.text, m.error);
+    const a = answerDone(m.text, m.error, m.ideas, project);
     a.append(h('div', { class: 'xs faint chat-by' }, timeEl(m.time), m.agent ? ` · ${agentLabel(m.agent)}` : '', m.commit ? [' · ', h('span', { class: 'mono' }, shortCommit(m.commit))] : null));
     return a;
   }
@@ -134,7 +134,7 @@ function build() {
     const ctl = new AbortController();
     abort = ctl;
     const mine = turn;
-    const view = answerView(waiting, follow);
+    const view = answerView(waiting, follow, project);
     thread.append(view.el);
     toEnd();
     busy(true);

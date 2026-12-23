@@ -978,8 +978,8 @@ the project. While the sandbox is off only administrators may ask.
 
 | Method | Path | Body -> answer |
 |---|---|---|
-| GET | `/projects/{id}/chat` | -> `{"messages": [{"role": "user" or "assistant", "text", "time", "error"?, "agent"?, "commit"?}], "busy": false}`. `error` is why an answer is missing or incomplete, `commit` what it looked at |
-| POST | `/projects/{id}/chat` | `{"text": "..."}` -> a stream as for side questions, without `aside`. 409 while the last question is being answered. Ending the request does not stop the answer |
+| GET | `/projects/{id}/chat` | -> `{"messages": [{"role": "user" or "assistant", "text", "time", "error"?, "agent"?, "commit"?, "ideas"?: [{"id", "text", "priority"}]}], "busy": false}`. `ideas` are what the answer added to the project's ideas. `error` is why an answer is missing or incomplete, `commit` what it looked at |
+| POST | `/projects/{id}/chat` | `{"text": "..."}` -> a stream as for side questions, without `aside`, and with `{"idea": {"id", "text", "priority"}}` for each idea the answer added (source `chat`, written by the asking user). 409 while the last question is being answered. Ending the request does not stop the answer |
 | GET | `/projects/{id}/chat/answer` | -> the stream of the answer being written, from its start; only `{"done": true}` when there is none |
 | DELETE | `/projects/{id}/chat/answer` | -> `{}`. Stops the answer; what it said is kept |
 | DELETE | `/projects/{id}/chat` | -> `{}`. Forgets the chat |

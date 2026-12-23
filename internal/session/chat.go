@@ -22,7 +22,7 @@ import (
 // answer is one process of the project's agent CLI in the usual sandbox,
 // with a copy of the default branch and the sessions' transcripts mounted
 // read-only (transcript.go) and a summary of what the sessions are doing in
-// the prompt.
+// the prompt. The one thing it can do is add ideas (chatidea.go).
 //
 // The messages are kept in the Store. The CLI's own conversation behind them
 // is a cache: it is continued while it is recent and its account can be
@@ -58,6 +58,8 @@ type chatRecord struct {
 	AccountID string         `json:"account_id,omitempty"`
 	Agent     core.AgentKind `json:"agent,omitempty"`
 	Last      time.Time      `json:"last"`
+	// IdeaKey marks the ideas the conversation writes down (chatidea.go).
+	IdeaKey string `json:"idea_key,omitempty"`
 }
 
 // chatAnswer is an answer being written. Its events are kept until it is
@@ -246,7 +248,18 @@ func (m *Manager) AskChat(ctx context.Context, projectID, question string, emit 
 	go func() {
 		c := &chatRun{m: m, project: project, copier: copier, user: user, key: key, rec: rec, question: question, answer: a}
 		problem := c.run(run)
-		msg := core.ChatMessage{Role: "assistant", Text: a.said(), Time: time.Now(), Error: problem, Agent: c.agent, Commit: c.commit}
+		var added []core.ChatIdea
+		switch {
+		case len(c.ideas) == 0:
+		case run.Err() == nil:
+			// Also of an answer that broke off: a complete idea was asked for.
+			var failed string
+			added, failed = c.addIdeas(context.WithoutCancel(run), c.ideas)
+			problem = strings.TrimSpace(problem + "\n" + failed)
+		default:
+			problem += " No idea was written down."
+		}
+		msg := core.ChatMessage{Role: "assistant", Text: a.said(), Ideas: added, Time: time.Now(), Error: problem, Agent: c.agent, Commit: c.commit}
 		c.rec.Messages = append(c.rec.Messages, msg)
 		if err := m.saveChat(context.WithoutCancel(run), key, c.rec); err != nil {
 			m.log.Error("session: cannot store a project chat", "chat", key, "err", err)
@@ -320,6 +333,7 @@ type chatRun struct {
 
 	agent  core.AgentKind
 	commit string
+	ideas  []core.Idea // what the answer wants written down
 }
 
 // run returns why there is no complete answer, "" when there is one.
@@ -425,7 +439,7 @@ func (c *chatRun) process(ctx context.Context, account core.Account, dir string,
 	base := m.chatDir(c.project.ID, c.user)
 	if !resume {
 		// A new conversation starts from the account's settings as they are.
-		c.rec.Ref = ""
+		c.rec.Ref, c.rec.IdeaKey = "", ""
 		if err := os.RemoveAll(base); err != nil {
 			return answered{}, err
 		}
@@ -469,6 +483,9 @@ func (c *chatRun) process(ctx context.Context, account core.Account, dir string,
 		// The summary still says what the sessions said last.
 		m.log.Warn("session: transcripts for the project chat", "project", c.project.Slug, "err", err)
 	}
+	if c.rec.IdeaKey == "" {
+		c.rec.IdeaKey = newIdeaKey()
+	}
 	prompt := c.prompt(m.projectState(ctx, c.project, c.commit, files), resume)
 	var cmd agent.Command
 	if l, ok := r.adapter.(agent.Looker); ok {
@@ -507,7 +524,9 @@ func (c *chatRun) process(ctx context.Context, account core.Account, dir string,
 			spec.RO = append(spec.RO, cand)
 		}
 	}
-	got, err := r.answer(ctx, spec, cmd, func(func()) {}, c.answer.emit)
+	filter := newIdeaFilter(c.rec.IdeaKey, c.answer.emit)
+	got, err := r.answer(ctx, spec, cmd, func(func()) {}, filter.event)
+	c.ideas = append(c.ideas, filter.ideas...)
 	if err != nil {
 		return got, err
 	}
@@ -523,7 +542,7 @@ func (c *chatRun) process(ctx context.Context, account core.Account, dir string,
 
 const chatPreface = `You answer questions about the software project %q in a chat window of Galactus, the control plane where coding agents work on it in sessions. The person asking is a user who wants to know what is going on, often from a phone.
 
-- You only look. The working directory is a read-only copy of the default branch; you cannot change it, run builds or steer the sessions. When the user wants something done, say in one sentence that this chat only answers questions, and offer the text for a new session or an idea.
+- You only look. The working directory is a read-only copy of the default branch; you cannot change it, run builds or steer the sessions. When the user wants something done, say so in one sentence and offer to write it down as an idea, which a session can then work on; when they tell you to write an idea down, do it as described with the question.
 - Look before you answer: docs/STATUS.md, docs/REQUIREMENTS.md, docs/DECISIONS.md and docs/IDEA.md, where they exist, say where the project stands; "git log" says what was delivered; the code settles what is really there.
 - Every question comes with the state of the project in Galactus at that moment, with a few words about each session. That is only the surface: the files named there hold everything each session was told, said and did, and what it changed that is not delivered and so not in your copy.
 - When a question is about what a session does, why, or how far it is, read its files before you answer. They can be long and the newest entries are at the end: start there ("tail"), and search for the rest. They are written anew for every question, so read them again when asked again.
@@ -548,13 +567,17 @@ func (c *chatRun) prompt(state string, resume bool) string {
 				if msg.Role != "user" {
 					who = "You"
 				}
+				at := msg.Time.UTC().Format("2006-01-02 15:04")
 				if msg.Text != "" {
-					fmt.Fprintf(&b, "%s (%s): %s\n", who, msg.Time.UTC().Format("2006-01-02 15:04"), oneLine(msg.Text, 1500))
+					fmt.Fprintf(&b, "%s (%s): %s\n", who, at, oneLine(msg.Text, 1500))
+				}
+				for _, i := range msg.Ideas {
+					fmt.Fprintf(&b, "%s (%s) wrote down the idea: %s\n", who, at, oneLine(i.Text, 500))
 				}
 			}
 			b.WriteString("</earlier_messages>\n\n")
 		}
 	}
-	b.WriteString("<project_state>\n" + state + "</project_state>\n\nThe user asks:\n\n" + c.question)
+	b.WriteString("<project_state>\n" + state + "</project_state>\n\n" + ideaRules(c.rec.IdeaKey) + "The user asks:\n\n" + c.question)
 	return b.String()
 }

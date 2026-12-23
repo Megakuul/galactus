@@ -359,7 +359,14 @@ was said and done in every open one and in the latest closed ones (of a very
 long session the newest part), and the commits the open ones have not delivered
 yet. Of changes that are not committed it sees the file names, and the edits as
 far as the session's transcript shows them. Everything is as it was when you
-asked. It cannot change anything, and no session notices.
+asked. It changes nothing in the project, and no session notices.
+
+One thing it does when you tell it to: "write that down as an idea" adds an
+idea to the project, in words a session can work from, also several at once and
+with a priority if you name one. Each appears in a box under the answer that
+leads to the list, where it is marked "Ask" and is like any other idea: it can
+start by itself if that is switched on, and **Keep for later** holds it back. Ask adds
+none unasked, and cannot change or remove the ones that exist.
 
 The chat is yours alone, one per project, and stays until you forget it with
 the bin: close it, come back on another device, ask on. An answer is finished

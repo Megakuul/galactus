@@ -318,3 +318,10 @@ them all and the machines have room (D71); **At the same time** is now "As many
 as fit" unless a number is chosen. Tested, also end to end with the stand-in
 CLI; not seen with a real subscription. Whether two ideas depend on each other
 is not judged beforehand: the later session is told about the others.
+
+### Written down as an idea, started 2026-12-23 (Ask writes ideas down)
+the ask agent should be able to create ideas if i tell him to
+
+**Audit:** [x] Told to, Ask adds one or more ideas to the project and shows each
+under its answer (D72). Tested, also with the real Claude Code against a
+stand-in for its API; not tried with a real model.
