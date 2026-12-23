@@ -120,8 +120,8 @@ function fleetTotals(list) {
     t.online++;
     t.threads += threads;
     t.memory += capsOf(n).memory_bytes || 0;
-    // A paused node lends nothing, whatever its sliders say.
-    if (!g.paused) { t.lentCores += g.cores; t.lentMemory += g.memory; }
+    // A paused node, or one that refuses jobs, lends nothing, whatever its sliders say.
+    if (!g.paused && !refusesJobs(n)) { t.lentCores += g.cores; t.lentMemory += g.memory; }
     t.jobs += l.running_jobs || 0;
     t.jobCores += l.job_cores || 0;
     t.jobMemory += l.job_memory_bytes || 0;
@@ -735,7 +735,7 @@ function capabilities(n) {
   const sec = section('Capabilities');
   const notes = (c.notes || []).map((t) => note(t));
   if (refusesJobs(n)) {
-    notes.unshift(note(['This node takes no jobs. Its owner only allows jobs in containers, and no container runtime works on it. Rootless podman on the machine changes that; so does ', mono('galactus-node config --require-isolation=false'), ', run there.'], { tone: 'warning', icon: 'alert' }));
+    notes.unshift(note(['This node takes no jobs. Its owner only allows jobs in containers, and no container runtime works on it. Rootless podman on the machine changes that once the helper is restarted (on NixOS: ', mono('virtualisation.podman.enable = true;'), '); so does ', mono('galactus-node config --require-isolation=false'), ', run there.'], { tone: 'warning', icon: 'alert' }));
   } else if (isolationWarning(n)) {
     notes.unshift(note(['Not isolated: jobs run as the machine’s user and can read and write everything that user can. On Linux, rootless podman puts them in containers; the owner can also refuse jobs until then with ', mono('galactus-node config --require-isolation'), '.'], { tone: 'warning', icon: 'alert' }));
   }

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"runtime"
 	"strings"
 )
@@ -102,11 +103,23 @@ func IsolationRefusal(p Policy, info Info) error {
 	if !p.RequireIsolation || info.Isolated() {
 		return nil
 	}
-	fix := "install podman so that it runs rootless for the helper's user and restart the helper"
-	if runtime.GOOS != "linux" {
-		fix = "there is nothing to install that changes this"
+	return fmt.Errorf("this node's owner only allows isolated jobs, and no rootless container runtime works here: %s. No job runs on this node until that changes: %s, or the owner lifts the requirement on the node with `galactus-node config %s=false`", info.WhyNotIsolated(), isolationFix(runtime.GOOS, onNixOS()), FlagIsolation)
+}
+
+// isolationFix is what makes containers work on this machine.
+func isolationFix(goos string, nixOS bool) string {
+	switch {
+	case goos != "linux":
+		return "there is nothing to install that changes this"
+	case nixOS:
+		return "set `virtualisation.podman.enable = true;` in the NixOS configuration (the services.galactus-node module does), run `nixos-rebuild switch` and restart the helper with `systemctl --user restart galactus-node`"
 	}
-	return fmt.Errorf("this node's owner only allows isolated jobs, and no rootless container runtime works here: %s. No job runs on this node until that changes: %s, or the owner lifts the requirement on the node with `galactus-node config %s=false`", info.WhyNotIsolated(), fix, FlagIsolation)
+	return "install podman so that it runs rootless for the helper's user and restart the helper"
+}
+
+func onNixOS() bool {
+	_, err := os.Stat("/etc/NIXOS")
+	return err == nil
 }
 
 // refuseUnisolated is asked when a job is accepted and again right before

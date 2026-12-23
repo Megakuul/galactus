@@ -167,6 +167,13 @@ type Capabilities struct {
 	Owner *OwnerSettings `json:"owner,omitempty"`
 }
 
+// RefusesJobs reports whether the node turns every job away because its owner
+// only allows jobs in containers (D33) and the helper has no way to run one.
+// The helper decides; whoever places jobs asks this to not send any there.
+func (c Capabilities) RefusesJobs() bool {
+	return c.Owner != nil && c.Owner.RequireIsolation && c.Isolation != "container"
+}
+
 // OwnerSettings is the owner's local configuration of a node as the helper
 // reports it (`galactus-node config` on the node shows and changes it).
 type OwnerSettings struct {

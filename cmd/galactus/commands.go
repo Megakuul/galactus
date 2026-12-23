@@ -45,7 +45,8 @@ Lists the user's machines: state, platform, CPU, the cores and memory your
 jobs may use right now out of what the user allows (free/max), how fast it
 is, GPUs with VRAM and APIs, and features (display, kvm, isolation, nix; screenshots or
 no-screenshots: whether the owner allows screen capture there). Offline and
-paused machines cannot run jobs; ask the user if you need one of them.
+paused machines cannot run jobs, nor can one that "refuses jobs" (its owner
+only allows containers and none work there); ask the user if you need one.
 
 SPEED is measured, one core/all threads, and compares across architectures;
 1.0 is one core of a Ryzen 7 3800X. The first number decides how long a

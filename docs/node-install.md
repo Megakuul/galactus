@@ -115,9 +115,13 @@ galactus-node config --require-isolation=false    # take it back
 With it, a node that cannot isolate jobs runs none. Every job fails at once
 with an error that reaches the agent ("this node's owner only allows
 isolated jobs, and no rootless container runtime works here: ..."), the
-node stays online and its notes in the web UI say why. Nothing a job or the
+node stays online and its notes in the web UI say why. The scheduler knows
+and places jobs on other machines; `galactus nodes` lists the node as
+"refuses jobs". Docker with its usual root daemon does not count as a
+container runtime here. Nothing a job or the
 control plane sends can lift it (decision D33). Once podman works (on
-NixOS: the module; elsewhere [3.1](#31-packages) and
+NixOS: the module, or `virtualisation.podman.enable = true;` for a helper set
+up by hand; elsewhere [3.1](#31-packages) and
 [Jobs are not isolated](#jobs-are-not-isolated-podman-not-rootless-or-not-used))
 and the helper is restarted, jobs run again, in containers. On macOS and
 Windows there is no isolation to wait for: `--require-isolation` there

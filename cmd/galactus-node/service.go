@@ -238,7 +238,17 @@ func serviceInstall(e *svcEnv, apply func(*localConfig) (bool, error)) error {
 		} else {
 			e.say("                 Jobs are not isolated on Windows: they run as the account of the service, not as you.")
 		}
-	} else if !local.RequireIsolation {
+	} else if local.RequireIsolation {
+		if runtime.GOOS != "linux" {
+			e.say("WARNING: this node runs no jobs: there are no containers to isolate them in on this system. `galactus-node config --require-isolation=false` allows them.")
+		} else if _, err := e.lookPath("podman"); err != nil {
+			fix := "Install podman"
+			if e.nixOS {
+				fix = "Set `virtualisation.podman.enable = true;` in your NixOS configuration, run `nixos-rebuild switch`"
+			}
+			e.say("WARNING: this node runs no jobs: they may only run in containers, and podman is not installed. %s and run `systemctl --user restart galactus-node`; or `galactus-node config --require-isolation=false` lets jobs run as you.", fix)
+		}
+	} else {
 		e.say("                 `galactus-node status` shows whether jobs are isolated on this machine. Where they are not, they run as you; `galactus-node config --require-isolation` refuses them instead.")
 	}
 	return nil

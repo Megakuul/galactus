@@ -244,6 +244,16 @@ func TestSchedulerPick(t *testing.T) {
 			node("a", 8, func(n *core.Node) { n.Load.OnBattery = true }), node("b", 16, nil)}, synced: "a", want: "b"},
 		{name: "paused is skipped", nodes: []core.Node{
 			node("a", 8, nil), node("b", 16, func(n *core.Node) { n.Limits.Paused = true })}, want: "a"},
+		{name: "refuses jobs without containers", nodes: []core.Node{
+			node("a", 8, nil), node("b", 16, func(n *core.Node) {
+				n.Capabilities.Isolation = "none"
+				n.Capabilities.Owner = &proto.OwnerSettings{RequireIsolation: true}
+			})}, want: "a"},
+		{name: "containers required and there", nodes: []core.Node{
+			node("a", 8, nil), node("b", 16, func(n *core.Node) {
+				n.Capabilities.Isolation = "container"
+				n.Capabilities.Owner = &proto.OwnerSettings{RequireIsolation: true}
+			})}, want: "b"},
 		{name: "all paused", nodes: []core.Node{node("a", 8, func(n *core.Node) { n.Limits.Paused = true })}, want: ""},
 		{name: "offline is skipped", nodes: []core.Node{
 			node("a", 8, nil), node("b", 16, func(n *core.Node) { n.Online = false })}, want: "a"},

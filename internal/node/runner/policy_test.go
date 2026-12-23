@@ -48,6 +48,9 @@ func TestIsolationRefusalText(t *testing.T) {
 			t.Errorf("refusal lacks %q:\n%v", want, err)
 		}
 	}
+	if fix := isolationFix("linux", true); !strings.Contains(fix, "virtualisation.podman.enable = true;") {
+		t.Errorf("no NixOS option in %q", fix)
+	}
 	// Only the notes that answer "why no containers" are quoted.
 	if strings.Contains(err.Error(), "delegated cgroup") {
 		t.Errorf("refusal quotes a note about limits:\n%v", err)
