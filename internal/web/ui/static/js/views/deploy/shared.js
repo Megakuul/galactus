@@ -1,6 +1,6 @@
 // Pieces every deploy screen uses: the kind badge, the phase stepper, who
 // started something, and the two actions reachable from several places
-// (deploy, roll back).
+// (deploy, cancel, roll back).
 
 import { h, icon, mount, uid } from '../../core/dom.js';
 import * as api from '../../core/api.js';
@@ -9,7 +9,7 @@ import { sheet, confirm, busy, field, select, toggle, setting, note, toast, toas
 import { fmtDuration, secondsBetween, isZeroTime, shortID, shortCommit } from '../../lib/format.js';
 import { CLUSTER, rollbackCommit } from '../../lib/cluster.js';
 
-export const ENDED = new Set(['live', 'failed', 'rolled_back']);
+export const ENDED = new Set(['live', 'failed', 'rolled_back', 'canceled']);
 export const inProgress = (d) => !!d && !ENDED.has(d.state);
 export const NAME_RE = /^[a-z0-9][a-z0-9-]*$/;
 export const NAME_HINT = 'Lowercase letters, digits and dashes.';
@@ -119,10 +119,10 @@ export function stepper(dep) {
     const steps = phases.map(([id, text], i) => {
       let status = 'todo';
       if (d.state === 'live' || d.state === 'rolled_back') status = 'done';
-      else if (at >= 0) status = i < at ? passed(id) : i > at ? 'todo' : running ? 'active' : 'failed';
+      else if (at >= 0) status = i < at ? passed(id) : i > at ? 'todo' : running ? 'active' : d.state === 'canceled' ? 'warn' : 'failed';
       return h('li', { class: 'dp-step', dataset: { status }, aria: { current: status === 'active' ? 'step' : null } }, h('span', null, text));
     });
-    const end = d.state === 'failed' ? ['failed', 'Failed'] : d.state === 'rolled_back' ? ['warn', 'Rolled back'] : [d.state === 'live' ? 'done' : 'todo', 'Live'];
+    const end = d.state === 'failed' ? ['failed', 'Failed'] : d.state === 'rolled_back' ? ['warn', 'Rolled back'] : d.state === 'canceled' ? ['warn', 'Canceled'] : [d.state === 'live' ? 'done' : 'todo', 'Live'];
     steps.push(h('li', { class: 'dp-step', dataset: { status: end[0] } }, h('span', null, end[1])));
     el.dataset.end = running ? '' : d.state;
     mount(el, steps);
@@ -255,6 +255,40 @@ export async function openDeploySheet(ctx, { projectID = '', targetID = '', ref 
       foot: [h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => close() }, 'Cancel'), go],
     };
   });
+}
+
+/** The button that cancels the deployment `get()`; update() after each change of it. */
+export function cancelButton(get, attrs = {}) {
+  const text = h('span');
+  const el = h('button', { class: ['btn', attrs.small && 'btn-sm'], type: 'button', onclick: () => cancelDeployment(get()) }, icon('stop'), text);
+  el.update = (d) => {
+    el.hidden = !inProgress(d);
+    el.disabled = !!d?.canceling;
+    text.textContent = d?.canceling ? 'Canceling…' : 'Cancel';
+    return el;
+  };
+  return el.update(get());
+}
+
+/** Asks, then stops a deployment that is in progress. */
+export async function cancelDeployment(d) {
+  const where = data.targetName(d.target_id);
+  const ok = await confirm({
+    title: `Cancel this ${d.rollback ? 'rollback' : 'deployment'}?`,
+    message: `${data.projectName(d.project_id)} on ${where} keeps running the version from before.`,
+    detail: d.state === 'activating' ? 'The new version is already being activated. It is taken back, which can interrupt the service for a moment.' : 'Nothing has been activated yet, so nothing changes there.',
+    confirmLabel: d.rollback ? 'Cancel rollback' : 'Cancel deployment',
+    cancelLabel: 'Keep going',
+    danger: true,
+  });
+  if (!ok) return;
+  try {
+    const next = await api.deploy.cancel(d.id);
+    // The end may have arrived before this answer.
+    if (inProgress(data.deployments.get(d.id) || next)) data.deployments.upsert(next);
+  } catch (err) {
+    toastError(err);
+  }
 }
 
 /** Asks, then rolls the project on the target back to the system before its latest live deployment. */

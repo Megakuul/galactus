@@ -23,7 +23,7 @@ type deployPosted struct {
 }
 
 func deployTerminal(s core.DeploymentState) bool {
-	return s == core.DeployLive || s == core.DeployFailed || s == core.DeployRolledBack
+	return s == core.DeployLive || s == core.DeployFailed || s == core.DeployRolledBack || s == core.DeployCanceled
 }
 
 func shortSHA(c string) string {
@@ -79,6 +79,8 @@ func (b *Bot) onDeployment(ctx context.Context, d core.Deployment) {
 		text = fmt.Sprintf("❌ Deployment of %s to %s failed: %s", commitText(d.Commit), target, truncate(reason, 800))
 	case core.DeployRolledBack:
 		text = fmt.Sprintf("↩️ %s was rolled back to %s.", target, commitText(d.Commit))
+	case core.DeployCanceled:
+		text = fmt.Sprintf("🚫 Deployment of %s to %s was canceled.", commitText(d.Commit), target)
 	default:
 		text = fmt.Sprintf("🚀 Deployment of %s to %s started.", commitText(d.Commit), target)
 	}
@@ -422,6 +424,8 @@ func deployIcon(s core.DeploymentState) string {
 		return "❌"
 	case core.DeployRolledBack:
 		return "↩️"
+	case core.DeployCanceled:
+		return "🚫"
 	}
 	return "⏳"
 }

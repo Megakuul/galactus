@@ -230,6 +230,7 @@ Types are in `internal/core/deploy.go`.
 | GET | `/deployments?project={id}&target={id}&limit={n}` | -> `[Deployment]` |
 | POST | `/deployments` | `DeployRequest` -> `Deployment` |
 | GET | `/deployments/{id}` | -> `Deployment` |
+| POST | `/deployments/{id}/cancel` | -> `Deployment` with `canceling: true`; it ends as `canceled`. 409 when it has ended or is being confirmed or undone |
 | GET | `/deployments/{id}/logs?follow=1` | -> `text/plain` stream |
 | POST | `/deployments/rollback` | `{"project_id", "target_id"}` -> `Deployment` |
 | GET | `/backups?project={id}&target={id}` | -> `{"status": BackupStatus, "snapshots": [BackupSnapshot]}` |

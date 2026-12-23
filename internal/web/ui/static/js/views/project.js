@@ -15,6 +15,7 @@ import { avatar, timeEl, tabs, segmented, skeleton, empty, button, busy, confirm
 import { openChat } from '../ui/chat.js';
 import { priorityFlag } from '../ui/priority.js';
 import { ideaBox } from './home.js';
+import { cancelButton, inProgress } from './deploy/shared.js';
 import { autoIdeasBar, autoLine, autoSig, holdButton } from './ideas-auto.js';
 import { settingsPanel, projectBadges, badgeSig, hasProjectSettings, pushes } from './project-settings.js';
 
@@ -236,6 +237,7 @@ function deployPanel(panel, project, s, ctx) {
       const bk = b && b !== 'none' && b.status ? b.status : null;
       const stale = bk && !isZeroTime(bk.last_success) && Date.now() - new Date(bk.last_success).getTime() > 48 * 3_600_000;
       const actions = h('div', { class: 'card-foot' }, button('Deploy', { size: 'sm', icon: 'rocket', onclick: () => deploySheet(t) }));
+      if (inProgress(latest)) actions.append(cancelButton(() => latest, { small: true }));
       if (live) actions.append(button('Roll back', { size: 'sm', icon: 'history', onclick: () => rollback(t, live) }));
       if (bk && bk.configured) {
         const now = button('Back up now', { size: 'sm', kind: 'ghost', icon: 'database' });
@@ -249,7 +251,7 @@ function deployPanel(panel, project, s, ctx) {
         latest ? h('a', { class: 'deploy-latest', href: `/deploy/deployments/${latest.id}` }, statePill(latest.state),
           h('span', { class: 'mono small' }, shortCommit(latest.commit) || 'no commit'), h('span', { class: 'grow' }), h('span', { class: 'xs faint' }, timeEl(isZeroTime(latest.ended_at) ? latest.started_at : latest.ended_at)))
           : h('p', { class: 'small muted deploy-latest' }, 'Not deployed here yet.'),
-        latest && latest.error ? h('p', { class: 'inline-error clamp-2' }, latest.error) : null,
+        latest && latest.state === 'failed' && latest.error ? h('p', { class: 'inline-error clamp-2' }, latest.error) : null,
         h('div', { class: 'small backup-line', dataset: { tone: stale || (bk && bk.last_error) ? 'warning' : '' } }, icon('database'),
           b === undefined ? 'Checking backups…' : !bk || !bk.configured ? 'No backups configured for this deployment.'
             : [isZeroTime(bk.last_success) ? 'No successful backup yet' : ['Last backup ', timeEl(bk.last_success)], ` · ${plural(bk.snapshots || 0, 'snapshot')}`, bk.last_error ? ` · last error: ${bk.last_error}` : '']),

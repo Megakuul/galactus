@@ -1084,7 +1084,7 @@ func mcpTools() []*mcpTool {
 				{name: "allow_dirty", typ: "boolean", flag: "allow-dirty", desc: "Deploy HEAD although there are uncommitted changes (they are not deployed)."},
 				{name: "wait", typ: "boolean", flag: "no-wait", invert: true, def: true, desc: "Follow the deployment until it ends (often minutes). False: return the deployment ID at once; follow with deploy_logs."},
 			},
-			desc: "Deploy a commit of this project to a target: the server builds the NixOS system from the project's flake and activates it; a system that breaks the server reverts itself. The result is an error unless the new system is live; its text gives the exit code: 10 failed (target unchanged), 11 reverted, 12 target busy, 13 state unknown (tell the user), 14 host key changed (tell the user, do not retry). Use test targets to try things; production only when the task says so."},
+			desc: "Deploy a commit of this project to a target: the server builds the NixOS system from the project's flake and activates it; a system that breaks the server reverts itself. The result is an error unless the new system is live; its text gives the exit code: 10 failed or canceled by the user (target unchanged), 11 reverted, 12 target busy, 13 state unknown (tell the user), 14 host key changed (tell the user, do not retry). Use test targets to try things; production only when the task says so."},
 		{name: "deployments", title: "Deployment history", cli: "deployments", fixed: []string{"--json"}, readOnly: true, skip: sel("json", skipJSON),
 			params: []mcpParam{
 				{name: "target", typ: "string", flag: "target", desc: "Only deployments to this target."},

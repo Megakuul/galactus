@@ -114,7 +114,7 @@ export function sheet(opts, build) {
  * Asks before something consequential. `typed` demands that the user types
  * that exact text first (restore, delete project).
  */
-export function confirm({ title = 'Are you sure?', message, detail, confirmLabel = 'Confirm', danger = false, typed } = {}) {
+export function confirm({ title = 'Are you sure?', message, detail, confirmLabel = 'Confirm', cancelLabel = 'Cancel', danger = false, typed } = {}) {
   return sheet({ title }, (close) => {
     const ok = h('button', { class: ['btn', danger ? 'btn-danger' : 'btn-primary'], type: 'button', disabled: !!typed, onclick: () => close(true) }, confirmLabel);
     const body = [];
@@ -126,7 +126,7 @@ export function confirm({ title = 'Are you sure?', message, detail, confirmLabel
       input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !ok.disabled) close(true); });
       body.push(field(h('span', null, 'Type ', h('code', null, typed), ' to confirm'), input));
     }
-    return { body, foot: [h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => close(false) }, 'Cancel'), ok] };
+    return { body, foot: [h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => close(false) }, cancelLabel), ok] };
   }).then((v) => v === true);
 }
 

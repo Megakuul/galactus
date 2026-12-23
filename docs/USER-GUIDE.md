@@ -844,7 +844,7 @@ accept that for.
 
 - **Agents** run `galactus deploy TARGET`: it deploys the commit they are
   on and follows the log until the system is live and healthy. Exit 10:
-  failed, target unchanged; 11: failed and reverted itself; 12: target
+  failed or canceled by you, target unchanged; 11: failed and reverted itself; 12: target
   busy; 13: state unknown, the agent is told to stop and tell you.
 - **You**: **Deploy…** on a target or in a project's **Deployments** tab,
   **Deploy to a target** in a session, or `/deploy` on Discord.
@@ -857,6 +857,12 @@ control plane loses the server, the target returns to the previous system
 by itself. A failed deployment ends as **unchanged**, **reverted** or
 **unknown** (look at the server). Logs are in **Deploy > History** and on
 the deployment's page.
+
+**Cancel** stops a deployment that is still running: on its page, on the
+target and in the project's **Deployments** tab. Before the activation nothing
+has changed on the server; during it the server goes back to the previous
+system. Once the new system is being confirmed it is too late; roll back
+instead.
 
 **Test versus production.**
 

@@ -127,6 +127,7 @@ var routes = []route{
 	{"GET", "/deployments?project=p1&target=t1&limit=3", "", `Deploy.List "p1" "t1" 3`, `"id":"d1"`, true},
 	{"POST", "/deployments", `{"project_id":"p1","target":"web","ref":"abc"}`, `Deploy.Deploy p1 web "abc"`, `"id":"d-new"`, true},
 	{"GET", "/deployments/d1", "", "Deploy.Get d1", `"id":"d1"`, true},
+	{"POST", "/deployments/d1/cancel", "", "Deploy.Cancel d1", `"canceling":true`, true},
 	{"POST", "/deployments/rollback", `{"project_id":"p1","target_id":"t1"}`, `Deploy.Rollback p1 t1 ""`, `"id":"d-rb"`, true},
 	{"GET", "/backups?project=p1&target=t1", "", "Deploy.Snapshots p1 t1", `"snapshots":[{"id":"snap1"`, true},
 	{"POST", "/backups", `{"project_id":"p1","target_id":"t1"}`, `Deploy.Backup p1 t1 ""`, `"id":"snap-new"`, true},

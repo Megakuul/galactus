@@ -441,6 +441,9 @@ type fakeRemote struct {
 	// activation that is still running when galactusd stops.
 	blockActivate bool
 	hookStarted   chan string
+	// blockHook makes the hook with this command wait for ctx to end.
+	blockHook string
+	stopErr   error
 
 	cluster fakeCluster // cluster_test.go
 }
@@ -554,7 +557,16 @@ func (f *fakeRemote) build(ctx context.Context, _ core.DeployTarget, _, srcDir, 
 	return fakeSystem(attr + "-" + filepath.Base(srcDir)[:8]), nil
 }
 
-func (f *fakeRemote) hook(_ context.Context, _ core.DeployTarget, command string, _ time.Duration, _ bool, _ io.Writer) error {
+func (f *fakeRemote) stop(_ context.Context, _ core.DeployTarget, _ string, _ io.Writer) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.call("stop"); err != nil {
+		return err
+	}
+	return f.stopErr
+}
+
+func (f *fakeRemote) hook(ctx context.Context, _ core.DeployTarget, command string, _ time.Duration, _ bool, _ io.Writer) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.call("hook:" + command); err != nil {
@@ -565,6 +577,12 @@ func (f *fakeRemote) hook(_ context.Context, _ core.DeployTarget, command string
 		case f.hookStarted <- command:
 		default:
 		}
+	}
+	if command == f.blockHook {
+		f.mu.Unlock()
+		<-ctx.Done()
+		f.mu.Lock()
+		return ctx.Err()
 	}
 	return f.hookErr[command]
 }

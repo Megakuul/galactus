@@ -149,6 +149,9 @@ func (d *Deploy) State(st core.DeploymentState) {
 	d.f.mu.Unlock()
 }
 
+// ErrCanceled, returned by a Script, ends the deployment as canceled.
+var ErrCanceled = errors.New("canceled")
+
 // Outcome sets core.Deployment.Outcome, which internal/deploy fills when a
 // deployment fails: "unchanged", "reverted" or "unknown".
 func (d *Deploy) Outcome(o string) {
@@ -300,6 +303,9 @@ func (f *Deployments) start(t core.DeployTarget, dep core.Deployment, okState co
 			d.EndedAt = time.Now()
 			if err != nil {
 				d.State, d.Error = core.DeployFailed, err.Error()
+				if errors.Is(err, ErrCanceled) {
+					d.State = core.DeployCanceled
+				}
 			} else {
 				d.State = okState
 			}
@@ -402,6 +408,11 @@ func (f *Deployments) Logs(ctx context.Context, id string, w io.Writer, follow b
 			return ctx.Err()
 		}
 	}
+}
+
+// Cancel is not reachable for sessions.
+func (f *Deployments) Cancel(context.Context, string) (core.Deployment, error) {
+	return core.Deployment{}, core.ErrForbidden
 }
 
 func (f *Deployments) Rollback(ctx context.Context, projectID, targetID, sessionID string) (core.Deployment, error) {
