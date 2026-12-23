@@ -25,11 +25,11 @@ var notableFlags = []string{
 // usage given as free/max where max is what the user allows.
 func writeNodesTable(w io.Writer, nodes []wire.NodeView, now time.Time) {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "NAME\tSTATE\tPLATFORM\tCPU\tCORES free/max\tMEMORY free/max\tGPU\tFEATURES\tLOAD")
+	fmt.Fprintln(tw, "NAME\tSTATE\tPLATFORM\tCPU\tSPEED core/all\tCORES free/max\tMEMORY free/max\tGPU\tFEATURES\tLOAD")
 	for _, n := range nodes {
 		c := n.Capabilities
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
-			n.Name, nodeState(n, now), orDash(platform(c)), orDash(cpuText(c.CPU)),
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
+			n.Name, nodeState(n, now), orDash(platform(c)), orDash(cpuText(c.CPU)), speedText(c.CPU),
 			coresText(n), memText(n), gpuText(c.GPUs), featuresText(c), loadText(n))
 	}
 	tw.Flush()
@@ -87,6 +87,13 @@ func cpuText(c proto.CPU) string {
 		parts = append(parts, strings.Join(flags, ","))
 	}
 	return strings.Join(parts, " ")
+}
+
+func speedText(c proto.CPU) string {
+	if c.Speed == 0 {
+		return "-"
+	}
+	return fmt.Sprintf("%.1f/%.1f", c.Speed, c.SpeedAll)
 }
 
 func fmtCores(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) }

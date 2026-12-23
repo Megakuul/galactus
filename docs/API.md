@@ -938,6 +938,15 @@ stands for today in `resolved`. A check that fails keeps the models, plan
 and version of the last good one and sets `error`. `AgentCatalog` is
 `{"agent", "models", "plans", "cli_version", "checked_at"}`.
 
+## Speed of a node
+
+`capabilities.cpu.speed` (one busy core) and `speed_all` (all threads together)
+are measured by the helper, in cores of a Ryzen 7 3800X; both are absent from
+older helpers. `RunRequest.unprepared` lists platforms (`darwin/arm64`) the
+project's toolchain is not declared for: they are taken last. While
+`RunRequest.no_hints` is false, a job limited to a system, architecture or node
+may get a notice naming a much faster machine that is free.
+
 ## Jobs that run again
 
 A job of `galactus run` whose node is lost ends with `exit.reason:

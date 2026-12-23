@@ -357,6 +357,7 @@ type session struct {
 	mu     sync.Mutex
 	live   core.Session
 	closed bool
+	hinted map[string]bool // machines betterMachine has pointed out
 	jobs   map[string]*jobEntry
 	order  []string // job IDs, oldest first, for eviction
 	conns  map[net.Conn]struct{}

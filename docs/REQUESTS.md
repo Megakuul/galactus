@@ -278,3 +278,12 @@ marks of their system, processor and graphics maker (D68). Tested; looked at in
 headless Chromium with the demo data, desktop and phone, dark and light. The
 maker of the computer itself (Dell, Lenovo, ...) is not shown: the helper does
 not report it. The helper's tray icon keeps the name from the enrolment.
+
+### Written down as an idea, started 2026-12-23 (use the Mac)
+for macos it right now seems it is rarely used... ensure that the agent really knows what he is dealing with. Sometimes it can be cheap to quickly adjust the software to support mac to utilize the extremly fast m4 chip on it. So ensure that it does not just bluntly decide on platform but also considers options if viable machines are really powerful and free etc..
+
+**Audit:** [x] Machines are measured and jobs go where they are done fastest
+(D69). `galactus nodes` shows the speed and what a project lacks for each
+machine, `galactus run` points out a much faster free machine, and every agent
+is told to weigh a small port against it. Tested; the measurement was run on the
+Mac and the Linux machine. How agents act on it has not been observed yet.

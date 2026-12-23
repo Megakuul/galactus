@@ -545,17 +545,21 @@ type JobRequest struct {
 	ProjectID string `json:"project_id"`
 	SessionID string `json:"session_id"`
 	// Dir is the working tree on the control plane to sync to the node.
-	Dir        string            `json:"dir"`
-	Subdir     string            `json:"subdir,omitempty"`
-	Argv       []string          `json:"argv"`
-	Env        map[string]string `json:"env,omitempty"`
-	Needs      JobNeeds          `json:"needs"`
-	Toolchain  proto.Toolchain   `json:"toolchain"`
-	TimeoutSec int               `json:"timeout_sec,omitempty"`
-	TTY        bool              `json:"tty,omitempty"`
-	Detach     bool              `json:"detach,omitempty"`
-	TTYCols    int               `json:"tty_cols,omitempty"`
-	TTYRows    int               `json:"tty_rows,omitempty"`
+	Dir       string            `json:"dir"`
+	Subdir    string            `json:"subdir,omitempty"`
+	Argv      []string          `json:"argv"`
+	Env       map[string]string `json:"env,omitempty"`
+	Needs     JobNeeds          `json:"needs"`
+	Toolchain proto.Toolchain   `json:"toolchain"`
+	// Unprepared lists platforms (GOOS/GOARCH) the project's toolchain is not
+	// declared for. Nodes of these are taken last, not refused: the command
+	// may not need the toolchain.
+	Unprepared []string `json:"unprepared,omitempty"`
+	TimeoutSec int      `json:"timeout_sec,omitempty"`
+	TTY        bool     `json:"tty,omitempty"`
+	Detach     bool     `json:"detach,omitempty"`
+	TTYCols    int      `json:"tty_cols,omitempty"`
+	TTYRows    int      `json:"tty_rows,omitempty"`
 }
 
 type JobState string

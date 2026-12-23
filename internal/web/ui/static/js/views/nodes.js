@@ -768,6 +768,7 @@ function capabilities(n) {
           ['Vendor', cpu.vendor],
           ['Sockets', cpu.sockets || null],
           ['Cores', cpu.threads ? `${cpu.cores || cpu.threads} cores · ${cpu.threads} threads` : 'unknown'],
+          ['Speed', cpu.speed ? h('span', { title: 'Measured by the helper. 1.0 is one core of a Ryzen 7 3800X. Jobs go where most of it is idle.' }, `${cpu.speed.toFixed(1)} per core · ${(cpu.speed_all || 0).toFixed(1)} in all`) : null],
           ['Max clock', cpu.max_mhz ? `${(cpu.max_mhz / 1000).toFixed(2)} GHz` : null],
         ]),
         (cpu.flags || []).length ? h('div', { class: 'cap-tags' }, flagTags(cpu.flags)) : null),

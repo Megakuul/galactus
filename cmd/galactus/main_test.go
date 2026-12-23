@@ -70,7 +70,7 @@ func workstation() core.Node {
 		ID: "n1", Name: "workstation", Online: true,
 		Capabilities: proto.Capabilities{
 			OS: "linux", Arch: "amd64", MemoryBytes: 64 << 30, Isolation: "container", Nix: "2.24", KVM: true,
-			CPU:      proto.CPU{Model: "AMD Ryzen 9 7950X 16-Core Processor", Cores: 16, Threads: 32, Flags: []string{"sse4_2", "avx2", "avx512f"}},
+			CPU:      proto.CPU{Model: "AMD Ryzen 9 7950X 16-Core Processor", Cores: 16, Threads: 32, Speed: 1.74, SpeedAll: 24.6, Flags: []string{"sse4_2", "avx2", "avx512f"}},
 			GPUs:     []proto.GPU{{Vendor: "nvidia", Model: "NVIDIA GeForce RTX 4090", VRAMBytes: 24 << 30, APIs: map[string]string{"vulkan": "1.3", "cuda": "12.4"}}},
 			Displays: []string{"wayland"},
 		},
@@ -515,7 +515,7 @@ func TestNodesTable(t *testing.T) {
 		t.Fatalf("want header and 2 rows:\n%s", out)
 	}
 	ws := regexp.MustCompile(`\s{2,}`).Split(lines[1], -1)
-	want := []string{"workstation", "online", "linux/amd64", "AMD Ryzen 9 7950X 16c/32t avx2,avx512f", "12/16", "24G/32G", "GeForce RTX 4090 24G cuda,vulkan", "display:wayland no-screenshots kvm isolation:container nix", "cpu 7%, jobs 1"}
+	want := []string{"workstation", "online", "linux/amd64", "AMD Ryzen 9 7950X 16c/32t avx2,avx512f", "1.7/24.6", "12/16", "24G/32G", "GeForce RTX 4090 24G cuda,vulkan", "display:wayland no-screenshots kvm isolation:container nix", "cpu 7%, jobs 1"}
 	if strings.Join(ws, "|") != strings.Join(want, "|") {
 		t.Fatalf("workstation row\n got %q\nwant %q", ws, want)
 	}

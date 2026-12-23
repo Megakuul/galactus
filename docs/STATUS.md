@@ -246,6 +246,27 @@ Not run:
   icon in a real Linux panel or on a Windows desktop.
 - Fedora, Arch, Ubuntu.
 
+### Choosing a machine (D69): what was run
+
+- The speed measurement on the owner's machines: Apple M4 about 2.2 per core and
+  12 in all, Ryzen 7 3800X 1.0 and 9 (with the 14 threads its jobs get). A cold
+  `go build ./...` of this repository took 8 s and 18 s, once each.
+  Not run on Windows, only compiled for it: on 2026-12-23 every job on the
+  owner's Windows Server node, even `cmd /c ver`, failed to start with "The
+  parameter is incorrect". That is open and has nothing to do with this change.
+- Placement, the notice about a faster machine and what `galactus nodes` says
+  about a project: unit tests, and the agent API's tests with a stand-in
+  scheduler.
+- A machine shows its speed only once its helper is updated; until then it counts
+  as an average desktop and is never pointed out.
+- **This repository on the Mac:** builds, and most tests pass there; exceptions
+  are under "Known test caveats". `cmd/galactusd`, `internal/app`, the sandbox, e2e and the VM
+  tests need Linux.
+- Not known: whether agents really use the Mac more, and whether 1.3 times as
+  fast is the right threshold for the notice (`betterFactor`).
+- `flake.nix` is read as text: systems that come from another file are
+  taken as "says nothing", and then nothing is claimed.
+
 ### Production cluster: what was run
 
 Built on 2026-12-23 (D66, `docs/cluster.md`).

@@ -189,6 +189,39 @@ type CPU struct {
 	Threads int      `json:"threads"` // logical
 	MaxMHz  float64  `json:"max_mhz"`
 	Flags   []string `json:"flags"` // instruction set flags, e.g. avx2, avx512f, neon
+	// Speed is what one busy core gets done and SpeedAll what all threads do
+	// together, measured by the helper when it starts (probe.MeasureSpeed);
+	// 1.0 is one core of a Ryzen 7 3800X. Unlike cores and clock rates they
+	// compare across architectures. Zero from helpers that predate them.
+	Speed    float64 `json:"speed,omitempty"`
+	SpeedAll float64 `json:"speed_all,omitempty"`
+}
+
+// Assumed of a processor nobody measured: an average desktop.
+const (
+	unknownSpeed          = 1.0
+	unknownSpeedPerThread = 0.6 // with every thread busy
+)
+
+// Power estimates how much work a job gets done per second that may use up to
+// cores of the free threads: a few busy threads run at full speed, many share
+// what the whole processor can do. The unit is that of Speed.
+func (c CPU) Power(cores, free float64) float64 {
+	one, all := c.Speed, c.SpeedAll
+	if one <= 0 || all <= 0 {
+		one, all = unknownSpeed, unknownSpeedPerThread*float64(c.Threads)
+	}
+	if c.Threads <= 0 || free <= 0 {
+		return 0
+	}
+	return min(min(cores, free)*one, all*min(free/float64(c.Threads), 1))
+}
+
+// FreeThreads is how many of the granted cores are idle: what neither jobs nor
+// the other programs on the machine use.
+func (l Load) FreeThreads(c CPU, granted float64) float64 {
+	busy := l.CPUPercent / 100 * float64(c.Threads)
+	return max(min(granted-l.JobCores, float64(c.Threads)-busy), 0)
 }
 
 type Disk struct {

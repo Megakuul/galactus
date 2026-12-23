@@ -163,6 +163,7 @@ func (ss *session) handleRun(w http.ResponseWriter, r *http.Request) {
 		Env:        req.Env,
 		Needs:      req.Needs,
 		Toolchain:  req.Toolchain,
+		Unprepared: req.Unprepared,
 		TimeoutSec: req.TimeoutSec,
 		TTY:        req.TTY,
 		Detach:     req.Detach,
@@ -314,6 +315,11 @@ func (ss *session) runJob(sc *streamConn, jr core.JobRequest, req wire.RunReques
 			pin = n.ID
 		}
 	}
+	if !req.NoHints {
+		if hint := ss.betterMachine(jr); hint != "" {
+			sc.sendJSON(wire.FrameState, proto.JobStateUpdate{Notice: true, Detail: hint})
+		}
+	}
 	var exit *proto.JobExit
 	for attempt := 1; ; attempt++ {
 		var ok bool
@@ -449,8 +455,14 @@ func (ss *session) runAttempt(runCtx context.Context, runCancel context.CancelFu
 
 	job := h.Job()
 	nodeName := job.NodeID
-	if n, err := ss.nodes().Get(ss.ctx, job.NodeID); err == nil && n.Name != "" {
-		nodeName = n.Name
+	unprepared := ""
+	if n, err := ss.nodes().Get(ss.ctx, job.NodeID); err == nil {
+		if n.Name != "" {
+			nodeName = n.Name
+		}
+		if p := platform(n); slices.Contains(jr.Unprepared, p) {
+			unprepared = fmt.Sprintf("%s is %s, which the project's toolchain is not declared for: if the command fails for that reason, add the platform (galactus nodes says how) or ask for another with --os", nodeName, p)
+		}
 	}
 	entry.mu.Lock()
 	entry.id = job.ID
@@ -488,6 +500,10 @@ func (ss *session) runAttempt(runCtx context.Context, runCancel context.CancelFu
 				slog.Debug("agentapi: resize", "job", job.ID, "err", err)
 			}
 		}
+	}
+
+	if unprepared != "" {
+		sc.sendJSON(wire.FrameState, proto.JobStateUpdate{Notice: true, Detail: unprepared})
 	}
 
 	for msg := range h.Output() {

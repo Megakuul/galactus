@@ -113,6 +113,7 @@ func (a *app) parseMatrix(args []string) (cells []*matrixCell, quiet bool, code 
 			}
 			seen[label] = true
 			req := o.req
+			req.NoHints = true
 			p.set(&req)
 			ar.set(&req)
 			cells = append(cells, &matrixCell{label: label, req: req})

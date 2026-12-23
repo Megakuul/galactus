@@ -238,7 +238,7 @@ func (s *server) seedNodes(now time.Time) {
 	nodes := []*core.Node{
 		{ID: "atlas", Online: true, LastSeen: now, EnrolledAt: ago(58 * day), HelperVersion: "0.9.0",
 			Capabilities: proto.Capabilities{Hostname: "atlas", OS: "linux", OSVersion: "NixOS 26.11 (Yarara)", Kernel: "6.18.2", Arch: "amd64",
-				CPU: proto.CPU{Model: "AMD Ryzen 9 7950X 16-Core Processor", Vendor: "AuthenticAMD", Sockets: 1, Cores: 16, Threads: 32, MaxMHz: 5759,
+				CPU: proto.CPU{Model: "AMD Ryzen 9 7950X 16-Core Processor", Vendor: "AuthenticAMD", Sockets: 1, Cores: 16, Threads: 32, MaxMHz: 5759, Speed: 1.7, SpeedAll: 24.6,
 					Flags: []string{"sse4_2", "avx", "avx2", "fma", "bmi2", "aes", "sha_ni", "avx512f", "avx512bw", "avx512vl", "avx512_bf16", "avx_vnni", "svm", "popcnt"}},
 				MemoryBytes: 128 * gib, SwapBytes: 32 * gib,
 				Disks: []proto.Disk{{Mount: "/", FS: "btrfs", TotalBytes: 1863 * gib, FreeBytes: 1104 * gib},
@@ -257,7 +257,7 @@ func (s *server) seedNodes(now time.Time) {
 				GPUs: []proto.GPULoad{{UtilPercent: 38, VRAMUsedBytes: 7 * gib}}}},
 		{ID: "europa", Online: true, LastSeen: now, EnrolledAt: ago(30 * day), HelperVersion: "0.9.0",
 			Capabilities: proto.Capabilities{Hostname: "europa.local", OS: "darwin", OSVersion: "macOS 16.2", Kernel: "Darwin 25.2.0", Arch: "arm64",
-				CPU:         proto.CPU{Model: "Apple M4 Pro", Vendor: "Apple", Sockets: 1, Cores: 14, Threads: 14, MaxMHz: 4512, Flags: []string{"neon", "asimd", "aes", "sha2", "sha3", "fp16", "sme"}},
+				CPU:         proto.CPU{Model: "Apple M4 Pro", Vendor: "Apple", Sockets: 1, Cores: 14, Threads: 14, MaxMHz: 4512, Speed: 2.2, SpeedAll: 17.8, Flags: []string{"neon", "asimd", "aes", "sha2", "sha3", "fp16", "sme"}},
 				MemoryBytes: 48 * gib,
 				Disks:       []proto.Disk{{Mount: "/", FS: "apfs", TotalBytes: 994 * gib, FreeBytes: 388 * gib}},
 				GPUs:        []proto.GPU{{Vendor: "apple", Model: "Apple M4 Pro GPU (20 cores)", VRAMBytes: 48 * gib, Integrated: true, APIs: map[string]string{"metal": "4.0"}}},

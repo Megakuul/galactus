@@ -142,7 +142,12 @@ type RunRequest struct {
 	Needs      core.JobNeeds     `json:"needs"`
 	TimeoutSec int               `json:"timeout_sec,omitempty"`
 	Toolchain  proto.Toolchain   `json:"toolchain,omitempty"`
-	Detach     bool              `json:"detach,omitempty"`
+	// Unprepared: see core.JobRequest.
+	Unprepared []string `json:"unprepared,omitempty"`
+	// NoHints keeps the server from pointing out better machines: the
+	// platforms were chosen for their own sake (galactus matrix).
+	NoHints bool `json:"no_hints,omitempty"`
+	Detach  bool `json:"detach,omitempty"`
 	// QueueTimeoutMS bounds the wait for a machine; 0 waits as long as the
 	// client stays connected.
 	QueueTimeoutMS int64 `json:"queue_timeout_ms,omitempty"`

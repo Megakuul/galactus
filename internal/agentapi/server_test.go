@@ -181,6 +181,7 @@ func (c cl) run(t *testing.T, req wire.RunRequest) *runStream {
 type result struct {
 	stdout, stderr bytes.Buffer
 	phases         []proto.JobPhase
+	notices        []string
 	job            wire.JobInfo
 	exit           *proto.JobExit
 	err            *wire.Error
@@ -209,6 +210,9 @@ func (s *runStream) collect(t *testing.T) result {
 			var st proto.JobStateUpdate
 			json.Unmarshal(p, &st)
 			r.phases = append(r.phases, st.Phase)
+			if st.Notice {
+				r.notices = append(r.notices, st.Detail)
+			}
 		case wire.FrameJob:
 			json.Unmarshal(p, &r.job)
 		case wire.FrameExit:
@@ -340,6 +344,45 @@ func TestRunStreamsAndExits(t *testing.T) {
 	(cl{path}).do(t, "GET", wire.PathJobs, nil, &jobs)
 	if len(jobs) != 1 || jobs[0].State != core.JobDone || jobs[0].Exit.ExitCode != 3 {
 		t.Fatalf("jobs %+v", jobs)
+	}
+}
+
+// A job limited to one system is told of a faster free machine, once, and a
+// job on a platform the toolchain is not declared for is told that.
+func TestRunNamesFasterMachine(t *testing.T) {
+	ws := workstation()
+	ws.Capabilities.CPU.Speed, ws.Capabilities.CPU.SpeedAll = 1, 9
+	mini := core.Node{ID: "n3", Name: "mini", Online: true,
+		Capabilities: proto.Capabilities{OS: "darwin", Arch: "arm64", MemoryBytes: 16 << 30, CPU: proto.CPU{Model: "Apple M4", Threads: 10, Speed: 2.2, SpeedAll: 12}},
+		Limits:       proto.Limits{Cores: 10, MemoryBytes: 16 << 30}}
+	f := newFixture(t, ws, mini)
+	f.nodes.Script = func(j *agentapitest.Job) { j.ExitWith(proto.JobExit{}) }
+	path, _ := f.open(t, "s1", "p1")
+	run := func(req wire.RunRequest) string {
+		t.Helper()
+		req.Argv, req.Cwd = []string{"make"}, f.dir
+		r := (cl{path}).run(t, req).collect(t)
+		if r.exit == nil {
+			t.Fatalf("err %+v", r.err)
+		}
+		return strings.Join(r.notices, "\n")
+	}
+	linux := core.JobNeeds{OS: "linux"}
+	if got := run(wire.RunRequest{Needs: linux, NoHints: true}); got != "" {
+		t.Fatalf("hint although none was wanted: %q", got)
+	}
+	if got := run(wire.RunRequest{}); got != "" {
+		t.Fatalf("hint for a job without limits: %q", got)
+	}
+	if got := run(wire.RunRequest{Needs: linux}); !strings.Contains(got, "mini (darwin/arm64, Apple M4) is free") {
+		t.Fatalf("no hint: %q", got)
+	}
+	if got := run(wire.RunRequest{Needs: linux}); got != "" {
+		t.Fatalf("hint repeated: %q", got)
+	}
+	got := run(wire.RunRequest{Needs: core.JobNeeds{Node: "mini"}, Unprepared: []string{"darwin/arm64"}})
+	if !strings.Contains(got, "mini is darwin/arm64, which the project's toolchain is not declared for") {
+		t.Fatalf("notice about the platform: %q", got)
 	}
 }
 

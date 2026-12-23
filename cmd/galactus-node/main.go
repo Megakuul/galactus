@@ -306,6 +306,7 @@ func cmdProbe(args []string) error {
 		local, _ := loadConfig(c.stateDir)
 		caps = describe(context.Background(), opts, r.Info(), c.mode, local)
 	}
+	(&speedometer{}).fill(&caps)
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
 	return enc.Encode(caps)
@@ -600,9 +601,14 @@ func runHelper(ctx context.Context, stop func(), args []string) error {
 	}
 
 	popts := probe.Options{WorkDir: c.workDir, Isolation: info.Isolation, HardLimits: info.HardLimits}
+	speed := &speedometer{file: filepath.Join(c.stateDir, speedFile)}
 	caps := newCapsWatcher(
 		func() string { return probe.Signature(popts) + owner.fileStamp() },
-		func(ctx context.Context) proto.Capabilities { return describe(ctx, popts, info, c.mode, owner.get()) },
+		func(ctx context.Context) proto.Capabilities {
+			caps := describe(ctx, popts, info, c.mode, owner.get())
+			speed.fill(&caps)
+			return caps
+		},
 	)
 	sampler := probe.NewSampler()
 	writeStatus := func(s agent.Status) {

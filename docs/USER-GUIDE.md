@@ -612,6 +612,22 @@ distribution); its processor and graphics carry their maker's. The small icon
 before the system says whether it is a desktop, a laptop, a virtual machine or
 headless. What has no mark here shows a plain icon.
 
+### Which machine a job gets
+
+A job goes where it is done fastest at that moment, whatever the system,
+unless the agent names one. The helper measures the processor when it starts
+(a good half second; **Fleet > a node > Processor > Speed**), because core
+counts do not compare: 1.0 is one core of a Ryzen 7 3800X, an Apple M4 has
+about 2.2. What other programs on the machine use counts as taken. In this
+order a job prefers a platform the project's `flake.nix` lists, mains power
+over battery, a machine that already has the working tree, and the most idle
+computing power.
+
+Agents are told to look at the machines before heavy work and to make small
+changes that let a project run on a faster one. `galactus nodes` tells them
+what the project lacks for each machine, and `galactus run --os linux` says,
+once per session and machine, when a much faster one stands idle.
+
 ### Limits and pause
 
 On **Fleet > a node**, set how many cores and how much memory agents may

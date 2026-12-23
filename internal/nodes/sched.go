@@ -66,9 +66,13 @@ package nodes
 // The cost is idle capacity on the kept node while it drains, which is why
 // the bound is minutes and not seconds.
 //
-// Among the nodes that admit a job the best is chosen: mains power before
-// battery, a node that already holds the workspace before one that must sync
-// it, then the most free capacity, then the name.
+// Among the nodes that admit a job the best is chosen: a platform the
+// project's toolchain is declared for before one it is not (JobRequest.
+// Unprepared), mains power before battery, a node that already holds the
+// workspace before one that must sync it, then the one that gets most of this
+// job done per second (measured speed times what is idle there, see
+// proto.CPU.Power; other programs on the machine count as busy), then the most
+// free cores and memory, then the name.
 
 import (
 	"errors"
@@ -310,22 +314,29 @@ func (s *Service) eligibilityLocked(needs core.JobNeeds) error {
 
 // candidate is a node that could start the job right now.
 type candidate struct {
-	ns        *nodeState
-	onBattery bool
-	synced    bool
-	freeCores float64
-	freeMem   uint64
+	ns         *nodeState
+	unprepared bool
+	onBattery  bool
+	synced     bool
+	power      float64
+	freeCores  float64
+	freeMem    uint64
 }
 
-// better orders candidates: mains power before battery, a node that already
-// holds the workspace before one that must sync it, then the most free
-// capacity. The name makes the order total, so placement is deterministic.
+// better orders candidates by the last part of the scheduling rule. The name
+// makes the order total, so placement is deterministic.
 func (a candidate) better(b candidate) bool {
+	if a.unprepared != b.unprepared {
+		return !a.unprepared
+	}
 	if a.onBattery != b.onBattery {
 		return !a.onBattery
 	}
 	if a.synced != b.synced {
 		return a.synced
+	}
+	if a.power != b.power {
+		return a.power > b.power
 	}
 	if a.freeCores != b.freeCores {
 		return a.freeCores > b.freeCores
@@ -403,12 +414,21 @@ func (s *Service) fitLocked(j *job, ns *nodeState) (nodeFit, candidate) {
 	if usedCores+jobCores(j, limCores) > limCores+capacityEps || usedMem+j.reserveMem > limMem {
 		return fitBusy, candidate{}
 	}
+	cpu := n.Capabilities.CPU
+	freeCores := limCores - max(usedCores, n.Load.JobCores)
+	idle := min(freeCores, n.Load.FreeThreads(cpu, limCores))
+	want := j.reserveCores
+	if want == 0 {
+		want = idle // it takes whatever is free
+	}
 	return fitOK, candidate{
-		ns:        ns,
-		onBattery: n.Load.OnBattery,
-		synced:    ns.hasSynced(j.spec.WorkspaceID),
-		freeCores: limCores - max(usedCores, n.Load.JobCores),
-		freeMem:   limMem - min(limMem, max(usedMem, n.Load.JobMemoryBytes)),
+		ns:         ns,
+		unprepared: slices.Contains(j.req.Unprepared, n.Capabilities.OS+"/"+n.Capabilities.Arch),
+		onBattery:  n.Load.OnBattery,
+		synced:     ns.hasSynced(j.spec.WorkspaceID),
+		power:      cpu.Power(want, idle),
+		freeCores:  freeCores,
+		freeMem:    limMem - min(limMem, max(usedMem, n.Load.JobMemoryBytes)),
 	}
 }
 

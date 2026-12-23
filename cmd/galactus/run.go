@@ -34,6 +34,14 @@ there finds build outputs and caches. They are not copied back. To get one:
 The machine is chosen per run. To build and then use the result in a second
 run, pin both to one machine with --on, or do both in one sh -c.
 
+WHICH MACHINE
+Without needs the job goes where it gets done fastest right now, on any
+system: among the platforms flake.nix lists, the machine with the most idle
+computing power (SPEED in galactus nodes), or the one that already has your
+working tree. So give --os, --arch or --on only when the command depends on
+it, not because your own shell is Linux. When a much faster machine is free
+outside the limits you gave, galactus says so once.
+
 WAITING FOR A MACHINE
 If no machine can ever satisfy the needs, galactus prints which need
 excluded which machine and exits 75. If machines fit but are busy, paused
@@ -174,6 +182,9 @@ func (o *runOpts) finish(a *app, fs *flagSet, argv []string) (code int, ok bool)
 	}
 	req.Cwd = target
 	req.GitRel = gitRelative(target)
+	if req.Toolchain != proto.ToolchainNone {
+		req.Unprepared = projectPlatforms(target).unprepared()
+	}
 	return 0, true
 }
 

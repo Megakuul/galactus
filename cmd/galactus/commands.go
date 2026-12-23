@@ -42,10 +42,17 @@ func (a *app) connect() (*client, int, bool) {
 const nodesUsage = `usage: galactus nodes [--json]
 
 Lists the user's machines: state, platform, CPU, the cores and memory your
-jobs may use right now out of what the user allows (free/max), GPUs with
-VRAM and APIs, and features (display, kvm, isolation, nix; screenshots or
+jobs may use right now out of what the user allows (free/max), how fast it
+is, GPUs with VRAM and APIs, and features (display, kvm, isolation, nix; screenshots or
 no-screenshots: whether the owner allows screen capture there). Offline and
 paused machines cannot run jobs; ask the user if you need one of them.
+
+SPEED is measured, one core/all threads, and compares across architectures;
+1.0 is one core of a Ryzen 7 3800X. The first number decides how long a
+single compile, link or test takes, the second a parallel build. Below the
+table stands what keeps this project from running on a machine as it is, as
+far as its files tell. A fast, free machine is often worth a small change.
+
 --json prints everything, including disks, versions and tools on PATH.
 `
 
@@ -75,6 +82,9 @@ func (a *app) cmdNodes(args []string) int {
 		return 0
 	}
 	writeNodesTable(a.stdout, nodes, time.Now())
+	if cwd, err := a.getwd(); err == nil {
+		writeProjectFit(a.stdout, nodes, projectPlatforms(cwd))
+	}
 	return 0
 }
 
