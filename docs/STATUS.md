@@ -252,9 +252,9 @@ its first message.
   machines side by side, how much memory that takes on the server.
 - **The two installation tests since D75, D76 and D81**, emulated, because jobs on
   the nodes get no `/dev/kvm` although the nodes report `kvm`:
-  `TestClusterInstall` installed, booted and joined; its restart at the end, and
-  everything in `TestRollout` after the disk was erased, ran into time limits of
-  the tests that are fixed since. Both have to be run again.
+  `TestClusterInstall` passed on 2026-12-23 (26 minutes). `TestRollout` got as far
+  as building the system on the erased disk; the machine compiles `galactus-node`
+  there, which takes over 40 minutes emulated. It has not been seen to pass.
 - **A server with its SSH keys in an unusual place** (D81), as from the console:
   a virtual machine that runs no installer, with sshd on port 2222 and its keys
   only in `/srv/ssh-keys/%u`. With the script from before D81 the installer
