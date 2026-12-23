@@ -86,6 +86,13 @@ func TestDeployExitCodesFromOutcome(t *testing.T) {
 			t.Errorf("outcome %s: exit %d, want %d\n%s", tc.outcome, code, tc.code, errOut)
 		}
 	}
+	h.deploys.Script = func(d *agentapitest.Deploy) error {
+		d.Outcome("unchanged")
+		return agentapitest.ErrCanceled
+	}
+	if code, _, errOut := h.run(t, "deploy", "staging"); code != wire.ExitDeployFailed || !strings.Contains(errOut, "CANCELED by the user") || strings.Contains(errOut, "deploy again.") {
+		t.Errorf("canceled: exit %d\n%s", code, errOut)
+	}
 	h.deploys.DeployErr = fmt.Errorf("target staging: %w", core.ErrHostKeyChanged)
 	code, _, errOut := h.run(t, "deploy", "staging")
 	if code != wire.ExitHostKeyChanged || !strings.Contains(errOut, "Only the user can") || !strings.Contains(errOut, "do not retry") {
@@ -93,7 +100,7 @@ func TestDeployExitCodesFromOutcome(t *testing.T) {
 	}
 	h.deploys.DeployErr = nil
 	_, out, _ := h.run(t, "deployments")
-	contains(t, "deployments", out, "failed", "reverted", "attention")
+	contains(t, "deployments", out, "failed", "reverted", "attention", "canceled")
 }
 
 func TestArtifactDeleteAndPreviewLocal(t *testing.T) {

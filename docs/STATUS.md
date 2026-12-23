@@ -456,3 +456,11 @@ Answering a question closes it before the server confirms
 Driven in headless Chromium against the demo server, home wide and phone-sized,
 the session wide only, also with a refused request. Not tried in Safari or
 Firefox.
+
+Canceling a deployment (D72): tested against the fake target at every stage,
+for rollbacks and in the cluster, with the race detector; ending the commands
+left on a target with the real ssh client and scripts against the in-process
+SSH server; the console with the demo data in headless Chromium, desktop and
+phone. The `deploy` VM test has two cases for it (a hanging `pre_activate`
+through sudo, and a system that is active already); no finished run of them is
+recorded yet. Never tried on a real server.

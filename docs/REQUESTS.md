@@ -327,3 +327,9 @@ session's side panel and in the conversation, where the card turns to "You
 answered". If the answer does not reach the server, the question opens again with
 the typed text and a message says so. Tested; driven in headless Chromium
 against the demo server with a slowed API.
+
+### Asked 2026-12-23 (cancel a deployment)
+on deployment also allow me to cancel a deployment to a server
+
+**Audit:** [x] A running deployment or rollback has a **Cancel** button, also in
+the cluster (D72). What was tested is in `docs/STATUS.md`.

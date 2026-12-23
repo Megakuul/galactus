@@ -277,6 +277,21 @@ func (s *Server) getDeployment(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, dep)
 }
 
+// cancelDeployment answers with the deployment as it is then: still running,
+// with canceling set. How it ended comes with the "deployment" topic.
+func (s *Server) cancelDeployment(w http.ResponseWriter, r *http.Request) {
+	d := s.deployments(w)
+	if d == nil {
+		return
+	}
+	dep, err := d.Cancel(r.Context(), r.PathValue("id"))
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, dep)
+}
+
 type projectTarget struct {
 	ProjectID  string `json:"project_id"`
 	TargetID   string `json:"target_id"`

@@ -53,6 +53,8 @@ type remote interface {
 	commit(ctx context.Context, t core.DeployTarget, deployID, system string, log io.Writer) error
 	// revert runs the armed revert now and waits for it.
 	revert(ctx context.Context, t core.DeployTarget, deployID string, log io.Writer) error
+	// stop ends what a canceled deployment still runs on the target.
+	stop(ctx context.Context, t core.DeployTarget, deployID string, log io.Writer) error
 	// cleanup removes source trees other than keepCommit. Best effort.
 	cleanup(ctx context.Context, t core.DeployTarget, projectID, keepCommit string)
 
@@ -192,7 +194,7 @@ func (r *sshRemote) runDir(deployID string) (string, error) {
 
 // script runs a root script and maps a non-zero exit to an error.
 func (r *sshRemote) script(ctx context.Context, t core.DeployTarget, what, script string, fresh bool, stdin io.Reader, stdout, stderr io.Writer) error {
-	code, err := r.x.run(ctx, sshCall{target: t, script: preamble + script, stdin: stdin, stdout: stdout, stderr: stderr, root: true, fresh: fresh})
+	code, err := r.x.run(ctx, sshCall{target: t, script: preamble + markOf(ctx) + script, stdin: stdin, stdout: stdout, stderr: stderr, root: true, fresh: fresh})
 	if err != nil {
 		return fmt.Errorf("%s: %w", what, err)
 	}
@@ -446,6 +448,7 @@ func (r *sshRemote) activate(ctx context.Context, t core.DeployTarget, deployID,
 	// activation runs to its end and leaves its exit status behind.
 	act := `export PATH="/run/current-system/sw/bin:/run/wrappers/bin:$PATH"
 R=` + shellQuote(dir) + `
+[ -e "$R/reverted" ] && exit 1
 ` + shellQuote(system+"/bin/switch-to-configuration") + ` test > "$R/activate.log" 2>&1
 rc=$?
 echo "$rc" > "$R/activate.exit.tmp"; mv "$R/activate.exit.tmp" "$R/activate.exit"

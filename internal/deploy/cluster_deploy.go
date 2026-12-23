@@ -37,9 +37,17 @@ func (s *Service) runCluster(rec *record, lg *deployLog, okState core.Deployment
 	dep := rec.Deployment
 	s.background(func() {
 		defer s.end(rec, lg)
-		err := source(s.ctx)
+		err := source(rec.run.ctx)
 		if err == nil {
 			err = s.rollout(rec, lg)
+		}
+		if err != nil {
+			ms, _ := s.clusterMachines(s.ctx)
+			var ts []core.DeployTarget
+			for _, m := range ms {
+				ts = append(ts, machineTarget(m))
+			}
+			err = s.beforeActivation(rec, lg, err, ts...)
 		}
 		s.finish(rec, lg, okState, err)
 		if err == nil && s.ctx.Err() == nil {
@@ -123,7 +131,7 @@ func mine(svcs []clusterService, projectID string) []clusterService {
 // rollout builds the services of rec where they will run and switches to
 // them. It returns nil when all of them work and are routed to.
 func (s *Service) rollout(rec *record, lg *deployLog) error {
-	ctx := s.ctx
+	ctx := rec.run.ctx
 	lg.Printf("deploying commit %s to the cluster: %s", rec.Commit, strings.Join(sortedKeys(rec.Cluster), ", "))
 	if rec.Kind == kindDeploy {
 		if err := s.backupBeforeRollout(ctx, rec, lg); err != nil {
@@ -192,8 +200,11 @@ func (s *Service) switchRollout(ctx context.Context, rec *record, prefer, built 
 		}
 		v.Commit, v.DeploymentID, v.UpdatedAt = rec.Commit, rec.ID, s.now()
 	}
+	if ctx.Err() != nil {
+		return false, ctx.Err()
+	}
 	s.setState(rec, core.DeployActivating)
-	if err := s.switchTo(ctx, ms, svcs, next, lg); err != nil {
+	if err := s.switchTo(ctx, ms, svcs, next, lg, func() bool { return s.settle(rec) }); err != nil {
 		var se *switchError
 		if errors.As(err, &se) {
 			if se.restored {
@@ -557,7 +568,7 @@ func (s *Service) moveTo(ctx context.Context, v clusterService, from, to cluster
 			return back(fmt.Errorf("copying the data of %s: %w", v.Name, err))
 		}
 	}
-	if err := s.switchTo(ctx, ms, svcs, next, log); err != nil {
+	if err := s.switchTo(ctx, ms, svcs, next, log, nil); err != nil {
 		return err
 	}
 	if v.Spec.Persistent {
@@ -665,7 +676,9 @@ func (s *Service) backupService(ctx context.Context, v clusterService, ms []clus
 		if tail := lastLine(redact(out.String(), creds.secrets())); out.String() != "" {
 			err = fmt.Errorf("%w: %s", err, tail)
 		}
-		s.noteBackup(v.ID, core.ClusterTarget, time.Time{}, err.Error())
+		if !errors.Is(ctx.Err(), context.Canceled) {
+			s.noteBackup(v.ID, core.ClusterTarget, time.Time{}, err.Error())
+		}
 		return core.BackupSnapshot{}, err
 	}
 	now := s.now()

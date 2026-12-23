@@ -73,6 +73,9 @@ const (
 	DeployLive       DeploymentState = "live"
 	DeployFailed     DeploymentState = "failed"
 	DeployRolledBack DeploymentState = "rolled_back"
+	// DeployCanceled: stopped by Cancel, and the target runs what it ran
+	// before. One whose target could not be put back is failed.
+	DeployCanceled DeploymentState = "canceled"
 )
 
 type DeployRequest struct {
@@ -102,12 +105,14 @@ type Deployment struct {
 	System         string `json:"system"`
 	PreviousSystem string `json:"previous_system"`
 	Error          string `json:"error"`
-	// Outcome refines State failed: "unchanged" (the target still runs what
+	// Outcome refines State failed and canceled: "unchanged" (the target still runs what
 	// it ran before and nothing was activated), "reverted" (the new system
 	// was activated and then reverted), "unknown" (the target could not be
 	// reached to establish what it runs; the user must look). Empty for
 	// other states.
 	Outcome string `json:"outcome"`
+	// Canceling is true from Cancel until the deployment has ended.
+	Canceling bool `json:"canceling,omitempty"`
 	// Rollback is true for deployments created by Rollback.
 	Rollback  bool      `json:"rollback"`
 	StartedAt time.Time `json:"started_at"`
@@ -172,6 +177,11 @@ type Deployments interface {
 	// Logs writes the deployment's output to w. With follow it blocks until
 	// the deployment ends.
 	Logs(ctx context.Context, deploymentID string, w io.Writer, follow bool) error
+	// Cancel stops a deployment or rollback that has not ended. It returns
+	// at once; the deployment ends in state canceled when the target
+	// verifiably runs what it ran before. It returns ErrConflict when the
+	// deployment has ended, is being confirmed or is being undone already.
+	Cancel(ctx context.Context, deploymentID string) (Deployment, error)
 	// Rollback activates the system that ran before the target's latest
 	// live deployment of the project.
 	Rollback(ctx context.Context, projectID, targetID, sessionID string) (Deployment, error)

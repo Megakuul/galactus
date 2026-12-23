@@ -36,13 +36,30 @@ type record struct {
 	Activated bool `json:"activated"`
 	// Cluster is what the project declared for the cluster at Commit.
 	Cluster map[string]core.ClusterServiceSpec `json:"cluster,omitempty"`
+
+	run *run // while it is in progress
 }
 
 func terminal(st core.DeploymentState) bool {
-	return st == core.DeployLive || st == core.DeployFailed || st == core.DeployRolledBack
+	return st == core.DeployLive || st == core.DeployFailed || st == core.DeployRolledBack || st == core.DeployCanceled
 }
 
 func (s *Service) save(rec *record) {
+	s.saveLock.Lock()
+	defer s.saveLock.Unlock()
+	if rec.run != nil {
+		s.mu.Lock()
+		rec.Canceling = rec.run.canceled
+		s.mu.Unlock()
+	}
+	if terminal(rec.State) {
+		rec.Canceling = false
+	}
+	s.put(rec)
+}
+
+// put is for save and Cancel, which hold saveLock.
+func (s *Service) put(rec *record) {
 	// Deployment state must be written even when the request that started
 	// it is long gone.
 	_ = kvPutJSON(context.WithoutCancel(s.ctx), s.store, nsDeployments, rec.ID, rec)
@@ -156,7 +173,10 @@ func (s *Service) start(rec *record) (*deployLog, error) {
 	if err != nil {
 		return nil, err
 	}
+	rec.run = &run{canceled: rec.Canceling}
+	rec.run.ctx, rec.run.cancel = context.WithCancel(withMark(s.ctx, rec.ID))
 	s.mu.Lock()
+	s.runs[rec.ID] = rec.run
 	s.active[rec.ID] = make(chan struct{})
 	s.mu.Unlock()
 	return lg, nil
@@ -165,7 +185,9 @@ func (s *Service) start(rec *record) (*deployLog, error) {
 // end closes the log, wakes log followers and frees the target.
 func (s *Service) end(rec *record, lg *deployLog) {
 	lg.Close()
+	rec.run.cancel()
 	s.mu.Lock()
+	delete(s.runs, rec.ID)
 	if ch, ok := s.active[rec.ID]; ok {
 		close(ch)
 		delete(s.active, rec.ID)
@@ -190,10 +212,18 @@ func (s *Service) finish(rec *record, lg *deployLog, okState core.DeploymentStat
 		lg.Printf("galactusd is stopping; this deployment is resolved against the target when it starts again")
 		return
 	}
+	canceled := !s.settle(rec)
 	rec.EndedAt = s.now()
 	if err != nil {
 		rec.Error = err.Error()
 		rec.Outcome = failureOutcome(rec, err)
+		if canceled && rec.Outcome != outcomeUnknown {
+			lg.Printf("%s", rec.Error)
+			s.setState(rec, core.DeployCanceled)
+			s.setAuditResult(rec.AuditKey, rec.Error)
+			s.pruneDeployments(rec.ProjectID, rec.TargetID)
+			return
+		}
 		lg.Printf("FAILED: %s", rec.Error)
 		s.setState(rec, core.DeployFailed)
 		s.setAuditResult(rec.AuditKey, "failed: "+rec.Error)
@@ -230,13 +260,29 @@ func (s *Service) Deploy(ctx context.Context, req core.DeployRequest) (core.Depl
 	go func() {
 		defer s.wg.Done()
 		defer s.end(rec, lg)
-		err := s.deploy(rec, t, src, lg)
+		err := s.beforeActivation(rec, lg, s.deploy(rec, t, src, lg), t)
 		s.finish(rec, lg, core.DeployLive, err)
 		if err == nil && s.ctx.Err() == nil {
 			s.afterLive(rec, t, lg)
 		}
 	}()
 	return dep, nil
+}
+
+// beforeActivation is how a deployment ended, given what its pipeline
+// returned: if it was canceled before it touched what the targets run, the
+// error is about a connection that was cut and says nothing to the user.
+func (s *Service) beforeActivation(rec *record, lg *deployLog, err error, targets ...core.DeployTarget) error {
+	var oe *outcomeError
+	if err == nil || rec.Armed || errors.As(err, &oe) || rec.run.ctx.Err() == nil || s.ctx.Err() != nil {
+		return err
+	}
+	lg.Printf("canceled; stopping what still runs")
+	return fmt.Errorf("%w while %s; nothing was changed%s", errCanceled, stateWords[rec.State], s.stopLeft(rec, lg, targets...))
+}
+
+var stateWords = map[core.DeploymentState]string{
+	core.DeployPending: "starting", core.DeployBackingUp: "backing up", core.DeployBuilding: "building", core.DeployActivating: "starting to activate",
 }
 
 func orDash(s string) string {
@@ -327,7 +373,7 @@ func (s *Service) prepareDeploy(ctx context.Context, req core.DeployRequest, t c
 // deploy is the pipeline of one deployment. It returns nil when the new
 // system is live and confirmed.
 func (s *Service) deploy(rec *record, t core.DeployTarget, src source, lg *deployLog) error {
-	ctx := s.ctx
+	ctx := rec.run.ctx
 	lg.Printf("deploying commit %s as nixosConfigurations.%s to %s (%s, %s@%s)", rec.Commit, rec.FlakeAttr, t.Name, t.Kind, t.User, t.Host)
 
 	pctx, cancel := context.WithTimeout(ctx, s.tm.probe)
@@ -437,7 +483,9 @@ func (s *Service) preDeployBackup(ctx context.Context, rec *record, t core.Deplo
 		return nil
 	}
 	if err != nil {
-		s.noteBackup(rec.ProjectID, t.ID, time.Time{}, err.Error())
+		if rec.run.ctx.Err() == nil {
+			s.noteBackup(rec.ProjectID, t.ID, time.Time{}, err.Error())
+		}
 		return fmt.Errorf("backup before the production deploy failed: %w (nothing was changed on the target)", err)
 	}
 	s.noteBackup(rec.ProjectID, t.ID, s.now(), "")
@@ -472,7 +520,10 @@ func mergeState(old, new StateDecl) StateDecl {
 // rec.PreviousSystem, by this function if it can reach the target and by
 // the target's own timer if it cannot.
 func (s *Service) activateConfirmed(rec *record, t core.DeployTarget, lg *deployLog) error {
-	ctx := s.ctx
+	ctx := rec.run.ctx
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	window := time.Duration(rec.Decl.ConfirmTimeoutSeconds) * s.tm.unit
 	if window <= 0 {
 		window = defaultConfirmTimeout * s.tm.unit
@@ -482,14 +533,19 @@ func (s *Service) activateConfirmed(rec *record, t core.DeployTarget, lg *deploy
 	rec.Armed, rec.ArmedAt, rec.RevertAfter = true, s.now(), window
 	s.setState(rec, core.DeployActivating)
 
-	if err := s.rem.arm(ctx, t, rec.ID, rec.PreviousSystem, window, lg); err != nil {
-		if !errors.Is(err, errConn) && ctx.Err() == nil {
+	// Not cut short by Cancel: it is quick, and must not still be going on
+	// when the revert it sets up is run.
+	if err := s.rem.arm(s.ctx, t, rec.ID, rec.PreviousSystem, window, lg); err != nil {
+		if !errors.Is(err, errConn) && s.ctx.Err() == nil {
 			// The target refused: nothing is armed and nothing was activated.
 			rec.Armed = false
 			s.save(rec)
 			return fmt.Errorf("%w (nothing was activated)", err)
 		}
 		return s.failArmed(rec, t, lg, fmt.Errorf("could not arm the automatic revert: %w", err))
+	}
+	if ctx.Err() != nil {
+		return s.failArmed(rec, t, lg, ctx.Err())
 	}
 	deadline := rec.ArmedAt.Add(window).Add(-s.tm.commitMargin)
 
@@ -502,7 +558,7 @@ func (s *Service) activateConfirmed(rec *record, t core.DeployTarget, lg *deploy
 	err := s.rem.activate(actx, t, rec.ID, rec.System, lg)
 	cancel()
 	if ctx.Err() != nil {
-		return ctx.Err()
+		return s.failArmed(rec, t, lg, ctx.Err())
 	}
 	switch {
 	case err == nil:
@@ -534,7 +590,10 @@ func (s *Service) activateConfirmed(rec *record, t core.DeployTarget, lg *deploy
 	if !time.Now().Before(deadline) {
 		return s.failArmed(rec, t, lg, errors.New("the confirm window ran out before the deployment could be confirmed"))
 	}
-	cctx, cancel := context.WithDeadline(ctx, rec.ArmedAt.Add(window))
+	if !s.settle(rec) {
+		return s.failArmed(rec, t, lg, errCanceled)
+	}
+	cctx, cancel := context.WithDeadline(s.ctx, rec.ArmedAt.Add(window))
 	err = s.rem.commit(cctx, t, rec.ID, rec.System, lg)
 	cancel()
 	if err != nil {
@@ -643,13 +702,19 @@ func (s *Service) failArmed(rec *record, t core.DeployTarget, lg *deployLog, cau
 	if s.ctx.Err() != nil {
 		return s.ctx.Err()
 	}
+	note := ""
+	if !s.settle(rec) {
+		cause = errCanceled
+		// A post_activate command would go on beside the revert.
+		note = s.stopLeft(rec, lg, t)
+	}
 	lg.Printf("%v", cause)
 	lg.Printf("returning the target to %s", rec.PreviousSystem)
 	outcome, text := s.resolveRevert(rec, t, lg)
 	if s.ctx.Err() != nil {
 		return s.ctx.Err()
 	}
-	return withOutcome(outcome, fmt.Errorf("%w; %s", cause, text))
+	return withOutcome(outcome, fmt.Errorf("%w; %s%s", cause, text, note))
 }
 
 // resolveRevert runs the revert if the target is reachable and otherwise
@@ -760,7 +825,7 @@ func (s *Service) Rollback(ctx context.Context, projectID, targetID, sessionID s
 	go func() {
 		defer s.wg.Done()
 		defer s.end(rec, lg)
-		err := s.rollback(rec, t, lg)
+		err := s.beforeActivation(rec, lg, s.rollback(rec, t, lg), t)
 		s.finish(rec, lg, core.DeployRolledBack, err)
 		if err == nil && s.ctx.Err() == nil {
 			s.afterLive(rec, t, lg)
@@ -836,7 +901,7 @@ func (s *Service) prepareRollback(ctx context.Context, projectID, sessionID stri
 }
 
 func (s *Service) rollback(rec *record, t core.DeployTarget, lg *deployLog) error {
-	pctx, cancel := context.WithTimeout(s.ctx, s.tm.probe)
+	pctx, cancel := context.WithTimeout(rec.run.ctx, s.tm.probe)
 	info, err := s.rem.probe(pctx, t)
 	cancel()
 	if err != nil {
@@ -872,6 +937,13 @@ func (s *Service) recoverInterrupted() error {
 				rec.Error = fmt.Sprintf("galactusd restarted while the deployment was %s; the cluster goes back to what ran before", rec.State)
 			}
 			rec.Outcome = outcomeUnchanged
+			if rec.Canceling {
+				rec.Error = "canceled; " + rec.Error
+				s.appendLog(rec.ID, rec.Error)
+				s.setState(rec, core.DeployCanceled)
+				s.setAuditResult(rec.AuditKey, rec.Error)
+				continue
+			}
 			s.appendLog(rec.ID, "FAILED: "+rec.Error)
 			s.setState(rec, core.DeployFailed)
 			s.setAuditResult(rec.AuditKey, "failed: "+rec.Error)
@@ -890,6 +962,8 @@ func (s *Service) recoverInterrupted() error {
 		if err != nil {
 			return err
 		}
+		// It is confirmed or undone, whatever the target says.
+		s.settle(rec)
 		s.mu.Lock()
 		s.busy[t.ID] = "a deployment interrupted by a restart"
 		s.mu.Unlock()

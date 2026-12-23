@@ -428,6 +428,7 @@ export const deploy = {
   get: (id, o) => get(`/deployments/${e(id)}`, o),
   logs: (id, o) => text(`/deployments/${e(id)}/logs`, o),
   followLogs: (id, onChunk, o) => follow(`/deployments/${e(id)}/logs?follow=1`, onChunk, o),
+  cancel: (id) => post(`/deployments/${e(id)}/cancel`),
   rollback: (projectID, targetID) => post('/deployments/rollback', { project_id: projectID, target_id: targetID }),
   backups: (projectID, targetID, o) => get('/backups' + qs({ project: projectID, target: targetID }), o),
   backupNow: (projectID, targetID) => post('/backups', { project_id: projectID, target_id: targetID }),
