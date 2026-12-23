@@ -16,12 +16,14 @@ import (
 
 	"github.com/megakuul/galactus/internal/app"
 	"github.com/megakuul/galactus/internal/config"
+	"github.com/megakuul/galactus/internal/deploy"
 )
 
 // version is set at build time with -X main.version=...
 var version = "dev"
 
 func main() {
+	deploy.MaybeRunInstall()
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 
@@ -73,8 +75,19 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
+	runCtx, endRun := context.WithCancel(context.Background())
+	defer endRun()
+	go func() {
+		<-ctx.Done()
+		// A second signal ends the waiting.
+		hold, done := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+		defer done()
+		a.AwaitInstalls(hold)
+		endRun()
+	}()
+
 	code := 0
-	if err := a.Run(ctx); err != nil {
+	if err := a.Run(runCtx); err != nil {
 		log.Error("galactusd stops after a failure", "error", err)
 		code = 1
 	}

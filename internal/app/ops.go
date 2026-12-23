@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"strings"
 	"sync"
 	"time"
@@ -87,6 +88,37 @@ func notifyTo(socket, state string) error {
 	defer conn.Close()
 	_, err = conn.Write([]byte(state))
 	return err
+}
+
+// AwaitInstalls keeps a stop that was asked for from cutting off the
+// installations of machines that would end with galactusd: it blocks until
+// that is over or ctx ends, while everything goes on as before. Where
+// installations survive a restart it returns at once. So it does when the
+// server itself goes down, and when systemd cannot be asked for more time:
+// it would then kill the sessions instead of letting them end.
+func (a *App) AwaitInstalls(ctx context.Context) {
+	if notifySocket == "" || serverStops(ctx) {
+		return
+	}
+	said := false
+	a.Deployments.AwaitInstalls(ctx, func(what string) {
+		if !said {
+			said = true
+			a.log.Info("asked to stop; waiting for " + what)
+		}
+		if err := sdNotify("EXTEND_TIMEOUT_USEC=60000000\nSTATUS=Waiting to stop until " + what + " is over"); err != nil {
+			a.log.Warn("systemd was not asked for more time", "error", err)
+		}
+	})
+}
+
+// serverStops reports whether the operating system is shutting down.
+func serverStops(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	// It exits with 1 for every state but "running".
+	out, _ := exec.CommandContext(ctx, "systemctl", "is-system-running").Output()
+	return strings.TrimSpace(string(out)) == "stopping"
 }
 
 // untilClose answers 503 once Close has begun. The services behind next are

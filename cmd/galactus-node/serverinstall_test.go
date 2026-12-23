@@ -64,6 +64,7 @@ func serverInstall(t *testing.T, vm *testVM, user, portAfter, patience string) (
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { svc.Close() })
+	t.Cleanup(func() { endInstaller(t, data) })
 	private, err := os.ReadFile(vm.key)
 	if err != nil {
 		t.Fatal(err)
@@ -106,7 +107,7 @@ func installState(t *testing.T, svc *deploy.Service, id string) core.MachineInst
 }
 
 func ended(m core.MachineInstall) bool {
-	return m.State == core.MachineInstalled || m.State == core.MachineFailed
+	return m.State == core.MachineInstalled || m.State == core.MachineFailed || m.State == core.MachineInterrupted
 }
 
 // TestServerInstallOddKeys installs such a server from start to finish. It

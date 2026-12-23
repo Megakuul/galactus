@@ -93,9 +93,28 @@ start by themselves; the cross takes one out again.
 The server runs the program above. It evaluates the
 new system, which takes about 700 MB of its memory; the
 machine builds it. When the server runs out of memory the installation ends
-first. A restart of galactusd ends it too: install the machine again from its
-rescue system then. Machines that were still waiting are unchanged, but have
-to be added again.
+first.
+
+**A restart or update of Galactus does not stop it.** The installer runs in a
+unit of its own, `galactus-install.service`. The Galactus that starts again
+follows it on, shows the same log, and does what is left at the end: a cluster
+machine joins even if its installer ended while Galactus was away.
+
+| What happens | What you see |
+|---|---|
+| galactusd restarts, crashes or is updated | what is being installed goes on. Machines that were still waiting are unchanged, but have to be added again |
+| galactusd runs as a systemd service of your own, without `install_unit` | a stop waits until the installation is over; Deploy > Cluster, Fleet and `systemctl status` say for what. galactusd asks systemd for the time, so the unit needs `Type=notify` |
+| this server itself restarts or crashes | **interrupted**, with the reason and **Try again**, in Deploy > Cluster or Fleet. If the new system was on the disk already, Galactus first waits ten minutes for the machine and finishes the rest |
+| galactusd is the first process of a container, or a service without `Type=notify` | a stop cuts it off: interrupted, as above |
+
+**Try again** asks for the login, the disk and your confirmation again: the
+machine may show another host key by now, and needs its rescue system if it no
+longer starts.
+
+Without the NixOS module, set `"install_unit": true` and have a unit outside
+galactusd's run `galactusd run-install <data_dir>` as the same user whenever
+`<data_dir>/deploy/install-requests/*.json` exists, with the installers on its
+PATH (`nix/module.nix` shows both units).
 
 **The server keeps a root login on every machine it installs**, with that key.
 To take it away, remove the key from `machine.nix` on the machine; add your

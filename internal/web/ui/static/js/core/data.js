@@ -8,6 +8,7 @@ import * as sse from './sse.js';
 import { signal, collection } from './store.js';
 import { pref } from './prefs.js';
 import { isZeroTime } from '../lib/format.js';
+import { notInstalled } from '../lib/machine.js';
 import { byPriority } from '../lib/priority.js';
 import { can, mayUse, shares, isAdmin, forget } from './me.js';
 
@@ -371,9 +372,9 @@ sse.on('cluster', (v) => cluster.set(v));
 sse.on('machines', (list) => {
   for (const m of list) {
     const prev = installs.get(m.id);
-    if (!prev || prev.state === m.state || (m.state !== 'installed' && m.state !== 'failed')) continue;
-    const failed = m.state === 'failed';
-    notify({ id: `machine:${m.id}`, kind: 'deployment', title: failed ? `${m.name} was not installed` : `${m.name} is installed`, body: failed ? m.error : m.host, url: m.role === 'cluster' ? '/deploy?tab=cluster' : '/nodes', tone: failed ? 'danger' : 'ok' });
+    if (!prev || prev.state === m.state || (m.state !== 'installed' && !notInstalled(m))) continue;
+    const failed = notInstalled(m);
+    notify({ id: `machine:${m.id}`, kind: 'deployment', title: m.state === 'interrupted' ? `The installation of ${m.name} was interrupted` : failed ? `${m.name} was not installed` : `${m.name} is installed`, body: failed ? m.error : m.host, url: m.role === 'cluster' ? '/deploy?tab=cluster' : '/nodes', tone: failed ? 'danger' : 'ok' });
   }
   installs.replace(list);
 });

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { hostProblem, installState, loginOf, machineName, openInstalls } from '../ui/static/js/lib/machine.js';
+import { hostProblem, installState, loginOf, machineName, openInstalls, restartWaits, resumeLog } from '../ui/static/js/lib/machine.js';
 
 test('the address may name a user and a port', () => {
   assert.deepEqual(loginOf('192.0.2.10'), { user: 'root', host: '192.0.2.10', port: 22 });
@@ -27,10 +27,28 @@ test('installations are shown until they are done, failed ones until tried again
     { id: 'again', host: 'a', role: 'cluster', state: 'installing', started_at: at(8) },
     { id: 'node', host: 'f', state: 'installing', started_at: at(7) },
     { id: 'done', host: 'c', role: 'cluster', state: 'installed', started_at: at(6) },
-    { id: 'bad', host: 'b', role: 'cluster', state: 'failed', started_at: at(5) },
+    { id: 'bad', host: 'b', role: 'cluster', state: 'interrupted', started_at: at(5) },
     { id: 'old', host: 'a', role: 'cluster', state: 'failed', started_at: at(4) },
   ];
   assert.deepEqual(openInstalls(all, 'cluster').map((m) => m.id), ['bad', 'again', 'wait']);
   assert.deepEqual(openInstalls(all, '').map((m) => m.id), ['node']);
   assert.equal(installState({ state: 'queued' })[0], 'waiting');
+});
+
+test('what a restart waits for is said', () => {
+  assert.equal(restartWaits([{ name: 'a', state: 'installing' }]), '');
+  assert.match(restartWaits([{ name: 'a', holds_restart: true }, { name: 'b', holds_restart: true }]), /installation of a, b is over/);
+});
+
+test('a log that starts over goes on where it was', () => {
+  let out = '';
+  const log = resumeLog((c) => { out += c; });
+  log.push('one\ntw');
+  log.restart();
+  log.push('on');
+  log.push('e\ntwo\nth');
+  log.restart();
+  log.push('one\ntwo\nthree\n');
+  log.push('four\n');
+  assert.equal(out, 'one\ntwo\nthree\nfour\n');
 });

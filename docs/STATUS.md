@@ -250,9 +250,9 @@ its first message.
   machines side by side, how much memory that takes on the server, and
   `TestRollout` and `TestClusterInstall` (virtual machines) since that change:
   jobs on the nodes had no `/dev/kvm`.
-- **A server with its SSH keys in an unusual place** (D76), as from the console:
+- **A server with its SSH keys in an unusual place** (D77), as from the console:
   a virtual machine that runs no installer, with sshd on port 2222 and its keys
-  only in `/srv/ssh-keys/%u`. With the script from before D76 the installer
+  only in `/srv/ssh-keys/%u`. With the script from before D77 the installer
   rejected the key and nixos-anywhere tried for ever. With it
   the machine was installed from start to finish and joined the cluster
   (`TestServerInstallOddKeys`, passed on 2026-12-23, emulated, 34 minutes); it joins
@@ -511,3 +511,13 @@ SSH server; the console with the demo data in headless Chromium, desktop and
 phone. The `deploy` VM test has two cases for it (a hanging `pre_activate`
 through sudo, and a system that is active already); no finished run of them is
 recorded yet. Never tried on a real server.
+
+Installations that survive a restart (D76): tested with a stand-in installer
+for galactusd going away while it runs and while it ends, for cluster and fleet
+machines, and for a runner that is killed (`internal/deploy`, with the race
+detector); a stop that waits, with the real binary (`cmd/galactusd`); the real
+units through a restart, a kill and a crash of the server (`vm-install`, run
+through its driver without KVM, which takes about eight minutes). The console with the demo data in headless
+Chromium. Not run: a real NixOS installation through
+the runner (`just test-rollout`, adapted to it, needs KVM, which no node gives
+its jobs), and a real server.

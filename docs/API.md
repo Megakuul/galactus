@@ -204,7 +204,7 @@ Types are in `internal/core/deploy.go`.
 
 | Method | Path | Body -> Response |
 |---|---|---|
-| GET | `/machines` | -> `{"unavailable"?, "cluster_unavailable"?, "installs": [MachineInstall]}`, newest first; the first two say why this server cannot install fleet or cluster machines |
+| GET | `/machines` | -> `{"unavailable"?, "cluster_unavailable"?, "installs": [MachineInstall]}`, newest first; the first two say why this server cannot install fleet or cluster machines. `state` is `queued`, `installing`, `installed`, `failed` or `interrupted` (cut off, `error` says why); `holds_restart`: Galactus was told to stop and waits for this one |
 | POST | `/machines/look` | `{"host", "port"?, "user"?, "key_id", "role"?}` logs in and changes nothing; `role` is `fleet` (default) or `cluster` -> `{"system", "name", "host_key", "disks": [{"path", "size", "model"}]}` |
 | POST | `/machines` | the same, and `"name", "disk", "host_key", "authorized_key"?`: erases the disk and installs a fleet machine, or a cluster machine, which then joins -> `MachineInstall`, with the state `installing`, or `queued` while this server has no memory for one more; 409 while the same address or name is being installed |
 | DELETE | `/machines/{id}` | takes a queued installation back, or forgets one that ended -> `{}`; 409 while it runs |

@@ -28,20 +28,45 @@ export function machineName(name) {
   return (name || '').replace(/[^A-Za-z0-9-]/g, '').replace(/^-+/, '').slice(0, 63).replace(/-+$/, '');
 }
 
+/** Ended without a machine: it failed, or was cut off halfway. */
+export const notInstalled = (m) => m.state === 'failed' || m.state === 'interrupted';
+
+/** What a restart of Galactus waits for, as a sentence, or ''. */
+export function restartWaits(installs) {
+  const names = installs.filter((m) => m.holds_restart).map((m) => m.name);
+  return names.length ? `Galactus was asked to restart. It waits until the installation of ${names.join(', ')} is over.` : '';
+}
+
 /** [text, tone] of an installation's state. */
 export function installState(m) {
-  return { queued: ['waiting', 'muted'], installing: ['installing', 'live'], installed: ['installed', 'ok'], failed: ['failed', 'danger'] }[m.state] || ['unknown', 'muted'];
+  return { queued: ['waiting', 'muted'], installing: ['installing', 'live'], installed: ['installed', 'ok'], failed: ['failed', 'danger'], interrupted: ['interrupted', 'danger'] }[m.state] || ['unknown', 'muted'];
 }
 
 /**
  * The installations of a role ('' is the fleet) still worth showing, first
- * come first: those that have not ended, and failed ones that nobody
+ * come first: those that have not ended, and failed or interrupted ones that nobody
  * dismissed or tried again since.
  */
 export function openInstalls(installs, role) {
   const mine = installs.filter((m) => (m.role === 'cluster') === (role === 'cluster'));
   const at = (m) => Date.parse(m.started_at) || 0;
   return mine
-    .filter((m) => m.state === 'installing' || m.state === 'queued' || (m.state === 'failed' && !mine.some((o) => o.host === m.host && at(o) > at(m))))
+    .filter((m) => m.state === 'installing' || m.state === 'queued' || (notInstalled(m) && !mine.some((o) => o.host === m.host && at(o) > at(m))))
     .sort((a, b) => at(a) - at(b));
+}
+
+/** Drops what a follower has seen already from a log that is sent from its start again. */
+export function resumeLog(onChunk) {
+  let seen = 0;
+  let at = 0;
+  return {
+    restart() { at = 0; },
+    push(chunk) {
+      const fresh = chunk.slice(Math.max(0, seen - at));
+      at += chunk.length;
+      if (!fresh) return;
+      seen = at;
+      onChunk(fresh);
+    },
+  };
 }

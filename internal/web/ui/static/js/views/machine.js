@@ -11,7 +11,7 @@ import { scope } from '../core/store.js';
 import { busy, button, confirm, copyField, errorBox, field, iconButton, note, pill, section, select, sheet, timeEl, toastError } from '../ui/kit.js';
 import { liveLog } from '../ui/content.js';
 import { CLUSTER, nameProblem } from '../lib/cluster.js';
-import { hostProblem, installState, loginOf, machineName, openInstalls } from '../lib/machine.js';
+import { hostProblem, installState, loginOf, machineName, notInstalled, openInstalls, restartWaits, resumeLog } from '../lib/machine.js';
 
 const input = (attrs) => h('input', { class: 'input mono', type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', ...attrs });
 const short = (path) => path.replace(/^\/dev\/(disk\/by-id\/)?/, '');
@@ -20,6 +20,8 @@ const short = (path) => path.replace(/^\/dev\/(disk\/by-id\/)?/, '');
 const keep = { key: '', extra: '' };
 // installation id -> the address as it was typed, with user and port.
 const typed = new Map();
+
+const sentence = (text) => (text ? text.charAt(0).toUpperCase() + text.slice(1) : '');
 
 /**
  * Asks for a machine and installs it. `role` is CLUSTER for a machine of the
@@ -76,6 +78,7 @@ function ask(stage, s, close, role, again) {
       if (s.alive) decide(who, facts);
     }, err));
     fill(stage,
+      again?.state === 'interrupted' ? note(`${again.name} may be half installed. If it does not answer, start it in your provider’s rescue system first; the key below must be allowed to log in there.`, { tone: 'warning' }) : null,
       field('Address', host, 'Any Linux with 1.5 GB of memory or more that this server reaches over SSH: a rescue system, a NixOS installer, or what is on it now. The user is root, or may use sudo without a password.'),
       field('SSH key', key, 'It must be allowed to log in there now, and is what this server logs in with afterwards.'),
       h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Its public half, for ~/.ssh/authorized_keys on the machine'), publicKey),
@@ -132,7 +135,24 @@ export function openInstall(m) {
   return sheet({ title: `Installation of ${m.name}`, size: 'wide', onClose: () => s.dispose() }, (close) => {
     const state = h('div', { role: 'status' });
     const foot = h('div', { class: 'hstack' });
-    const log = liveLog((onChunk, signal) => api.machines.followLogs(m.id, onChunk, { signal }).then(() => data.refresh('installs')));
+    // Galactus may restart meanwhile. The installation goes on without it, and
+    // so does this.
+    const log = liveLog(async (onChunk, signal) => {
+      const text = resumeLog(onChunk);
+      for (;;) {
+        try {
+          await api.machines.followLogs(m.id, text.push, { signal });
+        } catch (err) {
+          if (err.name === 'AbortError' || err.status) throw err;
+        }
+        const [res] = await data.refresh('installs');
+        const now = data.installs.get(m.id);
+        if (!s.alive || (res.status === 'fulfilled' && (!now || now.state === 'installed' || notInstalled(now)))) return;
+        await new Promise((next) => { setTimeout(next, 3000); });
+        if (!s.alive) return;
+        text.restart();
+      }
+    });
     s.add(() => log.stop());
     const next = (label, icon, again) => button(label, { icon, onclick: () => { close(); openMachineInstall(m.role, again); } });
     const wait = (text) => h('div', { class: 'enrol-wait' }, h('span', { class: 'orbit is-live' }), h('span', null, text));
@@ -143,11 +163,11 @@ export function openInstall(m) {
       const sig = `${now.state} ${node?.id || ''}`;
       if (sig === shown) return;
       shown = sig;
-      if (now.state === 'failed') fill(state, errorBox(new Error(now.error), null, `${now.name} was not installed`));
+      if (notInstalled(now)) fill(state, errorBox(new Error(sentence(now.error)), null, now.state === 'interrupted' ? `The installation of ${now.name} was interrupted` : `${now.name} was not installed`));
       else if (now.state === 'installed') fill(state, note(now.role === CLUSTER ? `${now.name} is installed and in the cluster.` : `${now.name} is installed.`, { tone: 'ok', icon: 'circle-check' }));
       else if (now.state === 'queued') fill(state, wait(`${now.name} waits until this server has memory for one more installation, then it starts by itself. You can close this dialog and add the next one.`));
-      else fill(state, wait(`Installing ${now.name}. This can take ten minutes; you can close this dialog and add the next one.`));
-      fill(foot, now.state === 'failed' ? next('Try again', 'refresh', now) : null,
+      else fill(state, wait(`Installing ${now.name}. This can take ten minutes; you can close this dialog and add the next one. A restart of Galactus does not stop it.`));
+      fill(foot, notInstalled(now) ? next('Try again', 'refresh', now) : null,
         node ? h('a', { class: 'btn', href: `/nodes/${encodeURIComponent(node.id)}`, onclick: () => close() }, 'Open ', node.name) : null,
         next(now.role === CLUSTER ? 'Install another server' : 'Install another machine', 'plus'));
     });
@@ -155,12 +175,13 @@ export function openInstall(m) {
   });
 }
 
-/** The installations of a role that are under way or failed; hidden while there are none. */
+/** The installations of a role that are under way or did not end well; hidden while there are none. */
 export function installList(s, role = '') {
   const sec = section('Being installed');
   const rows = h('div', { class: 'list boxed' });
+  const holds = h('div');
   sec.classList.add('installs');
-  sec.append(rows);
+  sec.append(holds, rows);
   sec.hidden = true;
   const row = () => {
     let m = null;
@@ -176,23 +197,31 @@ export function installList(s, role = '') {
       }
       await data.refresh('installs');
     }) });
-    const el = h('div', { class: 'row install-row' }, open, drop);
+    const again = button('Try again', { icon: 'refresh', size: 'sm', onclick: () => openMachineInstall(role, m) });
+    const el = h('div', { class: 'row install-row' }, open, again, drop);
     el.update = (next) => {
       m = next;
       title.textContent = m.name;
-      fill(sub, m.host, ' · ', m.state === 'failed' ? m.error : timeEl(m.started_at, { prefix: m.state === 'queued' ? 'asked for ' : 'started ' }));
+      fill(sub, m.host, ' · ', notInstalled(m) ? sentence(m.error) : timeEl(m.started_at, { prefix: m.state === 'queued' ? 'asked for ' : 'started ' }));
       fill(state, pill(...installState(m)));
+      again.hidden = !notInstalled(m);
       drop.hidden = m.state === 'installing';
-      const what = m.state === 'queued' ? `Do not install ${m.name}` : `Dismiss the failed installation of ${m.name}`;
+      const what = m.state === 'queued' ? `Do not install ${m.name}` : `Dismiss the installation of ${m.name}`;
       drop.title = what;
       drop.setAttribute('aria-label', what);
     };
     return el;
   };
+  let said = '';
   s.watch([data.installs], (all) => {
     const list = openInstalls(all, role);
     sec.hidden = !list.length;
     sec.setCount(list.length || null);
+    const waits = restartWaits(all);
+    if (waits !== said) {
+      said = waits;
+      fill(holds, waits ? note(waits, { tone: 'warning', icon: 'clock' }) : null);
+    }
     reconcile(rows, list, (m) => m.id, (m) => { const el = row(); el.update(m); return el; }, (el, m) => el.update(m));
   });
   data.need('installs').catch(() => {});
