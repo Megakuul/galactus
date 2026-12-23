@@ -124,8 +124,10 @@ echo two > two.txt && echo two >> docs/DECISIONS.md && git add -A && git commit 
 	if _, err := s.gh.show(p.GitHubRepo, "main", "two.txt"); err != nil {
 		t.Errorf("the second idea did not arrive: %v", err)
 	}
+	// Its working tree goes at the next look, a minute later; ask for it now.
+	c.call("PUT", "/sessions/cleanup", map[string]any{"other_minutes": 0}, nil)
 	c.await("the second disk to be empty", turnTimeout, func() (bool, string) {
 		on, err := os.ReadDir(disk)
-		return err == nil && len(on) == 0, fmt.Sprint(on, err)
+		return err == nil && len(on) == 0 && tree(forgotten.SessionID) == "", fmt.Sprint(on, err)
 	})
 }
