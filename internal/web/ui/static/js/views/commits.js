@@ -1,6 +1,6 @@
-// Settings > Your commits: who the commits made on my request name, and the
+// Profile > Your commits: who the commits made on my request name, and the
 // key they are signed with. Everybody has this section; what applies to those
-// who leave it empty is under Integrations.
+// who leave it empty is under Settings > Integrations.
 
 import { h, icon, mount as fill } from '../core/dom.js';
 import * as api from '../core/api.js';

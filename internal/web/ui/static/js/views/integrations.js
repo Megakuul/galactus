@@ -198,7 +198,7 @@ function identity(v, paint) {
   for (const el of [name, email]) el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
 
   return card('Default commit identity', 'user', null,
-    h('p', { class: 'card-sub' }, ['The author of commits asked for by somebody who set no name of their own under ', h('a', { href: '/settings#commits' }, 'Your commits'), ', or by nobody in particular. It applies to commits made from now on; existing commits are not changed.']),
+    h('p', { class: 'card-sub' }, ['The author of commits asked for by somebody who set no name of their own under ', h('a', { href: '/profile#commits' }, 'Your commits'), ', or by nobody in particular. It applies to commits made from now on; existing commits are not changed.']),
     h('div', { class: 'field-row' }, field('Name', name), field('Email', email)),
     setting('Assisted by Galactus', ['Ends each commit with the line ', h('code', null, 'Assisted-by: Galactus'), ', so the person who asked is the author and Galactus is named as the helper. Applies to new sessions. Projects that hide AI traces leave it out.'],
       toggle(assisted, (on) => { assisted = on; }, 'Assisted by Galactus')),

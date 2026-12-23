@@ -152,6 +152,31 @@ export function nearBottom(el, slack = 80) {
   return el.scrollHeight - (el.scrollTop + el.clientHeight) < slack;
 }
 
+let aside = 0;
+/** True while withoutModals() has the dialogs put away. */
+export const modalsAside = () => aside > 0;
+
+/**
+ * Runs `prompt` with the open modal dialogs put away, and shows them again
+ * afterwards. Password managers draw their passkey prompt into the page; a
+ * modal dialog is above everything there and takes every click, so the prompt
+ * would sit behind it, out of reach.
+ */
+export async function withoutModals(prompt) {
+  const focused = document.activeElement;
+  const open = [...document.querySelectorAll('dialog[open]')];
+  // Taken out rather than closed: close() would count as the user's answer.
+  for (const d of open) { d.remove(); d.removeAttribute('open'); }
+  aside++;
+  try {
+    return await prompt();
+  } finally {
+    aside--;
+    for (const d of open) { document.body.append(d); d.showModal(); }
+    if (open.length) focused?.focus();
+  }
+}
+
 export const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 export const isPhone = () => typeof matchMedia === 'function' && matchMedia('(max-width: 899px)').matches;
 export const isTouch = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;

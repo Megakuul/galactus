@@ -6,9 +6,11 @@ server is in [deploy.md](deploy.md); this guide assumes galactusd runs at
 
 Paths like **Fleet > Add a node** name places in the web UI. On a phone the
 bottom bar has Home, Agents, Projects, Fleet and More (Deploy, Accounts,
-Settings); on a desktop the same entries are in the left rail, and
+Profile, Settings); on a desktop the same entries are in the left rail, and
 `Ctrl/Cmd-K` opens a command palette that jumps to any project, session or
-node.
+node. **Profile** is yours: passkeys, commits, notifications and how this
+browser looks. **Settings** is the installation's (users, integrations,
+cleanup, the server) and only administrators have it.
 
 Read this with the state of the project in mind: none of it has been run on
 a real server with real accounts yet (see the README and
@@ -45,7 +47,7 @@ ssh root@galactus.example.org journalctl -u galactus | grep -i 'setup token'
 
 Open the UI, paste the token and register a passkey (phone, security key or
 the computer's own authenticator). Then, at once, add a second one under
-**Settings > Passkeys > Add passkey**: passkeys are bound to the UI's host
+**Profile > Passkeys > Add passkey**: passkeys are bound to the UI's host
 name, and with your only one lost you are locked out.
 
 - A login lasts until 14 days without use, and at most 90 days.
@@ -53,7 +55,7 @@ name, and with your only one lost you are locked out.
   restoring a backup ask for your passkey again if you have not used it in
   the last 5 minutes. Other destructive actions do not yet (security
   review, L2).
-- **Settings > Passkeys** also lists and removes passkeys; **Log out** is
+- **Profile > Passkeys** also lists and removes passkeys; **Log out** is
   there too.
 
 **Locked out.** This follows from the code and was not tried: stop
@@ -298,7 +300,7 @@ agent, the model and its effort from what the accounts' CLIs listed (or type
 a model name; nothing chosen means the CLI's default), and under **More**
 the account (empty: the pool chooses) and a title. The session starts with
 your first message. The last project, agent and model are remembered. Saved
-**Quick prompts** (managed under **Settings > Quick prompts**) fill the
+**Quick prompts** (managed under **Profile > Quick prompts**) fill the
 message box.
 
 ### What the agent can do
@@ -1010,11 +1012,11 @@ deployments, rollbacks and node limits.
 
 ## 14. Notifications
 
-**Settings > Notifications** turns on push notifications for this browser or
+**Profile > Notifications** turns on push notifications for this browser or
 installed app (it needs HTTPS). Galactus sends one for each new question,
 each session that becomes idle (waiting for you), failed or limited, each
 pull request, and each deployment that goes live, fails or is rolled back.
-The bell in the UI keeps the recent ones; the same settings page chooses
+The bell in the UI keeps the recent ones; the same page chooses
 which kinds also pop up while the UI is open. Push through a real push
 service has not been observed yet.
 
@@ -1079,7 +1081,7 @@ the setup token is the administrator. Others come in by invitation.
 
 ### Inviting someone
 
-**Users → Invite someone**: give a name and a role. Galactus shows a link
+**Settings > Users and roles > Invite someone**: give a name and a role. Galactus shows a link
 once. Send it over a channel you trust; it is good for one registration and
 seven days. The person opens it, creates a passkey on their device and is
 in. There are no passwords, and nothing is e-mailed. An invitation that was
@@ -1117,7 +1119,7 @@ page, the project's settings), with single people or with everyone:
 
 The console leaves out what someone may not do: whoever can only view a
 project reads its sessions without a message box, and nobody but
-administrators has the Deploy and Users screens.
+administrators has the Deploy and Settings screens.
 
 Typical setups:
 
@@ -1138,8 +1140,8 @@ in it, including yours; a message they send runs on the session's account.
 ### Whose name is on the commits
 
 Whoever asks an agent for something answers for the result. Under
-**Settings > Your commits** everybody sets the name and address for the commits
-agents make for them; without one the default under Integrations applies. In a
+**Profile > Your commits** everybody sets the name and address for the commits
+agents make for them; without one the default under Settings > Integrations applies. In a
 session several people write to, the commits of each turn name the one who
 asked for it. What Discord sends counts as the person the session works for.
 

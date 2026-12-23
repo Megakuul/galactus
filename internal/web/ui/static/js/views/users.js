@@ -1,8 +1,7 @@
-// Users: who has a login on this installation, in which role, and the
-// invitations that are out. For administrators.
+// Settings > Users and roles: who has a login on this installation, in which
+// role, and the invitations that are out.
 
 import { h, icon, mount as fill } from '../core/dom.js';
-import { scope } from '../core/store.js';
 import * as api from '../core/api.js';
 import * as data from '../core/data.js';
 import { me } from '../core/me.js';
@@ -10,42 +9,30 @@ import { plural } from '../lib/format.js';
 import { ROLES, roleLabel, initials } from '../lib/access.js';
 import {
   sheet, confirm, busy, button, iconButton, menu, pill, tag, countdown, timeEl, field, select, choiceCards, copyField,
-  gate, skeleton, errorBox, note, section, pageHead, pullToRefresh, toast, toastError,
+  gate, skeleton, errorBox, note, section, toast, toastError,
 } from '../ui/kit.js';
 
-export function mount(root, _params, ctx) {
-  const s = scope();
-  ctx.setTitle('Users');
+export function users(s) {
+  const sec = section('Users and roles', { id: 'users', count: 0, actions: button('Invite someone', { icon: 'plus', size: 'sm', onclick: () => invite() }) });
   const host = h('div');
-  const page = h('div', { class: 'page' }, h('div', { class: 'page-inner narrow' },
-    pageHead('Users', {
-      sub: 'Who may log in here, and in which role.',
-      actions: button('Invite someone', { icon: 'plus', kind: 'primary', onclick: () => invite() }),
-    }), host));
-  fill(root, page);
-  pullToRefresh(page, () => Promise.all([data.refresh('users'), loadInvites()]));
+  sec.append(h('p', { class: 'st-lead' }, 'Who may log in here, and in which role. Projects, accounts and machines are shared where they are: in a project’s settings, on an account’s card, on a node’s page.'), host);
 
-  const people = section('People', { count: 0 });
   const list = h('div', { class: 'list boxed' });
-  people.append(list);
-  const invited = section('Invitations', { count: 0 });
   const invites = h('div');
-  invited.append(invites);
-  const roles = section('Roles');
-  roles.append(h('p', { class: 'small muted role-lead' }, 'Projects, accounts and machines are shared where they are: in a project’s settings, on an account’s card, on a node’s page.'));
-  roles.append(h('dl', { class: 'role-list' }, ROLES.map((r) => [h('dt', null, r.label), h('dd', null, r.text)])));
+  const sub = (text) => h('div', { class: 'st-sub' }, h('span', { class: 'label' }, text));
+  const roles = h('dl', { class: 'role-list' }, ROLES.map((r) => [h('dt', null, r.label), h('dd', null, r.text)]));
 
   const load = () => data.need('users').catch(() => {});
   gate(s, host, data.stateOf('users'), {
     loading: () => skeleton({ rows: 4 }),
     retry: load,
-    content: (el) => { fill(el, people, invited, roles); paint(); loadInvites(); },
+    content: (el) => { fill(el, list, sub('Invitations'), invites, sub('Roles'), roles); paint(); loadInvites(); },
   });
   s.on(data.users, () => { if (host.contains(list)) paint(); });
   load();
 
   function paint() {
-    people.setCount(data.users.value.length);
+    sec.setCount(data.users.value.length);
     fill(list, data.users.value.map(personRow));
   }
 
@@ -133,7 +120,6 @@ export function mount(root, _params, ctx) {
     try {
       const v = await api.invites.list();
       if (!s.alive) return;
-      invited.setCount(v.length || null);
       fill(invites, v.length ? h('div', { class: 'list boxed' }, v.map(inviteRow)) : h('p', { class: 'small muted' }, 'No invitation is open.'));
     } catch (err) {
       if (s.alive) fill(invites, errorBox(err, loadInvites, 'The invitations could not be loaded'));
@@ -184,5 +170,5 @@ export function mount(root, _params, ctx) {
     }));
   }
 
-  return { dispose: () => s.dispose() };
+  return sec;
 }

@@ -2,7 +2,7 @@
 // act when no text field has focus and no dialog is open; "g" then a letter
 // goes to a screen.
 
-import { h } from '../core/dom.js';
+import { h, modalsAside } from '../core/dom.js';
 import { can } from '../core/me.js';
 import { sheet } from './kit.js';
 
@@ -25,8 +25,8 @@ const GROUPS = [
     [['G', 'F'], 'Fleet'],
     [['G', 'D'], 'Deploy', 'instance.manage'],
     [['G', 'A'], 'Accounts'],
-    [['G', 'U'], 'Users', 'users.manage'],
-    [['G', ','], 'Settings'],
+    [['G', 'M'], 'Profile'],
+    [['G', ','], 'Settings', 'instance.manage'],
   ]],
   ['In a session', [
     [['/'], 'Focus the message box'],
@@ -65,7 +65,7 @@ export function bindShortcuts({ isActive, go, palette, newSession, notifications
     if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') { e.preventDefault(); palette(); return; }
     if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f' && local.has('mod+f')) { e.preventDefault(); local.get('mod+f')(e); return; }
     if (mod || e.altKey) return;
-    if (typing(e.target) || document.querySelector('dialog[open]')) return;
+    if (typing(e.target) || document.querySelector('dialog[open]') || modalsAside()) return;
     const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     if (Date.now() - gAt < 1200) {
       gAt = 0;

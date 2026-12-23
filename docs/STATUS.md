@@ -523,7 +523,7 @@ Finished and committed:
 - The guard that lets only administrators drive agents while the sandbox is
   off, and "removed" notices passing the stream filter for every user. Their
   tests passed in `internal/api`.
-- The console for it: the Users page (`views/users.js`), the invitation page
+- The console for it: users under Settings (`views/users.js`), the invitation page
   (`/#/invite/<token>`, in `views/login.js`), sharing (`ui/share.js`) from a
   project's settings, an account's card and a node's page, and "Your name" in
   the first-run setup. What a role or a share does not allow is left out of
@@ -649,3 +649,10 @@ driven in headless Chromium against the demo server, desktop and phone-sized,
 dark and light: the stack, its limit of three, the time on screen, hovering,
 swiping with emulated touch, inside a dialog, reduced motion. Not tried in
 Safari, Firefox or on a real phone.
+
+Profile and Settings (`views/profile.js`, `views/settings.js`), and passkey
+prompts that a password manager draws into the page (`withoutModals` in
+`core/dom.js`): driven in headless Chromium and Firefox against the demo server,
+as administrator and as member, with a stand-in for the password manager's
+prompt. Before the change that stand-in was hidden behind "Confirm it is you"
+and took no clicks. Not tried: a real password manager, Safari, a real passkey.

@@ -178,7 +178,7 @@ What it may not do:
   picture; on a device that reports little memory, few cores or data saving
   the default is off.
 
-**Levels** (Settings > Appearance > Presence, stored in this browser):
+**Levels** (Profile > Appearance > Presence, stored in this browser):
 `full` (default on a desktop), `subtle` (default below 900px: dimmer, no gaze,
 no swell) and `off` (the plain backdrop, and the orbit rings on the login
 screen).
@@ -220,7 +220,7 @@ Rules: sounds are for what the user does. Incoming events get one `chime` at
 most (one per 4 s, only while the tab is visible, own switch). The chime and
 the background are off by default under `prefers-reduced-motion`. Nothing plays while the page is hidden or
 before the first gesture; a browser without audio is simply silent. The same
-sound plays at most every 50 ms and at most six at once. Settings > Sound
+sound plays at most every 50 ms and at most six at once. Profile > Sound
 has the master switch (on by default), volume, the chime switch, "Play
 sample" and the background's switch, volume and sample; the command palette has "Mute sounds".
 

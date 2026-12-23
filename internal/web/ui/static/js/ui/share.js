@@ -70,7 +70,7 @@ export function openShare(kind, id, name) {
       paintPeople();
       fill(host,
         h('p', { class: 'small muted' }, TEXT[kind].lead), people,
-        users.filter((u) => u.role !== 'admin').length ? null : h('p', { class: 'small muted' }, 'Nobody but administrators has a login here yet. ', can('users.manage') ? [h('a', { href: '/users' }, 'Invite someone'), ' first.'] : null),
+        users.filter((u) => u.role !== 'admin').length ? null : h('p', { class: 'small muted' }, 'Nobody but administrators has a login here yet. ', can('users.manage') ? [h('a', { href: '/settings#users' }, 'Invite someone'), ' first.'] : null),
         ownerSel ? h('div', { class: 'list boxed' }, setting('Owner', 'May change and share it, like the administrators.', ownerSel)) : h('p', { class: 'small muted' }, 'You and the administrators always have full access.'),
         note(TEXT[kind].warn, { tone: 'warning', icon: 'shield' }));
       save.onclick = () => busy(save, async () => {

@@ -402,3 +402,14 @@ job logs, none of it ever deleted.
   size limit before, but of 2 GB.
 - [x] 7. Settings > About shows what uses the disk, with a button to clean caches
   (D89). The same happens by itself while space is short.
+
+### Written down as an idea, started 2026-12-23 (Profile and Settings)
+weird bug in the settings tab: if i say create signing key it asks for confirmation but that confirmation thing is BEHIND the settings wtf. Also while fixing this: please also change settings to have a settings (which is only for admins and also contains rbac or instance settings) and one for the user (user profile settings like commit things) split this up cleanly... what I dont need anymore on the other hand is the search button in the left bottom bar
+
+**Audit:** [x] Galactus's dialog makes way while a passkey prompt is open; the
+likely cause, seen with a stand-in for a password manager. [x] Profile for
+everybody, Settings with users and roles for administrators (D90). [x] No Search
+button in the left bar; `Ctrl/Cmd-K` still opens it, and on a phone the More menu.
+
+- [ ] **For the owner:** create a signing key once with your own password
+  manager or passkey and see that its prompt is in front.

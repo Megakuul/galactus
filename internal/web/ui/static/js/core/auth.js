@@ -1,6 +1,7 @@
 // Passkey registration and login against /api/v1/auth/*.
 
 import { auth, ApiError } from './api.js';
+import { withoutModals } from './dom.js';
 import { creationOptionsFromJSON, requestOptionsFromJSON, credentialToJSON } from '../lib/b64url.js';
 
 export const supported = () => typeof window.PublicKeyCredential === 'function' && !!navigator.credentials;
@@ -33,7 +34,7 @@ export async function register({ setupToken, userName, invite, name } = {}) {
   const opts = await auth.registerBegin(body);
   let cred;
   try {
-    cred = await navigator.credentials.create(creationOptionsFromJSON(opts));
+    cred = await withoutModals(() => navigator.credentials.create(creationOptionsFromJSON(opts)));
   } catch (err) {
     throw explain(err);
   }
@@ -45,7 +46,7 @@ export async function login() {
   const opts = await auth.loginBegin();
   let cred;
   try {
-    cred = await navigator.credentials.get(requestOptionsFromJSON(opts));
+    cred = await withoutModals(() => navigator.credentials.get(requestOptionsFromJSON(opts)));
   } catch (err) {
     throw explain(err);
   }
@@ -69,7 +70,7 @@ export async function confirmPresence() {
   const opts = await auth.reauthBegin();
   let cred;
   try {
-    cred = await navigator.credentials.get(requestOptionsFromJSON(opts));
+    cred = await withoutModals(() => navigator.credentials.get(requestOptionsFromJSON(opts)));
   } catch (err) {
     throw explain(err);
   }
