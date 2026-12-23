@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 
@@ -147,6 +148,9 @@ func main() {
 		},
 		tty: stdinTerminal(),
 		git: runGit,
+	}
+	if filepath.Base(os.Args[0]) == signProgram {
+		os.Exit(a.gitSign(os.Args[1:]))
 	}
 	os.Exit(a.main(os.Args[1:]))
 }

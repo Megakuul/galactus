@@ -509,3 +509,21 @@ func TestSchedulerLeavesRoom(t *testing.T) {
 		t.Errorf("mismatches: %q", why)
 	}
 }
+
+// A helper that is about to restart as a newer version waits until its node
+// is empty, so nothing new is placed there meanwhile.
+func TestUpdatingNodeGetsNoJobs(t *testing.T) {
+	n := &core.Node{ID: "id-a", Name: "a", Online: true,
+		Capabilities: proto.Capabilities{OS: "linux", Arch: "amd64", CPU: proto.CPU{Threads: 16}, MemoryBytes: 32 * gib},
+		Load:         proto.Load{Updating: true}}
+	s := schedService(t, *n)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if ns, why := s.pickLocked(schedJob("j", core.JobNeeds{})); ns != nil || !strings.Contains(why, "a about to update its helper") {
+		t.Fatalf("placed=%v, %q", ns != nil, why)
+	}
+	s.nodes["id-a"].node.Load.Updating = false
+	if ns, why := s.pickLocked(schedJob("j", core.JobNeeds{})); ns == nil {
+		t.Fatal(why)
+	}
+}

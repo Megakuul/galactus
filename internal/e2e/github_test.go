@@ -18,6 +18,17 @@ import (
 
 const githubToken = "ghp_e2eSECRETtoken0123456789"
 
+// orgToken is the only token the repositories of the organisation "acme"
+// accept; it belongs to the user "org-bot".
+const orgToken = "ghp_e2eORGtoken9876543210"
+
+func tokenOf(owner string) string {
+	if owner == "acme" {
+		return orgToken
+	}
+	return githubToken
+}
+
 // fakeGitHub is GitHub as far as Galactus uses it: the REST endpoints for
 // repositories and pull requests, and git over smart HTTP on bare
 // repositories, both refusing requests without the token. Git goes through
@@ -92,7 +103,8 @@ func (g *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (g *fakeGitHub) serveGit(w http.ResponseWriter, r *http.Request) {
-	want := "Basic " + base64.StdEncoding.EncodeToString([]byte("x-access-token:"+githubToken))
+	owner, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/git/"), "/")
+	want := "Basic " + base64.StdEncoding.EncodeToString([]byte("x-access-token:"+tokenOf(owner)))
 	if r.Header.Get("Authorization") != want {
 		g.mu.Lock()
 		g.denied = append(g.denied, r.Method+" "+r.URL.RequestURI())
@@ -114,15 +126,24 @@ func (g *fakeGitHub) serveAPI(w http.ResponseWriter, r *http.Request) {
 	defer g.mu.Unlock()
 	path := strings.TrimPrefix(r.URL.Path, "/api")
 	g.calls = append(g.calls, r.Method+" "+path)
-	if r.Header.Get("Authorization") != "Bearer "+githubToken {
+	parts := strings.Split(strings.Trim(path, "/"), "/")
+	got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	ok := got == githubToken
+	if path == "/user" {
+		ok = ok || got == orgToken
+	} else if len(parts) > 1 {
+		ok = got == tokenOf(parts[1])
+	}
+	if !ok {
 		w.WriteHeader(401)
 		fmt.Fprint(w, `{"message":"Bad credentials"}`)
 		return
 	}
 	var in map[string]any
 	json.NewDecoder(r.Body).Decode(&in)
-	parts := strings.Split(strings.Trim(path, "/"), "/")
 	switch {
+	case r.Method == "GET" && path == "/user" && got == orgToken:
+		fmt.Fprint(w, `{"login":"org-bot"}`)
 	case r.Method == "GET" && path == "/user":
 		fmt.Fprint(w, `{"login":"me"}`)
 	case r.Method == "POST" && (path == "/user/repos" || len(parts) == 3 && parts[0] == "orgs"):

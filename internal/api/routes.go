@@ -69,6 +69,14 @@ func (s *Server) routes() {
 	h("GET /overview", ruleOpen, s.overview)
 	h("GET /settings/integrations", ruleCan(access.ManageInstance), s.getIntegrations)
 	h("PUT /settings/integrations/github", ruleCan(access.ManageInstance), s.putGitHubIntegration)
+	h("POST /settings/integrations/github/accounts", ruleCan(access.ManageInstance), s.addGitHubAccount)
+	h("PUT /settings/integrations/github/accounts/{id}", ruleCan(access.ManageInstance), s.putGitHubAccount)
+	h("DELETE /settings/integrations/github/accounts/{id}", ruleCan(access.ManageInstance), s.deleteGitHubAccount)
+	// Everybody's own: who the commits made on their request name.
+	h("GET /me/git", ruleOpen, s.getMyGit)
+	h("PUT /me/git", ruleOpen, s.putMyGit)
+	h("POST /me/git/key", ruleOpen, s.newMyGitKey)
+	h("DELETE /me/git/key", ruleOpen, s.deleteMyGitKey)
 	h("PUT /settings/integrations/git", ruleCan(access.ManageInstance), s.putGitIdentity)
 
 	h("GET /projects", ruleOpen, s.listProjects)
@@ -231,7 +239,13 @@ func (s *Server) meta(w http.ResponseWriter, r *http.Request) {
 			audiences = v
 		}
 	}
+	// Only for those who can create a repository there.
+	owners := []string{}
+	if currentUser(r).Can(access.CreateProjects) {
+		owners = s.githubOwners()
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
+		"github_owners":     owners,
 		"audiences":         audiences,
 		"ai_traces":         []string{core.AITracesHidden, core.AITracesVisible},
 		"delivery":          []string{core.DeliveryPush, core.DeliveryPullRequest},

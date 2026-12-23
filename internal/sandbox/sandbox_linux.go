@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -445,7 +446,7 @@ func (r *Runner) Start(spec Spec) (*Process, error) {
 			if r.self == "" {
 				return nil, errors.New("sandbox: egress filtering needs the path of this executable, which could not be determined")
 			}
-			env = append(env, egressEnv()...)
+			env = addGitConfig(append(env, egressEnv()...), "http.proxy", "http://"+EgressAddr)
 			argv = append([]string{r.self, netfwdArg, "exec", EgressAddr, spec.Egress.ProxySocket, "--"}, argv...)
 		}
 		argv = append(append([]string{r.bwrap}, args...), append([]string{"--"}, argv...)...)
@@ -739,11 +740,25 @@ func hasEnv(env []string, key string) bool {
 // private network: the connection could only time out.
 const SSHRefusal = "galactus: ssh does not work inside a session: the network of a session is an HTTP(S) proxy. Use an https:// remote; pushes and pull requests go through galactus ship."
 
+// addGitConfig adds a git setting to those env carries already.
+func addGitConfig(env []string, key, value string) []string {
+	n := 0
+	env = slices.DeleteFunc(env, func(kv string) bool {
+		v, ok := strings.CutPrefix(kv, "GIT_CONFIG_COUNT=")
+		if ok {
+			n, _ = strconv.Atoi(v)
+		}
+		return ok
+	})
+	i := strconv.Itoa(n)
+	return append(env, "GIT_CONFIG_COUNT="+strconv.Itoa(n+1), "GIT_CONFIG_KEY_"+i+"="+key, "GIT_CONFIG_VALUE_"+i+"="+value)
+}
+
 // egressEnv points the programs in a sandbox with a private network at the
 // forwarder. Both spellings are set because tools disagree on which they
 // read (curl, pip, cargo, go, npm and nix read one or the other);
 // NODE_USE_ENV_PROXY makes Node's built-in fetch honour them. git reads the
-// variables too; http.proxy is set as well so that a repository's own
+// variables too; http.proxy is set as well (addGitConfig) so that a repository's own
 // config cannot say otherwise by accident, and its ssh transport is
 // replaced by a command that says why it cannot work.
 func egressEnv() []string {
@@ -754,7 +769,6 @@ func egressEnv() []string {
 		"NO_PROXY=localhost,127.0.0.1,::1", "no_proxy=localhost,127.0.0.1,::1",
 		"NODE_USE_ENV_PROXY=1",
 		"npm_config_proxy=" + proxy, "npm_config_https_proxy=" + proxy,
-		"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=http.proxy", "GIT_CONFIG_VALUE_0=" + proxy,
 		"GIT_SSH_COMMAND=/bin/sh -c 'echo \"" + SSHRefusal + "\" >&2; exit 1' galactus-ssh",
 	}
 }

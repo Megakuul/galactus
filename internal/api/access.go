@@ -404,6 +404,12 @@ func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) {
 	if err := s.auth.deleteUserPasskeys(r.Context(), id); err != nil {
 		s.log.Error("api: deleting the passkeys of a removed user", "user", id, "err", err)
 	}
+	if in := s.deps.Integrations; in != nil && in.Users != nil {
+		if err := in.Users.ForgetUser(id); err != nil {
+			s.log.Error("api: deleting the commit identity of a removed user", "user", id, "err", err)
+		}
+		in.identityChanged()
+	}
 	s.log.Info("api: user removed", "user", id, "by", me.ID)
 	writeJSON(w, http.StatusOK, empty)
 }

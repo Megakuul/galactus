@@ -23,6 +23,8 @@ package nodes
 //     has more memory available than the reserve it keeps for itself plus what
 //     the job reserves. This is the one place where live load decides, because
 //     the programs of the machine's user are in no reservation.
+//   - its helper is not about to restart as a newer version, for which it
+//     waits until the running jobs have ended (proto.Load.Updating).
 //   - the node is not kept free for another job (see Aging) and no earlier
 //     attempt to start this job there was interrupted (see Run).
 //
@@ -386,6 +388,7 @@ const (
 	fitReserved                // kept free for an older job
 	fitBusy                    // reservation or job cap
 	fitShort                   // the machine itself is short of memory or disk space
+	fitUpdating                // its helper is about to restart as a newer version
 	fitOK
 )
 
@@ -417,6 +420,9 @@ func (s *Service) fitLocked(j *job, ns *nodeState) (nodeFit, candidate) {
 	}
 	if n.Short(j.reserveMem) != "" {
 		return fitShort, candidate{}
+	}
+	if n.Load.Updating {
+		return fitUpdating, candidate{}
 	}
 	cpu := n.Capabilities.CPU
 	freeCores := limCores - max(usedCores, n.Load.JobCores)
@@ -478,6 +484,7 @@ func waitDetail(why [fitOK][]string) string {
 	}{
 		{fitBusy, "busy"},
 		{fitShort, "short of memory or disk space"},
+		{fitUpdating, "about to update its helper"},
 		{fitReserved, "kept free for an older job"},
 		{fitPaused, "paused"},
 		{fitOffline, "offline"},

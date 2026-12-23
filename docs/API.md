@@ -781,7 +781,7 @@ next operation, without a restart.
 | GET | `/settings/integrations` | -> `Integrations` |
 | PUT | `/settings/integrations/github` | `{"token": "...", "owner": "..."}` -> `Integrations`. **Needs a fresh passkey confirmation** |
 | PUT | `/settings/integrations/git` | `{"name": "...", "email": "...", "assisted_by": bool}` -> `Integrations` |
-| GET | `/meta` | additionally `"github_configured": bool`: whether a token is in force |
+| GET | `/meta` | additionally `"github_configured": bool`: whether a token is in force, and `"github_owners": [string]`: where new repositories can be created (the default first; empty for users who may not create projects) |
 
 - `PUT /settings/integrations/github`: both fields are optional, at least
   one must be there, and a field that is absent is left alone.
@@ -805,8 +805,8 @@ next operation, without a restart.
   sessions and by Galactus itself. 400 with a message for the user when
   `name` is empty or longer than 100 characters, `email` is not of the form
   `local@domain`, or either contains a line break, another control
-  character, `<` or `>`. It applies to processes started and working trees
-  created from then on; commits that exist are not rewritten. A project
+  character, `<` or `>`. It is the default for users without an identity of
+  their own (below) and applies at once; commits that exist are not rewritten. A project
   with hidden AI traces should use the owner's own name and address here,
   since this is what GitHub shows as the author.
   `assisted_by` (optional; absent leaves it alone, off by default) makes
@@ -817,6 +817,44 @@ next operation, without a restart.
   file.
 - No event is published for these changes; a client that shows them reads
   `GET /settings/integrations` again after its own `PUT`.
+
+## Further GitHub accounts
+
+`Integrations.github` also has `"accounts": [GitHubAccount]`, tokens beside
+the main one: `{"id", "login", "owners": [string], "checked_at", "error"}`.
+`owners` are the users and organisations whose repositories are reached with
+that token, for git and for the REST API; every other repository uses the main
+token. An owner belongs to one account at most.
+
+| Method | Path | Body -> Response |
+|---|---|---|
+| POST | `/settings/integrations/github/accounts` | `{"token": "...", "owners": [...]}` -> `Integrations` |
+| PUT | `/settings/integrations/github/accounts/{id}` | `{"owners": [...], "token"?: "..."}` -> `Integrations` |
+| DELETE | `/settings/integrations/github/accounts/{id}` | -> `Integrations` |
+
+All three are for administrators and need a fresh passkey confirmation. A
+token is checked like the main one before it is stored and is never returned.
+Without `owners` a new account is for the login of its token. 409 when an owner
+has another account. `POST /projects` takes `github_owner` (optional): who gets
+the repository made with `create_remote`.
+
+## The user's own commit identity
+
+Every user has one for the commits agents make on their request:
+`{"name", "email", "sign": bool, "public_key": "ssh-ed25519 ..."|"", "default": {"name", "email"}}`.
+`default` is the installation's identity (`PUT /settings/integrations/git`),
+which applies while name and email are empty.
+
+| Method | Path | Body -> Response |
+|---|---|---|
+| GET | `/me/git` | -> the above |
+| PUT | `/me/git` | `{"name", "email", "sign"}`; name and email both empty: the default again |
+| POST | `/me/git/key` | makes a signing key, in place of an earlier one. **Needs a fresh passkey confirmation** |
+| DELETE | `/me/git/key` | removes it and stops signing. **Needs a fresh passkey confirmation** |
+
+`sign` needs a key and an identity (400), and an address another user commits
+with is refused (409). Changes reach running sessions at once. The private key
+is never returned.
 
 ## What the token needs
 
@@ -929,6 +967,19 @@ and `capabilities.owner.isolation` is in force. `Node.capabilities` reports:
 | `isolation_level` | the level in force; omitted by helpers that know no levels |
 | `isolation_unavailable` | `{level: reason}` for levels that do not work on the machine |
 | `jobs_refused` | why the node runs no jobs at all; omitted when it does |
+
+`container_rt` names what isolates the jobs of a Linux node: `podman 5.4.0`,
+`docker ...` or `bubblewrap 0.13.1` (D77).
+
+`Node.capabilities.update` (omitted by older helpers) is what a helper says
+about its own updates (D78). It is for display; nothing in this API starts one.
+`mode` is `auto`, `off` (by the machine's owner), `nixos` or `nixos-timer` (the
+program comes from the machine's configuration) or `none` (not from a signed
+release); `available` is the version of a newer signed build, `waiting` is true
+when it is verified and waits for jobs to end, `reverted` names a version that
+did not work and was taken back, and `error` says why the last look failed.
+`Node.load.updating` is true just before the change; the node gets no new jobs
+then.
 
 A job on a node that refuses jobs fails with `reason: "start_failed"` and that
 reason.

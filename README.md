@@ -180,4 +180,6 @@ OS, deployment targets and backups: [docs/deploy.md](docs/deploy.md).
 
 ## Licence
 
-MIT. See `LICENSE`.
+MIT. See `LICENSE`. The Linux node helper carries unchanged builds of bubblewrap
+(LGPL-2.0-or-later) and pasta (GPL-2.0-or-later) as separate programs; see
+`internal/node/tools/README.md`.

@@ -159,6 +159,7 @@ type CreateProject struct {
 	Name         string    `json:"name"`
 	GitHubRepo   string    `json:"github_repo"`   // existing repo to clone, or empty
 	CreateRemote bool      `json:"create_remote"` // create a private GitHub repo
+	GitHubOwner  string    `json:"github_owner"`  // who gets the new repo; empty: the installation's owner
 	DefaultAgent AgentKind `json:"default_agent"`
 	AITraces     string    `json:"ai_traces"` // empty: hidden
 	Audience     string    `json:"audience"`  // empty: balanced

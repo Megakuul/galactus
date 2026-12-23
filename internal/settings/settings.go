@@ -4,13 +4,15 @@
 //	github-token   a secret, one file each, mode 0600
 //	settings.json  the values that are not secret
 //
+// and beside them further GitHub tokens (github.go) and the users' commit
+// identities (usergit.go).
+//
 // A value set here wins over the configuration file; while it is unset the
 // configuration file's value applies, so an installation that was set up
 // with files keeps working untouched.
 package settings
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -20,6 +22,7 @@ import (
 	"sync"
 
 	"github.com/megakuul/galactus/internal/config"
+	"github.com/megakuul/galactus/internal/core"
 )
 
 const (
@@ -55,6 +58,9 @@ type Store struct {
 
 	mu     sync.RWMutex
 	values Values // as stored, without the configuration file's values
+	// accounts and users are replaced, never changed in place.
+	accounts []core.GitHubAccount
+	users    map[string]core.UserGit
 }
 
 // New creates the directory (0700) and loads settings.json.
@@ -70,15 +76,14 @@ func New(cfg config.Config) (*Store, error) {
 	if err := os.Chmod(s.dir, 0o700); err != nil {
 		return nil, fmt.Errorf("settings: %w", err)
 	}
-	b, err := os.ReadFile(filepath.Join(s.dir, valuesFile))
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-	case err != nil:
-		return nil, fmt.Errorf("settings: %w", err)
-	default:
-		if err := json.Unmarshal(b, &s.values); err != nil {
-			return nil, fmt.Errorf("settings: %s: %w", filepath.Join(s.dir, valuesFile), err)
-		}
+	if err := readJSON(filepath.Join(s.dir, valuesFile), &s.values); err != nil {
+		return nil, err
+	}
+	if err := s.loadAccounts(); err != nil {
+		return nil, err
+	}
+	if err := s.loadUsers(); err != nil {
+		return nil, err
 	}
 	return s, nil
 }
@@ -174,11 +179,7 @@ func (s *Store) Update(change func(*Values)) error {
 	v.GitHubOwner = strings.TrimSpace(v.GitHubOwner)
 	v.GitName = strings.TrimSpace(v.GitName)
 	v.GitEmail = strings.TrimSpace(v.GitEmail)
-	b, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := writeAtomic(filepath.Join(s.dir, valuesFile), append(b, '\n')); err != nil {
+	if err := writeJSON(filepath.Join(s.dir, valuesFile), v); err != nil {
 		return err
 	}
 	s.values = v

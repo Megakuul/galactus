@@ -186,8 +186,10 @@ shared account, a member's job on a shared node. Limits to know:
   are inside the sandbox of every session that runs on it, and an agent can
   be told to print them. Share accounts only with people you would give the
   subscription to.
-- Everybody pushes and opens pull requests through the installation's one
-  GitHub token, so GitHub shows the same author for all users.
+- Everybody pushes and opens pull requests through the installation's GitHub
+  tokens (one per owner of repositories, D79), so GitHub shows the token's user
+  as who pushed and who opened the pull request. The commits name the person
+  who asked, if they set that up.
 - Deploy keys, targets, deployments and backups are for administrators only
   in the web API. A session in a project can still deploy to that project's
   targets where the target allows sessions (D15), whoever steers it: do not
@@ -250,9 +252,9 @@ its first message.
   machines side by side, how much memory that takes on the server, and
   `TestRollout` and `TestClusterInstall` (virtual machines) since that change:
   jobs on the nodes had no `/dev/kvm`.
-- **A server with its SSH keys in an unusual place** (D77), as from the console:
+- **A server with its SSH keys in an unusual place** (D81), as from the console:
   a virtual machine that runs no installer, with sshd on port 2222 and its keys
-  only in `/srv/ssh-keys/%u`. With the script from before D77 the installer
+  only in `/srv/ssh-keys/%u`. With the script from before D81 the installer
   rejected the key and nixos-anywhere tried for ever. With it
   the machine was installed from start to finish and joined the cluster
   (`TestServerInstallOddKeys`, passed on 2026-12-23, emulated, 34 minutes); it joins
@@ -324,6 +326,40 @@ Not run: the new helper on the owner's desktop and laptop; `strong` with a GPU,
 with a VPN or on a distribution other than NixOS; Xcode and simulators in the
 macOS sandbox. Windows only compiles, and has no isolation to test.
 
+### Bubblewrap and updates of the helper (D77, D78): what was run
+
+- **Bubblewrap** (`checks.vm-bubblewrap`, a NixOS VM without podman, `newuidmap`
+  or subordinate ids; emulated, without KVM): the helper picks its own bubblewrap
+  and says so. A job reaches neither the machine's localhost, its abstract
+  sockets nor the helper's files, has no capabilities and cannot change its
+  limits; `strong` is refused; core and memory limits, changing them while a job
+  runs, running out of memory, pause, cancel, tunnels and artifacts work. With
+  user namespaces turned off no isolation is promised. `vm-isolation` passes with
+  podman and bubblewrap next to each other. The VM has no internet, so name
+  resolution from inside a sandbox was not seen to work.
+- **Updating, a bad signature and going back** (`TestUpdate`,
+  `cmd/galactus-node/update_test.go`): real programs, signed with a key of the
+  test, against a stand-in control plane, on Linux and on a real Mac (M4). A
+  foreign signature, a changed download, an update that waits for a job, a
+  restart, a version that crashes, one that does not connect, one that is
+  cleared because the control plane was away, the owner's settings kept, updates
+  turned off, and a stop with a job running.
+- **Windows:** the same test only under Wine, which cannot run the helper's jobs,
+  so waiting for one was left out there. Not run on real Windows: the owner's
+  Windows Server still refuses every job with "The parameter is incorrect". The
+  release workflow runs it on Windows Server before anything is published.
+- **The NixOS timer:** its script with stand-ins for nix, systemd and the helper
+  (`TestNixUpdateTimer`); that the module evaluates.
+- **The console:** headless Chromium against the demo server, wide and
+  phone-sized.
+
+Not run: the release workflow itself and a signature with the real key, which
+its owner has to make first (`just node-signing-key`; until then helpers do not
+update); a helper that updates from GitHub; an update under a real systemd,
+launchd or Windows service, or of `nix run` with the podman it brings along; the
+timer on a real NixOS machine; bubblewrap with a GPU, a display, on arm64 or on a
+distribution other than NixOS.
+
 ### Room a machine keeps for itself (D74): what was run
 
 - Rules, scheduler, rerun and console: Go and JavaScript tests, and the limits
@@ -343,6 +379,22 @@ Not run: a machine really driven out of memory or disk; Windows (only
 compiled); the 90 % cap of the nix daemon in the NixOS module (evaluated only).
 The guard looks once a second, so a program outside of any limit that takes
 gigabytes within that second is left to the kernel.
+
+### GitHub accounts and commits per user (D79, D80): what was run
+
+- Go and JavaScript tests, and `TestCommitsOfTwoUsers` end to end with the
+  stand-in CLI and a fake GitHub: an organisation reached only by a further
+  token; two users prompting one session; commits signed, checked by git with
+  the real `ssh-keygen`; a signature for somebody else refused. Also in
+  bubblewrap, on `thebeast`, with a wrapper that leaves out the host name and a
+  `/proc` of its own, which a job's container may not set.
+  The sandboxed tests of `internal/session` fail on `thebeast` without that
+  wrapper and pass with it.
+- The console in headless Chromium against the demo server.
+
+Not run: GitHub.com with two real tokens, and its "Verified" mark for these
+signatures. A project's very first commit ("Start ...") names its creator but is
+not signed.
 
 ### Production cluster: what was run
 
@@ -423,7 +475,8 @@ in `TestCollectDeterministic`, `TestCollectThisMachine` (no os-release),
 the same machine outside it. the unix-socket tests fail with a long temporary
 directory, as a node's jobs have; `just` sets `TMPDIR=/tmp`, set it yourself
 for a bare `go test`. `internal/agentapi`
-`TestArtifactCapsProp` fails on a case-insensitive file system (macOS).
+`TestArtifactCapsProp` fails on a case-insensitive file system (macOS), and
+`internal/node/runner` `TestCancelKillsWholeTree/soft` on the Mac mini, also before D77.
 `internal/app` needs Linux. `internal/session` `TestBackgroundWork` failed once in a full run and passes alone (timing). One e2e run of the usage-limit scenario failed
 and passed on the next run without a change.
 

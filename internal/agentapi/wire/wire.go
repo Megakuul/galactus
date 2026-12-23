@@ -41,6 +41,7 @@ const (
 	PathShip           = "/v1/ship"                      // POST PRRequest -> ShipResult
 	PathStatus         = "/v1/status"                    // GET -> Status
 	PathSync           = "/v1/sync"                      // POST -> SyncResult
+	PathSignCommit     = "/v1/sign-commit"               // POST SignRequest -> SignResponse
 	PathDoctor         = "/v1/doctor"                    // GET -> Doctor
 	PathModels         = "/v1/models"                    // GET -> map[core.AgentKind]core.AgentCatalog
 	PathArtifacts      = "/v1/artifacts"                 // GET -> []Artifact, POST ?name= (body: the file) -> Artifact
@@ -53,6 +54,17 @@ const (
 	PathExec           = "/v1/targets/{target}/exec"     // POST ExecRequest, upgrades to frames
 	PathBackups        = "/v1/targets/{target}/backups"  // GET -> Backups, POST -> core.BackupSnapshot
 )
+
+// SignRequest asks for a signature over a git commit, as git hands it to its
+// signing program.
+type SignRequest struct {
+	Commit []byte `json:"commit"`
+}
+
+// SignResponse carries the armored SSH signature.
+type SignResponse struct {
+	Signature string `json:"signature"`
+}
 
 // RunUpgrade is the Upgrade token for PathRun and PathExec. After the 101
 // response the connection carries frames in both directions.

@@ -304,7 +304,7 @@ func scrubForms(token string) map[string]string {
 
 func gitErrorWith(t testing.TB, svc *Service, e1, e2 string) string {
 	t.Helper()
-	_, err := svc.gitWith(context.Background(), t.TempDir(), gitOpts{auth: true, env: []string{"FAKE_ERR1=" + e1, "FAKE_ERR2=" + e2}}, "fetch", "origin")
+	_, err := svc.gitWith(context.Background(), t.TempDir(), gitOpts{auth: "me/x", env: []string{"FAKE_ERR1=" + e1, "FAKE_ERR2=" + e2}}, "fetch", "origin")
 	if err == nil {
 		t.Fatal("fake git succeeded")
 	}

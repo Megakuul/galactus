@@ -170,6 +170,11 @@ func (a *App) build() error {
 		return err
 	}
 	a.Projects.TokenSource = a.Settings.GitHubToken
+	a.Projects.TokenFor = a.Settings.GitHubTokenFor
+	a.Projects.UserIdentity = func(userID string) (name, email string) {
+		id := a.Settings.IdentityFor(userID)
+		return id.Name, id.Email
+	}
 	a.Projects.Identity = func() (owner, name, email string) {
 		v := a.Settings.Get()
 		return v.GitHubOwner, v.GitName, v.GitEmail
@@ -210,6 +215,10 @@ func (a *App) build() error {
 		SocketDir:     filepath.Join(cfg.DataDir, "sock"),
 		ArtifactsDir:  filepath.Join(cfg.DataDir, "artifacts"),
 		PreviewDomain: cfg.PreviewDomain,
+		// a.Sessions exists by the time a session can ask.
+		SignCommit: func(sessionID string, commit []byte) (string, error) {
+			return a.Settings.SignCommit(a.Sessions.Prompter(sessionID), commit)
+		},
 		// agentapi cannot name the result types of internal/project. The
 		// conversions stop compiling when the two shapes drift apart, which
 		// is the moment somebody has to look.
@@ -241,10 +250,7 @@ func (a *App) build() error {
 			}
 			return out, err
 		},
-		Identity: func() (name, email string) {
-			v := a.Settings.Get()
-			return v.GitName, v.GitEmail
-		},
+		Identity:    a.Settings.IdentityFor,
 		Deployments: a.deploymentsFor,
 	}); err != nil {
 		return fmt.Errorf("sessions: %w", err)
@@ -325,9 +331,13 @@ func (a *App) build() error {
 				return a.Settings.Update(func(v *settings.Values) { v.GitHubOwner = owner })
 			},
 			SetGitIdentity: func(name, email string) error {
+				defer a.Sessions.RefreshIdentity()
 				return a.Settings.Update(func(v *settings.Values) { v.GitName, v.GitEmail = name, email })
 			},
-			AssistedBy: func() bool { return a.Settings.Get().GitAssisted },
+			Accounts:        a.Settings,
+			Users:           a.Settings,
+			IdentityChanged: a.Sessions.RefreshIdentity,
+			AssistedBy:      func() bool { return a.Settings.Get().GitAssisted },
 			SetAssistedBy: func(on bool) error {
 				return a.Settings.Update(func(v *settings.Values) { v.GitAssisted = on })
 			},

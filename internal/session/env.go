@@ -22,23 +22,9 @@ var passthroughEnv = []string{"SSL_CERT_FILE", "SSL_CERT_DIR", "NIX_SSL_CERT_FIL
 // galactusd's own environment reaches an agent, which also keeps the CLIs on
 // their subscription login (an API key in the environment would win).
 func (m *Manager) baseEnv(tty bool) []string {
-	name, email := m.cfg.GitName, m.cfg.GitEmail
-	if m.deps.Identity != nil {
-		n, e := m.deps.Identity()
-		if n != "" {
-			name = n
-		}
-		if e != "" {
-			email = e
-		}
-	}
 	env := []string{
 		"PATH=" + m.sb.Path(),
 		"LANG=C.UTF-8",
-		"GIT_AUTHOR_NAME=" + name,
-		"GIT_AUTHOR_EMAIL=" + email,
-		"GIT_COMMITTER_NAME=" + name,
-		"GIT_COMMITTER_EMAIL=" + email,
 	}
 	if tty {
 		env = append(env, "TERM=xterm-256color", "COLORTERM=truecolor")
@@ -82,6 +68,7 @@ func (r *run) spec(argv, extraEnv []string, pty *sandbox.Winsize) sandbox.Spec {
 		"GALACTUS_SOCKET="+r.socket,
 		"GALACTUS_SESSION="+r.id,
 	)
+	env = append(env, gitConfigEnv(ro)...)
 	env = append(env, extraEnv...)
 	env = append(env, testAgentEnv...)
 	spec := sandbox.Spec{

@@ -67,8 +67,16 @@ export function isolationWarning(n) {
   return { refuses: false, text: 'Not isolated: jobs run as the machine’s user', title: 'Jobs can read and write everything that user can' };
 }
 
+/** What puts jobs into containers there, null without: {name, text}. */
+export function runtime(n) {
+  const [name, ...version] = (capsOf(n).container_rt || '').split(' ');
+  if (!name) return null;
+  return { name, text: [name[0].toUpperCase() + name.slice(1), ...version].join(' ') };
+}
+
 /** What jobs get right now, in a few words. */
 export function current(n) {
-  const how = { container: 'Rootless containers', sandbox: 'macOS sandbox' }[capsOf(n).isolation] || 'None: jobs run as the machine’s user';
+  const rt = runtime(n);
+  const how = { container: rt ? rt.text : 'Rootless containers', sandbox: 'macOS sandbox' }[capsOf(n).isolation] || 'None: jobs run as the machine’s user';
   return knowsLevels(n) ? `${how} (${NAME[capsOf(n).isolation_level] || capsOf(n).isolation_level})` : how;
 }

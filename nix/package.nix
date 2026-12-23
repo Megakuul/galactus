@@ -22,6 +22,8 @@
   callPackage,
   gobuild-nix,
   version,
+  commit ? "",
+  released ? "",
   cmd,
   goos ? null,
   goarch ? null,
@@ -61,8 +63,10 @@ stdenv.mkDerivation {
     # -v names the packages that are compiled here. With a current lock that
     # is the main package alone: any other one was missing from the parts.
     go build -v -o $out/bin/ -ldflags="-s -w -X main.version=${version}${
-      lib.concatMapStrings (f: " ${f}") ldflags
-    }" ${path}
+      lib.optionalString (
+        cmd == "galactus-node" && commit != ""
+      ) " -X main.commit=${commit} -X main.released=${released}"
+    }${lib.concatMapStrings (f: " ${f}") ldflags}" ${path}
     runHook postBuild
   '';
 

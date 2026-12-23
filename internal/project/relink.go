@@ -46,7 +46,7 @@ func (s *Service) SetRepository(ctx context.Context, id, repo string) (core.Proj
 	}
 	defer os.RemoveAll(tmp)
 	fresh := filepath.Join(tmp, "repo.git")
-	if _, err := s.gitAuth(ctx, tmp, "clone", "--bare", "--quiet", s.remoteURL(repo), fresh); err != nil {
+	if _, err := s.gitAuth(ctx, tmp, repo, "clone", "--bare", "--quiet", s.remoteURL(repo), fresh); err != nil {
 		return core.Project{}, cloneError(repo, err)
 	}
 	oldFormat, err := s.objectFormat(ctx, p)
@@ -74,7 +74,7 @@ func (s *Service) SetRepository(ctx context.Context, id, repo string) (core.Proj
 		}
 		ref := "refs/heads/" + p.DefaultBranch
 		// An empty lease: the branch must still not exist.
-		if _, err := s.gitAuth(ctx, s.repoDir(p), "push", "--quiet", "--force-with-lease="+ref+":", s.remoteURL(repo), ref+":"+ref); err != nil {
+		if _, err := s.gitAuth(ctx, s.repoDir(p), repo, "push", "--quiet", "--force-with-lease="+ref+":", s.remoteURL(repo), ref+":"+ref); err != nil {
 			return core.Project{}, fmt.Errorf("first push to %s: %w", repo, err)
 		}
 		err = s.moveOrigin(ctx, p, next)
@@ -128,7 +128,7 @@ func (s *Service) moveOrigin(ctx context.Context, old, next core.Project) error 
 		return err
 	}
 	steps := func() error {
-		if _, err := s.gitAuth(ctx, repo, "fetch", "--quiet", "--prune", "--no-tags", "origin"); err != nil {
+		if _, err := s.gitAuth(ctx, repo, next.GitHubRepo, "fetch", "--quiet", "--prune", "--no-tags", "origin"); err != nil {
 			return err
 		}
 		sha, err := s.revParse(ctx, repo, "refs/remotes/origin/"+next.DefaultBranch)
@@ -180,7 +180,7 @@ func (s *Service) replaceRepo(ctx context.Context, old, next core.Project, fresh
 	if err := s.configureOrigin(ctx, fresh, next.GitHubRepo); err != nil {
 		return err
 	}
-	if _, err := s.gitAuth(ctx, fresh, "fetch", "--quiet", "--prune", "origin"); err != nil {
+	if _, err := s.gitAuth(ctx, fresh, next.GitHubRepo, "fetch", "--quiet", "--prune", "origin"); err != nil {
 		return err
 	}
 	repo := s.repoDir(old)

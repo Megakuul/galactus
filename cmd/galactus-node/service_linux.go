@@ -128,7 +128,7 @@ func platformInstall(e *svcEnv) error {
 		}
 	}
 	if len(missing) > 0 {
-		e.say("  not on that PATH: %s. Without podman jobs are not isolated; without nix and git, projects with a flake cannot build their toolchain.", strings.Join(missing, ", "))
+		e.say("  not on that PATH: %s. Without podman jobs are isolated with the bubblewrap the helper brings along, which does not do for --isolation=strong; without nix and git, projects with a flake cannot build their toolchain.", strings.Join(missing, ", "))
 	}
 
 	byHand := fmt.Sprintf("systemctl --user daemon-reload && systemctl --user enable --now %s", unitName)
@@ -161,7 +161,7 @@ func platformInstall(e *svcEnv) error {
 	if e.nixOS {
 		e.say("\nOn NixOS the declarative way is better: the services.galactus-node module (nix/node-module.nix, docs/deploy.md) runs this same user service and also sets up what this command cannot, because it needs root: rootless podman, subordinate ids and cgroup delegation, which is what makes jobs run in containers with enforced limits. With the module in your configuration, remove this one with `galactus-node service uninstall`.")
 	} else {
-		e.say("\nJobs run in containers only with rootless podman, and their core and memory limits are enforced only with cgroup controllers delegated to your user; both are root's to set up (docs/node-install.md, Linux).")
+		e.say("\nJobs are isolated with rootless podman, or without it with the bubblewrap the helper brings along. Both take user namespaces, and core and memory limits that the kernel enforces take cgroup controllers delegated to your user; these are root's to set up (docs/node-install.md, Linux).")
 	}
 	return nil
 }

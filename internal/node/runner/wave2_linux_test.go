@@ -88,8 +88,9 @@ func TestContainerNotes(t *testing.T) {
 
 // TestContainerResize: the size of the terminal inside a container follows
 // the job's spec and a later resize.
-func TestContainerResize(t *testing.T) {
-	r := containerRunner(t)
+func TestContainerResize(t *testing.T) { inContainers(t, containerResize) }
+
+func containerResize(t *testing.T, r *Runner) {
 	rec := newRecorder()
 	spec := sh("tty", `stty size; trap 'stty size; exit 0' WINCH; while :; do sleep 0.05; done`)
 	spec.TTY, spec.TTYCols, spec.TTYRows = true, 90, 20
@@ -107,13 +108,17 @@ func TestContainerResize(t *testing.T) {
 	}
 }
 
-// containerRunners returns a container runner where one works.
+// containerRunners returns the container runners that work here.
 func containerRunners(t *testing.T) map[string]*Runner {
+	out := map[string]*Runner{}
 	root := t.TempDir()
-	if _, err := detectContainer(&Config{WorkRoot: root, HelperPath: os.Args[0]}); err != nil {
-		return nil
+	if _, err := detectContainer(&Config{WorkRoot: root, HelperPath: os.Args[0]}); err == nil {
+		out["container"] = newRunner(t, Config{Mode: "container", WorkRoot: root, Threads: 8, MemoryBytes: 8 << 30})
 	}
-	return map[string]*Runner{"container": newRunner(t, Config{Mode: "container", WorkRoot: root, Threads: 8, MemoryBytes: 8 << 30})}
+	if cfg, ok := bwrapConfig(t); ok {
+		out["bubblewrap"] = newRunner(t, cfg)
+	}
+	return out
 }
 
 // removeEmptyTestSlices stops the systemd slice the scope limiter puts jobs

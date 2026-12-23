@@ -96,9 +96,27 @@ func groupUsage(pgid int) (cpu float64, rss uint64, ok bool) {
 func detectLaunchers(cfg *Config) (*launchers, error) {
 	var notes []string
 	if cfg.Mode == "" || cfg.Mode == "container" {
+		var ls *launchers
 		l, err := detectContainer(cfg)
 		if err == nil {
-			ls := &launchers{none: always(l), auto: l, standard: always(l), strong: once(l.strengthen)}
+			ls = &launchers{none: always(l), auto: l, standard: always(l), strong: once(l.strengthen)}
+		} else {
+			why := containerNotes(err)
+			removeStaleBwrap(cfg.WorkRoot)
+			b, berr := detectBwrap(cfg)
+			if berr == nil {
+				if cfg.Runtime != RuntimeBubblewrap {
+					b.notes = append(b.notes, "jobs run in bubblewrap, which the helper brings along, because podman does not work here ("+podmanProblem(err)+")")
+				}
+				ls = &launchers{none: always(b), auto: b, standard: always(b),
+					strong: never("strong isolation needs podman, and that does not work here: %s (to change that: %s)", podmanProblem(err), isolationFix(cfg.Mode, exists("/etc/NIXOS")))}
+			} else {
+				notes = append(notes, why...)
+				notes = append(notes, "bubblewrap cannot take the place of a container runtime here: "+berr.Error())
+				err = errors.Join(err, fmt.Errorf("bubblewrap: %w", berr))
+			}
+		}
+		if ls != nil {
 			if cfg.Mode == "" {
 				ls.none = once(func() (launcher, error) { return detectNative(cfg, nil) })
 			}
@@ -107,7 +125,6 @@ func detectLaunchers(cfg *Config) (*launchers, error) {
 		if cfg.Mode == "container" {
 			return nil, fmt.Errorf("container mode requested but not usable: %w", err)
 		}
-		notes = append(notes, containerNotes(err)...)
 	} else if cfg.Mode != "native" {
 		return nil, fmt.Errorf("unknown mode %q", cfg.Mode)
 	}
@@ -117,6 +134,21 @@ func detectLaunchers(cfg *Config) (*launchers, error) {
 	}
 	no := never("%s (to change that: %s)", Info{Notes: notes}.WhyNotIsolated(), isolationFix(cfg.Mode, exists("/etc/NIXOS")))
 	return &launchers{none: always(l), auto: l, standard: no, strong: no}, nil
+}
+
+// podmanProblem is the first line of what went wrong with podman.
+func podmanProblem(err error) string {
+	parts := []error{err}
+	if j, ok := err.(interface{ Unwrap() []error }); ok {
+		parts = j.Unwrap()
+	}
+	for _, e := range parts {
+		if strings.HasPrefix(e.Error(), "podman") || len(parts) == 1 {
+			line, _, _ := strings.Cut(strings.TrimPrefix(e.Error(), "podman: "), "\n")
+			return line
+		}
+	}
+	return err.Error()
 }
 
 // isolationFix is what makes containers work on this machine.

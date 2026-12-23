@@ -84,7 +84,7 @@ func serviceLog(stateDir string) string {
 // defaultStateDir: the installed helper means the service's node, so that
 // `status` and `config` need no --state-dir; any other copy means the user's.
 func defaultStateDir() (string, error) {
-	exe, err := os.Executable()
+	exe, err := installedExe()
 	if err == nil {
 		if dir, err := programDir(); err == nil && strings.EqualFold(filepath.Dir(exe), dir) {
 			return serviceStateDir()

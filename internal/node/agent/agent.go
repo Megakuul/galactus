@@ -206,6 +206,10 @@ func (a *Agent) setStatus(f func(*Status)) {
 	}
 }
 
+// Republish hands the unchanged status to OnStatus again, for what the
+// helper adds to it.
+func (a *Agent) Republish() { a.setStatus(func(*Status) {}) }
+
 func (a *Agent) setConnected(on bool, s *session) {
 	a.mu.Lock()
 	a.connected, a.sess = on, s
@@ -782,6 +786,10 @@ func (a *Agent) Drain(ctx context.Context) {
 		}
 	}
 }
+
+// Delivered reports whether the control plane has everything about the jobs
+// of this node, and none of them goes on.
+func (a *Agent) Delivered() bool { return !a.undelivered() }
 
 // ScreenshotsOff is the refusal a screenshot request gets while the owner
 // of the machine has not allowed captures of its display.

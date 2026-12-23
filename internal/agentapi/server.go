@@ -99,6 +99,10 @@ type Deps struct {
 	// same way from (*project.Service).CheckoutStatus. Nil: a Projects that
 	// implements CheckoutStatuser is used; otherwise status goes without.
 	CheckoutStatus func(ctx context.Context, projectID, sessionID string) (core.CheckoutStatus, error)
+
+	// SignCommit signs a git commit with the key of the user the session
+	// works for right now. Nil: no commit is signed.
+	SignCommit func(sessionID string, commit []byte) (signature string, err error)
 }
 
 type Server struct {
@@ -388,6 +392,7 @@ func newSession(srv *Server, s core.Session, dir, path string) *session {
 	mux.HandleFunc("POST "+wire.PathShip, ss.handleShip)
 	mux.HandleFunc("GET "+wire.PathStatus, ss.handleStatus)
 	mux.HandleFunc("POST "+wire.PathSync, ss.handleSync)
+	mux.HandleFunc("POST "+wire.PathSignCommit, ss.handleSignCommit)
 	mux.HandleFunc("GET "+wire.PathDoctor, ss.handleDoctor)
 	mux.HandleFunc("GET "+wire.PathModels, ss.handleModels)
 	mux.HandleFunc("GET "+wire.PathArtifacts, ss.handleArtifacts)

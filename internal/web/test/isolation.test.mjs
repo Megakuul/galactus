@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { choices, isolationWarning, levelOf, meaning, refusal } from '../ui/static/js/lib/isolation.js';
+import { choices, current, isolationWarning, levelOf, meaning, refusal, runtime } from '../ui/static/js/lib/isolation.js';
 
 const node = (capabilities, limits = {}) => ({ capabilities: { os: 'linux', isolation: 'container', isolation_level: 'auto', ...capabilities }, limits });
 const values = (n) => choices(n).map((c) => c.value);
@@ -33,4 +33,11 @@ test('a warning is for what nobody chose', () => {
   // Older helpers.
   assert.equal(isolationWarning(node({ isolation: 'none', isolation_level: '', owner: { require_isolation: true } })).refuses, true);
   assert.equal(refusal(node({ isolation_level: '', owner: { require_isolation: true } })), '');
+});
+
+test('what isolates the jobs is named', () => {
+  assert.equal(current(node({ container_rt: 'podman 5.4.0' })), 'Podman 5.4.0 (Auto)');
+  assert.equal(current(node({ container_rt: 'bubblewrap 0.13.1', isolation_level: 'standard' })), 'Bubblewrap 0.13.1 (Standard)');
+  assert.equal(runtime(node({ container_rt: 'bubblewrap 0.13.1' })).name, 'bubblewrap');
+  assert.equal(runtime(node({})), null);
 });

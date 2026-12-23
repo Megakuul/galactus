@@ -68,12 +68,11 @@ type Deps struct {
 	// session's CLI (*project.Service.AgentPolicy, converted by
 	// internal/app: this package does not import internal/project).
 	AgentPolicy func(ctx context.Context, projectID string) (AgentPolicy, error)
-	// Identity, when set, supplies the name and e-mail of commits in place
-	// of the configuration's git_name and git_email. It is asked whenever a
-	// process is started, so what the owner sets in the console applies to
-	// the next process without a restart; an empty value falls back to the
-	// configuration's.
-	Identity func() (name, email string)
+	// Identity, when set, supplies who commits asked for by a user are made
+	// as ("" for nobody in particular), in place of the configuration's
+	// git_name and git_email. An empty value falls back to those. It is
+	// asked at every turn and by RefreshIdentity.
+	Identity func(userID string) core.GitIdentity
 	// Deployments, when set, returns the project's latest deployments for
 	// the project chat, with the target's name as TargetID, or nothing if
 	// userID may not see them.
@@ -542,7 +541,7 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, from *run, de
 	if s.Title == "" {
 		s.Title = titleFrom(in.Prompt)
 	}
-	var meta sessionMeta
+	meta := sessionMeta{Prompter: actor}
 	if from != nil {
 		if delegate {
 			// A delegate is no successor: HandoffFrom stays empty.
@@ -555,6 +554,8 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, from *run, de
 		// the session it was first checked out for.
 		s.CheckoutID = from.s.Checkout()
 		meta.GitDir, meta.AutoResume = from.meta.GitDir, from.meta.AutoResume
+		// It carries on what somebody asked for, whoever moved it.
+		meta.Prompter = from.meta.Prompter
 		from.mu.Unlock()
 	}
 	dir, branch, err := m.deps.Projects.Checkout(ctx, project.ID, s.Checkout())
@@ -607,7 +608,7 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, from *run, de
 		return s, err
 	}
 	if strings.TrimSpace(in.Prompt) != "" {
-		if _, err := r.enqueue(message{Text: in.Prompt}, false); err != nil {
+		if _, err := r.enqueue(message{Text: in.Prompt, By: meta.Prompter}, false); err != nil {
 			if from == nil && m.isClosed() {
 				return r.session(), m.keepPrompt(ctx, s.ID, in.Prompt)
 			}
@@ -636,7 +637,7 @@ func (m *Manager) Send(ctx context.Context, sessionID, text string) error {
 	if err != nil {
 		return err
 	}
-	_, err = r.enqueue(message{Text: text}, false)
+	_, err = r.enqueue(message{Text: text, By: m.askedBy(ctx, sessionID)}, false)
 	return err
 }
 
@@ -875,6 +876,9 @@ func (m *Manager) record(ctx context.Context, sessionID string, kind core.EventK
 // sessionMeta is what the manager must remember about a session beyond
 // core.Session.
 type sessionMeta struct {
+	// Prompter is the user who asked for what the session is doing, "" for
+	// nobody in particular: commits are made as them (gitident.go).
+	Prompter string `json:"prompter,omitempty"`
 	// GitDir is the repository directory a linked worktree points to, or
 	// empty. It lies outside the working tree and git needs it writable.
 	GitDir string `json:"git_dir,omitempty"`

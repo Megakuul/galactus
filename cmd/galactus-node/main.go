@@ -23,6 +23,7 @@ import (
 	"runtime/debug"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/megakuul/galactus/internal/node/agent"
@@ -69,6 +70,7 @@ Usage:
   galactus-node status   show enrolment, connection and how jobs would run
   galactus-node gc       remove least recently used workspaces over the disk budget
   galactus-node config   show or change what this machine's owner allows the control plane
+  galactus-node update   look for a newer signed build (the running helper installs it by itself)
 
 Inside a job (argv of a job, resolved to this helper on every platform):
   galactus-node cat <file>...   send files through the job's output
@@ -99,6 +101,10 @@ func main() {
 		printUsage()
 		os.Exit(2)
 	}
+	switch os.Args[1] {
+	case "probe", "status", "config", "gc", "update":
+		asCurrent(os.Args[1:])
+	}
 	var err error
 	switch os.Args[1] {
 	case "enrol", "enroll":
@@ -117,6 +123,8 @@ func main() {
 		err = cmdSetup(os.Args[2:])
 	case "tray":
 		err = cmdTray(os.Args[2:])
+	case "update":
+		err = cmdUpdate(os.Args[2:])
 	case "gc":
 		err = cmdGC(os.Args[2:])
 	case "cat":
@@ -200,7 +208,7 @@ func (c *common) resolve() error {
 }
 
 func (c *common) runnerConfig() runner.Config {
-	return runner.Config{WorkRoot: c.workDir, Mode: c.mode, Limiter: c.limiter, Runtime: c.runtime, BundledRuntime: bundledPodman, Image: c.image, Network: c.network}
+	return runner.Config{WorkRoot: c.workDir, Mode: c.mode, Limiter: c.limiter, Runtime: c.runtime, BundledRuntime: ownPodman(), Image: c.image, Network: c.network}
 }
 
 func cmdEnrol(args []string) error {
@@ -275,7 +283,7 @@ Next, one of:
 // that finds this binary, otherwise by its path (a helper started with
 // `nix run` is on no PATH).
 func selfCommand() string {
-	exe, err := os.Executable()
+	exe, err := installedExe()
 	if err != nil {
 		return "galactus-node"
 	}
@@ -385,6 +393,9 @@ type helperStatus struct {
 	Updated time.Time `json:"updated"`
 	Name    string    `json:"name,omitempty"`
 	URL     string    `json:"url,omitempty"`
+	Version string    `json:"version,omitempty"`
+
+	Update *proto.HelperUpdate `json:"update,omitempty"`
 }
 
 func publishStatus(stateDir string, s helperStatus) {
@@ -486,6 +497,12 @@ func cmdStatus(args []string) error {
 					paused = ", PAUSED"
 				}
 				fmt.Printf("limits:          %s, %s%s\n", cores, mem, paused)
+				if l := updateLine(st.Update); l != "" {
+					fmt.Printf("updates:         %s\n", l)
+				}
+				if st.Version != "" && st.Version != helperVersion() {
+					fmt.Printf("                 the running helper is version %s\n", st.Version)
+				}
 			}
 		}
 	} else {
@@ -527,6 +544,9 @@ func cmdStatus(args []string) error {
 }
 
 func cmdRun(args []string) error {
+	if lineage.child {
+		return runAsBuild(args)
+	}
 	if ran, err := runAsService(args); ran {
 		return err
 	}
@@ -535,9 +555,10 @@ func cmdRun(args []string) error {
 	return runHelper(ctx, stop, args)
 }
 
-// runHelper connects and runs jobs until ctx ends. stop is called when the
-// shutdown begins.
-func runHelper(ctx context.Context, stop func(), args []string) error {
+// runOnce connects and runs jobs as this very program until ctx ends, or
+// until a newer version is ready to take over (errUpdateReady). stop is called
+// when a shutdown begins.
+func runOnce(ctx context.Context, stop func(), args []string) error {
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	var c common
 	c.register(fs, true)
@@ -579,6 +600,12 @@ func runHelper(ctx context.Context, stop func(), args []string) error {
 		return err
 	}
 	unlock, err := lockState(c.stateDir)
+	// When the installed program was killed and started again, the build it ran
+	// before may still be stopping its jobs. That is no fault of this one.
+	for end := time.Now().Add(time.Minute); lineage.child && err != nil && ctx.Err() == nil && time.Now().Before(end); {
+		time.Sleep(200 * time.Millisecond)
+		unlock, err = lockState(c.stateDir)
+	}
 	if err != nil {
 		return err
 	}
@@ -628,20 +655,39 @@ func runHelper(ctx context.Context, stop func(), args []string) error {
 	}
 
 	popts := probe.Options{WorkDir: c.workDir, Isolation: info.Isolation, HardLimits: info.HardLimits}
+	var a *agent.Agent
+	var updating atomic.Bool
+	up := &updater{
+		store: newStore(c.stateDir), src: releaseSource(), build: thisBuild(), mode: proto.UpdateAuto, pace: updateTimes(),
+		allowed:     func() bool { return owner.get().AutoUpdate },
+		connected:   func() bool { return a.Status().Connected },
+		idle:        func() bool { return len(r.Jobs()) == 0 && a.Delivered() },
+		setUpdating: updating.Store,
+		close:       r.CloseIfIdle,
+		changed:     func() { cfg.IsolationChanged() }, // another report
+		logf:        log.Printf,
+	}
+	if lineage.managed != "" {
+		up.mode = proto.UpdateMode(lineage.managed)
+	}
+	up.rep.Mode = up.currentMode()
 	speed := &speedometer{file: filepath.Join(c.stateDir, speedFile)}
 	caps := newCapsWatcher(
-		func() string { return probe.Signature(popts) + owner.fileStamp() + string(r.Level()) },
+		func() string {
+			return probe.Signature(popts) + owner.fileStamp() + string(r.Level()) + updateLine(up.report())
+		},
 		func(ctx context.Context) proto.Capabilities {
 			caps := describe(ctx, popts, r.Info(), c.mode, owner.get())
 			speed.fill(&caps)
+			caps.Update = up.report()
 			return caps
 		},
 	)
 	sampler := probe.NewSampler()
 	writeStatus := func(s agent.Status) {
-		publishStatus(c.stateDir, helperStatus{Status: s, PID: os.Getpid(), Updated: time.Now(), Name: id.Name, URL: id.URL})
+		publishStatus(c.stateDir, helperStatus{Status: s, PID: os.Getpid(), Updated: time.Now(), Name: id.Name, URL: id.URL, Version: helperVersion(), Update: up.report()})
 	}
-	a, err := agent.New(agent.Config{
+	a, err = agent.New(agent.Config{
 		URL:          id.URL,
 		HTTPClient:   client,
 		Version:      helperVersion(),
@@ -651,6 +697,7 @@ func runHelper(ctx context.Context, stop func(), args []string) error {
 			l := sampler.Sample(ctx)
 			l.MemoryAvailableBytes, _ = r.AvailableMemory()
 			l.DiskLow = r.DiskLow()
+			l.Updating = updating.Load()
 			return l
 		},
 		Screenshot:       screenshot.Capture,
@@ -684,6 +731,7 @@ func runHelper(ctx context.Context, stop func(), args []string) error {
 	}()
 	go caps.watch(runCtx, reprobe, func(c proto.Capabilities) {
 		r.PolicyChanged()
+		a.Republish()
 		if a.UpdateCapabilities(c) {
 			log.Printf("this machine's capabilities changed; the control plane was told")
 		}
@@ -693,9 +741,21 @@ func runHelper(ctx context.Context, stop func(), args []string) error {
 		go collectWorkspaces(runCtx, c.workDir, wsBudget)
 	}
 
-	<-ctx.Done()
-	stop() // a second signal kills the helper the hard way
-	log.Printf("shutting down: stopping jobs")
+	newer := make(chan struct{})
+	go func() {
+		if up.run(runCtx) == nil {
+			close(newer)
+		}
+	}()
+
+	var result error
+	select {
+	case <-ctx.Done():
+		stop() // a second signal kills the helper the hard way
+		log.Printf("shutting down: stopping jobs")
+	case <-newer:
+		result = errUpdateReady
+	}
 	// Jobs first, while the connection is still up, so that their exits
 	// reach the control plane; then the connection.
 	a.Closing()
@@ -712,7 +772,7 @@ func runHelper(ctx context.Context, stop func(), args []string) error {
 	}
 	writeStatus(agent.Status{Since: time.Now(), LastError: "stopped"})
 	log.Printf("stopped")
-	return nil
+	return result
 }
 
 // collectWorkspaces keeps the workspaces within the disk budget: once at

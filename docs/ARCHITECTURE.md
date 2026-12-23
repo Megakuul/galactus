@@ -201,8 +201,9 @@ The threat is a confused or prompt-injected agent, not a hostile one (D3).
   (`docs/spikes/sandbox.md`). They share the host network unless the egress
   allowlist is switched on (D24). The account's login is readable inside its
   sessions; the CLI needs it.
-- **Credentials** that are not the CLI's own stay outside: the GitHub token
-  (only in the environment of git processes on the bare repository),
+- **Credentials** that are not the CLI's own stay outside: the GitHub tokens
+  (only in the environment of git processes on the bare repository), the
+  users' signing keys (a sandbox asks for a signature over its socket),
   deployment keys (read only by the `ssh` client `internal/deploy` starts),
   the node CA and the backup credentials. `internal/project` never runs git
   on a session's `.git` in a way that executes its hooks or config; the

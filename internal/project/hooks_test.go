@@ -130,3 +130,67 @@ func TestAssistedBy(t *testing.T) {
 		t.Errorf("hidden traces: %q", got)
 	}
 }
+
+// The token of a repository is that of its owner, for git and for the API,
+// and a new repository can be created under any owner.
+func TestTokenPerOwner(t *testing.T) {
+	e := newEnv(t, nil)
+	ctx := context.Background()
+	var mu sync.Mutex
+	asked := map[string]bool{}
+	e.svc.TokenSource = func() (string, error) { return "ghp_main_is_wrong_here", nil }
+	e.svc.TokenFor = func(owner string) (string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		asked[owner] = true
+		if owner == "acme" {
+			return testToken, nil
+		}
+		return "ghp_other", nil
+	}
+	p, err := e.svc.Create(ctx, core.CreateProject{Name: "Org thing", CreateRemote: true, GitHubOwner: "acme"})
+	if err != nil || p.GitHubRepo != "acme/org-thing" {
+		t.Fatalf("create: %+v, %v", p, err)
+	}
+	if len(asked) != 1 || !asked["acme"] {
+		t.Errorf("tokens asked for: %v", asked)
+	}
+	if _, err := e.svc.Create(ctx, core.CreateProject{Name: "Mine", CreateRemote: true}); err == nil {
+		t.Error("a repository of the default owner was created with the token of another")
+	}
+	if _, err := e.svc.Create(ctx, core.CreateProject{Name: "Odd", CreateRemote: true, GitHubOwner: "a/b"}); !errors.Is(err, core.ErrInvalid) {
+		t.Errorf("an owner that is none: %v", err)
+	}
+	_, tok, err := e.svc.gitEnv(ctx, "acme/x")
+	if err != nil || tok != testToken {
+		t.Errorf("git's token for acme: %q, %v", tok, err)
+	}
+}
+
+// A project's first commit and a clone carry the user they are made for.
+func TestUserIdentity(t *testing.T) {
+	e := newEnv(t, nil)
+	e.svc.UserIdentity = func(id string) (string, string) {
+		if id == "ada" {
+			return "Ada", "ada@example.org"
+		}
+		return "", ""
+	}
+	for user, want := range map[string]string{"ada": "Ada <ada@example.org>", "bob": "galactus <galactus@localhost>", "": "galactus <galactus@localhost>"} {
+		ctx := core.WithActor(context.Background(), user)
+		p, err := e.svc.Create(ctx, core.CreateProject{Name: "P" + user})
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir, _, err := e.svc.Checkout(ctx, p.ID, "s1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := gitT(t, dir, "log", "-1", "--format=%an <%ae>"); got != want {
+			t.Errorf("first commit for %q: %s, want %s", user, got, want)
+		}
+		if got := gitT(t, dir, "config", "user.name") + " <" + gitT(t, dir, "config", "user.email") + ">"; got != want {
+			t.Errorf("clone for %q: %s, want %s", user, got, want)
+		}
+	}
+}

@@ -88,7 +88,7 @@ func (m *Manager) Attach(ctx context.Context, sessionID string, cols, rows int) 
 	r.mu.Unlock()
 	fail := func(err error) (core.Terminal, error) {
 		r.mu.Lock()
-		r.attached = false
+		r.attached, r.typing = false, ""
 		resume := r.resumeAfterAttach
 		r.resumeAfterAttach = false
 		r.mu.Unlock()
@@ -112,6 +112,12 @@ func (m *Manager) Attach(ctx context.Context, sessionID string, cols, rows int) 
 		r.background()
 	}
 
+	r.mu.Lock()
+	r.typing = core.Actor(ctx)
+	r.mu.Unlock()
+	if err := r.placeGitConfig(); err != nil {
+		return fail(err)
+	}
 	r.syncCredentials()
 	cmd, err := r.adapter.Attach(r.agentSession())
 	if err != nil {
@@ -140,7 +146,7 @@ func (r *run) detached(term *terminal) {
 		return
 	}
 	r.term = nil
-	r.attached = false
+	r.attached, r.typing = false, ""
 	resume := r.resumeAfterAttach
 	r.resumeAfterAttach = false
 	closed := r.closed
@@ -149,6 +155,9 @@ func (r *run) detached(term *terminal) {
 	r.syncCredentials()
 	if closed {
 		return
+	}
+	if err := r.placeGitConfig(); err != nil {
+		r.m.log.Warn("session: the git identity could not be set back after the terminal", "session", r.id, "err", err)
 	}
 	r.note("terminal detached; the headless run continues", map[string]any{"attached": false})
 	if resume {

@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/megakuul/galactus/internal/core"
 )
 
 // integrations is the state behind /settings/integrations (docs/API.md,
@@ -20,6 +22,20 @@ type integrations struct {
 	name      string
 	email     string
 	assisted  bool
+	// Further tokens, and the commit identity of whoever the demo is.
+	accounts []core.GitHubAccount
+	mine     core.UserGit
+}
+
+func (g integrations) owners() []string {
+	out := []string{}
+	if g.owner != "" {
+		out = append(out, g.owner)
+	}
+	for _, a := range g.accounts {
+		out = append(out, a.Owners...)
+	}
+	return out
 }
 
 const demoLogin = "nova-lindqvist"
@@ -28,6 +44,7 @@ func seedIntegrations() integrations {
 	return integrations{
 		token: "seeded", login: demoLogin, owner: demoLogin, checkedAt: time.Now().Add(-4 * time.Minute),
 		name: "galactus", email: "galactus@localhost",
+		accounts: []core.GitHubAccount{{ID: "gh-acme", Login: "acme-bot", Owners: []string{"acme", "acme-labs"}}},
 	}
 }
 
@@ -37,8 +54,12 @@ func (s *server) integrationsView() obj {
 	if g.token != "" {
 		source, checked = "console", g.checkedAt.UTC().Format(time.RFC3339)
 	}
+	accounts := []obj{}
+	for _, a := range g.accounts {
+		accounts = append(accounts, obj{"id": a.ID, "login": a.Login, "owners": a.Owners, "checked_at": g.checkedAt.UTC().Format(time.RFC3339), "error": nil})
+	}
 	return obj{
-		"github": obj{"token_set": g.token != "", "token_source": source, "login": g.login, "owner": g.owner, "checked_at": checked, "error": nil},
+		"github": obj{"accounts": accounts, "token_set": g.token != "", "token_source": source, "login": g.login, "owner": g.owner, "checked_at": checked, "error": nil},
 		"git":    obj{"name": g.name, "email": g.email, "assisted_by": g.assisted},
 	}
 }
@@ -53,6 +74,8 @@ func badIdentityText(v string) bool {
 }
 
 func (s *server) integrationRoutes(api apiFunc) {
+	s.accountRoutes(api)
+	s.myGitRoutes(api)
 	api("GET /settings/integrations", func(r *http.Request) (any, error) { return s.integrationsView(), nil })
 	api("PUT /settings/integrations/github", func(r *http.Request) (any, error) {
 		if err := s.fresh(r); err != nil {

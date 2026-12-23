@@ -70,6 +70,13 @@ type Service struct {
 	// a token the owner enters in the console works without a restart.
 	// "" means there is none.
 	TokenSource func() (string, error)
+	// TokenFor, when set, supplies the token for the repositories of one
+	// GitHub user or organisation, in place of TokenSource, which is then
+	// only the main token.
+	TokenFor func(owner string) (string, error)
+	// UserIdentity, when set, supplies the name and e-mail of commits made
+	// for a user; empty values fall back to Identity.
+	UserIdentity func(userID string) (name, email string)
 	// Identity, when set, supplies the owner new repositories are created
 	// under and the name and e-mail of commits, in place of the
 	// configuration's github_owner, git_name and git_email. Asked at every
@@ -249,7 +256,13 @@ func (s *Service) Create(ctx context.Context, in core.CreateProject) (core.Proje
 	if repo != "" && in.CreateRemote {
 		return core.Project{}, invalid("create_remote and github_repo are mutually exclusive")
 	}
-	if owner, _, _ := s.identity(); in.CreateRemote && owner == "" {
+	owner := strings.TrimSpace(in.GitHubOwner)
+	if owner == "" {
+		owner, _, _ = s.identity()
+	} else if !validRepoPart(owner) {
+		return core.Project{}, invalid("github_owner %q is not a GitHub user or organisation", owner)
+	}
+	if in.CreateRemote && owner == "" {
 		return core.Project{}, invalid("create_remote needs an owner for new repositories: set it in the console under Settings > Integrations (or github_owner in the configuration)")
 	}
 	agent := in.DefaultAgent
@@ -316,7 +329,7 @@ func (s *Service) Create(ctx context.Context, in core.CreateProject) (core.Proje
 			return core.Project{}, err
 		}
 		if in.CreateRemote {
-			if err := s.createRemote(ctx, &p, files); err != nil {
+			if err := s.createRemote(ctx, &p, owner, files); err != nil {
 				return core.Project{}, err
 			}
 		}
@@ -403,13 +416,13 @@ func validRepoPart(s string) bool {
 // cloneExisting makes repo.git a bare clone of an existing GitHub repository.
 func (s *Service) cloneExisting(ctx context.Context, p *core.Project) error {
 	repo := s.repoDir(*p)
-	if _, err := s.gitAuth(ctx, s.projectDir(*p), "clone", "--bare", "--quiet", s.remoteURL(p.GitHubRepo), repo); err != nil {
+	if _, err := s.gitAuth(ctx, s.projectDir(*p), p.GitHubRepo, "clone", "--bare", "--quiet", s.remoteURL(p.GitHubRepo), repo); err != nil {
 		return cloneError(p.GitHubRepo, err)
 	}
 	if err := s.configureOrigin(ctx, repo, p.GitHubRepo); err != nil {
 		return err
 	}
-	if _, err := s.gitAuth(ctx, repo, "fetch", "--quiet", "--prune", "origin"); err != nil {
+	if _, err := s.gitAuth(ctx, repo, p.GitHubRepo, "fetch", "--quiet", "--prune", "origin"); err != nil {
 		return err
 	}
 	head, err := s.git(ctx, repo, "symbolic-ref", "--short", "HEAD")
@@ -521,12 +534,11 @@ func (s *Service) buildInitial(ctx context.Context, p *core.Project, files map[s
 // made anew in GitHub's format: the one an empty clone of the new
 // repository reports, and if that told nothing and the push is refused for
 // the hash algorithm, the other one.
-func (s *Service) createRemote(ctx context.Context, p *core.Project, files map[string]file) error {
-	gh, err := s.github()
+func (s *Service) createRemote(ctx context.Context, p *core.Project, owner string, files map[string]file) error {
+	gh, err := s.github(owner)
 	if err != nil {
 		return err
 	}
-	owner, _, _ := s.identity()
 	full, err := gh.createRepo(ctx, owner, p.Slug, p.Name)
 	if err != nil {
 		return err
@@ -536,7 +548,7 @@ func (s *Service) createRemote(ctx context.Context, p *core.Project, files map[s
 	if err := s.configureOrigin(ctx, repo, full); err != nil {
 		return err
 	}
-	refs, err := s.gitAuth(ctx, repo, "ls-remote", "origin")
+	refs, err := s.gitAuth(ctx, repo, p.GitHubRepo, "ls-remote", "origin")
 	if err != nil {
 		return err
 	}
@@ -561,7 +573,7 @@ func (s *Service) createRemote(ctx context.Context, p *core.Project, files map[s
 	}
 	ref := "refs/heads/" + p.DefaultBranch
 	push := func() error {
-		_, err := s.gitAuth(ctx, repo, "push", "--quiet", "--force-with-lease="+ref+":", "origin", ref+":"+ref)
+		_, err := s.gitAuth(ctx, repo, p.GitHubRepo, "push", "--quiet", "--force-with-lease="+ref+":", "origin", ref+":"+ref)
 		return err
 	}
 	err = push()
@@ -577,7 +589,7 @@ func (s *Service) createRemote(ctx context.Context, p *core.Project, files map[s
 	if err != nil {
 		return fmt.Errorf("initial push to %s: %w", full, err)
 	}
-	_, err = s.gitAuth(ctx, repo, "fetch", "--quiet", "--prune", "origin")
+	_, err = s.gitAuth(ctx, repo, p.GitHubRepo, "fetch", "--quiet", "--prune", "origin")
 	return err
 }
 
@@ -591,7 +603,7 @@ func (s *Service) remoteFormat(ctx context.Context, ghRepo string) (objectFormat
 	}
 	defer os.RemoveAll(tmp)
 	probe := filepath.Join(tmp, "probe.git")
-	if _, err := s.gitAuth(ctx, tmp, "clone", "--bare", "--quiet", s.remoteURL(ghRepo), probe); err != nil {
+	if _, err := s.gitAuth(ctx, tmp, ghRepo, "clone", "--bare", "--quiet", s.remoteURL(ghRepo), probe); err != nil {
 		return "", false
 	}
 	f, err := s.repoFormat(ctx, probe)
@@ -616,12 +628,12 @@ func (s *Service) refresh(ctx context.Context, p *core.Project, maxAge time.Dura
 	if err := s.configureOrigin(ctx, repo, p.GitHubRepo); err != nil {
 		return err
 	}
-	if _, err := s.gitAuth(ctx, repo, "fetch", "--quiet", "--prune", "--no-tags", "origin"); err != nil {
+	if _, err := s.gitAuth(ctx, repo, p.GitHubRepo, "fetch", "--quiet", "--prune", "--no-tags", "origin"); err != nil {
 		return err
 	}
 	// A session branch can never become the default: Push would then
 	// refuse every push, which is the safe outcome anyway.
-	if head, err := s.remoteDefault(ctx, repo); err == nil && head != "" && head != p.DefaultBranch && !isSessionBranch(head) {
+	if head, err := s.remoteDefault(ctx, repo, p.GitHubRepo); err == nil && head != "" && head != p.DefaultBranch && !isSessionBranch(head) {
 		if sha, _ := s.revParse(ctx, repo, "refs/remotes/origin/"+head); sha != "" {
 			if err := s.setDefaultBranch(ctx, p, head); err != nil {
 				return err

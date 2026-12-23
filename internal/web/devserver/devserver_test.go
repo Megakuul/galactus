@@ -1864,6 +1864,10 @@ func TestReauth(t *testing.T) {
 		{"PUT", "/deploy/targets/nope", obj{}, 404},
 		{"DELETE", "/deploy/targets/tgt-edge", nil, 200},
 		{"PUT", "/settings/integrations/github", obj{"owner": "acme"}, 200},
+		{"POST", "/settings/integrations/github/accounts", obj{"token": "x", "owners": []string{"widgets"}}, 200},
+		{"DELETE", "/settings/integrations/github/accounts/gh-acme", nil, 200},
+		{"POST", "/me/git/key", nil, 200},
+		{"DELETE", "/me/git/key", nil, 200},
 		{"PUT", "/projects/orbit-notes/repository", obj{"github_repo": "acme/orbit"}, 200},
 		{"DELETE", "/auth/passkeys/" + keys[1].ID, nil, 200},
 		{"POST", "/auth/register/begin", obj{"name": "Third"}, 200},
@@ -1944,8 +1948,9 @@ func TestOnlyDocumentedRoutes(t *testing.T) {
 	var meta map[string]any
 	h.want(200, "GET", "/meta", nil, &meta)
 	// Revision 4 adds "audiences" and "ai_traces" to the eight keys of
-	// Revision 3, Revision 5 "github_configured", Revision 7 "delivery".
-	if len(meta) != 12 || meta["delivery"] == nil || meta["github_configured"] != true || meta["upload_max_bytes"] != float64(64<<20) || meta["reauth_seconds"] != 300.0 || meta["audiences"] == nil || meta["ai_traces"] == nil {
+	// Revision 3, Revision 5 "github_configured", Revision 7 "delivery"; "github_owners"
+	// came with the further GitHub accounts.
+	if len(meta) != 13 || meta["github_owners"] == nil || meta["delivery"] == nil || meta["github_configured"] != true || meta["upload_max_bytes"] != float64(64<<20) || meta["reauth_seconds"] != 300.0 || meta["audiences"] == nil || meta["ai_traces"] == nil {
 		t.Errorf("meta has other keys than documented: %v", meta)
 	}
 	// Revision 4: /ideas/{id}/start also takes agent, account_id, model, effort and title.
@@ -2110,6 +2115,7 @@ func TestIntegrations(t *testing.T) {
 		t.Fatalf("seed: %+v", v)
 	}
 	// Removed: nothing is connected, and /meta says so.
+	h.want(200, "DELETE", "/settings/integrations/github/accounts/gh-acme", nil, nil)
 	h.want(200, "PUT", "/settings/integrations/github", obj{"token": "", "owner": ""}, &v)
 	if v.GitHub.TokenSet || v.GitHub.Source != "none" || v.GitHub.Login != "" || v.GitHub.Owner != "" || v.GitHub.CheckedAt != nil {
 		t.Fatalf("after removing: %+v", v.GitHub)

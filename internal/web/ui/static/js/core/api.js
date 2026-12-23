@@ -273,7 +273,7 @@ export const audiences = {
 
 /**
  * The GitHub token, the owner of new repositories and the commit identity:
- * {github: {token_set, token_source, login, owner, checked_at, error}, git: {name, email}}.
+ * {github: {token_set, token_source, login, owner, checked_at, error, accounts}, git: {name, email}}.
  * The token is only ever sent, never returned.
  */
 export const integrations = {
@@ -281,6 +281,23 @@ export const integrations = {
   /** {token?, owner?}; token '' removes it. Asks for a passkey confirmation. */
   setGitHub: (body) => put('/settings/integrations/github', body),
   setGit: (body) => put('/settings/integrations/git', body),
+  /** Further tokens, each for the repositories of some owners: {token, owners}. */
+  addAccount: (body) => post('/settings/integrations/github/accounts', body),
+  /** {owners, token?}; without a token the current one stays. */
+  setAccount: (id, body) => put(`/settings/integrations/github/accounts/${e(id)}`, body),
+  removeAccount: (id) => del(`/settings/integrations/github/accounts/${e(id)}`),
+};
+
+/**
+ * Who the commits made on my request name, and whether they are signed:
+ * {name, email, sign, public_key, default: {name, email}}.
+ */
+export const myGit = {
+  get: (o) => get('/me/git', o),
+  /** {name, email, sign}; name and email empty: the installation's identity. */
+  set: (body) => put('/me/git', body),
+  newKey: () => post('/me/git/key'),
+  removeKey: () => del('/me/git/key'),
 };
 
 export const sessions = {

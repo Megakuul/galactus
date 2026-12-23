@@ -31,6 +31,8 @@ let
   homeDir = if dedicated then cfg.dedicatedUser.home else config.users.users.${userName}.home;
 in
 {
+  imports = [ ./node-update.nix ];
+
   options.services.galactus-node = {
     enable = mkEnableOption "the Galactus node helper";
 

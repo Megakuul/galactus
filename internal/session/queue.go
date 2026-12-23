@@ -157,6 +157,10 @@ func (r *run) next() (message, *turn, bool) {
 		return message{}, nil, false
 	}
 	msg := r.queue[i]
+	if !msg.Auto {
+		// Prompts of Galactus's own continue what somebody asked for.
+		r.meta.Prompter = msg.By
+	}
 	if !msg.handoff && !msg.Pause {
 		// Before the message leaves the stored queue, so that a crash in
 		// between does not lose it.
@@ -276,7 +280,7 @@ func (m *Manager) SendNow(ctx context.Context, sessionID, text string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := r.enqueue(message{Text: text, Priority: core.PriorityHigh}, true); err != nil {
+	if _, err := r.enqueue(message{Text: text, By: m.askedBy(ctx, sessionID), Priority: core.PriorityHigh}, true); err != nil {
 		return err
 	}
 	r.mu.Lock()

@@ -348,3 +348,28 @@ ensure that fleet nodes automatically even if i use max capactiy. always have so
 new jobs when memory or disk run short, and ends the largest job before the
 machine runs out (D74). The machines need the new helper for all but the lower
 limits. What was tested and what was not is in `docs/STATUS.md`.
+
+### Written down as an idea, started 2026-12-23 (the helper looks after itself)
+Make the node helper self-contained and self-updating. Linux isolation: keep Podman where it works, bundle bubblewrap as a fallback, also in the GitHub download, and show in the fleet panel what is used. Auto-update on Linux, macOS and Windows, on by default, with an owner setting to turn it off, signed builds only, waiting for jobs, rolling back if the node doesn't reconnect. For NixOS module installs show that an update is available, or offer an opt-in timer. Test updating, a bad signature and rollback on each system.
+
+**Audit:** [x] Bubblewrap comes with every Linux helper and takes over where
+podman does not work (D77); the console names it. [x] Helpers update themselves
+to signed builds and go back if one does not work (D78), with a notice and an
+opt-in timer on NixOS. What was tested, and that Windows was only run under Wine
+so far, is in `docs/STATUS.md`.
+
+- [ ] **For the owner:** run `just node-signing-key` once and push
+  `internal/node/update/keys.txt`. Until then nothing is signed and no helper
+  updates itself. Update each helper by hand one last time after that.
+
+### Written down as an idea, started 2026-12-23 (GitHub accounts, who signs)
+add support for multiple github tokens to attach e.g. multiple github user accounts and github orgas. For the commit signing, please ensure that this is a per user setting that can configure with which user it signs the commits (so that if person A) prompted this, this person is responsible and therefore signs it and galactus can be set as supported by)
+
+**Audit:** [x] Further tokens under Settings > Integrations, each for the owners
+named with it (D79). Settings > Your commits: name, address and a signing key per
+user; each turn's commits are made and signed as the person who asked (D80).
+"Supported by" is the existing `Assisted-by: Galactus` line. What was tested and
+what was not is in `docs/STATUS.md`.
+
+- [ ] **For everybody who wants signed commits:** create the key there and add it
+  to GitHub as a Signing Key.

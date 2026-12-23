@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -40,6 +41,23 @@ type Integrations struct {
 	// their helper; SetAssistedBy changes it.
 	AssistedBy    func() bool
 	SetAssistedBy func(on bool) error
+
+	// Accounts are further GitHub tokens, Users the commit identity of each
+	// user (*settings.Store has both). IdentityChanged is called when the
+	// latter changed. Nil: not offered.
+	Accounts        GitHubAccounts
+	Users           UserIdentities
+	IdentityChanged func()
+}
+
+// GitHubAccounts are GitHub tokens beside the main one, each for the
+// repositories of some users and organisations.
+type GitHubAccounts interface {
+	GitHubAccounts() []core.GitHubAccount
+	GitHubAccountToken(id string) (string, error)
+	AddGitHubAccount(token, login string, owners []string) (core.GitHubAccount, error)
+	UpdateGitHubAccount(id, token, login string, owners []string) error
+	RemoveGitHubAccount(id string) error
 }
 
 const (
@@ -52,16 +70,42 @@ const (
 	maxTokenLen         = 512
 )
 
-// integState remembers the last check of the token in force. It is not
-// stored: after a restart the first GET asks GitHub again.
+// integState remembers the last check of each token: "" is the main one, the
+// others have their account's ID. It is not stored: after a restart the first
+// GET asks GitHub again.
 type integState struct {
 	limit *limiter
 
-	mu        sync.Mutex
-	checked   bool
-	login     string
-	checkedAt time.Time
-	err       string
+	mu     sync.Mutex
+	checks map[string]tokenCheck
+}
+
+type tokenCheck struct {
+	login string
+	at    time.Time
+	err   string
+}
+
+func (st *integState) get(id string) (tokenCheck, bool) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	c, ok := st.checks[id]
+	return c, ok
+}
+
+func (st *integState) put(id string, c tokenCheck) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.checks == nil {
+		st.checks = map[string]tokenCheck{}
+	}
+	st.checks[id] = c
+}
+
+func (st *integState) forget(id string) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	delete(st.checks, id)
 }
 
 func newIntegLimiter(now func() time.Time) *limiter {
@@ -75,6 +119,14 @@ type githubIntegration struct {
 	Owner       string     `json:"owner"`
 	CheckedAt   *time.Time `json:"checked_at"`
 	Error       *string    `json:"error"`
+	// Accounts are the further tokens.
+	Accounts []githubAccount `json:"accounts"`
+}
+
+type githubAccount struct {
+	core.GitHubAccount
+	CheckedAt *time.Time `json:"checked_at"`
+	Error     *string    `json:"error"`
 }
 
 type gitIdentity struct {
@@ -96,8 +148,39 @@ func (s *Server) githubConfigured() bool {
 	if in == nil {
 		return s.cfg.GitHubTokenFile != ""
 	}
+	if in.Accounts != nil && len(in.Accounts.GitHubAccounts()) > 0 {
+		return true
+	}
 	src, err := in.TokenSource()
 	return err == nil && src != "none"
+}
+
+// githubOwners are the users and organisations new repositories can be
+// created under, the default one first.
+func (s *Server) githubOwners() []string {
+	out := []string{}
+	in := s.deps.Integrations
+	if in == nil {
+		if s.cfg.GitHubOwner != "" {
+			out = append(out, s.cfg.GitHubOwner)
+		}
+		return out
+	}
+	add := func(o string) {
+		if o != "" && !slices.ContainsFunc(out, func(x string) bool { return strings.EqualFold(x, o) }) {
+			out = append(out, o)
+		}
+	}
+	owner, _, _ := in.Identity()
+	add(owner)
+	if in.Accounts != nil {
+		for _, a := range in.Accounts.GitHubAccounts() {
+			for _, o := range a.Owners {
+				add(o)
+			}
+		}
+	}
+	return out
 }
 
 func (s *Server) integrations(w http.ResponseWriter) *Integrations {
@@ -121,33 +204,67 @@ func (s *Server) integrationsView(ctx context.Context, in *Integrations) (integr
 		GitHub: githubIntegration{TokenSet: src != "none", TokenSource: src, Owner: owner},
 		Git:    gitIdentity{Name: name, Email: email, AssistedBy: &assisted},
 	}
-	if src == "none" {
-		return out, nil
-	}
-
-	st := &s.integ
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	ttl := githubCheckTTL
-	if st.err != "" {
-		ttl = githubCheckRetryTTL
-	}
-	if age := s.now().Sub(st.checkedAt); !st.checked || age < 0 || age >= ttl {
-		cctx, done := context.WithTimeout(ctx, githubCheckTimeout)
-		login, err := in.CheckToken(cctx, "")
-		done()
-		st.checked, st.login, st.checkedAt, st.err = true, login, s.now(), ""
-		if err != nil {
-			st.login, st.err = "", err.Error()
+	out.GitHub.Accounts = []githubAccount{}
+	if in.Accounts != nil {
+		for _, a := range in.Accounts.GitHubAccounts() {
+			out.GitHub.Accounts = append(out.GitHub.Accounts, githubAccount{GitHubAccount: a})
 		}
 	}
-	at := st.checkedAt.UTC()
-	out.GitHub.Login, out.GitHub.CheckedAt = st.login, &at
-	if st.err != "" {
-		msg := st.err
-		out.GitHub.Error = &msg
+
+	// Side by side: each may take as long as GitHub takes to fail.
+	var wg sync.WaitGroup
+	if src != "none" {
+		wg.Go(func() {
+			c := s.checkToken(ctx, in, "", func() (string, error) { return "", nil })
+			out.GitHub.Login = c.login
+			out.GitHub.CheckedAt, out.GitHub.Error = c.view()
+		})
 	}
+	for i := range out.GitHub.Accounts {
+		a := &out.GitHub.Accounts[i]
+		wg.Go(func() {
+			c := s.checkToken(ctx, in, a.ID, func() (string, error) { return in.Accounts.GitHubAccountToken(a.ID) })
+			a.CheckedAt, a.Error = c.view()
+		})
+	}
+	wg.Wait()
 	return out, nil
+}
+
+func (c tokenCheck) view() (*time.Time, *string) {
+	at := c.at.UTC()
+	if c.err == "" {
+		return &at, nil
+	}
+	return &at, &c.err
+}
+
+// checkToken returns the last check of a token, or a new one when that is
+// missing or old. An empty token is the main one.
+func (s *Server) checkToken(ctx context.Context, in *Integrations, id string, read func() (string, error)) tokenCheck {
+	c, ok := s.integ.get(id)
+	ttl := githubCheckTTL
+	if c.err != "" {
+		ttl = githubCheckRetryTTL
+	}
+	if age := s.now().Sub(c.at); ok && age >= 0 && age < ttl {
+		return c
+	}
+	c = tokenCheck{at: s.now()}
+	token, err := read()
+	if err == nil {
+		cctx, done := context.WithTimeout(ctx, githubCheckTimeout)
+		c.login, err = in.CheckToken(cctx, token)
+		done()
+	}
+	if err != nil {
+		c.login, c.err = "", err.Error()
+		if token != "" {
+			c.err = strings.ReplaceAll(c.err, token, "***")
+		}
+	}
+	s.integ.put(id, c)
+	return c
 }
 
 func (s *Server) writeIntegrations(w http.ResponseWriter, r *http.Request, in *Integrations) {
@@ -174,12 +291,7 @@ var githubOwnerRe = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$`)
 // into the settings store: not into a log line, an error or an event.
 func (s *Server) putGitHubIntegration(w http.ResponseWriter, r *http.Request) {
 	in := s.integrations(w)
-	if in == nil || !s.requireFresh(w, r) {
-		return
-	}
-	if ok, wait := s.integ.limit.allow(s.clientIP(r)); !ok {
-		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
-		httpError(w, http.StatusTooManyRequests, "too many requests, try again later")
+	if in == nil || !s.mayChangeToken(w, r) {
 		return
 	}
 	var body struct {
@@ -206,23 +318,8 @@ func (s *Server) putGitHubIntegration(w http.ResponseWriter, r *http.Request) {
 		token = strings.TrimSpace(*body.Token)
 	}
 	if token != "" {
-		if len(token) > maxTokenLen || strings.IndexFunc(token, func(c rune) bool { return c <= ' ' || c > '~' }) >= 0 {
-			httpError(w, http.StatusBadRequest, "that does not look like a GitHub token: it is one line of letters, digits and underscores")
-			return
-		}
-		ctx, done := context.WithTimeout(r.Context(), githubCheckTimeout)
-		var err error
-		login, err = in.CheckToken(ctx, token)
-		done()
-		if err != nil {
-			// Whatever produced the message, the token is not repeated.
-			msg := strings.ReplaceAll(err.Error(), token, "***")
-			if errors.Is(err, core.ErrInvalid) {
-				httpError(w, http.StatusBadRequest, msg)
-				return
-			}
-			s.log.Warn("api: a GitHub token could not be checked", "err", msg)
-			httpError(w, http.StatusBadGateway, "the token was not stored because GitHub could not be asked about it: "+msg)
+		var ok bool
+		if login, ok = s.checkNewToken(w, r, in, token); !ok {
 			return
 		}
 	}
@@ -235,19 +332,53 @@ func (s *Server) putGitHubIntegration(w http.ResponseWriter, r *http.Request) {
 	s.writeIntegrations(w, r, in)
 }
 
+// mayChangeToken asks for the passkey and bounds how often GitHub is asked.
+func (s *Server) mayChangeToken(w http.ResponseWriter, r *http.Request) bool {
+	if !s.requireFresh(w, r) {
+		return false
+	}
+	if ok, wait := s.integ.limit.allow(s.clientIP(r)); !ok {
+		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
+		httpError(w, http.StatusTooManyRequests, "too many requests, try again later")
+		return false
+	}
+	return true
+}
+
+// checkNewToken asks GitHub whose token was entered. When it is none it
+// answers the request and returns false.
+func (s *Server) checkNewToken(w http.ResponseWriter, r *http.Request, in *Integrations, token string) (login string, ok bool) {
+	if len(token) > maxTokenLen || strings.IndexFunc(token, func(c rune) bool { return c <= ' ' || c > '~' }) >= 0 {
+		httpError(w, http.StatusBadRequest, "that does not look like a GitHub token: it is one line of letters, digits and underscores")
+		return "", false
+	}
+	ctx, done := context.WithTimeout(r.Context(), githubCheckTimeout)
+	defer done()
+	login, err := in.CheckToken(ctx, token)
+	if err == nil {
+		return login, true
+	}
+	// Whatever produced the message, the token is not repeated.
+	msg := strings.ReplaceAll(err.Error(), token, "***")
+	if errors.Is(err, core.ErrInvalid) {
+		httpError(w, http.StatusBadRequest, msg)
+		return "", false
+	}
+	s.log.Warn("api: a GitHub token could not be checked", "err", msg)
+	httpError(w, http.StatusBadGateway, "the token was not stored because GitHub could not be asked about it: "+msg)
+	return "", false
+}
+
 func (s *Server) storeGitHub(in *Integrations, setToken bool, token, login string, setOwner bool, owner string) error {
-	st := &s.integ
-	st.mu.Lock()
-	defer st.mu.Unlock()
 	if setToken {
 		if err := in.SetToken(token); err != nil {
 			return err
 		}
 		// The next GET asks GitHub about whatever token is in force now,
 		// unless this one was just checked.
-		st.checked, st.login, st.err = false, "", ""
+		s.integ.forget("")
 		if token != "" {
-			st.checked, st.login, st.checkedAt = true, login, s.now()
+			s.integ.put("", tokenCheck{login: login, at: s.now()})
 			s.log.Info("api: GitHub token set from the console", "login", login)
 		} else {
 			s.log.Info("api: GitHub token removed from the console")
@@ -275,6 +406,24 @@ func badIdentityText(v string) bool {
 	return strings.ContainsAny(v, "<>") || strings.IndexFunc(v, unicode.IsControl) >= 0
 }
 
+// identityProblem says what is wrong with a name and an address for commits,
+// "" for nothing.
+func identityProblem(name, email string) string {
+	bad := badIdentityText(name) || badIdentityText(email)
+	name, email = strings.TrimSpace(name), strings.TrimSpace(email)
+	switch {
+	case bad:
+		return "name and email must not contain line breaks, control characters, < or >"
+	case name == "":
+		return "name is required"
+	case len(name) > 100:
+		return "name is too long (100 characters at most)"
+	case len(email) > 254 || !gitEmailRe.MatchString(email):
+		return "email must be an address like name@example.org"
+	}
+	return ""
+}
+
 func (s *Server) putGitIdentity(w http.ResponseWriter, r *http.Request) {
 	in := s.integrations(w)
 	if in == nil {
@@ -285,26 +434,19 @@ func (s *Server) putGitIdentity(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name, email := strings.TrimSpace(body.Name), strings.TrimSpace(body.Email)
-	switch {
-	case badIdentityText(body.Name) || badIdentityText(body.Email):
-		httpError(w, http.StatusBadRequest, "name and email must not contain line breaks, control characters, < or >")
-	case name == "":
-		httpError(w, http.StatusBadRequest, "name is required")
-	case len(name) > 100:
-		httpError(w, http.StatusBadRequest, "name is too long (100 characters at most)")
-	case len(email) > 254 || !gitEmailRe.MatchString(email):
-		httpError(w, http.StatusBadRequest, "email must be an address like name@example.org")
-	default:
-		if err := in.SetGitIdentity(name, email); err != nil {
+	if msg := identityProblem(body.Name, body.Email); msg != "" {
+		httpError(w, http.StatusBadRequest, msg)
+		return
+	}
+	if err := in.SetGitIdentity(name, email); err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	if body.AssistedBy != nil {
+		if err := in.SetAssistedBy(*body.AssistedBy); err != nil {
 			s.writeErr(w, r, err)
 			return
 		}
-		if body.AssistedBy != nil {
-			if err := in.SetAssistedBy(*body.AssistedBy); err != nil {
-				s.writeErr(w, r, err)
-				return
-			}
-		}
-		s.writeIntegrations(w, r, in)
 	}
+	s.writeIntegrations(w, r, in)
 }

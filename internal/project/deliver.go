@@ -115,7 +115,7 @@ func (s *Service) deliverPush(ctx context.Context, p *core.Project, checkoutID s
 		if err := s.refresh(ctx, p, 0); err != nil {
 			return none, fmt.Errorf("fetch %s before delivering: %w", p.GitHubRepo, err)
 		}
-		if remoteHead, err = s.remoteDefault(ctx, repo); err != nil {
+		if remoteHead, err = s.remoteDefault(ctx, repo, p.GitHubRepo); err != nil {
 			return none, err
 		}
 	}
@@ -169,9 +169,9 @@ func (s *Service) deliverPush(ctx context.Context, p *core.Project, checkoutID s
 		}
 		// No force flag, no lease, no "+": git refuses whatever is not a
 		// fast-forward of what GitHub holds when the push arrives.
-		if _, err := s.gitAuth(ctx, repo, "push", "--quiet", "--porcelain", "origin", sha+":"+ref); err != nil {
+		if _, err := s.gitAuth(ctx, repo, p.GitHubRepo, "push", "--quiet", "--porcelain", "origin", sha+":"+ref); err != nil {
 			// Someone else may have pushed between the fetch and the push.
-			if _, ferr := s.gitAuth(ctx, repo, "fetch", "--quiet", "--no-tags", "origin", "+"+ref+":"+tracking); ferr == nil {
+			if _, ferr := s.gitAuth(ctx, repo, p.GitHubRepo, "fetch", "--quiet", "--no-tags", "origin", "+"+ref+":"+tracking); ferr == nil {
 				if now, _ := s.revParse(ctx, repo, tracking); now != "" && now != tip {
 					return none, movedError(def)
 				}
