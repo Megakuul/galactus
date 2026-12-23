@@ -15,7 +15,7 @@ func TestBetterThan(t *testing.T) {
 			Limits:       proto.Limits{Cores: float64(threads), MemoryBytes: 16 << 30}}
 	}
 	box := node("box", "linux", "amd64", 16, 1, 9)
-	mini := node("mini", "darwin", "arm64", 10, 2.2, 12)
+	mini := node("mini", "darwin", "arm64", 10, 2.2, 12.5)
 	with := func(n core.Node, f func(*core.Node)) core.Node { f(&n); return n }
 	linux := core.JobNeeds{OS: "linux"}
 

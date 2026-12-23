@@ -76,6 +76,9 @@ type GCOptions struct {
 	// Budget is how many bytes all workspaces together may occupy. Zero
 	// removes nothing by size.
 	Budget int64
+	// Free is how many bytes to free even within the budget, because the
+	// disk is nearly full.
+	Free int64
 	// MaxAge removes workspaces not used for longer than this, whatever
 	// the budget. Zero disables it.
 	MaxAge time.Duration
@@ -96,7 +99,7 @@ func GC(root string, o GCOptions) ([]WorkspaceUsage, error) {
 		return nil, err
 	}
 	var ws []WorkspaceUsage
-	var total int64
+	var total, freed int64
 	for _, e := range ents {
 		// Dot names are the runner's own (.locks, .rootfs, .toolchain).
 		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
@@ -116,7 +119,7 @@ func GC(root string, o GCOptions) ([]WorkspaceUsage, error) {
 	now := time.Now()
 	for i := range ws {
 		u := &ws[i]
-		over := o.Budget > 0 && total > o.Budget
+		over := (o.Budget > 0 && total > o.Budget) || freed < o.Free
 		old := o.MaxAge > 0 && now.Sub(u.LastUsed) > o.MaxAge
 		if !o.All && !over && !old {
 			continue
@@ -143,6 +146,7 @@ func GC(root string, o GCOptions) ([]WorkspaceUsage, error) {
 		unlock()
 		u.Removed = true
 		total -= u.Bytes
+		freed += u.Bytes
 	}
 	return ws, nil
 }

@@ -402,7 +402,8 @@ Status: `galactus-node status`.
 **Nix builds.** `nix build` in a job runs in the nix daemon, outside of the
 job and its limits. The module therefore switches builds that need KVM (NixOS VM
 tests) off unless `nixDaemon.allowVMs = true`, for your own builds too, and can cap the
-daemon, which also slows your own builds:
+daemon, which also slows your own builds. Its memory is capped at 90 % of the
+machine's unless you say otherwise (`null`: no cap):
 
 ```nix
 services.galactus-node.nixDaemon = { cores = 8; memory = "8G"; };

@@ -121,6 +121,19 @@ func (d cgroupDir) freeze(on bool) error {
 	return d.write("cgroup.freeze", v)
 }
 
+// held is the memory the kernel cannot take back from the cgroup without
+// swapping: memory.current also counts the page cache.
+func (d cgroupDir) held() (n uint64, ok bool) {
+	for _, line := range strings.Split(readTrim(filepath.Join(string(d), "memory.stat")), "\n") {
+		k, v, _ := strings.Cut(line, " ")
+		if k == "anon" || k == "shmem" {
+			b, _ := strconv.ParseUint(v, 10, 64)
+			n, ok = n+b, true
+		}
+	}
+	return n, ok
+}
+
 // pids lists the processes in the cgroup and its children.
 func (d cgroupDir) pids() []int {
 	var out []int
@@ -280,6 +293,7 @@ func (c *cgroupCtl) setLimits(cores float64, memHigh, memMax uint64) error {
 	return c.cg.setLimits(cores, memHigh, memMax)
 }
 func (c *cgroupCtl) stats() (usage, bool) { return c.cg.stats() }
+func (c *cgroupCtl) held() (uint64, bool) { return c.cg.held() }
 func (c *cgroupCtl) freeze(on bool) error { return c.cg.freeze(on) }
 func (c *cgroupCtl) signal(kill bool)     { c.cg.signal(kill) }
 func (c *cgroupCtl) cgroupPath() string   { return string(c.cg) }
@@ -429,6 +443,14 @@ func (c *scopeCtl) stats() (usage, bool) {
 		return usage{}, false
 	}
 	return d.stats()
+}
+
+func (c *scopeCtl) held() (uint64, bool) {
+	d, ok := c.dir(0)
+	if !ok {
+		return 0, false
+	}
+	return d.held()
 }
 
 func (c *scopeCtl) freeze(on bool) error {

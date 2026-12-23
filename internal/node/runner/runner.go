@@ -86,6 +86,9 @@ type Config struct {
 	// IsolationChanged is called after SetIsolation changed the level. It
 	// must not block.
 	IsolationChanged func()
+	// FreeMemory is how much memory the machine has available; nil asks the
+	// system.
+	FreeMemory func() (uint64, bool)
 }
 
 // Info describes how this runner executes jobs.
@@ -164,6 +167,9 @@ const (
 	// ReasonNodeLost: the helper stopped the job itself because the control
 	// plane was unreachable for longer than the disconnect grace period.
 	ReasonNodeLost = "node_lost"
+	// ReasonLowMemory: the machine itself was about to run out of memory
+	// (guard.go).
+	ReasonLowMemory = "low_memory"
 )
 
 // stopped is the cancellation cause of a job that was ended from outside.
@@ -205,6 +211,8 @@ type job struct {
 	lastAt     time.Time
 	cores      float64 // recent CPU use
 	phase      proto.JobPhase
+	since      time.Time // when the command was started
+	held       uint64    // what it kept from the machine when the guard ended it
 }
 
 type Runner struct {
@@ -254,6 +262,9 @@ func New(cfg Config) (*Runner, error) {
 	}
 	if cfg.MemoryBytes == 0 {
 		cfg.MemoryBytes = systemMemory()
+	}
+	if cfg.FreeMemory == nil {
+		cfg.FreeMemory = availableMemory
 	}
 	if cfg.KillGrace <= 0 {
 		cfg.KillGrace = 5 * time.Second
@@ -663,11 +674,13 @@ func human(b uint64) string {
 
 // sampler reads the usage of running jobs: for the load report, for peak
 // figures of jobs whose accounting disappears with them, and to finish
-// deferred memory limit changes.
+// deferred memory limit changes. It also runs the guard over the machine's
+// memory.
 func (r *Runner) sampler() {
 	defer r.wg.Done()
 	t := time.NewTicker(r.cfg.SampleInterval)
 	defer t.Stop()
+	var g guard
 	for {
 		select {
 		case <-r.stopSampler:
@@ -677,6 +690,7 @@ func (r *Runner) sampler() {
 		for _, j := range r.runningJobs() {
 			r.sample(j)
 		}
+		g.check(r, time.Now())
 	}
 }
 
@@ -1030,7 +1044,11 @@ func (r *Runner) run(j *job) proto.JobExit {
 	}
 	io_.closeChild()
 	ctl.started(cmd.Process.Pid)
+	if how.rusage() {
+		sacrificeFirst(cmd.Process.Pid)
+	}
 	j.mu.Lock()
+	j.since = start
 	j.ctl, j.running, j.target, j.appliedMax = ctl, true, ls.lim, ls.lim.mem
 	j.resize = io_.resize
 	j.hardLimits = how.info().HardLimits
@@ -1174,7 +1192,7 @@ func (r *Runner) run(j *job) proto.JobExit {
 	j.running = false
 	j.resize = nil
 	j.ctl = nil
-	last := j.last
+	last, held := j.last, j.held
 	j.mu.Unlock()
 	ctl.close()
 
@@ -1217,6 +1235,11 @@ func (r *Runner) run(j *job) proto.JobExit {
 		exit.Reason = reason
 	case reason != "":
 		exit.Reason = reason
+		if reason == ReasonLowMemory {
+			// Without the page cache, which the peak includes: what
+			// another run has to find free.
+			exit.PeakMemoryBytes = held
+		}
 		if exit.ExitCode == 0 {
 			exit.ExitCode = 130
 		}

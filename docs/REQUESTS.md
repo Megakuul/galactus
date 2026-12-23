@@ -318,3 +318,11 @@ them all and the machines have room (D71); **At the same time** is now "As many
 as fit" unless a number is chosen. Tested, also end to end with the stand-in
 CLI; not seen with a real subscription. Whether two ideas depend on each other
 is not judged beforehand: the later session is told about the others.
+
+### Written down as an idea, started 2026-12-23 (room to breathe)
+ensure that fleet nodes automatically even if i use max capactiy. always have some room to breathe so that they never crash or that the system fails
+
+**Audit:** [x] Every node keeps some cores and memory back at any setting, gets no
+new jobs when memory or disk run short, and ends the largest job before the
+machine runs out (D72). The machines need the new helper for all but the lower
+limits. What was tested and what was not is in `docs/STATUS.md`.

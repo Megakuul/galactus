@@ -619,6 +619,11 @@ const JobReasonNodeLost = "node_lost"
 // memory limit.
 const JobReasonOOM = "oom"
 
+// JobReasonLowMemory is the proto.JobExit.Reason of a job the node ended
+// because the machine itself was running out of memory. PeakMemoryBytes is
+// then what the job held at that moment.
+const JobReasonLowMemory = "low_memory"
+
 type Job struct {
 	ID        string         `json:"id"`
 	NodeID    string         `json:"node_id"`

@@ -21,6 +21,16 @@ func systemMemory() uint64 {
 	return v
 }
 
+// availableMemory uses the percentage macOS itself goes by when it warns
+// programs that memory is short (what `memory_pressure` prints).
+func availableMemory() (uint64, bool) {
+	level, err := unix.SysctlUint32("kern.memorystatus_level")
+	return systemMemory() / 100 * uint64(level), err == nil && level > 0
+}
+
+// sacrificeFirst: macOS chooses by itself what it ends.
+func sacrificeFirst(int) {}
+
 // ru_maxrss is in bytes on macOS (kilobytes on Linux).
 func maxRSSBytes(ru *syscall.Rusage) uint64 { return uint64(ru.Maxrss) }
 

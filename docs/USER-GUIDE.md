@@ -656,11 +656,28 @@ and freezes running ones until you resume. On Discord: `/limit`, `/pause`,
 `/resume`. **Remove node** fails its running jobs and keeps it from
 reconnecting; to use the machine again, enrol it anew.
 
+**A machine always keeps some room for itself**, also when you grant all of
+it: a sixteenth of its threads (at least one) and a tenth of its memory
+(1 to 4 GiB), on a small machine at most a quarter of either. The sliders end
+there. Your own programs and nix builds count in no limit, so the helper also
+watches what is really left, every second:
+
+| Left | What happens |
+|---|---|
+| less memory than the machine keeps for itself | no new jobs; they wait or go elsewhere. The node shows **Short of memory** |
+| less than half of that for three seconds, or a quarter at once | the job that holds the most memory is ended, detached ones last. `galactus run` runs it again where there is room |
+| less than 5 % of the disk with the workspaces (at most 10 GiB) | workspaces nobody uses are removed, the longest unused first, even within `--workspace-budget` (not with a budget of 0) |
+| less than half of that | no new jobs. The node shows **Short of disk space** |
+
+On Linux jobs are also what the kernel kills first if it has to. The helper
+must be up to date for all of this; an older one only gets the lower limits.
+
 **Nix builds are the exception.** They run in the machine's nix daemon, not
 in the job, so these limits do not hold them. The helper tells nix to use only
 the job's share of the cores, as it was when the job started; memory, and
 programs that ignore the number (virtual machines above all), are not bound by
-that. For a hard limit cap the daemon itself, which takes root: `nixDaemon` in
+that. If one leaves the machine short of memory, the job that asked for it is
+ended, which stops the build. For a hard limit cap the daemon itself, which takes root: `nixDaemon` in
 [deploy.md, section 6](deploy.md#6-nodes).
 
 ### Isolation

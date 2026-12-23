@@ -84,14 +84,14 @@ func TestSchedulerMatching(t *testing.T) {
 		{name: "cores within limit", needs: core.JobNeeds{Cores: 8}, fit: []string{"workstation"},
 			reasons: map[string]string{
 				"macbook": "job needs 8 cores, but only 5 may be used here (default limit of half its threads, the user can raise it; the machine has 10 threads)",
-				"server":  "job needs 8 cores, but only 4 may be used here (limit set by the user; the machine has 4 threads)",
+				"server":  "job needs 8 cores, but only 3 may be used here (the rest is kept free for the system; the machine has 4 threads)",
 			}},
 		{name: "cores over limit under hardware", needs: core.JobNeeds{Cores: 16}, fit: nil,
 			reasons: map[string]string{"workstation": "job needs 16 cores, but only 8 may be used here (limit set by the user; the machine has 32 threads)"}},
 		{name: "fractional cores", needs: core.JobNeeds{Cores: 4.5}, fit: []string{"macbook", "workstation"},
-			reasons: map[string]string{"server": "job needs 4.5 cores, but only 4 may be used"}},
+			reasons: map[string]string{"server": "job needs 4.5 cores, but only 3 may be used"}},
 		{name: "memory", needs: core.JobNeeds{MemoryBytes: 16 * gib}, fit: []string{"macbook", "workstation"},
-			reasons: map[string]string{"server": "job needs 16.0 GiB memory, but only 8.0 GiB may be used here (limit set by the user; the machine has 8.0 GiB)"}},
+			reasons: map[string]string{"server": "job needs 16.0 GiB memory, but only 7.0 GiB may be used here (the rest is kept free for the system; the machine has 8.0 GiB)"}},
 		{name: "memory over limit", needs: core.JobNeeds{MemoryBytes: 24 * gib}, fit: nil,
 			reasons: map[string]string{
 				"workstation": "job needs 24.0 GiB memory, but only 16.0 GiB may be used here (limit set by the user; the machine has 64.0 GiB)",
@@ -153,7 +153,7 @@ func TestNoCapacityErrorText(t *testing.T) {
 	want := `no node with the required capabilities is available: job needs os=linux, gpu apis=cuda, cores=16, memory=4.0 GiB
 - fresh: has never connected, so its capabilities are unknown
 - macbook: os is darwin, job needs linux; no GPU with APIs cuda (it has apple "M3 Pro" with 32.0 GiB VRAM and APIs [metal]); job needs 16 cores, but only 5 may be used here (default limit of half its threads, the user can raise it; the machine has 10 threads)
-- server: has no GPU; job needs 16 cores, but only 4 may be used here (limit set by the user; the machine has 4 threads)
+- server: has no GPU; job needs 16 cores, but only 3 may be used here (the rest is kept free for the system; the machine has 4 threads)
 - workstation: job needs 16 cores, but only 8 may be used here (limit set by the user; the machine has 32 threads)`
 	if err == nil || err.Error() != want {
 		t.Errorf("got:\n%v\nwant:\n%s", err, want)
@@ -214,7 +214,7 @@ func schedJob(id string, needs core.JobNeeds) *job {
 func TestSchedulerPick(t *testing.T) {
 	node := func(name string, threads int, mut func(*core.Node)) core.Node {
 		n := core.Node{ID: "id-" + name, Name: name, Online: true, Capabilities: proto.Capabilities{
-			OS: "linux", Arch: "amd64", CPU: proto.CPU{Threads: threads}, MemoryBytes: 32 * gib,
+			OS: "linux", Arch: "amd64", CPU: proto.CPU{Threads: threads + 2}, MemoryBytes: 40 * gib,
 		}, Limits: proto.Limits{Cores: float64(threads), MemoryBytes: 32 * gib}}
 		if mut != nil {
 			mut(&n)
@@ -468,5 +468,44 @@ func TestSchedulerJobCap(t *testing.T) {
 	s.finishLocked(jobs[0], core.JobDone, proto.JobExit{})
 	if placed := s.scheduleLocked(); len(placed) != 1 {
 		t.Fatalf("a freed slot was not refilled: %d placed", len(placed))
+	}
+}
+
+// A machine that is short of memory or disk gets no new jobs, whoever uses it
+// up, and none that reserves more than it has to spare.
+func TestSchedulerLeavesRoom(t *testing.T) {
+	node := func(l proto.Load) core.Node {
+		return core.Node{ID: "id-a", Name: "a", Online: true, Load: l, Capabilities: proto.Capabilities{
+			OS: "linux", CPU: proto.CPU{Threads: 16}, MemoryBytes: 32 * gib}, Limits: proto.Limits{Cores: 16, MemoryBytes: 32 * gib}}
+	}
+	for _, c := range []struct {
+		name     string
+		load     proto.Load
+		needs    core.JobNeeds
+		fits     bool
+		reserved bool // worth keeping free until it fits
+	}{
+		{"not reported", proto.Load{MemoryUsedBytes: 31 * gib}, core.JobNeeds{}, true, true},
+		{"room", proto.Load{MemoryAvailableBytes: 10 * gib}, core.JobNeeds{MemoryBytes: 6 * gib}, true, true},
+		{"less than the job reserves", proto.Load{MemoryAvailableBytes: 10 * gib}, core.JobNeeds{MemoryBytes: 8 * gib}, false, false},
+		{"used by jobs that will end", proto.Load{MemoryAvailableBytes: 10 * gib, JobMemoryBytes: 8 * gib}, core.JobNeeds{MemoryBytes: 8 * gib}, false, true},
+		{"short of memory", proto.Load{MemoryAvailableBytes: 3 * gib}, core.JobNeeds{}, false, false},
+		{"short of disk", proto.Load{MemoryAvailableBytes: 20 * gib, DiskLow: true}, core.JobNeeds{}, false, false},
+	} {
+		s := schedService(t, node(c.load))
+		s.mu.Lock()
+		j := schedJob("j", c.needs)
+		ns, why := s.pickLocked(j)
+		if (ns != nil) != c.fits || (!c.fits && !strings.Contains(why, "a short of memory or disk space")) {
+			t.Errorf("%s: placed=%v, %q", c.name, ns != nil, why)
+		}
+		if got := s.reservableLocked(j, s.nodes["id-a"]); got != c.reserved {
+			t.Errorf("%s: reservable=%v", c.name, got)
+		}
+		s.mu.Unlock()
+	}
+	// The whole machine is never granted.
+	if why := mismatches(node(proto.Load{}), core.JobNeeds{Cores: 16}); len(why) != 1 || !strings.Contains(why[0], "only 15 may be used here (the rest is kept free for the system") {
+		t.Errorf("mismatches: %q", why)
 	}
 }

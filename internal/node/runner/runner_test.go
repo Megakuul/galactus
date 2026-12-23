@@ -489,7 +489,7 @@ func TestShare(t *testing.T) {
 		t.Fatalf("%+v", b)
 	}
 	b = budget(proto.Limits{Cores: 64, MemoryBytes: 1 << 40}, 16, 32<<30)
-	if b.cores != 16 || b.mem != 32<<30 {
+	if b.cores != 15 || b.mem != 32<<30-(32<<30)/10 {
 		t.Fatalf("limits above the machine not capped: %+v", b)
 	}
 	b = budget(proto.Limits{Cores: 1.5, MemoryBytes: 1 << 30}, 16, 32<<30)

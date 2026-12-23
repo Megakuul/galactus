@@ -58,7 +58,8 @@ to two more times, on whichever machine fits then, and galactus says so on
 stderr. Output of the interrupted run has already been printed. A command
 killed at its memory limit runs again the same way with twice the memory
 reserved, if a machine that is online may give it that; use --memory to
-reserve enough from the start. A job with
+reserve enough from the start. So does one that was ended because the machine
+itself was running out of memory. A job with
 -t, --detach or piped input is not run again, and neither is one started
 with --no-rerun: use that for commands that must not happen twice.
 

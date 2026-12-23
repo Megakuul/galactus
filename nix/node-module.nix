@@ -122,9 +122,13 @@ in
       };
       memory = mkOption {
         type = types.nullOr types.str;
-        default = null;
+        default = "90%";
         example = "8G";
-        description = "Hard memory limit (systemd's MemoryMax) for the same builds. null: none.";
+        description = ''
+          Hard memory limit (systemd's MemoryMax) for the same builds, as a size
+          or a share of the machine's memory. The default leaves the system
+          enough to go on when a build takes all it can get. null: none.
+        '';
       };
       allowVMs = mkOption {
         type = types.bool;
@@ -266,9 +270,9 @@ in
         CPUQuota = "${toString (cfg.nixDaemon.cores * 100)}%";
       }
       // lib.optionalAttrs (cfg.nixDaemon.memory != null) {
-        MemoryMax = cfg.nixDaemon.memory;
+        MemoryMax = lib.mkDefault cfg.nixDaemon.memory;
         # A build that needs too much dies, not the daemon.
-        OOMPolicy = "continue";
+        OOMPolicy = lib.mkDefault "continue";
       };
 
     services.logind.settings.Login = mkIf cfg.keepAwake {

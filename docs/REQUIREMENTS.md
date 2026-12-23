@@ -140,6 +140,7 @@ never run on those systems. `docs/STATUS.md` lists what was verified and how.
 - R7.3 The user sets per node how many cores and how much memory the agent may
   use, live from the control panel, while working on that machine. **Partly.**
   Live and hard on Linux (cgroups), plus a pause switch that freezes jobs.
+  Every machine keeps a reserve for itself at any setting (D72).
   Windows uses job objects (never run); macOS throttles CPU by duty cycling
   and only reports memory (never run).
 - R7.4 Linux: work runs in rootless containers with cgroup limits, with shared

@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -693,6 +694,38 @@ func TestNixDevelop(t *testing.T) {
 			rec.wait(t, "n3", 60*time.Second)
 			if out := rec.output("n3", "stdout"); out != "marker=[]\n" {
 				t.Fatalf("toolchain none: %q", out)
+			}
+		})
+	}
+}
+
+// TestGuardEndsJob: with next to no memory left on the machine a real job is
+// ended, and its exit says why and what it held. The kernel is told to prefer
+// jobs from the start.
+func TestGuardEndsJob(t *testing.T) {
+	for name, cfg := range hardConfigs(t) {
+		t.Run(name, func(t *testing.T) {
+			var low atomic.Bool
+			cfg.Threads, cfg.MemoryBytes, cfg.SampleInterval = 8, 8<<30, 100*time.Millisecond
+			cfg.FreeMemory = func() (uint64, bool) {
+				if low.Load() {
+					return 10 << 20, true
+				}
+				return 4 << 30, true
+			}
+			r := newRunner(t, cfg)
+			rec := newRecorder()
+			if err := r.Start(sh("big", `cat /proc/self/oom_score_adj; x=$(head -c 300000000 /dev/zero | tr '\0' a); echo ready; sleep 300; echo ${#x}`), rec); err != nil {
+				t.Fatal(err)
+			}
+			waitFor(t, 60*time.Second, "the job to hold memory", func() bool { return strings.Contains(rec.output("big", "stdout"), "ready") })
+			if out := rec.output("big", "stdout"); !strings.HasPrefix(out, jobOOMScore+"\n") {
+				t.Errorf("oom_score_adj of the job: %q", out)
+			}
+			low.Store(true)
+			e := rec.wait(t, "big", 20*time.Second)
+			if e.Reason != ReasonLowMemory || e.ExitCode == 0 || e.PeakMemoryBytes < 250<<20 || !strings.Contains(rec.stateLog("big"), "keep the machine running") {
+				t.Fatalf("%+v\n%s", e, rec.stateLog("big"))
 			}
 		})
 	}
