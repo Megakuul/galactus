@@ -1222,12 +1222,20 @@ func (r *run) processGone(h *headless) {
 // shutdown stops the session's processes and goroutine and releases its
 // socket. With a detail, a session that was working is left idle with that
 // explanation.
-func (r *run) shutdown(detail string) {
+func (r *run) shutdown(detail string) { r.shutdownIf(detail, nil) }
+
+// shutdownIf is shutdown if may, called with mu held, agrees; nil always
+// does. It reports whether this call shut the session down.
+func (r *run) shutdownIf(detail string, may func() bool) bool {
 	r.mu.Lock()
 	if r.closed {
 		r.mu.Unlock()
 		<-r.loopDone
-		return
+		return false
+	}
+	if may != nil && !may() {
+		r.mu.Unlock()
+		return false
 	}
 	r.closed = true
 	working := r.turn != nil || r.s.State == core.SessionRunning || r.s.State == core.SessionWaiting
@@ -1243,6 +1251,9 @@ func (r *run) shutdown(detail string) {
 		term.Close()
 	}
 	<-r.loopDone
+	// A token the CLI refreshed at the very end has to reach the account now:
+	// the session's own copy may be deleted next.
+	r.syncCredentials()
 	r.deltas.stop()
 	if r.closeSocket != nil {
 		if err := r.closeSocket(); err != nil {
@@ -1266,6 +1277,7 @@ func (r *run) shutdown(detail string) {
 		r.setState(core.SessionIdle, detail)
 	}
 	r.m.forget(r)
+	return true
 }
 
 func firstNonEmpty(candidates ...string) string {

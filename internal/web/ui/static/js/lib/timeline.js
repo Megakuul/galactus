@@ -106,7 +106,7 @@ export class Timeline {
     this.turns = [];       // [{key, seq, time, text}] one per real user message
     this.firstSeq = 0;
     this.lastSeq = 0;
-    this.state = null;     // last state event: {state, detail, until, time}
+    this.state = null;     // last state event: {state, detail, until, time, auto}
     this.usage = { input: 0, output: 0, cached: 0, cost: 0, durationMs: 0, turns: 0, rate: null };
     this.stream = { text: '', thinking: '', tool: null }; // tool: {id, name, size} of the call being written
     this.files = new Map(); // path -> {path, added: bool, calls: [tool item]}
@@ -277,7 +277,7 @@ export class Timeline {
         break;
       }
       case 'state': {
-        this.state = { state: str(d.state), detail: str(d.detail), until: d.until || null, time: ev.time };
+        this.state = { state: str(d.state), detail: str(d.detail), until: d.until || null, time: ev.time, auto: d.auto_closed === true };
         // State events double as the session manager's notes. The queue's
         // bookkeeping is shown as chips at the message box, an attached file
         // with the message that names it; everything else that has something
@@ -297,7 +297,7 @@ export class Timeline {
           // nothing to show
         } else if (['limited', 'failed', 'closed', 'paused'].includes(d.state) || d.detail) {
           const major = d.paused === true || ['limited', 'failed', 'closed', 'waiting'].includes(d.state) && !('attached' in d) && !('stalled' in d) && !('auto_resume' in d);
-          this.#push({ ...base, type: 'state', state: str(d.state), detail: str(d.detail), until: d.until || null, note: !major });
+          this.#push({ ...base, type: 'state', state: str(d.state), detail: str(d.detail), until: d.until || null, note: !major, auto: d.auto_closed === true });
         }
         if (d.state === 'closed') this.queue.clear();
         if (d.state === 'idle' || d.state === 'failed' || d.state === 'closed' || d.state === 'limited' || d.state === 'paused') {

@@ -77,6 +77,9 @@ type Deps struct {
 	// the project chat, with the target's name as TargetID, or nothing if
 	// userID may not see them.
 	Deployments func(ctx context.Context, userID, projectID string) ([]core.Deployment, error)
+	// Deploying, when set, reports whether a deployment one of the sessions
+	// started is under way.
+	Deploying func(ctx context.Context, projectID string, sessionIDs []string) (bool, error)
 }
 
 // AgentPolicy is what a project decides about its sessions' CLIs.
@@ -231,6 +234,7 @@ type Manager struct {
 	autoChecks bool
 	probes     probes
 	limits     limits
+	cleanup    *cleanup
 
 	stop chan struct{}
 	wg   sync.WaitGroup
@@ -264,6 +268,7 @@ func New(cfg config.Config, deps Deps) (*Manager, error) {
 		continuing: map[string]string{},
 		chats:      map[string]*chatAnswer{},
 		stop:       make(chan struct{}),
+		cleanup:    newCleanup(cfg.SessionsDir()),
 		probes:     probes{attempts: map[string]time.Time{}, infoAttempts: map[string]time.Time{}, busy: map[string]chan struct{}{}},
 		limits:     limits{proving: map[string]proof{}, lifted: map[string]time.Time{}},
 	}
@@ -320,6 +325,10 @@ func New(cfg config.Config, deps Deps) (*Manager, error) {
 	pending, err := m.recover(context.Background())
 	if err != nil {
 		return nil, fmt.Errorf("session: recovery: %w", err)
+	}
+	if cleanupPoll > 0 {
+		m.wg.Add(1)
+		go m.watchCleanup(cleanupStart, cleanupPoll)
 	}
 	m.wg.Add(2)
 	go m.watchQuestions(questionPoll)
@@ -653,6 +662,7 @@ func (m *Manager) Interrupt(ctx context.Context, sessionID string) error {
 }
 
 // Close ends the session: its processes stop, queued messages are dropped,
+// its private directory is deleted (cleanup.go),
 // and the working tree is released if no other session (a handoff successor)
 // uses it. Projects refuses to release a tree with uncommitted changes or
 // commits that are not on GitHub; the tree is then kept and the closing
@@ -665,6 +675,11 @@ func (m *Manager) Close(ctx context.Context, sessionID string) error {
 // close ends a session. release is false when a successor takes over the
 // working tree (handoff).
 func (m *Manager) close(ctx context.Context, sessionID, detail string, release bool) error {
+	return m.closeWith(ctx, sessionID, detail, release, map[string]any{})
+}
+
+// closeWith is close with more to say in the closing event.
+func (m *Manager) closeWith(ctx context.Context, sessionID, detail string, release bool, extra map[string]any) error {
 	if r := m.lookup(sessionID); r != nil {
 		<-r.ready
 		if r.err == nil {
@@ -689,7 +704,6 @@ func (m *Manager) close(ctx context.Context, sessionID, detail string, release b
 		return err
 	}
 	_ = m.deps.Store.KVDelete(ctx, kvNamespace, "queue/"+sessionID)
-	extra := map[string]any{}
 	if release {
 		kept, err := m.releaseCheckout(ctx, s, false)
 		if err != nil {
@@ -702,6 +716,7 @@ func (m *Manager) close(ctx context.Context, sessionID, detail string, release b
 	}
 	m.recordState(ctx, sessionID, core.SessionClosed, detail, extra)
 	m.deps.Bus.Publish(core.TopicSessionState, s)
+	m.discardFiles(sessionID)
 	return nil
 }
 
@@ -794,6 +809,10 @@ func (m *Manager) active(ctx context.Context, id string) (*run, error) {
 	if r == nil {
 		r = &run{m: m, id: id, ready: make(chan struct{})}
 		side := m.moves[id]
+		if side == moveClosing {
+			m.mu.Unlock()
+			return nil, fmt.Errorf("session %s is being closed: %w", id, core.ErrConflict)
+		}
 		if side == moveLeaving {
 			// Its runtime is gone and its queue is on the way to the
 			// successor: nothing may start or be queued here any more.

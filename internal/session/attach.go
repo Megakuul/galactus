@@ -159,6 +159,7 @@ func (r *run) detached(term *terminal) {
 	if err := r.placeGitConfig(); err != nil {
 		r.m.log.Warn("session: the git identity could not be set back after the terminal", "session", r.id, "err", err)
 	}
+	r.update(func(*core.Session) {}) // what was done there counts as recent
 	r.note("terminal detached; the headless run continues", map[string]any{"attached": false})
 	if resume {
 		_, _ = r.enqueue(message{Text: resumePrompt, Auto: true}, true)

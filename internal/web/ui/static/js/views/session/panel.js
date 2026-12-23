@@ -7,6 +7,7 @@ import * as data from '../../core/data.js';
 import { isAdmin, mayUse, shares } from '../../core/me.js';
 import { agentLabel, fmtCount, fmtBytes, STATE_LABEL, stateTone, plural, isZeroTime, usageLimits, fmtDuration, secondsBetween, shortCommit } from '../../lib/format.js';
 import { activity, touchedFiles, toolsIn } from '../../lib/timeline.js';
+import { cleanupText } from '../../lib/cleanup.js';
 import { shortPath } from '../../lib/tools.js';
 import { diffStat, fileDiff, fileView, markdown } from '../../ui/content.js';
 import { pill, statePill, tag, meter, timeEl, countdown, sheet, button, busy, avatar, progress, toggle, toastError } from '../../ui/kit.js';
@@ -80,6 +81,7 @@ export function createPanel(model, ctx, { onShowPlan, onShip, onHandoff, onSync,
     if (rules.length) add('Rules', h('span', { class: 'hstack wrap panel-rules' }, rules));
     add('Started', timeEl(sess.created_at));
     add('Last activity', timeEl(sess.updated_at));
+    if (sess.state === 'idle') add('Cleanup', cleanupText(data.cleanup.value?.sessions.find((x) => x.session_id === sess.id)));
     if (tl.usage.turns) {
       add('Tokens', h('span', { class: 'num' }, `${fmtCount(tl.usage.input)} in · ${fmtCount(tl.usage.output)} out`));
       if (tl.usage.cost) add('Cost (reported)', h('span', { class: 'num' }, `$${tl.usage.cost.toFixed(2)}`));
@@ -290,6 +292,17 @@ export function createPanel(model, ctx, { onShowPlan, onShip, onHandoff, onSync,
   });
   s.on(shares, () => { paintStatus(); paintBranch(); paintPreviews(); });
   s.on(data.accounts, paintStatus);
+  // Read again whenever the session comes to rest.
+  let rest = '';
+  const readCleanup = () => {
+    const sess = model.session.value;
+    const now = sess && sess.state === 'idle' ? sess.updated_at : '';
+    if (now && now !== rest) data.refresh('cleanup');
+    rest = now;
+  };
+  s.on(data.cleanup, paintStatus);
+  s.on(model.session, readCleanup);
+  readCleanup();
   s.on(model.autoResume, paintStatus);
   s.on(data.sessions, paintStatus);
   s.on(data.projects, paintStatus);

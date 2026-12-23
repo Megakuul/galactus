@@ -10,6 +10,7 @@ import { mayUse, shares } from '../../core/me.js';
 import { fmtBytes, plural, debounce, agentShort } from '../../lib/format.js';
 import { fuzzy } from '../../lib/fuzzy.js';
 import { byPriority } from '../../lib/priority.js';
+import { closedText } from '../../lib/cleanup.js';
 import { markdown } from '../../ui/content.js';
 import { busy, toast, toastError, menu, iconButton, countdown, button } from '../../ui/kit.js';
 import { priorityFlag } from '../../ui/priority.js';
@@ -333,7 +334,7 @@ export function createComposer(model, opts) {
     if (watching) {
       mount(closedEl, icon('eye'), h('span', { class: 'grow' }, closed ? 'This session is closed.' : 'You can follow this session. To steer it, ask for its project to be shared with you to work in.'));
     } else if (closed) {
-      mount(closedEl, icon('archive'), h('span', { class: 'grow' }, 'This session is closed. Its branch and history are kept.'), button('Start a follow-up', { size: 'sm', kind: 'primary', onclick: opts.onFollowUp }));
+      mount(closedEl, icon('archive'), h('span', { class: 'grow' }, closedText(model.tl.state?.auto)), button('Start a follow-up', { size: 'sm', kind: 'primary', onclick: opts.onFollowUp }));
     }
     let content = null;
     if (sess.state === 'limited') {

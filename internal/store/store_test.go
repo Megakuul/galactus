@@ -1303,3 +1303,28 @@ func BenchmarkAppendEvent(b *testing.B) {
 		}
 	})
 }
+
+func TestEventsOfKinds(t *testing.T) {
+	s := openMem(t)
+	ctx := context.Background()
+	if err := s.PutProject(ctx, core.Project{ID: "p", Slug: "p", Name: "p"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"s1", "s2"} {
+		if err := s.PutSession(ctx, core.Session{ID: id, ProjectID: "p"}); err != nil {
+			t.Fatal(err)
+		}
+		for _, k := range []core.EventKind{core.EventUser, core.EventRaw, core.EventState, core.EventUser} {
+			if _, err := s.AppendEvent(ctx, core.Event{SessionID: id, Kind: k, Time: time.Now(), Data: []byte(`{}`)}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	got, err := s.EventsOfKinds(ctx, "s1", core.EventUser, core.EventState)
+	if err != nil || len(got) != 3 || got[0].Seq != 1 || got[1].Seq != 3 || got[2].Seq != 4 || got[0].SessionID != "s1" {
+		t.Errorf("%+v %v", got, err)
+	}
+	if got, err := s.EventsOfKinds(ctx, "s1"); err != nil || len(got) != 0 {
+		t.Errorf("no kinds: %+v %v", got, err)
+	}
+}

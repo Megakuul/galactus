@@ -16,6 +16,7 @@ import * as ambience from '../ui/ambience.js';
 import { slider } from '../ui/kit.js';
 import { integrations } from './integrations.js';
 import { commits } from './commits.js';
+import { cleanup } from './cleanup.js';
 import { pushState, enablePush, disablePush, openNotifications } from '../ui/notify.js';
 import {
   sheet, confirm, busy, button, iconButton, pill, tag, timeEl, segmented, toggle, setting, field,
@@ -26,6 +27,7 @@ const SECTIONS = [
   { id: 'passkeys', label: 'Passkeys', icon: 'fingerprint' },
   { id: 'commits', label: 'Your commits', icon: 'edit' },
   { id: 'integrations', label: 'Integrations', icon: 'link', needs: 'instance.manage' },
+  { id: 'cleanup', label: 'Cleanup', icon: 'archive', needs: 'instance.manage' },
   { id: 'notifications', label: 'Notifications', icon: 'bell' },
   { id: 'appearance', label: 'Appearance', icon: 'sun' },
   { id: 'sound', label: 'Sound', icon: 'activity' },
@@ -52,6 +54,7 @@ export function mount(root, _params, ctx) {
       passkeys(s),
       commits(s),
       can('instance.manage') ? integrations(s) : null,
+      can('instance.manage') ? cleanup(s) : null,
       notifications(s),
       appearance(s),
       sounds(s),

@@ -425,7 +425,7 @@ jobs, previews, artifacts and open questions.
 - **Sync with the default branch** fetches it into the checkout and asks the
   agent to merge.
 - **Files changed** shows the session's diff.
-- **Close session** stops it and removes its working tree, unless there are
+- **Close session** stops it, deletes its private files and removes its working tree, unless there are
   uncommitted changes or commits not on GitHub: then the tree is kept and
   the timeline says why; closing again discards it. **Delete session**
   removes a closed session and its history. **Start a follow-up session**
@@ -443,6 +443,44 @@ was working continues by itself on the same conversation, then takes its
 queued messages. A session you stopped or closed stays stopped. So does one
 whose project is archived or whose account is disabled, and one that was cut
 off six times without getting to the end of its turn.
+
+### Sessions that close by themselves
+
+A session holds disk space on the control plane: its working tree and
+whatever its agent installed, which can be gigabytes. So a session that is
+done is closed after a while:
+
+| Session | Closed |
+|---|---|
+| started from an idea, delivered it, and you did nothing in it | 10 minutes after it ended |
+| started from an idea, and you took part: a message, an answer, a file, a terminal, a pause, an interrupt, a handoff | after a day |
+| every other one, also an idea that ended without a delivery | after 3 days |
+
+The time counts from the last thing that happened in it. A task that another
+session delegated is closed like an idea you left alone. An administrator
+changes the times, or switches this off, under **Settings > Cleanup**.
+
+Being idle is not enough. A session stays open while
+
+- it has files that are not committed, or commits that are neither on the
+  default branch nor in its pull request (open or merged). That a branch was
+  pushed automatically does not count as delivered,
+- a question of its agent is open, a message is queued, or a job, a
+  deployment or a delegate of it has not ended (a dev server you left running
+  is such a job),
+- its last turn was interrupted or cut off, or it is paused, limited or
+  failed.
+
+**Settings > Cleanup** lists the idle sessions that are kept and why; the
+session's panel says it too, or when it closes. Undelivered work is looked at
+again every 15 minutes.
+
+Closing, by itself or by you, deletes the session's home directory, the files
+you attached and the CLI's own copy of the conversation, so a closed session
+cannot be continued; start a follow-up instead. The conversation as you see
+it, the branch and the artifacts stay, and the timeline says that the session
+was closed automatically and why. What sessions closed by earlier versions
+left on the disk is removed as well, except working trees with unsaved work.
 
 ## 6. Questions and the inbox
 

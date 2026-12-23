@@ -58,9 +58,9 @@ type Store struct {
 
 	putAccount, getAccount, listAccounts, deleteAccount *sql.Stmt
 
-	putSession, getSession, listSessions, listSessionsByProject *sql.Stmt
-	appendEvent, listEvents, tailEvents, deleteSession          *sql.Stmt
-	pruneEvents                                                 *sql.Stmt
+	putSession, getSession, listSessions, listSessionsByProject    *sql.Stmt
+	appendEvent, listEvents, tailEvents, kindEvents, deleteSession *sql.Stmt
+	pruneEvents                                                    *sql.Stmt
 
 	putNode, getNode, listNodes, deleteNode *sql.Stmt
 
@@ -354,6 +354,7 @@ func (s *Store) prepare() error {
 	s.appendEvent = p(w, "INSERT INTO events ("+eventCols+") "+
 		"SELECT ?1, COALESCE(MAX(seq), 0) + 1, ?2, ?3, ?4 FROM events WHERE session_id = ?1 RETURNING seq")
 	s.listEvents = p(r, "SELECT "+eventCols+" FROM events WHERE session_id = ? AND seq > ? ORDER BY seq LIMIT ?")
+	s.kindEvents = p(r, "SELECT "+eventCols+" FROM events WHERE session_id = ? AND kind IN (SELECT value FROM json_each(?)) ORDER BY seq")
 	s.tailEvents = p(r, "SELECT "+eventCols+" FROM (SELECT "+eventCols+" FROM events "+
 		"WHERE session_id = ? AND seq < ? ORDER BY seq DESC LIMIT ?) ORDER BY seq")
 	s.deleteSession = p(w, "DELETE FROM sessions WHERE id = ?")
@@ -744,6 +745,16 @@ func (s *Store) TailEvents(ctx context.Context, sessionID string, before int64, 
 		before = math.MaxInt64
 	}
 	return collect(ctx, s.tailEvents, scanEvent, sessionID, before, clampLimit(limit))
+}
+
+// EventsOfKinds returns all events of the session that have one of the
+// kinds, in Seq order. It has no limit: use it for kinds that are few.
+func (s *Store) EventsOfKinds(ctx context.Context, sessionID string, kinds ...core.EventKind) ([]core.Event, error) {
+	list, err := json.Marshal(kinds)
+	if err != nil {
+		return nil, err
+	}
+	return collect(ctx, s.kindEvents, scanEvent, sessionID, string(list))
 }
 
 // DeleteSession removes the session and, by cascade, its events. It returns

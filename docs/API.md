@@ -45,11 +45,16 @@ in needs no token.
 | PUT | `/sessions/{id}/auto-resume` | `{"on": bool}` -> `{}`; a `state` event with `auto_resume` follows |
 | POST | `/sessions/{id}/pause` | -> `{}` once the pause is under way, see below |
 | POST | `/sessions/{id}/resume` | -> `{}`; on a `limited` session: try the account again now; 409 while the session is not paused or still writes its status |
-| POST | `/sessions/{id}/close` | -> `{}` |
+| POST | `/sessions/{id}/close` | -> `{}`. Also deletes the session's private files on the control plane |
+| GET | `/sessions/cleanup` | closing finished sessions: `{"settings": {"enabled", "idea_minutes", "intervened_minutes", "other_minutes"}, "sessions": [{"session_id", "project_id", "state", "reason", "at"}]}` (`core.CleanupStatus`): the idle sessions, `scheduled` to close at `at` or `kept` for `reason`. None while it is off |
+| PUT | `/sessions/cleanup` | any of the settings (0 to 129600 minutes); the others stay -> as GET. Needs `instance.manage` |
 | POST | `/sessions/{id}/handoff` | `{"account_id", "model", "effort"}` -> `Session` (the new one). At least one is required. No `account_id`: the session's own account. No `model`: the current one within a provider, the default with another. 400 if nothing would change. Stops the running turn, has the agent write its context down, and moves the queued messages (same IDs) and attached files to the new session; answers when that is done (minutes), and goes on if the client disconnects. 409 while a handoff is under way or a terminal is attached |
 | POST | `/sessions/{id}/pr` | `{"title": "...", "body": "..."}` -> `PullRequest` |
 | GET | `/sessions/{id}/jobs` | -> `[Job]` |
 | GET (WebSocket) | `/sessions/{id}/terminal?cols=&rows=` | terminal, see below |
+
+A session that was closed by itself ends with a `state` event with
+`"state": "closed", "auto_closed": true` and the reason in `detail`.
 
 Pausing: a `state` event with `"pausing": true` opens it, the agent's status
 turn follows (its prompt is a `user` event with `"auto": true`), and a `state`

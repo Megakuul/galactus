@@ -84,6 +84,9 @@ func (m *Manager) AddFile(ctx context.Context, sessionID, name string, src io.Re
 	if err != nil {
 		return "", err
 	}
+	// Something happened in the session, though nothing was said yet: the
+	// time after which it closes by itself starts again.
+	r.update(func(*core.Session) {})
 	r.note("file attached: "+path, map[string]any{"file": map[string]any{"path": path, "name": filepath.Base(path), "size": n}})
 	return path, nil
 }

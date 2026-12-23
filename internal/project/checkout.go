@@ -63,6 +63,7 @@ import (
 	"strings"
 
 	"github.com/megakuul/galactus/internal/core"
+	"github.com/megakuul/galactus/internal/rmtree"
 )
 
 // BranchPrefix starts the session branches of projects whose AI traces are
@@ -373,11 +374,30 @@ func (s *Service) release(ctx context.Context, projectID, sessionID string, forc
 				core.ErrConflict, sessionID, lost)
 		}
 	}
-	if err := os.RemoveAll(dir); err != nil {
+	return s.removeCheckout(p, sessionID, dir)
+}
+
+// removingPrefix starts the names of checkouts that are being deleted.
+const removingPrefix = ".removing-"
+
+// removeCheckout deletes a checkout and what Galactus keeps about it. It is
+// moved out of the way first: galactusd can stop in the middle, and half a
+// checkout would pass for one in which somebody deleted files.
+// SweepCheckouts finishes what was interrupted.
+func (s *Service) removeCheckout(p core.Project, sessionID, dir string) error {
+	if err := os.RemoveAll(s.snapshotDir(p, dir)); err != nil {
+		return err
+	}
+	gone := filepath.Join(filepath.Dir(dir), removingPrefix+sessionID)
+	if _, err := rmtree.Remove(context.Background(), gone); err != nil {
+		return err
+	}
+	if err := os.Rename(dir, gone); err != nil {
 		return err
 	}
 	os.Remove(s.branchFile(p, sessionID))
-	return os.RemoveAll(s.snapshotDir(p, dir))
+	_, err := rmtree.Remove(context.Background(), gone)
+	return err
 }
 
 // Push sends the session branch to GitHub. It derives the branch from the

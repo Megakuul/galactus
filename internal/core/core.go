@@ -828,6 +828,8 @@ type Store interface {
 	// TailEvents returns the last limit events with Seq < before (before <= 0
 	// = from the end), ascending.
 	TailEvents(ctx context.Context, sessionID string, before int64, limit int) ([]Event, error)
+	// EventsOfKinds returns all events of the given kinds, ascending.
+	EventsOfKinds(ctx context.Context, sessionID string, kinds ...EventKind) ([]Event, error)
 	// DeleteSession removes a session and its events.
 	DeleteSession(ctx context.Context, id string) error
 

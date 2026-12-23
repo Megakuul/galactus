@@ -140,6 +140,7 @@ func (f *fakeProjects) OpenPR(_ context.Context, projectID, sessionID, title, bo
 }
 
 type fakeSessions struct {
+	cleanup *core.CleanupSettings
 	core.Sessions
 	rec *recorder
 
@@ -724,4 +725,20 @@ func encodeSession(t *testing.T, rec sessionRecord) []byte {
 		t.Fatal(err)
 	}
 	return b
+}
+
+func (f *fakeSessions) CleanupStatus(context.Context) (core.CleanupStatus, error) {
+	st := core.CleanupStatus{Settings: core.DefaultCleanupSettings, Sessions: []core.CleanupSession{
+		{SessionID: "s1", ProjectID: "p1", State: core.CleanupKept, Reason: "a question"}, {SessionID: "s9", ProjectID: "p-secret", State: core.CleanupKept}}}
+	if f.cleanup != nil {
+		st.Settings = *f.cleanup
+	}
+	return st, nil
+}
+func (f *fakeSessions) ConfigureCleanup(_ context.Context, s core.CleanupSettings) error {
+	if err := s.Validate(); err != nil {
+		return err
+	}
+	f.cleanup = &s
+	return nil
 }

@@ -196,6 +196,18 @@ func (g *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		g.pulls = append(g.pulls, pr)
 		w.WriteHeader(201)
 		json.NewEncoder(w).Encode(pr)
+	case len(parts) == 5 && parts[3] == "pulls" && r.Method == "GET":
+		n, _ := strconv.Atoi(parts[4])
+		pr := g.pulls[n-1]
+		if pr["state"] == "open" { // GitHub shows the branch as it is
+			sha, err := gitTErr(filepath.Join(g.gitRoot, parts[1], parts[2]+".git"), "rev-parse", pr["head"].(map[string]any)["ref"].(string))
+			if err != nil {
+				w.WriteHeader(500)
+				return
+			}
+			pr["head"].(map[string]any)["sha"] = strings.TrimSpace(sha)
+		}
+		json.NewEncoder(w).Encode(pr)
 	case len(parts) == 5 && parts[3] == "pulls" && r.Method == "PATCH":
 		n, _ := strconv.Atoi(parts[4])
 		pr := g.pulls[n-1]

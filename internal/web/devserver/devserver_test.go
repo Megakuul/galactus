@@ -2231,3 +2231,19 @@ func TestCluster(t *testing.T) {
 	h.want(200, "GET", "/cluster/services/svc-orbit-web/logs?lines=5", nil, nil)
 	h.want(200, "POST", "/deployments", obj{"project_id": "orbit-notes", "target": "cluster"}, nil)
 }
+
+func TestCleanup(t *testing.T) {
+	h := demo(t)
+	var st core.CleanupStatus
+	h.want(200, "GET", "/sessions/cleanup", nil, &st)
+	if st.Settings != core.DefaultCleanupSettings || len(st.Sessions) == 0 {
+		t.Fatalf("at first: %+v", st)
+	}
+	h.want(400, "PUT", "/sessions/cleanup", obj{"other_minutes": -1}, nil)
+	h.want(200, "PUT", "/sessions/cleanup", obj{"other_minutes": 0}, &st)
+	for _, s := range st.Sessions {
+		if s.State != core.CleanupKept || s.Reason == "" {
+			t.Errorf("%+v", s)
+		}
+	}
+}

@@ -67,7 +67,7 @@ function stateItem(item) {
     limited: ['hourglass', 'Usage limit reached', 'warning'],
     failed: ['alert-circle', 'The session stopped with an error', 'danger'],
     waiting: ['question', 'Waiting for your answer', 'attention'],
-    closed: ['archive', 'Session closed', 'muted'],
+    closed: ['archive', item.auto ? 'Session closed automatically' : 'Session closed', 'muted'],
     paused: ['pause', 'Session paused', 'muted'],
     idle: ['info', 'Idle', 'muted'],
   };

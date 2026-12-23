@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -252,6 +253,7 @@ func (a *App) build() error {
 		},
 		Identity:    a.Settings.IdentityFor,
 		Deployments: a.deploymentsFor,
+		Deploying:   a.deploying,
 	}); err != nil {
 		return fmt.Errorf("sessions: %w", err)
 	}
@@ -434,6 +436,18 @@ func (a *App) deploymentsFor(ctx context.Context, userID, projectID string) ([]c
 		}
 	}
 	return ds, nil
+}
+
+// deploying reports whether one of the sessions has a deployment under way.
+func (a *App) deploying(ctx context.Context, projectID string, sessionIDs []string) (bool, error) {
+	ds, err := a.Deployments.List(ctx, projectID, "", 0)
+	return slices.ContainsFunc(ds, func(d core.Deployment) bool {
+		switch d.State {
+		case core.DeployPending, core.DeployBackingUp, core.DeployBuilding, core.DeployActivating:
+			return slices.Contains(sessionIDs, d.SessionID)
+		}
+		return false
+	}), err
 }
 
 // WebAddr is the address the web listener is bound to ("127.0.0.1:41873"),

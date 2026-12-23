@@ -41,6 +41,8 @@ const (
 	moveLeaving
 	// moveArriving: its runtime starts with run.moving set.
 	moveArriving
+	// moveClosing: it is closing by itself (cleanup.go); no runtime starts.
+	moveClosing
 )
 
 func (m *Manager) setMove(id string, side moveSide) {

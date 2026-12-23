@@ -331,6 +331,10 @@ export const sessions = {
     ? fetch(`${BASE}/sessions/${e(id)}/asides/${e(aside)}`, { method: 'DELETE', credentials: 'same-origin', keepalive: true }).then(() => null)
     : del(`/sessions/${e(id)}/asides/${e(aside)}`, o)),
   close: (id) => post(`/sessions/${e(id)}/close`),
+  /** Closing finished sessions: {settings, sessions: [{session_id, project_id, state, reason, at}]}. */
+  cleanup: (o) => get('/sessions/cleanup', o),
+  /** Any of the settings; the others stay. */
+  setCleanup: (settings) => put('/sessions/cleanup', settings),
   remove: (id) => del(`/sessions/${e(id)}`),
   /** target: {account_id, model, effort}; an empty model keeps the current one. */
   handoff: (id, target) => post(`/sessions/${e(id)}/handoff`, target),

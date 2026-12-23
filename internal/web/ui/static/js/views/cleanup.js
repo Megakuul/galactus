@@ -1,0 +1,57 @@
+// Settings > Cleanup: when finished sessions close by themselves, and which
+// ones stay open and why.
+
+import { h, mount as fill } from '../core/dom.js';
+import * as api from '../core/api.js';
+import * as data from '../core/data.js';
+import { cleanupText, waitChoices } from '../lib/cleanup.js';
+import { section, setting, select, toggle, skeleton, errorBox, note, toastError } from '../ui/kit.js';
+
+export function cleanup(s) {
+  const sec = section('Cleanup', { id: 'cleanup' });
+  const body = h('div', { class: 'vstack gap-3' });
+  sec.append(
+    h('p', { class: 'st-lead' }, 'A session that is done is closed after a while, which deletes its working tree and everything its agent installed. The conversation, the branch and the artifacts stay. A session with undelivered work, an open question, a queued message or a running job stays open.'),
+    body);
+
+  const change = async (part) => {
+    try { data.cleanup.set(await api.sessions.setCleanup(part)); } catch (err) { toastError(err); paint(); }
+  };
+  const wait = (key, title, hint, v) => {
+    const el = select(waitChoices(v[key]), String(v[key]), { 'aria-label': title, disabled: !v.enabled });
+    el.addEventListener('change', () => change({ [key]: Number(el.value) }));
+    return setting(title, hint, el);
+  };
+  const paint = () => {
+    const st = data.cleanup.value;
+    if (!st) return;
+    const v = st.settings;
+    const kept = st.sessions.filter((x) => x.state === 'kept');
+    fill(body,
+      h('div', { class: 'list boxed st-group' },
+        setting('Close finished sessions', 'Off, sessions stay until you close them.', toggle(v.enabled, (on) => change({ enabled: on }), 'Close finished sessions')),
+        wait('idea_minutes', 'Ideas you left alone', 'After the idea was implemented and delivered.', v),
+        wait('intervened_minutes', 'Ideas you took part in', 'After the last thing that happened, for example when you wrote a message in it.', v),
+        wait('other_minutes', 'All other sessions', 'After the last thing that happened.', v)),
+      kept.length ? h('div', { class: 'list boxed' }, kept.map((x) => {
+        const sess = data.sessions.get(x.session_id);
+        return h('a', { class: 'row', href: `/sessions/${x.session_id}` }, h('div', { class: 'row-body' },
+          h('div', { class: 'row-title' }, sess ? data.sessionTitle(sess) : x.session_id), h('div', { class: 'row-sub' }, cleanupText(x))));
+      })) : null);
+  };
+  const load = async () => {
+    fill(body, h('div', { class: 'list boxed' }, skeleton({ rows: 4 })));
+    try {
+      data.cleanup.set(await api.sessions.cleanup());
+      paint();
+    } catch (err) {
+      if (!s.alive) return;
+      fill(body, api.isMissing(err) ? note('This server does not close sessions by itself.') : errorBox(err, load, 'The cleanup settings could not be loaded'));
+    }
+  };
+  s.on(data.cleanup, paint);
+  s.on(data.sessions, paint);
+  data.need('sessions').catch(() => {});
+  load();
+  return sec;
+}

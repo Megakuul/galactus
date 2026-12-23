@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -30,6 +31,7 @@ func TestMain(m *testing.M) {
 	questionPoll = 100 * time.Millisecond
 	limitPoll = 100 * time.Millisecond
 	backgroundSettle = 200 * time.Millisecond
+	cleanupPoll = 0 // the tests of the cleanup sweep themselves
 	// The fake CLIs do not answer the account checks; the tests of the
 	// checks replace the CLIs' answers and call them directly.
 	os.Setenv("GALACTUS_ACCOUNT_CHECKS", "manual")
@@ -46,6 +48,9 @@ type memStore struct {
 	sessions map[string]core.Session
 	events   map[string][]core.Event
 	kv       map[string][]byte
+	jobs     []core.Job
+	// questions lists what the inbox holds.
+	questions func() []core.Question
 }
 
 func newStore() *memStore {
@@ -110,7 +115,34 @@ func (s *memStore) ListEvents(_ context.Context, sessionID string, after int64, 
 	return out, nil
 }
 
-func (s *memStore) ListJobs(context.Context, string, int) ([]core.Job, error) { return nil, nil }
+func (s *memStore) ListJobs(_ context.Context, sessionID string, _ int) ([]core.Job, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []core.Job
+	for _, j := range s.jobs {
+		if sessionID == "" || j.SessionID == sessionID {
+			out = append(out, j)
+		}
+	}
+	return out, nil
+}
+
+func (s *memStore) ListQuestions(context.Context, string, bool) ([]core.Question, error) {
+	return s.questions(), nil
+}
+
+func (s *memStore) EventsOfKinds(ctx context.Context, sessionID string, kinds ...core.EventKind) ([]core.Event, error) {
+	all, err := s.ListEvents(ctx, sessionID, 0, 0)
+	return slices.DeleteFunc(all, func(e core.Event) bool { return !slices.Contains(kinds, e.Kind) }), err
+}
+
+func (s *memStore) DeleteSession(_ context.Context, id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.sessions, id)
+	delete(s.events, id)
+	return nil
+}
 
 func (s *memStore) KVGet(_ context.Context, ns, key string) ([]byte, error) {
 	s.mu.Lock()
@@ -213,6 +245,10 @@ type fakeProjects struct {
 	unsaved  map[string]bool
 	released []string
 	forced   []string
+	// handed are the sessions that delivered something.
+	handed map[string]bool
+	// onRelease runs before ReleaseFinished looks.
+	onRelease func()
 	// agent is the project's DefaultAgent, Claude if empty.
 	agent core.AgentKind
 }
@@ -233,6 +269,45 @@ func (p *fakeProjects) ReleaseCheckoutForce(_ context.Context, projectID, sessio
 	p.forced = append(p.forced, sessionID)
 	return os.RemoveAll(p.dir(sessionID))
 }
+
+func (p *fakeProjects) List(context.Context) ([]core.Project, error) {
+	return []core.Project{{ID: "p1", Slug: "p1"}}, nil
+}
+
+func (p *fakeProjects) Unfinished(_ context.Context, _, key string) (string, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.unsaved[key] {
+		return "2 commits that were not delivered", nil
+	}
+	return "", nil
+}
+
+func (p *fakeProjects) ReleaseFinished(ctx context.Context, projectID, key string) error {
+	if p.onRelease != nil {
+		p.onRelease()
+	}
+	return p.ReleaseCheckout(ctx, projectID, key)
+}
+
+func (p *fakeProjects) Handed(_ context.Context, _ string, ids ...string) (bool, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.ContainsFunc(ids, func(id string) bool { return p.handed[id] }), nil
+}
+
+func (p *fakeProjects) Checkouts(context.Context, string) (map[string]time.Time, error) {
+	out := map[string]time.Time{}
+	entries, _ := os.ReadDir(p.dir(""))
+	for _, e := range entries {
+		if fi, err := e.Info(); err == nil {
+			out[e.Name()] = fi.ModTime()
+		}
+	}
+	return out, nil
+}
+
+func (p *fakeProjects) SweepCheckouts(context.Context, string) error { return nil }
 
 // withInstructions adds the optional Instructions method of the real
 // project service.
@@ -435,6 +510,8 @@ type fakeInbox struct {
 
 	added  []core.Idea
 	addErr error
+	// ideas are listed besides the one that is always there.
+	ideas []core.Idea
 }
 
 func (i *fakeInbox) AddIdea(_ context.Context, idea core.Idea) (core.Idea, error) {
@@ -461,7 +538,19 @@ func (i *fakeInbox) Open(_ context.Context, projectID string) ([]core.Question, 
 }
 
 func (i *fakeInbox) Ideas(context.Context, string, bool) ([]core.Idea, error) {
-	return []core.Idea{{ID: "i1", ProjectID: "p1", Text: "a dark mode", CreatedAt: time.Now()}}, nil
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	return append([]core.Idea{{ID: "i1", ProjectID: "p1", Text: "a dark mode", CreatedAt: time.Now()}}, i.ideas...), nil
+}
+
+func (i *fakeInbox) all() []core.Question {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	var out []core.Question
+	for _, q := range i.qs {
+		out = append(out, q)
+	}
+	return out
 }
 
 func (i *fakeInbox) ask(sessionID string) string {
@@ -476,7 +565,7 @@ func (i *fakeInbox) ask(sessionID string) string {
 func (i *fakeInbox) answer(id string, announce bool) {
 	i.mu.Lock()
 	q := i.qs[id]
-	q.Answered, q.Answer = true, "that one"
+	q.Answered, q.Answer, q.AnsweredAt = true, "that one", time.Now()
 	i.qs[id] = q
 	i.mu.Unlock()
 	if announce {
@@ -551,7 +640,7 @@ func newHarness(t *testing.T, sandboxCfg config.Sandbox) *harness {
 	t.Helper()
 	root := t.TempDir()
 	h := &harness{t: t, root: root, store: newStore(), bus: newBus()}
-	h.projects = &fakeProjects{t: t, root: root, unsaved: map[string]bool{}}
+	h.projects = &fakeProjects{t: t, root: root, unsaved: map[string]bool{}, handed: map[string]bool{}}
 	h.projectsDep = h.projects
 	h.accounts = &fakeAccounts{accounts: map[string]core.Account{}, reports: map[string][]core.Usage{}}
 	for _, a := range []struct {
@@ -563,6 +652,7 @@ func newHarness(t *testing.T, sandboxCfg config.Sandbox) *harness {
 		h.accounts.accounts[a.id] = core.Account{ID: a.id, Provider: a.kind, Label: a.id, ConfigDir: dir, Usage: core.Usage{WindowPercent: -1, WeeklyPercent: -1}}
 	}
 	h.inbox = &fakeInbox{bus: h.bus, qs: map[string]core.Question{}}
+	h.store.questions = h.inbox.all
 	h.socket = &fakeSocket{root: root, open: map[string]bool{}}
 
 	bin := filepath.Join(root, "bin")

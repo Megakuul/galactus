@@ -156,6 +156,7 @@ type server struct {
 	deliveries []core.Delivered
 	integ      integrations
 
+	cleanup      core.CleanupSettings
 	autoIdeas    core.AutoIdeaSettings
 	autoIdeasGen int // ends the starter of earlier settings
 
@@ -204,6 +205,7 @@ func newServer(opt options) *server {
 		askTool:     map[string]string{},
 		ideas:       map[string]*core.Idea{},
 		autoIdeas:   core.DefaultAutoIdeaSettings,
+		cleanup:     core.DefaultCleanupSettings,
 		accounts:    map[string]*core.Account{},
 		nodes:       map[string]*core.Node{},
 		nodeBase:    map[string]float64{},
