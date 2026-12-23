@@ -42,7 +42,7 @@ func TestBwrapWalls(t *testing.T) {
 	rec := newRecorder()
 	script := fmt.Sprintf(`
 for a in 127.0.0.1 169.254.1.1 $(ip -4 route show default 2>/dev/null | cut -d' ' -f3); do
-  bash -c "exec 3<>/dev/tcp/$a/%d" 2>/dev/null && echo "REACHED $a"
+  timeout 5 bash -c "exec 3<>/dev/tcp/$a/%d" 2>/dev/null && echo "REACHED $a"
 done
 grep -c galactus-test /proc/net/unix
 [ -e %s ] && echo SECRET
@@ -53,7 +53,7 @@ echo x > /sys/fs/cgroup/memory.max 2>/dev/null && echo LIMIT-WRITABLE
 echo "max $(cat /sys/fs/cgroup/memory.max)"
 echo "env $PROBE"
 grep ^nameserver /etc/resolv.conf
-getent hosts cache.nixos.org >/dev/null && echo DNS
+timeout 20 getent hosts cache.nixos.org >/dev/null && echo DNS
 cat /proc/keys | wc -l
 hostname 2>/dev/null || cat /proc/sys/kernel/hostname
 echo "score $(cat /proc/self/oom_score_adj)"

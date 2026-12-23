@@ -10,7 +10,7 @@ served by the control plane, and notes for maintainers.
 | Machine | How the helper runs | Jobs run | Limits |
 |---|---|---|---|
 | NixOS | systemd user service, from `services.galactus-node` | rootless podman container | enforced by the kernel (cgroup v2) |
-| Debian, Ubuntu, Fedora, Arch | systemd user service, from `packaging/linux/install.sh` | rootless podman container, or bubblewrap where podman does not work (D76) | enforced by the kernel once the controllers are delegated |
+| Debian, Ubuntu, Fedora, Arch | systemd user service, from `packaging/linux/install.sh` | rootless podman container, or bubblewrap where podman does not work (D77) | enforced by the kernel once the controllers are delegated |
 | macOS | LaunchAgent, from `packaging/macos/install.sh` | natively as you, or in macOS's sandbox with `--isolation=standard` (D70) | best effort: CPU by pausing and resuming jobs, memory only reported |
 | Windows server | Windows service from boot, from `galactus-node setup` | natively as the service's own account, not isolated (D48) | Job Object: CPU rate and memory |
 | Windows desktop, for GUI tests | logon scheduled task, from `packaging/windows/install.ps1` | natively as you, not isolated (D5) | Job Object: CPU rate and memory |
@@ -113,7 +113,7 @@ users.
 
 **Without podman.** Every Linux helper, the download included, carries
 bubblewrap and pasta (`internal/node/tools`). Where podman, `newuidmap` or the
-subordinate ids are missing, it runs jobs in those instead (D76). Jobs see the
+subordinate ids are missing, it runs jobs in those instead (D77). Jobs see the
 same files as in a podman container, have a private network that reaches the
 internet and the local network but not this machine's localhost, and have core
 and memory limits enforced by the kernel. `galactus-node status` and the
@@ -798,7 +798,7 @@ and turn them on for dedicated test machines. On NixOS, use
 ## 7. Updating the helper
 
 **It updates itself** on Linux, macOS and Windows, however it was started:
-`nix run`, a service, the task or a terminal (D77). The helper looks every few
+`nix run`, a service, the task or a terminal (D78). The helper looks every few
 hours for a newer build of the main branch and installs it when no job runs.
 
 - **Only signed builds.** The release workflow signs a build after its tests

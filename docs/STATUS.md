@@ -309,7 +309,7 @@ Not run: the new helper on the owner's desktop and laptop; `strong` with a GPU,
 with a VPN or on a distribution other than NixOS; Xcode and simulators in the
 macOS sandbox. Windows only compiles, and has no isolation to test.
 
-### Bubblewrap and updates of the helper (D76, D77): what was run
+### Bubblewrap and updates of the helper (D77, D78): what was run
 
 @@BWRAP@@
 - **Updating, a bad signature and going back** (`TestUpdate`,
@@ -435,7 +435,7 @@ the same machine outside it. the unix-socket tests fail with a long temporary
 directory, as a node's jobs have; `just` sets `TMPDIR=/tmp`, set it yourself
 for a bare `go test`. `internal/agentapi`
 `TestArtifactCapsProp` fails on a case-insensitive file system (macOS), and
-`internal/node/runner` `TestCancelKillsWholeTree/soft` on the Mac mini, also before D76.
+`internal/node/runner` `TestCancelKillsWholeTree/soft` on the Mac mini, also before D77.
 `internal/app` needs Linux. `internal/session` `TestBackgroundWork` failed once in a full run and passes alone (timing). One e2e run of the usage-limit scenario failed
 and passed on the next run without a change.
 
@@ -523,3 +523,13 @@ SSH server; the console with the demo data in headless Chromium, desktop and
 phone. The `deploy` VM test has two cases for it (a hanging `pre_activate`
 through sudo, and a system that is active already); no finished run of them is
 recorded yet. Never tried on a real server.
+
+Installations that survive a restart (D76): tested with a stand-in installer
+for galactusd going away while it runs and while it ends, for cluster and fleet
+machines, and for a runner that is killed (`internal/deploy`, with the race
+detector); a stop that waits, with the real binary (`cmd/galactusd`); the real
+units through a restart, a kill and a crash of the server (`vm-install`, run
+through its driver without KVM, which takes about eight minutes). The console with the demo data in headless
+Chromium. Not run: a real NixOS installation through
+the runner (`just test-rollout`, adapted to it, needs KVM, which no node gives
+its jobs), and a real server.

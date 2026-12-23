@@ -155,6 +155,7 @@ func TestRollout(t *testing.T) {
 	waitFor(t, "the installer to notice the reboot", 2*time.Minute, func() bool { return strings.Contains(log.String(), "waiting for rolled-out to start") })
 	step("installed")
 	svc.Close()
+	endInstaller(t, data)
 	vm.boot()
 	waitFor(t, "the installed system", 3*time.Minute, func() bool { out, err := try("hostname"); return err == nil && out == "rolled-out" })
 	step("the installed system is up")

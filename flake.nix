@@ -264,6 +264,11 @@
           # Needs cmd/galactusd, cmd/galactus, cmd/galactus-node and
           # internal/sandbox.
           vm-galactus = vm false;
+          # The installation of a machine outlives galactusd.
+          vm-install = import ./nix/tests/install.nix {
+            inherit pkgs modules;
+            inherit (p) galactusd galactus;
+          };
           # Jobs in containers with standard and strong isolation, and the
           # podman that comes with the helper.
           vm-isolation = import ./nix/tests/isolation.nix {

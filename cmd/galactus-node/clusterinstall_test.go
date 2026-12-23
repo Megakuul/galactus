@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -17,6 +18,22 @@ import (
 	"github.com/megakuul/galactus/internal/deploy"
 	"github.com/megakuul/galactus/internal/store"
 )
+
+// The deployment service of these tests starts the test binary as the runner
+// of the installation, as it starts galactusd.
+func init() { deploy.MaybeRunInstall() }
+
+// endInstaller stops the runner in data, which waits for the machine on port
+// 22. It would outlive the test.
+func endInstaller(t *testing.T, data string) {
+	locks, _ := filepath.Glob(filepath.Join(data, "deploy", "install", "*", "lock"))
+	for _, l := range locks {
+		b, _ := os.ReadFile(l)
+		if pid, _ := strconv.Atoi(strings.TrimSpace(string(b))); pid > 1 {
+			syscall.Kill(pid, syscall.SIGTERM)
+		}
+	}
+}
 
 // TestClusterInstall turns a rented server into a machine of the production
 // cluster, as the console does: a virtual machine with an empty disk is
@@ -98,6 +115,7 @@ func TestClusterInstall(t *testing.T) {
 	waitFor(t, "the installer to notice the reboot", 2*time.Minute, func() bool { return strings.Contains(log.String(), "waiting for s1 to start") })
 	step("installed")
 	svc.Close()
+	endInstaller(t, data)
 	vm.boot()
 	waitFor(t, "the installed system", 3*time.Minute, func() bool { out, err := vm.try("hostname"); return err == nil && out == "s1" })
 	step("the installed system is up")

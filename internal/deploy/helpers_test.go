@@ -23,6 +23,12 @@ import (
 	"github.com/megakuul/galactus/internal/core"
 )
 
+// The test binary is also the runner of installations (installrun.go).
+func TestMain(m *testing.M) {
+	MaybeRunInstall()
+	os.Exit(m.Run())
+}
+
 // ------------------------------------------------------------ fake store
 
 // kvStore implements the KV part of core.Store, which is all this package
@@ -247,6 +253,8 @@ func testTimings() timings {
 		upload:       5 * time.Second,
 		build:        5 * time.Second,
 		hook:         5 * time.Second,
+		installStart: 10 * time.Second,
+		rejoin:       time.Second,
 	}
 }
 

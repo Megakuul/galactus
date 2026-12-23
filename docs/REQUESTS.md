@@ -353,8 +353,8 @@ limits. What was tested and what was not is in `docs/STATUS.md`.
 Make the node helper self-contained and self-updating. Linux isolation: keep Podman where it works, bundle bubblewrap as a fallback, also in the GitHub download, and show in the fleet panel what is used. Auto-update on Linux, macOS and Windows, on by default, with an owner setting to turn it off, signed builds only, waiting for jobs, rolling back if the node doesn't reconnect. For NixOS module installs show that an update is available, or offer an opt-in timer. Test updating, a bad signature and rollback on each system.
 
 **Audit:** [x] Bubblewrap comes with every Linux helper and takes over where
-podman does not work (D76); the console names it. [x] Helpers update themselves
-to signed builds and go back if one does not work (D77), with a notice and an
+podman does not work (D77); the console names it. [x] Helpers update themselves
+to signed builds and go back if one does not work (D78), with a notice and an
 opt-in timer on NixOS. What was tested, and that Windows was only run under Wine
 so far, is in `docs/STATUS.md`.
 

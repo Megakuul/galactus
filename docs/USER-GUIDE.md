@@ -718,7 +718,7 @@ what it does not cover are in
 ### Updates of the helper
 
 Helpers update themselves to signed builds when no job runs and go back if a
-version does not work (D77). The node's page says so under **Helper updates**.
+version does not work (D78). The node's page says so under **Helper updates**.
 Only the machine can turn it off: `galactus-node config --auto-update=false`. On
 NixOS the overview says when a newer build is there; see
 [node-install.md, section 7](node-install.md#7-updating-the-helper).
@@ -728,7 +728,7 @@ NixOS the overview says when a newer build is there; see
 | Node | How jobs run | Limits |
 |---|---|---|
 | Linux with rootless podman | one container per job, by default a read-only view of the host system (`--image` for an OCI image); GPU through `/dev/dri`, NVIDIA through CDI | hard, live (cgroups) |
-| Linux without a working podman | the same view of the system in bubblewrap, which the helper brings along (D76); GPU through `/dev/dri` | hard, live (cgroups); without enforced limits bubblewrap is not used |
+| Linux without a working podman | the same view of the system in bubblewrap, which the helper brings along (D77); GPU through `/dev/dri` | hard, live (cgroups); without enforced limits bubblewrap is not used |
 | Linux where neither works | native process as the helper's user | hard with a delegated cgroup or systemd scope, else best effort (`--limiter`) |
 | macOS | native process as you, or in macOS's sandbox with Standard (D70) | CPU throttled by pausing and resuming the job; memory only reported. Never run |
 | Windows | native process as you, no isolation (D5), in a job object | CPU rate and memory, hard. Never run |

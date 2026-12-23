@@ -601,9 +601,24 @@ func runBwrap(args []string) (int, error) {
 // startPasta connects the network namespace of a process to the outside and
 // returns once it is up.
 func startPasta(spec bwrapSpec, pid int) (*exec.Cmd, error) {
-	// The sandbox writes its user mapping itself, possibly after it was
-	// announced. Without one nobody can enter it.
+	// Only who is in the user namespace the network belongs to may set it up.
+	// The sandbox leaves that one for a second as soon as its mounts are done,
+	// so its own user namespace is the right one only for a moment.
 	proc := "/proc/" + strconv.Itoa(pid)
+	netns, err := os.Open(proc + "/ns/net")
+	if err != nil {
+		return nil, err
+	}
+	defer netns.Close()
+	fd, err := unix.IoctlRetInt(int(netns.Fd()), unix.NS_GET_USERNS)
+	if err != nil {
+		return nil, fmt.Errorf("the owner of the sandbox's network: %w", err)
+	}
+	owner := os.NewFile(uintptr(fd), "userns")
+	defer owner.Close()
+	// Nobody can enter it before the sandbox has written its user mapping,
+	// possibly after it was announced. The second one has a mapping only when
+	// the first has.
 	for end := time.Now().Add(30 * time.Second); readTrim(proc+"/uid_map") == "" || readTrim(proc+"/gid_map") == ""; time.Sleep(time.Millisecond) {
 		if !exists(proc) || time.Now().After(end) {
 			return nil, errors.New("the sandbox ended before it was set up")
@@ -615,7 +630,8 @@ func startPasta(spec bwrapSpec, pid int) (*exec.Cmd, error) {
 		// No port of the machine leads into the job or the other way round,
 		// and no address inside stands for the machine's localhost.
 		"-t", "none", "-u", "none", "-T", "none", "-U", "none", "--map-host-loopback", "none", "--map-guest-addr", "none",
-		"--dns-forward", jobDNS, strconv.Itoa(pid))
+		"--dns-forward", jobDNS,
+		"--userns", fmt.Sprintf("/proc/%d/fd/%d", os.Getpid(), owner.Fd()), "--netns", proc+"/ns/net")
 	cmd.Stderr = &said
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {

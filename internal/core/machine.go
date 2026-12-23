@@ -64,6 +64,9 @@ const (
 	MachineInstalling MachineInstallState = "installing"
 	MachineInstalled  MachineInstallState = "installed"
 	MachineFailed     MachineInstallState = "failed"
+	// MachineInterrupted: the installer was cut off, usually because the
+	// server Galactus runs on went down. The machine may be half installed.
+	MachineInterrupted MachineInstallState = "interrupted"
 )
 
 type MachineInstall struct {
@@ -77,6 +80,9 @@ type MachineInstall struct {
 	Error     string              `json:"error,omitempty"`
 	StartedAt time.Time           `json:"started_at"`
 	EndedAt   time.Time           `json:"ended_at,omitzero"`
+	// HoldsRestart: Galactus was told to stop and waits for this one, which
+	// would end with it.
+	HoldsRestart bool `json:"holds_restart,omitempty"`
 }
 
 // TopicMachines carries every installation, as MachineInstalls returns them.
@@ -88,7 +94,8 @@ type Machines interface {
 	MachinesReady(role MachineRole) error
 	// LookAtMachine logs in and changes nothing.
 	LookAtMachine(ctx context.Context, l MachineLogin) (MachineFacts, error)
-	// InstallMachine erases the disk and installs. It returns at once. Several
+	// InstallMachine erases the disk and installs. It returns at once, and
+	// what runs goes on when galactusd restarts. Several
 	// run side by side as far as the control plane's memory carries them, the
 	// others are queued. A machine that is being installed already returns
 	// ErrConflict.
