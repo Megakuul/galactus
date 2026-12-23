@@ -253,7 +253,10 @@ window running (D57, `internal/session/window.go`). The request itself was
 answered by the real Claude Code 2.1.347; whether it starts a window, as
 Anthropic counts it, was not observed.
 
-Known test caveats: the unix-socket tests fail with a long temporary
+Known test caveats: the flake's `go-test` check fails in Nix's build sandbox
+in `TestCollectDeterministic`, `TestCollectThisMachine` (no os-release),
+`TestProjectChatReadOnly` (no `bwrap`) and `TestCodexWrapper`; all four pass on
+the same machine outside it. the unix-socket tests fail with a long temporary
 directory, as a node's jobs have; `just` sets `TMPDIR=/tmp`, set it yourself
 for a bare `go test`. `internal/agentapi`
 `TestArtifactCapsProp` fails on a case-insensitive file system (macOS).
