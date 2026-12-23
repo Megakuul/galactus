@@ -56,6 +56,23 @@
 .fab:active { transform: scale(.97); }
 @media (min-width: 900px) { .fab { display: none; } }
 
+/* Ask about a project: round, in the corner on every screen but a session. */
+.ask-fab {
+  position: fixed; z-index: 20; right: calc(var(--s-4) + var(--safe-r)); bottom: calc(var(--tabbar) + var(--safe-b) + var(--s-4));
+  display: grid; place-items: center; width: 50px; height: 50px; border: 1px solid var(--line-2); border-radius: 50%;
+  background: var(--surface-2); color: var(--accent); box-shadow: var(--shadow-2);
+  transition: background var(--dur-1), transform var(--dur-1);
+}
+.ask-fab:hover { background: var(--surface-3); }
+.ask-fab:active { transform: scale(.95); }
+.ask-fab .icon { width: 23px; height: 23px; }
+.ask-fab[hidden], body.no-ask .ask-fab, body.chat-open .ask-fab { display: none; }
+/* Beside the button that starts a session on a phone, not over it. */
+.app:has(.fab:not([hidden])) .ask-fab { bottom: calc(var(--tabbar) + var(--safe-b) + var(--s-4) + 62px); }
+@media (min-width: 900px) {
+  .ask-fab, .app:has(.fab:not([hidden])) .ask-fab { right: var(--s-6); bottom: var(--s-6); }
+}
+
 /* ---------------------------------------------------------- pills, badges */
 .pill {
   display: inline-flex; align-items: center; gap: 6px; flex: none;

@@ -346,8 +346,8 @@ moved.
 
 ### Asking about a project
 
-**Ask** in the navigation (key **q**; on a phone under **More**, on the
-project's page and in a session's menu) opens a chat about a project, over
+The round button in the lower right corner (key **q**; also on the
+project's page, in a session's menu and on a phone under **More**) opens a chat about a project, over
 whatever screen you are on: what is going on, what waits for you, what was
 finished, what is missing, why something was decided. It opens on the project
 you are looking at; the list at its top switches to another.

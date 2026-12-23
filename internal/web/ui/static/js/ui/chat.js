@@ -183,6 +183,7 @@ function build() {
   async function show(wanted) {
     const was = open;
     open = true;
+    document.body.classList.add('chat-open');
     el.hidden = false;
     input.focus();
     try { await data.need('projects'); } catch { /* the list says so where it is shown */ }
@@ -198,6 +199,7 @@ function build() {
   function hide() {
     if (!open) return;
     open = false;
+    document.body.classList.remove('chat-open');
     el.hidden = true;
     if (project) prefs.drafts.set(`chat.${project}`, input.value);
     leaveAnswer();

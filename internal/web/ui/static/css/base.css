@@ -142,11 +142,6 @@ body.no-tabbar .tabbar { display: none; }
   .rail .icon { width: 22px; height: 22px; }
   .rail .nav-badge { top: 4px; left: calc(50% + 4px); box-shadow: 0 0 0 2px var(--bg); }
   .rail-spacer { flex: 1; }
-  .rail-new { color: var(--text) !important; }
-  .rail-new .rail-new-disc {
-    display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--r-md);
-    border: 1px solid var(--line-2); background: var(--surface-2); color: var(--text);
-  }
 }
 
 /* Connection status: a dot that only draws attention when something is wrong. */
@@ -190,7 +185,8 @@ body.no-tabbar .tabbar { display: none; }
 @media (min-width: 900px) {
   .page-title { font-size: var(--fs-2xl); }
   .page-head { padding-top: var(--s-8); padding-bottom: var(--s-6); }
-  .page-inner { padding-bottom: var(--s-12); }
+  /* The last row can be scrolled clear of the Ask button. */
+  .page-inner { padding-bottom: calc(var(--s-16) + var(--s-6)); }
 }
 
 .section { margin-top: var(--s-8); }

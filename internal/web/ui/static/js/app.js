@@ -96,12 +96,10 @@ function buildChrome() {
   };
   const conn = h('span', { class: 'conn', role: 'status' }, h('span', { class: 'conn-text' }));
   const bell = h('button', { type: 'button', title: 'Notifications (N)', onclick: () => openNotifications() }, icon('bell'), h('span', null, 'Inbox'), badge());
-  const newBtn = h('button', { class: 'rail-new', type: 'button', title: 'New session (C)', onclick: () => newSession() }, h('span', { class: 'rail-new-disc' }, icon('plus')), h('span', null, 'New'));
-  const askBtn = h('button', { type: 'button', title: 'Ask about a project (Q)', onclick: () => toggleChat() }, icon('question'), h('span', null, 'Ask'));
+  // The project chat floats over the screen, in the corner its window opens in.
+  const askBtn = h('button', { class: 'ask-fab', type: 'button', title: 'Ask about a project (Q)', aria: { label: 'Ask about a project' }, hidden: true, onclick: () => toggleChat() }, icon('message'));
   const rail = h('nav', { class: 'rail', aria: { label: 'Main' } },
-    h('a', { class: 'rail-brand', href: '/', aria: { label: 'Galactus home' } }, h('img', { src: document.querySelector('link[rel="icon"]').href, alt: '', width: 34, height: 34 })),
-    newBtn,
-    askBtn,
+    h('a', { class: 'rail-brand', href: '/', aria: { label: 'Galactus home' } }, h('img', { src: new URL('../icons/icon.svg', import.meta.url).href, alt: '', width: 34, height: 34 })),
     nav().filter((n) => n.id !== 'settings').map(link),
     h('div', { class: 'rail-spacer' }),
     conn,
@@ -125,7 +123,7 @@ function buildChrome() {
   const offline = h('div', { class: 'offline-bar', hidden: true, role: 'status' }, icon('offline'), h('span'));
 
   appEl.prepend(rail);
-  appEl.append(tabbar);
+  appEl.append(tabbar, askBtn);
   stage.prepend(offline);
 
   // What needs the user, on the Home tab; unread notifications on the bell.
@@ -135,8 +133,8 @@ function buildChrome() {
     const unread = data.notifications.value.filter((n) => !n.read).length;
     for (const el of [bell.querySelector('.nav-badge'), moreBtn.querySelector('.nav-badge')]) { el.hidden = !unread; el.textContent = unread > 9 ? '9+' : String(unread); }
   };
-  // Someone who may only look has nothing to start.
-  s.watch([data.projects, shares], () => { newBtn.hidden = !data.mayStart(); askBtn.hidden = !data.workable().length; });
+  // Someone who may only look has nothing to ask about.
+  s.watch([data.projects, shares], () => { askBtn.hidden = !data.workable().length; });
   s.on(data.questions, setBadges);
   s.on(shares, setBadges);
   s.on(data.notifications, setBadges);
@@ -166,7 +164,7 @@ function buildChrome() {
     toast({ title: n.title, body: n.body }, { tone: n.tone || 'info', sound: false, action: n.url ? { label: 'Open', run: () => { data.markRead(n.id); navigate(n.url); } } : undefined });
   }));
 
-  s.add(() => { rail.remove(); tabbar.remove(); offline.remove(); });
+  s.add(() => { rail.remove(); tabbar.remove(); askBtn.remove(); offline.remove(); });
   return s;
 }
 
@@ -226,6 +224,8 @@ async function render() {
   params.query = Object.fromEntries(new URLSearchParams(location.search));
   const immersive = route.immersive && isPhone();
   setNav(route.nav, immersive);
+  // A session has its own box to write in, and its menu leads to the chat.
+  document.body.classList.toggle('no-ask', route.scene === 'work');
   // The backdrop keeps out of the way where the user reads and works.
   presence.setScene(route.scene || 'page');
 
