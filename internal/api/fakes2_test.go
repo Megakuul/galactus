@@ -70,13 +70,33 @@ func (f *fakeSessionsPlus) CloseAside(_ context.Context, sessionID, asideID stri
 func (f *fakeSessionsPlus) Chat(ctx context.Context, projectID string) (core.Chat, error) {
 	return core.Chat{Messages: []core.ChatMessage{{Role: "user", Text: "how is it going?"}}}, f.rec.call("Sessions.Chat %s", projectID)
 }
-func (f *fakeSessionsPlus) AskChat(_ context.Context, projectID, question string, emit func(core.AsideEvent)) error {
-	if err := f.rec.call("Sessions.AskChat %s %s", projectID, question); err != nil {
+func (f *fakeSessionsPlus) AskChat(_ context.Context, projectID, question string, files []core.InFile, emit func(core.AsideEvent)) error {
+	if err := f.rec.call("Sessions.AskChat %s %s%s", projectID, question, fileList(files)); err != nil {
 		return err
 	}
 	emit(core.AsideEvent{Text: "Fine."})
 	emit(core.AsideEvent{Done: true})
 	return nil
+}
+func (f *fakeSessionsPlus) OpenChatFile(_ context.Context, projectID, name string) (core.InFile, error) {
+	if name != "shot.png" {
+		return core.InFile{}, core.ErrNotFound
+	}
+	return core.InFile{Name: name, Open: func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader("<script>")), nil }}, nil
+}
+
+// fileList reads the files a call was given: " name=content" for each.
+func fileList(files []core.InFile) (out string) {
+	for _, f := range files {
+		r, err := f.Open()
+		if err != nil {
+			return err.Error()
+		}
+		b, _ := io.ReadAll(r)
+		r.Close()
+		out += " " + f.Name + "=" + string(b)
+	}
+	return out
 }
 func (f *fakeSessionsPlus) FollowChat(_ context.Context, projectID string, emit func(core.AsideEvent)) error {
 	emit(core.AsideEvent{Done: true})

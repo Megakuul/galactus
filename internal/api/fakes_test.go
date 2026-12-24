@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/megakuul/galactus/internal/access"
+	"github.com/megakuul/galactus/internal/attach"
 	"github.com/megakuul/galactus/internal/config"
 	"github.com/megakuul/galactus/internal/core"
 	"github.com/megakuul/galactus/internal/proto"
@@ -153,7 +154,7 @@ func (f *fakeSessions) Start(_ context.Context, in core.StartSession) (core.Sess
 		_ = f.rec.call("Sessions.Start options %s %s %s %s %q", in.Agent, in.AccountID, in.Model, in.Effort, in.Title)
 	}
 	return core.Session{ID: "s-new", ProjectID: in.ProjectID, Title: in.Title},
-		f.rec.call("Sessions.Start %s %q", in.ProjectID, in.Prompt)
+		f.rec.call("Sessions.Start %s %q%s", in.ProjectID, in.Prompt, fileList(in.Files))
 }
 func (f *fakeSessions) Get(_ context.Context, id string) (core.Session, error) {
 	sess := core.Session{ID: id, ProjectID: "p1", State: core.SessionIdle}
@@ -550,6 +551,7 @@ func newEnv(t *testing.T, opts ...envOpt) *env {
 		Log: slog.New(slog.NewTextHandler(e.logs, nil)),
 	}
 	fakeAdapters(e.rec, &deps)
+	deps.Attachments = attach.New(t.TempDir())
 	setup := &envSetup{cfg: &cfg, deps: &deps, now: time.Now}
 	for _, o := range opts {
 		o(setup)

@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/megakuul/galactus/internal/access"
+	"github.com/megakuul/galactus/internal/attach"
 	"github.com/megakuul/galactus/internal/core"
 	"github.com/megakuul/galactus/internal/proto"
 )
@@ -100,6 +101,7 @@ func (s *Server) routes() {
 	h("POST /projects/{id}/chat", ruleOn(access.Project, access.Use), s.askProjectChat)
 	h("DELETE /projects/{id}/chat", ruleOn(access.Project, access.Use), s.clearProjectChat)
 	h("GET /projects/{id}/chat/answer", ruleOn(access.Project, access.Use), s.followProjectChat)
+	h("GET /projects/{id}/chat/files/{name}", ruleOn(access.Project, access.Use), s.projectChatFile)
 	h("DELETE /projects/{id}/chat/answer", ruleOn(access.Project, access.Use), s.stopProjectChat)
 	h("GET /projects/{id}/icon", ruleOn(access.Project, access.Read), s.projectIcon)
 	h("GET /projects/{id}/audience", ruleOn(access.Project, access.Read), s.projectAudience)
@@ -142,10 +144,14 @@ func (s *Server) routes() {
 
 	h("GET /questions", ruleOpen, s.listQuestions)
 	h("POST /questions/{id}/answer", ruleQuestion(access.Use), s.answerQuestion)
+	// What is attached before there is a session for it: everybody's own.
+	h("POST /attachments", ruleOpen, s.addAttachment)
+	h("DELETE /attachments/{id}", ruleOpen, s.discardAttachment)
 	h("GET /ideas", ruleOpen, s.listIdeas)
 	h("POST /ideas", ruleOpen, s.addIdea)
 	h("GET /ideas/auto", ruleOpen, s.getAutoIdeas)
 	h("PUT /ideas/auto", ruleCan(access.ManageInstance), s.putAutoIdeas)
+	h("GET /ideas/{id}/files/{name}", ruleIdea(access.Read), s.ideaFile)
 	h("POST /ideas/{id}/hold", ruleIdea(access.Use), s.holdIdea)
 	h("POST /ideas/{id}/start", ruleIdea(access.Use), s.startIdea)
 	h("POST /ideas/{id}/move", ruleIdea(access.Use), s.moveIdea)
@@ -473,7 +479,10 @@ func (s *Server) listSessions(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) startSession(w http.ResponseWriter, r *http.Request) {
-	var in core.StartSession
+	var in struct {
+		core.StartSession
+		Files []string `json:"files"`
+	}
 	if !readJSON(w, r, &in, false) {
 		return
 	}
@@ -502,7 +511,12 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, r, err)
 		return
 	}
-	sess, err := s.deps.Sessions.Start(r.Context(), in)
+	files, ok := s.takeFiles(w, r, in.Files)
+	if !ok {
+		return
+	}
+	in.StartSession.Files = files
+	sess, err := s.deps.Sessions.Start(r.Context(), in.StartSession)
 	if err != nil {
 		s.writeErr(w, r, err)
 		return
@@ -786,21 +800,17 @@ func (c *countingReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// addSessionFile takes one file for the agent, either as the raw request
-// body with ?name=, or as the first file part of a multipart form.
-func (s *Server) addSessionFile(w http.ResponseWriter, r *http.Request) {
-	fa, ok := s.deps.Sessions.(fileAdder)
-	if !ok {
-		missing(w, "adding files to a session")
-		return
-	}
-	name := r.URL.Query().Get("name")
+// readUpload hands put the one file of an upload, which is either the raw
+// request body with ?name=, or the first file part of a multipart form. It
+// returns the file's name and size; ok is false when it answered already.
+func (s *Server) readUpload(w http.ResponseWriter, r *http.Request, put func(name string, src io.Reader) error) (name string, size int64, ok bool) {
+	name = r.URL.Query().Get("name")
 	var body io.Reader = r.Body
 	if mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mt == "multipart/form-data" {
 		mr, err := r.MultipartReader()
 		if err != nil {
 			httpError(w, http.StatusBadRequest, "invalid multipart body: "+err.Error())
-			return
+			return "", 0, false
 		}
 		for {
 			part, err := mr.NextPart()
@@ -808,10 +818,10 @@ func (s *Server) addSessionFile(w http.ResponseWriter, r *http.Request) {
 				var tooBig *http.MaxBytesError
 				if errors.As(err, &tooBig) {
 					httpError(w, http.StatusRequestEntityTooLarge, "file too large")
-					return
+					return "", 0, false
 				}
 				httpError(w, http.StatusBadRequest, "the multipart body has no file part")
-				return
+				return "", 0, false
 			}
 			if part.FileName() == "" {
 				continue
@@ -825,20 +835,36 @@ func (s *Server) addSessionFile(w http.ResponseWriter, r *http.Request) {
 	}
 	if !validFileName(name) {
 		httpError(w, http.StatusBadRequest, "name must be a plain file name (query parameter name, or the file name of the multipart part)")
-		return
+		return "", 0, false
 	}
 	cr := &countingReader{r: body}
-	path, err := fa.AddFile(r.Context(), r.PathValue("id"), name, cr)
-	if err != nil {
+	if err := put(name, cr); err != nil {
 		var tooBig *http.MaxBytesError
 		if errors.As(cr.err, &tooBig) {
 			httpError(w, http.StatusRequestEntityTooLarge, "file too large")
-			return
+			return "", 0, false
 		}
 		s.writeErr(w, r, err)
+		return "", 0, false
+	}
+	return name, cr.n, true
+}
+
+// addSessionFile takes one file for the agent of a session.
+func (s *Server) addSessionFile(w http.ResponseWriter, r *http.Request) {
+	fa, ok := s.deps.Sessions.(fileAdder)
+	if !ok {
+		missing(w, "adding files to a session")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"path": path, "name": name, "size": cr.n})
+	var path string
+	name, size, ok := s.readUpload(w, r, func(name string, src io.Reader) (err error) {
+		path, err = fa.AddFile(r.Context(), r.PathValue("id"), name, src)
+		return err
+	})
+	if ok {
+		writeJSON(w, http.StatusOK, map[string]any{"path": path, "name": name, "size": size})
+	}
 }
 
 func (s *Server) interruptSession(w http.ResponseWriter, r *http.Request) {
@@ -1169,8 +1195,9 @@ func (s *Server) listIdeas(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) addIdea(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		ProjectID string `json:"project_id"`
-		Text      string `json:"text"`
+		ProjectID string   `json:"project_id"`
+		Text      string   `json:"text"`
+		Files     []string `json:"files"`
 	}
 	if !readJSON(w, r, &in, false) {
 		return
@@ -1183,8 +1210,26 @@ func (s *Server) addIdea(w http.ResponseWriter, r *http.Request) {
 	if !s.allow(w, r, access.Project, in.ProjectID, access.Use) {
 		return
 	}
-	idea, err := s.deps.Inbox.AddIdea(r.Context(), core.Idea{ProjectID: in.ProjectID, Text: in.Text, Source: "web", UserID: currentUser(r).ID})
+	files, ok := s.takeFiles(w, r, in.Files)
+	if !ok {
+		return
+	}
+	idea := core.Idea{ProjectID: in.ProjectID, Text: in.Text, Source: "web", UserID: currentUser(r).ID}
+	var err error
+	if len(files) > 0 {
+		// Before the idea is there: it may be started the moment it is.
+		idea.ID = core.NewID()
+		if idea.Files, err = s.deps.Attachments.KeepForIdea(idea.ID, files); err != nil {
+			s.writeErr(w, r, err)
+			return
+		}
+	}
+	kept := idea.ID
+	idea, err = s.deps.Inbox.AddIdea(r.Context(), idea)
 	if err != nil {
+		if kept != "" {
+			_ = s.deps.Attachments.DropIdea(kept)
+		}
 		s.writeErr(w, r, err)
 		return
 	}
@@ -1200,6 +1245,10 @@ func (s *Server) startIdea(w http.ResponseWriter, r *http.Request) {
 		Model     string         `json:"model"`
 		Effort    string         `json:"effort"`
 		Title     string         `json:"title"`
+		// What the session is told instead of the idea as it was written
+		// down; absent means the idea's own text and files.
+		Prompt *string   `json:"prompt"`
+		Files  *[]string `json:"files"`
 	}
 	if !readJSON(w, r, &in, true) {
 		return
@@ -1239,6 +1288,13 @@ func (s *Server) startIdea(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, r, err)
 		return
 	}
+	var given []core.InFile
+	if in.Files != nil {
+		var ok bool
+		if given, ok = s.takeFiles(w, r, *in.Files); !ok {
+			return
+		}
+	}
 	// From here on nobody else starts it: not a second click, not Discord,
 	// not the automatic start.
 	idea, release, err := s.deps.Inbox.ClaimIdea(r.Context(), idea.ID)
@@ -1247,18 +1303,28 @@ func (s *Server) startIdea(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer release()
+	prompt := idea.Text
+	if in.Prompt != nil && strings.TrimSpace(*in.Prompt) != "" {
+		prompt = *in.Prompt
+	}
 	title := strings.TrimSpace(in.Title)
 	if title == "" {
-		title = titleFrom(idea.Text)
+		title = titleFrom(prompt)
+	}
+	if in.Files == nil && len(idea.Files) > 0 && s.deps.Attachments != nil {
+		var gone []string
+		given, gone = s.deps.Attachments.ForIdea(idea)
+		prompt = attach.Mention(prompt, nil, gone)
 	}
 	sess, err := s.deps.Sessions.Start(r.Context(), core.StartSession{
 		ProjectID: projectID,
 		Agent:     in.Agent,
 		AccountID: in.AccountID,
 		Title:     title,
-		Prompt:    idea.Text,
+		Prompt:    prompt,
 		Model:     in.Model,
 		Effort:    in.Effort,
+		Files:     given,
 	})
 	if err != nil {
 		s.writeErr(w, r, err)

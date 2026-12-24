@@ -500,9 +500,17 @@ top of each other, two looking out behind the newest; pointing, focus or a tap
 opens the stack. On a phone they stay under the top bar. What was tested is in
 `docs/STATUS.md`.
 
+### Written down as an idea, started 2026-12-24 (photos and files)
+in the ideas tab and also in the chat I should be able to paste photos and attach files as I can do in claude code
+
+**Audit:** [x] The box for ideas, Ask and the window of a new session take
+pasted, dropped and picked files (D102); the message box of a session did
+already. Side questions of a session do not take files. What was tested is in
+`docs/STATUS.md`.
+
 ### Written down as an idea, started 2026-12-24 (deploying without questions)
 deployments of projects is now not fully perfect integrated into the galactus harness. If a project is deployed that should start a session that automatically builds a galactus.json for this project and deploys it on a preview url I specify bam done... that should be it. Right now an agent asked me on which domain I want to run a project and if it should create a galactus.json... he should never ask this... it is not his job and also he should already know what domain because it uses the galactus preview domains that are configured in the settings with its configured prefix so far so obvious?
 
 **Audit:** [x] The Deploy dialog has the address, and a project that cannot be
-deployed yet gets a session that sees to it (D102, `docs/cluster.md`). What was
+deployed yet gets a session that sees to it (D103, `docs/cluster.md`). What was
 tested is in `docs/STATUS.md`.

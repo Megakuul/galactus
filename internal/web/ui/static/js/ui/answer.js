@@ -8,8 +8,8 @@ import { markdown, setMarkdown } from './content.js';
 /** What went wrong, under an answer. */
 export const answerProblem = (text) => h('div', { class: 'aside-err' }, icon('alert-circle'), h('span', null, text));
 
-/** A question as the user wrote it. */
-export const questionBubble = (text) => h('div', { class: 'aside-q' }, text);
+/** A question as the user wrote it; files is an element with what was attached. */
+export const questionBubble = (text, files = null) => h('div', { class: 'aside-q' }, text, files);
 
 /** An idea the answer added to the project's ideas. */
 const ideaNote = (idea, projectID) => h('a', { class: 'chat-idea', href: `/projects/${encodeURIComponent(projectID)}?tab=ideas` }, icon('bulb'),

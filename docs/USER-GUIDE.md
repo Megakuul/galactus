@@ -414,6 +414,10 @@ leads to the list, where it is marked "Ask" and is like any other idea: it can
 start by itself if that is switched on, and **Keep for later** holds it back. Ask adds
 none unasked, and cannot change or remove the ones that exist.
 
+Paste or drop a screenshot or another file into the box, or use the paper
+clip, and the agent looks at it for the answer. The files stay with the chat
+until you forget it. An idea Ask writes down does not get them.
+
 The chat is yours alone, one per project, and stays until you forget it with
 the bin: close it, come back on another device, ask on. An answer is finished
 even if you close the window. Answers use an account like any other turn: one
@@ -462,7 +466,7 @@ jobs, previews, artifacts and open questions.
   that were not started in the background are stopped by a pause; detached
   ones keep running on their machine. At a usage limit the agent cannot write
   a note; then what Galactus recorded has to do.
-- **Attach files**: they are stored next to the session, read-only for the
+- **Attach files** (paste, drop or the paper clip): they are stored next to the session, read-only for the
   agent, and the message refers to their path.
 - **Open terminal** (session menu) attaches the CLI's own interactive UI to
   the same conversation in the same sandbox, in your browser. The headless
@@ -572,6 +576,13 @@ to sort**, where **Move** files them under a project. **Start a session
 from this idea** turns one into the first message of a session. The flag
 beside an idea sets its priority; the lists show high ones first, then the
 newest.
+
+Photos and other files go with an idea: paste them into the box, drop them on
+it, or use the paper clip. The list shows them; press one to open or download
+it. The session gets them with the idea, also when it starts by itself. They
+are deleted a week after that session was closed. The box of a new session
+takes files the same way. One file can have 32 MB, one idea or message 20
+files.
 
 A fixed idea leaves the project's **Ideas** tab; **Show fixed ideas** below the
 list brings it back until you leave the tab. An idea is fixed when its work is

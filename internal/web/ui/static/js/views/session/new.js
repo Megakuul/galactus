@@ -13,18 +13,24 @@ import { scope } from '../../core/store.js';
 import { agentLabel, agentShort, fmtCountdown, plural, debounce } from '../../lib/format.js';
 import { toast, avatar, note, empty, button, errMsg, skeleton, tag } from '../../ui/kit.js';
 import { canWork, needsLogin } from '../../lib/usage.js';
+import { attachments, dropZone, ideaFiles } from '../../ui/attach.js';
 import { accountPicker, loginButton } from './handoff.js';
 import { projectMark } from '../../ui/project-icon.js';
 
 /** Where the unsent first message is kept (prefs.drafts). */
 const DRAFT = 'new';
+/** What is attached to it while the window is not open; lost with the page. null: not known, ask the idea. */
+let draftFiles = null;
 
 /**
  * Opens the window for a new session.
- * @param {{projectID?: string, agent?: string, prompt?: string, ideaID?: string}} [init]
+ * @param {{projectID?: string, agent?: string, prompt?: string, files?: Array, ideaID?: string}} [init] files as attachments().take() gives them
  */
 export function openNewSession(init = {}, ctx) {
-  if (init.prompt) prefs.drafts.set(DRAFT, init.prompt);
+  if (init.prompt) {
+    prefs.drafts.set(DRAFT, init.prompt);
+    draftFiles = init.files || [];
+  }
   const q = new URLSearchParams();
   if (init.projectID) q.set('project', init.projectID);
   if (init.agent) q.set('agent', init.agent);
@@ -60,13 +66,17 @@ export function mountDraft(root, query = {}, ctx, opts = {}) {
   const input = h('textarea', { class: 'composer-input', rows: 1, placeholder: 'What should the agent do? Be as specific as you would be with a colleague.', aria: { label: 'First message to the agent' }, enterkeyhint: isTouch() ? 'enter' : 'send' });
   const sendBtn = h('button', { class: 'composer-send', type: 'submit', title: 'Start the session (Ctrl+Enter)', dataset: { sound: 'none' }, aria: { label: 'Start the session' }, disabled: true }, icon('send'));
   const summary = h('span', { class: 'composer-hint xs faint truncate' });
+  const files = attachments({ onchange: () => paintSend() });
+  files.pasteFrom(input);
   const errEl = h('div', { class: 'composer-banner', hidden: true });
-  const form = h('form', { class: 'composer-box' },
+  const form = h('form', { class: 'composer-box' }, files.el,
     h('div', { class: 'composer-field' }, input),
-    h('div', { class: 'composer-bar draft-bar' }, summary, h('span', { class: 'grow' }), sendBtn));
+    h('div', { class: 'composer-bar draft-bar' }, files.button, files.input, summary, h('span', { class: 'grow' }), sendBtn));
   const composer = h('div', { class: 'composer' }, errEl, form);
 
-  mount(root, h('div', { class: 'sess' }, h('section', { class: 'sess-main' }, header, body, composer)));
+  const page = h('div', { class: 'sess' }, h('section', { class: 'sess-main' }, header, body, composer));
+  dropZone(page, files.add);
+  mount(root, page);
 
   input.value = prefs.drafts.get(DRAFT) || '';
   const fit = () => {
@@ -81,7 +91,13 @@ export function mountDraft(root, query = {}, ctx, opts = {}) {
   let starting = false;
   let canStart = () => false;
   let submit = async () => {};
-  const paintSend = () => { sendBtn.disabled = starting || !input.value.trim() || !canStart(); };
+  const paintSend = () => { sendBtn.disabled = starting || files.pending() || !(input.value.trim() || files.refs().length) || !canStart(); };
+  const given = draftFiles;
+  draftFiles = null;
+  if (given) files.put(given);
+  else if (query.idea) data.need('ideas').then(() => { const idea = data.ideas.get(query.idea); if (s.alive && idea) files.put(ideaFiles(idea)); }).catch(() => {});
+  // Unless another draft was opened from this one.
+  s.add(() => { draftFiles ??= files.take(); });
   input.addEventListener('input', () => { fit(); saveDraft(); paintSend(); });
   input.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || e.isComposing) return;
@@ -289,13 +305,10 @@ export function mountDraft(root, query = {}, ctx, opts = {}) {
       const list = combos();
       const model = agent ? (models[agent] || '') : '';
       const effort = agent ? (efforts[agent] || '') : '';
-      const body = (c) => ({ project_id: c.project, agent: c.agent, account_id: account, title: title.value.trim(), prompt: text, model, effort });
-      // Starting through the idea marks it as started, but that route only
-      // takes the project: with any other choice the session is started
-      // directly and the idea stays in the list.
-      const plain = !account && !title.value.trim() && !model && !effort;
-      const results = await Promise.allSettled(list.map((c, i) => (query.idea && i === 0 && plain && c.agent === (data.projects.get(c.project)?.default_agent || c.agent)
-        ? api.ideas.start(query.idea, { project_id: c.project })
+      const body = (c) => ({ project_id: c.project, agent: c.agent, account_id: account, title: title.value.trim(), prompt: text, files: files.refs(), model, effort });
+      // Starting through the idea marks it as started; one session does.
+      const results = await Promise.allSettled(list.map((c, i) => (query.idea && i === 0
+        ? api.ideas.start(query.idea, body(c))
         : api.sessions.start(body(c)))));
       const started = results.filter((r) => r.status === 'fulfilled').map((r) => r.value);
       const failed = results.map((r, i) => ({ r, c: list[i] })).filter((x) => x.r.status === 'rejected');
@@ -305,6 +318,7 @@ export function mountDraft(root, query = {}, ctx, opts = {}) {
         saveDraft.cancel?.();
         prefs.drafts.set(DRAFT, '');
         input.value = '';
+        files.clear();
       }
       if (failed.length) {
         const lines = failed.map(({ r, c }) => {

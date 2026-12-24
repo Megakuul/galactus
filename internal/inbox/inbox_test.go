@@ -3,6 +3,7 @@ package inbox
 import (
 	"context"
 	"errors"
+	"reflect"
 	"runtime"
 	"sync"
 	"sync/atomic"
@@ -288,7 +289,7 @@ func TestIdeas(t *testing.T) {
 	if all, _ := ib.Ideas(ctx, "", false); len(all) != 2 {
 		t.Fatalf(`Ideas("") = %d ideas, want all 2`, len(all))
 	}
-	if got, err := ib.GetIdea(ctx, inProj.ID); err != nil || got != inProj {
+	if got, err := ib.GetIdea(ctx, inProj.ID); err != nil || !reflect.DeepEqual(got, inProj) {
 		t.Fatalf("GetIdea = %+v, %v", got, err)
 	}
 	if _, err := ib.GetIdea(ctx, "nope"); !errors.Is(err, core.ErrNotFound) {

@@ -77,7 +77,7 @@ no error. 409 when a terminal is attached or the session is a delegate.
 | GET | `/questions?project={id}` | open questions -> `[Question]` |
 | POST | `/questions/{id}/answer` | `{"answer": "..."}` -> `{}` |
 | GET | `/ideas?project={id}&unassigned=1` | -> `[Idea]` |
-| POST | `/ideas` | `{"project_id": "...", "text": "..."}` -> `Idea` |
+| POST | `/ideas` | `{"project_id": "...", "text": "...", "files": []}` -> `Idea`. `files`: see "Attached files" |
 | POST | `/ideas/{id}/start` | `{"project_id": "..."}` starts a session with the idea as prompt -> `Session` |
 
 ## Accounts
@@ -292,7 +292,7 @@ that like a feature that is switched off.
 | 401 | not logged in (`{"error": "login required"}`) |
 | 403 | refused: wrong origin or not a `fetch()` (see "How the UI must call the API"), `core.ErrForbidden`, or re-authentication needed |
 | 404 / 409 | `core.ErrNotFound` / `core.ErrConflict` |
-| 413 | body too large: 1 MiB for JSON, 64 MiB for `/sessions/{id}/files` |
+| 413 | body too large: 1 MiB for JSON, 64 MiB for `/sessions/{id}/files` and `/attachments` |
 | 415 | a JSON route was sent another content type |
 | 421 | the request reached the UI/API handler under a preview host name |
 | 429 | rate limit, with `Retry-After` |
@@ -634,7 +634,7 @@ own, and the default branch is the repository's.
 | GET | `/projects/{id}/audience` | -> `{"profile": AudienceProfile, "instructions": "markdown"}` |
 | GET | `/audiences/{id}` | -> the same shape for any profile, for a preview before it is selected |
 | GET | `/meta` | additionally `"audiences": [AudienceProfile]` and `"ai_traces": ["hidden", "visible"]` |
-| POST | `/ideas/{id}/start` | **Changed**: besides `project_id` accepts the optional `agent`, `account_id`, `model`, `effort`, `title` of `StartSession` |
+| POST | `/ideas/{id}/start` | **Changed**: besides `project_id` accepts the optional `agent`, `account_id`, `model`, `effort`, `title` of `StartSession`, and `prompt` and `files` in place of the idea's own text and files |
 
 - `PATCH /projects/{id}` answers 400 with a message for the user when
   `ai_traces` is not one of the two values, `audience` is not the ID of a
@@ -1100,11 +1100,33 @@ the project. While the sandbox is off only administrators may ask.
 
 | Method | Path | Body -> answer |
 |---|---|---|
-| GET | `/projects/{id}/chat` | -> `{"messages": [{"role": "user" or "assistant", "text", "time", "error"?, "agent"?, "commit"?, "ideas"?: [{"id", "text", "priority"}]}], "busy": false}`. `ideas` are what the answer added to the project's ideas. `error` is why an answer is missing or incomplete, `commit` what it looked at |
-| POST | `/projects/{id}/chat` | `{"text": "..."}` -> a stream as for side questions, without `aside`, and with `{"idea": {"id", "text", "priority"}}` for each idea the answer added (source `chat`, written by the asking user). 409 while the last question is being answered. Ending the request does not stop the answer |
+| GET | `/projects/{id}/chat` | -> `{"messages": [{"role": "user" or "assistant", "text", "time", "error"?, "agent"?, "commit"?, "files"?: [{"name", "size"}], "ideas"?: [{"id", "text", "priority"}]}], "busy": false}`. `ideas` are what the answer added to the project's ideas. `error` is why an answer is missing or incomplete, `commit` what it looked at |
+| POST | `/projects/{id}/chat` | `{"text": "...", "files": []}` -> a stream as for side questions, without `aside`, and with `{"idea": {"id", "text", "priority"}}` for each idea the answer added (source `chat`, written by the asking user). 409 while the last question is being answered. Ending the request does not stop the answer |
 | GET | `/projects/{id}/chat/answer` | -> the stream of the answer being written, from its start; only `{"done": true}` when there is none |
 | DELETE | `/projects/{id}/chat/answer` | -> `{}`. Stops the answer; what it said is kept |
 | DELETE | `/projects/{id}/chat` | -> `{}`. Forgets the chat |
+
+## Attached files
+
+Files for an idea, a question in the project chat or the first message of a
+session are uploaded one by one before the request that uses them. (Those for
+a running session go to `/sessions/{id}/files`.)
+
+| Method | Path | Body -> answer |
+|---|---|---|
+| POST | `/attachments?name={file name}` | the file, as for `/sessions/{id}/files` -> `{"id", "name", "size"}`. At most 32 MiB; a user can have 200 files and 256 MiB waiting |
+| DELETE | `/attachments/{id}` | -> `{}`. Discards an upload; unused ones go after a day |
+| GET | `/ideas/{id}/files/{name}` | -> a file of the idea |
+| GET | `/projects/{id}/chat/files/{name}` | -> a file of a question in the user's own chat |
+
+`files` in `POST /sessions`, `/ideas`, `/ideas/{id}/start` and
+`/projects/{id}/chat` is a list of at most 20 names: the ID of an upload of
+the same user, or `idea:{idea ID}/{name}` for a file of an idea the user may
+see. Each request takes copies, so one upload can be used several times. 400
+when an upload is no longer there. `Idea.files` and the messages of the chat
+list what is attached as `[{"name", "size"}]`; the agent is given the paths at
+the end of the text. Files are sent back as `application/octet-stream`
+attachments; the UI fetches them and shows pictures from a `blob:` URL.
 
 ## Side questions
 

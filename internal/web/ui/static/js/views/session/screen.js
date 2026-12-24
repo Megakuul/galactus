@@ -12,6 +12,7 @@ import { scope } from '../../core/store.js';
 import { agentShort, fmtClock, plural } from '../../lib/format.js';
 import { activity } from '../../lib/timeline.js';
 import { statePill, avatar, iconButton, menu, sheet, confirm, busy, toast, toastError, errorBox, skeleton, field, note, progress, button } from '../../ui/kit.js';
+import { dropZone } from '../../ui/attach.js';
 import * as ambience from '../../ui/ambience.js';
 import { screenKeys } from '../../ui/shortcuts.js';
 import { createModel } from './model.js';
@@ -423,17 +424,7 @@ export function mountSession(root, id, ctx, opts = {}) {
   s.on(data.projects, paintHead);
 
   // Files dropped anywhere on the session go to the message box.
-  let dragDepth = 0;
-  s.listen(el, 'dragenter', (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) { dragDepth++; el.classList.add('is-drop'); e.preventDefault(); } });
-  s.listen(el, 'dragover', (e) => { if (dragDepth) e.preventDefault(); });
-  s.listen(el, 'dragleave', () => { if (dragDepth && --dragDepth === 0) el.classList.remove('is-drop'); });
-  s.listen(el, 'drop', (e) => {
-    if (!dragDepth) return;
-    e.preventDefault();
-    dragDepth = 0;
-    el.classList.remove('is-drop');
-    if (composer && steers() && e.dataTransfer.files.length) composer.addFiles(e.dataTransfer.files);
-  });
+  dropZone(el, (files) => { if (composer && steers()) composer.addFiles(files); });
 
   s.add(screenKeys({
     '/': () => composer?.focus(),

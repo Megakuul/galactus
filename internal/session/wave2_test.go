@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/megakuul/galactus/internal/agent"
+	"github.com/megakuul/galactus/internal/attach"
 	"github.com/megakuul/galactus/internal/config"
 	"github.com/megakuul/galactus/internal/core"
 	"github.com/megakuul/galactus/internal/sandbox"
@@ -578,9 +579,9 @@ func TestQueuedMessages(t *testing.T) {
 }
 
 func TestAddFile(t *testing.T) {
-	oldSize, oldTotal := maxUploadSize, maxUploadTotal
-	maxUploadSize, maxUploadTotal = 1024, 2500
-	defer func() { maxUploadSize, maxUploadTotal = oldSize, oldTotal }()
+	old := uploadLimits
+	uploadLimits.Size, uploadLimits.Total = 1024, 2500
+	defer func() { uploadLimits = old }()
 	h := newHarness(t, config.Sandbox{Disabled: true})
 	s := h.start(core.StartSession{})
 	uploads := filepath.Join(h.cfg.SessionsDir(), s.ID, "uploads")
@@ -608,10 +609,10 @@ func TestAddFile(t *testing.T) {
 	}
 	for name, want := range map[string]string{
 		`C:\Users\me\shot.PNG`: "shot.PNG", ".hidden": "hidden", "-rf": "rf", "a\x00b;$(rm).sh": "a_b___rm_.sh",
-		strings.Repeat("x", 300) + ".png": strings.Repeat("x", maxUploadName-4) + ".png",
+		strings.Repeat("x", 300) + ".png": strings.Repeat("x", attach.MaxName-4) + ".png",
 	} {
-		if got, err := sanitizeFileName(name); err != nil || got != want {
-			t.Errorf("sanitizeFileName(%q) = %q, %v; want %q", name, got, err, want)
+		if got, err := attach.CleanName(name); err != nil || got != want {
+			t.Errorf("CleanName(%q) = %q, %v; want %q", name, got, err, want)
 		}
 	}
 	for _, bad := range []string{"", "..", "/", "...", "dir/"} {
@@ -638,12 +639,12 @@ func TestAddFile(t *testing.T) {
 		}
 	}
 	// And their number.
-	oldFiles := maxUploadFiles
-	maxUploadFiles = len(entries)
+	oldFiles := uploadLimits.Files
+	uploadLimits.Files = len(entries)
 	if _, err := h.m.AddFile(ctx, s.ID, "one-more.txt", strings.NewReader("x")); !errors.Is(err, core.ErrInvalid) {
 		t.Errorf("over the number of files: %v", err)
 	}
-	maxUploadFiles = oldFiles
+	uploadLimits.Files = oldFiles
 	if _, err := h.m.AddFile(ctx, "nope", "a.txt", strings.NewReader("x")); !errors.Is(err, core.ErrNotFound) {
 		t.Errorf("unknown session: %v", err)
 	}

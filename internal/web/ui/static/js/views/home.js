@@ -18,6 +18,7 @@ import { priorityFlag } from '../ui/priority.js';
 import { openNotifications } from '../ui/notify.js';
 import { answerBox } from './session/toolviews.js';
 import { loginButton, openHandoff } from './session/handoff.js';
+import { attachments, attachedFiles, dropZone, ideaFiles } from '../ui/attach.js';
 import { autoIdeasBar } from './ideas-auto.js';
 
 const DAY = 86_400_000;
@@ -42,19 +43,23 @@ function projectSelect(value = '', { unsorted = 'Unsorted' } = {}) {
 export function ideaBox({ projectID = '', onSaved, autofocus = false } = {}) {
   const text = h('textarea', { class: 'textarea idea-text', rows: 2, placeholder: 'An idea, a bug, something to try later…', aria: { label: 'Idea' }, autofocus });
   autoGrow(text, 220);
+  const files = attachments({ small: true, onchange: () => ready() });
+  files.pasteFrom(text);
   const proj = projectSelect(projectID);
   const err = h('div');
   const save = h('button', { class: 'btn btn-primary', type: 'submit', disabled: true }, 'Save idea');
   const start = h('button', { class: 'btn', type: 'button', disabled: true, title: 'Start a session with this as the prompt' }, icon('play'), 'Start now');
-  text.addEventListener('input', () => { save.disabled = start.disabled = !text.value.trim(); });
+  const ready = () => { save.disabled = start.disabled = !text.value.trim() || files.pending(); };
+  text.addEventListener('input', ready);
   // Says where the text goes: the message box of a session looks alike and does something else.
   const dest = h('p', { class: 'idea-dest' }, icon('bulb'), h('span', null, h('b', null, 'Kept for later'), '. No agent works on it until you start a session from it.'));
-  const form = h('form', { class: 'idea-form' }, dest, text, h('div', { class: 'idea-bar' }, proj, h('span', { class: 'grow' }), start, save), err);
+  const form = h('form', { class: 'idea-form' }, dest, text, files.el, h('div', { class: 'idea-bar' }, files.button, files.input, proj, h('span', { class: 'grow' }), start, save), err);
   form.addEventListener('submit', (e) => {
     e.preventDefault();
-    if (!text.value.trim()) return;
+    if (save.disabled) return;
     busy(save, async () => {
-      const idea = await api.ideas.add(proj.value, text.value.trim());
+      const idea = await api.ideas.add(proj.value, text.value.trim(), files.refs());
+      files.clear();
       data.ideas.upsert(idea);
       text.value = '';
       text.dispatchEvent(new Event('input'));
@@ -63,11 +68,12 @@ export function ideaBox({ projectID = '', onSaved, autofocus = false } = {}) {
     }, err);
   });
   text.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); form.requestSubmit(); } });
+  dropZone(form, files.add);
   form.startButton = start;
   /** Takes in projects that were loaded or shared since; keeps the choice. */
   form.refresh = () => { const next = projectSelect(proj.value); if (next.innerHTML !== proj.innerHTML) { const was = proj.value; proj.replaceChildren(...next.children); proj.value = was; if (proj.selectedIndex < 0) proj.selectedIndex = 0; } };
-  form.value = () => ({ text: text.value.trim(), projectID: proj.value });
-  form.clear = () => { text.value = ''; text.dispatchEvent(new Event('input')); };
+  /** Empties the box into what openNewSession takes. */
+  form.take = () => { const v = { prompt: text.value.trim(), projectID: proj.value, files: files.take() }; text.value = ''; text.dispatchEvent(new Event('input')); return v; };
   return form;
 }
 
@@ -76,9 +82,9 @@ export function openIdeaCapture(init = {}) {
   return sheet({ title: 'Capture an idea' }, (close) => {
     const form = ideaBox({ projectID: init.projectID, autofocus: true, onSaved: () => close() });
     form.startButton.addEventListener('click', async () => {
-      const v = form.value();
+      const v = form.take();
       close();
-      (await import('./session/new.js')).openNewSession({ prompt: v.text, projectID: v.projectID }, { navigate: (to) => { history.pushState(null, '', to); window.dispatchEvent(new PopStateEvent('popstate')); } });
+      (await import('./session/new.js')).openNewSession(v, { navigate: (to) => { history.pushState(null, '', to); window.dispatchEvent(new PopStateEvent('popstate')); } });
     });
     return form;
   });
@@ -173,7 +179,7 @@ export function mount(root, params, ctx) {
   const rangeEl = segmented([{ value: 'visit', label: 'Since last visit' }, { value: 'day', label: '24 hours' }, { value: 'week', label: '7 days' }], range.value, (v) => { range.set(v); prefs.ui.set('home.range', v); }, { label: 'Period' });
 
   const capture = ideaBox({});
-  capture.startButton.addEventListener('click', () => { const v = capture.value(); capture.clear(); ctx.newSession({ prompt: v.text, projectID: v.projectID }); });
+  capture.startButton.addEventListener('click', () => ctx.newSession(capture.take()));
 
   const moreBtn = iconButton('more-v', 'More', { onclick: () => menu(moreBtn, [
     { icon: 'bell', label: 'Notifications', run: () => openNotifications() },
@@ -321,8 +327,8 @@ export function mount(root, params, ctx) {
         try { data.ideas.upsert(await api.ideas.move(idea.id, proj.value)); toast(`Moved to ${data.projectName(proj.value)}.`, { tone: 'ok' }); } catch (err) { proj.value = ''; toastError(err); }
       });
       return h('div', { class: 'idea-row' }, priorityFlag(idea.priority, async (p) => data.ideas.upsert(await api.ideas.prioritize(idea.id, p))),
-        h('div', { class: 'grow' }, h('div', { class: 'idea-row-text clamp-3' }, idea.text), h('div', { class: 'xs faint hstack gap-1' }, idea.source === 'discord' ? [icon('discord', { size: 13 }), 'Discord · '] : idea.source === 'chat' ? 'Ask · ' : null, timeEl(idea.created_at))),
-        h('div', { class: 'idea-row-actions' }, proj, button('Start', { size: 'sm', icon: 'play', onclick: () => ctx.newSession({ prompt: idea.text, ideaID: idea.id }) })));
+        h('div', { class: 'grow' }, h('div', { class: 'idea-row-text clamp-3' }, idea.text), attachedFiles(idea.files, (name) => api.ideas.file(idea.id, name)), h('div', { class: 'xs faint hstack gap-1' }, idea.source === 'discord' ? [icon('discord', { size: 13 }), 'Discord · '] : idea.source === 'chat' ? 'Ask · ' : null, timeEl(idea.created_at))),
+        h('div', { class: 'idea-row-actions' }, proj, button('Start', { size: 'sm', icon: 'play', onclick: () => ctx.newSession({ prompt: idea.text, ideaID: idea.id, files: ideaFiles(idea) }) })));
     };
     if (!ideasHost.firstChild) ideasHost.append(h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, 'Ideas to sort'), h('span', { class: 'count' })), h('div', { class: 'list boxed idea-list' }));
     ideasHost.querySelector('.count').textContent = String(unsorted.length);

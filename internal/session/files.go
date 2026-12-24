@@ -2,24 +2,16 @@ package session
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"io"
-	"os"
 	"path/filepath"
-	"strings"
 
+	"github.com/megakuul/galactus/internal/attach"
 	"github.com/megakuul/galactus/internal/core"
 )
 
-// Limits for files attached to a session. Variables so tests can shrink them.
-var (
-	maxUploadSize  int64 = 32 << 20
-	maxUploadTotal int64 = 256 << 20
-	maxUploadFiles       = 200
-)
-
-const maxUploadName = 100
+// uploadLimits are for the files attached to one session. A variable so tests
+// can shrink them.
+var uploadLimits = attach.Limits{Size: 32 << 20, Total: 256 << 20, Files: 200}
 
 func (r *run) uploadsDir() string { return filepath.Join(r.base, "uploads") }
 
@@ -33,54 +25,7 @@ func (m *Manager) AddFile(ctx context.Context, sessionID, name string, src io.Re
 	if err != nil {
 		return "", err
 	}
-	clean, err := sanitizeFileName(name)
-	if err != nil {
-		return "", err
-	}
-	dir := r.uploadsDir()
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", err
-	}
-	var used int64
-	entries, _ := os.ReadDir(dir)
-	for _, e := range entries {
-		if fi, err := e.Info(); err == nil && fi.Mode().IsRegular() {
-			used += fi.Size()
-		}
-	}
-	if len(entries) >= maxUploadFiles {
-		return "", fmt.Errorf("%w: session %s already has %d attached files", core.ErrInvalid, sessionID, maxUploadFiles)
-	}
-	room := maxUploadTotal - used
-	if room <= 0 {
-		return "", fmt.Errorf("%w: session %s already holds %d MiB of attached files", core.ErrInvalid, sessionID, maxUploadTotal>>20)
-	}
-	limit := maxUploadSize
-	if room < limit {
-		limit = room
-	}
-
-	// Written under a temporary name and renamed, so the agent never reads
-	// half a file and a refused upload leaves nothing behind.
-	tmp, err := os.CreateTemp(dir, ".upload-*")
-	if err != nil {
-		return "", err
-	}
-	defer os.Remove(tmp.Name())
-	n, err := io.Copy(tmp, io.LimitReader(src, limit+1))
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		return "", err
-	}
-	if n > limit {
-		return "", fmt.Errorf("%w: %q is larger than the %d MiB allowed for an attached file", core.ErrInvalid, clean, limit>>20)
-	}
-	if err := os.Chmod(tmp.Name(), 0o644); err != nil {
-		return "", err
-	}
-	path, err := linkUnique(tmp.Name(), dir, clean)
+	path, n, err := attach.Put(r.uploadsDir(), name, src, uploadLimits)
 	if err != nil {
 		return "", err
 	}
@@ -91,55 +36,29 @@ func (m *Manager) AddFile(ctx context.Context, sessionID, name string, src io.Re
 	return path, nil
 }
 
-// linkUnique gives the uploaded file its final name without replacing an
-// existing one: os.Link fails if the name is taken.
-func linkUnique(tmp, dir, name string) (string, error) {
-	ext := filepath.Ext(name)
-	stem := strings.TrimSuffix(name, ext)
-	for i := 0; i < 1000; i++ {
-		candidate := name
-		if i > 0 {
-			candidate = fmt.Sprintf("%s-%d%s", stem, i, ext)
-		}
-		path := filepath.Join(dir, candidate)
-		err := os.Link(tmp, path)
-		if err == nil {
-			return path, nil
-		}
-		if !errors.Is(err, os.ErrExist) {
-			return "", err
-		}
+// placeFiles puts what came with the first message where the session will
+// find it, before the session runs, and returns the message that names it. A
+// file that cannot be copied does not keep the session from starting.
+func (m *Manager) placeFiles(sessionID, prompt string, files []core.InFile) string {
+	if len(files) == 0 {
+		return prompt
 	}
-	return "", fmt.Errorf("%w: too many attached files named %q", core.ErrInvalid, name)
-}
-
-// sanitizeFileName reduces an uploaded file's name to something that is
-// safe as a single path element and harmless in a shell command the agent
-// may build from it.
-func sanitizeFileName(name string) (string, error) {
-	name = strings.ReplaceAll(name, "\\", "/")
-	if i := strings.LastIndex(name, "/"); i >= 0 {
-		name = name[i+1:]
-	}
-	var b strings.Builder
-	for _, c := range name {
-		switch {
-		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '.', c == '-', c == '_':
-			b.WriteRune(c)
-		default:
-			b.WriteByte('_')
+	base := filepath.Join(m.cfg.SessionsDir(), sessionID)
+	dir := (&run{base: base}).uploadsDir()
+	var paths, missing []string
+	err := m.disks.Mkdir(base)
+	for _, f := range files {
+		var kept []core.Attachment
+		ferr := err
+		if ferr == nil {
+			kept, ferr = attach.PutAll(dir, []core.InFile{f}, uploadLimits)
 		}
-	}
-	clean := strings.TrimLeft(b.String(), ".-")
-	if len(clean) > maxUploadName {
-		ext := filepath.Ext(clean)
-		if len(ext) > 16 {
-			ext = ""
+		if ferr != nil {
+			m.log.Error("session: an attached file could not be copied", "session", sessionID, "name", f.Name, "err", ferr)
+			missing = append(missing, f.Name)
+			continue
 		}
-		clean = clean[:maxUploadName-len(ext)] + ext
+		paths = append(paths, filepath.Join(dir, kept[0].Name))
 	}
-	if strings.Trim(clean, "._") == "" {
-		return "", fmt.Errorf("%w: %q is not a usable file name", core.ErrInvalid, name)
-	}
-	return clean, nil
+	return attach.Mention(prompt, paths, missing)
 }

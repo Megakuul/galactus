@@ -71,7 +71,7 @@ All commands run from the repository root.
 | Real Claude Code | `nix develop -c go test -tags realcli -run TestRealClaude -v ./internal/session/` | the dev shell's `claude`; bubblewrap; no login (a mock API) |
 | Real Antigravity | `GALACTUS_AGY_BIN=$(command -v agy) GALACTUS_AGY_GEMINI_URL=<stand-in> nix develop -c go test -run TestAntigravityRealCLI -v ./internal/agent/` | `agy` and a stand-in for the Gemini API, see `docs/spikes/agent-clis.md` |
 | Deployments with restic | `nix develop -c go test -race ./internal/deploy/...` | `ssh` and `restic` (both in the dev shell) |
-| Web UI scripts | `nix shell nixpkgs#nodejs -c node --test internal/web/test/` | |
+| Web UI scripts | `nix shell nixpkgs#nodejs -c node --test internal/web/test/*.mjs` | |
 | Web UI server and demo | `nix develop -c go test ./internal/web/...` | |
 | Look at the UI | `nix develop -c go run ./internal/web/devserver -demo`, then open <http://127.0.0.1:8080> | |
 | NixOS VM tests | `nix build -L .#checks.x86_64-linux.vm-sandbox-probe`, `.#checks.x86_64-linux.vm-galactus`, `.#checks.x86_64-linux.vm-isolation`, `.#checks.x86_64-linux.vm-backup`, `.#checks.x86_64-linux.cluster`, `.#checks.x86_64-linux.caddyfile` | KVM; `cluster` takes about five minutes |

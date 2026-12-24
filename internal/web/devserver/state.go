@@ -151,6 +151,7 @@ type server struct {
 	logs       map[string]*logBuf // key: job ID or "dep:"+deployment ID
 	previews   map[string]*core.Preview
 	artifacts  map[string]*artifact // key: session ID + "/" + name
+	files      map[string]demoFile  // see attachments.go
 	uploads    map[string]bool      // attached files, same key
 	prs        []core.PullRequestOpened
 	deliveries []core.Delivered
@@ -220,6 +221,7 @@ func newServer(opt options) *server {
 		logs:        map[string]*logBuf{},
 		previews:    map[string]*core.Preview{},
 		artifacts:   map[string]*artifact{},
+		files:       map[string]demoFile{},
 		uploads:     map[string]bool{},
 		keys:        map[string]*core.SSHKey{},
 		clusters:    map[string]*core.ClusterView{},

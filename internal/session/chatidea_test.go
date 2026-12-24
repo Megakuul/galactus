@@ -2,6 +2,7 @@ package session
 
 import (
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -102,7 +103,7 @@ func TestIdeaFilter(t *testing.T) {
 					t.Fatalf("ideas %+v", f.ideas)
 				}
 				for i := range c.ideas {
-					if f.ideas[i] != c.ideas[i] {
+					if !reflect.DeepEqual(f.ideas[i], c.ideas[i]) {
 						t.Errorf("idea %+v, want %+v", f.ideas[i], c.ideas[i])
 					}
 				}
