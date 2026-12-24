@@ -40,6 +40,9 @@ const GROUPS = [
     [['O'], 'Turn outline'],
     [['T'], 'Open the terminal'],
   ]],
+  ['In a terminal', [
+    [['Ctrl', 'Shift', 'C'], 'Copy the selection'],
+  ]],
 ];
 
 export function openShortcuts() {
