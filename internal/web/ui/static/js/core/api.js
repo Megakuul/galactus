@@ -524,6 +524,7 @@ export const clusters = {
   create: (name) => post('/clusters', { name }),
   rename: (id, name) => put(`/clusters/${e(id)}`, { name }),
   remove: (id) => del(`/clusters/${e(id)}`),
+  dns: (id, o) => get(`/clusters/${e(id)}/dns`, o),
   audit: (id, limit, o) => list(`/clusters/${e(id)}/audit` + qs({ limit }), o),
   join: (id, req) => post(`/clusters/${e(id)}/machines`, req),
   drain: (machineID, on) => post(`/clusters/machines/${e(machineID)}/drain`, { drain: on }),

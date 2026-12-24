@@ -1083,6 +1083,10 @@ the services of your other projects.
 
    All fields are in [cluster.md](cluster.md#declare-services).
 
+For a host name of your own, add it as `"domains"` to the service. **DNS
+records** on the page of the cluster shows the record to create, and whether each domain
+points there ([cluster.md](cluster.md#domains)).
+
 You can have several clusters. They share nothing, and a project can run in
 more than one.
 

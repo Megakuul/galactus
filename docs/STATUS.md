@@ -748,6 +748,18 @@ Built on 2026-12-24 (`docs/cluster.md`, "Open it to everyone").
 
 Not run: a real cluster behind the real preview domain, opened from outside.
 
+### DNS records of a cluster: what was run
+
+Built on 2026-12-24 (`docs/cluster.md`, "Domains").
+
+- What a domain's state is, servers given by name, private addresses, a name
+  server that does not answer: `internal/deploy/dns_test.go`, with a stand-in for
+  the DNS. Which record is suggested: `internal/web/test/dns.test.mjs`.
+- The section with and without services, copying, checking again, a check that
+  fails: headless Chromium against the demo server, wide and phone-sized.
+
+Not run: a lookup of a real domain of a real cluster.
+
 On nodes with a long working directory the tests that use Unix sockets need a
 short one: `galactus run -- bash -c 'export TMPDIR=/tmp; go test ...'`.
 

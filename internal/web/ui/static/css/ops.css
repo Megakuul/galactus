@@ -347,6 +347,29 @@ a.dp-who { color: var(--accent); }
 .dp-step[data-status='warn'] { color: var(--warn); font-weight: 700; }
 .dp-step[data-status='warn']::before, .dp-steps[data-end='rolled_back'] .dp-step::before { background: var(--warn); }
 
+/* DNS records of a cluster */
+.dns-intro { margin-bottom: var(--s-3); }
+.dns-foot { margin-top: var(--s-2); }
+.dns-box { border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-2); overflow: hidden; }
+.dns-box + .note { margin-top: var(--s-3); }
+.dns { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+.dns th { padding: var(--s-2) var(--s-3); text-align: left; font-size: var(--fs-xs); font-weight: 550; color: var(--text-3); }
+.dns td { padding: var(--s-2) var(--s-3); border-top: 1px solid var(--line); vertical-align: top; }
+.dns td:not(.dns-state) { line-height: 28px; }
+.dns-value { display: inline-flex; align-items: center; gap: var(--s-1); min-width: 0; }
+.dns-value code { overflow-wrap: anywhere; }
+.dns-value .icon-btn { flex: none; }
+.dns-state { width: 45%; }
+.dns-state .pill { margin: 2px var(--s-2) 2px 0; }
+.dns-why { font-size: var(--fs-xs); color: var(--text-2); overflow-wrap: anywhere; }
+@media (max-width: 799px) {
+  .dns thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .dns tr { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 var(--s-3); padding: var(--s-2) var(--s-3); }
+  .dns tr + tr { border-top: 1px solid var(--line); }
+  .dns td { padding: 0; border: 0; }
+  .dns-name, .dns-state { grid-column: 1 / -1; width: auto; }
+}
+
 /* Target cards */
 .dp-deps { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-2); overflow: hidden; }
 .dp-dep { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 10px var(--s-3); color: inherit; transition: background var(--dur-1); }

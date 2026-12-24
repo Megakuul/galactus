@@ -6,7 +6,7 @@ import { h, mount, reconcile, uid } from '../../core/dom.js';
 import * as api from '../../core/api.js';
 import * as data from '../../core/data.js';
 import { scope } from '../../core/store.js';
-import { sheet, confirm, menu, busy, button, iconButton, select, toggle, setting, field, note, tag, pill, meter, toast, toastError, statePill, timeEl, copyField, section, skeleton, empty, errorBox, gate } from '../../ui/kit.js';
+import { sheet, confirm, menu, busy, button, iconButton, select, toggle, setting, field, note, tag, pill, meter, toast, toastError, statePill, timeEl, section, skeleton, empty, errorBox, gate } from '../../ui/kit.js';
 import { outputBlock } from '../../ui/content.js';
 import { fmtBytes, fmtTime, plural, shortCommit } from '../../lib/format.js';
 import { reserved, byProject, rollbackCommit, machineState, updateState, serviceState, nameProblem } from '../../lib/cluster.js';
@@ -14,6 +14,7 @@ import { hostProblem, loginOf } from '../../lib/machine.js';
 import { installList, openMachineInstall } from '../machine.js';
 import { deploymentPath, inProgress, loadError, openDeploySheet, passkeyHint, rollback, textInput, checkedField } from './shared.js';
 import { openAudit } from './audit.js';
+import { dnsSection } from './dns.js';
 
 const MB = 1024 * 1024;
 const mem = (mb) => fmtBytes(mb * MB);
@@ -386,15 +387,14 @@ function clusterBlock(s, ctx, id) {
   const projects = h('div', { class: 'grid wide-cards' });
   const machineSec = section('Servers', { actions: button('Add a server', { icon: 'plus', size: 'sm', onclick: add }) });
   machineSec.append(machines);
-  const dns = h('div', { class: 'section', hidden: true });
+  const dns = dnsSection(s, id);
   const nothing = empty('rocket', 'Nothing runs here yet', 'Deploy a project here. If it has never been deployed, an agent prepares it first.',
     button('Deploy…', { icon: 'rocket', onclick: () => openDeploySheet(ctx, { clusterID: id }) }), { compact: true });
   const projectSec = section('Services');
   projectSec.append(projects, nothing);
-  const full = h('div', null, machineSec, projectSec, dns);
+  const full = h('div', null, machineSec, dns, projectSec);
   const el = h('section', { class: 'cl-block', id: blockID(id), aria: { label: 'Cluster' } },
     h('div', { class: 'cl-head' }, title, more), installList(s, id), none, full);
-  let hosts = '';
   el.update = (c, deps) => {
     const { machines: ms, services } = c;
     title.textContent = c.name;
@@ -408,12 +408,7 @@ function clusterBlock(s, ctx, id) {
     reconcile(machines, ms, (m) => m.id, (m) => { const card = machineCard(); paintM(card, m); return card; }, paintM);
     const paintP = (card, g) => card.update(g, deps);
     reconcile(projects, byProject(services, data.projectName), (g) => g[0], (g) => { const card = projectCard(ctx, id); paintP(card, g); return card; }, paintP);
-    const now = services.some((v) => v.spec.domains?.length) ? ms.filter((m) => m.reachable).map((m) => m.host).join(', ') : '';
-    if (now === hosts) return;
-    hosts = now;
-    dns.hidden = !now;
-    mount(dns, now ? note(h('div', { class: 'vstack' },
-      h('span', null, 'Every server of this cluster answers for every domain that runs in it, wherever the service runs. Point the DNS records of those domains to one of them, and to another one if that server is gone:'), copyField(now)), { icon: 'globe' }) : null);
+    dns.update(c);
   };
   return el;
 }

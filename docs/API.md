@@ -231,6 +231,7 @@ Types are in `internal/core/deploy.go`.
 | PUT | `/clusters/{id}` | `{"name"}` renames it -> `Cluster` |
 | DELETE | `/clusters/{id}` | -> `{}`; 409 while it has machines |
 | POST | `/clusters/{id}/machines` | `{"name", "host", "port"?, "key_id"}` adds a server that is a cluster machine already -> `ClusterMachine`. Its `update` says how its base system updates itself: `on`, `off`, `failed` or `restart` (a new kernel waits for one); missing: not known yet |
+| GET | `/clusters/{id}/dns` | looks up the domains of its services now -> `{"records": [DNSRecord], "domains": [{"domain", "project_id", "state", "records": [DNSRecord], "others": ["203.0.113.9"], "error"?}]}`. `DNSRecord` is `{"machine_id", "type": "A" or "AAAA", "value", "private"?}`; the outer `records` are those of all its servers, of which a domain needs those of one. `state`: `ok`, `partly`, `down` (only servers that do not answer), `elsewhere`, `missing`, `unknown` (the lookup failed) |
 | GET | `/clusters/{id}/audit?limit={n}` | -> `[AuditEntry]` |
 | POST | `/clusters/machines/{id}/drain` | `{"drain": bool}` moves its services away and places none, or ends that -> `{}` at once |
 | DELETE | `/clusters/machines/{id}` | -> `{}`; 409 while services are placed there |
