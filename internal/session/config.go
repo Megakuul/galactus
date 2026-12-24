@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/megakuul/galactus/internal/agent"
+	"github.com/megakuul/galactus/internal/sandbox"
 )
 
 // The CLI config directory of a session (finding H2 of the security
@@ -82,6 +83,29 @@ func (r *run) syncCredentials() {
 	if err := syncCredential(pc, r.acct().ConfigDir, r.config()); err != nil {
 		r.m.log.Warn("session: copying the account's login", "session", r.id, "err", err)
 	}
+}
+
+// bindPrivateDirs has the CLI of a provider without private configuration
+// write its conversations below the session's directory (agent.PrivateDirs).
+// ref is the conversation it goes on with, if any. Without a sandbox there
+// are no mounts, and they stay in the account's directory.
+func (r *run) bindPrivateDirs(ref string) error {
+	pd, ok := r.adapter.(agent.PrivateDirs)
+	if !ok || !r.m.sb.Enabled() {
+		return nil
+	}
+	mounts, err := agent.PreparePrivateDirs(pd, r.config(), filepath.Join(r.base, "private"), ref)
+	if err != nil {
+		return fmt.Errorf("the session's own %s directories: %w", r.adapter.Kind(), err)
+	}
+	var binds []sandbox.Bind
+	for _, m := range mounts {
+		binds = append(binds, sandbox.Bind{Source: m[0], Target: m[1]})
+	}
+	r.mu.Lock()
+	r.binds = binds
+	r.mu.Unlock()
+	return nil
 }
 
 type credFile struct {

@@ -2,8 +2,11 @@
 // there are, what the empty values mean, what changed and how a live update
 // meets a half-edited form. Pure, so it can be tested without a browser.
 
-/** The fields PATCH /projects/{id} takes (docs/API.md, Revisions 4 and 7). */
-export const SETTING_KEYS = ['name', 'default_agent', 'account_id', 'ai_traces', 'audience', 'delivery', 'auto_push'];
+/**
+ * The fields PATCH /projects/{id} takes (docs/API.md, Revisions 4 and 7), and
+ * `isolation`, which stands for `isolated` and `accounts`: see isolationOf.
+ */
+export const SETTING_KEYS = ['name', 'default_agent', 'account_id', 'ai_traces', 'audience', 'delivery', 'auto_push', 'isolation'];
 
 // What the API means by an empty value. Only these two IDs are known to the
 // UI; names, descriptions and the list of profiles always come from /meta.
@@ -14,14 +17,28 @@ export const DEFAULT_DELIVERY = 'push';
 /** Whether a project pushes by itself: `auto_push` with the empty value read as on. */
 export const autoPushes = (value) => value !== 'off';
 
+/** Which accounts may work on a project, as one value: '' for all, else 'only:' and the IDs. */
+export const isolationOf = (isolated, accounts) => (isolated ? `only:${[...(accounts || [])].sort().join(',')}` : '');
+/** The account IDs of such a value; null when it does not limit them. */
+export const isolatedTo = (value) => (value ? value.slice(5).split(',').filter(Boolean) : null);
+/** Whether a project may be worked on with an account. */
+export const allowsAccount = (project, id) => !project || !project.isolated || (project.accounts || []).includes(id);
+
+/** The body of a PATCH for changed fields. */
+export function patchBody(fields) {
+  const { isolation, ...body } = fields;
+  if (isolation === undefined) return body;
+  return { ...body, isolated: isolation !== '', accounts: isolatedTo(isolation) || [] };
+}
+
 /** The editable fields of a project, with missing ones as ''. */
 export function settingsOf(project) {
   const out = {};
-  for (const k of SETTING_KEYS) out[k] = project && project[k] != null ? String(project[k]) : '';
+  for (const k of SETTING_KEYS) out[k] = k === 'isolation' ? isolationOf(project?.isolated, project?.accounts) : project && project[k] != null ? String(project[k]) : '';
   return out;
 }
 
-/** Only the fields of `draft` that differ from `base`: the body of a PATCH. */
+/** Only the fields of `draft` that differ from `base`; patchBody makes them the body of a PATCH. */
 export function changedFields(base, draft) {
   const out = {};
   for (const k of SETTING_KEYS) if ((draft[k] ?? '') !== (base[k] ?? '')) out[k] = draft[k] ?? '';

@@ -38,9 +38,16 @@ func (ss *session) handleModels(w http.ResponseWriter, r *http.Request) {
 			writeCoreErr(w, err)
 			return
 		}
+		project := core.Project{}
+		if ss.srv.deps.Projects != nil {
+			if project, err = ss.srv.deps.Projects.Get(r.Context(), ss.s.ProjectID); err != nil {
+				writeCoreErr(w, err)
+				return
+			}
+		}
 		mine := accounts[:0:0]
 		for _, a := range accounts {
-			if ss.mayUse(r.Context(), core.KindAccount, a.ID) {
+			if project.AllowsAccount(a.ID) && ss.mayUse(r.Context(), core.KindAccount, a.ID) {
 				mine = append(mine, a)
 			}
 		}

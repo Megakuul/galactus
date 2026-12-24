@@ -107,6 +107,8 @@ type App struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	bg     sync.WaitGroup
+	// deleting: one project is deleted at a time.
+	deleting sync.Mutex
 
 	// mu orders the start of Run against the start of Close, so that Close
 	// waits for exactly the goroutines Run started.
@@ -375,6 +377,7 @@ func (a *App) build() error {
 			return a.Projects.SyncCheckout(ctx, projectID, checkoutID)
 		},
 		UpdateProject:        a.Projects.Update,
+		DeleteProject:        a.DeleteProject,
 		SetRepository:        a.Projects.SetRepository,
 		Audiences:            a.Projects.Audiences,
 		AudienceInstructions: a.Projects.AudienceInstructions,

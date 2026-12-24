@@ -8,7 +8,7 @@ import { signal } from './store.js';
 
 export const TOPICS = [
   'session.event', 'session.state', 'session.delta', 'question', 'idea', 'node', 'job', 'account',
-  'pull_request', 'delivery', 'project', 'deployment', 'preview', 'clusters', 'machines', 'disk', 'node.removed', 'account.removed', 'account.login',
+  'pull_request', 'delivery', 'project', 'deployment', 'preview', 'clusters', 'machines', 'disk', 'node.removed', 'account.removed', 'project.removed', 'account.login',
 ];
 // Topics docs/API.md does not list; a server that rejects unknown topics in
 // ?topics= never sees them because the stream is opened unfiltered.

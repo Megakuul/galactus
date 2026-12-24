@@ -680,6 +680,25 @@ func (s *session) handle(e proto.Envelope) {
 			// The envelope ID is the request ID; the result echoes it.
 			s.send(proto.MsgScreenshotResult, id, a.screenshot(s.ctx, id))
 		}(e.ID)
+	case proto.MsgWorkspacesRemove:
+		var w proto.Workspaces
+		rm, ok := a.cfg.Runner.(interface {
+			RemoveWorkspaces(ctx context.Context, ids []string) ([]string, error)
+		})
+		if json.Unmarshal(e.Payload, &w) != nil || !ok {
+			return
+		}
+		s.wg.Add(1)
+		go func() {
+			defer s.wg.Done()
+			gone, err := rm.RemoveWorkspaces(s.ctx, w.IDs)
+			answer := proto.Workspaces{IDs: gone}
+			if err != nil {
+				answer.Error = err.Error()
+			}
+			a.cfg.Logf("deleted %d of %d workspace(s) of a deleted project", len(gone), len(w.IDs))
+			s.send(proto.MsgWorkspacesRemoved, "", answer)
+		}()
 	default:
 		// A newer control plane may send what this helper does
 		// not know; ignoring it keeps old helpers working.

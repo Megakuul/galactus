@@ -296,6 +296,7 @@ func (s *Service) serveNode(nodeID string, ws socket) {
 
 	go c.pingLoop()
 	go c.asyncLoop()
+	go s.sendRemovals(ns)
 	reason := c.readLoop()
 	s.dropConn(c, fmt.Sprintf("node %q disconnected (%s)", snap.Name, reason))
 	_ = ws.CloseNow()
@@ -495,6 +496,11 @@ func (c *conn) dispatch(env proto.Envelope) {
 			shot = proto.Screenshot{Error: "node sent an unreadable screenshot"}
 		}
 		c.onScreenshot(env.ID, shot)
+	case proto.MsgWorkspacesRemoved:
+		var r proto.Workspaces
+		if json.Unmarshal(env.Payload, &r) == nil {
+			c.onWorkspacesRemoved(r)
+		}
 	default:
 		// Unknown types are ignored so a newer helper with additive
 		// messages keeps working.

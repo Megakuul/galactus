@@ -90,6 +90,17 @@ type Project struct {
 	// AutoPush: what a session commits goes to its branch on GitHub after
 	// each turn. AutoPushOn (also when empty) or AutoPushOff.
 	AutoPush string `json:"auto_push"`
+	// Isolated: only Accounts may work on the project, whoever starts the
+	// work and however it is started. Otherwise Accounts means nothing.
+	Isolated bool `json:"isolated"`
+	// Accounts are the IDs of the accounts of an isolated project.
+	Accounts []string `json:"accounts"`
+}
+
+// AllowsAccount reports whether the project may be worked on with the
+// account.
+func (p Project) AllowsAccount(id string) bool {
+	return !p.Isolated || slices.Contains(p.Accounts, id)
 }
 
 // How finished work reaches a project's repository (Project.Delivery).
@@ -165,6 +176,14 @@ type CreateProject struct {
 	Audience     string    `json:"audience"`  // empty: balanced
 	Delivery     string    `json:"delivery"`  // empty: push
 	AutoPush     string    `json:"auto_push"` // empty: on
+	Isolated     bool      `json:"isolated"`
+	Accounts     []string  `json:"accounts"` // of an isolated project
+}
+
+// ProjectDeletion is what remains to be done after a project was deleted.
+type ProjectDeletion struct {
+	// OfflineNodes delete their copies when they connect again.
+	OfflineNodes []string `json:"offline_nodes"`
 }
 
 type PullRequest struct {
@@ -862,6 +881,7 @@ const (
 	TopicAccountLogin   = "account.login"   // Account that lost its login
 	TopicPullRequest    = "pull_request"    // PullRequestOpened
 	TopicProject        = "project"         // Project (created, updated, archived)
+	TopicProjectRemoved = "project.removed" // string: project ID
 	TopicNodeRemoved    = "node.removed"    // string: node ID
 	TopicAccountRemoved = "account.removed" // string: account ID
 	TopicPreview        = "preview"         // Preview (created); "preview.removed": string ID
@@ -1128,4 +1148,6 @@ type UpdateProject struct {
 	Audience     *string    `json:"audience,omitempty"`
 	Delivery     *string    `json:"delivery,omitempty"`
 	AutoPush     *string    `json:"auto_push,omitempty"`
+	Isolated     *bool      `json:"isolated,omitempty"`
+	Accounts     *[]string  `json:"accounts,omitempty"`
 }

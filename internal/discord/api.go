@@ -25,6 +25,8 @@ type API interface {
 	GuildChannels(guildID string) ([]*dg.Channel, error)
 	CreateChannel(guildID string, d dg.GuildChannelCreateData) (*dg.Channel, error)
 	EditChannel(channelID string, d *dg.ChannelEdit) (*dg.Channel, error)
+	// DeleteChannel deletes a channel with its threads and messages.
+	DeleteChannel(channelID string) error
 	// StartThread creates a public thread without a starter message.
 	StartThread(channelID string, d *dg.ThreadStart) (*dg.Channel, error)
 
@@ -118,6 +120,11 @@ func (g *gateway) CreateChannel(guildID string, d dg.GuildChannelCreateData) (*d
 
 func (g *gateway) EditChannel(channelID string, d *dg.ChannelEdit) (*dg.Channel, error) {
 	return g.s.ChannelEdit(channelID, d)
+}
+
+func (g *gateway) DeleteChannel(channelID string) error {
+	_, err := g.s.ChannelDelete(channelID)
+	return err
 }
 
 func (g *gateway) StartThread(channelID string, d *dg.ThreadStart) (*dg.Channel, error) {

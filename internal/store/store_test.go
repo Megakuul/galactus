@@ -78,8 +78,9 @@ func TestProjects(t *testing.T) {
 		isNotFound(t, err)
 
 		full := core.Project{ID: "p1", Slug: "alpha", Name: "Alpha", GitHubRepo: "o/alpha", DefaultBranch: "main",
-			DefaultAgent: core.AgentCodex, AccountID: "a1", CreatedAt: ts(0), Archived: true, AutoPush: core.AutoPushOff}
-		zero := core.Project{ID: "p0", Slug: "zero"}
+			DefaultAgent: core.AgentCodex, AccountID: "a1", CreatedAt: ts(0), Archived: true, AutoPush: core.AutoPushOff,
+			Isolated: true, Accounts: []string{"a1", "a2"}}
+		zero := core.Project{ID: "p0", Slug: "zero", Accounts: []string{}}
 		for _, p := range []core.Project{full, zero} {
 			if err := s.PutProject(ctx, p); err != nil {
 				t.Fatal(err)

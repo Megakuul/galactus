@@ -463,6 +463,9 @@ const artifactBody = "<html><script>alert(document.domain)</script></html>"
 
 func fakeAdapters(rec *recorder, d *Deps) {
 	profiles := []core.AudienceProfile{{ID: "balanced", Name: "Balanced", Description: "The default."}, {ID: "agents", Name: "For AI agents", Description: "Agents maintain it."}}
+	d.DeleteProject = func(_ context.Context, id string) (core.ProjectDeletion, error) {
+		return core.ProjectDeletion{OfflineNodes: []string{"laptop"}}, rec.call("DeleteProject %s", id)
+	}
 	d.UpdateProject = func(_ context.Context, id string, in core.UpdateProject) (core.Project, error) {
 		p := core.Project{ID: id, Name: "Proj " + id, AITraces: core.AITracesHidden, Audience: "balanced"}
 		if in.AITraces != nil {

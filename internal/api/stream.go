@@ -47,6 +47,7 @@ var streamTopics = []string{
 	core.TopicPullRequest,
 	core.TopicDelivery,
 	core.TopicProject,
+	core.TopicProjectRemoved,
 	core.TopicPreview,
 	topicPreviewRemoved,
 	core.TopicDeployment,

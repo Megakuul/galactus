@@ -113,6 +113,9 @@ func (m *Manager) mayContinue(ctx context.Context, s core.Session) error {
 	if err != nil {
 		return err
 	}
+	if err := refuseAccount(p, a); err != nil {
+		return err
+	}
 	if a.Disabled {
 		return errors.New("its account is disabled")
 	}
