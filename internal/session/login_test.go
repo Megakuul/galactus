@@ -290,6 +290,87 @@ func TestLostLoginAntigravity(t *testing.T) {
 	}
 }
 
+// A Codex session moves to another Codex account, not to one of another
+// provider.
+func TestLostLoginCodex(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	b := h.account("codex-a")
+	b.ID, b.Label, b.ConfigDir = "codex-b", "codex-b", b.ConfigDir+"-2"
+	h.accounts.accounts["codex-b"] = b
+	h.login("codex-a", "ta")
+	h.login("codex-b", "tb")
+	s := h.start(core.StartSession{Agent: core.AgentCodex, AccountID: "codex-a", Prompt: "say:remember_this"})
+	h.waitState(s.ID, core.SessionIdle)
+	h.revoke("ta")
+	seq := h.lastSeq(s.ID)
+	h.send(s.ID, "token say:onward")
+	h.waitEvent(s.ID, seq, core.EventAssistant, "onward")
+	if got := h.waitState(s.ID, core.SessionIdle); got.AccountID != "codex-b" {
+		t.Fatalf("on account %s", got.AccountID)
+	}
+	h.waitEvent(s.ID, seq, core.EventAssistant, "tb")
+	if !h.account("codex-a").NeedsLogin || h.account("codex-b").NeedsLogin {
+		t.Error("the wrong account is marked")
+	}
+	h.sayNothingRaw(s.ID)
+}
+
+// The login is lost in a turn the CLI started by itself when background work
+// ended: the session goes on with another account, unasked.
+func TestLostLoginInBackground(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	h.login("claude-a", "ta")
+	h.login("claude-b", "tb")
+	s := h.start(core.StartSession{AccountID: "claude-a", Prompt: "bg:1500 say:started"})
+	h.waitEvent(s.ID, 0, core.EventAssistant, "started")
+	h.revoke("ta")
+	eventually(t, func() bool {
+		got, err := h.m.Get(ctx, s.ID)
+		return err == nil && got.AccountID == "claude-b"
+	})
+	h.waitState(s.ID, core.SessionIdle)
+	if !strings.Contains(h.prompts(s.ID), loginBackgroundPrompt) {
+		t.Errorf("the agent was not told to go on:\n%s", h.dump(s.ID))
+	}
+	if !h.account("claude-a").NeedsLogin || !slices.Equal(h.told(), []string{"claude-a"}) {
+		t.Errorf("marked: %v, told about %v", h.account("claude-a").NeedsLogin, h.told())
+	}
+	h.sayNothingRaw(s.ID)
+}
+
+// A side question on an account without a login says so in plain words and
+// marks the account; the session's next turn moves, and answers again.
+func TestAsideLostLogin(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	h.login("claude-a", "ta")
+	h.login("claude-b", "tb")
+	s := h.start(core.StartSession{AccountID: "claude-a", Prompt: "say:one"})
+	h.waitState(s.ID, core.SessionIdle)
+	h.revoke("ta")
+	ask := func() (said, failed string) {
+		t.Helper()
+		if err := h.m.Aside(ctx, s.ID, "", "say:pelican", func(e core.AsideEvent) { said, failed = said+e.Text, failed+e.Error }); err != nil {
+			t.Fatal(err)
+		}
+		return said, failed
+	}
+	said, failed := ask()
+	if said != "" || !strings.Contains(failed, "has lost its login") || strings.Contains(failed, "/login") {
+		t.Fatalf("said %q, failed with %q", said, failed)
+	}
+	if !h.account("claude-a").NeedsLogin {
+		t.Error("the account was not marked")
+	}
+	h.send(s.ID, "say:two")
+	h.waitEvent(s.ID, 0, core.EventAssistant, `"two"`)
+	if got := h.waitState(s.ID, core.SessionIdle); got.AccountID != "claude-b" {
+		t.Fatalf("on account %s", got.AccountID)
+	}
+	if said, failed = ask(); said != "pelican" || failed != "" {
+		t.Errorf("after the move: said %q, failed with %q", said, failed)
+	}
+}
+
 // The project's chat answers on another account.
 func TestChatLostLogin(t *testing.T) {
 	h := newHarness(t, config.Sandbox{Disabled: true})
