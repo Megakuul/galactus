@@ -293,13 +293,13 @@ i feel like isolation does weird things. one of the fleet nodes now says refuses
 
 **Audit:** [x] Jobs no longer go to a node that refuses them, `galactus nodes`
 says "refuses jobs" instead of "online", and the helper names the NixOS option
-that is missing, also while it is being set up. Tested; the new helper has not run on the two machines.
+that is missing, also while it is being set up. Both NixOS machines run podman now and took jobs
+in containers. Jobs on `linus.desktop.home` had no `/bin/sh`: a NixOS update had
+turned `/bin` into a link while the helper ran. The helper now follows such a
+change before every job; tested, not yet run on the desktop.
 
-- [ ] **For the owner:** `linus.laptop.nix` and `linus.desktop.home` were enrolled
-  with "Only run jobs in containers" and have only Docker with a root daemon.
-  Update and restart the helper on each: since D70 it brings podman along. Or
-  allow jobs without isolation there with `galactus-node config --isolation=none`.
-  Nothing else can (D33).
+- [ ] **For the owner:** until the helper on `linus.desktop.home` is updated,
+  restarting it once is enough: `systemctl --user restart galactus-node`.
 
 ### Written down as an idea, started 2026-12-23 (isolation levels)
 the current power fleet node and also the macos thing say not isolated... why not? help me understand? Can you make nodes configurable that I can say e.g. "no isolation" "strong isolation" or something like this to decide how strong the isolation is based on if the machine otherwise contains critical data or workloads? (e.g. that no isolation is just fine e.g. on mac or on a windows or on a server but that I can like make the security very strong and maybe even layered for personal machines that contain tokens etc)?
