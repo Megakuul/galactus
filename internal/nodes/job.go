@@ -178,6 +178,7 @@ func (s *Service) Run(ctx context.Context, req core.JobRequest) (core.JobHandle,
 			MemoryBytes: req.Needs.MemoryBytes,
 			GPU:         wantsGPU(req.Needs),
 			Display:     req.Needs.Display,
+			KVM:         req.Needs.KVM,
 			TimeoutSec:  req.TimeoutSec,
 			TTY:         req.TTY,
 			// Zero means the helper's default of 120x40; sizes a pty

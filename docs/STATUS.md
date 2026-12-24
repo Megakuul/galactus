@@ -265,10 +265,10 @@ message at the next start (unit test only).
   installer; the dialogs and the list in headless Chromium against the demo
   server, wide and phone-sized, for the cluster and the fleet. Not run: two real
   machines side by side, how much memory that takes on the server.
-- **The two installation tests since D75, D76 and D81** passed on 2026-12-23,
-  emulated, because jobs on the nodes get no `/dev/kvm` although the nodes report
-  `kvm`: `TestClusterInstall` in 26 minutes, `TestRollout` in 78 (the machine
-  compiles `galactus-node` while it is installed).
+- **The two installation tests since D75, D76 and D81** passed, emulated because
+  jobs had no `/dev/kvm` then (D116): `TestClusterInstall` in 33 minutes on
+  2026-12-24, with a BIOS and with UEFI (`GALACTUS_TEST_UEFI`), and `TestRollout`
+  in 78 on 2026-12-23 (the machine compiles `galactus-node` while it is installed).
 - **A server with its SSH keys in an unusual place** (D81), as from the console:
   a virtual machine that runs no installer, with sshd on port 2222 and its keys
   only in `/srv/ssh-keys/%u`. With the script from before D81 the installer
@@ -285,14 +285,22 @@ message at the next start (unit test only).
   Debian 13, whose sshd gets the keys only from an `AuthorizedKeysCommand`: the
   key is added below the one that is there, the installer starts and takes it,
   and after a power cycle Debian is back.
+- **A server with a fixed address** (D115): `TestServerInstallOddKeys` on
+  2026-12-24 (emulated, 37 minutes). The server is reached only at an address that
+  the DHCP server there does not give; after the installation it has the same
+  address, gateway and name server and has joined. IPv6, further routes, bridges
+  and what is refused are tested with stand-ins (`TestInstallScript`).
+- **`/dev/kvm` in jobs** (D116): `checks.vm-isolation` and `checks.vm-bubblewrap`,
+  run through their drivers on 2026-12-24: a job that asks can open it, one that
+  does not has none, in podman and in bubblewrap. Not seen on the user's machines
+  yet: their helpers have to be updated first.
 - **Windows**: `.github/workflows/windows.yml` on Windows Server, started by hand
   since D53 (before, at every push).
 
 Not run:
 
-- UEFI, a real rented server, a server without DHCP (the installer keeps its
-  addresses, the installed system asks for one by DHCP and is not reached),
-  aarch64, real hardware. On Debian the installation was not taken further than
+- A real rented server, aarch64, real hardware, a fixed IPv6 address (D115; the
+  settings evaluate). On Debian the installation was not taken further than
   the start of the installer, which is the same from there on.
 - The installation from the console on the real server: whether its 4 GB hold
   the evaluation next to running sessions.
@@ -854,6 +862,19 @@ Finished and committed:
 - After merging isolated projects: the judge only uses accounts the project
   allows, and deleting a project takes it and the message out of the reports
   (who was blocked and why stays with the user).
+
+- Refusals by the provider's safety filter (D117): the real Claude Code 2.1.354,
+  Codex 0.179.0 and Antigravity 1.6.2 against a mock API that refuses; what they
+  printed is in `internal/agent/testdata` (for Codex with the wording put in). That
+  it blocks, when it does not, and the second look after a refused turn:
+  `TestGuardWhenTheProviderRefuses`, `TestGuardOneRefusalIsNoVerdict`,
+  `TestGuardAfterARefusedTurn`, with stand-ins;
+  `TestRefusedByTheProvider` in `internal/e2e` on a control plane with
+  bubblewrap. Not seen: a refusal by a real provider. Gemini CLI's refusals are
+  not recognised. Nine sandboxed tests of `internal/session` (`TestRealSandbox`,
+  `TestConfigIsolation` and the like) could not be run with this change: nodes
+  cannot nest bubblewrap, and a session's commit signing stops them on the
+  control plane.
 
 **Not run:** a real installation (the judge in the sandbox with a real login, a
 real person being blocked), a verdict from Codex or Antigravity, a push to a real device, the Discord notice.

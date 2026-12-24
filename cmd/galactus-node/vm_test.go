@@ -25,6 +25,8 @@ type testVM struct {
 	memory                   int
 	// rescuePort leads to port 2222, where the server of bootServer listens.
 	rescuePort string
+	// address is where the ports lead; empty: what QEMU's DHCP gives.
+	address string
 }
 
 func haveKVM() bool {
@@ -80,7 +82,7 @@ func (v *testVM) boot(extra ...string) *exec.Cmd {
 	c := exec.Command("qemu-system-x86_64", append(append(machine, "-m", fmt.Sprint(v.memory),
 		"-display", "none", "-serial", "file:"+v.console, "-no-reboot",
 		"-drive", "file="+v.disk+",if=virtio,cache=unsafe",
-		"-netdev", "user,id=n,hostfwd=tcp:127.0.0.1:"+v.port+"-:22,hostfwd=tcp:127.0.0.1:"+v.rescuePort+"-:2222", "-device", "virtio-net-pci,netdev=n"), extra...)...)
+		"-netdev", "user,id=n,hostfwd=tcp:127.0.0.1:"+v.port+"-"+v.address+":22,hostfwd=tcp:127.0.0.1:"+v.rescuePort+"-"+v.address+":2222", "-device", "virtio-net-pci,netdev=n"), extra...)...)
 	c.Stderr = os.Stderr
 	if err := c.Start(); err != nil {
 		v.t.Fatal(err)
@@ -101,6 +103,7 @@ func (v *testVM) bootRescue(root string) *exec.Cmd {
 // rescuePort and has its keys in an unusual place.
 func (v *testVM) bootServer(root string) *exec.Cmd {
 	v.t.Helper()
+	v.address = "10.0.2.77"
 	v.memory = 6144 // it unpacks the installer into its root, which is memory
 	return v.bootImage(root, true)
 }

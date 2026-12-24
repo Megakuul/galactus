@@ -287,19 +287,20 @@ func TestJobLifecycle(t *testing.T) {
 	caps := testCaps()
 	caps.GPUs = []proto.GPU{{Vendor: "nvidia", VRAMBytes: 8 << 30, APIs: map[string]string{"cuda": "12"}}}
 	caps.Displays = []string{"x11"}
+	caps.KVM = true
 	n.connect(caps)
 
 	req := core.JobRequest{
 		ProjectID: "p1", SessionID: "s1", Dir: "/work/p1", Subdir: "sub",
 		Argv: []string{"cargo", "test"}, Env: map[string]string{"A": "b"},
-		Needs:     core.JobNeeds{GPUAPIs: []string{"cuda"}, Display: true, Cores: 2, MemoryBytes: 1 << 30},
+		Needs:     core.JobNeeds{GPUAPIs: []string{"cuda"}, Display: true, KVM: true, Cores: 2, MemoryBytes: 1 << 30},
 		Toolchain: proto.ToolchainNix, TimeoutSec: 60, TTY: true,
 	}
 	h := r.run(req)
 	spec := n.expectStart()
 	want := proto.JobSpec{
 		JobID: h.Job().ID, WorkspaceID: workspaceID(req), Argv: req.Argv, Dir: "sub", Env: req.Env,
-		Toolchain: proto.ToolchainNix, Cores: 2, MemoryBytes: 1 << 30, GPU: true, Display: true, TimeoutSec: 60, TTY: true,
+		Toolchain: proto.ToolchainNix, Cores: 2, MemoryBytes: 1 << 30, GPU: true, Display: true, KVM: true, TimeoutSec: 60, TTY: true,
 	}
 	if fmt.Sprintf("%+v", spec) != fmt.Sprintf("%+v", want) {
 		t.Fatalf("spec\n got %+v\nwant %+v", spec, want)
