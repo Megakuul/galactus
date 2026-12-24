@@ -626,6 +626,19 @@ ID, so its servers, services and backups stay as they are.
   log, links from before. Move, start from the backup, empty and restore were
   driven there before D92 only; deleting a cluster never was.
 
+- **Updates of the base system** (D104): in the same test with three virtual
+  servers, with the real update program, a real switch and a control plane that
+  looks at them all the time. It waits for a deployment, switches without
+  restarting the services, waits with the restart for a new kernel while another
+  server does not answer, takes a version without sshd back and does not try it
+  again, and restarts once the others are there. The flake there has no nixpkgs: the
+  versions are built beforehand, as the test has no network. Every way an update
+  can end, for both kinds of machine: `checks.machine-update`, with stand-ins.
+  What the console says: unit tests, and headless Chromium against the demo
+  server, wide and phone-sized. **Not run:** an update from GitHub, how much memory
+  the evaluation takes on a small server, a kernel that really changed, and
+  `TestRollout` (fleet machines) since the update program was split for both.
+
 Not run: **a real rented server**, joining by itself at the end of the
 installation, certificates from Let's Encrypt (the test uses Caddy's own
 authority), and a provider's network and firewall. Try it with a service whose data does not matter first.

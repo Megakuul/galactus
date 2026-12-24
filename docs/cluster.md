@@ -259,6 +259,15 @@ all do it at once, `galactus-machine-update` looks for a new revision. It
   back, and does not try that version again. If the server is no better with the
   old version, the fault is elsewhere, and it tries again later.
 
+**A new kernel** runs only after a restart. The server restarts for it by itself,
+in one of these runs and never by day, when nothing is deployed, built or backed
+up **and all other servers of the cluster answer** in the private network. Its
+services are away for that minute or two. A kernel that does not start is not
+taken back by itself: the server stays away, the others then do not restart, and
+at your provider's console you choose the generation before in the boot menu.
+A server that is gone for good holds up the restarts too, until you remove it from
+the cluster.
+
 Changes to the files in `/etc/nixos` are applied the same way.
 
 A server's card in the console says when there is something to do:
@@ -268,7 +277,7 @@ A server's card in the console says when there is something to do:
 | nothing | it updates itself, and that works |
 | **does not update itself** | updates are not set up there, see below |
 | **update failed** | the version from before runs. `journalctl -u galactus-machine-update` on the server says why |
-| **restart due** | a new kernel is installed. It runs from the next restart on; empty the server first |
+| **restart due** | a new kernel is installed and waits for the night, or for a server that does not answer |
 
 **A server installed before there were updates** has to be brought up to date
 once by hand; from then on it does it by itself. On the server:
@@ -279,8 +288,9 @@ nix flake update --flake /etc/nixos && nixos-rebuild switch --flake /etc/nixos#m
 
 In `machine.nix`, `galactus.machine.autoUpdate` changes it: `enable = false`
 stops it, `interval` is another time (a systemd calendar expression), and with
-`reboot = true` the server restarts by itself for a new kernel, at the same
-hours. To apply an update now: `systemctl start galactus-machine-update`.
+`reboot = false` you restart the server yourself. To apply an update now:
+`systemctl start galactus-machine-update`; that too restarts the server if a new
+kernel waits.
 
 For a NixOS of your own with the `cluster-base` module this is off. If the input
 of its flake is called `galactus`, set `galactus.machine.autoUpdate` with
