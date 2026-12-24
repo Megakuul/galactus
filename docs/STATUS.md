@@ -135,8 +135,7 @@ D35); the node helper can install itself as a user service and refuse
 unisolated jobs (D33, levels: D70), and the scheduler places no job on a node that does;
 projects show an icon found in their repository (D104; tried on 32 public
 repositories: 25 icons, the other 7 have no mark of their own in the tree. The
-owner's own projects cannot be reached from a session, so they were not looked
-at; galactusd logs "project icon" with the file it took, or "none found");
+owner confirmed that all of their projects show the right icon; galactusd logs "project icon" with the file it took, or "none found");
 jobs survive the loss of their machine, or too little memory, by running
 again (D36, D63); the Go build of the flake has one derivation per package
 (D62, `nix/go.nix`).

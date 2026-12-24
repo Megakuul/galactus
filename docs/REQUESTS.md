@@ -519,9 +519,9 @@ tested is in `docs/STATUS.md`.
 icon discovery in projects does not work that well always. Please check the current projects that I have and also ensure their icons are shown by updating the discovery
 
 **Audit:** [x] The discovery finds more icons and the console shows them as
-soon as they are known (D104, `docs/API.md` Revision 6). [ ] The owner's
-projects were not checked: a session reaches only its own. The log of galactusd
-says per project which file was taken ("project icon").
+soon as they are known (D104, `docs/API.md` Revision 6). [x] The owner
+looked at the project list on the console: all projects show the right icon.
+The log of galactusd says per project which file was taken ("project icon").
 
 ### Written down as an idea, started 2026-12-24 (isolated projects)
 can you allow me to create "isolated" projects: specify exactly what accounts can be used for a project, ensure all traces are isolated, delete a project (keeping the GitHub repository) with no traces left on this machine or the subscription, as far as possible. Also enable CLAUDE_CODE_SKIP_PROMPT_HISTORY=1 for all projects, and the same for Codex and Antigravity
