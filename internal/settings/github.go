@@ -26,6 +26,16 @@ func (s *Store) loadAccounts() error {
 	return readJSON(filepath.Join(s.dir, accountsFile), &s.accounts)
 }
 
+// HasGitHubAccess reports whether a token or an app was entered in the
+// console. It only reads, so it can be asked before a Store is made.
+func HasGitHubAccess(cfg config.Config) bool {
+	if fi, err := os.Stat(filepath.Join(Dir(cfg), tokenFile)); err == nil && fi.Size() > 0 {
+		return true
+	}
+	var accounts []core.GitHubAccount
+	return readJSON(filepath.Join(Dir(cfg), accountsFile), &accounts) == nil && len(accounts) > 0
+}
+
 func readJSON(path string, v any) error {
 	b, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
