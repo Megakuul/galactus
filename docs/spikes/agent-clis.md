@@ -947,6 +947,37 @@ was learned about the CLIs.
   Google URL and "Paste the authorization code …". **UNVERIFIED for all
   four**: the flow to its end, and the first turn with the token it leaves.
 
+## A login that is gone: what the CLIs say
+
+Done 2026-12-24 [RUN] with made-up tokens against a local stand-in for the
+providers' servers: Claude Code 2.1.354, Codex 0.179.0, Antigravity 1.6.2
+(signed out only). The captures are in `internal/agent/testdata` and
+`internal/usageprobe/testdata`. What the real servers answer is
+**UNVERIFIED**.
+
+- **Claude Code** marks the assistant line of such a turn with
+  `"error":"authentication_failed"`, and the result with
+  `api_error_status` 401 when the server refused the token. Texts seen: "Not
+  logged in · Please run /login", "Failed to authenticate. API Error: 401
+  OAuth token has expired…", "Failed to authenticate: OAuth session expired
+  and could not be refreshed".
+- **Claude Code wipes its login when a renewal is refused**: it writes
+  `{"accessToken":"","refreshToken":"","expiresAt":0}` into its credential
+  file. `/usage` then ends with status 0 and a cost summary ("Estimated
+  cost:") instead of the plan's usage. This is what happened on the server.
+- **Codex** ends the turn with "Your access token could not be refreshed
+  because your refresh token was already used. Please log out and sign in
+  again." It leaves `auth.json` as it is. `account/read` then answers
+  `account: null`.
+- **Antigravity** says "Error: Please sign in to view available models".
+  Where it keeps its credentials is still not known.
+- **When they renew.** Claude Code: when less than five minutes remain (four
+  yes, ten no). Codex: by the expiry inside the access token, not by
+  `last_refresh`; `account/read` with `{"refreshToken":true}` forces it.
+- **Without a refresh token** both work until the access token expires, and
+  leave the file alone. A running Claude Code process uses a replaced
+  credential file for its next message.
+
 ## How the adapters use this
 
 - **Permission mode**: all three run without prompts, because the session

@@ -253,7 +253,7 @@ var codexUA = regexp.MustCompile(`^[^/\s]+/(\d[\w.+-]*)`)
 // stdout of an app-server session.
 func ParseCodexInfo(stdout []byte, now time.Time) (core.AgentInfo, error) {
 	info := core.AgentInfo{CheckedAt: now}
-	gotModels := false
+	gotModels, refused := false, false
 	sc := bufio.NewScanner(bytes.NewReader(stdout))
 	sc.Buffer(make([]byte, 0, 64<<10), 8<<20)
 	for sc.Scan() {
@@ -280,6 +280,10 @@ func ParseCodexInfo(stdout []byte, now time.Time) (core.AgentInfo, error) {
 				}
 			}
 		case "galactus-info-models":
+			if l.Error != nil && notLoggedIn.MatchString(l.Error.Message) {
+				gotModels, refused = true, true
+				continue
+			}
 			if l.Error != nil {
 				return core.AgentInfo{}, fmt.Errorf("usageprobe: codex model/list: %s: %w", l.Error.Message, ErrNoData)
 			}
@@ -313,6 +317,7 @@ func ParseCodexInfo(stdout []byte, now time.Time) (core.AgentInfo, error) {
 	if !gotModels {
 		return core.AgentInfo{}, ErrNoData
 	}
+	info.LoggedIn = info.LoggedIn && !refused
 	if !info.LoggedIn {
 		info.Error = "not signed in"
 	}

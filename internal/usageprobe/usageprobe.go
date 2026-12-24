@@ -15,6 +15,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -85,6 +86,13 @@ func Refresh(ctx context.Context, accounts core.Accounts, acct core.Account, run
 	}
 	return accounts.ReportUsage(ctx, acct.ID, u)
 }
+
+// notLoggedIn finds, in what a CLI answered instead of usage, that the
+// account has no usable login. The wordings are those of the turns, see the
+// adapters in internal/agent.
+var notLoggedIn = regexp.MustCompile(`(?i)\bnot logged in\b|please run /login|failed to authenticate|\boauth (?:token|session) (?:has )?(?:been )?(?:expired|revoked)` +
+	`|authentication required|log out and sign in again|sign(?:ing)? in again|access token could not be refreshed|401 unauthorized` +
+	`|please sign in|not signed in|authentication failed or timed out`)
 
 func nowOr(f func() time.Time) time.Time {
 	if f != nil {

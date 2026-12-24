@@ -276,6 +276,9 @@ type TurnEnd struct {
 	Message     string
 	// Limit is set when the account's usage limit stopped the turn.
 	Limit *Limit
+	// NotLoggedIn: the account has no usable login (any more), so nothing
+	// but a login helps it. Failed and NoRetry are set too.
+	NotLoggedIn bool `json:",omitempty"`
 	// Spontaneous: the turn was not started by a user message but by the CLI
 	// itself (the end of a background task). It never ends a turn the caller
 	// is waiting for.
@@ -284,6 +287,11 @@ type TurnEnd struct {
 	// change (not logged in, rejected input). Without it a process that died
 	// instead of finishing its turn is restarted once.
 	NoRetry bool
+}
+
+// loginFailed is the end of a turn on an account without a usable login.
+func loginFailed(msg string) *TurnEnd {
+	return &TurnEnd{Failed: true, Message: msg, NotLoggedIn: true, NoRetry: true}
 }
 
 // Limit is a usage limit reported by a CLI.

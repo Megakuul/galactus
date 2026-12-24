@@ -408,7 +408,11 @@ func (p *agyParser) result(r agyResult, evs []core.Event) ([]core.Event, *TurnEn
 	}
 	msg := agyFailure(firstNonEmpty(r.Error, "antigravity reported status "+r.Status))
 	evs = append(evs, event(core.EventError, errorData{msg}))
-	return evs, &TurnEnd{Failed: true, Message: msg, Limit: agyLimit(msg), NoRetry: agyNoRetry(msg)}
+	limit := agyLimit(msg)
+	if limit == nil && agyNotLoggedIn(msg) {
+		return evs, loginFailed(msg)
+	}
+	return evs, &TurnEnd{Failed: true, Message: msg, Limit: limit, NoRetry: agyNoRetry(msg)}
 }
 
 // agyError is the line the CLI prints on stderr when a turn ends on a model
@@ -455,25 +459,42 @@ func (p *agyParser) Exit(code int, stderr string, interrupted bool) Output {
 	if limit == nil && (structured.Status == "RESOURCE_EXHAUSTED" || structured.ErrorCode == 429) {
 		limit = &Limit{Message: firstLine(msg)}
 	}
+	if limit == nil && (agyNotLoggedIn(msg) || structured.Status == "UNAUTHENTICATED" || structured.ErrorCode == 401) {
+		out.Turn = loginFailed(agyLoginText(msg))
+		return out
+	}
 	// Status 2 is the CLI refusing its input or a command.
 	out.Turn = &TurnEnd{Failed: true, Message: msg, Limit: limit, NoRetry: code == 2 || agyNoRetry(msg)}
 	return out
 }
 
-var agyAuthRe = regexp.MustCompile(`(?i)authentication required|authentication failed or timed out|not signed in|please sign in`)
+// Seen: all but the last two, which are what Google's APIs answer to a token
+// that expired or was revoked.
+var agyAuthRe = regexp.MustCompile(`(?i)authentication required|authentication failed or timed out|not signed in|please sign in|\binvalid_grant\b|\bstatus: UNAUTHENTICATED\b`)
 
 // agyFailure makes the one failure the user has to act on recognizable. A
 // headless run without credentials waits a minute for a sign-in nobody can
 // give it and then says only "authentication failed or timed out".
 func agyFailure(msg string) string {
-	if agyAuthRe.MatchString(msg) && !strings.Contains(msg, "not logged in") {
-		return "antigravity is not logged in for this account: " + msg
+	if agyAuthRe.MatchString(msg) {
+		return agyLoginText(msg)
 	}
 	return msg
 }
 
+const agyNoLogin = "antigravity is not logged in for this account"
+
+func agyLoginText(msg string) string {
+	if strings.HasPrefix(msg, agyNoLogin) {
+		return msg
+	}
+	return agyNoLogin + ": " + msg
+}
+
+func agyNotLoggedIn(msg string) bool { return strings.HasPrefix(msg, agyNoLogin) }
+
 // agyNoRetry: failures that the same command would only repeat.
-var agyNoRetryRe = regexp.MustCompile(`(?i)not logged in for this account|conversation "[^"]*" not found|invalid model selection`)
+var agyNoRetryRe = regexp.MustCompile(`(?i)conversation "[^"]*" not found|invalid model selection`)
 
 func agyNoRetry(msg string) bool { return agyNoRetryRe.MatchString(msg) }
 

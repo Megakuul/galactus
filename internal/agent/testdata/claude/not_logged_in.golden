@@ -2,6 +2,6 @@ TURN-START
 REF         11111111-2222-4333-8444-555555555555
 error       {"message":"Not logged in · Please run /login"}
 usage       {"duration_ms":12,"num_turns":1,"total_cost_usd":0,"usage":{"input_tokens":0,"output_tokens":0}}
-TURN-END    {"Failed":true,"Interrupted":false,"Message":"Not logged in · Please run /login","Limit":null,"Spontaneous":false,"NoRetry":false}
+TURN-END    {"Failed":true,"Interrupted":false,"Message":"Not logged in · Please run /login","Limit":null,"NotLoggedIn":true,"Spontaneous":false,"NoRetry":true}
 -- process exits 0 --
 TURN-END    {"Failed":true,"Interrupted":false,"Message":"claude exited with status 0 before the turn ended","Limit":null,"Spontaneous":false,"NoRetry":false}

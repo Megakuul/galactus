@@ -204,6 +204,9 @@ func (p *codexParser) Line(line []byte) Output {
 		}
 		p.turnEnded = true
 		out.Turn = &TurnEnd{Failed: true, Message: msg, Limit: codexLimit(msg)}
+		if codexAuthRe.MatchString(msg) {
+			out.Turn = loginFailed(msg)
+		}
 		if msg != p.lastError {
 			out.Events = append(out.Events, event(core.EventError, errorData{msg}))
 		}
@@ -297,10 +300,21 @@ func (p *codexParser) Exit(code int, stderr string, interrupted bool) Output {
 	if code == 0 {
 		msg = "codex exited without reporting the end of the turn"
 	}
+	limit := codexLimit(msg + "\n" + stderr)
 	// "Not logged in" comes as plain text before any event.
-	noRetry := strings.Contains(msg+stderr, "Not logged in") || strings.Contains(msg+stderr, "no rollout found")
-	return Output{Turn: &TurnEnd{Failed: true, Message: msg, Limit: codexLimit(msg + "\n" + stderr), NoRetry: noRetry}}
+	if limit == nil && codexAuthRe.MatchString(msg+"\n"+stderr) {
+		return Output{Turn: loginFailed(msg)}
+	}
+	noRetry := strings.Contains(msg+stderr, "no rollout found")
+	return Output{Turn: &TurnEnd{Failed: true, Message: msg, Limit: limit, NoRetry: noRetry}}
 }
+
+// codexAuthRe finds what Codex says without a usable login. Seen with
+// 0.179.0: "Your access token could not be refreshed because your refresh
+// token was already used. Please log out and sign in again." and the 401 of
+// a request without a token. From its source only: "Not logged in" and the
+// other reasons for a refused refresh, which end the same way.
+var codexAuthRe = regexp.MustCompile(`(?i)\bnot logged in\b|access token could not be refreshed|log out and sign in again|please (?:try )?sign(?:ing)? in again|unexpected status 401 unauthorized`)
 
 // The CLI prints its usage-limit errors as text only (protocol/src/error.rs).
 // The apostrophe in "You’ve" is typographic, so the match starts after it.

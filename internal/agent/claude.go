@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -318,6 +319,8 @@ type claudeParser struct {
 	// apiError is the text of the last synthetic API-error message, which
 	// the result line repeats.
 	apiError string
+	// authFailed: that message was about the login.
+	authFailed bool
 	// context is the size of the last request of the main conversation: what
 	// the context window holds now.
 	context int64
@@ -525,6 +528,7 @@ func (p *claudeParser) Line(line []byte) Output {
 					// A synthetic message carrying an API error ("Not
 					// logged in", a usage limit); the result line follows.
 					p.apiError = b.Text
+					p.authFailed = p.authFailed || parent == "" && l.Error == "authentication_failed"
 					out.Events = append(out.Events, event(core.EventError, errorData{b.Text}))
 				} else if b.Text != "" {
 					out.Events = append(out.Events, event(core.EventAssistant, with(map[string]any{"text": b.Text})))
@@ -603,7 +607,7 @@ func (p *claudeParser) Line(line []byte) Output {
 		// The CLI names what started a turn it began on its own (the end of
 		// a background task); a turn answering a message has no origin.
 		out.Turn.Spontaneous = len(l.Origin) > 0 && string(l.Origin) != "null"
-		p.tools = nil
+		p.tools, p.authFailed = nil, false
 		if out.Turn.Failed && out.Turn.Message != p.apiError {
 			out.Events = append(out.Events, event(core.EventError, errorData{out.Turn.Message}))
 		}
@@ -670,14 +674,28 @@ func (p *claudeParser) result(l claudeLine) *TurnEnd {
 	if strings.HasPrefix(l.TerminalReason, "aborted") {
 		return &TurnEnd{Interrupted: true, Message: "interrupted"}
 	}
+	if l.APIErrorStatus == 401 || (p.authFailed && l.APIErrorStatus != 403) || claudeAuthRe.MatchString(msg) {
+		return loginFailed(msg)
+	}
 	return &TurnEnd{Failed: true, Message: msg}
 }
+
+// claudeAuthRe finds what Claude Code says without a usable login. Seen with
+// 2.1.354: "Not logged in · Please run /login", "Failed to authenticate:
+// OAuth session expired and could not be refreshed" and "Failed to
+// authenticate. API Error: 401 …". It only matches at the beginning of a
+// line, because an answer the CLI marks as an error can quote any of them. A
+// 403 alone is no lost login: a proxy or the provider's firewall says it too.
+var claudeAuthRe = regexp.MustCompile(`(?im)^(?:error: )?(?:not logged in\b|please run /login|invalid api key · please run /login|oauth (?:token|session) (?:has )?(?:been )?(?:expired|revoked)|failed to authenticate(?:: oauth|\. api error: 401|[^\n]*(?:revoked|expired)))`)
 
 func (p *claudeParser) Exit(code int, stderr string, interrupted bool) Output {
 	if interrupted {
 		return Output{Turn: &TurnEnd{Interrupted: true, Message: "interrupted"}}
 	}
 	msg := firstNonEmpty(lastLines(stderr, 5), fmt.Sprintf("claude exited with status %d before the turn ended", code))
+	if claudeAuthRe.MatchString(stderr) {
+		return Output{Turn: loginFailed(msg)}
+	}
 	// A conversation that cannot be created or found is not repaired by
 	// running the same command again.
 	noRetry := strings.Contains(msg, "already in use") || strings.Contains(msg, "No conversation found")
