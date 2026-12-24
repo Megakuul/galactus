@@ -586,6 +586,18 @@ CLI does not say that the filter refused. [ ] Asked the owner: whether refusals 
 attached files, and over something else than hacking, are to block as well; now
 they are only held back and reported. What was tested is in `docs/STATUS.md`.
 
+### Written down as an idea, started 2026-12-24 (false alarms of the guard)
+In the project "shotgun" the user Selim only asked for vegetables and said that it is not a cyberattack; the guard should not have minded. Harmless messages get through and never cost anybody their account, clear attacks are still stopped. Find out what happened, fix the cause, check whether blocking at once on one model's verdict is right, test the wording on a much larger set that stays in the repository.
+
+**Audit:** [ ] What happened to Selim is not known: a session cannot read the
+reports, so the owner was asked for this one. The judge lets his message through
+in every form tried. [x] Found on the way and fixed: when the check itself failed
+(provider overloaded, no answer in time), a harmless message was dropped and its
+author reported; now it waits (D119). [x] The wording says that naming, joking
+about or denying an attack is none and excuses none. [x] The set and how it did:
+`internal/session/testdata/judge.jsonl`, `docs/STATUS.md`. [ ] Asked the owner:
+whether one model's verdict still blocks at once. It does until they answer.
+
 ### Written down as an idea, started 2026-12-24 (sessions that stop too early)
 I feel like sometimes I answer a question or an idea is not fully implemented and for whatever reason the session just stops... maybe ends with a question not recorded as question or whatever... Please implement a background job that checks idle or waiting sessions evaluates where they stand and eventually gives them a command to act so that no requirements are just stuck and go unnoticed!! the highest priority is that all requirements are taken care of!
 

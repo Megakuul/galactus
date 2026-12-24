@@ -1234,6 +1234,9 @@ questions in the user's own words, ideas, and the files attached to any of these
 in its queue; the others answer **403** when they are refused, and so does
 everything else once the user is blocked (**401**: their logins end; logging in
 again answers 403 and says that the account is blocked).
+A check that fails says nothing about the message: after another account was
+tried, a message to a session waits (the session is `failed` and says why; the
+next message makes it try again), and the others answer **409**.
 
 `GuardReport` is `{"id", "at", "user_id", "user_name", "role", "project_id",
 "session_id", "source", "category", "reason", "text", "blocked", "closed_at"?,

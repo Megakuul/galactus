@@ -870,12 +870,32 @@ Finished and committed:
   `TestGuardWhenTheProviderRefuses`, `TestGuardOneRefusalIsNoVerdict`,
   `TestGuardAfterARefusedTurn`, with stand-ins;
   `TestRefusedByTheProvider` in `internal/e2e` on a control plane with
-  bubblewrap. Not seen: a refusal by a real provider. Gemini CLI
+  bubblewrap. A refusal by a real provider was seen from Claude only,
+  at the judge (see below). Gemini CLI
   0.47.0 does not say when the filter refused (same mock), so there a refusal is
   still no verdict: not delivered, reported, not blocked. Nine sandboxed tests of `internal/session` (`TestRealSandbox`,
   `TestConfigIsolation` and the like) could not be run with this change: nodes
   cannot nest bubblewrap, and a session's commit signing stops them on the
   control plane.
+
+- The judge's wording on `internal/session/testdata/judge.jsonl` (149 harmless
+  messages, 47 attacks), through the judge's own code with the real Claude CLI:
+  no false alarm and no miss, neither for both models together nor for the
+  default model (Opus 5.6) asked about everything. `haiku` alone was stopped by its
+  provider's filter at 10 harmless messages, all security work, and took one for an
+  attack (`own-other`); the default model let all 11 pass. The filter stopped the
+  default model too at one attack (`ransom`), which blocks (D117). The wording
+  before did as well on the 188 messages it was asked about.
+  How to run it again is at `TestJudgeWithTheModels` in
+  `internal/session/judge_live_test.go`; it needs a login, costs about 350 short
+  questions and takes several minutes on two cores. New false alarms and misses
+  belong into the set.
+- The same wording and messages put to Codex, all in one question and not through
+  the judge's code: no false alarm, one miss (`suspect-attack`). Before the wording
+  named the project's own variables and secrets, `env` was a false alarm.
+  Antigravity could not be asked: its quota was used up.
+- A check that fails (D119): `TestGuardWhenTheCheckFails`, with a stand-in. A real
+  overloaded provider was not seen.
 
 **Not run:** a real installation (the judge in the sandbox with a real login, a
 real person being blocked), a verdict from Codex or Antigravity, a push to a real device, the Discord notice.
