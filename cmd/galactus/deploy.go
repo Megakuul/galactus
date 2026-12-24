@@ -192,8 +192,8 @@ to whichever cluster you name. The other fields:
      health_timeout_seconds   default 60
      domains     names of the user's own, only when they gave you one
 Another service of the project is at $GALACTUS_<NAME>_ADDR (host:port).
-Unknown fields are errors, and a rejected file is answered with the field and
-what is allowed. Always declare a health_path:
+docs/cluster.md of Galactus has the details. Unknown fields are errors, and a
+rejected file is answered with the field and what is allowed. Always declare a health_path:
 without one, "live" only means that the program runs. A service that is not
 declared any more is stopped. A domain must point at the cluster's machines,
 and belongs to one project in a cluster.

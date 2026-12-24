@@ -681,6 +681,29 @@ turn moved to another account, and logins are renewed by one process at a time.
   `TestAgentTurnOverSSE` misses the last event about once in 15 runs, with and
   without this work: it reads the stream a moment too early.
 
+### Addresses of projects and setup by a session (D102): what was run
+
+Built on 2026-12-24 (`docs/cluster.md`, "The address of a project").
+
+- Names (chosen, made up, taken, renamed, kept over a restart, freed), the
+  refusal that leads to a session, the `public` field: `internal/deploy` against
+  fake servers. The SSH connection for requests: against an SSH server in the
+  test (one login for many connections, a cut one, another host key).
+- Login, certificates and the change of a name's owner: `internal/preview`.
+- Which session gets the task: `internal/deploysetup`, with fakes.
+- On the virtual servers of `checks.cluster`: requests through the control
+  plane's connection to a real sshd, before and after the service moved.
+- The dialog and the way to the new session in headless Chromium against the
+  demo server, wide and phone-sized.
+
+Not run: a real agent with the task (whether it packages an arbitrary project
+well), a WebSocket through an address, a certificate for one from Let's
+Encrypt, and the Discord command against Discord. Open with the owner: whether
+an address can be opened to everyone.
+
+On nodes with a long working directory the tests that use Unix sockets need a
+short one: `galactus run -- bash -c 'export TMPDIR=/tmp; go test ...'`.
+
 ### Users, roles and sharing: what is done
 
 Finished and committed:

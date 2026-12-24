@@ -298,6 +298,9 @@ func (f *fakeDeployments) Cluster(_ context.Context, idOrName string) (core.Clus
 	return core.ClusterView{}, fmt.Errorf("cluster %s: %w", idOrName, core.ErrNotFound)
 }
 func (f *fakeDeployments) Deploy(_ context.Context, req core.DeployRequest) (core.Deployment, error) {
+	if req.ProjectID == "undeclared" {
+		return core.Deployment{}, &core.UndeclaredError{Cluster: core.Cluster{ID: "c1", Name: "main"}, Err: errors.New("there is no galactus.json")}
+	}
 	return core.Deployment{ID: "d-new", ProjectID: req.ProjectID, ClusterID: "c1", State: core.DeployPending},
 		f.rec.call("Deploy.Deploy %s %s %q", req.ProjectID, req.Cluster, req.Ref)
 }

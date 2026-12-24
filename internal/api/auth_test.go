@@ -540,6 +540,11 @@ func TestReauthForDestructiveRoutes(t *testing.T) {
 	wantStatus(t, e.do("POST", "/api/v1/clusters/services/cs1/move", `{"machine_id":"cm2"}`), 200)
 	wantStatus(t, e.do("GET", "/api/v1/clusters", ""), 200)
 	wantStatus(t, e.do("POST", "/api/v1/deployments", `{"project_id":"p1","cluster":"main"}`), 200)
+	// A project that does not say what it runs is left to a session.
+	if body := wantStatus(t, e.do("POST", "/api/v1/deployments", `{"project_id":"undeclared","cluster":"main"}`), 202); !strings.Contains(body, `"session":{"id":`) {
+		t.Errorf("no session: %s", body)
+	}
+	wantStatus(t, e.do("POST", "/api/v1/deployments", `{"project_id":"undeclared","cluster":"main","ref":"v1"}`), 400)
 	wantStatus(t, e.do("POST", "/api/v1/deployments/rollback", `{"project_id":"p1","cluster_id":"c1"}`), 200)
 	e.rec.calls = nil
 
