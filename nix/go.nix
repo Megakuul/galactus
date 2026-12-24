@@ -23,10 +23,11 @@
 # Each derivation holds the Go build cache entries of what it compiled, and
 # the ones above it read them (GOCACHEPROG). That cache is content-addressed:
 # an entry that is missing or does not match is compiled where it is needed.
-# The sources are not found that way: a build sees only the packages that
-# gobuild-nix.lock names, so a package or import missing there stops the build
-# (tools/golock tests for it). Module versions are different (the lock decides which version
-# is built), therefore they are compared with go.mod below.
+# The derivation of a binary (nix/package.nix) has the sources of the whole
+# repository, so a package or import that gobuild-nix.lock does not name yet
+# is compiled there: it costs time, never the build (tools/golock reports it).
+# Module versions are different (the lock decides which version is built),
+# therefore they are compared with go.mod below.
 #
 # The lock is written by `nix run .#update-go-lock` (`just go-lock`).
 {
@@ -118,6 +119,17 @@ let
       fileset = lib.fileset.unions ([ ../go.mod ] ++ map (i: packageFiles.${i.key}) closure);
     };
 
+  # Every file that can be part of a binary, whatever the lock says.
+  allSrc = lib.fileset.toSource {
+    inherit root;
+    fileset = lib.fileset.unions [
+      ../go.mod
+      ../go.sum
+      (lib.fileset.fileFilter (f: !(lib.hasSuffix "_test.go" f.name)) ../cmd)
+      (lib.fileset.fileFilter (f: !(lib.hasSuffix "_test.go" f.name)) ../internal)
+    ];
+  };
+
   ownPackage =
     drv:
     let
@@ -176,12 +188,15 @@ in
     env
     lock
     goSet
-    packageSrc
+    allSrc
     useCores
     modulePath
     ;
   # The packages of this repository, by import path.
   packages = lib.mapAttrs (path: _: goSet.${path}) lock.package;
+
+  # The third-party modules.
+  modules = map (path: goSet.${path}) (lib.attrNames lock.locked);
 
   # What `go vet` and `go test` see: the whole repository except the parts
   # that no Go test reads.

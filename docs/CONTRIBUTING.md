@@ -26,9 +26,10 @@ are code:
   `just go-lock` (`nix run path:.#update-go-lock`): the Nix build takes the
   module versions and hashes from `gobuild-nix.lock` and refuses one that does
   not match `go.mod`. Run it as well after adding a package or an import
-  between two packages, or the servers cannot build the commit; `go test
-  ./tools/golock` (part of `go test ./...`) compares them. Never run `go mod tidy` while several people work in the
-  tree: it removes modules whose importing code is not written yet.
+  between two packages, or every binary compiles them again; `go test
+  ./tools/golock` (part of `go test ./...`) compares them. Never run `go mod
+  tidy` while several people work in the tree: it removes modules whose
+  importing code is not written yet.
 - No cgo. All binaries must cross-compile with `CGO_ENABLED=0`.
 - Code that is OS-specific uses build tags and has a working or clearly
   failing stub for the other platforms, so `GOOS=darwin` and `GOOS=windows`
@@ -78,6 +79,7 @@ All commands run from the repository root.
 | Updates of fleet and cluster machines, with stand-ins | `nix build -L .#checks.x86_64-linux.machine-update` | |
 | NixOS VM tests | `nix build -L .#checks.x86_64-linux.vm-sandbox-probe`, `.#checks.x86_64-linux.vm-galactus`, `.#checks.x86_64-linux.vm-isolation`, `.#checks.x86_64-linux.vm-backup`, `.#checks.x86_64-linux.cluster`, `.#checks.x86_64-linux.caddyfile` | KVM; `cluster` takes about ten minutes |
 | Installing a fleet and a cluster machine | `just test-rollout` | QEMU, Nix with network, 8 GB of memory, 10 GB of disk, KVM (without it the machines are emulated, which takes hours instead of minutes); installs virtual machines over SSH |
+| Installing over another Linux | `just test-install-other IMAGE` | the same, and a cloud image (qcow2) with cloud-init, e.g. Debian's. `GALACTUS_TEST_UEFI=OVMF.fd` gives the machines of all these tests UEFI instead of a BIOS |
 | The script for Linux | `just test-get-script IMAGE` | the same, and a cloud image (qcow2) with cloud-init, e.g. Debian's |
 | Everything Nix checks | `nix flake check` | KVM |
 | Windows service setup | start the *Windows* workflow by hand on GitHub (Actions tab) | nothing; it runs `TestWindowsSetup` on a throwaway Windows Server |

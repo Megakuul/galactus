@@ -34,11 +34,11 @@ security review) are in the backlog of `docs/STATUS.md`.
 4. [x] oh and use astra to generate new icon and also a new background galactus effect it is not epic and detailled and mystical enough (should still be very cthul hidden style though)
    **Done** as asked: the engraved eye as the app mark and the relief of
    limbs and a broken astrolabe behind the console (`internal/web/DESIGN.md`).
-5. [~] oh and also please ensure that you by default on claude and astra and gemini if possible disable training of data etc
+5. [x] oh and also please ensure that you by default on claude and astra and gemini if possible disable training of data etc
    **Done as far as it is possible** (D59): error reports, feedback, surveys,
    analytics and usage statistics of the CLIs are off by default. Training itself
    can only be turned off by the owner in each vendor's account; the account's card
-   links to the setting. **Open for the owner:** do that once for each account.
+   links to the setting. The owner has done so for all accounts (2026-12-24).
 6. [x] ensure that if I queue work while the agent is rate limited that it does not retry but store the request in the queue and just hands it ot the agent AFTER it is ready again.
    **Done** (`internal/session/queue.go`, `limit.go`): messages wait until the limit
    has lifted, also over a restart and in every other session of the account. "Try
@@ -229,9 +229,11 @@ Chromium). Nobody has judged them by ear yet.
   `/favicon.ico` is answered; it was a 404.
 - [x] Settings > Integrations > Commit identity: your own name and address, and
   a switch for `Assisted-by: Galactus` (D65, tested with real git).
-- [ ] **Open for the owner:** the icon beside Galactus's own commits. GitHub
-  shows the picture of the account an address belongs to, so it takes a GitHub
-  account with Galactus's address; the settings link the picture to use.
+- [x] The icon beside Galactus's own commits: the default commit identity
+  belongs to the GitHub account `galactus-bot`, which has the icon as its
+  picture (seen on GitHub). It is the author where nobody in particular asked.
+  The owner decided on 2026-12-24 to keep their own name on what they ask for
+  (D80).
 - [x] Ask is a floating button in the lower right corner; New is gone from the
   menu (Home, Agents and the key c still start a session).
 - [x] New backdrop painted by Astra 6.3 (D64). Looked at in headless Chromium in
@@ -296,10 +298,9 @@ says "refuses jobs" instead of "online", and the helper names the NixOS option
 that is missing, also while it is being set up. Both NixOS machines run podman now and took jobs
 in containers. Jobs on `linus.desktop.home` had no `/bin/sh`: a NixOS update had
 turned `/bin` into a link while the helper ran. The helper now follows such a
-change before every job; tested, not yet run on the desktop.
-
-- [ ] **For the owner:** until the helper on `linus.desktop.home` is updated,
-  restarting it once is enough: `systemctl --user restart galactus-node`.
+change before every job (tested; the restart brought `/bin/sh` back there, the
+new helper itself has not run on the desktop). The end-to-end suite passes, and
+the console was looked at in headless Chromium with a node that runs no jobs.
 
 ### Written down as an idea, started 2026-12-23 (isolation levels)
 the current power fleet node and also the macos thing say not isolated... why not? help me understand? Can you make nodes configurable that I can say e.g. "no isolation" "strong isolation" or something like this to decide how strong the isolation is based on if the machine otherwise contains critical data or workloads? (e.g. that no isolation is just fine e.g. on mac or on a windows or on a server but that I can like make the security very strong and maybe even layered for personal machines that contain tokens etc)?
@@ -570,6 +571,15 @@ too, by their text. [ ] Not checked: pictures, archives, PDF, and what is in
 repositories. What was tested
 is in `docs/STATUS.md`.
 
+### Written down as an idea, started 2026-12-24 (refusals by the provider)
+there is the safety guard to prevent injections etc... the point is that mostly it is just classified by the underlying model first... could you please also catch this and also make this yield the same outcome.
+
+**Audit:** [x] A refusal by the provider's safety filter blocks the author and is
+reported like an attack, for Claude Code, Codex and Antigravity (D117). Gemini
+CLI does not say that the filter refused. [ ] Asked the owner: whether refusals of
+attached files, and over something else than hacking, are to block as well; now
+they are only held back and reported. What was tested is in `docs/STATUS.md`.
+
 ### Written down as an idea, started 2026-12-24 (sessions that stop too early)
 I feel like sometimes I answer a question or an idea is not fully implemented and for whatever reason the session just stops... maybe ends with a question not recorded as question or whatever... Please implement a background job that checks idle or waiting sessions evaluates where they stand and eventually gives them a command to act so that no requirements are just stuck and go unnoticed!! the highest priority is that all requirements are taken care of!
 
@@ -593,11 +603,30 @@ domain of a cluster"). [x] Certificates, login, public addresses, redirect of
 old ones. [ ] Not yet used with a real domain and Let's Encrypt. What was tested
 is in `docs/STATUS.md`.
 
+### Written down as an idea, started 2026-12-24 (queued messages that are stuck)
+When writing messages that are queued are stuck for very long... what is happening then
+
+**Audit:** [x] A fault: a message that reached Claude Code while it was in a
+turn it had started by itself (a background task had ended) was answered, but
+Galactus did not see that the turn was over, and everything queued waited until
+somebody interrupted. [x] The line above the queue says what it waits for. What
+was tested is in `docs/STATUS.md`.
+
+### Written down as an idea, started 2026-12-22 (clusters)
+deployment is incorrectly structured.... I want to create clusters then add multiple nodes to them then I want galactus to push the nixos data planes to them and ensure they can orchestrate and failover software automatically between them if that makes sense
+
+**Audit:** [x] Done by the clusters of D66 and D92 (`docs/cluster.md`): created
+under Deploy, any number of servers, installed by Galactus, services placed and
+moved by galactusd. A stateless service of a server that is gone moves by
+itself after three minutes; one with data waits for the owner. A first version
+of this request, with Pacemaker deciding on the servers and built on deployment
+targets, was finished on 2026-12-22 but not shipped: targets were removed.
+
 ### Written down as an idea, started 2026-12-24 (updates of the cluster servers)
 Ensure that galactus deployment cluster nodes are automatically updated from upstream version of their nix flake
 
 **Audit:** [x] They follow their flake at night, wait for deployments and
-backups, and go back when something does not run afterwards (D115,
+backups, and go back when something does not run afterwards (D118,
 `docs/cluster.md`, "Updates of the servers"). Servers installed before need the
 command there once. For a new kernel they restart at night, as the owner
 answered. What was tested is in `docs/STATUS.md`.

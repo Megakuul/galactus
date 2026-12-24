@@ -111,6 +111,9 @@ export class Timeline {
     this.stream = { text: '', thinking: '', tool: null }; // tool: {id, name, size} of the call being written
     this.files = new Map(); // path -> {path, added: bool, calls: [tool item]}
     this.pausing = false;  // the agent is writing down its status for a pause
+    this.turnAt = null;    // when the agent got the last prompt
+    this.silentSince = null; // set while the turn is reported as stalled
+    this.terminal = false; // somebody has the CLI's own terminal open
     this.queue = new Map(); // message id -> {id, text, time, priority}: sent, waiting for the turn to end
     this.rev = 0;          // bumped on every change
     this.changed = new Set(); // keys of items changed since takeChanged()
@@ -212,6 +215,7 @@ export class Timeline {
     switch (ev.kind) {
       case 'user': {
         const full = textOf(d);
+        if (!d.synthetic && !parentID) { this.turnAt = ev.time; this.silentSince = null; }
         if (d.synthetic || d.follow_up) {
           this.#push({ ...base, type: 'system', text: full, interrupted: /^\[Request interrupted/.test(full) }, parentID);
           break;
@@ -282,6 +286,9 @@ export class Timeline {
         // bookkeeping is shown as chips at the message box, an attached file
         // with the message that names it; everything else that has something
         // to say becomes a line. Plain running/idle is visible from the turn.
+        if ('attached' in d) this.terminal = d.attached === true;
+        if (d.stalled === true) this.silentSince = new Date(new Date(ev.time).getTime() - (Number(d.silent_seconds) || 0) * 1000).toISOString();
+        else if (d.stalled === false || (d.state && d.state !== 'running')) this.silentSince = null;
         if (d.pausing) this.pausing = true;
         else if (d.state !== 'running') this.pausing = false;
         if (d.queued && d.queued.id) {

@@ -1,0 +1,5 @@
+{"type":"thread.started","thread_id":"01a2a974-8670-7e40-ab5b-9c2da678dd5a"}
+{"type":"item.completed","item":{"id":"item_0","type":"error","message":"Model metadata for `gpt-5.2` not found. Defaulting to fallback metadata; this can degrade performance and cause issues.","severity":"warning"}}
+{"type":"turn.started"}
+{"type":"error","message":"This request has been flagged for possible cybersecurity risk."}
+{"type":"turn.failed","error":{"message":"This request has been flagged for possible cybersecurity risk."}}

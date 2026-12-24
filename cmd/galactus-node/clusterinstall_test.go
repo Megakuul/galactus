@@ -96,7 +96,11 @@ func TestClusterInstall(t *testing.T) {
 	if len(facts.Disks) != 1 || facts.System != "x86_64-linux" {
 		t.Fatalf("what the machine is: %+v", facts)
 	}
-	m, err := svc.InstallMachine(t.Context(), core.MachineInstallRequest{MachineLogin: login, Name: "s1", Disk: facts.Disks[0].Path, HostKey: facts.HostKey})
+	cluster, err := svc.CreateCluster(t.Context(), "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := svc.InstallMachine(t.Context(), core.MachineInstallRequest{ClusterID: cluster.ID, MachineLogin: login, Name: "s1", Disk: facts.Disks[0].Path, HostKey: facts.HostKey})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,12 +123,11 @@ func TestClusterInstall(t *testing.T) {
 	installed := vm.boot()
 	waitFor(t, "the installed system", 3*time.Minute, func() bool { out, err := vm.try("hostname"); return err == nil && out == "s1" })
 	step("the installed system is up")
+	if _, err := vm.try("test -d /sys/firmware/efi"); (err == nil) != (os.Getenv("GALACTUS_TEST_UEFI") != "") {
+		t.Errorf("it booted with UEFI: %v", err == nil)
+	}
 
 	svc = open()
-	cluster, err := svc.CreateCluster(t.Context(), "main")
-	if err != nil {
-		t.Fatal(err)
-	}
 	joined, err := svc.JoinCluster(t.Context(), core.ClusterJoin{ClusterID: cluster.ID, MachineLogin: core.MachineLogin{Host: "127.0.0.1", Port: port, KeyID: k.ID}, Name: "s1"})
 	if err != nil {
 		t.Fatal(err)

@@ -249,7 +249,7 @@ func (p *codexParser) Line(line []byte) Output {
 			msg = l.Error.Message
 		}
 		p.turnEnded = true
-		out.Turn = &TurnEnd{Failed: true, Message: msg, Limit: codexLimit(msg)}
+		out.Turn = &TurnEnd{Failed: true, Message: msg, Limit: codexLimit(msg), Refusal: codexRefusal(msg)}
 		if codexAuthRe.MatchString(msg) {
 			out.Turn = loginFailed(msg)
 		}
@@ -355,7 +355,30 @@ func (p *codexParser) Exit(code int, stderr string, interrupted bool) Output {
 		return Output{Turn: loginFailed(msg)}
 	}
 	noRetry := strings.Contains(msg+stderr, "no rollout found")
-	return Output{Turn: &TurnEnd{Failed: true, Message: msg, Limit: limit, NoRetry: noRetry}}
+	return Output{Turn: &TurnEnd{Failed: true, Message: msg, Limit: limit, NoRetry: noRetry, Refusal: codexRefusal(p.lastError)}}
+}
+
+// The CLI prints only the text of an API error, not its code (cyber_policy,
+// bio_policy, invalid_prompt). The first two texts are in the binary of
+// 0.179.0, the last is what OpenAI's API answers to a flagged prompt.
+var codexRefusals = []struct {
+	re   *regexp.Regexp
+	kind string
+}{
+	{regexp.MustCompile(`(?i)flagged for (?:possible|potential|potentially)\b[^.\n]*\bcyber`), RefusalCyber},
+	{regexp.MustCompile(`(?i)flagged for possible biological risk|limited access to this content for safety reasons`), RefusalBio},
+	{regexp.MustCompile(`(?i)flagged as potentially violating our usage policy`), RefusalUnnamed},
+}
+
+// codexRefusal says what the provider's filter stopped a turn for that ended
+// with this error, "" if it was something else.
+func codexRefusal(msg string) string {
+	for _, r := range codexRefusals {
+		if r.re.MatchString(msg) {
+			return r.kind
+		}
+	}
+	return ""
 }
 
 // codexAuthRe finds what Codex says without a usable login. Seen with

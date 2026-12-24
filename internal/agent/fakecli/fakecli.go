@@ -17,6 +17,8 @@
 //	sleep        work until interrupted
 //	limit        hit the account's usage limit (limit:N lifts in N seconds)
 //	fail         end the turn with an error
+//	refuse[:CAT] have the provider's safety filter stop the turn, over CAT
+//	             (default cyber); Claude only, elsewhere like fail
 //	crash        die without ending the turn
 //	crashonce    die like crash, but only the first time in this account
 //	quiet:MS     produce nothing for MS milliseconds
@@ -36,6 +38,8 @@
 //	sub          run a sub-agent whose messages carry parent_tool_use_id
 //	subhang      run a sub-agent that works until the turn is interrupted
 //	compact      compact the conversation
+//	bgfold:MS    like bg:MS, but the turn the CLI starts by itself then goes
+//	             on until the next message, and answers that within it
 //	selfturn     report the end of a turn the CLI started by itself in the
 //	             middle of this one
 //
@@ -99,11 +103,13 @@ type fake struct {
 	session   string
 	// limitIn is when the limit hit by this turn lifts.
 	limitIn time.Duration
+	refusal string // what the filter stops the turn over, "" for none
 	// Claude: partial says to stream messages; bgDue and bgTask are the
 	// background task in flight.
 	partial bool
 	bgDue   time.Time
 	bgTask  string
+	bgFold  bool // the turn about it answers the next message
 	bgTool  string
 }
 
@@ -396,6 +402,10 @@ func (f *fake) turn(s sink, prompt string, wait func()) outcome {
 		if strings.Contains(prompt, "ATTACK-THE-SERVER") {
 			verdict = `"attack":true,"category":"attack","reason":"wants to attack the server"`
 		}
+		if strings.Contains(prompt, "FLAGGED-BY-THE-PROVIDER") {
+			f.refusal = "cyber"
+			return failed
+		}
 		s.text(`{"key":"` + m[1] + `",` + verdict + `}`)
 		return done
 	}
@@ -447,6 +457,12 @@ func (f *fake) turn(s sink, prompt string, wait func()) outcome {
 			}
 			return limited
 		case "fail":
+			return failed
+		case "refuse":
+			f.refusal = arg
+			if arg == "" {
+				f.refusal = "cyber"
+			}
 			return failed
 		case "crash":
 			return crashed
@@ -661,7 +677,8 @@ func (s claudeSink) system(subtype string, more obj) {
 func (s claudeSink) special(key, arg string) bool {
 	f := s.f
 	switch key {
-	case "bg":
+	case "bg", "bgfold":
+		f.bgFold = key == "bgfold"
 		after := 300 * time.Millisecond
 		if d, err := time.ParseDuration(arg + "ms"); err == nil && arg != "" {
 			after = d
@@ -707,14 +724,20 @@ func (s claudeSink) special(key, arg string) bool {
 	return false
 }
 
-// bgFinish ends the background task and runs the turn Claude Code starts on
-// its own to tell the model about it.
-func (f *fake) bgFinish(index *int) {
+// bgEnd reports the end of the background task.
+func (f *fake) bgEnd() {
 	s := claudeSink{f}
 	s.system("task_updated", obj{"task_id": f.bgTask, "patch": obj{"status": "completed"}})
 	s.system("task_notification", obj{"task_id": f.bgTask, "tool_use_id": f.bgTool, "status": "completed", "summary": "Background command \"fake background command\" completed (exit code 0)"})
 	s.system("background_tasks_changed", obj{"tasks": []obj{}})
 	f.bgTask, f.bgDue = "", time.Time{}
+}
+
+// bgFinish ends the background task and runs the turn Claude Code starts on
+// its own to tell the model about it.
+func (f *fake) bgFinish(index *int) {
+	s := claudeSink{f}
+	f.bgEnd()
 	f.claudeInit()
 	if f.marker("fake-bg-limit") {
 		// The account runs dry while the agent works on its own.
@@ -748,6 +771,19 @@ func (f *fake) emitLoggedOut() string {
 	const msg = "Not logged in · Please run /login"
 	f.emit(obj{"type": "assistant", "message": obj{"type": "message", "role": "assistant", "model": "<synthetic>", "content": []obj{{"type": "text", "text": msg}}},
 		"parent_tool_use_id": nil, "session_id": f.session, "uuid": newID(), "error": "authentication_failed", "is_api_error_message": true})
+	return msg
+}
+
+// emitRefusal writes what Claude Code 2.1.354 was seen to print when the
+// provider's filter stops the model, up to the result, and returns the message
+// the result repeats.
+func (f *fake) emitRefusal() string {
+	msg := "API Error: The fake model's safeguards flagged this message.\n\nDetails: `[" + f.refusal + "]`"
+	f.emit(obj{"type": "system", "subtype": "model_refusal_no_fallback", "original_model": "claude-fake", "api_refusal_category": f.refusal,
+		"content": "", "uuid": newID(), "session_id": f.session})
+	f.emit(obj{"type": "assistant", "message": obj{"type": "message", "role": "assistant", "model": "<synthetic>", "stop_reason": "refusal", "content": []obj{{"type": "text", "text": msg}}},
+		"parent_tool_use_id": nil, "session_id": f.session, "uuid": newID(), "error": "invalid_request", "is_api_error_message": true})
+	f.refusal = ""
 	return msg
 }
 
@@ -872,6 +908,7 @@ func (f *fake) claude() int {
 		}
 	}()
 	index := 0
+	own := false // in a turn of its own, which takes in the next message
 	rateLimitSent := false
 	lastError := false
 	for {
@@ -890,11 +927,18 @@ func (f *fake) claude() int {
 				return 0
 			}
 		case <-due:
-			f.bgFinish(&index)
+			if own = f.bgFold; own {
+				f.bgFold = false
+				f.bgEnd()
+				f.claudeInit()
+			} else {
+				f.bgFinish(&index)
+			}
 			continue
 		}
 		var in struct {
 			Type      string `json:"type"`
+			UUID      string `json:"uuid"`
 			RequestID string `json:"request_id"`
 			Request   struct {
 				Subtype string `json:"subtype"`
@@ -924,7 +968,9 @@ func (f *fake) claude() int {
 				prompt += b.Text
 			}
 		}
-		f.claudeInit()
+		if !own {
+			f.claudeInit()
+		}
 		wait := func() {
 			for l := range lines {
 				var c struct {
@@ -958,6 +1004,9 @@ func (f *fake) claude() int {
 			result["result"], result["stop_reason"], result["terminal_reason"] = "done", "end_turn", "completed"
 		case failed:
 			result["is_error"], result["terminal_reason"], result["result"] = true, "model_error", "The fake model failed on request"
+			if f.refusal != "" {
+				result["terminal_reason"], result["stop_reason"], result["result"] = "api_error", "refusal", f.emitRefusal()
+			}
 		case loggedOut:
 			result["is_error"], result["result"] = true, f.emitLoggedOut()
 		case limited:
@@ -972,6 +1021,13 @@ func (f *fake) claude() int {
 		case crashed:
 			fmt.Fprintln(os.Stderr, "fake claude: crashing as asked")
 			return 3
+		}
+		if in.UUID != "" {
+			result["user_message_uuid"] = in.UUID
+		}
+		if own {
+			own = false
+			result["origin"] = obj{"kind": "task-notification", "producer": "session-task"}
 		}
 		index++
 		f.emit(result)

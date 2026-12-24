@@ -161,7 +161,8 @@ The click sounds (tap, switches, sliders, copy) are short and almost dry since
 the owner heard the earlier ones as hollow; the other sounds are as in D54. They
 were measured in headless Chromium; the owner has not judged the new ones yet.
 Next here: the owner's verdict on the clicks and on the strength of the
-backdrop, and a GitHub account for Galactus if its commits should show the icon.
+backdrop. Commits nobody in particular asked for are Galactus's, with its icon on
+GitHub (`galactus-bot`); the owner keeps their own name on theirs.
 
 Project chat reading the sessions (D67): tested with the stand-ins in the real
 sandbox, and with the real Claude Code against a mock API (its Read tool and its
@@ -231,9 +232,9 @@ sandbox fails ("Can't set hostname", `internal/sandbox`, parts of
 After a restart of galactusd every session that was working continues (D51):
 tested per CLI stand-in for an orderly stop and a crash, and end to end for
 both; not with a real CLI. Sessions stopped by a galactusd from before this
-are recognised by their last event, for a day. An idea with attachments
-whose session is created in the very moment of a shutdown can be left without
-its first message.
+are recognised by their last event, for a day. An idea with
+attachments whose session was created just before galactusd stopped gets its
+message at the next start (unit test only).
 
 ### Machines and setup (D48 to D50, D55, R7.1)
 
@@ -264,10 +265,10 @@ its first message.
   installer; the dialogs and the list in headless Chromium against the demo
   server, wide and phone-sized, for the cluster and the fleet. Not run: two real
   machines side by side, how much memory that takes on the server.
-- **The two installation tests since D75, D76 and D81** passed on 2026-12-23,
-  emulated, because jobs on the nodes get no `/dev/kvm` although the nodes report
-  `kvm`: `TestClusterInstall` in 26 minutes, `TestRollout` in 78 (the machine
-  compiles `galactus-node` while it is installed).
+- **The two installation tests since D75, D76 and D81** passed, emulated because
+  jobs had no `/dev/kvm` then (D116): `TestClusterInstall` in 33 minutes on
+  2026-12-24, with a BIOS and with UEFI (`GALACTUS_TEST_UEFI`), and `TestRollout`
+  in 78 on 2026-12-23 (the machine compiles `galactus-node` while it is installed).
 - **A server with its SSH keys in an unusual place** (D81), as from the console:
   a virtual machine that runs no installer, with sshd on port 2222 and its keys
   only in `/srv/ssh-keys/%u`. With the script from before D81 the installer
@@ -280,16 +281,27 @@ its first message.
   minute it was given, with SSH's error and that the disk is untouched, and the
   real installer lets the key in. What the script says in each case of failure is
   tested with stand-ins (`TestInstallScript`).
+  `TestServerInstallOtherLinux` (2026-12-24, emulated, 12 minutes) does the same on
+  Debian 13, whose sshd gets the keys only from an `AuthorizedKeysCommand`: the
+  key is added below the one that is there, the installer starts and takes it,
+  and after a power cycle Debian is back.
+- **A server with a fixed address** (D115): `TestServerInstallOddKeys` on
+  2026-12-24 (emulated, 37 minutes). The server is reached only at an address that
+  the DHCP server there does not give; after the installation it has the same
+  address, gateway and name server and has joined. IPv6, further routes, bridges
+  and what is refused are tested with stand-ins (`TestInstallScript`).
+- **`/dev/kvm` in jobs** (D116): `checks.vm-isolation` and `checks.vm-bubblewrap`,
+  run through their drivers on 2026-12-24: a job that asks can open it, one that
+  does not has none, in podman and in bubblewrap. Not seen on the user's machines
+  yet: their helpers have to be updated first.
 - **Windows**: `.github/workflows/windows.yml` on Windows Server, started by hand
   since D53 (before, at every push).
 
 Not run:
 
-- UEFI, a real rented server, a server without DHCP (the installer keeps its
-  addresses, the installed system asks for one by DHCP and is not reached), a
-  machine that runs another Linux than NixOS, aarch64, real hardware.
-- `AuthorizedKeysCommand`, and the restart that brings the old system back after a
-  failure: the first is not looked at, the second follows from the untouched disk.
+- A real rented server, aarch64, real hardware, a fixed IPv6 address (D115; the
+  settings evaluate). On Debian the installation was not taken further than
+  the start of the installer, which is the same from there on.
 - The installation from the console on the real server: whether its 4 GB hold
   the evaluation next to running sessions.
 - The update of a machine from GitHub itself, and a restart for a new kernel.
@@ -498,6 +510,12 @@ of the three binaries, `go-lock`, `go-vet`, `self-update`; the built galactusd
 started and answered `/healthz`. `galactus fetch` syncs the tree first and so
 undoes a tracked file that a job changed: print the new lock from the job instead.
 
+`internal/guard` was missing the same way later. The derivations of the binaries
+now have all sources and modules, so a package that the lock does not name is
+compiled there. Run on `linus.laptop.nix`: galactusd, galactus and galactus-node
+(Linux and Windows) built with the current lock and with `internal/guard` taken
+out of it. A new version of a module still needs the lock renewed.
+
 ### The server's own update in Fleet (D97): what was run
 
 - **The script** (`checks.self-update`): the real one with stand-ins for Nix,
@@ -644,7 +662,7 @@ ID, so its servers, services and backups stay as they are.
   log, links from before. On 2026-12-24 also: delete a cluster, move a service,
   start one from its backup, restore a snapshot, empty a server.
 
-- **Updates of the base system** (D115): in the same test with three virtual
+- **Updates of the base system** (D118): in the same test with three virtual
   servers, with the real update program, a real switch and a control plane that
   looks at them all the time. It waits for a deployment, switches without
   restarting the services, waits with the restart for a new kernel while another
@@ -858,6 +876,20 @@ Finished and committed:
 - After merging isolated projects: the judge only uses accounts the project
   allows, and deleting a project takes it and the message out of the reports
   (who was blocked and why stays with the user).
+
+- Refusals by the provider's safety filter (D117): the real Claude Code 2.1.354,
+  Codex 0.179.0 and Antigravity 1.6.2 against a mock API that refuses; what they
+  printed is in `internal/agent/testdata` (for Codex with the wording put in). That
+  it blocks, when it does not, and the second look after a refused turn:
+  `TestGuardWhenTheProviderRefuses`, `TestGuardOneRefusalIsNoVerdict`,
+  `TestGuardAfterARefusedTurn`, with stand-ins;
+  `TestRefusedByTheProvider` in `internal/e2e` on a control plane with
+  bubblewrap. Not seen: a refusal by a real provider. Gemini CLI
+  0.47.0 does not say when the filter refused (same mock), so there a refusal is
+  still no verdict: not delivered, reported, not blocked. Nine sandboxed tests of `internal/session` (`TestRealSandbox`,
+  `TestConfigIsolation` and the like) could not be run with this change: nodes
+  cannot nest bubblewrap, and a session's commit signing stops them on the
+  control plane.
 
 **Not run:** a real installation (the judge in the sandbox with a real login, a
 real person being blocked), a verdict from Codex or Antigravity, a push to a real device, the Discord notice.
@@ -1086,3 +1118,14 @@ stand-in guard). Not seen: how well a real agent judges itself, and what a check
 costs. A
 turn that hangs without output is still only reported as stalled. Discord
 announces the end of a check like that of any turn; web push does not.
+
+Queued messages that never went out: Claude Code answers a message that arrives
+while its own turn uses a tool within that turn, whose only result has an
+`origin` and names the message (`user_message_uuid`). Seen with the real CLI
+2.1.347 and 2.1.354 against a scripted API; that recording is a parser sample.
+The session's side is tested with the stand-in CLI (`TestOwnTurnAnswersMessage`,
+which hangs without the change). **Not run:** the same case in `TestRealClaude`,
+since the nodes' containers refuse bubblewrap a hostname. The line above the
+queue was looked at in headless Chromium against the demo server, light, wide
+and phone-sized. An interrupt during such a turn ends the CLI's turn first; if
+the message it then starts on takes longer than 10 s, the process is ended.

@@ -317,6 +317,8 @@
 .file-view { display: block; max-width: 100%; max-height: 75dvh; margin: 0 auto; object-fit: contain; }
 .file-thumb { width: 22px; height: 22px; border-radius: 4px; object-fit: cover; margin-left: -4px; }
 .composer-queue { display: flex; flex-direction: column; gap: 6px; padding: 0 4px; }
+.queue-why { color: var(--text-3); }
+.queue-why.is-stuck { color: var(--warn); }
 .queue-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .queue-chip { max-width: 100%; border-style: dashed; }
 .prio-flag { display: inline-grid; place-items: center; width: 24px; height: 24px; margin: 0 -2px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--text-3); flex: none; }

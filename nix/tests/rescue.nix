@@ -53,6 +53,19 @@ let
           environment.systemPackages = [ pkgs.cpio ];
           services.journald.settings.Journal.ForwardToConsole = true;
           services.openssh.ports = [ 2222 ];
+          # Not the address QEMU's DHCP server gives, and the only one the
+          # test reaches: whoever forgets it is gone.
+          networking.useDHCP = lib.mkForce false;
+          networking.networkmanager.enable = lib.mkForce false;
+          networking.usePredictableInterfaceNames = false;
+          networking.interfaces.eth0.ipv4.addresses = [
+            {
+              address = "10.0.2.77";
+              prefixLength = 24;
+            }
+          ];
+          networking.defaultGateway = "10.0.2.2";
+          networking.nameservers = [ "10.0.2.3" ];
           services.openssh.authorizedKeysFiles = lib.mkForce [ "/srv/ssh-keys/%u" ];
         }
       )

@@ -105,6 +105,9 @@ func (m *Manager) Aside(ctx context.Context, sessionID, asideID, question string
 		r.dropAside(asider, a)
 		return err
 	}
+	if got.end != nil {
+		m.suspect(judged{source: core.GuardAside, projectID: r.session().ProjectID, sessionID: sessionID, author: core.Author(ctx), text: question}, got.end.Refusal)
+	}
 
 	switch {
 	case got.stopped:

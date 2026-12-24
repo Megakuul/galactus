@@ -173,7 +173,7 @@ and the helper is restarted, jobs run again.
   VPNs with private addresses are unreachable, only the machine's first name
   server stays;
 - no display, screenshots or tunnels to local ports, even where allowed
-  below.
+  below, and no `/dev/kvm`.
 
 It costs jobs that need one of these: tests against another machine in the
 network, a proxy or package mirror there, containers inside the job. It is

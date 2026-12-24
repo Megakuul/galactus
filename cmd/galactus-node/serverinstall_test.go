@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -28,8 +30,8 @@ import (
 // serverInstall starts to install a cluster machine, as from the console, on
 // a server that is no installer, listens on another port than 22 and reads
 // its SSH keys from an unusual place. portAfter is where the installer looks
-// for the machine from then on.
-func serverInstall(t *testing.T, vm *testVM, user, portAfter, patience string) (svc *deploy.Service, booted *exec.Cmd, id, keyID string, log *syncBuffer) {
+// for the machine from then on, boot starts it as it is before.
+func serverInstall(t *testing.T, vm *testVM, portAfter, patience string, boot func(root string) *exec.Cmd) (svc *deploy.Service, booted *exec.Cmd, m core.MachineInstall, log *syncBuffer) {
 	t.Helper()
 	if os.Getenv("GALACTUS_TEST_ROLLOUT") == "" {
 		t.Skip("installs a virtual machine: set GALACTUS_TEST_ROLLOUT=1")
@@ -51,7 +53,7 @@ func serverInstall(t *testing.T, vm *testVM, user, portAfter, patience string) (
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
-	booted = vm.bootServer(root)
+	booted = boot(root)
 
 	data := t.TempDir()
 	st, err := store.Open(filepath.Join(data, "galactus.db"))
@@ -74,7 +76,7 @@ func serverInstall(t *testing.T, vm *testVM, user, portAfter, patience string) (
 		t.Fatal(err)
 	}
 	port, _ := strconv.Atoi(vm.rescuePort)
-	login := core.MachineLogin{Host: "127.0.0.1", User: user, Port: port, KeyID: k.ID, Role: core.MachineCluster}
+	login := core.MachineLogin{Host: "127.0.0.1", User: vm.user, Port: port, KeyID: k.ID, Role: core.MachineCluster}
 	facts, err := svc.LookAtMachine(t.Context(), login)
 	if err != nil {
 		t.Fatal(err)
@@ -82,13 +84,17 @@ func serverInstall(t *testing.T, vm *testVM, user, portAfter, patience string) (
 	if len(facts.Disks) != 1 {
 		t.Fatalf("what the machine is: %+v", facts)
 	}
-	m, err := svc.InstallMachine(t.Context(), core.MachineInstallRequest{MachineLogin: login, Name: "s1", Disk: facts.Disks[0].Path, HostKey: facts.HostKey})
+	cluster, err := svc.CreateCluster(t.Context(), "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err = svc.InstallMachine(t.Context(), core.MachineInstallRequest{ClusterID: cluster.ID, MachineLogin: login, Name: "s1", Disk: facts.Disks[0].Path, HostKey: facts.HostKey})
 	if err != nil {
 		t.Fatal(err)
 	}
 	log = &syncBuffer{}
 	go svc.MachineLog(t.Context(), m.ID, io.MultiWriter(log, os.Stderr), true)
-	return svc, booted, m.ID, k.ID, log
+	return svc, booted, m, log
 }
 
 func installState(t *testing.T, svc *deploy.Service, id string) core.MachineInstall {
@@ -119,7 +125,8 @@ func TestServerInstallOddKeys(t *testing.T) {
 	if !haveKVM() {
 		patience = "1500"
 	}
-	svc, booted, id, keyID, log := serverInstall(t, vm, "root", vm.port, patience)
+	svc, booted, m, log := serverInstall(t, vm, vm.port, patience, vm.bootServer)
+	id := m.ID
 	step("the installation runs")
 	gone := make(chan struct{})
 	go func() { booted.Wait(); close(gone) }()
@@ -149,11 +156,7 @@ func TestServerInstallOddKeys(t *testing.T) {
 		t.Error("the key was not placed, or the installer not started: this tested something else")
 	}
 	port, _ := strconv.Atoi(vm.port)
-	cluster, err := svc.CreateCluster(t.Context(), "main")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := svc.JoinCluster(t.Context(), core.ClusterJoin{ClusterID: cluster.ID, MachineLogin: core.MachineLogin{Host: "127.0.0.1", Port: port, KeyID: keyID}, Name: "s1"}); err != nil {
+	if _, err := svc.JoinCluster(t.Context(), core.ClusterJoin{ClusterID: m.ClusterID, MachineLogin: core.MachineLogin{Host: "127.0.0.1", Port: port, KeyID: m.KeyID}, Name: "s1"}); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, "the cluster to see its machine", 2*time.Minute, func() bool {
@@ -161,37 +164,49 @@ func TestServerInstallOddKeys(t *testing.T) {
 		return err == nil && len(v.Machines) == 1 && v.Machines[0].Reachable && v.Machines[0].Error == ""
 	})
 	step("joined")
+	if out := vm.in("ip -4 -o address show scope global; ip -4 route show default; cat /etc/resolv.conf"); !strings.Contains(out, "10.0.2.77/24") || strings.Contains(out, "10.0.2.15") || !strings.Contains(out, "via 10.0.2.2") || !strings.Contains(out, "nameserver 10.0.2.3") {
+		t.Errorf("the network was not carried over:\n%s", out)
+	}
+	vm.in("getent hosts cache.nixos.org")
 }
 
 // TestServerInstallLockedOut: the installer has started, and rejects the key.
 // What answers is a stand-in, everything before is real; the user is one with
 // sudo.
 func TestServerInstallLockedOut(t *testing.T) {
-	step := stepper(t)
 	vm := newTestVM(t, "nixos")
-	svc, _, id, _, log := serverInstall(t, vm, "nixos", rejectingSSH(t), "60")
+	lockedOut(t, vm, vm.bootServer)
+}
+
+// lockedOut installs what boot starts, with a stand-in for the installer that
+// rejects the key, and expects the installation to give up and say why.
+func lockedOut(t *testing.T, vm *testVM, boot func(root string) *exec.Cmd) (booted *exec.Cmd) {
+	t.Helper()
+	step := stepper(t)
+	home := "/home/" + vm.user
+	svc, booted, m, log := serverInstall(t, vm, rejectingSSH(t), "60", boot)
 	waitFor(t, "the installer to start", 10*time.Minute, func() bool {
-		if m := installState(t, svc, id); ended(m) {
+		if m := installState(t, svc, m.ID); ended(m) {
 			t.Fatalf("it ended before: %+v", m)
 		}
 		return strings.Contains(log.String(), "\nmachine will boot into nixos")
 	})
 	step("the installer starts")
 	started := time.Now()
-	for !ended(installState(t, svc, id)) {
+	for !ended(installState(t, svc, m.ID)) {
 		if time.Since(started) > 3*time.Minute {
 			t.Fatal("it still tries to log in")
 		}
 		time.Sleep(time.Second)
 	}
-	m := installState(t, svc, id)
+	m = installState(t, svc, m.ID)
 	step("given up: %s", m.Error)
 	for _, want := range []string{"rejects the key", "Permission denied", "The disk was not erased", "brings back the system"} {
 		if !strings.Contains(m.Error, want) {
 			t.Errorf("the error lacks %q", want)
 		}
 	}
-	if !strings.Contains(log.String(), "the key was added to /home/nixos/.ssh/authorized_keys") {
+	if !strings.Contains(log.String(), "the key was added to "+home+"/.ssh/authorized_keys") {
 		t.Error("the key was not placed for the user")
 	}
 	// The real one, which the stand-in hid, does let the key in as root.
@@ -200,6 +215,79 @@ func TestServerInstallLockedOut(t *testing.T) {
 		out, err := vm.try("grep VARIANT_ID /etc/os-release")
 		return err == nil && strings.Contains(out, "installer")
 	})
+	step("the real installer lets the key in")
+	return booted
+}
+
+// TestServerInstallOtherLinux does the same on Debian (or another
+// distribution with cloud-init), whose sshd asks a command for the keys. The
+// power button then brings Debian back, with the keys it had. It needs a
+// cloud image besides:
+//
+//	GALACTUS_TEST_CLOUD_IMAGE=debian-13-genericcloud-amd64.qcow2
+func TestServerInstallOtherLinux(t *testing.T) {
+	image := os.Getenv("GALACTUS_TEST_CLOUD_IMAGE")
+	if image == "" {
+		t.Skip("sets up a virtual machine: set GALACTUS_TEST_CLOUD_IMAGE to a qcow2 image")
+	}
+	step := stepper(t)
+	vm := newTestVM(t, "dev")
+	vm.memory = 4096
+	if out, err := exec.Command("qemu-img", "create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", image, vm.disk, "12G").CombinedOutput(); err != nil {
+		t.Fatalf("qemu-img: %v\n%s", err, out)
+	}
+	pub, err := os.ReadFile(vm.key + ".pub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const other = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl other"
+	seed := t.TempDir()
+	os.WriteFile(filepath.Join(seed, "meta-data"), []byte("instance-id: test\nlocal-hostname: rented\n"), 0o644)
+	os.WriteFile(filepath.Join(seed, "vendor-data"), nil, 0o644)
+	// The key file that is there ends without a newline.
+	os.WriteFile(filepath.Join(seed, "user-data"), fmt.Appendf(nil, `#cloud-config
+users:
+  - name: dev
+    shell: /bin/bash
+    sudo: ALL=(ALL) NOPASSWD:ALL
+write_files:
+  - path: /usr/local/sbin/ssh-keys
+    permissions: "0755"
+    content: |
+      #!/bin/sh
+      echo %q
+  - path: /etc/ssh/sshd_config.d/00-keys.conf
+    content: |
+      Port 2222
+      AuthorizedKeysFile none
+      AuthorizedKeysCommand /usr/local/sbin/ssh-keys
+      AuthorizedKeysCommandUser nobody
+runcmd:
+  - install -d -m 0700 -o dev -g dev /home/dev/.ssh
+  - printf %%s %q > /home/dev/.ssh/authorized_keys
+  - chown dev:dev /home/dev/.ssh/authorized_keys
+  - chmod 0600 /home/dev/.ssh/authorized_keys
+  - systemctl restart ssh
+`, strings.TrimSpace(string(pub)), other), 0o644)
+	web := httptest.NewServer(http.FileServer(http.Dir(seed)))
+	defer web.Close()
+	boot := func(string) *exec.Cmd {
+		c := vm.boot("-smbios", "type=1,serial=ds=nocloud;s="+strings.Replace(web.URL, "127.0.0.1", hostInGuest, 1)+"/")
+		waitFor(t, "Debian", 4*time.Minute, func() bool { _, err := vm.tryPort(vm.rescuePort, "true"); return err == nil })
+		step("the server is up")
+		return c
+	}
+	booted := lockedOut(t, vm, boot)
+
+	booted.Process.Kill()
+	booted.Wait()
+	vm.user = "dev"
+	boot("")
+	out, err := vm.tryPort(vm.rescuePort, "hostname; stat -c '%a %U' .ssh .ssh/authorized_keys; cat .ssh/authorized_keys")
+	if want := "rented\n700 dev\n600 dev\n" + other + "\n" + strings.Join(strings.Fields(string(pub))[:2], " ") + " galactus-install"; err != nil || out != want {
+		t.Errorf("the server after the power button: %v\n%s\nwant:\n%s", err, out, want)
+	}
+	step("the old system is back")
 }
 
 // rejectingSSH is an SSH server that lets nobody in; it returns its port.

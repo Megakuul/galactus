@@ -12,10 +12,11 @@ import { plural, debounce, agentShort } from '../../lib/format.js';
 import { needsLogin } from '../../lib/usage.js';
 import { fuzzy } from '../../lib/fuzzy.js';
 import { byPriority } from '../../lib/priority.js';
+import { queueWait } from '../../lib/queue.js';
 import { closedText } from '../../lib/cleanup.js';
 import { blockedUntil } from '../../lib/usage.js';
 import { markdown } from '../../ui/content.js';
-import { busy, toast, toastError, menu, iconButton, countdown, button } from '../../ui/kit.js';
+import { busy, toast, toastError, menu, iconButton, countdown, button, timeEl } from '../../ui/kit.js';
 import { attachments } from '../../ui/attach.js';
 import { loginButton } from './handoff.js';
 import { priorityFlag } from '../../ui/priority.js';
@@ -175,7 +176,7 @@ export function createComposer(model, opts) {
     const paused = sess.state === 'paused' || model.tl.pausing;
     const limited = sess.state === 'limited';
     const chips = list.map((q) => {
-      const now = h('button', { class: 'chip-act', type: 'button', title: limited ? 'Try the account now, with this message first' : 'Interrupt the current turn and deliver this message now' }, 'Send now');
+      const now = h('button', { class: 'chip-act', type: 'button', title: limited ? 'Try the account now, with this message first' : sess.state === 'failed' ? 'Try again, with this message first' : 'Interrupt the current turn and deliver this message now' }, 'Send now');
       now.addEventListener('click', () => busy(now, async () => { await model.sendQueuedNow(q); toast('Delivering now.', { tone: 'ok' }); }));
       const x = h('button', { class: 'chip-x', type: 'button', aria: { label: 'Remove from queue' } }, icon('x'));
       x.addEventListener('click', () => busy(x, () => model.unqueue(q.id)));
@@ -183,7 +184,9 @@ export function createComposer(model, opts) {
     });
     // Messages queued before the loaded part of the history are only counted.
     if (count > list.length) chips.push(h('span', { class: 'chip queue-chip' }, icon('queue'), plural(count - list.length, 'earlier message')));
-    mount(queueEl, h('span', { class: 'label' }, paused ? 'Queued until you resume' : limited ? 'Queued until the limit lifts' : 'Queued for the end of this turn'), h('div', { class: 'queue-chips' }, chips));
+    const { pausing, terminal, silentSince, turnAt } = model.tl;
+    const why = queueWait(sess.state, { pausing, terminal, silentSince, turnAt, login: needsLogin(data.accounts.get(sess.account_id)) });
+    mount(queueEl, h('span', { class: ['queue-why xs', why.stuck && 'is-stuck'] }, why.text, why.since ? [' ', timeEl(why.since)] : null), h('div', { class: 'queue-chips' }, chips));
   }
 
   // --------------------------------------------------------- quick prompts

@@ -378,6 +378,7 @@ type JobSpec struct {
 	MemoryBytes uint64  `json:"memory_bytes,omitempty"`
 	GPU         bool    `json:"gpu,omitempty"`     // pass the GPU into the sandbox
 	Display     bool    `json:"display,omitempty"` // give access to the display server
+	KVM         bool    `json:"kvm,omitempty"`     // pass /dev/kvm into the sandbox
 	TimeoutSec  int     `json:"timeout_sec,omitempty"`
 	TTY         bool    `json:"tty,omitempty"`
 	TTYCols     int     `json:"tty_cols,omitempty"` // 0 = 120

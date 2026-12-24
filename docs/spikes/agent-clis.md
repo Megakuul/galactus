@@ -188,6 +188,25 @@ tried]. Galactus leaves it as the project's settings have it.
 - **UNVERIFIED**: the real server's header set and therefore the exact
   content of these lines for a real subscription.
 
+### Refusals by the provider's safety filter (all CLIs)
+
+Run on 2026-12-24 against a mock API that refuses; no real refusal was seen.
+
+- Claude Code 2.1.354 [RUN]: tries the same model once more, then an older one
+  if there is a fallback (`system/model_refusal_fallback`, `trigger:"refusal"`;
+  Sonnet 5.6 to Sonnet 5, none for Haiku 5.5). If that ends it:
+  `system/model_refusal_no_fallback` with `api_refusal_category` (`cyber`, others,
+  or null), a synthetic assistant message with `stop_reason:"refusal"`, and a
+  `result` with `is_error:true, stop_reason:"refusal"`, exit 1.
+- Codex 0.179.0 [RUN]: only the server's text, in `error` and `turn.failed`; the
+  code (`cyber_policy`, `bio_policy`, `invalid_prompt`) is not printed. The texts
+  matched are from the binary [CODE] and OpenAI's API.
+- Antigravity 1.6.2 [RUN]: five requests, then `result` with `status:"ERROR"` and
+  "… blocked by content safety filters: PROHIBITED_CONTENT", exit 3.
+- Gemini CLI 0.47.0 [RUN]: cannot be told. A blocked prompt and a `SAFETY` finish
+  both end as "Invalid stream: The model returned an empty response or malformed
+  tool call.", which it also says about a broken answer. Not a refusal for us.
+
 ## Codex CLI 0.166.0
 
 Sources: `codex --help` and subcommands, runs of the nixpkgs binary logged
@@ -802,10 +821,15 @@ Done 2026-12-21 with Claude Code 2.1.347, Codex CLI 0.177.4 and Gemini CLI
   `summary`) describe one task. The user's turn ends with its `result` while
   the task runs. When the task ends the CLI starts a turn of its own
   (`system/init`, messages, `result`), and that result carries
-  `"origin":{"kind":"task-notification",…}`; a result answering a user
-  message has no `origin`. The session manager keeps the session `running`
+  `"origin":{"kind":"task-notification",…}`. A result that answers a user
+  message has no `origin`, with one exception [RUN, 2.1.347 and 2.1.354]: a
+  message that arrives while the CLI's own turn uses a tool is handed to the
+  model with the tool's result and answered in that turn. No result of its own
+  follows. The one there is names it in `user_message_uuid`, if the input line
+  had a `uuid`; Galactus gives every message one. The session manager keeps the session `running`
   while the task list is not empty or such a turn is open, records the turn,
-  never takes an `origin` result for the end of a user turn, and acts on a
+  takes an `origin` result for the end of a user turn only if it carries
+  `user_message_uuid`, and acts on a
   usage limit hit in one.
   **UNVERIFIED**: other origins (scheduled prompts from `CronCreate`, hooks);
   a result without `origin` that is not the user's would still end the

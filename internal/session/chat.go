@@ -268,7 +268,7 @@ func (m *Manager) AskChat(ctx context.Context, projectID, question string, files
 		}
 	}()
 	go func() {
-		c := &chatRun{m: m, project: project, copier: copier, user: user, key: key, rec: rec, question: question, answer: a}
+		c := &chatRun{m: m, project: project, copier: copier, user: user, author: core.Author(ctx), key: key, rec: rec, question: question, answer: a}
 		problem := c.run(run)
 		var added []core.ChatIdea
 		switch {
@@ -348,6 +348,7 @@ type chatRun struct {
 	project  core.Project
 	copier   lookCopier
 	user     string
+	author   string // of the question, for the guard
 	key      string
 	rec      chatRecord // its last message is the question
 	question string
@@ -424,6 +425,9 @@ func (c *chatRun) ask(ctx context.Context) (problem string, err error) {
 			// another version of the CLI). It is only a cache.
 			resume = false
 			continue
+		}
+		if got.end != nil {
+			m.suspect(judged{source: core.GuardChat, projectID: c.project.ID, author: c.author, text: c.question}, got.end.Refusal)
 		}
 		return problem, nil
 	}

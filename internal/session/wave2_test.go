@@ -198,6 +198,23 @@ func TestOwnTurnResultDoesNotEndUserTurn(t *testing.T) {
 	h.waitState(s.ID, core.SessionIdle)
 }
 
+// TestOwnTurnAnswersMessage: a message that arrives while the CLI is in a
+// turn of its own can be answered within it. There is no other result, so
+// that one has to end the turn; what is queued behind it waited for ever.
+func TestOwnTurnAnswersMessage(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	s := h.start(core.StartSession{Prompt: "bgfold:200"})
+	h.waitEvent(s.ID, 0, core.EventState, "background work completed")
+	h.send(s.ID, "say:first quiet:300")
+	h.send(s.ID, "say:second")
+	h.waitEvent(s.ID, 0, core.EventAssistant, `"first"`)
+	h.waitEvent(s.ID, 0, core.EventAssistant, `"second"`)
+	h.waitState(s.ID, core.SessionIdle)
+	if h.count(s.ID, core.EventState, "background work is still in flight (0 task(s))") != 0 {
+		t.Errorf("the CLI's own turn is over with the message it answered:\n%s", h.dump(s.ID))
+	}
+}
+
 func TestSubAgentAttribution(t *testing.T) {
 	h := newHarness(t, config.Sandbox{Disabled: true})
 	s := h.start(core.StartSession{Prompt: "sub say:done"})

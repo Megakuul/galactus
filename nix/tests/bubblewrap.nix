@@ -18,6 +18,11 @@ pkgs.testers.runNixOSTest {
     {
       virtualisation.memorySize = 2048;
       virtualisation.cores = 2;
+      # For the job that asks for /dev/kvm; whichever the processor has.
+      boot.kernelModules = [
+        "kvm-intel"
+        "kvm-amd"
+      ];
       users.users.alice = {
         isNormalUser = true;
         autoSubUidGidRange = false;
@@ -63,6 +68,8 @@ pkgs.testers.runNixOSTest {
                      "TestLiveLimits/bubblewrap", "TestOOMIsReported/bubblewrap", "TestArtifactCommands/bubblewrap", "TestMemoryLoweredBelowUsage/bubblewrap", "TestGuardEndsJobHere/bubblewrap",
                      "TestBwrapWalls", "TestBwrapOutsideEnvironment", "TestBwrapRefusesStrong", "TestBwrapRefusals"]:
             assert f"--- PASS: {name}" in out, f"{name} did not run"
+        if machine.execute("test -e /dev/kvm")[0] == 0:
+            assert "KVM passthrough tested" in out
 
     with subtest("no user namespaces: no isolation is promised"):
         machine.succeed("sysctl -w user.max_user_namespaces=0")

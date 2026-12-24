@@ -143,6 +143,7 @@ type launchSpec struct {
 	tty     bool
 	gpu     bool
 	display bool
+	kvm     bool
 	// readOnly are extra host directories the job must be able to read.
 	readOnly []string
 	// note reports something to the job's owner.
@@ -967,7 +968,7 @@ func (r *Runner) run(j *job) proto.JobExit {
 	}
 	ls := launchSpec{
 		jobID: spec.JobID, argv: selfArgv(spec.Argv, helper), env: map[string]string{}, tree: tree, dir: dir, home: home, runDir: runDir,
-		tty: spec.TTY, gpu: spec.GPU, display: spec.Display, note: j.note,
+		tty: spec.TTY, gpu: spec.GPU, display: spec.Display, kvm: spec.KVM, note: j.note,
 	}
 	// An isolated job sees the display only if it is handed in, so
 	// there the owner's word can be kept. A native job runs as the user
@@ -977,6 +978,9 @@ func (r *Runner) run(j *job) proto.JobExit {
 			return failed("the job asks for this machine's display, which strongly isolated jobs never get")
 		}
 		return failed("the job asks for this machine's display, which its owner has not allowed: a program on the display can see and control the whole session (the owner allows it by starting the helper with %s)", FlagDisplay)
+	}
+	if spec.KVM && r.Level() == proto.IsolationStrong {
+		return failed("the job asks for /dev/kvm, which strongly isolated jobs never get: it opens too much of the machine's kernel")
 	}
 	fold := runtime.GOOS == "windows"
 	// The package-manager toolchain of Windows nodes (requirement R8.2).

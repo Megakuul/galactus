@@ -483,7 +483,10 @@ jobs, previews, artifacts and open questions.
 - The line at the top of the box says what becomes of a message: it goes to
   the agent at once, or joins its queue and why.
 - **Send** (`Ctrl+Enter`): while the agent works, the message is **queued**
-  and delivered when the turn ends. Queued messages show above the box;
+  and delivered when the turn ends. Queued messages show above the box, with
+  what they wait for: the end of the turn and when it began, your answer, a
+  limit, an error, a terminal somebody has open, or an agent that has been
+  silent for so long that it may hang (then **Send now** gets through);
   remove one before it is delivered with its **Remove from queue** button.
   The flag beside a message sets its priority: **High** goes before the
   others, **Low** after them, and the same priority keeps the order you sent.
@@ -1313,6 +1316,12 @@ enters a session: agents can only have commits signed that name you, while they
 work for you. **Assisted by Galactus** (Integrations) adds a line to each commit
 that names Galactus as the helper.
 
+To have Galactus as the author, with its icon on GitHub: make a GitHub account
+for it, add and verify the address that stands under Settings > Integrations >
+Default commit identity, and upload the icon linked there as its picture. Then
+switch signing off and empty name and address under **Profile > Your commits**,
+or your commits keep your own name.
+
 ### Several GitHub accounts
 
 **Settings > Integrations > More GitHub accounts** (administrators) takes
@@ -1379,6 +1388,13 @@ check has to confirm it with the user's own message, otherwise you only get the
 report. A message that keeps the check from answering is not delivered and
 reported, without a block.
 
+Model providers have safety filters of their own, which often stop a model at an
+attack before it can say anything. That counts as well: if the filter stops both
+models that check a message, its author is blocked like for any other attack. If
+it stops the agent at a message the check let through, the message is checked
+again. A filter that objects to something else (biology, for instance) or to an
+attached file only keeps it from being delivered, and you get a report.
+
 What to know:
 
 - Each checked message costs a short model call on the account the session runs
@@ -1386,7 +1402,9 @@ What to know:
   message waits.
 - Only administrators can open a session's terminal, since what is typed there
   cannot be checked.
-- A model decides, so it can miss an attack or be wrong. The sandbox, roles and
+- A model decides, so it can miss an attack or be wrong. The providers' filters
+  say themselves that they sometimes stop legitimate security work; whoever does
+  such work here without being an administrator may have to be unblocked. The sandbox, roles and
   sharing remain what keeps people apart.
 - Of attached files the text is checked, of long ones the first 600 and the last
   200 KiB. Pictures, archives, PDF and office documents cannot be read by the

@@ -141,6 +141,15 @@ facts=$(ssh "${ssh_options[@]}" ${login[@]+"${login[@]}"} -p "$port" "$target" '
 		done
 		echo "disk=$p $(($(cat "$d/size") / 2097152))GB $(cat "$d/device/model" 2>/dev/null)"
 	done
+	PATH=$PATH:/usr/sbin:/sbin
+	echo "addresses=$(ip -j address show 2>/dev/null | tr -d "\n")"
+	echo "routes4=$(ip -j -4 route show 2>/dev/null | tr -d "\n")"
+	echo "routes6=$(ip -j -6 route show 2>/dev/null | tr -d "\n")"
+	for n in /sys/class/net/*; do
+		[ ! -e "$n/device" ] || echo "card=${n##*/} $(cat "$n/address")"
+		[ ! -e "/proc/net/vlan/${n##*/}" ] || echo "vlan=${n##*/}"
+	done
+	cat /run/systemd/resolve/resolv.conf /etc/resolv.conf 2>/dev/null | sed -n "s/^nameserver[[:space:]]*/dns=/p"
 ') || die "cannot log in to $target"
 fact() { sed -n "s/^$1=//p" <<<"$facts"; }
 seen=$(ssh-keygen -lf "$tmp/known_hosts" | head -n 1)
@@ -173,11 +182,87 @@ $disks" ;;
 fi
 [[ $disk =~ ^/dev/[A-Za-z0-9/._:+@-]+$ ]] || die "--disk must be a path under /dev: $disk"
 
+# --- its network, as far as DHCP does not provide it
+# A card is found by its hardware address: the new system may call it
+# something else. What DHCP or the router hands out is not written down.
+network=''
+if addresses=$(fact addresses) && [ -n "$addresses" ]; then
+	routes4=$(fact routes4) routes6=$(fact routes6)
+	network=$(jq -n --argjson all "$addresses" --argjson r4 "${routes4:-[]}" --argjson r6 "${routes6:-[]}" \
+		--arg cards "$(fact card)" --arg vlans "$(fact vlan)" --arg dns "$(fact dns)" '
+		def fixed: select(.protocol as $p | ["dhcp", "kernel", "ra"] | index($p) | not);
+		($vlans | split("\n")) as $vlans
+		| ($cards | split("\n") | map(select(. != "") | split(" ") | {name: .[0], mac: .[1]})) as $cards
+		| ($r4 + $r6 | map(select(.dst == "default") | .dev)) as $outside
+		| [ $all[]
+			| .ifname as $name
+			| select(any($cards[]; .name == $name) or ($outside | index($name)))
+			| . as $i
+			# A bridge or a bond has the hardware address of its card.
+			| (first($cards[] | select(.name == $name)) // first($cards[] | select(.mac == $i.address)) // null) as $card
+			| [.addr_info[]? | select(.scope == "global" and ((.dynamic // .temporary // .mngtmpaddr // false) | not) and .protocol != "kernel_ra" and .local != null)] as $a
+			| select($a != [])
+			| {
+				name: $name, mac: $card.mac,
+				odd: (if $card == null or ($vlans | index($name)) then $name else null end),
+				v4: [$a[] | select(.family == "inet") | {address: .local, prefixLength: .prefixlen}],
+				v6: [$a[] | select(.family == "inet6") | {address: .local, prefixLength: .prefixlen}],
+				r4: [$r4[] | select(.dev == $name) | fixed],
+				r6: [$r6[] | select(.dev == $name) | fixed]
+			} ]
+		| if . == [] then empty else {
+			cards: .,
+			# Those with a scope (fe80::1%eth0) name a card of the old system.
+			dns: ($dns | split("\n") | map(select(. != "" and (test("^127\\.|^::1$|%") | not))) | reduce .[] as $s ([]; if index($s) then . else . + [$s] end))
+		} end') || die "cannot make sense of the network of $target. Nothing was changed"
+fi
+if [ -n "$network" ]; then
+	odd=$(jq -r '[.cards[].odd | select(. != null)] | join(", ")' <<<"$network")
+	[ -z "$odd" ] || die "$target has a fixed address on $odd, which is a VLAN or no network card of its own. The new system could not be reached there. Nothing was changed"
+	if jq -e '[.cards[] | (.r4 + .r6)[] | select(.via != null or .nexthops != null)] != []' <<<"$network" >/dev/null; then
+		die "$target has a fixed address and a route that cannot be carried over (several gateways, or IPv4 through an IPv6 gateway). Nothing was changed"
+	fi
+fi
+
+# network_nix prints it as settings of NixOS. JSON strings of addresses are
+# Nix strings too.
+network_nix() {
+	jq -r '
+		def gateway(r; name): ([r[] | select(.dst == "default" and .gateway != null)] | sort_by(.metric // 0) | first) as $r
+			| if $r then {name: name, address: $r.gateway, metric: ($r.metric // 0)} else empty end;
+		def addresses(l): l | map("{ address = \"\(.address)\"; prefixLength = \(.prefixLength); }") | join(" ");
+		def routes(l; full): [l[] | select(.dst != "default" and .gateway != null) | (.dst | split("/")) as $d
+			| "{ address = \"\($d[0])\"; prefixLength = \($d[1] // full); via = \"\(.gateway)\"; }"] | join(" ");
+		def default(option; l): (l | sort_by(.metric) | first) as $g
+			| if $g then "  networking.\(option) = { address = \"\($g.address)\"; interface = \"\($g.name)\"; };" else empty end;
+		.cards |= (to_entries | map(.value + {new: "lan\(.key)"}))
+		| "  # The network as it was before the installation, where DHCP does not provide it.",
+		(.cards[]
+			| "  systemd.network.links.\"10-\(.new)\" = { matchConfig.MACAddress = \"\(.mac)\"; linkConfig.Name = \"\(.new)\"; };",
+			"  networking.interfaces.\(.new) = {",
+			# Only one family is fixed: the other one still comes from outside.
+			"    useDHCP = \(.v4 == []);",
+			"    ipv4.addresses = [ \(addresses(.v4)) ];",
+			"    ipv6.addresses = [ \(addresses(.v6)) ];",
+			"    ipv4.routes = [ \(routes(.r4; 32)) ];",
+			"    ipv6.routes = [ \(routes(.r6; 128)) ];",
+			"  };"),
+		default("defaultGateway"; [.cards[] | gateway(.r4; .new)]),
+		default("defaultGateway6"; [.cards[] | gateway(.r6; .new)]),
+		"  networking.nameservers = [ \(.dns | if . == [] then ["9.9.9.9", "1.1.1.1"] else . end | map("\"\(.)\"") | join(" ")) ];"
+	' <<<"$network"
+}
+
 say ""
 say "  machine    $target ($system), will be called $host_name"
 say "  host key   $seen"
 say "  disks      ${disks//$'\n'/$'\n'             }"
 say "  to erase   $disk"
+if [ -n "$network" ]; then
+	say "  network    keeps its fixed addresses: $(jq -r '[.cards[] | (.v4 + .v6)[] | .address] | join(", ")' <<<"$network")"
+else
+	say "  network    by DHCP"
+fi
 say "  becomes    a Galactus $role machine"
 say ""
 if [ "$yes" = 0 ]; then
@@ -205,6 +290,10 @@ sed "s|\"github:megakuul/galactus\"|\"$flake_url\"|" "$template/flake.nix" >"$co
 	say "  };"
 	if [ "$role" = fleet ]; then
 		say "  services.galactus-node.enrolment.url = $(jq -n --arg u "$node_url" '$u' | sed 's/\$/\\$/g');"
+	fi
+	if [ -n "$network" ]; then
+		say ""
+		network_nix
 	fi
 	say ""
 	say "  # The release this machine was installed with. Never change it."
@@ -396,7 +485,7 @@ while :; do
 	[ "$SECONDS" -lt "$end" ] || break
 	sleep 5
 done
-[ "$up" = 1 ] || die "the system is installed, but nobody can log in to it $((2 * patience)) seconds after the restart. $why. The disk was erased: a restart does not bring the old system back. Look at the machine's screen or console; it needs an address by DHCP on a cable"
+[ "$up" = 1 ] || die "the system is installed, but nobody can log in to it $((2 * patience)) seconds after the restart. $why. The disk was erased: a restart does not bring the old system back. Look at the machine's screen or console"
 say "it runs NixOS $(after nixos-version); its host key from now on:"
 say "  $(ssh-keygen -lf "$tmp/known_hosts.new" | head -n 1)"
 if [ "$role" = fleet ]; then

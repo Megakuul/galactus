@@ -273,7 +273,7 @@ Added 2026-12-21 for single servers ("targets"), which D92 removed on
   project. **Met** (D113) in the VM test; see STATUS for what was not tried.
 - R10.11 (2026-12-24) The servers of a cluster update their base system from
   the upstream of their flake by themselves, without disturbing services, and
-  go back when an update does not work. **Met** (D115). A server installed
+  go back when an update does not work. **Met** (D118). A server installed
   before that needs one update by hand. For a new kernel they restart at night,
   one at a time.
 
@@ -308,6 +308,7 @@ and enforced in `internal/api`, `internal/session`, `internal/nodes` and
 - R11.8 Whoever but an administrator asks for an attack on a server, a node, a
   deployment, Galactus or somebody else's project is blocked at once, their
   sessions stop, and the administrator sees who, what and why, and can unblock.
+  A refusal by the model provider's own safety filter counts as such a finding.
   **Met** for what people write and the text of files they attach; not for
   pictures and packed files, and not for what is in repositories.
 - R11.9 An administrator is never blocked, whatever happens. **Met.**

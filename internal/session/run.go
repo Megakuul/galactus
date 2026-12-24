@@ -687,6 +687,9 @@ func (r *run) runTurn(t *turn, msg message) {
 	r.mu.Unlock()
 	r.m.proved(r.id, r.acct().ID, finished)
 	r.autoPush()
+	if !msg.Auto {
+		r.m.suspect(judged{source: core.GuardSession, projectID: r.session().ProjectID, sessionID: r.id, author: msg.Author, text: msg.Text}, end.Refusal)
+	}
 
 	switch {
 	case stopping:
@@ -1216,8 +1219,16 @@ func (r *run) handle(h *headless, out agent.Output) {
 		r.background()
 	}
 	if out.Turn != nil {
-		if h.awaiting.Load() && !out.Turn.Spontaneous {
+		if h.awaiting.Load() && (!out.Turn.Spontaneous || out.Turn.Answered) {
 			h.awaiting.Store(false)
+			if out.Turn.Spontaneous {
+				// The CLI's own turn took the message in; both are over.
+				r.mu.Lock()
+				if r.proc == h {
+					r.selfTurn = false
+				}
+				r.mu.Unlock()
+			}
 			select {
 			case h.turnEnd <- *out.Turn:
 			default:

@@ -26,6 +26,11 @@ pkgs.testers.runNixOSTest {
       package = galactus-node;
     };
     networking.firewall.enable = false;
+    # For the job that asks for /dev/kvm; whichever the processor has.
+    boot.kernelModules = [
+      "kvm-intel"
+      "kvm-amd"
+    ];
     environment.etc."nixos/secret.nix".text = "token";
   };
 
@@ -73,5 +78,7 @@ pkgs.testers.runNixOSTest {
         print(out)
         for name in ["TestContainerEndToEnd/podman", "TestContainerEndToEnd/bubblewrap", "TestContainerStrong", "TestStrongWalls", "TestGuardEndsJobHere/container", "TestGuardEndsJobHere/cgroup", "TestGuardEndsJobHere/scope"]:
             assert f"--- PASS: {name}" in out, f"{name} did not run"
+        if node.execute("test -e /dev/kvm")[0] == 0:
+            assert "KVM passthrough tested" in out
   '';
 }
