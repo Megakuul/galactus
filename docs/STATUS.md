@@ -544,10 +544,12 @@ too long for the unix sockets of `internal/app` and `cmd`.
   on another disk (`TestCleanCachesOnDisk`).
 - The backup leaves out the caches of projects: only the setting, no backup was made.
 
-Not run: the real server, whose second disk (`sdb`, 40 GB, no partitions) was
-seen but not what is on it; how long counting the sizes takes there; a disk
-that fails while sessions use it; a backup and restore with further disks. The caches of a
-project that has some already stay on the main disk until they are deleted
+On the real server the second disk (`sdb`, 40 GB) was in use on 2026-12-24: seen
+from a session, it is mounted as ext4 and about 20 GB were written to it. Its
+mount point and the page there were not seen.
+
+Not run: how long counting the sizes takes there; a disk that fails while
+sessions use it; a backup and restore with further disks. The caches of a project that has some already stay on the main disk until they are deleted
 after a week without a session; only new ones are placed.
 
 ### Backups in the console: what was run
