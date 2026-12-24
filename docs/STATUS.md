@@ -607,9 +607,9 @@ ID, so its servers, services and backups stay as they are.
   API, the CLI, the MCP tools and the Discord commands with fakes. The change of
   the old records was never run on a copy of the real server's data.
 - `internal/e2e` (`TestClusters`): galactusd and a session as processes, a
-  server that is no cluster machine refused. Run without bubblewrap only,
-  because the nodes' containers do not let it set a hostname; so that a session
-  cannot read the SSH keys was not checked in this run.
+  server that is no cluster machine refused, and no SSH key readable for a
+  session. In bubblewrap on a node, with a wrapper that leaves out the host name
+  and a `/proc` of its own.
 - Placement, deployments that fail halfway, moves, failover, emptying, restarts
   of galactusd: `internal/deploy/cluster_test.go`, against fake servers. The
   scripts for the servers run there in a real shell with stand-ins for
@@ -635,8 +635,8 @@ ID, so its servers, services and backups stay as they are.
   step, because the installer expects port 22 and the test has another.
 - The Clusters tab in headless Chromium against the demo server, wide and
   phone-sized: create, rename, add and install a server, deploy, rollback, audit
-  log, links from before. Move, start from the backup, empty and restore were
-  driven there before D92 only; deleting a cluster never was.
+  log, links from before. On 2026-12-24 also: delete a cluster, move a service,
+  start one from its backup, restore a snapshot, empty a server.
 
 Not run: **a real rented server**, joining by itself at the end of the
 installation, certificates from Let's Encrypt (the test uses Caddy's own
