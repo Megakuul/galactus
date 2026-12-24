@@ -553,7 +553,7 @@ func (s *server) addArtifact(sid, name string, body []byte, at time.Time) *artif
 func (s *server) pickAccount(u *user, provider core.AgentKind, prefer string) (*core.Account, error) {
 	now := time.Now()
 	usable := func(a *core.Account) bool {
-		return a.Provider == provider && !a.Disabled && !a.Usage.LimitedUntil.After(now) && s.levelOf(u, kindAccount, a.ID) >= levelUse
+		return a.Provider == provider && !a.Disabled && !a.Usage.LimitedUntil.After(now) && len(a.HeadroomResets(now)) == 0 && s.levelOf(u, kindAccount, a.ID) >= levelUse
 	}
 	if a := s.accounts[prefer]; a != nil && usable(a) {
 		return a, nil

@@ -588,3 +588,21 @@ func TestOldDefaultBecomesAutomatic(t *testing.T) {
 		}
 	}
 }
+
+// What the account's owner keeps free is not spent, not even right before
+// the reset, when the reserve is gone.
+func TestKeptHeadroom(t *testing.T) {
+	w, s, _ := setup(t)
+	w.ideas = []core.Idea{old("i1", "p1")}
+	w.accounts[0].Headroom = 40
+	w.accounts[0].Usage = core.Usage{WindowPercent: 60, WindowResets: t0.Add(time.Minute), WeeklyPercent: 0, UpdatedAt: t0}
+	step(t, s)
+	if len(w.starts) != 0 {
+		t.Fatalf("started on what is kept free: %+v", w.starts)
+	}
+	w.accounts[0].Usage.WindowPercent = 50
+	step(t, s)
+	if len(w.starts) != 1 {
+		t.Fatalf("%d starts with 10 %% to spend", len(w.starts))
+	}
+}

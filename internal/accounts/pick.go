@@ -32,7 +32,10 @@ import (
 // and a fraction of a percent should not outweigh a difference in load. Ties
 // go to the account with fewer active sessions, then to the lower ID so the
 // choice is deterministic.
-const unknownPercent = 50
+//
+// What an account's owner keeps free (Account.Headroom) counts as used in all
+// of this: see Account.Spendable.
+const unknownPercent = core.UnknownPercent
 
 // effectivePercent returns the used percentage of one period as it stands at
 // now.
@@ -69,7 +72,7 @@ func usable(a core.Account, provider core.AgentKind, now time.Time) bool {
 	if a.Disabled || a.Provider != provider {
 		return false
 	}
-	limited, _ := limitedUntil(a.Usage, now)
+	limited, _ := limitedUntil(a.Spendable(now), now)
 	return !limited
 }
 
@@ -89,7 +92,7 @@ func pick(as []core.Account, provider core.AgentKind, prefer string, now time.Ti
 	var cs []cand
 	for _, a := range as {
 		if usable(a, provider, now) {
-			cs = append(cs, cand{a, math.Round(Headroom(a.Usage, now))})
+			cs = append(cs, cand{a, math.Round(Headroom(a.Spendable(now), now))})
 		}
 	}
 	if len(cs) > 0 {
@@ -110,7 +113,7 @@ func pick(as []core.Account, provider core.AgentKind, prefer string, now time.Ti
 		if a.Disabled || a.Provider != provider {
 			continue
 		}
-		if _, until := limitedUntil(a.Usage, now); !until.IsZero() && (e.Until.IsZero() || until.Before(e.Until)) {
+		if _, until := limitedUntil(a.Spendable(now), now); !until.IsZero() && (e.Until.IsZero() || until.Before(e.Until)) {
 			e.Until = until
 		}
 	}

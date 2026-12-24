@@ -9,9 +9,9 @@ import * as data from '../core/data.js';
 import { can, me, mayManage, shares } from '../core/me.js';
 import { openShare, ownerTag, summary } from '../ui/share.js';
 import { agentLabel, agentShort, fmtClock, isZeroTime, plural, usageLimits } from '../lib/format.js';
-import { windowUsedUpAt } from '../lib/usage.js';
+import { blockedUntil, windowUsedUpAt } from '../lib/usage.js';
 import {
-  sheet, confirm, busy, button, iconButton, pill, tag, avatar, meter, countdown, timeEl, toggle, field,
+  sheet, confirm, busy, button, iconButton, pill, tag, avatar, meter, countdown, timeEl, toggle, field, select,
   gate, skeleton, empty, note, section, pageHead, pullToRefresh, toast, toastError,
 } from '../ui/kit.js';
 
@@ -33,22 +33,13 @@ function trainingNote(provider, titled) {
   return t ? h('p', { class: 'ac-hint' }, titled ? h('b', null, 'Training on your data: ') : null, t.where, ' ', h('a', { href: t.url, target: '_blank', rel: 'noopener noreferrer' }, provider === 'antigravity' ? 'How' : 'Open the setting')) : null;
 }
 
+// What an account can keep free, in percent of every limit.
+const HEADROOMS = [0, 5, 10, 15, 20, 25, 30, 40, 50, 60, 75, 90];
+
 const future = (t) => !isZeroTime(t) && new Date(t).getTime() > Date.now();
 const known = (p) => typeof p === 'number' && Number.isFinite(p) && p >= 0;
 
-/**
- * When the account can take work again, or null if it can now. A window at
- * 100% with a reset ahead blocks work just like a limit the provider reported.
- */
-function limitedUntil(a) {
-  const u = a.usage || {};
-  const times = [];
-  if (future(u.limited_until)) times.push(u.limited_until);
-  if (known(u.window_percent) && u.window_percent >= 100 && future(u.window_resets)) times.push(u.window_resets);
-  if (known(u.weekly_percent) && u.weekly_percent >= 100 && future(u.weekly_resets)) times.push(u.weekly_resets);
-  if (!times.length) return null;
-  return times.reduce((m, t) => (new Date(t) > new Date(m) ? t : m));
-}
+const limitedUntil = (a) => blockedUntil(a)?.until ?? null;
 
 /** Whether the account's CLI was asked and had no login. */
 const signedOut = (a) => !!a.info && !isZeroTime(a.info.checked_at) && a.info.logged_in === false;
@@ -81,11 +72,11 @@ async function checkAccount(a, { quiet = false } = {}) {
   return next;
 }
 
-/** Percent left before the tighter of the two windows runs out; null if unknown. */
+/** Percent Galactus may still use of the tighter of the two windows; null if unknown. */
 function headroom(a) {
   const u = a.usage || {};
   const used = [u.window_percent, u.weekly_percent].filter(known);
-  return used.length ? Math.max(0, 100 - Math.max(...used)) : null;
+  return used.length ? Math.max(0, 100 - (a.headroom || 0) - Math.max(...used)) : null;
 }
 
 function poolOf(provider, all) {
@@ -284,6 +275,25 @@ export function mount(root, _params, ctx) {
         input.disabled = false;
       }
     }, 'Keep the 5-hour window running');
+    const freeSel = select(HEADROOMS.map((n) => ({ value: String(n), label: n ? `${n} %` : 'Nothing' })), String(a0.headroom || 0), { aria: { label: 'Keep free for me' } });
+    freeSel.addEventListener('change', async () => {
+      const id = cur.id;
+      const before = cur.headroom || 0;
+      const percent = Number(freeSel.value);
+      data.accounts.patch(id, { headroom: percent });
+      freeSel.disabled = true;
+      try {
+        await api.accounts.setHeadroom(id, percent);
+      } catch (err) {
+        data.accounts.patch(id, { headroom: before });
+        freeSel.value = String(before);
+        toastError(err);
+      } finally {
+        freeSel.disabled = false;
+      }
+    });
+    const freeRow = h('label', { class: 'ac-keep' }, h('span', { class: 'grow' }, 'Keep free for me',
+      h('small', null, 'Galactus stops at this much left of every limit, as if it were used up, and goes on after the reset.')), freeSel);
     // Only where Galactus knows how to start a window.
     const keepRow = a0.provider === 'claude' ? h('label', { class: 'ac-keep' }, keep, h('span', null, 'Keep the 5-hour window running',
       h('small', null, 'Starts the next window right after the last one ends, with one tiny Haiku request, so the reset comes sooner when you need it.'))) : null;
@@ -300,6 +310,7 @@ export function mount(root, _params, ctx) {
       h('div', { class: 'ac-meters' }, winBox, weekBox),
       hint,
       models,
+      freeRow,
       keepRow,
       training,
       h('div', { class: 'ac-facts' }, sessions, updated, shared),
@@ -317,21 +328,22 @@ export function mount(root, _params, ctx) {
       cur = a;
       const u = a.usage || {};
       const st = stateOfAccount(a);
-      const until = limitedUntil(a);
+      const block = blockedUntil(a);
+      const until = block?.until;
       title.textContent = a.label || 'Unnamed account';
       // Switching, logging in, sharing and removing are its owner's.
       const manage = mayManage('account', a.id);
-      for (const x of [pool, login, share, remove, keepRow, training]) if (x) x.hidden = !manage;
+      for (const x of [pool, login, share, remove, freeRow, keepRow, training]) if (x) x.hidden = !manage;
       const said = manage && me.value ? summary('account', a.id) : '';
       shared.hidden = !said;
       if (shared.dataset.t !== said) { shared.dataset.t = said; fill(shared, icon('user'), said); }
       el.dataset.state = st;
-      const key = `${st}|${until || ''}`;
+      const key = `${st}|${until || ''}|${block?.headroom}`;
       if (key !== shown) {
         shown = key;
         fill(state,
           st === 'disabled' ? pill('Disabled', 'muted')
-            : st === 'limited' ? h('span', { class: 'pill', dataset: { tone: 'warning' } }, h('span', null, 'Limited · ', countdown(until, { done: 'ending' })))
+            : st === 'limited' ? h('span', { class: 'pill', dataset: { tone: 'warning' } }, h('span', null, block.headroom ? 'Kept free · ' : 'Limited · ', countdown(until, { done: 'ending' })))
               : st === 'signedout' ? pill('Not logged in', 'warning')
                 : st === 'unknown' ? pill('Usage unknown', 'muted')
                   : pill('Ready', 'ok'));
@@ -377,6 +389,12 @@ export function mount(root, _params, ctx) {
         fill(updated, icon('clock'), isZeroTime(u.updated_at) ? 'Usage never read' : h('span', null, 'Usage read ', timeEl(u.updated_at)));
       }
       if (sw.input.checked === !!a.disabled && !sw.input.disabled) sw.input.checked = !a.disabled;
+      const free = String(a.headroom || 0);
+      if (!freeSel.disabled && freeSel.value !== free) {
+        // Set through the API to something the list does not offer.
+        if (![...freeSel.options].some((o) => o.value === free)) freeSel.append(h('option', { value: free }, `${free} %`));
+        freeSel.value = free;
+      }
       if (keep.input.checked !== !!a.keep_window && !keep.input.disabled) keep.input.checked = !!a.keep_window;
     };
     el.update(a0);

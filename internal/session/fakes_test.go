@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -442,6 +443,24 @@ func (a *fakeAccounts) Pick(_ context.Context, provider core.AgentKind, prefer s
 	}
 	sort.Strings(ids)
 	return a.accounts[ids[0]], nil
+}
+
+func (a *fakeAccounts) List(context.Context) ([]core.Account, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.Collect(maps.Values(a.accounts)), nil
+}
+
+func (a *fakeAccounts) SetHeadroom(_ context.Context, id string, percent int) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	acc, ok := a.accounts[id]
+	if !ok {
+		return core.ErrNotFound
+	}
+	acc.Headroom = percent
+	a.accounts[id] = acc
+	return nil
 }
 
 func (a *fakeAccounts) SetKeepWindow(_ context.Context, id string, on bool) error {

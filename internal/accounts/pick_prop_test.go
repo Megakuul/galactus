@@ -101,7 +101,7 @@ func TestPickProp(t *testing.T) {
 		var as []core.Account
 		for j := range r.Intn(6) {
 			as = append(as, core.Account{
-				ID: string(rune('a' + j)), Provider: providers[r.Intn(2)], Disabled: r.Intn(4) == 0, Usage: randUsage(r, true),
+				ID: string(rune('a' + j)), Provider: providers[r.Intn(2)], Disabled: r.Intn(4) == 0, Headroom: r.Intn(3) * 30, Usage: randUsage(r, true),
 			})
 		}
 		prefer := ""
@@ -119,7 +119,7 @@ func TestPickProp(t *testing.T) {
 				best = a
 				continue
 			}
-			ha, hb := math.Round(Headroom(a.Usage, propNow)), math.Round(Headroom(best.Usage, propNow))
+			ha, hb := math.Round(Headroom(a.Spendable(propNow), propNow)), math.Round(Headroom(best.Spendable(propNow), propNow))
 			if ha > hb || ha == hb && (a.Usage.ActiveSessions < best.Usage.ActiveSessions ||
 				a.Usage.ActiveSessions == best.Usage.ActiveSessions && a.ID < best.ID) {
 				best = a
@@ -135,7 +135,7 @@ func TestPickProp(t *testing.T) {
 				if a.Disabled || a.Provider != core.AgentClaude {
 					continue
 				}
-				if _, until := limitedUntil(a.Usage, propNow); first.IsZero() || until.Before(first) {
+				if _, until := limitedUntil(a.Spendable(propNow), propNow); first.IsZero() || until.Before(first) {
 					first = until
 				}
 			}

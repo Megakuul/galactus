@@ -168,6 +168,26 @@ func AfterTurn(acct core.Account, now time.Time, attempts map[string]time.Time) 
 	return Due{AccountID: acct.ID, At: now, Reason: ReasonTurn}, true
 }
 
+// nearHeadroom: from this many percent before the headroom of an account the
+// numbers are read as often as the provider's policy allows.
+const nearHeadroom = 15
+
+// DuringWork reports whether the usage of an account that keeps headroom is
+// to be read while a session works on it. Turns can take hours, and its owner
+// may use the subscription elsewhere, which no session would report.
+func DuringWork(acct core.Account, now time.Time, attempts map[string]time.Time) (Due, bool) {
+	pol, ok := PolicyFor(acct.Provider)
+	if !ok || !pol.Background || acct.Disabled || acct.Headroom <= 0 {
+		return Due{}, false
+	}
+	u := acct.Spendable(now)
+	near := max(u.WindowPercent, u.WeeklyPercent) >= 100-nearHeadroom
+	if !near && now.Sub(u.UpdatedAt) < pol.StaleAfter || earliest(u, attempts[acct.ID], pol, true).After(now) {
+		return Due{}, false
+	}
+	return Due{AccountID: acct.ID, At: now, Reason: ReasonStale}, true
+}
+
 func unknownUsage(u core.Usage) bool {
 	return u.UpdatedAt.IsZero() || (u.WindowPercent < 0 && u.WeeklyPercent < 0 && u.LimitedUntil.IsZero())
 }

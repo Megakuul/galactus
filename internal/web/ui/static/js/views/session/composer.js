@@ -5,12 +5,14 @@
 
 import { h, icon, mount, isTouch } from '../../core/dom.js';
 import * as api from '../../core/api.js';
+import * as data from '../../core/data.js';
 import * as prefs from '../../core/prefs.js';
 import { mayUse, shares } from '../../core/me.js';
 import { fmtBytes, plural, debounce, agentShort } from '../../lib/format.js';
 import { fuzzy } from '../../lib/fuzzy.js';
 import { byPriority } from '../../lib/priority.js';
 import { closedText } from '../../lib/cleanup.js';
+import { blockedUntil } from '../../lib/usage.js';
 import { markdown } from '../../ui/content.js';
 import { busy, toast, toastError, menu, iconButton, countdown, button } from '../../ui/kit.js';
 import { priorityFlag } from '../../ui/priority.js';
@@ -339,7 +341,7 @@ export function createComposer(model, opts) {
     let content = null;
     if (sess.state === 'limited') {
       const tryNow = button('Try now', { size: 'sm', title: 'Ask the account again although its limit has not lifted yet', onclick: () => busy(tryNow, () => model.resume()).catch(() => {}) });
-      content = [icon('hourglass'), h('span', { class: 'grow' }, 'The account hit its usage limit', sess.limited_until ? [' · lifts in ', countdown(sess.limited_until, { done: 'a moment' })] : null,
+      content = [icon('hourglass'), h('span', { class: 'grow' }, blockedUntil(data.accounts.get(sess.account_id) || {})?.headroom ? 'Only what the account\'s owner keeps free is left' : 'The account hit its usage limit', sess.limited_until ? [' · lifts in ', countdown(sess.limited_until, { done: 'a moment' })] : null,
         model.autoResume.value == null ? null : model.autoResume.value ? ', then the session continues by itself' : sess.queued_messages ? ', then your message is delivered' : ', then it waits for you'),
         tryNow, button('Hand off', { size: 'sm', onclick: opts.onHandoff })];
       banner.dataset.tone = 'warning';

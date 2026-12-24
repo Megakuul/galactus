@@ -128,7 +128,7 @@ func TestAccounts(t *testing.T) {
 		isNotFound(t, err)
 		isNotFound(t, s.DeleteAccount(ctx, "nope"))
 
-		full := core.Account{ID: "a1", Provider: core.AgentClaude, Label: "work", ConfigDir: "/var/lib/x", Disabled: true, KeepWindow: true,
+		full := core.Account{ID: "a1", Provider: core.AgentClaude, Label: "work", ConfigDir: "/var/lib/x", Disabled: true, KeepWindow: true, Headroom: 25,
 			Usage: core.Usage{WindowPercent: 42.5, WeeklyPercent: -1, WindowResets: ts(time.Hour), WeeklyResets: ts(48 * time.Hour),
 				LimitedUntil: ts(2 * time.Hour), UpdatedAt: ts(0), ActiveSessions: 3}}
 		zero := core.Account{ID: "a0"}

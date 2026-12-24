@@ -157,6 +157,7 @@ func (s *Server) routes() {
 	h("POST /accounts/{id}/disabled", ruleOn(access.Account, access.Manage), s.setAccountDisabled)
 	h("GET /accounts/{id}/login", ruleOn(access.Account, access.Manage), s.accountLogin)
 	h("POST /accounts/{id}/keep-window", ruleOn(access.Account, access.Manage), s.setKeepWindow)
+	h("POST /accounts/{id}/headroom", ruleOn(access.Account, access.Manage), s.setHeadroom)
 	h("POST /accounts/{id}/check", ruleOn(access.Account, access.Use), s.checkAccount)
 	h("GET /agents", ruleOpen, s.listAgents)
 
@@ -1450,6 +1451,24 @@ func (s *Server) setAccountDisabled(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.deps.Accounts.SetDisabled(r.Context(), r.PathValue("id"), *in.Disabled); err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, empty)
+}
+
+func (s *Server) setHeadroom(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Percent *int `json:"percent"`
+	}
+	if !readJSON(w, r, &in, false) {
+		return
+	}
+	if in.Percent == nil {
+		httpError(w, http.StatusBadRequest, "percent is required")
+		return
+	}
+	if err := s.deps.Accounts.SetHeadroom(r.Context(), r.PathValue("id"), *in.Percent); err != nil {
 		s.writeErr(w, r, err)
 		return
 	}

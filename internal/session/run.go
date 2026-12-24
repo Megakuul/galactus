@@ -59,9 +59,20 @@ type turn struct {
 	// forAttach: the turn is stopped to make room for a terminal and is
 	// continued after the terminal is detached.
 	forAttach atomic.Bool
+	// forHeadroom: the turn is stopped because the account has only left
+	// what its owner keeps free, and is continued after the reset.
+	forHeadroom atomic.Bool
 }
 
 func (t *turn) stop() { t.once.Do(func() { close(t.interrupt) }) }
+
+// stopForHeadroom is stop, unless somebody else has stopped the turn before.
+func (t *turn) stopForHeadroom() {
+	t.once.Do(func() {
+		t.forHeadroom.Store(true)
+		close(t.interrupt)
+	})
+}
 
 // run is the runtime of one session in this process.
 type run struct {
@@ -473,6 +484,7 @@ func (r *run) loop() {
 		}
 		idle.Stop()
 		for {
+			r.gateHeadroom()
 			msg, t, ok := r.next()
 			if !ok {
 				break
@@ -581,13 +593,21 @@ func (r *run) runTurn(t *turn, msg message) {
 	}
 	r.deltas.flush()
 
+	keepUntil, kept := r.stoppedForHeadroom(t, end.Interrupted && end.Limit == nil)
+	if kept {
+		// The process only holds memory until the reset. Before stateMu is
+		// taken: what it still says may need it.
+		r.stopProc(true)
+	}
+
 	// From here to the final state nothing else may set the state: the
 	// question watcher would otherwise put a finished turn back to waiting.
 	r.stateMu.Lock()
 	defer r.stateMu.Unlock()
 	r.mu.Lock()
 	r.turn = nil
-	if end.Limit != nil || end.Failed {
+	kept = kept && r.meta.Pause == nil && !r.moving
+	if end.Limit != nil || end.Failed || kept {
 		r.hold = true
 	}
 	finished := end.Limit == nil && !end.Failed && !end.Interrupted
@@ -634,6 +654,8 @@ func (r *run) runTurn(t *turn, msg message) {
 		}
 	case end.Limit != nil:
 		r.limited(end)
+	case kept:
+		r.keepHeadroom(keepUntil, true)
 	case end.Failed:
 		r.setState(core.SessionFailed, firstNonEmpty(end.Message, "the turn failed")+" (send a message to try again)")
 	case end.Interrupted && t.forAttach.Load():

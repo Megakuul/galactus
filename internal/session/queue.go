@@ -75,6 +75,8 @@ func (r *run) enqueue(msg message, front bool) (string, error) {
 	// (front) is the way to insist.
 	if !msg.Auto && !front {
 		r.holdForAccount()
+	} else if !msg.Auto {
+		r.useHeadroom()
 	}
 	r.mu.Lock()
 	if r.closed {

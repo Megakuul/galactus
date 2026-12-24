@@ -193,3 +193,30 @@ func TestPolicyFor(t *testing.T) {
 		t.Error("gemini has no probe")
 	}
 }
+
+func TestDuringWork(t *testing.T) {
+	now := testNow
+	ago := func(d time.Duration) time.Time { return now.Add(-d) }
+	for _, c := range []struct {
+		name     string
+		kind     core.AgentKind
+		headroom int
+		u        core.Usage
+		attempt  time.Time
+		want     bool
+	}{
+		{"nothing kept", core.AgentClaude, 0, usage(90, 10, ago(time.Hour)), time.Time{}, false},
+		{"far away and fresh", core.AgentClaude, 20, usage(30, 10, ago(3*time.Minute)), time.Time{}, false},
+		{"far away and old", core.AgentClaude, 20, usage(30, 10, ago(5*time.Minute)), time.Time{}, true},
+		{"near", core.AgentClaude, 20, usage(70, 10, ago(3*time.Minute)), time.Time{}, true},
+		{"near within the floor", core.AgentClaude, 20, usage(70, 10, ago(time.Minute)), time.Time{}, false},
+		{"failed a moment ago", core.AgentCodex, 20, usage(70, 10, ago(time.Hour)), ago(5 * time.Minute), false},
+		{"no background requests", core.AgentAntigravity, 20, usage(70, 10, ago(time.Hour)), time.Time{}, false},
+	} {
+		a := acct("a", c.kind, c.u)
+		a.Headroom = c.headroom
+		if _, got := DuringWork(a, now, map[string]time.Time{"a": c.attempt}); got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+}

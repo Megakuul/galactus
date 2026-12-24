@@ -26,7 +26,7 @@ func (r *run) limited(end agent.TurnEnd) {
 			queued++
 		}
 	}
-	r.meta.LimitedMidTurn = true
+	r.meta.LimitedMidTurn, r.meta.HeadroomHeld = true, false
 	auto := r.meta.autoResume()
 	r.mu.Unlock()
 	r.saveMeta()
@@ -159,6 +159,7 @@ func (m *Manager) watchLimits(poll time.Duration) {
 		case <-tick.C:
 		}
 		m.continueLimited(time.Now())
+		m.guardHeadroom(time.Now())
 	}
 }
 
@@ -168,12 +169,23 @@ func (m *Manager) continueLimited(now time.Time) {
 	if err != nil {
 		return
 	}
-	due := map[string][]core.Session{}
+	due, metas := map[string][]core.Session{}, map[string]sessionMeta{}
 	for _, s := range sessions {
-		if s.State != core.SessionLimited || s.LimitedUntil.IsZero() || now.Before(s.LimitedUntil) {
+		if s.State != core.SessionLimited || s.LimitedUntil.IsZero() {
 			continue
 		}
-		if meta, err := m.loadMeta(ctx, s.ID); err == nil && (meta.autoResume() || meta.LimitMessage) {
+		meta, err := m.loadMeta(ctx, s.ID)
+		if err != nil {
+			continue
+		}
+		if now.Before(s.LimitedUntil) {
+			if !meta.HeadroomHeld || !m.headroomFreed(ctx, s, meta, now) {
+				continue
+			}
+			s.LimitedUntil = now
+		}
+		if meta.autoResume() || meta.LimitMessage {
+			metas[s.ID] = meta
 			due[s.AccountID] = append(due[s.AccountID], s)
 		}
 	}
@@ -182,11 +194,16 @@ func (m *Manager) continueLimited(now time.Time) {
 		slices.SortFunc(list, func(a, b core.Session) int {
 			return cmp.Or(a.UpdatedAt.Compare(b.UpdatedAt), cmp.Compare(a.ID, b.ID))
 		})
-		var blockedUntil time.Time
-		if a, err := m.deps.Accounts.Get(ctx, accountID); err == nil {
-			_, blockedUntil = a.Usage.Blocked(now)
-		}
+		a, accErr := m.deps.Accounts.Get(ctx, accountID)
 		for _, s := range list {
+			var blockedUntil time.Time
+			headroom := false
+			if accErr == nil {
+				_, blockedUntil = a.Usage.Blocked(now)
+				if t := metas[s.ID].headroomUntil(a, now); t.After(blockedUntil) {
+					blockedUntil, headroom = t, true
+				}
+			}
 			if blockedUntil.IsZero() && !m.mayTry(accountID, s, now) {
 				continue
 			}
@@ -198,7 +215,7 @@ func (m *Manager) continueLimited(now time.Time) {
 			if !blockedUntil.IsZero() {
 				// Another session ran into a limit meanwhile, or the week
 				// is used up as well.
-				r.postpone(blockedUntil)
+				r.postpone(blockedUntil, headroom)
 				continue
 			}
 			if !r.resumeAfterLimit(false) {
@@ -225,18 +242,27 @@ func (m *Manager) mayTry(accountID string, s core.Session, now time.Time) bool {
 	return true
 }
 
-// postpone moves the time a limited session waits for.
-func (r *run) postpone(until time.Time) {
+// postpone moves the time a limited session waits for. headroom: it is what
+// the account's owner keeps free that it has to wait for.
+func (r *run) postpone(until time.Time, headroom bool) {
 	r.stateMu.Lock()
 	defer r.stateMu.Unlock()
 	r.mu.Lock()
 	ok := !r.closed && r.turn == nil && r.s.State == core.SessionLimited && r.s.LimitedUntil.Before(until)
+	if ok {
+		r.meta.HeadroomHeld = headroom
+	}
 	r.mu.Unlock()
 	if !ok {
 		return
 	}
+	r.saveMeta()
 	r.update(func(s *core.Session) { s.LimitedUntil = until })
-	r.note(fmt.Sprintf("the account is at a usage limit until %s; the session waits until then", until.Format(time.RFC3339)),
+	why := "the account is at a usage limit"
+	if headroom {
+		why = "the account has only left what its owner keeps free"
+	}
+	r.note(fmt.Sprintf("%s until %s; the session waits until then", why, until.Format(time.RFC3339)),
 		map[string]any{"auto_resume": true})
 }
 
@@ -246,6 +272,9 @@ func (r *run) postpone(until time.Time) {
 // whether the agent has something to do now. insist is the user's "try now",
 // whatever the time and the session's settings say.
 func (r *run) resumeAfterLimit(insist bool) bool {
+	if insist {
+		r.useHeadroom()
+	}
 	r.stateMu.Lock()
 	r.mu.Lock()
 	ok := !r.closed && r.hold && r.turn == nil && r.s.State == core.SessionLimited && (insist ||
@@ -255,7 +284,7 @@ func (r *run) resumeAfterLimit(insist bool) bool {
 	midTurn := r.meta.LimitedMidTurn && (insist || r.meta.autoResume())
 	if ok {
 		r.hold = false
-		r.meta.LimitedMidTurn, r.meta.LimitMessage = false, false
+		r.meta.LimitedMidTurn, r.meta.LimitMessage, r.meta.HeadroomHeld = false, false, false
 	}
 	queued := len(r.queue)
 	r.mu.Unlock()
@@ -295,26 +324,33 @@ func (r *run) holdForAccount() {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	a, err := r.m.deps.Accounts.Get(ctx, r.account.ID)
-	if err != nil || !a.Usage.LimitedUntil.After(time.Now()) {
+	if err != nil {
 		return
 	}
 	r.stateMu.Lock()
 	defer r.stateMu.Unlock()
 	r.mu.Lock()
-	rest := !r.closed && !r.attached && !r.moving && r.turn == nil && !r.selfTurn && len(r.tasks) == 0 && len(r.queue) == 0 &&
+	now := time.Now()
+	until := r.meta.waitsUntil(a, now)
+	headroom := !until.IsZero() && until.After(a.Usage.LimitedUntil)
+	rest := !until.IsZero() && !r.closed && !r.attached && !r.moving && r.turn == nil && !r.selfTurn && len(r.tasks) == 0 && len(r.queue) == 0 &&
 		r.meta.Pause == nil && (r.s.State == core.SessionIdle || r.s.State == core.SessionFailed)
 	if rest {
 		r.hold = true
-		r.meta.LimitedMidTurn = false
+		r.meta.LimitedMidTurn, r.meta.HeadroomHeld = false, headroom
 	}
 	r.mu.Unlock()
 	if !rest {
 		return
 	}
 	r.saveMeta()
-	r.update(func(s *core.Session) { s.State, s.LimitedUntil = core.SessionLimited, a.Usage.LimitedUntil })
+	r.update(func(s *core.Session) { s.State, s.LimitedUntil = core.SessionLimited, until })
+	if headroom {
+		r.note(headroomDetail(a, until)+" The session starts working then, or when you choose to go on now.", nil)
+		return
+	}
 	r.note(fmt.Sprintf("the %s account %q is at its usage limit until %s; the session starts working when it has lifted", r.s.Agent,
-		firstNonEmpty(a.Label, a.ID), a.Usage.LimitedUntil.Format(time.RFC3339)), nil)
+		firstNonEmpty(a.Label, a.ID), until.Format(time.RFC3339)), nil)
 }
 
 // SetAutoResume turns the automatic continuation after a usage limit on or

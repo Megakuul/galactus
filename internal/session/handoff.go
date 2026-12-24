@@ -356,8 +356,10 @@ func (m *Manager) handoffMemory(old *run, targetName string) string {
 	prev := old.session()
 	now := time.Now()
 	limited := prev.State == core.SessionLimited && (prev.LimitedUntil.IsZero() || prev.LimitedUntil.After(now))
-	if acc, err := m.deps.Accounts.Get(context.Background(), prev.AccountID); err == nil && acc.Usage.LimitedUntil.After(now) {
-		limited = true
+	if acc, err := m.deps.Accounts.Get(context.Background(), prev.AccountID); err == nil {
+		old.mu.Lock()
+		limited = limited || !old.meta.waitsUntil(acc, now).IsZero()
+		old.mu.Unlock()
 	}
 	file := filepath.Join(old.base, "state", handoverFile)
 	// One left by an earlier attempt must not pass for this one's.

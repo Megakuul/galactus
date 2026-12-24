@@ -222,8 +222,12 @@ type Account struct {
 	// KeepWindow: start the next usage window as soon as the last one ended,
 	// with one tiny request, so that its reset is not put off until somebody
 	// needs the account. Off unless the owner turns it on.
-	KeepWindow bool  `json:"keep_window"`
-	Usage      Usage `json:"usage"`
+	KeepWindow bool `json:"keep_window"`
+	// Headroom is the part of every usage limit of the account, in percent,
+	// that Galactus leaves to its owner: at 20 a limit counts as reached at
+	// 80 % used. 0 to MaxHeadroom.
+	Headroom int   `json:"headroom"`
+	Usage    Usage `json:"usage"`
 	// Info is what the account's CLI said about itself when it was last
 	// asked: the plan, the CLI's version and the models it offers.
 	Info AgentInfo `json:"info"`
@@ -363,6 +367,58 @@ func (u Usage) Blocked(now time.Time) (bool, time.Time) {
 	return !until.IsZero(), until
 }
 
+// MaxHeadroom is the most an account may keep free; with more there would be
+// nothing left to work with.
+const MaxHeadroom = 90
+
+// UnknownPercent is what a limit nothing is known about counts as used where
+// accounts are compared.
+const UnknownPercent = 50
+
+// Spendable is the account's usage as Galactus has to see it: the headroom
+// its owner keeps counts as used, so Blocked says when Galactus must stop and
+// what is left is what it may use. A limit nothing is known about never
+// blocks, whatever the headroom.
+func (a Account) Spendable(now time.Time) Usage {
+	u := a.Usage
+	if a.Headroom <= 0 {
+		return u
+	}
+	keep := func(pct *float64, resets *time.Time, none bool) {
+		switch {
+		case none:
+			return
+		case !resets.IsZero() && !resets.After(now): // a fresh period
+			*pct, *resets = float64(a.Headroom), time.Time{}
+		case *pct < 0:
+			*pct = min(UnknownPercent+float64(a.Headroom), 99)
+		default:
+			*pct = min(*pct+float64(a.Headroom), 100)
+		}
+	}
+	keep(&u.WindowPercent, &u.WindowResets, u.NoWindow)
+	keep(&u.WeeklyPercent, &u.WeeklyResets, u.NoWeekly)
+	return u
+}
+
+// HeadroomResets returns when the limits reset of which only the headroom is
+// left (or less); empty while Galactus may use the account. Like in Blocked a
+// limit counts only while its reset is known and ahead.
+func (a Account) HeadroomResets(now time.Time) []time.Time {
+	if a.Headroom <= 0 {
+		return nil
+	}
+	var out []time.Time
+	u := a.Spendable(now)
+	if u.WindowPercent >= 100 && u.WindowResets.After(now) {
+		out = append(out, u.WindowResets)
+	}
+	if u.WeeklyPercent >= 100 && u.WeeklyResets.After(now) {
+		out = append(out, u.WeeklyResets)
+	}
+	return out
+}
+
 type Accounts interface {
 	List(ctx context.Context) ([]Account, error)
 	Get(ctx context.Context, id string) (Account, error)
@@ -373,6 +429,8 @@ type Accounts interface {
 	SetDisabled(ctx context.Context, id string, disabled bool) error
 	// SetKeepWindow turns Account.KeepWindow on or off.
 	SetKeepWindow(ctx context.Context, id string, on bool) error
+	// SetHeadroom sets Account.Headroom, 0 to MaxHeadroom.
+	SetHeadroom(ctx context.Context, id string, percent int) error
 	// Pick chooses the account with the most usage left for the provider.
 	// prefer, if non-empty and usable, wins.
 	Pick(ctx context.Context, provider AgentKind, prefer string) (Account, error)

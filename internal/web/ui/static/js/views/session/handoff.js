@@ -5,6 +5,7 @@ import { h, icon } from '../../core/dom.js';
 import * as api from '../../core/api.js';
 import * as data from '../../core/data.js';
 import { agentLabel, isZeroTime } from '../../lib/format.js';
+import { blockedUntil } from '../../lib/usage.js';
 import { sheet, busy, toast, avatar, pill, countdown, note, empty, button, field, select } from '../../ui/kit.js';
 
 /** Whether an account can take work now, and why not. */
@@ -12,6 +13,8 @@ export function accountState(a, now = Date.now()) {
   const u = a.usage || {};
   if (a.disabled) return { usable: false, label: 'Disabled', tone: 'muted' };
   if (!isZeroTime(u.limited_until) && new Date(u.limited_until).getTime() > now) return { usable: false, label: 'Limited', tone: 'warning', until: u.limited_until };
+  const block = blockedUntil(a, now);
+  if (block?.headroom) return { usable: false, label: 'Rest is kept free', tone: 'warning', until: block.until };
   if (u.window_percent >= 100) return { usable: false, label: 'Window used up', tone: 'warning', until: u.window_resets };
   return { usable: true, label: u.window_percent >= 0 ? `${Math.round(100 - u.window_percent)}% left` : 'Usage unknown', tone: u.window_percent >= 80 ? 'warning' : 'ok' };
 }

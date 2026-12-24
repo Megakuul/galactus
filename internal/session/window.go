@@ -53,7 +53,7 @@ func windowDue(a core.Account, last windowRecord, now time.Time) bool {
 	}
 	// Nothing may be started while nothing can be used: the week is gone,
 	// or the provider said no.
-	if blocked, _ := a.Usage.Blocked(now); blocked || a.Usage.WindowResets.After(now) {
+	if blocked, _ := a.Spendable(now).Blocked(now); blocked || a.Usage.WindowResets.After(now) {
 		return false
 	}
 	// The usage does not show a running window. Right after a start it may

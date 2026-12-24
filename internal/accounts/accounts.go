@@ -308,6 +308,13 @@ func (p *Pool) SetKeepWindow(ctx context.Context, id string, on bool) error {
 	return p.change(ctx, id, func(a *core.Account) { a.KeepWindow = on })
 }
 
+func (p *Pool) SetHeadroom(ctx context.Context, id string, percent int) error {
+	if percent < 0 || percent > core.MaxHeadroom {
+		return fmt.Errorf("%w: the headroom of an account is 0 to %d percent, got %d", core.ErrInvalid, core.MaxHeadroom, percent)
+	}
+	return p.change(ctx, id, func(a *core.Account) { a.Headroom = percent })
+}
+
 // change edits one stored account and publishes the result.
 func (p *Pool) change(ctx context.Context, id string, edit func(a *core.Account)) error {
 	p.mu.Lock()

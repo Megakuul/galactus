@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { windowUsedUpAt, WINDOW_MS } from '../ui/static/js/lib/usage.js';
+import { blockedUntil, windowUsedUpAt, WINDOW_MS } from '../ui/static/js/lib/usage.js';
 
 const now = Date.parse('2026-12-22T12:00:00Z');
 const at = (min) => new Date(now + min * 60_000).toISOString();
@@ -24,4 +24,15 @@ test('no forecast when the window resets first or the pace is unknown', () => {
 
 test('old numbers do not forecast a moment that has passed', () => {
   assert.equal(windowUsedUpAt(usage(90, { updated_at: at(-60) }), now), null);
+});
+
+test('what the owner keeps free blocks an account before its limit does', () => {
+  const acct = (headroom, u) => ({ headroom, usage: { weekly_percent: 10, weekly_resets: at(5000), ...u } });
+  assert.equal(blockedUntil(acct(0, usage(85)), now), null);
+  assert.equal(blockedUntil(acct(10, usage(85)), now), null);
+  assert.deepEqual(blockedUntil(acct(20, usage(85)), now), { until: at(180), headroom: true });
+  assert.deepEqual(blockedUntil(acct(20, usage(100)), now), { until: at(180), headroom: false });
+  assert.deepEqual(blockedUntil(acct(20, usage(85, { weekly_percent: 80 })), now), { until: at(5000), headroom: true });
+  assert.equal(blockedUntil(acct(20, usage(85, { window_resets: at(-1) })), now), null);
+  assert.equal(blockedUntil(acct(20, usage(-1)), now), null);
 });

@@ -289,7 +289,7 @@ func applyMigrations(ctx context.Context, db *sql.DB, ms []migration) error {
 
 const (
 	projectCols = "id, slug, name, github_repo, default_branch, default_agent, account_id, created_at, archived, ai_traces, audience, delivery, auto_push"
-	accountCols = "id, provider, label, config_dir, disabled, usage, info, keep_window"
+	accountCols = "id, provider, label, config_dir, disabled, usage, info, keep_window, headroom"
 	sessionCols = "id, project_id, account_id, agent, title, state, branch, agent_ref, handoff_from, created_at, updated_at, " +
 		"checkout_id, limited_until, model, effort, queued_messages"
 	eventCols    = "session_id, seq, time, kind, data"
@@ -601,14 +601,14 @@ func (s *Store) PutAccount(ctx context.Context, a core.Account) error {
 		return e.err
 	}
 	_, err := s.exec(ctx, s.putAccount, "put account",
-		a.ID, string(a.Provider), a.Label, a.ConfigDir, boolInt(a.Disabled), usage, info, boolInt(a.KeepWindow))
+		a.ID, string(a.Provider), a.Label, a.ConfigDir, boolInt(a.Disabled), usage, info, boolInt(a.KeepWindow), a.Headroom)
 	return err
 }
 
 func scanAccount(r scanner) (core.Account, error) {
 	var a core.Account
 	var provider, usage, info string
-	if err := r.Scan(&a.ID, &provider, &a.Label, &a.ConfigDir, &a.Disabled, &usage, &info, &a.KeepWindow); err != nil {
+	if err := r.Scan(&a.ID, &provider, &a.Label, &a.ConfigDir, &a.Disabled, &usage, &info, &a.KeepWindow, &a.Headroom); err != nil {
 		return a, wrapScan(err)
 	}
 	a.Provider = core.AgentKind(provider)

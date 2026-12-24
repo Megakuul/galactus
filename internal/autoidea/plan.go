@@ -18,7 +18,7 @@ const (
 	minLeft = 5
 	// unknownPercent is what an account that reports nothing counts as
 	// used, like in the account pool.
-	unknownPercent = 50
+	unknownPercent = core.UnknownPercent
 
 	// What a session at work is expected to use yet, in percent of each
 	// allowance. Usage is only known minutes later, so without this several

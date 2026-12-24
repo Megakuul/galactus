@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	dg "github.com/bwmarrin/discordgo"
 
@@ -706,6 +708,11 @@ func (b *Bot) cmdUsage(i *dg.Interaction) {
 		}
 		if u.LimitedUntil.After(now) {
 			l += " · ⏳ limited until " + discordTime(u.LimitedUntil)
+		} else if resets := a.HeadroomResets(now); len(resets) > 0 {
+			l += " · ⏳ kept free until " + discordTime(slices.MaxFunc(resets, time.Time.Compare))
+		}
+		if a.Headroom > 0 {
+			l += fmt.Sprintf(" · keeps %d%% free", a.Headroom)
 		}
 		if u.ActiveSessions > 0 {
 			l += fmt.Sprintf(" · %d session%s", u.ActiveSessions, plural(u.ActiveSessions))

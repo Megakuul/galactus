@@ -361,6 +361,11 @@ func (m *Manager) watchAccounts(poll, startDelay time.Duration) {
 			}
 		}
 		for _, a := range accounts {
+			if d, ok := usageprobe.DuringWork(a, now, attempts); ok && m.accountBusy(a.ID) {
+				due[d.AccountID] = true
+			}
+		}
+		for _, a := range accounts {
 			if ctx.Err() != nil {
 				return
 			}

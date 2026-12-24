@@ -2,6 +2,29 @@
 
 import { isZeroTime } from './format.js';
 
+const future = (t, now) => !isZeroTime(t) && new Date(t).getTime() > now;
+
+/**
+ * When Galactus can use the account again, or null if it can now. A limit is
+ * used up at 100 %, or earlier by what the account's owner keeps free
+ * (`headroom`), and blocks work until its reset like a limit the provider
+ * reported.
+ * @returns {{until: string, headroom: boolean} | null} headroom: only what is
+ *   kept free is in the way
+ */
+export function blockedUntil(a, now = Date.now()) {
+  const u = a.usage || {};
+  const latest = (full) => {
+    const times = [];
+    if (future(u.limited_until, now)) times.push(u.limited_until);
+    if (Number.isFinite(u.window_percent) && u.window_percent >= full && future(u.window_resets, now)) times.push(u.window_resets);
+    if (Number.isFinite(u.weekly_percent) && u.weekly_percent >= full && future(u.weekly_resets, now)) times.push(u.weekly_resets);
+    return times.length ? times.reduce((m, t) => (new Date(t) > new Date(m) ? t : m)) : null;
+  };
+  const until = latest(100 - (a.headroom || 0));
+  return until && { until, headroom: !latest(100) };
+}
+
 export const WINDOW_MS = 5 * 3600_000;
 
 // Before this much of the window has passed, or this little is used, a pace

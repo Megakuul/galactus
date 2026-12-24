@@ -414,8 +414,10 @@ func (s *Service) account(ctx context.Context, all []core.Account, agent core.Ag
 			continue
 		}
 		usable++
-		usage := expect(a.Usage, others(a), now)
-		free, t := spare(usage, reserve, now)
+		// What the account's owner keeps free is off limits up to the reset;
+		// the reserve comes on top, as far as the rest has room for it.
+		usage := expect(a.Spendable(now), others(a), now)
+		free, t := spare(usage, min(reserve, float64(100-a.Headroom-minLeft)), now)
 		if !free {
 			if !t.IsZero() && (at.IsZero() || t.Before(at)) {
 				at = t

@@ -944,6 +944,12 @@ type sessionMeta struct {
 	// LimitMessage: the user wrote something for after the limit, so the
 	// session continues when it lifts even with AutoResume off.
 	LimitMessage bool `json:"limit_message,omitempty"`
+	// HeadroomHeld: the session waits because only what the account's owner
+	// keeps free is left, not because the provider refused (headroom.go).
+	HeadroomHeld bool `json:"headroom_held,omitempty"`
+	// HeadroomUsed are the resets of the limits whose headroom the user let
+	// this session use.
+	HeadroomUsed []time.Time `json:"headroom_used,omitempty"`
 	// Limits counts the usage limits since the last finished turn.
 	Limits int `json:"limits,omitempty"`
 	// DelegateOf is the ID of the session this one does one isolated task
