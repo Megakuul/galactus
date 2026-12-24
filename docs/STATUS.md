@@ -502,6 +502,12 @@ of the three binaries, `go-lock`, `go-vet`, `self-update`; the built galactusd
 started and answered `/healthz`. `galactus fetch` syncs the tree first and so
 undoes a tracked file that a job changed: print the new lock from the job instead.
 
+`internal/guard` was missing the same way later. The derivations of the binaries
+now have all sources and modules, so a package that the lock does not name is
+compiled there. Run on `linus.laptop.nix`: galactusd, galactus and galactus-node
+(Linux and Windows) built with the current lock and with `internal/guard` taken
+out of it. A new version of a module still needs the lock renewed.
+
 ### The server's own update in Fleet (D97): what was run
 
 - **The script** (`checks.self-update`): the real one with stand-ins for Nix,

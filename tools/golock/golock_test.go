@@ -1,7 +1,6 @@
 // Package golock holds a test only: gobuild-nix.lock must name the packages of
-// this repository and the imports between them. The Nix build gives a package
-// nothing but what the lock names, so a missing one stops the build, and with
-// it the update of the server, while `go build` and `go vet` see nothing.
+// this repository and the imports between them. The Nix build compiles what
+// the lock does not name again for every binary, which nothing else reports.
 package golock
 
 import (
@@ -81,7 +80,7 @@ func TestLockNamesEveryImport(t *testing.T) {
 	}
 	slices.Sort(missing)
 	if missing = slices.Compact(missing); len(missing) > 0 {
-		t.Fatalf("gobuild-nix.lock is out of date, the Nix build would fail; run: nix run path:.#update-go-lock\nmissing:\n  %s",
+		t.Fatalf("gobuild-nix.lock is out of date, Nix rebuilds more than it needs to; run: nix run path:.#update-go-lock\nmissing:\n  %s",
 			strings.Join(missing, "\n  "))
 	}
 }

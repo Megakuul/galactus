@@ -46,11 +46,12 @@ stdenv.mkDerivation {
   pname = cmd + suffix;
   inherit version;
 
-  src = parts.packageSrc path;
+  src = parts.allSrc;
 
   nativeBuildInputs = [ parts.goSet.hooks.goAppHook ];
-  # The packages and modules it is made of.
-  buildInputs = main.propagatedBuildInputs;
+  # The compiled packages it is made of, and every module: a package that the
+  # lock does not name yet is compiled here and may need any of them.
+  buildInputs = lib.unique (main.propagatedBuildInputs ++ parts.modules);
   dontPatch = true;
   dontUpdateAutotoolsGnuConfigScripts = true;
 
