@@ -1010,8 +1010,8 @@ after them; a failed turn and a session that could not start; interrupted
 sessions, limited accounts, Antigravity; no closing before the check. Through
 the whole stack (`internal/e2e`, `TestQuestions`): an answer reaches a session
 that stopped and is not sent when `galactus ask` got it. Settings > Follow-up
-was looked at in headless Chromium against the demo server, light, desktop only;
-the line in a session's side panel was not. The tests that need bubblewrap were
+and the line in a session's side panel were looked at in headless Chromium
+against the demo server, light; the settings also phone-sized. The tests that need bubblewrap were
 not run for this: the job containers of the nodes refuse to set a hostname. A
 session of a blocked user is left alone until they are unblocked (tested with a
 stand-in guard). `TestCommitsOfTwoUsers/bare` fails with and without this
