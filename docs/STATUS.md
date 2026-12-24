@@ -232,9 +232,9 @@ sandbox fails ("Can't set hostname", `internal/sandbox`, parts of
 After a restart of galactusd every session that was working continues (D51):
 tested per CLI stand-in for an orderly stop and a crash, and end to end for
 both; not with a real CLI. Sessions stopped by a galactusd from before this
-are recognised by their last event, for a day. An idea with attachments
-whose session is created in the very moment of a shutdown can be left without
-its first message.
+are recognised by their last event, for a day. An idea with
+attachments whose session was created just before galactusd stopped gets its
+message at the next start (unit test only).
 
 ### Machines and setup (D48 to D50, D55, R7.1)
 

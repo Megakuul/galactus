@@ -68,6 +68,7 @@ type world struct {
 	denied   map[string]bool // "user kind id"
 	// continuing are the sessions about to continue after a restart.
 	continuing map[string]bool
+	events     map[string][]core.Event
 
 	nodes []core.Node
 
@@ -149,6 +150,9 @@ func (s sessions) Start(ctx context.Context, in core.StartSession) (core.Session
 func (s sessions) Send(_ context.Context, id, text string) error {
 	s.sent = append(s.sent, id+": "+text)
 	return nil
+}
+func (s sessions) Events(_ context.Context, id string, _ int64, _ int) ([]core.Event, error) {
+	return s.events[id], nil
 }
 func (s sessions) Continuing(id string) bool { return s.continuing[id] }
 func (s sessions) CheckAccount(_ context.Context, id string) (core.Account, error) {
@@ -615,5 +619,30 @@ func TestKeptHeadroom(t *testing.T) {
 	step(t, s)
 	if len(w.starts) != 1 {
 		t.Fatalf("%d starts with 10 %% to spend", len(w.starts))
+	}
+}
+
+func TestIdeaWithFilesIsDeliveredAfterAShutdown(t *testing.T) {
+	w, s, _ := setup(t)
+	w.events = map[string][]core.Event{"has": {{Kind: core.EventUser}}}
+	for _, id := range []string{"lost", "failed", "has", "aged", "plain", "manual"} {
+		i := old(id, "p1")
+		i.SessionID, i.Auto = id, id != "manual"
+		w.ideas = append(w.ideas, i)
+		w.files[id] = id != "plain"
+		x := core.Session{ID: id, ProjectID: "p1", State: core.SessionIdle, CreatedAt: t0.Add(-time.Minute)}
+		if id == "failed" {
+			x.State = core.SessionFailed
+		}
+		if id == "aged" {
+			x.CreatedAt = t0.Add(-2 * deliverMaxAge)
+		}
+		w.sessions = append(w.sessions, x)
+	}
+	if err := s.deliver(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if len(w.sent) != 2 || !strings.HasPrefix(w.sent[0], "lost: [files in lost] build lost\n") || !strings.HasPrefix(w.sent[1], "failed: ") {
+		t.Fatalf("sent %q", w.sent)
 	}
 }
