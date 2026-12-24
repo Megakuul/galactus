@@ -133,7 +133,10 @@ startup.
 Since then: accounts are checked through their CLIs (models, plan, usage;
 D35); the node helper can install itself as a user service and refuse
 unisolated jobs (D33, levels: D70), and the scheduler places no job on a node that does;
-projects show an icon found in their repository;
+projects show an icon found in their repository (D104; tried on 32 public
+repositories: 25 icons, the other 7 have no mark of their own in the tree. The
+owner's own projects cannot be reached from a session, so they were not looked
+at; galactusd logs "project icon" with the file it took, or "none found");
 jobs survive the loss of their machine, or too little memory, by running
 again (D36, D63); the Go build of the flake has one derivation per package
 (D62, `nix/go.nix`).
@@ -636,7 +639,7 @@ ID, so its servers, services and backups stay as they are.
   log, links from before. Move, start from the backup, empty and restore were
   driven there before D92 only; deleting a cluster never was.
 
-- **Updates of the base system** (D104): in the same test with three virtual
+- **Updates of the base system** (D105): in the same test with three virtual
   servers, with the real update program, a real switch and a control plane that
   looks at them all the time. It waits for a deployment, switches without
   restarting the services, waits with the restart for a new kernel while another

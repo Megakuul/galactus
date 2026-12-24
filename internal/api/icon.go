@@ -32,8 +32,8 @@ var iconTypes = map[string]bool{
 const iconCSP = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
 
 // iconListBudget bounds how long a response waits for the icons of its
-// projects. One that is not known by then is sent as "none" and shows up
-// with the next request.
+// projects. One that is not known by then is sent as "none"; the search goes
+// on, and the live stream carries the project again when it is done.
 const iconListBudget = 2 * time.Second
 
 // projectView is a project as the API sends it: the stored project and what
@@ -60,6 +60,28 @@ func (s *Server) withIcon(ctx context.Context, p core.Project) projectView {
 	ctx, cancel := context.WithTimeout(ctx, iconListBudget)
 	defer cancel()
 	return projectView{Project: p, Icon: s.iconVersion(ctx, p)}
+}
+
+// iconEventBudget is how long the live stream waits for an icon. The search
+// goes on after that, and the projects service publishes the project again
+// when it has found one.
+const iconEventBudget = 250 * time.Millisecond
+
+// iconEvent adds the icon to a project on its way to the live stream. When
+// it is not known in time the event goes without the field, and the client
+// keeps the value it has.
+func (s *Server) iconEvent(ctx context.Context, payload any) any {
+	p, ok := payload.(core.Project)
+	if !ok || s.deps.ProjectIcon == nil {
+		return payload
+	}
+	ctx, cancel := context.WithTimeout(ctx, iconEventBudget)
+	defer cancel()
+	icon := s.iconVersion(ctx, p)
+	if icon == "" && ctx.Err() != nil {
+		return payload
+	}
+	return projectView{Project: p, Icon: icon}
 }
 
 // withIcons decorates a list. Icons are cached by the projects service, so

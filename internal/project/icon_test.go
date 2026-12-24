@@ -1,9 +1,15 @@
 package project
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/binary"
 	"errors"
+	"image"
+	"image/color"
+	"image/png"
+	"math/rand/v2"
 	"reflect"
 	"strconv"
 	"strings"
@@ -366,7 +372,7 @@ func TestParseIconTree(t *testing.T) {
 		"100755 blob bbb      77\tdir/with space/icon.png\x00" +
 		"120000 blob ccc      11\tlogo.png\x00" + // a symbolic link
 		"160000 commit ddd       -\tsub\x00"
-	want := []iconFile{{"favicon.svg", 120, "aaa"}, {"dir/with space/icon.png", 77, "bbb"}}
+	want := []iconFile{{path: "favicon.svg", size: 120, sha: "aaa"}, {path: "dir/with space/icon.png", size: 77, sha: "bbb"}}
 	if got := parseIconTree(out); !reflect.DeepEqual(got, want) {
 		t.Errorf("parsed %v, want %v", got, want)
 	}
@@ -398,6 +404,7 @@ func TestIconFromRepository(t *testing.T) {
 	if _, err := e.svc.Memory(ctx, p.ID); err != nil {
 		t.Fatal(err)
 	}
+	e.svc.icons.searches.Wait()
 	next, err := e.svc.Icon(ctx, p.ID)
 	if err != nil || next.Path != "public/favicon.svg" || next.ContentType != "image/svg+xml" || next.ETag == ic.ETag {
 		t.Errorf("after the fetch: %q %q %v", next.Path, next.ContentType, err)
@@ -454,5 +461,159 @@ func TestIconCacheBounded(t *testing.T) {
 	c.stale("20")
 	if e := c.get("20"); e == nil || !e.checked.IsZero() {
 		t.Errorf("stale left %+v", e)
+	}
+}
+
+// testPicture is a real PNG that does not compress, so it is large.
+func testPicture(t *testing.T, w, h int) string {
+	t.Helper()
+	img := image.NewNRGBA(image.Rect(0, 0, w, h))
+	rnd := rand.New(rand.NewPCG(1, 2))
+	for i := range img.Pix {
+		img.Pix[i] = uint8(rnd.Uint32())
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	return buf.String()
+}
+
+func TestPickIconFor(t *testing.T) {
+	square, big, wide := string(testPNG(256, 256)), testPicture(t, 700, 700), string(testPNG(800, 200))
+	if len(big) <= iconMaxBytes {
+		t.Fatalf("the large picture has only %d bytes", len(big))
+	}
+	var blank bytes.Buffer
+	if err := png.Encode(&blank, image.NewGray(image.Rect(0, 0, 400, 300))); err != nil {
+		t.Fatal(err)
+	}
+	window := blank.String()
+	const emoji = `<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🚀</text></svg>">`
+	hints := iconHints{names: []string{"Star Map", "star-map-2", "starmap"}, repo: "acme/starmap"}
+	for _, c := range []struct {
+		name  string
+		files map[string]string
+		want  string // "" for none
+	}{
+		{"a logo committed at full size", map[string]string{"assets/logo.png": big}, "assets/logo.png"},
+		{"a variant", map[string]string{"assets/logo-dark.png": square}, "assets/logo-dark.png"},
+		{"named like the project", map[string]string{"img/StarMap.png": square, "img/other.png": square}, "img/StarMap.png"},
+		{"a glyph of the interface is not the icon", map[string]string{"ui/search-icon.svg": testSVG, "ui/icon-close.svg": testSVG}, ""},
+		{"somebody else's logo is not the icon", map[string]string{"assets/github-logo.svg": testSVG, "assets/logo-google.svg": testSVG}, ""},
+		{"an emoji in the page", map[string]string{"index.html": "<head>" + emoji + "</head>"}, "index.html"},
+		{"base64 in the page", map[string]string{"web/index.html": `<link rel=icon href="data:image/svg+xml;base64,` + base64.StdEncoding.EncodeToString([]byte(testSVG)) + `">`}, "web/index.html"},
+		{"a script in a data URL", map[string]string{"index.html": `<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>">`}, ""},
+		{"a layout of a package in a monorepo", map[string]string{"apps/web/src/layouts/Layout.astro": `<link rel="icon" href="/mark/orbit.svg">`, "apps/web/public/mark/orbit.svg": testSVG}, "apps/web/public/mark/orbit.svg"},
+		{"a template function", map[string]string{"app/templates/base.html": `<link rel="icon" href="{{ url_for('static', filename='img/orbit.png') }}">`, "app/static/img/orbit.png": square}, "app/static/img/orbit.png"},
+		{"a template function with the same quotes", map[string]string{"core/templates/base.html": `<link rel="icon" href="{% static "img/orbit.png" %}">`, "core/files/img/orbit.png": square}, "core/files/img/orbit.png"},
+		{"Next.js metadata", map[string]string{"src/app/layout.tsx": `export const metadata = { title: "x", icons: { icon: [{ url: "/orbit.svg" }] } }`, "public/orbit.svg": testSVG}, "public/orbit.svg"},
+		{"Nuxt", map[string]string{"nuxt.config.ts": `head: { link: [{ rel: 'icon', type: 'image/png', href: '/orbit.png' }] }`, "public/orbit.png": square}, "public/orbit.png"},
+		{"Expo", map[string]string{"app.json": `{"expo":{"icon":"./assets/orbit.png"}}`, "assets/orbit.png": square}, "assets/orbit.png"},
+		{"Godot", map[string]string{"project.godot": "[application]\nconfig/icon=\"res://art/orbit.png\"\n", "art/orbit.png": square}, "art/orbit.png"},
+		{"MSBuild", map[string]string{"src/App/App.csproj": `<Project><ApplicationIcon>Assets\orbit.ico</ApplicationIcon><PackageIcon>orbit.png</PackageIcon></Project>`, "src/App/orbit.png": square}, "src/App/orbit.png"},
+		{"the README", map[string]string{"README.md": "<p align=center><img src=\"docs/orbit.png\"></p>\n", "docs/orbit.png": square}, "docs/orbit.png"},
+		{"the README, by its address on GitHub", map[string]string{"README.md": "![](https://raw.githubusercontent.com/Acme/starmap/main/docs/orbit.png)", "docs/orbit.png": square}, "docs/orbit.png"},
+		{"screenshots in the README", map[string]string{"README.md": "![](docs/screenshot.png) ![](docs/window.png) ![](docs/wide.png)",
+			"docs/screenshot.png": square, "docs/window.png": window, "docs/wide.png": wide}, ""},
+		{"the generator's icon and a logo", map[string]string{"index.html": `<link rel="icon" href="/vite.svg">`, "public/vite.svg": testSVG, "README.md": "![](docs/orbit.png)", "docs/orbit.png": square}, "docs/orbit.png"},
+	} {
+		var fs []iconFile
+		for p, content := range c.files {
+			fs = append(fs, iconFile{path: p, size: int64(len(content)), sha: p})
+		}
+		ic, err := pickIconFor(hints, fs, func(f iconFile) ([]byte, error) { return []byte(c.files[f.path]), nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := ""
+		if ic != nil {
+			got = ic.Path
+			if len(ic.Data) > iconMaxBytes {
+				t.Errorf("%s: %d bytes are served", c.name, len(ic.Data))
+			}
+		}
+		if got != c.want {
+			t.Errorf("%s: icon %q, want %q", c.name, got, c.want)
+		}
+	}
+
+	// By content: the favicon.ico of create-next-app loses to a wordmark.
+	files := []iconFile{{path: "app/favicon.ico", size: 100, sha: "718d6fea4835ec2d246af9800eddb7ffb276240c"}, {path: "public/logo.png", size: 100, sha: "x"}}
+	ic, err := pickIcon(files, func(f iconFile) ([]byte, error) { return []byte(wide), nil })
+	if err != nil || ic == nil || ic.Path != "public/logo.png" {
+		t.Errorf("icon %+v %v", ic, err)
+	}
+	// Alone it is better than nothing.
+	ic, _ = pickIcon(files[:1], func(f iconFile) ([]byte, error) { return []byte(square), nil })
+	if ic == nil || ic.Path != "app/favicon.ico" {
+		t.Errorf("icon %+v", ic)
+	}
+}
+
+func TestShrinkIcon(t *testing.T) {
+	small := testPNG(32, 32)
+	if got := shrinkIcon(small); !bytes.Equal(got, small) {
+		t.Error("a small image was changed")
+	}
+	cfg, err := png.DecodeConfig(bytes.NewReader(shrinkIcon([]byte(testPicture(t, 600, 300)))))
+	if err != nil || cfg.Width != 256 || cfg.Height != 128 {
+		t.Errorf("scaled to %dx%d %v", cfg.Width, cfg.Height, err)
+	}
+	// It claims to be huge: not decoded.
+	bomb := append(testPNG(60000, 60000), make([]byte, iconShrinkBytes)...)
+	if got := shrinkIcon(bomb); !bytes.Equal(got, bomb) {
+		t.Error("a bomb was changed")
+	}
+	// Half opaque red, half transparent: still red, half as opaque.
+	img := image.NewNRGBA(image.Rect(0, 0, 4, 2))
+	for y := range 2 {
+		img.SetNRGBA(0, y, color.NRGBA{255, 0, 0, 255})
+		img.SetNRGBA(2, y, color.NRGBA{255, 0, 0, 255})
+	}
+	if got := color.NRGBAModel.Convert(scaleDown(img, 2).At(0, 0)).(color.NRGBA); got.R != 255 || got.G != 0 || got.A < 126 || got.A > 128 {
+		t.Errorf("averaged to %v", got)
+	}
+}
+
+// A search that takes longer than the request goes on, and says when it is
+// done; a new icon is announced without anybody asking for it.
+func TestIconAnnounced(t *testing.T) {
+	e := newEnv(t, nil)
+	ctx := context.Background()
+	e.remote("acme/app", "main", map[string]string{"logo.png": string(testPNG(128, 128))})
+	p, err := e.svc.Create(ctx, core.CreateProject{GitHubRepo: "acme/app"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	announced := func() int { e.svc.icons.searches.Wait(); return len(e.bus.topic(core.TopicProject)) }
+	before := announced()
+
+	gone, cancel := context.WithCancel(ctx)
+	cancel()
+	unlock := e.svc.lock("icon:" + p.ID) // the search cannot finish yet
+	if _, err := e.svc.Icon(gone, p.ID); !errors.Is(err, context.Canceled) {
+		t.Errorf("gave up with %v", err)
+	}
+	unlock()
+	if n := announced(); n != before+1 {
+		t.Errorf("%d announcements after the search, want 1", n-before)
+	}
+	if ic, err := e.svc.Icon(ctx, p.ID); err != nil || ic.Path != "logo.png" {
+		t.Errorf("icon %q %v", ic.Path, err)
+	}
+
+	e.svc.RefreshInterval = 0
+	for _, c := range []struct {
+		file, content string
+		more          int
+	}{{"main.go", "package main\n", 1}, {"favicon.svg", testSVG, 2}} {
+		e.commitTo("acme/app", "main", map[string]string{c.file: c.content})
+		if _, err := e.svc.Memory(ctx, p.ID); err != nil {
+			t.Fatal(err)
+		}
+		if n := announced(); n != before+c.more {
+			t.Errorf("after %s: %d announcements, want %d", c.file, n-before, c.more)
+		}
 	}
 }

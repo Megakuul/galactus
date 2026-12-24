@@ -920,8 +920,9 @@ Project icons. Everything above still holds unless changed here.
 `Project` gains `icon` in every response that carries a project
 (`GET /projects`, `GET`/`POST`/`PATCH` of one): the version of the project's
 icon, a short opaque string that changes when the image does, or `""` when the
-project has none. The `project` event of the live stream does not carry the
-field; a client keeps the value it has.
+project has none. The `project` event of the live stream carries it too, and
+is sent again when the icon changes. An event without the field means that the
+icon is still being looked for; a client keeps the value it has.
 
 ## Routes
 
@@ -930,17 +931,30 @@ field; a client keeps the value it has.
 | GET | `/projects/{id}/icon` | -> the image itself, not JSON |
 
 - The icon is found in the repository: the tree of the default branch as the
-  control plane last fetched it. In order: a file with a well-known name
-  (`favicon.*`, `icon.*`, `app-icon.*`, `icon-192.png`,
-  `android-chrome-192x192.png`, `apple-touch-icon*.png`, `logo.*`, Android
-  launcher icons, iOS app icons, size-named files in an `icons` directory),
-  preferring files near the root and in directories such as `public`,
-  `static`, `assets` or `icons`, SVG over PNG over ICO, and rasters of at
-  least 64px; then the icons of a web manifest; then `<link rel="icon">` of
-  an `index.html`. Dependency, fixture and build directories
+  control plane last fetched it. In order:
+  1. a file with a well-known name (`favicon.*`, `icon.*`, `app-icon.*`,
+     `icon-192.png`, `android-chrome-192x192.png`, `apple-touch-icon*.png`,
+     `logo.*`, also with a variant as in `logo-dark.svg`, Android launcher
+     icons, iOS app icons, size-named files in an `icons` directory),
+     preferring files near the root and in directories such as `public`,
+     `static`, `assets` or `icons`, SVG over PNG over ICO, and rasters of at
+     least 64px;
+  2. what the repository names as its icon: a web manifest, `<link rel="icon">`
+     of a page, layout or template (also a `data:` URL), a project file such as
+     `package.json`, `app.json`, `project.godot` or a `.csproj`;
+  3. a file whose name suggests it: `acme-logo.svg`, `brand.png`, or the name
+     of the project;
+  4. the first roughly square images at the top of the README, if they are
+     files of the repository.
+
+  An icon that a project generator put there (Vite, Next.js, Create React App,
+  Vue, Svelte, Angular, Expo, Tauri, Flutter, Docusaurus) is used only when
+  there is nothing else. Dependency, fixture and build directories
   (`node_modules`, `vendor`, `third_party`, `testdata`, `examples`, `dist`,
-  ...) and files over 512 KiB are ignored. To choose the icon of a project,
-  commit a `favicon.svg` or `icon.svg` at the root of its repository.
+  ...) are ignored, and so are SVG, WebP and ICO files over 512 KiB and other
+  images over 8 MiB. A PNG, JPEG or GIF over 64 KiB is served as a PNG of at
+  most 256px. To choose the icon of a project, commit a `favicon.svg` or
+  `icon.svg` at the root of its repository.
 - `Content-Type` is one of `image/svg+xml`, `image/png`, `image/x-icon`,
   `image/jpeg`, `image/webp`, `image/gif`, decided from the content of the
   file. An SVG with a script, an event handler, a `foreignObject`, a
@@ -959,9 +973,9 @@ field; a client keeps the value it has.
   and `Content-Disposition: inline`.
 - `icon` is computed when a project is sent, from a cache keyed by the commit
   of the default branch. It can lag a push by the time until the control
-  plane next fetches the repository, and a list that is asked for right
-  after a start may report `""` for a project whose icon was not found
-  within two seconds; the next request has it.
+  plane next fetches the repository. A list that is asked for right after a
+  start may report `""` for a project whose icon was not found within two
+  seconds; a `project` event brings it when the search is done.
 
 ## Enrol command
 

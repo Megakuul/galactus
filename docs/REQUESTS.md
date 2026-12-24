@@ -515,11 +515,19 @@ deployments of projects is now not fully perfect integrated into the galactus ha
 deployed yet gets a session that sees to it (D103, `docs/cluster.md`). What was
 tested is in `docs/STATUS.md`.
 
+### Written down as an idea, started 2026-12-24 (project icons)
+icon discovery in projects does not work that well always. Please check the current projects that I have and also ensure their icons are shown by updating the discovery
+
+**Audit:** [x] The discovery finds more icons and the console shows them as
+soon as they are known (D104, `docs/API.md` Revision 6). [ ] The owner's
+projects were not checked: a session reaches only its own. The log of galactusd
+says per project which file was taken ("project icon").
+
 ### Written down as an idea, started 2026-12-24 (updates of the cluster servers)
 Ensure that galactus deployment cluster nodes are automatically updated from upstream version of their nix flake
 
 **Audit:** [x] They follow their flake at night, wait for deployments and
-backups, and go back when something does not run afterwards (D104,
+backups, and go back when something does not run afterwards (D105,
 `docs/cluster.md`, "Updates of the servers"). Servers installed before need the
 command there once. For a new kernel they restart at night, as the owner
 answered. What was tested is in `docs/STATUS.md`.
