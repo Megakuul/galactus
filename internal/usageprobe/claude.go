@@ -38,6 +38,8 @@ func claudeEnv(acct core.Account) map[string]string {
 		"CLAUDE_CONFIG_DIR":       acct.ConfigDir,
 		"DISABLE_AUTOUPDATER":     "1",
 		"DISABLE_ERROR_REPORTING": "1",
+		// Nothing asked here is ever resumed.
+		"CLAUDE_CODE_SKIP_PROMPT_HISTORY": "1",
 	}
 }
 

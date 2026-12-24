@@ -311,6 +311,17 @@ func TestAccountChoice(t *testing.T) {
 	if m := states(t, s); len(w.starts) != 1 || m["i2"].State != core.AutoIdeaCapacity || m["i2"].At.IsZero() {
 		t.Fatalf("%+v %+v", w.starts, m)
 	}
+	// An isolated one takes only its own accounts.
+	w.projects[0].AccountID, w.projects[0].Isolated, w.projects[0].Accounts = "", true, []string{"busy"}
+	step(t, s)
+	if m := states(t, s); len(w.starts) != 1 || m["i2"].State != core.AutoIdeaCapacity {
+		t.Fatalf("%+v %+v", w.starts, m)
+	}
+	w.projects[0].Accounts = []string{"foreign", "free"}
+	step(t, s)
+	if len(w.starts) != 2 || w.starts[1].AccountID == "busy" {
+		t.Fatalf("%+v", w.starts)
+	}
 }
 
 func TestOldUsageIsReadBeforeAStart(t *testing.T) {

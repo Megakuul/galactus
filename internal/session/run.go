@@ -96,6 +96,9 @@ type run struct {
 	// configDir is the CLI's config directory for this session: private to
 	// it where the adapter can work that way (config.go), else the account's.
 	configDir string // changes with the account, under mu
+	// binds are mounted over directories of the account (bindPrivateDirs);
+	// under mu like configDir.
+	binds []sandbox.Bind
 	// noAttribution: see agent.Session.NoAttribution.
 	noAttribution bool
 	socket        string
@@ -223,6 +226,13 @@ func (r *run) activate(ctx context.Context) error {
 	if r.account, err = m.deps.Accounts.Get(ctx, s.AccountID); err != nil {
 		return fmt.Errorf("account %q: %w", s.AccountID, err)
 	}
+	project, err := m.deps.Projects.Get(ctx, s.ProjectID)
+	if err != nil {
+		return fmt.Errorf("project %q: %w", s.ProjectID, err)
+	}
+	if err := refuseAccount(project, r.account); err != nil {
+		return err
+	}
 	if r.account.ConfigDir == "" {
 		return fmt.Errorf("account %q has no config directory", s.AccountID)
 	}
@@ -265,6 +275,9 @@ func (r *run) activate(ctx context.Context) error {
 	}
 	if err := r.prepareConfig(); err != nil {
 		return fmt.Errorf("the session's %s config directory: %w", s.Agent, err)
+	}
+	if err := r.bindPrivateDirs(s.AgentRef); err != nil {
+		return err
 	}
 	r.syncCredentials()
 	if err := r.applyPolicy(ctx); err != nil {

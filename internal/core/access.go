@@ -51,6 +51,16 @@ func WithAccountFilter(ctx context.Context, allow func(accountID string) bool) c
 	return context.WithValue(ctx, accountFilterKey{}, allow)
 }
 
+// NarrowAccounts restricts Accounts.Pick under ctx further: to the accounts
+// that allow accepts as well.
+func NarrowAccounts(ctx context.Context, allow func(accountID string) bool) context.Context {
+	before := AccountFilter(ctx)
+	if before == nil {
+		return WithAccountFilter(ctx, allow)
+	}
+	return WithAccountFilter(ctx, func(id string) bool { return before(id) && allow(id) })
+}
+
 // AccountFilter returns the restriction of WithAccountFilter, nil for none.
 func AccountFilter(ctx context.Context) func(accountID string) bool {
 	f, _ := ctx.Value(accountFilterKey{}).(func(string) bool)

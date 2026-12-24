@@ -94,6 +94,15 @@ func (s *Server) ideaFile(w http.ResponseWriter, r *http.Request) {
 	s.sendFile(w, r, f, err)
 }
 
+func (s *Server) questionImage(w http.ResponseWriter, r *http.Request) {
+	if s.deps.Attachments == nil {
+		missing(w, "attached files")
+		return
+	}
+	f, err := s.deps.Attachments.QuestionImage(r.PathValue("id"), r.PathValue("name"))
+	s.sendFile(w, r, f, err)
+}
+
 // sendFile sends an attached file back. Users upload what they like, so like
 // an artifact it is never of a type a browser would interpret; the console
 // makes a picture of it itself.

@@ -3,6 +3,7 @@ package discord
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -1011,5 +1012,31 @@ func TestRunConnectsAndReconciles(t *testing.T) {
 	}
 	if gotToken != "secret" {
 		t.Fatalf("token = %q", gotToken)
+	}
+}
+
+func TestQuestionWithPictures(t *testing.T) {
+	h := newHarness(t)
+	h.sync()
+	h.bot.deps.Picture = func(id, name string) (core.InFile, error) {
+		if name == "gone.png" {
+			return core.InFile{}, core.ErrNotFound
+		}
+		return core.InFile{Name: name, Open: func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader(id + "/" + name)), nil }}, nil
+	}
+	files := func(rec questionPost) map[string]string {
+		h.api.mu.Lock()
+		defer h.api.mu.Unlock()
+		return h.api.msgs[rec.last()].Files
+	}
+	rec := h.ask(core.Question{ID: "qp", SessionID: "s1", Text: "Which look?", Options: []string{"Desert", "Forest"},
+		Images: []core.Attachment{{Name: "x.png"}, {Name: "y.jpg"}}})
+	if f := files(rec); len(f) != 2 || f["1.png"] != "qp/x.png" || f["2.jpg"] != "qp/y.jpg" {
+		t.Errorf("attached %v", f)
+	}
+	// A picture that is gone does not keep the question from being asked.
+	rec = h.ask(core.Question{ID: "qg", SessionID: "s1", Text: "Which look?", Images: []core.Attachment{{Name: "x.png"}, {Name: "gone.png"}}})
+	if f := files(rec); len(f) != 0 {
+		t.Errorf("attached %v", f)
 	}
 }

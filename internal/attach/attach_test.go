@@ -108,12 +108,26 @@ func TestSweep(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	for _, q := range []string{"asked", "over"} {
+		if _, err := s.KeepForQuestion(q, []core.InFile{f}); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(filepath.Join(s.dir, "questions", q), past, past); err != nil {
+			t.Fatal(err)
+		}
+	}
 	err := s.Sweep(context.Background(), func(_ context.Context, id string) (bool, error) {
 		if id == "unsure" {
 			return false, errors.New("the store is away")
 		}
 		return id == "needed", nil
-	})
+	}, func(_ context.Context, id string) (bool, error) { return id == "asked", nil })
+	if _, err := s.QuestionImage("asked", "new"); err != nil {
+		t.Error("the picture of an open question is gone")
+	}
+	if _, err := s.QuestionImage("over", "new"); err == nil {
+		t.Error("the picture of an old question is still there")
+	}
 	if err == nil {
 		t.Error("the error was swallowed")
 	}

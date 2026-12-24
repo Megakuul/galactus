@@ -39,6 +39,10 @@ func (a *App) startMaintenance(ctx context.Context) {
 		name:  "attachments",
 		every: attachmentsPruneInterval,
 		run:   a.pruneAttachments,
+	}, {
+		name:  "project deletions",
+		every: deletionInterval,
+		run:   a.resumeDeletions,
 	}}
 	if a.EventRetention <= 0 || a.EventPruneInterval <= 0 || len(a.EventPruneKinds) == 0 {
 		a.log.Info("maintenance: event retention is switched off")

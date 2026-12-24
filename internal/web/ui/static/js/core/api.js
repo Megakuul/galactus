@@ -246,6 +246,8 @@ export const projects = {
   get: (id, o) => get(`/projects/${e(id)}`, o),
   create: (body) => post('/projects', body),
   archive: (id) => del(`/projects/${e(id)}`),
+  /** Deletes it here for good; `slug` is its short name again. Needs a fresh passkey confirmation. Resolves to {offline_nodes}. */
+  remove: (id, slug) => post(`/projects/${e(id)}/delete`, { confirm: slug }),
   memory: (id, o) => get(`/projects/${e(id)}/memory`, o),
   // The image as a Blob, to show from a blob: URL; an <img src> is refused.
   // `version` is the project's `icon`: it only keeps the HTTP cache apart.
@@ -410,6 +412,9 @@ export const questions = {
   open: (project, o) => list('/questions' + qs({ project }), o),
   answer: (id, answer) => post(`/questions/${e(id)}/answer`, { answer }).then(sounding('answer')),
 };
+
+/** A picture of a question; the server sends plain bytes. */
+export const questionImage = (id, name, o) => blob(`/questions/${e(id)}/images/${e(name)}`, o);
 
 export const ideas = {
   list: (project, unassigned, o) => list('/ideas' + qs({ project, unassigned }), o),

@@ -124,7 +124,7 @@ func (f *fakeProjects) Create(_ context.Context, in core.CreateProject) (core.Pr
 	return core.Project{ID: "p-new", Name: in.Name}, f.rec.call("Projects.Create %s", in.Name)
 }
 func (f *fakeProjects) Get(_ context.Context, id string) (core.Project, error) {
-	return core.Project{ID: id, Name: "Proj " + id}, f.rec.call("Projects.Get %s", id)
+	return core.Project{ID: id, Slug: "slug-" + id, Name: "Proj " + id, Accounts: []string{"theirs"}}, f.rec.call("Projects.Get %s", id)
 }
 func (f *fakeProjects) List(context.Context) ([]core.Project, error) {
 	return []core.Project{{ID: "p1", Name: "Proj p1"}}, f.rec.call("Projects.List")

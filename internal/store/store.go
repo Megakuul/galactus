@@ -16,6 +16,7 @@ import (
 	"io/fs"
 	"math"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -288,14 +289,14 @@ func applyMigrations(ctx context.Context, db *sql.DB, ms []migration) error {
 // ---------------------------------------------------------------- statements
 
 const (
-	projectCols = "id, slug, name, github_repo, default_branch, default_agent, account_id, created_at, archived, ai_traces, audience, delivery, auto_push"
+	projectCols = "id, slug, name, github_repo, default_branch, default_agent, account_id, created_at, archived, ai_traces, audience, delivery, auto_push, isolated, accounts"
 	accountCols = "id, provider, label, config_dir, disabled, usage, info, keep_window, headroom, needs_login"
 	sessionCols = "id, project_id, account_id, agent, title, state, branch, agent_ref, handoff_from, created_at, updated_at, " +
 		"checkout_id, limited_until, model, effort, queued_messages"
 	eventCols    = "session_id, seq, time, kind, data"
 	nodeCols     = "id, name, online, last_seen, capabilities, limits, load, enrolled_at, helper_version"
 	jobCols      = "id, node_id, project_id, session_id, argv, state, exit, created_at, ended_at, detach, detail"
-	questionCols = "id, project_id, session_id, text, options, answer, answered, asked_at, answered_at"
+	questionCols = "id, project_id, session_id, text, options, answer, answered, asked_at, answered_at, images"
 	ideaCols     = "id, project_id, text, source, created_at, session_id, user_id, hold, auto, priority, files"
 
 	// Open questions are an inbox: oldest first. The full list is history:
@@ -540,25 +541,26 @@ func one[T any](ctx context.Context, st *sql.Stmt, scan func(scanner) (T, error)
 func (s *Store) PutProject(ctx context.Context, p core.Project) error {
 	var e encoder
 	created := e.time(p.CreatedAt)
+	accounts := e.json(append([]string{}, p.Accounts...))
 	if e.err != nil {
 		return e.err
 	}
 	_, err := s.exec(ctx, s.putProject, "put project",
 		p.ID, p.Slug, p.Name, p.GitHubRepo, p.DefaultBranch, string(p.DefaultAgent), p.AccountID, created, boolInt(p.Archived),
-		p.AITraces, p.Audience, p.Delivery, p.AutoPush)
+		p.AITraces, p.Audience, p.Delivery, p.AutoPush, boolInt(p.Isolated), accounts)
 	return err
 }
 
 func scanProject(r scanner) (core.Project, error) {
 	var p core.Project
 	var created sql.NullInt64
-	var agent string
-	if err := r.Scan(&p.ID, &p.Slug, &p.Name, &p.GitHubRepo, &p.DefaultBranch, &agent, &p.AccountID, &created, &p.Archived, &p.AITraces, &p.Audience, &p.Delivery, &p.AutoPush); err != nil {
+	var agent, accounts string
+	if err := r.Scan(&p.ID, &p.Slug, &p.Name, &p.GitHubRepo, &p.DefaultBranch, &agent, &p.AccountID, &created, &p.Archived, &p.AITraces, &p.Audience, &p.Delivery, &p.AutoPush, &p.Isolated, &accounts); err != nil {
 		return p, wrapScan(err)
 	}
 	p.DefaultAgent = core.AgentKind(agent)
 	p.CreatedAt = decTime(created)
-	return p, nil
+	return p, decJSON(accounts, &p.Accounts)
 }
 
 func (s *Store) GetProject(ctx context.Context, id string) (core.Project, error) {
@@ -571,6 +573,96 @@ func (s *Store) GetProjectBySlug(ctx context.Context, slug string) (core.Project
 
 func (s *Store) ListProjects(ctx context.Context) ([]core.Project, error) {
 	return collect(ctx, s.listProjects, scanProject)
+}
+
+// DeleteProject removes the project with its sessions, their events, and its
+// jobs, questions and ideas, and the records in the key-value namespaces that
+// name one of these. Until Rewrite is called their contents are still in the
+// file.
+func (s *Store) DeleteProject(ctx context.Context, id string, namespaces []string) error {
+	fail := func(err error) error { return fmt.Errorf("store: delete project: %w", err) }
+	tx, err := s.w.BeginTx(ctx, nil)
+	if err != nil {
+		return fail(err)
+	}
+	defer tx.Rollback()
+	ids := map[string]bool{id: true}
+	const mine = "(project_id = ?1 OR session_id IN (SELECT id FROM sessions WHERE project_id = ?1))"
+	rows, err := tx.QueryContext(ctx, "SELECT id FROM sessions WHERE project_id = ?1"+
+		" UNION ALL SELECT id FROM jobs WHERE "+mine+
+		" UNION ALL SELECT id FROM questions WHERE "+mine+
+		" UNION ALL SELECT id FROM ideas WHERE project_id = ?1", id)
+	if err != nil {
+		return fail(err)
+	}
+	for rows.Next() {
+		var x string
+		if err := rows.Scan(&x); err != nil {
+			rows.Close()
+			return fail(err)
+		}
+		ids[x] = true
+	}
+	if err := rows.Err(); err != nil {
+		return fail(err)
+	}
+	for _, ns := range namespaces {
+		if err := purgeKV(ctx, tx, ns, ids); err != nil {
+			return fail(err)
+		}
+	}
+	for _, q := range []string{
+		"DELETE FROM jobs WHERE " + mine,
+		"DELETE FROM questions WHERE " + mine,
+		"DELETE FROM ideas WHERE project_id = ?1",
+		"DELETE FROM sessions WHERE project_id = ?1",
+		"DELETE FROM projects WHERE id = ?1",
+	} {
+		if _, err := tx.ExecContext(ctx, q, id); err != nil {
+			return fail(err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fail(err)
+	}
+	return nil
+}
+
+// purgeKV deletes the records of a namespace whose key or value contains one
+// of the IDs as a word.
+func purgeKV(ctx context.Context, tx *sql.Tx, ns string, ids map[string]bool) error {
+	rows, err := tx.QueryContext(ctx, "SELECT key, value FROM kv WHERE ns = ?1", ns)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	separates := func(r rune) bool {
+		return (r < '0' || r > '9') && (r < 'a' || r > 'z') && (r < 'A' || r > 'Z')
+	}
+	var gone []string
+	for rows.Next() {
+		var key string
+		var value []byte
+		if err := rows.Scan(&key, &value); err != nil {
+			return err
+		}
+		for _, text := range []string{key, string(value)} {
+			if slices.ContainsFunc(strings.FieldsFunc(text, separates), func(w string) bool { return ids[w] }) {
+				gone = append(gone, key)
+				break
+			}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	rows.Close()
+	for _, key := range gone {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM kv WHERE ns = ?1 AND key = ?2", ns, key); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // wrapScan keeps sql.ErrNoRows recognisable for one() and adds context to
@@ -837,6 +929,17 @@ func (s *Store) Vacuum(ctx context.Context) error {
 	return nil
 }
 
+// Rewrite writes the whole database anew, so that nothing remains of what was
+// deleted or replaced: SQLite leaves that in the unused parts of its pages.
+// Nothing else can be written meanwhile, and it takes the space of the
+// database once more.
+func (s *Store) Rewrite(ctx context.Context) error {
+	if _, err := s.w.ExecContext(ctx, "VACUUM"); err != nil {
+		return fmt.Errorf("store: rewrite: %w", err)
+	}
+	return s.Vacuum(ctx)
+}
+
 // drain runs a statement and steps through all its result rows.
 // incremental_vacuum frees one page per row, so Exec, which may stop at the
 // first row, would leave most pages in place.
@@ -961,23 +1064,32 @@ func (s *Store) PutQuestion(ctx context.Context, q core.Question) error {
 	var e encoder
 	asked, answered := e.time(q.AskedAt), e.time(q.AnsweredAt)
 	opts := e.json(q.Options)
+	images := ""
+	if len(q.Images) > 0 {
+		images = e.json(q.Images)
+	}
 	if e.err != nil {
 		return e.err
 	}
 	_, err := s.exec(ctx, s.putQuestion, "put question",
-		q.ID, q.ProjectID, q.SessionID, q.Text, opts, q.Answer, boolInt(q.Answered), asked, answered)
+		q.ID, q.ProjectID, q.SessionID, q.Text, opts, q.Answer, boolInt(q.Answered), asked, answered, images)
 	return err
 }
 
 func scanQuestion(r scanner) (core.Question, error) {
 	var q core.Question
-	var opts string
+	var opts, images string
 	var asked, answered sql.NullInt64
-	if err := r.Scan(&q.ID, &q.ProjectID, &q.SessionID, &q.Text, &opts, &q.Answer, &q.Answered, &asked, &answered); err != nil {
+	if err := r.Scan(&q.ID, &q.ProjectID, &q.SessionID, &q.Text, &opts, &q.Answer, &q.Answered, &asked, &answered, &images); err != nil {
 		return q, wrapScan(err)
 	}
 	q.AskedAt = decTime(asked)
 	q.AnsweredAt = decTime(answered)
+	if images != "" {
+		if err := decJSON(images, &q.Images); err != nil {
+			return q, err
+		}
+	}
 	return q, decJSON(opts, &q.Options)
 }
 

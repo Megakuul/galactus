@@ -3,7 +3,10 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/megakuul/galactus/internal/attach"
@@ -62,7 +65,7 @@ func (f ideaFiles) add(ctx context.Context, sessionID string, file core.InFile) 
 }
 
 // pruneAttachments deletes uploads that were never used, and the files of
-// ideas whose session was closed a week ago or deleted.
+// ideas and questions whose session was closed a week ago or deleted.
 func (a *App) pruneAttachments(ctx context.Context) ([]any, error) {
 	return nil, a.Attachments.Sweep(ctx, func(ctx context.Context, ideaID string) (bool, error) {
 		idea, err := a.Store.GetIdea(ctx, ideaID)
@@ -72,13 +75,46 @@ func (a *App) pruneAttachments(ctx context.Context) ([]any, error) {
 		if err != nil || idea.SessionID == "" {
 			return true, err
 		}
-		s, err := a.Store.GetSession(ctx, idea.SessionID)
+		return a.sessionNeedsFiles(ctx, idea.SessionID)
+	}, func(ctx context.Context, questionID string) (bool, error) {
+		q, err := a.Store.GetQuestion(ctx, questionID)
 		if errors.Is(err, core.ErrNotFound) {
 			return false, nil
 		}
-		if err != nil || s.State != core.SessionClosed {
+		if err != nil {
 			return true, err
 		}
-		return time.Since(s.UpdatedAt) < 7*24*time.Hour, nil
+		return a.sessionNeedsFiles(ctx, q.SessionID)
 	})
+}
+
+func (a *App) sessionNeedsFiles(ctx context.Context, sessionID string) (bool, error) {
+	s, err := a.Store.GetSession(ctx, sessionID)
+	if errors.Is(err, core.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil || s.State != core.SessionClosed {
+		return true, err
+	}
+	return time.Since(s.UpdatedAt) < 7*24*time.Hour, nil
+}
+
+// passOnPick tells a session what the user picked when its agent asked with
+// pictures and did not wait: the answer comes hours later, usually after the
+// turn has ended, and the work that follows depends on it.
+func (a *App) passOnPick(ctx context.Context, q core.Question) {
+	if len(q.Images) == 0 || q.SessionID == "" {
+		return
+	}
+	if err := a.Sessions.Send(ctx, q.SessionID, pickMessage(q)); err != nil {
+		a.log.Warn("the answer to a question with pictures could not be passed on", "question", q.ID, "session", q.SessionID, "err", err)
+	}
+}
+
+func pickMessage(q core.Question) string {
+	text := "The user answered your question " + q.ID + " (\"" + strings.Join(strings.Fields(q.Text), " ") + "\"):\n\n" + q.Answer
+	if i := slices.Index(q.Options, q.Answer); i >= 0 && i < len(q.Images) {
+		text += fmt.Sprintf("\n\nThat is picture %d of the question (%s).", i+1, q.Images[i].Name)
+	}
+	return text + "\n\nContinue with that. If you have acted on this answer already, there is nothing to do."
 }

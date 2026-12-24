@@ -474,7 +474,7 @@ func (b *Bot) postToProject(ctx context.Context, projectID string, chunks []stri
 		if err != nil {
 			return nil, err
 		}
-		msgs, err := b.sendChunks(ch, chunks, nil, mention, nil)
+		msgs, err := b.sendChunks(ch, chunks, nil, mention)
 		if isUnknown(err) && attempt == 0 && len(msgs) == 0 {
 			b.forgetChannel(ctx, ch)
 			continue
@@ -498,6 +498,10 @@ func (b *Bot) postToSession(ctx context.Context, sessionID string, chunks []stri
 }
 
 func (b *Bot) postToSessionFile(ctx context.Context, sessionID string, chunks []string, mention bool, file *attachment) ([]*dg.Message, error) {
+	var files []attachment
+	if file != nil {
+		files = append(files, *file)
+	}
 	for attempt := 0; ; attempt++ {
 		s, err := b.deps.Sessions.Get(ctx, sessionID)
 		if err != nil {
@@ -507,7 +511,7 @@ func (b *Bot) postToSessionFile(ctx context.Context, sessionID string, chunks []
 		if err != nil {
 			return nil, err
 		}
-		msgs, err := b.sendChunks(th, chunks, nil, mention, file)
+		msgs, err := b.sendChunks(th, chunks, nil, mention, files...)
 		if isUnknown(err) && attempt == 0 && len(msgs) == 0 {
 			b.forgetChannel(ctx, th)
 			continue
@@ -523,16 +527,16 @@ type attachment struct {
 	Data              []byte
 }
 
-// sendChunks posts the chunks in order; components and the file go on the
+// sendChunks posts the chunks in order; components and files go on the
 // last one.
-func (b *Bot) sendChunks(channelID string, chunks []string, comps []dg.MessageComponent, mention bool, file *attachment) ([]*dg.Message, error) {
+func (b *Bot) sendChunks(channelID string, chunks []string, comps []dg.MessageComponent, mention bool, files ...attachment) ([]*dg.Message, error) {
 	var out []*dg.Message
 	for i, c := range chunks {
 		m := &dg.MessageSend{Content: c, AllowedMentions: b.mentions(mention)}
 		if i == len(chunks)-1 {
 			m.Components = comps
-			if file != nil {
-				m.Files = []*dg.File{{Name: file.Name, ContentType: file.ContentType, Reader: bytes.NewReader(file.Data)}}
+			for _, f := range files {
+				m.Files = append(m.Files, &dg.File{Name: f.Name, ContentType: f.ContentType, Reader: bytes.NewReader(f.Data)})
 			}
 		}
 		msg, err := b.getAPI().Send(channelID, m)

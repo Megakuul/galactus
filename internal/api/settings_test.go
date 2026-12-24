@@ -63,7 +63,7 @@ func TestSetRepository(t *testing.T) {
 
 func TestProjectSettingsNotWired(t *testing.T) {
 	e := newEnv(t, func(s *envSetup) {
-		s.deps.UpdateProject, s.deps.Audiences, s.deps.AudienceInstructions, s.deps.Audience, s.deps.OpenPR, s.deps.Deliver, s.deps.Deliveries = nil, nil, nil, nil, nil, nil, nil
+		s.deps.UpdateProject, s.deps.Audiences, s.deps.AudienceInstructions, s.deps.Audience, s.deps.OpenPR, s.deps.Deliver, s.deps.Deliveries, s.deps.DeleteProject = nil, nil, nil, nil, nil, nil, nil, nil
 	}).login()
 	wantStatus(t, e.do("PATCH", "/api/v1/projects/p1", `{"name":"x"}`), 501)
 	wantStatus(t, e.do("GET", "/api/v1/projects/p1/audience", ""), 501)

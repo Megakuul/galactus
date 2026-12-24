@@ -247,6 +247,14 @@
 .answer { display: flex; flex-direction: column; gap: var(--s-2); }
 .answer-options { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .answer-options .btn { white-space: normal; text-align: left; min-height: var(--touch); padding-block: 8px; }
+.picks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: var(--s-3); }
+.pick { display: flex; flex-direction: column; gap: var(--s-2); margin: 0; min-width: 0; }
+.pick .btn { white-space: normal; min-height: var(--touch); padding-block: 8px; }
+.pick-view { display: grid; place-items: center; width: 100%; aspect-ratio: 16 / 10; padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-2); cursor: zoom-in; }
+.pick-view:disabled { cursor: default; }
+.pick-view img { width: 100%; height: 100%; object-fit: contain; }
+.pick-wait { color: var(--text-3); font-size: var(--fs-xs); }
+.pick-large { display: flex; flex-direction: column; gap: var(--s-3); align-items: center; }
 .answer-form { display: flex; gap: var(--s-2); align-items: flex-end; }
 .answer-form .textarea { min-height: var(--touch); resize: none; flex: 1; }
 .answer-given { padding: var(--s-2) var(--s-3); border-radius: var(--r-md); background: var(--surface-2); }

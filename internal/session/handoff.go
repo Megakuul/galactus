@@ -245,6 +245,13 @@ func (m *Manager) handoffTarget(ctx context.Context, prev core.Session, to core.
 	if err != nil {
 		return none, "", fmt.Errorf("account %q: %w", to.AccountID, err)
 	}
+	project, err := m.deps.Projects.Get(ctx, prev.ProjectID)
+	if err != nil {
+		return none, "", err
+	}
+	if err := refuseAccount(project, target); err != nil {
+		return none, "", err
+	}
 	if target.Disabled {
 		return none, "", fmt.Errorf("%w: account %q is disabled", core.ErrInvalid, to.AccountID)
 	}

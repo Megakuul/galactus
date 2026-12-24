@@ -227,8 +227,11 @@ func (r *run) needsLogin() bool {
 	return err == nil && a.NeedsLogin
 }
 
-// asUser restricts ctx to the accounts the session's user may use.
+// asUser restricts ctx to the accounts the session's user may use and its
+// project allows.
 func (m *Manager) asUser(ctx context.Context, sessionID string) context.Context {
+	project, err := m.projectOf(ctx, sessionID)
+	ctx = core.NarrowAccounts(ctx, func(id string) bool { return err == nil && project.AllowsAccount(id) })
 	acc := m.deps.Access
 	if acc == nil {
 		return ctx
@@ -237,7 +240,24 @@ func (m *Manager) asUser(ctx context.Context, sessionID string) context.Context 
 	if user == "" {
 		return ctx
 	}
-	return core.WithAccountFilter(ctx, func(id string) bool { return acc.MayUse(ctx, user, core.KindAccount, id) })
+	return core.NarrowAccounts(ctx, func(id string) bool { return acc.MayUse(ctx, user, core.KindAccount, id) })
+}
+
+func (m *Manager) projectOf(ctx context.Context, sessionID string) (core.Project, error) {
+	s, err := m.deps.Store.GetSession(ctx, sessionID)
+	if err != nil {
+		return core.Project{}, err
+	}
+	return m.deps.Projects.Get(ctx, s.ProjectID)
+}
+
+// refuseAccount is the error for an account that an isolated project keeps
+// out, nil for one it may be worked on with.
+func refuseAccount(p core.Project, a core.Account) error {
+	if p.AllowsAccount(a.ID) {
+		return nil
+	}
+	return fmt.Errorf("%w: the project %s is isolated and the account %q is not one of its accounts", core.ErrForbidden, p.Name, firstNonEmpty(a.Label, a.ID))
 }
 
 // otherAccount picks an account of the same agent, except those tried and
@@ -279,6 +299,9 @@ func (r *run) changeAccount(to core.Account, why loginState) error {
 		r.account, r.configDir = to, to.ConfigDir
 		r.mu.Unlock()
 		if err := agent.LinkHome(r.adapter, r.agentSession(), home); err != nil {
+			return err
+		}
+		if err := r.bindPrivateDirs(""); err != nil {
 			return err
 		}
 		r.freshConversation()

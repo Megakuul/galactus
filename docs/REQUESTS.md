@@ -523,11 +523,27 @@ soon as they are known (D104, `docs/API.md` Revision 6). [ ] The owner's
 projects were not checked: a session reaches only its own. The log of galactusd
 says per project which file was taken ("project icon").
 
+### Written down as an idea, started 2026-12-24 (isolated projects)
+can you allow me to create "isolated" projects: specify exactly what accounts can be used for a project, ensure all traces are isolated, delete a project (keeping the GitHub repository) with no traces left on this machine or the subscription, as far as possible. Also enable CLAUDE_CODE_SKIP_PROMPT_HISTORY=1 for all projects, and the same for Codex and Antigravity
+
+**Audit:** [x] Isolated projects and deletion for good (D105); nothing of a
+session is left in the accounts' directories (D106). The variable is set for
+logins and usage checks only, as the owner decided: in sessions it would lose
+the conversation at every stop. What Galactus cannot delete is in
+`docs/USER-GUIDE.md`, section 3; what was tested is in `docs/STATUS.md`.
+
+### Written down as an idea, started 2026-12-24 (pictures before building)
+if I request visuals or if the agent infers it from context (e.g. build a realistic game for tanks) it should be able to use e.g. antigravity nanobanana (or the best visual model) to first create an image, then maybe ask a question with some different options, let me select, and then build this with a model like opus 5.6 or astra by giving them the image
+
+**Audit:** [x] `galactus imagine`, `galactus ask --image`, and the instructions
+that say when to use them (D107, `docs/USER-GUIDE.md` section 6). What was
+tested, and what was not, is in `docs/STATUS.md`.
+
 ### Written down as an idea, started 2026-12-24 (updates of the cluster servers)
 Ensure that galactus deployment cluster nodes are automatically updated from upstream version of their nix flake
 
 **Audit:** [x] They follow their flake at night, wait for deployments and
-backups, and go back when something does not run afterwards (D105,
+backups, and go back when something does not run afterwards (D108,
 `docs/cluster.md`, "Updates of the servers"). Servers installed before need the
 command there once. For a new kernel they restart at night, as the owner
 answered. What was tested is in `docs/STATUS.md`.

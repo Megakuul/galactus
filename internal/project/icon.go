@@ -161,6 +161,12 @@ func (c *iconCache) put(id string, e *iconEntry) {
 	c.m[id] = e
 }
 
+func (c *iconCache) drop(id string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.m, id)
+}
+
 // stale makes the next Icon call ask git for the commit again. The entry
 // stays: when the commit did not change it is used as it is. It reports
 // whether there is one.

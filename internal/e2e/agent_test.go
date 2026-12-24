@@ -530,3 +530,34 @@ echo noaccount_rc=$?
 		t.Errorf("the parent's working tree after its delegates were closed: %s", out)
 	}
 }
+
+// The agent asks with pictures and ends its turn; the user's pick reaches it
+// as the next message, so the work goes on without anybody writing to it.
+func TestPickAPicture(t *testing.T) {
+	s := newStack(t, Opts{})
+	c := s.login()
+	c.addAccount(core.AgentClaude, "one")
+	p := c.createProject(core.CreateProject{Name: "Pick"})
+	se := c.startSession(core.StartSession{ProjectID: p.ID, Prompt: "say:ready"})
+	c.waitSettled(se.ID, 0, turnTimeout)
+
+	out := c.agentSh(se.ID, `
+printf '\211PNG\r\n\032\n-desert' > desert.png
+printf '\211PNG\r\n\032\n-forest' > forest.png
+echo qid=$(galactus ask --no-wait --option Desert --image desert.png --option Forest --image forest.png "Which look?")
+`)
+	qs := c.openQuestions(p.ID)
+	if len(qs) != 1 || qs[0].ID != field(out, "qid") || len(qs[0].Images) != 2 || qs[0].Images[1].Name != "forest.png" {
+		t.Fatalf("open questions: %s after %s", mustJSON(qs), out)
+	}
+	after := lastSeq(c.events(se.ID, 0))
+	c.want(200, "GET", "/questions/"+qs[0].ID+"/images/forest.png", nil)
+	c.want(200, "POST", "/questions/"+qs[0].ID+"/answer", map[string]string{"answer": "Forest"})
+	evs := c.waitSettled(se.ID, after, turnTimeout)
+	for _, e := range evs {
+		if text := eventText(e); e.Kind == core.EventUser && strings.Contains(text, "Forest") && strings.Contains(text, "picture 2") {
+			return
+		}
+	}
+	t.Fatalf("the pick did not reach the agent:%s", describeEvents(evs))
+}

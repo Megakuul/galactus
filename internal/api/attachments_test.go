@@ -105,3 +105,21 @@ func TestStartIdeaWithFiles(t *testing.T) {
 	}
 	wantStatus(t, e.do("GET", "/api/v1/ideas/i1/files/lost", ""), 404)
 }
+
+func TestQuestionImage(t *testing.T) {
+	store := attach.New(t.TempDir())
+	open := func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader("PNG")), nil }
+	if _, err := store.KeepForQuestion("q1", []core.InFile{{Name: "1.png", Open: open}}); err != nil {
+		t.Fatal(err)
+	}
+	e := newEnv(t, func(s *envSetup) { s.deps.Attachments = store }).login()
+	res := e.do("GET", "/api/v1/questions/q1/images/1.png", "")
+	if ct := res.Header.Get("Content-Type"); ct != "application/octet-stream" {
+		t.Errorf("served as %q", ct)
+	}
+	if b := wantStatus(t, res, 200); b != "PNG" {
+		t.Errorf("got %q", b)
+	}
+	wantStatus(t, e.do("GET", "/api/v1/questions/q1/images/2.png", ""), 404)
+	wantStatus(t, e.do("GET", "/api/v1/questions/q1/images/..%2f..%2fx", ""), 404)
+}

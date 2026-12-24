@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -69,12 +72,60 @@ const (
 	// Confirmations (cidConfirm, cidCancel) are in deploy.go.
 )
 
+// maxPictureBytes is what one message carries: Discord's limit for a server
+// without boosts.
+const maxPictureBytes = 10 << 20
+
+// questionPictures reads the pictures of a question, numbered like its
+// options. All of them or none: a choice with one missing misleads.
+func (b *Bot) questionPictures(q core.Question) []attachment {
+	if b.deps.Picture == nil {
+		return nil
+	}
+	var out []attachment
+	room := int64(maxPictureBytes)
+	for i, img := range q.Images {
+		data, err := b.readPicture(q.ID, img.Name, room)
+		if err != nil {
+			b.log.Warn("picture of a question", "id", q.ID, "name", img.Name, "err", err)
+			return nil
+		}
+		room -= int64(len(data))
+		out = append(out, attachment{Name: fmt.Sprintf("%d%s", i+1, filepath.Ext(img.Name)), ContentType: http.DetectContentType(data), Data: data})
+	}
+	return out
+}
+
+func (b *Bot) readPicture(questionID, name string, room int64) ([]byte, error) {
+	f, err := b.deps.Picture(questionID, name)
+	if err != nil {
+		return nil, err
+	}
+	src, err := f.Open()
+	if err != nil {
+		return nil, err
+	}
+	defer src.Close()
+	data, err := io.ReadAll(io.LimitReader(src, room+1))
+	if err == nil && int64(len(data)) > room {
+		err = errors.New("the pictures are too large for one message")
+	}
+	return data, err
+}
+
 // renderQuestion returns the message chunks of an unanswered question.
 func (b *Bot) renderQuestion(q core.Question, mode string) []string {
 	var sb strings.Builder
 	sb.WriteString(b.userMention())
 	sb.WriteString(" ❓ **Question**\n")
 	sb.WriteString(q.Text)
+	if len(q.Images) > 0 {
+		fmt.Fprintf(&sb, "\n-# %d pictures", len(q.Images))
+		if len(q.Options) > 0 {
+			sb.WriteString(", in the order of the choices")
+		}
+		sb.WriteString("; the console shows them large.")
+	}
 	if mode == modeNumbered {
 		sb.WriteString("\n")
 		for i, o := range q.Options {
@@ -157,13 +208,21 @@ func (b *Bot) postQuestion(ctx context.Context, q core.Question) error {
 	mode := questionMode(q.Options)
 	chunks := b.renderQuestion(q, mode)
 	comps := questionComponents(q, mode)
+	pictures := b.questionPictures(q)
 	var msgs []*dg.Message
 	for attempt := 0; ; attempt++ {
 		ch, err := b.questionTarget(ctx, q)
 		if err != nil {
 			return err
 		}
-		msgs, err = b.sendChunks(ch, chunks, comps, true, nil)
+		msgs, err = b.sendChunks(ch, chunks, comps, true, pictures...)
+		if err != nil && len(pictures) > 0 && !isUnknown(err) {
+			// Discord refused the upload, or it did not get through: the
+			// question matters more than its pictures.
+			b.log.Warn("question with pictures", "id", q.ID, "err", err)
+			pictures = nil
+			msgs, err = b.sendChunks(ch, chunks, comps, true)
+		}
 		if isUnknown(err) && attempt == 0 && len(msgs) == 0 {
 			b.forgetChannel(ctx, ch)
 			continue

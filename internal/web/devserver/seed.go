@@ -204,6 +204,12 @@ func (s *server) seed() {
 	s.questions["q-retention"] = &core.Question{ID: "q-retention", ProjectID: "homelab-infra", SessionID: "running-codex", AskedAt: ago(4 * m),
 		Text: "How long should VictoriaMetrics keep the data? Prometheus was set to 15 days; the disk on `titan` has room for about 14 months at the current rate."}
 
+	look := &core.Question{ID: "q-look", ProjectID: "pathtracer", SessionID: "queued", AskedAt: ago(2 * m),
+		Text:    "Which look should the tank scene have? I'd pick the winter forest: it hides the simple ground best.",
+		Options: []string{"Desert at noon", "Winter forest at dusk", "Muddy field, overcast"}}
+	s.demoPictures(look)
+	s.questions[look.ID] = look
+
 	// ------------------------------------------------------------- ideas
 	for _, i := range []*core.Idea{
 		{ID: "idea-voice", Text: "voice notes: record on the phone, transcribe, file as idea. maybe whisper on atlas?", Source: "discord", CreatedAt: ago(52 * m)},

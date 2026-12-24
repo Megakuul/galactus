@@ -113,8 +113,10 @@ func (Codex) env(s Session) []string {
 // codexPrivacy turns off what Codex sends beside the model requests: usage
 // analytics (with the metrics exporter that follows them) and /feedback,
 // whose conversations may be trained on even when the account opted out.
-// Training itself is a setting of the ChatGPT account (D59).
-var codexPrivacy = []string{"-c", "analytics.enabled=false", "-c", "feedback.enabled=false"}
+// Training itself is a setting of the ChatGPT account (D59). It also keeps
+// no history of prompts (history.jsonl); the rollout files, which resuming
+// needs, are in the session's private directory and go with it.
+var codexPrivacy = []string{"-c", "analytics.enabled=false", "-c", "feedback.enabled=false", "-c", `history.persistence="none"`}
 
 // common are the options every codex invocation of a session gets.
 func (Codex) common(s Session) []string {

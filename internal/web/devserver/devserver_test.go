@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -1034,8 +1035,8 @@ func TestShowcaseCodexAndAgy(t *testing.T) {
 	}
 	var qs []core.Question
 	h.want(200, "GET", "/questions", nil, &qs)
-	if len(qs) != 4 {
-		t.Errorf("%d open questions, want 4", len(qs))
+	if len(qs) != 5 {
+		t.Errorf("%d open questions, want 5", len(qs))
 	}
 	var q core.Question
 	options := 0
@@ -1820,7 +1821,7 @@ func TestOverview(t *testing.T) {
 		Errors          map[string]string
 	}
 	h.want(200, "GET", "/overview", nil, &o)
-	if len(o.Questions) != 4 || o.SessionsRunning != 3 || len(o.PullRequests) == 0 || len(o.PullRequests) > 10 || len(o.Deployments.Running) != 1 ||
+	if len(o.Questions) != 5 || o.SessionsRunning != 3 || len(o.PullRequests) == 0 || len(o.PullRequests) > 10 || len(o.Deployments.Running) != 1 ||
 		len(o.Deployments.Recent) != 10 || len(o.Nodes) != 4 || o.NodesOffline != 1 || len(o.Accounts) != 6 || o.Errors != nil {
 		t.Errorf("overview: %d questions, %d running, %d pull requests, deployments %d/%d, nodes %d online %d offline, %d accounts, errors %v",
 			len(o.Questions), o.SessionsRunning, len(o.PullRequests), len(o.Deployments.Running), len(o.Deployments.Recent), len(o.Nodes), o.NodesOffline, len(o.Accounts), o.Errors)
@@ -1990,6 +1991,35 @@ func TestAutoIdeas(t *testing.T) {
 // audience): /meta lists the choices, POST and PATCH validate them, PATCH
 // changes only what it is sent and publishes the project, and the audience
 // routes return a profile with its instructions.
+func TestIsolatedProjectAndDeletion(t *testing.T) {
+	h := demo(t)
+	h.want(400, "POST", "/projects", obj{"name": "Quiet", "default_agent": "claude", "isolated": true}, nil)
+	var p core.Project
+	h.want(200, "POST", "/projects", obj{"name": "Quiet", "default_agent": "claude", "isolated": true, "accounts": []string{"acc-claude-max"}}, &p)
+	if !p.Isolated || !reflect.DeepEqual(p.Accounts, []string{"acc-claude-max"}) {
+		t.Fatalf("%+v", p)
+	}
+	h.want(400, "PATCH", "/projects/quiet", obj{"accounts": []string{"nope"}}, nil)
+	h.want(400, "POST", "/projects/quiet/delete", obj{"confirm": "Quiet"}, nil)
+
+	ch := h.sse("?topics=project.removed")
+	h.want(200, "POST", "/projects/orbit-notes/delete", obj{"confirm": "orbit-notes"}, nil)
+	select {
+	case m := <-ch:
+		if m[1] != `"orbit-notes"` {
+			t.Errorf("got %v", m)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("nobody was told")
+	}
+	h.want(404, "GET", "/projects/orbit-notes", nil, nil)
+	var left []core.Session
+	h.want(200, "GET", "/sessions?project=orbit-notes", nil, &left)
+	if len(left) != 0 {
+		t.Errorf("%d sessions left", len(left))
+	}
+}
+
 func TestProjectSettings(t *testing.T) {
 	h := demo(t)
 	var meta struct {
@@ -2079,7 +2109,7 @@ func TestProjectSettings(t *testing.T) {
 	}
 	var after core.Project
 	h.want(200, "GET", "/projects/orbit-notes", nil, &after)
-	if after != p {
+	if !reflect.DeepEqual(after, p) {
 		t.Errorf("a refused PATCH changed the project:\n%+v\n%+v", p, after)
 	}
 	h.want(404, "PATCH", "/projects/nope", obj{"name": "x"}, nil)

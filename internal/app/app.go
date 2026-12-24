@@ -107,6 +107,8 @@ type App struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	bg     sync.WaitGroup
+	// deleting: one project is deleted at a time.
+	deleting sync.Mutex
 
 	// mu orders the start of Run against the start of Close, so that Close
 	// waits for exactly the goroutines Run started.
@@ -194,6 +196,8 @@ func (a *App) build() error {
 	a.Projects.AssistedBy = func() bool { return a.Settings.Get().GitAssisted }
 	a.Accounts = accounts.New(cfg, a.Store, a.Bus)
 	a.Inbox = inbox.New(a.Store, a.Bus)
+	a.Inbox.Unheard = a.passOnPick
+	a.Attachments = attach.New(filepath.Join(cfg.DataDir, "attachments"))
 
 	// One answer to "who may use what" for every part that enforces it:
 	// the web API, the session manager, the scheduler and the agent API.
@@ -227,6 +231,7 @@ func (a *App) build() error {
 		Previews:    a.Previews,
 		Accounts:    a.Accounts,
 		Access:      a.Access,
+		Attachments: a.Attachments,
 		Session:     a.Store.GetSession,
 		// Unix socket paths are limited to about 100 bytes, so the sockets
 		// live directly under the data dir.
@@ -312,12 +317,12 @@ func (a *App) build() error {
 		Bus:         a.Bus,
 		Accounts:    a.Accounts,
 		Deployments: a.Deployments,
+		Picture:     a.Attachments.QuestionImage,
 		Logger:      log,
 	}); err != nil {
 		return fmt.Errorf("discord: %w", err)
 	}
 
-	a.Attachments = attach.New(filepath.Join(cfg.DataDir, "attachments"))
 	// Before the API, which shows and configures it.
 	a.AutoIdeas = autoidea.New(autoidea.Deps{
 		Store:    a.Store,
@@ -375,6 +380,7 @@ func (a *App) build() error {
 			return a.Projects.SyncCheckout(ctx, projectID, checkoutID)
 		},
 		UpdateProject:        a.Projects.Update,
+		DeleteProject:        a.DeleteProject,
 		SetRepository:        a.Projects.SetRepository,
 		Audiences:            a.Projects.Audiences,
 		AudienceInstructions: a.Projects.AudienceInstructions,

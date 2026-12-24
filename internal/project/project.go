@@ -296,6 +296,11 @@ func (s *Service) Create(ctx context.Context, in core.CreateProject) (core.Proje
 		return core.Project{}, err
 	}
 
+	isolation := core.Project{Isolated: in.Isolated, Accounts: in.Accounts, DefaultAgent: agent}
+	if err := s.checkIsolation(ctx, &isolation, nil); err != nil {
+		return core.Project{}, err
+	}
+
 	s.createMu.Lock()
 	slug, err := s.reserveSlug(ctx, name)
 	s.createMu.Unlock()
@@ -313,6 +318,8 @@ func (s *Service) Create(ctx context.Context, in core.CreateProject) (core.Proje
 		Audience:     audience,
 		Delivery:     delivery,
 		AutoPush:     autoPush,
+		Isolated:     isolation.Isolated,
+		Accounts:     isolation.Accounts,
 	}
 	unlock := s.lock(p.ID)
 	defer unlock()
