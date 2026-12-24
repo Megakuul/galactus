@@ -671,7 +671,8 @@ turn moved to another account, and logins are renewed by one process at a time.
   provider that does not answer; a wiped file and a refused login with a
   backup; a login that is cancelled; a renewal cut off by a crash; switching
   with and without the conversation, no account left, a restart while waiting,
-  access rules, the project chat.
+  access rules, the project chat, a login lost in background work, a side
+  question (it says so and is asked again; it does not switch by itself).
 - **With the real binaries, made-up tokens and local servers** in place of the
   providers: what Claude Code 2.1.354 and Codex 0.179.0 say and leave behind
   when a renewal is refused or not answered; Codex 0.177.4 renewing for two
@@ -690,9 +691,10 @@ turn moved to another account, and logins are renewed by one process at a time.
     it keeps the login, and what its sessions do when they renew side by side,
     which nothing prevents;
   - the notification on a real phone and on real Discord.
-- The console: the Accounts page with an account that needs a login was looked
-  at in headless Chromium against the demo server. The pickers, the card on
-  Home and the banner in a session have tests of their logic only.
+- The console, with an account that needs a login, was looked at in headless
+  Chromium against the demo server: the Accounts page, the card on Home, a new
+  session, the handoff dialog and the banner in a session. The login itself was
+  not gone through there.
 - `internal/e2e` in a sandbox with 3.8 GB of memory: all pass but
   `TestIsolation`, `TestManySessions` and `TestRestart`, which fail there in
   the same way without this work; `TestRunInProjectFlake` and `TestLiveLimits`
