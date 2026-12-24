@@ -194,6 +194,13 @@ func (s *Service) Clusters(ctx context.Context) ([]core.ClusterView, error) {
 			v.Services = append(v.Services, c)
 		}
 	}
+	for h, domains := range s.ownDomains {
+		if v := at[h.clusterID]; v != nil {
+			if i := entry(v.Services, h.projectID); i >= 0 {
+				v.Services[i].OwnDomains = slices.Clone(domains)
+			}
+		}
+	}
 	for _, a := range s.addresses {
 		if v := at[a.ClusterID]; v != nil {
 			if i := entry(v.Services, a.ProjectID); i >= 0 {

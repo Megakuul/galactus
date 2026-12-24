@@ -515,6 +515,13 @@ deployments of projects is now not fully perfect integrated into the galactus ha
 deployed yet gets a session that sees to it (D103, `docs/cluster.md`). What was
 tested is in `docs/STATUS.md`.
 
+Asked whether the dialog should have a switch "open to everyone": "no just
+deploy to preview domain if i use deploy and allow me optionally to add another
+domain."
+
+**Audit:** [x] The dialog has the optional field **Another domain** (D113,
+`docs/cluster.md`, "Domains"), and no such switch.
+
 ### Written down as an idea, started 2026-12-24 (project icons)
 icon discovery in projects does not work that well always. Please check the current projects that I have and also ensure their icons are shown by updating the discovery
 

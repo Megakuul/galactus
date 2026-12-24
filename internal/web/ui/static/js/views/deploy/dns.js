@@ -37,7 +37,7 @@ export function dnsSection(s, id) {
     const noAddress = machines.filter((m) => !dns.records.some((r) => r.machine_id === m.id));
     mount(out,
       h('p', { class: 'muted small dns-intro' }, 'For host names of your own: create these records where you manage the domain. Each server answers for every domain of the cluster, so one is enough. ',
-        dns.domains.length ? '' : ['A project gets such a domain with ', h('code', null, '"domains"'), ' in its galactus.json; you can create the record before that. '],
+        dns.domains.length ? '' : ['A project gets such a domain in the Deploy dialog; you can create the record before that. '],
         'Addresses under the preview domain need no record.'),
       h('div', { class: 'dns-box' }, h('table', { class: 'dns' },
         h('thead', null, h('tr', null, ['Name', 'Type', 'Value', 'Now'].map((t) => h('th', { scope: 'col' }, t)))),

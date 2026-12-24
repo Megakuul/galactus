@@ -720,6 +720,15 @@ Not run: a real agent with the task (whether it packages an arbitrary project
 well), a WebSocket through an address, a certificate for one from Let's
 Encrypt, and the Discord command against Discord.
 
+### Domains of the user's own in the Deploy dialog (D113): what was run
+
+Built on 2026-12-24. Given, kept over a restart, a rollback and an agent's
+deployment, taken away, refused, and given before the project has a
+`galactus.json`: `internal/deploy` against fake servers. The field in headless
+Chromium against the demo server. Routing and certificates are those of
+declared `domains`, which `checks.cluster` covers. Not run: a real domain given
+this way.
+
 ### Services open to everyone (D109): what was run
 
 Built on 2026-12-24 (`docs/cluster.md`, "Open it to everyone").

@@ -261,8 +261,9 @@ Added 2026-12-21 for single servers ("targets"), which D92 removed on
 - R10.9 (2026-12-24) Deploying a project takes one action of the user: where,
   and under which name of the preview domain. What the project lacks for it,
   `galactus.json` included, a session adds by itself and then deploys. Agents
-  do not ask for a domain or whether to write that file. **Met** (D103); see
-  STATUS for what was not tried.
+  do not ask for a domain or whether to write that file. The user can add
+  domains of their own in the same dialog. **Met** (D103, D113); see STATUS for
+  what was not tried.
 
 Not in the first version: GitOps pull, running a deployment on a reserved
 slice of a node, custom deploy scripts, building on a node.

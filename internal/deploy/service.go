@@ -119,6 +119,8 @@ type Service struct {
 	// (address.go), by name. addressLock orders their changes.
 	addresses   map[string]address
 	addressLock sync.Mutex
+	// ownDomains are the user's own host names of projects (owndomain.go).
+	ownDomains map[hold][]string
 	// clustersLock orders changes of the list of clusters.
 	clustersLock sync.Mutex
 	// joinLock lets one machine at a time into a cluster.
@@ -184,6 +186,10 @@ func newService(cfg config.Config, store core.Store, projects core.Projects, nod
 	if err := s.migrateCluster(s.ctx); err != nil {
 		s.cancel()
 		return nil, fmt.Errorf("deploy: giving the cluster a name: %w", err)
+	}
+	if err := s.loadOwnDomains(s.ctx); err != nil {
+		s.cancel()
+		return nil, fmt.Errorf("deploy: loading the domains of projects: %w", err)
 	}
 	if err := s.loadAddresses(s.ctx); err != nil {
 		s.cancel()

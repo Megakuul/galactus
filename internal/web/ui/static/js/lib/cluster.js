@@ -25,6 +25,21 @@ export function rollbackCommit(deps, projectID, clusterID) {
 /** Where the project is reachable in a cluster, or ''. */
 export const projectURL = (cluster, projectID) => cluster?.services.find((v) => v.project_id === projectID && v.url)?.url || '';
 
+/** The host names of the user's own that a project has in a cluster. */
+export const ownDomains = (cluster, projectID) => cluster?.services.find((v) => v.project_id === projectID && v.own_domains)?.own_domains || [];
+
+/** The host names in what somebody typed or pasted, also as addresses. */
+export const readDomains = (text) => [...new Set(String(text || '').toLowerCase().split(/[\s,;]+/).map((d) => d.replace(/^https?:\/\//, '').replace(/[/?#].*$/, '').replace(/\.$/, '')).filter(Boolean))];
+
+/** Why `domains` cannot lead to a project, or ''. */
+export function domainsProblem(domains, preview) {
+  for (const d of domains) {
+    if (d.length > 253 || !/^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(d)) return `“${d}” is not a full host name like app.example.org.`;
+    if (preview && (d === preview || d.endsWith(`.${preview}`))) return `${d} is under the preview domain: use the address for that.`;
+  }
+  return '';
+}
+
 /** The name a project gets under the preview domain when none is chosen, as the server makes it. */
 export const addressName = (name) => String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 50).replace(/^-+|-+$/g, '') || 'app';
 

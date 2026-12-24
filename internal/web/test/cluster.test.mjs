@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { reserved, byProject, rollbackCommit, machineState, serviceState, nameProblem, projectURL, addressName, addressProblem } from '../ui/static/js/lib/cluster.js';
+import { reserved, byProject, rollbackCommit, machineState, serviceState, nameProblem, projectURL, addressName, addressProblem, ownDomains, readDomains, domainsProblem } from '../ui/static/js/lib/cluster.js';
 
 const svc = (name, project_id, machine_id, memory_mb) => ({ name, project_id, machine_id, spec: { memory_mb } });
 const dep = (commit, state, project_id = 'p', cluster_id = 'c') => ({ commit, state, project_id, cluster_id });
@@ -53,4 +53,17 @@ test('the address of a project', () => {
   assert.equal(addressName('***'), 'app');
   for (const good of ['a', 'my-shop', '2048']) assert.equal(addressProblem(good), '', good);
   for (const bad of ['', '-a', 'a-', 'a.b', 'A', 'a'.repeat(64)]) assert.notEqual(addressProblem(bad), '', bad);
+});
+
+test('domains of the user\'s own are read as typed or pasted, and checked', () => {
+  assert.deepEqual(readDomains(' https://Shop.example.org/cart?x=1, www.example.org.\nshop.example.org '), ['shop.example.org', 'www.example.org']);
+  assert.deepEqual(readDomains(''), []);
+  assert.equal(domainsProblem(['shop.example.org'], 'preview.example'), '');
+  assert.equal(domainsProblem([], ''), '');
+  assert.match(domainsProblem(['a.preview.example'], 'preview.example'), /preview domain/);
+  for (const bad of ['shop', '10.0.0.1', '-a.example.org', 'a_b.example.org', '*.example.org']) assert.match(domainsProblem([bad], ''), /full host name/, bad);
+  const c = { services: [{ project_id: 'p' }, { project_id: 'p', own_domains: ['a.example.org'] }] };
+  assert.deepEqual(ownDomains(c, 'p'), ['a.example.org']);
+  assert.deepEqual(ownDomains(c, 'q'), []);
+  assert.deepEqual(ownDomains(undefined, 'p'), []);
 });

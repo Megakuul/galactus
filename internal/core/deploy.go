@@ -51,6 +51,10 @@ type DeployRequest struct {
 	// Address is the name the project gets under config.PreviewDomain in this
 	// cluster. Empty: the one it has, or else one made from its name.
 	Address string `json:"address,omitempty"`
+	// Domains are host names of the user's own that lead to the project next to
+	// its address, in this cluster. nil keeps those it has, an empty list takes
+	// them away.
+	Domains []string `json:"domains"`
 }
 
 // UndeclaredError is why a deployment was refused at once: the commit has no

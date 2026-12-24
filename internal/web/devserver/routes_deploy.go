@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -156,6 +157,22 @@ func (s *server) setAddress(d *core.Deployment, name string) {
 			v.URL = d.URL
 			break
 		}
+	}
+	s.publishClusters()
+}
+
+// setOwnDomains gives the project of d the user's domains: locked.
+func (s *server) setOwnDomains(d *core.Deployment, domains []string) {
+	c := s.clusters[d.ClusterID]
+	for i := range c.Services {
+		v := &c.Services[i]
+		if v.ProjectID != d.ProjectID || (!v.Spec.Public && len(v.Spec.Domains) == 0) {
+			continue
+		}
+		v.Spec.Public = true
+		v.Spec.Domains = slices.DeleteFunc(slices.Clone(v.Spec.Domains), func(d string) bool { return slices.Contains(v.OwnDomains, d) })
+		v.Spec.Domains, v.OwnDomains = append(v.Spec.Domains, domains...), domains
+		break
 	}
 	s.publishClusters()
 }
@@ -371,6 +388,9 @@ func (s *server) deployRoutes(api apiFunc, raw rawFunc) {
 		d, err := s.startDeployment(in)
 		if err == nil && in.Address != "" {
 			s.setAddress(d, in.Address)
+		}
+		if err == nil && in.Domains != nil {
+			s.setOwnDomains(d, in.Domains)
 		}
 		return d, err
 	})

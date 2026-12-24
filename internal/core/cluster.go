@@ -95,6 +95,9 @@ type ClusterService struct {
 	Moving bool                `json:"moving,omitempty"`
 	// URL is the project's address in this cluster, on the service it leads to.
 	URL string `json:"url,omitempty"`
+	// OwnDomains are the host names the user gave the project when deploying
+	// (DeployRequest.Domains). Those in use are in Spec.Domains.
+	OwnDomains []string `json:"own_domains,omitempty"`
 	// Published: everyone can open URL, without a login.
 	Published bool `json:"published,omitempty"`
 }

@@ -236,7 +236,7 @@ service has moved. Two things follow:
 
 - **It needs a Galactus login** with access to the project, like a preview
   (D18), until you [open it to everyone](#open-it-to-everyone).
-- It does not answer while the control plane is away. `domains` do.
+- It does not answer while the control plane is away. [Domains of your own](#domains) do.
 
 The app sees its public name in `Host`, and `X-Forwarded-Proto`.
 
@@ -257,11 +257,19 @@ which only says which service the address leads to.
 - The app decides who may do what: requests from other sites reach it. It is
   not told the address of the visitor. If it does not answer, visitors are not told why.
 - All traffic goes through the control plane, and nothing limits its rate. For
-  a site with many visitors use `domains`.
+  a site with many visitors use a [domain of your own](#domains).
 
 ## Domains
 
-For host names of your own. Every server runs a reverse proxy (Caddy) that knows all domains of its cluster and passes
+For host names of your own, next to the address. Put one, or several with
+commas, into **Another domain** in the Deploy dialog. It leads to the service
+that the address leads to. The project keeps it for later deployments, also by agents, and for
+rollbacks, until you change or empty the field. A domain that belongs to a certain service
+can be declared in `galactus.json` instead (`domains`). **Everyone can open a
+domain of your own**: the servers answer for it themselves, without the
+Galactus login, so it also works while the control plane is away.
+
+Every server runs a reverse proxy (Caddy) that knows all domains of its cluster and passes
 requests on through the private network. So point the DNS records of your
 domains to any one of that cluster's servers. That server fetches the certificates from
 Let's Encrypt when the first request arrives.
@@ -269,7 +277,7 @@ Let's Encrypt when the first request arrives.
 **DNS records** on the page of the cluster (Deploy > Clusters) lists the records
 to create, with name, type and value to copy, as soon as the cluster has a
 server. You can create them before the first deployment. For each domain that
-a service declares it also says where the domain points now:
+a service has it also says where the domain points now:
 
 | Shown | Meaning |
 |---|---|
