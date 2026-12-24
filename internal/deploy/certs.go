@@ -429,7 +429,8 @@ func (s *Service) orderCert(ctx context.Context, host string) ([]byte, error) {
 			return nil, fmt.Errorf("the certificate authority could not check %s: %w", host, err)
 		}
 	}
-	if order, err = c.WaitOrder(ctx, order.URI); err != nil {
+	where := order.URI // the authority need not repeat it in later answers
+	if order, err = c.WaitOrder(ctx, where); err != nil {
 		return nil, fmt.Errorf("the order for %s: %w", host, err)
 	}
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -441,6 +442,13 @@ func (s *Service) orderCert(ctx context.Context, host string) ([]byte, error) {
 		return nil, err
 	}
 	chain, _, err := c.CreateOrderCert(ctx, order.FinalizeURL, csr, true)
+	if err != nil {
+		// The library waits for the certificate at an address that not every
+		// authority sends with this answer.
+		if done, werr := c.WaitOrder(ctx, where); werr == nil && done.Status == acme.StatusValid {
+			chain, err = c.FetchCert(ctx, done.CertURL, true)
+		}
+	}
 	if err != nil {
 		return nil, fmt.Errorf("the certificate authority gave no certificate for %s: %w", host, err)
 	}
