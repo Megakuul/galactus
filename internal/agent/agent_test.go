@@ -346,8 +346,8 @@ func TestCommandLines(t *testing.T) {
 		if has(c.Argv, "resume") {
 			t.Error("first turn must not resume")
 		}
-		if !slices.Contains(c.Argv, "analytics.enabled=false") || !slices.Contains(c.Argv, "feedback.enabled=false") {
-			t.Errorf("analytics and feedback must be off: %q", c.Argv)
+		if !slices.Contains(c.Argv, "analytics.enabled=false") || !slices.Contains(c.Argv, "feedback.enabled=false") || !slices.Contains(c.Argv, `history.persistence="none"`) {
+			t.Errorf("analytics, feedback and the prompt history must be off: %q", c.Argv)
 		}
 		if !envHas(c.Env, "CODEX_HOME="+s.ConfigDir) {
 			t.Errorf("env %v", c.Env)

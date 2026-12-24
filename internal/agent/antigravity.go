@@ -75,6 +75,8 @@ func (a Antigravity) Install(s Session) error {
 		// The interactive UI asks before it works in a folder it has not
 		// seen; the working tree is ours.
 		"trustedWorkspaces": []string{s.WorkDir},
+		// Prompts typed in the terminal are not kept.
+		"historySize": 0,
 	}
 	b, err := json.MarshalIndent(settings, "", "  ")
 	if err != nil {
@@ -171,6 +173,30 @@ func (Antigravity) HomeLinks(s Session) map[string]string {
 		return nil
 	}
 	return map[string]string{".gemini": filepath.Join(s.ConfigDir, ".gemini")}
+}
+
+// PrivateDirs: agy stores conversations, their transcripts, attachments, an
+// index of them and its logs beside the login and the owner's settings.
+//
+// [RUN] agy 1.6.2 worked with a mount over each of the directories and with
+// the index as a link into cache/, resumed with an empty cache, and left
+// nothing of a conversation in the account's directory. history.jsonl, the
+// prompts typed in the terminal, is from its documentation.
+func (Antigravity) PrivateDirs(account string) (string, []string, map[string]string) {
+	return filepath.Join(account, ".gemini", "antigravity-cli"),
+		[]string{"brain", "cache", "conversations", "crashes", "implicit", "log", "media_cas", "presence"},
+		map[string]string{
+			"conversation_summaries.db": "cache/conversation_summaries.db",
+			"history.jsonl":             "cache/history.jsonl",
+		}
+}
+
+func (Antigravity) ConversationFiles(ref string) []string {
+	if !validUUID(ref) {
+		return nil
+	}
+	db := filepath.Join("conversations", ref+".db")
+	return []string{db, db + "-wal", db + "-shm", filepath.Join("brain", ref), filepath.Join("presence", ref+".lock")}
 }
 
 // argv is the CLI with its arguments.
