@@ -746,6 +746,25 @@ Built on 2026-12-24 (`docs/cluster.md`, "Domains").
 
 Not run: a lookup of a real domain of a real cluster.
 
+### A domain per cluster (D113): what was run
+
+Built on 2026-12-24 (`docs/cluster.md`, "The domain of a cluster").
+
+- On the virtual servers of `checks.cluster`, with Pebble as the certificate
+  authority: a name that leads to several servers gets one certificate, which
+  all of them use; login, cookies, WebSocket and the redirect of the old address; opening and closing a
+  service; open addresses while the control plane is stopped; a server that
+  dies.
+- When a certificate is ordered, renewed and tried again, and what an address
+  is meanwhile: `internal/deploy/certs_test.go` with a stand-in for the
+  authority. The question about the login: `internal/preview` (`TestClusterGate`).
+- The button, the sheet, the wildcard record and the Deploy dialog: headless
+  Chromium against the demo server, wide and phone-sized. Saving the sheet was
+  not clicked there.
+
+Not run: a real domain with real DNS, a certificate from Let's Encrypt, the
+renewal of one on servers, and a browser going to the next server when one is gone.
+
 On nodes with a long working directory the tests that use Unix sockets need a
 short one: `galactus run -- bash -c 'export TMPDIR=/tmp; go test ...'`.
 

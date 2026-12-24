@@ -1097,8 +1097,12 @@ more than one.
   on and follows the log until the services are healthy. Exit 10: failed or
   canceled by you, nothing changed; 11: failed, and the version before runs
   again; 12: busy; 13: state unknown, the agent is told to stop and tell you.
-- **The address** is `<name>.<preview domain>`, behind your Galactus login, and
-  shown with the project's services. To let everyone open it, switch **Public**
+- **The address** is `<name>.<domain of the cluster>`, behind your Galactus login,
+  and shown with the project's services. Set the domain with **Set a domain** next
+  to the cluster's name and point its wildcard record to all servers
+  ([cluster.md](cluster.md#the-domain-of-a-cluster)); its servers then answer
+  themselves. Without one the address is `<name>.<preview domain>`, and all
+  traffic goes through the Galactus server. To let everyone open it, switch **Public**
   on at the service on the page of its cluster
   ([cluster.md](cluster.md#open-it-to-everyone)). For a host name of your own,
   set `domains` ([cluster.md](cluster.md#domains)).
