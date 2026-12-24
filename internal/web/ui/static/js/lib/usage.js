@@ -25,6 +25,17 @@ export function blockedUntil(a, now = Date.now()) {
   return until && { until, headroom: !latest(100) };
 }
 
+/** Whether an account in the pool gets no work until somebody logs it in. */
+export const needsLogin = (a) => !!a && !a.disabled && !!a.needs_login;
+
+/** Where an account is logged in. */
+export const loginPath = (id) => `/accounts/${encodeURIComponent(id)}/login`;
+
+/** Whether an account can be given work now. */
+export function canWork(a, now = Date.now()) {
+  return !a.disabled && !a.needs_login && !blockedUntil(a, now);
+}
+
 export const WINDOW_MS = 5 * 3600_000;
 
 // Before this much of the window has passed, or this little is used, a pace

@@ -11,6 +11,8 @@ import { cleanupText } from '../../lib/cleanup.js';
 import { shortPath } from '../../lib/tools.js';
 import { diffStat, fileDiff, fileView, markdown } from '../../ui/content.js';
 import { pill, statePill, tag, meter, timeEl, countdown, sheet, button, busy, avatar, progress, toggle, toastError } from '../../ui/kit.js';
+import { needsLogin } from '../../lib/usage.js';
+import { loginButton } from './handoff.js';
 import { planList, answerBox, openJobLog } from './toolviews.js';
 import { projectBadges, pushes } from '../project-settings.js';
 
@@ -101,7 +103,7 @@ export function createPanel(model, ctx, { onShowPlan, onShip, onHandoff, onSync,
       week.update(u.weekly_percent);
       const limited = !isZeroTime(u.limited_until) && new Date(u.limited_until) > new Date();
       parts.push(h('div', { class: 'panel-account' },
-        h('div', { class: 'hstack between' }, h('a', { href: '/accounts', class: 'small' }, acct.label || 'Account'), limited ? h('span', { class: 'small' }, 'limited for ', countdown(u.limited_until)) : acct.disabled ? pill('Disabled', 'muted') : null),
+        h('div', { class: 'hstack between' }, h('a', { href: '/accounts', class: 'small' }, acct.label || 'Account'), needsLogin(acct) ? h('span', { class: 'hstack' }, pill('Needs login', 'danger', { dot: false }), loginButton(acct)) : limited ? h('span', { class: 'small' }, 'limited for ', countdown(u.limited_until)) : acct.disabled ? pill('Disabled', 'muted') : null),
         has.window ? win : null, has.week ? week : null,
         steers(sess) && model.autoResume.value != null ? h('label', { class: 'panel-auto' }, autoSwitch(), h('span', null, 'Continue by itself after a usage limit')) : null,
         steers(sess) ? button('Switch model or account', { size: 'sm', icon: 'handoff', onclick: onHandoff }) : null));

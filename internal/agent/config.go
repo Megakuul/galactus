@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 // PrivateConfig is implemented by adapters whose CLI runs on a config
@@ -18,21 +19,46 @@ import (
 // and leave settings, hooks or instructions behind that load in all later
 // ones. So a session gets a directory of its own: seeded once with a copy
 // of the owner's settings, holding its own conversations, and sharing
-// nothing with the account but the credential files, which the session
-// manager carries back and forth (a CLI rewrites them when it refreshes its
-// token, and the other sessions of the account need the new one).
+// nothing with the account but the access token of its login. The refresh
+// token, which works only once, stays with the session manager.
 type PrivateConfig interface {
 	// SeedConfig copies the owner's settings from the account's config
 	// directory into a new private one. It copies no conversations and no
 	// credentials.
 	SeedConfig(account, private string) error
-	// CredentialFiles names the files that hold the login, relative to the
+	// CredentialFile names the file that holds the login, relative to the
 	// config directory.
-	CredentialFiles() []string
+	CredentialFile() string
 	// ValidCredential reports whether data is what the CLI keeps in the
-	// named credential file. Only such content is ever copied from a
-	// session back to the account.
-	ValidCredential(name string, data []byte) bool
+	// credential file while it is signed in. Only such content ever becomes
+	// an account's login.
+	ValidCredential(data []byte) bool
+	// ReadCredential tells what there is to know about a login; what it
+	// cannot read is left zero.
+	ReadCredential(data []byte) Credential
+	// SessionCredential is the credential file of a session: the account's
+	// without its refresh token, keeping what else the session's CLI has
+	// stored in its own file (nil if there is none).
+	SessionCredential(account, own []byte) []byte
+	// DueCredential is the login in a form that makes the CLI renew it
+	// before it does anything else, where the file can say that.
+	DueCredential(data []byte) []byte
+}
+
+// Credential is what a credential file says about a login.
+type Credential struct {
+	Access  string
+	Refresh string    // "" if the login cannot be renewed
+	Expires time.Time // of the access token; zero if unknown
+}
+
+// AccountState is implemented by adapters whose private config directory
+// says more about the account than the credential files do.
+type AccountState interface {
+	// ChangeAccount brings a private directory in line with another account.
+	// The private directory is the agent's to write: nothing outside it may
+	// be touched, whatever links it holds.
+	ChangeAccount(account, private string) error
 }
 
 // MaxCredentialSize bounds a credential file; the real ones are a few
@@ -132,4 +158,30 @@ func jsonHasStrings(data []byte, path []string, fields ...string) bool {
 		}
 	}
 	return false
+}
+
+// jsonObject reads data as a JSON object, an empty one if it is none.
+func jsonObject(data []byte) map[string]json.RawMessage {
+	var v map[string]json.RawMessage
+	if json.Unmarshal(data, &v) != nil || v == nil {
+		v = map[string]json.RawMessage{}
+	}
+	return v
+}
+
+// setIn returns the JSON object data with key set to value in the object
+// under parent. Data that is no such object comes back as it is.
+func setIn(data []byte, parent, key string, value any) []byte {
+	top := jsonObject(data)
+	in := jsonObject(top[parent])
+	if len(in) == 0 {
+		return data
+	}
+	in[key], _ = json.Marshal(value)
+	top[parent], _ = json.Marshal(in)
+	b, err := json.Marshal(top)
+	if err != nil {
+		return data
+	}
+	return b
 }

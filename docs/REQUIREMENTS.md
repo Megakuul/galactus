@@ -51,7 +51,8 @@ never run on those systems. `docs/STATUS.md` lists what was verified and how.
   hit.
 - R2.4 When limits run out, the user can explicitly move a project to another
   subscription or provider. **Met** for a session (handoff in the web UI and
-  with `/handoff` on Discord). Galactus never switches by itself (D31).
+  with `/handoff` on Discord). For a limit Galactus never
+  switches by itself (D31); for a lost login it does (R2.8).
 - R2.5 That move is guided: the new agent rebuilds its context from the project
   memory (R3) and the repository, and the user sees when it is ready.
   **Met.** The old agent is stopped and writes a handover and the memory
@@ -59,6 +60,12 @@ never run on those systems. `docs/STATUS.md` lists what was verified and how.
   conversation stands in. The new session takes over the whole queue, reports
   its understanding and continues interrupted work without a separate confirm
   step (D46). The same move changes only the model.
+- R2.8 (added) An account that lost its login is recognised, marked, announced
+  and given no work until it is logged in again (D98, D99). The turn runs
+  again on another account of the agent; only without one does the session
+  wait for the login, and then continues by itself (D100). Logins are
+  renewed ahead of their expiry by one process at a time (D101). **Met** with the
+  stand-in CLIs; not seen with a real account.
 - R2.6 (added) Ideas are worked on automatically after a while when an account
   has allowance to spare, so that limits are used and not lost. **Met** in
   code and end to end with the stand-in CLI (D44); not yet observed with a
@@ -242,7 +249,7 @@ Added 2026-12-21 for single servers ("targets"), which D92 removed on
 - R10.9 (2026-12-24) Deploying a project takes one action of the user: where,
   and under which name of the preview domain. What the project lacks for it,
   `galactus.json` included, a session adds by itself and then deploys. Agents
-  do not ask for a domain or whether to write that file. **Met** (D98); see
+  do not ask for a domain or whether to write that file. **Met** (D102); see
   STATUS for what was not tried.
 
 Not in the first version: GitOps pull, running a deployment on a reserved

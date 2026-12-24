@@ -248,6 +248,9 @@ func (m *Manager) handoffTarget(ctx context.Context, prev core.Session, to core.
 	if target.Disabled {
 		return none, "", fmt.Errorf("%w: account %q is disabled", core.ErrInvalid, to.AccountID)
 	}
+	if target.NeedsLogin && target.ID != prev.AccountID {
+		return none, "", fmt.Errorf("%w: %s", core.ErrInvalid, core.LoginNeeded([]string{firstNonEmpty(target.Label, target.ID)}))
+	}
 	if _, err := adapterFor(target.Provider); err != nil {
 		return none, "", fmt.Errorf("%w: %w", core.ErrInvalid, err)
 	}
@@ -356,10 +359,12 @@ func (m *Manager) handoffMemory(old *run, targetName string) string {
 	prev := old.session()
 	now := time.Now()
 	limited := prev.State == core.SessionLimited && (prev.LimitedUntil.IsZero() || prev.LimitedUntil.After(now))
+	loggedOut := false
 	if acc, err := m.deps.Accounts.Get(context.Background(), prev.AccountID); err == nil {
 		old.mu.Lock()
 		limited = limited || !old.meta.waitsUntil(acc, now).IsZero()
 		old.mu.Unlock()
+		loggedOut = acc.NeedsLogin
 	}
 	file := filepath.Join(old.base, "state", handoverFile)
 	// One left by an earlier attempt must not pass for this one's.
@@ -368,6 +373,12 @@ func (m *Manager) handoffMemory(old *run, targetName string) string {
 		old.note("handoff to the "+targetName+": this account is at its usage limit, so the memory update is skipped. "+
 			"The new session starts from the memory files as they are and from Galactus's record of this conversation.", nil)
 		return "The previous session's account was at its usage limit, so it could not write a handover or bring the memory files up to date. " +
+			"They may be behind the code; trust the repository and the git log where they disagree."
+	}
+	if loggedOut {
+		old.note("handoff to the "+targetName+": this account has lost its login, so the memory update is skipped. "+
+			"The new session starts from the memory files as they are and from Galactus's record of this conversation.", nil)
+		return "The previous session's account had lost its login, so it could not write a handover or bring the memory files up to date. " +
 			"They may be behind the code; trust the repository and the git log where they disagree."
 	}
 	old.note("handoff to the "+targetName+": asking this agent to write down its context and bring the memory files up to date first", nil)
@@ -391,6 +402,8 @@ func (m *Manager) handoffMemory(old *run, targetName string) string {
 	switch {
 	case end.Limit != nil:
 		return "The previous session ran into its usage limit while writing its handover and the memory files; they may be incomplete. Check them against the repository and the git log."
+	case end.NotLoggedIn:
+		return "The previous session's account had lost its login, so it could not write its handover or bring the memory files up to date. They may be behind the code; trust the repository and the git log where they disagree."
 	case end.Failed || end.Interrupted:
 		return "The previous session's memory update did not complete (" + firstNonEmpty(end.Message, "interrupted") + "); the handover and the memory files may be behind the code."
 	}

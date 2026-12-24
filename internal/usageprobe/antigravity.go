@@ -50,7 +50,7 @@ func (a Antigravity) Probe(ctx context.Context, acct core.Account, run Runner) (
 		switch {
 		// Seen with 1.5.29 signed out: exit 1, "Error: Please sign in to
 		// view account usage. Launch the CLI without arguments to sign in."
-		case strings.Contains(out, "sign in"):
+		case strings.Contains(out, "sign in"), notLoggedIn.MatchString(out):
 			return core.Usage{}, fmt.Errorf("usageprobe: agy: %s: %w", out, ErrNotLoggedIn)
 		// Documented: with a Gemini API key the command explains that a key
 		// has no account quota and exits 2.

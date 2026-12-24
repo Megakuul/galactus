@@ -810,3 +810,16 @@ func TestAuthorisationSecondWave(t *testing.T) {
 		t.Fatal("authorised confirmation did not deploy")
 	}
 }
+
+func TestLostLoginNotice(t *testing.T) {
+	h := newHarness(t)
+	h.sync()
+	inbox := h.kv(nsMeta, "inbox")
+	before := len(h.api.msgsIn(inbox))
+	h.bot.handleBus(context.Background(), core.Message{Topic: core.TopicAccountLogin,
+		Payload: core.Account{ID: "a1", Provider: core.AgentClaude, Label: "work", NeedsLogin: true}})
+	msgs := h.api.msgsIn(inbox)[before:]
+	if len(msgs) != 1 || !strings.Contains(msgs[0].Content, "**work**") || !strings.Contains(msgs[0].Content, "lost its login") || !pinged(*msgs[0]) {
+		t.Fatalf("posts = %+v", msgs)
+	}
+}

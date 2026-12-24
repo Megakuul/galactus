@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -64,9 +65,76 @@ func (Claude) SeedConfig(account, private string) error {
 	return os.WriteFile(filepath.Join(private, ".claude.json"), b, 0o600)
 }
 
-func (Claude) CredentialFiles() []string { return []string{".credentials.json"} }
+// ChangeAccount: .claude.json names the account's user and organisation,
+// which must not stay behind next to another account's token.
+func (Claude) ChangeAccount(account, private string) error {
+	root, err := os.OpenRoot(private)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	b, err := root.ReadFile(".claude.json")
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var state map[string]json.RawMessage
+	if json.Unmarshal(b, &state) != nil {
+		return nil
+	}
+	delete(state, "oauthAccount")
+	var of struct {
+		OAuthAccount json.RawMessage `json:"oauthAccount"`
+	}
+	if b, err := os.ReadFile(filepath.Join(account, ".claude.json")); err == nil && json.Unmarshal(b, &of) == nil && len(of.OAuthAccount) > 0 {
+		state["oauthAccount"] = of.OAuthAccount
+	}
+	if b, err = json.Marshal(state); err != nil {
+		return err
+	}
+	return root.WriteFile(".claude.json", b, 0o600)
+}
 
-func (Claude) ValidCredential(_ string, data []byte) bool {
+func (Claude) CredentialFile() string { return ".credentials.json" }
+
+func (Claude) ReadCredential(data []byte) Credential {
+	var v struct {
+		OAuth struct {
+			Access  string `json:"accessToken"`
+			Refresh string `json:"refreshToken"`
+			Expires int64  `json:"expiresAt"` // milliseconds
+		} `json:"claudeAiOauth"`
+	}
+	if json.Unmarshal(data, &v) != nil {
+		return Credential{}
+	}
+	c := Credential{Access: v.OAuth.Access, Refresh: v.OAuth.Refresh}
+	if v.OAuth.Expires > 0 {
+		c.Expires = time.UnixMilli(v.OAuth.Expires)
+	}
+	return c
+}
+
+// SessionCredential: without a refresh token Claude Code works until the
+// access token expires and leaves the file alone (seen with 2.1.354). The
+// file also holds the logins of MCP servers, which are the session's own.
+func (Claude) SessionCredential(account, own []byte) []byte {
+	all := jsonObject(account)
+	login := jsonObject(all["claudeAiOauth"])
+	delete(login, "refreshToken")
+	for k, v := range jsonObject(own) {
+		all[k] = v
+	}
+	all["claudeAiOauth"], _ = json.Marshal(login)
+	b, _ := json.Marshal(all)
+	return b
+}
+
+func (Claude) DueCredential(data []byte) []byte { return setIn(data, "claudeAiOauth", "expiresAt", 1) }
+
+func (Claude) ValidCredential(data []byte) bool {
 	return jsonHasStrings(data, []string{"claudeAiOauth"}, "accessToken", "refreshToken")
 }
 
@@ -318,6 +386,8 @@ type claudeParser struct {
 	// apiError is the text of the last synthetic API-error message, which
 	// the result line repeats.
 	apiError string
+	// authFailed: that message was about the login.
+	authFailed bool
 	// context is the size of the last request of the main conversation: what
 	// the context window holds now.
 	context int64
@@ -524,6 +594,10 @@ func (p *claudeParser) Line(line []byte) Output {
 				if l.IsAPIError {
 					// A synthetic message carrying an API error ("Not
 					// logged in", a usage limit); the result line follows.
+					if parent == "" && l.Error == "authentication_failed" {
+						p.authFailed = true // the result line says it again
+						continue
+					}
 					p.apiError = b.Text
 					out.Events = append(out.Events, event(core.EventError, errorData{b.Text}))
 				} else if b.Text != "" {
@@ -603,7 +677,7 @@ func (p *claudeParser) Line(line []byte) Output {
 		// The CLI names what started a turn it began on its own (the end of
 		// a background task); a turn answering a message has no origin.
 		out.Turn.Spontaneous = len(l.Origin) > 0 && string(l.Origin) != "null"
-		p.tools = nil
+		p.tools, p.authFailed = nil, false
 		if out.Turn.Failed && out.Turn.Message != p.apiError {
 			out.Events = append(out.Events, event(core.EventError, errorData{out.Turn.Message}))
 		}
@@ -670,14 +744,28 @@ func (p *claudeParser) result(l claudeLine) *TurnEnd {
 	if strings.HasPrefix(l.TerminalReason, "aborted") {
 		return &TurnEnd{Interrupted: true, Message: "interrupted"}
 	}
+	if l.APIErrorStatus == 401 || (p.authFailed && l.APIErrorStatus != 403) || claudeAuthRe.MatchString(msg) {
+		return loginFailed(msg)
+	}
 	return &TurnEnd{Failed: true, Message: msg}
 }
+
+// claudeAuthRe finds what Claude Code says without a usable login. Seen with
+// 2.1.354: "Not logged in · Please run /login", "Failed to authenticate:
+// OAuth session expired and could not be refreshed" and "Failed to
+// authenticate. API Error: 401 …". It only matches at the beginning of a
+// line, because an answer the CLI marks as an error can quote any of them. A
+// 403 alone is no lost login: a proxy or the provider's firewall says it too.
+var claudeAuthRe = regexp.MustCompile(`(?im)^(?:error: )?(?:not logged in\b|please run /login|invalid api key · please run /login|oauth (?:token|session) (?:has )?(?:been )?(?:expired|revoked)|failed to authenticate(?:: oauth|\. api error: 401|[^\n]*(?:revoked|expired)))`)
 
 func (p *claudeParser) Exit(code int, stderr string, interrupted bool) Output {
 	if interrupted {
 		return Output{Turn: &TurnEnd{Interrupted: true, Message: "interrupted"}}
 	}
 	msg := firstNonEmpty(lastLines(stderr, 5), fmt.Sprintf("claude exited with status %d before the turn ended", code))
+	if claudeAuthRe.MatchString(stderr) {
+		return Output{Turn: loginFailed(msg)}
+	}
 	// A conversation that cannot be created or found is not repaired by
 	// running the same command again.
 	noRetry := strings.Contains(msg, "already in use") || strings.Contains(msg, "No conversation found")

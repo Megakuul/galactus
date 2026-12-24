@@ -4,7 +4,7 @@
 its own tests; the pieces are being wired into one daemon
 (`internal/app`) and tested together (`internal/e2e`). Nothing has been
 installed on a real server, and no agent has worked with a real
-subscription through Galactus yet. Last updated 2026-12-23.
+subscription through Galactus yet. Last updated 2026-12-24.
 
 Read `IDEA.md`, `REQUIREMENTS.md` (with the state of each requirement),
 `DECISIONS.md` and `ARCHITECTURE.md` first; this file says what is known to
@@ -637,6 +637,50 @@ In headless Chromium 159 two of the console's three fonts failed to load on the
 first visit and appeared after a reload, on pages of before too; the files are
 intact. Not looked into further.
 
+### Lost logins (D98 to D101): what was run
+
+On 2026-12-24 an account lost its login on the server and sessions showed
+"Not logged in · Please run /login". Two processes had renewed the same login
+at once. Now a lost login is recognised, the account marked and announced, the
+turn moved to another account, and logins are renewed by one process at a time.
+
+- **With the stand-in CLIs**, whose refresh tokens work once and whose Claude
+  Code wipes its login when it is refused: two of them renewing in one
+  directory (the login is gone, as on the server); three sessions beside three
+  usage checks on a login that is running out (one renewal, for Claude and
+  Codex); renewal during a turn; a refused token, a refused renewal, a
+  provider that does not answer; a wiped file and a refused login with a
+  backup; a login that is cancelled; a renewal cut off by a crash; switching
+  with and without the conversation, no account left, a restart while waiting,
+  access rules, the project chat.
+- **With the real binaries, made-up tokens and local servers** in place of the
+  providers: what Claude Code 2.1.354 and Codex 0.179.0 say and leave behind
+  when a renewal is refused or not answered; Codex 0.177.4 renewing for two
+  sessions through galactusd (`TestRealCodexRefresh`).
+- **Not tried with a real account:** any of it. In particular:
+  - a renewal at the real token endpoints of Anthropic and OpenAI, whether
+    Claude Code renews there when the file says it has expired, and whether
+    the old access token goes on working in sessions that are in the middle
+    of a request;
+  - whether the providers take a conversation begun on another account. If the
+    CLI fails before it did anything, a new conversation is started; if a
+    provider refuses it in another way, that is not covered;
+  - a complete login through the terminal on a copy of the config directory;
+  - whether a previous login still works after a newer one;
+  - Antigravity signed in, at all: the wording of a login that ran out, where
+    it keeps the login, and what its sessions do when they renew side by side,
+    which nothing prevents;
+  - the notification on a real phone and on real Discord.
+- The console: the Accounts page with an account that needs a login was looked
+  at in headless Chromium against the demo server. The pickers, the card on
+  Home and the banner in a session have tests of their logic only.
+- `internal/e2e` in a sandbox with 3.8 GB of memory: all pass but
+  `TestIsolation`, `TestManySessions` and `TestRestart`, which fail there in
+  the same way without this work; `TestRunInProjectFlake` and `TestLiveLimits`
+  were skipped.
+  `TestAgentTurnOverSSE` misses the last event about once in 15 runs, with and
+  without this work: it reads the stream a moment too early.
+
 ### Users, roles and sharing: what is done
 
 Finished and committed:
@@ -766,11 +810,13 @@ Chromium. Not run: a real NixOS installation through
 the runner (`just test-rollout`, adapted to it, needs KVM, which no node gives
 its jobs), and a real server.
 
-Toasts (`ui/toast.js`, moved by `lib/spring.js`): the spring has unit tests;
-driven in headless Chromium against the demo server, desktop and phone-sized,
-dark and light: the stack, its limit of three, the time on screen, hovering,
-swiping with emulated touch, inside a dialog, reduced motion. Not tried in
-Safari, Firefox or on a real phone.
+Toasts (`ui/toast.js`, moved by `lib/spring.js`, placed by `lib/deck.js`): the
+spring and the places have unit tests; driven in headless Chromium against the
+demo server, desktop and phone-sized, light: the closed and the open stack, its
+limit of six, hovering and the time that stands still meanwhile, tapping and
+swiping with emulated touch, the corner with the Ask button, the project chat, a
+session's composer and a side sheet in it, reduced motion. Not tried: the stack
+in the dark theme and by keyboard, Safari, Firefox, a real phone.
 
 Profile and Settings (`views/profile.js`, `views/settings.js`), and passkey
 prompts that a password manager draws into the page (`withoutModals` in

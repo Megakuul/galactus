@@ -19,13 +19,13 @@ import (
 	"encoding/base32"
 	"encoding/json"
 	"errors"
+	"github.com/megakuul/galactus/internal/proto"
 	"io"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
-
-	"github.com/megakuul/galactus/internal/proto"
 )
 
 var (
@@ -226,8 +226,11 @@ type Account struct {
 	// Headroom is the part of every usage limit of the account, in percent,
 	// that Galactus leaves to its owner: at 20 a limit counts as reached at
 	// 80 % used. 0 to MaxHeadroom.
-	Headroom int   `json:"headroom"`
-	Usage    Usage `json:"usage"`
+	Headroom int `json:"headroom"`
+	// NeedsLogin: the CLI found no usable login. The account is given no work
+	// until a login has succeeded, which is the only thing that clears it.
+	NeedsLogin bool  `json:"needs_login"`
+	Usage      Usage `json:"usage"`
 	// Info is what the account's CLI said about itself when it was last
 	// asked: the plan, the CLI's version and the models it offers.
 	Info AgentInfo `json:"info"`
@@ -431,7 +434,12 @@ type Accounts interface {
 	SetKeepWindow(ctx context.Context, id string, on bool) error
 	// SetHeadroom sets Account.Headroom, 0 to MaxHeadroom.
 	SetHeadroom(ctx context.Context, id string, percent int) error
+	// SetNeedsLogin sets or clears Account.NeedsLogin. With tell, an account
+	// that turns out to need a login is announced on TopicAccountLogin, once
+	// until it has been logged in again.
+	SetNeedsLogin(ctx context.Context, id string, needs, tell bool) error
 	// Pick chooses the account with the most usage left for the provider.
+	// One that is disabled, limited or needs a login is never chosen.
 	// prefer, if non-empty and usable, wins.
 	Pick(ctx context.Context, provider AgentKind, prefer string) (Account, error)
 	// ReportUsage merges: percentages of -1 and zero times keep the stored
@@ -832,6 +840,7 @@ const (
 	TopicNode           = "node"            // Node (online, offline, load, limits)
 	TopicJob            = "job"             // Job
 	TopicAccount        = "account"         // Account
+	TopicAccountLogin   = "account.login"   // Account that lost its login
 	TopicPullRequest    = "pull_request"    // PullRequestOpened
 	TopicProject        = "project"         // Project (created, updated, archived)
 	TopicNodeRemoved    = "node.removed"    // string: node ID
@@ -961,15 +970,36 @@ type NoAccountError struct {
 	// Until is the earliest moment an account of the provider frees up; zero
 	// if unknown or if there is no enabled account at all.
 	Until time.Time
+	// NeedLogin names the enabled accounts that only lack a login.
+	NeedLogin []string
 }
 
 func (e *NoAccountError) Error() string {
+	if len(e.NeedLogin) > 0 {
+		s := "no " + string(e.Provider) + " account available: " + LoginNeeded(e.NeedLogin)
+		if !e.Until.IsZero() {
+			s += "; the others are at their usage limit until " + e.Until.UTC().Format(time.RFC3339)
+		}
+		return s
+	}
 	if e.Until.IsZero() {
 		return "no " + string(e.Provider) + " account available"
 	}
 	return "no " + string(e.Provider) + " account available until " + e.Until.UTC().Format(time.RFC3339)
 }
 func (e *NoAccountError) Unwrap() error { return ErrNoAccount }
+
+// LoginNeeded says which accounts, by their labels, have to be logged in.
+func LoginNeeded(labels []string) string {
+	quoted := make([]string, len(labels))
+	for i, l := range labels {
+		quoted[i] = strconv.Quote(l)
+	}
+	if len(quoted) == 1 {
+		return quoted[0] + " has lost its login; log it in again under Accounts"
+	}
+	return strings.Join(quoted, ", ") + " have lost their logins; log one of them in again under Accounts"
+}
 
 // NoCapacityError is returned by Nodes.Run. Its text is read by agents and
 // must say which requirement excluded which node.

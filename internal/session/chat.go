@@ -367,6 +367,7 @@ func (c *chatRun) ask(ctx context.Context) (problem string, err error) {
 	c.agent = account.Provider
 
 	resume := c.rec.Ref != "" && c.rec.AccountID == account.ID && time.Since(c.rec.Last) < chatFresh
+	loggedOut := map[string]bool{}
 	for {
 		got, err := c.process(ctx, account, dir, resume)
 		if err != nil {
@@ -380,6 +381,21 @@ func (c *chatRun) ask(ctx context.Context) (problem string, err error) {
 				m.log.Warn("session: cannot report usage", "account", account.ID, "err", err)
 			}
 			return problem, nil
+		}
+		if got.end != nil && got.end.NotLoggedIn && !got.stopped {
+			if got.login == loginRenewed && !loggedOut[account.ID] {
+				loggedOut[account.ID], resume = true, false
+				continue // on the same account, with its new login
+			}
+			loggedOut[account.ID] = true
+			if account, err = c.account(ctx); err != nil {
+				return "", err
+			}
+			if loggedOut[account.ID] {
+				return fmt.Sprintf("The login of the %s has expired and could not be renewed just now. Ask again in a few minutes.", accountName(account)), nil
+			}
+			c.agent, resume = account.Provider, false
+			continue
 		}
 		if problem != "" && resume && !got.stopped && got.text == "" {
 			// The conversation may be what is broken (removed, or written by

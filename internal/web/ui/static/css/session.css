@@ -375,6 +375,8 @@ dialog .panel-block { padding-inline: 0; }
 .newsess form { display: flex; flex-direction: column; gap: var(--s-4); }
 .newsess .field + .field { margin-top: 0; }
 .newsess-prompt { min-height: 120px; }
+.agent-logins { display: grid; gap: var(--s-2); }
+.agent-logins:not(:empty) { margin-top: var(--s-2); }
 .agent-opts { display: grid; gap: var(--s-2); grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
 .agent-opt { display: flex; align-items: center; gap: var(--s-3); min-height: 58px; padding: 8px 12px; border: 1px solid var(--line-2); border-radius: var(--r-md); background: var(--surface-2); text-align: left; }
 .agent-opt-name { font-weight: 600; }

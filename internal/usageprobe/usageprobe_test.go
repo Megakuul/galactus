@@ -126,6 +126,9 @@ func TestParseClaudeUsage(t *testing.T) {
 		{file: "claude/usage_no_rows.jsonl", wantErr: ErrNoData},
 		{file: "claude/usage_endpoint_failed.jsonl", wantErr: ErrNoData},
 		{file: "claude/usage_no_subscription.jsonl", wantErr: ErrNotLoggedIn},
+		// What Claude Code 2.1.354 answers once its refresh token was refused
+		// and it emptied its credential file: exit 0 and no word about it.
+		{file: "claude/usage_login_wiped.jsonl", wantErr: ErrNotLoggedIn},
 	}
 	for _, tt := range tests {
 		t.Run(tt.file, func(t *testing.T) {

@@ -79,7 +79,14 @@ an **account**. Several accounts of one provider form a pool.
 CLI) and a label. A terminal opens with that CLI's own login running on the
 server: follow the link or device code it shows in your own browser and
 paste back a code if it asks. The login is stored in
-`/var/lib/galactus/accounts/<account>/` and never leaves the server.
+`/var/lib/galactus/accounts/<account>/` and never leaves the server. A login
+you do not finish changes nothing. A new one replaces the old, which is kept
+beside it (`.previous`) and used again if the file turns out to be broken or
+the new login is refused.
+
+Galactus renews the login itself before it runs out; sessions cannot. A
+`/login` typed into the terminal of a session therefore holds for no longer
+than its next turn: log in under **Accounts**.
 
 **What Galactus learns from the login.** As soon as the login terminal
 closes, Galactus asks the account's own CLI, without spending a model turn,
@@ -117,7 +124,8 @@ window and the week. A percentage whose reset time has passed counts as 0.
 An account Galactus knows nothing about counts as half used, so a fresh
 login is tried before an account known to be nearly empty, but after one
 known to be lightly used. Ties go to the account with fewer active
-sessions. Disabled and limited accounts are skipped. If none is left, the
+sessions. Disabled and limited accounts, and those that need a login, are
+skipped. If none is left, the
 start fails and says when the first one frees up.
 
 Where the numbers come from: the account checks above (Claude Code's
@@ -168,6 +176,20 @@ reset.
   be kept free.
 - A terminal you attached, a side question and the agent's closing note before
   a pause are not stopped.
+
+**An account needs a login.** When a CLI finds that an account's login is
+gone (it was revoked, or could not be renewed), the account is marked **Needs
+login**. You get a notification that leads straight to the login. The mark is
+on the account's card, on Home and wherever an account is chosen, each time
+with a **Log in** button. The account gets no work until you have logged in
+again there, which clears the mark.
+
+Sessions on it go on by themselves: the turn runs again on another account of
+the same agent that the session's user may use, and the session says so. It
+keeps its conversation if the agent can open it there; otherwise, and always
+with Antigravity, it starts a new one with Galactus's record of the old. Only
+when no other account can take over does the session stop. It then names the
+account to log in to and continues by itself once you have.
 
 **Planning the 5-hour windows.** A window starts with the first request
 after the last one ended, so an account that rests until you need it has its
@@ -1052,7 +1074,8 @@ deployments, rollbacks and node limits.
 **Profile > Notifications** turns on push notifications for this browser or
 installed app (it needs HTTPS). Galactus sends one for each new question,
 each session that becomes idle (waiting for you), failed or limited, each
-pull request, and each deployment that goes live, fails or is rolled back.
+pull request, each deployment that goes live, fails or is rolled back, and
+each account that loses its login.
 The bell in the UI keeps the recent ones; the same page chooses
 which kinds also pop up while the UI is open. Push through a real push
 service has not been observed yet.

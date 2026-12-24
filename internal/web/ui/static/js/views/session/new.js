@@ -12,7 +12,8 @@ import { can } from '../../core/me.js';
 import { scope } from '../../core/store.js';
 import { agentLabel, agentShort, fmtCountdown, plural, debounce } from '../../lib/format.js';
 import { toast, avatar, note, empty, button, errMsg, skeleton, tag } from '../../ui/kit.js';
-import { accountPicker } from './handoff.js';
+import { canWork, needsLogin } from '../../lib/usage.js';
+import { accountPicker, loginButton } from './handoff.js';
 import { projectMark } from '../../ui/project-icon.js';
 
 /** Where the unsent first message is kept (prefs.drafts). */
@@ -137,6 +138,7 @@ export function mountDraft(root, query = {}, ctx, opts = {}) {
     const title = h('input', { class: 'input', type: 'text', maxlength: '120', placeholder: 'Optional; taken from the message otherwise', aria: { label: 'Title' } });
     const projectChips = h('div', { class: 'chips', role: 'group', aria: { label: 'Projects' } });
     const agentOpts = h('div', { class: 'agent-opts', role: 'group', aria: { label: 'Agents' } });
+    const loginHost = h('div', { class: 'agent-logins' });
     const modelHost = h('div', { class: 'draft-models' });
     const effortHost = h('div');
     const accountHost = h('div');
@@ -167,7 +169,7 @@ export function mountDraft(root, query = {}, ctx, opts = {}) {
     function paintAgents() {
       mount(agentOpts, providers.map((a) => {
         const accts = data.accounts.value.filter((x) => x.provider === a);
-        const usable = accts.filter((x) => !x.disabled && !(fmtCountdown(x.usage && x.usage.limited_until)));
+        const usable = accts.filter((x) => canWork(x));
         const plans = [...new Set(accts.map((x) => x.info && x.info.plan).filter(Boolean))];
         const b = h('button', { class: 'agent-opt', type: 'button', aria: { pressed: String(pickedAgents.has(a)) } }, avatar(a),
           h('div', { class: 'grow' }, h('div', { class: 'agent-opt-name' }, agentLabel(a)),
@@ -183,6 +185,9 @@ export function mountDraft(root, query = {}, ctx, opts = {}) {
         });
         return b;
       }));
+      mount(loginHost, data.accounts.value.filter((x) => pickedAgents.has(x.provider) && needsLogin(x)).map((x) => note(
+        h('span', { class: 'hstack' }, h('span', { class: 'grow' }, 'The ', agentLabel(x.provider), ' account ', h('b', null, x.label), ' needs a login and gets no work until then.'), loginButton(x)),
+        { tone: 'warning', icon: 'key' })));
     }
 
     function modelItem(agent, m, value, label) {
@@ -316,7 +321,7 @@ export function mountDraft(root, query = {}, ctx, opts = {}) {
 
     mount(setup,
       section('Project', projects.length > 1 ? 'Shift-click to run the same message in several' : '', projectChips),
-      section('Agent', providers.length > 1 ? 'Shift-click to compare several' : '', agentOpts),
+      section('Agent', providers.length > 1 ? 'Shift-click to compare several' : '', agentOpts, loginHost),
       section('Model', 'As the agent\'s CLI lists them for your accounts', modelHost),
       section('Effort', '', effortHost),
       h('details', { class: 'newsess-more' },

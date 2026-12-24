@@ -491,9 +491,18 @@ in the fleet panel sometimes on the left especially in the node itself some css 
 cards and pages of the server and the nodes, and the figures of a card do not
 wrap. What was tested is in `docs/STATUS.md`.
 
+### Written down as an idea, started 2026-12-24 (toasts in the corner)
+notifications should be bottom right on non-mobile and should also stack on top of each other to avoid notification bloat if that makes sense
+
+**Audit:** [x] From 900 px on they are in the bottom right corner, above the Ask
+button or the composer and beside the project chat. On every screen they lie on
+top of each other, two looking out behind the newest; pointing, focus or a tap
+opens the stack. On a phone they stay under the top bar. What was tested is in
+`docs/STATUS.md`.
+
 ### Written down as an idea, started 2026-12-24 (deploying without questions)
 deployments of projects is now not fully perfect integrated into the galactus harness. If a project is deployed that should start a session that automatically builds a galactus.json for this project and deploys it on a preview url I specify bam done... that should be it. Right now an agent asked me on which domain I want to run a project and if it should create a galactus.json... he should never ask this... it is not his job and also he should already know what domain because it uses the galactus preview domains that are configured in the settings with its configured prefix so far so obvious?
 
 **Audit:** [x] The Deploy dialog has the address, and a project that cannot be
-deployed yet gets a session that sees to it (D98, `docs/cluster.md`). What was
+deployed yet gets a session that sees to it (D102, `docs/cluster.md`). What was
 tested is in `docs/STATUS.md`.

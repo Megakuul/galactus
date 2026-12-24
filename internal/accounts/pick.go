@@ -11,7 +11,7 @@ import (
 // The headroom rule.
 //
 // An account is usable for a provider when it is enabled, of that provider,
-// and not limited. It is limited when LimitedUntil is in the future, or when
+// logged in as far as is known, and not limited. It is limited when LimitedUntil is in the future, or when
 // the window or weekly percentage is at 100 or more and that period's reset
 // is in the future (see limitedUntil for an unknown reset).
 //
@@ -69,7 +69,7 @@ func Headroom(u core.Usage, now time.Time) float64 {
 }
 
 func usable(a core.Account, provider core.AgentKind, now time.Time) bool {
-	if a.Disabled || a.Provider != provider {
+	if a.Disabled || a.NeedsLogin || a.Provider != provider {
 		return false
 	}
 	limited, _ := limitedUntil(a.Spendable(now), now)
@@ -111,6 +111,14 @@ func pick(as []core.Account, provider core.AgentKind, prefer string, now time.Ti
 	e := &core.NoAccountError{Provider: provider}
 	for _, a := range as {
 		if a.Disabled || a.Provider != provider {
+			continue
+		}
+		if a.NeedsLogin {
+			label := a.Label
+			if label == "" {
+				label = a.ID
+			}
+			e.NeedLogin = append(e.NeedLogin, label)
 			continue
 		}
 		if _, until := limitedUntil(a.Spendable(now), now); !until.IsZero() && (e.Until.IsZero() || until.Before(e.Until)) {

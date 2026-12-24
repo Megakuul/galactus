@@ -137,6 +137,12 @@ func (f *fake) antigravity() int {
 		f.agyResult("ERROR", "", msg, "error", turns)
 		f.agyStderr(msg, "INVALID_ARGUMENT", 400, false)
 		return 3
+	case loggedOut:
+		const msg = "agent executor error: generating and executing: Error 401, Message: Request had invalid authentication credentials., Status: UNAUTHENTICATED, Details: []"
+		sink.update(sink.next(), "DONE", "error_message", nil)
+		f.agyResult("ERROR", "", msg, "error", turns)
+		f.agyStderr(msg, "UNAUTHENTICATED", 401, false)
+		return 3
 	case limited:
 		const msg = "agent executor error: generating and executing: Error 429, Message: You exceeded your current quota, please check your plan and billing details., Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:5400s]]"
 		sink.update(sink.next(), "DONE", "error_message", nil)

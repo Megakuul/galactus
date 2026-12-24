@@ -47,6 +47,9 @@ type message struct {
 	// Pause marks the turn in which the agent writes down its status, the
 	// only one that runs while the session is being paused.
 	Pause bool `json:"pause,omitempty"`
+	// Shown: the message is in the conversation already. Its turn did not
+	// take place because no account had a login (login.go).
+	Shown bool `json:"shown,omitempty"`
 	// done receives how the turn ended; only for callers in this process.
 	done chan agent.TurnEnd
 }
@@ -87,13 +90,12 @@ type run struct {
 
 	// Set by activate, constant afterwards.
 	adapter agent.Adapter
-	account core.Account
 	bin     string
 	dir     string
 	base    string // <data>/sessions/<id>
 	// configDir is the CLI's config directory for this session: private to
 	// it where the adapter can work that way (config.go), else the account's.
-	configDir string
+	configDir string // changes with the account, under mu
 	// noAttribution: see agent.Session.NoAttribution.
 	noAttribution bool
 	socket        string
@@ -106,7 +108,9 @@ type run struct {
 	stopped       chan struct{}
 	loopDone      chan struct{}
 
-	mu       sync.Mutex
+	mu sync.Mutex
+	// account changes when it loses its login (login.go); see acct.
+	account  core.Account
 	s        core.Session
 	meta     sessionMeta
 	queue    []message
@@ -142,6 +146,10 @@ type run struct {
 	pushAgain bool // a turn ended meanwhile
 	pushSaid  string
 	closed    bool
+	// worked: the CLI has said or done something in the current attempt at a
+	// turn. trying: the attempt resumes the conversation on another account,
+	// which may not work, so its errors are not shown.
+	worked, trying atomic.Bool
 	// deniedHosts are the hosts the egress allowlist refused, each reported
 	// once.
 	deniedHosts map[string]bool
@@ -154,6 +162,18 @@ type run struct {
 	// stateMu makes "is a turn running" and the state change that depends
 	// on it one step.
 	stateMu sync.Mutex
+}
+
+func (r *run) acct() core.Account {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.account
+}
+
+func (r *run) config() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.configDir
 }
 
 func (r *run) session() core.Session {
@@ -543,45 +563,28 @@ func (r *run) runTurn(t *turn, msg message) {
 	if msg.Auto {
 		user["auto"] = true
 	}
-	r.emit(core.EventUser, user)
+	if !msg.Shown {
+		r.emit(core.EventUser, user)
+	}
 	r.stateMu.Lock()
 	r.setState(core.SessionRunning, "")
 	r.stateMu.Unlock()
 
-	end, again := r.execute(t, msg.Text)
-	if again == redoFixed {
-		end, again = r.execute(t, msg.Text)
-	}
-	if again == redoCrashed && !stopRequested(t, r) {
-		// Once: a process killed for memory or by a bug of the CLI usually
-		// works when started again, and the conversation is on disk.
-		r.note("the agent process ended unexpectedly ("+firstNonEmpty(end.Message, "no reason given")+"). Restarting it once on the same conversation.",
-			map[string]any{"restarted": true})
-		prompt := msg.Text
-		r.mu.Lock()
-		resumable := r.s.AgentRef != "" && r.meta.RefCreated
-		r.mu.Unlock()
-		if resumable {
-			prompt = crashContinuePrompt + msg.Text
-		}
-		end, again = r.execute(t, prompt)
-		if again == redoCrashed {
-			end.Message = "the agent process failed again after a restart: " + firstNonEmpty(end.Message, "no reason given")
-		}
-	}
+	end, retry := r.withLogin(t, msg)
 	select {
 	case <-t.interrupt:
 		// However the CLI worded it, a turn that ended after it was asked
 		// to stop was interrupted, unless it ran into the limit first.
 		if end.Limit == nil {
-			end.Interrupted, end.Failed = true, false
+			end.Interrupted, end.Failed, end.NotLoggedIn = true, false, false
 		}
 	default:
 	}
 
-	r.syncCredentials()
 	// Usage the CLI only leaves on disk, or tells when asked.
-	if u, ok := r.adapter.Usage(r.agentSession()); ok {
+	if end.NotLoggedIn {
+		// There is nothing to ask.
+	} else if u, ok := r.adapter.Usage(r.agentSession()); ok {
 		r.reportUsage(u)
 	} else if u, ok := r.usageByCommand(); ok {
 		r.reportUsage(u)
@@ -637,11 +640,19 @@ func (r *run) runTurn(t *turn, msg message) {
 		stopping = true
 	default:
 	}
+	waits := retry != nil && end.NotLoggedIn && !stopping && r.meta.Pause == nil && !r.moving
+	if waits {
+		// Before the record of the turn goes: a crash must not lose it.
+		r.queue = append([]message{*retry}, r.queue...)
+		r.saveQueueLocked()
+		r.meta.AwaitLogin = true
+		r.saveMetaLocked()
+	}
 	if r.workOver(t, msg, end, stopping, background) {
 		r.turnOverLocked()
 	}
 	r.mu.Unlock()
-	r.m.proved(r.id, r.account.ID, finished)
+	r.m.proved(r.id, r.acct().ID, finished)
 	r.autoPush()
 
 	switch {
@@ -654,6 +665,8 @@ func (r *run) runTurn(t *turn, msg message) {
 		}
 	case end.Limit != nil:
 		r.limited(end)
+	case end.NotLoggedIn:
+		r.setState(core.SessionFailed, r.noLoginText(waits))
 	case kept:
 		r.keepHeadroom(keepUntil, true)
 	case end.Failed:
@@ -682,6 +695,34 @@ func (r *run) runTurn(t *turn, msg message) {
 		msg.done <- end
 	}
 	close(t.ended)
+}
+
+// attempt delivers the prompt of a message on the account the session has now,
+// and once more if the process died of something a restart may help.
+func (r *run) attempt(t *turn, msg message, prompt string) agent.TurnEnd {
+	r.worked.Store(false)
+	end, again := r.execute(t, prompt)
+	if again == redoFixed {
+		end, again = r.execute(t, prompt)
+	}
+	if again == redoCrashed && !stopRequested(t, r) {
+		// Once: a process killed for memory or by a bug of the CLI usually
+		// works when started again, and the conversation is on disk.
+		r.note("the agent process ended unexpectedly ("+firstNonEmpty(end.Message, "no reason given")+"). Restarting it once on the same conversation.",
+			map[string]any{"restarted": true})
+		next := prompt
+		r.mu.Lock()
+		resumable := r.s.AgentRef != "" && r.meta.RefCreated
+		r.mu.Unlock()
+		if resumable {
+			next = crashContinuePrompt + msg.Text
+		}
+		end, again = r.execute(t, next)
+		if again == redoCrashed {
+			end.Message = "the agent process failed again after a restart: " + firstNonEmpty(end.Message, "no reason given")
+		}
+	}
+	return end
 }
 
 func stopRequested(t *turn, r *run) bool {
@@ -737,8 +778,6 @@ func (r *run) execute(t *turn, prompt string) (agent.TurnEnd, redo) {
 	// A token refreshed in the middle of a long turn must not wait for the
 	// turn's end to reach the account's other sessions, nor theirs to
 	// reach this one.
-	creds := time.NewTicker(credSync)
-	defer creds.Stop()
 	for {
 		select {
 		case end := <-h.turnEnd:
@@ -779,8 +818,6 @@ func (r *run) execute(t *turn, prompt string) (agent.TurnEnd, redo) {
 			h.p.Kill()
 		case <-stall.C:
 			stalledAt = r.checkStall(h, stalledAt)
-		case <-creds.C:
-			r.syncCredentials()
 		case <-r.stopped:
 			h.interrupted.Store(true)
 			h.p.Kill()
@@ -827,6 +864,12 @@ func (r *run) checkStall(h *headless, stalledAt time.Time) time.Time {
 func (r *run) afterExit(h *headless, end agent.TurnEnd) redo {
 	if !end.Failed {
 		return redoNone
+	}
+	if end.NotLoggedIn {
+		return redoNone // the session says so in its own words
+	}
+	if r.trying.Load() && !r.worked.Load() {
+		return redoNone // withLogin has another way
 	}
 	r.emit(core.EventError, map[string]any{"message": end.Message, "exit": h.exit.String(), "stderr": h.stderr()})
 	// A CLI that already knows the conversation ID we assigned refuses to
@@ -893,8 +936,8 @@ func (r *run) reportUsage(u core.Usage) {
 	if u.UpdatedAt.IsZero() {
 		u.UpdatedAt = time.Now()
 	}
-	if err := r.m.deps.Accounts.ReportUsage(context.Background(), r.account.ID, u); err != nil {
-		r.m.log.Warn("session: cannot report usage", "account", r.account.ID, "err", err)
+	if err := r.m.deps.Accounts.ReportUsage(context.Background(), r.acct().ID, u); err != nil {
+		r.m.log.Warn("session: cannot report usage", "account", r.acct().ID, "err", err)
 	}
 }
 
@@ -938,9 +981,8 @@ const maxStderrEvents = 200
 // ensureProc returns the process for the next turn, starting one if needed.
 // fresh tells whether it was just started.
 func (r *run) ensureProc(prompt string) (h *headless, fresh bool, err error) {
-	// Before every turn: another session may have refreshed the account's
-	// token, or the owner logged in again.
-	r.syncCredentials()
+	// Before every turn: the login may have been renewed, or have to be.
+	r.freshLogin()
 	r.mu.Lock()
 	h = r.proc
 	r.mu.Unlock()
@@ -1087,10 +1129,21 @@ func (r *run) handle(h *headless, out agent.Output) {
 		r.deltas.flush()
 	}
 	for _, e := range out.Events {
+		if e.Kind == core.EventError && out.Turn != nil && out.Turn.NotLoggedIn {
+			continue // "Please run /login" is not for the user; the raw line has it
+		}
+		switch e.Kind {
+		case core.EventToolUse, core.EventThinking, core.EventAssistant:
+			r.worked.Store(true)
+		case core.EventError:
+			if r.trying.Load() && !r.worked.Load() {
+				continue
+			}
+		}
 		r.emitEvent(e)
 		if e.Kind == core.EventToolUse || e.Kind == core.EventThinking {
 			// Not on assistant messages: a CLI words the limit as one.
-			r.m.proved(r.id, r.account.ID, true)
+			r.m.proved(r.id, r.acct().ID, true)
 		}
 	}
 	for _, n := range out.Notices {
@@ -1154,6 +1207,10 @@ func (r *run) selfTurnEnded(h *headless, end agent.TurnEnd) {
 	}
 	own := r.turn != nil
 	r.mu.Unlock()
+	if end.NotLoggedIn && !own {
+		go r.selfTurnLostLogin()
+		return
+	}
 	if end.Limit != nil && !own {
 		// The account ran dry while the agent worked on its own. Not on
 		// this goroutine: it reads the process that limited() stops.
@@ -1228,7 +1285,6 @@ func (r *run) settleIdle() {
 // A turn in progress is execute's business; this is about what the process
 // was doing besides.
 func (r *run) processGone(h *headless) {
-	r.syncCredentials()
 	r.mu.Lock()
 	lost := r.proc == h && (len(r.tasks) > 0 || r.selfTurn)
 	n := len(r.tasks)
@@ -1280,9 +1336,6 @@ func (r *run) shutdownIf(detail string, may func() bool) bool {
 		term.Close()
 	}
 	<-r.loopDone
-	// A token the CLI refreshed at the very end has to reach the account now:
-	// the session's own copy may be deleted next.
-	r.syncCredentials()
 	r.deltas.stop()
 	if r.closeSocket != nil {
 		if err := r.closeSocket(); err != nil {

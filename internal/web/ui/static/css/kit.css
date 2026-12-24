@@ -440,21 +440,34 @@ dialog.sheet.side .sheet-head { padding-top: calc(var(--s-4) + var(--safe-t)); }
 .popover .menu-item { min-height: 38px; font-size: var(--fs-sm); }
 
 /* ----------------------------------------------------------------- toasts */
-/* Under the top bar, in the middle of the stage: clear of the composer, the
-   Ask button and a phone's keyboard. ui/toast.js places and moves them. */
+/* On a phone under the top bar, clear of the keyboard; else in the bottom right
+   corner, above or beside what is used there. ui/toast.js places and moves them. */
 .toasts {
   position: fixed; z-index: 90; inset: calc(var(--safe-t) + var(--topbar) + var(--s-2)) var(--safe-r) auto var(--safe-l);
   display: grid; justify-items: center; align-items: start; padding: 0 var(--s-3); pointer-events: none;
 }
-@media (min-width: 900px) { .toasts { left: var(--rail); } }
 dialog .toasts { top: calc(var(--safe-t) + var(--s-3)); left: 0; right: 0; }
+@media (min-width: 900px) {
+  .toasts, dialog .toasts {
+    inset: auto calc(var(--safe-r) + var(--toast-right, var(--s-6))) calc(var(--safe-b) + var(--toast-bottom, var(--s-6))) var(--rail);
+    justify-items: end; align-items: end; padding: 0;
+  }
+}
 .toast {
-  grid-area: 1 / 1; pointer-events: auto; touch-action: none; transform-origin: 50% 0; will-change: transform, opacity;
+  position: relative; grid-area: 1 / 1; pointer-events: auto; touch-action: none; transform-origin: 50% 100%; will-change: transform, opacity;
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; column-gap: var(--s-2);
   max-width: min(380px, 100%); padding: 8px 8px 8px 11px;
   border-radius: 17px; background: var(--surface-2); color: var(--text); box-shadow: var(--shadow-2);
   font-size: var(--fs-sm); line-height: 18px;
+  transition: width var(--dur-2) var(--ease), height var(--dur-2) var(--ease);
 }
+/* The space up to the next one, so a pointer on its way there stays inside. */
+.toast::after { content: ''; position: absolute; inset: 100% 0 auto; height: var(--s-2); }
+@media (min-width: 900px) { .toast { transform-origin: 50% 0; } .toast::after { inset: auto 0 100%; } }
+/* Behind a newer one: only its edge shows. */
+.toast[data-covered] { overflow: hidden; }
+.toast > .icon, .toast-body > div, .toast-action, .toast-x { transition: opacity var(--dur-2), background var(--dur-1), color var(--dur-1); }
+.toast[data-covered] :is(.icon, .toast-body > div, .toast-action, .toast-x) { opacity: 0; pointer-events: none; }
 .toast:has(.toast-action) { grid-template-columns: auto minmax(0, 1fr) auto auto; }
 .toast > .icon { grid-area: 1 / 1; width: 16px; height: 16px; margin-top: 1px; color: var(--text-2); }
 .toast[data-tone='ok'] > .icon { color: var(--ok); }
@@ -468,7 +481,7 @@ dialog .toasts { top: calc(var(--safe-t) + var(--s-3)); left: 0; right: 0; }
 .toast-body > .toast-title + div { grid-area: 2 / 2 / auto / -1; padding-right: var(--s-2); font-weight: 400; }
 /* As high as a line of text, so a pill with a button is no taller; the area
    that takes a finger is larger. */
-.toast-action, .toast-x { position: relative; grid-row: 1; height: 24px; margin: -3px 0; border: 0; border-radius: var(--r-full); transition: background var(--dur-1), color var(--dur-1); }
+.toast-action, .toast-x { position: relative; grid-row: 1; height: 24px; margin: -3px 0; border: 0; border-radius: var(--r-full); }
 .toast-action::after, .toast-x::after { content: ''; position: absolute; inset: -8px 0; }
 .toast-action { padding: 0 10px; white-space: nowrap; background: var(--accent-soft); color: var(--accent); font-size: var(--fs-xs); font-weight: 600; }
 .toast-action:hover { background: var(--accent-line); }

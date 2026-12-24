@@ -360,3 +360,19 @@ func TestPushDeployments(t *testing.T) {
 	e.bus.Publish(core.TopicDeployment, core.Deployment{State: core.DeployLive})
 	b.none("deployment without an ID")
 }
+
+func TestPushLostLogin(t *testing.T) {
+	e, b := pushEnv(t)
+	a := core.Account{ID: "a1", Provider: core.AgentClaude, Label: "work", NeedsLogin: true}
+	// Only the announcement is news, not every change of the account.
+	e.bus.Publish(core.TopicAccount, a)
+	b.none("changed account")
+	e.bus.Publish(core.TopicAccountLogin, a)
+	p, req := b.next("lost login")
+	if p.Kind != "account" || p.URL != "/accounts/a1/login" || p.Tag != "login-a1" || !strings.Contains(p.Body, `"work"`) {
+		t.Fatalf("payload %+v", p)
+	}
+	if req.header.Get("Urgency") != "high" {
+		t.Fatalf("urgency %q", req.header.Get("Urgency"))
+	}
+}

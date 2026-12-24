@@ -76,7 +76,7 @@ func (r *run) spec(argv, extraEnv []string, pty *sandbox.Winsize) sandbox.Spec {
 		Argv:       argv,
 		Env:        env,
 		WorkDir:    r.dir,
-		ConfigDir:  r.configDir,
+		ConfigDir:  r.config(),
 		Home:       filepath.Join(r.base, "home"),
 		SocketPath: r.socket,
 		RW:         []string{filepath.Join(r.base, "state")},

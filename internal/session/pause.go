@@ -200,6 +200,8 @@ func (r *run) askStatus(rec *pauseRecord) (status, why string) {
 	switch {
 	case end.Limit != nil:
 		return "", "the account reached its usage limit"
+	case end.NotLoggedIn:
+		return "", "the account has lost its login"
 	case end.Interrupted:
 		return status, "it was interrupted"
 	case end.Failed:

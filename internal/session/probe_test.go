@@ -1,6 +1,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"os"
@@ -14,13 +15,18 @@ import (
 	"github.com/megakuul/galactus/internal/usageprobe"
 )
 
+// errNoLogin is what a usage request without a login fails with.
+var errNoLogin = usageprobe.ErrNotLoggedIn
+
 // stubCLI answers the account checks in place of a CLI. It still goes
 // through the account's Runner, so the command runs the way a real one would.
 type stubCLI struct {
 	info  core.AgentInfo
 	usage core.Usage
 	err   error
-	calls atomic.Int32
+	// usageErr is what the usage request alone fails with.
+	usageErr error
+	calls    atomic.Int32
 	// ran is what the command run through the Runner printed.
 	ran atomic.Value
 }
@@ -36,7 +42,7 @@ func (s *stubCLI) Info(ctx context.Context, acct core.Account, run usageprobe.Ru
 }
 
 func (s *stubCLI) Probe(context.Context, core.Account, usageprobe.Runner) (core.Usage, error) {
-	return s.usage, s.err
+	return s.usage, cmp.Or(s.err, s.usageErr)
 }
 
 func stubChecks(t *testing.T, s *stubCLI) {

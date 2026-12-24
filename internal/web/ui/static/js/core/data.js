@@ -8,6 +8,7 @@ import * as sse from './sse.js';
 import { signal, collection, computed } from './store.js';
 import { pref } from './prefs.js';
 import { isZeroTime } from '../lib/format.js';
+import { loginPath } from '../lib/usage.js';
 import { notInstalled } from '../lib/machine.js';
 import { byPriority } from '../lib/priority.js';
 import { finishedWork, NOTHING_FINISHED } from '../lib/finished.js';
@@ -363,6 +364,9 @@ sse.on('node', (n) => { nodes.upsert(n); recordLoad(n); });
 sse.on('node.removed', (id) => nodes.remove(id));
 sse.on('job', (j) => jobs.upsert(j));
 sse.on('account', (a) => accounts.upsert(a));
+sse.on('account.login', (a) => {
+  notify({ id: `login:${a.id}:${Date.now()}`, kind: 'account', title: 'Account needs a login', body: `${a.label || a.provider} has lost its login and gets no work until you log in again.`, url: loginPath(a.id), tone: 'danger' });
+});
 sse.on('account.removed', (id) => accounts.remove(id));
 sse.on('pull_request', (p) => {
   if (!p || !p.pr || !p.pr.url) return;

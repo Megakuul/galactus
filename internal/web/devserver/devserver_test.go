@@ -1734,7 +1734,7 @@ func TestWorld(t *testing.T) {
 			disabled++
 		}
 	}
-	if len(accounts) != 5 || limited != 1 || unknown != 1 || disabled != 1 {
+	if len(accounts) != 6 || limited != 1 || unknown != 1 || disabled != 1 {
 		t.Errorf("accounts: %d, limited %d, unknown usage %d, disabled %d", len(accounts), limited, unknown, disabled)
 	}
 	var nodes []core.Node
@@ -1821,7 +1821,7 @@ func TestOverview(t *testing.T) {
 	}
 	h.want(200, "GET", "/overview", nil, &o)
 	if len(o.Questions) != 4 || o.SessionsRunning != 3 || len(o.PullRequests) == 0 || len(o.PullRequests) > 10 || len(o.Deployments.Running) != 1 ||
-		len(o.Deployments.Recent) != 10 || len(o.Nodes) != 4 || o.NodesOffline != 1 || len(o.Accounts) != 5 || o.Errors != nil {
+		len(o.Deployments.Recent) != 10 || len(o.Nodes) != 4 || o.NodesOffline != 1 || len(o.Accounts) != 6 || o.Errors != nil {
 		t.Errorf("overview: %d questions, %d running, %d pull requests, deployments %d/%d, nodes %d online %d offline, %d accounts, errors %v",
 			len(o.Questions), o.SessionsRunning, len(o.PullRequests), len(o.Deployments.Running), len(o.Deployments.Recent), len(o.Nodes), o.NodesOffline, len(o.Accounts), o.Errors)
 	}

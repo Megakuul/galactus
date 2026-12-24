@@ -27,6 +27,7 @@ func TestMain(m *testing.M) {
 	}
 	// Short enough for tests, long enough not to fire by accident.
 	credSync = 100 * time.Millisecond
+	renewFloor = 300 * time.Millisecond
 	interruptGrace = 3 * time.Second
 	exitGrace = 5 * time.Second
 	questionPoll = 100 * time.Millisecond
@@ -409,6 +410,7 @@ type fakeAccounts struct {
 	mu       sync.Mutex
 	accounts map[string]core.Account
 	reports  map[string][]core.Usage
+	told     []string // accounts announced as having lost their login
 	// none makes Pick fail the way the pool does when every account is used up.
 	none *core.NoAccountError
 	// pinned keeps the usage a test has set, whatever the CLIs report.
@@ -425,18 +427,27 @@ func (a *fakeAccounts) Get(_ context.Context, id string) (core.Account, error) {
 	return acc, nil
 }
 
-func (a *fakeAccounts) Pick(_ context.Context, provider core.AgentKind, prefer string) (core.Account, error) {
+func (a *fakeAccounts) List(context.Context) ([]core.Account, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.Collect(maps.Values(a.accounts)), nil
+}
+
+func (a *fakeAccounts) Pick(ctx context.Context, provider core.AgentKind, prefer string) (core.Account, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.none != nil {
 		return core.Account{}, fmt.Errorf("pool: %w", a.none)
 	}
-	if acc, ok := a.accounts[prefer]; ok && acc.Provider == provider && !acc.Disabled {
+	if acc, ok := a.accounts[prefer]; ok && acc.Provider == provider && !acc.Disabled && !acc.NeedsLogin {
 		return acc, nil
 	}
 	var ids []string
 	for id, acc := range a.accounts {
-		if acc.Provider == provider && !acc.Disabled {
+		if allow := core.AccountFilter(ctx); allow != nil && !allow(id) {
+			continue
+		}
+		if acc.Provider == provider && !acc.Disabled && !acc.NeedsLogin {
 			ids = append(ids, id)
 		}
 	}
@@ -447,12 +458,6 @@ func (a *fakeAccounts) Pick(_ context.Context, provider core.AgentKind, prefer s
 	return a.accounts[ids[0]], nil
 }
 
-func (a *fakeAccounts) List(context.Context) ([]core.Account, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return slices.Collect(maps.Values(a.accounts)), nil
-}
-
 func (a *fakeAccounts) SetHeadroom(_ context.Context, id string, percent int) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -461,6 +466,21 @@ func (a *fakeAccounts) SetHeadroom(_ context.Context, id string, percent int) er
 		return core.ErrNotFound
 	}
 	acc.Headroom = percent
+	a.accounts[id] = acc
+	return nil
+}
+
+func (a *fakeAccounts) SetNeedsLogin(_ context.Context, id string, needs, tell bool) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	acc, ok := a.accounts[id]
+	if !ok {
+		return core.ErrNotFound
+	}
+	if needs && !acc.NeedsLogin && tell {
+		a.told = append(a.told, id)
+	}
+	acc.NeedsLogin = needs
 	a.accounts[id] = acc
 	return nil
 }

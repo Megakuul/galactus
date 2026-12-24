@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { blockedUntil, windowUsedUpAt, WINDOW_MS } from '../ui/static/js/lib/usage.js';
+import { blockedUntil, canWork, loginPath, needsLogin, windowUsedUpAt, WINDOW_MS } from '../ui/static/js/lib/usage.js';
 
 const now = Date.parse('2026-12-22T12:00:00Z');
 const at = (min) => new Date(now + min * 60_000).toISOString();
@@ -35,4 +35,16 @@ test('what the owner keeps free blocks an account before its limit does', () => 
   assert.deepEqual(blockedUntil(acct(20, usage(85, { weekly_percent: 80 })), now), { until: at(5000), headroom: true });
   assert.equal(blockedUntil(acct(20, usage(85, { window_resets: at(-1) })), now), null);
   assert.equal(blockedUntil(acct(20, usage(-1)), now), null);
+});
+
+test('an account that needs a login gets no work', () => {
+  assert.equal(canWork({ usage: {} }, now), true);
+  assert.equal(canWork({ needs_login: true, usage: {} }, now), false);
+  assert.equal(canWork({ usage: { limited_until: at(10) } }, now), false);
+  assert.equal(canWork({ usage: { limited_until: at(-10) } }, now), true);
+  assert.equal(needsLogin({ needs_login: true }), true);
+  // Nobody waits for one that was taken out of the pool.
+  assert.equal(needsLogin({ needs_login: true, disabled: true }), false);
+  assert.equal(needsLogin(undefined), false);
+  assert.equal(loginPath('a/b'), '/accounts/a%2Fb/login');
 });

@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -780,5 +781,62 @@ func TestPickWithAccountFilter(t *testing.T) {
 	}
 	if _, err := p.Pick(only("none"), core.AgentClaude, ""); !errors.Is(err, core.ErrNoAccount) {
 		t.Fatalf("pick with no account allowed: %v", err)
+	}
+}
+
+// An account without a login is announced once, given no work, named when
+// nothing else is left, and back in the pool only when the mark is cleared.
+func TestNeedsLogin(t *testing.T) {
+	ctx := context.Background()
+	p, store, bus := newTestPool(t)
+	for _, a := range []core.Account{acct("a", "claude", usage(0, 0)), acct("b", "claude", usage(80, 80))} {
+		a.Label = "label " + a.ID
+		if err := store.PutAccount(ctx, a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	told := func() (n int) {
+		bus.mu.Lock()
+		defer bus.mu.Unlock()
+		for _, m := range bus.msgs {
+			if m.Topic == core.TopicAccountLogin {
+				n++
+			}
+		}
+		return n
+	}
+	set := func(id string, needs, tell bool) {
+		t.Helper()
+		if err := p.SetNeedsLogin(ctx, id, needs, tell); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set("a", true, true)
+	set("a", true, true)
+	if told() != 1 {
+		t.Fatalf("announced %d times, want once", told())
+	}
+	if got, err := p.Pick(ctx, "claude", "a"); err != nil || got.ID != "b" {
+		t.Fatalf("Pick = %q, %v; want the account with a login, even against the wish", got.ID, err)
+	}
+	set("b", true, false)
+	if told() != 1 {
+		t.Fatal("a quiet mark was announced")
+	}
+	_, err := p.Pick(ctx, "claude", "")
+	var none *core.NoAccountError
+	if !errors.As(err, &none) || len(none.NeedLogin) != 2 || !strings.Contains(err.Error(), `"label a"`) {
+		t.Fatalf("Pick = %v; want both accounts named", err)
+	}
+	set("a", false, false)
+	if got, err := p.Pick(ctx, "claude", ""); err != nil || got.ID != "a" {
+		t.Fatalf("after the login Pick = %q, %v", got.ID, err)
+	}
+	set("a", true, true)
+	if told() != 2 {
+		t.Fatal("the next loss was not announced")
+	}
+	if err := p.SetNeedsLogin(ctx, "gone", true, true); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("unknown account: %v", err)
 	}
 }

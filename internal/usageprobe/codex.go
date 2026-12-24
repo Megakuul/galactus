@@ -11,7 +11,6 @@ import (
 	"io/fs"
 	"os"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/megakuul/galactus/internal/core"
@@ -112,6 +111,9 @@ func (c Codex) live(ctx context.Context, acct core.Account, run Runner, now time
 		return core.Usage{}, fmt.Errorf("usageprobe: running codex app-server: %w", err)
 	}
 	u, perr := ParseCodexRateLimits(stdout, now)
+	if errors.Is(perr, errNoAnswer) && notLoggedIn.Match(stderr) {
+		return core.Usage{}, fmt.Errorf("usageprobe: codex: %s: %w", excerpt(stderr), ErrNotLoggedIn)
+	}
 	if errors.Is(perr, errNoAnswer) {
 		return core.Usage{}, fmt.Errorf("usageprobe: codex app-server (exit %d) did not answer account/rateLimits/read: %s: %w", code, excerpt(stderr), ErrNoData)
 	}
@@ -159,7 +161,7 @@ func ParseCodexRateLimits(stdout []byte, now time.Time) (core.Usage, error) {
 			continue
 		}
 		if msg.Error != nil {
-			if strings.Contains(msg.Error.Message, "authentication required") {
+			if notLoggedIn.MatchString(msg.Error.Message) {
 				return core.Usage{}, fmt.Errorf("usageprobe: codex: %s: %w", msg.Error.Message, ErrNotLoggedIn)
 			}
 			return core.Usage{}, fmt.Errorf("usageprobe: codex could not read the rate limits: %s: %w", excerpt([]byte(msg.Error.Message)), ErrNoData)

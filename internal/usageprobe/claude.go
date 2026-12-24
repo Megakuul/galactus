@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -55,6 +56,9 @@ func (c Claude) Probe(ctx context.Context, acct core.Account, run Runner) (core.
 	}
 	now := nowOr(c.Now)
 	u, perr := ParseClaudeUsage(stdout, now)
+	if perr != nil && code != 0 && !errors.Is(perr, ErrNotLoggedIn) && notLoggedIn.Match(stderr) {
+		return core.Usage{}, fmt.Errorf("usageprobe: claude: %s: %w", excerpt(stderr), ErrNotLoggedIn)
+	}
 	if perr != nil && code != 0 {
 		return core.Usage{}, fmt.Errorf("usageprobe: claude -p /usage exited %d: %s: %w", code, excerpt(append(stderr, stdout...)), perr)
 	}
@@ -192,6 +196,9 @@ func ParseClaudeUsage(stdout []byte, now time.Time) (core.Usage, error) {
 		// no claude.ai login (or a setup token, which lacks user:profile),
 		// a failed request for the plan's usage with nothing saved, and a
 		// plan without limits.
+		if notLoggedIn.MatchString(text) {
+			return core.Usage{}, fmt.Errorf("usageprobe: claude: %s: %w", excerpt([]byte(text)), ErrNotLoggedIn)
+		}
 		if strings.Contains(text, "Estimated cost:") {
 			return core.Usage{}, fmt.Errorf("usageprobe: claude printed a cost summary instead of plan usage, as it does without a claude.ai subscription login or with a token that lacks the user:profile scope: %w", ErrNotLoggedIn)
 		}
