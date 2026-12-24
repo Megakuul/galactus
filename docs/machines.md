@@ -50,9 +50,16 @@ network in between: nixos-anywhere does not check it.
 
 `--help` lists the other options: `--name`, `--port`, `--authorized-key` for
 more keys, `--save` to keep the configuration, and `--` for options of
-nixos-anywhere. The machine must have one disk for the system and get its
-address by DHCP on a cable. Wi-Fi, disk encryption, RAID and NVIDIA's driver
-are not set up; add what you need to `machine.nix` afterwards.
+nixos-anywhere. The machine must have one disk for the system and be connected
+by cable. Wi-Fi, disk encryption, RAID and NVIDIA's driver are not set up; add
+what you need to `machine.nix` afterwards.
+
+**Fixed addresses stay.** An address the machine did not get by DHCP is written
+into its `machine.nix`, with its routes and name servers, for the network card
+with the same hardware address, which is called `lan0` from then on. What the
+command found is in its output before anything is erased. A fixed address on a
+VLAN, or a route with several gateways, cannot be carried over; the command
+then stops and changes nothing. A bridge or a bond becomes its plain card.
 
 ### When it fails
 
