@@ -210,9 +210,13 @@ func (s *server) seed() {
 		{ID: "idea-restir", ProjectID: "pathtracer", Text: "try ReSTIR DI for the many-lights scene, the bistro render is still noisy after 4k spp", Source: "discord", CreatedAt: ago(3 * day)},
 		{ID: "idea-wol", ProjectID: "galactus", Text: "Wake-on-LAN for offline nodes: if a job only fits callisto, wake it instead of waiting.", Source: "web", CreatedAt: ago(4 * day)},
 		{ID: "idea-scaffold", ProjectID: "orbit-notes", Text: "A notes app I actually control. Go backend, plain TypeScript frontend, SQLite. Start with the scaffold and a CI build.", Source: "web", CreatedAt: ago(33*day + h), SessionID: "closed"},
+		{ID: "idea-nan", ProjectID: "pathtracer", Text: "black dots in the cornell box since the wide BVH landed, find out why", Source: "web", CreatedAt: ago(5 * h), SessionID: "showcase-agy", Auto: true},
 	} {
 		s.ideas[i.ID] = i
 	}
+	// Shipped, and its session is still open: a fixed idea.
+	s.deliveries = append(s.deliveries, core.Delivered{ProjectID: "pathtracer", SessionID: "showcase-agy", Mode: core.DeliveryPush,
+		Commit: "5e1f0c7a92b4d6e83f10a7c95b2d4e6f8091a3b5", Branch: "main", Title: "Fix NaN pixels in the wide BVH", DeliveredAt: ago(2 * h)})
 
 	// ----------------------------------------------------- pull requests
 	// #58 (orbit-notes) and #131 (galactus) come from the showcase scripts.

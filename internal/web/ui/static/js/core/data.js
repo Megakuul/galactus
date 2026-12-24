@@ -5,11 +5,12 @@
 
 import * as api from './api.js';
 import * as sse from './sse.js';
-import { signal, collection } from './store.js';
+import { signal, collection, computed } from './store.js';
 import { pref } from './prefs.js';
 import { isZeroTime } from '../lib/format.js';
 import { notInstalled } from '../lib/machine.js';
 import { byPriority } from '../lib/priority.js';
+import { finishedWork, NOTHING_FINISHED } from '../lib/finished.js';
 import { can, mayUse, shares, isAdmin, forget } from './me.js';
 
 const byName = (a, b) => String(a.name || '').localeCompare(String(b.name || ''));
@@ -32,6 +33,8 @@ export const nodes = collection((n) => n.id, (a, b) => Number(b.online) - Number
 export const server = signal(null);
 export const jobs = collection((j) => j.id, newest('created_at'));
 export const pullRequests = collection((p) => p.pr.url, newest('opened_at'));
+/** Work pushed onto default branches (core.Delivered). */
+export const deliveries = collection((d) => `${d.project_id}/${d.commit}`, newest('delivered_at'));
 export const deployments = collection((d) => d.id, newest('started_at'));
 /** The clusters projects run in, each with its machines and services. */
 export const clusters = collection((c) => c.id, byName);
@@ -78,6 +81,7 @@ resource('accounts', api.accounts.list, (v) => accounts.replace(v));
 resource('nodes', api.nodes.list, (v) => { nodes.replace(v); for (const n of v) recordLoad(n); });
 resource('server', () => (can('instance.manage') ? api.server() : Promise.resolve(null)), (v) => server.set(v || null));
 resource('pullRequests', () => api.pullRequests('', 100), (v) => pullRequests.replace(v.filter((p) => p && p.pr && p.pr.url)));
+resource('deliveries', () => api.deliveries('', 1000), (v) => deliveries.replace(v));
 // Deployments belong to the administrators; for everybody else there are none.
 const deploys = (fetch) => () => (can('instance.manage') ? fetch() : Promise.resolve([]));
 resource('deployments', deploys(() => api.deploy.list({ limit: 100 })), (v) => deployments.replace(v));
@@ -100,6 +104,16 @@ export function refresh(...names) {
 }
 
 export const stateOf = (name) => resources[name].state;
+
+/**
+ * What is finished: {sessions: Set of IDs, ideas: Map of ID -> 'shipped' or
+ * 'closed'}. Lists hide it until asked. Needs sessions, ideas, questions and
+ * deliveries; until all sessions are here no idea counts as fixed.
+ */
+export const finished = computed([sessions, ideas, questions, deliveries, stateOf('sessions')], (s, i, q, d, st) => (
+  s.length || i.length ? finishedWork({ sessions: s, ideas: st.status === 'ready' ? i : [], questions: q, deliveries: d }) : NOTHING_FINISHED));
+/** Loads what `finished` is made of. Without the deliveries only closed sessions are finished. */
+export const needFinished = () => Promise.all([need('sessions', 'ideas', 'questions'), need('deliveries').catch(() => {})]);
 
 /**
  * True once GET /overview has filled in what the home screen shows first.
@@ -125,7 +139,7 @@ export async function loadOverview() {
 /** Forgets everything (logout). */
 export function clear() {
   answers.clear();
-  for (const c of [projects, sessions, questions, ideas, accounts, nodes, jobs, pullRequests, clusters, deployments, installs, keys, previews, users]) c.replace([]);
+  for (const c of [projects, sessions, questions, ideas, accounts, nodes, jobs, pullRequests, deliveries, clusters, deployments, installs, keys, previews, users]) c.replace([]);
   forget();
   overviewLoaded.set(false);
   for (const r of Object.values(resources)) r.state.set({ status: 'idle', error: null });
@@ -360,6 +374,7 @@ sse.on('pull_request', (p) => {
 // pull requests: both say that finished work arrived.
 sse.on('delivery', (d) => {
   if (!d || !d.commit) return;
+  deliveries.upsert(d);
   notify({ id: `delivery:${d.commit}`, kind: 'pull_request', title: `Shipped ${String(d.commit).slice(0, 10)} to ${d.branch || 'the default branch'}`, body: d.title, url: d.session_id ? `/sessions/${d.session_id}` : `/projects/${d.project_id}`, tone: 'ok' });
 });
 // The event is the stored project; `icon` is derived by the API when it

@@ -462,3 +462,12 @@ ensure that sessions after they are closed are also hidden
 **Closed** filter, which is not remembered. A project's Sessions tab hides them
 behind **Show closed sessions**. The digest on Home still reports that a session
 closed, because it says what happened and is not a list of sessions.
+
+### Written down as an idea, started 2026-12-24 (fixed ideas)
+hide fixed ideas on the webui / allow me to switch something so I can see them but by default hide them and also hide the associated sessions
+
+**Audit:** [x] A project's Ideas tab hides fixed ideas behind **Show fixed
+ideas**. Their sessions are hidden with the closed ones, also while still open:
+Agents has them under **Finished** (before: Closed), a project's Sessions tab
+behind **Show finished sessions**. Neither switch is remembered. Home still
+shows a finished turn until it was looked at.
