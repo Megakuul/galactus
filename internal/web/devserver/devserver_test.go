@@ -2301,6 +2301,20 @@ func TestCleanup(t *testing.T) {
 	}
 }
 
+func TestFollowUps(t *testing.T) {
+	h := demo(t)
+	var st core.FollowUpStatus
+	h.want(200, "GET", "/sessions/follow-ups", nil, &st)
+	if st.Settings != core.DefaultFollowUpSettings || len(st.Sessions) == 0 {
+		t.Fatalf("at first: %+v", st)
+	}
+	h.want(400, "PUT", "/sessions/follow-ups", obj{"wait_minutes": -1}, nil)
+	h.want(200, "PUT", "/sessions/follow-ups", obj{"enabled": false}, &st)
+	if st.Settings.Enabled || st.Settings.WaitMinutes != 10 || st.Sessions[0].State != core.FollowUpOff {
+		t.Errorf("%+v", st)
+	}
+}
+
 // Attached files go with an idea, a question and the first message.
 func TestAttachments(t *testing.T) {
 	h := demo(t)

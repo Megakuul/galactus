@@ -367,6 +367,9 @@ export const sessions = {
   cleanup: (o) => get('/sessions/cleanup', o),
   /** Any of the settings; the others stay. */
   setCleanup: (settings) => put('/sessions/cleanup', settings),
+  /** Checking sessions at rest: {settings, sessions: [{session_id, project_id, state, reason, at}]}. */
+  followUps: (o) => get('/sessions/follow-ups', o),
+  setFollowUps: (settings) => put('/sessions/follow-ups', settings),
   remove: (id) => del(`/sessions/${e(id)}`),
   /** target: {account_id, model, effort}; an empty model keeps the current one. */
   handoff: (id, target) => post(`/sessions/${e(id)}/handoff`, target),

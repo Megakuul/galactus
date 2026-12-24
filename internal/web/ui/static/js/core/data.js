@@ -27,6 +27,7 @@ export const ideas = collection((i) => i.id, (a, b) => byPriority(a, b) || newes
 export const autoIdeas = signal(null);
 /** Closing finished sessions: {settings, sessions: [{session_id, state, reason, at}]}. */
 export const cleanup = signal(null);
+export const followUps = signal(null);
 /** Free space on the server's disk: {settings, level, free_bytes, total_bytes}. */
 export const disk = signal(null);
 export const accounts = collection((a) => a.id, (a, b) => String(a.provider + a.label).localeCompare(String(b.provider + b.label)));
@@ -80,6 +81,7 @@ resource('questions', () => api.questions.open(), (v) => questions.replace(v.fil
 resource('ideas', () => api.ideas.list(), (v) => ideas.replace(v));
 resource('autoIdeas', () => api.ideas.auto(), (v) => autoIdeas.set(v || null));
 resource('cleanup', () => api.sessions.cleanup(), (v) => cleanup.set(v || null));
+resource('followUps', () => api.sessions.followUps(), (v) => followUps.set(v || null));
 resource('disk', () => api.disk.status(), (v) => disk.set(v || null));
 resource('accounts', api.accounts.list, (v) => accounts.replace(v));
 resource('nodes', api.nodes.list, (v) => { nodes.replace(v); for (const n of v) recordLoad(n); });
@@ -151,6 +153,7 @@ export function clear() {
   meta.set(null);
   autoIdeas.set(null);
   cleanup.set(null);
+  followUps.set(null);
   server.set(null);
   disk.set(null);
 }

@@ -563,3 +563,11 @@ reason under Settings > Security reports, where it can be undone (D111). [x] An
 administrator is never checked or blocked. [ ] Files, repositories and Discord
 messages are not checked. [ ] Not yet run in a real installation. What was tested
 is in `docs/STATUS.md`.
+
+### Written down as an idea, started 2026-12-24 (sessions that stop too early)
+I feel like sometimes I answer a question or an idea is not fully implemented and for whatever reason the session just stops... maybe ends with a question not recorded as question or whatever... Please implement a background job that checks idle or waiting sessions evaluates where they stand and eventually gives them a command to act so that no requirements are just stuck and go unnoticed!! the highest priority is that all requirements are taken care of!
+
+**Audit:** [x] Answers to questions reach a session that has stopped; before,
+they were stored and nobody was told. Sessions at rest are checked, told to go
+on, and after three tries become a question to the owner (D112). What was tested
+is in `docs/STATUS.md`.

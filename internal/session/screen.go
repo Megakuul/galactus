@@ -461,7 +461,7 @@ func (r *run) gateGuard() {
 			r.holdWith(r.noLoginText(true))
 			return
 		case err != nil && !errors.Is(err, errUnclear):
-			r.holdWith("the message could not be checked before it goes to the agent: " + err.Error() + " (send a message to try again)")
+			r.holdWith(uncheckedDetail + ": " + err.Error() + " (send a message to try again)")
 			return
 		case err == nil && !v.Attack:
 			r.mu.Lock()
@@ -484,6 +484,13 @@ func (r *run) gateGuard() {
 		r.idleIfEmpty()
 	}
 }
+
+// What a session says when it was stopped for a blocked user, and when a
+// message could not be judged for now.
+const (
+	blockedDetail   = "the session was stopped: the user it was working for is blocked. An administrator has been told"
+	uncheckedDetail = "the message could not be checked before it goes to the agent"
+)
 
 // holdWith stops the queue until somebody acts and says why.
 func (r *run) holdWith(why string) {
@@ -596,7 +603,7 @@ func (r *run) stopFor(ctx context.Context, userID string) {
 	r.stopProc(false)
 	r.stateMu.Lock()
 	defer r.stateMu.Unlock()
-	r.setState(core.SessionIdle, "the session was stopped: the user it was working for is blocked. An administrator has been told")
+	r.setState(core.SessionIdle, blockedDetail)
 }
 
 // ReportMessage takes the report of a session's agent that a user asked for

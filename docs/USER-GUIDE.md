@@ -533,6 +533,27 @@ queued messages. A session you stopped or closed stays stopped. So does one
 whose project is archived or whose account is disabled, and one that was cut
 off six times without getting to the end of its turn.
 
+### Sessions that stop too early
+
+Galactus looks after sessions that came to rest, so that nothing you asked for
+gets stuck unnoticed:
+
+- Your answer to a question is sent to the session if its agent has stopped
+  meanwhile.
+- After 10 minutes without anything happening, a session is told to compare
+  what you asked for with what is there, to do what is missing, and to file
+  questions it only wrote in a message. It is asked once; your next message
+  starts this again.
+- A session that failed is told to go on.
+- If it is still not done after three tries, you get a question about it, with
+  what is left. "Leave it as it is" ends the matter.
+
+A turn you interrupted, a paused session and one at its usage limit are left
+alone. Antigravity's provider does not allow turns nobody asked for, so there
+you only get the question. The checks use allowance of the session's account.
+**Settings > Follow-up** switches them off, changes the wait and lists what is
+open; the side panel of a session says what happens next with it.
+
 ### Sessions that close by themselves
 
 A session holds disk space on the control plane: its working tree and
@@ -551,6 +572,7 @@ changes the times, or switches this off, under **Settings > Cleanup**.
 
 Being idle is not enough. A session stays open while
 
+- it has not been checked yet for what you asked for (see above),
 - it has files that are not committed, or commits that are neither on the
   default branch nor in its pull request (open or merged). That a branch was
   pushed automatically does not count as delivered,

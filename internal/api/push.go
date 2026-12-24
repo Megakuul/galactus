@@ -431,7 +431,7 @@ func (p *pusher) forSession(sess core.Session) *pushPayload {
 	case core.SessionIdle:
 		// A session nobody has seen working (created without a prompt, or
 		// first heard of after a restart) did not finish anything.
-		if !known {
+		if !known || sess.Quiet {
 			return nil
 		}
 		n.Title = p.title("Session is waiting for you", sess.ProjectID)

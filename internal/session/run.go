@@ -54,6 +54,10 @@ type message struct {
 	// Pause marks the turn in which the agent writes down its status, the
 	// only one that runs while the session is being paused.
 	Pause bool `json:"pause,omitempty"`
+	// FollowUp marks a check of a session at rest, Answer the delivery of
+	// what the user answered (followup.go).
+	FollowUp bool `json:"follow_up,omitempty"`
+	Answer   bool `json:"answer,omitempty"`
 	// Shown: the message is in the conversation already. Its turn did not
 	// take place because no account had a login (login.go).
 	Shown bool `json:"shown,omitempty"`
@@ -554,6 +558,9 @@ func (r *run) loop() {
 
 // -------------------------------------------------------------------- turn
 
+// interruptedDetail is the state event of a turn the user stopped.
+const interruptedDetail = "turn interrupted"
+
 // redo says what to do about a process that ended instead of finishing the
 // turn.
 type redo int
@@ -585,6 +592,9 @@ func (r *run) runTurn(t *turn, msg message) {
 		user["auto"] = true
 	} else if msg.Author != "" {
 		user["by"] = msg.Author
+	}
+	if msg.FollowUp || msg.Answer {
+		user["follow_up"] = true
 	}
 	if !msg.Shown {
 		r.emit(core.EventUser, user)
@@ -702,7 +712,7 @@ func (r *run) runTurn(t *turn, msg message) {
 		if more {
 			r.note("turn interrupted; continuing with the queued message", nil)
 		} else {
-			r.setState(core.SessionIdle, "turn interrupted")
+			r.setState(core.SessionIdle, interruptedDetail)
 		}
 	case more && !attaching:
 		// The next turn follows at once.

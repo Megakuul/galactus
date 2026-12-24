@@ -331,6 +331,11 @@ func (m *Manager) assess(ctx context.Context, v survey, s core.Session, set core
 	case p.cut != "":
 		return kept(p.cut)
 	}
+	if pending, err := m.followPending(ctx, v, s); err != nil {
+		return a, err
+	} else if pending {
+		return kept("it is still checked for what you asked for")
+	}
 	handed := false
 	if f, ok := m.deps.Projects.(finisher); ok {
 		if handed, err = f.Handed(ctx, s.ProjectID, line...); err != nil {
@@ -424,7 +429,7 @@ func readPast(events []core.Event) past {
 			continue
 		}
 		switch {
-		case d.Detail == "turn interrupted":
+		case d.Detail == interruptedDetail:
 			p.cut, p.intervened = "its last turn was interrupted", true
 		case strings.HasPrefix(d.Detail, shutdownDetail), strings.HasPrefix(d.Detail, crashDetail):
 			p.cut = "a restart of Galactus cut off its last turn"

@@ -990,3 +990,21 @@ server, desktop and phone-sized: both switches, Agents with each filter and
 after a reload, and a fixed idea that comes back while its session works again.
 The rule runs in the browser, from the newest 1000 pushes onto default branches;
 an older one only changes the label once its session is closed.
+
+Following up on sessions at rest (D112): tested with the stand-in CLIs
+(`internal/session/followup_test.go`): an answer to an idle session, once and
+also after a restart; the check, its verdicts, the three rounds and the question
+after them; a failed turn and a session that could not start; interrupted
+sessions, limited accounts, Antigravity; no closing before the check. Through
+the whole stack (`internal/e2e`, `TestQuestions`): an answer reaches a session
+that stopped and is not sent when `galactus ask` got it. Settings > Follow-up
+was looked at in headless Chromium against the demo server, light, desktop only;
+the line in a session's side panel was not. The tests that need bubblewrap were
+not run for this: the job containers of the nodes refuse to set a hostname. A
+session of a blocked user is left alone until they are unblocked (tested with a
+stand-in guard). `TestCommitsOfTwoUsers/bare` fails with and without this
+change: since the guard (D111) the stand-in CLI gives no verdict on the second
+user's message. Not seen: how well a real agent judges itself, and what a check
+costs. A
+turn that hangs without output is still only reported as stalled. Discord
+announces the end of a check like that of any turn; web push does not.

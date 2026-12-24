@@ -38,6 +38,10 @@ never run on those systems. `docs/STATUS.md` lists what was verified and how.
 - R1.6 When the look of something matters and is open, the agent generates
   pictures of a few directions, the user picks one, and it is built after that
   picture. **Met** (D107), with an Antigravity account.
+- R1.7 (added) No requirement gets stuck unnoticed in a session that stopped:
+  answers reach it, it is checked for what is missing, and the user is asked
+  when that does not help. **Met** in code with the stand-in CLIs (D112); not
+  seen with a real account.
 
 ## R2 Model accounts
 

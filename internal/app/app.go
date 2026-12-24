@@ -200,7 +200,6 @@ func (a *App) build() error {
 	a.Projects.AssistedBy = func() bool { return a.Settings.Get().GitAssisted }
 	a.Accounts = accounts.New(cfg, a.Store, a.Bus)
 	a.Inbox = inbox.New(a.Store, a.Bus)
-	a.Inbox.Unheard = a.passOnPick
 	a.Attachments = attach.New(filepath.Join(cfg.DataDir, "attachments"))
 
 	// One answer to "who may use what" for every part that enforces it:

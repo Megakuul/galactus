@@ -524,30 +524,3 @@ func TestHoldAndClaimIdea(t *testing.T) {
 		t.Errorf("claim of nothing: %v", err)
 	}
 }
-
-// An answer goes to whoever waits for it, or else to Unheard.
-func TestUnheard(t *testing.T) {
-	ib, _, _ := newInbox()
-	heard := make(chan core.Question, 2)
-	ib.Unheard = func(_ context.Context, q core.Question) { heard <- q }
-	ctx := context.Background()
-
-	waited := ask(t, ib)
-	done := make(chan struct{})
-	go func() { defer close(done); _, _ = ib.Wait(ctx, waited.ID) }()
-	for ib.waiterCount() == 0 {
-		time.Sleep(time.Millisecond)
-	}
-	if err := ib.Answer(ctx, waited.ID, "a"); err != nil {
-		t.Fatal(err)
-	}
-	<-done
-
-	left := ask(t, ib)
-	if err := ib.Answer(ctx, left.ID, "b"); err != nil {
-		t.Fatal(err)
-	}
-	if q := <-heard; q.ID != left.ID || q.Answer != "b" {
-		t.Fatalf("passed on %+v", q)
-	}
-}

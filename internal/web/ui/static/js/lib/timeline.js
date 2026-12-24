@@ -212,7 +212,7 @@ export class Timeline {
     switch (ev.kind) {
       case 'user': {
         const full = textOf(d);
-        if (d.synthetic) {
+        if (d.synthetic || d.follow_up) {
           this.#push({ ...base, type: 'system', text: full, interrupted: /^\[Request interrupted/.test(full) }, parentID);
           break;
         }

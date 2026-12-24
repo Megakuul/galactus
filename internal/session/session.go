@@ -36,6 +36,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -245,6 +246,7 @@ type Manager struct {
 	logins     logins
 	limits     limits
 	cleanup    *cleanup
+	follow     *followUps
 	disks      *storage.Disks
 
 	stop chan struct{}
@@ -281,6 +283,7 @@ func New(cfg config.Config, deps Deps) (*Manager, error) {
 		agentReports: map[string]int{},
 		stop:         make(chan struct{}),
 		cleanup:      newCleanup(cfg.SessionsDir()),
+		follow:       newFollowUps(),
 		disks:        storage.New(cfg.DataDir, cfg.DisksDir),
 		probes:       probes{attempts: map[string]time.Time{}, infoAttempts: map[string]time.Time{}, busy: map[string]chan struct{}{}},
 		logins:       logins{locks: map[string]chan struct{}{}, unsure: map[string]time.Time{}, renewing: map[string]bool{}},
@@ -343,6 +346,13 @@ func New(cfg config.Config, deps Deps) (*Manager, error) {
 	if cleanupPoll > 0 {
 		m.wg.Add(1)
 		go m.watchCleanup(cleanupStart, cleanupPoll)
+	}
+	if _, err := m.followSince(context.Background()); err != nil {
+		return nil, fmt.Errorf("session: %w", err)
+	}
+	if followPoll > 0 {
+		m.wg.Add(1)
+		go m.watchFollowUps(followStart, followPoll)
 	}
 	m.wg.Add(3)
 	go m.watchLogins(credSync)
@@ -600,6 +610,7 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, from *run, de
 		// the session it was first checked out for.
 		s.CheckoutID = from.s.Checkout()
 		meta.GitDir, meta.AutoResume = from.meta.GitDir, from.meta.AutoResume
+		meta.AnswersRead = slices.Clone(from.meta.AnswersRead)
 		// It carries on what somebody asked for, whoever moved it.
 		meta.Prompter = from.meta.Prompter
 		from.mu.Unlock()
@@ -650,6 +661,14 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, from *run, de
 		// The session exists but cannot run; leave a trace of why.
 		s.State = core.SessionFailed
 		s.UpdatedAt = time.Now()
+		if from == nil && strings.TrimSpace(in.Prompt) != "" {
+			// So that what was asked for is not lost (followup.go).
+			if err := m.keepPrompt(ctx, s.ID, message{Text: in.Prompt, By: meta.Prompter, Author: author, Title: in.Title}); err != nil {
+				m.log.Error("session: the first message is lost", "session", s.ID, "err", err)
+			} else {
+				s.QueuedMessages = 1
+			}
+		}
 		_ = m.deps.Store.PutSession(ctx, s)
 		m.record(ctx, s.ID, core.EventState, stateData{State: core.SessionFailed, Detail: err.Error()})
 		m.deps.Bus.Publish(core.TopicSessionState, s)
@@ -992,6 +1011,11 @@ type sessionMeta struct {
 	// Pause is set from the moment the user pauses the session until they
 	// resume it (pause.go).
 	Pause *pauseRecord `json:"pause,omitempty"`
+	// Follow is what was done about the session at rest since the user's last
+	// word, AnswersRead the questions whose answers its agent has
+	// (followup.go).
+	Follow      *followRecord `json:"follow,omitempty"`
+	AnswersRead []string      `json:"answers_read,omitempty"`
 }
 
 func (meta sessionMeta) autoResume() bool { return meta.AutoResume == nil || *meta.AutoResume }

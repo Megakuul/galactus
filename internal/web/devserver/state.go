@@ -160,6 +160,7 @@ type server struct {
 	backupConf map[core.BackupKind]*core.BackupSetting
 
 	cleanup      core.CleanupSettings
+	followUp     core.FollowUpSettings
 	disk         core.DiskSettings
 	diskCaches   uint64
 	autoIdeas    core.AutoIdeaSettings
@@ -211,6 +212,7 @@ func newServer(opt options) *server {
 		reports:     map[string]*core.GuardReport{},
 		autoIdeas:   core.DefaultAutoIdeaSettings,
 		cleanup:     core.DefaultCleanupSettings,
+		followUp:    core.DefaultFollowUpSettings,
 		disk:        core.DefaultDiskSettings,
 		diskCaches:  4 << 30,
 		accounts:    map[string]*core.Account{},
