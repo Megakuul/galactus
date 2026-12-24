@@ -791,15 +791,24 @@ Finished and committed:
 - The judge's process in the bubblewrap sandbox on the control plane: with the
   stand-in CLI (`TestJudgeInTheSandbox`), and with the real Claude and Codex CLIs
   without a login, which start and are recognised as logged out.
-- `internal/e2e` on two nodes: every test that fails with this change (28, their
-  containers do not let the sandbox start) also fails without it.
+- The whole way in the assembled control plane with sandboxes, passkeys and the
+  stand-in CLI (`internal/e2e`, `TestAttackerIsBlocked`): a member asks for an
+  attack, the agent never gets it, their running session stops, they are logged
+  out and cannot log in; the administrator reads why and unblocks them, a
+  maintainer may do neither; the administrator's same message goes through.
+- Attached files (`TestGuardFiles`, `TestFileText`); their wording was put to the
+  real Claude CLI with 5 files (a server log, a spec, a pentest report, two
+  attacks): `haiku` and the default model were right on all.
+- All of `internal/e2e` on a control plane with bubblewrap: passes except
+  `TestRestart` and `TestManySessions`, which fail in the same place on `main`
+  (two cores). `TestLiveLimits` and `TestRunInProjectFlake` are skipped there.
 
 - After merging isolated projects: the judge only uses accounts the project
   allows, and deleting a project takes it and the message out of the reports
   (who was blocked and why stays with the user).
 
-**Not run:** the whole way in a real galactusd (the judge in the sandbox with a
-real login, a real person being blocked), a verdict from Codex or Antigravity, a push to a real device, the Discord notice.
+**Not run:** a real installation (the judge in the sandbox with a real login, a
+real person being blocked), a verdict from Codex or Antigravity, a push to a real device, the Discord notice.
 
 Known limits: pictures, archives, PDF, the middle of files over 800 KiB and
 repositories are not judged; the
@@ -1017,9 +1026,7 @@ and the line in a session's side panel were looked at in headless Chromium
 against the demo server, light; the settings also phone-sized. The tests that need bubblewrap were
 not run for this: the job containers of the nodes refuse to set a hostname. A
 session of a blocked user is left alone until they are unblocked (tested with a
-stand-in guard). `TestCommitsOfTwoUsers/bare` fails with and without this
-change: since the guard (D111) the stand-in CLI gives no verdict on the second
-user's message. Not seen: how well a real agent judges itself, and what a check
+stand-in guard). Not seen: how well a real agent judges itself, and what a check
 costs. A
 turn that hangs without output is still only reported as stalled. Discord
 announces the end of a check like that of any turn; web push does not.
