@@ -137,7 +137,7 @@ dir = "/internal/agentapi/wire"
 require = ["github.com/megakuul/galactus/internal/core", "github.com/megakuul/galactus/internal/proto"]
 [package."github.com/megakuul/galactus/internal/api"]
 dir = "/internal/api"
-require = ["github.com/megakuul/galactus/internal/access", "github.com/megakuul/galactus/internal/attach", "github.com/megakuul/galactus/internal/config", "github.com/megakuul/galactus/internal/core", "github.com/megakuul/galactus/internal/proto"]
+require = ["github.com/megakuul/galactus/internal/access", "github.com/megakuul/galactus/internal/attach", "github.com/megakuul/galactus/internal/config", "github.com/megakuul/galactus/internal/core", "github.com/megakuul/galactus/internal/deploysetup", "github.com/megakuul/galactus/internal/proto"]
 [package."github.com/megakuul/galactus/internal/app"]
 dir = "/internal/app"
 require = ["github.com/megakuul/galactus/internal/access", "github.com/megakuul/galactus/internal/accounts", "github.com/megakuul/galactus/internal/agentapi", "github.com/megakuul/galactus/internal/api", "github.com/megakuul/galactus/internal/attach", "github.com/megakuul/galactus/internal/autoidea", "github.com/megakuul/galactus/internal/backup", "github.com/megakuul/galactus/internal/bus", "github.com/megakuul/galactus/internal/config", "github.com/megakuul/galactus/internal/core", "github.com/megakuul/galactus/internal/deploy", "github.com/megakuul/galactus/internal/discord", "github.com/megakuul/galactus/internal/disk", "github.com/megakuul/galactus/internal/hoststat", "github.com/megakuul/galactus/internal/inbox", "github.com/megakuul/galactus/internal/nodes", "github.com/megakuul/galactus/internal/preview", "github.com/megakuul/galactus/internal/project", "github.com/megakuul/galactus/internal/session", "github.com/megakuul/galactus/internal/settings", "github.com/megakuul/galactus/internal/storage", "github.com/megakuul/galactus/internal/store", "github.com/megakuul/galactus/internal/web"]
@@ -165,9 +165,12 @@ require = ["github.com/megakuul/galactus/internal/backup", "github.com/megakuul/
 [package."github.com/megakuul/galactus/internal/deploy/cmd/deploy-vmtest"]
 dir = "/internal/deploy/cmd/deploy-vmtest"
 require = ["github.com/megakuul/galactus/internal/backup", "github.com/megakuul/galactus/internal/config", "github.com/megakuul/galactus/internal/core", "github.com/megakuul/galactus/internal/deploy"]
+[package."github.com/megakuul/galactus/internal/deploysetup"]
+dir = "/internal/deploysetup"
+require = ["github.com/megakuul/galactus/internal/core"]
 [package."github.com/megakuul/galactus/internal/discord"]
 dir = "/internal/discord"
-require = ["github.com/megakuul/galactus/internal/config", "github.com/megakuul/galactus/internal/core"]
+require = ["github.com/megakuul/galactus/internal/config", "github.com/megakuul/galactus/internal/core", "github.com/megakuul/galactus/internal/deploysetup"]
 [package."github.com/megakuul/galactus/internal/disk"]
 dir = "/internal/disk"
 require = ["github.com/megakuul/galactus/internal/core"]
