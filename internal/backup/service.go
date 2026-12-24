@@ -236,6 +236,9 @@ func (s *Service) projectSetting(ctx context.Context) (core.BackupSetting, error
 		if it.LastError != "" && out.LastError == "" {
 			out.LastError = it.Name + ": " + it.LastError
 		}
+		if it.Warning != "" && out.Warning == "" {
+			out.Warning = it.Name + ": " + it.Warning
+		}
 		out.Items = append(out.Items, it)
 	}
 	return out, nil

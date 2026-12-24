@@ -605,6 +605,37 @@ are checked), append-only keys, a large data directory, further disks in the
 backup, the restore onto a second machine, and the first start on an installation
 whose servers got their settings from an earlier version.
 
+### Locked backup repositories: what was run
+
+Built on 2026-12-24 (`internal/deploy/resticlock.go`, `internal/backup/restic.go`;
+how it behaves is in `docs/cluster.md`, Backups).
+
+- Real restic 0.20, repositories in directories: the lock of a killed restic goes
+  (backup, list, restore); one at work is waited for and never removed; a wait
+  that ends says who has the lock and that nothing was saved; the service is not
+  stopped for a restore that cannot begin, and runs again when another restic
+  takes the lock in between; a cleanup that cannot run is a warning until one
+  does; three services at once on a repository that did not exist.
+- **The old script failed on any lock**: it took a repository that was locked for
+  one that did not exist and ran `restic init`. It also let two services create the
+  same new repository at once, which leaves one that nobody can read. The services
+  of a server now take turns; **two servers whose very first backups begin in the
+  same second or two are still not protected**. "Test connection" and one
+  "Back up now" before the first timer avoid it.
+- In virtual machines, emulated through the test driver because no node gave a job
+  KVM: `checks.vm-backup` passed; of `checks.cluster` everything up to the backup
+  before a deployment passed. The reboot after it ran into its limit of three
+  minutes (a machine takes five to start there), so **`checks.cluster` has not run
+  to its end** in one go since this change; the step after it, a service started
+  from its backup when its server died, passed in a shortened run. Both have a lock of a killed restic, the first
+  also one at work on a server with the same host name (restic would take that for
+  stale, so the scripts run it under a name with the machine ID).
+- Servers get the new `backup.sh` by themselves after the control plane is updated,
+  without a deployment: the version they were sent includes the script's.
+
+Not run: a lock that becomes stale by age (30 minutes), S3, and **the service that
+reported it ("Shareify")**: its logs cannot be read from a session of this project.
+
 ### Headroom of accounts (D96): what was run
 
 - Unit tests of the choice of account, the automatic ideas, the reading of

@@ -514,13 +514,19 @@ func TestSetInTheConfiguration(t *testing.T) {
 		}
 	}
 	// The unit tells how its job ended.
-	if err := w.run.note("exit-code"); err != nil {
+	if err := w.run.note("exit-code", "1"); err != nil {
 		t.Fatal(err)
 	}
 	if b := w.get(core.BackupOfState); !strings.Contains(b.LastError, "exit-code") {
 		t.Errorf("%+v", b)
 	}
-	if err := w.run.note("success"); err != nil {
+	if err := w.run.note("exit-code", "11"); err != nil {
+		t.Fatal(err)
+	}
+	if b := w.get(core.BackupOfState); !strings.Contains(b.LastError, "another restic held the repository") {
+		t.Errorf("%+v", b)
+	}
+	if err := w.run.note("success", "0"); err != nil {
 		t.Fatal(err)
 	}
 	if b := w.get(core.BackupOfState); b.LastError != "" || b.LastSuccess.IsZero() {

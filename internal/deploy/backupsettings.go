@@ -29,7 +29,7 @@ const (
 
 // backupSent is what the machine of a service was told last.
 type backupSent struct {
-	// Version of the settings, "" for none.
+	// Version of the settings and the script (sentVersion), "" for none.
 	Version string `json:"version"`
 	// Since is when it got its first ones.
 	Since time.Time `json:"since"`
@@ -125,7 +125,7 @@ func (s *Service) deliverBackup(ctx context.Context, v clusterService, m cluster
 		} else if sent.Version == "" {
 			sent.Since = s.now()
 		}
-		sent.Version = r.Version
+		sent.Version = sentVersion(r.Version)
 	}
 	_ = kvPutJSON(context.WithoutCancel(ctx), s.store, nsBackupSent, sentKey(v), sent)
 	return errors.Join(why, err)
@@ -140,7 +140,7 @@ func (s *Service) sendBackupSettings(ctx context.Context) bool {
 	}
 	want := ""
 	if r, err := s.backupRepository(); err == nil && r.Enabled {
-		want = r.Version
+		want = sentVersion(r.Version)
 	}
 	all := true
 	for _, v := range svcs {
@@ -187,7 +187,11 @@ func (s *Service) lookAtBackup(ctx context.Context, v clusterService, m clusterM
 	if rs.LastSuccess.After(note.LastSuccess) {
 		note.LastSuccess = rs.LastSuccess
 	}
-	note.LastError = rs.LastError
+	note.LastError, note.Warning = rs.LastError, rs.Warning
+	if r, err := s.backupRepository(); err == nil {
+		secrets := credsOf(r).secrets()
+		note.LastError, note.Warning = redact(note.LastError, secrets), redact(note.Warning, secrets)
+	}
 	if note != was {
 		_ = kvPutJSON(context.WithoutCancel(ctx), s.store, nsBackup, noteKey(v), note)
 	}
@@ -231,7 +235,7 @@ func (s *Service) BackupItems(ctx context.Context) ([]core.BackupItem, error) {
 		var sent backupSent
 		_ = kvGetJSON(ctx, s.store, nsBackup, noteKey(v), &note)
 		_ = kvGetJSON(ctx, s.store, nsBackupSent, sentKey(v), &sent)
-		it := core.BackupItem{ProjectID: v.ProjectID, Name: v.Name, Cluster: s.clusterName(ctx, v.ClusterID), LastSuccess: note.LastSuccess, LastError: note.LastError, Since: sent.Since}
+		it := core.BackupItem{ProjectID: v.ProjectID, Name: v.Name, Cluster: s.clusterName(ctx, v.ClusterID), LastSuccess: note.LastSuccess, LastError: note.LastError, Warning: note.Warning, Since: sent.Since}
 		if sent.Error != "" {
 			it.LastError = "the settings could not be brought to its server: " + lastLine(sent.Error)
 		}
