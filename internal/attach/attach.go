@@ -92,6 +92,18 @@ func (s *Store) Stage(user, name string, src io.Reader) (id string, f core.Attac
 	return id, core.Attachment{Name: filepath.Base(path), Size: size}, nil
 }
 
+// SessionUploader is the user to Stage as for what a session's agent uploads.
+func SessionUploader(sessionID string) string { return "session-" + sessionID }
+
+// DropUploads discards all a user has uploaded and not used.
+func (s *Store) DropUploads(user string) error {
+	home, err := s.staged(user)
+	if err != nil {
+		return err
+	}
+	return os.RemoveAll(home)
+}
+
 // Staged returns an upload of the user.
 func (s *Store) Staged(user, id string) (core.InFile, error) {
 	home, err := s.staged(user)

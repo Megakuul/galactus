@@ -531,3 +531,10 @@ session is left in the accounts' directories (D106). The variable is set for
 logins and usage checks only, as the owner decided: in sessions it would lose
 the conversation at every stop. What Galactus cannot delete is in
 `docs/USER-GUIDE.md`, section 3; what was tested is in `docs/STATUS.md`.
+
+### Written down as an idea, started 2026-12-24 (pictures before building)
+if I request visuals or if the agent infers it from context (e.g. build a realistic game for tanks) it should be able to use e.g. antigravity nanobanana (or the best visual model) to first create an image, then maybe ask a question with some different options, let me select, and then build this with a model like opus 5.6 or astra by giving them the image
+
+**Audit:** [x] `galactus imagine`, `galactus ask --image`, and the instructions
+that say when to use them (D107, `docs/USER-GUIDE.md` section 6). What was
+tested, and what was not, is in `docs/STATUS.md`.

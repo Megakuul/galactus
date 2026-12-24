@@ -394,7 +394,7 @@ inside a session prints this, grouped the same way:
 | Group | Commands | What for |
 |---|---|---|
 | Compute | `nodes`, `run [NEEDS] -- CMD`, `matrix --os A,B -- CMD`, `jobs`, `logs JOB [-f]`, `cancel JOB`, `fetch REMOTE [LOCAL]` | run builds and tests on your machines, matched by needs (`--on`, `--os`, `--arch`, `--gpu`, `--gpu-api`, `--min-vram`, `--display`, `--kvm`, `--cores`, `--memory`); `--detach` for servers |
-| The user | `ask [--no-wait] [--option O] QUESTION`, `answer ID [--wait]`, `questions` | your inbox |
+| The user | `ask [--no-wait] [--option O] [--image PATH] QUESTION`, `answer ID [--wait]`, `questions`, `imagine PROMPT` | your inbox; pictures to choose a look from (section 6) |
 | Showing results | `preview --port P`, `previews`, `preview --close ID`, `screenshot [--node N]`, `artifact PATH`, `artifacts` | previews, screenshots, files for download |
 | Shipping | `sync`, `ship [--title T] [--body B]` (older name: `pr`) | bring in the default branch; put the commits on the default branch, or open or update the pull request, as the project is set |
 | Deploying | `clusters`, `deploy CLUSTER`, `deployments`, `deploy-logs [ID] [-f]`, `rollback CLUSTER`, `backup CLUSTER`, `backups CLUSTER` | deployments, section 12 |
@@ -598,6 +598,24 @@ values you get buttons; free text always works. Agents are told to ask with
 `--no-wait` and keep working on what does not depend on the answer; an
 agent that waits for an answer shows the session as **waiting**. Answering
 in the UI or on Discord unblocks it.
+
+### Choosing a look
+
+Ask for visuals, or for something that lives from its look ("a realistic tank
+game", a landing page, a logo), and the agent shows you directions before it
+builds: `galactus imagine` generates pictures with the image model of an
+**Antigravity** account (Nano Banana), and the question in your inbox shows one
+picture for each answer. Press a picture to see it large, press the answer
+below it to pick, or write what should be different. Discord shows the pictures
+too. Your pick goes to the agent as a message, also hours after its turn ended,
+and it builds after that picture, itself or by handing the picture to a
+stronger model. Say "no questions" or describe the look exactly to skip this.
+
+This needs a connected Antigravity account that the project may use. Google
+limits pictures separately from text; at the limit the agent is told so and
+asks in words instead. Drafts are in `.visuals` in the session's working tree,
+which git ignores. The pictures of a question are deleted a week after its
+session was closed.
 
 ## 7. Ideas
 

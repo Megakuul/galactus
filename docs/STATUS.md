@@ -803,6 +803,27 @@ beside the same tests on `main`: nothing else fails that does not fail there.
 - **Limit:** with the sandbox disabled, Antigravity still writes its
   conversations into the account's directory, and deletion does not find them.
 
+### Pictures before building (D107): what was run
+
+- Real, on 2026-12-24: an Antigravity 1.6.2 delegate generated a picture and
+  copied it into the working tree of its parent (1344x756, JPEG). Two runs of
+  `galactus imagine` afterwards reached the image model and were refused, by the
+  account's quota for pictures and by a lack of capacity at Google; both ended
+  with exit 69 and Google's text. **A run of `galactus imagine` that ends with
+  real pictures has not been seen**; with a stand-in for the agent it is tested.
+- Real: a Codex delegate given a picture with `--file` described what it shows.
+  **Not run:** a whole project from the first request over the pick to the
+  finished build, and whether agents choose to show pictures when they should.
+- `internal/e2e` (`TestPickAPicture`): an agent asks with two pictures and ends
+  its turn, the pick arrives as its next message. The whole suite passed without
+  bubblewrap (`bwrap` taken off PATH); in the containers of the nodes it cannot
+  start.
+- Chromium against the demo, 1300 and 400 px wide: pictures on Home and in a
+  session, the large view, picking from there closes the question.
+- Discord with the fake API only.
+- An answer given after a handoff goes to the session that asked. If that one
+  is closed, the successor has to fetch it with `galactus answer`.
+
 ## Backlog
 
 Ordered. Each item is sized to be one session's work.

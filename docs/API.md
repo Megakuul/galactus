@@ -1132,6 +1132,7 @@ a running session go to `/sessions/{id}/files`.)
 | DELETE | `/attachments/{id}` | -> `{}`. Discards an upload; unused ones go after a day |
 | GET | `/ideas/{id}/files/{name}` | -> a file of the idea |
 | GET | `/projects/{id}/chat/files/{name}` | -> a file of a question in the user's own chat |
+| GET | `/questions/{id}/images/{name}` | -> a picture an agent asked with. `Question.images` lists them as `[{"name", "size"}]`; with `options` there is one for each, in the same order. PNG, JPEG, WebP or GIF, true to the extension of the name |
 
 `files` in `POST /sessions`, `/ideas`, `/ideas/{id}/start` and
 `/projects/{id}/chat` is a list of at most 20 names: the ID of an upload of

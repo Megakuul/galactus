@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/megakuul/galactus/internal/agentapi/wire"
+	"github.com/megakuul/galactus/internal/attach"
 	"github.com/megakuul/galactus/internal/core"
 )
 
@@ -17,7 +18,7 @@ import (
 
 const picturesOff = "questions with pictures are not available on this control plane; hand the pictures over with \"galactus artifact\" and ask in text"
 
-func (ss *session) uploader() string { return "session-" + ss.s.ID }
+func (ss *session) uploader() string { return attach.SessionUploader(ss.s.ID) }
 
 func (ss *session) handleQuestionImage(w http.ResponseWriter, r *http.Request) {
 	if ss.srv.deps.Attachments == nil {

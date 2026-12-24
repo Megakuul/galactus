@@ -35,6 +35,9 @@ never run on those systems. `docs/STATUS.md` lists what was verified and how.
 - R1.5 When an agent is blocked on a decision, it files a question in an inbox
   and continues with other work where possible. **Met.** `galactus ask`,
   with `--no-wait` to continue.
+- R1.6 When the look of something matters and is open, the agent generates
+  pictures of a few directions, the user picks one, and it is built after that
+  picture. **Met** (D107), with an Antigravity account.
 
 ## R2 Model accounts
 

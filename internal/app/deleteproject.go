@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/megakuul/galactus/internal/access"
+	"github.com/megakuul/galactus/internal/attach"
 	"github.com/megakuul/galactus/internal/core"
 )
 
@@ -80,6 +81,10 @@ func (a *App) DeleteProject(ctx context.Context, id string) (core.ProjectDeletio
 	if err != nil {
 		return none, err
 	}
+	questions, err := a.Store.ListQuestions(ctx, id, false)
+	if err != nil {
+		return none, err
+	}
 	sessionIDs := make([]string, len(sessions))
 	for i, s := range sessions {
 		sessionIDs[i] = s.ID
@@ -108,6 +113,12 @@ func (a *App) DeleteProject(ctx context.Context, id string) (core.ProjectDeletio
 				var errs []error
 				for _, i := range ideas {
 					errs = append(errs, a.Attachments.DropIdea(i.ID))
+				}
+				for _, q := range questions {
+					errs = append(errs, a.Attachments.DropQuestion(q.ID))
+				}
+				for _, s := range sessionIDs {
+					errs = append(errs, a.Attachments.DropUploads(attach.SessionUploader(s)))
 				}
 				return errors.Join(errs...)
 			}),

@@ -47,7 +47,8 @@ func fillProject(t *testing.T, a *App, name, account string) seeded {
 	}
 	job := core.Job{ID: core.NewID(), ProjectID: p.ID, SessionID: s.ID, Argv: []string{secret}, State: core.JobDone, CreatedAt: now, Exit: &proto.JobExit{}}
 	must(a.Store.PutJob(ctx, job))
-	must(a.Store.PutQuestion(ctx, core.Question{ID: core.NewID(), ProjectID: p.ID, SessionID: s.ID, Text: secret, AskedAt: now}))
+	question := core.NewID()
+	must(a.Store.PutQuestion(ctx, core.Question{ID: question, ProjectID: p.ID, SessionID: s.ID, Text: secret, AskedAt: now}))
 	idea := core.Idea{ID: core.NewID(), ProjectID: p.ID, Text: secret, CreatedAt: now}
 	must(a.Store.PutIdea(ctx, idea))
 	for _, kv := range [][3]string{
@@ -70,6 +71,8 @@ func fillProject(t *testing.T, a *App, name, account string) seeded {
 		filepath.Join(a.cfg.JobLogsDir(), job.ID+".0"),
 		filepath.Join(data, "artifacts", s.ID, "files", "report"),
 		filepath.Join(data, "attachments", "ideas", idea.ID, "photo"),
+		filepath.Join(data, "attachments", "questions", question, "look"),
+		filepath.Join(data, "attachments", "staged", "session-"+s.ID, "upload", "look"),
 		filepath.Join(data, "deploy", "logs", s.ID+".log"),
 		filepath.Join(account, ".gemini", "antigravity-cli", "conversations", s.AgentRef+".db"),
 		filepath.Join(account, ".gemini", "antigravity-cli", "log", "cli-"+name+".log"),
@@ -77,7 +80,7 @@ func fillProject(t *testing.T, a *App, name, account string) seeded {
 		must(os.MkdirAll(filepath.Dir(f), 0o700))
 		must(os.WriteFile(f, []byte(secret+" in "+a.Projects.Dir(p)+"/sessions/"+s.ID), 0o600))
 	}
-	return seeded{p, []string{p.ID, s.ID, s.AgentRef, job.ID, idea.ID, secret}}
+	return seeded{p, []string{p.ID, s.ID, s.AgentRef, job.ID, idea.ID, question, secret}}
 }
 
 // traces lists the files that contain or are named after one of the words.
