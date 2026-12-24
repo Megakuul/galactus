@@ -20,10 +20,10 @@ const mem = (mb) => fmtBytes(mb * MB);
 const clusterOf = (x) => data.clusters.get(x.cluster_id) || { id: x.cluster_id, name: 'the cluster', machines: [], services: [] };
 const machineName = (v) => clusterOf(v).machines.find((m) => m.id === v.machine_id)?.name || 'a removed machine';
 
-const act = async (what, done) => {
+const act = async (what, done, tone = 'ok') => {
   try {
     await what();
-    if (done) toast(done, { tone: 'ok' });
+    if (done) toast(done, { tone });
     await data.refresh('clusters');
   } catch (err) {
     toastError(err);
@@ -203,7 +203,7 @@ function openSnapshots(v) {
       if (!ok) return;
       close();
       toast(`Restoring ${v.name}…`);
-      await act(() => api.clusters.restore(v.id, snap.id), `${v.name} has the data from ${fmtTime(snap.time)}`);
+      await act(() => api.clusters.restore(v.id, snap.id), `${v.name} has the data from ${fmtTime(snap.time)}`, 'info');
     };
     const load = async () => {
       mount(out, skeleton({ rows: 2 }));

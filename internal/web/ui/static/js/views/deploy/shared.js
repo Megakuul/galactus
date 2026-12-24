@@ -230,7 +230,7 @@ export async function openDeploySheet(ctx, { projectID = '', clusterID = '', ref
         // The project does not say yet what it runs: an agent sees to that and deploys.
         data.sessions.upsert(d.session);
         close();
-        toast(session ? 'The project cannot be deployed yet. This session was asked to change that and to deploy it.' : 'An agent makes the project deployable and then deploys it.', { tone: 'ok' });
+        toast(session ? 'The project cannot be deployed yet. This session was asked to change that and to deploy it.' : 'An agent makes the project deployable and then deploys it.');
         if (!session) ctx.navigate(`/sessions/${encodeURIComponent(d.session.id)}`);
         return;
       }

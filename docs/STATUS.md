@@ -920,6 +920,9 @@ limit of six, hovering and the time that stands still meanwhile, tapping and
 swiping with emulated touch, the corner with the Ask button, the project chat, a
 session's composer and a side sheet in it, reduced motion. Not tried: the stack
 in the dark theme and by keyboard, Safari, Firefox, a real phone.
+Success is not shown by default (D108): headless Chromium against the demo
+server, with a saved idea before and after the switch in Profile, and one toast
+of each tone. Not tried: a real screen reader, and each place whose tone changed.
 
 Profile and Settings (`views/profile.js`, `views/settings.js`), and passkey
 prompts that a password manager draws into the page (`withoutModals` in

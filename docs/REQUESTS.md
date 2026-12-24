@@ -538,3 +538,10 @@ if I request visuals or if the agent infers it from context (e.g. build a realis
 **Audit:** [x] `galactus imagine`, `galactus ask --image`, and the instructions
 that say when to use them (D107, `docs/USER-GUIDE.md` section 6). What was
 tested, and what was not, is in `docs/STATUS.md`.
+
+### Written down as an idea, started 2026-12-24 (toasts only when needed)
+by default only give toasts on errors warnings or notices not on success
+
+**Audit:** [x] Success is not shown any more, only heard, also for events such
+as a finished turn; Profile > Notifications has a switch that brings it back
+(D108). What was tested is in `docs/STATUS.md`.
