@@ -425,6 +425,9 @@ jobs, previews, artifacts and open questions.
   the same conversation in the same sandbox, in your browser. The headless
   run pauses while the terminal is open and continues, with queued
   messages, when you close it. Use it when you want the raw CLI.
+  Ctrl+Shift+C copies what you selected (here and in the login terminal)
+  instead of opening the browser's inspector. If the CLI takes the mouse for
+  itself, hold Shift while selecting.
 - **Sync with the default branch** fetches it into the checkout and asks the
   agent to merge.
 - **Files changed** shows the session's diff.

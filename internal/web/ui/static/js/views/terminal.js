@@ -53,6 +53,9 @@ function withMods(seq, ctrl, alt) {
   return alt ? ESC + c : c;
 }
 
+/** Ctrl+Shift+C, the copy key of desktop terminals (Ctrl+C has to reach the program). */
+const isCopyChord = (e) => e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.keyCode === 67;
+
 const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
 /** xterm colours from the design tokens; ANSI maps as the log view maps it. */
@@ -281,6 +284,15 @@ export function mount(root, params, ctx) {
     if (text) term?.paste(text);
   }
 
+  async function copySelection() {
+    const text = term?.getSelection();
+    if (!text) return;
+    const ok = await copyText(text);
+    // Without the Clipboard API the copy goes through a field that takes focus.
+    term?.focus();
+    if (!ok) toast('Copying is not allowed here.', { tone: 'warning' });
+  }
+
   function keyButton([text, seq, opt = {}]) {
     const b = h('button', { class: ['tm-key', opt.mod && 'tm-key-mod'], type: 'button', tabindex: '-1', aria: { label: opt.name || null, pressed: opt.mod ? 'false' : null } }, opt.icon ? icon(opt.icon) : text);
     if (opt.mod) modButtons[opt.mod] = b;
@@ -433,6 +445,13 @@ export function mount(root, params, ctx) {
     s.add(() => { mirror?.disconnect(); term.dispose(); term = null; fit = null; });
     try { fit.fit(); } catch { /* not laid out yet; the observer follows */ }
 
+    term.attachCustomKeyEventHandler((e) => {
+      if (!isCopyChord(e)) return true;
+      // Also without a selection: the browser would open its inspector.
+      e.preventDefault();
+      if (e.type === 'keydown' && !e.repeat) copySelection();
+      return false;
+    });
     term.onData((d) => {
       // A sticky Ctrl or Alt from the key bar applies to the next typed key.
       if ((ctrl || alt) && d.length === 1) { send(withMods(d, ctrl, alt)); setMods(false, false); } else send(d);
