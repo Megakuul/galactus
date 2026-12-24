@@ -514,3 +514,11 @@ deployments of projects is now not fully perfect integrated into the galactus ha
 **Audit:** [x] The Deploy dialog has the address, and a project that cannot be
 deployed yet gets a session that sees to it (D103, `docs/cluster.md`). What was
 tested is in `docs/STATUS.md`.
+
+### Written down as an idea, started 2026-12-24 (project icons)
+icon discovery in projects does not work that well always. Please check the current projects that I have and also ensure their icons are shown by updating the discovery
+
+**Audit:** [x] The discovery finds more icons and the console shows them as
+soon as they are known (D104, `docs/API.md` Revision 6). [ ] The owner's
+projects were not checked: a session reaches only its own. The log of galactusd
+says per project which file was taken ("project icon").

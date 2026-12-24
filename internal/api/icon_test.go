@@ -146,3 +146,32 @@ func TestETagMatches(t *testing.T) {
 		}
 	}
 }
+
+// The live stream carries the icon; while it is being looked for the event
+// comes without the field.
+func TestProjectEventCarriesIcon(t *testing.T) {
+	var calls atomic.Int32
+	e := newEnv(t, withProjectIcons(&calls), func(s *envSetup) {
+		known := s.deps.ProjectIcon
+		s.deps.ProjectIcon = func(ctx context.Context, id string) (ProjectIcon, error) {
+			if id == "p-slow" {
+				<-ctx.Done()
+				return ProjectIcon{}, ctx.Err()
+			}
+			return known(ctx, id)
+		}
+	}).login()
+	res, _ := openSSE(t, e, "?topics=project")
+	events, comments := readSSE(res.Body)
+	recv(t, comments, "opening comment")
+	for id, want := range map[string]any{"p1": "abc123", "p2": "", "p-slow": nil} {
+		e.bus.Publish(core.TopicProject, core.Project{ID: id})
+		var p map[string]any
+		if err := json.Unmarshal([]byte(recv(t, events, "project").data), &p); err != nil {
+			t.Fatal(err)
+		}
+		if p["id"] != id || p["icon"] != want {
+			t.Errorf("%s: icon %v, want %v", id, p["icon"], want)
+		}
+	}
+}

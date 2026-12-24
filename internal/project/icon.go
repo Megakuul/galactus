@@ -12,16 +12,22 @@ package project
 //  1. Files with a well-known name (rankIcons): favicon.*, icon.*, app-icon.*,
 //     icon-192.png, android-chrome-192x192.png, apple-touch-icon*.png,
 //     logo.*, Android launcher icons (mipmap-*/ic_launcher.*), iOS app icons
-//     (*.appiconset), size-named files in an icons directory (Tauri, hicolor).
-//     A file scores higher the closer it is to the root and the more of its
-//     directories are ones that usually hold assets (public, static, assets,
-//     icons, ...); SVG beats PNG beats ICO; rasters named with a size below
-//     64px lose, large ones gain. Vendored and generated directories are
-//     skipped.
-//  2. The icons of a web manifest (manifest.json, *.webmanifest), resolved
-//     relative to the manifest.
-//  3. <link rel="icon"> of an index.html near the root, repository-relative
-//     hrefs only.
+//     (*.appiconset), size-named files in an icons directory (Tauri, hicolor),
+//     also with a variant at the end (logo-dark.svg). A file scores higher the
+//     closer it is to the root and the more of its directories are ones that
+//     usually hold assets (public, static, assets, icons, ...); SVG beats PNG
+//     beats ICO; rasters named with a size below 64px lose, large ones gain.
+//     Vendored and generated directories are skipped.
+//  2. What the repository itself says is its icon (iconrefs.go): web
+//     manifests, <link rel="icon"> of pages, layouts and templates (also one
+//     written into the page as a data: URL), the icon named in a project file
+//     such as package.json, app.json or a .csproj.
+//  3. Files whose name only suggests it: acme-logo.svg, brand.png, a file
+//     named like the project.
+//  4. The first square images of the README.
+//
+// The icons that project generators put into every new project (iconstock.go)
+// are used only when there is nothing else, wherever they are.
 //
 // galactus.json is not consulted: it is the deploy declaration, parsed
 // strictly (internal/deploy), and an icon has no place in it.
@@ -31,6 +37,10 @@ package project
 // lets through only raster formats with the right magic bytes and SVG that
 // svgSafe accepts (no script, no event handlers, no external references). A
 // file that fails is not an icon; the next candidate is tried.
+//
+// A raster larger than iconShrinkBytes is scaled down before it is served
+// (iconscale.go): logos are often committed at full size, and the console
+// shows an icon at 40px at most.
 //
 // Results are cached per project and commit of the default branch, also the
 // result "none". The commit is looked up again at most every iconRecheck and
@@ -44,16 +54,14 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
-	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"image/jpeg"
 	"io"
-	"net/url"
 	"os"
 	"path"
 	"regexp"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -64,17 +72,23 @@ import (
 )
 
 const (
-	// iconMaxBytes is the largest file considered at all, iconMaxSVGBytes the
+	// iconMaxBytes is the largest image that is served, iconMaxSVGBytes the
 	// largest SVG: an SVG is parsed in full before it is accepted.
+	// iconMaxSource is the largest raster that is read to be scaled down.
 	iconMaxBytes    = 512 << 10
-	iconMaxSVGBytes = 256 << 10
+	iconMaxSVGBytes = 512 << 10
+	iconMaxSource   = 8 << 20
 	// iconMetaMaxBytes bounds a manifest or index.html that is read to find
 	// what it refers to.
 	iconMetaMaxBytes = 256 << 10
 	// iconMaxProbe is how many candidate blobs are read per stage before
-	// giving up, iconMaxMeta how many manifests and how many index.html.
+	// giving up, iconMaxMeta how many manifests, how many pages and how many
+	// project files.
 	iconMaxProbe = 8
-	iconMaxMeta  = 2
+	iconMaxMeta  = 6
+	// iconSearchTimeout bounds one search. It does not end with the request
+	// that started it, so that a slow one is not started again and again.
+	iconSearchTimeout = 2 * time.Minute
 	// iconRecheck is how long a cached answer is used without asking git
 	// whether the default branch moved.
 	iconRecheck = 30 * time.Second
@@ -108,10 +122,19 @@ func (e *iconEntry) result() (ProjectIcon, error) {
 	return *e.icon, nil
 }
 
+func (e *iconEntry) version() string {
+	if e.icon == nil {
+		return ""
+	}
+	return e.icon.ETag
+}
+
 // iconCache is usable as its zero value.
 type iconCache struct {
 	mu sync.Mutex
 	m  map[string]*iconEntry
+	// searches counts the searches that are running.
+	searches sync.WaitGroup
 }
 
 func (c *iconCache) get(id string) *iconEntry {
@@ -145,65 +168,132 @@ func (c *iconCache) drop(id string) {
 }
 
 // stale makes the next Icon call ask git for the commit again. The entry
-// stays: when the commit did not change it is used as it is.
-func (c *iconCache) stale(id string) {
+// stays: when the commit did not change it is used as it is. It reports
+// whether there is one.
+func (c *iconCache) stale(id string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if e := c.m[id]; e != nil {
+	e := c.m[id]
+	if e != nil {
 		c.m[id] = &iconEntry{commit: e.commit, icon: e.icon}
 	}
+	return e != nil
 }
 
 // Icon returns the icon of the project, found in the tree of its default
 // branch as repo.git has it, or core.ErrNotFound when there is none. The
-// caller must not modify Data.
+// caller must not modify Data. When ctx ends first the search goes on, and
+// core.TopicProject is published if it finds an icon.
 func (s *Service) Icon(ctx context.Context, projectID string) (ProjectIcon, error) {
-	fresh := func() *iconEntry {
-		if e := s.icons.get(projectID); e != nil && s.now().Sub(e.checked) < iconRecheck {
-			return e
-		}
-		return nil
-	}
-	if e := fresh(); e != nil {
+	if e := s.freshIcon(projectID); e != nil {
 		return e.result()
 	}
-	p, err := s.store.GetProject(ctx, projectID)
-	if err != nil {
-		return ProjectIcon{}, err
+	type answer struct {
+		icon ProjectIcon
+		err  error
+	}
+	done := make(chan answer) // unbuffered: a send that succeeds was received
+	s.icons.searches.Go(func() {
+		bg, cancel := context.WithTimeout(context.WithoutCancel(ctx), iconSearchTimeout)
+		defer cancel()
+		p, ic, changed, err := s.searchIcon(bg, projectID)
+		if changed {
+			s.publish(core.TopicProject, p)
+		}
+		select {
+		case done <- answer{ic, err}:
+		case <-ctx.Done():
+			switch {
+			case err == nil && !changed:
+				s.publish(core.TopicProject, p)
+			case err != nil && !errors.Is(err, core.ErrNotFound):
+				s.warn("project icon: search failed", "project", projectID, "err", err)
+			}
+		}
+	})
+	select {
+	case a := <-done:
+		return a.icon, a.err
+	case <-ctx.Done():
+		return ProjectIcon{}, ctx.Err()
+	}
+}
+
+// iconMoved is called when the default branch may have moved. A project whose
+// icon was asked for before is searched again at once, so that a new icon
+// reaches the console without a reload.
+func (s *Service) iconMoved(projectID string) {
+	if !s.icons.stale(projectID) {
+		return
+	}
+	s.icons.searches.Go(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), iconSearchTimeout)
+		defer cancel()
+		if p, _, changed, _ := s.searchIcon(ctx, projectID); changed {
+			s.publish(core.TopicProject, p)
+		}
+	})
+}
+
+func (s *Service) freshIcon(projectID string) *iconEntry {
+	if e := s.icons.get(projectID); e != nil && s.now().Sub(e.checked) < iconRecheck {
+		return e
+	}
+	return nil
+}
+
+// searchIcon looks at the repository unless the cache is fresh. changed says
+// that the project had another icon, or none, when it was last looked at.
+func (s *Service) searchIcon(ctx context.Context, projectID string) (p core.Project, ic ProjectIcon, changed bool, err error) {
+	if p, err = s.Get(ctx, projectID); err != nil {
+		return p, ic, false, err
 	}
 	// A key of its own: this only reads objects, which is safe next to a
 	// fetch, and must not wait for one.
 	unlock := s.lock("icon:" + p.ID)
 	defer unlock()
-	if e := fresh(); e != nil {
-		return e.result()
+	if e := s.freshIcon(projectID); e != nil {
+		ic, err = e.result()
+		return p, ic, false, err
 	}
 	repo := s.repoDir(p)
 	if _, err := os.Stat(repo); err != nil {
-		return ProjectIcon{}, fmt.Errorf("%w: the project has no repository yet", core.ErrNotFound)
+		return p, ic, false, fmt.Errorf("%w: the project has no repository yet", core.ErrNotFound)
 	}
 	commit, err := s.revParse(ctx, repo, "refs/heads/"+p.DefaultBranch)
 	if err != nil {
-		return ProjectIcon{}, err
+		return p, ic, false, err
 	}
 	e := &iconEntry{commit: commit, checked: s.now()}
-	if old := s.icons.get(p.ID); old != nil && old.commit == commit {
+	old := s.icons.get(p.ID)
+	if old != nil && old.commit == commit {
 		e.icon = old.icon
-	} else if commit != "" {
-		if e.icon, err = s.findIcon(ctx, repo, commit); err != nil {
-			return ProjectIcon{}, err
+	} else {
+		if commit != "" {
+			if e.icon, err = s.findIcon(ctx, repo, commit, p); err != nil {
+				return p, ic, false, err
+			}
+		}
+		if s.Log != nil {
+			from := "none found"
+			if e.icon != nil {
+				from = e.icon.Path
+			}
+			s.Log.Info("project icon", "project", p.Slug, "from", from)
 		}
 	}
 	s.icons.put(p.ID, e)
-	return e.result()
+	changed = old != nil && old.version() != e.version()
+	ic, err = e.result()
+	return p, ic, changed, err
 }
 
-func (s *Service) findIcon(ctx context.Context, repo, commit string) (*ProjectIcon, error) {
+func (s *Service) findIcon(ctx context.Context, repo, commit string, p core.Project) (*ProjectIcon, error) {
 	out, err := s.git(ctx, repo, "ls-tree", "-r", "-l", "-z", commit)
 	if err != nil {
 		return nil, err
 	}
-	return pickIcon(parseIconTree(out), func(f iconFile) ([]byte, error) {
+	return pickIconFor(iconHints{names: []string{p.Name, p.Slug, path.Base(p.GitHubRepo)}, repo: p.GitHubRepo}, parseIconTree(out), func(f iconFile) ([]byte, error) {
 		return s.blob(ctx, repo, f.sha)
 	})
 }
@@ -213,6 +303,15 @@ type iconFile struct {
 	path string
 	size int64
 	sha  string
+	// data is the content of an image that is not a file: one written into
+	// a page as a data: URL. path is then the page.
+	data []byte
+}
+
+// iconHints is what is known about a project besides its tree.
+type iconHints struct {
+	names []string // what the project is called
+	repo  string   // owner/name on GitHub
 }
 
 // parseIconTree reads the output of `git ls-tree -r -l -z`. Symbolic links
@@ -237,47 +336,90 @@ func parseIconTree(out string) []iconFile {
 	return fs
 }
 
-// pickIcon goes through the stages described at the top of the file. read
+func newProjectIcon(p, contentType string, data []byte) *ProjectIcon {
+	sum := sha256.Sum256(append([]byte(contentType+"\x00"), data...))
+	return &ProjectIcon{Data: data, ContentType: contentType, ETag: `"` + hex.EncodeToString(sum[:8]) + `"`, Path: p}
+}
+
+func pickIcon(files []iconFile, read func(iconFile) ([]byte, error)) (*ProjectIcon, error) {
+	return pickIconFor(iconHints{}, files, read)
+}
+
+// pickIconFor goes through the stages described at the top of the file. read
 // returns the content of a file of the tree. An image that is valid but a
 // poor icon (far from square, or tiny) is only used when nothing better
-// turns up.
-func pickIcon(files []iconFile, read func(iconFile) ([]byte, error)) (*ProjectIcon, error) {
+// turns up, and one that came with a project template after that.
+func pickIconFor(hints iconHints, files []iconFile, read func(iconFile) ([]byte, error)) (*ProjectIcon, error) {
 	var weak *ProjectIcon
-	try := func(cands []iconFile) (*ProjectIcon, error) {
-		for i, f := range cands {
-			if i >= iconMaxProbe {
+	var stock []iconFile
+	try := func(cands []iconFile, keepWeak bool) (*ProjectIcon, error) {
+		probed := 0
+		for _, f := range cands {
+			if stockIcon(f) {
+				stock = append(stock, f)
+				continue
+			}
+			if probed++; probed > iconMaxProbe {
 				break
 			}
-			b, err := read(f)
-			if err != nil {
-				return nil, err
+			b := f.data
+			if b == nil {
+				var err error
+				if b, err = read(f); err != nil {
+					return nil, err
+				}
 			}
+			b = shrinkIcon(b)
 			ct, good, ok := sniffIcon(b)
 			if !ok {
 				continue
 			}
-			sum := sha256.Sum256(append([]byte(ct+"\x00"), b...))
-			ic := &ProjectIcon{Data: b, ContentType: ct, ETag: `"` + hex.EncodeToString(sum[:8]) + `"`, Path: f.path}
-			if good {
+			ic := newProjectIcon(f.path, ct, b)
+			if good && (keepWeak || nearSquare(b)) {
 				return ic, nil
 			}
-			if weak == nil {
+			if weak == nil && keepWeak {
 				weak = ic
 			}
 		}
 		return nil, nil
 	}
-	if ic, err := try(rankIcons(files)); ic != nil || err != nil {
+	sure, maybe := rankIconsFor(hints, files)
+	if ic, err := try(sure, true); ic != nil || err != nil {
 		return ic, err
 	}
 	refs, err := referencedIcons(files, read)
 	if err != nil {
 		return nil, err
 	}
-	if ic, err := try(refs); ic != nil || err != nil {
+	if ic, err := try(refs, true); ic != nil || err != nil {
 		return ic, err
 	}
-	return weak, nil
+	if ic, err := try(maybe, true); ic != nil || err != nil {
+		return ic, err
+	}
+	// A wide picture in a README is a banner or a screenshot, not a mark.
+	pics, err := readmeIcons(hints, files, read)
+	if err != nil {
+		return nil, err
+	}
+	if ic, err := try(pics, false); ic != nil || err != nil {
+		return ic, err
+	}
+	if weak != nil {
+		return weak, nil
+	}
+	for _, f := range stock[:min(len(stock), iconMaxProbe)] {
+		b, err := read(f)
+		if err != nil {
+			return nil, err
+		}
+		b = shrinkIcon(b)
+		if ct, _, ok := sniffIcon(b); ok {
+			return newProjectIcon(f.path, ct, b), nil
+		}
+	}
+	return nil, nil
 }
 
 // ------------------------------------------------------------ by file name
@@ -292,7 +434,8 @@ var iconSkipDirs = map[string]bool{
 	"node_modules": true, "vendor": true, "vendored": true, "third_party": true, "third-party": true,
 	"thirdparty": true, "bower_components": true, "pods": true, "site-packages": true, ".venv": true, "venv": true,
 	"testdata": true, "fixtures": true, "__tests__": true, "__fixtures__": true, "__snapshots__": true,
-	"examples": true, "example": true, "dist": true, ".git": true,
+	"examples": true, "example": true, "dist": true, ".git": true, ".next": true, ".nuxt": true, ".output": true,
+	".svelte-kit": true, "target": true, "coverage": true, "deriveddata": true, "__pycache__": true,
 }
 
 // iconAssetDirs are directories an icon is expected in. Being inside one
@@ -346,39 +489,121 @@ func dirCost(dir string) (cost int, ok bool) {
 	return min(cost, 12), true
 }
 
+// iconVariantRe is a word at the end of a name that says which rendering of
+// the icon the file is.
+var iconVariantRe = regexp.MustCompile(`[-_. ](light|dark|color|colour|white|black|mono|full|transparent|rounded|round|square|master|source|original|large|small|default|main|final|new|v\d)$`)
+
+// iconMakers are names that stand before or after "logo" when the file is
+// somebody else's: a login button, a list of integrations.
+var iconMakers = map[string]bool{
+	"github": true, "gitlab": true, "google": true, "apple": true, "microsoft": true, "facebook": true, "meta": true,
+	"twitter": true, "x": true, "discord": true, "slack": true, "linkedin": true, "youtube": true, "instagram": true,
+	"stripe": true, "paypal": true, "visa": true, "mastercard": true, "aws": true, "azure": true, "gcp": true,
+	"docker": true, "kubernetes": true, "linux": true, "windows": true, "android": true, "macos": true, "nixos": true,
+	"openai": true, "anthropic": true, "claude": true, "gemini": true, "codex": true, "ollama": true,
+	"react": true, "vue": true, "svelte": true, "angular": true, "next": true, "nextjs": true, "vite": true,
+	"node": true, "nodejs": true, "python": true, "rust": true, "go": true, "golang": true, "typescript": true,
+	"javascript": true, "tailwind": true, "postgres": true, "redis": true, "expo": true, "partner": true,
+	"customer": true, "client": true, "sponsor": true,
+}
+
+// iconOwnWords stand before "icon" when the icon is the program's own.
+// Anything else ("search-icon") is part of a user interface.
+var iconOwnWords = map[string]bool{
+	"app": true, "application": true, "main": true, "brand": true, "site": true, "project": true, "game": true,
+	"launcher": true, "window": true, "tray": true, "program": true, "product": true, "store": true, "playstore": true,
+	"desktop": true, "web": true, "extension": true, "plugin": true, "addon": true, "mod": true,
+}
+
+// plainName reduces a name to its letters and digits, so that "My App",
+// "my-app" and "MyApp" are the same.
+func plainName(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
+			return r
+		}
+		return -1
+	}, strings.ToLower(s))
+}
+
+// looseIconName rates a name that only suggests an icon; 0 when it does not.
+// own holds the plainName of what the project is called.
+func looseIconName(name string, own map[string]bool) int {
+	name = strings.ReplaceAll(strings.ReplaceAll(name, "_", "-"), " ", "-")
+	plain := plainName(name)
+	if own[plain] {
+		return 60
+	}
+	switch name {
+	case "mark", "brand", "brandmark", "emblem", "logotype", "wordmark", "avatar-logo":
+		return 50
+	}
+	for _, kind := range []string{"logo", "icon", "favicon"} {
+		rest, before := strings.CutSuffix(name, "-"+kind)
+		if !before {
+			var after bool
+			if rest, after = strings.CutPrefix(name, kind+"-"); !after {
+				continue
+			}
+		}
+		switch {
+		case own[plainName(rest)] && kind == "logo":
+			return 65
+		case own[plainName(rest)]:
+			return 58
+		case kind == "logo" && !iconMakers[rest]:
+			return 55
+		case kind == "icon" && before && iconOwnWords[rest]:
+			return 55
+		}
+	}
+	return 0
+}
+
 // iconScore rates a path by its name alone; ok is false when it does not
-// look like an icon. Higher is better.
-func iconScore(p string) (score int, ok bool) {
+// look like an icon. Higher is better. loose says that the name only
+// suggests it.
+func iconScore(p string, own map[string]bool) (score int, loose, ok bool) {
 	lower := strings.ToLower(p)
 	dir, file := path.Split(lower)
 	dir = strings.TrimSuffix(dir, "/")
 	ext := path.Ext(file)
 	format, known := iconFormats[ext]
 	if !known {
-		return 0, false
+		return 0, false, false
 	}
 	cost, allowed := dirCost(dir)
 	if !allowed {
-		return 0, false
+		return 0, false, false
 	}
 	stem := strings.TrimSuffix(file, ext)
 	name, px := splitIconSize(stem)
+	variant := false
+	if m := iconVariantRe.FindStringIndex(name); m != nil && m[0] > 0 {
+		short, n := splitIconSize(name[:m[0]])
+		switch short {
+		case "favicon", "icon", "app-icon", "app_icon", "appicon", "logo", "logomark":
+			name, px, variant = short, max(px, n), true
+		}
+	}
 	last := path.Base(dir)
 	raster := ext != ".svg"
 
 	base := 0
 	switch {
 	case strings.HasPrefix(last, "mipmap-"):
-		if stem != "ic_launcher" {
-			return 0, false
+		if stem != "ic_launcher" && stem != "launcher_icon" {
+			return 0, false, false
 		}
 		density, _, _ := strings.Cut(strings.TrimPrefix(last, "mipmap-"), "-")
 		base, px = 78, mipmapPx[density]
 	case strings.HasSuffix(last, ".appiconset"):
 		if !raster {
-			return 0, false
+			return 0, false, false
 		}
 		base = 78
+	case name == "ic_launcher-playstore":
+		base = 84
 	case name == "favicon" || name == "icon" || name == "app-icon" || name == "app_icon" || name == "appicon":
 		// The plain name is the one made to be the icon; a sized one is one
 		// of several renderings of it.
@@ -396,12 +621,16 @@ func iconScore(p string) (score int, ok bool) {
 		base = 80
 	case name == "" && px != 0 && (last == "icons" || last == "icon"):
 		base = 75
-	case strings.HasPrefix(name, "logo-") || strings.HasPrefix(name, "logo_") || strings.HasSuffix(name, "-logo") || strings.HasSuffix(name, "_logo"):
-		base = 55
 	case name == "mstile" && px != 0:
 		base = 50
 	default:
-		return 0, false
+		if base = looseIconName(name, own); base == 0 {
+			return 0, false, false
+		}
+		loose = true
+	}
+	if variant {
+		base -= 6
 	}
 
 	score = base - 2*cost + format
@@ -415,24 +644,39 @@ func iconScore(p string) (score int, ok bool) {
 			score += 3
 		}
 	}
-	return score, true
+	return score, loose, true
 }
 
 // rankIcons returns the files that look like an icon by their path, best
-// first. Among equals the smaller file wins: every one of them is larger
-// than it will be shown.
+// first.
 func rankIcons(files []iconFile) []iconFile {
+	sure, maybe := rankIconsFor(iconHints{}, files)
+	return append(sure, maybe...)
+}
+
+// rankIconsFor returns the files with a well-known name and those whose name
+// only suggests an icon, each best first. Among equals the smaller file wins:
+// every one of them is larger than it will be shown.
+func rankIconsFor(hints iconHints, files []iconFile) (sure, maybe []iconFile) {
+	own := map[string]bool{}
+	for _, n := range hints.names {
+		// Two letters are too few to mean anything.
+		if n = plainName(n); len(n) > 2 {
+			own[n] = true
+		}
+	}
 	type scored struct {
 		f     iconFile
 		score int
+		loose bool
 	}
 	var cs []scored
 	for _, f := range files {
-		if f.size <= 0 || f.size > iconMaxBytes {
+		if !iconFits(f) {
 			continue
 		}
-		if sc, ok := iconScore(f.path); ok {
-			cs = append(cs, scored{f, sc})
+		if sc, loose, ok := iconScore(f.path, own); ok {
+			cs = append(cs, scored{f, sc, loose})
 		}
 	}
 	sort.SliceStable(cs, func(i, j int) bool {
@@ -445,249 +689,27 @@ func rankIcons(files []iconFile) []iconFile {
 		}
 		return a.f.path < b.f.path
 	})
-	out := make([]iconFile, len(cs))
-	for i, c := range cs {
-		out[i] = c.f
-	}
-	return out
-}
-
-// ------------------------------------------------ by manifest and index.html
-
-// referencedIcons returns the images that the web manifests and index.html
-// files nearest to the root name as icons, in the order they should be tried.
-func referencedIcons(files []iconFile, read func(iconFile) ([]byte, error)) ([]iconFile, error) {
-	byPath := make(map[string]iconFile, len(files))
-	for _, f := range files {
-		byPath[f.path] = f
-	}
-	type meta struct {
-		f    iconFile
-		cost int
-	}
-	var manifests, pages []meta
-	for _, f := range files {
-		if f.size <= 0 || f.size > iconMetaMaxBytes {
-			continue
-		}
-		lower := strings.ToLower(f.path)
-		base := path.Base(lower)
-		isManifest := base == "manifest.json" || strings.HasSuffix(base, ".webmanifest")
-		if !isManifest && base != "index.html" {
-			continue
-		}
-		cost, ok := dirCost(strings.TrimSuffix(strings.TrimSuffix(lower, base), "/"))
-		if !ok || cost > 6 {
-			continue
-		}
-		if isManifest {
-			manifests = append(manifests, meta{f, cost})
+	for _, c := range cs {
+		if c.loose {
+			maybe = append(maybe, c.f)
 		} else {
-			pages = append(pages, meta{f, cost})
+			sure = append(sure, c.f)
 		}
 	}
-	nearest := func(ms []meta) []meta {
-		sort.SliceStable(ms, func(i, j int) bool {
-			if ms[i].cost != ms[j].cost {
-				return ms[i].cost < ms[j].cost
-			}
-			return ms[i].f.path < ms[j].f.path
-		})
-		return ms[:min(len(ms), iconMaxMeta)]
-	}
-
-	var out []iconFile
-	seen := map[string]bool{}
-	collect := func(ms []meta, refs func([]byte) []string) error {
-		for _, m := range ms {
-			b, err := read(m.f)
-			if err != nil {
-				return err
-			}
-			for _, ref := range refs(b) {
-				for _, p := range resolveIconRef(path.Dir(m.f.path), ref) {
-					f, ok := byPath[p]
-					if !ok {
-						continue
-					}
-					_, known := iconFormats[strings.ToLower(path.Ext(p))]
-					if _, allowed := dirCost(strings.ToLower(path.Dir(p))); known && allowed && !seen[p] && f.size > 0 && f.size <= iconMaxBytes {
-						seen[p] = true
-						out = append(out, f)
-					}
-					break
-				}
-			}
-		}
-		return nil
-	}
-	if err := collect(nearest(manifests), manifestIconRefs); err != nil {
-		return nil, err
-	}
-	if err := collect(nearest(pages), htmlIconRefs); err != nil {
-		return nil, err
-	}
-	return out, nil
+	return sure, maybe
 }
 
-// refRank orders references found in one document: by format, then by the
-// declared size like iconScore does.
-func refRank(ref string, px int) int {
-	clean, _, _ := strings.Cut(ref, "?")
-	rank := iconFormats[strings.ToLower(path.Ext(clean))]
-	switch {
-	case px == 0:
-	case px < 64:
-		rank -= 25
-	case px >= 192:
-		rank += 4
-	case px >= 128:
-		rank += 3
+// iconFits reports whether the file has the extension and the size of an
+// image that can be used.
+func iconFits(f iconFile) bool {
+	ext := strings.ToLower(path.Ext(f.path))
+	if _, known := iconFormats[ext]; !known || f.size <= 0 {
+		return false
 	}
-	return rank
-}
-
-// sizesPx is the largest edge named in a `sizes` value ("192x192 512x512");
-// 0 for "any" or nothing.
-func sizesPx(sizes string) int {
-	px := 0
-	for _, s := range strings.Fields(strings.ToLower(sizes)) {
-		w, _, _ := strings.Cut(s, "x")
-		if n, err := strconv.Atoi(w); err == nil && n > px {
-			px = n
-		}
+	if shrinkable[ext] {
+		return f.size <= iconMaxSource
 	}
-	return px
-}
-
-func sortRefs(refs []string, rank map[string]int) []string {
-	sort.SliceStable(refs, func(i, j int) bool { return rank[refs[i]] > rank[refs[j]] })
-	return refs
-}
-
-// manifestIconRefs returns the `src` of the icons of a web manifest, best
-// first. A browser extension's manifest.json, whose `icons` is an object of
-// size to path, is understood too.
-func manifestIconRefs(data []byte) []string {
-	var doc struct {
-		Icons json.RawMessage `json:"icons"`
-	}
-	if json.Unmarshal(data, &doc) != nil || len(doc.Icons) == 0 {
-		return nil
-	}
-	rank := map[string]int{}
-	var refs []string
-	add := func(src string, r int) {
-		if src == "" {
-			return
-		}
-		if old, ok := rank[src]; !ok {
-			refs = append(refs, src)
-			rank[src] = r
-		} else if r > old {
-			rank[src] = r
-		}
-	}
-	var list []struct {
-		Src     string `json:"src"`
-		Sizes   string `json:"sizes"`
-		Purpose string `json:"purpose"`
-	}
-	var bySize map[string]string
-	if json.Unmarshal(doc.Icons, &list) == nil {
-		for _, ic := range list {
-			r := refRank(ic.Src, sizesPx(ic.Sizes))
-			// A maskable or monochrome icon is drawn to be cropped or tinted.
-			if p := strings.Fields(strings.ToLower(ic.Purpose)); len(p) > 0 && !slices.Contains(p, "any") {
-				r -= 30
-			}
-			add(ic.Src, r)
-		}
-	} else if json.Unmarshal(doc.Icons, &bySize) == nil {
-		for size, src := range bySize {
-			add(src, refRank(src, sizesPx(size)))
-		}
-		sort.Strings(refs) // map order is random
-	}
-	return sortRefs(refs, rank)
-}
-
-var (
-	linkTagRe  = regexp.MustCompile(`(?is)<link\b[^>]*>`)
-	linkAttrRe = regexp.MustCompile(`(?is)\b(rel|href|sizes)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))`)
-)
-
-// htmlIconRefs returns the href of every <link rel="icon"> (also "shortcut
-// icon" and "apple-touch-icon") of an HTML document, best first. A
-// "mask-icon" is a one-colour silhouette and is left out.
-func htmlIconRefs(data []byte) []string {
-	rank := map[string]int{}
-	var refs []string
-	for _, tag := range linkTagRe.FindAll(data, -1) {
-		attr := map[string]string{}
-		for _, m := range linkAttrRe.FindAllSubmatch(tag, -1) {
-			attr[strings.ToLower(string(m[1]))] = string(m[2]) + string(m[3]) + string(m[4])
-		}
-		rel := strings.Fields(strings.ToLower(attr["rel"]))
-		href := strings.TrimSpace(attr["href"])
-		if href == "" || !(slices.Contains(rel, "icon") || slices.Contains(rel, "apple-touch-icon") || slices.Contains(rel, "apple-touch-icon-precomposed")) {
-			continue
-		}
-		if _, ok := rank[href]; !ok {
-			refs = append(refs, href)
-			rank[href] = refRank(href, sizesPx(attr["sizes"]))
-		}
-	}
-	return sortRefs(refs, rank)
-}
-
-var schemeRe = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9+.-]*:`)
-
-// resolveIconRef turns a URL from a manifest or a page in directory dir into
-// the repository paths it may stand for, likeliest first; none for a URL
-// that leaves the repository. A site-absolute URL ("/favicon.svg") is
-// relative to wherever the site's root is, which is usually the document's
-// directory or a public/ or static/ next to it.
-func resolveIconRef(dir, ref string) []string {
-	ref = strings.TrimSpace(ref)
-	// Create React App's placeholder for the site root.
-	ref = strings.TrimPrefix(ref, "%PUBLIC_URL%")
-	if i := strings.IndexAny(ref, "?#"); i >= 0 {
-		ref = ref[:i]
-	}
-	if ref == "" || strings.HasPrefix(ref, "//") || strings.ContainsAny(ref, "\\\x00") || schemeRe.MatchString(ref) {
-		return nil
-	}
-	if u, err := url.PathUnescape(ref); err == nil {
-		ref = u
-	}
-	if dir == "." {
-		dir = ""
-	}
-	abs := strings.HasPrefix(ref, "/")
-	rel := path.Clean(strings.TrimLeft(ref, "/"))
-	tries := []string{path.Join(dir, rel)}
-	// "../x" says exactly where the file is; there is nothing to guess.
-	if rel != ".." && !strings.HasPrefix(rel, "../") {
-		if abs {
-			tries = append(tries, rel)
-		}
-		tries = append(tries, path.Join(dir, "public", rel), path.Join(dir, "static", rel))
-		if abs {
-			tries = append(tries, path.Join("public", rel), path.Join("static", rel))
-		}
-	}
-	var out []string
-	seen := map[string]bool{}
-	for _, p := range tries {
-		p = path.Clean(p)
-		if p == "." || p == ".." || strings.HasPrefix(p, "../") || strings.HasPrefix(p, "/") || seen[p] {
-			continue
-		}
-		seen[p] = true
-		out = append(out, p)
-	}
-	return out
+	return f.size <= iconMaxBytes
 }
 
 // ------------------------------------------------------------ content checks
@@ -714,7 +736,8 @@ func sniffIcon(data []byte) (contentType string, good, ok bool) {
 		}
 		return "image/png", shape(w, h), true
 	case bytes.HasPrefix(data, []byte("\xff\xd8\xff")):
-		return "image/jpeg", true, true
+		c, err := jpeg.DecodeConfig(bytes.NewReader(data))
+		return "image/jpeg", err != nil || shape(c.Width, c.Height), true
 	case bytes.HasPrefix(data, []byte("GIF87a")) || bytes.HasPrefix(data, []byte("GIF89a")):
 		w, h := 0, 0
 		if len(data) >= 10 {
