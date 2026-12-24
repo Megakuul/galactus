@@ -275,6 +275,9 @@ func TestRoutes(t *testing.T) {
 		{"POST", "/clusters", obj{"name": "canary"}, 200, false, []string{"id", "name", "created_at"}},
 		{"POST", "/clusters", obj{"name": "Bad Name"}, 400, false, nil},
 		{"POST", "/clusters", obj{"name": "staging"}, 409, false, nil},
+		{"PUT", "/clusters/cluster/domain", obj{"domain": "apps.example.org"}, 200, false, []string{"id", "domain"}},
+		{"PUT", "/clusters/cluster/domain", obj{"domain": "staging.example.net"}, 409, false, nil},
+		{"PUT", "/clusters/cluster/domain", obj{"domain": ""}, 200, false, []string{"id"}},
 		{"GET", "/clusters/cl-staging/audit?limit=5", nil, 200, true, []string{"time", "cluster_id", "action", "detail", "result"}},
 		{"GET", "/deploy/targets", nil, 404, false, nil}, // from before there were several clusters
 		{"GET", "/deployments", nil, 200, true, []string{"id", "project_id", "cluster_id", "state", "commit", "started_at"}},
@@ -2219,6 +2222,11 @@ func TestClusters(t *testing.T) {
 	if v := cs["hetzer"]; len(cs) != 2 || v.ID != "cluster" || len(v.Machines) != 3 || len(v.Services) != 4 || v.Machines[2].Reachable || len(cs["staging"].Machines) != 1 {
 		t.Fatalf("seed: %+v", cs)
 	}
+	var dns core.ClusterDNS
+	if h.want(200, "GET", "/clusters/cluster/dns", nil, &dns); len(dns.Records) != 3 || len(dns.Domains) != 4 || dns.Domains[0].State != core.DomainOK {
+		t.Errorf("dns: %+v", dns)
+	}
+	h.want(404, "GET", "/clusters/nope/dns", nil, nil)
 	h.want(200, "POST", "/clusters/machines/node-1/drain", obj{"drain": true}, nil)
 	select {
 	case m := <-ch:

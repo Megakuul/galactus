@@ -6,14 +6,15 @@ import { h, mount, reconcile, uid } from '../../core/dom.js';
 import * as api from '../../core/api.js';
 import * as data from '../../core/data.js';
 import { scope } from '../../core/store.js';
-import { sheet, confirm, menu, busy, button, iconButton, select, toggle, setting, field, note, tag, pill, meter, toast, toastError, statePill, timeEl, copyField, section, skeleton, empty, errorBox, gate } from '../../ui/kit.js';
+import { sheet, confirm, menu, busy, button, iconButton, select, toggle, setting, field, note, tag, pill, meter, toast, toastError, statePill, timeEl, section, skeleton, empty, errorBox, gate } from '../../ui/kit.js';
 import { outputBlock } from '../../ui/content.js';
 import { fmtBytes, fmtTime, plural, shortCommit } from '../../lib/format.js';
-import { reserved, byProject, rollbackCommit, machineState, serviceState, nameProblem } from '../../lib/cluster.js';
+import { reserved, byProject, rollbackCommit, machineState, serviceState, nameProblem, domainOf, domainProblem } from '../../lib/cluster.js';
 import { hostProblem, loginOf } from '../../lib/machine.js';
 import { installList, openMachineInstall } from '../machine.js';
 import { deploymentPath, inProgress, loadError, openDeploySheet, passkeyHint, rollback, textInput, checkedField } from './shared.js';
 import { openAudit } from './audit.js';
+import { dnsSection } from './dns.js';
 
 const MB = 1024 * 1024;
 const mem = (mb) => fmtBytes(mb * MB);
@@ -270,7 +271,7 @@ function serviceRow() {
   let sig = '';
   el.update = (next) => {
     v = next;
-    const s = JSON.stringify([v.name, v.state, v.moving, v.machine_id, machineName(v), v.spec, v.url, v.published, v.move_error]);
+    const s = JSON.stringify([v.name, v.state, v.moving, v.machine_id, machineName(v), v.spec, v.url, v.address_error, v.published, v.move_error]);
     if (s === sig) return;
     sig = s;
     mount(top, h('span', { class: 'dp-dep-name truncate grow' }, v.name), pill(...serviceState(v)), more);
@@ -282,8 +283,10 @@ function serviceRow() {
     open.input.checked = !!v.published;
     open.input.setAttribute('aria-label', `Public: everyone can open ${v.name}`);
     mount(access, h('div', { class: 'grow' }, h('b', null, 'Public'), h('span', { class: 'muted' }, v.published ? 'Everyone can open the address' : 'The address needs a Galactus login')), open);
-    problem.hidden = !v.move_error;
-    problem.textContent = v.move_error ? `It could not be moved: ${v.move_error}` : '';
+    const problems = [v.move_error ? `It could not be moved: ${v.move_error}` : '',
+      v.address_error ? `No certificate for its address under ${clusterOf(v).domain}: ${v.address_error}` : ''].filter(Boolean);
+    problem.hidden = !problems.length;
+    problem.textContent = problems.join(' ');
   };
   return el;
 }
@@ -340,6 +343,41 @@ function openName(cluster = null) {
   });
 }
 
+/** Asks for the domain that the projects of a cluster have their addresses under. */
+function openDomain(cluster) {
+  return sheet({ title: `Domain of ${cluster.name}` }, (close) => {
+    const formID = uid('domain');
+    const preview = data.meta.value?.preview_domain || '';
+    const domain = textInput({ class: 'input mono', value: cluster.domain || '', placeholder: 'apps.example.org', maxlength: 180, inputmode: 'url', autofocus: true });
+    const domainField = checkedField('Domain', domain, `Every project in the cluster is reachable at a name under it, such as shop.${cluster.domain || 'apps.example.org'}.`);
+    const err = h('div');
+    const go = h('button', { class: 'btn btn-primary', type: 'submit', form: formID }, 'Save');
+    domain.addEventListener('input', () => domainField.setError(''));
+    const submit = (e) => {
+      e.preventDefault();
+      const want = domainOf(domain.value);
+      const problem = domainProblem(want);
+      domainField.setError(problem);
+      if (problem) return;
+      busy(go, async () => {
+        await api.clusters.setDomain(cluster.id, want);
+        await data.refresh('clusters');
+        close();
+      }, err);
+    };
+    return {
+      body: h('form', { class: 'dp-form', id: formID, onsubmit: submit, novalidate: true }, domainField,
+        h('p', { class: 'muted small' }, 'In the DNS, point the wildcard name *.', h('span', { class: 'mono' }, cluster.domain || 'apps.example.org'), ' to all servers of the cluster. The records are listed under DNS records. The servers then answer for the projects themselves, and only ask Galactus whether somebody is logged in.'),
+        h('p', { class: 'muted small' }, preview
+          ? `Each address moves once its certificate is there. Until then it stays under ${preview}, and links to that lead to the new one afterwards. Leave the field empty to go back.`
+          : 'An address works once its certificate is there.'),
+        cluster.domain ? note(`Addresses under ${cluster.domain} stop working when you change it.`, { tone: 'warning', icon: 'alert' }) : null,
+        passkeyHint(), err),
+      foot: [button('Cancel', { kind: 'ghost', onclick: () => close() }), go],
+    };
+  });
+}
+
 /** Asks for a name, creates the cluster and shows it. */
 export async function newCluster() {
   const c = await openName();
@@ -367,11 +405,15 @@ function clusterBlock(s, ctx, id) {
   const cluster = () => data.clusters.get(id);
   const add = () => openAddMachine(cluster());
   const title = h('h2', { class: 'cl-name truncate' });
+  const domain = button('', { icon: 'globe', kind: 'ghost', size: 'sm', title: 'The domain of its projects', onclick: () => openDomain(cluster()) });
+  const domainText = h('span', { class: 'truncate' });
+  domain.append(domainText);
   const more = iconButton('more', 'Actions for this cluster', { onclick: () => {
     const c = cluster();
     return menu(more, [
       { icon: 'plus', label: 'Add a server', run: add },
       { icon: 'edit', label: 'Rename…', run: () => openName(c) },
+      { icon: 'globe', label: 'Domain…', hint: c.domain || 'Where its projects are reachable', run: () => openDomain(c) },
       { icon: 'shield', label: 'Audit log', hint: 'Who did what here', run: () => openAudit(c) },
       { icon: 'history', label: 'Deployment history', href: `/deploy?tab=history&cluster=${encodeURIComponent(id)}` },
       'sep',
@@ -384,18 +426,18 @@ function clusterBlock(s, ctx, id) {
   const projects = h('div', { class: 'grid wide-cards' });
   const machineSec = section('Servers', { actions: button('Add a server', { icon: 'plus', size: 'sm', onclick: add }) });
   machineSec.append(machines);
-  const dns = h('div', { class: 'section', hidden: true });
+  const dns = dnsSection(s, id);
   const nothing = empty('rocket', 'Nothing runs here yet', 'Deploy a project here. If it has never been deployed, an agent prepares it first.',
     button('Deploy…', { icon: 'rocket', onclick: () => openDeploySheet(ctx, { clusterID: id }) }), { compact: true });
   const projectSec = section('Services');
   projectSec.append(projects, nothing);
-  const full = h('div', null, machineSec, projectSec, dns);
+  const full = h('div', null, machineSec, dns, projectSec);
   const el = h('section', { class: 'cl-block', id: blockID(id), aria: { label: 'Cluster' } },
-    h('div', { class: 'cl-head' }, title, more), installList(s, id), none, full);
-  let hosts = '';
+    h('div', { class: 'cl-head' }, title, domain, more), installList(s, id), none, full);
   el.update = (c, deps) => {
     const { machines: ms, services } = c;
     title.textContent = c.name;
+    domainText.textContent = c.domain || 'Set a domain';
     el.setAttribute('aria-label', `Cluster ${c.name}`);
     none.hidden = ms.length > 0;
     full.hidden = !ms.length;
@@ -406,12 +448,7 @@ function clusterBlock(s, ctx, id) {
     reconcile(machines, ms, (m) => m.id, (m) => { const card = machineCard(); paintM(card, m); return card; }, paintM);
     const paintP = (card, g) => card.update(g, deps);
     reconcile(projects, byProject(services, data.projectName), (g) => g[0], (g) => { const card = projectCard(ctx, id); paintP(card, g); return card; }, paintP);
-    const now = services.some((v) => v.spec.domains?.length) ? ms.filter((m) => m.reachable).map((m) => m.host).join(', ') : '';
-    if (now === hosts) return;
-    hosts = now;
-    dns.hidden = !now;
-    mount(dns, now ? note(h('div', { class: 'vstack' },
-      h('span', null, 'Every server of this cluster answers for every domain that runs in it, wherever the service runs. Point the DNS records of those domains to one of them, and to another one if that server is gone:'), copyField(now)), { icon: 'globe' }) : null);
+    dns.update(c);
   };
   return el;
 }

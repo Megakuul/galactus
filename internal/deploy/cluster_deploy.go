@@ -50,8 +50,8 @@ func (s *Service) runDeployment(rec *record, lg *deployLog, okState core.Deploym
 			ms, _ := s.clusterMachines(s.ctx, rec.ClusterID)
 			err = s.beforeActivation(rec, lg, err, ms...)
 		}
-		if err == nil {
-			// The certificate may have come meanwhile.
+		if err == nil && rec.URL != "" {
+			// It may have moved to the cluster's domain meanwhile.
 			rec.URL = cmp.Or(s.projectURL(rec.ProjectID, rec.ClusterID), rec.URL)
 		}
 		s.finish(rec, lg, okState, err)

@@ -122,7 +122,7 @@ func (s *Service) OpenURL(_ context.Context, previewID, login string) (string, e
 	s.mu.Lock()
 	put(s.tokens, hashSecret(tok), ticket{preview: previewID, project: p.ProjectID, login: login, expires: now.Add(tokenTTL)}, maxTokens, now)
 	s.mu.Unlock()
-	return s.origin(previewID) + authPath + "?t=" + tok, nil
+	return p.URL + authPath + "?t=" + tok, nil
 }
 
 // RevokeLogin ends everything that was handed to a login session: pending

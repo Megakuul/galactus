@@ -40,8 +40,8 @@ func TestAddress(t *testing.T) {
 	if log := w.log(d.ID); !strings.Contains(log, "web answers at https://demo.preview.example") {
 		t.Errorf("the log does not say where it is:\n%s", log)
 	}
-	if p, public, ok := w.svc.App("demo"); !ok || public || p != "proj1" {
-		t.Errorf("App: %q, %t", p, ok)
+	if a, ok := w.svc.App("demo"); !ok || a.Public || a.ProjectID != "proj1" || a.Origin != "" {
+		t.Errorf("App: %+v, %t", a, ok)
 	}
 	c, err := w.svc.DialApp(ctx, "demo")
 	if err != nil {
@@ -69,7 +69,7 @@ func TestAddress(t *testing.T) {
 	if d := w.deploy(core.DeployRequest{Address: "shop"}); d.URL != "https://shop.preview.example" {
 		t.Errorf("renamed to %q", d.URL)
 	}
-	if _, _, ok := w.svc.App("demo"); ok {
+	if _, ok := w.svc.App("demo"); ok {
 		t.Error("the old name still works")
 	}
 	w.svc.Close()
@@ -82,8 +82,8 @@ func TestAddress(t *testing.T) {
 	if d := w.deploy(core.DeployRequest{ProjectID: "proj2", Address: "shop"}); d.URL != "https://shop.preview.example" {
 		t.Errorf("not taken over: %q", d.URL)
 	}
-	if p, _, _ := w.svc.App("shop"); p != "proj2" {
-		t.Errorf("shop leads to %s", p)
+	if a, _ := w.svc.App("shop"); a.ProjectID != "proj2" {
+		t.Errorf("shop leads to %s", a.ProjectID)
 	}
 }
 
@@ -160,7 +160,8 @@ func TestPublishService(t *testing.T) {
 	// open is what the gate and the console are told; they have to agree.
 	open := func(name string) bool {
 		t.Helper()
-		_, public, ok := w.svc.App(name)
+		a, ok := w.svc.App(name)
+		public := a.Public
 		shown := false
 		for _, v := range w.view().Services {
 			shown = shown || v.Published
@@ -230,8 +231,8 @@ func TestPublishService(t *testing.T) {
 	set("admin", true)
 	delete(w.projects.projects, "proj1")
 	w.deploy(core.DeployRequest{ProjectID: "proj2", Address: "shop"})
-	if p, public, _ := w.svc.App("shop"); p != "proj2" || public {
-		t.Errorf("shop leads to %s, open %t", p, public)
+	if a, _ := w.svc.App("shop"); a.ProjectID != "proj2" || a.Public {
+		t.Errorf("shop: %+v", a)
 	}
 }
 

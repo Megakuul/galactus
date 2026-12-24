@@ -25,7 +25,13 @@ export function rollbackCommit(deps, projectID, clusterID) {
 /** Where the project is reachable in a cluster, or ''. */
 export const projectURL = (cluster, projectID) => cluster?.services.find((v) => v.project_id === projectID && v.url)?.url || '';
 
-/** The name a project gets under the preview domain when none is chosen, as the server makes it. */
+/** What was typed as a cluster's domain, without the wildcard. */
+export const domainOf = (v) => String(v || '').trim().toLowerCase().replace(/^\*\./, '').replace(/\.$/, '');
+
+/** Why a cluster cannot have this domain, or ''. Empty takes it away. */
+export const domainProblem = (v) => (!v || /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(v) ? '' : 'A domain name such as apps.example.org, without https://.');
+
+/** The name a project gets as its address when none is chosen, as the server makes it. */
 export const addressName = (name) => String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 50).replace(/^-+|-+$/g, '') || 'app';
 
 /** Why `name` cannot be a project's address, or ''. */

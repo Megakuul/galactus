@@ -49,6 +49,23 @@ func (s *Server) listClusters(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, list(v))
 }
 
+func (s *Server) clusterDNS(w http.ResponseWriter, r *http.Request) {
+	c := s.clusters(w)
+	if c == nil {
+		return
+	}
+	v, err := c.ClusterDNS(r.Context(), r.PathValue("id"))
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	v.Records, v.Domains = list(v.Records), list(v.Domains)
+	for i := range v.Domains {
+		v.Domains[i].Records, v.Domains[i].Others = list(v.Domains[i].Records), list(v.Domains[i].Others)
+	}
+	writeJSON(w, http.StatusOK, v)
+}
+
 // nameCluster answers a request whose body is a name with the cluster that do
 // gave it to.
 func (s *Server) nameCluster(w http.ResponseWriter, r *http.Request, do func(c core.Clusters, name string) (core.Cluster, error)) {
@@ -78,6 +95,27 @@ func (s *Server) renameCluster(w http.ResponseWriter, r *http.Request) {
 	s.nameCluster(w, r, func(c core.Clusters, name string) (core.Cluster, error) {
 		return c.RenameCluster(r.Context(), r.PathValue("id"), name)
 	})
+}
+
+// setClusterDomain needs a confirmation: whoever has the domain gets the
+// logins to what is behind it.
+func (s *Server) setClusterDomain(w http.ResponseWriter, r *http.Request) {
+	c := s.clusters(w)
+	if c == nil || !s.requireFresh(w, r) {
+		return
+	}
+	var in struct {
+		Domain string `json:"domain"`
+	}
+	if !readJSON(w, r, &in, false) {
+		return
+	}
+	v, err := c.SetClusterDomain(r.Context(), r.PathValue("id"), in.Domain)
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, v)
 }
 
 // deleteCluster needs no confirmation: only an empty cluster can go.
