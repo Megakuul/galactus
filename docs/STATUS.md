@@ -471,11 +471,15 @@ Tests use small stand-in files and a made-up reading of the free space.
 - On the real server the shared store and the Go cache variables were seen in a
   session after the updates.
 
+Seen on the real server on 2026-12-24, from inside a session: a day of work by
+many sessions on one project left 7.9 GB in its shared Nix store and 3.4 GB in
+its Go caches (one session alone had 3.5 GB before), and the systems of old
+generations are gone from its Nix store. The disk was at 82 %.
+
 Never tried on the real server: measuring its disk and the button there, so how
-long both take is not known; a disk that really gets short; the first sweep
-over its old sessions; the shared store with a whole devShell in it and with many
-sessions at once; the deletion of its 44 system generations, which happens at the
-first self-update after the one that brings it.
+long both take is not known; a disk that really gets short, and with it the
+deletion of caches by itself; the first sweep over its old sessions was not
+looked at.
 
 ### Memory figures in the fleet: what was run
 

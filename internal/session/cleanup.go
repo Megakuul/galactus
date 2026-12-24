@@ -84,6 +84,8 @@ type cleanup struct {
 	// and is held while the caches of one that has none are moved away.
 	busyMu sync.Mutex
 	busy   map[string]int
+	// owed are the projects at work when space got short, and when that was.
+	owed map[string]time.Time
 
 	mu      sync.Mutex
 	past    map[string]past      // by session

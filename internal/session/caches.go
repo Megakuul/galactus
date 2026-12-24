@@ -100,6 +100,33 @@ func (r *run) startProcess(spec sandbox.Spec) (*sandbox.Process, error) {
 	return p, nil
 }
 
+// owedFor is how long a project whose caches could not be deleted for a
+// shortage has them deleted when its last process ends. The guard asks again
+// every hour while space is short, so this ends with the shortage.
+const owedFor = 65 * time.Minute
+
+// cleanOwed deletes the shared caches of a project in the background.
+func (m *Manager) cleanOwed(projectID string) {
+	go func() {
+		m.mu.Lock()
+		if m.closed {
+			m.mu.Unlock()
+			return
+		}
+		m.wg.Add(1)
+		m.mu.Unlock()
+		defer m.wg.Done()
+		ctx, cancel := m.stopContext()
+		defer cancel()
+		freed, err := m.cleanProjectCache(ctx, m.cfg.CachesDir(), projectID)
+		if err != nil && ctx.Err() == nil {
+			m.log.Warn("session: deleting the caches of a project while space is short", "project", projectID, "err", err)
+			return
+		}
+		m.log.Info("session: deleted the caches of a project now at rest, for space is short", "project", projectID, "freed_mib", freed>>20)
+	}()
+}
+
 func (m *Manager) countProcess(sessionID, projectID string, n int) {
 	c := m.cleanup
 	c.busyMu.Lock()
@@ -110,6 +137,12 @@ func (m *Manager) countProcess(sessionID, projectID string, n int) {
 	for _, id := range []string{sessionID, projectID} {
 		if c.busy[id] += n; c.busy[id] == 0 {
 			delete(c.busy, id)
+			if at, ok := c.owed[id]; ok {
+				delete(c.owed, id)
+				if time.Since(at) < owedFor {
+					m.cleanOwed(id)
+				}
+			}
 		}
 	}
 }
@@ -133,9 +166,21 @@ func (m *Manager) CleanCaches(context.Context) (core.CacheCleanup, error) {
 }
 
 // CleanMainDisk is CleanCaches for what is on the disk with the data
-// directory: deleting the caches on other disks would not help it.
+// directory: deleting the caches on other disks would not help it. What a
+// project at work shares goes when its last process ends.
 func (m *Manager) CleanMainDisk(context.Context) (core.CacheCleanup, error) {
-	return m.cleanUnused(func(path string) bool { return !m.disks.Elsewhere(path) })
+	onMain := func(path string) bool { return !m.disks.Elsewhere(path) }
+	// First, so that a project coming to rest meanwhile is not missed.
+	entries, _ := os.ReadDir(m.cfg.CachesDir())
+	m.cleanup.busyMu.Lock()
+	m.cleanup.owed = map[string]time.Time{}
+	for _, e := range entries {
+		if m.cleanup.busy[e.Name()] > 0 && onMain(filepath.Join(m.cfg.CachesDir(), e.Name())) {
+			m.cleanup.owed[e.Name()] = time.Now()
+		}
+	}
+	m.cleanup.busyMu.Unlock()
+	return m.cleanUnused(onMain)
 }
 
 // cleanUnused deletes the unused caches of the sessions and projects whose

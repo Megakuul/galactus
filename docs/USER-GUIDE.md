@@ -605,7 +605,8 @@ than 6 GB free, a bar on every page says so. With less than 3 GB, no new
 session, idea, delegate or handoff starts until there is room again; sessions at
 work go on, get a note in their timeline, and their agent is asked to clean up
 after itself. An administrator changes both levels under **Settings > Cleanup**.
-Already below the first level, caches nobody uses are deleted by themselves.
+Already below the first level, caches nobody uses are deleted by themselves, those
+of a project at work as soon as nothing runs in it.
 
 **Settings > About** shows administrators what uses the disk: sessions, caches,
 projects, logs, and the system with everything else. **Clean caches now** deletes
