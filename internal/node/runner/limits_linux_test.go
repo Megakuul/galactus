@@ -434,7 +434,7 @@ func containerTTYAndGPU(t *testing.T, r *Runner) {
 		t.Log("no usable /dev/kvm on this machine: KVM passthrough not tested")
 	} else {
 		f.Close()
-		const probe = `[ -e /dev/kvm ] && echo present || echo absent; (exec 3<>/dev/kvm) 2>/dev/null && echo usable`
+		const probe = `[ -e /dev/kvm ] || echo absent; [ -c /dev/kvm ] && (exec 3<>/dev/kvm) && echo usable`
 		r.Start(sh("k0", probe), rec)
 		rec.wait(t, "k0", 60*time.Second)
 		if out := rec.output("k0", "stdout"); out != "absent\n" {
@@ -444,7 +444,7 @@ func containerTTYAndGPU(t *testing.T, r *Runner) {
 		spec.KVM = true
 		r.Start(spec, rec)
 		e := rec.wait(t, "k1", 60*time.Second)
-		if out := rec.output("k1", "stdout"); out != "present\nusable\n" {
+		if out := rec.output("k1", "stdout"); out != "usable\n" {
 			t.Errorf("/dev/kvm in the container: %+v %q %q", e, out, rec.output("k1", "stderr"))
 		}
 		t.Log("KVM passthrough tested")
