@@ -869,8 +869,10 @@ beside the same tests on `main`: nothing else fails that does not fail there.
 - **Not tried:** real subscriptions, real Discord, a real machine whose helper
   is updated to know the message, the helper on Windows, the prompt history of
   agy's interactive mode, and how long rewriting a large database takes.
-- **Limit:** with the sandbox disabled, Antigravity still writes its
-  conversations into the account's directory, and deletion does not find them.
+- **Limit:** with the sandbox disabled, Antigravity still writes into the
+  account's directory. Deletion removes the project's conversations and logs
+  there, but not its entries in the index and the prompt history that all
+  conversations of the account share.
 
 ### Pictures before building (D107): what was run
 
@@ -1019,8 +1021,8 @@ after them; a failed turn and a session that could not start; interrupted
 sessions, limited accounts, Antigravity; no closing before the check. Through
 the whole stack (`internal/e2e`, `TestQuestions`): an answer reaches a session
 that stopped and is not sent when `galactus ask` got it. Settings > Follow-up
-was looked at in headless Chromium against the demo server, light, desktop only;
-the line in a session's side panel was not. The tests that need bubblewrap were
+and the line in a session's side panel were looked at in headless Chromium
+against the demo server, light; the settings also phone-sized. The tests that need bubblewrap were
 not run for this: the job containers of the nodes refuse to set a hostname. A
 session of a blocked user is left alone until they are unblocked (tested with a
 stand-in guard). `TestCommitsOfTwoUsers/bare` fails with and without this

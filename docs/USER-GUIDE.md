@@ -310,8 +310,9 @@ Galactus cannot delete:
 - data that services left on the machines of a cluster;
 - messages the bot sent outside the project's Discord channel;
 - tools in the shared Nix stores, which do not say who used them;
-- conversations of Antigravity from sessions without a sandbox, which are in
-  the account's directory.
+- with the sandbox switched off, the project's entries in Antigravity's list
+  of conversations and prompt history, which the whole account shares (the
+  conversations themselves are deleted).
 
 This holds for all projects: the agents keep their conversations in a
 directory of the session and not in the account's, so another project on the
