@@ -722,6 +722,14 @@ func (f *fake) bgFinish(index *int) {
 		*index++
 		return
 	}
+	if f.refused() {
+		// The login was lost while the agent worked on its own.
+		msg := f.emitLoggedOut()
+		f.emit(obj{"type": "result", "subtype": "success", "is_error": true, "num_turns": 1, "result": msg, "terminal_reason": "completed",
+			"origin": obj{"kind": "task-notification", "producer": "session-task"}, "result_index": *index, "session_id": f.session, "uuid": newID()})
+		*index++
+		return
+	}
 	s.text("the background task has finished")
 	f.emit(obj{"type": "result", "subtype": "success", "is_error": false, "num_turns": 1, "duration_ms": 5, "result": "the background task has finished",
 		"terminal_reason": "completed", "origin": obj{"kind": "task-notification", "producer": "session-task"}, "result_index": *index,
@@ -732,6 +740,15 @@ func (f *fake) bgFinish(index *int) {
 func (f *fake) claudeInit() {
 	f.emit(obj{"type": "system", "subtype": "init", "cwd": cwd(), "session_id": f.session, "tools": []string{"Bash", "Edit", "Read", "Write"},
 		"model": "claude-fake", "permissionMode": "bypassPermissions", "apiKeySource": "none", "claude_code_version": "0.0.0-fake", "uuid": newID()})
+}
+
+// emitLoggedOut writes what Claude Code 2.1.354 was seen to print without a
+// login, up to the result, and returns the message the result repeats.
+func (f *fake) emitLoggedOut() string {
+	const msg = "Not logged in · Please run /login"
+	f.emit(obj{"type": "assistant", "message": obj{"type": "message", "role": "assistant", "model": "<synthetic>", "content": []obj{{"type": "text", "text": msg}}},
+		"parent_tool_use_id": nil, "session_id": f.session, "uuid": newID(), "error": "authentication_failed", "is_api_error_message": true})
+	return msg
 }
 
 // emitLimit writes what Claude Code prints when the account's limit is hit.
@@ -942,11 +959,7 @@ func (f *fake) claude() int {
 		case failed:
 			result["is_error"], result["terminal_reason"], result["result"] = true, "model_error", "The fake model failed on request"
 		case loggedOut:
-			// As captured from Claude Code 2.1.354 without a login.
-			const msg = "Not logged in · Please run /login"
-			f.emit(obj{"type": "assistant", "message": obj{"type": "message", "role": "assistant", "model": "<synthetic>", "content": []obj{{"type": "text", "text": msg}}},
-				"parent_tool_use_id": nil, "session_id": f.session, "uuid": newID(), "error": "authentication_failed", "is_api_error_message": true})
-			result["is_error"], result["result"] = true, msg
+			result["is_error"], result["result"] = true, f.emitLoggedOut()
 		case limited:
 			f.emitLimit(index, nil)
 			index++
