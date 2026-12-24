@@ -285,6 +285,15 @@ message at the next start (unit test only).
   Debian 13, whose sshd gets the keys only from an `AuthorizedKeysCommand`: the
   key is added below the one that is there, the installer starts and takes it,
   and after a power cycle Debian is back.
+- **A server with a fixed address** (D115): `TestServerInstallOddKeys` on
+  2026-12-24 (emulated, 37 minutes). The server is reached only at an address that
+  the DHCP server there does not give; after the installation it has the same
+  address, gateway and name server and has joined. IPv6, further routes, bridges
+  and what is refused are tested with stand-ins (`TestInstallScript`).
+- **`/dev/kvm` in jobs** (D116): `checks.vm-isolation` and `checks.vm-bubblewrap`,
+  run through their drivers on 2026-12-24: a job that asks can open it, one that
+  does not has none, in podman and in bubblewrap. Not seen on the user's machines
+  yet: their helpers have to be updated first.
 - **Windows**: `.github/workflows/windows.yml` on Windows Server, started by hand
   since D53 (before, at every push).
 
