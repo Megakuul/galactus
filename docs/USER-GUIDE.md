@@ -1313,6 +1313,12 @@ enters a session: agents can only have commits signed that name you, while they
 work for you. **Assisted by Galactus** (Integrations) adds a line to each commit
 that names Galactus as the helper.
 
+To have Galactus as the author, with its icon on GitHub: make a GitHub account
+for it, add and verify the address that stands under Settings > Integrations >
+Default commit identity, and upload the icon linked there as its picture. Then
+switch signing off and empty name and address under **Profile > Your commits**,
+or your commits keep your own name.
+
 ### Several GitHub accounts
 
 **Settings > Integrations > More GitHub accounts** (administrators) takes

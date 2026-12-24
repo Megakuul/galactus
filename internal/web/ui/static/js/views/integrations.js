@@ -305,7 +305,7 @@ function identity(v, paint) {
     setting('Assisted by Galactus', ['Ends each commit with the line ', h('code', null, 'Assisted-by: Galactus'), ', so the person who asked is the author and Galactus is named as the helper. Applies to new sessions. Projects that hide AI traces leave it out.'],
       toggle(assisted, (on) => { assisted = on; }, 'Assisted by Galactus')),
     note('Projects with hidden AI traces should use your own name and address here: the author is what GitHub shows, and an address GitHub knows links the commits to your account.', { icon: 'eye' }),
-    note(['GitHub shows the picture of the account an address belongs to. To see Galactus there instead, make a GitHub account for it, enter that account\'s address above and give it ', h('a', { href: new URL('../../icons/icon-512.png', import.meta.url).href, download: 'galactus.png' }, 'this icon'), ' as its picture.'], { icon: 'user' }),
+    note(['GitHub shows the picture of the account an address belongs to. To see Galactus there instead, make a GitHub account for it, enter that account\'s address above and give it ', h('a', { href: new URL('../../icons/icon-512.png', import.meta.url).href, download: 'galactus.png' }, 'this icon'), ' as its picture. Whoever has a name of their own under ', h('a', { href: '/profile#commits' }, 'Your commits'), ' stays the author of what they ask for; leave it empty there to use this one.'], { icon: 'user' }),
     err,
     h('div', { class: 'st-card-foot' }, save));
 }
