@@ -277,7 +277,7 @@ var allTopics = map[string]bool{
 	core.TopicQuestion: true, core.TopicIdea: true, core.TopicNode: true, core.TopicJob: true,
 	core.TopicAccount: true, core.TopicPullRequest: true, core.TopicDelivery: true, core.TopicProject: true,
 	core.TopicDeployment: true, core.TopicPreview: true, core.TopicClusters: true, core.TopicMachines: true, core.TopicDisk: true,
-	topicPreviewRemoved: true, core.TopicNodeRemoved: true, core.TopicAccountRemoved: true,
+	topicPreviewRemoved: true, core.TopicNodeRemoved: true, core.TopicAccountRemoved: true, core.TopicProjectRemoved: true,
 }
 
 // publish: locked.

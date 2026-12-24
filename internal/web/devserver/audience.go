@@ -244,7 +244,46 @@ func (s *server) updateProject(p *core.Project, in core.UpdateProject) error {
 			return invalid("the account %q belongs to another agent than the project's default agent", a.Label)
 		}
 	}
+	if in.Isolated != nil {
+		next.Isolated = *in.Isolated
+	}
+	if in.Accounts != nil {
+		next.Accounts = *in.Accounts
+	}
+	if err := s.checkIsolation(&next); err != nil {
+		return err
+	}
 	*p = next
+	return nil
+}
+
+// checkIsolation: locked.
+func (s *server) checkIsolation(p *core.Project) error {
+	if !p.Isolated {
+		p.Accounts = []string{}
+		return nil
+	}
+	works := false
+	for _, id := range p.Accounts {
+		a := s.accounts[id]
+		if a == nil {
+			return invalid("account %q does not exist", id)
+		}
+		works = works || a.Provider == p.DefaultAgent
+	}
+	switch {
+	case len(p.Accounts) == 0:
+		return invalid("an isolated project needs at least one account")
+	case !works:
+		return invalid("none of the project's accounts is a %s account, which is its default agent", p.DefaultAgent)
+	case p.AccountID != "" && !p.AllowsAccount(p.AccountID):
+		return invalid("the project is pinned to an account that is not one of its accounts")
+	}
+	for _, x := range s.sess {
+		if x.ProjectID == p.ID && x.State != core.SessionClosed && !p.AllowsAccount(x.AccountID) {
+			return conflict("the session %q still works with another account; close it or switch it to one of the project's accounts first", x.Title)
+		}
+	}
 	return nil
 }
 

@@ -6,6 +6,7 @@ import * as api from '../../core/api.js';
 import * as data from '../../core/data.js';
 import { agentLabel, isZeroTime } from '../../lib/format.js';
 import { blockedUntil, loginPath, needsLogin } from '../../lib/usage.js';
+import { allowsAccount } from '../../lib/project.js';
 import { mayManage } from '../../core/me.js';
 import { sheet, busy, toast, avatar, pill, countdown, note, empty, button, field, select } from '../../ui/kit.js';
 
@@ -69,7 +70,8 @@ export function accountPicker(accounts, { value = '', auto, onchange }) {
 export function openHandoff(session, ctx) {
   data.need('accounts').catch(() => {});
   return sheet({ title: 'Switch model or account', size: 'wide' }, (close) => {
-    const accounts = data.accounts.value;
+    const project = data.projects.get(session.project_id);
+    const accounts = data.accounts.value.filter((a) => a.id === session.account_id || allowsAccount(project, a.id));
     if (!accounts.length) {
       return { body: empty('accounts', 'No account', 'The work can only move to a registered subscription.', button('Accounts', { href: '/accounts', kind: 'primary' }), { compact: true }) };
     }

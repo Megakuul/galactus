@@ -522,3 +522,12 @@ icon discovery in projects does not work that well always. Please check the curr
 soon as they are known (D104, `docs/API.md` Revision 6). [ ] The owner's
 projects were not checked: a session reaches only its own. The log of galactusd
 says per project which file was taken ("project icon").
+
+### Written down as an idea, started 2026-12-24 (isolated projects)
+can you allow me to create "isolated" projects: specify exactly what accounts can be used for a project, ensure all traces are isolated, delete a project (keeping the GitHub repository) with no traces left on this machine or the subscription, as far as possible. Also enable CLAUDE_CODE_SKIP_PROMPT_HISTORY=1 for all projects, and the same for Codex and Antigravity
+
+**Audit:** [x] Isolated projects and deletion for good (D105); nothing of a
+session is left in the accounts' directories (D106). The variable is set for
+logins and usage checks only, as the owner decided: in sessions it would lose
+the conversation at every stop. What Galactus cannot delete is in
+`docs/USER-GUIDE.md`, section 3; what was tested is in `docs/STATUS.md`.

@@ -311,6 +311,9 @@ func (r *Runner) bwrapArgs(spec Spec, runDir string, unsetEnv []string) ([]strin
 			args = append(args, "--ro-bind", m.path, m.path)
 		}
 	}
+	for _, b := range spec.Binds {
+		args = append(args, "--bind", b.Source, b.Target)
+	}
 	args = append(args, "--chdir", spec.WorkDir)
 	for _, k := range unsetEnv {
 		args = append(args, "--unsetenv", k)

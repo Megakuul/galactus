@@ -228,9 +228,7 @@ func (s *server) routes(mux *http.ServeMux) {
 	api("GET /projects", func(r *http.Request) (any, error) {
 		out := []projectView{}
 		for _, p := range sorted(s.projects, func(a, b *core.Project) bool { return a.CreatedAt.Before(b.CreatedAt) }) {
-			if !p.Archived {
-				out = append(out, withIcon(p))
-			}
+			out = append(out, withIcon(p))
 		}
 		return out, nil
 	})
@@ -262,9 +260,12 @@ func (s *server) routes(mux *http.ServeMux) {
 			return nil, err
 		}
 		p := &core.Project{ID: id, Slug: id, Name: in.Name, GitHubRepo: in.GitHubRepo, DefaultBranch: "main",
-			DefaultAgent: in.DefaultAgent, AITraces: traces, Audience: audience, Delivery: delivery, AutoPush: core.AutoPushOn, CreatedAt: time.Now().UTC()}
+			DefaultAgent: in.DefaultAgent, AITraces: traces, Audience: audience, Delivery: delivery, AutoPush: core.AutoPushOn, CreatedAt: time.Now().UTC(), Isolated: in.Isolated, Accounts: in.Accounts}
 		if p.DefaultAgent == "" {
 			p.DefaultAgent = core.AgentClaude
+		}
+		if err := s.checkIsolation(p); err != nil {
+			return nil, err
 		}
 		if in.CreateRemote && p.GitHubRepo == "" {
 			p.GitHubRepo = "megakuul/" + id
@@ -289,6 +290,26 @@ func (s *server) routes(mux *http.ServeMux) {
 		p.Archived = true
 		s.publish(core.TopicProject, p)
 		return empty{}, nil
+	})
+	api("POST /projects/{id}/delete", func(r *http.Request) (any, error) {
+		var in struct {
+			Confirm string `json:"confirm"`
+		}
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		p := s.projects[r.PathValue("id")]
+		switch {
+		case p == nil:
+			return nil, notFound("project")
+		case in.Confirm != p.Slug:
+			return nil, invalid("confirm must be the project's short name, %q", p.Slug)
+		}
+		if err := s.fresh(r); err != nil {
+			return nil, err
+		}
+		s.deleteProject(p)
+		return core.ProjectDeletion{OfflineNodes: []string{}}, nil
 	})
 	api("GET /projects/{id}/memory", func(r *http.Request) (any, error) {
 		if s.projects[r.PathValue("id")] == nil {

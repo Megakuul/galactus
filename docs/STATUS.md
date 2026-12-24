@@ -779,6 +779,30 @@ nodes refuse a bubblewrap inside their container. The full suites ran on a node
 beside the same tests on `main`: nothing else fails that does not fail there.
 `TestHostileNodeIsBounded` fails now and then on both.
 
+### Isolated projects and deletion (D105, D106): what was run
+
+- **Deletion** (`TestDeleteProjectLeavesNoTraces`, `internal/app`): a project
+  with sessions, chats, files, jobs and Discord records is deleted; afterwards
+  nothing below the data directory, the database file included, names it, and
+  another project is untouched. `TestDeletionResumes`: one that was cut off is
+  finished later. Machines delete their workspaces, one that was away does so
+  when it connects again (`internal/nodes`, `internal/node/runner`).
+- **Accounts:** sessions, handoffs, the project chat, a switch after a lost
+  login and ideas that start by themselves keep to the list, with stand-ins.
+- **Antigravity:** the real agy 1.6.2 against a mock API left nothing of a
+  conversation in the account's directory. Codex 0.179.0 takes the setting that
+  turns its prompt history off.
+- **The console** in headless Chromium against the demo server, 1280 and 390
+  pixels wide: the switch, the accounts, the confirmation and a deletion.
+- **Suites:** all packages pass, `internal/e2e` too except `TestRestart` and
+  `TestManySessions`, which failed in the same way on `main` in the same place
+  (a sandbox with two cores).
+- **Not tried:** real subscriptions, real Discord, a real machine whose helper
+  is updated to know the message, the helper on Windows, the prompt history of
+  agy's interactive mode, and how long rewriting a large database takes.
+- **Limit:** with the sandbox disabled, Antigravity still writes its
+  conversations into the account's directory, and deletion does not find them.
+
 ## Backlog
 
 Ordered. Each item is sized to be one session's work.

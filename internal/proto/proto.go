@@ -96,7 +96,18 @@ const (
 	// Envelope.ID is a request ID that the result echoes.
 	MsgScreenshot       MsgType = "screenshot"        // empty
 	MsgScreenshotResult MsgType = "screenshot.result" // Screenshot
+
+	// control plane -> node: delete these workspaces, their project was
+	// deleted. The node answers with those that are gone, which includes
+	// the ones it never had, and is told again of the rest later.
+	MsgWorkspacesRemove  MsgType = "workspaces.remove"  // Workspaces
+	MsgWorkspacesRemoved MsgType = "workspaces.removed" // Workspaces
 )
+
+type Workspaces struct {
+	IDs   []string `json:"ids"`
+	Error string   `json:"error,omitempty"` // of an answer: why some remain
+}
 
 type Hello struct {
 	Protocol  int    `json:"protocol"`

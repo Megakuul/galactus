@@ -23,6 +23,9 @@ func withDefaults(p core.Project) core.Project {
 		p.Audience = DefaultAudience
 	}
 	p.Delivery = effectiveDelivery(p.Delivery)
+	if p.Accounts == nil {
+		p.Accounts = []string{}
+	}
 	return p
 }
 
@@ -86,6 +89,18 @@ func (s *Service) Update(ctx context.Context, id string, in core.UpdateProject) 
 	}
 	if in.AutoPush != nil {
 		if p.AutoPush, err = checkAutoPushValue(*in.AutoPush); err != nil {
+			return core.Project{}, err
+		}
+	}
+	before := p.Accounts
+	if in.Isolated != nil {
+		p.Isolated = *in.Isolated
+	}
+	if in.Accounts != nil {
+		p.Accounts = *in.Accounts
+	}
+	if in.Isolated != nil || in.Accounts != nil || (p.Isolated && (in.AccountID != nil || in.DefaultAgent != nil)) {
+		if err := s.checkIsolation(ctx, &p, before); err != nil {
 			return core.Project{}, err
 		}
 	}

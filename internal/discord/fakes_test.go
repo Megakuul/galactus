@@ -121,6 +121,16 @@ func (f *fakeAPI) EditChannel(id string, d *dg.ChannelEdit) (*dg.Channel, error)
 	return &cc, nil
 }
 
+func (f *fakeAPI) DeleteChannel(id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.channels[id] == nil {
+		return unknownChannelErr()
+	}
+	delete(f.channels, id)
+	return nil
+}
+
 func (f *fakeAPI) StartThread(channelID string, d *dg.ThreadStart) (*dg.Channel, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

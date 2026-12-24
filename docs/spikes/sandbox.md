@@ -364,11 +364,15 @@ What a session gets instead (`internal/session/config.go`,
 Account checks, renewals and login terminals run on copies as well, never on
 the account directory itself (`internal/session/credentials.go`).
 
-**Antigravity is not covered.** agy keeps everything under `$HOME/.gemini`
+**Antigravity is covered in part.** agy keeps everything under `$HOME/.gemini`
 and its credential store is not known (keyring or a file that only exists
 after a real login), so there is nothing galactusd could carry. Its sessions
-still link `$HOME/.gemini` to the account directory and share it, with the
-exposure H2 describes, among sessions on the same Antigravity account.
+still link `$HOME/.gemini` to the account directory. Since D106 the
+directories with conversations, logs and other memories are mounted from the
+session's own directory over those of the account (`agent.PrivateDirs`), so
+sessions do not see each other's. Settings and hooks are still shared, with
+the exposure H2 describes, among sessions on the same Antigravity account.
+Without the sandbox there are no mounts and everything is shared.
 
 **Residual risk, plainly:**
 

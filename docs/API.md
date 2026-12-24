@@ -1264,3 +1264,32 @@ required (400).
 The event stream has the topic `delivery` with a `Delivered` as data, sent
 after a push onto a default branch. `pull_request` is sent for pull
 requests only, as before.
+
+# Isolated projects and deletion
+
+2026-12-24, `docs/DECISIONS.md` D105.
+
+```
+Project            adds "isolated": bool, "accounts": [account ID]
+CreateProject      adds "isolated"?, "accounts"?
+UpdateProject      adds "isolated"?, "accounts"?   (absent: left alone)
+```
+
+Only `accounts` may work on a project that is `isolated`; other projects have
+an empty list. 400: no account, one that does not exist, none for the default
+agent, or a pin to an account that is not on the list. 409: an open session
+works with an account that is not on it. The caller must be allowed to use
+every account they add. Starting or moving a session with another account
+answers 403.
+
+| Method | Path | Body -> answer |
+|---|---|---|
+| POST | `/projects/{id}/delete` | `{"confirm": "<slug>"}` -> `{"offline_nodes": [name]}`. Deletes the project for good, except on GitHub. Needs `manage` and **a fresh passkey confirmation**. 400 when `confirm` is not the slug, 409 while it is deployed or another project is being deleted. `offline_nodes` delete their copies when they connect again |
+
+`DELETE /projects/{id}` still archives. The event stream has the topic
+`project.removed` with the project's ID as data.
+
+Between galactusd and a node: `workspaces.remove` with `{"ids": []}` asks the
+node to delete these workspaces, `workspaces.removed` answers with those that
+are gone. Helpers from before this do not answer and are asked again after
+each connection.

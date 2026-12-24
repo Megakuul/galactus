@@ -8,6 +8,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -92,6 +93,7 @@ func (s *Server) routes() {
 	h("POST /projects", ruleCan(access.CreateProjects), s.createProject)
 	h("GET /projects/{id}", ruleOn(access.Project, access.Read), s.getProject)
 	h("DELETE /projects/{id}", ruleOn(access.Project, access.Manage), s.archiveProject)
+	h("POST /projects/{id}/delete", ruleOn(access.Project, access.Manage), s.deleteProject)
 	h("PATCH /projects/{id}", ruleOn(access.Project, access.Manage), s.updateProject)
 	// Linking a repository reads it with the installation's GitHub access,
 	// so it takes the right to create projects as well.
@@ -308,6 +310,11 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusBadRequest, "unknown agent "+strconv.Quote(string(in.DefaultAgent)))
 		return
 	}
+	for _, id := range in.Accounts {
+		if !s.allow(w, r, access.Account, id, access.Use) {
+			return
+		}
+	}
 	p, err := s.deps.Projects.Create(r.Context(), in)
 	if err != nil {
 		s.writeErr(w, r, err)
@@ -334,6 +341,39 @@ func (s *Server) archiveProject(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, empty)
 }
 
+// deleteProject deletes the project for good, except on GitHub. DELETE on the
+// project itself archives it.
+func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
+	if s.deps.DeleteProject == nil {
+		missing(w, "deleting projects")
+		return
+	}
+	var in struct {
+		Confirm string `json:"confirm"` // the project's slug
+	}
+	if !readJSON(w, r, &in, false) {
+		return
+	}
+	p, err := s.deps.Projects.Get(r.Context(), r.PathValue("id"))
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	if in.Confirm == "" || in.Confirm != p.Slug {
+		httpError(w, http.StatusBadRequest, "confirm must be the project's short name, "+strconv.Quote(p.Slug))
+		return
+	}
+	if !s.requireFresh(w, r) {
+		return
+	}
+	out, err := s.deps.DeleteProject(r.Context(), p.ID)
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
 func (s *Server) updateProject(w http.ResponseWriter, r *http.Request) {
 	if s.deps.UpdateProject == nil {
 		missing(w, "changing project settings")
@@ -347,6 +387,19 @@ func (s *Server) updateProject(w http.ResponseWriter, r *http.Request) {
 	// and changes nothing when one is refused.
 	if in.AccountID != nil && *in.AccountID != "" && !s.allow(w, r, access.Account, *in.AccountID, access.Use) {
 		return
+	}
+	if in.Accounts != nil {
+		before, err := s.deps.Projects.Get(r.Context(), r.PathValue("id"))
+		if err != nil {
+			s.writeErr(w, r, err)
+			return
+		}
+		for _, id := range *in.Accounts {
+			// Those that somebody else put on the list may stay.
+			if !slices.Contains(before.Accounts, id) && !s.allow(w, r, access.Account, id, access.Use) {
+				return
+			}
+		}
 	}
 	p, err := s.deps.UpdateProject(r.Context(), r.PathValue("id"), in)
 	if err != nil {

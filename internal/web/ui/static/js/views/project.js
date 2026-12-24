@@ -317,7 +317,7 @@ export function mount(root, params, ctx) {
       { id: 'ideas', label: 'Ideas', count: count(data.ideas.value.filter((x) => x.project_id === id && !x.session_id)), render: (p) => ideasPanel(p, project, s, ctx) },
       { id: 'prs', label: 'Pull requests', count: count(data.pullRequests.value.filter((x) => x.project_id === id)), render: (p) => prsPanel(p, project, s) },
       !can('instance.manage') ? null : { id: 'deploy', label: 'Deployments', render: (p) => deployPanel(p, project, s, ctx) },
-      withSettings ? { id: 'settings', label: 'Settings', render: (p) => settingsPanel(p, id, s) } : null,
+      withSettings ? { id: 'settings', label: 'Settings', render: (p) => settingsPanel(p, id, s, ctx) } : null,
       // Settings are visited, not lived in: the next project opens on the tab used before them.
     ].filter(Boolean), { initial: params.query.tab || prefs.ui.get('project.tab', 'memory'), label: 'Project sections', onchange: (t) => { if (t !== 'settings') prefs.ui.set('project.tab', t); history.replaceState(null, '', `/projects/${id}?tab=${t}`); } });
     render(page.firstChild, head, tabsEl);

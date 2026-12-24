@@ -147,7 +147,9 @@ type nodeState struct {
 	// synced lists the workspace IDs this node has a copy of, the most
 	// recently used last, at most Tunables.SyncedWorkspaces. It is mirrored
 	// in the store (nsSynced) so the preference survives a restart.
-	synced       []string
+	synced []string
+	// removals are the workspaces the node is still to delete (nsRemovals).
+	removals     []string
 	syncedSaving bool // a store write of synced is scheduled and has not taken its snapshot yet
 	nodeSaving   bool // the same for the node record, see saveNodeBG
 	lastPersist  time.Time
@@ -232,12 +234,18 @@ func New(cfg config.Config, store core.Store, bus core.Bus) (*Service, error) {
 	if err != nil {
 		s.log.Warn("could not load the synced workspaces of the nodes", "err", err)
 	}
+	removals, err := store.KVList(ctx, nsRemovals)
+	if err != nil {
+		stop()
+		return nil, fmt.Errorf("nodes: list workspaces to delete: %w", err)
+	}
 	for _, n := range list {
 		n.Online = false
 		n.Load = proto.Load{}
 		// A node without a serial record stays listed but cannot connect.
 		ns := newNodeState(n, string(serials[n.ID]))
 		ns.synced = decodeSynced(synced[n.ID], s.SyncedWorkspaces)
+		ns.removals = decodeSynced(removals[n.ID], 0)
 		s.nodes[n.ID] = ns
 	}
 	for id := range synced {
@@ -520,6 +528,9 @@ func (s *Service) Remove(ctx context.Context, id string) error {
 		err = errors.Join(err, derr)
 	}
 	if derr := s.store.KVDelete(ctx, nsSynced, id); derr != nil && !errors.Is(derr, core.ErrNotFound) {
+		err = errors.Join(err, derr)
+	}
+	if derr := s.store.KVDelete(ctx, nsRemovals, id); derr != nil && !errors.Is(derr, core.ErrNotFound) {
 		err = errors.Join(err, derr)
 	}
 	ns.pmu.Unlock()
