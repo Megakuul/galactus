@@ -866,11 +866,11 @@ beside the same tests on `main`: nothing else fails that does not fail there.
 ### Pictures before building (D107): what was run
 
 - Real, on 2026-12-24: an Antigravity 1.6.2 delegate generated a picture and
-  copied it into the working tree of its parent (1344x756, JPEG). Two runs of
-  `galactus imagine` afterwards reached the image model and were refused, by the
-  account's quota for pictures and by a lack of capacity at Google; both ended
-  with exit 69 and Google's text. **A run of `galactus imagine` that ends with
-  real pictures has not been seen**; with a stand-in for the agent it is tested.
+  copied it into the working tree of its parent (1344x756, JPEG).
+- Real, with the installed control plane: `galactus imagine` with two variants
+  made two pictures, each true to its variant. Two earlier runs were refused, by
+  the account's quota for pictures and by a lack of capacity at Google; both
+  ended with exit 69 and Google's text.
 - Real: a Codex delegate given a picture with `--file` described what it shows.
   **Not run:** a whole project from the first request over the pick to the
   finished build, and whether agents choose to show pictures when they should.
