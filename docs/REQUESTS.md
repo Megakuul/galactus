@@ -34,11 +34,11 @@ security review) are in the backlog of `docs/STATUS.md`.
 4. [x] oh and use astra to generate new icon and also a new background galactus effect it is not epic and detailled and mystical enough (should still be very cthul hidden style though)
    **Done** as asked: the engraved eye as the app mark and the relief of
    limbs and a broken astrolabe behind the console (`internal/web/DESIGN.md`).
-5. [~] oh and also please ensure that you by default on claude and astra and gemini if possible disable training of data etc
+5. [x] oh and also please ensure that you by default on claude and astra and gemini if possible disable training of data etc
    **Done as far as it is possible** (D59): error reports, feedback, surveys,
    analytics and usage statistics of the CLIs are off by default. Training itself
    can only be turned off by the owner in each vendor's account; the account's card
-   links to the setting. **Open for the owner:** do that once for each account.
+   links to the setting. The owner has done so for all accounts (2026-12-24).
 6. [x] ensure that if I queue work while the agent is rate limited that it does not retry but store the request in the queue and just hands it ot the agent AFTER it is ready again.
    **Done** (`internal/session/queue.go`, `limit.go`): messages wait until the limit
    has lifted, also over a restart and in every other session of the account. "Try
