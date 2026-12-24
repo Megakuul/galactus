@@ -541,11 +541,18 @@ func (l *containerLauncher) runArgs(ls launchSpec, name string) ([]string, []str
 		case !isDir("/dev/dri"):
 			notes = append(notes, "the job asked for a GPU but this node has no /dev/dri and no NVIDIA devices")
 		}
-		if !l.docker() {
-			// Device nodes are guarded by the video/render groups, which
-			// the user has on the host but would lose in the namespace.
-			a = append(a, "--group-add", "keep-groups")
+	}
+	if ls.kvm {
+		if exists(kvmDevice) {
+			a = append(a, "--device", kvmDevice)
+		} else {
+			notes = append(notes, noKVM)
 		}
+	}
+	if (ls.gpu || ls.kvm) && !l.docker() {
+		// Device nodes are guarded by the video, render and kvm groups,
+		// which the user has on the host but would lose in the namespace.
+		a = append(a, "--group-add", "keep-groups")
 	}
 	if ls.display {
 		mounts, denv, ok := displayAccess(l.uid)

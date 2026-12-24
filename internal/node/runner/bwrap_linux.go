@@ -260,6 +260,11 @@ func jobResolvConf() string {
 	return out
 }
 
+const (
+	kvmDevice = "/dev/kvm"
+	noKVM     = "the job asked for KVM but this node has no /dev/kvm"
+)
+
 // args are bubblewrap's arguments up to the command.
 func (l *bwrapLauncher) args(ls launchSpec, resolv string) (a, notes []string) {
 	add := func(s ...string) { a = append(a, s...) }
@@ -308,6 +313,13 @@ func (l *bwrapLauncher) args(ls launchSpec, resolv string) (a, notes []string) {
 		}
 		for _, d := range devs {
 			add("--dev-bind", d, d)
+		}
+	}
+	if ls.kvm {
+		if exists(kvmDevice) {
+			add("--dev-bind", kvmDevice, kvmDevice)
+		} else {
+			notes = append(notes, noKVM)
 		}
 	}
 	if ls.display {

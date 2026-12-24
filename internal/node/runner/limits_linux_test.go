@@ -430,6 +430,26 @@ func containerTTYAndGPU(t *testing.T, r *Runner) {
 		}
 	}
 
+	if f, err := os.OpenFile("/dev/kvm", os.O_RDWR, 0); err != nil {
+		t.Log("no usable /dev/kvm on this machine: KVM passthrough not tested")
+	} else {
+		f.Close()
+		const probe = `[ -e /dev/kvm ] && echo present || echo absent; (exec 3<>/dev/kvm) 2>/dev/null && echo usable`
+		r.Start(sh("k0", probe), rec)
+		rec.wait(t, "k0", 60*time.Second)
+		if out := rec.output("k0", "stdout"); out != "absent\n" {
+			t.Errorf("/dev/kvm without the KVM flag: %q", out)
+		}
+		spec := sh("k1", probe)
+		spec.KVM = true
+		r.Start(spec, rec)
+		e := rec.wait(t, "k1", 60*time.Second)
+		if out := rec.output("k1", "stdout"); out != "present\nusable\n" {
+			t.Errorf("/dev/kvm in the container: %+v %q %q", e, out, rec.output("k1", "stderr"))
+		}
+		t.Log("KVM passthrough tested")
+	}
+
 	if _, _, ok := displayAccess(os.Getuid()); !ok {
 		t.Log("no display server reachable: display passthrough not tested")
 	} else {
