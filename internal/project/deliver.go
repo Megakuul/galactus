@@ -194,7 +194,7 @@ func (s *Service) deliverPush(ctx context.Context, p *core.Project, checkoutID s
 	if _, err := s.git(ctx, repo, "update-ref", ref, sha, local); err != nil {
 		return none, err
 	}
-	s.icons.stale(p.ID)
+	s.iconMoved(p.ID)
 	return d, nil
 }
 

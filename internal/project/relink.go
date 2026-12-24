@@ -107,12 +107,12 @@ func (s *Service) SetRepository(ctx context.Context, id, repo string) (core.Proj
 	delete(s.fetched, s.repoDir(p))
 	s.mu.Unlock()
 	s.forgetFormat(p)
-	s.icons.stale(p.ID)
 	next = withDefaults(next)
 	if err := s.store.PutProject(ctx, next); err != nil {
 		return core.Project{}, err
 	}
 	s.publish(core.TopicProject, next)
+	s.iconMoved(p.ID)
 	return next, nil
 }
 

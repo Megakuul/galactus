@@ -658,7 +658,7 @@ func (s *Service) refresh(ctx context.Context, p *core.Project, maxAge time.Dura
 	s.fetched[repo] = s.now()
 	s.mu.Unlock()
 	// The default branch may have moved; Icon looks again.
-	s.icons.stale(p.ID)
+	s.iconMoved(p.ID)
 	return nil
 }
 

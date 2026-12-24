@@ -381,8 +381,8 @@ sse.on('delivery', (d) => {
   deliveries.upsert(d);
   notify({ id: `delivery:${d.commit}`, kind: 'pull_request', title: `Shipped ${String(d.commit).slice(0, 10)} to ${d.branch || 'the default branch'}`, body: d.title, url: d.session_id ? `/sessions/${d.session_id}` : `/projects/${d.project_id}`, tone: 'ok' });
 });
-// The event is the stored project; `icon` is derived by the API when it
-// sends one, so the value from the last such answer is kept.
+// `icon` is derived by the API. An event goes without it when the icon is
+// still being looked for; the value from the last answer is kept then.
 sse.on('project', (p) => projects.upsert(p.icon === undefined ? { ...p, icon: projects.get(p.id)?.icon || '' } : p));
 sse.on('deployment', (d) => {
   const prev = deployments.get(d.id);
