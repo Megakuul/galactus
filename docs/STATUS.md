@@ -745,3 +745,10 @@ Closed sessions out of the lists (`lib/sessions.js`): unit tests, and headless
 Chromium against the demo server, desktop and phone-sized: a browser that had
 saved the former "All" filter, the Closed filter, a project's Sessions tab, and
 a session closed while the tab is open.
+
+Fixed ideas and their sessions out of the lists (`lib/finished.js`, D95): unit
+tests for every state, handoffs included, and headless Chromium against the demo
+server, desktop and phone-sized: both switches, Agents with each filter and
+after a reload, and a fixed idea that comes back while its session works again.
+The rule runs in the browser, from the newest 1000 pushes onto default branches;
+an older one only changes the label once its session is closed.

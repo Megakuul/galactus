@@ -80,7 +80,7 @@ function cardFor(p) {
 
 function paintCard(el, p) {
   const sessions = data.sessions.value.filter((s) => s.project_id === p.id);
-  const live = sessions.filter((s) => s.state !== 'closed');
+  const live = sessions.filter((s) => !data.finished.value.sessions.has(s.id));
   const running = live.filter((s) => s.state === 'running').length;
   const questions = data.questions.value.filter((q) => q.project_id === p.id).length;
   const trouble = live.filter((s) => s.state === 'failed' || s.state === 'limited').length;
@@ -146,9 +146,10 @@ export function mount(root, params, ctx) {
   data.need('projects').catch(() => {});
   // The cards' live status; a failure here only leaves the counts out.
   data.need('sessions', 'questions', 'ideas', 'deployments', 'clusters', 'users', 'shares').catch(() => {});
+  data.needFinished().catch(() => {});
   let timer = null;
   const soon = () => { if (!timer) timer = setTimeout(() => { timer = null; paint(); }, 300); };
-  for (const c of [data.projects, data.sessions, data.questions, data.ideas, data.deployments, data.clusters, data.meta, shares, data.users]) s.on(c, soon);
+  for (const c of [data.projects, data.sessions, data.finished, data.questions, data.ideas, data.deployments, data.clusters, data.meta, shares, data.users]) s.on(c, soon);
   s.add(() => clearTimeout(timer));
 
   return { dispose: () => s.dispose() };

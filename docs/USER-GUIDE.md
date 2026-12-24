@@ -234,8 +234,9 @@ as they are.
 
 - **Memory**: the four files as they are on the default branch, so a
   session's updates appear here after its pull request is merged.
-- **Sessions** (closed ones only after **Show closed sessions**), **Ideas**,
-  **Pull requests**, **Deployments**.
+- **Sessions** and **Ideas** (finished sessions and fixed ideas only after
+  **Show finished sessions** and **Show fixed ideas**), **Pull requests**,
+  **Deployments**.
 - The menu has **Open on GitHub**, **Capture an idea** and **Archive
   project**.
 
@@ -435,7 +436,7 @@ jobs, previews, artifacts and open questions.
   uncommitted changes or commits not on GitHub: then the tree is kept and
   the timeline says why; closing again discards it. **Delete session**
   removes a closed session and its history. Closed sessions disappear from the
-  lists; **Agents > Closed** has them. **Start a follow-up session**
+  lists; **Agents > Finished** has them. **Start a follow-up session**
   starts a new one on the same project.
 
 States: **running**, **idle** (waiting for you), **waiting** (blocked on a
@@ -529,6 +530,18 @@ to sort**, where **Move** files them under a project. **Start a session
 from this idea** turns one into the first message of a session. The flag
 beside an idea sets its priority; the lists show high ones first, then the
 newest.
+
+A fixed idea leaves the project's **Ideas** tab; **Show fixed ideas** below the
+list brings it back until you leave the tab. An idea is fixed when its work is
+on the default branch and its session is at rest, with no question or message
+open, or when its session is closed or deleted, whether or not it delivered
+anything: the label says **Shipped** or **Session closed**. A pull request
+alone does not count while the session is open. After a handoff the session
+that continues the work counts. The sessions of a fixed idea are hidden too,
+also before they close: they are under **Agents > Finished** and behind **Show
+finished sessions** in the project. One that starts working again comes back,
+and one whose last answer you have not read stays under **Needs you** and on
+Home.
 
 ### Ideas that start by themselves
 

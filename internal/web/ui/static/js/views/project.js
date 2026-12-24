@@ -9,7 +9,6 @@ import { can, isAdmin, mayUse, mayManage } from '../core/me.js';
 import { ownerTag } from '../ui/share.js';
 import { scope } from '../core/store.js';
 import { agentLabel, agentShort, plural, STATE_LABEL, stateTone, shortCommit, isZeroTime, fmtTime } from '../lib/format.js';
-import { isOpen } from '../lib/sessions.js';
 import { markdown, fileDiff } from '../ui/content.js';
 import { projectMark } from '../ui/project-icon.js';
 import { avatar, timeEl, tabs, segmented, skeleton, empty, button, busy, confirm, toast, toastError, pageHead, pill, statePill, tag, errorBox, menu, iconButton, spinner } from '../ui/kit.js';
@@ -86,15 +85,26 @@ function memoryPanel(panel, project, s) {
   })());
 }
 
+/** The button below a list that shows or hides what is finished in it. */
+function moreButton(onclick) {
+  const label = h('span');
+  const b = button('', { size: 'sm', kind: 'ghost', icon: 'archive', onclick });
+  b.append(label);
+  b.show = (n, shown, noun) => {
+    b.hidden = !n;
+    b.setAttribute('aria-expanded', String(shown));
+    label.textContent = `${shown ? 'Hide' : 'Show'} ${plural(n, noun)}`;
+  };
+  return b;
+}
+
 function sessionsPanel(panel, project, s, ctx) {
   const host = h('div', { class: 'list boxed' });
-  // Closed sessions stay out of the way until they are asked for.
-  let showClosed = false;
+  // Finished sessions stay out of the way until they are asked for.
+  let showDone = false;
   const none = h('p', { class: 'small muted' }, 'No open sessions.');
-  const closedBtn = button('', { size: 'sm', kind: 'ghost', icon: 'archive', onclick: () => { showClosed = !showClosed; paint(); } });
-  const closedLabel = h('span');
-  closedBtn.append(closedLabel);
-  const view = h('div', { class: 'sess-panel' }, none, host, closedBtn);
+  const doneBtn = moreButton(() => { showDone = !showDone; paint(); });
+  const view = h('div', { class: 'sess-panel' }, none, host, doneBtn);
   const row = (x) => h('a', { class: 'row', href: `/sessions/${x.id}` }, h('span', { class: 'sess-row-mark' }), h('div', { class: 'row-body' }, h('div', { class: 'row-title' }), h('div', { class: 'row-sub' })), h('div', { class: 'row-trail' }, h('span', { class: 'row-meta' }), h('span', { class: 'row-pill' })));
   const paintRow = (el, x) => {
     const sig = `${x.state}|${x.title}|${x.updated_at}`;
@@ -108,23 +118,22 @@ function sessionsPanel(panel, project, s, ctx) {
   };
   const paint = () => {
     const all = data.sessions.value.filter((x) => x.project_id === project.id);
-    const open = all.filter(isOpen);
-    const closed = all.length - open.length;
+    const isDone = (x) => data.finished.value.sessions.has(x.id);
+    const open = all.filter((x) => !isDone(x));
     if (!all.length) {
       render(panel, empty('agents', 'No sessions yet', `Start an agent on ${project.name}. It works on its own branch and ${pushes(project) ? `ships finished work to ${project.default_branch || 'the default branch'}` : 'opens a pull request'}.`, !mayUse('project', project.id) ? null : button('New session', { kind: 'primary', icon: 'plus', onclick: () => ctx.newSession({ projectID: project.id }) }), { compact: true }));
       return;
     }
     if (!view.isConnected) render(panel, view);
-    const list = showClosed ? [...open, ...all.filter((x) => !isOpen(x))] : open;
+    const list = showDone ? [...open, ...all.filter(isDone)] : open;
     none.hidden = open.length > 0;
     host.hidden = !list.length;
-    closedBtn.hidden = !closed;
-    closedBtn.setAttribute('aria-expanded', String(showClosed));
-    closedLabel.textContent = `${showClosed ? 'Hide' : 'Show'} ${plural(closed, 'closed session')}`;
+    doneBtn.show(all.length - open.length, showDone, 'finished session');
     reconcile(host, list, (x) => x.id, row, paintRow);
     for (const el of host.children) { const x = data.sessions.get(el.dataset.key); if (x) paintRow(el, x); }
   };
   s.on(data.sessions, paint);
+  s.on(data.finished, paint);
   if (data.stateOf('sessions').value.status === 'ready') paint(); else { render(panel, skeleton({ rows: 4 })); data.need('sessions').then(paint).catch((err) => render(panel, errorBox(err, () => data.refresh('sessions').then(paint)))); }
 }
 
@@ -132,9 +141,13 @@ function ideasPanel(panel, project, s, ctx) {
   const mine = h('div', { class: 'list boxed idea-list' });
   const other = h('div', { class: 'list boxed idea-list' });
   const mineEmpty = h('div');
+  // Fixed ideas stay out of the way until they are asked for.
+  let showFixed = false;
+  const fixedBtn = moreButton(() => { showFixed = !showFixed; paint(); });
+  const fixed = (i) => data.finished.value.ideas.get(i.id) || '';
   const otherWrap = h('section', { class: 'section', hidden: true }, h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, 'Unsorted ideas'), h('span', { class: 'small muted' }, 'not in a project yet')), other);
   const work = mayUse('project', project.id);
-  render(panel, work ? h('div', { class: 'card idea-capture' }, ideaBoxFor(project, ctx)) : null, work ? autoIdeasBar(s) : null, h('section', { class: 'section' }, h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, `Ideas for ${project.name}`)), mineEmpty, mine), otherWrap);
+  render(panel, work ? h('div', { class: 'card idea-capture' }, ideaBoxFor(project, ctx)) : null, work ? autoIdeasBar(s) : null, h('section', { class: 'section' }, h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, `Ideas for ${project.name}`)), h('div', { class: 'sess-panel' }, mineEmpty, mine, fixedBtn)), otherWrap);
 
   const rowFor = (here) => (idea) => {
     const el = h('div', { class: 'idea-row' });
@@ -153,20 +166,25 @@ function ideasPanel(panel, project, s, ctx) {
     }
     if (!idea.session_id && work) el.append(priorityFlag(idea.priority, async (p) => data.ideas.upsert(await api.ideas.prioritize(idea.id, p))));
     el.append(h('div', { class: 'grow' }, h('div', { class: 'idea-row-text' }, idea.text),
-      h('div', { class: 'xs faint hstack gap-1' }, idea.source === 'discord' ? [icon('discord', { size: 13 }), 'Discord · '] : idea.source === 'chat' ? 'Ask · ' : null, timeEl(idea.created_at), idea.session_id ? [' · ', pill(idea.auto ? 'Started automatically' : 'Started', 'ok', { dot: false })] : null, here ? autoLine(idea) : null)), actions);
+      h('div', { class: 'xs faint hstack gap-1' }, idea.source === 'discord' ? [icon('discord', { size: 13 }), 'Discord · '] : idea.source === 'chat' ? 'Ask · ' : null, timeEl(idea.created_at), idea.session_id ? [' · ', fixed(idea) ? pill(fixed(idea) === 'shipped' ? 'Shipped' : 'Session closed', fixed(idea) === 'shipped' ? 'ok' : 'muted', { dot: false }) : pill(idea.auto ? 'Started automatically' : 'Started', 'ok', { dot: false })] : null, here ? autoLine(idea) : null)), actions);
     return el;
   };
   const paint = () => {
     const all = data.ideas.value;
     const own = all.filter((i) => i.project_id === project.id);
     const loose = all.filter((i) => !i.project_id && !i.session_id);
-    render(mineEmpty, own.length ? null : h('p', { class: 'muted small' }, 'Nothing here yet. Ideas also arrive from Discord and from Ask, when you tell it to write one down.'));
-    mine.hidden = !own.length;
-    reconcile(mine, own, (i) => `${i.id}:${i.session_id}:${i.project_id}:${i.priority}:${autoSig(i)}`, rowFor(true));
+    const open = own.filter((i) => !fixed(i));
+    const list = showFixed ? [...open, ...own.filter(fixed)] : open;
+    fixedBtn.show(own.length - open.length, showFixed, 'fixed idea');
+    mineEmpty.hidden = open.length > 0;
+    render(mineEmpty, open.length ? null : h('p', { class: 'muted small' }, own.length ? 'No open ideas.' : 'Nothing here yet. Ideas also arrive from Discord and from Ask, when you tell it to write one down.'));
+    mine.hidden = !list.length;
+    reconcile(mine, list, (i) => `${i.id}:${i.session_id}:${fixed(i)}:${i.project_id}:${i.priority}:${autoSig(i)}`, rowFor(true));
     otherWrap.hidden = !loose.length;
     reconcile(other, loose, (i) => `${i.id}:${i.priority}`, rowFor(false));
   };
   s.on(data.ideas, paint);
+  s.on(data.finished, paint);
   s.on(data.autoIdeas, paint);
   s.on(data.projects, paint);
   data.need('ideas').then(paint).catch((err) => render(mineEmpty, errorBox(err, () => data.refresh('ideas'))));
@@ -292,7 +310,7 @@ export function mount(root, params, ctx) {
     const count = (list) => (list.length ? list.length : null);
     tabsEl = tabs([
       { id: 'memory', label: 'Memory', render: (p) => memoryPanel(p, project, s) },
-      { id: 'sessions', label: 'Sessions', count: count(data.sessions.value.filter((x) => x.project_id === id && x.state !== 'closed')), render: (p) => sessionsPanel(p, project, s, ctx) },
+      { id: 'sessions', label: 'Sessions', count: count(data.sessions.value.filter((x) => x.project_id === id && !data.finished.value.sessions.has(x.id))), render: (p) => sessionsPanel(p, project, s, ctx) },
       { id: 'ideas', label: 'Ideas', count: count(data.ideas.value.filter((x) => x.project_id === id && !x.session_id)), render: (p) => ideasPanel(p, project, s, ctx) },
       { id: 'prs', label: 'Pull requests', count: count(data.pullRequests.value.filter((x) => x.project_id === id)), render: (p) => prsPanel(p, project, s) },
       !can('instance.manage') ? null : { id: 'deploy', label: 'Deployments', render: (p) => deployPanel(p, project, s, ctx) },
@@ -318,12 +336,13 @@ export function mount(root, params, ctx) {
     s.on(data.meta, follow);
     follow();
     const counts = () => {
-      tabsEl.setCount('sessions', count(data.sessions.value.filter((x) => x.project_id === id && x.state !== 'closed')));
+      tabsEl.setCount('sessions', count(data.sessions.value.filter((x) => x.project_id === id && !data.finished.value.sessions.has(x.id))));
       tabsEl.setCount('ideas', count(data.ideas.value.filter((x) => x.project_id === id && !x.session_id)));
       tabsEl.setCount('prs', count(data.pullRequests.value.filter((x) => x.project_id === id)));
     };
-    for (const c of [data.sessions, data.ideas, data.pullRequests]) s.on(c, counts);
+    for (const c of [data.sessions, data.finished, data.ideas, data.pullRequests]) s.on(c, counts);
     data.need('sessions', 'ideas', 'pullRequests').then(counts).catch(() => {});
+    data.needFinished().catch(() => {});
   }
 
   const fail = (err) => render(page.firstChild, h('div', { class: 'page-head' }), errorBox(err, err.status === 404 ? null : () => load(), err.status === 404 ? 'This project does not exist' : 'The project could not be loaded'),

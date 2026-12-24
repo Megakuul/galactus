@@ -7,7 +7,7 @@ import * as prefs from '../core/prefs.js';
 import { shares } from '../core/me.js';
 import { scope } from '../core/store.js';
 import { agentShort, STATE_LABEL, stateTone, fmtCountdown } from '../lib/format.js';
-import { filterSessions, isOpen, startFilter, SESSION_FILTERS } from '../lib/sessions.js';
+import { filterSessions, startFilter, SESSION_FILTERS } from '../lib/sessions.js';
 import { avatar, timeEl, segmented, gate, skeleton, empty, button, pullToRefresh, pill, iconButton } from '../ui/kit.js';
 import { projectRef, projectSig } from '../ui/project-icon.js';
 import { mountSession } from './session/screen.js';
@@ -68,7 +68,11 @@ export function mount(root, params, ctx) {
   pullToRefresh(scroller, () => data.refresh('sessions', 'projects'));
 
   function visible() {
-    let list = filterSessions(data.sessions.value, filter, prefs.seen.value);
+    const finished = data.finished.value.sessions;
+    let list = filterSessions(data.sessions.value, filter, finished, prefs.seen.value);
+    // The one being read does not vanish from the list when it finishes.
+    const active = filter === 'active' && finished.has(activeID) && data.sessions.get(activeID);
+    if (active && active.state !== 'closed') list = [...list, active];
     if (needle) list = list.filter((x) => `${data.sessionTitle(x)} ${data.projectName(x.project_id)} ${x.branch || ''}`.toLowerCase().includes(needle));
     // What needs attention first, then by recency. Stable between updates so
     // rows do not jump under the finger while the user reads.
@@ -80,9 +84,9 @@ export function mount(root, params, ctx) {
     if (!ready) return;
     const list = visible();
     if (!list.length) {
-      render(listHost, filter === 'closed' && !needle ? empty('archive', 'No closed sessions', 'Sessions you close, and finished ones that close by themselves, are kept here.', null, { compact: true })
-        : needle || data.sessions.value.some(isOpen)
-        ? empty('filter', 'Nothing matches', needle ? (filter === 'closed' ? 'No closed session matches.' : 'Closed sessions are listed separately, under Closed.') : 'No session needs you right now.', null, { compact: true })
+      render(listHost, filter === 'finished' && !needle ? empty('archive', 'No finished sessions', 'Sessions whose idea is fixed, and all closed ones, are kept here.', null, { compact: true })
+        : needle || data.sessions.value.some((x) => !data.finished.value.sessions.has(x.id))
+        ? empty('filter', 'Nothing matches', needle ? (filter === 'finished' ? 'No finished session matches.' : 'Finished sessions are listed separately, under Finished.') : 'No session needs you right now.', null, { compact: true })
         : !data.mayStart() ? empty('agents', 'No agents at work', 'Nothing runs in the projects shared with you.')
         : empty('agents', 'No agents at work', 'Nothing runs. Start an agent on a project; it keeps working after you close this page.', button('New session', { kind: 'primary', icon: 'plus', onclick: () => ctx.newSession() })));
       return;
@@ -98,7 +102,9 @@ export function mount(root, params, ctx) {
     content: () => { ready = true; paintList(); },
   });
   data.need('sessions', 'projects').catch(() => {});
+  data.needFinished().catch(() => {});
   s.on(data.sessions, paintList);
+  s.on(data.finished, paintList);
   s.on(data.projects, paintList);
   s.on(prefs.seen, paintList);
 
