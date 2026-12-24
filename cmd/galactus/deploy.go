@@ -714,6 +714,9 @@ func (a *app) cmdBackups(args []string) int {
 	if b.Status.LastError != "" {
 		fmt.Fprintf(w, "last error: %s\n", oneLine(b.Status.LastError))
 	}
+	if b.Status.Warning != "" {
+		fmt.Fprintf(w, "warning: %s\n", oneLine(b.Status.Warning))
+	}
 	if len(b.Snapshots) == 0 {
 		fmt.Fprintln(w, "no snapshots")
 		return 0

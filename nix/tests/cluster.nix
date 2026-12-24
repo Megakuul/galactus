@@ -347,6 +347,41 @@ pkgs.testers.runNixOSTest {
           holder.succeed(f"ls {files}")
           holder.succeed("systemctl show -p TimersCalendar galactus-backup.timer | grep -q 05:45")
 
+      with subtest("the lock of a killed restic goes, that of one at work stays"):
+          other = next(m for m in servers.values() if m is not holder)
+          script = "/var/lib/galactus-deploy/projects/*/backup.sh"
+          password = holder.succeed(f"cat {files}")
+          name = holder.succeed("uname -n").strip()
+          own = f"{name}-{holder.succeed('head -c 8 /etc/machine-id')}"
+
+          def lock(machine, as_name):
+              # A backup that waits for its input keeps its lock.
+              machine.succeed(f"umask 077; cat > /root/repo.env <<'END'\n{password}\nEND")
+              machine.succeed(
+                  "systemd-run --unit=locker --setenv=PATH=$PATH unshare --uts bash -c "
+                  f"'echo {as_name} > /proc/sys/kernel/hostname; set -a; . /root/repo.env; export RESTIC_CACHE_DIR=/root/lock-cache; sleep infinity | restic backup --stdin'"
+              )
+              control.wait_until_succeeds(f"test $({locks}) = 1", timeout=180)
+
+          locks = "find /var/lib/restic/projects/locks -type f | wc -l"
+          lock(holder, own)
+          holder.succeed("systemctl kill -s KILL locker")
+          holder.wait_until_fails("systemctl is-active locker")
+          holder.succeed(f"GALACTUS_LOCK_WAIT=30 bash {script} manual >&2")
+          assert control.succeed(locks).strip() == "0"
+          holder.fail("ls /var/lib/galactus-deploy/projects/*/backup.last_warning")
+
+          # On a server with the same host name, where its process is not found.
+          lock(other, name)
+          holder.succeed(f"GALACTUS_LOCK_WAIT=5 bash {script} manual >&2")
+          assert control.succeed(locks).strip() == "1"
+          other.succeed("systemctl is-active locker")
+          status = json.loads(control.succeed(f"{DRV} status hetzer"))
+          assert "old backups could not be removed" in status["warning"] and not status.get("last_error"), status
+          other.succeed("systemctl kill -s KILL locker; set -a; . /root/repo.env; restic unlock --remove-all; rm /root/repo.env")
+          holder.succeed(f"bash {script} manual >&2; rm /root/repo.env")
+          assert "warning" not in json.loads(control.succeed(f"{DRV} status hetzer"))
+
       with subtest("a second deploy backs up first"):
           commit("v2")
           out = control.succeed(f"{DRV} deploy hetzer 2>&1")

@@ -20,6 +20,7 @@ test('the worst thing about a backup is what its label says', () => {
   assert.equal(backupState({ ...on, recovery_confirmed: false }).text, 'Waits for you');
   assert.equal(backupState({ ...on, overdue: true }).text, 'Overdue');
   assert.equal(backupState({ ...on, overdue: true, last_error: 'x' }).text, 'Failed');
+  assert.equal(backupState({ ...on, warning: 'x' }).text, 'Incomplete');
   assert.equal(backupState({ ...on, last_error: 'x', running: true }).text, 'Running');
 });
 

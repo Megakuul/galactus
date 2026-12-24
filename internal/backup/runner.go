@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -81,6 +82,8 @@ func (s secretFile) repository() core.BackupRepository {
 type runner struct {
 	runnerOptions
 	log io.Writer
+	// lockWait shortens the wait for a locked repository in tests.
+	lockWait time.Duration
 }
 
 // MaybeRun makes the process the root service and exits, if it was started as
@@ -103,7 +106,7 @@ func MaybeRun() {
 		case len(args) == 0:
 			err = r.serve(ctx)
 		case args[0] == "note":
-			err = r.note(os.Getenv("SERVICE_RESULT"))
+			err = r.note(os.Getenv("SERVICE_RESULT"), os.Getenv("EXIT_STATUS"))
 		case args[0] == "restic":
 			err = r.passThrough(args[1:])
 		default:
@@ -492,6 +495,10 @@ func (r *runner) backupState(ctx context.Context) (snapshot, warning string, err
 		return "", "", err
 	}
 	defer r.dump(context.WithoutCancel(ctx), false)
+	wait, cleanupWait := 35*time.Minute, 10*time.Minute // a lock is stale after 30
+	if r.lockWait > 0 {
+		wait, cleanupWait = r.lockWait, r.lockWait
+	}
 	args := []string{"backup", "--json", "--tag", stateTag}
 	for _, x := range append(slices.Clone(r.Exclude), filepath.Join(r.DataDir, "galactus.db"), filepath.Join(r.DataDir, "galactus.db-*"), requestsDir(r.DataDir)) {
 		args = append(args, "--exclude", x)
@@ -502,14 +509,14 @@ func (r *runner) backupState(ctx context.Context) (snapshot, warning string, err
 			args = append(args, p)
 		}
 	}
-	res, err = restic(ctx, repo, r.cache(), args...)
+	res, err = lockedRestic(ctx, wait, repo, r.cache(), args...)
 	switch {
 	case res.code == resticIncomplete && res.snapshot != "":
 		// Sessions work in there meanwhile: what one just deleted is no
 		// failure, but it is said.
 		warning = fmt.Sprintf("%d files could not be read, %s", res.problems, res.said)
 	case err != nil:
-		return "", "", err
+		return "", "", fmt.Errorf("nothing was saved: %w", err)
 	case res.snapshot == "":
 		return "", "", errors.New("restic did not report a snapshot")
 	}
@@ -517,9 +524,9 @@ func (r *runner) backupState(ctx context.Context) (snapshot, warning string, err
 	for _, o := range r.PruneOpts {
 		forget = append(forget, strings.Fields(o)...)
 	}
-	if _, err := restic(ctx, repo, r.cache(), forget...); err != nil && len(r.PruneOpts) > 0 {
+	if _, err := lockedRestic(ctx, cleanupWait, repo, r.cache(), forget...); err != nil && len(r.PruneOpts) > 0 {
 		// The snapshot exists. With keys that may only add, this is normal.
-		warning = strings.TrimPrefix(warning+"; old snapshots could not be removed: "+err.Error(), "; ")
+		warning = strings.TrimPrefix(warning+"; the backup was saved, but old ones could not be removed: "+err.Error(), "; ")
 	}
 	return res.snapshot, warning, nil
 }
@@ -549,7 +556,7 @@ func (r *runner) dump(ctx context.Context, create bool) error {
 }
 
 // note is called when the NixOS job ends, with systemd's word for how.
-func (r *runner) note(how string) error {
+func (r *runner) note(how, exit string) error {
 	now := time.Now().UTC()
 	return r.update(func(st *stateStatus) {
 		st.LastAttempt = now
@@ -562,6 +569,9 @@ func (r *runner) note(how string) error {
 			unit = "; see journalctl -u " + r.Job.Unit
 		}
 		st.LastError = "the backup failed (" + how + ")" + unit
+		if exit == strconv.Itoa(resticLocked) {
+			st.LastError = "another restic held the repository for too long, so the backup or the removal of old ones did not run" + unit + ". If that restic was interrupted, its lock expires 30 minutes later and the next backup removes it"
+		}
 	})
 }
 

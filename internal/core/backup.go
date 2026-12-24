@@ -82,6 +82,8 @@ type BackupItem struct {
 	Cluster     string    `json:"cluster"`
 	LastSuccess time.Time `json:"last_success"`
 	LastError   string    `json:"last_error"`
+	// Warning: the backup was saved, but old ones could not be removed.
+	Warning string `json:"warning,omitempty"`
 	// Since is when its scheduled backup was set up.
 	Since   time.Time `json:"since"`
 	Overdue bool      `json:"overdue"`

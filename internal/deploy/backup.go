@@ -55,6 +55,7 @@ func (s *Service) storedBackups() (backupCreds, error) {
 type backupNote struct {
 	LastSuccess time.Time `json:"last_success"`
 	LastError   string    `json:"last_error"`
+	Warning     string    `json:"warning,omitempty"`
 }
 
 func noteKey(v clusterService) string { return v.ID + "/" + v.ClusterID }

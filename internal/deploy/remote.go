@@ -104,6 +104,7 @@ func (s snapshotInfo) tag(key string) string {
 type remoteBackupState struct {
 	LastSuccess time.Time
 	LastError   string
+	Warning     string // the backup is there, but old ones pile up
 	Timer       bool
 }
 
@@ -317,25 +318,67 @@ if [ -z "${RESTIC_REPOSITORY:-}" ]; then
   [ -r "$P/backup.env" ] || fail "no backup credentials on this machine"
   set -a; . "$P/backup.env"; set +a
 fi
-export RESTIC_CACHE_DIR="${RESTIC_CACHE_DIR:-/var/cache/galactus-deploy/restic}"
-command -v restic >/dev/null 2>&1 || fail "restic is not installed on the machine: import Galactus' cluster-base NixOS module in its configuration"
+command -v restic >/dev/null 2>&1 || fail "nothing was saved: restic is not installed on the machine; import Galactus' cluster-base NixOS module in its configuration"
+` + resticLib + `# Nobody waits for the scheduled one, so it outlasts a lock whose restic died
+# just now on another server (stale after 30 minutes). A deployment is not kept
+# waiting for the cleanup: the next backup does it as well.
+case "$REASON" in
+  scheduled) WAIT=2100 CLEANWAIT=600 ;;
+  *) WAIT=600 CLEANWAIT=60 ;;
+esac
+WAIT="${GALACTUS_LOCK_WAIT:-$WAIT}" CLEANWAIT="${GALACTUS_LOCK_WAIT:-$CLEANWAIT}"
 exec 9>"$P/backup.lock"
-flock -w 900 9 || fail "another backup of this service is still running"
-if ! restic cat config >/dev/null 2>&1; then
-  restic init >&2 || fail "the backup repository cannot be opened or initialised"
+flock -w 900 9 || fail "nothing was saved: another backup of this service is still running after 15 minutes; try again when it is done"
+rc=0; locked 0 cat config --no-lock --quiet || rc=$?
+if [ "$rc" = 10 ]; then
+  # Two that create it at once leave a repository nobody can read, so the
+  # services of a server take turns.
+  exec 8>` + shellQuote(r.base+"/restic-init.lock") + `
+  flock -w 300 8 || fail "nothing was saved: another service is still creating the backup repository; try again"
+  rc=0; locked 0 cat config --no-lock --quiet || rc=$?
+  if [ "$rc" = 10 ]; then
+    rc=0; locked 0 init --quiet || rc=$?
+    [ "$rc" = 0 ] || fail "nothing was saved: the backup repository does not exist and cannot be created: $(reason)"
+  fi
+  exec 8>&-
 fi
-[ -d "$DIR" ] || fail "the directory $DIR does not exist on the machine"
-out=$(restic backup --quiet --json --host ` + host + ` --tag galactus --tag ` + shellQuote("project="+spec.ServiceID) +
+if [ "$rc" = 12 ]; then
+  fail "nothing was saved: the backup repository exists, but this password does not open it; correct it in Settings > Backups"
+elif [ "$rc" != 0 ]; then
+  fail "nothing was saved: the backup repository cannot be opened: $(reason)"
+fi
+[ -d "$DIR" ] || fail "nothing was saved: the directory $DIR does not exist on the machine"
+rc=0
+locked "$WAIT" backup --quiet --json --host ` + host + ` --tag galactus --tag ` + shellQuote("project="+spec.ServiceID) +
 		` --tag ` + shellQuote("target="+spec.ClusterID) + ` --tag ` + shellQuote("commit="+tagValue(spec.Commit)) +
-		` --tag "reason=$REASON" -- "$DIR") || fail "restic backup failed"
-id=$(printf '%s\n' "$out" | sed -n 's/.*"snapshot_id":"\([0-9a-f]*\)".*/\1/p' | tail -n 1)
-[ -n "$id" ] || fail "restic did not report a snapshot"
+		` --tag "reason=$REASON" -- "$DIR" || rc=$?
+[ -z "$SAID" ] || printf '%s\n' "$SAID" >&2
+case "$rc" in
+  0) ;;
+  3) fail "only a part was saved: some files could not be read, see the messages of restic" ;;
+  11) fail "nothing was saved: the backup storage is still locked after waiting $WAIT seconds ($(holder)). $LOCKHELP" ;;
+  *) fail "nothing was saved: restic backup failed: $(reason)" ;;
+esac
+id=$(printf '%s\n' "$OUT" | sed -n 's/.*"snapshot_id":"\([0-9a-f]*\)".*/\1/p' | tail -n 1)
+[ -n "$id" ] || fail "restic did not report a snapshot, so it is not certain that anything was saved"
 date +%s > "$P/backup.last_success"
 rm -f "$P/backup.last_error"
 echo "GALACTUS_SNAPSHOT=$id"
 echo "snapshot $id saved ($REASON)" >&2
-# The snapshot exists; failing to expire old ones is not a failed backup.
-restic forget --quiet --prune --group-by host --host ` + host + ` --tag ` + shellQuote("project="+spec.ServiceID+",target="+spec.ClusterID) + ` ` + keepSnapshots + ` >&2 || echo "warning: applying the retention policy failed" >&2
+# The snapshot exists; failing to expire old ones is not a failed backup, but
+# it is told: they would pile up.
+rc=0
+locked "$CLEANWAIT" forget --quiet --prune --group-by host --host ` + host + ` --tag ` + shellQuote("project="+spec.ServiceID+",target="+spec.ClusterID) + ` ` + keepSnapshots + ` || rc=$?
+if [ "$rc" = 0 ]; then
+  rm -f "$P/backup.last_warning"
+else
+  [ -z "$SAID" ] || printf '%s\n' "$SAID" >&2
+  why=$(reason)
+  [ "$rc" != 11 ] || why="the backup storage was in use ($(holder))"
+  W="the backup was saved, but old backups could not be removed: $why. The next backup tries again"
+  echo "$W" > "$P/backup.last_warning"
+  echo "warning: $W" >&2
+fi
 `, nil
 }
 
@@ -439,12 +482,16 @@ func (r *sshRemote) snapshots(ctx context.Context, t clusterMachine, creds backu
 	}
 	// Exit 10: there is no repository yet, which is an empty list, unlike a
 	// wrong password or an unreachable store.
-	script := credsPreamble(creds) + `export RESTIC_CACHE_DIR="${RESTIC_CACHE_DIR:-/var/cache/galactus-deploy/restic}"
-command -v restic >/dev/null 2>&1 || { echo "restic is not installed on the machine: import Galactus' cluster-base NixOS module" >&2; exit 127; }
+	query := "snapshots --json --tag " + shellQuote("project="+serviceID+",target="+clusterID)
+	// Somebody waits for the list. Reading needs no lock, except that a
+	// cleanup may delete a snapshot meanwhile, so that is the second choice.
+	script := credsPreamble(creds) + haveRestic + resticLib + `
 rc=0
-restic snapshots --json --tag ` + shellQuote("project="+serviceID+",target="+clusterID) + ` || rc=$?
+locked "${GALACTUS_LOCK_WAIT:-10}" ` + query + ` || rc=$?
+if [ "$rc" = 11 ]; then rc=0; locked 0 --no-lock ` + query + ` || rc=$?; fi
 if [ "$rc" = 10 ]; then echo '[]'; exit 0; fi
-exit "$rc"
+if [ "$rc" != 0 ]; then reason >&2; exit "$rc"; fi
+printf '%s\n' "$OUT"
 `
 	var out, errb bytes.Buffer
 	if err := r.script(ctx, t, "listing snapshots", script, false, nil, &out, &errb); err != nil {
@@ -481,29 +528,51 @@ func (r *sshRemote) restore(ctx context.Context, t clusterMachine, spec backupSp
 	}
 	var b strings.Builder
 	b.WriteString(credsPreamble(spec.Creds))
-	b.WriteString(`set -euo pipefail
-umask 077
-export RESTIC_CACHE_DIR="${RESTIC_CACHE_DIR:-/var/cache/galactus-deploy/restic}"
-DIR=` + shellQuote(spec.Dir) + `
-SNAP=` + shellQuote(snapshotID) + `
-command -v restic >/dev/null 2>&1 || { echo "restic is not installed on the machine" >&2; exit 127; }
-`)
+	start, stop, kept := "", "", ""
 	if unit != "" {
 		// Whatever happens, the service is started again: a half-restored
 		// service that runs can be inspected and restored once more, one
 		// that stays down is an outage on top.
-		b.WriteString("trap " + shellQuote("systemctl start "+shellQuote(unit)) + " EXIT\n")
-		b.WriteString("echo " + shellQuote("stopping "+unit) + " >&2\nsystemctl stop " + shellQuote(unit) + "\n")
+		up := "systemctl start " + shellQuote(unit)
+		stop = "trap " + shellQuote(up) + " EXIT\n  echo " + shellQuote("stopping "+unit) + " >&2\n  systemctl stop " + shellQuote(unit)
+		start = "trap - EXIT\n  " + up
+		kept = " and the service was not stopped for it"
 	}
+	// The lock is dealt with while the service still runs. Should another
+	// restic take it just then, the service runs again while this one waits.
+	//
 	// --delete: the directory ends up exactly as in the snapshot; files
 	// created since would otherwise survive the restore.
-	b.WriteString(`echo "restoring $DIR" >&2
-mkdir -p "$DIR"
-restic restore "$SNAP:$DIR" --target "$DIR" --delete >&2
+	b.WriteString(`set -euo pipefail
+umask 077
+DIR=` + shellQuote(spec.Dir) + `
+SNAP=` + shellQuote(snapshotID) + `
+` + haveRestic + resticLib + `
+WAIT="${GALACTUS_LOCK_WAIT:-600}"
+END=$((SECONDS + WAIT))
+while :; do
+  left=$((END - SECONDS)); [ "$left" -gt 0 ] || left=0
+  rc=0; locked "$left" cat snapshot "$SNAP" || rc=$?
+  if [ "$rc" = 11 ]; then
+    echo "nothing was restored: the backup storage is still locked after waiting $WAIT seconds ($(holder)). The data is unchanged` + kept + `. $LOCKHELP" >&2
+    exit 11
+  elif [ "$rc" != 0 ]; then
+    echo "nothing was restored, the data is unchanged` + kept + `: $(reason)" >&2
+    exit "$rc"
+  fi
+  ` + stop + `
+  echo "restoring $DIR" >&2
+  mkdir -p "$DIR"
+  rc=0; locked 10 restore "$SNAP:$DIR" --target "$DIR" --delete || rc=$?
+  [ -z "$OUT$SAID" ] || printf '%s\n' "$OUT" "$SAID" >&2
+  if [ "$rc" != 0 ] && [ "$rc" != 11 ]; then
+    echo "the restore stopped halfway, so the data may be a mixture of old and restored files: restore again, this snapshot or the one made just before. $(reason)" >&2
+    exit "$rc"
+  fi
+  ` + start + `
+  [ "$rc" = 11 ] || break
+done
 `)
-	if unit != "" {
-		b.WriteString("trap - EXIT\nsystemctl start " + shellQuote(unit) + "\n")
-	}
 	b.WriteString("echo \"restore of snapshot $SNAP finished\" >&2\n")
 	return r.script(ctx, t, "restore", b.String(), false, nil, log, log)
 }
@@ -516,6 +585,7 @@ func (r *sshRemote) backupState(ctx context.Context, t clusterMachine, serviceID
 	script := `P=` + shellQuote(p) + `
 [ -s "$P/backup.last_success" ] && echo "success=$(cat "$P/backup.last_success")"
 [ -s "$P/backup.last_error" ] && echo "error=$(head -n 1 "$P/backup.last_error")"
+[ -s "$P/backup.last_warning" ] && echo "warning=$(head -n 1 "$P/backup.last_warning")"
 systemctl is-active --quiet galactus-backup.timer 2>/dev/null && echo timer=1
 echo end=1
 `
@@ -524,7 +594,7 @@ echo end=1
 		return remoteBackupState{}, err
 	}
 	m := keyValues(out.Bytes())
-	st := remoteBackupState{LastError: m["error"], Timer: m["timer"] == "1"}
+	st := remoteBackupState{LastError: m["error"], Warning: m["warning"], Timer: m["timer"] == "1"}
 	if n, err := strconv.ParseInt(strings.TrimSpace(m["success"]), 10, 64); err == nil && n > 0 {
 		st.LastSuccess = time.Unix(n, 0).UTC()
 	}

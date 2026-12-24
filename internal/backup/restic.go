@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 	"time"
 
@@ -134,11 +135,42 @@ func restic(ctx context.Context, r core.BackupRepository, cache string, args ...
 	case res.code == resticPassword:
 		return res, errors.New("the repository exists, but this password does not open it")
 	case res.code == resticLocked:
+		res.said = holder(out.String() + errb.String())
 		return res, errors.New("another restic holds the repository" + because(res.said))
 	case res.said == "":
 		return res, fmt.Errorf("restic ended with exit code %d", res.code)
 	}
 	return res, errors.New(res.said)
+}
+
+// holder shortens what restic says about a lock: who has it and since when,
+// without its advice to unlock by hand.
+func holder(said string) string {
+	m := lockRE.FindStringSubmatch(said)
+	if m == nil {
+		return ""
+	}
+	return m[1] + ", since " + m[2]
+}
+
+var lockRE = regexp.MustCompile(`(?s)already locked.*? by (PID \d+ on \S+) by .*lock was created at (\d+-\d+-\d+ [\d:]+)`)
+
+// lockedRestic runs restic and waits that long for a lock. Stale ones, which
+// an interrupted restic leaves, are removed meanwhile; those in use never.
+func lockedRestic(ctx context.Context, wait time.Duration, r core.BackupRepository, cache string, args ...string) (resticResult, error) {
+	end := time.Now().Add(wait)
+	res, err := restic(ctx, r, cache, args...)
+	for res.code == resticLocked && ctx.Err() == nil {
+		left := time.Until(end).Round(time.Second)
+		if left <= 0 {
+			return res, fmt.Errorf("%w. If that restic is at work, wait until it is done; if it was interrupted, its lock expires 30 minutes later and the next backup removes it", err)
+		}
+		// Should it fail, the next try says what is wrong.
+		_, _ = restic(ctx, r, cache, "unlock", "--quiet")
+		// In use now, stale in a while: it is looked at again every minute.
+		res, err = restic(ctx, r, cache, append([]string{"--retry-lock", min(left, time.Minute).String()}, args...)...)
+	}
+	return res, err
 }
 
 func because(s string) string {

@@ -762,7 +762,7 @@ func (s *Service) backupService(ctx context.Context, v clusterService, ms []clus
 	out := &tailBuffer{max: 4000}
 	id, err := s.rem.backup(ctx, ms[i], serviceBackup(v, reason, creds), io.MultiWriter(out, log))
 	if err != nil {
-		if tail := lastLine(redact(out.String(), creds.secrets())); out.String() != "" {
+		if tail := plainFailure(redact(out.String(), creds.secrets())); out.String() != "" {
 			err = fmt.Errorf("%w: %s", err, tail)
 		}
 		if !errors.Is(ctx.Err(), context.Canceled) {
@@ -987,6 +987,9 @@ func (s *Service) BackupStatus(ctx context.Context, projectID, clusterID string)
 		first = false
 		if note.LastError != "" {
 			st.LastError = v.Name + ": " + note.LastError
+		}
+		if note.Warning != "" {
+			st.Warning = v.Name + ": " + note.Warning
 		}
 	}
 	return st, nil

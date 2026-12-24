@@ -32,6 +32,15 @@ func (f *fakeSource) set(w *clusterWorld, r core.BackupRepository) {
 	w.svc.BackupSettingsChanged()
 }
 
+func (w *clusterWorld) persistentService(t *testing.T) clusterService {
+	t.Helper()
+	svcs, _, err := w.svc.persistent(context.Background())
+	if err != nil || len(svcs) != 1 {
+		t.Fatalf("services with data: %v %v", svcs, err)
+	}
+	return svcs[0]
+}
+
 // What the console sets reaches the servers without a deployment, and is
 // taken from them when it is switched off.
 func TestBackupSettingsReachTheServers(t *testing.T) {
@@ -82,6 +91,20 @@ func TestBackupSettingsReachTheServers(t *testing.T) {
 	if n, _ := count(); n != installed+1 {
 		t.Errorf("sent again: %d", n)
 	}
+
+	// A server with the script of an earlier Galactus gets the new one, also
+	// without a deployment.
+	items, _ := w.svc.BackupItems(ctx)
+	if err := kvPutJSON(ctx, w.kv, nsBackupSent, sentKey(w.persistentService(t)), backupSent{Version: "v1", Since: items[0].Since}); err != nil {
+		t.Fatal(err)
+	}
+	w.svc.BackupSettingsChanged()
+	until("delivered again", func() bool { n, _ := count(); return n == installed+2 })
+	until("recorded again", func() bool {
+		var sent backupSent
+		_ = kvGetJSON(ctx, w.kv, nsBackupSent, sentKey(w.persistentService(t)), &sent)
+		return sent.Version == sentVersion("v1") && sent.Since.Equal(items[0].Since)
+	})
 
 	if said, tested, err := w.svc.TestBackup(ctx, first); err != nil || !tested || !strings.Contains(said, "opens the repository") {
 		t.Errorf("%q %v %v", said, tested, err)

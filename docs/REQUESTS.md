@@ -594,6 +594,15 @@ they were stored and nobody was told. Sessions at rest are checked, told to go
 on, and after three tries become a question to the owner (D112). What was tested
 is in `docs/STATUS.md`.
 
+### Written down as an idea, started 2026-12-24 (locked backup repositories)
+Make backups of deployed services cope with restic repository locks, so that nobody has to run `restic unlock` by hand: wait for a lock in use, remove stale ones (never `--remove-all`), for every kind of backup, the cleanup, listing and restoring; plain messages; servers get the new `backup.sh`. Reported for the project "Shareify".
+
+**Audit:** [x] Backups, cleanup, list, restore and the backup of Galactus itself
+(D119, `docs/cluster.md`, "Backups"). [x] Servers get the new script without a
+deployment. [ ] The message Shareify showed was not seen, and its backup was not
+checked: its logs are not readable from this project. After the update, use
+**Back up now** in Settings > Backups. What was tested is in `docs/STATUS.md`.
+
 ### Written down as an idea, started 2026-12-24 (where to point the DNS)
 Show clearly in the web console where to point the DNS records of a cluster's domains, always easy to find for a cluster with servers, also before the first deployment: the records to create (name, type, value) with a copy button. For each domain in use, also show whether its DNS currently points to this cluster.
 

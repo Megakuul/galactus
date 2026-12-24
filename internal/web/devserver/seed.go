@@ -469,7 +469,7 @@ func (s *server) seedDeploy(now time.Time) {
 	}
 	snaps("orbit-notes", hetzer, "", "9d1b55e03c6f", "9d1b55e03c6f", "77d0b3a4c1e2", "77d0b3a4c1e2", "77d0b3a4c1e2", "77d0b3a4c1e2")
 	snaps("orbit-notes", staging, "", "a41c9e7d02b6", "77d0b3a4c1e2", "77d0b3a4c1e2", "77d0b3a4c1e2", "5c0e91ab7730", "5c0e91ab7730")
-	snaps("galactus", hetzer, "restic: unable to create lock in backend: repository is already locked by PID 4411 on node-2 by root (UID 0, GID 0)",
+	snaps("galactus", hetzer, "nothing was saved: the backup storage is still locked after waiting 2100 seconds (PID 4411 on node-2-5d0c1e7a, since 2026-12-24 03:00:12). If that is a backup or a cleanup at work, try again when it is done. If it was interrupted, its lock expires 30 minutes later and the next backup removes it; nothing has to be unlocked by hand",
 		"3f9a2c1b88d0", "3f9a2c1b88d0", "3f9a2c1b88d0", "1c77e0a92b5d", "1c77e0a92b5d", "1c77e0a92b5d")
 
 	// ------------------------------------------------------------- audit
