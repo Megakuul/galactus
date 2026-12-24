@@ -233,6 +233,7 @@ Types are in `internal/core/deploy.go`.
 | POST | `/clusters/machines/{id}/drain` | `{"drain": bool}` moves its services away and places none, or ends that -> `{}` at once |
 | DELETE | `/clusters/machines/{id}` | -> `{}`; 409 while services are placed there |
 | POST | `/clusters/services/{id}/move` | `{"machine_id"?, "from_backup"?}` -> `{}` when the move has started; without a machine, where most memory is free. Only within its cluster |
+| POST | `/clusters/services/{id}/publish` | `{"public": bool}` opens the project's address to everyone, or puts it behind the login again -> `{}`; 400 when no address leads to the service. `ClusterService.published` says how it is |
 | DELETE | `/clusters/services/{id}` | stops it; its data stays on the machine -> `{}` |
 | GET | `/clusters/services/{id}/logs?lines={n}` | -> `text/plain`, the last lines it printed |
 | GET | `/clusters/services/{id}/snapshots` | -> `[BackupSnapshot]` |
@@ -353,6 +354,7 @@ Routes that need a confirmed session:
 | `POST /clusters/{id}/machines` | the server is given services and their data |
 | `DELETE /clusters/machines/{id}`, `DELETE /clusters/services/{id}` | takes down what runs there |
 | `POST /clusters/services/{id}/move` with `from_backup` | gives up what was written since the backup |
+| `POST /clusters/services/{id}/publish` with `public` | everyone on the internet can open the service |
 | `POST /clusters/services/{id}/restore` | replaces the live data of a service |
 | `PUT`, `DELETE /settings/backups/{kind}`, `POST /settings/backups/state/confirm` | whoever sets the storage of a backup gets all that is in it |
 | `DELETE /deploy/keys/{id}` | the private key cannot be recovered |
@@ -552,7 +554,8 @@ Other answers of `open`, all HTML pages because a tab is looking at them:
   can send a tab into a preview without a click.
 - `404` when the preview does not exist (any more).
 
-What the preview host enforces besides the cookie:
+What the preview host enforces besides the cookie (of a deployed project that is
+open to everyone, neither the cookie nor the rule about other origins holds):
 
 - The cookie opens one preview. It is tied to the login session: logout,
   session expiry and deleting a passkey end it, including open WebSockets.

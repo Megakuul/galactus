@@ -40,7 +40,7 @@ func TestAddress(t *testing.T) {
 	if log := w.log(d.ID); !strings.Contains(log, "web answers at https://demo.preview.example") {
 		t.Errorf("the log does not say where it is:\n%s", log)
 	}
-	if p, ok := w.svc.App("demo"); !ok || p != "proj1" {
+	if p, public, ok := w.svc.App("demo"); !ok || public || p != "proj1" {
 		t.Errorf("App: %q, %t", p, ok)
 	}
 	c, err := w.svc.DialApp(ctx, "demo")
@@ -69,7 +69,7 @@ func TestAddress(t *testing.T) {
 	if d := w.deploy(core.DeployRequest{Address: "shop"}); d.URL != "https://shop.preview.example" {
 		t.Errorf("renamed to %q", d.URL)
 	}
-	if _, ok := w.svc.App("demo"); ok {
+	if _, _, ok := w.svc.App("demo"); ok {
 		t.Error("the old name still works")
 	}
 	w.svc.Close()
@@ -82,7 +82,7 @@ func TestAddress(t *testing.T) {
 	if d := w.deploy(core.DeployRequest{ProjectID: "proj2", Address: "shop"}); d.URL != "https://shop.preview.example" {
 		t.Errorf("not taken over: %q", d.URL)
 	}
-	if p, _ := w.svc.App("shop"); p != "proj2" {
+	if p, _, _ := w.svc.App("shop"); p != "proj2" {
 		t.Errorf("shop leads to %s", p)
 	}
 }
@@ -147,6 +147,91 @@ func TestPublicDeclaration(t *testing.T) {
 		if got := entry(c.svcs, "p"); got != c.want {
 			t.Errorf("%s: %d", name, got)
 		}
+	}
+}
+
+func TestPublishService(t *testing.T) {
+	ctx := context.Background()
+	w := newAddressWorld(t)
+	d := w.up("proj1")
+	if !strings.Contains(w.log(d.ID), "behind the login") {
+		t.Errorf("log:\n%s", w.log(d.ID))
+	}
+	// open is what the gate and the console are told; they have to agree.
+	open := func(name string) bool {
+		t.Helper()
+		_, public, ok := w.svc.App(name)
+		shown := false
+		for _, v := range w.view().Services {
+			shown = shown || v.Published
+		}
+		if !ok || shown != public {
+			t.Errorf("%s: exists %t, open %t, shown as open %t", name, ok, public, shown)
+		}
+		return public
+	}
+	set := func(service string, public bool) {
+		t.Helper()
+		v, _ := w.at(service)
+		if err := w.svc.PublishService(ctx, v.ID, public); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if open("demo") {
+		t.Error("open without being asked to")
+	}
+	worker, _ := w.at("worker")
+	if err := w.svc.PublishService(ctx, worker.ID, true); !errors.Is(err, core.ErrInvalid) {
+		t.Errorf("a service without an address: %v", err)
+	}
+	if err := w.svc.PublishService(ctx, "nope", true); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("no such service: %v", err)
+	}
+	set("web", true)
+	if !open("demo") {
+		t.Fatal("not open")
+	}
+
+	// It stays so over deployments, another name and a restart.
+	if d := w.deploy(core.DeployRequest{Address: "shop"}); d.State != core.DeployLive || !strings.Contains(w.log(d.ID), "open to everyone") {
+		t.Errorf("%s:\n%s", d.State, w.log(d.ID))
+	}
+	w.svc.Close()
+	w.start()
+	if !open("shop") {
+		t.Error("closed by a new name or a restart")
+	}
+	set("web", false)
+	if open("shop") {
+		t.Error("not closed")
+	}
+
+	// A commit that leads the address to another service does not open that.
+	set("web", true)
+	w.commit(map[string]string{DeclarationFile: `{"version":1,"cluster":{"services":{"web":{},"admin":{"public":true}}}}`}, "admin")
+	d = w.up("proj1")
+	if admin, _ := w.at("admin"); d.State != core.DeployLive || admin.URL != "https://shop.preview.example" {
+		t.Fatalf("%s: %+v", d.State, admin)
+	}
+	if open("shop") || !strings.Contains(w.log(d.ID), "needs a login again") {
+		t.Errorf("another service was opened:\n%s", w.log(d.ID))
+	}
+	// Nor does one that is removed come back open.
+	set("admin", true)
+	admin, _ := w.at("admin")
+	if err := w.svc.RemoveService(ctx, admin.ID); err != nil {
+		t.Fatal(err)
+	}
+	if w.up("proj1"); open("shop") {
+		t.Error("open again after it was removed")
+	}
+
+	// Another project that gets the name starts closed.
+	set("admin", true)
+	delete(w.projects.projects, "proj1")
+	w.deploy(core.DeployRequest{ProjectID: "proj2", Address: "shop"})
+	if p, public, _ := w.svc.App("shop"); p != "proj2" || public {
+		t.Errorf("shop leads to %s, open %t", p, public)
 	}
 }
 

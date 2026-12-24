@@ -261,6 +261,9 @@ func (f fakeClusters) RemoveMachine(_ context.Context, id string) error {
 func (f fakeClusters) MoveService(_ context.Context, id string, r core.MoveRequest) error {
 	return f.rec.call("Cluster.Move %s %s %t", id, r.MachineID, r.FromBackup)
 }
+func (f fakeClusters) PublishService(_ context.Context, id string, public bool) error {
+	return f.rec.call("Cluster.Publish %s %t", id, public)
+}
 func (f fakeClusters) RemoveService(_ context.Context, id string) error {
 	return f.rec.call("Cluster.RemoveService %s", id)
 }

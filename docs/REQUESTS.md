@@ -545,3 +545,10 @@ by default only give toasts on errors warnings or notices not on success
 **Audit:** [x] Success is not shown any more, only heard, also for events such
 as a finished turn; Profile > Notifications has a switch that brings it back
 (D108). What was tested is in `docs/STATUS.md`.
+
+### Written down as an idea, started 2026-12-24 (public services)
+in services allow me to say "public" (should be a switch to enable) so that they are publicly reachable not just via login of galactus
+
+**Audit:** [x] The switch **Public** on a service in the cluster's page (D109,
+`docs/cluster.md`, "Open it to everyone"). What was tested is in
+`docs/STATUS.md`.

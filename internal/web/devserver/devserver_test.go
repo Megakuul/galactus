@@ -1867,6 +1867,8 @@ func TestReauth(t *testing.T) {
 		{"DELETE", "/deploy/keys/key-hetzner", nil, 409},
 		{"POST", "/clusters/nope/machines", obj{}, 404},
 		{"DELETE", "/clusters/machines/node-1", nil, 409},
+		{"POST", "/clusters/services/svc-orbit-sync/publish", obj{"public": true}, 400}, // no address leads there
+		{"POST", "/clusters/services/svc-orbit-web/publish", obj{"public": true}, 200},
 		{"DELETE", "/clusters/services/svc-home-status", nil, 200},
 		{"PUT", "/settings/integrations/github", obj{"owner": "acme"}, 200},
 		{"POST", "/settings/integrations/github/accounts", obj{"token": "x", "owners": []string{"widgets"}}, 200},
@@ -1890,6 +1892,7 @@ func TestReauth(t *testing.T) {
 	}
 	// Not in the set: these work without a confirmation.
 	h.want(200, "POST", "/deployments", obj{"project_id": "orbit-notes", "cluster": "staging"}, nil)
+	h.want(200, "POST", "/clusters/services/svc-orbit-web/publish", obj{"public": false}, nil)
 	h.want(200, "DELETE", "/nodes/callisto", nil, nil)
 	h.want(200, "POST", "/deploy/keys", obj{"name": "another"}, nil)
 

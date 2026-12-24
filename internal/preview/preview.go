@@ -56,11 +56,13 @@ var (
 )
 
 // Apps are the deployed projects that have a name of their own under the
-// preview domain. They are served like previews, behind the same login, but
-// are not in the registry: internal/deploy knows them.
+// preview domain. They are served like previews, behind the same login unless
+// the user opened them to everyone, but are not in the registry:
+// internal/deploy knows them.
 type Apps interface {
-	// App returns the project that has the name.
-	App(name string) (projectID string, ok bool)
+	// App returns the project that has the name, and whether everyone may
+	// open it. After a change core.TopicClusters is published.
+	App(name string) (projectID string, public, ok bool)
 	// DialApp connects to what runs for it now.
 	DialApp(ctx context.Context, name string) (net.Conn, error)
 }
@@ -296,7 +298,7 @@ func (s *Service) appNamed(name string) (core.Preview, bool) {
 	if s.apps == nil {
 		return core.Preview{}, false
 	}
-	project, ok := s.apps.App(name)
+	project, _, ok := s.apps.App(name)
 	if !ok {
 		return core.Preview{}, false
 	}
@@ -305,6 +307,16 @@ func (s *Service) appNamed(name string) (core.Preview, bool) {
 
 // isApp tells a deployed project from a preview, which is on a node.
 func isApp(p core.Preview) bool { return p.NodeID == "" }
+
+// isPublic: everyone may open p. Only the user opens a deployed project;
+// previews always need the login.
+func (s *Service) isPublic(p core.Preview) bool {
+	if s.apps == nil || !isApp(p) {
+		return false
+	}
+	project, public, ok := s.apps.App(p.ID)
+	return ok && public && project == p.ProjectID
+}
 
 // ---------------------------------------------------------------- registry
 
@@ -514,7 +526,7 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 // ----------------------------------------------------------------- pruning
 
 func (s *Service) start() {
-	ch, unsubscribe := s.bus.Subscribe(core.TopicJob, core.TopicNodeRemoved)
+	ch, unsubscribe := s.bus.Subscribe(core.TopicJob, core.TopicNodeRemoved, core.TopicClusters)
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
@@ -533,6 +545,7 @@ func (s *Service) start() {
 			case <-t.C:
 				s.reconcile()
 				s.sweep()
+				s.cutClosed()
 				s.expireReservations()
 			case m, ok := <-ch:
 				if !ok {
@@ -545,6 +558,10 @@ func (s *Service) start() {
 }
 
 func (s *Service) onMessage(m core.Message) {
+	if m.Topic == core.TopicClusters {
+		s.cutClosed()
+		return
+	}
 	switch v := m.Payload.(type) {
 	case core.Job:
 		if jobEnded(v.State) {

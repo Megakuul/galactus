@@ -518,6 +518,7 @@ export const clusters = {
   drain: (machineID, on) => post(`/clusters/machines/${e(machineID)}/drain`, { drain: on }),
   removeMachine: (machineID) => del(`/clusters/machines/${e(machineID)}`),
   move: (serviceID, req) => post(`/clusters/services/${e(serviceID)}/move`, req),
+  publish: (serviceID, on) => post(`/clusters/services/${e(serviceID)}/publish`, { public: on }),
   removeService: (serviceID) => del(`/clusters/services/${e(serviceID)}`),
   logs: (serviceID, lines, o) => text(`/clusters/services/${e(serviceID)}/logs` + qs({ lines }), o),
   snapshots: (serviceID, o) => list(`/clusters/services/${e(serviceID)}/snapshots`, o),

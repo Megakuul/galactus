@@ -1071,8 +1071,10 @@ more than one.
   canceled by you, nothing changed; 11: failed, and the version before runs
   again; 12: busy; 13: state unknown, the agent is told to stop and tell you.
 - **The address** is `<name>.<preview domain>`, behind your Galactus login, and
-  shown with the project's services. For a site others can open, set `domains`
-  ([cluster.md](cluster.md#domains)).
+  shown with the project's services. To let everyone open it, switch **Public**
+  on at the service on the page of its cluster
+  ([cluster.md](cluster.md#open-it-to-everyone)). For a host name of your own,
+  set `domains` ([cluster.md](cluster.md#domains)).
 - **You**: **Deploy…** on a cluster or in a project's **Deployments** tab, or
   `/deploy` on Discord.
 

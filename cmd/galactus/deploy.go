@@ -160,7 +160,9 @@ galactus rollback CLUSTER.
 
 WHERE IT IS REACHABLE
 Every project gets an address of its own, https://NAME.<preview domain>, with
-DNS, certificate and login taken care of. The user chose the name in the
+DNS, certificate and login taken care of. Only the user can open it to
+everyone, with the switch "Public" on the service in the control panel; tell
+them so when they want that. The user chose the name in the
 control panel, or it is made from the project's name; it stays the same from
 then on. So never ask for a domain: the address is printed when the deployment
 is live, and "galactus clusters" shows it. --address changes the name, for when
@@ -429,7 +431,7 @@ func (a *app) reportDeployment(d wire.DeploymentView, tail *tailBuffer) int {
 	case wire.OutcomeLive:
 		fmt.Fprintf(w, "galactus: LIVE: %s runs commit %s%s (deployment %s)\n", d.ClusterName, shortCommit(d.Commit), took, d.ID)
 		if d.URL != "" {
-			fmt.Fprintf(w, "galactus: address: %s (behind the user's Galactus login)\n", d.URL)
+			fmt.Fprintf(w, "galactus: address: %s (behind the user's Galactus login, unless they opened it to everyone)\n", d.URL)
 		}
 		return 0
 	case wire.OutcomeRolledBack:
