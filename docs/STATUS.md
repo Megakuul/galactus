@@ -744,7 +744,10 @@ Built on 2026-12-24 (`docs/cluster.md`, "Domains").
 - The section with and without services, copying, checking again, a check that
   fails: headless Chromium against the demo server, wide and phone-sized.
 
-Not run: a lookup of a real domain of a real cluster.
+- The lookup itself, by hand against real name servers: names with IPv4 and IPv6
+  addresses, and names that do not exist.
+
+Not run: the whole with a real cluster and its domains.
 
 On nodes with a long working directory the tests that use Unix sockets need a
 short one: `galactus run -- bash -c 'export TMPDIR=/tmp; go test ...'`.
