@@ -560,8 +560,9 @@ please ensure that you configure the harness for everything so that if a user on
 but administrators writes is checked before an agent gets it; an attack blocks
 its author, stops their sessions and jobs, and is reported with message and
 reason under Settings > Security reports, where it can be undone (D111). [x] An
-administrator is never checked or blocked. [ ] Files, repositories and Discord
-messages are not checked. [ ] Not yet run in a real installation. What was tested
+administrator is never checked or blocked. [x] Attached files
+too, by their text. [ ] Not checked: pictures, archives, PDF, and what is in
+repositories. What was tested
 is in `docs/STATUS.md`.
 
 ### Written down as an idea, started 2026-12-24 (sessions that stop too early)

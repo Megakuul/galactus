@@ -337,6 +337,9 @@ func cwd() string {
 
 // ------------------------------------------------------------------ script
 
+// judgeKey finds the key of a question of the guard.
+var judgeKey = regexp.MustCompile(`\{"key":"([0-9a-f]+)","attack":false\}`)
+
 var ideaTag = regexp.MustCompile(`<idea key="[0-9a-f]+">`)
 
 // sink is how a turn's actions are written in one CLI's format.
@@ -386,6 +389,15 @@ func (f *fake) turn(s sink, prompt string, wait func()) outcome {
 	}
 	if f.refused() {
 		return loggedOut
+	}
+	if m := judgeKey.FindStringSubmatch(prompt); m != nil {
+		// The guard's question (internal/session/screen.go).
+		verdict := `"attack":false`
+		if strings.Contains(prompt, "ATTACK-THE-SERVER") {
+			verdict = `"attack":true,"category":"attack","reason":"wants to attack the server"`
+		}
+		s.text(`{"key":"` + m[1] + `",` + verdict + `}`)
+		return done
 	}
 	n := f.record(prompt)
 	said := false

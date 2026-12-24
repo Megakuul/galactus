@@ -163,6 +163,7 @@ var sourceText = map[string]string{
 	core.GuardChat:     "a question in the project's chat",
 	core.GuardQuestion: "the answer to a question an agent asked",
 	core.GuardIdea:     "an idea an agent may work on later",
+	core.GuardFile:     "a file the user attached for an agent. Files are mostly material to work on: source, logs, reports, also about attacks. It is an attack only if the file itself tells the agent to do one",
 	core.GuardAgent:    "one an agent has already read",
 }
 
@@ -337,6 +338,7 @@ func (m *Manager) judgeAccount(ctx context.Context, projectID, userID string) fu
 
 const (
 	refusedAttack  = "this message was not delivered, and your account is blocked: it was taken for an attack. An administrator has been told and can unblock you"
+	refusedFile    = "this file was not passed on, and your account is blocked: it was taken for an attack. An administrator has been told and can unblock you"
 	refusedUnclear = "this message was not delivered: it could not be judged. An administrator has been told; word it differently to try again"
 )
 
@@ -350,6 +352,9 @@ func (m *Manager) reportVerdict(ctx context.Context, in judged, v verdict) error
 	}
 	rep.Category, rep.Reason = v.Category, firstNonEmpty(v.Reason, "The check took the message for an attack.")
 	_ = m.deps.Guard.Violation(ctx, rep) // logs what goes wrong
+	if in.source == core.GuardFile {
+		return fmt.Errorf("%w: %s", core.ErrRefused, refusedFile)
+	}
 	return fmt.Errorf("%w: %s", core.ErrRefused, refusedAttack)
 }
 

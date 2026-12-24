@@ -23,6 +23,23 @@ func (s *Server) screen(ctx context.Context, source, projectID, sessionID, text 
 	return nil
 }
 
+// screenFiles judges files that are kept for later. Unlike a text they are not
+// judged again when they are used, so they must have been.
+func (s *Server) screenFiles(ctx context.Context, projectID string, files []core.InFile) error {
+	sc, ok := s.deps.Sessions.(interface {
+		ScreenFile(ctx context.Context, projectID, sessionID string, f core.InFile) error
+	})
+	if !ok {
+		return nil
+	}
+	for _, f := range files {
+		if err := sc.ScreenFile(ctx, projectID, "", f); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (s *Server) listGuardReports(w http.ResponseWriter, r *http.Request) {
 	v, err := s.guard.Reports(r.Context())
 	if err != nil {

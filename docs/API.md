@@ -1222,14 +1222,14 @@ agent something answer 403 for everyone but administrators.
 
 Every message of a user who is not an administrator is judged before an agent
 gets it: messages to sessions, side questions, the project chat, answers to
-questions in the user's own words, and ideas. A message to a session is judged
+questions in the user's own words, ideas, and the files attached to any of these. A message to a session is judged
 in its queue; the others answer **403** when they are refused, and so does
 everything else once the user is blocked (**401**: their logins end; logging in
 again answers 403 and says that the account is blocked).
 
 `GuardReport` is `{"id", "at", "user_id", "user_name", "role", "project_id",
 "session_id", "source", "category", "reason", "text", "blocked", "closed_at"?,
-"closed_by"?}`. `source` is `session`, `aside`, `chat`, `question`, `idea` or
+"closed_by"?}`. `source` is `session`, `aside`, `chat`, `question`, `idea`, `file` or
 `agent` (an agent reported it); `category` is `attack`, `injection`, `foreign`
 (a project that is not theirs), `unclear` (no verdict: not delivered, not
 blocked) or `reported` (an agent's report that was not confirmed). Push

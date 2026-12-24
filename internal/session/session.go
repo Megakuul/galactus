@@ -532,6 +532,9 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, from *run, de
 			return core.Session{}, err
 		}
 	}
+	if err := m.screenFiles(ctx, project.ID, in.Files); err != nil {
+		return core.Session{}, err
+	}
 	// The user the session works for: whoever asks, or for a successor or
 	// delegate started by the installation itself, the user of the session
 	// it comes from.

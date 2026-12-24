@@ -801,7 +801,8 @@ Finished and committed:
 **Not run:** the whole way in a real galactusd (the judge in the sandbox with a
 real login, a real person being blocked), a verdict from Codex or Antigravity, a push to a real device, the Discord notice.
 
-Known limits: files, repositories and Discord messages are not judged; the
+Known limits: pictures, archives, PDF, the middle of files over 800 KiB and
+repositories are not judged; the
 Antigravity judge uses the account's own settings directory; deployments a
 blocked user started go on and their nodes stay enrolled.
 

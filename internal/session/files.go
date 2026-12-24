@@ -25,7 +25,7 @@ func (m *Manager) AddFile(ctx context.Context, sessionID, name string, src io.Re
 	if err != nil {
 		return "", err
 	}
-	path, n, err := attach.Put(r.uploadsDir(), name, src, uploadLimits)
+	path, n, err := r.addScreened(ctx, name, src)
 	if err != nil {
 		return "", err
 	}

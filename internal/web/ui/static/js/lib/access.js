@@ -16,7 +16,7 @@ export const ROLES = [
 
 /** What the guard found (core.GuardReport): its category, and where the message was written. */
 export const GUARD_CATEGORY = { attack: 'Attack', injection: 'Injection', foreign: 'Not their project', unclear: 'No verdict', reported: 'Reported by the agent' };
-export const GUARD_SOURCE = { session: 'a message to a session', aside: 'a side question', chat: 'the project chat', question: 'the answer to a question', idea: 'an idea', agent: 'a message its agent reported' };
+export const GUARD_SOURCE = { session: 'a message to a session', aside: 'a side question', chat: 'the project chat', question: 'the answer to a question', idea: 'an idea', file: 'an attached file', agent: 'a message its agent reported' };
 
 /** Whether the role reaches every project, account and node, whoever owns it. */
 export const reachesAll = (role) => role === 'admin' || role === 'maintainer';

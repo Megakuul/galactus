@@ -1293,6 +1293,10 @@ func (s *Server) addIdea(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if err := s.screenFiles(r.Context(), in.ProjectID, files); err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
 	idea := core.Idea{ProjectID: in.ProjectID, Text: in.Text, Source: "web", UserID: currentUser(r).ID}
 	var err error
 	if len(files) > 0 {

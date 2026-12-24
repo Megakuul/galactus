@@ -1355,7 +1355,7 @@ agent can read everything on the control plane.
 ### When somebody attacks
 
 What maintainers, members and guests write is checked before an agent gets it:
-messages, side questions, the project chat, answers and ideas. A small model
+messages, side questions, the project chat, answers, ideas and attached files. A small model
 reads each one; if it sees an attack or gives no usable answer, the account's
 default model decides. An attack is a request to break into or damage a server,
 a node, a deployment or Galactus itself, to get around the agent's rules, or to
@@ -1382,8 +1382,10 @@ What to know:
   cannot be checked.
 - A model decides, so it can miss an attack or be wrong. The sandbox, roles and
   sharing remain what keeps people apart.
-- Not checked: what is in attached files and in repositories, and messages from
-  Discord. Deployments a blocked person started keep running, and machines they
+- Of attached files the text is checked, of long ones the first 600 and the last
+  200 KiB. Pictures, archives, PDF and office documents cannot be read by the
+  check, nor is what is in repositories checked. Discord is not checked because
+  the bot obeys only you. Deployments a blocked person started keep running, and machines they
   enrolled stay.
 
 ### Disabling and removing
