@@ -229,9 +229,11 @@ Chromium). Nobody has judged them by ear yet.
   `/favicon.ico` is answered; it was a 404.
 - [x] Settings > Integrations > Commit identity: your own name and address, and
   a switch for `Assisted-by: Galactus` (D65, tested with real git).
-- [ ] **Open for the owner:** the icon beside Galactus's own commits. GitHub
-  shows the picture of the account an address belongs to, so it takes a GitHub
-  account with Galactus's address; the settings link the picture to use.
+- [ ] **For the owner**, who decided on 2026-12-24 that Galactus is the author:
+  make its GitHub account with the address of the default commit identity,
+  upload the icon, and empty the own name under Profile > Your commits, which
+  otherwise wins (D80). The steps are in the user guide, "Whose name is on the
+  commits".
 - [x] Ask is a floating button in the lower right corner; New is gone from the
   menu (Home, Agents and the key c still start a session).
 - [x] New backdrop painted by Astra 6.3 (D64). Looked at in headless Chromium in
@@ -592,3 +594,13 @@ Overhaul the addresses of deployed projects: configure the domain per cluster in
 domain of a cluster"). [x] Certificates, login, public addresses, redirect of
 old ones. [ ] Not yet used with a real domain and Let's Encrypt. What was tested
 is in `docs/STATUS.md`.
+
+### Written down as an idea, started 2026-12-22 (clusters)
+deployment is incorrectly structured.... I want to create clusters then add multiple nodes to them then I want galactus to push the nixos data planes to them and ensure they can orchestrate and failover software automatically between them if that makes sense
+
+**Audit:** [x] Done by the clusters of D66 and D92 (`docs/cluster.md`): created
+under Deploy, any number of servers, installed by Galactus, services placed and
+moved by galactusd. A stateless service of a server that is gone moves by
+itself after three minutes; one with data waits for the owner. A first version
+of this request, with Pacemaker deciding on the servers and built on deployment
+targets, was finished on 2026-12-22 but not shipped: targets were removed.
