@@ -412,9 +412,7 @@ Nix stores included; it now also works on further disks. [x] All disks are used:
 free ones are taken by themselves, those with data are listed and left alone
 (D91). What was tested is in `docs/STATUS.md`.
 
-- [ ] **For the owner:** look at Fleet > This server after the update. If the
-  server's second disk (40 GB, `sdb`) is listed as **Not used**, it has something
-  on it; the page shows why and how to hand it over.
+- [x] The server's second disk (40 GB, `sdb`) is in use since the update.
 
 ### Written down as an idea, started 2026-12-23 (Profile and Settings)
 weird bug in the settings tab: if i say create signing key it asks for confirmation but that confirmation thing is BEHIND the settings wtf. Also while fixing this: please also change settings to have a settings (which is only for admins and also contains rbac or instance settings) and one for the user (user profile settings like commit things) split this up cleanly... what I dont need anymore on the other hand is the search button in the left bottom bar
