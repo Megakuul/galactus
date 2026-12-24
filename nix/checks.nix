@@ -90,8 +90,8 @@ in
         touch $out
       '';
 
-  # The imports in gobuild-nix.lock are those of the code. A missing one can
-  # stop the build of the binaries; tools/golock notices it in `go test`, too.
+  # The imports in gobuild-nix.lock are those of the code. A missing one
+  # makes every rebuild slower; tools/golock notices it in `go test`, too.
   go-lock = goCheck "go-lock" ''
     for os in linux darwin windows; do
       GOOS=$os GOARCH=amd64 go list -e -json=ImportPath,Imports ./cmd/... ./internal/...

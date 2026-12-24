@@ -161,8 +161,8 @@ The click sounds (tap, switches, sliders, copy) are short and almost dry since
 the owner heard the earlier ones as hollow; the other sounds are as in D54. They
 were measured in headless Chromium; the owner has not judged the new ones yet.
 Next here: the owner's verdict on the clicks and on the strength of the
-backdrop, and the GitHub account the owner makes for Galactus, which is to be the
-author of commits (the steps are in the user guide).
+backdrop. Commits nobody in particular asked for are Galactus's, with its icon on
+GitHub (`galactus-bot`); the owner keeps their own name on theirs.
 
 Project chat reading the sessions (D67): tested with the stand-ins in the real
 sandbox, and with the real Claude Code against a mock API (its Read tool and its
@@ -232,9 +232,9 @@ sandbox fails ("Can't set hostname", `internal/sandbox`, parts of
 After a restart of galactusd every session that was working continues (D51):
 tested per CLI stand-in for an orderly stop and a crash, and end to end for
 both; not with a real CLI. Sessions stopped by a galactusd from before this
-are recognised by their last event, for a day. An idea with attachments
-whose session is created in the very moment of a shutdown can be left without
-its first message.
+are recognised by their last event, for a day. An idea with
+attachments whose session was created just before galactusd stopped gets its
+message at the next start (unit test only).
 
 ### Machines and setup (D48 to D50, D55, R7.1)
 
@@ -501,6 +501,12 @@ or import is missing there (seen failing with the old lock). Run: the Nix builds
 of the three binaries, `go-lock`, `go-vet`, `self-update`; the built galactusd
 started and answered `/healthz`. `galactus fetch` syncs the tree first and so
 undoes a tracked file that a job changed: print the new lock from the job instead.
+
+`internal/guard` was missing the same way later. The derivations of the binaries
+now have all sources and modules, so a package that the lock does not name is
+compiled there. Run on `linus.laptop.nix`: galactusd, galactus and galactus-node
+(Linux and Windows) built with the current lock and with `internal/guard` taken
+out of it. A new version of a module still needs the lock renewed.
 
 ### The server's own update in Fleet (D97): what was run
 

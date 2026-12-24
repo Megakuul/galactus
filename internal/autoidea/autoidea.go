@@ -82,6 +82,7 @@ type Deps struct {
 		List(ctx context.Context, projectID string) ([]core.Session, error)
 		Start(ctx context.Context, in core.StartSession) (core.Session, error)
 		Send(ctx context.Context, sessionID, text string) error
+		Events(ctx context.Context, sessionID string, after int64, limit int) ([]core.Event, error)
 		// Continuing reports whether the session is about to be continued
 		// after a restart of galactusd.
 		Continuing(sessionID string) bool
@@ -186,6 +187,9 @@ func (s *Service) Configure(ctx context.Context, set core.AutoIdeaSettings) erro
 func (s *Service) Run(ctx context.Context) {
 	tick := time.NewTicker(interval)
 	defer tick.Stop()
+	if err := s.deliver(ctx); err != nil && ctx.Err() == nil {
+		s.deps.Log.Warn("autoidea: looking for sessions without their idea", "err", err)
+	}
 	for {
 		select {
 		case <-ctx.Done():
@@ -534,6 +538,49 @@ func (s *Service) start(ctx context.Context, it item) error {
 	}
 	s.deps.Log.Info("autoidea: started an idea", "idea", idea.ID, "session", x.ID, "project", idea.ProjectID, "account", x.AccountID)
 	return errors.Join(err, aerr)
+}
+
+// deliverMaxAge bounds deliver: the events of an old session may be gone.
+const deliverMaxAge = 24 * time.Hour
+
+// deliver sends ideas with files that never reached their session: the files
+// are fetched after the session exists, and galactusd may stop in between.
+func (s *Service) deliver(ctx context.Context) error {
+	if s.deps.Files == nil {
+		return nil
+	}
+	ideas, err := s.deps.Ideas.Ideas(ctx, "", false)
+	if err != nil {
+		return err
+	}
+	sessions, err := s.deps.Sessions.List(ctx, "")
+	if err != nil {
+		return err
+	}
+	for _, i := range ideas {
+		k := slices.IndexFunc(sessions, func(x core.Session) bool { return x.ID == i.SessionID })
+		if !i.Auto || k < 0 {
+			continue
+		}
+		x := sessions[k]
+		// Failed: its runtime could not be set up because of the shutdown.
+		if (x.State != core.SessionIdle && x.State != core.SessionFailed) || x.QueuedMessages > 0 ||
+			s.now().Sub(x.CreatedAt) > deliverMaxAge || !s.deps.Files.IdeaHasFiles(ctx, i.ID) {
+			continue
+		}
+		events, err := s.deps.Sessions.Events(ctx, x.ID, 0, 100)
+		if err != nil {
+			return err
+		}
+		if slices.ContainsFunc(events, func(e core.Event) bool { return e.Kind == core.EventUser }) {
+			continue
+		}
+		as := core.WithActor(ctx, i.UserID)
+		if err := s.deps.Sessions.Send(as, x.ID, s.deps.Files.AddIdeaFiles(as, x.ID, i.ID, i.Text+Note)); err != nil {
+			s.deps.Log.Warn("autoidea: an idea could not be delivered to its session", "idea", i.ID, "session", x.ID, "err", err)
+		}
+	}
+	return nil
 }
 
 func (s *Service) failed(ideaID string, err error) {

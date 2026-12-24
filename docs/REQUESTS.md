@@ -34,11 +34,11 @@ security review) are in the backlog of `docs/STATUS.md`.
 4. [x] oh and use astra to generate new icon and also a new background galactus effect it is not epic and detailled and mystical enough (should still be very cthul hidden style though)
    **Done** as asked: the engraved eye as the app mark and the relief of
    limbs and a broken astrolabe behind the console (`internal/web/DESIGN.md`).
-5. [~] oh and also please ensure that you by default on claude and astra and gemini if possible disable training of data etc
+5. [x] oh and also please ensure that you by default on claude and astra and gemini if possible disable training of data etc
    **Done as far as it is possible** (D59): error reports, feedback, surveys,
    analytics and usage statistics of the CLIs are off by default. Training itself
    can only be turned off by the owner in each vendor's account; the account's card
-   links to the setting. **Open for the owner:** do that once for each account.
+   links to the setting. The owner has done so for all accounts (2026-12-24).
 6. [x] ensure that if I queue work while the agent is rate limited that it does not retry but store the request in the queue and just hands it ot the agent AFTER it is ready again.
    **Done** (`internal/session/queue.go`, `limit.go`): messages wait until the limit
    has lifted, also over a restart and in every other session of the account. "Try
@@ -229,11 +229,11 @@ Chromium). Nobody has judged them by ear yet.
   `/favicon.ico` is answered; it was a 404.
 - [x] Settings > Integrations > Commit identity: your own name and address, and
   a switch for `Assisted-by: Galactus` (D65, tested with real git).
-- [ ] **For the owner**, who decided on 2026-12-24 that Galactus is the author:
-  make its GitHub account with the address of the default commit identity,
-  upload the icon, and empty the own name under Profile > Your commits, which
-  otherwise wins (D80). The steps are in the user guide, "Whose name is on the
-  commits".
+- [x] The icon beside Galactus's own commits: the default commit identity
+  belongs to the GitHub account `galactus-bot`, which has the icon as its
+  picture (seen on GitHub). It is the author where nobody in particular asked.
+  The owner decided on 2026-12-24 to keep their own name on what they ask for
+  (D80).
 - [x] Ask is a floating button in the lower right corner; New is gone from the
   menu (Home, Agents and the key c still start a session).
 - [x] New backdrop painted by Astra 6.3 (D64). Looked at in headless Chromium in
@@ -298,10 +298,9 @@ says "refuses jobs" instead of "online", and the helper names the NixOS option
 that is missing, also while it is being set up. Both NixOS machines run podman now and took jobs
 in containers. Jobs on `linus.desktop.home` had no `/bin/sh`: a NixOS update had
 turned `/bin` into a link while the helper ran. The helper now follows such a
-change before every job; tested, not yet run on the desktop.
-
-- [ ] **For the owner:** until the helper on `linus.desktop.home` is updated,
-  restarting it once is enough: `systemctl --user restart galactus-node`.
+change before every job (tested; the restart brought `/bin/sh` back there, the
+new helper itself has not run on the desktop). The end-to-end suite passes, and
+the console was looked at in headless Chromium with a node that runs no jobs.
 
 ### Written down as an idea, started 2026-12-23 (isolation levels)
 the current power fleet node and also the macos thing say not isolated... why not? help me understand? Can you make nodes configurable that I can say e.g. "no isolation" "strong isolation" or something like this to decide how strong the isolation is based on if the machine otherwise contains critical data or workloads? (e.g. that no isolation is just fine e.g. on mac or on a windows or on a server but that I can like make the security very strong and maybe even layered for personal machines that contain tokens etc)?

@@ -867,8 +867,8 @@ imports it:
 the packages. After a change to `go.mod`/`go.sum`, and after adding a package or
 an import between packages, run `nix run path:.#update-go-lock` (`just
 go-lock`). A module version that differs from `go.mod` stops the evaluation;
-a package or import missing from the lock stops the build, and with it the update
-of every server that follows the branch. `go test ./tools/golock` and the
+a package or import missing from the lock is compiled again in the derivation of
+every binary, until the lock is renewed. `go test ./tools/golock` and the
 `go-lock` check report it.
 
 A commit that touches only docs, tests, `examples/`, `packaging/` or `nix/`
@@ -893,3 +893,11 @@ worst of three runs):
 
 A derivation costs about half a second before it compiles anything, which is
 what the last row shows. A first build from nothing took 43 s.
+
+The table is from before the binaries got the sources of the whole repository.
+Since then all three link again after any change, not only those that contain the
+file, as they do after every commit anyway. Both ways compared on 2026-12-24 on
+the same machine, which was busy, so all numbers are higher than above:
+`main.go` 3.6 to 3.9 s before and 5.6 to 5.7 s after, `store.go` 6.3 to 6.7 and
+7.8 to 8.3 s, `queue.go` 6.7 to 7.0 and 8.7 to 9.4 s, `core.go` 15.1 to 15.6 and
+15.9 to 17.1 s. The second run had 4 cores instead of 8.

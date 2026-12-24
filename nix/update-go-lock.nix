@@ -1,8 +1,9 @@
 # `nix run path:.#update-go-lock`: write gobuild-nix.lock, which names every
 # third-party module with its hash and the imports between the packages of this
 # repository. Needed after go.mod or go.sum changed, and after a package was
-# added, removed or began to import another one of this repository (the build
-# sees only what is named here; `go test ./tools/golock` compares it).
+# added, removed or began to import another one of this repository (what is
+# not named here is compiled once more for every binary; `go test
+# ./tools/golock` compares it).
 #
 # The generator of gobuild.nix lists the packages for one system. Files such
 # as tray_windows.go import other packages than their Linux counterparts, so

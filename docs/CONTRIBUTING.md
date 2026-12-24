@@ -26,9 +26,10 @@ are code:
   `just go-lock` (`nix run path:.#update-go-lock`): the Nix build takes the
   module versions and hashes from `gobuild-nix.lock` and refuses one that does
   not match `go.mod`. Run it as well after adding a package or an import
-  between two packages, or the servers cannot build the commit; `go test
-  ./tools/golock` (part of `go test ./...`) compares them. Never run `go mod tidy` while several people work in the
-  tree: it removes modules whose importing code is not written yet.
+  between two packages, or every binary compiles them again; `go test
+  ./tools/golock` (part of `go test ./...`) compares them. Never run `go mod
+  tidy` while several people work in the tree: it removes modules whose
+  importing code is not written yet.
 - No cgo. All binaries must cross-compile with `CGO_ENABLED=0`.
 - Code that is OS-specific uses build tags and has a working or clearly
   failing stub for the other platforms, so `GOOS=darwin` and `GOOS=windows`
