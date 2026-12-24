@@ -156,7 +156,7 @@ put() {
 }
 `)
 	if err := r.putCerts(&b, t, spec); err != nil {
-		return nil, err
+		return machineReport{}, err
 	}
 	b.WriteString(put(r.cluster.base+"/net.env", spec.Net, "net"))
 	b.WriteString(put(r.cluster.base+"/peers.conf", spec.Peers, "net"))

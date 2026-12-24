@@ -123,7 +123,8 @@ let
       };
       specialisation.next.configuration.environment.etc."base-version".text = "next";
       # Counts as a new kernel.
-      specialisation.next.configuration.system.systemBuilderCommands = "ln -sfn ${pkgs.emptyDirectory} $out/kernel-modules";
+      specialisation.next.configuration.system.systemBuilderCommands =
+        "ln -sfn ${pkgs.emptyDirectory} $out/kernel-modules";
       specialisation.broken.configuration.services.openssh.enable = lib.mkForce false;
       networking.hosts.${nodes.control.networking.primaryIPAddress} = [ "control.test" ];
     };
