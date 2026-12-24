@@ -927,6 +927,13 @@ Finished and committed:
   Antigravity could not be asked: its quota was used up.
 - A check that fails (D119): `TestGuardWhenTheCheckFails`, with a stand-in. A real
   overloaded provider was not seen.
+  Not run with this change, for the reasons above (nodes cannot nest bubblewrap,
+  commit signing on the control plane): the sandboxed parts of `TestStartWithFiles`
+  and `TestProjectChatReadsSessions`, `TestAntigravityPrivateDirs`,
+  `TestSharedNixStore`, `TestSharedGoCaches`, `TestRealSandbox`,
+  `TestSandboxedSession`, `TestEgressAllowlist`, `TestSessionNetworkModes`,
+  `TestConfigIsolation`, and `TestNixStoreOnDisk` (too little room). The judge's own
+  sandbox test passes.
 
 **Not run:** a real installation (the judge in the sandbox with a real login, a
 real person being blocked), a verdict from Codex or Antigravity, a push to a real device, the Discord notice.
