@@ -249,6 +249,9 @@ func (f fakeClusters) CreateCluster(_ context.Context, name string) (core.Cluste
 func (f fakeClusters) RenameCluster(_ context.Context, id, name string) (core.Cluster, error) {
 	return core.Cluster{ID: id, Name: name}, f.rec.call("Cluster.Rename %s %q", id, name)
 }
+func (f fakeClusters) SetClusterDomain(_ context.Context, id, domain string) (core.Cluster, error) {
+	return core.Cluster{ID: id, Domain: domain}, f.rec.call("Cluster.SetDomain %s %q", id, domain)
+}
 func (f fakeClusters) DeleteCluster(_ context.Context, id string) error {
 	return f.rec.call("Cluster.Delete %s", id)
 }

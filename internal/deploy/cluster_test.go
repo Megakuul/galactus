@@ -770,6 +770,52 @@ echo "$*" >> '`+calls+`'
 		t.Errorf("left: %v", left)
 	}
 
+	// Certificates are there before the proxy hears of them, for it alone,
+	// and go when it does without them.
+	certs := filepath.Join(w.rem.cluster.state, clusterProxyDir, "certs")
+	files := func() string {
+		all, _ := filepath.Glob(filepath.Join(certs, "*"))
+		for i, f := range all {
+			if fi, err := os.Stat(f); err != nil || fi.Mode().Perm() != 0o600 {
+				t.Errorf("%s: %v %v", f, fi.Mode(), err)
+			}
+			b, _ := os.ReadFile(f)
+			all[i] = filepath.Base(f) + "=" + strings.TrimSpace(string(b))
+		}
+		return strings.Join(all, " ")
+	}
+	sync := func(proxy string, want map[string]string) error {
+		spec.Proxy, spec.Certs = proxy, want
+		_, err := w.rem.clusterSync(ctx, tg, spec, io.Discard)
+		return err
+	}
+	for range 2 {
+		if err := sync("with certs", map[string]string{"a.x-1.pem": "key $a", "b.x-1.pem": "key b\n"}); err != nil || files() != "a.x-1.pem=key $a b.x-1.pem=key b" {
+			t.Errorf("%v: %q", err, files())
+		}
+	}
+	if !w.rem.certsOn[tg.ID]["a.x-1.pem"] {
+		t.Error("they are sent every time")
+	}
+	os.Remove(filepath.Join(certs, "a.x-1.pem"))
+	if err := sync("with certs", spec.Certs); err == nil {
+		t.Error("a lost certificate was not noticed")
+	}
+	if err := sync("with certs", spec.Certs); err != nil || !strings.HasPrefix(files(), "a.x-1.pem=") {
+		t.Errorf("not sent again: %v, %q", err, files())
+	}
+	os.WriteFile(filepath.Join(dir, "fail"), nil, 0o600)
+	if err := sync("renewed", map[string]string{"a.x-2.pem": "new"}); err == nil || strings.Count(files(), "=") != 3 {
+		t.Errorf("the proxy still uses the old ones: %v, %q", err, files())
+	}
+	os.Remove(filepath.Join(dir, "fail"))
+	if err := sync("renewed", spec.Certs); err != nil || files() != "a.x-2.pem=new" {
+		t.Errorf("%v: %q", err, files())
+	}
+	if err := sync("none", nil); err != nil || files() != "" {
+		t.Errorf("%v: %q", err, files())
+	}
+
 	commit := strings.Repeat("c", 40)
 	if p, err := w.rem.clusterBuild(ctx, tg, "one", commit, "/src", "web", io.Discard); err != nil || !strings.HasSuffix(p, "-web") {
 		t.Errorf("build: %q %v", p, err)

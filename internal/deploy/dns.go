@@ -79,6 +79,9 @@ func (s *Service) ClusterDNS(ctx context.Context, clusterID string) (core.Cluste
 		return core.ClusterDNS{}, err
 	}
 	out := core.ClusterDNS{Records: []core.DNSRecord{}, Domains: []core.ClusterDomain{}}
+	if c.Domain != "" {
+		out.Domains = append(out.Domains, core.ClusterDomain{Domain: "*." + c.Domain, Records: []core.DNSRecord{}, Others: []string{}})
+	}
 	for _, v := range c.Services {
 		for _, d := range v.Spec.Domains {
 			out.Domains = append(out.Domains, core.ClusterDomain{Domain: d, ProjectID: v.ProjectID, Records: []core.DNSRecord{}, Others: []string{}})
@@ -103,7 +106,8 @@ func (s *Service) ClusterDNS(ctx context.Context, clusterID string) (core.Cluste
 	}
 	found, errs := make([][]netip.Addr, len(out.Domains)), make([]error, len(out.Domains))
 	for i, d := range out.Domains {
-		look(d.Domain, &found[i], &errs[i])
+		// Any name stands for a wildcard.
+		look(strings.Replace(d.Domain, "*.", "galactus-dns-check.", 1), &found[i], &errs[i])
 	}
 	wg.Wait()
 	if err := ctx.Err(); err != nil {

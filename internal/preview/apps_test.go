@@ -18,14 +18,25 @@ type fakeApps struct {
 	projects map[string]string
 	addr     map[string]string // by project
 	public   map[string]bool   // by name
+	origin   map[string]string // by name
 }
 
-func (f *fakeApps) App(name string) (string, bool, bool) {
+func (f *fakeApps) App(name string) (core.DeployedApp, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	p, ok := f.projects[name]
-	return p, f.public[name], ok
+	return core.DeployedApp{ProjectID: p, Public: f.public[name], Origin: f.origin[name]}, ok
 }
+
+func (f *fakeApps) AppAt(host string) (string, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	name, domain, _ := strings.Cut(host, ".")
+	_, ok := f.projects[name]
+	return name, ok && domain == "apps.example"
+}
+
+func (f *fakeApps) ACMEResponse(token string) (string, bool) { return "answer", token == "asked" }
 
 func (f *fakeApps) DialApp(ctx context.Context, name string) (net.Conn, error) {
 	f.mu.Lock()
@@ -159,4 +170,99 @@ func TestPublicApp(t *testing.T) {
 		defer e.svc.mu.RUnlock()
 		return len(e.svc.live) == 0
 	})
+}
+
+// A project in a cluster with a domain: the machines ask who may pass.
+func TestClusterGate(t *testing.T) {
+	e := newEnv(t)
+	apps := &fakeApps{projects: map[string]string{"shop": "p1", "open": "p2"}, public: map[string]bool{"open": true},
+		origin: map[string]string{"shop": "https://shop.apps.example", "open": "https://open.apps.example"}}
+	e.svc.UseApps(apps)
+	const own = "https://shop.apps.example"
+	h := e.svc.Route(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) }))
+	get := func(path string, change ...func(*http.Request)) *http.Response {
+		r := httptest.NewRequest("GET", uiOrigin+path, nil)
+		for _, f := range change {
+			f(r)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Result()
+	}
+	ask := func(method, url string, change ...func(*http.Request)) *http.Response {
+		host, uri, _ := strings.Cut(strings.TrimPrefix(url, "https://"), "/")
+		return get(core.ClusterGatePath, append(change, func(r *http.Request) {
+			r.Header.Set(core.ClusterGateHost, host)
+			r.Header.Set(core.ClusterGateMethod, method)
+			r.Header.Set(core.ClusterGateURI, "/"+uri)
+		})...)
+	}
+	header := func(kv ...string) func(*http.Request) {
+		return func(r *http.Request) {
+			for i := 0; i < len(kv); i += 2 {
+				r.Header.Set(kv[i], kv[i+1])
+			}
+		}
+	}
+
+	if body := status(t, get(core.ClusterGatePath+"/acme/asked"), http.StatusOK); body != "answer" {
+		t.Errorf("the authority is told %q", body)
+	}
+	status(t, get(core.ClusterGatePath+"/acme/other"), http.StatusNotFound)
+	status(t, get(core.ClusterGatePath+"er"), http.StatusTeapot)
+	status(t, ask("GET", "https://nope.apps.example/"), http.StatusNotFound)
+	status(t, ask("GET", "https://shop.other.example/"), http.StatusNotFound)
+	status(t, get(core.ClusterGatePath), http.StatusNotFound)
+
+	// Without a login a page is sent to it, anything else is refused.
+	res := ask("GET", own+"/cart", navigate())
+	status(t, res, http.StatusFound)
+	if loc := res.Header.Get("Location"); loc != uiOrigin+"/api/v1/previews/shop/open" {
+		t.Errorf("sent to %q", loc)
+	}
+	status(t, ask("GET", own+"/api"), http.StatusUnauthorized)
+
+	// The login leads back to the cluster, which hands out the cookie.
+	open, err := e.svc.OpenURL(context.Background(), "shop", "login")
+	if err != nil || !strings.HasPrefix(open, own+authPath+"?t=") {
+		t.Fatalf("%q, %v", open, err)
+	}
+	res = ask("GET", open, navigate())
+	status(t, res, http.StatusSeeOther)
+	cs := res.Cookies()
+	if len(cs) != 1 || cs[0].Domain != "" || !cs[0].Secure || !cs[0].HttpOnly {
+		t.Fatalf("cookies: %v", cs)
+	}
+	c := cookie(cs[0])
+	status(t, ask("GET", open, navigate()), http.StatusForbidden) // once
+	status(t, ask("GET", own+"/", c), http.StatusNoContent)
+	status(t, ask("GET", own+"/__galactus/x", c), http.StatusNotFound)
+	status(t, ask("GET", own+"/%5f_galactus/auth", c, navigate()), http.StatusForbidden)
+
+	// Other sites, also its siblings, cannot use it.
+	status(t, ask("POST", own+"/", c, header("Origin", own, "Sec-Fetch-Site", "same-origin")), http.StatusNoContent)
+	status(t, ask("POST", own+"/", c, header("Origin", "https://open.apps.example", "Sec-Fetch-Site", "same-site")), http.StatusForbidden)
+	status(t, ask("GET", own+"/", c, header(core.ClusterGateUpgrade, "websocket", "Origin", "https://open.apps.example")), http.StatusForbidden)
+	status(t, ask("GET", own+"/", c, header(core.ClusterGateUpgrade, "websocket", "Origin", own)), http.StatusNoContent)
+	status(t, ask("CONNECT", own+"/", c, header("Origin", "https://open.apps.example")), http.StatusForbidden)
+
+	// The one that is open needs nothing; the cookie of one opens no other.
+	status(t, ask("POST", "https://open.apps.example/hook", header("Sec-Fetch-Site", "cross-site")), http.StatusNoContent)
+	apps.mu.Lock()
+	apps.public["open"] = false
+	apps.mu.Unlock()
+	status(t, ask("GET", "https://open.apps.example/", c), http.StatusUnauthorized)
+
+	// Where it was before leads to where it is.
+	res = e.do("GET", "shop.preview.example", "/cart?a=%2F", navigate())
+	status(t, res, http.StatusTemporaryRedirect)
+	if loc := res.Header.Get("Location"); loc != own+"/cart?a=%2F" {
+		t.Errorf("redirected to %q", loc)
+	}
+	if !e.svc.HostAllowed("shop.preview.example") {
+		t.Error("the old address gets no certificate any more")
+	}
+
+	e.svc.RevokeLogin("login")
+	status(t, ask("GET", own+"/", c), http.StatusUnauthorized)
 }

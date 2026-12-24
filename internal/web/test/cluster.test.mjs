@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { reserved, byProject, rollbackCommit, machineState, updateState, serviceState, nameProblem, projectURL, addressName, addressProblem } from '../ui/static/js/lib/cluster.js';
+import { reserved, byProject, rollbackCommit, machineState, updateState, serviceState, nameProblem, projectURL, addressName, addressProblem, domainOf, domainProblem } from '../ui/static/js/lib/cluster.js';
 
 const svc = (name, project_id, machine_id, memory_mb) => ({ name, project_id, machine_id, spec: { memory_mb } });
 const dep = (commit, state, project_id = 'p', cluster_id = 'c') => ({ commit, state, project_id, cluster_id });
@@ -60,4 +60,11 @@ test('the address of a project', () => {
   assert.equal(addressName('***'), 'app');
   for (const good of ['a', 'my-shop', '2048']) assert.equal(addressProblem(good), '', good);
   for (const bad of ['', '-a', 'a-', 'a.b', 'A', 'a'.repeat(64)]) assert.notEqual(addressProblem(bad), '', bad);
+});
+
+test('a domain is taken with its wildcard or without', () => {
+  assert.equal(domainOf(' *.Apps.Example.org. '), 'apps.example.org');
+  assert.equal(domainProblem('apps.example.org'), '');
+  assert.equal(domainProblem(''), '', 'none');
+  for (const bad of ['apps', 'https://apps.example.org', '192.0.2.1', 'a b.org', '*.*.org']) assert.notEqual(domainProblem(bad), '', bad);
 });

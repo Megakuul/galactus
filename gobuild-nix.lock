@@ -164,7 +164,7 @@ dir = "/internal/deploy"
 require = ["github.com/megakuul/galactus/internal/backup", "github.com/megakuul/galactus/internal/config", "github.com/megakuul/galactus/internal/core"]
 [package."github.com/megakuul/galactus/internal/deploy/cmd/deploy-vmtest"]
 dir = "/internal/deploy/cmd/deploy-vmtest"
-require = ["github.com/megakuul/galactus/internal/backup", "github.com/megakuul/galactus/internal/config", "github.com/megakuul/galactus/internal/core", "github.com/megakuul/galactus/internal/deploy"]
+require = ["github.com/megakuul/galactus/internal/backup", "github.com/megakuul/galactus/internal/config", "github.com/megakuul/galactus/internal/core", "github.com/megakuul/galactus/internal/deploy", "github.com/megakuul/galactus/internal/preview"]
 [package."github.com/megakuul/galactus/internal/deploysetup"]
 dir = "/internal/deploysetup"
 require = ["github.com/megakuul/galactus/internal/core"]

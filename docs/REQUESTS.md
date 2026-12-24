@@ -579,11 +579,19 @@ Show clearly in the web console where to point the DNS records of a cluster's do
 servers and its services (`docs/cluster.md`, "Domains"). What was tested is in
 `docs/STATUS.md`.
 
+### Written down as an idea, started 2026-12-24 (a domain per cluster)
+Overhaul the addresses of deployed projects: configure the domain per cluster instead of using the one preview domain fixed on the Galactus server. Wanted: each cluster has its own domain, set in the console, whose wildcard DNS record points to all nodes of that cluster. Whichever node gets a request passes it internally to the node running the service. Traffic of deployed projects then no longer goes through the Galactus server. To solve: certificates with several nodes, the login as the default (with the "public" switch), existing addresses and clusters without a domain; previews can stay.
+
+**Audit:** [x] **Domain** on the cluster's page (D113, `docs/cluster.md`, "The
+domain of a cluster"). [x] Certificates, login, public addresses, redirect of
+old ones. [ ] Not yet used with a real domain and Let's Encrypt. What was tested
+is in `docs/STATUS.md`.
+
 ### Written down as an idea, started 2026-12-24 (updates of the cluster servers)
 Ensure that galactus deployment cluster nodes are automatically updated from upstream version of their nix flake
 
 **Audit:** [x] They follow their flake at night, wait for deployments and
-backups, and go back when something does not run afterwards (D113,
+backups, and go back when something does not run afterwards (D114,
 `docs/cluster.md`, "Updates of the servers"). Servers installed before need the
 command there once. For a new kernel they restart at night, as the owner
 answered. What was tested is in `docs/STATUS.md`.

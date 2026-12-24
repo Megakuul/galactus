@@ -46,6 +46,9 @@ type syncSpec struct {
 	Net   string
 	Peers string
 	Proxy string
+	// Certs are the certificates that Proxy names, by file name. The content
+	// of a file with a given name never changes.
+	Certs map[string]string
 }
 
 // machineReport is what a machine says after a sync.
@@ -77,12 +80,18 @@ const (
 	// clusterUpdate is where the update of a machine's base system keeps its
 	// state (nix/machine-update.nix).
 	clusterUpdate = "/var/lib/galactus-machine-update"
+	// clusterProxyCerts is where the proxy sees its certificates, in the
+	// state directory of its unit (nix/cluster-base.nix).
+	clusterProxyCerts = "/var/lib/" + clusterProxyDir + "/certs"
+	clusterProxyDir   = "galactus-cluster-proxy"
 	// clusterPrefix starts the name of every unit and directory of a service.
 	clusterPrefix = "galactus-app-"
 )
 
 // clusterDirs are the places above; tests that run the scripts have others.
 type clusterDirs struct{ base, units, state, update string }
+
+var certFileRE = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]*\.pem$`)
 
 var netKeyRE = regexp.MustCompile(`^[A-Za-z0-9+/]{43}=$`)
 
@@ -146,6 +155,9 @@ put() {
   : > "$D/$2"; mv "$1.new" "$1" || exit 1
 }
 `)
+	if err := r.putCerts(&b, t, spec); err != nil {
+		return nil, err
+	}
 	b.WriteString(put(r.cluster.base+"/net.env", spec.Net, "net"))
 	b.WriteString(put(r.cluster.base+"/peers.conf", spec.Peers, "net"))
 	b.WriteString(put(r.cluster.base+"/Caddyfile", spec.Proxy, "proxy"))
@@ -187,6 +199,13 @@ done
 if [ -e "$D/proxy" ]; then
   if systemctl reload-or-restart galactus-cluster-proxy.service >&2; then rm -f "$D/proxy"; else rc=1; fi
 fi
+if [ -d "$P/certs" ]; then
+  for f in "$P/certs"/*; do
+    n=${f##*/}
+    # Those that are not used any more go once the proxy does without them.
+    case "$CERTS" in *" $n "*) echo "cert:$n=1" ;; *) [ -e "$D/proxy" ] || rm -f "$f" ;; esac
+  done
+fi
 for id in $IDS; do
   echo "$id=$(systemctl show -P ActiveState ` + clusterPrefix + `$id.service) $(systemctl show -P SubState ` + clusterPrefix + `$id.service)"
 done
@@ -202,10 +221,12 @@ echo end=1
 exit "$rc"
 `)
 	var out bytes.Buffer
-	if err := r.script(ctx, t, "updating the machine", b.String(), false, nil, &out, log); err != nil {
+	err := r.script(ctx, t, "updating the machine", b.String(), false, nil, &out, log)
+	m := keyValues(out.Bytes())
+	r.sawCerts(t.ID, m)
+	if err != nil {
 		return machineReport{}, err
 	}
-	m := keyValues(out.Bytes())
 	if m["end"] != "1" {
 		return machineReport{}, fmt.Errorf("%w: incomplete answer", errConn)
 	}
@@ -215,6 +236,55 @@ exit "$rc"
 		st[id] = unitStatus{Active: a, Sub: sub}
 	}
 	return machineReport{units: st, update: core.SystemUpdate(m["update"])}, nil
+}
+
+// putCerts adds what brings the certificates of spec to t. Those it had after
+// the last sync are not sent again.
+func (r *sshRemote) putCerts(b *strings.Builder, t clusterMachine, spec syncSpec) error {
+	names := sortedKeys(spec.Certs)
+	r.certsMu.Lock()
+	has := r.certsOn[t.ID]
+	r.certsMu.Unlock()
+	fmt.Fprintf(b, "P=%s\nCERTS=%s\n", shellQuote(r.cluster.state+"/"+clusterProxyDir), shellQuote(" "+strings.Join(names, " ")+" "))
+	if len(names) == 0 {
+		return nil
+	}
+	// The unit runs as a user that systemd makes up. Before its first start it
+	// has no directory; systemd takes over the one made here.
+	b.WriteString(`[ -d "${P%/*}" ] || mkdir -m 700 "${P%/*}" || exit 1
+[ -d "$P" ] || mkdir -m 700 "$P" || exit 1
+mkdir -p "$P/certs" && chmod 700 "$P/certs" && chown --reference="$P" "$P/certs" || exit 1
+`)
+	for _, n := range names {
+		if !certFileRE.MatchString(n) {
+			return fmt.Errorf("invalid certificate file %q", n)
+		}
+		f := `"$P/certs/` + n + `"`
+		if has[n] {
+			b.WriteString("[ -s " + f + " ] || { echo 'a certificate is gone and is sent with the next update' >&2; exit 1; }\n")
+			continue
+		}
+		d := heredoc(spec.Certs[n])
+		b.WriteString("[ -s " + f + " ] || { (umask 077; cat > \"$P/new.pem\") <<'" + d + "'\n" + strings.TrimSuffix(spec.Certs[n], "\n") + "\n" + d + "\n" +
+			`chown --reference="$P" "$P/new.pem" && mv "$P/new.pem" ` + f + "; } || exit 1\n")
+	}
+	return nil
+}
+
+// sawCerts notes which certificates a machine said it has.
+func (r *sshRemote) sawCerts(machineID string, said map[string]string) {
+	has := map[string]bool{}
+	for k := range said {
+		if n, ok := strings.CutPrefix(k, "cert:"); ok {
+			has[n] = true
+		}
+	}
+	r.certsMu.Lock()
+	defer r.certsMu.Unlock()
+	if r.certsOn == nil {
+		r.certsOn = map[string]map[string]bool{}
+	}
+	r.certsOn[machineID] = has
 }
 
 func (r *sshRemote) clusterBuild(ctx context.Context, t clusterMachine, serviceID, commit, srcDir, pkg string, log io.Writer) (string, error) {

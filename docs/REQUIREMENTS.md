@@ -259,14 +259,20 @@ Added 2026-12-21 for single servers ("targets"), which D92 removed on
   server they point to is gone (D66). See STATUS for what was tried where.
 
 - R10.9 (2026-12-24) Deploying a project takes one action of the user: where,
-  and under which name of the preview domain. What the project lacks for it,
+  and under which name of the cluster's domain or the preview domain. What the project lacks for it,
   `galactus.json` included, a session adds by itself and then deploys. Agents
   do not ask for a domain or whether to write that file. **Met** (D103); see
   STATUS for what was not tried.
 
-- R10.10 (2026-12-24) The servers of a cluster update their base system from
+- R10.10 (2026-12-24) A cluster can have a domain, set in the console, whose
+  wildcard record points to all its servers. Any of them answers for every
+  project in the cluster and passes the request on privately, so the traffic
+  does not go through the control plane. The login stays the default, a service
+  can be opened to everyone, and addresses from before keep leading to the
+  project. **Met** (D113) in the VM test; see STATUS for what was not tried.
+- R10.11 (2026-12-24) The servers of a cluster update their base system from
   the upstream of their flake by themselves, without disturbing services, and
-  go back when an update does not work. **Met** (D113). A server installed
+  go back when an update does not work. **Met** (D114). A server installed
   before that needs one update by hand. For a new kernel they restart at night,
   one at a time.
 

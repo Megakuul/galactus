@@ -14,11 +14,19 @@ import (
 	"github.com/megakuul/galactus/internal/core"
 )
 
-// Every project that is deployed is reachable at <name>.<preview domain>.
-// The wildcard record of that domain points to the control plane, so nobody
-// has to set up DNS or a certificate for it: internal/preview answers for the
-// name, checks the login and passes requests on through DialApp. The user can
-// open an address to everyone (PublishService).
+// Every project that is deployed has a name, and is reachable at
+//
+//   - <name>.<domain of its cluster>, if the cluster has one. Its wildcard
+//     record points to the machines, and their proxies answer (proxyConfig):
+//     they ask internal/preview whether the browser is logged in, and pass the
+//     request on themselves;
+//   - <name>.<preview domain> otherwise, and until the certificate for the
+//     other one is there (certs.go). That wildcard record points to the control
+//     plane: internal/preview answers and passes requests on through DialApp.
+//     Once the address has moved, it redirects there.
+//
+// The names are unique over all clusters, so that an address can move. The
+// user can open one to everyone (PublishService).
 
 const nsAddresses = "deploy.addresses"
 
@@ -45,15 +53,51 @@ func (s *Service) loadAddresses(ctx context.Context) error {
 	for _, a := range as {
 		s.addresses[a.Name] = a
 	}
-	return nil
+	cs, err := s.clusterList(ctx)
+	for _, c := range cs {
+		if c.Domain != "" {
+			s.domains[c.ID] = c.Domain
+		}
+	}
+	return err
 }
 
-func (s *Service) addressURL(name string) string {
+// movedLocked is where the machines of its cluster answer for a, "" if they
+// do not: the caller holds mu.
+func (s *Service) movedLocked(a address) string {
+	d := s.domains[a.ClusterID]
+	if d == "" {
+		return ""
+	}
+	// Without a preview domain there is no other place for it.
+	if host := a.Name + "." + d; s.certs[host].valid(s.now()) || s.cfg.PreviewDomain == "" {
+		return "https://" + host
+	}
+	return ""
+}
+
+// urlLocked is where a is reachable now, "" if nowhere: the caller holds mu.
+func (s *Service) urlLocked(a address) string {
+	if u := s.movedLocked(a); u != "" || s.cfg.PreviewDomain == "" {
+		return u
+	}
 	scheme := "https"
 	if u, err := url.Parse(s.cfg.PublicURL); err == nil && u.Scheme != "" {
 		scheme = u.Scheme
 	}
-	return scheme + "://" + name + "." + strings.ToLower(strings.TrimSpace(s.cfg.PreviewDomain))
+	return scheme + "://" + a.Name + "." + strings.ToLower(strings.TrimSpace(s.cfg.PreviewDomain))
+}
+
+func (s *Service) addressURL(a address) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.urlLocked(a)
+}
+
+func (s *Service) domainOf(clusterID string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.domains[clusterID]
 }
 
 func (s *Service) addressOf(projectID, clusterID string) (address, bool) {
@@ -69,8 +113,8 @@ func (s *Service) addressOf(projectID, clusterID string) (address, bool) {
 
 // projectURL is where the project is reachable, "" if nowhere.
 func (s *Service) projectURL(projectID, clusterID string) string {
-	if a, ok := s.addressOf(projectID, clusterID); ok && s.cfg.PreviewDomain != "" {
-		return s.addressURL(a.Name)
+	if a, ok := s.addressOf(projectID, clusterID); ok {
+		return s.addressURL(a)
 	}
 	return ""
 }
@@ -95,7 +139,7 @@ func entry(svcs []clusterService, projectID string) int {
 
 // addressFor gives the project its address for a deployment after which the
 // cluster runs next, and returns the URL. Without a service that takes
-// requests, or without a preview domain, there is none.
+// requests, or without a domain, there is none.
 func (s *Service) addressFor(ctx context.Context, p core.Project, c core.Cluster, want string, next []clusterService) (string, error) {
 	if entry(next, p.ID) < 0 {
 		if want != "" {
@@ -103,7 +147,7 @@ func (s *Service) addressFor(ctx context.Context, p core.Project, c core.Cluster
 		}
 		return "", nil
 	}
-	if want == "" && s.cfg.PreviewDomain == "" {
+	if want == "" && s.cfg.PreviewDomain == "" && s.domainOf(c.ID) == "" {
 		return "", nil
 	}
 	return s.claimAddress(ctx, p, c, want)
@@ -119,11 +163,12 @@ func (s *Service) claimWanted(ctx context.Context, p core.Project, c core.Cluste
 }
 
 func (s *Service) claimAddress(ctx context.Context, p core.Project, c core.Cluster, want string) (string, error) {
-	if s.cfg.PreviewDomain == "" {
-		return "", invalidf("the project cannot have an address: no preview domain is configured on this server")
+	domain := cmp.Or(s.domainOf(c.ID), s.cfg.PreviewDomain)
+	if domain == "" {
+		return "", invalidf("the project cannot have an address: the cluster %s has no domain, and this server no preview domain", c.Name)
 	}
 	if want != "" && (!nameRE.MatchString(want) || len(want) > 63) {
-		return "", invalidf("the address %q must be a single name of lowercase letters, digits and dashes, which %s is added to", want, s.cfg.PreviewDomain)
+		return "", invalidf("the address %q must be a single name of lowercase letters, digits and dashes, which %s is added to", want, domain)
 	}
 	s.addressLock.Lock()
 	defer s.addressLock.Unlock()
@@ -146,10 +191,10 @@ func (s *Service) claimAddress(ctx context.Context, p core.Project, c core.Clust
 		}
 	}
 	if had && name == old.Name {
-		return s.addressURL(name), nil
+		return s.addressURL(old), nil
 	}
 	if by := s.addressTaken(ctx, name, p.ID, c.ID); by != "" {
-		return "", fmt.Errorf("%w: the address %s belongs to %s", core.ErrConflict, strings.TrimPrefix(s.addressURL(name), "https://"), by)
+		return "", fmt.Errorf("%w: the address %s.%s belongs to %s", core.ErrConflict, name, domain, by)
 	}
 	a := address{Name: name, ProjectID: p.ID, ClusterID: c.ID, CreatedAt: s.now(), Public: old.Public}
 	if err := kvPutJSON(ctx, s.store, nsAddresses, name, a); err != nil {
@@ -167,7 +212,8 @@ func (s *Service) claimAddress(ctx context.Context, p core.Project, c core.Clust
 	s.addresses[name] = a
 	s.mu.Unlock()
 	s.publishClusters()
-	return s.addressURL(name), nil
+	s.wakeCerts()
+	return s.addressURL(a), nil
 }
 
 // addressTaken names what else has the address. One whose project or cluster
@@ -223,20 +269,41 @@ func (s *Service) PublishService(ctx context.Context, id string, public bool) er
 		return err
 	}
 	a, has := s.addressOf(v.ProjectID, v.ClusterID)
-	if i := entry(svcs, v.ProjectID); !has || s.cfg.PreviewDomain == "" || i < 0 || svcs[i].ID != id {
+	if i := entry(svcs, v.ProjectID); !has || s.addressURL(a) == "" || i < 0 || svcs[i].ID != id {
 		return invalidf("no address leads to %s, so there is nothing to open", v.Name)
 	}
 	what, name, result := "close address", "", "behind the login"
 	if public {
 		what, name, result = "open address", v.Name, "open to everyone"
 	}
-	_, done := s.audit(core.AuditEntry{ClusterID: v.ClusterID, ProjectID: v.ProjectID, Action: what, Detail: s.addressURL(a.Name) + " (" + v.Name + ")"})
+	_, done := s.audit(core.AuditEntry{ClusterID: v.ClusterID, ProjectID: v.ProjectID, Action: what, Detail: s.addressURL(a) + " (" + v.Name + ")"})
 	if err := s.setPublic(ctx, v.ProjectID, v.ClusterID, name); err != nil {
 		done("failed: " + err.Error())
 		return err
 	}
-	done(result)
 	s.publishClusters()
+	if s.domainOf(v.ClusterID) != "" {
+		// The machines let requests in themselves. One that cannot be told now
+		// is told by the next look at it.
+		ms, err := s.clusterMachines(ctx, v.ClusterID)
+		if err != nil {
+			done("failed: " + err.Error())
+			return err
+		}
+		var late []string
+		for id, err := range s.syncMachines(context.WithoutCancel(ctx), ms, svcs, nil) {
+			if err != nil {
+				late = append(late, ms[slices.IndexFunc(ms, func(m clusterMachine) bool { return m.ID == id })].Name)
+			}
+		}
+		slices.Sort(late)
+		if len(late) > 0 && !public {
+			err := fmt.Errorf("%w: the address is closed, but %s could not be told yet and may still let everyone in; it is told as soon as it answers", core.ErrConflict, strings.Join(late, ", "))
+			done(err.Error())
+			return err
+		}
+	}
+	done(result)
 	return nil
 }
 
@@ -278,16 +345,29 @@ func (s *Service) closeUnlessSame(ctx context.Context, projectID, clusterID stri
 	return a.Public, nil
 }
 
-// App returns the project whose address name is, and whether everyone may
-// open it.
-func (s *Service) App(name string) (projectID string, public, ok bool) {
+// App returns what the address with this name stands for.
+func (s *Service) App(name string) (core.DeployedApp, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	a, ok := s.addresses[name]
-	return a.ProjectID, a.Public != "", ok
+	if !ok {
+		return core.DeployedApp{}, false
+	}
+	return core.DeployedApp{ProjectID: a.ProjectID, Public: a.Public != "", Origin: s.movedLocked(a)}, true
+}
+
+// AppAt returns the name of the address that the machines of a cluster answer
+// for as host.
+func (s *Service) AppAt(host string) (name string, ok bool) {
+	name, domain, _ := strings.Cut(host, ".")
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a, ok := s.addresses[name]
+	return name, ok && domain != "" && s.domains[a.ClusterID] == domain
 }
 
 // DialApp connects to the service the address leads to, where it runs now.
+// Only requests to the preview domain come this way.
 func (s *Service) DialApp(ctx context.Context, name string) (net.Conn, error) {
 	s.mu.Lock()
 	a, ok := s.addresses[name]

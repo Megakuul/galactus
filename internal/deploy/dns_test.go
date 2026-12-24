@@ -103,6 +103,15 @@ func TestClusterDNS(t *testing.T) {
 	if got["name.example.org"].State != core.DomainUnknown || got["ok.example.org"].State != core.DomainOK {
 		t.Errorf("%+v", got)
 	}
+	// The cluster's own domain is a wildcard, asked for by any name under it.
+	zone["galactus-dns-check.apps.example.net"] = []string{"192.0.2.1"}
+	w.svc.mu.Lock()
+	w.svc.cfg.PublicURL = "https://galactus.example"
+	w.svc.mu.Unlock()
+	w.setDomain("apps.example.net")
+	if d := states()["*.apps.example.net"]; d.State != core.DomainOK || d.ProjectID != "" || len(d.Records) != 1 {
+		t.Errorf("the domain of the cluster: %+v", d)
+	}
 	if _, err := w.svc.ClusterDNS(ctx, "nope"); !errors.Is(err, core.ErrNotFound) {
 		t.Errorf("no cluster: %v", err)
 	}

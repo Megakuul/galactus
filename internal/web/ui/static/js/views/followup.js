@@ -32,7 +32,7 @@ export function followUp(s) {
       v.enabled && list.length ? h('div', { class: 'list boxed' }, list.map((x) => {
         const sess = data.sessions.get(x.session_id);
         return h('a', { class: 'row', href: `/sessions/${x.session_id}` }, h('div', { class: 'row-body' },
-          h('div', { class: 'row-title' }, sess ? data.sessionTitle(sess) : x.session_id), h('div', { class: 'row-sub' }, followUpText(x))));
+          h('div', { class: 'row-title' }, sess ? data.sessionTitle(sess) : x.session_id), h('div', { class: 'row-sub is-full' }, followUpText(x))));
       })) : null);
   };
   const load = async () => {

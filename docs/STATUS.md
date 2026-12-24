@@ -639,7 +639,7 @@ ID, so its servers, services and backups stay as they are.
   log, links from before. Move, start from the backup, empty and restore were
   driven there before D92 only; deleting a cluster never was.
 
-- **Updates of the base system** (D113): in the same test with three virtual
+- **Updates of the base system** (D114): in the same test with three virtual
   servers, with the real update program, a real switch and a control plane that
   looks at them all the time. It waits for a deployment, switches without
   restarting the services, waits with the restart for a new kernel while another
@@ -758,7 +758,29 @@ Built on 2026-12-24 (`docs/cluster.md`, "Domains").
 - The section with and without services, copying, checking again, a check that
   fails: headless Chromium against the demo server, wide and phone-sized.
 
-Not run: a lookup of a real domain of a real cluster.
+- The lookup itself, by hand against real name servers: names with IPv4 and IPv6
+  addresses, and names that do not exist.
+
+Not run: the whole with a real cluster and its domains.
+
+### A domain per cluster (D113): what was run
+
+Built on 2026-12-24 (`docs/cluster.md`, "The domain of a cluster").
+
+- On the virtual servers of `checks.cluster`, with Pebble as the certificate
+  authority: a name that leads to several servers gets one certificate, which
+  all of them use; login, cookies, WebSocket and the redirect of the old address; opening and closing a
+  service; open addresses while the control plane is stopped; a server that
+  dies.
+- When a certificate is ordered, renewed and tried again, and what an address
+  is meanwhile: `internal/deploy/certs_test.go` with a stand-in for the
+  authority. The question about the login: `internal/preview` (`TestClusterGate`).
+- The button, the sheet, the wildcard record and the Deploy dialog: headless
+  Chromium against the demo server, wide and phone-sized. Saving the sheet was
+  not clicked there.
+
+Not run: a real domain with real DNS, a certificate from Let's Encrypt, the
+renewal of one on servers, and a browser going to the next server when one is gone.
 
 On nodes with a long working directory the tests that use Unix sockets need a
 short one: `galactus run -- bash -c 'export TMPDIR=/tmp; go test ...'`.
@@ -847,9 +869,9 @@ console in headless Chromium against the demo server, desktop and phone-sized:
 paste, drop, the file picker, removing, the picture view, a download, an idea's
 files in the new session also after a reload, a refused question. Not tried: a
 real model looking at a picture through Ask, Safari, Firefox, a real phone.
-`TestStartWithFiles` (files with the first message of a session) passes without
-the sandbox only; its `sandbox=true` case has not run anywhere yet, because
-nodes refuse a bubblewrap inside their container. The full suites ran on a node
+`TestStartWithFiles` (files with the first message of a session) passes in
+the real sandbox too, run on the server; nodes refuse a bubblewrap inside their
+container, so its `sandbox=true` case fails there. The full suites ran on a node
 beside the same tests on `main`: nothing else fails that does not fail there.
 `TestHostileNodeIsBounded` fails now and then on both.
 
@@ -874,17 +896,19 @@ beside the same tests on `main`: nothing else fails that does not fail there.
 - **Not tried:** real subscriptions, real Discord, a real machine whose helper
   is updated to know the message, the helper on Windows, the prompt history of
   agy's interactive mode, and how long rewriting a large database takes.
-- **Limit:** with the sandbox disabled, Antigravity still writes its
-  conversations into the account's directory, and deletion does not find them.
+- **Limit:** with the sandbox disabled, Antigravity still writes into the
+  account's directory. Deletion removes the project's conversations and logs
+  there, but not its entries in the index and the prompt history that all
+  conversations of the account share.
 
 ### Pictures before building (D107): what was run
 
 - Real, on 2026-12-24: an Antigravity 1.6.2 delegate generated a picture and
-  copied it into the working tree of its parent (1344x756, JPEG). Two runs of
-  `galactus imagine` afterwards reached the image model and were refused, by the
-  account's quota for pictures and by a lack of capacity at Google; both ended
-  with exit 69 and Google's text. **A run of `galactus imagine` that ends with
-  real pictures has not been seen**; with a stand-in for the agent it is tested.
+  copied it into the working tree of its parent (1344x756, JPEG).
+- Real, with the installed control plane: `galactus imagine` with two variants
+  made two pictures, each true to its variant. Two earlier runs were refused, by
+  the account's quota for pictures and by a lack of capacity at Google; both
+  ended with exit 69 and Google's text.
 - Real: a Codex delegate given a picture with `--file` described what it shows.
   **Not run:** a whole project from the first request over the pick to the
   finished build, and whether agents choose to show pictures when they should.
@@ -1024,8 +1048,8 @@ after them; a failed turn and a session that could not start; interrupted
 sessions, limited accounts, Antigravity; no closing before the check. Through
 the whole stack (`internal/e2e`, `TestQuestions`): an answer reaches a session
 that stopped and is not sent when `galactus ask` got it. Settings > Follow-up
-was looked at in headless Chromium against the demo server, light, desktop only;
-the line in a session's side panel was not. The tests that need bubblewrap were
+and the line in a session's side panel were looked at in headless Chromium
+against the demo server, light; the settings also phone-sized. The tests that need bubblewrap were
 not run for this: the job containers of the nodes refuse to set a hostname. A
 session of a blocked user is left alone until they are unblocked (tested with a
 stand-in guard). `TestCommitsOfTwoUsers/bare` fails with and without this

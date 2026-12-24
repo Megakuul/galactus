@@ -66,6 +66,9 @@ type Config struct {
 	// It needs a wildcard DNS record and must not be a parent or child of the
 	// PublicURL host. Empty disables previews.
 	PreviewDomain string `json:"preview_domain"`
+	// ACMEDirectory is the certificate authority for the addresses of projects
+	// under a cluster's own domain. Empty: Let's Encrypt.
+	ACMEDirectory string `json:"acme_directory"`
 	// TrustProxy makes galactusd take the client address from the last
 	// X-Forwarded-For element. Set it only behind a reverse proxy.
 	TrustProxy bool `json:"trust_proxy"`
