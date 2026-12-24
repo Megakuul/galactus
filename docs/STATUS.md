@@ -280,16 +280,19 @@ its first message.
   minute it was given, with SSH's error and that the disk is untouched, and the
   real installer lets the key in. What the script says in each case of failure is
   tested with stand-ins (`TestInstallScript`).
+  `TestServerInstallOtherLinux` (2026-12-24, emulated, 12 minutes) does the same on
+  Debian 13, whose sshd gets the keys only from an `AuthorizedKeysCommand`: the
+  key is added below the one that is there, the installer starts and takes it,
+  and after a power cycle Debian is back.
 - **Windows**: `.github/workflows/windows.yml` on Windows Server, started by hand
   since D53 (before, at every push).
 
 Not run:
 
 - UEFI, a real rented server, a server without DHCP (the installer keeps its
-  addresses, the installed system asks for one by DHCP and is not reached), a
-  machine that runs another Linux than NixOS, aarch64, real hardware.
-- `AuthorizedKeysCommand`, and the restart that brings the old system back after a
-  failure: the first is not looked at, the second follows from the untouched disk.
+  addresses, the installed system asks for one by DHCP and is not reached),
+  aarch64, real hardware. On Debian the installation was not taken further than
+  the start of the installer, which is the same from there on.
 - The installation from the console on the real server: whether its 4 GB hold
   the evaluation next to running sessions.
 - The update of a machine from GitHub itself, and a restart for a new kernel.
