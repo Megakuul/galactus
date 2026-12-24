@@ -912,11 +912,15 @@ beside the same tests on `main`: nothing else fails that does not fail there.
 - Real, on 2026-12-24: an Antigravity 1.6.2 delegate generated a picture and
   copied it into the working tree of its parent (1344x756, JPEG).
 - Real, with the installed control plane: `galactus imagine` with two variants
-  made two pictures, each true to its variant. Two earlier runs were refused, by
-  the account's quota for pictures and by a lack of capacity at Google; both
-  ended with exit 69 and Google's text.
+  made two pictures; the one that was opened matched its variant. Three other
+  runs were refused, by the account's quota for pictures or by a lack of
+  capacity at Google; all ended with exit 69 and Google's text.
 - Real: a Codex delegate given a picture with `--file` described what it shows.
-  **Not run:** a whole project from the first request over the pick to the
+- Real: a Claude Opus delegate given a picture of this repository with `--file`
+  built it as a WebGL scene in one HTML file, without using the picture itself.
+  Rendered in Chromium at 1672x941 and compared by eye: the same composition,
+  with simpler surfaces.
+- **Not run:** a whole project from the first request over the pick to the
   finished build, and whether agents choose to show pictures when they should.
 - `internal/e2e` (`TestPickAPicture`): an agent asks with two pictures and ends
   its turn, the pick arrives as its next message. The whole suite passed without
@@ -925,8 +929,8 @@ beside the same tests on `main`: nothing else fails that does not fail there.
 - Chromium against the demo, 1300 and 400 px wide: pictures on Home and in a
   session, the large view, picking from there closes the question.
 - Discord with the fake API only.
-- An answer given after a handoff goes to the session that asked. If that one
-  is closed, the successor has to fetch it with `galactus answer`.
+- An answer given after a handoff reaches the session that goes on
+  (`TestFollowUpAnswerAfterHandoff`).
 
 ## Backlog
 

@@ -96,6 +96,21 @@ func TestFollowUpAnswer(t *testing.T) {
 	}
 }
 
+// What a session asked before a handoff is answered to the one that goes on.
+func TestFollowUpAnswerAfterHandoff(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	s := h.rested("say:asked")
+	q := h.inbox.ask(s.ID)
+	ns, err := h.m.Handoff(ctx, s.ID, core.HandoffTarget{AccountID: "claude-b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.waitState(ns.ID, core.SessionIdle)
+	h.inbox.answer(q, true)
+	h.follow(ns.ID, core.SessionIdle)
+	h.waitEvent(ns.ID, 0, core.EventUser, "Answer: that one")
+}
+
 // A session at its limit gets the answer when that lifts, also where it would
 // not continue by itself.
 func TestFollowUpAnswerAfterLimit(t *testing.T) {
