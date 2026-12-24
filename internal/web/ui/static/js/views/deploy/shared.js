@@ -7,7 +7,7 @@ import * as api from '../../core/api.js';
 import * as data from '../../core/data.js';
 import { sheet, confirm, busy, field, select, toggle, setting, note, toast, toastError, errorBox } from '../../ui/kit.js';
 import { fmtDuration, secondsBetween, isZeroTime, shortID, shortCommit } from '../../lib/format.js';
-import { rollbackCommit } from '../../lib/cluster.js';
+import { rollbackCommit, projectURL, addressName, addressProblem } from '../../lib/cluster.js';
 
 export const ENDED = new Set(['live', 'failed', 'rolled_back', 'canceled']);
 export const inProgress = (d) => !!d && !ENDED.has(d.state);
@@ -158,7 +158,7 @@ const alreadyRunning = (cluster, projectID) => {
  */
 export async function openDeploySheet(ctx, { projectID = '', clusterID = '', ref = '', session = null, onstart } = {}) {
   try {
-    await data.need('projects', 'clusters');
+    await data.need('projects', 'clusters', 'meta');
   } catch (err) {
     toastError(err);
     return;
@@ -182,11 +182,26 @@ export async function openDeploySheet(ctx, { projectID = '', clusterID = '', ref
     const projectField = checkedField('Project', projectSel);
     const clusterField = checkedField('Cluster', clusterSel);
 
+    // The name of the project's address; empty leaves it to the server.
+    const domain = data.meta.value?.preview_domain || '';
+    const nameIn = textInput({ class: 'input mono grow', maxlength: '63', 'aria-label': 'Address' });
+    const nameField = checkedField('Address', h('div', { class: 'dp-address' }, nameIn, h('span', { class: 'mono muted' }, `.${domain}`)),
+      'Where the project is reachable, behind your Galactus login. It keeps the address until you change it here.');
+    let typed = false;
+    const suggest = () => {
+      const p = data.projects.get(projectSel.value);
+      const url = projectURL(data.clusters.get(clusterSel.value), projectSel.value);
+      if (!typed) nameIn.value = url ? new URL(url).hostname.split('.')[0] : '';
+      nameIn.placeholder = p ? addressName(p.slug || p.name) : 'name';
+    };
+    suggest();
+    nameIn.addEventListener('input', () => { typed = nameIn.value !== ''; nameField.setError(''); });
+
     const skipNote = note('Without it there is no snapshot of the data from right before this deploy. If the new version damages data, the newest backup you can restore is the last scheduled one.', { tone: 'warning', icon: 'alert' });
     skipNote.hidden = true;
     const skip = toggle(false, (on) => { skipNote.hidden = !on; }, 'Skip the backup before this deploy');
-    projectSel.addEventListener('change', () => projectField.setError(''));
-    clusterSel.addEventListener('change', () => clusterField.setError(''));
+    projectSel.addEventListener('change', () => { projectField.setError(''); suggest(); });
+    clusterSel.addEventListener('change', () => { clusterField.setError(''); suggest(); });
 
     const errEl = h('div');
     const go = h('button', { class: 'btn btn-primary', type: 'submit', form: formID }, icon('rocket'), 'Deploy');
@@ -195,11 +210,14 @@ export async function openDeploySheet(ctx, { projectID = '', clusterID = '', ref
       const cluster = data.clusters.get(clusterSel.value);
       if (!projectSel.value) projectField.setError('Choose the project to deploy.');
       if (!cluster) clusterField.setError('Choose the cluster to deploy to.');
-      if (!projectSel.value || !cluster) return;
+      const address = nameIn.value.trim().toLowerCase();
+      const wrong = address && addressProblem(address);
+      if (wrong) nameField.setError(wrong);
+      if (!projectSel.value || !cluster || wrong) return;
       const d = await busy(go, async () => {
         errEl.replaceChildren();
         try {
-          return await api.deploy.start({ project_id: projectSel.value, session_id: session ? session.id : undefined, cluster: cluster.id, ref: refIn.value.trim(), skip_backup: skip.input.checked });
+          return await api.deploy.start({ project_id: projectSel.value, session_id: session ? session.id : undefined, cluster: cluster.id, ref: refIn.value.trim(), address: address || undefined, skip_backup: skip.input.checked });
         } catch (err) {
           if (err.status !== 409) throw err;
           // The refusal may be about something else than another deployment.
@@ -208,6 +226,14 @@ export async function openDeploySheet(ctx, { projectID = '', clusterID = '', ref
         }
       }, null);
       if (!d) return;
+      if (d.session) {
+        // The project does not say yet what it runs: an agent sees to that and deploys.
+        data.sessions.upsert(d.session);
+        close();
+        toast(session ? 'The project cannot be deployed yet. This session was asked to change that and to deploy it.' : 'An agent makes the project deployable and then deploys it.', { tone: 'ok' });
+        if (!session) ctx.navigate(`/sessions/${encodeURIComponent(d.session.id)}`);
+        return;
+      }
       data.deployments.upsert(d);
       onstart?.(d);
       close();
@@ -216,11 +242,13 @@ export async function openDeploySheet(ctx, { projectID = '', clusterID = '', ref
     };
     return {
       body: h('form', { class: 'dp-form', id: formID, onsubmit: submit, novalidate: true },
-        session ? h('p', { class: 'muted small' }, 'Deploys the services that galactus.json declares, from the tip of ', h('span', { class: 'mono' }, session.branch || 'the session branch'), '.') : projectField,
+        session ? h('p', { class: 'muted small' }, 'Deploys the tip of ', h('span', { class: 'mono' }, session.branch || 'the session branch'), '.') : projectField,
         clusterField,
+        domain ? nameField : null,
         session ? null : field('Commit or ref', refIn, 'A commit hash, branch or tag. Empty deploys the tip of the default branch.'),
         h('div', { class: 'dp-box' }, setting('Skip the backup', 'Services that keep data are backed up first, and a failed backup stops the deploy.', skip)),
-        skipNote, errEl),
+        skipNote, errEl,
+        h('p', { class: 'muted small' }, 'If the project has never been deployed, an agent prepares it first. You need to do nothing for that.')),
       foot: [h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => close() }, 'Cancel'), go],
     };
   });

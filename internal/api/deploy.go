@@ -133,12 +133,21 @@ func (s *Server) startDeployment(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusBadRequest, "project_id and cluster are required")
 		return
 	}
-	dep, err := d.Deploy(r.Context(), in)
+	// A project that does not say what it runs gets a session that sees to
+	// it and deploys. The route is for administrators, who may drive agents.
+	out, err := s.deploySetup.Deploy(r.Context(), in)
 	if err != nil {
 		s.writeErr(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, dep)
+	if out.Session != nil {
+		if out.Started {
+			s.bind(r, out.Session.ID)
+		}
+		writeJSON(w, http.StatusAccepted, map[string]any{"session": out.Session})
+		return
+	}
+	writeJSON(w, http.StatusOK, out.Deployment)
 }
 
 func (s *Server) getDeployment(w http.ResponseWriter, r *http.Request) {

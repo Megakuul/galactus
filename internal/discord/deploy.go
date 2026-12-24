@@ -70,6 +70,9 @@ func (b *Bot) onDeployment(ctx context.Context, d core.Deployment) {
 	switch d.State {
 	case core.DeployLive:
 		text = fmt.Sprintf("✅ %s is live on %s.", commitText(d.Commit), cluster)
+		if d.URL != "" {
+			text += " " + d.URL
+		}
 	case core.DeployFailed:
 		reason := strings.TrimSpace(d.Error)
 		if reason == "" {
@@ -359,10 +362,18 @@ func (b *Bot) where(ctx context.Context, projectID string) string {
 
 func (b *Bot) doDeploy(ctx context.Context, projectID, clusterID string) string {
 	// No session and no Ref: the tip of the default branch (core contract).
-	d, err := b.deps.Deployments.Deploy(ctx, core.DeployRequest{ProjectID: projectID, Cluster: clusterID})
+	out, err := b.deploySetup.Deploy(ctx, core.DeployRequest{ProjectID: projectID, Cluster: clusterID})
 	if err != nil {
 		return deployErr("Could not deploy", err)
 	}
+	if x := out.Session; x != nil {
+		text := "🛠️ The project does not say yet what it runs. A session prepares it and then deploys it"
+		if th, err := b.ensureThread(ctx, *x); err == nil {
+			return text + ": <#" + th + ">"
+		}
+		return text + fmt.Sprintf(" (`%s`).", shortID(x.ID))
+	}
+	d := *out.Deployment
 	cluster := b.clusterLabel(ctx, d.ClusterID)
 	return fmt.Sprintf("🚀 Deploying %s to %s.%s", commitText(d.Commit), cluster, b.where(ctx, projectID))
 }

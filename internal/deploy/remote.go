@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"regexp"
 	"strconv"
 	"strings"
@@ -49,6 +50,10 @@ type remote interface {
 
 	// disconnect drops the shared connection to the machine.
 	disconnect(t clusterMachine)
+	// dial opens a TCP connection from the machine to addr.
+	dial(ctx context.Context, t clusterMachine, addr string) (net.Conn, error)
+	// close ends what dial keeps open.
+	close()
 }
 
 type backupCreds struct {
@@ -106,6 +111,7 @@ type remoteBackupState struct {
 type sshRemote struct {
 	x    *sshExec
 	base string // remoteBase, overridden in tests that run scripts locally
+	tun  tunnels
 
 	cluster clusterDirs
 }
@@ -162,7 +168,16 @@ func (r *sshRemote) pin(ctx context.Context, t clusterMachine) (string, error) {
 	return r.x.pin(ctx, t)
 }
 
-func (r *sshRemote) disconnect(t clusterMachine) { r.x.closeMaster(t) }
+func (r *sshRemote) disconnect(t clusterMachine) {
+	r.x.closeMaster(t)
+	r.tun.drop(t.ID, nil)
+}
+
+func (r *sshRemote) dial(ctx context.Context, t clusterMachine, addr string) (net.Conn, error) {
+	return r.tun.dial(ctx, t, r.x.keyPath(t.KeyID), addr)
+}
+
+func (r *sshRemote) close() { r.tun.closeAll() }
 
 func keyValues(out []byte) map[string]string {
 	m := map[string]string{}

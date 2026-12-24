@@ -5,7 +5,7 @@
       "notes": {
         "package": "go-service",
         "memory_mb": 128,
-        "domains": ["notes.example.org"],
+        "public": true,
         "health_path": "/health",
         "persistent": true
       }

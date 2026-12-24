@@ -179,7 +179,7 @@ func (s *Server) openPreview(w http.ResponseWriter, r *http.Request, id string) 
 	switch r.Header.Get("Sec-Fetch-Site") {
 	case "", "same-origin", "none":
 	default:
-		page(w, http.StatusOK, "Open this preview? It shows what an agent built, served from one of your nodes.",
+		page(w, http.StatusOK, "Open this preview? It shows what an agent built.",
 			[2]string{self, "Open the preview"})
 		return
 	}

@@ -45,12 +45,13 @@ The language guides below give the exact commands per language.
 Ask with `galactus ask --no-wait` and keep working on the rest before you:
 add a paid or external service or account; add a dependency with a copyleft or unknown licence;
 change a public API, file format or database schema that existing data or clients rely on;
-delete or irreversibly migrate data; deploy a project to production for the first time.
+delete or irreversibly migrate data; deploy when nobody asked for it.
+A deployment that was asked for needs no further question: write `galactus.json` if it is missing. The address comes from Galactus.
 Decide yourself and record it in `docs/DECISIONS.md`: choosing between comparable small libraries, internal structure, names, test layout.
 
 ## Deployments
 
-- A deployable service is a package of the flake and an entry under `cluster.services` in `galactus.json`. It listens on `$HOST:$PORT`, logs to standard output and ends on SIGTERM.
+- A deployable service is a package of the flake and an entry under `cluster.services` in `galactus.json`. The one people open has `"public": true`. It listens on `$HOST:$PORT`, logs to standard output and ends on SIGTERM.
 - Every service with a port has a `health_path` that proves it works (an endpoint that touches its database), not only that the process runs.
 - Persistent data goes into `$STATE_DIRECTORY` (`"persistent": true`) and nowhere else. It is copied while the service runs: use a database that survives a power cut, or write dumps there.
 - `checks.<system>.vm`: a NixOS VM test that runs the package as a cluster would (dynamic user, `StateDirectory`, `HOST` and `PORT`) and asks the declared health path.

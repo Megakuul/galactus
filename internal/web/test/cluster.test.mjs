@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { reserved, byProject, rollbackCommit, machineState, serviceState, nameProblem } from '../ui/static/js/lib/cluster.js';
+import { reserved, byProject, rollbackCommit, machineState, serviceState, nameProblem, projectURL, addressName, addressProblem } from '../ui/static/js/lib/cluster.js';
 
 const svc = (name, project_id, machine_id, memory_mb) => ({ name, project_id, machine_id, spec: { memory_mb } });
 const dep = (commit, state, project_id = 'p', cluster_id = 'c') => ({ commit, state, project_id, cluster_id });
@@ -42,4 +42,15 @@ test('states', () => {
 test('names of clusters and machines', () => {
   assert.equal(nameProblem('node-1'), '');
   for (const bad of ['', 'Node', '-a', 'a.b']) assert.notEqual(nameProblem(bad), '', bad);
+});
+
+test('the address of a project', () => {
+  const c = { services: [{ project_id: 'p' }, { project_id: 'p', url: 'https://shop.preview.test' }, { project_id: 'q' }] };
+  assert.equal(projectURL(c, 'p'), 'https://shop.preview.test');
+  assert.equal(projectURL(c, 'q'), '');
+  assert.equal(projectURL(undefined, 'p'), '');
+  assert.equal(addressName('My  Shop!'), 'my-shop');
+  assert.equal(addressName('***'), 'app');
+  for (const good of ['a', 'my-shop', '2048']) assert.equal(addressProblem(good), '', good);
+  for (const bad of ['', '-a', 'a-', 'a.b', 'A', 'a'.repeat(64)]) assert.notEqual(addressProblem(bad), '', bad);
 });

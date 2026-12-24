@@ -47,6 +47,9 @@ const (
 // ticket is a token or a cookie: what it opens, for which login, until when.
 type ticket struct {
 	preview string
+	// project of the preview. The name of a deployed project can pass to
+	// another one, which the ticket does not open.
+	project string
 	login   string
 	expires time.Time
 }
@@ -102,7 +105,8 @@ func (s *Service) OpenURL(_ context.Context, previewID, login string) (string, e
 	if login == "" {
 		return "", invalid("a login session is required")
 	}
-	if _, ok := s.lookup(previewID); !ok {
+	p, ok := s.lookup(previewID)
+	if !ok {
 		return "", fmt.Errorf("preview %q: %w", previewID, core.ErrNotFound)
 	}
 	tok, err := randomSecret()
@@ -111,7 +115,7 @@ func (s *Service) OpenURL(_ context.Context, previewID, login string) (string, e
 	}
 	now := s.now()
 	s.mu.Lock()
-	put(s.tokens, hashSecret(tok), ticket{preview: previewID, login: login, expires: now.Add(tokenTTL)}, maxTokens, now)
+	put(s.tokens, hashSecret(tok), ticket{preview: previewID, project: p.ProjectID, login: login, expires: now.Add(tokenTTL)}, maxTokens, now)
 	s.mu.Unlock()
 	return s.origin(previewID) + authPath + "?t=" + tok, nil
 }
@@ -175,7 +179,7 @@ func (s *Service) sweep() {
 
 // redeem takes a token out of circulation and reports whether it opens the
 // preview. Every token can be presented once, whether or not it fits.
-func (s *Service) redeem(tok, previewID string) (ticket, bool) {
+func (s *Service) redeem(tok string, p core.Preview) (ticket, bool) {
 	if len(tok) != 43 {
 		return ticket{}, false
 	}
@@ -184,7 +188,7 @@ func (s *Service) redeem(tok, previewID string) (ticket, bool) {
 	t, ok := s.tokens[key]
 	delete(s.tokens, key)
 	s.mu.Unlock()
-	if !ok || t.preview != previewID || !s.now().Before(t.expires) {
+	if !ok || t.preview != p.ID || t.project != p.ProjectID || !s.now().Before(t.expires) {
 		return ticket{}, false
 	}
 	return t, true
@@ -197,10 +201,12 @@ func (s *Service) grant(w http.ResponseWriter, t ticket) error {
 		return err
 	}
 	now := s.now()
-	g := ticket{preview: t.preview, login: t.login, expires: now.Add(grantTTL)}
+	g := ticket{preview: t.preview, project: t.project, login: t.login, expires: now.Add(grantTTL)}
+	_, app := s.appNamed(t.preview)
 	s.mu.Lock()
 	// The preview may have been deleted between redeem and here.
 	_, exists := s.previews[t.preview]
+	exists = exists || app
 	if exists {
 		put(s.grants, hashSecret(value), g, maxGrants, now)
 	}
@@ -225,7 +231,7 @@ func (s *Service) grant(w http.ResponseWriter, t ticket) error {
 
 // authorize returns the grant a request carries for the preview, if any. The
 // cookie of another preview, or of the UI, opens nothing here.
-func (s *Service) authorize(r *http.Request, previewID string) (key string, g ticket, ok bool) {
+func (s *Service) authorize(r *http.Request, p core.Preview) (key string, g ticket, ok bool) {
 	now := s.now()
 	for _, c := range r.CookiesNamed(s.cookieName) {
 		if len(c.Value) != 43 {
@@ -235,7 +241,7 @@ func (s *Service) authorize(r *http.Request, previewID string) (key string, g ti
 		s.mu.RLock()
 		g, ok := s.grants[key]
 		s.mu.RUnlock()
-		if !ok || g.preview != previewID {
+		if !ok || g.preview != p.ID || g.project != p.ProjectID {
 			continue
 		}
 		if !now.Before(g.expires) {

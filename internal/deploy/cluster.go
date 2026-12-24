@@ -194,6 +194,13 @@ func (s *Service) Clusters(ctx context.Context) ([]core.ClusterView, error) {
 			v.Services = append(v.Services, c)
 		}
 	}
+	for _, a := range s.addresses {
+		if v := at[a.ClusterID]; v != nil {
+			if i := entry(v.Services, a.ProjectID); i >= 0 {
+				v.Services[i].URL = s.addressURL(a.Name)
+			}
+		}
+	}
 	return out, nil
 }
 
@@ -880,7 +887,7 @@ func (s *Service) checkHealth(ctx context.Context, ms []clusterMachine, svcs []c
 			return fmt.Errorf("the machine of %s is gone", v.Name)
 		}
 		p := healthProbe{ServiceID: v.ID, Strict: v.Spec.HealthPath != "", Seconds: v.Spec.HealthSeconds}
-		if v.Spec.HealthPath != "" || len(v.Spec.Domains) > 0 {
+		if v.Spec.HealthPath != "" || v.Spec.Public || len(v.Spec.Domains) > 0 {
 			p.URL = "http://" + serviceAddr(v, ms) + cmp.Or(v.Spec.HealthPath, "/")
 		}
 		if err := s.rem.clusterHealth(ctx, ms[i], p, log); err != nil {

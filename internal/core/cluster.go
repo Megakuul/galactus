@@ -59,10 +59,13 @@ const (
 // ClusterServiceSpec is what a project declares for a service (galactus.json,
 // "cluster"), with the defaults filled in.
 type ClusterServiceSpec struct {
-	Package       string            `json:"package"`
-	Command       []string          `json:"command"`
-	MemoryMB      int               `json:"memory_mb"`
-	Domains       []string          `json:"domains,omitempty"`
+	Package  string   `json:"package"`
+	Command  []string `json:"command"`
+	MemoryMB int      `json:"memory_mb"`
+	Domains  []string `json:"domains,omitempty"`
+	// Public marks the one service of the project that its address under the
+	// preview domain leads to.
+	Public        bool              `json:"public,omitempty"`
 	HealthPath    string            `json:"health_path,omitempty"`
 	HealthSeconds int               `json:"health_timeout_seconds"`
 	Env           map[string]string `json:"env,omitempty"`
@@ -90,6 +93,8 @@ type ClusterService struct {
 	// Observed, not stored.
 	State  ClusterServiceState `json:"state,omitempty"`
 	Moving bool                `json:"moving,omitempty"`
+	// URL is the project's address in this cluster, on the service it leads to.
+	URL string `json:"url,omitempty"`
 }
 
 // ClusterView is a cluster with what is in it.

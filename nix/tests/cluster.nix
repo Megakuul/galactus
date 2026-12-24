@@ -16,7 +16,8 @@
 #      its persistent service is started elsewhere from the backup;
 #   8. backups set up in the console reach the servers without a deployment,
 #      run there on their own, and leave them when they are switched off;
-#   9. another cluster has nothing of all this, and an empty one can go.
+#   9. the control plane passes requests for the project's address on over SSH;
+#  10. another cluster has nothing of all this, and an empty one can go.
 #
 # There is no network: the project's flake has no inputs and builds with a
 # busybox that the build sandbox of the machines has under /tools.
@@ -185,6 +186,8 @@ pkgs.testers.runNixOSTest {
           for name in servers:
               assert control.succeed(ask(name)) == f"v1 {where('web')}"
               assert control.succeed(ask(name, "/data")) == f"v1 {where('data')} 0"
+          # The control plane reaches it for the project's address.
+          assert control.succeed(f"{DRV} ask demo /") == f"v1 {where('web')}"
           # Another domain gets no certificate.
           control.fail(f"curl -ksS --resolve other.test:443:{ADDR['m1']} https://other.test/")
           # The services' ports are not reachable from outside the tunnel.
@@ -206,6 +209,7 @@ pkgs.testers.runNixOSTest {
           to = next(n for n in servers if n not in (holder, where("web")))
           print(control.succeed(f"{DRV} move hetzer data {to} 2>&1"))
           assert control.succeed(ask("m1", "/data")) == f"v1 {to} 3"
+          assert control.succeed(f"{DRV} ask demo /data") == f"v1 {to} 3"
 
       with subtest("changed backup settings reach the servers without a deployment"):
           holder = servers[where("data")]

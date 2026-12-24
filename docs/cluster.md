@@ -83,7 +83,14 @@ find out who answers there.
 
 ## Declare services
 
-In `galactus.json` at the root of the project's repository. It names no
+You need not write this yourself. **Deploy** on a project whose default branch
+has no `galactus.json`, or one that is refused, starts a session that writes it
+with the packages it needs, ships it and deploys. The session is told not to
+ask you about it. Started again while it works, you get to the same session.
+From a session, **Deploy this branch** gives the task to that session. A commit
+you name is deployed as it is, or refused.
+
+The declaration is in `galactus.json` at the root of the project's repository. It names no
 cluster: the same declaration is used for whichever one you deploy to. The file
 is read from the commit being deployed. Agents write it, so unknown fields,
 wrong types and unsafe values are errors that name the place and are reported
@@ -98,6 +105,7 @@ all at once. `targets`, from before there were clusters, is refused.
         "package": "web",
         "command": ["bin/web", "--production"],
         "memory_mb": 512,
+        "public": true,
         "domains": ["shop.example.org"],
         "health_path": "/healthz",
         "env": { "LOG_LEVEL": "info" }
@@ -113,8 +121,9 @@ all at once. `targets`, from before there were clusters, is refused.
 | `package` | a package of the project's flake (`packages.<system>.<name>`) | the service's name |
 | `command` | program inside the package, and its arguments | `bin/<package>` |
 | `memory_mb` | reserved on the machine, and the hard limit | 256 |
-| `domains` | host names requests arrive for | none: only other services reach it |
-| `health_path` | must answer with 2xx or 3xx before a version counts as good. Without it any answer below 500 will do for a service with domains; one without either has to stay up for ten seconds | |
+| `public` | the project's [address](#the-address-of-a-project) leads to this service. One per project | false; without any, the only service with `domains` |
+| `domains` | host names of your own requests arrive for | none |
+| `health_path` | must answer with 2xx or 3xx before a version counts as good. Without it any answer below 500 will do for a service that is public or has domains; one without any of these has to stay up for ten seconds | |
 | `health_timeout_seconds` | how long to wait for that | 60 |
 | `env` | environment variables. The file is in the repository: no secrets | |
 | `persistent` | the service has a directory that is kept, backed up and moved with it | false |
@@ -140,7 +149,8 @@ there. Only committed content is deployed: the given commit, else the tip of the
 session's branch, else the tip of the default branch. For a deployment,
 Galactus
 
-1. checks the declaration, that no other project in this cluster has the domains, and
+1. checks the declaration (see [above](#declare-services) for what happens
+   without one), that no other project in this cluster has the domains, and
    that every service has a place;
 2. backs up the persistent services. A session cannot skip that (D22). Without a
    [backup repository](#backups) a deployment with persistent services is
@@ -210,9 +220,29 @@ If no server of a cluster answers, the fault is more likely in between, and
 nothing of it is moved, even if another cluster answers. When a silent server comes back, it is told what it
 should run now, and stops the rest.
 
+## The address of a project
+
+With a [preview domain](deploy.md) configured, every deployed project is
+reachable at `<name>.<preview domain>`. You choose the name in the Deploy
+dialog; otherwise it is made from the project's name, with the cluster's name
+or a number behind it if that is taken. The project keeps it, whoever deploys
+next, until you change it there. A changed name works at once, and the one
+before stops. A project has an address of its own in each cluster.
+
+There is nothing to set up: the wildcard record and the certificates are those
+of the previews. The control plane answers for the name and passes requests on
+to the machine the service is on, over an SSH connection to it, also after the
+service has moved. Two things follow:
+
+- **It needs a Galactus login** with access to the project, like a preview
+  (D18). For a site that others can open, use `domains`.
+- It does not answer while the control plane is away. `domains` do.
+
+The app sees its public name in `Host`, and `X-Forwarded-Proto`.
+
 ## Domains
 
-Every server runs a reverse proxy (Caddy) that knows all domains of its cluster and passes
+For host names of your own. Every server runs a reverse proxy (Caddy) that knows all domains of its cluster and passes
 requests on through the private network. So point the DNS records of your
 domains to any one of that cluster's servers. That server fetches the certificates from
 Let's Encrypt when the first request arrives.
@@ -344,6 +374,10 @@ With the system `ssh`, started with exactly these properties:
 | `ForwardAgent=no`, `ForwardX11=no`, `ClearAllForwardings=yes` | nothing is forwarded |
 | `ControlMaster=auto`, `ControlPath`, `ControlPersist=60` | one connection is reused |
 | `ConnectTimeout=15`, `ServerAliveInterval=15`, `ServerAliveCountMax=3` | a dead server is noticed within a minute |
+
+Requests to the address of a project are the exception: galactusd carries them
+over one SSH connection per machine that it opens itself, with the same key and
+the same pinned host key, instead of a process per connection.
 
 The remote command is always the fixed words `bash -s`. What should run travels
 as a script on standard input, so nothing a project says is parsed by a login

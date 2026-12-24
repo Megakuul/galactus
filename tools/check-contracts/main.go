@@ -63,6 +63,10 @@ var allowedImports = map[string][]string{
 	// The repository of project data comes from the backup settings.
 	"deploy": {"backup"},
 	"node":   {"wsync"},
+	// Deploy, for a project that does not say yet what it runs, starts a
+	// session, from the console and from Discord.
+	"api":     {"deploysetup"},
+	"discord": {"deploysetup"},
 }
 
 // allowedTestImports are allowed in _test.go files only.

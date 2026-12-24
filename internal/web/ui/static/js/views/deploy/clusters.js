@@ -250,12 +250,13 @@ function serviceRow() {
   let sig = '';
   el.update = (next) => {
     v = next;
-    const s = JSON.stringify([v.name, v.state, v.moving, v.machine_id, machineName(v), v.spec, v.move_error]);
+    const s = JSON.stringify([v.name, v.state, v.moving, v.machine_id, machineName(v), v.spec, v.url, v.move_error]);
     if (s === sig) return;
     sig = s;
     mount(top, h('span', { class: 'dp-dep-name truncate grow' }, v.name), pill(...serviceState(v)), more);
     mount(meta, tag(machineName(v), { icon: 'production', title: 'The machine it runs on' }), h('span', { class: 'num' }, mem(v.spec.memory_mb)),
       v.spec.persistent ? tag('keeps data', { icon: 'database' }) : null,
+      v.url ? h('a', { href: v.url, target: '_blank', rel: 'noopener' }, v.url.replace(/^https?:\/\//, '')) : null,
       (v.spec.domains || []).map((d) => h('a', { href: `https://${d}`, target: '_blank', rel: 'noopener' }, d)));
     problem.hidden = !v.move_error;
     problem.textContent = v.move_error ? `It could not be moved: ${v.move_error}` : '';
@@ -360,7 +361,7 @@ function clusterBlock(s, ctx, id) {
   const machineSec = section('Servers', { actions: button('Add a server', { icon: 'plus', size: 'sm', onclick: add }) });
   machineSec.append(machines);
   const dns = h('div', { class: 'section', hidden: true });
-  const nothing = empty('rocket', 'Nothing runs here yet', 'A project says in galactus.json, under "cluster", which services it has. Then deploy it here.',
+  const nothing = empty('rocket', 'Nothing runs here yet', 'Deploy a project here. If it has never been deployed, an agent prepares it first.',
     button('Deploy…', { icon: 'rocket', onclick: () => openDeploySheet(ctx, { clusterID: id }) }), { compact: true });
   const projectSec = section('Services');
   projectSec.append(projects, nothing);

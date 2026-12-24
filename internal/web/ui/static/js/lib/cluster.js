@@ -22,6 +22,15 @@ export function rollbackCommit(deps, projectID, clusterID) {
   return ran.find((d) => d.commit !== ran[0].commit)?.commit || '';
 }
 
+/** Where the project is reachable in a cluster, or ''. */
+export const projectURL = (cluster, projectID) => cluster?.services.find((v) => v.project_id === projectID && v.url)?.url || '';
+
+/** The name a project gets under the preview domain when none is chosen, as the server makes it. */
+export const addressName = (name) => String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 50).replace(/^-+|-+$/g, '') || 'app';
+
+/** Why `name` cannot be a project's address, or ''. */
+export const addressProblem = (name) => (/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(name) ? '' : 'Lowercase letters, digits and dashes, at most 63.');
+
 /** [text, tone] of a machine's state. */
 export function machineState(m) {
   if (!m.reachable) return ['no answer', 'danger'];

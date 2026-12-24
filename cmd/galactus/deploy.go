@@ -101,7 +101,7 @@ func (a *app) cmdClusters(args []string) int {
 		}
 		fmt.Fprintf(tw, "%s\t%d of %d\t%s\t%s\n", c.Name, up, len(c.Machines), running, backup)
 		for _, s := range c.Services {
-			services = append(services, strings.TrimSpace(fmt.Sprintf("%s: %s on %s, %s %s", c.Name, s.Name, orDash(s.Machine), orDash(string(s.State)), strings.Join(s.Domains, " "))))
+			services = append(services, strings.TrimSpace(fmt.Sprintf("%s: %s on %s, %s %s", c.Name, s.Name, orDash(s.Machine), orDash(string(s.State)), strings.Join(append(nonEmptyLines(s.URL), s.Domains...), " "))))
 			if s.Error != "" {
 				notes = append(notes, fmt.Sprintf("%s: %s could not be moved: %s", c.Name, s.Name, oneLine(s.Error)))
 			}
@@ -126,7 +126,8 @@ func shortCommit(c string) string {
 
 // ---------------------------------------------------------------- deploy
 
-const deployUsage = `usage: galactus deploy CLUSTER [--ref REF] [--allow-dirty] [--no-wait]
+const deployUsage = `usage: galactus deploy CLUSTER [--ref REF] [--address NAME] [--allow-dirty]
+                       [--no-wait]
 
 Deploys this project's services to CLUSTER (see galactus clusters): the
 control plane decides which machine runs each, sends the commit there, the
@@ -157,24 +158,42 @@ the user. Exit 14 means a machine now identifies itself with another SSH key
 with galactus ask and do not retry. To go back after a deploy that went live:
 galactus rollback CLUSTER.
 
+WHERE IT IS REACHABLE
+Every project gets an address of its own, https://NAME.<preview domain>, with
+DNS, certificate and login taken care of. The user chose the name in the
+control panel, or it is made from the project's name; it stays the same from
+then on. So never ask for a domain: the address is printed when the deployment
+is live, and "galactus clusters" shows it. --address changes the name, for when
+the user asks for another one.
+
 HOW A PROJECT DECLARES ITS SERVICES
-In galactus.json at the repository root, read from the deployed commit. Each
-service is a package of the project's flake whose program listens on
-$HOST:$PORT:
+In galactus.json at the repository root, read from the deployed commit. If the
+project has none, write it: that is part of deploying and no question for the
+user. Each service is a package of the project's flake whose program listens
+on $HOST:$PORT:
      {
        "version": 1,
        "cluster": { "services": {
          "web": {
            "memory_mb": 256,
-           "domains": ["app.example.org"],
+           "public": true,
            "health_path": "/healthz"
          }
        } }
      }
-The same declaration goes to whichever cluster you name. The other fields
-(package, command, env, persistent, health_timeout_seconds) are in
-docs/cluster.md of Galactus; unknown ones are errors, and a rejected file is
-answered with the field and what is allowed. Always declare a health_path:
+"public" marks the one service the address leads to. The same declaration goes
+to whichever cluster you name. The other fields:
+     package     package of the flake (default: the service's name)
+     command     program in the package and its arguments
+                 (default: ["bin/<package>"])
+     env         environment variables; the file is public, so no secrets
+     persistent  true: $STATE_DIRECTORY is kept, backed up and moved along;
+                 everything else but /tmp is read-only
+     health_timeout_seconds   default 60
+     domains     names of the user's own, only when they gave you one
+Another service of the project is at $GALACTUS_<NAME>_ADDR (host:port).
+Unknown fields are errors, and a rejected file is answered with the field and
+what is allowed. Always declare a health_path:
 without one, "live" only means that the program runs. A service that is not
 declared any more is stopped. A domain must point at the cluster's machines,
 and belongs to one project in a cluster.
@@ -202,6 +221,7 @@ Examples:
 func (a *app) cmdDeploy(args []string) int {
 	fs := a.flags("deploy", deployUsage)
 	ref := fs.String("ref", "", "deploy this commit or branch `REF` instead of HEAD")
+	address := fs.String("address", "", "give the project the address `NAME`.<preview domain>; only when the user names one")
 	allowDirty := fs.Bool("allow-dirty", false, "deploy HEAD although there are uncommitted changes (they are not deployed)")
 	noWait := fs.Bool("no-wait", false, "print the deployment ID and return; follow with galactus deploy-logs ID -f")
 	pos, code, done := fs.parse(args, true)
@@ -211,7 +231,7 @@ func (a *app) cmdDeploy(args []string) int {
 	if len(pos) != 1 {
 		return fs.usageErr("want exactly one cluster name (see galactus clusters)")
 	}
-	req := wire.DeployRequest{Cluster: pos[0], Ref: *ref}
+	req := wire.DeployRequest{Cluster: pos[0], Ref: *ref, Address: *address}
 	if req.Ref == "" {
 		commit, code, ok := a.headCommit(*allowDirty)
 		if !ok {
@@ -408,6 +428,9 @@ func (a *app) reportDeployment(d wire.DeploymentView, tail *tailBuffer) int {
 	switch d.Outcome {
 	case wire.OutcomeLive:
 		fmt.Fprintf(w, "galactus: LIVE: %s runs commit %s%s (deployment %s)\n", d.ClusterName, shortCommit(d.Commit), took, d.ID)
+		if d.URL != "" {
+			fmt.Fprintf(w, "galactus: address: %s (behind the user's Galactus login)\n", d.URL)
+		}
 		return 0
 	case wire.OutcomeRolledBack:
 		fmt.Fprintf(w, "galactus: ROLLED BACK: %s runs the previous version again, commit %s%s (deployment %s)\n", d.ClusterName, shortCommit(d.Commit), took, d.ID)

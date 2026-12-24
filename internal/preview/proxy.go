@@ -132,7 +132,7 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	key, g, ok := s.authorize(r, id)
+	key, g, ok := s.authorize(r, p)
 	if !ok {
 		s.unauthenticated(w, r, id)
 		return
@@ -189,7 +189,7 @@ func (s *Service) exchange(w http.ResponseWriter, r *http.Request, p core.Previe
 		fail(w, http.StatusForbidden, "the preview login must be opened as a page")
 		return
 	}
-	t, ok := s.redeem(r.URL.Query().Get("t"), p.ID)
+	t, ok := s.redeem(r.URL.Query().Get("t"), p)
 	if !ok {
 		s.expired(w, p.ID)
 		return
@@ -308,10 +308,11 @@ func (s *Service) dial(ctx context.Context, _, addr string) (net.Conn, error) {
 	if !ok {
 		return nil, fmt.Errorf("preview: bad dial address %q", addr)
 	}
+	id, project, app := strings.Cut(id, ".")
 	// Looked up again here: only what the registry holds right now is ever
 	// dialled, whatever a pooled connection or a late request refers to.
 	p, ok := s.lookup(id)
-	if !ok {
+	if !ok || app != isApp(p) || (app && project != p.ProjectID) {
 		return nil, fmt.Errorf("preview %q: %w", id, core.ErrNotFound)
 	}
 
@@ -321,7 +322,12 @@ func (s *Service) dial(ctx context.Context, _, addr string) (net.Conn, error) {
 	dctx, release := context.WithCancel(context.WithoutCancel(ctx))
 	stopReq := context.AfterFunc(ctx, release)
 	timer := time.AfterFunc(dialTimeout, release)
-	rwc, err := s.nodes.Dial(dctx, p.NodeID, p.JobID, p.Port)
+	var rwc io.ReadWriteCloser
+	if app {
+		rwc, err = s.apps.DialApp(dctx, id)
+	} else {
+		rwc, err = s.nodes.Dial(dctx, p.NodeID, p.JobID, p.Port)
+	}
 	timer.Stop()
 	stopReq()
 	if err != nil {
@@ -378,12 +384,26 @@ func (s *Service) rewrite(pr *httputil.ProxyRequest) {
 	// The path and query go through as they came: the app lives at "/".
 	out.URL.Scheme = "http"
 	out.URL.Host = p.ID + dialSuffix
+	h := out.Header
+	stripGalactusCookies(h)
+	// The app may want to know its public name; the client's address is none
+	// of its business (ReverseProxy has already removed the X-Forwarded-*
+	// and Forwarded headers the client or the TLS proxy sent).
+	h.Del("X-Real-Ip")
+	h.Set("X-Forwarded-Host", strings.TrimPrefix(own, s.scheme+"://"))
+	h.Set("X-Forwarded-Proto", s.scheme)
+	if isApp(p) {
+		// The project keeps connections from being reused for the next one
+		// that gets the name. What is deployed is told its public name, as
+		// by the proxy of its cluster.
+		out.URL.Host = p.ID + "." + p.ProjectID + dialSuffix
+		out.Host = h.Get("X-Forwarded-Host")
+		return
+	}
 	// Dev servers check Host and Origin against the names they were started
 	// with; "localhost:port" is what they expect.
 	out.Host = upstreamHost(p)
 
-	h := out.Header
-	stripGalactusCookies(h)
 	if strings.EqualFold(h.Get("Origin"), own) {
 		h.Set("Origin", "http://"+upstreamHost(p))
 	}
@@ -393,12 +413,6 @@ func (s *Service) rewrite(pr *httputil.ProxyRequest) {
 			h.Set("Referer", u.String())
 		}
 	}
-	// The app may want to know its public name; the client's address is none
-	// of its business (ReverseProxy has already removed the X-Forwarded-*
-	// and Forwarded headers the client or the TLS proxy sent).
-	h.Del("X-Real-Ip")
-	h.Set("X-Forwarded-Host", strings.TrimPrefix(own, s.scheme+"://"))
-	h.Set("X-Forwarded-Proto", s.scheme)
 }
 
 func (s *Service) modifyResponse(res *http.Response) error {
@@ -412,7 +426,7 @@ func (s *Service) modifyResponse(res *http.Response) error {
 			}
 		}
 	}
-	if loc := h.Get("Location"); loc != "" {
+	if loc := h.Get("Location"); loc != "" && !isApp(p) {
 		h.Set("Location", s.rewriteLocation(p, loc))
 	}
 	return nil

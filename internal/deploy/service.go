@@ -112,6 +112,10 @@ type Service struct {
 	clusterSeen  map[string]machineSeen
 	clusterBusy  map[string]bool
 	evacuating   map[string]bool
+	// addresses are the names projects have under the preview domain
+	// (address.go), by name. addressLock orders their changes.
+	addresses   map[string]address
+	addressLock sync.Mutex
 	// clustersLock orders changes of the list of clusters.
 	clustersLock sync.Mutex
 	// joinLock lets one machine at a time into a cluster.
@@ -177,6 +181,10 @@ func newService(cfg config.Config, store core.Store, projects core.Projects, nod
 		s.cancel()
 		return nil, fmt.Errorf("deploy: giving the cluster a name: %w", err)
 	}
+	if err := s.loadAddresses(s.ctx); err != nil {
+		s.cancel()
+		return nil, fmt.Errorf("deploy: loading the addresses of projects: %w", err)
+	}
 	s.pruneAudit(s.ctx)
 	if err := s.recoverMachines(); err != nil {
 		s.cancel()
@@ -195,6 +203,7 @@ func newService(cfg config.Config, store core.Store, projects core.Projects, nod
 func (s *Service) Close() error {
 	s.cancel()
 	s.wg.Wait()
+	s.rem.close()
 	return nil
 }
 

@@ -191,6 +191,7 @@ function buildDeployment(host, s, ctx, id, current) {
     mount(errorHost, d.state === 'failed' ? errorBox(new Error(d.error || 'The deployment failed without a message. The log below has the details.'), null, 'This deployment failed')
       : d.state === 'canceled' ? note(`${(d.error || 'canceled').replace(/^c/, 'C')}.`, { icon: 'stop' }) : null);
 
+    const url = projectURL(c, d.project_id) || (d.state === 'live' ? d.url : '');
     const canRollBack = c && liveDeployment(d.project_id, d.cluster_id)?.id === d.id && canUndo(d);
     mount(actions,
       inProgress(d) ? cancelBtn.update(d) : null,
@@ -200,6 +201,7 @@ function buildDeployment(host, s, ctx, id, current) {
     mount(facts,
       fact('Project', h('a', { href: `/projects/${encodeURIComponent(d.project_id)}` }, project)),
       fact('Cluster', c ? h('a', { href: clusterPath(c.id) }, c.name) : data.clusterName(d.cluster_id)),
+      url ? fact('Address', h('a', { href: url, target: '_blank', rel: 'noopener' }, url.replace(/^https?:\/\//, ''))) : null,
       fact('Commit', d.commit ? h('span', { class: 'dp-path' }, d.commit) : h('span', { class: 'faint' }, 'not resolved')),
       fact('Started', time(d.started_at)),
       fact('Ended', time(d.ended_at)),

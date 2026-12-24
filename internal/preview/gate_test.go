@@ -497,7 +497,7 @@ func TestAttachAfterRevoke(t *testing.T) {
 	c := e.open(a, "login-1")
 	req, _ := http.NewRequest("GET", "http://"+hostOf(a)+"/", nil)
 	req.AddCookie(c)
-	key, g, ok := e.svc.authorize(req, a.ID)
+	key, g, ok := e.svc.authorize(req, a)
 	if !ok {
 		t.Fatal("cookie not accepted")
 	}

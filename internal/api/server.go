@@ -26,6 +26,7 @@ import (
 	"github.com/megakuul/galactus/internal/access"
 	"github.com/megakuul/galactus/internal/config"
 	"github.com/megakuul/galactus/internal/core"
+	"github.com/megakuul/galactus/internal/deploysetup"
 )
 
 const (
@@ -177,6 +178,7 @@ type Server struct {
 
 	// previewDomain is the host name of cfg.PreviewDomain, lower case.
 	previewDomain string
+	deploySetup   *deploysetup.Setup
 	gate          previewGate
 
 	auth *auth
@@ -247,6 +249,7 @@ func newServer(cfg config.Config, deps Deps, now func() time.Time) (*Server, err
 		cancel:     cancel,
 	}
 	s.previewDomain = hostOnly(cfg.PreviewDomain)
+	s.deploySetup = &deploysetup.Setup{Deployments: deps.Deployments, Sessions: deps.Sessions}
 	s.gate, _ = deps.Previews.(previewGate)
 	if deps.Previews != nil && s.gate == nil {
 		log.Warn("api: Previews does not provide OpenURL, RevokeLogin and HostAllowed; previews can be listed but not opened")
@@ -366,7 +369,7 @@ func loginSession(r *http.Request) *session {
 var (
 	uploadPathRe   = regexp.MustCompile(`^` + apiPrefix + `/sessions/[^/]+/files$`)
 	downloadPathRe = regexp.MustCompile(`^` + apiPrefix + `/sessions/[^/]+/artifacts/[^/]+$`)
-	openPathRe     = regexp.MustCompile(`^` + apiPrefix + `/previews/([a-z][a-z0-9]{15})/open$`)
+	openPathRe     = regexp.MustCompile(`^` + apiPrefix + `/previews/([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)/open$`)
 )
 
 func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request) {

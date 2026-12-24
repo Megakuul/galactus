@@ -290,6 +290,9 @@ type DeployRequest struct {
 	// Ref is the commit to deploy. The CLI sends the commit its working tree
 	// is on; empty means the tip of the session branch.
 	Ref string `json:"ref,omitempty"`
+	// Address is the project's name under the preview domain; empty keeps the
+	// one it has, or gives it one.
+	Address string `json:"address,omitempty"`
 }
 
 // Outcomes of a deployment, a finer reading of its state.
@@ -345,6 +348,8 @@ type ProjectService struct {
 	Machine string                   `json:"machine"`
 	Commit  string                   `json:"commit"`
 	Domains []string                 `json:"domains,omitempty"`
+	// URL is the project's address, on the service it leads to.
+	URL string `json:"url,omitempty"`
 	// Error is why it could not be moved to another machine.
 	Error string `json:"error,omitempty"`
 }

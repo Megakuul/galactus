@@ -24,6 +24,7 @@ import (
 
 	"github.com/megakuul/galactus/internal/config"
 	"github.com/megakuul/galactus/internal/core"
+	"github.com/megakuul/galactus/internal/deploysetup"
 )
 
 // Deps are the core services the bot uses.
@@ -92,6 +93,8 @@ type Bot struct {
 	deps Deps
 	log  *slog.Logger
 
+	deploySetup *deploysetup.Setup
+
 	dial func(token string, h handler) (API, error)
 
 	apiMu sync.RWMutex
@@ -155,6 +158,8 @@ func New(cfg config.Config, deps Deps) (*Bot, error) {
 		base:     context.Background(),
 		now:      time.Now,
 		cdnHosts: discordCDNHosts,
+
+		deploySetup: &deploysetup.Setup{Deployments: deps.Deployments, Sessions: deps.Sessions},
 	}
 	b.http = b.downloadClient()
 	if d.TokenFile == "" {

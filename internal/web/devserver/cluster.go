@@ -29,7 +29,14 @@ func (s *server) seedClusters(ago func(time.Duration) time.Time) {
 	gone.Reachable, gone.Error = false, "ssh: connect to host 198.51.100.13 port 22: Connection timed out"
 	service := func(cluster, id, project, name, machine, commit string, port int, spec core.ClusterServiceSpec) core.ClusterService {
 		spec.Package, spec.Command, spec.HealthSeconds = name, []string{"bin/" + name}, 60
-		return core.ClusterService{ID: id, ClusterID: cluster, ProjectID: project, Name: name, MachineID: machine, Port: port, Commit: commit,
+		url := ""
+		if len(spec.Domains) > 0 {
+			url = "https://" + project + "." + previewDomain
+			if cluster != hetzer {
+				url = "https://" + project + "-staging." + previewDomain
+			}
+		}
+		return core.ClusterService{URL: url, ID: id, ClusterID: cluster, ProjectID: project, Name: name, MachineID: machine, Port: port, Commit: commit,
 			StorePath: storePath(name), Spec: spec, UpdatedAt: ago(2 * day), State: core.ServiceRunning}
 	}
 	db := service(hetzer, "svc-orbit-sync", "orbit-notes", "sync", "node-3", "9d1b55e03c6f", 20001, core.ClusterServiceSpec{MemoryMB: 1024, Persistent: true})

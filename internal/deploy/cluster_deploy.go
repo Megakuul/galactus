@@ -88,12 +88,20 @@ func (s *Service) prepareDeploy(ctx context.Context, c core.Cluster, req core.De
 	if err != nil {
 		return fail(err)
 	}
+	// undeclared is a refusal an agent can do something about.
+	undeclared := func(err error) (*record, *deployLog, source, error) {
+		url, aerr := s.claimWanted(ctx, p, c, req.Address)
+		if aerr != nil {
+			return fail(aerr)
+		}
+		return fail(&core.UndeclaredError{Cluster: c, URL: url, Err: err})
+	}
 	if !found {
-		return fail(invalidf("commit %s does not say what the project runs: add \"cluster\": {\"services\": {...}} to %s (docs/cluster.md)", src.commit[:12], DeclarationFile))
+		return undeclared(invalidf("commit %s does not say what the project runs: add \"cluster\": {\"services\": {...}} to %s (docs/cluster.md)", src.commit[:12], DeclarationFile))
 	}
 	d, err := ParseDeclaration(data)
 	if err != nil {
-		return fail(err)
+		return undeclared(err)
 	}
 	// Refused now rather than after the build.
 	ms, svcs, err := s.clusterRecords(ctx, c.ID)
@@ -112,9 +120,13 @@ func (s *Service) prepareDeploy(ctx context.Context, c core.Cluster, req core.De
 			return fail(fmt.Errorf("a persistent service needs backups: %w. Nothing was changed. Set one up; the owner (not a session) can also deploy with skip_backup", err))
 		}
 	}
+	url, err := s.addressFor(ctx, p, c, req.Address, next)
+	if err != nil {
+		return fail(err)
+	}
 	rec := &record{
 		Deployment: core.Deployment{ID: core.NewID(), ProjectID: p.ID, ClusterID: c.ID, SessionID: req.SessionID,
-			Commit: src.commit, State: core.DeployPending, StartedAt: s.now()},
+			Commit: src.commit, State: core.DeployPending, URL: url, StartedAt: s.now()},
 		Kind: kindDeploy, SkipBackup: req.SkipBackup, Services: d.Services,
 	}
 	lg, err := s.start(rec)
@@ -258,6 +270,13 @@ func (s *Service) afterRollout(rec *record, lg *deployLog) {
 	if err != nil {
 		return
 	}
+	switch i := entry(svcs, rec.ProjectID); {
+	case i >= 0 && s.projectURL(rec.ProjectID, rec.ClusterID) != "":
+		lg.Printf("%s answers at %s", svcs[i].Name, s.projectURL(rec.ProjectID, rec.ClusterID))
+	case i < 0:
+	case s.cfg.PreviewDomain == "":
+		lg.Printf("%s has no address of its own: no preview domain is configured", svcs[i].Name)
+	}
 	for _, m := range ms {
 		here := placedOn(m, mine(svcs, rec.ProjectID))
 		for _, v := range here {
@@ -333,7 +352,7 @@ func (s *Service) prepareRollback(ctx context.Context, c core.Cluster, projectID
 	}
 	rec := &record{
 		Deployment: core.Deployment{ID: core.NewID(), ProjectID: projectID, ClusterID: c.ID, SessionID: sessionID,
-			Commit: to.Commit, State: core.DeployPending, StartedAt: s.now(), Rollback: true},
+			Commit: to.Commit, State: core.DeployPending, URL: s.projectURL(projectID, c.ID), StartedAt: s.now(), Rollback: true},
 		Kind: kindRollback, Services: to.Services,
 	}
 	lg, err := s.start(rec)

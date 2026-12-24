@@ -406,6 +406,18 @@ func (f *fakeRemote) pin(_ context.Context, t clusterMachine) (string, error) {
 
 func (f *fakeRemote) disconnect(clusterMachine) {}
 
+func (f *fakeRemote) close() {}
+
+// dial answers with where it was asked to connect to.
+func (f *fakeRemote) dial(_ context.Context, t clusterMachine, addr string) (net.Conn, error) {
+	here, there := net.Pipe()
+	go func() {
+		fmt.Fprintf(there, "%s %s", t.Host, addr)
+		there.Close()
+	}()
+	return here, nil
+}
+
 func (f *fakeRemote) upload(_ context.Context, _ clusterMachine, projectID, commit string, tar io.Reader, _ io.Writer) (string, error) {
 	data, _ := io.ReadAll(tar)
 	f.mu.Lock()
@@ -573,6 +585,10 @@ func (s *sshServer) handle(c net.Conn) {
 	defer conn.Close()
 	go ssh.DiscardRequests(reqs)
 	for nc := range chans {
+		if nc.ChannelType() == "direct-tcpip" {
+			go forward(nc)
+			continue
+		}
 		if nc.ChannelType() != "session" {
 			nc.Reject(ssh.UnknownChannelType, "sessions only")
 			continue
@@ -583,6 +599,34 @@ func (s *sshServer) handle(c net.Conn) {
 		}
 		go s.session(ch, creqs)
 	}
+}
+
+// forward connects a channel to the address it asks for, as sshd does.
+func forward(nc ssh.NewChannel) {
+	var to struct {
+		Host     string
+		Port     uint32
+		From     string
+		FromPort uint32
+	}
+	if err := ssh.Unmarshal(nc.ExtraData(), &to); err != nil {
+		nc.Reject(ssh.ConnectionFailed, "bad request")
+		return
+	}
+	c, err := net.Dial("tcp", net.JoinHostPort(to.Host, fmt.Sprint(to.Port)))
+	if err != nil {
+		nc.Reject(ssh.ConnectionFailed, err.Error())
+		return
+	}
+	defer c.Close()
+	ch, reqs, err := nc.Accept()
+	if err != nil {
+		return
+	}
+	defer ch.Close()
+	go ssh.DiscardRequests(reqs)
+	go io.Copy(c, ch)
+	io.Copy(ch, c)
 }
 
 func (s *sshServer) session(ch ssh.Channel, reqs <-chan *ssh.Request) {

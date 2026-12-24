@@ -127,7 +127,7 @@ func (ss *session) clusterView(ctx context.Context, d core.Deployments, c core.C
 	}
 	for _, s := range c.Services {
 		if s.ProjectID == ss.s.ProjectID {
-			v.Services = append(v.Services, wire.ProjectService{Name: s.Name, State: s.State, Machine: machines[s.MachineID], Commit: s.Commit, Domains: s.Spec.Domains, Error: s.MoveError})
+			v.Services = append(v.Services, wire.ProjectService{Name: s.Name, State: s.State, Machine: machines[s.MachineID], Commit: s.Commit, Domains: s.Spec.Domains, URL: s.URL, Error: s.MoveError})
 		}
 	}
 	names := map[string]string{c.ID: c.Name}
@@ -177,6 +177,7 @@ func (ss *session) handleDeploy(w http.ResponseWriter, r *http.Request) {
 		SessionID: ss.s.ID,
 		Cluster:   c.ID,
 		Ref:       req.Ref,
+		Address:   req.Address,
 	})
 	if err != nil {
 		writeCoreErr(w, err)

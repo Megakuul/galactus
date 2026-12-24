@@ -314,6 +314,9 @@ a.dp-who { color: var(--accent); }
 /* A column of form parts or cards with one rhythm. */
 .dp-form { display: flex; flex-direction: column; gap: var(--s-4); min-width: 0; }
 .dp-form .field + .field { margin-top: 0; }
+.dp-address { display: flex; align-items: center; gap: var(--s-2); min-width: 0; }
+.dp-address .input { min-width: 8ch; flex: 1 1 12ch; }
+.dp-address > span { min-width: 0; overflow-wrap: anywhere; }
 .sheet-body > p + .dp-form { margin-top: var(--s-4); }
 .dp-form + .field { margin-top: var(--s-4); }
 .dp-box { border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-2); min-width: 0; }

@@ -1050,10 +1050,11 @@ func mcpTools() []*mcpTool {
 			params: []mcpParam{
 				{name: "cluster", typ: "string", pos: 1, required: true, desc: "Cluster name from clusters."},
 				{name: "ref", typ: "string", flag: "ref", desc: "Commit or branch to deploy. Default: the commit the working tree is on (HEAD)."},
+				{name: "address", typ: "string", flag: "address", desc: "Name of the project's address under the preview domain. Only when the user asks for one: the project has or gets an address by itself."},
 				{name: "allow_dirty", typ: "boolean", flag: "allow-dirty", desc: "Deploy HEAD although there are uncommitted changes (they are not deployed)."},
 				{name: "wait", typ: "boolean", flag: "no-wait", invert: true, def: true, desc: "Follow the deployment until it ends (often minutes). False: return the deployment ID at once; follow with deploy_logs."},
 			},
-			desc: "Deploy a commit of this project to a cluster: the services in galactus.json are built from the project's flake on the machines that will run them and started; if one does not become healthy, what ran before runs again. The result is an error unless the new version is live; its text gives the exit code: 10 failed or canceled by the user (nothing changed), 11 reverted, 12 busy, 13 state unknown (tell the user), 14 host key changed (tell the user, do not retry). Deploy when the task says so, not to experiment."},
+			desc: "Deploy a commit of this project to a cluster: the services in galactus.json are built from the project's flake on the machines that will run them and started; if one does not become healthy, what ran before runs again. The result is an error unless the new version is live; its text gives the exit code: 10 failed or canceled by the user (nothing changed), 11 reverted, 12 busy, 13 state unknown (tell the user), 14 host key changed (tell the user, do not retry). If the project has no galactus.json, write it (galactus deploy --help); its address is given out by Galactus, so never ask for a domain. Deploy when the task says so, not to experiment."},
 		{name: "deployments", title: "Deployment history", cli: "deployments", fixed: []string{"--json"}, readOnly: true, skip: sel("json", skipJSON),
 			params: []mcpParam{
 				{name: "cluster", typ: "string", flag: "cluster", desc: "Only deployments to this cluster."},

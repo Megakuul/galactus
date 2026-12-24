@@ -214,6 +214,7 @@ func (a *App) build() error {
 	if a.Previews, err = preview.New(cfg, a.Store, a.Nodes, a.Bus); err != nil {
 		return fmt.Errorf("previews: %w", err)
 	}
+	a.Previews.UseApps(a.Deployments)
 
 	a.AgentAPI = agentapi.New(agentapi.Deps{
 		Nodes:       a.Nodes,

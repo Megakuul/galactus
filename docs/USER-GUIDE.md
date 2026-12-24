@@ -949,8 +949,12 @@ the services of your other projects.
 3. **Deploy > Clusters > New cluster**, then **Add a server**: give the address
    of one you rented and the key, and Galactus installs it. You can add several
    at the same time.
-4. In the project, `galactus.json` at the root says which services it has. Each
-   is a package of its flake:
+4. That is all. **Deploy** on a project, choose its address under the preview
+   domain, done: if it has never been deployed, an agent prepares it first,
+   without asking you.
+
+   What the agent writes is `galactus.json` at the root of the project. It says
+   which services there are, each a package of its flake:
 
    ```json
    {
@@ -960,7 +964,7 @@ the services of your other projects.
          "web": {
            "package": "web",
            "memory_mb": 512,
-           "domains": ["shop.example.org"],
+           "public": true,
            "health_path": "/healthz",
            "persistent": true
          }
@@ -980,6 +984,9 @@ more than one.
   on and follows the log until the services are healthy. Exit 10: failed or
   canceled by you, nothing changed; 11: failed, and the version before runs
   again; 12: busy; 13: state unknown, the agent is told to stop and tell you.
+- **The address** is `<name>.<preview domain>`, behind your Galactus login, and
+  shown with the project's services. For a site others can open, set `domains`
+  ([cluster.md](cluster.md#domains)).
 - **You**: **Deploy…** on a cluster or in a project's **Deployments** tab, or
   `/deploy` on Discord.
 

@@ -154,6 +154,15 @@ func (e *declError) strs(where string, m map[string]json.RawMessage, field strin
 	return l
 }
 
+func (e *declError) boolean(where string, m map[string]json.RawMessage, field string) (v bool) {
+	if raw, ok := m[field]; ok {
+		if err := json.Unmarshal(raw, &v); err != nil {
+			e.add(join(where, field), "must be true or false, got %s", jsonKind(raw))
+		}
+	}
+	return v
+}
+
 // ParseDeclaration parses and validates a galactus.json. Unknown fields,
 // wrong types and unsafe values are errors that name the offending path.
 func ParseDeclaration(data []byte) (Declaration, error) {
@@ -236,6 +245,7 @@ func (e *declError) cluster(raw json.RawMessage) map[string]core.ClusterServiceS
 		return out
 	}
 	domains := map[string]string{}
+	public := ""
 	for _, name := range sortedKeys(services) {
 		where := "cluster.services." + name
 		if !nameRE.MatchString(name) {
@@ -249,6 +259,11 @@ func (e *declError) cluster(raw json.RawMessage) map[string]core.ClusterServiceS
 			}
 			domains[d] = name
 		}
+		if s.Public && public != "" {
+			e.add(where+".public", "%s is public already: the project has one address, which leads to one service", public)
+		} else if s.Public {
+			public = name
+		}
 		out[name] = s
 	}
 	return out
@@ -256,7 +271,7 @@ func (e *declError) cluster(raw json.RawMessage) map[string]core.ClusterServiceS
 
 func (e *declError) service(where, name string, raw json.RawMessage) core.ClusterServiceSpec {
 	var s core.ClusterServiceSpec
-	m := e.object(where, raw, "package", "command", "memory_mb", "domains", "health_path", "health_timeout_seconds", "env", "persistent")
+	m := e.object(where, raw, "package", "command", "memory_mb", "domains", "public", "health_path", "health_timeout_seconds", "env", "persistent")
 	if m == nil {
 		return s
 	}
@@ -307,10 +322,7 @@ func (e *declError) service(where, name string, raw json.RawMessage) core.Cluste
 			}
 		}
 	}
-	if raw, ok := m["persistent"]; ok {
-		if err := json.Unmarshal(raw, &s.Persistent); err != nil {
-			e.add(join(where, "persistent"), "must be true or false, got %s", jsonKind(raw))
-		}
-	}
+	s.Persistent = e.boolean(where, m, "persistent")
+	s.Public = e.boolean(where, m, "public")
 	return s
 }

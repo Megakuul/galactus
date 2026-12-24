@@ -48,7 +48,25 @@ type DeployRequest struct {
 	// SkipBackup skips the backup that otherwise precedes a deployment
 	// with persistent services.
 	SkipBackup bool `json:"skip_backup"`
+	// Address is the name the project gets under config.PreviewDomain in this
+	// cluster. Empty: the one it has, or else one made from its name.
+	Address string `json:"address,omitempty"`
 }
+
+// UndeclaredError is why a deployment was refused at once: the commit has no
+// galactus.json that says what to run, or one that is not valid. An agent can
+// change that (internal/deploysetup).
+type UndeclaredError struct {
+	Cluster Cluster
+	// URL is where the project will be reachable, "" without a preview domain.
+	URL string
+	// Err says what is missing or wrong.
+	Err error
+}
+
+func (e *UndeclaredError) Error() string        { return e.Err.Error() }
+func (e *UndeclaredError) Unwrap() error        { return e.Err }
+func (e *UndeclaredError) Is(target error) bool { return target == ErrInvalid }
 
 type Deployment struct {
 	ID        string          `json:"id"`
@@ -67,7 +85,9 @@ type Deployment struct {
 	// Canceling is true from Cancel until the deployment has ended.
 	Canceling bool `json:"canceling,omitempty"`
 	// Rollback is true for deployments created by Rollback.
-	Rollback  bool      `json:"rollback"`
+	Rollback bool `json:"rollback"`
+	// URL is the project's address in the cluster when this began.
+	URL       string    `json:"url,omitempty"`
 	StartedAt time.Time `json:"started_at"`
 	EndedAt   time.Time `json:"ended_at"`
 }

@@ -16,7 +16,7 @@ import { openChat } from '../ui/chat.js';
 import { priorityFlag } from '../ui/priority.js';
 import { ideaBox } from './home.js';
 import { cancelButton, clusterPath, inProgress, openDeploySheet, rollback } from './deploy/shared.js';
-import { rollbackCommit } from '../lib/cluster.js';
+import { rollbackCommit, projectURL } from '../lib/cluster.js';
 import { autoIdeasBar, autoLine, autoSig, holdButton } from './ideas-auto.js';
 import { settingsPanel, projectBadges, badgeSig, hasProjectSettings, pushes } from './project-settings.js';
 
@@ -229,6 +229,7 @@ function deployPanel(panel, project, s, ctx) {
     const cards = clusters.map((c) => {
       const list = mine.filter((d) => d.cluster_id === c.id);
       const latest = list[0];
+      const url = projectURL(c, project.id);
       const b = backups.get(c.id);
       const bk = b && b !== 'none' && b.status ? b.status : null;
       const stale = bk && !isZeroTime(bk.last_success) && Date.now() - new Date(bk.last_success).getTime() > 48 * 3_600_000;
@@ -246,6 +247,7 @@ function deployPanel(panel, project, s, ctx) {
         latest ? h('a', { class: 'deploy-latest', href: `/deploy/deployments/${latest.id}` }, statePill(latest.state),
           h('span', { class: 'mono small' }, shortCommit(latest.commit) || 'no commit'), h('span', { class: 'grow' }), h('span', { class: 'xs faint' }, timeEl(isZeroTime(latest.ended_at) ? latest.started_at : latest.ended_at)))
           : h('p', { class: 'small muted deploy-latest' }, 'Not deployed here yet.'),
+        url ? h('p', { class: 'small truncate' }, h('a', { href: url, target: '_blank', rel: 'noopener' }, url.replace(/^https?:\/\//, ''))) : null,
         latest && latest.state === 'failed' && latest.error ? h('p', { class: 'inline-error clamp-2' }, latest.error) : null,
         h('div', { class: 'small backup-line', dataset: { tone: stale || (bk && bk.last_error) ? 'warning' : '' } }, icon('database'),
           b === undefined ? 'Checking backups…' : !bk || !bk.configured ? ['No backups of project data are set up.', can('instance.manage') ? [' ', h('a', { href: '/settings#backups' }, 'Set them up')] : null]

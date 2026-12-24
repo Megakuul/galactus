@@ -56,7 +56,10 @@ every command.
   rather than installing them ad hoc.
 - **Deployments.** A deployable project declares its services in
   `galactus.json`, each one a package of its flake. They run in a cluster of
-  the user's servers. `galactus clusters`, `galactus deploy <cluster>`,
+  the user's servers. When a deployment is asked for and that file or a
+  package is missing, write it: do not ask whether to. Do not ask for a domain
+  either: Galactus gives every project an address under its preview domain.
+  `galactus deploy --help` has the format. `galactus clusters`, `galactus deploy <cluster>`,
   `galactus rollback`, `galactus deploy-logs` and `galactus backup` act on
   it through the control plane. A cluster holds real data and serves real
   users: deploy only when the task calls for it, never to experiment.

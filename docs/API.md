@@ -238,7 +238,7 @@ Types are in `internal/core/deploy.go`.
 | GET | `/clusters/services/{id}/snapshots` | -> `[BackupSnapshot]` |
 | POST | `/clusters/services/{id}/restore` | `{"snapshot_id"}` -> `{}` |
 | GET | `/deployments?project={id}&cluster={id}&limit={n}` | -> `[Deployment]` |
-| POST | `/deployments` | `{"project_id", "cluster", "ref"?, "skip_backup"?}`, `cluster` is an ID or a name -> `Deployment` |
+| POST | `/deployments` | `{"project_id", "cluster", "ref"?, "address"?, "skip_backup"?}`, `cluster` is an ID or a name, `address` the name under the preview domain -> `Deployment`, or 202 `{"session": Session}`: without `ref`, a project whose `galactus.json` is missing or refused is left to a session that prepares and deploys it. 409 when another project has the address |
 | GET | `/deployments/{id}` | -> `Deployment` |
 | POST | `/deployments/{id}/cancel` | -> `Deployment` with `canceling: true`; it ends as `canceled`. 409 when it has ended or is being confirmed or undone |
 | GET | `/deployments/{id}/logs?follow=1` | -> `text/plain` stream |

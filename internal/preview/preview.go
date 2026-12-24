@@ -49,9 +49,21 @@ const (
 )
 
 var (
-	idRe     = regexp.MustCompile(`^[a-z][a-z0-9]{15}$`)
+	idRe = regexp.MustCompile(`^[a-z][a-z0-9]{15}$`)
+	// labelRe also admits the names of deployed projects (Apps).
+	labelRe  = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 	domainRe = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 )
+
+// Apps are the deployed projects that have a name of their own under the
+// preview domain. They are served like previews, behind the same login, but
+// are not in the registry: internal/deploy knows them.
+type Apps interface {
+	// App returns the project that has the name.
+	App(name string) (projectID string, ok bool)
+	// DialApp connects to what runs for it now.
+	DialApp(ctx context.Context, name string) (net.Conn, error)
+}
 
 // Service implements core.Previews and serves the preview hosts.
 type Service struct {
@@ -59,6 +71,7 @@ type Service struct {
 	nodes core.Nodes
 	bus   core.Bus
 	log   *slog.Logger
+	apps  Apps
 
 	// domain is the host name part of config.PreviewDomain, lower case; empty
 	// when previews are disabled. hostSuffix additionally carries the port
@@ -171,6 +184,9 @@ func New(cfg config.Config, store core.Store, nodes core.Nodes, bus core.Bus) (*
 	return s, nil
 }
 
+// UseApps serves deployed projects too. It is called before the first request.
+func (s *Service) UseApps(a Apps) { s.apps = a }
+
 // parseDomain validates the configured preview domain and returns its host
 // name and the suffix used in URLs (host name plus optional port).
 func parseDomain(raw, uiHost string) (domain, hostSuffix string, err error) {
@@ -234,7 +250,7 @@ func (s *Service) hostID(host string) (string, bool) {
 		return "", false
 	}
 	id, ok := strings.CutSuffix(hostName(host), "."+s.domain)
-	if !ok || !idRe.MatchString(id) {
+	if !ok || !labelRe.MatchString(id) {
 		return "", false
 	}
 	return id, true
@@ -268,10 +284,27 @@ func (s *Service) Route(main http.Handler) http.Handler {
 
 func (s *Service) lookup(id string) (core.Preview, bool) {
 	s.mu.RLock()
-	defer s.mu.RUnlock()
 	p, ok := s.previews[id]
-	return p, ok
+	s.mu.RUnlock()
+	if !ok {
+		return s.appNamed(id)
+	}
+	return p, true
 }
+
+func (s *Service) appNamed(name string) (core.Preview, bool) {
+	if s.apps == nil {
+		return core.Preview{}, false
+	}
+	project, ok := s.apps.App(name)
+	if !ok {
+		return core.Preview{}, false
+	}
+	return core.Preview{ID: name, ProjectID: project, URL: s.origin(name)}, true
+}
+
+// isApp tells a deployed project from a preview, which is on a node.
+func isApp(p core.Preview) bool { return p.NodeID == "" }
 
 // ---------------------------------------------------------------- registry
 
@@ -430,7 +463,7 @@ func (s *Service) List(_ context.Context, sessionID string) ([]core.Preview, err
 }
 
 func (s *Service) Delete(ctx context.Context, id string) error {
-	if _, ok := s.lookup(id); !ok {
+	if p, ok := s.lookup(id); !ok || isApp(p) {
 		return fmt.Errorf("preview %q: %w", id, core.ErrNotFound)
 	}
 	// The store first: a preview that is gone from memory but still in the

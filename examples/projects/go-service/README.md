@@ -33,9 +33,9 @@ Inside a Galactus session the same through a node: `galactus run -- go test ./..
 
 1. Have a cluster in Galactus (**Deploy > Clusters**, `docs/cluster.md` in the
    Galactus repository) and a repository for backups.
-2. Put your own host name into `domains` in `galactus.json` and point its DNS
-   record to one of the cluster's servers.
-3. `galactus deploy <cluster>`. `galactus clusters` lists them.
+2. `galactus deploy <cluster>`, or **Deploy** in the console. `galactus clusters`
+   lists them, and the project's address, which Galactus gives it. For a host
+   name of your own add `"domains"` in `galactus.json`.
 
 There is nothing about a particular cluster in this repository: the same
 declaration runs in each one you deploy to.

@@ -490,3 +490,10 @@ in the fleet panel sometimes on the left especially in the node itself some css 
 **Audit:** [x] Used and total share the unit of the total ("1 / 3.7 GiB"), on the
 cards and pages of the server and the nodes, and the figures of a card do not
 wrap. What was tested is in `docs/STATUS.md`.
+
+### Written down as an idea, started 2026-12-24 (deploying without questions)
+deployments of projects is now not fully perfect integrated into the galactus harness. If a project is deployed that should start a session that automatically builds a galactus.json for this project and deploys it on a preview url I specify bam done... that should be it. Right now an agent asked me on which domain I want to run a project and if it should create a galactus.json... he should never ask this... it is not his job and also he should already know what domain because it uses the galactus preview domains that are configured in the settings with its configured prefix so far so obvious?
+
+**Audit:** [x] The Deploy dialog has the address, and a project that cannot be
+deployed yet gets a session that sees to it (D98, `docs/cluster.md`). What was
+tested is in `docs/STATUS.md`.

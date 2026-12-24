@@ -13,6 +13,8 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -157,7 +159,7 @@ func run() error {
 	flag.Parse()
 	args := flag.Args()
 	if len(args) == 0 {
-		return errors.New("usage: deploy-vmtest [flags] keygen|create|delete|join|cluster|deploy|rollback|set-backups|backup|snapshots|restore|status|audit|list|move|drain|watch ... (a cluster comes first where one is meant)")
+		return errors.New("usage: deploy-vmtest [flags] keygen|create|delete|join|cluster|deploy|rollback|set-backups|backup|snapshots|restore|ask|status|audit|list|move|drain|watch ... (a cluster comes first where one is meant)")
 	}
 	arg := func(i int) string {
 		if len(args) > i {
@@ -174,6 +176,7 @@ func run() error {
 	}
 	cfg := config.Default()
 	cfg.DataDir = *data
+	cfg.PreviewDomain = "preview.test"
 	cfg.BackupProduction = config.Backup{Repository: *prodRepo, PasswordFile: *prodPwFile, Schedule: *schedule}
 	svc, err := deploy.New(cfg, kv, oneProject{repo: filepath.Join(*data, "projects", projectID, "repo.git")}, nil, noBus{})
 	if err != nil {
@@ -252,6 +255,15 @@ func run() error {
 	}
 
 	switch args[0] {
+	case "ask": // NAME PATH: a request to a project's address, as galactusd passes it on
+		c := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return svc.DialApp(ctx, arg(1)) }}}
+		res, err := c.Get("http://" + arg(1) + arg(2))
+		if err != nil {
+			return err
+		}
+		defer res.Body.Close()
+		_, err = io.Copy(os.Stdout, res.Body)
+		return err
 	case "create": // create CLUSTER
 		c, err := svc.CreateCluster(ctx, arg(1))
 		if err != nil {

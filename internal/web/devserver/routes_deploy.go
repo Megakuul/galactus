@@ -137,6 +137,29 @@ func (s *server) startDeployment(req core.DeployRequest) (*core.Deployment, erro
 	return d, nil
 }
 
+// deployed: locked.
+func (s *server) deployed(project string) bool {
+	for _, d := range s.deployments {
+		if d.ProjectID == project {
+			return true
+		}
+	}
+	return false
+}
+
+// setAddress gives the project another name in the cluster of d: locked.
+func (s *server) setAddress(d *core.Deployment, name string) {
+	d.URL = "https://" + name + "." + previewDomain
+	c := s.clusters[d.ClusterID]
+	for i := range c.Services {
+		if v := &c.Services[i]; v.ProjectID == d.ProjectID && (v.Spec.Public || len(v.Spec.Domains) > 0) {
+			v.URL = d.URL
+			break
+		}
+	}
+	s.publishClusters()
+}
+
 // idle refuses while a deployment of the project to the cluster runs: locked.
 func (s *server) idle(project string, c *core.ClusterView) error {
 	for _, d := range s.deployments {
@@ -334,7 +357,22 @@ func (s *server) deployRoutes(api apiFunc, raw rawFunc) {
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
-		return s.startDeployment(in)
+		// As on the server, a project that was never deployed gets a session
+		// that prepares it. (There is no repository here to look into.)
+		if in.Ref == "" && in.SessionID == "" && s.projects[in.ProjectID] != nil && s.clusterNamed(in.Cluster) != nil && !s.deployed(in.ProjectID) {
+			c := s.clusterNamed(in.Cluster)
+			ss, err := s.startSession(s.userL(r), core.StartSession{ProjectID: in.ProjectID, Title: "Deploy to " + c.Name,
+				Prompt: "Make this project deployable and deploy it to the cluster " + c.Name + "."})
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"session": ss}, nil
+		}
+		d, err := s.startDeployment(in)
+		if err == nil && in.Address != "" {
+			s.setAddress(d, in.Address)
+		}
+		return d, err
 	})
 	api("GET /deployments/{id}", func(r *http.Request) (any, error) {
 		if d := s.deployments[r.PathValue("id")]; d != nil {
