@@ -33,6 +33,7 @@ const (
 	PathJobCancel      = "/v1/jobs/{id}/cancel"            // POST -> JobInfo
 	PathJobLogs        = "/v1/jobs/{id}/logs"              // GET [?follow=1] -> frames
 	PathQuestions      = "/v1/questions"                   // GET -> []core.Question (open), POST AskRequest -> core.Question
+	PathQuestionImages = "/v1/question-images"             // POST ?name=, the picture as the body -> QuestionImage
 	PathQuestion       = "/v1/questions/{id}"              // GET [?wait=1&timeout=5m] -> core.Question
 	PathPreviews       = "/v1/previews"                    // GET -> []PreviewView, POST PreviewRequest -> PreviewView
 	PathPreview        = "/v1/previews/{id}"               // DELETE
@@ -199,6 +200,22 @@ type JobInfo struct {
 type AskRequest struct {
 	Text    string   `json:"text"`
 	Options []string `json:"options,omitempty"`
+	// Images are IDs PathQuestionImages gave, in the order of Options.
+	Images []string `json:"images,omitempty"`
+}
+
+// MaxQuestionImages and MaxQuestionImage bound the pictures of one question:
+// what one Discord message may carry.
+const (
+	MaxQuestionImages = 10
+	MaxQuestionImage  = 10 << 20
+)
+
+// QuestionImage is an uploaded picture, to be named in an AskRequest.
+type QuestionImage struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Size int64  `json:"size"`
 }
 
 type PreviewRequest struct {

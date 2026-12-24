@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -212,4 +213,57 @@ func ParseSize(s string) (int64, error) {
 		return 0, fmt.Errorf("%q is not a size (examples: 50GiB, 500M, 0)", s)
 	}
 	return int64(v * float64(int64(1)<<shift)), nil
+}
+
+// RemoveWorkspaces deletes workspaces that will not be used again. It waits
+// a while for one whose last job is just ending, and returns those that are
+// gone.
+func (r *Runner) RemoveWorkspaces(ctx context.Context, ids []string) (removed []string, err error) {
+	ctx, cancel := context.WithTimeout(ctx, removeWait)
+	defer cancel()
+	var errs []error
+	for _, id := range ids {
+		if _, err := r.WorkspaceDir(id); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if err := r.removeWorkspace(ctx, id); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", id, err))
+			continue
+		}
+		removed = append(removed, id)
+	}
+	return removed, errors.Join(errs...)
+}
+
+const removeWait = time.Minute
+
+func (r *Runner) removeWorkspace(ctx context.Context, id string) error {
+	root := r.cfg.WorkRoot
+	dir, lock := filepath.Join(root, id), filepath.Join(root, lockDirName, id+".lock")
+	if _, err := os.Lstat(dir); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(lock), 0o700); err != nil {
+		return err
+	}
+	for {
+		unlock, err := lockFile(lock, true, false)
+		if err == nil {
+			defer unlock()
+			if err := removeAll(dir); err != nil {
+				return err
+			}
+			os.Remove(lock)
+			return nil
+		}
+		if !errors.Is(err, errLocked) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
 }

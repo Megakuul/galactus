@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -200,7 +201,7 @@ func TestUpdateValidation(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if got, _ := e.svc.Get(ctx, p.ID); got != p {
+	if got, _ := e.svc.Get(ctx, p.ID); !reflect.DeepEqual(got, p) {
 		t.Errorf("a refused update changed the project: %+v", got)
 	}
 	got, err := e.svc.Update(ctx, p.ID, core.UpdateProject{Name: str("Demo 2"), DefaultAgent: &codex, AccountID: str("acc-codex"), Audience: str("")})

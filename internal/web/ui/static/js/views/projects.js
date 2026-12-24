@@ -3,12 +3,13 @@
 import { h, mount as render, reconcile } from '../core/dom.js';
 import * as api from '../core/api.js';
 import * as data from '../core/data.js';
-import { can, level, shares } from '../core/me.js';
+import { can, level, mayManage, shares } from '../core/me.js';
 import { ownerTag } from '../ui/share.js';
 import { scope } from '../core/store.js';
+import { patchBody } from '../lib/project.js';
 import { agentLabel, plural, STATE_LABEL, stateTone } from '../lib/format.js';
 import { githubMissingNote } from './integrations.js';
-import { audienceField, tracesField, deliveryField, projectBadges, badgeSig, hasProjectSettings } from './project-settings.js';
+import { audienceField, tracesField, deliveryField, isolationField, deleteProject, projectBadges, badgeSig, hasProjectSettings } from './project-settings.js';
 import { projectMark } from '../ui/project-icon.js';
 import { avatar, timeEl, gate, skeleton, empty, button, busy, sheet, field, segmented, toggle, setting, pageHead, pill, tag, toast, pullToRefresh, note } from '../ui/kit.js';
 
@@ -35,6 +36,8 @@ export function openCreateProject(ctx) {
     const tracesEl = tracesField({ value: traces, onchange: (v) => { traces = v; } });
     let delivery = '';
     const deliveryEl = deliveryField({ value: delivery, onchange: (v) => { delivery = v; } });
+    let isolation = '';
+    const isolationEl = isolationField({ value: isolation, onchange: (v) => { isolation = v; } });
     const form = h('form', null,
       field('Name', name),
       githubMissingNote('a project cannot be linked to a repository or get a new one', () => close()),
@@ -42,6 +45,7 @@ export function openCreateProject(ctx) {
       h('div', { class: 'list boxed form-box' }, setting('Create a new private repository', owners.length > 1 ? 'On GitHub, under one of the linked accounts.' : 'On GitHub, under the account Galactus is linked to.', remote)),
       ownerField,
       h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Default agent'), segmented(data.providers().map((p) => ({ value: p, label: agentLabel(p) })), agent, (v) => { agent = v; }, { label: 'Default agent', block: true })),
+      isolationEl,
       audienceEl ? h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Who is this project for'), audienceEl) : null,
       deliveryEl ? h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'How finished work reaches the repository'), deliveryEl) : null,
       tracesEl ? h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'AI traces'), tracesEl) : null,
@@ -56,6 +60,7 @@ export function openCreateProject(ctx) {
       if (audienceEl && audience) body.audience = audience;
       if (tracesEl && traces) body.ai_traces = traces;
       if (deliveryEl && delivery) body.delivery = delivery;
+      if (isolation) Object.assign(body, patchBody({ isolation }));
       const p = await api.projects.create(body);
       data.projects.upsert(p);
       // That it is mine is only in the shares.
@@ -67,6 +72,22 @@ export function openCreateProject(ctx) {
     form.addEventListener('submit', (e) => { e.preventDefault(); submit(); });
     ok.addEventListener('click', submit);
     return { body: form, foot: [h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => close() }, 'Cancel'), ok] };
+  });
+}
+
+/** The archived projects, to delete them. */
+function openArchived() {
+  return sheet({ title: 'Archived projects' }, () => {
+    const host = h('div', { class: 'card' });
+    const paint = () => {
+      const list = data.projects.value.filter((p) => p.archived);
+      render(host, list.length ? list.map((p) => {
+        const b = button('Delete…', { size: 'sm', kind: 'danger-quiet', icon: 'trash', onclick: () => busy(b, async () => { if (await deleteProject(p)) paint(); }) });
+        return setting(p.name, p.github_repo || 'Not on GitHub', mayManage('project', p.id) ? b : null);
+      }) : h('p', { class: 'small muted' }, 'No project is archived.'));
+    };
+    paint();
+    return { body: host };
   });
 }
 
@@ -123,8 +144,13 @@ export function mount(root, params, ctx) {
   pullToRefresh(page, () => data.refresh('projects', 'sessions', 'questions', 'ideas', 'deployments'));
 
   let grid = null;
+  const archived = button('', { size: 'sm', kind: 'ghost', icon: 'archive', onclick: openArchived });
+  page.firstChild.append(archived);
   const paint = () => {
     if (!grid) return;
+    const old = data.projects.value.filter((p) => p.archived).length;
+    archived.hidden = !old;
+    archived.lastChild.textContent = `${old} archived`;
     const list = data.projects.value.filter((p) => !p.archived);
     if (!list.length) {
       if (!can('projects.create')) {

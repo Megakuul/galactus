@@ -35,6 +35,9 @@ never run on those systems. `docs/STATUS.md` lists what was verified and how.
 - R1.5 When an agent is blocked on a decision, it files a question in an inbox
   and continues with other work where possible. **Met.** `galactus ask`,
   with `--no-wait` to continue.
+- R1.6 When the look of something matters and is open, the agent generates
+  pictures of a few directions, the user picks one, and it is built after that
+  picture. **Met** (D107), with an Antigravity account.
 
 ## R2 Model accounts
 
@@ -108,6 +111,11 @@ never run on those systems. `docs/STATUS.md` lists what was verified and how.
   default branch.
 - R4.4 The GitHub credential is held by the control plane and is never readable
   from inside a session. **Met.**
+- R4.5 A project can be isolated: only the accounts chosen for it work on it.
+  Any project can be deleted with everything Galactus has about it, on the
+  server and on the machines; its GitHub repository stays. **Met, as far as
+  Galactus reaches** (D105, D106): what remains is listed in the user guide,
+  section 3.
 
 ## R5 Global configuration
 

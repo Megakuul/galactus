@@ -123,3 +123,24 @@ func TestPruneKeepsOpenReports(t *testing.T) {
 		}
 	}
 }
+
+func TestDropProject(t *testing.T) {
+	s, _, _ := setup(t)
+	for _, p := range []string{"gone", "stays"} {
+		if err := s.File(ctx, core.GuardReport{ProjectID: p, SessionID: "s", Text: "secret", Reason: "x"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.DropProject(ctx, "gone"); err != nil {
+		t.Fatal(err)
+	}
+	rs, _ := s.Reports(ctx)
+	if len(rs) != 2 {
+		t.Fatalf("%+v", rs)
+	}
+	for _, r := range rs {
+		if (r.Text == "") != (r.ProjectID == "") || r.ProjectID == "gone" || r.Reason != "x" {
+			t.Errorf("%+v", r)
+		}
+	}
+}

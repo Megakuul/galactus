@@ -430,9 +430,10 @@ func (c *chatRun) ask(ctx context.Context) (problem string, err error) {
 // continued, else one of the project's agent, else of any other that can.
 func (c *chatRun) account(ctx context.Context) (core.Account, error) {
 	m := c.m
+	ctx = core.NarrowAccounts(ctx, c.project.AllowsAccount)
 	if acc := m.deps.Access; acc != nil && core.Actor(ctx) != "" {
 		user := core.Actor(ctx)
-		ctx = core.WithAccountFilter(ctx, func(id string) bool { return acc.MayUse(ctx, user, core.KindAccount, id) })
+		ctx = core.NarrowAccounts(ctx, func(id string) bool { return acc.MayUse(ctx, user, core.KindAccount, id) })
 	}
 	first := c.project.DefaultAgent
 	if first == "" {
@@ -487,6 +488,9 @@ func (c *chatRun) process(ctx context.Context, account core.Account, dir string,
 	}
 	if err := r.prepareConfig(); err != nil {
 		return answered{}, fmt.Errorf("the chat's %s config directory: %w", account.Provider, err)
+	}
+	if err := r.bindPrivateDirs(c.rec.Ref); err != nil {
+		return answered{}, err
 	}
 	transcripts, attached := filepath.Join(base, "sessions"), m.chatFilesDir(c.project.ID, c.user)
 	as := agent.Session{
@@ -552,6 +556,7 @@ func (c *chatRun) process(ctx context.Context, account core.Account, dir string,
 		Home:      home,
 		RW:        []string{as.StateDir},
 		RO:        []string{as.InstallDir, transcripts, attached},
+		Binds:     r.binds,
 		Egress:    r.egress.spec(),
 	}
 	for _, cand := range []string{r.bin, evalSymlinks(r.bin)} {

@@ -745,7 +745,7 @@ Finished and committed:
   passkey for setup and invitation. Not checked against a real galactusd with
   a second person.
 
-### Maintainers and the guard (D105, D106): what was run
+### Maintainers and the guard (D109, D110): what was run
 
 - Tests of the roles, blocking, reports and unblocking (`internal/access`,
   `internal/guard`, `internal/api`, with real passkey ceremonies for the login of
@@ -768,6 +768,10 @@ Finished and committed:
   without a login, which start and are recognised as logged out.
 - `internal/e2e` on two nodes: every test that fails with this change (28, their
   containers do not let the sandbox start) also fails without it.
+
+- After merging isolated projects: the judge only uses accounts the project
+  allows, and deleting a project takes it and the message out of the reports
+  (who was blocked and why stays with the user).
 
 **Not run:** the whole way in a real galactusd (the judge in the sandbox with a
 real login, a real person being blocked), a verdict from Codex or Antigravity, a push to a real device, the Discord notice.
@@ -809,6 +813,51 @@ the sandbox only; its `sandbox=true` case has not run anywhere yet, because
 nodes refuse a bubblewrap inside their container. The full suites ran on a node
 beside the same tests on `main`: nothing else fails that does not fail there.
 `TestHostileNodeIsBounded` fails now and then on both.
+
+### Isolated projects and deletion (D105, D106): what was run
+
+- **Deletion** (`TestDeleteProjectLeavesNoTraces`, `internal/app`): a project
+  with sessions, chats, files, jobs and Discord records is deleted; afterwards
+  nothing below the data directory, the database file included, names it, and
+  another project is untouched. `TestDeletionResumes`: one that was cut off is
+  finished later. Machines delete their workspaces, one that was away does so
+  when it connects again (`internal/nodes`, `internal/node/runner`).
+- **Accounts:** sessions, handoffs, the project chat, a switch after a lost
+  login and ideas that start by themselves keep to the list, with stand-ins.
+- **Antigravity:** the real agy 1.6.2 against a mock API left nothing of a
+  conversation in the account's directory. Codex 0.179.0 takes the setting that
+  turns its prompt history off.
+- **The console** in headless Chromium against the demo server, 1280 and 390
+  pixels wide: the switch, the accounts, the confirmation and a deletion.
+- **Suites:** all packages pass, `internal/e2e` too except `TestRestart` and
+  `TestManySessions`, which failed in the same way on `main` in the same place
+  (a sandbox with two cores).
+- **Not tried:** real subscriptions, real Discord, a real machine whose helper
+  is updated to know the message, the helper on Windows, the prompt history of
+  agy's interactive mode, and how long rewriting a large database takes.
+- **Limit:** with the sandbox disabled, Antigravity still writes its
+  conversations into the account's directory, and deletion does not find them.
+
+### Pictures before building (D107): what was run
+
+- Real, on 2026-12-24: an Antigravity 1.6.2 delegate generated a picture and
+  copied it into the working tree of its parent (1344x756, JPEG). Two runs of
+  `galactus imagine` afterwards reached the image model and were refused, by the
+  account's quota for pictures and by a lack of capacity at Google; both ended
+  with exit 69 and Google's text. **A run of `galactus imagine` that ends with
+  real pictures has not been seen**; with a stand-in for the agent it is tested.
+- Real: a Codex delegate given a picture with `--file` described what it shows.
+  **Not run:** a whole project from the first request over the pick to the
+  finished build, and whether agents choose to show pictures when they should.
+- `internal/e2e` (`TestPickAPicture`): an agent asks with two pictures and ends
+  its turn, the pick arrives as its next message. The whole suite passed without
+  bubblewrap (`bwrap` taken off PATH); in the containers of the nodes it cannot
+  start.
+- Chromium against the demo, 1300 and 400 px wide: pictures on Home and in a
+  session, the large view, picking from there closes the question.
+- Discord with the fake API only.
+- An answer given after a handoff goes to the session that asked. If that one
+  is closed, the successor has to fetch it with `galactus answer`.
 
 ## Backlog
 
@@ -906,6 +955,9 @@ limit of six, hovering and the time that stands still meanwhile, tapping and
 swiping with emulated touch, the corner with the Ask button, the project chat, a
 session's composer and a side sheet in it, reduced motion. Not tried: the stack
 in the dark theme and by keyboard, Safari, Firefox, a real phone.
+Success is not shown by default (D108): headless Chromium against the demo
+server, with a saved idea before and after the switch in Profile, and one toast
+of each tone. Not tried: a real screen reader, and each place whose tone changed.
 
 Profile and Settings (`views/profile.js`, `views/settings.js`), and passkey
 prompts that a password manager draws into the page (`withoutModals` in

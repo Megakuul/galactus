@@ -990,6 +990,7 @@ func mcpTools() []*mcpTool {
 			params: []mcpParam{
 				{name: "question", typ: "string", pos: 1, required: true, desc: "One self-contained question: the context in a sentence, the choice, and what you would pick."},
 				{name: "options", typ: "array", flag: "option", desc: "Answers to offer when they are a fixed set; the user can still answer in free text."},
+				{name: "images", typ: "array", flag: "image", desc: "Paths of pictures to show with the question (PNG, JPEG, WebP, GIF). With options: one for each, in the same order."},
 				{name: "wait", typ: "boolean", flag: "no-wait", invert: true, def: false, desc: "Block until the user answers. Default false: return the question_id at once; keep working and check later with the answer tool. Answers often take hours."},
 				{name: "timeout", typ: "string", flag: "timeout", desc: "With wait: stop waiting after this long, e.g. \"5m\"; the question stays open."},
 			},
@@ -1034,6 +1035,17 @@ func mcpTools() []*mcpTool {
 				{name: "body", typ: "string", flag: "body", desc: "Pull request description (Markdown); unused when the project pushes directly."},
 			},
 			desc: "Deliver this session's committed work the way the project is set up (status shows it). push (the default): fast-forward the project's default branch to the session branch; if the default branch has moved nothing is pushed (exit code 12): call sync, rebase or merge onto origin/<default branch>, and ship again. It is never force-pushed. What you ship is live for everyone on the project at once. pull_request: push the session branch and open its pull request, or update it. The only way work leaves the sandbox. Returns mode, commit, branch and url (and the PR number)."},
+		{name: "imagine", title: "Generate pictures", cli: "imagine", fixed: []string{"--json"}, skip: sel("json", skipJSON),
+			params: []mcpParam{
+				{name: "prompt", typ: "string", pos: 1, required: true, desc: "What the pictures show: subject, style, light, camera, colours, and what they are for."},
+				{name: "variants", typ: "array", flag: "variant", desc: "What sets each picture apart, one entry per picture, e.g. [\"desert, noon\", \"winter forest, dusk\"]."},
+				{name: "n", typ: "integer", flag: "n", desc: "Number of pictures when there are no variants, 1 to 6. Default 3."},
+				{name: "aspect", typ: "string", flag: "aspect", desc: "Aspect ratio, e.g. \"16:9\"."},
+				{name: "references", typ: "array", flag: "ref", desc: "Paths of pictures in the working tree to start from or to change."},
+				{name: "out", typ: "string", flag: "out", desc: "Directory in the working tree for the pictures. Default: a new one under .visuals, which git ignores."},
+				{name: "timeout", typ: "string", flag: "timeout", desc: "Give up after this long, e.g. \"10m\". Default 20m."},
+			},
+			desc: "Generate pictures with an image model through the user's Antigravity (Google) account. Use it before building something whose look matters (a game, a 3D model, a page, a logo) and the user has not settled the look: make a few directions, let the user pick with ask (options and images), then build after the picked picture. Takes a few minutes and spends that account's usage. Returns the paths."},
 		{name: "delegate", title: "Delegate a task to another agent", cli: "delegate", fixed: []string{"--json"}, skip: sel("json", skipJSON),
 			params: []mcpParam{
 				{name: "prompt", typ: "string", pos: 1, required: true, desc: "The task, self-contained: the delegate knows nothing of your conversation."},

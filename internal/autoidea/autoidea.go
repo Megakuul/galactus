@@ -332,7 +332,7 @@ func (s *Service) plan(ctx context.Context, set core.AutoIdeaSettings) (plan, er
 			alone := func(core.Account) int { return 0 }
 			shared := func(a core.Account) int { return onAccount[a.ID] }
 			choose := func(others func(core.Account) int) (core.Account, bool, time.Time, string) {
-				return s.account(ctx, accounts, it.agent, project.AccountID, i.UserID, float64(set.ReservePercent), others, now)
+				return s.account(ctx, accounts, it.agent, project, i.UserID, float64(set.ReservePercent), others, now)
 			}
 			if _, ok, at, reason := choose(alone); !ok {
 				mark(core.AutoIdeaCapacity, reason, at)
@@ -403,10 +403,11 @@ func (s *Service) refused(ctx context.Context, i core.Idea, p core.Project) stri
 // account chooses the account with the most allowance left among those that
 // have some to spare. A project that is pinned to an account waits for it.
 // others says how many sessions started for ideas already work on an account.
-func (s *Service) account(ctx context.Context, all []core.Account, agent core.AgentKind, pinned, user string, reserve float64, others func(core.Account) int, now time.Time) (best core.Account, ok bool, at time.Time, reason string) {
+func (s *Service) account(ctx context.Context, all []core.Account, agent core.AgentKind, project core.Project, user string, reserve float64, others func(core.Account) int, now time.Time) (best core.Account, ok bool, at time.Time, reason string) {
 	usable, most := 0, 0.0
 	for _, a := range all {
-		if a.Provider != agent || a.Disabled || (pinned != "" && a.ID != pinned) ||
+		if a.Provider != agent || a.Disabled || (project.AccountID != "" && a.ID != project.AccountID) ||
+			!project.AllowsAccount(a.ID) ||
 			!s.deps.Access.MayUse(ctx, user, core.KindAccount, a.ID) {
 			continue
 		}

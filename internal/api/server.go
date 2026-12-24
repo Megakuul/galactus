@@ -97,7 +97,9 @@ type Deps struct {
 	// AudienceInstructions GET /projects/{id}/audience and Audience
 	// GET /audiences/{id} (profile and the markdown agents get for it).
 	// A nil one answers 501, and /meta lists no audiences.
-	UpdateProject        func(ctx context.Context, id string, in core.UpdateProject) (core.Project, error)
+	UpdateProject func(ctx context.Context, id string, in core.UpdateProject) (core.Project, error)
+	// DeleteProject backs POST /projects/{id}/delete. Nil: 501.
+	DeleteProject        func(ctx context.Context, id string) (core.ProjectDeletion, error)
 	SetRepository        func(ctx context.Context, id, repo string) (core.Project, error) // PUT /projects/{id}/repository
 	Audiences            func(ctx context.Context) ([]core.AudienceProfile, error)
 	AudienceInstructions func(ctx context.Context, projectID string) (core.AudienceProfile, string, error)

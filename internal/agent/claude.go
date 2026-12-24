@@ -185,6 +185,13 @@ func (Claude) Install(s Session) error {
 	return writeInstructions(filepath.Join(s.InstallDir, claudeInstructionsFile), s.Instructions)
 }
 
+// claudeNoHistory keeps Claude Code from writing prompts and transcripts to
+// disk. Only for processes in an account's directory: a conversation started
+// with it cannot be resumed ("No conversation found with session ID", seen
+// with 2.1.354), which every session relies on. What sessions write is in
+// their private directory.
+const claudeNoHistory = "CLAUDE_CODE_SKIP_PROMPT_HISTORY=1"
+
 func (Claude) env(s Session) []string {
 	return []string{
 		// Relocates .claude.json, .credentials.json, settings.json and the
@@ -377,7 +384,7 @@ func (c Claude) Attach(s Session) (Command, error) {
 
 func (c Claude) Login(s Session) (Command, error) {
 	// Prints a URL and accepts the pasted code when no browser can be opened.
-	return Command{Argv: []string{s.Bin, "auth", "login", "--claudeai"}, Env: c.env(s)}, nil
+	return Command{Argv: []string{s.Bin, "auth", "login", "--claudeai"}, Env: append(c.env(s), claudeNoHistory)}, nil
 }
 
 func (Claude) NewParser() Parser { return &claudeParser{} }

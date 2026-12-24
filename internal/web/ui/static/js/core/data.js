@@ -394,6 +394,10 @@ sse.on('delivery', (d) => {
 // `icon` is derived by the API. An event goes without it when the icon is
 // still being looked for; the value from the last answer is kept then.
 sse.on('project', (p) => projects.upsert(p.icon === undefined ? { ...p, icon: projects.get(p.id)?.icon || '' } : p));
+sse.on('project.removed', (id) => {
+  projects.remove(id);
+  for (const c of [sessions, questions, ideas, deployments, jobs, previews]) for (const x of c.value) if (x.project_id === id) c.remove(x.id);
+});
 sse.on('deployment', (d) => {
   const prev = deployments.get(d.id);
   deployments.upsert(d);

@@ -712,7 +712,7 @@ function isolationSection(s, n) {
     try {
       await api.nodes.setLimits(node.id, want);
       data.nodes.patch(node.id, { limits: want });
-      toast(node.online ? 'Applies to every job that starts from now on' : 'Saved, applies when the node reconnects', { tone: 'ok' });
+      toast(node.online ? 'Applies to every job that starts from now on' : 'Saved, applies when the node reconnects', { tone: node.online ? 'ok' : 'info' });
     } catch (err) {
       if (!s.alive) return;
       seg.set(iso.levelOf(node));
@@ -881,7 +881,7 @@ function jobRow(j) {
     const active = ACTIVE_JOB.has(job.state);
     const took = job.exit && job.exit.wall_seconds ? job.exit.wall_seconds : secondsBetween(job.created_at, job.ended_at);
     const cancel = active && mayUse('project', job.project_id) ? h('button', { class: 'btn btn-sm btn-danger-quiet', type: 'button' }, 'Cancel') : null;
-    if (cancel) cancel.addEventListener('click', () => busy(cancel, async () => { await api.jobs.cancel(job.id); toast('Cancel requested'); }));
+    if (cancel) cancel.addEventListener('click', () => busy(cancel, async () => { await api.jobs.cancel(job.id); toast('Cancel requested', { tone: 'ok' }); }));
     fill(el,
       h('div', { class: 'row-body' },
         h('div', { class: 'node-job-argv mono truncate', title: argv }, argv),

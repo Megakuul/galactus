@@ -38,9 +38,16 @@ func (ss *session) handleModels(w http.ResponseWriter, r *http.Request) {
 			writeCoreErr(w, err)
 			return
 		}
+		project := core.Project{}
+		if ss.srv.deps.Projects != nil {
+			if project, err = ss.srv.deps.Projects.Get(r.Context(), ss.s.ProjectID); err != nil {
+				writeCoreErr(w, err)
+				return
+			}
+		}
 		mine := accounts[:0:0]
 		for _, a := range accounts {
-			if ss.mayUse(r.Context(), core.KindAccount, a.ID) {
+			if project.AllowsAccount(a.ID) && ss.mayUse(r.Context(), core.KindAccount, a.ID) {
 				mine = append(mine, a)
 			}
 		}
@@ -76,14 +83,25 @@ func (ss *session) handleAsk(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, wire.CodeConflict, fmt.Sprintf("this session has %d unanswered questions, the most it may have; wait for answers (galactus questions) and fold new points into fewer questions", len(open)))
 		return
 	}
-	// The inbox assigns the ID and the time.
-	q, err := ss.srv.deps.Inbox.Ask(r.Context(), core.Question{
+	// The inbox assigns the time, and the ID unless pictures need it first.
+	ask := core.Question{
 		ProjectID: ss.s.ProjectID,
 		SessionID: ss.s.ID,
 		Text:      req.Text,
 		Options:   req.Options,
-	})
+	}
+	if len(req.Images) > 0 {
+		var err error
+		if ask.ID, ask.Images, err = ss.keepQuestionImages(req); err != nil {
+			writeCoreErr(w, err)
+			return
+		}
+	}
+	q, err := ss.srv.deps.Inbox.Ask(r.Context(), ask)
 	if err != nil {
+		if len(ask.Images) > 0 {
+			_ = ss.srv.deps.Attachments.DropQuestion(ask.ID)
+		}
 		writeCoreErr(w, err)
 		return
 	}

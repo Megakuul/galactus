@@ -12,9 +12,9 @@ import { h, icon, mount as render } from '../core/dom.js';
 import * as api from '../core/api.js';
 import * as data from '../core/data.js';
 import { agentLabel } from '../lib/format.js';
-import { settingsOf, changedFields, rebase, audienceOf, autoPushes, tracesOf, deliveryOf } from '../lib/project.js';
+import { settingsOf, changedFields, rebase, audienceOf, autoPushes, tracesOf, deliveryOf, isolationOf, isolatedTo, patchBody } from '../lib/project.js';
 import { markdown } from '../ui/content.js';
-import { tag, choiceCards, segmented, note, skeleton, errorBox, button, busy, toast, section, field, setting, sheet, toggle } from '../ui/kit.js';
+import { tag, choiceCards, segmented, note, skeleton, errorBox, button, busy, toast, section, field, setting, sheet, toggle, confirm } from '../ui/kit.js';
 import { can } from '../core/me.js';
 import { shareSetting } from '../ui/share.js';
 import { githubMissingNote } from './integrations.js';
@@ -40,7 +40,7 @@ export const hasProjectSettings = () => data.audiences().length > 0 || data.trac
 /** What the badges of a project say, as text: changes when they would. */
 export function badgeSig(p) {
   const a = audienceOf(p.audience, data.audiences());
-  return [data.audiences().length, a ? a.name : p.audience, data.traceModes().length, p.ai_traces, data.deliveryModes().length, p.delivery, p.default_branch].join('~');
+  return [data.audiences().length, a ? a.name : p.audience, data.traceModes().length, p.ai_traces, data.deliveryModes().length, p.delivery, p.default_branch, isolationOf(p.isolated, p.accounts), p.isolated ? data.accounts.value.length : 0].join('~');
 }
 
 /**
@@ -50,6 +50,10 @@ export function badgeSig(p) {
 export function projectBadges(p) {
   if (!p) return [];
   const out = [];
+  if (p.isolated) {
+    const names = (p.accounts || []).map((id) => data.accountLabel(id) || 'an account you cannot see');
+    out.push(tag('Isolated', { icon: 'shield', title: `Only these accounts work on it: ${names.join(', ') || 'none'}` }));
+  }
   const profiles = data.audiences();
   if (profiles.length) {
     const a = audienceOf(p.audience, profiles);
@@ -175,10 +179,68 @@ export function deliveryField({ value, onchange, existing = false, branch = '' }
   return el;
 }
 
+// -------------------------------------------------------------- isolation
+
+/**
+ * "Isolated project": a switch, and the accounts that may work on it.
+ * @param {{value: string, onchange: (v: string) => void}} opts value as isolationOf returns it
+ */
+export function isolationField({ value, onchange }) {
+  let current = value;
+  const list = h('div');
+  const change = (v) => { current = v; onchange(v); paint(); };
+  const main = toggle(!!current, (on) => change(on ? isolationOf(true, []) : ''), 'Isolated project');
+  const el = h('div', { class: 'card' },
+    setting('Isolated project', 'Only the accounts you choose work on it, whoever starts the work and however: sessions, ideas that start by themselves, the project chat and moves to another account.', main), list);
+  function paint() {
+    main.input.checked = !!current;
+    const ids = isolatedTo(current);
+    if (!ids) { render(list); return; }
+    const st = data.stateOf('accounts').value;
+    if (st.status !== 'ready') { render(list, st.status === 'error' ? errorBox(st.error, () => data.refresh('accounts'), 'The accounts could not be loaded') : skeleton({ rows: 2 })); return; }
+    const known = data.accounts.value;
+    const row = (id, title, hint) => setting(title, hint, toggle(ids.includes(id), (on) => change(isolationOf(true, on ? [...ids, id] : ids.filter((x) => x !== id))), title));
+    render(list,
+      known.map((a) => row(a.id, a.label || agentLabel(a.provider), agentLabel(a.provider))),
+      ids.filter((id) => !known.some((a) => a.id === id)).map((id) => row(id, 'An account you cannot see', 'Somebody else\'s, or removed since.')),
+      ids.length ? null : note('Choose at least one account, one of them for the default agent.', { tone: 'warning', icon: 'alert' }));
+  }
+  el.set = (v) => { current = v; paint(); };
+  el.paint = paint;
+  paint();
+  return el;
+}
+
+// --------------------------------------------------------------- deletion
+
+/** Asks for confirmation and deletes a project here for good. Resolves to whether it is gone. */
+export async function deleteProject(p) {
+  const n = data.sessions.value.filter((s) => s.project_id === p.id && s.state !== 'closed').length;
+  const ok = await confirm({
+    title: `Delete ${p.name}?`,
+    message: p.github_repo
+      ? `Everything Galactus has about it is deleted for good. ${p.github_repo} on GitHub stays as it is.`
+      : 'Everything Galactus has about it is deleted for good. It has no GitHub repository, so its code exists only here and is lost.',
+    detail: h('div', { class: 'dp-form' },
+      note(`Work that was not delivered to GitHub is lost${n ? `, and ${n === 1 ? 'an open session is' : `${n} open sessions are`} ended` : ''}.`, { tone: 'warning', icon: 'alert' }),
+      h('ul', { class: 'small muted' },
+        h('li', null, 'Deleted: working copies, sessions with their conversations and files, chats, ideas, questions, jobs and their output, artifacts, previews, records of deployments, the Discord channel, and the copies on your machines.'),
+        h('li', null, 'Out of reach: what the AI providers keep of past requests under their own terms, backups of this server until they expire, its system log, and data that services left on cluster machines.')),
+      h('p', { class: 'dp-hint' }, icon('fingerprint'), 'You will be asked to confirm with your passkey.')),
+    confirmLabel: 'Delete for good', danger: true, typed: p.slug,
+  });
+  if (!ok) return false;
+  toast(`Deleting ${p.name}…`);
+  const { offline_nodes: offline } = await api.projects.remove(p.id, p.slug);
+  data.projects.remove(p.id);
+  toast(offline?.length ? `${p.name} deleted. ${offline.join(', ')} will delete the copy there when connected again.` : `${p.name} deleted.`, { tone: offline?.length ? 'info' : 'ok' });
+  return true;
+}
+
 // ----------------------------------------------------------- settings tab
 
 /** The Settings tab of a project. Follows the project as it changes on the server. */
-export function settingsPanel(panel, id, s) {
+export function settingsPanel(panel, id, s, ctx) {
   let base = settingsOf(data.projects.get(id));
   let draft = { ...base };
 
@@ -201,12 +263,15 @@ export function settingsPanel(panel, id, s) {
     const st = data.stateOf('accounts').value;
     if (st.status === 'error') { render(accountHost, errorBox(st.error, () => data.refresh('accounts'), 'The accounts could not be loaded')); return; }
     if (st.status !== 'ready') { render(accountHost, skeleton({ rows: 2 })); return; }
-    const accts = data.accounts.value.filter((a) => a.provider === draft.default_agent);
+    const only = isolatedTo(draft.isolation);
+    const accts = data.accounts.value.filter((a) => a.provider === draft.default_agent && (!only || only.includes(a.id)));
     const gone = draft.account_id && !accts.some((a) => a.id === draft.account_id);
     render(accountHost,
-      gone ? note('The pinned account no longer exists. Choose another one, or let the pool pick.', { tone: 'warning', icon: 'alert' }) : null,
+      gone ? note('The pinned account no longer exists or is not one of the project\'s. Choose another one, or let the pool pick.', { tone: 'warning', icon: 'alert' }) : null,
       accountPicker(accts, { value: draft.account_id, auto: 'No pin: the pool gives each session the account with the most usage left', onchange: (v) => { draft.account_id = v; paintBar(); } }),
-      accts.length ? null : h('p', { class: 'field-hint' }, 'No ', agentLabel(draft.default_agent), ' account is registered. ', h('a', { href: '/accounts' }, 'Add one'), ' to pin it.'));
+      accts.length ? null
+        : only ? h('p', { class: 'field-hint' }, 'None of the accounts chosen under Isolation is for ', agentLabel(draft.default_agent), '.')
+          : h('p', { class: 'field-hint' }, 'No ', agentLabel(draft.default_agent), ' account is registered. ', h('a', { href: '/accounts' }, 'Add one'), ' to pin it.'));
   }
 
   const audience = audienceField({ value: draft.audience, existing: true, onchange: (v) => { draft.audience = v; paintBar(); } });
@@ -215,6 +280,8 @@ export function settingsPanel(panel, id, s) {
 
   // A server without the setting sends no value for it.
   const known = data.projects.get(id);
+  const isolation = known && known.isolated !== undefined
+    ? isolationField({ value: draft.isolation, onchange: (v) => { draft.isolation = v; paintAccounts(); paintBar(); } }) : null;
   const push = known && known.auto_push && known.github_repo
     ? toggle(autoPushes(draft.auto_push), (on) => { draft.auto_push = on ? 'on' : 'off'; paintBar(); }, 'Push commits automatically') : null;
 
@@ -244,6 +311,7 @@ export function settingsPanel(panel, id, s) {
     audience?.set(draft.audience);
     traces?.set(draft.ai_traces);
     delivery?.set(draft.delivery);
+    isolation?.set(draft.isolation);
     if (push) push.input.checked = autoPushes(draft.auto_push);
     paintBar();
   }
@@ -256,7 +324,7 @@ export function settingsPanel(panel, id, s) {
       if (!Object.keys(fields).length) return;
       if ('name' in fields && !fields.name) { nameIn.focus(); throw new Error('Give the project a name.'); }
       // The subscription below takes the answer in as the new saved state.
-      data.projects.upsert(await api.projects.update(id, fields));
+      data.projects.upsert(await api.projects.update(id, patchBody(fields)));
       toast('Project settings saved.', { tone: 'ok' });
     }, err);
   });
@@ -267,18 +335,23 @@ export function settingsPanel(panel, id, s) {
     sec.append(...kids.filter(Boolean));
     return sec;
   };
+  const removeBtn = button('Delete…', { kind: 'danger-quiet', icon: 'trash', onclick: () => busy(removeBtn, async () => {
+    if (await deleteProject(data.projects.get(id))) ctx.navigate('/projects', { replace: true });
+  }) });
   const access = shareSetting(s, 'project', id, () => data.projects.get(id)?.name || 'the project');
   render(form,
     group('General', null, h('div', { class: 'card project-general' },
       field('Name', nameIn),
       h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Default agent'), agentSeg, h('span', { class: 'field-hint' }, 'New sessions start with this agent unless you pick another.')),
       h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Account'), accountHost))),
+    isolation ? group('Isolation', null, isolation) : null,
     access ? group('Access', null, h('div', { class: 'card' }, access)) : null,
     audience ? group('Who is this project for', 'The profile changes how agents write and maintain the code: testing depth, comments, structure, documentation and what done means.', audience) : null,
     delivery ? group('How finished work reaches the repository', 'What happens when a session ships its commits.', delivery) : null,
     group('GitHub', null, h('div', { class: 'card' }, setting('Repository', repoHint, can('projects.create') ? repoBtn : null), push ? setting('Push commits automatically',
       'After each turn, what the agent committed goes to the session\'s own branch, never to the default branch. While the session\'s pull request is open, only the agent\'s own update of it moves the branch.', push) : null)),
     traces ? group('AI traces', 'Whether the repository and GitHub may show that agents did the work.', traces) : null,
+    isolation ? group('Delete', null, h('div', { class: 'card' }, setting('Delete project', 'Deletes everything Galactus has about it, here and on your machines. The repository on GitHub stays.', removeBtn))) : null,
     // The error sits in the bar, which stays in view however long the form is.
     h('div', { class: 'project-save' }, err, h('div', { class: 'project-save-row' }, status, discard, save)));
   render(panel, form);
@@ -293,8 +366,9 @@ export function settingsPanel(panel, id, s) {
     base = next;
     paintAll();
   });
-  s.on(data.accounts, paintAccounts);
-  s.on(data.stateOf('accounts'), paintAccounts);
+  const accountsChanged = () => { paintAccounts(); isolation?.paint(); };
+  s.on(data.accounts, accountsChanged);
+  s.on(data.stateOf('accounts'), accountsChanged);
   data.need('accounts').catch(() => {});
   paintRepo();
   paintAll();

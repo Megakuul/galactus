@@ -14,6 +14,7 @@ import { diffTexts } from '../../lib/diff.js';
 import { deliveryOf } from '../../lib/project.js';
 import { stripAnsi } from '../../lib/ansi.js';
 import { codeBlock, outputBlock, fileDiff, diffBody, diffStat, fileView, parseNumbered, liveLog, markdown, unifiedDiff } from '../../ui/content.js';
+import { pictureChoice } from '../../ui/attach.js';
 import { langFromPath } from '../../lib/highlight.js';
 import { pill, tag, busy, sheet, button, copyButton, toast, errMsg, autoGrow } from '../../ui/kit.js';
 
@@ -527,7 +528,7 @@ export function answerBox(q, { onAnswered, compact = false } = {}) {
   const form = h('form', { class: 'answer-form' }, input, sendBtn);
   form.addEventListener('submit', (e) => { e.preventDefault(); if (input.value.trim()) answer(input.value.trim()); });
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); form.requestSubmit(); } });
-  const opts = (q.options || []).length ? h('div', { class: 'answer-options' }, q.options.map((o) => h('button', { class: 'btn', type: 'button', onclick: () => answer(o) }, o))) : null;
+  const opts = (q.images || []).length ? pictureChoice(q, answer) : (q.options || []).length ? h('div', { class: 'answer-options' }, q.options.map((o) => h('button', { class: 'btn', type: 'button', onclick: () => answer(o) }, o))) : null;
   return h('div', { class: 'answer' }, opts, form);
 }
 
@@ -559,6 +560,7 @@ function askCard(first, env) {
     el.querySelector('.gcard-title').replaceWith(h('div', { class: 'gcard-question' }, markdown(open ? open.text : asked ? asked.text : v.question)));
     if (open) {
       if (mayUse('project', open.project_id)) el.append(answerBox(open));
+      else if ((open.images || []).length) el.append(pictureChoice(open, null));
     } else if (text) {
       el.append(h('div', { class: 'answer-given' }, h('div', { class: 'label' }, 'You answered'), h('div', null, text)));
     } else if (answered) {

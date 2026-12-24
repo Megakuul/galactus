@@ -538,8 +538,17 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, from *run, de
 				return core.Session{}, fmt.Errorf("%w: account %q is not yours and not shared with you", core.ErrForbidden, in.AccountID)
 			}
 			user := actor
-			ctx = core.WithAccountFilter(ctx, func(id string) bool { return acc.MayUse(ctx, user, core.KindAccount, id) })
+			ctx = core.NarrowAccounts(ctx, func(id string) bool { return acc.MayUse(ctx, user, core.KindAccount, id) })
 		}
+	}
+	ctx = core.NarrowAccounts(ctx, project.AllowsAccount)
+	if in.AccountID != "" && !project.AllowsAccount(in.AccountID) {
+		// Not silently another one of the pool.
+		acc, err := m.deps.Accounts.Get(ctx, in.AccountID)
+		if err != nil {
+			return core.Session{}, fmt.Errorf("account %q: %w", in.AccountID, err)
+		}
+		return core.Session{}, refuseAccount(project, acc)
 	}
 	var account core.Account
 	if from != nil && !delegate {

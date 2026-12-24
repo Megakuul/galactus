@@ -175,6 +175,20 @@ func LinkHome(a Adapter, s Session, home string) error {
 	return nil
 }
 
+// PrivateDirs is implemented by adapters whose CLI writes what it does into
+// the account's directory and cannot be told to write elsewhere. The session
+// manager mounts a directory of the session over each of these, so that no
+// conversation is left with the account or seen by another session.
+type PrivateDirs interface {
+	// PrivateDirs returns the directory of the account they are in, their
+	// names, and files beside them that have to be links into one of them
+	// (name to relative target).
+	PrivateDirs(account string) (base string, dirs []string, links map[string]string)
+	// ConversationFiles are the paths, relative to base, that hold the
+	// conversation ref.
+	ConversationFiles(ref string) []string
+}
+
 // UsageCommand is implemented by adapters whose CLI reports the account's
 // subscription usage through a command of its own rather than in its output
 // or on disk. The session manager runs the command in the session's sandbox

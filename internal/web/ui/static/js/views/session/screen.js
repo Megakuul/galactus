@@ -310,7 +310,7 @@ export function mountSession(root, id, ctx, opts = {}) {
       const res = await api.sessions.sync(id);
       model.refreshAround();
       const base = res.default_branch || 'main';
-      if (!res.new_commits) { toast(res.message || `Already up to date with ${base}.`, { tone: 'ok' }); return; }
+      if (!res.new_commits) { toast(res.message || `Already up to date with ${base}.`); return; }
       // The server only fetches; merging is the agent's work. Offer the
       // instruction rather than sending it unasked.
       toast({ title: `${plural(res.new_commits, 'new commit')} on ${base}`, body: res.message || '' }, { tone: 'info', ms: 9000, action: { label: 'Ask to merge', run: () => composer.setText(SYNC_PROMPT(base)) } });
@@ -371,7 +371,7 @@ export function mountSession(root, id, ctx, opts = {}) {
       ? { icon: 'upload', label: `Ship to ${base}`, hint: 'Put the commits straight onto the default branch', run: ship }
       : { icon: 'pr', label: 'Open pull request', hint: 'Push the branch and open a PR', run: ship };
     return [
-      running ? { icon: 'stop', label: 'Interrupt', hint: 'Stop the current turn', run: () => model.interrupt().then(() => toast('Interrupt sent.')).catch(toastError) } : null,
+      running ? { icon: 'stop', label: 'Interrupt', hint: 'Stop the current turn', run: () => model.interrupt().then(() => toast('Interrupt sent.', { tone: 'ok' })).catch(toastError) } : null,
       closed || model.tl.pausing ? null : sess.state === 'paused' ? { icon: 'play', label: 'Resume', hint: 'Continue where it left off', run: togglePause } : { icon: 'pause', label: 'Pause session', hint: 'Write down the exact state, then stop everything', run: togglePause },
       pr ? { icon: 'pr', label: `Pull request #${pr.pr.number}`, hint: pr.pr.title, href: pr.pr.url, external: true } : closed ? null : shipAction,
       { icon: 'question', label: 'Ask about the project', hint: 'How it is doing as a whole, not just here', run: () => openChat(sess.project_id) },

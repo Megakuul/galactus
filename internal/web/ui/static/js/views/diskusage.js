@@ -12,7 +12,7 @@ export function diskUsage(s, title = 'What uses the disk') {
   s.add(() => clearTimeout(timer));
   const clean = button('Clean caches now', { icon: 'trash', size: 'sm', onclick: () => busy(clean, async () => {
     try {
-      toast(cleanedText(await api.disk.clean()), { tone: 'ok' });
+      toast(cleanedText(await api.disk.clean()));
       await load(true);
     } catch (err) { toastError(err); }
   }) });

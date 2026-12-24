@@ -202,6 +202,33 @@ func TestSandboxExtraPaths(t *testing.T) {
 	}
 }
 
+// What is mounted over a directory hides it: writes go to the source.
+func TestSandboxBinds(t *testing.T) {
+	l := newLayout(t)
+	shared, private := filepath.Join(l.root, "shared"), filepath.Join(l.root, "private")
+	for _, d := range []string{filepath.Join(shared, "data"), private} {
+		os.MkdirAll(d, 0o755)
+	}
+	os.WriteFile(filepath.Join(shared, "data", "theirs"), []byte("x"), 0o644)
+	spec := l.spec(`
+[ -e "$1/data/theirs" ] || echo hidden
+echo mine > "$1/data/new" && echo settings > "$1/settings"
+`, shared)
+	spec.RW = []string{shared}
+	spec.Binds = []Bind{{Source: private, Target: filepath.Join(shared, "data")}}
+	out, stderr, _ := run(t, newRunner(t, config.Sandbox{}), spec)
+	if !strings.Contains(out, "hidden") {
+		t.Errorf("the directory shows through: %q %q", out, stderr)
+	}
+	for path, want := range map[string]bool{
+		filepath.Join(private, "new"): true, filepath.Join(shared, "settings"): true, filepath.Join(shared, "data", "new"): false,
+	} {
+		if _, err := os.Stat(path); (err == nil) != want {
+			t.Errorf("%s: %v", path, err)
+		}
+	}
+}
+
 func TestSandboxMissingPathIsAnError(t *testing.T) {
 	r := newRunner(t, config.Sandbox{})
 	l := newLayout(t)

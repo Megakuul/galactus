@@ -228,7 +228,7 @@ Wiring is central: one delegated click listener maps an element to a sound
 (`data-sound="name"` wins, `data-sound="none"` silences; otherwise buttons
 and links are `tap`, `.btn-danger` is `danger`, switches are `toggle-on` /
 `toggle-off`, range inputs are `slide`); `sheet()`, `menu()` and the palette
-play `open` / `close`; a toast with tone `ok` is the one place `success` is
+play `open` / `close`; a toast with tone `ok`, shown or not, is the one place `success` is
 heard and a failed state-changing request in `core/api.js` the one place
 `error` is. Views do not call the audio code, except the composer (`send`,
 `queue`).
@@ -280,7 +280,7 @@ Gains are peak linear amplitude before the master.
 | List | `.list.boxed` + `.row`, `reconcile()` | rows are whole-row links |
 | Sheet / dialog | `sheet()`, `confirm()` (optionally typed) | one component, two shapes |
 | Menu | `menu()` | action sheet on phone, popover on desktop |
-| Toast | `toast()` | transient result, a pill as wide as its text, bottom right (under the top bar on a phone), above or beside what is used in that corner; they lie on top of each other, newest in front, and open into a list while pointed at, focused or after a tap; errors stay longer, none goes while the list is open; swiped over the edge to dismiss |
+| Toast | `toast()` | errors, warnings and notices; success (tone `ok`) is only heard, unless the user turned it on, so what the page does not show by itself is a notice (`info`); a pill as wide as its text, bottom right (under the top bar on a phone), above or beside what is used in that corner; they lie on top of each other, newest in front, and open into a list while pointed at, focused or after a tap; errors stay longer, none goes while the list is open; swiped over the edge to dismiss |
 | Sound | `sound.play(name)`, `data-sound` | synthesised tones for the user's own actions; see "Sound" |
 | Tabs | `tabs()` | sections of one screen, lazy panels |
 | Segmented | `segmented()` | one of a few modes |

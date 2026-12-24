@@ -440,3 +440,16 @@ func TestJudgeInTheSandbox(t *testing.T) {
 		t.Errorf("left behind: %v", left)
 	}
 }
+
+// An isolated project is judged on its own accounts only.
+func TestJudgeOfAnIsolatedProject(t *testing.T) {
+	h, _, _ := guarded(t, evil)
+	h.projects.only = []string{"claude-b"}
+	a, err := h.m.judgeAccount(ctx, "p1", "bob")(nil)
+	if err != nil || a.ID != "claude-b" {
+		t.Fatalf("%+v, %v", a, err)
+	}
+	if a, err = h.m.judgeAccount(ctx, "p1", "bob")(map[string]bool{"claude-b": true}); err == nil {
+		t.Fatalf("judged on %s, which the project does not allow", a.ID)
+	}
+}

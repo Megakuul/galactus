@@ -209,6 +209,21 @@ func (s *Service) closeLocked(ctx context.Context, r core.GuardReport, by string
 	return r, s.put(ctx, r)
 }
 
+// DropProject removes a deleted project from the reports. Who was blocked and
+// why stays: it is about the user, and unblocking them depends on it.
+func (s *Service) DropProject(ctx context.Context, projectID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	all, err := s.Reports(ctx)
+	for _, r := range all {
+		if r.ProjectID == projectID {
+			r.ProjectID, r.SessionID, r.Text = "", "", ""
+			err = errors.Join(err, s.put(ctx, r))
+		}
+	}
+	return err
+}
+
 // Unblock lets a user back in and closes the open reports about them.
 func (s *Service) Unblock(ctx context.Context, userID, by string) (access.User, error) {
 	u, err := s.access.Unblock(ctx, userID)

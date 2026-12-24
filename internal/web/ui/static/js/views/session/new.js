@@ -12,6 +12,7 @@ import { can } from '../../core/me.js';
 import { scope } from '../../core/store.js';
 import { agentLabel, agentShort, fmtCountdown, plural, debounce } from '../../lib/format.js';
 import { toast, avatar, note, empty, button, errMsg, skeleton, tag } from '../../ui/kit.js';
+import { allowsAccount } from '../../lib/project.js';
 import { canWork, needsLogin } from '../../lib/usage.js';
 import { attachments, dropZone, ideaFiles } from '../../ui/attach.js';
 import { accountPicker, loginButton } from './handoff.js';
@@ -162,6 +163,9 @@ export function mountDraft(root, query = {}, ctx, opts = {}) {
 
     const one = () => (pickedAgents.size === 1 ? [...pickedAgents][0] : null);
     const combos = () => [...pickedProjects].flatMap((p) => [...pickedAgents].map((a) => ({ project: p, agent: a })));
+    // Isolated projects take only some accounts.
+    const usableIn = (projectID, a) => allowsAccount(data.projects.get(projectID), a.id);
+    const accountsOf = (agent) => data.accounts.value.filter((x) => x.provider === agent && [...pickedProjects].every((p) => usableIn(p, x)));
     const section = (label, hint, ...content) => h('section', { class: 'draft-sec' },
       h('div', { class: 'draft-sec-head' }, h('h2', { class: 'label' }, label), hint ? h('span', { class: 'xs faint' }, hint) : null), content);
 
@@ -184,7 +188,7 @@ export function mountDraft(root, query = {}, ctx, opts = {}) {
 
     function paintAgents() {
       mount(agentOpts, providers.map((a) => {
-        const accts = data.accounts.value.filter((x) => x.provider === a);
+        const accts = accountsOf(a);
         const usable = accts.filter((x) => canWork(x));
         const plans = [...new Set(accts.map((x) => x.info && x.info.plan).filter(Boolean))];
         const b = h('button', { class: 'agent-opt', type: 'button', aria: { pressed: String(pickedAgents.has(a)) } }, avatar(a),
@@ -272,11 +276,11 @@ export function mountDraft(root, query = {}, ctx, opts = {}) {
     function paintAccount() {
       const agent = one();
       if (!agent) { account = ''; mount(accountHost, h('p', { class: 'field-hint' }, 'Each session gets the account with the most usage left.')); return; }
-      const accts = data.accounts.value.filter((x) => x.provider === agent);
+      const accts = accountsOf(agent);
       if (!accts.some((x) => x.id === account)) account = '';
       mount(accountHost, accts.length
         ? accountPicker(accts, { value: account, auto: 'The account with the most usage left', onchange: (id) => { account = id; paintModels(); paintEffort(); paintSummary(); } })
-        : note(['No ', agentLabel(agent), ' account is ', can('accounts.add') ? ['registered. ', h('a', { href: '/accounts' }, 'Add one'), ' before starting.'] : 'shared with you. Ask an administrator for one.'], { tone: 'warning', icon: 'alert' }));
+        : note([...pickedProjects].some((p) => data.projects.get(p)?.isolated) ? `None of the project's accounts is a ${agentLabel(agent)} account: the project is isolated.` : ['No ', agentLabel(agent), ' account is ', can('accounts.add') ? ['registered. ', h('a', { href: '/accounts' }, 'Add one'), ' before starting.'] : 'shared with you. Ask an administrator for one.'], { tone: 'warning', icon: 'alert' }));
     }
 
     function paintSummary() {
@@ -299,7 +303,7 @@ export function mountDraft(root, query = {}, ctx, opts = {}) {
 
     function paint() { paintProjects(); paintAgents(); paintAccount(); paintModels(); paintEffort(); paintSummary(); }
 
-    canStart = () => combos().every((c) => data.accounts.value.some((a) => a.provider === c.agent));
+    canStart = () => combos().every((c) => data.accounts.value.some((a) => a.provider === c.agent && usableIn(c.project, a)));
     submit = async (text) => {
       const agent = one();
       const list = combos();

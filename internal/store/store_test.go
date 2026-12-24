@@ -78,8 +78,9 @@ func TestProjects(t *testing.T) {
 		isNotFound(t, err)
 
 		full := core.Project{ID: "p1", Slug: "alpha", Name: "Alpha", GitHubRepo: "o/alpha", DefaultBranch: "main",
-			DefaultAgent: core.AgentCodex, AccountID: "a1", CreatedAt: ts(0), Archived: true, AutoPush: core.AutoPushOff}
-		zero := core.Project{ID: "p0", Slug: "zero"}
+			DefaultAgent: core.AgentCodex, AccountID: "a1", CreatedAt: ts(0), Archived: true, AutoPush: core.AutoPushOff,
+			Isolated: true, Accounts: []string{"a1", "a2"}}
+		zero := core.Project{ID: "p0", Slug: "zero", Accounts: []string{}}
 		for _, p := range []core.Project{full, zero} {
 			if err := s.PutProject(ctx, p); err != nil {
 				t.Fatal(err)
@@ -1326,5 +1327,17 @@ func TestEventsOfKinds(t *testing.T) {
 	}
 	if got, err := s.EventsOfKinds(ctx, "s1"); err != nil || len(got) != 0 {
 		t.Errorf("no kinds: %+v %v", got, err)
+	}
+}
+
+func TestQuestionImages(t *testing.T) {
+	s := openMem(t)
+	want := core.Question{ID: "q1", Text: "Which?", Options: []string{"a", "b"}, Images: []core.Attachment{{Name: "1.png", Size: 3}, {Name: "2.jpg", Size: 4}}}
+	if err := s.PutQuestion(ctx, want); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetQuestion(ctx, "q1")
+	if err != nil || !reflect.DeepEqual(got.Images, want.Images) {
+		t.Fatalf("got %+v, %v", got, err)
 	}
 }

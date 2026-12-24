@@ -282,6 +282,41 @@ as they are.
 - The menu has **Open on GitHub**, **Capture an idea** and **Archive
   project**.
 
+**Isolated projects.** With **Isolated project** (in the window for a new
+project, or under **Settings > Isolation**) you choose the accounts that may
+work on it, at least one of them for the default agent. No other account is
+used for it, whoever starts the work: not for sessions, ideas that start by
+themselves, the project chat, a move to another account or sub-agents. If
+none of the chosen accounts is free, the work waits. Open sessions on other
+accounts have to be closed or moved before you switch it on.
+
+**Deleting a project.** **Settings > Delete project** asks for the project's
+short name and your passkey, ends its sessions and deletes for good what
+Galactus has about it: working copies, sessions with their conversations and
+files, chats, ideas, questions, jobs and their output, artifacts, previews,
+records of deployments, its Discord channel, and the copies on your machines.
+A machine that is not connected deletes its copy when it connects again. The
+repository on GitHub stays; work that was not delivered to it is lost. Remove
+the project's deployments from their clusters first. **Archive project** only
+hides a project; the archived ones are at the end of the list of projects and
+can be deleted from there.
+
+Galactus cannot delete:
+
+- what the AI providers keep of past requests under their own terms (for how
+  long is a setting of the account with the provider, or its contract);
+- backups of the server, until they expire;
+- the server's system log, which names projects and sessions;
+- data that services left on the machines of a cluster;
+- messages the bot sent outside the project's Discord channel;
+- tools in the shared Nix stores, which do not say who used them;
+- conversations of Antigravity from sessions without a sandbox, which are in
+  the account's directory.
+
+This holds for all projects: the agents keep their conversations in a
+directory of the session and not in the account's, so another project on the
+same account does not see them, and they are deleted with the session.
+
 **Toolchain.** Everything a project needs to build is in its `flake.nix`
 (its default devShell). `galactus run` runs jobs inside that devShell on
 Linux and macOS nodes. For Windows nodes see section 8.
@@ -359,7 +394,7 @@ inside a session prints this, grouped the same way:
 | Group | Commands | What for |
 |---|---|---|
 | Compute | `nodes`, `run [NEEDS] -- CMD`, `matrix --os A,B -- CMD`, `jobs`, `logs JOB [-f]`, `cancel JOB`, `fetch REMOTE [LOCAL]` | run builds and tests on your machines, matched by needs (`--on`, `--os`, `--arch`, `--gpu`, `--gpu-api`, `--min-vram`, `--display`, `--kvm`, `--cores`, `--memory`); `--detach` for servers |
-| The user | `ask [--no-wait] [--option O] QUESTION`, `answer ID [--wait]`, `questions` | your inbox |
+| The user | `ask [--no-wait] [--option O] [--image PATH] QUESTION`, `answer ID [--wait]`, `questions`, `imagine PROMPT` | your inbox; pictures to choose a look from (section 6) |
 | Showing results | `preview --port P`, `previews`, `preview --close ID`, `screenshot [--node N]`, `artifact PATH`, `artifacts` | previews, screenshots, files for download |
 | Shipping | `sync`, `ship [--title T] [--body B]` (older name: `pr`) | bring in the default branch; put the commits on the default branch, or open or update the pull request, as the project is set |
 | Deploying | `clusters`, `deploy CLUSTER`, `deployments`, `deploy-logs [ID] [-f]`, `rollback CLUSTER`, `backup CLUSTER`, `backups CLUSTER` | deployments, section 12 |
@@ -563,6 +598,24 @@ values you get buttons; free text always works. Agents are told to ask with
 `--no-wait` and keep working on what does not depend on the answer; an
 agent that waits for an answer shows the session as **waiting**. Answering
 in the UI or on Discord unblocks it.
+
+### Choosing a look
+
+Ask for visuals, or for something that lives from its look ("a realistic tank
+game", a landing page, a logo), and the agent shows you directions before it
+builds: `galactus imagine` generates pictures with the image model of an
+**Antigravity** account (Nano Banana), and the question in your inbox shows one
+picture for each answer. Press a picture to see it large, press the answer
+below it to pick, or write what should be different. Discord shows the pictures
+too. Your pick goes to the agent as a message, also hours after its turn ended,
+and it builds after that picture, itself or by handing the picture to a
+stronger model. Say "no questions" or describe the look exactly to skip this.
+
+This needs a connected Antigravity account that the project may use. Google
+limits pictures separately from text; at the limit the agent is told so and
+asks in words instead. Drafts are in `.visuals` in the session's working tree,
+which git ignores. The pictures of a question are deleted a week after its
+session was closed.
 
 ## 7. Ideas
 
@@ -1088,7 +1141,9 @@ each session that becomes idle (waiting for you), failed or limited, each
 pull request, each deployment that goes live, fails or is rolled back, and
 each account that loses its login.
 The bell in the UI keeps the recent ones; the same page chooses
-which kinds also pop up while the UI is open. Push through a real push
+which kinds also pop up while the UI is open. By default only errors, warnings
+and notices do; **Show when something worked** on that page adds the rest, such
+as saved changes, finished turns and deployments that went live. Push through a real push
 service has not been observed yet.
 
 Known gap: the push for a deployment links to `/deployments/<id>`, which the

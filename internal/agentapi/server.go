@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/megakuul/galactus/internal/agentapi/wire"
+	"github.com/megakuul/galactus/internal/attach"
 	"github.com/megakuul/galactus/internal/core"
 	"github.com/megakuul/galactus/internal/storage"
 )
@@ -64,6 +65,9 @@ type Deps struct {
 	ArtifactsDir string
 	// Disks places them (nil: all in ArtifactsDir).
 	Disks *storage.Disks
+
+	// Attachments keeps the pictures of questions. Nil: questions are text.
+	Attachments *attach.Store
 
 	// PreviewDomain is config.PreviewDomain. It is only used by `galactus
 	// doctor` to say whether previews are configured before one was created.
@@ -390,6 +394,7 @@ func newSession(srv *Server, s core.Session, dir, path string) *session {
 	mux.HandleFunc("GET "+wire.PathQuestions, ss.handleQuestions)
 	mux.HandleFunc("POST "+wire.PathQuestions, ss.handleAsk)
 	mux.HandleFunc("GET "+wire.PathQuestion, ss.handleQuestion)
+	mux.HandleFunc("POST "+wire.PathQuestionImages, ss.handleQuestionImage)
 	mux.HandleFunc("GET "+wire.PathPreviews, ss.handlePreviews)
 	mux.HandleFunc("POST "+wire.PathPreviews, ss.handlePreviewCreate)
 	mux.HandleFunc("DELETE "+wire.PathPreview, ss.handlePreviewDelete)

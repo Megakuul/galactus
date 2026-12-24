@@ -34,6 +34,7 @@ var routes = []route{
 	{"POST", "/projects", `{"name":"New"}`, "Projects.Create New", `"id":"p-new"`, true},
 	{"GET", "/projects/p1", "", "Projects.Get p1", `"id":"p1"`, true},
 	{"DELETE", "/projects/p1", "", "Projects.Archive p1", `{}`, true},
+	{"POST", "/projects/p1/delete", `{"confirm":"slug-p1"}`, "DeleteProject p1", `{"offline_nodes":["laptop"]}`, true},
 	{"GET", "/projects/p1/memory", "", "Projects.Memory p1", `"idea":"the idea"`, true},
 	{"GET", "/pull-requests?project=p1&limit=5", "", "Projects.PullRequests p1 5", `"number":7`, true},
 

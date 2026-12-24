@@ -458,7 +458,7 @@ func (s *server) visible(u *user, topic string, payload any) bool {
 	case string:
 		// "removed" messages carry a bare ID, which says nothing to a user
 		// who never saw the thing.
-		return topic == core.TopicNodeRemoved || topic == core.TopicAccountRemoved
+		return topic == core.TopicNodeRemoved || topic == core.TopicAccountRemoved || topic == core.TopicProjectRemoved
 	}
 	return false
 }

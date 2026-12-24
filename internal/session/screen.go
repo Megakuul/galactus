@@ -269,6 +269,9 @@ func (m *Manager) judgeOn(ctx context.Context, account core.Account, model, prom
 	if err := agent.LinkHome(r.adapter, as, home); err != nil {
 		return answered{}, err
 	}
+	if err := r.bindPrivateDirs(""); err != nil {
+		return answered{}, err
+	}
 	var cmd agent.Command
 	if l, ok := r.adapter.(agent.Looker); ok {
 		cmd, err = l.Look(as, prompt)
@@ -291,6 +294,7 @@ func (m *Manager) judgeOn(ctx context.Context, account core.Account, model, prom
 		Env:     append(append(m.baseEnv(false), cmd.Env...), testAgentEnv...),
 		WorkDir: r.dir, ReadOnly: true, ConfigDir: r.configDir, Home: home,
 		RW: []string{as.StateDir}, RO: []string{as.InstallDir},
+		Binds:  r.binds,
 		Egress: r.egress.spec(),
 	}
 	for _, cand := range []string{r.bin, evalSymlinks(r.bin)} {
@@ -311,7 +315,7 @@ func (m *Manager) judgeAccount(ctx context.Context, projectID, userID string) fu
 		}
 		acc := m.deps.Access
 		fctx := core.WithAccountFilter(ctx, func(id string) bool {
-			return !tried[id] && (acc == nil || acc.MayUse(ctx, userID, core.KindAccount, id))
+			return !tried[id] && p.AllowsAccount(id) && (acc == nil || acc.MayUse(ctx, userID, core.KindAccount, id))
 		})
 		var firstErr error
 		kinds := []core.AgentKind{p.DefaultAgent, core.AgentClaude, core.AgentCodex, core.AgentAntigravity}

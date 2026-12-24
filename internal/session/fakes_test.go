@@ -254,6 +254,8 @@ type fakeProjects struct {
 	looks  int
 	// agent is the project's DefaultAgent, Claude if empty.
 	agent core.AgentKind
+	// only makes the projects isolated, with these accounts.
+	only []string
 }
 
 func (p *fakeProjects) ReleaseCheckout(_ context.Context, projectID, sessionID string) error {
@@ -342,7 +344,7 @@ func (p *fakeProjects) Get(_ context.Context, id string) (core.Project, error) {
 	if id != "p1" && id != "p2" {
 		return core.Project{}, core.ErrNotFound
 	}
-	return core.Project{ID: id, Slug: id, Name: "Project One", DefaultAgent: cmp.Or(p.agent, core.AgentClaude), DefaultBranch: "main"}, nil
+	return core.Project{ID: id, Slug: id, Name: "Project One", DefaultAgent: cmp.Or(p.agent, core.AgentClaude), DefaultBranch: "main", Isolated: p.only != nil, Accounts: p.only}, nil
 }
 
 func (p *fakeProjects) dir(key string) string { return filepath.Join(p.root, "projects", "p1", key) }
@@ -439,12 +441,13 @@ func (a *fakeAccounts) Pick(ctx context.Context, provider core.AgentKind, prefer
 	if a.none != nil {
 		return core.Account{}, fmt.Errorf("pool: %w", a.none)
 	}
-	if acc, ok := a.accounts[prefer]; ok && acc.Provider == provider && !acc.Disabled && !acc.NeedsLogin {
+	allow := core.AccountFilter(ctx)
+	if acc, ok := a.accounts[prefer]; ok && (allow == nil || allow(prefer)) && acc.Provider == provider && !acc.Disabled && !acc.NeedsLogin {
 		return acc, nil
 	}
 	var ids []string
 	for id, acc := range a.accounts {
-		if allow := core.AccountFilter(ctx); allow != nil && !allow(id) {
+		if allow != nil && !allow(id) {
 			continue
 		}
 		if acc.Provider == provider && !acc.Disabled && !acc.NeedsLogin {
