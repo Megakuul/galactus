@@ -51,7 +51,8 @@ func (b *Bot) clusterLabel(ctx context.Context, id string) string {
 
 // onDeployment posts start, live, failure and revert of a deployment in the
 // session thread, or the project channel when no session started it.
-// They mention the user so the phone notifies.
+// Only what went wrong mentions the user, so that the phone notifies; a start
+// and a success are posted silently.
 func (b *Bot) onDeployment(ctx context.Context, d core.Deployment) {
 	if b.deps.Deployments == nil || d.ID == "" {
 		return
@@ -86,18 +87,21 @@ func (b *Bot) onDeployment(ctx context.Context, d core.Deployment) {
 	default:
 		text = fmt.Sprintf("🚀 Deployment of %s to %s started.", commitText(d.Commit), cluster)
 	}
-	text = b.userMention() + " " + text
+	alert := terminal && d.State != core.DeployLive
+	if alert {
+		text = b.userMention() + " " + text
+	}
 	b.record(ctx, histEntry{Key: "dep:" + d.ID, T: orNow(d.EndedAt, orNow(d.StartedAt, b.now())), Kind: histDeploy,
 		ProjectID: d.ProjectID, SessionID: d.SessionID, Text: deployHistText(cluster, d)})
 
 	var err error
 	if d.SessionID != "" {
-		_, err = b.postToSession(ctx, d.SessionID, []string{text}, true)
+		_, err = b.postToSession(ctx, d.SessionID, []string{text}, alert)
 		if errors.Is(err, core.ErrNotFound) && d.ProjectID != "" {
-			_, err = b.postToProject(ctx, d.ProjectID, []string{text}, true)
+			_, err = b.postToProject(ctx, d.ProjectID, []string{text}, alert)
 		}
 	} else if d.ProjectID != "" {
-		_, err = b.postToProject(ctx, d.ProjectID, []string{text}, true)
+		_, err = b.postToProject(ctx, d.ProjectID, []string{text}, alert)
 	}
 	if err != nil {
 		b.log.Warn("post deployment", "deployment", d.ID, "err", err)

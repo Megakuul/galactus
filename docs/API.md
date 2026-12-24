@@ -134,8 +134,8 @@ Removed in Revision 2: previews are served on their own host names. See
 | POST | `/push/subscribe` | browser PushSubscription JSON -> `{}` |
 | POST | `/push/unsubscribe` | `{"endpoint": "..."}` -> `{}` |
 
-A notification is sent for each new question, each session that turns idle,
-failed or limited, and each pull request.
+A notification is sent for each new question and each session that turns
+failed or limited. What worked is not pushed (D118).
 
 # Revision 2
 
@@ -267,10 +267,9 @@ unknown topic in `?topics=` is 400.
 ## Push payload
 
 `{"title", "body", "url", "tag", "kind", "project_id", "session_id",
-"question_id", "pr_url", "deployment_id"}`. `url` is always a UI path. `kind`
-is `question`, `session`, `pull_request` or `deployment` (sent when a
-deployment ends as live, failed or rolled back; its `url` is
-`/deployments/{id}`).
+"question_id", "deployment_id"}`. `url` is always a UI path. `kind`
+is `question`, `session`, `account`, `guard` or `deployment` (sent when a
+deployment failed or was rolled back; its `url` is `/deployments/{id}`).
 
 ## Session additions
 

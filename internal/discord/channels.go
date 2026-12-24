@@ -528,11 +528,15 @@ type attachment struct {
 }
 
 // sendChunks posts the chunks in order; components and files go on the
-// last one.
+// last one. Without mention they are silent messages: Discord would otherwise
+// still notify whoever has all messages of the channel turned on.
 func (b *Bot) sendChunks(channelID string, chunks []string, comps []dg.MessageComponent, mention bool, files ...attachment) ([]*dg.Message, error) {
 	var out []*dg.Message
 	for i, c := range chunks {
 		m := &dg.MessageSend{Content: c, AllowedMentions: b.mentions(mention)}
+		if !mention {
+			m.Flags = dg.MessageFlagsSuppressNotifications
+		}
 		if i == len(chunks)-1 {
 			m.Components = comps
 			for _, f := range files {

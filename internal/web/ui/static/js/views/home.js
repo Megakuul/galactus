@@ -289,7 +289,7 @@ export function mount(root, params, ctx) {
     if (!n && needsHost.querySelector(':scope > .need')) {
       reconcile(needsHost, [], String, null, null, closing);
     } else if (!n) {
-      render(needsHost, empty('circle-check', 'Nothing requires you', 'No question, failure or finished turn is waiting. Galactus keeps watch; new ones appear here and as notifications.', null, { compact: false }));
+      render(needsHost, empty('circle-check', 'Nothing requires you', 'No question, failure or finished turn is waiting. Galactus keeps watch; new ones appear here.', null, { compact: false }));
     } else {
       if (needsHost.querySelector(':scope > .empty, :scope > [role=status]')) needsHost.replaceChildren();
       reconcile(needsHost, o.needs, (x) => x.key + ':' + x.kind, (x) => needCard(x, ctx), null, closing);

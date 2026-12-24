@@ -714,6 +714,12 @@ func TestTurnPostsFinalTextOnly(t *testing.T) {
 		t.Fatalf("posts = %q", posts)
 	}
 
+	for _, m := range h.api.msgsIn(th)[1:] { // after the thread's intro
+		if !silent(*m) {
+			t.Fatalf("a finished turn notifies: %+v", *m)
+		}
+	}
+
 	// Failed and limited notices mention the user; limited says when.
 	h.bot.handleBus(ctx, ev("s1", 8, core.EventState, map[string]string{"state": "running"}))
 	h.bot.handleBus(ctx, ev("s1", 9, core.EventState, map[string]string{"state": "limited", "detail": "resets at 14:00"}))

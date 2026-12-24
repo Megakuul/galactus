@@ -1069,6 +1069,10 @@ in the dark theme and by keyboard, Safari, Firefox, a real phone.
 Success is not shown by default (D108): headless Chromium against the demo
 server, with a saved idea before and after the switch in Profile, and one toast
 of each tone. Not tried: a real screen reader, and each place whose tone changed.
+No notification for success (D118): unit tests of the push notifier, of the
+console's notification list and of the Discord bot against a fake API; headless
+Chromium against the demo server while turns finished, with the switch off and
+on. Not tried: a real push service and real Discord.
 
 Profile and Settings (`views/profile.js`, `views/settings.js`), and passkey
 prompts that a password manager draws into the page (`withoutModals` in

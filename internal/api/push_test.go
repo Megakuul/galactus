@@ -200,7 +200,7 @@ func TestPushNotifications(t *testing.T) {
 	e.bus.Publish(core.TopicQuestion, q)
 	b.none("repeated and answered question")
 
-	// Sessions: only turning idle, failed or limited notifies.
+	// Sessions: only turning failed or limited notifies.
 	sess := core.Session{ID: "s1", ProjectID: "p1", Title: "Add login", State: core.SessionIdle}
 	e.bus.Publish(core.TopicSessionState, sess) // first sight, was never seen working
 	b.none("session that starts out idle")
@@ -211,21 +211,19 @@ func TestPushNotifications(t *testing.T) {
 	b.none("running and waiting")
 	sess.State = core.SessionIdle
 	e.bus.Publish(core.TopicSessionState, sess)
-	p, req = b.next("idle")
-	if p.Title != "Proj p1: Session is waiting for you" || p.Body != "Add login" || p.URL != "/sessions/s1" || p.Tag != "session-s1" || p.Kind != "session" || p.SessionID != "s1" {
-		t.Errorf("idle payload %+v", p)
-	}
-	if req.header.Get("Urgency") != "normal" {
-		t.Errorf("idle urgency %q", req.header.Get("Urgency"))
-	}
+	b.none("finished turn")
 	sess.Title = "Add login (renamed)"
 	renamed := sess
 	e.bus.Publish(core.TopicSessionState, &renamed) // same state, other change
 	b.none("unchanged state")
 	sess.State = core.SessionLimited
 	e.bus.Publish(core.TopicSessionState, sess)
-	if p, _ = b.next("limited"); p.Title != "Proj p1: Usage limit reached" || p.Tag != "session-s1" {
+	p, req = b.next("limited")
+	if p.Title != "Proj p1: Usage limit reached" || p.Body != "Add login (renamed)" || p.URL != "/sessions/s1" || p.Tag != "session-s1" || p.Kind != "session" || p.SessionID != "s1" {
 		t.Errorf("limited payload %+v", p)
+	}
+	if req.header.Get("Urgency") != "normal" {
+		t.Errorf("limited urgency %q", req.header.Get("Urgency"))
 	}
 	// A failure is reported even for a session never heard of before.
 	e.bus.Publish(core.TopicSessionState, core.Session{ID: "s2", State: core.SessionFailed})
@@ -235,18 +233,10 @@ func TestPushNotifications(t *testing.T) {
 	e.bus.Publish(core.TopicSessionState, core.Session{ID: "s2", State: core.SessionClosed})
 	b.none("closed")
 
-	// Pull requests open on GitHub.
+	// An opened pull request is a success, not news.
 	e.bus.Publish(core.TopicPullRequest, core.PullRequestOpened{ProjectID: "p1", SessionID: "s1",
 		PR: core.PullRequest{Number: 12, URL: "https://github.com/o/r/pull/12", Title: "Add login"}})
-	if p, _ = b.next("pull request"); p.Title != "Proj p1: Pull request #12" || p.Body != "Add login" || p.URL != "/sessions/s1" || p.PRURL != "https://github.com/o/r/pull/12" || p.Tag != "pr-p1-12" || p.Kind != "pull_request" {
-		t.Errorf("pull request payload %+v", p)
-	}
-	// A link that is not https is not handed to the notification click.
-	e.bus.Publish(core.TopicPullRequest, core.PullRequestOpened{ProjectID: "p1", SessionID: "s1",
-		PR: core.PullRequest{Number: 13, URL: "javascript:alert(1)", Title: "x"}})
-	if p, _ = b.next("pull request with odd url"); p.URL != "/sessions/s1" || p.PRURL != "" {
-		t.Errorf("odd PR url passed on: %+v", p)
-	}
+	b.none("pull request")
 
 	// Other topics never notify.
 	e.bus.Publish(core.TopicIdea, core.Idea{ID: "i1"})
@@ -330,25 +320,22 @@ func TestPushDeployments(t *testing.T) {
 
 	dep.State = core.DeployLive
 	e.bus.Publish(core.TopicDeployment, dep)
-	p, _ := b.next("live deployment")
-	if p.Kind != "deployment" || p.DeploymentID != "d1" || p.ProjectID != "p1" || p.URL != "/deployments/d1" || p.Tag != "deployment-d1" {
-		t.Fatalf("payload %+v", p)
-	}
-	if p.Title != "Proj p1: Deployment is live" || p.Body != "main at 0123456789" {
-		t.Fatalf("texts %q / %q", p.Title, p.Body)
-	}
-	// Published again unchanged: no second notification.
-	again := dep
-	e.bus.Publish(core.TopicDeployment, &again)
-	b.none("repeated state")
+	b.none("live deployment")
 
-	// A rollback of the same deployment is news again, and so is a failure.
 	rolled := dep
 	rolled.State = core.DeployRolledBack
 	e.bus.Publish(core.TopicDeployment, &rolled)
-	if p, _ := b.next("rollback"); p.Title != "Proj p1: Deployment rolled back" {
+	p, _ := b.next("rollback")
+	if p.Kind != "deployment" || p.DeploymentID != "d1" || p.ProjectID != "p1" || p.URL != "/deployments/d1" || p.Tag != "deployment-d1" {
 		t.Fatalf("payload %+v", p)
 	}
+	if p.Title != "Proj p1: Deployment rolled back" || p.Body != "main at 0123456789" {
+		t.Fatalf("texts %q / %q", p.Title, p.Body)
+	}
+	// Published again unchanged: no second notification.
+	again := rolled
+	e.bus.Publish(core.TopicDeployment, &again)
+	b.none("repeated state")
 	e.bus.Publish(core.TopicDeployment, core.Deployment{ID: "d2", ProjectID: "p1", ClusterID: "gone", State: core.DeployFailed, Error: "activation failed: unit nginx.service\n" + strings.Repeat("x", 1000)})
 	p, req := b.next("failed deployment")
 	if p.Title != "Proj p1: Deployment failed" || !strings.HasPrefix(p.Body, "cluster gone: activation failed") || len([]rune(p.Body)) > maxPushBody {
@@ -357,7 +344,7 @@ func TestPushDeployments(t *testing.T) {
 	if req.header.Get("Urgency") != "high" {
 		t.Fatalf("urgency %q", req.header.Get("Urgency"))
 	}
-	e.bus.Publish(core.TopicDeployment, core.Deployment{State: core.DeployLive})
+	e.bus.Publish(core.TopicDeployment, core.Deployment{State: core.DeployFailed})
 	b.none("deployment without an ID")
 }
 

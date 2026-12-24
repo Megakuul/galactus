@@ -552,6 +552,12 @@ by default only give toasts on errors warnings or notices not on success
 as a finished turn; Profile > Notifications has a switch that brings it back
 (D108). What was tested is in `docs/STATUS.md`.
 
+### Written down as an idea, started 2026-12-24 (no notifications for success)
+there should be NO notifications for successful turns and other success things
+
+**Audit:** [x] Success is not pushed, not listed, counted or chimed in the
+console, and silent on Discord (D118). What was tested is in `docs/STATUS.md`.
+
 ### Written down as an idea, started 2026-12-24 (public services)
 in services allow me to say "public" (should be a switch to enable) so that they are publicly reachable not just via login of galactus
 

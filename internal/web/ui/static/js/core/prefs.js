@@ -61,14 +61,14 @@ export const quickPrompts = pref('prompts', DEFAULT_PROMPTS);
 // Kinds match the "kind" field of the push payload in docs/API.md.
 export const NOTIFY_KINDS = [
   { id: 'question', label: 'Questions', hint: 'An agent is blocked on a decision.' },
-  { id: 'session', label: 'Sessions', hint: 'A session finished its turn, failed or hit a limit.' },
-  { id: 'pull_request', label: 'Shipped work', hint: 'An agent pushed to a default branch or opened a pull request.' },
-  { id: 'deployment', label: 'Deployments', hint: 'A deployment went live, failed or was rolled back.' },
+  { id: 'session', label: 'Sessions', hint: 'A session failed or hit a limit.' },
+  { id: 'pull_request', label: 'Shipped work', hint: 'An agent pushed to a default branch or opened a pull request. Only with the switch for what worked.' },
+  { id: 'deployment', label: 'Deployments', hint: 'A deployment failed or was rolled back.' },
   { id: 'account', label: 'Accounts', hint: 'An account has lost its login.' },
 ];
 export const notifyKinds = pref('notify.kinds', { question: true, session: true, pull_request: true, deployment: true, account: true });
-// Whether a toast also says that something worked. Off: only errors, warnings
-// and notices do (ui/toast.js).
+// Whether toasts (ui/toast.js) and the notification centre (core/data.js) also
+// say that something worked. Off: only errors, warnings and notices.
 export const toastSuccess = pref('toast.success', false);
 
 // sessionID -> updated_at the user last saw; an idle session that changed

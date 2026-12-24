@@ -33,6 +33,7 @@ type sentMsg struct {
 	Comps     []dg.MessageComponent
 	Mentions  *dg.MessageAllowedMentions
 	Reference *dg.MessageReference
+	Flags     dg.MessageFlags
 	Files     map[string]string // name -> content
 }
 
@@ -152,7 +153,7 @@ func (f *fakeAPI) Send(channelID string, m *dg.MessageSend) (*dg.Message, error)
 	if dlen(m.Content) > msgLimit {
 		return nil, fmt.Errorf("message too long: %d", dlen(m.Content))
 	}
-	s := &sentMsg{ID: f.id("msg"), ChannelID: channelID, Content: m.Content, Comps: m.Components, Mentions: m.AllowedMentions, Reference: m.Reference}
+	s := &sentMsg{ID: f.id("msg"), ChannelID: channelID, Content: m.Content, Comps: m.Components, Mentions: m.AllowedMentions, Reference: m.Reference, Flags: m.Flags}
 	for _, file := range m.Files {
 		data, err := io.ReadAll(file.Reader)
 		if err != nil {

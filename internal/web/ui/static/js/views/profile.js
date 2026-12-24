@@ -237,7 +237,7 @@ function notifications(s) {
     group(push,
       setting('Test notification', 'Shows one locally, without going through the server.', test),
       setting('Notification centre', 'What happened recently, newest first.', button('Open', { icon: 'bell', size: 'sm', onclick: () => openNotifications() })),
-      setting('Show when something worked', 'Off, only errors, warnings and notices pop up here. A saved change or a finished turn does not; what agents finished is in the notification centre.', success)),
+      setting('Show when something worked', 'Also tell about finished turns, shipped work, live deployments and saved changes while Galactus is open. Off, only questions, errors, warnings and notices; Home shows what agents finished. Push never tells about success.', success)),
     err, explain,
     h('div', { class: 'st-sub' }, h('span', { class: 'label' }, 'What to be told about')),
     group(kinds),
