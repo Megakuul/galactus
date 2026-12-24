@@ -19,7 +19,7 @@ const (
 for a in "$@"; do case $a in UserKnownHostsFile=*) known=${a#*=} ;; esac; done
 [ -s "$known" ] || echo "h $(cut -d ' ' -f 1,2 "$W/key.pub")" >"$known"
 case "$*" in
-*"uname -m"*) printf 'arch=x86_64\nname=old\ndisk=/dev/sda 20GB X\n' ;;
+*"uname -m"*) printf 'arch=x86_64\nname=old\ndisk=/dev/sda 20GB X\n'; cat "$W/net" 2>/dev/null; true ;;
 *"sh -s -- "*) cat >/dev/null; [ ! -e "$W/unplaceable" ] || { echo "cannot write /root/.ssh/authorized_keys"; exit 1; } ;;
 *)
 	how=$(head -n 1 "$W/after")
@@ -48,7 +48,7 @@ echo "### Done! ###"
 )
 
 func TestInstallScript(t *testing.T) {
-	for _, tool := range []string{"bash", "ssh-keygen"} {
+	for _, tool := range []string{"bash", "ssh-keygen", "jq"} {
 		if _, err := exec.LookPath(tool); err != nil {
 			t.Skip(tool + " is missing")
 		}
@@ -62,12 +62,48 @@ func TestInstallScript(t *testing.T) {
 		t.Fatal(err)
 	}
 	const hang = "sleep 60\n"
+	// eth0 is fixed, eth1 has DHCP, docker0 is nobody's way in.
+	const fixedNet = `addresses=[{"ifname":"lo","address":"00:00:00:00:00:00","addr_info":[{"family":"inet","local":"127.0.0.1","prefixlen":8,"scope":"host"}]},` +
+		`{"ifname":"eth0","address":"52:54:00:00:00:01","addr_info":[{"family":"inet","local":"192.0.2.5","prefixlen":32,"scope":"global"},{"family":"inet6","local":"2001:db8::5","prefixlen":64,"scope":"global"},{"family":"inet6","local":"2001:db8::aaaa","prefixlen":64,"scope":"global","dynamic":true},{"family":"inet6","local":"fe80::1","prefixlen":64,"scope":"link"}]},` +
+		`{"ifname":"eth1","address":"52:54:00:00:00:02","addr_info":[{"family":"inet","local":"10.1.0.9","prefixlen":24,"scope":"global","dynamic":true}]},` +
+		`{"ifname":"docker0","address":"02:42:00:00:00:01","addr_info":[{"family":"inet","local":"172.17.0.1","prefixlen":16,"scope":"global"}]}]
+routes4=[{"dst":"default","gateway":"192.0.2.1","dev":"eth0","flags":["onlink"]},{"dst":"10.9.0.0/16","gateway":"192.0.2.9","dev":"eth0"},{"dst":"10.1.0.0/24","dev":"eth1","protocol":"kernel"},{"dst":"default","gateway":"10.1.0.1","dev":"eth1","protocol":"dhcp","metric":100}]
+routes6=[{"dst":"default","gateway":"fe80::1","dev":"eth0","protocol":"static"}]
+card=eth0 52:54:00:00:00:01
+card=eth1 52:54:00:00:00:02
+dns=127.0.0.53
+dns=192.0.2.53
+dns=fe80::1%eth0
+dns=192.0.2.53
+`
+	bridged := strings.NewReplacer(`"ifname":"eth0"`, `"ifname":"vmbr0"`, `"dev":"eth0"`, `"dev":"vmbr0"`).Replace(fixedNet)
+	dhcpNet := strings.ReplaceAll(fixedNet, `"scope":"global"}`, `"scope":"global","dynamic":true}`)
+	kept := []string{
+		`matchConfig.MACAddress = "52:54:00:00:00:01"; linkConfig.Name = "lan0";`,
+		"networking.interfaces.lan0 = {\n    useDHCP = false;\n",
+		`ipv4.addresses = [ { address = "192.0.2.5"; prefixLength = 32; } ];`,
+		`ipv6.addresses = [ { address = "2001:db8::5"; prefixLength = 64; } ];`,
+		`ipv4.routes = [ { address = "10.9.0.0"; prefixLength = 16; via = "192.0.2.9"; } ];`,
+		`networking.defaultGateway = { address = "192.0.2.1"; interface = "lan0"; };`,
+		`networking.defaultGateway6 = { address = "fe80::1"; interface = "lan0"; };`,
+		`networking.nameservers = [ "192.0.2.53" ];`,
+	}
 	for name, c := range map[string]struct {
 		anywhere, after string
 		unplaceable, ok bool
 		want            []string // in the output
 		started         bool
+		net             string
+		config, without []string // in machine.nix
 	}{
+		"fixed address": {anywhere: anywhereDone, after: "installed", started: true, ok: true, net: fixedNet,
+			want: []string{"keeps its fixed addresses: 192.0.2.5, 2001:db8::5"}, config: kept, without: []string{"lan1", "172.17", "aaaa", "10.1.0"}},
+		"fixed address on a bridge": {anywhere: anywhereDone, after: "installed", started: true, ok: true, net: bridged, config: kept, without: []string{"lan1", "vmbr0"}},
+		"address by DHCP": {anywhere: anywhereDone, after: "installed", started: true, ok: true, net: dhcpNet,
+			want: []string{"by DHCP"}, without: []string{"networking.interfaces", "nameservers"}},
+		"fixed address on a VLAN": {net: fixedNet + "vlan=eth0\n", want: []string{"a fixed address on eth0, which is a VLAN", "Nothing was changed"}},
+		"route that cannot be kept": {net: strings.Replace(fixedNet, `"gateway":"192.0.2.1"`, `"via":{"family":"inet6","host":"fe80::1"}`, 1),
+			want: []string{"cannot be carried over", "Nothing was changed"}},
 		"key cannot be placed": {unplaceable: true, want: []string{"cannot write /root/.ssh/authorized_keys", "Nothing was changed"}},
 		"installer rejects the key": {anywhere: hang, after: "root@h: Permission denied (publickey).", started: true,
 			want: []string{"rejects the key: root@h: Permission denied (publickey). The disk was not erased: a restart"}},
@@ -102,11 +138,12 @@ func TestInstallScript(t *testing.T) {
 			write("nix", "#!/bin/sh\n")
 			write("anywhere", c.anywhere)
 			write("after", c.after+"\n")
+			write("net", c.net)
 			if c.unplaceable {
 				write("unplaceable", "")
 			}
 			write("run", "set -euo pipefail\nrole=cluster name=install-cluster-machine template="+template+" release=26.11\n"+string(body))
-			cmd := exec.Command("bash", filepath.Join(w, "run"), "h", "--ssh-key", filepath.Join(w, "key"), "--yes", "--wait", "3")
+			cmd := exec.Command("bash", filepath.Join(w, "run"), "h", "--ssh-key", filepath.Join(w, "key"), "--yes", "--wait", "3", "--save", filepath.Join(w, "saved"))
 			cmd.Env = append(os.Environ(), "W="+w, "TMPDIR="+w, "PATH="+w+":"+os.Getenv("PATH"))
 			cmd.WaitDelay = time.Second
 			begun := time.Now()
@@ -120,6 +157,25 @@ func TestInstallScript(t *testing.T) {
 			for _, s := range c.want {
 				if !strings.Contains(string(out), s) {
 					t.Errorf("lacks %q", s)
+				}
+			}
+			if len(c.config)+len(c.without) > 0 {
+				b, err := os.ReadFile(filepath.Join(w, "saved", "machine.nix"))
+				if err != nil {
+					t.Error(err)
+				}
+				for _, s := range c.config {
+					if !strings.Contains(string(b), s) {
+						t.Errorf("machine.nix lacks %q", s)
+					}
+				}
+				for _, s := range c.without {
+					if strings.Contains(string(b), s) {
+						t.Errorf("machine.nix has %q", s)
+					}
+				}
+				if t.Failed() {
+					t.Logf("machine.nix:\n%s", b)
 				}
 			}
 			if _, err := os.Stat(filepath.Join(w, "started")); (err == nil) != c.started {

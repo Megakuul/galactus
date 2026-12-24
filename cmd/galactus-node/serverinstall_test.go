@@ -164,6 +164,10 @@ func TestServerInstallOddKeys(t *testing.T) {
 		return err == nil && len(v.Machines) == 1 && v.Machines[0].Reachable && v.Machines[0].Error == ""
 	})
 	step("joined")
+	if out := vm.in("ip -4 -o address show scope global; ip -4 route show default; cat /etc/resolv.conf"); !strings.Contains(out, "10.0.2.77/24") || strings.Contains(out, "10.0.2.15") || !strings.Contains(out, "via 10.0.2.2") || !strings.Contains(out, "nameserver 10.0.2.3") {
+		t.Errorf("the network was not carried over:\n%s", out)
+	}
+	vm.in("getent hosts cache.nixos.org")
 }
 
 // TestServerInstallLockedOut: the installer has started, and rejects the key.
