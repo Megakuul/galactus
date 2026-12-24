@@ -111,6 +111,11 @@ test-vm *names:
 test-rollout:
     {{dev}} nix --extra-experimental-features "nix-command flakes" shell --inputs-from . nixpkgs#qemu_kvm -c env TMPDIR=/var/tmp GALACTUS_TEST_ROLLOUT=1 go test -count=1 -v -timeout 60m -run 'TestRollout|TestClusterInstall|TestServerInstall' ./cmd/galactus-node
 
+# Start an installation on another Linux (a cloud image, qcow2, e.g. Debian's), have its login rejected, and get the old system back
+[group('test')]
+test-install-other image:
+    {{dev}} nix --extra-experimental-features "nix-command flakes" shell --inputs-from . nixpkgs#qemu_kvm -c env TMPDIR=/var/tmp GALACTUS_TEST_ROLLOUT=1 GALACTUS_TEST_CLOUD_IMAGE={{absolute_path(image)}} go test -count=1 -v -timeout 30m -run TestServerInstallOtherLinux ./cmd/galactus-node
+
 # The console's command for Linux in a fresh virtual machine made from a cloud image (qcow2, e.g. Debian's)
 [group('test')]
 test-get-script image:

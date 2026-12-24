@@ -66,11 +66,16 @@ func newTestVM(t *testing.T, user string) *testVM {
 }
 
 // boot starts the machine from its disk. It ends when the guest reboots.
+// GALACTUS_TEST_UEFI is the UEFI firmware (OVMF.fd) to do that with instead of
+// a BIOS.
 func (v *testVM) boot(extra ...string) *exec.Cmd {
 	v.t.Helper()
 	machine := []string{"-accel", "kvm", "-cpu", "host", "-smp", "4"}
 	if !haveKVM() {
 		machine = []string{"-accel", "tcg,thread=multi", "-cpu", "max", "-smp", "8"}
+	}
+	if firmware := os.Getenv("GALACTUS_TEST_UEFI"); firmware != "" {
+		machine = append(machine, "-bios", firmware)
 	}
 	c := exec.Command("qemu-system-x86_64", append(append(machine, "-m", fmt.Sprint(v.memory),
 		"-display", "none", "-serial", "file:"+v.console, "-no-reboot",
