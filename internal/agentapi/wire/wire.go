@@ -43,6 +43,7 @@ const (
 	PathStatus         = "/v1/status"                      // GET -> Status
 	PathSync           = "/v1/sync"                        // POST -> SyncResult
 	PathSignCommit     = "/v1/sign-commit"                 // POST SignRequest -> SignResponse
+	PathReport         = "/v1/report"                      // POST ReportRequest -> {}
 	PathDoctor         = "/v1/doctor"                      // GET -> Doctor
 	PathModels         = "/v1/models"                      // GET -> map[core.AgentKind]core.AgentCatalog
 	PathArtifacts      = "/v1/artifacts"                   // GET -> []Artifact, POST ?name= (body: the file) -> Artifact
@@ -59,6 +60,12 @@ const (
 // signing program.
 type SignRequest struct {
 	Commit []byte `json:"commit"`
+}
+
+// ReportRequest reports a user who asked for an attack: their words, and why.
+type ReportRequest struct {
+	Quote  string `json:"quote"`
+	Reason string `json:"reason"`
 }
 
 // SignResponse carries the armored SSH signature.

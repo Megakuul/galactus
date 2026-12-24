@@ -40,8 +40,8 @@ COMPUTE
   fetch REMOTE [LOCAL]       copy a file or directory a job made back here
 THE USER
   ask [--no-wait] QUESTION   ask the user; --no-wait prints an ID to check later
-  answer ID [--wait]         the answer to an earlier question
-  questions                  your unanswered questions
+  answer ID [--wait], questions   the answer to an earlier one; the open ones
+  report --reason R QUOTE    a user's message asks for an attack; tell admins
   imagine PROMPT             pictures of a look, to pick from with "ask --image"
 SHOWING RESULTS
   preview --port P, previews URL where the user can open a port of a job
@@ -185,6 +185,7 @@ var commands = map[string]func(a *app, args []string) int{
 	"ask":         (*app).cmdAsk,
 	"answer":      (*app).cmdAnswer,
 	"questions":   (*app).cmdQuestions,
+	"report":      (*app).cmdReport,
 	"preview":     (*app).cmdPreview,
 	"previews":    (*app).cmdPreviews,
 	"screenshot":  (*app).cmdScreenshot,

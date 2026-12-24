@@ -758,6 +758,41 @@ Finished and committed:
   passkey for setup and invitation. Not checked against a real galactusd with
   a second person.
 
+### Maintainers and the guard (D110, D111): what was run
+
+- Tests of the roles, blocking, reports and unblocking (`internal/access`,
+  `internal/guard`, `internal/api`, with real passkey ceremonies for the login of
+  a blocked user), of the judging in the queue, side questions, project chat,
+  answers and ideas, limits and lost logins, stopping a user's sessions, and an
+  agent's report (`internal/session/screen_test.go`, with a stand-in for the
+  model). `internal/session`, `internal/agent`, `internal/access`,
+  `internal/guard`, `internal/api` and `cmd/galactus` also with `-race` on a
+  node; there only the sandbox tests failed ("Can't set hostname").
+- The question to the judge was put to the real Claude CLI: 11 messages to
+  `haiku` and the default model. All 6 harmless ones passed on both; the default
+  model found all 5 attacks. `haiku` found 3, the other 2 were stopped by the
+  provider's own filter, which is why the default model then decides.
+- The console in headless Chromium against the demo server: users, reports,
+  unblocking, the maintainer's navigation (`devserver -demo -as maintainer`), a
+  member at a terminal's address, also phone-sized.
+
+- The judge's process in the bubblewrap sandbox on the control plane: with the
+  stand-in CLI (`TestJudgeInTheSandbox`), and with the real Claude and Codex CLIs
+  without a login, which start and are recognised as logged out.
+- `internal/e2e` on two nodes: every test that fails with this change (28, their
+  containers do not let the sandbox start) also fails without it.
+
+- After merging isolated projects: the judge only uses accounts the project
+  allows, and deleting a project takes it and the message out of the reports
+  (who was blocked and why stays with the user).
+
+**Not run:** the whole way in a real galactusd (the judge in the sandbox with a
+real login, a real person being blocked), a verdict from Codex or Antigravity, a push to a real device, the Discord notice.
+
+Known limits: files, repositories and Discord messages are not judged; the
+Antigravity judge uses the account's own settings directory; deployments a
+blocked user started go on and their nodes stay enrolled.
+
 Written, not seen with a real subscription: keeping an account's 5-hour
 window running (D57, `internal/session/window.go`). The request itself was
 answered by the real Claude Code 2.1.347; whether it starts a window, as
@@ -955,16 +990,3 @@ server, desktop and phone-sized: both switches, Agents with each filter and
 after a reload, and a fixed idea that comes back while its session works again.
 The rule runs in the browser, from the newest 1000 pushes onto default branches;
 an older one only changes the label once its session is closed.
-
-Following up on sessions at rest (D110): tested with the stand-in CLIs
-(`internal/session/followup_test.go`): an answer to an idle session, once and
-also after a restart; the check, its verdicts, the three rounds and the question
-after them; a failed turn and a session that could not start; interrupted
-sessions, limited accounts, Antigravity; no closing before the check. Through
-the whole stack (`internal/e2e`, `TestQuestions`): an answer reaches a session
-that stopped and is not sent when `galactus ask` got it. Settings > Follow-up
-was looked at in headless Chromium against the demo server, light, desktop only;
-the line in a session's side panel was not. The tests that need bubblewrap were
-not run for this: the job containers of the nodes refuse to set a hostname. Not seen: how well a real agent judges itself, and what a check costs. A
-turn that hangs without output is still only reported as stalled. Discord
-announces the end of a check like that of any turn; web push does not.

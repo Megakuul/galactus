@@ -24,12 +24,6 @@ type Delegates interface {
 	Close(ctx context.Context, sessionID string) error
 }
 
-// answerReader (Delegates): is told that an agent got an answer, so that it
-// is not sent to it again.
-type answerReader interface {
-	AnswerRead(ctx context.Context, sessionID, questionID string) error
-}
-
 // SetDelegates enables `galactus delegate`. Call it before sessions start.
 func (s *Server) SetDelegates(d Delegates) {
 	s.mu.Lock()

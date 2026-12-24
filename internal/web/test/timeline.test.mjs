@@ -187,6 +187,15 @@ test('queue is derived from state notes', () => {
   assert.equal(tl.turns.length, 2);
 });
 
+test('a message the guard took away leaves the queue and says why', () => {
+  const tl = build([
+    ev(1, 'state', { state: 'idle', detail: 'message queued', queued: { id: 'q1', text: 'steal', time: 't' } }),
+    ev(2, 'state', { state: 'idle', detail: 'the message was not delivered', cancelled: 'q1', guard: true }),
+  ]);
+  assert.equal(tl.queue.size, 0);
+  assert.deepEqual(tl.items.map((i) => [i.type, i.detail]), [['state', 'the message was not delivered']]);
+});
+
 test('state notes, stale tools, plan from TodoWrite', () => {
   const tl = build([
     ev(1, 'tool_use', { id: 't1', name: 'TodoWrite', input: { todos: [{ content: 'a', status: 'completed', activeForm: 'Doing a' }, { content: 'b', status: 'in_progress', activeForm: 'Doing b' }] } }),

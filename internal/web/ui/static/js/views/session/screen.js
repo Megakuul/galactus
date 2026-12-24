@@ -7,7 +7,7 @@ import { h, icon, mount, isPhone } from '../../core/dom.js';
 import * as api from '../../core/api.js';
 import * as data from '../../core/data.js';
 import * as prefs from '../../core/prefs.js';
-import { can, mayUse, shares } from '../../core/me.js';
+import { can, isAdmin, mayUse, shares } from '../../core/me.js';
 import { scope } from '../../core/store.js';
 import { agentShort, fmtClock, plural } from '../../lib/format.js';
 import { activity } from '../../lib/timeline.js';
@@ -378,7 +378,7 @@ export function mountSession(root, id, ctx, opts = {}) {
       closed ? null : { icon: 'refresh', label: 'Sync with the default branch', hint: 'Fetch it and ask the agent to merge', run: sync },
       closed || !can('instance.manage') ? null : { icon: 'rocket', label: 'Deploy this branch', hint: 'Run its services in a cluster', run: deployTo },
       closed ? null : { icon: 'handoff', label: 'Switch model or account', hint: 'Continue with the queue and a written handover', run: handoff },
-      closed || sess.state === 'paused' ? null : { icon: 'terminal', label: 'Open terminal', hint: 'The agent CLI itself, attached', run: () => ctx.navigate(`/sessions/${id}/terminal`) },
+      closed || sess.state === 'paused' || !isAdmin() ? null : { icon: 'terminal', label: 'Open terminal', hint: 'The agent CLI itself, attached', run: () => ctx.navigate(`/sessions/${id}/terminal`) },
       { icon: 'file-diff', label: 'Files changed', hint: 'What this session edited', run: () => import('./panel.js').then((m) => m.openDiff(model, '')) },
       'sep',
       closed ? { icon: 'plus', label: 'Start a follow-up session', run: followUp } : { icon: 'archive', label: 'Close session', run: closeSession },
@@ -435,7 +435,7 @@ export function mountSession(root, id, ctx, opts = {}) {
     i: () => togglePanel(),
     b: () => toggleAside(),
     o: () => openOutline(),
-    t: () => { if (steers() && model.session.value.state !== 'closed') ctx.navigate(`/sessions/${id}/terminal`); },
+    t: () => { if (isAdmin() && steers() && model.session.value.state !== 'closed') ctx.navigate(`/sessions/${id}/terminal`); },
   }));
   s.add(() => { clearTimeout(searchTimer); view?.dispose(); composer?.dispose(); panel?.dispose(); aside?.dispose(); document.querySelector('dialog.side[open]')?.close(); });
 

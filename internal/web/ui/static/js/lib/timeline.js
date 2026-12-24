@@ -212,7 +212,7 @@ export class Timeline {
     switch (ev.kind) {
       case 'user': {
         const full = textOf(d);
-        if (d.synthetic || d.follow_up) {
+        if (d.synthetic) {
           this.#push({ ...base, type: 'system', text: full, interrupted: /^\[Request interrupted/.test(full) }, parentID);
           break;
         }
@@ -293,6 +293,8 @@ export class Timeline {
           if (q) { this.queue.delete(q.id); this.queue.set(q.id, { ...q, priority: str(d.prioritized.priority) }); }
         } else if (d.cancelled) {
           this.queue.delete(str(d.cancelled));
+          // The guard took it away, which nobody sees from the chip alone.
+          if (d.guard && d.detail) this.#push({ ...base, type: 'state', state: 'failed', detail: str(d.detail), until: null, note: false, auto: false });
         } else if (d.file) {
           // nothing to show
         } else if (['limited', 'failed', 'closed', 'paused'].includes(d.state) || d.detail) {

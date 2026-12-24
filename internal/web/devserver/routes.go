@@ -352,7 +352,6 @@ func (s *server) routes(mux *http.ServeMux) {
 	})
 	s.autoIdeaRoutes(api)
 	s.cleanupRoutes(api)
-	s.followUpRoutes(api)
 	api("GET /server", func(r *http.Request) (any, error) { return s.serverStatus(), nil })
 	s.diskRoutes(api)
 	api("GET /ideas", func(r *http.Request) (any, error) {
@@ -925,8 +924,8 @@ func (s *server) overview(u *user) obj {
 	prs = prs[:min(10, len(prs))]
 	depRunning, depRecent := []*core.Deployment{}, []*core.Deployment{}
 	for _, d := range sorted(s.deployments, func(a, b *core.Deployment) bool { return a.StartedAt.After(b.StartedAt) }) {
-		if !u.admin() {
-			break // deployments are the administrators'
+		if !u.everything() {
+			break // deployments are the administrators' and maintainers'
 		}
 		if !deployEnded(d.State) {
 			depRunning = append(depRunning, d)

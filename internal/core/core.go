@@ -510,9 +510,6 @@ type Session struct {
 	// QueuedMessages is the number of user messages waiting for the current
 	// turn to end.
 	QueuedMessages int `json:"queued_messages"`
-	// Quiet: the turn that runs or just ended was a check of Galactus's own,
-	// whose end is no news to the user. Only on the bus, never stored.
-	Quiet bool `json:"-"`
 }
 
 type EventKind string

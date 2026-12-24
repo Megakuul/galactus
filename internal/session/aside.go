@@ -58,6 +58,9 @@ func (m *Manager) Aside(ctx context.Context, sessionID, asideID, question string
 	if st := r.session().State; st == core.SessionClosed {
 		return fmt.Errorf("%w: the session is closed", core.ErrConflict)
 	}
+	if err := m.Screen(ctx, core.GuardAside, r.session().ProjectID, sessionID, question); err != nil {
+		return err
+	}
 
 	r.asides.mu.Lock()
 	if r.asides.open == nil {

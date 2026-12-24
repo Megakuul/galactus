@@ -3,7 +3,10 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/megakuul/galactus/internal/attach"
@@ -94,4 +97,27 @@ func (a *App) sessionNeedsFiles(ctx context.Context, sessionID string) (bool, er
 		return true, err
 	}
 	return time.Since(s.UpdatedAt) < 7*24*time.Hour, nil
+}
+
+// passOnPick tells a session what the user picked when its agent asked with
+// pictures and did not wait: the answer comes hours later, usually after the
+// turn has ended, and the work that follows depends on it.
+func (a *App) passOnPick(ctx context.Context, q core.Question) {
+	if len(q.Images) == 0 || q.SessionID == "" {
+		return
+	}
+	// The answer was checked when it was given, and the rest of the message is
+	// the agent's: nobody is to be blocked for that.
+	ctx = core.WithAuthor(ctx, "")
+	if err := a.Sessions.Send(ctx, q.SessionID, pickMessage(q)); err != nil {
+		a.log.Warn("the answer to a question with pictures could not be passed on", "question", q.ID, "session", q.SessionID, "err", err)
+	}
+}
+
+func pickMessage(q core.Question) string {
+	text := "The user answered your question " + q.ID + " (\"" + strings.Join(strings.Fields(q.Text), " ") + "\"):\n\n" + q.Answer
+	if i := slices.Index(q.Options, q.Answer); i >= 0 && i < len(q.Images) {
+		text += fmt.Sprintf("\n\nThat is picture %d of the question (%s).", i+1, q.Images[i].Name)
+	}
+	return text + "\n\nContinue with that. If you have acted on this answer already, there is nothing to do."
 }

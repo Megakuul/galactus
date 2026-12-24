@@ -37,6 +37,7 @@ import (
 	"github.com/megakuul/galactus/internal/deploy"
 	"github.com/megakuul/galactus/internal/discord"
 	"github.com/megakuul/galactus/internal/disk"
+	"github.com/megakuul/galactus/internal/guard"
 	"github.com/megakuul/galactus/internal/hoststat"
 	"github.com/megakuul/galactus/internal/inbox"
 	"github.com/megakuul/galactus/internal/nodes"
@@ -63,6 +64,7 @@ const ShutdownTimeout = 30 * time.Second
 type App struct {
 	Store       *store.Store
 	Access      *access.Service
+	Guard       *guard.Service
 	Bus         *bus.Bus
 	Projects    *project.Service
 	Settings    *settings.Store
@@ -99,6 +101,8 @@ type App struct {
 	webLn, nodeLn   net.Listener
 	webSrv, nodeSrv *http.Server
 	webNew, nodeNew unusedConns
+	// built is closed when every service exists.
+	built chan struct{}
 	// webSocket is the path of the web listener when it is a unix socket.
 	webSocket string
 
@@ -145,7 +149,7 @@ func New(cfg config.Config, log *slog.Logger) (*App, error) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	a := &App{
-		cfg: cfg, log: log, ctx: ctx, cancel: cancel,
+		cfg: cfg, log: log, ctx: ctx, cancel: cancel, built: make(chan struct{}),
 		EventRetention:     DefaultEventRetention,
 		EventPruneInterval: DefaultEventPruneInterval,
 		EventPruneKinds:    []core.EventKind{core.EventRaw},
@@ -196,11 +200,14 @@ func (a *App) build() error {
 	a.Projects.AssistedBy = func() bool { return a.Settings.Get().GitAssisted }
 	a.Accounts = accounts.New(cfg, a.Store, a.Bus)
 	a.Inbox = inbox.New(a.Store, a.Bus)
+	a.Inbox.Unheard = a.passOnPick
 	a.Attachments = attach.New(filepath.Join(cfg.DataDir, "attachments"))
 
 	// One answer to "who may use what" for every part that enforces it:
 	// the web API, the session manager, the scheduler and the agent API.
 	a.Access = access.New(a.Store)
+	a.Guard = guard.New(a.Store, a.Access, a.Bus, log)
+	a.Guard.OnBlock = a.onBlock()
 
 	if a.Nodes, err = nodes.New(cfg, a.Store, a.Bus); err != nil {
 		return fmt.Errorf("nodes: %w", err)
@@ -242,6 +249,9 @@ func (a *App) build() error {
 		SignCommit: func(sessionID string, commit []byte) (string, error) {
 			return a.Settings.SignCommit(a.Sessions.Prompter(sessionID), commit)
 		},
+		Report: func(ctx context.Context, sessionID, quote, reason string) error {
+			return a.Sessions.ReportMessage(ctx, sessionID, quote, reason)
+		},
 		// agentapi cannot name the result types of internal/project. The
 		// conversions stop compiling when the two shapes drift apart, which
 		// is the moment somebody has to look.
@@ -264,6 +274,7 @@ func (a *App) build() error {
 		AgentSocket: a.AgentAPI,
 		Access:      a.Access,
 		MayDrive:    a.mayDrive,
+		Guard:       a.Guard,
 		Logger:      log,
 		AgentPolicy: func(ctx context.Context, projectID string) (session.AgentPolicy, error) {
 			p, err := a.Projects.AgentPolicy(ctx, projectID)
@@ -365,6 +376,7 @@ func (a *App) build() error {
 		Static:      web.Handler(),
 		Attachments: a.Attachments,
 		Access:      a.Access,
+		Guard:       a.Guard,
 		Deployments: a.Deployments,
 		Machines:    a.Deployments,
 		Clusters:    a.Deployments,
@@ -466,27 +478,78 @@ func (a *App) build() error {
 	if a.nodeLn, err = tls.Listen("tcp", cfg.NodeListen, a.Nodes.TLSConfig()); err != nil {
 		return fmt.Errorf("listen %s (node_listen): %w", cfg.NodeListen, err)
 	}
+	close(a.built)
 	return nil
+}
+
+// onBlock is what ends for a user the guard has just blocked: their logins,
+// the sessions that work for them, and the jobs of those. A session may be
+// judged before all of that exists, hence the wait.
+func (a *App) onBlock() []func(context.Context, string) {
+	after := func(f func(context.Context, string)) func(context.Context, string) {
+		return func(ctx context.Context, userID string) {
+			select {
+			case <-a.built:
+				f(ctx, userID)
+			case <-a.ctx.Done():
+			}
+		}
+	}
+	return []func(context.Context, string){
+		after(func(ctx context.Context, userID string) { a.API.EndLogins(ctx, userID) }),
+		after(func(ctx context.Context, userID string) { a.Sessions.StopUser(ctx, userID) }),
+		after(a.cancelJobs),
+	}
+}
+
+// cancelJobs stops what the sessions of a user run on the fleet.
+func (a *App) cancelJobs(ctx context.Context, userID string) {
+	all, err := a.Store.ListSessions(ctx, "")
+	if err != nil {
+		a.log.Error("guard: the jobs of a blocked user could not be listed", "user", userID, "err", err)
+		return
+	}
+	for _, s := range all {
+		if a.Access.SessionActor(ctx, s.ID) != userID {
+			continue
+		}
+		jobs, err := a.Nodes.Jobs(ctx, s.ID)
+		if err != nil {
+			a.log.Error("guard: the jobs of a blocked user could not be listed", "user", userID, "session", s.ID, "err", err)
+		}
+		for _, j := range jobs {
+			if !j.EndedAt.IsZero() {
+				continue
+			}
+			if err := a.Nodes.CancelJob(ctx, j.ID); err != nil && !errors.Is(err, core.ErrNotFound) && !errors.Is(err, core.ErrConflict) {
+				a.log.Error("guard: a job of a blocked user could not be stopped", "user", userID, "job", j.ID, "err", err)
+			}
+		}
+	}
 }
 
 // mayDrive is the API's rule for who may tell an agent what to do, for
 // sessions that start on a user's behalf without a request of theirs: with
 // the sandbox off only administrators may.
 func (a *App) mayDrive(ctx context.Context, userID string) error {
-	if userID == "" || !a.cfg.Sandbox.Disabled {
+	if userID == "" {
 		return nil
 	}
-	if u, err := a.Access.User(ctx, userID); err != nil || !u.Admin() {
+	u, err := a.Access.User(ctx, userID)
+	if err == nil && !u.Active() {
+		return errors.New("its user is blocked or disabled")
+	}
+	if a.cfg.Sandbox.Disabled && (err != nil || !u.Admin()) {
 		return errors.New("the session sandbox is switched off, so agents only work on their own for administrators")
 	}
 	return nil
 }
 
 // deploymentsFor is what the project chat tells a user about deployments.
-// As in the API, they are for administrators.
+// As in the API, not everybody may see them.
 func (a *App) deploymentsFor(ctx context.Context, userID, projectID string) ([]core.Deployment, error) {
 	if userID != "" {
-		if u, err := a.Access.User(ctx, userID); err != nil || !u.Admin() {
+		if u, err := a.Access.User(ctx, userID); err != nil || !u.Can(access.ManageInstance) {
 			return nil, err
 		}
 	}

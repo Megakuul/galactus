@@ -26,6 +26,10 @@ type Inbox struct {
 	bus   core.Bus
 	now   func() time.Time
 
+	// Unheard, when set, is called for an answer nobody was waiting for, in
+	// a goroutine of its own. Set it before the inbox is used.
+	Unheard func(ctx context.Context, q core.Question)
+
 	// mu makes "read the question, register as waiter" in Wait atomic with
 	// "persist the answer, wake waiters" in Answer, so an answer can never
 	// fall between a waiter's check and its registration. It also serialises
@@ -139,12 +143,16 @@ func (b *Inbox) Answer(ctx context.Context, questionID, answer string) error {
 		b.mu.Unlock()
 		return fmt.Errorf("store answer: %w", err)
 	}
-	if w := b.waiters[questionID]; w != nil {
+	w := b.waiters[questionID]
+	if w != nil {
 		close(w.ch)
 		delete(b.waiters, questionID)
 	}
 	b.mu.Unlock()
 	b.bus.Publish(core.TopicQuestion, q)
+	if w == nil && b.Unheard != nil {
+		go b.Unheard(context.WithoutCancel(ctx), q)
+	}
 	return nil
 }
 

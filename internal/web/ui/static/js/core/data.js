@@ -12,7 +12,8 @@ import { loginPath } from '../lib/usage.js';
 import { notInstalled } from '../lib/machine.js';
 import { byPriority } from '../lib/priority.js';
 import { finishedWork, NOTHING_FINISHED } from '../lib/finished.js';
-import { can, mayUse, shares, isAdmin, forget } from './me.js';
+import { byRole } from '../lib/access.js';
+import { can, mayUse, shares, seesAll, forget } from './me.js';
 
 const byName = (a, b) => String(a.name || '').localeCompare(String(b.name || ''));
 const newest = (field) => (a, b) => String(b[field] || '').localeCompare(String(a[field] || ''));
@@ -26,12 +27,11 @@ export const ideas = collection((i) => i.id, (a, b) => byPriority(a, b) || newes
 export const autoIdeas = signal(null);
 /** Closing finished sessions: {settings, sessions: [{session_id, state, reason, at}]}. */
 export const cleanup = signal(null);
-export const followUps = signal(null);
 /** Free space on the server's disk: {settings, level, free_bytes, total_bytes}. */
 export const disk = signal(null);
 export const accounts = collection((a) => a.id, (a, b) => String(a.provider + a.label).localeCompare(String(b.provider + b.label)));
 export const nodes = collection((n) => n.id, (a, b) => Number(b.online) - Number(a.online) || byName(a, b));
-/** The machine Galactus runs on (core.ServerStatus); null for everybody but administrators. */
+/** The machine Galactus runs on (core.ServerStatus); null for everybody but administrators and maintainers. */
 export const server = signal(null);
 export const jobs = collection((j) => j.id, newest('created_at'));
 export const pullRequests = collection((p) => p.pr.url, newest('opened_at'));
@@ -44,7 +44,9 @@ export const clusters = collection((c) => c.id, byName);
 export const installs = collection((m) => m.id, newest('started_at'));
 export const keys = collection((k) => k.id, byName);
 export const previews = collection((p) => p.id, newest('created_at'));
-export const users = collection((u) => u.id, (a, b) => Number(b.role === 'admin') - Number(a.role === 'admin') || byName(a, b));
+export const users = collection((u) => u.id, (a, b) => byRole(a, b) || byName(a, b));
+/** What the guard reported (core.GuardReport), newest first; for administrators. */
+export const guardReports = collection((r) => r.id, newest('at'));
 
 // ---------------------------------------------------------------- loading
 
@@ -78,14 +80,13 @@ resource('questions', () => api.questions.open(), (v) => questions.replace(v.fil
 resource('ideas', () => api.ideas.list(), (v) => ideas.replace(v));
 resource('autoIdeas', () => api.ideas.auto(), (v) => autoIdeas.set(v || null));
 resource('cleanup', () => api.sessions.cleanup(), (v) => cleanup.set(v || null));
-resource('followUps', () => api.sessions.followUps(), (v) => followUps.set(v || null));
 resource('disk', () => api.disk.status(), (v) => disk.set(v || null));
 resource('accounts', api.accounts.list, (v) => accounts.replace(v));
 resource('nodes', api.nodes.list, (v) => { nodes.replace(v); for (const n of v) recordLoad(n); });
 resource('server', () => (can('instance.manage') ? api.server() : Promise.resolve(null)), (v) => server.set(v || null));
 resource('pullRequests', () => api.pullRequests('', 100), (v) => pullRequests.replace(v.filter((p) => p && p.pr && p.pr.url)));
 resource('deliveries', () => api.deliveries('', 1000), (v) => deliveries.replace(v));
-// Deployments belong to the administrators; for everybody else there are none.
+// Deployments belong to administrators and maintainers; for everybody else there are none.
 const deploys = (fetch) => () => (can('instance.manage') ? fetch() : Promise.resolve([]));
 resource('deployments', deploys(() => api.deploy.list({ limit: 100 })), (v) => deployments.replace(v));
 resource('clusters', deploys(api.clusters.list), (v) => clusters.replace(v));
@@ -93,6 +94,7 @@ resource('installs', deploys(() => api.machines.list().then((v) => v.installs ||
 resource('keys', deploys(api.deploy.keys), (v) => keys.replace(v));
 resource('previews', () => api.previews.list(), (v) => previews.replace(v));
 resource('users', () => api.users.list(), (v) => users.replace(v));
+resource('guardReports', () => (can('users.manage') ? api.guard.reports() : Promise.resolve([])), (v) => guardReports.replace(v));
 resource('shares', () => api.shares.get(), (v) => { if (v) shares.set({ project: v.project || {}, account: v.account || {}, node: v.node || {} }); });
 
 /** Loads the named collections (once). Rejects if any fails for the first time. */
@@ -142,14 +144,13 @@ export async function loadOverview() {
 /** Forgets everything (logout). */
 export function clear() {
   answers.clear();
-  for (const c of [projects, sessions, questions, ideas, accounts, nodes, jobs, pullRequests, deliveries, clusters, deployments, installs, keys, previews, users]) c.replace([]);
+  for (const c of [projects, sessions, questions, ideas, accounts, nodes, jobs, pullRequests, deliveries, clusters, deployments, installs, keys, previews, users, guardReports]) c.replace([]);
   forget();
   overviewLoaded.set(false);
   for (const r of Object.values(resources)) r.state.set({ status: 'idle', error: null });
   meta.set(null);
   autoIdeas.set(null);
   cleanup.set(null);
-  followUps.set(null);
   server.set(null);
   disk.set(null);
 }
@@ -170,7 +171,7 @@ export async function loadOpenJobs() {
 let sharesTimer = null;
 for (const [kind, c] of [['project', projects], ['account', accounts], ['node', nodes]]) {
   c.subscribe((list) => {
-    if (isAdmin() || sharesTimer || resources.shares.state.value.status !== 'ready' || list.every((x) => shares.value[kind][x.id])) return;
+    if (seesAll() || sharesTimer || resources.shares.state.value.status !== 'ready' || list.every((x) => shares.value[kind][x.id])) return;
     sharesTimer = setTimeout(() => { sharesTimer = null; resources.shares.load(true).catch(() => {}); }, 300);
   });
 }
@@ -369,6 +370,12 @@ sse.on('job', (j) => jobs.upsert(j));
 sse.on('account', (a) => accounts.upsert(a));
 sse.on('account.login', (a) => {
   notify({ id: `login:${a.id}:${Date.now()}`, kind: 'account', title: 'Account needs a login', body: `${a.label || a.provider} has lost its login and gets no work until you log in again.`, url: loginPath(a.id), tone: 'danger' });
+});
+sse.on('guard', (r) => {
+  const fresh = !guardReports.has(r.id) && isZeroTime(r.closed_at);
+  guardReports.upsert(r);
+  if (stateOf('users').value.status === 'ready') refresh('users');
+  if (fresh) notify({ id: `guard:${r.id}`, kind: 'guard', title: r.blocked ? `${r.user_name || 'Somebody'} was blocked` : 'The guard has a report', body: r.reason, url: '/settings#guard', tone: 'danger' });
 });
 sse.on('account.removed', (id) => accounts.remove(id));
 sse.on('pull_request', (p) => {

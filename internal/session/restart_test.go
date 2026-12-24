@@ -103,7 +103,7 @@ func TestPromptKeptOverShutdown(t *testing.T) {
 	s := h.start(core.StartSession{Prompt: "say:one"})
 	h.waitState(s.ID, core.SessionIdle)
 	h.shutdown(h.m)
-	if err := h.m.keepPrompt(ctx, s.ID, "say:kept"); err != nil {
+	if err := h.m.keepPrompt(ctx, s.ID, message{Text: "say:kept"}); err != nil {
 		t.Fatal(err)
 	}
 	h.open()

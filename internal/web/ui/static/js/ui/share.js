@@ -1,12 +1,12 @@
 // Sharing a project, a model account or a node: who has access besides its
 // owner and the administrators. Reached from the thing itself; only for
-// those who manage it.
+// its owner and the administrators.
 
 import { h, icon, mount as fill } from '../core/dom.js';
 import * as api from '../core/api.js';
 import * as data from '../core/data.js';
-import { can, isAdmin, me, mayManage, shareInfo, setShare, shares } from '../core/me.js';
-import { EVERYONE, GRANTS, shareable, shareSummary, roleLabel } from '../lib/access.js';
+import { can, isAdmin, me, mayShare, shareInfo, setShare, shares } from '../core/me.js';
+import { EVERYONE, GRANTS, reachesAll, shareable, shareSummary, roleLabel } from '../lib/access.js';
 import { sheet, select, setting, button, busy, note, toast, skeleton, errorBox } from './kit.js';
 
 const TEXT = {
@@ -17,9 +17,9 @@ const TEXT = {
 
 const NONE = { value: '', label: 'No access' };
 
-/** A line saying who a thing is shared with and a button that changes it; null for those who do not manage it. */
+/** A line saying who a thing is shared with and a button that changes it; null for those who may not. */
 export function shareSetting(s, kind, id, name) {
-  if (!me.value || !mayManage(kind, id)) return null;
+  if (!me.value || !mayShare(kind, id)) return null;
   const hint = h('span');
   const row = setting('Shared with', hint, button('Share…', { size: 'sm', icon: 'user', onclick: () => openShare(kind, id, name()) }));
   const paint = () => { hint.textContent = summary(kind, id); };
@@ -62,7 +62,7 @@ export function openShare(kind, id, name) {
       const paintPeople = () => {
         const list = shareable(users, { owner, grants });
         fill(people, row(EVERYONE, 'Everyone', 'Everybody with a login here, also those who join later'),
-          list.map((u) => row(u.id, u.name, u.disabled ? 'Disabled' : roleLabel(u.role))));
+          list.map((u) => row(u.id, u.name, u.blocked ? 'Blocked' : u.disabled ? 'Disabled' : roleLabel(u.role))));
       };
       const changed = () => { save.disabled = false; };
       const ownerSel = isAdmin() ? select([{ value: '', label: 'The administrators' }, ...users.filter((u) => !u.disabled || u.id === owner).map((u) => ({ value: u.id, label: u.name }))], owner) : null;
@@ -70,8 +70,8 @@ export function openShare(kind, id, name) {
       paintPeople();
       fill(host,
         h('p', { class: 'small muted' }, TEXT[kind].lead), people,
-        users.filter((u) => u.role !== 'admin').length ? null : h('p', { class: 'small muted' }, 'Nobody but administrators has a login here yet. ', can('users.manage') ? [h('a', { href: '/settings#users' }, 'Invite someone'), ' first.'] : null),
-        ownerSel ? h('div', { class: 'list boxed' }, setting('Owner', 'May change and share it, like the administrators.', ownerSel)) : h('p', { class: 'small muted' }, 'You and the administrators always have full access.'),
+        users.filter((u) => !reachesAll(u.role)).length ? null : h('p', { class: 'small muted' }, 'Nobody has a login here yet who does not have access anyway. ', can('users.manage') ? [h('a', { href: '/settings#users' }, 'Invite someone'), ' first.'] : null),
+        ownerSel ? h('div', { class: 'list boxed' }, setting('Owner', 'May change and share it, like the administrators.', ownerSel)) : h('p', { class: 'small muted' }, 'You, the administrators and the maintainers always have full access.'),
         note(TEXT[kind].warn, { tone: 'warning', icon: 'shield' }));
       save.onclick = () => busy(save, async () => {
         const body = { grants };

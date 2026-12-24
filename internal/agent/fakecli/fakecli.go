@@ -511,13 +511,6 @@ func (f *fake) turn(s sink, prompt string, wait func()) outcome {
 		os.WriteFile(m[1], []byte(fmt.Sprintf("handover by the fake %s in turn %d\n", f.kind, n)), 0o644)
 		s.tool("write_file", obj{"path": m[1]}, "wrote the handover")
 	}
-	if strings.Contains(prompt, "Requirements: done") {
-		// The check of a session at rest: what the test wants it to find.
-		if b, err := os.ReadFile(filepath.Join(os.Getenv(MarkersEnv), "requirements")); err == nil {
-			s.text(string(b))
-			said = true
-		}
-	}
 	if !said {
 		s.text(fmt.Sprintf("ack %d: %s", n, head(prompt, 60)))
 	}
