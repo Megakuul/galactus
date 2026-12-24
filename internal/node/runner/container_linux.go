@@ -233,26 +233,8 @@ func buildSkeleton(root string, dirs []string) error {
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return err
 	}
-	for _, d := range dirs {
-		if strings.Count(d, "/") != 1 {
-			continue
-		}
-		fi, err := os.Lstat(d)
-		if err != nil || fi.Mode()&os.ModeSymlink == 0 {
-			continue
-		}
-		target, err := os.Readlink(d)
-		if err != nil {
-			continue
-		}
-		dst := filepath.Join(root, d)
-		if cur, err := os.Readlink(dst); err == nil && cur == target {
-			continue
-		}
-		os.RemoveAll(dst)
-		if err := os.Symlink(target, dst); err != nil {
-			return err
-		}
+	if err := linkSystemDirs(root, "/", dirs); err != nil {
+		return err
 	}
 	// What the runtime mounts on by default; created here so that they
 	// belong to the user (see ensureMountpoint).
@@ -267,6 +249,41 @@ func buildSkeleton(root string, dirs []string) error {
 		return err
 	}
 	return f.Close()
+}
+
+var skeletonMu sync.Mutex
+
+// linkSystemDirs gives the root directory of containers the links the host
+// has at its top level (/bin -> usr/bin), and removes those it no longer has.
+// It runs again before every job: an update of the system can turn such a
+// directory into a link, or back, while the helper keeps running (NixOS did
+// with /bin), and a job would find an empty directory there.
+func linkSystemDirs(root, host string, dirs []string) error {
+	skeletonMu.Lock()
+	defer skeletonMu.Unlock()
+	for _, d := range dirs {
+		if strings.Count(d, "/") != 1 {
+			continue
+		}
+		dst := filepath.Join(root, d)
+		cur, _ := os.Readlink(dst)
+		target, err := os.Readlink(filepath.Join(host, d))
+		switch {
+		case err != nil && cur != "":
+			// A directory is created there when it is mounted.
+			if err := os.Remove(dst); err != nil {
+				return err
+			}
+		case err == nil && cur != target:
+			if err := os.RemoveAll(dst); err != nil {
+				return err
+			}
+			if err := os.Symlink(target, dst); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func isDir(p string) bool {
@@ -563,6 +580,11 @@ func (l *containerLauncher) prepare(ls launchSpec) (*exec.Cmd, control, error) {
 	// forwards signals, and records the job's exact usage when it ends.
 	ls.argv = append([]string{helperInContainer, helperInit, filepath.Join(ls.runDir, usageFileName), "--"}, ls.argv...)
 	ls.argv = l.strongArgv(ls, ls.argv)
+	if l.rootfs != "" {
+		if err := linkSystemDirs(l.rootfs, "/", l.systemDirs()); err != nil {
+			return nil, nil, fmt.Errorf("the root directory of job containers: %w", err)
+		}
+	}
 	args, notes := l.runArgs(ls, name)
 	if ls.note != nil {
 		for _, n := range notes {
