@@ -144,6 +144,7 @@ func (s *Server) routes() {
 
 	h("GET /questions", ruleOpen, s.listQuestions)
 	h("POST /questions/{id}/answer", ruleQuestion(access.Use), s.answerQuestion)
+	h("GET /questions/{id}/images/{name}", ruleQuestion(access.Read), s.questionImage)
 	// What is attached before there is a session for it: everybody's own.
 	h("POST /attachments", ruleOpen, s.addAttachment)
 	h("DELETE /attachments/{id}", ruleOpen, s.discardAttachment)

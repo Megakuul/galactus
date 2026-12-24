@@ -178,6 +178,8 @@ function galactusView(g, line) {
     }
     case 'ask':
       return { ...base, question: g.args.join(' '), options: all('option').map(str), noWait: !!g.flags['no-wait'], title: oneLine(g.args.join(' '), 90), verb: 'Question' };
+    case 'imagine':
+      return { ...base, title: oneLine(g.args.join(' '), 120) || 'pictures', verb: 'Pictures' };
     case 'preview':
       return { ...base, port: Number(flag('port')) || 0, job: str(flag('job')), node: str(flag('node')), title: `Port ${flag('port') || '?'}`, verb: 'Preview' };
     case 'deploy':
@@ -217,7 +219,7 @@ export function describe(name, input) {
     const g = {
       sub: mcp.tool,
       flags: { ...flags, ...(o.options ? { option: o.options } : {}) },
-      args: [o.question || o.cluster || o.path || o.job || o.title].filter(Boolean),
+      args: [o.question || o.prompt || o.cluster || o.path || o.job || o.title].filter(Boolean),
       command: Array.isArray(o.argv) ? o.argv : Array.isArray(o.command) ? o.command : [],
     };
     return { ...galactusView(g, `galactus ${mcp.tool}`), mcp: true };

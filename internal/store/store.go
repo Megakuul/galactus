@@ -295,7 +295,7 @@ const (
 	eventCols    = "session_id, seq, time, kind, data"
 	nodeCols     = "id, name, online, last_seen, capabilities, limits, load, enrolled_at, helper_version"
 	jobCols      = "id, node_id, project_id, session_id, argv, state, exit, created_at, ended_at, detach, detail"
-	questionCols = "id, project_id, session_id, text, options, answer, answered, asked_at, answered_at"
+	questionCols = "id, project_id, session_id, text, options, answer, answered, asked_at, answered_at, images"
 	ideaCols     = "id, project_id, text, source, created_at, session_id, user_id, hold, auto, priority, files"
 
 	// Open questions are an inbox: oldest first. The full list is history:
@@ -961,23 +961,32 @@ func (s *Store) PutQuestion(ctx context.Context, q core.Question) error {
 	var e encoder
 	asked, answered := e.time(q.AskedAt), e.time(q.AnsweredAt)
 	opts := e.json(q.Options)
+	images := ""
+	if len(q.Images) > 0 {
+		images = e.json(q.Images)
+	}
 	if e.err != nil {
 		return e.err
 	}
 	_, err := s.exec(ctx, s.putQuestion, "put question",
-		q.ID, q.ProjectID, q.SessionID, q.Text, opts, q.Answer, boolInt(q.Answered), asked, answered)
+		q.ID, q.ProjectID, q.SessionID, q.Text, opts, q.Answer, boolInt(q.Answered), asked, answered, images)
 	return err
 }
 
 func scanQuestion(r scanner) (core.Question, error) {
 	var q core.Question
-	var opts string
+	var opts, images string
 	var asked, answered sql.NullInt64
-	if err := r.Scan(&q.ID, &q.ProjectID, &q.SessionID, &q.Text, &opts, &q.Answer, &q.Answered, &asked, &answered); err != nil {
+	if err := r.Scan(&q.ID, &q.ProjectID, &q.SessionID, &q.Text, &opts, &q.Answer, &q.Answered, &asked, &answered, &images); err != nil {
 		return q, wrapScan(err)
 	}
 	q.AskedAt = decTime(asked)
 	q.AnsweredAt = decTime(answered)
+	if images != "" {
+		if err := decJSON(images, &q.Images); err != nil {
+			return q, err
+		}
+	}
 	return q, decJSON(opts, &q.Options)
 }
 

@@ -411,6 +411,9 @@ export const questions = {
   answer: (id, answer) => post(`/questions/${e(id)}/answer`, { answer }).then(sounding('answer')),
 };
 
+/** A picture of a question; the server sends plain bytes. */
+export const questionImage = (id, name, o) => blob(`/questions/${e(id)}/images/${e(name)}`, o);
+
 export const ideas = {
   list: (project, unassigned, o) => list('/ideas' + qs({ project, unassigned }), o),
   /** files: as attachments.add names them. */

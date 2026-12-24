@@ -1,6 +1,11 @@
 package main
 
 import (
+	"bytes"
+	"fmt"
+	"image"
+	"image/color"
+	"image/png"
 	"io"
 	"net/http"
 	"strings"
@@ -57,12 +62,36 @@ func (s *server) attachmentRoutes(api func(string, func(*http.Request) (any, err
 	raw("GET /ideas/{id}/files/{name}", func(w http.ResponseWriter, r *http.Request) {
 		send(w, "idea:"+r.PathValue("id")+"/"+r.PathValue("name"))
 	})
+	raw("GET /questions/{id}/images/{name}", func(w http.ResponseWriter, r *http.Request) {
+		send(w, "question:"+r.PathValue("id")+"/"+r.PathValue("name"))
+	})
 	raw("GET /projects/{id}/chat/files/{name}", func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		user := s.userL(r).ID
 		s.mu.Unlock()
 		send(w, "chat:"+user+"/"+r.PathValue("id")+"/"+r.PathValue("name"))
 	})
+}
+
+// demoPictures gives a demo question three pictures to choose from.
+func (s *server) demoPictures(q *core.Question) {
+	for i, c := range []color.RGBA{{0xc9, 0x8b, 0x4a, 0xff}, {0x8f, 0xa9, 0xc4, 0xff}, {0x5b, 0x6b, 0x4a, 0xff}} {
+		img := image.NewRGBA(image.Rect(0, 0, 640, 360))
+		for y := range 360 {
+			for x := range 640 {
+				p := c // a sky that gets lighter towards a hilly horizon
+				if hill := 220 + (x*(i+1)/5)%60; y < hill {
+					p = color.RGBA{c.R/2 + uint8(y/3), c.G/2 + uint8(y/3), c.B/2 + uint8(y/3), 0xff}
+				}
+				img.SetRGBA(x, y, p)
+			}
+		}
+		var b bytes.Buffer
+		_ = png.Encode(&b, img) // a buffer takes everything
+		name := fmt.Sprintf("%d.png", i+1)
+		s.files["question:"+q.ID+"/"+name] = demoFile{name, b.Bytes()}
+		q.Images = append(q.Images, core.Attachment{Name: name, Size: int64(b.Len())})
+	}
 }
 
 // takeFilesL copies the files a request names to below prefix: locked.

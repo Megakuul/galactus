@@ -72,7 +72,7 @@ func (b *Bot) onLoginLost(ctx context.Context, a core.Account) {
 	for attempt := 0; ; attempt++ {
 		ch, err := b.ensureInbox(ctx)
 		if err == nil {
-			_, err = b.sendChunks(ch, []string{text}, nil, true, nil)
+			_, err = b.sendChunks(ch, []string{text}, nil, true)
 			if isUnknown(err) && attempt == 0 {
 				b.forgetChannel(ctx, ch)
 				continue

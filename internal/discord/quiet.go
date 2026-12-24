@@ -230,7 +230,7 @@ func (b *Bot) flushQueued(ctx context.Context, since time.Time) error {
 		if err != nil {
 			return err
 		}
-		if _, err := b.sendChunks(ch, chunk(strings.Join(parts, "\n\n"), msgLimit), nil, len(lines) > 0, nil); err != nil {
+		if _, err := b.sendChunks(ch, chunk(strings.Join(parts, "\n\n"), msgLimit), nil, len(lines) > 0); err != nil {
 			if isUnknown(err) {
 				b.forgetChannel(ctx, ch)
 			}
@@ -267,7 +267,7 @@ func (b *Bot) fireReminders(ctx context.Context) {
 		if ok, err := b.kvGetJSON(ctx, nsReminder, id, &r); err != nil || !ok || b.now().Before(r.At) {
 			continue
 		}
-		_, err := b.sendChunks(r.ChannelID, []string{b.userMention() + " " + r.Text}, nil, true, nil)
+		_, err := b.sendChunks(r.ChannelID, []string{b.userMention() + " " + r.Text}, nil, true)
 		if err != nil && !isUnknown(err) && b.now().Sub(r.At) < 24*time.Hour {
 			continue // try again next minute
 		}

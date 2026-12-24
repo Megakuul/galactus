@@ -1328,3 +1328,15 @@ func TestEventsOfKinds(t *testing.T) {
 		t.Errorf("no kinds: %+v %v", got, err)
 	}
 }
+
+func TestQuestionImages(t *testing.T) {
+	s := openMem(t)
+	want := core.Question{ID: "q1", Text: "Which?", Options: []string{"a", "b"}, Images: []core.Attachment{{Name: "1.png", Size: 3}, {Name: "2.jpg", Size: 4}}}
+	if err := s.PutQuestion(ctx, want); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetQuestion(ctx, "q1")
+	if err != nil || !reflect.DeepEqual(got.Images, want.Images) {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+}

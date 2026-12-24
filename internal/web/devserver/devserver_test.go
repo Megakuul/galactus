@@ -1034,8 +1034,8 @@ func TestShowcaseCodexAndAgy(t *testing.T) {
 	}
 	var qs []core.Question
 	h.want(200, "GET", "/questions", nil, &qs)
-	if len(qs) != 4 {
-		t.Errorf("%d open questions, want 4", len(qs))
+	if len(qs) != 5 {
+		t.Errorf("%d open questions, want 5", len(qs))
 	}
 	var q core.Question
 	options := 0
@@ -1820,7 +1820,7 @@ func TestOverview(t *testing.T) {
 		Errors          map[string]string
 	}
 	h.want(200, "GET", "/overview", nil, &o)
-	if len(o.Questions) != 4 || o.SessionsRunning != 3 || len(o.PullRequests) == 0 || len(o.PullRequests) > 10 || len(o.Deployments.Running) != 1 ||
+	if len(o.Questions) != 5 || o.SessionsRunning != 3 || len(o.PullRequests) == 0 || len(o.PullRequests) > 10 || len(o.Deployments.Running) != 1 ||
 		len(o.Deployments.Recent) != 10 || len(o.Nodes) != 4 || o.NodesOffline != 1 || len(o.Accounts) != 6 || o.Errors != nil {
 		t.Errorf("overview: %d questions, %d running, %d pull requests, deployments %d/%d, nodes %d online %d offline, %d accounts, errors %v",
 			len(o.Questions), o.SessionsRunning, len(o.PullRequests), len(o.Deployments.Running), len(o.Deployments.Recent), len(o.Nodes), o.NodesOffline, len(o.Accounts), o.Errors)

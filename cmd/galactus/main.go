@@ -42,6 +42,7 @@ THE USER
   ask [--no-wait] QUESTION   ask the user; --no-wait prints an ID to check later
   answer ID [--wait]         the answer to an earlier question
   questions                  your unanswered questions
+  imagine PROMPT             pictures of a look, to pick from with "ask --image"
 SHOWING RESULTS
   preview --port P, previews URL where the user can open a port of a job
   screenshot [--node N]      PNG of a machine's screen; prints the file path
@@ -193,6 +194,7 @@ var commands = map[string]func(a *app, args []string) int{
 	"ship":        (*app).cmdShip,
 	"pr":          (*app).cmdPR,
 	"delegate":    (*app).cmdDelegate,
+	"imagine":     (*app).cmdImagine,
 	"clusters":    (*app).cmdClusters,
 	"deploy":      (*app).cmdDeploy,
 	"deployments": (*app).cmdDeployments,
