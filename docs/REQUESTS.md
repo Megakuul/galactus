@@ -229,9 +229,11 @@ Chromium). Nobody has judged them by ear yet.
   `/favicon.ico` is answered; it was a 404.
 - [x] Settings > Integrations > Commit identity: your own name and address, and
   a switch for `Assisted-by: Galactus` (D65, tested with real git).
-- [ ] **Open for the owner:** the icon beside Galactus's own commits. GitHub
-  shows the picture of the account an address belongs to, so it takes a GitHub
-  account with Galactus's address; the settings link the picture to use.
+- [ ] **For the owner**, who decided on 2026-12-24 that Galactus is the author:
+  make its GitHub account with the address of the default commit identity,
+  upload the icon, and empty the own name under Profile > Your commits, which
+  otherwise wins (D80). The steps are in the user guide, "Whose name is on the
+  commits".
 - [x] Ask is a floating button in the lower right corner; New is gone from the
   menu (Home, Agents and the key c still start a session).
 - [x] New backdrop painted by Astra 6.3 (D64). Looked at in headless Chromium in
