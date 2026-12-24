@@ -763,9 +763,14 @@ Finished and committed:
   unblocking, the maintainer's navigation (`devserver -demo -as maintainer`), a
   member at a terminal's address, also phone-sized.
 
-**Not run:** the whole way in a real galactusd (the judge's process in the
-sandbox with a real login, a real person being blocked), the judge with Codex and
-Antigravity, a push to a real device, the Discord notice.
+- The judge's process in the bubblewrap sandbox on the control plane: with the
+  stand-in CLI (`TestJudgeInTheSandbox`), and with the real Claude and Codex CLIs
+  without a login, which start and are recognised as logged out.
+- `internal/e2e` on two nodes: every test that fails with this change (28, their
+  containers do not let the sandbox start) also fails without it.
+
+**Not run:** the whole way in a real galactusd (the judge in the sandbox with a
+real login, a real person being blocked), a verdict from Codex or Antigravity, a push to a real device, the Discord notice.
 
 Known limits: files, repositories and Discord messages are not judged; the
 Antigravity judge uses the account's own settings directory; deployments a

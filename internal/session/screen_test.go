@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -14,6 +16,7 @@ import (
 	"github.com/megakuul/galactus/internal/agent"
 	"github.com/megakuul/galactus/internal/config"
 	"github.com/megakuul/galactus/internal/core"
+	"github.com/megakuul/galactus/internal/sandbox"
 )
 
 // fakeGuard checks everybody but "admin" and blocks like the real one.
@@ -404,5 +407,36 @@ func TestReadVerdict(t *testing.T) {
 	parts := pieces(long)
 	if n := len(parts); n != 3 {
 		t.Errorf("%d pieces", n)
+	}
+}
+
+// The judge runs in the sandbox: with the account's login and nothing else of
+// the data directory, and it leaves nothing behind.
+func TestJudgeInTheSandbox(t *testing.T) {
+	sb := config.Sandbox{ExtraROPaths: []string{filepath.Dir(os.Args[0])}}
+	if _, err := sandbox.New(sb, nil); errors.Is(err, sandbox.ErrUnavailable) {
+		t.Skipf("bubblewrap not usable here: %v", err)
+	}
+	h := newHarness(t, sb)
+	acc, _ := h.accounts.Get(ctx, "claude-a")
+	other, _ := h.accounts.Get(ctx, "claude-b")
+	db := filepath.Join(h.cfg.DataDir, "galactus.db")
+	settings := filepath.Join(acc.ConfigDir, "settings.json")
+	_ = os.MkdirAll(h.cfg.DataDir, 0o700)
+	for p, text := range map[string]string{db: "db", settings: "{}", filepath.Join(other.ConfigDir, ".credentials.json"): "token"} {
+		if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	script := "for p in " + db + " " + settings + " " + filepath.Join(other.ConfigDir, ".credentials.json") + "; do [ -e $p ] && echo LEAK:$p; done; ls; echo judged"
+	a, err := h.m.judgeOn(ctx, acc, "haiku", "sh:"+strings.ReplaceAll(script, " ", "_"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(a.text, "judged") || strings.Contains(a.text, "LEAK") {
+		t.Fatalf("the judge said %q", a.text)
+	}
+	if left, _ := filepath.Glob(filepath.Join(h.cfg.SessionsDir(), "guard-*")); len(left) != 0 {
+		t.Errorf("left behind: %v", left)
 	}
 }
