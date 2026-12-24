@@ -402,6 +402,8 @@ func (m *Manager) handoffMemory(old *run, targetName string) string {
 	switch {
 	case end.Limit != nil:
 		return "The previous session ran into its usage limit while writing its handover and the memory files; they may be incomplete. Check them against the repository and the git log."
+	case end.NotLoggedIn:
+		return "The previous session's account had lost its login, so it could not write its handover or bring the memory files up to date. They may be behind the code; trust the repository and the git log where they disagree."
 	case end.Failed || end.Interrupted:
 		return "The previous session's memory update did not complete (" + firstNonEmpty(end.Message, "interrupted") + "); the handover and the memory files may be behind the code."
 	}

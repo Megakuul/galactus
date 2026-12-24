@@ -74,13 +74,15 @@ func (r *run) prepareConfig() error {
 // and the session's private one. It is cheap when nothing changed.
 func (r *run) syncCredentials() {
 	pc, ok := r.adapter.(agent.PrivateConfig)
-	if !ok || r.configDir == r.account.ConfigDir {
+	if !ok {
 		return
 	}
 	credMu.Lock()
 	defer credMu.Unlock()
+	// Read under the lock: while the account is changed neither holds.
+	account := r.acct()
 	for _, name := range pc.CredentialFiles() {
-		if err := syncCredential(pc, r.account.ConfigDir, r.configDir, name); err != nil {
+		if err := syncCredential(pc, account.ConfigDir, r.configDir, name); err != nil {
 			r.m.log.Warn("session: carrying the credential file", "session", r.id, "file", name, "err", err)
 		}
 	}
@@ -210,7 +212,7 @@ func (r *run) applyPolicy(ctx context.Context) error {
 
 func (r *run) writeSkills(skills []SkillFile) error {
 	sd, ok := r.adapter.(agent.SkillsDir)
-	if !ok || len(skills) == 0 || r.configDir == r.account.ConfigDir {
+	if !ok || len(skills) == 0 || r.config() == r.acct().ConfigDir {
 		// Only a private directory is written to: the account's own is
 		// shared by all its sessions, whatever their project.
 		return nil

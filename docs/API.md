@@ -1050,6 +1050,12 @@ a handoff is a 400, and the 503 of a start names it when no other account is
 left. The topic `account.login` carries the `Account` once when it loses its
 login.
 
+A turn that finds its account without a login runs again on another account
+of the same agent: `Session.account_id` changes, and a `state` event says so
+with `account` and `account_from`. With none left the session is `failed`,
+keeps the message and continues by itself once an account it may use has a
+login.
+
 `Account.info` is what the last check found:
 
 ```

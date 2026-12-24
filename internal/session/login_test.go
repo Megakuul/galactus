@@ -134,3 +134,189 @@ func TestTurnMarksLostLogin(t *testing.T) {
 		})
 	}
 }
+
+func (h *harness) prompts(id string) string {
+	h.t.Helper()
+	b := ""
+	for _, e := range h.events(id) {
+		if e.Kind == core.EventUser {
+			b += string(e.Data) + "\n"
+		}
+	}
+	return b
+}
+
+// A turn that finds its account without a login goes on with another one of
+// the same agent, in the same conversation, with nobody doing anything.
+func TestLostLoginSwitchesAccount(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	h.login("claude-a", "ta")
+	h.login("claude-b", "tb")
+	s := h.start(core.StartSession{AccountID: "claude-a", Prompt: "say:first"})
+	h.waitState(s.ID, core.SessionIdle)
+	seq := h.lastSeq(s.ID)
+	h.send(s.ID, "write:half.txt revoke:ta token say:done")
+	h.waitEvent(s.ID, seq, core.EventAssistant, "done")
+	got := h.waitState(s.ID, core.SessionIdle)
+	if got.AccountID != "claude-b" || got.AgentRef != s.AgentRef && s.AgentRef != "" {
+		t.Fatalf("on account %s, conversation %s (was %s)\n%s", got.AccountID, got.AgentRef, s.AgentRef, h.dump(s.ID))
+	}
+	h.waitEvent(s.ID, seq, core.EventState, `The Claude account \"claude-a\" has lost its login. The session goes on with the Claude account \"claude-b\"`)
+	h.waitEvent(s.ID, seq, core.EventAssistant, "tb")
+	if n := strings.Count(h.prompts(s.ID), "write:half.txt"); n != 1 {
+		t.Errorf("the message is in the conversation %d times", n)
+	}
+	if n := h.count(s.ID, core.EventError, ""); n != 0 {
+		t.Errorf("%d errors shown\n%s", n, h.dump(s.ID))
+	}
+	if !h.account("claude-a").NeedsLogin || h.account("claude-b").NeedsLogin {
+		t.Error("the wrong account is marked")
+	}
+	if b, _ := os.ReadFile(filepath.Join(h.account("claude-b").ConfigDir, ".credentials.json")); !strings.Contains(string(b), "tb") {
+		t.Errorf("the other account's credential file now holds %s", b)
+	}
+	h.sayNothingRaw(s.ID)
+
+	// The next session does not run into it.
+	s2 := h.start(core.StartSession{Prompt: "token"})
+	if h.waitState(s2.ID, core.SessionIdle).AccountID != "claude-b" {
+		t.Error("a new session was put on the marked account")
+	}
+}
+
+// The account was marked while the session was idle: its next turn does not
+// even try it. The conversation cannot be opened on the other account, so a
+// new one starts with the record of the old.
+func TestLostLoginFreshConversation(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	h.login("claude-a", "ta")
+	h.login("claude-b", "tb")
+	s := h.start(core.StartSession{AccountID: "claude-a", Prompt: "say:remember_this"})
+	h.waitState(s.ID, core.SessionIdle)
+	h.accounts.SetNeedsLogin(ctx, "claude-a", true, true)
+	r := h.m.lookup(s.ID)
+	r.stopProc(true)
+	r.update(func(s *core.Session) { s.AgentRef = "00000000-0000-4000-8000-000000000000" })
+	seq := h.lastSeq(s.ID)
+	h.send(s.ID, "say:onward")
+	h.waitEvent(s.ID, seq, core.EventAssistant, "onward")
+	if got := h.waitState(s.ID, core.SessionIdle); got.AccountID != "claude-b" {
+		t.Fatalf("on account %s", got.AccountID)
+	}
+	if !strings.Contains(h.handover(s.ID), "remember_this") {
+		t.Errorf("the new conversation was not given the old one:\n%s", h.handover(s.ID))
+	}
+	if n := h.count(s.ID, core.EventError, ""); n != 0 {
+		t.Errorf("the failed try was shown\n%s", h.dump(s.ID))
+	}
+}
+
+// With no account left the session says so, naming the account, keeps the
+// message, also over a restart, and goes on after the login.
+func TestLostLoginWaitsForLogin(t *testing.T) {
+	for _, restart := range []bool{false, true} {
+		h := newHarness(t, config.Sandbox{Disabled: true})
+		h.login("claude-a", "ta")
+		h.login("claude-b", "tb")
+		h.revoke("ta")
+		h.revoke("tb")
+		s := h.start(core.StartSession{AccountID: "claude-a", Prompt: "say:worked"})
+		if got := h.waitState(s.ID, core.SessionFailed); got.AccountID != "claude-b" {
+			t.Fatalf("on account %s; want the last one tried", got.AccountID)
+		}
+		h.waitEvent(s.ID, 0, core.EventState, `The Claude account \"claude-b\" has lost its login, and there is no other Claude account that can take over. Log in to \"claude-b\" under Accounts; the session then continues by itself.`)
+		if restart {
+			h.shutdown(h.m)
+			h.open()
+		}
+		time.Sleep(3 * limitPoll)
+		if h.count(s.ID, core.EventAssistant, "worked") != 0 || h.m.deps.Store == nil {
+			t.Fatal("worked without a login")
+		}
+		// Any account of the agent will do.
+		h.login("claude-a", "new")
+		h.accounts.SetNeedsLogin(ctx, "claude-a", false, false)
+		h.waitEvent(s.ID, 0, core.EventAssistant, "worked")
+		if got := h.waitState(s.ID, core.SessionIdle); got.AccountID != "claude-a" {
+			t.Fatalf("on account %s", got.AccountID)
+		}
+		if n := strings.Count(h.prompts(s.ID), "say:worked"); n != 1 {
+			t.Errorf("the message is in the conversation %d times\n%s", n, h.dump(s.ID))
+		}
+		h.sayNothingRaw(s.ID)
+	}
+}
+
+// A session is not moved to an account its user may not use.
+func TestLostLoginRespectsAccess(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	h.m.deps.Access = &fakeAccess{sessions: map[string]string{}, may: map[string]bool{"bob project p1": true, "bob account claude-b": true}}
+	h.login("claude-b", "tb")
+	h.revoke("tb")
+	s, err := h.m.Start(core.WithActor(ctx, "bob"), core.StartSession{ProjectID: "p1", AccountID: "claude-b", Prompt: "say:x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := h.waitState(s.ID, core.SessionFailed); got.AccountID != "claude-b" {
+		t.Fatalf("moved to %s", got.AccountID)
+	}
+	time.Sleep(3 * limitPoll)
+	if h.count(s.ID, core.EventAssistant, "x") != 0 {
+		t.Fatal("went on with an account the user may not use")
+	}
+}
+
+// Antigravity works in the account's own directory; the conversation stays
+// there and the session starts a new one on the other account.
+func TestLostLoginAntigravity(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	b := h.account("agy-a")
+	b.ID, b.Label, b.ConfigDir = "agy-b", "agy-b", b.ConfigDir+"-2"
+	h.accounts.accounts["agy-b"] = b
+	h.login("agy-a", "ta")
+	h.login("agy-b", "tb")
+	s := h.start(core.StartSession{Agent: core.AgentAntigravity, AccountID: "agy-a", Prompt: "say:remember_this"})
+	h.waitState(s.ID, core.SessionIdle)
+	h.revoke("ta")
+	seq := h.lastSeq(s.ID)
+	h.send(s.ID, "token say:onward")
+	h.waitEvent(s.ID, seq, core.EventAssistant, "onward")
+	if got := h.waitState(s.ID, core.SessionIdle); got.AccountID != "agy-b" {
+		t.Fatalf("on account %s", got.AccountID)
+	}
+	h.waitEvent(s.ID, seq, core.EventAssistant, "tb")
+	if !strings.Contains(h.handover(s.ID), "remember_this") {
+		t.Error("the new conversation was not given the old one")
+	}
+}
+
+// The project's chat answers on another account.
+func TestChatLostLogin(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	h.login("claude-a", "ta")
+	h.revoke("ta")
+	events, err := h.ask(ctx, "say:answer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if last := events[len(events)-1]; last.Error != "" || !h.account("claude-a").NeedsLogin {
+		t.Fatalf("answered %+v; account marked: %v", events, h.account("claude-a").NeedsLogin)
+	}
+}
+
+// An account that is at what its owner keeps free and also needs a login is
+// not waited for: the turn moves on at once.
+func TestLostLoginBeforeHeadroom(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	h.login("claude-b", "tb")
+	s := h.start(core.StartSession{AccountID: "claude-a", Prompt: "say:first"})
+	h.waitState(s.ID, core.SessionIdle)
+	resets := time.Now().Add(time.Hour)
+	h.setUsage("claude-a", 20, core.Usage{WindowPercent: 85, WeeklyPercent: 10, WindowResets: resets, WeeklyResets: resets})
+	h.accounts.SetNeedsLogin(ctx, "claude-a", true, true)
+	h.send(s.ID, "token")
+	h.waitEvent(s.ID, 0, core.EventAssistant, "token=tb")
+	if got := h.waitState(s.ID, core.SessionIdle); got.AccountID != "claude-b" {
+		t.Errorf("on account %s", got.AccountID)
+	}
+}

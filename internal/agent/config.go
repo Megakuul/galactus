@@ -35,6 +35,15 @@ type PrivateConfig interface {
 	ValidCredential(name string, data []byte) bool
 }
 
+// AccountState is implemented by adapters whose private config directory
+// says more about the account than the credential files do.
+type AccountState interface {
+	// ChangeAccount brings a private directory in line with another account.
+	// The private directory is the agent's to write: nothing outside it may
+	// be touched, whatever links it holds.
+	ChangeAccount(account, private string) error
+}
+
 // MaxCredentialSize bounds a credential file; the real ones are a few
 // kilobytes.
 const MaxCredentialSize = 256 << 10

@@ -357,7 +357,7 @@ export function createComposer(model, opts) {
       banner.dataset.tone = 'muted';
     } else if (sess.state === 'failed' && needsLogin(data.accounts.get(sess.account_id))) {
       const acct = data.accounts.get(sess.account_id);
-      content = [icon('key'), h('span', { class: 'grow' }, 'The account ', h('b', null, acct.label), ' has lost its login.'), loginButton(acct), button('Hand off', { size: 'sm', onclick: opts.onHandoff })];
+      content = [icon('key'), h('span', { class: 'grow' }, 'The account ', h('b', null, acct.label), ' has lost its login. The session continues by itself once you have logged in.'), loginButton(acct), button('Hand off', { size: 'sm', onclick: opts.onHandoff })];
       banner.dataset.tone = 'danger';
     } else if (sess.state === 'failed') {
       content = [icon('alert-circle'), h('span', { class: 'grow' }, 'The session stopped with an error. Send a message to try again.')];

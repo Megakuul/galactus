@@ -53,7 +53,7 @@ func headroomDetail(a core.Account, until time.Time) string {
 func (r *run) accountNow() (core.Account, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	return r.m.deps.Accounts.Get(ctx, r.account.ID)
+	return r.m.deps.Accounts.Get(ctx, r.acct().ID)
 }
 
 // useHeadroom records that the user wants this session to go on although only
@@ -83,7 +83,8 @@ func (m *Manager) guardHeadroom(now time.Time) {
 	}
 	reached := map[string]core.Account{}
 	for _, a := range accounts {
-		if len(a.HeadroomResets(now)) > 0 {
+		// A turn on one without a login moves to another account instead.
+		if !a.NeedsLogin && len(a.HeadroomResets(now)) > 0 {
 			reached[a.ID] = a
 		}
 	}
@@ -105,7 +106,7 @@ func (m *Manager) guardHeadroom(now time.Time) {
 		if r.err != nil {
 			continue
 		}
-		if a, ok := reached[r.account.ID]; ok {
+		if a, ok := reached[r.acct().ID]; ok {
 			r.guardHeadroom(a, now)
 		}
 	}
@@ -179,7 +180,7 @@ func (r *run) gateHeadroom() {
 		return
 	}
 	a, err := r.accountNow()
-	if err != nil {
+	if err != nil || a.NeedsLogin { // the turn moves to another account
 		return
 	}
 	r.stateMu.Lock()
@@ -203,7 +204,7 @@ func (r *run) gateHeadroom() {
 func (r *run) keepHeadroom(until time.Time, midTurn bool) {
 	a, err := r.accountNow()
 	if err != nil {
-		a = r.account
+		a = r.acct()
 	}
 	r.mu.Lock()
 	r.meta.HeadroomHeld = true

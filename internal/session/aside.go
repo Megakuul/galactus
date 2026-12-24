@@ -110,6 +110,8 @@ func (m *Manager) Aside(ctx context.Context, sessionID, asideID, question string
 			r.dropAside(asider, a)
 		}
 		return ctx.Err()
+	case got.end != nil && got.end.NotLoggedIn:
+		emit(AsideEvent{Error: "The " + accountName(r.acct()) + " has lost its login. The session moves to another account with its next turn, if there is one; ask again then, or log in under Accounts."})
 	case got.problem() != "":
 		emit(AsideEvent{Error: got.problem()})
 	default:
@@ -252,7 +254,7 @@ func (r *run) answer(ctx context.Context, spec sandbox.Spec, cmd agent.Command, 
 	handle(parser.Exit(exit.Code, got.stderr, got.stopped))
 	got.text = strings.Join(said, "\n\n")
 	if got.end != nil && got.end.NotLoggedIn {
-		r.m.loginLost(r.account)
+		r.m.loginLost(r.acct())
 	}
 	return got, nil
 }

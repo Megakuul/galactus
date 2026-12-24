@@ -33,7 +33,7 @@ func (r *run) limited(end agent.TurnEnd) {
 	// Only what is known here: the percentages stay as the pool has them.
 	r.reportUsage(core.Usage{WindowPercent: -1, WeeklyPercent: -1, LimitedUntil: until})
 
-	detail := fmt.Sprintf("the %s account %q reached its usage limit: %s. ", r.s.Agent, firstNonEmpty(r.account.Label, r.account.ID), firstNonEmpty(end.Limit.Message, end.Message, "limit reached"))
+	detail := fmt.Sprintf("the %s account %q reached its usage limit: %s. ", r.s.Agent, firstNonEmpty(r.acct().Label, r.acct().ID), firstNonEmpty(end.Limit.Message, end.Message, "limit reached"))
 	switch source {
 	case liftAssumed:
 		detail += fmt.Sprintf("Neither the CLI nor the account's usage says when the limit lifts; trying again at %s. ", until.Format(time.RFC3339))
@@ -76,7 +76,7 @@ func (r *run) limitLifts(end agent.TurnEnd) (time.Time, string) {
 	n := r.meta.Limits
 	r.meta.Limits++
 	r.mu.Unlock()
-	return r.m.limitLifts(r.account.ID, end.Limit.Until, n)
+	return r.m.limitLifts(r.acct().ID, end.Limit.Until, n)
 }
 
 // limitLifts answers for an account that ran into a limit the CLI says lifts
@@ -160,6 +160,7 @@ func (m *Manager) watchLimits(poll time.Duration) {
 		}
 		m.continueLimited(time.Now())
 		m.guardHeadroom(time.Now())
+		m.continueLoggedOut(time.Now())
 	}
 }
 
@@ -293,9 +294,9 @@ func (r *run) resumeAfterLimit(insist bool) bool {
 		return false
 	}
 	r.saveMeta()
-	detail := fmt.Sprintf("the usage limit of the %s account %q has lifted; the session continues automatically on the same account", r.s.Agent, firstNonEmpty(r.account.Label, r.account.ID))
+	detail := fmt.Sprintf("the usage limit of the %s account %q has lifted; the session continues automatically on the same account", r.s.Agent, firstNonEmpty(r.acct().Label, r.acct().ID))
 	if insist {
-		detail = fmt.Sprintf("trying the %s account %q again at the user's request", r.s.Agent, firstNonEmpty(r.account.Label, r.account.ID))
+		detail = fmt.Sprintf("trying the %s account %q again at the user's request", r.s.Agent, firstNonEmpty(r.acct().Label, r.acct().ID))
 	}
 	r.note(detail, map[string]any{"resumed": true})
 	if midTurn {
@@ -323,8 +324,8 @@ func (r *run) resumeAfterLimit(insist bool) bool {
 func (r *run) holdForAccount() {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	a, err := r.m.deps.Accounts.Get(ctx, r.account.ID)
-	if err != nil {
+	a, err := r.m.deps.Accounts.Get(ctx, r.acct().ID)
+	if err != nil || a.NeedsLogin { // the turn moves to another account
 		return
 	}
 	r.stateMu.Lock()

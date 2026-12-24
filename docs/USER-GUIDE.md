@@ -177,6 +177,13 @@ on the account's card, on Home and wherever an account is chosen, each time
 with a **Log in** button. The account gets no work until you have logged in
 again there, which clears the mark.
 
+Sessions on it go on by themselves: the turn runs again on another account of
+the same agent that the session's user may use, and the session says so. It
+keeps its conversation if the agent can open it there; otherwise, and always
+with Antigravity, it starts a new one with Galactus's record of the old. Only
+when no other account can take over does the session stop. It then names the
+account to log in to and continues by itself once you have.
+
 **Planning the 5-hour windows.** A window starts with the first request
 after the last one ended, so an account that rests until you need it has its
 whole wait ahead when a long job uses it up. **Keep the 5-hour window

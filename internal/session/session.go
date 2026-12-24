@@ -941,6 +941,9 @@ type sessionMeta struct {
 	Turn string `json:"turn,omitempty"`
 	// Continued counts how often Turn was continued after a restart.
 	Continued int `json:"continued,omitempty"`
+	// AwaitLogin: the message at the head of the queue waits for an account
+	// with a login (login.go).
+	AwaitLogin bool `json:"await_login,omitempty"`
 	// LimitMessage: the user wrote something for after the limit, so the
 	// session continues when it lifts even with AutoResume off.
 	LimitMessage bool `json:"limit_message,omitempty"`

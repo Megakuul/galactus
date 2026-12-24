@@ -65,6 +65,38 @@ func (Claude) SeedConfig(account, private string) error {
 	return os.WriteFile(filepath.Join(private, ".claude.json"), b, 0o600)
 }
 
+// ChangeAccount: .claude.json names the account's user and organisation,
+// which must not stay behind next to another account's token.
+func (Claude) ChangeAccount(account, private string) error {
+	root, err := os.OpenRoot(private)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	b, err := root.ReadFile(".claude.json")
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var state map[string]json.RawMessage
+	if json.Unmarshal(b, &state) != nil {
+		return nil
+	}
+	delete(state, "oauthAccount")
+	var of struct {
+		OAuthAccount json.RawMessage `json:"oauthAccount"`
+	}
+	if b, err := os.ReadFile(filepath.Join(account, ".claude.json")); err == nil && json.Unmarshal(b, &of) == nil && len(of.OAuthAccount) > 0 {
+		state["oauthAccount"] = of.OAuthAccount
+	}
+	if b, err = json.Marshal(state); err != nil {
+		return err
+	}
+	return root.WriteFile(".claude.json", b, 0o600)
+}
+
 func (Claude) CredentialFiles() []string { return []string{".credentials.json"} }
 
 func (Claude) ValidCredential(_ string, data []byte) bool {
@@ -527,8 +559,11 @@ func (p *claudeParser) Line(line []byte) Output {
 				if l.IsAPIError {
 					// A synthetic message carrying an API error ("Not
 					// logged in", a usage limit); the result line follows.
+					if parent == "" && l.Error == "authentication_failed" {
+						p.authFailed = true // the result line says it again
+						continue
+					}
 					p.apiError = b.Text
-					p.authFailed = p.authFailed || parent == "" && l.Error == "authentication_failed"
 					out.Events = append(out.Events, event(core.EventError, errorData{b.Text}))
 				} else if b.Text != "" {
 					out.Events = append(out.Events, event(core.EventAssistant, with(map[string]any{"text": b.Text})))

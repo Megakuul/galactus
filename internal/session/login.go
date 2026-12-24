@@ -2,9 +2,14 @@ package session
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
 	"time"
 
+	"github.com/megakuul/galactus/internal/agent"
 	"github.com/megakuul/galactus/internal/core"
 )
 
@@ -71,4 +76,314 @@ func (m *Manager) loginEnded(ctx context.Context, accountID string) {
 	if account.NeedsLogin && account.Info.LoggedIn && !account.Info.CheckedAt.Before(closed) {
 		m.setNeedsLogin(account, false, false)
 	}
+}
+
+// ------------------------------------------------------------------ switch
+
+const loginContinuePrompt = "Your last turn was cut off because the account you were working on lost its login. The work goes on now. " +
+	"Files you already changed are as you left them. Check the state of the working tree, then continue. The message you were working on was:\n\n"
+
+const loginBackgroundPrompt = "The account you were working on lost its login while you were working on your own after your last turn, and background tasks that were running have ended. " +
+	"Check where you stopped and what those tasks had got done, then continue the work."
+
+const loginFreshPrompt = "\nThe account that session ran on lost its login, and its conversation could not be opened on this one. " +
+	"Continue the work right away; do not wait for a confirmation. The message being worked on was:\n\n"
+
+// withLogin runs the turn of a message. When the account turns out to have no
+// login, it is marked and the turn runs again on another account of the same
+// agent, until one works or none is left. In that case retry is what has to
+// be delivered once an account can be used again.
+func (r *run) withLogin(t *turn, msg message) (end agent.TurnEnd, retry *message) {
+	// The turns of a handoff and of a pause belong to the account the session
+	// is on; whoever asked for them goes on without.
+	stay := msg.handoff || msg.Pause
+	prompt := msg.Text
+	worked := false
+	lost := agent.TurnEnd{Failed: true, NotLoggedIn: true, NoRetry: true}
+	r.mu.Lock()
+	waited := r.meta.AwaitLogin
+	if waited {
+		r.meta.AwaitLogin = false
+		r.saveMetaLocked()
+	}
+	r.mu.Unlock()
+	switch {
+	case !stay && r.needsLogin():
+		end = lost
+	case waited || msg.Shown:
+		// The last attempt had no login; the CLI may have named a
+		// conversation that it never began.
+		end = r.resumeElsewhere(t, msg, prompt)
+	default:
+		end = r.attempt(t, msg, prompt)
+	}
+	tried := map[string]bool{}
+	for end.NotLoggedIn {
+		r.m.loginLost(r.acct())
+		worked = worked || r.worked.Swap(false)
+		if worked && !msg.Auto {
+			prompt = loginContinuePrompt + msg.Text
+		}
+		if stay || stopRequested(t, r) {
+			return end, nil
+		}
+		tried[r.acct().ID] = true
+		next, err := r.otherAccount()
+		if err == nil && tried[next.ID] {
+			err = fmt.Errorf("the %s was tried already", accountName(next))
+		}
+		if err == nil {
+			err = r.changeAccount(next)
+		}
+		if err != nil {
+			r.m.log.Warn("session: no account can take over from one without a login", "session", r.id, "err", err)
+			again := msg
+			again.Text, again.Auto, again.Shown, again.done = prompt, true, true, nil
+			again.Continues = firstNonEmpty(msg.Continues, msg.Text)
+			return end, &again
+		}
+		end = r.resumeElsewhere(t, msg, prompt)
+	}
+	return end, nil
+}
+
+// resumeElsewhere runs the turn on the account the session has just moved to:
+// in the same conversation if there is one and the CLI can open it there, else
+// in a new one that is given Galactus's record of the old.
+func (r *run) resumeElsewhere(t *turn, msg message, prompt string) agent.TurnEnd {
+	r.mu.Lock()
+	resumable := r.s.AgentRef != "" && r.meta.RefCreated
+	r.mu.Unlock()
+	if resumable {
+		r.trying.Store(true)
+		end := r.attempt(t, msg, prompt)
+		r.trying.Store(false)
+		if !end.Failed || end.NotLoggedIn || end.Limit != nil || r.worked.Load() || stopRequested(t, r) {
+			return end
+		}
+		r.m.log.Info("session: the conversation could not be continued on another account", "session", r.id, "err", end.Message)
+		r.stopProc(false)
+	}
+	r.freshConversation()
+	if !r.hasHistory() {
+		return r.attempt(t, msg, prompt)
+	}
+	handover, err := r.m.composeHandover(context.Background(), r, "The session moved to another account because the one it ran on lost its login.")
+	path := filepath.Join(r.base, "ro", handoverFile)
+	if err == nil {
+		err = os.WriteFile(path, []byte(handover), 0o644)
+	}
+	if err != nil {
+		r.m.log.Error("session: writing the record of the conversation for another account", "session", r.id, "err", err)
+		return r.attempt(t, msg, prompt)
+	}
+	r.note("the conversation could not be opened on the other account; the agent continues in a new one with Galactus's record of it", nil)
+	return r.attempt(t, msg, fmt.Sprintf(handoffStartPrompt, path)+loginFreshPrompt+msg.Text)
+}
+
+// freshConversation makes the next process start a new conversation.
+func (r *run) freshConversation() {
+	r.mu.Lock()
+	r.meta.RefCreated = false
+	r.mu.Unlock()
+	r.saveMeta()
+	r.update(func(s *core.Session) { s.AgentRef = r.adapter.NewRef() })
+}
+
+// hasHistory says whether the agent has said or done anything in the session.
+func (r *run) hasHistory() bool {
+	events, err := r.m.deps.Store.TailEvents(context.Background(), r.id, 0, 500)
+	if err != nil {
+		return false
+	}
+	return len(events) == 500 || slices.ContainsFunc(events, func(e core.Event) bool {
+		return e.Kind == core.EventAssistant || e.Kind == core.EventToolUse
+	})
+}
+
+func (r *run) needsLogin() bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	a, err := r.m.deps.Accounts.Get(ctx, r.acct().ID)
+	return err == nil && a.NeedsLogin
+}
+
+// asUser restricts ctx to the accounts the session's user may use.
+func (m *Manager) asUser(ctx context.Context, sessionID string) context.Context {
+	acc := m.deps.Access
+	if acc == nil {
+		return ctx
+	}
+	user := acc.SessionActor(ctx, sessionID)
+	if user == "" {
+		return ctx
+	}
+	return core.WithAccountFilter(ctx, func(id string) bool { return acc.MayUse(ctx, user, core.KindAccount, id) })
+}
+
+// otherAccount picks an account of the same agent. The one the session has is
+// marked and so never the answer.
+func (r *run) otherAccount() (core.Account, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return r.m.deps.Accounts.Pick(r.m.asUser(ctx, r.id), r.session().Agent, "")
+}
+
+// changeAccount moves the session to another account of its agent. Nothing of
+// the old account's login may reach the new one, so the session's copy goes
+// in the same step.
+func (r *run) changeAccount(to core.Account) error {
+	from := r.acct()
+	r.stopProc(true)
+	if pc, ok := r.adapter.(agent.PrivateConfig); ok {
+		if err := r.replaceLogin(pc, to); err != nil {
+			return fmt.Errorf("moving to the %s: %w", accountName(to), err)
+		}
+	} else {
+		// The CLI works in the account's own directory, conversations
+		// included, so they stay behind.
+		home := filepath.Join(r.base, "home")
+		if hl, ok := r.adapter.(agent.HomeLinks); ok {
+			for name := range hl.HomeLinks(r.agentSession()) {
+				if _, err := os.Readlink(filepath.Join(home, name)); err == nil {
+					_ = os.Remove(filepath.Join(home, name))
+				}
+			}
+		}
+		if err := os.MkdirAll(to.ConfigDir, 0o700); err != nil {
+			return err
+		}
+		r.mu.Lock()
+		r.account, r.configDir = to, to.ConfigDir
+		r.mu.Unlock()
+		if err := agent.LinkHome(r.adapter, r.agentSession(), home); err != nil {
+			return err
+		}
+		r.freshConversation()
+	}
+	r.mu.Lock()
+	r.meta.HeadroomUsed = nil // it was the other account's
+	r.mu.Unlock()
+	r.saveMeta()
+	r.update(func(s *core.Session) { s.AccountID = to.ID })
+	r.note(fmt.Sprintf("The %s has lost its login. The session goes on with the %s.", accountName(from), accountName(to)),
+		map[string]any{"account": to.ID, "account_from": from.ID})
+	return nil
+}
+
+func (r *run) replaceLogin(pc agent.PrivateConfig, to core.Account) error {
+	dir := r.config()
+	if as, ok := r.adapter.(agent.AccountState); ok {
+		if err := as.ChangeAccount(to.ConfigDir, dir); err != nil {
+			return err
+		}
+	}
+	credMu.Lock()
+	defer credMu.Unlock()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	for _, name := range pc.CredentialFiles() {
+		if err := root.Remove(name); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	r.mu.Lock()
+	r.account = to
+	r.mu.Unlock()
+	return nil
+}
+
+// noLoginText says that a turn had no account to run on. waits: the session
+// goes on by itself once there is one.
+func (r *run) noLoginText(waits bool) string {
+	a := r.acct()
+	text := fmt.Sprintf("The %s has lost its login", accountName(a))
+	_, err := r.otherAccount()
+	var none *core.NoAccountError
+	if errors.As(err, &none) && !none.Until.IsZero() {
+		text += fmt.Sprintf(", and every other %s account is at its usage limit until %s", agentName(a.Provider), none.Until.Format(time.RFC3339))
+	} else if err != nil {
+		text += fmt.Sprintf(", and there is no other %s account that can take over", agentName(a.Provider))
+	}
+	text += fmt.Sprintf(". Log in to %q under Accounts", firstNonEmpty(a.Label, a.ID))
+	if waits {
+		return text + "; the session then continues by itself."
+	}
+	return text + ", then send a message to go on."
+}
+
+// selfTurnLostLogin handles a turn the CLI started by itself (background
+// work) that found no login. The next turn moves to another account.
+func (r *run) selfTurnLostLogin() {
+	r.m.loginLost(r.acct())
+	r.mu.Lock()
+	still := r.turn == nil && !r.closed && !r.attached && r.meta.Pause == nil
+	r.mu.Unlock()
+	if !still {
+		return
+	}
+	if _, err := r.enqueue(message{Text: loginBackgroundPrompt, Auto: true}, true); err != nil {
+		r.m.log.Warn("session: cannot continue after a lost login", "session", r.id, "err", err)
+	}
+}
+
+// continueLoggedOut continues the sessions that wait for a login, as soon as
+// an account they may use has one. It reads the Store, like continueLimited.
+func (m *Manager) continueLoggedOut(now time.Time) {
+	ctx := context.Background()
+	sessions, err := m.deps.Store.ListSessions(ctx, "")
+	if err != nil {
+		return
+	}
+	var accounts []core.Account
+	for _, s := range sessions {
+		if s.State != core.SessionFailed {
+			continue
+		}
+		meta, err := m.loadMeta(ctx, s.ID)
+		if err != nil || !meta.AwaitLogin {
+			continue
+		}
+		if accounts == nil {
+			if accounts, err = m.deps.Accounts.List(ctx); err != nil {
+				return
+			}
+		}
+		allow := core.AccountFilter(m.asUser(ctx, s.ID))
+		if !slices.ContainsFunc(accounts, func(a core.Account) bool {
+			if a.Provider != s.Agent || a.NeedsLogin {
+				return false
+			}
+			if a.ID == s.AccountID {
+				return true
+			}
+			blocked, _ := a.Spendable(now).Blocked(now)
+			return !blocked && !a.Disabled && (allow == nil || allow(a.ID))
+		}) {
+			continue
+		}
+		if r, err := m.active(ctx, s.ID); err == nil {
+			r.resumeAfterLogin()
+		}
+	}
+}
+
+func (r *run) resumeAfterLogin() {
+	r.stateMu.Lock()
+	r.mu.Lock()
+	ok := !r.closed && !r.attached && !r.moving && r.turn == nil && r.hold && r.meta.AwaitLogin && r.meta.Pause == nil && r.s.State == core.SessionFailed
+	if ok {
+		r.hold, r.meta.AwaitLogin = false, false
+		r.saveMetaLocked()
+		ok = len(r.queue) > 0
+	}
+	r.mu.Unlock()
+	if ok {
+		r.setState(core.SessionRunning, "an account with a login is available again; the session continues")
+	}
+	r.stateMu.Unlock()
+	r.kick()
 }

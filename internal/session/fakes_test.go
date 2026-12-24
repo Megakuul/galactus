@@ -426,7 +426,13 @@ func (a *fakeAccounts) Get(_ context.Context, id string) (core.Account, error) {
 	return acc, nil
 }
 
-func (a *fakeAccounts) Pick(_ context.Context, provider core.AgentKind, prefer string) (core.Account, error) {
+func (a *fakeAccounts) List(context.Context) ([]core.Account, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.Collect(maps.Values(a.accounts)), nil
+}
+
+func (a *fakeAccounts) Pick(ctx context.Context, provider core.AgentKind, prefer string) (core.Account, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.none != nil {
@@ -437,6 +443,9 @@ func (a *fakeAccounts) Pick(_ context.Context, provider core.AgentKind, prefer s
 	}
 	var ids []string
 	for id, acc := range a.accounts {
+		if allow := core.AccountFilter(ctx); allow != nil && !allow(id) {
+			continue
+		}
 		if acc.Provider == provider && !acc.Disabled && !acc.NeedsLogin {
 			ids = append(ids, id)
 		}
@@ -446,12 +455,6 @@ func (a *fakeAccounts) Pick(_ context.Context, provider core.AgentKind, prefer s
 	}
 	sort.Strings(ids)
 	return a.accounts[ids[0]], nil
-}
-
-func (a *fakeAccounts) List(context.Context) ([]core.Account, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return slices.Collect(maps.Values(a.accounts)), nil
 }
 
 func (a *fakeAccounts) SetHeadroom(_ context.Context, id string, percent int) error {
