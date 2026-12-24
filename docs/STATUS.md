@@ -54,6 +54,9 @@ demand (H3). These come before the first real installation.
   the helpers there was run is under "Machines and setup" below.
 - The Windows VM's guest side (no Windows ISO was used), and the helper
   managing a VM (it does not yet).
+- Ctrl+Shift+C in the web terminal (copies the selection, keeps the
+  inspector closed) in Firefox and Safari; checked in headless Chromium
+  against the demo server only.
 - The Discord bot against real Discord.
 - GPU jobs on real NVIDIA, AMD or Intel hardware.
 - The egress allowlist with logged-in CLIs; Antigravity behind it at all.
