@@ -479,7 +479,7 @@ is not a PNG.
 ## Live updates (details)
 
 - Topics: `session.event`, `session.state`, `session.delta`, `question`,
-  `idea`, `node`, `node.removed`, `job`, `account`, `account.removed`,
+  `idea`, `node`, `node.removed`, `job`, `account`, `account.removed`, `account.login`,
   `pull_request`, `project`, `preview`, `preview.removed`, `deployment`,
   `clusters`, `machines`, `disk`. A stream without `?topics=` delivers exactly these.
 - `session.delta` is coalesced per client: the pieces of one session that
@@ -1042,6 +1042,13 @@ reason.
 `window_resets` and `weekly_resets`. `no_window: true` or `no_weekly: true`
 says that the plan has no such limit, as the CLI's last full report showed;
 both are left out otherwise.
+
+`Account.needs_login` is true while the account has no usable login. A turn, a
+side question or a check sets it; only a login through `/accounts/{id}/login`
+clears it. Such an account is chosen for nothing, naming it as the target of
+a handoff is a 400, and the 503 of a start names it when no other account is
+left. The topic `account.login` carries the `Account` once when it loses its
+login.
 
 `Account.info` is what the last check found:
 

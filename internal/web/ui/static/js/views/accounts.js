@@ -9,7 +9,7 @@ import * as data from '../core/data.js';
 import { can, me, mayManage, shares } from '../core/me.js';
 import { openShare, ownerTag, summary } from '../ui/share.js';
 import { agentLabel, agentShort, fmtClock, isZeroTime, plural, usageLimits } from '../lib/format.js';
-import { blockedUntil, windowUsedUpAt } from '../lib/usage.js';
+import { blockedUntil, loginPath, needsLogin, windowUsedUpAt } from '../lib/usage.js';
 import {
   sheet, confirm, busy, button, iconButton, pill, tag, avatar, meter, countdown, timeEl, toggle, field, select,
   gate, skeleton, empty, note, section, pageHead, pullToRefresh, toast, toastError,
@@ -44,9 +44,10 @@ const limitedUntil = (a) => blockedUntil(a)?.until ?? null;
 /** Whether the account's CLI was asked and had no login. */
 const signedOut = (a) => !!a.info && !isZeroTime(a.info.checked_at) && a.info.logged_in === false;
 
-/** 'disabled' | 'limited' | 'signedout' | 'unknown' | 'ready' */
+/** 'disabled' | 'needslogin' | 'limited' | 'signedout' | 'unknown' | 'ready' */
 function stateOfAccount(a) {
   if (a.disabled) return 'disabled';
+  if (needsLogin(a)) return 'needslogin';
   if (limitedUntil(a)) return 'limited';
   if (signedOut(a)) return 'signedout';
   const u = a.usage || {};
@@ -81,14 +82,15 @@ function headroom(a) {
 
 function poolOf(provider, all) {
   const list = all.filter((a) => a.provider === provider);
-  const usable = list.filter((a) => !a.disabled && !limitedUntil(a));
+  const usable = list.filter((a) => !a.disabled && !a.needs_login && !limitedUntil(a));
   const rooms = usable.map(headroom).filter((v) => v != null);
-  const waits = list.filter((a) => !a.disabled).map(limitedUntil).filter(Boolean);
+  const waits = list.filter((a) => !a.disabled && !a.needs_login).map(limitedUntil).filter(Boolean);
   return {
     provider,
     total: list.length,
     usable: usable.length,
     disabled: list.filter((a) => a.disabled).length,
+    logins: list.filter(needsLogin).length,
     best: rooms.length ? Math.max(...rooms) : null,
     sessions: list.reduce((n, a) => n + ((a.usage && a.usage.active_sessions) || 0), 0),
     nextFree: waits.length ? waits.reduce((m, t) => (new Date(t) < new Date(m) ? t : m)) : null,
@@ -161,6 +163,7 @@ export function mount(root, _params, ctx) {
         const soonest = waits.length ? waits.reduce((m, t) => (new Date(t) < new Date(m) ? t : m)) : null;
         if (ready.length) say(`ok|${names}`, 'ok', 'circle-check', 'Ready for more work with ', h('strong', null, names), '.');
         else if (soonest) say(`wait|${soonest}`, 'warning', 'hourglass', 'Nothing can take work right now. The next account frees up in ', countdown(soonest, { done: 'a moment' }), '.');
+        else if (pools.some((p) => p.logins)) say('login', 'warning', 'key', 'Nothing can take work right now: log in to an account below.');
         else say('off', 'muted', 'pause', 'Nothing can take work right now: every account is disabled.');
         top.hidden = !all.length;
 
@@ -191,8 +194,8 @@ export function mount(root, _params, ctx) {
       room, facts);
     let nextKey = null;
     el.update = (p) => {
-      const tone = !p.total ? 'muted' : p.usable ? 'ok' : p.nextFree ? 'warning' : 'muted';
-      const text = !p.total ? 'No account' : p.usable ? 'Ready' : p.nextFree ? 'Limited' : 'Disabled';
+      const tone = !p.total ? 'muted' : p.usable ? 'ok' : p.nextFree || p.logins ? 'warning' : 'muted';
+      const text = !p.total ? 'No account' : p.usable ? 'Ready' : p.nextFree ? 'Limited' : p.logins ? 'Needs login' : 'Disabled';
       fill(state, pill(text, tone));
       el.dataset.state = !p.total ? 'none' : p.usable ? 'ready' : 'blocked';
       add.hidden = p.total > 0 || !can('accounts.add');
@@ -204,7 +207,7 @@ export function mount(root, _params, ctx) {
         valueText: !p.usable ? 'none' : p.best == null ? 'unknown' : `${Math.round(p.best)}% left`,
         tone: !p.usable ? 'muted' : p.best == null ? 'muted' : p.best <= 10 ? 'danger' : p.best <= 30 ? 'warning' : 'ok',
       });
-      const key = `${p.total}|${p.sessions}|${p.nextFree}|${p.disabled}`;
+      const key = `${p.total}|${p.sessions}|${p.nextFree}|${p.disabled}|${p.logins}`;
       if (key === nextKey) return;
       nextKey = key;
       fill(facts, !p.total
@@ -212,6 +215,7 @@ export function mount(root, _params, ctx) {
         : [
           h('a', { class: 'ac-fact', href: '/sessions' }, icon('agents'), plural(p.sessions, 'active session')),
           p.nextFree ? h('span', { class: 'ac-fact' }, icon('hourglass'), h('span', null, 'Next frees in ', countdown(p.nextFree, { done: 'a moment' }))) : null,
+          p.logins ? h('span', { class: 'ac-fact' }, icon('key'), `${p.logins} ${p.logins === 1 ? 'needs' : 'need'} a login`) : null,
           p.disabled ? h('span', { class: 'ac-fact' }, icon('pause'), `${p.disabled} disabled`) : null,
         ]);
     };
@@ -299,7 +303,7 @@ export function mount(root, _params, ctx) {
       h('small', null, 'Starts the next window right after the last one ends, with one tiny Haiku request, so the reset comes sooner when you need it.'))) : null;
     const models = h('details', { class: 'ac-models' });
     const check = button('Check now', { icon: 'refresh', size: 'sm', title: 'Ask the CLI for plan, models and usage', onclick: () => busy(check, () => checkAccount(cur)).catch(() => {}) });
-    const login = button('Log in', { icon: 'terminal', size: 'sm', href: `/accounts/${encodeURIComponent(a0.id)}/login` });
+    const login = button('Log in', { icon: 'terminal', size: 'sm', href: loginPath(a0.id) });
     const remove = iconButton('trash', 'Remove account', { onclick: () => removeAccount(cur) });
     const share = button('Share…', { icon: 'user', size: 'sm', onclick: () => openShare('account', cur.id, cur.label || 'this account') });
     const pool = h('label', { class: 'ac-enable' }, sw, h('span', null, 'In the pool'));
@@ -343,11 +347,13 @@ export function mount(root, _params, ctx) {
         shown = key;
         fill(state,
           st === 'disabled' ? pill('Disabled', 'muted')
+            : st === 'needslogin' ? pill('Needs login', 'danger')
             : st === 'limited' ? h('span', { class: 'pill', dataset: { tone: 'warning' } }, h('span', null, block.headroom ? 'Kept free · ' : 'Limited · ', countdown(until, { done: 'ending' })))
               : st === 'signedout' ? pill('Not logged in', 'warning')
                 : st === 'unknown' ? pill('Usage unknown', 'muted')
                   : pill('Ready', 'ok'));
       }
+      login.classList.toggle('btn-primary', st === 'needslogin' || st === 'signedout');
       const info = a.info || {};
       const list = Array.isArray(info.models) ? info.models : [];
       fill(tags, info.plan ? tag(info.plan, { icon: 'accounts', title: 'Plan, as the CLI names it' }) : null,
@@ -377,8 +383,9 @@ export function mount(root, _params, ctx) {
       const out = st === 'ready' ? windowUsedUpAt(u) : null;
       pace.hidden = !out;
       if (out) pace.textContent = `At this pace used up at ${fmtClock(out)}`;
-      hint.hidden = st !== 'unknown' && st !== 'signedout' && !info.error;
-      hint.textContent = st === 'signedout' ? 'The CLI has no login for this account. Log in once; plan, models and usage are read right after.'
+      hint.hidden = st !== 'unknown' && st !== 'signedout' && st !== 'needslogin' && !info.error;
+      hint.textContent = st === 'needslogin' ? `This account has no working login and gets no work until ${manage ? 'you log in' : 'its owner logs in'} again.`
+        : st === 'signedout' ? 'The CLI has no login for this account. Log in once; plan, models and usage are read right after.'
         : info.error ? `The last check told nothing: ${info.error}`
           : isZeroTime(info.checked_at) ? 'Nothing has been read from this account yet. Log in once, or choose Check now.'
             : 'The CLI reported no usage numbers for this plan yet.';

@@ -48,7 +48,7 @@ func (m *Manager) SetKeepWindow(ctx context.Context, accountID string, on bool) 
 
 // windowDue says whether the account's next window is to be started at now.
 func windowDue(a core.Account, last windowRecord, now time.Time) bool {
-	if !a.KeepWindow || a.Disabled || !a.Info.LoggedIn || a.Usage.NoWindow {
+	if !a.KeepWindow || a.Disabled || a.NeedsLogin || !a.Info.LoggedIn || a.Usage.NoWindow {
 		return false
 	}
 	// Nothing may be started while nothing can be used: the week is gone,

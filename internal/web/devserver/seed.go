@@ -58,11 +58,14 @@ func (s *server) seed() {
 		{ID: "acc-agy", Provider: core.AgentAntigravity, Label: "Google AI Ultra", Usage: core.Usage{WindowPercent: -1, WeeklyPercent: -1}},
 		{ID: "acc-codex-old", Provider: core.AgentCodex, Label: "ChatGPT Plus (old)", Disabled: true, Usage: core.Usage{WindowPercent: 8, WeeklyPercent: 100,
 			WeeklyResets: now.Add(6 * day), UpdatedAt: ago(9 * day)}},
+		{ID: "acc-claude-spare", Provider: core.AgentClaude, Label: "Claude Pro (spare)", NeedsLogin: true, Usage: core.Usage{WindowPercent: 12, WeeklyPercent: 30,
+			WindowResets: now.Add(2 * time.Hour), WeeklyResets: now.Add(4 * day), UpdatedAt: ago(3 * time.Hour)}},
 	} {
 		a.ConfigDir = "/var/lib/galactus/accounts/" + a.ID
 		// The Antigravity account was added and never logged in.
-		if plan, ok := map[string]string{"acc-claude-max": "Claude Max", "acc-claude-team": "Claude Team", "acc-codex": "pro", "acc-codex-old": "plus"}[a.ID]; ok {
+		if plan, ok := map[string]string{"acc-claude-max": "Claude Max", "acc-claude-team": "Claude Team", "acc-codex": "pro", "acc-codex-old": "plus", "acc-claude-spare": "Claude Pro"}[a.ID]; ok {
 			a.Info = seedInfo(a.Provider, plan, ago(40*time.Minute))
+			a.Info.LoggedIn = !a.NeedsLogin
 		} else {
 			a.Info = core.AgentInfo{CheckedAt: ago(40 * time.Minute), Error: "not signed in"}
 		}

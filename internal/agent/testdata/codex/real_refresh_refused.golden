@@ -1,4 +1,3 @@
 REF         01a2a733-b3d2-78c3-ae06-44f70ab61086
-error       {"message":"Your access token could not be refreshed because your refresh token was already used. Please log out and sign in again."}
 TURN-END    {"Failed":true,"Interrupted":false,"Message":"Your access token could not be refreshed because your refresh token was already used. Please log out and sign in again.","Limit":null,"NotLoggedIn":true,"Spontaneous":false,"NoRetry":true}
 -- process exits 0 --

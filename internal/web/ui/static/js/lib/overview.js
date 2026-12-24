@@ -4,6 +4,7 @@
 // server grows one, only core/data.js has to change. Pure.
 
 import { isZeroTime } from './format.js';
+import { needsLogin } from './usage.js';
 
 const ts = (t) => (isZeroTime(t) ? 0 : new Date(t).getTime());
 
@@ -26,6 +27,10 @@ export function buildOverview(d, opts) {
     if (q.answered) continue;
     needs.push({ kind: 'question', key: 'q:' + q.id, time: ts(q.asked_at), question: q, session: byID.get(q.session_id) || null, projectID: q.project_id, rank: 0 });
   }
+  // First of all: nothing runs on the account until somebody has logged in.
+  for (const a of d.accounts || []) {
+    if (needsLogin(a)) needs.push({ kind: 'login', key: 'a:' + a.id, time: ts(a.info && a.info.checked_at), account: a, rank: 0 });
+  }
   for (const s of sessions) {
     if (s.state === 'failed') needs.push({ kind: 'failed', key: 's:' + s.id, time: ts(s.updated_at), session: s, projectID: s.project_id, rank: 1 });
     else if (s.state === 'limited') needs.push({ kind: 'limited', key: 's:' + s.id, time: ts(s.updated_at), session: s, projectID: s.project_id, until: s.limited_until, rank: 2 });
@@ -45,7 +50,7 @@ export function buildOverview(d, opts) {
 
   // -------------------------------------------------------------- limits
   const limits = (d.accounts || [])
-    .filter((a) => !a.disabled && a.usage && ts(a.usage.limited_until) > now)
+    .filter((a) => !a.disabled && !a.needs_login && a.usage && ts(a.usage.limited_until) > now)
     .map((a) => ({ account: a, until: a.usage.limited_until }))
     .sort((a, b) => ts(a.until) - ts(b.until));
 

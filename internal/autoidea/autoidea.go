@@ -410,7 +410,7 @@ func (s *Service) account(ctx context.Context, all []core.Account, agent core.Ag
 			!s.deps.Access.MayUse(ctx, user, core.KindAccount, a.ID) {
 			continue
 		}
-		if !a.Info.CheckedAt.IsZero() && !a.Info.LoggedIn {
+		if a.NeedsLogin || !a.Info.CheckedAt.IsZero() && !a.Info.LoggedIn {
 			continue
 		}
 		usable++

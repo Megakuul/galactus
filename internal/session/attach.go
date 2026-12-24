@@ -260,9 +260,7 @@ func (m *Manager) Login(ctx context.Context, accountID string, cols, rows int) (
 		if acc, err := m.deps.Accounts.Get(context.Background(), accountID); err == nil {
 			m.deps.Bus.Publish(core.TopicAccount, acc)
 		}
-		if m.autoChecks {
-			m.checkSoon(accountID)
-		}
+		m.checkLogin(accountID)
 	}()
 	return &terminal{p: p}, nil
 }

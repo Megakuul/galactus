@@ -6,17 +6,18 @@ import { h, icon, mount as render, reconcile, leave } from '../core/dom.js';
 import * as api from '../core/api.js';
 import * as data from '../core/data.js';
 import * as prefs from '../core/prefs.js';
-import { isAdmin, mayUse, shares } from '../core/me.js';
+import { isAdmin, mayManage, mayUse, shares } from '../core/me.js';
 import { scope, signal } from '../core/store.js';
 import { buildOverview, digestSummary } from '../lib/overview.js';
-import { agentShort, STATE_LABEL, stateTone, plural, fmtCountdown, shortCommit } from '../lib/format.js';
+import { canWork } from '../lib/usage.js';
+import { agentLabel, agentShort, STATE_LABEL, stateTone, plural, fmtCountdown, shortCommit } from '../lib/format.js';
 import { markdown } from '../ui/content.js';
 import { projectRef } from '../ui/project-icon.js';
 import { avatar, timeEl, countdown, segmented, skeleton, empty, button, busy, toast, toastError, select, sheet, errorBox, pullToRefresh, autoGrow, menu, iconButton } from '../ui/kit.js';
 import { priorityFlag } from '../ui/priority.js';
 import { openNotifications } from '../ui/notify.js';
 import { answerBox } from './session/toolviews.js';
-import { openHandoff } from './session/handoff.js';
+import { loginButton, openHandoff } from './session/handoff.js';
 import { autoIdeasBar } from './ideas-auto.js';
 
 const DAY = 86_400_000;
@@ -99,6 +100,14 @@ function needCard(n, ctx) {
       answerBox(q, { onAnswered: () => toast('Answered. The agent continues.', { tone: 'ok' }) }),
       h('a', { class: 'need-foot', href: `/sessions/${q.session_id}` }, s ? sessionLine(s) : h('span', { class: 'muted small' }, projectRef(q.project_id)), icon('chevron-right', { cls: 'chev' })));
     return el;
+  }
+  if (n.kind === 'login') {
+    const a = n.account;
+    return h('article', { class: 'card card-stripe need', dataset: { tone: 'danger', kind: n.kind } },
+      h('div', { class: 'need-top' }, h('span', { class: 'label' }, 'Account needs a login')),
+      h('div', { class: 'need-title' }, a.label),
+      h('p', { class: 'small muted' }, `This ${agentLabel(a.provider)} account has no working login and gets no work until you log in again.`),
+      h('div', { class: 'need-actions' }, loginButton(a), button('Accounts', { size: 'sm', kind: 'ghost', href: '/accounts' })));
   }
   if (n.kind === 'deploy-failed') {
     const d = n.deployment;
@@ -242,7 +251,7 @@ export function mount(root, params, ctx) {
     }, { since, seen: prefs.seen.value });
 
     // What the user may only look at is for somebody else to deal with.
-    o.needs = o.needs.filter((x) => mayUse('project', (x.session || x.question || x.deployment).project_id));
+    o.needs = o.needs.filter((x) => (x.kind === 'login' ? mayManage('account', x.account.id) : mayUse('project', (x.session || x.question || x.deployment).project_id)));
 
     // head
     const n = o.needs.length;
@@ -250,7 +259,7 @@ export function mount(root, params, ctx) {
     sub.textContent = n ? `${plural(n, 'thing')} ${n === 1 ? 'needs' : 'need'} you${o.stats.running ? ` · ${plural(o.stats.running, 'agent')} working` : ''}.` : o.stats.running ? `Nothing needs you. ${plural(o.stats.running, 'agent')} working.` : 'Nothing needs you. Nothing is running.';
 
     // stats
-    const usable = data.accounts.value.filter((a) => !a.disabled && !fmtCountdown(a.usage && a.usage.limited_until)).length;
+    const usable = data.accounts.value.filter((a) => canWork(a)).length;
     const nextLift = o.limits[0];
     const tile = (href, name, value, small, extra) => h('a', { class: 'stat', href }, h('span', { class: 'label' }, name), h('div', { class: 'stat-value' }, value, small ? h('small', null, small) : null), extra || null);
     render(stats,

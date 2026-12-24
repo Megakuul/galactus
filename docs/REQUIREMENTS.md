@@ -59,6 +59,9 @@ never run on those systems. `docs/STATUS.md` lists what was verified and how.
   conversation stands in. The new session takes over the whole queue, reports
   its understanding and continues interrupted work without a separate confirm
   step (D46). The same move changes only the model.
+- R2.8 (added) An account that lost its login is recognised, marked, announced
+  and given no work until it is logged in again (D98, D99). **Met** with the
+  stand-in CLIs; not seen with a real account.
 - R2.6 (added) Ideas are worked on automatically after a while when an account
   has allowance to spare, so that limits are used and not lost. **Met** in
   code and end to end with the stand-in CLI (D44); not yet observed with a

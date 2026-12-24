@@ -409,6 +409,7 @@ type fakeAccounts struct {
 	mu       sync.Mutex
 	accounts map[string]core.Account
 	reports  map[string][]core.Usage
+	told     []string // accounts announced as having lost their login
 	// none makes Pick fail the way the pool does when every account is used up.
 	none *core.NoAccountError
 	// pinned keeps the usage a test has set, whatever the CLIs report.
@@ -431,12 +432,12 @@ func (a *fakeAccounts) Pick(_ context.Context, provider core.AgentKind, prefer s
 	if a.none != nil {
 		return core.Account{}, fmt.Errorf("pool: %w", a.none)
 	}
-	if acc, ok := a.accounts[prefer]; ok && acc.Provider == provider && !acc.Disabled {
+	if acc, ok := a.accounts[prefer]; ok && acc.Provider == provider && !acc.Disabled && !acc.NeedsLogin {
 		return acc, nil
 	}
 	var ids []string
 	for id, acc := range a.accounts {
-		if acc.Provider == provider && !acc.Disabled {
+		if acc.Provider == provider && !acc.Disabled && !acc.NeedsLogin {
 			ids = append(ids, id)
 		}
 	}
@@ -461,6 +462,21 @@ func (a *fakeAccounts) SetHeadroom(_ context.Context, id string, percent int) er
 		return core.ErrNotFound
 	}
 	acc.Headroom = percent
+	a.accounts[id] = acc
+	return nil
+}
+
+func (a *fakeAccounts) SetNeedsLogin(_ context.Context, id string, needs, tell bool) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	acc, ok := a.accounts[id]
+	if !ok {
+		return core.ErrNotFound
+	}
+	if needs && !acc.NeedsLogin && tell {
+		a.told = append(a.told, id)
+	}
+	acc.NeedsLogin = needs
 	a.accounts[id] = acc
 	return nil
 }

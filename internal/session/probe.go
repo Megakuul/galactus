@@ -261,6 +261,10 @@ func (m *Manager) checkInfo(ctx context.Context, account core.Account) error {
 		// command does not sign anybody out.
 		info = core.AgentInfo{CheckedAt: now, LoggedIn: account.Info.LoggedIn, Error: err.Error()}
 	}
+	if err == nil && !info.LoggedIn {
+		// An account that never had a login is no news.
+		m.setNeedsLogin(account, true, account.Info.LoggedIn)
+	}
 	if rerr := m.deps.Accounts.ReportInfo(ctx, account.ID, info); rerr != nil {
 		return rerr
 	}
@@ -285,15 +289,20 @@ func (m *Manager) checkUsage(ctx context.Context, account core.Account) error {
 	if err != nil {
 		if ctx.Err() == nil {
 			m.log.Info("session: reading an account's usage told nothing", "account", account.ID, "provider", account.Provider, "err", err)
+			if errors.Is(err, usageprobe.ErrNotLoggedIn) {
+				// The usage request itself may have cost the login. A login
+				// that merely may not read the usage looks the same, so the
+				// CLI is asked before the account is marked.
+				_ = m.checkInfo(ctx, account)
+			}
 		}
 		return err
 	}
 	return m.deps.Accounts.ReportUsage(ctx, account.ID, u)
 }
 
-// checkSoon checks an account in the background, for callers that must not
-// wait (the end of a login).
-func (m *Manager) checkSoon(accountID string) {
+// checkLogin looks in the background at what a login terminal has achieved.
+func (m *Manager) checkLogin(accountID string) {
 	if m.isClosed() {
 		return
 	}
@@ -302,9 +311,7 @@ func (m *Manager) checkSoon(accountID string) {
 		defer m.wg.Done()
 		ctx, cancel := m.stopContext()
 		defer cancel()
-		if _, err := m.CheckAccount(ctx, accountID); err != nil && ctx.Err() == nil {
-			m.log.Info("session: account check", "account", accountID, "err", err)
-		}
+		m.loginEnded(ctx, accountID)
 	}()
 }
 
@@ -371,7 +378,7 @@ func (m *Manager) watchAccounts(poll, startDelay time.Duration) {
 			}
 			m.keepWindow(ctx, a)
 			pol, ok := usageprobe.PolicyFor(a.Provider)
-			if !ok || a.Disabled {
+			if !ok || a.Disabled || a.NeedsLogin {
 				continue
 			}
 			// An account nothing was ever read from (a login older than

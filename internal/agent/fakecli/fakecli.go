@@ -22,6 +22,8 @@
 //	quiet:MS     produce nothing for MS milliseconds
 //	cat:PATH     reply with the content of the file PATH
 //	token        reply with the login token the fake finds in its config
+//	revoke:TOKEN have the provider refuse TOKEN from now on; a turn that runs
+//	             with it ends there, as one of an account without a login
 //	refresh      replace the credential file with a new token, the way a
 //	             CLI does when its OAuth token has expired
 //	sh:COMMAND   run COMMAND with /bin/sh (underscores become spaces) and
@@ -147,8 +149,11 @@ func (f *fake) marker(name string) bool {
 // credential is where the impersonated CLI keeps its login, relative to the
 // fake's config directory, and how a file with the given token looks. The
 // shapes are the real ones, reduced to what the adapters check.
-func (f *fake) credential(token string) (file, content string) {
-	switch f.kind {
+func (f *fake) credential(token string) (file, content string) { return Credential(f.kind, token) }
+
+// Credential is the credential file of the CLI kind with the given token.
+func Credential(kind, token string) (file, content string) {
+	switch kind {
 	case "claude":
 		return ".credentials.json", fmt.Sprintf(`{"claudeAiOauth":{"accessToken":%q,"refreshToken":%q,"expiresAt":4102444800000}}`, token, "refresh-"+token)
 	case "codex":
@@ -259,10 +264,33 @@ const (
 	limited
 	interrupted
 	crashed
+	loggedOut
 )
+
+// Revoke makes the provider refuse a login token from now on. markers is the
+// directory MarkersEnv names.
+func Revoke(markers, token string) error {
+	return os.WriteFile(filepath.Join(markers, "revoked-"+token), nil, 0o644)
+}
+
+// refused says whether the provider would not take the login: it was wiped
+// or revoked. A fake without a credential file works, unlike a real CLI.
+func (f *fake) refused() bool {
+	switch t := f.token(); t {
+	case "none":
+		return false
+	case "", "unreadable":
+		return true
+	default:
+		return f.marker("revoked-" + t)
+	}
+}
 
 // turn plays the prompt's script. wait blocks until the turn is interrupted.
 func (f *fake) turn(s sink, prompt string, wait func()) outcome {
+	if f.refused() {
+		return loggedOut
+	}
 	n := f.record(prompt)
 	said := false
 	for _, word := range strings.Fields(prompt) {
@@ -322,6 +350,14 @@ func (f *fake) turn(s sink, prompt string, wait func()) outcome {
 		case "token":
 			s.text("token=" + f.token())
 			said = true
+		case "revoke":
+			if arg == "" {
+				continue
+			}
+			Revoke(os.Getenv(MarkersEnv), arg)
+			if f.refused() {
+				return loggedOut
+			}
 		case "refresh":
 			// What a CLI does when its OAuth token has expired: get a new
 			// one and rewrite the credential file. Codex replaces the file
@@ -785,6 +821,12 @@ func (f *fake) claude() int {
 			result["result"], result["stop_reason"], result["terminal_reason"] = "done", "end_turn", "completed"
 		case failed:
 			result["is_error"], result["terminal_reason"], result["result"] = true, "model_error", "The fake model failed on request"
+		case loggedOut:
+			// As captured from Claude Code 2.1.354 without a login.
+			const msg = "Not logged in · Please run /login"
+			f.emit(obj{"type": "assistant", "message": obj{"type": "message", "role": "assistant", "model": "<synthetic>", "content": []obj{{"type": "text", "text": msg}}},
+				"parent_tool_use_id": nil, "session_id": f.session, "uuid": newID(), "error": "authentication_failed", "is_api_error_message": true})
+			result["is_error"], result["result"] = true, msg
 		case limited:
 			f.emitLimit(index, nil)
 			index++
@@ -930,6 +972,10 @@ func (f *fake) codex() int {
 	case failed:
 		f.emit(obj{"type": "error", "message": "stream disconnected before completion"})
 		f.emit(obj{"type": "turn.failed", "error": obj{"message": "stream disconnected before completion"}})
+	case loggedOut:
+		const msg = "Your access token could not be refreshed because your refresh token was already used. Please log out and sign in again."
+		f.emit(obj{"type": "error", "message": msg})
+		f.emit(obj{"type": "turn.failed", "error": obj{"message": msg}})
 	case limited:
 		msg := "You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at " +
 			time.Now().Add(2*time.Hour).Format("Jan 2") + "th, " + time.Now().Add(2*time.Hour).Format("2006 3:04 PM") + "."

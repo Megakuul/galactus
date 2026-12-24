@@ -268,7 +268,7 @@ func (p *pusher) handleUnsubscribe(w http.ResponseWriter, r *http.Request) {
 // ----------------------------------------------------------------- notifier
 
 func (p *pusher) start() {
-	ch, cancel := p.s.deps.Bus.Subscribe(core.TopicQuestion, core.TopicSessionState, core.TopicPullRequest, core.TopicDeployment)
+	ch, cancel := p.s.deps.Bus.Subscribe(core.TopicQuestion, core.TopicSessionState, core.TopicPullRequest, core.TopicDeployment, core.TopicAccountLogin)
 	p.s.wg.Add(1)
 	go func() {
 		defer p.s.wg.Done()
@@ -332,8 +332,34 @@ func (p *pusher) notification(m core.Message) *pushPayload {
 		}
 	case core.Deployment:
 		return p.forDeployment(v)
+	case *core.Account:
+		if v != nil {
+			return p.forLogin(*v)
+		}
+	case core.Account:
+		return p.forLogin(v)
 	}
 	return nil
+}
+
+// forLogin tells that an account has lost its login. The pool publishes the
+// topic once per loss, so there is nothing to compare with.
+func (p *pusher) forLogin(a core.Account) *pushPayload {
+	if a.ID == "" || !a.NeedsLogin {
+		return nil
+	}
+	label := a.Label
+	if label == "" {
+		label = a.ID
+	}
+	return &pushPayload{
+		Title:   "Account needs a login",
+		Body:    truncate(fmt.Sprintf("The %s account %q has lost its login. It gets no work until you log in again.", a.Provider, label), maxPushBody),
+		URL:     "/accounts/" + url.PathEscape(a.ID) + "/login",
+		Tag:     "login-" + a.ID,
+		Kind:    "account",
+		urgency: webpush.UrgencyHigh,
+	}
 }
 
 func (p *pusher) forQuestion(q core.Question) *pushPayload {

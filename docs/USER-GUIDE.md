@@ -117,7 +117,8 @@ window and the week. A percentage whose reset time has passed counts as 0.
 An account Galactus knows nothing about counts as half used, so a fresh
 login is tried before an account known to be nearly empty, but after one
 known to be lightly used. Ties go to the account with fewer active
-sessions. Disabled and limited accounts are skipped. If none is left, the
+sessions. Disabled and limited accounts, and those that need a login, are
+skipped. If none is left, the
 start fails and says when the first one frees up.
 
 Where the numbers come from: the account checks above (Claude Code's
@@ -168,6 +169,13 @@ reset.
   be kept free.
 - A terminal you attached, a side question and the agent's closing note before
   a pause are not stopped.
+
+**An account needs a login.** When a CLI finds that an account's login is
+gone (it was revoked, or could not be renewed), the account is marked **Needs
+login**. You get a notification that leads straight to the login. The mark is
+on the account's card, on Home and wherever an account is chosen, each time
+with a **Log in** button. The account gets no work until you have logged in
+again there, which clears the mark.
 
 **Planning the 5-hour windows.** A window starts with the first request
 after the last one ended, so an account that rests until you need it has its
@@ -1045,7 +1053,8 @@ deployments, rollbacks and node limits.
 **Profile > Notifications** turns on push notifications for this browser or
 installed app (it needs HTTPS). Galactus sends one for each new question,
 each session that becomes idle (waiting for you), failed or limited, each
-pull request, and each deployment that goes live, fails or is rolled back.
+pull request, each deployment that goes live, fails or is rolled back, and
+each account that loses its login.
 The bell in the UI keeps the recent ones; the same page chooses
 which kinds also pop up while the UI is open. Push through a real push
 service has not been observed yet.

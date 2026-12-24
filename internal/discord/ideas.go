@@ -266,6 +266,13 @@ func noAccountText(err error) string {
 	if !errors.As(err, &na) {
 		return err.Error()
 	}
+	if len(na.NeedLogin) > 0 {
+		s := fmt.Sprintf("no %s account can take it: %s in the web UI.", na.Provider, core.LoginNeeded(na.NeedLogin))
+		if !na.Until.IsZero() {
+			s += " The others are at their limit until " + discordTime(na.Until) + "."
+		}
+		return s
+	}
 	if na.Until.IsZero() {
 		return fmt.Sprintf("no enabled %s account. Add or enable one in the web UI.", na.Provider)
 	}

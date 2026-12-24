@@ -642,6 +642,9 @@ func (r *run) runTurn(t *turn, msg message) {
 	}
 	r.mu.Unlock()
 	r.m.proved(r.id, r.account.ID, finished)
+	if end.NotLoggedIn {
+		r.m.loginLost(r.account)
+	}
 	r.autoPush()
 
 	switch {
@@ -654,6 +657,8 @@ func (r *run) runTurn(t *turn, msg message) {
 		}
 	case end.Limit != nil:
 		r.limited(end)
+	case end.NotLoggedIn:
+		r.setState(core.SessionFailed, "The "+accountName(r.account)+" has lost its login. Log it in again under Accounts, then send a message to go on.")
 	case kept:
 		r.keepHeadroom(keepUntil, true)
 	case end.Failed:
@@ -827,6 +832,9 @@ func (r *run) checkStall(h *headless, stalledAt time.Time) time.Time {
 func (r *run) afterExit(h *headless, end agent.TurnEnd) redo {
 	if !end.Failed {
 		return redoNone
+	}
+	if end.NotLoggedIn {
+		return redoNone // the session says so in its own words
 	}
 	r.emit(core.EventError, map[string]any{"message": end.Message, "exit": h.exit.String(), "stderr": h.stderr()})
 	// A CLI that already knows the conversation ID we assigned refuses to
@@ -1087,6 +1095,9 @@ func (r *run) handle(h *headless, out agent.Output) {
 		r.deltas.flush()
 	}
 	for _, e := range out.Events {
+		if e.Kind == core.EventError && out.Turn != nil && out.Turn.NotLoggedIn {
+			continue // "Please run /login" is not for the user; the raw line has it
+		}
 		r.emitEvent(e)
 		if e.Kind == core.EventToolUse || e.Kind == core.EventThinking {
 			// Not on assistant messages: a CLI words the limit as one.

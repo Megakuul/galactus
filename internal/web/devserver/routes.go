@@ -512,6 +512,11 @@ func (s *server) routes(mux *http.ServeMux) {
 		if a == nil {
 			return nil, notFound("account")
 		}
+		if a.NeedsLogin {
+			a.Info.CheckedAt = time.Now()
+			s.publish(core.TopicAccount, a)
+			return a, nil
+		}
 		plan := a.Info.Plan
 		if plan == "" {
 			plan = map[core.AgentKind]string{core.AgentClaude: "Claude Max", core.AgentCodex: "pro", core.AgentAntigravity: "Google AI Ultra"}[a.Provider]
@@ -605,7 +610,10 @@ func (s *server) routes(mux *http.ServeMux) {
 			// real CLI would.
 			s.mu.Lock()
 			defer s.mu.Unlock()
-			if a := s.accounts[r.PathValue("id")]; a != nil && a.Usage.WindowPercent < 0 {
+			if a := s.accounts[r.PathValue("id")]; a != nil && a.NeedsLogin {
+				a.NeedsLogin, a.Info.LoggedIn = false, true
+				s.publish(core.TopicAccount, a)
+			} else if a != nil && a.Usage.WindowPercent < 0 {
 				now := time.Now().UTC()
 				a.Usage.WindowPercent, a.Usage.WeeklyPercent = 0, 3
 				a.Usage.WindowResets, a.Usage.WeeklyResets, a.Usage.UpdatedAt = now.Add(5*time.Hour), now.Add(7*24*time.Hour), now

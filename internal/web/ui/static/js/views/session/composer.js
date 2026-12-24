@@ -9,12 +9,14 @@ import * as data from '../../core/data.js';
 import * as prefs from '../../core/prefs.js';
 import { mayUse, shares } from '../../core/me.js';
 import { fmtBytes, plural, debounce, agentShort } from '../../lib/format.js';
+import { needsLogin } from '../../lib/usage.js';
 import { fuzzy } from '../../lib/fuzzy.js';
 import { byPriority } from '../../lib/priority.js';
 import { closedText } from '../../lib/cleanup.js';
 import { blockedUntil } from '../../lib/usage.js';
 import { markdown } from '../../ui/content.js';
 import { busy, toast, toastError, menu, iconButton, countdown, button } from '../../ui/kit.js';
+import { loginButton } from './handoff.js';
 import { priorityFlag } from '../../ui/priority.js';
 import * as sound from '../../ui/sound.js';
 
@@ -353,6 +355,10 @@ export function createComposer(model, opts) {
       const go = button('Resume', { size: 'sm', icon: 'play', onclick: () => busy(go, () => model.resume()).catch(() => {}) });
       content = [icon('pause'), h('span', { class: 'grow' }, 'Paused. Nothing of this session is running; it continues where it left off.'), go];
       banner.dataset.tone = 'muted';
+    } else if (sess.state === 'failed' && needsLogin(data.accounts.get(sess.account_id))) {
+      const acct = data.accounts.get(sess.account_id);
+      content = [icon('key'), h('span', { class: 'grow' }, 'The account ', h('b', null, acct.label), ' has lost its login.'), loginButton(acct), button('Hand off', { size: 'sm', onclick: opts.onHandoff })];
+      banner.dataset.tone = 'danger';
     } else if (sess.state === 'failed') {
       content = [icon('alert-circle'), h('span', { class: 'grow' }, 'The session stopped with an error. Send a message to try again.')];
       banner.dataset.tone = 'danger';
@@ -369,6 +375,7 @@ export function createComposer(model, opts) {
 
   s.on(model.session, paintState);
   s.on(shares, paintState);
+  s.on(data.accounts, paintState);
   s.on(model.questions, paintState);
   s.on(model.autoResume, paintState);
   s.on(model.changed, () => { paintSend(); paintQueue(); });

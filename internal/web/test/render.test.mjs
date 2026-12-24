@@ -113,13 +113,14 @@ test('overview: needs and digest', () => {
       { id: 's5', project_id: 'p1', state: 'limited', updated_at: t(500), created_at: t(600), limited_until: t(-60) },
     ],
     questions: [{ id: 'q1', project_id: 'p1', session_id: 's4', text: '?', asked_at: t(2) }],
-    accounts: [{ id: 'a', usage: { limited_until: t(-60) } }, { id: 'b', usage: { limited_until: '0001-01-01T00:00:00Z' } }],
+    accounts: [{ id: 'a', usage: { limited_until: t(-60) } }, { id: 'b', usage: { limited_until: '0001-01-01T00:00:00Z' } },
+      { id: 'c', needs_login: true, usage: { limited_until: t(-60) } }, { id: 'd', needs_login: true, disabled: true }],
     pullRequests: [{ project_id: 'p1', session_id: 's1', pr: { url: 'u', number: 1 }, opened_at: t(30) }],
     deployments: [{ id: 'd1', project_id: 'p1', cluster_id: 't', state: 'failed', started_at: t(40), ended_at: t(39) }, { id: 'd0', project_id: 'p1', cluster_id: 't', state: 'live', started_at: t(4000), ended_at: t(3990) }],
     ideas: [{ id: 'i1', project_id: '', text: 'x', created_at: t(10), session_id: '' }],
     nodes: [{ id: 'n', online: true, load: { running_jobs: 2 } }, { id: 'm', online: false }],
   }, { since: now - 120 * 60000, seen: { s2: t(5) }, now });
-  assert.deepEqual(o.needs.map((n) => n.kind), ['question', 'deploy-failed', 'failed', 'limited', 'review']);
+  assert.deepEqual(o.needs.map((n) => n.kind), ['question', 'login', 'deploy-failed', 'failed', 'limited', 'review']);
   assert.equal(o.limits.length, 1);
   assert.deepEqual([o.stats.running, o.stats.nodesOnline, o.stats.nodesTotal, o.stats.jobs], [1, 1, 2, 2]);
   const g = o.digest.find((x) => x.projectID === 'p1');

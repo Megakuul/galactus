@@ -717,6 +717,9 @@ func (b *Bot) cmdUsage(i *dg.Interaction) {
 		if u.ActiveSessions > 0 {
 			l += fmt.Sprintf(" · %d session%s", u.ActiveSessions, plural(u.ActiveSessions))
 		}
+		if a.NeedsLogin {
+			l += " · 🔑 needs login"
+		}
 		if a.Disabled {
 			l += " · disabled"
 		}
@@ -781,7 +784,7 @@ func (b *Bot) handleAutocomplete(i *dg.Interaction) {
 		if b.deps.Accounts != nil {
 			if as, err := b.deps.Accounts.List(ctx); err == nil {
 				for _, a := range as {
-					if !a.Disabled {
+					if !a.Disabled && !a.NeedsLogin {
 						add(fmt.Sprintf("%s (%s) · window %s", a.Label, a.Provider, pct(a.Usage.WindowPercent)), a.ID)
 					}
 				}

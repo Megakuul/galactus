@@ -64,8 +64,9 @@ export const NOTIFY_KINDS = [
   { id: 'session', label: 'Sessions', hint: 'A session finished its turn, failed or hit a limit.' },
   { id: 'pull_request', label: 'Shipped work', hint: 'An agent pushed to a default branch or opened a pull request.' },
   { id: 'deployment', label: 'Deployments', hint: 'A deployment went live, failed or was rolled back.' },
+  { id: 'account', label: 'Accounts', hint: 'An account has lost its login.' },
 ];
-export const notifyKinds = pref('notify.kinds', { question: true, session: true, pull_request: true, deployment: true });
+export const notifyKinds = pref('notify.kinds', { question: true, session: true, pull_request: true, deployment: true, account: true });
 
 // sessionID -> updated_at the user last saw; an idle session that changed
 // since is "new output" on the home screen.

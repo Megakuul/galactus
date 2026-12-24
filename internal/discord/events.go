@@ -54,6 +54,34 @@ func (b *Bot) handleBus(ctx context.Context, m core.Message) {
 		if d, ok := payload[core.Deployment](m.Payload); ok {
 			b.onDeployment(ctx, d)
 		}
+	case core.TopicAccountLogin:
+		if a, ok := payload[core.Account](m.Payload); ok {
+			b.onLoginLost(ctx, a)
+		}
+	}
+}
+
+// onLoginLost tells in the inbox that an account has to be logged in again.
+func (b *Bot) onLoginLost(ctx context.Context, a core.Account) {
+	label := a.Label
+	if label == "" {
+		label = a.ID
+	}
+	text := fmt.Sprintf("%s 🔑 The %s account **%s** has lost its login. It gets no work until you log it in again in the web UI under Accounts.",
+		b.userMention(), a.Provider, label)
+	for attempt := 0; ; attempt++ {
+		ch, err := b.ensureInbox(ctx)
+		if err == nil {
+			_, err = b.sendChunks(ch, []string{text}, nil, true, nil)
+			if isUnknown(err) && attempt == 0 {
+				b.forgetChannel(ctx, ch)
+				continue
+			}
+		}
+		if err != nil {
+			b.log.Warn("post lost login", "account", a.ID, "err", err)
+		}
+		return
 	}
 }
 

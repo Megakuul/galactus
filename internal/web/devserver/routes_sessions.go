@@ -265,6 +265,8 @@ func (s *server) sessionRoutes(api apiFunc, raw rawFunc) {
 			return nil, conflict("the session is closed")
 		case a.Disabled:
 			return nil, conflict("account %q is disabled", a.Label)
+		case a.NeedsLogin:
+			return nil, invalid("%s", core.LoginNeeded([]string{a.Label}))
 		}
 		if a.Provider == ss.Agent && (in.Model == "" || in.Model == ss.Model) {
 			in.Model = ss.Model

@@ -143,6 +143,8 @@ func (a answered) problem() string {
 	switch {
 	case a.end != nil && a.end.Limit != nil:
 		return "the account's usage limit is reached: " + firstNonEmpty(a.end.Message, "no answer until it lifts")
+	case a.end != nil && a.end.NotLoggedIn:
+		return "the account has lost its login; log it in again under Accounts"
 	case a.end != nil && a.end.Failed && a.text != "" && strings.HasSuffix(a.text, a.end.Message):
 		// Claude Code marks an answer as an error when it could not decide
 		// whether a command was safe and did not run it. The answer is
@@ -249,6 +251,9 @@ func (r *run) answer(ctx context.Context, spec sandbox.Spec, cmd agent.Command, 
 	got.stderr = stderr.String()
 	handle(parser.Exit(exit.Code, got.stderr, got.stopped))
 	got.text = strings.Join(said, "\n\n")
+	if got.end != nil && got.end.NotLoggedIn {
+		r.m.loginLost(r.account)
+	}
 	return got, nil
 }
 

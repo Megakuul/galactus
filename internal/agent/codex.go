@@ -214,6 +214,9 @@ func (p *codexParser) Line(line []byte) Output {
 		// Also used for retry notices ("Reconnecting... 2/5"); only
 		// turn.failed is terminal.
 		p.lastError = l.Message
+		if codexAuthRe.MatchString(l.Message) {
+			break // turn.failed follows; "sign in again" is for a terminal
+		}
 		out.Events = append(out.Events, event(core.EventError, errorData{l.Message}))
 	case "item.started", "item.updated", "item.completed":
 		out.Events = p.item(l.Type, l.Item)

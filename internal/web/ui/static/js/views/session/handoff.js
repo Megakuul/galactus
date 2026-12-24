@@ -5,19 +5,24 @@ import { h, icon } from '../../core/dom.js';
 import * as api from '../../core/api.js';
 import * as data from '../../core/data.js';
 import { agentLabel, isZeroTime } from '../../lib/format.js';
-import { blockedUntil } from '../../lib/usage.js';
+import { blockedUntil, loginPath, needsLogin } from '../../lib/usage.js';
+import { mayManage } from '../../core/me.js';
 import { sheet, busy, toast, avatar, pill, countdown, note, empty, button, field, select } from '../../ui/kit.js';
 
 /** Whether an account can take work now, and why not. */
 export function accountState(a, now = Date.now()) {
   const u = a.usage || {};
   if (a.disabled) return { usable: false, label: 'Disabled', tone: 'muted' };
+  if (needsLogin(a)) return { usable: false, login: true, label: 'Needs login', tone: 'danger' };
   if (!isZeroTime(u.limited_until) && new Date(u.limited_until).getTime() > now) return { usable: false, label: 'Limited', tone: 'warning', until: u.limited_until };
   const block = blockedUntil(a, now);
   if (block?.headroom) return { usable: false, label: 'Rest is kept free', tone: 'warning', until: block.until };
   if (u.window_percent >= 100) return { usable: false, label: 'Window used up', tone: 'warning', until: u.window_resets };
   return { usable: true, label: u.window_percent >= 0 ? `${Math.round(100 - u.window_percent)}% left` : 'Usage unknown', tone: u.window_percent >= 80 ? 'warning' : 'ok' };
 }
+
+/** The way to the login of an account, for who may use it; else null. */
+export const loginButton = (a) => (mayManage('account', a.id) ? button('Log in', { size: 'sm', icon: 'terminal', href: loginPath(a.id) }) : null);
 
 /**
  * A list of accounts to choose one from, with what is left on each.
@@ -37,6 +42,13 @@ export function accountPicker(accounts, { value = '', auto, onchange }) {
   if (auto) add('', [h('span', { class: 'pick-ic' }, icon('bolt')), h('div', { class: 'grow' }, h('div', { class: 'pick-title' }, 'Automatic'), h('div', { class: 'pick-sub' }, auto))], false);
   for (const a of accounts) {
     const st = accountState(a);
+    if (st.login) {
+      // Nothing to choose until somebody has logged in; the way there is here.
+      el.append(h('div', { class: 'pick-item' }, avatar(a.provider, { small: true }),
+        h('div', { class: 'grow' }, h('div', { class: 'pick-title truncate' }, a.label || a.id), h('div', { class: 'pick-sub' }, agentLabel(a.provider))),
+        pill(st.label, st.tone, { dot: false }), loginButton(a)));
+      continue;
+    }
     add(a.id, [avatar(a.provider, { small: true }),
       h('div', { class: 'grow' }, h('div', { class: 'pick-title truncate' }, a.label || a.id), h('div', { class: 'pick-sub' }, agentLabel(a.provider), a.usage && a.usage.active_sessions ? ` · ${a.usage.active_sessions} active` : '')),
       st.until && !st.usable ? h('span', { class: 'xs muted' }, 'free in ', countdown(st.until)) : null,

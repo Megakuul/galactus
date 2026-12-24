@@ -315,6 +315,29 @@ func (p *Pool) SetHeadroom(ctx context.Context, id string, percent int) error {
 	return p.change(ctx, id, func(a *core.Account) { a.Headroom = percent })
 }
 
+// SetNeedsLogin marks an account whose login is gone, or clears the mark
+// after a login. A disabled account is marked quietly: nobody waits for it.
+func (p *Pool) SetNeedsLogin(ctx context.Context, id string, needs, tell bool) error {
+	p.mu.Lock()
+	a, err := p.store.GetAccount(ctx, id)
+	changed := a.NeedsLogin != needs
+	if err == nil && changed {
+		a.NeedsLogin = needs
+		err = p.store.PutAccount(ctx, a)
+	}
+	if err != nil || !changed {
+		p.mu.Unlock()
+		return err
+	}
+	a = p.presentOneLocked(ctx, a)
+	p.mu.Unlock()
+	p.bus.Publish(core.TopicAccount, a)
+	if needs && tell && !a.Disabled {
+		p.bus.Publish(core.TopicAccountLogin, a)
+	}
+	return nil
+}
+
 // change edits one stored account and publishes the result.
 func (p *Pool) change(ctx context.Context, id string, edit func(a *core.Account)) error {
 	p.mu.Lock()
