@@ -719,6 +719,10 @@ conversation after an interrupt in the middle of a tool call.
 
 ### What the adapter does with it
 
+- Memories: the directories for conversations and the like are the session's
+  own, mounted over those of the account (`internal/agent/privatedirs.go`).
+  Seen with agy against a mock API. Not checked: the prompt history of the
+  interactive mode (`history.jsonl`).
 - Headless turn: `agy --print <prompt> --output-format stream-json
   --dangerously-skip-permissions --settings <install dir>/antigravity-settings.json
   [--add-dir <install dir>/antigravity-hooks] [--model <slug>]

@@ -282,6 +282,39 @@ as they are.
 - The menu has **Open on GitHub**, **Capture an idea** and **Archive
   project**.
 
+**Isolated projects.** With **Isolated project** (in the window for a new
+project, or under **Settings > Isolation**) you choose the accounts that may
+work on it, at least one of them for the default agent. No other account is
+used for it, whoever starts the work: not for sessions, ideas that start by
+themselves, the project chat, a move to another account or sub-agents. If
+none of the chosen accounts is free, the work waits. Open sessions on other
+accounts have to be closed or moved before you switch it on.
+
+**Deleting a project.** **Settings > Delete project** asks for the project's
+short name and your passkey, ends its sessions and deletes for good what
+Galactus has about it: working copies, sessions with their conversations and
+files, chats, ideas, questions, jobs and their output, artifacts, previews,
+records of deployments, its Discord channel, and the copies on your machines.
+A machine that is not connected deletes its copy when it connects again. The
+repository on GitHub stays; work that was not delivered to it is lost. Remove
+the project's deployments from their clusters first. **Archive project** only
+hides a project; the archived ones are at the end of the list of projects and
+can be deleted from there.
+
+Galactus cannot delete:
+
+- what the AI providers keep of past requests under their own terms (for how
+  long is a setting of the account with the provider, or its contract);
+- backups of the server, until they expire;
+- the server's system log, which names projects and sessions;
+- data that services left on the machines of a cluster;
+- messages the bot sent outside the project's Discord channel;
+- tools in the shared Nix stores, which do not say who used them.
+
+This holds for all projects: the agents keep their conversations in a
+directory of the session and not in the account's, so another project on the
+same account does not see them, and they are deleted with the session.
+
 **Toolchain.** Everything a project needs to build is in its `flake.nix`
 (its default devShell). `galactus run` runs jobs inside that devShell on
 Linux and macOS nodes. For Windows nodes see section 8.

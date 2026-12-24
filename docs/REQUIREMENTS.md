@@ -108,6 +108,11 @@ never run on those systems. `docs/STATUS.md` lists what was verified and how.
   default branch.
 - R4.4 The GitHub credential is held by the control plane and is never readable
   from inside a session. **Met.**
+- R4.5 A project can be isolated: only the accounts chosen for it work on it.
+  Any project can be deleted with everything Galactus has about it, on the
+  server and on the machines; its GitHub repository stays. **Met, as far as
+  Galactus reaches** (D105, D106): what remains is listed in the user guide,
+  section 3.
 
 ## R5 Global configuration
 
