@@ -639,6 +639,10 @@ credentials. **(not run)**
 2. **Set up**: the address of the restic repository (`s3:`, `rest:`, `b2:`,
    `azure:` or `sftp:`), the access keys and a schedule. Leave the password empty
    to have one made. A repository that exists needs its own password.
+   For Amazon S3 that is `s3:https://s3.<region>.amazonaws.com/<bucket>/<folder>`;
+   the form with the bucket in the server's name, as the AWS console shows it, is
+   translated. In the NixOS option `stateBackup.repository` it is not: the backup
+   there runs restic directly.
 3. For *Galactus itself*, **save the recovery password somewhere else**, with
    the address and the keys. It is shown once. The backup does not run before you
    confirmed that you have it: without it nobody can open the backup when this

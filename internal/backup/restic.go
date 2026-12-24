@@ -106,7 +106,10 @@ func restic(ctx context.Context, r core.BackupRepository, cache string, args ...
 			}
 		}
 	}
-	res.said = redact(strings.TrimPrefix(res.said, "Fatal: "), r)
+	for strings.HasPrefix(res.said, "Fatal: ") { // restic says it twice at times
+		res.said = strings.TrimPrefix(res.said, "Fatal: ")
+	}
+	res.said = redact(res.said, r)
 	if len(res.said) > 600 {
 		res.said = res.said[:600] + "…"
 	}

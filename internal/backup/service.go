@@ -102,6 +102,10 @@ func (s *Service) projectFile() (projectFile, error) {
 	if errors.Is(err, os.ErrNotExist) {
 		return projectFile{}, nil
 	}
+	if a := resticAddress(f.Repository); a != f.Repository {
+		// Saved by an earlier version. The servers have to get it anew.
+		f.Repository, f.Version = a, f.Version+"-address"
+	}
 	return f, err
 }
 
@@ -294,7 +298,7 @@ func (s *Service) Configure(ctx context.Context, kind core.BackupKind, c core.Ba
 	if c.Env, err = checkEnv(repo.scheme, c.Env); err != nil {
 		return "", nil, err
 	}
-	c.Repository, c.Schedule = strings.TrimSpace(c.Repository), strings.TrimSpace(c.Schedule)
+	c.Repository, c.Schedule = resticAddress(c.Repository), strings.TrimSpace(c.Schedule)
 
 	own, err := s.projectFile()
 	if err != nil {

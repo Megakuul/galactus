@@ -48,8 +48,21 @@ var (
 	sshUserRE = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._+-]*$`)
 )
 
+// bucketInHost is an address of Amazon S3 as its console shows it, with the
+// bucket in the name of the server. Access points, VPC endpoints and the like
+// are servers of their own and do not match.
+var bucketInHost = regexp.MustCompile(`^(s3:(?://|https?://)?)([a-z0-9][a-z0-9.-]*)\.(s3(?:\.dualstack)?(?:[.-][a-z]+(?:-[a-z]+)+-[0-9]+)?\.amazonaws\.com(?:\.cn)?)(:[0-9]+)?(/.*)?$`)
+
+// resticAddress is the address in the form restic understands. restic takes
+// the first part of the path for the bucket, always: with the bucket in the
+// server's name it asks for the wrong one, and a folder of that name answers
+// with nothing, which restic reports as "EOF". Both forms name the same place.
+func resticAddress(s string) string {
+	return bucketInHost.ReplaceAllString(strings.TrimSpace(s), "${1}${3}${4}/${2}${5}")
+}
+
 func parseRepository(s string) (repository, error) {
-	s = strings.TrimSpace(s)
+	s = resticAddress(s)
 	var r repository
 	if s == "" {
 		return r, invalidf("the address of the repository is missing")

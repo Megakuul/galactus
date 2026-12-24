@@ -125,6 +125,7 @@ func (r *runner) secret() (secretFile, error) {
 	if errors.Is(err, os.ErrNotExist) {
 		return secretFile{}, nil
 	}
+	s.Repository = resticAddress(s.Repository)
 	return s, err
 }
 
@@ -341,7 +342,7 @@ func (r *runner) do(ctx context.Context, q request) (string, error) {
 		if q.Enabled && !s.Enabled {
 			s.Since = time.Now().UTC()
 		}
-		s.Repository, s.Schedule, s.Enabled = strings.TrimSpace(q.Repository), strings.TrimSpace(q.Schedule), q.Enabled
+		s.Repository, s.Schedule, s.Enabled = resticAddress(q.Repository), strings.TrimSpace(q.Schedule), q.Enabled
 	case opConfirm:
 		if s.Password == "" {
 			return "", errors.New("this backup is not set up")

@@ -80,6 +80,64 @@ func TestSchedule(t *testing.T) {
 	}
 }
 
+func TestBucketInHostName(t *testing.T) {
+	for in, want := range map[string]string{
+		"s3:https://b-123-us-east-1-an.s3.us-east-1.amazonaws.com/galactus": "s3:https://s3.us-east-1.amazonaws.com/b-123-us-east-1-an/galactus",
+		" s3:https://b.s3.us-east-1.amazonaws.com ":                         "s3:https://s3.us-east-1.amazonaws.com/b",
+		"s3:https://b.s3.amazonaws.com/":                                    "s3:https://s3.amazonaws.com/b/",
+		"s3:b.s3-us-west-2.amazonaws.com/a/c":                               "s3:s3-us-west-2.amazonaws.com/b/a/c",
+		"s3://b.s3.us-gov-west-1.amazonaws.com/a":                           "s3://s3.us-gov-west-1.amazonaws.com/b/a",
+		"s3:https://b.c.s3.dualstack.eu-central-1.amazonaws.com:443/a":      "s3:https://s3.dualstack.eu-central-1.amazonaws.com:443/b.c/a",
+		"s3:https://b.s3.cn-north-1.amazonaws.com.cn/a":                     "s3:https://s3.cn-north-1.amazonaws.com.cn/b/a",
+	} {
+		if got := resticAddress(in); got != want {
+			t.Errorf("%s: %s, want %s", in, got, want)
+		}
+		if again := resticAddress(want); again != want {
+			t.Errorf("%s became %s", want, again)
+		}
+		if !overlap(in, want) {
+			t.Errorf("%s and %s are the same place", in, want)
+		}
+		if _, err := checkRepository(in, false); err != nil {
+			t.Errorf("%s: %v", in, err)
+		}
+	}
+	for _, same := range []string{
+		"s3:https://s3.dualstack.us-east-1.amazonaws.com/b/a", "s3:https://s3-us-west-2.amazonaws.com/b",
+		"s3:https://ap-1.s3-accesspoint.us-east-1.amazonaws.com/a", "s3:https://bucket.vpce-1a.s3.us-east-1.vpce.amazonaws.com/b/a",
+		"s3:https://b.s3.example.org/a", "s3:https://b.s3.us-east-1.amazonaws.com.example.org/a", "rest:https://b.s3.us-east-1.amazonaws.com/a",
+	} {
+		if got := resticAddress(same); got != same {
+			t.Errorf("%s became %s", same, got)
+		}
+	}
+}
+
+// What an earlier version saved works without being entered again.
+func TestSavedBucketInHostName(t *testing.T) {
+	const saved, want = "s3:https://b.s3.us-east-1.amazonaws.com/galactus", "s3:https://s3.us-east-1.amazonaws.com/b/galactus"
+	dir := t.TempDir()
+	r := &runner{runnerOptions: runnerOptions{Dir: dir}}
+	if err := writeJSON(r.secretPath(), secretFile{Repository: saved, Password: "abc"}, 0o600, -1); err != nil {
+		t.Fatal(err)
+	}
+	if repo, err := r.repository(); err != nil || repo.Repository != want {
+		t.Errorf("Galactus itself: %s, %v", repo.Repository, err)
+	}
+	s := &Service{cfg: config.Config{DataDir: dir}}
+	if err := os.MkdirAll(filepath.Dir(s.projectPath()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeJSON(s.projectPath(), projectFile{Repository: saved, Password: "abc", Version: "v1"}, 0o600, -1); err != nil {
+		t.Fatal(err)
+	}
+	// The servers only take settings with another version.
+	if repo, err := s.ProjectRepository(); err != nil || repo.Repository != want || repo.Version == "v1" {
+		t.Errorf("project data: %s, version %s, %v", repo.Repository, repo.Version, err)
+	}
+}
+
 func TestRepositoryAddresses(t *testing.T) {
 	for _, good := range []string{
 		"s3:https://s3.example.org/bucket", "s3:s3.amazonaws.com/bucket/dir", "rest:https://backup.example.org:8000/x",
