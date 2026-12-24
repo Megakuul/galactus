@@ -544,7 +544,10 @@ whose servers got their settings from an earlier version.
 - Sessions with the stand-in Claude CLI, also with the race detector: a turn is
   stopped at the mark and waits for the reset, continues when less is kept, and
   goes on after **Send now** and **Try now** until another limit is in the way.
-- Not run: a real subscription coming to its mark; background work of the CLI
+- The Accounts page in Firefox on the demo server: the card says "Kept free"
+  at the mark and is ready again after choosing less.
+- Not run: the sandboxed session tests, because bubblewrap may not set a host
+  name inside the job containers; a real subscription coming to its mark; background work of the CLI
   being stopped at it.
 
 ### Clusters: what was run
