@@ -18,12 +18,12 @@ import (
 // FromConfig reads the repository that the configuration names. The files are
 // read on every use, so a rotated password needs no restart.
 func FromConfig(b config.Backup) (core.BackupRepository, error) {
-	r := core.BackupRepository{Repository: b.Repository, Schedule: b.Schedule, Enabled: true}
+	r := core.BackupRepository{Repository: resticAddress(b.Repository), Schedule: b.Schedule, Enabled: true}
 	if b.PasswordFile == "" {
 		return r, errors.New("no backup password file is configured (backup_production.password_file)")
 	}
 	h := sha256.New()
-	fmt.Fprintf(h, "%q %q", b.Repository, b.Schedule)
+	fmt.Fprintf(h, "%q %q", r.Repository, b.Schedule)
 	for _, f := range []string{b.PasswordFile, b.EnvFile} {
 		// Not what is in it: the version is stored.
 		if fi, err := os.Stat(f); err == nil {

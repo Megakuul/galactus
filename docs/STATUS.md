@@ -555,6 +555,13 @@ repositories: directories, and a rest-server inside the virtual machines.
   only), `internal/deploy`.
 - The section in headless Chromium against the demo server, wide and phone-sized:
   set up, recovery password, confirmation, run, test.
+- **Amazon S3 addresses with the bucket in the server's name**
+  (`s3:https://<bucket>.s3.<region>.amazonaws.com/<folder>`) made the first backup
+  fail with "create key in repository ... EOF" while the connection test passed.
+  They are translated now, saved ones too. Reproduced with restic 0.20 against a
+  stand-in for S3, where the translated address did init, backup and check; not
+  run against Amazon itself. Other storages with the bucket in the name are not
+  translated.
 
 Not run: **a real server**, a real passkey in front of a real backup, any storage
 but rest-server and directories (so S3, B2, Azure and SFTP only as addresses that
