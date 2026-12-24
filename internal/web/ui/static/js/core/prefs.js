@@ -67,6 +67,9 @@ export const NOTIFY_KINDS = [
   { id: 'account', label: 'Accounts', hint: 'An account has lost its login.' },
 ];
 export const notifyKinds = pref('notify.kinds', { question: true, session: true, pull_request: true, deployment: true, account: true });
+// Whether a toast also says that something worked. Off: only errors, warnings
+// and notices do (ui/toast.js).
+export const toastSuccess = pref('toast.success', false);
 
 // sessionID -> updated_at the user last saw; an idle session that changed
 // since is "new output" on the home screen.

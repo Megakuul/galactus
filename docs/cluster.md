@@ -235,10 +235,29 @@ to the machine the service is on, over an SSH connection to it, also after the
 service has moved. Two things follow:
 
 - **It needs a Galactus login** with access to the project, like a preview
-  (D18). For a site that others can open, use `domains`.
+  (D18), until you [open it to everyone](#open-it-to-everyone).
 - It does not answer while the control plane is away. `domains` do.
 
 The app sees its public name in `Host`, and `X-Forwarded-Proto`.
+
+### Open it to everyone
+
+The switch **Public** is on the service that the address leads to, on the page
+of its cluster. Switched on, everyone on the internet can open the address
+without a Galactus login. Only an administrator can do it, with a passkey
+confirmation, and never a session. It is something else than `"public": true` in `galactus.json`,
+which only says which service the address leads to.
+
+- It stays on for later deployments, rollbacks and another name of the
+  address, so whatever is deployed to that service is public too.
+- It goes off by itself when a deployment leads the address to a service of
+  another name, when the service is removed, and when another project gets the
+  name. The log of the deployment says so.
+- Switched off, open connections of visitors end as well.
+- The app decides who may do what: requests from other sites reach it. It is
+  not told the address of the visitor. If it does not answer, visitors are not told why.
+- All traffic goes through the control plane, and nothing limits its rate. For
+  a site with many visitors use `domains`.
 
 ## Updates of the servers
 

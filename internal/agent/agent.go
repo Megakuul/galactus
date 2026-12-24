@@ -58,6 +58,9 @@ type Session struct {
 	// "Generated with" lines) is switched off where the CLI has a switch.
 	// Only Claude Code has one; the project's push check covers the rest.
 	NoAttribution bool
+	// NoTools: Look answers from the prompt alone, without any tool, where
+	// the CLI has a switch for that.
+	NoTools bool
 	// Sandboxed: the CLI sees the directories above at exactly these paths,
 	// also those that are symbolic links outside of the sandbox.
 	Sandboxed bool

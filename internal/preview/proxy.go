@@ -27,7 +27,11 @@ const (
 	maxBody    = 256 << 20
 )
 
-type previewKey struct{}
+type (
+	previewKey struct{}
+	// publicKey marks a request that nobody had to log in for.
+	publicKey struct{}
+)
 
 func (s *Service) newProxy() {
 	s.transport = &http.Transport{
@@ -132,6 +136,14 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Open to everyone: there is no access of the user's that another site
+	// could abuse (checkRequest), and who may call the app is its own business.
+	if ctx, done, ok := s.attachPublic(r.Context(), p); ok {
+		defer done()
+		s.forward(w, r.WithContext(context.WithValue(ctx, publicKey{}, true)), p)
+		return
+	}
+
 	key, g, ok := s.authorize(r, p)
 	if !ok {
 		s.unauthenticated(w, r, id)
@@ -141,19 +153,23 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusForbidden, msg)
 		return
 	}
-	// WebSocket is the only protocol switch that was checked above and the
-	// only one dev servers need; any other Upgrade is not passed on.
-	if !isWebSocketUpgrade(r) {
-		r.Header.Del("Upgrade")
-	}
-
 	ctx, done, ok := s.attach(r.Context(), key, g)
 	if !ok {
 		s.unauthenticated(w, r, id)
 		return
 	}
 	defer done()
-	r = r.WithContext(context.WithValue(ctx, previewKey{}, p))
+	s.forward(w, r.WithContext(ctx), p)
+}
+
+// forward passes a request on that may reach p.
+func (s *Service) forward(w http.ResponseWriter, r *http.Request, p core.Preview) {
+	// WebSocket is the only protocol switch that checkRequest looks at and
+	// the only one dev servers need; any other Upgrade is not passed on.
+	if !isWebSocketUpgrade(r) {
+		r.Header.Del("Upgrade")
+	}
+	r = r.WithContext(context.WithValue(r.Context(), previewKey{}, p))
 	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
 	s.proxy.ServeHTTP(w, r)
 }
@@ -491,6 +507,10 @@ func (s *Service) rewriteLocation(p core.Preview, loc string) string {
 func (s *Service) errorHandler(w http.ResponseWriter, r *http.Request, err error) {
 	var tooBig *http.MaxBytesError
 	switch {
+	case r.Context().Value(publicKey{}) != nil && !errors.As(err, &tooBig) && !errors.Is(err, context.Canceled):
+		// Names of machines and services are not for everyone.
+		s.log.Debug("preview: a public address does not answer", "host", r.Host, "err", err)
+		fail(w, http.StatusServiceUnavailable, "this site is not available right now")
 	case errors.Is(err, core.ErrNotFound):
 		fail(w, http.StatusNotFound, "preview target not found: "+err.Error())
 	case errors.Is(err, core.ErrNoCapacity):

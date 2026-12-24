@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strconv"
@@ -144,6 +145,7 @@ func (ss *session) handleQuestion(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if q.Answered || r.URL.Query().Get("wait") != "1" {
+		ss.answerRead(r.Context(), q)
 		writeJSON(w, q)
 		return
 	}
@@ -162,11 +164,30 @@ func (ss *session) handleQuestion(w http.ResponseWriter, r *http.Request) {
 	answered, err := ss.srv.deps.Inbox.Wait(ctx, id)
 	switch {
 	case err == nil:
+		if r.Context().Err() == nil { // else nobody is there to read it
+			ss.answerRead(r.Context(), answered)
+		}
 		writeJSON(w, answered)
 	case errors.Is(err, context.DeadlineExceeded) && r.Context().Err() == nil:
 		writeJSON(w, q)
 	default:
 		writeCoreErr(w, err)
+	}
+}
+
+// answerRead records that the agent has the answer to a question.
+func (ss *session) answerRead(ctx context.Context, q core.Question) {
+	if !q.Answered {
+		return
+	}
+	ss.srv.mu.Lock()
+	ar, ok := ss.srv.delegates.(answerReader)
+	ss.srv.mu.Unlock()
+	if !ok {
+		return
+	}
+	if err := ar.AnswerRead(context.WithoutCancel(ctx), ss.s.ID, q.ID); err != nil {
+		slog.Warn("agentapi: recording that an answer was read", "session", ss.s.ID, "err", err)
 	}
 }
 

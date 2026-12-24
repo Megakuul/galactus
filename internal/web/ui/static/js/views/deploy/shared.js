@@ -186,7 +186,7 @@ export async function openDeploySheet(ctx, { projectID = '', clusterID = '', ref
     const domain = data.meta.value?.preview_domain || '';
     const nameIn = textInput({ class: 'input mono grow', maxlength: '63', 'aria-label': 'Address' });
     const nameField = checkedField('Address', h('div', { class: 'dp-address' }, nameIn, h('span', { class: 'mono muted' }, `.${domain}`)),
-      'Where the project is reachable, behind your Galactus login. It keeps the address until you change it here.');
+      'Where the project is reachable, behind your Galactus login unless you make its service public. It keeps the address until you change it here.');
     let typed = false;
     const suggest = () => {
       const p = data.projects.get(projectSel.value);
@@ -230,7 +230,7 @@ export async function openDeploySheet(ctx, { projectID = '', clusterID = '', ref
         // The project does not say yet what it runs: an agent sees to that and deploys.
         data.sessions.upsert(d.session);
         close();
-        toast(session ? 'The project cannot be deployed yet. This session was asked to change that and to deploy it.' : 'An agent makes the project deployable and then deploys it.', { tone: 'ok' });
+        toast(session ? 'The project cannot be deployed yet. This session was asked to change that and to deploy it.' : 'An agent makes the project deployable and then deploys it.');
         if (!session) ctx.navigate(`/sessions/${encodeURIComponent(d.session.id)}`);
         return;
       }

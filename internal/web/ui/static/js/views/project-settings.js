@@ -233,7 +233,7 @@ export async function deleteProject(p) {
   toast(`Deleting ${p.name}…`);
   const { offline_nodes: offline } = await api.projects.remove(p.id, p.slug);
   data.projects.remove(p.id);
-  toast(offline?.length ? `${p.name} deleted. ${offline.join(', ')} will delete the copy there when connected again.` : `${p.name} deleted.`, { tone: 'ok' });
+  toast(offline?.length ? `${p.name} deleted. ${offline.join(', ')} will delete the copy there when connected again.` : `${p.name} deleted.`, { tone: offline?.length ? 'info' : 'ok' });
   return true;
 }
 

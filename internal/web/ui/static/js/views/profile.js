@@ -230,14 +230,18 @@ function notifications(s) {
     return setting(k.label, k.hint, sw);
   });
 
+  const success = toggle(prefs.toastSuccess.value, (on) => prefs.toastSuccess.set(on), 'Show when something worked');
+  s.on(prefs.toastSuccess, (v) => { success.input.checked = v; });
+
   sec.append(
     group(push,
       setting('Test notification', 'Shows one locally, without going through the server.', test),
-      setting('Notification centre', 'What happened recently, newest first.', button('Open', { icon: 'bell', size: 'sm', onclick: () => openNotifications() }))),
+      setting('Notification centre', 'What happened recently, newest first.', button('Open', { icon: 'bell', size: 'sm', onclick: () => openNotifications() })),
+      setting('Show when something worked', 'Off, only errors, warnings and notices pop up here. A saved change or a finished turn does not; what agents finished is in the notification centre.', success)),
     err, explain,
     h('div', { class: 'st-sub' }, h('span', { class: 'label' }, 'What to be told about')),
     group(kinds),
-    h('p', { class: 'st-foot' }, 'These switches are kept in this browser. They decide which events raise a toast while Galactus is open and which pushes this device shows; a push for a muted kind arrives silently, because browsers insist on showing every push.'));
+    h('p', { class: 'st-foot' }, 'These switches are kept in this browser. They decide which events can pop up while Galactus is open and which pushes this device shows; a push for a muted kind arrives silently, because browsers insist on showing every push.'));
 
   paint('');
   check();

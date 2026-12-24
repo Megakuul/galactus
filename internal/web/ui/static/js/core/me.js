@@ -13,9 +13,13 @@ export const shares = signal(NOTHING);
 
 export const can = (permission) => access.can(me.value, permission);
 export const isAdmin = () => !me.value || me.value.role === 'admin';
+/** Reaches every project, account and node: an administrator or a maintainer. */
+export const seesAll = () => !me.value || access.reachesAll(me.value.role);
 export const level = (kind, id) => access.levelOf(me.value, shares.value, kind, id);
 export const mayUse = (kind, id) => access.reaches(level(kind, id), 'use');
 export const mayManage = (kind, id) => access.reaches(level(kind, id), 'manage');
+/** Whether the user may say who else has access: the owner and administrators. */
+export const mayShare = (kind, id) => mayManage(kind, id) && (isAdmin() || shares.value[kind]?.[id]?.owner === me.value.id);
 export const shareInfo = (kind, id) => shares.value[kind]?.[id] || null;
 
 export function setShare(kind, id, info) {

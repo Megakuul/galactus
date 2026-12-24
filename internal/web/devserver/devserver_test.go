@@ -1867,6 +1867,8 @@ func TestReauth(t *testing.T) {
 		{"DELETE", "/deploy/keys/key-hetzner", nil, 409},
 		{"POST", "/clusters/nope/machines", obj{}, 404},
 		{"DELETE", "/clusters/machines/node-1", nil, 409},
+		{"POST", "/clusters/services/svc-orbit-sync/publish", obj{"public": true}, 400}, // no address leads there
+		{"POST", "/clusters/services/svc-orbit-web/publish", obj{"public": true}, 200},
 		{"DELETE", "/clusters/services/svc-home-status", nil, 200},
 		{"PUT", "/settings/integrations/github", obj{"owner": "acme"}, 200},
 		{"POST", "/settings/integrations/github/accounts", obj{"token": "x", "owners": []string{"widgets"}}, 200},
@@ -1890,6 +1892,7 @@ func TestReauth(t *testing.T) {
 	}
 	// Not in the set: these work without a confirmation.
 	h.want(200, "POST", "/deployments", obj{"project_id": "orbit-notes", "cluster": "staging"}, nil)
+	h.want(200, "POST", "/clusters/services/svc-orbit-web/publish", obj{"public": false}, nil)
 	h.want(200, "DELETE", "/nodes/callisto", nil, nil)
 	h.want(200, "POST", "/deploy/keys", obj{"name": "another"}, nil)
 
@@ -2298,6 +2301,20 @@ func TestCleanup(t *testing.T) {
 	}
 }
 
+func TestFollowUps(t *testing.T) {
+	h := demo(t)
+	var st core.FollowUpStatus
+	h.want(200, "GET", "/sessions/follow-ups", nil, &st)
+	if st.Settings != core.DefaultFollowUpSettings || len(st.Sessions) == 0 {
+		t.Fatalf("at first: %+v", st)
+	}
+	h.want(400, "PUT", "/sessions/follow-ups", obj{"wait_minutes": -1}, nil)
+	h.want(200, "PUT", "/sessions/follow-ups", obj{"enabled": false}, &st)
+	if st.Settings.Enabled || st.Settings.WaitMinutes != 10 || st.Sessions[0].State != core.FollowUpOff {
+		t.Errorf("%+v", st)
+	}
+}
+
 // Attached files go with an idea, a question and the first message.
 func TestAttachments(t *testing.T) {
 	h := demo(t)
@@ -2330,5 +2347,62 @@ func TestAttachments(t *testing.T) {
 	h.want(200, "POST", "/ideas/"+idea.ID+"/start", obj{"prompt": "changed"}, &ss)
 	if b, _ := json.Marshal(h.events(ss.ID)); !strings.Contains(string(b), `changed\\n\\nAttached files: `) && !strings.Contains(string(b), `changed\n\nAttached files: `) {
 		t.Errorf("first message: %s", b)
+	}
+}
+
+// TestMaintainer: everything that runs, nothing about people and settings.
+func TestMaintainer(t *testing.T) {
+	h := newHarness(t, options{demo: true, quiet: true, noReauth: true, as: roleMaintainer})
+	for _, p := range []string{"/clusters", "/machines", "/server", "/deploy/keys", "/deployments", "/nodes/titan", "/projects/birdsong", "/disk/usage"} {
+		h.want(200, "GET", p, nil, nil)
+	}
+	h.want(200, "POST", "/deployments", obj{"project_id": "orbit-notes", "cluster": "staging"}, nil)
+	for _, r := range []struct {
+		method, path string
+		body         any
+	}{
+		{"GET", "/settings/integrations", nil}, {"PUT", "/settings/integrations/github", obj{"owner": "x"}}, {"GET", "/settings/backups", nil},
+		{"GET", "/invites", nil}, {"POST", "/invites", obj{"name": "x"}}, {"PATCH", "/users/u-mira", obj{"role": "admin"}}, {"DELETE", "/users/u-mira", nil},
+		{"POST", "/users/u-ravi/unblock", nil}, {"GET", "/guard/reports", nil}, {"POST", "/guard/reports/guard-ravi/close", nil},
+		{"PUT", "/disk", obj{}}, {"PUT", "/sessions/cleanup", obj{}}, {"PUT", "/ideas/auto", obj{}},
+		{"PUT", "/shares/project/birdsong", obj{"grants": obj{"*": "use"}}}, {"GET", "/sessions/showcase-claude/terminal", nil},
+	} {
+		h.want(403, r.method, r.path, r.body, nil)
+	}
+	var people []struct {
+		ID      string
+		Blocked bool
+		Block   *block
+	}
+	h.want(200, "GET", "/users", nil, &people)
+	for _, u := range people {
+		if u.Blocked != (u.ID == userRavi) || u.Block != nil {
+			t.Errorf("%+v", u)
+		}
+	}
+}
+
+// TestUnblock: the administrator sees why somebody is blocked and lets them in.
+func TestUnblock(t *testing.T) {
+	h := demo(t)
+	var reports []core.GuardReport
+	h.want(200, "GET", "/guard/reports", nil, &reports)
+	if len(reports) != 3 || reports[0].ID != "guard-ravi" || !reports[0].Blocked || !reports[0].Closed.IsZero() {
+		t.Fatalf("%+v", reports)
+	}
+	var u struct {
+		Blocked bool
+		Block   *block
+	}
+	h.want(200, "POST", "/users/u-ravi/unblock", nil, &u)
+	if u.Blocked || u.Block != nil {
+		t.Errorf("%+v", u)
+	}
+	h.want(200, "POST", "/guard/reports/guard-jonas/close", nil, nil)
+	h.want(200, "GET", "/guard/reports", nil, &reports)
+	for _, r := range reports {
+		if r.Closed.IsZero() || r.ClosedBy == "" {
+			t.Errorf("still open: %+v", r)
+		}
 	}
 }

@@ -29,6 +29,8 @@ func TestFinishedSessionsClose(t *testing.T) {
 P=$HOME/.local/share/nix/root/nix/store/abc-pkg
 mkdir -p $P && head -c 5000000 /dev/zero > $P/bin && chmod 444 $P/bin && chmod 555 $P $P/..
 `
+	// The checks of sessions at rest come before closing them.
+	c.call("PUT", "/sessions/follow-ups", map[string]any{"enabled": false}, nil)
 	add := func(script string) core.Idea {
 		var i core.Idea
 		c.call("POST", "/ideas", map[string]string{"project_id": p.ID, "text": shPrompt(store + script)}, &i)

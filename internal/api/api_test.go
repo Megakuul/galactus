@@ -121,6 +121,7 @@ var routes = []route{
 	{"DELETE", "/clusters/machines/cm1", "", "Cluster.RemoveMachine cm1", "{}", true},
 	{"DELETE", "/clusters/services/cs1", "", "Cluster.RemoveService cs1", "{}", true},
 	{"POST", "/clusters/services/cs1/move", `{"machine_id":"cm2"}`, "Cluster.Move cs1 cm2 false", "{}", true},
+	{"POST", "/clusters/services/cs1/publish", `{"public":true}`, "Cluster.Publish cs1 true", "{}", true},
 	{"GET", "/clusters/services/cs1/snapshots", "", "Cluster.Snapshots cs1", `"id":"snap1"`, true},
 	{"POST", "/clusters/services/cs1/restore", `{"snapshot_id":"snap1"}`, "Cluster.Restore cs1 snap1", "{}", true},
 	{"GET", "/deployments?project=p1&cluster=c1&limit=3", "", `Deploy.List "p1" "c1" 3`, `"id":"d1"`, true},

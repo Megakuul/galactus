@@ -199,6 +199,7 @@ func (s *Service) Clusters(ctx context.Context) ([]core.ClusterView, error) {
 		if v := at[a.ClusterID]; v != nil {
 			if i := entry(v.Services, a.ProjectID); i >= 0 {
 				v.Services[i].URL = s.addressURL(a.Name)
+				v.Services[i].Published = a.Public == v.Services[i].Name
 			}
 		}
 	}

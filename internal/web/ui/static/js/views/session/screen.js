@@ -7,7 +7,7 @@ import { h, icon, mount, isPhone } from '../../core/dom.js';
 import * as api from '../../core/api.js';
 import * as data from '../../core/data.js';
 import * as prefs from '../../core/prefs.js';
-import { can, mayUse, shares } from '../../core/me.js';
+import { can, isAdmin, mayUse, shares } from '../../core/me.js';
 import { scope } from '../../core/store.js';
 import { agentShort, fmtClock, plural } from '../../lib/format.js';
 import { activity } from '../../lib/timeline.js';
@@ -310,7 +310,7 @@ export function mountSession(root, id, ctx, opts = {}) {
       const res = await api.sessions.sync(id);
       model.refreshAround();
       const base = res.default_branch || 'main';
-      if (!res.new_commits) { toast(res.message || `Already up to date with ${base}.`, { tone: 'ok' }); return; }
+      if (!res.new_commits) { toast(res.message || `Already up to date with ${base}.`); return; }
       // The server only fetches; merging is the agent's work. Offer the
       // instruction rather than sending it unasked.
       toast({ title: `${plural(res.new_commits, 'new commit')} on ${base}`, body: res.message || '' }, { tone: 'info', ms: 9000, action: { label: 'Ask to merge', run: () => composer.setText(SYNC_PROMPT(base)) } });
@@ -371,14 +371,14 @@ export function mountSession(root, id, ctx, opts = {}) {
       ? { icon: 'upload', label: `Ship to ${base}`, hint: 'Put the commits straight onto the default branch', run: ship }
       : { icon: 'pr', label: 'Open pull request', hint: 'Push the branch and open a PR', run: ship };
     return [
-      running ? { icon: 'stop', label: 'Interrupt', hint: 'Stop the current turn', run: () => model.interrupt().then(() => toast('Interrupt sent.')).catch(toastError) } : null,
+      running ? { icon: 'stop', label: 'Interrupt', hint: 'Stop the current turn', run: () => model.interrupt().then(() => toast('Interrupt sent.', { tone: 'ok' })).catch(toastError) } : null,
       closed || model.tl.pausing ? null : sess.state === 'paused' ? { icon: 'play', label: 'Resume', hint: 'Continue where it left off', run: togglePause } : { icon: 'pause', label: 'Pause session', hint: 'Write down the exact state, then stop everything', run: togglePause },
       pr ? { icon: 'pr', label: `Pull request #${pr.pr.number}`, hint: pr.pr.title, href: pr.pr.url, external: true } : closed ? null : shipAction,
       { icon: 'question', label: 'Ask about the project', hint: 'How it is doing as a whole, not just here', run: () => openChat(sess.project_id) },
       closed ? null : { icon: 'refresh', label: 'Sync with the default branch', hint: 'Fetch it and ask the agent to merge', run: sync },
       closed || !can('instance.manage') ? null : { icon: 'rocket', label: 'Deploy this branch', hint: 'Run its services in a cluster', run: deployTo },
       closed ? null : { icon: 'handoff', label: 'Switch model or account', hint: 'Continue with the queue and a written handover', run: handoff },
-      closed || sess.state === 'paused' ? null : { icon: 'terminal', label: 'Open terminal', hint: 'The agent CLI itself, attached', run: () => ctx.navigate(`/sessions/${id}/terminal`) },
+      closed || sess.state === 'paused' || !isAdmin() ? null : { icon: 'terminal', label: 'Open terminal', hint: 'The agent CLI itself, attached', run: () => ctx.navigate(`/sessions/${id}/terminal`) },
       { icon: 'file-diff', label: 'Files changed', hint: 'What this session edited', run: () => import('./panel.js').then((m) => m.openDiff(model, '')) },
       'sep',
       closed ? { icon: 'plus', label: 'Start a follow-up session', run: followUp } : { icon: 'archive', label: 'Close session', run: closeSession },
@@ -435,7 +435,7 @@ export function mountSession(root, id, ctx, opts = {}) {
     i: () => togglePanel(),
     b: () => toggleAside(),
     o: () => openOutline(),
-    t: () => { if (steers() && model.session.value.state !== 'closed') ctx.navigate(`/sessions/${id}/terminal`); },
+    t: () => { if (isAdmin() && steers() && model.session.value.state !== 'closed') ctx.navigate(`/sessions/${id}/terminal`); },
   }));
   s.add(() => { clearTimeout(searchTimer); view?.dispose(); composer?.dispose(); panel?.dispose(); aside?.dispose(); document.querySelector('dialog.side[open]')?.close(); });
 

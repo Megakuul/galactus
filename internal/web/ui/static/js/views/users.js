@@ -6,6 +6,7 @@ import * as api from '../core/api.js';
 import * as data from '../core/data.js';
 import { me } from '../core/me.js';
 import { plural } from '../lib/format.js';
+import { unblockButton } from './guard.js';
 import { ROLES, roleLabel, initials } from '../lib/access.js';
 import {
   sheet, confirm, busy, button, iconButton, menu, pill, tag, countdown, timeEl, field, select, choiceCards, copyField,
@@ -58,12 +59,13 @@ export function users(s) {
       own ? null : 'sep',
       own ? null : { icon: 'trash', label: 'Remove', danger: true, run: () => remove(u) },
     ], { title: u.name }) });
-    return h('div', { class: ['row user-row', u.disabled && 'is-off'] },
+    return h('div', { class: ['row user-row', (u.disabled || u.blocked) && 'is-off', u.blocked && 'is-blocked'] },
       h('span', { class: 'user-mark', 'aria-hidden': 'true' }, initials(u.name)),
       h('div', { class: 'row-body' },
-        h('div', { class: 'row-title' }, u.name, own ? tag('you') : null, u.disabled ? pill('Disabled', 'muted') : null),
-        h('div', { class: 'row-sub' }, u.passkeys == null ? null : [plural(u.passkeys, 'passkey'), ' · '], 'since ', timeEl(u.created_at))),
-      role, more);
+        h('div', { class: 'row-title' }, u.name, own ? tag('you') : null, u.blocked ? pill('Blocked', 'danger') : null, u.disabled ? pill('Disabled', 'muted') : null),
+        h('div', { class: 'row-sub' }, u.passkeys == null ? null : [plural(u.passkeys, 'passkey'), ' · '], 'since ', timeEl(u.created_at)),
+        u.block ? h('div', { class: 'user-why' }, 'Blocked ', timeEl(u.block.at), ': ', u.block.reason, ' ', h('a', { href: '/settings#guard' }, 'See the report')) : null),
+      u.blocked ? unblockButton(u) : null, role, more);
   }
 
   /** Changes a user and takes the answer in; the passkey count is only in the list. */

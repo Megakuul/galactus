@@ -350,6 +350,34 @@ func (s *server) clusterRoutes(api apiFunc, raw rawFunc) {
 		s.moveTo(v, to)
 		return empty{}, nil
 	})
+	api("POST /clusters/services/{id}/publish", func(r *http.Request) (any, error) {
+		var in struct {
+			Public bool `json:"public"`
+		}
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		if in.Public {
+			if err := s.fresh(r); err != nil {
+				return nil, err
+			}
+		}
+		c, v, err := service(r)
+		if err != nil {
+			return nil, err
+		}
+		if v.URL == "" {
+			return nil, invalid("no address leads to %s, so there is nothing to open", v.Name)
+		}
+		v.Published = in.Public
+		what, result := "close address", "behind the login"
+		if in.Public {
+			what, result = "open address", "open to everyone"
+		}
+		s.addAudit(c.ID, v.ProjectID, "", what, v.URL+" ("+v.Name+")", result, time.Now().UTC())
+		s.publishClusters()
+		return empty{}, nil
+	})
 	api("DELETE /clusters/services/{id}", func(r *http.Request) (any, error) {
 		if err := s.fresh(r); err != nil {
 			return nil, err

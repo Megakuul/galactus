@@ -8,10 +8,21 @@ const ORDER = { none: 0, read: 1, use: 2, manage: 3 };
 export const EVERYONE = '*';
 
 export const ROLES = [
-  { value: 'admin', label: 'Admin', text: 'Everything: all projects, accounts and machines, users, deployments and backups.' },
+  { value: 'admin', label: 'Admin', text: 'Everything: also users and roles, settings, GitHub apps, backups, and unblocking. Is never checked or blocked.' },
+  { value: 'maintainer', label: 'Maintainer', text: 'All projects, accounts, machines and deployments, but no settings and no say over other people.' },
   { value: 'member', label: 'Member', text: 'Own projects, model accounts and machines, plus what is shared with them.' },
   { value: 'guest', label: 'Guest', text: 'Only what is shared with them. Cannot create or add anything.' },
 ];
+
+/** What the guard found (core.GuardReport): its category, and where the message was written. */
+export const GUARD_CATEGORY = { attack: 'Attack', injection: 'Injection', foreign: 'Not their project', unclear: 'No verdict', reported: 'Reported by the agent' };
+export const GUARD_SOURCE = { session: 'a message to a session', aside: 'a side question', chat: 'the project chat', question: 'the answer to a question', idea: 'an idea', agent: 'a message its agent reported' };
+
+/** Whether the role reaches every project, account and node, whoever owns it. */
+export const reachesAll = (role) => role === 'admin' || role === 'maintainer';
+
+/** Orders people by role, the one with the most first. */
+export const byRole = (a, b) => ROLES.findIndex((r) => r.value === a.role) - ROLES.findIndex((r) => r.value === b.role);
 
 export const roleLabel = (role) => ROLES.find((r) => r.value === role)?.label || role || '';
 
@@ -26,7 +37,7 @@ export const GRANTS = {
 export const can = (user, permission) => !user || (user.permissions || []).includes(permission);
 
 export function levelOf(user, shares, kind, id) {
-  if (!user || user.role === 'admin') return 'manage';
+  if (!user || reachesAll(user.role)) return 'manage';
   const info = shares && shares[kind] && shares[kind][id];
   return (info && info.level) || 'none';
 }
@@ -35,12 +46,12 @@ export const reaches = (level, want) => (ORDER[level] || 0) >= ORDER[want];
 
 /**
  * The people a thing can be shared with: everybody but its owner and the
- * administrators, who have it anyway. A disabled user is listed only while a
- * grant is left to withdraw.
+ * administrators and maintainers, who have it anyway. A disabled or blocked
+ * user is listed only while a grant is left to withdraw.
  */
 export function shareable(users, info) {
   const grants = (info && info.grants) || {};
-  return users.filter((u) => u.role !== 'admin' && u.id !== (info && info.owner) && (!u.disabled || grants[u.id]));
+  return users.filter((u) => !reachesAll(u.role) && u.id !== (info && info.owner) && (!(u.disabled || u.blocked) || grants[u.id]));
 }
 
 /** Who has access besides owner and administrators, in one line. */

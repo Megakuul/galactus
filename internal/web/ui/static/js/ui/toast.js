@@ -5,6 +5,7 @@
 // finger, in the middle of a movement.
 
 import { h, icon, isPhone, reducedMotion } from '../core/dom.js';
+import * as prefs from '../core/prefs.js';
 import { spring, advance, settle } from '../lib/spring.js';
 import { deck, clearOf } from '../lib/deck.js';
 import * as sound from './sound.js';
@@ -197,7 +198,17 @@ function swipe(it, close) {
   el.addEventListener('pointercancel', end);
 }
 
+/** Says to a screen reader what is not shown. */
+function whisper(host, m) {
+  const el = h('div', { class: 'sr-only' }, [m.title, m.body].filter(Boolean).join('. '));
+  host.append(el);
+  setTimeout(() => el.remove(), 2000);
+}
+
 /**
+ * Tone `ok` is for "it worked" and is heard but not shown, unless the user
+ * wants it (Profile > Notifications). What the page does not show by itself
+ * and the user has to know is a notice: `info`.
  * @param {string|{title, body}} message
  * @param {{tone?: string, ms?: number, action?: {label, run}, sound?: boolean}} [opts]
  *   sound: false for a toast that is not the result of the user's own action.
@@ -208,6 +219,7 @@ export function toast(message, { tone = 'info', ms, action, sound: audible = tru
   if (tone === 'ok' && audible) sound.play('success');
   const host = toastHost();
   const m = typeof message === 'string' ? { body: message } : message;
+  if (tone === 'ok' && !prefs.toastSuccess.value) { whisper(host, m); return () => {}; }
   const el = h('div', { class: 'toast', dataset: { tone }, role: tone === 'danger' ? 'alert' : 'status' },
     icon(TONE_ICON[tone] || 'info'),
     h('div', { class: 'toast-body' }, m.title ? h('div', { class: 'toast-title' }, m.title) : null, m.body ? h('div', { class: m.title ? 'clamp-2 muted' : '' }, m.body) : null));

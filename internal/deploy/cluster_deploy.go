@@ -217,6 +217,11 @@ func (s *Service) switchRollout(ctx context.Context, rec *record, prefer, built 
 	if ctx.Err() != nil {
 		return false, ctx.Err()
 	}
+	if was, err := s.closeUnlessSame(ctx, rec.ProjectID, rec.ClusterID, next); err != nil {
+		return false, err
+	} else if was != "" {
+		lg.Printf("the address was open to everyone for %s, which it does not lead to any more: it needs a login again", was)
+	}
 	s.setState(rec, core.DeployActivating)
 	if err := s.switchTo(ctx, ms, svcs, next, lg, func() bool { return s.settle(rec) }); err != nil {
 		var se *switchError
@@ -272,7 +277,11 @@ func (s *Service) afterRollout(rec *record, lg *deployLog) {
 	}
 	switch i := entry(svcs, rec.ProjectID); {
 	case i >= 0 && s.projectURL(rec.ProjectID, rec.ClusterID) != "":
-		lg.Printf("%s answers at %s", svcs[i].Name, s.projectURL(rec.ProjectID, rec.ClusterID))
+		who := "behind the login"
+		if a, _ := s.addressOf(rec.ProjectID, rec.ClusterID); a.Public != "" {
+			who = "open to everyone"
+		}
+		lg.Printf("%s answers at %s (%s)", svcs[i].Name, s.projectURL(rec.ProjectID, rec.ClusterID), who)
 	case i < 0:
 	case s.cfg.PreviewDomain == "":
 		lg.Printf("%s has no address of its own: no preview domain is configured", svcs[i].Name)
@@ -637,7 +646,14 @@ func (s *Service) RemoveService(ctx context.Context, id string) error {
 	}
 	defer unlock()
 	_, done := s.audit(core.AuditEntry{ClusterID: v.ClusterID, ProjectID: v.ProjectID, Action: "remove service", Detail: v.Name + " on " + m.Name})
-	if err := s.store.KVDelete(ctx, nsClusterServices, id); err != nil {
+	svcs, err := s.clusterServices(ctx, v.ClusterID)
+	if err == nil {
+		_, err = s.closeUnlessSame(ctx, v.ProjectID, v.ClusterID, slices.DeleteFunc(svcs, func(o clusterService) bool { return o.ID == id }))
+	}
+	if err == nil {
+		err = s.store.KVDelete(ctx, nsClusterServices, id)
+	}
+	if err != nil {
 		done("failed: " + err.Error())
 		return err
 	}

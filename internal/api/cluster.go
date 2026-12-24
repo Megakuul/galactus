@@ -138,6 +138,17 @@ func (s *Server) removeService(w http.ResponseWriter, r *http.Request) {
 	s.clusterDo(w, r, true, func(c core.Clusters, id string) error { return c.RemoveService(r.Context(), id) })
 }
 
+func (s *Server) publishService(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Public bool `json:"public"`
+	}
+	if !readJSON(w, r, &in, false) {
+		return
+	}
+	// Closing it again takes nothing from anyone but strangers.
+	s.clusterDo(w, r, in.Public, func(c core.Clusters, id string) error { return c.PublishService(r.Context(), id, in.Public) })
+}
+
 func (s *Server) moveService(w http.ResponseWriter, r *http.Request) {
 	var in core.MoveRequest
 	if !readJSON(w, r, &in, false) {

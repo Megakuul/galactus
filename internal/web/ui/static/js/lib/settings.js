@@ -13,8 +13,10 @@ export const PROFILE_SECTIONS = [
 
 export const SETTINGS_SECTIONS = [
   { id: 'users', label: 'Users and roles', icon: 'user' },
+  { id: 'guard', label: 'Security reports', icon: 'shield' },
   { id: 'integrations', label: 'Integrations', icon: 'link' },
   { id: 'backups', label: 'Backups', icon: 'database' },
+  { id: 'follow-up', label: 'Follow-up', icon: 'check' },
   { id: 'cleanup', label: 'Cleanup', icon: 'archive' },
   { id: 'about', label: 'About', icon: 'info' },
 ];
