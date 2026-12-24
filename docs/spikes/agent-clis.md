@@ -203,7 +203,9 @@ Run on 2026-12-24 against a mock API that refuses; no real refusal was seen.
   matched are from the binary [CODE] and OpenAI's API.
 - Antigravity 1.6.2 [RUN]: five requests, then `result` with `status:"ERROR"` and
   "… blocked by content safety filters: PROHIBITED_CONTENT", exit 3.
-- Gemini CLI: not looked at.
+- Gemini CLI 0.47.0 [RUN]: cannot be told. A blocked prompt and a `SAFETY` finish
+  both end as "Invalid stream: The model returned an empty response or malformed
+  tool call.", which it also says about a broken answer. Not a refusal for us.
 
 ## Codex CLI 0.166.0
 

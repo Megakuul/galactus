@@ -870,8 +870,9 @@ Finished and committed:
   `TestGuardWhenTheProviderRefuses`, `TestGuardOneRefusalIsNoVerdict`,
   `TestGuardAfterARefusedTurn`, with stand-ins;
   `TestRefusedByTheProvider` in `internal/e2e` on a control plane with
-  bubblewrap. Not seen: a refusal by a real provider. Gemini CLI's refusals are
-  not recognised. Nine sandboxed tests of `internal/session` (`TestRealSandbox`,
+  bubblewrap. Not seen: a refusal by a real provider. Gemini CLI
+  0.47.0 does not say when the filter refused (same mock), so there a refusal is
+  still no verdict: not delivered, reported, not blocked. Nine sandboxed tests of `internal/session` (`TestRealSandbox`,
   `TestConfigIsolation` and the like) could not be run with this change: nodes
   cannot nest bubblewrap, and a session's commit signing stops them on the
   control plane.
