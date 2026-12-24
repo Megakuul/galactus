@@ -234,7 +234,8 @@ as they are.
 
 - **Memory**: the four files as they are on the default branch, so a
   session's updates appear here after its pull request is merged.
-- **Sessions**, **Ideas**, **Pull requests**, **Deployments**.
+- **Sessions** (closed ones only after **Show closed sessions**), **Ideas**,
+  **Pull requests**, **Deployments**.
 - The menu has **Open on GitHub**, **Capture an idea** and **Archive
   project**.
 
@@ -430,7 +431,8 @@ jobs, previews, artifacts and open questions.
 - **Close session** stops it, deletes its private files and removes its working tree, unless there are
   uncommitted changes or commits not on GitHub: then the tree is kept and
   the timeline says why; closing again discards it. **Delete session**
-  removes a closed session and its history. **Start a follow-up session**
+  removes a closed session and its history. Closed sessions disappear from the
+  lists; **Agents > Closed** has them. **Start a follow-up session**
   starts a new one on the same project.
 
 States: **running**, **idle** (waiting for you), **waiting** (blocked on a

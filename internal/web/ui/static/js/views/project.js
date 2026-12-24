@@ -9,6 +9,7 @@ import { can, isAdmin, mayUse, mayManage } from '../core/me.js';
 import { ownerTag } from '../ui/share.js';
 import { scope } from '../core/store.js';
 import { agentLabel, agentShort, plural, STATE_LABEL, stateTone, shortCommit, isZeroTime, fmtTime } from '../lib/format.js';
+import { isOpen } from '../lib/sessions.js';
 import { markdown, fileDiff } from '../ui/content.js';
 import { projectMark } from '../ui/project-icon.js';
 import { avatar, timeEl, tabs, segmented, skeleton, empty, button, busy, confirm, toast, toastError, pageHead, pill, statePill, tag, errorBox, menu, iconButton, spinner } from '../ui/kit.js';
@@ -87,6 +88,13 @@ function memoryPanel(panel, project, s) {
 
 function sessionsPanel(panel, project, s, ctx) {
   const host = h('div', { class: 'list boxed' });
+  // Closed sessions stay out of the way until they are asked for.
+  let showClosed = false;
+  const none = h('p', { class: 'small muted' }, 'No open sessions.');
+  const closedBtn = button('', { size: 'sm', kind: 'ghost', icon: 'archive', onclick: () => { showClosed = !showClosed; paint(); } });
+  const closedLabel = h('span');
+  closedBtn.append(closedLabel);
+  const view = h('div', { class: 'sess-panel' }, none, host, closedBtn);
   const row = (x) => h('a', { class: 'row', href: `/sessions/${x.id}` }, h('span', { class: 'sess-row-mark' }), h('div', { class: 'row-body' }, h('div', { class: 'row-title' }), h('div', { class: 'row-sub' })), h('div', { class: 'row-trail' }, h('span', { class: 'row-meta' }), h('span', { class: 'row-pill' })));
   const paintRow = (el, x) => {
     const sig = `${x.state}|${x.title}|${x.updated_at}`;
@@ -99,12 +107,20 @@ function sessionsPanel(panel, project, s, ctx) {
     render(el.querySelector('.row-pill'), statePill(x.state));
   };
   const paint = () => {
-    const list = data.sessions.value.filter((x) => x.project_id === project.id);
-    if (!list.length) {
+    const all = data.sessions.value.filter((x) => x.project_id === project.id);
+    const open = all.filter(isOpen);
+    const closed = all.length - open.length;
+    if (!all.length) {
       render(panel, empty('agents', 'No sessions yet', `Start an agent on ${project.name}. It works on its own branch and ${pushes(project) ? `ships finished work to ${project.default_branch || 'the default branch'}` : 'opens a pull request'}.`, !mayUse('project', project.id) ? null : button('New session', { kind: 'primary', icon: 'plus', onclick: () => ctx.newSession({ projectID: project.id }) }), { compact: true }));
       return;
     }
-    if (!host.isConnected) render(panel, host);
+    if (!view.isConnected) render(panel, view);
+    const list = showClosed ? [...open, ...all.filter((x) => !isOpen(x))] : open;
+    none.hidden = open.length > 0;
+    host.hidden = !list.length;
+    closedBtn.hidden = !closed;
+    closedBtn.setAttribute('aria-expanded', String(showClosed));
+    closedLabel.textContent = `${showClosed ? 'Hide' : 'Show'} ${plural(closed, 'closed session')}`;
     reconcile(host, list, (x) => x.id, row, paintRow);
     for (const el of host.children) { const x = data.sessions.get(el.dataset.key); if (x) paintRow(el, x); }
   };

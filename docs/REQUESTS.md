@@ -454,3 +454,11 @@ in `docs/STATUS.md`.
 
 - [ ] **For the owner:** set both up on the real server, save the recovery
   password elsewhere, and try a restore.
+
+### Written down as an idea, started 2026-12-24 (closed sessions)
+ensure that sessions after they are closed are also hidden
+
+**Audit:** [x] Agents shows open sessions, with closed ones only under its
+**Closed** filter, which is not remembered. A project's Sessions tab hides them
+behind **Show closed sessions**. The digest on Home still reports that a session
+closed, because it says what happened and is not a list of sessions.

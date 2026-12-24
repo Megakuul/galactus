@@ -737,3 +737,8 @@ prompts that a password manager draws into the page (`withoutModals` in
 as administrator and as member, with a stand-in for the password manager's
 prompt. Before the change that stand-in was hidden behind "Confirm it is you"
 and took no clicks. Not tried: a real password manager, Safari, a real passkey.
+
+Closed sessions out of the lists (`lib/sessions.js`): unit tests, and headless
+Chromium against the demo server, desktop and phone-sized: a browser that had
+saved the former "All" filter, the Closed filter, a project's Sessions tab, and
+a session closed while the tab is open.

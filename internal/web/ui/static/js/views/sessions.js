@@ -7,6 +7,7 @@ import * as prefs from '../core/prefs.js';
 import { shares } from '../core/me.js';
 import { scope } from '../core/store.js';
 import { agentShort, STATE_LABEL, stateTone, fmtCountdown } from '../lib/format.js';
+import { filterSessions, isOpen, startFilter, SESSION_FILTERS } from '../lib/sessions.js';
 import { avatar, timeEl, segmented, gate, skeleton, empty, button, pullToRefresh, pill, iconButton } from '../ui/kit.js';
 import { projectRef, projectSig } from '../ui/project-icon.js';
 import { mountSession } from './session/screen.js';
@@ -46,12 +47,12 @@ export function mount(root, params, ctx) {
   let activeID = params.id || '';
   let query = params.query || {};
   let session = null;
-  let filter = prefs.ui.get('sessions.filter', 'active');
+  let filter = startFilter(prefs.ui.get('sessions.filter', 'active'));
   let needle = '';
 
   const listHost = h('div', { class: 'list' });
   const scroller = h('div', { class: 'pane-scroll' }, listHost);
-  const filterEl = segmented([{ value: 'active', label: 'Active' }, { value: 'needs', label: 'Needs you' }, { value: 'all', label: 'All' }], filter, (v) => { filter = v; prefs.ui.set('sessions.filter', v); paintList(); }, { label: 'Filter sessions', block: true });
+  const filterEl = segmented(SESSION_FILTERS, filter, (v) => { filter = v; prefs.ui.set('sessions.filter', v); paintList(); }, { label: 'Filter sessions', block: true });
   const search = h('input', { class: 'input', type: 'search', placeholder: 'Filter by title or project', aria: { label: 'Filter sessions' } });
   search.addEventListener('input', () => { needle = search.value.trim().toLowerCase(); paintList(); });
   const newBtn = iconButton('plus', 'New session (C)', { onclick: () => ctx.newSession() });
@@ -67,9 +68,7 @@ export function mount(root, params, ctx) {
   pullToRefresh(scroller, () => data.refresh('sessions', 'projects'));
 
   function visible() {
-    let list = data.sessions.value;
-    if (filter === 'active') list = list.filter((x) => x.state !== 'closed');
-    else if (filter === 'needs') list = list.filter((x) => x.state === 'waiting' || x.state === 'failed' || x.state === 'limited' || (x.state === 'idle' && prefs.seen.value[x.id] !== x.updated_at));
+    let list = filterSessions(data.sessions.value, filter, prefs.seen.value);
     if (needle) list = list.filter((x) => `${data.sessionTitle(x)} ${data.projectName(x.project_id)} ${x.branch || ''}`.toLowerCase().includes(needle));
     // What needs attention first, then by recency. Stable between updates so
     // rows do not jump under the finger while the user reads.
@@ -81,9 +80,9 @@ export function mount(root, params, ctx) {
     if (!ready) return;
     const list = visible();
     if (!list.length) {
-      const all = data.sessions.value.length;
-      render(listHost, all
-        ? empty('filter', 'Nothing matches', filter === 'needs' ? 'No session needs you right now.' : 'Try another filter.', null, { compact: true })
+      render(listHost, filter === 'closed' && !needle ? empty('archive', 'No closed sessions', 'Sessions you close, and finished ones that close by themselves, are kept here.', null, { compact: true })
+        : needle || data.sessions.value.some(isOpen)
+        ? empty('filter', 'Nothing matches', needle ? (filter === 'closed' ? 'No closed session matches.' : 'Closed sessions are listed separately, under Closed.') : 'No session needs you right now.', null, { compact: true })
         : !data.mayStart() ? empty('agents', 'No agents at work', 'Nothing runs in the projects shared with you.')
         : empty('agents', 'No agents at work', 'Nothing runs. Start an agent on a project; it keeps working after you close this page.', button('New session', { kind: 'primary', icon: 'plus', onclick: () => ctx.newSession() })));
       return;
