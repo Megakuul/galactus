@@ -532,6 +532,20 @@ type StartSession struct {
 	// means the CLI's default. Effort likewise, where the CLI has such a knob.
 	Model  string `json:"model"`
 	Effort string `json:"effort"`
+	// Files are copied into the session and named at the end of Prompt.
+	Files []InFile `json:"-"`
+}
+
+// InFile is a file on its way to an agent. Open may be called several times.
+type InFile struct {
+	Name string
+	Open func() (io.ReadCloser, error)
+}
+
+// Attachment is a file a user attached to an idea or a chat message.
+type Attachment struct {
+	Name string `json:"name"` // unique in what it is attached to
+	Size int64  `json:"size"`
 }
 
 // HandoffTarget is where a session's work continues.
@@ -662,6 +676,8 @@ type ChatMessage struct {
 	Role string    `json:"role"` // "user" or "assistant"
 	Text string    `json:"text"`
 	Time time.Time `json:"time"`
+	// Files are what the user attached to a question.
+	Files []Attachment `json:"files,omitempty"`
 	// Ideas are what the answer added to the project's ideas.
 	Ideas []ChatIdea `json:"ideas,omitempty"`
 	// Error is why an answer is missing or incomplete.
@@ -797,6 +813,9 @@ type Idea struct {
 	Auto bool `json:"auto"`
 	// Priority orders the ideas that wait.
 	Priority Priority `json:"priority"`
+	// Files are what was attached in the console (internal/attach). A session
+	// started from the idea gets copies.
+	Files []Attachment `json:"files,omitempty"`
 }
 
 type Inbox interface {

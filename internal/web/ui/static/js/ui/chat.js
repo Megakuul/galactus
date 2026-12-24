@@ -12,6 +12,7 @@ import { chatProject } from '../lib/chat.js';
 import { agentLabel, shortCommit } from '../lib/format.js';
 import { iconButton, autoGrow, confirm, select, timeEl, errorBox, skeleton, toastError } from './kit.js';
 import * as ambience from './ambience.js';
+import { attachments, attachedFiles, dropZone } from './attach.js';
 import { answerView, answerDone, questionBubble } from './answer.js';
 
 const STARTERS = ['What is going on right now?', 'What is waiting for me?', 'What was finished last?', 'What is still missing?'];
@@ -32,6 +33,10 @@ export function disposeChat() {
   win = null;
 }
 
+/** The files of a question that was just asked, from what the browser still has. */
+const sentFiles = (list) => (list.length ? h('div', { class: 'msg-files' }, list.map((f) => h('span', { class: 'chip' },
+  f.url ? h('img', { class: 'file-thumb', src: f.url, alt: '' }) : icon('attach'), h('span', { class: 'truncate' }, f.name)))) : null);
+
 function build() {
   const s = scope();
   let project = '';
@@ -43,6 +48,8 @@ function build() {
   const thread = h('div', { class: 'aside-thread', role: 'log', aria: { label: 'Project chat', live: 'polite' } });
   const input = h('textarea', { class: 'aside-input', rows: '1', placeholder: 'Ask about this project…', aria: { label: 'Question about the project' }, enterkeyhint: 'send' });
   autoGrow(input, 140);
+  const files = attachments({ small: true, onchange: () => { sendBtn.disabled = files.pending(); } });
+  files.pasteFrom(input);
   const sendBtn = h('button', { class: 'icon-btn aside-send', type: 'button', title: 'Ask', aria: { label: 'Ask' }, onclick: () => ask() }, icon('send'));
   const stopBtn = h('button', { class: 'icon-btn aside-stop', type: 'button', title: 'Stop this answer', aria: { label: 'Stop this answer' }, hidden: true, onclick: () => api.projects.stopChat(project).catch(toastError) }, icon('stop'));
   const clearBtn = iconButton('trash', 'Forget this chat', { small: true, onclick: () => clear() });
@@ -50,7 +57,9 @@ function build() {
   const el = h('section', { class: 'aside-win chat-win', hidden: true, aria: { label: 'Project chat' } },
     h('header', { class: 'aside-head' }, h('span', { class: 'aside-ic' }, icon('question')), pickSlot, clearBtn, iconButton('x', 'Close (the chat is kept)', { small: true, onclick: () => hide() })),
     thread,
-    h('div', { class: 'aside-box' }, input, stopBtn, sendBtn));
+    files.el,
+    h('div', { class: 'aside-box' }, files.button, files.input, input, stopBtn, sendBtn));
+  dropZone(el, files.add);
 
   const toEnd = () => { thread.scrollTop = thread.scrollHeight; };
   // Follows the text unless the user has scrolled up to read.
@@ -83,8 +92,10 @@ function build() {
       h('div', { class: 'chat-starters' }, STARTERS.map((q) => h('button', { class: 'btn btn-sm', type: 'button', onclick: () => { input.value = q; ask(); } }, q))));
   }
 
+  const question = (text, attached, id = project) => questionBubble(text, attachedFiles(attached, (name) => api.projects.chatFile(id, name)));
+
   function message(m) {
-    if (m.role === 'user') return questionBubble(m.text);
+    if (m.role === 'user') return question(m.text, m.files);
     const a = answerDone(m.text, m.error, m.ideas, project);
     a.append(h('div', { class: 'xs faint chat-by' }, timeEl(m.time), m.agent ? ` · ${agentLabel(m.agent)}` : '', m.commit ? [' · ', h('span', { class: 'mono' }, shortCommit(m.commit))] : null));
     return a;
@@ -143,29 +154,41 @@ function build() {
     try {
       await request((ev) => { if (ev.done || ev.error) ended = true; view.event(ev); }, { signal: ctl.signal });
     } catch (e) { err = e; }
-    if (mine !== turn) return; // another chat is shown by now
+    if (mine !== turn) return err; // another chat is shown by now
     abort = null;
     busy(false);
     if (!ended && !(err && err.status)) {
       // The connection was lost, not the answer.
       setTimeout(() => { if (mine === turn && open) load(); }, 1500);
-      return;
+      return err;
     }
     view.finish(err, 'The question could not be asked.');
     if (open && !matchMedia('(pointer: coarse)').matches) input.focus();
+    return err;
   }
 
-  function ask() {
+  async function ask() {
     const text = input.value.trim();
-    if (!text || asking || !project) return;
+    if (!text || asking || !project || files.pending()) return;
+    const sent = files.take();
     input.value = '';
     input.dispatchEvent(new Event('input'));
     prefs.drafts.set(`chat.${project}`, '');
     turn++;
     thread.querySelector('.aside-intro')?.remove();
-    thread.append(questionBubble(text));
     const id = project;
-    stream('Reading the project…', (onEvent, o) => api.projects.askChat(id, text, onEvent, o));
+    // The pictures are still here; the server's copies come with the next load.
+    thread.append(questionBubble(text, sentFiles(sent)));
+    const err = await stream('Reading the project…', (onEvent, o) => api.projects.askChat(id, text, sent.map((f) => f.ref), onEvent, o));
+    if (err && err.status) {
+      // Refused: nothing was asked, so what was attached goes back to the box.
+      files.put(sent);
+      if (!input.value && project === id) { input.value = text; input.dispatchEvent(new Event('input')); }
+      return;
+    }
+    // Leaving the chat ends only the listening, perhaps before the server took
+    // the files; it drops them itself then.
+    if (!err) for (const f of sent) { api.attachments.discard(f.ref); if (f.url) URL.revokeObjectURL(f.url); }
   }
 
   async function clear() {

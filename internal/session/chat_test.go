@@ -15,7 +15,7 @@ import (
 
 func (h *harness) ask(ctx context.Context, q string) ([]core.AsideEvent, error) {
 	var evs []core.AsideEvent
-	err := h.m.AskChat(ctx, "p1", q, func(e core.AsideEvent) { evs = append(evs, e) })
+	err := h.m.AskChat(ctx, "p1", q, nil, func(e core.AsideEvent) { evs = append(evs, e) })
 	return evs, err
 }
 
@@ -95,7 +95,7 @@ func TestProjectChat(t *testing.T) {
 	if _, err := h.ask(ctx, "  "); !errors.Is(err, core.ErrInvalid) {
 		t.Errorf("empty question: %v", err)
 	}
-	if err := h.m.AskChat(ctx, "nope", "say:x", func(core.AsideEvent) {}); !errors.Is(err, core.ErrNotFound) {
+	if err := h.m.AskChat(ctx, "nope", "say:x", nil, func(core.AsideEvent) {}); !errors.Is(err, core.ErrNotFound) {
 		t.Errorf("unknown project: %v", err)
 	}
 }
@@ -134,7 +134,7 @@ func TestProjectChatOtherAgents(t *testing.T) {
 func TestProjectChatLeaveAndStop(t *testing.T) {
 	h := newHarness(t, config.Sandbox{Disabled: true})
 	leave, cancel := context.WithCancel(ctx)
-	err := h.m.AskChat(leave, "p1", "say:working quiet:20000", func(e core.AsideEvent) {
+	err := h.m.AskChat(leave, "p1", "say:working quiet:20000", nil, func(e core.AsideEvent) {
 		if e.Text == "working" {
 			cancel()
 		}

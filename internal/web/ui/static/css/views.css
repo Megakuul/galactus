@@ -42,6 +42,8 @@
 .idea-dest { display: flex; gap: 6px; font-size: var(--fs-sm); color: var(--text-2); line-height: 1.4; }
 .idea-dest > .icon { flex: none; width: 15px; height: 15px; margin-top: 2px; color: var(--warn); }
 .idea-text { min-height: 64px; resize: none; border-style: dashed; }
+.idea-form > .composer-files { padding: 0; }
+.idea-row .msg-files { margin: 0 0 6px; }
 .idea-bar { display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; }
 .idea-bar .select { width: auto; max-width: 180px; min-height: 40px; padding-block: 6px; flex: 0 1 auto; }
 @media (max-width: 520px) { .idea-bar > .grow { display: none; } .idea-bar .select { flex: 1 1 80px; } }

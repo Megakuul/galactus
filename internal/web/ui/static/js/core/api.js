@@ -256,10 +256,12 @@ export const projects = {
   setRepository: (id, repo) => put(`/projects/${e(id)}/repository`, { github_repo: repo }),
   /** The profile the project's sessions work with: {profile, instructions}. */
   audience: (id, o) => get(`/projects/${e(id)}/audience`, o),
-  /** The user's chat about the project: {messages: [{role, text, time, error?, agent?, commit?, ideas?: [{id, text, priority}]}], busy}. */
+  /** The user's chat about the project: {messages: [{role, text, time, error?, agent?, commit?, files?: [{name, size}], ideas?: [{id, text, priority}]}], busy}. */
   chat: (id, o) => get(`/projects/${e(id)}/chat`, o),
-  /** Asks in the chat; onEvent gets {step}, {delta}, {text}, {idea}, and last {done} or {error}. Aborting does not stop the answer. */
-  askChat: (id, textBody, onEvent, o) => lines('POST', `/projects/${e(id)}/chat`, { text: textBody }, onEvent, o),
+  /** Asks in the chat; files as attachments.add names them. onEvent gets {step}, {delta}, {text}, {idea}, and last {done} or {error}. Aborting does not stop the answer. */
+  askChat: (id, textBody, files, onEvent, o) => lines('POST', `/projects/${e(id)}/chat`, { text: textBody, files }, onEvent, o),
+  /** A file attached to a question, as a Blob. */
+  chatFile: (id, name, o) => blob(`/projects/${e(id)}/chat/files/${e(name)}`, o),
   /** The answer being written, from its start, as askChat reports it. */
   followChat: (id, onEvent, o) => lines('GET', `/projects/${e(id)}/chat/answer`, undefined, onEvent, o),
   stopChat: (id) => del(`/projects/${e(id)}/chat/answer`),
@@ -375,12 +377,22 @@ export const sessions = {
   artifactURL: (id, name) => `${BASE}/sessions/${e(id)}/artifacts/${e(name)}`,
   terminalURL: (id, cols, rows) => wsURL(`/sessions/${e(id)}/terminal?cols=${cols}&rows=${rows}`),
   /** Sends the raw file; resolves to {path, name, size}. path is where the agent finds it. */
-  async upload(id, file, name, o = {}) {
-    const res = await send('POST', `/sessions/${e(id)}/files` + qs({ name }), {
-      body: file, headers: { Accept: 'application/json', 'Content-Type': file.type && !file.type.startsWith('multipart/') ? file.type : 'application/octet-stream' },
-    }, o);
-    return res.json();
-  },
+  upload: (id, file, name, o) => uploadTo(`/sessions/${e(id)}/files`, file, name, o),
+};
+
+async function uploadTo(path, file, name, o = {}) {
+  const res = await send('POST', path + qs({ name }), {
+    body: file, headers: { Accept: 'application/json', 'Content-Type': file.type && !file.type.startsWith('multipart/') ? file.type : 'application/octet-stream' },
+  }, o);
+  return res.json();
+}
+
+/** Files waiting for the idea, question or session they are attached to. */
+export const attachments = {
+  /** Resolves to the ID that names the file in the request that takes it. */
+  add: (file, name) => uploadTo('/attachments', file, name).then((res) => res.id),
+  /** Best effort: the server drops what was not used after a day. An idea's own file stays. */
+  discard: (ref) => { if (!ref.startsWith('idea:')) fetch(`${BASE}/attachments/${e(ref)}`, { method: 'DELETE', credentials: 'same-origin', keepalive: true }).catch(() => {}); },
 };
 
 export const disk = {
@@ -401,7 +413,11 @@ export const questions = {
 
 export const ideas = {
   list: (project, unassigned, o) => list('/ideas' + qs({ project, unassigned }), o),
-  add: (projectID, textBody) => post('/ideas', { project_id: projectID || '', text: textBody }),
+  /** files: as attachments.add names them. */
+  add: (projectID, textBody, files = []) => post('/ideas', { project_id: projectID || '', text: textBody, files }),
+  /** A file attached to the idea, as a Blob. */
+  file: (id, name, o) => blob(`/ideas/${e(id)}/files/${e(name)}`, o),
+  /** body: the choices of a session; prompt and files replace the idea's own. */
   start: (id, body) => post(`/ideas/${e(id)}/start`, body).then(sounding('signature')),
   prioritize: (id, priority) => put(`/ideas/${e(id)}/priority`, { priority }),
   move: (id, projectID) => post(`/ideas/${e(id)}/move`, { project_id: projectID || '' }),

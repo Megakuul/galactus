@@ -65,6 +65,11 @@ func (s *server) chatRoutes(api func(string, func(*http.Request) (any, error)), 
 			return nil, conflict("a question is being answered")
 		}
 		c.messages = nil
+		for key := range s.files {
+			if strings.HasPrefix(key, "chat:"+s.userL(r).ID+"/"+r.PathValue("id")+"/") {
+				delete(s.files, key)
+			}
+		}
 		return empty{}, nil
 	})
 	api("DELETE /projects/{id}/chat/answer", func(r *http.Request) (any, error) {
@@ -87,7 +92,8 @@ func (s *server) chatRoutes(api func(string, func(*http.Request) (any, error)), 
 	})
 	raw("POST /projects/{id}/chat", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
-			Text string `json:"text"`
+			Text  string   `json:"text"`
+			Files []string `json:"files"`
 		}
 		if err := decode(r, &in); err != nil || strings.TrimSpace(in.Text) == "" {
 			fail(w, http.StatusBadRequest, "text is required")
@@ -104,7 +110,13 @@ func (s *server) chatRoutes(api func(string, func(*http.Request) (any, error)), 
 			}
 			return
 		}
-		c.messages = append(c.messages, core.ChatMessage{Role: "user", Text: in.Text, Time: time.Now()})
+		files, err := s.takeFilesL("chat:"+s.userL(r).ID+"/"+p.ID+"/", in.Files)
+		if err != nil {
+			s.mu.Unlock()
+			writeErr(w, err)
+			return
+		}
+		c.messages = append(c.messages, core.ChatMessage{Role: "user", Text: in.Text, Files: files, Time: time.Now()})
 		a := &demoAnswer{stop: make(chan struct{}, 1)}
 		c.answer = a
 		text := s.chatAnswerL(p, len(c.messages)/2+1)

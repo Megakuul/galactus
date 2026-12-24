@@ -28,6 +28,7 @@ import (
 	"github.com/megakuul/galactus/internal/accounts"
 	"github.com/megakuul/galactus/internal/agentapi"
 	"github.com/megakuul/galactus/internal/api"
+	"github.com/megakuul/galactus/internal/attach"
 	"github.com/megakuul/galactus/internal/autoidea"
 	"github.com/megakuul/galactus/internal/backup"
 	"github.com/megakuul/galactus/internal/bus"
@@ -76,6 +77,7 @@ type App struct {
 	API         *api.Server
 	Discord     *discord.Bot
 	AutoIdeas   *autoidea.Service
+	Attachments *attach.Store
 	Host        *hoststat.Monitor
 	Disk        *disk.Guard
 
@@ -290,7 +292,7 @@ func (a *App) build() error {
 			projects = append(projects, disks.Placed(dir)[1:]...)
 		}
 		return []disk.Place{
-			{Kind: core.DiskSessions, Dirs: disks.Placed(cfg.SessionsDir())},
+			{Kind: core.DiskSessions, Dirs: append(disks.Placed(cfg.SessionsDir()), filepath.Join(cfg.DataDir, "attachments"))},
 			{Kind: core.DiskCaches, Dirs: append(disks.Placed(cfg.CachesDir()), a.Sessions.CacheDirs()...)},
 			{Kind: core.DiskProjects, Dirs: projects},
 			{Kind: core.DiskLogs, Dirs: []string{cfg.JobLogsDir(), filepath.Join(cfg.DataDir, "deploy", "logs")}},
@@ -314,6 +316,7 @@ func (a *App) build() error {
 		return fmt.Errorf("discord: %w", err)
 	}
 
+	a.Attachments = attach.New(filepath.Join(cfg.DataDir, "attachments"))
 	// Before the API, which shows and configures it.
 	a.AutoIdeas = autoidea.New(autoidea.Deps{
 		Store:    a.Store,
@@ -324,7 +327,7 @@ func (a *App) build() error {
 		Nodes:    a.Nodes,
 		Access:   a.Access,
 		MayDrive: a.mayDrive,
-		Files:    a.Discord,
+		Files:    ideaFiles{discord: a.Discord, store: a.Attachments, ideas: a.Inbox, sessions: a.Sessions, log: log},
 		DiskFull: a.Disk.Refuse,
 		Log:      log,
 	})
@@ -355,6 +358,7 @@ func (a *App) build() error {
 		Inbox:       a.Inbox,
 		Bus:         a.Bus,
 		Static:      web.Handler(),
+		Attachments: a.Attachments,
 		Access:      a.Access,
 		Deployments: a.Deployments,
 		Machines:    a.Deployments,

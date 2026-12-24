@@ -2267,3 +2267,38 @@ func TestCleanup(t *testing.T) {
 		}
 	}
 }
+
+// Attached files go with an idea, a question and the first message.
+func TestAttachments(t *testing.T) {
+	h := demo(t)
+	res, err := h.c.Post(h.srv.URL+apiPrefix+"/attachments?name=shot.png", "image/png", strings.NewReader("PNG"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var up struct{ ID string }
+	if json.NewDecoder(res.Body).Decode(&up) != nil || up.ID == "" {
+		t.Fatalf("upload: %d", res.StatusCode)
+	}
+	var idea core.Idea
+	h.want(200, "POST", "/ideas", obj{"project_id": "galactus", "text": "look at this", "files": []string{up.ID}}, &idea)
+	h.want(200, "DELETE", "/attachments/"+up.ID, nil, nil)
+	h.want(400, "POST", "/ideas", obj{"project_id": "galactus", "text": "again", "files": []string{up.ID}}, nil)
+	if len(idea.Files) != 1 {
+		t.Fatalf("idea %+v", idea)
+	}
+	if code, b := h.do("GET", "/ideas/"+idea.ID+"/files/shot.png", nil); code != 200 || string(b) != "PNG" {
+		t.Errorf("the idea's file: %d %q", code, b)
+	}
+	if code, _ := h.do("POST", "/projects/galactus/chat", obj{"text": "what is this?", "files": []string{"idea:" + idea.ID + "/shot.png"}}); code != 200 {
+		t.Errorf("chat: %d", code)
+	}
+	if code, b := h.do("GET", "/projects/galactus/chat/files/shot.png", nil); code != 200 || string(b) != "PNG" {
+		t.Errorf("the question's file: %d %q", code, b)
+	}
+	var ss core.Session
+	h.want(200, "POST", "/ideas/"+idea.ID+"/start", obj{"prompt": "changed"}, &ss)
+	if b, _ := json.Marshal(h.events(ss.ID)); !strings.Contains(string(b), `changed\\n\\nAttached files: `) && !strings.Contains(string(b), `changed\n\nAttached files: `) {
+		t.Errorf("first message: %s", b)
+	}
+}

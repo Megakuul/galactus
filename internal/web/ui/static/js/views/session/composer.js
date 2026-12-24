@@ -8,7 +8,7 @@ import * as api from '../../core/api.js';
 import * as data from '../../core/data.js';
 import * as prefs from '../../core/prefs.js';
 import { mayUse, shares } from '../../core/me.js';
-import { fmtBytes, plural, debounce, agentShort } from '../../lib/format.js';
+import { plural, debounce, agentShort } from '../../lib/format.js';
 import { needsLogin } from '../../lib/usage.js';
 import { fuzzy } from '../../lib/fuzzy.js';
 import { byPriority } from '../../lib/priority.js';
@@ -16,12 +16,10 @@ import { closedText } from '../../lib/cleanup.js';
 import { blockedUntil } from '../../lib/usage.js';
 import { markdown } from '../../ui/content.js';
 import { busy, toast, toastError, menu, iconButton, countdown, button } from '../../ui/kit.js';
+import { attachments } from '../../ui/attach.js';
 import { loginButton } from './handoff.js';
 import { priorityFlag } from '../../ui/priority.js';
 import * as sound from '../../ui/sound.js';
-
-// The server takes a plain file name: no directories or control characters.
-const safeName = (name) => String(name || '').replace(/[\\/\x00-\x1f\x7f]/g, '_').replace(/^\.+$/, '').slice(0, 200);
 
 /** What becomes of a message sent now: [in bold, the rest]. */
 function destination(state, who) {
@@ -44,20 +42,17 @@ const Recognition = typeof window !== 'undefined' ? window.SpeechRecognition || 
 export function createComposer(model, opts) {
   const s = model.scope.child();
   const id = model.id;
-  /** uploads in progress and done: {key, name, size, path, url, error, pending} */
-  let files = [];
   let preview = false;
   let sending = false;
 
   const banner = h('div', { class: 'composer-banner', hidden: true });
   const queueEl = h('div', { class: 'composer-queue', hidden: true });
-  const filesEl = h('div', { class: 'composer-files', hidden: true });
+  // Stored in the session at once; the message names the paths.
+  const files = attachments({ upload: (file, name) => api.sessions.upload(id, file, name).then((res) => res.path || res.name || name), max: Infinity, onchange: () => paintSend() });
   const slashEl = h('div', { class: 'slash', hidden: true, role: 'listbox', aria: { label: 'Quick prompts' } });
   const input = h('textarea', { class: 'composer-input', rows: 1, placeholder: 'Message the agent…', aria: { label: 'Message to the agent' }, enterkeyhint: isTouch() ? 'enter' : 'send' });
   const previewEl = h('div', { class: 'composer-preview', hidden: true });
-  const fileInput = h('input', { type: 'file', multiple: true, hidden: true, aria: { label: 'Attach files' } });
 
-  const attachBtn = iconButton('attach', 'Attach files or images', { onclick: () => fileInput.click() });
   const slashBtn = iconButton('slash', 'Quick prompts', { onclick: () => toggleSlash(true) });
   const previewBtn = iconButton('eye', 'Preview markdown', { pressed: false, onclick: () => setPreview(!preview) });
   const micBtn = Recognition ? iconButton('mic', 'Dictate', { pressed: false, onclick: () => toggleDictation() }) : null;
@@ -72,10 +67,10 @@ export function createComposer(model, opts) {
   nowBtn.addEventListener('click', () => send(true));
 
   const form = h('form', { class: 'composer-box' },
-    destEl, filesEl, slashEl,
+    destEl, files.el, slashEl,
     h('div', { class: 'composer-field' }, input, previewEl),
-    h('div', { class: 'composer-bar' }, attachBtn, slashBtn, previewBtn, micBtn, actionsBtn, h('span', { class: 'grow' }), nowBtn, stopBtn, sendBtn),
-    fileInput);
+    h('div', { class: 'composer-bar' }, files.button, slashBtn, previewBtn, micBtn, actionsBtn, h('span', { class: 'grow' }), nowBtn, stopBtn, sendBtn),
+    files.input);
   const closedEl = h('div', { class: 'composer-closed', hidden: true });
   const el = h('div', { class: 'composer' }, banner, queueEl, form, closedEl);
 
@@ -89,7 +84,7 @@ export function createComposer(model, opts) {
   };
 
   const saveDraft = debounce(() => prefs.drafts.set(id, input.value), 300);
-  const ready = () => files.some((f) => f.pending) === false && (input.value.trim() !== '' || files.some((f) => f.path));
+  const ready = () => !files.pending() && (input.value.trim() !== '' || files.refs().length > 0);
   const paintSend = () => {
     sendBtn.disabled = !ready() || sending;
     const state = model.session.value ? model.session.value.state : 'idle';
@@ -107,7 +102,7 @@ export function createComposer(model, opts) {
   async function send(now = false) {
     if (!ready() || sending) return;
     let text = input.value.trim();
-    const paths = files.filter((f) => f.path).map((f) => f.path);
+    const paths = files.refs();
     // The agent reads files from its working tree; name them in the message.
     if (paths.length) text = `${text}${text ? '\n\n' : ''}Attached files: ${paths.join(', ')}`;
     sending = true;
@@ -127,9 +122,7 @@ export function createComposer(model, opts) {
       input.value = '';
       prefs.drafts.set(id, '');
       saveDraft.cancel();
-      for (const f of files) if (f.url) URL.revokeObjectURL(f.url);
-      files = [];
-      paintFiles();
+      files.clear();
       setPreview(false);
       fit();
       opts.onSent();
@@ -167,48 +160,7 @@ export function createComposer(model, opts) {
     else previewEl.replaceChildren();
   }
 
-  // --------------------------------------------------------- attachments
-
-  function paintFiles() {
-    filesEl.hidden = files.length === 0;
-    mount(filesEl, files.map((f) => {
-      const thumb = f.url ? h('img', { class: 'file-thumb', src: f.url, alt: '' }) : icon(f.error ? 'alert' : 'attach');
-      const chip = h('span', { class: ['chip file-chip', f.error && 'is-error', f.pending && 'is-pending'], title: f.error || f.path || '' }, thumb,
-        h('span', { class: 'truncate' }, f.name), h('span', { class: 'faint' }, f.error ? 'failed' : f.pending ? 'uploading…' : fmtBytes(f.size)),
-        h('button', { class: 'chip-x', type: 'button', aria: { label: `Remove ${f.name}` }, onclick: () => {
-          if (f.url) URL.revokeObjectURL(f.url);
-          files = files.filter((x) => x !== f);
-          paintFiles();
-        } }, icon('x')));
-      return chip;
-    }));
-    paintSend();
-  }
-
-  async function addFiles(list) {
-    const picked = [...list].filter((f) => f && f.size >= 0);
-    if (!picked.length) return;
-    for (const file of picked) {
-      const entry = { name: safeName(file.name) || `pasted-${Date.now()}.${(file.type.split('/')[1] || 'bin').replace(/[^a-z0-9]/g, '')}`, size: file.size, path: '', error: '', pending: true, url: file.type.startsWith('image/') ? URL.createObjectURL(file) : '' };
-      files.push(entry);
-      paintFiles();
-      api.sessions.upload(id, file, entry.name).then((res) => {
-        entry.path = res.path || res.name || entry.name;
-      }).catch((err) => {
-        entry.error = api.isMissing(err) ? 'This server does not accept uploads yet.' : err.message;
-        toast(`${entry.name}: ${entry.error}`, { tone: 'danger' });
-      }).finally(() => {
-        entry.pending = false;
-        if (s.alive) paintFiles();
-      });
-    }
-  }
-
-  fileInput.addEventListener('change', () => { addFiles(fileInput.files); fileInput.value = ''; });
-  input.addEventListener('paste', (e) => {
-    const items = e.clipboardData ? [...e.clipboardData.files] : [];
-    if (items.length) { e.preventDefault(); addFiles(items); }
-  });
+  files.pasteFrom(input);
 
   // ---------------------------------------------------------------- queue
 
@@ -380,7 +332,7 @@ export function createComposer(model, opts) {
   s.on(model.autoResume, paintState);
   s.on(model.changed, () => { paintSend(); paintQueue(); });
   s.listen(window, 'resize', fit);
-  s.add(() => { if (rec) rec.abort(); saveDraft.flush(); for (const f of files) if (f.url) URL.revokeObjectURL(f.url); });
+  s.add(() => { if (rec) rec.abort(); saveDraft.flush(); files.clear(); });
 
   input.value = prefs.drafts.get(id) || '';
   requestAnimationFrame(fit);
@@ -389,7 +341,7 @@ export function createComposer(model, opts) {
   return {
     el,
     focus: () => { if (!form.hidden) input.focus(); },
-    addFiles,
+    addFiles: files.add,
     /** Puts text into the box (a quick action that wants review first). */
     setText(text) { input.value = text; fit(); paintSend(); saveDraft(); input.focus(); },
     dispose: () => s.dispose(),

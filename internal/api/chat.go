@@ -12,8 +12,9 @@ import (
 // user is the actor of the context.
 type projectChatter interface {
 	Chat(ctx context.Context, projectID string) (core.Chat, error)
-	AskChat(ctx context.Context, projectID, question string, emit func(core.AsideEvent)) error
+	AskChat(ctx context.Context, projectID, question string, files []core.InFile, emit func(core.AsideEvent)) error
 	FollowChat(ctx context.Context, projectID string, emit func(core.AsideEvent)) error
+	OpenChatFile(ctx context.Context, projectID, name string) (core.InFile, error)
 	StopChat(ctx context.Context, projectID string) error
 	ClearChat(ctx context.Context, projectID string) error
 }
@@ -46,7 +47,8 @@ func (s *Server) projectChat(w http.ResponseWriter, r *http.Request) {
 // the client ending the request does not stop the answer.
 func (s *Server) askProjectChat(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Text string `json:"text"`
+		Text  string   `json:"text"`
+		Files []string `json:"files"`
 	}
 	if !readJSON(w, r, &in, false) {
 		return
@@ -67,9 +69,22 @@ func (s *Server) askProjectChat(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	files, ok := s.takeFiles(w, r, in.Files)
+	if !ok {
+		return
+	}
 	s.streamAnswer(w, r, func(emit func(core.AsideEvent)) error {
-		return c.AskChat(r.Context(), r.PathValue("id"), in.Text, emit)
+		return c.AskChat(r.Context(), r.PathValue("id"), in.Text, files, emit)
 	})
+}
+
+func (s *Server) projectChatFile(w http.ResponseWriter, r *http.Request) {
+	c, ok := s.chatter(w)
+	if !ok {
+		return
+	}
+	f, err := c.OpenChatFile(r.Context(), r.PathValue("id"), r.PathValue("name"))
+	s.sendFile(w, r, f, err)
 }
 
 func (s *Server) followProjectChat(w http.ResponseWriter, r *http.Request) {

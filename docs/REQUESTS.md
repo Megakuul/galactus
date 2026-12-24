@@ -499,3 +499,11 @@ button or the composer and beside the project chat. On every screen they lie on
 top of each other, two looking out behind the newest; pointing, focus or a tap
 opens the stack. On a phone they stay under the top bar. What was tested is in
 `docs/STATUS.md`.
+
+### Written down as an idea, started 2026-12-24 (photos and files)
+in the ideas tab and also in the chat I should be able to paste photos and attach files as I can do in claude code
+
+**Audit:** [x] The box for ideas, Ask and the window of a new session take
+pasted, dropped and picked files (D102); the message box of a session did
+already. Side questions of a session do not take files. What was tested is in
+`docs/STATUS.md`.

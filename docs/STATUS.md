@@ -721,6 +721,21 @@ and passed on the next run without a change.
 `docs/security-review.md` is not published yet. Its critical and high
 findings are fixed in code; a second review of those fixes is outstanding.
 
+### Files attached to ideas, Ask and new sessions (D102): what was run
+
+Unit tests of `internal/attach`, the API and the store; an idea with a file
+that starts by itself, whose session reads the file (`internal/e2e`, stand-in
+CLI); Ask reading an attached file, also in the real bubblewrap sandbox. The
+console in headless Chromium against the demo server, desktop and phone-sized:
+paste, drop, the file picker, removing, the picture view, a download, an idea's
+files in the new session also after a reload, a refused question. Not tried: a
+real model looking at a picture through Ask, Safari, Firefox, a real phone.
+`TestStartWithFiles` (files with the first message of a session) passes without
+the sandbox only; its `sandbox=true` case has not run anywhere yet, because
+nodes refuse a bubblewrap inside their container. The full suites ran on a node
+beside the same tests on `main`: nothing else fails that does not fail there.
+`TestHostileNodeIsBounded` fails now and then on both.
+
 ## Backlog
 
 Ordered. Each item is sized to be one session's work.

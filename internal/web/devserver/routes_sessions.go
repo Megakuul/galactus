@@ -48,14 +48,21 @@ func (s *server) sessionRoutes(api apiFunc, raw rawFunc) {
 		return out, nil
 	})
 	api("POST /sessions", func(r *http.Request) (any, error) {
-		var in core.StartSession
+		var in struct {
+			core.StartSession
+			Files []string `json:"files"`
+		}
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
 		if in.ProjectID == "" {
 			return nil, invalid("project_id is required")
 		}
-		return s.startSession(s.userL(r), in)
+		var err error
+		if in.Prompt, err = s.mentionL(in.Prompt, in.Files); err != nil {
+			return nil, err
+		}
+		return s.startSession(s.userL(r), in.StartSession)
 	})
 	api("GET /sessions/{id}", func(r *http.Request) (any, error) { return s.session(r) })
 	api("DELETE /sessions/{id}", func(r *http.Request) (any, error) {

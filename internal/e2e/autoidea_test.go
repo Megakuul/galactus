@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -18,7 +19,18 @@ func TestIdeaStartsByItself(t *testing.T) {
 	var later, idea core.Idea
 	c.call("POST", "/ideas", map[string]string{"project_id": p.ID, "text": "say:not_now"}, &later)
 	c.call("POST", "/ideas/"+later.ID+"/hold", map[string]bool{"hold": true}, nil)
-	c.call("POST", "/ideas", map[string]string{"project_id": p.ID, "text": "say:from_the_idea"}, &idea)
+	var up struct {
+		ID string `json:"id"`
+	}
+	res, err := c.request(t.Context(), "POST", "/attachments?name=shot.png", []byte("a picture"), map[string]string{"Content-Type": "image/png"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.StatusCode != 200 || json.NewDecoder(res.Body).Decode(&up) != nil || up.ID == "" {
+		t.Fatalf("upload: status %d: %+v", res.StatusCode, up)
+	}
+	c.call("POST", "/ideas", map[string]any{"project_id": p.ID, "text": "say:from_the_idea", "files": []string{up.ID}}, &idea)
+	c.call("DELETE", "/attachments/"+up.ID, nil, nil)
 
 	var st core.AutoIdeaStatus
 	c.call("GET", "/ideas/auto", nil, &st)
@@ -44,12 +56,18 @@ func TestIdeaStartsByItself(t *testing.T) {
 	if !idea.Auto || idea.UserID == "" {
 		t.Errorf("the idea does not say who wrote it and that it started by itself: %s", mustJSON(idea))
 	}
-	found := false
+	found, path := false, ""
 	for _, e := range c.waitSettled(idea.SessionID, 0, turnTimeout) {
 		found = found || e.Kind == core.EventAssistant && eventText(e) == "from the idea"
+		if _, files, ok := strings.Cut(eventText(e), "Attached files: "); ok && e.Kind == core.EventUser {
+			path = files
+		}
 	}
 	if !found {
 		t.Error("the session did not work on the idea")
+	}
+	if out := c.agentSh(idea.SessionID, "cat "+path); path == "" || !strings.Contains(out, "a picture") {
+		t.Errorf("the agent cannot read the idea's file at %q: %s", path, out)
 	}
 
 	// The settings survive a restart.

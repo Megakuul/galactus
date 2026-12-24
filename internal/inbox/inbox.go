@@ -156,6 +156,8 @@ func (b *Inbox) Get(ctx context.Context, questionID string) (core.Question, erro
 	return b.store.GetQuestion(ctx, questionID)
 }
 
+// AddIdea stores a new idea. Its ID is only set by a caller that has stored
+// the idea's files under it already.
 func (b *Inbox) AddIdea(ctx context.Context, idea core.Idea) (core.Idea, error) {
 	idea.Text = strings.TrimSpace(idea.Text)
 	if idea.Text == "" {
@@ -164,7 +166,9 @@ func (b *Inbox) AddIdea(ctx context.Context, idea core.Idea) (core.Idea, error) 
 	if !idea.Priority.Valid() {
 		return core.Idea{}, fmt.Errorf("%w: unknown priority %q", core.ErrInvalid, idea.Priority)
 	}
-	idea.ID = core.NewID()
+	if idea.ID == "" || len(idea.Files) == 0 {
+		idea.ID = core.NewID()
+	}
 	idea.CreatedAt = b.now()
 	idea.SessionID, idea.Auto = "", false
 	if idea.Source == "" {

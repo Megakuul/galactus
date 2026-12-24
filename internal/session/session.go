@@ -617,6 +617,8 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, from *run, de
 		m.record(ctx, s.ID, core.EventState, stateData{State: core.SessionIdle, Detail: "delegate of session " + meta.DelegateOf + ": one isolated task in that session's working tree"})
 	}
 
+	// Before it runs, so that the message is complete however the start ends.
+	in.Prompt = m.placeFiles(s.ID, in.Prompt, in.Files)
 	r, err := m.active(ctx, s.ID)
 	if err != nil && from == nil && m.isClosed() {
 		return s, m.keepPrompt(ctx, s.ID, in.Prompt)

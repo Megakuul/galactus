@@ -200,6 +200,7 @@ func (s *server) routes(mux *http.ServeMux) {
 	s.iconRoutes(raw)
 	s.asideRoutes(raw)
 	s.chatRoutes(api, raw)
+	s.attachmentRoutes(api, raw)
 	s.accessRoutes(api)
 
 	api("GET /meta", func(r *http.Request) (any, error) {
@@ -350,8 +351,9 @@ func (s *server) routes(mux *http.ServeMux) {
 	})
 	api("POST /ideas", func(r *http.Request) (any, error) {
 		var in struct {
-			ProjectID string `json:"project_id"`
-			Text      string `json:"text"`
+			ProjectID string   `json:"project_id"`
+			Text      string   `json:"text"`
+			Files     []string `json:"files"`
 		}
 		if err := decode(r, &in); err != nil {
 			return nil, err
@@ -366,6 +368,10 @@ func (s *server) routes(mux *http.ServeMux) {
 			return nil, err
 		}
 		i := &core.Idea{ID: core.NewID(), ProjectID: in.ProjectID, Text: in.Text, Source: "web", CreatedAt: time.Now().UTC()}
+		var err error
+		if i.Files, err = s.takeFilesL("idea:"+i.ID+"/", in.Files); err != nil {
+			return nil, err
+		}
 		s.ideas[i.ID] = i
 		s.publish(core.TopicIdea, i)
 		return i, nil
@@ -409,8 +415,12 @@ func (s *server) routes(mux *http.ServeMux) {
 	})
 	api("POST /ideas/{id}/start", func(r *http.Request) (any, error) {
 		// Besides project_id the optional agent, account_id, model, effort
-		// and title of StartSession (Revision 4).
-		var in core.StartSession
+		// and title of StartSession (Revision 4), and what to tell the
+		// session instead of the idea's own text and files.
+		var in struct {
+			core.StartSession
+			Files *[]string `json:"files"`
+		}
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
@@ -430,8 +440,22 @@ func (s *server) routes(mux *http.ServeMux) {
 		if in.Title == "" {
 			in.Title = firstLine(i.Text)
 		}
-		in.Prompt = i.Text
-		ss, err := s.startSession(s.userL(r), in)
+		if in.Prompt == "" {
+			in.Prompt = i.Text
+		}
+		var refs []string
+		if in.Files != nil {
+			refs = *in.Files
+		} else {
+			for _, f := range i.Files {
+				refs = append(refs, "idea:"+i.ID+"/"+f.Name)
+			}
+		}
+		var err error
+		if in.Prompt, err = s.mentionL(in.Prompt, refs); err != nil {
+			return nil, err
+		}
+		ss, err := s.startSession(s.userL(r), in.StartSession)
 		if err != nil {
 			return nil, err
 		}

@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/megakuul/galactus/internal/access"
+	"github.com/megakuul/galactus/internal/attach"
 	"github.com/megakuul/galactus/internal/config"
 	"github.com/megakuul/galactus/internal/core"
 )
@@ -36,7 +37,7 @@ const (
 	internalPrefix = "/internal/"
 
 	maxJSONBody = 1 << 20
-	// maxUploadBody bounds POST /sessions/{id}/files.
+	// maxUploadBody bounds POST /sessions/{id}/files and /attachments.
 	maxUploadBody = 64 << 20
 )
 
@@ -118,6 +119,9 @@ type Deps struct {
 	// Backups backs /settings/backups (*backup.Service). Nil: the routes
 	// answer 501.
 	Backups core.BackupSettings
+	// Attachments keeps what is attached to ideas and to the first message
+	// of a session. Nil: attaching answers 501.
+	Attachments *attach.Store
 	// AutoIdeas backs /ideas/auto: starting ideas without the user. Nil:
 	// the routes answer 501.
 	AutoIdeas core.AutoIdeas
@@ -364,7 +368,7 @@ func loginSession(r *http.Request) *session {
 }
 
 var (
-	uploadPathRe   = regexp.MustCompile(`^` + apiPrefix + `/sessions/[^/]+/files$`)
+	uploadPathRe   = regexp.MustCompile(`^` + apiPrefix + `/(sessions/[^/]+/files|attachments)$`)
 	downloadPathRe = regexp.MustCompile(`^` + apiPrefix + `/sessions/[^/]+/artifacts/[^/]+$`)
 	openPathRe     = regexp.MustCompile(`^` + apiPrefix + `/previews/([a-z][a-z0-9]{15})/open$`)
 )

@@ -107,6 +107,7 @@ func TestMissingCollaborators(t *testing.T) {
 		s.deps.Machines = nil
 		s.deps.Clusters = nil
 		s.deps.Previews = nil
+		s.deps.Attachments = nil
 		s.deps.CheckoutStatus, s.deps.SyncCheckout, s.deps.Artifacts, s.deps.OpenArtifact = nil, nil, nil, nil
 	}).login()
 	e.srv.deps.Sessions = e.sessions // core.Sessions only
@@ -114,6 +115,10 @@ func TestMissingCollaborators(t *testing.T) {
 		{method: "POST", path: "/sessions/s1/messages", body: `{"text":"x","now":true}`},
 		{method: "DELETE", path: "/sessions/s1/queue/m1"},
 		{method: "POST", path: "/sessions/s1/files?name=a.txt", body: "x"},
+		{method: "POST", path: "/attachments?name=a.txt", body: "x"},
+		{method: "DELETE", path: "/attachments/a1"},
+		{method: "GET", path: "/ideas/i1/files/a.txt"},
+		{method: "POST", path: "/ideas", body: `{"project_id":"p1","text":"x","files":["a1"]}`},
 		{method: "GET", path: "/sessions/s1/checkout"},
 		{method: "POST", path: "/sessions/s1/sync"},
 		{method: "GET", path: "/sessions/s1/artifacts"},

@@ -17,6 +17,7 @@ import { priorityFlag } from '../ui/priority.js';
 import { ideaBox } from './home.js';
 import { cancelButton, clusterPath, inProgress, openDeploySheet, rollback } from './deploy/shared.js';
 import { rollbackCommit } from '../lib/cluster.js';
+import { attachedFiles, ideaFiles } from '../ui/attach.js';
 import { autoIdeasBar, autoLine, autoSig, holdButton } from './ideas-auto.js';
 import { settingsPanel, projectBadges, badgeSig, hasProjectSettings, pushes } from './project-settings.js';
 
@@ -162,10 +163,10 @@ function ideasPanel(panel, project, s, ctx) {
         const targets = [...(isAdmin() ? [{ label: 'Unsorted', id: '' }] : []), ...data.workable().filter((p) => p.id !== project.id).map((p) => ({ label: p.name, id: p.id }))];
         menu(moveBtn, targets.map((t) => ({ icon: t.id ? 'projects' : 'inbox', label: t.label, run: async () => { try { data.ideas.upsert(await api.ideas.move(idea.id, t.id)); toast(`Moved to ${t.label}.`, { tone: 'ok' }); } catch (err) { toastError(err); } } })), { title: 'Move idea to' });
       });
-      actions.append(...[here && holdButton(idea)].filter(Boolean), moveBtn, button('Start session', { size: 'sm', icon: 'play', onclick: () => ctx.newSession({ prompt: idea.text, ideaID: idea.id, projectID: project.id }) }));
+      actions.append(...[here && holdButton(idea)].filter(Boolean), moveBtn, button('Start session', { size: 'sm', icon: 'play', onclick: () => ctx.newSession({ prompt: idea.text, ideaID: idea.id, projectID: project.id, files: ideaFiles(idea) }) }));
     }
     if (!idea.session_id && work) el.append(priorityFlag(idea.priority, async (p) => data.ideas.upsert(await api.ideas.prioritize(idea.id, p))));
-    el.append(h('div', { class: 'grow' }, h('div', { class: 'idea-row-text' }, idea.text),
+    el.append(h('div', { class: 'grow' }, h('div', { class: 'idea-row-text' }, idea.text), attachedFiles(idea.files, (name) => api.ideas.file(idea.id, name)),
       h('div', { class: 'xs faint hstack gap-1' }, idea.source === 'discord' ? [icon('discord', { size: 13 }), 'Discord · '] : idea.source === 'chat' ? 'Ask · ' : null, timeEl(idea.created_at), idea.session_id ? [' · ', fixed(idea) ? pill(fixed(idea) === 'shipped' ? 'Shipped' : 'Session closed', fixed(idea) === 'shipped' ? 'ok' : 'muted', { dot: false }) : pill(idea.auto ? 'Started automatically' : 'Started', 'ok', { dot: false })] : null, here ? autoLine(idea) : null)), actions);
     return el;
   };
@@ -192,7 +193,7 @@ function ideasPanel(panel, project, s, ctx) {
 
 function ideaBoxFor(project, ctx) {
   const form = ideaBox({ projectID: project.id });
-  form.startButton.addEventListener('click', () => { const v = form.value(); form.clear(); ctx.newSession({ prompt: v.text, projectID: v.projectID || project.id }); });
+  form.startButton.addEventListener('click', () => { const v = form.take(); ctx.newSession({ ...v, projectID: v.projectID || project.id }); });
   return form;
 }
 

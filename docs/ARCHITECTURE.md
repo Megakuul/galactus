@@ -61,6 +61,7 @@ modules, not its siblings; `internal/app` imports them all.
 | `sandbox` | Runs a session's processes in bubblewrap with cgroup caps; optional egress proxy. |
 | `session` | `core.Sessions`: one CLI per session in the sandbox, the turn loop and message queue, events, attach, login terminals, usage limits and auto-resume, handoff, the memory check. |
 | `agentapi` | One unix socket per session serving the `galactus` CLI; everything it does is scoped to that session. `agentapi/wire` is the protocol. Stores artifacts. |
+| `attach` | Files users attach: storing them under safe names within limits, and keeping those of ideas and of messages not sent yet (D102). |
 | `inbox` | `core.Inbox`: agents' questions and the user's ideas. |
 | `autoidea` | `core.AutoIdeas`: starts sessions for ideas in the background while accounts have allowance to spare. |
 | `nodes` | Control-plane side of nodes: private CA, enrolment, one WebSocket per node, the scheduler, workspace downloads, stored job output, TCP tunnels, screenshots. |
@@ -116,6 +117,8 @@ module), mode 0700.
 | `sessions/<session>/` | per-session state outside the working tree: `ro/` (settings, hook, the `galactus` link; read-only inside), `home/`, `state/`, `uploads/` (files the user attached). When the session closes, the caches in `home/` are deleted, the rest `folder_days` later (D84) |
 | `caches/<project>/` | what a project's sessions share: `nix/root`, their Nix store (D85), `go-build` and `go-mod`, their Go caches (D86). Deleted `folder_days` after its last session |
 | `sessions/chat-<project>-<user>/` | the CLI's files of a project chat, removed whenever its conversation starts anew; `sessions/` in it holds the transcripts and undelivered work it may read (D67), only while an answer is written |
+| `sessions/chat-<project>-<user>-files/` | files attached to questions of that chat, read-only inside; they go with their message |
+| `attachments/` | `staged/<user>/<id>/`: uploads no request has used yet, for a day; `ideas/<idea>/`: files of ideas, until a week after their session closed |
 | `sock/` | one unix socket per session for the `galactus` CLI |
 | `artifacts/<session>/` | files agents handed over (`index.json`, `files/`) |
 | `joblogs/` | stored output of jobs: 16 MB per job, 256 MB in all, 30 days (D88) |
