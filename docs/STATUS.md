@@ -800,8 +800,10 @@ beside the same tests on `main`: nothing else fails that does not fail there.
 - **Not tried:** real subscriptions, real Discord, a real machine whose helper
   is updated to know the message, the helper on Windows, the prompt history of
   agy's interactive mode, and how long rewriting a large database takes.
-- **Limit:** with the sandbox disabled, Antigravity still writes its
-  conversations into the account's directory, and deletion does not find them.
+- **Limit:** with the sandbox disabled, Antigravity still writes into the
+  account's directory. Deletion removes the project's conversations and logs
+  there, but not its entries in the index and the prompt history that all
+  conversations of the account share.
 
 ## Backlog
 
