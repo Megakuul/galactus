@@ -261,8 +261,9 @@ Added 2026-12-21 for single servers ("targets"), which D92 removed on
 - R10.9 (2026-12-24) Deploying a project takes one action of the user: where,
   and under which name of the cluster's domain or the preview domain. What the project lacks for it,
   `galactus.json` included, a session adds by itself and then deploys. Agents
-  do not ask for a domain or whether to write that file. **Met** (D103); see
-  STATUS for what was not tried.
+  do not ask for a domain or whether to write that file. The user can add
+  domains of their own in the same dialog. **Met** (D103, D114); see STATUS for
+  what was not tried.
 
 - R10.10 (2026-12-24) A cluster can have a domain, set in the console, whose
   wildcard record points to all its servers. Any of them answers for every
@@ -272,7 +273,7 @@ Added 2026-12-21 for single servers ("targets"), which D92 removed on
   project. **Met** (D113) in the VM test; see STATUS for what was not tried.
 - R10.11 (2026-12-24) The servers of a cluster update their base system from
   the upstream of their flake by themselves, without disturbing services, and
-  go back when an update does not work. **Met** (D114). A server installed
+  go back when an update does not work. **Met** (D115). A server installed
   before that needs one update by hand. For a new kernel they restart at night,
   one at a time.
 
@@ -307,5 +308,6 @@ and enforced in `internal/api`, `internal/session`, `internal/nodes` and
 - R11.8 Whoever but an administrator asks for an attack on a server, a node, a
   deployment, Galactus or somebody else's project is blocked at once, their
   sessions stop, and the administrator sees who, what and why, and can unblock.
-  **Met** for what people write; not for the contents of files and for Discord.
+  **Met** for what people write and the text of files they attach; not for
+  pictures and packed files, and not for what is in repositories.
 - R11.9 An administrator is never blocked, whatever happens. **Met.**

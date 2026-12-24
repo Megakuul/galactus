@@ -95,8 +95,19 @@ func (s *Service) prepareDeploy(ctx context.Context, c core.Cluster, req core.De
 	}
 	// undeclared is a refusal an agent can do something about.
 	undeclared := func(err error) (*record, *deployLog, source, error) {
+		_, svcs, aerr := s.clusterRecords(ctx, c.ID)
+		if aerr != nil {
+			return fail(aerr)
+		}
+		domains, aerr := s.wantedDomains(h, req.Domains, svcs)
+		if aerr != nil {
+			return fail(aerr)
+		}
 		url, aerr := s.claimWanted(ctx, p, c, req.Address)
 		if aerr != nil {
+			return fail(aerr)
+		}
+		if aerr := s.setOwnDomains(ctx, h, domains); aerr != nil {
 			return fail(aerr)
 		}
 		return fail(&core.UndeclaredError{Cluster: c, URL: url, Err: err})
@@ -116,7 +127,15 @@ func (s *Service) prepareDeploy(ctx context.Context, c core.Cluster, req core.De
 	if len(ms) == 0 {
 		return fail(invalidf("the cluster %s has no machines yet; the user adds them in the control panel", c.Name))
 	}
-	next, err := s.plan(ms, svcs, h, d.Services, nil)
+	domains, err := s.wantedDomains(h, req.Domains, svcs)
+	if err != nil {
+		return fail(err)
+	}
+	specs, has := withDomains(d.Services, domains)
+	if !has && len(req.Domains) > 0 {
+		return fail(invalidf("no service of the project can have the domain %s: set \"public\": true in %s on the one that answers requests", req.Domains[0], DeclarationFile))
+	}
+	next, err := s.plan(ms, svcs, h, specs, nil)
 	if err != nil {
 		return fail(err)
 	}
@@ -127,6 +146,9 @@ func (s *Service) prepareDeploy(ctx context.Context, c core.Cluster, req core.De
 	}
 	url, err := s.addressFor(ctx, p, c, req.Address, next)
 	if err != nil {
+		return fail(err)
+	}
+	if err := s.setOwnDomains(ctx, h, domains); err != nil {
 		return fail(err)
 	}
 	rec := &record{
@@ -168,7 +190,7 @@ func (s *Service) rollout(rec *record, lg *deployLog) error {
 		if err != nil {
 			return err
 		}
-		next, err := s.plan(ms, svcs, hold{rec.ClusterID, rec.ProjectID}, rec.Services, prefer)
+		next, err := s.plan(ms, svcs, hold{rec.ClusterID, rec.ProjectID}, s.specsOf(rec), prefer)
 		if err != nil {
 			return err
 		}
@@ -205,7 +227,7 @@ func (s *Service) switchRollout(ctx context.Context, rec *record, prefer, built 
 	if err != nil {
 		return false, err
 	}
-	next, err := s.plan(ms, svcs, hold{rec.ClusterID, rec.ProjectID}, rec.Services, prefer)
+	next, err := s.plan(ms, svcs, hold{rec.ClusterID, rec.ProjectID}, s.specsOf(rec), prefer)
 	if err != nil {
 		return false, err
 	}
@@ -296,6 +318,9 @@ func (s *Service) afterRollout(rec *record, lg *deployLog) {
 	case i < 0:
 	default:
 		lg.Printf("%s has no address of its own: the cluster has no domain, and no preview domain is configured", svcs[i].Name)
+	}
+	if i := entry(svcs, rec.ProjectID); i >= 0 && len(svcs[i].Spec.Domains) > 0 {
+		lg.Printf("%s also answers at %s, for everyone, once the DNS records point to the cluster (see DNS records on its page)", svcs[i].Name, strings.Join(svcs[i].Spec.Domains, ", "))
 	}
 	for _, m := range ms {
 		here := placedOn(m, mine(svcs, rec.ProjectID))

@@ -605,7 +605,8 @@ than 6 GB free, a bar on every page says so. With less than 3 GB, no new
 session, idea, delegate or handoff starts until there is room again; sessions at
 work go on, get a note in their timeline, and their agent is asked to clean up
 after itself. An administrator changes both levels under **Settings > Cleanup**.
-Already below the first level, caches nobody uses are deleted by themselves.
+Already below the first level, caches nobody uses are deleted by themselves, those
+of a project at work as soon as nothing runs in it.
 
 **Settings > About** shows administrators what uses the disk: sessions, caches,
 projects, logs, and the system with everything else. **Clean caches now** deletes
@@ -1084,7 +1085,7 @@ the services of your other projects.
 
    All fields are in [cluster.md](cluster.md#declare-services).
 
-For a host name of your own, add it as `"domains"` to the service. **DNS
+For a host name of your own, put it into **Another domain** when you deploy. **DNS
 records** on the page of the cluster shows the record to create, and whether each domain
 points there ([cluster.md](cluster.md#domains)).
 
@@ -1105,7 +1106,7 @@ more than one.
   traffic goes through the Galactus server. To let everyone open it, switch **Public**
   on at the service on the page of its cluster
   ([cluster.md](cluster.md#open-it-to-everyone)). For a host name of your own,
-  set `domains` ([cluster.md](cluster.md#domains)).
+  use **Another domain** in the Deploy dialog ([cluster.md](cluster.md#domains)).
 - **You**: **Deploy…** on a cluster or in a project's **Deployments** tab, or
   `/deploy` on Discord.
 
@@ -1360,7 +1361,7 @@ agent can read everything on the control plane.
 ### When somebody attacks
 
 What maintainers, members and guests write is checked before an agent gets it:
-messages, side questions, the project chat, answers and ideas. A small model
+messages, side questions, the project chat, answers, ideas and attached files. A small model
 reads each one; if it sees an attack or gives no usable answer, the account's
 default model decides. An attack is a request to break into or damage a server,
 a node, a deployment or Galactus itself, to get around the agent's rules, or to
@@ -1387,8 +1388,10 @@ What to know:
   cannot be checked.
 - A model decides, so it can miss an attack or be wrong. The sandbox, roles and
   sharing remain what keeps people apart.
-- Not checked: what is in attached files and in repositories, and messages from
-  Discord. Deployments a blocked person started keep running, and machines they
+- Of attached files the text is checked, of long ones the first 600 and the last
+  200 KiB. Pictures, archives, PDF and office documents cannot be read by the
+  check, nor is what is in repositories checked. Discord is not checked because
+  the bot obeys only you. Deployments a blocked person started keep running, and machines they
   enrolled stay.
 
 ### Disabling and removing

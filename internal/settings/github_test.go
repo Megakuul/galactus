@@ -189,9 +189,15 @@ func TestGitHubApps(t *testing.T) {
 	app := core.GitHubApp{AppID: "1", URL: "https://github.test/apps/g", Installations: []core.GitHubInstallation{
 		{ID: 1, Owner: "acme", Missing: []string{}}, {ID: 2, Owner: "gone", Suspended: true, Missing: []string{}},
 	}}
+	if HasGitHubAccess(cfg) {
+		t.Error("access without a token or an app")
+	}
 	a, err := s.AddGitHubApp("g", "KEY\nLINES", app)
 	if err != nil || strings.Join(a.Owners, ",") != "acme" {
 		t.Fatalf("added %+v, %v", a, err)
+	}
+	if !HasGitHubAccess(cfg) {
+		t.Error("an app does not count as access")
 	}
 	keyFile := s.appKey(a.ID)
 	if m := mode(t, keyFile); m != 0o600 {

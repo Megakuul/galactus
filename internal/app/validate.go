@@ -235,9 +235,9 @@ func checkSecrets(r *Report, cfg config.Config) {
 	}
 
 	if cfg.GitHubTokenFile == "" {
-		// A token entered in the console lives in the data directory.
-		if fi, err := os.Stat(filepath.Join(settings.Dir(cfg), "github-token")); err != nil || fi.Size() == 0 {
-			r.warnf("github_token_file is not set: projects cannot be cloned from, pushed to or created on GitHub until a token is set in the console under Settings > Integrations")
+		// Tokens and apps entered in the console live in the data directory.
+		if !settings.HasGitHubAccess(cfg) {
+			r.warnf("github_token_file is not set: projects cannot be cloned from, pushed to or created on GitHub until a token or a GitHub App is set in the console under Settings > Integrations")
 		}
 	}
 }

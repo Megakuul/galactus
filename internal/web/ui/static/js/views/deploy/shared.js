@@ -7,7 +7,7 @@ import * as api from '../../core/api.js';
 import * as data from '../../core/data.js';
 import { sheet, confirm, busy, field, select, toggle, setting, note, toast, toastError, errorBox } from '../../ui/kit.js';
 import { fmtDuration, secondsBetween, isZeroTime, shortID, shortCommit } from '../../lib/format.js';
-import { rollbackCommit, projectURL, addressName, addressProblem } from '../../lib/cluster.js';
+import { rollbackCommit, projectURL, addressName, addressProblem, ownDomains, readDomains, domainsProblem } from '../../lib/cluster.js';
 
 export const ENDED = new Set(['live', 'failed', 'rolled_back', 'canceled']);
 export const inProgress = (d) => !!d && !ENDED.has(d.state);
@@ -188,6 +188,12 @@ export async function openDeploySheet(ctx, { projectID = '', clusterID = '', ref
     const nameIn = textInput({ class: 'input mono grow', maxlength: '63', 'aria-label': 'Address' });
     const nameField = checkedField('Address', h('div', { class: 'dp-address' }, nameIn, suffix),
       'Where the project is reachable, behind your Galactus login unless you make its service public. It keeps the address until you change it here.');
+    // Host names of the user's own, only sent when changed here.
+    const domainsIn = textInput({ class: 'input mono', placeholder: 'app.example.org', inputmode: 'url', autocapitalize: 'none', spellcheck: 'false' });
+    const domainsField = checkedField('Another domain (optional)', domainsIn,
+      'A domain of your own that leads to the project as well. Everyone can open it, without a login. Its DNS record has to point to the cluster, whose page shows what to enter.');
+    let domainsTyped = false;
+    domainsIn.addEventListener('input', () => { domainsTyped = true; domainsField.setError(''); });
     let typed = false;
     const suggest = () => {
       suffix.textContent = `.${domainNow()}`;
@@ -195,6 +201,7 @@ export async function openDeploySheet(ctx, { projectID = '', clusterID = '', ref
       const p = data.projects.get(projectSel.value);
       const url = projectURL(data.clusters.get(clusterSel.value), projectSel.value);
       if (!typed) nameIn.value = url ? new URL(url).hostname.split('.')[0] : '';
+      if (!domainsTyped) domainsIn.value = ownDomains(data.clusters.get(clusterSel.value), projectSel.value).join(', ');
       nameIn.placeholder = p ? addressName(p.slug || p.name) : 'name';
     };
     suggest();
@@ -216,11 +223,14 @@ export async function openDeploySheet(ctx, { projectID = '', clusterID = '', ref
       const address = nameIn.value.trim().toLowerCase();
       const wrong = address && addressProblem(address);
       if (wrong) nameField.setError(wrong);
-      if (!projectSel.value || !cluster || wrong) return;
+      const domains = readDomains(domainsIn.value);
+      const wrongDomain = domainsTyped ? domainsProblem(domains, data.meta.value?.preview_domain, cluster?.domain) : '';
+      if (wrongDomain) domainsField.setError(wrongDomain);
+      if (!projectSel.value || !cluster || wrong || wrongDomain) return;
       const d = await busy(go, async () => {
         errEl.replaceChildren();
         try {
-          return await api.deploy.start({ project_id: projectSel.value, session_id: session ? session.id : undefined, cluster: cluster.id, ref: refIn.value.trim(), address: (domainNow() && address) || undefined, skip_backup: skip.input.checked });
+          return await api.deploy.start({ project_id: projectSel.value, session_id: session ? session.id : undefined, cluster: cluster.id, ref: refIn.value.trim(), address: (domainNow() && address) || undefined, domains: domainsTyped ? domains : undefined, skip_backup: skip.input.checked });
         } catch (err) {
           if (err.status !== 409) throw err;
           // The refusal may be about something else than another deployment.
@@ -248,6 +258,7 @@ export async function openDeploySheet(ctx, { projectID = '', clusterID = '', ref
         session ? h('p', { class: 'muted small' }, 'Deploys the tip of ', h('span', { class: 'mono' }, session.branch || 'the session branch'), '.') : projectField,
         clusterField,
         nameField,
+        domainsField,
         session ? null : field('Commit or ref', refIn, 'A commit hash, branch or tag. Empty deploys the tip of the default branch.'),
         h('div', { class: 'dp-box' }, setting('Skip the backup', 'Services that keep data are backed up first, and a failed backup stops the deploy.', skip)),
         skipNote, errEl,

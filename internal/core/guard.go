@@ -16,6 +16,7 @@ const (
 	GuardChat     = "chat"     // the project chat
 	GuardQuestion = "question" // the answer to an agent's question
 	GuardIdea     = "idea"     // an idea written down
+	GuardFile     = "file"     // a file attached to any of these
 	GuardAgent    = "agent"    // reported by the agent that read it
 )
 

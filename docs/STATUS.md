@@ -135,8 +135,7 @@ D35); the node helper can install itself as a user service and refuse
 unisolated jobs (D33, levels: D70), and the scheduler places no job on a node that does;
 projects show an icon found in their repository (D104; tried on 32 public
 repositories: 25 icons, the other 7 have no mark of their own in the tree. The
-owner's own projects cannot be reached from a session, so they were not looked
-at; galactusd logs "project icon" with the file it took, or "none found");
+owner confirmed that all of their projects show the right icon; galactusd logs "project icon" with the file it took, or "none found");
 jobs survive the loss of their machine, or too little memory, by running
 again (D36, D63); the Go build of the flake has one derivation per package
 (D62, `nix/go.nix`).
@@ -472,11 +471,15 @@ Tests use small stand-in files and a made-up reading of the free space.
 - On the real server the shared store and the Go cache variables were seen in a
   session after the updates.
 
+Seen on the real server on 2026-12-24, from inside a session: a day of work by
+many sessions on one project left 7.9 GB in its shared Nix store and 3.4 GB in
+its Go caches (one session alone had 3.5 GB before), and the systems of old
+generations are gone from its Nix store. The disk was at 82 %.
+
 Never tried on the real server: measuring its disk and the button there, so how
-long both take is not known; a disk that really gets short; the first sweep
-over its old sessions; the shared store with a whole devShell in it and with many
-sessions at once; the deletion of its 44 system generations, which happens at the
-first self-update after the one that brings it.
+long both take is not known; a disk that really gets short, and with it the
+deletion of caches by itself; the first sweep over its old sessions was not
+looked at.
 
 ### Memory figures in the fleet: what was run
 
@@ -541,10 +544,12 @@ too long for the unix sockets of `internal/app` and `cmd`.
   on another disk (`TestCleanCachesOnDisk`).
 - The backup leaves out the caches of projects: only the setting, no backup was made.
 
-Not run: the real server, whose second disk (`sdb`, 40 GB, no partitions) was
-seen but not what is on it; how long counting the sizes takes there; a disk
-that fails while sessions use it; a backup and restore with further disks. The caches of a
-project that has some already stay on the main disk until they are deleted
+On the real server the second disk (`sdb`, 40 GB) was in use on 2026-12-24: seen
+from a session, it is mounted as ext4 and about 20 GB were written to it. Its
+mount point and the page there were not seen.
+
+Not run: how long counting the sizes takes there; a disk that fails while
+sessions use it; a backup and restore with further disks. The caches of a project that has some already stay on the main disk until they are deleted
 after a week without a session; only new ones are placed.
 
 ### Backups in the console: what was run
@@ -608,9 +613,9 @@ ID, so its servers, services and backups stay as they are.
   API, the CLI, the MCP tools and the Discord commands with fakes. The change of
   the old records was never run on a copy of the real server's data.
 - `internal/e2e` (`TestClusters`): galactusd and a session as processes, a
-  server that is no cluster machine refused. Run without bubblewrap only,
-  because the nodes' containers do not let it set a hostname; so that a session
-  cannot read the SSH keys was not checked in this run.
+  server that is no cluster machine refused, and no SSH key readable for a
+  session. In bubblewrap on a node, with a wrapper that leaves out the host name
+  and a `/proc` of its own.
 - Placement, deployments that fail halfway, moves, failover, emptying, restarts
   of galactusd: `internal/deploy/cluster_test.go`, against fake servers. The
   scripts for the servers run there in a real shell with stand-ins for
@@ -636,10 +641,10 @@ ID, so its servers, services and backups stay as they are.
   step, because the installer expects port 22 and the test has another.
 - The Clusters tab in headless Chromium against the demo server, wide and
   phone-sized: create, rename, add and install a server, deploy, rollback, audit
-  log, links from before. Move, start from the backup, empty and restore were
-  driven there before D92 only; deleting a cluster never was.
+  log, links from before. On 2026-12-24 also: delete a cluster, move a service,
+  start one from its backup, restore a snapshot, empty a server.
 
-- **Updates of the base system** (D114): in the same test with three virtual
+- **Updates of the base system** (D115): in the same test with three virtual
   servers, with the real update program, a real switch and a control plane that
   looks at them all the time. It waits for a deployment, switches without
   restarting the services, waits with the restart for a new kernel while another
@@ -686,7 +691,8 @@ turn moved to another account, and logins are renewed by one process at a time.
   provider that does not answer; a wiped file and a refused login with a
   backup; a login that is cancelled; a renewal cut off by a crash; switching
   with and without the conversation, no account left, a restart while waiting,
-  access rules, the project chat.
+  access rules, the project chat, a login lost in background work, a side
+  question (it says so and is asked again; it does not switch by itself).
 - **With the real binaries, made-up tokens and local servers** in place of the
   providers: what Claude Code 2.1.354 and Codex 0.179.0 say and leave behind
   when a renewal is refused or not answered; Codex 0.177.4 renewing for two
@@ -705,9 +711,10 @@ turn moved to another account, and logins are renewed by one process at a time.
     it keeps the login, and what its sessions do when they renew side by side,
     which nothing prevents;
   - the notification on a real phone and on real Discord.
-- The console: the Accounts page with an account that needs a login was looked
-  at in headless Chromium against the demo server. The pickers, the card on
-  Home and the banner in a session have tests of their logic only.
+- The console, with an account that needs a login, was looked at in headless
+  Chromium against the demo server: the Accounts page, the card on Home, a new
+  session, the handoff dialog and the banner in a session. The login itself was
+  not gone through there.
 - `internal/e2e` in a sandbox with 3.8 GB of memory: all pass but
   `TestIsolation`, `TestManySessions` and `TestRestart`, which fail there in
   the same way without this work; `TestRunInProjectFlake` and `TestLiveLimits`
@@ -733,6 +740,15 @@ Built on 2026-12-24 (`docs/cluster.md`, "The address of a project").
 Not run: a real agent with the task (whether it packages an arbitrary project
 well), a WebSocket through an address, a certificate for one from Let's
 Encrypt, and the Discord command against Discord.
+
+### Domains of the user's own in the Deploy dialog (D114): what was run
+
+Built on 2026-12-24. Given, kept over a restart, a rollback and an agent's
+deployment, taken away, refused, and given before the project has a
+`galactus.json`: `internal/deploy` against fake servers. The field in headless
+Chromium against the demo server. Routing and certificates are those of
+declared `domains`, which `checks.cluster` covers. Not run: a real domain given
+this way.
 
 ### Services open to everyone (D109): what was run
 
@@ -776,8 +792,8 @@ Built on 2026-12-24 (`docs/cluster.md`, "The domain of a cluster").
   is meanwhile: `internal/deploy/certs_test.go` with a stand-in for the
   authority. The question about the login: `internal/preview` (`TestClusterGate`).
 - The button, the sheet, the wildcard record and the Deploy dialog: headless
-  Chromium against the demo server, wide and phone-sized. Saving the sheet was
-  not clicked there.
+  Chromium against the demo server, wide and phone-sized; also a
+  domain saved, refused and taken away, without the passkey prompt.
 
 Not run: a real domain with real DNS, a certificate from Let's Encrypt, the
 renewal of one on servers, and a browser going to the next server when one is gone.
@@ -827,17 +843,27 @@ Finished and committed:
 - The judge's process in the bubblewrap sandbox on the control plane: with the
   stand-in CLI (`TestJudgeInTheSandbox`), and with the real Claude and Codex CLIs
   without a login, which start and are recognised as logged out.
-- `internal/e2e` on two nodes: every test that fails with this change (28, their
-  containers do not let the sandbox start) also fails without it.
+- The whole way in the assembled control plane with sandboxes, passkeys and the
+  stand-in CLI (`internal/e2e`, `TestAttackerIsBlocked`): a member asks for an
+  attack, the agent never gets it, their running session stops, they are logged
+  out and cannot log in; the administrator reads why and unblocks them, a
+  maintainer may do neither; the administrator's same message goes through.
+- Attached files (`TestGuardFiles`, `TestFileText`); their wording was put to the
+  real Claude CLI with 5 files (a server log, a spec, a pentest report, two
+  attacks): `haiku` and the default model were right on all.
+- All of `internal/e2e` on a control plane with bubblewrap: passes except
+  `TestRestart` and `TestManySessions`, which fail in the same place on `main`
+  (two cores). `TestLiveLimits` and `TestRunInProjectFlake` are skipped there.
 
 - After merging isolated projects: the judge only uses accounts the project
   allows, and deleting a project takes it and the message out of the reports
   (who was blocked and why stays with the user).
 
-**Not run:** the whole way in a real galactusd (the judge in the sandbox with a
-real login, a real person being blocked), a verdict from Codex or Antigravity, a push to a real device, the Discord notice.
+**Not run:** a real installation (the judge in the sandbox with a real login, a
+real person being blocked), a verdict from Codex or Antigravity, a push to a real device, the Discord notice.
 
-Known limits: files, repositories and Discord messages are not judged; the
+Known limits: pictures, archives, PDF, the middle of files over 800 KiB and
+repositories are not judged; the
 Antigravity judge uses the account's own settings directory; deployments a
 blocked user started go on and their nodes stay enrolled.
 
@@ -906,11 +932,15 @@ beside the same tests on `main`: nothing else fails that does not fail there.
 - Real, on 2026-12-24: an Antigravity 1.6.2 delegate generated a picture and
   copied it into the working tree of its parent (1344x756, JPEG).
 - Real, with the installed control plane: `galactus imagine` with two variants
-  made two pictures, each true to its variant. Two earlier runs were refused, by
-  the account's quota for pictures and by a lack of capacity at Google; both
-  ended with exit 69 and Google's text.
+  made two pictures; the one that was opened matched its variant. Three other
+  runs were refused, by the account's quota for pictures or by a lack of
+  capacity at Google; all ended with exit 69 and Google's text.
 - Real: a Codex delegate given a picture with `--file` described what it shows.
-  **Not run:** a whole project from the first request over the pick to the
+- Real: a Claude Opus delegate given a picture of this repository with `--file`
+  built it as a WebGL scene in one HTML file, without using the picture itself.
+  Rendered in Chromium at 1672x941 and compared by eye: the same composition,
+  with simpler surfaces.
+- **Not run:** a whole project from the first request over the pick to the
   finished build, and whether agents choose to show pictures when they should.
 - `internal/e2e` (`TestPickAPicture`): an agent asks with two pictures and ends
   its turn, the pick arrives as its next message. The whole suite passed without
@@ -919,8 +949,8 @@ beside the same tests on `main`: nothing else fails that does not fail there.
 - Chromium against the demo, 1300 and 400 px wide: pictures on Home and in a
   session, the large view, picking from there closes the question.
 - Discord with the fake API only.
-- An answer given after a handoff goes to the session that asked. If that one
-  is closed, the successor has to fetch it with `galactus answer`.
+- An answer given after a handoff reaches the session that goes on
+  (`TestFollowUpAnswerAfterHandoff`).
 
 ## Backlog
 
@@ -1052,9 +1082,7 @@ and the line in a session's side panel were looked at in headless Chromium
 against the demo server, light; the settings also phone-sized. The tests that need bubblewrap were
 not run for this: the job containers of the nodes refuse to set a hostname. A
 session of a blocked user is left alone until they are unblocked (tested with a
-stand-in guard). `TestCommitsOfTwoUsers/bare` fails with and without this
-change: since the guard (D111) the stand-in CLI gives no verdict on the second
-user's message. Not seen: how well a real agent judges itself, and what a check
+stand-in guard). Not seen: how well a real agent judges itself, and what a check
 costs. A
 turn that hangs without output is still only reported as stalled. Discord
 announces the end of a check like that of any turn; web push does not.

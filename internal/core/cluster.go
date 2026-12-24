@@ -141,6 +141,9 @@ type ClusterService struct {
 	// AddressError is why that address does not work under the cluster's
 	// domain yet, or will not for much longer.
 	AddressError string `json:"address_error,omitempty"`
+	// OwnDomains are the host names the user gave the project when deploying
+	// (DeployRequest.Domains). Those in use are in Spec.Domains.
+	OwnDomains []string `json:"own_domains,omitempty"`
 	// Published: everyone can open URL, without a login.
 	Published bool `json:"published,omitempty"`
 }

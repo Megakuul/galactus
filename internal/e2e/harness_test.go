@@ -630,6 +630,8 @@ func (s *Stack) login() *Client {
 		return c
 	}
 	c.register(s.setupToken(), "e2e")
+	// The sessions of a test are tiny: a small /tmp must not refuse them.
+	c.call("PUT", "/disk", core.DiskSettings{}, nil)
 	s.mu.Lock()
 	s.user = c
 	s.mu.Unlock()

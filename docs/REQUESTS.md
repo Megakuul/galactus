@@ -293,13 +293,13 @@ i feel like isolation does weird things. one of the fleet nodes now says refuses
 
 **Audit:** [x] Jobs no longer go to a node that refuses them, `galactus nodes`
 says "refuses jobs" instead of "online", and the helper names the NixOS option
-that is missing, also while it is being set up. Tested; the new helper has not run on the two machines.
+that is missing, also while it is being set up. Both NixOS machines run podman now and took jobs
+in containers. Jobs on `linus.desktop.home` had no `/bin/sh`: a NixOS update had
+turned `/bin` into a link while the helper ran. The helper now follows such a
+change before every job; tested, not yet run on the desktop.
 
-- [ ] **For the owner:** `linus.laptop.nix` and `linus.desktop.home` were enrolled
-  with "Only run jobs in containers" and have only Docker with a root daemon.
-  Update and restart the helper on each: since D70 it brings podman along. Or
-  allow jobs without isolation there with `galactus-node config --isolation=none`.
-  Nothing else can (D33).
+- [ ] **For the owner:** until the helper on `linus.desktop.home` is updated,
+  restarting it once is enough: `systemctl --user restart galactus-node`.
 
 ### Written down as an idea, started 2026-12-23 (isolation levels)
 the current power fleet node and also the macos thing say not isolated... why not? help me understand? Can you make nodes configurable that I can say e.g. "no isolation" "strong isolation" or something like this to decide how strong the isolation is based on if the machine otherwise contains critical data or workloads? (e.g. that no isolation is just fine e.g. on mac or on a windows or on a server but that I can like make the security very strong and maybe even layered for personal machines that contain tokens etc)?
@@ -412,9 +412,7 @@ Nix stores included; it now also works on further disks. [x] All disks are used:
 free ones are taken by themselves, those with data are listed and left alone
 (D91). What was tested is in `docs/STATUS.md`.
 
-- [ ] **For the owner:** look at Fleet > This server after the update. If the
-  server's second disk (40 GB, `sdb`) is listed as **Not used**, it has something
-  on it; the page shows why and how to hand it over.
+- [x] The server's second disk (40 GB, `sdb`) is in use since the update.
 
 ### Written down as an idea, started 2026-12-23 (Profile and Settings)
 weird bug in the settings tab: if i say create signing key it asks for confirmation but that confirmation thing is BEHIND the settings wtf. Also while fixing this: please also change settings to have a settings (which is only for admins and also contains rbac or instance settings) and one for the user (user profile settings like commit things) split this up cleanly... what I dont need anymore on the other hand is the search button in the left bottom bar
@@ -515,13 +513,20 @@ deployments of projects is now not fully perfect integrated into the galactus ha
 deployed yet gets a session that sees to it (D103, `docs/cluster.md`). What was
 tested is in `docs/STATUS.md`.
 
+Asked whether the dialog should have a switch "open to everyone": "no just
+deploy to preview domain if i use deploy and allow me optionally to add another
+domain."
+
+**Audit:** [x] The dialog has the optional field **Another domain** (D114,
+`docs/cluster.md`, "Domains"), and no such switch.
+
 ### Written down as an idea, started 2026-12-24 (project icons)
 icon discovery in projects does not work that well always. Please check the current projects that I have and also ensure their icons are shown by updating the discovery
 
 **Audit:** [x] The discovery finds more icons and the console shows them as
-soon as they are known (D104, `docs/API.md` Revision 6). [ ] The owner's
-projects were not checked: a session reaches only its own. The log of galactusd
-says per project which file was taken ("project icon").
+soon as they are known (D104, `docs/API.md` Revision 6). [x] The owner
+looked at the project list on the console: all projects show the right icon.
+The log of galactusd says per project which file was taken ("project icon").
 
 ### Written down as an idea, started 2026-12-24 (isolated projects)
 can you allow me to create "isolated" projects: specify exactly what accounts can be used for a project, ensure all traces are isolated, delete a project (keeping the GitHub repository) with no traces left on this machine or the subscription, as far as possible. Also enable CLAUDE_CODE_SKIP_PROMPT_HISTORY=1 for all projects, and the same for Codex and Antigravity
@@ -560,8 +565,9 @@ please ensure that you configure the harness for everything so that if a user on
 but administrators writes is checked before an agent gets it; an attack blocks
 its author, stops their sessions and jobs, and is reported with message and
 reason under Settings > Security reports, where it can be undone (D111). [x] An
-administrator is never checked or blocked. [ ] Files, repositories and Discord
-messages are not checked. [ ] Not yet run in a real installation. What was tested
+administrator is never checked or blocked. [x] Attached files
+too, by their text. [ ] Not checked: pictures, archives, PDF, and what is in
+repositories. What was tested
 is in `docs/STATUS.md`.
 
 ### Written down as an idea, started 2026-12-24 (sessions that stop too early)
@@ -591,7 +597,7 @@ is in `docs/STATUS.md`.
 Ensure that galactus deployment cluster nodes are automatically updated from upstream version of their nix flake
 
 **Audit:** [x] They follow their flake at night, wait for deployments and
-backups, and go back when something does not run afterwards (D114,
+backups, and go back when something does not run afterwards (D115,
 `docs/cluster.md`, "Updates of the servers"). Servers installed before need the
 command there once. For a new kernel they restart at night, as the owner
 answered. What was tested is in `docs/STATUS.md`.

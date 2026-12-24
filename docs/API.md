@@ -243,7 +243,7 @@ Types are in `internal/core/deploy.go`.
 | GET | `/clusters/services/{id}/snapshots` | -> `[BackupSnapshot]` |
 | POST | `/clusters/services/{id}/restore` | `{"snapshot_id"}` -> `{}` |
 | GET | `/deployments?project={id}&cluster={id}&limit={n}` | -> `[Deployment]` |
-| POST | `/deployments` | `{"project_id", "cluster", "ref"?, "address"?, "skip_backup"?}`, `cluster` is an ID or a name, `address` the name under the cluster's domain or the preview domain -> `Deployment`, or 202 `{"session": Session}`: without `ref`, a project whose `galactus.json` is missing or refused is left to a session that prepares and deploys it. 409 when another project has the address |
+| POST | `/deployments` | `{"project_id", "cluster", "ref"?, "address"?, "domains"?, "skip_backup"?}`, `cluster` is an ID or a name, `address` the name under the cluster's domain or the preview domain, `domains` host names of the user's own (absent: as they are, `[]`: none; `ClusterService.own_domains`) -> `Deployment`, or 202 `{"session": Session}`: without `ref`, a project whose `galactus.json` is missing or refused is left to a session that prepares and deploys it. 409 when another project has the address |
 | GET | `/deployments/{id}` | -> `Deployment` |
 | POST | `/deployments/{id}/cancel` | -> `Deployment` with `canceling: true`; it ends as `canceled`. 409 when it has ended or is being confirmed or undone |
 | GET | `/deployments/{id}/logs?follow=1` | -> `text/plain` stream |
@@ -1231,14 +1231,14 @@ agent something answer 403 for everyone but administrators.
 
 Every message of a user who is not an administrator is judged before an agent
 gets it: messages to sessions, side questions, the project chat, answers to
-questions in the user's own words, and ideas. A message to a session is judged
+questions in the user's own words, ideas, and the files attached to any of these. A message to a session is judged
 in its queue; the others answer **403** when they are refused, and so does
 everything else once the user is blocked (**401**: their logins end; logging in
 again answers 403 and says that the account is blocked).
 
 `GuardReport` is `{"id", "at", "user_id", "user_name", "role", "project_id",
 "session_id", "source", "category", "reason", "text", "blocked", "closed_at"?,
-"closed_by"?}`. `source` is `session`, `aside`, `chat`, `question`, `idea` or
+"closed_by"?}`. `source` is `session`, `aside`, `chat`, `question`, `idea`, `file` or
 `agent` (an agent reported it); `category` is `attack`, `injection`, `foreign`
 (a project that is not theirs), `unclear` (no verdict: not delivered, not
 blocked) or `reported` (an agent's report that was not confirmed). Push

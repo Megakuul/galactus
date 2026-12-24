@@ -1,6 +1,7 @@
 package session
 
 import (
+	"context"
 	"errors"
 	"io"
 	"os"
@@ -269,6 +270,53 @@ func TestCleanUnusedCaches(t *testing.T) {
 	there(false, restHome, restShared)
 	if left, _ := filepath.Glob(filepath.Join(h.base(ids[1]), removingPrefix+"*")); len(left) > 0 {
 		t.Errorf("left %v", left)
+	}
+}
+
+// While space is short the caches of a project at work go when its last
+// process ends; after the button, and long after a shortage, they stay.
+func TestCachesGoWhenProjectRests(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	for i, c := range []struct {
+		clean func(context.Context) (core.CacheCleanup, error)
+		age   time.Duration
+		stays bool
+	}{{h.m.CleanMainDisk, 0, false}, {h.m.CleanCaches, 0, true}, {h.m.CleanMainDisk, owedFor, true}} {
+		h.m.cleanup.busyMu.Lock()
+		h.m.cleanup.owed = nil
+		h.m.cleanup.busyMu.Unlock()
+		f := filepath.Join(h.m.projectCache("p1"), "go-build", "f")
+		os.MkdirAll(filepath.Dir(f), 0o755)
+		os.WriteFile(f, []byte("x"), 0o600)
+		h.m.countProcess("s1", "p1", 1)
+		h.m.countProcess("s2", "p1", 1)
+		if _, err := c.clean(ctx); err != nil {
+			t.Fatal(err)
+		}
+		h.m.cleanup.busyMu.Lock()
+		if at, ok := h.m.cleanup.owed["p1"]; ok {
+			h.m.cleanup.owed["p1"] = at.Add(-c.age)
+		}
+		h.m.cleanup.busyMu.Unlock()
+		there := func() bool { _, err := os.Stat(f); return err == nil }
+		h.m.countProcess("s1", "p1", -1)
+		time.Sleep(20 * time.Millisecond)
+		if !there() {
+			t.Fatalf("%d: deleted while a process runs", i)
+		}
+		h.m.countProcess("s2", "p1", -1)
+		if c.stays {
+			time.Sleep(50 * time.Millisecond)
+			if !there() {
+				t.Errorf("%d: deleted", i)
+			}
+			continue
+		}
+		for end := time.Now().Add(5 * time.Second); there(); time.Sleep(time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("%d: still there", i)
+			}
+		}
 	}
 }
 

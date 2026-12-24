@@ -530,7 +530,7 @@ func (s *Service) start(ctx context.Context, it item) error {
 	s.mu.Unlock()
 	aerr := s.deps.Ideas.AssignIdeaAuto(ctx, idea.ID, x.ID)
 	if err == nil && files {
-		err = s.deps.Sessions.Send(core.WithActor(ctx, idea.UserID), x.ID, s.deps.Files.AddIdeaFiles(ctx, x.ID, idea.ID, text))
+		err = s.deps.Sessions.Send(core.WithActor(ctx, idea.UserID), x.ID, s.deps.Files.AddIdeaFiles(core.WithActor(ctx, idea.UserID), x.ID, idea.ID, text))
 	}
 	s.deps.Log.Info("autoidea: started an idea", "idea", idea.ID, "session", x.ID, "project", idea.ProjectID, "account", x.AccountID)
 	return errors.Join(err, aerr)
