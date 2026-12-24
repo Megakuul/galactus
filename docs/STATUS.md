@@ -770,8 +770,8 @@ Built on 2026-12-24 (`docs/cluster.md`, "The domain of a cluster").
   is meanwhile: `internal/deploy/certs_test.go` with a stand-in for the
   authority. The question about the login: `internal/preview` (`TestClusterGate`).
 - The button, the sheet, the wildcard record and the Deploy dialog: headless
-  Chromium against the demo server, wide and phone-sized. Saving the sheet was
-  not clicked there.
+  Chromium against the demo server, wide and phone-sized; also a
+  domain saved, refused and taken away, without the passkey prompt.
 
 Not run: a real domain with real DNS, a certificate from Let's Encrypt, the
 renewal of one on servers, and a browser going to the next server when one is gone.
