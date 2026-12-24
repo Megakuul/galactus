@@ -592,3 +592,13 @@ Overhaul the addresses of deployed projects: configure the domain per cluster in
 domain of a cluster"). [x] Certificates, login, public addresses, redirect of
 old ones. [ ] Not yet used with a real domain and Let's Encrypt. What was tested
 is in `docs/STATUS.md`.
+
+### Written down as an idea, started 2026-12-22 (clusters)
+deployment is incorrectly structured.... I want to create clusters then add multiple nodes to them then I want galactus to push the nixos data planes to them and ensure they can orchestrate and failover software automatically between them if that makes sense
+
+**Audit:** [x] Done by the clusters of D66 and D92 (`docs/cluster.md`): created
+under Deploy, any number of servers, installed by Galactus, services placed and
+moved by galactusd. A stateless service of a server that is gone moves by
+itself after three minutes; one with data waits for the owner. A first version
+of this request, with Pacemaker deciding on the servers and built on deployment
+targets, was finished on 2026-12-22 but not shipped: targets were removed.
