@@ -1,7 +1,6 @@
 package session
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -22,22 +21,19 @@ import (
 // settings (agent.PrivateConfig.SeedConfig) and kept for the session's
 // life, so its conversations resume across the idle stop, a crash and a
 // restart of galactusd, and nothing it writes there reaches another session.
-// Only the login terminal works in the account's directory itself.
 //
-// The credential files are the exception, in both directions, because the
-// CLIs rewrite them when they refresh an OAuth token: syncCredentials copies
-// the account's file in when it is newer and a session's file back when it
-// is newer and still looks like a credential file. Nothing else ever goes
-// back. Files are copied rather than bound into the sandbox because a CLI
-// that replaces the file by rename (Codex does) cannot do that on a mount
-// point.
+// The exception is the login: a session has a credential file with the
+// account's access token but not its refresh token, so its CLI cannot renew
+// the login, and nothing a session writes ever reaches the account
+// (credentials.go). The file is copied rather than bound into the sandbox
+// because a CLI that replaces it by rename (Codex does) cannot do that on a
+// mount point.
 
-// credSync is how often credential files are carried between a working
-// session and its account. A variable so tests can shorten it.
+// credSync is how often working sessions are given their account's current
+// login, and logins looked at for renewal. A variable so tests can shorten it.
 var credSync = 5 * time.Second
 
-// credMu serialises credential copies of all sessions: two sessions of one
-// account may refresh at the same moment.
+// credMu serialises reading and writing credential files.
 var credMu sync.Mutex
 
 // prepareConfig decides where the session's CLI keeps its files and, for a
@@ -70,27 +66,26 @@ func (r *run) prepareConfig() error {
 	return os.Rename(tmp, r.configDir)
 }
 
-// syncCredentials carries credential files between the account's directory
-// and the session's private one. It is cheap when nothing changed.
+// syncCredentials gives the session the access token its account has now. It
+// is cheap when nothing changed.
 func (r *run) syncCredentials() {
 	pc, ok := r.adapter.(agent.PrivateConfig)
 	if !ok {
 		return
 	}
+	if _, err := r.m.accountCredential(pc, r.acct()); err != nil { // restores a backup
+		r.m.log.Warn("session: reading the account's login", "session", r.id, "err", err)
+	}
 	credMu.Lock()
 	defer credMu.Unlock()
 	// Read under the lock: while the account is changed neither holds.
-	account := r.acct()
-	for _, name := range pc.CredentialFiles() {
-		if err := syncCredential(pc, account.ConfigDir, r.configDir, name); err != nil {
-			r.m.log.Warn("session: carrying the credential file", "session", r.id, "file", name, "err", err)
-		}
+	if err := syncCredential(pc, r.acct().ConfigDir, r.config()); err != nil {
+		r.m.log.Warn("session: copying the account's login", "session", r.id, "err", err)
 	}
 }
 
 type credFile struct {
 	data  []byte
-	mtime time.Time
 	valid bool
 	found bool
 }
@@ -123,12 +118,12 @@ func readCredential(pc agent.PrivateConfig, dir, name string) (credFile, error) 
 	if err != nil || len(data) > agent.MaxCredentialSize {
 		return credFile{found: true}, nil
 	}
-	return credFile{data: data, mtime: fi.ModTime(), found: true, valid: pc.ValidCredential(name, data)}, nil
+	return credFile{data: data, found: true, valid: pc.ValidCredential(data)}, nil
 }
 
-// writeCredential replaces dir/name atomically, without leaving dir, and
-// gives the copy the source's time so that the two compare as equal.
-func writeCredential(dir, name string, c credFile) error {
+// writeCredential replaces dir/name atomically and durably, without leaving
+// dir.
+func writeCredential(dir, name string, data []byte) error {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return err
@@ -145,12 +140,12 @@ func writeCredential(dir, name string, c credFile) error {
 	if err != nil {
 		return err
 	}
-	_, err = f.Write(c.data)
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync()
+	}
 	if cerr := f.Close(); err == nil {
 		err = cerr
-	}
-	if err == nil {
-		err = root.Chtimes(tmp, c.mtime, c.mtime)
 	}
 	if err == nil {
 		err = root.Rename(tmp, name)
@@ -161,30 +156,27 @@ func writeCredential(dir, name string, c credFile) error {
 	return err
 }
 
-func syncCredential(pc agent.PrivateConfig, account, private, name string) error {
+func syncCredential(pc agent.PrivateConfig, account, private string) error {
+	name := pc.CredentialFile()
 	acc, err := readCredential(pc, account, name)
 	if err != nil {
 		return fmt.Errorf("account: %w", err)
+	}
+	if !acc.valid {
+		return nil
 	}
 	own, err := readCredential(pc, private, name)
 	if err != nil {
 		return fmt.Errorf("session: %w", err)
 	}
-	switch {
-	case acc.valid && own.valid && bytes.Equal(acc.data, own.data):
-		return nil
-	case acc.valid && (!own.valid || !own.mtime.After(acc.mtime)):
-		// The account's login is new to this session: the first start, a
-		// login by the owner, or another session refreshed the token. A
-		// session file that is no credential file is replaced too.
-		return writeCredential(private, name, acc)
-	case own.valid && acc.found:
-		// This session's CLI refreshed the token; the other sessions of
-		// the account need it. Only into an account that has a credential
-		// file: one the owner removed is not brought back by a session.
-		return writeCredential(account, name, own)
+	if !own.valid {
+		own.data = nil
 	}
-	return nil
+	want := pc.SessionCredential(acc.data, own.data)
+	if own.valid && pc.ReadCredential(own.data) == pc.ReadCredential(want) {
+		return nil
+	}
+	return writeCredential(private, name, want)
 }
 
 // applyPolicy fetches the project's settings for its sessions' CLIs and

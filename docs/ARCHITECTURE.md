@@ -201,12 +201,14 @@ look, so one that is busy or gone does not hold up another.
 
 The threat is a confused or prompt-injected agent, not a hostile one (D3).
 
-- **Sessions** see their working tree, their account's config directory,
+- **Sessions** see their working tree, their CLI's own config directory,
   their own directories, `/nix/store` and a small part of `/etc`; not other
   projects, other accounts, the rest of the data directory or the host home
   (`docs/spikes/sandbox.md`). They share the host network unless the egress
-  allowlist is switched on (D24). The account's login is readable inside its
-  sessions; the CLI needs it. The sessions of one project share a Nix store
+  allowlist is switched on (D24). The account's access token is readable inside its
+  sessions; the CLI needs it. The refresh token stays outside: only one
+  process per account renews the login, on a copy, and only a complete new
+  login replaces the account's (D101). The sessions of one project share a Nix store
   they cannot write to; a nix daemon in a sandbox of its own adds to it (D85).
 - **Credentials** that are not the CLI's own stay outside: the GitHub tokens
   (only in the environment of git processes on the bare repository), the

@@ -581,7 +581,6 @@ func (r *run) runTurn(t *turn, msg message) {
 	default:
 	}
 
-	r.syncCredentials()
 	// Usage the CLI only leaves on disk, or tells when asked.
 	if end.NotLoggedIn {
 		// There is nothing to ask.
@@ -779,8 +778,6 @@ func (r *run) execute(t *turn, prompt string) (agent.TurnEnd, redo) {
 	// A token refreshed in the middle of a long turn must not wait for the
 	// turn's end to reach the account's other sessions, nor theirs to
 	// reach this one.
-	creds := time.NewTicker(credSync)
-	defer creds.Stop()
 	for {
 		select {
 		case end := <-h.turnEnd:
@@ -821,8 +818,6 @@ func (r *run) execute(t *turn, prompt string) (agent.TurnEnd, redo) {
 			h.p.Kill()
 		case <-stall.C:
 			stalledAt = r.checkStall(h, stalledAt)
-		case <-creds.C:
-			r.syncCredentials()
 		case <-r.stopped:
 			h.interrupted.Store(true)
 			h.p.Kill()
@@ -986,9 +981,8 @@ const maxStderrEvents = 200
 // ensureProc returns the process for the next turn, starting one if needed.
 // fresh tells whether it was just started.
 func (r *run) ensureProc(prompt string) (h *headless, fresh bool, err error) {
-	// Before every turn: another session may have refreshed the account's
-	// token, or the owner logged in again.
-	r.syncCredentials()
+	// Before every turn: the login may have been renewed, or have to be.
+	r.freshLogin()
 	r.mu.Lock()
 	h = r.proc
 	r.mu.Unlock()
@@ -1291,7 +1285,6 @@ func (r *run) settleIdle() {
 // A turn in progress is execute's business; this is about what the process
 // was doing besides.
 func (r *run) processGone(h *headless) {
-	r.syncCredentials()
 	r.mu.Lock()
 	lost := r.proc == h && (len(r.tasks) > 0 || r.selfTurn)
 	n := len(r.tasks)
@@ -1343,9 +1336,6 @@ func (r *run) shutdownIf(detail string, may func() bool) bool {
 		term.Close()
 	}
 	<-r.loopDone
-	// A token the CLI refreshed at the very end has to reach the account now:
-	// the session's own copy may be deleted next.
-	r.syncCredentials()
 	r.deltas.stop()
 	if r.closeSocket != nil {
 		if err := r.closeSocket(); err != nil {

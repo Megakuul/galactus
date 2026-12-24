@@ -97,9 +97,44 @@ func (Claude) ChangeAccount(account, private string) error {
 	return root.WriteFile(".claude.json", b, 0o600)
 }
 
-func (Claude) CredentialFiles() []string { return []string{".credentials.json"} }
+func (Claude) CredentialFile() string { return ".credentials.json" }
 
-func (Claude) ValidCredential(_ string, data []byte) bool {
+func (Claude) ReadCredential(data []byte) Credential {
+	var v struct {
+		OAuth struct {
+			Access  string `json:"accessToken"`
+			Refresh string `json:"refreshToken"`
+			Expires int64  `json:"expiresAt"` // milliseconds
+		} `json:"claudeAiOauth"`
+	}
+	if json.Unmarshal(data, &v) != nil {
+		return Credential{}
+	}
+	c := Credential{Access: v.OAuth.Access, Refresh: v.OAuth.Refresh}
+	if v.OAuth.Expires > 0 {
+		c.Expires = time.UnixMilli(v.OAuth.Expires)
+	}
+	return c
+}
+
+// SessionCredential: without a refresh token Claude Code works until the
+// access token expires and leaves the file alone (seen with 2.1.354). The
+// file also holds the logins of MCP servers, which are the session's own.
+func (Claude) SessionCredential(account, own []byte) []byte {
+	all := jsonObject(account)
+	login := jsonObject(all["claudeAiOauth"])
+	delete(login, "refreshToken")
+	for k, v := range jsonObject(own) {
+		all[k] = v
+	}
+	all["claudeAiOauth"], _ = json.Marshal(login)
+	b, _ := json.Marshal(all)
+	return b
+}
+
+func (Claude) DueCredential(data []byte) []byte { return setIn(data, "claudeAiOauth", "expiresAt", 1) }
+
+func (Claude) ValidCredential(data []byte) bool {
 	return jsonHasStrings(data, []string{"claudeAiOauth"}, "accessToken", "refreshToken")
 }
 

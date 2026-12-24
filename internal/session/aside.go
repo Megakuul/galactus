@@ -111,6 +111,10 @@ func (m *Manager) Aside(ctx context.Context, sessionID, asideID, question string
 		}
 		return ctx.Err()
 	case got.end != nil && got.end.NotLoggedIn:
+		if got.login != loginRefused {
+			emit(AsideEvent{Error: "The login of the " + accountName(r.acct()) + " had expired. Ask again."})
+			break
+		}
 		emit(AsideEvent{Error: "The " + accountName(r.acct()) + " has lost its login. The session moves to another account with its next turn, if there is one; ask again then, or log in under Accounts."})
 	case got.problem() != "":
 		emit(AsideEvent{Error: got.problem()})
@@ -131,6 +135,7 @@ func (m *Manager) Aside(ctx context.Context, sessionID, asideID, question string
 
 // answered is how a process that answers one question ended.
 type answered struct {
+	login loginState // set if end says the account has no login
 	// text is what the agent said, its messages separated by blank lines.
 	text    string
 	end     *agent.TurnEnd
@@ -169,7 +174,7 @@ func (a answered) problem() string {
 // end of ctx or of the session kills it.
 func (r *run) answer(ctx context.Context, spec sandbox.Spec, cmd agent.Command, started func(kill func()), emit func(AsideEvent)) (answered, error) {
 	var got answered
-	r.syncCredentials()
+	r.freshLogin()
 	p, err := r.startProcess(spec)
 	if err != nil {
 		return got, err
@@ -254,7 +259,7 @@ func (r *run) answer(ctx context.Context, spec sandbox.Spec, cmd agent.Command, 
 	handle(parser.Exit(exit.Code, got.stderr, got.stopped))
 	got.text = strings.Join(said, "\n\n")
 	if got.end != nil && got.end.NotLoggedIn {
-		r.m.loginLost(r.acct())
+		got.login = r.m.loginFailed(r.acct(), r.accessToken())
 	}
 	return got, nil
 }

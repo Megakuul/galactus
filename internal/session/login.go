@@ -73,6 +73,15 @@ func (m *Manager) loginEnded(ctx context.Context, accountID string) {
 		}
 		// That was a check from before the login ended; ask once more.
 	}
+	// A login on a stage has cleared the mark already (adoptLogin); where the
+	// CLI works in the account's directory its word is all there is.
+	adapter, err := adapterFor(account.Provider)
+	if err != nil {
+		return
+	}
+	if _, private := adapter.(agent.PrivateConfig); private {
+		return
+	}
 	if account.NeedsLogin && account.Info.LoggedIn && !account.Info.CheckedAt.Before(closed) {
 		m.setNeedsLogin(account, false, false)
 	}
@@ -107,8 +116,10 @@ func (r *run) withLogin(t *turn, msg message) (end agent.TurnEnd, retry *message
 		r.saveMetaLocked()
 	}
 	r.mu.Unlock()
+	tried := map[string]bool{}
 	switch {
 	case !stay && r.needsLogin():
+		tried[r.acct().ID] = true
 		end = lost
 	case waited || msg.Shown:
 		// The last attempt had no login; the CLI may have named a
@@ -117,9 +128,15 @@ func (r *run) withLogin(t *turn, msg message) (end agent.TurnEnd, retry *message
 	default:
 		end = r.attempt(t, msg, prompt)
 	}
-	tried := map[string]bool{}
 	for end.NotLoggedIn {
-		r.m.loginLost(r.acct())
+		// Most often the token has merely expired, or was renewed meanwhile:
+		// once per account the login is renewed and the turn runs again.
+		account, state := r.acct(), loginRefused
+		if tried[account.ID] {
+			r.m.loginLost(account)
+		} else {
+			state = r.m.loginFailed(account, r.accessToken())
+		}
 		worked = worked || r.worked.Swap(false)
 		if worked && !msg.Auto {
 			prompt = loginContinuePrompt + msg.Text
@@ -127,13 +144,15 @@ func (r *run) withLogin(t *turn, msg message) (end agent.TurnEnd, retry *message
 		if stay || stopRequested(t, r) {
 			return end, nil
 		}
-		tried[r.acct().ID] = true
-		next, err := r.otherAccount()
-		if err == nil && tried[next.ID] {
-			err = fmt.Errorf("the %s was tried already", accountName(next))
+		tried[account.ID] = true
+		if state == loginRenewed {
+			r.stopProc(true)
+			end = r.resumeElsewhere(t, msg, prompt)
+			continue
 		}
+		next, err := r.otherAccount(tried)
 		if err == nil {
-			err = r.changeAccount(next)
+			err = r.changeAccount(next, state)
 		}
 		if err != nil {
 			r.m.log.Warn("session: no account can take over from one without a login", "session", r.id, "err", err)
@@ -221,18 +240,21 @@ func (m *Manager) asUser(ctx context.Context, sessionID string) context.Context 
 	return core.WithAccountFilter(ctx, func(id string) bool { return acc.MayUse(ctx, user, core.KindAccount, id) })
 }
 
-// otherAccount picks an account of the same agent. The one the session has is
-// marked and so never the answer.
-func (r *run) otherAccount() (core.Account, error) {
+// otherAccount picks an account of the same agent, except those tried and
+// those whose login could not be renewed just now.
+func (r *run) otherAccount(tried map[string]bool) (core.Account, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	return r.m.deps.Accounts.Pick(r.m.asUser(ctx, r.id), r.session().Agent, "")
+	allowed := core.AccountFilter(r.m.asUser(ctx, r.id))
+	return r.m.deps.Accounts.Pick(core.WithAccountFilter(ctx, func(id string) bool {
+		return !tried[id] && !r.m.loginUnsure(id) && (allowed == nil || allowed(id))
+	}), r.session().Agent, "")
 }
 
 // changeAccount moves the session to another account of its agent. Nothing of
 // the old account's login may reach the new one, so the session's copy goes
 // in the same step.
-func (r *run) changeAccount(to core.Account) error {
+func (r *run) changeAccount(to core.Account, why loginState) error {
 	from := r.acct()
 	r.stopProc(true)
 	if pc, ok := r.adapter.(agent.PrivateConfig); ok {
@@ -266,7 +288,11 @@ func (r *run) changeAccount(to core.Account) error {
 	r.mu.Unlock()
 	r.saveMeta()
 	r.update(func(s *core.Session) { s.AccountID = to.ID })
-	r.note(fmt.Sprintf("The %s has lost its login. The session goes on with the %s.", accountName(from), accountName(to)),
+	lost := fmt.Sprintf("The %s has lost its login.", accountName(from))
+	if why == loginUnsure {
+		lost = fmt.Sprintf("The login of the %s has expired and could not be renewed just now.", accountName(from))
+	}
+	r.note(lost+" The session goes on with the "+accountName(to)+".",
 		map[string]any{"account": to.ID, "account_from": from.ID})
 	return nil
 }
@@ -285,10 +311,8 @@ func (r *run) replaceLogin(pc agent.PrivateConfig, to core.Account) error {
 		return err
 	}
 	defer root.Close()
-	for _, name := range pc.CredentialFiles() {
-		if err := root.Remove(name); err != nil && !os.IsNotExist(err) {
-			return err
-		}
+	if err := root.Remove(pc.CredentialFile()); err != nil && !os.IsNotExist(err) {
+		return err
 	}
 	r.mu.Lock()
 	r.account = to
@@ -300,8 +324,15 @@ func (r *run) replaceLogin(pc agent.PrivateConfig, to core.Account) error {
 // goes on by itself once there is one.
 func (r *run) noLoginText(waits bool) string {
 	a := r.acct()
+	if !r.needsLogin() {
+		text := fmt.Sprintf("The login of the %s has expired and could not be renewed just now: the provider did not answer", accountName(a))
+		if waits {
+			return text + ". The session tries again by itself."
+		}
+		return text + ". Send a message to try again."
+	}
 	text := fmt.Sprintf("The %s has lost its login", accountName(a))
-	_, err := r.otherAccount()
+	_, err := r.otherAccount(map[string]bool{a.ID: true})
 	var none *core.NoAccountError
 	if errors.As(err, &none) && !none.Until.IsZero() {
 		text += fmt.Sprintf(", and every other %s account is at its usage limit until %s", agentName(a.Provider), none.Until.Format(time.RFC3339))
@@ -316,9 +347,10 @@ func (r *run) noLoginText(waits bool) string {
 }
 
 // selfTurnLostLogin handles a turn the CLI started by itself (background
-// work) that found no login. The next turn moves to another account.
+// work) that found no login. The next turn moves to another account if the
+// login cannot be renewed.
 func (r *run) selfTurnLostLogin() {
-	r.m.loginLost(r.acct())
+	r.m.loginFailed(r.acct(), r.accessToken())
 	r.mu.Lock()
 	still := r.turn == nil && !r.closed && !r.attached && r.meta.Pause == nil
 	r.mu.Unlock()
@@ -354,7 +386,7 @@ func (m *Manager) continueLoggedOut(now time.Time) {
 		}
 		allow := core.AccountFilter(m.asUser(ctx, s.ID))
 		if !slices.ContainsFunc(accounts, func(a core.Account) bool {
-			if a.Provider != s.Agent || a.NeedsLogin {
+			if a.Provider != s.Agent || a.NeedsLogin || m.loginUnsure(a.ID) {
 				return false
 			}
 			if a.ID == s.AccountID {
@@ -382,7 +414,7 @@ func (r *run) resumeAfterLogin() {
 	}
 	r.mu.Unlock()
 	if ok {
-		r.setState(core.SessionRunning, "an account with a login is available again; the session continues")
+		r.setState(core.SessionRunning, "the session tries again to continue")
 	}
 	r.stateMu.Unlock()
 	r.kick()

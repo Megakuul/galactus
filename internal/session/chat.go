@@ -383,13 +383,16 @@ func (c *chatRun) ask(ctx context.Context) (problem string, err error) {
 			return problem, nil
 		}
 		if got.end != nil && got.end.NotLoggedIn && !got.stopped {
-			m.loginLost(account)
+			if got.login == loginRenewed && !loggedOut[account.ID] {
+				loggedOut[account.ID], resume = true, false
+				continue // on the same account, with its new login
+			}
 			loggedOut[account.ID] = true
 			if account, err = c.account(ctx); err != nil {
 				return "", err
 			}
 			if loggedOut[account.ID] {
-				return fmt.Sprintf("The %s has lost its login. Log it in again under Accounts, then ask again.", accountName(account)), nil
+				return fmt.Sprintf("The login of the %s has expired and could not be renewed just now. Ask again in a few minutes.", accountName(account)), nil
 			}
 			c.agent, resume = account.Provider, false
 			continue

@@ -47,11 +47,27 @@ func (Gemini) SeedConfig(account, private string) error {
 	return seedConfig(account, private, names...)
 }
 
-func (Gemini) CredentialFiles() []string {
-	return []string{filepath.Join(".gemini", "oauth_creds.json")}
+func (Gemini) CredentialFile() string { return filepath.Join(".gemini", "oauth_creds.json") }
+
+func (Gemini) ReadCredential(data []byte) Credential {
+	var v struct {
+		Access  string `json:"access_token"`
+		Refresh string `json:"refresh_token"`
+	}
+	if json.Unmarshal(data, &v) != nil {
+		return Credential{}
+	}
+	// No expiry: Galactus has no way to renew this login, see below.
+	return Credential{Access: v.Access, Refresh: v.Refresh}
 }
 
-func (Gemini) ValidCredential(_ string, data []byte) bool {
+// SessionCredential is the whole login: Google's refresh tokens work any
+// number of times, so each session renews for itself, in its own copy.
+func (Gemini) SessionCredential(account, _ []byte) []byte { return account }
+
+func (Gemini) DueCredential(data []byte) []byte { return data }
+
+func (Gemini) ValidCredential(data []byte) bool {
 	return jsonHasStrings(data, nil, "refresh_token", "access_token")
 }
 

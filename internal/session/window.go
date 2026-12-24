@@ -77,14 +77,13 @@ func (m *Manager) keepWindow(ctx context.Context, a core.Account) {
 	if !windowDue(a, last, now) || m.accountBusy(a.ID) {
 		return
 	}
-	run, err := m.runnerFor(a)
-	if err == nil {
-		starter, ok := windowStarterFor(a.Provider, run.bin)
-		if !ok {
-			return
-		}
-		err = starter.StartWindow(ctx, a, run)
+	if _, ok := windowStarterFor(a.Provider, ""); !ok {
+		return
 	}
+	err := m.askAccount(ctx, a, func(a core.Account, run *accountRunner) error {
+		starter, _ := windowStarterFor(a.Provider, run.bin)
+		return starter.StartWindow(ctx, a, run)
+	})
 	if ctx.Err() != nil {
 		return
 	}

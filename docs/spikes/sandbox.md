@@ -348,24 +348,21 @@ What a session gets instead (`internal/session/config.go`,
   `skills/`, `commands/`, `policies/` and two identity files. What a
   session changes in its copy stays there. A setting the owner changes
   later reaches sessions started after that.
-- The **credential file** (`.credentials.json`, `auth.json`,
-  `.gemini/oauth_creds.json`), carried in both directions by galactusd
-  because the CLIs rewrite it when they refresh their OAuth token: the
-  account's file is copied in when it is newer (first start, a new login,
-  another session's refresh); the session's file is copied back when it is
-  newer **and still parses as a credential file of that CLI**. This happens
-  before every turn, every five seconds during one, and when a process
-  ends. Nothing else is ever copied back. galactusd opens the session's
-  file without following links out of the session's directory, since the
-  agent can put a link to another account's credentials there.
+- The **credential file** (`.credentials.json`, `auth.json`), with the
+  account's access token but without its refresh token (D101). The CLI works
+  until the access token expires and cannot renew it; galactusd renews the
+  account's login ahead of that and writes the new token into the files of
+  running sessions. Nothing is ever copied back. galactusd opens the
+  session's file without following links out of the session's directory,
+  since the agent can put a link there. Gemini CLI is the exception: its
+  sessions get the whole `.gemini/oauth_creds.json` and renew for
+  themselves, because Google's refresh tokens work more than once.
 - The file is copied, not bound into the sandbox, because Codex replaces
-  `auth.json` by rename when it refreshes: with the file bound from the
-  account directory the real Codex 0.177.4 failed with "Device or resource
-  busy" and sent the same refresh token to the token endpoint again and
-  again. With the copy it refreshed and the new token reached the account
-  (`TestRealCodexRefresh`).
+  `auth.json` by rename: with the file bound from the account directory the
+  real Codex 0.177.4 failed with "Device or resource busy".
 
-Only the login terminal runs on the account directory itself.
+Account checks, renewals and login terminals run on copies as well, never on
+the account directory itself (`internal/session/credentials.go`).
 
 **Antigravity is not covered.** agy keeps everything under `$HOME/.gemini`
 and its credential store is not known (keyring or a file that only exists
@@ -380,23 +377,8 @@ exposure H2 describes, among sessions on the same Antigravity account.
   narrows where it can go, but the list includes hosts that accept uploads
   (GitHub, package registries). This cannot be fixed while unmodified CLIs
   run with their login.
-- An agent can put a credential file of the right shape with tokens of its
-  choosing into its directory; galactusd cannot tell it from a refresh and
-  copies it to the account. Garbage breaks the account's sessions until the
-  owner logs in again; another account's valid login would make later
-  sessions of the account run on that one. It is a write of one file, not a
-  place to leave instructions or hooks.
-- Two sessions of one account no longer share the CLI's own lock around a
-  refresh. If both find the token expired at the same moment, both present
-  the same refresh token (seen with Codex against the stand-in, which
-  accepted both). A provider that rotates refresh tokens and rejects reuse
-  would fail one of them or revoke the login; the next turn picks up
-  whatever the account then holds. **Not tested against a real provider.**
-- How Claude Code rewrites `.credentials.json` on a refresh, and whether a
-  running process re-reads a file that changed under it, was not observed
-  (its token endpoint has no stand-in here). The copy handles either way of
-  writing; a long-lived process that keeps an old token in memory after
-  another session refreshed is the case to watch with a real login.
+- What a session writes into its credential file affects only itself, until
+  the next turn at the latest.
 - Settings are copied when the session is created. A session that runs for
   days does not see a setting the owner changed since.
 

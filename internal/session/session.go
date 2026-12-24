@@ -237,6 +237,7 @@ type Manager struct {
 	// owner asking (probe.go; GALACTUS_ACCOUNT_CHECKS).
 	autoChecks bool
 	probes     probes
+	logins     logins
 	limits     limits
 	cleanup    *cleanup
 	disks      *storage.Disks
@@ -276,6 +277,7 @@ func New(cfg config.Config, deps Deps) (*Manager, error) {
 		cleanup:    newCleanup(cfg.SessionsDir()),
 		disks:      storage.New(cfg.DataDir, cfg.DisksDir),
 		probes:     probes{attempts: map[string]time.Time{}, infoAttempts: map[string]time.Time{}, busy: map[string]chan struct{}{}},
+		logins:     logins{locks: map[string]chan struct{}{}, unsure: map[string]time.Time{}, renewing: map[string]bool{}},
 		limits:     limits{proving: map[string]proof{}, lifted: map[string]time.Time{}},
 	}
 	if v := os.Getenv("GALACTUS_STALL_TIMEOUT"); v != "" {
@@ -336,7 +338,8 @@ func New(cfg config.Config, deps Deps) (*Manager, error) {
 		m.wg.Add(1)
 		go m.watchCleanup(cleanupStart, cleanupPoll)
 	}
-	m.wg.Add(2)
+	m.wg.Add(3)
+	go m.watchLogins(credSync)
 	go m.watchQuestions(questionPoll)
 	go m.watchLimits(limitPoll)
 	if m.autoChecks {

@@ -79,7 +79,14 @@ an **account**. Several accounts of one provider form a pool.
 CLI) and a label. A terminal opens with that CLI's own login running on the
 server: follow the link or device code it shows in your own browser and
 paste back a code if it asks. The login is stored in
-`/var/lib/galactus/accounts/<account>/` and never leaves the server.
+`/var/lib/galactus/accounts/<account>/` and never leaves the server. A login
+you do not finish changes nothing. A new one replaces the old, which is kept
+beside it (`.previous`) and used again if the file turns out to be broken or
+the new login is refused.
+
+Galactus renews the login itself before it runs out; sessions cannot. A
+`/login` typed into the terminal of a session therefore holds for no longer
+than its next turn: log in under **Accounts**.
 
 **What Galactus learns from the login.** As soon as the login terminal
 closes, Galactus asks the account's own CLI, without spending a model turn,

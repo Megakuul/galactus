@@ -27,6 +27,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -650,10 +651,9 @@ func TestRealLoginStarts(t *testing.T) {
 	}
 }
 
-// TestRealCodexRefresh: the real codex refreshes a ChatGPT login whose token
-// has expired (against a stand-in token endpoint) and replaces auth.json in
-// its own config directory; the new token must reach the account's
-// directory, also when two sessions of the account do it at once.
+// TestRealCodexRefresh: the login of an account has expired and two sessions
+// start on it. The real codex renews it (against a stand-in token endpoint)
+// for both; the sessions never present a refresh token themselves.
 func TestRealCodexRefresh(t *testing.T) {
 	bin := realBin(t, "codex")
 	b64 := func(v any) string {
@@ -719,6 +719,11 @@ func TestRealCodexRefresh(t *testing.T) {
 		t.Errorf("the account's auth.json is not a credential file any more: %s", final)
 	}
 	mu.Lock()
+	// Codex renews an expired login when it starts and then once more
+	// because it is asked to: one process, each token once.
+	if len(used) == 0 || used[0] != "original" || len(slices.Compact(slices.Sorted(slices.Values(used)))) != len(used) || len(used) > 2 {
+		t.Errorf("the refresh tokens presented are %v, want each once, by one process", used)
+	}
 	t.Logf("refresh tokens presented to the token endpoint: %v", used)
 	mu.Unlock()
 	t.Logf("account auth.json now holds: %s", regexp.MustCompile(`"refresh_token":\s*"[^"]*"`).Find(final))
@@ -730,8 +735,8 @@ func TestRealCodexRefresh(t *testing.T) {
 		own, _ := os.ReadFile(filepath.Join(h.cfg.SessionsDir(), id, "config", "auth.json"))
 		t.Logf("session %s holds: %s", id, regexp.MustCompile(`"refresh_token":\s*"[^"]*"`).Find(own))
 	}
-	if entries, _ := os.ReadDir(acc.ConfigDir); len(entries) != 1 {
-		t.Errorf("sessions wrote more than the credential file into the account directory: %d entries", len(entries))
+	if entries, _ := os.ReadDir(acc.ConfigDir); len(entries) != 2 {
+		t.Errorf("more than the login and its backup in the account directory: %d entries", len(entries))
 	}
 }
 

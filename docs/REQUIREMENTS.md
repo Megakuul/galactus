@@ -63,7 +63,8 @@ never run on those systems. `docs/STATUS.md` lists what was verified and how.
 - R2.8 (added) An account that lost its login is recognised, marked, announced
   and given no work until it is logged in again (D98, D99). The turn runs
   again on another account of the agent; only without one does the session
-  wait for the login, and then continues by itself (D100). **Met** with the
+  wait for the login, and then continues by itself (D100). Logins are
+  renewed ahead of their expiry by one process at a time (D101). **Met** with the
   stand-in CLIs; not seen with a real account.
 - R2.6 (added) Ideas are worked on automatically after a while when an account
   has allowance to spare, so that limits are used and not lost. **Met** in

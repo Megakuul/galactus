@@ -27,6 +27,7 @@ func TestMain(m *testing.M) {
 	}
 	// Short enough for tests, long enough not to fire by accident.
 	credSync = 100 * time.Millisecond
+	renewFloor = 300 * time.Millisecond
 	interruptGrace = 3 * time.Second
 	exitGrace = 5 * time.Second
 	questionPoll = 100 * time.Millisecond

@@ -46,6 +46,10 @@ const (
 	probeStartDelay = 10 * time.Second
 )
 
+// killGrace is how long a command of an account check may go on after it was
+// cancelled. A variable so tests can shorten it.
+var killGrace = 5 * time.Second
+
 // probes is the bookkeeping of account checks.
 type probes struct {
 	mu sync.Mutex
@@ -59,8 +63,8 @@ type probes struct {
 }
 
 // accountRunner runs CLI commands for one account the way its login runs:
-// in the sandbox, seeing the account's config directory and an empty scratch
-// directory, behind the egress proxy where sessions are.
+// in the sandbox, seeing the config directory it is given (credentials.go) and
+// an empty scratch directory, behind the egress proxy where sessions are.
 type accountRunner struct {
 	m       *Manager
 	account core.Account
@@ -156,6 +160,14 @@ func (ar *accountRunner) Run(ctx context.Context, argv []string, env map[string]
 		killed = errors.New("galactusd is shutting down")
 	}
 	if killed != nil {
+		if ctx.Err() != nil || m.isClosed() {
+			// It may be renewing the login: the old one is spent then, and the
+			// new one lost unless the CLI gets to write it down.
+			select {
+			case <-p.Done():
+			case <-time.After(killGrace):
+			}
+		}
 		p.Kill()
 		<-p.Done()
 	}
@@ -187,7 +199,12 @@ func (m *Manager) runnerFor(account core.Account) (*accountRunner, error) {
 var (
 	informerFor = usageprobe.InformerFor
 	proberFor   = usageprobe.ProberFor
+	renewerFor  = usageprobe.RenewerFor
 )
+
+// errRefused is what a renewal the provider refused fails with, where the
+// credential file does not show it.
+var errRefused = usageprobe.ErrRefused
 
 // CheckAccount asks the account's CLI for its catalogue and its usage now,
 // whatever the schedule says, and returns the account as it stands
@@ -246,12 +263,12 @@ func (m *Manager) checkInfo(ctx context.Context, account core.Account) error {
 	if !ok {
 		return nil
 	}
-	run, err := m.runnerFor(account)
 	var info core.AgentInfo
-	if err == nil {
+	err := m.askAccount(ctx, account, func(account core.Account, run *accountRunner) (err error) {
 		inf, _ = informerFor(account.Provider, run.bin)
 		info, err = inf.Info(ctx, account, run)
-	}
+		return err
+	})
 	if err != nil {
 		if ctx.Err() != nil {
 			return err
@@ -280,12 +297,12 @@ func (m *Manager) checkUsage(ctx context.Context, account core.Account) error {
 	if _, ok := proberFor(account.Provider, ""); !ok {
 		return nil
 	}
-	run, err := m.runnerFor(account)
-	if err != nil {
+	var u core.Usage
+	err := m.askAccount(ctx, account, func(account core.Account, run *accountRunner) (err error) {
+		prober, _ := proberFor(account.Provider, run.bin)
+		u, err = prober.Probe(ctx, account, run)
 		return err
-	}
-	prober, _ := proberFor(account.Provider, run.bin)
-	u, err := prober.Probe(ctx, account, run)
+	})
 	if err != nil {
 		if ctx.Err() == nil {
 			m.log.Info("session: reading an account's usage told nothing", "account", account.ID, "provider", account.Provider, "err", err)

@@ -876,7 +876,7 @@ func TestUsageByCommand(t *testing.T) {
 		}
 		return usageAdapter{a}, nil
 	}
-	defer func() { adapterFor = agent.For }()
+	t.Cleanup(func() { adapterFor = agent.For }) // after the manager has stopped
 	h := newHarness(t, config.Sandbox{Disabled: true})
 	s := h.start(core.StartSession{Agent: core.AgentGemini, Prompt: "say:hi"})
 	h.waitState(s.ID, core.SessionIdle)
@@ -1199,10 +1199,9 @@ func TestConfigIsolation(t *testing.T) {
 	}
 }
 
-// TestCredentialSync: sessions keep their CLI's login in their own config
-// directory. A token one session's CLI refreshes reaches the account and
-// through it the other sessions; nothing but a credential file of the
-// expected shape ever goes back to the account.
+// TestCredentialSync: a session has its account's access token in its own
+// config directory and nothing to renew it with. A new login of the account
+// reaches the sessions; nothing a session writes reaches the account.
 func TestCredentialSync(t *testing.T) {
 	for _, k := range kinds {
 		pc, ok := mustAdapter(t, k.kind).(agent.PrivateConfig)
@@ -1212,7 +1211,7 @@ func TestCredentialSync(t *testing.T) {
 		t.Run(string(k.kind), func(t *testing.T) {
 			h := newHarness(t, config.Sandbox{Disabled: true})
 			acc, _ := h.accounts.Get(ctx, k.account)
-			cred := filepath.Join(acc.ConfigDir, pc.CredentialFiles()[0])
+			cred := filepath.Join(acc.ConfigDir, pc.CredentialFile())
 			login := func(code string) {
 				term, err := h.m.Login(ctx, k.account, 80, 24)
 				if err != nil {
@@ -1222,23 +1221,7 @@ func TestCredentialSync(t *testing.T) {
 				fmt.Fprint(term, code+"\r")
 				readUntil(t, term, "Login successful")
 				term.Close()
-			}
-			accountToken := func(want string) {
-				t.Helper()
-				deadline := time.Now().Add(10 * time.Second)
-				for {
-					b, _ := os.ReadFile(cred)
-					// A trailing "*" allows more: two sessions refreshing at once
-					// may do so one after the other.
-					found := strings.Contains(string(b), `"`+want+`"`) || strings.HasSuffix(want, "*") && strings.Contains(string(b), `"`+strings.TrimSuffix(want, "*"))
-					if found && pc.ValidCredential(pc.CredentialFiles()[0], b) {
-						return
-					}
-					if time.Now().After(deadline) {
-						t.Fatalf("the account's credential file does not hold token %q: %s", want, b)
-					}
-					time.Sleep(20 * time.Millisecond)
-				}
+				h.waitToken(k.account, code)
 			}
 			ask := func(id, prompt, want string) {
 				t.Helper()
@@ -1248,8 +1231,7 @@ func TestCredentialSync(t *testing.T) {
 				h.waitState(id, core.SessionIdle)
 			}
 
-			// Not logged in: the session starts, the CLI finds no login,
-			// and no session creates one in the account.
+			// Not logged in: no session creates a login in the account.
 			a := h.start(core.StartSession{Agent: k.kind, Prompt: "token"})
 			h.waitEvent(a.ID, 0, core.EventAssistant, "token=none")
 			h.waitState(a.ID, core.SessionIdle)
@@ -1259,84 +1241,56 @@ func TestCredentialSync(t *testing.T) {
 
 			// The owner logs in; running and new sessions get the login.
 			login("t0")
-			accountToken("t0")
 			b := h.start(core.StartSession{Agent: k.kind, Prompt: "token"})
 			h.waitEvent(b.ID, 0, core.EventAssistant, "token=t0")
 			h.waitState(b.ID, core.SessionIdle)
 			ask(a.ID, "token", "token=t0")
-
-			// A's CLI refreshes (by replacing the file, the way Codex
-			// does): the account and then B have the new token.
-			ask(a.ID, "refresh", "refreshed to t0+")
-			accountToken("t0+")
-			ask(b.ID, "token", "token=t0+")
-			// B refreshes by writing into the file, in the middle of a turn
-			// that goes on: the account does not wait for the turn's end.
-			mark := h.lastSeq(b.ID)
-			h.send(b.ID, "refresh:inplace sleep")
-			h.waitState(b.ID, core.SessionRunning)
-			accountToken("t0++")
-			if got, _ := h.m.Get(ctx, b.ID); got.State != core.SessionRunning {
-				t.Errorf("the turn was expected to be still running, state %q", got.State)
+			own := filepath.Join(h.m.lookup(b.ID).configDir, pc.CredentialFile())
+			if k.kind != core.AgentGemini && strings.Contains(readFile(t, own), "refresh-") {
+				t.Errorf("the session has the refresh token: %s", readFile(t, own))
 			}
+
+			// Whatever a session makes of its file stays there, and the next
+			// turn has the account's login again.
+			before := readFile(t, cred)
+			ask(a.ID, "refresh", "refreshed to t0+")
+			ask(b.ID, "token", "token=t0")
+			ask(a.ID, "token", "token=t0")
+
+			// The owner logs in again: every session moves to that login, also
+			// in the middle of a turn, and the earlier login is kept.
+			h.send(b.ID, "sleep")
+			h.waitState(b.ID, core.SessionRunning)
+			login("fresh")
+			eventually(t, func() bool { return strings.Contains(readFile(t, own), `"fresh"`) })
 			if err := h.m.Interrupt(ctx, b.ID); err != nil {
 				t.Fatal(err)
 			}
 			h.waitState(b.ID, core.SessionIdle)
-			_ = mark
-			ask(a.ID, "token", "token=t0++")
-
-			// Both refresh at the same moment.
-			h.send(a.ID, "refresh")
-			h.send(b.ID, "refresh")
-			h.waitEvent(a.ID, 0, core.EventAssistant, "refreshed to t0+++")
-			h.waitEvent(b.ID, 0, core.EventAssistant, "refreshed to t0+++")
-			h.waitState(a.ID, core.SessionIdle)
-			h.waitState(b.ID, core.SessionIdle)
-			accountToken("t0+++*")
-			c := h.start(core.StartSession{Agent: k.kind, Prompt: "token"})
-			h.waitEvent(c.ID, 0, core.EventAssistant, "token=t0+++")
-			h.waitState(c.ID, core.SessionIdle)
-
-			// The owner logs in again: every session moves to that login.
-			time.Sleep(20 * time.Millisecond) // a later file time than the sessions' copies
-			if k.kind == core.AgentGemini {
-				// Its login is part of the terminal UI (/auth); the fake has
-				// no second one. What it leaves behind is the file.
-				os.WriteFile(cred, []byte(strings.NewReplacer("t0++++", "fresh", "t0+++", "fresh").Replace(readFile(t, cred))), 0o600)
-			} else {
-				login("fresh")
-			}
 			ask(a.ID, "token", "token=fresh")
 			ask(b.ID, "token", "token=fresh")
+			if got := readFile(t, cred+previousSuffix); got != before {
+				t.Errorf("the backup is %s, want %s", got, before)
+			}
 
-			if strings.Contains(filepath.Base(cred), "_") {
-				return // the fake's sh directive cannot spell this file name
+			after := readFile(t, cred)
+			if !strings.Contains(filepath.Base(cred), "_") { // the fake's sh directive cannot spell it
+				ask(b.ID, "sh:echo_garbage_>_"+own+";echo_done", "done")
+				ask(b.ID, "token", "token=fresh")
+				// A link to another account's credentials where the file
+				// should be is not followed.
+				other := filepath.Join(h.root, "other-account-credential")
+				os.WriteFile(other, []byte(strings.ReplaceAll(after, "fresh", "STOLEN")), 0o600)
+				ask(b.ID, "sh:ln_-sf_"+other+"_"+own+";echo_done", "done")
+				time.Sleep(3 * credSync)
 			}
-			own := filepath.Join(h.m.lookup(b.ID).configDir, pc.CredentialFiles()[0])
-			// Garbage in a session's credential file stays in the session,
-			// and the session gets the account's login back.
-			ask(b.ID, "sh:echo_garbage_>_"+own+";echo_done", "done")
-			accountToken("fresh")
-			ask(b.ID, "token", "token=fresh")
-			// A link to another account's credentials where the file
-			// should be: galactusd must not follow it into the account.
-			other := filepath.Join(h.root, "other-account-credential")
-			_, content := "", strings.ReplaceAll(readFile(t, cred), "fresh", "STOLEN")
-			os.WriteFile(other, []byte(content), 0o600)
-			ask(b.ID, "sh:ln_-sf_"+other+"_"+own+";echo_done", "done")
-			time.Sleep(3 * credSync)
-			accountToken("fresh")
-			if strings.Contains(readFile(t, cred), "STOLEN") {
-				t.Fatal("a symbolic link in the session's directory was followed into the account")
+			if got := readFile(t, cred); got != after {
+				t.Fatalf("a session changed the account's login: %s", got)
 			}
-			// Nothing but the credential file was ever written to the account.
 			entries, _ := os.ReadDir(filepath.Dir(cred))
 			for _, e := range entries {
-				switch name := e.Name(); {
-				case name == filepath.Base(cred), name == "fake-invocations.log", strings.HasPrefix(name, ".gemini"):
-				default:
-					t.Errorf("unexpected file in the account directory: %s", name)
+				if n := e.Name(); !strings.HasPrefix(n, filepath.Base(cred)) {
+					t.Errorf("%s was written to the account", n)
 				}
 			}
 		})

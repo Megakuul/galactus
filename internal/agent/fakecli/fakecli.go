@@ -52,7 +52,9 @@ package fakecli
 
 import (
 	"bufio"
+	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -60,6 +62,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -164,7 +167,88 @@ func Credential(kind, token string) (file, content string) {
 	return "fake-oauth-token.json", fmt.Sprintf(`{"fake":%q}`, token)
 }
 
-var tokenRe = regexp.MustCompile(`"(?:accessToken|access_token|fake)":"([^"]*)"`)
+// Expiring is like Credential, with an access token that expires then. The
+// CLI renews it when less than five minutes remain, to a token with "+" at the
+// end of its name.
+func Expiring(kind, token string, at time.Time) (file, content string) {
+	file, content = Credential(kind, token)
+	if kind == "codex" {
+		claims := base64.RawURLEncoding.EncodeToString([]byte(fmt.Sprintf(`{"exp":%d,"name":%q}`, at.Unix(), token)))
+		return file, strings.Replace(content, fmt.Sprintf(`"access_token":%q`, token), `"access_token":"e30.`+claims+`.sig"`, 1)
+	}
+	return file, strings.Replace(content, "4102444800000", fmt.Sprint(at.UnixMilli()), 1)
+}
+
+var (
+	refreshRe = regexp.MustCompile(`"(?:refreshToken|refresh_token)":\s*"refresh-([^"]*)"`)
+	expiresRe = regexp.MustCompile(`"expiresAt":\s*(\d+)`)
+	jwtRe     = regexp.MustCompile(`"access_token":\s*"e30\.([^."]*)\.sig"`)
+)
+
+// expiry is when the login the fake runs with expires.
+func (f *fake) expiry() (at time.Time, known bool) {
+	file, _ := f.credential("")
+	b, _ := os.ReadFile(filepath.Join(f.configDir, file))
+	if m := expiresRe.FindSubmatch(b); m != nil {
+		ms, _ := strconv.ParseInt(string(m[1]), 10, 64)
+		return time.UnixMilli(ms), true
+	}
+	if m := jwtRe.FindSubmatch(b); m != nil {
+		var claims struct{ Exp int64 }
+		raw, _ := base64.RawURLEncoding.DecodeString(string(m[1]))
+		json.Unmarshal(raw, &claims)
+		return time.Unix(claims.Exp, 0), true
+	}
+	return time.Time{}, false
+}
+
+// Marker files about logins, in the directory MarkersEnv names.
+const (
+	// Offline: nobody answers a renewal.
+	Offline = "offline"
+	// UsedPrefix is followed by the login whose refresh token was used, and
+	// TwicePrefix by one whose refresh token was presented again.
+	UsedPrefix, TwicePrefix = "used-", "twice-"
+	// ExpiredPrefix is followed by a login whose access token the provider no
+	// longer takes; its refresh token still works.
+	ExpiredPrefix = "expired-"
+)
+
+// renew gets a new access token the way the real CLIs do: when the present
+// one is about to expire, or when told to. A refresh token works once. When
+// it is refused, Claude Code wipes its login and Codex leaves it. It returns
+// whether the login was refused.
+func (f *fake) renew(force bool) (refused bool, err error) {
+	markers := os.Getenv(MarkersEnv)
+	file, _ := f.credential("")
+	path := filepath.Join(f.configDir, file)
+	b, _ := os.ReadFile(path)
+	m := refreshRe.FindSubmatch(b)
+	at, known := f.expiry()
+	if m == nil || markers == "" || !force && (!known || time.Until(at) > 5*time.Minute) {
+		return false, nil
+	}
+	if f.marker(Offline) {
+		return false, errors.New("nobody answers")
+	}
+	name := string(m[1])
+	used, uerr := os.OpenFile(filepath.Join(markers, UsedPrefix+name), os.O_CREATE|os.O_EXCL, 0o644)
+	if uerr != nil {
+		os.WriteFile(filepath.Join(markers, TwicePrefix+name), nil, 0o644)
+	}
+	used.Close()
+	time.Sleep(100 * time.Millisecond) // the way to the provider and back
+	if uerr != nil || f.marker("revoked-"+name) {
+		if f.kind == "claude" {
+			os.WriteFile(path, []byte(`{"claudeAiOauth":{"accessToken":"","refreshToken":"","expiresAt":0}}`), 0o600)
+		}
+		return true, nil
+	}
+	_, content := f.credential(name + "+")
+	return false, os.WriteFile(path, []byte(content), 0o600)
+}
+
+var tokenRe = regexp.MustCompile(`"(?:accessToken|access_token|fake)":\s*"([^"]*)"`)
 
 // token reads the login the fake is running with.
 func (f *fake) token() string {
@@ -172,6 +256,12 @@ func (f *fake) token() string {
 	b, err := os.ReadFile(filepath.Join(f.configDir, file))
 	if err != nil {
 		return "none"
+	}
+	if m := jwtRe.FindSubmatch(b); m != nil {
+		var claims struct{ Name string }
+		raw, _ := base64.RawURLEncoding.DecodeString(string(m[1]))
+		json.Unmarshal(raw, &claims)
+		return claims.Name
 	}
 	if m := tokenRe.FindSubmatch(b); m != nil {
 		return string(m[1])
@@ -276,18 +366,24 @@ func Revoke(markers, token string) error {
 // refused says whether the provider would not take the login: it was wiped
 // or revoked. A fake without a credential file works, unlike a real CLI.
 func (f *fake) refused() bool {
+	if at, known := f.expiry(); known && time.Now().After(at) {
+		return true
+	}
 	switch t := f.token(); t {
 	case "none":
 		return false
 	case "", "unreadable":
 		return true
 	default:
-		return f.marker("revoked-" + t)
+		return f.marker("revoked-"+t) || f.marker(ExpiredPrefix+t)
 	}
 }
 
 // turn plays the prompt's script. wait blocks until the turn is interrupted.
 func (f *fake) turn(s sink, prompt string, wait func()) outcome {
+	if refused, _ := f.renew(false); refused {
+		return loggedOut
+	}
 	if f.refused() {
 		return loggedOut
 	}
@@ -651,6 +747,11 @@ func (f *fake) claude() int {
 		// The two questions of internal/usageprobe: a signed-in account with
 		// little used.
 		if prompt, _ := f.flag("-p"); prompt == "/usage" {
+			f.renew(false)
+			if f.refused() {
+				f.emit(obj{"type": "result", "subtype": "success", "result": "Total cost: $0.00\nEstimated cost: $0.00", "local_command": "usage"})
+				return 0
+			}
 			f.emit(obj{"type": "result", "subtype": "success", "result": "", "usage_report": obj{"rate_limits": obj{"limits": []obj{
 				{"kind": "session", "percent": 10, "resets_at": time.Now().Add(4 * time.Hour).UTC().Format(time.RFC3339)}}}}})
 			return 0
@@ -920,6 +1021,38 @@ func (s codexSink) tool(name string, input obj, output string) {
 	s.f.emit(obj{"type": "item.completed", "item": obj{"id": id, "type": "command_execution", "command": name, "aggregated_output": output, "exit_code": 0, "status": "completed"}})
 }
 
+// appServer answers the one request of a renewal and the question for the
+// limits.
+func (f *fake) appServer() int {
+	in := bufio.NewScanner(os.Stdin)
+	for in.Scan() {
+		var req struct {
+			ID     string `json:"id"`
+			Method string `json:"method"`
+			Params struct {
+				RefreshToken bool `json:"refreshToken"`
+			} `json:"params"`
+		}
+		json.Unmarshal(in.Bytes(), &req)
+		switch req.Method {
+		case "account/read":
+			refused, err := f.renew(req.Params.RefreshToken)
+			switch {
+			case err != nil:
+				f.emit(obj{"id": req.ID, "error": obj{"code": -32603, "message": "workspace routing discovery failed"}})
+			case refused:
+				f.emit(obj{"id": req.ID, "result": obj{"account": nil, "requiresOpenaiAuth": true}})
+			default:
+				f.emit(obj{"id": req.ID, "result": obj{"account": obj{"type": "chatgpt", "planType": "pro"}, "requiresOpenaiAuth": true}})
+			}
+		case "account/rateLimits/read":
+			f.renew(false)
+			f.emit(obj{"id": req.ID, "result": obj{"rateLimits": obj{"primary": obj{"usedPercent": 10, "windowDurationMins": 300, "resetsAt": time.Now().Add(time.Hour).Unix()}}}})
+		}
+	}
+	return 0
+}
+
 func (f *fake) codex() int {
 	if len(f.args) >= 1 && f.args[0] == "login" {
 		if !f.has("--device-auth") {
@@ -927,6 +1060,9 @@ func (f *fake) codex() int {
 			return 1
 		}
 		return f.login("auth.json")
+	}
+	if len(f.args) >= 1 && f.args[0] == "app-server" {
+		return f.appServer()
 	}
 	if !f.has("--dangerously-bypass-approvals-and-sandbox") {
 		fmt.Fprintln(os.Stderr, "fake codex: would run in its read-only sandbox and block")

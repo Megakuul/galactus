@@ -724,19 +724,19 @@ func TestLogin(t *testing.T) {
 			fmt.Fprint(term, "the-code\r")
 			readUntil(t, term, "Login successful")
 			term.Close()
-			acc, _ := h.accounts.Get(ctx, k.account)
-			file := map[core.AgentKind]string{core.AgentClaude: ".credentials.json", core.AgentCodex: "auth.json", core.AgentGemini: ".gemini/oauth_creds.json",
-				core.AgentAntigravity: ".gemini/antigravity-cli/fake-oauth-token.json"}[k.kind]
-			b, err := os.ReadFile(filepath.Join(acc.ConfigDir, file))
-			if err != nil || !strings.Contains(string(b), "the-code") {
-				t.Errorf("credentials must land in the account's config directory: %v", err)
-			}
 			deadline := time.Now().Add(5 * time.Second)
 			for len(h.bus.published(core.TopicAccount)) == 0 {
 				if time.Now().After(deadline) {
 					t.Fatal("the account was not announced after the login")
 				}
 				time.Sleep(10 * time.Millisecond)
+			}
+			acc, _ := h.accounts.Get(ctx, k.account)
+			file := map[core.AgentKind]string{core.AgentClaude: ".credentials.json", core.AgentCodex: "auth.json", core.AgentGemini: ".gemini/oauth_creds.json",
+				core.AgentAntigravity: ".gemini/antigravity-cli/fake-oauth-token.json"}[k.kind]
+			b, err := os.ReadFile(filepath.Join(acc.ConfigDir, file))
+			if err != nil || !strings.Contains(string(b), "the-code") {
+				t.Errorf("credentials must land in the account's config directory: %v", err)
 			}
 			if entries, _ := os.ReadDir(filepath.Join(h.cfg.DataDir, "sessions")); len(entries) != 0 {
 				t.Errorf("the login's scratch directory was not removed: %v", entries)

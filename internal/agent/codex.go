@@ -2,6 +2,7 @@ package agent
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -43,13 +44,56 @@ func (Codex) SeedConfig(account, private string) error {
 	return seedConfig(account, private, "config.toml", "AGENTS.md", "prompts", "skills", "rules", "hooks.json")
 }
 
-func (Codex) CredentialFiles() []string { return []string{"auth.json"} }
+func (Codex) CredentialFile() string { return "auth.json" }
+
+func (Codex) ReadCredential(data []byte) Credential {
+	var v struct {
+		Tokens struct {
+			Access  string `json:"access_token"`
+			Refresh string `json:"refresh_token"`
+		} `json:"tokens"`
+	}
+	if json.Unmarshal(data, &v) != nil {
+		return Credential{}
+	}
+	c := Credential{Access: v.Tokens.Access, Refresh: v.Tokens.Refresh}
+	// The expiry is in the access token, a JWT; nobody checks its signature
+	// here, codex goes by the same field.
+	if parts := strings.Split(c.Access, "."); len(parts) == 3 {
+		var claims struct {
+			Exp int64 `json:"exp"`
+		}
+		b, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(parts[1], "="))
+		if err == nil && json.Unmarshal(b, &claims) == nil && claims.Exp > 0 {
+			c.Expires = time.Unix(claims.Exp, 0)
+		}
+	}
+	return c
+}
+
+// SessionCredential: codex needs the field but takes it empty, and then
+// works until the access token expires (seen with 0.179.0). last_refresh is
+// set to now for versions that renew by its age.
+func (Codex) SessionCredential(account, _ []byte) []byte {
+	data := setIn(account, "tokens", "refresh_token", "")
+	all := jsonObject(data)
+	if _, ok := all["last_refresh"]; !ok {
+		return data
+	}
+	all["last_refresh"], _ = json.Marshal(time.Now().UTC().Format(time.RFC3339))
+	b, _ := json.Marshal(all)
+	return b
+}
+
+// DueCredential: codex is asked to renew (usageprobe.RenewerFor); the file
+// has no say in it.
+func (Codex) DueCredential(data []byte) []byte { return data }
 
 // ValidCredential: auth.json of a ChatGPT login. Codex replaces the file
 // (write to a temporary file, rename) when it refreshes, which is why the
 // file cannot simply be bound into the sandbox: the rename fails on a mount
 // point and every attempt spends the refresh token (seen with 0.177.4).
-func (Codex) ValidCredential(_ string, data []byte) bool {
+func (Codex) ValidCredential(data []byte) bool {
 	return jsonHasStrings(data, []string{"tokens"}, "access_token", "refresh_token") || jsonHasStrings(data, nil, "OPENAI_API_KEY")
 }
 

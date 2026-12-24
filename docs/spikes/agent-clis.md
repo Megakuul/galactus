@@ -922,15 +922,11 @@ was learned about the CLIs.
   refresh token: Device or resource busy (os error 16)" and the same refresh
   token was sent dozens of times; in a plain directory it refreshed and
   wrote the new tokens, next to `auth.json.lock` and `auth.lock`. Hence
-  credential files are copied, not bound. Through the session manager two
-  sessions on one account both refreshed and the account's file ended with a
-  new token [RUN]. Both presented the same old refresh token; what a real
-  token endpoint does with that is **UNVERIFIED**.
+  credential files are copied, not bound. Sessions no longer
+  refresh at all; see "A login that is gone".
 - **Claude Code and Gemini CLI**: how they rewrite their credential file
   was **not observed**. Gemini CLI no longer serves the logins that would
-  refresh. For Claude Code the copy works with either way of writing; what
-  is open is whether a running process notices a credential file that
-  another session's refresh replaced.
+  refresh. Claude Code: see "A login that is gone".
 - **Antigravity**: no known credential file, so no private directory; see
   the sandbox spike.
 - **Behind the proxy in the default (`open`) mode** [RUN]: Claude Code as
@@ -977,6 +973,15 @@ providers' servers: Claude Code 2.1.354, Codex 0.179.0, Antigravity 1.6.2
 - **Without a refresh token** both work until the access token expires, and
   leave the file alone. A running Claude Code process uses a replaced
   credential file for its next message.
+- **When nobody answers a renewal** (Claude Code 2.1.354, Codex 0.179.0; a
+  closed port and a server that says 500), both leave the file as it is.
+  Claude Code's `/usage` ends with status 0 without the plan's usage; Codex
+  answers `account/read` with an error ("workspace routing discovery
+  failed") rather than `account: null`. So a refusal and an outage can be
+  told apart: by the wiped file, and by the null account.
+- An expired Codex login is renewed twice when `account/read` asks for it:
+  once as the app-server starts and once because it was asked. That is one
+  process and each refresh token is used once.
 
 ## How the adapters use this
 

@@ -118,7 +118,7 @@ func (m *Manager) Attach(ctx context.Context, sessionID string, cols, rows int) 
 	if err := r.placeGitConfig(); err != nil {
 		return fail(err)
 	}
-	r.syncCredentials()
+	r.freshLogin()
 	cmd, err := r.adapter.Attach(r.agentSession())
 	if err != nil {
 		return fail(err)
@@ -151,8 +151,6 @@ func (r *run) detached(term *terminal) {
 	r.resumeAfterAttach = false
 	closed := r.closed
 	r.mu.Unlock()
-	// The owner may have logged in again from the terminal.
-	r.syncCredentials()
 	if closed {
 		return
 	}
@@ -168,8 +166,9 @@ func (r *run) detached(term *terminal) {
 }
 
 // Login opens the CLI's interactive login for an account on a terminal. The
-// credentials land in the account's config directory, which is all the
-// process can see besides an empty scratch directory.
+// process sees an empty scratch directory and a config directory with the
+// account's settings but not its login. The login it leaves there becomes the
+// account's; a login that is cancelled changes nothing.
 func (m *Manager) Login(ctx context.Context, accountID string, cols, rows int) (core.Terminal, error) {
 	if m.isClosed() {
 		return nil, fmt.Errorf("session: galactusd is shutting down")
@@ -199,13 +198,23 @@ func (m *Manager) Login(ctx context.Context, accountID string, cols, rows int) (
 		InstallDir: filepath.Join(base, "ro"),
 		StateDir:   filepath.Join(base, "state"),
 	}
+	pc, private := adapter.(agent.PrivateConfig)
+	if private {
+		as.ConfigDir = filepath.Join(base, "config")
+	}
 	home := filepath.Join(base, "home")
-	for _, d := range []string{as.WorkDir, as.InstallDir, as.StateDir, home, account.ConfigDir} {
+	for _, d := range []string{as.WorkDir, as.InstallDir, as.StateDir, home, as.ConfigDir, account.ConfigDir} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			return nil, err
 		}
 	}
 	cleanup := func() { os.RemoveAll(base) }
+	if private {
+		if err := pc.SeedConfig(account.ConfigDir, as.ConfigDir); err != nil {
+			cleanup()
+			return nil, err
+		}
+	}
 	cmd, err := adapter.Login(as)
 	if err == nil {
 		err = agent.LinkHome(adapter, as, home)
@@ -230,7 +239,7 @@ func (m *Manager) Login(ctx context.Context, accountID string, cols, rows int) (
 		Argv:      cmd.Argv,
 		Env:       append(m.baseEnv(true), cmd.Env...),
 		WorkDir:   as.WorkDir,
-		ConfigDir: account.ConfigDir,
+		ConfigDir: as.ConfigDir,
 		Home:      home,
 		PTY:       winsize(cols, rows),
 		Egress:    eg.spec(),
@@ -254,13 +263,25 @@ func (m *Manager) Login(ctx context.Context, accountID string, cols, rows int) (
 			p.Kill()
 			<-p.Done()
 		}
+		loggedIn := !private
+		if private {
+			var err error
+			if loggedIn, err = m.adoptLogin(pc, account, as.ConfigDir); err != nil {
+				m.log.Error("session: storing a new login", "account", accountID, "err", err)
+			}
+			if loggedIn {
+				m.setNeedsLogin(account, false, false)
+			}
+		}
 		cleanup()
 		// The account may be usable now; let the UI refresh it, and ask the
 		// CLI what the login offers and how much of it is used.
 		if acc, err := m.deps.Accounts.Get(context.Background(), accountID); err == nil {
 			m.deps.Bus.Publish(core.TopicAccount, acc)
 		}
-		m.checkLogin(accountID)
+		if loggedIn {
+			m.checkLogin(accountID)
+		}
 	}()
 	return &terminal{p: p}, nil
 }
