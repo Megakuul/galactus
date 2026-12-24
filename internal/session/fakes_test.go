@@ -411,6 +411,8 @@ type fakeAccounts struct {
 	reports  map[string][]core.Usage
 	// none makes Pick fail the way the pool does when every account is used up.
 	none *core.NoAccountError
+	// pinned keeps the usage a test has set, whatever the CLIs report.
+	pinned bool
 }
 
 func (a *fakeAccounts) Get(_ context.Context, id string) (core.Account, error) {
@@ -493,6 +495,9 @@ func (a *fakeAccounts) ReportUsage(_ context.Context, id string, u core.Usage) e
 	acc, ok := a.accounts[id]
 	if !ok {
 		return core.ErrNotFound
+	}
+	if a.pinned {
+		return nil
 	}
 	// Merges like the real pool: -1 and zero times keep the stored value.
 	if u.WindowPercent >= 0 {

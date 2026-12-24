@@ -67,6 +67,9 @@ never run on those systems. `docs/STATUS.md` lists what was verified and how.
   about the state of the project, without a session and without changing
   anything in it; told to, it adds ideas (D73). **Met** in code, with the stand-in CLIs and with the real Claude
   Code against a mock API (D47); not yet with a real subscription.
+- R2.8 (added) The owner of an account can keep a part of its limits free;
+  Galactus treats that part as used up (D96). **Met** in code and with the
+  stand-in CLIs; not yet observed with a real subscription.
 
 ## R3 Project memory
 

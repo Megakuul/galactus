@@ -149,6 +149,26 @@ CLI reports nothing stays "unknown" until it hits a limit.
 - To continue sooner, choose **Try now** (or **Send now** on a queued
   message), or hand the session off.
 
+**Keeping some of an account for yourself.** **Keep free for me** on an
+account's card leaves that much of every limit of the account to you, up to
+90 %. At 20 % Galactus takes a limit as used up at 80 %, the 5-hour window and
+the week alike, and does what it does at a limit: no new session, idea or
+project chat gets the account; a running turn is stopped, and it and the queued
+messages continue by themselves after the reset. Unlike **Keep free for you**
+of the automatic ideas, it holds for all work and does not shrink towards the
+reset.
+
+- **Try now** or **Send now** lets one session go on into what is kept free,
+  until the limit in the way resets.
+- Keeping less frees waiting sessions within half a minute.
+- It is as exact as the usage numbers. While sessions work, Galactus reads
+  them every five minutes, close to the mark every two, so a busy account may
+  go past it by a little. Antigravity's are only read after a turn, so a long
+  turn is not stopped. Where a CLI tells no usage or no reset time, nothing can
+  be kept free.
+- A terminal you attached, a side question and the agent's closing note before
+  a pause are not stopped.
+
 **Planning the 5-hour windows.** A window starts with the first request
 after the last one ended, so an account that rests until you need it has its
 whole wait ahead when a long job uses it up. **Keep the 5-hour window

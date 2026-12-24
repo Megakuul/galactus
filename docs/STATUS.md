@@ -537,6 +537,16 @@ are checked), append-only keys, a large data directory, further disks in the
 backup, the restore onto a second machine, and the first start on an installation
 whose servers got their settings from an earlier version.
 
+### Headroom of accounts (D96): what was run
+
+- Unit tests of the choice of account, the automatic ideas, the reading of
+  usage during work, and the page's rule for "kept free".
+- Sessions with the stand-in Claude CLI, also with the race detector: a turn is
+  stopped at the mark and waits for the reset, continues when less is kept, and
+  goes on after **Send now** and **Try now** until another limit is in the way.
+- Not run: a real subscription coming to its mark; background work of the CLI
+  being stopped at it.
+
 ### Clusters: what was run
 
 Built on 2026-12-23 (D66, `docs/cluster.md`). Since D92, the same day, there can

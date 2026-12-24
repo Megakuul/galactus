@@ -88,6 +88,7 @@ no error. 409 when a terminal is attached or the session is a delegate.
 | POST | `/accounts` | `{"provider": "claude", "label": "..."}` -> `Account` |
 | DELETE | `/accounts/{id}` | -> `{}` |
 | POST | `/accounts/{id}/disabled` | `{"disabled": bool}` -> `{}` |
+| POST | `/accounts/{id}/headroom` | `{"percent": 20}` -> `{}`; sets `Account.headroom`, the part of every usage limit that Galactus leaves to the owner: 0 to 90, 400 otherwise |
 | POST | `/accounts/{id}/keep-window` | `{"on": bool}` -> `{}`; sets `Account.keep_window`. 400 for a provider other than claude, 409 with `GALACTUS_ACCOUNT_CHECKS=manual` |
 | GET (WebSocket) | `/accounts/{id}/login?cols=&rows=` | terminal running the CLI login |
 

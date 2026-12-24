@@ -13,6 +13,7 @@ func (h *harness) setUsage(id string, headroom int, u core.Usage) {
 	defer h.accounts.mu.Unlock()
 	a := h.accounts.accounts[id]
 	a.Headroom, a.Usage = headroom, u
+	h.accounts.pinned = true
 	h.accounts.accounts[id] = a
 }
 
@@ -72,11 +73,9 @@ func TestHeadroomInsist(t *testing.T) {
 	h.waitEvent(s.ID, 0, core.EventAssistant, "insist")
 	h.waitEvent(s.ID, 0, core.EventAssistant, `"waiting"`)
 	h.waitState(s.ID, core.SessionIdle)
-	reached(10)
 	mark := h.lastSeq(s.ID)
 	h.send(s.ID, "sleep")
 	h.waitEvent(s.ID, mark, core.EventAssistant, "working")
-	reached(10)
 	time.Sleep(5 * limitPoll)
 	if got, _ := h.m.Get(ctx, s.ID); got.State != core.SessionRunning {
 		t.Fatalf("the user let this session go on: %+v", got)

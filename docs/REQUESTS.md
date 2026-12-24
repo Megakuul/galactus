@@ -471,3 +471,9 @@ ideas**. Their sessions are hidden with the closed ones, also while still open:
 Agents has them under **Finished** (before: Closed), a project's Sessions tab
 behind **Show finished sessions**. Neither switch is remembered. Home still
 shows a finished turn until it was looked at.
+
+### Written down as an idea, started 2026-12-24 (headroom of accounts)
+allow users for their accounts they register to specify a certain "headroom" that they can always keep free and that galactus won't touch / galactus handles this as a limit if usage goes there... does that make sense?
+
+**Audit:** [x] **Keep free for me** on the card of an account (D96). What was
+tested is in `docs/STATUS.md`.
