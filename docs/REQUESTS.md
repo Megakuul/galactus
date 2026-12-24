@@ -594,6 +594,15 @@ domain of a cluster"). [x] Certificates, login, public addresses, redirect of
 old ones. [ ] Not yet used with a real domain and Let's Encrypt. What was tested
 is in `docs/STATUS.md`.
 
+### Written down as an idea, started 2026-12-24 (queued messages that are stuck)
+When writing messages that are queued are stuck for very long... what is happening then
+
+**Audit:** [x] A fault: a message that reached Claude Code while it was in a
+turn it had started by itself (a background task had ended) was answered, but
+Galactus did not see that the turn was over, and everything queued waited until
+somebody interrupted. [x] The line above the queue says what it waits for. What
+was tested is in `docs/STATUS.md`.
+
 ### Written down as an idea, started 2026-12-22 (clusters)
 deployment is incorrectly structured.... I want to create clusters then add multiple nodes to them then I want galactus to push the nixos data planes to them and ensure they can orchestrate and failover software automatically between them if that makes sense
 

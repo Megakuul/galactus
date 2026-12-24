@@ -43,6 +43,7 @@ import (
 type mockAPI struct {
 	mu       sync.Mutex
 	requests []mockRequest
+	own      string // command the next turn about a background task runs
 }
 
 type mockRequest struct {
@@ -121,6 +122,9 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	last := strings.Join(texts, "\n")
 	m.mu.Lock()
+	if m.own != "" && !toolResult && start < len(req.Messages) && strings.Contains(string(req.Messages[len(req.Messages)-1].Content), "task-notification") {
+		last, m.own = "MOCK:bash:{"+m.own+"}", ""
+	}
 	m.requests = append(m.requests, mockRequest{Model: req.Model, Effort: req.Output.Effort, Stream: req.Stream, Last: last, System: string(req.System), Result: result})
 	m.mu.Unlock()
 
@@ -131,7 +135,7 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	var blocks []block
 	switch directives := mockDirective.FindAllStringSubmatch(last, -1); {
-	case toolResult:
+	case toolResult && len(directives) == 0:
 		blocks = []block{{kind: "text", a: "The tool finished. Done."}}
 	case len(directives) == 0:
 		blocks = []block{{kind: "text", a: "ok (mock default reply)"}}
@@ -397,6 +401,23 @@ func realClaude(t *testing.T, mode string) {
 		if e.Seq > mark && e.Seq < ended.Seq && e.Kind == core.EventState && strings.Contains(string(e.Data), `"state":"idle"`) {
 			t.Errorf("idle while the background task ran: %s", e.Data)
 		}
+	}
+
+	// A message that arrives while the CLI's own turn uses a tool is
+	// answered within that turn; what is queued behind it follows.
+	mark = h.lastSeq(s.ID)
+	mock.mu.Lock()
+	mock.own = "sleep 4; echo own-tool-done"
+	mock.mu.Unlock()
+	h.send(s.ID, "MOCK:bgbash:{sleep 1; echo bg-done}")
+	h.waitEvent(s.ID, mark, core.EventToolUse, "own-tool-done")
+	h.send(s.ID, "MOCK:text:{taken into the own turn}")
+	h.send(s.ID, "MOCK:text:{and the next one}")
+	h.waitEvent(s.ID, mark, core.EventAssistant, "taken into the own turn")
+	h.waitEvent(s.ID, mark, core.EventAssistant, "and the next one")
+	h.waitState(s.ID, core.SessionIdle)
+	if h.count(s.ID, core.EventRaw, `"user_message_uuid"`) == 0 {
+		t.Error("the CLI no longer names the message a turn answered")
 	}
 
 	// 3. Interrupt keeps the process; SendNow interrupts and continues.

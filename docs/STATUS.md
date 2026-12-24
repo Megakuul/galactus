@@ -1103,3 +1103,14 @@ stand-in guard). Not seen: how well a real agent judges itself, and what a check
 costs. A
 turn that hangs without output is still only reported as stalled. Discord
 announces the end of a check like that of any turn; web push does not.
+
+Queued messages that never went out: Claude Code answers a message that arrives
+while its own turn uses a tool within that turn, whose only result has an
+`origin` and names the message (`user_message_uuid`). Seen with the real CLI
+2.1.347 and 2.1.354 against a scripted API; that recording is a parser sample.
+The session's side is tested with the stand-in CLI (`TestOwnTurnAnswersMessage`,
+which hangs without the change). **Not run:** the same case in `TestRealClaude`,
+since the nodes' containers refuse bubblewrap a hostname. The line above the
+queue was looked at in headless Chromium against the demo server, light, wide
+and phone-sized. An interrupt during such a turn ends the CLI's turn first; if
+the message it then starts on takes longer than 10 s, the process is ended.

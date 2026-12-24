@@ -483,7 +483,10 @@ jobs, previews, artifacts and open questions.
 - The line at the top of the box says what becomes of a message: it goes to
   the agent at once, or joins its queue and why.
 - **Send** (`Ctrl+Enter`): while the agent works, the message is **queued**
-  and delivered when the turn ends. Queued messages show above the box;
+  and delivered when the turn ends. Queued messages show above the box, with
+  what they wait for: the end of the turn and when it began, your answer, a
+  limit, an error, a terminal somebody has open, or an agent that has been
+  silent for so long that it may hang (then **Send now** gets through);
   remove one before it is delivered with its **Remove from queue** button.
   The flag beside a message sets its priority: **High** goes before the
   others, **Low** after them, and the same priority keeps the order you sent.

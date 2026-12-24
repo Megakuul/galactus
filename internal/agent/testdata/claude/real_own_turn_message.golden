@@ -1,0 +1,27 @@
+TURN-START 
+REF         901357b9-6703-4cb3-904f-10d2a1d61bb4
+tool_use    {"id":"t1798140116013025272","input":{"command":"sleep 2; echo hi","description":"x","run_in_background":true},"name":"Bash"}
+TASKS       [{"id":"bzron89rr","kind":"local_bash","description":"x"}]
+NOTICE      background work started: x {"task":{"id":"bzron89rr","kind":"local_bash","status":"started","tool_use_id":"t1798140116013025272"}}
+tool_result {"id":"t1798140116013025272","is_error":false,"output":"Command running in background with ID: bzron89rr. Output is being written to: /tmp/claude/901357b9-6703-4cb3-904f-10d2a1d61bb4/tasks/bzron89rr.output. You will be notified when it completes. To check interim output, use Read on that file path."}
+assistant   {"text":"fine"}
+usage       {"context_tokens":10,"context_window":1000000,"duration_ms":260,"num_turns":2,"total_cost_usd":0.000007000000000000001,"usage":{"input_tokens":20,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":10,"output_tokens_details":{"thinking_tokens":0},"server_tool_use":{"web_search_requests":0,"web_fetch_requests":0},"service_tier":"standard","cache_creation":{"ephemeral_1h_input_tokens":0,"ephemeral_5m_input_tokens":0},"inference_geo":"","iterations":[],"speed":"standard","fallback_credit":null}}
+TURN-END    {"Failed":false,"Interrupted":false,"Message":"","Limit":null,"Spontaneous":false,"NoRetry":false}
+NOTICE      background work completed: Background command "x" completed (exit code 0) {"task":{"id":"bzron89rr","status":"completed","tool_use_id":"t1798140116013025272"}}
+TASKS       []
+TURN-START 
+REF         901357b9-6703-4cb3-904f-10d2a1d61bb4
+tool_use    {"id":"t1798140118184867064","input":{"command":"sleep 5; echo selfdone","description":"x","run_in_background":false},"name":"Bash"}
+NOTICE      background work started: x {"task":{"id":"bs43um7u5","kind":"local_bash","status":"started","tool_use_id":"t1798140118184867064"}}
+NOTICE      background work completed: x {"task":{"id":"bs43um7u5","status":"completed","tool_use_id":"t1798140118184867064"}}
+tool_result {"id":"t1798140118184867064","is_error":false,"output":"selfdone"}
+assistant   {"text":"second"}
+usage       {"context_tokens":10,"context_window":1000000,"duration_ms":5097,"num_turns":2,"total_cost_usd":0.000014000000000000001,"usage":{"input_tokens":20,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":10,"output_tokens_details":{"thinking_tokens":0},"server_tool_use":{"web_search_requests":0,"web_fetch_requests":0},"service_tier":"standard","cache_creation":{"ephemeral_1h_input_tokens":0,"ephemeral_5m_input_tokens":0},"inference_geo":"","iterations":[],"speed":"standard","fallback_credit":null}}
+TURN-END    {"Failed":false,"Interrupted":false,"Message":"","Limit":null,"Spontaneous":true,"Answered":true,"NoRetry":false}
+TURN-START 
+REF         901357b9-6703-4cb3-904f-10d2a1d61bb4
+assistant   {"text":"third"}
+usage       {"context_tokens":10,"context_window":1000000,"duration_ms":40,"num_turns":1,"total_cost_usd":0.000017500000000000002,"usage":{"input_tokens":10,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":5,"output_tokens_details":{"thinking_tokens":0},"server_tool_use":{"web_search_requests":0,"web_fetch_requests":0},"service_tier":"standard","cache_creation":{"ephemeral_1h_input_tokens":0,"ephemeral_5m_input_tokens":0},"inference_geo":"","iterations":[],"speed":"standard","fallback_credit":null}}
+TURN-END    {"Failed":false,"Interrupted":false,"Message":"","Limit":null,"Spontaneous":false,"NoRetry":false}
+-- process exits 0 --
+TURN-END    {"Failed":true,"Interrupted":false,"Message":"claude exited with status 0 before the turn ended","Limit":null,"Spontaneous":false,"NoRetry":false}

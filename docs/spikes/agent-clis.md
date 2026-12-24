@@ -819,10 +819,15 @@ Done 2026-12-21 with Claude Code 2.1.347, Codex CLI 0.177.4 and Gemini CLI
   `summary`) describe one task. The user's turn ends with its `result` while
   the task runs. When the task ends the CLI starts a turn of its own
   (`system/init`, messages, `result`), and that result carries
-  `"origin":{"kind":"task-notification",…}`; a result answering a user
-  message has no `origin`. The session manager keeps the session `running`
+  `"origin":{"kind":"task-notification",…}`. A result that answers a user
+  message has no `origin`, with one exception [RUN, 2.1.347 and 2.1.354]: a
+  message that arrives while the CLI's own turn uses a tool is handed to the
+  model with the tool's result and answered in that turn. No result of its own
+  follows. The one there is names it in `user_message_uuid`, if the input line
+  had a `uuid`; Galactus gives every message one. The session manager keeps the session `running`
   while the task list is not empty or such a turn is open, records the turn,
-  never takes an `origin` result for the end of a user turn, and acts on a
+  takes an `origin` result for the end of a user turn only if it carries
+  `user_message_uuid`, and acts on a
   usage limit hit in one.
   **UNVERIFIED**: other origins (scheduled prompts from `CronCreate`, hooks);
   a result without `origin` that is not the user's would still end the

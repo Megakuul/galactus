@@ -297,9 +297,12 @@ type TurnEnd struct {
 	// but a login helps it. Failed and NoRetry are set too.
 	NotLoggedIn bool `json:",omitempty"`
 	// Spontaneous: the turn was not started by a user message but by the CLI
-	// itself (the end of a background task). It never ends a turn the caller
-	// is waiting for.
+	// itself (the end of a background task). It ends a turn the caller is
+	// waiting for only if it Answered its message.
 	Spontaneous bool
+	// Answered: the CLI took a user message into a turn it had started by
+	// itself. No other result follows for that message.
+	Answered bool `json:",omitempty"`
 	// NoRetry: the process ended for a reason that starting it again cannot
 	// change (not logged in, rejected input). Without it a process that died
 	// instead of finishing its turn is restarted once.

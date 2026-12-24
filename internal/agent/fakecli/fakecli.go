@@ -38,6 +38,8 @@
 //	sub          run a sub-agent whose messages carry parent_tool_use_id
 //	subhang      run a sub-agent that works until the turn is interrupted
 //	compact      compact the conversation
+//	bgfold:MS    like bg:MS, but the turn the CLI starts by itself then goes
+//	             on until the next message, and answers that within it
 //	selfturn     report the end of a turn the CLI started by itself in the
 //	             middle of this one
 //
@@ -107,6 +109,7 @@ type fake struct {
 	partial bool
 	bgDue   time.Time
 	bgTask  string
+	bgFold  bool // the turn about it answers the next message
 	bgTool  string
 }
 
@@ -674,7 +677,8 @@ func (s claudeSink) system(subtype string, more obj) {
 func (s claudeSink) special(key, arg string) bool {
 	f := s.f
 	switch key {
-	case "bg":
+	case "bg", "bgfold":
+		f.bgFold = key == "bgfold"
 		after := 300 * time.Millisecond
 		if d, err := time.ParseDuration(arg + "ms"); err == nil && arg != "" {
 			after = d
@@ -720,14 +724,20 @@ func (s claudeSink) special(key, arg string) bool {
 	return false
 }
 
-// bgFinish ends the background task and runs the turn Claude Code starts on
-// its own to tell the model about it.
-func (f *fake) bgFinish(index *int) {
+// bgEnd reports the end of the background task.
+func (f *fake) bgEnd() {
 	s := claudeSink{f}
 	s.system("task_updated", obj{"task_id": f.bgTask, "patch": obj{"status": "completed"}})
 	s.system("task_notification", obj{"task_id": f.bgTask, "tool_use_id": f.bgTool, "status": "completed", "summary": "Background command \"fake background command\" completed (exit code 0)"})
 	s.system("background_tasks_changed", obj{"tasks": []obj{}})
 	f.bgTask, f.bgDue = "", time.Time{}
+}
+
+// bgFinish ends the background task and runs the turn Claude Code starts on
+// its own to tell the model about it.
+func (f *fake) bgFinish(index *int) {
+	s := claudeSink{f}
+	f.bgEnd()
 	f.claudeInit()
 	if f.marker("fake-bg-limit") {
 		// The account runs dry while the agent works on its own.
@@ -898,6 +908,7 @@ func (f *fake) claude() int {
 		}
 	}()
 	index := 0
+	own := false // in a turn of its own, which takes in the next message
 	rateLimitSent := false
 	lastError := false
 	for {
@@ -916,11 +927,18 @@ func (f *fake) claude() int {
 				return 0
 			}
 		case <-due:
-			f.bgFinish(&index)
+			if own = f.bgFold; own {
+				f.bgFold = false
+				f.bgEnd()
+				f.claudeInit()
+			} else {
+				f.bgFinish(&index)
+			}
 			continue
 		}
 		var in struct {
 			Type      string `json:"type"`
+			UUID      string `json:"uuid"`
 			RequestID string `json:"request_id"`
 			Request   struct {
 				Subtype string `json:"subtype"`
@@ -950,7 +968,9 @@ func (f *fake) claude() int {
 				prompt += b.Text
 			}
 		}
-		f.claudeInit()
+		if !own {
+			f.claudeInit()
+		}
 		wait := func() {
 			for l := range lines {
 				var c struct {
@@ -1001,6 +1021,13 @@ func (f *fake) claude() int {
 		case crashed:
 			fmt.Fprintln(os.Stderr, "fake claude: crashing as asked")
 			return 3
+		}
+		if in.UUID != "" {
+			result["user_message_uuid"] = in.UUID
+		}
+		if own {
+			own = false
+			result["origin"] = obj{"kind": "task-notification", "producer": "session-task"}
 		}
 		index++
 		f.emit(result)
