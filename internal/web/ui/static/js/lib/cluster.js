@@ -37,6 +37,15 @@ export function machineState(m) {
   return m.drained ? ['set aside', 'warning'] : ['running', 'ok'];
 }
 
+/** What there is to know about the updates of a machine's base system: {text, hint, tone}, or null when they just work. */
+export function updateState(m) {
+  return {
+    off: { text: 'does not update itself', tone: 'warning', hint: 'Its base system stays as it is until you update it. docs/cluster.md, "Updates of the servers", has the command that turns updates on.' },
+    failed: { text: 'update failed', tone: 'danger', hint: 'The server runs the version from before. On the server: journalctl -u galactus-machine-update' },
+    restart: { text: 'restart due', hint: 'A new kernel is installed. The server restarts for it at night, when nothing is deployed or backed up and the other servers answer.' },
+  }[m.update] || null;
+}
+
 /** [text, tone] of a service's state. */
 export function serviceState(v) {
   if (v.moving) return ['moving', 'live'];

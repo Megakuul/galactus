@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/megakuul/galactus/internal/core"
 )
 
 // What the cluster needs done on a machine. Everything a machine holds is
@@ -20,7 +22,7 @@ type clusterRemote interface {
 	// clusterJoin checks that t is a cluster machine and returns what it is.
 	clusterJoin(ctx context.Context, t clusterMachine) (joinInfo, error)
 	// clusterSync makes the machine run exactly spec and reports on it.
-	clusterSync(ctx context.Context, t clusterMachine, spec syncSpec, log io.Writer) (map[string]unitStatus, error)
+	clusterSync(ctx context.Context, t clusterMachine, spec syncSpec, log io.Writer) (machineReport, error)
 	// clusterBuild builds a package of the flake in srcDir and keeps it.
 	clusterBuild(ctx context.Context, t clusterMachine, serviceID, commit, srcDir, pkg string, log io.Writer) (string, error)
 	// clusterTidy drops what clusterBuild kept of other commits.
@@ -46,6 +48,12 @@ type syncSpec struct {
 	Proxy string
 }
 
+// machineReport is what a machine says after a sync.
+type machineReport struct {
+	units  map[string]unitStatus // by service ID
+	update core.SystemUpdate
+}
+
 type unitStatus struct {
 	Active string // systemd's ActiveState
 	Sub    string
@@ -66,12 +74,15 @@ const (
 	// alone and that survives a reboot (see installBackup).
 	clusterUnits = "/etc/systemd/system.control"
 	clusterState = "/var/lib/private"
+	// clusterUpdate is where the update of a machine's base system keeps its
+	// state (nix/machine-update.nix).
+	clusterUpdate = "/var/lib/galactus-machine-update"
 	// clusterPrefix starts the name of every unit and directory of a service.
 	clusterPrefix = "galactus-app-"
 )
 
 // clusterDirs are the places above; tests that run the scripts have others.
-type clusterDirs struct{ base, units, state string }
+type clusterDirs struct{ base, units, state, update string }
 
 var netKeyRE = regexp.MustCompile(`^[A-Za-z0-9+/]{43}=$`)
 
@@ -120,7 +131,7 @@ func put(path, content, dirty string) string {
 	return "put " + shellQuote(path) + " " + shellQuote(dirty) + " <<'" + d + "'\n" + content + d + "\n"
 }
 
-func (r *sshRemote) clusterSync(ctx context.Context, t clusterMachine, spec syncSpec, log io.Writer) (map[string]unitStatus, error) {
+func (r *sshRemote) clusterSync(ctx context.Context, t clusterMachine, spec syncSpec, log io.Writer) (machineReport, error) {
 	ids := sortedKeys(spec.Units)
 	var b strings.Builder
 	b.WriteString(`set -u; umask 022
@@ -145,7 +156,7 @@ fi
 `)
 	for _, id := range ids {
 		if !idRE.MatchString(id) {
-			return nil, fmt.Errorf("invalid service id %q", id)
+			return machineReport{}, fmt.Errorf("invalid service id %q", id)
 		}
 		b.WriteString(put(r.cluster.units+"/"+clusterUnit(id), spec.Units[id], id))
 		b.WriteString("ln -sfn ../" + clusterUnit(id) + " \"$W/" + clusterUnit(id) + "\"\n")
@@ -179,23 +190,31 @@ fi
 for id in $IDS; do
   echo "$id=$(systemctl show -P ActiveState ` + clusterPrefix + `$id.service) $(systemctl show -P SubState ` + clusterPrefix + `$id.service)"
 done
+# An update of the machine waits for this sign that it can still be reached.
+[ "$rc" != 0 ] || touch "$B/seen"
+M=` + r.cluster.update + `
+kernel() { readlink -e "/run/$1-system/kernel" "/run/$1-system/kernel-modules"; }
+if [ "$(systemctl show -P LoadState galactus-machine-update.timer)" != loaded ]; then echo update=off
+elif [ -e "$M/failed" ] || [ -e "$M/failed-build" ] || [ "$(systemctl show -P ActiveState galactus-machine-update.service)" = failed ]; then echo update=failed
+elif [ "$(kernel booted)" != "$(kernel current)" ]; then echo update=restart
+else echo update=on; fi
 echo end=1
 exit "$rc"
 `)
 	var out bytes.Buffer
 	if err := r.script(ctx, t, "updating the machine", b.String(), false, nil, &out, log); err != nil {
-		return nil, err
+		return machineReport{}, err
 	}
 	m := keyValues(out.Bytes())
 	if m["end"] != "1" {
-		return nil, fmt.Errorf("%w: incomplete answer", errConn)
+		return machineReport{}, fmt.Errorf("%w: incomplete answer", errConn)
 	}
 	st := map[string]unitStatus{}
 	for _, id := range ids {
 		a, sub, _ := strings.Cut(m[id], " ")
 		st[id] = unitStatus{Active: a, Sub: sub}
 	}
-	return st, nil
+	return machineReport{units: st, update: core.SystemUpdate(m["update"])}, nil
 }
 
 func (r *sshRemote) clusterBuild(ctx context.Context, t clusterMachine, serviceID, commit, srcDir, pkg string, log io.Writer) (string, error) {

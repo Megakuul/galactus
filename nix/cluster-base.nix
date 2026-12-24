@@ -24,6 +24,8 @@ let
   deployDir = "/var/lib/galactus-deploy";
 in
 {
+  imports = [ ./machine-update.nix ];
+
   options.services.galactus-cluster-machine = {
     enable = lib.mkEnableOption "being a machine of a Galactus cluster";
 
@@ -78,6 +80,67 @@ in
           to = 29999;
         }
       ];
+    };
+
+    # Off unless it is a machine that is nothing else (cluster-machine.nix).
+    # An update is a switch of the base system and leaves the services running;
+    # only the network and the proxy blink when they changed themselves. So it
+    # happens at night, and not on all servers at the same time.
+    galactus.machine.autoUpdate = {
+      interval = lib.mkDefault "*-*-* 01..05:00:00";
+      randomDelay = lib.mkDefault "50min";
+      # The owner chose this (D104). Nothing takes a kernel back that does not
+      # start, so only one machine finds out: see may_restart.
+      reboot = lib.mkDefault true;
+      # Back before the control plane takes the machine for dead and moves its
+      # services, which is after three minutes.
+      healthSeconds = lib.mkDefault 120;
+      # An update waits for deployments, builds and backups. Afterwards
+      # everything that ran has to run, SSH has to answer, and a control plane
+      # that looked at the machine (internal/deploy, clusterSync) has to come
+      # by again: nobody else could repair it.
+      checks = ''
+        seen=${base}/seen
+        ssh_port=${toString (lib.head config.services.openssh.ports)}
+        work="a deployment, a build or a backup is"
+        ran=() had_ssh=0 was_seen=0
+        busy() {
+          case "$(systemctl show -P ActiveState galactus-backup.service)" in activating | active) return 0 ;; esac
+          pgrep -x 'nix|nix-build|nix-store|restic' >/dev/null && return 0
+          grep -qzs '^GALACTUS_DEPLOYMENT=' /proc/[0-9]*/environ
+        }
+        ssh_answers() { [ -n "$(ssh-keyscan -T 5 -p "$ssh_port" 127.0.0.1 2>/dev/null)" ]; }
+        before_switch() {
+          mapfile -t ran < <(systemctl list-units --plain --no-legend --state=active 'galactus-app-*.service' \
+            galactus-cluster-net.service galactus-cluster-proxy.service | cut -d ' ' -f 1)
+          if ssh_answers; then had_ssh=1; fi
+          if [ -n "$(find "$seen" -mmin -3 2>/dev/null)" ]; then was_seen=1; fi
+        }
+        switched() { touch "$state/switched"; }
+        well() {
+          local u
+          for u in "''${ran[@]}"; do
+            systemctl -q is-active "$u" && continue
+            # The control plane may have moved it away meanwhile.
+            [[ $u == galactus-app-* && "$(systemctl show -P LoadState "$u")" = not-found ]] || return 1
+          done
+          [ "$had_ssh" = 0 ] || ssh_answers || return 1
+          [ "$was_seen" = 0 ] || [ "$seen" -nt "$state/switched" ]
+        }
+        # All other machines of the cluster have to be there.
+        may_restart() {
+          local a others
+          mapfile -t others < <(sed -n 's|^AllowedIPs = \(.*\)/32$|\1|p' ${base}/peers.conf 2>/dev/null)
+          for a in "''${others[@]}"; do
+            ping -q -c 3 -W 3 "$a" >/dev/null || { echo "$a, another server of the cluster, does not answer"; return 1; }
+          done
+        }
+      '';
+    };
+
+    # A run that was missed waits for the next night: it may end in a restart.
+    systemd.timers.galactus-machine-update = lib.mkIf config.galactus.machine.autoUpdate.enable {
+      timerConfig.Persistent = false;
     };
 
     systemd.tmpfiles.rules = [

@@ -5,9 +5,13 @@
 #
 # This describes the base system only: SSH, the private network between the
 # machines, the reverse proxy. What runs on it is decided by the control
-# plane and is not part of this system, so changing it here
-#   nixos-rebuild switch --flake /etc/nixos#machine
-# leaves the services alone.
+# plane and is not part of this system, so changing it leaves the services
+# alone.
+#
+# Everything comes from the one input below, its version of nixpkgs included.
+# The machine follows that input by itself at night (nix/machine-update.nix),
+# and applies changes to the files in this directory the same way. Put settings
+# of this one machine into machine.nix.
 {
   description = "Galactus cluster machine";
 

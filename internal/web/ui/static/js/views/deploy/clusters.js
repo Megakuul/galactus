@@ -9,7 +9,7 @@ import { scope } from '../../core/store.js';
 import { sheet, confirm, menu, busy, button, iconButton, select, setting, field, note, tag, pill, meter, toast, toastError, statePill, timeEl, copyField, section, skeleton, empty, errorBox, gate } from '../../ui/kit.js';
 import { outputBlock } from '../../ui/content.js';
 import { fmtBytes, fmtTime, plural, shortCommit } from '../../lib/format.js';
-import { reserved, byProject, rollbackCommit, machineState, serviceState, nameProblem } from '../../lib/cluster.js';
+import { reserved, byProject, rollbackCommit, machineState, updateState, serviceState, nameProblem } from '../../lib/cluster.js';
 import { hostProblem, loginOf } from '../../lib/machine.js';
 import { installList, openMachineInstall } from '../machine.js';
 import { deploymentPath, inProgress, loadError, openDeploySheet, passkeyHint, rollback, textInput, checkedField } from './shared.js';
@@ -54,7 +54,9 @@ function machineCard() {
     mount(head, h('h3', { class: 'card-title truncate grow' }, m.name), pill(...machineState(m)), more);
     host.textContent = m.port && m.port !== 22 ? `${m.host}:${m.port}` : m.host;
     use.update(m.memory_mb ? (used / m.memory_mb) * 100 : -1, { valueText: `${mem(used)} of ${mem(m.memory_mb)}` });
+    const update = updateState(m);
     mount(facts, tag(plural(count, 'service'), { icon: 'box' }), tag(m.address, { icon: 'lock', title: 'Its address in the private network' }),
+      update && tag(update.text, { icon: 'refresh', tone: update.tone, title: update.hint }),
       m.reachable ? null : h('span', { class: 'small faint' }, timeEl(m.last_seen, { prefix: 'last answer ' })));
     problem.hidden = !m.error;
     problem.textContent = m.error || '';

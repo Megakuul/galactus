@@ -9,7 +9,7 @@ base, and each has its own flake in `dataplane/`.
 | Flake | `dataplane/fleet` | `dataplane/cluster` |
 | Module | `nixosModules.fleet-machine` | `nixosModules.cluster-machine` |
 | What runs on it | the node helper, jobs in rootless containers | sshd, restic, a proxy, services as systemd units |
-| Who changes it | itself: it follows this repository | Galactus the services, you the base system |
+| Who changes it | itself: it follows this repository | Galactus the services; the base system follows this repository by itself ([cluster.md](cluster.md#updates-of-the-servers)) |
 | How Galactus reaches it | the machine dials out, no open port but SSH | Galactus logs in over SSH |
 | Command | `install-fleet-machine` | `install-cluster-machine` |
 

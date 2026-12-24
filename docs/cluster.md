@@ -240,6 +240,57 @@ service has moved. Two things follow:
 
 The app sees its public name in `Host`, and `X-Forwarded-Proto`.
 
+## Updates of the servers
+
+The base system of a server (NixOS, sshd, the reverse proxy, restic) follows
+the flake it was installed from: this repository, and the nixpkgs revision in
+its `flake.lock`. Every hour between 1 and 6 at night, in the server's time zone
+(UTC unless you change it) and up to 50 minutes later so that the servers do not
+all do it at once, `galactus-machine-update` looks for a new revision. It
+
+- builds first, at low priority. A version that does not build is tried again
+  the next night;
+- waits for the next hour while a deployment, a build or a backup runs, for a
+  day at most;
+- switches. Your services are not touched. The private network and the proxy
+  restart only when they changed themselves, for a moment;
+- checks: the services that ran still run, SSH answers, and the control plane
+  has been able to look at the server again. If not within two minutes, it goes
+  back, and does not try that version again. If the server is no better with the
+  old version, the fault is elsewhere, and it tries again later.
+
+Changes to the files in `/etc/nixos` are applied the same way.
+
+A server's card in the console says when there is something to do:
+
+| It says | Meaning |
+|---|---|
+| nothing | it updates itself, and that works |
+| **does not update itself** | updates are not set up there, see below |
+| **update failed** | the version from before runs. `journalctl -u galactus-machine-update` on the server says why |
+| **restart due** | a new kernel is installed. It runs from the next restart on; empty the server first |
+
+**A server installed before there were updates** has to be brought up to date
+once by hand; from then on it does it by itself. On the server:
+
+```sh
+nix flake update --flake /etc/nixos && nixos-rebuild switch --flake /etc/nixos#machine
+```
+
+In `machine.nix`, `galactus.machine.autoUpdate` changes it: `enable = false`
+stops it, `interval` is another time (a systemd calendar expression), and with
+`reboot = true` the server restarts by itself for a new kernel, at the same
+hours. To apply an update now: `systemctl start galactus-machine-update`.
+
+For a NixOS of your own with the `cluster-base` module this is off. If the input
+of its flake is called `galactus`, set `galactus.machine.autoUpdate` with
+`enable = true`, `flake` (default `/etc/nixos`) and `attribute` (the name in
+`nixosConfigurations`). Only that input is updated; your own nixpkgs is not,
+unless it follows Galactus'.
+
+**Whoever can push to the branch the flake names controls every server of the
+cluster**, as they do the control plane that follows it.
+
 ## Domains
 
 For host names of your own. Every server runs a reverse proxy (Caddy) that knows all domains of its cluster and passes
@@ -304,9 +355,6 @@ if it was refused. It keeps the newest 5000 entries per cluster.
 
 - **No store for secrets.** Do not put secrets in `galactus.json`. A persistent
   service can read them from a file you place in its directory.
-- **The base system does not update itself.** On the server:
-  `nix flake update --flake /etc/nixos && nixos-rebuild switch --flake /etc/nixos#machine`.
-  It leaves the services alone. Empty the server first if it needs a restart.
 - **One copy of each service.** There is no load balancing between copies.
 - Services of different projects can reach each other's ports in the private
   network. Do not rely on the network alone for protection.
@@ -328,6 +376,7 @@ if it was refused. It keeps the newest 5000 entries per cluster.
 | `galactus-cluster-proxy.service` | Caddy |
 | `/var/lib/galactus-deploy/projects/<project>/src/<commit>` | the source that was built |
 | `/var/lib/galactus-deploy/projects/<service id>` | script, credentials and result of the scheduled backup |
+| `galactus-machine-update.timer` | updates of the base system; its state is in `/var/lib/galactus-machine-update` |
 | `galactus-backup.timer` | runs those backups; its schedule is a drop-in Galactus writes |
 
 Every cluster uses the same addresses and names; they never meet.
@@ -390,7 +439,8 @@ shell, and secrets are in no process list.
   servers; the scripts themselves run in a real shell.
 - `nix build -L .#checks.x86_64-linux.cluster`: three virtual servers with real
   WireGuard, Caddy, systemd and restic, one of which dies, and a second, empty
-  cluster. Needs KVM.
+  cluster. One of them updates its base system and takes a broken version back.
+  Needs KVM.
 - `just test-rollout`: among others `TestClusterInstall` and
   `TestServerInstallOddKeys`, which install a virtual server, from a rescue
   system and from a running one with its SSH keys in an unusual place, and add

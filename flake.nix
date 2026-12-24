@@ -245,6 +245,7 @@
             runCommand
             shellcheck-minimal
             stdenv
+            util-linux
             writeText
             ;
         }
@@ -319,11 +320,13 @@
             fleet = machine self.lib.fleetMachine {
               services.galactus-node.enrolment.url = "https://check:8421";
             };
+            cluster = machine self.lib.clusterMachine {};
             drv = config: builtins.unsafeDiscardStringContext config.system.build.toplevel.drvPath;
           in
             pkgs.writeText "dataplane" ''
               ${drv fleet}
-              ${drv (machine self.lib.clusterMachine {})}
+              ${drv cluster}
+              ${cluster.systemd.services.galactus-machine-update.serviceConfig.ExecStart}
               ${fleet.systemd.services.galactus-machine-update.serviceConfig.ExecStart}
             '';
         }

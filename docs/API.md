@@ -228,7 +228,7 @@ Types are in `internal/core/deploy.go`.
 | POST | `/clusters` | `{"name"}` -> `Cluster`; 409 when the name is taken |
 | PUT | `/clusters/{id}` | `{"name"}` renames it -> `Cluster` |
 | DELETE | `/clusters/{id}` | -> `{}`; 409 while it has machines |
-| POST | `/clusters/{id}/machines` | `{"name", "host", "port"?, "key_id"}` adds a server that is a cluster machine already -> `ClusterMachine` |
+| POST | `/clusters/{id}/machines` | `{"name", "host", "port"?, "key_id"}` adds a server that is a cluster machine already -> `ClusterMachine`. Its `update` says how its base system updates itself: `on`, `off`, `failed` or `restart` (a new kernel waits for one); missing: not known yet |
 | GET | `/clusters/{id}/audit?limit={n}` | -> `[AuditEntry]` |
 | POST | `/clusters/machines/{id}/drain` | `{"drain": bool}` moves its services away and places none, or ends that -> `{}` at once |
 | DELETE | `/clusters/machines/{id}` | -> `{}`; 409 while services are placed there |

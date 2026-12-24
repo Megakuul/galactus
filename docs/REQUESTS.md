@@ -514,3 +514,12 @@ deployments of projects is now not fully perfect integrated into the galactus ha
 **Audit:** [x] The Deploy dialog has the address, and a project that cannot be
 deployed yet gets a session that sees to it (D103, `docs/cluster.md`). What was
 tested is in `docs/STATUS.md`.
+
+### Written down as an idea, started 2026-12-24 (updates of the cluster servers)
+Ensure that galactus deployment cluster nodes are automatically updated from upstream version of their nix flake
+
+**Audit:** [x] They follow their flake at night, wait for deployments and
+backups, and go back when something does not run afterwards (D104,
+`docs/cluster.md`, "Updates of the servers"). Servers installed before need the
+command there once. Whether they may restart for a new kernel by themselves is
+asked. What was tested is in `docs/STATUS.md`.

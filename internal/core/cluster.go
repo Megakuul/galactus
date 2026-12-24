@@ -44,7 +44,24 @@ type ClusterMachine struct {
 	Reachable bool      `json:"reachable"`
 	LastSeen  time.Time `json:"last_seen,omitzero"`
 	Error     string    `json:"error,omitempty"`
+	// Update is how its base system follows its flake; empty: not known yet.
+	Update SystemUpdate `json:"update,omitempty"`
 }
+
+// SystemUpdate is how a cluster machine keeps its base system up to date
+// (nix/machine-update.nix).
+type SystemUpdate string
+
+const (
+	SystemUpdateOn SystemUpdate = "on"
+	// SystemUpdateOff: it is not set up on the machine.
+	SystemUpdateOff SystemUpdate = "off"
+	// SystemUpdateFailed: the newest version could not be fetched or built, or
+	// was taken back.
+	SystemUpdateFailed SystemUpdate = "failed"
+	// SystemUpdateRestart: up to date, but a new kernel waits for a restart.
+	SystemUpdateRestart SystemUpdate = "restart"
+)
 
 type ClusterServiceState string
 

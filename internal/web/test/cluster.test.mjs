@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { reserved, byProject, rollbackCommit, machineState, serviceState, nameProblem, projectURL, addressName, addressProblem } from '../ui/static/js/lib/cluster.js';
+import { reserved, byProject, rollbackCommit, machineState, updateState, serviceState, nameProblem, projectURL, addressName, addressProblem } from '../ui/static/js/lib/cluster.js';
 
 const svc = (name, project_id, machine_id, memory_mb) => ({ name, project_id, machine_id, spec: { memory_mb } });
 const dep = (commit, state, project_id = 'p', cluster_id = 'c') => ({ commit, state, project_id, cluster_id });
@@ -37,6 +37,13 @@ test('states', () => {
   assert.equal(machineState({ reachable: true })[1], 'ok');
   assert.equal(serviceState({ state: 'down', moving: true })[0], 'moving');
   assert.equal(serviceState({ state: 'failing' })[1], 'danger');
+});
+
+test('updates are mentioned when there is something to do', () => {
+  for (const m of [{}, { update: 'on' }]) assert.equal(updateState(m), null);
+  assert.equal(updateState({ update: 'failed' }).tone, 'danger');
+  assert.match(updateState({ update: 'off' }).text, /not update/);
+  assert.equal(updateState({ update: 'restart' }).text, 'restart due');
 });
 
 test('names of clusters and machines', () => {

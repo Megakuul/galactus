@@ -59,12 +59,12 @@ func (f *fakeRemote) clusterJoin(_ context.Context, t clusterMachine) (joinInfo,
 	return joinInfo{NetKey: key, System: "x86_64-linux", MemoryMB: c.memory}, nil
 }
 
-func (f *fakeRemote) clusterSync(_ context.Context, t clusterMachine, spec syncSpec, _ io.Writer) (map[string]unitStatus, error) {
+func (f *fakeRemote) clusterSync(_ context.Context, t clusterMachine, spec syncSpec, _ io.Writer) (machineReport, error) {
 	c := &f.cluster
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if err := c.reach(t); err != nil {
-		return nil, err
+		return machineReport{}, err
 	}
 	c.specs[t.Host] = spec
 	st := map[string]unitStatus{}
@@ -75,7 +75,7 @@ func (f *fakeRemote) clusterSync(_ context.Context, t clusterMachine, spec syncS
 		}
 		st[id] = unitStatus{Active: "active", Sub: "running"}
 	}
-	return st, nil
+	return machineReport{units: st, update: core.SystemUpdateOn}, nil
 }
 
 func (f *fakeRemote) clusterBuild(ctx context.Context, t clusterMachine, _, commit, _, pkg string, log io.Writer) (string, error) {
@@ -462,7 +462,7 @@ func TestClusterMachineReport(t *testing.T) {
 	w.up("proj1")
 	db, on := w.at("db")
 	id := w.machine(on).ID
-	w.svc.saw(id, nil, &exitError{what: "updating the machine", code: 1})
+	w.svc.saw(id, machineReport{}, &exitError{what: "updating the machine", code: 1})
 	if m := w.machine(on); !m.Reachable || !strings.Contains(m.Error, "could not be set up") {
 		t.Errorf("a machine whose proxy does not start: %+v", m)
 	}
@@ -680,7 +680,7 @@ func TestClusterInstall(t *testing.T) {
 func TestClusterShell(t *testing.T) {
 	w := newSSHWorld(t)
 	dir := t.TempDir()
-	w.rem.cluster = clusterDirs{filepath.Join(dir, "base"), filepath.Join(dir, "units"), filepath.Join(dir, "state")}
+	w.rem.cluster = clusterDirs{filepath.Join(dir, "base"), filepath.Join(dir, "units"), filepath.Join(dir, "state"), filepath.Join(dir, "update")}
 	bin, calls := filepath.Join(dir, "bin"), filepath.Join(dir, "calls")
 	os.Mkdir(bin, 0o755)
 	stub := func(name, script string) {
@@ -689,7 +689,7 @@ func TestClusterShell(t *testing.T) {
 		}
 	}
 	stub("systemctl", `case "$1" in
-show) case "$3" in NRestarts) echo 0 ;; SubState) echo running ;; *) echo active ;; esac; exit ;;
+show) case "$3" in LoadState) cat '`+dir+`/timer' ;; NRestarts) echo 0 ;; SubState) echo running ;; *) echo active ;; esac; exit ;;
 esac
 echo "$*" >> '`+calls+`'
 [ ! -e '`+dir+`/fail' ]
@@ -708,9 +708,14 @@ echo "$*" >> '`+calls+`'
 	}
 
 	spec := syncSpec{Net: "ADDRESS=10.0.0.1/24", Peers: "[Interface]", Proxy: "{\n}\n", Units: map[string]string{"one": "$(touch /tmp/no) `id` 'x'", "two": "2"}}
+	os.WriteFile(filepath.Join(dir, "timer"), []byte("not-found\n"), 0o600)
 	st, err := w.rem.clusterSync(ctx, tg, spec, io.Discard)
-	if err != nil || st["one"].Active != "active" || st["two"].Sub != "running" {
+	if err != nil || st.units["one"].Active != "active" || st.units["two"].Sub != "running" || st.update != core.SystemUpdateOff {
 		t.Fatalf("%+v %v", st, err)
+	}
+	seen := filepath.Join(w.rem.cluster.base, "seen")
+	if err := os.Remove(seen); err != nil {
+		t.Errorf("the machine cannot tell that it was looked at: %v", err)
 	}
 	got := took()
 	for _, want := range []string{"restart galactus-cluster-net.service\n", "daemon-reload\n", "restart galactus-app-one.service\n", "restart galactus-app-two.service\n", "reload-or-restart galactus-cluster-proxy.service\n"} {
@@ -731,12 +736,25 @@ echo "$*" >> '`+calls+`'
 	if got := took(); got != "" {
 		t.Errorf("nothing changed, and yet:\n%s", got)
 	}
+	os.WriteFile(filepath.Join(dir, "timer"), []byte("loaded\n"), 0o600)
+	if st, err := w.rem.clusterSync(ctx, tg, spec, io.Discard); err != nil || st.update != core.SystemUpdateOn {
+		t.Errorf("a machine that updates itself: %+v %v", st, err)
+	}
+	os.MkdirAll(w.rem.cluster.update, 0o755)
+	os.WriteFile(filepath.Join(w.rem.cluster.update, "failed-build"), nil, 0o600)
+	if st, err := w.rem.clusterSync(ctx, tg, spec, io.Discard); err != nil || st.update != core.SystemUpdateFailed {
+		t.Errorf("a machine whose update failed: %+v %v", st, err)
+	}
+	os.Remove(seen)
 
 	// The proxy refuses its new configuration: said, and tried again.
 	spec.Proxy = "new"
 	os.WriteFile(filepath.Join(dir, "fail"), nil, 0o600)
 	if _, err := w.rem.clusterSync(ctx, tg, spec, io.Discard); exitCode(err) != 1 {
 		t.Errorf("a failed reload: %v", err)
+	}
+	if _, err := os.Stat(seen); err == nil {
+		t.Error("a machine that could not be set up counts as well")
 	}
 	os.Remove(filepath.Join(dir, "fail"))
 	took()
