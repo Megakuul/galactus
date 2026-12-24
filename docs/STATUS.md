@@ -810,11 +810,13 @@ Chromium. Not run: a real NixOS installation through
 the runner (`just test-rollout`, adapted to it, needs KVM, which no node gives
 its jobs), and a real server.
 
-Toasts (`ui/toast.js`, moved by `lib/spring.js`): the spring has unit tests;
-driven in headless Chromium against the demo server, desktop and phone-sized,
-dark and light: the stack, its limit of three, the time on screen, hovering,
-swiping with emulated touch, inside a dialog, reduced motion. Not tried in
-Safari, Firefox or on a real phone.
+Toasts (`ui/toast.js`, moved by `lib/spring.js`, placed by `lib/deck.js`): the
+spring and the places have unit tests; driven in headless Chromium against the
+demo server, desktop and phone-sized, light: the closed and the open stack, its
+limit of six, hovering and the time that stands still meanwhile, tapping and
+swiping with emulated touch, the corner with the Ask button, the project chat, a
+session's composer and a side sheet in it, reduced motion. Not tried: the stack
+in the dark theme and by keyboard, Safari, Firefox, a real phone.
 
 Profile and Settings (`views/profile.js`, `views/settings.js`), and passkey
 prompts that a password manager draws into the page (`withoutModals` in

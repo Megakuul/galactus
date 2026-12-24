@@ -280,7 +280,7 @@ Gains are peak linear amplitude before the master.
 | List | `.list.boxed` + `.row`, `reconcile()` | rows are whole-row links |
 | Sheet / dialog | `sheet()`, `confirm()` (optionally typed) | one component, two shapes |
 | Menu | `menu()` | action sheet on phone, popover on desktop |
-| Toast | `toast()` | transient result, a pill as wide as its text under the top bar, newest first, three at most; errors stay longer, all stay while pointed at; swiped up to dismiss |
+| Toast | `toast()` | transient result, a pill as wide as its text, bottom right (under the top bar on a phone), above or beside what is used in that corner; they lie on top of each other, newest in front, and open into a list while pointed at, focused or after a tap; errors stay longer, none goes while the list is open; swiped over the edge to dismiss |
 | Sound | `sound.play(name)`, `data-sound` | synthesised tones for the user's own actions; see "Sound" |
 | Tabs | `tabs()` | sections of one screen, lazy panels |
 | Segmented | `segmented()` | one of a few modes |
