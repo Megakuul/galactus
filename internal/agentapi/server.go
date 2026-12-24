@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/megakuul/galactus/internal/agentapi/wire"
+	"github.com/megakuul/galactus/internal/attach"
 	"github.com/megakuul/galactus/internal/core"
 	"github.com/megakuul/galactus/internal/storage"
 )
@@ -64,6 +65,9 @@ type Deps struct {
 	ArtifactsDir string
 	// Disks places them (nil: all in ArtifactsDir).
 	Disks *storage.Disks
+
+	// Attachments keeps the pictures of questions. Nil: questions are text.
+	Attachments *attach.Store
 
 	// PreviewDomain is config.PreviewDomain. It is only used by `galactus
 	// doctor` to say whether previews are configured before one was created.
@@ -106,6 +110,9 @@ type Deps struct {
 	// SignCommit signs a git commit with the key of the user the session
 	// works for right now. Nil: no commit is signed.
 	SignCommit func(sessionID string, commit []byte) (signature string, err error)
+	// Report takes what an agent says about a user who asked it for an
+	// attack. Nil: `galactus report` is not available.
+	Report func(ctx context.Context, sessionID, quote, reason string) error
 }
 
 type Server struct {
@@ -387,6 +394,7 @@ func newSession(srv *Server, s core.Session, dir, path string) *session {
 	mux.HandleFunc("GET "+wire.PathQuestions, ss.handleQuestions)
 	mux.HandleFunc("POST "+wire.PathQuestions, ss.handleAsk)
 	mux.HandleFunc("GET "+wire.PathQuestion, ss.handleQuestion)
+	mux.HandleFunc("POST "+wire.PathQuestionImages, ss.handleQuestionImage)
 	mux.HandleFunc("GET "+wire.PathPreviews, ss.handlePreviews)
 	mux.HandleFunc("POST "+wire.PathPreviews, ss.handlePreviewCreate)
 	mux.HandleFunc("DELETE "+wire.PathPreview, ss.handlePreviewDelete)
@@ -396,6 +404,7 @@ func newSession(srv *Server, s core.Session, dir, path string) *session {
 	mux.HandleFunc("GET "+wire.PathStatus, ss.handleStatus)
 	mux.HandleFunc("POST "+wire.PathSync, ss.handleSync)
 	mux.HandleFunc("POST "+wire.PathSignCommit, ss.handleSignCommit)
+	mux.HandleFunc("POST "+wire.PathReport, ss.handleReport)
 	mux.HandleFunc("GET "+wire.PathDoctor, ss.handleDoctor)
 	mux.HandleFunc("GET "+wire.PathModels, ss.handleModels)
 	mux.HandleFunc("GET "+wire.PathArtifacts, ss.handleArtifacts)

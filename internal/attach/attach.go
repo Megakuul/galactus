@@ -5,6 +5,7 @@
 //
 //	<dir>/staged/<user>/<id>/<name>  uploaded, not yet used for anything
 //	<dir>/ideas/<idea>/<name>        attached to an idea
+//	<dir>/questions/<question>/<name>  pictures an agent asks the user about
 //
 // A file is uploaded before the text it belongs to is sent. Whoever takes it
 // gets a copy, so one upload can go to several sessions; the browser discards
@@ -91,6 +92,18 @@ func (s *Store) Stage(user, name string, src io.Reader) (id string, f core.Attac
 	return id, core.Attachment{Name: filepath.Base(path), Size: size}, nil
 }
 
+// SessionUploader is the user to Stage as for what a session's agent uploads.
+func SessionUploader(sessionID string) string { return "session-" + sessionID }
+
+// DropUploads discards all a user has uploaded and not used.
+func (s *Store) DropUploads(user string) error {
+	home, err := s.staged(user)
+	if err != nil {
+		return err
+	}
+	return os.RemoveAll(home)
+}
+
 // Staged returns an upload of the user.
 func (s *Store) Staged(user, id string) (core.InFile, error) {
 	home, err := s.staged(user)
@@ -123,7 +136,16 @@ func (s *Store) Discard(user, id string) error {
 
 // KeepForIdea copies files to an idea that is about to be stored.
 func (s *Store) KeepForIdea(ideaID string, files []core.InFile) ([]core.Attachment, error) {
-	dir, err := s.sub("ideas", ideaID)
+	return s.keep("ideas", ideaID, files)
+}
+
+// KeepForQuestion copies pictures to a question that is about to be asked.
+func (s *Store) KeepForQuestion(questionID string, files []core.InFile) ([]core.Attachment, error) {
+	return s.keep("questions", questionID, files)
+}
+
+func (s *Store) keep(kind, id string, files []core.InFile) ([]core.Attachment, error) {
+	dir, err := s.sub(kind, id)
 	if err != nil {
 		return nil, err
 	}
@@ -136,8 +158,13 @@ func (s *Store) KeepForIdea(ideaID string, files []core.InFile) ([]core.Attachme
 }
 
 // DropIdea deletes the files of an idea.
-func (s *Store) DropIdea(ideaID string) error {
-	dir, err := s.sub("ideas", ideaID)
+func (s *Store) DropIdea(ideaID string) error { return s.drop("ideas", ideaID) }
+
+// DropQuestion deletes the pictures of a question.
+func (s *Store) DropQuestion(questionID string) error { return s.drop("questions", questionID) }
+
+func (s *Store) drop(kind, id string) error {
+	dir, err := s.sub(kind, id)
 	if err != nil {
 		return err
 	}
@@ -146,7 +173,16 @@ func (s *Store) DropIdea(ideaID string) error {
 
 // IdeaFile returns a file attached to an idea.
 func (s *Store) IdeaFile(ideaID, name string) (core.InFile, error) {
-	dir, err := s.sub("ideas", ideaID)
+	return s.find("ideas", ideaID, name)
+}
+
+// QuestionImage returns a picture of a question.
+func (s *Store) QuestionImage(questionID, name string) (core.InFile, error) {
+	return s.find("questions", questionID, name)
+}
+
+func (s *Store) find(kind, id, name string) (core.InFile, error) {
+	dir, err := s.sub(kind, id)
 	if err != nil {
 		return core.InFile{}, err
 	}
@@ -167,9 +203,12 @@ func (s *Store) ForIdea(idea core.Idea) (files []core.InFile, missing []string) 
 	return files, missing
 }
 
+// Needed says whether the files of an idea or a question are still wanted.
+type Needed func(ctx context.Context, id string) (bool, error)
+
 // Sweep deletes uploads nobody used for a day, and the files of the ideas
-// that do not need theirs any more.
-func (s *Store) Sweep(ctx context.Context, needed func(ctx context.Context, ideaID string) (bool, error)) error {
+// and questions that do not need theirs any more.
+func (s *Store) Sweep(ctx context.Context, ideas, questions Needed) error {
 	var errs []error
 	old := func(path string) bool {
 		fi, err := os.Stat(path)
@@ -181,20 +220,22 @@ func (s *Store) Sweep(ctx context.Context, needed func(ctx context.Context, idea
 			errs = append(errs, os.RemoveAll(dir))
 		}
 	}
-	ideas, _ := filepath.Glob(filepath.Join(s.dir, "ideas", "*"))
-	for _, dir := range ideas {
-		if ctx.Err() != nil {
-			return ctx.Err()
+	for kind, needed := range map[string]Needed{"ideas": ideas, "questions": questions} {
+		dirs, _ := filepath.Glob(filepath.Join(s.dir, kind, "*"))
+		for _, dir := range dirs {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			// The files are there before what they belong to is.
+			if !old(dir) {
+				continue
+			}
+			keep, err := needed(ctx, filepath.Base(dir))
+			if err == nil && !keep {
+				err = os.RemoveAll(dir)
+			}
+			errs = append(errs, err)
 		}
-		// The files are there before their idea is.
-		if !old(dir) {
-			continue
-		}
-		keep, err := needed(ctx, filepath.Base(dir))
-		if err == nil && !keep {
-			err = os.RemoveAll(dir)
-		}
-		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
 }

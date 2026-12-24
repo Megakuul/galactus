@@ -531,3 +531,50 @@ session is left in the accounts' directories (D106). The variable is set for
 logins and usage checks only, as the owner decided: in sessions it would lose
 the conversation at every stop. What Galactus cannot delete is in
 `docs/USER-GUIDE.md`, section 3; what was tested is in `docs/STATUS.md`.
+
+### Written down as an idea, started 2026-12-24 (pictures before building)
+if I request visuals or if the agent infers it from context (e.g. build a realistic game for tanks) it should be able to use e.g. antigravity nanobanana (or the best visual model) to first create an image, then maybe ask a question with some different options, let me select, and then build this with a model like opus 5.6 or astra by giving them the image
+
+**Audit:** [x] `galactus imagine`, `galactus ask --image`, and the instructions
+that say when to use them (D107, `docs/USER-GUIDE.md` section 6). What was
+tested, and what was not, is in `docs/STATUS.md`.
+
+### Written down as an idea, started 2026-12-24 (toasts only when needed)
+by default only give toasts on errors warnings or notices not on success
+
+**Audit:** [x] Success is not shown any more, only heard, also for events such
+as a finished turn; Profile > Notifications has a switch that brings it back
+(D108). What was tested is in `docs/STATUS.md`.
+
+### Written down as an idea, started 2026-12-24 (public services)
+in services allow me to say "public" (should be a switch to enable) so that they are publicly reachable not just via login of galactus
+
+**Audit:** [x] The switch **Public** on a service in the cluster's page (D109,
+`docs/cluster.md`, "Open it to everyone"). What was tested is in
+`docs/STATUS.md`.
+
+### Maintainers, and blocking who attacks (2026-12-24)
+please ensure that you configure the harness for everything so that if a user on galactus tries to inject something or asks for something that is clearly not related to the project / makes no sense in a sense that it is a clear violation of either attacking a server, fleet node, deployment or that tries to inject any code into the harness or a project he does not own, immediately block his account stop the session and report it to the ADMIN so that the admin can fix this. The admin should see what was the cause and why the person got blocked and have the ability to unblock. Please however ensure that for this to work you add another level to the access concept. There is a real platform admin that is NEVER blocked (this is extremly important)! and that can do anything, there is a maintainer that can see everything and do anything but not do admin settings like change others permissions or change github apps or unblock people etc (but he can work with fleets, deploys etc), member as of right now and the guest. The injection defense I mentioned should be for all users besides the admin!
+
+**Audit:** [x] Roles admin, maintainer, member, guest (D110). [x] What everybody
+but administrators writes is checked before an agent gets it; an attack blocks
+its author, stops their sessions and jobs, and is reported with message and
+reason under Settings > Security reports, where it can be undone (D111). [x] An
+administrator is never checked or blocked. [ ] Files, repositories and Discord
+messages are not checked. [ ] Not yet run in a real installation. What was tested
+is in `docs/STATUS.md`.
+
+### Written down as an idea, started 2026-12-24 (sessions that stop too early)
+I feel like sometimes I answer a question or an idea is not fully implemented and for whatever reason the session just stops... maybe ends with a question not recorded as question or whatever... Please implement a background job that checks idle or waiting sessions evaluates where they stand and eventually gives them a command to act so that no requirements are just stuck and go unnoticed!! the highest priority is that all requirements are taken care of!
+
+**Audit:** [x] Answers to questions reach a session that has stopped; before,
+they were stored and nobody was told. Sessions at rest are checked, told to go
+on, and after three tries become a question to the owner (D112). What was tested
+is in `docs/STATUS.md`.
+
+### Written down as an idea, started 2026-12-24 (where to point the DNS)
+Show clearly in the web console where to point the DNS records of a cluster's domains, always easy to find for a cluster with servers, also before the first deployment: the records to create (name, type, value) with a copy button. For each domain in use, also show whether its DNS currently points to this cluster.
+
+**Audit:** [x] The section **DNS records** on the cluster's page, between its
+servers and its services (`docs/cluster.md`, "Domains"). What was tested is in
+`docs/STATUS.md`.

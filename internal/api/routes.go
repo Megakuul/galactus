@@ -61,6 +61,9 @@ func (s *Server) routes() {
 	h("GET /users", ruleOpen, s.listUsers)
 	h("PATCH /users/{id}", ruleCan(access.ManageUsers), s.updateUser)
 	h("DELETE /users/{id}", ruleCan(access.ManageUsers), s.deleteUser)
+	h("POST /users/{id}/unblock", ruleCan(access.ManageUsers), s.unblockUser)
+	h("GET /guard/reports", ruleCan(access.ManageUsers), s.listGuardReports)
+	h("POST /guard/reports/{id}/close", ruleCan(access.ManageUsers), s.closeGuardReport)
 	h("GET /invites", ruleCan(access.ManageUsers), s.listInvites)
 	h("POST /invites", ruleCan(access.ManageUsers), s.createInvite)
 	h("DELETE /invites/{id}", ruleCan(access.ManageUsers), s.deleteInvite)
@@ -70,24 +73,24 @@ func (s *Server) routes() {
 	h("GET /meta", ruleOpen, s.meta)
 	h("GET /overview", ruleOpen, s.overview)
 	h("GET /server", ruleCan(access.ManageInstance), s.serverStatus)
-	h("GET /settings/integrations", ruleCan(access.ManageInstance), s.getIntegrations)
-	h("PUT /settings/integrations/github", ruleCan(access.ManageInstance), s.putGitHubIntegration)
-	h("POST /settings/integrations/github/accounts", ruleCan(access.ManageInstance), s.addGitHubAccount)
-	h("PUT /settings/integrations/github/accounts/{id}", ruleCan(access.ManageInstance), s.putGitHubAccount)
-	h("DELETE /settings/integrations/github/accounts/{id}", ruleCan(access.ManageInstance), s.deleteGitHubAccount)
+	h("GET /settings/integrations", ruleCan(access.ManageSettings), s.getIntegrations)
+	h("PUT /settings/integrations/github", ruleCan(access.ManageSettings), s.putGitHubIntegration)
+	h("POST /settings/integrations/github/accounts", ruleCan(access.ManageSettings), s.addGitHubAccount)
+	h("PUT /settings/integrations/github/accounts/{id}", ruleCan(access.ManageSettings), s.putGitHubAccount)
+	h("DELETE /settings/integrations/github/accounts/{id}", ruleCan(access.ManageSettings), s.deleteGitHubAccount)
 	// Everybody's own: who the commits made on their request name.
 	h("GET /me/git", ruleOpen, s.getMyGit)
 	h("PUT /me/git", ruleOpen, s.putMyGit)
 	h("POST /me/git/key", ruleOpen, s.newMyGitKey)
 	h("DELETE /me/git/key", ruleOpen, s.deleteMyGitKey)
-	h("PUT /settings/integrations/git", ruleCan(access.ManageInstance), s.putGitIdentity)
+	h("PUT /settings/integrations/git", ruleCan(access.ManageSettings), s.putGitIdentity)
 
-	h("GET /settings/backups", ruleCan(access.ManageInstance), s.getBackupSettings)
-	h("PUT /settings/backups/{kind}", ruleCan(access.ManageInstance), s.putBackupSettings)
-	h("DELETE /settings/backups/{kind}", ruleCan(access.ManageInstance), s.deleteBackupSettings)
-	h("POST /settings/backups/state/confirm", ruleCan(access.ManageInstance), s.confirmBackupPassword)
-	h("POST /settings/backups/{kind}/test", ruleCan(access.ManageInstance), s.testBackup)
-	h("POST /settings/backups/{kind}/run", ruleCan(access.ManageInstance), s.runBackup)
+	h("GET /settings/backups", ruleCan(access.ManageSettings), s.getBackupSettings)
+	h("PUT /settings/backups/{kind}", ruleCan(access.ManageSettings), s.putBackupSettings)
+	h("DELETE /settings/backups/{kind}", ruleCan(access.ManageSettings), s.deleteBackupSettings)
+	h("POST /settings/backups/state/confirm", ruleCan(access.ManageSettings), s.confirmBackupPassword)
+	h("POST /settings/backups/{kind}/test", ruleCan(access.ManageSettings), s.testBackup)
+	h("POST /settings/backups/{kind}/run", ruleCan(access.ManageSettings), s.runBackup)
 
 	h("GET /projects", ruleOpen, s.listProjects)
 	h("POST /projects", ruleCan(access.CreateProjects), s.createProject)
@@ -114,11 +117,13 @@ func (s *Server) routes() {
 	h("GET /sessions", ruleOpen, s.listSessions)
 	h("POST /sessions", ruleOpen, s.startSession)
 	h("GET /disk", ruleOpen, s.getDisk)
-	h("PUT /disk", ruleCan(access.ManageInstance), s.putDisk)
+	h("PUT /disk", ruleCan(access.ManageSettings), s.putDisk)
 	h("GET /disk/usage", ruleCan(access.ManageInstance), s.getDiskUsage)
 	h("POST /disk/clean", ruleCan(access.ManageInstance), s.cleanDisk)
 	h("GET /sessions/cleanup", ruleOpen, s.getCleanup)
-	h("PUT /sessions/cleanup", ruleCan(access.ManageInstance), s.putCleanup)
+	h("PUT /sessions/cleanup", ruleCan(access.ManageSettings), s.putCleanup)
+	h("GET /sessions/follow-ups", ruleOpen, s.getFollowUps)
+	h("PUT /sessions/follow-ups", ruleCan(access.ManageSettings), s.putFollowUps)
 	h("GET /sessions/{id}", ruleSession(access.Read), s.getSession)
 	h("DELETE /sessions/{id}", ruleSession(access.Use), s.deleteSession)
 	h("GET /sessions/{id}/events", ruleSession(access.Read), s.sessionEvents)
@@ -146,13 +151,14 @@ func (s *Server) routes() {
 
 	h("GET /questions", ruleOpen, s.listQuestions)
 	h("POST /questions/{id}/answer", ruleQuestion(access.Use), s.answerQuestion)
+	h("GET /questions/{id}/images/{name}", ruleQuestion(access.Read), s.questionImage)
 	// What is attached before there is a session for it: everybody's own.
 	h("POST /attachments", ruleOpen, s.addAttachment)
 	h("DELETE /attachments/{id}", ruleOpen, s.discardAttachment)
 	h("GET /ideas", ruleOpen, s.listIdeas)
 	h("POST /ideas", ruleOpen, s.addIdea)
 	h("GET /ideas/auto", ruleOpen, s.getAutoIdeas)
-	h("PUT /ideas/auto", ruleCan(access.ManageInstance), s.putAutoIdeas)
+	h("PUT /ideas/auto", ruleCan(access.ManageSettings), s.putAutoIdeas)
 	h("GET /ideas/{id}/files/{name}", ruleIdea(access.Read), s.ideaFile)
 	h("POST /ideas/{id}/hold", ruleIdea(access.Use), s.holdIdea)
 	h("POST /ideas/{id}/start", ruleIdea(access.Use), s.startIdea)
@@ -196,10 +202,12 @@ func (s *Server) routes() {
 	h("POST /clusters", ruleCan(access.ManageInstance), s.createCluster)
 	h("PUT /clusters/{id}", ruleCan(access.ManageInstance), s.renameCluster)
 	h("DELETE /clusters/{id}", ruleCan(access.ManageInstance), s.deleteCluster)
+	h("GET /clusters/{id}/dns", ruleCan(access.ManageInstance), s.clusterDNS)
 	h("GET /clusters/{id}/audit", ruleCan(access.ManageInstance), s.clusterAudit)
 	h("POST /clusters/{id}/machines", ruleCan(access.ManageInstance), s.joinCluster)
 	h("POST /clusters/machines/{id}/drain", ruleCan(access.ManageInstance), s.drainMachine)
 	h("DELETE /clusters/machines/{id}", ruleCan(access.ManageInstance), s.removeMachine)
+	h("POST /clusters/services/{id}/publish", ruleCan(access.ManageInstance), s.publishService)
 	h("DELETE /clusters/services/{id}", ruleCan(access.ManageInstance), s.removeService)
 	h("POST /clusters/services/{id}/move", ruleCan(access.ManageInstance), s.moveService)
 	h("GET /clusters/services/{id}/logs", ruleCan(access.ManageInstance), s.serviceLogs)
@@ -1226,6 +1234,18 @@ func (s *Server) answerQuestion(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusBadRequest, "answer is required")
 		return
 	}
+	q, err := s.deps.Inbox.Get(r.Context(), r.PathValue("id"))
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	// The options an agent offered are its own words.
+	if !slices.Contains(q.Options, in.Answer) {
+		if err := s.screen(r.Context(), core.GuardQuestion, q.ProjectID, q.SessionID, in.Answer); err != nil {
+			s.writeErr(w, r, err)
+			return
+		}
+	}
 	if err := s.deps.Inbox.Answer(r.Context(), r.PathValue("id"), in.Answer); err != nil {
 		s.writeErr(w, r, err)
 		return
@@ -1261,6 +1281,12 @@ func (s *Server) addIdea(w http.ResponseWriter, r *http.Request) {
 	}
 	// An idea without a project is in the administrators' unsorted pile.
 	if !s.allow(w, r, access.Project, in.ProjectID, access.Use) {
+		return
+	}
+	// Agents of the project see its ideas before one is started. When it
+	// cannot be checked now, that happens when it goes to a session.
+	if err := s.screen(r.Context(), core.GuardIdea, in.ProjectID, "", in.Text); errors.Is(err, core.ErrRefused) {
+		s.writeErr(w, r, err)
 		return
 	}
 	files, ok := s.takeFiles(w, r, in.Files)
@@ -1360,6 +1386,11 @@ func (s *Server) startIdea(w http.ResponseWriter, r *http.Request) {
 	if in.Prompt != nil && strings.TrimSpace(*in.Prompt) != "" {
 		prompt = *in.Prompt
 	}
+	ctx := r.Context()
+	if strings.TrimSpace(prompt) == strings.TrimSpace(idea.Text) {
+		// Whoever wrote it answers for it, not who starts it.
+		ctx = core.WithAuthor(ctx, idea.UserID)
+	}
 	title := strings.TrimSpace(in.Title)
 	if title == "" {
 		title = titleFrom(prompt)
@@ -1369,7 +1400,7 @@ func (s *Server) startIdea(w http.ResponseWriter, r *http.Request) {
 		given, gone = s.deps.Attachments.ForIdea(idea)
 		prompt = attach.Mention(prompt, nil, gone)
 	}
-	sess, err := s.deps.Sessions.Start(r.Context(), core.StartSession{
+	sess, err := s.deps.Sessions.Start(ctx, core.StartSession{
 		ProjectID: projectID,
 		Agent:     in.Agent,
 		AccountID: in.AccountID,

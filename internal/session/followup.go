@@ -1,0 +1,786 @@
+package session
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/megakuul/galactus/internal/core"
+	"github.com/megakuul/galactus/internal/usageprobe"
+)
+
+// Follow-up (decision D112): nothing the user asked for gets stuck in a
+// session that merely stopped. Once a minute the sessions at rest are looked
+// at, and
+//
+//   - an answer to a question that its agent has not read is sent to it,
+//     whatever the settings say: agents ask with --no-wait and end their turn,
+//   - a session that has been at rest for a while is told once to compare what
+//     was asked for with what is there, to do what is missing, and to file
+//     questions it only wrote down. It ends with a verdict (parseVerdict),
+//   - one that failed is told to go on,
+//   - and one that is still not done after maxFollowUps of these gets a
+//     question filed in its name, so that the user hears of it.
+//
+// The count starts again with every message and answer of the user. A turn the
+// user interrupted, a pause and a usage limit are left alone.
+
+var (
+	// followPoll is how often sessions at rest are looked at; 0 leaves it to
+	// the caller (tests).
+	followPoll  = time.Minute
+	followStart = 30 * time.Second
+)
+
+const (
+	followKey = "followup" // the settings, in kvNamespace
+	// followSinceKey holds when answers began to be tracked. Earlier ones may
+	// have been read without a record of it.
+	followSinceKey = "followup-since"
+	maxFollowUps   = 3
+	// maxChecking is how many sessions are checked at a time: each is an
+	// agent process on the control plane.
+	maxChecking = 2
+
+	followGoOn  = "Go on"
+	followLeave = "Leave it as it is"
+)
+
+// followWaits are the waits before each check, in FollowUpSettings.WaitMinutes.
+var followWaits = [maxFollowUps]int{1, 3, 12}
+
+// followRecord is what was done about a session since the user's last word.
+type followRecord struct {
+	Rounds int       `json:"rounds,omitempty"`
+	At     time.Time `json:"at,omitzero"`
+	// Question was filed in the session's name when the rounds were used up.
+	Question string `json:"question,omitempty"`
+	// Left: the user said to leave the session as it is.
+	Left bool `json:"left,omitempty"`
+}
+
+type followUps struct {
+	wake chan struct{}
+	mu   sync.Mutex // one look at a time
+	// pastMu guards pasts, by session.
+	pastMu sync.Mutex
+	pasts  map[string]followPast
+}
+
+func newFollowUps() *followUps {
+	return &followUps{wake: make(chan struct{}, 1), pasts: map[string]followPast{}}
+}
+
+// followPast is what a session's events say. It holds while nothing happens
+// in it.
+type followPast struct {
+	at      time.Time // Session.UpdatedAt
+	asked   bool
+	stopped bool   // the last turn was interrupted, by the user or because they are blocked
+	failure string // why the last turn failed
+	prompt  string // the last message
+	said    string // the agent's last words
+	verdict followVerdict
+	left    string
+	judged  time.Time // when the verdict was given
+}
+
+type followVerdict string
+
+const (
+	verdictDone    followVerdict = "done"
+	verdictWaiting followVerdict = "waiting"
+	verdictOpen    followVerdict = "open"
+)
+
+const verdictPrefix = "requirements:"
+
+// parseVerdict finds the line a check asks the agent to end with.
+func parseVerdict(text string) (v followVerdict, left string, ok bool) {
+	for line := range strings.Lines(text) {
+		line = strings.Trim(line, " \t\r\n*_`>-#")
+		if len(line) < len(verdictPrefix) || !strings.EqualFold(line[:len(verdictPrefix)], verdictPrefix) {
+			continue
+		}
+		rest := strings.TrimLeft(line[len(verdictPrefix):], " *_`")
+		for _, c := range []followVerdict{verdictDone, verdictWaiting, verdictOpen} {
+			if len(rest) >= len(c) && strings.EqualFold(rest[:len(c)], string(c)) {
+				v, left, ok = c, strings.TrimLeft(rest[len(c):], " -:–—*_`"), true
+			}
+		}
+	}
+	return v, left, ok
+}
+
+func readFollowPast(events []core.Event) followPast {
+	var p followPast
+	for _, e := range events {
+		var d struct {
+			Text   string            `json:"text"`
+			State  core.SessionState `json:"state"`
+			Detail string            `json:"detail"`
+			Parent string            `json:"parent_tool_use_id"`
+		}
+		if json.Unmarshal(e.Data, &d) != nil || d.Parent != "" {
+			continue
+		}
+		switch e.Kind {
+		case core.EventUser:
+			p.asked, p.stopped, p.failure, p.said = true, false, "", ""
+			p.prompt = d.Text
+		case core.EventAssistant:
+			p.said = d.Text
+			if v, left, ok := parseVerdict(d.Text); ok {
+				p.verdict, p.left, p.judged = v, left, e.Time
+			}
+		case core.EventState:
+			switch {
+			case d.State == core.SessionIdle && (d.Detail == interruptedDetail || d.Detail == blockedDetail):
+				p.stopped = true
+			case d.State == core.SessionFailed && d.Detail != "":
+				p.failure = d.Detail
+			}
+		}
+	}
+	return p
+}
+
+func (m *Manager) followPastOf(ctx context.Context, s core.Session) (followPast, error) {
+	m.follow.pastMu.Lock()
+	p, ok := m.follow.pasts[s.ID]
+	m.follow.pastMu.Unlock()
+	if ok && p.at.Equal(s.UpdatedAt) {
+		return p, nil
+	}
+	events, err := m.deps.Store.EventsOfKinds(ctx, s.ID, core.EventUser, core.EventState, core.EventAssistant)
+	if err != nil {
+		return p, err
+	}
+	p = readFollowPast(events)
+	p.at = s.UpdatedAt
+	m.follow.pastMu.Lock()
+	m.follow.pasts[s.ID] = p
+	m.follow.pastMu.Unlock()
+	return p, nil
+}
+
+// asksSomething reports whether a message ends with a question to the user.
+func asksSomething(text string) bool {
+	text = strings.TrimSpace(text)
+	if i := strings.LastIndex(text, "\n\n"); i >= 0 {
+		text = text[i:]
+	}
+	return strings.Contains(text, "?")
+}
+
+// ---------------------------------------------------------------- settings
+
+func (m *Manager) followSettings(ctx context.Context) (core.FollowUpSettings, error) {
+	set := core.DefaultFollowUpSettings
+	b, err := m.deps.Store.KVGet(ctx, kvNamespace, followKey)
+	if errors.Is(err, core.ErrNotFound) {
+		return set, nil
+	}
+	if err != nil {
+		return set, err
+	}
+	if err := json.Unmarshal(b, &set); err != nil {
+		return set, fmt.Errorf("session: stored follow-up settings: %w", err)
+	}
+	return set, nil
+}
+
+// ConfigureFollowUps stores the settings and applies them at once.
+func (m *Manager) ConfigureFollowUps(ctx context.Context, set core.FollowUpSettings) error {
+	if err := set.Validate(); err != nil {
+		return err
+	}
+	b, err := json.Marshal(set)
+	if err != nil {
+		return err
+	}
+	if err := m.deps.Store.KVPut(ctx, kvNamespace, followKey, b); err != nil {
+		return err
+	}
+	m.wakeFollowUps()
+	return nil
+}
+
+func (m *Manager) wakeFollowUps() {
+	select {
+	case m.follow.wake <- struct{}{}:
+	default:
+	}
+}
+
+// FollowUpStatus says for every session at rest what happens next.
+func (m *Manager) FollowUpStatus(ctx context.Context) (core.FollowUpStatus, error) {
+	out := core.FollowUpStatus{Sessions: []core.FollowUp{}}
+	var err error
+	if out.Settings, err = m.followSettings(ctx); err != nil {
+		return out, err
+	}
+	v, err := m.survey(ctx)
+	if err != nil {
+		return out, err
+	}
+	since, err := m.followSince(ctx)
+	if err != nil {
+		return out, err
+	}
+	for _, s := range v.sessions {
+		st, err := m.standing(ctx, v, s, out.Settings, since)
+		if err != nil {
+			return out, err
+		}
+		if st.State != "" {
+			out.Sessions = append(out.Sessions, st.FollowUp)
+		}
+	}
+	return out, nil
+}
+
+func (m *Manager) followSince(ctx context.Context) (time.Time, error) {
+	b, err := m.deps.Store.KVGet(ctx, kvNamespace, followSinceKey)
+	if err == nil {
+		var t time.Time
+		err = t.UnmarshalText(b)
+		return t, err
+	}
+	if !errors.Is(err, core.ErrNotFound) {
+		return time.Time{}, err
+	}
+	now := time.Now()
+	b, err = now.MarshalText()
+	if err != nil {
+		return now, err
+	}
+	return now, m.deps.Store.KVPut(ctx, kvNamespace, followSinceKey, b)
+}
+
+// ---------------------------------------------------------------- deciding
+
+type followAct int
+
+const (
+	followNothing followAct = iota
+	followAnswers           // send what the user answered
+	followDrop              // the user said to leave it
+	followCheck             // the next check, or go on after a failure
+	followTell              // file a question in its name
+)
+
+// standing is where a session is and what to do about it once At has come.
+type standing struct {
+	core.FollowUp
+	act     followAct
+	rec     followRecord
+	past    followPast
+	line    []string
+	answers []core.Question
+	open    int // unanswered questions
+}
+
+// standing decides from everything but git; State is empty for a session
+// that is at work, or stopped in a way its state tells.
+func (m *Manager) standing(ctx context.Context, v survey, s core.Session, set core.FollowUpSettings, since time.Time) (standing, error) {
+	st := standing{FollowUp: core.FollowUp{SessionID: s.ID, ProjectID: s.ProjectID}}
+	if (s.State != core.SessionIdle && s.State != core.SessionFailed) || m.Continuing(s.ID) {
+		return st, nil
+	}
+	if r := m.lookup(s.ID); r != nil && !r.settled() {
+		return st, nil
+	}
+	meta, err := m.loadMeta(ctx, s.ID)
+	if err != nil {
+		return st, err
+	}
+	if meta.Pause != nil || meta.DelegateOf != "" { // the parent looks after a delegate
+		return st, nil
+	}
+	if meta.Follow != nil {
+		st.rec = *meta.Follow
+	}
+	if st.past, err = m.followPastOf(ctx, s); err != nil {
+		return st, err
+	}
+	queued := len(m.loadQueue(ctx, s.ID)) > 0
+	if !st.past.asked && !queued {
+		return st, nil // nothing was asked of it yet
+	}
+	off := func(reason string) (standing, error) {
+		st.State, st.Reason, st.At, st.act = core.FollowUpOff, reason, time.Time{}, followNothing
+		return st, nil
+	}
+	st.line = v.line(s)
+	for _, id := range st.line {
+		for _, q := range v.questions[id] {
+			switch {
+			case !q.Answered:
+				st.open++
+			case unread(meta, s, q, since):
+				st.answers = append(st.answers, q)
+			}
+		}
+	}
+
+	// What the user did comes first and needs no wait.
+	if len(st.answers) > 0 {
+		st.State, st.act, st.Reason = core.FollowUpScheduled, followAnswers, "it gets your answer"
+		if len(st.answers) == 1 && st.answers[0].ID == st.rec.Question && st.answers[0].Answer == followLeave {
+			st.act, st.Reason = followDrop, "you left it as it is"
+			return st, nil
+		}
+		return m.whenAble(ctx, s, meta, st, true)
+	}
+	switch {
+	case st.rec.Left:
+		st.State, st.Reason = core.FollowUpDone, "you left it as it is"
+		return st, nil
+	case st.past.stopped:
+		return off("its last turn was stopped")
+	case !set.Enabled:
+		return off("checking sessions is switched off")
+	}
+	failed := s.State == core.SessionFailed
+	if st.rec.Rounds > 0 && !failed && st.past.judged.After(st.rec.At) {
+		switch {
+		case st.past.verdict == verdictDone:
+			st.State, st.Reason = core.FollowUpDone, "it checked that everything you asked for is done"
+			return st, nil
+		case st.past.verdict == verdictWaiting && st.open > 0:
+			st.State, st.Reason = core.FollowUpAsked, "the rest waits for your answer"
+			return st, nil
+		}
+	}
+	last := s.UpdatedAt
+	if st.rec.At.After(last) {
+		last = st.rec.At
+	}
+	wait := time.Duration(set.WaitMinutes) * time.Minute
+	st.State = core.FollowUpScheduled
+	if st.rec.Rounds >= maxFollowUps {
+		if st.rec.Question != "" {
+			st.State, st.Reason = core.FollowUpAsked, "it did not finish by itself and waits for your answer"
+			return st, nil
+		}
+		st.act, st.At, st.Reason = followTell, last, "you are asked how it goes on"
+		return st, nil
+	}
+	if pol, ok := usageprobe.PolicyFor(s.Agent); ok && !pol.Background {
+		// Its provider does not allow turns nobody asked for, so the user has
+		// to hear what the agent did not file.
+		switch {
+		case st.rec.Question != "":
+			st.State, st.Reason = core.FollowUpAsked, "it waits for your answer"
+		case failed || (st.open == 0 && asksSomething(st.past.said)):
+			st.act, st.At, st.Reason = followTell, last.Add(wait), "you are asked how it goes on"
+		default:
+			return off("the provider of " + string(s.Agent) + " does not allow automatic background use")
+		}
+		return st, nil
+	}
+	st.act, st.At = followCheck, last.Add(time.Duration(followWaits[st.rec.Rounds])*wait)
+	st.Reason = "it checks that everything you asked for is done"
+	if failed {
+		st.Reason = "it is told to go on after the failure"
+	}
+	return m.whenAble(ctx, s, meta, st, false)
+}
+
+// unread reports whether the agent has not got the answer to q.
+func unread(meta sessionMeta, s core.Session, q core.Question, since time.Time) bool {
+	return q.Answered && !slices.Contains(meta.AnswersRead, q.ID) && (q.AnsweredAt.After(since) || q.AnsweredAt.After(s.UpdatedAt))
+}
+
+// answerAfterLimit makes a session at its limit, which would not continue by
+// itself, do so for an answer of the user, like for a message.
+func (m *Manager) answerAfterLimit(ctx context.Context, v survey, s core.Session, since time.Time) error {
+	meta, err := m.loadMeta(ctx, s.ID)
+	if err != nil || meta.LimitMessage || meta.autoResume() {
+		return err
+	}
+	for _, id := range v.line(s) {
+		for _, q := range v.questions[id] {
+			if unread(meta, s, q, since) {
+				return m.changeMeta(ctx, s.ID, func(meta *sessionMeta) { meta.LimitMessage = true })
+			}
+		}
+	}
+	return nil
+}
+
+// whenAble moves the next step to when the session's account can take it.
+func (m *Manager) whenAble(ctx context.Context, s core.Session, meta sessionMeta, st standing, answer bool) (standing, error) {
+	off := func(reason string) (standing, error) {
+		st.State, st.Reason, st.At, st.act = core.FollowUpOff, reason, time.Time{}, followNothing
+		return st, nil
+	}
+	if err := m.mayContinue(ctx, s); err != nil {
+		return off(err.Error())
+	}
+	if g, acc := m.deps.Guard, m.deps.Access; g != nil && acc != nil && g.Barred(ctx, acc.SessionActor(ctx, s.ID)) {
+		return off("the user it works for is blocked or disabled")
+	}
+	a, err := m.deps.Accounts.Get(ctx, s.AccountID)
+	if err != nil {
+		return st, err
+	}
+	if meta.AwaitLogin || (a.NeedsLogin && !answer) {
+		return off("its account needs a login")
+	}
+	if until := meta.waitsUntil(a, time.Now()); until.After(st.At) {
+		st.At = until
+	}
+	return st, nil
+}
+
+// followPending reports whether the session is still going to be checked, so
+// that it must not be closed before.
+func (m *Manager) followPending(ctx context.Context, v survey, s core.Session) (bool, error) {
+	set, err := m.followSettings(ctx)
+	if err != nil {
+		return false, err
+	}
+	since, err := m.followSince(ctx)
+	if err != nil {
+		return false, err
+	}
+	st, err := m.standing(ctx, v, s, set, since)
+	return st.State == core.FollowUpScheduled, err
+}
+
+// settled reports whether nothing happens in the session: at rest, or
+// stopped by a failure, with whatever that left in its queue.
+func (r *run) settled() bool {
+	if r.atRest() {
+		return true
+	}
+	select {
+	case <-r.ready:
+	default:
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.settledLocked()
+}
+
+func (r *run) settledLocked() bool {
+	return r.atRestLocked() || (!r.closed && r.s.State == core.SessionFailed && r.turn == nil && len(r.tasks) == 0 &&
+		!r.selfTurn && !r.attached && !r.moving && r.meta.Pause == nil)
+}
+
+// ---------------------------------------------------------------- the sweep
+
+func (m *Manager) watchFollowUps(start, poll time.Duration) {
+	defer m.wg.Done()
+	ctx, cancel := m.stopContext()
+	defer cancel()
+	timer := time.NewTimer(start)
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-m.follow.wake:
+		case <-timer.C:
+		}
+		if err := m.followSweep(ctx, time.Now()); err != nil && ctx.Err() == nil {
+			m.log.Warn("session: following up on sessions at rest", "err", err)
+		}
+		timer.Reset(poll)
+	}
+}
+
+func (m *Manager) followSweep(ctx context.Context, now time.Time) error {
+	m.follow.mu.Lock()
+	defer m.follow.mu.Unlock()
+	set, err := m.followSettings(ctx)
+	if err != nil {
+		return err
+	}
+	since, err := m.followSince(ctx)
+	if err != nil {
+		return err
+	}
+	v, err := m.survey(ctx)
+	if err != nil {
+		return err
+	}
+	m.forgetFollowPasts(v)
+	checking := m.checking()
+	full := m.deps.DiskFull != nil && m.deps.DiskFull(ctx) != nil
+	var errs []error
+	for _, s := range v.sessions {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if s.State == core.SessionLimited {
+			if err := m.answerAfterLimit(ctx, v, s, since); err != nil {
+				errs = append(errs, fmt.Errorf("session %s: %w", s.ID, err))
+			}
+			continue
+		}
+		st, err := m.standing(ctx, v, s, set, since)
+		if err == nil && st.act != followNothing && !st.At.After(now) {
+			switch st.act {
+			case followAnswers:
+				err = m.sendAnswers(ctx, s, st)
+			case followDrop:
+				st.rec.Left = true
+				err = m.setFollow(ctx, s.ID, &st.rec, st.answers)
+			case followTell:
+				err = m.tellUser(ctx, s, st)
+			case followCheck:
+				if full || checking >= maxChecking {
+					continue
+				}
+				checking++
+				err = m.sendCheck(ctx, s, st)
+			}
+		}
+		if err != nil {
+			errs = append(errs, fmt.Errorf("session %s: %w", s.ID, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (m *Manager) forgetFollowPasts(v survey) {
+	m.follow.pastMu.Lock()
+	defer m.follow.pastMu.Unlock()
+	for id := range m.follow.pasts {
+		if s, ok := v.byID[id]; !ok || s.State == core.SessionClosed {
+			delete(m.follow.pasts, id)
+		}
+	}
+}
+
+// checking counts the checks under way.
+func (m *Manager) checking() int {
+	m.mu.Lock()
+	runs := make([]*run, 0, len(m.runs))
+	for _, r := range m.runs {
+		runs = append(runs, r)
+	}
+	m.mu.Unlock()
+	n := 0
+	for _, r := range runs {
+		select {
+		case <-r.ready:
+		default:
+			continue
+		}
+		r.mu.Lock()
+		if r.turn != nil && r.s.Quiet {
+			n++
+		}
+		r.mu.Unlock()
+	}
+	return n
+}
+
+// setFollow stores what was done about a session and which answers its agent
+// has now.
+func (m *Manager) setFollow(ctx context.Context, id string, rec *followRecord, read []core.Question) error {
+	return m.changeMeta(ctx, id, func(meta *sessionMeta) {
+		meta.Follow = rec
+		for _, q := range read {
+			meta.answerRead(q.ID)
+		}
+	})
+}
+
+func (meta *sessionMeta) answerRead(id string) {
+	if !slices.Contains(meta.AnswersRead, id) {
+		meta.AnswersRead = append(meta.AnswersRead, id)
+	}
+}
+
+func (m *Manager) changeMeta(ctx context.Context, id string, change func(*sessionMeta)) error {
+	if r := m.lookup(id); r != nil {
+		<-r.ready
+		if r.err == nil {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			change(&r.meta)
+			return m.saveMeta(ctx, id, r.meta)
+		}
+	}
+	meta, err := m.loadMeta(ctx, id)
+	if err != nil {
+		return err
+	}
+	change(&meta)
+	return m.saveMeta(ctx, id, meta)
+}
+
+// AnswerRead records that the session's agent got the answer to a question
+// itself, so that it is not sent to it.
+func (m *Manager) AnswerRead(ctx context.Context, sessionID, questionID string) error {
+	return m.changeMeta(ctx, sessionID, func(meta *sessionMeta) { meta.answerRead(questionID) })
+}
+
+// nudge sends a prompt of the follow-up to a session at rest, unless
+// something happened in it meanwhile. Without a text it only lets go of what
+// a failure left in the queue.
+func (m *Manager) nudge(ctx context.Context, s core.Session, msg message) (bool, error) {
+	r, err := m.active(ctx, s.ID)
+	if err != nil {
+		return false, err
+	}
+	r.mu.Lock()
+	if !r.settledLocked() || !r.s.UpdatedAt.Equal(s.UpdatedAt) {
+		r.mu.Unlock()
+		return false, nil
+	}
+	r.hold = false
+	r.mu.Unlock()
+	if msg.Text == "" {
+		r.kick()
+		return true, nil
+	}
+	msg.Auto, msg.OwnWork = true, true
+	_, err = r.enqueue(msg, true)
+	return err == nil, err
+}
+
+func (m *Manager) sendAnswers(ctx context.Context, s core.Session, st standing) error {
+	var b strings.Builder
+	b.WriteString("The user answered:\n\n")
+	for _, q := range st.answers {
+		fmt.Fprintf(&b, "Question %s: %s\n\nAnswer: %s\n\n", q.ID, q.Text, q.Answer)
+		if i := slices.Index(q.Options, q.Answer); i >= 0 && i < len(q.Images) {
+			fmt.Fprintf(&b, "That is picture %d of the question (%s).\n\n", i+1, q.Images[i].Name)
+		}
+	}
+	b.WriteString("Act on this now: carry out what waited for it, and whatever else is still open in this session, then deliver it.")
+	sent, err := m.nudge(ctx, s, message{Text: b.String(), Answer: true})
+	if !sent || err != nil {
+		return err
+	}
+	m.log.Info("session: sent the user's answer", "session", s.ID, "questions", len(st.answers))
+	return m.setFollow(context.WithoutCancel(ctx), s.ID, nil, st.answers)
+}
+
+func (m *Manager) sendCheck(ctx context.Context, s core.Session, st standing) error {
+	meta, err := m.loadMeta(ctx, s.ID)
+	if err != nil {
+		return err
+	}
+	text := ""
+	switch {
+	case !st.past.asked:
+		// Its first message is still in the queue.
+	case strings.HasPrefix(st.past.failure, uncheckedDetail):
+		// What waits in the queue is judged again (screen.go).
+	case s.AgentRef == "" || !meta.RefCreated:
+		text = st.past.prompt // the agent never saw it
+	default:
+		text = checkPrompt(st.past.failure, m.facts(ctx, s, st))
+	}
+	// Before the attempt: one that cannot even start counts as well.
+	st.rec.Rounds++
+	st.rec.At = time.Now()
+	if err := m.setFollow(ctx, s.ID, &st.rec, nil); err != nil {
+		return err
+	}
+	sent, err := m.nudge(ctx, s, message{Text: text, FollowUp: true})
+	if sent {
+		m.log.Info("session: following up", "session", s.ID, "project", s.ProjectID, "round", st.rec.Rounds, "failed", st.past.failure != "")
+	}
+	return err
+}
+
+// facts are what Galactus sees that is not finished.
+func (m *Manager) facts(ctx context.Context, s core.Session, st standing) []string {
+	var out []string
+	if f, ok := m.deps.Projects.(finisher); ok {
+		if left, err := f.Unfinished(ctx, s.ProjectID, s.Checkout()); err == nil && left != "" {
+			out = append(out, "Not delivered: "+left)
+		}
+	}
+	for _, id := range st.line {
+		jobs, err := m.deps.Store.ListJobs(ctx, id, 0)
+		if err != nil {
+			continue
+		}
+		for _, j := range jobs {
+			if j.State != core.JobDone && j.State != core.JobFailed && j.State != core.JobCanceled {
+				out = append(out, fmt.Sprintf("Job %s has not ended: %s", j.ID, clip(strings.Join(j.Argv, " "), 80)))
+			}
+		}
+	}
+	if st.open > 0 {
+		out = append(out, fmt.Sprintf("Questions the user has not answered yet: %d (`galactus questions`)", st.open))
+	} else {
+		out = append(out, "No question of yours is filed. What you only asked in a message has not reached the user.")
+	}
+	if st.rec.Rounds > 0 {
+		switch {
+		case !st.past.judged.After(st.rec.At):
+			out = append(out, "The last check did not end with the line asked for below.")
+		case st.past.verdict == verdictWaiting:
+			out = append(out, "You said that you wait for the user, but no question of yours is open.")
+		case st.past.left != "":
+			out = append(out, "You said this was left: "+clip(st.past.left, 500))
+		}
+	}
+	return out
+}
+
+func checkPrompt(failure string, facts []string) string {
+	var b strings.Builder
+	b.WriteString("Automatic check: is everything the user asked for taken care of?\n\n")
+	if failure != "" {
+		b.WriteString("Your last turn ended with an error: " + clip(failure, 500) + "\nLook at the state of the working tree and carry on where you were.\n\n")
+	} else {
+		b.WriteString("This session came to rest, and nobody is watching it. ")
+	}
+	b.WriteString("Nothing the user asked for may be left undone without them knowing.\n\n")
+	for _, f := range facts {
+		b.WriteString("- " + f + "\n")
+	}
+	b.WriteString(`
+1. Go through everything the user asked for in this session, in their messages, in the idea it started from and in their answers. Compare it with what is really there, not with what you said about it.
+2. Do now what is missing, half done, untested or not delivered. Do not describe it, do it.
+3. A question or a choice you only put in a message does not reach the user. File it with ` + "`galactus ask --no-wait`" + `, unless ` + "`galactus questions`" + ` lists it already, and carry on with what does not depend on it.
+4. Do not add work nobody asked for, and leave alone what the user declined or put off. If all they wanted was an answer and they have it, that is done.
+
+End your last message with exactly one of these lines:
+Requirements: done
+Requirements: waiting for the user (only with a filed question that is still open)
+Requirements: open - what is left, and why you cannot do it`)
+	return b.String()
+}
+
+// tellUser files a question in the session's name.
+func (m *Manager) tellUser(ctx context.Context, s core.Session, st standing) error {
+	why := "it did not say that everything you asked for is done"
+	switch {
+	case st.past.failure != "":
+		why = "its last turn failed: " + clip(st.past.failure, 500)
+	case st.past.judged.After(st.rec.At) && st.past.left != "":
+		why = "this is left: " + clip(st.past.left, 1000)
+	case st.past.said != "":
+		said := []rune(strings.TrimSpace(st.past.said))
+		if len(said) > 1000 {
+			said = append([]rune("…"), said[len(said)-1000:]...)
+		}
+		why = "its last words were:\n\n" + string(said)
+	}
+	q, err := m.deps.Inbox.Ask(ctx, core.Question{ProjectID: s.ProjectID, SessionID: s.ID, Options: []string{followGoOn, followLeave},
+		Text: fmt.Sprintf("The session %q stopped before it was done, and %s\n\nHow should it go on? Your answer is sent to it.", s.Title, why)})
+	if err != nil {
+		return err
+	}
+	st.rec.Question = q.ID
+	m.log.Info("session: asked the user about a session that is stuck", "session", s.ID, "question", q.ID)
+	return m.setFollow(context.WithoutCancel(ctx), s.ID, &st.rec, nil)
+}

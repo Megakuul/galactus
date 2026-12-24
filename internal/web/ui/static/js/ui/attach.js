@@ -104,6 +104,43 @@ export function dropZone(el, onfiles) {
 /** What files of an idea are named by when a session is started from it. */
 export const ideaFiles = (idea) => (idea.files || []).map((f) => ({ name: f.name, size: f.size, ref: `idea:${idea.id}/${f.name}` }));
 
+// The server sends every file as plain bytes; it is only ever shown in <img>.
+const fileURL = async (f, load) => URL.createObjectURL(new Blob([await load(f.name)], { type: imageType(f.name) || 'application/octet-stream' }));
+
+/**
+ * The pictures of a question, to choose from: one for each option, a press on
+ * the picture shows it large, a press on the option below answers. Without
+ * options, or without onpick, they are only shown.
+ * @param {{id: string, images?: Array<{name: string}>, options?: string[]}} q
+ * @param {((option: string) => void) | null} onpick
+ */
+export function pictureChoice(q, onpick) {
+  const images = q.images || [];
+  if (!images.length) return null;
+  const options = q.options || [];
+  return h('div', { class: 'picks', dataset: { n: images.length } }, images.map((f, i) => {
+    const label = options[i] || '';
+    const name = label || `Picture ${i + 1}`;
+    const view = h('button', { class: 'pick-view', type: 'button', aria: { label: `Show ${name} large` } }, h('span', { class: 'pick-wait' }, icon('image')));
+    const load = (n) => api.questionImage(q.id, n);
+    fileURL(f, load).then((src) => {
+      const img = h('img', { alt: name, src });
+      img.addEventListener('load', () => { view.replaceChildren(img); URL.revokeObjectURL(src); }, { once: true });
+    }, () => { view.disabled = true; view.replaceChildren(h('span', { class: 'pick-wait' }, 'Not kept any more')); });
+    view.addEventListener('click', async () => {
+      let src;
+      try { src = await fileURL(f, load); } catch (err) { toastError(err); return; }
+      const picked = await sheet({ title: name, size: 'wide' }, (close) => h('div', { class: 'pick-large' },
+        h('img', { class: 'file-view', src, alt: name }),
+        label && onpick ? h('button', { class: 'btn btn-primary', type: 'button', onclick: () => close(true) }, 'Choose this') : null));
+      URL.revokeObjectURL(src);
+      if (picked === true) onpick(label);
+    });
+    return h('figure', { class: 'pick' }, view,
+      label && onpick ? h('button', { class: 'btn', type: 'button', onclick: () => onpick(label) }, label) : h('figcaption', { class: 'small muted' }, name));
+  }));
+}
+
 /**
  * The files attached to something that was sent: pictures with a small view
  * of them, opened by a press; others are downloaded.
@@ -112,8 +149,7 @@ export const ideaFiles = (idea) => (idea.files || []).map((f) => ({ name: f.name
  */
 export function attachedFiles(files, load) {
   if (!files || !files.length) return null;
-  // The server sends every file as plain bytes; it is only ever shown in <img>.
-  const url = async (f) => URL.createObjectURL(new Blob([await load(f.name)], { type: imageType(f.name) || 'application/octet-stream' }));
+  const url = (f) => fileURL(f, load);
   return h('div', { class: 'msg-files' }, files.map((f) => {
     const picture = !!imageType(f.name);
     const mark = h('span', { class: 'file-mark' }, icon(picture ? 'image' : 'attach'));

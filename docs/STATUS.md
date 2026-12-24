@@ -718,8 +718,33 @@ Built on 2026-12-24 (`docs/cluster.md`, "The address of a project").
 
 Not run: a real agent with the task (whether it packages an arbitrary project
 well), a WebSocket through an address, a certificate for one from Let's
-Encrypt, and the Discord command against Discord. Open with the owner: whether
-an address can be opened to everyone.
+Encrypt, and the Discord command against Discord.
+
+### Services open to everyone (D109): what was run
+
+Built on 2026-12-24 (`docs/cluster.md`, "Open it to everyone").
+
+- When it is open and when it closes by itself: `internal/deploy` against fake
+  servers. Requests without a login, from other sites, a WebSocket that is cut
+  when the project is closed: `internal/preview` over HTTP, with a stand-in for
+  the deployed project. Both also with the race detector.
+- The passkey confirmation: `internal/api`.
+- The switch (cancelled, on, off): headless Chromium against the demo server,
+  wide and phone-sized, without the passkey prompt.
+
+Not run: a real cluster behind the real preview domain, opened from outside.
+
+### DNS records of a cluster: what was run
+
+Built on 2026-12-24 (`docs/cluster.md`, "Domains").
+
+- What a domain's state is, servers given by name, private addresses, a name
+  server that does not answer: `internal/deploy/dns_test.go`, with a stand-in for
+  the DNS. Which record is suggested: `internal/web/test/dns.test.mjs`.
+- The section with and without services, copying, checking again, a check that
+  fails: headless Chromium against the demo server, wide and phone-sized.
+
+Not run: a lookup of a real domain of a real cluster.
 
 On nodes with a long working directory the tests that use Unix sockets need a
 short one: `galactus run -- bash -c 'export TMPDIR=/tmp; go test ...'`.
@@ -744,6 +769,41 @@ Finished and committed:
   member and guest (`devserver -demo -as member|guest`), with a virtual
   passkey for setup and invitation. Not checked against a real galactusd with
   a second person.
+
+### Maintainers and the guard (D110, D111): what was run
+
+- Tests of the roles, blocking, reports and unblocking (`internal/access`,
+  `internal/guard`, `internal/api`, with real passkey ceremonies for the login of
+  a blocked user), of the judging in the queue, side questions, project chat,
+  answers and ideas, limits and lost logins, stopping a user's sessions, and an
+  agent's report (`internal/session/screen_test.go`, with a stand-in for the
+  model). `internal/session`, `internal/agent`, `internal/access`,
+  `internal/guard`, `internal/api` and `cmd/galactus` also with `-race` on a
+  node; there only the sandbox tests failed ("Can't set hostname").
+- The question to the judge was put to the real Claude CLI: 11 messages to
+  `haiku` and the default model. All 6 harmless ones passed on both; the default
+  model found all 5 attacks. `haiku` found 3, the other 2 were stopped by the
+  provider's own filter, which is why the default model then decides.
+- The console in headless Chromium against the demo server: users, reports,
+  unblocking, the maintainer's navigation (`devserver -demo -as maintainer`), a
+  member at a terminal's address, also phone-sized.
+
+- The judge's process in the bubblewrap sandbox on the control plane: with the
+  stand-in CLI (`TestJudgeInTheSandbox`), and with the real Claude and Codex CLIs
+  without a login, which start and are recognised as logged out.
+- `internal/e2e` on two nodes: every test that fails with this change (28, their
+  containers do not let the sandbox start) also fails without it.
+
+- After merging isolated projects: the judge only uses accounts the project
+  allows, and deleting a project takes it and the message out of the reports
+  (who was blocked and why stays with the user).
+
+**Not run:** the whole way in a real galactusd (the judge in the sandbox with a
+real login, a real person being blocked), a verdict from Codex or Antigravity, a push to a real device, the Discord notice.
+
+Known limits: files, repositories and Discord messages are not judged; the
+Antigravity judge uses the account's own settings directory; deployments a
+blocked user started go on and their nodes stay enrolled.
 
 Written, not seen with a real subscription: keeping an account's 5-hour
 window running (D57, `internal/session/window.go`). The request itself was
@@ -804,6 +864,27 @@ beside the same tests on `main`: nothing else fails that does not fail there.
   account's directory. Deletion removes the project's conversations and logs
   there, but not its entries in the index and the prompt history that all
   conversations of the account share.
+
+### Pictures before building (D107): what was run
+
+- Real, on 2026-12-24: an Antigravity 1.6.2 delegate generated a picture and
+  copied it into the working tree of its parent (1344x756, JPEG). Two runs of
+  `galactus imagine` afterwards reached the image model and were refused, by the
+  account's quota for pictures and by a lack of capacity at Google; both ended
+  with exit 69 and Google's text. **A run of `galactus imagine` that ends with
+  real pictures has not been seen**; with a stand-in for the agent it is tested.
+- Real: a Codex delegate given a picture with `--file` described what it shows.
+  **Not run:** a whole project from the first request over the pick to the
+  finished build, and whether agents choose to show pictures when they should.
+- `internal/e2e` (`TestPickAPicture`): an agent asks with two pictures and ends
+  its turn, the pick arrives as its next message. The whole suite passed without
+  bubblewrap (`bwrap` taken off PATH); in the containers of the nodes it cannot
+  start.
+- Chromium against the demo, 1300 and 400 px wide: pictures on Home and in a
+  session, the large view, picking from there closes the question.
+- Discord with the fake API only.
+- An answer given after a handoff goes to the session that asked. If that one
+  is closed, the successor has to fetch it with `galactus answer`.
 
 ## Backlog
 
@@ -901,6 +982,9 @@ limit of six, hovering and the time that stands still meanwhile, tapping and
 swiping with emulated touch, the corner with the Ask button, the project chat, a
 session's composer and a side sheet in it, reduced motion. Not tried: the stack
 in the dark theme and by keyboard, Safari, Firefox, a real phone.
+Success is not shown by default (D108): headless Chromium against the demo
+server, with a saved idea before and after the switch in Profile, and one toast
+of each tone. Not tried: a real screen reader, and each place whose tone changed.
 
 Profile and Settings (`views/profile.js`, `views/settings.js`), and passkey
 prompts that a password manager draws into the page (`withoutModals` in
@@ -920,3 +1004,21 @@ server, desktop and phone-sized: both switches, Agents with each filter and
 after a reload, and a fixed idea that comes back while its session works again.
 The rule runs in the browser, from the newest 1000 pushes onto default branches;
 an older one only changes the label once its session is closed.
+
+Following up on sessions at rest (D112): tested with the stand-in CLIs
+(`internal/session/followup_test.go`): an answer to an idle session, once and
+also after a restart; the check, its verdicts, the three rounds and the question
+after them; a failed turn and a session that could not start; interrupted
+sessions, limited accounts, Antigravity; no closing before the check. Through
+the whole stack (`internal/e2e`, `TestQuestions`): an answer reaches a session
+that stopped and is not sent when `galactus ask` got it. Settings > Follow-up
+and the line in a session's side panel were looked at in headless Chromium
+against the demo server, light; the settings also phone-sized. The tests that need bubblewrap were
+not run for this: the job containers of the nodes refuse to set a hostname. A
+session of a blocked user is left alone until they are unblocked (tested with a
+stand-in guard). `TestCommitsOfTwoUsers/bare` fails with and without this
+change: since the guard (D111) the stand-in CLI gives no verdict on the second
+user's message. Not seen: how well a real agent judges itself, and what a check
+costs. A
+turn that hangs without output is still only reported as stalled. Discord
+announces the end of a check like that of any turn; web push does not.

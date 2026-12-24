@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/megakuul/galactus/internal/core"
 )
@@ -65,6 +66,18 @@ galactus questions | grep -c "Which database" | sed 's/^/listed=/'
 	if left := c.openQuestions(p.ID); len(left) != 0 {
 		t.Errorf("the answered question is still open: %s", mustJSON(left))
 	}
+	// Its agent has stopped, so the answer is sent to it.
+	told := func(text string) (n int) {
+		for _, e := range c.events(se.ID, 0) {
+			if e.Kind == core.EventUser && strings.Contains(string(e.Data), `"follow_up":true`) && strings.Contains(string(e.Data), text) {
+				n++
+			}
+		}
+		return n
+	}
+	c.await("the answer in the session", turnTimeout, func() (bool, string) {
+		return told("Postgres, please") == 1 && c.session(se.ID).State == core.SessionIdle, describeEvents(c.events(se.ID, 0))
+	})
 	out = c.agentSh(se.ID, "A=$(galactus answer "+qid+"); echo rc=$?; echo \"answer=$A\"")
 	if field(out, "rc") != "0" || field(out, "answer") != "Postgres, please" {
 		t.Errorf("`galactus answer` after the user answered: %s", out)
@@ -100,6 +113,13 @@ galactus questions | grep -c "Which database" | sed 's/^/listed=/'
 	}
 	if fmt.Sprint(seq) != "[running waiting running idle]" {
 		t.Errorf("states of a turn with a blocking question: %v, want running waiting running idle", seq)
+	}
+
+	// What the agent got itself is not sent again, whenever that is looked at.
+	c.call("PUT", "/sessions/follow-ups", map[string]any{"enabled": false}, nil)
+	time.Sleep(2 * time.Second)
+	if told("Ship it today?") != 0 || told("Postgres, please") != 1 {
+		t.Errorf("answers sent again:%s", describeEvents(c.events(se.ID, 0)))
 	}
 
 	// Answering twice or answering nothing is refused.
@@ -529,4 +549,35 @@ echo noaccount_rc=$?
 	if out := c.agentSh(se.ID, "cat shared.txt"); !strings.Contains(out, "from-the-parent") {
 		t.Errorf("the parent's working tree after its delegates were closed: %s", out)
 	}
+}
+
+// The agent asks with pictures and ends its turn; the user's pick reaches it
+// as the next message, so the work goes on without anybody writing to it.
+func TestPickAPicture(t *testing.T) {
+	s := newStack(t, Opts{})
+	c := s.login()
+	c.addAccount(core.AgentClaude, "one")
+	p := c.createProject(core.CreateProject{Name: "Pick"})
+	se := c.startSession(core.StartSession{ProjectID: p.ID, Prompt: "say:ready"})
+	c.waitSettled(se.ID, 0, turnTimeout)
+
+	out := c.agentSh(se.ID, `
+printf '\211PNG\r\n\032\n-desert' > desert.png
+printf '\211PNG\r\n\032\n-forest' > forest.png
+echo qid=$(galactus ask --no-wait --option Desert --image desert.png --option Forest --image forest.png "Which look?")
+`)
+	qs := c.openQuestions(p.ID)
+	if len(qs) != 1 || qs[0].ID != field(out, "qid") || len(qs[0].Images) != 2 || qs[0].Images[1].Name != "forest.png" {
+		t.Fatalf("open questions: %s after %s", mustJSON(qs), out)
+	}
+	after := lastSeq(c.events(se.ID, 0))
+	c.want(200, "GET", "/questions/"+qs[0].ID+"/images/forest.png", nil)
+	c.want(200, "POST", "/questions/"+qs[0].ID+"/answer", map[string]string{"answer": "Forest"})
+	evs := c.waitSettled(se.ID, after, turnTimeout)
+	for _, e := range evs {
+		if text := eventText(e); e.Kind == core.EventUser && strings.Contains(text, "Forest") && strings.Contains(text, "picture 2") {
+			return
+		}
+	}
+	t.Fatalf("the pick did not reach the agent:%s", describeEvents(evs))
 }

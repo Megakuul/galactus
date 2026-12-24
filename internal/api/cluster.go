@@ -49,6 +49,23 @@ func (s *Server) listClusters(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, list(v))
 }
 
+func (s *Server) clusterDNS(w http.ResponseWriter, r *http.Request) {
+	c := s.clusters(w)
+	if c == nil {
+		return
+	}
+	v, err := c.ClusterDNS(r.Context(), r.PathValue("id"))
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	v.Records, v.Domains = list(v.Records), list(v.Domains)
+	for i := range v.Domains {
+		v.Domains[i].Records, v.Domains[i].Others = list(v.Domains[i].Records), list(v.Domains[i].Others)
+	}
+	writeJSON(w, http.StatusOK, v)
+}
+
 // nameCluster answers a request whose body is a name with the cluster that do
 // gave it to.
 func (s *Server) nameCluster(w http.ResponseWriter, r *http.Request, do func(c core.Clusters, name string) (core.Cluster, error)) {
@@ -136,6 +153,17 @@ func (s *Server) removeMachine(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) removeService(w http.ResponseWriter, r *http.Request) {
 	s.clusterDo(w, r, true, func(c core.Clusters, id string) error { return c.RemoveService(r.Context(), id) })
+}
+
+func (s *Server) publishService(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Public bool `json:"public"`
+	}
+	if !readJSON(w, r, &in, false) {
+		return
+	}
+	// Closing it again takes nothing from anyone but strangers.
+	s.clusterDo(w, r, in.Public, func(c core.Clusters, id string) error { return c.PublishService(r.Context(), id, in.Public) })
 }
 
 func (s *Server) moveService(w http.ResponseWriter, r *http.Request) {

@@ -510,6 +510,9 @@ type Session struct {
 	// QueuedMessages is the number of user messages waiting for the current
 	// turn to end.
 	QueuedMessages int `json:"queued_messages"`
+	// Quiet: the turn that runs or just ended was a check of Galactus's own,
+	// whose end is no news to the user. Only on the bus, never stored.
+	Quiet bool `json:"-"`
 }
 
 type EventKind string
@@ -812,6 +815,9 @@ type Question struct {
 	Answered   bool      `json:"answered"`
 	AskedAt    time.Time `json:"asked_at"`
 	AnsweredAt time.Time `json:"answered_at"`
+	// Images are pictures shown with the question (internal/attach). With
+	// Options there is one for each, in the same order.
+	Images []Attachment `json:"images,omitempty"`
 }
 
 // Idea is a note the user dropped (web UI or Discord) without a session.

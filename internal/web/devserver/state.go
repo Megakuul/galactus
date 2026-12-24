@@ -27,7 +27,7 @@ type options struct {
 	noReauth bool
 	big      int
 	latency  time.Duration
-	// as is who the demo answers as: admin (also ""), member or guest.
+	// as is who the demo answers as: admin (also ""), maintainer, member or guest.
 	as string
 	// speed divides every scripted delay. 1 is real time; the tests run the
 	// same scripts hundreds of times faster instead of using other scripts.
@@ -125,7 +125,8 @@ type server struct {
 	who     map[string]string
 	users   map[string]*user
 	invites map[string]*invite // by token
-	shares  map[string]*share  // key: kind + "/" + ID
+	reports map[string]*core.GuardReport
+	shares  map[string]*share // key: kind + "/" + ID
 
 	projects   map[string]*core.Project
 	memory     map[string]core.Memory
@@ -159,6 +160,7 @@ type server struct {
 	backupConf map[core.BackupKind]*core.BackupSetting
 
 	cleanup      core.CleanupSettings
+	followUp     core.FollowUpSettings
 	disk         core.DiskSettings
 	diskCaches   uint64
 	autoIdeas    core.AutoIdeaSettings
@@ -207,8 +209,10 @@ func newServer(opt options) *server {
 		questions:   map[string]*core.Question{},
 		askTool:     map[string]string{},
 		ideas:       map[string]*core.Idea{},
+		reports:     map[string]*core.GuardReport{},
 		autoIdeas:   core.DefaultAutoIdeaSettings,
 		cleanup:     core.DefaultCleanupSettings,
+		followUp:    core.DefaultFollowUpSettings,
 		disk:        core.DefaultDiskSettings,
 		diskCaches:  4 << 30,
 		accounts:    map[string]*core.Account{},

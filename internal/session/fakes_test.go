@@ -33,6 +33,7 @@ func TestMain(m *testing.M) {
 	questionPoll = 100 * time.Millisecond
 	limitPoll = 100 * time.Millisecond
 	backgroundSettle = 200 * time.Millisecond
+	followPoll = 0
 	cleanupPoll = 0 // the tests of the cleanup sweep themselves
 	// The fake CLIs do not answer the account checks; the tests of the
 	// checks replace the CLIs' answers and call them directly.
@@ -585,6 +586,15 @@ func (i *fakeInbox) AddIdea(_ context.Context, idea core.Idea) (core.Idea, error
 	return idea, nil
 }
 
+func (i *fakeInbox) Ask(_ context.Context, q core.Question) (core.Question, error) {
+	q.ID, q.AskedAt = core.NewID(), time.Now()
+	i.mu.Lock()
+	i.qs[q.ID] = q
+	i.mu.Unlock()
+	i.bus.Publish(core.TopicQuestion, q)
+	return q, nil
+}
+
 func (i *fakeInbox) Open(_ context.Context, projectID string) ([]core.Question, error) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
@@ -734,6 +744,8 @@ func newHarness(t *testing.T, sandboxCfg config.Sandbox) *harness {
 	t.Cleanup(func() { testAgentEnv = nil })
 	h.cfg.GalactusBin = filepath.Join(bin, "galactus-cli")
 	os.WriteFile(h.cfg.GalactusBin, []byte("#!/bin/sh\necho fake galactus \"$@\"\n"), 0o755)
+	// The tests of the follow-up switch it on.
+	h.store.KVPut(context.Background(), kvNamespace, followKey, []byte(`{"enabled":false}`))
 	h.open()
 	return h
 }

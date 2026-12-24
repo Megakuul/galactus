@@ -17,7 +17,8 @@ import (
 // Every project that is deployed is reachable at <name>.<preview domain>.
 // The wildcard record of that domain points to the control plane, so nobody
 // has to set up DNS or a certificate for it: internal/preview answers for the
-// name, checks the login and passes requests on through DialApp.
+// name, checks the login and passes requests on through DialApp. The user can
+// open an address to everyone (PublishService).
 
 const nsAddresses = "deploy.addresses"
 
@@ -28,6 +29,11 @@ type address struct {
 	ProjectID string    `json:"project_id"`
 	ClusterID string    `json:"cluster_id"`
 	CreatedAt time.Time `json:"created_at"`
+	// Public is the service that everyone may reach here without a login, ""
+	// for none. It is the name of one and not a yes, because what the user
+	// opened is that service: a commit that leads the address to another one
+	// must not open that too.
+	Public string `json:"public,omitempty"`
 }
 
 func (s *Service) loadAddresses(ctx context.Context) error {
@@ -145,7 +151,7 @@ func (s *Service) claimAddress(ctx context.Context, p core.Project, c core.Clust
 	if by := s.addressTaken(ctx, name, p.ID, c.ID); by != "" {
 		return "", fmt.Errorf("%w: the address %s belongs to %s", core.ErrConflict, strings.TrimPrefix(s.addressURL(name), "https://"), by)
 	}
-	a := address{Name: name, ProjectID: p.ID, ClusterID: c.ID, CreatedAt: s.now()}
+	a := address{Name: name, ProjectID: p.ID, ClusterID: c.ID, CreatedAt: s.now(), Public: old.Public}
 	if err := kvPutJSON(ctx, s.store, nsAddresses, name, a); err != nil {
 		return "", err
 	}
@@ -199,12 +205,86 @@ func addressName(v string) string {
 	return cmp.Or(strings.Trim(out[:min(len(out), 50)], "-"), "app")
 }
 
-// App returns the project whose address name is.
-func (s *Service) App(name string) (projectID string, ok bool) {
+// PublishService opens the address that leads to a service to everyone, or
+// puts it behind the login again.
+func (s *Service) PublishService(ctx context.Context, id string, public bool) error {
+	v, _, err := s.clusterServiceByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	// Held, so that no deployment leads the address elsewhere meanwhile.
+	unlock, err := s.lockClusterSoon(ctx, v.ClusterID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	svcs, err := s.clusterServices(ctx, v.ClusterID)
+	if err != nil {
+		return err
+	}
+	a, has := s.addressOf(v.ProjectID, v.ClusterID)
+	if i := entry(svcs, v.ProjectID); !has || s.cfg.PreviewDomain == "" || i < 0 || svcs[i].ID != id {
+		return invalidf("no address leads to %s, so there is nothing to open", v.Name)
+	}
+	what, name, result := "close address", "", "behind the login"
+	if public {
+		what, name, result = "open address", v.Name, "open to everyone"
+	}
+	_, done := s.audit(core.AuditEntry{ClusterID: v.ClusterID, ProjectID: v.ProjectID, Action: what, Detail: s.addressURL(a.Name) + " (" + v.Name + ")"})
+	if err := s.setPublic(ctx, v.ProjectID, v.ClusterID, name); err != nil {
+		done("failed: " + err.Error())
+		return err
+	}
+	done(result)
+	s.publishClusters()
+	return nil
+}
+
+// setPublic records which service a project's address is open for.
+func (s *Service) setPublic(ctx context.Context, projectID, clusterID, service string) error {
+	s.addressLock.Lock()
+	defer s.addressLock.Unlock()
+	a, ok := s.addressOf(projectID, clusterID)
+	if !ok || a.Public == service {
+		return nil
+	}
+	a.Public = service
+	if err := kvPutJSON(ctx, s.store, nsAddresses, a.Name, a); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.addresses[a.Name] = a
+	s.mu.Unlock()
+	return nil
+}
+
+// closeUnlessSame puts the project's address behind the login again if it
+// will not lead to the service it was opened for once the cluster runs next.
+// It is called before the switch: should that fail, the address is closed
+// without need, which is better than open for a moment. closed is the service
+// it was open for.
+func (s *Service) closeUnlessSame(ctx context.Context, projectID, clusterID string, next []clusterService) (closed string, err error) {
+	a, ok := s.addressOf(projectID, clusterID)
+	if !ok || a.Public == "" {
+		return "", nil
+	}
+	if i := entry(next, projectID); i >= 0 && next[i].Name == a.Public {
+		return "", nil
+	}
+	if err := s.setPublic(ctx, projectID, clusterID, ""); err != nil {
+		return "", fmt.Errorf("the project's address could not be put behind the login again: %w", err)
+	}
+	s.publishClusters()
+	return a.Public, nil
+}
+
+// App returns the project whose address name is, and whether everyone may
+// open it.
+func (s *Service) App(name string) (projectID string, public, ok bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	a, ok := s.addresses[name]
-	return a.ProjectID, ok
+	return a.ProjectID, a.Public != "", ok
 }
 
 // DialApp connects to the service the address leads to, where it runs now.

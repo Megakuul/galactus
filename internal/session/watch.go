@@ -26,13 +26,17 @@ func (m *Manager) watchQuestions(poll time.Duration) {
 				return
 			}
 			var sessionID string
+			answered := false
 			switch q := msg.Payload.(type) {
 			case core.Question:
-				sessionID = q.SessionID
+				sessionID, answered = q.SessionID, q.Answered
 			case *core.Question:
 				if q != nil {
-					sessionID = q.SessionID
+					sessionID, answered = q.SessionID, q.Answered
 				}
+			}
+			if answered {
+				m.wakeFollowUps()
 			}
 			if r := m.lookup(sessionID); r != nil {
 				r.checkQuestions()

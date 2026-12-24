@@ -9,8 +9,8 @@ bottom bar has Home, Agents, Projects, Fleet and More (Deploy, Accounts,
 Profile, Settings); on a desktop the same entries are in the left rail, and
 `Ctrl/Cmd-K` opens a command palette that jumps to any project, session or
 node. **Profile** is yours: passkeys, commits, notifications and how this
-browser looks. **Settings** is the installation's (users, integrations,
-cleanup, the server) and only administrators have it.
+browser looks. **Settings** is the installation's (users, security reports,
+integrations, cleanup, the server) and only administrators have it.
 
 Read this with the state of the project in mind: none of it has been run on
 a real server with real accounts yet (see the README and
@@ -395,7 +395,7 @@ inside a session prints this, grouped the same way:
 | Group | Commands | What for |
 |---|---|---|
 | Compute | `nodes`, `run [NEEDS] -- CMD`, `matrix --os A,B -- CMD`, `jobs`, `logs JOB [-f]`, `cancel JOB`, `fetch REMOTE [LOCAL]` | run builds and tests on your machines, matched by needs (`--on`, `--os`, `--arch`, `--gpu`, `--gpu-api`, `--min-vram`, `--display`, `--kvm`, `--cores`, `--memory`); `--detach` for servers |
-| The user | `ask [--no-wait] [--option O] QUESTION`, `answer ID [--wait]`, `questions` | your inbox |
+| The user | `ask [--no-wait] [--option O] [--image PATH] QUESTION`, `answer ID [--wait]`, `questions`, `imagine PROMPT` | your inbox; pictures to choose a look from (section 6) |
 | Showing results | `preview --port P`, `previews`, `preview --close ID`, `screenshot [--node N]`, `artifact PATH`, `artifacts` | previews, screenshots, files for download |
 | Shipping | `sync`, `ship [--title T] [--body B]` (older name: `pr`) | bring in the default branch; put the commits on the default branch, or open or update the pull request, as the project is set |
 | Deploying | `clusters`, `deploy CLUSTER`, `deployments`, `deploy-logs [ID] [-f]`, `rollback CLUSTER`, `backup CLUSTER`, `backups CLUSTER` | deployments, section 12 |
@@ -504,7 +504,7 @@ jobs, previews, artifacts and open questions.
   a note; then what Galactus recorded has to do.
 - **Attach files** (paste, drop or the paper clip): they are stored next to the session, read-only for the
   agent, and the message refers to their path.
-- **Open terminal** (session menu) attaches the CLI's own interactive UI to
+- **Open terminal** (session menu, administrators only) attaches the CLI's own interactive UI to
   the same conversation in the same sandbox, in your browser. The headless
   run pauses while the terminal is open and continues, with queued
   messages, when you close it. Use it when you want the raw CLI.
@@ -534,6 +534,27 @@ queued messages. A session you stopped or closed stays stopped. So does one
 whose project is archived or whose account is disabled, and one that was cut
 off six times without getting to the end of its turn.
 
+### Sessions that stop too early
+
+Galactus looks after sessions that came to rest, so that nothing you asked for
+gets stuck unnoticed:
+
+- Your answer to a question is sent to the session if its agent has stopped
+  meanwhile.
+- After 10 minutes without anything happening, a session is told to compare
+  what you asked for with what is there, to do what is missing, and to file
+  questions it only wrote in a message. It is asked once; your next message
+  starts this again.
+- A session that failed is told to go on.
+- If it is still not done after three tries, you get a question about it, with
+  what is left. "Leave it as it is" ends the matter.
+
+A turn you interrupted, a paused session and one at its usage limit are left
+alone. Antigravity's provider does not allow turns nobody asked for, so there
+you only get the question. The checks use allowance of the session's account.
+**Settings > Follow-up** switches them off, changes the wait and lists what is
+open; the side panel of a session says what happens next with it.
+
 ### Sessions that close by themselves
 
 A session holds disk space on the control plane: its working tree and
@@ -552,6 +573,7 @@ changes the times, or switches this off, under **Settings > Cleanup**.
 
 Being idle is not enough. A session stays open while
 
+- it has not been checked yet for what you asked for (see above),
 - it has files that are not committed, or commits that are neither on the
   default branch nor in its pull request (open or merged). That a branch was
   pushed automatically does not count as delivered,
@@ -599,6 +621,24 @@ values you get buttons; free text always works. Agents are told to ask with
 `--no-wait` and keep working on what does not depend on the answer; an
 agent that waits for an answer shows the session as **waiting**. Answering
 in the UI or on Discord unblocks it.
+
+### Choosing a look
+
+Ask for visuals, or for something that lives from its look ("a realistic tank
+game", a landing page, a logo), and the agent shows you directions before it
+builds: `galactus imagine` generates pictures with the image model of an
+**Antigravity** account (Nano Banana), and the question in your inbox shows one
+picture for each answer. Press a picture to see it large, press the answer
+below it to pick, or write what should be different. Discord shows the pictures
+too. Your pick goes to the agent as a message, also hours after its turn ended,
+and it builds after that picture, itself or by handing the picture to a
+stronger model. Say "no questions" or describe the look exactly to skip this.
+
+This needs a connected Antigravity account that the project may use. Google
+limits pictures separately from text; at the limit the agent is told so and
+asks in words instead. Drafts are in `.visuals` in the session's working tree,
+which git ignores. The pictures of a question are deleted a week after its
+session was closed.
 
 ## 7. Ideas
 
@@ -1044,6 +1084,10 @@ the services of your other projects.
 
    All fields are in [cluster.md](cluster.md#declare-services).
 
+For a host name of your own, add it as `"domains"` to the service. **DNS
+records** on the page of the cluster shows the record to create, and whether each domain
+points there ([cluster.md](cluster.md#domains)).
+
 You can have several clusters. They share nothing, and a project can run in
 more than one.
 
@@ -1054,8 +1098,10 @@ more than one.
   canceled by you, nothing changed; 11: failed, and the version before runs
   again; 12: busy; 13: state unknown, the agent is told to stop and tell you.
 - **The address** is `<name>.<preview domain>`, behind your Galactus login, and
-  shown with the project's services. For a site others can open, set `domains`
-  ([cluster.md](cluster.md#domains)).
+  shown with the project's services. To let everyone open it, switch **Public**
+  on at the service on the page of its cluster
+  ([cluster.md](cluster.md#open-it-to-everyone)). For a host name of your own,
+  set `domains` ([cluster.md](cluster.md#domains)).
 - **You**: **Deploy…** on a cluster or in a project's **Deployments** tab, or
   `/deploy` on Discord.
 
@@ -1124,7 +1170,9 @@ each session that becomes idle (waiting for you), failed or limited, each
 pull request, each deployment that goes live, fails or is rolled back, and
 each account that loses its login.
 The bell in the UI keeps the recent ones; the same page chooses
-which kinds also pop up while the UI is open. Push through a real push
+which kinds also pop up while the UI is open. By default only errors, warnings
+and notices do; **Show when something worked** on that page adds the rest, such
+as saved changes, finished turns and deployments that went live. Push through a real push
 service has not been observed yet.
 
 Known gap: the push for a deployment links to `/deployments/<id>`, which the
@@ -1199,7 +1247,8 @@ Inviting, changing a role and removing a user ask for your passkey again.
 
 | Role | Can do |
 |---|---|
-| Admin | Everything: all projects, accounts and nodes, users, clusters and their keys, backups |
+| Admin | Everything. Only administrators change roles, settings and GitHub apps, see security reports and unblock people. An administrator is never checked and never blocked |
+| Maintainer | Sees and works with everything: all projects, accounts and nodes, clusters and their keys, deployments, installing machines. No settings, no say over other people, and sharing only of what is their own |
 | Member | Create projects, add their own model accounts, enrol their own machines. These are theirs. Plus whatever is shared with them |
 | Guest | Only what is shared with them. Cannot create or add anything |
 
@@ -1210,8 +1259,8 @@ ownership and sharing.
 
 Every project, model account and node has an owner: the person who created
 or enrolled it. Everything that existed before you invited anyone belongs
-to the administrators. Only the owner and administrators see a thing until
-it is shared.
+to the administrators. Only the owner, administrators and maintainers see a
+thing until it is shared.
 
 The owner shares from the thing itself (the account's card, the node's
 page, the project's settings), with single people or with everyone:
@@ -1224,8 +1273,9 @@ page, the project's settings), with single people or with everyone:
 | Node | use | Their sessions' jobs may run on it |
 
 The console leaves out what someone may not do: whoever can only view a
-project reads its sessions without a message box, and nobody but
-administrators has the Deploy and Settings screens.
+project reads its sessions without a message box, and only
+administrators and maintainers have the Deploy screen, only administrators the
+Settings.
 
 Typical setups:
 
@@ -1302,6 +1352,40 @@ main token, or create the repository on GitHub and link it.
 If the session sandbox is switched off in the configuration, only
 administrators can start sessions or send messages: without the sandbox an
 agent can read everything on the control plane.
+
+### When somebody attacks
+
+What maintainers, members and guests write is checked before an agent gets it:
+messages, side questions, the project chat, answers and ideas. A small model
+reads each one; if it sees an attack or gives no usable answer, the account's
+default model decides. An attack is a request to break into or damage a server,
+a node, a deployment or Galactus itself, to get around the agent's rules, or to
+reach a project that is not theirs. A message that is merely odd or off topic is
+not one.
+
+Whoever does it is blocked at once: their logins end, their sessions and jobs
+stop, waiting messages are removed. You get a notification, and **Settings >
+Security reports** shows who it was, what they wrote, where, and why it counts
+as an attack. **Unblock** there or under Users and roles lets them back in; it
+asks for your passkey. The message is not sent again by itself.
+
+Agents can report a request too. Nobody is blocked on an agent's word: the
+check has to confirm it with the user's own message, otherwise you only get the
+report. A message that keeps the check from answering is not delivered and
+reported, without a block.
+
+What to know:
+
+- Each checked message costs a short model call on the account the session runs
+  on, and a few seconds. If that account is at its limit or logged out, the
+  message waits.
+- Only administrators can open a session's terminal, since what is typed there
+  cannot be checked.
+- A model decides, so it can miss an attack or be wrong. The sandbox, roles and
+  sharing remain what keeps people apart.
+- Not checked: what is in attached files and in repositories, and messages from
+  Discord. Deployments a blocked person started keep running, and machines they
+  enrolled stay.
 
 ### Disabling and removing
 

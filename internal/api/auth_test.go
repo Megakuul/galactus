@@ -530,6 +530,8 @@ func TestReauthForDestructiveRoutes(t *testing.T) {
 	}
 	// Moving a service from its backup gives up what it wrote since.
 	wantReauth(t, e.do("POST", "/api/v1/clusters/services/cs1/move", `{"from_backup":true}`))
+	// Opening a service to everyone; closing it needs none.
+	wantReauth(t, e.do("POST", "/api/v1/clusters/services/cs1/publish", `{"public":true}`))
 	wantReauth(t, e.do("POST", "/api/v1/auth/register/begin", `{"name":"backdoor"}`))
 	keys := listPasskeys(t, e)
 	wantReauth(t, e.do("DELETE", "/api/v1/auth/passkeys/"+keys[0].ID, ""))
@@ -538,6 +540,7 @@ func TestReauthForDestructiveRoutes(t *testing.T) {
 	}
 	// Everything else works as before.
 	wantStatus(t, e.do("POST", "/api/v1/clusters/services/cs1/move", `{"machine_id":"cm2"}`), 200)
+	wantStatus(t, e.do("POST", "/api/v1/clusters/services/cs1/publish", `{"public":false}`), 200)
 	wantStatus(t, e.do("GET", "/api/v1/clusters", ""), 200)
 	wantStatus(t, e.do("POST", "/api/v1/deployments", `{"project_id":"p1","cluster":"main"}`), 200)
 	// A project that does not say what it runs is left to a session.

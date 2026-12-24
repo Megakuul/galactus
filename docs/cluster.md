@@ -235,10 +235,29 @@ to the machine the service is on, over an SSH connection to it, also after the
 service has moved. Two things follow:
 
 - **It needs a Galactus login** with access to the project, like a preview
-  (D18). For a site that others can open, use `domains`.
+  (D18), until you [open it to everyone](#open-it-to-everyone).
 - It does not answer while the control plane is away. `domains` do.
 
 The app sees its public name in `Host`, and `X-Forwarded-Proto`.
+
+### Open it to everyone
+
+The switch **Public** is on the service that the address leads to, on the page
+of its cluster. Switched on, everyone on the internet can open the address
+without a Galactus login. Only an administrator can do it, with a passkey
+confirmation, and never a session. It is something else than `"public": true` in `galactus.json`,
+which only says which service the address leads to.
+
+- It stays on for later deployments, rollbacks and another name of the
+  address, so whatever is deployed to that service is public too.
+- It goes off by itself when a deployment leads the address to a service of
+  another name, when the service is removed, and when another project gets the
+  name. The log of the deployment says so.
+- Switched off, open connections of visitors end as well.
+- The app decides who may do what: requests from other sites reach it. It is
+  not told the address of the visitor. If it does not answer, visitors are not told why.
+- All traffic goes through the control plane, and nothing limits its rate. For
+  a site with many visitors use `domains`.
 
 ## Domains
 
@@ -246,6 +265,23 @@ For host names of your own. Every server runs a reverse proxy (Caddy) that knows
 requests on through the private network. So point the DNS records of your
 domains to any one of that cluster's servers. That server fetches the certificates from
 Let's Encrypt when the first request arrives.
+
+**DNS records** on the page of the cluster (Deploy > Clusters) lists the records
+to create, with name, type and value to copy, as soon as the cluster has a
+server. You can create them before the first deployment. For each domain that
+a service declares it also says where the domain points now:
+
+| Shown | Meaning |
+|---|---|
+| points here | every address is a server of this cluster that answers |
+| partly here | there are also records that lead elsewhere, or to a server that does not answer |
+| server down | it points only to servers of the cluster that do not answer |
+| points elsewhere | no address is a server of this cluster. This is also shown for a proxy, load balancer or floating address in front of the servers, and is fine then |
+| no record | the name has no address |
+| not known | the lookup failed |
+
+The server that runs Galactus does the lookup with its own name server, when you open
+the page, when servers or domains change, and with **Check again**.
 
 If that server is gone, point the records to another one. **This is the one
 step that is not automatic.** Keep the TTL of the records short, or use your

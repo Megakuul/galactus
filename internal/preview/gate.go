@@ -25,6 +25,9 @@ import (
 //  2. The preview host exchanges the token for a cookie that only this host
 //     receives and that only opens this preview, and redirects to "/".
 //
+// A deployed project that the user opened to everyone has no gate: its
+// requests are passed on without a grant (attachPublic).
+//
 // Tokens and cookies are kept in memory, as SHA-256 hashes. A restart of
 // galactusd therefore ends every preview login; the browser is sent through
 // step 1 again on its next navigation.
@@ -56,6 +59,8 @@ type ticket struct {
 
 type liveConn struct {
 	preview string
+	// project and an empty login are those of a request to a public project.
+	project string
 	login   string
 	cancel  context.CancelFunc
 }
@@ -278,4 +283,50 @@ func (s *Service) attach(ctx context.Context, key string, g ticket) (context.Con
 		s.mu.Unlock()
 		cancel()
 	}, true
+}
+
+// attachPublic registers a request to a project that is open to everyone, so
+// that it ends when the project is closed again. It reports false when the
+// project is not open.
+func (s *Service) attachPublic(ctx context.Context, p core.Preview) (context.Context, func(), bool) {
+	if !s.isPublic(p) {
+		return ctx, func() {}, false
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	s.mu.Lock()
+	s.liveSeq++
+	id := s.liveSeq
+	s.live[id] = liveConn{preview: p.ID, project: p.ProjectID, cancel: cancel}
+	s.mu.Unlock()
+	done := func() {
+		s.mu.Lock()
+		delete(s.live, id)
+		s.mu.Unlock()
+		cancel()
+	}
+	// Asked again now that cutClosed sees the request: it may have been
+	// closed in between.
+	if s.ctx.Err() != nil || !s.isPublic(p) {
+		done()
+		return ctx, func() {}, false
+	}
+	return ctx, done, true
+}
+
+// cutClosed ends the requests without a login to projects that are not open
+// to everyone any more.
+func (s *Service) cutClosed() {
+	s.mu.RLock()
+	var open []liveConn
+	for _, c := range s.live {
+		if c.login == "" {
+			open = append(open, c)
+		}
+	}
+	s.mu.RUnlock()
+	for _, c := range open {
+		if !s.isPublic(core.Preview{ID: c.preview, ProjectID: c.project}) {
+			c.cancel()
+		}
+	}
 }

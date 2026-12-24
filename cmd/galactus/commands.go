@@ -253,7 +253,8 @@ func (a *app) cmdLogs(args []string) int {
 
 // ---------------------------------------------------------------- inbox
 
-const askUsage = `usage: galactus ask [--option O]... [--no-wait] [--timeout D] QUESTION
+const askUsage = `usage: galactus ask [--option O]... [--image PATH]... [--no-wait]
+                    [--timeout D] QUESTION
 
 Files QUESTION in the user's inbox (web app, phone notification, Discord).
 The user answers when they next look, often hours later.
@@ -278,17 +279,26 @@ and what you would pick. Offer --option values when the answers are a fixed
 set; the user can still answer in free text. At most 20 questions of a
 session may be open at once, each at most 16 KiB with 20 options.
 
+--image shows a picture with the question (PNG, JPEG, WebP or GIF, at most
+10, 10 MiB each): designs to choose from, a screenshot of what is wrong. With
+--option values give one --image for each, in the same order; the user then
+picks by looking. "galactus imagine" makes pictures. The answer to a question
+with pictures starts your next turn by itself when you did not wait for it.
+
 Examples:
   galactus ask --no-wait --option "Stripe" --option "Paddle" "Payments: Stripe (cheaper, more work) or Paddle (merchant of record)? I'd pick Paddle."
   ID=$(galactus ask --no-wait "I need a Cloudflare API token with DNS edit rights for example.com. Please add it as CF_API_TOKEN.")
   galactus ask --timeout 5m --option yes --option no "Drop the legacy_users table (2.1M rows, unused since March)?"
+  galactus ask --no-wait --option "Desert" --image a.jpg --option "Winter forest" --image b.jpg "Which look should the tank game have? I'd pick the forest."
 `
 
 func (a *app) cmdAsk(args []string) int {
 	fs := a.flags("ask", askUsage)
 	var options []string
 	fs.Var(repeatFlag{&options}, "option", "an answer `CHOICE` to offer, repeatable")
-	noWait := fs.Bool("no-wait", false, "print the question ID and return; get the answer later with galactus answer")
+	var images []string
+	fs.Var(repeatFlag{&images}, "image", "show the picture `PATH` with the question, repeatable; with --option, one for each")
+	noWait := fs.Bool("no-wait", false, "print the question ID and return; get the answer later with galactus answer; if you have stopped by then, it is sent to you")
 	timeout := fs.Duration("timeout", 0, "stop waiting after this long (exit 3); the question stays open")
 	pos, code, done := fs.parse(args, true)
 	if done {
@@ -305,12 +315,30 @@ func (a *app) cmdAsk(args []string) int {
 	if text == "" {
 		return fs.usageErr("no question given")
 	}
+	if len(images) > 0 && len(options) > 0 && len(images) != len(options) {
+		return fs.usageErr("%d --option and %d --image: give one picture for each option, in the same order", len(options), len(images))
+	}
+	if len(images) > wire.MaxQuestionImages {
+		return fs.usageErr("at most %d pictures fit one question", wire.MaxQuestionImages)
+	}
 	c, code, ok := a.connect()
 	if !ok {
 		return code
 	}
+	req := wire.AskRequest{Text: text, Options: options}
+	for _, p := range images {
+		id, err := a.uploadPicture(c, p)
+		if errors.Is(err, os.ErrNotExist) {
+			fmt.Fprintf(a.stderr, "galactus ask: %v; nothing was asked\n", err)
+			return wire.ExitNotFound
+		}
+		if err != nil {
+			return a.fail(err)
+		}
+		req.Images = append(req.Images, id)
+	}
 	var q core.Question
-	if err := c.do(context.Background(), "POST", wire.PathQuestions, nil, wire.AskRequest{Text: text, Options: options}, &q); err != nil {
+	if err := c.do(context.Background(), "POST", wire.PathQuestions, nil, req, &q); err != nil {
 		return a.fail(err)
 	}
 	if *noWait {
@@ -319,6 +347,33 @@ func (a *app) cmdAsk(args []string) int {
 	}
 	fmt.Fprintf(a.stderr, "galactus: asked the user (question %s); waiting for the answer. If you stop waiting, the question stays open: galactus answer %s\n", q.ID, q.ID)
 	return a.waitAnswer(c, q.ID, *timeout)
+}
+
+// uploadPicture hands a picture to the control plane and returns the ID to
+// ask with.
+func (a *app) uploadPicture(c *client, path string) (string, error) {
+	cwd, err := a.getwd()
+	if err != nil {
+		return "", err
+	}
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(cwd, path)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return "", err
+	}
+	if !fi.Mode().IsRegular() {
+		return "", fmt.Errorf("%s is not a regular file", path)
+	}
+	var img wire.QuestionImage
+	err = c.upload(context.Background(), wire.PathQuestionImages, url.Values{"name": {filepath.Base(path)}}, f, fi.Size(), &img)
+	return img.ID, err
 }
 
 func (a *app) waitAnswer(c *client, id string, timeout time.Duration) int {

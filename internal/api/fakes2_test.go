@@ -240,6 +240,9 @@ var fakeClusterViews = []core.ClusterView{{
 func (f fakeClusters) Clusters(context.Context) ([]core.ClusterView, error) {
 	return slices.Clone(fakeClusterViews), f.rec.call("Cluster.List")
 }
+func (f fakeClusters) ClusterDNS(_ context.Context, id string) (core.ClusterDNS, error) {
+	return core.ClusterDNS{Domains: []core.ClusterDomain{{Domain: "app.example.org", State: core.DomainMissing}}}, f.rec.call("Cluster.DNS %s", id)
+}
 func (f fakeClusters) CreateCluster(_ context.Context, name string) (core.Cluster, error) {
 	return core.Cluster{ID: "c-new", Name: name}, f.rec.call("Cluster.Create %q", name)
 }
@@ -260,6 +263,9 @@ func (f fakeClusters) RemoveMachine(_ context.Context, id string) error {
 }
 func (f fakeClusters) MoveService(_ context.Context, id string, r core.MoveRequest) error {
 	return f.rec.call("Cluster.Move %s %s %t", id, r.MachineID, r.FromBackup)
+}
+func (f fakeClusters) PublishService(_ context.Context, id string, public bool) error {
+	return f.rec.call("Cluster.Publish %s %t", id, public)
 }
 func (f fakeClusters) RemoveService(_ context.Context, id string) error {
 	return f.rec.call("Cluster.RemoveService %s", id)

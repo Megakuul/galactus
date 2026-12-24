@@ -155,6 +155,40 @@ func (s *server) emptiest(c *core.ClusterView, not string) (string, error) {
 	return best, nil
 }
 
+// fakeDNS has a domain in every state, by turns.
+func fakeDNS(c *core.ClusterView) core.ClusterDNS {
+	out := core.ClusterDNS{Records: []core.DNSRecord{}, Domains: []core.ClusterDomain{}}
+	up, down := []core.DNSRecord{}, []core.DNSRecord{}
+	for _, m := range c.Machines {
+		rec := core.DNSRecord{MachineID: m.ID, Type: "A", Value: m.Host}
+		out.Records = append(out.Records, rec)
+		if m.Reachable {
+			up = append(up, rec)
+		} else {
+			down = append(down, rec)
+		}
+	}
+	for _, v := range c.Services {
+		for _, name := range v.Spec.Domains {
+			d := core.ClusterDomain{Domain: name, ProjectID: v.ProjectID, State: core.DomainMissing, Records: []core.DNSRecord{}, Others: []string{}}
+			switch i := len(out.Domains) % 6; {
+			case i == 0 && len(up) > 0:
+				d.State, d.Records = core.DomainOK, up[len(up)-1:]
+			case i == 1:
+				d.State, d.Others = core.DomainElsewhere, []string{"203.0.113.9"}
+			case i == 2 && len(down) > 0:
+				d.State, d.Records = core.DomainDown, down[:1]
+			case i == 4 && len(up) > 0:
+				d.State, d.Records, d.Others = core.DomainPartly, up[:1], []string{"2001:db8::9"}
+			case i == 5:
+				d.State, d.Error = core.DomainUnknown, "the name server did not answer in time"
+			}
+			out.Domains = append(out.Domains, d)
+		}
+	}
+	return out
+}
+
 func (s *server) clusterRoutes(api apiFunc, raw rawFunc) {
 	cluster := func(r *http.Request) (*core.ClusterView, error) {
 		if c := s.clusters[r.PathValue("id")]; c != nil {
@@ -233,6 +267,13 @@ func (s *server) clusterRoutes(api apiFunc, raw rawFunc) {
 		delete(s.clusters, c.ID)
 		s.publishClusters()
 		return empty{}, nil
+	})
+	api("GET /clusters/{id}/dns", func(r *http.Request) (any, error) {
+		c, err := cluster(r)
+		if err != nil {
+			return nil, err
+		}
+		return fakeDNS(c), nil
 	})
 	api("GET /clusters/{id}/audit", func(r *http.Request) (any, error) {
 		c, err := cluster(r)
@@ -344,6 +385,34 @@ func (s *server) clusterRoutes(api apiFunc, raw rawFunc) {
 			}
 		}
 		s.moveTo(v, to)
+		return empty{}, nil
+	})
+	api("POST /clusters/services/{id}/publish", func(r *http.Request) (any, error) {
+		var in struct {
+			Public bool `json:"public"`
+		}
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		if in.Public {
+			if err := s.fresh(r); err != nil {
+				return nil, err
+			}
+		}
+		c, v, err := service(r)
+		if err != nil {
+			return nil, err
+		}
+		if v.URL == "" {
+			return nil, invalid("no address leads to %s, so there is nothing to open", v.Name)
+		}
+		v.Published = in.Public
+		what, result := "close address", "behind the login"
+		if in.Public {
+			what, result = "open address", "open to everyone"
+		}
+		s.addAudit(c.ID, v.ProjectID, "", what, v.URL+" ("+v.Name+")", result, time.Now().UTC())
+		s.publishClusters()
 		return empty{}, nil
 	})
 	api("DELETE /clusters/services/{id}", func(r *http.Request) (any, error) {

@@ -62,7 +62,7 @@ func (f ideaFiles) add(ctx context.Context, sessionID string, file core.InFile) 
 }
 
 // pruneAttachments deletes uploads that were never used, and the files of
-// ideas whose session was closed a week ago or deleted.
+// ideas and questions whose session was closed a week ago or deleted.
 func (a *App) pruneAttachments(ctx context.Context) ([]any, error) {
 	return nil, a.Attachments.Sweep(ctx, func(ctx context.Context, ideaID string) (bool, error) {
 		idea, err := a.Store.GetIdea(ctx, ideaID)
@@ -72,13 +72,26 @@ func (a *App) pruneAttachments(ctx context.Context) ([]any, error) {
 		if err != nil || idea.SessionID == "" {
 			return true, err
 		}
-		s, err := a.Store.GetSession(ctx, idea.SessionID)
+		return a.sessionNeedsFiles(ctx, idea.SessionID)
+	}, func(ctx context.Context, questionID string) (bool, error) {
+		q, err := a.Store.GetQuestion(ctx, questionID)
 		if errors.Is(err, core.ErrNotFound) {
 			return false, nil
 		}
-		if err != nil || s.State != core.SessionClosed {
+		if err != nil {
 			return true, err
 		}
-		return time.Since(s.UpdatedAt) < 7*24*time.Hour, nil
+		return a.sessionNeedsFiles(ctx, q.SessionID)
 	})
+}
+
+func (a *App) sessionNeedsFiles(ctx context.Context, sessionID string) (bool, error) {
+	s, err := a.Store.GetSession(ctx, sessionID)
+	if errors.Is(err, core.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil || s.State != core.SessionClosed {
+		return true, err
+	}
+	return time.Since(s.UpdatedAt) < 7*24*time.Hour, nil
 }

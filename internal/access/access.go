@@ -3,9 +3,13 @@
 //
 // The model is small on purpose. A user has one role. Every project, account
 // and node has one owner, who may share it with single users or with
-// everyone, at a level. Administrators may do everything. A resource nobody
+// everyone, at a level. Administrators and maintainers reach everything; only
+// administrators change the installation and its users. A resource nobody
 // owns (everything that existed before there were users) belongs to the
 // administrators.
+//
+// A user can be blocked (Block): the guard does that to whoever attacks the
+// installation through an agent. An administrator is never blocked.
 //
 // The package only answers questions. Enforcing the answers is the job of
 // whoever serves a request: the web API for people, the agent API and the
@@ -35,6 +39,11 @@ type Role string
 const (
 	// RoleAdmin may do everything, including managing users.
 	RoleAdmin Role = "admin"
+	// RoleMaintainer sees and works with everything (projects, accounts,
+	// nodes, clusters, deployments) but does not change the installation:
+	// no users, roles, invitations or others' sharing, no settings, and no
+	// unblocking.
+	RoleMaintainer Role = "maintainer"
 	// RoleMember may create projects, bring model accounts and enrol nodes,
 	// which are then theirs, and use what is shared with them.
 	RoleMember Role = "member"
@@ -42,23 +51,40 @@ const (
 	RoleGuest Role = "guest"
 )
 
-func (r Role) Valid() bool { return r == RoleAdmin || r == RoleMember || r == RoleGuest }
+func (r Role) Valid() bool { return r.rank() > 0 }
+
+// rank orders the roles, the one that may do most first; 0 is no role.
+func (r Role) rank() int {
+	switch r {
+	case RoleAdmin:
+		return 4
+	case RoleMaintainer:
+		return 3
+	case RoleMember:
+		return 2
+	case RoleGuest:
+		return 1
+	}
+	return 0
+}
 
 // Permission is something a role allows regardless of any one resource.
 type Permission string
 
 const (
-	ManageUsers    Permission = "users.manage"
-	ManageInstance Permission = "instance.manage" // deploy keys and clusters, global settings
+	ManageUsers    Permission = "users.manage"    // users, invitations, reports and unblocking
+	ManageSettings Permission = "settings.manage" // GitHub access, backups, global settings
+	ManageInstance Permission = "instance.manage" // fleet machines, deploy keys, clusters, deployments
 	CreateProjects Permission = "projects.create"
 	AddAccounts    Permission = "accounts.add"
 	EnrolNodes     Permission = "nodes.enrol"
 )
 
 var rolePermissions = map[Role][]Permission{
-	RoleAdmin:  {ManageUsers, ManageInstance, CreateProjects, AddAccounts, EnrolNodes},
-	RoleMember: {CreateProjects, AddAccounts, EnrolNodes},
-	RoleGuest:  {},
+	RoleAdmin:      {ManageUsers, ManageSettings, ManageInstance, CreateProjects, AddAccounts, EnrolNodes},
+	RoleMaintainer: {ManageInstance, CreateProjects, AddAccounts, EnrolNodes},
+	RoleMember:     {CreateProjects, AddAccounts, EnrolNodes},
+	RoleGuest:      {},
 }
 
 // Permissions lists what the role allows, for display.
@@ -75,7 +101,8 @@ const (
 	// Use: work with it. Start and steer sessions in a project; run sessions
 	// on an account; run jobs on a node.
 	Use
-	// Manage: change, share and remove it. The owner and administrators.
+	// Manage: change, share and remove it. The owner, administrators and
+	// maintainers (who do not change others' sharing).
 	Manage
 )
 
@@ -147,11 +174,29 @@ type User struct {
 	// Handle is the WebAuthn user handle: what a passkey returns at login to
 	// say whose it is. Random, never shown.
 	Handle []byte `json:"handle"`
+	// Block is set while the user is blocked. Ask Blocked, not this.
+	Block *Block `json:"block,omitempty"`
 }
 
-// Can reports whether the user's role allows p. A disabled user can nothing.
+// Block says since when and why a user is blocked.
+type Block struct {
+	At     time.Time `json:"at"`
+	Reason string    `json:"reason"`
+	// Report is the ID of the guard's report about it.
+	Report string `json:"report,omitempty"`
+}
+
+// Blocked reports whether the user is blocked. An administrator never is,
+// whatever is recorded about them.
+func (u User) Blocked() bool { return u.Block != nil && u.Role != RoleAdmin }
+
+// Active reports whether the user may do anything at all.
+func (u User) Active() bool { return !u.Disabled && !u.Blocked() }
+
+// Can reports whether the user's role allows p. One who is disabled or
+// blocked can nothing.
 func (u User) Can(p Permission) bool {
-	if u.Disabled {
+	if !u.Active() {
 		return false
 	}
 	for _, have := range rolePermissions[u.Role] {
@@ -163,6 +208,12 @@ func (u User) Can(p Permission) bool {
 }
 
 func (u User) Admin() bool { return u.Role == RoleAdmin && !u.Disabled }
+
+// Everything reports whether the user reaches every project, account and
+// node, whoever owns it.
+func (u User) Everything() bool {
+	return u.Active() && (u.Role == RoleAdmin || u.Role == RoleMaintainer)
+}
 
 // Invite lets one person register a passkey and become a user. The token is
 // shown once; only its hash is kept.
@@ -206,6 +257,10 @@ const (
 type Service struct {
 	kv  KV
 	now func() time.Time
+
+	// change makes reading a user and writing them back one step, so that a
+	// change of role and a block cannot overwrite each other.
+	change sync.Mutex
 
 	mu       sync.RWMutex
 	loaded   bool
@@ -272,7 +327,7 @@ func cleanName(name string) (string, error) {
 
 // ---------------------------------------------------------------- users
 
-// Users lists every user, administrators first, then by name.
+// Users lists every user, by role (administrators first), then by name.
 func (s *Service) Users(ctx context.Context) ([]User, error) {
 	if err := s.load(ctx); err != nil {
 		return nil, err
@@ -284,8 +339,8 @@ func (s *Service) Users(ctx context.Context) ([]User, error) {
 	}
 	s.mu.RUnlock()
 	sort.Slice(out, func(i, j int) bool {
-		if (out[i].Role == RoleAdmin) != (out[j].Role == RoleAdmin) {
-			return out[i].Role == RoleAdmin
+		if a, b := out[i].Role.rank(), out[j].Role.rank(); a != b {
+			return a > b
 		}
 		if out[i].Name != out[j].Name {
 			return out[i].Name < out[j].Name
@@ -348,7 +403,7 @@ func (s *Service) CreateUser(ctx context.Context, name string, role Role, handle
 		return User{}, err
 	}
 	if !role.Valid() {
-		return User{}, fmt.Errorf("%w: role %q (want admin, member or guest)", core.ErrInvalid, role)
+		return User{}, fmt.Errorf("%w: role %q (want admin, maintainer, member or guest)", core.ErrInvalid, role)
 	}
 	if handle == nil {
 		handle = make([]byte, 32)
@@ -370,6 +425,8 @@ type UserChange struct {
 // UpdateUser changes a user. It refuses to leave the installation without
 // an administrator who can log in.
 func (s *Service) UpdateUser(ctx context.Context, id string, c UserChange) (User, error) {
+	s.change.Lock()
+	defer s.change.Unlock()
 	u, err := s.User(ctx, id)
 	if err != nil {
 		return User{}, err
@@ -382,9 +439,12 @@ func (s *Service) UpdateUser(ctx context.Context, id string, c UserChange) (User
 	}
 	if c.Role != nil {
 		if !c.Role.Valid() {
-			return User{}, fmt.Errorf("%w: role %q (want admin, member or guest)", core.ErrInvalid, *c.Role)
+			return User{}, fmt.Errorf("%w: role %q (want admin, maintainer, member or guest)", core.ErrInvalid, *c.Role)
 		}
 		u.Role = *c.Role
+		if u.Role == RoleAdmin {
+			u.Block = nil // not to come back when they are demoted
+		}
 	}
 	if c.Disabled != nil {
 		u.Disabled = *c.Disabled
@@ -392,6 +452,43 @@ func (s *Service) UpdateUser(ctx context.Context, id string, c UserChange) (User
 	if was && !u.Admin() && s.admins(id) == 0 {
 		return User{}, fmt.Errorf("%w: this is the last administrator", core.ErrConflict)
 	}
+	return u, s.putUser(ctx, u)
+}
+
+// ErrNeverBlocked is what blocking an administrator fails with.
+var ErrNeverBlocked = fmt.Errorf("%w: an administrator is never blocked", core.ErrForbidden)
+
+// Block shuts a user out until an administrator unblocks them. It refuses
+// for administrators, and does nothing to a user who is blocked already.
+func (s *Service) Block(ctx context.Context, id string, b Block) (User, error) {
+	s.change.Lock()
+	defer s.change.Unlock()
+	u, err := s.User(ctx, id)
+	if err != nil {
+		return User{}, err
+	}
+	if u.Role == RoleAdmin {
+		return u, ErrNeverBlocked
+	}
+	if u.Block != nil {
+		return u, nil
+	}
+	if b.At.IsZero() {
+		b.At = s.now().UTC()
+	}
+	u.Block = &b
+	return u, s.putUser(ctx, u)
+}
+
+// Unblock lets a blocked user back in.
+func (s *Service) Unblock(ctx context.Context, id string) (User, error) {
+	s.change.Lock()
+	defer s.change.Unlock()
+	u, err := s.User(ctx, id)
+	if err != nil || u.Block == nil {
+		return u, err
+	}
+	u.Block = nil
 	return u, s.putUser(ctx, u)
 }
 
@@ -412,6 +509,8 @@ func (s *Service) admins(except string) int {
 // administrator), what was shared with them is withdrawn, and the sessions
 // they started count as heir's.
 func (s *Service) RemoveUser(ctx context.Context, id, heir string) error {
+	s.change.Lock()
+	defer s.change.Unlock()
 	u, err := s.User(ctx, id)
 	if err != nil {
 		return err
@@ -488,7 +587,7 @@ func (s *Service) Invite(ctx context.Context, by, name string, role Role) (Invit
 		return Invite{}, "", err
 	}
 	if !role.Valid() {
-		return Invite{}, "", fmt.Errorf("%w: role %q (want admin, member or guest)", core.ErrInvalid, role)
+		return Invite{}, "", fmt.Errorf("%w: role %q (want admin, maintainer, member or guest)", core.ErrInvalid, role)
 	}
 	var b [20]byte
 	if _, err := rand.Read(b[:]); err != nil {
@@ -667,10 +766,10 @@ func (s *Service) Forget(ctx context.Context, k Kind, id string) error {
 
 // Level reports how far u's access to a resource goes.
 func (s *Service) Level(ctx context.Context, u User, k Kind, id string) Level {
-	if u.Disabled || s.load(ctx) != nil {
+	if !u.Active() || s.load(ctx) != nil {
 		return None
 	}
-	if u.Admin() {
+	if u.Everything() {
 		return Manage
 	}
 	s.mu.RLock()
@@ -683,13 +782,13 @@ func (s *Service) Level(ctx context.Context, u User, k Kind, id string) Level {
 }
 
 // Allowed lists the IDs of the resources of a kind that u reaches at least
-// at the given level. all is true for an administrator, who reaches every
-// one, recorded here or not.
+// at the given level. all is true for administrators and maintainers, who
+// reach every one, recorded here or not.
 func (s *Service) Allowed(ctx context.Context, u User, k Kind, min Level) (ids []string, all bool) {
-	if u.Disabled || s.load(ctx) != nil {
+	if !u.Active() || s.load(ctx) != nil {
 		return nil, false
 	}
-	if u.Admin() {
+	if u.Everything() {
 		return nil, true
 	}
 	prefix := string(k) + "/"

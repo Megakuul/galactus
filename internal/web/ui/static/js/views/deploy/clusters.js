@@ -6,7 +6,7 @@ import { h, mount, reconcile, uid } from '../../core/dom.js';
 import * as api from '../../core/api.js';
 import * as data from '../../core/data.js';
 import { scope } from '../../core/store.js';
-import { sheet, confirm, menu, busy, button, iconButton, select, setting, field, note, tag, pill, meter, toast, toastError, statePill, timeEl, copyField, section, skeleton, empty, errorBox, gate } from '../../ui/kit.js';
+import { sheet, confirm, menu, busy, button, iconButton, select, toggle, setting, field, note, tag, pill, meter, toast, toastError, statePill, timeEl, section, skeleton, empty, errorBox, gate } from '../../ui/kit.js';
 import { outputBlock } from '../../ui/content.js';
 import { fmtBytes, fmtTime, plural, shortCommit } from '../../lib/format.js';
 import { reserved, byProject, rollbackCommit, machineState, serviceState, nameProblem } from '../../lib/cluster.js';
@@ -14,16 +14,17 @@ import { hostProblem, loginOf } from '../../lib/machine.js';
 import { installList, openMachineInstall } from '../machine.js';
 import { deploymentPath, inProgress, loadError, openDeploySheet, passkeyHint, rollback, textInput, checkedField } from './shared.js';
 import { openAudit } from './audit.js';
+import { dnsSection } from './dns.js';
 
 const MB = 1024 * 1024;
 const mem = (mb) => fmtBytes(mb * MB);
 const clusterOf = (x) => data.clusters.get(x.cluster_id) || { id: x.cluster_id, name: 'the cluster', machines: [], services: [] };
 const machineName = (v) => clusterOf(v).machines.find((m) => m.id === v.machine_id)?.name || 'a removed machine';
 
-const act = async (what, done) => {
+const act = async (what, done, tone = 'ok') => {
   try {
     await what();
-    if (done) toast(done, { tone: 'ok' });
+    if (done) toast(done, { tone });
     await data.refresh('clusters');
   } catch (err) {
     toastError(err);
@@ -203,7 +204,7 @@ function openSnapshots(v) {
       if (!ok) return;
       close();
       toast(`Restoring ${v.name}…`);
-      await act(() => api.clusters.restore(v.id, snap.id), `${v.name} has the data from ${fmtTime(snap.time)}`);
+      await act(() => api.clusters.restore(v.id, snap.id), `${v.name} has the data from ${fmtTime(snap.time)}`, 'info');
     };
     const load = async () => {
       mount(out, skeleton({ rows: 2 }));
@@ -234,12 +235,32 @@ async function removeService(v) {
   if (ok) await act(() => api.clusters.removeService(v.id), `${v.name} removed`);
 }
 
+/** Opens the address of a service to everyone, or closes it again. */
+async function publish(v, on, input) {
+  const host = new URL(v.url).host;
+  input.checked = !on; // until it is so
+  if (on && !(await confirm({
+    title: `Make ${v.name} public?`,
+    message: `Everyone on the internet can open ${host}, without a Galactus login. This also holds for whatever is deployed to ${v.name} later, until you switch it off.`,
+    detail: h('div', { class: 'dp-form' }, note('If the app has no login of its own, everything in it can be seen and used by everyone.', { tone: 'warning', icon: 'alert' }), passkeyHint()),
+    confirmLabel: 'Make public',
+  }))) return;
+  input.disabled = true;
+  await act(async () => {
+    await api.clusters.publish(v.id, on);
+    input.checked = on;
+  }, on ? `Everyone can open ${host}` : `${host} needs a login again`);
+  input.disabled = false;
+}
+
 function serviceRow() {
   const top = h('div', { class: 'dp-dep-top' });
   const meta = h('div', { class: 'dp-dep-meta' });
   const problem = h('p', { class: 'dp-dep-err small', hidden: true });
-  const el = h('div', { class: 'dp-dep' }, top, meta, problem);
+  const access = h('div', { class: 'dp-access', hidden: true });
+  const el = h('div', { class: 'dp-dep' }, top, meta, access, problem);
   let v = null;
+  const open = toggle(false, (on, input) => publish(v, on, input), 'Public');
   const more = iconButton('more', 'Actions for this service', { small: true, onclick: () => menu(more, [
     { icon: 'handoff', label: 'Move…', disabled: v.moving, run: () => openMove(v) },
     { icon: 'terminal', label: 'Log', run: () => openLog(v) },
@@ -250,7 +271,7 @@ function serviceRow() {
   let sig = '';
   el.update = (next) => {
     v = next;
-    const s = JSON.stringify([v.name, v.state, v.moving, v.machine_id, machineName(v), v.spec, v.url, v.move_error]);
+    const s = JSON.stringify([v.name, v.state, v.moving, v.machine_id, machineName(v), v.spec, v.url, v.published, v.move_error]);
     if (s === sig) return;
     sig = s;
     mount(top, h('span', { class: 'dp-dep-name truncate grow' }, v.name), pill(...serviceState(v)), more);
@@ -258,6 +279,10 @@ function serviceRow() {
       v.spec.persistent ? tag('keeps data', { icon: 'database' }) : null,
       v.url ? h('a', { href: v.url, target: '_blank', rel: 'noopener' }, v.url.replace(/^https?:\/\//, '')) : null,
       (v.spec.domains || []).map((d) => h('a', { href: `https://${d}`, target: '_blank', rel: 'noopener' }, d)));
+    access.hidden = !v.url;
+    open.input.checked = !!v.published;
+    open.input.setAttribute('aria-label', `Public: everyone can open ${v.name}`);
+    mount(access, h('div', { class: 'grow' }, h('b', null, 'Public'), h('span', { class: 'muted' }, v.published ? 'Everyone can open the address' : 'The address needs a Galactus login')), open);
     problem.hidden = !v.move_error;
     problem.textContent = v.move_error ? `It could not be moved: ${v.move_error}` : '';
   };
@@ -360,15 +385,14 @@ function clusterBlock(s, ctx, id) {
   const projects = h('div', { class: 'grid wide-cards' });
   const machineSec = section('Servers', { actions: button('Add a server', { icon: 'plus', size: 'sm', onclick: add }) });
   machineSec.append(machines);
-  const dns = h('div', { class: 'section', hidden: true });
+  const dns = dnsSection(s, id);
   const nothing = empty('rocket', 'Nothing runs here yet', 'Deploy a project here. If it has never been deployed, an agent prepares it first.',
     button('Deploy…', { icon: 'rocket', onclick: () => openDeploySheet(ctx, { clusterID: id }) }), { compact: true });
   const projectSec = section('Services');
   projectSec.append(projects, nothing);
-  const full = h('div', null, machineSec, projectSec, dns);
+  const full = h('div', null, machineSec, dns, projectSec);
   const el = h('section', { class: 'cl-block', id: blockID(id), aria: { label: 'Cluster' } },
     h('div', { class: 'cl-head' }, title, more), installList(s, id), none, full);
-  let hosts = '';
   el.update = (c, deps) => {
     const { machines: ms, services } = c;
     title.textContent = c.name;
@@ -382,12 +406,7 @@ function clusterBlock(s, ctx, id) {
     reconcile(machines, ms, (m) => m.id, (m) => { const card = machineCard(); paintM(card, m); return card; }, paintM);
     const paintP = (card, g) => card.update(g, deps);
     reconcile(projects, byProject(services, data.projectName), (g) => g[0], (g) => { const card = projectCard(ctx, id); paintP(card, g); return card; }, paintP);
-    const now = services.some((v) => v.spec.domains?.length) ? ms.filter((m) => m.reachable).map((m) => m.host).join(', ') : '';
-    if (now === hosts) return;
-    hosts = now;
-    dns.hidden = !now;
-    mount(dns, now ? note(h('div', { class: 'vstack' },
-      h('span', null, 'Every server of this cluster answers for every domain that runs in it, wherever the service runs. Point the DNS records of those domains to one of them, and to another one if that server is gone:'), copyField(now)), { icon: 'globe' }) : null);
+    dns.update(c);
   };
   return el;
 }

@@ -135,7 +135,7 @@ export function createComposer(model, opts) {
   }
 
   form.addEventListener('submit', (e) => { e.preventDefault(); send(); });
-  stopBtn.addEventListener('click', () => busy(stopBtn, async () => { await model.interrupt(); toast('Interrupt sent.'); }));
+  stopBtn.addEventListener('click', () => busy(stopBtn, async () => { await model.interrupt(); toast('Interrupt sent.', { tone: 'ok' }); }));
 
   input.addEventListener('input', () => { fit(); paintSend(); saveDraft(); paintSlash(); });
   input.addEventListener('keydown', (e) => {
@@ -176,7 +176,7 @@ export function createComposer(model, opts) {
     const limited = sess.state === 'limited';
     const chips = list.map((q) => {
       const now = h('button', { class: 'chip-act', type: 'button', title: limited ? 'Try the account now, with this message first' : 'Interrupt the current turn and deliver this message now' }, 'Send now');
-      now.addEventListener('click', () => busy(now, async () => { await model.sendQueuedNow(q); toast('Delivering now.'); }));
+      now.addEventListener('click', () => busy(now, async () => { await model.sendQueuedNow(q); toast('Delivering now.', { tone: 'ok' }); }));
       const x = h('button', { class: 'chip-x', type: 'button', aria: { label: 'Remove from queue' } }, icon('x'));
       x.addEventListener('click', () => busy(x, () => model.unqueue(q.id)));
       return h('span', { class: 'chip queue-chip', title: q.text }, priorityFlag(q.priority, (p) => api.sessions.prioritize(id, q.id, p)), h('span', { class: 'truncate' }, q.text.split('\n')[0]), paused ? null : now, x);

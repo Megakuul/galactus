@@ -44,6 +44,9 @@ type Deps struct {
 	// Deployments is optional. Without it there are no deployment notices
 	// and no /deploy, /rollback, /clusters or /deployments.
 	Deployments core.Deployments
+	// Picture opens a picture of a question. Optional: without it questions
+	// are posted as text.
+	Picture func(questionID, name string) (core.InFile, error)
 	// Logger is optional; slog.Default() is used when nil.
 	Logger *slog.Logger
 }
@@ -195,7 +198,7 @@ func (b *Bot) Run(ctx context.Context) error {
 
 	// Deliberately not the delta topic: the thread gets complete messages only.
 	sub, unsubscribe := b.deps.Bus.Subscribe(core.TopicSessionEvent, core.TopicSessionState, core.TopicQuestion,
-		core.TopicPullRequest, core.TopicDelivery, core.TopicProject, core.TopicDeployment, core.TopicAccountLogin)
+		core.TopicPullRequest, core.TopicDelivery, core.TopicProject, core.TopicDeployment, core.TopicAccountLogin, core.TopicGuard)
 	defer unsubscribe()
 
 	backoff := time.Second

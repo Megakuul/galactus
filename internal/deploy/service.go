@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"sort"
@@ -94,6 +95,8 @@ type Service struct {
 	installsPub sync.Mutex
 	// freeMemory is what this server could give to installers, in MB.
 	freeMemory func() int
+	// lookup asks the DNS for the addresses of a name (dns.go).
+	lookup func(ctx context.Context, name string) ([]netip.Addr, error)
 	// saveLock orders the writes of deployment records; it is taken before mu.
 	saveLock sync.Mutex
 	// stopping: galactusd was told to stop and waits for the installations
@@ -168,6 +171,7 @@ func newService(cfg config.Config, store core.Store, projects core.Projects, nod
 		evacuating:   map[string]bool{},
 		backupWake:   make(chan struct{}, 1),
 		freeMemory:   availableMemory,
+		lookup:       lookupHost,
 		// The unit is not part of galactusd's.
 		installSurvives: cfg.InstallUnit || outlivesUs(),
 	}
