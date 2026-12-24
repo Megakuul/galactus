@@ -23,8 +23,9 @@
 # Each derivation holds the Go build cache entries of what it compiled, and
 # the ones above it read them (GOCACHEPROG). That cache is content-addressed:
 # an entry that is missing or does not match is compiled where it is needed.
-# So a package graph in gobuild-nix.lock that is out of date costs time, never
-# correctness. Module versions are different (the lock decides which version
+# The sources are not found that way: a build sees only the packages that
+# gobuild-nix.lock names, so a package or import missing there stops the build
+# (tools/golock tests for it). Module versions are different (the lock decides which version
 # is built), therefore they are compared with go.mod below.
 #
 # The lock is written by `nix run .#update-go-lock` (`just go-lock`).

@@ -482,6 +482,16 @@ demo server at 320 to 1440 px, with 980 MiB of 3.7 GiB in use on the server: one
 line at every width, where the old text took two at 320 and 390 px. Not looked at
 with the real fleet or in other browsers.
 
+### Failed server update of 2026-12-24
+
+The server stayed on `450a5b9`: `internal/deploysetup` was missing from
+`gobuild-nix.lock`, so the Nix build of every later commit failed. The lock is
+renewed, and `tools/golock` now fails in `go test ./...` and in CI when a package
+or import is missing there (seen failing with the old lock). Run: the Nix builds
+of the three binaries, `go-lock`, `go-vet`, `self-update`; the built galactusd
+started and answered `/healthz`. `galactus fetch` syncs the tree first and so
+undoes a tracked file that a job changed: print the new lock from the job instead.
+
 ### The server's own update in Fleet (D97): what was run
 
 - **The script** (`checks.self-update`): the real one with stand-ins for Nix,

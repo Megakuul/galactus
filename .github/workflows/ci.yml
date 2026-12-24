@@ -35,7 +35,7 @@ jobs:
       - name: compile and vet everything, tests included
         run: go vet ./...
       - name: tests of the pure packages
-        run: go test ./internal/config ./internal/core ./internal/autoidea ./internal/agentapi/wire ./internal/node/winenv
+        run: go test ./internal/config ./internal/core ./internal/autoidea ./internal/agentapi/wire ./internal/node/winenv ./tools/golock
       - name: the node helper compiles for the other systems
         run: |
           GOOS=windows go build -o /dev/null ./cmd/galactus-node

@@ -867,8 +867,9 @@ imports it:
 the packages. After a change to `go.mod`/`go.sum`, and after adding a package or
 an import between packages, run `nix run path:.#update-go-lock` (`just
 go-lock`). A module version that differs from `go.mod` stops the evaluation;
-imports that are out of date only make rebuilds slower, and the `go-lock` check
-reports them.
+a package or import missing from the lock stops the build, and with it the update
+of every server that follows the branch. `go test ./tools/golock` and the
+`go-lock` check report it.
 
 A commit that touches only docs, tests, `examples/`, `packaging/` or `nix/`
 links the binaries again and compiles nothing else. A server with

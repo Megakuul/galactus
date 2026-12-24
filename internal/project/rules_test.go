@@ -62,7 +62,7 @@ func checkRules(t *testing.T, c *cliHelp, text string) []string {
 	skipFlags := false
 	checkFlag := func(sub, flag string) {
 		flag, _, _ = strings.Cut(flag, "=")
-		if flag == "-" || flag == "--" {
+		if flag == "-" || flag == "--" || flag == "--help" { // every command takes --help
 			return
 		}
 		re := regexp.MustCompile(`(^|[\s\[,|("'])` + regexp.QuoteMeta(flag) + `([\s\]=,|)"'.]|$)`)
