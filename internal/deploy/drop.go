@@ -90,6 +90,7 @@ func (s *Service) DropProject(ctx context.Context, projectID string) error {
 	s.mu.Unlock()
 	for _, name := range names {
 		note(s.store.KVDelete(ctx, nsAddresses, name))
+		note(s.dropCerts(name))
 	}
 	s.addressLock.Unlock()
 

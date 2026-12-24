@@ -114,6 +114,10 @@ type sshRemote struct {
 	tun  tunnels
 
 	cluster clusterDirs
+
+	// certsOn has the certificate files each machine is known to have.
+	certsMu sync.Mutex
+	certsOn map[string]map[string]bool
 }
 
 func newSSHRemote(x *sshExec) *sshRemote {

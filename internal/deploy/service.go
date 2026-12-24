@@ -50,6 +50,8 @@ type timings struct {
 	// long an installed machine may take to answer after galactusd was away.
 	installStart time.Duration
 	rejoin       time.Duration
+	// certTick is the pause between two looks at the certificates.
+	certTick time.Duration
 }
 
 func defaultTimings() timings {
@@ -64,6 +66,7 @@ func defaultTimings() timings {
 		clusterGone:  3 * time.Minute,
 		installStart: time.Minute,
 		rejoin:       10 * time.Minute,
+		certTick:     time.Minute,
 	}
 }
 
@@ -112,10 +115,19 @@ type Service struct {
 	clusterSeen  map[string]machineSeen
 	clusterBusy  map[string]bool
 	evacuating   map[string]bool
-	// addresses are the names projects have under the preview domain
-	// (address.go), by name. addressLock orders their changes.
+	// addresses are the names projects have (address.go), by name. addressLock orders their changes.
 	addresses   map[string]address
 	addressLock sync.Mutex
+	// domains are those of the clusters that have one, by cluster ID; certs
+	// the certificates for addresses under them, and certTries how the last
+	// attempts to get one went, by host name (certs.go).
+	domains   map[string]string
+	certs     map[string]hostCert
+	certTries map[string]certTry
+	certWake  chan struct{}
+	// obtain gets a certificate for a host name, as PEM with its key.
+	obtain func(ctx context.Context, host string) ([]byte, error)
+	acme   acmeState
 	// clustersLock orders changes of the list of clusters.
 	clustersLock sync.Mutex
 	// joinLock lets one machine at a time into a cluster.
@@ -168,11 +180,16 @@ func newService(cfg config.Config, store core.Store, projects core.Projects, nod
 		evacuating:   map[string]bool{},
 		backupWake:   make(chan struct{}, 1),
 		freeMemory:   availableMemory,
+		domains:      map[string]string{},
+		certs:        map[string]hostCert{},
+		certTries:    map[string]certTry{},
+		certWake:     make(chan struct{}, 1),
 		// The unit is not part of galactusd's.
 		installSurvives: cfg.InstallUnit || outlivesUs(),
 	}
+	s.obtain = s.orderCert
 	s.ctx, s.cancel = context.WithCancel(context.Background())
-	for _, d := range []string{s.dir, s.keysDir(), s.logsDir()} {
+	for _, d := range []string{s.dir, s.keysDir(), s.logsDir(), s.certsDir()} {
 		if err := mkPrivateDir(d); err != nil {
 			return nil, fmt.Errorf("deploy: %w", err)
 		}
@@ -185,6 +202,10 @@ func newService(cfg config.Config, store core.Store, projects core.Projects, nod
 		s.cancel()
 		return nil, fmt.Errorf("deploy: loading the addresses of projects: %w", err)
 	}
+	if err := s.loadCerts(); err != nil {
+		s.cancel()
+		return nil, fmt.Errorf("deploy: loading the certificates of addresses: %w", err)
+	}
 	s.pruneAudit(s.ctx)
 	if err := s.recoverMachines(); err != nil {
 		s.cancel()
@@ -195,6 +216,7 @@ func newService(cfg config.Config, store core.Store, projects core.Projects, nod
 		return nil, fmt.Errorf("deploy: settling interrupted deployments: %w", err)
 	}
 	s.startCluster()
+	s.startCerts()
 	return s, nil
 }
 
