@@ -161,8 +161,8 @@ The click sounds (tap, switches, sliders, copy) are short and almost dry since
 the owner heard the earlier ones as hollow; the other sounds are as in D54. They
 were measured in headless Chromium; the owner has not judged the new ones yet.
 Next here: the owner's verdict on the clicks and on the strength of the
-backdrop, and the GitHub account the owner makes for Galactus, which is to be the
-author of commits (the steps are in the user guide).
+backdrop. Commits nobody in particular asked for are Galactus's, with its icon on
+GitHub (`galactus-bot`); the owner keeps their own name on theirs.
 
 Project chat reading the sessions (D67): tested with the stand-ins in the real
 sandbox, and with the real Claude Code against a mock API (its Read tool and its
