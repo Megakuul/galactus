@@ -8,6 +8,7 @@ import * as data from '../core/data.js';
 import { SETTINGS_SECTIONS } from '../lib/settings.js';
 import { diskUsage } from './diskusage.js';
 import { users } from './users.js';
+import { guard } from './guard.js';
 import { integrations } from './integrations.js';
 import { backups } from './backups.js';
 import { cleanup } from './cleanup.js';
@@ -20,7 +21,7 @@ export function mount(root, _params, ctx) {
     title: 'Settings',
     sub: ['This installation, for everybody who uses it. What is only yours is in your ', h('a', { href: '/profile' }, 'profile'), '.'],
     sections: SETTINGS_SECTIONS,
-    build: { users, integrations, backups, cleanup, about },
+    build: { users, guard, integrations, backups, cleanup, about },
   });
 }
 

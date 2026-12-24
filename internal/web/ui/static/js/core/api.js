@@ -217,11 +217,19 @@ export const auth = {
 export const meta = () => get('/meta');
 
 export const users = {
-  /** [{id, name, role, disabled, created_at, passkeys}]; the count of passkeys only for administrators. */
+  /** [{id, name, role, disabled, blocked, block, created_at, passkeys}]; block and the count of passkeys only for administrators. */
   list: (o) => optional(list('/users', o), []),
   /** {name?, role?, disabled?}; asks for a passkey confirmation. */
   update: (id, fields) => patch(`/users/${e(id)}`, fields),
   remove: (id) => del(`/users/${e(id)}`),
+  /** Lets a user back in whom the guard blocked; asks for a passkey confirmation. */
+  unblock: (id) => post(`/users/${e(id)}/unblock`),
+};
+
+/** What the guard reported: messages that ask for an attack. For administrators. */
+export const guard = {
+  reports: (o) => optional(list('/guard/reports', o), []),
+  close: (id) => post(`/guard/reports/${e(id)}/close`),
 };
 
 export const invites = {

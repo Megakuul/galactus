@@ -4,7 +4,7 @@
 import { h, icon, mount, leave } from '../../core/dom.js';
 import * as api from '../../core/api.js';
 import * as data from '../../core/data.js';
-import { isAdmin, mayUse, shares } from '../../core/me.js';
+import { seesAll, mayUse, shares } from '../../core/me.js';
 import { agentLabel, fmtCount, fmtBytes, STATE_LABEL, stateTone, plural, isZeroTime, usageLimits, fmtDuration, secondsBetween, shortCommit } from '../../lib/format.js';
 import { activity, touchedFiles, toolsIn } from '../../lib/timeline.js';
 import { cleanupText } from '../../lib/cleanup.js';
@@ -108,7 +108,7 @@ export function createPanel(model, ctx, { onShowPlan, onShip, onHandoff, onSync,
         steers(sess) && model.autoResume.value != null ? h('label', { class: 'panel-auto' }, autoSwitch(), h('span', null, 'Continue by itself after a usage limit')) : null,
         steers(sess) ? button('Switch model or account', { size: 'sm', icon: 'handoff', onclick: onHandoff }) : null));
     } else if (sess.account_id) {
-      parts.push(h('p', { class: 'faint small' }, isAdmin() ? 'The account of this session no longer exists.' : 'It runs on an account that is not shared with you.'));
+      parts.push(h('p', { class: 'faint small' }, seesAll() ? 'The account of this session no longer exists.' : 'It runs on an account that is not shared with you.'));
     }
     mount(statusB.body, parts);
   };

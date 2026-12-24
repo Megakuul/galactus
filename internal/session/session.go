@@ -65,6 +65,9 @@ type Deps struct {
 	// MayDrive, when set, says whether agents may work for the user without
 	// a request of theirs; asked before a session continues after a restart.
 	MayDrive func(ctx context.Context, userID string) error
+	// Guard, when set, has what users write judged before an agent sees it
+	// (screen.go). Nil: nothing is checked.
+	Guard core.Guard
 	// AgentPolicy, when set, returns the project's settings that shape a
 	// session's CLI (*project.Service.AgentPolicy, converted by
 	// internal/app: this package does not import internal/project).
@@ -232,6 +235,8 @@ type Manager struct {
 	moves map[string]moveSide
 	// chats holds the project chat answers being written (chat.go).
 	chats map[string]*chatAnswer
+	// agentReports counts what the agent of a session reported (screen.go).
+	agentReports map[string]int
 
 	// autoChecks: accounts are asked for their models and usage without the
 	// owner asking (probe.go; GALACTUS_ACCOUNT_CHECKS).
@@ -269,16 +274,17 @@ func New(cfg config.Config, deps Deps) (*Manager, error) {
 		hookTimeout: hookTimeout, handoffTimeout: handoffTimeout,
 		pauseTimeout: pauseTimeout, proveTimeout: proveTimeout, limitSteps: limitSteps,
 		stallTimeout: stallTimeout, deltaInterval: deltaInterval, backgroundSettle: backgroundSettle,
-		runs:       map[string]*run{},
-		moves:      map[string]moveSide{},
-		continuing: map[string]string{},
-		chats:      map[string]*chatAnswer{},
-		stop:       make(chan struct{}),
-		cleanup:    newCleanup(cfg.SessionsDir()),
-		disks:      storage.New(cfg.DataDir, cfg.DisksDir),
-		probes:     probes{attempts: map[string]time.Time{}, infoAttempts: map[string]time.Time{}, busy: map[string]chan struct{}{}},
-		logins:     logins{locks: map[string]chan struct{}{}, unsure: map[string]time.Time{}, renewing: map[string]bool{}},
-		limits:     limits{proving: map[string]proof{}, lifted: map[string]time.Time{}},
+		runs:         map[string]*run{},
+		moves:        map[string]moveSide{},
+		continuing:   map[string]string{},
+		chats:        map[string]*chatAnswer{},
+		agentReports: map[string]int{},
+		stop:         make(chan struct{}),
+		cleanup:      newCleanup(cfg.SessionsDir()),
+		disks:        storage.New(cfg.DataDir, cfg.DisksDir),
+		probes:       probes{attempts: map[string]time.Time{}, infoAttempts: map[string]time.Time{}, busy: map[string]chan struct{}{}},
+		logins:       logins{locks: map[string]chan struct{}{}, unsure: map[string]time.Time{}, renewing: map[string]bool{}},
+		limits:       limits{proving: map[string]proof{}, lifted: map[string]time.Time{}},
 	}
 	if v := os.Getenv("GALACTUS_STALL_TIMEOUT"); v != "" {
 		d, err := time.ParseDuration(v)
@@ -508,6 +514,14 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, from *run, de
 	if err != nil {
 		return core.Session{}, fmt.Errorf("%w: %w", core.ErrInvalid, err)
 	}
+	author := core.Author(ctx)
+	if strings.TrimSpace(in.Prompt) == "" && in.Title != "" {
+		// Agents of the project read titles. With a prompt the two are
+		// judged together, when the prompt's turn comes.
+		if err := m.Screen(ctx, core.GuardSession, project.ID, "", in.Title); errors.Is(err, core.ErrRefused) {
+			return core.Session{}, err
+		}
+	}
 	// The user the session works for: whoever asks, or for a successor or
 	// delegate started by the installation itself, the user of the session
 	// it comes from.
@@ -621,7 +635,7 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, from *run, de
 	in.Prompt = m.placeFiles(s.ID, in.Prompt, in.Files)
 	r, err := m.active(ctx, s.ID)
 	if err != nil && from == nil && m.isClosed() {
-		return s, m.keepPrompt(ctx, s.ID, in.Prompt)
+		return s, m.keepPrompt(ctx, s.ID, message{Text: in.Prompt, By: meta.Prompter, Author: author, Title: in.Title})
 	}
 	if err != nil {
 		// The session exists but cannot run; leave a trace of why.
@@ -633,9 +647,9 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, from *run, de
 		return s, err
 	}
 	if strings.TrimSpace(in.Prompt) != "" {
-		if _, err := r.enqueue(message{Text: in.Prompt, By: meta.Prompter}, false); err != nil {
+		if _, err := r.enqueue(message{Text: in.Prompt, By: meta.Prompter, Author: author, Title: in.Title}, false); err != nil {
 			if from == nil && m.isClosed() {
-				return r.session(), m.keepPrompt(ctx, s.ID, in.Prompt)
+				return r.session(), m.keepPrompt(ctx, s.ID, message{Text: in.Prompt, By: meta.Prompter, Author: author, Title: in.Title})
 			}
 			return r.session(), err
 		}
@@ -662,7 +676,7 @@ func (m *Manager) Send(ctx context.Context, sessionID, text string) error {
 	if err != nil {
 		return err
 	}
-	_, err = r.enqueue(message{Text: text, By: m.askedBy(ctx, sessionID)}, false)
+	_, err = r.enqueue(message{Text: text, By: m.askedBy(ctx, sessionID), Author: core.Author(ctx)}, false)
 	return err
 }
 

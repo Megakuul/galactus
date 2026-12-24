@@ -112,7 +112,7 @@ func newCleanup(dir string) *cleanup {
 	c := &cleanup{wake: make(chan struct{}, 1), past: map[string]past{}, found: map[string]finding{}, retries: map[string]time.Time{}}
 	entries, _ := os.ReadDir(dir)
 	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), "login-") || strings.HasPrefix(e.Name(), "probe-") {
+		if strings.HasPrefix(e.Name(), "login-") || strings.HasPrefix(e.Name(), "guard-") || strings.HasPrefix(e.Name(), "probe-") {
 			c.stale = append(c.stale, e.Name())
 		}
 	}

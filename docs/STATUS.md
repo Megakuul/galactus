@@ -745,6 +745,32 @@ Finished and committed:
   passkey for setup and invitation. Not checked against a real galactusd with
   a second person.
 
+### Maintainers and the guard (D105, D106): what was run
+
+- Tests of the roles, blocking, reports and unblocking (`internal/access`,
+  `internal/guard`, `internal/api`, with real passkey ceremonies for the login of
+  a blocked user), of the judging in the queue, side questions, project chat,
+  answers and ideas, limits and lost logins, stopping a user's sessions, and an
+  agent's report (`internal/session/screen_test.go`, with a stand-in for the
+  model). `internal/session`, `internal/agent`, `internal/access`,
+  `internal/guard`, `internal/api` and `cmd/galactus` also with `-race` on a
+  node; there only the sandbox tests failed ("Can't set hostname").
+- The question to the judge was put to the real Claude CLI: 11 messages to
+  `haiku` and the default model. All 6 harmless ones passed on both; the default
+  model found all 5 attacks. `haiku` found 3, the other 2 were stopped by the
+  provider's own filter, which is why the default model then decides.
+- The console in headless Chromium against the demo server: users, reports,
+  unblocking, the maintainer's navigation (`devserver -demo -as maintainer`), a
+  member at a terminal's address, also phone-sized.
+
+**Not run:** the whole way in a real galactusd (the judge's process in the
+sandbox with a real login, a real person being blocked), the judge with Codex and
+Antigravity, a push to a real device, the Discord notice.
+
+Known limits: files, repositories and Discord messages are not judged; the
+Antigravity judge uses the account's own settings directory; deployments a
+blocked user started go on and their nodes stay enrolled.
+
 Written, not seen with a real subscription: keeping an account's 5-hour
 window running (D57, `internal/session/window.go`). The request itself was
 answered by the real Claude Code 2.1.347; whether it starts a window, as

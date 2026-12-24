@@ -262,11 +262,11 @@ and enforced in `internal/api`, `internal/session`, `internal/nodes` and
 `internal/agentapi`; decisions D40 to D43.
 
 - R11.1 The first person to register is the administrator. Administrators
-  invite others with a one-time link, give each a role (admin, member,
-  guest), change it, disable and remove them. **Met.**
+  invite others with a one-time link, give each a role (admin, maintainer,
+  member, guest), change it, disable and remove them. **Met.**
 - R11.2 A member can bring their own model accounts, create their own
   projects and enrol their own nodes; these are theirs and nobody else
-  (except administrators) sees or uses them. **Met.**
+  (except administrators and maintainers) sees or uses them. **Met.**
 - R11.3 An owner can share a project (to view, or to work in: start and
   steer sessions), an account (to run sessions on) and a node (to run jobs
   on) with single users or with everyone. **Met.**
@@ -278,3 +278,10 @@ and enforced in `internal/api`, `internal/session`, `internal/nodes` and
   **Met** in the API (a test walks every route as a user with nothing).
 - R11.6 An installation from before there were users keeps working: its
   passkeys become the first administrator's. **Met.**
+- R11.7 A maintainer sees and does everything except administration: other
+  people's roles, settings, GitHub apps, unblocking. **Met.**
+- R11.8 Whoever but an administrator asks for an attack on a server, a node, a
+  deployment, Galactus or somebody else's project is blocked at once, their
+  sessions stop, and the administrator sees who, what and why, and can unblock.
+  **Met** for what people write; not for the contents of files and for Discord.
+- R11.9 An administrator is never blocked, whatever happens. **Met.**

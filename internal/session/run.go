@@ -30,6 +30,13 @@ type message struct {
 	Priority core.Priority `json:"priority,omitempty"`
 	// By is the user who asked, "" for nobody in particular.
 	By string `json:"by,omitempty"`
+	// Author is the user who wrote Text, "" for the installation (Discord,
+	// an agent that delegates). It is who answers for it (screen.go).
+	Author string `json:"author,omitempty"`
+	// Title is the title the author gave the session with this message.
+	Title string `json:"title,omitempty"`
+	// Checked: the message was judged and may reach the agent.
+	Checked bool `json:"checked,omitempty"`
 	// Auto marks a prompt Galactus wrote itself (memory reminder, handoff,
 	// continuation after a terminal attach or a usage limit). It belongs to
 	// the user turn before it: the memory check is not restarted for it.
@@ -505,6 +512,7 @@ func (r *run) loop() {
 		idle.Stop()
 		for {
 			r.gateHeadroom()
+			r.gateGuard()
 			msg, t, ok := r.next()
 			if !ok {
 				break
@@ -562,6 +570,8 @@ func (r *run) runTurn(t *turn, msg message) {
 	user := map[string]any{"text": msg.Text, "id": msg.ID}
 	if msg.Auto {
 		user["auto"] = true
+	} else if msg.Author != "" {
+		user["by"] = msg.Author
 	}
 	if !msg.Shown {
 		r.emit(core.EventUser, user)

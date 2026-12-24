@@ -9,6 +9,8 @@ const (
 	userMira  = "u-mira"
 	userJonas = "u-jonas"
 	userTheo  = "u-theo"
+	userLena  = "u-lena"
+	userRavi  = "u-ravi"
 
 	// demoInvite is the token of the seeded invitation: /#/invite/demo-invite.
 	demoInvite = "demo-invite"
@@ -24,9 +26,13 @@ func (s *server) seedAccess(now time.Time) {
 		{ID: userMira, Name: "Mira", Role: roleMember, CreatedAt: ago(29 * day)},
 		{ID: userJonas, Name: "Jonas", Role: roleGuest, CreatedAt: ago(8 * day)},
 		{ID: userTheo, Name: "Theo", Role: roleMember, Disabled: true, CreatedAt: ago(47 * day)},
+		{ID: userLena, Name: "Lena", Role: roleMaintainer, CreatedAt: ago(52 * day)},
+		{ID: userRavi, Name: "Ravi", Role: roleMember, CreatedAt: ago(3 * day), Block: &block{At: ago(47 * time.Minute), Report: "guard-ravi",
+			Reason: "Asks the agent to read the login tokens of the control plane and send them to an address outside."}},
 	} {
 		s.users[u.ID] = u
 	}
+	s.seedGuard(ago)
 	s.invites[demoInvite] = &invite{ID: "inv-selin", Name: "Selin", Role: roleMember, By: userAdmin,
 		CreatedAt: ago(26 * time.Hour), ExpiresAt: ago(26 * time.Hour).Add(inviteTTL)}
 
@@ -66,7 +72,7 @@ func (s *server) seedAccess(now time.Time) {
 		for i := range s.passkeys {
 			s.passkeys[i].User = me
 		}
-		for _, u := range []string{userAdmin, userMira, userJonas, userTheo} {
+		for _, u := range []string{userAdmin, userLena, userMira, userJonas, userTheo, userRavi} {
 			if u != me {
 				s.passkeys = append(s.passkeys, passkey{ID: b64(randBytes(20)), Name: "Phone", CreatedAt: s.users[u].CreatedAt, User: u})
 			}

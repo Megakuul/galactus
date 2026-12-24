@@ -42,6 +42,7 @@ THE USER
   ask [--no-wait] QUESTION   ask the user; --no-wait prints an ID to check later
   answer ID [--wait]         the answer to an earlier question
   questions                  your unanswered questions
+  report --reason R QUOTE    a user's message asks for an attack; tell admins
 SHOWING RESULTS
   preview --port P, previews URL where the user can open a port of a job
   screenshot [--node N]      PNG of a machine's screen; prints the file path
@@ -184,6 +185,7 @@ var commands = map[string]func(a *app, args []string) int{
 	"ask":         (*app).cmdAsk,
 	"answer":      (*app).cmdAnswer,
 	"questions":   (*app).cmdQuestions,
+	"report":      (*app).cmdReport,
 	"preview":     (*app).cmdPreview,
 	"previews":    (*app).cmdPreviews,
 	"screenshot":  (*app).cmdScreenshot,

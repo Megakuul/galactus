@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -20,18 +21,20 @@ import (
 // but not do answers 403, and lists are cut down to what they may see.
 
 const (
-	roleAdmin  = "admin"
-	roleMember = "member"
-	roleGuest  = "guest"
+	roleAdmin      = "admin"
+	roleMaintainer = "maintainer"
+	roleMember     = "member"
+	roleGuest      = "guest"
 
 	everyone  = "*"
 	inviteTTL = 7 * 24 * time.Hour
 )
 
 var rolePermissions = map[string][]string{
-	roleAdmin:  {"users.manage", "instance.manage", "projects.create", "accounts.add", "nodes.enrol"},
-	roleMember: {"projects.create", "accounts.add", "nodes.enrol"},
-	roleGuest:  {},
+	roleAdmin:      {"users.manage", "settings.manage", "instance.manage", "projects.create", "accounts.add", "nodes.enrol"},
+	roleMaintainer: {"instance.manage", "projects.create", "accounts.add", "nodes.enrol"},
+	roleMember:     {"projects.create", "accounts.add", "nodes.enrol"},
+	roleGuest:      {},
 }
 
 type user struct {
@@ -40,12 +43,23 @@ type user struct {
 	Role      string    `json:"role"`
 	Disabled  bool      `json:"disabled"`
 	CreatedAt time.Time `json:"created_at"`
+	Block     *block    `json:"-"`
 }
 
 func (u *user) admin() bool { return u != nil && u.Role == roleAdmin && !u.Disabled }
 
+// blocked: an administrator never is.
+func (u *user) blocked() bool { return u.Block != nil && u.Role != roleAdmin }
+
+func (u *user) active() bool { return u != nil && !u.Disabled && !u.blocked() }
+
+// everything: reaches every project, account and node.
+func (u *user) everything() bool {
+	return u.active() && (u.Role == roleAdmin || u.Role == roleMaintainer)
+}
+
 func (u *user) can(permission string) bool {
-	if u == nil || u.Disabled {
+	if !u.active() {
 		return false
 	}
 	for _, p := range rolePermissions[u.Role] {
@@ -115,14 +129,14 @@ func cleanName(name string) (string, error) {
 	return name, nil
 }
 
-func validRole(role string) bool { return role == roleAdmin || role == roleMember || role == roleGuest }
+func validRole(role string) bool { return rolePermissions[role] != nil }
 
 // ------------------------------------------------------------------ who
 
 // userL is the logged-in user of a request, nil when nobody is: locked.
 func (s *server) userL(r *http.Request) *user {
 	u := s.users[s.who[s.loginKey(r)]]
-	if u == nil || u.Disabled {
+	if !u.active() {
 		return nil
 	}
 	return u
@@ -131,6 +145,8 @@ func (s *server) userL(r *http.Request) *user {
 // asUser is the user the demo answers as: locked.
 func (s *server) asUser() string {
 	switch s.opt.as {
+	case roleMaintainer:
+		return userLena
 	case roleMember:
 		return userMira
 	case roleGuest:
@@ -193,10 +209,10 @@ func (s *server) lookInvite(token string) *invite {
 
 // levelOf is how far u's access to a project, account or node goes: locked.
 func (s *server) levelOf(u *user, kind, id string) level {
-	if u == nil || u.Disabled {
+	if !u.active() {
 		return levelNone
 	}
-	if u.admin() {
+	if u.everything() {
 		return levelManage
 	}
 	sh := s.shares[kind+"/"+id]
@@ -210,10 +226,10 @@ func (s *server) levelOf(u *user, kind, id string) level {
 }
 
 // projectLevel: things without a project (unsorted ideas) are the
-// administrators'.
+// administrators' and maintainers'.
 func (s *server) projectLevel(u *user, id string) level {
 	if id == "" {
-		if u.admin() {
+		if u.everything() {
 			return levelManage
 		}
 		return levelNone
@@ -222,7 +238,7 @@ func (s *server) projectLevel(u *user, id string) level {
 }
 
 func (s *server) sessionLevel(u *user, id string) level {
-	if u.admin() {
+	if u.everything() {
 		return levelManage
 	}
 	ss := s.sess[id]
@@ -236,7 +252,7 @@ func (s *server) sessionLevel(u *user, id string) level {
 // project belongs to the node.
 func (s *server) previewLevel(u *user, p *core.Preview) level {
 	switch {
-	case u.admin():
+	case u.everything():
 		return levelManage
 	case p.ProjectID != "":
 		return s.projectLevel(u, p.ProjectID)
@@ -285,6 +301,15 @@ func (s *server) guard(pattern string, r *http.Request) error {
 		return nil
 	}
 	method, path, _ := strings.Cut(pattern, " ")
+	if adminOnly(method, path) {
+		if path == "/sessions/{id}/terminal" && s.sessionLevel(u, r.PathValue("id")) == levelNone {
+			return errHidden
+		}
+		return errRefused
+	}
+	if u.everything() {
+		return nil
+	}
 	id := r.PathValue("id")
 	read := method == "GET"
 	want := levelUse
@@ -300,10 +325,8 @@ func (s *server) guard(pattern string, r *http.Request) error {
 	switch {
 	case path == "/meta", path == "/overview", path == "/agents", path == "/events", path == "/users",
 		path == "/shares", path == "/shares/{kind}/{id}", path == "/audiences/{id}", strings.HasPrefix(path, "/push/"),
-		path == "/sessions", path == "/questions", path == "/ideas", path == "/ideas/auto" && read, path == "/pull-requests", path == "/deliveries", path == "/previews", path == "/nodes":
+		path == "/sessions", path == "/questions", path == "/ideas", path == "/ideas/auto", path == "/pull-requests", path == "/deliveries", path == "/previews", path == "/nodes":
 		return nil
-	case path == "/ideas/auto":
-		return permitted("instance.manage")
 	case path == "/projects":
 		return permitted("projects.create")
 	case path == "/accounts":
@@ -322,8 +345,6 @@ func (s *server) guard(pattern string, r *http.Request) error {
 			want = levelManage
 		}
 		return atLeast(s.projectLevel(u, id), want)
-	case path == "/sessions/{id}/terminal":
-		return atLeast(s.sessionLevel(u, id), levelUse)
 	case strings.HasPrefix(path, "/sessions/{id}"):
 		return atLeast(s.sessionLevel(u, id), want)
 	case path == "/questions/{id}/answer":
@@ -369,7 +390,7 @@ func keep[T any](v []T, ok func(T) bool) []T {
 // cut reduces the answer of a list route to what the caller may see: locked.
 func (s *server) cut(r *http.Request, v any) any {
 	u := s.userL(r)
-	if u.admin() {
+	if u.everything() {
 		return v
 	}
 	sees := func(project string) bool { return s.projectLevel(u, project) >= levelRead }
@@ -404,7 +425,10 @@ func (s *server) visible(u *user, topic string, payload any) bool {
 	if u == nil {
 		return false
 	}
-	if u.admin() {
+	if topic == core.TopicGuard {
+		return u.admin()
+	}
+	if u.everything() {
 		return true
 	}
 	project := func(id string) bool { return s.projectLevel(u, id) >= levelRead }
@@ -479,11 +503,27 @@ func (s *server) exists(kind, id string) bool {
 	return false
 }
 
-func (s *server) accessRoutes(api apiFunc) {
-	type userInfo struct {
-		*user
-		Passkeys *int `json:"passkeys,omitempty"`
+type userInfo struct {
+	*user
+	Passkeys *int   `json:"passkeys,omitempty"`
+	Blocked  bool   `json:"blocked"`
+	Block    *block `json:"block,omitempty"`
+}
+
+// describe is a user as the API shows them; why they are blocked is for
+// administrators.
+func (s *server) describe(u *user, forAdmin bool) userInfo {
+	info := userInfo{user: u, Blocked: u.blocked()}
+	if forAdmin && info.Blocked {
+		info.Block = u.Block
 	}
+	return info
+}
+
+var roleOrder = []string{roleAdmin, roleMaintainer, roleMember, roleGuest}
+
+func (s *server) accessRoutes(api apiFunc) {
+	s.guardRoutes(api)
 	api("GET /users", func(r *http.Request) (any, error) {
 		me := s.userL(r)
 		counts := map[string]int{}
@@ -492,15 +532,15 @@ func (s *server) accessRoutes(api apiFunc) {
 		}
 		out := []userInfo{}
 		for _, u := range sorted(s.users, func(a, b *user) bool {
-			if (a.Role == roleAdmin) != (b.Role == roleAdmin) {
-				return a.Role == roleAdmin
+			if x, y := slices.Index(roleOrder, a.Role), slices.Index(roleOrder, b.Role); x != y {
+				return x < y
 			}
 			if a.Name != b.Name {
 				return a.Name < b.Name
 			}
 			return a.ID < b.ID
 		}) {
-			info := userInfo{user: u}
+			info := s.describe(u, me.admin())
 			if me.admin() {
 				n := counts[u.ID]
 				info.Passkeys = &n
@@ -539,7 +579,7 @@ func (s *server) accessRoutes(api apiFunc) {
 		}
 		if in.Role != nil {
 			if !validRole(*in.Role) {
-				return nil, invalid("invalid: role %q (want admin, member or guest)", *in.Role)
+				return nil, invalid("invalid: role %q (want admin, maintainer, member or guest)", *in.Role)
 			}
 			next.Role = *in.Role
 		}
@@ -549,11 +589,14 @@ func (s *server) accessRoutes(api apiFunc) {
 		if u.admin() && !next.admin() && s.admins(id) == 0 {
 			return nil, conflict("conflict: this is the last administrator")
 		}
+		if next.Role == roleAdmin {
+			next.Block = nil
+		}
 		*u = next
 		if u.Disabled {
 			s.endLogins(u.ID, "")
 		}
-		return u, nil
+		return s.describe(u, true), nil
 	})
 	api("DELETE /users/{id}", func(r *http.Request) (any, error) {
 		if err := s.fresh(r); err != nil {
@@ -615,7 +658,7 @@ func (s *server) accessRoutes(api apiFunc) {
 			return nil, err
 		}
 		if !validRole(in.Role) {
-			return nil, invalid("invalid: role %q (want admin, member or guest)", in.Role)
+			return nil, invalid("invalid: role %q (want admin, maintainer, member or guest)", in.Role)
 		}
 		token := strings.ToLower(base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(randBytes(20)))
 		sum := sha256.Sum256([]byte(token))
@@ -678,6 +721,9 @@ func (s *server) accessRoutes(api apiFunc) {
 			sh = &share{Grants: map[string]level{}}
 		}
 		owner := sh.Owner
+		if !u.admin() && owner != u.ID {
+			return nil, errRefused
+		}
 		if in.Owner != nil {
 			if !u.admin() {
 				return nil, errRefused

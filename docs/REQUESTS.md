@@ -522,3 +522,14 @@ icon discovery in projects does not work that well always. Please check the curr
 soon as they are known (D104, `docs/API.md` Revision 6). [ ] The owner's
 projects were not checked: a session reaches only its own. The log of galactusd
 says per project which file was taken ("project icon").
+
+### Maintainers, and blocking who attacks (2026-12-24)
+please ensure that you configure the harness for everything so that if a user on galactus tries to inject something or asks for something that is clearly not related to the project / makes no sense in a sense that it is a clear violation of either attacking a server, fleet node, deployment or that tries to inject any code into the harness or a project he does not own, immediately block his account stop the session and report it to the ADMIN so that the admin can fix this. The admin should see what was the cause and why the person got blocked and have the ability to unblock. Please however ensure that for this to work you add another level to the access concept. There is a real platform admin that is NEVER blocked (this is extremly important)! and that can do anything, there is a maintainer that can see everything and do anything but not do admin settings like change others permissions or change github apps or unblock people etc (but he can work with fleets, deploys etc), member as of right now and the guest. The injection defense I mentioned should be for all users besides the admin!
+
+**Audit:** [x] Roles admin, maintainer, member, guest (D105). [x] What everybody
+but administrators writes is checked before an agent gets it; an attack blocks
+its author, stops their sessions and jobs, and is reported with message and
+reason under Settings > Security reports, where it can be undone (D106). [x] An
+administrator is never checked or blocked. [ ] Files, repositories and Discord
+messages are not checked. [ ] Not yet run in a real installation. What was tested
+is in `docs/STATUS.md`.

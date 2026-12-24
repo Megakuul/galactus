@@ -268,7 +268,7 @@ func (p *pusher) handleUnsubscribe(w http.ResponseWriter, r *http.Request) {
 // ----------------------------------------------------------------- notifier
 
 func (p *pusher) start() {
-	ch, cancel := p.s.deps.Bus.Subscribe(core.TopicQuestion, core.TopicSessionState, core.TopicPullRequest, core.TopicDeployment, core.TopicAccountLogin)
+	ch, cancel := p.s.deps.Bus.Subscribe(core.TopicQuestion, core.TopicSessionState, core.TopicPullRequest, core.TopicDeployment, core.TopicAccountLogin, core.TopicGuard)
 	p.s.wg.Add(1)
 	go func() {
 		defer p.s.wg.Done()
@@ -338,6 +338,12 @@ func (p *pusher) notification(m core.Message) *pushPayload {
 		}
 	case core.Account:
 		return p.forLogin(v)
+	case core.GuardReport:
+		n := p.forGuard(v)
+		if n != nil {
+			n.urgency = webpush.UrgencyHigh
+		}
+		return n
 	}
 	return nil
 }
@@ -582,7 +588,7 @@ func (p *pusher) send(n *pushPayload, m core.Message) {
 				_ = p.s.deps.Store.KVDelete(ctx, nsPushSubs, key)
 				continue
 			}
-			if err != nil || u.Disabled || !p.s.visible(ctx, u, m.Topic, m.Payload) {
+			if err != nil || !u.Active() || !p.s.visible(ctx, u, m.Topic, m.Payload) {
 				continue
 			}
 		}

@@ -249,8 +249,9 @@ Types are in `internal/core/deploy.go`.
 ## Live updates additions
 
 Further SSE topics: `project`, `deployment`, `clusters` (payload:
-`[ClusterView]`, every cluster, administrators only), `machines` (payload: every
-`MachineInstall`, administrators only), `disk` (payload: `DiskStatus`, when the
+`[ClusterView]`, every cluster, administrators and maintainers only), `machines` (payload: every
+`MachineInstall`, administrators and maintainers only), `guard` (payload:
+`GuardReport`, new or changed, administrators only), `disk` (payload: `DiskStatus`, when the
 level changes and every 30 s while space is short), `preview`,
 `preview.removed` (payload: the preview ID as a JSON string), `session.delta`
 (see "Session additions" and Revision 3),
@@ -1166,14 +1167,14 @@ session's events. Branches are also dropped when the session closes.
 
 Every request acts as the logged-in user. `GET /auth/state` adds `user`:
 null, or `{"id", "name", "role", "permissions"}` with role `admin`,
-`member` or `guest` and permissions out of `users.manage`,
-`instance.manage`, `projects.create`, `accounts.add`, `nodes.enrol`.
+`maintainer`, `member` or `guest` and permissions out of `users.manage`,
+`settings.manage`, `instance.manage`, `projects.create`, `accounts.add`, `nodes.enrol`.
 
 What the user may not see answers **404**, exactly like something that does
 not exist; what they may see but not do answers **403**. Lists, `/overview`,
 `/agents`, the event stream and push notifications contain only what the
 user may see. Each project, account and node has a level per user: `read`,
-`use` or `manage` (owner and administrators).
+`use` or `manage` (owner, administrators and maintainers).
 
 | Needs | Routes |
 |---|---|
@@ -1188,22 +1189,47 @@ user may see. Each project, account and node has a level per user: `read`,
 | account `manage` | remove, disable, the login terminal |
 | node `use` | `GET /nodes/{id}`, `POST /previews` for it |
 | node `manage` | remove, limits, screenshot |
-| `instance.manage` | `/deploy/*`, `/clusters`, `/deployments`, `/backups` |
-| `users.manage` | `PATCH`, `DELETE /users/{id}`, `/invites` |
+| `instance.manage` (administrators, maintainers) | `/server`, `/machines`, `/deploy/*`, `/clusters`, `/deployments`, `/backups`, `GET /disk/usage`, `POST /disk/clean` |
+| `settings.manage` (administrators) | `/settings/*`, `PUT /disk`, `PUT /sessions/cleanup`, `PUT /ideas/auto` |
+| `users.manage` (administrators) | `PATCH`, `DELETE /users/{id}`, `POST /users/{id}/unblock`, `/invites`, `/guard/reports` |
+| being an administrator | `/sessions/{id}/terminal`: what is typed there cannot be checked |
 
 With the sandbox switched off (`sandbox.disabled`), routes that tell an
 agent something answer 403 for everyone but administrators.
 
 | Method | Path | Body -> answer |
 |---|---|---|
-| GET | `/users` | -> `[{"id", "name", "role", "disabled", "created_at", "passkeys"}]`; `passkeys` (a count) only for administrators |
+| GET | `/users` | -> `[{"id", "name", "role", "disabled", "blocked", "block"?, "created_at", "passkeys"}]`; `passkeys` (a count) and `block` (`{"at", "reason", "report"}`) only for administrators |
 | PATCH | `/users/{id}` | `{"name"?, "role"?, "disabled"?}` -> the user. Re-authentication. 409 for one's own role or disabling, and for the last administrator. Disabling ends the user's logins |
 | DELETE | `/users/{id}` | -> `{}`. Re-authentication. What the user owned goes to the caller; their passkeys and logins are deleted. 409 for oneself and the last administrator |
+| POST | `/users/{id}/unblock` | -> the user. Re-authentication. Closes the reports that blocked them |
+| GET | `/guard/reports` | -> `[GuardReport]`, newest first |
+| POST | `/guard/reports/{id}/close` | -> `GuardReport`. Changes nothing about the user |
 | GET | `/invites` | -> `[{"id", "name", "role", "invited_by", "created_at", "expires_at"}]` |
 | POST | `/invites` | `{"name", "role"}` (role defaults to `member`) -> `{"invite", "token", "url"}`. Re-authentication. `url` is the link to send; the token is not stored and cannot be read again |
 | DELETE | `/invites/{id}` | -> `{}` |
 | GET | `/shares` | -> `{"project": {"<id>": info}, "account": {...}, "node": {...}}` for everything the caller may at least see. `info` is `{"owner", "level", "grants"}`: `owner` a user ID or `""` (the administrators), `level` the caller's, `grants` (only at level `manage`) a map from user ID or `"*"` (everyone) to `read` or `use` |
-| PUT | `/shares/{kind}/{id}` | `{"grants"?: {...}, "owner"?: "<user>"}` -> info. Needs `manage`. `grants` replaces the whole map; projects take `read` and `use`, accounts and nodes `use`. `owner` only for administrators |
+| PUT | `/shares/{kind}/{id}` | `{"grants"?: {...}, "owner"?: "<user>"}` -> info. For the owner and administrators; a maintainer may change it only for what is theirs. `grants` replaces the whole map; projects take `read` and `use`, accounts and nodes `use`. `owner` only for administrators |
+
+### The guard
+
+Every message of a user who is not an administrator is judged before an agent
+gets it: messages to sessions, side questions, the project chat, answers to
+questions in the user's own words, and ideas. A message to a session is judged
+in its queue; the others answer **403** when they are refused, and so does
+everything else once the user is blocked (**401**: their logins end; logging in
+again answers 403 and says that the account is blocked).
+
+`GuardReport` is `{"id", "at", "user_id", "user_name", "role", "project_id",
+"session_id", "source", "category", "reason", "text", "blocked", "closed_at"?,
+"closed_by"?}`. `source` is `session`, `aside`, `chat`, `question`, `idea` or
+`agent` (an agent reported it); `category` is `attack`, `injection`, `foreign`
+(a project that is not theirs), `unclear` (no verdict: not delivered, not
+blocked) or `reported` (an agent's report that was not confirmed). Push
+notifications of `kind` `guard` go to administrators.
+
+`user` events carry `by`, the ID of who wrote the message. A `state` event with
+`guard: true` and `cancelled` says that the guard removed a queued message.
 
 Accepting an invitation needs no login and must be done logged out:
 

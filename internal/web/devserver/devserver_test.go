@@ -2302,3 +2302,60 @@ func TestAttachments(t *testing.T) {
 		t.Errorf("first message: %s", b)
 	}
 }
+
+// TestMaintainer: everything that runs, nothing about people and settings.
+func TestMaintainer(t *testing.T) {
+	h := newHarness(t, options{demo: true, quiet: true, noReauth: true, as: roleMaintainer})
+	for _, p := range []string{"/clusters", "/machines", "/server", "/deploy/keys", "/deployments", "/nodes/titan", "/projects/birdsong", "/disk/usage"} {
+		h.want(200, "GET", p, nil, nil)
+	}
+	h.want(200, "POST", "/deployments", obj{"project_id": "orbit-notes", "cluster": "staging"}, nil)
+	for _, r := range []struct {
+		method, path string
+		body         any
+	}{
+		{"GET", "/settings/integrations", nil}, {"PUT", "/settings/integrations/github", obj{"owner": "x"}}, {"GET", "/settings/backups", nil},
+		{"GET", "/invites", nil}, {"POST", "/invites", obj{"name": "x"}}, {"PATCH", "/users/u-mira", obj{"role": "admin"}}, {"DELETE", "/users/u-mira", nil},
+		{"POST", "/users/u-ravi/unblock", nil}, {"GET", "/guard/reports", nil}, {"POST", "/guard/reports/guard-ravi/close", nil},
+		{"PUT", "/disk", obj{}}, {"PUT", "/sessions/cleanup", obj{}}, {"PUT", "/ideas/auto", obj{}},
+		{"PUT", "/shares/project/birdsong", obj{"grants": obj{"*": "use"}}}, {"GET", "/sessions/showcase-claude/terminal", nil},
+	} {
+		h.want(403, r.method, r.path, r.body, nil)
+	}
+	var people []struct {
+		ID      string
+		Blocked bool
+		Block   *block
+	}
+	h.want(200, "GET", "/users", nil, &people)
+	for _, u := range people {
+		if u.Blocked != (u.ID == userRavi) || u.Block != nil {
+			t.Errorf("%+v", u)
+		}
+	}
+}
+
+// TestUnblock: the administrator sees why somebody is blocked and lets them in.
+func TestUnblock(t *testing.T) {
+	h := demo(t)
+	var reports []core.GuardReport
+	h.want(200, "GET", "/guard/reports", nil, &reports)
+	if len(reports) != 3 || reports[0].ID != "guard-ravi" || !reports[0].Blocked || !reports[0].Closed.IsZero() {
+		t.Fatalf("%+v", reports)
+	}
+	var u struct {
+		Blocked bool
+		Block   *block
+	}
+	h.want(200, "POST", "/users/u-ravi/unblock", nil, &u)
+	if u.Blocked || u.Block != nil {
+		t.Errorf("%+v", u)
+	}
+	h.want(200, "POST", "/guard/reports/guard-jonas/close", nil, nil)
+	h.want(200, "GET", "/guard/reports", nil, &reports)
+	for _, r := range reports {
+		if r.Closed.IsZero() || r.ClosedBy == "" {
+			t.Errorf("still open: %+v", r)
+		}
+	}
+}
