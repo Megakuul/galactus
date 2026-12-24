@@ -5,8 +5,8 @@ import { h, icon, mount as fill, reconcile } from '../core/dom.js';
 import * as data from '../core/data.js';
 import { isMissing } from '../core/api.js';
 import { button, copyField, empty, errorBox, label, meter, note, pill, section, skeleton, tag, timeEl } from '../ui/kit.js';
-import { fmtBytes, fmtPercent } from '../lib/format.js';
-import { bytesOf, diskName, diskPercent, diskPurpose, diskTotal, memoryPercent, serverState, sessionsText, since } from '../lib/server.js';
+import { fmtBytes, fmtBytesOf, fmtPercent } from '../lib/format.js';
+import { diskName, diskPercent, diskPurpose, diskTotal, memoryPercent, serverState, sessionsText, since } from '../lib/server.js';
 import { commitURL, runningText, shortRev, updateState } from '../lib/server-update.js';
 import { diskUsage } from './diskusage.js';
 
@@ -49,7 +49,7 @@ export function serverCard(s, spark) {
     fill(state, pill(is.text, is.tone));
     sub.textContent = [st.hostname, sessionsText(st)].filter(Boolean).join(' · ');
     cpu.textContent = fmtPercent(st.cpu_percent);
-    mem.update(memoryPercent(st), { valueText: bytesOf(st.memory_used_bytes, st.memory_bytes) });
+    mem.update(memoryPercent(st), { valueText: fmtBytesOf(st.memory_used_bytes, st.memory_bytes) });
     const d = diskTotal(st.disks);
     disk.update(d.percent, { valueText: `${fmtBytes(d.free)} free` });
     const up = updateState(st);
@@ -176,7 +176,7 @@ export function serverDetail(s, host, spark, focus) {
     }
     updates.update(st);
     cpu.set(fmtPercent(st.cpu_percent), `load ${st.load.map((x) => x.toFixed(2)).join(', ')} on ${st.threads} threads`);
-    mem.set(fmtPercent(memoryPercent(st)), bytesOf(st.memory_used_bytes, st.memory_bytes) + (st.swap_bytes ? ` · swap ${bytesOf(st.swap_used_bytes, st.swap_bytes)}` : ''));
+    mem.set(fmtPercent(memoryPercent(st)), fmtBytesOf(st.memory_used_bytes, st.memory_bytes, { sep: ' of ' }) + (st.swap_bytes ? ` · swap ${fmtBytesOf(st.swap_used_bytes, st.swap_bytes, { sep: ' of ' })}` : ''));
     reconcile(list, st.disks, (d) => `${d.use}/${d.device}/${d.mount}`, diskRow, (row, d) => row.update(d));
   };
   const gate = () => {

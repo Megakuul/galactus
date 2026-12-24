@@ -17,14 +17,28 @@ export function isZeroTime(t) {
   return !t || (typeof t === 'string' && GO_ZERO.test(t)) || Number.isNaN(new Date(t).getTime());
 }
 
+const BYTE_UNITS = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'];
+
 export function fmtBytes(n, digits = 1) {
   if (n == null || !Number.isFinite(n)) return '–';
-  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'];
+  const units = BYTE_UNITS;
   let i = 0;
   let v = n;
   while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
   const d = i === 0 || v >= 100 ? 0 : digits;
   return `${v.toFixed(d).replace(/\.0+$/, '')} ${units[i]}`;
+}
+
+/**
+ * "0.9 / 3.7 GiB": a part of a total, both in the unit of the total, which is
+ * named once. Short enough for a meter in a narrow card.
+ */
+export function fmtBytesOf(used, total, { digits = 1, sep = ' / ' } = {}) {
+  const whole = fmtBytes(total, digits);
+  if (used == null || !Number.isFinite(used) || !total) return `–${sep}${whole}`;
+  const v = used / 1024 ** BYTE_UNITS.indexOf(whole.split(' ')[1]);
+  const part = v > 0 && v < 0.05 ? '<0.1' : v.toFixed(v >= 100 ? 0 : 1).replace(/\.0$/, '');
+  return `${part}${sep}${whole}`;
 }
 
 export const GiB = 1024 ** 3;

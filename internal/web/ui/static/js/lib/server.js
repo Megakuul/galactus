@@ -1,6 +1,6 @@
 // The machine Galactus itself runs on (GET /server), as text and numbers.
 
-import { fmtBytes, isZeroTime, plural } from './format.js';
+import { isZeroTime, plural } from './format.js';
 
 /** What stands for a disk: its device, else where it is mounted. */
 export const diskName = (d) => [d.device || d.mount || 'Disk', d.model].filter(Boolean).join(' · ');
@@ -28,7 +28,6 @@ export function serverState(st) {
 }
 
 export const memoryPercent = (st) => (st.memory_bytes ? (st.memory_used_bytes / st.memory_bytes) * 100 : -1);
-export const bytesOf = (used, total) => `${fmtBytes(used)} of ${fmtBytes(total)}`;
 
 export function sessionsText(st) {
   if (!st.sessions_open) return 'no sessions';

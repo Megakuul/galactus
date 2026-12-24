@@ -475,6 +475,13 @@ over its old sessions; the shared store with a whole devShell in it and with man
 sessions at once; the deletion of its 44 system generations, which happens at the
 first self-update after the one that brings it.
 
+### Memory figures in the fleet: what was run
+
+`fmtBytesOf` (`format.test.mjs`), and the fleet in headless Chromium against the
+demo server at 320 to 1440 px, with 980 MiB of 3.7 GiB in use on the server: one
+line at every width, where the old text took two at 320 and 390 px. Not looked at
+with the real fleet or in other browsers.
+
 ### The server's own update in Fleet (D97): what was run
 
 - **The script** (`checks.self-update`): the real one with stand-ins for Nix,

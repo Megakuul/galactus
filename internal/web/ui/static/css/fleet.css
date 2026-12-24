@@ -47,6 +47,9 @@
 .node-card-fig b { font: 600 var(--fs-xl)/1 var(--font-display); letter-spacing: -.02em; }
 .node-card-use { display: flex; align-items: flex-end; gap: var(--s-4); }
 .node-card-use .meter { flex: 1; }
+/* A number and its unit stay on one line; the name of the meter gives way. */
+.node-card .meter-top span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.node-card .meter-top b { flex: none; white-space: nowrap; }
 .node-card-jobs { flex: none; display: flex; align-items: center; min-width: 52px; justify-content: flex-end; min-height: 22px; }
 .node-tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-width: 0; }
 .node-tags .tag { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }

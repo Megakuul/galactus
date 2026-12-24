@@ -483,3 +483,10 @@ implement on the UI that in the fleet panel that I also see the state of the gal
 
 **Audit:** [x] The card and the page of **This server** in Fleet show it (D97).
 What was tested is in `docs/STATUS.md`.
+
+### Written down as an idea, started 2026-12-24 (memory wraps in the fleet)
+in the fleet panel sometimes on the left especially in the node itself some css wrapping happens that is weird because memory is displayed in Megabytes / Gigabyte and megabytes use a lot of width
+
+**Audit:** [x] Used and total share the unit of the total ("1 / 3.7 GiB"), on the
+cards and pages of the server and the nodes, and the figures of a card do not
+wrap. What was tested is in `docs/STATUS.md`.

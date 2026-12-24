@@ -20,7 +20,7 @@ import { chipMark, nodeNameProblem, osMark, vendorName } from '../lib/vendor.js'
 import * as iso from '../lib/isolation.js';
 import { updateCare, updateLine } from '../lib/helper-update.js';
 import { grantedOf, reserveOf, shortOf } from '../lib/reserve.js';
-import { GiB, clamp, debounce, fmtBytes, fmtCores, fmtDuration, fmtPercent, isZeroTime, plural, secondsBetween } from '../lib/format.js';
+import { GiB, clamp, debounce, fmtBytes, fmtBytesOf, fmtCores, fmtDuration, fmtPercent, isZeroTime, plural, secondsBetween } from '../lib/format.js';
 
 // ------------------------------------------------------------ node facts
 
@@ -252,7 +252,7 @@ function nodeCard(spark, n) {
       node.online ? null : [timeEl(node.last_seen, { prefix: 'last seen ' }), ' · '],
       [c.os_version || osName(node), c.arch].filter(Boolean).join(' · ')));
     cpu.textContent = node.online ? fmtPercent(l.cpu_percent) : '–';
-    if (node.online && c.memory_bytes) mem.update((l.memory_used_bytes / c.memory_bytes) * 100, { valueText: `${gib(l.memory_used_bytes)} / ${fmtBytes(c.memory_bytes, 0)}` });
+    if (node.online && c.memory_bytes) mem.update((l.memory_used_bytes / c.memory_bytes) * 100, { valueText: fmtBytesOf(l.memory_used_bytes, c.memory_bytes, { digits: 0 }) });
     else mem.update(node.online ? -1 : 0, { valueText: c.memory_bytes ? fmtBytes(c.memory_bytes, 0) : 'unknown', tone: 'muted' });
     const running = node.online ? l.running_jobs || 0 : 0;
     part('jobs', running, () => fill(jobs, running ? tag(plural(running, 'job'), { tone: 'live', icon: 'activity' }) : h('span', { class: 'xs faint' }, 'no jobs')));
@@ -527,14 +527,14 @@ function loadSection(spark, n) {
       if (gpu) gpu.set('–', 'offline');
     } else {
       cpu.set(fmtPercent(l.cpu_percent), cp.threads ? `${cp.cores || cp.threads} cores · ${cp.threads} threads` : '');
-      mem.set(c.memory_bytes ? fmtPercent((l.memory_used_bytes / c.memory_bytes) * 100) : 'unknown', c.memory_bytes ? `${gib(l.memory_used_bytes)} of ${fmtBytes(c.memory_bytes, 0)}` : '');
+      mem.set(c.memory_bytes ? fmtPercent((l.memory_used_bytes / c.memory_bytes) * 100) : 'unknown', c.memory_bytes ? fmtBytesOf(l.memory_used_bytes, c.memory_bytes, { digits: 0, sep: ' of ' }) : '');
       const gl = l.gpus || [];
       if (gpu) gpu.set(gl.length ? fmtPercent(Math.max(...gl.map((x) => x.util_percent || 0))) : 'unknown', gpus.length > 1 ? plural(gpus.length, 'GPU') : gpuShort(gpus[0]));
     }
     perGpu.forEach((p, i) => {
       const x = node.online ? (l.gpus || [])[i] : null;
       p.util.update(x ? x.util_percent : -1);
-      if (x && p.g.vram_bytes) p.vram.update((x.vram_used_bytes / p.g.vram_bytes) * 100, { valueText: `${gib(x.vram_used_bytes)} / ${fmtBytes(p.g.vram_bytes, 0)}` });
+      if (x && p.g.vram_bytes) p.vram.update((x.vram_used_bytes / p.g.vram_bytes) * 100, { valueText: fmtBytesOf(x.vram_used_bytes, p.g.vram_bytes, { digits: 0 }) });
       else p.vram.update(-1, { valueText: p.g.vram_bytes ? fmtBytes(p.g.vram_bytes, 0) : 'unknown' });
     });
   };
