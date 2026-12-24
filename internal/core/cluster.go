@@ -95,6 +95,8 @@ type ClusterService struct {
 	Moving bool                `json:"moving,omitempty"`
 	// URL is the project's address in this cluster, on the service it leads to.
 	URL string `json:"url,omitempty"`
+	// Published: everyone can open URL, without a login.
+	Published bool `json:"published,omitempty"`
 }
 
 // ClusterView is a cluster with what is in it.
@@ -142,6 +144,10 @@ type Clusters interface {
 	RemoveMachine(ctx context.Context, machineID string) error
 	// MoveService returns when the move has started.
 	MoveService(ctx context.Context, serviceID string, req MoveRequest) error
+	// PublishService opens the project's address, which has to lead to the
+	// service, to everyone, or puts it behind the login again. Never available
+	// to sessions.
+	PublishService(ctx context.Context, serviceID string, public bool) error
 	// RemoveService stops a service. Its data stays on the machine.
 	RemoveService(ctx context.Context, serviceID string) error
 	// ServiceLogs writes the last lines the service printed.

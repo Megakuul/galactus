@@ -17,13 +17,14 @@ type fakeApps struct {
 	mu       sync.Mutex
 	projects map[string]string
 	addr     map[string]string // by project
+	public   map[string]bool   // by name
 }
 
-func (f *fakeApps) App(name string) (string, bool) {
+func (f *fakeApps) App(name string) (string, bool, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	p, ok := f.projects[name]
-	return p, ok
+	return p, f.public[name], ok
 }
 
 func (f *fakeApps) DialApp(ctx context.Context, name string) (net.Conn, error) {
@@ -91,4 +92,71 @@ func TestDeployedApp(t *testing.T) {
 	if body := status(t, e.do("GET", host, "/", cookie(e.open(p, "login"))), http.StatusOK); !strings.HasPrefix(body, "p2 ") {
 		t.Errorf("the app saw %q", body)
 	}
+}
+
+func TestPublicApp(t *testing.T) {
+	e := newEnv(t)
+	seen := e.backend(3000, "shop")
+	apps := &fakeApps{projects: map[string]string{"shop": "p1", "closed": "p2"}, addr: map[string]string{"p1": strings.TrimPrefix(e.nodes.backends[3000], "http://")},
+		public: map[string]bool{"shop": true}}
+	e.svc.UseApps(apps)
+	set := func(name string, public bool) {
+		apps.mu.Lock()
+		apps.public[name] = public
+		apps.mu.Unlock()
+		e.bus.Publish(core.TopicClusters, []core.ClusterView{})
+	}
+	const host = "shop.preview.example"
+
+	// Anyone, also from other sites, and without Galactus's cookies.
+	status(t, e.do("GET", host, "/", navigate()), http.StatusOK)
+	res := e.do("POST", host, "/hook", func(r *http.Request) {
+		r.Header.Set("Origin", "https://elsewhere.example")
+		r.Header.Set("Sec-Fetch-Site", "cross-site")
+		r.Header.Set("Cookie", "own=1; __Host-galactus_preview=x")
+	})
+	status(t, res, http.StatusOK)
+	<-seen
+	if r := <-seen; r.Method != "POST" || r.Host != host || r.Header.Get("Cookie") != "own=1" {
+		t.Errorf("the app saw %+v", r)
+	}
+	status(t, e.do("GET", host, "/__galactus/x"), http.StatusNotFound)
+	// Only this one, and never a preview.
+	status(t, e.do("GET", "closed.preview.example", "/"), http.StatusUnauthorized)
+	e.job("j1", "n1")
+	p := e.create("n1", "j1", 3000)
+	apps.mu.Lock()
+	apps.projects[p.ID], apps.public[p.ID] = "p1", true
+	apps.mu.Unlock()
+	status(t, e.do("GET", p.ID+".preview.example", "/"), http.StatusUnauthorized)
+
+	// Closed again: open connections end, new ones need the login.
+	shop := core.Preview{ID: "shop", ProjectID: "p1", URL: "https://" + host}
+	conn, _, err := dialWS(t, e, shop, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := echo(t, conn, "hi"); got != "shop:hi" {
+		t.Errorf("echo: %q", got)
+	}
+	set("closed", false) // something else changed
+	if got := echo(t, conn, "still"); got != "shop:still" {
+		t.Errorf("echo: %q", got)
+	}
+	set("shop", false)
+	if !socketClosed(conn) {
+		t.Error("the socket is open after the project was closed")
+	}
+	status(t, e.do("GET", host, "/"), http.StatusUnauthorized)
+
+	// What is wrong inside is not for everyone.
+	set("closed", true)
+	if body := status(t, e.do("GET", "closed.preview.example", "/"), http.StatusServiceUnavailable); !strings.Contains(body, "not available right now") {
+		t.Errorf("answer: %s", body)
+	}
+	eventually(t, "live connections released", func() bool {
+		e.svc.mu.RLock()
+		defer e.svc.mu.RUnlock()
+		return len(e.svc.live) == 0
+	})
 }

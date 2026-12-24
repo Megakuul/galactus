@@ -718,8 +718,21 @@ Built on 2026-12-24 (`docs/cluster.md`, "The address of a project").
 
 Not run: a real agent with the task (whether it packages an arbitrary project
 well), a WebSocket through an address, a certificate for one from Let's
-Encrypt, and the Discord command against Discord. Open with the owner: whether
-an address can be opened to everyone.
+Encrypt, and the Discord command against Discord.
+
+### Services open to everyone (D109): what was run
+
+Built on 2026-12-24 (`docs/cluster.md`, "Open it to everyone").
+
+- When it is open and when it closes by itself: `internal/deploy` against fake
+  servers. Requests without a login, from other sites, a WebSocket that is cut
+  when the project is closed: `internal/preview` over HTTP, with a stand-in for
+  the deployed project. Both also with the race detector.
+- The passkey confirmation: `internal/api`.
+- The switch (cancelled, on, off): headless Chromium against the demo server,
+  wide and phone-sized, without the passkey prompt.
+
+Not run: a real cluster behind the real preview domain, opened from outside.
 
 On nodes with a long working directory the tests that use Unix sockets need a
 short one: `galactus run -- bash -c 'export TMPDIR=/tmp; go test ...'`.
@@ -745,7 +758,7 @@ Finished and committed:
   passkey for setup and invitation. Not checked against a real galactusd with
   a second person.
 
-### Maintainers and the guard (D109, D110): what was run
+### Maintainers and the guard (D110, D111): what was run
 
 - Tests of the roles, blocking, reports and unblocking (`internal/access`,
   `internal/guard`, `internal/api`, with real passkey ceremonies for the login of

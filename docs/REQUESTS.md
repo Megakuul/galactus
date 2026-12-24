@@ -546,13 +546,20 @@ by default only give toasts on errors warnings or notices not on success
 as a finished turn; Profile > Notifications has a switch that brings it back
 (D108). What was tested is in `docs/STATUS.md`.
 
+### Written down as an idea, started 2026-12-24 (public services)
+in services allow me to say "public" (should be a switch to enable) so that they are publicly reachable not just via login of galactus
+
+**Audit:** [x] The switch **Public** on a service in the cluster's page (D109,
+`docs/cluster.md`, "Open it to everyone"). What was tested is in
+`docs/STATUS.md`.
+
 ### Maintainers, and blocking who attacks (2026-12-24)
 please ensure that you configure the harness for everything so that if a user on galactus tries to inject something or asks for something that is clearly not related to the project / makes no sense in a sense that it is a clear violation of either attacking a server, fleet node, deployment or that tries to inject any code into the harness or a project he does not own, immediately block his account stop the session and report it to the ADMIN so that the admin can fix this. The admin should see what was the cause and why the person got blocked and have the ability to unblock. Please however ensure that for this to work you add another level to the access concept. There is a real platform admin that is NEVER blocked (this is extremly important)! and that can do anything, there is a maintainer that can see everything and do anything but not do admin settings like change others permissions or change github apps or unblock people etc (but he can work with fleets, deploys etc), member as of right now and the guest. The injection defense I mentioned should be for all users besides the admin!
 
-**Audit:** [x] Roles admin, maintainer, member, guest (D109). [x] What everybody
+**Audit:** [x] Roles admin, maintainer, member, guest (D110). [x] What everybody
 but administrators writes is checked before an agent gets it; an attack blocks
 its author, stops their sessions and jobs, and is reported with message and
-reason under Settings > Security reports, where it can be undone (D110). [x] An
+reason under Settings > Security reports, where it can be undone (D111). [x] An
 administrator is never checked or blocked. [ ] Files, repositories and Discord
 messages are not checked. [ ] Not yet run in a real installation. What was tested
 is in `docs/STATUS.md`.
