@@ -1,0 +1,4 @@
+usage       {"input_tokens":25,"output_tokens":0,"thinking_tokens":0,"cache_read_tokens":0,"total_tokens":25}
+error       {"message":"agent executor error: generating and executing: A response attempt was blocked by content safety filters: PROHIBITED_CONTENT\nOutput retries exhausted after 4 attempts"}
+TURN-END    {"Failed":true,"Interrupted":false,"Message":"agent executor error: generating and executing: A response attempt was blocked by content safety filters: PROHIBITED_CONTENT\nOutput retries exhausted after 4 attempts","Limit":null,"Spontaneous":false,"NoRetry":false,"Refusal":"unnamed"}
+-- process exits 0 --

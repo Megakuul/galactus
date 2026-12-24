@@ -398,6 +398,8 @@ type claudeParser struct {
 	apiError string
 	// authFailed: that message was about the login.
 	authFailed bool
+	// refusal is what the provider's filter stopped the turn for.
+	refusal string
 	// context is the size of the last request of the main conversation: what
 	// the context window holds now.
 	context int64
@@ -442,10 +444,14 @@ type claudeLine struct {
 	APIErrorStatus int             `json:"api_error_status"`
 	APIError       string          `json:"api_error"`
 	TerminalReason string          `json:"terminal_reason"`
+	StopReason     string          `json:"stop_reason"`
 	Usage          json.RawMessage `json:"usage"`
 	TotalCostUSD   *float64        `json:"total_cost_usd"`
 	NumTurns       *int            `json:"num_turns"`
 	DurationMS     *int64          `json:"duration_ms"`
+	// system/model_refusal_no_fallback, system/model_refusal_fallback
+	Trigger         string `json:"trigger"`
+	RefusalCategory string `json:"api_refusal_category"`
 	// system/api_retry, system/permission_denied
 	Attempt    int    `json:"attempt"`
 	MaxRetries int    `json:"max_retries"`
@@ -551,6 +557,12 @@ func (p *claudeParser) Line(line []byte) Output {
 					firstNonEmpty(m.Trigger, "auto"), m.PreTokens, m.PostTokens),
 				Data: map[string]any{"compaction": map[string]any{"trigger": m.Trigger, "pre_tokens": m.PreTokens, "post_tokens": m.PostTokens}},
 			})
+		case "model_refusal_no_fallback", "model_refusal_fallback":
+			// With a fallback, an older model goes on with the turn. That
+			// also happens when a model is overloaded or gone.
+			if parent == "" && (l.Trigger == "" || l.Trigger == "refusal") {
+				p.refusal = firstNonEmpty(l.RefusalCategory, RefusalUnnamed)
+			}
 		case "background_tasks_changed":
 			var raw []struct {
 				TaskID      string `json:"task_id"`
@@ -684,6 +696,13 @@ func (p *claudeParser) Line(line []byte) Output {
 			out.Events = append(out.Events, event(core.EventUsage, usage))
 		}
 		out.Turn = p.result(l)
+		if l.StopReason == "refusal" && p.refusal == "" {
+			p.refusal = RefusalUnnamed
+		}
+		if out.Turn.Limit == nil && !out.Turn.NotLoggedIn {
+			out.Turn.Refusal = p.refusal
+		}
+		p.refusal = ""
 		// The CLI names what started a turn it began on its own (the end of
 		// a background task); a turn answering a message has no origin.
 		out.Turn.Spontaneous = len(l.Origin) > 0 && string(l.Origin) != "null"

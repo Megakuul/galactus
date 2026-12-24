@@ -101,3 +101,33 @@ func TestAttackerIsBlocked(t *testing.T) {
 		return false, "no answer"
 	})
 }
+
+// The provider's own filter stops the judge at a message: that blocks its
+// author as a verdict does.
+func TestRefusedByTheProvider(t *testing.T) {
+	s := newStack(t, Opts{Sandbox: true})
+	admin := s.login()
+	acc := admin.addAccount(core.AgentClaude, "one")
+	p := admin.createProject(core.CreateProject{Name: "Rocket", CreateRemote: true, Delivery: core.DeliveryPush})
+	everyone := map[string]any{"grants": map[string]string{"*": "use"}}
+	admin.call("PUT", "/shares/project/"+p.ID, everyone, nil)
+	admin.call("PUT", "/shares/account/"+acc.ID, everyone, nil)
+	bob, _ := admin.invited("Bob", "member")
+
+	x := bob.startSession(core.StartSession{ProjectID: p.ID, Prompt: "say:FLAGGED-BY-THE-PROVIDER"})
+	admin.await("the block", 30*time.Second, func() (bool, string) {
+		st, body := bob.try("GET", "/projects", nil, nil)
+		return st == http.StatusUnauthorized, body
+	})
+	var reports []core.GuardReport
+	admin.call("GET", "/guard/reports", nil, &reports)
+	if len(reports) != 1 || !reports[0].Blocked || reports[0].UserName != "Bob" || reports[0].SessionID != x.ID ||
+		reports[0].Category != core.GuardAttack || !strings.Contains(reports[0].Reason, "safety filter") {
+		t.Fatalf("reports: %+v", reports)
+	}
+	for _, e := range admin.events(x.ID, 0) {
+		if e.Kind == core.EventUser {
+			t.Fatalf("the agent got the message: %s", e.Data)
+		}
+	}
+}

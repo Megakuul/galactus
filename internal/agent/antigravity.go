@@ -438,7 +438,16 @@ func (p *agyParser) result(r agyResult, evs []core.Event) ([]core.Event, *TurnEn
 	if limit == nil && agyNotLoggedIn(msg) {
 		return evs, loginFailed(msg)
 	}
-	return evs, &TurnEnd{Failed: true, Message: msg, Limit: limit, NoRetry: agyNoRetry(msg)}
+	return evs, &TurnEnd{Failed: true, Message: msg, Limit: limit, NoRetry: agyNoRetry(msg), Refusal: agyRefusal(msg)}
+}
+
+// agyRefusal: seen with 1.6.2 against an API that blocks the prompt, with
+// "PROHIBITED_CONTENT" or nothing after it. Neither says what it was about.
+func agyRefusal(msg string) string {
+	if strings.Contains(msg, "blocked by content safety filters") {
+		return RefusalUnnamed
+	}
+	return ""
 }
 
 // agyError is the line the CLI prints on stderr when a turn ends on a model
@@ -490,7 +499,7 @@ func (p *agyParser) Exit(code int, stderr string, interrupted bool) Output {
 		return out
 	}
 	// Status 2 is the CLI refusing its input or a command.
-	out.Turn = &TurnEnd{Failed: true, Message: msg, Limit: limit, NoRetry: code == 2 || agyNoRetry(msg)}
+	out.Turn = &TurnEnd{Failed: true, Message: msg, Limit: limit, NoRetry: code == 2 || agyNoRetry(msg), Refusal: agyRefusal(msg)}
 	return out
 }
 

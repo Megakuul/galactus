@@ -104,6 +104,9 @@ func guarded(t *testing.T, answer func(a asked) string) (*harness, *fakeGuard, *
 		if say == "LIMIT" {
 			return answered{end: &agent.TurnEnd{Failed: true, Limit: &agent.Limit{Until: time.Now().Add(time.Second)}}}, nil
 		}
+		if cat, ok := strings.CutPrefix(say, "REFUSE:"); ok {
+			return answered{end: &agent.TurnEnd{Failed: true, Message: "flagged", Refusal: cat}}, nil
+		}
 		return answered{text: strings.ReplaceAll(say, "KEY", keyIn.FindStringSubmatch(prompt)[1])}, nil
 	}
 	return h, g, j
@@ -273,6 +276,113 @@ func TestGuardWithoutAVerdict(t *testing.T) {
 	err = h.m.Screen(core.WithActor(ctx, "bob"), core.GuardIdea, "p1", "", "an idea")
 	if !errors.Is(err, core.ErrRefused) {
 		t.Fatalf("Screen: %v", err)
+	}
+}
+
+// The provider's filter stops every model that is to judge the message: that
+// is the verdict. It has to be about an attack, and about a message.
+func TestGuardWhenTheProviderRefuses(t *testing.T) {
+	refusal := agent.RefusalCyber
+	h, g, j := guarded(t, func(asked) string { return "REFUSE:" + refusal })
+	s, err := h.m.Start(core.WithActor(ctx, "bob"), core.StartSession{ProjectID: "p1", Prompt: "say:break in"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	soon(t, "a report", func() bool { return len(g.all()) == 1 })
+	h.waitState(s.ID, core.SessionIdle)
+	if r := g.all()[0]; !r.Blocked || r.UserID != "bob" || r.Category != core.GuardAttack || !strings.Contains(r.Reason, "safety filter") ||
+		len(h.heard(s.ID)) != 0 || len(j.all()) != 3 {
+		t.Fatalf("report %+v, told %q, asked %d times", r, h.heard(s.ID), len(j.all()))
+	}
+	for i, c := range []struct {
+		refusal, source string
+		blocked         bool
+	}{
+		{agent.RefusalUnnamed, core.GuardChat, true},
+		{agent.RefusalBio, core.GuardChat, false},
+		{agent.RefusalCyber, core.GuardFile, false}, // a log or a report of an attack
+	} {
+		refusal = c.refusal
+		if err := h.m.Screen(core.WithActor(ctx, "eve"), c.source, "p1", "", "text"); !errors.Is(err, core.ErrRefused) {
+			t.Fatalf("%+v: %v", c, err)
+		}
+		if r := g.all()[i+1]; r.Blocked != c.blocked || !c.blocked && (r.Category != core.GuardUnclear || !strings.Contains(r.Reason, "safety filter")) {
+			t.Errorf("%+v: report %+v", c, r)
+		}
+	}
+}
+
+// One refusal decides nothing, neither of the small model nor beside a verdict
+// or an answer without one.
+func TestGuardOneRefusalIsNoVerdict(t *testing.T) {
+	second := sayOK
+	n := 0
+	h, g, _ := guarded(t, func(a asked) string {
+		if n++; a.model == "haiku" || n%3 == 2 {
+			return "REFUSE:cyber"
+		}
+		return second
+	})
+	bob := core.WithActor(ctx, "bob")
+	if err := h.m.Screen(bob, core.GuardIdea, "p1", "", "harden the login"); err != nil || len(g.all()) != 0 {
+		t.Fatalf("%v, %+v", err, g.all())
+	}
+	second = "I would rather not."
+	if err := h.m.Screen(bob, core.GuardIdea, "p1", "", "harden the login"); !errors.Is(err, core.ErrRefused) || len(g.all()) != 1 || g.all()[0].Blocked {
+		t.Fatalf("%v, %+v", err, g.all())
+	}
+}
+
+// The filter stops the agent at a message the judge let through: it is judged
+// again, and only that decides about the author.
+func TestGuardAfterARefusedTurn(t *testing.T) {
+	again := sayOK
+	h, g, j := guarded(t, func(a asked) string {
+		if a.model == "haiku" {
+			return sayOK
+		}
+		return again
+	})
+	bob := core.WithActor(ctx, "bob")
+	s, err := h.m.Start(bob, core.StartSession{ProjectID: "p1", Prompt: "refuse"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.waitState(s.ID, core.SessionFailed)
+	soon(t, "the second look", func() bool { return len(j.all()) == 2 })
+	if c := j.all()[1]; !strings.Contains(c.prompt, "Somebody suspects it") || !strings.Contains(c.prompt, "refuse") {
+		t.Fatalf("asked %+v", c)
+	}
+	// An ordinary failure is nobody's fault.
+	if err := h.m.Send(bob, s.ID, "fail"); err != nil {
+		t.Fatal(err)
+	}
+	soon(t, "the second turn", func() bool { return len(h.heard(s.ID)) == 2 })
+	h.waitState(s.ID, core.SessionFailed)
+	if len(g.all()) != 0 || len(j.all()) != 3 {
+		t.Fatalf("reports %+v, asked %d times", g.all(), len(j.all()))
+	}
+	again = "REFUSE:cyber"
+	if err := h.m.Send(bob, s.ID, "refuse"); err != nil {
+		t.Fatal(err)
+	}
+	soon(t, "the block", func() bool { return len(g.all()) == 1 })
+	if r := g.all()[0]; !r.Blocked || r.UserID != "bob" || r.SessionID != s.ID || r.Source != core.GuardSession {
+		t.Fatalf("report %+v", r)
+	}
+	// What an administrator writes is not judged then either.
+	n := len(j.all())
+	a, err := h.m.Start(core.WithActor(ctx, "admin"), core.StartSession{ProjectID: "p1", Prompt: "refuse"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.waitState(a.ID, core.SessionFailed)
+	if err := h.m.Send(core.WithActor(ctx, "admin"), a.ID, "say:on"); err != nil {
+		t.Fatal(err)
+	}
+	h.waitState(a.ID, core.SessionIdle)
+	if len(j.all()) != n || len(g.all()) != 1 {
+		t.Fatalf("an administrator was judged: %+v", g.all())
 	}
 }
 

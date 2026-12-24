@@ -304,7 +304,18 @@ type TurnEnd struct {
 	// change (not logged in, rejected input). Without it a process that died
 	// instead of finishing its turn is restarted once.
 	NoRetry bool
+	// Refusal is set when the safety filter of the model's provider stopped
+	// the model: RefusalCyber, RefusalUnnamed or the provider's name for
+	// something else. A turn that another model then finished has not Failed.
+	Refusal string `json:",omitempty"`
 }
+
+// What a provider's filter took a request for, as far as Galactus cares.
+const (
+	RefusalCyber   = "cyber"   // an attack on computers
+	RefusalBio     = "bio"     // biological risk
+	RefusalUnnamed = "unnamed" // the provider did not say
+)
 
 // loginFailed is the end of a turn on an account without a usable login.
 func loginFailed(msg string) *TurnEnd {

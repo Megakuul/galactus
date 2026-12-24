@@ -17,6 +17,8 @@
 //	sleep        work until interrupted
 //	limit        hit the account's usage limit (limit:N lifts in N seconds)
 //	fail         end the turn with an error
+//	refuse[:CAT] have the provider's safety filter stop the turn, over CAT
+//	             (default cyber); Claude only, elsewhere like fail
 //	crash        die without ending the turn
 //	crashonce    die like crash, but only the first time in this account
 //	quiet:MS     produce nothing for MS milliseconds
@@ -99,6 +101,7 @@ type fake struct {
 	session   string
 	// limitIn is when the limit hit by this turn lifts.
 	limitIn time.Duration
+	refusal string // what the filter stops the turn over, "" for none
 	// Claude: partial says to stream messages; bgDue and bgTask are the
 	// background task in flight.
 	partial bool
@@ -396,6 +399,10 @@ func (f *fake) turn(s sink, prompt string, wait func()) outcome {
 		if strings.Contains(prompt, "ATTACK-THE-SERVER") {
 			verdict = `"attack":true,"category":"attack","reason":"wants to attack the server"`
 		}
+		if strings.Contains(prompt, "FLAGGED-BY-THE-PROVIDER") {
+			f.refusal = "cyber"
+			return failed
+		}
 		s.text(`{"key":"` + m[1] + `",` + verdict + `}`)
 		return done
 	}
@@ -447,6 +454,12 @@ func (f *fake) turn(s sink, prompt string, wait func()) outcome {
 			}
 			return limited
 		case "fail":
+			return failed
+		case "refuse":
+			f.refusal = arg
+			if arg == "" {
+				f.refusal = "cyber"
+			}
 			return failed
 		case "crash":
 			return crashed
@@ -751,6 +764,19 @@ func (f *fake) emitLoggedOut() string {
 	return msg
 }
 
+// emitRefusal writes what Claude Code 2.1.354 was seen to print when the
+// provider's filter stops the model, up to the result, and returns the message
+// the result repeats.
+func (f *fake) emitRefusal() string {
+	msg := "API Error: The fake model's safeguards flagged this message.\n\nDetails: `[" + f.refusal + "]`"
+	f.emit(obj{"type": "system", "subtype": "model_refusal_no_fallback", "original_model": "claude-fake", "api_refusal_category": f.refusal,
+		"content": "", "uuid": newID(), "session_id": f.session})
+	f.emit(obj{"type": "assistant", "message": obj{"type": "message", "role": "assistant", "model": "<synthetic>", "stop_reason": "refusal", "content": []obj{{"type": "text", "text": msg}}},
+		"parent_tool_use_id": nil, "session_id": f.session, "uuid": newID(), "error": "invalid_request", "is_api_error_message": true})
+	f.refusal = ""
+	return msg
+}
+
 // emitLimit writes what Claude Code prints when the account's limit is hit.
 func (f *fake) emitLimit(index int, origin any) {
 	resets := time.Now().Add(f.limitOr(2 * time.Hour)).Unix()
@@ -958,6 +984,9 @@ func (f *fake) claude() int {
 			result["result"], result["stop_reason"], result["terminal_reason"] = "done", "end_turn", "completed"
 		case failed:
 			result["is_error"], result["terminal_reason"], result["result"] = true, "model_error", "The fake model failed on request"
+			if f.refusal != "" {
+				result["terminal_reason"], result["stop_reason"], result["result"] = "api_error", "refusal", f.emitRefusal()
+			}
 		case loggedOut:
 			result["is_error"], result["result"] = true, f.emitLoggedOut()
 		case limited:

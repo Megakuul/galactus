@@ -687,6 +687,9 @@ func (r *run) runTurn(t *turn, msg message) {
 	r.mu.Unlock()
 	r.m.proved(r.id, r.acct().ID, finished)
 	r.autoPush()
+	if !msg.Auto {
+		r.m.suspect(judged{source: core.GuardSession, projectID: r.session().ProjectID, sessionID: r.id, author: msg.Author, text: msg.Text}, end.Refusal)
+	}
 
 	switch {
 	case stopping:

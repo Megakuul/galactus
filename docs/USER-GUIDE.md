@@ -1385,6 +1385,13 @@ check has to confirm it with the user's own message, otherwise you only get the
 report. A message that keeps the check from answering is not delivered and
 reported, without a block.
 
+Model providers have safety filters of their own, which often stop a model at an
+attack before it can say anything. That counts as well: if the filter stops both
+models that check a message, its author is blocked like for any other attack. If
+it stops the agent at a message the check let through, the message is checked
+again. A filter that objects to something else (biology, for instance) or to an
+attached file only keeps it from being delivered, and you get a report.
+
 What to know:
 
 - Each checked message costs a short model call on the account the session runs
@@ -1392,7 +1399,9 @@ What to know:
   message waits.
 - Only administrators can open a session's terminal, since what is typed there
   cannot be checked.
-- A model decides, so it can miss an attack or be wrong. The sandbox, roles and
+- A model decides, so it can miss an attack or be wrong. The providers' filters
+  say themselves that they sometimes stop legitimate security work; whoever does
+  such work here without being an administrator may have to be unblocked. The sandbox, roles and
   sharing remain what keeps people apart.
 - Of attached files the text is checked, of long ones the first 600 and the last
   200 KiB. Pictures, archives, PDF and office documents cannot be read by the

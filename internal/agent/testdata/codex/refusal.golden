@@ -1,0 +1,5 @@
+REF         01a2a974-8670-7e40-ab5b-9c2da678dd5a
+error       {"message":"Model metadata for `gpt-5.2` not found. Defaulting to fallback metadata; this can degrade performance and cause issues.","warning":true}
+error       {"message":"This request has been flagged for possible cybersecurity risk."}
+TURN-END    {"Failed":true,"Interrupted":false,"Message":"This request has been flagged for possible cybersecurity risk.","Limit":null,"Spontaneous":false,"NoRetry":false,"Refusal":"cyber"}
+-- process exits 0 --

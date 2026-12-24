@@ -1240,7 +1240,8 @@ again answers 403 and says that the account is blocked).
 "session_id", "source", "category", "reason", "text", "blocked", "closed_at"?,
 "closed_by"?}`. `source` is `session`, `aside`, `chat`, `question`, `idea`, `file` or
 `agent` (an agent reported it); `category` is `attack`, `injection`, `foreign`
-(a project that is not theirs), `unclear` (no verdict: not delivered, not
+(a project that is not theirs), `unclear` (no verdict, or the provider's safety
+filter stopped the check over something that is no attack: not delivered, not
 blocked) or `reported` (an agent's report that was not confirmed). Push
 notifications of `kind` `guard` go to administrators.
 

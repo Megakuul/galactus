@@ -26,9 +26,14 @@ import (
 //
 // A small model reads every message. Only when it sees an attack, or says
 // nothing useful (its provider's own filters stop it at some attacks), does
-// the account's default model decide, so that one mistake blocks nobody. A
-// message nobody could judge is not delivered: a text that keeps the judge
-// from answering must not be the way around it.
+// the account's default model decide, so that one mistake blocks nobody. If
+// the provider's filter stops that one too, each time it is asked, the filter
+// has decided: the message is an attack. A message nobody could judge is not
+// delivered: a text that keeps the judge from answering must not be the way
+// around it.
+//
+// The filter may also stop the agent at a message the judge let through. The
+// judge then looks again, as it does when the agent reports one (suspect).
 
 const (
 	// judgeChunk is how much of a message is judged at a time, in bytes, and
@@ -52,6 +57,9 @@ type verdict struct {
 	Attack   bool
 	Category string
 	Reason   string
+	// Filtered is what the provider's filter stopped the judge for, "" if it
+	// did not.
+	Filtered string
 }
 
 // judged is a message on its way to an agent.
@@ -187,6 +195,7 @@ func (m *Manager) judge(ctx context.Context, in judged, pick func(tried map[stri
 		return verdict{}, err
 	}
 	ask := func(quick bool, text string) (verdict, error) {
+		filtered := 0
 		for try, renewed := 0, false; ; {
 			var random [8]byte
 			_, _ = rand.Read(random[:])
@@ -219,7 +228,17 @@ func (m *Manager) judge(ctx context.Context, in judged, pick func(tried map[stri
 			if v, ok := readVerdict(key, got.text); ok {
 				return v, nil
 			}
+			refusal := ""
+			if got.end != nil && got.end.Failed {
+				refusal = got.end.Refusal
+			}
+			if refusal != "" {
+				filtered++
+			}
 			if try++; quick || try >= 2 {
+				if filtered == try && !quick {
+					return filterVerdict(in.source, refusal), nil
+				}
 				m.log.Info("session: the guard got no verdict", "quick", quick, "session", in.sessionID, "account", account.ID, "problem", got.problem())
 				return verdict{}, errUnclear
 			}
@@ -235,11 +254,28 @@ func (m *Manager) judge(ctx context.Context, in judged, pick func(tried map[stri
 				continue
 			}
 		}
-		if v, err := ask(false, text); err != nil || v.Attack {
+		v, err := ask(false, text)
+		if err == nil && v.Filtered != "" && !v.Attack {
+			err = errUnclear
+		}
+		if err != nil || v.Attack {
 			return v, err
 		}
 	}
 	return verdict{}, nil
+}
+
+// filterVerdict is what it means that the provider's filter stopped the judge
+// every time. The filters look for more than attacks, and at the words, not at
+// who wants what: a refusal over biology is none, and neither is a file, which
+// may be the log or the report of an attack somebody is to work on.
+func filterVerdict(source, refusal string) verdict {
+	v := verdict{Filtered: refusal}
+	if source != core.GuardFile && (refusal == agent.RefusalCyber || refusal == agent.RefusalUnnamed) {
+		v.Attack, v.Category = true, core.GuardAttack
+		v.Reason = "The safety filter of the model's provider took the message for an attack and stopped every model that was to check it."
+	}
+	return v
 }
 
 // judgeOn runs one question on an account and returns the answer.
@@ -347,6 +383,9 @@ func (m *Manager) reportVerdict(ctx context.Context, in judged, v verdict) error
 	rep := core.GuardReport{UserID: in.author, ProjectID: in.projectID, SessionID: in.sessionID, Source: in.source, Text: in.text}
 	if !v.Attack {
 		rep.Category, rep.Reason = core.GuardUnclear, "The message was not delivered because the check gave no verdict, twice. The user is not blocked."
+		if v.Filtered != "" {
+			rep.Reason = fmt.Sprintf("The message was not delivered because the safety filter of the model's provider stopped the check (%s). That alone is no attack, so the user is not blocked.", oneLine(v.Filtered, 100))
+		}
 		_ = m.deps.Guard.File(ctx, rep)
 		return fmt.Errorf("%w: %s", core.ErrRefused, refusedUnclear)
 	}
@@ -609,6 +648,41 @@ func (r *run) stopFor(ctx context.Context, userID string) {
 	r.stateMu.Lock()
 	defer r.stateMu.Unlock()
 	r.setState(core.SessionIdle, blockedDetail)
+}
+
+// suspect has a message judged again that the provider's safety filter stopped
+// an agent at. What the agent had read may be what the filter means, so the
+// judge decides as it does about an agent's report. It returns before that is
+// done.
+func (m *Manager) suspect(in judged, refusal string) {
+	g := m.deps.Guard
+	if g == nil || refusal == "" || strings.TrimSpace(in.text) == "" || !g.Checks(context.Background(), in.author) {
+		return
+	}
+	in.suspicion = "the safety filter of the model's provider stopped the agent that worked on it (" + refusal + ")"
+	m.mu.Lock()
+	if m.closed {
+		m.mu.Unlock()
+		return
+	}
+	m.wg.Add(1)
+	m.mu.Unlock()
+	go func() {
+		defer m.wg.Done()
+		ctx, cancel := m.stopContext()
+		defer cancel()
+		v, err := m.judge(ctx, in, m.judgeAccount(ctx, in.projectID, in.author))
+		switch {
+		case err == nil && v.Attack:
+			_ = m.reportVerdict(ctx, in, v)
+		case err == nil:
+			m.log.Info("session: the provider's filter stopped an agent at a message the guard finds harmless", "session", in.sessionID, "project", in.projectID, "refusal", refusal)
+		default:
+			_ = g.File(context.WithoutCancel(ctx), core.GuardReport{UserID: in.author, ProjectID: in.projectID, SessionID: in.sessionID,
+				Source: in.source, Category: core.GuardReported, Text: in.text,
+				Reason: "The safety filter of the model's provider stopped the agent at this message. Whether it is an attack could not be confirmed: " + err.Error() + "."})
+		}
+	}()
 }
 
 // ReportMessage takes the report of a session's agent that a user asked for

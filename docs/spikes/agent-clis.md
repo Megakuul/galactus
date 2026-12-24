@@ -188,6 +188,23 @@ tried]. Galactus leaves it as the project's settings have it.
 - **UNVERIFIED**: the real server's header set and therefore the exact
   content of these lines for a real subscription.
 
+### Refusals by the provider's safety filter (all CLIs)
+
+Run on 2026-12-24 against a mock API that refuses; no real refusal was seen.
+
+- Claude Code 2.1.354 [RUN]: tries the same model once more, then an older one
+  if there is a fallback (`system/model_refusal_fallback`, `trigger:"refusal"`;
+  Sonnet 5.6 to Sonnet 5, none for Haiku 5.5). If that ends it:
+  `system/model_refusal_no_fallback` with `api_refusal_category` (`cyber`, others,
+  or null), a synthetic assistant message with `stop_reason:"refusal"`, and a
+  `result` with `is_error:true, stop_reason:"refusal"`, exit 1.
+- Codex 0.179.0 [RUN]: only the server's text, in `error` and `turn.failed`; the
+  code (`cyber_policy`, `bio_policy`, `invalid_prompt`) is not printed. The texts
+  matched are from the binary [CODE] and OpenAI's API.
+- Antigravity 1.6.2 [RUN]: five requests, then `result` with `status:"ERROR"` and
+  "… blocked by content safety filters: PROHIBITED_CONTENT", exit 3.
+- Gemini CLI: not looked at.
+
 ## Codex CLI 0.166.0
 
 Sources: `codex --help` and subcommands, runs of the nixpkgs binary logged
