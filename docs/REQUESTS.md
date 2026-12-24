@@ -571,3 +571,10 @@ I feel like sometimes I answer a question or an idea is not fully implemented an
 they were stored and nobody was told. Sessions at rest are checked, told to go
 on, and after three tries become a question to the owner (D112). What was tested
 is in `docs/STATUS.md`.
+
+### Written down as an idea, started 2026-12-24 (where to point the DNS)
+Show clearly in the web console where to point the DNS records of a cluster's domains, always easy to find for a cluster with servers, also before the first deployment: the records to create (name, type, value) with a copy button. For each domain in use, also show whether its DNS currently points to this cluster.
+
+**Audit:** [x] The section **DNS records** on the cluster's page, between its
+servers and its services (`docs/cluster.md`, "Domains"). What was tested is in
+`docs/STATUS.md`.

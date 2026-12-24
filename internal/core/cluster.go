@@ -106,6 +106,51 @@ type ClusterView struct {
 	Services []ClusterService `json:"services"`
 }
 
+// DNSRecord leads a domain to a machine of a cluster.
+type DNSRecord struct {
+	MachineID string `json:"machine_id"`
+	Type      string `json:"type"` // A or AAAA
+	Value     string `json:"value"`
+	// Private: the address cannot be reached from the internet.
+	Private bool `json:"private,omitempty"`
+}
+
+type DomainState string
+
+const (
+	// DomainOK: every address belongs to a machine of the cluster that answers.
+	DomainOK DomainState = "ok"
+	// DomainPartly: some do.
+	DomainPartly DomainState = "partly"
+	// DomainDown: only machines of the cluster that do not answer.
+	DomainDown DomainState = "down"
+	// DomainElsewhere: no address of the cluster. A proxy or load balancer in
+	// front of it looks the same.
+	DomainElsewhere DomainState = "elsewhere"
+	DomainMissing   DomainState = "missing"
+	// DomainUnknown: the lookup failed.
+	DomainUnknown DomainState = "unknown"
+)
+
+// ClusterDomain is where the DNS leads a domain that a service declares.
+type ClusterDomain struct {
+	Domain    string      `json:"domain"`
+	ProjectID string      `json:"project_id"`
+	State     DomainState `json:"state"`
+	// Records are those that lead to machines of the cluster, Others the
+	// addresses that do not.
+	Records []DNSRecord `json:"records"`
+	Others  []string    `json:"others"`
+	Error   string      `json:"error,omitempty"`
+}
+
+// ClusterDNS is what the DNS of a cluster's domains should say, and says.
+type ClusterDNS struct {
+	// Records has those of every machine; a domain needs those of one.
+	Records []DNSRecord     `json:"records"`
+	Domains []ClusterDomain `json:"domains"`
+}
+
 type ClusterJoin struct {
 	MachineLogin
 	ClusterID string `json:"cluster_id"`
@@ -130,6 +175,8 @@ const TopicClusters = "clusters" // []ClusterView
 type Clusters interface {
 	// Clusters returns all of them, by name.
 	Clusters(ctx context.Context) ([]ClusterView, error)
+	// ClusterDNS looks up the domains of a cluster now.
+	ClusterDNS(ctx context.Context, clusterID string) (ClusterDNS, error)
 	CreateCluster(ctx context.Context, name string) (Cluster, error)
 	// RenameCluster changes only the name: what runs there stays.
 	RenameCluster(ctx context.Context, clusterID, name string) (Cluster, error)

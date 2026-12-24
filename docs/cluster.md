@@ -266,6 +266,23 @@ requests on through the private network. So point the DNS records of your
 domains to any one of that cluster's servers. That server fetches the certificates from
 Let's Encrypt when the first request arrives.
 
+**DNS records** on the page of the cluster (Deploy > Clusters) lists the records
+to create, with name, type and value to copy, as soon as the cluster has a
+server. You can create them before the first deployment. For each domain that
+a service declares it also says where the domain points now:
+
+| Shown | Meaning |
+|---|---|
+| points here | every address is a server of this cluster that answers |
+| partly here | there are also records that lead elsewhere, or to a server that does not answer |
+| server down | it points only to servers of the cluster that do not answer |
+| points elsewhere | no address is a server of this cluster. This is also shown for a proxy, load balancer or floating address in front of the servers, and is fine then |
+| no record | the name has no address |
+| not known | the lookup failed |
+
+The server that runs Galactus does the lookup with its own name server, when you open
+the page, when servers or domains change, and with **Check again**.
+
 If that server is gone, point the records to another one. **This is the one
 step that is not automatic.** Keep the TTL of the records short, or use your
 provider's load balancer or floating address in front of the servers (TCP
