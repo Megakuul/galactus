@@ -193,12 +193,11 @@ func (r *run) continueTurn(turn string) error {
 
 // keepPrompt stores the first message of a session that was created while
 // galactusd shuts down; the next galactusd delivers it.
-func (m *Manager) keepPrompt(ctx context.Context, sessionID string, msg message) error {
-	if strings.TrimSpace(msg.Text) == "" {
+func (m *Manager) keepPrompt(ctx context.Context, sessionID, prompt string) error {
+	if strings.TrimSpace(prompt) == "" {
 		return nil
 	}
-	msg.ID, msg.Time = core.NewID(), time.Now()
-	b, err := json.Marshal([]message{msg})
+	b, err := json.Marshal([]message{{ID: core.NewID(), Text: prompt, Time: time.Now()}})
 	if err != nil {
 		return err
 	}

@@ -28,7 +28,6 @@ import (
 	"github.com/megakuul/galactus/internal/config"
 	"github.com/megakuul/galactus/internal/core"
 	"github.com/megakuul/galactus/internal/deploysetup"
-	"github.com/megakuul/galactus/internal/guard"
 )
 
 const (
@@ -151,8 +150,6 @@ type Deps struct {
 	// value the session manager, the node service and the agent API use, so
 	// that all of them enforce one truth. Nil: one over Store.
 	Access *access.Service
-	// Guard keeps the reports about attacks and unblocks. Nil: one over Store.
-	Guard *guard.Service
 
 	// Version is reported by GET /meta. Empty: the VCS revision the binary
 	// was built from, or "dev".
@@ -197,7 +194,6 @@ type Server struct {
 	integ integState
 	// access answers who may do what (access.go).
 	access *access.Service
-	guard  *guard.Service
 	// sessionProjects remembers the project of each session, see
 	// sessionProject.
 	sessionProjects sync.Map
@@ -271,9 +267,6 @@ func newServer(cfg config.Config, deps Deps, now func() time.Time) (*Server, err
 
 	if s.access = deps.Access; s.access == nil {
 		s.access = access.New(deps.Store)
-	}
-	if s.guard = deps.Guard; s.guard == nil {
-		s.guard = guard.New(deps.Store, s.access, deps.Bus, log)
 	}
 	if s.auth, err = newAuth(s); err != nil {
 		cancel()
@@ -684,7 +677,7 @@ func (s *Server) writeErr(w http.ResponseWriter, r *http.Request, err error) {
 		status = http.StatusConflict
 	case errors.Is(err, core.ErrInvalid):
 		status = http.StatusBadRequest
-	case errors.Is(err, core.ErrForbidden), errors.Is(err, core.ErrRefused):
+	case errors.Is(err, core.ErrForbidden):
 		status = http.StatusForbidden
 	case errors.Is(err, core.ErrNoAccount):
 		// The UI shows when an account frees up; null when nobody knows.

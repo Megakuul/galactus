@@ -319,9 +319,6 @@ func (Claude) look(s Session) []string {
 	if s.Effort != "" {
 		argv = append(argv, "--effort", s.Effort)
 	}
-	if s.NoTools {
-		argv = append(argv, "--tools", "")
-	}
 	return argv
 }
 

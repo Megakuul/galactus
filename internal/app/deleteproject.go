@@ -123,7 +123,6 @@ func (a *App) DeleteProject(ctx context.Context, id string) (core.ProjectDeletio
 				return errors.Join(errs...)
 			}),
 			step("deployments", func() error { return a.Deployments.DropProject(ctx, id) }),
-			step("security reports", func() error { return a.Guard.DropProject(ctx, id) }),
 			step("Discord", func() error { return a.Discord.DropProject(ctx, id, sessionIDs) }),
 			step("repository copy", func() error { return a.Projects.DropProject(ctx, id) }),
 		)

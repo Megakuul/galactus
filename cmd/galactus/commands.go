@@ -298,7 +298,7 @@ func (a *app) cmdAsk(args []string) int {
 	fs.Var(repeatFlag{&options}, "option", "an answer `CHOICE` to offer, repeatable")
 	var images []string
 	fs.Var(repeatFlag{&images}, "image", "show the picture `PATH` with the question, repeatable; with --option, one for each")
-	noWait := fs.Bool("no-wait", false, "print the question ID and return; get the answer later with galactus answer")
+	noWait := fs.Bool("no-wait", false, "print the question ID and return; get the answer later with galactus answer; if you have stopped by then, it is sent to you")
 	timeout := fs.Duration("timeout", 0, "stop waiting after this long (exit 3); the question stays open")
 	pos, code, done := fs.parse(args, true)
 	if done {

@@ -212,9 +212,6 @@ func (m *Manager) AskChat(ctx context.Context, projectID, question string, files
 	}
 	user := chatUser(ctx)
 	key := chatKey(projectID, user)
-	if err := m.Screen(ctx, core.GuardChat, projectID, "", question); err != nil {
-		return err
-	}
 
 	// The answer outlives the request but keeps its user.
 	run, cancel := context.WithTimeout(context.WithoutCancel(ctx), chatTimeout)

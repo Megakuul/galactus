@@ -10,7 +10,6 @@ import { scope } from '../core/store.js';
 import * as api from '../core/api.js';
 import * as data from '../core/data.js';
 import * as prefs from '../core/prefs.js';
-import { isAdmin } from '../core/me.js';
 import { agentLabel } from '../lib/format.js';
 import { button, iconButton, pill, note, errorBox, spinner, confirm, toast, avatar } from '../ui/kit.js';
 
@@ -104,14 +103,6 @@ export function mount(root, params, ctx) {
   let alt = false;
 
   ctx.setTitle(login ? 'Account login' : 'Terminal');
-
-  if (!login && !isAdmin()) {
-    // What is typed here cannot be checked by the guard, so the server refuses it.
-    fill(root, h('div', { class: 'page' }, h('div', { class: 'page-inner narrow tm-refused' },
-      note('Only administrators can open a session’s terminal: what is typed there goes to the machine without a check. Send the session a message instead.', { icon: 'shield' }),
-      button('Back to session', { icon: 'chevron-left', href: back.href }))));
-    return { dispose: () => s.dispose() };
-  }
 
   // ------------------------------------------------------------- chrome
 

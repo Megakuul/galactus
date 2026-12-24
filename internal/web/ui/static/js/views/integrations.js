@@ -21,7 +21,7 @@ const SECTION = '/settings#integrations';
 export function githubMissingNote(what, onFollow) {
   if (data.meta.value?.github_configured !== false) return null;
   // onFollow lets a sheet close itself before the link navigates away.
-  return note([`GitHub is not connected, so ${what}. `, !can('settings.manage') ? 'An administrator can connect it' : h('a', { href: SECTION, onclick: onFollow }, 'Connect it in Settings › Integrations'), '.'], { tone: 'warning', icon: 'alert' });
+  return note([`GitHub is not connected, so ${what}. `, !can('instance.manage') ? 'An administrator can connect it' : h('a', { href: SECTION, onclick: onFollow }, 'Connect it in Settings › Integrations'), '.'], { tone: 'warning', icon: 'alert' });
 }
 
 const card = (title, ic, status, ...body) => h('div', { class: 'card st-card' },

@@ -26,7 +26,7 @@ const GROUPS = [
     [['G', 'D'], 'Deploy', 'instance.manage'],
     [['G', 'A'], 'Accounts'],
     [['G', 'M'], 'Profile'],
-    [['G', ','], 'Settings', 'settings.manage'],
+    [['G', ','], 'Settings', 'instance.manage'],
   ]],
   ['In a session', [
     [['/'], 'Focus the message box'],

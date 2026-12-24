@@ -36,6 +36,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -65,9 +66,6 @@ type Deps struct {
 	// MayDrive, when set, says whether agents may work for the user without
 	// a request of theirs; asked before a session continues after a restart.
 	MayDrive func(ctx context.Context, userID string) error
-	// Guard, when set, has what users write judged before an agent sees it
-	// (screen.go). Nil: nothing is checked.
-	Guard core.Guard
 	// AgentPolicy, when set, returns the project's settings that shape a
 	// session's CLI (*project.Service.AgentPolicy, converted by
 	// internal/app: this package does not import internal/project).
@@ -235,8 +233,6 @@ type Manager struct {
 	moves map[string]moveSide
 	// chats holds the project chat answers being written (chat.go).
 	chats map[string]*chatAnswer
-	// agentReports counts what the agent of a session reported (screen.go).
-	agentReports map[string]int
 
 	// autoChecks: accounts are asked for their models and usage without the
 	// owner asking (probe.go; GALACTUS_ACCOUNT_CHECKS).
@@ -245,6 +241,7 @@ type Manager struct {
 	logins     logins
 	limits     limits
 	cleanup    *cleanup
+	follow     *followUps
 	disks      *storage.Disks
 
 	stop chan struct{}
@@ -274,17 +271,17 @@ func New(cfg config.Config, deps Deps) (*Manager, error) {
 		hookTimeout: hookTimeout, handoffTimeout: handoffTimeout,
 		pauseTimeout: pauseTimeout, proveTimeout: proveTimeout, limitSteps: limitSteps,
 		stallTimeout: stallTimeout, deltaInterval: deltaInterval, backgroundSettle: backgroundSettle,
-		runs:         map[string]*run{},
-		moves:        map[string]moveSide{},
-		continuing:   map[string]string{},
-		chats:        map[string]*chatAnswer{},
-		agentReports: map[string]int{},
-		stop:         make(chan struct{}),
-		cleanup:      newCleanup(cfg.SessionsDir()),
-		disks:        storage.New(cfg.DataDir, cfg.DisksDir),
-		probes:       probes{attempts: map[string]time.Time{}, infoAttempts: map[string]time.Time{}, busy: map[string]chan struct{}{}},
-		logins:       logins{locks: map[string]chan struct{}{}, unsure: map[string]time.Time{}, renewing: map[string]bool{}},
-		limits:       limits{proving: map[string]proof{}, lifted: map[string]time.Time{}},
+		runs:       map[string]*run{},
+		moves:      map[string]moveSide{},
+		continuing: map[string]string{},
+		chats:      map[string]*chatAnswer{},
+		stop:       make(chan struct{}),
+		cleanup:    newCleanup(cfg.SessionsDir()),
+		follow:     newFollowUps(),
+		disks:      storage.New(cfg.DataDir, cfg.DisksDir),
+		probes:     probes{attempts: map[string]time.Time{}, infoAttempts: map[string]time.Time{}, busy: map[string]chan struct{}{}},
+		logins:     logins{locks: map[string]chan struct{}{}, unsure: map[string]time.Time{}, renewing: map[string]bool{}},
+		limits:     limits{proving: map[string]proof{}, lifted: map[string]time.Time{}},
 	}
 	if v := os.Getenv("GALACTUS_STALL_TIMEOUT"); v != "" {
 		d, err := time.ParseDuration(v)
@@ -343,6 +340,13 @@ func New(cfg config.Config, deps Deps) (*Manager, error) {
 	if cleanupPoll > 0 {
 		m.wg.Add(1)
 		go m.watchCleanup(cleanupStart, cleanupPoll)
+	}
+	if _, err := m.followSince(context.Background()); err != nil {
+		return nil, fmt.Errorf("session: %w", err)
+	}
+	if followPoll > 0 {
+		m.wg.Add(1)
+		go m.watchFollowUps(followStart, followPoll)
 	}
 	m.wg.Add(3)
 	go m.watchLogins(credSync)
@@ -514,14 +518,6 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, from *run, de
 	if err != nil {
 		return core.Session{}, fmt.Errorf("%w: %w", core.ErrInvalid, err)
 	}
-	author := core.Author(ctx)
-	if strings.TrimSpace(in.Prompt) == "" && in.Title != "" {
-		// Agents of the project read titles. With a prompt the two are
-		// judged together, when the prompt's turn comes.
-		if err := m.Screen(ctx, core.GuardSession, project.ID, "", in.Title); errors.Is(err, core.ErrRefused) {
-			return core.Session{}, err
-		}
-	}
 	// The user the session works for: whoever asks, or for a successor or
 	// delegate started by the installation itself, the user of the session
 	// it comes from.
@@ -600,6 +596,7 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, from *run, de
 		// the session it was first checked out for.
 		s.CheckoutID = from.s.Checkout()
 		meta.GitDir, meta.AutoResume = from.meta.GitDir, from.meta.AutoResume
+		meta.AnswersRead = slices.Clone(from.meta.AnswersRead)
 		// It carries on what somebody asked for, whoever moved it.
 		meta.Prompter = from.meta.Prompter
 		from.mu.Unlock()
@@ -644,21 +641,29 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, from *run, de
 	in.Prompt = m.placeFiles(s.ID, in.Prompt, in.Files)
 	r, err := m.active(ctx, s.ID)
 	if err != nil && from == nil && m.isClosed() {
-		return s, m.keepPrompt(ctx, s.ID, message{Text: in.Prompt, By: meta.Prompter, Author: author, Title: in.Title})
+		return s, m.keepPrompt(ctx, s.ID, in.Prompt)
 	}
 	if err != nil {
 		// The session exists but cannot run; leave a trace of why.
 		s.State = core.SessionFailed
 		s.UpdatedAt = time.Now()
+		if from == nil && strings.TrimSpace(in.Prompt) != "" {
+			// So that what was asked for is not lost (followup.go).
+			if err := m.keepPrompt(ctx, s.ID, in.Prompt); err != nil {
+				m.log.Error("session: the first message is lost", "session", s.ID, "err", err)
+			} else {
+				s.QueuedMessages = 1
+			}
+		}
 		_ = m.deps.Store.PutSession(ctx, s)
 		m.record(ctx, s.ID, core.EventState, stateData{State: core.SessionFailed, Detail: err.Error()})
 		m.deps.Bus.Publish(core.TopicSessionState, s)
 		return s, err
 	}
 	if strings.TrimSpace(in.Prompt) != "" {
-		if _, err := r.enqueue(message{Text: in.Prompt, By: meta.Prompter, Author: author, Title: in.Title}, false); err != nil {
+		if _, err := r.enqueue(message{Text: in.Prompt, By: meta.Prompter}, false); err != nil {
 			if from == nil && m.isClosed() {
-				return r.session(), m.keepPrompt(ctx, s.ID, message{Text: in.Prompt, By: meta.Prompter, Author: author, Title: in.Title})
+				return r.session(), m.keepPrompt(ctx, s.ID, in.Prompt)
 			}
 			return r.session(), err
 		}
@@ -685,7 +690,7 @@ func (m *Manager) Send(ctx context.Context, sessionID, text string) error {
 	if err != nil {
 		return err
 	}
-	_, err = r.enqueue(message{Text: text, By: m.askedBy(ctx, sessionID), Author: core.Author(ctx)}, false)
+	_, err = r.enqueue(message{Text: text, By: m.askedBy(ctx, sessionID)}, false)
 	return err
 }
 
@@ -992,6 +997,11 @@ type sessionMeta struct {
 	// Pause is set from the moment the user pauses the session until they
 	// resume it (pause.go).
 	Pause *pauseRecord `json:"pause,omitempty"`
+	// Follow is what was done about the session at rest since the user's last
+	// word, AnswersRead the questions whose answers its agent has
+	// (followup.go).
+	Follow      *followRecord `json:"follow,omitempty"`
+	AnswersRead []string      `json:"answers_read,omitempty"`
 }
 
 func (meta sessionMeta) autoResume() bool { return meta.AutoResume == nil || *meta.AutoResume }

@@ -116,7 +116,7 @@ func probeBwrap() bool {
 	if err != nil {
 		return false
 	}
-	return exec.Command(bw, "--unshare-user", "--unshare-pid", "--ro-bind", "/", "/", "true").Run() == nil
+	return exec.Command(bw, "--unshare-user", "--unshare-pid", "--unshare-uts", "--hostname", "galactus", "--ro-bind", "/", "/", "true").Run() == nil
 }
 
 type procInfo struct {

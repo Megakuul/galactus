@@ -244,38 +244,3 @@ func TestInvite(t *testing.T) {
 		t.Fatalf("revoked: %v", err)
 	}
 }
-
-func TestMaintainerAndBlock(t *testing.T) {
-	ctx := context.Background()
-	kv := &memKV{}
-	s := New(kv)
-	admin, lena := mustUser(t, s, "Ada", RoleAdmin), mustUser(t, s, "Lena", RoleMaintainer)
-	if s.Level(ctx, lena, Project, "p1") != Manage || !lena.Can(ManageInstance) || lena.Can(ManageUsers) || lena.Can(ManageSettings) || lena.Admin() {
-		t.Fatalf("a maintainer: %+v", lena)
-	}
-	if _, err := s.Block(ctx, admin.ID, Block{Reason: "x"}); !errors.Is(err, ErrNeverBlocked) {
-		t.Fatalf("an administrator was blocked: %v", err)
-	}
-	if _, err := s.Block(ctx, lena.ID, Block{Reason: "x"}); err != nil {
-		t.Fatal(err)
-	}
-	// It survives a restart.
-	s = New(kv)
-	lena, err := s.User(ctx, lena.ID)
-	if err != nil || !lena.Blocked() || lena.Everything() || lena.Can(ManageInstance) || s.Level(ctx, lena, Project, "p1") != None {
-		t.Fatalf("blocked: %+v, %v", lena, err)
-	}
-	// Whoever is made an administrator is not blocked, nor again when that ends.
-	role := RoleAdmin
-	if lena, err = s.UpdateUser(ctx, lena.ID, UserChange{Role: &role}); err != nil || lena.Blocked() || !lena.Admin() {
-		t.Fatalf("promoted: %+v, %v", lena, err)
-	}
-	role = RoleMember
-	if lena, err = s.UpdateUser(ctx, lena.ID, UserChange{Role: &role}); err != nil || lena.Blocked() {
-		t.Fatalf("demoted: %+v, %v", lena, err)
-	}
-	// Even a stored block does nothing to an administrator.
-	if ghost := (User{Role: RoleAdmin, Block: &Block{Reason: "x"}}); ghost.Blocked() || !ghost.Active() || !ghost.Everything() {
-		t.Fatal("a stored block shuts an administrator out")
-	}
-}

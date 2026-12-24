@@ -553,13 +553,10 @@ in services allow me to say "public" (should be a switch to enable) so that they
 `docs/cluster.md`, "Open it to everyone"). What was tested is in
 `docs/STATUS.md`.
 
-### Maintainers, and blocking who attacks (2026-12-24)
-please ensure that you configure the harness for everything so that if a user on galactus tries to inject something or asks for something that is clearly not related to the project / makes no sense in a sense that it is a clear violation of either attacking a server, fleet node, deployment or that tries to inject any code into the harness or a project he does not own, immediately block his account stop the session and report it to the ADMIN so that the admin can fix this. The admin should see what was the cause and why the person got blocked and have the ability to unblock. Please however ensure that for this to work you add another level to the access concept. There is a real platform admin that is NEVER blocked (this is extremly important)! and that can do anything, there is a maintainer that can see everything and do anything but not do admin settings like change others permissions or change github apps or unblock people etc (but he can work with fleets, deploys etc), member as of right now and the guest. The injection defense I mentioned should be for all users besides the admin!
+### Written down as an idea, started 2026-12-24 (sessions that stop too early)
+I feel like sometimes I answer a question or an idea is not fully implemented and for whatever reason the session just stops... maybe ends with a question not recorded as question or whatever... Please implement a background job that checks idle or waiting sessions evaluates where they stand and eventually gives them a command to act so that no requirements are just stuck and go unnoticed!! the highest priority is that all requirements are taken care of!
 
-**Audit:** [x] Roles admin, maintainer, member, guest (D110). [x] What everybody
-but administrators writes is checked before an agent gets it; an attack blocks
-its author, stops their sessions and jobs, and is reported with message and
-reason under Settings > Security reports, where it can be undone (D111). [x] An
-administrator is never checked or blocked. [ ] Files, repositories and Discord
-messages are not checked. [ ] Not yet run in a real installation. What was tested
+**Audit:** [x] Answers to questions reach a session that has stopped; before,
+they were stored and nobody was told. Sessions at rest are checked, told to go
+on, and after three tries become a question to the owner (D110). What was tested
 is in `docs/STATUS.md`.

@@ -62,13 +62,7 @@ const resumePrompt = "A terminal was attached to this conversation while you wer
 // same conversation in the same sandbox. When the terminal is closed (or the
 // CLI exits) the headless run continues: queued messages are delivered, and
 // a turn the attach interrupted is picked up again.
-//
-// What is typed there goes to the CLI, or with "!" to a shell, without
-// passing the guard. So it is not for users whose messages are checked.
 func (m *Manager) Attach(ctx context.Context, sessionID string, cols, rows int) (core.Terminal, error) {
-	if g := m.deps.Guard; g != nil && g.Checks(ctx, core.Actor(ctx)) {
-		return nil, fmt.Errorf("%w: only administrators can open a session's terminal, because what is typed there cannot be checked", core.ErrForbidden)
-	}
 	r, err := m.active(ctx, sessionID)
 	if err != nil {
 		return nil, err

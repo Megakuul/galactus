@@ -39,8 +39,8 @@ function items() {
   }, 'audio volume silence quiet');
   add('Actions', 'keyboard', 'Keyboard shortcuts', '', () => import('./shortcuts.js').then((m) => m.openShortcuts()));
   for (const [ic, title, path] of [['home', 'Home', '/'], ['agents', 'Agents', '/sessions'], ['projects', 'Projects', '/projects'], ['fleet', 'Fleet', '/nodes'],
-    ['rocket', 'Deploy', '/deploy'], ['history', 'Deployment history', '/deploy?tab=history'], ['key', 'SSH keys', '/deploy?tab=keys'], ['accounts', 'Accounts', '/accounts'], ['user', 'Profile', '/profile'], ['user', 'Users and roles', '/settings#users'], ['shield', 'Security reports', '/settings#guard'], ['settings', 'Settings', '/settings']]) {
-    if ((path.startsWith('/deploy') && !can('instance.manage')) || (path.startsWith('/settings') && !can('settings.manage'))) continue;
+    ['rocket', 'Deploy', '/deploy'], ['history', 'Deployment history', '/deploy?tab=history'], ['key', 'SSH keys', '/deploy?tab=keys'], ['accounts', 'Accounts', '/accounts'], ['user', 'Profile', '/profile'], ['user', 'Users and roles', '/settings#users'], ['settings', 'Settings', '/settings']]) {
+    if ((path.startsWith('/deploy') || path.startsWith('/settings')) && !can('instance.manage')) continue;
     add('Go to', ic, title, '', () => go(path));
   }
   for (const s of data.sessions.value) {

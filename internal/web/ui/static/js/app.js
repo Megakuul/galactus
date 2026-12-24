@@ -11,7 +11,7 @@ import * as api from './core/api.js';
 import * as sse from './core/sse.js';
 import * as data from './core/data.js';
 import * as prefs from './core/prefs.js';
-import { me, can, seesAll, mayUse, shares } from './core/me.js';
+import { me, can, isAdmin, mayUse, shares } from './core/me.js';
 import { inviteToken } from './lib/access.js';
 import { movedTo } from './lib/settings.js';
 import { backupBanner } from './lib/backups.js';
@@ -47,7 +47,7 @@ const ROUTES = [
   { re: /^\/accounts$/, nav: 'accounts', view: view(() => import('./views/accounts.js')) },
   { re: /^\/accounts\/([^/]+)\/login$/, nav: 'accounts', view: view(() => import('./views/terminal.js')), params: ['id'], args: { kind: 'login' }, immersive: true, scene: 'work' },
   { re: /^\/profile$/, nav: 'profile', view: view(() => import('./views/profile.js')) },
-  { re: /^\/settings$/, nav: 'settings', needs: 'settings.manage', view: view(() => import('./views/settings.js')) },
+  { re: /^\/settings$/, nav: 'settings', needs: 'instance.manage', view: view(() => import('./views/settings.js')) },
 ];
 
 const NAV = [
@@ -58,7 +58,7 @@ const NAV = [
   { id: 'deploy', href: '/deploy', label: 'Deploy', icon: 'rocket', key: 'd', more: true, needs: 'instance.manage' },
   { id: 'accounts', href: '/accounts', label: 'Accounts', icon: 'accounts', key: 'a', more: true },
   { id: 'profile', href: '/profile', label: 'Profile', icon: 'user', key: 'm', more: true, foot: true },
-  { id: 'settings', href: '/settings', label: 'Settings', icon: 'settings', key: ',', more: true, foot: true, needs: 'settings.manage' },
+  { id: 'settings', href: '/settings', label: 'Settings', icon: 'settings', key: ',', more: true, foot: true, needs: 'instance.manage' },
 ];
 
 /** The screens this user has. */
@@ -125,7 +125,7 @@ function buildChrome() {
   const offline = h('div', { class: 'offline-bar', hidden: true, role: 'status' }, icon('offline'), h('span'));
 
   // Below its limits the disk stops everybody's work, so every page says so.
-  const diskBar = h('div', { class: 'offline-bar', hidden: true, role: 'status' }, icon('database'), h('span'), can('settings.manage') ? h('a', { href: '/settings#cleanup' }, 'Limits and cleanup') : null);
+  const diskBar = h('div', { class: 'offline-bar', hidden: true, role: 'status' }, icon('database'), h('span'), can('instance.manage') ? h('a', { href: '/settings#cleanup' }, 'Limits and cleanup') : null);
   s.on(data.disk, (d) => {
     const b = diskBanner(d);
     diskBar.hidden = !b;
@@ -136,7 +136,7 @@ function buildChrome() {
 
   // A backup that fails is noticed the day it is needed, unless it is said.
   const backupBar = h('div', { class: 'offline-bar', hidden: true, role: 'status', dataset: { tone: 'warning' } }, icon('database'), h('span'), h('a', { href: '/settings#backups' }, 'Backups'));
-  if (can('settings.manage')) {
+  if (can('instance.manage')) {
     s.timer(() => { if (!document.hidden) data.refresh('meta'); }, 15 * 60_000);
     s.on(data.meta, (m) => {
       const text = backupBanner(m);
@@ -225,7 +225,7 @@ async function render() {
   // An invitation link is /#/invite/<token>: the fragment stays out of every
   // request log. The door handles it.
   if (path !== '/login' && inviteToken(location.hash)) { navigate(`/login${location.hash}`, { replace: true }); return; }
-  const moved = authed && movedTo(path, location.hash, can('settings.manage'));
+  const moved = authed && movedTo(path, location.hash, can('instance.manage'));
   if (moved) { navigate(moved, { replace: true }); return; }
   const found = match(path);
   if (!found) {
@@ -320,7 +320,7 @@ async function enter(user) {
   if (authed) return;
   me.set(user || null);
   // What is shared decides which actions the first screen offers.
-  if (!seesAll()) await data.need('shares').catch(() => {});
+  if (!isAdmin()) await data.need('shares').catch(() => {});
   if (authed) return;
   authed = true;
   appEl.classList.remove('is-anon');

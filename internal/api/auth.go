@@ -413,13 +413,13 @@ func (a *auth) authenticate(w http.ResponseWriter, r *http.Request) (*session, e
 			a.revoke(hash)
 			continue
 		}
-		// A login is only as good as its user: removed, disabled or blocked, and it
+		// A login is only as good as its user: removed or disabled, and it
 		// is over, whatever the cookie says.
 		user, err := a.s.access.User(r.Context(), rec.User)
 		if err != nil && !errors.Is(err, core.ErrNotFound) {
 			return nil, err
 		}
-		if err != nil || !user.Active() {
+		if err != nil || user.Disabled {
 			_ = a.s.deps.Store.KVDelete(r.Context(), nsSessions, hash)
 			a.revoke(hash)
 			continue
@@ -987,12 +987,6 @@ func (a *auth) finishAssertion(w http.ResponseWriter, r *http.Request, kind cere
 		// One message for every reason: a caller without a valid passkey
 		// learns nothing about why it was refused.
 		a.reject(w, http.StatusUnauthorized, "login failed", err)
-		return who, false
-	}
-	if who.Blocked() {
-		// Said only to who has just proved to be that user.
-		a.s.log.Warn("api: login of a blocked user refused", "user", who.ID, "client", a.s.clientIP(r))
-		httpError(w, http.StatusForbidden, "your account is blocked. The administrators know why and can unblock it")
 		return who, false
 	}
 	if !cred.Flags.UserVerified {

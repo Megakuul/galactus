@@ -54,7 +54,6 @@ var streamTopics = []string{
 	core.TopicClusters,
 	core.TopicMachines,
 	core.TopicDisk,
-	core.TopicGuard, // administrators only, see visible
 	topicSessionDelta,
 }
 

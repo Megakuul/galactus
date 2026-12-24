@@ -4,9 +4,10 @@
 import { h, icon, mount, leave } from '../../core/dom.js';
 import * as api from '../../core/api.js';
 import * as data from '../../core/data.js';
-import { seesAll, mayUse, shares } from '../../core/me.js';
+import { isAdmin, mayUse, shares } from '../../core/me.js';
 import { agentLabel, fmtCount, fmtBytes, STATE_LABEL, stateTone, plural, isZeroTime, usageLimits, fmtDuration, secondsBetween, shortCommit } from '../../lib/format.js';
 import { activity, touchedFiles, toolsIn } from '../../lib/timeline.js';
+import { followUpText } from '../../lib/followup.js';
 import { cleanupText } from '../../lib/cleanup.js';
 import { shortPath } from '../../lib/tools.js';
 import { diffStat, fileDiff, fileView, markdown } from '../../ui/content.js';
@@ -84,6 +85,7 @@ export function createPanel(model, ctx, { onShowPlan, onShip, onHandoff, onSync,
     add('Started', timeEl(sess.created_at));
     add('Last activity', timeEl(sess.updated_at));
     if (sess.state === 'idle') add('Cleanup', cleanupText(data.cleanup.value?.sessions.find((x) => x.session_id === sess.id)));
+    if (sess.state === 'idle' || sess.state === 'failed') add('Follow-up', followUpText(data.followUps.value?.sessions.find((x) => x.session_id === sess.id)));
     if (tl.usage.turns) {
       add('Tokens', h('span', { class: 'num' }, `${fmtCount(tl.usage.input)} in · ${fmtCount(tl.usage.output)} out`));
       if (tl.usage.cost) add('Cost (reported)', h('span', { class: 'num' }, `$${tl.usage.cost.toFixed(2)}`));
@@ -108,7 +110,7 @@ export function createPanel(model, ctx, { onShowPlan, onShip, onHandoff, onSync,
         steers(sess) && model.autoResume.value != null ? h('label', { class: 'panel-auto' }, autoSwitch(), h('span', null, 'Continue by itself after a usage limit')) : null,
         steers(sess) ? button('Switch model or account', { size: 'sm', icon: 'handoff', onclick: onHandoff }) : null));
     } else if (sess.account_id) {
-      parts.push(h('p', { class: 'faint small' }, seesAll() ? 'The account of this session no longer exists.' : 'It runs on an account that is not shared with you.'));
+      parts.push(h('p', { class: 'faint small' }, isAdmin() ? 'The account of this session no longer exists.' : 'It runs on an account that is not shared with you.'));
     }
     mount(statusB.body, parts);
   };
@@ -298,11 +300,12 @@ export function createPanel(model, ctx, { onShowPlan, onShip, onHandoff, onSync,
   let rest = '';
   const readCleanup = () => {
     const sess = model.session.value;
-    const now = sess && sess.state === 'idle' ? sess.updated_at : '';
-    if (now && now !== rest) data.refresh('cleanup');
+    const now = sess && (sess.state === 'idle' || sess.state === 'failed') ? sess.updated_at : '';
+    if (now && now !== rest) { data.refresh('cleanup'); data.refresh('followUps'); }
     rest = now;
   };
   s.on(data.cleanup, paintStatus);
+  s.on(data.followUps, paintStatus);
   s.on(model.session, readCleanup);
   readCleanup();
   s.on(model.autoResume, paintStatus);

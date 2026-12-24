@@ -58,7 +58,6 @@ func fillProject(t *testing.T, a *App, name, account string) seeded {
 		{"discord.question", core.NewID(), `{"session":"` + s.ID + `"}`},
 		{"deploy.audit", core.NewID(), `{"project_id":"` + p.ID + `","detail":"` + secret + `"}`},
 		{"deploy.deployments", s.ID, `{"id":"` + s.ID + `","project_id":"` + p.ID + `","state":"live"}`},
-		{"guard", "g-" + name, `{"id":"g-` + name + `","project_id":"` + p.ID + `","session_id":"` + s.ID + `","text":"` + secret + `"}`},
 		{"project", "delivery/" + p.ID + "/c0", `{"title":"` + secret + `"}`},
 	} {
 		must(a.Store.KVPut(ctx, kv[0], kv[1], []byte(kv[2])))

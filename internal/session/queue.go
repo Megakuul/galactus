@@ -113,12 +113,8 @@ func (r *run) enqueue(msg message, front bool) (string, error) {
 	if wrote {
 		r.saveMeta()
 	}
-	checking := r.unchecked(msg)
-	if (busy || checking) && !msg.Auto {
+	if busy && !msg.Auto {
 		detail := "message queued; it is delivered when the current turn ends"
-		if !busy {
-			detail = "message queued; it is checked before the agent gets it"
-		}
 		if ahead > 0 {
 			detail = fmt.Sprintf("message queued behind %d others; it is delivered when the current turn ends", ahead)
 		}
@@ -163,15 +159,12 @@ func (r *run) next() (message, *turn, bool) {
 		return message{}, nil, false
 	}
 	msg := r.queue[i]
-	if r.unchecked(msg) {
-		// It moved to the front after gateGuard had looked.
-		r.kick()
-		return message{}, nil, false
-	}
 	if !msg.Auto {
 		// Prompts of Galactus's own continue what somebody asked for.
 		r.meta.Prompter = msg.By
+		r.meta.Follow = nil
 	}
+	r.s.Quiet = msg.FollowUp || (msg.Auto && !msg.OwnWork && r.s.Quiet)
 	if !msg.handoff && !msg.Pause {
 		// Before the message leaves the stored queue, so that a crash in
 		// between does not lose it.
@@ -236,12 +229,7 @@ func (m *Manager) CancelQueued(ctx context.Context, sessionID, messageID string)
 	}
 	r.note("queued message cancelled", map[string]any{"cancelled": messageID})
 	r.syncQueued()
-	r.idleIfEmpty()
-	return nil
-}
-
-// idleIfEmpty: nothing left to do may mean the session is idle after all.
-func (r *run) idleIfEmpty() {
+	// Nothing left to do may mean the session is idle after all.
 	r.stateMu.Lock()
 	r.mu.Lock()
 	idle := len(r.queue) == 0 && r.turn == nil && len(r.tasks) == 0 && !r.selfTurn && r.s.State == core.SessionRunning
@@ -250,6 +238,7 @@ func (r *run) idleIfEmpty() {
 		r.setState(core.SessionIdle, "")
 	}
 	r.stateMu.Unlock()
+	return nil
 }
 
 // PrioritizeQueued changes the priority of a queued user message and moves it
@@ -295,7 +284,7 @@ func (m *Manager) SendNow(ctx context.Context, sessionID, text string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := r.enqueue(message{Text: text, By: m.askedBy(ctx, sessionID), Author: core.Author(ctx), Priority: core.PriorityHigh}, true); err != nil {
+	if _, err := r.enqueue(message{Text: text, By: m.askedBy(ctx, sessionID), Priority: core.PriorityHigh}, true); err != nil {
 		return err
 	}
 	r.mu.Lock()

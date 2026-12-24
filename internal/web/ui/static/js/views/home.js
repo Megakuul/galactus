@@ -6,7 +6,7 @@ import { h, icon, mount as render, reconcile, leave } from '../core/dom.js';
 import * as api from '../core/api.js';
 import * as data from '../core/data.js';
 import * as prefs from '../core/prefs.js';
-import { seesAll, mayManage, mayUse, shares } from '../core/me.js';
+import { isAdmin, mayManage, mayUse, shares } from '../core/me.js';
 import { scope, signal } from '../core/store.js';
 import { buildOverview, digestSummary } from '../lib/overview.js';
 import { canWork } from '../lib/usage.js';
@@ -35,7 +35,7 @@ function greeting() {
 /** Project choice for an idea: unsorted or one of the projects. */
 function projectSelect(value = '', { unsorted = 'Unsorted' } = {}) {
   // Ideas without a project are the administrators'.
-  const opts = [...(seesAll() ? [{ value: '', label: unsorted }] : []), ...data.workable().map((p) => ({ value: p.id, label: p.name }))];
+  const opts = [...(isAdmin() ? [{ value: '', label: unsorted }] : []), ...data.workable().map((p) => ({ value: p.id, label: p.name }))];
   return select(opts, value || (opts[0] && opts[0].value), { 'aria-label': 'Project' });
 }
 
@@ -204,7 +204,7 @@ export function mount(root, params, ctx) {
   // Someone who may only look has nothing to start and nowhere to put an idea.
   s.watch([data.projects, shares], () => {
     newBtn.hidden = fab.hidden = !data.mayStart();
-    captureSec.hidden = !seesAll() && !data.workable().length;
+    captureSec.hidden = !isAdmin() && !data.workable().length;
     capture.refresh();
   });
   const scroller = page;

@@ -58,10 +58,6 @@ func (b *Bot) handleBus(ctx context.Context, m core.Message) {
 		if a, ok := payload[core.Account](m.Payload); ok {
 			b.onLoginLost(ctx, a)
 		}
-	case core.TopicGuard:
-		if g, ok := payload[core.GuardReport](m.Payload); ok && g.Closed.IsZero() {
-			b.onGuard(ctx, g)
-		}
 	}
 }
 
@@ -73,25 +69,6 @@ func (b *Bot) onLoginLost(ctx context.Context, a core.Account) {
 	}
 	text := fmt.Sprintf("%s 🔑 The %s account **%s** has lost its login. It gets no work until you log it in again in the web UI under Accounts.",
 		b.userMention(), a.Provider, label)
-	b.postInbox(ctx, text, "lost login of account "+a.ID)
-}
-
-// onGuard tells in the inbox what the guard stopped. The message itself is
-// left out: it is an attacker's text.
-func (b *Bot) onGuard(ctx context.Context, g core.GuardReport) {
-	who := g.UserName
-	if who == "" {
-		who = "somebody"
-	}
-	text := fmt.Sprintf("%s 🛡️ The guard has a report about **%s**", b.userMention(), who)
-	if g.Blocked {
-		text = fmt.Sprintf("%s 🛡️ **%s** was blocked", b.userMention(), who)
-	}
-	b.postInbox(ctx, text+": "+g.Reason+"\nSee Settings > Security reports in the web UI.", "guard report "+g.ID)
-}
-
-// postInbox posts to the inbox channel, which is made again if it is gone.
-func (b *Bot) postInbox(ctx context.Context, text, what string) {
 	for attempt := 0; ; attempt++ {
 		ch, err := b.ensureInbox(ctx)
 		if err == nil {
@@ -102,7 +79,7 @@ func (b *Bot) postInbox(ctx context.Context, text, what string) {
 			}
 		}
 		if err != nil {
-			b.log.Warn("post to the inbox", "what", what, "err", err)
+			b.log.Warn("post lost login", "account", a.ID, "err", err)
 		}
 		return
 	}

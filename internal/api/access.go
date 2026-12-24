@@ -84,10 +84,10 @@ func ruleAll(rules ...rule) rule {
 }
 
 // projectLevel is the user's access to a project. Things without a project
-// (unsorted ideas) are the administrators' and maintainers'.
+// (unsorted ideas) are the administrators'.
 func (s *Server) projectLevel(ctx context.Context, u access.User, projectID string) access.Level {
 	if projectID == "" {
-		if u.Everything() {
+		if u.Admin() {
 			return access.Manage
 		}
 		return access.None
@@ -111,7 +111,7 @@ func (s *Server) sessionProject(ctx context.Context, sessionID string) (string, 
 }
 
 func (s *Server) sessionLevel(ctx context.Context, u access.User, sessionID string) access.Level {
-	if u.Everything() {
+	if u.Admin() {
 		return access.Manage
 	}
 	p, err := s.sessionProject(ctx, sessionID)
@@ -149,7 +149,7 @@ func (s *Server) sandboxed(u access.User) error {
 
 func ruleJob(want access.Level) rule {
 	return func(s *Server, r *http.Request, u access.User) error {
-		if u.Everything() {
+		if u.Admin() {
 			return nil
 		}
 		j, err := s.deps.Nodes.GetJob(r.Context(), r.PathValue("id"))
@@ -162,7 +162,7 @@ func ruleJob(want access.Level) rule {
 
 func ruleQuestion(want access.Level) rule {
 	return func(s *Server, r *http.Request, u access.User) error {
-		if u.Everything() {
+		if u.Admin() {
 			return nil
 		}
 		q, err := s.deps.Inbox.Get(r.Context(), r.PathValue("id"))
@@ -175,7 +175,7 @@ func ruleQuestion(want access.Level) rule {
 
 func ruleIdea(want access.Level) rule {
 	return func(s *Server, r *http.Request, u access.User) error {
-		if u.Everything() {
+		if u.Admin() {
 			return nil
 		}
 		i, err := s.deps.Inbox.GetIdea(r.Context(), r.PathValue("id"))
@@ -188,8 +188,8 @@ func ruleIdea(want access.Level) rule {
 
 func rulePreview(want access.Level) rule {
 	return func(s *Server, r *http.Request, u access.User) error {
-		if u.Everything() || s.deps.Previews == nil {
-			if !u.Everything() {
+		if u.Admin() || s.deps.Previews == nil {
+			if !u.Admin() {
 				return errRefused
 			}
 			return nil
@@ -252,7 +252,7 @@ func keep[T any](v []T, ok func(T) bool) []T {
 // sees returns a filter for lists of things that belong to a project.
 func (s *Server) sees(r *http.Request) func(projectID string) bool {
 	u := currentUser(r)
-	if u.Everything() {
+	if u.Admin() {
 		return func(string) bool { return true }
 	}
 	memo := map[string]bool{}
@@ -269,20 +269,16 @@ func (s *Server) sees(r *http.Request) func(projectID string) bool {
 // uses returns a filter for accounts or nodes: the ones the user may use.
 func (s *Server) uses(r *http.Request, k access.Kind) func(id string) bool {
 	u := currentUser(r)
-	if u.Everything() {
+	if u.Admin() {
 		return func(string) bool { return true }
 	}
 	return func(id string) bool { return s.access.Level(r.Context(), u, k, id) >= access.Use }
 }
 
 // visible decides whether a message of the event stream is for the user.
-// What it does not recognise is for administrators and maintainers only, the
-// reports of the guard for administrators.
+// What it does not recognise is for administrators only.
 func (s *Server) visible(ctx context.Context, u access.User, topic string, payload any) bool {
-	if topic == core.TopicGuard {
-		return u.Admin()
-	}
-	if u.Everything() {
+	if u.Admin() {
 		return true
 	}
 	project := func(id string) bool { return s.projectLevel(ctx, u, id) >= access.Read }
@@ -332,18 +328,6 @@ type userInfo struct {
 	Created  any         `json:"created_at"`
 	// Passkeys is how many ways in the user has. Only administrators see it.
 	Passkeys *int `json:"passkeys,omitempty"`
-	// Blocked: the guard shut the user out. Block says why, to
-	// administrators only.
-	Blocked bool          `json:"blocked"`
-	Block   *access.Block `json:"block,omitempty"`
-}
-
-func describeUser(u access.User, forAdmin bool) userInfo {
-	info := userInfo{ID: u.ID, Name: u.Name, Role: u.Role, Disabled: u.Disabled, Created: u.Created, Blocked: u.Blocked()}
-	if forAdmin && info.Blocked {
-		info.Block = u.Block
-	}
-	return info
 }
 
 func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) {
@@ -366,7 +350,7 @@ func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]userInfo, 0, len(users))
 	for _, u := range users {
-		info := describeUser(u, me.Admin())
+		info := userInfo{ID: u.ID, Name: u.Name, Role: u.Role, Disabled: u.Disabled, Created: u.Created}
 		if me.Admin() {
 			n := counts[u.ID]
 			info.Passkeys = &n
@@ -403,7 +387,7 @@ func (s *Server) updateUser(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.log.Info("api: user changed", "user", u.ID, "role", u.Role, "disabled", u.Disabled, "by", currentUser(r).ID)
-	writeJSON(w, http.StatusOK, describeUser(u, true))
+	writeJSON(w, http.StatusOK, userInfo{ID: u.ID, Name: u.Name, Role: u.Role, Disabled: u.Disabled, Created: u.Created})
 }
 
 func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) {
@@ -561,19 +545,6 @@ func (s *Server) putShare(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in, false) {
 		return
 	}
-	// Whom something is shared with is its owner's and the administrators'
-	// to say, and who owns it the administrators' alone.
-	if !u.Admin() {
-		sh, err := s.access.Share(r.Context(), k, id)
-		if err != nil {
-			s.writeErr(w, r, err)
-			return
-		}
-		if in.Owner != nil || sh.Owner != u.ID {
-			s.writeErr(w, r, errRefused)
-			return
-		}
-	}
 	// The thing must exist: a share for an ID nobody has would come alive
 	// if something later got that ID.
 	if err := s.exists(r.Context(), k, id); err != nil {
@@ -581,6 +552,10 @@ func (s *Server) putShare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.Owner != nil {
+		if !u.Admin() {
+			s.writeErr(w, r, errRefused)
+			return
+		}
 		if *in.Owner != "" {
 			if _, err := s.access.User(r.Context(), *in.Owner); err != nil {
 				httpError(w, http.StatusBadRequest, "unknown user "+*in.Owner)

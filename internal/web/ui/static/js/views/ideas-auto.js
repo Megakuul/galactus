@@ -69,7 +69,7 @@ export function autoIdeasBar(s) {
     const st = data.autoIdeas.value;
     el.hidden = !st;
     if (!st) return;
-    render(el, icon('hourglass'), h('span', { class: 'grow' }, autoSummary(st)), !can('settings.manage') ? null : button(st.settings.enabled ? 'Change' : 'Set up', { size: 'sm', kind: 'ghost', onclick: openSettings }));
+    render(el, icon('hourglass'), h('span', { class: 'grow' }, autoSummary(st)), !can('instance.manage') ? null : button(st.settings.enabled ? 'Change' : 'Set up', { size: 'sm', kind: 'ghost', onclick: openSettings }));
   };
   s.on(data.autoIdeas, paint);
   paint();

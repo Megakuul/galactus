@@ -53,7 +53,7 @@ export async function disablePush() {
   await sub.unsubscribe();
 }
 
-const KIND_ICON = { question: 'question', session: 'agents', pull_request: 'pr', deployment: 'rocket', account: 'key', guard: 'shield' };
+const KIND_ICON = { question: 'question', session: 'agents', pull_request: 'pr', deployment: 'rocket', account: 'key' };
 
 /** The notification centre: what happened recently, newest first. */
 export function openNotifications() {

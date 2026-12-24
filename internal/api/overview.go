@@ -147,7 +147,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	})
 	part("pull_requests", func() error {
 		n := overviewPRs
-		if !me.Everything() {
+		if !me.Admin() {
 			// The newest ones of everybody, cut down to the user's.
 			n = maxListLimit
 		}

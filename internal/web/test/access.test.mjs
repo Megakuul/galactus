@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { can, levelOf, reaches, shareable, shareSummary, inviteToken, initials, byRole } from '../ui/static/js/lib/access.js';
+import { can, levelOf, reaches, shareable, shareSummary, inviteToken, initials } from '../ui/static/js/lib/access.js';
 
 const mira = { id: 'm', name: 'Mira', role: 'member', permissions: ['projects.create'] };
 const users = [{ id: 'a', name: 'Ada', role: 'admin' }, mira, { id: 'j', name: 'Jonas', role: 'guest' }, { id: 't', name: 'Theo', role: 'member', disabled: true }];
@@ -22,16 +22,6 @@ test('levels', () => {
   assert.equal(reaches('use', 'read'), true);
   assert.equal(reaches('read', 'use'), false);
   assert.equal(reaches('none', 'read'), false);
-});
-
-test('a maintainer reaches everything, a blocked user is offered nothing new', () => {
-  const lena = { id: 'l', name: 'Lena', role: 'maintainer', permissions: ['instance.manage'] };
-  assert.equal(levelOf(lena, {}, 'project', 'p'), 'manage');
-  assert.equal(can(lena, 'settings.manage'), false);
-  const people = [...users, lena, { id: 'r', name: 'Ravi', role: 'member', blocked: true }];
-  assert.deepEqual(shareable(people, { owner: 'm', grants: {} }).map((u) => u.id), ['j']);
-  assert.deepEqual(shareable(people, { owner: 'm', grants: { r: 'use' } }).map((u) => u.id), ['j', 'r']);
-  assert.deepEqual([...people].sort(byRole).slice(0, 2).map((u) => u.id), ['a', 'l']);
 });
 
 test('sharing leaves out owner, administrators and disabled users without a grant', () => {
