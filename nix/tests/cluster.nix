@@ -17,7 +17,11 @@
 #   8. backups set up in the console reach the servers without a deployment,
 #      run there on their own, and leave them when they are switched off;
 #   9. the control plane passes requests for the project's address on over SSH;
-#  10. another cluster has nothing of all this, and an empty one can go.
+#  10. with a domain of its own, every machine answers for the project's
+#      address with one certificate, whichever of them the certificate
+#      authority's check reached; the login is asked for at the control plane,
+#      and what is open to everyone needs neither it nor the control plane;
+#  11. another cluster has nothing of all this, and an empty one can go.
 #
 # There is no network: the project's flake has no inputs and builds with a
 # busybox that the build sandbox of the machines has under /tools.
@@ -48,7 +52,12 @@ let
                     n += 1
                     open(p, "w").write(str(n))
                 out += " %d" % n
+            if self.path == "/cookie":
+                out = str(self.headers.get("Cookie"))
             self.send_response(200)
+            if self.path == "/cookie":
+                self.send_header("Set-Cookie", "own=1; Path=/; Domain=apps.test; Secure")
+                self.send_header("Set-Cookie", "galactus_preview=stolen; Path=/")
             self.end_headers()
             self.wfile.write(out.encode())
     http.server.ThreadingHTTPServer((os.environ["HOST"], int(os.environ["PORT"])), H).serve_forever()
@@ -103,13 +112,29 @@ let
         substituters = lib.mkForce [ ];
       };
       environment.systemPackages = [ pkgs.python3 ];
+      networking.hosts.${nodes.control.networking.primaryIPAddress} = [ "control.test" ];
     };
+
+  pebbleConfig = pkgs.writeText "pebble.json" (
+    builtins.toJSON {
+      pebble = {
+        listenAddress = "127.0.0.1:14000";
+        managementListenAddress = "127.0.0.1:15000";
+        certificate = "/var/lib/pebble/cert.pem";
+        privateKey = "/var/lib/pebble/key.pem";
+        httpPort = 80;
+        tlsPort = 443;
+        ocspResponderURL = "";
+        externalAccountBindingRequired = false;
+      };
+    }
+  );
 in
 pkgs.testers.runNixOSTest {
   name = "galactus-cluster";
 
   nodes = {
-    control = {
+    control = { nodes, ... }: {
       environment.systemPackages = [
         driver
         pkgs.git
@@ -121,7 +146,30 @@ pkgs.testers.runNixOSTest {
         listenAddress = "8000";
         extraFlags = [ "--no-auth" ];
       };
-      networking.firewall.allowedTCPPorts = [ 8000 ];
+      networking.firewall.allowedTCPPorts = [
+        8000
+        8080
+      ];
+      # The wildcard record of the cluster's domain, which leads to several
+      # machines, none of which asked for the certificate.
+      networking.hosts = {
+        ${nodes.m2.networking.primaryIPAddress} = [ "demo.apps.test" ];
+        ${nodes.m3.networking.primaryIPAddress} = [ "demo.apps.test" ];
+        "127.0.0.1" = [ "acme.test" ];
+      };
+      # A certificate authority.
+      systemd.services.pebble = {
+        wantedBy = [ "multi-user.target" ];
+        environment.PEBBLE_VA_NOSLEEP = "1";
+        path = [ pkgs.openssl ];
+        serviceConfig.StateDirectory = "pebble";
+        script = ''
+          cd /var/lib/pebble
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 30 \
+            -subj /CN=acme.test -addext subjectAltName=DNS:acme.test -keyout key.pem -out cert.pem
+          exec ${lib.getExe pkgs.pebble} -config ${pebbleConfig}
+        '';
+      };
     };
     m1 = machine;
     m2 = machine;
@@ -194,6 +242,74 @@ pkgs.testers.runNixOSTest {
           port = next(s["port"] for s in cluster()["services"] if s["name"] == "web")
           control.fail(f"curl -sS --max-time 5 http://{ADDR[where('web')]}:{port}/")
 
+      with subtest("the domain of the cluster"):
+          web = where("web")
+          def at(machine, path, opts=""):
+              return f"curl -ksS --max-time 25 {opts} --resolve demo.apps.test:443:{ADDR[machine]} 'https://demo.apps.test{path}'"
+          def code(machine, path, opts=""):
+              return control.succeed(at(machine, path, opts + " -o /dev/null -w '%{http_code}'"))
+          control.wait_for_open_port(14000)
+          control.succeed(
+              "systemd-run --unit=gate -E SSL_CERT_FILE=/var/lib/pebble/cert.pem -E PATH=$PATH -E HOME=/root "
+              f"{DRV} --acme https://acme.test:14000/dir serve hetzer apps.test"
+          )
+          control.wait_for_open_port(8080)
+          try:
+              for name in servers:
+                  control.wait_until_succeeds(at(name, "/"), timeout=120)
+          except Exception:
+              print(control.execute("journalctl -u gate -u pebble --no-pager | tail -n 80")[1])
+              print(m2.execute("journalctl -u galactus-cluster-proxy --no-pager | tail -n 40; cat /var/lib/galactus-cluster/Caddyfile")[1])
+              raise
+          # One certificate for all, of that authority.
+          seen = {control.succeed(at(name, "/", "-o /dev/null -w '%{certs}'")) for name in servers}
+          assert len(seen) == 1 and "Pebble Intermediate" in seen.pop(), seen
+
+          # Behind the login, which is at the control plane.
+          page = "-H 'Accept: text/html'"
+          for name in servers:
+              assert code(name, "/") == "401"
+              to = control.succeed(at(name, "/", page + " -o /dev/null -w '%{redirect_url}'"))
+              assert to == "http://control.test:8080/api/v1/previews/demo/open", to
+          login = control.succeed("curl -sSf http://127.0.0.1:8080/login/demo").strip()
+          assert login.startswith("https://demo.apps.test/__galactus/auth?t="), login
+          jar = "-b /root/jar -c /root/jar"
+          assert code("m1", login.removeprefix("https://demo.apps.test"), page + " " + jar) == "303"
+          for name in servers:
+              assert control.succeed(at(name, "/", jar)) == f"v1 {web}"
+          # The app sees no cookie of Galactus, and sets none for others.
+          control.succeed("cp /root/jar /root/jar2")
+          said = control.succeed(at("m2", "/cookie", "-i -b /root/jar2 -b 'own=0; galactus_preview=x; b=2'"))
+          assert "own=0; b=2" in said and "galactus" not in said.lower() and "domain" not in said.lower(), said
+          said = control.succeed(at("m2", "/cookie", "-b /root/jar2"))
+          assert "galactus" not in said, said
+          # Other sites cannot use the login, also not for a WebSocket.
+          ws = "-b /root/jar2 --http1.1 -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Origin: https://%s'"
+          assert code("m1", "/", ws % "other.apps.test") == "403"
+          assert code("m1", "/", ws % "demo.apps.test") == "200"
+          assert code("m1", "/__galactus/x", "-b /root/jar2") == "404"
+          # Where the address was before leads there.
+          to = control.succeed("curl -sS -o /dev/null -w '%{redirect_url}' -H 'Host: demo.preview.test' 'http://127.0.0.1:8080/a?b=1'")
+          assert to == "https://demo.apps.test/a?b=1", to
+          to = control.succeed(f"curl -sS -o /dev/null -w '%{{redirect_url}}' -H 'Host: demo.apps.test' 'http://{ADDR['m1']}/a?b=1'")
+          assert to == "https://demo.apps.test/a?b=1", to
+          m1.fail("runuser -u nobody -- ls /var/lib/galactus-cluster-proxy/")
+          assert m1.succeed("stat -c '%a' /var/lib/private/galactus-cluster-proxy/certs/*").strip() == "600"
+
+          control.succeed("curl -sSf http://127.0.0.1:8080/publish/web/on")
+          for name in servers:
+              assert control.succeed(at(name, "/")) == f"v1 {web}"
+              assert code(name, "/__galactus/auth") == "404"
+          control.succeed("curl -sSf http://127.0.0.1:8080/publish/web/off")
+          for name in servers:
+              assert code(name, "/") == "401"
+          # Without the control plane nobody gets in, unless everyone may.
+          control.succeed("curl -sSf http://127.0.0.1:8080/publish/web/on; systemctl stop gate")
+          for name in servers:
+              assert control.succeed(at(name, "/")) == f"v1 {web}"
+          # The domains of a service are served as before.
+          assert control.succeed(ask("m1")) == f"v1 {web}"
+
       with subtest("a version that does not start is taken back"):
           commit("broken")
           status, out = control.execute(f"{DRV} deploy hetzer 2>&1")
@@ -258,6 +374,9 @@ pkgs.testers.runNixOSTest {
           assert where("data") == gone, "a persistent service must not move by itself"
           print(control.succeed(f"{DRV} move hetzer data {now} backup 2>&1"))
           assert control.succeed(ask(now, "/data")) == f"v3 {now} 3"
+          for name in servers:
+              if name != gone:
+                  assert control.succeed(at(name, "/")) == f"v3 {now}"
 
       with subtest("the other cluster stayed empty and can be deleted"):
           other = cluster("spare")

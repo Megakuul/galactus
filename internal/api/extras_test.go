@@ -133,6 +133,7 @@ func TestMissingCollaborators(t *testing.T) {
 		{method: "GET", path: "/clusters"},
 		{method: "GET", path: "/clusters/c1/dns"},
 		{method: "POST", path: "/clusters", body: `{"name":"x"}`},
+		{method: "PUT", path: "/clusters/c1/domain", body: `{"domain":""}`},
 		{method: "POST", path: "/clusters/c1/machines", body: `{}`},
 		{method: "POST", path: "/clusters/machines/cm1/drain", body: `{"drain":true}`},
 		{method: "POST", path: "/clusters/services/cs1/move", body: `{}`},

@@ -198,7 +198,11 @@ back to what ran before. restic runs on the servers.
 Records in the store say which service belongs on which machine; every change,
 and a look every 30 seconds, derives from them what each machine should have
 (units, WireGuard peers, Caddyfile) and writes it as a whole. The servers need
-the control plane only for changes. Each cluster has its own lock, network and
+the control plane only for changes and, in a cluster with a domain of its own
+(D113), for the login: any server answers for `<name>.<domain>`, asks galactusd
+whether the request may pass, and passes it on through the private network.
+galactusd orders the certificates for these addresses. Without such a domain,
+requests go through galactusd. Each cluster has its own lock, network and
 look, so one that is busy or gone does not hold up another.
 
 ## Security model

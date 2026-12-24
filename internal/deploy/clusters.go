@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -96,6 +97,93 @@ func (s *Service) RenameCluster(ctx context.Context, id, name string) (core.Clus
 	return c, nil
 }
 
+// checkDomain returns a domain as it is stored, or why the cluster cannot
+// have it.
+func (s *Service) checkDomain(ctx context.Context, id, domain string) (string, error) {
+	domain = strings.TrimSuffix(strings.TrimPrefix(strings.ToLower(strings.TrimSpace(domain)), "*."), ".")
+	if domain == "" {
+		return "", nil
+	}
+	if !publicHostRE.MatchString(domain) || len(domain) > 180 {
+		return "", invalidf("%q is not a domain name such as apps.example.org", domain)
+	}
+	related := func(a, b string) bool {
+		return a == b || strings.HasSuffix(a, "."+b) || strings.HasSuffix(b, "."+a)
+	}
+	// What agents wrote runs there. Next to the console it could use its
+	// passkeys and set cookies for it (preview.parseDomain).
+	u, err := url.Parse(s.cfg.PublicURL)
+	if err != nil || u.Hostname() == "" {
+		return "", invalidf("this server has no public_url, which the servers of the cluster need to check logins")
+	}
+	if ui := strings.ToLower(u.Hostname()); related(domain, ui) {
+		return "", invalidf("%s must not be the host of the console (%s), nor above or below it", domain, ui)
+	}
+	pv, _, _ := strings.Cut(strings.ToLower(strings.TrimSpace(s.cfg.PreviewDomain)), ":")
+	if pv != "" && related(domain, pv) {
+		return "", invalidf("%s must not be the preview domain (%s), nor above or below it: that one leads to this server", domain, pv)
+	}
+	cs, err := s.clusterList(ctx)
+	if err != nil {
+		return "", err
+	}
+	for _, c := range cs {
+		if c.ID != id && c.Domain == domain {
+			return "", fmt.Errorf("%w: %s is the domain of the cluster %s", core.ErrConflict, domain, c.Name)
+		}
+	}
+	svcs, err := s.clusterServices(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	for _, v := range svcs {
+		if d := underDomain(v.Spec.Domains, domain); d != "" {
+			return "", fmt.Errorf("%w: the service %s declares %s in \"domains\", and names directly under %s are to be the addresses of projects", core.ErrConflict, v.Name, d, domain)
+		}
+	}
+	return domain, nil
+}
+
+func (s *Service) SetClusterDomain(ctx context.Context, id, domain string) (core.Cluster, error) {
+	s.clustersLock.Lock()
+	defer s.clustersLock.Unlock()
+	var c core.Cluster
+	if err := kvGetJSON(ctx, s.store, nsClusters, id, &c); err != nil {
+		return c, fmt.Errorf("cluster %q: %w", id, err)
+	}
+	// Held, so that no deployment brings a service with such a name meanwhile.
+	unlock, err := s.lockClusterSoon(ctx, id)
+	if err != nil {
+		return c, err
+	}
+	defer unlock()
+	domain, err = s.checkDomain(ctx, id, domain)
+	if err != nil || domain == c.Domain {
+		return c, err
+	}
+	_, done := s.audit(core.AuditEntry{ClusterID: id, Action: "set domain", Detail: orDash(c.Domain) + " to " + orDash(domain)})
+	c.Domain = domain
+	if err := kvPutJSON(ctx, s.store, nsClusters, id, c); err != nil {
+		done("failed: " + err.Error())
+		return c, err
+	}
+	s.mu.Lock()
+	if domain == "" {
+		delete(s.domains, id)
+	} else {
+		s.domains[id] = domain
+	}
+	s.mu.Unlock()
+	done("set")
+	s.publishClusters()
+	s.background(func() {
+		// The machines have to answer the check before a certificate comes.
+		s.syncCluster(id)
+		s.wakeCerts()
+	})
+	return c, nil
+}
+
 func (s *Service) DeleteCluster(ctx context.Context, id string) error {
 	s.clustersLock.Lock()
 	defer s.clustersLock.Unlock()
@@ -131,6 +219,9 @@ func (s *Service) DeleteCluster(ctx context.Context, id string) error {
 		done("failed: " + err.Error())
 		return err
 	}
+	s.mu.Lock()
+	delete(s.domains, id)
+	s.mu.Unlock()
 	done("deleted")
 	s.publishClusters()
 	return nil

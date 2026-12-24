@@ -500,6 +500,7 @@ func TestConcurrentDeletesKeepOnePasskey(t *testing.T) {
 // destructive are the routes that need a fresh passkey confirmation.
 var destructive = []route{
 	{method: "POST", path: "/clusters/c1/machines", body: `{"name":"two","host":"h","key_id":"k1"}`, call: "Cluster.Join c1 two h k1"},
+	{method: "PUT", path: "/clusters/c1/domain", body: `{"domain":"apps.example"}`, call: `Cluster.SetDomain c1 "apps.example"`},
 	{method: "DELETE", path: "/clusters/machines/cm1", call: "Cluster.RemoveMachine cm1"},
 	{method: "DELETE", path: "/clusters/services/cs1", call: "Cluster.RemoveService cs1"},
 	{method: "POST", path: "/clusters/services/cs1/restore", body: `{"snapshot_id":"snap1"}`, call: "Cluster.Restore cs1 snap1"},

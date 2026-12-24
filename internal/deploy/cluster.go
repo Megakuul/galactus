@@ -194,10 +194,20 @@ func (s *Service) Clusters(ctx context.Context) ([]core.ClusterView, error) {
 			v.Services = append(v.Services, c)
 		}
 	}
+	for h, domains := range s.ownDomains {
+		if v := at[h.clusterID]; v != nil {
+			if i := entry(v.Services, h.projectID); i >= 0 {
+				v.Services[i].OwnDomains = slices.Clone(domains)
+			}
+		}
+	}
 	for _, a := range s.addresses {
 		if v := at[a.ClusterID]; v != nil {
 			if i := entry(v.Services, a.ProjectID); i >= 0 {
-				v.Services[i].URL = s.addressURL(a.Name)
+				v.Services[i].URL = s.urlLocked(a)
+				if d := s.domains[a.ClusterID]; d != "" {
+					v.Services[i].AddressError = s.certTries[a.Name+"."+d].err
+				}
 				v.Services[i].Published = a.Public == v.Services[i].Name
 			}
 		}
@@ -423,7 +433,7 @@ func (s *Service) RemoveMachine(ctx context.Context, id string) error {
 	_, done := s.audit(core.AuditEntry{ClusterID: m.ClusterID, Action: "remove machine", Detail: fmt.Sprintf("%s (%s)", m.Name, m.Host)})
 	// Best effort: it stops serving, and knows none of the others any more.
 	sctx, cancel := context.WithTimeout(ctx, clusterSyncTime)
-	_, err = s.rem.clusterSync(sctx, m, clusterSpec(m, []clusterMachine{m}, nil), io.Discard)
+	_, err = s.rem.clusterSync(sctx, m, clusterSpec(m, []clusterMachine{m}, nil, front{}), io.Discard)
 	cancel()
 	s.forgetMachine(ctx, m)
 	if err != nil {
@@ -515,8 +525,8 @@ WantedBy=multi-user.target
 }
 
 // proxyConfig is the Caddyfile, the same on every machine: each answers for
-// every domain and passes requests on to where the service runs.
-func proxyConfig(ms []clusterMachine, svcs []clusterService) string {
+// every domain and address and passes requests on to where the service runs.
+func proxyConfig(ms []clusterMachine, svcs []clusterService, f front) string {
 	var known, sites strings.Builder
 	for _, v := range svcs {
 		addr := serviceAddr(v, ms)
@@ -541,8 +551,8 @@ func proxyConfig(ms []clusterMachine, svcs []clusterService) string {
 	if known.Len() > 0 {
 		allow = "\t@known query" + known.String() + "\n\thandle @known {\n\t\trespond 200\n\t}\n"
 	}
-	// Certificates are fetched when somebody asks for a domain: that is the
-	// machine its DNS record points to. The others would only fail and use up
+	// Certificates for domains are fetched when somebody asks for one: that is
+	// the machine its DNS record points to. The others would only fail and use up
 	// the certificate authority's rate limit.
 	return `# Written by Galactus; changes are overwritten.
 {
@@ -559,7 +569,7 @@ http://127.0.0.1:9180 {
 		respond 404
 	}
 }
-` + sites.String()
+` + sites.String() + f.sites()
 }
 
 // peersConfig is the WireGuard configuration of m, without its private key.
@@ -581,12 +591,13 @@ func peersConfig(m clusterMachine, ms []clusterMachine) string {
 
 // clusterSpec is what m gets besides its units. routed are the services
 // requests are passed on to.
-func clusterSpec(m clusterMachine, ms []clusterMachine, routed []clusterService) syncSpec {
+func clusterSpec(m clusterMachine, ms []clusterMachine, routed []clusterService, f front) syncSpec {
 	return syncSpec{
 		Units: map[string]string{},
 		Net:   fmt.Sprintf("ADDRESS=%s/%d", m.Address, clusterNet.Bits()),
 		Peers: peersConfig(m, ms),
-		Proxy: proxyConfig(ms, routed),
+		Proxy: proxyConfig(ms, routed, f),
+		Certs: f.files(),
 	}
 }
 
@@ -603,8 +614,9 @@ func placedOn(m clusterMachine, svcs []clusterService) []clusterService {
 // syncMachines makes every machine run what svcs places on it, all at once,
 // and notes which of them answered. The caller holds the cluster lock.
 func (s *Service) syncMachines(ctx context.Context, ms []clusterMachine, svcs []clusterService, log io.Writer) map[string]error {
+	f := s.frontFor(ms, svcs)
 	return s.syncEach(ctx, ms, func(m clusterMachine) syncSpec {
-		spec := clusterSpec(m, ms, svcs)
+		spec := clusterSpec(m, ms, svcs, f)
 		for _, v := range placedOn(m, svcs) {
 			spec.Units[v.ID] = serviceUnit(v, m, ms, svcs)
 		}
@@ -727,6 +739,13 @@ func (s *Service) plan(ms []clusterMachine, svcs []clusterService, h hold, specs
 		machine[m.ID] = m
 	}
 	names := sortedKeys(specs)
+	if own := s.domainOf(h.clusterID); own != "" {
+		for _, name := range names {
+			if d := underDomain(specs[name].Domains, own); d != "" {
+				return nil, invalidf("%s wants the domain %s, but names under %s are the addresses of projects: leave it out of \"domains\", set \"public\": true, and choose the name when you deploy", name, d, own)
+			}
+		}
+	}
 	// Data cannot choose its place, so it goes first; then the big ones,
 	// while there is room for them.
 	slices.SortStableFunc(names, func(a, b string) int {
@@ -820,8 +839,9 @@ func (s *Service) switchTo(ctx context.Context, ms []clusterMachine, old, next [
 		}
 	}
 	first := slices.DeleteFunc(slices.Clone(ms), func(m clusterMachine) bool { return !touched[m.ID] })
+	f := s.frontFor(ms, old)
 	errs := s.syncEach(s.ctx, first, func(m clusterMachine) syncSpec {
-		spec := clusterSpec(m, ms, old)
+		spec := clusterSpec(m, ms, old, f)
 		for _, v := range placedOn(m, next) {
 			spec.Units[v.ID] = serviceUnit(v, m, ms, next)
 		}

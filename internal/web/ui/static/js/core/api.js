@@ -523,6 +523,7 @@ export const clusters = {
   list: (o) => list('/clusters', o),
   create: (name) => post('/clusters', { name }),
   rename: (id, name) => put(`/clusters/${e(id)}`, { name }),
+  setDomain: (id, domain) => put(`/clusters/${e(id)}/domain`, { domain }),
   remove: (id) => del(`/clusters/${e(id)}`),
   dns: (id, o) => get(`/clusters/${e(id)}/dns`, o),
   audit: (id, limit, o) => list(`/clusters/${e(id)}/audit` + qs({ limit }), o),

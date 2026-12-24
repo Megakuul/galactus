@@ -275,6 +275,9 @@ func TestRoutes(t *testing.T) {
 		{"POST", "/clusters", obj{"name": "canary"}, 200, false, []string{"id", "name", "created_at"}},
 		{"POST", "/clusters", obj{"name": "Bad Name"}, 400, false, nil},
 		{"POST", "/clusters", obj{"name": "staging"}, 409, false, nil},
+		{"PUT", "/clusters/cluster/domain", obj{"domain": "apps.example.org"}, 200, false, []string{"id", "domain"}},
+		{"PUT", "/clusters/cluster/domain", obj{"domain": "staging.example.net"}, 409, false, nil},
+		{"PUT", "/clusters/cluster/domain", obj{"domain": ""}, 200, false, []string{"id"}},
 		{"GET", "/clusters/cl-staging/audit?limit=5", nil, 200, true, []string{"time", "cluster_id", "action", "detail", "result"}},
 		{"GET", "/deploy/targets", nil, 404, false, nil}, // from before there were several clusters
 		{"GET", "/deployments", nil, 200, true, []string{"id", "project_id", "cluster_id", "state", "commit", "started_at"}},

@@ -259,10 +259,18 @@ Added 2026-12-21 for single servers ("targets"), which D92 removed on
   server they point to is gone (D66). See STATUS for what was tried where.
 
 - R10.9 (2026-12-24) Deploying a project takes one action of the user: where,
-  and under which name of the preview domain. What the project lacks for it,
+  and under which name of the cluster's domain or the preview domain. What the project lacks for it,
   `galactus.json` included, a session adds by itself and then deploys. Agents
-  do not ask for a domain or whether to write that file. **Met** (D103); see
-  STATUS for what was not tried.
+  do not ask for a domain or whether to write that file. The user can add
+  domains of their own in the same dialog. **Met** (D103, D114); see STATUS for
+  what was not tried.
+
+- R10.10 (2026-12-24) A cluster can have a domain, set in the console, whose
+  wildcard record points to all its servers. Any of them answers for every
+  project in the cluster and passes the request on privately, so the traffic
+  does not go through the control plane. The login stays the default, a service
+  can be opened to everyone, and addresses from before keep leading to the
+  project. **Met** (D113) in the VM test; see STATUS for what was not tried.
 
 Not in the first version: GitOps pull, running a deployment on a reserved
 slice of a node, custom deploy scripts, building on a node.

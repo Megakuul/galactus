@@ -135,8 +135,7 @@ D35); the node helper can install itself as a user service and refuse
 unisolated jobs (D33, levels: D70), and the scheduler places no job on a node that does;
 projects show an icon found in their repository (D104; tried on 32 public
 repositories: 25 icons, the other 7 have no mark of their own in the tree. The
-owner's own projects cannot be reached from a session, so they were not looked
-at; galactusd logs "project icon" with the file it took, or "none found");
+owner confirmed that all of their projects show the right icon; galactusd logs "project icon" with the file it took, or "none found");
 jobs survive the loss of their machine, or too little memory, by running
 again (D36, D63); the Go build of the flake has one derivation per package
 (D62, `nix/go.nix`).
@@ -720,6 +719,15 @@ Not run: a real agent with the task (whether it packages an arbitrary project
 well), a WebSocket through an address, a certificate for one from Let's
 Encrypt, and the Discord command against Discord.
 
+### Domains of the user's own in the Deploy dialog (D114): what was run
+
+Built on 2026-12-24. Given, kept over a restart, a rollback and an agent's
+deployment, taken away, refused, and given before the project has a
+`galactus.json`: `internal/deploy` against fake servers. The field in headless
+Chromium against the demo server. Routing and certificates are those of
+declared `domains`, which `checks.cluster` covers. Not run: a real domain given
+this way.
+
 ### Services open to everyone (D109): what was run
 
 Built on 2026-12-24 (`docs/cluster.md`, "Open it to everyone").
@@ -744,7 +752,29 @@ Built on 2026-12-24 (`docs/cluster.md`, "Domains").
 - The section with and without services, copying, checking again, a check that
   fails: headless Chromium against the demo server, wide and phone-sized.
 
-Not run: a lookup of a real domain of a real cluster.
+- The lookup itself, by hand against real name servers: names with IPv4 and IPv6
+  addresses, and names that do not exist.
+
+Not run: the whole with a real cluster and its domains.
+
+### A domain per cluster (D113): what was run
+
+Built on 2026-12-24 (`docs/cluster.md`, "The domain of a cluster").
+
+- On the virtual servers of `checks.cluster`, with Pebble as the certificate
+  authority: a name that leads to several servers gets one certificate, which
+  all of them use; login, cookies, WebSocket and the redirect of the old address; opening and closing a
+  service; open addresses while the control plane is stopped; a server that
+  dies.
+- When a certificate is ordered, renewed and tried again, and what an address
+  is meanwhile: `internal/deploy/certs_test.go` with a stand-in for the
+  authority. The question about the login: `internal/preview` (`TestClusterGate`).
+- The button, the sheet, the wildcard record and the Deploy dialog: headless
+  Chromium against the demo server, wide and phone-sized. Saving the sheet was
+  not clicked there.
+
+Not run: a real domain with real DNS, a certificate from Let's Encrypt, the
+renewal of one on servers, and a browser going to the next server when one is gone.
 
 On nodes with a long working directory the tests that use Unix sockets need a
 short one: `galactus run -- bash -c 'export TMPDIR=/tmp; go test ...'`.
@@ -843,9 +873,9 @@ console in headless Chromium against the demo server, desktop and phone-sized:
 paste, drop, the file picker, removing, the picture view, a download, an idea's
 files in the new session also after a reload, a refused question. Not tried: a
 real model looking at a picture through Ask, Safari, Firefox, a real phone.
-`TestStartWithFiles` (files with the first message of a session) passes without
-the sandbox only; its `sandbox=true` case has not run anywhere yet, because
-nodes refuse a bubblewrap inside their container. The full suites ran on a node
+`TestStartWithFiles` (files with the first message of a session) passes in
+the real sandbox too, run on the server; nodes refuse a bubblewrap inside their
+container, so its `sandbox=true` case fails there. The full suites ran on a node
 beside the same tests on `main`: nothing else fails that does not fail there.
 `TestHostileNodeIsBounded` fails now and then on both.
 
@@ -878,11 +908,11 @@ beside the same tests on `main`: nothing else fails that does not fail there.
 ### Pictures before building (D107): what was run
 
 - Real, on 2026-12-24: an Antigravity 1.6.2 delegate generated a picture and
-  copied it into the working tree of its parent (1344x756, JPEG). Two runs of
-  `galactus imagine` afterwards reached the image model and were refused, by the
-  account's quota for pictures and by a lack of capacity at Google; both ended
-  with exit 69 and Google's text. **A run of `galactus imagine` that ends with
-  real pictures has not been seen**; with a stand-in for the agent it is tested.
+  copied it into the working tree of its parent (1344x756, JPEG).
+- Real, with the installed control plane: `galactus imagine` with two variants
+  made two pictures, each true to its variant. Two earlier runs were refused, by
+  the account's quota for pictures and by a lack of capacity at Google; both
+  ended with exit 69 and Google's text.
 - Real: a Codex delegate given a picture with `--file` described what it shows.
   **Not run:** a whole project from the first request over the pick to the
   finished build, and whether agents choose to show pictures when they should.

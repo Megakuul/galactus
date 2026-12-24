@@ -123,43 +123,57 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "no such preview")
 		return
 	}
+	// The project moved to the domain of its cluster. Links to where it was
+	// go on working; not for good, as the domain can be taken away again.
+	if own := s.origin(id); isApp(p) && p.URL != own {
+		ownHeaders(w.Header())
+		w.Header().Set("Location", p.URL+r.URL.RequestURI())
+		w.WriteHeader(http.StatusTemporaryRedirect)
+		return
+	}
+	if r, done, ok := s.admit(w, r, p); ok {
+		defer done()
+		s.forward(w, r, p)
+	}
+}
 
+// admit decides whether a request may reach p. If not, it has answered it. If
+// so, done has to be called when the request is over, and the context of the
+// request returned ends earlier when its access does.
+func (s *Service) admit(w http.ResponseWriter, r *http.Request, p core.Preview) (_ *http.Request, done func(), ok bool) {
 	// Everything under /__galactus belongs to the gate and never reaches the
 	// previewed app, so the app cannot be handed a token by any spelling of
 	// the path that net/http decodes to it.
 	if path := r.URL.Path; path == reservedPrefix || strings.HasPrefix(path, reservedPrefix+"/") {
 		if path == authPath {
 			s.exchange(w, r, p)
-			return
+			return nil, nil, false
 		}
 		fail(w, http.StatusNotFound, "not found")
-		return
+		return nil, nil, false
 	}
 
 	// Open to everyone: there is no access of the user's that another site
 	// could abuse (checkRequest), and who may call the app is its own business.
 	if ctx, done, ok := s.attachPublic(r.Context(), p); ok {
-		defer done()
-		s.forward(w, r.WithContext(context.WithValue(ctx, publicKey{}, true)), p)
-		return
+		return r.WithContext(context.WithValue(ctx, publicKey{}, true)), done, true
 	}
 
 	key, g, ok := s.authorize(r, p)
 	if !ok {
-		s.unauthenticated(w, r, id)
-		return
+		s.unauthenticated(w, r, p.ID)
+		return nil, nil, false
 	}
-	if msg := s.checkRequest(r, id); msg != "" {
+	if msg := s.checkRequest(r, p.URL); msg != "" {
 		fail(w, http.StatusForbidden, msg)
-		return
+		return nil, nil, false
 	}
 	ctx, done, ok := s.attach(r.Context(), key, g)
 	if !ok {
-		s.unauthenticated(w, r, id)
-		return
+		s.unauthenticated(w, r, p.ID)
+		return nil, nil, false
 	}
-	defer done()
-	s.forward(w, r.WithContext(ctx), p)
+	return r.WithContext(ctx), done, true
 }
 
 // forward passes a request on that may reach p.
@@ -242,9 +256,8 @@ func (s *Service) expired(w http.ResponseWriter, id string) {
 // include another's scripts, post to it and open WebSockets to it with the
 // user's cookie attached.
 //
-// Allowed: the app's own requests, and top-level navigations from anywhere.
-func (s *Service) checkRequest(r *http.Request, id string) string {
-	own := s.origin(id)
+// Allowed: the app's own requests (own is its origin), and top-level navigations from anywhere.
+func (s *Service) checkRequest(r *http.Request, own string) string {
 	ws := isWebSocketUpgrade(r)
 	origin := r.Header.Get("Origin")
 	// A WebSocket handshake is not subject to the same-origin policy, and

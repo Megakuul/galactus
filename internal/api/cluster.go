@@ -97,6 +97,27 @@ func (s *Server) renameCluster(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// setClusterDomain needs a confirmation: whoever has the domain gets the
+// logins to what is behind it.
+func (s *Server) setClusterDomain(w http.ResponseWriter, r *http.Request) {
+	c := s.clusters(w)
+	if c == nil || !s.requireFresh(w, r) {
+		return
+	}
+	var in struct {
+		Domain string `json:"domain"`
+	}
+	if !readJSON(w, r, &in, false) {
+		return
+	}
+	v, err := c.SetClusterDomain(r.Context(), r.PathValue("id"), in.Domain)
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, v)
+}
+
 // deleteCluster needs no confirmation: only an empty cluster can go.
 func (s *Server) deleteCluster(w http.ResponseWriter, r *http.Request) {
 	s.clusterDo(w, r, false, func(c core.Clusters, id string) error { return c.DeleteCluster(r.Context(), id) })

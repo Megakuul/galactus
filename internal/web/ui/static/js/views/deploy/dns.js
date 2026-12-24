@@ -37,15 +37,15 @@ export function dnsSection(s, id) {
     const noAddress = machines.filter((m) => !dns.records.some((r) => r.machine_id === m.id));
     mount(out,
       h('p', { class: 'muted small dns-intro' }, 'For host names of your own: create these records where you manage the domain. Each server answers for every domain of the cluster, so one is enough. ',
-        dns.domains.length ? '' : ['A project gets such a domain with ', h('code', null, '"domains"'), ' in its galactus.json; you can create the record before that. '],
-        'Addresses under the preview domain need no record.'),
+        dns.domains.some((d) => d.project_id) ? '' : ['A project gets such a domain in the Deploy dialog; you can create the record before that. '],
+        cluster.domain ? ['The addresses of projects are under ', h('span', { class: 'mono' }, cluster.domain), ': its wildcard name gets the records of every server.'] : 'Addresses under the preview domain need no record.'),
       h('div', { class: 'dns-box' }, h('table', { class: 'dns' },
         h('thead', null, h('tr', null, ['Name', 'Type', 'Value', 'Now'].map((t) => h('th', { scope: 'col' }, t)))),
         h('tbody', null,
           dns.domains.map((d) => {
             const st = domainStatus(d, machines, dns.records);
             return rows(() => value(d.domain, `Copy the name ${d.domain}`), st.records,
-              [pill(...st.pill), h('span', { class: 'dns-why' }, st.why, ' ', h('span', { class: 'faint' }, data.projectName(d.project_id)))]);
+              [pill(...st.pill), h('span', { class: 'dns-why' }, st.why, ' ', h('span', { class: 'faint' }, d.project_id ? data.projectName(d.project_id) : 'addresses of projects'))]);
           }),
           rows(() => h('span', { class: 'muted' }, dns.domains.length ? 'any other domain' : 'your domain'), best,
             others.length ? h('span', { class: 'dns-why' }, 'Or another server: ', others.map(([m, own]) => `${m.name} (${own.map((r) => r.value).join(', ')})`).join(', ')) : null)))),
@@ -76,7 +76,7 @@ export function dnsSection(s, id) {
   el.update = (c) => {
     cluster = c;
     if (!c.machines.length) return;
-    const now = JSON.stringify([c.machines.map((m) => [m.id, m.name, m.host, m.reachable, m.drained]), c.services.map((v) => [v.project_id, v.spec.domains])]);
+    const now = JSON.stringify([c.domain, c.machines.map((m) => [m.id, m.name, m.host, m.reachable, m.drained]), c.services.map((v) => [v.project_id, v.spec.domains])]);
     if (now === asked) return;
     asked = now;
     load();

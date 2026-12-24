@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -306,7 +307,7 @@ func TestDeployCommand(t *testing.T) {
 		t.Fatal("deployed without confirmation")
 	}
 	h.bot.onInteraction(h.componentClick("eph", ch, cidConfirm+confirmToken(t, h.api.lastResponse())))
-	if len(h.deploys.requests) != 1 || h.deploys.requests[0] != (core.DeployRequest{ProjectID: "proj1", Cluster: "c1"}) {
+	if len(h.deploys.requests) != 1 || !reflect.DeepEqual(h.deploys.requests[0], core.DeployRequest{ProjectID: "proj1", Cluster: "c1"}) {
 		t.Fatalf("requests = %+v", h.deploys.requests)
 	}
 	if c := h.lastWebEdit(); !strings.Contains(c, "Deploying `0123456`") || !strings.Contains(c, "<#"+ch+">") {

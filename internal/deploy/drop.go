@@ -90,8 +90,22 @@ func (s *Service) DropProject(ctx context.Context, projectID string) error {
 	s.mu.Unlock()
 	for _, name := range names {
 		note(s.store.KVDelete(ctx, nsAddresses, name))
+		note(s.dropCerts(name))
 	}
 	s.addressLock.Unlock()
+
+	s.mu.Lock()
+	var own []hold
+	for h := range s.ownDomains {
+		if h.projectID == projectID {
+			own = append(own, h)
+			delete(s.ownDomains, h)
+		}
+	}
+	s.mu.Unlock()
+	for _, h := range own {
+		note(s.store.KVDelete(ctx, nsOwnDomains, ownDomainsKey(h)))
+	}
 
 	audits, err := s.store.KVList(ctx, nsAudit)
 	note(err)
