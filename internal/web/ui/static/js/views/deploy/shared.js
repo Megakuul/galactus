@@ -183,9 +183,10 @@ export async function openDeploySheet(ctx, { projectID = '', clusterID = '', ref
     const clusterField = checkedField('Cluster', clusterSel);
 
     // The name of the project's address; empty leaves it to the server.
-    const domain = data.meta.value?.preview_domain || '';
+    const domainNow = () => data.clusters.get(clusterSel.value)?.domain || data.meta.value?.preview_domain || '';
+    const suffix = h('span', { class: 'mono muted' });
     const nameIn = textInput({ class: 'input mono grow', maxlength: '63', 'aria-label': 'Address' });
-    const nameField = checkedField('Address', h('div', { class: 'dp-address' }, nameIn, h('span', { class: 'mono muted' }, `.${domain}`)),
+    const nameField = checkedField('Address', h('div', { class: 'dp-address' }, nameIn, suffix),
       'Where the project is reachable, behind your Galactus login unless you make its service public. It keeps the address until you change it here.');
     // Host names of the user's own, only sent when changed here.
     const domainsIn = textInput({ class: 'input mono', placeholder: 'app.example.org', inputmode: 'url', autocapitalize: 'none', spellcheck: 'false' });
@@ -195,6 +196,8 @@ export async function openDeploySheet(ctx, { projectID = '', clusterID = '', ref
     domainsIn.addEventListener('input', () => { domainsTyped = true; domainsField.setError(''); });
     let typed = false;
     const suggest = () => {
+      suffix.textContent = `.${domainNow()}`;
+      nameField.hidden = !domainNow();
       const p = data.projects.get(projectSel.value);
       const url = projectURL(data.clusters.get(clusterSel.value), projectSel.value);
       if (!typed) nameIn.value = url ? new URL(url).hostname.split('.')[0] : '';
@@ -221,13 +224,13 @@ export async function openDeploySheet(ctx, { projectID = '', clusterID = '', ref
       const wrong = address && addressProblem(address);
       if (wrong) nameField.setError(wrong);
       const domains = readDomains(domainsIn.value);
-      const wrongDomain = domainsTyped ? domainsProblem(domains, domain) : '';
+      const wrongDomain = domainsTyped ? domainsProblem(domains, data.meta.value?.preview_domain, cluster?.domain) : '';
       if (wrongDomain) domainsField.setError(wrongDomain);
       if (!projectSel.value || !cluster || wrong || wrongDomain) return;
       const d = await busy(go, async () => {
         errEl.replaceChildren();
         try {
-          return await api.deploy.start({ project_id: projectSel.value, session_id: session ? session.id : undefined, cluster: cluster.id, ref: refIn.value.trim(), address: address || undefined, domains: domainsTyped ? domains : undefined, skip_backup: skip.input.checked });
+          return await api.deploy.start({ project_id: projectSel.value, session_id: session ? session.id : undefined, cluster: cluster.id, ref: refIn.value.trim(), address: (domainNow() && address) || undefined, domains: domainsTyped ? domains : undefined, skip_backup: skip.input.checked });
         } catch (err) {
           if (err.status !== 409) throw err;
           // The refusal may be about something else than another deployment.
@@ -254,7 +257,7 @@ export async function openDeploySheet(ctx, { projectID = '', clusterID = '', ref
       body: h('form', { class: 'dp-form', id: formID, onsubmit: submit, novalidate: true },
         session ? h('p', { class: 'muted small' }, 'Deploys the tip of ', h('span', { class: 'mono' }, session.branch || 'the session branch'), '.') : projectField,
         clusterField,
-        domain ? nameField : null,
+        nameField,
         domainsField,
         session ? null : field('Commit or ref', refIn, 'A commit hash, branch or tag. Empty deploys the tip of the default branch.'),
         h('div', { class: 'dp-box' }, setting('Skip the backup', 'Services that keep data are backed up first, and a failed backup stops the deploy.', skip)),

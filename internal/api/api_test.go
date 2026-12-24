@@ -114,6 +114,7 @@ var routes = []route{
 	{"GET", "/clusters", "", "Cluster.List", `"services":[]`, true},
 	{"POST", "/clusters", `{"name":" spare "}`, `Cluster.Create "spare"`, `"id":"c-new"`, true},
 	{"PUT", "/clusters/c1", `{"name":"other"}`, `Cluster.Rename c1 "other"`, `"name":"other"`, true},
+	{"PUT", "/clusters/c1/domain", `{"domain":"apps.example"}`, `Cluster.SetDomain c1 "apps.example"`, `"domain":"apps.example"`, true},
 	{"DELETE", "/clusters/c1", "", "Cluster.Delete c1", "{}", true},
 	{"GET", "/clusters/c1/dns", "", "Cluster.DNS c1", `"state":"missing","records":[],"others":[]`, true},
 	{"GET", "/clusters/c1/audit?limit=20", "", "Deploy.Audit c1 20", `"action":"deploy"`, true},

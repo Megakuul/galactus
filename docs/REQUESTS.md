@@ -519,7 +519,7 @@ Asked whether the dialog should have a switch "open to everyone": "no just
 deploy to preview domain if i use deploy and allow me optionally to add another
 domain."
 
-**Audit:** [x] The dialog has the optional field **Another domain** (D113,
+**Audit:** [x] The dialog has the optional field **Another domain** (D114,
 `docs/cluster.md`, "Domains"), and no such switch.
 
 ### Written down as an idea, started 2026-12-24 (project icons)
@@ -585,3 +585,11 @@ Show clearly in the web console where to point the DNS records of a cluster's do
 **Audit:** [x] The section **DNS records** on the cluster's page, between its
 servers and its services (`docs/cluster.md`, "Domains"). What was tested is in
 `docs/STATUS.md`.
+
+### Written down as an idea, started 2026-12-24 (a domain per cluster)
+Overhaul the addresses of deployed projects: configure the domain per cluster instead of using the one preview domain fixed on the Galactus server. Wanted: each cluster has its own domain, set in the console, whose wildcard DNS record points to all nodes of that cluster. Whichever node gets a request passes it internally to the node running the service. Traffic of deployed projects then no longer goes through the Galactus server. To solve: certificates with several nodes, the login as the default (with the "public" switch), existing addresses and clusters without a domain; previews can stay.
+
+**Audit:** [x] **Domain** on the cluster's page (D113, `docs/cluster.md`, "The
+domain of a cluster"). [x] Certificates, login, public addresses, redirect of
+old ones. [ ] Not yet used with a real domain and Let's Encrypt. What was tested
+is in `docs/STATUS.md`.

@@ -222,23 +222,62 @@ should run now, and stops the rest.
 
 ## The address of a project
 
-With a [preview domain](deploy.md) configured, every deployed project is
-reachable at `<name>.<preview domain>`. You choose the name in the Deploy
-dialog; otherwise it is made from the project's name, with the cluster's name
-or a number behind it if that is taken. The project keeps it, whoever deploys
-next, until you change it there. A changed name works at once, and the one
-before stops. A project has an address of its own in each cluster.
+Every deployed project is reachable at a name of its own. You choose the name in
+the Deploy dialog; otherwise it is made from the project's name, with the
+cluster's name or a number behind it if that is taken. The project keeps it,
+whoever deploys next, until you change it there; the name before stops then. A
+project has an address of its own in each cluster, and no name exists twice.
 
-There is nothing to set up: the wildcard record and the certificates are those
-of the previews. The control plane answers for the name and passes requests on
-to the machine the service is on, over an SSH connection to it, also after the
-service has moved. Two things follow:
+Which domain the name is under depends on the cluster:
 
-- **It needs a Galactus login** with access to the project, like a preview
-  (D18), until you [open it to everyone](#open-it-to-everyone).
-- It does not answer while the control plane is away. [Domains of your own](#domains) do.
+| The cluster | Address | Who answers |
+|---|---|---|
+| has a [domain](#the-domain-of-a-cluster) | `<name>.<its domain>` | its servers, any of them |
+| has none | `<name>.<preview domain>` ([deploy.md](deploy.md)) | the control plane, which passes everything on over SSH; nothing works while it is away |
 
-The app sees its public name in `Host`, and `X-Forwarded-Proto`.
+**It needs a Galactus login** with access to the project, like a preview (D18),
+until you [open it to everyone](#open-it-to-everyone). The app sees its public
+name in `Host`, and `X-Forwarded-Proto`, but none of Galactus' cookies. Cookies it
+sets are for its own name only.
+
+### The domain of a cluster
+
+Set it with **Domain** next to the cluster's name (Deploy > Clusters), for
+example `apps.example.org`. It takes an administrator or maintainer and a
+passkey confirmation. Then create the wildcard record `*.apps.example.org` with the addresses of
+**all** servers of the cluster; **DNS records** on the same page lists them and
+says which are missing. Whichever server gets a request passes it on to the one
+the service runs on, through the private network. With several addresses in the
+DNS, browsers try the next one when a server is gone. When you add or remove a server, change
+the records too.
+
+- **Existing addresses move by themselves**, each when its certificate is there,
+  which is about a minute after the DNS is right. Until then a project stays
+  reachable under the preview domain, so nothing breaks if the DNS comes later. Afterwards the old
+  address redirects to the new one. If something is wrong, the service says what.
+- Without a preview domain an address works from the moment it has its
+  certificate.
+- Take the domain away, and the addresses are under the preview domain again.
+  Change it, and those under the old one stop.
+- It may not be the host of the console or the preview domain, nor above or
+  below one of them, nor the domain of another cluster. Names directly under it cannot be used in `domains`.
+
+**Certificates.** The certificate authority's check can reach any server, so
+none of them asks for a certificate. The control plane does; every server
+passes the check (`http://<name>/.well-known/acme-challenge/`) on to it, and it
+gives the finished certificate to all servers. It first makes the check itself
+and orders nothing while the name does not lead to the cluster. There is one
+certificate per project, however many servers you have; Let's Encrypt gives out
+50 new ones per week for a registered domain. They are renewed when a third of
+their life is left. After an order that failed, it waits between 15 minutes and three hours. Port 80 has to be open.
+
+**The login.** A server sends the headers of each request to the control plane
+(`public_url`), which says whether the browser is logged in. Bodies and answers
+do not go there. So the servers must reach the control plane, and while it is
+away only addresses that are open to everyone work. A WebSocket is checked when it
+opens and is ended after an hour at the latest; after a logout it can live that long.
+
+The servers need no update for this: all of it is in the proxy's configuration.
 
 ### Open it to everyone
 
@@ -254,10 +293,13 @@ which only says which service the address leads to.
   another name, when the service is removed, and when another project gets the
   name. The log of the deployment says so.
 - Switched off, open connections of visitors end as well.
-- The app decides who may do what: requests from other sites reach it. It is
-  not told the address of the visitor. If it does not answer, visitors are not told why.
-- All traffic goes through the control plane, and nothing limits its rate. For
-  a site with many visitors use a [domain of your own](#domains).
+- If a server does not answer when you switch it off, you are told: until it
+  answers again, it still lets everyone in.
+- The app decides who may do what: requests from other sites reach it. If it
+  does not answer, visitors are not told why.
+- Nothing limits the rate of requests. Without a domain of the cluster, all traffic
+  goes through the control plane, and the app is not told the address of the visitor.
+  Give the cluster a domain for a site with many visitors.
 
 ## Domains
 
@@ -267,11 +309,13 @@ that the address leads to. The project keeps it for later deployments, also by a
 rollbacks, until you change or empty the field. A domain that belongs to a certain service
 can be declared in `galactus.json` instead (`domains`). **Everyone can open a
 domain of your own**: the servers answer for it themselves, without the
-Galactus login, so it also works while the control plane is away.
+Galactus login, so it also works while the control plane is away. It does not
+depend on the [domain of the cluster](#the-domain-of-a-cluster) and cannot be a name under it.
 
 Every server runs a reverse proxy (Caddy) that knows all domains of its cluster and passes
 requests on through the private network. So point the DNS records of your
-domains to any one of that cluster's servers. That server fetches the certificates from
+domains to exactly one of that cluster's servers: it asks for the certificate itself, and
+with several the check could reach another one. That server fetches the certificates from
 Let's Encrypt when the first request arrives.
 
 **DNS records** on the page of the cluster (Deploy > Clusters) lists the records
@@ -282,7 +326,7 @@ a service has it also says where the domain points now:
 | Shown | Meaning |
 |---|---|
 | points here | every address is a server of this cluster that answers |
-| partly here | there are also records that lead elsewhere, or to a server that does not answer |
+| partly here | there are also records that lead elsewhere, or to a server that does not answer; for the domain of the cluster also: a server is missing |
 | server down | it points only to servers of the cluster that do not answer |
 | points elsewhere | no address is a server of this cluster. This is also shown for a proxy, load balancer or floating address in front of the servers, and is fine then |
 | no record | the name has no address |
@@ -370,6 +414,7 @@ if it was refused. It keeps the newest 5000 entries per cluster.
 | `/var/lib/galactus-cluster` | the private key of the network, peers, Caddyfile, and links that keep the packages from being garbage-collected |
 | `galactus-cluster-net.service` | WireGuard, interface `galactus0`, 10.87.0.0/24 |
 | `galactus-cluster-proxy.service` | Caddy |
+| `/var/lib/private/galactus-cluster-proxy/certs` | certificates for the cluster's domain, for the proxy only |
 | `/var/lib/galactus-deploy/projects/<project>/src/<commit>` | the source that was built |
 | `/var/lib/galactus-deploy/projects/<service id>` | script, credentials and result of the scheduled backup |
 | `galactus-backup.timer` | runs those backups; its schedule is a drop-in Galactus writes |
@@ -395,6 +440,7 @@ On the control plane, under `<data_dir>/deploy` (0700):
 | `cm/` | sockets of shared SSH connections |
 | `logs/<deployment id>.log` | output of deployments |
 | `cluster/` | source of the commits that run |
+| `certs/` | certificates and keys for addresses under the domains of clusters, and the account at the certificate authority |
 | `git/` | empty repository used to export commits, so that nothing in a session's own git configuration runs here |
 
 Snapshots carry the tags `galactus`, `project=<service id>`,
@@ -419,7 +465,7 @@ With the system `ssh`, started with exactly these properties:
 | `ControlMaster=auto`, `ControlPath`, `ControlPersist=60` | one connection is reused |
 | `ConnectTimeout=15`, `ServerAliveInterval=15`, `ServerAliveCountMax=3` | a dead server is noticed within a minute |
 
-Requests to the address of a project are the exception: galactusd carries them
+Requests to the address of a project under the preview domain are the exception: galactusd carries them
 over one SSH connection per machine that it opens itself, with the same key and
 the same pinned host key, instead of a process per connection.
 
@@ -433,8 +479,8 @@ shell, and secrets are in no process list.
   halfway, moves, failover, emptying and restarts of galactusd, against fake
   servers; the scripts themselves run in a real shell.
 - `nix build -L .#checks.x86_64-linux.cluster`: three virtual servers with real
-  WireGuard, Caddy, systemd and restic, one of which dies, and a second, empty
-  cluster. Needs KVM.
+  WireGuard, Caddy, systemd and restic, one of which dies, a second, empty
+  cluster, and a certificate authority (Pebble) for the domain of the cluster. Needs KVM.
 - `just test-rollout`: among others `TestClusterInstall` and
   `TestServerInstallOddKeys`, which install a virtual server, from a rescue
   system and from a running one with its SSH keys in an unusual place, and add

@@ -32,15 +32,22 @@ export const ownDomains = (cluster, projectID) => cluster?.services.find((v) => 
 export const readDomains = (text) => [...new Set(String(text || '').toLowerCase().split(/[\s,;]+/).map((d) => d.replace(/^https?:\/\//, '').replace(/[/?#].*$/, '').replace(/\.$/, '')).filter(Boolean))];
 
 /** Why `domains` cannot lead to a project, or ''. */
-export function domainsProblem(domains, preview) {
+export function domainsProblem(domains, preview, clusterDomain) {
   for (const d of domains) {
     if (d.length > 253 || !/^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(d)) return `“${d}” is not a full host name like app.example.org.`;
     if (preview && (d === preview || d.endsWith(`.${preview}`))) return `${d} is under the preview domain: use the address for that.`;
+    if (clusterDomain && d.slice(d.indexOf('.') + 1) === clusterDomain) return `${d} is under the cluster’s domain: use the address for that.`;
   }
   return '';
 }
 
-/** The name a project gets under the preview domain when none is chosen, as the server makes it. */
+/** What was typed as a cluster's domain, without the wildcard. */
+export const domainOf = (v) => String(v || '').trim().toLowerCase().replace(/^\*\./, '').replace(/\.$/, '');
+
+/** Why a cluster cannot have this domain, or ''. Empty takes it away. */
+export const domainProblem = (v) => (!v || /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(v) ? '' : 'A domain name such as apps.example.org, without https://.');
+
+/** The name a project gets as its address when none is chosen, as the server makes it. */
 export const addressName = (name) => String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 50).replace(/^-+|-+$/g, '') || 'app';
 
 /** Why `name` cannot be a project's address, or ''. */

@@ -27,6 +27,7 @@ import (
 	"github.com/megakuul/galactus/internal/config"
 	"github.com/megakuul/galactus/internal/core"
 	"github.com/megakuul/galactus/internal/deploy"
+	"github.com/megakuul/galactus/internal/preview"
 )
 
 const projectID = "demo"
@@ -135,6 +136,8 @@ type noBus struct{}
 func (noBus) Publish(string, any)                               {}
 func (noBus) Subscribe(...string) (<-chan core.Message, func()) { return nil, func() {} }
 
+type noNodes struct{ core.Nodes }
+
 func printJSON(v any) {
 	b, _ := json.MarshalIndent(v, "", "  ")
 	fmt.Println(string(b))
@@ -156,10 +159,12 @@ func run() error {
 	ref := flag.String("ref", "", "commit to deploy")
 	skipBackup := flag.Bool("skip-backup", false, "skip the backup before a deploy")
 	cancelOn := flag.String("cancel-on", "", "cancel the deployment when its log contains this")
+	publicURL := flag.String("public-url", "http://control.test:8080", "where serve is reached")
+	acme := flag.String("acme", "", "directory of the certificate authority")
 	flag.Parse()
 	args := flag.Args()
 	if len(args) == 0 {
-		return errors.New("usage: deploy-vmtest [flags] keygen|create|delete|join|cluster|deploy|rollback|set-backups|backup|snapshots|restore|ask|status|audit|list|move|drain|watch ... (a cluster comes first where one is meant)")
+		return errors.New("usage: deploy-vmtest [flags] keygen|create|delete|join|cluster|deploy|rollback|set-backups|backup|snapshots|restore|ask|serve|status|audit|list|move|drain|watch ... (a cluster comes first where one is meant)")
 	}
 	arg := func(i int) string {
 		if len(args) > i {
@@ -177,6 +182,7 @@ func run() error {
 	cfg := config.Default()
 	cfg.DataDir = *data
 	cfg.PreviewDomain = "preview.test"
+	cfg.PublicURL, cfg.ACMEDirectory = *publicURL, *acme
 	cfg.BackupProduction = config.Backup{Repository: *prodRepo, PasswordFile: *prodPwFile, Schedule: *schedule}
 	svc, err := deploy.New(cfg, kv, oneProject{repo: filepath.Join(*data, "projects", projectID, "repo.git")}, nil, noBus{})
 	if err != nil {
@@ -264,6 +270,41 @@ func run() error {
 		defer res.Body.Close()
 		_, err = io.Copy(os.Stdout, res.Body)
 		return err
+	case "serve": // serve CLUSTER DOMAIN: gives it the domain and does for its machines what galactusd does
+		gate, err := preview.New(cfg, kv, noNodes{}, noBus{})
+		if err != nil {
+			return err
+		}
+		defer gate.Close()
+		gate.UseApps(svc)
+		mux := http.NewServeMux()
+		answer := func(w http.ResponseWriter, said string, err error) {
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			fmt.Fprintln(w, said)
+		}
+		// These two stand for the console.
+		mux.HandleFunc("/login/{name}", func(w http.ResponseWriter, r *http.Request) {
+			to, err := gate.OpenURL(r.Context(), r.PathValue("name"), "vmtest")
+			answer(w, to, err)
+		})
+		mux.HandleFunc("/publish/{service}/{public}", func(w http.ResponseWriter, r *http.Request) {
+			v, err := service(arg(1), r.PathValue("service"))
+			if err == nil {
+				err = svc.PublishService(r.Context(), v.ID, r.PathValue("public") == "on")
+			}
+			answer(w, "ok", err)
+		})
+		c, err := svc.Cluster(ctx, arg(1))
+		if err == nil {
+			_, err = svc.SetClusterDomain(ctx, c.ID, arg(2))
+		}
+		if err != nil {
+			return err
+		}
+		return http.ListenAndServe(":8080", gate.Route(mux))
 	case "create": // create CLUSTER
 		c, err := svc.CreateCluster(ctx, arg(1))
 		if err != nil {

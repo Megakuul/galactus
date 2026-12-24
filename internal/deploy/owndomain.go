@@ -83,6 +83,9 @@ func (s *Service) wantedDomains(h hold, want []string, svcs []clusterService) ([
 	if u, err := url.Parse(s.cfg.PublicURL); err == nil {
 		console = strings.ToLower(u.Hostname())
 	}
+	s.mu.Lock()
+	clusters := slices.Collect(maps.Values(s.domains))
+	s.mu.Unlock()
 	out := []string{}
 	for _, d := range want {
 		switch {
@@ -92,6 +95,11 @@ func (s *Service) wantedDomains(h hold, want []string, svcs []clusterService) ([
 			return nil, invalidf("%s is under the preview domain, which leads to Galactus: choose the project's address for that", d)
 		case d == console:
 			return nil, invalidf("%s is the address of Galactus itself", d)
+		}
+		for _, c := range clusters {
+			if underDomain([]string{d}, c) != "" {
+				return nil, invalidf("%s is under %s, the domain of a cluster, where projects have their addresses: choose the project's address for that", d, c)
+			}
 		}
 		for _, v := range svcs {
 			if v.ProjectID != h.projectID && slices.Contains(v.Spec.Domains, d) {

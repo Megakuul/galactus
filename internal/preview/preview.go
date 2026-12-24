@@ -13,6 +13,7 @@
 package preview
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -55,16 +56,21 @@ var (
 	domainRe = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 )
 
-// Apps are the deployed projects that have a name of their own under the
-// preview domain. They are served like previews, behind the same login unless
-// the user opened them to everyone, but are not in the registry:
-// internal/deploy knows them.
+// Apps are the deployed projects that have a name of their own. They are
+// behind the same login as previews unless the user opened them to everyone,
+// but are not in the registry: internal/deploy knows them. Under the preview
+// domain they are served like previews; where the cluster has a domain, its
+// machines serve them and only ask who may pass (clustergate.go).
 type Apps interface {
-	// App returns the project that has the name, and whether everyone may
-	// open it. After a change core.TopicClusters is published.
-	App(name string) (projectID string, public, ok bool)
+	// App returns what has the name. After a change core.TopicClusters is
+	// published.
+	App(name string) (core.DeployedApp, bool)
+	// AppAt returns the name of the project that a cluster serves at host.
+	AppAt(host string) (name string, ok bool)
 	// DialApp connects to what runs for it now.
 	DialApp(ctx context.Context, name string) (net.Conn, error)
+	// ACMEResponse is the answer to a certificate authority's check.
+	ACMEResponse(token string) (string, bool)
 }
 
 // Service implements core.Previews and serves the preview hosts.
@@ -271,13 +277,17 @@ func (s *Service) HostAllowed(host string) bool {
 	return ok
 }
 
-// Route returns a handler that sends requests for preview hosts to Handler
-// and everything else to main. cmd/galactusd puts it on the HTTP listener.
+// Route returns a handler that sends requests for preview hosts to Handler,
+// answers the clusters (clustergate.go), and sends everything else to main. cmd/galactusd puts it on the HTTP listener.
 func (s *Service) Route(main http.Handler) http.Handler {
 	previews := s.Handler()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if s.Hosts(r.Host) {
 			previews.ServeHTTP(w, r)
+			return
+		}
+		if s.apps != nil && (r.URL.Path == core.ClusterGatePath || strings.HasPrefix(r.URL.Path, core.ClusterGatePath+"/")) {
+			s.serveClusterGate(w, r)
 			return
 		}
 		main.ServeHTTP(w, r)
@@ -298,11 +308,11 @@ func (s *Service) appNamed(name string) (core.Preview, bool) {
 	if s.apps == nil {
 		return core.Preview{}, false
 	}
-	project, _, ok := s.apps.App(name)
+	a, ok := s.apps.App(name)
 	if !ok {
 		return core.Preview{}, false
 	}
-	return core.Preview{ID: name, ProjectID: project, URL: s.origin(name)}, true
+	return core.Preview{ID: name, ProjectID: a.ProjectID, URL: cmp.Or(a.Origin, s.origin(name))}, true
 }
 
 // isApp tells a deployed project from a preview, which is on a node.
@@ -314,8 +324,8 @@ func (s *Service) isPublic(p core.Preview) bool {
 	if s.apps == nil || !isApp(p) {
 		return false
 	}
-	project, public, ok := s.apps.App(p.ID)
-	return ok && public && project == p.ProjectID
+	a, ok := s.apps.App(p.ID)
+	return ok && a.Public && a.ProjectID == p.ProjectID
 }
 
 // ---------------------------------------------------------------- registry

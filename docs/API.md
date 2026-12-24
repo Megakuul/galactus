@@ -226,12 +226,13 @@ Types are in `internal/core/deploy.go`.
 | POST | `/deploy/keys` | `{"name"}` generates -> `SSHKey` |
 | POST | `/deploy/keys/import` | `{"name", "private_key"}` -> `SSHKey` |
 | DELETE | `/deploy/keys/{id}` | 409 while a machine uses it -> `{}` |
-| GET | `/clusters` | -> `[ClusterView]`, by name: `{"id", "name", "created_at", "machines": [ClusterMachine], "services": [ClusterService]}` (docs/cluster.md) |
+| GET | `/clusters` | -> `[ClusterView]`, by name: `{"id", "name", "domain"?, "created_at", "machines": [ClusterMachine], "services": [ClusterService]}` (docs/cluster.md) |
 | POST | `/clusters` | `{"name"}` -> `Cluster`; 409 when the name is taken |
 | PUT | `/clusters/{id}` | `{"name"}` renames it -> `Cluster` |
+| PUT | `/clusters/{id}/domain` | `{"domain"}` sets the domain its projects have their addresses under, `""` for none -> `Cluster`; 400 when it is related to the console's or the preview domain, 409 when another cluster or a service has it. `ClusterService.url` is where the address is now, `address_error` why it is not under the domain yet |
 | DELETE | `/clusters/{id}` | -> `{}`; 409 while it has machines |
 | POST | `/clusters/{id}/machines` | `{"name", "host", "port"?, "key_id"}` adds a server that is a cluster machine already -> `ClusterMachine` |
-| GET | `/clusters/{id}/dns` | looks up the domains of its services now -> `{"records": [DNSRecord], "domains": [{"domain", "project_id", "state", "records": [DNSRecord], "others": ["203.0.113.9"], "error"?}]}`. `DNSRecord` is `{"machine_id", "type": "A" or "AAAA", "value", "private"?}`; the outer `records` are those of all its servers, of which a domain needs those of one. `state`: `ok`, `partly`, `down` (only servers that do not answer), `elsewhere`, `missing`, `unknown` (the lookup failed) |
+| GET | `/clusters/{id}/dns` | looks up the domains of its services, and its own as `*.<domain>` with an empty `project_id`, now -> `{"records": [DNSRecord], "domains": [{"domain", "project_id", "state", "records": [DNSRecord], "others": ["203.0.113.9"], "error"?}]}`. `DNSRecord` is `{"machine_id", "type": "A" or "AAAA", "value", "private"?}`; the outer `records` are those of all its servers, of which a domain needs those of one. `state`: `ok`, `partly`, `down` (only servers that do not answer), `elsewhere`, `missing`, `unknown` (the lookup failed) |
 | GET | `/clusters/{id}/audit?limit={n}` | -> `[AuditEntry]` |
 | POST | `/clusters/machines/{id}/drain` | `{"drain": bool}` moves its services away and places none, or ends that -> `{}` at once |
 | DELETE | `/clusters/machines/{id}` | -> `{}`; 409 while services are placed there |
@@ -242,7 +243,7 @@ Types are in `internal/core/deploy.go`.
 | GET | `/clusters/services/{id}/snapshots` | -> `[BackupSnapshot]` |
 | POST | `/clusters/services/{id}/restore` | `{"snapshot_id"}` -> `{}` |
 | GET | `/deployments?project={id}&cluster={id}&limit={n}` | -> `[Deployment]` |
-| POST | `/deployments` | `{"project_id", "cluster", "ref"?, "address"?, "domains"?, "skip_backup"?}`, `cluster` is an ID or a name, `address` the name under the preview domain, `domains` host names of the user's own (absent: as they are, `[]`: none; `ClusterService.own_domains`) -> `Deployment`, or 202 `{"session": Session}`: without `ref`, a project whose `galactus.json` is missing or refused is left to a session that prepares and deploys it. 409 when another project has the address |
+| POST | `/deployments` | `{"project_id", "cluster", "ref"?, "address"?, "domains"?, "skip_backup"?}`, `cluster` is an ID or a name, `address` the name under the cluster's domain or the preview domain, `domains` host names of the user's own (absent: as they are, `[]`: none; `ClusterService.own_domains`) -> `Deployment`, or 202 `{"session": Session}`: without `ref`, a project whose `galactus.json` is missing or refused is left to a session that prepares and deploys it. 409 when another project has the address |
 | GET | `/deployments/{id}` | -> `Deployment` |
 | POST | `/deployments/{id}/cancel` | -> `Deployment` with `canceling: true`; it ends as `canceled`. 409 when it has ended or is being confirmed or undone |
 | GET | `/deployments/{id}/logs?follow=1` | -> `text/plain` stream |
@@ -356,6 +357,7 @@ Routes that need a confirmed session:
 |---|---|
 | `POST /machines` | erases a disk, and this server keeps a root login there |
 | `POST /clusters/{id}/machines` | the server is given services and their data |
+| `PUT /clusters/{id}/domain` | whoever has the domain gets the logins to what is behind it |
 | `DELETE /clusters/machines/{id}`, `DELETE /clusters/services/{id}` | takes down what runs there |
 | `POST /clusters/services/{id}/move` with `from_backup` | gives up what was written since the backup |
 | `POST /clusters/services/{id}/publish` with `public` | everyone on the internet can open the service |
@@ -509,6 +511,13 @@ reverse proxy. It must not be the host of `public_url`, nor a parent or child
 of it; galactusd refuses to start otherwise. Prefer a domain that is its own
 site (another registrable domain, or one on the public suffix list): see
 `docs/spikes/preview-security.md`.
+
+Projects in a cluster with a domain use the same login on
+`https://<name>.<cluster domain>`. The servers there ask `GET
+/api/v1/cluster-gate` on the UI host about each request, which they describe in
+`Galactus-Host`, `Galactus-Method`, `Galactus-Uri` and `Galactus-Upgrade`; 204 lets it
+pass, any other answer goes to the browser. `/api/v1/cluster-gate/acme/<token>`
+answers the certificate authority. Both need no login (`internal/preview/clustergate.go`).
 
 `Preview.url` is `<scheme of public_url>://<id>.<preview_domain>`. The app is
 served at `/` with its paths and query untouched. Upstream it sees

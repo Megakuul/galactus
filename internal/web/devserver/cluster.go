@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"net/http"
 	"slices"
@@ -17,6 +18,8 @@ import (
 const (
 	hetzer  = "cluster"
 	staging = "cl-staging"
+
+	stagingDomain = "staging.example.net"
 )
 
 func (s *server) seedClusters(ago func(time.Duration) time.Time) {
@@ -33,7 +36,7 @@ func (s *server) seedClusters(ago func(time.Duration) time.Time) {
 		if len(spec.Domains) > 0 {
 			url = "https://" + project + "." + previewDomain
 			if cluster != hetzer {
-				url = "https://" + project + "-staging." + previewDomain
+				url = "https://" + project + "-staging." + stagingDomain
 			}
 		}
 		return core.ClusterService{URL: url, ID: id, ClusterID: cluster, ProjectID: project, Name: name, MachineID: machine, Port: port, Commit: commit,
@@ -57,7 +60,7 @@ func (s *server) seedClusters(ago func(time.Duration) time.Time) {
 		},
 	}
 	s.clusters[staging] = &core.ClusterView{
-		Cluster:  core.Cluster{ID: staging, Name: "staging", CreatedAt: ago(10 * day)},
+		Cluster:  core.Cluster{ID: staging, Name: "staging", Domain: stagingDomain, CreatedAt: ago(10 * day)},
 		Machines: []core.ClusterMachine{machine(staging, "stage-1", "198.51.100.40", "10.87.0.1", "key-deploy", 3200, 10*day, 7*time.Second)},
 		Services: []core.ClusterService{
 			service(staging, "svc-stage-web", "orbit-notes", "web", "stage-1", "a41c9e7d02b6", 20000, core.ClusterServiceSpec{MemoryMB: 512, Domains: []string{"staging.notes.example.org"}, HealthPath: "/healthz"}),
@@ -168,6 +171,14 @@ func fakeDNS(c *core.ClusterView) core.ClusterDNS {
 			down = append(down, rec)
 		}
 	}
+	// The first server is missing in the record of the cluster's own domain.
+	if c.Domain != "" {
+		d := core.ClusterDomain{Domain: "*." + c.Domain, State: core.DomainMissing, Records: []core.DNSRecord{}, Others: []string{}}
+		if len(up) > 0 {
+			d.State, d.Records = core.DomainOK, up[min(1, len(up)-1):]
+		}
+		out.Domains = append(out.Domains, d)
+	}
 	for _, v := range c.Services {
 		for _, name := range v.Spec.Domains {
 			d := core.ClusterDomain{Domain: name, ProjectID: v.ProjectID, State: core.DomainMissing, Records: []core.DNSRecord{}, Others: []string{}}
@@ -248,6 +259,40 @@ func (s *server) clusterRoutes(api apiFunc, raw rawFunc) {
 		}
 		s.addAudit(c.ID, "", "", "rename cluster", c.Name+" to "+n, "renamed", time.Now())
 		c.Name = n
+		s.publishClusters()
+		return c.Cluster, nil
+	})
+	api("PUT /clusters/{id}/domain", func(r *http.Request) (any, error) {
+		if err := s.fresh(r); err != nil {
+			return nil, err
+		}
+		c, err := cluster(r)
+		if err != nil {
+			return nil, err
+		}
+		var in struct {
+			Domain string `json:"domain"`
+		}
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		if in.Domain != "" && !strings.Contains(in.Domain, ".") {
+			return nil, invalid("%q is not a domain name such as apps.example.org", in.Domain)
+		}
+		for _, o := range s.clusters {
+			if o != c && in.Domain != "" && o.Domain == in.Domain {
+				return nil, conflict("%s is the domain of the cluster %s", in.Domain, o.Name)
+			}
+		}
+		// As if the certificates came at once.
+		for i := range c.Services {
+			if v := &c.Services[i]; v.URL != "" {
+				name, _, _ := strings.Cut(strings.TrimPrefix(v.URL, "https://"), ".")
+				v.URL = "https://" + name + "." + cmp.Or(in.Domain, previewDomain)
+			}
+		}
+		s.addAudit(c.ID, "", "", "set domain", cmp.Or(c.Domain, "-")+" to "+cmp.Or(in.Domain, "-"), "set", time.Now())
+		c.Domain = in.Domain
 		s.publishClusters()
 		return c.Cluster, nil
 	})

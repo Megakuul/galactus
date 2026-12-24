@@ -150,7 +150,11 @@ func (s *server) deployed(project string) bool {
 
 // setAddress gives the project another name in the cluster of d: locked.
 func (s *server) setAddress(d *core.Deployment, name string) {
-	d.URL = "https://" + name + "." + previewDomain
+	domain := previewDomain
+	if c := s.clusters[d.ClusterID]; c != nil && c.Domain != "" {
+		domain = c.Domain
+	}
+	d.URL = "https://" + name + "." + domain
 	c := s.clusters[d.ClusterID]
 	for i := range c.Services {
 		if v := &c.Services[i]; v.ProjectID == d.ProjectID && (v.Spec.Public || len(v.Spec.Domains) > 0) {

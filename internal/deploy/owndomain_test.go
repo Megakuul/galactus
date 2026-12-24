@@ -47,6 +47,16 @@ func TestOwnDomains(t *testing.T) {
 	if _, err := w.svc.Deploy(ctx, core.DeployRequest{ProjectID: "proj2", Cluster: "main", Domains: []string{"shop.example.org"}}); !errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), "another project") {
 		t.Errorf("a domain of another project: %v", err)
 	}
+	c, err := w.svc.SetClusterDomain(ctx, w.view().ID, "apps.example.org")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.svc.Deploy(ctx, core.DeployRequest{ProjectID: "proj1", Cluster: "main", Domains: []string{"x.apps.example.org"}}); !errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), "choose the project's address") {
+		t.Errorf("a name under the cluster's domain: %v", err)
+	}
+	if _, err := w.svc.SetClusterDomain(ctx, c.ID, ""); err != nil {
+		t.Fatal(err)
+	}
 	has("after refusals", "shop.example.org", "www.example.org")
 
 	// They are not part of a version: going back to one from before changes nothing.

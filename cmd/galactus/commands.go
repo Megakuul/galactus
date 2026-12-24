@@ -277,13 +277,13 @@ ordinary work. Do not ask the same thing twice; check "galactus questions".
 Write one self-contained question: the context in a sentence, the choice,
 and what you would pick. Offer --option values when the answers are a fixed
 set; the user can still answer in free text. At most 20 questions of a
-session may be open at once, each at most 16 KiB with 20 options.
+session may be open at once, each at most 16 KiB with 20 options. An answer
+you have not read when your turn ends starts your next turn by itself.
 
 --image shows a picture with the question (PNG, JPEG, WebP or GIF, at most
 10, 10 MiB each): designs to choose from, a screenshot of what is wrong. With
 --option values give one --image for each, in the same order; the user then
-picks by looking. "galactus imagine" makes pictures. The answer to a question
-with pictures starts your next turn by itself when you did not wait for it.
+picks by looking. "galactus imagine" makes pictures.
 
 Examples:
   galactus ask --no-wait --option "Stripe" --option "Paddle" "Payments: Stripe (cheaper, more work) or Paddle (merchant of record)? I'd pick Paddle."

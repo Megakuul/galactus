@@ -17,6 +17,33 @@ type Cluster struct {
 	ID        string    `json:"id"`
 	Name      string    `json:"name"` // unique, [a-z0-9-]
 	CreatedAt time.Time `json:"created_at"`
+	// Domain is where its projects have their addresses, <name>.<Domain>,
+	// which its machines answer themselves. Empty: the addresses are under
+	// config.PreviewDomain and lead through the control plane.
+	Domain string `json:"domain,omitempty"`
+}
+
+// ClusterGatePath is where the proxies of the clusters ask the control plane
+// whether a request to an address may pass (internal/preview answers). Below
+// it, at /acme/<token>, are the answers to a certificate authority's checks.
+// The headers name the request that is asked about.
+const (
+	ClusterGatePath    = "/api/v1/cluster-gate"
+	ClusterGateHost    = "Galactus-Host"
+	ClusterGateMethod  = "Galactus-Method"
+	ClusterGateURI     = "Galactus-Uri"
+	ClusterGateUpgrade = "Galactus-Upgrade"
+)
+
+// DeployedApp is what the address of a deployed project stands for.
+type DeployedApp struct {
+	ProjectID string
+	// Public: everyone may open it, without a login.
+	Public bool
+	// Origin is where the machines of its cluster answer for it
+	// ("https://shop.apps.example.org"). Empty: the control plane does, under
+	// the preview domain.
+	Origin string
 }
 
 type ClusterMachine struct {
@@ -63,8 +90,7 @@ type ClusterServiceSpec struct {
 	Command  []string `json:"command"`
 	MemoryMB int      `json:"memory_mb"`
 	Domains  []string `json:"domains,omitempty"`
-	// Public marks the one service of the project that its address under the
-	// preview domain leads to.
+	// Public marks the one service of the project that its address leads to.
 	Public        bool              `json:"public,omitempty"`
 	HealthPath    string            `json:"health_path,omitempty"`
 	HealthSeconds int               `json:"health_timeout_seconds"`
@@ -95,6 +121,9 @@ type ClusterService struct {
 	Moving bool                `json:"moving,omitempty"`
 	// URL is the project's address in this cluster, on the service it leads to.
 	URL string `json:"url,omitempty"`
+	// AddressError is why that address does not work under the cluster's
+	// domain yet, or will not for much longer.
+	AddressError string `json:"address_error,omitempty"`
 	// OwnDomains are the host names the user gave the project when deploying
 	// (DeployRequest.Domains). Those in use are in Spec.Domains.
 	OwnDomains []string `json:"own_domains,omitempty"`
@@ -135,7 +164,9 @@ const (
 	DomainUnknown DomainState = "unknown"
 )
 
-// ClusterDomain is where the DNS leads a domain that a service declares.
+// ClusterDomain is where the DNS leads a domain that a service declares, or
+// with a leading "*." the names under the cluster's own domain, which belong
+// to no project and should lead to every machine.
 type ClusterDomain struct {
 	Domain    string      `json:"domain"`
 	ProjectID string      `json:"project_id"`
@@ -149,7 +180,7 @@ type ClusterDomain struct {
 
 // ClusterDNS is what the DNS of a cluster's domains should say, and says.
 type ClusterDNS struct {
-	// Records has those of every machine; a domain needs those of one.
+	// Records has those of every machine; a domain of a service needs those of one.
 	Records []DNSRecord     `json:"records"`
 	Domains []ClusterDomain `json:"domains"`
 }
@@ -183,6 +214,10 @@ type Clusters interface {
 	CreateCluster(ctx context.Context, name string) (Cluster, error)
 	// RenameCluster changes only the name: what runs there stays.
 	RenameCluster(ctx context.Context, clusterID, name string) (Cluster, error)
+	// SetClusterDomain gives the cluster the domain its projects have their
+	// addresses under, "" for none. Each address moves there once it has a
+	// certificate, and works where it was until then.
+	SetClusterDomain(ctx context.Context, clusterID, domain string) (Cluster, error)
 	// DeleteCluster refuses while the cluster has machines.
 	DeleteCluster(ctx context.Context, clusterID string) error
 	// JoinCluster adds a machine that runs the cluster-machine NixOS module.
