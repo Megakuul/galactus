@@ -139,7 +139,7 @@ func (v *testVM) bootImage(root string, server bool) *exec.Cmd {
 func (v *testVM) try(script string) (string, error) { return v.tryPort(v.port, script) }
 
 func (v *testVM) tryPort(port, script string) (string, error) {
-	out, err := exec.Command("ssh", "-i", v.key, "-p", port, "-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
+	out, err := exec.Command("ssh", "-F", "none", "-i", v.key, "-p", port, "-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
 		"-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR", v.user+"@127.0.0.1", script).CombinedOutput()
 	return strings.TrimSpace(string(out)), err
 }
