@@ -243,6 +243,7 @@
             nix
             openssh
             runCommand
+            shellcheck-minimal
             stdenv
             writeText
             ;

@@ -82,6 +82,10 @@ type Config struct {
 	// StateBackup is about the backup of DataDir itself, which galactusd
 	// cannot make: a root service does.
 	StateBackup StateBackup `json:"state_backup"`
+
+	// UpdateStatusFile is where the self-update of the server, a root service
+	// (nix/self-update.nix), says how it is going. Empty: there is none.
+	UpdateStatusFile string `json:"update_status_file"`
 }
 
 // StateBackup is what the NixOS module tells about the backup of DataDir.

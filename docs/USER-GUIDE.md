@@ -633,6 +633,12 @@ On top of **Fleet**, administrators see the machine Galactus itself runs on:
 processor, memory and disk space. Its page shows the last hour, how long it has
 been up, every disk, and what uses them, with the button that cleans caches.
 
+The card and the page also show how the update of Galactus itself is doing, on a
+server that follows the repository by itself (`services.galactus.selfUpdate`):
+up to date, building, installing, or failed, with the end of the build's output.
+A version that fails is not tried again; the server stays on, or goes back to,
+the one before and waits for the next commit.
+
 Galactus uses all disks of the server. New sessions go to the disk with the
 most room; the system and the database stay where they are. A disk you add is
 taken within five minutes if it is blank or has an empty ext4 or xfs file

@@ -57,3 +57,34 @@ func TestStatus(t *testing.T) {
 		t.Errorf("the unused disk: %+v", last)
 	}
 }
+
+func TestUpdate(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "status.json")
+	m := &Monitor{booted: time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)}
+	if u := m.update(); u != nil {
+		t.Errorf("without a self-update: %+v", u)
+	}
+	m.o.UpdateStatusFile = file
+	if u := m.update(); u == nil || *u != (core.ServerUpdate{}) {
+		t.Errorf("before its first run: %+v", u)
+	}
+	write := func(s string) *core.ServerUpdate {
+		t.Helper()
+		if err := os.WriteFile(file, []byte(s), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return m.update()
+	}
+	u := write(`{"phase":"building","phase_since":"2026-12-24T11:00:00Z","target":{"commit":"b"},"current":{"commit":"a","committed_at":"2026-12-24T09:00:00Z"},
+		"failed":{"commit":"c","step":"build","at":"2026-12-24T10:30:00Z","log":"no"}}`)
+	if u.Phase != core.ServerUpdateBuilding || u.Target.Commit != "b" || u.Current.CommittedAt.IsZero() || u.Failed.Step != "build" {
+		t.Errorf("while building: %+v", u)
+	}
+	u = write(`{"phase":"building","phase_since":"2026-12-24T09:59:00Z","target":{"commit":"b"},"current":{"commit":"a"}}`)
+	if u.Phase != "" || u.Target != nil || u.Current == nil {
+		t.Errorf("a build from before the machine started: %+v", u)
+	}
+	if u = write(`{`); u == nil || u.CheckError == "" {
+		t.Errorf("a broken file: %+v", u)
+	}
+}

@@ -29,6 +29,7 @@ func (s *server) serverStatus() core.ServerStatus {
 				Erase: "wipefs --all /dev/disk/by-id/scsi-0HC_Volume_104 && dd if=/dev/zero of=/dev/disk/by-id/scsi-0HC_Volume_104 bs=1M count=16 conv=fsync"},
 		},
 	}
+	st.Update = demoUpdate(now)
 	for t := now.Add(-time.Hour); !t.After(now); t = t.Add(30 * time.Second) {
 		st.History = append(st.History, at(t))
 	}
@@ -43,4 +44,23 @@ func (s *server) serverStatus() core.ServerStatus {
 		}
 	}
 	return st
+}
+
+// demoUpdate goes through what an update can look like, half a minute each.
+func demoUpdate(now time.Time) *core.ServerUpdate {
+	version := func(commit string, age time.Duration) *core.ServerVersion {
+		return &core.ServerVersion{Commit: commit, CommittedAt: demoStart.Add(-age), Repository: "https://github.com/megakuul/galactus", Branch: "main"}
+	}
+	old, next := version("907e5f5c0d3b1a2948576fe0d1c2b3a495867f01", 5*time.Hour), version("3d56ab3e9f8071625344f5e6d7c8b9a0f1e2d3c4", 2*time.Hour)
+	u := &core.ServerUpdate{Current: old, CheckedAt: now.Add(-4 * time.Minute), UpdatedAt: demoStart}
+	switch now.Unix() / 30 % 4 {
+	case 1:
+		u.Phase, u.PhaseSince, u.Target = core.ServerUpdateBuilding, now.Add(-80*time.Second), next
+	case 2:
+		u.Phase, u.PhaseSince, u.Target = core.ServerUpdateSwitching, now.Add(-10*time.Second), next
+	case 3:
+		u.Failed = &core.ServerUpdateFailure{Commit: next.Commit, Step: "build", At: now.Add(-9 * time.Minute),
+			Log: "building '/nix/store/7c1x-galactus-go-linux-amd64-internal-session.drv'...\ninternal/session/queue.go:88:14: undefined: nextTurn\nerror: Cannot build '/nix/store/7c1x-galactus-go-linux-amd64-internal-session.drv'."}
+	}
+	return u
 }

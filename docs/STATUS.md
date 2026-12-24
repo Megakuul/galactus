@@ -475,6 +475,24 @@ over its old sessions; the shared store with a whole devShell in it and with man
 sessions at once; the deletion of its 44 system generations, which happens at the
 first self-update after the one that brings it.
 
+### The server's own update in Fleet (D97): what was run
+
+- **The script** (`checks.self-update`): the real one with stand-ins for Nix,
+  systemd and the health check: up to date, no network, an update, a build that
+  fails and is not tried again, a version that does not answer, one that cannot
+  be taken back, a shutdown during the build, a broken status file; and
+  shellcheck. The service was built from an evaluated NixOS configuration.
+- **galactusd** (`TestUpdate`, `internal/hoststat`) and the words
+  (`server-update.test.mjs`). Card and page in Chromium against the demo server,
+  which goes through four states, half a minute each.
+- `internal/e2e` on `thebeast`: the same 27 failures with and without this
+  change; bubblewrap may not set a host name in that node's container.
+
+Not run: an update on the real server. The update that brings this still runs
+the old script, so the console says "Not looked yet" until the next look, ten
+minutes at most. Set `TMPDIR=/tmp` for `go test` on nodes: their own directory is
+too long for the unix sockets of `internal/app` and `cmd`.
+
 ### The server's own page and its disks (D91): what was run
 
 - **Disks** (`checks.vm-disks`, KVM, 45 seconds): of eight disks a blank one, an

@@ -4,9 +4,10 @@
 import { h, icon, mount as fill, reconcile } from '../core/dom.js';
 import * as data from '../core/data.js';
 import { isMissing } from '../core/api.js';
-import { button, copyField, empty, errorBox, label, meter, note, pill, section, skeleton, tag } from '../ui/kit.js';
+import { button, copyField, empty, errorBox, label, meter, note, pill, section, skeleton, tag, timeEl } from '../ui/kit.js';
 import { fmtBytes, fmtPercent } from '../lib/format.js';
 import { bytesOf, diskName, diskPercent, diskPurpose, diskTotal, memoryPercent, serverState, sessionsText, since } from '../lib/server.js';
+import { commitURL, runningText, shortRev, updateState } from '../lib/server-update.js';
 import { diskUsage } from './diskusage.js';
 
 /** The server in place of a node's ID. No node can be called this. */
@@ -32,11 +33,14 @@ export function serverCard(s, spark) {
   const cpu = h('b', { class: 'num' });
   const mem = meter('Memory', { thin: true });
   const disk = meter('Disk', { thin: true });
+  const version = h('span', { class: 'truncate' });
+  const update = h('span');
   const el = h('a', { class: 'card node-card server-card', href: SERVER_HREF, hidden: true },
     h('div', { class: 'card-head' }, h('span', { class: 'node-glyph', 'aria-hidden': 'true' }, icon('database')),
       h('div', { class: 'grow' }, h('div', { class: 'card-title truncate' }, 'This server'), sub), state),
     h('div', { class: 'node-card-live' }, spark('', 'cpu_percent', 'CPU load', { points: points('cpu_percent'), span: HOUR_MS }), h('div', { class: 'node-card-fig' }, cpu, label('CPU'))),
-    h('div', { class: 'server-card-use' }, mem, disk));
+    h('div', { class: 'server-card-use' }, mem, disk),
+    h('div', { class: 'server-card-update' }, version, update));
   const paint = () => {
     const st = data.server.value;
     el.hidden = !st;
@@ -48,6 +52,9 @@ export function serverCard(s, spark) {
     mem.update(memoryPercent(st), { valueText: bytesOf(st.memory_used_bytes, st.memory_bytes) });
     const d = diskTotal(st.disks);
     disk.update(d.percent, { valueText: `${fmtBytes(d.free)} free` });
+    const up = updateState(st);
+    version.textContent = runningText(st);
+    fill(update, pill(up.text, up.tone));
   };
   el.select = (on) => {
     el.classList.toggle('is-active', on);
@@ -79,6 +86,47 @@ function diskRow(d) {
   return row;
 }
 
+/** How Galactus itself is updated on this server. */
+function updatePart() {
+  const state = h('span');
+  const line = h('p', { class: 'grow' });
+  const facts = h('dl', { class: 'node-meta' });
+  const more = h('div', { class: 'server-update-more' });
+  const el = section('Updates of Galactus', { id: 'updates' });
+  el.append(h('div', { class: 'card server-update' }, h('div', { class: 'server-update-head' }, line, state), facts, more));
+  const commit = (v) => {
+    const url = commitURL(v);
+    const name = h('code', null, shortRev(v.commit));
+    return [url ? h('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, name) : name, v.committed_at ? [' from ', timeEl(v.committed_at)] : null];
+  };
+  let sig = '';
+  el.update = (st) => {
+    const next = JSON.stringify([st.version, st.update]);
+    if (next === sig) return;
+    sig = next;
+    const is = updateState(st);
+    const u = st.update || {};
+    const cur = u.current;
+    fill(state, pill(is.text, is.tone));
+    line.textContent = is.line;
+    const rows = [
+      ['Running', st.version],
+      u.phase && u.target && [u.phase === 'reverting' ? 'Not working' : 'New version', commit(u.target)],
+      u.phase && u.target && u.phase_since && ['This step began', timeEl(u.phase_since)],
+      cur && ['Installed', commit(cur)],
+      u.updated_at && ['Last update', timeEl(u.updated_at)],
+      u.checked_at && ['Last look', timeEl(u.checked_at)],
+      cur && cur.repository && ['Follows', [cur.repository.replace('https://github.com/', ''), cur.branch].filter(Boolean).join(', ')],
+      u.failed && ['Failed', [h('code', null, shortRev(u.failed.commit)), ' ', timeEl(u.failed.at)]],
+    ].filter(Boolean);
+    fill(facts, rows.map(([k, v]) => h('div', null, h('dt', { class: 'label' }, k), h('dd', null, v))));
+    const log = (u.failed && u.failed.log) || u.check_error;
+    fill(more, log ? h('pre', { class: 'log', tabindex: '0', aria: { label: 'What it said' } }, log) : null,
+      u.failed || u.check_error ? [h('p', { class: 'small muted' }, 'All of it, as root on the server:'), copyField('journalctl -u galactus-self-update -n 200', { wrap: true, label: 'Copy the command' })] : null);
+  };
+  return el;
+}
+
 export function serverDetail(s, host, spark, focus) {
   const title = h('h1', { class: 'page-title truncate', tabindex: '-1' }, 'This server');
   const state = h('div', { class: 'node-pills' });
@@ -96,6 +144,8 @@ export function serverDetail(s, host, spark, focus) {
   const load = section('The last hour');
   load.append(h('div', { class: 'load-grid' }, cpu.el, mem.el));
 
+  const updates = updatePart();
+
   const disks = section('Disks');
   const list = h('div');
   disks.append(h('p', { class: 'small muted fleet-lead' }, 'A new session goes to the disk with the most room. The system and the database stay on theirs.'), h('div', { class: 'card' }, list));
@@ -107,7 +157,7 @@ export function serverDetail(s, host, spark, focus) {
     h('header', { class: 'page-head node-head' }, h('div', { class: 'grow' },
       h('a', { class: 'back', href: '/nodes' }, icon('chevron-left'), 'Fleet'),
       h('div', { class: 'node-title' }, h('span', { class: 'node-glyph node-glyph-lg', 'aria-hidden': 'true' }, icon('database')), title, state), meta)),
-    load, h('div', { class: 'detail-cols' }, disks, usage));
+    load, updates, h('div', { class: 'detail-cols' }, disks, usage));
 
   let metaSig = '';
   const paint = () => {
@@ -124,6 +174,7 @@ export function serverDetail(s, host, spark, focus) {
       metaSig = JSON.stringify(facts);
       fill(meta, facts.map(([k, v]) => h('div', null, h('dt', { class: 'label' }, k), h('dd', null, v))));
     }
+    updates.update(st);
     cpu.set(fmtPercent(st.cpu_percent), `load ${st.load.map((x) => x.toFixed(2)).join(', ')} on ${st.threads} threads`);
     mem.set(fmtPercent(memoryPercent(st)), bytesOf(st.memory_used_bytes, st.memory_bytes) + (st.swap_bytes ? ` · swap ${bytesOf(st.swap_used_bytes, st.swap_bytes)}` : ''));
     reconcile(list, st.disks, (d) => `${d.use}/${d.device}/${d.mount}`, diskRow, (row, d) => row.update(d));

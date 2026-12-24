@@ -55,6 +55,9 @@
 .server-card { margin-bottom: var(--s-4); }
 .server-card[hidden] { display: none; }
 .server-card-use { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-4); }
+.server-card-update { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); font-size: var(--fs-sm); color: var(--text-2); }
+.server-update-head { display: flex; align-items: flex-start; gap: var(--s-3); }
+.server-update-more:not(:empty) { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-2); margin-top: var(--s-4); }
 .server-disk-note p { margin: var(--s-2) 0; }
 .server-usage-note { margin-top: var(--s-3); }
 

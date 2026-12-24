@@ -871,7 +871,9 @@ links the binaries again and compiles nothing else. A server with
 `services.galactus.selfUpdate.enable` keeps the compiled packages of its running
 version out of garbage collection. After every update that works it deletes all
 system generations but the newest five, writes the boot menu and collects
-garbage (D87); to go back further, use the revision in the local flake.
+garbage (D87); to go back further, use the revision in the local flake. Fleet >
+This server shows how it is doing; the whole output is in
+`journalctl -u galactus-self-update`.
 
 `tools/measure-rebuild.sh` times a rebuild after a one-file change.
 Three binaries on 8 cores, before and after the split into packages (best to

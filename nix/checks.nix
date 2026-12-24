@@ -15,6 +15,7 @@
   nix,
   openssh,
   runCommand,
+  shellcheck-minimal,
   stdenv,
   writeText,
 }:
@@ -72,6 +73,16 @@ in
         prune_generations "$PWD/missing/profile" # fails, and goes on
         touch $out
       '';
+
+  # The self-update with stand-ins for Nix, systemd and the health check: what
+  # it does and what it tells galactusd, for every way it can end.
+  self-update = runCommand "galactus-self-update-test" { nativeBuildInputs = [ jq shellcheck-minimal ]; } ''
+    # A complaint here would stop the build of the server's next system.
+    cat ${./prune-generations.sh} ${./self-update.sh} > script
+    shellcheck --shell bash --exclude SC2016,SC2329,SC2154 script
+    bash ${./tests/self-update.sh} ${./self-update.sh}
+    touch $out
+  '';
 
   # The imports in gobuild-nix.lock are those of the code. A missing one makes
   # rebuilds slower, not wrong; this is where it is noticed.

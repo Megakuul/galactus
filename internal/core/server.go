@@ -34,6 +34,56 @@ type ServerStatus struct {
 	SessionsWorking int `json:"sessions_working"`
 
 	Disks []ServerDisk `json:"disks"`
+
+	// Update is nil where the server does not update itself.
+	Update *ServerUpdate `json:"update,omitempty"`
+}
+
+// ServerUpdate is how the server's own update of Galactus is doing, as
+// nix/self-update.sh writes it down. All of it is zero before its first run.
+type ServerUpdate struct {
+	// Phase is what is being done now; empty: nothing.
+	Phase      ServerUpdatePhase `json:"phase,omitempty"`
+	PhaseSince time.Time         `json:"phase_since,omitzero"`
+	// Target is what is being installed.
+	Target *ServerVersion `json:"target,omitempty"`
+	// Current is the installed version.
+	Current *ServerVersion `json:"current,omitempty"`
+	// CheckedAt is when the repository was last looked at with success,
+	// UpdatedAt when a new version was last installed.
+	CheckedAt time.Time `json:"checked_at,omitzero"`
+	UpdatedAt time.Time `json:"updated_at,omitzero"`
+	// CheckError is why the last look failed.
+	CheckError string `json:"check_error,omitempty"`
+	// Failed is the newest version when it could not be installed. It is not
+	// tried again.
+	Failed *ServerUpdateFailure `json:"failed,omitempty"`
+}
+
+type ServerUpdatePhase string
+
+const (
+	ServerUpdateChecking  ServerUpdatePhase = "checking"
+	ServerUpdateBuilding  ServerUpdatePhase = "building"
+	ServerUpdateSwitching ServerUpdatePhase = "switching" // and waiting for the health check
+	ServerUpdateReverting ServerUpdatePhase = "reverting"
+)
+
+type ServerVersion struct {
+	Commit      string    `json:"commit"`
+	CommittedAt time.Time `json:"committed_at,omitzero"`
+	// Repository is its web address, empty where it has none.
+	Repository string `json:"repository,omitempty"`
+	Branch     string `json:"branch,omitempty"`
+}
+
+type ServerUpdateFailure struct {
+	Commit string    `json:"commit"`
+	Step   string    `json:"step"` // build, switch or health
+	At     time.Time `json:"at"`
+	Log    string    `json:"log,omitempty"` // the end of the build's output
+	// Stuck: the version before did not come up again either.
+	Stuck bool `json:"stuck,omitempty"`
 }
 
 type ServerSample struct {

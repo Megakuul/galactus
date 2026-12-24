@@ -477,3 +477,9 @@ allow users for their accounts they register to specify a certain "headroom" tha
 
 **Audit:** [x] **Keep free for me** on the card of an account (D96). What was
 tested is in `docs/STATUS.md`.
+
+### Written down as an idea, started 2026-12-24 (update of Galactus in the fleet)
+implement on the UI that in the fleet panel that I also see the state of the galactus update / deployment itself
+
+**Audit:** [x] The card and the page of **This server** in Fleet show it (D97).
+What was tested is in `docs/STATUS.md`.

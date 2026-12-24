@@ -5,6 +5,8 @@ package hoststat
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -32,7 +34,9 @@ type Options struct {
 	DataDir string
 	// DisksDir is config.DisksDir.
 	DisksDir string
-	Version  string
+	// UpdateStatusFile is config.UpdateStatusFile.
+	UpdateStatusFile string
+	Version          string
 	// Sessions counts the sessions that are open and those at work.
 	Sessions func(ctx context.Context) (open, working int, err error)
 	Log      *slog.Logger
@@ -102,7 +106,7 @@ func (m *Monitor) Status(ctx context.Context) (core.ServerStatus, error) {
 		Hostname: c.Hostname, OSVersion: c.OSVersion, Kernel: c.Kernel, Arch: c.Arch, CPUModel: c.CPU.Model, Threads: c.CPU.Threads,
 		BootedAt: m.booted, StartedAt: m.started, Version: m.o.Version,
 		MemoryBytes: c.MemoryBytes, SwapBytes: c.SwapBytes, SwapUsedBytes: probe.Swap(),
-		Load: m.loadAverage(), Disks: m.listDisks(),
+		Load: m.loadAverage(), Disks: m.listDisks(), Update: m.update(),
 	}
 	m.mu.Lock()
 	s.CPUPercent, s.MemoryUsedBytes = m.now.CPUPercent, m.now.MemoryUsedBytes
@@ -113,6 +117,32 @@ func (m *Monitor) Status(ctx context.Context) (core.ServerStatus, error) {
 		s.SessionsOpen, s.SessionsWorking, err = m.o.Sessions(ctx)
 	}
 	return s, err
+}
+
+// update is what the self-update wrote down, nil if there is none.
+func (m *Monitor) update() *core.ServerUpdate {
+	if m.o.UpdateStatusFile == "" {
+		return nil
+	}
+	b, err := os.ReadFile(m.o.UpdateStatusFile)
+	if errors.Is(err, fs.ErrNotExist) {
+		return &core.ServerUpdate{} // it has not run yet
+	}
+	var u core.ServerUpdate
+	if err == nil {
+		err = json.Unmarshal(b, &u)
+	}
+	if err != nil {
+		if m.o.Log != nil {
+			m.o.Log.Warn("reading the state of the self-update", "err", err)
+		}
+		return &core.ServerUpdate{CheckError: "The state of the update could not be read."}
+	}
+	// Cut off by a crash of the machine: nothing is going on any more.
+	if u.Phase != "" && u.PhaseSince.Before(m.booted) {
+		u.Phase, u.PhaseSince, u.Target = "", time.Time{}, nil
+	}
+	return &u
 }
 
 func (m *Monitor) loadAverage() (out [3]float64) {

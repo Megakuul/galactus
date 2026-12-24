@@ -20,6 +20,8 @@ let
   cfg = config.services.galactus.selfUpdate;
   inherit (lib) mkEnableOption mkOption types;
 
+  stateDir = "/var/lib/galactus-self-update";
+
   script = pkgs.writeShellApplication {
     name = "galactus-self-update";
     runtimeInputs = with pkgs; [
@@ -31,81 +33,23 @@ let
       nixos-rebuild-ng
       systemd
     ];
-    text = builtins.readFile ./prune-generations.sh + ''
+    # The dollars in single quotes are jq's; a trap calls a function.
+    excludeShellChecks = [
+      "SC2016"
+      "SC2329"
+    ];
+    text = ''
       flake=${lib.escapeShellArg cfg.flake}
       input=${lib.escapeShellArg cfg.input}
       attr=${lib.escapeShellArg cfg.attribute}
-      state=/var/lib/galactus-self-update
-      mkdir -p "$state"
-
-      locked_rev() {
-        nix flake metadata --json "$flake" 2>/dev/null \
-          | jq -r --arg i "$input" '.locks.nodes[$i].locked | (.rev // .narHash // empty)'
-      }
-
-      healthy() {
-        # The unit must be running and the health endpoint must answer.
-        for _ in $(seq 1 ${toString cfg.healthRetries}); do
-          if systemctl is-active --quiet galactus.service \
-            && curl -fsS -m 5 ${lib.escapeShellArg cfg.healthUrl} >/dev/null; then
-            return 0
-          fi
-          sleep 5
-        done
-        return 1
-      }
-
-      before=$(locked_rev)
-      cp "$flake/flake.lock" "$state/flake.lock.before"
-
-      # --refresh: without it Nix reuses its cached answer for the branch for
-      # up to an hour and reports "up to date" right after a push.
-      nix flake update "$input" --flake "$flake" --refresh
-      after=$(locked_rev)
-
-      if [ "$before" = "$after" ]; then
-        echo "up to date at ''${after:-unknown}"
-        exit 0
-      fi
-      if [ -f "$state/failed" ] && [ "$(cat "$state/failed")" = "$after" ]; then
-        echo "revision $after failed before; waiting for a newer one"
-        cp "$state/flake.lock.before" "$flake/flake.lock"
-        exit 0
-      fi
-
-      echo "updating $input: ''${before:-unknown} -> $after"
-      previous=$(readlink -f /run/current-system)
-
-      restore_lock() { cp "$state/flake.lock.before" "$flake/flake.lock"; }
-
-      if ! nixos-rebuild build --flake "$flake#$attr"; then
-        echo "build of $after failed; staying on $before"
-        echo "$after" > "$state/failed"
-        restore_lock
-        exit 1
-      fi
-
-      if nixos-rebuild switch --flake "$flake#$attr" && healthy; then
-        echo "now running $after"
-        echo "$after" > "$state/current"
-        rm -f "$state/failed"
-        # Every update adds a system, which would fill the disk (D87).
-        prune_generations /nix/var/nix/profiles/system
-        exit 0
-      fi
-
-      echo "revision $after is not healthy; switching back to $previous"
-      echo "$after" > "$state/failed"
-      restore_lock
-      "$previous/bin/switch-to-configuration" switch || true
-      nix-env --profile /nix/var/nix/profiles/system --set "$previous" || true
-      if healthy; then
-        echo "back on the previous system"
-      else
-        echo "the previous system is not healthy either; needs attention"
-      fi
-      exit 1
-    '';
+      health_url=${lib.escapeShellArg cfg.healthUrl}
+      health_retries=${toString cfg.healthRetries}
+      state=${stateDir}
+      system=/run/current-system
+      profile=/nix/var/nix/profiles/system
+    ''
+    + builtins.readFile ./prune-generations.sh
+    + builtins.readFile ./self-update.sh;
   };
 in
 {
@@ -152,6 +96,9 @@ in
   };
 
   config = lib.mkIf cfg.enable {
+    # Where galactusd reads how the update is going (Fleet > This server).
+    services.galactus.settings.update_status_file = "${stateDir}/status.json";
+
     # Keep what a rebuild starts from: the Go toolchain and the compiled
     # packages of the running version (nix/go.nix). They are build inputs, not runtime
     # dependencies, so without this the garbage collector (nix.gc, or

@@ -330,7 +330,7 @@ func (a *App) build() error {
 	})
 
 	a.Host = hoststat.New(hoststat.Options{
-		DataDir: cfg.DataDir, DisksDir: cfg.DisksDir, Version: Version, Log: log,
+		DataDir: cfg.DataDir, DisksDir: cfg.DisksDir, UpdateStatusFile: cfg.UpdateStatusFile, Version: Version, Log: log,
 		Sessions: func(ctx context.Context) (open, working int, err error) {
 			all, err := a.Store.ListSessions(ctx, "")
 			for _, s := range all {
