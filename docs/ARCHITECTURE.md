@@ -56,7 +56,7 @@ modules, not its siblings; `internal/app` imports them all.
 | `store` | `core.Store` on SQLite (pure Go driver, one writer connection, WAL readers), with SQL migrations. |
 | `bus` | In-process publish/subscribe for live updates; slow subscribers drop. |
 | `project` | `core.Projects`: bare repository per project, session clones, instruction files, the global defaults repository, GitHub pushes and pull requests. The only code that uses the GitHub tokens and the keys of GitHub Apps. |
-| `accounts` | `core.Accounts`: the subscription pool and the choice of account by headroom. |
+| `accounts` | `core.Accounts`: the subscription pool and the choice of account by what is left (`core.ChooseAccount`). |
 | `agent` | One adapter per agent CLI (Claude Code, Codex, Gemini CLI, Antigravity): command line, output parsing, hooks, usage and limit detection. The only agent-specific code. `agent/fakecli` stands in for all four in tests. |
 | `sandbox` | Runs a session's processes in bubblewrap with cgroup caps; optional egress proxy. |
 | `session` | `core.Sessions`: one CLI per session in the sandbox, the turn loop and message queue, events, attach, login terminals, usage limits and auto-resume, handoff, the memory check. |

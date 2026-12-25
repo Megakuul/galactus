@@ -49,7 +49,7 @@ func (l *lockWorld) service(id string, creds backupCreds) backupSpec {
 func (l *lockWorld) mustBackup(spec backupSpec) string {
 	l.Helper()
 	var log bytes.Buffer
-	id, err := l.w.rem.backup(context.Background(), l.tg, spec, &log)
+	id, _, err := l.w.rem.backup(context.Background(), l.tg, spec, &log)
 	if err != nil {
 		l.Fatalf("backup: %v\n%s", err, log.String())
 	}
@@ -138,7 +138,7 @@ func TestLockInUseForTooLong(t *testing.T) {
 	held := l.locks()[0]
 
 	var log bytes.Buffer
-	if _, err := l.w.rem.backup(ctx, l.tg, l.spec, &log); err == nil {
+	if _, _, err := l.w.rem.backup(ctx, l.tg, l.spec, &log); err == nil {
 		t.Fatal("backed up in spite of the lock")
 	}
 	st, err := l.w.rem.backupState(ctx, l.tg, "svc1")
@@ -273,7 +273,7 @@ func TestServicesAtOnce(t *testing.T) {
 		wg.Go(func() {
 			for range 3 {
 				var log bytes.Buffer
-				if _, err := l.w.rem.backup(context.Background(), l.tg, spec, &log); err != nil {
+				if _, _, err := l.w.rem.backup(context.Background(), l.tg, spec, &log); err != nil {
 					t.Errorf("%s: %v\n%s", id, err, log.String())
 				}
 			}
@@ -352,7 +352,7 @@ func TestStorageThatRefusesToDelete(t *testing.T) {
 		t.Fatalf("the cleanup worked:\n%s", out)
 	}
 	begin := time.Now()
-	if _, err := l.w.rem.backup(ctx, l.tg, spec, io.Discard); err == nil {
+	if _, _, err := l.w.rem.backup(ctx, l.tg, spec, io.Discard); err == nil {
 		t.Error("backed up in spite of the lock")
 	}
 	if d := time.Since(begin); d > 15*time.Second {

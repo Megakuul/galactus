@@ -1,0 +1,30 @@
+# Repeats a "Node release" for which GitHub had no machine; see
+# tools/node-release/rerun-unstarted.sh.
+name: Node release again
+
+on:
+  workflow_run:
+    workflows: [Node release]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  again:
+    if: github.event.workflow_run.conclusion != 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/node-release/rerun-unstarted.sh "$RUN" "$ATTEMPT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}

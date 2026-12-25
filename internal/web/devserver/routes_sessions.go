@@ -294,7 +294,7 @@ func (s *server) sessionRoutes(api apiFunc, raw rawFunc) {
 		s.closeSession(ss, "handed off to "+a.Label)
 
 		now := time.Now().UTC()
-		next := &core.Session{ID: core.NewID(), ProjectID: ss.ProjectID, AccountID: a.ID, Agent: a.Provider, Title: ss.Title,
+		next := &core.Session{ID: core.NewID(), ProjectID: ss.ProjectID, AccountID: a.ID, AccountWhy: "chosen when the session was handed over", Agent: a.Provider, Title: ss.Title,
 			State: core.SessionIdle, Branch: ss.Branch, AgentRef: fakeRef(s.rng), HandoffFrom: ss.ID, CheckoutID: ss.Checkout(),
 			Model: in.Model, Effort: in.Effort, QueuedMessages: len(queue), CreatedAt: now, UpdatedAt: now}
 		s.sess[next.ID] = next

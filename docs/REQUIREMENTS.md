@@ -54,8 +54,8 @@ never run on those systems. `docs/STATUS.md` lists what was verified and how.
   through Galactus. Subscription terms were read for Antigravity only.
 - R2.2 Several subscriptions can be registered as a pool. **Met.**
 - R2.3 New sessions are assigned to a subscription by remaining usage.
-  **Partly.** The pool picks the account with the most headroom
-  (`internal/accounts/pick.go`). Usage, plan and models are read from each
+  **Partly.** By plan size times free share, the same rule wherever an account
+  is chosen (`internal/core/allowance.go`, D129). Usage, plan and models are read from each
   account's CLI without a model turn (D35): observed with a real Claude
   account, not yet with a signed-in Codex or Antigravity account. An
   account whose CLI reports nothing counts as half used until a limit is

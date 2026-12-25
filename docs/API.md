@@ -91,6 +91,7 @@ no error. 409 when a terminal is attached or the session is a delegate.
 | DELETE | `/accounts/{id}` | -> `{}` |
 | POST | `/accounts/{id}/disabled` | `{"disabled": bool}` -> `{}` |
 | POST | `/accounts/{id}/headroom` | `{"percent": 20}` -> `{}`; sets `Account.headroom`, the part of every usage limit that Galactus leaves to the owner: 0 to 90, 400 otherwise |
+| POST | `/accounts/{id}/size` | `{"size": 10}` -> `{}`; sets `Account.size_set`, the size of the plan in multiples of the provider's smallest paid one: 0.1 to 1000, or 0 to take it from the plan; 400 otherwise |
 | POST | `/accounts/{id}/keep-window` | `{"on": bool}` -> `{}`; sets `Account.keep_window`. 400 for a provider other than claude, 409 with `GALACTUS_ACCOUNT_CHECKS=manual` |
 | GET (WebSocket) | `/accounts/{id}/login?cols=&rows=` | terminal running the CLI login |
 
@@ -1078,6 +1079,14 @@ reason.
 `window_resets` and `weekly_resets`. `no_window: true` or `no_weekly: true`
 says that the plan has no such limit, as the CLI's last full report showed;
 both are left out otherwise.
+
+`Account.size` is the size new work is assigned by: `size_set` if the user set
+one, else what the plan in `info.plan` is known to have, else 0 for unknown.
+`usage.working_sessions` counts the sessions at work, `usage.active_sessions`
+idle ones too.
+
+`Session.account_why` says why the session is on its account ("most left",
+"set for this project"); left out for sessions from before 2026-12-25.
 
 `Account.needs_login` is true while the account has no usable login. A turn, a
 side question or a check sets it; only a login through `/accounts/{id}/login`

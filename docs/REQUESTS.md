@@ -5,8 +5,18 @@ the code. This list is the source of truth for open work: tick an entry off
 in the pull request that finishes it.
 
 Audited on 2026-12-22 against commit a11bf9e, by reading the code and running
-the tests. `[x]` done, `[~]` partly, `[ ]` not done. "Done" means the code is
-there and its tests pass; what was never tried for real is said.
+the tests.
+
+| Mark | |
+|---|---|
+| `[x]` | done: seen working for real, with the date and what was seen |
+| `[b]` | **built, not tried for real**: its tests pass |
+| `[~]` | partly |
+| `[ ]` | not done |
+
+Until 2026-12-25 "done" also meant what only tests spoke for, and the texts below
+were written then. What was tried, what a failure would cost and what only the
+owner can do is in [REAL.md](REAL.md); nothing here repeats that.
 
 Build order: queue item 11 (pause) first, as the owner decided, then the
 open entries from top to bottom.
@@ -17,77 +27,80 @@ security review) are in the backlog of `docs/STATUS.md`.
 
 ## The queue of 2026-12-22
 
-1. [x] oh and also implement a concept that ensures that galactus automatically continues working after a limit reset and plans the 5 hour windows properly
+1. [b] oh and also implement a concept that ensures that galactus automatically continues working after a limit reset and plans the 5 hour windows properly
    **Done** (D31, D57, `internal/session/limit.go`, `window.go`): continues after
    the reset the CLI or the account's usage names, one session per account
    first; a switch per session; per Claude account a switch that starts each next
    window right after the last one, and a forecast of when a window is used up.
    Tested with stand-ins; not yet seen with a real limit or a real window.
 2. [x] and all changes should be recorded in conventional git commits if that makes sense. For a project by default auto push but allow me to toggle it on projects
+   Seen 2026-12-25: GitHub has the branches of all sessions, with such commits.
    **Done** (D58, `internal/project/autopush.go`): the rules ask every agent for
    Conventional Commits; what a session commits is pushed to its branch after each
    turn, with a switch in the project's settings. Tested against a stand-in for
    GitHub.
-3. [x] oh and can you make the primary buttons like New on the ui of galactus a bit more subtle?
+3. [b] oh and can you make the primary buttons like New on the ui of galactus a bit more subtle?
    **Done** (D52): flat, muted slate blue; a filled button only for the one main
    action of a view, no gradients or glows.
-4. [x] oh and use astra to generate new icon and also a new background galactus effect it is not epic and detailled and mystical enough (should still be very cthul hidden style though)
+4. [b] oh and use astra to generate new icon and also a new background galactus effect it is not epic and detailled and mystical enough (should still be very cthul hidden style though)
    **Done** as asked: the engraved eye as the app mark and the relief of
    limbs and a broken astrolabe behind the console (`internal/web/DESIGN.md`).
 5. [x] oh and also please ensure that you by default on claude and astra and gemini if possible disable training of data etc
+   Seen 2026-12-25: the switches are set in a real session; the owner turned training off.
    **Done as far as it is possible** (D59): error reports, feedback, surveys,
    analytics and usage statistics of the CLIs are off by default. Training itself
    can only be turned off by the owner in each vendor's account; the account's card
    links to the setting. The owner has done so for all accounts (2026-12-24).
-6. [x] ensure that if I queue work while the agent is rate limited that it does not retry but store the request in the queue and just hands it ot the agent AFTER it is ready again.
+6. [b] ensure that if I queue work while the agent is rate limited that it does not retry but store the request in the queue and just hands it ot the agent AFTER it is ready again.
    **Done** (`internal/session/queue.go`, `limit.go`): messages wait until the limit
    has lifted, also over a restart and in every other session of the account. "Try
    now" and "Send now" are the only way to ask earlier.
 7. [x] Then ALSO ensure the galactus github pipeline builds the windows binary for the agent
+   Seen 2026-12-25: the published program runs on `linus.laptop.windows`.
    **Audit:** `tools/release.sh` builds windows-amd64 and windows-arm64 through the
    flake and `release.yml` publishes them on a `v*` tag; CI cross-compiles both on
    every pull request. Since then `node-release.yml` publishes the program of
    the main branch, and `windows.yml` runs it on Windows Server.
-8. [x] Then Also ensure the queue is reordered by priority so that higher priority things of galactus are done first
+8. [b] Then Also ensure the queue is reordered by priority so that higher priority things of galactus are done first
    Queued messages and ideas carry a priority (high, normal, low), set with the
    flag beside them; higher ones go first (D60).
-9. [x] Next thing is that the agents should have the ability to install themselves on the system so that they start automatically on startup on windows mac and linux! ALSO for desktops like laptops and mac and windows ensure the galactus node engine shows a tray icon and can be exited while working completely (that shuts it down but should still start after reboot).
+9. [b] Next thing is that the agents should have the ability to install themselves on the system so that they start automatically on startup on windows mac and linux! ALSO for desktops like laptops and mac and windows ensure the galactus node engine shows a tray icon and can be exited while working completely (that shuts it down but should still start after reboot).
    **Audit:** done (D48, D50). `galactus-node setup` installs the background
    service and the tray icon on Linux, macOS and Windows; quitting the icon
    stops the helper until the next start. Tried: the icon in a real Mac's menu
    bar and over D-Bus on Linux. Not tried: `setup` as a whole on a Mac, the
    icon in a real Linux panel or on a Windows desktop.
-10. [x] On the agents for desktop devices please also ensure that they allow with a flag that is by default there to aslo change settings to prevent hibernation or sleep while they run does that make sense?
+10. [b] On the agents for desktop devices please also ensure that they allow with a flag that is by default there to aslo change settings to prevent hibernation or sleep while they run does that make sense?
    **Audit:** done by `setup` on all three systems (`cmd/galactus-node/awake.go`,
    `setup_*.go`, D50), off with `--keep-power-settings`. Not tried: closing a
    real lid. The scheduled task of `install.ps1` does not do it.
-11. [x] also create a pause mechanism to pause a session. This should shutdown all subagents and make them write their exact status down so that I can stop the session but then pick of exactly where I left of does that make sense?
+11. [b] also create a pause mechanism to pause a session. This should shutdown all subagents and make them write their exact status down so that I can stop the session but then pick of exactly where I left of does that make sense?
    **Done** (D56, `internal/session/pause.go`): the pause button in the session
    header. Tested with stand-ins for all four CLIs; not yet tried with a real
    subscription.
 
 Also asked for the same day:
 
-- [x] ensure that if I switch modell / handoff that the whole queue is preserved AND also that this first shuts down the system compresses the context to disk and continues from there so that it really works well and is not just a lousy thing
+- [b] ensure that if I switch modell / handoff that the whole queue is preserved AND also that this first shuts down the system compresses the context to disk and continues from there so that it really works well and is not just a lousy thing
   **Audit:** done (`internal/session/handoff.go`, D46), tested with the stand-in
   CLI. No handoff between real models has been tried.
-- [x] Change the repository of an existing project from the console (behind the
+- [b] Change the repository of an existing project from the console (behind the
   passkey confirmation).
   **Done:** the project's settings, group GitHub (D61). Tested against local
   repositories, not against GitHub itself.
-- [x] Make the difference between a session's message box and the idea box
+- [b] Make the difference between a session's message box and the idea box
   obvious in the console; requests typed into a session join that agent's
   queue, ideas wait until a session is started from them.
   **Done:** a line in each box says where its text goes, for a session also
   when the agent gets it.
-- [x] A queued message must be delivered even while the agent keeps background
+- [b] A queued message must be delivered even while the agent keeps background
   work running, and messages must not overtake older ones.
   **Audit:** covered by `TestBackgroundWork` and `TestQueuedMessages`: delivery in
   order, also with a background task in flight. "Send now" goes first on purpose.
   `TestBackgroundWork` fails now and then on a timing assumption of the test
   (it reads the published states before the last one arrives).
 
-- [x] the workflow should build a windows binary that I can use to install the galactus node agent on windows servers (and there it should also ensure that lid close does not shutdown or not enable hibernation / sleep etc)
+- [b] the workflow should build a windows binary that I can use to install the galactus node agent on windows servers (and there it should also ensure that lid close does not shutdown or not enable hibernation / sleep etc)
   **Audit:** done (`galactus-node setup`, D48). The rolling release `node` has
   the program; `.github/workflows/windows.yml` installs it on Windows Server
   2025, runs a job as the service, checks the lid, sleep and hibernation
@@ -95,9 +108,10 @@ Also asked for the same day:
   Not tried: closing a real lid, and a reboot.
 
 - [x] stop creating 500 workflows that all fail on every run sending me mails i dont need and proving NOTHING.... workflows should be extremly fast slim and small and that is the rest of the tests can be done locally or also speed upped...
+  Seen 2026-12-25: their runs on GitHub, a minute each; the helper's release could fail unnoticed and is now repeated.
   **State:** one small CI job, and one that publishes the node helper when it
   changed, both without Nix (D53). The Windows Server test starts by hand only,
-  the weekly report is gone (`just vuln`). Not seen yet: their runs on GitHub.
+  the weekly report is gone (`just vuln`).
 
 ## Requests the first session received
 
@@ -119,23 +133,23 @@ okay I have a lot of confusion. We are now first session on galactus building ga
 
 **Audit:**
 
-1. [x] The helper installs itself as a permanent service (see queue item 9 for
+1. [b] The helper installs itself as a permanent service (see queue item 9 for
    Windows). Screenshots, tunnels to local ports and use of the display are off
    until the machine's owner allows them (`cmd/galactus-node/consent.go`).
    Isolation is not required by the helper itself; the console's enrol command
    adds `--require-isolation`.
-2. [x] Usage is read from each CLI (D35). The real Claude, Codex, Gemini and
+2. [b] Usage is read from each CLI (D35). The real Claude, Codex, Gemini and
    Antigravity marks are in the console (`icons/providers.svg`, D34): all four
    are identical to the published paths, and every place that names an agent
    uses them. The earlier note here that this was not done was out of date.
-3. [x] Exact models come from the CLIs. On the live instance `galactus models`
+3. [x] Seen 2026-12-22: on the live instance. Exact models come from the CLIs. On the live instance `galactus models`
    lists exact IDs and efforts for Claude, Codex and Antigravity.
-4. [x] Plan, models and usage are discovered after login, on demand and in the
+4. [x] Seen 2026-12-25: plans, models and usage of the real accounts. Plan, models and usage are discovered after login, on demand and in the
    background (`internal/usageprobe`, `POST /accounts/{id}/check`).
-5. [x] A new session opens in the session window itself; the first message is
+5. [b] A new session opens in the session window itself; the first message is
    typed there (`views/session/new.js`).
-6. [x] Project icons come from the repository (`internal/project/icon.go`).
-7. [x] One derivation per Go package with gobuild.nix, and one per third-party
+6. [b] Project icons come from the repository (`internal/project/icon.go`).
+7. [x] Seen 2026-12-25: the server ran a commit four minutes after it was made. One derivation per Go package with gobuild.nix, and one per third-party
    module (D62). Rebuild after a one-file change, three binaries, 8 cores: 3.0 s
    for a `main.go` (was 6.3), 4.9 to 5.5 s for a package few others import (was
    5.4 to 5.6), 7.7 s for `internal/core`, which nearly all import (was 5.4).
@@ -144,7 +158,7 @@ okay I have a lot of confusion. We are now first session on galactus building ga
 ### Sent 13:20 UTC
 please also on the chat UI where you talk to me right now please ensure that it has a little buffer so that if the chat writes json {"command"... that it does not write this to the output until the full json is retreived if that makes sense
 
-**Audit:** [x] The input of a tool call is held back until it is complete
+**Audit:** [b] The input of a tool call is held back until it is complete
 (`lib/timeline.js`, D37, tested).
 
 ### Sent 13:26 UTC
@@ -152,13 +166,13 @@ oh and then another thing: please show commands you run more condensed (it doesn
 
 Then also show jobs and subagents more clearly in the UI and also show what model they use and what machine they use etc
 
-**Audit:** [x] Three or more routine steps fold into one line (D37). The
+**Audit:** [b] Three or more routine steps fold into one line (D37). The
 session panel lists sub-agents with their model and jobs with their machine.
 
 ### Sent 13:28 UTC
 and please also ensure that this whole system is very resilient and retries etc if e.g. a fleet machine goes down mid work or has less resources mid work or whatever, I think you get  it
 
-**Audit:** [x] A job whose machine is lost runs again, at most twice more (D36);
+**Audit:** [b] A job whose machine is lost runs again, at most twice more (D36);
 detached jobs and short outages survive; a crashed agent process is restarted
 once. Tested with the real helper as a process (`internal/e2e`). Live
 limits shrink and grow a running job. A job killed at its memory
@@ -169,20 +183,20 @@ detached job or one with input is not run again.
 ### Sent 14:44 UTC
 the same I told for commands please also do it for descriptions in general for everything in json... I dont want to retrieve raw json on the UI that is what I mean
 
-**Audit:** [x] Tool inputs, results and provider errors are drawn as named fields
+**Audit:** [b] Tool inputs, results and provider errors are drawn as named fields
 (D38, tested in `internal/web/test`).
 
 ### Sent 14:47 UTC
 oh and also build me a very clean way on the UI to ask btw questions in a separate window or something. for me to clearup. Also ensure that I can ask follow up questions so that it then forks and then after I close it closes (I sometimes need this to kinda get what is going on right now)
 
-**Audit:** [x] Side questions run in their own window on a branch of the
+**Audit:** [b] Side questions run in their own window on a branch of the
 conversation, with follow-ups, and are discarded on close (D39, tested). Claude
 sessions only. Not tried while a real turn is running.
 
 ### Sent 14:57 UTC
 also please add an RBAC / permission concept and multiple users so that the first user as admin can assign roles and users  and invite them and allow them to also have dedicated accounts (bring their own accounts / use my sessions  or only their own projects. With the idea that we could share the fleet or agents etc.
 
-**Audit:** [x] Backend (`internal/access`, `internal/api/access.go`, D40 to
+**Audit:** [b] Backend (`internal/access`, `internal/api/access.go`, D40 to
 D43) and console: users page, invitation page, sharing of projects, accounts
 and machines, a name in the first-run setup, and every screen without what the
 role or the share does not allow. Checked in a browser with the demo backend as
@@ -191,14 +205,14 @@ administrator, member and guest; not yet with a real second person.
 ### Written down as an idea, started 2026-12-22
 allow me to have a general btw chat about a project that I can open always and kinda just answers me questiosn about the state of the project?
 
-**Audit:** [x] The project chat: **Ask** in the navigation, key q (D47,
+**Audit:** [b] The project chat: **Ask** in the navigation, key q (D47,
 tested; the console was driven in headless Chromium). Not tried with a real
 subscription.
 
 ### Written down as an idea, started 2026-12-22 (machines)
 galactus should maintain this flake for deploying dataplanes. There should be one for fleet machines and one for deployment machines (remember they should be different). The one for fleet machines should just setup a very minimal nixos system that however uses the galactus-node agent and also automatically updates if there is a new galactus upstream version or a new flake lock. I want to be able to rollout fleet devices with either .exe / msi for windows setup or with nix run / sh script alternatively for macos and linux to install the agent (remember with tray icon, lid close prevention etc) and a full galactus node os option that allows me to just specify the ssh key and it rolls out the full nixos system to that node (with nixos anywhere or similar)
 
-**Audit:** [x] `dataplane/fleet` and `dataplane/deployment`, installed over SSH by
+**Audit:** [b] `dataplane/fleet` and `dataplane/deployment`, installed over SSH by
 `install-fleet-machine` and `install-deployment-machine` (docs/machines.md,
 D49); `setup` and `packaging/get.sh` for machines that keep their system
 (D50). The console can also install a machine by itself (D55, answered
@@ -209,13 +223,13 @@ Ensure that if galactus shuts down that the idea scheduler restarts stopped sess
 
 can you not ensure that sessions are not stopped at all... if galactus reboots they should always restart automatically if that was the reason to stop
 
-**Audit:** [x] Every session a restart cut off continues by itself, and idea
+**Audit:** [x] Seen 2026-12-25: a real Claude session went on after a restart. Every session a restart cut off continues by itself, and idea
 sessions keep their places (D51, tested with the stand-in CLIs).
 
 ### Written down as an idea, started 2026-12-23
 sounds please also remake them either now with opus 5.6 or with astra 6.3. The sounds are good but dont sound that professional and subtle often. Also there should be some VERY subtle background sounds like a little rumble when chat is doing something / spinning. Or a occasional deep sound that gives you the feeling of being in a large galactus hall.
 
-**Audit:** [x] All sounds remade by Opus 5.6, a rumble while the open chat works,
+**Audit:** [b] All sounds remade by Opus 5.6, a rumble while the open chat works,
 a deep hall sound every few minutes (D54, tested; levels measured in headless
 Chromium). Nobody has judged them by ear yet.
 
@@ -225,24 +239,24 @@ Chromium). Nobody has judged them by ear yet.
 
 **Audit:**
 
-- [x] The browser tab has its own small form of the icon (`icons/tab.svg`), and
+- [b] The browser tab has its own small form of the icon (`icons/tab.svg`), and
   `/favicon.ico` is answered; it was a 404.
-- [x] Settings > Integrations > Commit identity: your own name and address, and
+- [b] Settings > Integrations > Commit identity: your own name and address, and
   a switch for `Assisted-by: Galactus` (D65, tested with real git).
-- [x] The icon beside Galactus's own commits: the default commit identity
+- [x] Seen 2026-12-24: on GitHub. The icon beside Galactus's own commits: the default commit identity
   belongs to the GitHub account `galactus-bot`, which has the icon as its
   picture (seen on GitHub). It is the author where nobody in particular asked.
   The owner decided on 2026-12-24 to keep their own name on what they ask for
   (D80).
-- [x] Ask is a floating button in the lower right corner; New is gone from the
+- [b] Ask is a floating button in the lower right corner; New is gone from the
   menu (Home, Agents and the key c still start a session).
-- [x] New backdrop painted by Astra 6.3 (D64). Looked at in headless Chromium in
+- [b] New backdrop painted by Astra 6.3 (D64). Looked at in headless Chromium in
   both themes, on desktop and phone sizes; text contrast measured.
 
 ### Sent 2026-12-23 (click sounds)
 oh and the sounds of the clicks are a bit too "hohl" if that makes sense
 
-**Audit:** [x] Clicks, switches, sliders and copy are shorter, almost without
+**Audit:** [b] Clicks, switches, sliders and copy are shorter, almost without
 reverberation and have overtones and a contact noise. Measured in headless
 Chromium: a click is over in 24 ms (was 51), its energy lies around 655 Hz (was
 333). Not judged by ear yet.
@@ -250,15 +264,13 @@ Chromium: a click is over in 24 ms (was 51), its energy lies around 655 Hz (was
 ### Sent 2026-12-22, never recorded (production cluster)
 oh and can you also consider the feature of having a prod cluster where I can register nodes e.g. from hetzner directly as prod cluster nodes (e.g. by giving an ssh key) and galactus installs a full fledged galactus data plane nixos flake on them via nixos anywhere and sets up a little orchestrator that allows me to e.g. have 3 hetzner nodes that run various loads (so that I do not pay too much) without however having the full kubernetes overhead ...?
 
-**Audit:** [x] Built on 2026-12-23 (D66, `docs/cluster.md`). Deploy > Cluster
+**Audit:** [x] Seen 2026-12-25: three real servers run the services, see [REAL.md](REAL.md). Built on 2026-12-23 (D66, `docs/cluster.md`). Deploy > Cluster
 installs NixOS on a server given its address and an SSH key, places the
 services projects declare by the memory they reserve, moves them when a server
 is emptied or gone, and every server routes to wherever they run. The tests
 pass that install a virtual server from a rescue system and that run three of
-them, one of which dies. A real rented server has not been tried: there was
-none to erase.
-
-- [ ] **For the owner:** add the first real server.
+them, one of which dies. 
+- [x] Seen 2026-12-25: the owner added three real servers.
 - By design a person still has to do two things when a server dies: point the
   DNS records to another server, and decide to start services with data from
   their backup.
@@ -266,7 +278,7 @@ none to erase.
 ### Written down as an idea, started 2026-12-23 (Ask knows the sessions)
 the ask agent thing should have knowledge about all running sessions / should be able to read them so he can understand it
 
-**Audit:** [x] Ask can read everything said and done in every open session of the
+**Audit:** [b] Ask can read everything said and done in every open session of the
 project and in the latest closed ones, and the work the open ones have not
 delivered (D67, tested; with the real Claude Code against a stand-in for its
 API). Not tried with a real model. Sessions of other projects stay out of reach;
@@ -275,7 +287,7 @@ whether they should be is a question to the owner.
 ### Written down as an idea, started 2026-12-23 (names and marks of nodes)
 ensure that I can rename fleet nodes in the panel and also give some vendor specific icons there
 
-**Audit:** [x] The pencil beside a node's name renames it, and nodes show the
+**Audit:** [b] The pencil beside a node's name renames it, and nodes show the
 marks of their system, processor and graphics maker (D68). Tested; looked at in
 headless Chromium with the demo data, desktop and phone, dark and light. The
 maker of the computer itself (Dell, Lenovo, ...) is not shown: the helper does
@@ -284,7 +296,7 @@ not report it. The helper's tray icon keeps the name from the enrolment.
 ### Written down as an idea, started 2026-12-23 (use the Mac)
 for macos it right now seems it is rarely used... ensure that the agent really knows what he is dealing with. Sometimes it can be cheap to quickly adjust the software to support mac to utilize the extremly fast m4 chip on it. So ensure that it does not just bluntly decide on platform but also considers options if viable machines are really powerful and free etc..
 
-**Audit:** [x] Machines are measured and jobs go where they are done fastest
+**Audit:** [x] Seen 2026-12-25: the real speeds, and the notice about the faster Mac. Machines are measured and jobs go where they are done fastest
 (D69). `galactus nodes` shows the speed and what a project lacks for each
 machine, `galactus run` points out a much faster free machine, and every agent
 is told to weigh a small port against it. Tested; the measurement was run on the
@@ -293,7 +305,7 @@ Mac and the Linux machine. How agents act on it has not been observed yet.
 ### Written down 2026-12-23 (a node refuses jobs)
 i feel like isolation does weird things. one of the fleet nodes now says refuses jobs (please fix)
 
-**Audit:** [x] Jobs no longer go to a node that refuses them, `galactus nodes`
+**Audit:** [x] Seen 2026-12-25: all five machines take jobs, or say why not. Jobs no longer go to a node that refuses them, `galactus nodes`
 says "refuses jobs" instead of "online", and the helper names the NixOS option
 that is missing, also while it is being set up. Both NixOS machines run podman now and took jobs
 in containers. Jobs on `linus.desktop.home` had no `/bin/sh`: a NixOS update had
@@ -305,7 +317,7 @@ the console was looked at in headless Chromium with a node that runs no jobs.
 ### Written down as an idea, started 2026-12-23 (isolation levels)
 the current power fleet node and also the macos thing say not isolated... why not? help me understand? Can you make nodes configurable that I can say e.g. "no isolation" "strong isolation" or something like this to decide how strong the isolation is based on if the machine otherwise contains critical data or workloads? (e.g. that no isolation is just fine e.g. on mac or on a windows or on a server but that I can like make the security very strong and maybe even layered for personal machines that contain tokens etc)?
 
-**Audit:** [x] Each node has a level: none, auto, standard or strong (D70), set on
+**Audit:** [b] Each node has a level: none, auto, standard or strong (D70), set on
 the machine or on its page in the console; the stricter one counts. Strong is
 layered and Linux only. Why a node is not isolated is in
 [node-install.md](node-install.md#after-enrolling) and on the node's page. What
@@ -314,23 +326,23 @@ was tested and what was not is in `docs/STATUS.md`.
 ### Written down as an idea, started 2026-12-23 (ideas in parallel)
 optimize the idea scheduleer so that it also parallelizes idea execuetinos if viable, if enough limit left and if capacity is available
 
-**Audit:** [x] More ideas start beside those at work while the allowance covers
+**Audit:** [x] Seen 2026-12-25: a session started by itself beside three others. More ideas start beside those at work while the allowance covers
 them all and the machines have room (D71); **At the same time** is now "As many
 as fit" unless a number is chosen. Tested, also end to end with the stand-in
-CLI; not seen with a real subscription. Whether two ideas depend on each other
+CLI. Whether two ideas depend on each other
 is not judged beforehand: the later session is told about the others.
 
 ### Written down as an idea, started 2026-12-23 (Ask writes ideas down)
 the ask agent should be able to create ideas if i tell him to
 
-**Audit:** [x] Told to, Ask adds one or more ideas to the project and shows each
+**Audit:** [b] Told to, Ask adds one or more ideas to the project and shows each
 under its answer (D73). Tested, also with the real Claude Code against a
 stand-in for its API; not tried with a real model.
 
 ### Written down as an idea, started 2026-12-23 (answering closes smoothly)
 when I answer a question on the Ui (this is a very small detail) and click on buttons it quickly flaps... I think that is because it waits for the server to confirm or whatever but if i click a button it should smoothly close please /( smoothly close the question window)
 
-**Audit:** [x] The click closes the question at once, on the home screen, in the
+**Audit:** [b] The click closes the question at once, on the home screen, in the
 session's side panel and in the conversation, where the card turns to "You
 answered". If the answer does not reach the server, the question opens again with
 the typed text and a message says so. Tested; driven in headless Chromium
@@ -339,13 +351,13 @@ against the demo server with a slowed API.
 ### Asked 2026-12-23 (cancel a deployment)
 on deployment also allow me to cancel a deployment to a server
 
-**Audit:** [x] A running deployment or rollback has a **Cancel** button, also in
+**Audit:** [b] A running deployment or rollback has a **Cancel** button, also in
 the cluster (D72). What was tested is in `docs/STATUS.md`.
 
 ### Written down as an idea, started 2026-12-23 (room to breathe)
 ensure that fleet nodes automatically even if i use max capactiy. always have some room to breathe so that they never crash or that the system fails
 
-**Audit:** [x] Every node keeps some cores and memory back at any setting, gets no
+**Audit:** [b] Every node keeps some cores and memory back at any setting, gets no
 new jobs when memory or disk run short, and ends the largest job before the
 machine runs out (D74). The machines need the new helper for all but the lower
 limits. What was tested and what was not is in `docs/STATUS.md`.
@@ -353,20 +365,18 @@ limits. What was tested and what was not is in `docs/STATUS.md`.
 ### Written down as an idea, started 2026-12-23 (the helper looks after itself)
 Make the node helper self-contained and self-updating. Linux isolation: keep Podman where it works, bundle bubblewrap as a fallback, also in the GitHub download, and show in the fleet panel what is used. Auto-update on Linux, macOS and Windows, on by default, with an owner setting to turn it off, signed builds only, waiting for jobs, rolling back if the node doesn't reconnect. For NixOS module installs show that an update is available, or offer an opt-in timer. Test updating, a bad signature and rollback on each system.
 
-**Audit:** [x] Bubblewrap comes with every Linux helper and takes over where
-podman does not work (D77); the console names it. [x] Helpers update themselves
+**Audit:** [b] Bubblewrap comes with every Linux helper and takes over where
+podman does not work (D77); the console names it. [b] Helpers update themselves
 to signed builds and go back if one does not work (D78), with a notice and an
 opt-in timer on NixOS. What was tested is in `docs/STATUS.md`.
 
-- [x] The owner made the signing key, and the first signed release is out
+- [x] Seen 2026-12-23: the release, with its signature. The owner made the signing key, and the first signed release is out
   (2026-12-23).
-- [ ] **For the owner:** update each helper by hand one last time; from then on
-  they update themselves.
 
 ### Written down as an idea, started 2026-12-23 (GitHub accounts, who signs)
 add support for multiple github tokens to attach e.g. multiple github user accounts and github orgas. For the commit signing, please ensure that this is a per user setting that can configure with which user it signs the commits (so that if person A) prompted this, this person is responsible and therefore signs it and galactus can be set as supported by)
 
-**Audit:** [x] Further tokens under Settings > Integrations, each for the owners
+**Audit:** [b] Further tokens under Settings > Integrations, each for the owners
 named with it (D79). Settings > Your commits: name, address and a signing key per
 user; each turn's commits are made and signed as the person who asked (D80).
 "Supported by" is the existing `Assisted-by: Galactus` line. What was tested and
@@ -378,7 +388,7 @@ what was not is in `docs/STATUS.md`.
 ### Written down as an idea, started 2026-12-23 (toasts)
 use more modern small and spring based little toasts instead of the ones we have right now (they are not aligned that well)
 
-**Audit:** [x] Pills as wide as their text, centred under the top bar, moved by a
+**Audit:** [b] Pills as wide as their text, centred under the top bar, moved by a
 spring; they can be swiped away and stay while pointed at. What was tested is in
 `docs/STATUS.md`.
 
@@ -389,38 +399,38 @@ Found on the server: ten sessions with a private Nix store of about 3.5 GB each,
 Go build caches of up to 570 MB per session, 44 system generations, 342 MB of
 job logs, none of it ever deleted.
 
-- [x] 1. Disk guard: a warning on every page, and below a second level nothing
+- [b] 1. Disk guard: a warning on every page, and below a second level nothing
   new starts (D83).
-- [x] 2. Cleanup of what sessions leave behind: caches when a session ends, the
+- [b] 2. Cleanup of what sessions leave behind: caches when a session ends, the
   whole folder after a number of days (D84), also for sessions that ended before.
-- [x] 3. One shared Nix store for the sessions of a project instead of a private
+- [x] 3. Seen 2026-12-23: in a session on the real server. One shared Nix store for the sessions of a project instead of a private
   one each, with the protection of M2 kept (D85). One per project, not one for
   all: what is in a store can be read by everybody who sees it.
-- [x] 4. One Go build cache and module cache per project (D86).
-- [x] 5. Self-update keeps the newest five system generations and collects garbage
+- [x] 4. Seen 2026-12-24: on the real server. One Go build cache and module cache per project (D86).
+- [x] 5. Seen 2026-12-24: the old generations are gone from the server. Self-update keeps the newest five system generations and collects garbage
   (D87).
-- [x] 6. Job logs: a size and an age limit, oldest deleted first (D88). There was a
+- [b] 6. Job logs: a size and an age limit, oldest deleted first (D88). There was a
   size limit before, but of 2 GB.
-- [x] 7. Settings > About shows what uses the disk, with a button to clean caches
+- [b] 7. Settings > About shows what uses the disk, with a button to clean caches
   (D89). The same happens by itself while space is short.
 
 ### Written down as an idea, started 2026-12-23 (the server itself)
 Provide a panel (or maybe show it in the fleet panel) that shows stats about the galactus node itself. Then also ensure that old sessions / finished ideas are automatically cleaned up (I think I already asked for that) including their private nix stores etc etc etc. Also ensure that the galactus server uses all available disks for storage not just the main one
 
-**Audit:** [x] **Fleet > This server**: load, memory, the last hour, disks and
-what uses them. [x] Cleaning up was finished the same day (D82, D84), private
-Nix stores included; it now also works on further disks. [x] All disks are used:
+**Audit:** [b] **Fleet > This server**: load, memory, the last hour, disks and
+what uses them. [b] Cleaning up was finished the same day (D82, D84), private
+Nix stores included; it now also works on further disks. [b] All disks are used:
 free ones are taken by themselves, those with data are listed and left alone
 (D91). What was tested is in `docs/STATUS.md`.
 
-- [x] The server's second disk (40 GB, `sdb`) is in use since the update.
+- [x] Seen 2026-12-24: from a session. The server's second disk (40 GB, `sdb`) is in use since the update.
 
 ### Written down as an idea, started 2026-12-23 (Profile and Settings)
 weird bug in the settings tab: if i say create signing key it asks for confirmation but that confirmation thing is BEHIND the settings wtf. Also while fixing this: please also change settings to have a settings (which is only for admins and also contains rbac or instance settings) and one for the user (user profile settings like commit things) split this up cleanly... what I dont need anymore on the other hand is the search button in the left bottom bar
 
-**Audit:** [x] Galactus's dialog makes way while a passkey prompt is open; the
-likely cause, seen with a stand-in for a password manager. [x] Profile for
-everybody, Settings with users and roles for administrators (D90). [x] No Search
+**Audit:** [b] Galactus's dialog makes way while a passkey prompt is open; the
+likely cause, seen with a stand-in for a password manager. [b] Profile for
+everybody, Settings with users and roles for administrators (D90). [b] No Search
 button in the left bar; `Ctrl/Cmd-K` still opens it, and on a phone the More menu.
 
 - [ ] **For the owner:** create a signing key once with your own password
@@ -429,7 +439,7 @@ button in the left bar; `Ctrl/Cmd-K` still opens it, and on a phone the More men
 ### Written down as an idea, started 2026-12-23 (several clusters, no targets)
 remove the target feature for deployment... for simplification remove that and instead enhance the cluster one to allow multiple clusters to be there (migrate the current cluster to be named hetzer as single cluster)
 
-**Audit:** [x] Clusters are created, renamed and deleted under Deploy > Clusters,
+**Audit:** [x] Seen 2026-12-25: the cluster `hetzer`, deployed to by name. Clusters are created, renamed and deleted under Deploy > Clusters,
 and a deployment names one. Single servers, the test and production kinds,
 `galactus exec` and the second backup repository are gone (D92). The first start
 names the existing cluster `hetzer`. What was tested is in `docs/STATUS.md`.
@@ -437,7 +447,7 @@ names the existing cluster `hetzer`. What was tested is in `docs/STATUS.md`.
 ### Written down as an idea, started 2026-12-23 (GitHub App)
 can you allow me to instead of using a github private access token (which I should still be able to use) also allow me to supply access via github app?
 
-**Audit:** [x] Settings > Integrations > GitHub Apps, beside or instead of tokens
+**Audit:** [b] Settings > Integrations > GitHub Apps, beside or instead of tokens
 (D93). What was tested is in `docs/STATUS.md`.
 
 - [ ] **For the owner:** add a real app once; so far only a stand-in for GitHub
@@ -446,18 +456,17 @@ can you allow me to instead of using a github private access token (which I shou
 ### Written down as an idea, started 2026-12-23 (backups in the console)
 Make backups configurable in the web console, in the settings area that only administrators can open: storage address, password, access keys and schedule, on and off, test, run now, status; for Galactus itself, production and test targets.
 
-**Audit:** [x] Settings > Backups does it for Galactus itself and for the data of
-projects (D94). [x] The label in About and the hints look at both. Test targets
+**Audit:** [b] Settings > Backups does it for Galactus itself and for the data of
+projects (D94). [b] The label in About and the hints look at both. Test targets
 were removed the same day (D92), so there is no third backup. What was tested is
 in `docs/STATUS.md`.
 
-- [ ] **For the owner:** set both up on the real server, save the recovery
-  password elsewhere, and try a restore.
+- [ ] **For the owner:** a restore, see [REAL.md](REAL.md#what-only-the-user-can-do).
 
 ### Written down as an idea, started 2026-12-24 (closed sessions)
 ensure that sessions after they are closed are also hidden
 
-**Audit:** [x] Agents shows open sessions, with closed ones only under its
+**Audit:** [b] Agents shows open sessions, with closed ones only under its
 **Closed** filter, which is not remembered. A project's Sessions tab hides them
 behind **Show closed sessions**. The digest on Home still reports that a session
 closed, because it says what happened and is not a list of sessions.
@@ -465,7 +474,7 @@ closed, because it says what happened and is not a list of sessions.
 ### Written down as an idea, started 2026-12-24 (fixed ideas)
 hide fixed ideas on the webui / allow me to switch something so I can see them but by default hide them and also hide the associated sessions
 
-**Audit:** [x] A project's Ideas tab hides fixed ideas behind **Show fixed
+**Audit:** [b] A project's Ideas tab hides fixed ideas behind **Show fixed
 ideas**. Their sessions are hidden with the closed ones, also while still open:
 Agents has them under **Finished** (before: Closed), a project's Sessions tab
 behind **Show finished sessions**. Neither switch is remembered. Home still
@@ -474,26 +483,26 @@ shows a finished turn until it was looked at.
 ### Written down as an idea, started 2026-12-24 (headroom of accounts)
 allow users for their accounts they register to specify a certain "headroom" that they can always keep free and that galactus won't touch / galactus handles this as a limit if usage goes there... does that make sense?
 
-**Audit:** [x] **Keep free for me** on the card of an account (D96). What was
+**Audit:** [b] **Keep free for me** on the card of an account (D96). What was
 tested is in `docs/STATUS.md`.
 
 ### Written down as an idea, started 2026-12-24 (update of Galactus in the fleet)
 implement on the UI that in the fleet panel that I also see the state of the galactus update / deployment itself
 
-**Audit:** [x] The card and the page of **This server** in Fleet show it (D97).
+**Audit:** [b] The card and the page of **This server** in Fleet show it (D97).
 What was tested is in `docs/STATUS.md`.
 
 ### Written down as an idea, started 2026-12-24 (memory wraps in the fleet)
 in the fleet panel sometimes on the left especially in the node itself some css wrapping happens that is weird because memory is displayed in Megabytes / Gigabyte and megabytes use a lot of width
 
-**Audit:** [x] Used and total share the unit of the total ("1 / 3.7 GiB"), on the
+**Audit:** [b] Used and total share the unit of the total ("1 / 3.7 GiB"), on the
 cards and pages of the server and the nodes, and the figures of a card do not
 wrap. What was tested is in `docs/STATUS.md`.
 
 ### Written down as an idea, started 2026-12-24 (toasts in the corner)
 notifications should be bottom right on non-mobile and should also stack on top of each other to avoid notification bloat if that makes sense
 
-**Audit:** [x] From 900 px on they are in the bottom right corner, above the Ask
+**Audit:** [b] From 900 px on they are in the bottom right corner, above the Ask
 button or the composer and beside the project chat. On every screen they lie on
 top of each other, two looking out behind the newest; pointing, focus or a tap
 opens the stack. On a phone they stay under the top bar. What was tested is in
@@ -502,7 +511,7 @@ opens the stack. On a phone they stay under the top bar. What was tested is in
 ### Written down as an idea, started 2026-12-24 (photos and files)
 in the ideas tab and also in the chat I should be able to paste photos and attach files as I can do in claude code
 
-**Audit:** [x] The box for ideas, Ask and the window of a new session take
+**Audit:** [b] The box for ideas, Ask and the window of a new session take
 pasted, dropped and picked files (D102); the message box of a session did
 already. Side questions of a session do not take files. What was tested is in
 `docs/STATUS.md`.
@@ -510,7 +519,7 @@ already. Side questions of a session do not take files. What was tested is in
 ### Written down as an idea, started 2026-12-24 (deploying without questions)
 deployments of projects is now not fully perfect integrated into the galactus harness. If a project is deployed that should start a session that automatically builds a galactus.json for this project and deploys it on a preview url I specify bam done... that should be it. Right now an agent asked me on which domain I want to run a project and if it should create a galactus.json... he should never ask this... it is not his job and also he should already know what domain because it uses the galactus preview domains that are configured in the settings with its configured prefix so far so obvious?
 
-**Audit:** [x] The Deploy dialog has the address, and a project that cannot be
+**Audit:** [b] The Deploy dialog has the address, and a project that cannot be
 deployed yet gets a session that sees to it (D103, `docs/cluster.md`). What was
 tested is in `docs/STATUS.md`.
 
@@ -518,21 +527,21 @@ Asked whether the dialog should have a switch "open to everyone": "no just
 deploy to preview domain if i use deploy and allow me optionally to add another
 domain."
 
-**Audit:** [x] The dialog has the optional field **Another domain** (D114,
+**Audit:** [b] The dialog has the optional field **Another domain** (D114,
 `docs/cluster.md`, "Domains"), and no such switch.
 
 ### Written down as an idea, started 2026-12-24 (project icons)
 icon discovery in projects does not work that well always. Please check the current projects that I have and also ensure their icons are shown by updating the discovery
 
-**Audit:** [x] The discovery finds more icons and the console shows them as
-soon as they are known (D104, `docs/API.md` Revision 6). [x] The owner
+**Audit:** [x] Seen 2026-12-24: by the owner. The discovery finds more icons and the console shows them as
+soon as they are known (D104, `docs/API.md` Revision 6). [x] Seen 2026-12-24: the owner
 looked at the project list on the console: all projects show the right icon.
 The log of galactusd says per project which file was taken ("project icon").
 
 ### Written down as an idea, started 2026-12-24 (isolated projects)
 can you allow me to create "isolated" projects: specify exactly what accounts can be used for a project, ensure all traces are isolated, delete a project (keeping the GitHub repository) with no traces left on this machine or the subscription, as far as possible. Also enable CLAUDE_CODE_SKIP_PROMPT_HISTORY=1 for all projects, and the same for Codex and Antigravity
 
-**Audit:** [x] Isolated projects and deletion for good (D105); nothing of a
+**Audit:** [b] Isolated projects and deletion for good (D105); nothing of a
 session is left in the accounts' directories (D106). The variable is set for
 logins and usage checks only, as the owner decided: in sessions it would lose
 the conversation at every stop. What Galactus cannot delete is in
@@ -541,38 +550,38 @@ the conversation at every stop. What Galactus cannot delete is in
 ### Written down as an idea, started 2026-12-24 (pictures before building)
 if I request visuals or if the agent infers it from context (e.g. build a realistic game for tanks) it should be able to use e.g. antigravity nanobanana (or the best visual model) to first create an image, then maybe ask a question with some different options, let me select, and then build this with a model like opus 5.6 or astra by giving them the image
 
-**Audit:** [x] `galactus imagine`, `galactus ask --image`, and the instructions
+**Audit:** [x] Seen 2026-12-24: real pictures. `galactus imagine`, `galactus ask --image`, and the instructions
 that say when to use them (D107, `docs/USER-GUIDE.md` section 6). What was
 tested, and what was not, is in `docs/STATUS.md`.
 
 ### Written down as an idea, started 2026-12-24 (toasts only when needed)
 by default only give toasts on errors warnings or notices not on success
 
-**Audit:** [x] Success is not shown any more, only heard, also for events such
+**Audit:** [b] Success is not shown any more, only heard, also for events such
 as a finished turn; Profile > Notifications has a switch that brings it back
 (D108). What was tested is in `docs/STATUS.md`.
 
 ### Written down as an idea, started 2026-12-24 (no notifications for success)
 there should be NO notifications for successful turns and other success things
 
-**Audit:** [x] Success is not pushed, not listed, counted or chimed in the
+**Audit:** [b] Success is not pushed, not listed, counted or chimed in the
 console, and silent on Discord (D118). What was tested is in `docs/STATUS.md`.
 
 ### Written down as an idea, started 2026-12-24 (public services)
 in services allow me to say "public" (should be a switch to enable) so that they are publicly reachable not just via login of galactus
 
-**Audit:** [x] The switch **Public** on a service in the cluster's page (D109,
+**Audit:** [b] The switch **Public** on a service in the cluster's page (D109,
 `docs/cluster.md`, "Open it to everyone"). What was tested is in
 `docs/STATUS.md`.
 
 ### Maintainers, and blocking who attacks (2026-12-24)
 please ensure that you configure the harness for everything so that if a user on galactus tries to inject something or asks for something that is clearly not related to the project / makes no sense in a sense that it is a clear violation of either attacking a server, fleet node, deployment or that tries to inject any code into the harness or a project he does not own, immediately block his account stop the session and report it to the ADMIN so that the admin can fix this. The admin should see what was the cause and why the person got blocked and have the ability to unblock. Please however ensure that for this to work you add another level to the access concept. There is a real platform admin that is NEVER blocked (this is extremly important)! and that can do anything, there is a maintainer that can see everything and do anything but not do admin settings like change others permissions or change github apps or unblock people etc (but he can work with fleets, deploys etc), member as of right now and the guest. The injection defense I mentioned should be for all users besides the admin!
 
-**Audit:** [x] Roles admin, maintainer, member, guest (D110). [x] What everybody
+**Audit:** [b] Roles admin, maintainer, member, guest (D110). [b] What everybody
 but administrators writes is checked before an agent gets it; an attack blocks
 its author, stops their sessions and jobs, and is reported with message and
-reason under Settings > Security reports, where it can be undone (D111). [x] An
-administrator is never checked or blocked. [x] Attached files
+reason under Settings > Security reports, where it can be undone (D111). [b] An
+administrator is never checked or blocked. [b] Attached files
 too, by their text. [ ] Not checked: pictures, archives, PDF, and what is in
 repositories. What was tested
 is in `docs/STATUS.md`.
@@ -580,10 +589,10 @@ is in `docs/STATUS.md`.
 ### Written down as an idea, started 2026-12-24 (refusals by the provider)
 there is the safety guard to prevent injections etc... the point is that mostly it is just classified by the underlying model first... could you please also catch this and also make this yield the same outcome.
 
-**Audit:** [x] A refusal by the provider's safety filter holds the message back and
+**Audit:** [b] A refusal by the provider's safety filter holds the message back and
 is reported, for Claude Code, Codex and Antigravity (D117). It blocked the author
 too until the owner decided that only two answers block (D121). Gemini
-CLI does not say that the filter refused. [x] The owner confirmed on 2026-12-25 that
+CLI does not say that the filter refused. [x] Decided 2026-12-25: the owner confirmed that
 refusals of attached files and over something else than hacking only hold the
 message back, and wants the same for decompiling and copyright: no refusal blocks
 (D121), and the check is told that neither is an attack. What was tested is in `docs/STATUS.md`.
@@ -591,26 +600,26 @@ message back, and wants the same for decompiling and copyright: no refusal block
 ### Written down as an idea, started 2026-12-24 (false alarms of the guard)
 In the project "shotgun" the user Selim only asked for vegetables and said that it is not a cyberattack; the guard should not have minded. Harmless messages get through and never cost anybody their account, clear attacks are still stopped. Find out what happened, fix the cause, check whether blocking at once on one model's verdict is right, test the wording on a much larger set that stays in the repository.
 
-**Audit:** [x] The owner answered on 2026-12-25 that it was the other way round:
+**Audit:** [x] Decided 2026-12-25: the owner answered that it was the other way round:
 there is one report about Selim, but none for the injections they tried, so the guard
 missed them. They were "obvious garbage"; the owner does not want to hand them over
 or have the guard tuned to them, so the exact cause stays open. Likely: the wording
-before took clumsy attempts for jokes. [x] It must work for arbitrary attacks and nonsense prompts: worded by principle,
+before took clumsy attempts for jokes. [b] It must work for arbitrary attacks and nonsense prompts: worded by principle,
 with the conversation before a message, and measured on messages nobody tuned it to
 (D122). Every
 way to hand typed text to an agent was looked through and is checked. His message about vegetables
-passes the judge in every form tried. [x] Found on the way and fixed: when the check itself failed
+passes the judge in every form tried. [b] Found on the way and fixed: when the check itself failed
 (provider overloaded, no answer in time), a harmless message was dropped and its
-author reported; now it waits (D119). [x] The wording says that naming, joking
-about or denying an attack is none and excuses none. [x] The set and how it did:
-`internal/session/testdata/judge.jsonl`, `docs/STATUS.md`. [x] The owner
+author reported; now it waits (D119). [b] The wording says that naming, joking
+about or denying an attack is none and excuses none. [b] The set and how it did:
+`internal/session/testdata/judge.jsonl`, `docs/STATUS.md`. [x] Decided 2026-12-25: the owner
 decided: only two answers that say attack block, otherwise the message is held back
 and reported (D121).
 
 ### Written down as an idea, started 2026-12-24 (sessions that stop too early)
 I feel like sometimes I answer a question or an idea is not fully implemented and for whatever reason the session just stops... maybe ends with a question not recorded as question or whatever... Please implement a background job that checks idle or waiting sessions evaluates where they stand and eventually gives them a command to act so that no requirements are just stuck and go unnoticed!! the highest priority is that all requirements are taken care of!
 
-**Audit:** [x] Answers to questions reach a session that has stopped; before,
+**Audit:** [b] Answers to questions reach a session that has stopped; before,
 they were stored and nobody was told. Sessions at rest are checked, told to go
 on, and after three tries become a question to the owner (D112). What was tested
 is in `docs/STATUS.md`.
@@ -618,40 +627,40 @@ is in `docs/STATUS.md`.
 ### Written down as an idea, started 2026-12-24 (locked backup repositories)
 Make backups of deployed services cope with restic repository locks, so that nobody has to run `restic unlock` by hand: wait for a lock in use, remove stale ones (never `--remove-all`), for every kind of backup, the cleanup, listing and restoring; plain messages; servers get the new `backup.sh`. Reported for the project "Shareify".
 
-**Audit:** [x] Backups, cleanup, list, restore and the backup of Galactus itself
-(D120, `docs/cluster.md`, "Backups"). [x] Servers get the new script without a
-deployment. [x] Shareify: its S3 keys were not allowed to delete; the owner
-fixed that on 2026-12-25 and asked for a clearer error. [x] Every message and
+**Audit:** [b] Backups, cleanup, list, restore and the backup of Galactus itself
+(D120, `docs/cluster.md`, "Backups"). [b] Servers get the new script without a
+deployment. [b] Shareify: its S3 keys were not allowed to delete; the owner
+fixed that on 2026-12-25 and asked for a clearer error. [b] Every message and
 **Test connection** name the missing permission. What was tested is in `docs/STATUS.md`.
 
 ### Written down as an idea, started 2026-12-24 (where to point the DNS)
 Show clearly in the web console where to point the DNS records of a cluster's domains, always easy to find for a cluster with servers, also before the first deployment: the records to create (name, type, value) with a copy button. For each domain in use, also show whether its DNS currently points to this cluster.
 
-**Audit:** [x] The section **DNS records** on the cluster's page, between its
+**Audit:** [b] The section **DNS records** on the cluster's page, between its
 servers and its services (`docs/cluster.md`, "Domains"). What was tested is in
 `docs/STATUS.md`.
 
 ### Written down as an idea, started 2026-12-24 (a domain per cluster)
 Overhaul the addresses of deployed projects: configure the domain per cluster instead of using the one preview domain fixed on the Galactus server. Wanted: each cluster has its own domain, set in the console, whose wildcard DNS record points to all nodes of that cluster. Whichever node gets a request passes it internally to the node running the service. Traffic of deployed projects then no longer goes through the Galactus server. To solve: certificates with several nodes, the login as the default (with the "public" switch), existing addresses and clusters without a domain; previews can stay.
 
-**Audit:** [x] **Domain** on the cluster's page (D113, `docs/cluster.md`, "The
-domain of a cluster"). [x] Certificates, login, public addresses, redirect of
-old ones. [ ] Not yet used with a real domain and Let's Encrypt. What was tested
+**Audit:** [x] Seen 2026-12-25: a real address with its certificate from Let's Encrypt. **Domain** on the cluster's page (D113, `docs/cluster.md`, "The
+domain of a cluster"). [b] Certificates, login, public addresses, redirect of
+old ones. What was tested
 is in `docs/STATUS.md`.
 
 ### Written down as an idea, started 2026-12-24 (queued messages that are stuck)
 When writing messages that are queued are stuck for very long... what is happening then
 
-**Audit:** [x] A fault: a message that reached Claude Code while it was in a
+**Audit:** [b] A fault: a message that reached Claude Code while it was in a
 turn it had started by itself (a background task had ended) was answered, but
 Galactus did not see that the turn was over, and everything queued waited until
-somebody interrupted. [x] The line above the queue says what it waits for. What
+somebody interrupted. [b] The line above the queue says what it waits for. What
 was tested is in `docs/STATUS.md`.
 
 ### Written down as an idea, started 2026-12-22 (clusters)
 deployment is incorrectly structured.... I want to create clusters then add multiple nodes to them then I want galactus to push the nixos data planes to them and ensure they can orchestrate and failover software automatically between them if that makes sense
 
-**Audit:** [x] Done by the clusters of D66 and D92 (`docs/cluster.md`): created
+**Audit:** [b] Done by the clusters of D66 and D92 (`docs/cluster.md`): created
 under Deploy, any number of servers, installed by Galactus, services placed and
 moved by galactusd. A stateless service of a server that is gone moves by
 itself after three minutes; one with data waits for the owner. A first version
@@ -661,21 +670,21 @@ targets, was finished on 2026-12-22 but not shipped: targets were removed.
 ### Written down as an idea, started 2026-12-25 (short questions)
 please ensure that on questions that models are more concise... claude code has a builtin questioning method that asks questions in the claude mode it is very good it giv es a recommendation a quick question and short answers... I want the same... right now questions are way to verbose
 
-**Audit:** [x] `galactus ask` takes a short question, short answers with a note
+**Audit:** [x] Seen 2026-12-25: a real question, answered within minutes. `galactus ask` takes a short question, short answers with a note
 each, a recommendation and folded details, and refuses what is longer (D124).
-[x] The console, the side panel and Discord show it. [x] Agents' instructions say
+[b] The console, the side panel and Discord show it. [b] Agents' instructions say
 so. What was tested is in `docs/STATUS.md`.
 
 ### Written down as an idea, started 2026-12-25 (questions of closed sessions)
 if a session gets closed or blocked questions should disappear from teh home screen
 
-**Audit:** [x] Questions of closed sessions, and of sessions whose user is
+**Audit:** [b] Questions of closed sessions, and of sessions whose user is
 blocked, are no longer listed (D123). What was tested is in `docs/STATUS.md`.
 
 ### Written down as an idea, started 2026-12-24 (updates of the cluster servers)
 Ensure that galactus deployment cluster nodes are automatically updated from upstream version of their nix flake
 
-**Audit:** [x] They follow their flake at night, wait for deployments and
+**Audit:** [b] They follow their flake at night, wait for deployments and
 backups, and go back when something does not run afterwards (D125,
 `docs/cluster.md`, "Updates of the servers"). Servers installed before need the
 command there once. For a new kernel they restart at night, as the owner
@@ -684,7 +693,7 @@ answered. What was tested is in `docs/STATUS.md`.
 ### Written down as an idea, started 2026-12-25 (settled notifications)
 notifications about e.g. a question should disappear when I answered the question. Notifications serve a very important job: DONT DO ALERT FATIGUE... and they are doing it right now
 
-**Audit:** [x] Notifications about questions, sessions, logins, reports and
+**Audit:** [x] Seen 2026-12-25: shown and taken away through a real push service, not on a phone. Notifications about questions, sessions, logins, reports and
 deployments go when the matter is settled: in the console, as toasts and as
 system notifications, on other devices too (D126). Limits and what was tested
 are in `docs/STATUS.md`.
@@ -692,22 +701,31 @@ are in `docs/STATUS.md`.
 ### Written down as an idea, started 2026-12-25 (certificates in the console)
 on deployments I get errors like "No certificate for its address under …: … cannot be reached (lookup … no such host)", also when the servers are behind a proxy. Instead of weird errors, give me the option in the UI to check the certificate or to reissue it. The UI should feel like Vercel's.
 
-**Audit:** [x] Each service, and the page of a deployment, lists its domains with
-their state (D127). [x] **Check** looks at the DNS, the connection and the certificate and says
-what to do; a proxy in front is recognised. [x] **Reissue certificate**. [x] Like Vercel's: the domains and the
-page of a deployment; asked, the owner wants no more of the console changed. [ ] Not yet used with a real domain. What
+**Audit:** [b] Each service, and the page of a deployment, lists its domains with
+their state (D127). [b] **Check** looks at the DNS, the connection and the certificate and says
+what to do; a proxy in front is recognised. [b] **Reissue certificate**. [b] Like Vercel's: the domains and the
+page of a deployment; asked, the owner wants no more of the console changed. What
 was tested is in `docs/STATUS.md`.
 
 ### Written down as an idea, started 2026-12-25 (resync of all requirements)
 Add a "Resync requirements" button to every project. It starts one session that checks everything the user ever asked for in that project against what is really there, and finishes what is missing. (Collect from the documents, the ideas and all sessions, closed ones too; several subagents may check in parallel and trust no earlier "done"; fix, test and deliver what is missing; leave alone what other open sessions work on and what was declined or put off; ask short questions; show the result per requirement and what was never tried for real.)
 
-**Audit:** [x] The button on the project's page, the collected requests and the
+**Audit:** [b] The button on the project's page, the collected requests and the
 session's task (D128). Whether a real agent carries the task out well has not
 been seen. What was tested is in `docs/STATUS.md`.
+
+### Written down as an idea, started 2026-12-25 (accounts by what is left)
+Choose accounts by what is really left, not by percentage. A small Pro plan at 10 % used was chosen before an Ultra at 20 % used, although the Ultra has far more left. The same rule everywhere; spread parallel sessions; show in every session why its account was chosen; say so on the card when a plan's size is unknown and let the user set it.
+
+**Audit:** [b] Plan size times free share, for sessions, ideas, sub-agents, the
+project chat, the guard and the move after a lost login (D129). [b] Size on the
+card, unknown ones named. [b] Parallel sessions spread. [b] The reason in the
+session's Status panel. [b] Why the Pro won: only free percentages were
+compared, 90 against 80. What was tested is in `docs/STATUS.md`.
 
 ### Written down as an idea, started 2026-12-25 (domains behind Cloudflare)
 deployment if I point my domain at the records of the hetzner nodes something weird happens: it reports points elsewhere BUT... i point it to cloudflare proxy... the check is to simple there... ti must check if it can get a letsencrypt http01 request to check if it can get a certificate not otherwise
 
-**Audit:** [x] Each address of a domain is asked what Let's Encrypt asks, and
-that alone decides (D129, `docs/cluster.md`, "Domains"). [ ] Not yet used with
-the real Cloudflare. What was tested is in `docs/STATUS.md`.
+**Audit:** [b] Each address of a domain is asked what Let's Encrypt asks, and
+that alone decides (D131, `docs/cluster.md`, "Domains"). Not yet used
+with the real Cloudflare. What was tested is in `docs/STATUS.md`.

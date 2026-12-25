@@ -290,9 +290,9 @@ func applyMigrations(ctx context.Context, db *sql.DB, ms []migration) error {
 
 const (
 	projectCols = "id, slug, name, github_repo, default_branch, default_agent, account_id, created_at, archived, ai_traces, audience, delivery, auto_push, isolated, accounts"
-	accountCols = "id, provider, label, config_dir, disabled, usage, info, keep_window, headroom, needs_login"
+	accountCols = "id, provider, label, config_dir, disabled, usage, info, keep_window, headroom, needs_login, size_set"
 	sessionCols = "id, project_id, account_id, agent, title, state, branch, agent_ref, handoff_from, created_at, updated_at, " +
-		"checkout_id, limited_until, model, effort, queued_messages"
+		"checkout_id, limited_until, model, effort, queued_messages, account_why"
 	eventCols    = "session_id, seq, time, kind, data"
 	nodeCols     = "id, name, online, last_seen, capabilities, limits, load, enrolled_at, helper_version"
 	jobCols      = "id, node_id, project_id, session_id, argv, state, exit, created_at, ended_at, detach, detail"
@@ -689,18 +689,21 @@ func (s *Store) PutAccount(ctx context.Context, a core.Account) error {
 	usage := e.json(normUsage(a.Usage))
 	a.Info.CheckedAt = utc(a.Info.CheckedAt)
 	info := e.json(a.Info)
+	if math.IsNaN(a.SizeSet) || math.IsInf(a.SizeSet, 0) {
+		return fmt.Errorf("store: put account: the size %v is no number to store", a.SizeSet)
+	}
 	if e.err != nil {
 		return e.err
 	}
 	_, err := s.exec(ctx, s.putAccount, "put account",
-		a.ID, string(a.Provider), a.Label, a.ConfigDir, boolInt(a.Disabled), usage, info, boolInt(a.KeepWindow), a.Headroom, boolInt(a.NeedsLogin))
+		a.ID, string(a.Provider), a.Label, a.ConfigDir, boolInt(a.Disabled), usage, info, boolInt(a.KeepWindow), a.Headroom, boolInt(a.NeedsLogin), a.SizeSet)
 	return err
 }
 
 func scanAccount(r scanner) (core.Account, error) {
 	var a core.Account
 	var provider, usage, info string
-	if err := r.Scan(&a.ID, &provider, &a.Label, &a.ConfigDir, &a.Disabled, &usage, &info, &a.KeepWindow, &a.Headroom, &a.NeedsLogin); err != nil {
+	if err := r.Scan(&a.ID, &provider, &a.Label, &a.ConfigDir, &a.Disabled, &usage, &info, &a.KeepWindow, &a.Headroom, &a.NeedsLogin, &a.SizeSet); err != nil {
 		return a, wrapScan(err)
 	}
 	a.Provider = core.AgentKind(provider)
@@ -748,7 +751,7 @@ func (s *Store) PutSession(ctx context.Context, x core.Session) error {
 	}
 	_, err := s.exec(ctx, s.putSession, "put session",
 		x.ID, x.ProjectID, x.AccountID, string(x.Agent), x.Title, string(x.State), x.Branch, x.AgentRef, x.HandoffFrom, created, updated,
-		x.CheckoutID, limited, x.Model, x.Effort, x.QueuedMessages)
+		x.CheckoutID, limited, x.Model, x.Effort, x.QueuedMessages, x.AccountWhy)
 	return err
 }
 
@@ -757,7 +760,7 @@ func scanSession(r scanner) (core.Session, error) {
 	var agent, state string
 	var created, updated, limited sql.NullInt64
 	if err := r.Scan(&x.ID, &x.ProjectID, &x.AccountID, &agent, &x.Title, &state, &x.Branch, &x.AgentRef, &x.HandoffFrom, &created, &updated,
-		&x.CheckoutID, &limited, &x.Model, &x.Effort, &x.QueuedMessages); err != nil {
+		&x.CheckoutID, &limited, &x.Model, &x.Effort, &x.QueuedMessages, &x.AccountWhy); err != nil {
 		return x, wrapScan(err)
 	}
 	x.LimitedUntil = decTime(limited)

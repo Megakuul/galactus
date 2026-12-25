@@ -108,8 +108,9 @@ func countsAsActive(s core.SessionState) bool {
 
 // load is the per-account session count at one look at the store.
 type load struct {
-	active map[string]int // sessions occupying the account
-	open   map[string]int // sessions not closed, which may still resume on it
+	active  map[string]int // sessions occupying the account
+	working map[string]int // those of them that use it now
+	open    map[string]int // sessions not closed, which may still resume on it
 }
 
 // loadLocked reads the sessions and settles reservations: expired ones are
@@ -134,7 +135,7 @@ func (p *Pool) loadLocked(ctx context.Context) (load, error) {
 			p.reserved[id] = rs[i:]
 		}
 	}
-	l := load{active: map[string]int{}, open: map[string]int{}}
+	l := load{active: map[string]int{}, working: map[string]int{}, open: map[string]int{}}
 	seen := make(map[string]struct{}, len(ss))
 	for _, s := range ss {
 		seen[s.ID] = struct{}{}
@@ -150,6 +151,9 @@ func (p *Pool) loadLocked(ctx context.Context) (load, error) {
 		}
 		if countsAsActive(s.State) {
 			l.active[s.AccountID]++
+		}
+		if s.Working(now) {
+			l.working[s.AccountID]++
 		}
 		if s.State != core.SessionClosed {
 			l.open[s.AccountID]++
@@ -169,14 +173,15 @@ func present(a core.Account, l load, now time.Time) core.Account {
 		u.LimitedUntil = time.Time{}
 	}
 	// A percentage describes only the period it was measured in; see the
-	// headroom rule in pick.go.
+	// core.Usage.Free.
 	if !u.WindowResets.IsZero() && !u.WindowResets.After(now) {
 		u.WindowPercent, u.WindowResets = 0, time.Time{}
 	}
 	if !u.WeeklyResets.IsZero() && !u.WeeklyResets.After(now) {
 		u.WeeklyPercent, u.WeeklyResets = 0, time.Time{}
 	}
-	u.ActiveSessions = l.active[a.ID]
+	u.ActiveSessions, u.WorkingSessions = l.active[a.ID], l.working[a.ID]
+	a.Size = a.KnownSize()
 	return a
 }
 
@@ -315,6 +320,13 @@ func (p *Pool) SetHeadroom(ctx context.Context, id string, percent int) error {
 	return p.change(ctx, id, func(a *core.Account) { a.Headroom = percent })
 }
 
+func (p *Pool) SetSize(ctx context.Context, id string, size float64) error {
+	if size != 0 && !(size >= core.MinPlanSize && size <= core.MaxPlanSize) { // also refuses NaN
+		return fmt.Errorf("%w: the size of a plan is %v to %v times the smallest paid one, or 0 to take it from the plan, got %v", core.ErrInvalid, core.MinPlanSize, core.MaxPlanSize, size)
+	}
+	return p.change(ctx, id, func(a *core.Account) { a.SizeSet = size })
+}
+
 // SetNeedsLogin marks an account whose login is gone, or clears the mark
 // after a login. A disabled account is marked quietly: nobody waits for it.
 func (p *Pool) SetNeedsLogin(ctx context.Context, id string, needs, tell bool) error {
@@ -423,7 +435,7 @@ func mergeUsage(old, u core.Usage, now time.Time) core.Usage {
 		m.UpdatedAt = now
 	}
 	// Computed on read, never stored.
-	m.ActiveSessions = 0
+	m.ActiveSessions, m.WorkingSessions = 0, 0
 	return m
 }
 
@@ -451,7 +463,8 @@ func (p *Pool) ReportUsage(ctx context.Context, id string, u core.Usage) error {
 // ReportInfo replaces what is known about the account's CLI. A report
 // without models keeps the models and plan of the last one that had some: a
 // check that failed (signed out for a moment, the CLI crashed) says nothing
-// about what the subscription offers.
+// about what the subscription offers. A size the user set was for the plan of
+// that time: it goes when the account changes to a plan of another known size.
 func (p *Pool) ReportInfo(ctx context.Context, id string, info core.AgentInfo) error {
 	p.mu.Lock()
 	a, err := p.store.GetAccount(ctx, id)
@@ -464,6 +477,9 @@ func (p *Pool) ReportInfo(ctx context.Context, id string, info core.AgentInfo) e
 		}
 		if info.Plan == "" {
 			info.Plan = a.Info.Plan
+		}
+		if size := core.PlanSize(a.Provider, info.Plan); size > 0 && a.Info.Plan != "" && size != core.PlanSize(a.Provider, a.Info.Plan) {
+			a.SizeSet = 0
 		}
 		if info.CLIVersion == "" {
 			info.CLIVersion = a.Info.CLIVersion
@@ -481,19 +497,18 @@ func (p *Pool) ReportInfo(ctx context.Context, id string, info core.AgentInfo) e
 	return nil
 }
 
-func (p *Pool) Pick(ctx context.Context, provider core.AgentKind, prefer string) (core.Account, error) {
+func (p *Pool) Pick(ctx context.Context, provider core.AgentKind, prefer string) (core.Picked, error) {
 	if !validProvider(provider) {
-		return core.Account{}, fmt.Errorf("%w: unknown provider %q", core.ErrInvalid, provider)
+		return core.Picked{}, fmt.Errorf("%w: unknown provider %q", core.ErrInvalid, provider)
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	as, _, err := p.listLocked(ctx)
 	if err != nil {
-		return core.Account{}, err
+		return core.Picked{}, err
 	}
 	// Sessions handed out but not yet in the store count as load, so that
-	// parallel starts spread over equally good accounts instead of all
-	// landing on the one that looked least busy.
+	// parallel starts spread instead of all landing on one account.
 	// A caller acting for a user only gets that user's accounts.
 	allow := core.AccountFilter(ctx)
 	cands := make([]core.Account, 0, len(as))
@@ -501,13 +516,13 @@ func (p *Pool) Pick(ctx context.Context, provider core.AgentKind, prefer string)
 		if allow != nil && !allow(a.ID) {
 			continue
 		}
-		a.Usage.ActiveSessions += len(p.reserved[a.ID])
+		a.Usage.WorkingSessions += len(p.reserved[a.ID])
 		cands = append(cands, a)
 	}
 	now := p.now()
 	got, err := pick(cands, provider, prefer, now)
 	if err != nil {
-		return core.Account{}, err
+		return core.Picked{}, err
 	}
 	p.reserved[got.ID] = append(p.reserved[got.ID], now)
 	return got, nil
