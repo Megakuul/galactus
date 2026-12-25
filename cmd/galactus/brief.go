@@ -133,7 +133,6 @@ func printSituation(w io.Writer, s wire.Situation) {
 	for _, name := range slices.Sorted(maps.Keys(s.Clusters)) {
 		fmt.Fprintf(w, "cluster    %s, %d machine(s)\n", name, s.Clusters[name])
 	}
-	fmt.Fprintln(w, "\nPlans of different size have different amounts behind the same percentage.")
 }
 
 func accountText(a wire.AccountView) string {
