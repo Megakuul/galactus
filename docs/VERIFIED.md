@@ -1447,7 +1447,8 @@ beside the same tests on `main`: nothing else fails that does not fail there.
 - Learnt: dust as volumes took a minute a frame, as sprites that face the camera 6
   seconds. A turret turned straight at the camera hides the recoil; the help text warns of it.
 - **Not run:** throwing out a real pose, agents choosing by themselves to order key poses,
-  another builder given only the poses and `poses.md`, a clip cut into frames.
+  another builder given only the poses and `poses.md`, a clip from Google Flow. The two
+  commands that cut a clip into frames were run on the film of the tank.
 
 ### What the user really wants (D134): what was run
 
