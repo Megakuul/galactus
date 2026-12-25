@@ -39,6 +39,9 @@ func TestPictureLimit(t *testing.T) {
 		{"quota exhausted, try again on January 3", true, at("2027-01-03T00:00:00Z")},
 		{"quota exceeded, resets 2026-12-31 15:26 UTC", true, at("2026-12-31T15:26:00Z")},
 		{"RESOURCE_EXHAUSTED: quota exceeded", true, time.Time{}},
+		{"You have reached your limit for image generation. Resets in 5d 3h", true, now.Add(123 * time.Hour)},
+		{"You've hit the daily limit on generating images.", true, time.Time{}},
+		{"The prompt is too long: 4000 characters is the limit for images.", false, time.Time{}},
 		{"quota exceeded, resets 2031-01-01T00:00:00Z", true, time.Time{}},
 	} {
 		l := PictureLimit(c.text, now)
