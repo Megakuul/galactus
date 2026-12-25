@@ -1317,3 +1317,25 @@ the message it then starts on takes longer than 10 s, the process is ended.
   is set on the card.
 - Usage is not read again before a session starts, so what somebody used
   outside of Galactus counts only from the next check.
+
+### Which Google account makes pictures (D132): what was run
+
+- Real, 2026-12-25, agy 1.6.2 on the installation's two Google accounts, through
+  delegates: `agy usage --json` of both (now fixtures) and the status line's
+  `plan_tier`, "Google AI Pro" and "Antigravity Starter Quota" (free). Before
+  this change both counted the same and both got work.
+- Real: `galactus imagine` of the version before was turned down with "No
+  capacity available for model gemini-nano-banana-3" (503), which is not the
+  account's quota and is not recorded as one.
+- Both accounts' weekly limits reset on 31 December, so that date does not say
+  which one the project Meridian was refused on. Its session cannot be read from
+  this project: account, project settings and exact error are **not known**.
+- `agy usage` says nothing about pictures: their quota is only known from
+  refusals. Google's help says each product has its own limits; it states none
+  for pictures in Antigravity.
+- Stand-ins: refusal, question, pick, only the missing picture, all refused,
+  going on against the answer (`TestImagineRefused`).
+- **Not run:** a real refused picture quota with this version, a pick between two
+  real accounts, and Google's wording of the refusal, which was not kept when it
+  was seen; `agent.PictureLimit` takes the API's and the CLI's known sentences.
+  The plan check inside galactusd was run with a stand-in CLI only.

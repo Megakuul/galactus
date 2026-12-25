@@ -718,3 +718,13 @@ deployment if I point my domain at the records of the hetzner nodes something we
 **Audit:** [b] Each address of a domain is asked what Let's Encrypt asks, and
 that alone decides (D131, `docs/cluster.md`, "Domains"). Not yet used
 with the real Cloudflare. What was tested is in `docs/STATUS.md`.
+
+### Written down as an idea, started 2026-12-25 (pictures on the right Google account)
+Pictures must use the Google account that really has picture quota left, and move to the next one by themselves when one refuses. Meridian was told the quota is used up until 31 December while pictures still work on Google's website. Find out what happened there; tell plans apart; remember a refusal per account; make only the missing pictures; always name the account; say whether the website shares the quota; test with two real accounts.
+
+**Audit:** [ ] What happened in Meridian: not readable from this project. [b]
+Plans told apart from the CLI. [b] Refusals kept per account, apart from text.
+[b] Another account, only when the owner picks it (their answer of 2026-12-25,
+D132), and only the missing pictures. [b] The account is named. [x] Seen
+2026-12-25: website and Antigravity have separate limits, by Google's help. [ ]
+Two real accounts with a real refusal. What was tested is in `docs/STATUS.md`.

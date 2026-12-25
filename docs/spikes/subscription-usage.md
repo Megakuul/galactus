@@ -398,6 +398,13 @@ out, `agy usage --json` prints "Error: Please sign in to view account
 usage. Launch the CLI without arguments to sign in." and exits 1 (after
 11.6 s in a sandbox without network).
 
+**Seen since [RUN, agy 1.6.2, 2026-12-25]:** `command.data.groups[]` with a
+name and `buckets[]` (`id` "gemini-weekly", "gemini-5h", "3p-weekly", "3p-5h";
+`window`, `remaining_fraction`, `reset_time`). A free account has only
+"gemini-weekly". No plan and no quota for pictures in it. The status line gets
+`plan_tier`: "Google AI Pro", "Antigravity Starter Quota". Fixtures:
+`usageprobe/testdata/antigravity/usage_*.json`. What follows was written before.
+
 **The JSON's layout is documented nowhere and was not seen.** What is known
 of it:
 

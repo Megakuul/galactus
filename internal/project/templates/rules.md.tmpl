@@ -93,7 +93,9 @@ every command.
   a picture the user wants changed. Then `galactus ask --no-wait` with an
   `--option` and an `--image` for each, and `--recommend`, lets the user pick. Work on
   what does not depend on the look meanwhile; the pick reaches you as a
-  message if your turn is over. Then open the picked picture and build after
+  message if your turn is over. When it exits 3, a Google account has no
+  pictures left and the user was asked for another: never choose for them.
+  Then open the picked picture and build after
   it, or give it with `galactus delegate --file` to the strongest model for the
   job (`galactus models`: Claude Opus, GPT Astra), and compare screenshots of
   the result with it. Skip this for small changes, for a look that exists or

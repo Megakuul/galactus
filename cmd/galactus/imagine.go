@@ -164,7 +164,7 @@ func (a *app) cmdImagine(args []string) int {
 	if res.Refused != nil && len(missing(made, *n)) > 0 {
 		code = a.picturesRefused(c, res, dir)
 	}
-	if len(made) == 0 {
+	if len(made) <= len(before) {
 		if code != wire.ExitNotAnswered {
 			_ = os.Remove(abs) // only when nothing at all was left there
 		}
