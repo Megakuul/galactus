@@ -150,6 +150,8 @@ The node CA is in the database, not in a directory of its own.
 4. **End of turn.** The memory check runs (`internal/agent/hook.sh`): if
    files changed and no memory file did, the agent is asked once to update
    them.
+   A turn that changed files for a message whose brief is missing is held
+   back in the same way.
 5. **Attach.** Opens the CLI's interactive UI on the same conversation in
    the same sandbox; the headless run pauses until the terminal closes.
 6. **Handoff** (another account, provider or model;
@@ -170,6 +172,29 @@ The node CA is in the database, not in a directory of its own.
    unfinished turn stays in the session's meta record, and the next galactusd
    continues it on the same conversation, before queued messages
    (`internal/session/restart.go`, D51).
+
+### What the user really wants
+
+Every message of a user that can be a request (not a slash command, not one
+Galactus sent) becomes the session's open request (D129,
+`internal/session/work.go`):
+
+- **Brief.** The message reaches the agent with a note to run `galactus brief`,
+  which without flags shows the user's accounts, machines and clusters, and with
+  flags records goal, expectations, annoyances, examples, assumptions and
+  deviations in the session's meta record. The marker `state/brief-due` exists
+  until then: Claude Code's PreToolUse hook denies its edit tools while it does,
+  and the Stop hook (or the manager, for CLIs without one) sends the agent back
+  once.
+- **Check.** `galactus check` starts a delegate in the same working tree.
+  Galactus writes its prompt: the user's messages and answers, the examples, the
+  commit range, earlier objections; nothing of the agent's own claims. Its last
+  line is `Verdict: pass` or `Verdict: fix`. The verdict is kept with the commit
+  it was given for.
+- **Gate.** `MayDeliver` refuses `ship`, `pr` and `deploy` from the session's
+  socket without a brief for the latest message, without a passed check of a
+  full brief, and when more than 40 lines changed since. The follow-up of idle
+  sessions does not accept "done" for the same reasons.
 
 ## Node protocol
 

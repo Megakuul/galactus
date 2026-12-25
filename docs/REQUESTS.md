@@ -704,3 +704,12 @@ Add a "Resync requirements" button to every project. It starts one session that 
 **Audit:** [x] The button on the project's page, the collected requests and the
 session's task (D128). Whether a real agent carries the task out well has not
 been seen. What was tested is in `docs/STATUS.md`.
+
+### 2026-12-25 (what the user really wants, and a check by somebody else)
+Make every session work out what the user really wants before it builds anything, and have the result checked by somebody else before it counts as done. This applies to all projects in Galactus, not only to Galactus itself.
+
+Why: sessions take requests too literally and then tick them off themselves. Example: "assign sessions by remaining usage" was built as a comparison of percentages, so a small Pro account was chosen before two much larger Ultra accounts. The user does not want to have to spell out such things.
+
+(Before building: what they want to achieve, expect and would be annoyed by; one to three examples with their real situation; related requirements, corrected where the wording misses the purpose; gaps filled with common sense, no more questions than today; deviations named. Before done: a fresh agent gets the original words, the examples and the result, not the explanations; "Requirements: done" only counts after it; the final message says how the request was understood. Cannot be skipped, without changing the agent CLIs, proportionate, no noticeable waiting for small things. Proof with real earlier requests that went wrong, with and without the new steps.)
+
+@@AUDIT@@

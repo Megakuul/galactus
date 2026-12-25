@@ -187,7 +187,11 @@ func liveRequest(t *testing.T, q request, bin, out string) {
 	c.call("GET", "/questions", nil, &questions)
 	write("questions.json", mustJSON(questions))
 	write("final.md", last)
-	dir := s.checkoutDir(c, se)
+	trees, _ := filepath.Glob(filepath.Join(s.dir, "data", "projects", "*", "sessions", se.ID))
+	if len(trees) != 1 {
+		t.Fatalf("the working tree of the session: %v", trees)
+	}
+	dir := trees[0]
 	write("result.patch", run(dir, "git add -A -N . && git diff "+base))
 	write("summary.txt", fmt.Sprintf("state %s, took %s, delivered %v, sessions %d, questions %d\n",
 		c.session(se.ID).State, took, s.gh.rev(p.GitHubRepo, "main") != base, len(all), len(questions)))

@@ -36,6 +36,9 @@ usage, machines, clusters): make the examples from that.
   --deviation  where the result will fall short of the request: off by
                default, only for one provider, a step left to the user
 
+People name the place where something struck them. Look where else in the
+product the same purpose applies, and do it there too, or say why not.
+
 Play the examples through on your plan. Where the result would be called
 stupid, change the plan, not the example. The goal is shown to the user, and
 the examples are what "galactus check" tries on the result.
