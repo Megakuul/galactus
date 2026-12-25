@@ -64,6 +64,10 @@ out much simpler than in it. Do not ask the user about any of this:
      takes two from the quota. They are cut apart into DIR/views/front.jpg and
      DIR/materials/camouflage.jpg; the materials are made to repeat without
      seams. For a scene, name the views of its main object, or only materials.
+     For each main object (not scenery or simple shapes) then try
+       galactus make3d --views .visuals/ID --out assets/tank.glb
+     A service makes a textured model from the views, far more detailed than
+     code; see its --help. Then go on with step 6. If it exits 69 or 126, there is none: step 5.
   5. Build with all of them, or give them all to the builder (delegate --file
      for each). Proportions from the views. The materials are the textures:
      colour, and as grey also bump and roughness; on top mix them by masks

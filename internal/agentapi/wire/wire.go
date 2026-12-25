@@ -623,3 +623,32 @@ const (
 	PicturesLimited   = "limited"     // at its usage limit for everything
 	PicturesNeedLogin = "needs_login" // it lost its login
 )
+
+// PathModels3D: POST a form with the pictures as the files "front", "left",
+// "back" and "right" (only the first is required) and the fields quality,
+// faces and again -> Model3D. PathModel3D: GET ?wait=50s -> Model3D as it
+// stands then. PathModel3DFile: GET [?preview=1] -> the GLB, or a picture of
+// it.
+const (
+	PathModels3D    = "/v1/models3d"
+	PathModel3D     = "/v1/models3d/{id}"
+	PathModel3DFile = "/v1/models3d/{id}/file"
+
+	// MaxModel3DPicture is the most one picture may have.
+	MaxModel3DPicture = 10 << 20
+	MaxModel3DWait    = time.Minute
+)
+
+// Model3D is a textured 3D model a paid service makes from pictures.
+type Model3D struct {
+	ID      string `json:"id"`
+	Service string `json:"service"`
+	// State is starting, running, done, failed or lost (ordered, but nobody
+	// knows whether the service took it).
+	State   string `json:"state"`
+	Percent int    `json:"percent,omitempty"`
+	Cents   int    `json:"cents"` // US cents; expected until it is done
+	Message string `json:"message,omitempty"`
+	// Reused: the same order was there already, so this call cost nothing.
+	Reused bool `json:"reused,omitempty"`
+}

@@ -40,6 +40,7 @@ import (
 	"github.com/megakuul/galactus/internal/guard"
 	"github.com/megakuul/galactus/internal/hoststat"
 	"github.com/megakuul/galactus/internal/inbox"
+	"github.com/megakuul/galactus/internal/model3d"
 	"github.com/megakuul/galactus/internal/nodes"
 	"github.com/megakuul/galactus/internal/preview"
 	"github.com/megakuul/galactus/internal/project"
@@ -234,6 +235,7 @@ func (a *App) build() error {
 	}
 	a.Previews.UseApps(a.Deployments)
 
+	models3D := &model3d.Service{Maker: model3d.Tripo{}, Settings: a.Settings, KV: a.Store}
 	a.AgentAPI = agentapi.New(agentapi.Deps{
 		Nodes:       a.Nodes,
 		Inbox:       a.Inbox,
@@ -244,6 +246,7 @@ func (a *App) build() error {
 		Accounts:    a.Accounts,
 		Access:      a.Access,
 		Attachments: a.Attachments,
+		Models3D:    models3D,
 		Session:     a.Store.GetSession,
 		// Unix socket paths are limited to about 100 bytes, so the sockets
 		// live directly under the data dir.
@@ -429,6 +432,7 @@ func (a *App) build() error {
 			Accounts:        a.Settings,
 			Apps:            a.Projects,
 			Users:           a.Settings,
+			Models3D:        models3D,
 			IdentityChanged: a.Sessions.RefreshIdentity,
 			AssistedBy:      func() bool { return a.Settings.Get().GitAssisted },
 			SetAssistedBy: func(on bool) error {

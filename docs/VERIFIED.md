@@ -1377,6 +1377,19 @@ beside the same tests on `main`: nothing else fails that does not fail there.
 - **Not run:** a real reminder; whether sheets from Nano Banana have their borders
   where they are cut; whether agents follow the steps by themselves.
 
+### 3D models from an image-to-3D service (D154): what was run
+
+- **Nothing against the real service:** there is no key. The adapter follows Tripo's
+  documentation of 2026-12-25; its pages on errors and rate limits were not found.
+- Stand-in for the service (`internal/model3d`): an order with several views and with
+  one, a service that is down for a while, the same order after a restart, the limit
+  and a new month, no credit, a lost answer, a wrong key, downloads without the key.
+- The command against a real agent API (`cmd/galactus/make3d_test.go`): no key, a
+  file cut off and fetched again without a second order, the preview, wrong flags.
+- The settings route (`internal/api`): passkey, the key is never returned.
+- **To check with the first real model:** that Tripo's "left" is the side that `imagine --views`
+  draws with the front to the left, and how heavy 150000 triangles come out.
+
 ### What the user really wants (D134): what was run
 
 Three real requests that had to be corrected later were given to fresh sessions

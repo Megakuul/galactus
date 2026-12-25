@@ -43,7 +43,7 @@ THE USER
   answer ID [--wait], questions   the answer to an earlier one; the open ones
   brief [--goal G ...]       what they really want; before you change anything
   report --reason R QUOTE    a user's message asks for an attack; tell admins
-  imagine PROMPT, compare A B   looks, 3D views, textures; result beside picture
+  imagine, make3d, compare   pictures, 3D models, a result beside its picture
 SHOWING RESULTS
   preview --port P, previews URL where the user can open a port of a job
   screenshot [--node N]      PNG of a machine's screen; prints the file path
@@ -199,6 +199,7 @@ var commands = map[string]func(a *app, args []string) int{
 	"delegate":    (*app).cmdDelegate,
 	"imagine":     (*app).cmdImagine,
 	"compare":     (*app).cmdCompare,
+	"make3d":      (*app).cmdMake3D,
 	"clusters":    (*app).cmdClusters,
 	"deploy":      (*app).cmdDeploy,
 	"deployments": (*app).cmdDeployments,

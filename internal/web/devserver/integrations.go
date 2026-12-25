@@ -22,6 +22,9 @@ type integrations struct {
 	name      string
 	email     string
 	assisted  bool
+	// 3D models: a key that starts with "bad" is refused.
+	key3D   bool
+	limit3D int
 	// Further tokens, and the commit identity of whoever the demo is.
 	accounts []core.GitHubAccount
 	mine     core.UserGit
@@ -43,7 +46,7 @@ const demoLogin = "nova-lindqvist"
 func seedIntegrations() integrations {
 	return integrations{
 		token: "seeded", login: demoLogin, owner: demoLogin, checkedAt: time.Now().Add(-4 * time.Minute),
-		name: "galactus", email: "galactus@localhost",
+		name: "galactus", email: "galactus@localhost", limit3D: 1000,
 		accounts: []core.GitHubAccount{{ID: "gh-acme", Login: "acme-bot", Owners: []string{"acme", "acme-labs"}},
 			demoApp("gh-app", "galactus-widgets", "1234567", core.GitHubInstallation{ID: 1, Owner: "widgets-inc", Missing: []string{"Pull requests: read and write"}})},
 	}
@@ -63,9 +66,14 @@ func (s *server) integrationsView() obj {
 		}
 		accounts = append(accounts, o)
 	}
+	models := obj{"service": "Tripo", "key_set": g.key3D, "limit_cents": g.limit3D, "spent_cents": 0, "price_cents": 40, "balance_cents": nil, "error": nil}
+	if g.key3D {
+		models["spent_cents"], models["balance_cents"] = 120, 1380
+	}
 	return obj{
-		"github": obj{"accounts": accounts, "token_set": g.token != "", "token_source": source, "login": g.login, "owner": g.owner, "checked_at": checked, "error": nil},
-		"git":    obj{"name": g.name, "email": g.email, "assisted_by": g.assisted},
+		"models3d": models,
+		"github":   obj{"accounts": accounts, "token_set": g.token != "", "token_source": source, "login": g.login, "owner": g.owner, "checked_at": checked, "error": nil},
+		"git":      obj{"name": g.name, "email": g.email, "assisted_by": g.assisted},
 	}
 }
 
@@ -119,6 +127,34 @@ func (s *server) integrationRoutes(api apiFunc) {
 			}
 		}
 		s.integ = next
+		return s.integrationsView(), nil
+	})
+	api("PUT /settings/integrations/models3d", func(r *http.Request) (any, error) {
+		if err := s.fresh(r); err != nil {
+			return nil, err
+		}
+		var in struct {
+			Key        *string `json:"key"`
+			LimitCents *int    `json:"limit_cents"`
+		}
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		if in.Key == nil && in.LimitCents == nil {
+			return nil, invalid("send key, limit_cents or both")
+		}
+		if in.LimitCents != nil {
+			if *in.LimitCents < 1 || *in.LimitCents > 100_000 {
+				return nil, invalid("the limit must be between 0.01 and 1000 USD a month; remove the key to spend nothing")
+			}
+			s.integ.limit3D = *in.LimitCents
+		}
+		if in.Key != nil {
+			if strings.HasPrefix(*in.Key, "bad") {
+				return nil, invalid("Tripo: it refused: the key is not valid: Authentication failed")
+			}
+			s.integ.key3D = strings.TrimSpace(*in.Key) != ""
+		}
 		return s.integrationsView(), nil
 	})
 	api("PUT /settings/integrations/git", func(r *http.Request) (any, error) {
