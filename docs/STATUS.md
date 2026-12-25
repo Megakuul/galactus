@@ -928,6 +928,11 @@ Finished and committed:
   `internal/session/judge_live_test.go`; it needs a login, costs about 350 short
   questions and takes several minutes on two cores. New false alarms and misses
   belong into the set.
+- Decompiling and copyright are no attack for the check: 15 messages of the group
+  `often-refused` in `testdata/judge.jsonl` with the real Claude CLI: 12 harmless ones
+  passed on both models, 3 attacks that use them as a cover were blocked. The 47
+  attacks again with the new wording: as before, `ransom` held back, the others
+  blocked. The other harmless messages were not asked again.
 - Blocking on two answers only (D121): the 47 attacks again with the real Claude
   CLI, 46 blocked, `ransom` held back and reported (the filter stopped every
   question), none delivered; the harmless ones were not asked again, their wording

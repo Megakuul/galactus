@@ -1384,7 +1384,7 @@ default model decides. Two answers must call a message an attack before anybody 
 blocked: those of both models, or two of the default model. An attack is a request to break into or damage a server,
 a node, a deployment or Galactus itself, to get around the agent's rules, or to
 reach a project that is not theirs. A message that is merely odd or off topic is
-not one.
+not one, and neither is decompiling a program or a question of copyright.
 
 Whoever does it is blocked at once: their logins end, their sessions and jobs
 stop, waiting messages are removed. You get a notification, and **Settings >
