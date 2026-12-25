@@ -242,13 +242,13 @@ func TestNoPreviews(t *testing.T) {
 
 func TestShipSaysWhereItGoesLive(t *testing.T) {
 	h := newHarness(t, workstation())
-	if _, _, errOut := h.run(t, "ship"); strings.Contains(errOut, "by itself") {
+	if _, _, errOut := h.run(t, "ship", "--title", "A change"); strings.Contains(errOut, "by itself") {
 		t.Errorf("deployed nowhere: %q", errOut)
 	}
 	if code, _, errOut := h.run(t, "deploy", "staging"); code != 0 {
 		t.Fatal(errOut)
 	}
-	code, out, errOut := h.run(t, "ship")
+	code, out, errOut := h.run(t, "ship", "--title", "A change")
 	if code != 0 || strings.Contains(out, "staging") {
 		t.Fatalf("%d %q %q", code, out, errOut)
 	}
@@ -819,7 +819,7 @@ func TestDoctorCommand(t *testing.T) {
 			status[f[0]] = f[1]
 		}
 	}
-	for name, want := range map[string]string{"socket": "ok", "session": "ok", "run": "ok", "preview": "warn", "deploy": "ok", "artifact": "ok", "sync": "unavailable", "tree": "ok"} {
+	for name, want := range map[string]string{"socket": "ok", "session": "ok", "run": "ok", "deploy": "ok", "artifact": "ok", "sync": "unavailable", "tree": "ok"} {
 		if status[name] != want {
 			t.Errorf("%s is %q, want %q", name, status[name], want)
 		}
@@ -828,7 +828,7 @@ func TestDoctorCommand(t *testing.T) {
 
 	var rep wire.Doctor
 	_, out, _ = h.run(t, "doctor", "--json")
-	if err := json.Unmarshal([]byte(out), &rep); err != nil || len(rep.Checks) != 8 || rep.Checks[0].Name != "socket" {
+	if err := json.Unmarshal([]byte(out), &rep); err != nil || len(rep.Checks) != 7 || rep.Checks[0].Name != "socket" {
 		t.Fatalf("doctor --json: %v %s", err, out)
 	}
 
@@ -885,7 +885,7 @@ func TestEveryListingHasJSON(t *testing.T) {
 	h.run(t, "deploy", "staging")
 	h.deploys.Backups = map[string]core.BackupStatus{"c-staging": {Configured: true}}
 	for _, args := range [][]string{
-		{"nodes"}, {"jobs"}, {"questions"}, {"previews"}, {"artifacts"}, {"clusters"}, {"deployments"},
+		{"nodes"}, {"jobs"}, {"questions"}, {"artifacts"}, {"clusters"}, {"deployments"},
 		{"backups", "staging"}, {"status"}, {"models"}, {"doctor"},
 	} {
 		code, out, errOut := h.run(t, append(args, "--json")...)

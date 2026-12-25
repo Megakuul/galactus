@@ -13,6 +13,18 @@ off, its service without data ran elsewhere after 201 s; one with data came back
 from the backup when told to; a base system update was applied and a broken one
 taken back.
 
+### Following the default branch, no previews (D158): what was run
+
+- `internal/deploy`, all tests, in eight parts on `linus.laptop.nix`. New, with real git
+  repositories and fake servers (`follow_test.go`): an update is deployed; a project that runs
+  nowhere or is archived is not; a rollback stands, also over a restart and when it was made
+  before there was this; a branch that was set back; a session's branch that is ahead; two
+  updates while a backup runs give one deployment; an invalid `galactus.json` and one that
+  drops data fail once and visibly; a server that was away; a delivery wakes the loop.
+- `internal/e2e` on `thebeast`: a session that runs `galactus preview` gets exit 69.
+- Not run: a real cluster. Tests of `internal/session` that need bubblewrap cannot run in the
+  containers of the machines.
+
 ### Moving a session at a limit (D156): what was run
 
 With the fake CLIs (`internal/session/elsewhere_test.go`, also with the race

@@ -103,7 +103,7 @@ func TestDeployExitCodesFromOutcome(t *testing.T) {
 	contains(t, "deployments", out, "failed", "reverted", "attention", "canceled")
 }
 
-func TestArtifactDeleteAndPreviewLocal(t *testing.T) {
+func TestArtifactDelete(t *testing.T) {
 	h := newHarness(t, workstation())
 	file := filepath.Join(h.dir, "report.txt")
 	os.WriteFile(file, []byte("hello"), 0o644)
@@ -118,18 +118,6 @@ func TestArtifactDeleteAndPreviewLocal(t *testing.T) {
 	}
 	if code, _, _ := h.run(t, "artifact", file, "--name", "con.txt"); code != wire.ExitUsage {
 		t.Fatalf("device name: %d", code)
-	}
-
-	if code, _, errOut := h.run(t, "preview", "--local", "--port", "8080"); code != wire.ExitUsage || !strings.Contains(errOut, "--node") {
-		t.Fatalf("--local without --node: %d %s", code, errOut)
-	}
-	code, _, errOut := h.run(t, "preview", "--local", "--node", "workstation", "--port", "8080")
-	if code != wire.ExitForbidden || !strings.Contains(errOut, "--allow-local-tunnels") {
-		t.Fatalf("local preview refused by the machine: %d %s", code, errOut)
-	}
-	h.nodes.LocalTunnels, h.nodes.Listening = true, map[int]bool{8080: true}
-	if code, out, errOut := h.run(t, "preview", "--local", "--node", "workstation", "--port", "8080"); code != 0 || !strings.Contains(out, "preview.example.com") {
-		t.Fatalf("local preview: %d %q %s", code, out, errOut)
 	}
 }
 

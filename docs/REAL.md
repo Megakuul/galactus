@@ -33,6 +33,7 @@ tried for real).
 | 11 | Passkeys | partly | 2026-12-22: registered and used on the real server. Not seen: a password manager whose prompt is drawn into the page. [Checklist 10](#what-only-the-user-can-do) |
 | | **Running services stop** | | |
 | 12 | Deploying to the real cluster | seen | 2026-12-25: a small service with data, live 2 s after the start, 7 s with the backup before it |
+| 56 | Every update of the default branch deployed by itself (D158) | built | To see: ship to a project that runs on `hetzer` and find the commit in its deployments, started by "default branch" |
 | 13 | Taking a broken version back | seen | 2026-12-25: the version never got healthy, after 27 s the one before ran again |
 | 14 | Rolling back | seen | 2026-12-25, in 1 s |
 | 15 | Address under the cluster's domain, with a certificate from Let's Encrypt | seen | 2026-12-25: `galactus-trial` under the cluster's domain, certificate within two minutes of the first deployment. Not seen: a renewal, **Reissue**, a domain of the user's own, a proxy in front |
@@ -77,7 +78,7 @@ tried for real).
 | 50 | Ask (project chat), ideas written by it, side questions, attached files | built | Not watched with a real model |
 | 51 | Models, plans and usage read from the CLIs | seen | 2026-12-25: Claude, Codex; models of Antigravity |
 | 52 | Pictures before building | partly | 2026-12-24 (D107). 2026-12-25: a used-up quota, with its reset, and the pictures fetched by themselves after it; key poses of a tank and an animation corrected after them in five rounds (D155). Not seen: going on with another Google account the user picks (D149); generated textures on a 3D model (D153); a model from the image-to-3D service (D154, needs a key) |
-| 53 | Previews of jobs | partly | 2026-12-25: address created for a job on `thebeast`. Sessions may not open the control plane's addresses, so what the browser shows was not seen |
+| 53 | Sessions are refused preview links and give the address of the deployed application (D158) | built | |
 | 54 | The look of the console, sounds, Safari, screen readers | built | Headless Chromium and Firefox against the demo server |
 | 55 | A session works out what is really wanted, and another agent checks it before delivery (D134) | partly | 2026-12-25: real Claude sessions with made-up accounts wrote the brief; one went through check and delivery. Not seen: on this installation, Codex, Antigravity, an objection that was fixed |
 
@@ -119,7 +120,7 @@ the row above.
    [cluster.md](cluster.md#servers-from-before-there-were-updates).
 8. **Discord**, if you want it: [discord-setup.md](discord-setup.md), sections 1 to
    5. Write an idea into a project's channel and answer a question with its button.
-9. **Preview.** Open a preview link a session gives you, on the phone and logged
+9. **Deployed application.** Open the address of a deployed project, on the phone and logged
    out: it must ask for the login first.
 10. **Only if you use them.** Signed commits: Profile > Your commits > create a key,
    see that the prompt of your password manager is in front, and add the key to

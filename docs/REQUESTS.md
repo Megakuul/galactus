@@ -853,3 +853,10 @@ not picked by the user: nobody was watching.
 window, in the service's row and as a notification (D150). Not used on the real
 server yet. [x] Settings > Backups: **Test the recovery** and **If this server is
 lost…**. Seen 2026-12-25: the owner ran the test, "It can be restored".
+
+### Asked 2026-12-25 (updates of main, no previews)
+Updates to main must update the running application, and preview.deterministi.cc must not be used anymore. [...] The live system "hetzer" still runs commit 8abfffe from 2026-12-25, although main has moved on several times since. Sessions instead start a preview on preview.deterministi.cc and hand out that link, so the user tried an old version and thought that nothing had been fixed. Wanted: Every update to main automatically updates the application wherever it is already deployed (for Claw: the service `claw` on hetzer), without anyone running `galactus deploy hetzer` by hand. Sessions no longer create or hand out preview.deterministi.cc links. When they report finished work, they point to the deployed application. This is about how Galactus, the control plane, handles delivery and deployment, for every project and not only Claw.
+
+**Audit:** [b] Both (D158). [ ] Claw's own `docs/STATUS.md` still says that the user
+deploys by hand: only a session of Claw can change it. [ ] The DNS record and the server's
+`previewDomain` are still there; clusters without a domain need them.

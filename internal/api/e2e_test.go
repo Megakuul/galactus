@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"net"
@@ -105,13 +104,10 @@ func newE2E(t *testing.T) *e2e {
 
 func (x *e2e) create(port int) core.Preview {
 	x.t.Helper()
-	body := wantStatus(x.t, x.do("POST", "/api/v1/previews", fmt.Sprintf(`{"node_id":"n1","job_id":"j%d","port":%d}`, port, port)), 200)
-	var p core.Preview
-	if err := json.Unmarshal([]byte(body), &p); err != nil {
+	// No route makes one (D158); the gate is that of deployed projects too.
+	p, err := x.svc.Create(context.Background(), core.Preview{NodeID: "n1", JobID: fmt.Sprintf("j%d", port), Port: port})
+	if err != nil {
 		x.t.Fatal(err)
-	}
-	if p.URL != "http://"+p.ID+"."+x.domain {
-		x.t.Fatalf("preview URL %q", p.URL)
 	}
 	return p
 }
