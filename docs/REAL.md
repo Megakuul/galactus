@@ -40,7 +40,7 @@ tried for real).
 | 17 | Servers of the cluster update themselves at night | built | Virtual servers only. [Checklist 7](#what-only-the-user-can-do) |
 | 18 | Canceling a deployment | built | Only the user can cancel |
 | 19 | Deploying a project that has no `galactus.json`: a session writes it | built | No real agent has done it from the Deploy dialog |
-| 20 | A machine keeps itself alive when memory or disk run short | partly | 2026-12-25: the full Mac got no new jobs, and got them again once its owner had made room. Cleaning up by itself (D132): the new helper is not on a machine yet, only its call of Nix's collector ran: 2 GiB freed on the Mac. Not seen: a job ended because memory ran out |
+| 20 | A machine keeps itself alive when memory or disk run short | partly | 2026-12-25: the full Mac got no new jobs, and got them again once its owner had made room. Cleaning up by itself (D133): the new helper is not on a machine yet, only its call of Nix's collector ran: 2 GiB freed on the Mac. Not seen: a job ended because memory ran out |
 | 21 | The Galactus server updates itself | seen | 2026-12-25: `6d7bd2b` ran within minutes of being pushed. Not seen: a version that is taken back |
 | 22 | The disk guard, and caches deleted when the disk is short | built | The server was never that full since |
 | | **Work stops or is lost** | | |
@@ -51,8 +51,8 @@ tried for real).
 | 27 | A login that runs out is renewed once, or moves the work to another account | built | Not provoked: it can cost the login |
 | 28 | Ideas start by themselves with free allowance | seen | 2026-12-25: this very work, beside three other sessions |
 | 29 | Pause, and going on from the written state | built | [Checklist 3](#what-only-the-user-can-do) |
-| 30 | Sessions at rest are checked and told to go on | built | |
-| 31 | An answer reaches a session that has stopped | built |  |
+| 30 | Sessions at rest are checked and told to go on | partly | 2026-12-25: a real Claude session was checked after restarts had cut it off, went on and delivered. Not seen: `Requirements: down`, the day of tries, and a job that leaves a machine that is off (D132) |
+| 31 | An answer reaches a session that has stopped | seen | 2026-12-25: the answer went to a real Claude session that had stopped, which acted on it |
 | 32 | A job whose machine is lost runs again | built | Trying it means switching a machine off |
 | 33 | Resync of all requirements | built | Uses a lot of allowance |
 | 34 | Accounts chosen by what is left, "Keep free for me", starting the next 5-hour window | built | D129, D96, D57. Not watched with the real accounts |

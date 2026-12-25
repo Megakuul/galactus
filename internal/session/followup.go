@@ -23,9 +23,13 @@ import (
 //   - a session that has been at rest for a while is told once to compare what
 //     was asked for with what is there, to do what is missing, and to file
 //     questions it only wrote down. It ends with a verdict (parseVerdict),
-//   - one that failed is told to go on,
-//   - and one that is still not done after maxFollowUps of these gets a
-//     question filed in its name, so that the user hears of it.
+//   - one that failed, that restarts of galactusd cut off or that waits for a
+//     machine or service that is down is told to go on. Things go down and
+//     come back, so this is tried for about a day (maxRetries) and is no
+//     reason to ask the user (decision D132),
+//   - and one that is still not done after maxFollowUps checks, or after all
+//     these tries, gets a question filed in its name, so that the user hears
+//     of it.
 //
 // The count starts again with every message and answer of the user. A turn the
 // user interrupted, a pause and a usage limit are left alone.
@@ -43,6 +47,9 @@ const (
 	// have been read without a record of it.
 	followSinceKey = "followup-since"
 	maxFollowUps   = 3
+	// maxRetries bounds the turns after something went down: about a day with
+	// the default wait.
+	maxRetries = 12
 	// maxChecking is how many sessions are checked at a time: each is an
 	// agent process on the control plane.
 	maxChecking = 2
@@ -52,13 +59,17 @@ const (
 )
 
 // followWaits are the waits before each check, in FollowUpSettings.WaitMinutes.
+// The last one is also the wait between all further retries.
 var followWaits = [maxFollowUps]int{1, 3, 12}
 
 // followRecord is what was done about a session since the user's last word.
 type followRecord struct {
-	Rounds int       `json:"rounds,omitempty"`
-	At     time.Time `json:"at,omitzero"`
-	// Question was filed in the session's name when the rounds were used up.
+	// Rounds counts the checks of a session that ended its turn properly,
+	// Retries the turns in a row because something had gone down.
+	Rounds  int       `json:"rounds,omitempty"`
+	Retries int       `json:"retries,omitempty"`
+	At      time.Time `json:"at,omitzero"` // when the last of them was sent
+	// Question was filed in the session's name when these were used up.
 	Question string `json:"question,omitempty"`
 	// Left: the user said to leave the session as it is.
 	Left bool `json:"left,omitempty"`
@@ -82,7 +93,7 @@ type followPast struct {
 	at      time.Time // Session.UpdatedAt
 	asked   bool
 	stopped bool   // the last turn was interrupted, by the user or because they are blocked
-	failure string // why the last turn failed
+	failure string // why the last turn failed or was cut off
 	prompt  string // the last message
 	said    string // the agent's last words
 	verdict followVerdict
@@ -96,6 +107,7 @@ const (
 	verdictDone    followVerdict = "done"
 	verdictWaiting followVerdict = "waiting"
 	verdictOpen    followVerdict = "open"
+	verdictDown    followVerdict = "down" // something the rest needs is not up
 )
 
 const verdictPrefix = "requirements:"
@@ -108,7 +120,7 @@ func parseVerdict(text string) (v followVerdict, left string, ok bool) {
 			continue
 		}
 		rest := strings.TrimLeft(line[len(verdictPrefix):], " *_`")
-		for _, c := range []followVerdict{verdictDone, verdictWaiting, verdictOpen} {
+		for _, c := range []followVerdict{verdictDone, verdictWaiting, verdictOpen, verdictDown} {
 			if len(rest) >= len(c) && strings.EqualFold(rest[:len(c)], string(c)) {
 				v, left, ok = c, strings.TrimLeft(rest[len(c):], " -:–—*_`"), true
 			}
@@ -144,6 +156,8 @@ func readFollowPast(events []core.Event) followPast {
 				p.stopped = true
 			case d.State == core.SessionFailed && d.Detail != "":
 				p.failure = d.Detail
+			case strings.HasPrefix(d.Detail, shutdownDetail) || strings.HasPrefix(d.Detail, crashDetail):
+				p.failure = "Galactus went down while you were working."
 			}
 		}
 	}
@@ -284,6 +298,9 @@ type standing struct {
 	line    []string
 	answers []core.Question
 	open    int // unanswered questions
+	// down: it stopped because something went down, not because it was done
+	// or did not get further.
+	down bool
 }
 
 // standing decides from everything but git; State is empty for a session
@@ -347,8 +364,9 @@ func (m *Manager) standing(ctx context.Context, v survey, s core.Session, set co
 	case !set.Enabled:
 		return off("checking sessions is switched off")
 	}
-	failed := s.State == core.SessionFailed
-	if st.rec.Rounds > 0 && !failed && st.past.judged.After(st.rec.At) {
+	failed := s.State == core.SessionFailed || st.past.failure != ""
+	st.down = failed
+	if !st.rec.At.IsZero() && !failed && st.past.judged.After(st.rec.At) {
 		switch {
 		case st.past.verdict == verdictDone:
 			st.State, st.Reason = core.FollowUpDone, "it checked that everything you asked for is done"
@@ -356,6 +374,8 @@ func (m *Manager) standing(ctx context.Context, v survey, s core.Session, set co
 		case st.past.verdict == verdictWaiting && st.open > 0:
 			st.State, st.Reason = core.FollowUpAsked, "the rest waits for your answer"
 			return st, nil
+		case st.past.verdict == verdictDown:
+			st.down = true
 		}
 	}
 	last := s.UpdatedAt
@@ -364,7 +384,11 @@ func (m *Manager) standing(ctx context.Context, v survey, s core.Session, set co
 	}
 	wait := time.Duration(set.WaitMinutes) * time.Minute
 	st.State = core.FollowUpScheduled
-	if st.rec.Rounds >= maxFollowUps {
+	tries, most := st.rec.Rounds, maxFollowUps
+	if st.down {
+		tries, most = st.rec.Retries, maxRetries
+	}
+	if tries >= most {
 		if st.rec.Question != "" {
 			st.State, st.Reason = core.FollowUpAsked, "it did not finish by itself and waits for your answer"
 			return st, nil
@@ -385,10 +409,16 @@ func (m *Manager) standing(ctx context.Context, v survey, s core.Session, set co
 		}
 		return st, nil
 	}
-	st.act, st.At = followCheck, last.Add(time.Duration(followWaits[st.rec.Rounds])*wait)
+	st.act, st.At = followCheck, last.Add(time.Duration(followWaits[min(tries, len(followWaits)-1)])*wait)
 	st.Reason = "it checks that everything you asked for is done"
-	if failed {
+	switch {
+	case failed:
 		st.Reason = "it is told to go on after the failure"
+	case st.down:
+		st.Reason = "it goes on when what it needs is up again"
+		if st.past.left != "" {
+			st.Reason += ": " + clip(st.past.left, 200)
+		}
 	}
 	return m.whenAble(ctx, s, meta, st, false)
 }
@@ -686,14 +716,19 @@ func (m *Manager) sendCheck(ctx context.Context, s core.Session, st standing) er
 		text = checkPrompt(st.past.failure, m.facts(ctx, s, st))
 	}
 	// Before the attempt: one that cannot even start counts as well.
-	st.rec.Rounds++
+	if st.down {
+		st.rec.Retries++
+	} else {
+		st.rec.Rounds++
+		st.rec.Retries = 0
+	}
 	st.rec.At = time.Now()
 	if err := m.setFollow(ctx, s.ID, &st.rec, nil); err != nil {
 		return err
 	}
 	sent, err := m.nudge(ctx, s, message{Text: text, FollowUp: true})
 	if sent {
-		m.log.Info("session: following up", "session", s.ID, "project", s.ProjectID, "round", st.rec.Rounds, "failed", st.past.failure != "")
+		m.log.Info("session: following up", "session", s.ID, "project", s.ProjectID, "round", st.rec.Rounds, "retry", st.rec.Retries, "failed", st.past.failure != "")
 	}
 	return err
 }
@@ -713,7 +748,11 @@ func (m *Manager) facts(ctx context.Context, s core.Session, st standing) []stri
 		}
 		for _, j := range jobs {
 			if j.State != core.JobDone && j.State != core.JobFailed && j.State != core.JobCanceled {
-				out = append(out, fmt.Sprintf("Job %s has not ended: %s", j.ID, clip(strings.Join(j.Argv, " "), 80)))
+				fact := fmt.Sprintf("Job %s has not ended: %s", j.ID, clip(strings.Join(j.Argv, " "), 80))
+				if j.Detail != "" {
+					fact += " (" + clip(j.Detail, 200) + ")"
+				}
+				out = append(out, fact)
 			}
 		}
 	}
@@ -722,7 +761,7 @@ func (m *Manager) facts(ctx context.Context, s core.Session, st standing) []stri
 	} else {
 		out = append(out, "No question of yours is filed. What you only asked in a message has not reached the user.")
 	}
-	if st.rec.Rounds > 0 {
+	if !st.rec.At.IsZero() {
 		switch {
 		case !st.past.judged.After(st.rec.At):
 			out = append(out, "The last check did not end with the line asked for below.")
@@ -751,11 +790,13 @@ func checkPrompt(failure string, facts []string) string {
 1. Go through everything the user asked for in this session, in their messages, in the idea it started from and in their answers. Compare it with what is really there, not with what you said about it.
 2. Do now what is missing, half done, untested or not delivered. Do not describe it, do it.
 3. A question or a choice you only put in a message does not reach the user. File it with ` + "`galactus ask --no-wait`" + `, unless ` + "`galactus questions`" + ` lists it already, and carry on with what does not depend on it.
-4. Do not add work nobody asked for, and leave alone what the user declined or put off. If all they wanted was an answer and they have it, that is done.
+4. What went down is yours to get over, without asking the user or waiting for them: a restart of Galactus, a job that was cut off, a machine that is offline, a service that does not answer. Start again what was stopped. Cancel a job that waits for a machine that is offline and run it on one that is up (` + "`galactus nodes`" + `).
+5. Do not add work nobody asked for, and leave alone what the user declined or put off. If all they wanted was an answer and they have it, that is done.
 
 End your last message with exactly one of these lines:
 Requirements: done
 Requirements: waiting for the user (only with a filed question that is still open)
+Requirements: down - which machine or service is down and what waits for it (only if nothing that is up will do; you are told to go on later)
 Requirements: open - what is left, and why you cannot do it`)
 	return b.String()
 }
