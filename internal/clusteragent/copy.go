@@ -164,7 +164,7 @@ func (n *Node) receive(from, id string, epoch int64, body io.Reader) error {
 	}
 	tmp := f.Name()
 	defer os.Remove(tmp)
-	_, err = io.Copy(f, body)
+	_, err = io.Copy(&roomy{f: f, dir: n.copyDir(id), room: n.room}, body)
 	arrived := n.wall()
 	if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
 		return fmt.Errorf("writing the copy: %w", err)
@@ -217,6 +217,40 @@ func (n *Node) receive(from, id string, epoch int64, body io.Reader) error {
 		return err
 	}
 	return n.redo(id)
+}
+
+// roomy is a journal that does not fill the disk: other services live on it.
+type roomy struct {
+	f        *os.File
+	dir      string
+	room     func(dir string) (free, total int64, err error)
+	all, due int64
+}
+
+// Write leaves a twentieth of the disk free, also once what has arrived is
+// carried out, which can take the same again.
+func (r *roomy) Write(b []byte) (int, error) {
+	if r.all >= r.due {
+		free, total, err := r.room(r.dir)
+		if err != nil {
+			return 0, err
+		}
+		if free-r.all-16<<20 < total/20 {
+			return 0, fmt.Errorf("its disk has not enough space: %d MB of %d are free", free>>20, total>>20)
+		}
+		r.due = r.all + 16<<20
+	}
+	n, err := r.f.Write(b)
+	r.all += int64(n)
+	return n, err
+}
+
+func diskRoom(dir string) (free, total int64, err error) {
+	var st unix.Statfs_t
+	if err := unix.Statfs(dir, &st); err != nil {
+		return 0, 0, err
+	}
+	return int64(st.Bavail) * int64(st.Bsize), int64(st.Blocks) * int64(st.Bsize), nil
 }
 
 func readJournal(path string, f func(record) error) error {

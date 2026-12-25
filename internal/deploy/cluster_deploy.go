@@ -741,7 +741,7 @@ func (s *Service) SetFailover(ctx context.Context, id string, f core.Failover) e
 		what = "go on with a copy on a second server, at most " + minutes(f.LossMinutes) + " old"
 	}
 	_, done := s.audit(core.AuditEntry{ClusterID: v.ClusterID, ProjectID: v.ProjectID, Action: "set failover", Detail: v.Name + ": " + what})
-	v.FailoverMinutes, v.FailoverLossMinutes = f.Minutes, f.LossMinutes
+	v.FailoverMinutes, v.FailoverLossMinutes, v.FailoverChosen = f.Minutes, f.LossMinutes, true
 	if err := kvPutJSON(ctx, s.store, nsClusterServices, id, v); err != nil {
 		done("failed: " + err.Error())
 		return err

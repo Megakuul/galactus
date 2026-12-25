@@ -71,6 +71,7 @@ func (n *simNode) start() {
 	if err != nil {
 		n.s.t.Fatal(err)
 	}
+	n.room = func(string) (int64, int64, error) { return 100 << 30, 200 << 30, nil }
 }
 
 func (s *sim) crash(id string) {
@@ -766,6 +767,27 @@ func TestCopy(t *testing.T) {
 	delete(s.cut, "b>a")
 	write("early", []byte("y"))
 	same("after a lost answer")
+}
+
+// A copy leaves room for what else lives on the disk of the standby.
+func TestCopyNeedsRoom(t *testing.T) {
+	s := three(t)
+	a, b := s.nodes["a"], s.nodes["b"]
+	s.write(a)
+	b.room = func(string) (int64, int64, error) { return 9 << 30, 200 << 30, nil }
+	a.Copy(context.Background())
+	if e := a.now["db"].copyError; !strings.Contains(e, "not enough space") {
+		t.Fatalf("copy error %q", e)
+	}
+	if left, _ := filepath.Glob(b.copyDir("db", newJournal)); len(left) > 0 || b.copyMeta("db").ID != "" {
+		t.Errorf("left behind: %v", left)
+	}
+	b.room = func(string) (int64, int64, error) { return 11 << 30, 200 << 30, nil }
+	s.at += time.Minute
+	a.Copy(context.Background())
+	if e := a.now["db"].copyError; e != "" || b.copyMeta("db").ID == "" {
+		t.Errorf("with room: %q", e)
+	}
 }
 
 // A copy that is cut off changes nothing, and one that was complete is carried

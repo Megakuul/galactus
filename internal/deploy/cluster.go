@@ -93,6 +93,32 @@ func (s *Service) clusterServices(ctx context.Context, clusterID string) ([]clus
 	return v, err
 }
 
+// defaultFailover lets a service with data go on with a copy, unless somebody
+// chose. It reports whether that is new.
+func defaultFailover(v *clusterService) bool {
+	if !v.Spec.Persistent || v.FailoverChosen || v.FailoverMinutes != 0 || v.FailoverLossMinutes != 0 {
+		return false
+	}
+	v.FailoverLossMinutes = core.DefaultFailoverLoss
+	return true
+}
+
+// defaultFailovers does that for the services from before there were copies.
+func (s *Service) defaultFailovers() error {
+	svcs, err := s.clusterServices(s.ctx, "")
+	if err != nil {
+		return err
+	}
+	for _, v := range svcs {
+		if defaultFailover(&v) {
+			if err := kvPutJSON(s.ctx, s.store, nsClusterServices, v.ID, v); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func (s *Service) clusterRecords(ctx context.Context, clusterID string) ([]clusterMachine, []clusterService, error) {
 	ms, err := s.clusterMachines(ctx, clusterID)
 	if err != nil {
@@ -978,6 +1004,7 @@ func (s *Service) plan(ms []clusterMachine, svcs []clusterService, left []leftov
 		ports[v.Port] = true
 		hadData := exists && v.Spec.Persistent
 		v.Spec, v.MoveError, v.Restored = spec, "", nil
+		defaultFailover(&v)
 		want := cmp.Or(prefer[name], v.MachineID)
 		m, ok := machine[want]
 		_, _, down := s.machineDown(want)

@@ -301,6 +301,10 @@ func newService(cfg config.Config, store core.Store, projects core.Projects, nod
 		s.cancel()
 		return nil, fmt.Errorf("deploy: loading the access to DNS providers: %w", err)
 	}
+	if err := s.defaultFailovers(); err != nil {
+		s.cancel()
+		return nil, fmt.Errorf("deploy: the services of clusters: %w", err)
+	}
 	s.pruneAudit(s.ctx)
 	if err := s.recoverMachines(); err != nil {
 		s.cancel()

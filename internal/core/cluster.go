@@ -180,6 +180,9 @@ type ClusterService struct {
 	// server that is at most so old. The servers go on with that by themselves
 	// when its own dies. Set by users only.
 	FailoverLossMinutes int `json:"failover_loss_minutes,omitempty"`
+	// FailoverChosen: a user decided on the two above. Until then they are
+	// DefaultFailoverLoss.
+	FailoverChosen bool `json:"failover_chosen,omitempty"`
 	// PlacedAt is when it got to its machine; not known for old records.
 	// Backups that another machine made since are of data it left behind.
 	PlacedAt time.Time `json:"placed_at,omitzero"`
@@ -321,6 +324,9 @@ type ServiceRestore struct {
 const (
 	MinFailover = 5
 	MaxFailover = 24 * 60
+	// DefaultFailoverLoss is what services with data start with, in
+	// ClusterService.FailoverLossMinutes.
+	DefaultFailoverLoss = 1
 	// MaxFailoverLoss is that of ClusterService.FailoverLossMinutes.
 	MaxFailoverLoss = 24 * 60
 )
