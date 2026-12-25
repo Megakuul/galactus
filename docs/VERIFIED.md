@@ -1397,7 +1397,20 @@ beside the same tests on `main`: nothing else fails that does not fail there.
   At 19:23 two looks were ordered with `--later`; at 21:09 Galactus woke the session,
   whose turn had long ended, and `--resume` made both (2 pictures from the quota).
   Before that the follow-up asked it three times in vain whether all was done.
-  **No real view, material or model was made yet**: the user is asked which look.
+  The user picked the modern tank in camouflage, 50 minutes later.
+- Real, 22:00: its front, side, back and top came on one sheet, alike and matching the
+  pick. The gun reached over the middle, so the cut there took its muzzle off; now each
+  row is cut in the gap between the views, seen on this sheet. The quota was
+  used up again before the materials (reset 02:07 UTC): the views stayed, and the
+  session is to be woken for the materials. 3 pictures so far.
+- Real: the tank after that pick and its views, by Claude Opus 5.6 in Blender, with textures
+  made by code until the generated ones are there. Two restarts of Galactus cut the builder
+  off; each time the next one went on from the files. Three rounds of `galactus compare`,
+  looked at: outline, places of the camouflage patches, running gear and small parts fit;
+  the third brought the depth of the paint, scratches and dirt. Still different: the paint is
+  softer and more matt than in the picture, the road wheels are flatter, the mud and the trees plainer.
+  The model as a GLB (39 MB, 530 000 triangles) was opened by itself in Blender and
+  rendered from behind: complete, with its camouflage.
 - Real: Blender 5.2.2 without a screen, on `linus.laptop.nix`, from the recipe in
   `galactus imagine --help`: boxes with bevels, and textures made by code as colour and bump, rendered
   with Cycles in 7 seconds and fetched. `galactus compare` was only given that
@@ -1416,22 +1429,32 @@ beside the same tests on `main`: nothing else fails that does not fail there.
   the reminder after a restart, after a handoff, growing waits, and the end after
   eight, also when the agent goes on trying.
 - The tests that need bubblewrap were not run (the machines cannot).
-- **Not run:** whether sheets from Nano Banana have their borders
-  where they are cut; whether agents follow the steps by themselves.
+- **Not run:** whether the borders on a sheet of real materials are where it is cut; whether agents follow the steps by themselves.
 
-### 3D models from an image-to-3D service (D154): what was run
+### 3D models from an image-to-3D service (D154, D158): what was run
 
-- **Nothing against the real service:** there is no key. The adapter follows Tripo's
-  documentation of 2026-12-25; its pages on errors and rate limits were not found.
-- Stand-in for the service (`internal/model3d`): an order with several views and with
-  one, a service that is down for a while, the same order after a restart, the limit
-  and a new month, no credit, a lost answer, a wrong key, downloads without the key.
-- The command against a real agent API (`cmd/galactus/make3d_test.go`): no key, a
+- Real, 2026-12-25: Tripo's OAuth server registers a client with an ordinary https
+  address to come back to, and refuses the device flow; its MCP server answers a
+  request without a login with 401. The way before it, with an API key, came as far as
+  "Insufficient balance".
+- **No real login and no real model yet.** Tripo publishes neither the names of its tools'
+  arguments nor the form of their answers. They are read from what the server says after a login;
+  `galactus make3d --tools` prints it.
+- Stand-in for Tripo (`internal/model3d`): the login with its state, user and time; eight
+  callers at once that renew it once; a token refused early; a full disk while
+  renewing; a login that ends, told once; orders with several views and with one into
+  differently built schemas; a server that is down or cuts an order off (paid once); the
+  same order after a restart; the limit and a new month; no credits, and a new login
+  after that; no tool for several views, so the front alone; refusals for other reasons, which order nothing; an export that is refused, which stops
+  further orders, and works later without another one; an argument nobody knows.
+- The command against a real agent API (`cmd/galactus/make3d_test.go`): no login, a
   file cut off and fetched again without a second order, the preview, wrong flags,
   Galactus gone while the model is ordered, made and fetched.
-- The settings route (`internal/api`): passkey, the key is never returned.
-- **To check with the first real model:** that Tripo's "left" is the side that `imagine --views`
-  draws with the front to the left, and how heavy 150000 triangles come out.
+- The settings routes (`internal/api`): passkey, and no token in any answer. The card and
+  the way back in Chromium against the demo, on a desktop and a phone.
+- **To check with the first real model:** the arguments, the price, that Tripo's "left" is the
+  side that `imagine --views` draws with the front to the left, whether the GLB is packed, and how
+  heavy 150000 triangles come out.
 
 ### Key poses for things that move (D155): what was run
 

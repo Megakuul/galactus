@@ -211,6 +211,11 @@ func (s sheet) cut(from, dir string) error {
 	}
 	for _, i := range todo {
 		x, y := i%cols, i/cols
+		if cols == 2 && s.kind == sheetViews {
+			// Each row on its own: a long gun reaches over the middle in one of them.
+			row := src.SubImage(image.Rect(b.Min.X, ys[y], b.Max.X, ys[y+1])).(*image.RGBA)
+			xs[1] = s.border(row, true)
+		}
 		r := image.Rect(xs[x], ys[y], xs[x+1], ys[y+1])
 		var out image.Image
 		switch {
@@ -228,8 +233,8 @@ func (s sheet) cut(from, dir string) error {
 	return nil
 }
 
-// border finds where two cells meet, near the middle: between views the
-// emptiest line, between materials and poses the one where the picture changes
+// border finds where two cells meet, near the middle: between views in
+// the gap (emptiest), between materials and poses the one where the picture changes
 // most.
 func (s sheet) border(src *image.RGBA, vertical bool) int {
 	b := src.Bounds()
@@ -260,15 +265,7 @@ func (s sheet) border(src *image.RGBA, vertical bool) int {
 	mid, reach := size/2, size*6/100
 	best, score := mid, 0
 	if s.kind == sheetViews {
-		// Views need room, not precision: the middle, unless something is there.
-		score = busy(mid)
-		for d := 1; d <= reach; d++ {
-			for _, i := range []int{mid - d, mid + d} {
-				if i > 0 && i < size && busy(i) < score*7/10 {
-					best, score = i, busy(i)
-				}
-			}
-		}
+		best = emptiest(size, busy)
 	} else {
 		total, n := 0, 0
 		for i := max(1, mid-reach); i <= min(size-1, mid+reach); i++ {
@@ -286,6 +283,43 @@ func (s sheet) border(src *image.RGBA, vertical bool) int {
 		return b.Min.X + best
 	}
 	return b.Min.Y + best
+}
+
+// emptiest is the middle of the gap between two views that is nearest to the
+// middle of the picture. Views are seldom centred in their cells: a side view
+// is longer than its half. busy says how much is on a line.
+func emptiest(size int, busy func(int) int) int {
+	mid, from, to := size/2, size*15/100, size*85/100
+	lines, least := make([]int, size), 0
+	for i := from; i < to; i++ {
+		if lines[i] = busy(i); i == from || lines[i] < least {
+			least = lines[i]
+		}
+	}
+	// The background has some noise; an aerial or a gun barrel is far more.
+	empty := func(i int) bool { return i >= from && i < to && lines[i] <= least+least/2+size/8 }
+	for d := range size {
+		for _, i := range []int{mid - d, mid + d} {
+			if !empty(i) {
+				continue
+			}
+			a, b := i, i
+			for empty(a - 1) {
+				a--
+			}
+			for empty(b + 1) {
+				b++
+			}
+			if b-a < max(3, size/200) {
+				continue // a slit within a view
+			}
+			if a < mid && mid < b {
+				return mid
+			}
+			return (a + b) / 2
+		}
+	}
+	return mid
 }
 
 func colorDistance(a, b color.RGBA) int {

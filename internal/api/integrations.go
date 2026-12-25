@@ -55,13 +55,14 @@ type Integrations struct {
 	Models3D Models3D
 }
 
-// Models3D is implemented by *model3d.Service. No error contains the key.
+// Models3D is implemented by *model3d.Service. No error contains a token.
 type Models3D interface {
 	Status(ctx context.Context) (core.Models3DStatus, error)
-	// SetKey stores a key after asking the service about it, "" removes it.
-	// One the service refuses is an error that wraps core.ErrInvalid.
-	SetKey(ctx context.Context, key string) error
-	SetLimitCents(cents int) error
+	SetLimit(credits int) error
+	// BeginLogin returns the page where the user logs in to the service.
+	BeginLogin(ctx context.Context, user, redirect string) (string, error)
+	FinishLogin(ctx context.Context, user, state, code, refused string) error
+	Logout(ctx context.Context) error
 }
 
 // GitHubAccounts are GitHub tokens beside the main one, each for the
@@ -340,48 +341,91 @@ func (s *Server) getIntegrations(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// putModels3D stores the key of the image-to-3D service, the limit of a month
-// or both. They decide about money, so both need a fresh passkey confirmation.
-func (s *Server) putModels3D(w http.ResponseWriter, r *http.Request) {
+// models3DLoginPath is the screen the service sends the user back to. It is a
+// page of the UI, which hands on what it got: the session cookie is
+// SameSite=Strict, so a request that comes from elsewhere has no user.
+const models3DLoginPath = "/settings/3d-login"
+
+func (s *Server) models3D(w http.ResponseWriter) (*Integrations, Models3D) {
 	in := s.integrations(w)
 	if in == nil {
-		return
+		return nil, nil
 	}
 	if in.Models3D == nil {
 		httpError(w, http.StatusNotImplemented, "this server does not offer 3D models")
-		return
+		return nil, nil
 	}
-	if !s.mayChangeToken(w, r) {
+	return in, in.Models3D
+}
+
+// putModels3D stores the limit of a month. It decides about money, so it needs
+// a fresh passkey confirmation, like the login.
+func (s *Server) putModels3D(w http.ResponseWriter, r *http.Request) {
+	in, m := s.models3D(w)
+	if in == nil || !s.mayChangeToken(w, r) {
 		return
 	}
 	var body struct {
-		Key        *string `json:"key"`
-		LimitCents *int    `json:"limit_cents"`
+		Limit int `json:"limit"`
 	}
 	if !readJSON(w, r, &body, false) {
 		return
 	}
-	if body.Key == nil && body.LimitCents == nil {
-		httpError(w, http.StatusBadRequest, "send key, limit_cents or both")
+	if err := m.SetLimit(body.Limit); err != nil {
+		s.writeErr(w, r, err)
 		return
 	}
-	// The limit first: a new key never works under an older, higher one.
-	if body.LimitCents != nil {
-		if err := in.Models3D.SetLimitCents(*body.LimitCents); err != nil {
-			s.writeErr(w, r, err)
-			return
-		}
+	s.writeIntegrations(w, r, in)
+}
+
+func (s *Server) beginModels3DLogin(w http.ResponseWriter, r *http.Request) {
+	in, m := s.models3D(w)
+	if in == nil || !s.mayChangeToken(w, r) {
+		return
 	}
-	if body.Key != nil {
-		if err := in.Models3D.SetKey(r.Context(), *body.Key); errors.Is(err, core.ErrInvalid) {
-			s.writeErr(w, r, err)
-			return
-		} else if err != nil {
-			s.log.Warn("api: the key for 3D models was not stored", "err", err)
-			httpError(w, http.StatusBadGateway, err.Error())
-			return
-		}
-		s.log.Info("api: the key for 3D models was changed from the console", "removed", strings.TrimSpace(*body.Key) == "")
+	to, err := m.BeginLogin(r.Context(), currentUser(r).ID, s.origin+models3DLoginPath)
+	if err != nil {
+		s.log.Warn("api: a login for 3D models could not begin", "err", err)
+		httpError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"url": to})
+}
+
+// finishModels3DLogin needs no passkey: only the user who began the login with
+// one can finish it.
+func (s *Server) finishModels3DLogin(w http.ResponseWriter, r *http.Request) {
+	in, m := s.models3D(w)
+	if in == nil {
+		return
+	}
+	var body struct {
+		State string `json:"state"`
+		Code  string `json:"code"`
+		Error string `json:"error"`
+	}
+	if !readJSON(w, r, &body, false) {
+		return
+	}
+	if err := m.FinishLogin(r.Context(), currentUser(r).ID, body.State, body.Code, body.Error); errors.Is(err, core.ErrInvalid) {
+		s.writeErr(w, r, err)
+		return
+	} else if err != nil {
+		s.log.Warn("api: a login for 3D models was not completed", "err", err)
+		httpError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	s.writeIntegrations(w, r, in)
+}
+
+func (s *Server) deleteModels3DLogin(w http.ResponseWriter, r *http.Request) {
+	in, m := s.models3D(w)
+	if in == nil || !s.mayChangeToken(w, r) {
+		return
+	}
+	if err := m.Logout(r.Context()); err != nil {
+		s.writeErr(w, r, err)
+		return
 	}
 	s.writeIntegrations(w, r, in)
 }

@@ -95,7 +95,7 @@ func (noClusters) Clusters(context.Context) ([]core.ClusterView, error) { return
 // The credit for 3D models is spent only for users who may.
 func TestModels3DTakeTheRight(t *testing.T) {
 	calls := map[string]func(*session, http.ResponseWriter, *http.Request){
-		"start": (*session).handleModel3DStart, "state": (*session).handleModel3D, "file": (*session).handleModel3DFile,
+		"start": (*session).handleModel3DStart, "state": (*session).handleModel3D, "file": (*session).handleModel3DFile, "tools": (*session).handleModel3DTools,
 	}
 	for name, call := range calls {
 		for actor, want := range map[string]int{"bob": http.StatusForbidden, "": http.StatusNotImplemented} {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
@@ -41,18 +42,21 @@ type sculptor struct {
 	file   []byte
 }
 
-func (s *sculptor) Name() string            { return "Sculptor" }
-func (s *sculptor) Cents(model3d.Order) int { return 40 }
-func (s *sculptor) Start(_ context.Context, _ string, o model3d.Order) (string, error) {
+func (s *sculptor) Name() string              { return "Sculptor" }
+func (s *sculptor) Credits(model3d.Order) int { return 45 }
+func (s *sculptor) OAuth() model3d.OAuth      { return model3d.OAuth{} }
+func (s *sculptor) Tools(context.Context, string) (json.RawMessage, error) {
+	return json.RawMessage(`[{"name":"chisel"}]`), nil
+}
+func (s *sculptor) Start(_ context.Context, _, _ string, o model3d.Order) (string, string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.orders = append(s.orders, o)
-	return "t", nil
+	return "t", "made from the front alone", nil
 }
 func (s *sculptor) Task(context.Context, string, string) (model3d.Progress, error) {
-	return model3d.Progress{State: model3d.Done, Cents: 40, URL: "model", PreviewURL: "preview"}, nil
+	return model3d.Progress{State: model3d.Done, Credits: 45, URL: "model", PreviewURL: "preview"}, nil
 }
-func (s *sculptor) Balance(context.Context, string) (int, error) { return 0, nil }
 func (s *sculptor) Fetch(_ context.Context, url string) (io.ReadCloser, error) {
 	if url == "preview" {
 		return io.NopCloser(strings.NewReader(jpgData)), nil
@@ -74,16 +78,22 @@ func (k memKV) KVList(context.Context, string) (map[string][]byte, error) {
 	return k, nil
 }
 
-type key3D struct{ key string }
+// account3D is logged in for good or not at all.
+type account3D struct{ in bool }
 
-func (k *key3D) Model3DKey() (string, error)    { return k.key, nil }
-func (k *key3D) SetModel3DKey(string) error     { return errors.New("no") }
-func (k *key3D) Model3DLimitCents() int         { return 0 }
-func (k *key3D) SetModel3DLimitCents(int) error { return errors.New("no") }
+func (k *account3D) Model3DLogin() ([]byte, error) {
+	if !k.in {
+		return nil, nil
+	}
+	return []byte(`{"access":"a","refresh":"r","expires":"2999-01-01T00:00:00Z"}`), nil
+}
+func (k *account3D) SetModel3DLogin([]byte) error { return errors.New("no") }
+func (k *account3D) Model3DLimit() int            { return 0 }
+func (k *account3D) SetModel3DLimit(int) error    { return errors.New("no") }
 
 func TestMake3D(t *testing.T) {
 	make3dPause = time.Millisecond
-	s, key := &sculptor{file: glb(tankDoc)}, &key3D{}
+	s, key := &sculptor{file: glb(tankDoc)}, &account3D{}
 	h := newHarnessWith(t, func(_ *harness, d *agentapi.Deps) {
 		d.Models3D = &model3d.Service{Maker: s, Settings: key, KV: memKV{}, Poll: time.Millisecond}
 	})
@@ -94,10 +104,10 @@ func TestMake3D(t *testing.T) {
 	}
 	make3d := func(args ...string) (int, string, string) { return h.run(t, append([]string{"make3d"}, args...)...) }
 
-	if code, out, errOut := make3d("--views", ".visuals/a", "--out", "assets/tank.glb"); code != wire.ExitUnavailable || out != "" || !strings.Contains(errOut, "no key") || !strings.Contains(errOut, "in code") {
-		t.Errorf("without a key: %d %s %s", code, out, errOut)
+	if code, out, errOut := make3d("--views", ".visuals/a", "--out", "assets/tank.glb"); code != wire.ExitUnavailable || out != "" || !strings.Contains(errOut, "nobody is logged in") || !strings.Contains(errOut, "in code") {
+		t.Errorf("without a login: %d %s %s", code, out, errOut)
 	}
-	key.key = "k"
+	key.in = true
 	// What arrives broken is not kept, and fetching it again is not a new order.
 	good := s.file
 	s.file = good[:len(good)-4]
@@ -109,7 +119,7 @@ func TestMake3D(t *testing.T) {
 	}
 	s.file = good
 	code, out, errOut := make3d("--views", ".visuals/a", "--out", "assets/tank.glb")
-	if code != 0 || out != "assets/tank.glb\n" || !strings.Contains(errOut, "0.40 USD: 12 triangles, 1 materials, 2 textures") || !strings.Contains(errOut, ".visuals/make3d/tank.jpg") {
+	if code != 0 || out != "assets/tank.glb\n" || !strings.Contains(errOut, "45 credits: 12 triangles, 1 materials, 2 textures") || !strings.Contains(errOut, ".visuals/make3d/tank.jpg") || !strings.Contains(errOut, "front alone") {
 		t.Fatalf("%d %q %s", code, out, errOut)
 	}
 	if b, _ := os.ReadFile(filepath.Join(h.dir, "assets/tank.glb")); !bytes.Equal(b, good) {
@@ -130,6 +140,9 @@ func TestMake3D(t *testing.T) {
 	}
 	if code, _, errOut := make3d("--out", "b.glb", ".visuals/a/views/front.jpg"); code != 0 || len(s.orders) != 2 {
 		t.Errorf("one picture: %d %s", code, errOut)
+	}
+	if code, out, _ := make3d("--tools"); code != 0 || !strings.Contains(out, "chisel") {
+		t.Errorf("tools: %d %s", code, out)
 	}
 	for _, args := range [][]string{{"--out", "x.obj", "a.jpg"}, {"--out", "x.glb"}, {"--out", "x.glb", "--faces", "1", "a.jpg"}, {"--out", "x.glb", "--quality", "best", "a.jpg"}} {
 		if code, _, _ := make3d(args...); code != wire.ExitUsage {
