@@ -152,8 +152,12 @@ type ClusterService struct {
 	Restored *ServiceRestored `json:"restored,omitempty"`
 
 	// Observed, not stored.
-	State  ClusterServiceState `json:"state,omitempty"`
-	Moving bool                `json:"moving,omitempty"`
+
+	// Restore is the last restore a user asked for, while it runs and after
+	// that until the next deployment or move.
+	Restore *ServiceRestore     `json:"restore,omitempty"`
+	State   ClusterServiceState `json:"state,omitempty"`
+	Moving  bool                `json:"moving,omitempty"`
 	// Waiting: its machine is gone and it does not start elsewhere by itself,
 	// or not before FailoverAt. The user has to decide.
 	Waiting bool `json:"waiting,omitempty"`
@@ -201,6 +205,33 @@ type ServiceRestored struct {
 	Machine   string    `json:"machine"`
 	Backup    time.Time `json:"backup"`
 	At        time.Time `json:"at"`
+}
+
+// The steps of a ServiceRestore, in order.
+const (
+	RestoreSave  = "save"  // back up the data that is replaced
+	RestoreStop  = "stop"  // the service
+	RestoreCopy  = "copy"  // the data from the backup
+	RestoreStart = "start" // the service
+	RestoreCheck = "check" // whether it works
+)
+
+// ServiceRestore is a restore of a service's data and how far it is.
+type ServiceRestore struct {
+	Snapshot  string    `json:"snapshot"`
+	Backup    time.Time `json:"backup"` // when the snapshot was made
+	SizeBytes uint64    `json:"size_bytes"`
+	StartedAt time.Time `json:"started_at"`
+	EndedAt   time.Time `json:"ended_at,omitzero"` // zero while it runs
+	// Step is the one under way, the last one, or the one that failed.
+	Step  string `json:"step"`
+	Error string `json:"error,omitempty"`
+	// SavedAt is when the data that was replaced was backed up; SaveError why
+	// that could not be done. The restore goes on without.
+	SavedAt   time.Time `json:"saved_at,omitzero"`
+	SaveError string    `json:"save_error,omitempty"`
+	// Touched: copying had begun, so the data may be a mixture until the end.
+	Touched bool `json:"touched,omitempty"`
 }
 
 // MinFailover and MaxFailover are the bounds of ClusterService.FailoverMinutes.
@@ -489,7 +520,8 @@ type Clusters interface {
 	// ServiceLogs writes the last lines the service printed.
 	ServiceLogs(ctx context.Context, serviceID string, lines int, w io.Writer) error
 	ServiceSnapshots(ctx context.Context, serviceID string) ([]BackupSnapshot, error)
-	// RestoreService replaces the live data of a service. Never available to
-	// sessions.
+	// RestoreService begins to replace the live data of a service, which goes
+	// on whatever becomes of ctx; ClusterService.Restore says how it goes.
+	// Never available to sessions.
 	RestoreService(ctx context.Context, serviceID, snapshotID string) error
 }

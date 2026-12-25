@@ -254,7 +254,7 @@ Types are in `internal/core/deploy.go`.
 | DELETE | `/clusters/services/{id}` | stops it; its data stays on the machine -> `{}` |
 | GET | `/clusters/services/{id}/logs?lines={n}` | -> `text/plain`, the last lines it printed |
 | GET | `/clusters/services/{id}/snapshots` | -> `[BackupSnapshot]` |
-| POST | `/clusters/services/{id}/restore` | `{"snapshot_id"}` -> `{}` |
+| POST | `/clusters/services/{id}/restore` | `{"snapshot_id"}` -> `{}` when the restore has begun. It goes on by itself, also over a restart of galactusd; `restore` in the service says how it goes: `step` (`save`, `stop`, `copy`, `start`, `check`), `ended_at`, `error`, and `saved_at` or `save_error` for the data it had before. 409 while the project's services there are busy |
 | GET | `/deployments?project={id}&cluster={id}&limit={n}` | -> `[Deployment]` |
 | POST | `/deployments` | `{"project_id", "cluster", "ref"?, "address"?, "domains"?, "skip_backup"?}`, `cluster` is an ID or a name, `address` the name under the cluster's domain or the preview domain, `domains` host names of the user's own (absent: as they are, `[]`: none; `ClusterService.own_domains`) -> `Deployment`, or 202 `{"session": Session}`: without `ref`, a project whose `galactus.json` is missing or refused is left to a session that prepares and deploys it. 409 when another project has the address |
 | GET | `/deployments/{id}` | -> `Deployment` |
@@ -903,6 +903,7 @@ it has the names of the access keys that are set, and no secret.
 | DELETE | `/settings/backups/{kind}` | -> `BackupSettings`. Forgets the settings, not the snapshots. **Fresh confirmation** |
 | POST | `/settings/backups/state/confirm` | -> `BackupSettings`. The recovery password is kept elsewhere; starts the first backup. **Fresh confirmation** |
 | POST | `/settings/backups/{kind}/test` | -> `{"ok", "message"}`, 200 also when the storage does not answer |
+| POST | `/settings/backups/state/try` | `{"password"?}` -> `BackupSettings`. Reads the newest backup of Galactus itself to its end and opens its database, in the background; `trial` in the setting says how it goes and what was found; `error` with `unfinished` kept it from its end and says nothing about the backup. With `password` that one is used, not the stored one, and not kept. 409 while a backup or another test runs |
 | POST | `/settings/backups/{kind}/run` | -> `BackupSettings`; the backup goes on in the background |
 
 - `password` in the answer is the new password, the only time it is told, or

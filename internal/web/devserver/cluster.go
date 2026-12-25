@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -189,6 +190,34 @@ func (s *server) moveTo(v *core.ClusterService, machineID string) {
 		}
 		s.publishClusters()
 	})
+}
+
+// restoreStep goes through a restore: locked. The oldest snapshot fails.
+func (s *server) restoreStep(id string, r core.ServiceRestore, fails bool, i int) {
+	c, v := s.clusterService(id)
+	if v == nil {
+		return
+	}
+	steps := []string{core.RestoreSave, core.RestoreStop, core.RestoreCopy, core.RestoreStart, core.RestoreCheck}
+	switch {
+	case i == len(steps), fails && i == 3:
+		r.EndedAt = time.Now().UTC()
+		if fails {
+			r.Error = "the restore stopped halfway, so the data may be a mixture of old and restored files: restore again, this snapshot or the one made just before. The storage does not answer"
+		}
+		result := "restored; the data before it is saved"
+		if v.State = core.ServiceRunning; fails {
+			v.State, result = core.ServiceFailing, r.Error
+		}
+		s.addAudit(c.ID, v.ProjectID, "", "restore", v.Name, result, r.EndedAt)
+	default:
+		if r.Step = steps[i]; i == 1 {
+			r.SavedAt = time.Now().UTC()
+		}
+		s.after(1500*time.Millisecond, func() { s.restoreStep(id, r, fails, i+1) })
+	}
+	v.Restore = &r
+	s.publishClusters()
 }
 
 // clusterService finds a service and its cluster: locked.
@@ -713,9 +742,16 @@ func (s *server) clusterRoutes(api apiFunc, raw rawFunc) {
 		if err != nil {
 			return nil, err
 		}
-		if !strings.HasPrefix(in.SnapshotID, v.ID+"-") {
+		n, ok := strings.CutPrefix(in.SnapshotID, v.ID+"-")
+		i, err := strconv.Atoi(n)
+		if !ok || err != nil {
 			return nil, notFound("snapshot")
 		}
+		if v.Restore != nil && v.Restore.EndedAt.IsZero() {
+			return nil, conflict("the project's services there are busy with a restore of %s", v.Name)
+		}
+		now := time.Now().UTC()
+		s.restoreStep(v.ID, core.ServiceRestore{Snapshot: in.SnapshotID, Backup: now.Add(-time.Duration(1+24*i) * time.Hour), SizeBytes: 48 << 20, StartedAt: now}, i == 2, 0)
 		return empty{}, nil
 	})
 }

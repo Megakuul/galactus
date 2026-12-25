@@ -376,6 +376,8 @@ export const backups = {
   /** {ok, message}, also when the storage does not answer. */
   test: (kind) => post(`/settings/backups/${e(kind)}/test`),
   run: (kind) => post(`/settings/backups/${e(kind)}/run`),
+  /** Begins to read the newest backup of Galactus itself; `trial` in the settings says how it goes. */
+  tryRestore: (password) => post('/settings/backups/state/try', password ? { password } : {}),
 };
 
 /**

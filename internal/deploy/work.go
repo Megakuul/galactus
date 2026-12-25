@@ -12,8 +12,8 @@ import (
 )
 
 // What a restart of galactusd, or a connection that breaks, may cut off is
-// done again until it is done. Deployments have their record for it; moves,
-// restores and backups somebody asked for are kept in nsWork until they end.
+// done again until it is done. Deployments and restores have their record for
+// it; moves and backups somebody asked for are kept in nsWork until they end.
 // All of them can be repeated: a build that is there already takes no time,
 // what runs is only recorded once it works, and data is copied or restored as
 // a whole.
@@ -21,9 +21,10 @@ import (
 const (
 	nsWork = "deploy.work" // ID -> work
 
-	workMove    = "move"
+	workMove   = "move"
+	workBackup = "backup"
+	// workRestore only remembers that one was asked for (restore.go).
 	workRestore = "restore"
-	workBackup  = "backup"
 
 	// maxRestarts is how many restarts one piece of work is taken up after.
 	// One that never ends may be what brings galactusd down.
@@ -42,10 +43,6 @@ type work struct {
 	ServiceID string           `json:"service_id,omitempty"`
 	Name      string           `json:"name,omitempty"` // of the service
 	Move      core.MoveRequest `json:"move,omitzero"`
-	Snapshot  string           `json:"snapshot,omitempty"`
-	// Saved: the data a restore replaces was saved, or could not be (Note).
-	Saved bool   `json:"saved,omitempty"`
-	Note  string `json:"note,omitempty"`
 	// Services whose backup is made already, by ID.
 	Done map[string]core.BackupSnapshot `json:"done,omitempty"`
 	Last core.BackupSnapshot            `json:"last,omitzero"`
@@ -64,8 +61,6 @@ func (w *work) what() string {
 	switch w.Kind {
 	case workMove:
 		return "a move of " + w.Name
-	case workRestore:
-		return "a restore of " + w.Name
 	}
 	return "a backup"
 }
@@ -124,14 +119,6 @@ func (s *Service) run(w *work) *work {
 	s.mu.Lock()
 	s.works[w.ID] = w
 	s.mu.Unlock()
-	unlock := func() {}
-	if w.Kind == workRestore && w.Restarts > 0 {
-		// Before anybody looks at the machine: that would start the service
-		// on data that is half restored.
-		if u, err := s.lockCluster(s.ctx, w.ClusterID); err == nil {
-			unlock = u
-		}
-	}
 	started := s.background(func() {
 		defer func() {
 			s.release(w.hold())
@@ -146,13 +133,9 @@ func (s *Service) run(w *work) *work {
 			switch w.Kind {
 			case workMove:
 				err = s.move(w.ServiceID, w.Move, "asked by the user", w)
-			case workRestore:
-				err = s.restore(w, unlock)
 			case workBackup:
 				err = s.backupProject(w)
 			}
-		} else {
-			unlock()
 		}
 		if s.ctx.Err() != nil {
 			w.err = core.ErrRestarting // the next galactusd goes on
@@ -165,7 +148,6 @@ func (s *Service) run(w *work) *work {
 		s.putWork(w)
 	})
 	if !started {
-		unlock()
 		w.err = core.ErrRestarting
 		close(w.over)
 	}

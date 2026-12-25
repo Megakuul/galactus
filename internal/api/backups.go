@@ -88,11 +88,18 @@ func (s *Server) confirmBackupPassword(w http.ResponseWriter, r *http.Request) {
 	s.writeBackupSettings(w, r, b, nil)
 }
 
-// backupKind limits how often a storage is tried, by whoever.
-func (s *Server) backupKind(w http.ResponseWriter, r *http.Request) (core.BackupKind, bool) {
-	if ok, wait := s.integ.limit.allow(s.clientIP(r)); !ok {
+// backupAllowed limits how often a storage is tried, by whoever.
+func (s *Server) backupAllowed(w http.ResponseWriter, r *http.Request) bool {
+	ok, wait := s.integ.limit.allow(s.clientIP(r))
+	if !ok {
 		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
 		httpError(w, http.StatusTooManyRequests, "too many requests, try again later")
+	}
+	return ok
+}
+
+func (s *Server) backupKind(w http.ResponseWriter, r *http.Request) (core.BackupKind, bool) {
+	if !s.backupAllowed(w, r) {
 		return "", false
 	}
 	kind := core.BackupKind(r.PathValue("kind"))
@@ -161,4 +168,28 @@ func allOn(m map[core.BackupKind]core.BackupSummary) bool {
 		}
 	}
 	return true
+}
+
+// tryBackup begins to read the newest backup of Galactus itself. How far it is
+// and what came of it is in the settings ("trial").
+func (s *Server) tryBackup(w http.ResponseWriter, r *http.Request) {
+	b := s.backupSettings(w)
+	if b == nil {
+		return
+	}
+	var in struct {
+		Password string `json:"password"`
+	}
+	if !readJSON(w, r, &in, true) {
+		return
+	}
+	if !s.backupAllowed(w, r) {
+		return
+	}
+	if err := b.TryRestore(r.Context(), in.Password); err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	s.log.Info("api: trying the backup of Galactus itself", "typed_password", in.Password != "", "by", currentUser(r).ID)
+	s.writeBackupSettings(w, r, b, nil)
 }

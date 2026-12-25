@@ -3,6 +3,8 @@ package deploy
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,13 +18,19 @@ func (w *clusterWorld) hang(step string) {
 // cut restarts galactusd once the step is under way.
 func (w *clusterWorld) cut(t *testing.T, step string) {
 	t.Helper()
+	w.cutThen(t, step, "")
+}
+
+// cutThen has the next step hang from the start on.
+func (w *clusterWorld) cutThen(t *testing.T, step, next string) {
+	t.Helper()
 	eventually(t, step+" is under way", func() bool {
 		w.rem.mu.Lock()
 		defer w.rem.mu.Unlock()
 		return w.rem.hangs > 0
 	})
 	w.svc.Close()
-	w.hang("")
+	w.hang(next)
 	w.start()
 }
 
@@ -106,8 +114,7 @@ func TestDeploymentGivesUpAfterManyRestarts(t *testing.T) {
 	w.hang("health")
 	d := w.begin(core.DeployRequest{})
 	for range maxRestarts {
-		w.cut(t, "health")
-		w.hang("health")
+		w.cutThen(t, "health", "health")
 	}
 	w.cut(t, "health")
 	if d = w.wait(d.ID); d.State != core.DeployFailed {
@@ -171,45 +178,34 @@ func TestMoveGoesOnAfterRestart(t *testing.T) {
 	})
 }
 
-// The data from before a restore is saved once: later it may be half of the
-// old and half of the snapshot.
-func TestRestoreGoesOnAfterRestart(t *testing.T) {
-	w := newClusterWorld(t, 10*time.Millisecond, "a")
+// A connection that breaks while the data is copied: what still runs there is
+// stopped before it is copied again, and nothing is saved a second time.
+func TestRestoreGoesOnAfterOutage(t *testing.T) {
+	w := newClusterWorld(t, 0, "a")
 	w.up("proj1")
+	w.svc.Close()
+	w.tm.again = []time.Duration{time.Millisecond, time.Millisecond}
+	w.start()
 	ctx := core.WithRequestKey(context.Background(), "r1")
 	db, _ := w.at("db")
 	snap, err := w.svc.Backup(ctx, "proj1", "main", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	w.hang("restore")
-	first := make(chan error, 1)
-	svc := w.svc
-	go func() { first <- svc.RestoreService(ctx, db.ID, snap.ID) }()
-	w.cut(t, "restore")
-	if err := <-first; !errors.Is(err, core.ErrRestarting) {
-		t.Errorf("the request that was cut off: %v", err)
-	}
+	w.rem.set(func(f *fakeRemote) { f.restoreErr, f.restoreSaid = fmt.Errorf("restore: %w", errConn), "restoring x" })
 	if err := w.svc.RestoreService(ctx, db.ID, snap.ID); err != nil {
 		t.Fatal(err)
 	}
-	w.idle(t)
-	if err := w.svc.RestoreService(ctx, db.ID, snap.ID); err != nil {
-		t.Fatal(err)
+	if r := w.restored("db"); !strings.Contains(r.Error, "connection to the server was lost") || len(w.rem.restored) != 3 || w.rem.called("stop") != 2 {
+		t.Errorf("%+v, %v", r, w.rem.restored)
 	}
-	if len(w.rem.restored) != 1 || w.rem.called("stop") == 0 {
-		t.Errorf("restored %v", w.rem.restored)
+	if got := w.reasons(); len(got) != 2 {
+		t.Errorf("backups: %v", got)
 	}
-	n := 0
-	for _, r := range w.reasons() {
-		if r == "pre-restore" {
-			n++
-		}
+	// The request sent again starts no second one.
+	if err := w.svc.RestoreService(ctx, db.ID, snap.ID); err != nil || len(w.rem.restored) != 3 {
+		t.Errorf("%v, %v", err, w.rem.restored)
 	}
-	if n != 1 {
-		t.Errorf("%d backups before the restore", n)
-	}
-	eventually(t, "db runs", func() bool { v, _ := w.at("db"); return v.State == core.ServiceRunning })
 }
 
 func TestBackupGoesOnAfterRestart(t *testing.T) {

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"regexp"
@@ -72,9 +73,18 @@ type resticResult struct {
 // restic runs it and reads its messages. The error is for people: what restic
 // said last, without secrets.
 func restic(ctx context.Context, r core.BackupRepository, cache string, args ...string) (resticResult, error) {
+	return resticTo(ctx, r, cache, nil, args...)
+}
+
+// resticTo hands to stdout what restic prints there, if that is data and not
+// messages.
+func resticTo(ctx context.Context, r core.BackupRepository, cache string, stdout io.Writer, args ...string) (resticResult, error) {
 	var out, errb bytes.Buffer
 	c := resticCmd(ctx, r, cache, args...)
 	c.Stdout, c.Stderr = &out, &errb
+	if stdout != nil {
+		c.Stdout = stdout
+	}
 	err := c.Run()
 	var res resticResult
 	var firstProblem string

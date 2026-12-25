@@ -550,7 +550,11 @@ is not made smaller by this: conversations stay.
 - The real collector through the new code, limited to 2 GB, on the Mac:
   5013 paths and 2.0 GiB gone in 4.5 seconds, and free space grew by as much.
 
-Not run: a helper that does it by itself on a real machine that is short of space.
+- `linus.laptop.nix` by itself, 2026-12-25, 16:58 UTC: 4.7 GB free before, 43 GB
+  about a minute after the new helper started. We watched the free space and the
+  garbage disappear, not the helper's own log.
+
+Not run: the same on macOS or Windows.
 The leftovers on `linus.desktop.home` are largely old versions of its owner's own
 programs; asked, the owner wants those deleted too, on every machine.
 
@@ -711,6 +715,30 @@ but rest-server and directories (so S3, B2, Azure and SFTP only as addresses tha
 are checked), append-only keys, a large data directory, further disks in the
 backup, the restore onto a second machine, and the first start on an installation
 whose servers got their settings from an earlier version.
+
+### Seeing a restore, and testing the recovery (D150): what was run
+
+Built on 2026-12-25.
+
+- `internal/deploy`, all tests: a restore answers at once, goes through its steps,
+  names the step it failed at and the backup with the data from before, is begun
+  again after a restart once the backup settings are known, and refuses a second one
+  meanwhile. A lost connection, a restore that takes too long, a service that does
+  not start: only the wording was tested, with made-up output. The commands on the
+  server ran in a local shell with real restic, not over SSH to a server.
+- `internal/backup`, all tests, with real restic: a good backup, a wrong typed
+  password, a damaged repository, lost data, a storage that cannot be read, a
+  database without its tables, a test beside a backup.
+- `checks.vm-backup`, its driver without KVM: under the real, restricted unit the
+  newest backup is tested with the stored, a wrong and the typed password, nothing
+  stays on the disk, and galactusd runs on. A backup set in the NixOS configuration
+  was not tested this way.
+- `internal/api`, `internal/web`, `cmd`, 254 tests of the console.
+- Both flows in headless Chromium against the demo server, wide and phone-sized,
+  with a restore that fails and a password that is wrong.
+
+Not run: **a real server**, a real storage, a large backup, and a restore watched
+in the real console.
 
 ### Locked backup repositories: what was run
 

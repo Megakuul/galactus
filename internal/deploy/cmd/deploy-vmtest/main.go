@@ -469,7 +469,21 @@ func run() error {
 		if err != nil {
 			return err
 		}
-		return svc.RestoreService(ctx, s.ID, arg(3))
+		if err := svc.RestoreService(ctx, s.ID, arg(3)); err != nil {
+			return err
+		}
+		for {
+			if s, err = service(arg(1), arg(2)); err != nil {
+				return err
+			}
+			if r := s.Restore; r != nil && !r.EndedAt.IsZero() {
+				if r.Error != "" {
+					return errors.New(r.Error)
+				}
+				return nil
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
 	case "status":
 		st, err := svc.BackupStatus(ctx, projectID, arg(1))
 		if err != nil {

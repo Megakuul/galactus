@@ -193,6 +193,9 @@ export function fmtCount(n) {
 
 export const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 
+/** An error of the server, which starts in lower case, as a sentence of its own. */
+export const sentence = (s) => { const t = String(s || '').trim(); return t && t[0].toUpperCase() + t.slice(1); };
+
 export const shortID = (id) => String(id || '').slice(-6);
 
 /** Short commit hash. */

@@ -650,6 +650,13 @@ credentials. **(not run)**
    your clusters. If there is a repository already, it also shows whether the keys
    may delete, with a lock it sets and removes. **Back up now** shows whether it can
    be written to.
+5. **Test the recovery** (Galactus itself) reads the newest backup to its end, as a
+   restore would, and opens its database as galactusd's user in
+   `/var/lib/galactus/backup/trial`, which is deleted again. Type the password you
+   saved to test that one instead of the stored one. It needs room for the database
+   once more, and downloads the whole backup, which some storages charge for.
+6. **If this server is lost…** shows the steps below with your address, storage and
+   domain filled in. Save it as a file next to the password.
 
 Changes apply at once, without a rebuild. Project data: Galactus brings the
 settings to the servers over SSH, and to one that is away when it is back.

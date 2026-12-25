@@ -225,6 +225,9 @@ func (s *Service) Clusters(ctx context.Context) ([]core.ClusterView, error) {
 	for _, c := range svcs {
 		seen := s.clusterSeen[c.MachineID]
 		c.Moving = s.clusterBusy[c.ID]
+		if r, ok := s.restores[c.ID]; ok && (r.EndedAt.IsZero() || c.UpdatedAt.Before(r.EndedAt)) {
+			c.Restore = &r
+		}
 		switch {
 		case seen.err != "":
 			c.State = core.ServiceDown

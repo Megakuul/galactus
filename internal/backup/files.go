@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"syscall"
 	"time"
+
+	"github.com/megakuul/galactus/internal/core"
 )
 
 // galactusd and the root service that backs up its data directory meet in two
@@ -27,7 +29,8 @@ import (
 type request struct {
 	Op string `json:"op"`
 
-	// For opConfigure. An empty password and nil keys keep what is set.
+	// For opConfigure. An empty password and nil keys keep what is set. The
+	// password also for opTry, in place of the one that is set.
 	Repository string            `json:"repository,omitempty"`
 	Schedule   string            `json:"schedule,omitempty"`
 	Enabled    bool              `json:"enabled,omitempty"`
@@ -42,6 +45,7 @@ const (
 	opRemove    = "remove"
 	opTest      = "test"
 	opRun       = "run"
+	opTry       = "try"
 )
 
 // stateStatus is status.json. It holds no secret.
@@ -64,6 +68,10 @@ type stateStatus struct {
 	// CutOff counts how often the last backup was cut off before its end, by
 	// a restart of the server for one. It is made again then.
 	CutOff int `json:"cut_off,omitempty"`
+	// Trial is the last one, or the one under way.
+	Trial *core.BackupTrial `json:"trial,omitempty"`
+	// TrialCutOff counts how often it was cut off and made again.
+	TrialCutOff int `json:"trial_cut_off,omitempty"`
 
 	Results map[string]result `json:"results"`
 }

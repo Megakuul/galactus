@@ -18,6 +18,7 @@ let
   common = {
     imports = [ modules.galactus ];
     virtualisation.memorySize = 1536;
+    virtualisation.diskSize = 4096; # the test of the backup leaves a GiB free
     # Without KVM one core takes longer to boot than the driver waits.
     virtualisation.cores = 4;
     environment.systemPackages = [
@@ -117,6 +118,24 @@ pkgs.testers.runNixOSTest {
         r = ask(server, op="configure", repository="s3:https://h/b", replace_env=True, env={"RESTIC_PASSWORD_COMMAND": "id"})
         assert r["error"], r
         assert status(server)["repository"].endswith("/state")
+
+    with subtest("the backup is tried without restoring it"):
+        def tried(**request):
+            r = ask(server, op="try", **request)
+            assert "error" not in r, r
+            server.wait_until_succeeds(f"jq -e '.trial.ended_at | startswith(\"0001\") | not' {own}/status.json", timeout=90)
+            print(status(server)["trial"])
+            return status(server)["trial"]
+
+        t = tried()
+        assert not t.get("error") and t["files"] > 0 and t["read_bytes"] > 0, t
+        t = tried(password="not-the-password")
+        assert t["own_password"] and "password" in t["error"], t
+        t = tried(password=password)
+        assert t["own_password"] and not t.get("error"), t
+        server.fail(f"test -e {base}/backup/trial")
+        server.fail(f"grep -rq {password} {base} {own}/status.json")
+        server.succeed("systemctl is-active galactus.service")
 
     with subtest("the state comes back"):
         server.succeed(f"sqlite3 {base}/galactus.db \"insert into kv values ('test', 'k', 'kept')\"")

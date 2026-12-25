@@ -34,6 +34,7 @@ const (
 	nsAudit       = "deploy.audit"
 	nsBackupSent  = "deploy.backup_sent"
 	nsBackup      = "deploy.backup"
+	nsRestores    = "deploy.restores"
 )
 
 // timings are the waits of the pipeline. Tests shrink them.
@@ -157,9 +158,13 @@ type Service struct {
 	// backingUp: everything is being backed up on request; backupsSeen is when
 	// the last look at how the backups went began. Guarded by mu.
 	backupSource func() (core.BackupRepository, error)
+	restores     map[string]core.ServiceRestore // by service ID
 	backupWake   chan struct{}
-	backingUp    bool
-	backupsSeen  time.Time
+	// backupsSet is closed once backupSource is known.
+	backupsSet  chan struct{}
+	backupsOnce sync.Once
+	backingUp   bool
+	backupsSeen time.Time
 
 	// began is closed when galactusd is complete (Begin). works are the moves,
 	// restores and backups under way (work.go), guarded by mu.
@@ -205,7 +210,9 @@ func newService(cfg config.Config, store core.Store, projects core.Projects, nod
 		clusterSeen:  map[string]machineSeen{},
 		clusterBusy:  map[string]bool{},
 		evacuating:   map[string]bool{},
+		restores:     map[string]core.ServiceRestore{},
 		backupWake:   make(chan struct{}, 1),
+		backupsSet:   make(chan struct{}),
 		freeMemory:   availableMemory,
 		domains:      map[string]string{},
 		certs:        map[string]hostCert{},
@@ -252,6 +259,10 @@ func newService(cfg config.Config, store core.Store, projects core.Projects, nod
 	if err := errors.Join(s.recoverInterrupted(), s.recoverWork(), s.recoverBackupAll()); err != nil {
 		s.cancel()
 		return nil, fmt.Errorf("deploy: taking up what a restart cut off: %w", err)
+	}
+	if err := s.resumeRestores(); err != nil {
+		s.cancel()
+		return nil, fmt.Errorf("deploy: going on with interrupted restores: %w", err)
 	}
 	s.startCluster()
 	s.startCerts()

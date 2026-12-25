@@ -781,7 +781,7 @@ func (s *Service) moveTo(ctx context.Context, v clusterService, from, to cluster
 		if _, _, down := s.machineDown(from.ID); !down {
 			return back(errAnswers)
 		}
-		if err := s.restoreData(ctx, v, to, snapshot.ID, false, log); err != nil {
+		if err := s.restoreData(ctx, v, to, snapshot.ID, false, nil, log); err != nil {
 			return back(err)
 		}
 		// All this takes a while, and its real data beats any backup.
@@ -996,7 +996,7 @@ func (s *Service) ServiceSnapshots(ctx context.Context, id string) ([]core.Backu
 
 // restoreData puts a snapshot in the place of v's data on m. live says that v
 // runs there and has to be stopped and started around it.
-func (s *Service) restoreData(ctx context.Context, v clusterService, m clusterMachine, snapshot string, live bool, log io.Writer) error {
+func (s *Service) restoreData(ctx context.Context, v clusterService, m clusterMachine, snapshot string, live bool, step func(string), log io.Writer) error {
 	creds, err := s.storedBackups()
 	if err != nil {
 		return err
@@ -1008,16 +1008,18 @@ func (s *Service) restoreData(ctx context.Context, v clusterService, m clusterMa
 	ctx, cancel := context.WithTimeout(ctx, s.tm.backup)
 	defer cancel()
 	out := &tailBuffer{max: 4000}
-	if err := s.rem.restore(ctx, m, serviceBackup(v, "pre-restore", creds), snapshot, unit, out); err != nil {
-		fmt.Fprintln(log, redact(out.String(), creds.secrets()))
-		return fmt.Errorf("restoring the data of %s: %w", v.Name, err)
+	if err := s.rem.restore(ctx, m, serviceBackup(v, "pre-restore", creds), snapshot, unit, step, out); err != nil {
+		said := redact(out.String(), creds.secrets())
+		fmt.Fprintln(log, said)
+		return &restoreError{fmt.Errorf("restoring the data of %s: %w", v.Name, err), said}
 	}
 	return nil
 }
 
 func (s *Service) RestoreService(ctx context.Context, id, snapshotID string) error {
-	if w := s.asked(ctx, core.RequestID(ctx, workRestore)); w != nil {
-		return s.wait(ctx, w)
+	asked := core.RequestID(ctx, workRestore)
+	if s.asked(ctx, asked) != nil {
+		return nil // under way or over: its record says how it went
 	}
 	v, m, err := s.clusterServiceByID(ctx, id)
 	if err != nil {
@@ -1038,68 +1040,11 @@ func (s *Service) RestoreService(ctx context.Context, id, snapshotID string) err
 	if len(list) != 1 {
 		return fmt.Errorf("no single snapshot %q of %s: %w", snapshotID, v.Name, core.ErrNotFound)
 	}
-	w, err := s.begin(ctx, work{Kind: workRestore, ClusterID: v.ClusterID, ProjectID: v.ProjectID, ServiceID: v.ID, Name: v.Name, Snapshot: list[0].ID})
-	if err != nil {
-		return err
+	err = s.beginRestore(ctx, v, core.ServiceRestore{Snapshot: list[0].ID, Backup: list[0].Time.UTC(), SizeBytes: list[0].Size, Step: core.RestoreSave}, nil)
+	if err == nil && asked != "" {
+		s.putWork(&work{ID: asked, Kind: workRestore, ServiceID: v.ID, Ended: s.now()})
 	}
-	return s.wait(ctx, w)
-}
-
-// restore does a restore somebody asked for. unlock frees the cluster if it
-// is held already.
-func (s *Service) restore(w *work, unlock func()) error {
-	ctx := s.ctx
-	defer func() { unlock() }()
-	if w.Restarts == 0 {
-		// Held, because a look at the machine would start the stopped service.
-		var err error
-		if unlock, err = s.lockCluster(ctx, w.ClusterID); err != nil {
-			unlock = func() {}
-			return err
-		}
-	}
-	v, m, err := s.clusterServiceByID(ctx, w.ServiceID)
-	if err != nil {
-		return err
-	}
-	_, done := s.audit(core.AuditEntry{ClusterID: v.ClusterID, ProjectID: v.ProjectID, Action: "restore", Detail: v.Name + " snapshot=" + w.Snapshot})
-	log := &tailBuffer{max: 4000}
-	err = s.persist(ctx, func(string) {}, func() error {
-		if w.Restarts > 0 {
-			// What the last attempt started may still be at it.
-			sctx, cancel := context.WithTimeout(ctx, s.tm.probe)
-			defer cancel()
-			if err := s.rem.stop(sctx, m, w.ID, log); err != nil {
-				return err
-			}
-		}
-		// Not a second time: by then the data may be half of the old and half
-		// of the snapshot.
-		if !w.Saved {
-			w.Note = "the data before it is saved"
-			if _, err := s.backupService(withMark(ctx, w.ID), v, []clusterMachine{m}, "pre-restore", io.Discard); errors.Is(err, errConn) || ctx.Err() != nil {
-				return cmp.Or(ctx.Err(), err)
-			} else if err != nil {
-				w.Note = "WARNING: the data before it could not be saved: " + lastLine(err.Error())
-			}
-			w.Saved = true
-			s.putWork(w)
-		}
-		w.Restarts = max(w.Restarts, 1) // from now on an attempt is a repeated one
-		if err := s.restoreData(withMark(ctx, w.ID), v, m, w.Snapshot, true, log); err != nil {
-			return err
-		}
-		return s.checkHealth(ctx, []clusterMachine{m}, []clusterService{v}, log)
-	})
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-	if err != nil {
-		done("failed: " + err.Error() + "; " + w.Note)
-		return fmt.Errorf("%w (%s)\n%s", err, w.Note, strings.TrimSpace(log.String()))
-	}
-	done("restored; " + w.Note)
-	return nil
+	return err
 }
 
 // Backup saves the data of all persistent services of a project in a cluster

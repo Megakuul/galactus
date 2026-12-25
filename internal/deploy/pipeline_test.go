@@ -315,6 +315,9 @@ func TestBackupRestoreAndAudit(t *testing.T) {
 	if err := w.svc.RestoreService(ctx, db.ID, snap.ID); err != nil {
 		t.Fatal(err)
 	}
+	if r := w.restored("db"); r.Error != "" || r.Snapshot != snap.ID || r.Step != core.RestoreCheck || r.SavedAt.IsZero() {
+		t.Errorf("%+v", r)
+	}
 	if len(w.rem.restored) != 1 || w.rem.restored[0] != "a/"+snap.ID || w.rem.backups[len(w.rem.backups)-1].Reason != "pre-restore" {
 		t.Errorf("restored %v after %+v", w.rem.restored, w.rem.backups)
 	}
