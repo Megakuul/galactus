@@ -1389,7 +1389,12 @@ beside the same tests on `main`: nothing else fails that does not fail there.
   At 19:23 two looks were ordered with `--later`; at 21:09 Galactus woke the session,
   whose turn had long ended, and `--resume` made both (2 pictures from the quota).
   Before that the follow-up asked it three times in vain whether all was done.
-  **No real view, material or model was made yet**: the user is asked which look.
+  The user picked the modern tank in camouflage, 50 minutes later.
+- Real, 22:00: its front, side, back and top came on one sheet, alike and matching the
+  pick. The gun reached over the middle, so the cut there took its muzzle off; now each
+  row is cut in the gap between the views, seen on this sheet. The quota was
+  used up again before the materials (reset 02:07 UTC): the views stayed, and the
+  session is to be woken for the materials. 3 pictures so far.
 - Real: Blender 5.2.2 without a screen, on `linus.laptop.nix`, from the recipe in
   `galactus imagine --help`: boxes with bevels, and textures made by code as colour and bump, rendered
   with Cycles in 7 seconds and fetched. `galactus compare` was only given that

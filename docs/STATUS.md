@@ -32,6 +32,8 @@ The list with the user's words is in `REQUESTS.md`, "Open".
 5. **Antigravity sessions share their account's settings folder (R4.1).**
 6. **A move after a server died begins with a build (R10.7).**
 7. **Side questions** only in Claude sessions, and without files (R1.11).
+8. **No 3D model with generated textures was finished yet (R1.6, D153).** The trial tank has its
+   views; its materials wait for Google's quota for pictures.
 
 ## What was seen working for real
 

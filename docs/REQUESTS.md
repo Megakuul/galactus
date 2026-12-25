@@ -818,8 +818,8 @@ Make 3D models and scenes that agents build from generated pictures look much cl
 the reminder of what is missing, and the instructions that tell agents to use them
 (D153). [~] The real tank: the quota for pictures was
 used up when it began (reset 2026-12-25 21:08 UTC), so only a rehearsal after a photo was
-made. Its two looks were drawn after the reset and the user is asked which one; this
-session then builds it.
+made. The user picked the modern tank in camouflage; its views are drawn, the model is being
+built with materials made by code, and the generated ones go in when the quota is back.
 
 ### Written down as an idea, started 2026-12-25 (3D models from a picture)
 Let agents turn a picture into a detailed, textured 3D model with a dedicated image-to-3D tool, for the main objects of games and 3D scenes. Today a model such as Claude Opus builds 3D objects by writing code, which comes out simpler than the picture, above all for fine detail and organic shapes. Compare the available tools, for example Meshy, Tripo and Hunyuan3D: quality, price, licence of the results, whether they have an API, and whether one can run on the user's own machines. Give the user a short recommendation with the costs and ask which one to use, before anything is paid for or an account is created. Then build it in: an agent hands over the picture the user picked (feature "pictures before building", D107), gets a model file such as GLB back, and uses it in the project. Access keys are stored like the other secrets in Galactus. Try it with a realistic tank and compare the result with one that Opus built in code from the same picture.
