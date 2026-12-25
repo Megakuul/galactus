@@ -23,6 +23,9 @@ taken back.
   back, recorded it and restarted nothing. A server cut off from the others stopped the service
   before another one started it (looked at every second). An agent that was killed came back
   without an outage; one that could not start again stopped its services, and another server went on.
+- `checks.cluster` beside it found that **moving a service with data had failed since the change for
+  restarts (D151)**: the step that ends leftover commands found its own. "Start from the backup" was hit
+  as well. Fixed (`TestStopShell`).
 - **Simulated servers**: the same agents with a clock that runs faster, 300 random courses of crashes, cuts and returns
   (`TestChaos`), and together with galactusd (`TestGuard…`): deployments, moves and settings in between, and two servers.
 - **DNS**: Cloudflare and Hetzner only as imitations of their documented interfaces (`internal/dnsapi`,
