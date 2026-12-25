@@ -105,6 +105,9 @@ version = "v1.64.0"
 [package."github.com/megakuul/galactus/cmd/galactus"]
 dir = "/cmd/galactus"
 require = ["github.com/megakuul/galactus/internal/agentapi/wire", "github.com/megakuul/galactus/internal/core", "github.com/megakuul/galactus/internal/model3d", "github.com/megakuul/galactus/internal/proto"]
+[package."github.com/megakuul/galactus/cmd/galactus-cluster-agent"]
+dir = "/cmd/galactus-cluster-agent"
+require = ["github.com/megakuul/galactus/internal/clusteragent"]
 [package."github.com/megakuul/galactus/cmd/galactus-node"]
 dir = "/cmd/galactus-node"
 require = ["github.com/megakuul/galactus/internal/node/agent", "github.com/megakuul/galactus/internal/node/identity", "github.com/megakuul/galactus/internal/node/probe", "github.com/megakuul/galactus/internal/node/runner", "github.com/megakuul/galactus/internal/node/screenshot", "github.com/megakuul/galactus/internal/node/update", "github.com/megakuul/galactus/internal/proto"]
@@ -156,6 +159,9 @@ require = []
 [package."github.com/megakuul/galactus/internal/bus"]
 dir = "/internal/bus"
 require = ["github.com/megakuul/galactus/internal/core"]
+[package."github.com/megakuul/galactus/internal/clusteragent"]
+dir = "/internal/clusteragent"
+require = ["github.com/megakuul/galactus/internal/dnsapi"]
 [package."github.com/megakuul/galactus/internal/config"]
 dir = "/internal/config"
 require = []
@@ -164,7 +170,7 @@ dir = "/internal/core"
 require = ["github.com/megakuul/galactus/internal/proto"]
 [package."github.com/megakuul/galactus/internal/deploy"]
 dir = "/internal/deploy"
-require = ["github.com/megakuul/galactus/internal/backup", "github.com/megakuul/galactus/internal/config", "github.com/megakuul/galactus/internal/core"]
+require = ["github.com/megakuul/galactus/internal/backup", "github.com/megakuul/galactus/internal/clusteragent", "github.com/megakuul/galactus/internal/config", "github.com/megakuul/galactus/internal/core", "github.com/megakuul/galactus/internal/dnsapi"]
 [package."github.com/megakuul/galactus/internal/deploy/cmd/deploy-vmtest"]
 dir = "/internal/deploy/cmd/deploy-vmtest"
 require = ["github.com/megakuul/galactus/internal/backup", "github.com/megakuul/galactus/internal/config", "github.com/megakuul/galactus/internal/core", "github.com/megakuul/galactus/internal/deploy", "github.com/megakuul/galactus/internal/preview"]
@@ -177,6 +183,9 @@ require = ["github.com/megakuul/galactus/internal/config", "github.com/megakuul/
 [package."github.com/megakuul/galactus/internal/disk"]
 dir = "/internal/disk"
 require = ["github.com/megakuul/galactus/internal/core"]
+[package."github.com/megakuul/galactus/internal/dnsapi"]
+dir = "/internal/dnsapi"
+require = []
 [package."github.com/megakuul/galactus/internal/e2e"]
 dir = "/internal/e2e"
 require = []
@@ -263,7 +272,7 @@ dir = "/internal/web"
 require = []
 [package."github.com/megakuul/galactus/internal/web/devserver"]
 dir = "/internal/web/devserver"
-require = ["github.com/megakuul/galactus/internal/core", "github.com/megakuul/galactus/internal/proto", "github.com/megakuul/galactus/internal/web"]
+require = ["github.com/megakuul/galactus/internal/core", "github.com/megakuul/galactus/internal/dnsapi", "github.com/megakuul/galactus/internal/proto", "github.com/megakuul/galactus/internal/web"]
 [package."github.com/megakuul/galactus/internal/winvm"]
 dir = "/internal/winvm"
 require = []

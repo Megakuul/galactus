@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"math/big"
 	"os"
 	"path/filepath"
@@ -862,18 +863,21 @@ type agentProgram struct {
 }
 
 // agentPrograms reads what the configuration has for each system.
-func agentPrograms(paths map[string]string) (map[string]agentProgram, error) {
+// Deployments work without, so one that is missing does not keep galactusd from
+// starting.
+func agentPrograms(paths map[string]string) map[string]agentProgram {
 	out := map[string]agentProgram{}
 	for system, path := range paths {
 		b, err := os.ReadFile(path)
 		if err != nil {
-			return nil, fmt.Errorf("the failover agent for %s: %w", system, err)
+			slog.Error("deploy: servers do not take over from each other without this", "system", system, "err", err)
+			continue
 		}
 		sum := sha256.Sum256(b)
 		all := sha256.Sum256([]byte(hex.EncodeToString(sum[:]) + agentService("", "") + expireScript))
 		out[system] = agentProgram{path, hex.EncodeToString(sum[:]), hex.EncodeToString(all[:16])}
 	}
-	return out, nil
+	return out
 }
 
 const agentUnit = "galactus-cluster-agent.service"

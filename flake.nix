@@ -128,6 +128,19 @@
           // lib.optionalAttrs isLinux {
             galactusd = mkGalactus pkgs {cmd = "galactusd";};
           };
+        # What galactusd brings to the servers of clusters. Its version is not
+        # the flake's, so that the agents there restart only when it changed.
+        clusterAgents = lib.listToAttrs (
+          map (goarch: {
+            name = "galactus-cluster-agent-linux-${goarch}";
+            value = mkGalactus pkgs {
+              cmd = "galactus-cluster-agent";
+              goos = "linux";
+              inherit goarch;
+              version = "1";
+            };
+          }) ["amd64" "arm64"]
+        );
         cross = lib.listToAttrs (
           map (t: {
             name = "galactus-node-${t.goos}-${t.goarch}";
@@ -138,6 +151,7 @@
       in
         native
         // cross
+        // clusterAgents
         // {
           update-go-lock = pkgs.callPackage ./nix/update-go-lock.nix {
             gobuild-nix = import gobuild-nix {};
@@ -339,6 +353,15 @@
               subPackage = "internal/deploy/cmd/deploy-vmtest";
             };
           };
+          # Its servers take over from each other while Galactus is away.
+          failover = import ./nix/tests/failover.nix {
+            inherit pkgs;
+            driver = mkGalactus pkgs {
+              cmd = "deploy-vmtest";
+              subPackage = "internal/deploy/cmd/deploy-vmtest";
+            };
+            agent = "${p.galactus-cluster-agent-linux-amd64}/bin/galactus-cluster-agent";
+          };
         }
     );
 
@@ -387,6 +410,16 @@
           clusterInstaller =
             lib.mkDefault
             self.packages.${pkgs.stdenv.hostPlatform.system}.install-cluster-machine;
+          clusterAgents = lib.mkDefault (
+            let
+              agent = goarch: "${
+                self.packages.${pkgs.stdenv.hostPlatform.system}."galactus-cluster-agent-linux-${goarch}"
+              }/bin/galactus-cluster-agent";
+            in {
+              x86_64-linux = agent "amd64";
+              aarch64-linux = agent "arm64";
+            }
+          );
           # Agent CLIs from their own, newer pin of nixpkgs (see inputs).
           agents = lib.mkDefault (
             let

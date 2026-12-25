@@ -226,9 +226,7 @@ func New(cfg config.Config, store core.Store, projects core.Projects, nodes core
 		return nil, err
 	}
 	rem := newSSHRemote(x)
-	if rem.agents, err = agentPrograms(cfg.ClusterAgents); err != nil {
-		return nil, fmt.Errorf("deploy: %w", err)
-	}
+	rem.agents = agentPrograms(cfg.ClusterAgents)
 	return newService(cfg, store, projects, nodes, bus, rem, defaultTimings())
 }
 

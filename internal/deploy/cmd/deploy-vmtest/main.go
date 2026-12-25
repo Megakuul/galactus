@@ -162,10 +162,11 @@ func run() error {
 	cancelOn := flag.String("cancel-on", "", "cancel the deployment when its log contains this")
 	publicURL := flag.String("public-url", "http://control.test:8080", "where serve is reached")
 	acme := flag.String("acme", "", "directory of the certificate authority")
+	agent := flag.String("agent", "", "the failover agent for the servers")
 	flag.Parse()
 	args := flag.Args()
 	if len(args) == 0 {
-		return errors.New("usage: deploy-vmtest [flags] keygen|create|delete|join|cluster|deploy|rollback|set-backups|backup|snapshots|restore|ask|serve|status|audit|list|move|failover|drain|watch|updates ... (a cluster comes first where one is meant)")
+		return errors.New("usage: deploy-vmtest [flags] keygen|create|delete|join|cluster|deploy|rollback|set-backups|backup|snapshots|restore|ask|serve|status|audit|list|move|copy|failover|drain|watch|updates ... (a cluster comes first where one is meant)")
 	}
 	arg := func(i int) string {
 		if len(args) > i {
@@ -183,6 +184,9 @@ func run() error {
 	cfg := config.Default()
 	cfg.DataDir = *data
 	cfg.PreviewDomain = "preview.test"
+	if *agent != "" {
+		cfg.ClusterAgents = map[string]string{"x86_64-linux": *agent}
+	}
 	cfg.PublicURL, cfg.ACMEDirectory = *publicURL, *acme
 	cfg.BackupProduction = config.Backup{Repository: *prodRepo, PasswordFile: *prodPwFile, Schedule: *schedule}
 	svc, err := deploy.New(cfg, kv, oneProject{repo: filepath.Join(*data, "projects", projectID, "repo.git")}, nil, noBus{})
@@ -381,6 +385,37 @@ func run() error {
 			return err
 		}
 		return settled(arg(1), arg(2), func(id string) bool { return id == to }, 5*time.Minute)
+	case "copy": // copy CLUSTER SERVICE LOSS: until there is one to go on with
+		s, err := service(arg(1), arg(2))
+		if err != nil {
+			return err
+		}
+		loss, err := strconv.Atoi(arg(3))
+		if err != nil {
+			return err
+		}
+		if s.FailoverLossMinutes != loss {
+			if err := svc.SetFailover(ctx, s.ID, core.Failover{LossMinutes: loss}); err != nil {
+				return err
+			}
+		}
+		said := ""
+		for end := time.Now().Add(5 * time.Minute); time.Now().Before(end); time.Sleep(time.Second) {
+			if s, err = service(arg(1), arg(2)); err != nil {
+				return err
+			}
+			if s.IfLost == nil {
+				continue
+			}
+			if said != s.IfLost.Text {
+				said = s.IfLost.Text
+				fmt.Println(said)
+			}
+			if s.IfLost.Does == core.LostCopy {
+				return nil
+			}
+		}
+		return errors.New("it got no copy")
 	case "failover": // failover CLUSTER SERVICE MINUTES
 		s, err := service(arg(1), arg(2))
 		if err != nil {
