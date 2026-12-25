@@ -128,3 +128,14 @@ func (s *fakeStore) ListSessions(_ context.Context, projectID string) ([]core.Se
 	}
 	return out, nil
 }
+
+func (s *fakeStore) GetSession(_ context.Context, id string) (core.Session, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, x := range s.sessions {
+		if x.ID == id {
+			return x, nil
+		}
+	}
+	return core.Session{}, core.ErrNotFound
+}

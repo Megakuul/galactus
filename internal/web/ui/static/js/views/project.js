@@ -146,15 +146,31 @@ function ideasPanel(panel, project, s, ctx) {
   let showFixed = false;
   const fixedBtn = moreButton(() => { showFixed = !showFixed; paint(); });
   const fixed = (i) => data.finished.value.ideas.get(i.id) || '';
+  const stopped = (i) => data.finished.value.stopped.get(i.id) || '';
+  // It may only have wanted an answer.
+  const resting = (i) => data.sessions.get(i.session_id)?.state === 'idle';
+  const stage = (i) => {
+    const [text, tone] = { shipped: ['Shipped', 'ok'], done: ['Done', 'ok'], closed: ['Session closed', 'muted'] }[fixed(i)]
+      || { stopped: ['Stopped, not finished', 'warning'], 'pull-request': ['Pull request opened', 'warning'] }[stopped(i)]
+      || [i.auto ? 'Started automatically' : 'Started', 'ok'];
+    return pill(text, tone, { dot: false });
+  };
   const otherWrap = h('section', { class: 'section', hidden: true }, h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, 'Unsorted ideas'), h('span', { class: 'small muted' }, 'not in a project yet')), other);
   const work = mayUse('project', project.id);
-  render(panel, work ? h('div', { class: 'card idea-capture' }, ideaBoxFor(project, ctx)) : null, work ? autoIdeasBar(s) : null, h('section', { class: 'section' }, h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, `Ideas for ${project.name}`)), h('div', { class: 'sess-panel' }, mineEmpty, mine, fixedBtn)), otherWrap);
+  render(panel, work ? h('div', { class: 'card idea-capture' }, ideaBoxFor(project, s, ctx)) : null, work ? autoIdeasBar(s) : null, h('section', { class: 'section' }, h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, `Ideas for ${project.name}`)), h('div', { class: 'sess-panel' }, mineEmpty, mine, fixedBtn)), otherWrap);
 
   const rowFor = (here) => (idea) => {
     const el = h('div', { class: 'idea-row' });
     const actions = h('div', { class: 'idea-row-actions' });
     if (idea.session_id) {
-      actions.append(button('Open session', { size: 'sm', href: `/sessions/${idea.session_id}` }));
+      const how = fixed(idea);
+      if (work && how !== 'shipped' && (how || stopped(idea) || resting(idea))) {
+        const done = button(how === 'done' ? 'Not done' : 'Done', { size: 'sm', kind: 'ghost', icon: how === 'done' ? null : 'check', title: how === 'done' ? 'Take the mark back' : 'Nothing is left to do for this idea' });
+        done.addEventListener('click', () => busy(done, async () => { data.ideas.upsert(await api.ideas.done(idea.id, how !== 'done')); }));
+        if (how !== 'closed') actions.append(done);
+        if (stopped(idea) || how === 'closed') actions.append(button('Start again', { size: 'sm', icon: 'refresh', onclick: () => ctx.newSession({ prompt: idea.text, ideaID: idea.id, projectID: project.id, files: ideaFiles(idea) }) }));
+      }
+      if (data.sessions.get(idea.session_id)) actions.append(button('Open session', { size: 'sm', href: `/sessions/${idea.session_id}` }));
     } else if (work) {
       const moveBtn = button(here ? 'Move' : `Move here`, { size: 'sm', kind: 'ghost', icon: 'swap' });
       moveBtn.addEventListener('click', () => {
@@ -167,20 +183,21 @@ function ideasPanel(panel, project, s, ctx) {
     }
     if (!idea.session_id && work) el.append(priorityFlag(idea.priority, async (p) => data.ideas.upsert(await api.ideas.prioritize(idea.id, p))));
     el.append(h('div', { class: 'grow' }, h('div', { class: 'idea-row-text' }, idea.text), attachedFiles(idea.files, (name) => api.ideas.file(idea.id, name)),
-      h('div', { class: 'xs faint hstack gap-1' }, idea.source === 'discord' ? [icon('discord', { size: 13 }), 'Discord · '] : idea.source === 'chat' ? 'Ask · ' : null, timeEl(idea.created_at), idea.session_id ? [' · ', fixed(idea) ? pill(fixed(idea) === 'shipped' ? 'Shipped' : 'Session closed', fixed(idea) === 'shipped' ? 'ok' : 'muted', { dot: false }) : pill(idea.auto ? 'Started automatically' : 'Started', 'ok', { dot: false })] : null, here ? autoLine(idea) : null)), actions);
+      h('div', { class: 'xs faint hstack gap-1' }, idea.source === 'discord' ? [icon('discord', { size: 13 }), 'Discord · '] : idea.source === 'chat' ? 'Ask · ' : null, timeEl(idea.created_at), idea.session_id ? [' · ', stage(idea)] : null, here ? autoLine(idea) : null)), actions);
     return el;
   };
   const paint = () => {
     const all = data.ideas.value;
     const own = all.filter((i) => i.project_id === project.id);
     const loose = all.filter((i) => !i.project_id && !i.session_id);
-    const open = own.filter((i) => !fixed(i));
+    // First what would be forgotten otherwise.
+    const open = own.filter((i) => !fixed(i)).sort((a, b) => Number(!!stopped(b)) - Number(!!stopped(a)));
     const list = showFixed ? [...open, ...own.filter(fixed)] : open;
     fixedBtn.show(own.length - open.length, showFixed, 'fixed idea');
     mineEmpty.hidden = open.length > 0;
     render(mineEmpty, open.length ? null : h('p', { class: 'muted small' }, own.length ? 'No open ideas.' : 'Nothing here yet. Ideas also arrive from Discord and from Ask, when you tell it to write one down.'));
     mine.hidden = !list.length;
-    reconcile(mine, list, (i) => `${i.id}:${i.session_id}:${fixed(i)}:${i.project_id}:${i.priority}:${autoSig(i)}`, rowFor(true));
+    reconcile(mine, list, (i) => `${i.id}:${i.session_id}:${fixed(i)}${stopped(i)}:${resting(i)}:${data.sessions.has(i.session_id)}:${i.project_id}:${i.priority}:${autoSig(i)}`, rowFor(true));
     otherWrap.hidden = !loose.length;
     reconcile(other, loose, (i) => `${i.id}:${i.priority}`, rowFor(false));
   };
@@ -191,8 +208,8 @@ function ideasPanel(panel, project, s, ctx) {
   data.need('ideas').then(paint).catch((err) => render(mineEmpty, errorBox(err, () => data.refresh('ideas'))));
 }
 
-function ideaBoxFor(project, ctx) {
-  const form = ideaBox({ projectID: project.id });
+function ideaBoxFor(project, s, ctx) {
+  const form = ideaBox(s, { projectID: project.id });
   form.startButton.addEventListener('click', () => { const v = form.take(); ctx.newSession({ ...v, projectID: v.projectID || project.id }); });
   return form;
 }
@@ -331,7 +348,7 @@ export function mount(root, params, ctx) {
     tabsEl = tabs([
       { id: 'memory', label: 'Memory', render: (p) => memoryPanel(p, project, s) },
       { id: 'sessions', label: 'Sessions', count: count(data.sessions.value.filter((x) => x.project_id === id && !data.finished.value.sessions.has(x.id))), render: (p) => sessionsPanel(p, project, s, ctx) },
-      { id: 'ideas', label: 'Ideas', count: count(data.ideas.value.filter((x) => x.project_id === id && !x.session_id)), render: (p) => ideasPanel(p, project, s, ctx) },
+      { id: 'ideas', label: 'Ideas', count: count(data.waitingIdeas(id)), render: (p) => ideasPanel(p, project, s, ctx) },
       { id: 'prs', label: 'Pull requests', count: count(data.pullRequests.value.filter((x) => x.project_id === id)), render: (p) => prsPanel(p, project, s) },
       !can('instance.manage') ? null : { id: 'deploy', label: 'Deployments', render: (p) => deployPanel(p, project, s, ctx) },
       withSettings ? { id: 'settings', label: 'Settings', render: (p) => settingsPanel(p, id, s, ctx) } : null,
@@ -357,7 +374,7 @@ export function mount(root, params, ctx) {
     follow();
     const counts = () => {
       tabsEl.setCount('sessions', count(data.sessions.value.filter((x) => x.project_id === id && !data.finished.value.sessions.has(x.id))));
-      tabsEl.setCount('ideas', count(data.ideas.value.filter((x) => x.project_id === id && !x.session_id)));
+      tabsEl.setCount('ideas', count(data.waitingIdeas(id)));
       tabsEl.setCount('prs', count(data.pullRequests.value.filter((x) => x.project_id === id)));
     };
     for (const c of [data.sessions, data.finished, data.ideas, data.pullRequests]) s.on(c, counts);

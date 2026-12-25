@@ -2,7 +2,9 @@ package core
 
 import (
 	"context"
+	"fmt"
 	"io"
+	"strings"
 	"time"
 )
 
@@ -71,8 +73,14 @@ type ClusterMachine struct {
 	Reachable bool      `json:"reachable"`
 	LastSeen  time.Time `json:"last_seen,omitzero"`
 	Error     string    `json:"error,omitempty"`
+	// Gone: silent for so long that its services start elsewhere, as far as
+	// they can (ClusterService.Waiting).
+	Gone bool `json:"gone,omitempty"`
 	// Update is how its base system follows its flake; empty: not known yet.
 	Update SystemUpdate `json:"update,omitempty"`
+	// Stranded are the services on it that would find no room on the other
+	// machines if it was lost. Empty where there is no other.
+	Stranded []string `json:"stranded,omitempty"`
 }
 
 // SystemUpdate is how a cluster machine keeps its base system up to date
@@ -132,10 +140,28 @@ type ClusterService struct {
 	UpdatedAt    time.Time          `json:"updated_at"`
 	// MoveError is why the last attempt to move it failed.
 	MoveError string `json:"move_error,omitempty"`
+	// FailoverMinutes, if not 0, is how long its machine may be silent before a
+	// persistent service starts elsewhere from its latest backup. Otherwise it
+	// waits for the user. Set by users only.
+	FailoverMinutes int `json:"failover_minutes,omitempty"`
+	// PlacedAt is when it got to its machine; not known for old records.
+	// Backups that another machine made since are of data it left behind.
+	PlacedAt time.Time `json:"placed_at,omitzero"`
+	// Restored says that it runs with a backup since its machine was lost,
+	// until its next deployment or move.
+	Restored *ServiceRestored `json:"restored,omitempty"`
 
 	// Observed, not stored.
 	State  ClusterServiceState `json:"state,omitempty"`
 	Moving bool                `json:"moving,omitempty"`
+	// Waiting: its machine is gone and it does not start elsewhere by itself,
+	// or not before FailoverAt. The user has to decide.
+	Waiting bool `json:"waiting,omitempty"`
+	// FailoverAt is when it starts from its latest backup, if its machine does
+	// not answer before. Zero when that is not due or failed (MoveError).
+	FailoverAt time.Time `json:"failover_at,omitzero"`
+	// LastBackup is the last successful one of a persistent service.
+	LastBackup time.Time `json:"last_backup,omitzero"`
 	// URL is the project's address in this cluster, on the service it leads to.
 	URL string `json:"url,omitempty"`
 	// AddressError is why that address does not work under the cluster's
@@ -144,6 +170,10 @@ type ClusterService struct {
 	// Certificate is the one for the address under the cluster's domain; nil
 	// where there is no such address.
 	Certificate *AddressCertificate `json:"certificate,omitempty"`
+	// DomainCertificates are those the control plane keeps for Spec.Domains.
+	// Until there is a valid one, the machines order their own, so a domain can
+	// work whatever is said here.
+	DomainCertificates []AddressCertificate `json:"domain_certificates,omitempty"`
 	// OwnDomains are the host names the user gave the project when deploying
 	// (DeployRequest.Domains). Those in use are in Spec.Domains.
 	OwnDomains []string `json:"own_domains,omitempty"`
@@ -164,8 +194,24 @@ const (
 	CertificateFailed CertificateState = "failed"
 )
 
+// ServiceRestored: the data of a service is that of a backup, because its
+// machine was lost. What was written on that machine since is not in it.
+type ServiceRestored struct {
+	MachineID string    `json:"machine_id"` // the lost one
+	Machine   string    `json:"machine"`
+	Backup    time.Time `json:"backup"`
+	At        time.Time `json:"at"`
+}
+
+// MinFailover and MaxFailover are the bounds of ClusterService.FailoverMinutes.
+const (
+	MinFailover = 5
+	MaxFailover = 24 * 60
+)
+
 // AddressCertificate is the certificate the control plane keeps for a
-// project's address under the domain of its cluster.
+// project's address under the domain of its cluster, or for a domain of the
+// user's own.
 type AddressCertificate struct {
 	Domain string           `json:"domain"`
 	State  CertificateState `json:"state"`
@@ -228,11 +274,91 @@ type DomainCheck struct {
 	CheckedAt   time.Time          `json:"checked_at"`
 }
 
+// ClusterLeftover is a service with data that is not run any more, as it was
+// last. Its data is still on its machine, or only in the backups if that
+// machine has left the cluster. A service of the same name gets it back.
+type ClusterLeftover struct {
+	ClusterService
+	RemovedAt time.Time `json:"removed_at"`
+}
+
 // ClusterView is a cluster with what is in it.
 type ClusterView struct {
 	Cluster
-	Machines []ClusterMachine `json:"machines"`
-	Services []ClusterService `json:"services"`
+	Machines  []ClusterMachine  `json:"machines"`
+	Services  []ClusterService  `json:"services"`
+	Leftovers []ClusterLeftover `json:"leftovers"`
+}
+
+// LostServer is a machine that is gone while services on it wait for the user.
+type LostServer struct {
+	Cluster  Cluster
+	Machine  ClusterMachine
+	Services []ClusterService
+}
+
+func LostServers(all []ClusterView) []LostServer {
+	var out []LostServer
+	for _, c := range all {
+		for _, m := range c.Machines {
+			l := LostServer{Cluster: c.Cluster, Machine: m}
+			for _, v := range c.Services {
+				if m.Gone && v.MachineID == m.ID && v.Waiting {
+					l.Services = append(l.Services, v)
+				}
+			}
+			if len(l.Services) > 0 {
+				out = append(out, l)
+			}
+		}
+	}
+	return out
+}
+
+// FailedOver lists the services that run from a backup because this machine
+// was lost.
+func FailedOver(all []ClusterView, machineID string) []ClusterService {
+	var out []ClusterService
+	for _, c := range all {
+		for _, v := range c.Services {
+			if v.Restored != nil && v.Restored.MachineID == machineID {
+				out = append(out, v)
+			}
+		}
+	}
+	return out
+}
+
+// Outlook says what becomes of a service that waits because its machine is
+// gone, to follow its name.
+func (v ClusterService) Outlook(now time.Time) string {
+	switch {
+	case !v.FailoverAt.IsZero():
+		return fmt.Sprintf("starts from its latest backup in about %d min unless the server answers", max(1, int(v.FailoverAt.Sub(now).Round(time.Minute).Minutes())))
+	case v.FailoverMinutes > 0 && v.MoveError != "":
+		why, _, _ := strings.Cut(v.MoveError, "\n")
+		return "could not start from its backup: " + why
+	}
+	return "waits for your decision"
+}
+
+// ServerSettled reports whether nothing is left to decide about a machine that
+// was a LostServer: it answers, was removed, or nothing on it waits. After a
+// restart of Galactus the silence counts anew, which settles nothing.
+func ServerSettled(all []ClusterView, machineID string) bool {
+	for _, c := range all {
+		for _, m := range c.Machines {
+			if m.ID != machineID {
+				continue
+			}
+			for _, v := range c.Services {
+				if !m.Reachable && v.MachineID == m.ID && (v.Waiting || !m.Gone) {
+					return false
+				}
+			}
+		}
+	}
+	return true
 }
 
 // DNSRecord leads a domain to a machine of a cluster.
@@ -289,7 +415,8 @@ type DomainProblem struct {
 
 // ClusterDNS is what the DNS of a cluster's domains should say, and says.
 type ClusterDNS struct {
-	// Records has those of every machine; a domain of a service needs those of one.
+	// Records has those of every machine. A domain works with those of one, and
+	// goes on working without that machine only with the others.
 	Records []DNSRecord     `json:"records"`
 	Domains []ClusterDomain `json:"domains"`
 }
@@ -338,6 +465,10 @@ type Clusters interface {
 	RemoveMachine(ctx context.Context, machineID string) error
 	// MoveService returns when the move has started.
 	MoveService(ctx context.Context, serviceID string, req MoveRequest) error
+	// SetFailover chooses what becomes of a persistent service whose machine is
+	// lost: after so many minutes it starts elsewhere from its latest backup,
+	// with 0 it waits for the user. Never available to sessions.
+	SetFailover(ctx context.Context, serviceID string, minutes int) error
 	// PublishService opens the project's address, which has to lead to the
 	// service, to everyone, or puts it behind the login again. Never available
 	// to sessions.
@@ -345,11 +476,16 @@ type Clusters interface {
 	// CheckDomain looks at a domain of a service, or at the project's address
 	// under the cluster's domain, from outside.
 	CheckDomain(ctx context.Context, serviceID, domain string) (DomainCheck, error)
-	// ReissueCertificate orders the certificate of the address that leads to
-	// the service again, and returns when that has started.
-	ReissueCertificate(ctx context.Context, serviceID string) error
-	// RemoveService stops a service. Its data stays on the machine.
+	// ReissueCertificate orders the certificate for a domain of the service
+	// again, "" for the address that leads to it, and returns when that has
+	// started.
+	ReissueCertificate(ctx context.Context, serviceID, domain string) error
+	// RemoveService stops a service. Its data stays on the machine and is
+	// listed in ClusterView.Leftovers.
 	RemoveService(ctx context.Context, serviceID string) error
+	// DeleteLeftover deletes the data of a service that was removed, for good.
+	// Never available to sessions.
+	DeleteLeftover(ctx context.Context, serviceID string) error
 	// ServiceLogs writes the last lines the service printed.
 	ServiceLogs(ctx context.Context, serviceID string, lines int, w io.Writer) error
 	ServiceSnapshots(ctx context.Context, serviceID string) ([]BackupSnapshot, error)

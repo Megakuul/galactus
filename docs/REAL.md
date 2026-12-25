@@ -29,14 +29,14 @@ tried for real).
 | 7 | The guard against attacks | partly | The real Claude judged hundreds of messages (2026-12-25). Not seen: a real person blocked on the installation, a verdict by Codex or Antigravity |
 | 8 | Sandbox of a session | seen | 2026-12-25, from inside a real session: no way to the control plane's own address or private networks, only its own project. The allowlist for the network is off and was not tried with a login |
 | 9 | Isolation of jobs | partly | 2026-12-25: containers with limits on the two NixOS desktops and the server node. Not seen: `strong`, bubblewrap in place of podman, macOS's sandbox |
-| 10 | Several people: roles, shared projects, invitations | built | No second person has used it |
+| 10 | Several people: roles, shared projects, invitations | partly | 2026-12-25: a second person uses it. Not seen: what a guest or member is refused, by trying it with their login |
 | 11 | Passkeys | partly | 2026-12-22: registered and used on the real server. Not seen: a password manager whose prompt is drawn into the page. [Checklist 10](#what-only-the-user-can-do) |
 | | **Running services stop** | | |
 | 12 | Deploying to the real cluster | seen | 2026-12-25: a small service with data, live 2 s after the start, 7 s with the backup before it |
 | 13 | Taking a broken version back | seen | 2026-12-25: the version never got healthy, after 27 s the one before ran again |
 | 14 | Rolling back | seen | 2026-12-25, in 1 s |
 | 15 | Address under the cluster's domain, with a certificate from Let's Encrypt | seen | 2026-12-25: `galactus-trial` under the cluster's domain, certificate within two minutes of the first deployment. Not seen: a renewal, **Reissue**, a domain of the user's own, a proxy in front |
-| 16 | A server of the cluster dies: services move | built | Virtual servers only. Trying it stops real services |
+| 16 | A server of the cluster dies: services move | built | Virtual servers only; services with data that start elsewhere by themselves (D142) only against fake servers. Trying it stops real services |
 | 17 | Servers of the cluster update themselves at night | built | Virtual servers only. [Checklist 7](#what-only-the-user-can-do) |
 | 18 | Canceling a deployment | built | Only the user can cancel |
 | 19 | Deploying a project that has no `galactus.json`: a session writes it | built | No real agent has done it from the Deploy dialog |
@@ -44,7 +44,7 @@ tried for real).
 | 21 | The Galactus server updates itself | seen | 2026-12-25: `6d7bd2b` ran within minutes of being pushed. Not seen: a version that is taken back |
 | 22 | The disk guard, and caches deleted when the disk is short | built | The server was never that full since |
 | | **Work stops or is lost** | | |
-| 23 | Sessions continue after galactusd restarts | seen | 2026-12-25: a real Claude session in the middle of its commands went on with its conversation and working tree. Not seen: Codex, Antigravity, a crash |
+| 23 | Sessions continue after galactusd restarts | seen | 2026-12-25, several times: a real Claude session in the middle of its commands went on with its conversation and working tree. Not seen: Codex, Antigravity, a crash |
 | 24 | Continuing after a real usage limit | built | Provoking one costs a whole window of a subscription. [Checklist 4](#what-only-the-user-can-do) |
 | 25 | Handoff between real models | built | Started from the console only. [Checklist 3](#what-only-the-user-can-do) |
 | 26 | Turns with real subscriptions | seen | 2026-12-25: Claude Opus 5.6 (session), Codex and Antigravity (delegates) |
@@ -76,7 +76,7 @@ tried for real).
 | 49 | GitHub App, several tokens, changing a project's repository | built | A stand-in for GitHub. [Checklist 10](#what-only-the-user-can-do) |
 | 50 | Ask (project chat), ideas written by it, side questions, attached files | built | Not watched with a real model |
 | 51 | Models, plans and usage read from the CLIs | seen | 2026-12-25: Claude, Codex; models of Antigravity |
-| 52 | Pictures before building | seen | 2026-12-24 (D107) |
+| 52 | Pictures before building | partly | 2026-12-24 (D107). Not seen: a used-up quota for pictures, and going on with another Google account the user picks (D149) |
 | 53 | Previews of jobs | partly | 2026-12-25: address created for a job on `thebeast`. Sessions may not open the control plane's addresses, so what the browser shows was not seen |
 | 54 | The look of the console, sounds, Safari, screen readers | built | Headless Chromium and Firefox against the demo server |
 | 55 | A session works out what is really wanted, and another agent checks it before delivery (D134) | partly | 2026-12-25: real Claude sessions with made-up accounts wrote the brief; one went through check and delivery. Not seen: on this installation, Codex, Antigravity, an objection that was fixed |

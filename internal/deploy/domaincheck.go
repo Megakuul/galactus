@@ -29,8 +29,9 @@ const (
 	// handTry is how long the result of an order by hand stays visible when
 	// the old certificate still works.
 	handTry = 15 * time.Minute
-	// probeTime bounds one connection of a check. The machines order the
-	// certificate for a domain of the user's own during the first one, which takes longer.
+	// probeTime bounds one connection of a check. Without a certificate from
+	// here, a machine orders one for a domain of the user's own during the
+	// first one, which takes longer.
 	probeTime    = 10 * time.Second
 	probeOwnTime = 40 * time.Second
 )
@@ -96,16 +97,22 @@ func (s *Service) certHost(ctx context.Context, serviceID string) (clusterServic
 	return v, a.Name + "." + d, nil
 }
 
-// ReissueCertificate orders the certificate of the address now, whether or
-// not there is one and whatever pause the last failure began. It returns when
-// the order has started.
-func (s *Service) ReissueCertificate(ctx context.Context, serviceID string) error {
+// ReissueCertificate orders the certificate for a domain of the service now,
+// "" for its address, whether or not there is one and whatever pause the last
+// failure began. It returns when the order has started.
+func (s *Service) ReissueCertificate(ctx context.Context, serviceID, domain string) error {
 	v, host, err := s.certHost(ctx, serviceID)
 	if err != nil {
 		return err
 	}
-	if host == "" {
+	switch {
+	case domain == "" && host == "":
 		return invalidf("no address under a domain of the cluster leads to %s, so Galactus orders no certificate for it", v.Name)
+	case domain == "" || domain == host:
+	case slices.Contains(v.Spec.Domains, domain) && s.keepsCert(domain):
+		host = domain
+	default:
+		return invalidf("%q is no domain of %s that Galactus orders a certificate for", domain, v.Name)
 	}
 	now := s.now()
 	s.mu.Lock()
@@ -247,20 +254,26 @@ func (s *Service) CheckDomain(ctx context.Context, serviceID, domain string) (co
 	}
 
 	// 3. What visitors get.
-	limit := probeOwnTime
 	var known hostCert
 	var state core.CertificateState
-	if address {
-		limit = probeTime
+	ordered := func() {
+		s.wakeCerts()
+		step(core.CheckCertificate, core.CheckWaiting, "The certificate is being ordered now.", "It usually takes less than a minute.")
+	}
+	kept := address || s.keepsCert(domain)
+	if kept {
 		s.mu.Lock()
 		known = s.certs[domain]
 		state = s.certificateLocked(domain).State
 		s.mu.Unlock()
-		if reachErr == nil && state == core.CertificateWaiting {
-			s.wakeCerts()
-			step(core.CheckCertificate, core.CheckWaiting, "The certificate is being ordered now.", "It usually takes less than a minute.")
-			return out, ctx.Err()
-		}
+	}
+	if address && reachErr == nil && state == core.CertificateWaiting {
+		ordered()
+		return out, ctx.Err()
+	}
+	limit := probeTime
+	if !address && !known.valid(s.now()) {
+		limit = probeOwnTime
 	}
 	pctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
@@ -272,10 +285,18 @@ func (s *Service) CheckDomain(ctx context.Context, serviceID, domain string) (co
 	case err == nil:
 		step(core.CheckCertificate, core.CheckOK, "Visitors get a valid certificate from "+out.Certificate.Issuer+".", "")
 	case reachErr == nil && state == core.CertificateOrdering:
-		step(core.CheckCertificate, core.CheckWaiting, "The certificate is being ordered now.", "It usually takes less than a minute.")
-	case address && known.valid(s.now()):
+		ordered()
+	case !address && reachErr == nil && state == core.CertificateWaiting:
+		// Port 80 answers, but what keeps the order from being made shows only
+		// when the authority's question is asked.
+		if why := s.probeAddress(ctx, domain); why != nil {
+			step(core.CheckCertificate, core.CheckFailed, sentence(certProblem(err)), "Galactus orders the certificate as soon as this is solved: "+sentence(why.Error()))
+		} else {
+			ordered()
+		}
+	case kept && known.valid(s.now()):
 		step(core.CheckCertificate, core.CheckFailed, sentence(certProblem(err)), "Galactus has a valid certificate and gives it to the servers, so this may be a server that does not answer or a proxy in front with a certificate of its own.")
-	case address:
+	case kept:
 		step(core.CheckCertificate, core.CheckFailed, sentence(certProblem(err)), "Order the certificate again when the steps above work.")
 	default:
 		step(core.CheckCertificate, core.CheckFailed, sentence(certProblem(err)), "The server asks for the certificate itself when somebody opens the domain, as this check just did. Check again in a minute; until then the DNS has to lead to one server only.")

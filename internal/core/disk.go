@@ -9,12 +9,13 @@ import (
 // ErrNoSpace: refused because the disk of the control plane is nearly full.
 var ErrNoSpace = errors.New("the server's disk is nearly full")
 
-// DiskSettings are the limits for free space on the disk with the data
-// directory, in GiB.
+// DiskSettings are the limits for free space on each disk Galactus uses, in
+// GiB.
 type DiskSettings struct {
 	// WarnGB: with less than this free, the console says so on every page.
 	WarnGB int `json:"warn_gb"`
-	// StopGB: with less than this free, nothing new starts.
+	// StopGB: with less than this free on the disk with the data directory,
+	// nothing new starts; a further disk gets nothing new.
 	StopGB int `json:"stop_gb"`
 }
 
@@ -41,15 +42,29 @@ const (
 	DiskUnknown DiskLevel = "unknown"
 )
 
+// DiskStatus is about the disk with the data directory, and Further about
+// the others that hold files of Galactus.
 type DiskStatus struct {
 	Settings   DiskSettings `json:"settings"`
 	Level      DiskLevel    `json:"level"`
 	FreeBytes  uint64       `json:"free_bytes"`
 	TotalBytes uint64       `json:"total_bytes"`
 	CheckedAt  time.Time    `json:"checked_at"`
+	Further    []DiskSpace  `json:"further,omitempty"`
 }
 
-// TopicDisk is published when the level changes, and with every look while
+// DiskSpace is the space on one disk.
+type DiskSpace struct {
+	// Dir is Galactus's directory on a further disk, "" on the one with the
+	// data directory.
+	Dir        string    `json:"-"`
+	Name       string    `json:"name"` // as people know it; "" with Dir
+	Level      DiskLevel `json:"level"`
+	FreeBytes  uint64    `json:"free_bytes"`
+	TotalBytes uint64    `json:"total_bytes"`
+}
+
+// TopicDisk is published when the level of a disk changes, and with every look while
 // space is short.
 const TopicDisk = "disk" // DiskStatus
 

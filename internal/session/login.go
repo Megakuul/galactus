@@ -95,7 +95,7 @@ const loginContinuePrompt = "Your last turn was cut off because the account you 
 const loginBackgroundPrompt = "The account you were working on lost its login while you were working on your own after your last turn, and background tasks that were running have ended. " +
 	"Check where you stopped and what those tasks had got done, then continue the work."
 
-const loginFreshPrompt = "\nThe account that session ran on lost its login, and its conversation could not be opened on this one. " +
+const loginFreshPrompt = "\nThe account that session ran on can no longer be used, and its conversation could not be opened on this one. " +
 	"Continue the work right away; do not wait for a confirmation. The message being worked on was:\n\n"
 
 // withLogin runs the turn of a message. When the account turns out to have no
@@ -115,9 +115,16 @@ func (r *run) withLogin(t *turn, msg message) (end agent.TurnEnd, retry *message
 		r.meta.AwaitLogin = false
 		r.saveMetaLocked()
 	}
+	leave := r.leave
 	r.mu.Unlock()
 	tried := map[string]bool{}
+	moved := !stay && leave.ID != "" && r.moveFromLimit(leave)
+	r.mu.Lock()
+	r.leave = core.Picked{} // only now: until then the old account's limits must not stop this turn
+	r.mu.Unlock()
 	switch {
+	case moved:
+		end = r.resumeElsewhere(t, msg, prompt)
 	case !stay && r.needsLogin():
 		tried[r.acct().ID] = true
 		end = lost
@@ -150,6 +157,7 @@ func (r *run) withLogin(t *turn, msg message) (end agent.TurnEnd, retry *message
 			end = r.resumeElsewhere(t, msg, prompt)
 			continue
 		}
+		r.freshAccounts()
 		next, err := r.otherAccount(tried)
 		if err == nil {
 			err = r.changeAccount(next, state)
@@ -164,6 +172,20 @@ func (r *run) withLogin(t *turn, msg message) (end agent.TurnEnd, retry *message
 		end = r.resumeElsewhere(t, msg, prompt)
 	}
 	return end, nil
+}
+
+// moveFromLimit moves the session to an account with room.
+func (r *run) moveFromLimit(to core.Picked) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	a, err := r.m.deps.Accounts.Get(ctx, to.ID)
+	if err == nil {
+		err = r.changeAccount(core.Picked{Account: a, Why: to.Why}, limitReached)
+	}
+	if err != nil {
+		r.m.log.Warn("session: cannot move away from a usage limit", "session", r.id, "account", to.ID, "err", err)
+	}
+	return err == nil
 }
 
 // resumeElsewhere runs the turn on the account the session has just moved to:
@@ -187,7 +209,7 @@ func (r *run) resumeElsewhere(t *turn, msg message, prompt string) agent.TurnEnd
 	if !r.hasHistory() {
 		return r.attempt(t, msg, prompt)
 	}
-	handover, err := r.m.composeHandover(context.Background(), r, "The session moved to another account because the one it ran on lost its login.")
+	handover, err := r.m.composeHandover(context.Background(), r, "The session moved to another account because the one it ran on lost its login or reached its usage limit.")
 	path := filepath.Join(r.base, "ro", handoverFile)
 	if err == nil {
 		err = os.WriteFile(path, []byte(handover), 0o644)
@@ -266,6 +288,14 @@ func (r *run) staysOnAccount() bool {
 	return r.meta.Pictures
 }
 
+// freshAccounts reads the usage of the accounts the session may use again
+// where it is old. It belongs before otherAccount when work moves there.
+func (r *run) freshAccounts() {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*freshUsageWait)
+	defer cancel()
+	r.m.freshUsage(r.m.asUser(ctx, r.id), r.session().Agent)
+}
+
 // otherAccount picks an account of the same agent, except those tried and
 // those whose login could not be renewed just now.
 func (r *run) otherAccount(tried map[string]bool) (core.Picked, error) {
@@ -321,7 +351,11 @@ func (r *run) changeAccount(next core.Picked, why loginState) error {
 	r.saveMeta()
 	lost := fmt.Sprintf("The %s has lost its login.", accountName(from))
 	gone := "the account before lost its login"
-	if why == loginUnsure {
+	switch why {
+	case limitReached:
+		lost = fmt.Sprintf("The %s has no allowance left for this session.", accountName(from))
+		gone = "the account before had no allowance left"
+	case loginUnsure:
 		lost = fmt.Sprintf("The login of the %s has expired and could not be renewed just now.", accountName(from))
 		gone = "the login of the account before could not be renewed"
 	}

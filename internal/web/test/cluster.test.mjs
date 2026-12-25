@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { reserved, byProject, rollbackCommit, machineState, updateState, serviceState, nameProblem, projectURL, addressName, addressProblem, domainOf, domainProblem, ownDomains, readDomains, domainsProblem } from '../ui/static/js/lib/cluster.js';
+import { reserved, byProject, rollbackCommit, machineState, updateState, lossState, serviceState, nameProblem, projectURL, addressName, addressProblem, domainOf, domainProblem, ownDomains, readDomains, domainsProblem, lostText, outlook, failedOver, failoverChoices } from '../ui/static/js/lib/cluster.js';
 
 const svc = (name, project_id, machine_id, memory_mb) => ({ name, project_id, machine_id, spec: { memory_mb } });
 const dep = (commit, state, project_id = 'p', cluster_id = 'c') => ({ commit, state, project_id, cluster_id });
@@ -9,6 +9,28 @@ test('memory is what the services on a machine reserve', () => {
   const all = [svc('a', 'p', 'm1', 256), svc('b', 'p', 'm2', 512), svc('c', 'q', 'm1', 100)];
   assert.equal(reserved({ id: 'm1' }, all), 356);
   assert.equal(reserved({ id: 'm3' }, all), 0);
+});
+
+test('a lost server says what waits and what happens by itself', () => {
+  const now = Date.parse('2026-12-25T12:00:00Z');
+  const v = (name, more) => ({ project_id: 'p', name, ...more });
+  const due = { failover_minutes: 15, failover_at: '2026-12-25T12:12:00Z' };
+  assert.equal(lostText([v('db'), v('cache', due)], () => 'Shop', now), '1 service waits for you: Shop: db. Shop: cache starts from its latest backup in about 12 min unless the server answers');
+  assert.equal(outlook(v('db', { failover_minutes: 15, move_error: 'there is no backup of db\nmore' }), now), 'could not start from its backup: there is no backup of db');
+  assert.equal(outlook(v('db', { move_error: 'no room' }), now), '');
+});
+
+test('a service that runs from a backup is told once', () => {
+  const view = (at) => [{ services: [{ id: 'v', restored: at && { at } }] }];
+  assert.equal(failedOver(view(), view('1')).length, 1);
+  assert.equal(failedOver(view('1'), view('1')).length, 0);
+  assert.equal(failedOver([], view('1')).length, 0, 'it was so before');
+});
+
+test('the choice that is set can be shown, whatever it is', () => {
+  assert.deepEqual(failoverChoices(0).map((c) => c.value), ['0', '5', '15', '30', '60', '240', '720']);
+  assert.equal(failoverChoices(90).find((c) => c.value === '90').label, 'Start from the latest backup after 90 minutes');
+  assert.equal(failoverChoices(60).length, 7);
 });
 
 test('services are grouped by project, both in order of their names', () => {
@@ -44,6 +66,12 @@ test('updates are mentioned when there is something to do', () => {
   assert.equal(updateState({ update: 'failed' }).tone, 'danger');
   assert.match(updateState({ update: 'off' }).text, /not update/);
   assert.equal(updateState({ update: 'restart' }).text, 'restart due');
+});
+
+test('a server that the others could not replace says what would stay behind', () => {
+  assert.equal(lossState({}), null);
+  assert.equal(lossState({ stranded: [] }), null);
+  assert.match(lossState({ stranded: ['web', 'db', 'web'] }).hint, /no room for web, db\./);
 });
 
 test('names of clusters and machines', () => {

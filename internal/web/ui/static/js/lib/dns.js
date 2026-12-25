@@ -1,23 +1,6 @@
 // What the DNS of a cluster's domains should say, without a page.
 
-/**
- * The records to create for a domain: those of one server, because only the
- * server that a domain points to gets its certificate. Best is one that answers, is
- * not being emptied and can be reached from the internet.
- */
-export function advised(machines, records) {
-  const best = machines
-    .map((m) => ({ m, own: records.filter((r) => r.machine_id === m.id) }))
-    .filter(({ own }) => own.length)
-    .map(({ m, own }) => {
-      const open = own.filter((r) => !r.private);
-      return { own: open.length ? open : own, score: (open.length ? 4 : 0) + (m.reachable ? 2 : 0) + (m.drained ? 0 : 1) };
-    })
-    .sort((a, b) => b.score - a.score)[0];
-  return best ? best.own : [];
-}
-
-/** The records of every server, for the cluster's own domain; private ones only if there are no others. */
+/** The records to create for a domain: those of every server, so that it works on without one of them; private ones only if there are no others. */
 export function everyServer(machines, records) {
   const known = records.filter((r) => machines.some((m) => m.id === r.machine_id));
   const open = known.filter((r) => !r.private);
@@ -37,16 +20,16 @@ export function domainStatus(d, machines, records) {
   const name = (r) => of(r)?.name || 'a removed server';
   const bad = (value) => d.problems.find((p) => p.address === value);
   const wild = d.domain?.startsWith('*.');
-  const should = wild ? everyServer(machines, records) : advised(machines, records);
+  const should = everyServer(machines, records);
   const proxies = d.others.filter((a) => !bad(a));
   const problems = d.problems.map((p) => {
     const own = d.records.find((r) => r.value === p.address);
     return `${p.address}${own ? ` (${name(own)})` : ''}: ${p.why}.`;
   }).join(' ');
   // Any server answers, so one without a record is no fault, only of no use when others fail.
-  const absent = wild && d.records.length ? should.filter((r) => !d.records.some((o) => o.value === r.value)) : [];
-  if (absent.length && d.state === 'ok') {
-    return { pill: ['partly here', 'warning'], why: `Works, but ${listed(absent.map(name))} is missing. With all servers listed, the addresses go on working when one is gone.`, records: should };
+  const absent = d.records.length ? should.filter((r) => !d.records.some((o) => o.value === r.value)) : [];
+  if (absent.length && !proxies.length && d.state === 'ok') {
+    return { pill: ['partly here', 'warning'], why: `Works, but ${listed(absent.map(name))} is missing. With all servers listed, ${wild ? 'the addresses go' : 'it goes'} on working when one is gone.`, records: should };
   }
   switch (d.state) {
     case 'ok':
@@ -54,10 +37,8 @@ export function domainStatus(d, machines, records) {
         return { pill: ['leads here', 'ok'], why: `Through a proxy (${listed(proxies)}), which passes the certificate check on to this cluster. It should use HTTPS to the server too (Cloudflare: Full), or pages redirect forever.`, records: d.records.length ? d.records : should };
       }
       return { pill: ['points here', 'ok'], why: `Leads to ${listed(d.records.map(name))}.`, records: d.records };
-    case 'partly': {
-      const good = d.records.filter((r) => !bad(r.value));
-      return { pill: ['partly here', 'warning'], why: `The certificate check does not arrive at every address. ${problems}`, records: good.length && !wild ? good : should };
-    }
+    case 'partly':
+      return { pill: ['partly here', 'warning'], why: `The certificate check does not arrive at every address. ${problems}${d.others.some(bad) ? ' Remove what is not listed here.' : ''}`, records: should };
     case 'blocked':
       return { pill: ['not reachable', 'danger'], why: `Points here, but the certificate check does not arrive. ${problems}`, records: should };
     case 'down':

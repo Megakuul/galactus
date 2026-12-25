@@ -115,7 +115,7 @@ func (m *Manager) guardHeadroom(now time.Time) {
 func (r *run) guardHeadroom(a core.Account, now time.Time) {
 	r.mu.Lock()
 	until := r.meta.headroomUntil(a, now)
-	if until.IsZero() || r.closed || r.attached || r.moving || r.waiting || r.hold || r.meta.Pause != nil {
+	if until.IsZero() || r.leave.ID != "" || r.closed || r.attached || r.moving || r.waiting || r.hold || r.meta.Pause != nil {
 		r.mu.Unlock()
 		return
 	}
@@ -187,7 +187,7 @@ func (r *run) gateHeadroom() {
 	defer r.stateMu.Unlock()
 	r.mu.Lock()
 	until := r.meta.headroomUntil(a, time.Now())
-	keep := !until.IsZero() && len(r.queue) > 0 && !r.closed && !r.attached && !r.moving && !r.hold && r.meta.Pause == nil
+	keep := !until.IsZero() && r.leave.ID == "" && len(r.queue) > 0 && !r.closed && !r.attached && !r.moving && !r.hold && r.meta.Pause == nil
 	if keep {
 		r.hold = true
 		// What waits was accepted already, so it is delivered then.

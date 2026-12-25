@@ -58,6 +58,28 @@ func (s *Server) closeGuardReport(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, v)
 }
 
+// deliverGuardReport lets a message through that the check stopped by mistake.
+func (s *Server) deliverGuardReport(w http.ResponseWriter, r *http.Request) {
+	d, ok := s.deps.Sessions.(interface {
+		DeliverHeld(ctx context.Context, r core.GuardReport) error
+	})
+	if !ok {
+		missing(w, "delivering a message that was held back")
+		return
+	}
+	if !s.requireFresh(w, r) {
+		return
+	}
+	by := currentUser(r).ID
+	v, err := s.guard.Deliver(r.Context(), r.PathValue("id"), by, func(rep core.GuardReport) error { return d.DeliverHeld(r.Context(), rep) })
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	s.log.Info("api: a message the guard held back was let through", "report", v.ID, "user", v.UserID, "session", v.SessionID, "by", by)
+	writeJSON(w, http.StatusOK, v)
+}
+
 func (s *Server) unblockUser(w http.ResponseWriter, r *http.Request) {
 	if !s.requireFresh(w, r) {
 		return

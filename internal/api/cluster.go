@@ -44,7 +44,7 @@ func (s *Server) listClusters(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for i := range v {
-		v[i].Machines, v[i].Services = list(v[i].Machines), list(v[i].Services)
+		v[i].Machines, v[i].Services, v[i].Leftovers = list(v[i].Machines), list(v[i].Services), list(v[i].Leftovers)
 	}
 	writeJSON(w, http.StatusOK, list(v))
 }
@@ -176,6 +176,10 @@ func (s *Server) removeService(w http.ResponseWriter, r *http.Request) {
 	s.clusterDo(w, r, true, func(c core.Clusters, id string) error { return c.RemoveService(r.Context(), id) })
 }
 
+func (s *Server) deleteLeftover(w http.ResponseWriter, r *http.Request) {
+	s.clusterDo(w, r, true, func(c core.Clusters, id string) error { return c.DeleteLeftover(r.Context(), id) })
+}
+
 func (s *Server) publishService(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Public bool `json:"public"`
@@ -185,6 +189,17 @@ func (s *Server) publishService(w http.ResponseWriter, r *http.Request) {
 	}
 	// Closing it again takes nothing from anyone but strangers.
 	s.clusterDo(w, r, in.Public, func(c core.Clusters, id string) error { return c.PublishService(r.Context(), id, in.Public) })
+}
+
+func (s *Server) setFailover(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Minutes int `json:"minutes"` // 0: wait for the user
+	}
+	if !readJSON(w, r, &in, false) {
+		return
+	}
+	// Waiting loses nothing.
+	s.clusterDo(w, r, in.Minutes != 0, func(c core.Clusters, id string) error { return c.SetFailover(r.Context(), id, in.Minutes) })
 }
 
 func (s *Server) checkDomain(w http.ResponseWriter, r *http.Request) {
@@ -208,7 +223,13 @@ func (s *Server) checkDomain(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) reissueCertificate(w http.ResponseWriter, r *http.Request) {
-	s.clusterDo(w, r, false, func(c core.Clusters, id string) error { return c.ReissueCertificate(r.Context(), id) })
+	var in struct {
+		Domain string `json:"domain"` // empty: the address that leads to the service
+	}
+	if !readJSON(w, r, &in, true) {
+		return
+	}
+	s.clusterDo(w, r, false, func(c core.Clusters, id string) error { return c.ReissueCertificate(r.Context(), id, in.Domain) })
 }
 
 func (s *Server) moveService(w http.ResponseWriter, r *http.Request) {

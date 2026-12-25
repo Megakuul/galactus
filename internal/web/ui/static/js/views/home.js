@@ -1,18 +1,20 @@
 // Home: built for a short window after hours away. What needs the user
-// (answerable in place), what happened meanwhile (per project), and a place
-// to drop an idea.
+// (answerable in place), the turns that finished, what happened meanwhile (per
+// project), and a place to drop an idea.
 
 import { h, icon, mount as render, reconcile, leave } from '../core/dom.js';
 import * as api from '../core/api.js';
 import * as data from '../core/data.js';
 import * as prefs from '../core/prefs.js';
-import { seesAll, mayManage, mayUse, shares } from '../core/me.js';
+import { seesAll, mayUse, shares } from '../core/me.js';
 import { scope, signal } from '../core/store.js';
-import { buildOverview, digestSummary } from '../lib/overview.js';
+import { buildOverview, digestSummary, finishedTurns } from '../lib/overview.js';
+import { clusterPath, lostText } from '../lib/cluster.js';
+import { ideaDest } from '../lib/auto-ideas.js';
 import { canWork } from '../lib/usage.js';
 import { agentLabel, agentShort, STATE_LABEL, stateTone, plural, fmtCountdown, shortCommit } from '../lib/format.js';
 import { markdown } from '../ui/content.js';
-import { projectRef } from '../ui/project-icon.js';
+import { projectRef, projectSig } from '../ui/project-icon.js';
 import { avatar, timeEl, countdown, segmented, skeleton, empty, button, busy, toast, toastError, select, sheet, errorBox, pullToRefresh, autoGrow, menu, iconButton } from '../ui/kit.js';
 import { priorityFlag } from '../ui/priority.js';
 import { openNotifications } from '../ui/notify.js';
@@ -39,8 +41,8 @@ function projectSelect(value = '', { unsorted = 'Unsorted' } = {}) {
   return select(opts, value || (opts[0] && opts[0].value), { 'aria-label': 'Project' });
 }
 
-/** The idea capture form. onSaved(idea) after it is stored. */
-export function ideaBox({ projectID = '', onSaved, autofocus = false } = {}) {
+/** The idea capture form, live while the scope `s` is. onSaved(idea) after it is stored. */
+export function ideaBox(s, { projectID = '', onSaved, autofocus = false } = {}) {
   const text = h('textarea', { class: 'textarea idea-text', rows: 2, placeholder: 'An idea, a bug, something to try later…', aria: { label: 'Idea' }, autofocus });
   autoGrow(text, 220);
   const files = attachments({ small: true, onchange: () => ready() });
@@ -52,7 +54,12 @@ export function ideaBox({ projectID = '', onSaved, autofocus = false } = {}) {
   const ready = () => { save.disabled = start.disabled = !text.value.trim() || files.pending(); };
   text.addEventListener('input', ready);
   // Says where the text goes: the message box of a session looks alike and does something else.
-  const dest = h('p', { class: 'idea-dest' }, icon('bulb'), h('span', null, h('b', null, 'Kept for later'), '. No agent works on it until you start a session from it.'));
+  const says = h('span');
+  const dest = h('p', { class: 'idea-dest' }, icon('bulb'), says);
+  const paintDest = () => { const [point, rest] = ideaDest(data.autoIdeas.value, proj.value); render(says, h('b', null, point), rest); };
+  proj.addEventListener('change', paintDest);
+  s.watch([data.autoIdeas], paintDest);
+  data.need('autoIdeas').catch(() => {});
   const form = h('form', { class: 'idea-form' }, dest, text, files.el, h('div', { class: 'idea-bar' }, files.button, files.input, proj, h('span', { class: 'grow' }), start, save), err);
   form.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -71,7 +78,7 @@ export function ideaBox({ projectID = '', onSaved, autofocus = false } = {}) {
   dropZone(form, files.add);
   form.startButton = start;
   /** Takes in projects that were loaded or shared since; keeps the choice. */
-  form.refresh = () => { const next = projectSelect(proj.value); if (next.innerHTML !== proj.innerHTML) { const was = proj.value; proj.replaceChildren(...next.children); proj.value = was; if (proj.selectedIndex < 0) proj.selectedIndex = 0; } };
+  form.refresh = () => { const next = projectSelect(proj.value); if (next.innerHTML !== proj.innerHTML) { const was = proj.value; proj.replaceChildren(...next.children); proj.value = was; if (proj.selectedIndex < 0) proj.selectedIndex = 0; paintDest(); } };
   /** Empties the box into what openNewSession takes. */
   form.take = () => { const v = { prompt: text.value.trim(), projectID: proj.value, files: files.take() }; text.value = ''; text.dispatchEvent(new Event('input')); return v; };
   return form;
@@ -79,8 +86,10 @@ export function ideaBox({ projectID = '', onSaved, autofocus = false } = {}) {
 
 export function openIdeaCapture(init = {}) {
   data.need('projects').catch(() => {});
-  return sheet({ title: 'Capture an idea' }, (close) => {
-    const form = ideaBox({ projectID: init.projectID, autofocus: true, onSaved: () => close() });
+  const s = scope();
+  return sheet({ title: 'Capture an idea', onClose: () => s.dispose() }, (close) => {
+    const form = ideaBox(s, { projectID: init.projectID, autofocus: true, onSaved: () => close() });
+    s.on(data.projects, form.refresh);
     form.startButton.addEventListener('click', async () => {
       const v = form.take();
       close();
@@ -115,20 +124,26 @@ function needCard(n, ctx) {
       h('p', { class: 'small muted' }, `This ${agentLabel(a.provider)} account has no working login and gets no work until you log in again.`),
       h('div', { class: 'need-actions' }, loginButton(a), button('Accounts', { size: 'sm', kind: 'ghost', href: '/accounts' })));
   }
+  if (n.kind === 'server') {
+    return h('article', { class: 'card card-stripe need', dataset: { tone: 'danger', kind: n.kind } },
+      h('div', { class: 'need-top' }, h('span', { class: 'label' }, 'Server gone'), h('span', { class: 'grow' }), h('span', { class: 'xs faint' }, timeEl(n.machine.last_seen, { prefix: 'last answer ' }))),
+      h('div', { class: 'need-title' }, `${n.machine.name} in ${n.cluster.name} does not answer`),
+      h('p', { class: 'small muted' }, `${lostText(n.services, data.projectName)}. Wait for the server, or start ${n.services.length === 1 ? 'it' : 'them'} on another one.`),
+      h('div', { class: 'need-actions' }, button('Decide', { size: 'sm', icon: 'rocket', href: clusterPath(n.cluster.id) })));
+  }
   if (n.kind === 'deploy-failed') {
     const d = n.deployment;
     return h('article', { class: 'card card-stripe need', dataset: { tone: 'danger', kind: n.kind } },
       h('div', { class: 'need-top' }, h('span', { class: 'label' }, 'Deployment failed'), h('span', { class: 'grow' }), h('span', { class: 'xs faint' }, timeEl(d.ended_at))),
       h('div', { class: 'need-title' }, projectRef(d.project_id, { size: 20 }), ' → ', data.clusterName(d.cluster_id)),
       d.error ? h('p', { class: 'small muted clamp-2' }, d.error) : null,
-      h('div', { class: 'need-actions' }, button('Open log', { size: 'sm', icon: 'terminal', href: `/deploy/deployments/${d.id}` })));
+      h('div', { class: 'need-actions' }, button('Open log', { size: 'sm', icon: 'terminal', href: `/deploy/deployments/${d.id}` }),
+        button('Mark as seen', { size: 'sm', kind: 'ghost', onclick: () => prefs.markSeen({ id: `d:${d.id}`, updated_at: d.ended_at }) })));
   }
-  const tone = n.kind === 'failed' ? 'danger' : n.kind === 'limited' ? 'warning' : 'ok';
-  const what = n.kind === 'failed' ? 'Session failed' : n.kind === 'limited' ? 'Usage limit' : 'Finished a turn';
+  const tone = n.kind === 'failed' ? 'danger' : 'warning';
+  const what = n.kind === 'failed' ? 'Session failed' : 'Usage limit';
   const actions = h('div', { class: 'need-actions' }, button('Open', { size: 'sm', href: `/sessions/${s.id}` }));
-  if (n.kind === 'review') {
-    actions.append(button('Mark as seen', { size: 'sm', kind: 'ghost', onclick: () => prefs.markSeen(s) }));
-  } else if (n.kind === 'limited') {
+  if (n.kind === 'limited') {
     actions.append(button('Hand off', { size: 'sm', icon: 'handoff', onclick: () => openHandoff(s, ctx) }));
   } else if (n.kind === 'failed') {
     const retry = button('Try again', { size: 'sm', icon: 'refresh' });
@@ -141,6 +156,29 @@ function needCard(n, ctx) {
     h('a', { class: 'need-title', href: `/sessions/${s.id}` }, data.sessionTitle(s)),
     h('div', { class: 'need-meta' }, avatar(s.agent, { small: true }), h('span', { class: 'truncate' }, projectRef(s.project_id), ' · ', agentShort(s.agent))),
     actions);
+}
+
+/** What a card shows of things that may load, or be renamed, after it was drawn. */
+const needSig = (n) => [n.projectID ? projectSig(n.projectID) : '', n.session ? data.sessionTitle(n.session) : '', n.deployment ? data.clusterName(n.deployment.cluster_id) : '',
+  n.kind === 'server' ? `${n.cluster.name}|${lostText(n.services, data.projectName)}` : ''].join('|');
+
+/** Brings a card up to date; what is half typed into a question stays. */
+function paintNeed(el, n, ctx) {
+  const sig = needSig(n);
+  if (el.dataset.sig === sig) return;
+  el.dataset.sig = sig;
+  const now = needCard(n, ctx);
+  if (n.kind === 'question') el.querySelector('.need-foot').replaceWith(now.querySelector('.need-foot'));
+  else el.replaceChildren(...now.childNodes);
+}
+
+/** Finished turns shown before the rest is asked for. */
+const TURNS = 5;
+
+function turnRow(s) {
+  return h('a', { class: 'row digest-row', href: `/sessions/${s.id}` }, avatar(s.agent, { small: true }),
+    h('div', { class: 'row-body' }, h('div', { class: 'row-title' }, data.sessionTitle(s)), h('div', { class: 'row-sub' }, projectRef(s.project_id), ' · ', agentShort(s.agent))),
+    h('span', { class: 'row-meta' }, timeEl(s.updated_at)));
 }
 
 // --------------------------------------------------------------- digest
@@ -174,28 +212,37 @@ export function mount(root, params, ctx) {
   const needsHost = h('div', { class: 'needs' });
   const needsCount = h('span', { class: 'count', dataset: { tone: 'attention' }, hidden: true });
   const limitsHost = h('div', { class: 'limits', hidden: true });
+  const turnsHost = h('div', { class: 'list boxed' });
+  const turnsCount = h('span', { class: 'count' });
+  let allTurns = false;
+  const turnsMore = button('', { size: 'sm', kind: 'ghost', onclick: () => { allTurns = !allTurns; paint(); } });
+  const seeAll = () => { for (const x of finishedTurns(data.sessions.value, prefs.seen.value)) prefs.markSeen(x); };
+  const turnsSec = h('section', { class: 'section', id: 'turns', hidden: true },
+    h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, 'Finished, not seen yet'), turnsCount, h('div', { class: 'section-actions' }, button('Mark all as seen', { size: 'sm', kind: 'ghost', onclick: seeAll }))),
+    h('div', { class: 'sess-panel' }, turnsHost, turnsMore));
   const digestHost = h('div', { class: 'digest' });
   const ideasHost = h('div', { class: 'home-ideas' });
   const rangeEl = segmented([{ value: 'visit', label: 'Since last visit' }, { value: 'day', label: '24 hours' }, { value: 'week', label: '7 days' }], range.value, (v) => { range.set(v); prefs.ui.set('home.range', v); }, { label: 'Period' });
 
-  const capture = ideaBox({});
+  const capture = ideaBox(s);
   capture.startButton.addEventListener('click', () => ctx.newSession(capture.take()));
 
   const moreBtn = iconButton('more-v', 'More', { onclick: () => menu(moreBtn, [
     { icon: 'bell', label: 'Notifications', run: () => openNotifications() },
     { icon: 'refresh', label: 'Refresh', run: () => refresh().catch(toastError) },
-    { icon: 'check', label: 'Mark all finished turns as seen', run: () => { for (const x of data.sessions.value) if (x.state === 'idle') prefs.markSeen(x); } },
   ]) });
 
   const newBtn = h('span', { class: 'wide-only' }, button('New session', { kind: 'primary', icon: 'plus', onclick: () => ctx.newSession() }));
+  const ideaBtn = button('New idea', { icon: 'bulb', onclick: () => openIdeaCapture() });
   const captureSec = h('section', { class: 'section', id: 'capture' }, h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, 'Capture an idea')), h('div', { class: 'card' }, capture), autoIdeasBar(s));
   const page = h('div', { class: 'page home' }, h('div', { class: 'page-inner' },
     h('header', { class: 'page-head' }, h('div', { class: 'grow' }, h('h1', { class: 'page-title', tabindex: '-1' }, greeting()), sub),
-      h('div', { class: 'page-actions' }, newBtn, moreBtn)),
+      h('div', { class: 'page-actions' }, ideaBtn, newBtn, moreBtn)),
     stats,
     h('div', { class: 'cols-2 home-cols' },
       h('div', null,
         h('section', { class: 'section', id: 'needs' }, h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, 'Needs you'), needsCount), limitsHost, needsHost),
+        turnsSec,
         captureSec,
         h('section', { class: 'section', id: 'ideas' }, ideasHost)),
       h('section', { class: 'section home-digest' }, h('div', { class: 'section-head wrap' }, h('h2', { class: 'section-title' }, 'While you were away'), h('div', { class: 'section-actions' }, rangeEl)), digestHost))));
@@ -204,7 +251,7 @@ export function mount(root, params, ctx) {
   // Someone who may only look has nothing to start and nowhere to put an idea.
   s.watch([data.projects, shares], () => {
     newBtn.hidden = fab.hidden = !data.mayStart();
-    captureSec.hidden = !seesAll() && !data.workable().length;
+    captureSec.hidden = ideaBtn.hidden = !data.mayNote();
     capture.refresh();
   });
   const scroller = page;
@@ -252,16 +299,14 @@ export function mount(root, params, ctx) {
     }
     const since = sinceFor(range.value);
     const o = buildOverview({
-      sessions: data.sessions.value, questions: data.questions.value, accounts: data.accounts.value, projects: data.projects.value,
+      sessions: data.sessions.value, accounts: data.accounts.value, projects: data.projects.value,
       pullRequests: data.pullRequests.value, deployments: data.deployments.value, ideas: data.ideas.value, nodes: data.nodes.value,
-    }, { since, seen: prefs.seen.value });
-
-    // What the user may only look at is for somebody else to deal with.
-    o.needs = o.needs.filter((x) => (x.kind === 'login' ? mayManage('account', x.account.id) : mayUse('project', (x.session || x.question || x.deployment).project_id)));
+    }, { since });
+    const needs = data.needs.value;
 
     // head
-    const n = o.needs.length;
-    const asked = o.needs.filter((x) => x.kind === 'question').length;
+    const n = needs.length;
+    const asked = needs.filter((x) => x.kind === 'question').length;
     sub.textContent = n ? `${plural(n, 'thing')} ${n === 1 ? 'needs' : 'need'} you${o.stats.running ? ` · ${plural(o.stats.running, 'agent')} working` : ''}.` : o.stats.running ? `Nothing needs you. ${plural(o.stats.running, 'agent')} working.` : 'Nothing needs you. Nothing is running.';
 
     // stats
@@ -289,11 +334,19 @@ export function mount(root, params, ctx) {
     if (!n && needsHost.querySelector(':scope > .need')) {
       reconcile(needsHost, [], String, null, null, closing);
     } else if (!n) {
-      render(needsHost, empty('circle-check', 'Nothing requires you', 'No question, failure or finished turn is waiting. Galactus keeps watch; new ones appear here.', null, { compact: false }));
+      render(needsHost, empty('circle-check', 'Nothing requires you', 'No question or failure is waiting. Galactus keeps watch; new ones appear here.', null, { compact: false }));
     } else {
       if (needsHost.querySelector(':scope > .empty, :scope > [role=status]')) needsHost.replaceChildren();
-      reconcile(needsHost, o.needs, (x) => x.key + ':' + x.kind, (x) => needCard(x, ctx), null, closing);
+      reconcile(needsHost, needs, (x) => x.key + ':' + x.kind, (x) => { const el = needCard(x, ctx); el.dataset.sig = needSig(x); return el; }, (el, x) => paintNeed(el, x, ctx), closing);
     }
+
+    // finished turns: news, but nothing waits for the user
+    const turns = finishedTurns(data.sessions.value, prefs.seen.value).filter((x) => mayUse('project', x.project_id));
+    turnsSec.hidden = !turns.length;
+    turnsCount.textContent = String(turns.length);
+    render(turnsHost, (allTurns ? turns : turns.slice(0, TURNS)).map(turnRow));
+    turnsMore.hidden = turns.length <= TURNS;
+    turnsMore.textContent = allTurns ? 'Show fewer' : `${turns.length - TURNS} more`;
 
     // digest
     if (!o.digest.length) {
@@ -328,7 +381,7 @@ export function mount(root, params, ctx) {
       });
       return h('div', { class: 'idea-row' }, priorityFlag(idea.priority, async (p) => data.ideas.upsert(await api.ideas.prioritize(idea.id, p))),
         h('div', { class: 'grow' }, h('div', { class: 'idea-row-text clamp-3' }, idea.text), attachedFiles(idea.files, (name) => api.ideas.file(idea.id, name)), h('div', { class: 'xs faint hstack gap-1' }, idea.source === 'discord' ? [icon('discord', { size: 13 }), 'Discord · '] : idea.source === 'chat' ? 'Ask · ' : null, timeEl(idea.created_at))),
-        h('div', { class: 'idea-row-actions' }, proj, button('Start', { size: 'sm', icon: 'play', onclick: () => ctx.newSession({ prompt: idea.text, ideaID: idea.id, files: ideaFiles(idea) }) })));
+        h('div', { class: 'idea-row-actions' }, proj, button('Start', { size: 'sm', icon: 'play', onclick: () => ctx.newSession({ projectID: '', prompt: idea.text, ideaID: idea.id, files: ideaFiles(idea) }) })));
     };
     if (!ideasHost.firstChild) ideasHost.append(h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, 'Ideas to sort'), h('span', { class: 'count' })), h('div', { class: 'list boxed idea-list' }));
     ideasHost.querySelector('.count').textContent = String(unsorted.length);
@@ -338,10 +391,11 @@ export function mount(root, params, ctx) {
   // A burst of live events repaints once, and never more than twice a second.
   let timer = null;
   const soon = () => { if (!timer) timer = setTimeout(() => { timer = null; paint(); }, 400); };
-  for (const c of [data.sessions, data.accounts, data.projects, data.pullRequests, data.deployments, data.ideas, data.clusters, prefs.seen]) s.on(c, soon);
+  for (const c of [data.sessions, data.accounts, data.projects, data.pullRequests, data.deployments, data.ideas, data.clusters]) s.on(c, soon);
+  s.on(prefs.seen, () => paint());
   // An answered question closes with the click, not with the next repaint.
-  let asked = 0;
-  s.on(data.questions, (list) => { if (list.length < asked) paint(); else soon(); asked = list.length; }, { immediate: true });
+  let waiting = 0;
+  s.on(data.needs, (list) => { if (list.length < waiting) paint(); else soon(); waiting = list.length; }, { immediate: true });
   // Node load ticks every few seconds; only the online count matters here.
   let nodeSig = '';
   s.on(data.nodes, (list) => { const sig = list.map((x) => `${x.id}${x.online}${x.load ? x.load.running_jobs : 0}`).join(); if (sig !== nodeSig) { nodeSig = sig; soon(); } });

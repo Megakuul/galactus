@@ -219,6 +219,11 @@ func (s *Service) DeleteCluster(ctx context.Context, id string) error {
 		done("failed: " + err.Error())
 		return err
 	}
+	if left, err := s.leftovers(ctx, id); err == nil {
+		for _, l := range left {
+			_ = s.store.KVDelete(ctx, nsLeftovers, l.ID)
+		}
+	}
 	s.mu.Lock()
 	delete(s.domains, id)
 	s.mu.Unlock()

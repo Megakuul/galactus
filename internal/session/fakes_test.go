@@ -255,6 +255,8 @@ type fakeProjects struct {
 	looks  int
 	// agent is the project's DefaultAgent, Claude if empty.
 	agent core.AgentKind
+	// tied is the projects' AccountID.
+	tied string
 	// only makes the projects isolated, with these accounts.
 	only []string
 }
@@ -277,7 +279,7 @@ func (p *fakeProjects) ReleaseCheckoutForce(_ context.Context, projectID, sessio
 }
 
 func (p *fakeProjects) List(context.Context) ([]core.Project, error) {
-	return []core.Project{{ID: "p1", Slug: "p1"}}, nil
+	return []core.Project{{ID: "p1", Slug: "p1"}, {ID: "p2", Slug: "p2", Name: "Two"}, {ID: "p3", Slug: "p3", Name: "Secret", Isolated: true}}, nil
 }
 
 func (p *fakeProjects) Unfinished(_ context.Context, _, key string) (string, error) {
@@ -362,7 +364,7 @@ func (p *fakeProjects) Get(_ context.Context, id string) (core.Project, error) {
 	if id != "p1" && id != "p2" {
 		return core.Project{}, core.ErrNotFound
 	}
-	return core.Project{ID: id, Slug: id, Name: "Project One", DefaultAgent: cmp.Or(p.agent, core.AgentClaude), DefaultBranch: "main", Isolated: p.only != nil, Accounts: p.only}, nil
+	return core.Project{ID: id, Slug: id, Name: "Project One", DefaultAgent: cmp.Or(p.agent, core.AgentClaude), DefaultBranch: "main", AccountID: p.tied, Isolated: p.only != nil, Accounts: p.only}, nil
 }
 
 func (p *fakeProjects) dir(key string) string { return filepath.Join(p.root, "projects", "p1", key) }
@@ -555,8 +557,11 @@ func (a *fakeAccounts) ReportUsage(_ context.Context, id string, u core.Usage) e
 	if !u.WeeklyResets.IsZero() {
 		acc.Usage.WeeklyResets = u.WeeklyResets
 	}
+	if !u.WorkedSince.IsZero() {
+		acc.Usage.LimitedUntil = time.Time{}
+	}
 	if !u.LimitedUntil.IsZero() {
-		acc.Usage.LimitedUntil = u.LimitedUntil
+		acc.Usage.LimitedUntil, acc.Usage.LimitedAt = u.LimitedUntil, time.Now()
 	}
 	a.accounts[id] = acc
 	a.reports[id] = append(a.reports[id], u)
@@ -671,6 +676,20 @@ type fakeSocket struct {
 	opened []core.Session
 	// active is what Active answers: the agent waits on a galactus call.
 	active bool
+	// asking is what Asking answers: the agent waits for an answer.
+	asking bool
+}
+
+func (f *fakeSocket) Asking(string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.asking
+}
+
+func (f *fakeSocket) setAsking(v bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.asking = v
 }
 
 func (f *fakeSocket) Active(string) bool {

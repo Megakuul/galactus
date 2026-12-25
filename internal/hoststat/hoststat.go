@@ -192,6 +192,18 @@ func (m *Monitor) report() (out []reported) {
 	return out
 }
 
+// DiskName is what the console calls the further disk with Galactus's
+// directory dir: its device and model, else where it is mounted.
+func (m *Monitor) DiskName(dir string) string {
+	mount := filepath.Dir(dir)
+	for _, r := range m.report() {
+		if r.State == "used" && r.Mount == mount && r.Device != "" {
+			return strings.TrimSpace(r.Device + " " + r.Model)
+		}
+	}
+	return mount
+}
+
 func (m *Monitor) listDisks() []core.ServerDisk {
 	out := []core.ServerDisk{}
 	report := m.report()

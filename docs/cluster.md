@@ -158,8 +158,10 @@ Galactus
 3. builds every package on the machine it will run on;
 4. starts the new versions and checks their health. If one fails, all services
    of the project go back to what ran before;
-5. removes services the project no longer declares. Their data stays on the
-   machine.
+5. removes services the project no longer declares. Their data is
+   [kept](#data-of-removed-services).
+
+A cluster without servers refuses at once, and no session is started for it.
 
 A stateless service that changes machines starts on the new one first, and
 requests follow once it is healthy. Where a service stays, it is restarted, and
@@ -174,6 +176,29 @@ One deployment of a project runs per cluster at a time. Its states are
 | `unchanged` | nothing was started; what ran before still runs |
 | `reverted` | new versions were started and then taken back |
 | `unknown` | not every server could be put back yet: have a look |
+
+### Data of removed services
+
+The data and backups of a service belong to its name in the project. When a service
+with data is renamed, left out of `galactus.json`, no longer `persistent`, or
+removed in the console, it stops, and its data stays on its server. **Data of
+removed services** on the page of the cluster lists it. The next persistent
+service of the project with that name gets the data back, on that server, and
+its backups; so does a rollback. If the server does not answer or has no room
+for it then, the deployment is refused instead of starting empty.
+
+- **A session cannot leave data behind.** Its deployment is refused if a service with
+  data would go. It keeps the name, or you remove the service on the page of the
+  cluster first. A deployment you start yourself and a rollback are not refused.
+- It is no longer backed up. The backups that exist stay in the repository.
+- **Delete** there removes it from the servers for good, with your passkey. The backups
+  stay in the repository, but the console does not list them any more. While its server does
+  not answer this is refused.
+- When you remove its server from the cluster, only the backups are left. A service of the
+  name then starts empty, and you restore a backup from its menu.
+- A project can only be deleted once its data here is.
+- What was removed before 2026-12-25 is not listed. It is still on its server, under
+  `/var/lib/private/galactus-app-<id>`.
 
 **Rolling back.** `galactus rollback CLUSTER`, the project's **Deployments**
 tab, or `/rollback` on Discord return to the version before. Data is
@@ -215,6 +240,27 @@ After three minutes of silence
   twice, or with old data. If the server does not come back, move the service
   and confirm **Start from the backup**. What was written since that
   backup is lost.
+
+**If its server dies**, next to each persistent service on the page of the cluster, changes the second
+point for that service. Instead of **Wait for me** choose **Start from the latest backup** after
+5 minutes to 12 hours of silence. It takes an administrator or maintainer and a passkey confirmation; sessions
+can only read it (`failover_minutes` in `galactus clusters --json`). Then
+
+- the service starts on another server with its latest backup, and you are told. What was written since
+  that backup is lost, so back up often (Settings > Backups);
+- if there is no backup, no room, or no other server that answers, it goes on waiting. The page and the
+  notice say why, and it is tried again every ten minutes;
+- if the server answers again before the service has started elsewhere, nothing moves;
+- when the server comes back later, it stops its copy within about 30 seconds and makes no more
+  backups of it. After a boot it waits up to 90 seconds for word from Galactus before it starts such a service. A backup it made
+  in the meantime is marked **old server** in the list and is never used by itself;
+- a server that is only cut off from Galactus keeps running its copy until it is reached again.
+  Visitors who still get to it write data that is lost. Choose a longer time if that is worse
+  for you than an outage. The time starts anew when Galactus restarts.
+
+**Is there room for that?** The card of a server says **cannot be replaced** when the
+others have no room for all it runs, and the log of a deployment names the
+services. Then add a server or reserve less memory. With a single server nothing is said.
 
 If no server of a cluster answers, the fault is more likely in between, and
 nothing of it is moved, even if another cluster answers. When a silent server comes back, it is told what it
@@ -262,12 +308,13 @@ the records too.
 - It may not be the host of the console or the preview domain, nor above or
   below one of them, nor the domain of another cluster. Names directly under it cannot be used in `domains`.
 
-**Certificates.** The certificate authority's check can reach any server, so
+**Certificates.** This holds for [domains of your own](#domains) too, with the difference
+described there. The certificate authority's check can reach any server, so
 none of them asks for a certificate. The control plane does; every server
 passes the check (`http://<name>/.well-known/acme-challenge/`) on to it, and it
 gives the finished certificate to all servers. It first makes the check itself
 and orders nothing while the name does not lead to the cluster. There is one
-certificate per project, however many servers you have; Let's Encrypt gives out
+certificate per project and one per domain of your own, however many servers you have; Let's Encrypt gives out
 50 new ones per week for a registered domain. They are renewed when a third of
 their life is left. After an order that failed, it waits between 15 minutes and three hours. Port 80 has to be open.
 
@@ -284,8 +331,6 @@ certificate is ordered right after the check.
 - **A proxy or load balancer in front** (Cloudflare, for example) is fine as long as requests
   over plain HTTP, port 80, arrive at the servers. One that sends visitors
   on to HTTPS itself has to leave out `/.well-known/acme-challenge/`, or there is never a first certificate.
-- Domains of your own can be checked too, but not reissued: their server
-  orders those certificates itself, also when the check opens the domain.
 
 **The login.** A server sends the headers of each request to the control plane
 (`public_url`), which says whether the browser is logged in. Bodies and answers
@@ -391,9 +436,15 @@ depend on the [domain of the cluster](#the-domain-of-a-cluster) and cannot be a 
 
 Every server runs a reverse proxy (Caddy) that knows all domains of its cluster and passes
 requests on through the private network. So point the DNS records of your
-domains to exactly one of that cluster's servers: it asks for the certificate itself, and
-with several the check could reach another one. That server fetches the certificates from
-Let's Encrypt when the first request arrives.
+domains to **all** servers of the cluster: browsers try the next one when a server is gone.
+
+Galactus orders one certificate per domain and gives it to all servers, as it does for the
+[domain of the cluster](#the-domain-of-a-cluster); **Check** and **Reissue certificate** work the same.
+It needs `public_url`, because the servers ask Galactus there. As long as there is no such certificate,
+the server that somebody opens the domain on asks Let's Encrypt for one itself. That
+works reliably only while the DNS names one server, so with several the first minute
+after a deployment can show a certificate error. A domain that worked before Galactus did this
+stays reachable while the certificate changes.
 
 **DNS records** on the page of the cluster (Deploy > Clusters) lists the records
 to create, with name, type and value to copy, as soon as the cluster has a
@@ -404,7 +455,7 @@ a service has it also says where the domain points now:
 |---|---|
 | points here | the certificate check arrives at this cluster, at every address |
 | leads here | the same, through a proxy, load balancer or floating address |
-| partly here | the check arrives at some of the addresses only; for the domain of the cluster also: a server is missing |
+| partly here | the check arrives at some of the addresses only, or a server is missing |
 | not reachable | it points to servers of this cluster, but the check does not arrive, for example because port 80 is closed |
 | server down | it points only to servers of the cluster that do not answer |
 | points elsewhere | the check does not arrive, and no address is a server of this cluster |
@@ -425,9 +476,9 @@ arrives. If the proxy redirects everything to HTTPS (Cloudflare: **Always Use
 HTTPS**) and the check fails, exempt `/.well-known/acme-challenge/` from that:
 over HTTPS the server cannot answer before it has its first certificate.
 
-If that server is gone, point the records to another one. **This is the one
-step that is not automatic.** Keep the TTL of the records short, or use your
-provider's load balancer or floating address in front of the servers (TCP
+**Changing the records is the one step that is not automatic.** With all servers listed, a
+domain goes on working when one is gone; take its address out if it does not come back. Where that is not enough, use
+your provider's load balancer or floating address in front of the servers (TCP
 80 and 443, passed through).
 
 ## Backups
@@ -518,7 +569,7 @@ if it was refused. It keeps the newest 5000 entries per cluster.
 | `/var/lib/galactus-cluster` | the private key of the network, peers, Caddyfile, and links that keep the packages from being garbage-collected |
 | `galactus-cluster-net.service` | WireGuard, interface `galactus0`, 10.87.0.0/24 |
 | `galactus-cluster-proxy.service` | Caddy |
-| `/var/lib/private/galactus-cluster-proxy/certs` | certificates for the cluster's domain, for the proxy only |
+| `/var/lib/private/galactus-cluster-proxy/certs` | certificates that Galactus ordered, for the proxy only |
 | `/var/lib/galactus-deploy/projects/<project>/src/<commit>` | the source that was built |
 | `/var/lib/galactus-deploy/projects/<service id>` | script, credentials and result of the scheduled backup |
 | `galactus-machine-update.timer` | updates of the base system; its state is in `/var/lib/galactus-machine-update` |
@@ -545,7 +596,7 @@ On the control plane, under `<data_dir>/deploy` (0700):
 | `cm/` | sockets of shared SSH connections |
 | `logs/<deployment id>.log` | output of deployments |
 | `cluster/` | source of the commits that run |
-| `certs/` | certificates and keys for addresses under the domains of clusters, and the account at the certificate authority |
+| `certs/` | certificates and keys for addresses under the domains of clusters and for domains of the user's own, and the account at the certificate authority |
 | `git/` | empty repository used to export commits, so that nothing in a session's own git configuration runs here |
 
 Snapshots carry the tags `galactus`, `project=<service id>`,

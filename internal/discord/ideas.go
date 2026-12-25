@@ -180,6 +180,12 @@ func (b *Bot) startFromIdea(i *dg.Interaction, projectID, ideaID string) {
 		return
 	}
 	defer release()
+	if idea.SessionID != "" {
+		// Its session has ended. The button of an old message is no wish to
+		// start it again; the web UI has one for that.
+		b.finishIdeaMessage(ctx, i, idea.SessionID, "Already started")
+		return
+	}
 	if idea.ProjectID != "" {
 		projectID = idea.ProjectID // moved since the button was posted
 	}

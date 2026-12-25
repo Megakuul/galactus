@@ -29,6 +29,7 @@ const (
 	nsPush     = "api.push"
 	nsPushSubs = "api.push.subs"
 	keyVAPID   = "vapid"
+	keyServers = "lost-servers" // JSON list of machine IDs, see pusher.lostServers
 
 	maxPushSubscriptions = 64
 	pushSendTimeout      = 15 * time.Second
@@ -111,10 +112,14 @@ type pusher struct {
 	lostLogins map[string]bool     // account ID
 	failedOnto map[string][]string // project and cluster -> tags of failed deployments
 	closed     map[string]bool     // session ID
-	closeDelay time.Duration
-	closing    bool                   // closes are being collected (mu)
-	owed       map[string][]string    // subscription key -> tags to close there (mu)
-	closesSent map[string][]time.Time // subscription key -> pushes that only closed (mu)
+	// lostServers are the cluster machines announced as gone. Stored: a server
+	// may be gone for days, and Galactus restarts with every update.
+	lostServers []string
+	fullDisks   map[string]*diskNotice // node ID
+	closeDelay  time.Duration
+	closing     bool                   // closes are being collected (mu)
+	owed        map[string][]string    // subscription key -> tags to close there (mu)
+	closesSent  map[string][]time.Time // subscription key -> pushes that only closed (mu)
 
 	sem chan struct{}
 }
@@ -129,6 +134,7 @@ func newPusher(s *Server) (*pusher, error) {
 		lostLogins: map[string]bool{},
 		failedOnto: map[string][]string{},
 		closed:     map[string]bool{},
+		fullDisks:  map[string]*diskNotice{},
 		closeDelay: pushCloseDelay,
 		owed:       map[string][]string{},
 		closesSent: map[string][]time.Time{},
@@ -164,6 +170,9 @@ func newPusher(s *Server) (*pusher, error) {
 		}
 	default:
 		return nil, fmt.Errorf("api: loading VAPID keys: %w", err)
+	}
+	if raw, err := s.deps.Store.KVGet(ctx, nsPush, keyServers); err == nil {
+		_ = json.Unmarshal(raw, &p.lostServers) // at worst it is told again
 	}
 	return p, nil
 }
@@ -304,7 +313,7 @@ func (p *pusher) handleUnsubscribe(w http.ResponseWriter, r *http.Request) {
 // ----------------------------------------------------------------- notifier
 
 func (p *pusher) start() {
-	ch, cancel := p.s.deps.Bus.Subscribe(core.TopicQuestion, core.TopicSessionState, core.TopicDeployment, core.TopicAccount, core.TopicAccountLogin, core.TopicGuard)
+	ch, cancel := p.s.deps.Bus.Subscribe(core.TopicQuestion, core.TopicSessionState, core.TopicDeployment, core.TopicAccount, core.TopicAccountLogin, core.TopicGuard, core.TopicClusters, core.TopicNode)
 	p.s.wg.Add(1)
 	go func() {
 		defer p.s.wg.Done()
@@ -336,27 +345,33 @@ func (p *pusher) start() {
 				if m.Topic == core.TopicAccount {
 					continue
 				}
-				n := p.notification(m)
-				if n == nil {
-					continue
-				}
-				// The bus drops messages for slow subscribers, so the loop
-				// never waits for a push service. If sends pile up the
-				// notification is dropped, which is the bus's own policy.
-				select {
-				case p.sem <- struct{}{}:
-					p.s.wg.Add(1)
-					go func() {
-						defer p.s.wg.Done()
-						defer func() { <-p.sem }()
-						p.send(n, m)
-					}()
-				default:
-					p.s.log.Warn("api: push notification dropped, sends are backed up", "tag", n.Tag)
+				if v, ok := m.Payload.([]core.ClusterView); ok {
+					for _, n := range p.forServers(v) {
+						p.sendSoon(n, m)
+					}
+				} else if n := p.notification(m); n != nil {
+					p.sendSoon(n, m)
 				}
 			}
 		}
 	}()
+}
+
+// sendSoon sends in the background. The bus drops messages for slow
+// subscribers, so its loop never waits for a push service. If sends pile up
+// the notification is dropped, which is the bus's own policy.
+func (p *pusher) sendSoon(n *pushPayload, m core.Message) {
+	select {
+	case p.sem <- struct{}{}:
+		p.s.wg.Add(1)
+		go func() {
+			defer p.s.wg.Done()
+			defer func() { <-p.sem }()
+			p.send(n, m)
+		}()
+	default:
+		p.s.log.Warn("api: push notification dropped, sends are backed up", "tag", n.Tag)
+	}
 }
 
 // notification turns a bus message into a push payload, or nil when the
@@ -389,6 +404,8 @@ func (p *pusher) notification(m core.Message) *pushPayload {
 		}
 	case core.Account:
 		return p.forLogin(v)
+	case core.Node:
+		return p.forNode(v)
 	case core.GuardReport:
 		n := p.forGuard(v)
 		if n != nil {
@@ -416,6 +433,68 @@ func (p *pusher) forLogin(a core.Account) *pushPayload {
 		Tag:     "login-" + a.ID,
 		Kind:    "account",
 		urgency: webpush.UrgencyHigh,
+	}
+}
+
+// forServers tells once of every cluster machine that is gone while services
+// on it wait for a decision. Services that move by themselves are no news.
+func (p *pusher) forServers(all []core.ClusterView) []*pushPayload {
+	var out []*pushPayload
+	tell := func(id, cluster, title, body string) {
+		out = append(out, &pushPayload{Title: title, Body: truncate(body, maxPushBody), URL: "/deploy?cluster=" + url.QueryEscape(cluster),
+			Tag: "server-" + id, Kind: "deployment", urgency: webpush.UrgencyHigh})
+	}
+	for _, l := range core.LostServers(all) {
+		// Told again when what was to happen by itself failed.
+		key := l.Machine.ID
+		if slices.ContainsFunc(l.Services, failoverFailed) {
+			key += failedSuffix
+		}
+		if slices.Contains(p.lostServers, key) {
+			continue
+		}
+		p.lostServers = append(p.lostServers, key)
+		if key != l.Machine.ID && !slices.Contains(p.lostServers, l.Machine.ID) {
+			p.lostServers = append(p.lostServers, l.Machine.ID)
+		}
+		what := make([]string, len(l.Services))
+		for i, v := range l.Services {
+			what[i] = p.title(v.Name, v.ProjectID) + " " + v.Outlook(time.Now())
+		}
+		tell(l.Machine.ID, l.Cluster.ID, "Server "+l.Machine.Name+" is gone", fmt.Sprintf("It does not answer (cluster %s). %s.", l.Cluster.Name, strings.Join(what, "; ")))
+	}
+	p.lostServers = slices.DeleteFunc(p.lostServers, func(id string) bool {
+		moved := core.FailedOver(all, id)
+		if len(moved) == 0 || !core.ServerSettled(all, id) {
+			return false
+		}
+		what := make([]string, len(moved))
+		for i, v := range moved {
+			what[i] = fmt.Sprintf("%s runs elsewhere with its backup of %s", p.title(v.Name, v.ProjectID), v.Restored.Backup.UTC().Format("2 Jan 15:04 UTC"))
+		}
+		tell(id, moved[0].ClusterID, "Server "+moved[0].Restored.Machine+" was replaced", strings.Join(what, "; ")+". What was written there since is lost.")
+		return true
+	})
+	if len(out) > 0 {
+		p.storeServers()
+	}
+	return out
+}
+
+// failedSuffix marks the machines in pusher.lostServers whose services could
+// not start elsewhere as chosen.
+const failedSuffix = "/failed"
+
+func failoverFailed(v core.ClusterService) bool {
+	return v.FailoverMinutes > 0 && v.FailoverAt.IsZero() && v.MoveError != ""
+}
+
+func (p *pusher) storeServers() {
+	ctx, cancel := context.WithTimeout(p.s.ctx, 3*time.Second)
+	defer cancel()
+	b, _ := json.Marshal(p.lostServers)
+	if err := p.s.deps.Store.KVPut(ctx, nsPush, keyServers, b); err != nil {
+		p.s.log.Warn("api: storing the servers that were announced as gone", "err", err)
 	}
 }
 
@@ -576,7 +655,8 @@ func (p *pusher) title(what, projectID string) string {
 
 // settled returns the tags of the notifications that a bus message makes
 // pointless: the question was answered, the session works again, somebody
-// logged in, the report was closed, a later deployment got through. It must
+// logged in, the report was closed, a later deployment got through, the server
+// is back or given up. It must
 // see a message before notification does, which records the new state.
 func (p *pusher) settled(m core.Message) []string {
 	switch v := deref(m.Payload).(type) {
@@ -600,6 +680,25 @@ func (p *pusher) settled(m core.Message) []string {
 			delete(p.lostLogins, v.ID)
 			return []string{"login-" + v.ID}
 		}
+	case []core.ClusterView:
+		var tags []string
+		p.lostServers = slices.DeleteFunc(p.lostServers, func(id string) bool {
+			id, failed := strings.CutSuffix(id, failedSuffix)
+			over := core.ServerSettled(v, id)
+			if !failed && over && len(core.FailedOver(v, id)) > 0 {
+				return false // forServers replaces the notice
+			}
+			if over && !failed {
+				tags = append(tags, "server-"+id)
+			}
+			return over
+		})
+		if len(tags) > 0 {
+			p.storeServers()
+		}
+		return tags
+	case core.Node:
+		return p.diskSettled(v)
 	case core.GuardReport:
 		if v.ID != "" && !v.Closed.IsZero() {
 			return []string{"guard-" + v.ID}

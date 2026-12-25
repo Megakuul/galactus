@@ -143,7 +143,37 @@ func (m *Manager) projectState(ctx context.Context, p core.Project, commit strin
 			}
 		}
 	}
+	m.elsewhere(ctx, p, line, ago)
 	return b.String()
+}
+
+// elsewhere lists what is at work in the user's other projects: names and
+// states only, nothing of what is said there. Isolated projects stay out.
+func (m *Manager) elsewhere(ctx context.Context, p core.Project, line func(string, ...any), ago func(time.Time) string) {
+	projects, err := m.deps.Projects.List(ctx)
+	if err != nil {
+		return
+	}
+	names, user := map[string]string{}, core.Actor(ctx)
+	for _, o := range projects {
+		if o.ID != p.ID && !o.Isolated && (m.deps.Access == nil || user == "" || m.deps.Access.MayUse(ctx, user, core.KindProject, o.ID)) {
+			names[o.ID] = o.Name
+		}
+	}
+	all, err := m.deps.Store.ListSessions(ctx, "")
+	if err != nil {
+		return
+	}
+	at := slices.DeleteFunc(all, func(s core.Session) bool {
+		return names[s.ProjectID] == "" || s.State != core.SessionRunning && s.State != core.SessionWaiting && s.State != core.SessionLimited
+	})
+	if len(at) == 0 {
+		return
+	}
+	line("\nAt work in the user's other projects, of which you know no more than this: %d", len(at))
+	for _, s := range recent(at, stateItems) {
+		line("- %s, %q: %s, last change %s", oneLine(names[s.ProjectID], 80), oneLine(s.Title, 200), stateWord(s), ago(s.UpdatedAt))
+	}
 }
 
 func splitSessions(all []core.Session) (open, closed []core.Session) {

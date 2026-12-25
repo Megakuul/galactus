@@ -19,6 +19,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -164,7 +165,7 @@ func run() error {
 	flag.Parse()
 	args := flag.Args()
 	if len(args) == 0 {
-		return errors.New("usage: deploy-vmtest [flags] keygen|create|delete|join|cluster|deploy|rollback|set-backups|backup|snapshots|restore|ask|serve|status|audit|list|move|drain|watch ... (a cluster comes first where one is meant)")
+		return errors.New("usage: deploy-vmtest [flags] keygen|create|delete|join|cluster|deploy|rollback|set-backups|backup|snapshots|restore|ask|serve|status|audit|list|move|failover|drain|watch ... (a cluster comes first where one is meant)")
 	}
 	arg := func(i int) string {
 		if len(args) > i {
@@ -309,7 +310,7 @@ func run() error {
 		mux.HandleFunc("/reissue/{service}", func(w http.ResponseWriter, r *http.Request) {
 			v, err := service(arg(1), r.PathValue("service"))
 			if err == nil {
-				err = svc.ReissueCertificate(r.Context(), v.ID)
+				err = svc.ReissueCertificate(r.Context(), v.ID, r.URL.Query().Get("domain"))
 			}
 			answer(w, "ok", err)
 		})
@@ -379,6 +380,16 @@ func run() error {
 			return err
 		}
 		return settled(arg(1), arg(2), func(id string) bool { return id == to }, 5*time.Minute)
+	case "failover": // failover CLUSTER SERVICE MINUTES
+		s, err := service(arg(1), arg(2))
+		if err != nil {
+			return err
+		}
+		minutes, err := strconv.Atoi(arg(3))
+		if err != nil {
+			return err
+		}
+		return svc.SetFailover(ctx, s.ID, minutes)
 	case "drain": // drain CLUSTER MACHINE SERVICE: until SERVICE has left
 		from, err := machine(arg(1), arg(2))
 		if err != nil {

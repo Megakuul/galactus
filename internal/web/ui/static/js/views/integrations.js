@@ -11,6 +11,7 @@ import * as data from '../core/data.js';
 import { can } from '../core/me.js';
 import { confirm, busy, button, iconButton, pill, field, sheet, skeleton, errorBox, note, section, setting, toggle, toast, timeEl } from '../ui/kit.js';
 import { newAppURL, ownerList } from '../lib/owners.js';
+import { assistedNote } from '../lib/project.js';
 
 const SECTION = '/settings#integrations';
 
@@ -288,6 +289,16 @@ function identity(v, paint) {
   const name = h('input', { class: 'input', type: 'text', value: git.name || '', maxlength: 100, autocomplete: 'off', placeholder: 'Ada Lovelace' });
   const email = h('input', { class: 'input', type: 'email', value: git.email || '', maxlength: 254, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: 'ada@example.org' });
   let assisted = !!git.assisted_by;
+  // Most projects hide AI traces, and then the switch alone changes nothing.
+  const ignored = h('div');
+  const paintIgnored = () => {
+    const n = assistedNote(data.projects.value);
+    const some = n ? n.hiding.slice(0, 5) : [];
+    fill(ignored, n ? note([n.text, ' It concerns ', some.map((p, i) => [i ? ', ' : '', h('a', { href: `/projects/${p.id}?tab=settings` }, p.name)]),
+      n.hiding.length > some.length ? [' and ', h('a', { href: '/projects' }, `${n.hiding.length - some.length} more`)] : null, '.'], assisted ? { tone: 'warning', icon: 'alert' } : { icon: 'eye' }) : null);
+  };
+  data.need('projects').then(paintIgnored).catch(() => {});
+  paintIgnored();
   const err = h('div');
   const save = h('button', { class: 'btn btn-primary', type: 'button' }, 'Save');
   const submit = () => busy(save, async () => {
@@ -302,8 +313,9 @@ function identity(v, paint) {
   return card('Default commit identity', 'user', null,
     h('p', { class: 'card-sub' }, ['The author of commits asked for by somebody who set no name of their own under ', h('a', { href: '/profile#commits' }, 'Your commits'), ', or by nobody in particular. It applies to commits made from now on; existing commits are not changed.']),
     h('div', { class: 'field-row' }, field('Name', name), field('Email', email)),
-    setting('Assisted by Galactus', ['Ends each commit with the line ', h('code', null, 'Assisted-by: Galactus'), ', so the person who asked is the author and Galactus is named as the helper. Applies to new sessions. Projects that hide AI traces leave it out.'],
-      toggle(assisted, (on) => { assisted = on; }, 'Assisted by Galactus')),
+    setting('Assisted by Galactus', ['Ends each commit with the line ', h('code', null, 'Assisted-by: Galactus'), ', so the person who asked is the author and Galactus is named as the helper. Applies to new sessions.'],
+      toggle(assisted, (on) => { assisted = on; paintIgnored(); }, 'Assisted by Galactus')),
+    ignored,
     note('Projects with hidden AI traces should use your own name and address here: the author is what GitHub shows, and an address GitHub knows links the commits to your account.', { icon: 'eye' }),
     note(['GitHub shows the picture of the account an address belongs to. To see Galactus there instead, make a GitHub account for it, enter that account\'s address above and give it ', h('a', { href: new URL('../../icons/icon-512.png', import.meta.url).href, download: 'galactus.png' }, 'this icon'), ' as its picture. Whoever has a name of their own under ', h('a', { href: '/profile#commits' }, 'Your commits'), ' stays the author of what they ask for; leave it empty there to use this one.'], { icon: 'user' }),
     err,

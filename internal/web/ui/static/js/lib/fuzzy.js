@@ -36,8 +36,9 @@ export function fuzzy(query, text) {
  * Ranks items by the best match over their search strings.
  * @param {Array} items
  * @param {(item) => string[]} keys strings to match, most important first
+ * @param {(item) => boolean} [last] items that come after all others, however well they match
  */
-export function rank(query, items, keys, limit = 50) {
+export function rank(query, items, keys, limit = 50, last = () => false) {
   const q = String(query || '').trim();
   if (!q) return items.slice(0, limit).map((item) => ({ item, score: 0, ranges: [] }));
   const out = [];
@@ -52,6 +53,6 @@ export function rank(query, items, keys, limit = 50) {
     }
     if (best) out.push(best);
   }
-  out.sort((a, b) => b.score - a.score);
+  out.sort((a, b) => Number(!!last(a.item)) - Number(!!last(b.item)) || b.score - a.score);
   return out.slice(0, limit);
 }

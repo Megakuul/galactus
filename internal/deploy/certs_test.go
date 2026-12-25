@@ -261,3 +261,121 @@ func TestClusterDomainWithoutPreviewDomain(t *testing.T) {
 		t.Errorf("%s at %q: %s", d.State, d.URL, d.Error)
 	}
 }
+
+// A domain of the user's own: a machine's certificate until there is one for
+// all of them, and again when that has run out.
+func TestOwnDomainCertificate(t *testing.T) {
+	ctx := context.Background()
+	w := newAddressWorld(t)
+	const month = 30 * 24 * time.Hour
+	const host = "demo.example.org"
+	ca := &authority{life: 3 * month}
+	ca.set(&notReadyError{"it leads elsewhere"}, 0)
+	w.svc.obtain = ca.order
+	if d := w.deploy(core.DeployRequest{Domains: []string{host}}); d.State != core.DeployLive {
+		t.Fatal(w.log(d.ID))
+	}
+	own := func(when string) {
+		t.Helper()
+		for _, m := range []string{"a", "b"} {
+			p := w.proxy(m)
+			_, site, _ := strings.Cut(p, "\n"+host+" {")
+			if !strings.HasPrefix(site, "\n\ttls {\n\t\ton_demand\n\t}\n") || !strings.Contains(p, "domain="+host) {
+				t.Errorf("%s: %s orders none itself:\n%s", when, m, p)
+			}
+			// The authority's question for the control plane is passed on all the same.
+			if _, plain, ok := strings.Cut(p, "\nhttp://"+host+" {"); !ok || !strings.Contains(plain, "reverse_proxy https://galactus.example {") {
+				t.Errorf("%s: %s does not pass the check on:\n%s", when, m, p)
+			}
+		}
+	}
+	own("before")
+	w.svc.renewCerts()
+	own("while it leads elsewhere")
+	web, _ := w.at("web")
+	if c := web.DomainCertificates; len(c) != 1 || c[0].Domain != host || c[0].State != core.CertificateWaiting || web.AddressError != "" {
+		t.Errorf("%+v", web)
+	}
+
+	ca.set(nil, 3*month)
+	w.svc.renewCerts()
+	for _, m := range []string{"a", "b"} {
+		p := w.proxy(m)
+		_, site, _ := strings.Cut(p, "\n"+host+" {")
+		w.set(func(c *fakeCluster) {
+			if len(c.specs[m].Certs) != 1 {
+				t.Errorf("%s has %d certificates", m, len(c.specs[m].Certs))
+			}
+			for name := range c.specs[m].Certs {
+				if !strings.Contains(site, "/certs/"+name) {
+					t.Errorf("%s does not use it:\n%s", m, p)
+				}
+			}
+		})
+		if strings.Contains(p, "domain="+host) || strings.Contains(p, "\t\ton_demand\n") || strings.Contains(p, "forward_auth") || !strings.Contains(p, "\nhttp://"+host+" {") {
+			t.Errorf("%s:\n%s", m, p)
+		}
+	}
+	web, _ = w.at("web")
+	if c := web.DomainCertificates; len(c) != 1 || c[0].State != core.CertificateValid || c[0].EndsAt.IsZero() {
+		t.Errorf("%+v", c)
+	}
+	n := ca.count()
+	w.svc.renewCerts()
+	if ca.count() != n {
+		t.Error("ordered again without need")
+	}
+
+	// By hand, within what the authority allows.
+	if err := w.svc.ReissueCertificate(ctx, web.ID, host); !errors.Is(err, core.ErrConflict) {
+		t.Errorf("a new one: %v", err)
+	}
+	if err := w.svc.ReissueCertificate(ctx, web.ID, "other.example.org"); !errors.Is(err, core.ErrInvalid) {
+		t.Errorf("a domain it does not have: %v", err)
+	}
+	age := func(by time.Duration) {
+		w.svc.mu.Lock()
+		defer w.svc.mu.Unlock()
+		c := w.svc.certs[host]
+		c.starts, c.ends = c.starts.Add(-by), c.ends.Add(-by)
+		w.svc.certs[host] = c
+	}
+	age(2 * reissueAge)
+	if err := w.svc.ReissueCertificate(ctx, web.ID, host); err != nil {
+		t.Fatal(err)
+	}
+	w.svc.wg.Wait()
+	if ca.count() != n+1 {
+		t.Errorf("%d ordered by hand", ca.count()-n)
+	}
+
+	// The project of an address that begins the same goes; the domain stays.
+	w.commit(map[string]string{DeclarationFile: publicDecl}, "again")
+	if err := w.svc.dropCerts("demo", w.view().Services); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(w.svc.certPath(host)); err != nil {
+		t.Error(err)
+	}
+
+	// It could not be renewed for so long that it ran out.
+	ca.set(errors.New("refused"), 0)
+	age(4 * month)
+	w.svc.renewCerts()
+	w.svc.syncCluster(w.id)
+	own("run out")
+
+	// Without an address of its own the control plane cannot be asked.
+	w.svc.Close()
+	w.cfg.PublicURL = ""
+	w.start()
+	w.svc.obtain = ca.order
+	w.svc.syncCluster(w.id)
+	w.svc.renewCerts()
+	if p := w.proxy("a"); strings.Contains(p, "/acme/") || !strings.Contains(p, "\t\ton_demand\n") {
+		t.Errorf("without public_url:\n%s", p)
+	}
+	if web, _ := w.at("web"); len(web.DomainCertificates) != 0 {
+		t.Errorf("%+v", web.DomainCertificates)
+	}
+}

@@ -165,22 +165,31 @@ func (m *Manager) CleanCaches(context.Context) (core.CacheCleanup, error) {
 	return m.cleanUnused(func(string) bool { return true })
 }
 
-// CleanMainDisk is CleanCaches for what is on the disk with the data
-// directory: deleting the caches on other disks would not help it. What a
-// project at work shares goes when its last process ends.
-func (m *Manager) CleanMainDisk(context.Context) (core.CacheCleanup, error) {
-	onMain := func(path string) bool { return !m.disks.Elsewhere(path) }
+// KeepFree is storage.Disks.KeepFree for what sessions and projects keep.
+func (m *Manager) KeepFree(bytes func() uint64) { m.disks.KeepFree(bytes) }
+
+// CleanDisk is CleanCaches for what is on one disk (core.DiskSpace.Dir):
+// deleting the caches on the others would not help it. What a project at work
+// shares goes when its last process ends.
+func (m *Manager) CleanDisk(_ context.Context, disk string) (core.CacheCleanup, error) {
+	onIt := func(path string) bool { return m.disks.On(path) == disk }
 	// First, so that a project coming to rest meanwhile is not missed.
 	entries, _ := os.ReadDir(m.cfg.CachesDir())
 	m.cleanup.busyMu.Lock()
-	m.cleanup.owed = map[string]time.Time{}
+	if m.cleanup.owed == nil {
+		m.cleanup.owed = map[string]time.Time{}
+	}
 	for _, e := range entries {
-		if m.cleanup.busy[e.Name()] > 0 && onMain(filepath.Join(m.cfg.CachesDir(), e.Name())) {
+		if !onIt(filepath.Join(m.cfg.CachesDir(), e.Name())) {
+			continue
+		}
+		delete(m.cleanup.owed, e.Name())
+		if m.cleanup.busy[e.Name()] > 0 {
 			m.cleanup.owed[e.Name()] = time.Now()
 		}
 	}
 	m.cleanup.busyMu.Unlock()
-	return m.cleanUnused(onMain)
+	return m.cleanUnused(onIt)
 }
 
 // cleanUnused deletes the unused caches of the sessions and projects whose

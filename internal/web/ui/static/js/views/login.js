@@ -105,12 +105,12 @@ export function mount(root, _params, ctx) {
     const err = h('div', { class: 'lg-err' });
     const go = h('button', { class: 'btn btn-primary btn-lg btn-block', type: 'submit', disabled: !auth.supported() }, icon('fingerprint'), 'Create passkey');
     const form = h('form', { class: 'lg-form', novalidate: true },
-      h('div', { class: 'lg-step' }, h('span', { class: 'label' }, 'You are invited'), h('h2', { class: 'lg-step-title' }, `Welcome, ${info.name}`)),
-      role ? h('p', { class: 'small muted' }, h('b', null, role.label), `: ${role.text}`) : null,
+      h('div', { class: 'lg-step' }, h('span', { class: 'label' }, info.existing ? 'A new passkey for you' : 'You are invited'), h('h2', { class: 'lg-step-title' }, info.existing ? `Welcome back, ${info.name}` : `Welcome, ${info.name}`)),
+      role && !info.existing ? h('p', { class: 'small muted' }, h('b', null, role.label), `: ${role.text}`) : null,
       auth.supported() ? null : unsupported(),
       field('Passkey name', name, 'So you can tell your passkeys apart later. The passkey is your login; there is no password.'),
       go, err,
-      h('p', { class: 'lg-hint' }, 'The invitation works once, for ', countdown(info.expires_at, { done: 'a moment' }), '.'));
+      h('p', { class: 'lg-hint' }, 'The link works once, for ', countdown(info.expires_at, { done: 'a moment' }), '.'));
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       busy(go, async () => {

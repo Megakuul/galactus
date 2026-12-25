@@ -6,8 +6,11 @@ package screenshot
 
 import (
 	"context"
+	"errors"
 	"os/exec"
 	"syscall"
+
+	"golang.org/x/sys/windows"
 )
 
 func hide(cmd *exec.Cmd) {
@@ -27,6 +30,10 @@ $g.Dispose(); $bmp.Dispose()
 `
 
 func capture(ctx context.Context) ([]byte, error) {
+	var session uint32
+	if windows.ProcessIdToSessionId(windows.GetCurrentProcessId(), &session) == nil && session == 0 {
+		return nil, errors.New("the helper runs as a Windows service there, and a service cannot see the desktop: this machine takes no screenshots")
+	}
 	return try(ctx, []attempt{
 		{tool: "powershell.exe", args: []string{"-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script}},
 	}, "powershell.exe is missing")

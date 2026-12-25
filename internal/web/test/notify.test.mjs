@@ -81,3 +81,34 @@ test('a notification goes when its matter is settled', async () => {
   assert.deepEqual(ids(), ['other']);
   await answered;
 });
+
+test('a server that is gone is told once, and goes when it is back', async () => {
+  data.notifications.set([]);
+  const told = [];
+  data.onNotify((n) => told.push(n.id));
+  const view = (m, waiting) => [{ id: 'c1', name: 'main', machines: [{ id: 'm1', name: 'node-3', ...m }], services: [{ id: 'v', name: 'db', project_id: 'p', machine_id: 'm1', waiting }] }];
+  const gone = view({ gone: true }, true);
+  data.clusters.replace(view({ reachable: true }, false));
+  data.stateOf('clusters').set({ status: 'ready', error: null });
+
+  data.takeClusters(view({ gone: true }, false));
+  assert.deepEqual(told, [], 'its services move by themselves');
+  data.takeClusters(gone);
+  data.takeClusters(gone);
+  assert.deepEqual(told, ['server:m1']);
+  await settled();
+  assert.ok(data.needs.value.some((n) => n.key === 'm:m1'));
+
+  // Galactus restarted: the silence counts anew.
+  data.takeClusters(view({}, false));
+  await settled();
+  assert.deepEqual(ids(), ['server:m1']);
+  data.takeClusters(gone);
+  assert.deepEqual(told, ['server:m1']);
+
+  data.takeClusters(view({ reachable: true }, false));
+  await settled();
+  assert.deepEqual(ids(), []);
+  assert.equal(data.matter('server', 'm1'), 'over');
+  assert.equal(data.matter('server', 'removed'), 'gone');
+});

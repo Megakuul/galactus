@@ -4,9 +4,11 @@ import { updateCare, updateLine } from '../ui/static/js/lib/helper-update.js';
 
 const node = (update, load) => ({ capabilities: { update }, load });
 
-test('an older helper says nothing about updates', () => {
+test('a helper too old to update itself is named', () => {
   assert.equal(updateLine({}), '');
   assert.equal(updateCare({}), null);
+  assert.match(updateLine({ helper_version: 'v0' }), /too old/);
+  assert.match(updateCare({ helper_version: 'v0' }).text, /update it once by hand/);
 });
 
 test('automatic updates', () => {
@@ -15,6 +17,10 @@ test('automatic updates', () => {
   assert.match(updateLine(node({ mode: 'auto', available: 'v2', waiting: true }, { updating: true })), /Changing to v2/);
   assert.match(updateLine(node({ mode: 'auto', error: 'bad signature' })), /failed: bad signature/);
   assert.equal(updateCare(node({ mode: 'auto', available: 'v2', waiting: true })), null);
+});
+
+test('an update that waits for a job without an end is worth a look', () => {
+  assert.match(updateCare(node({ mode: 'auto', available: 'v2', waiting: true, held: true })).text, /stop those nobody needs/);
 });
 
 test('a version that was taken back is worth a look', () => {

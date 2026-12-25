@@ -27,6 +27,18 @@ func (s *Service) MayDropProject(ctx context.Context, projectID string) error {
 	if len(names) > 0 {
 		return fmt.Errorf("%w: the project still runs in a cluster (%s); remove these services there first", core.ErrConflict, strings.Join(names, ", "))
 	}
+	left, err := s.leftovers(ctx, "")
+	if err != nil {
+		return err
+	}
+	for _, l := range left {
+		if l.ProjectID == projectID {
+			names = append(names, l.Name)
+		}
+	}
+	if len(names) > 0 {
+		return fmt.Errorf("%w: the project still has data in a cluster, of services that were removed (%s); delete it there first", core.ErrConflict, strings.Join(names, ", "))
+	}
 	recs, err := s.records(ctx)
 	if err != nil {
 		return err
@@ -78,6 +90,10 @@ func (s *Service) DropProject(ctx context.Context, projectID string) error {
 		note(os.RemoveAll(f))
 	}
 
+	svcs, err := s.clusterServices(ctx, "")
+	if err != nil {
+		return errors.Join(append(errs, err)...)
+	}
 	s.addressLock.Lock()
 	s.mu.Lock()
 	var names []string
@@ -90,7 +106,7 @@ func (s *Service) DropProject(ctx context.Context, projectID string) error {
 	s.mu.Unlock()
 	for _, name := range names {
 		note(s.store.KVDelete(ctx, nsAddresses, name))
-		note(s.dropCerts(name))
+		note(s.dropCerts(name, svcs))
 	}
 	s.addressLock.Unlock()
 
@@ -118,9 +134,12 @@ func (s *Service) DropProject(ctx context.Context, projectID string) error {
 
 	// Notes about the backups of services that are gone. They begin with
 	// the ID of the service, and nothing else says whose it was.
-	svcs, err := s.clusterServices(ctx, "")
+	left, err := s.leftovers(ctx, "")
 	if err != nil {
 		return errors.Join(append(errs, err)...)
+	}
+	for _, l := range left {
+		svcs = append(svcs, l.ClusterService)
 	}
 	for _, ns := range []string{nsBackup, nsBackupSent} {
 		notes, err := s.store.KVList(ctx, ns)

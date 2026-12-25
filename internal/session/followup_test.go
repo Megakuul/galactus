@@ -1,6 +1,7 @@
 package session
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -172,6 +173,54 @@ func TestFollowUpDone(t *testing.T) {
 	if got, _ := h.m.Get(ctx, s.ID); got.State != core.SessionClosed {
 		t.Errorf("not closed after the check: %+v", h.standing(s.ID))
 	}
+}
+
+// "done" is not taken at its word while commits are undelivered: the session is
+// told once more, and if it stays with it, the status names what is there.
+func TestFollowUpDoneButNotDelivered(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	h.followUps()
+	s := h.rested("say:hello")
+	h.projects.mu.Lock()
+	h.projects.unsaved[s.ID] = true
+	h.projects.mu.Unlock()
+	h.finds("Requirements: done")
+	for want := 1; want <= 2; want++ {
+		h.follow(s.ID, core.SessionIdle)
+		h.waitState(s.ID, core.SessionIdle)
+		for end := time.Now().Add(10 * time.Second); h.count(s.ID, core.EventAssistant, "Requirements") < want; time.Sleep(20 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("no check %d\n%s", want, h.dump(s.ID))
+			}
+		}
+		h.waitState(s.ID, core.SessionIdle)
+	}
+	h.wantFollow(s.ID, core.FollowUpDone, "not delivered: 2 commits")
+	h.follow(s.ID, core.SessionIdle)
+	if n := h.checks(s.ID); n != 2 {
+		t.Errorf("checked %d times", n)
+	}
+}
+
+// Work left running that says nothing for long does not keep a session from
+// being checked.
+func TestFollowUpBesideEndlessWork(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	h.followUps()
+	s := h.start(core.StartSession{Prompt: "bg:20000"})
+	h.waitEvent(s.ID, 0, core.EventState, "background work is still in flight")
+	h.finds("Requirements: done")
+	if err := h.m.followSweep(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if h.checks(s.ID) != 0 {
+		t.Fatal("checked while its work may still report")
+	}
+	h.wantFollow(s.ID, core.FollowUpScheduled, "it checks")
+	if err := h.m.followSweep(ctx, time.Now().Add(backgroundQuiet+time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	h.waitEvent(s.ID, 0, core.EventUser, "Automatic check")
 }
 
 // What stays open after three checks becomes a question to the user.
@@ -357,6 +406,24 @@ func TestFollowUpWithoutBackgroundUse(t *testing.T) {
 	}
 }
 
+// Nor may it be told to go on: the user hears that its work was not delivered.
+func TestFollowUpUndeliveredWithoutBackgroundUse(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	h.followUps()
+	s := h.start(core.StartSession{Agent: core.AgentAntigravity})
+	h.projects.mu.Lock()
+	h.projects.unsaved[s.ID] = true
+	h.projects.mu.Unlock()
+	h.send(s.ID, "say:Built.")
+	h.waitEvent(s.ID, 0, core.EventAssistant, "Built")
+	h.waitState(s.ID, core.SessionIdle)
+	h.follow(s.ID, core.SessionIdle)
+	open, _ := h.inbox.Open(ctx, "p1")
+	if len(open) != 1 || !strings.Contains(open[0].Details, "It stopped by itself; its work is not delivered: 2 commits") || h.checks(s.ID) != 0 {
+		t.Errorf("questions: %+v", open)
+	}
+}
+
 // The first message of a session that could not start is delivered later.
 func TestFollowUpFailedStart(t *testing.T) {
 	h := newHarness(t, config.Sandbox{Disabled: true})
@@ -389,5 +456,77 @@ func TestParseVerdict(t *testing.T) {
 	}
 	if _, left, _ := parseVerdict("Requirements: open - the key"); left != "the key" {
 		t.Errorf("left %q", left)
+	}
+}
+
+// A dev server the agent left running may never end: the answer must not wait
+// for it, as a typed message does not.
+func TestFollowUpAnswerDuringBackground(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	s := h.start(core.StartSession{Prompt: "bg:20000"})
+	h.waitEvent(s.ID, 0, core.EventState, "background work is still in flight")
+	h.inbox.answer(h.inbox.ask(s.ID), true)
+	h.follow(s.ID, core.SessionRunning)
+	h.waitEvent(s.ID, 0, core.EventUser, "Answer: that one")
+	for range 3 {
+		if err := h.m.followSweep(ctx, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if n := h.count(s.ID, core.EventUser, "that one"); n != 1 {
+		t.Errorf("the answer was sent %d times", n)
+	}
+}
+
+// The agent got the answer and ran into its limit before it could act: the
+// session that takes over has to know it.
+func TestHandoffKeepsAnswer(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	s := h.rested("say:asked")
+	q := h.inbox.ask(s.ID)
+	h.inbox.mu.Lock()
+	it := h.inbox.qs[q]
+	it.Text = "limit"
+	h.inbox.qs[q] = it
+	h.inbox.mu.Unlock()
+	h.inbox.answer(q, true)
+	h.follow(s.ID, core.SessionLimited)
+	ns, err := h.m.Handoff(ctx, s.ID, core.HandoffTarget{AccountID: "claude-b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.waitState(ns.ID, core.SessionIdle)
+	if text := h.handover(ns.ID); !strings.Contains(text, "Answer: that one") {
+		t.Errorf("the handover does not name the answer:\n%s", text)
+	}
+}
+
+func TestLostAgents(t *testing.T) {
+	ev := func(kind core.EventKind, data string) core.Event {
+		return core.Event{Kind: kind, Data: json.RawMessage(data)}
+	}
+	agentCall := func(id string) core.Event {
+		return ev(core.EventToolUse, `{"id":"`+id+`","name":"Agent","input":{"description":"`+id+`","prompt":"p"}}`)
+	}
+	task := func(id, status string) core.Event {
+		return ev(core.EventState, `{"state":"running","task":{"id":"t`+id+`","status":"`+status+`","tool_use_id":"`+id+`"}}`)
+	}
+	launched := func(id string) core.Event {
+		return ev(core.EventToolResult, `{"id":"`+id+`","output":"Async agent launched"}`)
+	}
+	user := ev(core.EventUser, `{"text":"go on"}`)
+	events := []core.Event{
+		user, agentCall("old"), task("old", "started"), launched("old"), ev(core.EventState, `{"state":"limited"}`),
+		user, agentCall("done"), task("done", "started"), launched("done"), task("done", "completed"),
+		agentCall("bg"), task("bg", "started"), launched("bg"), user, agentCall("fg"),
+		ev(core.EventState, `{"state":"idle"}`),
+	}
+	var got []string
+	for _, a := range agentsAtWork(events, nil, true) {
+		got = append(got, a.ID)
+	}
+	if strings.Join(got, " ") != "bg fg" {
+		t.Errorf("sub-agents cut off: %v", got)
 	}
 }

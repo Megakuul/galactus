@@ -188,7 +188,8 @@ func TestMergeUsageProp(t *testing.T) {
 		if u.WindowPercent == -1 && once.WindowPercent != old.WindowPercent {
 			t.Fatalf("-1 overwrote the window percentage")
 		}
-		if u.LimitedUntil.IsZero() && !once.LimitedUntil.Equal(old.LimitedUntil) {
+		room := hasRoom(u.WindowPercent, u.NoWindow) && hasRoom(u.WeeklyPercent, u.NoWeekly)
+		if u.LimitedUntil.IsZero() && !room && !once.LimitedUntil.Equal(old.LimitedUntil) {
 			t.Fatalf("zero LimitedUntil overwrote")
 		}
 		if once.WorkingSessions != 0 {

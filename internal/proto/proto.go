@@ -202,6 +202,9 @@ type HelperUpdate struct {
 	// Waiting: that build is downloaded and verified, and is installed once
 	// the running jobs have ended.
 	Waiting bool `json:"waiting,omitempty"`
+	// Held: it has waited so long that the node took no new jobs for a while,
+	// and some job still did not end. The node takes jobs again.
+	Held bool `json:"held,omitempty"`
 	// Reverted is a version that did not work here and was taken back.
 	Reverted string `json:"reverted,omitempty"`
 	// Error is why the last look for an update failed.
@@ -238,6 +241,19 @@ func (c Capabilities) Refusal() string {
 	// A helper that predates levels leaves it to be worked out.
 	if c.Owner != nil && c.Owner.RequireIsolation && c.Isolation != "container" {
 		return "its owner only allows jobs in containers, and no rootless container runtime works there"
+	}
+	return ""
+}
+
+// DisplayRefusal is why jobs do not get the display this node has, empty when
+// they do. Without isolation they run as its user and reach it anyway.
+func (c Capabilities) DisplayRefusal() string {
+	switch {
+	case c.Isolation != "container" && c.Isolation != "sandbox":
+	case c.IsolationLevel == IsolationStrong:
+		return "strongly isolated jobs do not get its display"
+	case c.Owner != nil && !c.Owner.AllowDisplay:
+		return "its owner has not allowed jobs to use its display"
 	}
 	return ""
 }

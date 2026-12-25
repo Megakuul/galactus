@@ -23,12 +23,18 @@ func TestStatus(t *testing.T) {
 		}
 	}
 	report := `[{"device":"/dev/sda","size":10,"state":"system"},
+		{"device":"/dev/sdb","model":"Volume","state":"used","mount":"/disks/b"},
 		{"device":"/dev/sdc","model":"Volume","size":42,"state":"unused","note":"it has partitions","erase":"wipefs"}]`
 	if err := os.WriteFile(filepath.Join(disks, reportFile), []byte(report), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	m := New(Options{DataDir: data, DisksDir: disks, Version: "v1",
 		Sessions: func(context.Context) (int, int, error) { return 3, 1, nil }})
+	for dir, want := range map[string]string{"/disks/b/galactus": "/dev/sdb Volume", "/disks/c/galactus": "/disks/c"} {
+		if got := m.DiskName(dir); got != want {
+			t.Errorf("%s is called %q", dir, got)
+		}
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { defer close(done); m.Run(ctx) }()

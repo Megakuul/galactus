@@ -197,6 +197,8 @@ func (ss *session) handleQuestion(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 	}
 	defer ss.enter()()
+	ss.asking.Add(1)
+	defer ss.asking.Add(-1)
 	answered, err := ss.srv.deps.Inbox.Wait(ctx, id)
 	switch {
 	case err == nil:
@@ -706,6 +708,8 @@ func (ss *session) handleDoctor(w http.ResponseWriter, r *http.Request) {
 
 	if d.Deployments == nil {
 		add("deploy", wire.CheckUnavailable, "deployments are switched off on this control plane", "")
+	} else if !ss.mayUse(ctx, core.KindCluster, "") {
+		add("deploy", wire.CheckUnavailable, deployRefused, "")
 	} else if clusters, err := d.Deployments.Clusters(ctx); err != nil {
 		add("deploy", wire.CheckFail, "the clusters cannot be read: "+err.Error(), "")
 	} else {

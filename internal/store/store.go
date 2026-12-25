@@ -297,7 +297,7 @@ const (
 	nodeCols     = "id, name, online, last_seen, capabilities, limits, load, enrolled_at, helper_version"
 	jobCols      = "id, node_id, project_id, session_id, argv, state, exit, created_at, ended_at, detach, detail"
 	questionCols = "id, project_id, session_id, text, options, answer, answered, asked_at, answered_at, images, option_notes, recommended, details"
-	ideaCols     = "id, project_id, text, source, created_at, session_id, user_id, hold, auto, priority, files"
+	ideaCols     = "id, project_id, text, source, created_at, session_id, user_id, hold, auto, priority, files, done"
 
 	// Open questions are an inbox: oldest first. The full list is history:
 	// newest first.
@@ -681,6 +681,7 @@ func normUsage(u core.Usage) core.Usage {
 	u.WeeklyResets = utc(u.WeeklyResets)
 	u.LimitedUntil = utc(u.LimitedUntil)
 	u.PicturesUntil = utc(u.PicturesUntil)
+	u.LimitedAt = utc(u.LimitedAt)
 	u.UpdatedAt = utc(u.UpdatedAt)
 	return u
 }
@@ -1143,7 +1144,7 @@ func (s *Store) PutIdea(ctx context.Context, i core.Idea) error {
 		files = string(b)
 	}
 	_, err := s.exec(ctx, s.putIdea, "put idea",
-		i.ID, i.ProjectID, i.Text, i.Source, created, i.SessionID, i.UserID, boolInt(i.Hold), boolInt(i.Auto), string(i.Priority), files)
+		i.ID, i.ProjectID, i.Text, i.Source, created, i.SessionID, i.UserID, boolInt(i.Hold), boolInt(i.Auto), string(i.Priority), files, string(i.Done))
 	return err
 }
 
@@ -1151,7 +1152,7 @@ func scanIdea(r scanner) (core.Idea, error) {
 	var i core.Idea
 	var created sql.NullInt64
 	var files string
-	if err := r.Scan(&i.ID, &i.ProjectID, &i.Text, &i.Source, &created, &i.SessionID, &i.UserID, &i.Hold, &i.Auto, &i.Priority, &files); err != nil {
+	if err := r.Scan(&i.ID, &i.ProjectID, &i.Text, &i.Source, &created, &i.SessionID, &i.UserID, &i.Hold, &i.Auto, &i.Priority, &files, &i.Done); err != nil {
 		return i, wrapScan(err)
 	}
 	if files != "" {

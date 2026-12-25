@@ -173,6 +173,11 @@ func (g *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		name := in["name"].(string)
+		if _, err := os.Stat(filepath.Join(g.gitRoot, owner, name+".git")); err == nil {
+			w.WriteHeader(422)
+			fmt.Fprint(w, `{"message":"Repository creation failed: name already exists on this account"}`)
+			return
+		}
 		gitT(g.t, g.gitRoot, "init", "--quiet", "--bare", "--object-format="+g.format, "-b", "main", filepath.Join(owner, name+".git"))
 		w.WriteHeader(201)
 		json.NewEncoder(w).Encode(map[string]any{"full_name": owner + "/" + name})

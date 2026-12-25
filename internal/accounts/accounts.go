@@ -242,6 +242,8 @@ func (p *Pool) Add(ctx context.Context, provider core.AgentKind, label string) (
 		Label:    label,
 		// Nothing is known about a fresh login until its first report.
 		Usage: core.Usage{WindowPercent: -1, WeeklyPercent: -1},
+		// Only for Claude is it known how to start a window.
+		KeepWindow: provider == core.AgentClaude,
 	}
 	root := p.cfg.AccountsDir()
 	if err := os.MkdirAll(root, 0o700); err != nil {
@@ -385,11 +387,28 @@ func validPercent(v float64) bool {
 	return v == -1 || (v >= 0 && !math.IsInf(v, 0) && !math.IsNaN(v))
 }
 
+const (
+	// roomAgain is the percentage below which no limit can be in the way.
+	roomAgain = 90
+	// staleReport is how old the numbers of a report may be: Claude Code
+	// repeats its last answer for up to an hour. Until then they may be from
+	// before the limit.
+	staleReport = time.Hour
+)
+
+// hasRoom reports whether a limit of the plan is known not to be reached.
+func hasRoom(percent float64, none bool) bool {
+	return none || percent >= 0 && percent < roomAgain
+}
+
 // mergeUsage applies a report to the stored usage as core.Accounts documents:
 // -1 percentages and zero times keep the stored value, unless the report says
 // that the plan has no such limit.
 func mergeUsage(old, u core.Usage, now time.Time) core.Usage {
 	m := old
+	if !u.WorkedSince.IsZero() && m.LimitedAt.Before(u.WorkedSince) {
+		m.LimitedUntil, m.LimitedAt = time.Time{}, time.Time{}
+	}
 	// A fresh percentage without its reset time belongs to the current
 	// period. If the stored reset time is already behind us it described an
 	// earlier period, and keeping it would make the new percentage count as
@@ -430,8 +449,13 @@ func mergeUsage(old, u core.Usage, now time.Time) core.Usage {
 		m.NoWeekly = true
 		drop(&m.WeeklyPercent, &m.WeeklyResets)
 	}
-	if !u.LimitedUntil.IsZero() {
-		m.LimitedUntil = u.LimitedUntil
+	switch {
+	case !u.LimitedUntil.IsZero():
+		m.LimitedUntil, m.LimitedAt = u.LimitedUntil, now
+	case now.Sub(m.LimitedAt) > staleReport && hasRoom(u.WindowPercent, u.NoWindow) && hasRoom(u.WeeklyPercent, u.NoWeekly):
+		// There is room again long before the reset: a bigger plan, or a
+		// limit the provider lifted.
+		m.LimitedUntil, m.LimitedAt = time.Time{}, time.Time{}
 	}
 	if !u.PicturesUntil.IsZero() {
 		m.PicturesUntil, m.PicturesGuess = u.PicturesUntil, u.PicturesGuess

@@ -46,7 +46,7 @@ in needs no token.
 | POST | `/sessions/{id}/pause` | -> `{}` once the pause is under way, see below |
 | POST | `/sessions/{id}/resume` | -> `{}`; on a `limited` session: try the account again now; 409 while the session is not paused or still writes its status |
 | POST | `/sessions/{id}/close` | -> `{}`. Also deletes the session's caches on the control plane; its other files and its working tree follow after `folder_days`, a tree with unsaved work only when the session is closed once more |
-| GET | `/disk` | free space of the data directory: `{"settings": {"warn_gb", "stop_gb"}, "level", "free_bytes", "total_bytes", "checked_at"}` (`core.DiskStatus`). `level` is `ok`, `low` (below `warn_gb`), `full` (below `stop_gb`: starting a session, a delegate or a handoff is 507) or `unknown` |
+| GET | `/disk` | free space of the data directory: `{"settings": {"warn_gb", "stop_gb"}, "level", "free_bytes", "total_bytes", "checked_at", "further"?}` (`core.DiskStatus`); `further` has `name`, `level`, `free_bytes`, `total_bytes` of the other disks in use. `level` is `ok`, `low` (below `warn_gb`), `full` (below `stop_gb`: starting a session, a delegate or a handoff is 507) or `unknown` |
 | PUT | `/disk` | any of the settings, in GiB (0: never); the others stay -> as GET. Needs `instance.manage` |
 | GET | `/disk/usage?refresh=1` | what uses the disks, all of them together: `{"kinds": [{"kind", "bytes"}], "measured_at", "measuring"}` (`core.DiskUsage`), kinds `sessions`, `caches`, `projects`, `logs`, `system` (everything else). Answers at once with the last measurement (`kinds` is null before the first) and starts a new one in the background when that is older than 10 minutes, or with `refresh`; ask again while `measuring`. Needs `instance.manage` |
 | POST | `/disk/clean` | deletes the caches nobody uses -> `{"freed_bytes", "at_work"}` once that is done: `at_work` sessions have a process running, so theirs and their projects' stay. Needs `instance.manage` |
@@ -194,6 +194,7 @@ finish 401; rate limits 429 with `Retry-After`.
 | POST | `/ideas/{id}/hold` | `{"hold": true}` keeps the idea from starting by itself -> `Idea`; 409 once it has a session |
 | GET | `/ideas/auto` | starting ideas automatically: `{"settings": {"enabled", "wait_minutes", "max_parallel", "reserve_percent"}, "working": 0, "ideas": [{"idea_id", "project_id", "state", "reason", "at"}]}` (`core.AutoIdeaStatus`) |
 | PUT | `/ideas/auto` | any of the settings; the others stay -> as GET. `max_parallel` is 1 to 8, or 0 for as many as the allowance and the machines carry. Needs `instance.manage` |
+| POST | `/ideas/{id}/done` | `{"done": bool}` -> `Idea` with `done` (`user`; `past` for ideas that ended before this existed). An idea whose sessions have all ended can be started again |
 | PUT | `/ideas/{id}/priority` | `{"priority": "high" \| "normal" \| "low"}` -> `Idea`. Ideas are listed by priority, then newest first |
 | GET | `/pull-requests?project={id}&limit={n}` | -> `[PullRequestOpened]`, newest first |
 
@@ -657,7 +658,7 @@ own, and the default branch is the repository's.
 | Method | Path | Body -> Response |
 |---|---|---|
 | PATCH | `/projects/{id}` | `UpdateProject` -> `Project` |
-| PUT | `/projects/{id}/repository` | `{"github_repo": "owner/name"}` -> `Project`. **Needs a fresh passkey confirmation** |
+| PUT | `/projects/{id}/repository` | `{"github_repo": "owner/name", "create"?: true}` -> `Project`. `create` makes a new private repository. Users who may not link existing ones get 403 without it. 409 if both sides have commits the other lacks. **Needs a fresh passkey confirmation** |
 | GET | `/projects/{id}/audience` | -> `{"profile": AudienceProfile, "instructions": "markdown"}` |
 | GET | `/audiences/{id}` | -> the same shape for any profile, for a preview before it is selected |
 | GET | `/meta` | additionally `"audiences": [AudienceProfile]` and `"ai_traces": ["hidden", "visible"]` |
@@ -1252,7 +1253,9 @@ agent something answer 403 for everyone but administrators.
 | DELETE | `/users/{id}` | -> `{}`. Re-authentication. What the user owned goes to the caller; their passkeys and logins are deleted. 409 for oneself and the last administrator |
 | POST | `/users/{id}/unblock` | -> the user. Re-authentication. Closes the reports that blocked them |
 | GET | `/guard/reports` | -> `[GuardReport]`, newest first |
+| POST | `/guard/reports/{id}/deliver` | lets a message to a session through that the check stopped (`held` on the report); once -> `GuardReport` |
 | POST | `/guard/reports/{id}/close` | -> `GuardReport`. Changes nothing about the user |
+| POST | `/users/{id}/passkey-link` | -> like `POST /invites`: a link with which an existing user registers a new passkey. Re-authentication. The invitation then has `user_id`, and its answer `existing` |
 | GET | `/invites` | -> `[{"id", "name", "role", "invited_by", "created_at", "expires_at"}]` |
 | POST | `/invites` | `{"name", "role"}` (role defaults to `member`) -> `{"invite", "token", "url"}`. Re-authentication. `url` is the link to send; the token is not stored and cannot be read again |
 | DELETE | `/invites/{id}` | -> `{}` |

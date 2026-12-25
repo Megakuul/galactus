@@ -8,13 +8,13 @@ import * as data from '../../core/data.js';
 import { sheet, confirm, busy, field, select, toggle, setting, note, toast, toastError, errorBox } from '../../ui/kit.js';
 import { fmtDuration, secondsBetween, isZeroTime, shortID, shortCommit } from '../../lib/format.js';
 import { rollbackCommit, projectURL, addressName, addressProblem, ownDomains, readDomains, domainsProblem } from '../../lib/cluster.js';
+export { clusterPath } from '../../lib/cluster.js';
 
 export const ENDED = new Set(['live', 'failed', 'rolled_back', 'canceled']);
 export const inProgress = (d) => !!d && !ENDED.has(d.state);
 export const NAME_RE = /^[a-z0-9][a-z0-9-]*$/;
 export const NAME_HINT = 'Lowercase letters, digits and dashes.';
 
-export const clusterPath = (id) => `/deploy?cluster=${encodeURIComponent(id)}`;
 export const deploymentPath = (id) => `/deploy/deployments/${encodeURIComponent(id)}`;
 
 export const textInput = (attrs) => h('input', { class: 'input', type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', ...attrs });

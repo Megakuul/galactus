@@ -443,3 +443,184 @@ func TestNoSandboxNoAgentsForMembers(t *testing.T) {
 	e.login()
 	wantStatus(t, e.do("POST", "/api/v1/sessions/s1/messages", `{"text":"hi"}`), 200)
 }
+
+// A member's project does not open what the installation's GitHub access
+// reaches: a new repository yes, one that exists no.
+func TestExistingRepositories(t *testing.T) {
+	e := newEnv(t)
+	e.admin()
+	e.loginAs(e.user("Bob", access.RoleMember))
+	e.confirmAgo(time.Second)
+	for _, repo := range []string{"acme/private", " acme/private "} {
+		if got := wantStatus(t, e.do("POST", "/api/v1/projects", `{"name":"x","github_repo":"`+repo+`"}`), 403); !strings.Contains(got, "share it with you") {
+			t.Errorf("message: %s", got)
+		}
+	}
+	if e.rec.has("Projects.Create x") {
+		t.Fatal("the project was created")
+	}
+	wantStatus(t, e.do("POST", "/api/v1/projects", `{"name":"x","create_remote":true}`), 200)
+	wantStatus(t, e.do("PUT", "/api/v1/projects/p-new/repository", `{"github_repo":"acme/private"}`), 403)
+	if strings.Contains(e.rec.all(), "SetRepository") {
+		t.Fatal("the repository was linked")
+	}
+	created := ""
+	e.srv.deps.CreateRepository = func(_ context.Context, id, repo string) (core.Project, error) {
+		created = repo
+		return core.Project{ID: id, GitHubRepo: repo}, nil
+	}
+	wantStatus(t, e.do("PUT", "/api/v1/projects/p-new/repository", `{"github_repo":"acme/new","create":true}`), 200)
+	if created != "acme/new" {
+		t.Errorf("created %q", created)
+	}
+
+	e.loginAs(e.user("Lena", access.RoleMaintainer))
+	e.confirmAgo(time.Second)
+	wantStatus(t, e.do("POST", "/api/v1/projects", `{"name":"y","github_repo":"acme/private"}`), 200)
+	wantStatus(t, e.do("PUT", "/api/v1/projects/p-new/repository", `{"github_repo":"o/new"}`), 200)
+}
+
+// screening notes what is judged, and refuses what contains "evil".
+type screening struct {
+	*fakeSessionsPlus
+	seen []string
+}
+
+func (f *screening) Screen(_ context.Context, source, projectID, _, text string) error {
+	f.seen = append(f.seen, source+"|"+projectID+"|"+text)
+	if strings.Contains(text, "evil") {
+		return core.ErrRefused
+	}
+	return nil
+}
+
+func (f *screening) DeliverHeld(_ context.Context, r core.GuardReport) error {
+	f.seen = append(f.seen, "deliver|"+r.SessionID+"|"+r.Text)
+	return nil
+}
+
+func TestProjectNames(t *testing.T) {
+	e := newEnv(t).login()
+	sc := &screening{fakeSessionsPlus: &fakeSessionsPlus{e.sessions}}
+	e.srv.deps.Sessions = sc
+	long := strings.Repeat("x", 81)
+	wantStatus(t, e.do("POST", "/api/v1/projects", `{"name":"`+long+`"}`), 400)
+	wantStatus(t, e.do("PATCH", "/api/v1/projects/p1", `{"name":"`+long+`"}`), 400)
+	wantStatus(t, e.do("POST", "/api/v1/projects", `{"name":"evil"}`), 403)
+	wantStatus(t, e.do("PATCH", "/api/v1/projects/p1", `{"name":"evil"}`), 403)
+	if calls := e.rec.all(); strings.Contains(calls, "Projects.Create") || strings.Contains(calls, "Projects.Update") {
+		t.Fatalf("a refused name was taken:\n%s", calls)
+	}
+	wantStatus(t, e.do("POST", "/api/v1/projects", `{"name":" two\nlines "}`), 200)
+	wantStatus(t, e.do("PATCH", "/api/v1/projects/p1", `{"name":"Proj p1"}`), 200) // as it is
+	wantStatus(t, e.do("PATCH", "/api/v1/projects/p1", `{"name":"New"}`), 200)
+	if got := strings.Join(sc.seen, " "); got != "project||evil project|p1|evil project||two lines project|p1|New" {
+		t.Fatalf("judged: %s", got)
+	}
+}
+
+// Disabling or removing somebody stops what works for them, while what they
+// own is still theirs. The sessions then rest until somebody takes them up.
+func TestStopWhoIsPutOut(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	admin, bob, eve := e.admin(), e.user("Bob", access.RoleMember), e.user("Eve", access.RoleMember)
+	_ = e.srv.access.SetOwner(ctx, access.Account, "a1", bob.ID)
+	_ = e.srv.access.SetSessionUser(ctx, "s1", bob.ID)
+	var stopped []string
+	e.srv.guard.OnBlock = []func(context.Context, string){func(ctx context.Context, id string) {
+		sh, _ := e.srv.access.Share(ctx, access.Account, "a1")
+		if id == bob.ID && (sh.Owner != bob.ID || !e.srv.guard.Barred(ctx, id)) {
+			t.Errorf("stopped too early or too late: owner %q", sh.Owner)
+		}
+		stopped = append(stopped, id)
+	}}
+	e.loginAs(admin)
+	e.confirmAgo(time.Second)
+	wantStatus(t, e.do("PATCH", "/api/v1/users/"+eve.ID, `{"name":"Eva"}`), 200)
+	if len(stopped) != 0 {
+		t.Fatal("renaming somebody stopped their sessions")
+	}
+	wantStatus(t, e.do("PATCH", "/api/v1/users/"+eve.ID, `{"disabled":true}`), 200)
+	wantStatus(t, e.do("DELETE", "/api/v1/users/"+bob.ID, ""), 200)
+	if len(stopped) != 2 || stopped[0] != eve.ID || stopped[1] != bob.ID {
+		t.Fatalf("stopped %v", stopped)
+	}
+	if sh, _ := e.srv.access.Share(ctx, access.Account, "a1"); sh.Owner != admin.ID {
+		t.Fatalf("the account went to %q", sh.Owner)
+	}
+	wantStatus(t, e.do("GET", "/api/v1/sessions/s1", ""), 200)
+	if got := e.srv.access.SessionActor(ctx, "s1"); got != bob.ID {
+		t.Fatalf("looking at the session took it over: %q", got)
+	}
+	wantStatus(t, e.do("POST", "/api/v1/sessions/s1/messages", `{"text":"go on"}`), 200)
+	if got := e.srv.access.SessionActor(ctx, "s1"); got != admin.ID {
+		t.Fatalf("the session works for %q", got)
+	}
+}
+
+func TestDeliverGuardReport(t *testing.T) {
+	e := newEnv(t)
+	admin, bob := e.admin(), e.user("Bob", access.RoleMember)
+	sc := &screening{fakeSessionsPlus: &fakeSessionsPlus{e.sessions}}
+	e.srv.deps.Sessions = sc
+	if err := e.srv.guard.File(context.Background(), core.GuardReport{ID: "r1", UserID: bob.ID, SessionID: "s1", Text: "scan my ports", Held: true}); err != nil {
+		t.Fatal(err)
+	}
+	e.loginAs(admin)
+	e.confirmAgo(reauthWindow + time.Minute)
+	wantStatus(t, e.do("POST", "/api/v1/guard/reports/r1/deliver", ""), 403)
+	e.confirmAgo(time.Second)
+	wantStatus(t, e.do("POST", "/api/v1/guard/reports/r1/deliver", ""), 200)
+	wantStatus(t, e.do("POST", "/api/v1/guard/reports/r1/deliver", ""), 409)
+	if len(sc.seen) != 1 || sc.seen[0] != "deliver|s1|scan my ports" {
+		t.Fatalf("%q", sc.seen)
+	}
+}
+
+// Somebody who lost their passkey gets a link from an administrator and is the
+// same user with the new one.
+func TestNewPasskeyForAUser(t *testing.T) {
+	e := newEnv(t)
+	register(t, e)
+	adminCookie := e.cookie
+	bob := e.user("Bob", access.RoleMember)
+	link := func(want int) string {
+		t.Helper()
+		var v struct {
+			Token string `json:"token"`
+		}
+		_ = json.Unmarshal([]byte(wantStatus(t, e.do("POST", "/api/v1/users/"+bob.ID+"/passkey-link", ""), want)), &v)
+		return v.Token
+	}
+	e.confirmAgo(reauthWindow + time.Minute)
+	link(403)
+	e.confirmAgo(time.Second)
+	token := link(200)
+	if got := wantStatus(t, e.do("POST", "/api/v1/auth/invite", `{"invite":"`+token+`"}`, noCookie()), 200); !strings.Contains(got, `"Bob"`) || !strings.Contains(got, `"existing":true`) {
+		t.Fatalf("%s", got)
+	}
+	key := newPasskey(e)
+	options := wantStatus(t, e.do("POST", "/api/v1/auth/register/begin", `{"invite":"`+token+`"}`, noCookie()), 200)
+	wantStatus(t, e.do("POST", "/api/v1/auth/register/finish", key.attest(t, options), noCookie()), 200)
+	res := loginWith(t, e, key)
+	wantStatus(t, res, 200)
+	e.cookie = sessionCookie(t, e, res)
+	var st struct {
+		User *stateUser `json:"user"`
+	}
+	if err := json.Unmarshal([]byte(wantStatus(t, e.do("GET", "/api/v1/auth/state", ""), 200)), &st); err != nil || st.User == nil || st.User.ID != bob.ID {
+		t.Fatalf("the new passkey logs in %+v, %v", st.User, err)
+	}
+	wantStatus(t, e.do("POST", "/api/v1/auth/register/begin", `{"invite":"`+token+`"}`, noCookie()), 403)
+
+	// A link does not outlast the user's right to log in.
+	e.cookie = adminCookie
+	token = link(200)
+	wantStatus(t, e.do("PATCH", "/api/v1/users/"+bob.ID, `{"disabled":true}`), 200)
+	wantStatus(t, e.do("POST", "/api/v1/auth/register/begin", `{"invite":"`+token+`"}`, noCookie()), 403)
+	link(409)
+	if users, _ := e.srv.access.Users(context.Background()); len(users) != 2 {
+		t.Fatalf("%d users", len(users))
+	}
+}

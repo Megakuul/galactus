@@ -7,8 +7,8 @@ import (
 	"github.com/megakuul/galactus/internal/core"
 )
 
-// A session acts for the user who started it. It sees and uses the nodes
-// and model accounts that user may use and no others; a session without a
+// A session acts for the user who started it. It sees and uses the nodes,
+// model accounts and clusters that user may use and no others; a session without a
 // user (Deps.Access nil, or started by the installation itself) sees all.
 
 // actor is the user the session works for, "" for none.

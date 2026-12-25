@@ -110,6 +110,8 @@ type Service struct {
 	// of serveSeq; the scheduler's round-robin reads it.
 	served   map[string]uint64
 	serveSeq uint64
+	// treeSize is how many bytes the last manifest of a workspace listed.
+	treeSize map[string]int64
 	// detailDirty holds the jobs whose Detail changed without having been
 	// published yet; detailTimer flushes them (see touchDetailLocked).
 	detailDirty map[*job]struct{}

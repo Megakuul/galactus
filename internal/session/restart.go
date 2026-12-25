@@ -184,9 +184,15 @@ func (r *run) continueTurn(turn string) error {
 	if r.s.AgentRef != "" && r.meta.RefCreated {
 		msg.Text = restartContinuePrompt + turn
 	} // else the agent never saw the message
+	known := msg.Text != turn
 	r.meta.Continued++
 	r.saveMetaLocked()
 	r.mu.Unlock()
+	if known {
+		if lost := r.lostAgents(); lost != "" {
+			msg.Text += "\n" + lost
+		}
+	}
 	r.note("galactusd is back; the session continues automatically", map[string]any{"resumed": true})
 	_, err := r.enqueue(msg, true)
 	return err

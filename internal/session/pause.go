@@ -386,6 +386,34 @@ func (r *run) lastReply(mark int64) string {
 // openAgents returns the sub-agents at work: calls of the current turn
 // without a result, and those among the CLI's background tasks.
 func (r *run) openAgents(tasks []agent.Task) []pausedAgent {
+	return agentsAtWork(r.tail(), tasks, false)
+}
+
+// lostAgents tells the agent which sub-agents ended with its processes, ""
+// if there were none. Only the events know, as the processes are gone.
+func (r *run) lostAgents() string {
+	found := agentsAtWork(r.tail(), nil, true)
+	r.describeAgents(found)
+	var b strings.Builder
+	writeStopped(&b, found)
+	return b.String()
+}
+
+// writeStopped names sub-agents to be started again.
+func writeStopped(b *strings.Builder, agents []pausedAgent) {
+	if len(agents) == 0 {
+		return
+	}
+	b.WriteString("\nSub-agents that were stopped, as Galactus saw them:\n")
+	for _, a := range agents {
+		a.lines(b)
+	}
+	b.WriteString("Start each of them again with what is left of its task, telling it what was already found or changed, unless its work is no longer needed.\n")
+}
+
+// agentsAtWork reads the sub-agents at work from a session's events. With
+// recorded, the events also say which background tasks were in flight.
+func agentsAtWork(events []core.Event, tasks []agent.Task, recorded bool) []pausedAgent {
 	inFlight := map[string]bool{}
 	for _, t := range tasks {
 		if agentTask(t.Kind) {
@@ -398,9 +426,11 @@ func (r *run) openAgents(tasks []agent.Task) []pausedAgent {
 	}
 	calls := map[string]*call{}
 	var order []string
-	for _, e := range r.tail() {
+	stopped := false // the session came to rest: nothing outlived that
+	for _, e := range events {
 		var d struct {
 			ID    string `json:"id"`
+			State string `json:"state"`
 			Name  string `json:"name"`
 			Input struct {
 				Description string `json:"description"`
@@ -410,8 +440,9 @@ func (r *run) openAgents(tasks []agent.Task) []pausedAgent {
 			Parent    string `json:"parent_tool_use_id"`
 			Synthetic bool   `json:"synthetic"`
 			Task      struct {
-				ID   string `json:"id"`
-				Call string `json:"tool_use_id"`
+				ID     string `json:"id"`
+				Call   string `json:"tool_use_id"`
+				Status string `json:"status"`
 			} `json:"task"`
 		}
 		// Inputs of other tools need not fit; those fields stay empty.
@@ -422,7 +453,11 @@ func (r *run) openAgents(tasks []agent.Task) []pausedAgent {
 				// A new turn: whatever an earlier one left open is gone.
 				for _, c := range calls {
 					c.open = false
+					if recorded && stopped {
+						c.Background = false
+					}
 				}
+				stopped = false
 			}
 		case core.EventToolUse:
 			if d.Parent == "" && agentTool(d.Name) && calls[d.ID] == nil {
@@ -434,8 +469,12 @@ func (r *run) openAgents(tasks []agent.Task) []pausedAgent {
 				c.open = false
 			}
 		case core.EventState:
-			if c := calls[d.Task.Call]; c != nil && inFlight[d.Task.ID] {
-				c.Background = true
+			if c := calls[d.Task.Call]; c != nil {
+				c.Background = inFlight[d.Task.ID] || recorded && d.Task.Status == "started"
+			}
+			switch core.SessionState(d.State) {
+			case core.SessionIdle, core.SessionLimited, core.SessionFailed, core.SessionPaused, core.SessionClosed:
+				stopped = true
 			}
 		}
 	}
@@ -558,13 +597,7 @@ func resumeWorkPrompt(rec *pauseRecord, now time.Time) string {
 	if rec.Status == "" || rec.NoStatus != "" {
 		b.WriteString("\nYour own status is missing or incomplete (" + firstNonEmpty(rec.NoStatus, "unknown reason") + "). Work out from this conversation and the working tree where you were.\n")
 	}
-	if len(rec.Agents) > 0 {
-		b.WriteString("\nSub-agents that were stopped, as Galactus saw them:\n")
-		for _, a := range rec.Agents {
-			a.lines(&b)
-		}
-		b.WriteString("Start each of them again with what is left of its task, telling it what was already found or changed, unless its work is no longer needed.\n")
-	}
+	writeStopped(&b, rec.Agents)
 	if len(rec.Tasks) > 0 {
 		b.WriteString("\nBackground commands that were stopped; start again those you still need:\n")
 		for _, t := range rec.Tasks {

@@ -124,6 +124,7 @@ func updatable(b update.Build, keys int) bool { return b.Released > 0 && keys > 
 type pace struct {
 	poll, first, spread, every, retry time.Duration
 	patience                          time.Duration // how long to wait for a moment without jobs before taking no new ones
+	drain                             time.Duration // how long to take no new ones; then jobs again, and patience anew
 	announce                          time.Duration // from taking no new jobs to stopping: longer than a load report takes
 	confirm                           time.Duration // connected without a break for this long: it works
 	probation                         time.Duration // no connection for this long: it does not
@@ -133,10 +134,10 @@ type pace struct {
 
 func updateTimes() pace {
 	if updatePace == "fast" {
-		return pace{poll: 100 * time.Millisecond, first: 300 * time.Millisecond, every: 2 * time.Second, retry: time.Second, patience: 4 * time.Second,
+		return pace{poll: 100 * time.Millisecond, first: 300 * time.Millisecond, every: 2 * time.Second, retry: time.Second, patience: 4 * time.Second, drain: 6 * time.Second,
 			announce: 300 * time.Millisecond, confirm: 2 * time.Second, probation: 12 * time.Second, judge: 8 * time.Second, stop: 10 * time.Second}
 	}
-	return pace{poll: 2 * time.Second, first: 2 * time.Minute, spread: 3 * time.Minute, every: 4 * time.Hour, retry: 20 * time.Minute, patience: 24 * time.Hour,
+	return pace{poll: 2 * time.Second, first: 2 * time.Minute, spread: 3 * time.Minute, every: 4 * time.Hour, retry: 20 * time.Minute, patience: 24 * time.Hour, drain: 30 * time.Minute,
 		announce: 8 * time.Second, confirm: time.Minute, probation: 5 * time.Minute, judge: 3 * time.Minute, stop: 45 * time.Second}
 }
 
@@ -239,7 +240,7 @@ func (u *updater) run(ctx context.Context) error {
 		u.set(func(r *proto.HelperUpdate) {
 			r.Mode = mode
 			if mode == proto.UpdateOff || mode == proto.UpdateNone {
-				r.Available, r.Waiting, r.Error = "", false, ""
+				r.Available, r.Waiting, r.Held, r.Error = "", false, false, ""
 			}
 		})
 		if mode == proto.UpdateOff || mode == proto.UpdateNone {
@@ -286,6 +287,13 @@ func (u *updater) run(ctx context.Context) error {
 		switch {
 		case !ready && !overdue:
 			quiet()
+		case !ready && !announced.IsZero() && now.Sub(announced) >= u.pace.drain:
+			// A job that never ends (a forgotten dev server) must not take the
+			// machine out of use. A moment without jobs is still taken.
+			u.logf("update: some jobs did not end within %v; taking new ones again, the update waits on", u.pace.drain)
+			quiet()
+			haveSince = now
+			u.set(func(r *proto.HelperUpdate) { r.Held = true })
 		case announced.IsZero():
 			announced = now
 			u.setUpdating(true)
@@ -295,7 +303,7 @@ func (u *updater) run(ctx context.Context) error {
 		case ready && now.Sub(announced) >= u.pace.announce:
 			if err := u.store.Stage(have); err != nil {
 				u.logf("update: %v", err)
-				u.set(func(r *proto.HelperUpdate) { r.Error, r.Waiting = err.Error(), false })
+				u.set(func(r *proto.HelperUpdate) { r.Error, r.Waiting, r.Held = err.Error(), false, false })
 				have, next = nil, now.Add(u.pace.retry)
 				quiet()
 				continue
@@ -604,6 +612,9 @@ func updateLine(r *proto.HelperUpdate) string {
 	}
 	if r.Waiting {
 		s += " and waits for the running jobs"
+	}
+	if r.Held {
+		s += ", some of which do not end: stop those nobody needs"
 	}
 	if r.Reverted != "" {
 		s += "; version " + r.Reverted + " did not work here and was taken back"

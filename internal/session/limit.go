@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -13,7 +14,7 @@ import (
 )
 
 const limitContinuePrompt = "Your last turn was cut off because the account had used up its allowance. It is available again now. " +
-	"Check where you stopped (the working tree may hold half-finished changes) and continue the work you were doing."
+	"Check where you stopped (the working tree may hold half-finished changes) and continue the work you were doing.\n"
 
 // limited records that the account's usage limit stopped a turn. The caller
 // holds stateMu and has set hold.
@@ -43,7 +44,10 @@ func (r *run) limited(end agent.TurnEnd) {
 		detail += fmt.Sprintf("It lifts at %s. ", until.Format(time.RFC3339))
 	}
 	detail += "Nothing is switched automatically: "
-	if auto {
+	if auto && r.m.leavesLimit(context.Background(), r.session(), until, time.Now()) {
+		detail = strings.TrimSuffix(detail, "Nothing is switched automatically: ") +
+			"The session goes on with another Claude account as soon as one has room, else on this one when the limit has lifted. Messages sent until then wait for it."
+	} else if auto {
 		detail += "the session continues on this account by itself when the limit has lifted. Messages sent until then wait for it; hand the session off to another account to go on now."
 	} else {
 		detail += "send a message to have it delivered when the limit has lifted, or hand the session off to another account."
@@ -179,8 +183,11 @@ func (m *Manager) continueLimited(now time.Time) {
 		if err != nil {
 			continue
 		}
+		if meta.autoResume() && m.leavesLimit(ctx, s, s.LimitedUntil, now) && m.leaveLimit(ctx, s) {
+			continue
+		}
 		if now.Before(s.LimitedUntil) {
-			if !meta.HeadroomHeld || !m.headroomFreed(ctx, s, meta, now) {
+			if meta.HeadroomHeld && !m.headroomFreed(ctx, s, meta, now) || !meta.HeadroomHeld && !m.limitGone(ctx, s, now) {
 				continue
 			}
 			s.LimitedUntil = now
@@ -224,6 +231,102 @@ func (m *Manager) continueLimited(now time.Time) {
 			}
 		}
 	}
+}
+
+// accountWorked takes a limit off the account's record that a turn begun at
+// since has disproved, so that nothing waits for a reset that does not matter
+// any more.
+func (m *Manager) accountWorked(accountID string, since time.Time) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	a, err := m.deps.Accounts.Get(ctx, accountID)
+	if err != nil || a.Usage.LimitedUntil.IsZero() || !a.Usage.LimitedAt.Before(since) {
+		return
+	}
+	if err := m.deps.Accounts.ReportUsage(ctx, accountID, core.Usage{WindowPercent: -1, WeeklyPercent: -1, WorkedSince: since, UpdatedAt: a.Usage.UpdatedAt}); err != nil {
+		m.log.Warn("session: cannot take a limit off an account", "account", accountID, "err", err)
+	}
+}
+
+// longLimit is the wait above which a session moves to another account of its
+// user instead: the week is used up, not only the 5-hour window. The owner
+// chose it, and only for Claude (D141).
+const longLimit = 5 * time.Hour
+
+// leaveAgain is how long a session waits before it tries to move once more,
+// if the last attempt left it where it was.
+const leaveAgain = 15 * time.Minute
+
+func (m *Manager) leavesLimit(ctx context.Context, s core.Session, until, now time.Time) bool {
+	if s.Agent != core.AgentClaude || until.Sub(now) <= longLimit {
+		return false
+	}
+	p, err := m.deps.Projects.Get(ctx, s.ProjectID)
+	return err == nil && p.AccountID == "" // a project can be tied to one account
+}
+
+// leaveLimit lets a limited session go on with another account, if there is
+// one that has room.
+func (m *Manager) leaveLimit(ctx context.Context, s core.Session) bool {
+	r, err := m.active(ctx, s.ID)
+	if err != nil {
+		return false
+	}
+	r.mu.Lock()
+	soon := time.Since(r.left[s.AccountID]) < leaveAgain
+	r.mu.Unlock()
+	if soon {
+		return false
+	}
+	r.freshAccounts()
+	to, err := r.otherAccount(map[string]bool{s.AccountID: true})
+	if err != nil {
+		return false
+	}
+	why := "is at its usage limit"
+	r.mu.Lock()
+	if r.meta.HeadroomHeld {
+		why = "has only left what its owner keeps free"
+	}
+	r.leave = to
+	if r.left == nil {
+		r.left = map[string]time.Time{}
+	}
+	r.left[s.AccountID] = time.Now()
+	r.mu.Unlock()
+	going := r.resumeLimited(true, fmt.Sprintf("the %s %s until %s, which is long; the session goes on with the %s", accountName(r.acct()), why,
+		s.LimitedUntil.Format(time.RFC3339), accountName(to.Account)))
+	if !going {
+		r.mu.Lock()
+		r.leave = core.Picked{}
+		r.mu.Unlock()
+	}
+	return going
+}
+
+// limitGone reports whether a session that waits for a limit need not wait any
+// longer, because its account can be used again before the time that was named.
+func (m *Manager) limitGone(ctx context.Context, s core.Session, now time.Time) bool {
+	a, err := m.deps.Accounts.Get(ctx, s.AccountID)
+	if err != nil {
+		return false
+	}
+	if blocked, _ := a.Spendable(now).Blocked(now); blocked {
+		return false
+	}
+	r, err := m.active(ctx, s.ID)
+	if err != nil {
+		return false
+	}
+	r.stateMu.Lock()
+	defer r.stateMu.Unlock()
+	r.mu.Lock()
+	ok := !r.closed && r.turn == nil && r.s.State == core.SessionLimited
+	r.mu.Unlock()
+	if ok {
+		r.update(func(s *core.Session) { s.LimitedUntil = now })
+	}
+	return ok
 }
 
 // mayTry says whether a session whose limit has passed may try now:
@@ -273,9 +376,15 @@ func (r *run) postpone(until time.Time, headroom bool) {
 // whether the agent has something to do now. insist is the user's "try now",
 // whatever the time and the session's settings say.
 func (r *run) resumeAfterLimit(insist bool) bool {
+	detail := fmt.Sprintf("the usage limit of the %s account %q has lifted; the session continues automatically on the same account", r.s.Agent, firstNonEmpty(r.acct().Label, r.acct().ID))
 	if insist {
 		r.useHeadroom()
+		detail = fmt.Sprintf("trying the %s account %q again at the user's request", r.s.Agent, firstNonEmpty(r.acct().Label, r.acct().ID))
 	}
+	return r.resumeLimited(insist, detail)
+}
+
+func (r *run) resumeLimited(insist bool, detail string) bool {
 	r.stateMu.Lock()
 	r.mu.Lock()
 	ok := !r.closed && r.hold && r.turn == nil && r.s.State == core.SessionLimited && (insist ||
@@ -294,13 +403,9 @@ func (r *run) resumeAfterLimit(insist bool) bool {
 		return false
 	}
 	r.saveMeta()
-	detail := fmt.Sprintf("the usage limit of the %s account %q has lifted; the session continues automatically on the same account", r.s.Agent, firstNonEmpty(r.acct().Label, r.acct().ID))
-	if insist {
-		detail = fmt.Sprintf("trying the %s account %q again at the user's request", r.s.Agent, firstNonEmpty(r.acct().Label, r.acct().ID))
-	}
 	r.note(detail, map[string]any{"resumed": true})
 	if midTurn {
-		if _, err := r.enqueue(message{Text: limitContinuePrompt, Auto: true}, true); err != nil {
+		if _, err := r.enqueue(message{Text: limitContinuePrompt + r.lostAgents(), Auto: true}, true); err != nil {
 			r.m.log.Warn("session: cannot continue after the usage limit", "session", r.id, "err", err)
 			return false
 		}

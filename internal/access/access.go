@@ -215,13 +215,15 @@ func (u User) Everything() bool {
 	return u.Active() && (u.Role == RoleAdmin || u.Role == RoleMaintainer)
 }
 
-// Invite lets one person register a passkey and become a user. The token is
-// shown once; only its hash is kept.
+// Invite lets one person register a passkey and become a user, or an existing
+// user register another one. The token is shown once; only its hash is kept.
 type Invite struct {
-	ID      string    `json:"id"`
-	Name    string    `json:"name"`
-	Role    Role      `json:"role"`
-	By      string    `json:"invited_by"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Role Role   `json:"role"`
+	By   string `json:"invited_by"`
+	// User is the existing user it lets back in, "" for a new one.
+	User    string    `json:"user_id,omitempty"`
 	Created time.Time `json:"created_at"`
 	Expires time.Time `json:"expires_at"`
 }
@@ -260,6 +262,7 @@ type Service struct {
 
 	// change makes reading a user and writing them back one step, so that a
 	// change of role and a block cannot overwrite each other.
+	// It also guards redeeming an invitation.
 	change sync.Mutex
 
 	mu       sync.RWMutex
@@ -506,8 +509,9 @@ func (s *Service) admins(except string) int {
 }
 
 // RemoveUser deletes a user. What they owned goes to heir (an
-// administrator), what was shared with them is withdrawn, and the sessions
-// they started count as heir's.
+// administrator), and what was shared with them is withdrawn. The sessions
+// they started keep working for them, which means not at all, until somebody
+// adopts them: none may go on by itself on another user's accounts.
 func (s *Service) RemoveUser(ctx context.Context, id, heir string) error {
 	s.change.Lock()
 	defer s.change.Unlock()
@@ -546,20 +550,9 @@ func (s *Service) RemoveUser(ctx context.Context, id, heir string) error {
 		}
 		changes = append(changes, change{k, next})
 	}
-	var sessions []string
-	for sid, uid := range s.sessions {
-		if uid == id {
-			sessions = append(sessions, sid)
-		}
-	}
 	s.mu.Unlock()
 	for _, c := range changes {
 		if err := s.putShare(ctx, c.key, c.sh); err != nil {
-			return err
-		}
-	}
-	for _, sid := range sessions {
-		if err := s.SetSessionUser(ctx, sid, heir); err != nil {
 			return err
 		}
 	}
@@ -589,13 +582,30 @@ func (s *Service) Invite(ctx context.Context, by, name string, role Role) (Invit
 	if !role.Valid() {
 		return Invite{}, "", fmt.Errorf("%w: role %q (want admin, maintainer, member or guest)", core.ErrInvalid, role)
 	}
+	return s.invite(ctx, Invite{Name: name, Role: role, By: by})
+}
+
+// InvitePasskey creates an invitation for a user who has lost their passkey:
+// it adds one to them.
+func (s *Service) InvitePasskey(ctx context.Context, by, userID string) (Invite, string, error) {
+	u, err := s.User(ctx, userID)
+	if err != nil {
+		return Invite{}, "", err
+	}
+	if !u.Active() {
+		return Invite{}, "", fmt.Errorf("%w: %s is disabled or blocked and could not log in with it", core.ErrConflict, u.Name)
+	}
+	return s.invite(ctx, Invite{Name: u.Name, Role: u.Role, By: by, User: u.ID})
+}
+
+func (s *Service) invite(ctx context.Context, inv Invite) (Invite, string, error) {
 	var b [20]byte
 	if _, err := rand.Read(b[:]); err != nil {
 		return Invite{}, "", err
 	}
 	token := strings.ToLower(base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(b[:]))
 	now := s.now().UTC()
-	inv := Invite{ID: hashToken(token)[:16], Name: name, Role: role, By: by, Created: now, Expires: now.Add(InviteTTL)}
+	inv.ID, inv.Created, inv.Expires = hashToken(token)[:16], now, now.Add(InviteTTL)
 	raw, err := json.Marshal(inv)
 	if err != nil {
 		return Invite{}, "", err
@@ -636,18 +646,25 @@ func (s *Service) LookInvite(ctx context.Context, token string) (Invite, error) 
 	if json.Unmarshal(raw, &inv) != nil || !s.now().Before(inv.Expires) {
 		return Invite{}, fmt.Errorf("invitation: %w", core.ErrNotFound)
 	}
+	if inv.User != "" {
+		u, err := s.User(ctx, inv.User)
+		if err != nil || !u.Active() {
+			return Invite{}, fmt.Errorf("invitation: %w", core.ErrNotFound)
+		}
+		inv.Name, inv.Role = u.Name, u.Role // as they are now
+	}
 	return inv, nil
 }
 
 // Redeem turns an invitation into a user with the given passkey handle (nil
-// for a random one). The invitation is gone afterwards,
+// for a random one), or returns the existing user it is for. The invitation is gone afterwards,
 // whether or not the caller then manages to store a passkey for the user;
 // in that case the administrator invites again.
 func (s *Service) Redeem(ctx context.Context, token string, handle []byte) (User, error) {
-	s.mu.Lock()
+	s.change.Lock()
 	// One at a time, so a token cannot be redeemed twice in a race.
 	inv, err := func() (Invite, error) {
-		defer s.mu.Unlock()
+		defer s.change.Unlock()
 		inv, err := s.LookInvite(ctx, token)
 		if err != nil {
 			return Invite{}, err
@@ -656,6 +673,9 @@ func (s *Service) Redeem(ctx context.Context, token string, handle []byte) (User
 	}()
 	if err != nil {
 		return User{}, err
+	}
+	if inv.User != "" {
+		return s.User(ctx, inv.User)
 	}
 	return s.CreateUser(ctx, inv.Name, inv.Role, handle)
 }
@@ -827,6 +847,19 @@ func (s *Service) SetSessionUser(ctx context.Context, sessionID, userID string) 
 	return nil
 }
 
+// AdoptSession makes a session whose user was removed work for userID, who
+// is about to use it. Any other session stays whose it is.
+func (s *Service) AdoptSession(ctx context.Context, sessionID, userID string) error {
+	actor := s.SessionActor(ctx, sessionID)
+	if actor == "" {
+		return nil
+	}
+	if _, err := s.User(ctx, actor); !errors.Is(err, core.ErrNotFound) {
+		return err
+	}
+	return s.SetSessionUser(ctx, sessionID, userID)
+}
+
 // SessionUser returns the user a session works for. ok is false for a
 // session nobody is recorded for (one from before there were users, or one
 // the installation started itself): it is not restricted.
@@ -842,7 +875,7 @@ func (s *Service) SessionUser(ctx context.Context, sessionID string) (u User, ok
 		return User{}, false
 	}
 	if !known {
-		// Its user is gone and nobody inherited it: it may use nothing.
+		// Its user is gone and nobody adopted it: it may use nothing.
 		return User{ID: id, Role: RoleGuest, Disabled: true}, true
 	}
 	return u, true
@@ -874,7 +907,7 @@ func (s *Service) MayUse(ctx context.Context, userID, kind, id string) bool {
 }
 
 // SessionActor implements core.Access. A session whose user was removed
-// without an heir keeps the removed ID, which may use nothing.
+// keeps the removed ID, which may use nothing, until it is adopted.
 func (s *Service) SessionActor(ctx context.Context, sessionID string) string {
 	if s.load(ctx) != nil {
 		return ""

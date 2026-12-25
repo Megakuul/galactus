@@ -241,7 +241,7 @@ type Account struct {
 	Disabled  bool   `json:"disabled"`
 	// KeepWindow: start the next usage window as soon as the last one ended,
 	// with one tiny request, so that its reset is not put off until somebody
-	// needs the account. Off unless the owner turns it on.
+	// needs the account. On at first where Galactus can do it (Claude).
 	KeepWindow bool `json:"keep_window"`
 	// Headroom is the part of every usage limit of the account, in percent,
 	// that Galactus leaves to its owner: at 20 a limit counts as reached at
@@ -371,7 +371,12 @@ type Usage struct {
 	// PicturesGuess says that the provider named no time and PicturesUntil
 	// is only when it is worth another try.
 	PicturesGuess bool      `json:"pictures_guess,omitempty"`
-	UpdatedAt     time.Time `json:"updated_at"`
+	// LimitedAt is when that report came in; the pool fills it in.
+	LimitedAt time.Time `json:"limited_at,omitzero"`
+	// WorkedSince, only in a report: a turn that began then got its answers,
+	// so a limit reported before it is over.
+	WorkedSince time.Time `json:"-"`
+	UpdatedAt   time.Time `json:"updated_at"`
 	// ActiveSessions is filled in by the pool.
 	ActiveSessions int `json:"active_sessions"`
 	// WorkingSessions are those of them that use the account now
@@ -877,7 +882,20 @@ type Idea struct {
 	// Files are what was attached in the console (internal/attach). A session
 	// started from the idea gets copies.
 	Files []Attachment `json:"files,omitempty"`
+	// Done says that nothing is left to do for an idea that was started,
+	// whatever its sessions delivered.
+	Done IdeaDone `json:"done"`
 }
+
+type IdeaDone string
+
+const (
+	// IdeaDoneUser: the user marked it as done.
+	IdeaDoneUser IdeaDone = "user"
+	// IdeaDonePast: its sessions had all ended before Galactus told ideas
+	// that were delivered from those that only stopped.
+	IdeaDonePast IdeaDone = "past"
+)
 
 type Inbox interface {
 	// Ask files a question and returns immediately.
@@ -901,12 +919,14 @@ type Inbox interface {
 	GetIdea(ctx context.Context, ideaID string) (Idea, error)
 	// MoveIdea sets the project of an idea and publishes TopicIdea.
 	MoveIdea(ctx context.Context, ideaID, projectID string) error
+	// AssignIdea hands an idea to a session. Once its sessions have all ended
+	// it can be handed to another one, which starts it again.
 	AssignIdea(ctx context.Context, ideaID, sessionID string) error
 	// HoldIdea sets Idea.Hold and publishes TopicIdea.
 	HoldIdea(ctx context.Context, ideaID string, hold bool) error
 	// ClaimIdea reserves an idea while a session is started for it, so that
 	// two callers never start one each, and returns it as it stands. It is
-	// ErrConflict when the idea is claimed or already has a session. The
+	// ErrConflict when the idea is claimed or has a session that is open. The
 	// caller calls release once the idea is assigned or the start failed.
 	ClaimIdea(ctx context.Context, ideaID string) (idea Idea, release func(), err error)
 	// PrioritizeIdea sets the priority of an idea and publishes TopicIdea.
@@ -1077,7 +1097,7 @@ func (e *NoAccountError) Unwrap() error { return ErrNoAccount }
 
 // PicturesRefusedError: the account chosen for pictures was refused some
 // before and its quota has not reset. Another account is the user's choice
-// (D135), so none is taken instead.
+// (D149), so none is taken instead.
 type PicturesRefusedError struct{ Account Account }
 
 func (e *PicturesRefusedError) Error() string {

@@ -185,8 +185,18 @@ func TestRemoveUser(t *testing.T) {
 	if sh, _ := s.Share(ctx, Node, "n1"); len(sh.Grants) != 0 || sh.Owner != eve.ID {
 		t.Fatalf("node share after removal = %+v", sh)
 	}
-	if got := s.SessionActor(ctx, "s1"); got != admin.ID {
-		t.Fatalf("session user after removal = %q", got)
+	// The session is nobody's to go on for, until somebody takes it up.
+	if u, ok := s.SessionUser(ctx, "s1"); !ok || u.ID != bob.ID || u.Active() || s.MayUse(ctx, bob.ID, core.KindAccount, "a1") {
+		t.Fatalf("session user after removal = %+v", u)
+	}
+	_ = s.SetSessionUser(ctx, "s2", eve.ID)
+	for _, id := range []string{"s1", "s2", "unknown"} {
+		if err := s.AdoptSession(ctx, id, admin.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if a, b, c := s.SessionActor(ctx, "s1"), s.SessionActor(ctx, "s2"), s.SessionActor(ctx, "unknown"); a != admin.ID || b != eve.ID || c != "" {
+		t.Fatalf("adopted: %q %q %q", a, b, c)
 	}
 	if _, err := s.User(ctx, bob.ID); !errors.Is(err, core.ErrNotFound) {
 		t.Fatalf("removed user: %v", err)
@@ -277,5 +287,19 @@ func TestMaintainerAndBlock(t *testing.T) {
 	// Even a stored block does nothing to an administrator.
 	if ghost := (User{Role: RoleAdmin, Block: &Block{Reason: "x"}}); ghost.Blocked() || !ghost.Active() || !ghost.Everything() {
 		t.Fatal("a stored block shuts an administrator out")
+	}
+}
+
+// Clusters are not shared: whoever may deploy in the console may use them.
+func TestClusters(t *testing.T) {
+	ctx := context.Background()
+	s := New(&memKV{})
+	for role, want := range map[Role]bool{RoleAdmin: true, RoleMaintainer: true, RoleMember: false, RoleGuest: false} {
+		if got := s.MayUse(ctx, mustUser(t, s, "x", role).ID, core.KindCluster, ""); got != want {
+			t.Errorf("%s: %v", role, got)
+		}
+	}
+	if !s.MayUse(ctx, "", core.KindCluster, "") {
+		t.Error("the installation itself may not")
 	}
 }

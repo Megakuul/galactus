@@ -21,10 +21,14 @@
 #      address with one certificate, whichever of them the certificate
 #      authority's check reached; the login is asked for at the control plane,
 #      and what is open to everyone needs neither it nor the control plane;
+#      a domain of the user's own goes from the certificate of each machine to
+#      one for all of them, and stays reachable;
 #  11. a machine updates its base system by itself: not during a deployment,
 #      without restarting services, and back if SSH is gone afterwards; it
 #      restarts for a new kernel only while the other machines answer;
-#  11. another cluster has nothing of all this, and an empty one can go.
+#  12. a persistent service starts from its backup by itself if the user chose
+#      so; the machines that come back run no second copy and make no backups;
+#  13. another cluster has nothing of all this, and an empty one can go.
 #
 # There is no network: the project's flake has no inputs and builds with a
 # busybox that the build sandbox of the machines has under /tools.
@@ -182,8 +186,8 @@ pkgs.testers.runNixOSTest {
       # The wildcard record of the cluster's domain, which leads to several
       # machines, none of which asked for the certificate.
       networking.hosts = {
-        ${nodes.m2.networking.primaryIPAddress} = [ "demo.apps.test" ];
-        ${nodes.m3.networking.primaryIPAddress} = [ "demo.apps.test" ];
+        ${nodes.m2.networking.primaryIPAddress} = [ "demo.apps.test" "demo.test" ];
+        ${nodes.m3.networking.primaryIPAddress} = [ "demo.apps.test" "demo.test" ];
         "127.0.0.1" = [ "acme.test" ];
         ${nodes.m1.networking.primaryIPAddress} = [ "demo.test" ];
       };
@@ -286,6 +290,10 @@ pkgs.testers.runNixOSTest {
               return f"curl -ksS --max-time 25 {opts} --resolve demo.apps.test:443:{ADDR[machine]} 'https://demo.apps.test{path}'"
           def code(machine, path, opts=""):
               return control.succeed(at(machine, path, opts + " -o /dev/null -w '%{http_code}'"))
+          def issuer(machine):
+              return control.succeed(ask(machine).replace("curl", "curl -o /dev/null -w '%{certs}'", 1))
+          # Each machine has one of its own for the user's domain.
+          assert "Pebble" not in issuer("m1"), issuer("m1")
           control.wait_for_open_port(14000)
           control.succeed(
               "systemd-run --unit=gate -E SSL_CERT_FILE=/var/lib/pebble/cert.pem -E PATH=$PATH -E HOME=/root "
@@ -302,6 +310,15 @@ pkgs.testers.runNixOSTest {
           # One certificate for all, of that authority.
           seen = {control.succeed(at(name, "/", "-o /dev/null -w '%{certs}'")) for name in servers}
           assert len(seen) == 1 and "Pebble Intermediate" in seen.pop(), seen
+
+          # So has the user's domain, which was served all the time.
+          for name in servers:
+              control.wait_until_succeeds(ask(name).replace("curl", "curl -o /dev/null -w '%{certs}'", 1) + " | grep 'Pebble Intermediate'", timeout=120)
+              assert control.succeed(ask(name)) == f"v1 {web}"
+          assert len({issuer(name) for name in servers}) == 1
+          assert "is new" in control.succeed("curl -sS 'http://127.0.0.1:8080/reissue/web?domain=demo.test'")
+          to = control.succeed(f"curl -sS -o /dev/null -w '%{{redirect_url}}' -H 'Host: demo.test' 'http://{ADDR['m1']}/a?b=1'")
+          assert to == "https://demo.test/a?b=1", to
 
           # The check of the console sees all of that. Nobody trusts Pebble.
           check = json.loads(control.succeed("curl -sSf http://127.0.0.1:8080/check/web/demo.apps.test"))
@@ -339,7 +356,7 @@ pkgs.testers.runNixOSTest {
           to = control.succeed(f"curl -sS -o /dev/null -w '%{{redirect_url}}' -H 'Host: demo.apps.test' 'http://{ADDR['m1']}/a?b=1'")
           assert to == "https://demo.apps.test/a?b=1", to
           m1.fail("runuser -u nobody -- ls /var/lib/galactus-cluster-proxy/")
-          assert m1.succeed("stat -c '%a' /var/lib/private/galactus-cluster-proxy/certs/*").strip() == "600"
+          assert set(m1.succeed("stat -c '%a' /var/lib/private/galactus-cluster-proxy/certs/*").split()) == {"600"}
 
           control.succeed("curl -sSf http://127.0.0.1:8080/publish/web/on")
           for name in servers:
@@ -516,6 +533,33 @@ pkgs.testers.runNixOSTest {
           for name in servers:
               if name != gone:
                   assert control.succeed(at(name, "/")) == f"v3 {now}"
+
+      with subtest("data moves by itself where the user chose so, and the old machine gives it up"):
+          def unit():
+              return "galactus-app-" + next(s["id"] for s in cluster()["services"] if s["name"] == "data")
+
+          def returns(name):
+              # It answers, and has neither the service nor its backups.
+              control.succeed(f"systemd-run --unit looking -E PATH=$PATH -E HOME=/root {DRV} watch hetzer web")
+              servers[name].start()
+              servers[name].wait_until_succeeds(f"test -e /run/galactus-cluster-told && test ! -e /etc/systemd/system.control/{unit()}.service", timeout=180)
+              servers[name].fail(f"ls /var/lib/galactus-deploy/projects/{unit().removeprefix('galactus-app-')}/backup.env")
+
+          returns(gone)
+          control.succeed(f"{DRV} failover hetzer data 5", f"{DRV} backup hetzer")
+          servers[now].wait_until_succeeds(f"grep wait.sh /etc/systemd/system.control/{unit()}.service.d/late.conf", timeout=60)
+          control.succeed("systemctl stop looking")
+          servers[now].succeed("sync")
+          servers[now].crash()
+          print(control.succeed(f"{DRV} watch hetzer data 2>&1", timeout=900))
+          then = where("data")
+          assert then != now and control.succeed(ask(then, "/data")) == f"v3 {then} 3"
+          returns(now)
+          said = servers[now].succeed(f"journalctl -b -o cat -u {unit()}")
+          print(said)
+          assert "Started" not in said, "a second copy ran"
+          control.succeed("systemctl stop looking")
+          assert where("data") == then
 
       with subtest("the other cluster stayed empty and can be deleted"):
           other = cluster("spare")

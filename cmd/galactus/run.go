@@ -37,8 +37,11 @@ run, pin both to one machine with --on, or do both in one sh -c.
 WHICH MACHINE
 Without needs the job goes where it gets done fastest right now, on any
 system: among the platforms flake.nix lists, the machine with the most idle
-computing power (SPEED in galactus nodes), or the one that already has your
-working tree. So give --os, --arch or --on only when the command depends on
+computing power (SPEED in galactus nodes). The one that already has your
+working tree is preferred until another is clearly faster. A job counts as
+using every core it can get: for work that keeps one core busy (a linker, a
+small script) say --cores 1, which picks the machine with the fastest core.
+So give --os, --arch or --on only when the command depends on
 it, not because your own shell is Linux. When a much faster machine is free
 outside the limits you gave, galactus says so once.
 

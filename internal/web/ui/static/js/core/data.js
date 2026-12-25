@@ -6,14 +6,16 @@
 import * as api from './api.js';
 import * as sse from './sse.js';
 import { signal, collection, computed } from './store.js';
-import { pref, toastSuccess } from './prefs.js';
-import { isZeroTime } from '../lib/format.js';
+import { pref, toastSuccess, seen } from './prefs.js';
+import { fmtTime, isZeroTime } from '../lib/format.js';
 import { loginPath } from '../lib/usage.js';
 import { notInstalled } from '../lib/machine.js';
 import { byPriority } from '../lib/priority.js';
 import { finishedWork, NOTHING_FINISHED } from '../lib/finished.js';
 import { byRole } from '../lib/access.js';
-import { can, mayUse, shares, seesAll, forget } from './me.js';
+import { needsOf } from '../lib/overview.js';
+import { clusterPath, failedOver, lostServers, lostText, serverMatter } from '../lib/cluster.js';
+import { me, can, mayUse, mayManage, shares, seesAll, forget } from './me.js';
 
 const byName = (a, b) => String(a.name || '').localeCompare(String(b.name || ''));
 const newest = (field) => (a, b) => String(b[field] || '').localeCompare(String(a[field] || ''));
@@ -86,7 +88,7 @@ resource('disk', () => api.disk.status(), (v) => disk.set(v || null));
 resource('accounts', api.accounts.list, (v) => accounts.replace(v));
 resource('nodes', api.nodes.list, (v) => { nodes.replace(v); for (const n of v) recordLoad(n); });
 resource('server', () => (can('instance.manage') ? api.server() : Promise.resolve(null)), (v) => server.set(v || null));
-resource('pullRequests', () => api.pullRequests('', 100), (v) => pullRequests.replace(v.filter((p) => p && p.pr && p.pr.url)));
+resource('pullRequests', () => api.pullRequests('', 1000), (v) => pullRequests.replace(v.filter((p) => p && p.pr && p.pr.url)));
 resource('deliveries', () => api.deliveries('', 1000), (v) => deliveries.replace(v));
 // Deployments belong to administrators and maintainers; for everybody else there are none.
 const deploys = (fetch) => () => (can('instance.manage') ? fetch() : Promise.resolve([]));
@@ -113,14 +115,28 @@ export function refresh(...names) {
 export const stateOf = (name) => resources[name].state;
 
 /**
- * What is finished: {sessions: Set of IDs, ideas: Map of ID -> 'shipped' or
- * 'closed'}. Lists hide it until asked. Needs sessions, ideas, questions and
- * deliveries; until all sessions are here no idea counts as fixed.
+ * What is finished, as lib/finished.js says: lists hide it until asked. Needs
+ * what needFinished loads; until all sessions are here no idea counts as
+ * fixed, and until the deliveries and pull requests are none as stopped.
  */
-export const finished = computed([sessions, ideas, questions, deliveries, stateOf('sessions')], (s, i, q, d, st) => (
-  s.length || i.length ? finishedWork({ sessions: s, ideas: st.status === 'ready' ? i : [], questions: q, deliveries: d }) : NOTHING_FINISHED));
+export const finished = computed([sessions, ideas, questions, deliveries, pullRequests, ...['sessions', 'deliveries', 'pullRequests'].map(stateOf)], (s, i, q, d, prs, ...states) => {
+  const [all, ...rest] = states.map((st) => st.status === 'ready');
+  return s.length || i.length ? finishedWork({ sessions: s, ideas: all ? i : [], questions: q, deliveries: d, pullRequests: prs }, rest.every(Boolean)) : NOTHING_FINISHED;
+});
+/** The ideas of a project that wait: for a session, or for a word on why theirs stopped. */
+export const waitingIdeas = (projectID) => ideas.value.filter((i) => i.project_id === projectID && (!i.session_id || finished.value.stopped.has(i.id)));
 /** Loads what `finished` is made of. Without the deliveries only closed sessions are finished. */
-export const needFinished = () => Promise.all([need('sessions', 'ideas', 'questions'), need('deliveries').catch(() => {})]);
+export const needFinished = () => Promise.all([need('sessions', 'ideas', 'questions'), need('deliveries', 'pullRequests').catch(() => {})]);
+
+/**
+ * What waits for this user (lib/overview.js), for Home, its badge and the
+ * inbox. What they may only look at is for somebody else to deal with.
+ */
+export const needs = computed([questions, accounts, sessions, deployments, clusters, seen, shares, me], (q, a, s, d, c, looked) => (
+  needsOf({ questions: q, accounts: a, sessions: s, deployments: d, clusters: c }, { seen: looked })
+    .filter((x) => (x.kind === 'login' ? mayManage('account', x.account.id) : x.kind === 'server' ? can('instance.manage') : mayUse('project', x.projectID)))));
+/** Loads what `needs` is made of. */
+export const needNeeds = () => need('projects', 'questions', 'accounts', 'sessions', 'deployments', 'clusters');
 
 /**
  * True once GET /overview has filled in what the home screen shows first.
@@ -220,6 +236,8 @@ export async function answerQuestion(q, text) {
 export const workable = () => projects.value.filter((p) => !p.archived && mayUse('project', p.id));
 /** False for someone who can only look: there is nothing "New session" could lead to. */
 export const mayStart = () => can('projects.create') || workable().length > 0;
+/** Whether there is a place for an idea of the user's: a project, or the unsorted ones. */
+export const mayNote = () => seesAll() || workable().length > 0;
 
 export const projectName = (id) => (id ? projects.get(id)?.name || 'Unknown project' : 'No project');
 export const nodeName = (id) => nodes.get(id)?.name || (id ? String(id).slice(-6) : '');
@@ -357,7 +375,7 @@ export function onNotify(fn) {
 }
 
 // The matter of a notification by the first part of its ID, or of its push tag.
-const ABOUT = { q: 'question', fail: 'failed', limit: 'limited', login: 'login', dep: 'deployment', guard: 'guard', machine: 'machine' };
+const ABOUT = { q: 'question', fail: 'failed', limit: 'limited', login: 'login', dep: 'deployment', guard: 'guard', machine: 'machine', server: 'server' };
 
 /**
  * How the matter of a notification stands: 'open' (still worth telling),
@@ -379,6 +397,10 @@ export function matter(what, id) {
     case 'login': return state(accounts, 'accounts', (a) => a.needs_login);
     case 'guard': return state(guardReports, 'guardReports', (r) => isZeroTime(r.closed_at));
     case 'machine': return state(installs, 'installs', (m) => notInstalled(m));
+    case 'server': {
+      const how = serverMatter(clusters.value, id);
+      return how === 'gone' && stateOf('clusters').value.status !== 'ready' ? 'unknown' : how;
+    }
     case 'deployment': {
       // A failure stands until a later one got through. Old ones are not in the list.
       const d = deployments.get(id);
@@ -391,8 +413,8 @@ export function matter(what, id) {
 }
 
 /** Everything `matter` looks at. */
-export const matters = [questions, sessions, accounts, guardReports, installs, deployments,
-  ...['questions', 'sessions', 'accounts', 'guardReports', 'installs'].map(stateOf)];
+export const matters = [questions, sessions, accounts, guardReports, installs, deployments, clusters,
+  ...['questions', 'sessions', 'accounts', 'guardReports', 'installs', 'clusters'].map(stateOf)];
 
 // A notification goes by itself as soon as its matter is settled, wherever
 // that happened. What worked (tone `ok`) is about nothing that could be.
@@ -487,7 +509,20 @@ sse.on('deployment', (d) => {
   }
 });
 sse.on('disk', (v) => disk.set(v));
-sse.on('clusters', (v) => clusters.replace(v));
+/** Takes in the clusters; a server that got lost since the last time is told once. */
+export function takeClusters(list) {
+  const known = new Set(lostServers(clusters.value).map((l) => l.machine.id));
+  const fresh = loaded('clusters') ? lostServers(list).filter((l) => !known.has(l.machine.id) && !notifications.value.some((n) => n.id === `server:${l.machine.id}`)) : [];
+  const moved = loaded('clusters') ? failedOver(clusters.value, list) : [];
+  clusters.replace(list);
+  for (const v of moved) {
+    notify({ id: `restored:${v.id}:${v.restored.at}`, kind: 'deployment', title: `${projectName(v.project_id)}: ${v.name} runs from a backup`, body: `Its server ${v.restored.machine} was lost. It has the data of ${fmtTime(v.restored.backup)}; what was written there since is lost.`, url: clusterPath(v.cluster_id), tone: 'warning' });
+  }
+  for (const l of fresh) {
+    notify({ id: `server:${l.machine.id}`, kind: 'deployment', title: `Server ${l.machine.name} is gone`, body: `It does not answer. ${lostText(l.services, projectName)}`, url: clusterPath(l.cluster.id), tone: 'danger' });
+  }
+}
+sse.on('clusters', takeClusters);
 sse.on('machines', (list) => {
   for (const m of list) {
     const prev = installs.get(m.id);

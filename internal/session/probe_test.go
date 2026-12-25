@@ -115,3 +115,39 @@ func TestRunTerminal(t *testing.T) {
 		t.Fatalf("%q, %v", out, err)
 	}
 }
+
+// Old numbers are read again before an account is chosen, those of accounts
+// the session may not use, or whose numbers are new, are not.
+func TestFreshUsageBeforePick(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	stubChecks(t, &stubCLI{usage: core.Usage{WindowPercent: 91, WeeklyPercent: 17, UpdatedAt: time.Now()}})
+	set := func(age time.Duration) {
+		h.accounts.mu.Lock()
+		defer h.accounts.mu.Unlock()
+		a := h.accounts.accounts["claude-a"]
+		a.Usage = core.Usage{WindowPercent: 1, WeeklyPercent: 1, UpdatedAt: time.Now().Add(-age)}
+		h.accounts.accounts["claude-a"] = a
+	}
+	start := func() float64 {
+		h.start(core.StartSession{ProjectID: "p1", Prompt: "say:x"})
+		return h.account("claude-a").Usage.WindowPercent
+	}
+	set(time.Hour)
+	if got := start(); got != 1 {
+		t.Errorf("with GALACTUS_ACCOUNT_CHECKS=manual nothing is asked: %v", got)
+	}
+	h.m.autoChecks = true
+	set(time.Second)
+	h.m.freshUsage(ctx, core.AgentClaude)
+	if got := h.account("claude-a").Usage.WindowPercent; got != 1 {
+		t.Errorf("numbers a second old were read again: %v", got)
+	}
+	set(time.Hour)
+	h.m.freshUsage(core.WithAccountFilter(ctx, func(string) bool { return false }), core.AgentClaude)
+	if got := h.account("claude-a").Usage.WindowPercent; got != 1 {
+		t.Errorf("an account that may not be used was asked: %v", got)
+	}
+	if got := start(); got != 91 {
+		t.Errorf("the usage of an hour ago was used: %v", got)
+	}
+}

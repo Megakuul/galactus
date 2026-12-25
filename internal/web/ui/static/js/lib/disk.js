@@ -2,13 +2,19 @@
 
 import { fmtBytes } from './format.js';
 
-/** The banner for a core.DiskStatus: {text, tone}, or null while there is room. */
+/** The banner for a core.DiskStatus: {text, tone}, or null while there is room on every disk. */
 export function diskBanner(d) {
-  if (!d || (d.level !== 'low' && d.level !== 'full')) return null;
-  const left = `${fmtBytes(d.free_bytes)} of ${fmtBytes(d.total_bytes)} left`;
-  return d.level === 'full'
-    ? { tone: 'danger', text: `The server's disk is nearly full: ${left}. No new session or idea starts until there is room.` }
-    : { tone: 'warning', text: `The server's disk is filling up: ${left}.` };
+  if (!d) return null;
+  const short = [d, ...(d.further || [])].filter((x) => x.level === 'low' || x.level === 'full');
+  if (!short.length) return null;
+  const text = (x) => {
+    const left = `${fmtBytes(x.free_bytes)} of ${fmtBytes(x.total_bytes)} left`;
+    if (x === d) return x.level === 'full' ? `The server's disk is nearly full: ${left}. No new session or idea starts until there is room.` : `The server's disk is filling up: ${left}.`;
+    return x.level === 'full'
+      ? `The server's disk ${x.name} is nearly full: ${left}. Sessions with files on it may soon fail; nothing new is put there.`
+      : `The server's disk ${x.name} is filling up: ${left}.`;
+  };
+  return { tone: short.some((x) => x.level === 'full') ? 'danger' : 'warning', text: short.map(text).join(' ') };
 }
 
 /** The choices for a limit in GB, with the one in force among them. */

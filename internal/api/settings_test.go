@@ -57,7 +57,11 @@ func TestSetRepository(t *testing.T) {
 		t.Errorf("answer: %s", got)
 	}
 	wantStatus(t, e.do("PUT", "/api/v1/projects/p1/repository", `{"github_repo":"o/other"}`), 409)
-	e.srv.deps.SetRepository = nil
+	wantStatus(t, e.do("PUT", "/api/v1/projects/p1/repository", `{"github_repo":"o/fresh","create":true}`), 200)
+	if !e.rec.has("Projects.CreateRepository p1 o/fresh") {
+		t.Errorf("calls:\n%s", e.rec.all())
+	}
+	e.srv.deps.SetRepository, e.srv.deps.CreateRepository = nil, nil
 	wantStatus(t, e.do("PUT", "/api/v1/projects/p1/repository", `{"github_repo":"o/new"}`), 501)
 }
 

@@ -421,6 +421,40 @@ func TestContinuingSessionKeepsItsPlace(t *testing.T) {
 	}
 }
 
+// A session that waits for an answer gives its place away after a while: the
+// user may be asleep.
+func TestWaitingForAnAnswerFreesThePlace(t *testing.T) {
+	x := core.Session{State: core.SessionWaiting, UpdatedAt: t0}
+	if !x.Working(t0.Add(core.AnswerSoon-time.Second)) || x.Working(t0.Add(core.AnswerSoon)) {
+		t.Error("the place must be kept for AnswerSoon and no longer")
+	}
+	x.State = core.SessionRunning
+	if !x.Working(t0.Add(24 * time.Hour)) {
+		t.Error("a running session lost its place")
+	}
+}
+
+// What the user works on themselves needs its share of the account as well.
+func TestOwnSessionsCountOnTheAccount(t *testing.T) {
+	w, s, _ := setup(t)
+	parallel(t, s, 0)
+	w.nodes = []core.Node{machine("n1", 32, 128)}
+	w.accounts = []core.Account{{ID: "a1", Provider: core.AgentClaude, Usage: core.Usage{UpdatedAt: t0, WindowPercent: 60, WeeklyPercent: 10, WindowResets: t0.Add(4 * time.Hour)}}}
+	w.ideas = []core.Idea{old("i1", "p1")}
+	for _, id := range []string{"own1", "own2", "own3"} {
+		w.sessions = append(w.sessions, core.Session{ID: id, ProjectID: "p2", AccountID: "a1", State: core.SessionRunning, CreatedAt: t0, UpdatedAt: t0})
+	}
+	step(t, s)
+	if len(w.starts) != 0 {
+		t.Fatalf("started beside three sessions of the user that need the rest: %+v", w.starts)
+	}
+	w.sessions = nil
+	step(t, s)
+	if len(w.starts) != 1 {
+		t.Fatalf("starts without them: %+v, %+v", w.starts, states(t, s))
+	}
+}
+
 func TestStartsByPriority(t *testing.T) {
 	w, s, _ := setup(t)
 	low, normal, high := old("i1", "p1"), old("i2", "p1"), old("i3", "p1")

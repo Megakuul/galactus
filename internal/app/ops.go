@@ -67,13 +67,18 @@ var (
 // Without that variable (not started by systemd, or the unit is not
 // Type=notify) it does nothing.
 func sdNotify(state string) error {
+	takeNotifySocket()
+	return notifyTo(notifySocket, state)
+}
+
+// takeNotifySocket takes the socket out of the environment, before the first
+// child is started: whoever holds the name can tell systemd things about this
+// service, and systemd-run does when it fails (ERRNO=).
+func takeNotifySocket() {
 	notifyOnce.Do(func() {
 		notifySocket = os.Getenv("NOTIFY_SOCKET")
-		// Children must not inherit it: whoever holds the name can tell
-		// systemd things about this service.
 		_ = os.Unsetenv("NOTIFY_SOCKET")
 	})
-	return notifyTo(notifySocket, state)
 }
 
 func notifyTo(socket, state string) error {

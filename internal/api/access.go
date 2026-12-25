@@ -129,7 +129,11 @@ func ruleSession(want access.Level) rule {
 			return err
 		}
 		if want >= access.Use {
-			return s.sandboxed(u)
+			if err := s.sandboxed(u); err != nil {
+				return err
+			}
+			// Before the handler: it may put the session back to work.
+			return s.access.AdoptSession(r.Context(), r.PathValue("id"), u.ID)
 		}
 		return nil
 	}
@@ -401,6 +405,9 @@ func (s *Server) updateUser(w http.ResponseWriter, r *http.Request) {
 			s.writeErr(w, r, err)
 			return
 		}
+		if in.Disabled != nil {
+			s.guard.Stop(r.Context(), u.ID)
+		}
 	}
 	s.log.Info("api: user changed", "user", u.ID, "role", u.Role, "disabled", u.Disabled, "by", currentUser(r).ID)
 	writeJSON(w, http.StatusOK, describeUser(u, true))
@@ -411,6 +418,20 @@ func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, me := r.PathValue("id"), currentUser(r)
+	if id == me.ID {
+		httpError(w, http.StatusConflict, "you cannot remove yourself")
+		return
+	}
+	// Half a removal must not be left when the browser goes away.
+	r = r.WithContext(context.WithoutCancel(r.Context()))
+	// Nothing of theirs may still run when what they own becomes somebody
+	// else's. Disabled first, so that nothing starts again meanwhile.
+	off := true
+	if _, err := s.access.UpdateUser(r.Context(), id, access.UserChange{Disabled: &off}); err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	s.guard.Stop(r.Context(), id)
 	if err := s.access.RemoveUser(r.Context(), id, me.ID); err != nil {
 		s.writeErr(w, r, err)
 		return
@@ -461,6 +482,24 @@ func (s *Server) createInvite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.log.Info("api: user invited", "role", inv.Role, "by", inv.By)
+	s.writeInvite(w, inv, token)
+}
+
+// invitePasskey makes a link for a user who lost their passkey.
+func (s *Server) invitePasskey(w http.ResponseWriter, r *http.Request) {
+	if !s.requireFresh(w, r) {
+		return
+	}
+	inv, token, err := s.access.InvitePasskey(r.Context(), currentUser(r).ID, r.PathValue("id"))
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	s.log.Info("api: link for a new passkey made", "user", inv.User, "by", inv.By)
+	s.writeInvite(w, inv, token)
+}
+
+func (s *Server) writeInvite(w http.ResponseWriter, inv access.Invite, token string) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"invite": inv,
 		// Shown once. In the fragment, so it reaches neither the server's

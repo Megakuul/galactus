@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/megakuul/galactus/internal/rmtree"
@@ -42,7 +43,12 @@ type Disks struct {
 	dataDir, dir string
 	// room returns the bytes that are free at a path (tests).
 	room func(path string) (uint64, error)
+	keep atomic.Pointer[func() uint64]
 }
+
+// KeepFree sets how many bytes a further disk must have free to get anything
+// new, where that is more than minFree.
+func (d *Disks) KeepFree(bytes func() uint64) { d.keep.Store(&bytes) }
 
 // New returns the disks mounted below dir; an empty dir means that there is
 // only the one with the data directory.
@@ -72,6 +78,19 @@ func (d *Disks) Extra() []string {
 	})
 }
 
+// InUse returns those of Extra that have files of Galactus.
+func (d *Disks) InUse() []string {
+	return slices.DeleteFunc(d.Extra(), func(p string) bool {
+		f, err := os.Open(p)
+		if err != nil {
+			return true
+		}
+		defer f.Close()
+		names, _ := f.Readdirnames(1)
+		return len(names) == 0
+	})
+}
+
 // candidates are the further disks that have more room than the one with the
 // data directory, the emptiest first. That one counts for half of what it has
 // free: the system, its Nix store and the database grow there as well.
@@ -84,9 +103,13 @@ func (d *Disks) candidates() []string {
 	if n, err := d.room(d.dataDir); err == nil {
 		own = n / 2
 	}
+	least := uint64(minFree)
+	if keep := d.keep.Load(); keep != nil {
+		least = max(least, (*keep)())
+	}
 	var disks []disk
 	for _, p := range d.Extra() {
-		if n, err := d.room(p); err == nil && n >= minFree && n > own {
+		if n, err := d.room(p); err == nil && n >= least && n > own {
 			disks = append(disks, disk{p, n})
 		}
 	}
@@ -237,8 +260,14 @@ func (d *Disks) Sweep(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// Elsewhere reports whether path was placed on a further disk.
-func (d *Disks) Elsewhere(path string) bool { return d.target(path) != "" }
+// On returns the further disk path was placed on, as Extra names it, and ""
+// for one that is on the disk with the data directory.
+func (d *Disks) On(path string) string {
+	if to := d.target(path); to != "" {
+		return filepath.Dir(to)
+	}
+	return ""
+}
 
 // Placed returns dir and where those of its entries are that were placed on
 // a further disk.

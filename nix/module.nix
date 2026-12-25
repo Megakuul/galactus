@@ -272,9 +272,12 @@ let
     install_unit = installsMachines;
     sandbox = {
       disabled = !cfg.sandbox.enable;
-      cpu_quota = cfg.sandbox.cpuQuota;
-      memory_max = if cfg.sandbox.memoryMax == null then 0 else toBytes cfg.sandbox.memoryMax;
       extra_ro_paths = cfg.sandbox.extraReadOnlyPaths;
+    }
+    # galactusd works out what is not named here for the machine it runs on.
+    // lib.optionalAttrs (cfg.sandbox.cpuQuota != "auto") { cpu_quota = cfg.sandbox.cpuQuota; }
+    // lib.optionalAttrs (cfg.sandbox.memoryMax != "auto") {
+      memory_max = if cfg.sandbox.memoryMax == null then 0 else toBytes cfg.sandbox.memoryMax;
     };
     backup_production = backupJSON cfg.backup.production;
     state_backup = {
@@ -736,16 +739,33 @@ in
         description = "Run agent CLIs inside bubblewrap. Disable for development only.";
       };
       cpuQuota = mkOption {
-        type = types.numbers.nonnegative;
-        default = 0;
+        type = types.either (types.enum [ "auto" ]) types.numbers.nonnegative;
+        default = "auto";
         example = 2;
-        description = "CPU cores per session (cgroup cpu.max). 0 means unlimited.";
+        description = ''
+          CPU cores per session (cgroup cpu.max). `"auto"`: all of the
+          machine but an eighth, at least a quarter of a core and at most
+          one, which stays for galactusd. 0 means unlimited. At the limit a
+          session gets slower; nothing is ended.
+        '';
       };
       memoryMax = mkOption {
-        type = types.nullOr (types.either types.ints.unsigned (types.strMatching "[0-9]+[KMGT]?"));
-        default = null;
+        type = types.nullOr (types.either types.ints.unsigned (types.strMatching "auto|[0-9]+[KMGT]?"));
+        default = "auto";
         example = "3G";
-        description = "Memory per session (cgroup memory.max), bytes or with K/M/G/T suffix. null means unlimited.";
+        description = ''
+          Memory per session (cgroup memory.max), bytes or with K/M/G/T
+          suffix; its files in /tmp count as well. `"auto"`: half of the
+          machine, but on a small one 2 GiB, or three quarters of it if that
+          is less. Sessions together may exceed the machine. null means
+          unlimited.
+
+          At the limit the kernel first drops cached files and uses swap;
+          when that is not enough it ends a process of this session, as a
+          rule the largest one, such as a test or a compiler. The agent sees
+          that command fail. If the agent itself is ended, its turn fails and
+          can be continued. Other sessions and galactusd are not affected.
+        '';
       };
       extraReadOnlyPaths = mkOption {
         type = types.listOf types.str;
@@ -1040,6 +1060,8 @@ in
           # i.e. under the parent of the path in /proc/self/cgroup.
           Delegate = "yes";
           DelegateSubgroup = "supervisor";
+          # A session at its memory limit loses a process, not the service.
+          OOMPolicy = "continue";
           # On stop, SIGTERM goes to galactusd only so it can stop sessions
           # itself; whatever is left after the timeout is killed.
           KillMode = "mixed";

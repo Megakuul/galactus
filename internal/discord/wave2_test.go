@@ -829,3 +829,50 @@ func TestLostLoginNotice(t *testing.T) {
 		t.Fatalf("posts = %+v", msgs)
 	}
 }
+
+func TestLostServerNotice(t *testing.T) {
+	h := newHarness(t)
+	h.sync()
+	inbox := h.kv(nsMeta, "inbox")
+	before := len(h.api.msgsIn(inbox))
+	tell := func(m core.ClusterMachine, waiting bool) []*sentMsg {
+		m.ID, m.Name = "m1", "node-3"
+		h.bot.handleBus(context.Background(), core.Message{Topic: core.TopicClusters, Payload: []core.ClusterView{{
+			Cluster: core.Cluster{ID: "c1", Name: "main"}, Machines: []core.ClusterMachine{m},
+			Services: []core.ClusterService{{ID: "v1", ProjectID: "none", Name: "db", MachineID: "m1", Waiting: waiting}}}}})
+		return h.api.msgsIn(inbox)[before:]
+	}
+	if msgs := tell(core.ClusterMachine{Gone: true}, false); len(msgs) != 0 {
+		t.Fatalf("nothing waits, but it posts %+v", msgs)
+	}
+	tell(core.ClusterMachine{Gone: true}, true)
+	tell(core.ClusterMachine{}, false) // Galactus restarted
+	msgs := tell(core.ClusterMachine{Gone: true}, true)
+	if len(msgs) != 1 || !strings.Contains(msgs[0].Content, "**node-3** is gone") || !strings.Contains(msgs[0].Content, "db waits for your decision") || !pinged(*msgs[0]) {
+		t.Fatalf("posts = %+v", msgs)
+	}
+	if msgs = tell(core.ClusterMachine{Reachable: true}, false); len(msgs) != 1 || !strings.Contains(msgs[0].Content, "Settled") {
+		t.Fatalf("back: %+v", msgs)
+	}
+	if msgs = tell(core.ClusterMachine{Gone: true}, true); len(msgs) != 2 {
+		t.Fatalf("lost again: %+v", msgs)
+	}
+
+	// It was to start from its backup by itself. That fails, and works later.
+	gone, on := core.ClusterMachine{Gone: true}, core.ClusterService{MachineID: "m1", Waiting: true, FailoverMinutes: 15}
+	state := func(v core.ClusterService) []*sentMsg {
+		gone.ID, gone.Name, v.ID, v.ProjectID, v.Name = "m1", "node-3", "v1", "none", "db"
+		h.bot.handleBus(context.Background(), core.Message{Topic: core.TopicClusters, Payload: []core.ClusterView{{
+			Cluster: core.Cluster{ID: "c1", Name: "main"}, Machines: []core.ClusterMachine{gone}, Services: []core.ClusterService{v}}}})
+		return h.api.msgsIn(inbox)[before:]
+	}
+	on.MoveError = "there is no backup of db"
+	state(on)
+	if msgs = state(on); len(msgs) != 3 || !strings.Contains(msgs[2].Content, "db could not start from its backup: there is no backup of db") {
+		t.Fatalf("failed: %+v", msgs)
+	}
+	msgs = state(core.ClusterService{MachineID: "m2", Restored: &core.ServiceRestored{MachineID: "m1", Backup: time.Unix(1000, 0)}})
+	if len(msgs) != 3 || !strings.Contains(msgs[2].Content, "db runs elsewhere with its backup of <t:1000:f>") {
+		t.Fatalf("moved: %+v", msgs)
+	}
+}

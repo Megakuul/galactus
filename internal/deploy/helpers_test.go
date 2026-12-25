@@ -366,6 +366,8 @@ type fakeRemote struct {
 	snaps     []snapshotInfo
 	restored  []string // host/snapshot
 	removed   []string // service IDs
+	// scheduled has host/service of those with a scheduled backup.
+	scheduled map[string]bool
 
 	backupErr error
 	stopErr   error
@@ -448,22 +450,27 @@ func (f *fakeRemote) backup(_ context.Context, _ clusterMachine, spec backupSpec
 	id := fmt.Sprintf("%064x", len(f.snaps)+1)
 	f.snaps = append(f.snaps, snapshotInfo{
 		ID: id, Time: time.Now().UTC(), Size: 1234, Paths: []string{spec.Dir},
-		Tags: []string{"galactus", "project=" + spec.ServiceID, "target=" + spec.ClusterID, "commit=" + tagValue(spec.Commit), "reason=" + spec.Reason},
+		Tags: []string{"galactus", "project=" + spec.ServiceID, "target=" + spec.ClusterID, "commit=" + tagValue(spec.Commit), "reason=" + spec.Reason, "machine=" + spec.MachineID},
 	})
 	return id, 1234, nil
 }
 
-func (f *fakeRemote) installBackup(_ context.Context, _ clusterMachine, spec backupSpec, _ string, _ io.Writer) (bool, error) {
+func (f *fakeRemote) installBackup(_ context.Context, m clusterMachine, spec backupSpec, _ string, _ io.Writer) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.installed = append(f.installed, spec)
+	if f.scheduled == nil {
+		f.scheduled = map[string]bool{}
+	}
+	f.scheduled[m.Host+"/"+spec.ServiceID] = true
 	return true, nil
 }
 
-func (f *fakeRemote) removeBackup(_ context.Context, _ clusterMachine, serviceID string, _ io.Writer) error {
+func (f *fakeRemote) removeBackup(_ context.Context, m clusterMachine, serviceID string, _ io.Writer) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.removed = append(f.removed, serviceID)
+	delete(f.scheduled, m.Host+"/"+serviceID)
 	return nil
 }
 
@@ -493,7 +500,12 @@ func (f *fakeRemote) openRepository(_ context.Context, _ clusterMachine, creds b
 	return true, f.backupErr
 }
 
-func (f *fakeRemote) backupState(context.Context, clusterMachine, string) (remoteBackupState, error) {
+func (f *fakeRemote) backupState(_ context.Context, m clusterMachine, _ string) (remoteBackupState, error) {
+	f.cluster.mu.Lock()
+	defer f.cluster.mu.Unlock()
+	if err := f.cluster.reach(m); err != nil {
+		return remoteBackupState{}, err
+	}
 	return remoteBackupState{Timer: true}, nil
 }
 

@@ -44,12 +44,12 @@ func TestStopWaitsForInstall(t *testing.T) {
 		t.Fatal(err)
 	}
 	st.Close()
-	defer os.Remove(prog)
 	runner := exec.Command(binary, "run-install", d.dataDir)
 	if err := runner.Start(); err != nil {
 		t.Fatal(err)
 	}
 	defer runner.Wait()
+	defer os.Remove(prog) // first, or a failed test waits for it without an end
 	waitFor(t, "the installer", 10*time.Second, func() bool { _, err := os.Stat(prog + ".on"); return err == nil })
 
 	sockDir, err := os.MkdirTemp("/tmp", "gx") // short: a socket's path is limited

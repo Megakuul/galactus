@@ -31,6 +31,8 @@ type clusterRemote interface {
 	clusterStop(ctx context.Context, t clusterMachine, serviceID string, log io.Writer) error
 	// clusterCopyState replaces the data of a service on to with that on from.
 	clusterCopyState(ctx context.Context, from, to clusterMachine, serviceID string, log io.Writer) error
+	// clusterDeleteState deletes the data of a service that is not placed on t.
+	clusterDeleteState(ctx context.Context, t clusterMachine, serviceID string, log io.Writer) error
 	clusterLogs(ctx context.Context, t clusterMachine, serviceID string, lines int, w io.Writer) error
 }
 
@@ -49,6 +51,12 @@ type syncSpec struct {
 	// Certs are the certificates that Proxy names, by file name. The content
 	// of a file with a given name never changes.
 	Certs map[string]string
+	// Late are the services that, after a boot, wait a moment for the control
+	// plane before they start: they may run elsewhere by now.
+	Late map[string]bool
+	// Final: Units is all that belongs here, not a step of a change. Then the
+	// scheduled backups of others go as well: they would save old data.
+	Final bool
 }
 
 // machineReport is what a machine says after a sync.
@@ -88,8 +96,12 @@ const (
 	clusterPrefix = "galactus-app-"
 )
 
+// lateSeconds is how long a service waits after a boot (syncSpec.Late): longer
+// than the control plane takes to notice that the machine is back.
+const lateSeconds = 90
+
 // clusterDirs are the places above; tests that run the scripts have others.
-type clusterDirs struct{ base, units, state, update string }
+type clusterDirs struct{ base, units, state, update, run string }
 
 var certFileRE = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]*\.pem$`)
 
@@ -142,6 +154,7 @@ func put(path, content, dirty string) string {
 
 func (r *sshRemote) clusterSync(ctx context.Context, t clusterMachine, spec syncSpec, log io.Writer) (machineReport, error) {
 	ids := sortedKeys(spec.Units)
+	told := shellQuote(r.cluster.run + "/galactus-cluster-told") // gone after a boot
 	var b strings.Builder
 	b.WriteString(`set -u; umask 022
 B=` + r.cluster.base + `
@@ -166,9 +179,23 @@ if [ -e "$D/net" ]; then
   if systemctl restart galactus-cluster-net.service >&2; then rm -f "$D/net"; else rc=1; fi
 fi
 `)
+	if len(spec.Late) > 0 {
+		b.WriteString(put(r.cluster.base+"/wait.sh", `PATH="$PATH:/run/current-system/sw/bin"
+n=`+strconv.Itoa(lateSeconds)+`
+while [ "$n" -gt 0 ] && [ ! -e `+told+` ]; do sleep 1; n=$((n - 1)); done
+exit 0`, "reload"))
+	}
 	for _, id := range ids {
 		if !idRE.MatchString(id) {
 			return machineReport{}, fmt.Errorf("invalid service id %q", id)
+		}
+		// Apart from the unit, so that changing it restarts nothing.
+		d := r.cluster.units + "/" + clusterUnit(id) + ".d"
+		if spec.Late[id] {
+			b.WriteString("mkdir -p " + shellQuote(d) + " || exit 1\n" + put(d+"/late.conf",
+				fmt.Sprintf("[Service]\nTimeoutStartSec=%d\nExecStartPre=+/bin/sh %s/wait.sh", 2*lateSeconds, r.cluster.base), "reload"))
+		} else {
+			b.WriteString("[ ! -e " + shellQuote(d) + " ] || { rm -rf " + shellQuote(d) + "; : > \"$D/reload\"; }\n")
 		}
 		b.WriteString(put(r.cluster.units+"/"+clusterUnit(id), spec.Units[id], id))
 		b.WriteString("ln -sfn ../" + clusterUnit(id) + " \"$W/" + clusterUnit(id) + "\"\n")
@@ -180,9 +207,20 @@ for f in "$U"/` + clusterPrefix + `*.service; do
   case "$IDS" in *" $id "*) continue ;; esac
   echo "stopping $u: it is no longer placed here" >&2
   systemctl stop "$u" >&2
-  rm -f "$f" "$W/$u" "$D/$id"; rm -rf "$B/roots/$id"
+  rm -f "$f" "$W/$u" "$D/$id"; rm -rf "$f.d" "$B/roots/$id"
   : > "$D/reload"
 done
+`)
+	if spec.Final {
+		b.WriteString(`for f in ` + shellQuote(r.base+"/projects") + `/*/backup.env; do
+  [ -e "$f" ] || continue
+  d=${f%/*}
+  case "$IDS" in *" ${d##*/} "*) ;; *) rm -f "$f" "$d/backup.sh" ;; esac
+done
+`)
+	}
+	b.WriteString(`# Services that wait for this (Late) may start now.
+touch ` + told + `
 [ -z "$(ls -A "$D")" ] || systemctl daemon-reload >&2
 rm -f "$D/reload"
 for id in $IDS; do
@@ -408,6 +446,22 @@ rm -rf "$D.replaced"
 [ ! -e "$D" ] || mv "$D" "$D.replaced"
 mv "$D.incoming" "$D"
 sync -f "$D"
+`, false, nil, log, log)
+}
+
+func (r *sshRemote) clusterDeleteState(ctx context.Context, t clusterMachine, serviceID string, log io.Writer) error {
+	p, err := r.projectDir(serviceID)
+	if err != nil {
+		return err
+	}
+	name := clusterPrefix + serviceID
+	return r.script(ctx, t, "deleting the data", `set -eu
+if [ -e `+shellQuote(r.cluster.units+"/"+clusterUnit(serviceID))+` ]; then echo "the service still runs here" >&2; exit 1; fi
+S=`+shellQuote(r.cluster.state)+`
+rm -rf -- "$S/`+name+`" "$S/`+name+`.incoming" "$S/`+name+`.replaced" `+shellQuote(p)+`
+# What systemd made next to it.
+L="${S%/*}/`+name+`"
+[ ! -L "$L" ] || rm -f -- "$L"
 `, false, nil, log, log)
 }
 

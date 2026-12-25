@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/megakuul/galactus/internal/access"
 	"github.com/megakuul/galactus/internal/core"
 )
 
@@ -490,4 +491,80 @@ func TestPushClosesQuestionsOfAClosedSession(t *testing.T) {
 	b.closes("question-q2", "question-q3")
 	e.bus.Publish(core.TopicSessionState, s)
 	b.none("a session that was closed already")
+}
+
+func TestPushLostServer(t *testing.T) {
+	e, b := closingEnv(t)
+	view := func(m core.ClusterMachine, waiting bool) []core.ClusterView {
+		m.ID, m.Name = "m1", "node-3"
+		return []core.ClusterView{{Cluster: core.Cluster{ID: "c1", Name: "main"}, Machines: []core.ClusterMachine{m, {ID: "m2", Name: "node-2", Reachable: true}},
+			Services: []core.ClusterService{{ID: "v1", ProjectID: "p1", Name: "db", MachineID: "m1", Waiting: waiting}, {ID: "v2", ProjectID: "p1", Name: "web", MachineID: "m2"}}}}
+	}
+	silent, gone, back := core.ClusterMachine{}, core.ClusterMachine{Gone: true}, core.ClusterMachine{Reachable: true}
+	e.bus.Publish(core.TopicClusters, view(silent, false))
+	b.none("a short silence")
+	e.bus.Publish(core.TopicClusters, view(gone, false))
+	b.none("a server whose services move by themselves")
+	e.bus.Publish(core.TopicClusters, view(gone, true))
+	p, req := b.next("lost server")
+	if p.Title != "Server node-3 is gone" || p.Body != "It does not answer (cluster main). Proj p1: db waits for your decision." || p.URL != "/deploy?cluster=c1" || p.Tag != "server-m1" {
+		t.Errorf("payload %+v", p)
+	}
+	if req.header.Get("Urgency") != "high" {
+		t.Errorf("urgency %q", req.header.Get("Urgency"))
+	}
+	// Galactus restarts: the silence counts anew, and nothing is told again.
+	again, err := newPusher(e.srv)
+	if err != nil || !slices.Equal(again.lostServers, []string{"m1"}) {
+		t.Errorf("after a restart: %v %v", again, err)
+	}
+	e.bus.Publish(core.TopicClusters, view(silent, false))
+	e.bus.Publish(core.TopicClusters, view(gone, true))
+	b.none("a server that is still gone")
+	e.bus.Publish(core.TopicClusters, view(back, false))
+	b.closes("server-m1")
+	e.bus.Publish(core.TopicClusters, view(gone, true))
+	b.next("the server is lost again")
+	e.bus.Publish(core.TopicClusters, []core.ClusterView{})
+	b.closes("server-m1")
+}
+
+// A service that starts from its backup by itself: said before, when it fails,
+// and when it happened.
+func TestPushFailover(t *testing.T) {
+	e, b := closingEnv(t)
+	view := func(reachable bool, v core.ClusterService) []core.ClusterView {
+		v.ID, v.ProjectID, v.Name, v.FailoverMinutes = "v1", "p1", "db", 15
+		return []core.ClusterView{{Cluster: core.Cluster{ID: "c1", Name: "main"}, Machines: []core.ClusterMachine{{ID: "m1", Name: "node-3", Gone: !reachable, Reachable: reachable}, {ID: "m2", Name: "node-2", Reachable: true}},
+			Services: []core.ClusterService{v}}}
+	}
+	lost := core.ClusterService{MachineID: "m1", Waiting: true}
+	due, failed := lost, lost
+	due.FailoverAt, failed.MoveError = time.Now().Add(12*time.Minute), "there is no backup of db\nand more"
+	next := func(want string) {
+		t.Helper()
+		if p, _ := b.next(want); p.Tag != "server-m1" || !strings.Contains(p.Body, want) {
+			t.Errorf("payload %+v", p)
+		}
+	}
+	e.bus.Publish(core.TopicClusters, view(false, due))
+	next("Proj p1: db starts from its latest backup in about 12 min unless the server answers.")
+	e.bus.Publish(core.TopicClusters, view(false, failed))
+	next("Proj p1: db could not start from its backup: there is no backup of db.")
+	e.bus.Publish(core.TopicClusters, view(false, failed))
+	b.none("the same failure")
+	moved := core.ClusterService{MachineID: "m2", Restored: &core.ServiceRestored{MachineID: "m1", Machine: "node-3", Backup: time.Date(2026, 12, 25, 4, 30, 0, 0, time.UTC)}}
+	e.bus.Publish(core.TopicClusters, view(false, moved))
+	next("Proj p1: db runs elsewhere with its backup of 25 Dec 04:30 UTC. What was written there since is lost.")
+	e.bus.Publish(core.TopicClusters, view(true, moved))
+	b.none("the old server is back")
+}
+
+func TestPushLostServerOnlyToWhoSeesClusters(t *testing.T) {
+	e, _ := pushEnv(t)
+	for role, want := range map[access.Role]bool{access.RoleAdmin: true, access.RoleMaintainer: true, access.RoleMember: false} {
+		if got := e.srv.visible(t.Context(), access.User{ID: "x", Role: role}, core.TopicClusters, []core.ClusterView{}); got != want {
+			t.Errorf("%s: %v", role, got)
+		}
+	}
 }

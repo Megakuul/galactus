@@ -5,8 +5,7 @@ bubblewrap 0.13.1 (devshell), systemd 262. Everything under "What was
 observed" was run on that machine; nothing else was.
 
 Revised the same day in the second wave (explicit PATH, attached files, the
-proxy) and again after the security review (`docs/security-review.md`,
-findings H1, H2 and M2): every session now has a network namespace of its
+proxy) and again after the security review (findings H1, H2 and M2): every session now has a network namespace of its
 own by default, a CLI config directory of its own, and no nix daemon unless
 asked for. None of the new parts was run under the hardened systemd unit of
 `nix/module.nix`; they were run from a login session.

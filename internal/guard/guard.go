@@ -45,8 +45,9 @@ type Service struct {
 	log    *slog.Logger
 	now    func() time.Time
 
-	// OnBlock ends what a user who was just blocked has under way: logins,
-	// sessions, jobs. Set before use; each runs whatever the others do.
+	// OnBlock ends what a user who was just blocked, disabled or removed has
+	// under way: logins, sessions, jobs. Set before use; each runs whatever
+	// the others do.
 	OnBlock []func(ctx context.Context, userID string)
 
 	mu sync.Mutex // one change of the reports at a time
@@ -96,13 +97,20 @@ func (s *Service) Violation(ctx context.Context, r core.GuardReport) error {
 	// Reported before anything is stopped: that takes a while.
 	ferr := s.File(ctx, r)
 	if err == nil {
-		var wg sync.WaitGroup
-		for _, f := range s.OnBlock {
-			wg.Go(func() { f(ctx, r.UserID) })
-		}
-		wg.Wait()
+		s.Stop(ctx, r.UserID)
 	}
 	return errors.Join(err, ferr)
+}
+
+// Stop ends what a user has under way who may not go on. It returns when that
+// is done, whether or not ctx ends meanwhile.
+func (s *Service) Stop(ctx context.Context, userID string) {
+	ctx = context.WithoutCancel(ctx)
+	var wg sync.WaitGroup
+	for _, f := range s.OnBlock {
+		wg.Go(func() { f(ctx, userID) })
+	}
+	wg.Wait()
 }
 
 // File implements core.Guard.
@@ -114,6 +122,7 @@ func (s *Service) File(ctx context.Context, r core.GuardReport) error {
 	if r.At.IsZero() {
 		r.At = s.now().UTC()
 	}
+	r.Held = r.Held && len(r.Text) <= maxText // half a message is none
 	r.Text, r.Reason = cut(r.Text, maxText), cut(r.Reason, maxReason)
 	if u, err := s.access.User(ctx, r.UserID); err == nil {
 		r.UserName, r.Role = u.Name, string(u.Role)
@@ -201,6 +210,35 @@ func (s *Service) Close(ctx context.Context, id, by string) (core.GuardReport, e
 	return s.closeLocked(ctx, all[i], by)
 }
 
+// Deliver hands the message of an open report to deliver and closes the
+// report: an administrator found that the check stopped it by mistake.
+func (s *Service) Deliver(ctx context.Context, id, by string, deliver func(core.GuardReport) error) (core.GuardReport, error) {
+	s.mu.Lock() // so that it is delivered once
+	defer s.mu.Unlock()
+	all, err := s.Reports(ctx)
+	if err != nil {
+		return core.GuardReport{}, err
+	}
+	i := slices.IndexFunc(all, func(r core.GuardReport) bool { return r.ID == id })
+	switch {
+	case i < 0:
+		return core.GuardReport{}, fmt.Errorf("report %q: %w", id, core.ErrNotFound)
+	case !all[i].Held:
+		return all[i], fmt.Errorf("%w: no message waits in this report", core.ErrConflict)
+	case s.Barred(ctx, all[i].UserID):
+		return all[i], fmt.Errorf("%w: whoever wrote the message is blocked, disabled or removed; unblock them first", core.ErrConflict)
+	}
+	if err := deliver(all[i]); err != nil {
+		return all[i], err
+	}
+	r := all[i]
+	r.Held = false
+	if !r.Closed.IsZero() {
+		return r, s.put(ctx, r) // unblocking its author had closed it
+	}
+	return s.closeLocked(ctx, r, by)
+}
+
 func (s *Service) closeLocked(ctx context.Context, r core.GuardReport, by string) (core.GuardReport, error) {
 	if !r.Closed.IsZero() {
 		return r, nil
@@ -217,7 +255,7 @@ func (s *Service) DropProject(ctx context.Context, projectID string) error {
 	all, err := s.Reports(ctx)
 	for _, r := range all {
 		if r.ProjectID == projectID {
-			r.ProjectID, r.SessionID, r.Text = "", "", ""
+			r.ProjectID, r.SessionID, r.Text, r.Held = "", "", "", false
 			err = errors.Join(err, s.put(ctx, r))
 		}
 	}

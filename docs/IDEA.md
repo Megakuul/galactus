@@ -24,7 +24,8 @@ it happens to run on.
   points. Nothing may reduce what the raw agent can do.
 - **Keep the knowledge.** Every project carries its current idea, requirements,
   status and decisions as plain files in its repository, so any model can pick
-  the project up, and the work reaches GitHub as pull requests.
+  the project up, and the work reaches GitHub: on the default branch, or as pull requests if the
+  project is set so.
 
 ## Priorities
 

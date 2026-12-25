@@ -75,6 +75,7 @@ type invite struct {
 	Name      string    `json:"name"`
 	Role      string    `json:"role"`
 	By        string    `json:"invited_by"`
+	User      string    `json:"user_id,omitempty"` // the existing user it is for
 	CreatedAt time.Time `json:"created_at"`
 	ExpiresAt time.Time `json:"expires_at"`
 }
@@ -627,6 +628,28 @@ func (s *server) accessRoutes(api apiFunc) {
 		return empty{}, nil
 	})
 
+	newInvite := func(r *http.Request, inv *invite) any {
+		token := strings.ToLower(base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(randBytes(20)))
+		sum := sha256.Sum256([]byte(token))
+		now := time.Now().UTC()
+		inv.ID, inv.By, inv.CreatedAt, inv.ExpiresAt = hex.EncodeToString(sum[:])[:16], s.userL(r).ID, now, now.Add(inviteTTL)
+		s.invites[token] = inv
+		// Shown once. In the fragment, so it reaches no request log.
+		return obj{"invite": inv, "token": token, "url": "http://" + r.Host + "/#/invite/" + token}
+	}
+	api("POST /users/{id}/passkey-link", func(r *http.Request) (any, error) {
+		if err := s.fresh(r); err != nil {
+			return nil, err
+		}
+		u := s.users[r.PathValue("id")]
+		if u == nil {
+			return nil, notFound("user")
+		}
+		if !u.active() {
+			return nil, conflict("%s is disabled or blocked and could not log in with it", u.Name)
+		}
+		return newInvite(r, &invite{Name: u.Name, Role: u.Role, User: u.ID}), nil
+	})
 	api("GET /invites", func(r *http.Request) (any, error) {
 		out := []*invite{}
 		for token, inv := range s.invites {
@@ -660,13 +683,7 @@ func (s *server) accessRoutes(api apiFunc) {
 		if !validRole(in.Role) {
 			return nil, invalid("invalid: role %q (want admin, maintainer, member or guest)", in.Role)
 		}
-		token := strings.ToLower(base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(randBytes(20)))
-		sum := sha256.Sum256([]byte(token))
-		now := time.Now().UTC()
-		inv := &invite{ID: hex.EncodeToString(sum[:])[:16], Name: name, Role: in.Role, By: s.userL(r).ID, CreatedAt: now, ExpiresAt: now.Add(inviteTTL)}
-		s.invites[token] = inv
-		// Shown once. In the fragment, so it reaches no request log.
-		return obj{"invite": inv, "token": token, "url": "http://" + r.Host + "/#/invite/" + token}, nil
+		return newInvite(r, &invite{Name: name, Role: in.Role}), nil
 	})
 	api("DELETE /invites/{id}", func(r *http.Request) (any, error) {
 		for token, inv := range s.invites {

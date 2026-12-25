@@ -249,18 +249,17 @@ func (s *Service) plan(ctx context.Context, set core.AutoIdeaSettings) (plan, er
 			auto[i.SessionID] = true
 		}
 	}
-	onAccount, inProject := map[string]int{}, map[string]int{} // of those that count as p.working
+	inProject := map[string]int{} // of those that count as p.working
 	beside := map[string][]core.Session{}
-	atWork := map[string]int{} // sessions on an account, whoever started them
+	onAccount := map[string]int{} // whoever started them: the user's own work needs its share as well
 	for _, x := range sessions {
 		if !x.Working(now) && !s.deps.Sessions.Continuing(x.ID) {
 			continue
 		}
 		beside[x.ProjectID] = append(beside[x.ProjectID], x)
-		atWork[x.AccountID]++
+		onAccount[x.AccountID]++ // the user's own work needs its share as well
 		if auto[x.ID] {
 			p.working++
-			onAccount[x.AccountID]++
 			inProject[x.ProjectID]++
 		}
 	}
@@ -282,7 +281,7 @@ func (s *Service) plan(ctx context.Context, set core.AutoIdeaSettings) (plan, er
 
 	load := func() {
 		for i := range accounts {
-			accounts[i].Usage.WorkingSessions = atWork[accounts[i].ID]
+			accounts[i].Usage.WorkingSessions = onAccount[accounts[i].ID]
 		}
 	}
 	accounts = slices.Clone(accounts)
@@ -366,7 +365,6 @@ func (s *Service) plan(ctx context.Context, set core.AutoIdeaSettings) (plan, er
 			default:
 				working++
 				onAccount[acc.ID]++
-				atWork[acc.ID]++
 				load()
 				inProject[i.ProjectID]++
 				it.account, it.beside = acc, beside[i.ProjectID]

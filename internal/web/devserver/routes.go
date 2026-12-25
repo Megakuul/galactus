@@ -436,6 +436,29 @@ func (s *server) routes(mux *http.ServeMux) {
 		s.publish(core.TopicIdea, i)
 		return i, nil
 	})
+	api("POST /ideas/{id}/done", func(r *http.Request) (any, error) {
+		var in struct {
+			Done *bool `json:"done"`
+		}
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		i := s.ideas[r.PathValue("id")]
+		switch {
+		case i == nil:
+			return nil, notFound("idea")
+		case in.Done == nil:
+			return nil, invalid("done is required")
+		case i.SessionID == "":
+			return nil, conflict("the idea has not been started")
+		}
+		i.Done = ""
+		if *in.Done {
+			i.Done = core.IdeaDoneUser
+		}
+		s.publish(core.TopicIdea, i)
+		return i, nil
+	})
 	api("POST /ideas/{id}/start", func(r *http.Request) (any, error) {
 		// Besides project_id the optional agent, account_id, model, effort
 		// and title of StartSession (Revision 4), and what to tell the
@@ -451,7 +474,7 @@ func (s *server) routes(mux *http.ServeMux) {
 		if i == nil {
 			return nil, notFound("idea")
 		}
-		if i.SessionID != "" {
+		if ss := s.sess[i.SessionID]; ss != nil && ss.State != core.SessionClosed {
 			return nil, conflict("the idea was already started")
 		}
 		if in.ProjectID == "" {
@@ -482,7 +505,7 @@ func (s *server) routes(mux *http.ServeMux) {
 		if err != nil {
 			return nil, err
 		}
-		i.ProjectID, i.SessionID = in.ProjectID, ss.ID
+		i.ProjectID, i.SessionID, i.Done = in.ProjectID, ss.ID, ""
 		s.publish(core.TopicIdea, i)
 		return ss, nil
 	})

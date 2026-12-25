@@ -53,6 +53,27 @@ func TestHeadroomStopsTurn(t *testing.T) {
 	h.waitState(s.ID, core.SessionIdle)
 }
 
+// TestHeadroomMovesOn: when only what the owner keeps free is left of the
+// week, the session goes on with another account, once and without repeating it.
+func TestHeadroomMovesOn(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	s := h.start(core.StartSession{Prompt: "sleep"})
+	h.waitEvent(s.ID, 0, core.EventAssistant, "working")
+	h.setUsage("claude-a", 20, core.Usage{WindowPercent: 10, WeeklyPercent: 85, WindowResets: time.Now().Add(time.Hour), WeeklyResets: time.Now().Add(72 * time.Hour)})
+	h.waitEvent(s.ID, 0, core.EventState, "keeps free until")
+	cont := h.waitEvent(s.ID, 0, core.EventUser, "cut off")
+	h.waitEvent(s.ID, cont.Seq, core.EventAssistant, "")
+	h.send(s.ID, "say:more")
+	h.waitEvent(s.ID, cont.Seq, core.EventAssistant, `"more"`)
+	if got := h.waitState(s.ID, core.SessionIdle); got.AccountID != "claude-b" {
+		t.Errorf("account %s", got.AccountID)
+	}
+	time.Sleep(5 * limitPoll)
+	if n := h.count(s.ID, core.EventState, "keeps free until"); n != 1 {
+		t.Errorf("said %d times that it goes on", n)
+	}
+}
+
 // TestHeadroomInsist: a message waits, sent now it is delivered and the
 // session keeps working until the reset; another limit stops it again.
 func TestHeadroomInsist(t *testing.T) {

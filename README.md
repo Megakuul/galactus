@@ -30,25 +30,23 @@ backups.
 
 ## What works today, and what does not yet
 
-Galactus has not been installed on a real server yet, and no agent has done
-real work through it. Everything below "works" in the sense that it is
-implemented and passes tests in this repository, on Linux. `docs/STATUS.md`
-says how each part was tested; `docs/REQUIREMENTS.md` gives the state of
-every requirement.
+Galactus runs on a real server and builds itself there every day.
+`docs/STATUS.md` says where it stands and what is missing;
+`docs/REQUIREMENTS.md` says for every requirement what is built, tested with
+stand-ins and seen for real; `docs/VERIFIED.md` says how it was tried.
 
 Implemented and tested:
 
 - Sessions: an agent CLI in a bubblewrap sandbox with CPU and memory caps,
   message queue, interrupt, attach in a web terminal, questions to an inbox,
   end-of-turn check of the memory files, usage limits with automatic
-  continuation, handoff to another account. Tested with a fake CLI, and
-  with the real Claude Code and Antigravity binaries against mock model
-  APIs.
-- Account pool: choice of account by remaining usage, limits and their
-  reset times.
+  continuation, handoff to another account. In daily use with real Claude
+  subscriptions.
+- Account pool: choice of account by what is really left (plan size times free
+  share), limits and their reset times.
 - Projects: bare repository per project, one clone and branch per session,
-  pull requests through galactusd (the token never enters a session),
-  global defaults repository. Tested against a fake GitHub.
+  delivery to the default branch or as a pull request through galactusd (the token never enters a session),
+  global defaults repository.
 - Linux nodes: enrolment, capability probe, jobs in rootless podman or
   natively, live core and memory limits, pause, incremental workspace sync,
   Nix devShells, detached jobs, previews, screenshots.
@@ -64,26 +62,17 @@ Implemented and tested:
 
 Experimental, untested, or missing:
 
-- **No agent CLI has completed a turn with a real subscription.** Logins
-  through the web terminal, real usage limits and real usage numbers are
-  unverified. Codex and Gemini CLI have not run a successful turn at all,
-  even against a mock.
-- **macOS and Windows helpers cross-compile but have never run** on a real
-  machine; neither has the Windows toolchain support (Scoop).
+- **Codex and Antigravity** have done delegated tasks with real
+  subscriptions, but no long sessions; a real usage limit was not seen yet.
+- **Windows tools** (`scoopfile.json`) were never tried on a real machine; the
+  helper itself runs there and takes jobs.
 - **The Windows VM** on Linux nodes is experimental: the host side (QEMU,
   limits) was run, the guest side never, and it is driven by hand with
   `galactus-winvm`, not by the helper or the UI.
 - **The Discord bot** was tested against a fake Discord API only.
-- **Not safe to expose yet.** The security review of 2026-12-21
-  (`docs/security-review.md`) found a probable sandbox escape and three
-  high-severity issues; fix them before a public installation with real
-  credentials.
-- The full stack together: galactusd was rewired into `internal/app` on
-  2026-12-21 and starts (checked locally), but the full-stack VM test
-  (`vm-galactus`) and the end-to-end tests have not been recorded passing.
 - The sandbox's egress allowlist is off by default and experimental.
 - Not built: live screen streaming with input, a secrets store for
-  projects, building deployments on a node, an MCP server for agents.
+  projects, building deployments on a node.
 - No measurement of how many sessions fit on 4 vCPU / 8 GB.
 
 ## Quick start (local, for trying it)
@@ -156,7 +145,9 @@ OS, clusters and backups: [docs/deploy.md](docs/deploy.md).
 | [docs/API.md](docs/API.md) | HTTP API between server and web UI |
 | [docs/IDEA.md](docs/IDEA.md), [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md), [docs/DECISIONS.md](docs/DECISIONS.md) | why and what |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | how it is built |
-| [docs/STATUS.md](docs/STATUS.md) | what is verified, what is not, what is next |
+| [docs/STATUS.md](docs/STATUS.md) | where it stands, what is missing, what is next |
+| [docs/REQUESTS.md](docs/REQUESTS.md) | what the owner asked for, and what is open |
+| [docs/VERIFIED.md](docs/VERIFIED.md) | what was tried for each feature, and how |
 | [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) | rules and test commands |
 | [docs/spikes/](docs/spikes/) | research behind the decisions: agent CLIs, sandbox, previews, Firecracker, Windows VM |
 

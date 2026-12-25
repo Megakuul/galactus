@@ -1,27 +1,25 @@
-// The home screen's data: what needs the user now, and what happened since
-// they last looked, grouped by project. Composed from the collections the
-// app already holds (there is no /overview route in docs/API.md); if the
-// server grows one, only core/data.js has to change. Pure.
+// The home screen's data: what needs the user now, which turns finished, and
+// what happened since they last looked, grouped by project. Composed from the
+// collections the app holds; GET /overview only fills them faster. Pure.
 
 import { isZeroTime } from './format.js';
 import { needsLogin } from './usage.js';
+import { lostServers } from './cluster.js';
 
 const ts = (t) => (isZeroTime(t) ? 0 : new Date(t).getTime());
 
-/**
- * @param {{sessions, questions, accounts, projects, pullRequests, deployments, ideas, nodes}} d arrays
- * @param {{since: number, seen: Record<string,string>, now?: number}} opts
- *   since: epoch ms the digest starts at; seen: sessionID -> updated_at last looked at
- */
-export function buildOverview(d, opts) {
-  const now = opts.now ?? Date.now();
-  const since = opts.since || 0;
-  const seen = opts.seen || {};
-  const projects = new Map((d.projects || []).map((p) => [p.id, p]));
-  const sessions = (d.sessions || []).filter((s) => s);
-  const byID = new Map(sessions.map((s) => [s.id, s]));
+/** A deployment that failed longer ago than this is no news any more. */
+const FAILED_FOR = 7 * 86_400_000;
 
-  // ------------------------------------------------------------ needs me
+/**
+ * What waits for the user: questions, lost logins and servers, failures and
+ * limits, the most urgent first. A finished turn does not, see finishedTurns.
+ * @param {{sessions, questions, accounts, deployments, clusters}} d arrays
+ * @param {{seen?: Record<string,string>, now?: number}} opts
+ *   seen: 'd:' + deploymentID -> ended_at of failures the user has put aside
+ */
+export function needsOf(d, { seen = {}, now = Date.now() } = {}) {
+  const byID = new Map((d.sessions || []).map((s) => [s.id, s]));
   const needs = [];
   for (const q of d.questions || []) {
     if (q.answered) continue;
@@ -31,22 +29,36 @@ export function buildOverview(d, opts) {
   for (const a of d.accounts || []) {
     if (needsLogin(a)) needs.push({ kind: 'login', key: 'a:' + a.id, time: ts(a.info && a.info.checked_at), account: a, rank: 0 });
   }
-  for (const s of sessions) {
+  for (const l of lostServers(d.clusters || [])) needs.push({ kind: 'server', key: 'm:' + l.machine.id, time: ts(l.machine.last_seen), ...l, rank: 0 });
+  for (const s of d.sessions || []) {
     if (s.state === 'failed') needs.push({ kind: 'failed', key: 's:' + s.id, time: ts(s.updated_at), session: s, projectID: s.project_id, rank: 1 });
     else if (s.state === 'limited') needs.push({ kind: 'limited', key: 's:' + s.id, time: ts(s.updated_at), session: s, projectID: s.project_id, until: s.limited_until, rank: 2 });
-    else if (s.state === 'idle') {
-      const last = seen[s.id];
-      if (!last || ts(s.updated_at) > ts(last)) needs.push({ kind: 'review', key: 's:' + s.id, time: ts(s.updated_at), session: s, projectID: s.project_id, rank: 3 });
-    }
   }
   for (const dep of d.deployments || []) {
-    if (dep.state !== 'failed' || ts(dep.ended_at) < since) continue;
+    if (dep.state !== 'failed' || now - ts(dep.ended_at) > FAILED_FOR || seen['d:' + dep.id]) continue;
     // A later deployment to the same cluster supersedes the failure.
-    const later = (d.deployments || []).some((o) => o.project_id === dep.project_id && o.cluster_id === dep.cluster_id && ts(o.started_at) > ts(dep.started_at));
+    const later = d.deployments.some((o) => o.project_id === dep.project_id && o.cluster_id === dep.cluster_id && ts(o.started_at) > ts(dep.started_at));
     if (later) continue;
     needs.push({ kind: 'deploy-failed', key: 'd:' + dep.id, time: ts(dep.ended_at), deployment: dep, projectID: dep.project_id, rank: 1 });
   }
-  needs.sort((a, b) => a.rank - b.rank || b.time - a.time);
+  return needs.sort((a, b) => a.rank - b.rank || b.time - a.time);
+}
+
+/** The sessions whose last answer nobody has looked at, newest first. */
+export function finishedTurns(sessions, seen = {}) {
+  return sessions.filter((s) => s.state === 'idle' && (!seen[s.id] || ts(s.updated_at) > ts(seen[s.id]))).sort((a, b) => ts(b.updated_at) - ts(a.updated_at));
+}
+
+/**
+ * @param {{sessions, accounts, projects, pullRequests, deployments, ideas, nodes}} d arrays
+ * @param {{since: number, now?: number}} opts since: epoch ms the digest starts at
+ */
+export function buildOverview(d, opts) {
+  const now = opts.now ?? Date.now();
+  const since = opts.since || 0;
+  const projects = new Map((d.projects || []).map((p) => [p.id, p]));
+  const sessions = (d.sessions || []).filter((s) => s);
+  const byID = new Map(sessions.map((s) => [s.id, s]));
 
   // -------------------------------------------------------------- limits
   const limits = (d.accounts || [])
@@ -100,11 +112,9 @@ export function buildOverview(d, opts) {
   const running = sessions.filter((s) => s.state === 'running').length;
   const nodesOnline = (d.nodes || []).filter((n) => n.online).length;
   return {
-    needs, limits, digest,
+    limits, digest,
     stats: {
       running,
-      waiting: needs.filter((n) => n.kind === 'question').length,
-      review: needs.filter((n) => n.kind === 'review').length,
       nodesOnline,
       nodesTotal: (d.nodes || []).length,
       jobs: (d.nodes || []).reduce((n, node) => n + ((node.online && node.load && node.load.running_jobs) || 0), 0),

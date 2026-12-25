@@ -8,8 +8,8 @@ import * as data from '../../core/data.js';
 import { scope } from '../../core/store.js';
 import { sheet, busy, button, copyButton, errorBox, pill, spinner, countdown, timeEl, toast } from '../../ui/kit.js';
 import { fmtTime, isZeroTime } from '../../lib/format.js';
-import { advised, everyServer } from '../../lib/dns.js';
-import { certificateStatus, checkStatus, domainsOf, needsRecords, stepMark, stepTitle } from '../../lib/domains.js';
+import { everyServer } from '../../lib/dns.js';
+import { certificateOf, certificateStatus, checkStatus, domainsOf, needsRecords, stepMark, stepTitle } from '../../lib/domains.js';
 
 const serviceNow = (v) => data.clusters.get(v.cluster_id)?.services.find((o) => o.id === v.id);
 
@@ -36,8 +36,8 @@ export function domainList() {
 
 const value = (text, what) => h('span', { class: 'dns-value' }, h('code', null, text), copyButton(text, what));
 
-function recordTable(check, machines, wild) {
-  const records = wild ? everyServer(machines, check.records) : advised(machines, check.records);
+function recordTable(check, machines) {
+  const records = everyServer(machines, check.records);
   if (!records.length) return null;
   return h('div', null, h('h3', { class: 'dm-title' }, records.length > 1 ? 'Records to create' : 'Record to create'),
     h('div', { class: 'dns-box' }, h('table', { class: 'dns' },
@@ -61,10 +61,7 @@ export function openDomainCheck(service, domain) {
     let check = null;
     let turn = 0;
 
-    const certificate = () => {
-      const c = serviceNow(service)?.certificate;
-      return c?.domain === domain ? c : null;
-    };
+    const certificate = () => certificateOf(serviceNow(service), domain);
     const step = (name, mark, detail, hint) => h('li', { class: 'dm-step', dataset: { tone: mark[1] } }, mark[0] ? icon(mark[0]) : spinner(),
       h('div', null, h('b', null, stepTitle(name)), h('p', null, detail), hint ? h('p', { class: 'dm-hint' }, hint) : null));
 
@@ -74,7 +71,7 @@ export function openDomainCheck(service, domain) {
       if (check) {
         mount(state, pill(...checkStatus(check)), h('span', { class: 'faint small' }, timeEl(check.checked_at, { prefix: 'checked ' })));
         mount(steps, check.steps.map((x) => step(x.name, stepMark(x.state), x.detail, x.state === 'ok' ? '' : x.hint)));
-        mount(records, needsRecords(check) ? recordTable(check, machines, check.record.startsWith('*.')) : null);
+        mount(records, needsRecords(check) ? recordTable(check, machines) : null);
       }
       const served = check?.certificate;
       const kept = c && !isZeroTime(c.ends_at) ? c : null;
@@ -86,7 +83,7 @@ export function openDomainCheck(service, domain) {
         c && !isZeroTime(c.next_try_at) ? [h('dt', null, 'Tried again'), h('dd', null, countdown(c.next_try_at, { prefix: 'in ', done: 'now' }))] : null,
       ].filter(Boolean);
       mount(cert, facts.length ? [h('h3', { class: 'dm-title' }, 'Certificate'), h('dl', { class: 'kv' }, facts),
-        h('p', { class: 'faint small dm-foot' }, c && !kept ? 'Galactus orders it by itself as soon as the domain leads to the cluster.' : c ? 'Galactus renews it by itself when a third of its life is left.' : 'The server renews it by itself.')] : null);
+        h('p', { class: 'faint small dm-foot' }, c && !kept ? `Galactus orders it by itself as soon as the domain leads to the cluster.${served ? ' Until then visitors get the one above.' : ''}` : c ? 'Galactus renews it by itself when a third of its life is left.' : 'The server renews it by itself.')] : null);
       reissue.hidden = !c;
       reissue.disabled = c?.state === 'ordering';
       reissue.lastChild.textContent = c?.state === 'ordering' ? 'Ordering…' : kept ? 'Reissue certificate' : 'Order certificate now';
@@ -112,7 +109,7 @@ export function openDomainCheck(service, domain) {
     };
     const again = button('Check again', { icon: 'refresh', onclick: () => busy(again, run) });
     const reissue = button('Reissue certificate', { icon: 'shield', onclick: () => busy(reissue, async () => {
-      await api.clusters.reissue(service.id);
+      await api.clusters.reissue(service.id, domain);
       toast(`Ordering a certificate for ${domain}`);
       await data.refresh('clusters');
     }, err) });

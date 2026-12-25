@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { Timeline, activity, search, splitAttachments, touchedFiles, stepSummary, toolsIn, preparing } from '../ui/static/js/lib/timeline.js';
+import { Timeline, activity, search, splitAttachments, touchedFiles, stepSummary, toolsIn, preparing, noteParts } from '../ui/static/js/lib/timeline.js';
 
 // The golden files of internal/agent are what each CLI adapter really
 // produces: "kind   {json}" per line. Upper-case lines are adapter metadata.
@@ -273,4 +273,29 @@ test('reducing a few thousand events is fast', () => {
   const tl = build(events);
   assert.equal(tl.items.length, 2000);
   assert.ok(performance.now() - t0 < 500);
+});
+
+test('a sub-agent in the background works until its task has ended', () => {
+  const use = ev(1, 'tool_use', { id: 'a', name: 'Agent', input: { description: 'Look', prompt: 'p' } });
+  const start = ev(2, 'state', { state: 'running', detail: 'background work started: Look', task: { id: 't', status: 'started', tool_use_id: 'a' } });
+  const launched = ev(3, 'tool_result', { id: 'a', output: [{ type: 'text', text: 'Async agent launched successfully. agentId: t' }] });
+  const tl = build([use, start, launched, ev(4, 'assistant', { text: 'waiting for it' })]);
+  assert.deepEqual(tl.agents().map((t) => t.id), ['a']);
+  tl.add(ev(9, 'state', { state: 'running', detail: 'background work completed: found', task: { id: 't', status: 'completed', tool_use_id: 'a' } }));
+  assert.equal(tl.agents().length, 0);
+  assert.equal(tl.tools.get('a').isError, false);
+  assert.equal(tl.tools.get('a').endTime, ev(9).time);
+  const failed = build([use, start, launched, ev(4, 'state', { state: 'running', task: { id: 't', status: 'failed', tool_use_id: 'a' } })]);
+  assert.equal(failed.tools.get('a').isError, true);
+  // The process ended: nothing works any more.
+  assert.equal(build([use, start, launched, ev(4, 'state', { state: 'limited' })]).agents().length, 0);
+});
+
+test('what Galactus writes to the agent is not shown as the words of the user', () => {
+  const tl = build([ev(1, 'user', { text: 'Build it', id: 'a', by: 'u' }), ev(2, 'user', { text: 'Galactus was restarted. The work goes on.\n\nBuild it', id: 'b', auto: true })]);
+  assert.deepEqual(tl.items.map((i) => i.type), ['user', 'system']);
+  assert.equal(tl.turns.length, 1);
+  assert.deepEqual(noteParts(tl.items[1].text), { title: 'Galactus was restarted', body: 'The work goes on.\n\nBuild it' });
+  assert.deepEqual(noteParts('The user answered:\n\nyes'), { title: 'The user answered', body: 'yes' });
+  assert.deepEqual(noteParts('See docs/STATUS.md now'), { title: 'See docs/STATUS.md now', body: '' });
 });

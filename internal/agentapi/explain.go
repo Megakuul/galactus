@@ -25,8 +25,8 @@ func effectiveLimits(n core.Node) proto.Limits {
 func nodeView(n core.Node) wire.NodeView {
 	l := effectiveLimits(n)
 	v := wire.NodeView{Node: n, EffectiveLimits: l}
-	if !n.Online || l.Paused || n.Capabilities.RefusesJobs() {
-		return v
+	if !n.Online || l.Paused || n.Capabilities.RefusesJobs() || n.Load.Updating || n.Short(0) != "" {
+		return v // nothing starts there, so nothing is free
 	}
 	v.Free.Cores = max(l.Cores-n.Load.JobCores, 0)
 	var mem uint64
@@ -123,8 +123,12 @@ func mismatches(n core.Node, needs core.JobNeeds) []string {
 			r = append(r, "no gpu with "+gpuNeedText(needs)+" (has "+gpuList(c.GPUs)+")")
 		}
 	}
-	if needs.Display && len(c.Displays) == 0 {
-		r = append(r, "no display (headless)")
+	if needs.Display {
+		if len(c.Displays) == 0 {
+			r = append(r, "no display (headless)")
+		} else if why := c.DisplayRefusal(); why != "" {
+			r = append(r, why)
+		}
 	}
 	if needs.KVM && !c.KVM {
 		r = append(r, "no kvm")
@@ -263,9 +267,17 @@ func queueDetail(nodes []core.Node, needs core.JobNeeds, now time.Time) string {
 			continue
 		}
 		why := unavailable(n, now)
-		if why != "" {
+		switch {
+		case why != "":
 			blocked++
-		} else {
+		case n.Load.DiskLow:
+			why = "short of disk space and takes no jobs until some is freed"
+			blocked++
+		case n.Load.Updating:
+			why = "about to update its helper and takes no jobs until that is done"
+		case n.Short(0) != "":
+			why = "short of memory and takes no jobs until some is free"
+		default:
 			v := nodeView(n)
 			l := v.EffectiveLimits
 			why = fmt.Sprintf("busy (%g of %g cores and %s of %s memory free", round1(v.Free.Cores), l.Cores, wire.FormatBytes(v.Free.MemoryBytes), wire.FormatBytes(l.MemoryBytes))
@@ -273,12 +285,6 @@ func queueDetail(nodes []core.Node, needs core.JobNeeds, now time.Time) string {
 				why += fmt.Sprintf(", %d jobs running", n.Load.RunningJobs)
 			}
 			why += ")"
-			if short := n.Short(needs.MemoryBytes); short != "" {
-				why += " and short of " + short
-			}
-			if n.Load.Updating {
-				why += " and about to update its helper"
-			}
 		}
 		fit = append(fit, n.Name+" is "+why)
 	}
@@ -290,7 +296,7 @@ func queueDetail(nodes []core.Node, needs core.JobNeeds, now time.Time) string {
 		s += fmt.Sprintf(". %d other machine(s) do not fit the needs", other)
 	}
 	if blocked == len(fit) {
-		s += ". Nothing will start until the user brings one of them back: give up (Ctrl-C or --queue-timeout), and relax the needs or do other work meanwhile"
+		s += ". Nothing will start until the user brings one of them back or frees its disk: give up (Ctrl-C or --queue-timeout), and relax the needs or do other work meanwhile"
 	}
 	return s
 }

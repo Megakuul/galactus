@@ -22,7 +22,7 @@ import (
 // from refusals. One is remembered on the account until its reset. Another
 // account is never taken because of a refusal: Google's staff call that
 // rotating accounts to get past limits, and the owner wants to be asked
-// (D135). So the refusal goes back with the accounts that are left, `galactus
+// (D149). So the refusal goes back with the accounts that are left, `galactus
 // imagine` asks the user, and only their answer opens the next one. The answer
 // holds for the session as long as the refusal.
 

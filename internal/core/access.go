@@ -7,6 +7,9 @@ const (
 	KindProject = "project"
 	KindAccount = "account"
 	KindNode    = "node"
+	// KindCluster is owned and shared by nobody yet, so only administrators
+	// and maintainers may use one. The ID may be empty: any cluster.
+	KindCluster = "cluster"
 )
 
 // Access says what the users of the installation may use. It is asked by

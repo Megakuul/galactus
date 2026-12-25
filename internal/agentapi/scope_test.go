@@ -3,6 +3,9 @@ package agentapi
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/megakuul/galactus/internal/core"
@@ -59,3 +62,31 @@ func TestSessionSeesItsUsersNodes(t *testing.T) {
 		t.Fatalf("unrestricted list = %+v", list)
 	}
 }
+
+// A session whose user may not deploy in the console gets nowhere near a
+// cluster; one that works for nobody in particular is not restricted.
+func TestDeployingTakesTheRight(t *testing.T) {
+	calls := map[string]func(*session, http.ResponseWriter, *http.Request){
+		"clusters": (*session).handleClusters, "deploy": (*session).handleDeploy, "rollback": (*session).handleRollback,
+		"deployments": (*session).handleDeployments, "deployment": (*session).handleDeployment, "logs": (*session).handleDeploymentLogs,
+		"backups": (*session).handleBackups, "backup": (*session).handleBackup,
+	}
+	run := func(actor, name string) *httptest.ResponseRecorder {
+		ss := &session{srv: &Server{deps: Deps{Deployments: noClusters{}, Access: scopeAccess{actor: actor}}}, s: core.Session{ID: "s1", ProjectID: "p1"}}
+		w := httptest.NewRecorder()
+		calls[name](ss, w, httptest.NewRequest("POST", "/", strings.NewReader(`{"cluster":"prod"}`)))
+		return w
+	}
+	for name := range calls {
+		if w := run("bob", name); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "ask an administrator or maintainer") {
+			t.Errorf("%s: %d %s", name, w.Code, w.Body)
+		}
+	}
+	if w := run("", "clusters"); w.Code != http.StatusOK {
+		t.Errorf("without a user: %d %s", w.Code, w.Body)
+	}
+}
+
+type noClusters struct{ core.Deployments }
+
+func (noClusters) Clusters(context.Context) ([]core.ClusterView, error) { return nil, nil }

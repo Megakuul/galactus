@@ -1,6 +1,7 @@
-// Package disk watches the free space of the control plane's data directory
-// (decision D83). A full disk stops every session and the database at once,
-// so the console warns early, and below a second level nothing new starts.
+// Package disk watches the free space of the control plane's disks (decision
+// D83). A full main disk stops every session and the database at once, so the
+// console warns early, and below a second level nothing new starts. A further
+// disk stops the sessions that have files on it, and gets nothing new.
 package disk
 
 import (
@@ -9,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -36,12 +38,19 @@ type publisher interface {
 type Guard struct {
 	// Free reads the free and the total space of the file system with path.
 	Free func(path string) (free, total uint64, err error)
-	// OnFull is called when space gets short of the lower limit, and not
-	// again before it was above the upper one. Set it before Run.
-	OnFull func(core.DiskStatus)
-	// OnLow is called while space on this disk is short of the upper limit, at most once
-	// an hour, to delete what can be made again. Set it before Run.
-	OnLow func()
+	// OnFull is called when space on a disk gets short of the lower limit, and
+	// not again before it was above the upper one. Set it before Run.
+	OnFull func(core.DiskSpace)
+	// OnLow is called while space on a disk (core.DiskSpace.Dir) is short of
+	// the upper limit, at most once an hour each, to delete what can be made
+	// again. Set it before Run.
+	OnLow func(dir string)
+	// Further lists the directories on further disks that are watched as
+	// well, one each. Set it before use.
+	Further func() []string
+	// Name says what people call the disk with such a directory. Set it
+	// before use.
+	Name func(dir string) string
 	// Places says where which kind of data is, for Usage. Set it before use.
 	Places func() []Place
 	// Extra lists directories on the further disks Galactus uses, one each,
@@ -53,19 +62,24 @@ type Guard struct {
 	dir   string
 	log   *slog.Logger
 
-	mu   sync.Mutex
-	last core.DiskLevel
-	told bool // OnFull was called for this shortage
+	mu    sync.Mutex
+	seen  map[string]*watched // by core.DiskSpace.Dir
+	usage core.DiskUsage
+}
+
+// watched is what look remembers of a disk.
+type watched struct {
+	level core.DiskLevel
+	told  bool // OnFull was called for this shortage
 	// lowAt is when OnLow was called last.
 	lowAt time.Time
-	usage core.DiskUsage
 }
 
 func New(store kv, bus publisher, dir string, log *slog.Logger) *Guard {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Guard{Free: free, store: store, bus: bus, dir: dir, log: log, last: core.DiskOK}
+	return &Guard{Free: free, store: store, bus: bus, dir: dir, log: log, seen: map[string]*watched{}}
 }
 
 func (g *Guard) settings(ctx context.Context) (core.DiskSettings, error) {
@@ -90,19 +104,43 @@ func (g *Guard) Status(ctx context.Context) (core.DiskStatus, error) {
 		return core.DiskStatus{Settings: set, Level: core.DiskUnknown}, err
 	}
 	st := core.DiskStatus{Settings: set, Level: core.DiskUnknown, CheckedAt: time.Now()}
-	if st.FreeBytes, st.TotalBytes, err = g.Free(g.dir); err != nil {
-		g.log.Warn("disk: free space cannot be read", "dir", g.dir, "err", err)
-		return st, nil
-	}
-	switch {
-	case st.FreeBytes < uint64(set.StopGB)*gib:
-		st.Level = core.DiskFull
-	case st.FreeBytes < uint64(set.WarnGB)*gib:
-		st.Level = core.DiskLow
-	default:
-		st.Level = core.DiskOK
+	st.Level, st.FreeBytes, st.TotalBytes = g.measureDisk(g.dir, set)
+	if g.Further != nil {
+		for _, dir := range g.Further() {
+			d := core.DiskSpace{Dir: dir, Name: dir}
+			if g.Name != nil {
+				d.Name = g.Name(dir)
+			}
+			d.Level, d.FreeBytes, d.TotalBytes = g.measureDisk(dir, set)
+			st.Further = append(st.Further, d)
+		}
 	}
 	return st, nil
+}
+
+func (g *Guard) measureDisk(dir string, set core.DiskSettings) (level core.DiskLevel, free, total uint64) {
+	free, total, err := g.Free(dir)
+	switch {
+	case err != nil:
+		g.log.Warn("disk: free space cannot be read", "dir", dir, "err", err)
+		return core.DiskUnknown, 0, 0
+	case free < uint64(set.StopGB)*gib:
+		level = core.DiskFull
+	case free < uint64(set.WarnGB)*gib:
+		level = core.DiskLow
+	default:
+		level = core.DiskOK
+	}
+	return level, free, total
+}
+
+// Keep is the lower limit in bytes: a disk with less free gets nothing new.
+func (g *Guard) Keep() uint64 {
+	set, err := g.settings(context.Background())
+	if err != nil {
+		return 0
+	}
+	return uint64(set.StopGB) * gib
 }
 
 // Configure stores the limits and applies them at once.
@@ -122,7 +160,8 @@ func (g *Guard) Configure(ctx context.Context, set core.DiskSettings) error {
 }
 
 // Refuse returns an error wrapping core.ErrNoSpace while nothing new may
-// start. In doubt it does not refuse.
+// start. In doubt it does not refuse. Only the main disk counts: with room
+// there, new work has a place however full the others are.
 func (g *Guard) Refuse(ctx context.Context) error {
 	st, err := g.Status(ctx)
 	if err != nil || st.Level != core.DiskFull {
@@ -157,31 +196,53 @@ func (g *Guard) look(ctx context.Context) {
 		}
 		return
 	}
+	disks := append([]core.DiskSpace{{Level: st.Level, FreeBytes: st.FreeBytes, TotalBytes: st.TotalBytes}}, st.Further...)
+	publish := false
+	var low, full []core.DiskSpace
 	g.mu.Lock()
-	changed := st.Level != g.last
-	g.last = st.Level
-	tell := st.Level == core.DiskFull && !g.told
-	switch st.Level {
-	case core.DiskFull:
-		g.told = true
-	case core.DiskOK:
-		g.told = false
+	for dir, w := range g.seen {
+		if !slices.ContainsFunc(disks, func(d core.DiskSpace) bool { return d.Dir == dir }) {
+			// Not in use any more, so what was said about it is over.
+			publish = publish || w.level != core.DiskOK
+			delete(g.seen, dir)
+		}
 	}
-	low := (st.Level == core.DiskLow || st.Level == core.DiskFull) && time.Since(g.lowAt) >= lowEvery
-	if low {
-		g.lowAt = time.Now()
+	for _, d := range disks {
+		w := g.seen[d.Dir]
+		if w == nil {
+			w = &watched{level: core.DiskOK}
+			g.seen[d.Dir] = w
+		}
+		short := d.Level == core.DiskLow || d.Level == core.DiskFull
+		if d.Level != w.level {
+			publish = true
+			g.log.Info("disk: free space", "disk", d.Name, "level", d.Level, "free", GB(d.FreeBytes), "total", GB(d.TotalBytes))
+		}
+		publish = publish || short
+		w.level = d.Level
+		if d.Level == core.DiskFull && !w.told {
+			w.told = true
+			full = append(full, d)
+		} else if d.Level == core.DiskOK {
+			w.told = false
+		}
+		if short && time.Since(w.lowAt) >= lowEvery {
+			w.lowAt = time.Now()
+			low = append(low, d)
+		}
 	}
 	g.mu.Unlock()
-	if low && g.OnLow != nil {
-		g.OnLow()
+	if g.OnLow != nil {
+		for _, d := range low {
+			g.OnLow(d.Dir)
+		}
 	}
-	if changed {
-		g.log.Info("disk: free space", "level", st.Level, "free", GB(st.FreeBytes), "total", GB(st.TotalBytes))
-	}
-	if changed || st.Level == core.DiskLow || st.Level == core.DiskFull {
+	if publish {
 		g.bus.Publish(core.TopicDisk, st)
 	}
-	if tell && g.OnFull != nil {
-		g.OnFull(st)
+	if g.OnFull != nil {
+		for _, d := range full {
+			g.OnFull(d)
+		}
 	}
 }

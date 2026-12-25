@@ -132,6 +132,57 @@ func TestLimitSharedAccount(t *testing.T) {
 	h.waitState(c.ID, core.SessionIdle)
 }
 
+// A session does not sit out a limit that is over: here another session has
+// worked on the account since.
+func TestLimitGoneEarly(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	a := h.start(core.StartSession{Prompt: "limit:3600"})
+	h.waitState(a.ID, core.SessionLimited)
+	h.m.continueLimited(time.Now())
+	if got, _ := h.m.Get(ctx, a.ID); got.State != core.SessionLimited {
+		t.Fatalf("went on during the limit: %+v", got)
+	}
+	// The percentages came with the limit; only the limit itself is left.
+	if err := h.accounts.ReportUsage(ctx, "claude-a", core.Usage{WindowPercent: 5, WeeklyPercent: 5}); err != nil {
+		t.Fatal(err)
+	}
+	h.m.accountWorked("claude-a", time.Now().Add(-time.Hour))
+	if h.accounts.usage("claude-a").LimitedUntil.IsZero() {
+		t.Fatal("a turn from before the limit took it off")
+	}
+	h.m.accountWorked("claude-a", time.Now())
+	h.waitEvent(a.ID, 0, core.EventState, "has lifted; the session continues")
+	h.waitState(a.ID, core.SessionIdle)
+}
+
+// A limit of days is not sat out while another account of the user has room,
+// except in a project that is tied to its account.
+func TestLongLimitMovesOn(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	s := h.start(core.StartSession{Prompt: "say:begun"})
+	h.waitState(s.ID, core.SessionIdle)
+	h.send(s.ID, "limit:100000")
+	h.waitEvent(s.ID, 0, core.EventState, "goes on with another Claude account")
+	h.waitEvent(s.ID, 0, core.EventState, "has no allowance left for this session. The session goes on with the Claude account")
+	cont := h.waitEvent(s.ID, 0, core.EventUser, "Your last turn was cut off")
+	h.waitEvent(s.ID, cont.Seq, core.EventAssistant, "")
+	if got := h.waitState(s.ID, core.SessionIdle); got.AccountID != "claude-b" {
+		t.Errorf("account %s", got.AccountID)
+	}
+
+	h.projects.mu.Lock()
+	h.projects.tied = "claude-b"
+	h.projects.mu.Unlock()
+	s = h.start(core.StartSession{Prompt: "say:begun", AccountID: "claude-b"})
+	h.waitState(s.ID, core.SessionIdle)
+	h.send(s.ID, "limit:100000")
+	h.waitState(s.ID, core.SessionLimited)
+	time.Sleep(5 * limitPoll)
+	if got, _ := h.m.Get(ctx, s.ID); got.State != core.SessionLimited || got.AccountID != "claude-b" {
+		t.Errorf("left the account its project is tied to: %+v", got)
+	}
+}
+
 func TestWindowDue(t *testing.T) {
 	now := time.Now()
 	ok := core.Account{KeepWindow: true, Info: core.AgentInfo{LoggedIn: true}, Usage: core.Usage{WeeklyPercent: 40, WeeklyResets: now.Add(50 * time.Hour)}}

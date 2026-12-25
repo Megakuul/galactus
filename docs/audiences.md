@@ -185,10 +185,9 @@ Limits, stated plainly:
 - The check looks at commits, pull request text and branch names. It does
   not read file contents: a code comment that says "written by an AI" is
   the agent's (and the rules') business.
-- The author of session commits is `git_name`/`git_email` from galactusd's
-  configuration, by default `galactus <galactus@localhost>`. Set them to
-  your own identity for hidden projects, or the commits still say where
-  they came from.
+- The author of session commits is the person who asked, with the name and
+  address from **Profile** (D80); without one, Galactus's own identity from
+  galactusd's configuration, which says where the commits came from.
 - Recognising attribution is pattern matching. A human co-author whose
   trailer reads exactly like an agent's (`Claude <...>`) is refused; a
   full name (`Claude Dupont <...>`) is not.

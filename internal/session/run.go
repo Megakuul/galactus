@@ -67,6 +67,7 @@ type message struct {
 
 // turn is the turn in progress.
 type turn struct {
+	begun     time.Time
 	interrupt chan struct{} // closed to ask the turn to stop
 	once      sync.Once
 	ended     chan struct{} // closed when the turn is over
@@ -110,6 +111,11 @@ type run struct {
 	// binds are mounted over directories of the account (bindPrivateDirs);
 	// under mu like configDir.
 	binds []sandbox.Bind
+	// leave is the account the next turn moves to, away from a long usage
+	// limit; under mu.
+	leave core.Picked
+	// left are the accounts it tried to leave, and when; under mu.
+	left map[string]time.Time
 	// noAttribution: see agent.Session.NoAttribution.
 	noAttribution bool
 	socket        string
@@ -690,6 +696,9 @@ func (r *run) runTurn(t *turn, msg message) {
 	}
 	r.mu.Unlock()
 	r.m.proved(r.id, r.acct().ID, finished)
+	if finished {
+		r.m.accountWorked(r.acct().ID, t.begun)
+	}
 	r.autoPush()
 	if !msg.Auto {
 		r.m.suspect(judged{source: core.GuardSession, projectID: r.session().ProjectID, sessionID: r.id, author: msg.Author, text: msg.Text}, end.Refusal)

@@ -70,6 +70,20 @@ export function audienceOf(id, profiles) {
 /** `ai_traces` with the empty value read as the default. */
 export const tracesOf = (value) => value || DEFAULT_TRACES;
 
+/**
+ * What to say beside the switch for the Assisted-by line about the projects
+ * that leave it out because they hide AI traces: {text, hiding}, or null when
+ * none does.
+ */
+export function assistedNote(projects) {
+  const all = (projects || []).filter((p) => !p.archived);
+  const hiding = all.filter((p) => tracesOf(p.ai_traces) !== 'visible');
+  if (!hiding.length) return null;
+  const where = hiding.length < all.length ? `${hiding.length} of your ${all.length} projects`
+    : all.length === 1 ? 'your only project' : `all ${all.length} of your projects`;
+  return { hiding, text: `No effect in ${where}, because AI traces are hidden there. That is the default for every project. To get the line, set AI traces to Visible in the project's settings; agents are then named as co-authors too.` };
+}
+
 /** `delivery` with the empty value read as the default: finished work is pushed to the default branch. */
 export const deliveryOf = (value) => value || DEFAULT_DELIVERY;
 

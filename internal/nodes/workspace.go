@@ -93,13 +93,25 @@ func (j *job) loadManifest(ctx context.Context) (*proto.Manifest, error) {
 	}
 	m.WorkspaceID = j.spec.WorkspaceID
 	blobs := make(map[string]bool, len(m.Files))
+	var size int64
 	for _, f := range m.Files {
+		size += f.Size
 		if f.SHA256 != "" {
 			blobs[f.SHA256] = true
 		}
 	}
 	j.manifest, j.blobs = &m, blobs
+	j.s.noteTreeSize(j.spec.WorkspaceID, size)
 	return j.manifest, nil
+}
+
+func (s *Service) noteTreeSize(workspace string, size int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.treeSize == nil || len(s.treeSize) > 4096 {
+		s.treeSize = map[string]int64{}
+	}
+	s.treeSize[workspace] = size
 }
 
 func (j *job) manifestWith(sha string) *proto.Manifest {

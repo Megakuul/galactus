@@ -707,7 +707,7 @@ func (a *auth) handleInvite(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusNotFound, "this invitation is not valid any more; ask for a new one")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"name": inv.Name, "role": inv.Role, "expires_at": inv.Expires})
+	writeJSON(w, http.StatusOK, map[string]any{"name": inv.Name, "role": inv.Role, "expires_at": inv.Expires, "existing": inv.User != ""})
 }
 
 func passkeyName(name string) string {
@@ -725,7 +725,7 @@ func (a *auth) handleRegisterBegin(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		SetupToken string `json:"setup_token"`
 		// Invite is an invitation token: the registration creates the
-		// invited user.
+		// invited user, or adds a passkey to the one it is for.
 		Invite string `json:"invite"`
 		Name   string `json:"name"`
 		// UserName is what the first user is called; "Admin" when empty.
@@ -759,6 +759,17 @@ func (a *auth) handleRegisterBegin(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		c.invite, c.userName = in.Invite, inv.Name
+		if inv.User != "" {
+			u, err := a.s.access.User(r.Context(), inv.User)
+			if err == nil {
+				user, err = a.waFor(r.Context(), u)
+			}
+			if err != nil {
+				a.fail(w, "loading user", err)
+				return
+			}
+			c.handle = user.id
+		}
 	case sess != nil:
 		// A new passkey is a permanent way in. Whoever holds only the
 		// session cookie must not be able to create one.

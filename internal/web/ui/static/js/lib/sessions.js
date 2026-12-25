@@ -11,12 +11,11 @@ export const SESSION_FILTERS = [
 export const startFilter = (saved) => (saved === 'needs' ? 'needs' : 'active');
 
 /**
+ * "Needs you" means the same as on Home: a finished turn does not.
  * @param {Set<string>} finished IDs of the finished sessions
- * @param {Record<string,string>} seen sessionID -> updated_at last looked at
- * "Needs you" has a finished session too while its last answer is unread.
  */
-export function filterSessions(list, filter, finished, seen = {}) {
+export function filterSessions(list, filter, finished) {
   if (filter === 'finished') return list.filter((s) => finished.has(s.id));
-  if (filter === 'needs') return list.filter((s) => ['waiting', 'failed', 'limited'].includes(s.state) || (s.state === 'idle' && seen[s.id] !== s.updated_at));
+  if (filter === 'needs') return list.filter((s) => ['waiting', 'failed', 'limited'].includes(s.state));
   return list.filter((s) => !finished.has(s.id));
 }

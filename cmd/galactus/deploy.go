@@ -198,8 +198,11 @@ Another service of the project is at $GALACTUS_<NAME>_ADDR (host:port).
 docs/cluster.md of Galactus has the details. Unknown fields are errors, and a
 rejected file is answered with the field and what is allowed. Always declare a health_path:
 without one, "live" only means that the program runs. A service that is not
-declared any more is stopped. A domain must point at the cluster's machines,
-and belongs to one project in a cluster.
+declared any more is stopped. Its data belongs to its name: under another name
+a persistent service starts empty. So never rename one, leave it out or take
+"persistent" away; a deployment that does is refused (exit 2) until the user
+removes the service in the control panel. A domain must point at the cluster's
+machines, and belongs to one project in a cluster.
 
 EXIT CODES
   0   live

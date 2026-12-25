@@ -49,6 +49,12 @@ func TestAutoIdeas(t *testing.T) {
 		t.Error("the idea was not held")
 	}
 
+	wantStatus(t, e.do("POST", "/api/v1/ideas/i-taken/done", `{}`), 400)
+	wantStatus(t, e.do("POST", "/api/v1/ideas/i-taken/done", `{"done":true}`), 200)
+	if !e.rec.has("Inbox.FinishIdea i-taken true") {
+		t.Error("the idea was not marked as done")
+	}
+
 	// A member sees only what is theirs and changes no settings.
 	e.loginAs(bob)
 	body = wantStatus(t, e.do("GET", "/api/v1/ideas/auto", ""), 200)

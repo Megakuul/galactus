@@ -29,7 +29,7 @@ func (s *server) seedClusters(ago func(time.Duration) time.Time) {
 			System: "x86_64-linux", MemoryMB: mb, CreatedAt: ago(age), Reachable: true, LastSeen: ago(seen), Update: core.SystemUpdateOn}
 	}
 	gone := machine(hetzer, "node-3", "198.51.100.13", "10.87.0.3", "key-hetzner", 3200, 20*day, 26*time.Minute)
-	gone.Reachable, gone.Error = false, "ssh: connect to host 198.51.100.13 port 22: Connection timed out"
+	gone.Reachable, gone.Gone, gone.Error = false, true, "ssh: connect to host 198.51.100.13 port 22: Connection timed out"
 	node2 := machine(hetzer, "node-2", "198.51.100.12", "10.87.0.2", "key-hetzner", 7300, 20*day, 9*time.Second)
 	node2.Update = core.SystemUpdateRestart
 	stage := machine(staging, "stage-1", "198.51.100.40", "10.87.0.1", "key-deploy", 3200, 10*day, 7*time.Second)
@@ -47,7 +47,7 @@ func (s *server) seedClusters(ago func(time.Duration) time.Time) {
 			StorePath: storePath(name), Spec: spec, UpdatedAt: ago(2 * day), State: core.ServiceRunning}
 	}
 	db := service(hetzer, "svc-orbit-sync", "orbit-notes", "sync", "node-3", "9d1b55e03c6f", 20001, core.ClusterServiceSpec{MemoryMB: 1024, Persistent: true})
-	db.State = core.ServiceDown
+	db.State, db.Waiting, db.LastBackup = core.ServiceDown, true, ago(7*time.Hour)
 	s.machines["install-node-4"] = &core.MachineInstall{ID: "install-node-4", Host: "198.51.100.14", Name: "node-4", Disk: "/dev/sda", KeyID: "key-hetzner", Role: core.MachineCluster, ClusterID: hetzer,
 		State: core.MachineInterrupted, StartedAt: ago(3 * time.Hour), EndedAt: ago(170 * time.Minute),
 		Error: "the server that runs Galactus restarted or crashed during the installation. The machine may be half installed"}
@@ -63,6 +63,8 @@ func (s *server) seedClusters(ago func(time.Duration) time.Time) {
 			service(hetzer, "svc-galactus-docs", "galactus", "docs", "node-2", "3f9a2c1b88d0", 20003, core.ClusterServiceSpec{MemoryMB: 128, Domains: []string{"docs.galactus.example.org"}}),
 		},
 	}
+	old := service(hetzer, "svc-home-metrics", "homelab-infra", "metrics", "node-1", "77d0c2e91a4b", 20004, core.ClusterServiceSpec{MemoryMB: 256, Persistent: true})
+	s.clusters[hetzer].Leftovers = []core.ClusterLeftover{{ClusterService: old, RemovedAt: ago(4 * day)}}
 	defer s.seedCertificates(ago)
 	s.clusters[staging] = &core.ClusterView{
 		Cluster:  core.Cluster{ID: staging, Name: "staging", Domain: stagingDomain, CreatedAt: ago(10 * day)},
@@ -72,6 +74,7 @@ func (s *server) seedClusters(ago func(time.Duration) time.Time) {
 			service(staging, "svc-stage-sync", "orbit-notes", "sync", "stage-1", "a41c9e7d02b6", 20001, core.ClusterServiceSpec{MemoryMB: 512, Persistent: true}),
 			service(staging, "svc-stage-viewer", "pathtracer", "viewer", "stage-1", "c8e2f1a09b34", 20002, core.ClusterServiceSpec{MemoryMB: 256, Domains: []string{"viewer.example.org"}}),
 		},
+		Leftovers: []core.ClusterLeftover{},
 	}
 }
 
@@ -80,6 +83,7 @@ func (s *server) seedClusters(ago func(time.Duration) time.Time) {
 func (s *server) seedCertificates(ago func(time.Duration) time.Time) {
 	for i := range s.clusters[staging].Services {
 		v := &s.clusters[staging].Services[i]
+		v.DomainCertificates = fakeCertificates(v.Spec.Domains, ago(9*24*time.Hour))
 		if v.URL == "" {
 			continue
 		}
@@ -94,6 +98,14 @@ func (s *server) seedCertificates(ago func(time.Duration) time.Time) {
 
 func fakeCertificate(domain string, from time.Time) *core.AddressCertificate {
 	return &core.AddressCertificate{Domain: domain, State: core.CertificateValid, Issuer: "Let's Encrypt", StartsAt: from, EndsAt: from.Add(90 * 24 * time.Hour)}
+}
+
+func fakeCertificates(domains []string, from time.Time) []core.AddressCertificate {
+	var out []core.AddressCertificate
+	for _, d := range domains {
+		out = append(out, *fakeCertificate(d, from))
+	}
+	return out
 }
 
 // fakeCheck: an address is as its certificate says; domains of the user's own
@@ -172,7 +184,7 @@ func (s *server) moveTo(v *core.ClusterService, machineID string) {
 	id := v.ID
 	s.after(3*time.Second, func() {
 		if c, v := s.clusterService(id); v != nil {
-			v.MachineID, v.Moving, v.State, v.UpdatedAt = machineID, false, core.ServiceRunning, time.Now().UTC()
+			v.MachineID, v.Moving, v.Waiting, v.State, v.UpdatedAt = machineID, false, false, core.ServiceRunning, time.Now().UTC()
 			s.addAudit(c.ID, v.ProjectID, "", "move", v.Name, "ok", v.UpdatedAt)
 		}
 		s.publishClusters()
@@ -315,7 +327,7 @@ func (s *server) clusterRoutes(api apiFunc, raw rawFunc) {
 			return nil, err
 		}
 		c := &core.ClusterView{Cluster: core.Cluster{ID: core.NewID(), Name: n, CreatedAt: time.Now().UTC()},
-			Machines: []core.ClusterMachine{}, Services: []core.ClusterService{}}
+			Machines: []core.ClusterMachine{}, Services: []core.ClusterService{}, Leftovers: []core.ClusterLeftover{}}
 		s.clusters[c.ID] = c
 		s.addAudit(c.ID, "", "", "create cluster", n, "created", c.CreatedAt)
 		s.publishClusters()
@@ -483,6 +495,22 @@ func (s *server) clusterRoutes(api apiFunc, raw rawFunc) {
 		s.publishClusters()
 		return empty{}, nil
 	})
+	api("DELETE /clusters/leftovers/{id}", func(r *http.Request) (any, error) {
+		if err := s.fresh(r); err != nil {
+			return nil, err
+		}
+		for _, c := range s.clusters {
+			for i, l := range c.Leftovers {
+				if l.ID == r.PathValue("id") {
+					c.Leftovers = slices.Delete(slices.Clone(c.Leftovers), i, i+1)
+					s.addAudit(c.ID, l.ProjectID, "", "delete data", l.Name, "deleted", time.Now())
+					s.publishClusters()
+					return empty{}, nil
+				}
+			}
+		}
+		return nil, notFound("data of a removed service")
+	})
 	api("POST /clusters/services/{id}/move", func(r *http.Request) (any, error) {
 		var in core.MoveRequest
 		if err := decode(r, &in); err != nil {
@@ -537,6 +565,36 @@ func (s *server) clusterRoutes(api apiFunc, raw rawFunc) {
 		s.publishClusters()
 		return empty{}, nil
 	})
+	api("PUT /clusters/services/{id}/failover", func(r *http.Request) (any, error) {
+		var in struct {
+			Minutes int `json:"minutes"`
+		}
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		if in.Minutes != 0 {
+			if err := s.fresh(r); err != nil {
+				return nil, err
+			}
+		}
+		c, v, err := service(r)
+		if err != nil {
+			return nil, err
+		}
+		if !v.Spec.Persistent {
+			return nil, invalid("%s has no data, so it starts on another server by itself anyway", v.Name)
+		}
+		if in.Minutes != 0 && (in.Minutes < core.MinFailover || in.Minutes > core.MaxFailover) {
+			return nil, invalid("between %d and %d minutes, or 0 to wait for you", core.MinFailover, core.MaxFailover)
+		}
+		v.FailoverMinutes, v.FailoverAt = in.Minutes, time.Time{}
+		if v.Waiting && in.Minutes > 0 {
+			v.FailoverAt = time.Now().UTC().Add(time.Duration(in.Minutes) * time.Minute)
+		}
+		s.addAudit(c.ID, v.ProjectID, "", "set failover", v.Name, "set", time.Now().UTC())
+		s.publishClusters()
+		return empty{}, nil
+	})
 	api("POST /clusters/services/{id}/check", func(r *http.Request) (any, error) {
 		var in struct {
 			Domain string `json:"domain"`
@@ -557,6 +615,21 @@ func (s *server) clusterRoutes(api apiFunc, raw rawFunc) {
 		c, v, err := service(r)
 		if err != nil {
 			return nil, err
+		}
+		var in struct {
+			Domain string `json:"domain"`
+		}
+		if r.ContentLength != 0 {
+			if err := decode(r, &in); err != nil {
+				return nil, err
+			}
+		}
+		if slices.Contains(v.Spec.Domains, in.Domain) {
+			v.DomainCertificates = slices.DeleteFunc(slices.Clone(v.DomainCertificates), func(c core.AddressCertificate) bool { return c.Domain == in.Domain })
+			v.DomainCertificates = append(v.DomainCertificates, *fakeCertificate(in.Domain, time.Now().UTC()))
+			s.addAudit(c.ID, v.ProjectID, "", "reissue certificate", in.Domain, "issued", time.Now().UTC())
+			s.publishClusters()
+			return empty{}, nil
 		}
 		if v.Certificate == nil {
 			return nil, invalid("no address under a domain of the cluster leads to %s, so Galactus orders no certificate for it", v.Name)

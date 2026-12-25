@@ -181,13 +181,19 @@ type Picked struct {
 // says: its first turn takes a moment to begin.
 const settleTime = 2 * time.Minute
 
+// AnswerSoon is how long a session that stands still for an answer counts as
+// working: a user who is there answers within minutes, another may be asleep.
+const AnswerSoon = 10 * time.Minute
+
 // Working reports whether the session uses its account now or is about to.
 // One that waits for its limit to lift or for the user's next message does
 // not.
 func (s Session) Working(now time.Time) bool {
 	switch s.State {
-	case SessionRunning, SessionWaiting:
+	case SessionRunning:
 		return true
+	case SessionWaiting:
+		return now.Sub(s.UpdatedAt) < AnswerSoon
 	case SessionIdle:
 		return s.QueuedMessages > 0 || now.Sub(s.CreatedAt) < settleTime
 	}

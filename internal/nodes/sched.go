@@ -75,11 +75,12 @@ package nodes
 //
 // Among the nodes that admit a job the best is chosen: a platform the
 // project's toolchain is declared for before one it is not (JobRequest.
-// Unprepared), mains power before battery, a node that already holds the
-// workspace before one that must sync it, then the one that gets most of this
+// Unprepared), mains power before battery, then the one that gets most of this
 // job done per second (measured speed times what is idle there, see
 // proto.CPU.Power; other programs on the machine count as busy), then the most
-// free cores and memory, then the name.
+// free cores and memory, then the name. A node that already holds the
+// workspace counts as faster than it is, by what a move costs (moveFactor):
+// the session moves only to a machine that is clearly faster.
 
 import (
 	"errors"
@@ -136,8 +137,12 @@ func mismatches(n core.Node, needs core.JobNeeds) []string {
 			out = append(out, r)
 		}
 	}
-	if needs.Display && len(caps.Displays) == 0 {
-		out = append(out, "has no display server (headless)")
+	if needs.Display {
+		if len(caps.Displays) == 0 {
+			out = append(out, "has no display server (headless)")
+		} else if why := caps.DisplayRefusal(); why != "" {
+			out = append(out, why)
+		}
 	}
 	if needs.KVM && !caps.KVM {
 		out = append(out, "KVM is not usable")
@@ -321,8 +326,7 @@ type candidate struct {
 	ns         *nodeState
 	unprepared bool
 	onBattery  bool
-	synced     bool
-	power      float64
+	power      float64 // raised by moveFactor where the workspace is
 	freeCores  float64
 	freeMem    uint64
 }
@@ -336,9 +340,6 @@ func (a candidate) better(b candidate) bool {
 	if a.onBattery != b.onBattery {
 		return !a.onBattery
 	}
-	if a.synced != b.synced {
-		return a.synced
-	}
 	if a.power != b.power {
 		return a.power > b.power
 	}
@@ -349,6 +350,15 @@ func (a candidate) better(b candidate) bool {
 		return a.freeMem > b.freeMem
 	}
 	return a.ns.node.Name < b.ns.node.Name
+}
+
+// moveFactor is how many times as fast another node must be before a session
+// leaves the one that holds its workspace, a tree of size bytes (0: unknown).
+// The half on top of the speed is for the build caches that stay behind; every
+// GiB to copy adds as much as the whole speed, because a home connection takes
+// minutes for it.
+func moveFactor(size int64) float64 {
+	return min(1.5+float64(size)/(1<<30), 4)
 }
 
 // jobCores is what a job counts for on a node whose limit is limit.
@@ -433,12 +443,15 @@ func (s *Service) fitLocked(j *job, ns *nodeState) (nodeFit, candidate) {
 	if want == 0 {
 		want = idle // it takes whatever is free
 	}
+	power := cpu.Power(want, idle)
+	if ns.hasSynced(j.spec.WorkspaceID) {
+		power *= moveFactor(s.treeSize[j.spec.WorkspaceID])
+	}
 	return fitOK, candidate{
 		ns:         ns,
 		unprepared: slices.Contains(j.req.Unprepared, n.Capabilities.OS+"/"+n.Capabilities.Arch),
 		onBattery:  n.Load.OnBattery,
-		synced:     ns.hasSynced(j.spec.WorkspaceID),
-		power:      cpu.Power(want, idle),
+		power:      power,
 		freeCores:  freeCores,
 		freeMem:    limMem - min(limMem, max(usedMem, n.Load.JobMemoryBytes)),
 	}

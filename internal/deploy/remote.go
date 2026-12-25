@@ -78,6 +78,7 @@ func (c backupCreds) secrets() []string {
 type backupSpec struct {
 	ServiceID string
 	ClusterID string
+	MachineID string // where the data is
 	Commit    string
 	Reason    string // manual, pre-deploy, pre-restore; scheduled runs say "scheduled"
 	Dir       string
@@ -123,7 +124,7 @@ type sshRemote struct {
 }
 
 func newSSHRemote(x *sshExec) *sshRemote {
-	return &sshRemote{x: x, base: remoteBase, cluster: clusterDirs{clusterBase, clusterUnits, clusterState, clusterUpdate}}
+	return &sshRemote{x: x, base: remoteBase, cluster: clusterDirs{clusterBase, clusterUnits, clusterState, clusterUpdate, "/run"}}
 }
 
 var (
@@ -301,6 +302,9 @@ func (r *sshRemote) backupScript(spec backupSpec) (string, error) {
 	if spec.Commit != "" && !commitRE.MatchString(spec.Commit) {
 		return "", fmt.Errorf("invalid commit %q", spec.Commit)
 	}
+	if spec.MachineID != "" && !idRE.MatchString(spec.MachineID) {
+		return "", fmt.Errorf("invalid machine id %q", spec.MachineID)
+	}
 	// "project" and "target" are what the tags were called before a service
 	// and a cluster could be meant; older snapshots have them.
 	dir, host := shellQuote(spec.Dir), shellQuote(spec.ClusterID)
@@ -351,7 +355,7 @@ fi
 rc=0
 locked "$WAIT" backup --quiet --json --host ` + host + ` --tag galactus --tag ` + shellQuote("project="+spec.ServiceID) +
 		` --tag ` + shellQuote("target="+spec.ClusterID) + ` --tag ` + shellQuote("commit="+tagValue(spec.Commit)) +
-		` --tag "reason=$REASON" -- "$DIR" || rc=$?
+		` --tag ` + shellQuote("machine="+tagValue(spec.MachineID)) + ` --tag "reason=$REASON" -- "$DIR" || rc=$?
 [ -z "$SAID" ] || printf '%s\n' "$SAID" >&2
 case "$rc" in
   0) ;;

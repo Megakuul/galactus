@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,12 +26,13 @@ import (
 // An account is asked
 //   - when its login terminal closes, so a fresh login shows its plan, models
 //     and usage without a first session,
+//   - before it may be chosen for a new session, if what is known is old,
 //   - when the owner asks (CheckAccount, "Check now" in the UI),
 //   - in the background, as often as usageprobe's schedule allows for the
 //     provider (never for a provider whose policy forbids it, except once
 //     for an account nothing is known about).
 //
-// GALACTUS_ACCOUNT_CHECKS=manual leaves only the second: no request is then
+// GALACTUS_ACCOUNT_CHECKS=manual leaves only what the owner asks for: no request is then
 // made that the owner did not ask for.
 
 const (
@@ -307,6 +309,56 @@ func (m *Manager) checkInfo(ctx context.Context, account core.Account) error {
 		return rerr
 	}
 	return err
+}
+
+// freshUsageWait bounds how long a new session waits for freshUsage.
+const freshUsageWait = 8 * time.Second
+
+// freshUsage reads the usage of a provider's accounts again where it is old,
+// before one of them is chosen: somebody may have used them outside of
+// Galactus. It waits up to freshUsageWait; a check that takes longer goes on by
+// itself, since ending a CLI that renews its login could lose the login.
+func (m *Manager) freshUsage(ctx context.Context, kind core.AgentKind) {
+	if !m.autoChecks || m.isClosed() {
+		return
+	}
+	accounts, err := m.deps.Accounts.List(ctx)
+	if err != nil {
+		return
+	}
+	allowed := core.AccountFilter(ctx)
+	m.probes.mu.Lock()
+	attempts := maps.Clone(m.probes.attempts)
+	m.probes.mu.Unlock()
+	due := map[string]bool{}
+	for _, d := range usageprobe.OnSessionStart(accounts, kind, time.Now(), attempts) {
+		due[d.AccountID] = true
+	}
+	done := make(chan struct{}, len(accounts))
+	waiting := 0
+	for _, a := range accounts {
+		if !due[a.ID] || a.NeedsLogin || allowed != nil && !allowed(a.ID) {
+			continue
+		}
+		waiting++
+		m.wg.Go(func() {
+			ctx, cancel := m.stopContext()
+			defer cancel()
+			_ = m.checkUsage(ctx, a)
+			done <- struct{}{}
+		})
+	}
+	timeout := time.NewTimer(freshUsageWait)
+	defer timeout.Stop()
+	for ; waiting > 0; waiting-- {
+		select {
+		case <-done:
+		case <-timeout.C:
+			return
+		case <-ctx.Done():
+			return
+		}
+	}
 }
 
 // checkUsage reads the subscription usage of one account and stores it.

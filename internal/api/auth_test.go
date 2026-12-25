@@ -503,6 +503,7 @@ var destructive = []route{
 	{method: "PUT", path: "/clusters/c1/domain", body: `{"domain":"apps.example"}`, call: `Cluster.SetDomain c1 "apps.example"`},
 	{method: "DELETE", path: "/clusters/machines/cm1", call: "Cluster.RemoveMachine cm1"},
 	{method: "DELETE", path: "/clusters/services/cs1", call: "Cluster.RemoveService cs1"},
+	{method: "DELETE", path: "/clusters/leftovers/cs1", call: "Cluster.DeleteLeftover cs1"},
 	{method: "POST", path: "/clusters/services/cs1/restore", body: `{"snapshot_id":"snap1"}`, call: "Cluster.Restore cs1 snap1"},
 	{method: "POST", path: "/machines", body: `{"host":"h","key_id":"k1","name":"box","disk":"/dev/sda"}`, call: "Machines.Install h box /dev/sda "},
 	{method: "PUT", path: "/projects/p1/repository", body: `{"github_repo":"o/new"}`, call: "Projects.SetRepository p1 o/new"},
@@ -533,6 +534,7 @@ func TestReauthForDestructiveRoutes(t *testing.T) {
 	wantReauth(t, e.do("POST", "/api/v1/clusters/services/cs1/move", `{"from_backup":true}`))
 	// Opening a service to everyone; closing it needs none.
 	wantReauth(t, e.do("POST", "/api/v1/clusters/services/cs1/publish", `{"public":true}`))
+	wantReauth(t, e.do("PUT", "/api/v1/clusters/services/cs1/failover", `{"minutes":15}`))
 	wantReauth(t, e.do("POST", "/api/v1/auth/register/begin", `{"name":"backdoor"}`))
 	keys := listPasskeys(t, e)
 	wantReauth(t, e.do("DELETE", "/api/v1/auth/passkeys/"+keys[0].ID, ""))
@@ -542,6 +544,7 @@ func TestReauthForDestructiveRoutes(t *testing.T) {
 	// Everything else works as before.
 	wantStatus(t, e.do("POST", "/api/v1/clusters/services/cs1/move", `{"machine_id":"cm2"}`), 200)
 	wantStatus(t, e.do("POST", "/api/v1/clusters/services/cs1/publish", `{"public":false}`), 200)
+	wantStatus(t, e.do("PUT", "/api/v1/clusters/services/cs1/failover", `{"minutes":0}`), 200)
 	wantStatus(t, e.do("GET", "/api/v1/clusters", ""), 200)
 	wantStatus(t, e.do("POST", "/api/v1/deployments", `{"project_id":"p1","cluster":"main"}`), 200)
 	// A project that does not say what it runs is left to a session.

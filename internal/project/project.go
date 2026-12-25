@@ -130,6 +130,9 @@ type Service struct {
 
 var _ core.Projects = (*Service)(nil)
 
+// KeepFree is storage.Disks.KeepFree for working trees.
+func (s *Service) KeepFree(bytes func() uint64) { s.disks.KeepFree(bytes) }
+
 func New(cfg config.Config, store core.Store, bus core.Bus) (*Service, error) {
 	if cfg.DataDir == "" {
 		return nil, errors.New("project: config has no data_dir")
@@ -249,13 +252,14 @@ func (s *Service) Archive(ctx context.Context, id string) error {
 }
 
 func (s *Service) Create(ctx context.Context, in core.CreateProject) (core.Project, error) {
-	name := strings.TrimSpace(in.Name)
+	name := in.Name
 	repo := strings.TrimSpace(in.GitHubRepo)
-	if name == "" && repo != "" {
+	if strings.TrimSpace(name) == "" && repo != "" {
 		name = repo[strings.LastIndex(repo, "/")+1:]
 	}
-	if name == "" {
-		return core.Project{}, invalid("project name is required")
+	name, err := core.ProjectName(name)
+	if err != nil {
+		return core.Project{}, err
 	}
 	if repo != "" && !validRepo(repo) {
 		return core.Project{}, invalid("github_repo %q is not owner/name", repo)
@@ -334,8 +338,18 @@ func (s *Service) Create(ctx context.Context, in core.CreateProject) (core.Proje
 	s.forgetFormat(p)
 	if repo != "" {
 		// The object format is whatever GitHub's repository has.
-		if err := s.cloneExisting(ctx, &p); err != nil {
+		empty, err := s.cloneExisting(ctx, &p)
+		if err != nil {
 			return core.Project{}, err
+		}
+		if empty {
+			files, err := s.initEmpty(ctx, &p)
+			if err != nil {
+				return core.Project{}, err
+			}
+			if err := s.firstPush(ctx, &p, files); err != nil {
+				return core.Project{}, err
+			}
 		}
 	} else {
 		files, err := s.initEmpty(ctx, &p)
@@ -428,26 +442,30 @@ func validRepoPart(s string) bool {
 }
 
 // cloneExisting makes repo.git a bare clone of an existing GitHub repository.
-func (s *Service) cloneExisting(ctx context.Context, p *core.Project) error {
+// empty: that has no commits at all yet.
+func (s *Service) cloneExisting(ctx context.Context, p *core.Project) (empty bool, err error) {
 	repo := s.repoDir(*p)
 	if _, err := s.gitAuth(ctx, s.projectDir(*p), p.GitHubRepo, "clone", "--bare", "--quiet", s.remoteURL(p.GitHubRepo), repo); err != nil {
-		return cloneError(p.GitHubRepo, err)
+		return false, cloneError(p.GitHubRepo, err)
 	}
 	if err := s.configureOrigin(ctx, repo, p.GitHubRepo); err != nil {
-		return err
+		return false, err
 	}
 	if _, err := s.gitAuth(ctx, repo, p.GitHubRepo, "fetch", "--quiet", "--prune", "origin"); err != nil {
-		return err
+		return false, err
 	}
 	head, err := s.git(ctx, repo, "symbolic-ref", "--short", "HEAD")
 	if err != nil {
-		return err
+		return false, err
 	}
 	p.DefaultBranch = head
 	if sha, _ := s.revParse(ctx, repo, "refs/heads/"+head); sha == "" {
-		return invalid("%s has no commits on its default branch %q; push a first commit there, or create the project empty", p.GitHubRepo, head)
+		if refs, err := s.git(ctx, repo, "for-each-ref", "--count=1"); err != nil || refs == "" {
+			return err == nil, err
+		}
+		return false, invalid("%s has no commits on its default branch %q; push a first commit there, or create the project empty", p.GitHubRepo, head)
 	}
-	return nil
+	return false, nil
 }
 
 // configureOrigin points origin at the GitHub repository with a refspec that
@@ -466,9 +484,12 @@ func (s *Service) configureOrigin(ctx context.Context, repo, ghRepo string) erro
 
 // initEmpty creates repo.git with a first commit holding the memory files,
 // a starter flake and the user's templates, and returns those files. The
-// repository is SHA-1; createRemote makes it anew when GitHub's is not.
+// repository is SHA-1; firstPush makes it anew when GitHub's is not.
 func (s *Service) initEmpty(ctx context.Context, p *core.Project) (map[string]file, error) {
-	p.DefaultBranch = "main"
+	// An empty repository on GitHub has named its default branch already.
+	if p.DefaultBranch == "" || isSessionBranch(p.DefaultBranch) {
+		p.DefaultBranch = "main"
+	}
 	files, err := projectTemplates(p.Name)
 	if err != nil {
 		return nil, err
@@ -539,8 +560,20 @@ func (s *Service) buildInitial(ctx context.Context, p *core.Project, files map[s
 }
 
 // createRemote creates the private GitHub repository and pushes the default
-// branch to it. This first push into a brand-new, empty repository is the
-// only push of a default branch Galactus ever makes.
+// branch to it.
+func (s *Service) createRemote(ctx context.Context, p *core.Project, owner string, files map[string]file) error {
+	gh, err := s.githubToCreate(ctx, owner)
+	if err != nil {
+		return err
+	}
+	if p.GitHubRepo, err = gh.createRepo(ctx, owner, p.Slug, p.Name); err != nil {
+		return err
+	}
+	return s.firstPush(ctx, p, files)
+}
+
+// firstPush pushes the default branch of a new project into its empty GitHub
+// repository.
 //
 // GitHub decides the object format of the repository it creates (SHA-256
 // for new ones), and a push between formats is refused. The local
@@ -548,17 +581,8 @@ func (s *Service) buildInitial(ctx context.Context, p *core.Project, files map[s
 // made anew in GitHub's format: the one an empty clone of the new
 // repository reports, and if that told nothing and the push is refused for
 // the hash algorithm, the other one.
-func (s *Service) createRemote(ctx context.Context, p *core.Project, owner string, files map[string]file) error {
-	gh, err := s.githubToCreate(ctx, owner)
-	if err != nil {
-		return err
-	}
-	full, err := gh.createRepo(ctx, owner, p.Slug, p.Name)
-	if err != nil {
-		return err
-	}
-	p.GitHubRepo = full
-	repo := s.repoDir(*p)
+func (s *Service) firstPush(ctx context.Context, p *core.Project, files map[string]file) error {
+	full, repo := p.GitHubRepo, s.repoDir(*p)
 	if err := s.configureOrigin(ctx, repo, full); err != nil {
 		return err
 	}
@@ -567,7 +591,7 @@ func (s *Service) createRemote(ctx context.Context, p *core.Project, owner strin
 		return err
 	}
 	if strings.TrimSpace(refs) != "" {
-		return fmt.Errorf("new repository %s is not empty; refusing to push its default branch", full)
+		return fmt.Errorf("repository %s is not empty; refusing to push its default branch", full)
 	}
 	local, err := s.objectFormat(ctx, *p)
 	if err != nil {

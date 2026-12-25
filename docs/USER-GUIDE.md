@@ -53,8 +53,8 @@ name, and with your only one lost you are locked out.
 - A login lasts until 14 days without use, and at most 90 days.
 - Adding or removing a server or a service of a cluster, removing a deploy
   key and restoring a backup ask for your passkey again if you have not used it in
-  the last 5 minutes. Other destructive actions do not yet (security
-  review, L2).
+  the last 5 minutes. Archiving a project and removing an account or a node
+  do not yet.
 - **Profile > Passkeys** also lists and removes passkeys; **Log out** is
   there too.
 
@@ -63,6 +63,7 @@ galactusd, delete the passkeys and login sessions, and start it again to
 get a new setup token.
 
 ```sh
+# Logs out and locks out every user, not only you.
 systemctl stop galactus
 sqlite3 /var/lib/galactus/galactus.db "DELETE FROM kv WHERE ns IN ('api.passkeys','api.sessions')"
 systemctl start galactus
@@ -159,8 +160,12 @@ CLI reports nothing stays "unknown" until it hits a limit.
 - the agent process stops; queued messages are kept;
 - when the limit lifts, the session continues by itself **on the same
   account**: the cut-off turn is picked up with a short "continue where you
-  stopped" prompt. Galactus never moves a session to another account on its
-  own (D31);
+  stopped" prompt;
+- when the limit of a Claude account lifts only in more than 5 hours, which
+  means that the week is used up, the session goes on at once with another of
+  your Claude accounts that has room (D141), also when only what you **keep free** on it is left. It says so, and it does not come
+  back by itself. Not in a project that is tied to one account, and not with
+  **Continue by itself after a usage limit** turned off;
 - of several sessions on the account, the one that has waited longest goes
   first; the others follow once it has shown that the account works. If the
   account turns out to be limited still, they all wait for the new time.
@@ -213,7 +218,7 @@ whole wait ahead when a long job uses it up. **Keep the 5-hour window
 running** on a Claude account's card starts the next window as soon as the
 last one ended: one request to Haiku of about 600 tokens, up to five times a
 day. By the time you need the account its window is well under way and resets
-sooner. It is off until you turn it on, does nothing while the week is used
+sooner. It is on until you turn it off, does nothing while the week is used
 up or a turn is running, and is not offered for Codex and Antigravity. While a
 window runs, the card says when it will be used up at the average pace so
 far, if that is before it resets.
@@ -280,10 +285,18 @@ your passkey. What happens depends on what the new repository holds:
 
 - The project's own history (you renamed, moved or forked it): only the link
   changes. Open sessions go on and push to the new repository.
+  If GitHub lacks commits that Galactus has, they are pushed; if both have new
+  ones, Galactus names them and changes nothing.
 - Nothing: the default branch is pushed to it first, then as above.
-- Another history: it replaces the project's code in Galactus. Close all
-  sessions of the project first. The old copy stays on the server as
-  `repo.git.before-<time>` in the project's directory.
+- Another history: for a project that had a repository it replaces the project's
+  code in Galactus. Close all sessions of the project first. The old copy stays on
+  the server as `repo.git.before-<time>` in the project's directory. A project
+  that was never on GitHub refuses it, so that its code is not replaced by a
+  README.
+
+**New private repository** in the same dialog makes one for the project. Members
+can only do that: to open or link a repository that exists, they ask an
+administrator or maintainer, who then shares the project.
 
 Nothing else on GitHub changes: the old repository and its pull requests stay
 as they are.
@@ -291,7 +304,7 @@ as they are.
 **Project page** (**Projects > a project**) has tabs:
 
 - **Memory**: the four files as they are on the default branch, so a
-  session's updates appear here after its pull request is merged.
+  session's updates appear here once its work is delivered.
 - **Sessions** and **Ideas** (finished sessions and fixed ideas only after
   **Show finished sessions** and **Show fixed ideas**), **Pull requests**,
   **Deployments**.
@@ -384,7 +397,7 @@ A minimal repository is one file: `DEFAULTS.md`.
 ## 5. Sessions
 
 A session is one agent CLI working on one project, on its own branch
-(`galactus/...`) in its own clone, in a sandbox on the control plane. It runs
+(`work/...`) in its own clone, in a sandbox on the control plane. It runs
 whether or not you are watching.
 
 ### Starting one
@@ -402,8 +415,7 @@ message box.
 ### What the agent can do
 
 Inside its sandbox the agent has its CLI's full toolset on its own working
-tree, the network (shared with the server unless the egress allowlist is
-on), the tools on the server's PATH, Nix with the host's store, and the
+tree, the public internet (no private networks), the tools on the server's PATH, Nix with the host's store, and the
 `galactus` command. It does not see other projects, other accounts, the
 GitHub token, deploy keys or the rest of the server. `galactus --help`
 inside a session prints this, grouped the same way:
@@ -621,8 +633,11 @@ gets stuck unnoticed:
   meanwhile.
 - After 10 minutes without anything happening, a session is told to compare
   what you asked for with what is there, to do what is missing, and to file
-  questions it only wrote in a message. It is asked once; your next message
+  questions it only wrote in a message. It is asked once, and once more if it
+  says "done" while Galactus sees work that is not delivered. Your next message
   starts this again.
+- A session that only waits for something it left running, such as a dev
+  server, is checked after half an hour of silence.
 - A session that failed is told to go on. So is one that waits for something
   that is down, such as a machine that is offline. That is tried for about a
   day, every two hours in the end, without asking you.
@@ -631,7 +646,7 @@ gets stuck unnoticed:
 
 A turn you interrupted, a paused session and one at its usage limit are left
 alone. Antigravity's provider does not allow turns nobody asked for, so there
-you only get the question. The checks use allowance of the session's account.
+you only get the question, also when it stopped with work not delivered. The checks use allowance of the session's account.
 **Settings > Follow-up** switches them off, changes the wait and lists what is
 open; the side panel of a session says what happens next with it.
 
@@ -680,9 +695,10 @@ Sessions closed by earlier versions are treated the same.
 
 ### When the server's disk gets full
 
-All sessions, projects and logs share the disk of the control plane. With less
-than 6 GB free, a bar on every page says so. With less than 3 GB, no new
-session, idea, delegate or handoff starts until there is room again; sessions at
+Every disk that holds sessions, projects or logs is watched. With less than 6 GB
+free, a bar on every page names it. With less than 3 GB, nothing new goes to that
+disk, and if it is the main one, no new session, idea, delegate or handoff starts
+until there is room again; sessions at
 work go on, get a note in their timeline, and their agent is asked to clean up
 after itself. An administrator changes both levels under **Settings > Cleanup**.
 Already below the first level, caches nobody uses are deleted by themselves, those
@@ -759,17 +775,14 @@ are deleted a week after that session was closed. The box of a new session
 takes files the same way. One file can have 32 MB, one idea or message 20
 files.
 
-A fixed idea leaves the project's **Ideas** tab; **Show fixed ideas** below the
-list brings it back until you leave the tab. An idea is fixed when its work is
-on the default branch and its session is at rest, with no question or message
-open, or when its session is closed or deleted, whether or not it delivered
-anything: the label says **Shipped** or **Session closed**. A pull request
-alone does not count while the session is open. After a handoff the session
-that continues the work counts. The sessions of a fixed idea are hidden too,
-also before they close: they are under **Agents > Finished** and behind **Show
-finished sessions** in the project. One that starts working again comes back,
-and one whose last answer you have not read stays under **Needs you** and on
-Home.
+An idea that is done leaves the project's **Ideas** tab; **Show fixed ideas** below
+the list brings it back until you leave the tab. It is done when its work is on
+the default branch and its session is at rest, with no question or message open,
+or when you press **Done**. If its sessions ended without delivering, it stays in
+the list as **Stopped, not finished**, with **Start again**. A pull request alone
+does not count, since Galactus does not see whether it was merged. The sessions of
+a done idea are hidden too: they are under **Agents > Finished** and behind **Show
+finished sessions** in the project.
 
 ### Ideas that start by themselves
 
@@ -921,10 +934,10 @@ Per OS (details and service files in [deploy.md](deploy.md#6-nodes)):
 | NixOS | `services.galactus-node = { enable = true; user = "alice"; };` from this flake's `nixosModules.galactus-node`; it sets up rootless podman, cgroup delegation, linger, Nix and GPU groups | systemd user service `galactus-node`, retries every 15 s until enrolled |
 | Other Linux | `nix profile install github:megakuul/galactus#galactus-node`, plus subuids, linger and cgroup delegation by hand | your own systemd user unit |
 | macOS | the same `nix profile install`; Intel Macs need the cross-built `galactus-node-darwin-amd64` | a launch agent |
-| Windows | copy `galactus-node.exe` built with `nix build .#galactus-node-windows-amd64` | a scheduled task at logon (needed for screenshots and GUI tests) |
+| Windows | copy `galactus-node.exe` built with `nix build .#galactus-node-windows-amd64` | a system service, installed by `galactus-node setup`; a service takes no screenshots |
 
-**The macOS and Windows helpers have never run on a real machine.** Expect
-problems there.
+Helpers run on real machines of all three systems. On Windows, jobs, limits and
+updates were seen working; on the Mac less was tried.
 
 `galactus-node status` shows the enrolment, the connection and how jobs
 would run; `galactus-node probe` prints the capability report as JSON.
@@ -1006,7 +1019,7 @@ watches what is really left, every second:
 | less than half of that for three seconds, or a quarter at once | the job that holds the most memory is ended, detached ones last. `galactus run` runs it again where there is room |
 | less than 15 % of the disk with the Nix store (at most 30 GiB) | garbage in the Nix store is collected as soon as no job runs, and at most every six hours while that does not help (not with a budget of 0) |
 | less than 5 % of the disk with the workspaces (at most 10 GiB) | workspaces nobody uses are removed, the longest unused first, even within `--workspace-budget` (not with a budget of 0), and Nix garbage no longer waits for the jobs to end |
-| less than half of that | no new jobs. The node shows **Short of disk space** |
+| less than half of that | no new jobs. The node shows **Short of disk space**, and you are told once |
 
 On Linux jobs are also what the kernel kills first if it has to. The helper
 must be up to date for all of this; an older one only gets the lower limits.
@@ -1062,18 +1075,18 @@ NixOS the overview says when a newer build is there; see
 | Linux with rootless podman | one container per job, by default a read-only view of the host system (`--image` for an OCI image); GPU through `/dev/dri`, NVIDIA through CDI | hard, live (cgroups) |
 | Linux without a working podman | the same view of the system in bubblewrap, which the helper brings along (D77); GPU through `/dev/dri` | hard, live (cgroups); without enforced limits bubblewrap is not used |
 | Linux where neither works | native process as the helper's user | hard with a delegated cgroup or systemd scope, else best effort (`--limiter`) |
-| macOS | native process as you, or in macOS's sandbox with Standard (D70) | CPU throttled by pausing and resuming the job; memory only reported. Never run |
-| Windows | native process as you, no isolation (D5), in a job object | CPU rate and memory, hard. Never run |
+| macOS | native process as you, or in macOS's sandbox with Standard (D70) | CPU throttled by pausing and resuming the job; memory only reported |
+| Windows | native process as you, no isolation (D5), in a job object | CPU rate and memory, hard |
 
 Without isolation an agent's job can do anything you can on that
-machine. GPU access in containers was not tried on real NVIDIA, AMD or
-Intel hardware.
+machine, and read the key with which the helper identifies itself. Vulkan works
+in containers on AMD cards; NVIDIA and Intel were not tried.
 
 **Windows toolchains.** A project that should build on Windows commits a
 `scoopfile.json` (the output of `scoop export`) and, for MSVC, a
 `.vsconfig`; the helper installs the listed Scoop buckets and apps (pinned
 versions are honoured) and the Visual Studio components before the job.
-Never run on Windows.
+Not tried on a real Windows machine yet.
 
 **Windows VM on a Linux node (experimental).** `services.galactus-node.windowsVm.enable`
 installs QEMU, firmware, swtpm and drivers. The VM is created and started by
@@ -1239,9 +1252,10 @@ The page of a cluster shows what runs where. The **…** menus move a service,
 empty a server, show logs and restore backups.
 
 If a server dies, services without data start on the others of its cluster
-after about three minutes. A service with data waits for you: move it, and it
-starts from its latest backup. If your domains point to the dead server, point
-them to another one.
+after about three minutes. You are told, and what a service with data does is your
+choice under **If its server dies**: wait for you, or start from its latest backup
+after some minutes (D142). Point your own domains to all servers of the cluster, and
+they keep working too.
 
 ### Backups and restore
 
@@ -1297,9 +1311,6 @@ goes from this device. Other devices follow within about a minute, six times a
 day at most, because browsers allow few pushes that show nothing; after that,
 and always on an iPhone, iPad or Mac with Safari, it goes with the next
 notification or when Galactus is opened there.
-
-Known gap: the push for a deployment links to `/deployments/<id>`, which the
-UI does not route (its page is `/deploy/deployments/<id>`).
 
 ## 15. When things go wrong
 
@@ -1429,7 +1440,8 @@ the public key to your GitHub account as a *Signing Key*, and GitHub marks the
 commits as verified, if the address is one of your account's. The key never
 enters a session: agents can only have commits signed that name you, while they
 work for you. **Assisted by Galactus** (Integrations) adds a line to each commit
-that names Galactus as the helper.
+that names Galactus as the helper, except in projects that hide AI traces. That is
+how projects begin; the switch lists them and leads to their settings.
 
 To have Galactus as the author, with its icon on GitHub: make a GitHub account
 for it, add and verify the address that stands under Settings > Integrations >
@@ -1476,7 +1488,9 @@ main token, or create the repository on GitHub and link it.
   work at.
 - **A project, to work in**: they can push branches and open pull requests
   (through the installation's GitHub token for that owner, so GitHub shows the
-  token's user as who pushed; commits carry the name of the person who asked), and their sessions can deploy it to every cluster.
+  token's user as who pushed; commits carry the name of the person who asked). Their
+  own sessions cannot deploy it. A session has the rights of the person it works
+  for, so whoever may write into one of yours can have it deployed.
 
 If the session sandbox is switched off in the configuration, only
 administrators can start sessions or send messages: without the sandbox an
@@ -1498,7 +1512,9 @@ Whoever does it is blocked at once: their logins end, their sessions and jobs
 stop, waiting messages are removed. You get a notification, and **Settings >
 Security reports** shows who it was, what they wrote, where, and why it counts
 as an attack. **Unblock** there or under Users and roles lets them back in; it
-asks for your passkey. The message is not sent again by itself.
+asks for your passkey. If a message to a session was stopped by mistake, **Allow
+and deliver** on its report sends it on, without another check (messages up to
+8 KB; after a block, unblock the person first).
 
 Agents can report a request too. Nobody is blocked on an agent's word: the
 check has to confirm it with the user's own message, otherwise you only get the
@@ -1530,9 +1546,10 @@ What to know:
 
 ### Disabling and removing
 
-Disabling a user ends their logins at once; their passkeys stop working
-until you enable them again. Their sessions keep what they have but can no
-longer take accounts or machines. Removing a user also deletes their
-passkeys; what they owned becomes yours. The last administrator cannot be
+Disabling a user ends their logins, sessions and jobs at once; their passkeys
+stop working until you enable them again. Removing a user also deletes their
+passkeys; what they owned becomes yours, and their sessions rest until somebody
+goes on in one. **New passkey link** in a user's menu is for somebody who lost
+their phone: it works once, for 7 days, and keeps everything that is theirs. The last administrator cannot be
 demoted, disabled or removed, and nobody changes their own role.
 

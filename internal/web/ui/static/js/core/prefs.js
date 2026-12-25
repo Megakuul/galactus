@@ -63,7 +63,7 @@ export const NOTIFY_KINDS = [
   { id: 'question', label: 'Questions', hint: 'An agent is blocked on a decision.' },
   { id: 'session', label: 'Sessions', hint: 'A session failed or hit a limit.' },
   { id: 'pull_request', label: 'Shipped work', hint: 'An agent pushed to a default branch or opened a pull request. Only with the switch for what worked.' },
-  { id: 'deployment', label: 'Deployments', hint: 'A deployment failed or was rolled back.' },
+  { id: 'deployment', label: 'Deployments', hint: 'A deployment failed or was rolled back, or a server of a cluster is gone.' },
   { id: 'account', label: 'Accounts', hint: 'An account has lost its login.' },
 ];
 export const notifyKinds = pref('notify.kinds', { question: true, session: true, pull_request: true, deployment: true, account: true });
