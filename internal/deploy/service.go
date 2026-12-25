@@ -102,6 +102,8 @@ type Service struct {
 	freeMemory func() int
 	// lookup asks the DNS for the addresses of a name (dns.go).
 	lookup func(ctx context.Context, name string) ([]netip.Addr, error)
+	// ask gets a file of a host over HTTP (httpAsk).
+	ask func(ctx context.Context, host, path string, at netip.Addr, may func(netip.Addr) bool) (status int, body string, err error)
 	// saveLock orders the writes of deployment records; it is taken before mu.
 	saveLock sync.Mutex
 	// stopping: galactusd was told to stop and waits for the installations
@@ -135,10 +137,8 @@ type Service struct {
 	// obtain gets a certificate for a host name, as PEM with its key.
 	obtain func(ctx context.Context, host string) ([]byte, error)
 	acme   acmeState
-	// How a check looks at a domain from outside (domaincheck.go): whether
-	// port 80 answers, for an address whether it leads to the cluster, and
-	// the certificate that visitors get.
-	probeHost    func(ctx context.Context, host string) error
+	// How a check looks at a domain from outside (domaincheck.go): whether an
+	// address leads to the cluster, and the certificate that visitors get.
 	probeAddress func(ctx context.Context, host string) error
 	servedCert   func(ctx context.Context, host string) (*x509.Certificate, error)
 	// ownDomains are the user's own host names of projects (owndomain.go).
@@ -200,11 +200,11 @@ func newService(cfg config.Config, store core.Store, projects core.Projects, nod
 		certTries:    map[string]certTry{},
 		certWake:     make(chan struct{}, 1),
 		certBusy:     map[string]bool{},
-		probeHost:    probeOwn,
 		servedCert: func(ctx context.Context, host string) (*x509.Certificate, error) {
 			return dialCert(ctx, net.JoinHostPort(host, "443"), host, nil)
 		},
 		lookup: lookupHost,
+		ask:    httpAsk,
 		// The unit is not part of galactusd's.
 		installSurvives: cfg.InstallUnit || outlivesUs(),
 	}

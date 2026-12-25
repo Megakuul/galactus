@@ -402,15 +402,28 @@ a service has it also says where the domain points now:
 
 | Shown | Meaning |
 |---|---|
-| points here | every address is a server of this cluster that answers |
-| partly here | there are also records that lead elsewhere, or to a server that does not answer; for the domain of the cluster also: a server is missing |
+| points here | the certificate check arrives at this cluster, at every address |
+| leads here | the same, through a proxy, load balancer or floating address |
+| partly here | the check arrives at some of the addresses only; for the domain of the cluster also: a server is missing |
+| not reachable | it points to servers of this cluster, but the check does not arrive, for example because port 80 is closed |
 | server down | it points only to servers of the cluster that do not answer |
-| points elsewhere | no address is a server of this cluster. This is also shown for a proxy, load balancer or floating address in front of the servers, and is fine then |
+| points elsewhere | the check does not arrive, and no address is a server of this cluster |
 | no record | the name has no address |
-| not known | the lookup failed |
+| not known | the lookup failed, or the domain has only IPv6 addresses and the Galactus server has no IPv6 |
 
-The server that runs Galactus does the lookup with its own name server, when you open
-the page, when servers or domains change, and with **Check again**.
+The server that runs Galactus checks this when you open the page, when servers or
+domains change, and with **Check again**. It looks the name up and then does what
+Let's Encrypt does before it gives out a certificate (HTTP-01): at each address
+it asks port 80 for a file below `/.well-known/acme-challenge/` and follows
+redirects. The servers of the cluster have an answer that only they give. Whose
+addresses the domain has does not matter. No certificate is ordered for the check.
+
+**Behind a proxy such as Cloudflare's**, have it connect to the server with
+HTTPS (Cloudflare: SSL/TLS mode **Full**). With **Flexible** it uses HTTP, the
+server redirects to HTTPS, and pages redirect forever, although the check
+arrives. If the proxy redirects everything to HTTPS (Cloudflare: **Always Use
+HTTPS**) and the check fails, exempt `/.well-known/acme-challenge/` from that:
+over HTTPS the server cannot answer before it has its first certificate.
 
 If that server is gone, point the records to another one. **This is the one
 step that is not automatic.** Keep the TTL of the records short, or use your

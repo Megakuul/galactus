@@ -722,3 +722,10 @@ project chat, the guard and the move after a lost login (D129). [b] Size on the
 card, unknown ones named. [b] Parallel sessions spread. [b] The reason in the
 session's Status panel. [b] Why the Pro won: only free percentages were
 compared, 90 against 80. What was tested is in `docs/STATUS.md`.
+
+### Written down as an idea, started 2026-12-25 (domains behind Cloudflare)
+deployment if I point my domain at the records of the hetzner nodes something weird happens: it reports points elsewhere BUT... i point it to cloudflare proxy... the check is to simple there... ti must check if it can get a letsencrypt http01 request to check if it can get a certificate not otherwise
+
+**Audit:** [b] Each address of a domain is asked what Let's Encrypt asks, and
+that alone decides (D131, `docs/cluster.md`, "Domains"). Not yet used
+with the real Cloudflare. What was tested is in `docs/STATUS.md`.
