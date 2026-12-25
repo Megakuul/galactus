@@ -3,12 +3,12 @@ REF         35b95b5c-7e44-43d9-a342-8b256c052142
 DELTA       {"Text":"one","Thinking":false,"Tool":null,"Parent":""}
 assistant   {"text":"one"}
 usage       {"status":"allowed","resetsAt":1797890661,"rateLimitType":"five_hour","isUsingOverage":false,"unifiedWindows":{"five_hour":{"utilization":0.37,"resetsAt":1797890661,"status":"allowed"},"seven_day":{"utilization":0.42,"resetsAt":1798190661,"status":"allowed"}}}
-USAGE       {"window_percent":37,"weekly_percent":42,"window_resets":"2026-12-21T22:04:21Z","weekly_resets":"2026-12-25T09:24:21Z","limited_until":"0001-01-01T00:00:00Z","updated_at":"2026-12-21T20:00:00Z","active_sessions":0}
+USAGE       {"window_percent":37,"weekly_percent":42,"window_resets":"2026-12-21T22:04:21Z","weekly_resets":"2026-12-25T09:24:21Z","limited_until":"0001-01-01T00:00:00Z","updated_at":"2026-12-21T20:00:00Z","active_sessions":0,"working_sessions":0}
 usage       {"context_tokens":2000,"context_window":1000000,"duration_ms":84,"num_turns":1,"total_cost_usd":0.0084,"usage":{"input_tokens":2000,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":20,"output_tokens_details":{"thinking_tokens":0},"server_tool_use":{"web_search_requests":0,"web_fetch_requests":0},"service_tier":"standard","cache_creation":{"ephemeral_1h_input_tokens":0,"ephemeral_5m_input_tokens":0},"inference_geo":"","iterations":[],"speed":"standard","fallback_credit":null}}
 TURN-END    {"Failed":false,"Interrupted":false,"Message":"","Limit":null,"Spontaneous":false,"NoRetry":false}
 NOTICE      the agent is compacting its conversation to free context {"compacting":true}
 usage       {"status":"allowed","resetsAt":1797890665,"rateLimitType":"five_hour","isUsingOverage":false,"unifiedWindows":{"five_hour":{"utilization":0.37,"resetsAt":1797890665,"status":"allowed"},"seven_day":{"utilization":0.42,"resetsAt":1798190665,"status":"allowed"}}}
-USAGE       {"window_percent":37,"weekly_percent":42,"window_resets":"2026-12-21T22:04:25Z","weekly_resets":"2026-12-25T09:24:25Z","limited_until":"0001-01-01T00:00:00Z","updated_at":"2026-12-21T20:00:00Z","active_sessions":0}
+USAGE       {"window_percent":37,"weekly_percent":42,"window_resets":"2026-12-21T22:04:25Z","weekly_resets":"2026-12-25T09:24:25Z","limited_until":"0001-01-01T00:00:00Z","updated_at":"2026-12-21T20:00:00Z","active_sessions":0,"working_sessions":0}
 TURN-START 
 REF         35b95b5c-7e44-43d9-a342-8b256c052142
 NOTICE      the agent compacted its conversation (manual): 2020 tokens of context before, 2661 after. Older messages are now a summary. {"compaction":{"post_tokens":2661,"pre_tokens":2020,"trigger":"manual"}}
@@ -21,7 +21,7 @@ DELTA       {"Text":"after ","Thinking":false,"Tool":null,"Parent":""}
 DELTA       {"Text":"compact","Thinking":false,"Tool":null,"Parent":""}
 assistant   {"text":"after compact"}
 usage       {"status":"allowed","resetsAt":1797890675,"rateLimitType":"five_hour","isUsingOverage":false,"unifiedWindows":{"five_hour":{"utilization":0.37,"resetsAt":1797890675,"status":"allowed"},"seven_day":{"utilization":0.42,"resetsAt":1798190675,"status":"allowed"}}}
-USAGE       {"window_percent":37,"weekly_percent":42,"window_resets":"2026-12-21T22:04:35Z","weekly_resets":"2026-12-25T09:24:35Z","limited_until":"0001-01-01T00:00:00Z","updated_at":"2026-12-21T20:00:00Z","active_sessions":0}
+USAGE       {"window_percent":37,"weekly_percent":42,"window_resets":"2026-12-21T22:04:35Z","weekly_resets":"2026-12-25T09:24:35Z","limited_until":"0001-01-01T00:00:00Z","updated_at":"2026-12-21T20:00:00Z","active_sessions":0,"working_sessions":0}
 usage       {"context_tokens":2000,"context_window":1000000,"duration_ms":70,"num_turns":1,"total_cost_usd":0.0496,"usage":{"input_tokens":2000,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":20,"output_tokens_details":{"thinking_tokens":0},"server_tool_use":{"web_search_requests":0,"web_fetch_requests":0},"service_tier":"standard","cache_creation":{"ephemeral_1h_input_tokens":0,"ephemeral_5m_input_tokens":0},"inference_geo":"","iterations":[],"speed":"standard","fallback_credit":null}}
 TURN-END    {"Failed":false,"Interrupted":false,"Message":"","Limit":null,"Spontaneous":false,"NoRetry":false}
 -- process exits 0 --

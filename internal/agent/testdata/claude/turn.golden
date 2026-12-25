@@ -5,7 +5,7 @@ assistant   {"text":"I'll look at the repository first."}
 tool_use    {"id":"toolu_01A","input":{"command":"ls","description":"List files"},"name":"Bash"}
 tool_result {"id":"toolu_01A","is_error":false,"output":"README.md\nmain.go"}
 usage       {"status":"allowed","resetsAt":1797885128,"rateLimitType":"five_hour","isUsingOverage":false,"unifiedWindows":{"five_hour":{"utilization":0.37,"resetsAt":1797885128,"status":"allowed"},"seven_day":{"utilization":0.42,"resetsAt":1798140728,"status":"allowed"}}}
-USAGE       {"window_percent":37,"weekly_percent":42,"window_resets":"2026-12-21T20:32:08Z","weekly_resets":"2026-12-24T19:32:08Z","limited_until":"0001-01-01T00:00:00Z","updated_at":"2026-12-21T20:00:00Z","active_sessions":0}
+USAGE       {"window_percent":37,"weekly_percent":42,"window_resets":"2026-12-21T20:32:08Z","weekly_resets":"2026-12-24T19:32:08Z","limited_until":"0001-01-01T00:00:00Z","updated_at":"2026-12-21T20:00:00Z","active_sessions":0,"working_sessions":0}
 tool_use    {"id":"toolu_01B","input":{"description":"Find tests","prompt":"Where are the tests?","subagent_type":"Explore"},"name":"Task"}
 tool_use    {"id":"toolu_01C","input":{"file_path":"/work/main_test.go"},"name":"Read","parent_tool_use_id":"toolu_01B"}
 tool_result {"id":"toolu_01C","is_error":false,"output":[{"type":"text","text":"package main"}],"parent_tool_use_id":"toolu_01B"}
