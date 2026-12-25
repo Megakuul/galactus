@@ -382,9 +382,6 @@ user; each turn's commits are made and signed as the person who asked (D80).
 "Supported by" is the existing `Assisted-by: Galactus` line. What was tested and
 what was not is in `docs/STATUS.md`.
 
-- [ ] **For everybody who wants signed commits:** create the key there and add it
-  to GitHub as a Signing Key.
-
 ### Written down as an idea, started 2026-12-23 (toasts)
 use more modern small and spring based little toasts instead of the ones we have right now (they are not aligned that well)
 
@@ -433,9 +430,6 @@ likely cause, seen with a stand-in for a password manager. [b] Profile for
 everybody, Settings with users and roles for administrators (D90). [b] No Search
 button in the left bar; `Ctrl/Cmd-K` still opens it, and on a phone the More menu.
 
-- [ ] **For the owner:** create a signing key once with your own password
-  manager or passkey and see that its prompt is in front.
-
 ### Written down as an idea, started 2026-12-23 (several clusters, no targets)
 remove the target feature for deployment... for simplification remove that and instead enhance the cluster one to allow multiple clusters to be there (migrate the current cluster to be named hetzer as single cluster)
 
@@ -450,9 +444,6 @@ can you allow me to instead of using a github private access token (which I shou
 **Audit:** [b] Settings > Integrations > GitHub Apps, beside or instead of tokens
 (D93). What was tested is in `docs/STATUS.md`.
 
-- [ ] **For the owner:** add a real app once; so far only a stand-in for GitHub
-  answered.
-
 ### Written down as an idea, started 2026-12-23 (backups in the console)
 Make backups configurable in the web console, in the settings area that only administrators can open: storage address, password, access keys and schedule, on and off, test, run now, status; for Galactus itself, production and test targets.
 
@@ -460,8 +451,6 @@ Make backups configurable in the web console, in the settings area that only adm
 projects (D94). [b] The label in About and the hints look at both. Test targets
 were removed the same day (D92), so there is no third backup. What was tested is
 in `docs/STATUS.md`.
-
-- [ ] **For the owner:** a restore, see [REAL.md](REAL.md#what-only-the-user-can-do).
 
 ### Written down as an idea, started 2026-12-24 (closed sessions)
 ensure that sessions after they are closed are also hidden
