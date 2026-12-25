@@ -33,13 +33,15 @@ test('creating is sent again under the same key', async () => {
 
 test('an action without a key is only repeated when Galactus says it did nothing', async () => {
   const asked = server(restarting, gone);
-  await assert.rejects(api.accounts.check('a1'), (err) => err.status === 0);
+  await assert.rejects(api.auth.loginFinish({}), (err) => err.status === 0);
   assert.equal(asked.length, 2);
   assert.ok(!asked[0].key);
 });
 
 test('what Galactus does once per key is sent again when the answer got lost', async () => {
-  for (const act of [() => api.sessions.interrupt('s1'), () => api.sessions.close('s1'), () => api.sessions.ship('s1', 't', ''), () => api.sessions.handoff('s1', { model: 'x' }), () => api.jobs.cancel('j1')]) {
+  for (const act of [() => api.sessions.interrupt('s1'), () => api.sessions.close('s1'), () => api.sessions.ship('s1', 't', ''), () => api.sessions.handoff('s1', { model: 'x' }), () => api.jobs.cancel('j1'),
+    () => api.accounts.check('a1'), () => api.machines.look({}), () => api.backups.test('state'), () => api.backups.run('state'), () => api.backups.tryRestore('pw'),
+    () => api.clusters.setUpUpdates('m1'), () => api.projects.remove('p1', 'app'), () => api.invites.create('Ann', 'member'), () => api.disk.clean(), () => api.auth.logout()]) {
     const asked = server(gone, () => json(200, {}));
     await act();
     assert.equal(asked.length, 2);
@@ -52,4 +54,20 @@ test('deleting something that is gone by now has worked', async () => {
   await api.sessions.unqueue('s1', 'm1');
   server(() => json(404, { error: 'not found' }));
   await assert.rejects(api.sessions.unqueue('s1', 'm1'), (err) => err.status === 404);
+});
+
+test('a request that worked for longer than the wait and was cut off is sent again', async () => {
+  const real = Date.now;
+  let now = 0;
+  Date.now = () => now;
+  try {
+    const slow = () => { now += 100_000; throw new TypeError('Failed to fetch'); };
+    const asked = server(slow, () => json(200, { ok: true }));
+    await api.backups.tryRestore('pw');
+    assert.equal(asked.length, 2);
+    server(slow, slow, slow, slow, slow);
+    await assert.rejects(api.backups.tryRestore('pw'), (err) => err.status === 0);
+  } finally {
+    Date.now = real;
+  }
 });

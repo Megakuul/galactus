@@ -60,6 +60,7 @@ async function errorFrom(res) {
 // How long a request waits for a Galactus that restarts, and how often it asks.
 const KEY = 'Idempotency-Key';
 const PATIENCE = 90_000;
+const LONG = 5_000;
 const PAUSES = [300, 700, 1500, 2500];
 
 /**
@@ -88,15 +89,20 @@ export const pause = (ms, signal) => new Promise((resolve, reject) => {
 
 /** One request; a restart of Galactus only makes it take longer. */
 async function send(method, path, init, opts) {
-  const began = Date.now();
+  let lost = 0; // since when nobody answers
+  let long = 0;
   for (let i = 0; ; i++) {
+    const began = Date.now();
     try {
       return await sendOnce(method, path, init, opts);
     } catch (err) {
       // It was deleted the first time, and only the answer got lost.
       if (i && method === 'DELETE' && err.status === 404) return new Response(null, { status: 204 });
       const online = typeof navigator === 'undefined' || navigator.onLine !== false;
-      if (!repeatable(method, err, online, !!(init.headers && init.headers[KEY])) || Date.now() - began > (opts.patience ?? PATIENCE)) throw heard(method, err);
+      // One that worked for a while and was cut off had arrived: the wait for
+      // Galactus begins anew, but not for ever.
+      if (!lost || (Date.now() - began > LONG && ++long < 3)) lost = Date.now();
+      if (!repeatable(method, err, online, !!(init.headers && init.headers[KEY])) || Date.now() - lost > (opts.patience ?? PATIENCE)) throw heard(method, err);
       await pause(PAUSES[Math.min(i, PAUSES.length - 1)], opts.signal);
     }
   }
@@ -166,6 +172,8 @@ const post = (p, b, o) => request('POST', p, b === undefined ? {} : b, o);
 const create = (p, b) => post(p, b, { key: requestKey() });
 /** A POST that sets a state: a second one finds it set. */
 const setting = create;
+/** A POST that looks, checks or begins something: a second one does no harm. */
+const again = (p, b, o) => post(p, b, { ...o, key: requestKey() });
 /** A POST that Galactus does once and whose answer it remembers (api/once.go). */
 const once = create;
 const put = (p, b, o) => request('PUT', p, b, o);
@@ -256,14 +264,14 @@ export function wsURL(path) {
 export const auth = {
   state: () => get('/auth/state', { quiet401: true }),
   /** What an invitation is for: {name, role, expires_at}; 404 when it is not valid any more. */
-  invite: (token) => post('/auth/invite', { invite: token }, { quiet401: true }),
-  registerBegin: (body) => post('/auth/register/begin', body, { quiet401: true }),
+  invite: (token) => again('/auth/invite', { invite: token }, { quiet401: true }),
+  registerBegin: (body) => again('/auth/register/begin', body, { quiet401: true }),
   registerFinish: (cred) => post('/auth/register/finish', cred, { quiet401: true }),
-  loginBegin: () => post('/auth/login/begin', {}, { quiet401: true }),
+  loginBegin: () => again('/auth/login/begin', {}, { quiet401: true }),
   loginFinish: (cred) => post('/auth/login/finish', cred, { quiet401: true }),
-  reauthBegin: () => post('/auth/reauth/begin', {}, { noReauth: true }),
+  reauthBegin: () => again('/auth/reauth/begin', {}, { noReauth: true }),
   reauthFinish: (cred) => post('/auth/reauth/finish', cred, { noReauth: true }),
-  logout: () => post('/auth/logout', {}, { quiet401: true }),
+  logout: () => again('/auth/logout', {}, { quiet401: true }),
   passkeys: () => list('/auth/passkeys'),
   removePasskey: (id) => del(`/auth/passkeys/${e(id)}`),
 };
@@ -279,7 +287,7 @@ export const users = {
   /** Lets a user back in whom the guard blocked; asks for a passkey confirmation. */
   unblock: (id) => setting(`/users/${e(id)}/unblock`),
   /** A one-time link to a new passkey for a user who lost theirs: {invite, token, url}; asks for a passkey confirmation. */
-  passkeyLink: (id) => post(`/users/${e(id)}/passkey-link`),
+  passkeyLink: (id) => again(`/users/${e(id)}/passkey-link`),
 };
 
 /** What the guard reported: messages that ask for an attack. For administrators. */
@@ -293,7 +301,7 @@ export const guard = {
 export const invites = {
   list: (o) => list('/invites', o),
   /** {invite, token, url}; the link is not stored and cannot be read again. */
-  create: (name, role) => post('/invites', { name, role }),
+  create: (name, role) => again('/invites', { name, role }),
   remove: (id) => del(`/invites/${e(id)}`),
 };
 
@@ -313,7 +321,7 @@ export const projects = {
   create: (body) => once('/projects', body),
   archive: (id) => del(`/projects/${e(id)}`),
   /** Deletes it here for good; `slug` is its short name again. Needs a fresh passkey confirmation. Resolves to {offline_nodes}. */
-  remove: (id, slug) => post(`/projects/${e(id)}/delete`, { confirm: slug }),
+  remove: (id, slug) => once(`/projects/${e(id)}/delete`, { confirm: slug }),
   memory: (id, o) => get(`/projects/${e(id)}/memory`, o),
   // The image as a Blob, to show from a blob: URL; an <img src> is refused.
   // `version` is the project's `icon`: it only keeps the HTTP cache apart.
@@ -356,9 +364,9 @@ export const integrations = {
   setGitHub: (body) => put('/settings/integrations/github', body),
   setGit: (body) => put('/settings/integrations/git', body),
   /** Further tokens, each for the repositories of some owners: {token, owners}. */
-  addAccount: (body) => post('/settings/integrations/github/accounts', body),
+  addAccount: (body) => once('/settings/integrations/github/accounts', body),
   /** A GitHub App, used where it is installed: {app_id, private_key}. */
-  addApp: (body) => post('/settings/integrations/github/accounts', body),
+  addApp: (body) => once('/settings/integrations/github/accounts', body),
   /** {private_key?}; without one GitHub is only asked where the app is installed now. */
   setApp: (id, body = {}) => put(`/settings/integrations/github/accounts/${e(id)}`, body),
   /** {owners, token?}; without a token the current one stays. */
@@ -378,10 +386,10 @@ export const backups = {
   /** The recovery password of the backup of Galactus itself is kept elsewhere. */
   confirm: () => setting('/settings/backups/state/confirm'),
   /** {ok, message}, also when the storage does not answer. */
-  test: (kind) => post(`/settings/backups/${e(kind)}/test`),
-  run: (kind) => post(`/settings/backups/${e(kind)}/run`),
+  test: (kind) => again(`/settings/backups/${e(kind)}/test`),
+  run: (kind) => once(`/settings/backups/${e(kind)}/run`),
   /** Begins to read the newest backup of Galactus itself; `trial` in the settings says how it goes. */
-  tryRestore: (password) => post('/settings/backups/state/try', password ? { password } : {}),
+  tryRestore: (password) => again('/settings/backups/state/try', password ? { password } : {}),
 };
 
 /**
@@ -392,7 +400,7 @@ export const myGit = {
   get: (o) => get('/me/git', o),
   /** {name, email, sign}; name and email empty: the installation's identity. */
   set: (body) => put('/me/git', body),
-  newKey: () => post('/me/git/key'),
+  newKey: () => once('/me/git/key'),
   removeKey: () => del('/me/git/key'),
 };
 
@@ -480,7 +488,7 @@ export const disk = {
   /** What uses the disk: {kinds: [{kind, bytes}], measured_at, measuring}. refresh measures again. */
   usage: (refresh) => get('/disk/usage' + qs({ refresh: refresh ? 1 : '' })),
   /** Deletes the caches nobody uses: {freed_bytes, at_work}. */
-  clean: () => post('/disk/clean'),
+  clean: () => again('/disk/clean'),
 };
 
 export const questions = {
@@ -525,7 +533,7 @@ export const accounts = {
   setKeepWindow: (id, on) => setting(`/accounts/${e(id)}/keep-window`, { on }),
   loginURL: (id, cols, rows) => wsURL(`/accounts/${e(id)}/login?cols=${cols}&rows=${rows}`),
   /** Asks the account's CLI for its plan, models and usage now; resolves to the account. */
-  check: (id) => post(`/accounts/${e(id)}/check`),
+  check: (id) => again(`/accounts/${e(id)}/check`),
 };
 
 /** [{agent, models, plans, cli_version, checked_at}]: what each provider offers. */
@@ -537,7 +545,7 @@ export const nodes = {
   remove: (id) => del(`/nodes/${e(id)}`),
   rename: (id, name) => put(`/nodes/${e(id)}/name`, { name }),
   setLimits: (id, limits) => put(`/nodes/${e(id)}/limits`, limits),
-  enrolToken: (ttlMinutes) => post('/nodes/enrol-token', { ttl_minutes: ttlMinutes }),
+  enrolToken: (ttlMinutes) => again('/nodes/enrol-token', { ttl_minutes: ttlMinutes }),
   // Must be fetched and shown from a blob: URL; an <img src> is refused.
   screenshot: (id, o) => blob(`/nodes/${e(id)}/screenshot`, o),
 };
@@ -548,7 +556,7 @@ export const server = (o) => get('/server', o);
 /** Installing whole machines as nodes; administrators only. */
 export const machines = {
   list: (o) => get('/machines', o),
-  look: (login) => post('/machines/look', login),
+  look: (login) => again('/machines/look', login),
   install: (req) => once('/machines', req),
   remove: (id) => del(`/machines/${e(id)}`),
   followLogs: (id, onChunk, o) => follow(`/machines/${e(id)}/logs?follow=1`, onChunk, o),
@@ -572,8 +580,8 @@ export const previews = {
 
 export const deploy = {
   keys: (o) => list('/deploy/keys', o),
-  generateKey: (name) => post('/deploy/keys', { name }),
-  importKey: (name, privateKey) => post('/deploy/keys/import', { name, private_key: privateKey }),
+  generateKey: (name) => once('/deploy/keys', { name }),
+  importKey: (name, privateKey) => once('/deploy/keys/import', { name, private_key: privateKey }),
   removeKey: (id) => del(`/deploy/keys/${e(id)}`),
   list: (filter, o) => list('/deployments' + qs(filter), o),
   start: (req) => create('/deployments', req),
@@ -597,14 +605,14 @@ export const clusters = {
   audit: (id, limit, o) => list(`/clusters/${e(id)}/audit` + qs({ limit }), o),
   join: (id, req) => once(`/clusters/${e(id)}/machines`, req),
   drain: (machineID, on) => setting(`/clusters/machines/${e(machineID)}/drain`, { drain: on }),
-  setUpUpdates: (machineID) => post(`/clusters/machines/${e(machineID)}/updates`),
+  setUpUpdates: (machineID) => once(`/clusters/machines/${e(machineID)}/updates`),
   removeMachine: (machineID) => del(`/clusters/machines/${e(machineID)}`),
   move: (serviceID, req) => create(`/clusters/services/${e(serviceID)}/move`, req),
   setFailover: (serviceID, minutes) => put(`/clusters/services/${e(serviceID)}/failover`, { minutes }),
   publish: (serviceID, on) => setting(`/clusters/services/${e(serviceID)}/publish`, { public: on }),
   /** Looks at a domain from outside; it can take most of a minute. */
-  check: (serviceID, domain, o) => post(`/clusters/services/${e(serviceID)}/check`, { domain }, o),
-  reissue: (serviceID, domain) => post(`/clusters/services/${e(serviceID)}/certificate`, { domain }),
+  check: (serviceID, domain, o) => again(`/clusters/services/${e(serviceID)}/check`, { domain }, o),
+  reissue: (serviceID, domain) => once(`/clusters/services/${e(serviceID)}/certificate`, { domain }),
   removeService: (serviceID) => del(`/clusters/services/${e(serviceID)}`),
   deleteLeftover: (serviceID) => del(`/clusters/leftovers/${e(serviceID)}`),
   logs: (serviceID, lines, o) => text(`/clusters/services/${e(serviceID)}/logs` + qs({ lines }), o),

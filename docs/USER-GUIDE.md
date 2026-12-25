@@ -586,7 +586,8 @@ with your next message; the conversation is kept, shells it left running in
 the background are not.
 
 You should not notice a restart of Galactus: an open page waits and goes on, and
-whatever was under way continues or is done again, once. A restart of
+whatever was under way continues or is done again, once. Only a passkey that
+you confirm in that very moment has to be confirmed again. A restart of
 galactusd cuts off a running turn; as soon as it is back, every session that
 was working continues by itself on the same conversation, then takes its
 queued messages. A session you stopped or closed stays stopped. So does one

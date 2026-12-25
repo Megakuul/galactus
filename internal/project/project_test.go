@@ -182,6 +182,13 @@ func (g *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		gitT(g.t, g.gitRoot, "init", "--quiet", "--bare", "--object-format="+g.format, "-b", "main", filepath.Join(owner, name+".git"))
 		w.WriteHeader(201)
 		json.NewEncoder(w).Encode(map[string]any{"full_name": owner + "/" + name})
+	case len(parts) == 3 && parts[0] == "repos" && r.Method == "GET":
+		if _, err := os.Stat(filepath.Join(g.gitRoot, parts[1], parts[2]+".git")); err != nil {
+			w.WriteHeader(404)
+			fmt.Fprint(w, `{"message":"Not Found"}`)
+			return
+		}
+		fmt.Fprintf(w, `{"full_name":"%s/%s"}`, parts[1], parts[2])
 	case len(parts) == 4 && parts[3] == "pulls" && r.Method == "GET":
 		head := r.URL.Query().Get("head")
 		var out []map[string]any
@@ -888,7 +895,8 @@ func TestCreateCutOff(t *testing.T) {
 			if at != "stored" {
 				// As far as it had got.
 				delete(e.store.projects, first.ID)
-				e.svc.noteCreating(ctx, first.ID, creating{Slug: "app", Remote: "me/app"})
+				e.svc.noteCreating(ctx, first.ID, creating{Slug: "app"})
+				e.svc.noteMade(ctx, "me/app", madeRepo{Project: first.ID, Made: at != "before GitHub"})
 			}
 			switch at {
 			case "before GitHub":
@@ -935,5 +943,51 @@ func TestCreateCutOff(t *testing.T) {
 		if _, err := e.svc.Create(key, core.CreateProject{Name: "Theirs", CreateRemote: true}); !errors.Is(err, core.ErrInvalid) {
 			t.Errorf("%v", err)
 		}
+	}
+}
+
+// GitHub cannot be reached between the creation of the repository and the
+// first push: for a moment, which nobody notices, or longer. Then the name is
+// not lost: the next click takes the repository over.
+func TestCreateThroughOutage(t *testing.T) {
+	defer func(w []time.Duration) { outagePauses = w }(outagePauses)
+	outagePauses = []time.Duration{time.Millisecond, time.Millisecond}
+	for _, failures := range []int{1, 100} {
+		e := newEnv(t, nil)
+		e.svc.FlakeLockTimeout = 0
+		dir := t.TempDir()
+		real, git, left := e.svc.gitBin, filepath.Join(dir, "git"), filepath.Join(dir, "left")
+		writeFile(t, left, strings.Repeat("x\n", failures))
+		writeFile(t, git, "#!/bin/sh\nif [ \"$1\" = push ] && [ -s "+left+" ]; then\n  sed -i.old 1d "+left+"\n"+
+			"  echo \"fatal: unable to access 'https://github.com/': Could not resolve host: github.com\" >&2; exit 128\nfi\nexec "+real+" \"$@\"\n")
+		os.Chmod(git, 0o755)
+		e.svc.gitBin = git
+		in := core.CreateProject{Name: "App", CreateRemote: true}
+		p, err := e.svc.Create(context.Background(), in)
+		if failures > 1 {
+			if err == nil || !strings.Contains(err.Error(), "Could not resolve host") {
+				t.Fatalf("GitHub was down: %v", err)
+			}
+			e.svc.gitBin = real
+			p, err = e.svc.Create(context.Background(), in)
+		}
+		if err != nil || p.Slug != "app" || p.GitHubRepo != "me/app" || len(e.store.projects) != 1 {
+			t.Fatalf("%d failures: %+v %v", failures, p, err)
+		}
+		if gitT(t, filepath.Join(e.gitRoot, "me/app.git"), "rev-parse", "main") != gitT(t, e.svc.repoDir(p), "rev-parse", "main") {
+			t.Error("the project is not in its repository")
+		}
+		if n, _ := e.store.KVList(context.Background(), kvNamespace); len(n[madeKey("me/app")]) != 0 {
+			t.Error("still written down")
+		}
+	}
+
+	// What somebody put work into meanwhile is not taken over by a new click.
+	e := newEnv(t, nil)
+	e.remote("me/app", "main", map[string]string{"a.txt": "a\n"})
+	e.commitTo("me/app", "main", map[string]string{"b.txt": "b\n"})
+	e.svc.noteMade(context.Background(), "me/app", madeRepo{Project: "gone", Made: true})
+	if _, err := e.svc.Create(context.Background(), core.CreateProject{Name: "App", CreateRemote: true}); !errors.Is(err, core.ErrInvalid) {
+		t.Errorf("%v", err)
 	}
 }

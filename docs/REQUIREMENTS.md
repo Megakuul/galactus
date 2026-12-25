@@ -80,7 +80,8 @@ project.
 - **Note:** An installation whose installer itself died (the server that runs
   Galactus crashed) is offered again but not repeated, because that erases a
   disk. A terminal's program ends with a restart; the terminal opens again.
-  Buttons and slash commands on Discord fail visibly during one.
+  Buttons and slash commands on Discord fail visibly during one, and a passkey
+  confirmed in that very moment has to be confirmed again.
 
 ### R1.4 A terminal in the session
 

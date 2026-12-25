@@ -314,16 +314,12 @@ func (s *Service) Create(ctx context.Context, in core.CreateProject) (core.Proje
 	}
 
 	s.createMu.Lock()
-	left, err := s.clearCreating(ctx, id)
-	slug := ""
+	slug, err := "", s.clearCreating(ctx, id)
 	if err == nil {
 		slug, err = s.reserveSlug(ctx, name)
 	}
 	if err == nil {
-		if left.Slug != slug {
-			left = creating{Slug: slug}
-		}
-		err = s.noteCreating(ctx, id, left)
+		err = s.noteCreating(ctx, id, creating{Slug: slug})
 	}
 	s.createMu.Unlock()
 	if err != nil {
@@ -350,8 +346,11 @@ func (s *Service) Create(ctx context.Context, in core.CreateProject) (core.Proje
 	unlock := s.lock(p.ID)
 	defer unlock()
 
-	ok := false
+	ok, remote := false, ""
 	defer func() {
+		if ok && remote != "" {
+			s.forgetMade(ctx, remote)
+		}
 		if !ok {
 			os.RemoveAll(s.projectDir(p))
 		}
@@ -379,9 +378,10 @@ func (s *Service) Create(ctx context.Context, in core.CreateProject) (core.Proje
 			return core.Project{}, err
 		}
 		if in.CreateRemote {
-			if err := s.createRemote(ctx, &p, owner, files, left); err != nil {
+			if err := throughOutage(ctx, func() error { return s.createRemote(ctx, &p, owner, files) }); err != nil {
 				return core.Project{}, err
 			}
+			remote = p.GitHubRepo
 		}
 	}
 	if err := os.MkdirAll(filepath.Join(s.projectDir(p), "sessions"), 0o700); err != nil {
@@ -583,24 +583,18 @@ func (s *Service) buildInitial(ctx context.Context, p *core.Project, files map[s
 
 // createRemote creates the private GitHub repository and pushes the default
 // branch to it.
-func (s *Service) createRemote(ctx context.Context, p *core.Project, owner string, files map[string]file, left creating) error {
+func (s *Service) createRemote(ctx context.Context, p *core.Project, owner string, files map[string]file) error {
 	gh, err := s.githubToCreate(ctx, owner)
 	if err != nil {
 		return err
 	}
-	full := owner + "/" + p.Slug
-	again := left.Remote == full
-	if !again && gh.repoMissing(ctx, full) {
-		if err := s.noteCreating(ctx, p.ID, creating{Slug: p.Slug, Remote: full}); err != nil {
-			return err
-		}
-	}
-	if p.GitHubRepo, err = gh.createRepo(ctx, owner, p.Slug, p.Name); err != nil {
-		if again && errors.Is(err, core.ErrInvalid) { // it exists: the first attempt got that far
-			p.GitHubRepo = full
-			return s.adoptRemote(ctx, p, files)
-		}
+	full, again, err := s.makeRepo(ctx, gh, owner, p.Slug, p.Name, p.ID)
+	if err != nil {
 		return err
+	}
+	p.GitHubRepo = full
+	if again {
+		return s.adoptRemote(ctx, p, files)
 	}
 	return s.firstPush(ctx, p, files)
 }
