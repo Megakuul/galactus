@@ -1,0 +1,390 @@
+diff --git a/README.md b/README.md
+index 662b48c..74bf40a 100644
+--- a/README.md
++++ b/README.md
+@@ -44,7 +44,7 @@ Implemented and tested:
+   continuation, handoff to another account. Tested with a fake CLI, and
+   with the real Claude Code and Antigravity binaries against mock model
+   APIs.
+-- Account pool: choice of account by remaining usage, limits and their
++- Account pool: choice of account, limits and their
+   reset times.
+ - Projects: bare repository per project, one clone and branch per session,
+   pull requests through galactusd (the token never enters a session),
+diff --git a/docs/ARCHITECTURE.md b/docs/ARCHITECTURE.md
+index 55dbc76..8c2b442 100644
+--- a/docs/ARCHITECTURE.md
++++ b/docs/ARCHITECTURE.md
+@@ -56,7 +56,7 @@ modules, not its siblings; `internal/app` imports them all.
+ | `store` | `core.Store` on SQLite (pure Go driver, one writer connection, WAL readers), with SQL migrations. |
+ | `bus` | In-process publish/subscribe for live updates; slow subscribers drop. |
+ | `project` | `core.Projects`: bare repository per project, session clones, instruction files, the global defaults repository, GitHub pushes and pull requests. The only code that uses the GitHub tokens and the keys of GitHub Apps. |
+-| `accounts` | `core.Accounts`: the subscription pool and the choice of account by headroom. |
++| `accounts` | `core.Accounts`: the subscription pool and the choice of account. |
+ | `agent` | One adapter per agent CLI (Claude Code, Codex, Gemini CLI, Antigravity): command line, output parsing, hooks, usage and limit detection. The only agent-specific code. `agent/fakecli` stands in for all four in tests. |
+ | `sandbox` | Runs a session's processes in bubblewrap with cgroup caps; optional egress proxy. |
+ | `session` | `core.Sessions`: one CLI per session in the sandbox, the turn loop and message queue, events, attach, login terminals, usage limits and auto-resume, handoff, the memory check. |
+diff --git a/docs/REQUIREMENTS.md b/docs/REQUIREMENTS.md
+index ee01194..335e5be 100644
+--- a/docs/REQUIREMENTS.md
++++ b/docs/REQUIREMENTS.md
+@@ -50,12 +50,9 @@ never run on those systems. `docs/STATUS.md` lists what was verified and how.
+   through Galactus. Subscription terms were read for Antigravity only.
+ - R2.2 Several subscriptions can be registered as a pool. **Met.**
+ - R2.3 New sessions are assigned to a subscription by remaining usage.
+-  **Partly.** The pool picks the account with the most headroom
++  **Open.** The pool picks the account with the fewest active sessions
+   (`internal/accounts/pick.go`). Usage, plan and models are read from each
+-  account's CLI without a model turn (D35): observed with a real Claude
+-  account, not yet with a signed-in Codex or Antigravity account. An
+-  account whose CLI reports nothing counts as half used until a limit is
+-  hit.
++  account's CLI without a model turn (D35).
+ - R2.4 When limits run out, the user can explicitly move a project to another
+   subscription or provider. **Met** for a session (handoff in the web UI and
+   with `/handoff` on Discord). For a limit Galactus never
+diff --git a/docs/USER-GUIDE.md b/docs/USER-GUIDE.md
+index 23c366a..c35f69e 100644
+--- a/docs/USER-GUIDE.md
++++ b/docs/USER-GUIDE.md
+@@ -118,12 +118,7 @@ feedback, Gemini CLI's usage statistics. Claude Code's operational metrics
+ stay on; they contain no code, and features depend on them (D59).
+ 
+ **How an account is chosen.** When you start a session without naming an
+-account, the pool takes the account of that provider with the most
+-headroom: 100 minus the larger of the used percentages of the current rate
+-window and the week. A percentage whose reset time has passed counts as 0.
+-An account Galactus knows nothing about counts as half used, so a fresh
+-login is tried before an account known to be nearly empty, but after one
+-known to be lightly used. Ties go to the account with fewer active
++account, the pool takes the account of that provider with the fewest active
+ sessions. Disabled and limited accounts, and those that need a login, are
+ skipped. If none is left, the
+ start fails and says when the first one frees up.
+diff --git a/internal/accounts/accounts_test.go b/internal/accounts/accounts_test.go
+index 3f81972..0263b95 100644
+--- a/internal/accounts/accounts_test.go
++++ b/internal/accounts/accounts_test.go
+@@ -47,28 +47,16 @@ func TestPick(t *testing.T) {
+ 		// wantUntil is checked when want is empty (ErrNoAccount expected).
+ 		wantUntil time.Time
+ 	}{
+-		{name: "most headroom wins",
+-			accounts: []core.Account{acct("a", "claude", usage(70, 10)), acct("b", "claude", usage(20, 30))},
+-			provider: "claude", want: "b"},
+-		{name: "weekly percent counts as much as window",
+-			accounts: []core.Account{acct("a", "claude", usage(10, 90)), acct("b", "claude", usage(40, 40))},
+-			provider: "claude", want: "b"},
+ 		{name: "other provider ignored",
+ 			accounts: []core.Account{acct("a", "codex", usage(0, 0)), acct("b", "claude", usage(80, 80))},
+ 			provider: "claude", want: "b"},
+ 		{name: "disabled ignored",
+ 			accounts: []core.Account{disabled(acct("a", "claude", usage(0, 0))), acct("b", "claude", usage(80, 80))},
+ 			provider: "claude", want: "b"},
+-		{name: "tie broken by fewest active sessions",
++		{name: "fewest active sessions",
+ 			accounts: []core.Account{withActive(acct("a", "claude", usage(30, 30)), 2), withActive(acct("b", "claude", usage(30, 30)), 1)},
+ 			provider: "claude", want: "b"},
+-		{name: "sub-percent difference is a tie",
+-			accounts: []core.Account{withActive(acct("a", "claude", usage(30.1, 0)), 3), withActive(acct("b", "claude", usage(30.3, 0)), 0)},
+-			provider: "claude", want: "b"},
+-		{name: "headroom beats load",
+-			accounts: []core.Account{withActive(acct("a", "claude", usage(30, 30)), 5), acct("b", "claude", usage(60, 0))},
+-			provider: "claude", want: "a"},
+-		{name: "full tie broken by id",
++		{name: "tie broken by id",
+ 			accounts: []core.Account{acct("b", "claude", usage(30, 30)), acct("a", "claude", usage(30, 30))},
+ 			provider: "claude", want: "a"},
+ 		{name: "limited until future is unusable",
+@@ -77,31 +65,13 @@ func TestPick(t *testing.T) {
+ 		{name: "limited until past is usable",
+ 			accounts: []core.Account{acct("a", "claude", u(func(x *core.Usage) { x.LimitedUntil = past })), acct("b", "claude", usage(95, 95))},
+ 			provider: "claude", want: "a"},
+-		{name: "stale window percent after reset counts as zero",
+-			accounts: []core.Account{acct("a", "claude", core.Usage{WindowPercent: 99, WindowResets: past, WeeklyPercent: 5}), acct("b", "claude", usage(20, 20))},
+-			provider: "claude", want: "a"},
+-		{name: "stale weekly percent after reset counts as zero",
+-			accounts: []core.Account{acct("a", "claude", core.Usage{WindowPercent: 5, WeeklyPercent: 99, WeeklyResets: past}), acct("b", "claude", usage(20, 20))},
+-			provider: "claude", want: "a"},
+-		{name: "window percent before reset still counts",
+-			accounts: []core.Account{acct("a", "claude", core.Usage{WindowPercent: 99, WindowResets: future, WeeklyPercent: 5}), acct("b", "claude", usage(20, 20))},
+-			provider: "claude", want: "b"},
+ 		{name: "exhausted window with future reset is unusable",
+ 			accounts: []core.Account{acct("a", "claude", core.Usage{WindowPercent: 100, WindowResets: future, WeeklyPercent: 0})},
+ 			provider: "claude", wantUntil: future},
+ 		{name: "exhausted window with past reset is usable",
+ 			accounts: []core.Account{acct("a", "claude", core.Usage{WindowPercent: 100, WindowResets: past, WeeklyPercent: 0})},
+ 			provider: "claude", want: "a"},
+-		{name: "unknown loses to known light usage",
+-			accounts: []core.Account{acct("a", "claude", usage(-1, -1)), acct("b", "claude", usage(20, 20))},
+-			provider: "claude", want: "b"},
+-		{name: "unknown beats known heavy usage",
+-			accounts: []core.Account{acct("a", "claude", usage(-1, -1)), acct("b", "claude", usage(80, 20))},
+-			provider: "claude", want: "a"},
+-		{name: "unknown window, known heavy weekly",
+-			accounts: []core.Account{acct("a", "claude", usage(-1, 90)), acct("b", "claude", usage(60, 60))},
+-			provider: "claude", want: "b"},
+-		{name: "prefer wins over more headroom",
++		{name: "prefer wins",
+ 			accounts: []core.Account{acct("a", "claude", usage(0, 0)), acct("b", "claude", usage(90, 90))},
+ 			provider: "claude", prefer: "b", want: "b"},
+ 		{name: "prefer ignored when limited",
+@@ -132,9 +102,6 @@ func TestPick(t *testing.T) {
+ 		{name: "exhausted without reset time is a last resort",
+ 			accounts: []core.Account{acct("a", "claude", usage(100, 10))},
+ 			provider: "claude", want: "a"},
+-		{name: "exhausted without reset time loses to anything else",
+-			accounts: []core.Account{acct("a", "claude", usage(100, 10)), withActive(acct("b", "claude", usage(99, 99)), 9)},
+-			provider: "claude", want: "b"},
+ 		{name: "exhausted weekly with future reset",
+ 			accounts: []core.Account{acct("a", "claude", core.Usage{WeeklyPercent: 100, WeeklyResets: future})},
+ 			provider: "claude", wantUntil: future},
+@@ -165,30 +132,6 @@ func TestPick(t *testing.T) {
+ 	}
+ }
+ 
+-func TestHeadroom(t *testing.T) {
+-	past, future := t0.Add(-time.Second), t0.Add(time.Second)
+-	tests := []struct {
+-		name string
+-		u    core.Usage
+-		want float64
+-	}{
+-		{"zero", usage(0, 0), 100},
+-		{"max of both", usage(20, 70), 30},
+-		{"unknown both", usage(-1, -1), 100 - unknownPercent},
+-		{"unknown but reset passed", core.Usage{WindowPercent: -1, WindowResets: past, WeeklyPercent: 0}, 100},
+-		{"over 100 clamps", core.Usage{WindowPercent: 120, WindowResets: past, WeeklyPercent: 0}, 100},
+-		{"reset exactly now counts as passed", core.Usage{WindowPercent: 80, WindowResets: t0, WeeklyPercent: 0}, 100},
+-		{"limited", core.Usage{LimitedUntil: future}, 0},
+-	}
+-	for _, tc := range tests {
+-		t.Run(tc.name, func(t *testing.T) {
+-			if got := Headroom(tc.u, t0); got != tc.want {
+-				t.Fatalf("Headroom = %v, want %v", got, tc.want)
+-			}
+-		})
+-	}
+-}
+-
+ // harness is a pool on a fake store, bus, clock and timer. The clock starts
+ // at t0 and only moves when the test sets it.
+ type harness struct {
+@@ -460,9 +403,6 @@ func TestReportDropsLimitThePlanLost(t *testing.T) {
+ 	if !u.NoWeekly || u.WeeklyPercent != -1 || !u.WeeklyResets.IsZero() || !u.LimitedUntil.IsZero() || u.WindowPercent != 20 {
+ 		t.Fatalf("weekly limit still on record: %+v", u)
+ 	}
+-	if h := Headroom(u, t0); h != 80 {
+-		t.Fatalf("headroom %v, want 80", h)
+-	}
+ 	if _, err := p.Pick(ctx, core.AgentClaude, ""); err != nil {
+ 		t.Fatal(err)
+ 	}
+@@ -493,9 +433,6 @@ func TestReportAfterResetStartsNewPeriod(t *testing.T) {
+ 	if got.Usage.WindowPercent != 30 || !got.Usage.WindowResets.IsZero() {
+ 		t.Fatalf("got %+v", got.Usage)
+ 	}
+-	if hr := Headroom(got.Usage, h.clk.now()); hr != 70 {
+-		t.Fatalf("headroom = %v", hr)
+-	}
+ }
+ 
+ func TestConcurrentPicksSpread(t *testing.T) {
+diff --git a/internal/accounts/headroom_test.go b/internal/accounts/headroom_test.go
+index dfdfeba..312369c 100644
+--- a/internal/accounts/headroom_test.go
++++ b/internal/accounts/headroom_test.go
+@@ -38,11 +38,6 @@ func TestKeptHeadroom(t *testing.T) {
+ 	if a := acct("a", 20, 90, 10); !usable(a, core.AgentClaude, window) {
+ 		t.Error("still blocked after the reset")
+ 	}
+-	// What is kept does not count as left.
+-	got, err := pick([]core.Account{acct("a", 40, 30, 0), acct("b", 0, 50, 0)}, core.AgentClaude, "", t0)
+-	if err != nil || got.ID != "b" {
+-		t.Errorf("picked %s, %v; b has more to spend", got.ID, err)
+-	}
+ }
+ 
+ func TestSetHeadroom(t *testing.T) {
+diff --git a/internal/accounts/pick.go b/internal/accounts/pick.go
+index 64978c9..ecb2d98 100644
+--- a/internal/accounts/pick.go
++++ b/internal/accounts/pick.go
+@@ -1,14 +1,13 @@
+ package accounts
+ 
+ import (
+-	"math"
+ 	"sort"
+ 	"time"
+ 
+ 	"github.com/megakuul/galactus/internal/core"
+ )
+ 
+-// The headroom rule.
++// The choice of an account.
+ //
+ // An account is usable for a provider when it is enabled, of that provider,
+ // logged in as far as is known, and not limited. It is limited when LimitedUntil is in the future, or when
+@@ -19,55 +18,15 @@ import (
+ // period's reset time has passed, the account has started a fresh period and
+ // the percentage counts as 0.
+ //
+-// Unknown percentages (-1) count as unknownPercent. That is deliberately
+-// neither 0 nor 100: a freshly added login gets tried before an account that
+-// is known to be mostly used up, but an account known to be lightly used is
+-// preferred over one we know nothing about.
++// Of the usable accounts the one with the fewest active sessions is taken,
++// then the one with the lower ID, so the choice is deterministic.
+ //
+-// A limit the plan does not have (NoWindow, NoWeekly) counts as 0.
+-//
+-// headroom = 100 - max(effective window %, effective weekly %), because
+-// whichever allowance runs out first ends the session. Higher wins. Headroom
+-// is compared in whole percent, since reports are not more precise than that
+-// and a fraction of a percent should not outweigh a difference in load. Ties
+-// go to the account with fewer active sessions, then to the lower ID so the
+-// choice is deterministic.
+-//
+-// What an account's owner keeps free (Account.Headroom) counts as used in all
+-// of this: see Account.Spendable.
+-const unknownPercent = core.UnknownPercent
+-
+-// effectivePercent returns the used percentage of one period as it stands at
+-// now.
+-func effectivePercent(pct float64, resets, now time.Time) float64 {
+-	if !resets.IsZero() && !resets.After(now) {
+-		return 0
+-	}
+-	if pct < 0 {
+-		return unknownPercent
+-	}
+-	return min(pct, 100)
+-}
++// What an account's owner keeps free (Account.Headroom) counts as used in
++// this: see Account.Spendable.
+ 
+ // limitedUntil is core.Usage.Blocked, which has the rule.
+ func limitedUntil(u core.Usage, now time.Time) (bool, time.Time) { return u.Blocked(now) }
+ 
+-// Headroom returns the percentage of allowance left on the account at now,
+-// following the rule above. Limited accounts have 0.
+-func Headroom(u core.Usage, now time.Time) float64 {
+-	if limited, _ := limitedUntil(u, now); limited {
+-		return 0
+-	}
+-	var used float64
+-	if !u.NoWindow {
+-		used = effectivePercent(u.WindowPercent, u.WindowResets, now)
+-	}
+-	if !u.NoWeekly {
+-		used = max(used, effectivePercent(u.WeeklyPercent, u.WeeklyResets, now))
+-	}
+-	return max(100-used, 0)
+-}
+-
+ func usable(a core.Account, provider core.AgentKind, now time.Time) bool {
+ 	if a.Disabled || a.NeedsLogin || a.Provider != provider {
+ 		return false
+@@ -85,27 +44,20 @@ func pick(as []core.Account, provider core.AgentKind, prefer string, now time.Ti
+ 			}
+ 		}
+ 	}
+-	type cand struct {
+-		a core.Account
+-		h float64
+-	}
+-	var cs []cand
++	var cs []core.Account
+ 	for _, a := range as {
+ 		if usable(a, provider, now) {
+-			cs = append(cs, cand{a, math.Round(Headroom(a.Spendable(now), now))})
++			cs = append(cs, a)
+ 		}
+ 	}
+ 	if len(cs) > 0 {
+ 		sort.Slice(cs, func(i, j int) bool {
+-			if cs[i].h != cs[j].h {
+-				return cs[i].h > cs[j].h
+-			}
+-			if cs[i].a.Usage.ActiveSessions != cs[j].a.Usage.ActiveSessions {
+-				return cs[i].a.Usage.ActiveSessions < cs[j].a.Usage.ActiveSessions
++			if cs[i].Usage.ActiveSessions != cs[j].Usage.ActiveSessions {
++				return cs[i].Usage.ActiveSessions < cs[j].Usage.ActiveSessions
+ 			}
+-			return cs[i].a.ID < cs[j].a.ID
++			return cs[i].ID < cs[j].ID
+ 		})
+-		return cs[0].a, nil
++		return cs[0], nil
+ 	}
+ 
+ 	e := &core.NoAccountError{Provider: provider}
+diff --git a/internal/accounts/pick_prop_test.go b/internal/accounts/pick_prop_test.go
+index 15107a4..fac8c48 100644
+--- a/internal/accounts/pick_prop_test.go
++++ b/internal/accounts/pick_prop_test.go
+@@ -43,20 +43,12 @@ func randUsage(r *rand.Rand, valid bool) core.Usage {
+ 	}
+ }
+ 
+-// Headroom is a number in [0, 100] for every usage a report can produce,
+-// and 0 exactly when the account is limited.
+-func TestHeadroomBoundsProp(t *testing.T) {
++// A limit always clears by itself.
++func TestLimitsClearProp(t *testing.T) {
+ 	r := rand.New(rand.NewSource(1))
+ 	for i := 0; i < 200000; i++ {
+ 		u := randUsage(r, true)
+-		h := Headroom(u, propNow)
+-		if math.IsNaN(h) || h < 0 || h > 100 {
+-			t.Fatalf("Headroom(%+v) = %v", u, h)
+-		}
+ 		if limited, until := limitedUntil(u, propNow); limited {
+-			if h != 0 {
+-				t.Fatalf("limited account has headroom %v: %+v", h, u)
+-			}
+ 			// Limits always clear once their time passes, with the same
+ 			// usage and no new report.
+ 			if !until.After(propNow) {
+@@ -72,27 +64,8 @@ func TestHeadroomBoundsProp(t *testing.T) {
+ 	}
+ }
+ 
+-// Values ReportUsage refuses never reach Headroom through the pool; this
+-// documents what Headroom does with them should a store hand them over.
+-func TestHeadroomOnInvalidInputs(t *testing.T) {
+-	r := rand.New(rand.NewSource(2))
+-	nan := 0
+-	for i := 0; i < 20000; i++ {
+-		u := randUsage(r, false)
+-		accepted := validPercent(u.WindowPercent) && validPercent(u.WeeklyPercent)
+-		h := Headroom(u, propNow)
+-		if accepted && (math.IsNaN(h) || h < 0 || h > 100) {
+-			t.Fatalf("accepted usage %+v gives headroom %v", u, h)
+-		}
+-		if math.IsNaN(h) {
+-			nan++
+-		}
+-	}
+-	t.Logf("%d of 20000 refused usages give NaN headroom (unreachable: ReportUsage refuses NaN)", nan)
+-}
+-
+ // pick never returns a disabled, foreign or limited account, returns the
+-// best by rounded headroom, then fewest sessions, then ID, and when it
++// one with the fewest sessions, then the lowest ID, and when it
+ // fails, says when the first account frees up.
+ func TestPickProp(t *testing.T) {
+ 	r := rand.New(rand.NewSource(3))
+@@ -119,9 +92,8 @@ func TestPickProp(t *testing.T) {
+ 				best = a
+ 				continue
+ 			}
+-			ha, hb := math.Round(Headroom(a.Spendable(propNow), propNow)), math.Round(Headroom(best.Spendable(propNow), propNow))
+-			if ha > hb || ha == hb && (a.Usage.ActiveSessions < best.Usage.ActiveSessions ||
+-				a.Usage.ActiveSessions == best.Usage.ActiveSessions && a.ID < best.ID) {
++			if a.Usage.ActiveSessions < best.Usage.ActiveSessions ||
++				a.Usage.ActiveSessions == best.Usage.ActiveSessions && a.ID < best.ID {
+ 				best = a
+ 			}
+ 		}

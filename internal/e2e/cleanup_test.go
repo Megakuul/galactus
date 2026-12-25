@@ -37,10 +37,10 @@ mkdir -p $P && head -c 5000000 /dev/zero > $P/bin && chmod 444 $P/bin && chmod 5
 		return i
 	}
 	shipped := add(`
-echo one > one.txt && echo one >> docs/STATUS.md && git add -A && git commit -q -m "Add one" && galactus ship
+galactus brief --small one > /dev/null && echo one > one.txt && echo one >> docs/STATUS.md && git add -A && git commit -q -m "Add one" && galactus ship
 `)
 	forgotten := add(`
-echo two > two.txt && echo two >> docs/DECISIONS.md && git add -A && git commit -q -m "Add two"
+galactus brief --small two > /dev/null; echo two > two.txt && echo two >> docs/DECISIONS.md && git add -A && git commit -q -m "Add two"
 `)
 	c.call("PUT", "/ideas/auto", map[string]any{"enabled": true, "wait_minutes": 0}, nil)
 	c.await("both ideas to get a session", 2*turnTimeout, func() (bool, string) {
@@ -117,7 +117,7 @@ echo two > two.txt && echo two >> docs/DECISIONS.md && git add -A && git commit 
 	}
 	// Once it is delivered, it goes too; the user did that, so it counts as
 	// the user's session from the message on.
-	c.agentSh(forgotten.SessionID, "galactus sync > /dev/null; git rebase -q origin/main && echo shipped >> docs/DECISIONS.md && git commit -q -a -m \"Note it\" && galactus ship")
+	c.agentSh(forgotten.SessionID, "galactus brief --small note > /dev/null; galactus sync > /dev/null; git rebase -q origin/main && echo shipped >> docs/DECISIONS.md && git commit -q -a -m \"Note it\" && galactus ship")
 	c.call("PUT", "/sessions/cleanup", map[string]any{"other_minutes": 0}, nil)
 	c.await("the other session to close", turnTimeout, func() (bool, string) {
 		_, err := os.Lstat(base(forgotten.SessionID))

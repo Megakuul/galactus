@@ -725,7 +725,7 @@ Pictures must use the Google account that really has picture quota left, and mov
 **Audit:** [ ] What happened in Meridian: not readable from this project. [b]
 Plans told apart from the CLI. [b] Refusals kept per account, apart from text.
 [b] Another account, only when the owner picks it (their answer of 2026-12-25,
-D134), and only the missing pictures. [b] The account is named. [b]
+D135), and only the missing pictures. [b] The account is named. [b]
 Website and Antigravity have separate limits, by Google's help pages. [ ]
 Two real accounts with a real refusal. What was tested is in `docs/STATUS.md`.
 
@@ -743,3 +743,18 @@ I should have fixed the macos disk... check again. Please also implement a featu
 **Audit:** [x] The Mac has room again. Seen 2026-12-25: 54 GB free, and jobs run on it.
 [b] Machines remove old workspaces and garbage in the Nix store by themselves (D133,
 `docs/USER-GUIDE.md`, "What the helper does"). What was tested is in `docs/STATUS.md`.
+
+### 2026-12-25 (what the user really wants, and a check by somebody else)
+Make every session work out what the user really wants before it builds anything, and have the result checked by somebody else before it counts as done. This applies to all projects in Galactus, not only to Galactus itself.
+
+Why: sessions take requests too literally and then tick them off themselves. Example: "assign sessions by remaining usage" was built as a comparison of percentages, so a small Pro account was chosen before two much larger Ultra accounts. The user does not want to have to spell out such things.
+
+(Before building: what they want to achieve, expect and would be annoyed by; one to three examples with their real situation; related requirements, corrected where the wording misses the purpose; gaps filled with common sense, no more questions than today; deviations named. Before done: a fresh agent gets the original words, the examples and the result, not the explanations; "Requirements: done" only counts after it; the final message says how the request was understood. Cannot be skipped, without changing the agent CLIs, proportionate, no noticeable waiting for small things. Proof with real earlier requests that went wrong, with and without the new steps.)
+
+**Audit:** [b] The brief and the check are asked for by Galactus and enforced at
+`ship`, `pr`, `deploy` and "Requirements: done" (D134). [b] Small changes take one
+line; questions nothing. [b] Deviations are shown in the conversation. [~] Holding
+back edits before the brief works with Claude Code only; Codex and Antigravity are
+stopped at the end of the turn and at delivery. [~] The comparison with fresh real
+sessions is in `docs/STATUS.md`: the account choice came out right, the toasts too,
+the closed sessions only in part.

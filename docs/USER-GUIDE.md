@@ -415,6 +415,7 @@ inside a session prints this, grouped the same way:
 | Showing results | `preview --port P`, `previews`, `preview --close ID`, `screenshot [--node N]`, `artifact PATH`, `artifacts` | previews, screenshots, files for download |
 | Shipping | `sync`, `ship [--title T] [--body B]` (older name: `pr`) | bring in the default branch; put the commits on the default branch, or open or update the pull request, as the project is set |
 | Deploying | `clusters`, `deploy CLUSTER`, `deployments`, `deploy-logs [ID] [-f]`, `rollback CLUSTER`, `backup CLUSTER`, `backups CLUSTER` | deployments, section 12 |
+| Understanding | `brief [--goal ...]`, `check` | what you really want, with the accounts, machines and clusters it concerns; have the work checked by somebody else |
 | Session | `status`, `models [AGENT]`, `doctor` | what this session has; the models and efforts each agent CLI offers; what works right now |
 
 In the conversation, runs of routine steps (commands, reads, edits) fold
@@ -577,6 +578,39 @@ queued messages. A session you stopped or closed stays stopped. So does one
 whose project is archived or whose account is disabled. If galactusd dies
 (rather than being restarted) six times in a row during the same turn, the
 session goes on later, with the waits of the next section.
+
+### What you mean, not only what you write
+
+You should not have to spell out what goes without saying. So for each message
+that asks for work, a session first works out what you want to achieve, what you
+would obviously expect and what would annoy you, and plays one to three examples
+through with your own accounts, machines and clusters. The conversation shows
+the result as one line, **Understood as: ...**: if that is wrong, write back at
+once. It asks you only when two meanings lead to really different results.
+
+Before anything but a small change is delivered, a second agent that did not
+build it gets your original words, the examples and the result, but not what
+the builder says about it. It tries the examples and looks for what meets the
+words and misses the purpose. What it finds goes back to the session.
+
+- `galactus ship`, `galactus deploy` and pull requests are refused until that
+  is done, and the check of idle sessions below does not accept "done".
+  What you deliver yourself with **Ship** is not held back.
+- A change of up to 40 lines needs one line and no check; several small
+  deliveries for one request add up. Tests and the project's memory do not count
+  beside other changes, and do when the request is about nothing else. A message
+  that only asks something needs nothing.
+- Where the result will fall short of what you asked, for example because it
+  works for one provider only, the same line says so: **What it will not do**.
+- The check runs with the session's agent, model and account, in the session's
+  working tree, and is listed as a delegate. It can take several minutes and
+  uses the account's allowance.
+- If the check cannot take place, or objects twice and the session is sure that
+  it is wrong, the session can deliver all the same. You then get a question
+  with what the check said.
+- Claude Code's file edits are held back until the session has written down how
+  it understood you. Codex and Antigravity are told to, and are stopped at the
+  end of the turn or when they deliver.
 
 ### Sessions that stop too early
 

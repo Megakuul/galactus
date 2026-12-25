@@ -62,6 +62,10 @@ in needs no token.
 A session that was closed by itself ends with a `state` event with
 `"state": "closed", "auto_closed": true` and the reason in `detail`.
 
+How a request was understood is a `state` event with `brief` (`core.Brief`) and
+"Understood as: ..." in `detail`; the result of a check is one with `check`
+(`core.WorkVerdict`).
+
 Pausing: a `state` event with `"pausing": true` opens it, the agent's status
 turn follows (its prompt is a `user` event with `"auto": true`), and a `state`
 event with `"state": "paused", "paused": true` closes it. That event carries

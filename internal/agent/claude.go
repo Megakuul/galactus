@@ -163,6 +163,16 @@ func (Claude) Install(s Session) error {
 					"timeout": 120, // seconds
 				}},
 			}},
+			// No edits before the request is understood. Commands can still
+			// write files; the check at the end of the turn sees that.
+			"PreToolUse": []any{map[string]any{
+				"matcher": "Edit|Write|MultiEdit|NotebookEdit",
+				"hooks": []any{map[string]any{
+					"type":    "command",
+					"command": "cd " + shellQuote(s.WorkDir) + " && " + shellQuote("/bin/sh") + " " + shellQuote(filepath.Join(s.InstallDir, hookFile)) + " edit",
+					"timeout": 10,
+				}},
+			}},
 		},
 		// Pre-accepts the one-time "running in Bypass Permissions mode"
 		// dialog of the interactive UI (Attach).

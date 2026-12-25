@@ -29,9 +29,9 @@ func (ss *session) handleNodes(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, out)
 }
 
-// handleModels answers what each agent CLI offers. The accounts themselves
-// (who is signed in, how much is used, where the login lives) are the
-// user's business: only the merged catalogue is sent.
+// handleModels answers what each agent CLI offers: only the merged catalogue is
+// sent. Who is signed in and where a login lives is the user's business; plans
+// and how much is used are in handleSituation.
 func (ss *session) handleModels(w http.ResponseWriter, r *http.Request) {
 	out := map[core.AgentKind]core.AgentCatalog{}
 	if ss.srv.deps.Accounts != nil {
@@ -531,6 +531,10 @@ func (ss *session) handleShip(w http.ResponseWriter, r *http.Request) {
 	// passed on as it is (exit code 2), so the agent amends and retries. A
 	// default branch that has moved wraps core.ErrConflict (exit code 12)
 	// and says to sync, rebase and ship again.
+	delivered := ss.mayDeliver(w, r, req.Despite)
+	if delivered == nil {
+		return
+	}
 	var res wire.ShipResult
 	switch po := ss.srv.deps.Projects.(type) {
 	case deliverer:
@@ -548,6 +552,7 @@ func (ss *session) handleShip(w http.ResponseWriter, r *http.Request) {
 		writeCoreErr(w, err)
 		return
 	}
+	delivered()
 	if res.PR != nil {
 		res.Number, res.Title = res.PR.Number, res.PR.Title
 	}

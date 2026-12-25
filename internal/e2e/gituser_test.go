@@ -88,7 +88,7 @@ echo "verify=$(git -c gpg.ssh.allowedSignersFile="$HOME/allowed" log -1 --format
 	// is nowhere in reach. Then the work reaches the organisation.
 	out = c.agentSh(se.ID, script+`
 git -c user.name=Bob -c user.email=bob@example.org commit -q --allow-empty -m "feat: forged" 2>&1 && echo forged=yes
-echo x > x.txt && git add x.txt && git commit -q -m "feat: x" && galactus ship >/dev/null 2>&1
+galactus brief --small x > /dev/null && echo x > x.txt && git add x.txt && git commit -q -m "feat: x" && galactus ship >/dev/null 2>&1
 echo "ship=$?"
 `)
 	check(out, "Ada <ada@example.org>", "1", "G")

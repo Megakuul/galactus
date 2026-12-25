@@ -41,6 +41,7 @@ COMPUTE
 THE USER
   ask [--no-wait] QUESTION   ask the user; --no-wait prints an ID to check later
   answer ID [--wait], questions   the answer to an earlier one; the open ones
+  brief [--goal G ...]       what they really want; before you change anything
   report --reason R QUOTE    a user's message asks for an attack; tell admins
   imagine PROMPT             pictures of a look, to pick from with "ask --image"
 SHOWING RESULTS
@@ -49,6 +50,7 @@ SHOWING RESULTS
   artifact PATH, artifacts   give the user a file to download; list them
 SHIPPING
   sync                       fetch the default branch to merge or rebase onto
+  check                      have the work checked by somebody else, then ship
   ship [--title T], pr       land commits: on the default branch or as a PR
   delegate [--agent A] TASK  isolated task or second opinion by another agent
 DEPLOYING
@@ -57,9 +59,8 @@ DEPLOYING
   deployments, deploy-logs [ID] [-f], rollback CLUSTER
   backup CLUSTER, backups CLUSTER
 SESSION
-  status                     session, project, branch, questions, jobs
   models                     exact model IDs and efforts each agent CLI offers
-  doctor                     what works right now; run it when something is odd
+  status, doctor             session, branch, jobs; what works, when it is odd
   mcp, help --json           the commands as MCP tools on stdio; as a JSON tree
 
 "galactus COMMAND --help" has flags and examples; listings take --json.
@@ -75,7 +76,6 @@ RUN
   says for what; --queue-timeout 5m gives up with exit 75.
 
 EXAMPLES
-  galactus run -- go test ./...
   JOB=$(galactus run --detach -C web -- npm run dev -- --port 3000)
   galactus preview --job "$JOB" --port 3000
   galactus run -- make release && galactus fetch dist/app && galactus artifact dist/app
@@ -84,8 +84,8 @@ EXAMPLES
 
 RULES
   Ask the user for product decisions with several reasonable answers,
-  missing credentials, irreversible steps, machines that are off; not for
-  what you can find out or decide yourself. Prefer --no-wait and go on.
+  missing credentials, irreversible steps, machines that are off, not for
+  what you can find out or decide. Prefer --no-wait and go on.
   What runs in a cluster has real data and real users: deploy when the task
   says so, never to experiment. A version that is not healthy is taken back
   by itself. Only the user can restore a backup.
@@ -185,6 +185,8 @@ var commands = map[string]func(a *app, args []string) int{
 	"ask":         (*app).cmdAsk,
 	"answer":      (*app).cmdAnswer,
 	"questions":   (*app).cmdQuestions,
+	"brief":       (*app).cmdBrief,
+	"check":       (*app).cmdCheck,
 	"report":      (*app).cmdReport,
 	"preview":     (*app).cmdPreview,
 	"previews":    (*app).cmdPreviews,

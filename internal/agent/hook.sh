@@ -7,6 +7,11 @@
 #   hook.sh check           print "nag" if the turn changed files without
 #                           touching a memory file, else "ok"; "nag" is
 #                           printed at most once per recorded base
+#                           "brief", also at most once, if it changed files
+#                           for a message whose brief is still due
+#   hook.sh base due        the same as base, and a brief is due from now on
+#   hook.sh edit            before the agent CLI edits a file: refuses one in
+#                           the working tree while a brief is due
 #   hook.sh stop <word>     the agent CLI's own end-of-turn hook: runs check
 #                           and answers in the CLI's hook protocol, using
 #                           <word> as the decision that keeps the agent going
@@ -50,7 +55,12 @@ check() {
 	done <<LIST
 $(git diff --name-only "$before" "$after" 2>/dev/null)
 LIST
-	if [ "$other" = 1 ] && [ "$memory" = 0 ] && [ ! -e "$state/nagged" ]; then
+	if [ "$other" = 1 ] && [ -e "$state/brief-due" ] && [ ! -e "$state/brief-nagged" ]; then
+		# One reminder per turn: this one names the memory too.
+		: >"$state/brief-nagged"
+		: >"$state/nagged"
+		echo brief
+	elif [ "$other" = 1 ] && [ "$memory" = 0 ] && [ ! -e "$state/nagged" ]; then
 		: >"$state/nagged"
 		echo nag
 	else
@@ -60,23 +70,41 @@ LIST
 
 case $mode in
 base)
-	rm -f "$state/nagged" "$state/hook-ran" 2>/dev/null
+	rm -f "$state/nagged" "$state/brief-nagged" "$state/hook-ran" 2>/dev/null
+	if [ "${2:-}" = due ]; then : >"$state/brief-due"; fi
 	# An empty base (not a git repository) makes check answer "ok".
 	tree >"$state/turn-base" 2>/dev/null || : >"$state/turn-base"
 	;;
 check)
 	check
 	;;
+edit)
+	if [ -e "$state/brief-due" ]; then
+		here=$(pwd -P)
+		# The CLI's JSON; only files of the working tree are held back.
+		case $(cat) in
+		*"_path\":\"$here/"* | *"_path\": \"$here/"* | *"_path\":\"$PWD/"* | *"_path\": \"$PWD/"*)
+			cat "$self/edit-deny.json"
+			exit 0
+			;;
+		esac
+	fi
+	;;
 stop)
 	: >"$state/hook-ran"
-	if [ "$(check)" = nag ] && IFS= read -r answer <"$self/stop-${2:-block}.json"; then
+	case $(check) in
+	nag) file=stop ;;
+	brief) file=brief ;;
+	*) file= ;;
+	esac
+	if [ -n "$file" ] && IFS= read -r answer <"$self/$file-${2:-block}.json"; then
 		printf '%s\n' "$answer"
 	else
 		echo '{}'
 	fi
 	;;
 *)
-	echo "usage: hook.sh base|check|stop <decision>" >&2
+	echo "usage: hook.sh base [due]|check|edit|stop <decision>" >&2
 	exit 64
 	;;
 esac

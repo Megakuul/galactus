@@ -47,6 +47,15 @@ never run on those systems. `docs/STATUS.md` lists what was verified and how.
   for in a project against what is really there, finishes what is missing and
   shows the result for each requirement. **Met** in code with the stand-in CLIs
   (D128); not seen with a real account.
+- R1.9 (2026-12-25) Every session, in every project, works out what the user
+  really wants before it builds, and somebody else checks the result before it
+  counts as done. In the user's words: "sessions take requests too literally and
+  then tick them off themselves. [...] The user does not want to have to spell
+  out such things." It cannot be skipped, costs a small change next to nothing
+  and does not lead to more questions. **Partly** (D134): delivery without a
+  brief and a check is refused for every agent; edits before the brief are held
+  back in Claude Code only. Seen with real Claude sessions, not with Codex or
+  Antigravity.
 
 ## R2 Model accounts
 

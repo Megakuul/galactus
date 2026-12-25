@@ -99,8 +99,8 @@ func (r *run) spec(argv, extraEnv []string, pty *sandbox.Winsize) sandbox.Spec {
 // hook runs the memory-check script in the session's sandbox and returns
 // what it printed. It runs there and not in galactusd because it runs git on
 // a repository the agent controls.
-func (r *run) hook(mode string) (string, error) {
-	p, err := r.startProcess(r.spec(agent.HookArgv(r.agentSession(), mode), nil, nil))
+func (r *run) hook(mode ...string) (string, error) {
+	p, err := r.startProcess(r.spec(agent.HookArgv(r.agentSession(), mode...), nil, nil))
 	if err != nil {
 		return "", err
 	}
@@ -177,6 +177,9 @@ func (r *run) memoryFollowUp() *message {
 	if err != nil {
 		r.m.log.Warn("session: memory check failed", "session", r.id, "err", err)
 		return nil
+	}
+	if verdict == "brief" {
+		return &message{Text: agent.BriefReminder, Auto: true, NoMemory: true}
 	}
 	if verdict != "nag" {
 		return nil
