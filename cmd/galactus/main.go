@@ -79,7 +79,7 @@ EXAMPLES
   JOB=$(galactus run --detach -C web -- npm run dev -- --port 3000)
   galactus preview --job "$JOB" --port 3000
   galactus run -- make release && galactus fetch dist/app && galactus artifact dist/app
-  galactus ask --no-wait --option Postgres --option SQLite "Which database for the job queue?"
+  galactus ask --no-wait --recommend SQLite --option "SQLite | nothing to run" --option Postgres "Which database for the job queue?"
   galactus sync && git rebase origin/main && galactus ship --title "Add job queue"
 
 RULES

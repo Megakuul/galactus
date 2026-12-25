@@ -1147,6 +1147,14 @@ Driven in headless Chromium against the demo server, home wide and phone-sized,
 the session wide only, also with a refused request. Not tried in Safari or
 Firefox.
 
+Short questions (D124): the limits and their messages, `--recommend`, notes and
+details through the real CLI, its MCP tool and the agent API (`TestAskShort`),
+storage, the text and buttons for Discord (not posted to a real Discord), and
+`internal/e2e`. The home screen was looked at in headless Chromium, wide and
+phone-sized, with notes, a recommendation, pictures and unfolded details, and an
+answer pressed. Not seen yet: how real agents word questions under the new
+instructions.
+
 Questions of closed sessions and blocked users (D123): unit tests of the rule
 (handoffs included), of a user who is blocked and let in again through the real
 services (`internal/app`), and of the console asking again when a session closes

@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/megakuul/galactus/internal/agentapi/wire"
 	"github.com/megakuul/galactus/internal/core"
@@ -59,12 +60,42 @@ func (ss *session) handleModels(w http.ResponseWriter, r *http.Request) {
 
 // ---------------------------------------------------------------- inbox
 
-// Bounds of one question; the user reads it on a phone.
-const (
-	maxQuestionBytes = 16 << 10
-	maxOptions       = 20
-	maxOptionBytes   = 500
-)
+// askProblem says what to change about a question that is too long or does not
+// fit together, "" when nothing.
+func askProblem(req wire.AskRequest) string {
+	if n := utf8.RuneCountInString(req.Text); n > wire.MaxQuestionText {
+		return fmt.Sprintf("the question is too long: %d characters, at most %d. Ask in one or two short sentences; background the user may need goes into --details", n, wire.MaxQuestionText)
+	}
+	if n := utf8.RuneCountInString(req.Details); n > wire.MaxQuestionDetails {
+		return fmt.Sprintf("the details are too long: %d characters, at most %d. Put more into a file you commit or an artifact and name it", n, wire.MaxQuestionDetails)
+	}
+	// With pictures there is one for each option, and those have their own limit.
+	if len(req.Options) > max(wire.MaxQuestionOptions, len(req.Images)) {
+		return fmt.Sprintf("%d options are too many, at most %d: offer the best ones, the user can always answer in their own words", len(req.Options), wire.MaxQuestionOptions)
+	}
+	for i, o := range req.Options {
+		switch n := utf8.RuneCountInString(o); {
+		case strings.TrimSpace(o) == "":
+			return "an option is empty"
+		case n > wire.MaxOptionLabel:
+			return fmt.Sprintf("option %d is too long: %d characters, at most %d. Name it in one to five words and explain it after a bar: --option \"Stripe | cheaper, more work\"", i+1, n, wire.MaxOptionLabel)
+		case slices.Contains(req.Options[:i], o):
+			return fmt.Sprintf("the option %q is there twice", o)
+		}
+	}
+	if len(req.OptionNotes) > 0 && len(req.OptionNotes) != len(req.Options) {
+		return "give one note for each option"
+	}
+	for i, o := range req.OptionNotes {
+		if n := utf8.RuneCountInString(o); n > wire.MaxOptionNote {
+			return fmt.Sprintf("the note of option %d is too long: %d characters, at most %d", i+1, n, wire.MaxOptionNote)
+		}
+	}
+	if req.Recommended != "" && !slices.Contains(req.Options, req.Recommended) {
+		return fmt.Sprintf("the recommended answer %q is none of the options", req.Recommended)
+	}
+	return ""
+}
 
 func (ss *session) handleAsk(w http.ResponseWriter, r *http.Request) {
 	var req wire.AskRequest
@@ -76,8 +107,9 @@ func (ss *session) handleAsk(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, wire.CodeBadRequest, "the question is empty")
 		return
 	}
-	if len(req.Text) > maxQuestionBytes || len(req.Options) > maxOptions || slices.ContainsFunc(req.Options, func(o string) bool { return len(o) > maxOptionBytes }) {
-		writeErr(w, http.StatusBadRequest, wire.CodeBadRequest, fmt.Sprintf("the question is too long: at most %d bytes of text and %d options of %d bytes each. Put details in a file you commit or an artifact and refer to it", maxQuestionBytes, maxOptions, maxOptionBytes))
+	req.Details = strings.TrimSpace(req.Details)
+	if problem := askProblem(req); problem != "" {
+		writeErr(w, http.StatusBadRequest, wire.CodeBadRequest, problem)
 		return
 	}
 	if open, err := ss.openQuestions(r.Context()); err == nil && len(open) >= ss.srv.maxOpenQuestions {
@@ -90,6 +122,10 @@ func (ss *session) handleAsk(w http.ResponseWriter, r *http.Request) {
 		SessionID: ss.s.ID,
 		Text:      req.Text,
 		Options:   req.Options,
+
+		OptionNotes: req.OptionNotes,
+		Recommended: req.Recommended,
+		Details:     req.Details,
 	}
 	if len(req.Images) > 0 {
 		var err error

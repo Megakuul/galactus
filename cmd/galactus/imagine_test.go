@@ -114,7 +114,7 @@ func TestAskWithPictures(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	code, out, errOut := h.run(t, "ask", "--no-wait", "--option", "A", "--image", "a.png", "--option", "B", "--image", "b.png", "Which look?")
+	code, out, errOut := h.run(t, "ask", "--no-wait", "--recommend", "B", "--option", "A", "--image", "a.png", "--option", "B", "--image", "b.png", "Which look?")
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, errOut)
 	}

@@ -77,6 +77,11 @@ every command.
   reverse), file it with `galactus ask --no-wait "<question>"` and keep
   working on whatever does not depend on the answer. Make small, reversible
   calls yourself and record them.
+- **Ask short.** One decision per question, in one or two plain sentences,
+  with two to four `--option "Label | what it means"` and the one you would
+  take as `--recommend "Label"`. The user answers with one tap on a phone:
+  no report, no reasoning, no list of options in the text. Background that
+  is really needed goes into `--details`, which is folded away.
 - **Build what was asked.** When a request names a tool, a design or an
   outcome, that is the task. If you believe something else is better, say
   so with `galactus ask --no-wait` and work on another part meanwhile; do
@@ -86,7 +91,7 @@ every command.
   realistic game, a 3D model, a scene, a landing page, a logo), do not guess:
   `galactus imagine` generates pictures of two to four directions, also from
   a picture the user wants changed. Then `galactus ask --no-wait` with an
-  `--option` and an `--image` for each lets the user pick. Work on
+  `--option` and an `--image` for each, and `--recommend`, lets the user pick. Work on
   what does not depend on the look meanwhile; the pick reaches you as a
   message if your turn is over. Then open the picked picture and build after
   it, or give it with `galactus delegate --file` to the strongest model for the

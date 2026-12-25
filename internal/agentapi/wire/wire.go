@@ -202,7 +202,21 @@ type AskRequest struct {
 	Options []string `json:"options,omitempty"`
 	// Images are IDs PathQuestionImages gave, in the order of Options.
 	Images []string `json:"images,omitempty"`
+	// OptionNotes, Recommended and Details are those of core.Question.
+	OptionNotes []string `json:"option_notes,omitempty"`
+	Recommended string   `json:"recommended,omitempty"`
+	Details     string   `json:"details,omitempty"`
 }
+
+// Bounds of one question, in characters: it is read on a phone, between other
+// things.
+const (
+	MaxQuestionText    = 300
+	MaxQuestionOptions = 4
+	MaxOptionLabel     = 60
+	MaxOptionNote      = 120
+	MaxQuestionDetails = 2000
+)
 
 // MaxQuestionImages and MaxQuestionImage bound the pictures of one question:
 // what one Discord message may carry.

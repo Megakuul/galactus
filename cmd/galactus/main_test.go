@@ -442,13 +442,40 @@ func TestAskBlocks(t *testing.T) {
 		time.Sleep(30 * time.Millisecond)
 		h.inbox.Answer(context.Background(), q.ID, "SQLite")
 	}()
-	code, out, errOut := h.run(t, "ask", "Which", "database?", "--option", "Postgres", "--option", "SQLite")
+	code, out, errOut := h.run(t, "ask", "Which", "database?", "--option", "Postgres", "--option", "SQLite | nothing to run", "--recommend", "SQLite", "--details", "One writer.")
 	if code != 0 || out != "SQLite\n" {
 		t.Fatalf("exit %d stdout %q stderr %q", code, out, errOut)
 	}
 	q, _ := h.inbox.WaitAsked(context.Background(), "Which database?")
-	if strings.Join(q.Options, ",") != "Postgres,SQLite" || q.SessionID != "s1" {
+	if strings.Join(q.Options, ",") != "Postgres,SQLite" || q.SessionID != "s1" ||
+		strings.Join(q.OptionNotes, ",") != ",nothing to run" || q.Recommended != "SQLite" || q.Details != "One writer." {
 		t.Fatalf("question %+v", q)
+	}
+}
+
+// What makes a question long is refused, with what to do instead.
+func TestAskShort(t *testing.T) {
+	h := newHarness(t, workstation())
+	two := []string{"--option", "A", "--option", "B"}
+	for want, args := range map[string][]string{
+		"which option you would pick": two,
+		"none of the options":         append([]string{"--recommend", "C"}, two...),
+		"goes into --details":         {strings.Repeat("ä", 301)},
+		"one to five words":           {"--option", strings.Repeat("x", 61)},
+		"note of option 1":            {"--option", "A | " + strings.Repeat("x", 121)},
+		"options are too many":        {"--recommend", "none", "--option", "A", "--option", "B", "--option", "C", "--option", "D", "--option", "E"},
+		"there twice":                 {"--recommend", "A", "--option", "A", "--option", "A | again"},
+		"details are too long":        {"--details", strings.Repeat("x", 2001)},
+	} {
+		if code, _, errOut := h.run(t, append(append([]string{"ask", "--no-wait"}, args...), "Which?")...); code == 0 || !strings.Contains(errOut, want) {
+			t.Errorf("want %q: exit %d %q", want, code, errOut)
+		}
+	}
+	if open, _ := h.inbox.Open(t.Context(), ""); len(open) != 0 {
+		t.Errorf("%d questions were filed", len(open))
+	}
+	if code, _, errOut := h.run(t, append([]string{"ask", "--no-wait", strings.Repeat("ä", 300), "--recommend", "none"}, two...)...); code != 0 {
+		t.Errorf("exit %d %q", code, errOut)
 	}
 }
 
