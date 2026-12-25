@@ -163,6 +163,57 @@ func (m *Manager) lostDelegates(sessionID string) string {
 	return b.String()
 }
 
+// cutJobs remembers what became of the jobs on machines that a session had
+// started when galactusd went down: nobody told its agent.
+func (m *Manager) cutJobs(ctx context.Context, s core.Session) {
+	jobs, err := m.deps.Store.ListJobs(ctx, s.ID, 100)
+	if err != nil {
+		m.log.Warn("session: cannot tell which jobs a restart left behind", "session", s.ID, "err", err)
+		return
+	}
+	var left []core.Job
+	for _, j := range slices.Backward(jobs) {
+		switch j.State {
+		case core.JobRunning, core.JobPreparing:
+			if !j.Detach { // of a detached one the agent has the ID
+				left = append(left, j)
+			}
+		case core.JobFailed:
+			if j.Exit != nil && j.Exit.Reason == core.JobReasonShutdown && j.EndedAt.After(s.UpdatedAt.Add(-time.Minute)) {
+				left = append(left, j)
+			}
+		}
+	}
+	if len(left) > 0 {
+		m.leftJobs[s.ID] = left
+	}
+}
+
+// jobsLeft tells the agent about those jobs.
+func (m *Manager) jobsLeft(sessionID string) string {
+	m.mu.Lock()
+	jobs := m.leftJobs[sessionID]
+	delete(m.leftJobs, sessionID)
+	m.mu.Unlock()
+	var on, off strings.Builder
+	for _, j := range jobs {
+		cmd := oneLine(strings.Join(j.Argv, " "), 200)
+		if j.State == core.JobFailed {
+			fmt.Fprintf(&off, "- `%s`\n", cmd)
+		} else {
+			fmt.Fprintf(&on, "- `galactus logs %s -f` for: `%s`\n", j.ID, cmd)
+		}
+	}
+	text := ""
+	if on.Len() > 0 {
+		text = "\nYour commands on the user's machines went on without interruption. Do not run them again: these print the output from the beginning, wait for the end and exit with the command's exit code:\n" + on.String()
+	}
+	if off.Len() > 0 {
+		text += "\nThese had not begun on a machine, or could not go on; run them again if you still need them:\n" + off.String()
+	}
+	return text
+}
+
 // Continuing reports whether the session was cut off by a restart of
 // galactusd and is about to be continued.
 func (m *Manager) Continuing(sessionID string) bool {
@@ -242,7 +293,7 @@ func (r *run) continueTurn(turn string) error {
 		if lost := r.lostAgents(); lost != "" {
 			msg.Text += "\n" + lost
 		}
-		msg.Text += r.m.lostDelegates(r.id)
+		msg.Text += r.m.lostDelegates(r.id) + r.m.jobsLeft(r.id)
 	}
 	r.note("galactusd is back; the session continues automatically", map[string]any{"resumed": true})
 	_, err := r.enqueue(msg, true)

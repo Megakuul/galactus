@@ -11,6 +11,7 @@ import (
 
 	"github.com/megakuul/galactus/internal/config"
 	"github.com/megakuul/galactus/internal/core"
+	"github.com/megakuul/galactus/internal/proto"
 )
 
 func (h *harness) aside(session, id, q string) (string, string, error) {
@@ -112,6 +113,35 @@ func TestDelegateOverRestart(t *testing.T) {
 				t.Errorf("the delegate went on:\n%s", h.dump(child.ID))
 			}
 		})
+	}
+}
+
+// The agent hears which of its jobs on machines go on, and which it has to
+// start again.
+func TestJobsOverRestart(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	s := h.start(core.StartSession{Prompt: "sleep"})
+	h.waitEvent(s.ID, 0, core.EventAssistant, "working")
+	h.crash(s.ID)
+	now := time.Now()
+	shut := &proto.JobExit{ExitCode: -1, Reason: core.JobReasonShutdown}
+	h.store.mu.Lock()
+	h.store.jobs = append(h.store.jobs,
+		core.Job{ID: "j-server", SessionID: s.ID, Argv: []string{"npm", "start"}, State: core.JobRunning, Detach: true},
+		core.Job{ID: "j-old", SessionID: s.ID, Argv: []string{"make", "old"}, State: core.JobFailed, Exit: shut, EndedAt: now.Add(-time.Hour)},
+		core.Job{ID: "j-done", SessionID: s.ID, Argv: []string{"make", "done"}, State: core.JobDone, EndedAt: now},
+		core.Job{ID: "j-queued", SessionID: s.ID, Argv: []string{"make", "bench"}, State: core.JobFailed, Exit: shut, EndedAt: now},
+		core.Job{ID: "j-test", SessionID: s.ID, Argv: []string{"go", "test", "./..."}, State: core.JobRunning})
+	h.store.mu.Unlock()
+	h.open()
+	e := string(h.waitEvent(s.ID, 0, core.EventUser, "Galactus was restarted").Data)
+	if !strings.Contains(e, "galactus logs j-test -f` for: `go test ./...`") || !strings.Contains(e, "- `make bench`") {
+		t.Errorf("not told: %s", e)
+	}
+	for _, no := range []string{"j-server", "make old", "make done"} {
+		if strings.Contains(e, no) {
+			t.Errorf("told about %s: %s", no, e)
+		}
 	}
 }
 

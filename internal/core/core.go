@@ -788,6 +788,10 @@ const JobReasonOOM = "oom"
 // then what the job held at that moment.
 const JobReasonLowMemory = "low_memory"
 
+// JobReasonShutdown is the proto.JobExit.Reason of a job that a restart of
+// galactusd ended or kept from starting: nothing else will run it.
+const JobReasonShutdown = "shutdown"
+
 type Job struct {
 	ID        string         `json:"id"`
 	NodeID    string         `json:"node_id"`

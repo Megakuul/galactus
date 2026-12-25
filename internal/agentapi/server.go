@@ -147,6 +147,9 @@ type Server struct {
 	// 1 yes, -1 refused for lack of a preview domain.
 	previewsOK atomic.Int32
 
+	// stopping: galactusd shuts down, see Stopping.
+	stopping atomic.Bool
+
 	stopBus func()
 	done    chan struct{}
 
@@ -199,6 +202,35 @@ func New(deps Deps) *Server {
 	return s
 }
 
+// Stopping says that galactusd is about to shut down. From now on the end of an
+// agent, of its command or of its session no longer cancels the jobs they
+// started on machines: those go on over the restart, and the agent finds them
+// when it continues.
+func (s *Server) Stopping() { s.stopping.Store(true) }
+
+// cancelLeft cancels what still runs for a session that was closed: jobs from
+// before a restart of galactusd, which no stream of its socket belongs to.
+func (s *Server) cancelLeft(sessionID string) {
+	if s.deps.Nodes == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	jobs, err := s.deps.Nodes.Jobs(ctx, sessionID)
+	if err != nil {
+		slog.Warn("agentapi: cannot look for jobs a closed session left behind", "session", sessionID, "err", err)
+		return
+	}
+	for _, j := range jobs {
+		if isFinal(j.State) || j.Detach || j.SessionID != sessionID {
+			continue
+		}
+		if err := s.deps.Nodes.CancelJob(ctx, j.ID); err != nil {
+			slog.Warn("agentapi: cancel the job of a closed session", "job", j.ID, "err", err)
+		}
+	}
+}
+
 // Close stops following the bus. Sockets are closed by their own closeFn.
 func (s *Server) Close() error {
 	s.closeOnce.Do(func() {
@@ -239,6 +271,9 @@ func (s *Server) followSessions(ch <-chan core.Message) {
 		s.mu.Unlock()
 		if ss != nil {
 			ss.setLive(cur)
+		}
+		if cur.State == core.SessionClosed && !s.stopping.Load() {
+			go s.cancelLeft(cur.ID)
 		}
 	}
 }
@@ -371,7 +406,7 @@ type session struct {
 	// ctx ends when the session closes; requests and non-detached jobs
 	// derive from it.
 	ctx    context.Context
-	cancel context.CancelFunc
+	cancel context.CancelCauseFunc
 
 	// lineage: this session and those it continues after handoffs.
 	lineage map[string]bool
@@ -396,7 +431,7 @@ type session struct {
 }
 
 func newSession(srv *Server, s core.Session, dir, path string) *session {
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancelCause(context.Background())
 	ss := &session{
 		srv: srv, s: s, live: s, dir: dir, path: path,
 		ctx: ctx, cancel: cancel,
@@ -493,9 +528,13 @@ func (ss *session) close() error {
 	ss.conns = map[net.Conn]struct{}{}
 	ss.mu.Unlock()
 
-	ss.cancel()
-	for _, j := range cancel {
-		j.cancel()
+	if ss.srv.stopping.Load() {
+		ss.cancel(core.ErrRestarting) // see Stopping
+	} else {
+		ss.cancel(nil)
+		for _, j := range cancel {
+			j.cancel()
+		}
 	}
 	err := ss.http.Close()
 	// Serve may not have taken ownership of the listener yet.

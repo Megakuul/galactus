@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"math"
 	"net/http"
 	"slices"
@@ -259,17 +260,49 @@ func New(cfg config.Config, store core.Store, bus core.Bus) (*Service, error) {
 	return s, nil
 }
 
-// detailRestarted is core.Job.Detail of a detached job that was carried over
-// a restart of the control plane until its node is back.
+// detailRestarted is core.Job.Detail of a job that was carried over a restart
+// of the control plane until its node is back.
 const detailRestarted = "control plane restarted; waiting for the node to reconnect"
 
+// graceOfRestored is the ReconnectGrace of jobs that were carried over: New
+// restores them before the caller can set the Tunables.
+var graceOfRestored = 60 * time.Second
+
+// nsFragile holds the IDs of the open jobs that a restart of the control plane
+// ends: someone is at their terminal, or they were fed input that is not
+// complete, and would take the end of it for the whole.
+const nsFragile = "job_fragile"
+
 // survivesRestart says whether an open job is kept over a restart of the
-// control plane: a detached job (a dev server behind a preview) that its node
-// has started. The helper keeps such a job running however long the
-// connection is gone. A job that is still syncing needs its working tree
-// from this process and is not kept.
+// control plane, if it is not fragile: one that its node has started. The
+// helper keeps a detached job running however long the connection is gone, any
+// other for its grace period, and delivers the output when it is back. A job
+// that is still syncing needs its working tree from this process and is not
+// kept.
 func survivesRestart(rec core.Job) bool {
-	return rec.Detach && rec.NodeID != "" && (rec.State == core.JobRunning || rec.State == core.JobPreparing)
+	return rec.NodeID != "" && (rec.State == core.JobRunning || rec.State == core.JobPreparing)
+}
+
+// setFragile says whether a restart ends the job. The caller holds j.imu.
+func (j *job) setFragile(on bool) {
+	if j.fragile != on {
+		j.fragile = on
+		j.s.recordFragile(j.id, on)
+	}
+}
+
+func (s *Service) recordFragile(id string, on bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	var err error
+	if on {
+		err = s.store.KVPut(ctx, nsFragile, id, []byte("1"))
+	} else if err = s.store.KVDelete(ctx, nsFragile, id); errors.Is(err, core.ErrNotFound) {
+		err = nil
+	}
+	if err != nil {
+		s.log.Warn("could not record whether a restart ends the job", "job", id, "err", err)
+	}
 }
 
 // recoverJobs settles the jobs that were still open when the previous process
@@ -284,11 +317,16 @@ func (s *Service) recoverJobs(ctx context.Context) {
 		s.log.Warn("could not check for stale jobs", "err", err)
 		return
 	}
+	fragile, err := s.store.KVList(ctx, nsFragile)
+	if err != nil {
+		s.log.Warn("could not check which jobs end with a restart", "err", err)
+	}
 	for _, j := range jobs {
 		if terminal(j.State) {
 			continue
 		}
-		if ns := s.nodes[j.NodeID]; ns != nil && survivesRestart(j) {
+		_, ends := fragile[j.ID]
+		if ns := s.nodes[j.NodeID]; ns != nil && survivesRestart(j) && !ends {
 			j = s.restoreJob(j, ns)
 		} else {
 			j.State = core.JobFailed
@@ -299,6 +337,9 @@ func (s *Service) recoverJobs(ctx context.Context) {
 		if err := s.store.PutJob(ctx, j); err != nil {
 			s.log.Warn("could not update the record of a job from before the restart", "job", j.ID, "err", err)
 		}
+	}
+	for id := range fragile {
+		_ = s.store.KVDelete(ctx, nsFragile, id)
 	}
 }
 
@@ -312,8 +353,8 @@ func (s *Service) recoverJobs(ctx context.Context) {
 func (s *Service) restoreJob(rec core.Job, ns *nodeState) core.Job {
 	j := &job{
 		s: s, id: rec.ID,
-		req:  core.JobRequest{ProjectID: rec.ProjectID, SessionID: rec.SessionID, Argv: rec.Argv, Detach: true},
-		spec: proto.JobSpec{JobID: rec.ID, Argv: rec.Argv, Detach: true},
+		req:  core.JobRequest{ProjectID: rec.ProjectID, SessionID: rec.SessionID, Argv: rec.Argv, Detach: rec.Detach},
+		spec: proto.JobSpec{JobID: rec.ID, Argv: rec.Argv, Detach: rec.Detach},
 		rec:  rec,
 		ns:   ns,
 		// The node had the job: it is never started a second time.
@@ -334,7 +375,13 @@ func (s *Service) restoreJob(rec core.Job, ns *nodeState) core.Job {
 	j.seq = s.jobSeq
 	s.jobs[j.id] = j
 	ns.jobs[j.id] = j
-	s.loseLocked(j, noDeadline, fmt.Sprintf("node %q did not reconnect after the control plane restarted", ns.node.Name))
+	wait := noDeadline
+	if !rec.Detach {
+		wait = graceOfRestored
+		// Who could have given it input went with the previous process.
+		j.pendIn, j.pendEOF = []proto.JobInput{{EOF: true}}, true
+	}
+	s.loseLocked(j, wait, fmt.Sprintf("node %q did not reconnect after the control plane restarted", ns.node.Name))
 	j.rec.Detail = detailRestarted
 	return j.rec
 }
@@ -392,8 +439,17 @@ func (s *Service) authenticate(w http.ResponseWriter, r *http.Request) (string, 
 }
 
 // Close drops every node connection and fails the jobs that are still open,
-// except detached jobs running on a node (survivesRestart).
+// except those running on a node (survivesRestart).
 func (s *Service) Close() error {
+	fragile := map[string]bool{}
+	s.mu.Lock()
+	open := slices.Collect(maps.Values(s.jobs))
+	s.mu.Unlock()
+	for _, j := range open {
+		j.imu.Lock()
+		fragile[j.id] = j.fragile
+		j.imu.Unlock()
+	}
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
@@ -411,13 +467,12 @@ func (s *Service) Close() error {
 		}
 	}
 	// Nothing waits for a reconnect here: the handles die with the process.
-	// Helpers keep the jobs for their grace period and are told to cancel
-	// them when they reach the next process.
-	// The exception are detached jobs running on a node: they stay open in
-	// the store and the next process picks them up, see recoverJobs.
+	// Jobs running on a node stay open in the store and the next process
+	// picks them up, see recoverJobs. Of the others the helpers are told to
+	// cancel what they have when they reach the next process.
 	var ended []*job
 	for _, j := range s.jobs {
-		if j.started && j.ns != nil && !j.cancelReq && survivesRestart(j.rec) {
+		if j.started && j.ns != nil && !j.cancelReq && !fragile[j.id] && survivesRestart(j.rec) {
 			s.suspendLocked(j)
 			ended = append(ended, j)
 			continue

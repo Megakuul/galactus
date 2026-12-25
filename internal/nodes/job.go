@@ -24,7 +24,7 @@ var ErrJobCanceled = errors.New("job was canceled before it started")
 // Values of proto.JobExit.Reason this package sets itself.
 const (
 	reasonCancelled   = "cancelled"
-	reasonShutdown    = "shutdown"
+	reasonShutdown    = core.JobReasonShutdown
 	reasonStartFailed = "start_failed"
 	reasonNodeLost    = core.JobReasonNodeLost
 )
@@ -73,6 +73,9 @@ type job struct {
 	saveReq   uint64
 	saveDone  uint64
 	saveWaits []saveWait
+	// fragile: a restart of galactusd would harm the job, see nsFragile.
+	// Guarded by imu.
+	fragile bool
 	// Input held back while the node is away, see Stdin.
 	pendIn     []proto.JobInput
 	pendBytes  int
@@ -218,6 +221,7 @@ func (s *Service) Run(ctx context.Context, req core.JobRequest) (core.JobHandle,
 	}
 	s.jobSeq++
 	j.seq = s.jobSeq
+	j.fragile = req.TTY // recorded below, without holding mu
 	s.jobs[id] = j
 	s.queue = append(s.queue, j)
 	changed := s.scheduleLocked()
@@ -227,6 +231,9 @@ func (s *Service) Run(ctx context.Context, req core.JobRequest) (core.JobHandle,
 	}
 	s.mu.Unlock()
 	go j.q.pump()
+	if req.TTY {
+		s.recordFragile(id, true)
+	}
 	s.saveJobs(without(changed, j))
 	// Run may wait for the store, the hub's own goroutines never do: the
 	// caller finds the job in Jobs as soon as it has a handle or an error.
@@ -267,6 +274,10 @@ func (s *Service) startLoop(ctx context.Context, j *job) error {
 		// node has not been told anything yet, so giving up here is still
 		// clean.
 		if err := ctx.Err(); err != nil {
+			if errors.Is(context.Cause(ctx), core.ErrRestarting) {
+				s.endWait(j, core.JobFailed, failedExit(reasonShutdown, "Galactus was restarted before the job began"))
+				return err
+			}
 			s.endWait(j, core.JobCanceled, failedExit(reasonCancelled, "canceled while waiting for a node: "+err.Error()))
 			return err
 		}
@@ -994,6 +1005,9 @@ func (j *job) inputTarget(hold func() error) (*conn, error) {
 func (j *job) Stdin(data []byte, eof bool) error {
 	j.imu.Lock()
 	defer j.imu.Unlock()
+	if !j.spec.TTY && (eof || len(data) > 0) {
+		j.setFragile(!eof)
+	}
 	c, err := j.inputTarget(func() error {
 		switch {
 		case j.pendEOF:

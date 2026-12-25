@@ -276,7 +276,11 @@ func (ss *session) runJob(sc *streamConn, jr core.JobRequest, req wire.RunReques
 			}
 			switch typ {
 			case wire.FrameCancel:
-				entry.cancel()
+				// At a shutdown the agent and its commands are told to stop,
+				// which is not a wish about the job.
+				if !ss.srv.stopping.Load() {
+					entry.cancel()
+				}
 			case wire.FrameResize:
 				var rz wire.Resize
 				if json.Unmarshal(p, &rz) == nil && !entry.resize(rz.Cols, rz.Rows) && !warned {
@@ -303,7 +307,7 @@ func (ss *session) runJob(sc *streamConn, jr core.JobRequest, req wire.RunReques
 	}()
 	go func() {
 		<-gone
-		if !jr.Detach && !entry.finished() {
+		if !jr.Detach && !entry.finished() && !ss.srv.stopping.Load() {
 			entry.cancel()
 		}
 	}()
@@ -531,7 +535,7 @@ func (ss *session) runAttempt(runCtx context.Context, runCancel context.CancelFu
 	ss.mu.Lock()
 	closed := ss.closed
 	ss.mu.Unlock()
-	if closed && !jr.Detach {
+	if closed && !jr.Detach && !ss.srv.stopping.Load() {
 		entry.cancel()
 	}
 

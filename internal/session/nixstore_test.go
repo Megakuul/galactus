@@ -379,7 +379,7 @@ func TestProcessesAreCounted(t *testing.T) {
 	if err != nil {
 		t.Skip("no sh")
 	}
-	spec := r.spec([]string{sh, "-c", "read x"}, nil, nil)
+	spec := r.spec([]string{sh, "-c", "exec sleep 60"}, nil, nil)
 	os.RemoveAll(h.m.projectCache("p1"))
 	p, err := r.startProcess(spec)
 	if err != nil {

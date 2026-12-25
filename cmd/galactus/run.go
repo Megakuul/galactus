@@ -373,7 +373,7 @@ func (r *runner) loop(br io.Reader) int {
 					return signalCode(canceledBy)
 				}
 				r.end = endFailed
-				r.say("lost the connection to the control plane (%v); the job was canceled unless it was detached", readErr)
+				r.say("lost the connection to the control plane (%v); a job that was already running goes on, galactus jobs lists it", readErr)
 				return wire.ExitFailure
 			}
 			if f.typ == wire.FrameJob && r.tty != nil {

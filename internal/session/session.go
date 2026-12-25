@@ -239,6 +239,8 @@ type Manager struct {
 	// orphans are the delegates a restart ended, by the session they worked
 	// for (restart.go).
 	orphans map[string][]core.Session
+	// leftJobs are the jobs on machines a restart found, by session.
+	leftJobs map[string][]core.Job
 	// handoffs are those a restart cut off, being made again (handoff.go).
 	handoffs map[string]*pendingHandoff
 	// unpushed are the sessions whose push a restart cut off (autopush.go).
@@ -296,6 +298,7 @@ func New(cfg config.Config, deps Deps) (*Manager, error) {
 		moves:        map[string]moveSide{},
 		continuing:   map[string]string{},
 		orphans:      map[string][]core.Session{},
+		leftJobs:     map[string][]core.Job{},
 		handoffs:     map[string]*pendingHandoff{},
 		chats:        map[string]*chatAnswer{},
 		starting:     map[string]chan struct{}{},
@@ -464,6 +467,7 @@ func (m *Manager) recover(ctx context.Context) ([]string, error) {
 		}
 		if wasCut {
 			m.continuing[s.ID] = turn
+			m.cutJobs(ctx, s)
 		}
 		if wasCut || len(m.loadQueue(ctx, s.ID)) > 0 {
 			pending = append(pending, s.ID)

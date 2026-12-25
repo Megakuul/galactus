@@ -444,6 +444,44 @@ func TestRunDisconnectCancels(t *testing.T) {
 	})
 }
 
+// When galactusd goes down, neither the end of the agent nor the signal its
+// command gets on the way cancels a running job. Closing the session does,
+// also for a job that no stream belongs to any more.
+func TestStoppingKeepsJobs(t *testing.T) {
+	f := newFixture(t, workstation())
+	f.nodes.Script = func(j *agentapitest.Job) {
+		j.Phase(proto.PhaseRunning, "")
+		<-j.Canceled()
+		j.Exit(130)
+	}
+	path, closeFn := f.open(t, "s1", "p1")
+	s := (cl{path}).run(t, wire.RunRequest{Argv: []string{"sleep", "100"}, Cwd: f.dir})
+	s.next(t) // job
+	s.next(t) // running
+	f.srv.Stopping()
+	wire.WriteFrame(s.conn, wire.FrameCancel, nil)
+	s.conn.Close()
+	if err := closeFn(); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(100 * time.Millisecond)
+	j := f.nodes.AllJobs()[0]
+	if j.IsCanceled() {
+		t.Fatal("the job was canceled")
+	}
+
+	next := agentapi.New(f.deps()) // the next galactusd
+	defer next.Close()
+	f.bus.Publish(core.TopicSessionState, core.Session{ID: "s2", ProjectID: "p1", State: core.SessionClosed})
+	f.bus.Publish(core.TopicSessionState, core.Session{ID: "s1", ProjectID: "p1", State: core.SessionIdle})
+	time.Sleep(50 * time.Millisecond)
+	if j.IsCanceled() {
+		t.Fatal("canceled although its session is open")
+	}
+	f.bus.Publish(core.TopicSessionState, core.Session{ID: "s1", ProjectID: "p1", State: core.SessionClosed})
+	waitFor(t, "cancel", j.IsCanceled)
+}
+
 func TestRunCancelFrame(t *testing.T) {
 	f := newFixture(t, workstation())
 	f.nodes.Script = func(j *agentapitest.Job) {
