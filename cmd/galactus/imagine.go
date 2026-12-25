@@ -73,6 +73,8 @@ out much simpler than in it. Do not ask the user about any of this:
      has no finished Blender for a Mac):
        galactus run --os linux -- nix --extra-experimental-features \
          "nix-command flakes" shell nixpkgs#blender -c blender -b -P build.py
+     What git ignores, .visuals too, does not reach the machine: first copy the
+     textures to where the model is. Bring the render back with galactus fetch.
   6. Render from the picture's camera, then: galactus compare PICKED RENDER
      Fix what differs most and repeat; it says when to stop.
 
@@ -441,7 +443,7 @@ func (a *app) remindPictures(c *client, plan picturePlan, res wire.DelegateResul
 	if !plan.Later {
 		return
 	}
-	var until time.Time
+	until := res.Until
 	if res.Refused != nil {
 		until = res.Refused.Until
 	}

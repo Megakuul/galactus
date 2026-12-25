@@ -551,6 +551,9 @@ type DelegateResult struct {
 	// Failed says why a run for pictures ended early. What it made before
 	// is there, on Account.
 	Failed string `json:"failed,omitempty"`
+	// Until is when an account for pictures frees up, if a run for pictures
+	// ended because all are at a limit.
+	Until time.Time `json:"until,omitzero"`
 	// Refused is set when the account had no pictures left. SessionID is
 	// empty when that was known before and nothing was started.
 	Refused *PictureRefusal `json:"refused,omitempty"`

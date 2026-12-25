@@ -190,6 +190,10 @@ func (ss *session) handleDelegate(w http.ResponseWriter, r *http.Request) {
 		}
 		if errors.Is(err, core.ErrNoAccount) {
 			// The pool's text says when an account frees up.
+			if until := ss.picturesFrom(ctx); req.Pictures && !until.IsZero() {
+				writeJSON(w, wire.DelegateResult{Agent: string(start.Agent), Failed: "no account for the pictures: " + err.Error(), Until: until})
+				return
+			}
 			writeErr(w, http.StatusServiceUnavailable, wire.CodeUnavailable, "no account for the delegate: "+err.Error())
 			return
 		}
@@ -223,7 +227,7 @@ func (ss *session) handleDelegate(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Pictures {
 		// Some may be made: the account that made them is named with them.
-		res.Failed = failed
+		res.Failed, res.Until = failed, ss.picturesFrom(ctx)
 		writeJSON(w, res)
 		return
 	}

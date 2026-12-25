@@ -194,6 +194,29 @@ func TestImagineLater(t *testing.T) {
 	}
 }
 
+// The account is at its limit for everything: the session is told once that
+// is over, not after waits that cannot help.
+func TestImagineAccountLimited(t *testing.T) {
+	until := time.Now().Add(5 * 24 * time.Hour).Truncate(time.Second)
+	pool := &googleAccounts{as: []core.Account{{ID: "a", Provider: core.AgentAntigravity, Label: "Main", Usage: core.Usage{LimitedUntil: until}}}}
+	h := newHarnessWith(t, func(_ *harness, d *agentapi.Deps) { d.Accounts = pool }, workstation())
+	p := &limitedPainter{waiter: &waiter{studio: &studio{accounts: pool}, later: map[string][]string{}, at: until}, until: until}
+	h.srv.SetDelegates(p)
+	code, _, errOut := h.run(t, "imagine", "--material", "mud: dry", "--out", "m", "a tank")
+	if code != wire.ExitUnavailable || len(p.later["m"]) != 1 || !p.waiter.until.Equal(until) || !strings.Contains(errOut, "until "+until.UTC().Format(time.RFC3339)) {
+		t.Fatalf("exit %d, told %v at %v, want %v: %s", code, p.later, p.waiter.until, until, errOut)
+	}
+}
+
+type limitedPainter struct {
+	*waiter
+	until time.Time
+}
+
+func (p *limitedPainter) StartDelegate(context.Context, string, core.StartSession) (core.Session, error) {
+	return core.Session{}, &core.NoAccountError{Provider: core.AgentAntigravity, Until: p.until}
+}
+
 // A texture has no jump where it repeats.
 func TestTileRepeats(t *testing.T) {
 	src := image.NewRGBA(image.Rect(0, 0, 300, 200))

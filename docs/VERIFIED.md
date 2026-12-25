@@ -1334,7 +1334,8 @@ beside the same tests on `main`: nothing else fails that does not fail there.
   So **no real view, material or model was made yet**; that is still to do.
 - Real: Blender 5.2.2 without a screen, on `linus.laptop.nix`, from the recipe in
   `galactus imagine --help`: boxes with bevels, and textures made by code as colour and bump, rendered
-  with Cycles in 7 seconds, fetched, and put side by side by `galactus compare`.
+  with Cycles in 7 seconds and fetched. `galactus compare` was only given that
+  render twice: this shows that the tools run, not that a result gets closer to a picture.
   On the Mac the recipe failed: nixpkgs has no finished Blender for it.
 - Stand-ins (`cmd/galactus/sheet_test.go`): views made and materials refused, then
   only the materials with `--resume`; borders beside the middle; corrected views
