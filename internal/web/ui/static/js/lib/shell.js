@@ -139,7 +139,7 @@ export function quote(w) {
 
 const VALUE_FLAGS = {
   run: new Set(['on', 'os', 'arch', 'gpu-vendor', 'gpu-api', 'min-vram', 'cpu-flag', 'cores', 'memory', 'timeout', 'C', 'e']),
-  ask: new Set(['option', 'timeout']),
+  ask: new Set(['option', 'recommend', 'details', 'image', 'timeout']),
   preview: new Set(['port', 'node', 'job']),
   pr: new Set(['title', 'body', 'body-file']),
   ship: new Set(['title', 'body', 'body-file']),
