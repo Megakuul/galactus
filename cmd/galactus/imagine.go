@@ -119,13 +119,14 @@ walking robot, a door that opens in view; not a tree, not a spinning coin):
        ffmpeg -framerate 24 -i f%04d.png -vf "fps=6,scale=450:-2,tile=4x4" \
          -frames:v 1 strip.jpg      (nixpkgs#ffmpeg, like Blender above)
 
-VIDEO only when poses cannot show it (a gait, cloth, water), and never by
-yourself: Antigravity makes none. Ask first (galactus ask), with what it costs
-(checked 2026-12-25): the user can make a clip in Google Flow, flow.google, from
-the picked picture; their plan includes credits for that (AI Pro 1000 a month; 5
-seconds of Omni Flash at 720p take 15) and they attach the clip to a message. The
-Gemini API costs about 0.07 dollars a second and needs a key. Give them the text
-for the clip: one movement, fixed camera, no cuts. You see pictures, not video:
+VIDEO only when poses cannot show it (a gait, cloth, water). Antigravity makes
+none; the user makes the clip by hand in Google Flow, flow.google, and wants no
+paid API for it. Ask for it with galactus ask --no-wait and go on meanwhile: say
+what the clip is for, show the picked picture (--image) to start from, and put the
+text for Flow into --details: one movement, fixed camera, no cuts, about 5
+seconds. Name the cost: 15 of the 1000 monthly credits in AI Pro (Omni Flash,
+720p; checked 2026-12-25). They attach the clip to a message; without one, go by
+the poses. You see pictures, not video:
      ffmpeg -i clip.mp4 -vf "fps=4,scale=450:-2,tile=4x5" -frames:v 1 strip.jpg
      ffmpeg -ss 1.5 -i clip.mp4 -frames:v 1 turret-turned.png
 
