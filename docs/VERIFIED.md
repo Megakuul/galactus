@@ -971,7 +971,7 @@ intact. Not looked into further.
 - Google's wording of that refusal was not kept; `agent.PictureLimit` takes the
   API's and the CLI's known sentences.
 - **Not run:** a pick between two real accounts, and the plan script on the free
-  account, which is switched off.
+  account: its owner leaves it switched off (2026-12-25).
 
 ### Choosing accounts by what is left (D129): what was run
 
