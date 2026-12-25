@@ -206,6 +206,9 @@ type ClusterService struct {
 	// CopyProblem is why no server went on with the copy of its data, while it
 	// is Waiting.
 	CopyProblem string `json:"copy_problem,omitempty"`
+	// Halted is why its server stopped it although nothing is wrong with it: the
+	// other servers may have taken it over.
+	Halted string `json:"halted,omitempty"`
 	// IfLost is what would happen if its machine died now; nil when it has.
 	IfLost *IfLost `json:"if_lost,omitempty"`
 	// LastBackup is the last successful one of a persistent service.

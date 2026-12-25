@@ -100,8 +100,8 @@ type Node struct {
 	// with, on one machine only.
 	clock func() time.Duration
 	wall  func() time.Time
-	// room is what a disk has, for copies.
-	room func(dir string) (free, total int64, err error)
+	// Room is what a disk has, for copies; tests have another one.
+	Room func(dir string) (free, total int64, err error)
 	boot string
 
 	mu    sync.Mutex
@@ -118,11 +118,13 @@ type Node struct {
 	// or becomes its data.
 	copies  sync.Map
 	senders map[string]*sender
+	copying map[string]bool // services with a copy under way
+	pause   time.Duration   // pauseMost, but in tests
 }
 
 func New(d Dirs, h Host, p Peers, tm Timing, clock func() time.Duration, wall func() time.Time, log *slog.Logger) (*Node, error) {
-	n := &Node{dirs: d, host: h, peers: p, tm: tm, log: log, clock: clock, wall: wall, room: diskRoom, boot: randomID(),
-		kept: map[string]kept{}, now: map[string]*known{}, seen: map[string]time.Duration{}, senders: map[string]*sender{}}
+	n := &Node{dirs: d, host: h, peers: p, tm: tm, log: log, clock: clock, wall: wall, Room: diskRoom, boot: randomID(),
+		kept: map[string]kept{}, now: map[string]*known{}, seen: map[string]time.Duration{}, senders: map[string]*sender{}, copying: map[string]bool{}, pause: pauseMost}
 	for _, dir := range []string{d.Agent, d.Run, n.path("taken"), n.path("lost")} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return nil, err

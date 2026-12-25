@@ -94,6 +94,8 @@ func (a *fakeAgent) boot() {
 	if err != nil {
 		w.t.Fatal(err)
 	}
+	n.Room = func(string) (int64, int64, error) { return 100 << 30, 200 << 30, nil }
+
 	ctx, cancel := context.WithCancel(context.Background())
 	a.mu.Lock()
 	a.Node, a.off, a.cancel, a.reader = n, false, cancel, n.Handler()
@@ -415,6 +417,26 @@ func TestGuardCutOff(t *testing.T) {
 	w.cut[on] = true
 	w.mu.Unlock()
 	eventually(t, "db goes on", func() bool { _, m := w.at("db"); return m != on && w.runsOn(db.ID) == m })
+}
+
+// With two of three servers away the last one stops what the others may have, and
+// it says why: nobody should look for a fault in the app.
+func TestGuardHalted(t *testing.T) {
+	w := newAgentWorld(t, "a", "b", "c")
+	db, on := w.ready(t)
+	var others []string
+	for _, h := range []string{"a", "b", "c"} {
+		if h != on {
+			others = append(others, h)
+			w.rem.agents[h].crash()
+		}
+	}
+	eventually(t, "it says why it stopped", func() bool {
+		v, _ := w.at("db")
+		return w.runsOn(db.ID) == "" && strings.Contains(v.Halted, "starts again when they answer") && v.IfLost == nil
+	})
+	w.rem.agents[others[0]].boot()
+	eventually(t, "it runs again", func() bool { v, _ := w.at("db"); return w.runsOn(db.ID) == on && v.Halted == "" })
 }
 
 // Whatever Galactus does with a service, no server takes it over meanwhile, and

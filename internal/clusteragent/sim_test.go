@@ -2,6 +2,7 @@ package clusteragent
 
 import (
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -28,7 +29,8 @@ type sim struct {
 	cut   map[string]bool // "a>b": nothing gets from a to b
 	seq   int64
 	// writes counts what db wrote; every machine that runs it does that.
-	writes int
+	writes  int
+	sending func(id string) // before a copy goes out
 }
 
 type simNode struct {
@@ -71,7 +73,8 @@ func (n *simNode) start() {
 	if err != nil {
 		n.s.t.Fatal(err)
 	}
-	n.room = func(string) (int64, int64, error) { return 100 << 30, 200 << 30, nil }
+	n.pause = time.Hour
+	n.Room = func(string) (int64, int64, error) { return 100 << 30, 200 << 30, nil }
 }
 
 func (s *sim) crash(id string) {
@@ -126,6 +129,12 @@ func (n *simNode) ReloadProxy() error   { return nil }
 
 // -------------------------------------------------------------------- Peers
 
+func (n *simNode) state(id string) known {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return *n.now[id]
+}
+
 func (n *simNode) reach(m Machine) (*simNode, error) {
 	to := n.s.nodes[m.ID]
 	if n.off || to.off || n.s.cut[n.id+">"+m.ID] {
@@ -162,6 +171,9 @@ func (n *simNode) Send(_ context.Context, m Machine, from, id string, epoch int6
 	to, err := n.reach(m)
 	if err != nil {
 		return err
+	}
+	if n.s.sending != nil {
+		n.s.sending(id)
 	}
 	if err := to.receive(from, id, epoch, body); err != nil {
 		return err
@@ -778,7 +790,7 @@ func TestCopyNeedsRoom(t *testing.T) {
 	s := three(t)
 	a, b := s.nodes["a"], s.nodes["b"]
 	s.write(a)
-	b.room = func(string) (int64, int64, error) { return 9 << 30, 200 << 30, nil }
+	b.Room = func(string) (int64, int64, error) { return 9 << 30, 200 << 30, nil }
 	a.Copy(context.Background())
 	if e := a.now["db"].copyError; !strings.Contains(e, "not enough space") {
 		t.Fatalf("copy error %q", e)
@@ -786,11 +798,112 @@ func TestCopyNeedsRoom(t *testing.T) {
 	if left, _ := filepath.Glob(b.copyDir("db", newJournal)); len(left) > 0 || b.copyMeta("db").ID != "" {
 		t.Errorf("left behind: %v", left)
 	}
-	b.room = func(string) (int64, int64, error) { return 11 << 30, 200 << 30, nil }
+	b.Room = func(string) (int64, int64, error) { return 11 << 30, 200 << 30, nil }
 	s.at += time.Minute
 	a.Copy(context.Background())
 	if e := a.now["db"].copyError; e != "" || b.copyMeta("db").ID == "" {
 		t.Errorf("with room: %q", e)
+	}
+}
+
+// Reading what changes all the time takes longer than the service may stand
+// still: then it is not held at all, and not tried again soon.
+func TestCopyTooBusy(t *testing.T) {
+	s := three(t)
+	a := s.nodes["a"]
+	s.write(a)
+	held := 0
+	a.onFreeze = func() { held++ }
+	a.pause = 0
+	for i := range 3 {
+		a.Copy(context.Background())
+		if e := a.now["db"].copyError; !strings.Contains(e, "change all the time") || !strings.Contains(e, "the biggest is") || held != 0 {
+			t.Fatalf("held %d times, %q", held, e)
+		}
+		if next, want := a.senders["db"].next-s.at, tooBusyMin<<i; next != want {
+			t.Errorf("tried again after %s, not %s", next, want)
+		}
+		s.at = a.senders["db"].next
+		s.write(a)
+	}
+	a.pause = time.Hour
+	a.Copy(context.Background())
+	if e := a.now["db"].copyError; e != "" || held != 1 || a.senders["db"].busy != 0 {
+		t.Errorf("when it is calm again: held %d times, %q", held, e)
+	}
+}
+
+// A service whose copy takes long does not make those of others old.
+func TestCopiesDoNotWait(t *testing.T) {
+	s := three(t)
+	s.place("big", "a", 20003)
+	big := db(2, "a", "b", "a", "b", "c")
+	big.ID, big.Port = "big", 20003
+	s.arm(map[string]string{"db": "a", "web": "a", "big": "a"}, big, db(2, "a", "b", "a", "b", "c"), web(2, "a", "c", "a", "b", "c"))
+	a := s.nodes["a"]
+	s.write(a)
+	hold := make(chan struct{})
+	s.sending = func(id string) {
+		if id == "big" {
+			<-hold
+		}
+	}
+	first := a.startCopies(context.Background())
+	for i := range 2 {
+		deadline := time.Now().Add(20 * time.Second)
+		for a.state("db").copyAt.IsZero() && time.Now().Before(deadline) {
+			time.Sleep(5 * time.Millisecond)
+		}
+		if a.state("db").copyAt.IsZero() || !a.state("big").copyAt.IsZero() {
+			t.Fatalf("round %d: %+v, big %+v", i, a.state("db"), a.state("big"))
+		}
+		if i == 0 {
+			// The next one of db goes while the first of big is still under way.
+			a.mu.Lock()
+			s.at += time.Minute
+			a.now["db"].copyAt = time.Time{}
+			a.mu.Unlock()
+			a.startCopies(context.Background())
+		}
+	}
+	close(hold)
+	first.Wait()
+	if a.state("big").copyAt.IsZero() {
+		t.Error("big was not copied in the end")
+	}
+}
+
+// How long a service stands still for a copy, with a real disk and clock:
+// GALACTUS_COPY_MB=1000 go test -v -run TestPause ./internal/clusteragent
+func TestPause(t *testing.T) {
+	mb, _ := strconv.Atoi(os.Getenv("GALACTUS_COPY_MB"))
+	if mb == 0 {
+		t.Skip("GALACTUS_COPY_MB is not set")
+	}
+	s := three(t)
+	a := s.nodes["a"]
+	a.pause = pauseMost
+	f, err := os.Create(filepath.Join(a.dataDir("db"), "data.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	b := make([]byte, 1<<20)
+	r := rand.New(rand.NewPCG(1, 1))
+	for range mb {
+		for i := 0; i < len(b); i += 8 {
+			binary.LittleEndian.PutUint64(b[i:], r.Uint64())
+		}
+		if _, err := f.Write(b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range 4 {
+		_, _ = f.WriteAt([]byte{byte(i + 1)}, r.Int64N(int64(mb)<<20))
+		s.at += 7 * time.Hour
+		start := time.Now()
+		a.Copy(context.Background())
+		t.Logf("copy %d: held for %s, all in %s %s", i, a.senders["db"].paused, time.Since(start), a.now["db"].copyError)
 	}
 }
 

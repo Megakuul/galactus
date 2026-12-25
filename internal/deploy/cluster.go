@@ -282,6 +282,12 @@ func (s *Service) Clusters(ctx context.Context) ([]core.ClusterView, error) {
 		case seen.units[c.ID].Active != "":
 			c.State = core.ServiceFailing
 		}
+		if g := guards[c.ID]; g.live() && g.Owner == c.MachineID && seen.err == "" && c.State != core.ServiceRunning {
+			if a := s.agents[c.MachineID]; a.err == nil && a.status.Services[c.ID].Stopped {
+				c.IfLost = nil // it is that far already
+				c.Halted = "its server does not reach enough of the other servers, so one of them may be running it by now. It stopped here, so that it never runs twice on the same data, and starts again when they answer"
+			}
+		}
 		if v := at[c.ClusterID]; v != nil {
 			c.LastBackup = backed[c.ID]
 			if s.goneLocked(c.MachineID) && c.Spec.Persistent && c.FailoverMinutes > 0 && s.answersLocked(v.Machines) && !s.triedLocked(c) {

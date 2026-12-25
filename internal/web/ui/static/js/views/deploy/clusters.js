@@ -349,7 +349,7 @@ async function setFailover(v, input) {
     message: `Its data is copied to another server all the time. If ${machineName(v)} dies, ${v.name} goes on there after about 4 minutes, without you.`,
     detail: h('div', { class: 'dp-form' }, note('What was written after the last copy is lost then, also if the server comes back. If the copy is older than you allow, it waits for you instead.', { tone: 'warning', icon: 'alert' }),
       note('A server that is cut off from the others stops the service, because another one may have it. With two servers that also happens when one of them and Galactus are away at the same time; with three, when two servers are.', { icon: 'alert' }),
-      h('p', { class: 'muted small' }, 'The copy needs as much disk space again on the second server, while it is made for the first time twice that, and about every 20 seconds, while its data changes, a short pause of the service, mostly far below a second.'), passkeyHint()),
+      h('p', { class: 'muted small' }, 'The copy needs as much disk space again on the second server, while it is made for the first time twice that, and about every 20 seconds, while its data changes, a short pause of the service: far below a second for files up to about a gigabyte. A service whose big files change all the time and would have to stand still for more than a second gets no copy; it says so here.'), passkeyHint()),
     confirmLabel: 'Keep a copy',
   } : {
     title: `Start ${v.name} from a backup by itself?`,
@@ -386,7 +386,7 @@ function serviceRow() {
   el.update = (next) => {
     v = next;
     domains.update(v);
-    const s = JSON.stringify([v.name, v.state, v.moving, v.machine_id, machineName(v), v.spec, v.url, v.published, v.move_error, v.waiting, v.failover_minutes, v.failover_loss_minutes, v.if_lost, v.copy_problem, v.failover_at, v.last_backup, v.restored, v.restore]);
+    const s = JSON.stringify([v.name, v.state, v.moving, v.machine_id, machineName(v), v.spec, v.url, v.published, v.move_error, v.waiting, v.failover_minutes, v.failover_loss_minutes, v.if_lost, v.copy_problem, v.halted, v.failover_at, v.last_backup, v.restored, v.restore]);
     if (s === sig) return;
     sig = s;
     mount(top, h('span', { class: 'dp-dep-name truncate grow' }, v.name), pill(...serviceState(v)), more);
@@ -413,8 +413,8 @@ function serviceRow() {
     }
     const r = v.restored;
     const waits = v.failover_at || (v.waiting && v.copy_problem);
-    state.hidden = !(waits || r);
-    state.textContent = waits ? `${machineName(v)} does not answer. ${v.name} ${outlook(v)}.`
+    state.hidden = !(waits || v.halted || r);
+    state.textContent = v.halted ? `Not a fault of ${v.name}: ${v.halted}.` : waits ? `${machineName(v)} does not answer. ${v.name} ${outlook(v)}.`
       : r ? `${r.machine} was lost. Since ${fmtTime(r.at)} this runs with the ${r.copy ? 'copy of its data' : 'backup'} of ${fmtTime(r.backup)}; what was written there after it is lost.` : '';
     problem.hidden = !v.move_error;
     problem.textContent = v.move_error ? `It could not be moved: ${v.move_error}` : '';

@@ -8,6 +8,7 @@ import (
 	"encoding/gob"
 	"errors"
 	"fmt"
+	"hash/maphash"
 	"io"
 	"io/fs"
 	"maps"
@@ -34,8 +35,15 @@ import (
 const (
 	copyBlock = 64 << 10
 	// freezeMost is how long a service may stand still for a copy.
-	freezeMost = 3 * time.Second
+	// It is not held at all when looking through what changes takes longer than
+	// pauseMost while it runs.
+	freezeMost = 2 * time.Second
+	pauseMost  = time.Second
 	copyEvery  = 20 * time.Second
+	// tooBusyMin and tooBusyMax are the pauses after a copy that took too long
+	// for that: each try reads and sends a lot for nothing.
+	tooBusyMin = 10 * time.Minute
+	tooBusyMax = 6 * time.Hour
 	// racy is how close to a look a change may be for its time not to tell it
 	// from a later one.
 	racy = 2 * time.Second
@@ -46,6 +54,16 @@ type blockSum [16]byte
 func sumOf(b []byte) blockSum {
 	s := sha256.Sum256(b)
 	return blockSum(s[:16])
+}
+
+// quickSeed is another one in every process, so quick sums mean nothing to
+// others. They are ten times as fast, and tell which blocks did not change.
+var quickSeed = maphash.MakeSeed()
+
+// blocks are the sums of a file that was read.
+type blocks struct {
+	quick []uint64
+	sums  []blockSum
 }
 
 // entry is a file, directory or link.
@@ -164,7 +182,7 @@ func (n *Node) receive(from, id string, epoch int64, body io.Reader) error {
 	}
 	tmp := f.Name()
 	defer os.Remove(tmp)
-	_, err = io.Copy(&roomy{f: f, dir: n.copyDir(id), room: n.room}, body)
+	_, err = io.Copy(&roomy{f: f, dir: n.copyDir(id), room: n.Room}, body)
 	arrived := n.wall()
 	if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
 		return fmt.Errorf("writing the copy: %w", err)
@@ -421,10 +439,11 @@ func (n *Node) indexOf(from, id string, epoch int64) (index, error) {
 	}
 	err := walk(n.copyDir(id, "data"), func(p string, e entry) error {
 		if e.file() {
-			var err error
-			if e.Sums, err = sums(p, func(int, []byte, blockSum) error { return nil }); err != nil {
+			got, err := sums(p, blocks{}, func(int, []byte, blockSum) error { return nil })
+			if err != nil {
 				return err
 			}
+			e.Sums = got.sums
 			// Its time is that of the copying.
 			e.Time = 0
 		}
@@ -496,23 +515,43 @@ type sender struct {
 	// read is what was read last: a file that looks the same has the same
 	// content.
 	read map[string]seenFile
+	// hot is the biggest file that the last scan had to read, and hotSize the size of all.
+	hot     string
+	hotSize int64
+	// paused is how long the service was held the last time.
+	paused time.Duration
+	// busy is how many copies in a row took too long.
+	busy int
+}
+
+// errTooBusy: the service would have to stand still for too long.
+var errTooBusy = errors.New("too much of its data is in files that change all the time")
+
+func (c *sender) tooBusy(took time.Duration) error {
+	return fmt.Errorf("%w: %d MB, the biggest is %s. Every copy would hold the service still for about %s, and %s are allowed", errTooBusy, c.hotSize>>20, c.hot, took.Round(100*time.Millisecond), pauseMost)
 }
 
 type seenFile struct {
 	size, mtime, ctime int64
 	ino                uint64
-	sums               []blockSum
-	racy               bool
+	blocks
+	racy bool
 }
 
 // Copy sends what is due. It returns when that has arrived.
-func (n *Node) Copy(ctx context.Context) {
+func (n *Node) Copy(ctx context.Context) { n.startCopies(ctx).Wait() }
+
+// startCopies sends what is due, each service by itself: a big one takes
+// minutes, and the others must not get old meanwhile.
+func (n *Node) startCopies(ctx context.Context) *sync.WaitGroup {
 	n.mu.Lock()
 	cfg := n.cfg
 	var due []*sender
 	for _, s := range cfg.Services {
 		k := n.now[s.ID]
-		if s.Owner != cfg.Me || !s.Data || k.stopped || n.takenLocked(s) != nil {
+		// Two senders of one service would hold and release it in each other's
+		// copy.
+		if s.Owner != cfg.Me || !s.Data || k.stopped || n.takenLocked(s) != nil || n.copying[s.ID] {
 			continue
 		}
 		snd := n.senders[s.ID]
@@ -521,33 +560,54 @@ func (n *Node) Copy(ctx context.Context) {
 			n.senders[s.ID] = snd
 		}
 		if n.clock() >= snd.next {
+			n.copying[s.ID] = true
 			due = append(due, snd)
 		}
 	}
 	n.mu.Unlock()
+	var wg sync.WaitGroup
 	for _, snd := range due {
-		n.mu.Lock()
-		s, _, ok := n.service(snd.id)
-		to, found := n.machine(s.Standby)
-		n.mu.Unlock()
-		if !ok || !found {
-			continue
+		wg.Go(func() {
+			snd.copy(ctx)
+			n.mu.Lock()
+			delete(n.copying, snd.id)
+			n.mu.Unlock()
+		})
+	}
+	return &wg
+}
+
+func (c *sender) copy(ctx context.Context) {
+	n := c.n
+	n.mu.Lock()
+	s, _, ok := n.service(c.id)
+	to, found := n.machine(s.Standby)
+	n.mu.Unlock()
+	if !ok || !found {
+		return
+	}
+	began := n.clock()
+	c.paused = 0
+	at, err := c.once(ctx, s, to)
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if cur, k, ok := n.service(c.id); ok && cur.Epoch == s.Epoch {
+		k.copyError = ""
+		if err != nil {
+			k.copyError = err.Error()
+		} else {
+			k.copyAt = at.UTC()
 		}
-		began := n.clock()
-		at, err := snd.once(ctx, s, to)
-		n.mu.Lock()
-		if cur, k, ok := n.service(snd.id); ok && cur.Epoch == s.Epoch {
-			k.copyError = ""
-			if err != nil {
-				k.copyError = err.Error()
-			} else {
-				k.copyAt = at.UTC()
-			}
-		}
-		// Three times in what may be lost, but not all the time.
-		took := n.clock() - began
-		snd.next = began + max(copyEvery, time.Duration(s.LossSeconds)*time.Second/3, 4*took)
-		n.mu.Unlock()
+	}
+	// Three times in what may be lost, but not all the time, and with the
+	// service still for a fiftieth of it, as far as what may be lost allows.
+	loss := time.Duration(s.LossSeconds) * time.Second
+	c.next = began + max(copyEvery, loss/3, 4*(n.clock()-began), min(50*c.paused, loss*2/3))
+	if errors.Is(err, errTooBusy) {
+		c.next = n.clock() + min(tooBusyMin<<min(c.busy, 10), tooBusyMax)
+		c.busy++
+	} else if err == nil {
+		c.busy = 0
 	}
 }
 
@@ -603,9 +663,23 @@ func (c *sender) write(ctx context.Context, w io.Writer, id string) (time.Time, 
 		return time.Time{}, err
 	}
 	at, wall := c.n.clock(), c.n.wall()
-	changed, err := c.scan(ctx, dir, false, func(r record) error { return enc.Encode(r) })
-	if err != nil {
-		return time.Time{}, err
+	changed := false
+	for try := 1; ; try++ {
+		start := time.Now()
+		more, err := c.scan(ctx, dir, false, func(r record) error { return enc.Encode(r) })
+		if err != nil {
+			return time.Time{}, err
+		}
+		changed = changed || more
+		took := time.Since(start)
+		if !changed || took <= c.n.pause || !c.n.host.Active(c.id) {
+			break
+		}
+		// While it is held the same is done again, so it has to be quick. The
+		// first time all is read and sent; what is left then shows in the next.
+		if try == 4 {
+			return time.Time{}, c.tooBusy(took)
+		}
 	}
 	if changed && c.n.host.Active(c.id) {
 		// What is written while it stands still goes out afterwards.
@@ -679,11 +753,11 @@ func (c *sender) frozen(ctx context.Context, dir string, emit func(record) error
 		return 0, wall, fmt.Errorf("holding the service for a moment: %w", err)
 	}
 	at, wall = c.n.clock(), c.n.wall()
-	if _, err = c.scan(ctx, dir, true, emit); errors.Is(err, context.DeadlineExceeded) {
-		err = fmt.Errorf("so much of its data changes at a time that it would have to stand still for more than %s for a copy", freezeMost)
-	}
-	if err == nil && ctx.Err() != nil {
-		err = errors.New("the server was too slow to copy its data at one moment")
+	start := time.Now()
+	_, err = c.scan(ctx, dir, true, emit)
+	c.paused = time.Since(start)
+	if errors.Is(err, context.DeadlineExceeded) || err == nil && ctx.Err() != nil {
+		err = c.tooBusy(c.paused)
 	}
 	return at, wall, err
 }
@@ -696,6 +770,8 @@ func (c *sender) scan(ctx context.Context, dir string, last bool, emit func(reco
 	}
 	found := map[string]bool{}
 	started := time.Now()
+	c.hot, c.hotSize = "", 0
+	most := int64(-1)
 	tell := func(r record) error {
 		changed = true
 		return emit(r)
@@ -725,6 +801,10 @@ func (c *sender) scan(ctx context.Context, dir string, last bool, emit func(reco
 		if known && ok && !r.racy && r.size == f.size && r.mtime == f.mtime && r.ctime == f.ctime && r.ino == f.ino && slices.Equal(has.Sums, r.sums) && has.metaOfFile(e) {
 			return nil
 		}
+		c.hotSize += f.size
+		if f.size > most {
+			c.hot, most = e.Path, f.size
+		}
 		if !ok || !has.file() {
 			has = entry{}
 		}
@@ -744,7 +824,7 @@ func (c *sender) scan(ctx context.Context, dir string, last bool, emit func(reco
 			}
 		}
 		at := int64(0)
-		got, err := sums(p, func(i int, b []byte, sum blockSum) error {
+		got, err := sums(p, r.blocks, func(i int, b []byte, sum blockSum) error {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
@@ -767,13 +847,13 @@ func (c *sender) scan(ctx context.Context, dir string, last bool, emit func(reco
 		}
 		// It grew or shrank while it was read: the next look sees it again.
 		moved := at != e.Size
-		e.Sums = got
+		e.Sums = got.sums
 		if moved {
 			// What the standby has now is as long as the longer of both.
 			e.Time, e.Size = -1, max(at, e.Size)
 		}
 		c.there[e.Path] = e
-		f.sums = got
+		f.blocks = got
 		f.racy = moved || started.Sub(st.ModTime()) < racy || started.Sub(time.Unix(0, f.ctime)) < racy
 		c.read[e.Path] = f
 		if moved {
@@ -823,30 +903,83 @@ func zero(b []byte) bool {
 	return true
 }
 
-// sums reads a file block by block.
-func sums(path string, f func(i int, b []byte, sum blockSum) error) ([]blockSum, error) {
+// sums reads a file block by block. What is as in was, when it was read before,
+// is not summed up again.
+func sums(path string, was blocks, f func(i int, b []byte, sum blockSum) error) (blocks, error) {
 	in, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
-		return nil, err
+		return blocks{}, err
 	}
 	defer in.Close()
-	var out []blockSum
-	buf := make([]byte, copyBlock)
-	for i := 0; ; i++ {
-		k, err := io.ReadFull(in, buf)
-		if k > 0 {
-			sum := sumOf(buf[:k])
-			if err := f(i, buf[:k], sum); err != nil {
-				return nil, err
-			}
-			out = append(out, sum)
+	st, err := in.Stat()
+	if err != nil {
+		return blocks{}, err
+	}
+	const most = 64 // blocks at a time
+	buf := make([]byte, min(st.Size()/copyBlock+1, most)*copyBlock)
+	quick := make([]uint64, len(buf)/copyBlock)
+	var out blocks
+	for {
+		k, err := readQuick(in, int64(len(out.sums))*copyBlock, buf, quick)
+		if err != nil {
+			return blocks{}, err
 		}
-		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		for at := 0; at < k; at += copyBlock {
+			b, q, i := buf[at:min(at+copyBlock, k)], quick[at/copyBlock], len(out.sums)
+			var sum blockSum
+			if i < len(was.sums) && was.quick[i] == q {
+				sum = was.sums[i]
+			} else {
+				sum = sumOf(b)
+			}
+			if err := f(i, b, sum); err != nil {
+				return blocks{}, err
+			}
+			out.quick, out.sums = append(out.quick, q), append(out.sums, sum)
+		}
+		if k < len(buf) {
 			return out, nil
-		} else if err != nil {
-			return nil, err
 		}
 	}
+}
+
+// readQuick fills buf from a file at off, a part per processor, and sums up its
+// blocks. Less than len(buf) is the end of the file.
+func readQuick(in *os.File, off int64, buf []byte, quick []uint64) (int, error) {
+	part := max((len(quick)+3)/4, 8) * copyBlock
+	type result struct {
+		n   int
+		err error
+	}
+	results := make([]result, (len(buf)+part-1)/part)
+	read := func(i int) {
+		b := buf[i*part : min((i+1)*part, len(buf))]
+		n, err := in.ReadAt(b, off+int64(i*part))
+		if errors.Is(err, io.EOF) {
+			err = nil
+		}
+		for at := 0; at < n; at += copyBlock {
+			quick[(i*part+at)/copyBlock] = maphash.Bytes(quickSeed, b[at:min(at+copyBlock, n)])
+		}
+		results[i] = result{n, err}
+	}
+	var wg sync.WaitGroup
+	for i := 1; i < len(results); i++ {
+		wg.Go(func() { read(i) })
+	}
+	read(0)
+	wg.Wait()
+	all := 0
+	for i, r := range results {
+		if r.err != nil {
+			return 0, r.err
+		}
+		all += r.n
+		if all < min((i+1)*part, len(buf)) {
+			break // it got shorter while it was read
+		}
+	}
+	return all, nil
 }
 
 // walk visits what is in dir, a directory before what is in it, and dir itself

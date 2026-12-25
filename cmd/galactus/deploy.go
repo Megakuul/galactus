@@ -106,7 +106,7 @@ func (a *app) cmdClusters(args []string) int {
 				services = append(services, "  if its server dies: "+oneLine(s.IfLost))
 			}
 			if s.Error != "" {
-				notes = append(notes, fmt.Sprintf("%s: %s could not be moved: %s", c.Name, s.Name, oneLine(s.Error)))
+				notes = append(notes, fmt.Sprintf("%s: %s: %s", c.Name, s.Name, oneLine(s.Error)))
 			}
 		}
 	}

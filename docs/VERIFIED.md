@@ -26,8 +26,10 @@ taken back.
 - `checks.cluster` beside it found that **moving a service with data had failed since the change for
   restarts (D151)**: the step that ends leftover commands found its own. "Start from the backup" was hit
   as well. Fixed (`TestStopShell`).
-- **Simulated servers**: the same agents with a clock that runs faster, 300 random courses of crashes, cuts and returns
+- **Simulated servers**: the same agents with a clock that runs faster, 60 random courses of crashes, cuts and returns
   (`TestChaos`), and together with galactusd (`TestGuard…`): deployments, moves and settings in between, and two servers.
+- **How long a copy holds a service** (`TestPause`, a real disk): 0.07 to 0.10 s with one file of 1 GB in which a byte
+  changes. Before the blocks were compared with quick sums it was 0.7 to 1.2 s.
 - **DNS**: Cloudflare and Hetzner only as imitations of their documented interfaces (`internal/dnsapi`,
   `TestDNSIsKept`). **No real token was tried.**
 - The console in headless Chromium against the demo server, wide and phone-sized.

@@ -243,7 +243,7 @@ func Run(ctx context.Context, version string, log *slog.Logger) error {
 	}
 	notify("READY=1")
 	loop(n.tm.Beat, beating)
-	loop(2*time.Second, func() { n.Copy(ctx) })
+	loop(2*time.Second, func() { n.startCopies(ctx) })
 	loop(20*time.Second, func() {
 		n.DNS(ctx, func(p, t string) (*dnsapi.Client, error) { return dnsapi.New(p, t, "") })
 	})

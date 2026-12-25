@@ -454,6 +454,7 @@ func run() error {
 				return err
 			}
 			open := again
+			failed := slices.ContainsFunc(c.Machines, func(m core.ClusterMachine) bool { return m.Update == core.SystemUpdateSetupFailed })
 			for _, m := range c.Machines {
 				if again && m.Name == arg(3) && m.Update != "" {
 					if err := svc.SetUpUpdates(ctx, m.ID); err != nil {
@@ -466,7 +467,7 @@ func run() error {
 					fmt.Println(s)
 				}
 				switch {
-				case m.Update == core.SystemUpdateOff && m.UpdateDetail == "", m.Update == core.SystemUpdateSetup, m.Update == "":
+				case m.Update == core.SystemUpdateOff && (m.UpdateDetail == "" || !failed), m.Update == core.SystemUpdateSetup, m.Update == "":
 					looked[m.Name] = time.Time{}
 				case looked[m.Name].IsZero():
 					looked[m.Name] = time.Now()
