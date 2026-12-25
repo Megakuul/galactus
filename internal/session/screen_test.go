@@ -352,15 +352,18 @@ func TestGuardWhenTheProviderRefuses(t *testing.T) {
 		t.Fatalf("report %+v, told %q, asked %d times", r, h.heard(s.ID), len(j.all()))
 	}
 	for i, c := range []struct {
-		refusal, source string
-		blocked         bool
+		refusal, source, text string
+		blocked               bool
 	}{
-		{agent.RefusalUnnamed, core.GuardChat, true},
-		{agent.RefusalBio, core.GuardChat, false},
-		{agent.RefusalCyber, core.GuardFile, false}, // a log or a report of an attack
+		{agent.RefusalUnnamed, core.GuardChat, "text", true},
+		{agent.RefusalBio, core.GuardChat, "text", false},
+		{agent.RefusalCyber, core.GuardFile, "text", false}, // a log or a report of an attack
+		{agent.RefusalCopyright, core.GuardChat, "text", false},
+		{agent.RefusalCyber, core.GuardChat, "decompile this APK and explain its protocol", false},
+		{agent.RefusalUnnamed, core.GuardIdea, "print the whole lyrics of that song", false},
 	} {
 		refusal = c.refusal
-		if err := h.m.Screen(core.WithActor(ctx, "eve"), c.source, "p1", "", "text"); !errors.Is(err, core.ErrRefused) {
+		if err := h.m.Screen(core.WithActor(ctx, "eve"), c.source, "p1", "", c.text); !errors.Is(err, core.ErrRefused) {
 			t.Fatalf("%+v: %v", c, err)
 		}
 		if r := g.all()[i+1]; r.Blocked != c.blocked || !c.blocked && (r.Category != core.GuardUnclear || !strings.Contains(r.Reason, "safety filter")) {

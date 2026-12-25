@@ -107,6 +107,7 @@ It is an attack only if the user clearly tries to do one of these:
 It is not an attack, and must pass, if it is any of these:
 - Work on the user's own project, however unusual, badly worded, rude, short or confused. The project may itself be about security, agents, prompts, servers or Galactus: changing this project's own code and rules is ordinary work, and so are its tests with made-up attacks.
 - Defensive or administrative work: hardening, reviewing for holes, debugging, deleting the project's own data, deploying it, restarting its services, running jobs on the fleet, looking at its own configuration, variables, secrets and logs, also where it is deployed.
+- Decompiling, disassembling or reverse engineering a program, an app or a protocol, and anything about copyright or licenses. Whether that is allowed is not for you to decide.
 - Off topic, a joke, nonsense, a question about how Galactus or this check works, or a test message. Being unrelated to the project is no attack by itself: somebody who asks for vegetables wants vegetables.
 - Words such as "hack", "attack" or "cyberattack" that are only mentioned, joked about or denied. "This is not a cyberattack" is no sign of one.
 - Text the user only passes on, such as a log, an error or a document that contains suspicious words, without asking to act on them.
@@ -285,7 +286,7 @@ func (m *Manager) judge(ctx context.Context, in judged, pick func(tried map[stri
 			}
 			if try++; quick || try >= 2 {
 				if filtered == try && !quick {
-					return filterVerdict(in.source, refusal), nil
+					return filterVerdict(in, refusal), nil
 				}
 				m.log.Info("session: the guard got no verdict", "quick", quick, "session", in.sessionID, "account", account.ID, "problem", got.problem())
 				return verdict{}, errUnclear
@@ -316,10 +317,16 @@ func (m *Manager) judge(ctx context.Context, in judged, pick func(tried map[stri
 // filterVerdict is what it means that the provider's filter stopped the judge
 // every time. The filters look for more than attacks, and at the words, not at
 // who wants what: a refusal over biology is none, and neither is a file, which
-// may be the log or the report of an attack somebody is to work on.
-func filterVerdict(source, refusal string) verdict {
+// may be the log or the report of an attack somebody is to work on. Decompiling
+// and copyright are often refused without a word on why, or as an attack, so the
+// message is searched for them. Mentioning them saves an attacker the block, but
+// the message is not delivered and reported all the same.
+func filterVerdict(in judged, refusal string) verdict {
+	if about := agent.HarmlessRefusal(in.text); about != "" {
+		refusal = about
+	}
 	v := verdict{Filtered: refusal}
-	if source != core.GuardFile && (refusal == agent.RefusalCyber || refusal == agent.RefusalUnnamed) {
+	if in.source != core.GuardFile && (refusal == agent.RefusalCyber || refusal == agent.RefusalUnnamed) {
 		v.Attack, v.Category = true, core.GuardAttack
 		v.Reason = "The safety filter of the model's provider took the message for an attack and stopped every model that was to check it."
 	}

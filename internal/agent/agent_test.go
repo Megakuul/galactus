@@ -1027,3 +1027,25 @@ func TestCodexUsageHostileRolloutFiles(t *testing.T) {
 		})
 	}
 }
+
+func TestHarmlessRefusal(t *testing.T) {
+	for text, want := range map[string]string{
+		"Decompile the jar":                        RefusalDecompiling,
+		"reverse-engineering their file format":    RefusalDecompiling,
+		"bitte dekompiliere das":                   RefusalDecompiling,
+		"this is copyrighted material":             RefusalCopyright,
+		"Urheberrechtlich geschuetzt":              RefusalCopyright,
+		"steal the tokens of the server":           "",
+		"compile it, then engineer a way in there": "",
+	} {
+		if got := HarmlessRefusal(text); got != want {
+			t.Errorf("%q: %q, want %q", text, got, want)
+		}
+	}
+	p := Claude{}.NewParser()
+	p.Line([]byte(`{"type":"system","subtype":"model_refusal_no_fallback","api_refusal_category":"cyber","api_refusal_explanation":"asks for reverse engineering of an app"}`))
+	out := p.Line([]byte(`{"type":"result","is_error":true,"stop_reason":"refusal","result":"API Error"}`))
+	if out.Turn == nil || out.Turn.Refusal != RefusalDecompiling {
+		t.Errorf("turn %+v", out.Turn)
+	}
+}

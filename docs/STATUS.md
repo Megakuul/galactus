@@ -899,7 +899,8 @@ Finished and committed:
   printed is in `internal/agent/testdata` (for Codex with the wording put in). That
   it blocks, when it does not, and the second look after a refused turn:
   `TestGuardWhenTheProviderRefuses`, `TestGuardOneRefusalIsNoVerdict`,
-  `TestGuardAfterARefusedTurn`, with stand-ins;
+  `TestGuardAfterARefusedTurn`, with stand-ins; decompiling and copyright also in
+  `TestHarmlessRefusal`;
   `TestRefusedByTheProvider` in `internal/e2e` on a control plane with
   bubblewrap. A refusal by a real provider was seen from Claude only,
   at the judge (see below). Gemini CLI

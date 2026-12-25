@@ -1394,8 +1394,8 @@ Model providers have safety filters of their own, which often stop a model at an
 attack before it can say anything. That counts as well: if the filter stops both
 models that check a message, its author is blocked like for any other attack. If
 it stops the agent at a message the check let through, the message is checked
-again. A filter that objects to something else (biology, for instance) or to an
-attached file only keeps it from being delivered, and you get a report.
+again. A filter that objects to something else (biology, copyright), to a message
+about decompiling or copyright, or to an attached file only keeps it from being delivered, and you get a report.
 
 What to know:
 

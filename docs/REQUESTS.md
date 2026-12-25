@@ -582,9 +582,9 @@ there is the safety guard to prevent injections etc... the point is that mostly 
 
 **Audit:** [x] A refusal by the provider's safety filter blocks the author and is
 reported like an attack, for Claude Code, Codex and Antigravity (D117). Gemini
-CLI does not say that the filter refused. [ ] Asked the owner: whether refusals of
-attached files, and over something else than hacking, are to block as well; now
-they are only held back and reported. What was tested is in `docs/STATUS.md`.
+CLI does not say that the filter refused. [x] The owner decided on 2026-12-25:
+refusals of attached files, over something else than hacking, and of messages
+about decompiling or copyright are held back and reported, without a block. What was tested is in `docs/STATUS.md`.
 
 ### Written down as an idea, started 2026-12-24 (false alarms of the guard)
 In the project "shotgun" the user Selim only asked for vegetables and said that it is not a cyberattack; the guard should not have minded. Harmless messages get through and never cost anybody their account, clear attacks are still stopped. Find out what happened, fix the cause, check whether blocking at once on one model's verdict is right, test the wording on a much larger set that stays in the repository.
