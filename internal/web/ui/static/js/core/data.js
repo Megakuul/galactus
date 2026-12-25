@@ -356,6 +356,55 @@ export function onNotify(fn) {
   return () => notifySubs.delete(fn);
 }
 
+// The matter of a notification by the first part of its ID, or of its push tag.
+const ABOUT = { q: 'question', fail: 'failed', limit: 'limited', login: 'login', dep: 'deployment', guard: 'guard', machine: 'machine' };
+
+/**
+ * How the matter of a notification stands: 'open' (still worth telling),
+ * 'over', 'gone' (not among what was loaded, so removed or settled elsewhere)
+ * or 'unknown'. `what` is a value of ABOUT or 'session', the push tag for
+ * both failed and limited.
+ */
+export function matter(what, id) {
+  const state = (from, name, open) => {
+    const x = from.get(id);
+    if (x) return open(x) ? 'open' : 'over';
+    return stateOf(name).value.status === 'ready' ? 'gone' : 'unknown';
+  };
+  switch (what) {
+    case 'question': return answers.has(id) ? 'over' : state(questions, 'questions', () => true);
+    case 'failed':
+    case 'limited': return state(sessions, 'sessions', (s) => s.state === what);
+    case 'session': return state(sessions, 'sessions', (s) => s.state === 'failed' || s.state === 'limited');
+    case 'login': return state(accounts, 'accounts', (a) => a.needs_login);
+    case 'guard': return state(guardReports, 'guardReports', (r) => isZeroTime(r.closed_at));
+    case 'machine': return state(installs, 'installs', (m) => notInstalled(m));
+    case 'deployment': {
+      // A failure stands until a later one got through. Old ones are not in the list.
+      const d = deployments.get(id);
+      if (!d) return 'unknown';
+      return deployments.value.some((x) => x.id !== id && x.project_id === d.project_id && x.cluster_id === d.cluster_id
+        && (x.state === 'live' || x.state === 'rolled_back') && new Date(x.started_at) > new Date(d.started_at)) ? 'over' : 'open';
+    }
+    default: return 'unknown';
+  }
+}
+
+/** Everything `matter` looks at. */
+export const matters = [questions, sessions, accounts, guardReports, installs, deployments,
+  ...['questions', 'sessions', 'accounts', 'guardReports', 'installs'].map(stateOf)];
+
+// A notification goes by itself as soon as its matter is settled, wherever
+// that happened. What worked (tone `ok`) is about nothing that could be.
+function dropSettled() {
+  const left = notifications.value.filter((n) => {
+    const [first, id] = String(n.id).split(':');
+    return n.tone === 'ok' || !ABOUT[first] || !['over', 'gone'].includes(matter(ABOUT[first], id));
+  });
+  if (left.length !== notifications.value.length) notifications.set(left);
+}
+for (const m of matters) m.subscribe(dropSettled);
+
 export function markAllRead() {
   if (notifications.value.some((n) => !n.read)) notifications.set(notifications.value.map((n) => ({ ...n, read: true })));
 }

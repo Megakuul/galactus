@@ -13,6 +13,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -361,5 +362,122 @@ func TestPushLostLogin(t *testing.T) {
 	}
 	if req.header.Get("Urgency") != "high" {
 		t.Fatalf("urgency %q", req.header.Get("Urgency"))
+	}
+}
+
+// closingEnv is pushEnv with a device whose service worker can take
+// notifications off the screen, and without the wait before it is told to.
+func closingEnv(t *testing.T) (*env, *browser) {
+	e, b := pushEnv(t)
+	e.srv.push.closeDelay = time.Millisecond
+	wantStatus(t, e.do("POST", "/api/v1/push/subscribe", strings.Replace(b.subscription(), "{", `{"close":true,`, 1)), 200)
+	return e, b
+}
+
+func (b *browser) closes(tags ...string) pushRequest {
+	b.t.Helper()
+	p, req := b.next("closing " + strings.Join(tags, ", "))
+	if !slices.Equal(p.Close, tags) || p.Title != "" || p.Tag != "" {
+		b.t.Fatalf("payload %+v, want only close %v", p, tags)
+	}
+	return req
+}
+
+func TestPushClosesWhatIsSettled(t *testing.T) {
+	e, b := closingEnv(t)
+	q := core.Question{ID: "q1", ProjectID: "p1", Text: "Which database?"}
+	e.bus.Publish(core.TopicQuestion, q)
+	_, asked := b.next("question")
+	q.Answered = true
+	e.bus.Publish(core.TopicQuestion, &q)
+	// The same topic: a question still waiting at the push service is replaced.
+	if req := b.closes("question-q1"); req.header.Get("Topic") != asked.header.Get("Topic") {
+		t.Error("the answer does not replace the undelivered question")
+	}
+
+	s := core.Session{ID: "s1", ProjectID: "p1", State: core.SessionLimited}
+	e.bus.Publish(core.TopicSessionState, s)
+	b.next("limited")
+	s.State = core.SessionRunning
+	e.bus.Publish(core.TopicSessionState, s)
+	b.closes("session-s1")
+	s.State = core.SessionIdle
+	e.bus.Publish(core.TopicSessionState, s)
+	b.none("a session that was not announced again")
+
+	a := core.Account{ID: "a1", NeedsLogin: true}
+	e.bus.Publish(core.TopicAccountLogin, a)
+	b.next("lost login")
+	e.bus.Publish(core.TopicAccount, a)
+	b.none("account still without a login")
+	a.NeedsLogin = false
+	e.bus.Publish(core.TopicAccount, a)
+	b.closes("login-a1")
+	e.bus.Publish(core.TopicAccount, a)
+	b.none("account that works")
+
+	d := core.Deployment{ID: "d1", ProjectID: "p1", ClusterID: "c1", State: core.DeployFailed}
+	e.bus.Publish(core.TopicDeployment, d)
+	b.next("failed deployment")
+	e.bus.Publish(core.TopicDeployment, core.Deployment{ID: "d2", ProjectID: "p2", ClusterID: "c1", State: core.DeployLive})
+	b.none("another project's deployment")
+	e.bus.Publish(core.TopicDeployment, core.Deployment{ID: "d3", ProjectID: "p1", ClusterID: "c1", State: core.DeployLive})
+	b.closes("deployment-d1")
+
+	g := core.GuardReport{ID: "g1", Reason: "?"}
+	e.bus.Publish(core.TopicGuard, g)
+	b.next("guard report")
+	g.Closed = time.Now()
+	e.bus.Publish(core.TopicGuard, g)
+	b.closes("guard-g1")
+}
+
+func TestPushClosesFewTimesADay(t *testing.T) {
+	e, b := closingEnv(t)
+	answer := func(id string) {
+		e.bus.Publish(core.TopicQuestion, core.Question{ID: id, ProjectID: "p1", Text: "?", Answered: true})
+	}
+	for range maxClosesPerDay {
+		answer("q")
+		b.closes("question-q")
+	}
+	answer("late1")
+	answer("late2")
+	b.none("closing beyond the limit")
+	// The next notification takes along what was held back.
+	e.bus.Publish(core.TopicQuestion, core.Question{ID: "new", ProjectID: "p1", Text: "?"})
+	p, _ := b.next("question")
+	slices.Sort(p.Close)
+	if p.Tag != "question-new" || !slices.Equal(p.Close, []string{"question-late1", "question-late2"}) {
+		t.Fatalf("payload %+v", p)
+	}
+	if e.srv.push.mayClose("x", pushSubscription{Endpoint: "https://web.push.apple.com/abc"}) {
+		t.Error("Apple ends subscriptions that get a push without a notification")
+	}
+}
+
+func TestPushClosesNothingAtAnOldWorker(t *testing.T) {
+	e, b := pushEnv(t)
+	e.srv.push.closeDelay = time.Millisecond
+	e.bus.Publish(core.TopicQuestion, core.Question{ID: "q1", Text: "?", Answered: true})
+	b.none("a worker that would show an empty notification")
+}
+
+func TestPushSubscribeAgainKeepsItsAge(t *testing.T) {
+	e, b := closingEnv(t)
+	read := func() (sub pushSubscription) {
+		raw, err := e.store.KVGet(context.Background(), nsPushSubs, subKey(b.ts.URL+"/push/device1"))
+		if err != nil || json.Unmarshal(raw, &sub) != nil {
+			t.Fatal(err)
+		}
+		return sub
+	}
+	first := read()
+	e.bus.Publish(core.TopicQuestion, core.Question{ID: "old", Text: "?", Answered: true, AskedAt: first.CreatedAt.Add(-time.Hour)})
+	b.none("a question from before the device joined")
+	time.Sleep(5 * time.Millisecond)
+	wantStatus(t, e.do("POST", "/api/v1/push/subscribe", b.subscription()), 200)
+	if again := read(); !again.CreatedAt.Equal(first.CreatedAt) || again.Close {
+		t.Fatalf("%+v, first %+v", again, first)
 	}
 }
