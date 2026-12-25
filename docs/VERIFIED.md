@@ -1294,7 +1294,7 @@ Keeping the 5-hour windows running (D57, D157, `internal/session/window.go`):
 - **To watch on the installation:** the account's card, or `galactus brief --json`
   (`window_started`, `window_resets`). Galactus sets `window_started` only when the provider's
   numbers show the window.
-- Unit tests: `TestWindowsAreSpread`, `TestWindowNotSeen`, `TestKeepWindow`,
+- Unit tests: `TestWindowsAreSpread`, `TestTwoWindowsInOnePass`, `TestWindowNotSeen`, `TestKeepWindow`,
   `TestIdeasUseWhatWouldBeLost`; the card in Chromium with made-up accounts.
 
 Known test caveats: the flake's `go-test` check fails in Nix's build sandbox

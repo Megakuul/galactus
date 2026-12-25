@@ -94,20 +94,25 @@ func windowDue(a core.Account, last windowRecord, now time.Time) bool {
 // hours. A start that would reset close to another account's reset is put into
 // the middle of the widest gap between them. An account that is needed
 // meanwhile is not held back: its first turn starts the window.
-func windowStart(a core.Account, all []core.Account, now time.Time) time.Time {
+// ends says when an account's window ends, zero if none runs.
+func windowStart(a core.Account, all []core.Account, ends func(core.Account) time.Time, now time.Time) time.Time {
 	const length = usageprobe.WindowLength
 	// at are the moments of the next five hours at which a start would reset
 	// together with another account.
 	var at []time.Duration
 	for _, o := range all {
-		if o.ID == a.ID || o.Provider != a.Provider || o.Disabled || o.NeedsLogin || !usageprobe.WindowRunning(o.Usage, now) {
+		if o.ID == a.ID || o.Provider != a.Provider || o.Disabled || o.NeedsLogin || o.Usage.NoWindow {
+			continue
+		}
+		end := ends(o)
+		if !end.After(now) {
 			continue
 		}
 		// With its week used up its window brings nobody anything.
-		if blocked, until := o.Spendable(now).Blocked(now); blocked && until.After(o.Usage.WindowResets.Add(time.Minute)) {
+		if blocked, until := o.Spendable(now).Blocked(now); blocked && until.After(end.Add(time.Minute)) {
 			continue
 		}
-		at = append(at, o.Usage.WindowResets.Sub(now)%length)
+		at = append(at, end.Sub(now)%length)
 	}
 	if len(at) == 0 {
 		return now
@@ -136,16 +141,39 @@ func windowStart(a core.Account, all []core.Account, now time.Time) time.Time {
 	return now.Add((from + gap/2) % length)
 }
 
+// windowEnds says when the account's window ends, zero if none runs. For some
+// minutes after its first request a window may not show in the usage: one that
+// Galactus has started counts until the numbers have been read often enough
+// without it, and a turn at work has started one.
+func (m *Manager) windowEnds(ctx context.Context, a core.Account, now time.Time) time.Time {
+	if usageprobe.WindowRunning(a.Usage, now) {
+		return a.Usage.WindowResets
+	}
+	if last := m.lastWindow(ctx, a.ID); last.OK && !last.Seen && last.Reads < windowReads {
+		if end := last.At.Add(usageprobe.WindowLength); end.After(now) {
+			return end
+		}
+	}
+	if m.accountBusy(a.ID) {
+		return now.Add(usageprobe.WindowLength)
+	}
+	return time.Time{}
+}
+
+func (m *Manager) lastWindow(ctx context.Context, accountID string) (last windowRecord) {
+	if b, err := m.deps.Store.KVGet(ctx, kvNamespace, "window/"+accountID); err == nil {
+		_ = json.Unmarshal(b, &last)
+	}
+	return last
+}
+
 // keepWindow starts the account's next window when it is due, and looks
 // whether the last one it started really runs.
 func (m *Manager) keepWindow(ctx context.Context, a core.Account) {
 	if !a.KeepWindow {
 		return
 	}
-	var last windowRecord
-	if b, err := m.deps.Store.KVGet(ctx, kvNamespace, "window/"+a.ID); err == nil {
-		_ = json.Unmarshal(b, &last)
-	}
+	last := m.lastWindow(ctx, a.ID)
 	now := time.Now()
 	if last.OK && !last.Seen && last.Reads < windowReads && now.Sub(last.At) < usageprobe.WindowLength {
 		if now.Sub(last.At) >= time.Duration(last.Reads+1)*windowSettle {
@@ -165,7 +193,7 @@ func (m *Manager) keepWindow(ctx context.Context, a core.Account) {
 		return
 	}
 	held := func() bool {
-		at := windowStart(a, all, now)
+		at := windowStart(a, all, func(o core.Account) time.Time { return m.windowEnds(ctx, o, now) }, now)
 		if at.After(now) && !at.Equal(a.Usage.WindowNext) {
 			m.reportWindow(ctx, a, core.Usage{WindowNext: at})
 			m.log.Info("session: holding back the account's next usage window", "account", a.ID, "until", at)
