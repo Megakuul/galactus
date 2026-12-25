@@ -752,12 +752,14 @@ with the real Cloudflare. What was tested is in `docs/VERIFIED.md`.
 ### Written down as an idea, started 2026-12-25 (pictures on the right Google account)
 Pictures must use the Google account that really has picture quota left, and move to the next one by themselves when one refuses. Meridian was told the quota is used up until 31 December while pictures still work on Google's website. Find out what happened there; tell plans apart; remember a refusal per account; make only the missing pictures; always name the account; say whether the website shares the quota; test with two real accounts.
 
-**Audit:** [ ] What happened in Meridian: not readable from this project. [b]
+**Audit:** What happened in Meridian stays unknown: not readable
+from this project, and the owner said to leave it (2026-12-25). [b]
 Plans told apart from the CLI. [b] Refusals kept per account, apart from text.
 [b] Another account, only when the owner picks it (their answer of 2026-12-25,
 D149), and only the missing pictures. [b] The account is named. [b]
-Website and Antigravity have separate limits, by Google's help pages. [ ]
-Two real accounts with a real refusal. What was tested is in `docs/VERIFIED.md`.
+Website and Antigravity have separate limits, by Google's help pages. A refusal was seen for
+real; a change between two real accounts was not, and the owner leaves the second
+one switched off (2026-12-25). What was tested is in `docs/VERIFIED.md`.
 
 ### Answer to a question of a session, 2026-12-25 (recovering without asking)
 yes AND PLEASE in this task also directly update the galactus harness that it does this automatically... I dont wanna confirm that... to me that is a normal recovery of something going down...
@@ -824,7 +826,8 @@ session then builds it.
 ### Written down as an idea, started 2026-12-25 (3D models from a picture)
 Let agents turn a picture into a detailed, textured 3D model with a dedicated image-to-3D tool, for the main objects of games and 3D scenes. Today a model such as Claude Opus builds 3D objects by writing code, which comes out simpler than the picture, above all for fine detail and organic shapes. Compare the available tools, for example Meshy, Tripo and Hunyuan3D: quality, price, licence of the results, whether they have an API, and whether one can run on the user's own machines. Give the user a short recommendation with the costs and ask which one to use, before anything is paid for or an account is created. Then build it in: an agent hands over the picture the user picked (feature "pictures before building", D107), gets a model file such as GLB back, and uses it in the project. Access keys are stored like the other secrets in Galactus. Try it with a realistic tank and compare the result with one that Opus built in code from the same picture.
 
-**Audit:** [x] Compared, and the owner asked which one, 2026-12-25 (D154). [b] `galactus
+**Audit:** [x] Compared, and the owner asked which one (D154).
+Seen 2026-12-25: the comparison and the question. [b] `galactus
 make3d`, the key and the limit in Settings > Integrations, with the recommended service
 (Tripo); another choice needs its own adapter. [ ] The answer, the owner's account and key. [ ] The
 tank beside the one Opus builds in code from the same picture: needs the key.
@@ -834,9 +837,10 @@ Show the building model how an object should move, not only how it looks. [...] 
 
 **Audit:** [b] 1 and 2: `galactus imagine --pose` and `--discard`, `galactus compare
 POSES FRAMES`, and the instructions (D155). [x] 3 checked: not with Antigravity; by hand
-in Google Flow within the subscription, or paid through the Gemini API. The user is asked
-which. [ ] The real tank: the quota for pictures was used up (reset 2026-12-25 21:08
-UTC); the picture is ordered and this session goes on then.
+in Google Flow within the subscription, or paid through the Gemini API. Decided 2026-12-25:
+"Flow by hand"; agents ask for a clip and offer no paid API. [x] The real tank. Seen 2026-12-25: two pictures from the quota, five
+poses, five rounds; poses and frames side by side are with the session. The picture was
+not picked by the user: nobody was watching.
 
 ### Answers of 2026-12-25 (restoring)
 - Restore of the test service: "I think so yes... but i saw no animation or
@@ -845,6 +849,6 @@ UTC); the picture is ordered and this session goes on then.
   could simplify that"
 
 **Audit:** [b] A restore shows its steps, how long it takes and how it ended, in a
-window, in the service's row and as a notification (D150). [b] Settings > Backups:
-**Test the recovery** and **If this server is lost…**. Neither was used on the real
-server yet.
+window, in the service's row and as a notification (D150). Not used on the real
+server yet. [x] Settings > Backups: **Test the recovery** and **If this server is
+lost…**. Seen 2026-12-25: the owner ran the test, "It can be restored".

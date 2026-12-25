@@ -782,8 +782,11 @@ Built on 2026-12-25.
 - Both flows in headless Chromium against the demo server, wide and phone-sized,
   with a restore that fails and a password that is wrong.
 
-Not run: **a real server**, a real storage, a large backup, and a restore watched
-in the real console.
+- On the real server, by its owner, 2026-12-25: **Test the recovery** ended with "It
+  can be restored".
+
+Not run: a restore of a service watched in the real console, and one of Galactus
+onto another server.
 
 ### Locked backup repositories: what was run
 
@@ -963,10 +966,12 @@ intact. Not looked into further.
   holds for the next pictures, and a run cut off after one picture.
 - The note on the account's card, by its text in headless Chromium against the
   demo server; its look was not judged.
-- **Not run:** a real refused picture quota with this version, a pick between two
-  real accounts, and Google's wording of the refusal, which was not kept when it
-  was seen; `agent.PictureLimit` takes the API's and the CLI's known sentences.
-  The plan script on the free account, which is switched off.
+- Real, 2026-12-25: a refused picture quota was recognised with its reset (D153
+  below).
+- Google's wording of that refusal was not kept; `agent.PictureLimit` takes the
+  API's and the CLI's known sentences.
+- **Not run:** a pick between two real accounts, and the plan script on the free
+  account: its owner leaves it switched off (2026-12-25).
 
 ### Choosing accounts by what is left (D129): what was run
 
@@ -1434,7 +1439,21 @@ beside the same tests on `main`: nothing else fails that does not fail there.
   for video.
 - Read on Google's pages, 2026-12-25: credits of Flow, prices of video in the Gemini
   API, the end of Veo 3.1 Preview there.
-- **Not run:** real key poses, whether the object keeps its design in them, and an animation built after them.
+- Real, 2026-12-25, after the quota's reset: one picture of a tank, then four key poses
+  on one more picture (Nano Banana). The cells met in the middle and were cut right.
+  The tank kept its design in all four (seven wheels, turret, launchers, gun; only thin antennas
+  came and went), so none was thrown out.
+- Real: the tank was modelled and animated in Blender 5.2.2 (5.4 seconds, a rig of
+  turret, barrel, hull on springs, wheels, 184 track links), first from the notes
+  alone. Five rounds of `galactus compare` against the poses. What the first round
+  found and the notes had not said: the gun was too long and left the picture, the shot
+  could not be seen, the nose hardly rose on the bump, too little dust. All were corrected by the
+  fourth. Still simpler than the pictures: surfaces, fine parts, ground, the size of the flash.
+- Learnt: dust as volumes took a minute a frame, as sprites that face the camera 6
+  seconds. A turret turned straight at the camera hides the recoil; the help text warns of it.
+- **Not run:** throwing out a real pose, agents choosing by themselves to order key poses,
+  another builder given only the poses and `poses.md`, a clip from Google Flow. The two
+  commands that cut a clip into frames were run on the film of the tank.
 
 ### What the user really wants (D134): what was run
 

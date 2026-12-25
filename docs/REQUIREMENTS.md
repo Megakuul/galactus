@@ -118,15 +118,16 @@ project.
   pictures it took. An object whose movement matters also gets key poses with
   notes and times, for one more picture; poses with another design are thrown out,
   and the frames of the animation are compared with the rest (D155). A video is
-  only made after a question. Pictures that cannot be made hold nothing up: it builds
+  made by the user by hand in Google Flow when an agent asks for one ("Flow by hand"). Pictures that cannot be made hold nothing up: it builds
   without them and puts them in once Google makes some again.
   The main objects come from a paid image-to-3D service when a key for one is
   set (`galactus make3d`, D154): a textured GLB within a monthly limit, and code
   as before when there is none.
 - **Proof:** "Make a landing page": three pictures arrive as a question; the
   page looks like the one you picked.
-- **Built:** yes. **Stand-ins:** yes. **For real:** yes (2026-12-24), but not a
-  used-up quota, and no model from the image-to-3D service: it has no key yet.
+- **Built:** yes. **Stand-ins:** yes. **For real:** yes (2026-12-24), also a
+  used-up quota (2026-12-25), but not going on with a second Google account, and no
+  model from the image-to-3D service: it has no key yet.
 
 ### R1.7 Nothing gets stuck unnoticed
 
@@ -635,7 +636,8 @@ project.
   collects Nix garbage by itself; if that is not enough you are told once (D74,
   D133).
 - **Proof:** A laptop takes jobs for months without anybody cleaning it.
-- **Built:** yes. **Stand-ins:** yes. **For real:** no.
+- **Built:** yes. **Stand-ins:** yes. **For real:** a full NixOS laptop cleaned
+  itself up; the Mac, Windows, the desktop and the server not yet.
 
 ### R7.9 Helpers stay current
 
@@ -643,8 +645,9 @@ project.
 - **Behaves:** Signed builds, installed when no job runs, taken back when they
   do not work; a machine that lags behind is shown with the reason (D78).
 - **Proof:** Two days after a release all machines run it or say why not.
-- **Built:** yes. **Stand-ins:** yes. **For real:** yes on Windows and the
-  server; the desktop needs one last update by hand.
+- **Built:** yes. **Stand-ins:** yes. **For real:** yes on Windows, the
+  Mac, the laptop and once on the server, where newer versions wait since; the desktop got
+  its last update by hand and has not needed another yet.
 
 ### R7.10 You choose the walls
 
@@ -892,8 +895,8 @@ Behaviour in `docs/cluster.md`, code in `internal/deploy`.
   to be saved.
 - **Proof:** **Test connection** names the missing permission; **Test the
   recovery** says "It can be restored: 12 projects, 340 sessions".
-- **Built:** yes. **Stand-ins:** yes. **For real:** the storage yes; the
-  test of the recovery and a restore of Galactus no.
+- **Built:** yes. **Stand-ins:** yes. **For real:** the storage and the
+  test of the recovery yes ("It can be restored"); a restore of Galactus no.
 
 ### R10.9 One action to deploy
 
