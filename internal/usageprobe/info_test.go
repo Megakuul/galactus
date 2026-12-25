@@ -205,7 +205,8 @@ func TestAntigravityPlan(t *testing.T) {
 	script := `#!/bin/sh
 cmd=$(printf '%s' "$2" | sed 's/.*"command":"\([^"]*\)".*/\1/')
 echo '{"agent_state":"authenticating"}' | "$cmd"
-echo '{"quota":{},"plan_tier":"Google AI Pro","email":"somebody@example.com"}' | "$cmd"
+printf '%s' '{"quota":{},"plan_tier":"Google AI Pro","email":"somebody@example.com"}' | "$cmd"
+printf '%s' '{"quota":{},"plan_tier":"Google AI Pro","email":"somebody@example.com"}' | "$cmd"
 exec sleep 20
 `
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {

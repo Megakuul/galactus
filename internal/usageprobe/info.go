@@ -366,7 +366,7 @@ type TerminalRunner interface {
 // comes some 10 s after the start, also before the first-run questions.
 const agyPlanScript = `d=$(mktemp -d) || exit 97
 trap 'rm -rf "$d"' EXIT
-printf '#!/bin/sh\nsed -n '"'"'s/.*"plan_tier":"\([^"]*\)".*/\\1/p'"'"' >>"%s/plan"\necho ok\n' "$d" >"$d/line"
+printf '#!/bin/sh\n{ cat; echo; } | sed -n '"'"'s/.*"plan_tier":"\([^"]*\)".*/\\1/p'"'"' >>"%s/plan"\necho ok\n' "$d" >"$d/line"
 chmod +x "$d/line"
 "$1" --settings "{\"statusLine\":{\"type\":\"command\",\"command\":\"$d/line\"}}" <&0 &
 agy=$!
