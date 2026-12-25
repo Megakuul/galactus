@@ -18,15 +18,10 @@ updates, rollback).
 | `packages.<system>.install-fleet-machine`, `install-cluster-machine` | install such a machine over SSH |
 | `deploy/` | example server configuration (its own flake) |
 
-**What was verified and what was not.** The module, the example
-configuration and every option below were evaluated, and the VM test
-`vm-sandbox-probe` passed: the hardened unit with bubblewrap, cgroups, the
-nix daemon, outbound SSH and `nix store info`/`nix copy` over SSH, Caddy with
-SSE, WebSockets and on-demand preview certificates. Steps marked
-**(not run)** could not be exercised in this pass: there was no real server,
-DNS or ACME, and galactusd itself did not compile while its packages were
-being revised. The `vm-galactus` test covers the galactusd parts once it
-compiles.
+**What was verified and what was not.** A real server has run Galactus since
+2026-12-22 and updates itself. Steps marked **(not run)** were not tried by
+following this guide word for word; what was seen working for real is in
+[REAL.md](REAL.md).
 
 Throughout, `galactus.example.org` is the UI host and `preview.example.org`
 the preview domain. Replace both with your own names.
