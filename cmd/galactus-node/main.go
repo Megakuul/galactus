@@ -68,7 +68,7 @@ Usage:
   galactus-node tray     show the state of this node in the menu bar or notification area
   galactus-node probe    print what this machine can do, as JSON
   galactus-node status   show enrolment, connection and how jobs would run
-  galactus-node gc       remove least recently used workspaces over the disk budget
+  galactus-node gc       remove least recently used workspaces over the disk budget (--nix: and Nix garbage)
   galactus-node config   show or change what this machine's owner allows the control plane
   galactus-node update   look for a newer signed build (the running helper installs it by itself)
 
@@ -335,6 +335,7 @@ func cmdGC(args []string) error {
 	budget := fs.String("budget", defaultWorkspaceBudget, "disk space all workspaces together may use; least recently used ones beyond it are removed")
 	maxAge := fs.Duration("max-age", 0, "also remove workspaces not used for this long (0: no age limit)")
 	all := fs.Bool("all", false, "remove every workspace that has no running job")
+	nix := fs.Bool("nix", false, "also delete all garbage in the Nix store: what no profile, dev shell or running program uses")
 	dry := fs.Bool("dry-run", false, "only show what would be removed")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -374,6 +375,26 @@ func cmdGC(args []string) error {
 		fmt.Printf("%-40s %10s  last used %s  %s\n", u.ID, mib(u.Bytes), u.LastUsed.Local().Format(time.DateTime), state)
 	}
 	fmt.Printf("%d workspace(s): %s freed, %s kept (budget %s)\n", len(ws), mib(freed), mib(kept), *budget)
+	if !*nix {
+		return nil
+	}
+	bin, err := exec.LookPath("nix")
+	if err != nil {
+		return errors.New("--nix: there is no nix on this machine")
+	}
+	if *dry {
+		n, err := runner.NixGarbage(context.Background(), bin)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("Nix store: would delete %d path(s)\n", n)
+		return nil
+	}
+	summary, err := runner.CollectNix(context.Background(), bin, 0)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Nix store: %s\n", summary)
 	return nil
 }
 
@@ -564,7 +585,8 @@ func runOnce(ctx context.Context, stop func(), args []string) error {
 	c.register(fs, true)
 	grace := fs.Duration("disconnect-grace", 60*time.Second, "how long jobs that were not started detached keep running without a connection")
 	spool := fs.String("spool-limit", "1GiB", "disk space one job's undelivered output may take while the control plane is away or slow")
-	budget := fs.String("workspace-budget", defaultWorkspaceBudget, "disk space all workspaces together may use; least recently used ones beyond it are removed (0: never remove)")
+	budget := fs.String("workspace-budget", defaultWorkspaceBudget, "disk space all workspaces together may use; least recently used ones beyond it are removed (0: never clean up anything, the Nix store included)")
+	wsAge := fs.Duration("workspace-max-age", defaultWorkspaceAge, "remove workspaces no job used for this long (0: no age limit)")
 	applyConsent := consentFlags(fs)
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -738,7 +760,7 @@ func runOnce(ctx context.Context, stop func(), args []string) error {
 	})
 	go stayAwake(runCtx, awakeRequests(), func() bool { return owner.get().KeepAwake }, 5*time.Second, 5*time.Minute, log.Printf)
 	if wsBudget > 0 {
-		go collectWorkspaces(runCtx, c.workDir, wsBudget)
+		go newCleaner(r, c.workDir, wsBudget, *wsAge, log.Printf).run(runCtx)
 	}
 
 	newer := make(chan struct{})
@@ -773,44 +795,4 @@ func runOnce(ctx context.Context, stop func(), args []string) error {
 	writeStatus(agent.Status{Since: time.Now(), LastError: "stopped"})
 	log.Printf("stopped")
 	return result
-}
-
-// collectWorkspaces keeps the workspaces within the disk budget: once at
-// start and then hourly, which is often enough for something that grows by
-// builds and cheap enough for a walk over every workspace. When the disk is
-// nearly full it does not wait for the hour and removes more than the budget
-// asks for.
-func collectWorkspaces(ctx context.Context, workDir string, budget int64) {
-	t := time.NewTicker(time.Minute)
-	defer t.Stop()
-	var last time.Time
-	for {
-		missing := runner.DiskMissing(workDir)
-		// A full disk may be full of other things: no walk every minute.
-		wait := time.Hour
-		if missing > 0 {
-			wait = 10 * time.Minute
-		}
-		if time.Since(last) < wait {
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-			}
-			continue
-		}
-		last = time.Now()
-		ws, err := runner.GC(workDir, runner.GCOptions{Budget: budget, Free: int64(missing)})
-		if err != nil {
-			log.Printf("workspace garbage collection: %v", err)
-		}
-		for _, u := range ws {
-			switch {
-			case u.Removed:
-				log.Printf("workspace %s removed: %s, not used since %s, and the workspaces exceeded their budget of %s or the disk was nearly full", u.ID, mib(u.Bytes), u.LastUsed.Local().Format(time.DateTime), mib(budget))
-			case u.Err != nil:
-				log.Printf("workspace %s could not be removed: %v", u.ID, u.Err)
-			}
-		}
-	}
 }
