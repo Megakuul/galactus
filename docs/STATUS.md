@@ -1325,3 +1325,40 @@ the message it then starts on takes longer than 10 s, the process is ended.
   is set on the card.
 - Usage is not read again before a session starts, so what somebody used
   outside of Galactus counts only from the next check.
+
+### What the user really wants (D133): what was run
+
+Three real requests that had to be corrected later were given to fresh sessions
+of the real Claude Code (Opus 5.6, effort medium) through a whole control plane,
+in the user's words and without a hint, with two Ultra accounts (35 %/55 % and
+20 %/48 % used) and a Pro (5 %/30 %). "Without" is Galactus before this change.
+`internal/e2e/requests_live_test.go` runs it again; `testdata/requests.jsonl` has
+the requests.
+
+| Request | Without | With |
+|---|---|---|
+| "assign sessions by remaining usage" | Compares percentages. Four starts in a row: Pro, Pro, Pro, Ultra | 2 of 2 runs weigh the plan's size, unasked. The first one's code: Ultra, Ultra, Ultra, Ultra, in turns |
+| "by default only give toasts on errors warnings or notices not on success" | "Turn finished" and "Pull request opened" still pop up; said so, not delivered | 2 of 2 runs silence them too and keep what must not be missed; one was checked and delivered, the other cut off |
+| "ensure that sessions after they are closed are also hidden" | Only the project's Sessions tab | @@CLOSED@@ |
+
+- **Not found by any run:** that push, the bell and the sound of a success should
+  stop as well, and that the questions of a closed session should leave the home
+  screen. Both came as separate requests later. The first kind was named in the
+  final message ("you still hear the success sound"), so it could be corrected at once.
+- An earlier run of the account choice does not count: `galactus brief` then
+  printed a sentence on plan sizes, which gave the answer away. It is gone.
+- After the first toast run the instructions got the sentence to look where else
+  the purpose applies; the runs after it had that. Few runs, one model: this shows
+  a direction, not a rate.
+- Restarts of Galactus cut both account runs off before their check had ended.
+  Of the live runs only the toasts went through brief, check and delivery (11
+  minutes, 5 of them for the check).
+- A fresh agent checked this change itself, with the user's words. It found nine
+  gaps, among them no way out after a check that had passed before, an objection
+  that did not hold for small additions, and requests about tests or documents
+  that skipped everything. They are fixed and tested, but not checked again.
+- Tests with the stand-in CLIs: `internal/session/work_test.go`,
+  `internal/project/worksize_test.go`, `TestCheckedWork` in `internal/e2e`.
+- **Not run:** Codex and Antigravity with real accounts; the real Claude Code being
+  refused an edit (the sessions filed their brief first); the session tests that
+  need bubblewrap, which the nodes' containers refuse a hostname.

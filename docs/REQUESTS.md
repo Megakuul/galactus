@@ -734,4 +734,10 @@ Why: sessions take requests too literally and then tick them off themselves. Exa
 
 (Before building: what they want to achieve, expect and would be annoyed by; one to three examples with their real situation; related requirements, corrected where the wording misses the purpose; gaps filled with common sense, no more questions than today; deviations named. Before done: a fresh agent gets the original words, the examples and the result, not the explanations; "Requirements: done" only counts after it; the final message says how the request was understood. Cannot be skipped, without changing the agent CLIs, proportionate, no noticeable waiting for small things. Proof with real earlier requests that went wrong, with and without the new steps.)
 
-@@AUDIT@@
+**Audit:** [b] The brief and the check are asked for by Galactus and enforced at
+`ship`, `pr`, `deploy` and "Requirements: done" (D133). [b] Small changes take one
+line; questions nothing. [b] Deviations are shown in the conversation. [~] Holding
+back edits before the brief works with Claude Code only; Codex and Antigravity are
+stopped at the end of the turn and at delivery. [~] The comparison with fresh real
+sessions is in `docs/STATUS.md`: the account choice came out right, the toasts too,
+the closed sessions only in part.

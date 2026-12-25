@@ -52,7 +52,10 @@ never run on those systems. `docs/STATUS.md` lists what was verified and how.
   counts as done. In the user's words: "sessions take requests too literally and
   then tick them off themselves. [...] The user does not want to have to spell
   out such things." It cannot be skipped, costs a small change next to nothing
-  and does not lead to more questions. @@MET@@
+  and does not lead to more questions. **Partly** (D133): delivery without a
+  brief and a check is refused for every agent; edits before the brief are held
+  back in Claude Code only. Seen with real Claude sessions, not with Codex or
+  Antigravity.
 
 ## R2 Model accounts
 
