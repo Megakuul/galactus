@@ -46,6 +46,7 @@ type login struct {
 	Refresh string    `json:"refresh,omitempty"`
 	Expires time.Time `json:"expires,omitzero"`
 	Renewed time.Time `json:"renewed,omitzero"`
+	Since   time.Time `json:"since,omitzero"` // when the user logged in
 	// Ended is why the login is over, until somebody logs in or out.
 	Ended   string   `json:"ended,omitempty"`
 	Pending *pending `json:"pending,omitempty"`
@@ -81,6 +82,15 @@ func (s *Service) keepLogin(l login) error {
 		return err
 	}
 	return s.Settings.SetModel3DLogin(b)
+}
+
+// since is when the login in force began. What went wrong before says nothing
+// about it: it may be another account.
+func (s *Service) since() time.Time {
+	s.loginMu.Lock()
+	defer s.loginMu.Unlock()
+	l, _ := s.login()
+	return l.Since
 }
 
 func random() string {
@@ -162,6 +172,7 @@ func (s *Service) FinishLogin(ctx context.Context, user, state, code, refused st
 	} else if err != nil {
 		return fmt.Errorf("%w: %s did not complete the login: %w", ErrUnavailable, s.Maker.Name(), err)
 	}
+	next.Since = next.Renewed
 	if err := s.keepLogin(next); err != nil {
 		return err
 	}
@@ -240,7 +251,7 @@ func (s *Service) renew(ctx context.Context, due func(login) bool) (string, erro
 	case err != nil:
 		return "", fmt.Errorf("%w: %s did not renew the login: %w", ErrUnavailable, s.Maker.Name(), err)
 	}
-	next.Pending = l.Pending
+	next.Pending, next.Since = l.Pending, l.Since
 	if err := s.keepLogin(next); err != nil {
 		slog.Error("model3d: the renewed login could not be stored; it is kept in memory", "err", err)
 		s.held = next

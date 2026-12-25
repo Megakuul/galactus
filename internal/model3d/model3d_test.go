@@ -95,6 +95,7 @@ type studio struct {
 	cut      int    // takes orders without answering this many times
 	refuse   string // answers orders with this tool error
 	noExport string // and exports with this
+	onlyOne  bool   // takes no order with several pictures
 	status   string
 	revoked  string
 	verifier string // challenge of the login under way
@@ -215,6 +216,9 @@ func (f *studio) tool(name string, args map[string]any) any {
 	case "tripo_image_to_model", "tripo_multiview_to_model":
 		if f.refuse != "" {
 			return fail(f.refuse)
+		}
+		if f.onlyOne && name == "tripo_multiview_to_model" {
+			return fail("Membership required")
 		}
 		id := args["idempotency_key"].(string)
 		if f.byKey[id] == "" {
@@ -360,6 +364,11 @@ func TestModelLimit(t *testing.T) {
 	if _, err := s.Start(ctx, "p", "s", order("front"), false); err != nil {
 		t.Errorf("in the next month: %v", err)
 	}
+	// Several pictures are too many for the plan: the front has to do.
+	f.onlyOne, set.limit = true, 900
+	if m, err := s.Start(ctx, "p", "s", order("front", "left"), false); err != nil || !strings.Contains(m.Note, "front picture alone") || !strings.HasPrefix(f.orders[len(f.orders)-1], "tripo_image_to_model") {
+		t.Errorf("on the free plan: %+v %v", m, err)
+	}
 	if err := s.SetLimit(0); !errors.Is(err, core.ErrInvalid) {
 		t.Errorf("no limit: %v", err)
 	}
@@ -375,6 +384,19 @@ func TestModelFailures(t *testing.T) {
 	ctx := t.Context()
 	s, f, _ := newService(t)
 	f.refuse = "Insufficient credits"
+	defer func(s *Service) {
+		// What an account was refused says nothing about the next one.
+		f.refuse, f.status = "Insufficient credits", "success"
+		s.Start(ctx, "q", "s", order("front"), false)
+		f.refuse = ""
+		if st, _ := s.Status(ctx); st.Error == nil {
+			t.Error("the refusal is not shown")
+		}
+		enter(t, s, f)
+		if st, _ := s.Status(ctx); st.Error != nil {
+			t.Errorf("after a new login: %s", *st.Error)
+		}
+	}(s)
 	if _, err := s.Start(ctx, "p", "s", order("front"), false); !errors.Is(err, ErrUnavailable) || !strings.Contains(err.Error(), "Insufficient credits") {
 		t.Errorf("no credits: %v", err)
 	}
@@ -427,6 +449,23 @@ func TestModelFailures(t *testing.T) {
 	}
 	if _, err := s.Open(ctx, "p", m.ID, false); !errors.Is(err, ErrUnavailable) || !strings.Contains(err.Error(), "quota") {
 		t.Errorf("without an export: %v", err)
+	}
+	// Until then nothing else is paid for, and the card says why.
+	made := len(f.orders)
+	if _, err := s.Start(ctx, "p", "s", order("front", "left", "right"), false); !errors.Is(err, ErrUnavailable) || !strings.Contains(err.Error(), "quota") || len(f.orders) != made {
+		t.Errorf("after a refused file: %v", err)
+	}
+	if st, _ := s.Status(ctx); st.Error == nil || !strings.Contains(*st.Error, "quota") {
+		t.Errorf("%+v", st)
+	}
+	f.noExport = ""
+	for range 3 { // the export takes a moment
+		if _, err = s.Start(ctx, "p", "s", order("front", "left", "right"), false); err == nil {
+			break
+		}
+	}
+	if err != nil || len(f.orders) != made+1 {
+		t.Errorf("once it hands out files: %v", err)
 	}
 	f.noExport = ""
 	n := len(f.orders)

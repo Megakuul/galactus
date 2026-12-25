@@ -79,6 +79,11 @@ type Model struct {
 	Credits   int       `json:"credits"` // expected until it is done
 	Message   string    `json:"message,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
+	// Note: it is made otherwise than it was ordered.
+	Note string `json:"note,omitempty"`
+	// NoFile is why the service does not hand out the file of a model that is
+	// done.
+	NoFile string `json:"no_file,omitempty"`
 
 	// Reused: this order was there already and cost nothing more.
 	Reused bool `json:"-"`
@@ -101,8 +106,9 @@ type Maker interface {
 	OAuth() OAuth
 	Credits(o Order) int
 	// Start orders a model; id is the same whenever this order is repeated.
-	// An error that wraps ErrUnsure means that the order may have been taken.
-	Start(ctx context.Context, token, id string, o Order) (task string, err error)
+	// The note says what is made otherwise than ordered. An error that wraps
+	// ErrUnsure means that the order may have been taken.
+	Start(ctx context.Context, token, id string, o Order) (task, note string, err error)
 	Task(ctx context.Context, token, task string) (Progress, error)
 	// Tools is the description of its tools, as the service gives it.
 	Tools(ctx context.Context, token string) (json.RawMessage, error)
@@ -269,6 +275,13 @@ func (s *Service) Start(ctx context.Context, projectID, sessionID string, o Orde
 		return Model{}, err // before anything is noted
 	}
 	m, err := s.reserve(ctx, projectID, sessionID, o, again)
+	var no *noFile
+	if errors.As(err, &no) {
+		// That may have been settled at the service meanwhile.
+		if was, _, rerr := s.refresh(ctx, no.m); rerr == nil && was.NoFile == "" {
+			m, err = s.reserve(ctx, projectID, sessionID, o, again)
+		}
+	}
 	if err != nil || m.Reused {
 		return m, err
 	}
@@ -281,7 +294,7 @@ func (s *Service) Start(ctx context.Context, projectID, sessionID string, o Orde
 	octx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 4*time.Minute)
 	defer cancel()
 	err = s.with(octx, func(token string) (err error) {
-		m.Task, err = s.Maker.Start(octx, token, m.ID, o)
+		m.Task, m.Note, err = s.Maker.Start(octx, token, m.ID, o)
 		return err
 	})
 	switch {
@@ -305,6 +318,24 @@ func (s *Service) Start(ctx context.Context, projectID, sessionID string, o Orde
 	}
 	slog.Info("model3d: ordered", "project", projectID, "session", sessionID, "task", m.Task, "credits", m.Credits)
 	return m, nil
+}
+
+// noFile stops orders: what the service made last cannot be fetched, so the
+// next would be paid for in vain as well.
+type noFile struct{ m Model }
+
+func (e *noFile) Error() string {
+	return ErrUnavailable.Error() + ": nothing more is ordered. " + e.m.NoFile
+}
+func (e *noFile) Unwrap() error { return ErrUnavailable }
+
+func withoutFile(all []Model, since time.Time) *Model {
+	for i, m := range all {
+		if m.State == Done && m.NoFile != "" && m.CreatedAt.After(since) {
+			return &all[i]
+		}
+	}
+	return nil
 }
 
 // reserve looks for the same order and the room in the limit, and notes the
@@ -343,6 +374,9 @@ func (s *Service) reserve(ctx context.Context, projectID, sessionID string, o Or
 	default:
 		same.Reused = true
 		return *same, nil
+	}
+	if m := withoutFile(all, s.since()); m != nil {
+		return Model{}, &noFile{*m}
 	}
 	price, used, limit := s.Maker.Credits(o), spent(all, now), s.limit()
 	if used+price > limit {
@@ -445,7 +479,11 @@ func (s *Service) refresh(ctx context.Context, m Model) (Model, Progress, error)
 	if p.Credits >= 0 {
 		m.Credits = p.Credits
 	}
-	if m.State != was.State || m.Credits != was.Credits {
+	m.NoFile = ""
+	if p.State == Done && p.URL == "" {
+		m.NoFile = p.Message
+	}
+	if m.State != was.State || m.NoFile != was.NoFile || m.Credits != was.Credits {
 		if err := s.put(ctx, m); err != nil {
 			return m, p, err
 		}
@@ -512,13 +550,18 @@ func (s *Service) Status(ctx context.Context) (core.Models3DStatus, error) {
 	}
 	// Used-up credits show when something is ordered, and the user should not
 	// have to hear of them from an agent.
+	since := l.Since
+	if m := withoutFile(all, since); m != nil {
+		say("nothing more is ordered. " + m.NoFile)
+		return st, nil
+	}
 	var last Model
 	for _, m := range all {
 		if m.CreatedAt.After(last.CreatedAt) {
 			last = m
 		}
 	}
-	if last.State == Failed && last.Task == "" && s.now().Sub(last.CreatedAt) < 7*24*time.Hour {
+	if last.State == Failed && last.Task == "" && last.CreatedAt.After(since) && s.now().Sub(last.CreatedAt) < 7*24*time.Hour {
 		say("the last order, on " + last.CreatedAt.UTC().Format("2006-01-02") + ", was not taken: " + last.Message)
 	}
 	return st, nil

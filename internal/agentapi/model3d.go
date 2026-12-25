@@ -40,7 +40,7 @@ func writeModel3DErr(w http.ResponseWriter, err error) {
 }
 
 func (ss *session) writeModel3D(w http.ResponseWriter, svc *model3d.Service, m model3d.Model) {
-	writeJSON(w, wire.Model3D{ID: m.ID, Service: svc.Maker.Name(), State: m.State, Percent: m.Percent, Credits: m.Credits, Message: m.Message, Reused: m.Reused})
+	writeJSON(w, wire.Model3D{ID: m.ID, Service: svc.Maker.Name(), State: m.State, Percent: m.Percent, Credits: m.Credits, Message: m.Message, Note: m.Note, Reused: m.Reused})
 }
 
 func (ss *session) handleModel3DStart(w http.ResponseWriter, r *http.Request) {

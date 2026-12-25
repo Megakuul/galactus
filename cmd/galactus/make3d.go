@@ -34,7 +34,9 @@ where fine detail and organic shapes matter and code comes out too plain.
 Build the rest in code as before: ground, walls, crates, whatever repeats or
 has to move in parts. It spends the credits of the user's own account there (Tripo
 Studio), about 45 a model at standard quality, 70 at high, 80 at max: one model
-for each main object, not several to choose from.
+for each main object, not several to choose from. With Tripo's free plan several
+views are not taken, and the front alone is used; it also may not let the model be
+downloaded, and then nothing more is ordered.
 
   1. The user has picked a picture (galactus imagine, galactus ask).
   2. The service wants the object alone, complete, on a plain background, not a
@@ -211,6 +213,9 @@ func (a *app) cmdMake3D(args []string) int {
 	} else {
 		fmt.Fprintf(a.stderr, "galactus: %s makes the model from %s for %s; this takes some minutes\n", m.Service, strings.Join(used, ", "), credits(m.Credits))
 	}
+	if m.Note != "" {
+		fmt.Fprintf(a.stderr, "galactus: %s. Tell the user\n", m.Note)
+	}
 	reused := m.Reused
 	for m.State == model3d.Running || m.State == model3d.Starting {
 		err := a.through(ctx, func() error {
@@ -257,7 +262,7 @@ func (a *app) cmdMake3D(args []string) int {
 		fmt.Fprintf(a.stderr, "galactus: a picture of it to look at first: %s\n", preview)
 	}
 	if *asJSON {
-		return a.printJSON(map[string]any{"path": *out, "preview": preview, "service": m.Service, "credits": m.Credits, "reused": reused,
+		return a.printJSON(map[string]any{"path": *out, "preview": preview, "service": m.Service, "note": m.Note, "credits": m.Credits, "reused": reused,
 			"triangles": info.Triangles, "materials": info.Materials, "textures": info.Textures, "size": info.Size, "meshopt": info.Packed})
 	}
 	fmt.Fprintln(a.stdout, *out)

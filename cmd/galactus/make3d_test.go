@@ -48,11 +48,11 @@ func (s *sculptor) OAuth() model3d.OAuth      { return model3d.OAuth{} }
 func (s *sculptor) Tools(context.Context, string) (json.RawMessage, error) {
 	return json.RawMessage(`[{"name":"chisel"}]`), nil
 }
-func (s *sculptor) Start(_ context.Context, _, _ string, o model3d.Order) (string, error) {
+func (s *sculptor) Start(_ context.Context, _, _ string, o model3d.Order) (string, string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.orders = append(s.orders, o)
-	return "t", nil
+	return "t", "made from the front alone", nil
 }
 func (s *sculptor) Task(context.Context, string, string) (model3d.Progress, error) {
 	return model3d.Progress{State: model3d.Done, Credits: 45, URL: "model", PreviewURL: "preview"}, nil
@@ -119,7 +119,7 @@ func TestMake3D(t *testing.T) {
 	}
 	s.file = good
 	code, out, errOut := make3d("--views", ".visuals/a", "--out", "assets/tank.glb")
-	if code != 0 || out != "assets/tank.glb\n" || !strings.Contains(errOut, "45 credits: 12 triangles, 1 materials, 2 textures") || !strings.Contains(errOut, ".visuals/make3d/tank.jpg") {
+	if code != 0 || out != "assets/tank.glb\n" || !strings.Contains(errOut, "45 credits: 12 triangles, 1 materials, 2 textures") || !strings.Contains(errOut, ".visuals/make3d/tank.jpg") || !strings.Contains(errOut, "front alone") {
 		t.Fatalf("%d %q %s", code, out, errOut)
 	}
 	if b, _ := os.ReadFile(filepath.Join(h.dir, "assets/tank.glb")); !bytes.Equal(b, good) {

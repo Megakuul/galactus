@@ -74,7 +74,24 @@ func (s studioTask) String() string {
 	return string(b)
 }
 
-func (t *Studio) Start(ctx context.Context, token, id string, o Order) (string, error) {
+// Start orders from all pictures. Tripo's free plan takes only one, and a
+// refused order costs nothing: then the front has to do.
+func (t *Studio) Start(ctx context.Context, token, id string, o Order) (task, note string, err error) {
+	task, err = t.order(ctx, token, id, o)
+	if err == nil || len(o.Pictures) == 1 || !errors.Is(err, ErrRefused) || errors.Is(err, errLater) || errors.Is(err, ErrBadToken) {
+		return task, "", err
+	}
+	o.Pictures = o.Pictures[:1]
+	task, ferr := t.order(ctx, token, id+"-front", o)
+	if errors.Is(ferr, ErrUnsure) || errors.Is(ferr, ErrBadToken) {
+		return "", "", ferr
+	} else if ferr != nil {
+		return "", "", fmt.Errorf("%w; and from the front picture alone: %w", err, ferr)
+	}
+	return task, "made from the front picture alone, because Tripo did not take several (its free plan does not): " + err.Error(), nil
+}
+
+func (t *Studio) order(ctx context.Context, token, id string, o Order) (string, error) {
 	name := "tripo_image_to_model"
 	if len(o.Pictures) > 1 {
 		name = "tripo_multiview_to_model"
@@ -279,7 +296,7 @@ func (t *Studio) Task(ctx context.Context, token, task string) (Progress, error)
 	case errors.Is(err, ErrBadToken):
 		return p, err
 	case errors.Is(err, ErrRefused) && !errors.Is(err, errLater):
-		p.State, p.Percent, p.Message = Done, 100, "Tripo does not hand out the file: "+err.Error()+". The model is in the Tripo account"
+		p.State, p.Percent, p.Message = Done, 100, "Tripo made a model and does not hand out its file: "+err.Error()+". Its free plan only lets models of older versions be downloaded, and few of them a month; a paid plan at studio.tripo3d.ai solves that, and the model is then fetched without paying again"
 		return p, nil
 	case err != nil:
 		return p, err

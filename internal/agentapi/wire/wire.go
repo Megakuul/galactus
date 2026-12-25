@@ -654,6 +654,7 @@ type Model3D struct {
 	Percent int    `json:"percent,omitempty"`
 	Credits int    `json:"credits"` // of the service; expected until it is done
 	Message string `json:"message,omitempty"`
+	Note    string `json:"note,omitempty"` // what is made otherwise than ordered
 	// Reused: the same order was there already, so this call cost nothing.
 	Reused bool `json:"reused,omitempty"`
 }
