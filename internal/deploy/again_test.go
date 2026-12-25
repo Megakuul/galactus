@@ -91,3 +91,58 @@ func TestSetUpUpdatesAskedAgain(t *testing.T) {
 		t.Errorf("another click meanwhile: %v", err)
 	}
 }
+
+// The stop closes the connection in the middle of the call: whether the server
+// took it is only known from the server.
+func TestSetUpUpdatesCutOff(t *testing.T) {
+	failed := machineReport{update: core.SystemUpdateSetupFailed, updateDetail: "no space", updateRetry: time.Now().Add(20 * time.Hour)}
+	failedAgain := failed
+	failedAgain.updateRetry = failed.updateRetry.Add(time.Hour)
+	for _, c := range []struct {
+		name   string
+		before machineReport
+		late   bool
+		after  machineReport // what the server says after the restart, if not the same
+		want   int           // times it was started
+	}{
+		{name: "failed before, not started", before: failed, want: 1},
+		{name: "off, not started", before: machineReport{update: core.SystemUpdateOff}, want: 1},
+		{name: "started", before: failed, late: true, want: 1},
+		{name: "started and done", before: failed, late: true, after: machineReport{update: core.SystemUpdateOn}, want: 1},
+		{name: "started and failed", before: failed, late: true, after: failedAgain, want: 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newClusterWorld(t, 0, "a")
+			w.says("a", c.before)
+			w.svc.look()
+			id := w.machine("a").ID
+			ctx := core.WithRequestKey(context.Background(), "k")
+			calling := make(chan struct{})
+			w.set(func(f *fakeCluster) { f.cut, f.calling, f.late = make(chan struct{}), calling, c.late })
+			ended := make(chan error, 1)
+			go func() { ended <- w.svc.SetUpUpdates(ctx, id) }()
+			<-calling
+			w.svc.Close()
+			if err := <-ended; err == nil {
+				t.Error("cut off, and no error")
+			}
+			if c.after.update != "" {
+				w.says("a", c.after)
+			}
+			w.start()
+			if err := w.svc.SetUpUpdates(ctx, id); !errors.Is(err, core.ErrRestarting) {
+				t.Errorf("before the first look: %v", err)
+			}
+			w.round()
+			for range 2 {
+				if err := w.svc.SetUpUpdates(ctx, id); err != nil {
+					t.Errorf("again: %v", err)
+				}
+				w.round()
+			}
+			if got := w.setups(); len(got) != c.want {
+				t.Errorf("started %q", got)
+			}
+		})
+	}
+}

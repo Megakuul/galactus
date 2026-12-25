@@ -36,7 +36,7 @@ with the same data; agents, machines and servers are stand-ins.
 | A delivery that reached GitHub when galactusd ended, or whose connection broke | `TestDeliverCutOff` |
 | A project whose creation was cut off, on GitHub too, by a restart or by GitHub being away | `TestCreateCutOff`, `TestCreateThroughOutage` |
 | Stop pressed before a session has gone on after a restart | `TestStopBeforeContinuing` |
-| The same request to the next galactusd: keys, clusters, servers, installations, updates, deleting a project | `internal/deploy/again_test.go`, `TestDeletionOverRestart`, `TestDeleteProjectAgain` |
+| The same request to the next galactusd: keys, clusters, servers, installations, updates (also with the connection cut in the middle), accounts, canceling, deleting a project | `internal/deploy/again_test.go`, `TestCancelAskedAgain`, `TestAddAskedAgain`, `TestDeletionOverRestart`, `TestDeleteProjectAgain` |
 
 Whole system, with orderly stops and `SIGKILL` (`internal/e2e`, `TestRestart`): passes on
 a machine with 8 cores. On the control plane's two cores it and `TestManySessions` find the

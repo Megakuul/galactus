@@ -7,7 +7,9 @@ their JSON tags. Errors are `{"error": "message"}` with a fitting status code.
 All paths below are under `/api/v1` and need a login cookie, except `/auth/*`.
 
 **While galactusd restarts** a request may break off, or get 503 with
-`{"error", "restarting": true}`: nothing was done, send it again. A `POST` that
+`{"error", "restarting": true}`: send it again under the same key, also when it had
+begun. While galactusd stops, every error of a request that can be sent again
+arrives like this, because the stop may be what caused it. A `POST` that
 creates something takes an `Idempotency-Key` header (any text, new for each
 action); sent again with the same key it answers with what the first one created:
 sessions, messages, ideas, answers, uploads, the project chat, projects,

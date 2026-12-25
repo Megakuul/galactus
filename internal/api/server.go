@@ -693,8 +693,10 @@ var empty = struct{}{}
 func (s *Server) writeErr(w http.ResponseWriter, r *http.Request, err error) {
 	var tooBig *http.MaxBytesError
 	status := http.StatusInternalServerError
-	if s.stopping.Load() && errors.Is(err, context.Canceled) && (!isUnsafeMethod(r.Method) || r.Header.Get("Idempotency-Key") != "") {
-		// Cut off by the stop, and known when it is sent again.
+	if s.stopping.Load() && (!isUnsafeMethod(r.Method) || r.Header.Get("Idempotency-Key") != "") {
+		// Whatever went wrong, the stop may have caused it: a connection to a
+		// server that it closed looks like any other failure. The request is
+		// known when it is sent again, and gets the real answer then.
 		err = fmt.Errorf("%w: %v", core.ErrRestarting, err)
 	}
 	switch {

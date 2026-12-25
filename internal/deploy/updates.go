@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"slices"
 	"time"
@@ -21,7 +22,7 @@ const (
 	// updateSetupKey is the one record there: the machine at work. While that
 	// one is silent no other is started, also after a restart of galactusd.
 	updateSetupKey = "setup"
-	// updateAskedKey: the request that started the last one by hand.
+	// updateAskedKey: the last request to start one by hand (updateAsked).
 	updateAskedKey = "asked"
 	// updateSetupStart is how long a machine may still say that nothing was
 	// started: a look at it may have begun before.
@@ -35,6 +36,20 @@ type updateSetup struct {
 	MachineID string    `json:"machine_id"`
 	StartedAt time.Time `json:"started_at"`
 	AuditKey  string    `json:"audit_key"`
+}
+
+// updateAsked is a request, with what the machine said when it arrived: while
+// it says the same after a restart in the middle of the call, nothing began.
+type updateAsked struct {
+	Key     string            `json:"key"`
+	Update  core.SystemUpdate `json:"update"`
+	Detail  string            `json:"detail"`
+	Retry   time.Time         `json:"retry"`
+	Started bool              `json:"started"` // the machine took it
+}
+
+func (a updateAsked) unchanged(seen machineSeen) bool {
+	return seen.update == a.Update && seen.updateDetail == a.Detail && seen.updateRetry.Equal(a.Retry)
 }
 
 // setUpUpdates sees to the machine at work, and starts the next one. It is
@@ -199,26 +214,34 @@ func (s *Service) SetUpUpdates(ctx context.Context, id string) error {
 	if i < 0 {
 		return fmt.Errorf("cluster machine %q: %w", id, core.ErrNotFound)
 	}
-	// Asked for again because the answer got lost?
-	key, asked := core.RequestID(ctx, "updates"), ""
+	key := core.RequestID(ctx, "updates")
+	var asked updateAsked
 	if err := kvGetJSON(ctx, s.store, nsClusterUpdates, updateAskedKey, &asked); err != nil && !errors.Is(err, core.ErrNotFound) {
 		return err
 	}
-	if key != "" && key == asked {
-		return nil
+	repeated := key != "" && key == asked.Key
+	if repeated && asked.Started {
+		return nil // only the answer got lost
 	}
 	if !s.lookedAt(id) {
 		return s.notLooked(ms[i].Name)
 	}
-	if !free {
-		return fmt.Errorf("%w: updates are being set up on a server already; one at a time", core.ErrConflict)
-	}
 	s.mu.Lock()
 	seen, atWork := s.clusterSeen[id], s.clusterAtWorkLocked(ms[i].ClusterID)
+	other := slices.ContainsFunc(ms, func(m clusterMachine) bool { return s.clusterSeen[m.ID].update == core.SystemUpdateSetup })
 	s.mu.Unlock()
+	if repeated && seen.err == "" {
+		// Cut off before the machine said that it took it.
+		if !asked.unchanged(seen) {
+			return nil // it did, and is at it or done
+		}
+		free = !other // what is recorded as at work is this one, which is not
+	}
 	switch {
 	case seen.err != "":
 		return fmt.Errorf("%w: %s does not answer", core.ErrConflict, ms[i].Name)
+	case !free:
+		return fmt.Errorf("%w: updates are being set up on a server already; one at a time", core.ErrConflict)
 	case seen.update != core.SystemUpdateOff && seen.update != core.SystemUpdateSetupFailed:
 		return fmt.Errorf("%w: there is nothing to set up on %s", core.ErrConflict, ms[i].Name)
 	case atWork:
@@ -227,12 +250,16 @@ func (s *Service) SetUpUpdates(ctx context.Context, id string) error {
 	if key == "" {
 		return s.startUpdates(ctx, ms[i], true)
 	}
-	if err := kvPutJSON(ctx, s.store, nsClusterUpdates, updateAskedKey, key); err != nil {
+	asked = updateAsked{Key: key, Update: seen.update, Detail: seen.updateDetail, Retry: seen.updateRetry}
+	if err := kvPutJSON(ctx, s.store, nsClusterUpdates, updateAskedKey, asked); err != nil {
 		return err
 	}
-	err = s.startUpdates(ctx, ms[i], true)
-	if err != nil && s.ctx.Err() == nil {
-		_ = s.store.KVDelete(context.WithoutCancel(ctx), nsClusterUpdates, updateAskedKey)
+	if err := s.startUpdates(ctx, ms[i], true); err != nil {
+		return err
 	}
-	return err
+	asked.Started = true
+	if err := kvPutJSON(ctx, s.store, nsClusterUpdates, updateAskedKey, asked); err != nil {
+		slog.Warn("deploy: cannot record that updates were started", "machine", ms[i].Name, "error", err)
+	}
+	return nil
 }

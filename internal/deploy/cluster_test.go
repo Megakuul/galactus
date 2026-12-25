@@ -41,6 +41,12 @@ type fakeCluster struct {
 	// on; setups are the hosts where turning them on was started.
 	updates map[string]machineReport
 	setups  []string
+	// cut, if set, is closed when galactusd stops, and holds what starts the
+	// updates until then: calling says that it is held. late: the machine got
+	// it all the same.
+	cut     chan struct{}
+	calling chan struct{}
+	late    bool
 }
 
 func (c *fakeCluster) reach(t clusterMachine) error {
@@ -103,9 +109,20 @@ func (f *fakeRemote) clusterUpdates(_ context.Context, t clusterMachine, again b
 	if err := c.reach(t); err != nil {
 		return err
 	}
+	lost := error(nil)
+	if cut := c.cut; cut != nil {
+		close(c.calling)
+		c.mu.Unlock()
+		<-cut
+		c.mu.Lock()
+		lost = fmt.Errorf("%w: EOF", errConn)
+		if !c.late {
+			return lost
+		}
+	}
 	c.setups = append(c.setups, fmt.Sprintf("%s %t", t.Host, again))
 	c.updates[t.Host] = machineReport{update: core.SystemUpdateSetup, updateBack: c.updates[t.Host].updateBack}
-	return nil
+	return lost
 }
 
 func (f *fakeRemote) clusterBuild(ctx context.Context, t clusterMachine, _, commit, _, pkg string, log io.Writer) (string, error) {

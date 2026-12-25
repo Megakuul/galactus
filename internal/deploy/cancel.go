@@ -55,7 +55,7 @@ func (s *Service) Cancel(ctx context.Context, deploymentID string) (core.Deploym
 	r := s.runs[deploymentID]
 	var err error
 	switch {
-	case rec.Canceling:
+	case rec.Canceling, rec.State == core.DeployCanceled && core.RequestID(ctx, "cancel") != "":
 		s.mu.Unlock()
 		return rec.Deployment, nil // asked for before
 	case terminal(rec.State) || r == nil:

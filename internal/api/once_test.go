@@ -118,13 +118,14 @@ func (p *goneProjects) Get(ctx context.Context, id string) (core.Project, error)
 // What a stop cuts off is told to be sent again, if Galactus will know it.
 func TestCutOffByStop(t *testing.T) {
 	s := &Server{log: slog.New(slog.DiscardHandler)}
+	cut := fmt.Errorf("looking: %w", context.Canceled)
 	ask := func(key string) int {
 		r := httptest.NewRequest("POST", "/", nil)
 		if key != "" {
 			r.Header.Set("Idempotency-Key", key)
 		}
 		w := httptest.NewRecorder()
-		s.writeErr(w, r, fmt.Errorf("looking: %w", context.Canceled))
+		s.writeErr(w, r, cut)
 		return w.Code
 	}
 	if ask("k") != 499 {
@@ -132,6 +133,11 @@ func TestCutOffByStop(t *testing.T) {
 	}
 	s.Stopping()
 	if ask("k") != 503 || ask("") != 499 {
+		t.Errorf("%d %d", ask("k"), ask(""))
+	}
+	// A connection to a server that the stop closed.
+	cut = fmt.Errorf("%w: first contact failed: EOF", core.ErrInvalid)
+	if ask("k") != 503 || ask("") != 400 {
 		t.Errorf("%d %d", ask("k"), ask(""))
 	}
 }
