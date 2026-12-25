@@ -872,6 +872,10 @@ intact. Not looked into further.
 - `agy usage` says nothing about pictures: their quota is only known from
   refusals. Google's help says each product has its own limits; it states none
   for pictures in Antigravity.
+- Real, 2026-12-25, the delivered version on the Pro account: galactusd read its
+  plan by itself; one `galactus imagine` ended in the 503, named the account,
+  recorded nothing and asked nobody; one a few minutes later made its picture and
+  named the account.
 - Stand-ins: refusal, question, pick, only the missing picture, all refused,
   going on against the answer (`TestImagineRefused`); capacity and rate errors,
   descriptions that mention quotas, a lost login while pictures are made
@@ -882,8 +886,7 @@ intact. Not looked into further.
 - **Not run:** a real refused picture quota with this version, a pick between two
   real accounts, and Google's wording of the refusal, which was not kept when it
   was seen; `agent.PictureLimit` takes the API's and the CLI's known sentences.
-  The plan check was run as a script against the real CLI on the Pro account
-  ("Google AI Pro" after 6.8 s), not yet inside galactusd, nor on the free one.
+  The plan script on the free account, which is switched off.
 
 ### Choosing accounts by what is left (D129): what was run
 
