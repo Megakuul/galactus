@@ -370,7 +370,7 @@ type Usage struct {
 	PicturesUntil time.Time `json:"pictures_until,omitzero"`
 	// PicturesGuess says that the provider named no time and PicturesUntil
 	// is only when it is worth another try.
-	PicturesGuess bool      `json:"pictures_guess,omitempty"`
+	PicturesGuess bool `json:"pictures_guess,omitempty"`
 	// LimitedAt is when that report came in; the pool fills it in.
 	LimitedAt time.Time `json:"limited_at,omitzero"`
 	// WorkedSince, only in a report: a turn that began then got its answers,

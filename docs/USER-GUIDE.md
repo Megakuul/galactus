@@ -130,8 +130,8 @@ the move to another account after a lost login.
   Ultra "Claude Max" too; Galactus tells it by the missing 5-hour limit, so set
   10 yourself for an Ultra that Anthropic has not verified yet. Google publishes
   only the order for Antigravity: Pro is 1, Ultra counts as 5 (the least Google
-  states for the Gemini app), and an account without a paid plan goes after all
-  paid ones. The plan is read from the CLI. OpenAI publishes no such numbers
+  states for the Gemini app), and an account without a paid plan counts as a
+  tenth of a Pro, so it goes last unless a paid one is nearly used up. The plan is read from the CLI. OpenAI publishes no such numbers
   for its larger plans; the card then says the
   size is unknown and counts it as the smallest until you set it. A size you set
   is dropped when the account changes to another plan of known size.
