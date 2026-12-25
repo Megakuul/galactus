@@ -387,6 +387,11 @@ func TestModelLimit(t *testing.T) {
 	// A better plan brings the tool, which the next order uses at once.
 	good := several
 	f.schemas["tripo_multiview_to_model"] = good
+	if m, err := s.Start(ctx, "p", "s", order("front", "left"), false); err != nil || !m.Reused {
+		t.Errorf("%+v %v", m, err)
+	} else if m, err = s.Wait(ctx, "p", m.ID, time.Second); err != nil || m.State != Done {
+		t.Errorf("%+v %v", m, err)
+	}
 	if m, err := s.Start(ctx, "p", "s", order("front", "left"), true); err != nil || m.Note != "" || !strings.HasPrefix(f.orders[len(f.orders)-1], "tripo_multiview") {
 		t.Errorf("with a better plan: %+v %v", m, err)
 	}
