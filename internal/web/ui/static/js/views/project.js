@@ -317,6 +317,7 @@ export function mount(root, params, ctx) {
       });
     }
     const resyncBtn = button('Resync requirements', { icon: 'refresh', title: 'Check everything ever asked for in this project and finish what is missing', onclick: resync });
+    resyncBtn.classList.add('project-resync');
     const sub = () => h('span', { class: 'hstack wrap' }, project.github_repo ? tag(project.github_repo, { icon: 'branch' }) : tag('not on GitHub', { tone: 'warning' }),
       tag(project.default_branch || 'main', { title: 'Default branch' }), h('span', { class: 'hstack gap-1 small muted' }, avatar(project.default_agent, { small: true }), agentLabel(project.default_agent)),
       ownerTag('project', id), work ? null : tag('view only', { icon: 'eye', title: 'You can look at its sessions but not steer them' }), projectBadges(project));

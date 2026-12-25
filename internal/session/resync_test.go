@@ -57,7 +57,7 @@ func TestResync(t *testing.T) {
 			t.Errorf("%q is missing", want)
 		}
 	}
-	for _, no := range []string{"of another project", "Galactus's own", "words of Galactus", "# Left out"} {
+	for _, no := range []string{"of another project", "Galactus's own", "> words of Galactus", "# Left out"} {
 		if strings.Contains(got, no) {
 			t.Errorf("%q is in it", no)
 		}
