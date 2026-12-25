@@ -485,8 +485,10 @@ the chats of Ask, which are private). The session
   keep for later,
 - asks you a short question where something is unclear, and carries on.
 
-Its last answer is a table: done, fixed now, waiting for you, not possible and
-why, or left alone. Below it is what was never tried for real. Pressing the button again
+Its last answer is a table: done, built but not tried for real, fixed now,
+waiting for you, not possible and why, or left alone. **Done** means that
+somebody saw it work with the real accounts, machines and services; for what is
+only built, the table says how to try it. Pressing the button again
 while such a session is not finished opens that one; close it to start over. For
 a large project this uses a lot of allowance.
 

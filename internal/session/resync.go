@@ -85,12 +85,13 @@ The attached ` + resyncFile + ` is what Galactus knows of it: every idea, and ev
 6. Add nothing that nobody asked for.
 
 When you are through, answer with a table of all requirements, one line each, with exactly one of these results:
-- done: it was there, and how you checked it
-- fixed now: what was missing, and the commit
+- done: you saw it work for real, and how: the program itself with its real accounts, machines and services, not tests or stand-ins
+- built, not tried for real: it is there and its tests pass; what somebody has to do to see it work
+- fixed now: what was missing, the commit, and whether you saw it work for real
 - waiting for the user: the question
 - not possible: why
 - left alone: put off or declined by the user, or being worked on in which session
-Below the table, say plainly what was never tried for real: what only tests, stand-ins or reading the code speak for.`
+Use the same words in the documents: nothing is called done there that nobody saw working for real. Try what can be tried without risk to real data or anything that runs.`
 
 // requests is everything users asked for in the project, as text.
 func (m *Manager) requests(ctx context.Context, p core.Project, sessions []core.Session) (string, error) {
