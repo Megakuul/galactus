@@ -34,7 +34,8 @@ func (s *server) seedClusters(ago func(time.Duration) time.Time) {
 	node2 := machine(hetzer, "node-2", "198.51.100.12", "10.87.0.2", "key-hetzner", 7300, 20*day, 9*time.Second)
 	node2.Update = core.SystemUpdateRestart
 	stage := machine(staging, "stage-1", "198.51.100.40", "10.87.0.1", "key-deploy", 3200, 10*day, 7*time.Second)
-	stage.Update = core.SystemUpdateOff
+	stage.Update, stage.UpdateRetryAt = core.SystemUpdateSetupFailed, ago(-5*time.Hour)
+	stage.UpdateDetail = "the new version was taken back: SSH does not answer"
 	service := func(cluster, id, project, name, machine, commit string, port int, spec core.ClusterServiceSpec) core.ClusterService {
 		spec.Package, spec.Command, spec.HealthSeconds = name, []string{"bin/" + name}, 60
 		url := ""
@@ -479,6 +480,25 @@ func (s *server) clusterRoutes(api apiFunc, raw rawFunc) {
 			}
 		}
 		return s.joinCluster(c, in.Name, in.Host, in.KeyID), nil
+	})
+	api("POST /clusters/machines/{id}/updates", func(r *http.Request) (any, error) {
+		_, m, err := machine(r)
+		if err != nil {
+			return nil, err
+		}
+		if m.Update != core.SystemUpdateSetupFailed {
+			return nil, conflict("there is nothing to set up on %s", m.Name)
+		}
+		m.Update, m.UpdateDetail, m.UpdateRetryAt = core.SystemUpdateSetup, "builds the new version", time.Time{}
+		s.publishClusters()
+		id := m.ID
+		s.after(6*time.Second, func() {
+			if _, m := s.clusterMachine(id); m != nil {
+				m.Update, m.UpdateDetail = core.SystemUpdateOn, ""
+			}
+			s.publishClusters()
+		})
+		return struct{}{}, nil
 	})
 	api("POST /clusters/machines/{id}/drain", func(r *http.Request) (any, error) {
 		var in struct {

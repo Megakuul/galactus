@@ -61,10 +61,17 @@ export function machineState(m) {
   return m.drained ? ['set aside', 'warning'] : ['running', 'ok'];
 }
 
-/** What there is to know about the updates of a machine's base system: {text, hint, tone}, or null when they just work. */
+/**
+ * What there is to know about the updates of a machine's base system: {text, hint, tone}, or null when they just work.
+ * `problem` is why they could not be set up.
+ */
 export function updateState(m) {
   return {
-    off: { text: 'does not update itself', tone: 'warning', hint: 'Its base system stays as it is until you update it. docs/cluster.md, "Updates of the servers", has the command that turns updates on.' },
+    off: { text: 'updates not set up yet', hint: m.update_detail ? `Galactus ${m.update_detail}.` : 'Galactus turns them on by itself, one server at a time, while nothing is deployed or backed up in the cluster.' },
+    setup: { text: 'setting up updates', tone: 'live', hint: `The server builds the newest version of its base system and switches to it. The services keep running, and it goes back if something does not work.${m.update_detail ? ` Now it ${m.update_detail}.` : ''}` },
+    setup_failed: { text: 'updates not set up', tone: 'danger', hint: 'The server runs the version from before. On the server: journalctl -u galactus-machine-setup', problem: `Updates could not be set up: ${m.update_detail || 'the reason is not known'}` },
+    disabled: { text: 'updates switched off by you', hint: 'Its configuration in /etc/nixos says so (galactus.machine.autoUpdate.enable = false). Galactus leaves it alone.' },
+    manual: { text: 'does not update itself', tone: 'warning', hint: 'It runs a NixOS of your own, which Galactus does not change. docs/cluster.md, "Updates of the servers", says how to turn updates on there.' },
     failed: { text: 'update failed', tone: 'danger', hint: 'The server runs the version from before. On the server: journalctl -u galactus-machine-update' },
     restart: { text: 'restart due', hint: 'A new kernel is installed. The server restarts for it at night, when nothing is deployed or backed up and the other servers answer.' },
   }[m.update] || null;

@@ -113,7 +113,7 @@ project.
   D149); the account that made or refused them is named.
   For a 3D model or scene the agent then gets views of it from the other sides and
   its materials as textures, without asking, and compares its render with the
-  picture for up to five rounds (D152). You see both side by side and how many
+  picture for up to five rounds (D153). You see both side by side and how many
   pictures it took. Pictures that cannot be made hold nothing up: it builds
   without them and puts them in once Google makes some again.
 - **Proof:** "Make a landing page": three pictures arrive as a question; the
@@ -900,11 +900,10 @@ Behaviour in `docs/cluster.md`, code in `internal/deploy`.
 
 - **Wants:** No maintenance.
 - **Behaves:** At night from the upstream of their flake, back when it does not
-  work, one restart at a time (D125).
+  work, one restart at a time (D125). On servers installed before that Galactus
+  turns it on by itself, one after the other (D152).
 - **Proof:** The morning after a change every server runs it.
 - **Built:** yes. **Stand-ins:** yes, with virtual servers. **For real:** no.
-- **Note:** A server installed before 2026-12-24 needs one command by hand
-  (`docs/cluster.md`). Open.
 
 ### R10.12 Cancel
 

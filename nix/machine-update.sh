@@ -6,8 +6,10 @@
 #   busy               whether there is any
 #   before_switch      remembers what the machine does
 #   switched FROM TO   what a switch leaves to do
-#   well               whether the machine does again what it did
+#   well               whether the machine does again what it did; if not, says why in $why
 #   may_restart        whether it may be away for a restart now; if not, says why
+# With GALACTUS_NO_RESTART=1 it does not restart for a new kernel: that is how
+# Galactus runs it the first time, at any hour (internal/deploy/updates.sh).
 # checks.machine-update runs it with stand-ins.
 
 mkdir -p "$state"
@@ -37,7 +39,7 @@ upstream_moved() {
 
 # A new kernel runs after a restart only.
 restart_for_kernel() {
-  [ "$reboot" = true ] || return 0
+  if [ "$reboot" != true ] || [ "${GALACTUS_NO_RESTART:-}" = 1 ]; then return 0; fi
   local part
   for part in kernel kernel-modules; do
     if [ "$(readlink -f "/run/booted-system/$part")" != "$(readlink -f "/run/current-system/$part")" ]; then
@@ -115,7 +117,15 @@ switch() {
   local from
   from=$(readlink -f /run/current-system)
   nix-env --profile /nix/var/nix/profiles/system --set "$1"
-  "$1/bin/switch-to-configuration" switch || return 1
+  # The switch counts it as failed when root's last login ends in the middle of
+  # it and root's own systemd with that. So this one stays until it is done.
+  local stays='' rc=0
+  if loginctl show-user root >/dev/null 2>&1 && [ ! -e /var/lib/systemd/linger/root ]; then
+    if loginctl enable-linger root; then stays=1; fi
+  fi
+  "$1/bin/switch-to-configuration" switch || rc=1
+  if [ -n "$stays" ]; then loginctl disable-linger root || true; fi
+  [ "$rc" = 0 ] || return 1
   switched "$from" "$1"
 }
 healthy() {
@@ -131,9 +141,12 @@ healthy() {
   return 1
 }
 
+why=
 before_switch
 echo "updating: $previous -> $next"
-if switch "$next" && healthy; then
+if ! switch "$next"; then
+  why="not everything of it could be started"
+elif healthy; then
   echo "$want" >"$state/applied"
   rm -f "$state"/failed*
   echo "updated"
@@ -141,7 +154,7 @@ if switch "$next" && healthy; then
   exit 0
 fi
 
-echo "the new version does not work here; going back" >&2
+echo "the new version does not work here${why:+: $why}; going back" >&2
 switch "$previous" || true
 restore_lock
 if healthy; then

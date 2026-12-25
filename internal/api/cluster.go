@@ -168,6 +168,10 @@ func (s *Server) drainMachine(w http.ResponseWriter, r *http.Request) {
 	s.clusterDo(w, r, false, func(c core.Clusters, id string) error { return c.DrainMachine(r.Context(), id, in.Drain) })
 }
 
+func (s *Server) setUpUpdates(w http.ResponseWriter, r *http.Request) {
+	s.clusterDo(w, r, false, func(c core.Clusters, id string) error { return c.SetUpUpdates(r.Context(), id) })
+}
+
 func (s *Server) removeMachine(w http.ResponseWriter, r *http.Request) {
 	s.clusterDo(w, r, true, func(c core.Clusters, id string) error { return c.RemoveMachine(r.Context(), id) })
 }

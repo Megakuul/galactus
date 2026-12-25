@@ -12,7 +12,7 @@ import (
 )
 
 // Pictures that could not be made, because an account's quota was used up or
-// Google had no capacity, do not hold up the work (decision D152): the agent
+// Google had no capacity, do not hold up the work (decision D153): the agent
 // builds without them, and the session is told to make them, and to put them
 // into what it built, when that is likely to work. `galactus imagine` reports
 // what is missing and takes the entry back once it is all there.

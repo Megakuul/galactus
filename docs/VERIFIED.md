@@ -426,7 +426,6 @@ Not run:
   the start of the installer, which is the same from there on.
 - The installation from the console on the real server: whether its 4 GB hold
   the evaluation next to running sessions.
-- The update of a machine from GitHub itself, and a restart for a new kernel.
 - `setup` and `packaging/get.sh` on a Mac, closing a real lid anywhere, the
   icon in a real Linux panel or on a Windows desktop.
 - Fedora, Arch, Ubuntu.
@@ -876,9 +875,34 @@ ID, so its servers, services and backups stay as they are.
   can end, for both kinds of machine: `checks.machine-update`, with stand-ins.
   What the console says: unit tests, and headless Chromium against the demo
   server, wide and phone-sized. The fleet machines' update, which is the same program:
-  `TestRollout`, passed on 2026-12-24, emulated. **Not run:** an update from
-  GitHub, how much memory the evaluation takes on a small server, and a kernel
-  that really changed.
+  `TestRollout`, passed on 2026-12-24, emulated.
+- **Servers from before there were updates** (D152), on 2026-12-25, all emulated:
+  - Three virtual servers (the part of `checks.cluster` for it, with the parts it
+    needs; the whole check was not run again). They get updates unasked. The first
+    waits for a deployment; a version without sshd is taken back there and the
+    other two are left alone. After **Try again** it works, the second follows,
+    the third has updates switched off and is left alone. No service was
+    restarted, and no server for its new kernel.
+  - A virtual server with 2 GB, really installed from the version before updates
+    (Linux 6.18.65), with a change of the user in `/etc/nixos`
+    (`TestUpdateSetup`, 90 minutes): a change that cuts off SSH is taken back and
+    the files stay as they were; then the setup works and keeps the change; two
+    nights later it restarts by itself into Linux 6.18.68. Run with this version
+    and with the updates coming from GitHub's `main`.
+  - Memory there: at least 568 MB of 2 GB stayed available while it built and
+    switched (swap was there and not used). The nightly update's peak was 641 MB,
+    cache included.
+  - Every way the setup can end, what a server says about it, and which one is
+    next: `TestUpdatesScript`, `TestUpdatesReport`, `TestUpdatesAreSetUp`, with
+    stand-ins. The card with its reason and **Try again** in headless Chromium
+    against the demo server, phone-sized.
+  - A login of root that ends just before or during a switch made NixOS report
+    the switch as failed, and a good version would have been taken back (every
+    update, not only the first). On a virtual server, with the login ending 0 to
+    9 seconds before: 4 of 9 switches failed, none of 9 with what
+    `nix/machine-update.sh` does about it now. Tried by hand; no test repeats it.
+  - **Not run:** a real rented server; one with less than 2 GB; a server at
+    work on something large while it is set up.
 
 Not run: **a real rented server**, joining by itself at the end of the
 installation, certificates from Let's Encrypt (the test uses Caddy's own
@@ -1327,7 +1351,7 @@ beside the same tests on `main`: nothing else fails that does not fail there.
 - An answer given after a handoff reaches the session that goes on
   (`TestFollowUpAnswerAfterHandoff`).
 
-### 3D models that look like the picture (D152): what was run
+### 3D models that look like the picture (D153): what was run
 
 - Real, 2026-12-25: `galactus imagine` for a tank was refused, "no pictures left
   (resets 2026-12-25 21:08 UTC)", on the only Google account that is switched on.

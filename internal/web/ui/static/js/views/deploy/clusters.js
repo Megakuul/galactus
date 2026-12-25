@@ -40,7 +40,12 @@ function machineCard() {
   const facts = h('div', { class: 'dp-facts' });
   const use = meter('Memory reserved', { warnAt: 80, dangerAt: 101 });
   const problem = h('p', { class: 'dp-dep-err small', hidden: true });
-  const el = h('article', { class: 'card dp-proj' }, head, host, use, facts, problem);
+  const why = h('p', { class: 'dp-dep-err small' });
+  const when = h('span', { class: 'small faint grow' });
+  const again = button('Try again', { icon: 'refresh', size: 'sm' });
+  again.addEventListener('click', () => busy(again, () => act(() => api.clusters.setUpUpdates(m.id), `Setting up updates on ${m.name}`)));
+  const updates = h('div', { hidden: true }, why, h('div', { class: 'dp-proj-head' }, when, again));
+  const el = h('article', { class: 'card dp-proj' }, head, host, use, facts, problem, updates);
   let m = null;
   const more = iconButton('more', 'Actions for this machine', { onclick: () => menu(more, [
     m.drained
@@ -64,6 +69,9 @@ function machineCard() {
       m.reachable ? null : h('span', { class: 'small faint' }, timeEl(m.last_seen, { prefix: 'last answer ' })));
     problem.hidden = !m.error;
     problem.textContent = m.error || '';
+    updates.hidden = !update?.problem;
+    why.textContent = update?.problem || '';
+    mount(when, m.update_retry_at ? timeEl(m.update_retry_at, { prefix: 'tried again by itself ' }) : null);
   };
   return el;
 }

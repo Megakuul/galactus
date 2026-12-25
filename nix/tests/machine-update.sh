@@ -23,6 +23,9 @@ stub readlink <<'E2'
 case "$2" in /run/booted-system/*) echo "$dir/${BOOTED:-$(cat "$dir/current")}" ;; *) echo "$dir/$(cat "$dir/current")" ;; esac
 E2
 stub systemctl <<<'echo "$1" >> "$dir/calls"'
+stub loginctl <<'E2'
+case "$1" in show-user) [ -n "${LOGIN:-}" ] ;; *) echo "$1," >> "$dir/calls" ;; esac
+E2
 version() {
   mkdir -p "$dir/$1/bin"
   printf '#!%s\necho %s > "$dir/current"; echo %s >> "$dir/calls"; [ "${REFUSE:-}" != %s ]\n' "$BASH" "$1" "$1" "$1" > "$dir/$1/bin/switch-to-configuration"
@@ -41,7 +44,7 @@ run() {
     before_switch() { :; }
     switched() { :; }
     may_restart() { [ -z "${ALONE:-}" ]; }
-    well() { [ "${SICK:-}" != all ] && [ "${SICK:-}" != "$(cat "$dir/current")" ]; }
+    well() { why="it is sick"; [ "${SICK:-}" != all ] && [ "${SICK:-}" != "$(cat "$dir/current")" ]; }
     source "$1"' machine-update "$script" > "$dir/out" 2>&1 || got=$?
   if [ "$got" != "$want" ] || [ "$(tr -d '\n' < "$dir/calls")" != "$switches" ]; then
     cat "$dir/out" "$dir/calls"; echo "exit code $got, not $want, or not the switches '$switches' ($*)"; exit 1
@@ -74,6 +77,7 @@ lock c
 
 echo d > "$dir/remote"
 run 1 dc SICK=d
+said 'does not work here: it is sick; going back'
 lock c
 failed
 run 0 '' # not again
@@ -83,7 +87,8 @@ echo e > "$dir/remote"
 run 1 ec SICK=all # says nothing about e
 said 'trying again later'
 lock c
-run 1 ec REFUSE=e # the switch itself fails
+run 1 enable-linger,edisable-linger,enable-linger,cdisable-linger, REFUSE=e LOGIN=1 # the switch itself fails
+said 'not everything of it could be started; going back'
 run 0 ''
 said 'failed before'
 
@@ -106,6 +111,7 @@ run 0 '' BOOTED=a
 run 0 '' BOOTED=a REBOOT=true BUSY=1
 run 0 '' BOOTED=a REBOOT=true ALONE=1
 said 'a new kernel waits'
+run 0 '' BOOTED=a REBOOT=true GALACTUS_NO_RESTART=1
 run 0 reboot BOOTED=a REBOOT=true
 run 0 '' REBOOT=true
 echo b > "$dir/remote"

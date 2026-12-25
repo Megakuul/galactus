@@ -122,10 +122,10 @@ in
           for u in "''${ran[@]}"; do
             systemctl -q is-active "$u" && continue
             # The control plane may have moved it away meanwhile.
-            [[ $u == galactus-app-* && "$(systemctl show -P LoadState "$u")" = not-found ]] || return 1
+            [[ $u == galactus-app-* && "$(systemctl show -P LoadState "$u")" = not-found ]] || { why="$u does not run"; return 1; }
           done
-          [ "$had_ssh" = 0 ] || ssh_answers || return 1
-          [ "$was_seen" = 0 ] || [ "$seen" -nt "$state/switched" ]
+          [ "$had_ssh" = 0 ] || ssh_answers || { why="SSH does not answer"; return 1; }
+          [ "$was_seen" = 0 ] || [ "$seen" -nt "$state/switched" ] || { why="Galactus does not reach the server"; return 1; }
         }
         # All other machines of the cluster have to be there.
         may_restart() {
