@@ -83,7 +83,7 @@ func (r *runner) tryState(ctx context.Context, password string, t *core.BackupTr
 	var list bytes.Buffer
 	if res, err := resticTo(ctx, repo, r.cache(), &list, "snapshots", "--json", "--no-lock", "--latest", "1", "--tag", stateTag); res.code == resticNoRepository {
 		return r.noBackup()
-	} else if res.code == resticPassword || damagedRE.MatchString(res.said) {
+	} else if err != nil && (res.code == resticPassword || damagedRE.MatchString(res.said)) {
 		return &trialError{"the backup cannot be opened: " + err.Error()}
 	} else if err != nil {
 		return fmt.Errorf("the backup cannot be opened: %w", err)
@@ -127,7 +127,7 @@ func (r *runner) tryState(ctx context.Context, password string, t *core.BackupTr
 		return unable
 	case errors.As(readErr, &own):
 		return own
-	case damagedRE.MatchString(res.said):
+	case err != nil && damagedRE.MatchString(res.said):
 		return &trialError{"the backup cannot be read to its end: " + res.said}
 	case err != nil:
 		return fmt.Errorf("the backup cannot be read to its end: %w", err)

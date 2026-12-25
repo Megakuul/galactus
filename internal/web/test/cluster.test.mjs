@@ -132,7 +132,7 @@ test('a restore says where it is, how it ended and what became of the old data',
   assert.equal(restoreView(bad).more, 'Stopped halfway\nThe data it had before could not be saved: no room');
   assert.match(restoreView(at('check', { ...end, error: 'exit 1' })).text, /is back, but db does not answer/);
   const start = restoreView(at('start', { ...end, error: 'job failed' }));
-  assert.match(start.text, /is back, but db does not start$/);
+  assert.match(start.text, /is back, but db was not seen running$/);
   assert.ok(start.back && !restoreView(bad).back && !restoreView(good).back);
   const view = (v) => [{ services: [v] }];
   assert.equal(restoresEnded(view(copying), view(good)).length, 1);

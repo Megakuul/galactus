@@ -136,7 +136,7 @@ export function restoreView(v) {
   if (running) return { running, failed, steps, tone: 'live', text: `Restoring the data from ${from}`, more: RESTORE[at]?.[2] || '' };
   if (!failed) return { running, failed, steps, tone: 'ok', text: `${v.name} has the data from ${from} and works`, more: saved };
   const back = r.step === 'start' || r.step === 'check';
-  const what = back ? `The data from ${from} is back, but ${v.name} does not ${r.step === 'start' ? 'start' : 'answer'}` : `The data from ${from} was not restored`;
+  const what = back ? `The data from ${from} is back, but ${v.name} ${r.step === 'start' ? 'was not seen running' : 'does not answer'}` : `The data from ${from} was not restored`;
   return { running, failed, back, steps, tone: 'danger', text: what, more: [sentence(r.error), saved].filter(Boolean).join('\n') };
 }
 
