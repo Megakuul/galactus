@@ -819,6 +819,15 @@ the reminder of what is missing, and the instructions that tell agents to use th
 used up when it began (reset 2026-12-25 21:08 UTC), so only a rehearsal after a photo was
 made. This session draws the options after the reset, asks which one, and builds it.
 
+### Written down as an idea, started 2026-12-25 (how an object moves)
+Show the building model how an object should move, not only how it looks. [...] 1. Key poses: for objects that move, generate a short series of pictures of the same object in its important moments, using the picture the user picked as the reference. For a tank, for example: standing, turret turned, gun recoiling after a shot, tilting over a bump, dust behind the tracks. Give them to the building model in order, each with a short note on what happens and roughly how long it takes. Discard pictures in which the object's design has changed. 2. Compare and correct: the building model renders its own animation as single frames at the same moments, compares them with the key poses and fixes the differences, with a sensible limit on rounds. 3. Video as an option: check whether a video model such as Google's Veo can be used with the user's existing Google subscription or Antigravity, and what it would cost. [...] Ask the user before anything costs extra. Use pictures sparingly [...]: only for objects whose movement matters. Try it for real with a moving tank, and show the key poses next to the finished animation.
+
+**Audit:** [b] 1 and 2: `galactus imagine --pose` and `--discard`, `galactus compare
+POSES FRAMES`, and the instructions (D154). [x] 3 checked: not with Antigravity; by hand
+in Google Flow within the subscription, or paid through the Gemini API. The user is asked
+which. [ ] The real tank: the quota for pictures was used up (reset 2026-12-25 21:08
+UTC); the picture is ordered and this session goes on then.
+
 ### Answers of 2026-12-25 (restoring)
 - Restore of the test service: "I think so yes... but i saw no animation or
   restoration process or whatever"

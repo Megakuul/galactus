@@ -423,7 +423,7 @@ inside a session prints this, grouped the same way:
 | Group | Commands | What for |
 |---|---|---|
 | Compute | `nodes`, `run [NEEDS] -- CMD`, `matrix --os A,B -- CMD`, `jobs`, `logs JOB [-f]`, `cancel JOB`, `fetch REMOTE [LOCAL]` | run builds and tests on your machines, matched by needs (`--on`, `--os`, `--arch`, `--gpu`, `--gpu-api`, `--min-vram`, `--display`, `--kvm`, `--cores`, `--memory`); `--detach` for servers |
-| The user | `ask [--no-wait] [--option "LABEL \| NOTE"] [--recommend LABEL] [--details TEXT] [--image PATH] QUESTION`, `answer ID [--wait]`, `questions`, `imagine PROMPT`, `compare PICTURE RESULT` | your inbox; pictures to choose a look from, views and textures for 3D, picture and result side by side (section 6) |
+| The user | `ask [--no-wait] [--option "LABEL \| NOTE"] [--recommend LABEL] [--details TEXT] [--image PATH] QUESTION`, `answer ID [--wait]`, `questions`, `imagine PROMPT`, `compare PICTURE RESULT`, `compare POSES FRAMES` | your inbox; pictures to choose a look from, views and textures for 3D, picture and result side by side (section 6) |
 | Showing results | `preview --port P`, `previews`, `preview --close ID`, `screenshot [--node N]`, `artifact PATH`, `artifacts` | previews, screenshots, files for download |
 | Shipping | `sync`, `ship [--title T] [--body B]` (older name: `pr`) | bring in the default branch; put the commits on the default branch, or open or update the pull request, as the project is set |
 | Deploying | `clusters`, `deploy CLUSTER`, `deployments`, `deploy-logs [ID] [-f]`, `rollback CLUSTER`, `backup CLUSTER`, `backups CLUSTER` | deployments, section 12 |
@@ -752,6 +752,22 @@ and up to four materials another. It builds with all of them, puts its render
 beside the picture you picked, corrects what differs, for five rounds at most,
 and shows you both with the number of pictures it took. Tell it if you want it
 closer still.
+
+**Things that move**, when the movement matters ("a tank that drives and
+shoots"), get key poses as well: the object you picked in its important moments,
+such as turret turned, recoil after the shot, nose up on a bump, dust behind the
+tracks. The first pose is your picture itself and the next four share one picture,
+so this takes one more from the quota. Each pose has a note on what happens and how
+long it takes. The agent throws out poses in which the design has changed,
+animates after the rest, puts its own frames under them, corrects what differs, for
+five rounds at most, and shows you both.
+
+A **video** is never made by itself. Antigravity has no tool for it. When pictures
+cannot show a movement (a gait, cloth), the agent asks first and gives you the
+text for a clip. You can make it in Google Flow in your browser: 5 seconds of Omni
+Flash at 720p take 15 of the 1000 credits a month in Google AI Pro. Attach it to a message;
+the agent cuts it into single frames. The Gemini API would need a key and costs
+about 0.07 dollars a second (prices checked on 2026-12-25).
 
 If Google makes no more pictures, or has no capacity, the agent builds with what
 is there and delivers that. Galactus remembers what is missing and tells the

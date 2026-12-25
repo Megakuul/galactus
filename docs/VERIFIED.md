@@ -1377,6 +1377,17 @@ beside the same tests on `main`: nothing else fails that does not fail there.
 - **Not run:** a real reminder; whether sheets from Nano Banana have their borders
   where they are cut; whether agents follow the steps by themselves.
 
+### Key poses for things that move (D154): what was run
+
+- Stand-ins (`cmd/galactus/pose_test.go`): refused first, with the notes written; then
+  four poses from one picture; one thrown out that does not come back; a missing frame
+  is named; poses above frames; the end of the rounds.
+- Real: the Antigravity CLI 1.6.2 was asked for its tools: one for pictures, none
+  for video.
+- Read on Google's pages, 2026-12-25: credits of Flow, prices of video in the Gemini
+  API, the end of Veo 3.1 Preview there.
+- **Not run:** real key poses, whether the object keeps its design in them, and an animation built after them.
+
 ### What the user really wants (D134): what was run
 
 Three real requests that had to be corrected later were given to fresh sessions
