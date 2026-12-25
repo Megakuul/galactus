@@ -436,6 +436,10 @@ export const sessions = {
   followUps: (o) => get('/sessions/follow-ups', o),
   setFollowUps: (settings) => put('/sessions/follow-ups', settings),
   remove: (id) => del(`/sessions/${e(id)}`),
+  /** The account a session at a limit could go on with: {account: {id, label, provider, left} | null}. */
+  freeAccount: (id, o) => get(`/sessions/${e(id)}/free-account`, o),
+  /** Goes on with another account in the same session, which keeps its conversation and queue. */
+  move: (id, accountID) => create(`/sessions/${e(id)}/move`, { account_id: accountID }),
   /** target: {account_id, model, effort}; an empty model keeps the current one. */
   handoff: (id, target) => create(`/sessions/${e(id)}/handoff`, target),
   /**
@@ -515,6 +519,9 @@ export const deliveries = (project, limit, o) => optional(list('/deliveries' + q
 
 export const accounts = {
   list: (o) => list('/accounts', o),
+  /** {claude: bool}: whether sessions move by themselves when a limit lasts longer than 5 hours. */
+  atLimit: (o) => get('/accounts/at-limit', o),
+  setAtLimit: (part) => put('/accounts/at-limit', part),
   add: (provider, label) => post('/accounts', { provider, label }),
   remove: (id) => del(`/accounts/${e(id)}`),
   setDisabled: (id, disabled) => setting(`/accounts/${e(id)}/disabled`, { disabled }),

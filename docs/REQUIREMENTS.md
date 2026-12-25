@@ -262,7 +262,11 @@ project.
 - **Wants:** Go on elsewhere when you want to.
 - **Behaves:** **Hand off** in the console, `/handoff` on Discord. A session at
   a limit goes on with another of your Claude accounts by itself when the limit
-  lasts longer than 5 hours; for shorter ones it waits (D31, D141).
+  lasts longer than 5 hours; for shorter ones it waits (D31, D141). Accounts has
+  a switch for it. Wherever a session waits and another account of the provider
+  has room, the session and Home name the one with the most left, and one button
+  moves the session there with its conversation and queue. Codex and
+  Antigravity sessions move only this way, because of the providers' terms (D156).
 - **Proof:** The week of one account is used up at night: in the morning the
   work was done on the other.
 - **Built:** yes. **Stand-ins:** yes. **For real:** no.
@@ -340,7 +344,7 @@ project.
   With several accounts of a provider the starts are spread, so that they do not
   all reset at once. Ideas that start by themselves go to the account that would
   lose the most at its next reset. Not for Antigravity, and the card says why
-  (D57, D147, D156).
+  (D57, D147, D157).
 - **Proof:** You begin at 9:00 and the window that began at 6:00 resets at
   11:00. Two accounts reset two and a half hours apart. The account's card says
   when Galactus started the window.

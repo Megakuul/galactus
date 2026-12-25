@@ -54,7 +54,7 @@ What only the owner can do is in [REAL.md](REAL.md#what-only-the-user-can-do).
    **Done** (D31, D57, `internal/session/limit.go`, `window.go`): continues after
    the reset the CLI or the account's usage names, one session per account
    first; a switch per session; each next window of a Claude or Codex account
-   starts by itself, spread over the accounts (D156), with a switch to turn it off;
+   starts by itself, spread over the accounts (D157), with a switch to turn it off;
    a forecast of when a window is used up. Tested with stand-ins; how a real Codex
    window begins was measured, a start by Galactus not yet watched.
 2. [x] and all changes should be recorded in conventional git commits if that makes sense. For a project by default auto push but allow me to toggle it on projects

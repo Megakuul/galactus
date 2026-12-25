@@ -13,6 +13,17 @@ off, its service without data ran elsewhere after 201 s; one with data came back
 from the backup when told to; a base system update was applied and a broken one
 taken back.
 
+### Moving a session at a limit (D156): what was run
+
+With the fake CLIs (`internal/session/elsewhere_test.go`, also with the race
+detector): a short limit waits, the free account is named, the move keeps the
+session, delivers the queued message once and picks the cut-off turn up once; a
+second press is refused; nothing is offered for what is kept free, tied or
+isolated projects and accounts of others; the switch off and on again. The
+console was driven in headless Chromium against the demo server, wide and
+phone-sized: the session, Home, Accounts, and the button pressed. Not run: a
+real limit, a real Codex account, and an Antigravity session.
+
 ### Restarts in the middle (D151): what was run
 
 Each case has a test that ends galactusd's part during the work and starts it again
@@ -1266,7 +1277,7 @@ repositories are not judged; the
 Antigravity judge uses the account's own settings directory; deployments a
 blocked user started go on and their nodes stay enrolled.
 
-Keeping the 5-hour windows running (D57, D156, `internal/session/window.go`):
+Keeping the 5-hour windows running (D57, D157, `internal/session/window.go`):
 
 - **Codex, real Plus account, CLI 0.179.0, 2026-12-25.** With 0 % used, a read
   right after a session's first request at 20:13:22 UTC gave the reset

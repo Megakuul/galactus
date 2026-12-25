@@ -353,6 +353,7 @@ func (s *server) routes(mux *http.ServeMux) {
 	})
 	s.autoIdeaRoutes(api)
 	s.cleanupRoutes(api)
+	s.atLimitRoutes(api)
 	s.followUpRoutes(api)
 	api("GET /server", func(r *http.Request) (any, error) { return s.serverStatus(), nil })
 	s.diskRoutes(api)

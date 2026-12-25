@@ -28,6 +28,18 @@ export function blockedUntil(a, now = Date.now()) {
 /** Whether an account in the pool gets no work until somebody logs it in. */
 export const needsLogin = (a) => !!a && !a.disabled && !!a.needs_login;
 
+/**
+ * What a provider says about going on with another account at a limit, for
+ * who presses the button; '' where its terms say nothing.
+ */
+export const moveTerms = (provider) => ({
+  codex: 'OpenAI\'s terms forbid getting around usage limits, and moving may count as that.',
+  antigravity: 'Google prohibits switching accounts automatically at a limit and has suspended accounts for it.',
+})[provider] || '';
+
+/** Says that an account a session could go on with is free, and what its provider says about moving. */
+export const freeLine = (a) => (a.by_itself ? `The session goes on with ${a.label} by itself in a moment.` : [`${a.label} is free${a.left >= 0 ? `, ${Math.round(a.left)}% left` : ''}.`, moveTerms(a.provider)].filter(Boolean).join(' '));
+
 /** Where an account is logged in. */
 export const loginPath = (id) => `/accounts/${encodeURIComponent(id)}/login`;
 

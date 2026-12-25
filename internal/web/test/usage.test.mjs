@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { blockedUntil, canWork, loginPath, needsLogin, windowPlan, windowUsedUpAt, WINDOW_MS } from '../ui/static/js/lib/usage.js';
+import { blockedUntil, canWork, freeLine, loginPath, moveTerms, needsLogin, windowPlan, windowUsedUpAt, WINDOW_MS } from '../ui/static/js/lib/usage.js';
 
 const now = Date.parse('2026-12-22T12:00:00Z');
 const at = (min) => new Date(now + min * 60_000).toISOString();
@@ -65,4 +65,13 @@ test('the card says how the windows are planned and what it costs', () => {
   assert.equal(windowPlan(acc('codex', { window_resets: at(-1), window_next: at(90) }), now).status.kind, 'held');
   assert.equal(windowPlan(acc('codex', { window_problem: 'no' }), now).status.text, 'no');
   assert.equal(windowPlan(acc('codex', { window_problem: 'no' }, { keep_window: false }), now).status, null);
+});
+
+test('a free account is named with what is left, and with the terms where they matter', () => {
+  assert.equal(freeLine({ label: 'Work', provider: 'claude', left: 73 }), 'Work is free, 73% left.');
+  assert.match(freeLine({ label: 'Work', provider: 'codex', left: -1 }), /^Work is free\. OpenAI/);
+  assert.equal(freeLine({ label: 'Work', provider: 'claude', left: 73, by_itself: true }), 'The session goes on with Work by itself in a moment.');
+  assert.equal(moveTerms('claude'), '');
+  assert.match(moveTerms('codex'), /OpenAI/);
+  assert.match(moveTerms('antigravity'), /Google/);
 });

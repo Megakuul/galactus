@@ -293,7 +293,7 @@ func (b *Bot) onState(ctx context.Context, sid string, st core.SessionState, det
 			line += ": " + truncate(detail, 500)
 		}
 	case core.SessionLimited:
-		line = b.userMention() + " ⏳ **Usage limit reached**" + b.limitLifts(ctx, sid, detail, until)
+		line = b.userMention() + " ⏳ **Usage limit reached**" + b.limitLifts(ctx, sid, detail, until) + b.freeElsewhere(ctx, sid)
 	case core.SessionPaused:
 		line, mention = "-# ⏸️ Session paused.", false
 	case core.SessionClosed:
@@ -402,6 +402,25 @@ func (b *Bot) limitLifts(ctx context.Context, sid, detail string, until time.Tim
 		return ": " + truncate(detail, 300)
 	}
 	return ""
+}
+
+// freeElsewhere says that another account could take the session over. Not
+// which one: everybody in the channel reads it.
+func (b *Bot) freeElsewhere(ctx context.Context, sid string) string {
+	f, ok := b.deps.Sessions.(interface {
+		FreeAccount(ctx context.Context, sessionID string) (*core.FreeAccount, error)
+	})
+	if !ok {
+		return ""
+	}
+	a, err := f.FreeAccount(ctx, sid)
+	switch {
+	case err != nil || a == nil:
+		return ""
+	case a.ByItself:
+		return ". Another account has room: the session goes on there by itself in a moment, nothing to do"
+	}
+	return ". Another account has room: open the session in the console to move it there"
 }
 
 // discordTime renders t relative and as a clock time in the reader's zone.
