@@ -694,7 +694,8 @@ on deployments I get errors like "No certificate for its address under …: … 
 
 **Audit:** [x] Each service, and the page of a deployment, lists its domains with
 their state (D127). [x] **Check** looks at the DNS, the connection and the certificate and says
-what to do; a proxy in front is recognised. [x] **Reissue certificate**. [ ] Not yet used with a real domain. What
+what to do; a proxy in front is recognised. [x] **Reissue certificate**. [x] Like Vercel's: the domains and the
+page of a deployment; asked, the owner wants no more of the console changed. [ ] Not yet used with a real domain. What
 was tested is in `docs/STATUS.md`.
 
 ### Written down as an idea, started 2026-12-25 (resync of all requirements)
