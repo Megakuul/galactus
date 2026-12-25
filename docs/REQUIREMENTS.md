@@ -636,7 +636,8 @@ project.
   collects Nix garbage by itself; if that is not enough you are told once (D74,
   D133).
 - **Proof:** A laptop takes jobs for months without anybody cleaning it.
-- **Built:** yes. **Stand-ins:** yes. **For real:** no.
+- **Built:** yes. **Stand-ins:** yes. **For real:** a full NixOS laptop cleaned
+  itself up; the Mac, Windows, the desktop and the server not yet.
 
 ### R7.9 Helpers stay current
 
@@ -644,8 +645,9 @@ project.
 - **Behaves:** Signed builds, installed when no job runs, taken back when they
   do not work; a machine that lags behind is shown with the reason (D78).
 - **Proof:** Two days after a release all machines run it or say why not.
-- **Built:** yes. **Stand-ins:** yes. **For real:** yes on Windows and the
-  server; the desktop needs one last update by hand.
+- **Built:** yes. **Stand-ins:** yes. **For real:** yes on Windows, the
+  Mac, the laptop and once on the server, where newer versions wait since; the desktop got
+  its last update by hand and has not needed another yet.
 
 ### R7.10 You choose the walls
 
@@ -893,8 +895,8 @@ Behaviour in `docs/cluster.md`, code in `internal/deploy`.
   to be saved.
 - **Proof:** **Test connection** names the missing permission; **Test the
   recovery** says "It can be restored: 12 projects, 340 sessions".
-- **Built:** yes. **Stand-ins:** yes. **For real:** the storage yes; the
-  test of the recovery and a restore of Galactus no.
+- **Built:** yes. **Stand-ins:** yes. **For real:** the storage and the
+  test of the recovery yes ("It can be restored"); a restore of Galactus no.
 
 ### R10.9 One action to deploy
 
