@@ -56,9 +56,9 @@ tried for real).
 | 32 | A job whose machine is lost runs again | built | Trying it means switching a machine off |
 | 33 | Resync of all requirements | built | Uses a lot of allowance |
 | 34 | Accounts chosen by what is left, "Keep free for me", starting the next 5-hour window | built | D129, D96, D57. Not watched with the real accounts |
-| 35 | The account for new work is chosen by what is left, plan size times free share (D129) | built | The real Claude Code with a made-up login calls an Ultra "Claude Max"; it is told by its missing 5-hour limit, not seen with a real one. [Checklist 10](#what-only-the-user-can-do) |
+| 35 | The account for new work is chosen by what is left, plan size times free share (D129) | built | The real Claude Code with a made-up login calls an Ultra "Claude Max"; it is told by its missing 5-hour limit, not seen with a real one. [Checklist 11](#what-only-the-user-can-do) |
 | | **Machines** | | |
-| 36 | Releases of the helper | seen | 2026-12-25: **failed.** Twice in a row GitHub had no macOS machine within 15 minutes, nothing was published and nobody noticed; every fix since 2026-12-24 18:27 was stuck. Now such a release is repeated by itself. The next one, `78cc4db`, got its macOS machine after ten minutes and was published at 12:59 UTC, so the repeating itself was not needed yet and not seen |
+| 36 | Releases of the helper | seen | 2026-12-25: **failed.** Twice in a row GitHub had no macOS machine within 15 minutes, nothing was published and nobody noticed; every fix since 2026-12-24 18:27 was stuck. Now such a release is repeated by itself. The next one, `78cc4db`, got its macOS machine after ten minutes and was published at 12:59 UTC, so the repeating was not needed. For `281f30f` it was: two tries got no machine, the third, started by itself, was published at 14:56 UTC |
 | 37 | Helpers update themselves | partly | 2026-12-25: a NixOS laptop changed by itself once its jobs had ended; the others are [below](#helpers-on-2026-12-25). The Windows laptop changed to `78cc4db` and the Mac to `d407fb9` by themselves too. Not seen: going back |
 | 38 | Jobs on Windows, with their limits | seen | 2026-12-25: runs as a service. Four busy loops got exactly the one core allowed, memory ended below 512 MB, a canceled job left no process behind, a file came back with `galactus fetch`. The error "The parameter is incorrect" of 2026-12-23 is gone |
 | 39 | Jobs on macOS | seen | 2026-12-25: with 4.5 GB of disk left the machine rightly got none; since its owner made room (54 GB) the helper's test suites ran on it. Not seen: the sandbox (row 9) |
@@ -134,7 +134,7 @@ the row above.
    see that the prompt of your password manager is in front, and add the key to
    GitHub as a *Signing Key*. GitHub App: Settings > Integrations > GitHub Apps, then
    let a session of a project it covers deliver something.
-10. **Sizes of the plans.** Accounts: both Ultra cards must say "Counts as 10×
+11. **Sizes of the plans.** Accounts: both Ultra cards must say "Counts as 10×
    Claude Pro" under **Plan size**; if one says 5×, choose 10× there. Then start
    two sessions without choosing an account: neither may be on the Pro while an
    Ultra has more left, and the side panel says why.

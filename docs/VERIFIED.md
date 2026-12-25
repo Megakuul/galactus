@@ -552,7 +552,7 @@ is not made smaller by this: conversations stay.
 
 Not run: a helper that does it by itself on a real machine that is short of space.
 The leftovers on `linus.desktop.home` are largely old versions of its owner's own
-programs; whether those may go is an open question to the owner.
+programs; asked, the owner wants those deleted too, on every machine.
 
 ### A full disk (D83 and later): what was run
 
