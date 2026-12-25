@@ -834,8 +834,8 @@ Show the building model how an object should move, not only how it looks. [...] 
 
 **Audit:** [b] 1 and 2: `galactus imagine --pose` and `--discard`, `galactus compare
 POSES FRAMES`, and the instructions (D155). [x] 3 checked: not with Antigravity; by hand
-in Google Flow within the subscription, or paid through the Gemini API. The user is asked
-which. [x] The real tank, 2026-12-25: two pictures from the quota, five
+in Google Flow within the subscription, or paid through the Gemini API. Answer of
+2026-12-25: "Flow by hand"; agents ask for a clip and offer no paid API. [x] The real tank, 2026-12-25: two pictures from the quota, five
 poses, five rounds; poses and frames side by side are with the session. The picture was
 not picked by the user: nobody was watching.
 
