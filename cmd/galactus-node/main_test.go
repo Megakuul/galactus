@@ -400,7 +400,7 @@ func ownerConsentCLI(t *testing.T, c *nodetest.Conn, state string, helper *os.Pr
 		t.Fatalf("screenshots are reported as %q by default", s)
 	}
 	// Every setting is reported, not only what was switched on.
-	if o := c.Hello.Capabilities.Owner; o == nil || *o != (proto.OwnerSettings{Isolation: proto.IsolationAuto}) {
+	if o := c.Hello.Capabilities.Owner; o == nil || *o != (proto.OwnerSettings{LiveScreen: proto.LiveScreenOff, Isolation: proto.IsolationAuto}) {
 		t.Fatalf("owner settings in the hello: %+v", o)
 	}
 	shot := func(id string) proto.Screenshot {

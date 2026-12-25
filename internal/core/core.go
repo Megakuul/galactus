@@ -715,6 +715,7 @@ type JobNeeds struct {
 	GPUAPIs     []string `json:"gpu_apis,omitempty"` // e.g. vulkan, cuda
 	MinVRAM     uint64   `json:"min_vram,omitempty"`
 	Display     bool     `json:"display,omitempty"`
+	RealDisplay bool     `json:"real_display,omitempty"` // with Display: the machine's own
 	KVM         bool     `json:"kvm,omitempty"`
 	CPUFlags    []string `json:"cpu_flags,omitempty"`
 	Cores       float64  `json:"cores,omitempty"`

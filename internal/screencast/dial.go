@@ -4,6 +4,9 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"os/exec"
+	"path/filepath"
+	"slices"
 	"sync"
 )
 
@@ -69,9 +72,41 @@ func (s *Server) Dial() (net.Conn, error) {
 	return nil, errors.New("the stream is closed")
 }
 
-// TunnelPort is the port number under which the node helper offers a
-// stream to the control plane: a preview of (node, job, TunnelPort) is the
-// screen of that job's virtual display, and of (node, no job, TunnelPort)
-// the node's own session. Nothing listens on it; the helper answers a
-// tunnel to it with Dial. TCP port 1 is not one a dev server would use.
-const TunnelPort = 1
+// toolDirs are searched after the PATH; see AddToolDirs.
+var (
+	toolMu   sync.RWMutex
+	toolDirs []string
+)
+
+// AddToolDirs names directories with programs this package may use (sway,
+// Xwayland, ffmpeg, xdotool) that are not on the PATH.
+func AddToolDirs(dirs ...string) {
+	toolMu.Lock()
+	defer toolMu.Unlock()
+	for _, d := range dirs {
+		if !slices.Contains(toolDirs, d) {
+			toolDirs = append(toolDirs, d)
+		}
+	}
+}
+
+// HasTool reports whether this package would find the program.
+func HasTool(name string) bool {
+	_, err := lookPath(name)
+	return err == nil
+}
+
+func lookPath(name string) (string, error) {
+	p, err := exec.LookPath(name)
+	if err == nil {
+		return p, nil
+	}
+	toolMu.RLock()
+	defer toolMu.RUnlock()
+	for _, d := range toolDirs {
+		if p, err := exec.LookPath(filepath.Join(d, name)); err == nil {
+			return p, nil
+		}
+	}
+	return "", err
+}

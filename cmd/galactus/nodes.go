@@ -172,6 +172,12 @@ func featuresText(c proto.Capabilities) string {
 			f = append(f, "no-screenshots")
 		}
 	}
+	if c.VirtualDisplay {
+		f = append(f, "job-displays")
+	}
+	if c.LiveScreen.Shown() {
+		f = append(f, "live-screen:"+string(c.LiveScreen))
+	}
 	if c.KVMJobs {
 		f = append(f, "kvm")
 	}

@@ -135,7 +135,13 @@ func (s *session) tunnelOpen(e proto.Envelope) {
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
-		c, err := s.a.cfg.Runner.Dial(dctx, open.JobID, open.Port)
+		var c io.ReadWriteCloser
+		var err error
+		if open.Port == proto.ScreenPort && s.a.cfg.ScreenDial != nil {
+			c, err = s.a.cfg.ScreenDial(open.JobID)
+		} else {
+			c, err = s.a.cfg.Runner.Dial(dctx, open.JobID, open.Port)
+		}
 		cancel()
 		if err != nil {
 			s.drop(t, err.Error(), true)

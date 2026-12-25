@@ -137,10 +137,8 @@ func mismatches(n core.Node, needs core.JobNeeds) []string {
 			out = append(out, r)
 		}
 	}
-	if needs.Display {
-		if len(caps.Displays) == 0 {
-			out = append(out, "has no display server (headless)")
-		} else if why := caps.DisplayRefusal(); why != "" {
+	if needs.Display || needs.RealDisplay {
+		if why := caps.JobDisplayRefusal(needs.RealDisplay); why != "" {
 			out = append(out, why)
 		}
 	}
@@ -268,7 +266,9 @@ func describeNeeds(n core.JobNeeds) string {
 		}
 		p = append(p, g)
 	}
-	if n.Display {
+	if n.RealDisplay {
+		p = append(p, "the machine's own display")
+	} else if n.Display {
 		p = append(p, "display")
 	}
 	if n.KVM {

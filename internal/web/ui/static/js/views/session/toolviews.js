@@ -12,6 +12,7 @@ import { stepSummary, toolsIn } from '../../lib/timeline.js';
 import { fmtDuration, secondsBetween, fmtBytes, STATE_LABEL, stateTone, plural } from '../../lib/format.js';
 import { diffTexts } from '../../lib/diff.js';
 import { deliveryOf } from '../../lib/project.js';
+import { isScreen, previewName } from '../../lib/preview.js';
 import { stripAnsi } from '../../lib/ansi.js';
 import { codeBlock, outputBlock, fileDiff, diffBody, diffStat, fileView, parseNumbered, liveLog, markdown, unifiedDiff } from '../../ui/content.js';
 import { optionLabel, pictureChoice } from '../../ui/attach.js';
@@ -601,7 +602,7 @@ function previewCard(item, env) {
   const p = env.model.previews.value.find((x) => (m && x.id === m[1]) || (!m && x.port === v.port)) || null;
   const failed = item.done && item.isError;
   const el = cardShell(item, {
-    ic: 'eye', eyebrow: 'Preview', title: p ? `Port ${p.port} on ${data.nodeName(p.node_id)}` : `Port ${v.port || '?'}${v.node ? ' on ' + v.node : ''}`,
+    ic: 'eye', eyebrow: 'Preview', title: p ? previewName(p, data.nodeName(p.node_id)) : v.screen ? `Live screen${v.node ? ' of ' + v.node : ''}` : `Port ${v.port || '?'}${v.node ? ' on ' + v.node : ''}`,
     tone: failed ? 'danger' : 'accent', pillEl: failed ? pill('Failed', 'danger') : !item.done ? pill('Opening', 'live') : null,
   });
   if (failed) { el.append(outputBlock(out, { error: true })); return el; }
@@ -609,7 +610,7 @@ function previewCard(item, env) {
   if (p) {
     // Top-level navigation through the API, which hands the preview host its
     // own login cookie; the preview never shares an origin with this UI.
-    el.append(h('div', { class: 'gcard-actions' }, button('Open preview', { icon: 'external', size: 'sm', href: api.previews.openURL(p.id), external: true })));
+    el.append(h('div', { class: 'gcard-actions' }, button(isScreen(v.port || 0) || (p && isScreen(p.port)) ? 'Open the screen' : 'Open preview', { icon: 'external', size: 'sm', href: api.previews.openURL(p.id), external: true })));
   } else if (item.done) {
     el.append(h('p', { class: 'faint small' }, 'This preview is no longer registered.'));
   }

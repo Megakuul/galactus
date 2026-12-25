@@ -124,6 +124,62 @@ func (a *app) cmdPreview(args []string) int {
 	return 0
 }
 
+const screenUsage = `usage: galactus screen [--job JOB] [--json]
+       galactus screen --node NODE [--json]
+
+Prints a URL where the user watches and operates a program with a window,
+live, in the browser or on the phone: desktop programs, games, emulators,
+graphics. It asks for the user's login, like every preview.
+
+Start the program with "galactus run --display --detach" first. It gets a
+display of its own (1920x1080, Wayland and X11), so it needs no monitor and
+nobody's desktop is touched; add --gpu for hardware rendering. Without --job,
+your only running job with a display is shown. The URL stops working when the
+job ends; "galactus preview --close ID" removes it earlier (IDs: galactus
+previews). To look at the display yourself: "galactus screenshot --job JOB".
+
+--node NODE shows the machine's own screen instead, with whatever its user
+has on it. Only people who manage that machine can open the URL, and only
+after its owner allowed it on the machine (galactus-node config
+--live-screen=view, or =control to operate it too); otherwise galactus exits
+126. Jobs on macOS and Windows have no display of their own: with --display
+they use the machine's screen.
+
+Example:
+  JOB=$(galactus run --display --detach -- ./build/game)
+  galactus screenshot --job "$JOB"
+  galactus screen --job "$JOB"
+`
+
+func (a *app) cmdScreen(args []string) int {
+	fs := a.flags("screen", screenUsage)
+	job := fs.String("job", "", "`JOB` ID whose display to show")
+	node := fs.String("node", "", "show the real screen of the machine `NODE`")
+	asJSON := fs.Bool("json", false, "print JSON")
+	if code, done := fs.noArgs(args); done {
+		return code
+	}
+	if *job != "" && *node != "" {
+		return fs.usageErr("give --job or --node, not both")
+	}
+	c, code, ok := a.connect()
+	if !ok {
+		return code
+	}
+	var res wire.PreviewView
+	if err := c.do(context.Background(), "POST", wire.PathPreviews, nil, wire.PreviewRequest{Screen: true, Node: *node, Job: *job}, &res); err != nil {
+		return a.fail(err)
+	}
+	if *asJSON {
+		return a.printJSON(res)
+	}
+	fmt.Fprintln(a.stdout, res.URL)
+	if res.Warning != "" {
+		fmt.Fprintf(a.stderr, "galactus: warning: %s\n", res.Warning)
+	}
+	return 0
+}
+
 const previewsUsage = `usage: galactus previews [--json]
 
 Lists this session's previews: ID, URL, machine, port and job. Remove one

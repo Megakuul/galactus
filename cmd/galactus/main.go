@@ -46,7 +46,7 @@ THE USER
   imagine, make3d, compare   pictures, 3D models, a result beside its picture
 SHOWING RESULTS
   preview --port P, previews URL where the user can open a port of a job
-  screenshot [--node N]      PNG of a machine's screen; prints the file path
+  screen, screenshot --job J   URL to operate a program with a window; its PNG
   artifact PATH, artifacts   give the user a file to download; list them
 SHIPPING
   sync                       fetch the default branch to merge or rebase onto
@@ -190,6 +190,7 @@ var commands = map[string]func(a *app, args []string) int{
 	"report":      (*app).cmdReport,
 	"preview":     (*app).cmdPreview,
 	"previews":    (*app).cmdPreviews,
+	"screen":      (*app).cmdScreen,
 	"screenshot":  (*app).cmdScreenshot,
 	"artifact":    (*app).cmdArtifact,
 	"artifacts":   (*app).cmdArtifacts,

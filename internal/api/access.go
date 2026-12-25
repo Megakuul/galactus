@@ -8,6 +8,7 @@ import (
 
 	"github.com/megakuul/galactus/internal/access"
 	"github.com/megakuul/galactus/internal/core"
+	"github.com/megakuul/galactus/internal/proto"
 )
 
 // This file is where the API decides who may do what. Every route names its
@@ -210,6 +211,8 @@ func rulePreview(want access.Level) rule {
 // project (a node's localhost, opened by hand) belongs to the node.
 func (s *Server) previewLevel(ctx context.Context, u access.User, p core.Preview) access.Level {
 	switch {
+	case ownScreen(p):
+		// Whatever it is filed under: the screen is the machine's.
 	case p.ProjectID != "":
 		return s.projectLevel(ctx, u, p.ProjectID)
 	case p.SessionID != "":
@@ -220,6 +223,10 @@ func (s *Server) previewLevel(ctx context.Context, u access.User, p core.Preview
 	}
 	return access.None
 }
+
+// ownScreen tells the live view of a machine's real screen, which only who
+// manages the machine may see, from the display made for a job.
+func ownScreen(p core.Preview) bool { return p.JobID == "" && p.Port == proto.ScreenPort }
 
 // allow checks something the request body names. It has answered when it
 // returns false.

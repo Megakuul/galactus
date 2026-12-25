@@ -182,11 +182,14 @@ func pathFor(pattern, value string) string {
 	return pattern[:i] + url.PathEscape(value) + pattern[j+1:]
 }
 
-// screenshot returns a PNG of a machine's screen and the machine's name.
-func (c *client) screenshot(ctx context.Context, node string) ([]byte, string, error) {
+// screenshot returns a PNG of a job's display or a machine's screen and the machine's name.
+func (c *client) screenshot(ctx context.Context, node, job string) ([]byte, string, error) {
 	q := url.Values{}
 	if node != "" {
 		q.Set("node", node)
+	}
+	if job != "" {
+		q.Set("job", job)
 	}
 	resp, err := c.raw(ctx, "GET", wire.PathScreenshot, q, nil)
 	if err != nil {

@@ -81,7 +81,7 @@ func (s *Server) createPreview(w http.ResponseWriter, r *http.Request) {
 	if in.ProjectID != "" && !s.allow(w, r, access.Project, in.ProjectID, access.Use) {
 		return
 	}
-	if in.SessionID == "" && in.ProjectID == "" && !s.allow(w, r, access.Node, in.NodeID, access.Manage) {
+	if (in.SessionID == "" && in.ProjectID == "" || ownScreen(core.Preview{JobID: in.JobID, Port: in.Port})) && !s.allow(w, r, access.Node, in.NodeID, access.Manage) {
 		// Filed under nothing, it is a window into the node itself.
 		return
 	}

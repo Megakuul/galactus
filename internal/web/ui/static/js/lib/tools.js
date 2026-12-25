@@ -186,6 +186,8 @@ function galactusView(g, line) {
       return { ...base, title: baseName(flag('out')) || '3D model', verb: '3D model' };
     case 'preview':
       return { ...base, port: Number(flag('port')) || 0, job: str(flag('job')), node: str(flag('node')), title: `Port ${flag('port') || '?'}`, verb: 'Preview' };
+    case 'screen':
+      return { ...base, sub: 'preview', screen: true, port: 1, job: str(flag('job')), node: str(flag('node')), title: flag('node') ? `Screen of ${flag('node')}` : 'Live screen', verb: 'Screen' };
     case 'deploy':
       return { ...base, cluster: str(g.args[0]), title: str(g.args[0]) || 'deploy', verb: 'Deployment' };
     // `ship` and its older name `pr` are one card: what it shows (a push onto

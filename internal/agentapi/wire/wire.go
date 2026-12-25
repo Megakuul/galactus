@@ -37,7 +37,7 @@ const (
 	PathQuestion       = "/v1/questions/{id}"              // GET [?wait=1&timeout=5m] -> core.Question
 	PathPreviews       = "/v1/previews"                    // GET -> []PreviewView, POST PreviewRequest -> PreviewView
 	PathPreview        = "/v1/previews/{id}"               // DELETE
-	PathScreenshot     = "/v1/screenshot"                  // GET ?node= -> image/png
+	PathScreenshot     = "/v1/screenshot"                  // GET ?node= or ?job= -> image/png
 	PathPR             = "/v1/pr"                          // POST PRRequest -> ShipResult (the older name of PathShip)
 	PathShip           = "/v1/ship"                        // POST PRRequest -> ShipResult
 	PathStatus         = "/v1/status"                      // GET -> Status
@@ -240,6 +240,9 @@ type PreviewRequest struct {
 	// machine allows that only when its owner started the helper with
 	// --allow-local-tunnels.
 	Local bool `json:"local,omitempty"`
+	// Screen is the display of Job, or without a job the real one of Node,
+	// instead of a port.
+	Screen bool `json:"screen,omitempty"`
 }
 
 type PreviewView struct {

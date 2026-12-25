@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sync"
 )
@@ -139,7 +138,7 @@ func x11Source(o Options, display string) (*source, error) {
 			return w, h
 		},
 		inputProbe: func() (string, string) {
-			if _, err := exec.LookPath("xdotool"); err != nil {
+			if _, err := lookPath("xdotool"); err != nil {
 				return "", "xdotool is not installed on this node"
 			}
 			return "xdotool", ""

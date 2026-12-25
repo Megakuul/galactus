@@ -60,8 +60,8 @@ type Display struct {
 	// an X11-only display. X11Display is like ":7"; empty without X11.
 	WaylandDisplay string
 	X11Display     string
-	// Dir holds the Wayland socket. A job that runs in a container needs
-	// Mounts bound into it at the same paths.
+	// Dir holds the Wayland socket and sway's command socket; nothing of it
+	// but Mounts may be shown to a job.
 	Dir string
 
 	cmd     *exec.Cmd
@@ -109,7 +109,10 @@ func (d *Display) Environ(base []string) []string {
 func (d *Display) Mounts() []string {
 	var m []string
 	if d.WaylandDisplay != "" {
-		m = append(m, d.Dir)
+		// The socket and not its directory: sway's own command socket is in
+		// there too, through which a job could start programs outside of its
+		// container.
+		m = append(m, d.WaylandDisplay)
 	}
 	if d.X11Display != "" {
 		m = append(m, "/tmp/.X11-unix/X"+strings.TrimPrefix(d.X11Display, ":"))

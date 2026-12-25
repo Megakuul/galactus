@@ -74,6 +74,8 @@ func TestSchedulerMatching(t *testing.T) {
 			reasons: map[string]string{"workstation": `nvidia "RTX 4090" with 24.0 GiB VRAM and APIs [cuda vulkan]`}},
 		{name: "display", needs: core.JobNeeds{Display: true}, fit: []string{"macbook", "workstation"},
 			reasons: map[string]string{"server": "has no display server"}},
+		{name: "real display", needs: core.JobNeeds{RealDisplay: true}, fit: []string{"macbook", "workstation"},
+			reasons: map[string]string{"server": "has no display server"}},
 		{name: "kvm", needs: core.JobNeeds{KVM: true}, fit: []string{"workstation"},
 			reasons: map[string]string{"macbook": "KVM is not usable", "server": "KVM is not usable"}},
 		{name: "cpu flags", needs: core.JobNeeds{CPUFlags: []string{"AVX2", "avx512f"}}, fit: []string{"workstation"},
@@ -534,5 +536,29 @@ func TestUpdatingNodeGetsNoJobs(t *testing.T) {
 	s.nodes["id-a"].node.Load.Updating = false
 	if ns, why := s.pickLocked(schedJob("j", core.JobNeeds{})); ns == nil {
 		t.Fatal(why)
+	}
+}
+
+// TestJobDisplay: a headless machine that makes displays takes jobs that need
+// one, without its owner's leave, but not those that want its real one.
+func TestJobDisplay(t *testing.T) {
+	headless := core.Node{ID: "a", Name: "a", Online: true, Capabilities: proto.Capabilities{OS: "linux", Isolation: "container", VirtualDisplay: true, Owner: &proto.OwnerSettings{}}}
+	desk := headless
+	desk.Capabilities.Displays = []string{"wayland"}
+	for name, n := range map[string]core.Node{"headless": headless, "with a desktop": desk} {
+		if why := mismatches(n, core.JobNeeds{Display: true}); len(why) != 0 {
+			t.Errorf("%s: a display of its own: %q", name, why)
+		}
+		if why := mismatches(n, core.JobNeeds{Display: true, RealDisplay: true}); len(why) != 1 {
+			t.Errorf("%s: its real display without the owner's word: %q", name, why)
+		}
+	}
+	desk.Capabilities.Owner = &proto.OwnerSettings{AllowDisplay: true}
+	if why := mismatches(desk, core.JobNeeds{RealDisplay: true}); len(why) != 0 {
+		t.Errorf("allowed real display: %q", why)
+	}
+	headless.Capabilities.VirtualDisplay = false
+	if why := mismatches(headless, core.JobNeeds{Display: true}); len(why) != 1 || !strings.Contains(why[0], "cannot make a display") {
+		t.Errorf("a helper that makes none: %q", why)
 	}
 }
