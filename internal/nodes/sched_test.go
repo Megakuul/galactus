@@ -16,7 +16,7 @@ const gib = 1 << 30
 
 func schedNodes() []core.Node {
 	workstation := core.Node{ID: "id-ws", Name: "workstation", Capabilities: proto.Capabilities{
-		OS: "linux", Arch: "amd64", KVM: true, Displays: []string{"wayland"},
+		OS: "linux", Arch: "amd64", KVM: true, KVMJobs: true, Displays: []string{"wayland"},
 		CPU:         proto.CPU{Threads: 32, Flags: []string{"avx2", "avx512f"}},
 		MemoryBytes: 64 * gib,
 		GPUs: []proto.GPU{
@@ -263,7 +263,7 @@ func TestSchedulerPick(t *testing.T) {
 		{name: "exact fit", nodes: []core.Node{node("a", 8, nil)}, busy: map[string]float64{"a": 2}, needs: core.JobNeeds{Cores: 6}, want: "a"},
 		{name: "pin wins over rank", nodes: []core.Node{node("a", 8, nil), node("b", 16, nil)}, needs: core.JobNeeds{Node: "a"}, want: "a"},
 		{name: "capabilities filter", nodes: []core.Node{
-			node("a", 8, func(n *core.Node) { n.Capabilities.KVM = true }), node("b", 16, nil)}, needs: core.JobNeeds{KVM: true}, want: "a"},
+			node("a", 8, func(n *core.Node) { n.Capabilities.KVM, n.Capabilities.KVMJobs = true, true }), node("b", 16, nil)}, needs: core.JobNeeds{KVM: true}, want: "a"},
 		{name: "memory limit", nodes: []core.Node{
 			node("a", 8, func(n *core.Node) { n.Limits.MemoryBytes = 4 * gib }), node("b", 4, nil)}, needs: core.JobNeeds{MemoryBytes: 8 * gib}, want: "b"},
 		{name: "tie broken by name", nodes: []core.Node{node("b", 8, nil), node("a", 8, nil)}, want: "a"},

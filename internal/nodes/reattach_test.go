@@ -394,13 +394,22 @@ func TestCapabilitiesUpdate(t *testing.T) {
 		t.Fatalf("KVM job on a node without KVM: %v", err)
 	}
 
+	// A helper from before jobs got /dev/kvm: the machine has it, jobs do not.
+	old := testCaps()
+	old.KVM = true
+	n.send(proto.MsgCapabilities, "", old)
+	eventually(t, func() bool {
+		_, err := r.svc.Run(context.Background(), needsKVM)
+		return errors.Is(err, core.ErrNoCapacity) && strings.Contains(err.Error(), "helper is too old to give jobs KVM")
+	})
+
 	caps := testCaps()
-	caps.KVM = true
+	caps.KVM, caps.KVMJobs = true, true
 	caps.Notes = []string{"limits are soft: no cgroup delegation"}
 	n.send(proto.MsgCapabilities, "", caps)
 	eventually(t, func() bool {
 		got, _ := r.svc.Get(context.Background(), n.id)
-		return got.Capabilities.KVM
+		return got.Capabilities.KVMJobs
 	})
 	got, _ := r.svc.Get(context.Background(), n.id)
 	if len(got.Capabilities.Notes) != 1 || got.Capabilities.Notes[0] != caps.Notes[0] || !got.Online {

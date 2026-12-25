@@ -163,7 +163,7 @@ func featuresText(c proto.Capabilities) string {
 			f = append(f, "no-screenshots")
 		}
 	}
-	if c.KVM {
+	if c.KVMJobs {
 		f = append(f, "kvm")
 	}
 	if c.Isolation != "" {
