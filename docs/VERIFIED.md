@@ -1394,7 +1394,20 @@ beside the same tests on `main`: nothing else fails that does not fail there.
   At 19:23 two looks were ordered with `--later`; at 21:09 Galactus woke the session,
   whose turn had long ended, and `--resume` made both (2 pictures from the quota).
   Before that the follow-up asked it three times in vain whether all was done.
-  **No real view, material or model was made yet**: the user is asked which look.
+  The user picked the modern tank in camouflage, 50 minutes later.
+- Real, 22:00: its front, side, back and top came on one sheet, alike and matching the
+  pick. The gun reached over the middle, so the cut there took its muzzle off; now each
+  row is cut in the gap between the views, seen on this sheet. The quota was
+  used up again before the materials (reset 02:07 UTC): the views stayed, and the
+  session is to be woken for the materials. 3 pictures so far.
+- Real: the tank after that pick and its views, by Claude Opus 5.6 in Blender, with textures
+  made by code until the generated ones are there. Two restarts of Galactus cut the builder
+  off; each time the next one went on from the files. Three rounds of `galactus compare`,
+  looked at: outline, places of the camouflage patches, running gear and small parts fit;
+  the third brought the depth of the paint, scratches and dirt. Still different: the paint is
+  softer and more matt than in the picture, the road wheels are flatter, the mud and the trees plainer.
+  The model as a GLB (39 MB, 530 000 triangles) was opened by itself in Blender and
+  rendered from behind: complete, with its camouflage.
 - Real: Blender 5.2.2 without a screen, on `linus.laptop.nix`, from the recipe in
   `galactus imagine --help`: boxes with bevels, and textures made by code as colour and bump, rendered
   with Cycles in 7 seconds and fetched. `galactus compare` was only given that
@@ -1413,8 +1426,7 @@ beside the same tests on `main`: nothing else fails that does not fail there.
   the reminder after a restart, after a handoff, growing waits, and the end after
   eight, also when the agent goes on trying.
 - The tests that need bubblewrap were not run (the machines cannot).
-- **Not run:** whether sheets from Nano Banana have their borders
-  where they are cut; whether agents follow the steps by themselves.
+- **Not run:** whether the borders on a sheet of real materials are where it is cut; whether agents follow the steps by themselves.
 
 ### 3D models from an image-to-3D service (D154, D158): what was run
 

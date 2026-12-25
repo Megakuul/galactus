@@ -425,6 +425,12 @@ func (a *app) cmdImagine(args []string) int {
 	}
 	left := missing(made, plan.N)
 	code = 0
+	// Cut before anything can end this: a sheet of an earlier run may not be.
+	for _, name := range made {
+		if i, err := strconv.Atoi(strings.TrimSuffix(name, filepath.Ext(name))); err == nil && i >= 1 && i <= len(plan.sheets()) {
+			_ = plan.sheets()[i-1].cut(filepath.Join(abs, name), abs) // said below
+		}
+	}
 	if res.Refused != nil && len(left) > 0 {
 		code = a.picturesRefused(c, res, dir, plan.Later)
 	}
