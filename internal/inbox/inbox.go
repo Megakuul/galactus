@@ -137,7 +137,7 @@ func (b *Inbox) Answer(ctx context.Context, questionID, answer string) error {
 	}
 	if q.Answered {
 		b.mu.Unlock()
-		if q.Answer == answer {
+		if q.Answer == answer && core.RequestID(ctx, "answer") != "" {
 			return nil // sent again
 		}
 		return fmt.Errorf("%w: question %s is already answered", core.ErrConflict, questionID)
