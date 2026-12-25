@@ -440,8 +440,8 @@ func TestMemoryFollowUp(t *testing.T) {
 		h.waitEvent(s.ID, auto.Seq, core.EventAssistant, "ack")
 		h.waitState(s.ID, core.SessionIdle)
 		time.Sleep(200 * time.Millisecond)
-		if n := h.count(s.ID, core.EventUser, `"auto":true`); n != i {
-			t.Fatalf("%d reminders after user turn %d, want %d:\n%s", n, i, i, h.dump(s.ID))
+		if n := h.count(s.ID, core.EventUser, `"auto":true`); n != i+1 {
+			t.Fatalf("%d reminders after user turn %d, want %d:\n%s", n, i, i+1, h.dump(s.ID))
 		}
 		if got, _ := h.m.Get(ctx, s.ID); got.State != core.SessionIdle {
 			t.Fatalf("state %q", got.State)

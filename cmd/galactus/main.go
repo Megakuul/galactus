@@ -59,9 +59,8 @@ DEPLOYING
   deployments, deploy-logs [ID] [-f], rollback CLUSTER
   backup CLUSTER, backups CLUSTER
 SESSION
-  status                     session, project, branch, questions, jobs
   models                     exact model IDs and efforts each agent CLI offers
-  doctor                     what works right now; run it when something is odd
+  status, doctor             session, branch, jobs; what works, when it is odd
   mcp, help --json           the commands as MCP tools on stdio; as a JSON tree
 
 "galactus COMMAND --help" has flags and examples; listings take --json.
