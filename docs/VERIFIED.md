@@ -13,6 +13,24 @@ off, its service without data ran elsewhere after 201 s; one with data came back
 from the backup when told to; a base system update was applied and a broken one
 taken back.
 
+### Failover between servers (D158): what was run
+
+- **Virtual servers** (`checks.failover`, KVM, about 15 minutes): one Galactus and three
+  servers with real systemd, WireGuard and Caddy. Galactus was stopped, then the server under a service that
+  wrote 12 times a second lost its power. The service answered again after 203 seconds, through each
+  server left, with 879 of 916 entries: the last three seconds were lost. The dead server was switched on
+  with Galactus still away: it started nothing old, and passed visitors on. Galactus came
+  back, recorded it and restarted nothing. A server cut off from the others stopped the service
+  before another one started it (looked at every second). An agent that was killed came back
+  without an outage; one that could not start again stopped its services, and another server went on.
+- **Simulated servers**: the same agents with a clock that runs faster, 60 random courses of crashes, cuts and returns
+  (`TestChaos`), and together with galactusd (`TestGuard…`): deployments, moves and settings in between, and two servers.
+- **DNS**: Cloudflare and Hetzner only as imitations of their documented interfaces (`internal/dnsapi`,
+  `TestDNSIsKept`). **No real token was tried.**
+- The console in headless Chromium against the demo server, wide and phone-sized.
+- Not run: the real cluster; data of many gigabytes; a real PostgreSQL that is
+  frozen and copied while it writes (the file copy is one moment, as after a power cut).
+
 ### Moving a session at a limit (D156): what was run
 
 With the fake CLIs (`internal/session/elsewhere_test.go`, also with the race

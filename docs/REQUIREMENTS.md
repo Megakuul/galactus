@@ -876,15 +876,18 @@ Behaviour in `docs/cluster.md`, code in `internal/deploy`.
 ### R10.7 A dead server is not a dead project
 
 - **Wants:** Everything runs on elsewhere by itself.
-- **Behaves:** Services without data move after three minutes. For those with
-  data you choose per service: wait for you, or start from the latest backup
-  (D66, D142). The console says when the others have no room.
-- **Proof:** Switch off one of three servers: within minutes every address
-  answers again.
-- **Built:** yes. **Stand-ins:** without data yes, with virtual servers; the
-  choice for data only against fake servers. **For real:** no.
-- **Note:** It starts with a build, one service after the other, so it can take
-  long for big projects. Open.
+- **Behaves:** After about four minutes every service of a dead server runs on
+  another one, also while Galactus is away. Services with data go on with a copy
+  that is at most one minute old, or older if you allow it per service; or they start from the latest
+  backup, or wait for you. No service ever runs twice on the same data. A server that comes back
+  starts nothing old. Records at Cloudflare or Hetzner follow by themselves once
+  you gave a token. The console says for every service what would happen if
+  its server died now (D158, [cluster.md](cluster.md#when-a-server-dies)).
+- **Proof:** Switch off Galactus and then one of three servers: within minutes every address
+  answers again, with the data. Switch both on: nothing runs twice.
+- **Built:** yes. **Stand-ins:** yes, with virtual servers that lose power, come back and are
+  cut off; the DNS providers only as imitations. **For real:** no.
+- **Limits:** with two servers this needs Galactus; starting from a backup always does.
 
 ### R10.8 Backups in the console
 

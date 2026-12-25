@@ -36,7 +36,7 @@ tried for real).
 | 13 | Taking a broken version back | seen | 2026-12-25: the version never got healthy, after 27 s the one before ran again |
 | 14 | Rolling back | seen | 2026-12-25, in 1 s |
 | 15 | Address under the cluster's domain, with a certificate from Let's Encrypt | seen | 2026-12-25: `galactus-trial` under the cluster's domain, certificate within two minutes of the first deployment. Not seen: a renewal, **Reissue**, a domain of the user's own, a proxy in front |
-| 16 | A server of the cluster dies: services move | built | Virtual servers only; services with data that start elsewhere by themselves (D142) only against fake servers. Trying it stops real services |
+| 16 | A server of the cluster dies: its services go on elsewhere, also without Galactus (D158) | built | Virtual servers only, which lost power, came back and were cut off. DNS at a provider only against imitations. Trying it stops real services: [checklist 7](#what-only-the-user-can-do) |
 | 17 | Servers of the cluster update themselves at night, and Galactus turns that on where it is missing | built | Virtual servers only. [Checklist 7](#what-only-the-user-can-do) |
 | 18 | Canceling a deployment | built | Only the user can cancel |
 | 19 | Deploying a project that has no `galactus.json`: a session writes it | built | No real agent has done it from the Deploy dialog |
@@ -117,6 +117,8 @@ the row above.
    this version running, every server must stop saying "updates not set up yet". If one says
    "updates not set up", the reason is on its card, and what to do in
    [cluster.md](cluster.md#servers-from-before-there-were-updates).
+   Under each service "If its server dies" must name another server within some minutes. To try it, switch
+   off one server at the provider at a quiet time: its services must answer again after about four minutes.
 8. **Discord**, if you want it: [discord-setup.md](discord-setup.md), sections 1 to
    5. Write an idea into a project's channel and answer a question with its button.
 9. **Preview.** Open a preview link a session gives you, on the phone and logged

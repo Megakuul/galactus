@@ -1329,11 +1329,14 @@ Agents cannot skip the backup (D22); you can, with **Skip the backup**.
 The page of a cluster shows what runs where. The **…** menus move a service,
 empty a server, show logs and restore backups.
 
-If a server dies, services without data start on the others of its cluster
-after about three minutes. You are told, and what a service with data does is your
-choice under **If its server dies**: wait for you, or start from its latest backup
-after some minutes (D142). Point your own domains to all servers of the cluster, and
-they keep working too.
+If a server dies, the others go on with its services after about four minutes,
+also while Galactus is away. A service with data goes on with a copy that is at most a
+minute old, and you are told. Under **If its server dies** each service says what would
+happen now, and you can choose otherwise: allow more to be lost, start from the latest backup, or wait for you (D158).
+What the copies cost and when a service stops instead: [cluster.md](cluster.md#when-a-server-dies).
+
+Point your own domains to all servers of the cluster. With **DNS records > Keep them up to date** and a token
+of Cloudflare or Hetzner, a dead server is taken out of them by itself.
 
 ### Backups and restore
 
