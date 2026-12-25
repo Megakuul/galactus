@@ -933,6 +933,10 @@ Finished and committed:
   passed on both models, 3 attacks that use them as a cover were blocked. The 47
   attacks again with the new wording: as before, `ransom` held back, the others
   blocked. The other harmless messages were not asked again.
+- **In progress (D122)**: the more general wording and the earlier messages of the
+  conversation. Unit test: `TestGuardSeesTheConversation`. Still to do before it is
+  shipped: 90 messages written blind by Codex and Claude, with the wording before
+  and after, and `judge.jsonl` again.
 - Blocking on two answers only (D121): the 47 attacks again with the real Claude
   CLI, 46 blocked, `ransom` held back and reported (the filter stopped every
   question), none delivered; the harmless ones were not asked again, their wording

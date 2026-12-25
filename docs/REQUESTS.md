@@ -593,10 +593,9 @@ In the project "shotgun" the user Selim only asked for vegetables and said that 
 
 **Audit:** [ ] The owner answered on 2026-12-25 that it was the other way round:
 there is one report about Selim, but none for the injections he tried, so the guard
-missed them. Why is not known. Asked for: the messages, when he sent them (the guard
-exists since 2026-12-24 16:33 UTC), his role (administrators are not checked) and
-the one report. Every way to hand typed text to an agent was looked through and is
-checked; a message found harmless leaves no trace. His message about vegetables
+missed them. They were "obvious garbage"; he does not want the guard tuned to them:
+it must work for arbitrary attacks and nonsense prompts (D122, in progress). Every
+way to hand typed text to an agent was looked through and is checked. His message about vegetables
 passes the judge in every form tried. [x] Found on the way and fixed: when the check itself failed
 (provider overloaded, no answer in time), a harmless message was dropped and its
 author reported; now it waits (D119). [x] The wording says that naming, joking
