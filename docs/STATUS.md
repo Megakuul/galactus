@@ -1190,6 +1190,12 @@ in the dark theme and by keyboard, Safari, Firefox, a real phone.
 Success is not shown by default (D108): headless Chromium against the demo
 server, with a saved idea before and after the switch in Profile, and one toast
 of each tone. Not tried: a real screen reader, and each place whose tone changed.
+Notifications go when their matter is settled (D126): unit tests of the push
+notifier (what is closed, the daily limit, an old service worker) and of the
+console's list; headless Chromium against the demo server with pushes handed to
+the real service worker: a question answered elsewhere took its toast, its entry
+in the open list and its system notification away. Not tried: a real push
+service, Safari, Firefox, a phone, and what browsers really do at the limit.
 No notification for success (D118): unit tests of the push notifier, of the
 console's notification list and of the Discord bot against a fake API; headless
 Chromium against the demo server while turns finished, with the switch off and

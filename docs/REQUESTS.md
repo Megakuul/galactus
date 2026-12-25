@@ -680,3 +680,11 @@ backups, and go back when something does not run afterwards (D125,
 `docs/cluster.md`, "Updates of the servers"). Servers installed before need the
 command there once. For a new kernel they restart at night, as the owner
 answered. What was tested is in `docs/STATUS.md`.
+
+### Written down as an idea, started 2026-12-25 (settled notifications)
+notifications about e.g. a question should disappear when I answered the question. Notifications serve a very important job: DONT DO ALERT FATIGUE... and they are doing it right now
+
+**Audit:** [x] Notifications about questions, sessions, logins, reports and
+deployments go when the matter is settled: in the console, as toasts and as
+system notifications, on other devices too (D126). Limits and what was tested
+are in `docs/STATUS.md`.
