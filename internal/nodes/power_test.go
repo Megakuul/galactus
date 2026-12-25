@@ -46,3 +46,39 @@ func TestPlacementByPower(t *testing.T) {
 		})
 	}
 }
+
+// A session leaves the machine with its files only for one that is clearly
+// faster, and the more there is to copy, the clearer.
+func TestMoveToAFasterNode(t *testing.T) {
+	const mib = 1 << 20
+	for _, tc := range []struct {
+		name  string
+		speed float64 // of the other machine; the one with the files has 1
+		size  int64
+		mod   func(other *core.Node)
+		want  string
+	}{
+		{"a little faster", 1.4, 20 * mib, nil, "old"},
+		{"clearly faster", 1.6, 20 * mib, nil, "new"},
+		{"size unknown", 1.6, 0, nil, "new"},
+		{"not worth copying gigabytes", 3, 2 << 30, nil, "old"},
+		{"worth copying anything", 12, 50 << 30, nil, "new"},
+		{"faster but its disk is full", 12, mib, func(n *core.Node) { n.Load.DiskLow = true }, "old"},
+		{"faster but in use", 3, mib, func(n *core.Node) { n.Load.CPUPercent = 80 }, "old"},
+	} {
+		s := &Service{nodes: map[string]*nodeState{}, treeSize: map[string]int64{"ws": tc.size}}
+		s.MaxJobsFactor = 1
+		for name, speed := range map[string]float64{"old": 1, "new": tc.speed} {
+			n := core.Node{ID: name, Name: name, Limits: proto.Limits{Cores: 8, MemoryBytes: 8 * gib}, Capabilities: proto.Capabilities{
+				OS: "linux", Arch: "amd64", MemoryBytes: 32 * gib, CPU: proto.CPU{Threads: 10, Speed: speed, SpeedAll: 8 * speed}}}
+			if name == "new" && tc.mod != nil {
+				tc.mod(&n)
+			}
+			s.nodes[name] = &nodeState{node: n, conn: &conn{}, jobs: map[string]*job{}}
+		}
+		s.nodes["old"].synced = []string{"ws"}
+		if ns := s.bestLocked(&job{s: s, spec: proto.JobSpec{WorkspaceID: "ws"}}); ns == nil || ns.node.Name != tc.want {
+			t.Errorf("%s: placed on %v, want %s", tc.name, ns, tc.want)
+		}
+	}
+}

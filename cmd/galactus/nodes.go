@@ -48,6 +48,10 @@ func nodeState(n wire.NodeView, now time.Time) string {
 		s = "refuses jobs"
 	case n.EffectiveLimits.Paused:
 		s = "paused"
+	case n.Short(0) != "":
+		s = "short of " + n.Short(0)
+	case n.Load.Updating:
+		s = "updating"
 	}
 	if n.Load.OnBattery {
 		s += ",battery"
@@ -101,8 +105,13 @@ func speedText(c proto.CPU) string {
 
 func fmtCores(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) }
 
+// takesNoJobs: whatever the machine has idle, no job gets it now.
+func takesNoJobs(n wire.NodeView) bool {
+	return !n.Online || n.EffectiveLimits.Paused || n.Capabilities.RefusesJobs() || n.Load.Updating || n.Short(0) != ""
+}
+
 func coresText(n wire.NodeView) string {
-	if !n.Online || n.EffectiveLimits.Paused || n.Capabilities.RefusesJobs() {
+	if takesNoJobs(n) {
 		return "-/" + fmtCores(n.EffectiveLimits.Cores)
 	}
 	return fmtCores(round1(n.Free.Cores)) + "/" + fmtCores(n.EffectiveLimits.Cores)
@@ -110,7 +119,7 @@ func coresText(n wire.NodeView) string {
 
 func memText(n wire.NodeView) string {
 	max := wire.FormatBytes(n.EffectiveLimits.MemoryBytes)
-	if !n.Online || n.EffectiveLimits.Paused || n.Capabilities.RefusesJobs() {
+	if takesNoJobs(n) {
 		return "-/" + max
 	}
 	return wire.FormatBytes(n.Free.MemoryBytes) + "/" + max

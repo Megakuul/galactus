@@ -738,7 +738,7 @@ func runOnce(ctx context.Context, stop func(), args []string) error {
 	})
 	go stayAwake(runCtx, awakeRequests(), func() bool { return owner.get().KeepAwake }, 5*time.Second, 5*time.Minute, log.Printf)
 	if wsBudget > 0 {
-		go collectWorkspaces(runCtx, c.workDir, wsBudget)
+		go collectWorkspaces(runCtx, r, c.workDir, wsBudget)
 	}
 
 	newer := make(chan struct{})
@@ -779,8 +779,9 @@ func runOnce(ctx context.Context, stop func(), args []string) error {
 // start and then hourly, which is often enough for something that grows by
 // builds and cheap enough for a walk over every workspace. When the disk is
 // nearly full it does not wait for the hour and removes more than the budget
-// asks for.
-func collectWorkspaces(ctx context.Context, workDir string, budget int64) {
+// asks for, after the dev environments of workspaces that are gone: those cost
+// nobody a build cache.
+func collectWorkspaces(ctx context.Context, r *runner.Runner, workDir string, budget int64) {
 	t := time.NewTicker(time.Minute)
 	defer t.Stop()
 	var last time.Time
@@ -800,6 +801,21 @@ func collectWorkspaces(ctx context.Context, workDir string, budget int64) {
 			continue
 		}
 		last = time.Now()
+		freeShells := func() {
+			if missing == 0 {
+				return
+			}
+			n, err := r.FreeShells(ctx, missing)
+			if err != nil {
+				log.Printf("removing unused dev environments: %v", err)
+			}
+			if n > 0 {
+				log.Printf("the disk was nearly full: %s of dev environments that no workspace uses removed from the Nix store", mib(int64(n)))
+			}
+			missing = runner.DiskMissing(workDir)
+		}
+		freeShells()
+		removed := false
 		ws, err := runner.GC(workDir, runner.GCOptions{Budget: budget, Free: int64(missing)})
 		if err != nil {
 			log.Printf("workspace garbage collection: %v", err)
@@ -807,10 +823,14 @@ func collectWorkspaces(ctx context.Context, workDir string, budget int64) {
 		for _, u := range ws {
 			switch {
 			case u.Removed:
+				removed = true
 				log.Printf("workspace %s removed: %s, not used since %s, and the workspaces exceeded their budget of %s or the disk was nearly full", u.ID, mib(u.Bytes), u.LastUsed.Local().Format(time.DateTime), mib(budget))
 			case u.Err != nil:
 				log.Printf("workspace %s could not be removed: %v", u.ID, u.Err)
 			}
+		}
+		if missing = runner.DiskMissing(workDir); removed {
+			freeShells()
 		}
 	}
 }

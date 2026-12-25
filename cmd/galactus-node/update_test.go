@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -276,17 +277,20 @@ func TestUpdate(t *testing.T) {
 	// Wine has no job objects with a limit on cores, so no jobs either.
 	jobs := os.Getenv("GALACTUS_TEST_NO_JOBS") == ""
 	if jobs {
-		c.Send(proto.MsgJobStart, "j1", sleeper("j1", 9))
+		c.Send(proto.MsgJobStart, "j1", sleeper("j1", 18))
 		running(c)
 	}
 	rel.publish("v2", updateTestKey, false)
 	if jobs {
 		reported(c, "the waiting update", func(u proto.HelperUpdate) bool { return u.Waiting && u.Available == "v2" && u.Error == "" })
-		// It stops taking jobs only after its patience has run out.
-		c.Next(t, 20*time.Second, "no new jobs", func(e proto.Envelope) bool {
-			var l proto.Load
-			return e.Type == proto.MsgLoad && json.Unmarshal(e.Payload, &l) == nil && l.Updating
-		})
+		// It stops taking jobs only after its patience has run out, and not
+		// for ever.
+		for _, updating := range []bool{true, false} {
+			c.Next(t, 20*time.Second, fmt.Sprintf("no new jobs: %v", updating), func(e proto.Envelope) bool {
+				var l proto.Load
+				return e.Type == proto.MsgLoad && json.Unmarshal(e.Payload, &l) == nil && l.Updating == updating
+			})
+		}
 		if r := c.Job(t, "j1", 30*time.Second); r.Exit.ExitCode != 0 || !strings.Contains(r.Stdout, "done") {
 			t.Fatalf("the running job was not left alone: %+v", r)
 		}

@@ -45,10 +45,10 @@ func (ss *session) betterMachine(jr core.JobRequest) string {
 }
 
 // powerNow is what the job would get done per second on a node right now; 0
-// when the node is offline, paused, busy or on battery.
+// when the node is on battery or would not start the job now.
 func powerNow(n core.Node, needs core.JobNeeds) float64 {
 	l := effectiveLimits(n)
-	if !n.Online || l.Paused || n.Load.OnBattery {
+	if !n.Online || l.Paused || n.Load.OnBattery || n.Load.Updating || n.Short(needs.MemoryBytes) != "" {
 		return 0
 	}
 	if v := nodeView(n); v.Free.Cores < max(needs.Cores, 1) || v.Free.MemoryBytes < needs.MemoryBytes {

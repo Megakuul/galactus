@@ -20,3 +20,14 @@ func TestNodesTableShowsRefusal(t *testing.T) {
 		t.Errorf("table does not say that the node takes no jobs:\n%s", s)
 	}
 }
+
+func TestNodesTableShowsWhatTakesNoJobs(t *testing.T) {
+	for want, load := range map[string]proto.Load{"short of disk space": {DiskLow: true}, "updating": {Updating: true}} {
+		n := wire.NodeView{Node: core.Node{Name: "mini", Online: true, Load: load}, EffectiveLimits: proto.Limits{Cores: 9}}
+		var b strings.Builder
+		writeNodesTable(&b, []wire.NodeView{n}, time.Now())
+		if s := b.String(); !strings.Contains(s, want) || !strings.Contains(s, "-/9") || strings.Contains(s, "online") {
+			t.Errorf("no %q in:\n%s", want, s)
+		}
+	}
+}

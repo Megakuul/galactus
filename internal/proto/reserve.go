@@ -37,6 +37,6 @@ func (l Limits) Granted(threads int, memory uint64) (cores float64, mem uint64) 
 }
 
 // DiskReserve is how much of the disk that holds the workspaces stays free:
-// a twentieth, at most 10 GiB. Below it the helper removes workspaces nobody
-// uses; below half of it the node gets no new jobs (Load.DiskLow).
+// a twentieth, at most 10 GiB. Below it the helper removes dev environments and
+// workspaces nobody uses; below half of it the node gets no new jobs (Load.DiskLow).
 func DiskReserve(total uint64) uint64 { return min(total/20, 10<<30) }

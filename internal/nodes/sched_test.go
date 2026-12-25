@@ -239,7 +239,16 @@ func TestSchedulerPick(t *testing.T) {
 			node("a", 8, nil), node("b", 16, func(n *core.Node) { n.Load.OnBattery = true })}, want: "a"},
 		{name: "battery if nothing else", nodes: []core.Node{
 			node("b", 16, func(n *core.Node) { n.Load.OnBattery = true })}, want: "b"},
-		{name: "synced workspace before free capacity", nodes: []core.Node{node("a", 8, nil), node("b", 16, nil)}, synced: "a", want: "a"},
+		{name: "synced workspace before a little more capacity", nodes: []core.Node{node("a", 8, nil), node("b", 10, nil)}, synced: "a", want: "a"},
+		{name: "much more capacity before synced workspace", nodes: []core.Node{node("a", 8, nil), node("b", 16, nil)}, synced: "a", want: "b"},
+		{name: "a display its owner keeps", nodes: []core.Node{
+			node("a", 8, func(n *core.Node) {
+				n.Capabilities.Displays, n.Capabilities.Isolation = []string{"x11"}, "container"
+				n.Capabilities.Owner = &proto.OwnerSettings{AllowDisplay: true}
+			}), node("b", 16, func(n *core.Node) {
+				n.Capabilities.Displays, n.Capabilities.Isolation = []string{"x11"}, "container"
+				n.Capabilities.Owner = &proto.OwnerSettings{}
+			})}, needs: core.JobNeeds{Display: true}, want: "a"},
 		{name: "mains beats synced", nodes: []core.Node{
 			node("a", 8, func(n *core.Node) { n.Load.OnBattery = true }), node("b", 16, nil)}, synced: "a", want: "b"},
 		{name: "paused is skipped", nodes: []core.Node{
