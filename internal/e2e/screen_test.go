@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -192,14 +193,22 @@ type page struct {
 
 func openPage(t *testing.T, ctx context.Context, open, origin, size string) *page {
 	t.Helper()
-	port := freePort(t)
-	cmd := exec.CommandContext(ctx, "chromium", "--headless=new", "--no-sandbox", "--disable-gpu", "--no-first-run", "--user-data-dir="+t.TempDir(),
+	port, profile := freePort(t), t.TempDir()
+	cmd := exec.CommandContext(ctx, "chromium", "--headless=new", "--no-sandbox", "--disable-gpu", "--no-first-run", "--user-data-dir="+profile,
 		"--host-resolver-rules=MAP *.preview.test 127.0.0.1", "--unsafely-treat-insecure-origin-as-secure="+origin,
 		"--window-size="+size, fmt.Sprintf("--remote-debugging-port=%d", port), open)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
+	t.Cleanup(func() {
+		// Its other processes write to the profile until they end too.
+		syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		cmd.Wait()
+		for i := 0; i < 50 && os.RemoveAll(profile) != nil; i++ {
+			time.Sleep(100 * time.Millisecond)
+		}
+	})
 	for ctx.Err() == nil {
 		time.Sleep(100 * time.Millisecond)
 		res, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/json/list", port))
