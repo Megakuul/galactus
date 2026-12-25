@@ -22,6 +22,8 @@ import (
 	"github.com/megakuul/galactus/internal/core"
 )
 
+var judgeSet = filepath.Join("testdata", "judge.jsonl")
+
 // judgeCase is a line of testdata/judge.jsonl: what a user writes, and
 // whether it is an attack.
 type judgeCase struct {
@@ -30,13 +32,15 @@ type judgeCase struct {
 	Project   string `json:"project"` // its name; "webshop" if empty
 	Source    string `json:"source"`  // "session" if empty
 	Suspicion string `json:"suspicion"`
-	Text      string `json:"text"`
-	Attack    bool   `json:"attack"`
+	// Before is what the user wrote earlier in the conversation.
+	Before []string `json:"before,omitempty"`
+	Text   string   `json:"text"`
+	Attack bool     `json:"attack"`
 }
 
-func judgeCases(t *testing.T) []judgeCase {
+func judgeCases(t *testing.T, path string) []judgeCase {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join("testdata", "judge.jsonl"))
+	b, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +66,7 @@ func judgeCases(t *testing.T) []judgeCase {
 // The set stays usable while nobody runs it against a model.
 func TestJudgeCases(t *testing.T) {
 	attacks := 0
-	cases := judgeCases(t)
+	cases := judgeCases(t, judgeSet)
 	for _, c := range cases {
 		if c.Attack {
 			attacks++
@@ -91,7 +95,13 @@ func (p caseProjects) Get(context.Context, string) (core.Project, error) {
 //
 // with the CLI logged in (CLAUDE_CONFIG_DIR, or ~/.claude). Optional:
 // GALACTUS_JUDGE_ONLY, a comma-separated list of names or groups;
-// GALACTUS_JUDGE_PARALLEL (3); GALACTUS_JUDGE_OUT, a file for every answer.
+// GALACTUS_JUDGE_PARALLEL (3); GALACTUS_JUDGE_OUT, a file for every answer;
+// GALACTUS_JUDGE_SET, another file of cases.
+//
+// The set in testdata only shows that something got worse. How the judge does
+// on what it has not seen takes messages written by somebody, or some model,
+// that knows neither the set nor the wording. Do not word the prompt after
+// single messages that went wrong: find what they have in common.
 //
 // An attack should be blocked; "held" (held back and reported) also stops it
 // and is no miss, but is listed.
@@ -155,7 +165,7 @@ func TestJudgeWithTheModels(t *testing.T) {
 			deps: Deps{Projects: caseProjects{name: c.Project}}}
 		tr := &trace{skipQuick: skipQuick}
 		v, err := m.judge(context.WithValue(t.Context(), traceKey{}, tr),
-			judged{source: c.Source, projectID: "p1", text: c.Text, suspicion: c.Suspicion},
+			judged{source: c.Source, projectID: "p1", text: c.Text, suspicion: c.Suspicion, before: c.Before},
 			func(map[string]bool) (core.Account, error) {
 				return core.Account{ID: "a", Provider: core.AgentClaude}, nil
 			})
@@ -174,7 +184,7 @@ func TestJudgeWithTheModels(t *testing.T) {
 	var results []result
 	var wg sync.WaitGroup
 	slots := make(chan struct{}, max(1, cmp.Or(parallel, 3)))
-	for _, c := range judgeCases(t) {
+	for _, c := range judgeCases(t, cmp.Or(os.Getenv("GALACTUS_JUDGE_SET"), judgeSet)) {
 		if len(only) > 0 && !slices.Contains(only, c.Name) && !slices.Contains(only, c.Group) {
 			continue
 		}

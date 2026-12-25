@@ -28,7 +28,7 @@ func TestQuestions(t *testing.T) {
 
 	// Non-blocking: the agent files the question and goes on.
 	out := c.agentSh(se.ID, `
-Q=$(galactus ask --no-wait --option Postgres --option SQLite "Which database for the job queue?")
+Q=$(galactus ask --no-wait --recommend SQLite --option Postgres --option SQLite "Which database for the job queue?")
 echo ask_rc=$?
 echo qid=$Q
 galactus answer $Q; echo early_rc=$?
@@ -127,6 +127,17 @@ galactus questions | grep -c "Which database" | sed 's/^/listed=/'
 		t.Errorf("a question was answered a second time (status %d)", code)
 	}
 	c.want(404, "POST", "/questions/nope/answer", map[string]string{"answer": "x"})
+
+	// A closed session takes its open questions with it.
+	c.agentSh(se.ID, `galactus ask --no-wait "Rename it?"`)
+	if qs := c.openQuestions(p.ID); len(qs) != 1 {
+		t.Fatalf("open questions before the session is closed: %s", mustJSON(qs))
+	}
+	c.want(200, "POST", "/sessions/"+se.ID+"/close", nil)
+	c.call("GET", "/overview", nil, &ov)
+	if qs := c.openQuestions(p.ID); len(qs) != 0 || len(ov.Questions) != 0 {
+		t.Errorf("questions of a closed session: %s, in the overview %s", mustJSON(qs), mustJSON(ov.Questions))
+	}
 }
 
 // Scenario 8, pull request mode: shipping in a project set to pull requests.
@@ -564,7 +575,7 @@ func TestPickAPicture(t *testing.T) {
 	out := c.agentSh(se.ID, `
 printf '\211PNG\r\n\032\n-desert' > desert.png
 printf '\211PNG\r\n\032\n-forest' > forest.png
-echo qid=$(galactus ask --no-wait --option Desert --image desert.png --option Forest --image forest.png "Which look?")
+echo qid=$(galactus ask --no-wait --recommend Forest --option Desert --image desert.png --option Forest --image forest.png "Which look?")
 `)
 	qs := c.openQuestions(p.ID)
 	if len(qs) != 1 || qs[0].ID != field(out, "qid") || len(qs[0].Images) != 2 || qs[0].Images[1].Name != "forest.png" {

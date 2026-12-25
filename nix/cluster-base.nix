@@ -89,7 +89,7 @@ in
     galactus.machine.autoUpdate = {
       interval = lib.mkDefault "*-*-* 01..05:00:00";
       randomDelay = lib.mkDefault "50min";
-      # The owner chose this (D122). Nothing takes a kernel back that does not
+      # The owner chose this (D125). Nothing takes a kernel back that does not
       # start, so only one machine finds out: see may_restart.
       reboot = lib.mkDefault true;
       # Back before the control plane takes the machine for dead and moves its

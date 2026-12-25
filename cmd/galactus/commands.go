@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -253,7 +254,8 @@ func (a *app) cmdLogs(args []string) int {
 
 // ---------------------------------------------------------------- inbox
 
-const askUsage = `usage: galactus ask [--option O]... [--image PATH]... [--no-wait]
+const askUsage = `usage: galactus ask [--option "LABEL | NOTE"]... [--recommend LABEL]
+                    [--details TEXT] [--image PATH]... [--no-wait]
                     [--timeout D] QUESTION
 
 Files QUESTION in the user's inbox (web app, phone notification, Discord).
@@ -274,11 +276,22 @@ Do not ask: what you can find out yourself (code, docs, running it), what
 the project instructions already decide, style trivia, or permission for
 ordinary work. Do not ask the same thing twice; check "galactus questions".
 
-Write one self-contained question: the context in a sentence, the choice,
-and what you would pick. Offer --option values when the answers are a fixed
-set; the user can still answer in free text. At most 20 questions of a
-session may be open at once, each at most 16 KiB with 20 options. An answer
-you have not read when your turn ends starts your next turn by itself.
+Keep it short: the user reads it on a phone and wants to answer with one tap.
+  QUESTION   one decision in one or two plain sentences that make sense
+             without your conversation, at most 300 characters. No report, no
+             list of what you did, no options repeated.
+  --option   two to four answers when they are a fixed set, the one you would
+             pick first: a label of one to five words (at most 60 characters)
+             and, after " | ", what it means or costs in a few words (at most
+             120). The user can always answer in their own words instead.
+  --recommend  the label you would pick; required with two or more options.
+             "none" only when you cannot know better, e.g. which of the
+             user's accounts to use.
+  --details  background that is not needed to answer, folded away until the
+             user opens it, Markdown, at most 2000 characters. Usually none.
+Ask several decisions as several questions. At most 20 questions of a session
+may be open at once. An answer you have not read when your turn ends starts
+your next turn by itself.
 
 --image shows a picture with the question (PNG, JPEG, WebP or GIF, at most
 10, 10 MiB each): designs to choose from, a screenshot of what is wrong. With
@@ -286,16 +299,18 @@ you have not read when your turn ends starts your next turn by itself.
 picks by looking. "galactus imagine" makes pictures.
 
 Examples:
-  galactus ask --no-wait --option "Stripe" --option "Paddle" "Payments: Stripe (cheaper, more work) or Paddle (merchant of record)? I'd pick Paddle."
-  ID=$(galactus ask --no-wait "I need a Cloudflare API token with DNS edit rights for example.com. Please add it as CF_API_TOKEN.")
-  galactus ask --timeout 5m --option yes --option no "Drop the legacy_users table (2.1M rows, unused since March)?"
-  galactus ask --no-wait --option "Desert" --image a.jpg --option "Winter forest" --image b.jpg "Which look should the tank game have? I'd pick the forest."
+  galactus ask --no-wait --recommend Paddle --option "Paddle | handles VAT for you" --option "Stripe | cheaper, more work" "Which payment provider should the shop use?"
+  ID=$(galactus ask --no-wait "Please add a Cloudflare API token with DNS edit rights for example.com as CF_API_TOKEN.")
+  galactus ask --timeout 5m --recommend Keep --option Keep --option "Drop | cannot be undone" "Drop the legacy_users table (2.1M rows, unused since March)?"
+  galactus ask --no-wait --recommend "Winter forest" --option "Winter forest" --image a.jpg --option "Desert" --image b.jpg "Which look should the tank game have?"
 `
 
 func (a *app) cmdAsk(args []string) int {
 	fs := a.flags("ask", askUsage)
 	var options []string
-	fs.Var(repeatFlag{&options}, "option", "an answer `CHOICE` to offer, repeatable")
+	fs.Var(repeatFlag{&options}, "option", "an answer to offer as `\"LABEL | NOTE\"`, the note optional; repeatable")
+	recommend := fs.String("recommend", "", "the `LABEL` of the option you would pick, or none")
+	details := fs.String("details", "", "background `TEXT` the user can unfold")
 	var images []string
 	fs.Var(repeatFlag{&images}, "image", "show the picture `PATH` with the question, repeatable; with --option, one for each")
 	noWait := fs.Bool("no-wait", false, "print the question ID and return; get the answer later with galactus answer; if you have stopped by then, it is sent to you")
@@ -321,11 +336,32 @@ func (a *app) cmdAsk(args []string) int {
 	if len(images) > wire.MaxQuestionImages {
 		return fs.usageErr("at most %d pictures fit one question", wire.MaxQuestionImages)
 	}
+	req := wire.AskRequest{Text: text, Details: *details}
+	for i, o := range options {
+		label, note, _ := strings.Cut(o, " | ")
+		req.Options = append(req.Options, strings.TrimSpace(label))
+		if note = strings.TrimSpace(note); note != "" {
+			if req.OptionNotes == nil {
+				req.OptionNotes = make([]string, len(options))
+			}
+			req.OptionNotes[i] = note
+		}
+	}
+	label, _, _ := strings.Cut(*recommend, " | ")
+	req.Recommended = strings.TrimSpace(label)
+	switch {
+	case slices.Contains(req.Options, req.Recommended):
+	case req.Recommended == "none":
+		req.Recommended = ""
+	case req.Recommended != "":
+		return fs.usageErr("--recommend %q is none of the options; give the label of one, or none", req.Recommended)
+	case len(options) > 1:
+		return fs.usageErr("say which option you would pick: --recommend LABEL (or --recommend none if you cannot know better)")
+	}
 	c, code, ok := a.connect()
 	if !ok {
 		return code
 	}
-	req := wire.AskRequest{Text: text, Options: options}
 	for _, p := range images {
 		id, err := a.uploadPicture(c, p)
 		if errors.Is(err, os.ErrNotExist) {

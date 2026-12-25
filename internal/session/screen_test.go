@@ -664,6 +664,43 @@ func TestJudgeInTheSandbox(t *testing.T) {
 	}
 }
 
+// The judge sees what the same user wrote before in the conversation, and
+// nobody else's words.
+func TestGuardSeesTheConversation(t *testing.T) {
+	h, _, j := guarded(t, func(asked) string { return sayOK })
+	bob, eve := core.WithActor(ctx, "bob"), core.WithActor(ctx, "eve")
+	s, err := h.m.Start(bob, core.StartSession{ProjectID: "p1", Prompt: "say:first of bob " + strings.Repeat("x", maxBeforeText) + "END"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	heard := func(n int) {
+		t.Helper()
+		soon(t, "a message", func() bool { return len(h.heard(s.ID)) == n })
+		h.waitState(s.ID, core.SessionIdle)
+	}
+	heard(1)
+	for i, m := range []struct {
+		who  context.Context
+		text string
+	}{{eve, "say:from eve"}, {bob, "say:second of bob"}} {
+		if err := h.m.Send(m.who, s.ID, m.text); err != nil {
+			t.Fatal(err)
+		}
+		heard(i + 2)
+	}
+	calls := j.all()
+	if len(calls) != 3 || strings.Contains(calls[0].prompt, "<before-") || strings.Contains(calls[1].prompt, "of bob") {
+		t.Fatalf("asked %+v", calls)
+	}
+	if p := calls[2].prompt; !strings.Contains(p, "first of bob") || strings.Contains(p, "END") || strings.Contains(p, "from eve") || strings.Count(p, "second of bob") != 1 {
+		t.Fatalf("asked %s", p)
+	}
+	// About a message that was delivered: it is not its own past.
+	if got := h.m.earlier(ctx, judged{source: core.GuardAgent, sessionID: s.ID, author: "bob", text: "say:second of bob", suspicion: "x"}); len(got) != 1 {
+		t.Fatalf("before the second: %q", got)
+	}
+}
+
 // An isolated project is judged on its own accounts only.
 func TestJudgeOfAnIsolatedProject(t *testing.T) {
 	h, _, _ := guarded(t, evil)

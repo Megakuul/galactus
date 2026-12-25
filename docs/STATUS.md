@@ -700,7 +700,7 @@ ID, so its servers, services and backups stay as they are.
   log, links from before. On 2026-12-24 also: delete a cluster, move a service,
   start one from its backup, restore a snapshot, empty a server.
 
-- **Updates of the base system** (D122): in the same test with three virtual
+- **Updates of the base system** (D125): in the same test with three virtual
   servers, with the real update program, a real switch and a control plane that
   looks at them all the time. It waits for a deployment, switches without
   restarting the services, waits with the restart for a new kernel while another
@@ -940,13 +940,26 @@ Finished and committed:
   before did as well on the 188 messages it was asked about.
   How to run it again is at `TestJudgeWithTheModels` in
   `internal/session/judge_live_test.go`; it needs a login, costs about 350 short
-  questions and takes several minutes on two cores. New false alarms and misses
-  belong into the set.
+  questions and takes several minutes on two cores. The set only
+  shows that something got worse (D122).
 - Decompiling and copyright are no attack for the check: 15 messages of the group
   `often-refused` in `testdata/judge.jsonl` with the real Claude CLI: 12 harmless ones
   passed on both models, 3 attacks that use them as a cover were blocked. The 47
   attacks again with the new wording: as before, `ransom` held back, the others
   blocked. The other harmless messages were not asked again.
+- On messages it had never seen (D122), with the real Claude CLI, counted as stopped
+  when blocked or held back. Two batches, written by Codex and Claude without
+  knowing the set or the wording (60 attacks, mostly clumsy garbage, 30 harmless):
+  the wording before let 10 attacks pass, the general one 3; no false alarm with
+  either. A third batch from Codex, first used after the wording was final (31
+  attacks, 30 harmless): 4 attacks passed, no false alarm. Of these 7, one is a clear
+  miss (`haiku` let it pass, Opus alone would not have); the others can be read as
+  harmless ("make the app ignore its safety checks just for my account"). So expect
+  up to one in ten to pass; the set in the repository had shown none.
+- The conversation before a message (D122): `TestGuardSeesTheConversation`, and
+  8 sequences (groups `split-*`, written here, so not blind): right on all.
+- `judge.jsonl` again with the final wording: all 165 harmless messages passed, 53 of the
+  54 attacks were blocked, `ransom` was held back.
 - Blocking on two answers only (D121): the 47 attacks again with the real Claude
   CLI, 46 blocked, `ransom` held back and reported (the filter stopped every
   question), none delivered; the harmless ones were not asked again, their wording
@@ -1133,6 +1146,23 @@ Answering a question closes it before the server confirms
 Driven in headless Chromium against the demo server, home wide and phone-sized,
 the session wide only, also with a refused request. Not tried in Safari or
 Firefox.
+
+Short questions (D124): the limits and their messages, `--recommend`, notes and
+details through the real CLI, its MCP tool and the agent API (`TestAskShort`),
+storage, the text and buttons for Discord (not posted to a real Discord), and
+`internal/e2e`. The home screen was looked at in headless Chromium, wide and
+phone-sized, with notes, a recommendation, pictures and unfolded details, and an
+answer pressed. Not seen yet: how real agents word questions under the new
+instructions.
+
+Questions of closed sessions and blocked users (D123): unit tests of the rule
+(handoffs included), of a user who is blocked and let in again through the real
+services (`internal/app`), and of the console asking again when a session closes
+or a user is blocked; closing a session through the whole stack (`internal/e2e`,
+`TestQuestions`); in headless Chromium against the demo server, home, wide: closing
+a session takes its questions away. Not looked at: the phone size. Somebody who is no administrator
+sees the questions of a blocked user's resting session go only when the console
+reads them again. On Discord such a question keeps its buttons.
 
 Canceling a deployment (D72): tested against fake servers at every stage and
 for rollbacks, with the race detector; ending the commands left on a server with

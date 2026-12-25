@@ -200,13 +200,17 @@ func (s *server) seed() {
 		Text:    "Which domain should be the WebAuthn relying party ID? Passkeys are bound to it, so changing it later invalidates every registered passkey.",
 		Options: []string{"galactus.example.org (the UI's host)", "example.org (works on every subdomain)"}}
 	s.questions["q-vk-fallback"] = &core.Question{ID: "q-vk-fallback", ProjectID: "pathtracer", SessionID: "queued", AskedAt: ago(11 * m),
-		Text: t(questionLong)}
+		Text:        "What should the ray query backend do on machines without ray tracing?",
+		Options:     []string{"Fail with a message", "Fall back to the CPU", "Trace in software"},
+		OptionNotes: []string{"tells you to use --backend cpu; least code", "always renders, but up to 40 times slower without a word", "runs everywhere, much more code to maintain"},
+		Recommended: "Fail with a message", Details: t(questionDetails)}
 	s.questions["q-retention"] = &core.Question{ID: "q-retention", ProjectID: "homelab-infra", SessionID: "running-codex", AskedAt: ago(4 * m),
 		Text: "How long should VictoriaMetrics keep the data? Prometheus was set to 15 days; the disk on `titan` has room for about 14 months at the current rate."}
 
 	look := &core.Question{ID: "q-look", ProjectID: "pathtracer", SessionID: "queued", AskedAt: ago(2 * m),
-		Text:    "Which look should the tank scene have? I'd pick the winter forest: it hides the simple ground best.",
-		Options: []string{"Desert at noon", "Winter forest at dusk", "Muddy field, overcast"}}
+		Text:        "Which look should the tank scene have?",
+		Options:     []string{"Desert at noon", "Winter forest at dusk", "Muddy field, overcast"},
+		OptionNotes: []string{"", "hides the simple ground best", ""}, Recommended: "Winter forest at dusk"}
 	s.demoPictures(look)
 	s.questions[look.ID] = look
 

@@ -247,6 +247,12 @@
 .answer { display: flex; flex-direction: column; gap: var(--s-2); }
 .answer-options { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .answer-options .btn { white-space: normal; text-align: left; min-height: var(--touch); padding-block: 8px; }
+.answer-options.has-notes { flex-direction: column; }
+.answer-options.has-notes .btn { justify-content: flex-start; }
+.opt { display: flex; flex-direction: column; gap: 2px; min-width: 0; text-align: left; overflow-wrap: anywhere; }
+.opt-label { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--s-2); }
+.opt-note { font-size: var(--fs-xs); font-weight: 400; line-height: 1.4; color: var(--text-2); }
+.answer-details .md { max-height: 320px; overflow-y: auto; font-size: var(--fs-sm); }
 .picks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: var(--s-3); }
 .pick { display: flex; flex-direction: column; gap: var(--s-2); margin: 0; min-width: 0; }
 .pick .btn { white-space: normal; min-height: var(--touch); padding-block: 8px; }

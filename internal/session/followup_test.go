@@ -189,7 +189,7 @@ func TestFollowUpAsksTheUser(t *testing.T) {
 			t.Fatalf("%d checks, want %d\n%s", n, total, h.dump(s.ID))
 		}
 		open, _ := h.inbox.Open(ctx, "p1")
-		if len(open) != 1 || !strings.Contains(open[0].Text, "the API key is missing") || open[0].SessionID != s.ID {
+		if len(open) != 1 || !strings.Contains(open[0].Details, "the API key is missing") || open[0].SessionID != s.ID {
 			t.Fatalf("questions: %+v", open)
 		}
 		h.wantFollow(s.ID, core.FollowUpAsked, "waits for your answer")
@@ -321,7 +321,7 @@ func TestFollowUpWithoutBackgroundUse(t *testing.T) {
 	h.wantFollow(ids[0], core.FollowUpAsked, "waits for your answer")
 	h.wantFollow(ids[1], core.FollowUpOff, "does not allow")
 	open, _ := h.inbox.Open(ctx, "p1")
-	if len(open) != 1 || open[0].SessionID != ids[0] || !strings.Contains(open[0].Text, "Which one?") || h.checks(ids[0]) != 0 {
+	if len(open) != 1 || open[0].SessionID != ids[0] || !strings.Contains(open[0].Details, "Which one?") || h.checks(ids[0]) != 0 {
 		t.Errorf("questions: %+v", open)
 	}
 }

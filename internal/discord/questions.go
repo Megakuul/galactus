@@ -119,6 +119,9 @@ func (b *Bot) renderQuestion(q core.Question, mode string) []string {
 	sb.WriteString(b.userMention())
 	sb.WriteString(" ❓ **Question**\n")
 	sb.WriteString(q.Text)
+	if q.Details != "" {
+		sb.WriteString("\n> " + strings.ReplaceAll(q.Details, "\n", "\n> "))
+	}
 	if len(q.Images) > 0 {
 		fmt.Fprintf(&sb, "\n-# %d pictures", len(q.Images))
 		if len(q.Options) > 0 {
@@ -126,11 +129,23 @@ func (b *Bot) renderQuestion(q core.Question, mode string) []string {
 		}
 		sb.WriteString("; the console shows them large.")
 	}
-	if mode == modeNumbered {
+	if mode == modeNumbered || q.Recommended != "" || len(q.OptionNotes) > 0 {
 		sb.WriteString("\n")
 		for i, o := range q.Options {
-			fmt.Fprintf(&sb, "\n**%d.** %s", i+1, o)
+			if mode == modeNumbered {
+				fmt.Fprintf(&sb, "\n**%d.** %s", i+1, o)
+			} else {
+				fmt.Fprintf(&sb, "\n**%s**", o)
+			}
+			if o == q.Recommended {
+				sb.WriteString(" (recommended)")
+			}
+			if i < len(q.OptionNotes) && q.OptionNotes[i] != "" {
+				sb.WriteString(": " + q.OptionNotes[i])
+			}
 		}
+	}
+	if mode == modeNumbered {
 		sb.WriteString("\n-# Reply to this message with a number or your own answer.")
 	} else {
 		sb.WriteString("\n-# Or reply to this message to answer in text.")
@@ -159,7 +174,11 @@ func questionComponents(q core.Question, mode string) []dg.MessageComponent {
 	case modeButtons:
 		var row []dg.MessageComponent
 		for i, o := range q.Options {
-			row = append(row, dg.Button{Label: o, Style: dg.PrimaryButton, CustomID: fmt.Sprintf("%s%s:%d", cidOption, q.ID, i)})
+			style := dg.PrimaryButton
+			if q.Recommended != "" && o != q.Recommended {
+				style = dg.SecondaryButton
+			}
+			row = append(row, dg.Button{Label: o, Style: style, CustomID: fmt.Sprintf("%s%s:%d", cidOption, q.ID, i)})
 			if len(row) == 5 {
 				rows = append(rows, dg.ActionsRow{Components: row})
 				row = nil
