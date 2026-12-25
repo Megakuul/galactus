@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"net/http"
 	"net/netip"
 	"slices"
 	"strings"
@@ -232,24 +231,26 @@ func (s *Service) CheckDomain(ctx context.Context, serviceID, domain string) (co
 	}
 
 	// 2. Whether requests arrive.
-	probe := s.probeHost
+	var reachErr error
+	some := false
 	if address {
-		probe = s.probeAddress
+		reachErr = s.probeAddress(ctx, domain)
+	} else if some, reachErr = s.probeOwn(ctx, v.ClusterID, domain, found, func(a netip.Addr) bool { return ours[a] != "" }); ctx.Err() != nil {
+		return out, ctx.Err()
 	}
-	reachErr := probe(ctx, domain)
 	switch {
+	case reachErr != nil && some:
+		step(core.CheckReach, core.CheckWarning, sentence(reachErr.Error()), "Remove the records that lead there, or the certificate may fail now and then.")
 	case reachErr != nil && out.Proxied:
 		out.Steps[dns].State, out.Steps[dns].Hint = core.CheckWarning, "Fine for a proxy or load balancer that passes requests on to these servers. Otherwise use the records below."
 		step(core.CheckReach, core.CheckFailed, sentence(reachErr.Error()), "The proxy has to pass on plain HTTP, port 80, to the servers.")
 	case reachErr != nil:
 		step(core.CheckReach, core.CheckFailed, sentence(reachErr.Error()), "Port 80 of the servers has to be open, also in the firewall of your provider.")
-	case address && out.Proxied:
+	case out.Proxied:
 		out.Steps[dns].Detail = "Leads to a proxy or load balancer (" + strings.Join(others, ", ") + ")."
 		step(core.CheckReach, core.CheckOK, "The proxy passes requests on to this cluster.", "")
-	case address:
-		step(core.CheckReach, core.CheckOK, "Requests arrive at this cluster.", "")
 	default:
-		step(core.CheckReach, core.CheckOK, "Port 80 answers.", "")
+		step(core.CheckReach, core.CheckOK, "Requests arrive at this cluster.", "")
 	}
 
 	// 3. What visitors get.
@@ -303,25 +304,31 @@ func (s *Service) CheckDomain(ctx context.Context, serviceID, domain string) (co
 	return out, ctx.Err()
 }
 
-// probeOwn asks a domain of the user's own on port 80. Any answer will do:
-// the servers send visitors on to HTTPS.
-func probeOwn(ctx context.Context, host string) error {
-	ctx, cancel := context.WithTimeout(ctx, probeTime)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+host+"/", nil)
+// probeOwn does for a domain of the user's own, found at these addresses, what
+// the certificate authority does (reach.go).
+func (s *Service) probeOwn(ctx context.Context, clusterID, domain string, found []netip.Addr, ours func(netip.Addr) bool) (some bool, err error) {
+	all, err := s.reachAll(ctx, clusterID, []core.ClusterDomain{{Domain: domain}}, [][]netip.Addr{found}, ours)
 	if err != nil {
-		return err
+		return false, err
 	}
-	res, err := noRedirects().Do(req)
-	if err != nil {
-		return errors.New(unreachable(host, err))
+	var bad, unknown []string
+	for i, r := range all[0] {
+		switch said := found[i].String() + ": " + r.why; {
+		case r.here:
+			some = true
+		case r.unknown:
+			unknown = append(unknown, said)
+		default:
+			bad = append(bad, said)
+		}
 	}
-	return res.Body.Close()
-}
-
-func noRedirects() *http.Client {
-	return &http.Client{Transport: &http.Transport{DisableKeepAlives: true},
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	if len(bad) == 0 && !some {
+		bad = unknown
+	}
+	if len(bad) > 0 {
+		return some, errors.New("the check of the certificate authority does not arrive at this cluster at " + strings.Join(bad, ", at "))
+	}
+	return some, nil
 }
 
 // unreachable says why nobody answers at host, port 80.

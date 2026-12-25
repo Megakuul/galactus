@@ -15,9 +15,9 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -423,41 +423,34 @@ func (s *Service) acmeClient(ctx context.Context) (*acme.Client, error) {
 // checkHost asks host what the certificate authority will ask it. A name that
 // does not lead to the cluster yet would only use up the failures allowed.
 func (s *Service) checkHost(ctx context.Context, host string) error {
-	var b [16]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		return err
-	}
-	token := "galactus-" + hex.EncodeToString(b[:])
-	defer s.answer(token, token)()
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+host+challengePath+token, nil)
+	token, err := randomToken("galactus-")
 	if err != nil {
 		return err
 	}
-	res, err := noRedirects().Do(req)
+	defer s.answer(token, token)()
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	status, body, err := s.ask(ctx, host, challengePath+token, netip.Addr{}, nil)
 	record := host
 	if _, address := s.AppAt(host); address {
 		_, domain, _ := strings.Cut(host, ".")
 		record = "*." + domain
 	}
 	const point = "Point %s to every server of the cluster"
-	if err != nil {
-		return &notReadyError{fmt.Sprintf("%s. "+point+", and open their port 80", unreachable(host, err), record)}
-	}
-	defer res.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(res.Body, 1024))
-	switch {
-	case res.StatusCode == http.StatusOK && string(body) == token:
-		return nil
-	case res.StatusCode == http.StatusBadGateway:
-		return &notReadyError{fmt.Sprintf("the server that answers for %s cannot reach %s", host, s.cfg.PublicURL)}
-	}
-	if to := res.Header.Get("Location"); res.StatusCode/100 == 3 && strings.HasPrefix(to, "https://"+host+"/") {
+	if errors.Is(err, errSentToHTTPS) {
 		// The servers send nobody on who asks for this path.
 		return &notReadyError{fmt.Sprintf("something in front of the cluster, such as a proxy, sends %s on to HTTPS before there is a certificate. Except http://%s%s* from that redirect, or let the name lead to the servers directly", host, host, challengePath)}
 	}
-	return &notReadyError{fmt.Sprintf("%s leads to something else than this cluster (status %d). "+point, host, res.StatusCode, record)}
+	if err != nil {
+		return &notReadyError{fmt.Sprintf("%s. "+point+", and open their port 80", unreachable(host, err), record)}
+	}
+	switch {
+	case status == http.StatusOK && body == token:
+		return nil
+	case status == http.StatusBadGateway:
+		return &notReadyError{fmt.Sprintf("the server that answers for %s cannot reach %s", host, s.cfg.PublicURL)}
+	}
+	return &notReadyError{fmt.Sprintf("%s leads to something else than this cluster (status %d). "+point, host, status, record)}
 }
 
 // lastCause leaves out the address and token that were asked for.

@@ -39,7 +39,7 @@ func randUsage(r *rand.Rand, valid bool) core.Usage {
 	return core.Usage{
 		WindowPercent: randPct(r, valid), WeeklyPercent: randPct(r, valid),
 		WindowResets: randWhen(r), WeeklyResets: randWhen(r), LimitedUntil: randWhen(r), UpdatedAt: randWhen(r),
-		ActiveSessions: r.Intn(4),
+		WorkingSessions: r.Intn(4),
 	}
 }
 
@@ -49,7 +49,7 @@ func TestHeadroomBoundsProp(t *testing.T) {
 	r := rand.New(rand.NewSource(1))
 	for i := 0; i < 200000; i++ {
 		u := randUsage(r, true)
-		h := Headroom(u, propNow)
+		h := u.Free(propNow)
 		if math.IsNaN(h) || h < 0 || h > 100 {
 			t.Fatalf("Headroom(%+v) = %v", u, h)
 		}
@@ -80,7 +80,7 @@ func TestHeadroomOnInvalidInputs(t *testing.T) {
 	for i := 0; i < 20000; i++ {
 		u := randUsage(r, false)
 		accepted := validPercent(u.WindowPercent) && validPercent(u.WeeklyPercent)
-		h := Headroom(u, propNow)
+		h := u.Free(propNow)
 		if accepted && (math.IsNaN(h) || h < 0 || h > 100) {
 			t.Fatalf("accepted usage %+v gives headroom %v", u, h)
 		}
@@ -91,9 +91,9 @@ func TestHeadroomOnInvalidInputs(t *testing.T) {
 	t.Logf("%d of 20000 refused usages give NaN headroom (unreachable: ReportUsage refuses NaN)", nan)
 }
 
-// pick never returns a disabled, foreign or limited account, returns the
-// best by rounded headroom, then fewest sessions, then ID, and when it
-// fails, says when the first account frees up.
+// pick never returns a disabled, foreign or limited account; no account of a
+// larger plan has more left than a smaller one it picks; and when it fails, it
+// says when the first account frees up.
 func TestPickProp(t *testing.T) {
 	r := rand.New(rand.NewSource(3))
 	providers := []core.AgentKind{core.AgentClaude, core.AgentCodex}
@@ -102,6 +102,7 @@ func TestPickProp(t *testing.T) {
 		for j := range r.Intn(6) {
 			as = append(as, core.Account{
 				ID: string(rune('a' + j)), Provider: providers[r.Intn(2)], Disabled: r.Intn(4) == 0, Headroom: r.Intn(3) * 30, Usage: randUsage(r, true),
+				Info: core.AgentInfo{Plan: []string{"pro", "max", "ultra"}[r.Intn(3)]},
 			})
 		}
 		prefer := ""
@@ -119,9 +120,7 @@ func TestPickProp(t *testing.T) {
 				best = a
 				continue
 			}
-			ha, hb := math.Round(Headroom(a.Spendable(propNow), propNow)), math.Round(Headroom(best.Spendable(propNow), propNow))
-			if ha > hb || ha == hb && (a.Usage.ActiveSessions < best.Usage.ActiveSessions ||
-				a.Usage.ActiveSessions == best.Usage.ActiveSessions && a.ID < best.ID) {
+			if a.Left(propNow) > best.Left(propNow) {
 				best = a
 			}
 		}
@@ -160,8 +159,15 @@ func TestPickProp(t *testing.T) {
 				}
 			}
 		}
-		if prefer == "" && got.ID != best.ID {
-			t.Fatalf("picked %s, best is %s", got.ID, best.ID)
+		if prefer == "" {
+			for _, a := range as {
+				if usable(a, core.AgentClaude, propNow) && core.PlanSize(a.Provider, a.Info.Plan) > core.PlanSize(got.Provider, got.Info.Plan) && a.Left(propNow) > got.Left(propNow) {
+					t.Fatalf("picked %+v although the larger %+v has more left", got, a)
+				}
+			}
+			if got.Usage.WorkingSessions == 0 && got.Why == "most left" && got.Left(propNow) != best.Left(propNow) {
+				t.Fatalf("picked %s as the one with the most left, which is %s", got.ID, best.ID)
+			}
 		}
 	}
 }
@@ -186,7 +192,7 @@ func TestMergeUsageProp(t *testing.T) {
 		if u.LimitedUntil.IsZero() && !room && !once.LimitedUntil.Equal(old.LimitedUntil) {
 			t.Fatalf("zero LimitedUntil overwrote")
 		}
-		if once.ActiveSessions != 0 {
+		if once.WorkingSessions != 0 {
 			t.Fatal("ActiveSessions stored")
 		}
 

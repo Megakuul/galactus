@@ -648,6 +648,21 @@ func (s *server) routes(mux *http.ServeMux) {
 		s.publish(core.TopicAccount, a)
 		return empty{}, nil
 	})
+	api("POST /accounts/{id}/size", func(r *http.Request) (any, error) {
+		var in struct {
+			Size float64 `json:"size"`
+		}
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		a := s.accounts[r.PathValue("id")]
+		if a == nil {
+			return nil, notFound("account")
+		}
+		a.SizeSet = in.Size
+		s.publish(core.TopicAccount, a)
+		return empty{}, nil
+	})
 	api("POST /accounts/{id}/keep-window", func(r *http.Request) (any, error) {
 		var in struct {
 			On bool `json:"on"`

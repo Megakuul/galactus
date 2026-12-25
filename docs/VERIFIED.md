@@ -33,6 +33,28 @@ taken back.
 - Not tried: linking on GitHub.com, moving to another Claude account at a real
   limit, a real false alarm of the guard, the link for a new passkey.
 
+### Tried for real on 2026-12-25
+
+What the trials found and what was changed:
+
+- **Releases of the helper stopped without a word.** GitHub had no macOS machine
+  for the tests twice in a row, gave up after 15 minutes, and nothing was
+  published. `.github/workflows/node-release-again.yml` repeats such a run, up to
+  eight times and only for the newest one (`tools/node-release/rerun-unstarted.sh`,
+  `TestRerunUnstarted` with GitHub's own answer for one of these runs).
+- **Jobs that asked for `/dev/kvm` ran without it** on machines whose helper is
+  from before 2026-12-24. Helpers now say that jobs get it (`kvm_jobs`), and
+  machines that do not say so are not chosen for such jobs
+  (`TestCapabilitiesUpdate`).
+- **`galactus backup` said "0B"** whatever it had saved; it reports the size now
+  (`TestResticBackupAndRestore`).
+- A deployment, a broken version, a rollback and backups on the real cluster, with
+  `tools/trial/cluster.sh`. The service `trial` of the project `galactus` stays
+  there with test data until the user has tried a restore with it.
+- A push through Mozilla's push service to a real Firefox: `TestRealPush` (build
+  tag `realpush`, needs the internet). Firefox loses a subscription asked for while it is still
+  starting, which the test's page repeats.
+
 ## Questions of the design, answered
 
 | Item | Answer | Source |
@@ -790,6 +812,28 @@ In headless Chromium 159 two of the console's three fonts failed to load on the
 first visit and appeared after a reload, on pages of before too; the files are
 intact. Not looked into further.
 
+### Choosing accounts by what is left (D129): what was run
+
+- Why a Pro was chosen before two Ultras: the pool and the automatic ideas
+  compared only the free percentage (90 at 10 % used against 80 at 20 % used) and
+  never looked at the plan. Read from the code and reproduced by the numbers of
+  the request; the owner's stored usage was not looked at.
+- Unit tests with one Pro and two Ultras at different usage, busy, limited,
+  logged out and kept free, for the pool and the automatic ideas; random pools
+  never give a session to a plan while a larger one has more left. All of
+  `internal/e2e`, and the sessions with the stand-in CLIs.
+- The Accounts page and a session's side panel in headless Chromium against the
+  demo server, light, the page also phone-sized: an unknown size is named, and
+  setting one takes the note away.
+- Not run: the 16 session tests that need bubblewrap, which the nodes' containers
+  refuse a hostname. The real Claude Code 2.1.354 with made-up logins and no
+  network calls the 5x and the 20x tier both "Claude Max", so an Ultra is
+  recognised by having no 5-hour limit. Not seen with a real Ultra; one that
+  Anthropic has not verified yet has a limit and counts as Max until its size
+  is set on the card.
+- Numbers older than a few minutes are read again before an account is chosen
+  (`TestFreshUsageBeforePick`, with a stand-in for the CLI).
+
 ### Lost logins (D98 to D101): what was run
 
 On 2026-12-24 an account lost its login on the server and sessions showed
@@ -891,7 +935,23 @@ Built on 2026-12-24 (`docs/cluster.md`, "Domains").
 - The lookup itself, by hand against real name servers: names with IPv4 and IPv6
   addresses, and names that do not exist.
 
-Not run: the whole with a real cluster and its domains.
+Since 2026-12-25 each address is asked the way a certificate authority asks
+(D131, `internal/deploy/reach.go`):
+
+- What the state is for proxies, closed ports, private addresses and a server
+  without IPv6: `internal/deploy/dns_test.go`, `reach_test.go`,
+  also for **Check** on a domain of the user's own, which asks the same.
+- The list with a domain behind a proxy: headless Chromium against the demo server,
+  wide and phone-sized.
+- On the virtual servers of `checks.cluster`: a domain that points to a server, with
+  its proxy running and stopped.
+- By hand, the generated Caddyfile in a real Caddy, with Pebble as the authority
+  and a second Caddy in front in the place of Cloudflare: with HTTPS to the
+  server the check says yes and the certificate comes; with everything
+  redirected to HTTPS it says no and the order fails; with plain HTTP to the server it
+  says yes and pages redirect forever, as the console warns.
+
+Not run: the whole with a real cluster and its domains, and the real Cloudflare.
 
 ### A domain per cluster (D113): what was run
 

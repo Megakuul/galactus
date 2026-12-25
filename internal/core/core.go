@@ -246,6 +246,11 @@ type Account struct {
 	// that Galactus leaves to its owner: at 20 a limit counts as reached at
 	// 80 % used. 0 to MaxHeadroom.
 	Headroom int `json:"headroom"`
+	// SizeSet is the size of the plan as the user set it, in multiples of the
+	// provider's smallest paid plan; 0 takes it from Info.Plan.
+	SizeSet float64 `json:"size_set"`
+	// Size is KnownSize, 0 if unknown. It is filled in by the pool.
+	Size float64 `json:"size"`
 	// NeedsLogin: the CLI found no usable login. The account is given no work
 	// until a login has succeeded, which is the only thing that clears it.
 	NeedsLogin bool  `json:"needs_login"`
@@ -366,6 +371,9 @@ type Usage struct {
 	UpdatedAt   time.Time `json:"updated_at"`
 	// ActiveSessions is filled in by the pool.
 	ActiveSessions int `json:"active_sessions"`
+	// WorkingSessions are those of them that use the account now
+	// (Session.Working). Filled in by the pool.
+	WorkingSessions int `json:"working_sessions"`
 }
 
 // Blocked reports whether an account with this usage cannot take work at now
@@ -458,14 +466,16 @@ type Accounts interface {
 	SetKeepWindow(ctx context.Context, id string, on bool) error
 	// SetHeadroom sets Account.Headroom, 0 to MaxHeadroom.
 	SetHeadroom(ctx context.Context, id string, percent int) error
+	// SetSize sets Account.SizeSet, MinPlanSize to MaxPlanSize, or 0.
+	SetSize(ctx context.Context, id string, size float64) error
 	// SetNeedsLogin sets or clears Account.NeedsLogin. With tell, an account
 	// that turns out to need a login is announced on TopicAccountLogin, once
 	// until it has been logged in again.
 	SetNeedsLogin(ctx context.Context, id string, needs, tell bool) error
-	// Pick chooses the account with the most usage left for the provider.
-	// One that is disabled, limited or needs a login is never chosen.
-	// prefer, if non-empty and usable, wins.
-	Pick(ctx context.Context, provider AgentKind, prefer string) (Account, error)
+	// Pick chooses the account of the provider to work on next, by what is
+	// really left (ChooseAccount). One that is disabled, limited or needs a
+	// login is never chosen. prefer, if non-empty and usable, wins.
+	Pick(ctx context.Context, provider AgentKind, prefer string) (Picked, error)
 	// ReportUsage merges: percentages of -1 and zero times keep the stored
 	// value, so a caller that only knows LimitedUntil can send just that.
 	// NoWindow and NoWeekly drop the stored value of a limit the plan does
@@ -492,13 +502,16 @@ const (
 )
 
 type Session struct {
-	ID        string       `json:"id"`
-	ProjectID string       `json:"project_id"`
-	AccountID string       `json:"account_id"`
-	Agent     AgentKind    `json:"agent"`
-	Title     string       `json:"title"`
-	State     SessionState `json:"state"`
-	Branch    string       `json:"branch"`
+	ID        string `json:"id"`
+	ProjectID string `json:"project_id"`
+	AccountID string `json:"account_id"`
+	// AccountWhy says why the session is on this account ("most left"), empty
+	// for sessions from before it was recorded.
+	AccountWhy string       `json:"account_why,omitempty"`
+	Agent      AgentKind    `json:"agent"`
+	Title      string       `json:"title"`
+	State      SessionState `json:"state"`
+	Branch     string       `json:"branch"`
 	// AgentRef is the CLI's own session/thread ID, used to resume.
 	AgentRef string `json:"agent_ref"`
 	// HandoffFrom is the session this one continues after a subscription handoff.
@@ -553,8 +566,10 @@ type StartSession struct {
 	ProjectID string    `json:"project_id"`
 	Agent     AgentKind `json:"agent"`      // empty: project default
 	AccountID string    `json:"account_id"` // empty: pool picks
-	Title     string    `json:"title"`
-	Prompt    string    `json:"prompt"` // first user message, may be empty
+	// AccountWhy is why AccountID was chosen when it was not by the user.
+	AccountWhy string `json:"-"`
+	Title      string `json:"title"`
+	Prompt     string `json:"prompt"` // first user message, may be empty
 	// Model is passed to the CLI as its model selection (e.g. "opus"); empty
 	// means the CLI's default. Effort likewise, where the CLI has such a knob.
 	Model  string `json:"model"`

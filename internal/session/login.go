@@ -282,7 +282,7 @@ func refuseAccount(p core.Project, a core.Account) error {
 
 // otherAccount picks an account of the same agent, except those tried and
 // those whose login could not be renewed just now.
-func (r *run) otherAccount(tried map[string]bool) (core.Account, error) {
+func (r *run) otherAccount(tried map[string]bool) (core.Picked, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	allowed := core.AccountFilter(r.m.asUser(ctx, r.id))
@@ -294,8 +294,8 @@ func (r *run) otherAccount(tried map[string]bool) (core.Account, error) {
 // changeAccount moves the session to another account of its agent. Nothing of
 // the old account's login may reach the new one, so the session's copy goes
 // in the same step.
-func (r *run) changeAccount(to core.Account, why loginState) error {
-	from := r.acct()
+func (r *run) changeAccount(next core.Picked, why loginState) error {
+	from, to := r.acct(), next.Account
 	r.stopProc(true)
 	if pc, ok := r.adapter.(agent.PrivateConfig); ok {
 		if err := r.replaceLogin(pc, to); err != nil {
@@ -330,14 +330,17 @@ func (r *run) changeAccount(to core.Account, why loginState) error {
 	r.meta.HeadroomUsed = nil // it was the other account's
 	r.mu.Unlock()
 	r.saveMeta()
-	r.update(func(s *core.Session) { s.AccountID = to.ID })
 	lost := fmt.Sprintf("The %s has lost its login.", accountName(from))
+	gone := "the account before lost its login"
 	switch why {
 	case limitReached:
 		lost = fmt.Sprintf("The %s has reached its usage limit.", accountName(from))
+		gone = "the account before reached its usage limit"
 	case loginUnsure:
 		lost = fmt.Sprintf("The login of the %s has expired and could not be renewed just now.", accountName(from))
+		gone = "the login of the account before could not be renewed"
 	}
+	r.update(func(s *core.Session) { s.AccountID, s.AccountWhy = to.ID, next.Why+"; "+gone })
 	r.note(lost+" The session goes on with the "+accountName(to)+".",
 		map[string]any{"account": to.ID, "account_from": from.ID})
 	return nil

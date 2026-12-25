@@ -31,10 +31,6 @@ const (
 	// automatic: each has to be merged with all the others.
 	maxPerProject = 3
 
-	// answerSoon is how long a session that stands still for an answer keeps
-	// its place: a user who is there answers within minutes.
-	answerSoon = 10 * time.Minute
-
 	// What a session needs of the machines to build and test without
 	// slowing the others down, and of the control plane for its agent.
 	coresPerSession = 2
@@ -161,24 +157,4 @@ func hostMemory() (uint64, bool) {
 		}
 	}
 	return 0, false
-}
-
-// left is what remains of the scarcer allowance, to compare accounts by.
-func left(u core.Usage, now time.Time) float64 {
-	l := 100.0
-	for _, p := range []struct {
-		used   float64
-		resets time.Time
-		none   bool
-	}{{u.WindowPercent, u.WindowResets, u.NoWindow}, {u.WeeklyPercent, u.WeeklyResets, u.NoWeekly}} {
-		switch {
-		case p.none:
-		case !p.resets.IsZero() && !p.resets.After(now):
-		case p.used < 0:
-			l = min(l, 100-unknownPercent)
-		default:
-			l = min(l, 100-p.used)
-		}
-	}
-	return l
 }

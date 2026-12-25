@@ -583,12 +583,22 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, as startAs) (
 		return core.Session{}, refuseAccount(project, acc)
 	}
 	var account core.Account
+	var why string
 	if from != nil && !delegate {
 		// A handoff target is the user's explicit choice; the pool must not
 		// substitute another account.
 		account, err = m.deps.Accounts.Get(ctx, in.AccountID)
+		why = "chosen when the session was handed over"
+		if prev := from.session(); prev.AccountID == in.AccountID {
+			why = firstNonEmpty(prev.AccountWhy, "kept from the session before")
+		}
 	} else {
-		account, err = m.deps.Accounts.Pick(ctx, kind, prefer)
+		if prefer == "" {
+			m.freshUsage(ctx, kind)
+		}
+		var got core.Picked
+		got, err = m.deps.Accounts.Pick(ctx, kind, prefer)
+		account, why = got.Account, accountWhy(in, prefer, got)
 	}
 	if err != nil {
 		var none *core.NoAccountError
@@ -604,17 +614,18 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, as startAs) (
 
 	now := time.Now()
 	s := core.Session{
-		ID:        core.NewID(),
-		ProjectID: project.ID,
-		AccountID: account.ID,
-		Agent:     kind,
-		Title:     in.Title,
-		State:     core.SessionIdle,
-		AgentRef:  adapter.NewRef(),
-		CreatedAt: now,
-		UpdatedAt: now,
-		Model:     firstNonEmpty(strings.TrimSpace(in.Model), m.cfg.DefaultModels[string(kind)]),
-		Effort:    strings.TrimSpace(in.Effort),
+		ID:         core.NewID(),
+		ProjectID:  project.ID,
+		AccountID:  account.ID,
+		AccountWhy: why,
+		Agent:      kind,
+		Title:      in.Title,
+		State:      core.SessionIdle,
+		AgentRef:   adapter.NewRef(),
+		CreatedAt:  now,
+		UpdatedAt:  now,
+		Model:      firstNonEmpty(strings.TrimSpace(in.Model), m.cfg.DefaultModels[string(kind)]),
+		Effort:     strings.TrimSpace(in.Effort),
 	}
 	if s.Title == "" {
 		s.Title = titleFrom(in.Prompt)
@@ -707,6 +718,22 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, as startAs) (
 		}
 	}
 	return r.session(), nil
+}
+
+// accountWhy says why a new session got its account. prefer is the account
+// that was asked for or that the project is set to.
+func accountWhy(in core.StartSession, prefer string, got core.Picked) string {
+	switch {
+	case prefer == "":
+		return got.Why
+	case got.ID == prefer && in.AccountID == "":
+		return "set for this project"
+	case got.ID == prefer:
+		return firstNonEmpty(in.AccountWhy, "chosen for this session")
+	case in.AccountID == "":
+		return got.Why + "; the project's account cannot work now"
+	}
+	return got.Why + "; the account chosen first cannot work now"
 }
 
 func titleFrom(prompt string) string {

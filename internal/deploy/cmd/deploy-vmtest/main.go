@@ -354,6 +354,12 @@ func run() error {
 			return err
 		}
 		printJSON(v)
+	case "dns": // dns CLUSTER
+		v, err := svc.ClusterDNS(ctx, arg(1))
+		if err != nil {
+			return err
+		}
+		printJSON(v)
 	case "move": // move CLUSTER SERVICE MACHINE [backup]
 		s, err := service(arg(1), arg(2))
 		if err != nil {

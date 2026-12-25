@@ -463,6 +463,8 @@ export const accounts = {
   setDisabled: (id, disabled) => post(`/accounts/${e(id)}/disabled`, { disabled }),
   /** The percentage of every usage limit that Galactus leaves to the owner. */
   setHeadroom: (id, percent) => post(`/accounts/${e(id)}/headroom`, { percent }),
+  /** The size of the plan in multiples of the smallest paid one; 0 takes it from the plan. */
+  setSize: (id, size) => post(`/accounts/${e(id)}/size`, { size }),
   /** Starts each next 5-hour window right after the last one ended. */
   setKeepWindow: (id, on) => post(`/accounts/${e(id)}/keep-window`, { on }),
   loginURL: (id, cols, rows) => wsURL(`/accounts/${e(id)}/login?cols=${cols}&rows=${rows}`),

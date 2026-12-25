@@ -156,7 +156,10 @@ type Capabilities struct {
 	// kernel (cgroups, job objects) rather than best effort.
 	HardLimits bool `json:"hard_limits"`
 
-	KVM         bool   `json:"kvm"`          // /dev/kvm usable
+	KVM bool `json:"kvm"` // /dev/kvm usable
+	// KVMJobs: jobs that ask for KVM get it. Helpers from before 2026-12-24
+	// say KVM and start the job without it.
+	KVMJobs     bool   `json:"kvm_jobs,omitempty"`
 	ContainerRT string `json:"container_rt"` // what isolates jobs, e.g. "podman 5.4.0" or "bubblewrap 0.13.1"; empty if nothing
 	CgroupV2    bool   `json:"cgroup_v2"`
 	Nix         string `json:"nix"` // nix version, empty if not installed

@@ -438,13 +438,13 @@ func (f *fakeRemote) stop(context.Context, clusterMachine, string, io.Writer) er
 
 func (f *fakeRemote) cleanup(context.Context, clusterMachine, string, string) {}
 
-func (f *fakeRemote) backup(_ context.Context, _ clusterMachine, spec backupSpec, log io.Writer) (string, error) {
+func (f *fakeRemote) backup(_ context.Context, _ clusterMachine, spec backupSpec, log io.Writer) (string, uint64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	// A real backup tool might echo what it was given.
 	fmt.Fprintf(log, "repository %s opened with %s\n", spec.Creds.Repository, spec.Creds.Password)
 	if f.backupErr != nil {
-		return "", f.backupErr
+		return "", 0, f.backupErr
 	}
 	f.backups = append(f.backups, spec)
 	id := fmt.Sprintf("%064x", len(f.snaps)+1)
@@ -452,7 +452,7 @@ func (f *fakeRemote) backup(_ context.Context, _ clusterMachine, spec backupSpec
 		ID: id, Time: time.Now().UTC(), Size: 1234, Paths: []string{spec.Dir},
 		Tags: []string{"galactus", "project=" + spec.ServiceID, "target=" + spec.ClusterID, "commit=" + tagValue(spec.Commit), "reason=" + spec.Reason, "machine=" + spec.MachineID},
 	})
-	return id, nil
+	return id, 1234, nil
 }
 
 func (f *fakeRemote) installBackup(_ context.Context, m clusterMachine, spec backupSpec, _ string, _ io.Writer) (bool, error) {

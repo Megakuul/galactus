@@ -459,7 +459,7 @@ func (c *chatRun) account(ctx context.Context) (core.Account, error) {
 		}
 		a, err := m.deps.Accounts.Pick(ctx, kind, prefer)
 		if err == nil {
-			return a, nil
+			return a.Account, nil
 		}
 		if firstErr == nil {
 			firstErr = err

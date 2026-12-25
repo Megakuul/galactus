@@ -91,6 +91,7 @@ no error. 409 when a terminal is attached or the session is a delegate.
 | DELETE | `/accounts/{id}` | -> `{}` |
 | POST | `/accounts/{id}/disabled` | `{"disabled": bool}` -> `{}` |
 | POST | `/accounts/{id}/headroom` | `{"percent": 20}` -> `{}`; sets `Account.headroom`, the part of every usage limit that Galactus leaves to the owner: 0 to 90, 400 otherwise |
+| POST | `/accounts/{id}/size` | `{"size": 10}` -> `{}`; sets `Account.size_set`, the size of the plan in multiples of the provider's smallest paid one: 0.1 to 1000, or 0 to take it from the plan; 400 otherwise |
 | POST | `/accounts/{id}/keep-window` | `{"on": bool}` -> `{}`; sets `Account.keep_window`. 400 for a provider other than claude, 409 with `GALACTUS_ACCOUNT_CHECKS=manual` |
 | GET (WebSocket) | `/accounts/{id}/login?cols=&rows=` | terminal running the CLI login |
 
@@ -238,7 +239,7 @@ Types are in `internal/core/deploy.go`.
 | PUT | `/clusters/{id}/domain` | `{"domain"}` sets the domain its projects have their addresses under, `""` for none -> `Cluster`; 400 when it is related to the console's or the preview domain, 409 when another cluster or a service has it. `ClusterService.url` is where the address is now, `address_error` why it is not under the domain yet, `certificate` how the one for it is: `{"domain", "state", "issuer"?, "starts_at"?, "ends_at"?, "error"?, "next_try_at"?}` with the state `valid`, `ordering`, `waiting` (the name does not lead to the cluster yet) or `failed` |
 | DELETE | `/clusters/{id}` | -> `{}`; 409 while it has machines |
 | POST | `/clusters/{id}/machines` | `{"name", "host", "port"?, "key_id"}` adds a server that is a cluster machine already -> `ClusterMachine`. Its `update` says how its base system updates itself: `on`, `off`, `failed` or `restart` (a new kernel waits for one); missing: not known yet |
-| GET | `/clusters/{id}/dns` | looks up the domains of its services, and its own as `*.<domain>` with an empty `project_id`, now -> `{"records": [DNSRecord], "domains": [{"domain", "project_id", "state", "records": [DNSRecord], "others": ["203.0.113.9"], "error"?}]}`. `DNSRecord` is `{"machine_id", "type": "A" or "AAAA", "value", "private"?}`; the outer `records` are those of all its servers, of which a domain needs those of one. `state`: `ok`, `partly`, `down` (only servers that do not answer), `elsewhere`, `missing`, `unknown` (the lookup failed) |
+| GET | `/clusters/{id}/dns` | looks up the domains of its services, and its own as `*.<domain>` with an empty `project_id`, now -> `{"records": [DNSRecord], "domains": [{"domain", "project_id", "state", "records": [DNSRecord], "others": ["203.0.113.9"], "problems": [{"address", "why"}], "error"?}]}`. `DNSRecord` is `{"machine_id", "type": "A" or "AAAA", "value", "private"?}`; the outer `records` are those of all its servers, of which a domain needs those of one. Each address is asked what a certificate authority asks (HTTP-01); `problems` has those where that does not arrive at the cluster, `others` those that are no server of it, such as a proxy. `state`: `ok` (it arrives), `partly`, `blocked` (it points to servers, but nothing arrives), `down` (only servers that do not answer), `elsewhere`, `missing`, `unknown` (the lookup failed, or nothing could be checked) |
 | GET | `/clusters/{id}/audit?limit={n}` | -> `[AuditEntry]` |
 | POST | `/clusters/machines/{id}/drain` | `{"drain": bool}` moves its services away and places none, or ends that -> `{}` at once |
 | DELETE | `/clusters/machines/{id}` | -> `{}`; 409 while services are placed there |
@@ -1079,6 +1080,14 @@ reason.
 `window_resets` and `weekly_resets`. `no_window: true` or `no_weekly: true`
 says that the plan has no such limit, as the CLI's last full report showed;
 both are left out otherwise.
+
+`Account.size` is the size new work is assigned by: `size_set` if the user set
+one, else what the plan in `info.plan` is known to have, else 0 for unknown.
+`usage.working_sessions` counts the sessions at work, `usage.active_sessions`
+idle ones too.
+
+`Session.account_why` says why the session is on its account ("most left",
+"set for this project"); left out for sessions from before 2026-12-25.
 
 `Account.needs_login` is true while the account has no usable login. A turn, a
 side question or a check sets it; only a login through `/accounts/{id}/login`

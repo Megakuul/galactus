@@ -214,7 +214,7 @@ function cardBadges(n) {
   }
   if (iso.isolated(n)) out.push({ text: c.isolation_level === 'strong' ? 'strong isolation' : c.isolation === 'sandbox' ? 'sandbox' : (iso.runtime(n) || { name: 'containers' }).name, icon: c.isolation_level === 'strong' ? 'shield' : 'box', title: `${iso.current(n)}. ${iso.meaning(n, iso.levelOf(n))}` });
   out.push(displaysOf(n).length ? { text: 'display', icon: 'display', title: displaysOf(n).join(', ') } : { text: 'headless', title: 'No display' });
-  if (c.kvm) out.push({ text: 'KVM', icon: 'vm', title: 'Hardware virtualisation is usable' });
+  if (c.kvm_jobs) out.push({ text: 'KVM', icon: 'vm', title: 'Hardware virtualisation is usable' });
   if (c.nix) out.push({ text: 'Nix', icon: 'nix', title: `Nix ${c.nix}` });
   return out;
 }
@@ -401,7 +401,7 @@ function overview(s) {
       const c = capsOf(n);
       add(`${osName(n)} ${c.arch || ''}`.trim(), nodeIcon(n), c.os === 'linux' ? 'linux' : osMark(c));
       if (c.isolation === 'container') add('containers', 'box');
-      if (c.kvm) add('KVM', 'vm');
+      if (c.kvm_jobs) add('KVM', 'vm');
       if (c.nix) add('Nix', 'nix');
       if (displaysOf(n).length) add('display', 'display');
       for (const api of new Set(gpusOf(n).flatMap(apisOf))) add(apiName(api), 'gpu');
@@ -852,7 +852,7 @@ function capabilities(n) {
         ['Containers', yesNo(!!c.container_rt, (iso.runtime(n) || {}).text)],
         ['Hard limits', yesNo(!!c.hard_limits, 'Enforced')],
         ['cgroup v2', yesNo(!!c.cgroup_v2)],
-        ['KVM', yesNo(!!c.kvm, 'Usable')],
+        ['KVM', yesNo(!!c.kvm, c.kvm_jobs ? 'Usable' : 'Only once the helper is updated')],
         ['Nix', yesNo(!!c.nix, c.nix)],
         ['Virtual machine', yesNo(!!c.is_vm)],
         ['Battery', yesNo(!!c.has_battery, loadOf(n).on_battery ? 'Yes, in use' : 'Yes, on mains')],

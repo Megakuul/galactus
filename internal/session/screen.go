@@ -500,7 +500,7 @@ func (m *Manager) judgeAccount(ctx context.Context, projectID, userID string) fu
 			}
 			a, err := m.deps.Accounts.Pick(fctx, kind, p.AccountID)
 			if err == nil {
-				return a, nil
+				return a.Account, nil
 			}
 			if firstErr == nil {
 				firstErr = err
@@ -627,7 +627,8 @@ func (r *run) gateGuard() {
 			if a := r.acct(); !tried[a.ID] && !r.needsLogin() {
 				return a, nil
 			}
-			return r.otherAccount(tried)
+			other, err := r.otherAccount(tried)
+			return other.Account, err
 		})
 		var limit *judgeLimit
 		var none *core.NoAccountError

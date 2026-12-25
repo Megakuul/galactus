@@ -137,7 +137,7 @@ func fakeCheck(c *core.ClusterView, v *core.ClusterService, domain string) core.
 	case own:
 		out.Proxied, out.Addresses = true, []string{"203.0.113.9"}
 		add(core.CheckDNS, core.CheckOK, "Leads to 203.0.113.9, which is no server of this cluster.", "")
-		add(core.CheckReach, core.CheckOK, "Port 80 answers.", "")
+		add(core.CheckReach, core.CheckOK, "Requests arrive at this cluster.", "")
 		served()
 	default:
 		out.Addresses = []string{"198.51.100.40"}
@@ -251,7 +251,7 @@ func fakeDNS(c *core.ClusterView) core.ClusterDNS {
 	}
 	// The first server is missing in the record of the cluster's own domain.
 	if c.Domain != "" {
-		d := core.ClusterDomain{Domain: "*." + c.Domain, State: core.DomainMissing, Records: []core.DNSRecord{}, Others: []string{}}
+		d := core.ClusterDomain{Domain: "*." + c.Domain, State: core.DomainMissing, Records: []core.DNSRecord{}, Others: []string{}, Problems: []core.DomainProblem{}}
 		if len(up) > 0 {
 			d.State, d.Records = core.DomainOK, up[min(1, len(up)-1):]
 		}
@@ -259,18 +259,25 @@ func fakeDNS(c *core.ClusterView) core.ClusterDNS {
 	}
 	for _, v := range c.Services {
 		for _, name := range v.Spec.Domains {
-			d := core.ClusterDomain{Domain: name, ProjectID: v.ProjectID, State: core.DomainMissing, Records: []core.DNSRecord{}, Others: []string{}}
-			switch i := len(out.Domains) % 6; {
+			d := core.ClusterDomain{Domain: name, ProjectID: v.ProjectID, State: core.DomainMissing, Records: []core.DNSRecord{}, Others: []string{}, Problems: []core.DomainProblem{}}
+			switch i := len(out.Domains) % 8; {
 			case i == 0 && len(up) > 0:
 				d.State, d.Records = core.DomainOK, up[len(up)-1:]
-			case i == 1:
+			case i == 6:
 				d.State, d.Others = core.DomainElsewhere, []string{"203.0.113.9"}
+				d.Problems = []core.DomainProblem{{Address: "203.0.113.9", Why: "something else answers there (status 404)"}}
 			case i == 2 && len(down) > 0:
 				d.State, d.Records = core.DomainDown, down[:1]
 			case i == 4 && len(up) > 0:
 				d.State, d.Records, d.Others = core.DomainPartly, up[:1], []string{"2001:db8::9"}
+				d.Problems = []core.DomainProblem{{Address: "2001:db8::9", Why: "no answer on port 80"}}
 			case i == 5:
 				d.State, d.Error = core.DomainUnknown, "the name server did not answer in time"
+			case i == 1:
+				d.State, d.Others = core.DomainOK, []string{"104.16.0.1", "104.16.0.2"}
+			case i == 7 && len(up) > 0:
+				d.State, d.Records = core.DomainBlocked, up[:1]
+				d.Problems = []core.DomainProblem{{Address: up[0].Value, Why: "no answer on port 80: connection refused"}}
 			}
 			out.Domains = append(out.Domains, d)
 		}

@@ -870,7 +870,7 @@ func (s *Service) backupService(ctx context.Context, v clusterService, ms []clus
 	ctx, cancel := context.WithTimeout(ctx, s.tm.backup)
 	defer cancel()
 	out := &tailBuffer{max: 4000}
-	id, err := s.rem.backup(ctx, ms[i], serviceBackup(v, reason, creds), io.MultiWriter(out, log))
+	id, size, err := s.rem.backup(ctx, ms[i], serviceBackup(v, reason, creds), io.MultiWriter(out, log))
 	if err != nil {
 		if tail := plainFailure(redact(out.String(), creds.secrets())); out.String() != "" {
 			err = fmt.Errorf("%w: %s", err, tail)
@@ -882,7 +882,7 @@ func (s *Service) backupService(ctx context.Context, v clusterService, ms []clus
 	}
 	now := s.now()
 	s.noteBackup(v, now, "")
-	return core.BackupSnapshot{ID: id, Time: now, Commit: v.Commit}, nil
+	return core.BackupSnapshot{ID: id, Time: now, SizeBytes: size, Commit: v.Commit}, nil
 }
 
 func (s *Service) scheduleBackup(ctx context.Context, v clusterService, m clusterMachine, log narrator) {

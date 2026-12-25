@@ -44,9 +44,6 @@ const (
 	// usageMaxAge: older usage is read again before a session is started.
 	usageMaxAge  = 5 * time.Minute
 	checkTimeout = time.Minute
-	// settle is how long a new session counts as working whatever its state
-	// says: its first turn takes a moment to begin.
-	settle = 2 * time.Minute
 	// A failed start is tried again after retryMin, then twice that, ...
 	retryMin = 5 * time.Minute
 	retryMax = 6 * time.Hour
@@ -224,7 +221,7 @@ type item struct {
 	core.AutoIdea
 	idea    core.Idea
 	agent   core.AgentKind
-	account core.Account // for AutoIdeaNext
+	account core.Picked // for AutoIdeaNext
 	// beside are the sessions that work in the project right now.
 	beside []core.Session
 }
@@ -252,10 +249,11 @@ func (s *Service) plan(ctx context.Context, set core.AutoIdeaSettings) (plan, er
 			auto[i.SessionID] = true
 		}
 	}
-	onAccount, inProject := map[string]int{}, map[string]int{} // of those that count as p.working
+	inProject := map[string]int{} // of those that count as p.working
 	beside := map[string][]core.Session{}
+	onAccount := map[string]int{} // whoever started them: the user's own work needs its share as well
 	for _, x := range sessions {
-		if !works(x, now) && !s.deps.Sessions.Continuing(x.ID) {
+		if !x.Working(now) && !s.deps.Sessions.Continuing(x.ID) {
 			continue
 		}
 		beside[x.ProjectID] = append(beside[x.ProjectID], x)
@@ -280,6 +278,14 @@ func (s *Service) plan(ctx context.Context, set core.AutoIdeaSettings) (plan, er
 	if err != nil {
 		return p, err
 	}
+
+	load := func() {
+		for i := range accounts {
+			accounts[i].Usage.WorkingSessions = onAccount[accounts[i].ID]
+		}
+	}
+	accounts = slices.Clone(accounts)
+	load()
 
 	nodes, err := s.deps.Nodes.List(ctx)
 	if err != nil {
@@ -335,7 +341,7 @@ func (s *Service) plan(ctx context.Context, set core.AutoIdeaSettings) (plan, er
 			it.agent = agentOf(project)
 			alone := func(core.Account) int { return 0 }
 			shared := func(a core.Account) int { return onAccount[a.ID] }
-			choose := func(others func(core.Account) int) (core.Account, bool, time.Time, string) {
+			choose := func(others func(core.Account) int) (core.Picked, bool, time.Time, string) {
 				return s.account(ctx, accounts, it.agent, project, i.UserID, float64(set.ReservePercent), others, now)
 			}
 			if _, ok, at, reason := choose(alone); !ok {
@@ -359,6 +365,7 @@ func (s *Service) plan(ctx context.Context, set core.AutoIdeaSettings) (plan, er
 			default:
 				working++
 				onAccount[acc.ID]++
+				load()
 				inProject[i.ProjectID]++
 				it.account, it.beside = acc, beside[i.ProjectID]
 				mark(core.AutoIdeaNext, "", time.Time{})
@@ -367,21 +374,6 @@ func (s *Service) plan(ctx context.Context, set core.AutoIdeaSettings) (plan, er
 		p.items = append(p.items, it)
 	}
 	return p, nil
-}
-
-// works reports whether a session occupies one of the parallel places. One
-// that waits for its limit to lift or for the user does not: nobody may answer
-// before the morning.
-func works(x core.Session, now time.Time) bool {
-	switch x.State {
-	case core.SessionRunning:
-		return true
-	case core.SessionWaiting:
-		return now.Sub(x.UpdatedAt) < answerSoon
-	case core.SessionIdle:
-		return x.QueuedMessages > 0 || now.Sub(x.CreatedAt) < settle
-	}
-	return false
 }
 
 func agentOf(p core.Project) core.AgentKind {
@@ -407,11 +399,12 @@ func (s *Service) refused(ctx context.Context, i core.Idea, p core.Project) stri
 	return ""
 }
 
-// account chooses the account with the most allowance left among those that
-// have some to spare. A project that is pinned to an account waits for it.
+// account chooses among the accounts that have allowance to spare, by the
+// rule for all sessions (core.ChooseAccount). A project that is pinned to an account waits for it.
 // others says how many sessions started for ideas already work on an account.
-func (s *Service) account(ctx context.Context, all []core.Account, agent core.AgentKind, project core.Project, user string, reserve float64, others func(core.Account) int, now time.Time) (best core.Account, ok bool, at time.Time, reason string) {
-	usable, most := 0, 0.0
+func (s *Service) account(ctx context.Context, all []core.Account, agent core.AgentKind, project core.Project, user string, reserve float64, others func(core.Account) int, now time.Time) (best core.Picked, ok bool, at time.Time, reason string) {
+	usable := 0
+	var can []core.Account
 	for _, a := range all {
 		if a.Provider != agent || a.Disabled || (project.AccountID != "" && a.ID != project.AccountID) ||
 			!project.AllowsAccount(a.ID) ||
@@ -432,13 +425,15 @@ func (s *Service) account(ctx context.Context, all []core.Account, agent core.Ag
 			}
 			continue
 		}
-		if l := left(usage, now); !ok || l > most {
-			best, most, ok = a, l, true
-		}
+		can = append(can, a)
 	}
 	switch {
-	case ok:
-		return best, true, time.Time{}, ""
+	case len(can) > 0:
+		i, why := core.ChooseAccount(can, now)
+		if project.AccountID != "" {
+			why = "set for this project"
+		}
+		return core.Picked{Account: can[i], Why: why}, true, time.Time{}, ""
 	case usable == 0:
 		return best, false, time.Time{}, "no " + string(agent) + " account is signed in and enabled for it"
 	}
@@ -463,7 +458,7 @@ func (s *Service) step(ctx context.Context) error {
 			return nil
 		}
 		it := p.items[k]
-		if !s.refresh(ctx, it.account) {
+		if !s.refresh(ctx, it.account.Account) {
 			return s.start(ctx, it)
 		}
 		// The usage was read again: decide again. This ends, because no
@@ -510,7 +505,7 @@ func (s *Service) start(ctx context.Context, it item) error {
 
 	text := idea.Text + Note + besideNote(it.beside)
 	files := s.deps.Files != nil && s.deps.Files.IdeaHasFiles(ctx, idea.ID)
-	in := core.StartSession{ProjectID: idea.ProjectID, Agent: it.agent, AccountID: it.account.ID, Title: title(idea.Text), Prompt: text}
+	in := core.StartSession{ProjectID: idea.ProjectID, Agent: it.agent, AccountID: it.account.ID, AccountWhy: it.account.Why, Title: title(idea.Text), Prompt: text}
 	if files {
 		in.Prompt = "" // files need a session to go to; the text follows them
 	}

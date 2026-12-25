@@ -87,21 +87,25 @@ func (f front) files() map[string]string {
 // plain is what the machines answer for host without TLS. The certificate
 // authority may come to any of them, so each passes its questions on to the
 // control plane, which asked for the certificate. An order of the machine's
-// own is not disturbed: Caddy answers for that before it looks here.
-func (f front) plain(host string) string {
-	return fmt.Sprintf(`
-http://%s {
-	handle /.well-known/acme-challenge/* {
+// own is not disturbed: Caddy answers for that before it looks here. first are
+// the directives before that.
+func (f front) plain(host, first string) string {
+	if f.control != "" {
+		first += fmt.Sprintf(`	handle %s* {
 		rewrite * %s/acme/{http.request.uri.path.2}
 		reverse_proxy %s {
 			header_up Host {upstream_hostport}
 		}
 	}
-	handle {
+`, challengePath, core.ClusterGatePath, f.control)
+	}
+	return fmt.Sprintf(`
+http://%s {
+%s	handle {
 		redir https://{host}{uri} 308
 	}
 }
-`, host, core.ClusterGatePath, f.control)
+`, host, first)
 }
 
 // sites is the part of the Caddyfile for the cluster's domain.
@@ -110,7 +114,7 @@ func (f front) sites() string {
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString(f.plain("*." + f.domain))
+	b.WriteString(f.plain("*."+f.domain, ""))
 	for _, v := range f.open {
 		// Only headers go to the control plane, never a body, and its answer
 		// goes to the browser unless it lets the request pass. Nobody has a

@@ -265,6 +265,7 @@ var roundTrips = []roundTrip{
 	{"account", reflect.TypeOf(core.Account{}), func(v reflect.Value, id string) {
 		v.FieldByName("ID").SetString(id)
 		v.FieldByName("Usage").FieldByName("WorkedSince").SetZero() // only in reports
+		v.FieldByName("Size").SetFloat(0)                           // filled in by the pool, not stored
 	},
 		func(s *Store, v any) error { return s.PutAccount(ctx, v.(core.Account)) },
 		func(s *Store, id string) (any, error) { return s.GetAccount(ctx, id) }},

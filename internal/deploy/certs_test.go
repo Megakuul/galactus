@@ -372,7 +372,7 @@ func TestOwnDomainCertificate(t *testing.T) {
 	w.svc.obtain = ca.order
 	w.svc.syncCluster(w.id)
 	w.svc.renewCerts()
-	if p := w.proxy("a"); strings.Contains(p, "http://"+host) || !strings.Contains(p, "\t\ton_demand\n") {
+	if p := w.proxy("a"); strings.Contains(p, "/acme/") || !strings.Contains(p, "\t\ton_demand\n") {
 		t.Errorf("without public_url:\n%s", p)
 	}
 	if web, _ := w.at("web"); len(web.DomainCertificates) != 0 {

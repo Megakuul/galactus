@@ -592,17 +592,18 @@ func proxyConfig(ms []clusterMachine, svcs []clusterService, f front) string {
 			} else {
 				known.WriteString(" domain=" + d)
 			}
-			if f.control != "" {
-				sites.WriteString(f.plain(d))
-			}
+			sites.WriteString(f.plain(d, "\timport dns_check\n"))
 			// The retries hide a restart: requests wait for the new version.
 			fmt.Fprintf(&sites, `
 %s {
 	tls %s
+	import dns_check
 	encode zstd gzip
-	reverse_proxy %s {
-		lb_try_duration 20s
-		lb_try_interval 250ms
+	handle {
+		reverse_proxy %s {
+			lb_try_duration 20s
+			lb_try_interval 250ms
+		}
 	}
 }
 `, d, cert, addr)
@@ -611,6 +612,20 @@ func proxyConfig(ms []clusterMachine, svcs []clusterService, f front) string {
 	allow := ""
 	if known.Len() > 0 {
 		allow = "\t@known query" + known.String() + "\n\thandle @known {\n\t\trespond 200\n\t}\n"
+	}
+	check := ""
+	if sites.Len() > 0 {
+		// The answer to reachOf, also over HTTPS because a proxy in front may
+		// redirect to it. The certificate authority's own questions never get
+		// this far: they go to the control plane or Caddy itself answers them.
+		check = fmt.Sprintf(`
+(dns_check) {
+	handle %s%s* {
+		header Cache-Control no-store
+		respond %s 200
+	}
+}
+`, challengePath, checkPrefix, checkMark(svcs[0].ClusterID))
 	}
 	// Until the control plane has the certificate for a domain (certs.go), a
 	// machine fetches its own when somebody asks for the domain: that is one the
@@ -631,7 +646,7 @@ http://127.0.0.1:9180 {
 		respond 404
 	}
 }
-` + sites.String() + f.sites()
+` + check + sites.String() + f.sites()
 }
 
 // peersConfig is the WireGuard configuration of m, without its private key.
