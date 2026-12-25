@@ -285,7 +285,7 @@ func run() error {
 			}
 			fmt.Fprintln(w, said)
 		}
-		// These two stand for the console.
+		// These stand for the console.
 		mux.HandleFunc("/login/{name}", func(w http.ResponseWriter, r *http.Request) {
 			to, err := gate.OpenURL(r.Context(), r.PathValue("name"), "vmtest")
 			answer(w, to, err)
@@ -294,6 +294,22 @@ func run() error {
 			v, err := service(arg(1), r.PathValue("service"))
 			if err == nil {
 				err = svc.PublishService(r.Context(), v.ID, r.PathValue("public") == "on")
+			}
+			answer(w, "ok", err)
+		})
+		mux.HandleFunc("/check/{service}/{domain}", func(w http.ResponseWriter, r *http.Request) {
+			v, err := service(arg(1), r.PathValue("service"))
+			var got core.DomainCheck
+			if err == nil {
+				got, err = svc.CheckDomain(r.Context(), v.ID, r.PathValue("domain"))
+			}
+			b, _ := json.Marshal(got)
+			answer(w, string(b), err)
+		})
+		mux.HandleFunc("/reissue/{service}", func(w http.ResponseWriter, r *http.Request) {
+			v, err := service(arg(1), r.PathValue("service"))
+			if err == nil {
+				err = svc.ReissueCertificate(r.Context(), v.ID)
 			}
 			answer(w, "ok", err)
 		})

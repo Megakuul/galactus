@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -55,6 +56,7 @@ var certRetry = []time.Duration{15 * time.Minute, 30 * time.Minute, time.Hour, 3
 type hostCert struct {
 	pem    []byte
 	file   string // its name on the machines; another certificate has another
+	issuer string
 	starts time.Time
 	ends   time.Time
 }
@@ -68,8 +70,19 @@ func (c hostCert) due(now time.Time) bool {
 // certTry is how the last attempt went.
 type certTry struct {
 	err   string
+	early bool // nothing was ordered (notReadyError)
 	fails int
 	next  time.Time
+	// refused is when the authority was asked in vain, oldest first.
+	refused []time.Time
+}
+
+func (t certTry) refusedSince(from time.Time) []time.Time {
+	i := slices.IndexFunc(t.refused, func(at time.Time) bool { return at.After(from) })
+	if i < 0 {
+		return nil
+	}
+	return t.refused[i:]
 }
 
 // notReadyError: the name does not lead to the cluster, so nothing was
@@ -91,7 +104,7 @@ func parseCert(host string, b []byte) (hostCert, error) {
 		return hostCert{}, err
 	}
 	sum := sha256.Sum256(b)
-	return hostCert{pem: b, file: host + "-" + hex.EncodeToString(sum[:8]) + ".pem", starts: pair.Leaf.NotBefore, ends: pair.Leaf.NotAfter}, nil
+	return hostCert{pem: b, file: host + "-" + hex.EncodeToString(sum[:8]) + ".pem", issuer: issuerOf(pair.Leaf), starts: pair.Leaf.NotBefore, ends: pair.Leaf.NotAfter}, nil
 }
 
 func (s *Service) loadCerts() error {
@@ -191,8 +204,10 @@ func (s *Service) renewCerts() {
 			due[host] = a.ClusterID
 		}
 	}
-	for host := range s.certTries {
-		if !wanted[host] {
+	for host, try := range s.certTries {
+		// An order by hand that failed while the old certificate still works.
+		over := !s.certs[host].due(now) && !now.Before(try.next)
+		if !wanted[host] || over {
 			delete(s.certTries, host)
 		}
 	}
@@ -219,7 +234,11 @@ func (s *Service) renewCerts() {
 		wg.Go(func() {
 			slots <- struct{}{}
 			defer func() { <-slots }()
+			if !s.claimCert(host) {
+				return
+			}
 			got, news := s.renewCert(host)
+			s.releaseCert(host)
 			mu.Lock()
 			defer mu.Unlock()
 			if got {
@@ -241,7 +260,7 @@ func (s *Service) renewCerts() {
 }
 
 // renewCert reports whether there is a new certificate, and whether there is
-// anything new to tell.
+// anything new to tell. The caller has claimed the host.
 func (s *Service) renewCert(host string) (got, news bool) {
 	ctx, cancel := context.WithTimeout(s.ctx, certTime)
 	defer cancel()
@@ -265,9 +284,10 @@ func (s *Service) renewCert(host string) (got, news bool) {
 		slog.Info("deploy: got a certificate", "host", host, "until", c.ends)
 		return true, true
 	}
-	try := certTry{err: err.Error(), fails: was.fails}
+	try := certTry{err: err.Error(), fails: was.fails, refused: was.refusedSince(s.now().Add(-time.Hour))}
 	var early *notReadyError
-	if !errors.As(err, &early) {
+	if try.early = errors.As(err, &early); !try.early {
+		try.refused = append(slices.Clone(try.refused), s.now())
 		try.next = s.now().Add(certRetry[min(try.fails, len(certRetry)-1)])
 		try.fails++
 	}
@@ -385,12 +405,11 @@ func (s *Service) checkHost(ctx context.Context, host string) error {
 	if err != nil {
 		return err
 	}
-	t := &http.Transport{DisableKeepAlives: true}
-	res, err := (&http.Client{Transport: t, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Do(req)
+	res, err := noRedirects().Do(req)
 	_, domain, _ := strings.Cut(host, ".")
 	const point = "Point *.%s to every server of the cluster"
 	if err != nil {
-		return &notReadyError{fmt.Sprintf("%s cannot be reached (%v). "+point+", and open their port 80", host, lastCause(err), domain)}
+		return &notReadyError{fmt.Sprintf("%s. "+point+", and open their port 80", unreachable(host, err), domain)}
 	}
 	defer res.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(res.Body, 1024))
@@ -399,6 +418,10 @@ func (s *Service) checkHost(ctx context.Context, host string) error {
 		return nil
 	case res.StatusCode == http.StatusBadGateway:
 		return &notReadyError{fmt.Sprintf("the server that answers for %s cannot reach %s", host, s.cfg.PublicURL)}
+	}
+	if to := res.Header.Get("Location"); res.StatusCode/100 == 3 && strings.HasPrefix(to, "https://"+host+"/") {
+		// The servers send nobody on who asks for this path.
+		return &notReadyError{fmt.Sprintf("something in front of the cluster, such as a proxy, sends %s on to HTTPS before there is a certificate. Except http://%s%s* from that redirect, or let the name lead to the servers directly", host, host, challengePath)}
 	}
 	return &notReadyError{fmt.Sprintf("%s leads to something else than this cluster (status %d). "+point, host, res.StatusCode, domain)}
 }
