@@ -171,7 +171,16 @@ The node CA is in the database, not in a directory of its own.
 8. **Restart of galactusd.** Running turns are cut off. The message of an
    unfinished turn stays in the session's meta record, and the next galactusd
    continues it on the same conversation, before queued messages
-   (`internal/session/restart.go`, D51).
+   (`internal/session/restart.go`, D51). Everything else that was under way is
+   taken up as well (D151): project chat (`chatresume.go`), side questions,
+   delegates and handoffs (`internal/session`), jobs, which run on at the machine
+   (`internal/nodes`), deployments, moves and backups (`internal/deploy/work.go`),
+   restores (`restore.go`), installations (`machines.go`), notifications
+   (`internal/api/push_told.go`, `internal/discord/catchup.go`). Until galactusd is
+   back Caddy holds requests; the browser repeats those that broke off under the
+   same `Idempotency-Key` (`internal/core/request.go`). Something new that takes
+   longer than a request needs the same: a record before it starts, a way to go
+   on, and a test with a restart in the middle.
 
 ### What the user really wants
 

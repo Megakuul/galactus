@@ -109,7 +109,7 @@ machine joins even if its installer ended while Galactus was away.
 
 | What happens | What you see |
 |---|---|
-| galactusd restarts, crashes or is updated | what is being installed goes on. Machines that were still waiting are unchanged, but have to be added again |
+| galactusd restarts, crashes or is updated | what is being installed goes on. Machines that were still waiting keep their turn, for a day after you confirmed them |
 | galactusd runs as a systemd service of your own, without `install_unit` | a stop waits until the installation is over; Deploy > Cluster, Fleet and `systemctl status` say for what. galactusd asks systemd for the time, so the unit needs `Type=notify` |
 | this server itself restarts or crashes | **interrupted**, with the reason and **Try again**, in Deploy > Cluster or Fleet. If the new system was on the disk already, Galactus first waits ten minutes for the machine and finishes the rest |
 | galactusd is the first process of a container, or a service without `Type=notify` | a stop cuts it off: interrupted, as above |

@@ -61,6 +61,26 @@ project.
 - **Note:** After a hard crash a session and its delegate can both continue in
   the same folder (open).
 
+### R1.3a Galactus gets over every disruption
+
+- **Wants:** Not to notice that Galactus was restarted or that a connection
+  broke. If something fails and Galactus does not recover from it, the missing
+  recovery is the bug, not the failure. An error message or lost work is wrong.
+- **Behaves:** Whatever was under way goes on or is done again, and nothing is
+  done twice: sessions, questions in the project chat and at the side, delegates,
+  jobs on machines, handoffs, deliveries, deployments, moves, backups, restores,
+  installations, pictures, notifications. Open pages wait and come back by
+  themselves. You hear only of what Galactus cannot repair, such as access keys
+  of a storage without a right, and then exactly what to do (D151).
+- **Proof:** Ask the project chat something, deploy, and let Galactus update
+  itself in the middle: the answer appears without a second question, its ideas
+  are there once, and the deployment ends live.
+- **Built:** yes. **Stand-ins:** yes, each with a restart in the middle. **For
+  real:** sessions only.
+- **Note:** An installation whose installer itself died (the server that runs
+  Galactus crashed) is offered again but not repeated, because that erases a
+  disk. A terminal's program ends with a restart; the terminal opens again.
+
 ### R1.4 A terminal in the session
 
 - **Wants:** When something is stuck you can look with your own hands.

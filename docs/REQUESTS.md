@@ -797,6 +797,19 @@ Revise every requirement of Galactus so that it says what the user really wants,
 (D135 and later). [b] The documents say what is true; what was tried moved to
 `docs/VERIFIED.md`. [~] What was too big is under "Open".
 
+### Written down as an idea, started 2026-12-25 (getting over every disruption)
+Make Galactus recover by itself from every expected disruption, above all a restart of galactusd. The user must not even notice one. Principle [...]: if something fails and Galactus does not recover from it, the missing recovery is the bug, not the underlying failure. Reporting an error or silently dropping the work is wrong. The user should only have to deal with real infrastructure problems that Galactus cannot fix, such as S3 access keys with the wrong permissions, and is then told exactly what to do.
+
+(Known cases: a question in the project chat that a restart left without an answer; a session that did not go on after two restarts. Then side questions, delegates, jobs, handoffs, deployments, backups, installations, pictures, notifications and open pages, each tested with a restart in the middle.)
+
+**Audit:** [b] The principle is D151 and R1.3a. [b] A question in the project chat is
+answered after a restart, its ideas are added once. [b] The session: the version of
+that morning stopped continuing after five restarts in a row, which D132 had changed
+hours later; what could still keep one from starting is tried again now. [b] All other
+cases, see `docs/VERIFIED.md`, "Restarts in the middle". [~] An installer that died with
+the server is offered again, not repeated: it erases a disk. None of it was watched on
+the real server yet, except sessions.
+
 ### Answers of 2026-12-25 (restoring)
 - Restore of the test service: "I think so yes... but i saw no animation or
   restoration process or whatever"

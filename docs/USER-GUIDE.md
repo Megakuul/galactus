@@ -583,7 +583,10 @@ question), **limited** (section 2), **paused** (until you resume it),
 again), **closed**. A turn that produces nothing for 30 minutes is reported
 as stalled. An idle agent process is stopped after 10 minutes and resumed
 with your next message; the conversation is kept, shells it left running in
-the background are not. A restart of
+the background are not.
+
+You should not notice a restart of Galactus: an open page waits and goes on, and
+whatever was under way continues or is done again, once. A restart of
 galactusd cuts off a running turn; as soon as it is back, every session that
 was working continues by itself on the same conversation, then takes its
 queued messages. A session you stopped or closed stays stopped. So does one
@@ -1113,7 +1116,7 @@ in the agent's message). Each preview has its own host
 `<id>.preview.example.org`. Opening it from the UI gives that one host a
 login cookie for 12 hours; the page cannot reach the Galactus UI or other
 previews. A preview stops working when its job ends; the **x** next to it
-removes it. After a restart of galactusd, reload preview pages. Previews
+removes it. After a restart of galactusd, reload preview pages: they are your project's own. Previews
 cannot call each other from the browser (a frontend preview cannot use a
 backend preview's URL).
 

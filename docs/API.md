@@ -6,6 +6,14 @@ their JSON tags. Errors are `{"error": "message"}` with a fitting status code.
 
 All paths below are under `/api/v1` and need a login cookie, except `/auth/*`.
 
+**While galactusd restarts** a request may break off, or get 503 with
+`{"error", "restarting": true}`: nothing was done, send it again. A `POST` that
+creates something takes an `Idempotency-Key` header (any text, new for each
+action); sent again with the same key it answers with what the first one created:
+sessions, messages, ideas, answers, uploads, the project chat, deployments,
+rollbacks, moves, restores and backups. A stream that ends without `done` or
+`error` was cut off: connect again. A terminal closes with WebSocket code 1012.
+
 ## Auth (passkeys)
 
 | Method | Path | Body -> Response |
@@ -1165,7 +1173,7 @@ the project. While the sandbox is off only administrators may ask.
 | Method | Path | Body -> answer |
 |---|---|---|
 | GET | `/projects/{id}/chat` | -> `{"messages": [{"role": "user" or "assistant", "text", "time", "error"?, "agent"?, "commit"?, "files"?: [{"name", "size"}], "ideas"?: [{"id", "text", "priority"}]}], "busy": false}`. `ideas` are what the answer added to the project's ideas. `error` is why an answer is missing or incomplete, `commit` what it looked at |
-| POST | `/projects/{id}/chat` | `{"text": "...", "files": []}` -> a stream as for side questions, without `aside`, and with `{"idea": {"id", "text", "priority"}}` for each idea the answer added (source `chat`, written by the asking user). 409 while the last question is being answered. Ending the request does not stop the answer |
+| POST | `/projects/{id}/chat` | `{"text": "...", "files": []}` -> a stream as for side questions, without `aside`, and with `{"idea": {"id", "text", "priority"}}` for each idea the answer added (source `chat`, written by the asking user). 409 while the last question is being answered. Ending the request does not stop the answer. A question that a restart cut off is answered by itself after it |
 | GET | `/projects/{id}/chat/answer` | -> the stream of the answer being written, from its start; only `{"done": true}` when there is none |
 | DELETE | `/projects/{id}/chat/answer` | -> `{}`. Stops the answer; what it said is kept |
 | DELETE | `/projects/{id}/chat` | -> `{}`. Forgets the chat |
@@ -1208,6 +1216,7 @@ the deltas since the last one), and last `{"done": true}` or `{"error":
 "..."}`. A question that cannot be asked at all is an ordinary error
 response: 400 for an agent whose CLI cannot branch a conversation (today
 everything but Claude Code) or an empty question, 404 for a closed branch,
+503 with `restarting` when a restart cut it off (ask again, with the same `aside`),
 409 while the previous question of the branch is still being answered, when
 four branches are open, or when the session has no conversation yet.
 Ending the request stops the answer. Nothing of this appears in the

@@ -212,8 +212,13 @@ outlives the SSH connection, so everything a deployment starts carries
 seconds with TERM and after 20 with KILL. Only you can cancel, not a session;
 the agent is told so and not to deploy again.
 
-**If galactusd restarts meanwhile**, the deployment is marked failed, and the
-servers go back to what is recorded, which is what ran before.
+**If galactusd restarts meanwhile**, the deployment goes on: what still runs of it
+on the servers is stopped, and it starts again from the same commit. What is built
+is not built twice, and the backup before it is made once. The log says so. Moves
+and backups go on in the same way. A deployment that you canceled ends, and the
+servers go back to what ran before. **If a server cannot be reached**, a
+deployment, move, backup or restore is tried again for about nine minutes before it
+fails.
 
 History keeps the newest 50 deployments per project and cluster with their logs
 (16 MiB each at most).
@@ -256,7 +261,7 @@ can only read it (`failover_minutes` in `galactus clusters --json`). Then
   in the meantime is marked **old server** in the list and is never used by itself;
 - a server that is only cut off from Galactus keeps running its copy until it is reached again.
   Visitors who still get to it write data that is lost. Choose a longer time if that is worse
-  for you than an outage. The time starts anew when Galactus restarts.
+  for you than an outage. A restart of Galactus does not start the time anew.
 
 **Is there room for that?** The card of a server says **cannot be replaced** when the
 others have no room for all it runs, and the log of a deployment names the

@@ -13,6 +13,30 @@ off, its service without data ran elsewhere after 201 s; one with data came back
 from the backup when told to; a base system update was applied and a broken one
 taken back.
 
+### Restarts in the middle (D151): what was run
+
+Each case has a test that ends galactusd's part during the work and starts it again
+with the same data; agents, machines and servers are stand-ins.
+
+| Case | Test |
+|---|---|
+| Project chat: answer cut off, ideas not doubled | `internal/session`, `chat*_test.go`; browser: `answer.test.mjs` |
+| Side questions, delegates, handoffs, pushes, starts, background work of a session | `internal/session/recover_test.go` |
+| Jobs that run, wait, have a terminal or half their input | `internal/nodes`: `TestJobSurvivesRestart`, `TestJobLostOverRestart`; `TestStoppingKeepsJobs`, `TestJobsOverRestart` |
+| Deployments: during the backup, the build and the health check, finished but not said, canceled, six restarts, the same request twice | `internal/deploy`: `work_test.go`, `TestClusterRestart`, `TestCancelThenRestart` |
+| Moves, backups of one project and of all, a server's silence | `internal/deploy/work_test.go` |
+| Restores: a restart, a lost connection | `TestRestoreGoesOnAfterRestart`, `TestRestoreGoesOnAfterOutage` |
+| A server that cannot be reached for a moment | `TestDeploymentWaitsForServer` |
+| Installations: running, ended meanwhile, waiting for their turn | `TestMachineInstallSurvivesRestart`, `TestMachineInstallsSurviveRestart` |
+| Backup of the state and its trial | `internal/backup`: `TestStateBackupCutOff`, `TestTrialFindsDamage` |
+| Push and Discord: what happened meanwhile is told once | `push_told_test.go`, `catchup_test.go` |
+| Requests of an open page | `api.test.mjs` |
+
+The session of 2026-12-25 that stayed idle: its data could not be read, but the version
+that ran then continues a stand-in session after restarts 1 to 5 and not after the
+sixth. Not run: any of it on the real server, whose restarts so far showed sessions
+only; storage keys without a right against a real S3 (the messages are tested).
+
 ### Corrections of 2026-12-25 (D135 to D148): what was run
 
 - Go tests of every package that was touched and the console's tests; the tests
