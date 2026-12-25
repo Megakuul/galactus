@@ -12,7 +12,7 @@ import (
 // user is the actor of the context.
 type projectChatter interface {
 	Chat(ctx context.Context, projectID string) (core.Chat, error)
-	AskChat(ctx context.Context, projectID, question string, files []core.InFile, emit func(core.AsideEvent)) error
+	AskChat(ctx context.Context, projectID, id, question string, files []core.InFile, emit func(core.AsideEvent)) error
 	FollowChat(ctx context.Context, projectID string, emit func(core.AsideEvent)) error
 	OpenChatFile(ctx context.Context, projectID, name string) (core.InFile, error)
 	StopChat(ctx context.Context, projectID string) error
@@ -47,6 +47,7 @@ func (s *Server) projectChat(w http.ResponseWriter, r *http.Request) {
 // the client ending the request does not stop the answer.
 func (s *Server) askProjectChat(w http.ResponseWriter, r *http.Request) {
 	var in struct {
+		ID    string   `json:"id"`
 		Text  string   `json:"text"`
 		Files []string `json:"files"`
 	}
@@ -74,7 +75,7 @@ func (s *Server) askProjectChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.streamAnswer(w, r, func(emit func(core.AsideEvent)) error {
-		return c.AskChat(r.Context(), r.PathValue("id"), in.Text, files, emit)
+		return c.AskChat(r.Context(), r.PathValue("id"), in.ID, in.Text, files, emit)
 	})
 }
 

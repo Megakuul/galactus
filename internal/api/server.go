@@ -21,6 +21,7 @@ import (
 	"runtime/debug"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/megakuul/galactus/internal/access"
@@ -210,6 +211,7 @@ type Server struct {
 	apiMux  *http.ServeMux
 
 	now       func() time.Time
+	answering keyLocks // once.go
 	heartbeat time.Duration
 	// deltaFlush is how long streaming pieces are collected per client
 	// before they are sent as one event.
@@ -217,7 +219,9 @@ type Server struct {
 
 	ctx    context.Context
 	cancel context.CancelFunc
-	wg     sync.WaitGroup
+	// stopping: galactusd shuts down, see Stopping.
+	stopping atomic.Bool
+	wg       sync.WaitGroup
 }
 
 // New validates the configuration, loads (or creates) the auth and push
@@ -316,6 +320,10 @@ func hostOnly(hostport string) string {
 	}
 	return strings.TrimSuffix(h, ".")
 }
+
+// Stopping says that galactusd is about to shut down: terminals that end from
+// now on do so for that reason, and their pages connect again.
+func (s *Server) Stopping() { s.stopping.Store(true) }
 
 // Close stops the push notifier and the session janitor and ends every live
 // stream. The handler must not be used afterwards.
@@ -432,6 +440,13 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request) {
 	// What the request starts or creates is the user's: the session
 	// manager and the node service read it from here.
 	ctx = core.WithActor(ctx, sess.user.ID)
+	if key := r.Header.Get("Idempotency-Key"); key != "" {
+		if len(key) > core.MaxRequestKey {
+			httpError(w, http.StatusBadRequest, "the Idempotency-Key is too long")
+			return
+		}
+		ctx = core.WithRequestKey(ctx, key)
+	}
 	serveMux(s.apiMux, w, r.WithContext(ctx))
 }
 
@@ -678,6 +693,12 @@ var empty = struct{}{}
 func (s *Server) writeErr(w http.ResponseWriter, r *http.Request, err error) {
 	var tooBig *http.MaxBytesError
 	status := http.StatusInternalServerError
+	if s.stopping.Load() && (!isUnsafeMethod(r.Method) || r.Header.Get("Idempotency-Key") != "") {
+		// Whatever went wrong, the stop may have caused it: a connection to a
+		// server that it closed looks like any other failure. The request is
+		// known when it is sent again, and gets the real answer then.
+		err = fmt.Errorf("%w: %v", core.ErrRestarting, err)
+	}
 	switch {
 	case errors.Is(err, core.ErrNotFound):
 		status = http.StatusNotFound
@@ -699,6 +720,14 @@ func (s *Server) writeErr(w http.ResponseWriter, r *http.Request, err error) {
 			Error string     `json:"error"`
 			Until *time.Time `json:"until"`
 		}{err.Error(), until})
+		return
+	case errors.Is(err, core.ErrRestarting):
+		// The UI and the CLI repeat such a request by themselves.
+		w.Header().Set("Retry-After", "2")
+		writeJSON(w, http.StatusServiceUnavailable, struct {
+			Error      string `json:"error"`
+			Restarting bool   `json:"restarting"`
+		}{err.Error(), true})
 		return
 	case errors.Is(err, core.ErrNoSpace):
 		httpError(w, http.StatusInsufficientStorage, err.Error())

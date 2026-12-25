@@ -23,6 +23,9 @@ func (s *Service) Deploy(ctx context.Context, req core.DeployRequest) (core.Depl
 	if err != nil {
 		return core.Deployment{}, err
 	}
+	if d, err := s.Get(ctx, core.RequestID(ctx, kindDeploy)); err == nil {
+		return d, nil // the same request, sent again
+	}
 	key, done := s.audit(core.AuditEntry{ClusterID: c.ID, ProjectID: req.ProjectID, SessionID: req.SessionID, Action: "deploy",
 		Detail: fmt.Sprintf("deploy project=%s ref=%s skip_backup=%t", req.ProjectID, orDash(req.Ref), req.SkipBackup)})
 	rec, lg, src, err := s.prepareDeploy(ctx, c, req)
@@ -42,9 +45,22 @@ func (s *Service) runDeployment(rec *record, lg *deployLog, okState core.Deploym
 	dep := rec.Deployment
 	s.background(func() {
 		defer s.end(rec, lg)
-		err := source(rec.run.ctx)
+		var err error
+		if s.awaitBegin(rec.run.ctx) {
+			err = source(rec.run.ctx)
+		} else {
+			err = rec.run.ctx.Err()
+		}
 		if err == nil {
-			err = s.rollout(rec, lg)
+			err = s.persist(rec.run.ctx, func(why string) {
+				lg.Printf("%s", why)
+				// It can be canceled again until the next attempt decides.
+				s.mu.Lock()
+				rec.run.settled = false
+				s.mu.Unlock()
+			}, func() error { return s.rollout(rec, lg) })
+		} else if errors.Is(err, errIsOut) {
+			err = nil
 		}
 		if err != nil {
 			ms, _ := s.clusterMachines(s.ctx, rec.ClusterID)
@@ -164,7 +180,7 @@ func (s *Service) prepareDeploy(ctx context.Context, c core.Cluster, req core.De
 		return fail(err)
 	}
 	rec := &record{
-		Deployment: core.Deployment{ID: core.NewID(), ProjectID: p.ID, ClusterID: c.ID, SessionID: req.SessionID,
+		Deployment: core.Deployment{ID: cmp.Or(core.RequestID(ctx, kindDeploy), core.NewID()), ProjectID: p.ID, ClusterID: c.ID, SessionID: req.SessionID,
 			Commit: src.commit, State: core.DeployPending, URL: url, StartedAt: s.now()},
 		Kind: kindDeploy, SkipBackup: req.SkipBackup, Services: d.Services,
 	}
@@ -378,6 +394,9 @@ func (s *Service) Rollback(ctx context.Context, projectID, clusterID, sessionID 
 	if err != nil {
 		return core.Deployment{}, err
 	}
+	if d, err := s.Get(ctx, core.RequestID(ctx, kindRollback)); err == nil {
+		return d, nil
+	}
 	key, done := s.audit(core.AuditEntry{ClusterID: c.ID, ProjectID: projectID, SessionID: sessionID, Action: "rollback", Detail: "rollback project=" + projectID})
 	rec, lg, err := s.prepareRollback(ctx, c, projectID, sessionID)
 	if err != nil {
@@ -431,7 +450,7 @@ func (s *Service) prepareRollback(ctx context.Context, c core.Cluster, projectID
 		return nil, nil, fmt.Errorf("%w: the source of commit %.12s is not kept any more; deploy it again", core.ErrConflict, to.Commit)
 	}
 	rec := &record{
-		Deployment: core.Deployment{ID: core.NewID(), ProjectID: projectID, ClusterID: c.ID, SessionID: sessionID,
+		Deployment: core.Deployment{ID: cmp.Or(core.RequestID(ctx, kindRollback), core.NewID()), ProjectID: projectID, ClusterID: c.ID, SessionID: sessionID,
 			Commit: to.Commit, State: core.DeployPending, URL: s.projectURL(projectID, c.ID), StartedAt: s.now(), Rollback: true},
 		Kind: kindRollback, Services: to.Services,
 	}
@@ -456,11 +475,16 @@ func (s *Service) sourcePath(projectID, commit string) string {
 	return filepath.Join(s.sourcesDir(), projectID+"-"+commit+".tar")
 }
 
+func (s *Service) hasSource(projectID, commit string) bool {
+	_, err := os.Stat(s.sourcePath(projectID, commit))
+	return err == nil
+}
+
 func (s *Service) saveSource(ctx context.Context, projectID string, src source) error {
-	path := s.sourcePath(projectID, src.commit)
-	if _, err := os.Stat(path); err == nil {
+	if s.hasSource(projectID, src.commit) {
 		return nil
 	}
+	path := s.sourcePath(projectID, src.commit)
 	if err := mkPrivateDir(s.sourcesDir()); err != nil {
 		return err
 	}
@@ -535,7 +559,7 @@ func (s *Service) checkMove(ctx context.Context, id string, req core.MoveRequest
 	case req.FromBackup && !v.Spec.Persistent:
 		err = invalidf("%s has no data, so there is nothing to take from a backup", v.Name)
 	case req.FromBackup && !down && !s.lookedAt(from.ID):
-		err = fmt.Errorf("%w: Galactus has just started and does not know yet whether %s answers; try again in a minute", core.ErrConflict, from.Name)
+		err = s.notLooked(from.Name)
 	case req.FromBackup && !down:
 		err = fmt.Errorf("%w: %s answers, so %s can move with its current data; to go back to a backup, restore it", core.ErrConflict, from.Name, v.Name)
 	case !req.FromBackup && v.Spec.Persistent && down:
@@ -560,6 +584,12 @@ func (s *Service) checkMove(ctx context.Context, id string, req core.MoveRequest
 	return
 }
 
+// notLooked: a galactusd that has just started has not asked the machine yet.
+// The page waits and asks again.
+func (s *Service) notLooked(name string) error {
+	return fmt.Errorf("%w: it does not know yet whether %s answers", core.ErrRestarting, name)
+}
+
 func (s *Service) lookedAt(machineID string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -567,19 +597,16 @@ func (s *Service) lookedAt(machineID string) bool {
 }
 
 func (s *Service) MoveService(ctx context.Context, id string, req core.MoveRequest) error {
+	if s.asked(ctx, core.RequestID(ctx, workMove)) != nil {
+		return nil
+	}
 	v, _, to, err := s.checkMove(ctx, id, req)
 	if err != nil {
 		return err
 	}
 	req.MachineID = to.ID
-	if err := s.acquire(hold{v.ClusterID, v.ProjectID}, "a move of "+v.Name); err != nil {
-		return err
-	}
-	s.background(func() {
-		defer s.release(hold{v.ClusterID, v.ProjectID})
-		_ = s.move(v.ID, req, "asked by the user")
-	})
-	return nil
+	_, err = s.begin(ctx, work{Kind: workMove, ClusterID: v.ClusterID, ProjectID: v.ProjectID, ServiceID: v.ID, Name: v.Name, Move: req})
+	return err
 }
 
 // moveNow moves a service and returns when that is done.
@@ -592,10 +619,26 @@ func (s *Service) moveNow(id string, req core.MoveRequest, why string) error {
 		return err
 	}
 	defer s.release(hold{v.ClusterID, v.ProjectID})
-	return s.move(id, req, why)
+	return s.move(id, req, why, nil)
 }
 
-func (s *Service) move(id string, req core.MoveRequest, why string) error {
+// move moves a service. w is set for a move somebody asked for, which goes on
+// after a break; one that Galactus wants is planned anew by evacuate.
+func (s *Service) move(id string, req core.MoveRequest, why string, w *work) error {
+	if w != nil && w.Restarts > 0 {
+		// It may have been through already.
+		if v, _, err := s.clusterServiceByID(s.ctx, id); err == nil && v.MachineID == req.MachineID {
+			return nil
+		}
+		why += ", taken up after a restart of Galactus"
+	}
+	if w != nil && req.FromBackup {
+		// Whether the old machine is there decides.
+		if v, _, err := s.clusterServiceByID(s.ctx, id); err == nil {
+			for i := 0; i < 120 && !s.lookedAt(v.MachineID) && s.sleep(s.ctx, time.Second); i++ {
+			}
+		}
+	}
 	s.mu.Lock()
 	s.clusterBusy[id] = true
 	s.mu.Unlock()
@@ -614,7 +657,13 @@ func (s *Service) move(id string, req core.MoveRequest, why string) error {
 	_, done := s.audit(core.AuditEntry{ClusterID: v.ClusterID, ProjectID: v.ProjectID, Action: "move", Detail: detail})
 	if err == nil {
 		log := &tailBuffer{max: 4000}
-		if err = s.moveTo(s.ctx, v, from, to, req.FromBackup, log); err != nil {
+		once := func() error { return s.moveTo(withMark(s.ctx, v.ID), v, from, to, req.FromBackup, log) }
+		if w == nil {
+			err = once()
+		} else {
+			err = s.persist(s.ctx, func(string) {}, once)
+		}
+		if err != nil {
 			if out := strings.TrimSpace(log.String()); out != "" {
 				err = fmt.Errorf("%w\n%s", err, out)
 			}
@@ -717,6 +766,15 @@ func (s *Service) moveTo(ctx context.Context, v clusterService, from, to cluster
 	if to, err = s.place(slices.DeleteFunc(slices.Clone(ms), func(m clusterMachine) bool { return m.ID != to.ID }), svcs, v.Name, v.Spec.MemoryMB, ""); err != nil {
 		return err
 	}
+	if v.Spec.Persistent {
+		// A move that broke off may still be writing there.
+		sctx, cancel := context.WithTimeout(ctx, s.tm.probe)
+		err := s.rem.stop(sctx, to, v.ID, log)
+		cancel()
+		if err != nil {
+			return err
+		}
+	}
 	next := slices.Clone(svcs)
 	i := slices.IndexFunc(next, func(o clusterService) bool { return o.ID == v.ID })
 	if i < 0 || next[i].StorePath != v.StorePath || next[i].MachineID != v.MachineID {
@@ -736,7 +794,7 @@ func (s *Service) moveTo(ctx context.Context, v clusterService, from, to cluster
 		if _, _, down := s.machineDown(from.ID); !down {
 			return back(errAnswers)
 		}
-		if err := s.restoreData(ctx, v, to, snapshot.ID, false, log); err != nil {
+		if err := s.restoreData(ctx, v, to, snapshot.ID, false, nil, log); err != nil {
 			return back(err)
 		}
 		// All this takes a while, and its real data beats any backup.
@@ -846,11 +904,16 @@ func (s *Service) backupBeforeRollout(ctx context.Context, rec *record, lg *depl
 			lg.Printf("backup of %s skipped on request (skip_backup)", v.Name)
 			continue
 		}
+		if slices.Contains(rec.BackedUp, v.ID) {
+			continue
+		}
 		s.setState(rec, core.DeployBackingUp)
 		lg.Printf("backing up %s", v.Name)
 		if _, err := s.backupService(ctx, v, ms, "pre-deploy", lg); err != nil {
 			return fmt.Errorf("the backup of %s before the deploy failed: %w (nothing was changed)", v.Name, err)
 		}
+		rec.BackedUp = append(rec.BackedUp, v.ID)
+		s.save(rec)
 	}
 	return nil
 }
@@ -946,7 +1009,7 @@ func (s *Service) ServiceSnapshots(ctx context.Context, id string) ([]core.Backu
 
 // restoreData puts a snapshot in the place of v's data on m. live says that v
 // runs there and has to be stopped and started around it.
-func (s *Service) restoreData(ctx context.Context, v clusterService, m clusterMachine, snapshot string, live bool, log io.Writer) error {
+func (s *Service) restoreData(ctx context.Context, v clusterService, m clusterMachine, snapshot string, live bool, step func(string), log io.Writer) error {
 	creds, err := s.storedBackups()
 	if err != nil {
 		return err
@@ -958,14 +1021,19 @@ func (s *Service) restoreData(ctx context.Context, v clusterService, m clusterMa
 	ctx, cancel := context.WithTimeout(ctx, s.tm.backup)
 	defer cancel()
 	out := &tailBuffer{max: 4000}
-	if err := s.rem.restore(ctx, m, serviceBackup(v, "pre-restore", creds), snapshot, unit, out); err != nil {
-		fmt.Fprintln(log, redact(out.String(), creds.secrets()))
-		return fmt.Errorf("restoring the data of %s: %w", v.Name, err)
+	if err := s.rem.restore(ctx, m, serviceBackup(v, "pre-restore", creds), snapshot, unit, step, out); err != nil {
+		said := redact(out.String(), creds.secrets())
+		fmt.Fprintln(log, said)
+		return &restoreError{fmt.Errorf("restoring the data of %s: %w", v.Name, err), said}
 	}
 	return nil
 }
 
 func (s *Service) RestoreService(ctx context.Context, id, snapshotID string) error {
+	asked := core.RequestID(ctx, workRestore)
+	if s.asked(ctx, asked) != nil {
+		return nil // under way or over: its record says how it went
+	}
 	v, m, err := s.clusterServiceByID(ctx, id)
 	if err != nil {
 		return err
@@ -985,64 +1053,72 @@ func (s *Service) RestoreService(ctx context.Context, id, snapshotID string) err
 	if len(list) != 1 {
 		return fmt.Errorf("no single snapshot %q of %s: %w", snapshotID, v.Name, core.ErrNotFound)
 	}
-	if err := s.acquire(hold{v.ClusterID, v.ProjectID}, "a restore of "+v.Name); err != nil {
-		return err
+	err = s.beginRestore(ctx, v, core.ServiceRestore{Snapshot: list[0].ID, Backup: list[0].Time.UTC(), SizeBytes: list[0].Size, Step: core.RestoreSave}, nil)
+	if err == nil && asked != "" {
+		s.putWork(&work{ID: asked, Kind: workRestore, ServiceID: v.ID, Ended: s.now()})
 	}
-	defer s.release(hold{v.ClusterID, v.ProjectID})
-	// Held, because a look at the machine would start the stopped service.
-	unlock, err := s.lockClusterSoon(ctx, v.ClusterID)
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	_, done := s.audit(core.AuditEntry{ClusterID: v.ClusterID, ProjectID: v.ProjectID, Action: "restore", Detail: v.Name + " snapshot=" + snapshotID})
-	note := "the data before it is saved"
-	if _, err := s.backupService(ctx, v, []clusterMachine{m}, "pre-restore", io.Discard); err != nil {
-		note = "WARNING: the data before it could not be saved: " + lastLine(err.Error())
-	}
-	log := &tailBuffer{max: 4000}
-	if err = s.restoreData(ctx, v, m, list[0].ID, true, log); err == nil {
-		err = s.checkHealth(ctx, []clusterMachine{m}, []clusterService{v}, log)
-	}
-	if err != nil {
-		done("failed: " + err.Error() + "; " + note)
-		return fmt.Errorf("%w (%s)\n%s", err, note, strings.TrimSpace(log.String()))
-	}
-	done("restored; " + note)
-	return nil
+	return err
 }
 
 // Backup saves the data of all persistent services of a project in a cluster
 // and returns the last snapshot.
 func (s *Service) Backup(ctx context.Context, projectID, clusterID, sessionID string) (core.BackupSnapshot, error) {
-	c, err := s.clusterNamed(ctx, clusterID)
-	if err != nil {
-		return core.BackupSnapshot{}, err
-	}
-	ms, svcs, err := s.clusterRecords(ctx, c.ID)
-	if err != nil {
-		return core.BackupSnapshot{}, err
-	}
-	svcs = slices.DeleteFunc(mine(svcs, projectID), func(v clusterService) bool { return !v.Spec.Persistent })
-	if len(svcs) == 0 {
-		return core.BackupSnapshot{}, invalidf("no service of this project in the cluster %s is persistent: there is nothing to back up", c.Name)
-	}
-	h := hold{c.ID, projectID}
-	if err := s.acquire(h, "a backup"); err != nil {
-		return core.BackupSnapshot{}, err
-	}
-	defer s.release(h)
-	_, done := s.audit(core.AuditEntry{ClusterID: c.ID, ProjectID: projectID, SessionID: sessionID, Action: "backup", Detail: "backup project=" + projectID})
-	var last core.BackupSnapshot
-	for _, v := range svcs {
-		if last, err = s.backupService(ctx, v, ms, "manual", io.Discard); err != nil {
-			err = fmt.Errorf("%s: %w", v.Name, err)
-			done("failed: " + err.Error())
-			return last, err
+	w := s.asked(ctx, core.RequestID(ctx, workBackup))
+	if w == nil {
+		c, err := s.clusterNamed(ctx, clusterID)
+		if err != nil {
+			return core.BackupSnapshot{}, err
+		}
+		svcs, err := s.clusterServices(ctx, c.ID)
+		if err != nil {
+			return core.BackupSnapshot{}, err
+		}
+		if !slices.ContainsFunc(mine(svcs, projectID), func(v clusterService) bool { return v.Spec.Persistent }) {
+			return core.BackupSnapshot{}, invalidf("no service of this project in the cluster %s is persistent: there is nothing to back up", c.Name)
+		}
+		if w, err = s.begin(ctx, work{Kind: workBackup, ClusterID: c.ID, ProjectID: projectID, SessionID: sessionID}); err != nil {
+			return core.BackupSnapshot{}, err
 		}
 	}
-	done("snapshot " + last.ID)
-	return last, nil
+	err := s.wait(ctx, w)
+	if err != nil {
+		return core.BackupSnapshot{}, err
+	}
+	return w.Last, nil
+}
+
+func (s *Service) backupProject(w *work) error {
+	ctx := withMark(s.ctx, w.ID)
+	ms, svcs, err := s.clusterRecords(ctx, w.ClusterID)
+	if err != nil {
+		return err
+	}
+	_, done := s.audit(core.AuditEntry{ClusterID: w.ClusterID, ProjectID: w.ProjectID, SessionID: w.SessionID, Action: "backup", Detail: "backup project=" + w.ProjectID})
+	for _, v := range mine(svcs, w.ProjectID) {
+		if _, ok := w.Done[v.ID]; ok || !v.Spec.Persistent {
+			continue
+		}
+		var snap core.BackupSnapshot
+		err := s.persist(ctx, func(string) {}, func() (err error) {
+			snap, err = s.backupService(ctx, v, ms, "manual", io.Discard)
+			return err
+		})
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err != nil {
+			err = fmt.Errorf("%s: %w", v.Name, err)
+			done("failed: " + err.Error())
+			return err
+		}
+		if w.Done == nil {
+			w.Done = map[string]core.BackupSnapshot{}
+		}
+		w.Done[v.ID], w.Last = snap, snap
+		s.putWork(w)
+	}
+	done("snapshot " + w.Last.ID)
+	return nil
 }
 
 func (s *Service) Snapshots(ctx context.Context, projectID, clusterID string) ([]core.BackupSnapshot, error) {

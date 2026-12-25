@@ -353,6 +353,7 @@ func (s *server) routes(mux *http.ServeMux) {
 	})
 	s.autoIdeaRoutes(api)
 	s.cleanupRoutes(api)
+	s.atLimitRoutes(api)
 	s.followUpRoutes(api)
 	api("GET /server", func(r *http.Request) (any, error) { return s.serverStatus(), nil })
 	s.diskRoutes(api)
@@ -559,7 +560,8 @@ func (s *server) routes(mux *http.ServeMux) {
 		}
 		id := core.NewID()
 		a := &core.Account{ID: id, Provider: in.Provider, Label: strings.TrimSpace(in.Label),
-			ConfigDir: "/var/lib/galactus/accounts/" + id, Usage: core.Usage{WindowPercent: -1, WeeklyPercent: -1}}
+			KeepWindow: in.Provider == core.AgentClaude || in.Provider == core.AgentCodex,
+			ConfigDir:  "/var/lib/galactus/accounts/" + id, Usage: core.Usage{WindowPercent: -1, WeeklyPercent: -1}}
 		s.accounts[id] = a
 		s.own(r, kindAccount, id)
 		s.publish(core.TopicAccount, a)

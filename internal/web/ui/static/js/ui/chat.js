@@ -44,6 +44,8 @@ function build() {
   let abort = null;   // set while an answer is followed
   let asking = false; // an answer is being written
   let turn = 0;       // counts loads, so that a late one is dropped
+  // A question of which it is not known that Galactus has it: {project, id, text, sent}.
+  let unsure = null;
 
   const thread = h('div', { class: 'aside-thread', role: 'log', aria: { label: 'Project chat', live: 'polite' } });
   const input = h('textarea', { class: 'aside-input', rows: '1', placeholder: 'Ask about this project…', aria: { label: 'Question about the project' }, enterkeyhint: 'send' });
@@ -134,10 +136,13 @@ function build() {
     }
     // Asked meanwhile, or another project was picked.
     if (mine !== turn) return;
+    const again = unsure && unsure.project === project && !chat.messages.some((m) => m.id === unsure.id) ? unsure : null;
+    if (unsure && unsure.project === project && !again) { settle(unsure); unsure = null; }
     thread.replaceChildren(...(chat.messages.length ? chat.messages.map(message) : [intro()]));
     const last = chat.messages[chat.messages.length - 1];
     if (chat.busy) stream('Thinking…', (onEvent, o) => api.projects.followChat(project, onEvent, o));
-    else if (last && last.role === 'user') thread.append(answerDone('', 'This was not answered: Galactus was restarted. Ask again.'));
+    else if (again) put(again); // it got lost on the way
+    else if (last && last.role === 'user') thread.append(answerDone('', 'This was never answered.'));
     toEnd();
   }
 
@@ -155,13 +160,14 @@ function build() {
       await request((ev) => { if (ev.done || ev.error) ended = true; view.event(ev); }, { signal: ctl.signal });
     } catch (e) { err = e; }
     if (mine !== turn) return err; // another chat is shown by now
-    abort = null;
-    busy(false);
     if (!ended && !(err && err.status)) {
-      // The connection was lost, not the answer.
+      // The connection was lost, not the answer: it goes on, or the next
+      // Galactus writes it. Until then this looks like the wait it is.
       setTimeout(() => { if (mine === turn && open) load(); }, 1500);
       return err;
     }
+    abort = null;
+    busy(false);
     view.finish(err, 'The question could not be asked.');
     if (open && !matchMedia('(pointer: coarse)').matches) input.focus();
     return err;
@@ -176,19 +182,32 @@ function build() {
     prefs.drafts.set(`chat.${project}`, '');
     turn++;
     thread.querySelector('.aside-intro')?.remove();
-    const id = project;
+    put({ project, id: api.requestKey(), text, sent });
+  }
+
+  // Sends a question. Its ID lets it be sent again when the connection broke
+  // before it was clear whether it had arrived.
+  async function put(q) {
     // The pictures are still here; the server's copies come with the next load.
-    thread.append(questionBubble(text, sentFiles(sent)));
-    const err = await stream('Reading the project…', (onEvent, o) => api.projects.askChat(id, text, sent.map((f) => f.ref), onEvent, o));
+    thread.append(questionBubble(q.text, sentFiles(q.sent)));
+    unsure = q;
+    const err = await stream('Reading the project…', (onEvent, o) => api.projects.askChat(q.project, q.id, q.text, q.sent.map((f) => f.ref),
+      (ev) => { if (unsure === q) unsure = null; onEvent(ev); }, o));
     if (err && err.status) {
       // Refused: nothing was asked, so what was attached goes back to the box.
-      files.put(sent);
-      if (!input.value && project === id) { input.value = text; input.dispatchEvent(new Event('input')); }
+      if (unsure === q) unsure = null;
+      files.put(q.sent);
+      if (!input.value && project === q.project) { input.value = q.text; input.dispatchEvent(new Event('input')); }
       return;
     }
     // Leaving the chat ends only the listening, perhaps before the server took
     // the files; it drops them itself then.
-    if (!err) for (const f of sent) { api.attachments.discard(f.ref); if (f.url) URL.revokeObjectURL(f.url); }
+    if (!err) settle(q);
+  }
+
+  function settle(q) {
+    for (const f of q.sent) { api.attachments.discard(f.ref); if (f.url) URL.revokeObjectURL(f.url); }
+    q.sent = [];
   }
 
   async function clear() {

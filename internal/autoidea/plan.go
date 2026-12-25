@@ -118,6 +118,68 @@ func expect(u core.Usage, n int, now time.Time) core.Usage {
 	return u
 }
 
+// ideaNeeds is what an account must have left, in percent, to be given an
+// idea because its allowance is about to lapse.
+const ideaNeeds = windowPerSession + minLeft
+
+// lapsing returns the account of can whose allowance is the most in danger of
+// being lost at a reset: picked, the choice of the rule for all sessions,
+// unless another of at least its size would have to be used up faster until
+// its week resets. Weeks count first, because what a window loses can still
+// be used in a later one of the same week; among accounts whose weeks are
+// about equally urgent the window decides. n is the number of sessions at
+// work on an account.
+func lapsing(can []core.Account, picked int, n func(core.Account) int, now time.Time) int {
+	size := func(a core.Account) float64 {
+		if s := a.KnownSize(); s > 0 {
+			return s
+		}
+		return 1
+	}
+	// rate is what would have to be used per hour to lose nothing.
+	rate := func(a core.Account, used float64, resets time.Time, length time.Duration, none bool) float64 {
+		if none {
+			return 0
+		}
+		ahead := length
+		if resets.After(now) {
+			ahead = min(max(resets.Sub(now), 10*time.Minute), length)
+		} else if !resets.IsZero() {
+			used = 0
+		}
+		if used < 0 {
+			used = unknownPercent
+		}
+		return size(a) * max(100-used, 0) / ahead.Hours()
+	}
+	week, window := make([]float64, len(can)), make([]float64, len(can))
+	for i, a := range can {
+		u := expect(a.Spendable(now), n(a), now)
+		if i != picked && (size(a) < size(can[picked]) || u.Free(now) < ideaNeeds) {
+			week[i] = -1
+			continue
+		}
+		// The reset is the account's own; expect forgets one that has passed.
+		week[i] = rate(a, u.WeeklyPercent, u.WeeklyResets, weekPeriod, u.NoWeekly)
+		window[i] = rate(a, u.WindowPercent, u.WindowResets, windowPeriod, u.NoWindow)
+	}
+	// A difference has to be clear before it overrules the usual choice.
+	const clear = 1.25
+	best := picked
+	for i := range can {
+		if week[i] > week[picked]*clear && week[i] > week[best] {
+			best = i
+		}
+	}
+	urgent := best
+	for i := range can {
+		if week[i]*clear >= week[urgent] && window[i] > window[best]*clear {
+			best = i
+		}
+	}
+	return best
+}
+
 // room returns why the user's machines or the control plane cannot carry one
 // more session beside the working ones, "" if they can. Whoever has no
 // machine works on the control plane alone. Machines on battery do not count:

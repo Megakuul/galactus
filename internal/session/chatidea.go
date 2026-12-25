@@ -149,23 +149,40 @@ func cutIdea(text string) (body, behind string, closed bool) {
 	return "", "", false
 }
 
-// addIdeas files what the user had written down, as the user's own ideas.
-// It returns what went wrong, "" when nothing did.
-func (c *chatRun) addIdeas(ctx context.Context, ideas []core.Idea) (added []core.ChatIdea, problem string) {
+// planIdeas makes of what the answer wants written down the user's own ideas,
+// with the IDs they will have, and says what is left out.
+func (c *chatRun) planIdeas(ctx context.Context) (ideas []core.Idea, problem string) {
+	ideas = c.ideas
 	if n := len(ideas) - maxChatIdeas; n > 0 {
 		ideas = ideas[:maxChatIdeas]
 		problem = fmt.Sprintf("Only the first %d ideas were written down; %d are missing.", maxChatIdeas, n)
 	}
+	for i := range ideas {
+		ideas[i].ID, ideas[i].ProjectID, ideas[i].UserID, ideas[i].Source = core.NewID(), c.project.ID, core.Actor(ctx), "chat"
+	}
+	return ideas, problem
+}
+
+// fileIdeas adds the ideas that are not in the inbox yet. It returns those
+// that are there, and what went wrong, "" when nothing did.
+func (m *Manager) fileIdeas(ctx context.Context, projectID string, ideas []core.Idea) (added []core.ChatIdea, problem string) {
+	if len(ideas) == 0 {
+		return nil, ""
+	}
+	have := map[string]bool{}
+	there, err := m.deps.Inbox.Ideas(ctx, projectID, false)
+	for _, i := range there {
+		have[i.ID] = true
+	}
 	for _, i := range ideas {
-		i.ProjectID, i.UserID, i.Source = c.project.ID, core.Actor(ctx), "chat"
-		got, err := c.m.deps.Inbox.AddIdea(ctx, i)
+		if err == nil && !have[i.ID] {
+			_, err = m.deps.Inbox.AddIdea(ctx, i)
+		}
 		if err != nil {
-			c.m.log.Error("session: cannot add an idea from a project chat", "project", c.project.Slug, "err", err)
+			m.log.Error("session: cannot add an idea from a project chat", "project", projectID, "err", err)
 			return added, fmt.Sprintf("%d of %d ideas could not be written down: %v", len(ideas)-len(added), len(ideas), err)
 		}
-		idea := core.ChatIdea{ID: got.ID, Text: got.Text, Priority: got.Priority}
-		added = append(added, idea)
-		c.answer.emit(AsideEvent{Idea: &idea})
+		added = append(added, core.ChatIdea{ID: i.ID, Text: i.Text, Priority: i.Priority})
 	}
-	return added, problem
+	return added, ""
 }

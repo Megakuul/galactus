@@ -213,10 +213,19 @@ func (s *Service) Clusters(ctx context.Context) ([]core.ClusterView, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	failed := ""
+	for _, m := range ms {
+		if s.updatesBack[m.ID] {
+			failed = m.Name
+		}
+	}
 	for _, m := range ms {
 		seen, looked := s.clusterSeen[m.ID]
 		m.Reachable, m.LastSeen, m.Error = looked && seen.err == "", seen.ok, cmp.Or(seen.err, seen.trouble)
-		m.Update = seen.update
+		m.Update, m.UpdateDetail, m.UpdateRetryAt = seen.update, seen.updateDetail, seen.updateRetry
+		if m.Update == core.SystemUpdateOff && failed != "" && !s.updatesBack[m.ID] {
+			m.UpdateDetail = "waits until the update works on " + failed
+		}
 		m.Gone = s.goneLocked(m.ID)
 		if v := at[m.ClusterID]; v != nil {
 			v.Machines = append(v.Machines, m)
@@ -225,6 +234,9 @@ func (s *Service) Clusters(ctx context.Context) ([]core.ClusterView, error) {
 	for _, c := range svcs {
 		seen := s.clusterSeen[c.MachineID]
 		c.Moving = s.clusterBusy[c.ID]
+		if r, ok := s.restores[c.ID]; ok && (r.EndedAt.IsZero() || c.UpdatedAt.Before(r.EndedAt)) {
+			c.Restore = &r
+		}
 		switch {
 		case seen.err != "":
 			c.State = core.ServiceDown
@@ -332,10 +344,14 @@ func (s *Service) JoinCluster(ctx context.Context, req core.ClusterJoin) (cluste
 	if req.Port == 0 {
 		req.Port = 22
 	}
+	id := core.RequestID(ctx, "machine")
+	if old := (clusterMachine{}); id != "" && kvGetJSON(ctx, s.store, nsClusterMachines, id, &old) == nil {
+		return old, nil // the answer to the first request got lost
+	}
 	if err := s.checkJoin(ctx, req); err != nil {
 		return clusterMachine{}, err
 	}
-	m := clusterMachine{ID: core.NewID(), ClusterID: req.ClusterID, Name: req.Name, Host: req.Host, Port: req.Port, KeyID: req.KeyID, CreatedAt: s.now()}
+	m := clusterMachine{ID: cmp.Or(id, core.NewID()), ClusterID: req.ClusterID, Name: req.Name, Host: req.Host, Port: req.Port, KeyID: req.KeyID, CreatedAt: s.now()}
 	_, done := s.audit(core.AuditEntry{ClusterID: m.ClusterID, Action: "add machine", Detail: fmt.Sprintf("%s (%s)", m.Name, m.Host)})
 	m, err := s.join(ctx, m, req)
 	if err != nil {
@@ -418,6 +434,7 @@ func (s *Service) forgetMachine(ctx context.Context, m clusterMachine) {
 	s.mu.Lock()
 	delete(s.clusterSeen, m.ID)
 	s.mu.Unlock()
+	_ = s.store.KVDelete(context.WithoutCancel(ctx), nsSilent, m.ID)
 	_ = s.store.KVDelete(context.WithoutCancel(ctx), nsClusterMachines, m.ID)
 }
 
@@ -736,10 +753,21 @@ func (s *Service) syncEach(ctx context.Context, ms []clusterMachine, spec func(c
 	return errs
 }
 
+// nsSilent has how long a machine that does not answer has been silent, for
+// the next galactusd.
+const nsSilent = "deploy.silent"
+
 func (s *Service) saw(id string, said machineReport, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	v := s.clusterSeen[id]
+	defer func(was machineSeen) {
+		if v.err != "" {
+			_ = kvPutJSON(s.ctx, s.store, nsSilent, id, s.now().Sub(v.ok))
+		} else if was.err != "" || !was.looked {
+			_ = s.store.KVDelete(s.ctx, nsSilent, id)
+		}
+	}(v)
 	v.looked, v.trouble = true, ""
 	switch {
 	case err == nil:
@@ -1065,17 +1093,19 @@ func (s *Service) checkHealth(ctx context.Context, ms []clusterMachine, svcs []c
 
 // ------------------------------------------------------------ the lookout
 
-func (s *Service) background(f func()) {
+// background runs f unless the service is closed, which it reports.
+func (s *Service) background(f func()) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.ctx.Err() != nil {
-		return
+		return false
 	}
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
 		f()
 	}()
+	return true
 }
 
 // startCluster looks at the machines from now on, again and again.
@@ -1086,8 +1116,11 @@ func (s *Service) startCluster() {
 	if ms, err := s.clusterMachines(s.ctx, ""); err == nil {
 		s.mu.Lock()
 		for _, m := range ms {
-			// Silence counts from here, not from before a restart.
-			s.clusterSeen[m.ID] = machineSeen{ok: s.now()}
+			// A restart does not start the clock again, but the time nobody
+			// looked does not count as silence.
+			var silent time.Duration
+			_ = kvGetJSON(s.ctx, s.store, nsSilent, m.ID, &silent)
+			s.clusterSeen[m.ID] = machineSeen{ok: s.now().Add(-silent)}
 		}
 		s.mu.Unlock()
 	}
@@ -1095,6 +1128,7 @@ func (s *Service) startCluster() {
 		last := ""
 		for {
 			s.look()
+			s.setUpUpdates()
 			if v, err := s.Clusters(s.ctx); err == nil {
 				for _, c := range v {
 					for i := range c.Machines {

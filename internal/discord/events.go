@@ -3,6 +3,7 @@ package discord
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -143,7 +144,7 @@ func (b *Bot) onLoginLost(ctx context.Context, a core.Account) {
 	}
 	text := fmt.Sprintf("%s 🔑 The %s account **%s** has lost its login. It gets no work until you log it in again in the web UI under Accounts.",
 		b.userMention(), a.Provider, label)
-	b.postInbox(ctx, text, "lost login of account "+a.ID)
+	b.post(ctx, "login:"+a.ID, outboxPost{Text: text})
 }
 
 // onGuard tells in the inbox what the guard stopped. The message itself is
@@ -157,7 +158,7 @@ func (b *Bot) onGuard(ctx context.Context, g core.GuardReport) {
 	if g.Blocked {
 		text = fmt.Sprintf("%s 🛡️ **%s** was blocked", b.userMention(), who)
 	}
-	b.postInbox(ctx, text+": "+g.Reason+"\nSee Settings > Security reports in the web UI.", "guard report "+g.ID)
+	b.post(ctx, "guard:"+g.ID, outboxPost{Text: text + ": " + g.Reason + "\nSee Settings > Security reports in the web UI."})
 }
 
 // postInbox posts to the inbox channel, which is made again if it is gone. It
@@ -202,10 +203,13 @@ func orNow(t, now time.Time) time.Time {
 	return t
 }
 
-func (b *Bot) turnOf(sid string) *turn {
+func (b *Bot) turnOf(ctx context.Context, sid string) *turn {
 	t := b.turns[sid]
 	if t == nil {
 		t = &turn{}
+		if st, err := b.kvGet(ctx, nsSessionState, sid); err == nil {
+			t.state = core.SessionState(st)
+		}
 		b.turns[sid] = t
 	}
 	return t
@@ -222,14 +226,14 @@ func (b *Bot) onSessionEvent(ctx context.Context, e core.Event) {
 		if json.Unmarshal(e.Data, &d) == nil && strings.TrimSpace(d.Text) != "" {
 			// Only the last assistant text before the turn ends is posted;
 			// text before a tool call is narration, not the answer.
-			t := b.turnOf(e.SessionID)
+			t := b.turnOf(ctx, e.SessionID)
 			t.text, t.seq = d.Text, e.Seq
 		}
 	case core.EventDelta:
 		// Ignored even if a publisher puts deltas on this topic: posting
 		// them would flood the phone and duplicate the final message.
 	case core.EventUser:
-		t := b.turnOf(e.SessionID)
+		t := b.turnOf(ctx, e.SessionID)
 		t.text, t.seq = "", 0
 	case core.EventState:
 		var d struct {
@@ -246,13 +250,14 @@ func (b *Bot) onSessionEvent(ctx context.Context, e core.Event) {
 // onState posts the end of a turn and state changes the user cares about.
 // Both TopicSessionState and state events lead here; repeats are dropped.
 func (b *Bot) onState(ctx context.Context, sid string, st core.SessionState, detail string, until time.Time, seq int64) {
-	t := b.turnOf(sid)
+	t := b.turnOf(ctx, sid)
 	if t.state == st {
 		return
 	}
 	prev := t.state
 	t.state = st
 	if st == core.SessionRunning {
+		b.keepState(ctx, sid, st)
 		return
 	}
 
@@ -288,7 +293,7 @@ func (b *Bot) onState(ctx context.Context, sid string, st core.SessionState, det
 			line += ": " + truncate(detail, 500)
 		}
 	case core.SessionLimited:
-		line = b.userMention() + " ⏳ **Usage limit reached**" + b.limitLifts(ctx, sid, detail, until)
+		line = b.userMention() + " ⏳ **Usage limit reached**" + b.limitLifts(ctx, sid, detail, until) + b.freeElsewhere(ctx, sid)
 	case core.SessionPaused:
 		line, mention = "-# ⏸️ Session paused.", false
 	case core.SessionClosed:
@@ -297,13 +302,20 @@ func (b *Bot) onState(ctx context.Context, sid string, st core.SessionState, det
 		// The question itself is posted with a mention; nothing more here.
 	}
 	if text == "" && line == "" {
+		b.keepState(ctx, sid, st)
 		return
 	}
 	chunks, file := turnMessages(text, line)
 	if _, err := b.postToSessionFile(ctx, sid, chunks, mention, file); err != nil {
 		b.log.Warn("post turn", "session", sid, "err", err)
+		if errors.Is(err, core.ErrNotFound) {
+			b.keepState(ctx, sid, st)
+		} else {
+			t.state = prev // catchUp posts it
+		}
 		return
 	}
+	b.keepState(ctx, sid, st)
 	if tseq > 0 {
 		if err := b.kvPut(ctx, nsSessionSeq, sid, strconv.FormatInt(tseq, 10)); err != nil {
 			b.log.Warn("kv put", "err", err)
@@ -392,6 +404,25 @@ func (b *Bot) limitLifts(ctx context.Context, sid, detail string, until time.Tim
 	return ""
 }
 
+// freeElsewhere says that another account could take the session over. Not
+// which one: everybody in the channel reads it.
+func (b *Bot) freeElsewhere(ctx context.Context, sid string) string {
+	f, ok := b.deps.Sessions.(interface {
+		FreeAccount(ctx context.Context, sessionID string) (*core.FreeAccount, error)
+	})
+	if !ok {
+		return ""
+	}
+	a, err := f.FreeAccount(ctx, sid)
+	switch {
+	case err != nil || a == nil:
+		return ""
+	case a.ByItself:
+		return ". Another account has room: the session goes on there by itself in a moment, nothing to do"
+	}
+	return ". Another account has room: open the session in the console to move it there"
+}
+
 // discordTime renders t relative and as a clock time in the reader's zone.
 func discordTime(t time.Time) string {
 	u := t.Unix()
@@ -418,9 +449,7 @@ func (b *Bot) onPullRequest(ctx context.Context, pr core.PullRequestOpened) {
 		title = pr.PR.Branch
 	}
 	text := fmt.Sprintf("🔀 Pull request #%d: %s\n%s", pr.PR.Number, truncate(title, 200), pr.PR.URL)
-	if _, err := b.postToSession(ctx, pr.SessionID, []string{text}, false); err != nil {
-		b.log.Warn("post pull request", "session", pr.SessionID, "err", err)
-	}
+	b.post(ctx, "pr:"+pr.PR.URL, outboxPost{SessionID: pr.SessionID, Text: text})
 }
 
 // deliverer is the capability of Deps.Projects (*project.Service has it)
@@ -449,7 +478,5 @@ func (b *Bot) onDelivery(ctx context.Context, d core.Delivered) {
 	if d.URL != "" {
 		text += "\n" + d.URL
 	}
-	if _, err := b.postToSession(ctx, d.SessionID, []string{text}, false); err != nil {
-		b.log.Warn("post delivery", "session", d.SessionID, "err", err)
-	}
+	b.post(ctx, "delivery:"+d.SessionID+":"+d.Commit, outboxPost{SessionID: d.SessionID, Text: text})
 }

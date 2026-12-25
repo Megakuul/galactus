@@ -14,11 +14,12 @@ import { fuzzy } from '../../lib/fuzzy.js';
 import { byPriority } from '../../lib/priority.js';
 import { queueWait } from '../../lib/queue.js';
 import { closedText } from '../../lib/cleanup.js';
-import { blockedUntil } from '../../lib/usage.js';
+import { blockedUntil, freeLine } from '../../lib/usage.js';
 import { markdown } from '../../ui/content.js';
 import { busy, toast, toastError, menu, iconButton, countdown, button, timeEl } from '../../ui/kit.js';
 import { attachments } from '../../ui/attach.js';
 import { loginButton } from './handoff.js';
+import { free, lookForFree, moveButton } from './elsewhere.js';
 import { priorityFlag } from '../../ui/priority.js';
 import * as sound from '../../ui/sound.js';
 
@@ -296,11 +297,14 @@ export function createComposer(model, opts) {
       mount(closedEl, icon('archive'), h('span', { class: 'grow' }, closedText(model.tl.state?.auto)), button('Start a follow-up', { size: 'sm', kind: 'primary', onclick: opts.onFollowUp }));
     }
     let content = null;
+    lookForFree(sess);
     if (sess.state === 'limited') {
+      const other = free.value[sess.id];
       const tryNow = button('Try now', { size: 'sm', title: 'Ask the account again although its limit has not lifted yet', onclick: () => busy(tryNow, () => model.resume()).catch(() => {}) });
       content = [icon('hourglass'), h('span', { class: 'grow' }, blockedUntil(data.accounts.get(sess.account_id) || {})?.headroom ? 'Only what the account\'s owner keeps free is left' : 'The account hit its usage limit', sess.limited_until ? [' · lifts in ', countdown(sess.limited_until, { done: 'a moment' })] : null,
-        model.autoResume.value == null ? null : model.autoResume.value ? ', then the session continues by itself' : sess.queued_messages ? ', then your message is delivered' : ', then it waits for you'),
-        tryNow, button('Hand off', { size: 'sm', onclick: opts.onHandoff })];
+        other?.by_itself || model.autoResume.value == null ? null : model.autoResume.value ? ', then the session continues by itself' : sess.queued_messages ? ', then your message is delivered' : ', then it waits for you',
+        other ? ['. ', freeLine(other)] : null),
+        other && !other.by_itself ? moveButton(sess, other) : null, tryNow, button('Hand off', { size: 'sm', onclick: opts.onHandoff })];
       banner.dataset.tone = 'warning';
     } else if (sess.state === 'waiting' && model.questions.value.length) {
       content = [icon('question'), h('span', { class: 'grow' }, plural(model.questions.value.length, 'question'), ' waiting for your answer'),
@@ -331,6 +335,7 @@ export function createComposer(model, opts) {
   s.on(model.session, paintState);
   s.on(shares, paintState);
   s.on(data.accounts, paintState);
+  s.on(free, paintState);
   s.on(model.questions, paintState);
   s.on(model.autoResume, paintState);
   s.on(model.changed, () => { paintSend(); paintQueue(); });

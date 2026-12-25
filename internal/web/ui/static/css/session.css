@@ -335,7 +335,8 @@
 .prio-flag.is-low { opacity: .55; }
 @media (pointer: coarse) { .prio-flag { width: 36px; height: 36px; } }
 .chip-act { border: 0; background: none; color: var(--accent); font-size: var(--fs-xs); font-weight: 650; padding: 4px 6px; flex: none; }
-.composer-banner { display: flex; align-items: center; gap: var(--s-2); padding: 8px 12px; border-radius: var(--r-md); font-size: var(--fs-sm); background: var(--surface-2); }
+.composer-banner { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); padding: 8px 12px; border-radius: var(--r-md); font-size: var(--fs-sm); background: var(--surface-2); }
+.composer-banner > .grow { flex: 1 1 220px; min-width: 0; }
 .composer-banner[data-tone='warning'] { background: var(--warn-soft); } .composer-banner[data-tone='warning'] > .icon { color: var(--warn); }
 .composer-banner[data-tone='attention'] { background: var(--attention-soft); } .composer-banner[data-tone='attention'] > .icon { color: var(--attention); }
 .composer-banner[data-tone='danger'] { background: var(--danger-soft); } .composer-banner[data-tone='danger'] > .icon { color: var(--danger); }

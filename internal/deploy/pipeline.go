@@ -25,6 +25,10 @@ type record struct {
 	Kind       string `json:"kind"`
 	SkipBackup bool   `json:"skip_backup"`
 	AuditKey   string `json:"audit_key"`
+	// BackedUp has the services whose data was saved for this deployment.
+	BackedUp []string `json:"backed_up,omitempty"`
+	// Restarts of galactusd that cut it off.
+	Restarts int `json:"restarts,omitempty"`
 	// Services is what the project declared at Commit.
 	Services map[string]core.ClusterServiceSpec `json:"cluster,omitempty"`
 
@@ -175,10 +179,11 @@ func (s *Service) end(rec *record, lg *deployLog) {
 }
 
 // finish records the final state, unless the service is shutting down: then
-// the deployment is left as it is and settled at the next start.
+// the deployment is left as it is and goes on at the next start
+// (recoverInterrupted).
 func (s *Service) finish(rec *record, lg *deployLog, okState core.DeploymentState, err error) {
 	if s.ctx.Err() != nil {
-		lg.Printf("galactusd is stopping; the cluster goes back to what ran before when it starts again")
+		lg.Printf("galactusd is stopping; the deployment goes on when it is back")
 		return
 	}
 	canceled := !s.settle(rec)
@@ -235,35 +240,6 @@ func (s *Service) sleep(ctx context.Context, d time.Duration) bool {
 	case <-time.After(d):
 		return true
 	}
-}
-
-// recoverInterrupted settles deployments that a previous galactusd left
-// running. What they had started is undone by the next look at the machines,
-// which run what is recorded, and that is what ran before.
-func (s *Service) recoverInterrupted() error {
-	recs, err := s.records(s.ctx)
-	if err != nil {
-		return err
-	}
-	for i := range recs {
-		rec := &recs[i]
-		if terminal(rec.State) {
-			continue
-		}
-		rec.EndedAt, rec.Outcome = s.now(), outcomeUnchanged
-		rec.Error = fmt.Sprintf("galactusd restarted while the deployment was %s; the cluster goes back to what ran before", rec.State)
-		state, said := core.DeployFailed, "failed: "
-		if rec.Canceling {
-			state, said = core.DeployCanceled, ""
-			rec.Error = "canceled; " + rec.Error
-			s.appendLog(rec.ID, rec.Error)
-		} else {
-			s.appendLog(rec.ID, "FAILED: "+rec.Error)
-		}
-		s.setState(rec, state)
-		s.setAuditResult(rec.AuditKey, said+rec.Error)
-	}
-	return nil
 }
 
 func (s *Service) appendLog(deploymentID, line string) {

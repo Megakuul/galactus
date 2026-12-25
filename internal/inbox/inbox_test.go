@@ -623,3 +623,18 @@ func TestOpenLeavesOutQuestionsNobodyReads(t *testing.T) {
 	st.sessions = nil
 	check("deleted", "", 0)
 }
+
+// A page that did not hear whether its answer arrived sends it again.
+func TestAnswerSentAgain(t *testing.T) {
+	ib, _, _ := newInbox()
+	ctx := core.WithRequestKey(context.Background(), "k")
+	q := ask(t, ib)
+	for range 2 {
+		if err := ib.Answer(ctx, q.ID, "yes"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := ib.Answer(ctx, q.ID, "no"); !errors.Is(err, core.ErrConflict) {
+		t.Errorf("another answer: %v", err)
+	}
+}

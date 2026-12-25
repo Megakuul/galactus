@@ -12,6 +12,7 @@ import (
 
 	"github.com/megakuul/galactus/internal/agentapi/wire"
 	"github.com/megakuul/galactus/internal/core"
+	"github.com/megakuul/galactus/internal/usageprobe"
 )
 
 // Checked (Delegates; *session.Manager has it) is what `galactus brief` and
@@ -174,6 +175,10 @@ func accountView(a core.Account, now time.Time) wire.AccountView {
 	}
 	v.WindowUsed = used(a.Usage.WindowPercent, a.Usage.WindowResets, a.Usage.NoWindow)
 	v.WeeklyUsed = used(a.Usage.WeeklyPercent, a.Usage.WeeklyResets, a.Usage.NoWeekly)
+	if usageprobe.WindowRunning(a.Usage, now) {
+		v.WindowResets = a.Usage.WindowResets
+	}
+	v.WindowStarted = a.Usage.WindowStarted
 	limited, _ := a.Usage.Blocked(now)
 	switch {
 	case a.Disabled:
@@ -264,6 +269,10 @@ func (ss *session) runCheck(run *checkRun, c Checked, plan core.WorkCheck) {
 	text, err := ss.askChecker(ctx, plan)
 	if ss.ctx.Err() != nil {
 		run.err = ss.ctx.Err() // the session is closing: this says nothing about the work
+		return
+	}
+	if errors.Is(err, core.ErrRestarting) {
+		run.err = err // no word about the work either
 		return
 	}
 	v, err := c.CheckDone(ss.ctx, ss.s.ID, plan, text, err)

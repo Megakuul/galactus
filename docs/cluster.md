@@ -212,8 +212,13 @@ outlives the SSH connection, so everything a deployment starts carries
 seconds with TERM and after 20 with KILL. Only you can cancel, not a session;
 the agent is told so and not to deploy again.
 
-**If galactusd restarts meanwhile**, the deployment is marked failed, and the
-servers go back to what is recorded, which is what ran before.
+**If galactusd restarts meanwhile**, the deployment goes on: what still runs of it
+on the servers is stopped, and it starts again from the same commit. What is built
+is not built twice, and the backup before it is made once. The log says so. Moves
+and backups go on in the same way. A deployment that you canceled ends, and the
+servers go back to what ran before. **If a server cannot be reached**, a
+deployment, move, backup or restore is tried again for about nine minutes before it
+fails.
 
 History keeps the newest 50 deployments per project and cluster with their logs
 (16 MiB each at most).
@@ -256,7 +261,7 @@ can only read it (`failover_minutes` in `galactus clusters --json`). Then
   in the meantime is marked **old server** in the list and is never used by itself;
 - a server that is only cut off from Galactus keeps running its copy until it is reached again.
   Visitors who still get to it write data that is lost. Choose a longer time if that is worse
-  for you than an outage. The time starts anew when Galactus restarts.
+  for you than an outage. A restart of Galactus does not start the time anew.
 
 **Is there room for that?** The card of a server says **cannot be replaced** when the
 others have no room for all it runs, and the log of a deployment names the
@@ -397,16 +402,49 @@ A server's card in the console says when there is something to do:
 | It says | Meaning |
 |---|---|
 | nothing | it updates itself, and that works |
-| **does not update itself** | updates are not set up there, see below |
+| **updates not set up yet** | the server is older than updates, and its turn has not come, see below |
+| **setting up updates** | Galactus is turning them on |
+| **updates not set up** | that failed. The card says why, when it is tried again, and has a button to try now |
+| **updates switched off by you** | its configuration says so |
+| **does not update itself** | a NixOS of your own, which Galactus does not change |
 | **update failed** | the version from before runs. `journalctl -u galactus-machine-update` on the server says why |
 | **restart due** | a new kernel is installed and waits for the night, or for a server that does not answer |
 
-**A server installed before there were updates** has to be brought up to date
-once by hand; from then on it does it by itself. On the server:
+### Servers from before there were updates
+
+Galactus turns updates on there by itself; you have nothing to do. It takes one
+server at a time, over all clusters, and starts at any hour, but not while
+something is deployed, moved or backed up in the cluster. On the server
+`galactus-machine-setup` then
+
+- builds the newest version from a copy of `/etc/nixos`, at low priority. What
+  you changed there is part of it;
+- waits for deployments, builds and backups, switches, and checks what every
+  update checks. If something does not work, it goes back. It does all this on the
+  server, so it also goes back when the update cuts off SSH;
+- keeps your files. Only the revision of Galactus in `flake.lock` changes, and
+  only when the new version works.
+
+It does not restart the server: a new kernel waits for the night, as above.
+
+If the new version was taken back, or the server went down in the middle of the
+switch, **no other server is touched** until it works on that one, whatever a later
+attempt fails with. Galactus looks for a newer version every six hours and does not try the
+same one again, unless you change `/etc/nixos` or press **Try again**. After
+anything else, such as no network, no space or too little memory, it tries again
+after an hour to a day, and goes on with the other servers meanwhile. The log is
+in `journalctl -u galactus-machine-setup` on the server.
+
+A server where `galactus.machine.autoUpdate.enable = false` is left alone, and so
+is one whose `/etc/nixos/flake.nix` is not the one Galactus installs.
+
+Should it not work at all, this does the same by hand, without the checks:
 
 ```sh
 nix flake update --flake /etc/nixos && nixos-rebuild switch --flake /etc/nixos#machine
 ```
+
+### Settings
 
 In `machine.nix`, `galactus.machine.autoUpdate` changes it: `enable = false`
 stops it, `interval` is another time (a systemd calendar expression), and with
@@ -531,7 +569,12 @@ allowed the next backup clears up by itself.
 **Restoring** replaces live data, so only you can do it, from the menu of a
 service. Galactus backs up the current data first if it can, stops the service,
 puts the directory back exactly as in the snapshot, starts the service and
-checks its health.
+checks its health. The console shows the step it is at. It does not depend on the
+page: closing it changes nothing, and after a restart of galactusd the restore is
+begun again from the same snapshot. If it stops while copying, also because the
+connection to the server is lost or 3 hours are over, the data may be a mixture of
+old and restored files; the console says so, why, and names the backup made just
+before.
 
 ## What sessions may do
 

@@ -330,6 +330,8 @@ func (s *server) guard(pattern string, r *http.Request) error {
 		return nil
 	case path == "/projects":
 		return permitted("projects.create")
+	case path == "/accounts/at-limit":
+		return permitted("settings.manage")
 	case path == "/accounts":
 		return permitted("accounts.add")
 	case path == "/nodes/enrol-token":

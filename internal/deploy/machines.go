@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -156,6 +157,10 @@ func machineSaid(b []byte, installer string, err error) string {
 
 func (s *Service) InstallMachine(ctx context.Context, req core.MachineInstallRequest) (core.MachineInstall, error) {
 	var none core.MachineInstall
+	id := core.RequestID(ctx, "install")
+	if old := (core.MachineInstall{}); id != "" && kvGetJSON(ctx, s.store, nsMachines, id, &old) == nil {
+		return old, nil // the answer to the first request got lost
+	}
 	args, err := s.machineArgs(ctx, req.MachineLogin)
 	if err != nil {
 		return none, err
@@ -196,7 +201,7 @@ func (s *Service) InstallMachine(ctx context.Context, req core.MachineInstallReq
 	args = append(args, "--", "--build-on", "remote")
 
 	j := &machineJob{token: req.EnrolToken, args: args, bootID: bootID(),
-		m: core.MachineInstall{ID: core.NewID(), Host: req.Host, Name: req.Name, Disk: req.Disk, KeyID: req.KeyID, Role: req.Role, ClusterID: req.ClusterID, State: core.MachineQueued, StartedAt: s.now()}}
+		m: core.MachineInstall{ID: cmp.Or(id, core.NewID()), Host: req.Host, Name: req.Name, Disk: req.Disk, KeyID: req.KeyID, Role: req.Role, ClusterID: req.ClusterID, State: core.MachineQueued, StartedAt: s.now()}}
 	m := j.m
 	if j.log, err = s.openLog(m.ID); err != nil {
 		return none, err
@@ -209,7 +214,7 @@ func (s *Service) InstallMachine(ctx context.Context, req core.MachineInstallReq
 	s.mu.Lock()
 	if s.stopping {
 		s.mu.Unlock()
-		return undo(fmt.Errorf("%w: Galactus is about to restart; try again when it is back", core.ErrConflict))
+		return undo(fmt.Errorf("%w: the installation begins when it is back", core.ErrRestarting))
 	}
 	for _, o := range s.installs {
 		if o.m.Host == m.Host || strings.EqualFold(o.m.Name, m.Name) {
@@ -225,6 +230,7 @@ func (s *Service) InstallMachine(ctx context.Context, req core.MachineInstallReq
 		return undo(err)
 	}
 	j.auditKey, _ = s.audit(core.AuditEntry{ClusterID: m.ClusterID, Action: "install machine", Detail: fmt.Sprintf("erase %s on %s, install %s", m.Disk, m.Host, m.Name)})
+	_ = s.putMachine(j, m) // with the audit entry
 	s.mu.Lock()
 	j.ready = true
 	s.mu.Unlock()
@@ -262,10 +268,16 @@ type machineRecord struct {
 	core.MachineInstall
 	AuditKey string `json:"audit_key,omitempty"`
 	BootID   string `json:"boot_id,omitempty"`
+	// Args of the installer, while it waits for its turn.
+	Args []string `json:"args,omitempty"`
 }
 
 func (s *Service) putMachine(j *machineJob, m core.MachineInstall) error {
-	return kvPutJSON(context.WithoutCancel(s.ctx), s.store, nsMachines, m.ID, machineRecord{MachineInstall: m, AuditKey: j.auditKey, BootID: j.bootID})
+	r := machineRecord{MachineInstall: m, AuditKey: j.auditKey, BootID: j.bootID}
+	if m.State == core.MachineQueued {
+		r.Args = j.args
+	}
+	return kvPutJSON(context.WithoutCancel(s.ctx), s.store, nsMachines, m.ID, r)
 }
 
 // joinOf is what adds the installed machine to its cluster.
@@ -280,6 +292,8 @@ const (
 	machineMemoryMB = 1024
 	maxInstalls     = 8
 	installsPoll    = 15 * time.Second
+	// queuedFor is how old a confirmation may be after a restart.
+	queuedFor = 24 * time.Hour
 )
 
 // availableMemory returns what the kernel could hand out without swapping,
@@ -473,7 +487,7 @@ func (s *Service) followInstall(j *machineJob, m core.MachineInstall) (core.Mach
 			return core.MachineInstalling, ""
 		}
 		if booting {
-			return core.MachineInterrupted, lostBecause(j.bootID) + ". Its system was installed already, but it did not come back: " + lastLine(err.Error())
+			return core.MachineInterrupted, "its system was installed, but it did not come back afterwards: " + lastLine(err.Error())
 		}
 		return core.MachineFailed, "it is installed, but could not be added to the cluster: " + lastLine(err.Error())
 	}
@@ -548,7 +562,7 @@ func (s *Service) finishInstall(j *machineJob, m core.MachineInstall, booting bo
 		}
 		// After a break this server's own network may still be coming up,
 		// or the machine still starting.
-		if err == nil || !(j.resumed || booting) || errors.Is(err, core.ErrConflict) || time.Now().After(giveUp) {
+		if err == nil || !(j.resumed || booting || errors.Is(err, errConn)) || errors.Is(err, core.ErrConflict) || time.Now().After(giveUp) {
 			return err
 		}
 		select {
@@ -709,26 +723,31 @@ func (s *Service) MachineLog(ctx context.Context, id string, w io.Writer, follow
 
 // recoverMachines picks up the installations an earlier galactusd started:
 // their installers still run, have ended meanwhile, or have died. What was
-// only waiting for its turn is given up, because its disk would be erased
-// later than the user confirmed it.
+// only waiting for its turn keeps waiting. The enrolment token is made then;
+// the installer checks the host key, so it erases no other machine.
 func (s *Service) recoverMachines() error {
 	all, err := kvListJSON[machineRecord](s.ctx, s.store, nsMachines)
 	if err != nil {
 		return err
 	}
+	slices.SortStableFunc(all, func(a, b machineRecord) int { return a.StartedAt.Compare(b.StartedAt) })
+	var queued []*machineJob
 	for _, r := range all {
 		if machineEnded(r.MachineInstall) {
 			continue
 		}
 		m := r.MachineInstall
 		j := &machineJob{m: m, ready: true, resumed: true, bootID: r.BootID, auditKey: r.AuditKey}
-		if m.State == core.MachineQueued {
+		if m.State == core.MachineQueued && (len(r.Args) == 0 || s.now().Sub(m.StartedAt) > queuedFor) {
 			m.State, m.EndedAt = core.MachineFailed, s.now()
-			m.Error = "galactusd restarted before its turn came. Nothing was changed on the machine; install it again"
+			m.Error = "its turn came too long after it was confirmed to erase a disk now. Nothing was changed on the machine; install it again"
 			s.appendLog(m.ID, "FAILED: "+m.Error)
 			s.saveMachine(j, m)
 			s.setAuditResult(j.auditKey, string(m.State)+": "+m.Error)
 			continue
+		}
+		if m.State == core.MachineQueued {
+			j.args, j.resumed, j.bootID = r.Args, false, bootID()
 		}
 		if j.log, err = s.openLog(m.ID); err != nil {
 			return err
@@ -738,7 +757,15 @@ func (s *Service) recoverMachines() error {
 		s.active[m.ID] = make(chan struct{})
 		s.wg.Add(1)
 		s.mu.Unlock()
+		if m.State == core.MachineQueued {
+			queued = append(queued, j)
+			continue
+		}
 		go s.runInstall(j, m)
+	}
+	s.startInstalls()
+	for _, j := range queued {
+		go s.watchInstalls(j)
 	}
 	return nil
 }

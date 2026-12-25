@@ -193,7 +193,9 @@ func TestRestartCancelsJobsOfReconnectingHelper(t *testing.T) {
 	r := newRig(t, nil)
 	n := r.enrol("laptop")
 	n.connect(testCaps())
-	h := r.run(basicReq())
+	req := basicReq()
+	req.TTY = true // nobody is left at its terminal
+	h := r.run(req)
 	id := n.expectStart().JobID
 	n.send(proto.MsgJobState, id, proto.JobStateUpdate{Phase: proto.PhaseRunning})
 	eventually(t, func() bool { return r.store.job(id).State == core.JobRunning })
@@ -562,7 +564,7 @@ func TestDetachedJobOutlivesGrace(t *testing.T) {
 
 // A restart of the control plane: a detached job that runs on a node stays
 // open, is re-attached when the node reconnects with it and continues its
-// stored output; an ordinary job fails as before.
+// stored output; one that was fed only a part of its input fails.
 func TestDetachedJobSurvivesRestart(t *testing.T) {
 	store := newMemStore()
 	r := newRigOn(t, store, nil)
@@ -577,6 +579,10 @@ func TestDetachedJobSurvivesRestart(t *testing.T) {
 	for _, j := range []string{id, plainID} {
 		n.send(proto.MsgJobState, j, proto.JobStateUpdate{Phase: proto.PhaseRunning})
 	}
+	if err := plain.Stdin([]byte("the first half"), false); err != nil {
+		t.Fatal(err)
+	}
+	n.expect(proto.MsgJobStdin)
 	n.out(id, 1, "a")
 	n.out(id, 2, "b")
 	eventually(t, func() bool { return lastSeq(h) == 2 && plain.Job().State == core.JobRunning })
@@ -629,6 +635,99 @@ func TestDetachedJobSurvivesRestart(t *testing.T) {
 		t.Fatalf("follower across the restart\n got %s\nwant %s", got, want)
 	}
 	eventually(t, func() bool { return store.job(id).State == core.JobCanceled })
+}
+
+// An ordinary job goes on over a restart too, however the control plane went
+// down: its output and its exit code are there afterwards, and the command
+// learns that nobody will type any more.
+func TestJobSurvivesRestart(t *testing.T) {
+	for _, crash := range []bool{false, true} {
+		store := newMemStore()
+		r := newRigOn(t, store, nil)
+		n := r.enrol("laptop")
+		n.connect(testCaps())
+		h := r.run(basicReq())
+		id := n.expectStart().JobID
+		piped := r.run(basicReq())
+		pipedID := n.expectStart().JobID
+		if err := piped.Stdin([]byte("all of it"), false); err != nil {
+			t.Fatal(err)
+		}
+		if err := piped.Stdin(nil, true); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			n.expect(proto.MsgJobStdin)
+		}
+		for _, j := range []string{id, pipedID} {
+			n.send(proto.MsgJobState, j, proto.JobStateUpdate{Phase: proto.PhaseRunning})
+		}
+		n.out(id, 1, "a")
+		eventually(t, func() bool { return lastSeq(h) == 1 && store.job(pipedID).State == core.JobRunning })
+		before := store.job(id)
+		r.svc.Close()
+		if crash { // nothing was written on the way down
+			before.Detail = ""
+			store.PutJob(context.Background(), before)
+		}
+		if rec := store.job(id); rec.State != core.JobRunning {
+			t.Fatalf("crash %v: after Close: %+v", crash, rec)
+		}
+
+		r2 := newRigOn(t, store, nil)
+		follow, err := r2.svc.Output(context.Background(), id, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		back := &fakeNode{t: t, r: r2, id: n.id, name: n.name, cert: n.cert, helloJobs: []string{id}}
+		back.connect(testCaps())
+		if env := back.expect(proto.MsgJobStdin); env.ID != id || !strings.Contains(string(env.Payload), `"eof":true`) {
+			t.Fatalf("crash %v: input of %q: %s", crash, env.ID, env.Payload)
+		}
+		// This one ended while the control plane was down.
+		back.send(proto.MsgJobExit, pipedID, proto.JobExit{ExitCode: 0})
+		back.out(id, 2, "b")
+		back.send(proto.MsgJobExit, id, proto.JobExit{ExitCode: 3})
+		var out string
+		exit := -1
+		for m := range follow {
+			if m.Output != nil {
+				out += string(m.Output.Data)
+			}
+			if m.Exit != nil {
+				exit = m.Exit.ExitCode
+			}
+		}
+		if out != "ab" || exit != 3 {
+			t.Errorf("crash %v: output %q, exit %d", crash, out, exit)
+		}
+		eventually(t, func() bool {
+			a, b := store.job(id), store.job(pipedID)
+			return a.State == core.JobDone && a.Exit.ExitCode == 3 && b.State == core.JobDone && b.Exit.ExitCode == 0
+		})
+	}
+}
+
+// A machine that does not come back after the restart loses its ordinary jobs
+// after the usual wait.
+func TestJobLostOverRestart(t *testing.T) {
+	store := newMemStore()
+	r := newRigOn(t, store, nil)
+	n := r.enrol("laptop")
+	n.connect(testCaps())
+	r.run(basicReq())
+	id := n.expectStart().JobID
+	n.send(proto.MsgJobState, id, proto.JobStateUpdate{Phase: proto.PhaseRunning})
+	eventually(t, func() bool { return store.job(id).State == core.JobRunning })
+	r.svc.Close()
+	old := graceOfRestored
+	graceOfRestored = 50 * time.Millisecond
+	defer func() { graceOfRestored = old }()
+	newRigOn(t, store, nil)
+	eventually(t, func() bool {
+		rec := store.job(id)
+		return rec.State == core.JobFailed && rec.Exit != nil && rec.Exit.Reason == reasonNodeLost
+	})
 }
 
 // The node comes back after the restart without the detached job: it fails.

@@ -1,5 +1,7 @@
 // The clusters, as far as it can be worked out without a page.
 
+import { fmtTime, sentence } from './format.js';
+
 /** What services reserve on a machine, and what of it there is, in MB. */
 export function reserved(machine, services) {
   return services.filter((v) => v.machine_id === machine.id).reduce((sum, v) => sum + v.spec.memory_mb, 0);
@@ -59,10 +61,17 @@ export function machineState(m) {
   return m.drained ? ['set aside', 'warning'] : ['running', 'ok'];
 }
 
-/** What there is to know about the updates of a machine's base system: {text, hint, tone}, or null when they just work. */
+/**
+ * What there is to know about the updates of a machine's base system: {text, hint, tone}, or null when they just work.
+ * `problem` is why they could not be set up.
+ */
 export function updateState(m) {
   return {
-    off: { text: 'does not update itself', tone: 'warning', hint: 'Its base system stays as it is until you update it. docs/cluster.md, "Updates of the servers", has the command that turns updates on.' },
+    off: { text: 'updates not set up yet', hint: m.update_detail ? `Galactus ${m.update_detail}.` : 'Galactus turns them on by itself, one server at a time, while nothing is deployed or backed up in the cluster.' },
+    setup: { text: 'setting up updates', tone: 'live', hint: `The server builds the newest version of its base system and switches to it. The services keep running, and it goes back if something does not work.${m.update_detail ? ` Now it ${m.update_detail}.` : ''}` },
+    setup_failed: { text: 'updates not set up', tone: 'danger', hint: 'The server runs the version from before. On the server: journalctl -u galactus-machine-setup', problem: `Updates could not be set up: ${m.update_detail || 'the reason is not known'}` },
+    disabled: { text: 'updates switched off by you', hint: 'Its configuration in /etc/nixos says so (galactus.machine.autoUpdate.enable = false). Galactus leaves it alone.' },
+    manual: { text: 'does not update itself', tone: 'warning', hint: 'It runs a NixOS of your own, which Galactus does not change. docs/cluster.md, "Updates of the servers", says how to turn updates on there.' },
     failed: { text: 'update failed', tone: 'danger', hint: 'The server runs the version from before. On the server: journalctl -u galactus-machine-update' },
     restart: { text: 'restart due', hint: 'A new kernel is installed. The server restarts for it at night, when nothing is deployed or backed up and the other servers answer.' },
   }[m.update] || null;
@@ -103,6 +112,47 @@ export function lostText(services, name, now = Date.now()) {
     ...services.filter((v) => outlook(v, now)).map((v) => `${full(v)} ${outlook(v, now)}`)].filter(Boolean).join('. ');
 }
 
+const over = (t) => !!t && !t.startsWith('0001');
+export const restoring = (v) => !!v.restore && !over(v.restore.ended_at);
+
+const RESTORE = [
+  ['save', 'Save', 'Its present data is backed up first.'],
+  ['stop', 'Stop', 'The service is being stopped.'],
+  ['copy', 'Copy', 'The data of the backup is being copied back. The service is off meanwhile.'],
+  ['start', 'Start', 'The service is being started.'],
+  ['check', 'Check', 'Waiting until it answers.'],
+];
+
+/**
+ * How the last restore of a service goes or went, or null:
+ * {running, failed, back, steps: [{text, status}], text, more, tone}. back: it failed, but the data is that of the backup.
+ */
+export function restoreView(v) {
+  const r = v.restore;
+  if (!r) return null;
+  const running = restoring(v);
+  const failed = !running && !!r.error;
+  const at = RESTORE.findIndex(([id]) => id === r.step);
+  const steps = RESTORE.map(([id, text], i) => ({
+    text,
+    status: id === 'save' && r.save_error ? 'warn' : !running && !failed ? 'done' : i < at ? 'done' : i > at ? 'todo' : failed ? 'failed' : 'active',
+  }));
+  const from = fmtTime(r.backup);
+  const saved = over(r.saved_at) ? `The data it had before is the backup of ${fmtTime(r.saved_at)}.`
+    : r.save_error ? `The data it had before could not be saved: ${r.save_error}` : '';
+  if (running) return { running, failed, steps, tone: 'live', text: `Restoring the data from ${from}`, more: RESTORE[at]?.[2] || '' };
+  if (!failed) return { running, failed, steps, tone: 'ok', text: `${v.name} has the data from ${from} and works`, more: saved };
+  const back = r.step === 'start' || r.step === 'check';
+  const what = back ? `The data from ${from} is back, but ${v.name} ${r.step === 'start' ? 'was not seen running' : 'does not answer'}` : `The data from ${from} was not restored`;
+  return { running, failed, back, steps, tone: 'danger', text: what, more: [sentence(r.error), saved].filter(Boolean).join('\n') };
+}
+
+/** Services in `next` whose restore ended since `prev`. */
+export function restoresEnded(prev, next) {
+  const was = new Set(prev.flatMap((c) => c.services).filter(restoring).map((v) => v.id));
+  return next.flatMap((c) => c.services).filter((v) => was.has(v.id) && v.restore && !restoring(v));
+}
+
 /** Services in `next` that run from a backup since `prev` because their server was lost. */
 export function failedOver(prev, next) {
   const before = new Map(prev.flatMap((c) => c.services).map((v) => [v.id, v.restored?.at]));
@@ -125,6 +175,7 @@ export function lossState(m) {
 
 /** [text, tone] of a service's state. */
 export function serviceState(v) {
+  if (restoring(v)) return ['restoring', 'live'];
   if (v.moving) return ['moving', 'live'];
   return { running: ['running', 'ok'], failing: ['failing', 'danger'], down: ['down', 'danger'] }[v.state] || ['unknown', 'muted'];
 }

@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -50,13 +51,14 @@ func (s *Server) routes() {
 	h := func(pattern string, may rule, fn http.HandlerFunc) {
 		method, path, _ := strings.Cut(pattern, " ")
 		s.routeList = append(s.routeList, pattern)
-		m.HandleFunc(method+" "+apiPrefix+path, func(w http.ResponseWriter, r *http.Request) {
-			if err := may(s, r, currentUser(r)); err != nil {
-				s.writeErr(w, r, err)
-				return
-			}
-			fn(w, r)
-		})
+		m.HandleFunc(method+" "+apiPrefix+path, s.guarded(may, fn))
+	}
+	// once is h for what must not be done twice when it is sent again
+	// (once.go).
+	once := func(pattern string, may rule, fn http.HandlerFunc) {
+		method, path, _ := strings.Cut(pattern, " ")
+		s.routeList = append(s.routeList, pattern)
+		m.HandleFunc(method+" "+apiPrefix+path, s.once(s.guarded(may, fn)))
 	}
 
 	h("GET /users", ruleOpen, s.listUsers)
@@ -65,8 +67,8 @@ func (s *Server) routes() {
 	h("POST /users/{id}/unblock", ruleCan(access.ManageUsers), s.unblockUser)
 	h("POST /users/{id}/passkey-link", ruleCan(access.ManageUsers), s.invitePasskey)
 	h("GET /guard/reports", ruleCan(access.ManageUsers), s.listGuardReports)
-	h("POST /guard/reports/{id}/close", ruleCan(access.ManageUsers), s.closeGuardReport)
-	h("POST /guard/reports/{id}/deliver", ruleCan(access.ManageUsers), s.deliverGuardReport)
+	once("POST /guard/reports/{id}/close", ruleCan(access.ManageUsers), s.closeGuardReport)
+	once("POST /guard/reports/{id}/deliver", ruleCan(access.ManageUsers), s.deliverGuardReport)
 	h("GET /invites", ruleCan(access.ManageUsers), s.listInvites)
 	h("POST /invites", ruleCan(access.ManageUsers), s.createInvite)
 	h("DELETE /invites/{id}", ruleCan(access.ManageUsers), s.deleteInvite)
@@ -78,13 +80,14 @@ func (s *Server) routes() {
 	h("GET /server", ruleCan(access.ManageInstance), s.serverStatus)
 	h("GET /settings/integrations", ruleCan(access.ManageSettings), s.getIntegrations)
 	h("PUT /settings/integrations/github", ruleCan(access.ManageSettings), s.putGitHubIntegration)
-	h("POST /settings/integrations/github/accounts", ruleCan(access.ManageSettings), s.addGitHubAccount)
+	once("POST /settings/integrations/github/accounts", ruleCan(access.ManageSettings), s.addGitHubAccount)
 	h("PUT /settings/integrations/github/accounts/{id}", ruleCan(access.ManageSettings), s.putGitHubAccount)
 	h("DELETE /settings/integrations/github/accounts/{id}", ruleCan(access.ManageSettings), s.deleteGitHubAccount)
+	h("PUT /settings/integrations/models3d", ruleCan(access.ManageSettings), s.putModels3D)
 	// Everybody's own: who the commits made on their request name.
 	h("GET /me/git", ruleOpen, s.getMyGit)
 	h("PUT /me/git", ruleOpen, s.putMyGit)
-	h("POST /me/git/key", ruleOpen, s.newMyGitKey)
+	once("POST /me/git/key", ruleOpen, s.newMyGitKey)
 	h("DELETE /me/git/key", ruleOpen, s.deleteMyGitKey)
 	h("PUT /settings/integrations/git", ruleCan(access.ManageSettings), s.putGitIdentity)
 
@@ -92,14 +95,15 @@ func (s *Server) routes() {
 	h("PUT /settings/backups/{kind}", ruleCan(access.ManageSettings), s.putBackupSettings)
 	h("DELETE /settings/backups/{kind}", ruleCan(access.ManageSettings), s.deleteBackupSettings)
 	h("POST /settings/backups/state/confirm", ruleCan(access.ManageSettings), s.confirmBackupPassword)
+	h("POST /settings/backups/state/try", ruleCan(access.ManageSettings), s.tryBackup)
 	h("POST /settings/backups/{kind}/test", ruleCan(access.ManageSettings), s.testBackup)
-	h("POST /settings/backups/{kind}/run", ruleCan(access.ManageSettings), s.runBackup)
+	once("POST /settings/backups/{kind}/run", ruleCan(access.ManageSettings), s.runBackup)
 
 	h("GET /projects", ruleOpen, s.listProjects)
-	h("POST /projects", ruleCan(access.CreateProjects), s.createProject)
+	once("POST /projects", ruleCan(access.CreateProjects), s.createProject)
 	h("GET /projects/{id}", ruleOn(access.Project, access.Read), s.getProject)
 	h("DELETE /projects/{id}", ruleOn(access.Project, access.Manage), s.archiveProject)
-	h("POST /projects/{id}/delete", ruleOn(access.Project, access.Manage), s.deleteProject)
+	once("POST /projects/{id}/delete", ruleOn(access.Project, access.Manage), s.deleteProject) // see deletedBefore
 	h("PATCH /projects/{id}", ruleOn(access.Project, access.Manage), s.updateProject)
 	// It may create a repository, so it takes the right to create projects as
 	// well. An existing one: see errExistingRepo.
@@ -137,18 +141,20 @@ func (s *Server) routes() {
 	h("POST /sessions/{id}/asides", ruleSession(access.Use), s.askAside)
 	h("DELETE /sessions/{id}/asides/{asideID}", ruleSession(access.Use), s.closeAside)
 	h("POST /sessions/{id}/files", ruleSession(access.Use), s.addSessionFile)
-	h("POST /sessions/{id}/interrupt", ruleSession(access.Use), s.interruptSession)
+	once("POST /sessions/{id}/interrupt", ruleSession(access.Use), s.interruptSession)
 	h("GET /sessions/{id}/auto-resume", ruleSession(access.Read), s.getAutoResume)
 	h("PUT /sessions/{id}/auto-resume", ruleSession(access.Use), s.setAutoResume)
 	h("POST /sessions/{id}/pause", ruleSession(access.Use), s.pauseSession)
 	h("POST /sessions/{id}/resume", ruleSession(access.Use), s.resumeSession)
-	h("POST /sessions/{id}/close", ruleSession(access.Use), s.closeSession)
+	once("POST /sessions/{id}/close", ruleSession(access.Use), s.closeSession)
 	h("POST /sessions/{id}/handoff", ruleSession(access.Use), s.handoffSession)
-	h("POST /sessions/{id}/ship", ruleSession(access.Use), s.shipSession)
-	h("POST /sessions/{id}/pr", ruleSession(access.Use), s.openPR)
+	h("GET /sessions/{id}/free-account", ruleSession(access.Use), s.freeAccount)
+	once("POST /sessions/{id}/move", ruleSession(access.Use), s.moveSession)
+	once("POST /sessions/{id}/ship", ruleSession(access.Use), s.shipSession)
+	once("POST /sessions/{id}/pr", ruleSession(access.Use), s.openPR)
 	h("GET /sessions/{id}/jobs", ruleSession(access.Read), s.sessionJobs)
 	h("GET /sessions/{id}/checkout", ruleSession(access.Read), s.sessionCheckout)
-	h("POST /sessions/{id}/sync", ruleSession(access.Use), s.syncSession)
+	once("POST /sessions/{id}/sync", ruleSession(access.Use), s.syncSession)
 	h("GET /sessions/{id}/artifacts", ruleSession(access.Read), s.sessionArtifacts)
 	h("GET /sessions/{id}/artifacts/{name}", ruleSession(access.Read), s.downloadArtifact)
 	h("GET /sessions/{id}/terminal", ruleSession(access.Use), s.sessionTerminal)
@@ -171,7 +177,9 @@ func (s *Server) routes() {
 	h("PUT /ideas/{id}/priority", ruleIdea(access.Use), s.prioritizeIdea)
 
 	h("GET /accounts", ruleOpen, s.listAccounts)
-	h("POST /accounts", ruleCan(access.AddAccounts), s.addAccount)
+	once("POST /accounts", ruleCan(access.AddAccounts), s.addAccount)
+	h("GET /accounts/at-limit", ruleOpen, s.getAtLimit)
+	h("PUT /accounts/at-limit", ruleCan(access.ManageSettings), s.putAtLimit)
 	h("DELETE /accounts/{id}", ruleOn(access.Account, access.Manage), s.removeAccount)
 	h("POST /accounts/{id}/disabled", ruleOn(access.Account, access.Manage), s.setAccountDisabled)
 	h("GET /accounts/{id}/login", ruleOn(access.Account, access.Manage), s.accountLogin)
@@ -190,34 +198,35 @@ func (s *Server) routes() {
 	h("GET /nodes/{id}/screenshot", ruleOn(access.Node, access.Manage), s.nodeScreenshot)
 	h("GET /jobs/{id}", ruleJob(access.Read), s.getJob)
 	h("GET /jobs/{id}/logs", ruleJob(access.Read), s.jobLogs)
-	h("POST /jobs/{id}/cancel", ruleJob(access.Use), s.cancelJob)
+	once("POST /jobs/{id}/cancel", ruleJob(access.Use), s.cancelJob)
 
 	// GET /previews/{id}/open is not here: it is a page navigation with its
 	// own request checks, routed in serveAPI.
 	h("GET /previews", ruleOpen, s.listPreviews)
-	h("POST /previews", ruleOpen, s.createPreview)
+	once("POST /previews", ruleOpen, s.createPreview)
 	h("DELETE /previews/{id}", rulePreview(access.Use), s.deletePreview)
 
 	// It uses the keys below, so it takes the same right.
 	h("GET /machines", ruleCan(access.ManageInstance), s.listMachines)
-	h("POST /machines", ruleCan(access.ManageInstance), s.installMachine)
+	once("POST /machines", ruleCan(access.ManageInstance), s.installMachine)
 	h("POST /machines/look", ruleCan(access.ManageInstance), s.lookAtMachine)
 	h("DELETE /machines/{id}", ruleCan(access.ManageInstance), s.removeMachineInstall)
 	h("GET /machines/{id}/logs", ruleCan(access.ManageInstance), s.machineLogs)
 	h("GET /clusters", ruleCan(access.ManageInstance), s.listClusters)
-	h("POST /clusters", ruleCan(access.ManageInstance), s.createCluster)
+	once("POST /clusters", ruleCan(access.ManageInstance), s.createCluster)
 	h("PUT /clusters/{id}", ruleCan(access.ManageInstance), s.renameCluster)
 	h("PUT /clusters/{id}/domain", ruleCan(access.ManageInstance), s.setClusterDomain)
 	h("DELETE /clusters/{id}", ruleCan(access.ManageInstance), s.deleteCluster)
 	h("GET /clusters/{id}/dns", ruleCan(access.ManageInstance), s.clusterDNS)
 	h("GET /clusters/{id}/audit", ruleCan(access.ManageInstance), s.clusterAudit)
-	h("POST /clusters/{id}/machines", ruleCan(access.ManageInstance), s.joinCluster)
+	once("POST /clusters/{id}/machines", ruleCan(access.ManageInstance), s.joinCluster)
 	h("POST /clusters/machines/{id}/drain", ruleCan(access.ManageInstance), s.drainMachine)
+	once("POST /clusters/machines/{id}/updates", ruleCan(access.ManageInstance), s.setUpUpdates)
 	h("DELETE /clusters/machines/{id}", ruleCan(access.ManageInstance), s.removeMachine)
 	h("POST /clusters/services/{id}/publish", ruleCan(access.ManageInstance), s.publishService)
 	h("PUT /clusters/services/{id}/failover", ruleCan(access.ManageInstance), s.setFailover)
 	h("POST /clusters/services/{id}/check", ruleCan(access.ManageInstance), s.checkDomain)
-	h("POST /clusters/services/{id}/certificate", ruleCan(access.ManageInstance), s.reissueCertificate)
+	once("POST /clusters/services/{id}/certificate", ruleCan(access.ManageInstance), s.reissueCertificate)
 	h("DELETE /clusters/services/{id}", ruleCan(access.ManageInstance), s.removeService)
 	h("DELETE /clusters/leftovers/{id}", ruleCan(access.ManageInstance), s.deleteLeftover)
 	h("POST /clusters/services/{id}/move", ruleCan(access.ManageInstance), s.moveService)
@@ -225,14 +234,14 @@ func (s *Server) routes() {
 	h("GET /clusters/services/{id}/snapshots", ruleCan(access.ManageInstance), s.serviceSnapshots)
 	h("POST /clusters/services/{id}/restore", ruleCan(access.ManageInstance), s.restoreService)
 	h("GET /deploy/keys", ruleCan(access.ManageInstance), s.listDeployKeys)
-	h("POST /deploy/keys", ruleCan(access.ManageInstance), s.generateDeployKey)
-	h("POST /deploy/keys/import", ruleCan(access.ManageInstance), s.importDeployKey)
+	once("POST /deploy/keys", ruleCan(access.ManageInstance), s.generateDeployKey)
+	once("POST /deploy/keys/import", ruleCan(access.ManageInstance), s.importDeployKey)
 	h("DELETE /deploy/keys/{id}", ruleCan(access.ManageInstance), s.deleteDeployKey)
 	h("GET /deployments", ruleCan(access.ManageInstance), s.listDeployments)
 	h("POST /deployments", ruleCan(access.ManageInstance), s.startDeployment)
 	h("POST /deployments/rollback", ruleCan(access.ManageInstance), s.rollbackDeployment)
 	h("GET /deployments/{id}", ruleCan(access.ManageInstance), s.getDeployment)
-	h("POST /deployments/{id}/cancel", ruleCan(access.ManageInstance), s.cancelDeployment)
+	once("POST /deployments/{id}/cancel", ruleCan(access.ManageInstance), s.cancelDeployment)
 	h("GET /deployments/{id}/logs", ruleCan(access.ManageInstance), s.deploymentLogs)
 	h("GET /backups", ruleCan(access.ManageInstance), s.listBackups)
 	h("POST /backups", ruleCan(access.ManageInstance), s.startBackup)
@@ -407,6 +416,7 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
 	if !s.requireFresh(w, r) {
 		return
 	}
+	s.noteDeleting(r)
 	out, err := s.deps.DeleteProject(r.Context(), p.ID)
 	if err != nil {
 		s.writeErr(w, r, err)
@@ -631,6 +641,14 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, r, err)
 		return
 	}
+	if q, ok := s.deps.Sessions.(requestedSession); ok {
+		// Before its files, which may be gone from where they waited.
+		if sess, ok := q.Requested(r.Context()); ok && s.allow(w, r, access.Project, sess.ProjectID, access.Use) {
+			s.bind(r, sess.ID)
+			writeJSON(w, http.StatusOK, sess)
+			return
+		}
+	}
 	files, ok := s.takeFiles(w, r, in.Files)
 	if !ok {
 		return
@@ -643,6 +661,12 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request) {
 	}
 	s.bind(r, sess.ID)
 	writeJSON(w, http.StatusOK, sess)
+}
+
+// requestedSession (Sessions) knows the session a request that is sent again
+// has started.
+type requestedSession interface {
+	Requested(ctx context.Context) (core.Session, bool)
 }
 
 func validOption(v string) bool {
@@ -821,6 +845,8 @@ func (s *Server) streamAnswer(w http.ResponseWriter, r *http.Request, answer fun
 	err := answer(func(e core.AsideEvent) { _ = enc.Encode(e) })
 	switch {
 	case err == nil || r.Context().Err() != nil:
+	case errors.Is(err, core.ErrRestarting) && out.started:
+		// A stream that ends without {done} or {error} is picked up again.
 	case !out.started:
 		s.writeErr(w, r, err)
 	default:
@@ -1074,7 +1100,7 @@ func (s *Server) resumeSession(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) closeSession(w http.ResponseWriter, r *http.Request) {
-	if err := s.deps.Sessions.Close(r.Context(), r.PathValue("id")); err != nil {
+	if err := s.closeOnce(r.Context(), r.PathValue("id")); err != nil {
 		s.writeErr(w, r, err)
 		return
 	}
@@ -1364,7 +1390,11 @@ func (s *Server) addIdea(w http.ResponseWriter, r *http.Request) {
 	var err error
 	if len(files) > 0 {
 		// Before the idea is there: it may be started the moment it is.
-		idea.ID = core.NewID()
+		idea.ID = cmp.Or(core.RequestID(r.Context(), "idea"), core.NewID())
+		if there, err := s.deps.Inbox.GetIdea(r.Context(), idea.ID); err == nil {
+			writeJSON(w, http.StatusOK, there) // sent again
+			return
+		}
 		if idea.Files, err = s.deps.Attachments.KeepForIdea(idea.ID, files); err != nil {
 			s.writeErr(w, r, err)
 			return
@@ -1437,6 +1467,15 @@ func (s *Server) startIdea(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if q, ok := s.deps.Sessions.(requestedSession); ok {
+		if sess, ok := q.Requested(r.Context()); ok && s.allow(w, r, access.Project, sess.ProjectID, access.Use) {
+			if idea.SessionID == "" {
+				_ = s.deps.Inbox.AssignIdea(r.Context(), idea.ID, sess.ID)
+			}
+			writeJSON(w, http.StatusOK, sess)
+			return
+		}
+	}
 	// From here on nobody else starts it: not a second click, not Discord,
 	// not the automatic start.
 	idea, release, err := s.deps.Inbox.ClaimIdea(r.Context(), idea.ID)
@@ -1472,6 +1511,7 @@ func (s *Server) startIdea(w http.ResponseWriter, r *http.Request) {
 		Model:     in.Model,
 		Effort:    in.Effort,
 		Files:     given,
+		IdeaID:    idea.ID,
 	})
 	if err != nil {
 		s.writeErr(w, r, err)

@@ -11,55 +11,58 @@ import (
 	"github.com/megakuul/galactus/internal/core"
 )
 
-// handleMessage routes a message from the user (already authorised).
-func (b *Bot) handleMessage(m *dg.Message) {
+// handleMessage routes a message from the user (already authorised). It
+// returns false when that has to be done again later.
+func (b *Bot) handleMessage(m *dg.Message) bool {
 	timeout := callTimeout
 	if len(m.Attachments) > 0 {
 		timeout = startTimeout // downloads
 	}
 	ctx, cancel := b.ctx(timeout)
 	defer cancel()
+	ctx = core.WithRequestKey(ctx, "discord/"+m.ID)
 
 	if ref := m.MessageReference; ref != nil && ref.MessageID != "" {
 		qid, err := b.kvGet(ctx, nsMsgQuestion, ref.MessageID)
 		if err != nil {
 			b.log.Warn("kv get", "err", err)
-			return
+			return false
 		}
 		if qid != "" {
-			b.answerByReply(ctx, m, qid)
-			return
+			return b.answerByReply(ctx, m, qid)
 		}
 	}
 
 	text := messageText(m)
 	if text == "" {
-		return
+		return true
 	}
 	if m.GuildID == "" {
-		b.captureIdea(ctx, m, text, "")
-		return
+		return b.captureIdea(ctx, m, text, "")
 	}
 	kind, id, err := b.classify(ctx, m.ChannelID)
 	if err != nil {
 		b.log.Warn("classify channel", "err", err)
-		return
+		return false
 	}
 	switch kind {
 	case chInbox:
-		b.captureIdea(ctx, m, text, "")
+		return b.captureIdea(ctx, m, text, "")
 	case chProject:
-		b.captureIdea(ctx, m, text, id)
+		return b.captureIdea(ctx, m, text, id)
 	case chThread:
 		if refs := fileRefs(m); len(refs) > 0 {
 			text = b.withFiles(ctx, id, text, refs)
 		}
-		if err := b.deps.Sessions.Send(ctx, id, text); err != nil {
+		if err := b.deps.Sessions.Send(ctx, id, text); b.later(err) {
+			return false
+		} else if err != nil {
 			b.reply(m, "⚠️ Could not send to the session: "+err.Error())
-			return
+			return true
 		}
 		b.react(m, "📨")
 	}
+	return true
 }
 
 // messageText is the content plus links to attachments, which an agent can
@@ -76,11 +79,14 @@ func messageText(m *dg.Message) string {
 
 // captureIdea stores an idea and offers the next step: start a session
 // (project known) or pick a project (unsorted).
-func (b *Bot) captureIdea(ctx context.Context, m *dg.Message, text, projectID string) {
+func (b *Bot) captureIdea(ctx context.Context, m *dg.Message, text, projectID string) bool {
 	idea, err := b.deps.Inbox.AddIdea(ctx, core.Idea{ProjectID: projectID, Text: text, Source: "discord"})
+	if b.later(err) {
+		return false
+	}
 	if err != nil {
 		b.reply(m, "⚠️ Could not save the idea: "+err.Error())
-		return
+		return true
 	}
 	// The attachments are fetched when a session starts from the idea,
 	// because only then is there a session to put them in.
@@ -100,6 +106,7 @@ func (b *Bot) captureIdea(ctx context.Context, m *dg.Message, text, projectID st
 	if err != nil {
 		b.log.Warn("idea followup", "err", err)
 	}
+	return true
 }
 
 func (b *Bot) ideaFollowup(ctx context.Context, idea core.Idea) (string, []dg.MessageComponent) {
@@ -202,6 +209,7 @@ func (b *Bot) startFromIdea(i *dg.Interaction, projectID, ideaID string) {
 		ProjectID: projectID,
 		Title:     truncate(firstLine(idea.Text), 80),
 		Prompt:    prompt,
+		IdeaID:    idea.ID,
 	})
 	if err != nil {
 		b.startFailed(ctx, i, projectID, err)

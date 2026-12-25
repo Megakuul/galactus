@@ -130,15 +130,17 @@ type run struct {
 
 	mu sync.Mutex
 	// account changes when it loses its login (login.go); see acct.
-	account  core.Account
-	s        core.Session
-	meta     sessionMeta
-	queue    []message
-	turn     *turn
-	proc     *headless
-	term     *terminal
-	attached bool
-	typing   string // the user at the attached terminal
+	account core.Account
+	s       core.Session
+	meta    sessionMeta
+	queue   []message
+	// takenDirty: meta.Taken changed and is not stored yet (queue.go).
+	takenDirty bool
+	turn       *turn
+	proc       *headless
+	term       *terminal
+	attached   bool
+	typing     string // the user at the attached terminal
 	// hold stops the queue after a usage limit or a failure until the user
 	// acts again (or the limit lifts), so nothing retries in a loop.
 	hold bool
@@ -164,6 +166,7 @@ type run struct {
 	// last one met and told about (autopush.go).
 	pushing   bool
 	pushAgain bool // a turn ended meanwhile
+	pushTries int  // failed in a row
 	pushSaid  string
 	closed    bool
 	// worked: the CLI has said or done something in the current attempt at a
@@ -343,6 +346,7 @@ func (r *run) activate(ctx context.Context) error {
 		}
 	}
 	r.deltas = newCoalescer(m.deltaInterval, r.publishDeltas)
+	r.loadAsides(ctx)
 	r.queue = m.loadQueue(ctx, r.id)
 	// A limit or failure that stopped the session before a restart of
 	// galactusd still holds its queue.
@@ -1355,8 +1359,36 @@ func (r *run) processGone(h *headless) {
 		r.emit(core.EventError, map[string]any{
 			"message": fmt.Sprintf("the agent process ended (%s) while background work was in flight (%d task(s)); that work is lost. The conversation is kept.", h.exit.String(), n),
 			"stderr":  h.stderr(), "warning": true})
+		if r.redoBackground() {
+			return
+		}
 	}
 	r.background()
+}
+
+const lostBackgroundPrompt = "The agent process ended unexpectedly while background work of yours was running, which ended with it. It was started again on the same conversation. " +
+	"Check what that work had got done, start again what you still need, and continue. The message you were working on was:\n\n"
+
+// redoBackground has the agent start again the background work its process
+// took with it, and reports whether it does.
+func (r *run) redoBackground() bool {
+	r.mu.Lock()
+	turn := r.meta.Turn
+	ok := turn != "" && r.meta.Continued < maxContinued && !r.closed && !r.attached && !r.moving && !r.hold && r.meta.Pause == nil && len(r.queue) == 0
+	if ok {
+		r.meta.Continued++
+		r.saveMetaLocked()
+	}
+	r.mu.Unlock()
+	if !ok {
+		return false
+	}
+	text := lostBackgroundPrompt + turn
+	if lost := r.lostAgents(); lost != "" {
+		text += "\n" + lost
+	}
+	_, err := r.enqueue(message{Text: text, Continues: turn, Auto: true}, true)
+	return err == nil
 }
 
 // ---------------------------------------------------------------- shutdown
@@ -1388,7 +1420,9 @@ func (r *run) shutdownIf(detail string, may func() bool) bool {
 	r.mu.Unlock()
 
 	close(r.stopped)
-	r.closeAsides()
+	if detail == "" {
+		r.closeAsides() // the session ends, not galactusd
+	}
 	if term != nil {
 		term.Close()
 	}
@@ -1419,7 +1453,7 @@ func (r *run) shutdownIf(detail string, may func() bool) bool {
 		r.settlePauseLocked(pauseCutOff)
 		r.stateMu.Unlock()
 	} else if detail != "" && working {
-		r.setState(core.SessionIdle, detail)
+		r.setStateWith(core.SessionIdle, detail, map[string]any{core.StateRestart: true})
 	}
 	r.m.forget(r)
 	return true

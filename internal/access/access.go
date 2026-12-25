@@ -606,6 +606,19 @@ func (s *Service) invite(ctx context.Context, inv Invite) (Invite, string, error
 	token := strings.ToLower(base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(b[:]))
 	now := s.now().UTC()
 	inv.ID, inv.Created, inv.Expires = hashToken(token)[:16], now, now.Add(InviteTTL)
+	if id := core.RequestID(ctx, "invite"); id != "" {
+		// Asked for again because the answer got lost: the first link, which
+		// nobody has seen, gives way.
+		inv.ID = id[:16]
+		if raw, err := s.kv.KVList(ctx, nsInvites); err == nil {
+			for k, v := range raw {
+				var old Invite
+				if json.Unmarshal(v, &old) == nil && old.ID == inv.ID {
+					_ = s.kv.KVDelete(ctx, nsInvites, k)
+				}
+			}
+		}
+	}
 	raw, err := json.Marshal(inv)
 	if err != nil {
 		return Invite{}, "", err

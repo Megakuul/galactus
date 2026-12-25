@@ -7,12 +7,15 @@
 import { h, icon, mount as fill } from '../core/dom.js';
 import * as api from '../core/api.js';
 import * as data from '../core/data.js';
-import { KINDS, SCHEDULES, backupState, keysFor, lastText, needsConfirmation, scheduleText, schemeOf } from '../lib/backups.js';
+import { KINDS, SCHEDULES, backupState, recoveryGuide, trialView, keysFor, lastText, needsConfirmation, scheduleText, schemeOf } from '../lib/backups.js';
+import { outputBlock } from '../ui/content.js';
 import { isZeroTime } from '../lib/format.js';
-import { busy, button, confirm, copyField, errorBox, field, note, pill, section, select, setting, sheet, skeleton, timeEl, toast, toggle } from '../ui/kit.js';
+import { busy, button, confirm, copyField, errorBox, field, note, pill, progress, section, select, setting, sheet, skeleton, timeEl, toast, toggle } from '../ui/kit.js';
 
 const secretInput = (attrs) => h('input', { class: 'input mono', type: 'password', autocomplete: 'new-password', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', maxlength: 4096, ...attrs });
 const textInput = (attrs) => h('input', { class: 'input mono', type: 'text', autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', maxlength: 1024, ...attrs });
+
+const busyNow = (b) => b.running || trialView(b)?.state === 'running';
 
 export function backups(s) {
   const sec = section('Backups', { id: 'backups' });
@@ -28,7 +31,7 @@ export function backups(s) {
     fill(body, v.backups.map((b) => card(b, paint)));
     clearTimeout(timer);
     // A backup runs on the server, which does not announce its end.
-    if (v.backups.some((b) => b.running)) timer = setTimeout(() => s.alive && api.backups.get().then((x) => { paint(x); if (!x.backups.some((b) => b.running)) data.refresh('meta'); }).catch(() => {}), 2500);
+    if (v.backups.some(busyNow)) timer = setTimeout(() => s.alive && api.backups.get().then((x) => { paint(x); if (!x.backups.some(busyNow)) data.refresh('meta'); }).catch(() => {}), 2500);
   };
   const load = async () => {
     fill(body, h('div', { class: 'list boxed' }, skeleton({ rows: 3 })));
@@ -87,8 +90,59 @@ function card(b, paint) {
     b.last_error ? note(['The last backup failed: ', b.last_error], { tone: 'danger', icon: 'alert' }) : null,
     b.warning ? note(b.warning, { tone: 'warning', icon: 'alert' }) : null,
     b.items?.length ? h('div', { class: 'list boxed' }, b.items.map(item)) : null,
+    recovery(b, after),
     said, err,
     h('div', { class: 'st-card-foot' }, mine ? remove : null, isSet ? [test, run] : null, b.source === 'config' || b.unavailable ? null : set));
+}
+
+/** Whether Galactus could be set up again from its backup, and how. */
+function recovery(b, after) {
+  const t = trialView(b);
+  if (!t) return null;
+  const pills = { never: ['Not proven', 'warning'], running: ['Testing', 'accent'], ok: ['Proven', 'ok'], bad: ['Failed', 'danger'], open: ['Not proven', 'warning'] };
+  return h('div', { class: 'list boxed st-recovery', dataset: { state: t.state }, role: 'status' },
+    h('div', { class: 'row' }, h('div', { class: 'row-body' },
+      h('div', { class: 'row-title' }, t.title), h('div', { class: 'row-sub' }, t.text),
+      t.state === 'running' ? progress(t.fraction) : null), pill(...pills[t.state])),
+    h('div', { class: 'st-recovery-foot' },
+      button(t.state === 'never' || t.state === 'running' ? 'Test the recovery' : 'Test again', { icon: 'check', size: 'sm', kind: t.state === 'never' ? 'primary' : undefined, disabled: t.state === 'running' || b.running || needsConfirmation(b), onclick: () => openTrial(after) }),
+      button('If this server is lost…', { icon: 'info', size: 'sm', kind: 'ghost', onclick: () => openGuide(b) })));
+}
+
+function openTrial(after) {
+  sheet({ title: 'Test the recovery' }, (close) => {
+    const err = h('div');
+    const password = secretInput({ placeholder: 'Leave empty to use the one stored here' });
+    const go = button('Start the test', { kind: 'primary' });
+    go.addEventListener('click', () => busy(go, async () => {
+      const res = await api.backups.tryRestore(password.value.trim());
+      password.value = '';
+      after(res);
+      close();
+    }, err));
+    return {
+      body: h('div', { class: 'vstack gap-3' },
+        h('p', null, 'The newest backup is read to its end, as a restore would, and its database is opened. Nothing of the running Galactus is changed, and no copy stays.'),
+        field('Your recovery password', password, 'Type it from the place where you keep it: then you also know that it is the right one.'),
+        h('p', { class: 'st-foot' }, 'All of the backup is downloaded from the storage once, so a large one takes a while.'), err),
+      foot: [button('Cancel', { kind: 'ghost', onclick: () => close() }), go],
+    };
+  });
+}
+
+function openGuide(b) {
+  const text = recoveryGuide(b, location.hostname);
+  sheet({ title: 'If this server is lost', size: 'wide' }, (close) => ({
+    body: h('div', { class: 'vstack gap-3' },
+      h('p', null, 'You cannot open this page then, so save it next to your recovery password. The password and the keys are not in it.'),
+      outputBlock(text, { maxLines: 200, tall: true })),
+    foot: [button('Close', { kind: 'ghost', onclick: () => close() }),
+      button('Save as a file', { icon: 'download', kind: 'primary', onclick: () => {
+        const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+        h('a', { href: url, download: `galactus-recovery-${location.hostname}.txt` }).click();
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+      } })],
+  }));
 }
 
 function item(i) {

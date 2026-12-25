@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -163,6 +165,12 @@ func (b *fakeBus) Publish(topic string, payload any) {
 
 func (b *fakeBus) Subscribe(...string) (<-chan core.Message, func()) { return nil, func() {} }
 
+func (b *fakeBus) all() []core.Message {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return slices.Clone(b.msgs)
+}
+
 func (b *fakeBus) states(id string) []core.DeploymentState {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -232,6 +240,7 @@ type world struct {
 	svc      *Service
 	work     string // work tree whose commits are pushed into repo.git
 	tm       timings
+	nodes    core.Nodes
 }
 
 func testTimings() timings {
@@ -299,11 +308,12 @@ func (w *world) commit(files map[string]string, msg string) string {
 
 func (w *world) start() {
 	w.t.Helper()
-	svc, err := newService(w.cfg, w.kv, w.projects, nil, w.bus, w.rem, w.tm)
+	svc, err := newService(w.cfg, w.kv, w.projects, w.nodes, w.bus, w.rem, w.tm)
 	if err != nil {
 		w.t.Fatal(err)
 	}
 	w.svc = svc
+	svc.Begin()
 	w.t.Cleanup(func() { svc.Close() })
 }
 
@@ -365,19 +375,43 @@ type fakeRemote struct {
 	opened    []string
 	snaps     []snapshotInfo
 	restored  []string // host/snapshot
-	removed   []string // service IDs
+	// restoreHold keeps a restore copying until it is closed.
+	restoreHold chan struct{}
+	restoreErr  error
+	restoreSaid string
+	removed     []string // service IDs
 	// scheduled has host/service of those with a scheduled backup.
 	scheduled map[string]bool
 
 	backupErr error
 	stopErr   error
 
+	// hang is the step that lasts until its connection ends, hangs counts how
+	// often one did.
+	hang  string
+	hangs int
+
 	cluster fakeCluster
+}
+
+// pause is where a step hangs. what it was at may be done by then or not.
+func (f *fakeRemote) pause(ctx context.Context, step string) error {
+	f.mu.Lock()
+	hang := f.hang == step
+	if hang {
+		f.hangs++
+	}
+	f.mu.Unlock()
+	if !hang {
+		return nil
+	}
+	<-ctx.Done()
+	return ctx.Err()
 }
 
 func newFakeRemote() *fakeRemote {
 	return &fakeRemote{
-		cluster: fakeCluster{down: map[string]bool{}, specs: map[string]syncSpec{}, stopped: map[string]bool{}, data: map[string]string{}, sick: map[string]bool{}, memory: 4096},
+		cluster: fakeCluster{down: map[string]bool{}, specs: map[string]syncSpec{}, stopped: map[string]bool{}, data: map[string]string{}, sick: map[string]bool{}, memory: 4096, updates: map[string]machineReport{}},
 		uploads: map[string][]byte{},
 	}
 }
@@ -408,7 +442,14 @@ func (f *fakeRemote) pin(_ context.Context, t clusterMachine) (string, error) {
 
 func (f *fakeRemote) disconnect(clusterMachine) {}
 
-func (f *fakeRemote) close() {}
+func (f *fakeRemote) close() {
+	f.cluster.mu.Lock()
+	defer f.cluster.mu.Unlock()
+	if f.cluster.cut != nil {
+		close(f.cluster.cut)
+		f.cluster.cut = nil
+	}
+}
 
 // dial answers with where it was asked to connect to.
 func (f *fakeRemote) dial(_ context.Context, t clusterMachine, addr string) (net.Conn, error) {
@@ -438,7 +479,10 @@ func (f *fakeRemote) stop(context.Context, clusterMachine, string, io.Writer) er
 
 func (f *fakeRemote) cleanup(context.Context, clusterMachine, string, string) {}
 
-func (f *fakeRemote) backup(_ context.Context, _ clusterMachine, spec backupSpec, log io.Writer) (string, uint64, error) {
+func (f *fakeRemote) backup(ctx context.Context, _ clusterMachine, spec backupSpec, log io.Writer) (string, uint64, error) {
+	if err := f.pause(ctx, "backup"); err != nil {
+		return "", 0, err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	// A real backup tool might echo what it was given.
@@ -486,11 +530,25 @@ func (f *fakeRemote) snapshots(_ context.Context, _ clusterMachine, _ backupCred
 	return out, nil
 }
 
-func (f *fakeRemote) restore(_ context.Context, t clusterMachine, _ backupSpec, snapshotID, _ string, _ io.Writer) error {
+func (f *fakeRemote) restore(ctx context.Context, t clusterMachine, _ backupSpec, snapshotID, _ string, step func(string), log io.Writer) error {
+	if step != nil {
+		step(core.RestoreCopy)
+	}
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	f.restored = append(f.restored, t.Host+"/"+snapshotID)
-	return nil
+	hold, err := f.restoreHold, f.restoreErr
+	f.mu.Unlock()
+	if hold != nil {
+		select {
+		case <-hold:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	if err != nil {
+		fmt.Fprintln(log, cmp.Or(f.restoreSaid, "the restore stopped halfway, prod-password"))
+	}
+	return err
 }
 
 func (f *fakeRemote) openRepository(_ context.Context, _ clusterMachine, creds backupCreds) (bool, error) {

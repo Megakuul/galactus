@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/megakuul/galactus/internal/core"
+	"github.com/megakuul/galactus/internal/model3d"
 )
 
 type scopeNodes struct{ core.Nodes }
@@ -90,3 +91,23 @@ func TestDeployingTakesTheRight(t *testing.T) {
 type noClusters struct{ core.Deployments }
 
 func (noClusters) Clusters(context.Context) ([]core.ClusterView, error) { return nil, nil }
+
+// The credit for 3D models is spent only for users who may.
+func TestModels3DTakeTheRight(t *testing.T) {
+	calls := map[string]func(*session, http.ResponseWriter, *http.Request){
+		"start": (*session).handleModel3DStart, "state": (*session).handleModel3D, "file": (*session).handleModel3DFile,
+	}
+	for name, call := range calls {
+		for actor, want := range map[string]int{"bob": http.StatusForbidden, "": http.StatusNotImplemented} {
+			deps := Deps{Access: scopeAccess{actor: actor}}
+			if actor != "" {
+				deps.Models3D = &model3d.Service{}
+			}
+			w := httptest.NewRecorder()
+			call(&session{srv: &Server{deps: deps}, s: core.Session{ID: "s1", ProjectID: "p1"}}, w, httptest.NewRequest("POST", "/", nil))
+			if w.Code != want {
+				t.Errorf("%s for %q: %d %s", name, actor, w.Code, w.Body)
+			}
+		}
+	}
+}

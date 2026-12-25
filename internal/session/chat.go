@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/megakuul/galactus/internal/agent"
@@ -61,13 +63,24 @@ type chatRecord struct {
 	Last      time.Time      `json:"last"`
 	// IdeaKey marks the ideas the conversation writes down (chatidea.go).
 	IdeaKey string `json:"idea_key,omitempty"`
+	// Pending is set from the question until its answer is stored, so that
+	// the next galactusd answers what this one did not get to (chatresume.go).
+	Pending *chatPending `json:"pending,omitempty"`
+	// Filing are the ideas of the last answer until all are in the inbox.
+	Filing []core.Idea `json:"filing,omitempty"`
 }
 
 // chatAnswer is an answer being written. Its events are kept until it is
 // complete, so that a window opened meanwhile sees it from the start.
 type chatAnswer struct {
 	cancel context.CancelFunc
-	done   chan struct{} // closed when the answer is stored
+	done   chan struct{}   // closed when the answer is stored
+	ctx    context.Context // ended by cancel
+	// stopped: the user stopped it, unlike a galactusd that ends.
+	stopped atomic.Bool
+	// cut is closed when galactusd ends before the answer is there; the next
+	// one writes it, and who follows asks there.
+	cut chan struct{}
 
 	mu     sync.Mutex
 	events []AsideEvent
@@ -101,6 +114,8 @@ func (a *chatAnswer) follow(ctx context.Context, emit func(AsideEvent)) error {
 		}
 		select {
 		case <-more:
+		case <-a.cut:
+			return errChatCut
 		case <-ctx.Done():
 			return ctx.Err()
 		}
@@ -187,17 +202,33 @@ func (m *Manager) Chat(ctx context.Context, projectID string) (core.Chat, error)
 	if err != nil {
 		return core.Chat{}, err
 	}
-	return core.Chat{Messages: append([]core.ChatMessage{}, rec.Messages...), Busy: busy}, nil
+	return core.Chat{Messages: append([]core.ChatMessage{}, rec.Messages...), Busy: busy || rec.Pending != nil}, nil
 }
 
 // AskChat asks question in the chat of ctx's user about the project and
 // reports the answer through emit, on the caller's goroutine. The end of ctx
 // only ends the reporting: the answer is finished and stored, and FollowChat
 // picks it up again. StopChat stops it. The chat keeps copies of files.
-func (m *Manager) AskChat(ctx context.Context, projectID, question string, files []core.InFile, emit func(AsideEvent)) error {
+//
+// id is chosen by who asks, "" for none: a question whose ID the chat has
+// already is not asked again but followed, so that it can be repeated when
+// the connection broke before it was clear whether it had arrived.
+func (m *Manager) AskChat(ctx context.Context, projectID, id, question string, files []core.InFile, emit func(AsideEvent)) error {
 	question = strings.TrimSpace(question)
 	if question == "" {
 		return fmt.Errorf("%w: empty question", core.ErrInvalid)
+	}
+	if len(id) > maxQuestionID {
+		return fmt.Errorf("%w: the ID of the question is too long", core.ErrInvalid)
+	}
+	if id != "" {
+		rec, err := m.loadChat(ctx, chatKey(projectID, chatUser(ctx)))
+		if err != nil {
+			return err
+		}
+		if slices.ContainsFunc(rec.Messages, func(msg core.ChatMessage) bool { return msg.ID == id }) {
+			return m.FollowChat(ctx, projectID, emit)
+		}
 	}
 	project, err := m.deps.Projects.Get(ctx, projectID)
 	if err != nil {
@@ -219,39 +250,18 @@ func (m *Manager) AskChat(ctx context.Context, projectID, question string, files
 		return err
 	}
 
-	// The answer outlives the request but keeps its user.
-	run, cancel := context.WithTimeout(context.WithoutCancel(ctx), chatTimeout)
-	a := &chatAnswer{cancel: cancel, done: make(chan struct{}), more: make(chan struct{})}
-	m.mu.Lock()
-	switch {
-	case m.closed:
-		m.mu.Unlock()
-		cancel()
-		return errors.New("session: galactusd is shutting down")
-	case m.chats[key] != nil:
-		m.mu.Unlock()
-		cancel()
-		return fmt.Errorf("%w: the previous question is still being answered", core.ErrConflict)
+	a, end, err := m.beginChat(key)
+	if err != nil {
+		return err
 	}
-	m.chats[key] = a
-	m.wg.Add(1)
-	m.mu.Unlock()
-	end := func() {
-		m.mu.Lock()
-		delete(m.chats, key)
-		m.mu.Unlock()
-		cancel()
-		close(a.done)
-		m.wg.Done()
-	}
-
 	rec, err := m.loadChat(ctx, key)
 	var kept []core.Attachment
 	if err == nil {
 		kept, err = m.keepChatFiles(project.ID, user, files)
 	}
 	if err == nil {
-		rec.Messages = append(rec.Messages, core.ChatMessage{Role: "user", Text: question, Files: kept, Time: time.Now()})
+		rec.Messages = append(rec.Messages, core.ChatMessage{ID: id, Role: "user", Text: question, Files: kept, Time: time.Now()})
+		rec.Pending = &chatPending{Author: core.Author(ctx)}
 		if rec, err = m.saveChat(ctx, project.ID, user, rec); err != nil {
 			m.dropChatFiles(m.chatFilesDir(project.ID, user), kept)
 		}
@@ -260,48 +270,46 @@ func (m *Manager) AskChat(ctx context.Context, projectID, question string, files
 		end()
 		return err
 	}
-	go func() {
-		select {
-		case <-m.stop:
-			cancel()
-		case <-a.done:
-		}
-	}()
-	go func() {
-		c := &chatRun{m: m, project: project, copier: copier, user: user, author: core.Author(ctx), key: key, rec: rec, question: question, answer: a}
-		problem := c.run(run)
-		var added []core.ChatIdea
-		switch {
-		case len(c.ideas) == 0:
-		case run.Err() == nil:
-			// Also of an answer that broke off: a complete idea was asked for.
-			var failed string
-			added, failed = c.addIdeas(context.WithoutCancel(run), c.ideas)
-			problem = strings.TrimSpace(problem + "\n" + failed)
-		default:
-			problem += " No idea was written down."
-		}
-		msg := core.ChatMessage{Role: "assistant", Text: a.said(), Ideas: added, Time: time.Now(), Error: problem, Agent: c.agent, Commit: c.commit}
-		c.rec.Messages = append(c.rec.Messages, msg)
-		if _, err := m.saveChat(context.WithoutCancel(run), project.ID, user, c.rec); err != nil {
-			m.log.Error("session: cannot store a project chat", "chat", key, "err", err)
-		}
-		// Not busy any more before the last event: who sees it may ask again.
-		end()
-		if problem != "" {
-			a.emit(AsideEvent{Error: problem})
-		} else {
-			a.emit(AsideEvent{Done: true})
-		}
-	}()
+	c := &chatRun{m: m, project: project, copier: copier, user: user, author: core.Author(ctx), key: key, rec: rec, question: question, answer: a}
+	// The answer outlives the request but keeps its user.
+	go c.finish(context.WithoutCancel(ctx), end)
 	return a.follow(ctx, emit)
+}
+
+// beginChat makes the answer the one being written in the chat, until end is
+// called.
+func (m *Manager) beginChat(key string) (a *chatAnswer, end func(), err error) {
+	a = &chatAnswer{cancel: func() {}, done: make(chan struct{}), cut: make(chan struct{}), more: make(chan struct{})}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	switch {
+	case m.closed:
+		return nil, nil, errClosing
+	case m.chats[key] != nil:
+		return nil, nil, fmt.Errorf("%w: the previous question is still being answered", core.ErrConflict)
+	}
+	a.ctx, a.cancel = context.WithCancel(context.Background())
+	m.chats[key] = a
+	m.wg.Add(1)
+	return a, func() {
+		m.mu.Lock()
+		delete(m.chats, key)
+		m.mu.Unlock()
+		a.cancel()
+		close(a.done)
+		m.wg.Done()
+	}, nil
 }
 
 // FollowChat reports the answer being written from its start, as AskChat
 // does. Without one it reports only the end.
 func (m *Manager) FollowChat(ctx context.Context, projectID string, emit func(AsideEvent)) error {
-	a := m.chatAnswering(chatKey(projectID, chatUser(ctx)))
+	key := chatKey(projectID, chatUser(ctx))
+	a := m.chatAnswering(key)
 	if a == nil {
+		if rec, err := m.loadChat(ctx, key); err == nil && rec.Pending != nil {
+			return errChatCut // the next galactusd writes it
+		}
 		emit(AsideEvent{Done: true})
 		return nil
 	}
@@ -314,6 +322,7 @@ func (m *Manager) StopChat(ctx context.Context, projectID string) error {
 	if a == nil {
 		return nil
 	}
+	a.stopped.Store(true)
 	a.cancel()
 	select {
 	case <-a.done:
@@ -359,21 +368,22 @@ type chatRun struct {
 	ideas  []core.Idea // what the answer wants written down
 }
 
-// run returns why there is no complete answer, "" when there is one.
-func (c *chatRun) run(ctx context.Context) string {
+// run returns why there is no complete answer, "" when there is one. cut: it
+// is not complete because galactusd ends.
+func (c *chatRun) run(ctx context.Context) (problem string, cut bool) {
 	c.answer.emit(AsideEvent{Step: "Reading the project"})
 	problem, err := c.ask(ctx)
 	switch {
-	case c.m.isClosed():
-		return "Galactus was restarted while this was being answered. Ask again."
+	case c.answer.stopped.Load() && ctx.Err() != nil:
+		return "Stopped.", false
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		return fmt.Sprintf("The answer took longer than %s and was stopped.", chatTimeout)
-	case ctx.Err() != nil:
-		return "Stopped."
+		return fmt.Sprintf("The answer took longer than %s and was stopped.", chatTimeout), false
+	case ctx.Err() != nil, (err != nil || problem != "") && c.m.isClosed():
+		return "", true
 	case err != nil:
-		return err.Error()
+		return err.Error(), false
 	}
-	return problem
+	return problem, false
 }
 
 func (c *chatRun) ask(ctx context.Context) (problem string, err error) {

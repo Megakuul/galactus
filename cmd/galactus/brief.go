@@ -148,7 +148,11 @@ func accountText(a wire.AccountView) string {
 		}
 		return fmt.Sprintf("%s: %g%% used", name, *p)
 	}
-	parts := []string{string(a.Agent) + " " + orDash(a.Plan), used("5 hours", a.WindowUsed), used("week", a.WeeklyUsed), fmt.Sprintf("%d session(s)", a.Sessions)}
+	window := used("5 hours", a.WindowUsed)
+	if !a.WindowResets.IsZero() {
+		window += ", resets " + a.WindowResets.UTC().Format("15:04 UTC")
+	}
+	parts := []string{string(a.Agent) + " " + orDash(a.Plan), window, used("week", a.WeeklyUsed), fmt.Sprintf("%d session(s)", a.Sessions)}
 	if a.KeptFree > 0 {
 		parts = append(parts, fmt.Sprintf("%d%% kept free for its owner", a.KeptFree))
 	}

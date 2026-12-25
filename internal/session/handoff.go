@@ -92,7 +92,177 @@ const handoffAbortedPrompt = "Your last turn was interrupted for a handoff to an
 // Handoff moves a session's work to another account, provider or model. It
 // does not end when the caller goes away: a phone that loses its connection
 // must not leave the work half moved.
+//
+// It survives a restart of galactusd: the target is stored with the session,
+// and the next galactusd makes the handoff again, or finishes one whose
+// successor has taken over. A caller that asks again then gets its result.
 func (m *Manager) Handoff(ctx context.Context, sessionID string, to core.HandoffTarget) (core.Session, error) {
+	p := &pendingHandoff{to: to, live: true, done: make(chan struct{})}
+	for {
+		if s, err, ok := m.handedOff(ctx, sessionID, to); ok {
+			return s, err
+		}
+		m.mu.Lock()
+		other := m.handoffs[sessionID]
+		free := other == nil || other.over()
+		if free {
+			m.handoffs[sessionID] = p
+		}
+		m.mu.Unlock()
+		if free || other.to != to {
+			break // the last is refused by m.handoff
+		}
+	}
+	p.next, p.err = m.handoff(ctx, sessionID, to)
+	m.mu.Lock()
+	if m.handoffs[sessionID] == p {
+		delete(m.handoffs, sessionID)
+	}
+	close(p.done)
+	m.mu.Unlock()
+	return p.next, p.err
+}
+
+// pendingHandoff is a handoff under way (live), or one a restart cut off. done
+// is closed when it has been made, or made again; next and err are valid then.
+type pendingHandoff struct {
+	to   core.HandoffTarget
+	live bool
+	done chan struct{}
+	next core.Session
+	err  error
+}
+
+func (p *pendingHandoff) over() bool {
+	select {
+	case <-p.done:
+		return true
+	default:
+		return false
+	}
+}
+
+// handedOff returns the result of a handoff that is under way, done, or was cut
+// off by a restart, if this is the one that is asked for again: the answer to
+// the first request may have been lost.
+func (m *Manager) handedOff(ctx context.Context, sessionID string, to core.HandoffTarget) (core.Session, error, bool) {
+	m.mu.Lock()
+	p := m.handoffs[sessionID]
+	m.mu.Unlock()
+	if p == nil || p.to != to {
+		return m.successor(ctx, sessionID, to)
+	}
+	select {
+	case <-p.done:
+		return p.next, p.err, p.err == nil || p.live
+	case <-ctx.Done():
+		return core.Session{}, ctx.Err(), true
+	}
+}
+
+// successor finds the session that has taken over a closed one, if it is what
+// to asks for.
+func (m *Manager) successor(ctx context.Context, sessionID string, to core.HandoffTarget) (core.Session, error, bool) {
+	none := core.Session{}
+	old, err := m.deps.Store.GetSession(ctx, sessionID)
+	if err != nil || old.State != core.SessionClosed {
+		return none, nil, false
+	}
+	all, err := m.deps.Store.ListSessions(ctx, old.ProjectID)
+	if err != nil {
+		return none, nil, false
+	}
+	for _, s := range all {
+		if s.HandoffFrom != sessionID || s.AccountID != firstNonEmpty(to.AccountID, old.AccountID) || to.Model != "" && s.Model != to.Model || to.Effort != "" && s.Effort != to.Effort {
+			continue
+		}
+		// One that never took over was closed for it.
+		if meta, err := m.loadMeta(ctx, s.ID); err == nil && !meta.Arriving {
+			return s, nil, true
+		}
+	}
+	return none, nil, false
+}
+
+// recoverHandoffs finds the handoffs a restart cut off. Where the successor
+// has the work, the session it came from is closed; where it does not have it
+// yet, the successor is, and the handoff is made again (m.handoffs).
+func (m *Manager) recoverHandoffs(ctx context.Context, sessions []core.Session) ([]core.Session, error) {
+	next := map[string]core.Session{}
+	metas := map[string]sessionMeta{}
+	for _, s := range sessions {
+		if s.State == core.SessionClosed {
+			continue
+		}
+		meta, err := m.loadMeta(ctx, s.ID)
+		if err != nil {
+			m.log.Error("session: cannot tell whether the session was being handed off", "session", s.ID, "err", err)
+			continue
+		}
+		metas[s.ID] = meta
+		if s.HandoffFrom == "" {
+			continue
+		}
+		if meta.Arriving {
+			if err := m.close(ctx, s.ID, "closed: Galactus was restarted before it had taken over; another session does", false); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		next[s.HandoffFrom] = s
+	}
+	out := make([]core.Session, 0, len(sessions))
+	for _, s := range sessions {
+		meta := metas[s.ID]
+		switch n, taken := next[s.ID]; {
+		case s.State == core.SessionClosed || meta.Arriving:
+			continue
+		case meta.Handoff != nil && taken:
+			if err := m.close(ctx, s.ID, "handed off to session "+n.ID, false); err != nil {
+				return nil, err
+			}
+			p := &pendingHandoff{to: *meta.Handoff, done: make(chan struct{}), next: n}
+			close(p.done)
+			m.handoffs[s.ID] = p
+			continue
+		case meta.Handoff != nil:
+			m.handoffs[s.ID] = &pendingHandoff{to: *meta.Handoff, done: make(chan struct{})}
+		}
+		out = append(out, s)
+	}
+	return out, nil
+}
+
+// redoHandoff makes a handoff again that a restart cut off.
+func (m *Manager) redoHandoff(sessionID string, p *pendingHandoff) {
+	defer m.wg.Done()
+	select {
+	case <-p.done:
+		return // it was only to be finished
+	default:
+	}
+	p.next, p.err = m.handoff(context.Background(), sessionID, p.to)
+	if p.err != nil && !m.isClosed() {
+		m.log.Warn("session: a handoff could not be made again after the restart", "session", sessionID, "err", p.err)
+		// Refused before anything was disturbed: the session itself goes on.
+		if err := m.changeMeta(context.Background(), sessionID, func(meta *sessionMeta) { meta.Handoff = nil }); err != nil {
+			m.log.Error("session: cannot store session meta", "session", sessionID, "err", err)
+		}
+		if r := m.lookup(sessionID); r != nil {
+			r.mu.Lock()
+			turn := r.meta.Turn
+			r.mu.Unlock()
+			if turn != "" {
+				if err := r.continueTurn(turn); err != nil {
+					m.log.Error("session: cannot continue after the restart", "session", sessionID, "err", err)
+				}
+			}
+		}
+	}
+	close(p.done)
+}
+
+func (m *Manager) handoff(ctx context.Context, sessionID string, to core.HandoffTarget) (core.Session, error) {
 	ctx = context.WithoutCancel(ctx)
 	old, err := m.active(ctx, sessionID)
 	if err != nil {
@@ -123,11 +293,14 @@ func (m *Manager) Handoff(ctx context.Context, sessionID string, to core.Handoff
 		err = fmt.Errorf("session %s is still writing down its status; hand it off when it is paused: %w", sessionID, core.ErrConflict)
 	default:
 		old.moving = true
+		old.meta.Handoff = &to
+		old.saveMetaLocked()
 	}
 	stopped := old.turn != nil || len(old.tasks) > 0 || old.selfTurn
 	// A turn that a limit or a failure cut off is unfinished work too.
 	unfinished := stopped || old.s.State == core.SessionFailed || (old.s.State == core.SessionLimited && old.meta.LimitedMidTurn) ||
-		(old.meta.Pause != nil && old.meta.Pause.Working)
+		(old.meta.Pause != nil && old.meta.Pause.Working) || old.meta.Turn != "" // a restart cut it off
+	cut := !stopped && old.meta.Turn != ""
 	old.mu.Unlock()
 	if err != nil {
 		return core.Session{}, err
@@ -135,8 +308,11 @@ func (m *Manager) Handoff(ctx context.Context, sessionID string, to core.Handoff
 	m.setMove(old.id, moveLeaving)
 	defer m.setMove(old.id, moveNone)
 	abort := func(err error) (core.Session, error) {
+		if m.isClosed() {
+			return core.Session{}, errClosing // the next galactusd makes it again
+		}
 		old.emit(core.EventError, map[string]string{"message": "handoff to " + targetName + " failed: " + err.Error()})
-		old.abortHandoff(stopped)
+		old.abortHandoff(stopped || cut)
 		return core.Session{}, fmt.Errorf("handoff: %w", err)
 	}
 	if stopped {
@@ -156,6 +332,9 @@ func (m *Manager) Handoff(ctx context.Context, sessionID string, to core.Handoff
 	old.mu.Lock()
 	gone := old.closed
 	old.mu.Unlock()
+	if gone && m.isClosed() {
+		return core.Session{}, errClosing
+	}
 	if gone {
 		return core.Session{}, fmt.Errorf("handoff: session %s was closed meanwhile: %w", sessionID, core.ErrConflict)
 	}
@@ -220,6 +399,9 @@ func (m *Manager) Handoff(ctx context.Context, sessionID string, to core.Handoff
 	// The idle turn is asked not to change files, so it needs no check.
 	start := message{Text: prompt, Auto: true, NoMemory: !unfinished, OwnWork: unfinished}
 	if err := nr.takeOver(start, queue); err != nil {
+		if m.isClosed() {
+			return core.Session{}, errClosing
+		}
 		// The new session was closed under our hands. The old one still has
 		// its queue in the store and can be used again.
 		m.setMove(old.id, moveNone)
@@ -290,6 +472,8 @@ func (m *Manager) handoffTarget(ctx context.Context, prev core.Session, to core.
 func (r *run) abortHandoff(stopped bool) {
 	r.mu.Lock()
 	r.moving = false
+	r.meta.Handoff = nil
+	r.saveMetaLocked()
 	resume := stopped && !r.hold && !r.closed
 	r.mu.Unlock()
 	if resume {
@@ -339,6 +523,8 @@ func (r *run) takeOver(start message, queue []message) error {
 	}
 	r.moving = false
 	r.saveQueueLocked()
+	r.meta.Arriving = false // after the queue: from here on it has the work
+	r.saveMetaLocked()
 	r.mu.Unlock()
 	r.syncQueued()
 	r.stateMu.Lock()

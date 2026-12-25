@@ -3,9 +3,11 @@ package project
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/megakuul/galactus/internal/core"
 )
@@ -261,5 +263,82 @@ func TestDeliverWithoutGitHub(t *testing.T) {
 	}
 	if len(e.bus.topic(core.TopicDelivery)) != 2 {
 		t.Errorf("delivery events %+v", e.bus.topic(core.TopicDelivery))
+	}
+}
+
+// galactusd ends after GitHub has the commit and before that is recorded, or
+// only the connection breaks. Nothing is pushed twice, and the delivery is
+// recorded and announced once.
+func TestDeliverCutOff(t *testing.T) {
+	for _, how := range []string{"restart", "asked again", "never arrived"} {
+		t.Run(how, func(t *testing.T) {
+			e := newEnv(t, nil)
+			ctx := context.Background()
+			remote := e.remote("acme/app", "main", map[string]string{"a.txt": "a\n"})
+			p, err := e.svc.Create(ctx, core.CreateProject{GitHubRepo: "acme/app"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir, _, err := e.svc.Checkout(ctx, p.ID, "sess0001")
+			if err != nil {
+				t.Fatal(err)
+			}
+			head := commitIn(t, dir, "Add b", map[string]string{"b.txt": "b\n"})
+			hook, reached := "post-receive", filepath.Join(t.TempDir(), "reached")
+			if how == "never arrived" {
+				hook = "pre-receive"
+			}
+			path := filepath.Join(gitT(t, remote, "rev-parse", "--absolute-git-dir"), "hooks", hook)
+			os.MkdirAll(filepath.Dir(path), 0o755)
+			if err := os.WriteFile(path, []byte("#!/bin/sh\ntouch "+reached+"\nsleep 3\nexit 1\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			dying, die := context.WithCancel(ctx)
+			go func() {
+				for range 1000 {
+					if _, err := os.Stat(reached); err == nil {
+						break
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
+				die()
+			}()
+			if _, err := e.svc.Deliver(dying, p.ID, "sess0001", "", "", ""); err == nil {
+				t.Fatal("the push was not cut off")
+			}
+			if len(e.bus.topic(core.TopicDelivery)) != 0 {
+				t.Fatal("announced already")
+			}
+			os.Remove(path)
+
+			next, err := New(e.cfg, e.store, e.bus)
+			if err != nil {
+				t.Fatal(err)
+			}
+			next.GitHubAPI, next.GitHubGit, next.HTTPClient = e.svc.GitHubAPI, e.svc.GitHubGit, e.svc.HTTPClient
+			want := 1
+			if how == "asked again" {
+				if d, err := next.Deliver(ctx, p.ID, "sess0001", "", "", ""); err != nil || d.Unchanged || d.Commit != head {
+					t.Errorf("asked again: %+v %v", d, err)
+				}
+			} else if how == "never arrived" {
+				want = 0
+			}
+			for range 2 {
+				if !next.finishDeliveries(ctx) {
+					t.Error("not finished")
+				}
+			}
+			recs, err := next.Deliveries(ctx, p.ID, 0)
+			if err != nil || len(recs) != want || len(e.bus.topic(core.TopicDelivery)) != want {
+				t.Fatalf("records %+v, %d messages, %v", recs, len(e.bus.topic(core.TopicDelivery)), err)
+			}
+			if want == 1 && (recs[0].Commit != head || recs[0].Title != "Add b" || recs[0].SessionID != "sess0001") {
+				t.Errorf("record %+v", recs[0])
+			}
+			if d, err := next.Deliver(ctx, p.ID, "sess0001", "", "", ""); err != nil || d.Unchanged != (want == 1) {
+				t.Errorf("afterwards: %+v %v", d, err)
+			}
+		})
 	}
 }

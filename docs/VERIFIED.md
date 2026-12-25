@@ -13,6 +13,52 @@ off, its service without data ran elsewhere after 201 s; one with data came back
 from the backup when told to; a base system update was applied and a broken one
 taken back.
 
+### Moving a session at a limit (D156): what was run
+
+With the fake CLIs (`internal/session/elsewhere_test.go`, also with the race
+detector): a short limit waits, the free account is named, the move keeps the
+session, delivers the queued message once and picks the cut-off turn up once; a
+second press is refused; nothing is offered for what is kept free, tied or
+isolated projects and accounts of others; the switch off and on again. The
+console was driven in headless Chromium against the demo server, wide and
+phone-sized: the session, Home, Accounts, and the button pressed. Not run: a
+real limit, and a real Codex or Antigravity account (both ran with their fake CLIs).
+
+### Restarts in the middle (D151): what was run
+
+Each case has a test that ends galactusd's part during the work and starts it again
+with the same data; agents, machines and servers are stand-ins.
+
+| Case | Test |
+|---|---|
+| Project chat: answer cut off, ideas not doubled | `internal/session`, `chat*_test.go`; browser: `answer.test.mjs` |
+| Side questions, delegates, handoffs, pushes, starts, background work of a session | `internal/session/recover_test.go` |
+| Jobs that run, wait, have a terminal or half their input | `internal/nodes`: `TestJobSurvivesRestart`, `TestJobLostOverRestart`; `TestStoppingKeepsJobs`, `TestJobsOverRestart` |
+| Deployments: during the backup, the build and the health check, finished but not said, canceled, six restarts, the same request twice | `internal/deploy`: `work_test.go`, `TestClusterRestart`, `TestCancelThenRestart` |
+| Moves, backups of one project and of all, a server's silence | `internal/deploy/work_test.go` |
+| Restores: a restart, a lost connection | `TestRestoreGoesOnAfterRestart`, `TestRestoreGoesOnAfterOutage` |
+| A server that cannot be reached for a moment | `TestDeploymentWaitsForServer` |
+| Installations: running, ended meanwhile, waiting for their turn | `TestMachineInstallSurvivesRestart`, `TestMachineInstallsSurviveRestart` |
+| Backup of the state and its trial | `internal/backup`: `TestStateBackupCutOff`, `TestTrialFindsDamage` |
+| Push and Discord: what happened meanwhile is told once | `push_told_test.go`, `catchup_test.go` |
+| Discord: what the user wrote meanwhile is handled once | `TestMessagesWrittenMeanwhile`, `TestManyMessagesWrittenMeanwhile` |
+| A handoff whose answer got lost; a push that waits for its next try | `TestHandoffAskedAgain`, `TestFailedPushOverRestart` |
+| Requests of an open page; clicks whose answer got lost (interrupt, close, deliver, cancel, create) are done once | `api.test.mjs`, `once_test.go` |
+| A delivery that reached GitHub when galactusd ended, or whose connection broke | `TestDeliverCutOff` |
+| A project whose creation was cut off, on GitHub too, by a restart or by GitHub being away | `TestCreateCutOff`, `TestCreateThroughOutage` |
+| Stop pressed before a session has gone on after a restart | `TestStopBeforeContinuing` |
+| The same request to the next galactusd: keys, clusters, servers, installations, updates (also with the connection cut in the middle), accounts, canceling, deleting a project | `internal/deploy/again_test.go`, `TestCancelAskedAgain`, `TestAddAskedAgain`, `TestDeletionOverRestart`, `TestDeleteProjectAgain` |
+
+Whole system, with orderly stops and `SIGKILL` (`internal/e2e`, `TestRestart`): passes on
+a machine with 8 cores. On the control plane's two cores it and `TestManySessions` find the
+test machine busy, on `main` too. `internal/deploy`, `backup`, `nodes`, `api`, `agentapi`,
+`discord` and `inbox` also with the race detector.
+
+The session of 2026-12-25 that stayed idle: its data could not be read, but the version
+that ran then continues a stand-in session after restarts 1 to 5 and not after the
+sixth. Not run: any of it on the real server, whose restarts so far showed sessions
+only; storage keys without a right against a real S3 (the messages are tested).
+
 ### Corrections of 2026-12-25 (D135 to D148): what was run
 
 - Go tests of every package that was touched and the console's tests; the tests
@@ -395,7 +441,6 @@ Not run:
   the start of the installer, which is the same from there on.
 - The installation from the console on the real server: whether its 4 GB hold
   the evaluation next to running sessions.
-- The update of a machine from GitHub itself, and a restart for a new kernel.
 - `setup` and `packaging/get.sh` on a Mac, closing a real lid anywhere, the
   icon in a real Linux panel or on a Windows desktop.
 - Fedora, Arch, Ubuntu.
@@ -550,7 +595,11 @@ is not made smaller by this: conversations stay.
 - The real collector through the new code, limited to 2 GB, on the Mac:
   5013 paths and 2.0 GiB gone in 4.5 seconds, and free space grew by as much.
 
-Not run: a helper that does it by itself on a real machine that is short of space.
+- `linus.laptop.nix` by itself, 2026-12-25, 16:58 UTC: 4.7 GB free before, 43 GB
+  about a minute after the new helper started. We watched the free space and the
+  garbage disappear, not the helper's own log.
+
+Not run: the same on macOS or Windows.
 The leftovers on `linus.desktop.home` are largely old versions of its owner's own
 programs; asked, the owner wants those deleted too, on every machine.
 
@@ -712,6 +761,30 @@ are checked), append-only keys, a large data directory, further disks in the
 backup, the restore onto a second machine, and the first start on an installation
 whose servers got their settings from an earlier version.
 
+### Seeing a restore, and testing the recovery (D150): what was run
+
+Built on 2026-12-25.
+
+- `internal/deploy`, all tests: a restore answers at once, goes through its steps,
+  names the step it failed at and the backup with the data from before, is begun
+  again after a restart once the backup settings are known, and refuses a second one
+  meanwhile. A lost connection, a restore that takes too long, a service that does
+  not start: only the wording was tested, with made-up output. The commands on the
+  server ran in a local shell with real restic, not over SSH to a server.
+- `internal/backup`, all tests, with real restic: a good backup, a wrong typed
+  password, a damaged repository, lost data, a storage that cannot be read, a
+  database without its tables, a test beside a backup.
+- `checks.vm-backup`, its driver without KVM: under the real, restricted unit the
+  newest backup is tested with the stored, a wrong and the typed password, nothing
+  stays on the disk, and galactusd runs on. A backup set in the NixOS configuration
+  was not tested this way.
+- `internal/api`, `internal/web`, `cmd`, 254 tests of the console.
+- Both flows in headless Chromium against the demo server, wide and phone-sized,
+  with a restore that fails and a password that is wrong.
+
+Not run: **a real server**, a real storage, a large backup, and a restore watched
+in the real console.
+
 ### Locked backup repositories: what was run
 
 Built on 2026-12-24 (`internal/deploy/resticlock.go`, `internal/backup/restic.go`;
@@ -817,9 +890,34 @@ ID, so its servers, services and backups stay as they are.
   can end, for both kinds of machine: `checks.machine-update`, with stand-ins.
   What the console says: unit tests, and headless Chromium against the demo
   server, wide and phone-sized. The fleet machines' update, which is the same program:
-  `TestRollout`, passed on 2026-12-24, emulated. **Not run:** an update from
-  GitHub, how much memory the evaluation takes on a small server, and a kernel
-  that really changed.
+  `TestRollout`, passed on 2026-12-24, emulated.
+- **Servers from before there were updates** (D152), on 2026-12-25, all emulated:
+  - Three virtual servers (the part of `checks.cluster` for it, with the parts it
+    needs; the whole check was not run again). They get updates unasked. The first
+    waits for a deployment; a version without sshd is taken back there and the
+    other two are left alone. After **Try again** it works, the second follows,
+    the third has updates switched off and is left alone. No service was
+    restarted, and no server for its new kernel.
+  - A virtual server with 2 GB, really installed from the version before updates
+    (Linux 6.18.65), with a change of the user in `/etc/nixos`
+    (`TestUpdateSetup`, 90 minutes): a change that cuts off SSH is taken back and
+    the files stay as they were; then the setup works and keeps the change; two
+    nights later it restarts by itself into Linux 6.18.68. Run with this version
+    and with the updates coming from GitHub's `main`.
+  - Memory there: at least 568 MB of 2 GB stayed available while it built and
+    switched (swap was there and not used). The nightly update's peak was 641 MB,
+    cache included.
+  - Every way the setup can end, what a server says about it, and which one is
+    next: `TestUpdatesScript`, `TestUpdatesReport`, `TestUpdatesAreSetUp`, with
+    stand-ins. The card with its reason and **Try again** in headless Chromium
+    against the demo server, phone-sized.
+  - A login of root that ends just before or during a switch made NixOS report
+    the switch as failed, and a good version would have been taken back (every
+    update, not only the first). On a virtual server, with the login ending 0 to
+    9 seconds before: 4 of 9 switches failed, none of 9 with what
+    `nix/machine-update.sh` does about it now. Tried by hand; no test repeats it.
+  - **Not run:** a real rented server; one with less than 2 GB; a server at
+    work on something large while it is set up.
 
 Not run: **a real rented server**, joining by itself at the end of the
 installation, certificates from Let's Encrypt (the test uses Caddy's own
@@ -1183,10 +1281,26 @@ repositories are not judged; the
 Antigravity judge uses the account's own settings directory; deployments a
 blocked user started go on and their nodes stay enrolled.
 
-Written, not seen with a real subscription: keeping an account's 5-hour
-window running (D57, `internal/session/window.go`). The request itself was
-answered by the real Claude Code 2.1.347; whether it starts a window, as
-Anthropic counts it, was not observed.
+Keeping the 5-hour windows running (D57, D157, `internal/session/window.go`):
+
+- **Codex, real Plus account, CLI 0.179.0, 2026-12-25.** With 0 % used, a read
+  right after a session's first request at 20:13:22 UTC gave the reset
+  01:13:22; reads up to two minutes later, after more requests, gave the same. The command
+  that starts a window ran on that account: exit 0, 11,179 tokens in (8,448
+  cached), 5 out, the percentage stayed at 0. It ran while that window was open, so
+  it was not seen to open one itself; the request that opened it came from a normal
+  turn. The end of the window was not awaited. A free account has one
+  limit of 30 days and no 5-hour window.
+- **Claude, real Pro account, on the installation, 2026-12-25.** The account had
+  no window at 21:03 UTC. Galactus started one at 21:04:47, and within four minutes
+  the account's usage showed it with the reset at 02:00:00, so Anthropic counts from the
+  full hour. 0 % used afterwards. Anthropic: "The period starts when you send your first message, and your limit
+  resets in full five hours later" (support.claude.com, article 11647753).
+- **To watch on the installation:** the account's card, or `galactus brief --json`
+  (`window_started`, `window_resets`). Galactus sets `window_started` only when the provider's
+  numbers show the window.
+- Unit tests: `TestWindowsAreSpread`, `TestTwoWindowsInOnePass`, `TestWindowNotSeen`, `TestKeepWindow`,
+  `TestIdeasUseWhatWouldBeLost`; the card in Chromium with made-up accounts.
 
 Known test caveats: the flake's `go-test` check fails in Nix's build sandbox
 in `TestCollectDeterministic`, `TestCollectThisMachine` (no os-release),
@@ -1267,6 +1381,74 @@ beside the same tests on `main`: nothing else fails that does not fail there.
 - Discord with the fake API only.
 - An answer given after a handoff reaches the session that goes on
   (`TestFollowUpAnswerAfterHandoff`).
+
+### 3D models that look like the picture (D153): what was run
+
+- Real, 2026-12-25: `galactus imagine` for a tank was refused, "no pictures left
+  (resets 2026-12-25 21:08 UTC)", on the only Google account that is switched on.
+  At 19:23 two looks were ordered with `--later`; at 21:09 Galactus woke the session,
+  whose turn had long ended, and `--resume` made both (2 pictures from the quota).
+  Before that the follow-up asked it three times in vain whether all was done.
+  **No real view, material or model was made yet**: the user is asked which look.
+- Real: Blender 5.2.2 without a screen, on `linus.laptop.nix`, from the recipe in
+  `galactus imagine --help`: boxes with bevels, and textures made by code as colour and bump, rendered
+  with Cycles in 7 seconds and fetched. `galactus compare` was only given that
+  render twice: this shows that the tools run, not that a result gets closer to a picture.
+  On the Mac the recipe failed: nixpkgs has no finished Blender for it.
+- Real, as a rehearsal without generated pictures: a fresh Claude Opus 5.6 got a free
+  photo of a tank as the "picked picture" and the help texts, and made the materials
+  in Blender itself. Three rounds of `galactus compare` in 13 minutes, looked at: camera,
+  outline, running gear and light fit from the first round; in the third the tracks have
+  metal connectors and snow, the front mud and scratches, the colours fit. Still
+  simpler than the photo: the wheels, the ground, fine dirt on the turret. A restart of
+  Galactus ended it before the last two rounds and the export of the model.
+- Stand-ins (`cmd/galactus/sheet_test.go`): views made and materials refused, then
+  only the materials with `--resume`; borders beside the middle; corrected views
+  are kept; textures repeat without a jump; five rounds. `internal/session/pictures_test.go`:
+  the reminder after a restart, after a handoff, growing waits, and the end after
+  eight, also when the agent goes on trying.
+- The tests that need bubblewrap were not run (the machines cannot).
+- **Not run:** whether sheets from Nano Banana have their borders
+  where they are cut; whether agents follow the steps by themselves.
+
+### 3D models from an image-to-3D service (D154): what was run
+
+- **Nothing against the real service:** there is no key. The adapter follows Tripo's
+  documentation of 2026-12-25; its pages on errors and rate limits were not found.
+- Stand-in for the service (`internal/model3d`): an order with several views and with
+  one, a service that is down for a while, the same order after a restart, the limit
+  and a new month, no credit, a lost answer, a wrong key, downloads without the key.
+- The command against a real agent API (`cmd/galactus/make3d_test.go`): no key, a
+  file cut off and fetched again without a second order, the preview, wrong flags,
+  Galactus gone while the model is ordered, made and fetched.
+- The settings route (`internal/api`): passkey, the key is never returned.
+- **To check with the first real model:** that Tripo's "left" is the side that `imagine --views`
+  draws with the front to the left, and how heavy 150000 triangles come out.
+
+### Key poses for things that move (D155): what was run
+
+- Stand-ins (`cmd/galactus/pose_test.go`): refused first, with the notes written; then
+  four poses from one picture; one thrown out that does not come back; a missing frame
+  is named; poses above frames; the end of the rounds.
+- Real: the Antigravity CLI 1.6.2 was asked for its tools: one for pictures, none
+  for video.
+- Read on Google's pages, 2026-12-25: credits of Flow, prices of video in the Gemini
+  API, the end of Veo 3.1 Preview there.
+- Real, 2026-12-25, after the quota's reset: one picture of a tank, then four key poses
+  on one more picture (Nano Banana). The cells met in the middle and were cut right.
+  The tank kept its design in all four (seven wheels, turret, launchers, gun; only thin antennas
+  came and went), so none was thrown out.
+- Real: the tank was modelled and animated in Blender 5.2.2 (5.4 seconds, a rig of
+  turret, barrel, hull on springs, wheels, 184 track links), first from the notes
+  alone. Five rounds of `galactus compare` against the poses. What the first round
+  found and the notes had not said: the gun was too long and left the picture, the shot
+  could not be seen, the nose hardly rose on the bump, too little dust. All were corrected by the
+  fourth. Still simpler than the pictures: surfaces, fine parts, ground, the size of the flash.
+- Learnt: dust as volumes took a minute a frame, as sprites that face the camera 6
+  seconds. A turret turned straight at the camera hides the recoil; the help text warns of it.
+- **Not run:** throwing out a real pose, agents choosing by themselves to order key poses,
+  another builder given only the poses and `poses.md`, a clip from Google Flow. The two
+  commands that cut a clip into frames were run on the film of the tank.
 
 ### What the user really wants (D134): what was run
 

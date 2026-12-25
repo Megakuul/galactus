@@ -79,10 +79,14 @@ const landscapePhone = () => matchMedia('(orientation: landscape) and (max-heigh
 const autoFont = () => (landscapePhone() ? 11 : isPhone() ? 12 : 14);
 const fontSize = () => prefs.termFontSize.value || autoFont();
 
+/** How long a lost terminal is connected again by itself, in milliseconds. */
+const COME_BACK = 120_000;
+
 const STATUS = {
   loading: ['Loading…', 'muted'],
   connecting: ['Connecting…', 'warning'],
   connected: ['Connected', 'ok'],
+  waiting: ['Reconnecting…', 'warning'],
   ended: ['Ended', 'muted'],
   failed: ['Disconnected', 'danger'],
   unavailable: ['Unavailable', 'danger'],
@@ -175,7 +179,7 @@ export function mount(root, params, ctx) {
     fill(state, pill(text, tone));
     el.dataset.status = next;
     reconnect.hidden = next !== 'ended' && next !== 'failed';
-    disconnect.hidden = next !== 'connected' && next !== 'connecting';
+    disconnect.hidden = next !== 'connected' && next !== 'connecting' && next !== 'waiting';
     wait.hidden = next !== 'loading';
     if (next === 'ended' || next === 'failed') showEnd(next, detail); else end.hidden = true;
     refit();
@@ -199,7 +203,12 @@ export function mount(root, params, ctx) {
     if (ws && ws.readyState === WebSocket.OPEN) ws.send(typeof bytes === 'string' ? enc.encode(bytes) : bytes);
   };
 
+  // Until when a connection that was lost is made again by itself.
+  let comeBack = 0;
+  let again = null;
+
   function hangUp(code = 1000) {
+    clearTimeout(again);
     if (!ws) return;
     const old = ws;
     ws = null;
@@ -218,6 +227,7 @@ export function mount(root, params, ctx) {
     sock.binaryType = 'arraybuffer';
     sock.onopen = () => {
       opened = true;
+      comeBack = 0;
       setStatus('connected');
       // The size may have changed while connecting (keyboard, rotation).
       sock.send(JSON.stringify({ type: 'resize', cols: term.cols, rows: term.rows }));
@@ -231,6 +241,14 @@ export function mount(root, params, ctx) {
       if (ws !== sock) return;
       ws = null;
       const clean = opened && (e.code === 1000 || e.code === 1001);
+      // Galactus restarts, or the network is gone for a moment.
+      if (opened && !clean) comeBack = Date.now() + COME_BACK;
+      if (!clean && Date.now() < comeBack && s.alive) {
+        if (opened) term.write(`\r\n\x1b[2m[${login ? 'the login was cut off and starts again' : 'connection lost, connecting again'}]\x1b[0m\r\n`);
+        setStatus('waiting');
+        again = setTimeout(connect, 1500);
+        return;
+      }
       term.write(`\r\n\x1b[2m[${clean ? 'terminal ended' : 'connection closed'}]\x1b[0m\r\n`);
       setStatus(clean ? 'ended' : 'failed', e.reason || (e.code && e.code !== 1006 ? `code ${e.code}` : ''));
       // A finished login changes the account; do not wait for the stream.
@@ -240,13 +258,14 @@ export function mount(root, params, ctx) {
 
   disconnect.addEventListener('click', async () => {
     if (login && status === 'connected' && !(await confirm({ title: 'Stop the login?', message: 'The CLI\'s login is cut off where it is. You can run it again at any time.', confirmLabel: 'Stop login' }))) return;
-    if (!ws) return;
+    if (!ws && status !== 'waiting') return;
+    comeBack = 0;
     hangUp();
     term?.write('\r\n\x1b[2m[disconnected]\x1b[0m\r\n');
     setStatus('ended');
     if (login) data.refresh('accounts');
   });
-  reconnect.addEventListener('click', connect);
+  reconnect.addEventListener('click', () => { comeBack = 0; connect(); });
   // Leaving the page (not just this screen) must release the terminal: a
   // session's headless run stays paused for as long as it is attached.
   s.listen(window, 'pagehide', () => hangUp());

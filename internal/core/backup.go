@@ -70,7 +70,10 @@ type BackupSetting struct {
 	// Warning is about a backup that succeeded, but not entirely.
 	Warning string `json:"warning,omitempty"`
 	Overdue bool   `json:"overdue"`
-	Running bool   `json:"running"`
+	// Trial is the last attempt to get Galactus back from its newest backup;
+	// nil for project data, and as long as nobody tried.
+	Trial   *BackupTrial `json:"trial,omitempty"`
+	Running bool         `json:"running"`
 	// Items is what the backups of projects consist of.
 	Items []BackupItem `json:"items"`
 }
@@ -117,10 +120,43 @@ type BackupSettings interface {
 	Remove(ctx context.Context, kind BackupKind) error
 	// Test tries the repository and says how it went.
 	Test(ctx context.Context, kind BackupKind) (string, error)
+	// TryRestore begins to try whether Galactus itself could be set up again
+	// from its newest backup (BackupTrial). A password, if given, is used
+	// in place of the stored one: it shows that the one kept elsewhere is right.
+	TryRestore(ctx context.Context, password string) error
 	// Run begins a backup now.
 	Run(ctx context.Context, kind BackupKind) error
 	// Summary is cheap: which backups are on, and which need a look.
 	Summary(ctx context.Context) map[BackupKind]BackupSummary
+}
+
+// The steps of a BackupTrial.
+const (
+	TrialFind = "find" // the newest backup
+	TrialRead = "read" // every file in it, and the database in between
+)
+
+// BackupTrial reads the whole newest backup of Galactus as a restore would,
+// and opens the database in it. Nothing of the running Galactus is touched.
+type BackupTrial struct {
+	StartedAt time.Time `json:"started_at"`
+	EndedAt   time.Time `json:"ended_at,omitzero"` // zero while it runs
+	Step      string    `json:"step"`
+	Error     string    `json:"error,omitempty"`
+	// Unfinished: Error kept the test from its end and says nothing about the
+	// backup, which is neither good nor bad then.
+	Unfinished bool `json:"unfinished,omitempty"`
+	// OwnPassword: the password was typed in, not the stored one.
+	OwnPassword bool `json:"own_password,omitempty"`
+
+	Backup    time.Time `json:"backup,omitzero"` // when it was made
+	ReadBytes uint64    `json:"read_bytes"`
+	// TotalBytes is what the backup counted; 0 when it did not say.
+	TotalBytes uint64 `json:"total_bytes"`
+	Files      int    `json:"files"`
+	Projects   int    `json:"projects"`
+	Sessions   int    `json:"sessions"`
+	ServerKeys int    `json:"server_keys"`
 }
 
 type BackupSummary struct {
@@ -128,3 +164,11 @@ type BackupSummary struct {
 	// Attention: it failed, is overdue or waits for a confirmation.
 	Attention bool `json:"attention"`
 }
+
+// StorageRefuses matches, whatever the case, what a storage says to access keys
+// that are wrong or lack a right. StorageRights says what to do then. Neither
+// has a quote: both are used in scripts too.
+const (
+	StorageRefuses = `access ?denied|invalidaccesskey|access key id you provided|signaturedoesnotmatch|signature we calculated|403 forbidden`
+	StorageRights  = `. The storage refuses the access keys. Check them in Settings > Backups; on S3 they need s3:ListBucket and s3:GetBucketLocation for the bucket, and s3:GetObject, s3:PutObject and s3:DeleteObject for its objects. The next backup then works by itself`
+)

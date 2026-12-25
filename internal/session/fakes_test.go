@@ -171,6 +171,18 @@ func (s *memStore) KVDelete(_ context.Context, ns, key string) error {
 	return nil
 }
 
+func (s *memStore) KVList(_ context.Context, ns string) (map[string][]byte, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := map[string][]byte{}
+	for k, v := range s.kv {
+		if key, ok := strings.CutPrefix(k, ns+"\x00"); ok {
+			out[key] = v
+		}
+	}
+	return out, nil
+}
+
 // --------------------------------------------------------------------- bus
 
 type memBus struct {
@@ -534,6 +546,14 @@ func (a *fakeAccounts) ReportInfo(_ context.Context, id string, info core.AgentI
 	return nil
 }
 
+func (a *fakeAccounts) signIn(id string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	acc := a.accounts[id]
+	acc.Info.LoggedIn = true
+	a.accounts[id] = acc
+}
+
 func (a *fakeAccounts) ReportUsage(_ context.Context, id string, u core.Usage) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -562,6 +582,18 @@ func (a *fakeAccounts) ReportUsage(_ context.Context, id string, u core.Usage) e
 	}
 	if !u.LimitedUntil.IsZero() {
 		acc.Usage.LimitedUntil, acc.Usage.LimitedAt = u.LimitedUntil, time.Now()
+	}
+	if !u.UpdatedAt.IsZero() {
+		acc.Usage.UpdatedAt = u.UpdatedAt
+	}
+	if !u.WindowNext.IsZero() {
+		acc.Usage.WindowNext = u.WindowNext
+	}
+	if !u.WindowStarted.IsZero() {
+		acc.Usage.WindowStarted, acc.Usage.WindowProblem = u.WindowStarted, ""
+	}
+	if u.WindowProblem != "" {
+		acc.Usage.WindowProblem = u.WindowProblem
 	}
 	a.accounts[id] = acc
 	a.reports[id] = append(a.reports[id], u)
@@ -605,7 +637,9 @@ func (i *fakeInbox) AddIdea(_ context.Context, idea core.Idea) (core.Idea, error
 	if i.addErr != nil {
 		return core.Idea{}, i.addErr
 	}
-	idea.ID = core.NewID()
+	if idea.ID == "" {
+		idea.ID = core.NewID()
+	}
 	i.added = append(i.added, idea)
 	return idea, nil
 }
@@ -634,7 +668,7 @@ func (i *fakeInbox) Open(_ context.Context, projectID string) ([]core.Question, 
 func (i *fakeInbox) Ideas(context.Context, string, bool) ([]core.Idea, error) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	return append([]core.Idea{{ID: "i1", ProjectID: "p1", Text: "a dark mode", CreatedAt: time.Now()}}, i.ideas...), nil
+	return append([]core.Idea{{ID: "i1", ProjectID: "p1", Text: "a dark mode", CreatedAt: time.Now()}}, append(slices.Clone(i.ideas), i.added...)...), nil
 }
 
 func (i *fakeInbox) all() []core.Question {
@@ -938,6 +972,8 @@ func (h *harness) invocations(accountID string) [][]string {
 func (h *harness) marker(_, name string) {
 	os.WriteFile(filepath.Join(h.root, "markers", name), nil, 0o644)
 }
+
+func (h *harness) unmark(_, name string) { os.Remove(filepath.Join(h.root, "markers", name)) }
 
 // deltas returns the streaming events published for a session so far.
 func (h *harness) deltas(id string) []core.Event {

@@ -51,7 +51,7 @@ no intent of their own: they come with `MESSAGE_CONTENT`.
 | View Channels | `1<<10` | See the channels it created. |
 | Send Messages | `1<<11` | Post replies, questions, turn results, deployment notices and pull request links. |
 | Attach Files | `1<<15` | A long agent reply is posted as its first part plus the full text as `reply.md`, instead of a flood of messages. |
-| Read Message History | `1<<16` | Required by Discord to react to a message and to reply to it. |
+| Read Message History | `1<<16` | Required by Discord to react to a message and to reply to it. Galactus also reads with it what you wrote while it restarted. |
 | Create Public Threads | `1<<35` | One thread per session in the project channel. |
 | Send Messages in Threads | `1<<38` | Post into session threads (this also un-archives an archived thread). |
 

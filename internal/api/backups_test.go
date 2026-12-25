@@ -48,6 +48,10 @@ func (f *fakeBackups) Test(_ context.Context, k core.BackupKind) (string, error)
 	f.call("test %s", k)
 	return "fine", f.testErr
 }
+func (f *fakeBackups) TryRestore(_ context.Context, password string) error {
+	f.call("try %q", password)
+	return nil
+}
 func (f *fakeBackups) Run(_ context.Context, k core.BackupKind) error {
 	f.call("run %s", k)
 	return nil
@@ -99,7 +103,9 @@ func TestBackupSettings(t *testing.T) {
 	e.confirmAgo(time.Second)
 	wantStatus(t, e.do("POST", path+"/state/confirm", ""), 200)
 	wantStatus(t, e.do("DELETE", path+"/projects", ""), 200)
-	if got := strings.Join(f.calls, ","); got != "run state,confirm,remove projects" {
+	wantStatus(t, e.do("POST", path+"/state/try", ""), 200)
+	wantStatus(t, e.do("POST", path+"/state/try", `{"password":"typed"}`), 200)
+	if got := strings.Join(f.calls, ","); got != `run state,confirm,remove projects,try "",try "typed"` {
 		t.Error(got)
 	}
 }
@@ -108,7 +114,7 @@ func TestBackupSettingsAreForAdministrators(t *testing.T) {
 	f := &fakeBackups{}
 	e := newEnv(t, func(s *envSetup) { s.deps.Backups = f })
 	e.loginAs(e.user("Bob", access.RoleMember))
-	for _, rt := range []route{{method: "GET"}, {method: "PUT", path: "/state", body: "{}"}, {method: "DELETE", path: "/state"}, {method: "POST", path: "/state/confirm"}, {method: "POST", path: "/state/test"}, {method: "POST", path: "/state/run"}} {
+	for _, rt := range []route{{method: "GET"}, {method: "PUT", path: "/state", body: "{}"}, {method: "DELETE", path: "/state"}, {method: "POST", path: "/state/confirm"}, {method: "POST", path: "/state/test"}, {method: "POST", path: "/state/run"}, {method: "POST", path: "/state/try"}} {
 		wantStatus(t, e.do(rt.method, "/api/v1/settings/backups"+rt.path, rt.body), 403)
 	}
 	if len(f.calls) != 0 {

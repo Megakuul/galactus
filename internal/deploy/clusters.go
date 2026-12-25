@@ -1,6 +1,7 @@
 package deploy
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -63,10 +64,14 @@ func (s *Service) checkClusterName(ctx context.Context, id, name string) error {
 func (s *Service) CreateCluster(ctx context.Context, name string) (core.Cluster, error) {
 	s.clustersLock.Lock()
 	defer s.clustersLock.Unlock()
+	id := core.RequestID(ctx, "cluster")
+	if old := (core.Cluster{}); id != "" && kvGetJSON(ctx, s.store, nsClusters, id, &old) == nil {
+		return old, nil // the answer to the first request got lost
+	}
 	if err := s.checkClusterName(ctx, "", name); err != nil {
 		return core.Cluster{}, err
 	}
-	c := core.Cluster{ID: core.NewID(), Name: name, CreatedAt: s.now()}
+	c := core.Cluster{ID: cmp.Or(id, core.NewID()), Name: name, CreatedAt: s.now()}
 	if err := kvPutJSON(ctx, s.store, nsClusters, c.ID, c); err != nil {
 		return core.Cluster{}, err
 	}

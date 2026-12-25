@@ -165,7 +165,9 @@ CLI reports nothing stays "unknown" until it hits a limit.
   means that the week is used up, the session goes on at once with another of
   your Claude accounts that has room (D141), also when only what you **keep free** on it is left. It says so, and it does not come
   back by itself. Not in a project that is tied to one account, and not with
-  **Continue by itself after a usage limit** turned off;
+  **Continue by itself after a usage limit** turned off. **Go on with another
+  account when a limit lasts longer than 5 hours**, below your Claude accounts,
+  turns it off for all sessions;
 - of several sessions on the account, the one that has waited longest goes
   first; the others follow once it has shown that the account works. If the
   account turns out to be limited still, they all wait for the new time.
@@ -175,7 +177,16 @@ CLI reports nothing stays "unknown" until it hits a limit.
   it waits in the queue and is delivered when the limit has lifted, also in a
   session that did not run into the limit itself and with the automatic
   continuation off.
-- To continue sooner, choose **Try now** (or **Send now** on a queued
+- While a session waits and another account of the same provider has room, the
+  session and its card on Home say which one is free and how much it has left.
+  **Move to …** lets the session go on there at once: the same session, with its
+  conversation and queue, the cut-off turn first. It is never offered an account
+  you may not use, one an isolated project does not have, or what is kept free,
+  and nothing in a project that is tied to one account. Codex and Antigravity
+  sessions never move by themselves: OpenAI's terms forbid getting around limits
+  and Google has suspended accounts that were switched automatically. Whether to
+  press the button there is your decision (D156).
+- To continue sooner on the same account, choose **Try now** (or **Send now** on a queued
   message), or hand the session off.
 
 **Keeping some of an account for yourself.** **Keep free for me** on an
@@ -214,12 +225,29 @@ account to log in to and continues by itself once you have.
 
 **Planning the 5-hour windows.** A window starts with the first request
 after the last one ended, so an account that rests until you need it has its
-whole wait ahead when a long job uses it up. **Keep the 5-hour window
-running** on a Claude account's card starts the next window as soon as the
-last one ended: one request to Haiku of about 600 tokens, up to five times a
-day. By the time you need the account its window is well under way and resets
-sooner. It is on until you turn it off, does nothing while the week is used
-up or a turn is running, and is not offered for Codex and Antigravity. While a
+whole wait ahead when a long job uses it up. Galactus therefore starts the next
+window of your Claude and Codex accounts when the last one ends. By the time you
+need the account its window is well under way and resets sooner. You need not do
+anything; **Keep the 5-hour window running** on the account's card turns it off.
+
+- **What it costs:** one request up to five times a day, which counts towards the
+  plan: about 600 tokens of Haiku for Claude; about 11,000 tokens of the smallest
+  model for Codex, mostly the CLI's own instructions. On a ChatGPT Plus account
+  that did not move the percentage.
+- **Several accounts** of one provider do not all reset at once: a start that
+  would is held back, with two accounts until their resets are about two and a
+  half hours apart. The card says until when. If you need the account
+  earlier, your work starts its window.
+- **Whether it works** is on the card: when Galactus started the current window,
+  once the provider's own numbers show it, or what went wrong.
+- **Nothing is sent** while a window or a turn is running, while the week is used
+  up, or for a plan without a 5-hour limit (Claude Ultra, ChatGPT Pro).
+- **Not for Antigravity:** Google does not support automatic requests on personal
+  plans and may lock the account.
+
+Ideas that start by themselves go to the account that would lose the most at its
+next reset, if it has enough left for one and is no smaller than the one that
+would be chosen otherwise. While a
 window runs, the card says when it will be used up at the average pace so
 far, if that is before it resets.
 
@@ -423,7 +451,7 @@ inside a session prints this, grouped the same way:
 | Group | Commands | What for |
 |---|---|---|
 | Compute | `nodes`, `run [NEEDS] -- CMD`, `matrix --os A,B -- CMD`, `jobs`, `logs JOB [-f]`, `cancel JOB`, `fetch REMOTE [LOCAL]` | run builds and tests on your machines, matched by needs (`--on`, `--os`, `--arch`, `--gpu`, `--gpu-api`, `--min-vram`, `--display`, `--kvm`, `--cores`, `--memory`); `--detach` for servers |
-| The user | `ask [--no-wait] [--option "LABEL \| NOTE"] [--recommend LABEL] [--details TEXT] [--image PATH] QUESTION`, `answer ID [--wait]`, `questions`, `imagine PROMPT` | your inbox; pictures to choose a look from (section 6) |
+| The user | `ask [--no-wait] [--option "LABEL \| NOTE"] [--recommend LABEL] [--details TEXT] [--image PATH] QUESTION`, `answer ID [--wait]`, `questions`, `imagine PROMPT`, `make3d --out FILE.glb PICTURE`, `compare PICTURE RESULT`, `compare POSES FRAMES` | your inbox; pictures to choose a look from, views and textures for 3D, a finished 3D model, picture and result side by side (section 6) |
 | Showing results | `preview --port P`, `previews`, `preview --close ID`, `screenshot [--node N]`, `artifact PATH`, `artifacts` | previews, screenshots, files for download |
 | Shipping | `sync`, `ship [--title T] [--body B]` (older name: `pr`) | bring in the default branch; put the commits on the default branch, or open or update the pull request, as the project is set |
 | Deploying | `clusters`, `deploy CLUSTER`, `deployments`, `deploy-logs [ID] [-f]`, `rollback CLUSTER`, `backup CLUSTER`, `backups CLUSTER` | deployments, section 12 |
@@ -583,7 +611,11 @@ question), **limited** (section 2), **paused** (until you resume it),
 again), **closed**. A turn that produces nothing for 30 minutes is reported
 as stalled. An idle agent process is stopped after 10 minutes and resumed
 with your next message; the conversation is kept, shells it left running in
-the background are not. A restart of
+the background are not.
+
+You should not notice a restart of Galactus: an open page waits and goes on, and
+whatever was under way continues or is done again, once. Only a passkey that
+you confirm in that very moment has to be confirmed again. A restart of
 galactusd cuts off a running turn; as soon as it is back, every session that
 was working continues by itself on the same conversation, then takes its
 queued messages. A session you stopped or closed stays stopped. So does one
@@ -740,6 +772,52 @@ below it to pick, or write what should be different. Discord shows the pictures
 too. Your pick goes to the agent as a message, also hours after its turn ended,
 and it builds after that picture, itself or by handing the picture to a
 stronger model. Say "no questions" or describe the look exactly to skip this.
+
+**3D models and scenes** take more than one picture to come close to it. After
+your pick the agent has the same object drawn from the front, the side, the back
+and above, and its materials (for a tank: camouflage, steel, mud) as textures,
+without asking you again. That takes two more pictures, because views share one
+and up to four materials another. It builds with all of them, puts its render
+beside the picture you picked, corrects what differs, for five rounds at most,
+and shows you both with the number of pictures it took. Tell it if you want it
+closer still.
+
+**Things that move**, when the movement matters ("a tank that drives and
+shoots"), get key poses as well: the object you picked in its important moments,
+such as turret turned, recoil after the shot, nose up on a bump, dust behind the
+tracks. The first pose is your picture itself and the next four share one picture,
+so this takes one more from the quota. Each pose has a note on what happens and how
+long it takes. The agent throws out poses in which the design has changed,
+animates after the rest, puts its own frames under them, corrects what differs, for
+five rounds at most, and shows you both.
+
+A **video** is never made by itself. Antigravity has no tool for it. When pictures
+cannot show a movement (a gait, cloth), the agent asks first and gives you the
+text for a clip. You can make it in Google Flow in your browser: 5 seconds of Omni
+Flash at 720p take 15 of the 1000 credits a month in Google AI Pro. Attach it to a message;
+the agent cuts it into single frames. The Gemini API would need a key and costs
+about 0.07 dollars a second (prices checked on 2026-12-25).
+
+The **main objects** (the tank, a character, a creature) can come from a service
+that turns pictures into detailed 3D models with textures: `galactus make3d`.
+It is off until an administrator enters a key under **Settings > Integrations >
+3D models**. The service built in is Tripo (developers.tripo3d.ai): prepaid from
+1 USD, no subscription, about 0.40 USD a model, up to 0.75 at the highest quality.
+Its terms let paying users sell the results. The pictures are sent to it. Agents
+order nothing beyond the limit you set for a month (10 USD at first), a model is
+paid for once also when Galactus restarts meanwhile, and the agent names the
+price. If an order is cut off so that nobody can tell whether it was paid for, the
+agent is told and has to say so before it orders anew. Only
+sessions of administrators and maintainers can spend it. Without a key, or when
+the limit is reached, agents build in code as before and say so.
+
+If Google makes no more pictures, or has no capacity, the agent builds with what
+is there and delivers that. Galactus remembers what is missing and tells the
+session when it can be made, also days later: it then improves the model and
+delivers it again. Until then the session stays open. This needs
+**Settings > Follow-up** switched on, as it is unless you changed it; closing the
+session ends it. A session that itself runs on Antigravity is not started by
+Galactus: write to it.
 
 This needs a connected Antigravity account that the project may use. Google
 limits pictures separately from text, per account, and apart from the Gemini
@@ -1113,7 +1191,7 @@ in the agent's message). Each preview has its own host
 `<id>.preview.example.org`. Opening it from the UI gives that one host a
 login cookie for 12 hours; the page cannot reach the Galactus UI or other
 previews. A preview stops working when its job ends; the **x** next to it
-removes it. After a restart of galactusd, reload preview pages. Previews
+removes it. After a restart of galactusd, reload preview pages: they are your project's own. Previews
 cannot call each other from the browser (a frontend preview cannot use a
 backend preview's URL).
 
@@ -1269,10 +1347,22 @@ overdue. There you set it up, switch it off, test the connection and start one.
 Save the recovery password of Galactus itself outside the server: it is shown
 once, and without it the backup is worthless when the server is lost.
 
+**Test the recovery** (Galactus itself) answers whether the backup can be
+restored: it reads the newest one to its end, opens the database in it and tells
+how many projects and sessions are there. Nothing that runs is touched. Type the
+password you saved, and you also know that it is the right one. A test that could
+not be ended (the server restarted, the storage did not answer) says so and leaves
+the question open; only a backup that was found bad turns red. **If this server
+is lost…** has the steps for a new server with your addresses filled in; save
+that text next to the password.
+
 **Restore** is yours only; agents have no command for it. In the menu of a
 service, pick a snapshot. Galactus backs up the current data first (best
 effort), stops the service, restores its directory exactly as in the snapshot,
-starts it and checks its health.
+starts it and checks its health. A window shows these steps while they happen; you
+can close it, the restore goes on, and the service's row leads back to it. In the
+end it says whether the service works with the data of which backup, or at which
+step it failed and which backup has the data from before.
 
 Every action in a cluster, by you or an agent, is in its **audit log**.
 
@@ -1285,6 +1375,11 @@ in a session's thread goes to the agent, questions arrive in the session's
 thread with answer buttons, and deployments are posted. Slash commands
 cover ideas, new sessions, handoff, usage, digests, quiet hours,
 deployments, rollbacks and node limits.
+
+What you write while Galactus restarts or is offline is read when it is back,
+within about five minutes and up to seven days later, and handled once. A
+button or a slash command is not: Discord tells you at once that it failed;
+use it again.
 
 **It has never been run against real Discord**, only against a fake API.
 

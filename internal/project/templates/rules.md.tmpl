@@ -125,7 +125,19 @@ every command.
   Then open the picked picture and build after
   it, or give it with `galactus delegate --file` to the strongest model for the
   job (`galactus models`: Claude Opus, GPT Astra), and compare screenshots of
-  the result with it. Skip this for small changes, for a look that exists or
+  the result with it (`galactus compare`, a few rounds). A 3D model or scene
+  built from the picked picture alone comes out plain: without asking the user,
+  get views of it from the other sides and its materials as textures
+  (`galactus imagine --help`, steps 4 to 6), use all of them, have the main
+  objects made from the views by `galactus make3d` (a paid service, within the
+  user's limit; when it is not available build them in code and say so), and show the user
+  picture and result side by side with the number of pictures it took. When it
+  moves and the movement matters (a tank that drives and shoots), also get its key
+  poses (`galactus imagine --pose`, steps 7 to 10), throw out those that show another design,
+  animate after the rest, compare your frames with them (`galactus compare POSES
+  FRAMES`) and show the user both. A video that costs anything: ask first. The
+  quota for pictures is small. What cannot be made now holds nothing up: build
+  without it, you are told when it can be made. Skip this for small changes, for a look that exists or
   was described exactly, and when the user wants no questions.
 - **What goes down comes back.** A restart of Galactus, a job that was cut
   off, a machine that is offline, a service that does not answer: get over it

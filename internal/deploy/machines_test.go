@@ -487,16 +487,22 @@ func TestAwaitInstall(t *testing.T) {
 	if got, _ := endOf(t, w, m.ID); got.State != core.MachineInstalled {
 		t.Errorf("%+v", got)
 	}
-	if _, err := w.svc.InstallMachine(ctx, core.MachineInstallRequest{MachineLogin: core.MachineLogin{Host: "h", KeyID: key.ID}, Name: "box", Disk: "/dev/sda", HostKey: testFingerprint, EnrolToken: "t"}); !errors.Is(err, core.ErrConflict) || !strings.Contains(err.Error(), "about to restart") {
+	if _, err := w.svc.InstallMachine(ctx, core.MachineInstallRequest{MachineLogin: core.MachineLogin{Host: "h", KeyID: key.ID}, Name: "box", Disk: "/dev/sda", HostKey: testFingerprint, EnrolToken: "t"}); !errors.Is(err, core.ErrRestarting) {
 		t.Errorf("a new one while stopping: %v", err)
 	}
 }
 
-// Several at once, one of them waiting: a restart takes up those that run and
-// gives up the one that waits, untouched.
+// Several at once, one of them waiting: a restart takes up those that run, and
+// the one that waits gets its turn.
 func TestMachineInstallsSurviveRestart(t *testing.T) {
 	w, prog, key := machineWorld(t)
 	stopInstaller(t, w)
+	w.nodes = &tokenNodes{}
+	next := filepath.Join(t.TempDir(), installerName(core.MachineFleet))
+	if err := os.WriteFile(next, []byte(fakeInstaller), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", filepath.Dir(next)+":"+os.Getenv("PATH"))
 	ids := map[string]string{}
 	add := func(name string, free int) {
 		w.svc.freeMemory = func() int { return free }
@@ -522,8 +528,16 @@ func TestMachineInstallsSurviveRestart(t *testing.T) {
 		kvGetJSON(context.Background(), w.kv, nsMachines, ids[name], &m)
 		return m
 	}
-	if a, b, c := state("a"), state("b"), state("c"); a.State != core.MachineInstalled || b.State != core.MachineInstalling || c.State != core.MachineFailed || !strings.Contains(c.Error, "Nothing was changed") {
+	if a, b, c := state("a"), state("b"), state("c"); a.State != core.MachineInstalled || b.State != core.MachineInstalling || machineEnded(c) {
 		t.Errorf("%+v\n%+v\n%+v", a, b, c)
+	}
+	os.WriteFile(next+".go", nil, 0o600)
+	w.svc.MachineLog(context.Background(), ids["c"], io.Discard, true)
+	if c := state("c"); c.State != core.MachineInstalled {
+		t.Errorf("%+v", c)
+	}
+	if args, _ := os.ReadFile(next + ".args"); !strings.Contains(string(args), "root@host-c\n") || strings.Contains(string(args), "host-a") {
+		t.Errorf("installed: %s", args)
 	}
 	os.WriteFile(prog+".go", nil, 0o600)
 	w.svc.MachineLog(context.Background(), ids["b"], io.Discard, true)

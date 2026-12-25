@@ -36,6 +36,9 @@ var (
 	// that fit but are offline, paused or busy make the job wait instead.
 	// Returned as *NoCapacityError.
 	ErrNoCapacity = errors.New("no node with the required capabilities is available")
+	// ErrRestarting: galactusd is going down. What was asked for was not
+	// done, or goes on by itself once it is back; whoever asked asks again.
+	ErrRestarting = errors.New("Galactus is restarting")
 	// ErrNoAccount: no enabled account with usage left for the provider.
 	ErrNoAccount = errors.New("no account available")
 	// ErrForbidden: the caller is not allowed to do this (e.g. a session
@@ -241,7 +244,7 @@ type Account struct {
 	Disabled  bool   `json:"disabled"`
 	// KeepWindow: start the next usage window as soon as the last one ended,
 	// with one tiny request, so that its reset is not put off until somebody
-	// needs the account. On at first where Galactus can do it (Claude).
+	// needs the account. On at first where Galactus can do it (Claude, Codex).
 	KeepWindow bool `json:"keep_window"`
 	// Headroom is the part of every usage limit of the account, in percent,
 	// that Galactus leaves to its owner: at 20 a limit counts as reached at
@@ -371,6 +374,15 @@ type Usage struct {
 	// PicturesGuess says that the provider named no time and PicturesUntil
 	// is only when it is worth another try.
 	PicturesGuess bool `json:"pictures_guess,omitempty"`
+	// WindowStarted is when Galactus last started a window of the account
+	// (Account.KeepWindow) that the provider then reported as running.
+	WindowStarted time.Time `json:"window_started,omitzero"`
+	// WindowNext is when Galactus starts the next one, if it holds it back so
+	// that the accounts' windows do not all reset at once. It counts while it
+	// is ahead and no window runs.
+	WindowNext time.Time `json:"window_next,omitzero"`
+	// WindowProblem is why the last start did not work, "" if it did.
+	WindowProblem string `json:"window_problem,omitempty"`
 	// LimitedAt is when that report came in; the pool fills it in.
 	LimitedAt time.Time `json:"limited_at,omitzero"`
 	// WorkedSince, only in a report: a turn that began then got its answers,
@@ -590,6 +602,12 @@ type StartSession struct {
 	Pictures bool `json:"-"`
 	// PicturesRetry tries the account although its last try was refused.
 	PicturesRetry bool `json:"-"`
+	// IdeaID is the idea the session is started for, "" for none, and
+	// IdeaAuto whether nobody started it. It is stored with the session, so
+	// that an idea is started once although galactusd dies before the idea
+	// knows its session.
+	IdeaID   string `json:"-"`
+	IdeaAuto bool   `json:"-"`
 }
 
 // InFile is a file on its way to an agent. Open may be called several times.
@@ -726,9 +744,15 @@ type AsideEvent struct {
 	Done  bool      `json:"done,omitempty"`
 }
 
+// StateRestart is set to true in the data of the state event of a session that
+// stopped only because galactusd did.
+const StateRestart = "restart"
+
 // ChatMessage is one message of a project chat: a question of the user or
 // the answer to it.
 type ChatMessage struct {
+	// ID is what the client called a question, "" if it did not.
+	ID   string    `json:"id,omitempty"`
 	Role string    `json:"role"` // "user" or "assistant"
 	Text string    `json:"text"`
 	Time time.Time `json:"time"`
@@ -772,6 +796,10 @@ const JobReasonOOM = "oom"
 // because the machine itself was running out of memory. PeakMemoryBytes is
 // then what the job held at that moment.
 const JobReasonLowMemory = "low_memory"
+
+// JobReasonShutdown is the proto.JobExit.Reason of a job that a restart of
+// galactusd ended or kept from starting: nothing else will run it.
+const JobReasonShutdown = "shutdown"
 
 type Job struct {
 	ID        string         `json:"id"`

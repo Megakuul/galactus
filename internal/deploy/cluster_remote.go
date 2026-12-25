@@ -3,6 +3,7 @@ package deploy
 import (
 	"bytes"
 	"context"
+	_ "embed"
 	"errors"
 	"fmt"
 	"io"
@@ -34,6 +35,9 @@ type clusterRemote interface {
 	// clusterDeleteState deletes the data of a service that is not placed on t.
 	clusterDeleteState(ctx context.Context, t clusterMachine, serviceID string, log io.Writer) error
 	clusterLogs(ctx context.Context, t clusterMachine, serviceID string, lines int, w io.Writer) error
+	// clusterUpdates starts turning on the updates of the machine's base system
+	// (updates.sh), unless that runs. again: also a version that failed before.
+	clusterUpdates(ctx context.Context, t clusterMachine, again bool) error
 }
 
 type joinInfo struct {
@@ -63,6 +67,11 @@ type syncSpec struct {
 type machineReport struct {
 	units  map[string]unitStatus // by service ID
 	update core.SystemUpdate
+	// updateDetail and updateRetry are as in core.ClusterMachine. updateBack:
+	// a version was taken back and none works yet, so other machines wait.
+	updateDetail string
+	updateRetry  time.Time
+	updateBack   bool
 }
 
 type unitStatus struct {
@@ -88,6 +97,8 @@ const (
 	// clusterUpdate is where the update of a machine's base system keeps its
 	// state (nix/machine-update.nix).
 	clusterUpdate = "/var/lib/galactus-machine-update"
+	// clusterFlake is the flake that the installer wrote.
+	clusterFlake = "/etc/nixos"
 	// clusterProxyCerts is where the proxy sees its certificates, in the
 	// state directory of its unit (nix/cluster-base.nix).
 	clusterProxyCerts = "/var/lib/" + clusterProxyDir + "/certs"
@@ -101,7 +112,7 @@ const (
 const lateSeconds = 90
 
 // clusterDirs are the places above; tests that run the scripts have others.
-type clusterDirs struct{ base, units, state, update, run string }
+type clusterDirs struct{ base, units, state, update, flake, run string }
 
 var certFileRE = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]*\.pem$`)
 
@@ -251,7 +262,38 @@ done
 [ "$rc" != 0 ] || touch "$B/seen"
 M=` + r.cluster.update + `
 kernel() { readlink -e "/run/$1-system/kernel" "/run/$1-system/kernel-modules"; }
-if [ "$(systemctl show -P LoadState galactus-machine-update.timer)" != loaded ]; then echo update=off
+# In the middle of a switch systemd restarts itself and answers nothing.
+for _ in 1 2 3 4 5; do
+  timer=$(systemctl show -P LoadState galactus-machine-update.timer)
+  [ -z "$timer" ] || break
+  sleep 1
+done
+# The setup holds this lock for as long as it runs, whatever systemd says.
+at_work() {
+  [ "$(systemctl show -P ActiveState galactus-machine-setup.service)" != active ] || return 0
+  [ -e "$M/setup.lock" ] || return 1
+  flock -s -n -E 9 "$M/setup.lock" true
+  [ $? = 9 ]
+}
+setup=$(sed -n 1p "$M/setup.state" 2>/dev/null)
+detail() { echo "update_detail=$(sed -n 2p "$M/setup.state")"; }
+# Also while a later attempt fails for another reason, or runs.
+back() { [ ! -e "$M/setup.failed" ] || echo update_back=1; }
+if at_work; then echo update=setup; detail; back
+elif [ -z "$timer" ]; then : # not known now; the next look says it
+elif [ "$timer" = masked ]; then echo update=disabled
+elif [ "$timer" != loaded ]; then
+  # What was found out holds until the user changes the configuration.
+  if [ -n "$setup" ] && [ "$setup" != running ] && [ -n "$(find ` + shellQuote(r.cluster.flake) + ` -newer "$M/setup.state" 2>/dev/null | head -n 1)" ]; then setup=; fi
+  if [ "$(cat /etc/galactus-machine-update 2>/dev/null)" = off ]; then echo update=disabled
+  else case "$setup" in
+    disabled) echo update=disabled ;;
+    own) echo update=manual; detail ;;
+    retry | back) echo update=setup_failed; echo "update_retry=$(sed -n 3p "$M/setup.state")"; detail; back ;;
+    running) echo update=setup_failed; echo "update_retry=$(($(stat -c %Y "$M/setup.state") + 3600))"
+      echo "update_detail=it was cut off: the server restarted, or somebody stopped it"; back ;;
+    *) echo update=off; back ;;
+  esac; fi
 elif [ -e "$M/failed" ] || [ -e "$M/failed-build" ] || [ "$(systemctl show -P ActiveState galactus-machine-update.service)" = failed ]; then echo update=failed
 elif [ "$(kernel booted)" != "$(kernel current)" ]; then echo update=restart
 else echo update=on; fi
@@ -273,7 +315,40 @@ exit "$rc"
 		a, sub, _ := strings.Cut(m[id], " ")
 		st[id] = unitStatus{Active: a, Sub: sub}
 	}
-	return machineReport{units: st, update: core.SystemUpdate(m["update"])}, nil
+	rep := machineReport{units: st, update: core.SystemUpdate(m["update"]), updateDetail: m["update_detail"], updateBack: m["update_back"] == "1"}
+	if n, _ := strconv.ParseInt(m["update_retry"], 10, 64); n > 0 {
+		rep.updateRetry = time.Unix(n, 0).UTC()
+	}
+	return rep, nil
+}
+
+//go:embed updates.sh
+var updatesScript string
+
+func (r *sshRemote) clusterUpdates(ctx context.Context, t clusterMachine, again bool) error {
+	forget := ""
+	if again {
+		forget = `rm -f "$M"/failed*; touch "$M/setup.again"` + "\n"
+	}
+	program := "M=" + shellQuote(r.cluster.update) + "\nflake=" + shellQuote(r.cluster.flake) + "\nseen=" + shellQuote(r.cluster.base+"/seen") + "\n" + updatesScript
+	d := heredoc(program)
+	script := `set -eu; umask 022
+M=` + shellQuote(r.cluster.update) + `
+mkdir -p "$M"
+[ "$(systemctl show -P ActiveState galactus-machine-setup.service)" != active ] || exit 0
+` + forget + `cat > "$M/setup.sh" <<'` + d + `'
+` + program + d + `
+# Its own unit, so that it does not end with this connection.
+systemd-run --quiet --collect --unit galactus-machine-setup --description "Galactus: turning on the updates of this server" \
+  -p Nice=15 -p IOSchedulingClass=idle -p CPUWeight=20 -p OOMPolicy=continue \
+  -E PATH=/run/current-system/sw/bin:/run/wrappers/bin -E HOME=/root bash "$M/setup.sh" >&2
+`
+	errs := &tailBuffer{max: 2000}
+	err := r.script(ctx, t, "turning on updates", script, false, nil, nil, errs)
+	if exitCode(err) > 0 {
+		return fmt.Errorf("%w: %s", err, lastLine(errs.String()))
+	}
+	return err
 }
 
 // putCerts adds what brings the certificates of spec to t. Those it had after

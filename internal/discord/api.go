@@ -23,6 +23,11 @@ type API interface {
 	BotUserID() string
 
 	GuildChannels(guildID string) ([]*dg.Channel, error)
+	// Listened lists where the user may write to the bot, with the last
+	// message of each: channels, active threads and the user's DM channel.
+	Listened(guildID, userID string) ([]*dg.Channel, error)
+	// MessagesAfter lists messages of a channel after an ID, in no order.
+	MessagesAfter(channelID, after string, limit int) ([]*dg.Message, error)
 	CreateChannel(guildID string, d dg.GuildChannelCreateData) (*dg.Channel, error)
 	EditChannel(channelID string, d *dg.ChannelEdit) (*dg.Channel, error)
 	// DeleteChannel deletes a channel with its threads and messages.
@@ -112,6 +117,28 @@ func (g *gateway) BotUserID() string {
 
 func (g *gateway) GuildChannels(guildID string) ([]*dg.Channel, error) {
 	return g.s.GuildChannels(guildID)
+}
+
+func (g *gateway) Listened(guildID, userID string) ([]*dg.Channel, error) {
+	out, err := g.s.GuildChannels(guildID)
+	if err != nil {
+		return nil, err
+	}
+	threads, err := g.s.GuildThreadsActive(guildID)
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, threads.Threads...)
+	// A user who takes no messages from the bot has not written it one either.
+	if dm, err := g.s.UserChannelCreate(userID); err == nil {
+		dm.Type = dg.ChannelTypeDM
+		out = append(out, dm)
+	}
+	return out, nil
+}
+
+func (g *gateway) MessagesAfter(channelID, after string, limit int) ([]*dg.Message, error) {
+	return g.s.ChannelMessages(channelID, limit, "", after, "")
 }
 
 func (g *gateway) CreateChannel(guildID string, d dg.GuildChannelCreateData) (*dg.Channel, error) {

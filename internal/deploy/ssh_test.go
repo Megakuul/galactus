@@ -349,7 +349,7 @@ func TestResticBackupAndRestore(t *testing.T) {
 	os.Remove(filepath.Join(data, "sub", "b.txt"))
 	os.WriteFile(filepath.Join(data, "created-later.txt"), []byte("x"), 0o644)
 	log.Reset()
-	if err := w.rem.restore(ctx, tg, spec, id1, "", &log); err != nil {
+	if err := w.rem.restore(ctx, tg, spec, id1, "", nil, &log); err != nil {
 		t.Fatalf("restore: %v\n%s", err, log.String())
 	}
 	if b, _ := os.ReadFile(filepath.Join(data, "a.txt")); string(b) != "version 1" {

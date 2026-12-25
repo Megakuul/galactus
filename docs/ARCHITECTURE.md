@@ -69,6 +69,7 @@ modules, not its siblings; `internal/app` imports them all.
 | `preview` | Previews: registry, access gate (one-time token for a per-preview cookie) and reverse proxy over node tunnels, each on its own host. |
 | `deploy` | `core.Deployments`: SSH keys, clusters of servers with pinned host keys, placement, the deploy pipeline, rollback, moving services, restic backups and restore, the audit log. `deploy/cmd/deploy-vmtest` drives it in the VM test. |
 | `backup` | `core.BackupSettings`: where the backups go, as set in the console (D94), and the root service that backs up the data directory, which is galactusd started as `state-backup`. `deploy` imports it for the repository of project data. |
+| `model3d` | The paid service that turns pictures into 3D models (`galactus make3d`): one adapter per service, the monthly limit, and the orders, so that none is paid for twice (D154). The only code that uses its key. |
 | `guard` | Who is checked, blocking with everything that follows, and the reports for administrators. The judging itself is in `session` (`screen.go`). |
 | `api` | The public HTTP server: passkey login, the JSON API, the event stream (SSE), terminal WebSockets, Web Push, the preview handoff. |
 | `web` | The browser UI as plain HTML, CSS and JavaScript modules, embedded without a build step. `web/devserver` serves it against a fake API. |
@@ -171,7 +172,16 @@ The node CA is in the database, not in a directory of its own.
 8. **Restart of galactusd.** Running turns are cut off. The message of an
    unfinished turn stays in the session's meta record, and the next galactusd
    continues it on the same conversation, before queued messages
-   (`internal/session/restart.go`, D51).
+   (`internal/session/restart.go`, D51). Everything else that was under way is
+   taken up as well (D151): project chat (`chatresume.go`), side questions,
+   delegates and handoffs (`internal/session`), jobs, which run on at the machine
+   (`internal/nodes`), deployments, moves and backups (`internal/deploy/work.go`),
+   restores (`restore.go`), installations (`machines.go`), notifications
+   (`internal/api/push_told.go`, `internal/discord/catchup.go`). Until galactusd is
+   back Caddy holds requests; the browser repeats those that broke off under the
+   same `Idempotency-Key` (`internal/core/request.go`). Something new that takes
+   longer than a request needs the same: a record before it starts, a way to go
+   on, and a test with a restart in the middle.
 
 ### What the user really wants
 
@@ -251,7 +261,7 @@ The threat is a confused or prompt-injected agent, not a hostile one (D3).
   (only in the environment of git processes on the bare repository), the
   users' signing keys (a sandbox asks for a signature over its socket),
   deployment keys (read only by the `ssh` client `internal/deploy` starts),
-  the node CA and the backup credentials. `internal/project` never runs git
+  the node CA, the backup credentials and the key of the service for 3D models. `internal/project` never runs git
   on a session's `.git` in a way that executes its hooks or config, and the
   workspace sync for `galactus run` runs no git at all (`internal/wsync`).
 - **Agents' reach** beyond the sandbox is the agent API: jobs on nodes,

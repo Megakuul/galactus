@@ -3,6 +3,7 @@ package backup
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"errors"
 	"io/fs"
 	"log/slog"
@@ -277,7 +278,8 @@ func (w *world) settled() core.BackupSetting {
 	w.Helper()
 	for end := time.Now().Add(30 * time.Second); ; time.Sleep(50 * time.Millisecond) {
 		b := w.get(core.BackupOfState)
-		if !b.Running && (!b.LastSuccess.IsZero() || b.LastError != "") {
+		// That it is made again is said a moment before it starts.
+		if !b.Running && (!b.LastSuccess.IsZero() || b.LastError != "") && b.LastError != interrupted(1) {
 			return b
 		}
 		if time.Now().After(end) {
@@ -309,6 +311,7 @@ func TestStateBackupAndRestore(t *testing.T) {
 		return strings.TrimSpace(string(out))
 	}
 	db("pragma journal_mode=wal; create table t(x); insert into t values ('kept')")
+	db("create table projects(id); create table sessions(id); insert into projects values (1), (2); insert into sessions values (1), (2), (3)")
 	os.MkdirAll(filepath.Join(data, "deploy", "keys"), 0o700)
 	os.WriteFile(filepath.Join(data, "deploy", "keys", "k1"), []byte("ssh key"), 0o600)
 	w.run.Exclude = []string{filepath.Join(data, "caches")}
@@ -349,6 +352,8 @@ func TestStateBackupAndRestore(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(data, "backup", "dump")); !errors.Is(err, fs.ErrNotExist) {
 		t.Error("the copy of the database stays")
 	}
+
+	w.trials(password)
 
 	// The server is lost; what is left is the password.
 	os.RemoveAll(filepath.Join(data, "deploy"))
@@ -632,5 +637,193 @@ func TestDue(t *testing.T) {
 		if got := w.run.due(now); got != c.want {
 			t.Errorf("%s: due %v", name, got)
 		}
+	}
+}
+
+// A backup that the end of its process cut off is made again at the next
+// start, though not for ever, and without a schedule as well.
+func TestStateBackupCutOff(t *testing.T) {
+	needRestic(t)
+	for cut, again := range map[int]bool{0: true, maxCutOff: false} {
+		w := newWorld(t, nil)
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			for ctx.Err() == nil {
+				_ = w.run.serve(ctx)
+			}
+		}()
+		_, _, err := w.Configure(context.Background(), core.BackupOfState, core.BackupChange{Repository: filepath.Join(t.TempDir(), "repo"), Schedule: "daily"})
+		if err == nil {
+			err = w.Confirm(context.Background())
+		}
+		cancel()
+		<-done
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Killed in the middle: it still says that it runs.
+		if err := w.run.update(func(st *stateStatus) { st.Running, st.CutOff = time.Now(), cut }); err != nil {
+			t.Fatal(err)
+		}
+		w.serve()
+		if b := w.settled(); (b.LastError == "") != again || b.LastSuccess.IsZero() == again {
+			t.Errorf("after %d: %+v", cut, b)
+		}
+	}
+}
+
+// tried waits for the end of a trial.
+func (w *world) tried(password string) core.BackupTrial {
+	w.Helper()
+	if err := w.TryRestore(context.Background(), password); err != nil {
+		w.Fatal(err)
+	}
+	for end := time.Now().Add(30 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		if t := w.get(core.BackupOfState).Trial; t != nil && !t.EndedAt.IsZero() {
+			if _, err := os.Stat(filepath.Join(w.cfg.DataDir, trialDir)); !errors.Is(err, fs.ErrNotExist) {
+				w.Error("the copy of the database stays")
+			}
+			return *t
+		}
+		if time.Now().After(end) {
+			w.Fatalf("no end: %s", w.log.String())
+		}
+	}
+}
+
+// trials: a backup is good when everything in it was read and its database
+// opened, and what is wrong with it is said.
+func (w *world) trials(password string) {
+	w.Helper()
+	ctx := context.Background()
+	good := w.tried("")
+	if good.Error != "" || good.Projects != 2 || good.Sessions != 3 || good.ServerKeys != 1 || good.Files < 2 || good.ReadBytes == 0 || good.TotalBytes == 0 || good.Backup.IsZero() || good.OwnPassword {
+		w.Errorf("trial: %+v\n%s", good, w.log.String())
+	}
+	if own := w.tried(password); own.Error != "" || !own.OwnPassword {
+		w.Errorf("with the password that was kept: %+v", own)
+	}
+	if own := w.tried("not-the-password"); !strings.Contains(own.Error, "password does not open it") {
+		w.Errorf("with another password: %+v", own)
+	}
+	if s := w.Summary(ctx)[core.BackupOfState]; s.Attention {
+		w.Error("a mistyped password is a problem of the backup")
+	}
+
+	// A damaged backup: the database in it is none.
+	real := filepath.Join(w.cfg.DataDir, "galactus.db")
+	keep, _ := os.ReadFile(real)
+	if out, err := exec.Command("sqlite3", real, "drop table projects").CombinedOutput(); err != nil {
+		w.Fatalf("%v: %s", err, out)
+	}
+	back := func() {
+		before := w.get(core.BackupOfState).LastSuccess
+		if err := w.Service.Run(ctx, core.BackupOfState); err != nil {
+			w.Fatal(err)
+		}
+		for end := time.Now().Add(30 * time.Second); !w.get(core.BackupOfState).LastSuccess.After(before); time.Sleep(50 * time.Millisecond) {
+			if time.Now().After(end) {
+				w.Fatal("no backup")
+			}
+		}
+	}
+	back()
+	if bad := w.tried(""); !strings.Contains(bad.Error, "cannot be used") || !strings.Contains(bad.Error, "projects") {
+		w.Errorf("without a table: %+v", bad)
+	}
+	if s := w.Summary(ctx)[core.BackupOfState]; !s.Attention {
+		w.Error("a backup that is no good needs no attention")
+	}
+	os.WriteFile(real, keep, 0o600)
+	back()
+	if again := w.tried(""); again.Error != "" {
+		w.Errorf("%+v", again)
+	}
+}
+
+// What is damaged in the storage is found, wherever it is.
+func TestTrialFindsDamage(t *testing.T) {
+	needRestic(t)
+	w := newWorld(t, nil)
+	ctx := context.Background()
+	repo := filepath.Join(t.TempDir(), "repo")
+	if out, err := exec.Command("sqlite3", filepath.Join(w.cfg.DataDir, "galactus.db"), "create table projects(id); create table sessions(id)").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	noise := make([]byte, 3<<20)
+	rand.Read(noise)
+	os.WriteFile(filepath.Join(w.cfg.DataDir, "zz"), noise, 0o600)
+	w.serve()
+	if err := w.TryRestore(ctx, ""); !errors.Is(err, core.ErrConflict) {
+		t.Errorf("without a backup: %v", err)
+	}
+	if _, _, err := w.Configure(ctx, core.BackupOfState, core.BackupChange{Enabled: true, Repository: repo, Schedule: "daily"}); err != nil {
+		t.Fatal(err)
+	}
+	if e := w.tried(""); !strings.Contains(e.Error, "no backup in this storage yet") || !e.Unfinished {
+		t.Errorf("an empty storage: %+v", e)
+	}
+	if err := w.Confirm(ctx); err != nil {
+		t.Fatal(err)
+	}
+	w.settled()
+	// Cut off by a restart of the server, it is made again.
+	if err := w.run.update(func(st *stateStatus) { st.Trial = &core.BackupTrial{StartedAt: time.Now(), Step: core.TrialRead} }); err != nil {
+		t.Fatal(err)
+	}
+	for end := time.Now().Add(30 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		if e := w.get(core.BackupOfState).Trial; !e.EndedAt.IsZero() {
+			if e.Unfinished || e.Files == 0 {
+				t.Errorf("made again: %+v", e)
+			}
+			break
+		} else if time.Now().After(end) {
+			t.Fatal("it is not made again")
+		}
+	}
+	var big string
+	var size int64
+	filepath.WalkDir(filepath.Join(repo, "data"), func(p string, d fs.DirEntry, err error) error {
+		if fi, e := d.Info(); err == nil && e == nil && !d.IsDir() && fi.Size() > size {
+			big, size = p, fi.Size()
+		}
+		return nil
+	})
+	b, err := os.ReadFile(big)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b[len(b)/2] ^= 0xff
+	os.Chmod(big, 0o600)
+	if err := os.WriteFile(big, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if said, err := w.Test(ctx, core.BackupOfState); err != nil {
+		t.Errorf("the connection is fine: %s %v", said, err)
+	}
+	if e := w.tried(""); !strings.Contains(e.Error, "cannot be read to its end") || e.Unfinished {
+		t.Errorf("a damaged file: %+v", e)
+	}
+	// A storage that is away says nothing about the backup, one that lost it does.
+	data := filepath.Join(repo, "data")
+	os.Rename(data, data+".away")
+	if e := w.tried(""); e.Error == "" || e.Unfinished {
+		t.Errorf("lost data: %+v", e)
+	}
+	os.Rename(data+".away", data)
+	os.Chmod(filepath.Join(repo, "snapshots"), 0)
+	if e := w.tried(""); os.Getuid() != 0 && (e.Error == "" || !e.Unfinished) {
+		t.Errorf("no answer: %+v", e)
+	}
+	os.Chmod(filepath.Join(repo, "snapshots"), 0o700)
+	if s := w.Summary(ctx)[core.BackupOfState]; os.Getuid() != 0 && s.Attention {
+		t.Error("a test that did not finish is no problem of the backup")
+	}
+	os.RemoveAll(filepath.Join(repo, "snapshots"))
+	os.Mkdir(filepath.Join(repo, "snapshots"), 0o700)
+	if e := w.tried(""); !strings.Contains(e.Error, "any more") || e.Unfinished {
+		t.Errorf("the backups are gone: %+v", e)
 	}
 }

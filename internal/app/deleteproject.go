@@ -40,19 +40,30 @@ var projectNamespaces = []string{
 // everything can be found again, so a deletion that was cut off or failed
 // halfway is repeated from the start (resumeDeletions).
 func (a *App) DeleteProject(ctx context.Context, id string) (core.ProjectDeletion, error) {
+	out, err := a.deleteProject(ctx, id)
+	if err != nil && a.ctx.Err() != nil {
+		err = core.ErrRestarting // the next galactusd goes on
+	}
+	return out, err
+}
+
+func (a *App) deleteProject(ctx context.Context, id string) (core.ProjectDeletion, error) {
 	var none core.ProjectDeletion
 	a.mu.Lock()
 	if a.closing.Load() {
 		a.mu.Unlock()
-		return none, errors.New("galactusd is shutting down")
+		return none, core.ErrRestarting
 	}
 	a.bg.Add(1)
 	a.mu.Unlock()
 	defer a.bg.Done()
-	if !a.deleting.TryLock() {
-		return none, fmt.Errorf("%w: a project is being deleted right now; try again in a minute", core.ErrConflict)
-	}
+	// One after the other. After a restart the one that was cut off may be on
+	// already when it is asked for again.
+	a.deleting.Lock()
 	defer a.deleting.Unlock()
+	if a.ctx.Err() != nil {
+		return none, core.ErrRestarting
+	}
 	// It goes on when whoever asked for it is gone.
 	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancel()

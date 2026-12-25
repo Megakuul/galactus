@@ -199,7 +199,7 @@ func (m *Manager) cleanUnused(want func(path string) bool) (core.CacheCleanup, e
 	m.mu.Lock()
 	if m.closed {
 		m.mu.Unlock()
-		return out, errors.New("session: galactusd is shutting down")
+		return out, errClosing
 	}
 	m.wg.Add(1)
 	m.mu.Unlock()

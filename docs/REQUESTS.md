@@ -53,9 +53,10 @@ What only the owner can do is in [REAL.md](REAL.md#what-only-the-user-can-do).
 1. [b] oh and also implement a concept that ensures that galactus automatically continues working after a limit reset and plans the 5 hour windows properly
    **Done** (D31, D57, `internal/session/limit.go`, `window.go`): continues after
    the reset the CLI or the account's usage names, one session per account
-   first; a switch per session; per Claude account a switch that starts each next
-   window right after the last one, and a forecast of when a window is used up.
-   Tested with stand-ins; not yet seen with a real limit or a real window.
+   first; a switch per session; each next window of a Claude or Codex account
+   starts by itself, spread over the accounts (D157), with a switch to turn it off;
+   a forecast of when a window is used up. Tested with stand-ins; on 2026-12-25
+   Galactus started a real Claude window by itself; the start after a reset was not yet watched.
 2. [x] and all changes should be recorded in conventional git commits if that makes sense. For a project by default auto push but allow me to toggle it on projects
    Seen 2026-12-25: GitHub has the branches of all sessions, with such commits.
    **Done** (D58, `internal/project/autopush.go`): the rules ask every agent for
@@ -704,8 +705,8 @@ Ensure that galactus deployment cluster nodes are automatically updated from ups
 
 **Audit:** [b] They follow their flake at night, wait for deployments and
 backups, and go back when something does not run afterwards (D125,
-`docs/cluster.md`, "Updates of the servers"). Servers installed before need the
-command there once. For a new kernel they restart at night, as the owner
+`docs/cluster.md`, "Updates of the servers"). Galactus turns that on by itself on servers
+installed before (D152). For a new kernel they restart at night, as the owner
 answered. What was tested is in `docs/VERIFIED.md`.
 
 ### Written down as an idea, started 2026-12-25 (settled notifications)
@@ -771,8 +772,9 @@ after about a day of tries. What was tested is in `docs/VERIFIED.md`.
 I should have fixed the macos disk... check again. Please also implement a feature that the nodes automatically clean up THEIR storage... because all of those nodes ran full because they used their own storage... so just ensure you clean it up by yourself (since it is caches only that should not be a problem)
 
 **Audit:** [x] The Mac has room again. Seen 2026-12-25: 54 GB free, and jobs run on it.
-[b] Machines remove old workspaces and garbage in the Nix store by themselves (D133,
-`docs/USER-GUIDE.md`, "What the helper does"). What was tested is in `docs/VERIFIED.md`.
+[x] Machines remove old workspaces and garbage in the Nix store by themselves (D133,
+`docs/USER-GUIDE.md`, "What the helper does"). Seen 2026-12-25: `linus.laptop.nix`
+went from 4.7 to 43 GB free by itself. macOS and Windows: only tests.
 
 ### 2026-12-25 (what the user really wants, and a check by somebody else)
 Make every session work out what the user really wants before it builds anything, and have the result checked by somebody else before it counts as done. This applies to all projects in Galactus, not only to Galactus itself.
@@ -796,3 +798,55 @@ Revise every requirement of Galactus so that it says what the user really wants,
 [b] Decisions that weakened a request were listed and the clear ones corrected
 (D135 and later). [b] The documents say what is true; what was tried moved to
 `docs/VERIFIED.md`. [~] What was too big is under "Open".
+
+### Written down as an idea, started 2026-12-25 (getting over every disruption)
+Make Galactus recover by itself from every expected disruption, above all a restart of galactusd. The user must not even notice one. Principle [...]: if something fails and Galactus does not recover from it, the missing recovery is the bug, not the underlying failure. Reporting an error or silently dropping the work is wrong. The user should only have to deal with real infrastructure problems that Galactus cannot fix, such as S3 access keys with the wrong permissions, and is then told exactly what to do.
+
+(Known cases: a question in the project chat that a restart left without an answer; a session that did not go on after two restarts. Then side questions, delegates, jobs, handoffs, deployments, backups, installations, pictures, notifications and open pages, each tested with a restart in the middle.)
+
+**Audit:** [b] The principle is D151 and R1.3a. [b] A question in the project chat is
+answered after a restart, its ideas are added once. [b] The session: the version of
+that morning stopped continuing after five restarts in a row, which D132 had changed
+hours later; what could still keep one from starting is tried again now. [b] All other
+cases, see `docs/VERIFIED.md`, "Restarts in the middle". [~] An installer that died with
+the server is offered again, not repeated: it erases a disk. None of it was watched on
+the real server yet, except sessions.
+
+### Written down as an idea, started 2026-12-25 (3D models that look like the picture)
+Make 3D models and scenes that agents build from generated pictures look much closer to the picture. [...] In the one real test, the composition matched but the surfaces were much simpler than in the picture. 1. Several views: once the user has picked a picture, generate matching views of the same object (front, side, back, top), using the picked picture as the reference, and give all of them to the building model. 2. Textures: also generate pictures of the materials (for a tank: metal, mud, camouflage) and use them as textures on the model. 3. Compare and correct: the building model renders its result, looks at it next to the picked picture and fixes the differences, for several rounds with a sensible limit. Use pictures sparingly, because the Antigravity quota is small. If the quota is used up or Google has no capacity, keep what is there, carry on with what does not need pictures, and get the missing ones later instead of failing. Try it for real with one example, a realistic tank: from the request through the user's pick to the finished 3D model. Show the picture and the result side by side, and say how many pictures it took.
+
+**Audit:** [b] `galactus imagine --views --material` and `--resume`, `galactus compare`,
+the reminder of what is missing, and the instructions that tell agents to use them
+(D153). [~] The real tank: the quota for pictures was
+used up when it began (reset 2026-12-25 21:08 UTC), so only a rehearsal after a photo was
+made. Its two looks were drawn after the reset and the user is asked which one; this
+session then builds it.
+
+### Written down as an idea, started 2026-12-25 (3D models from a picture)
+Let agents turn a picture into a detailed, textured 3D model with a dedicated image-to-3D tool, for the main objects of games and 3D scenes. Today a model such as Claude Opus builds 3D objects by writing code, which comes out simpler than the picture, above all for fine detail and organic shapes. Compare the available tools, for example Meshy, Tripo and Hunyuan3D: quality, price, licence of the results, whether they have an API, and whether one can run on the user's own machines. Give the user a short recommendation with the costs and ask which one to use, before anything is paid for or an account is created. Then build it in: an agent hands over the picture the user picked (feature "pictures before building", D107), gets a model file such as GLB back, and uses it in the project. Access keys are stored like the other secrets in Galactus. Try it with a realistic tank and compare the result with one that Opus built in code from the same picture.
+
+**Audit:** [x] Compared, and the owner asked which one, 2026-12-25 (D154). [b] `galactus
+make3d`, the key and the limit in Settings > Integrations, with the recommended service
+(Tripo); another choice needs its own adapter. [ ] The answer, the owner's account and key. [ ] The
+tank beside the one Opus builds in code from the same picture: needs the key.
+
+### Written down as an idea, started 2026-12-25 (how an object moves)
+Show the building model how an object should move, not only how it looks. [...] 1. Key poses: for objects that move, generate a short series of pictures of the same object in its important moments, using the picture the user picked as the reference. For a tank, for example: standing, turret turned, gun recoiling after a shot, tilting over a bump, dust behind the tracks. Give them to the building model in order, each with a short note on what happens and roughly how long it takes. Discard pictures in which the object's design has changed. 2. Compare and correct: the building model renders its own animation as single frames at the same moments, compares them with the key poses and fixes the differences, with a sensible limit on rounds. 3. Video as an option: check whether a video model such as Google's Veo can be used with the user's existing Google subscription or Antigravity, and what it would cost. [...] Ask the user before anything costs extra. Use pictures sparingly [...]: only for objects whose movement matters. Try it for real with a moving tank, and show the key poses next to the finished animation.
+
+**Audit:** [b] 1 and 2: `galactus imagine --pose` and `--discard`, `galactus compare
+POSES FRAMES`, and the instructions (D155). [x] 3 checked: not with Antigravity; by hand
+in Google Flow within the subscription, or paid through the Gemini API. The user is asked
+which. [x] The real tank, 2026-12-25: two pictures from the quota, five
+poses, five rounds; poses and frames side by side are with the session. The picture was
+not picked by the user: nobody was watching.
+
+### Answers of 2026-12-25 (restoring)
+- Restore of the test service: "I think so yes... but i saw no animation or
+  restoration process or whatever"
+- Whether Galactus' own backup can be restored: "I think so... a bit a clearer UI
+  could simplify that"
+
+**Audit:** [b] A restore shows its steps, how long it takes and how it ended, in a
+window, in the service's row and as a notification (D150). [b] Settings > Backups:
+**Test the recovery** and **If this server is lost…**. Neither was used on the real
+server yet.

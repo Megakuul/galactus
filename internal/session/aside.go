@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/megakuul/galactus/internal/agent"
 	"github.com/megakuul/galactus/internal/core"
@@ -31,6 +32,70 @@ type aside struct {
 	// created: the branch exists at the CLI (its first question got an answer).
 	created bool
 	kill    func()
+	// at is when the branch was asked last. kept: a galactusd before this one
+	// made it, and nobody has asked it since.
+	at   time.Time
+	kept bool
+}
+
+const (
+	asideKey = "asides/" // the open branches of a session, in kvNamespace
+	// asideMaxAge bounds how long a branch waits over restarts for a window
+	// that may be gone.
+	asideMaxAge = 24 * time.Hour
+)
+
+// keptAside is a branch as it is stored, for the next galactusd.
+type keptAside struct {
+	Ref string    `json:"ref"`
+	At  time.Time `json:"at"`
+}
+
+// saveAsidesLocked stores the branches a later galactusd can continue. The
+// caller holds asides.mu.
+func (r *run) saveAsidesLocked() {
+	var keep []keptAside
+	for _, a := range r.asides.open {
+		if a.created {
+			keep = append(keep, keptAside{a.ref, a.at})
+		}
+	}
+	var err error
+	if len(keep) == 0 {
+		err = r.m.deps.Store.KVDelete(context.Background(), kvNamespace, asideKey+r.id)
+	} else {
+		b, _ := json.Marshal(keep)
+		err = r.m.deps.Store.KVPut(context.Background(), kvNamespace, asideKey+r.id, b)
+	}
+	if err != nil && !errors.Is(err, core.ErrNotFound) {
+		r.m.log.Warn("session: cannot store the side questions", "session", r.id, "err", err)
+	}
+}
+
+// loadAsides takes over the branches of the galactusd before this one, whose
+// windows may still be open.
+func (r *run) loadAsides(ctx context.Context) {
+	asider, ok := r.adapter.(agent.Asider)
+	if !ok {
+		return
+	}
+	var kept []keptAside
+	b, err := r.m.deps.Store.KVGet(ctx, kvNamespace, asideKey+r.id)
+	if err != nil || json.Unmarshal(b, &kept) != nil {
+		return
+	}
+	r.asides.open = map[string]*aside{}
+	var old []*aside
+	for _, k := range kept {
+		a := &aside{ref: k.Ref, created: true, at: k.At, kept: true}
+		r.asides.open[k.Ref] = a
+		if time.Since(k.At) > asideMaxAge {
+			old = append(old, a)
+		}
+	}
+	for _, a := range old {
+		r.dropAside(asider, a)
+	}
 }
 
 type asides struct {
@@ -66,11 +131,25 @@ func (m *Manager) Aside(ctx context.Context, sessionID, asideID, question string
 	if r.asides.open == nil {
 		r.asides.open = map[string]*aside{}
 	}
+	if asideID == "" && len(r.asides.open) >= maxAsides {
+		// One whose window closed with the galactusd before makes room.
+		var oldest *aside
+		for _, o := range r.asides.open {
+			if o.kept && !o.busy && (oldest == nil || o.at.Before(oldest.at)) {
+				oldest = o
+			}
+		}
+		if oldest != nil {
+			r.asides.mu.Unlock()
+			r.dropAside(asider, oldest)
+			r.asides.mu.Lock()
+		}
+	}
 	a := r.asides.open[asideID]
 	switch {
 	case asideID != "" && a == nil:
 		r.asides.mu.Unlock()
-		return fmt.Errorf("side question %q: %w (its window was closed, or galactusd was restarted)", asideID, core.ErrNotFound)
+		return fmt.Errorf("side question %q: %w (its window was closed)", asideID, core.ErrNotFound)
 	case a != nil && a.busy:
 		r.asides.mu.Unlock()
 		return fmt.Errorf("%w: the previous question in this window is still being answered", core.ErrConflict)
@@ -81,7 +160,7 @@ func (m *Manager) Aside(ctx context.Context, sessionID, asideID, question string
 		a = &aside{ref: asider.NewAsideRef()}
 		r.asides.open[a.ref] = a
 	}
-	a.busy = true
+	a.busy, a.kept, a.at = true, false, time.Now()
 	first := !a.created
 	r.asides.mu.Unlock()
 	defer func() {
@@ -101,6 +180,14 @@ func (m *Manager) Aside(ctx context.Context, sessionID, asideID, question string
 		r.asides.mu.Unlock()
 		emit(AsideEvent{Aside: a.ref})
 	}, emit)
+	if m.isClosed() && (err != nil || ctx.Err() == nil && got.problem() != "") {
+		// The window asks again when galactusd is back, a branch that exists
+		// keeps what was said in it.
+		if first {
+			r.dropAside(asider, a)
+		}
+		return errClosing
+	}
 	if err != nil {
 		r.dropAside(asider, a)
 		return err
@@ -127,6 +214,7 @@ func (m *Manager) Aside(ctx context.Context, sessionID, asideID, question string
 	default:
 		r.asides.mu.Lock()
 		a.created = true
+		r.saveAsidesLocked()
 		r.asides.mu.Unlock()
 		emit(AsideEvent{Done: true})
 		return nil
@@ -299,6 +387,9 @@ func (m *Manager) CloseAside(ctx context.Context, sessionID, asideID string) err
 func (r *run) dropAside(asider agent.Asider, a *aside) {
 	r.asides.mu.Lock()
 	delete(r.asides.open, a.ref)
+	if a.created {
+		r.saveAsidesLocked()
+	}
 	kill := a.kill
 	r.asides.mu.Unlock()
 	if kill != nil {

@@ -37,6 +37,16 @@ type fakeCluster struct {
 	// slow is a package whose health check lasts until ctx ends.
 	slow     string
 	checking bool
+	// updates is what machines say about theirs, if it is not that they are
+	// on; setups are the hosts where turning them on was started.
+	updates map[string]machineReport
+	setups  []string
+	// cut, if set, is closed when galactusd stops, and holds what starts the
+	// updates until then: calling says that it is held. late: the machine got
+	// it all the same.
+	cut     chan struct{}
+	calling chan struct{}
+	late    bool
 }
 
 func (c *fakeCluster) reach(t clusterMachine) error {
@@ -85,7 +95,34 @@ func (f *fakeRemote) clusterSync(_ context.Context, t clusterMachine, spec syncS
 		}
 		st[id] = unitStatus{Active: "active", Sub: "running"}
 	}
+	if rep, ok := c.updates[t.Host]; ok {
+		rep.units = st
+		return rep, nil
+	}
 	return machineReport{units: st, update: core.SystemUpdateOn}, nil
+}
+
+func (f *fakeRemote) clusterUpdates(_ context.Context, t clusterMachine, again bool) error {
+	c := &f.cluster
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.reach(t); err != nil {
+		return err
+	}
+	lost := error(nil)
+	if cut := c.cut; cut != nil {
+		close(c.calling)
+		c.mu.Unlock()
+		<-cut
+		c.mu.Lock()
+		lost = fmt.Errorf("%w: EOF", errConn)
+		if !c.late {
+			return lost
+		}
+	}
+	c.setups = append(c.setups, fmt.Sprintf("%s %t", t.Host, again))
+	c.updates[t.Host] = machineReport{update: core.SystemUpdateSetup, updateBack: c.updates[t.Host].updateBack}
+	return lost
 }
 
 func (f *fakeRemote) clusterBuild(ctx context.Context, t clusterMachine, _, commit, _, pkg string, log io.Writer) (string, error) {
@@ -111,6 +148,9 @@ func (f *fakeRemote) clusterBuild(ctx context.Context, t clusterMachine, _, comm
 func (f *fakeRemote) clusterTidy(context.Context, clusterMachine, string, string) {}
 
 func (f *fakeRemote) clusterHealth(ctx context.Context, t clusterMachine, p healthProbe, log io.Writer) error {
+	if err := f.pause(ctx, "health"); err != nil {
+		return err
+	}
 	c := &f.cluster
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -145,7 +185,10 @@ func (f *fakeRemote) clusterStop(_ context.Context, t clusterMachine, id string,
 	return c.reach(t)
 }
 
-func (f *fakeRemote) clusterCopyState(_ context.Context, from, to clusterMachine, id string, _ io.Writer) error {
+func (f *fakeRemote) clusterCopyState(ctx context.Context, from, to clusterMachine, id string, _ io.Writer) error {
+	if err := f.pause(ctx, "copy"); err != nil {
+		return err
+	}
 	c := &f.cluster
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -497,7 +540,7 @@ func TestClusterMachineReport(t *testing.T) {
 	w.svc.clusterSeen[id] = machineSeen{ok: time.Now()} // as after a restart
 	w.svc.mu.Unlock()
 	err := w.svc.MoveService(context.Background(), db.ID, core.MoveRequest{FromBackup: true})
-	if !errors.Is(err, core.ErrConflict) || strings.Contains(err.Error(), "can move with its current data") {
+	if !errors.Is(err, core.ErrRestarting) || strings.Contains(err.Error(), "can move with its current data") {
 		t.Errorf("from a backup before the first look: %v", err)
 	}
 }
@@ -677,6 +720,7 @@ func TestClusterDrain(t *testing.T) {
 }
 
 // What was cut off by a restart goes back to what is recorded.
+// A deployment that a restart cuts off in the middle goes on.
 func TestClusterRestart(t *testing.T) {
 	w := newClusterWorld(t, 0, "a")
 	w.up("proj1")
@@ -698,11 +742,14 @@ func TestClusterRestart(t *testing.T) {
 	w.svc.Close()
 	w.set(func(c *fakeCluster) { c.block = nil })
 	w.start()
-	if d = w.wait(d.ID); d.State != core.DeployFailed || !strings.Contains(d.Error, "restarted") {
-		t.Errorf("%+v", d)
+	if d = w.wait(d.ID); d.State != core.DeployLive || d.Error != "" || d.Commit != commit {
+		t.Errorf("%+v\n%s", d, w.log(d.ID))
 	}
-	if v, _ := w.at("web"); v.Commit == commit {
-		t.Error("the unfinished version is recorded")
+	if v, _ := w.at("web"); v.Commit != commit || v.DeploymentID != d.ID {
+		t.Errorf("recorded: %+v", v)
+	}
+	if s := w.log(d.ID); !strings.Contains(s, "it goes on") || strings.Contains(s, "FAILED") {
+		t.Error(s)
 	}
 	if d := w.up("proj1"); d.State != core.DeployLive {
 		t.Error(w.log(d.ID))
@@ -769,7 +816,7 @@ func TestClusterInstall(t *testing.T) {
 func TestClusterShell(t *testing.T) {
 	w := newSSHWorld(t)
 	dir := t.TempDir()
-	w.rem.cluster = clusterDirs{filepath.Join(dir, "base"), filepath.Join(dir, "units"), filepath.Join(dir, "state"), filepath.Join(dir, "update"), dir}
+	w.rem.cluster = clusterDirs{filepath.Join(dir, "base"), filepath.Join(dir, "units"), filepath.Join(dir, "state"), filepath.Join(dir, "update"), filepath.Join(dir, "flake"), dir}
 	bin, calls := filepath.Join(dir, "bin"), filepath.Join(dir, "calls")
 	os.Mkdir(bin, 0o755)
 	stub := func(name, script string) {
@@ -777,7 +824,10 @@ func TestClusterShell(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	stub("systemctl", `case "$1" in
+	stub("systemctl", `case "$1 $4" in
+"show galactus-machine-setup.service") cat '`+dir+`/setup' 2>/dev/null || echo inactive; exit ;;
+esac
+case "$1" in
 show) case "$3" in LoadState) cat '`+dir+`/timer' ;; NRestarts) echo 0 ;; SubState) echo running ;; *) echo active ;; esac; exit ;;
 esac
 echo "$*" >> '`+calls+`'

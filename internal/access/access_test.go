@@ -303,3 +303,26 @@ func TestClusters(t *testing.T) {
 		t.Error("the installation itself may not")
 	}
 }
+
+// The answer to an invitation got lost: asked for again, there is one link.
+func TestInviteAskedAgain(t *testing.T) {
+	s := New(&memKV{})
+	ctx := core.WithRequestKey(context.Background(), "k")
+	_, first, err := s.Invite(ctx, "u1", "Ann", RoleMember)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, second, err := s.Invite(ctx, "u1", "Ann", RoleMember)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if all, _ := s.Invites(ctx); len(all) != 1 {
+		t.Errorf("%d invitations", len(all))
+	}
+	if _, err := s.LookInvite(ctx, second); err != nil {
+		t.Error(err)
+	}
+	if _, err := s.LookInvite(ctx, first); err == nil {
+		t.Error("the lost link still works")
+	}
+}

@@ -493,10 +493,14 @@ type AccountView struct {
 	// WindowUsed and WeeklyUsed are percentages, -1 if unknown, nil when the
 	// plan has no such limit.
 	WindowUsed *float64 `json:"window_used"`
-	WeeklyUsed *float64 `json:"weekly_used"`
-	KeptFree   int      `json:"kept_free,omitempty"`
-	Sessions   int      `json:"sessions"`
-	Unusable   string   `json:"unusable,omitempty"`
+	// WindowResets is when the running 5-hour window ends, WindowStarted
+	// when Galactus started its latest one (core.Usage.WindowStarted).
+	WindowResets  time.Time `json:"window_resets,omitzero"`
+	WindowStarted time.Time `json:"window_started,omitzero"`
+	WeeklyUsed    *float64  `json:"weekly_used"`
+	KeptFree      int       `json:"kept_free,omitempty"`
+	Sessions      int       `json:"sessions"`
+	Unusable      string    `json:"unusable,omitempty"`
 }
 
 type SituationNode struct {
@@ -545,12 +549,38 @@ type DelegateResult struct {
 	Account string `json:"account,omitempty"`
 	// Text is the delegate's final assistant message.
 	Text string `json:"text"`
+	// Made counts the pictures the image tool made, also those the agent
+	// threw away: each is taken from the account's quota.
+	Made int `json:"made,omitempty"`
 	// Failed says why a run for pictures ended early. What it made before
 	// is there, on Account.
 	Failed string `json:"failed,omitempty"`
+	// Until is when an account for pictures frees up, if a run for pictures
+	// ended because all are at a limit.
+	Until time.Time `json:"until,omitzero"`
 	// Refused is set when the account had no pictures left. SessionID is
 	// empty when that was known before and nothing was started.
 	Refused *PictureRefusal `json:"refused,omitempty"`
+}
+
+// PathPictures: POST PicturesLater -> PicturesLaterResult.
+const PathPictures = "/v1/pictures"
+
+// PicturesLater says which pictures of a directory in the working tree could
+// not be made. The session is told to make them once that is likely to work,
+// also when its turn has ended by then. None missing: nothing is waited for.
+type PicturesLater struct {
+	Dir     string   `json:"dir"`
+	Missing []string `json:"missing"`
+	// Until is when Google makes pictures again, zero if that is not known
+	// (no capacity, for example).
+	Until time.Time `json:"until,omitzero"`
+}
+
+// PicturesLaterResult: At is when the session is told, zero if it is not:
+// nothing is missing, or it was tried too often.
+type PicturesLaterResult struct {
+	At time.Time `json:"at,omitzero"`
 }
 
 // PictureRefusal says that an account's quota for pictures is used up, and
@@ -597,3 +627,32 @@ const (
 	PicturesLimited   = "limited"     // at its usage limit for everything
 	PicturesNeedLogin = "needs_login" // it lost its login
 )
+
+// PathModels3D: POST a form with the pictures as the files "front", "left",
+// "back" and "right" (only the first is required) and the fields quality,
+// faces and again -> Model3D. PathModel3D: GET ?wait=50s -> Model3D as it
+// stands then. PathModel3DFile: GET [?preview=1] -> the GLB, or a picture of
+// it.
+const (
+	PathModels3D    = "/v1/models3d"
+	PathModel3D     = "/v1/models3d/{id}"
+	PathModel3DFile = "/v1/models3d/{id}/file"
+
+	// MaxModel3DPicture is the most one picture may have.
+	MaxModel3DPicture = 10 << 20
+	MaxModel3DWait    = time.Minute
+)
+
+// Model3D is a textured 3D model a paid service makes from pictures.
+type Model3D struct {
+	ID      string `json:"id"`
+	Service string `json:"service"`
+	// State is starting, running, done, failed or lost (ordered, but nobody
+	// knows whether the service took it).
+	State   string `json:"state"`
+	Percent int    `json:"percent,omitempty"`
+	Cents   int    `json:"cents"` // US cents; expected until it is done
+	Message string `json:"message,omitempty"`
+	// Reused: the same order was there already, so this call cost nothing.
+	Reused bool `json:"reused,omitempty"`
+}

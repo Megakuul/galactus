@@ -453,12 +453,15 @@ async function boot() {
   registerWorker();
   presence.start();
   let st;
-  try {
-    st = await api.auth.state();
-  } catch (err) {
-    mount(viewEl, h('div', { class: 'page' }, h('div', { class: 'page-inner narrow' }, h('div', { class: 'page-head' }),
-      errorBox(err, () => location.reload(), 'Galactus is not reachable'))));
-    return;
+  for (;;) {
+    try {
+      st = await api.auth.state();
+      break;
+    } catch (err) {
+      mount(viewEl, h('div', { class: 'page' }, h('div', { class: 'page-inner narrow' }, h('div', { class: 'page-head' }),
+        errorBox(err, () => location.reload(), 'Galactus is not reachable'))));
+      await api.pause(5000); // and asks on, so that nobody has to press anything
+    }
   }
   if (st.logged_in && !st.setup_needed) {
     await enter(st.user);

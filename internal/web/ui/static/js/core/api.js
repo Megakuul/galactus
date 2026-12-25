@@ -29,6 +29,8 @@ export class ApiError extends Error {
     // A 503 for "no account available" carries when one frees up.
     this.until = extra && extra.until ? extra.until : null;
     this.reauth = !!(extra && extra.reauth_required);
+    // Galactus is going down for a moment and has not done what was asked.
+    this.restarting = !!(extra && extra.restarting);
   }
 }
 
@@ -55,15 +57,66 @@ async function errorFrom(res) {
   return new ApiError(msg || `${res.status} ${res.statusText || 'request failed'}`, res.status, extra);
 }
 
-async function send(method, path, init, opts, retried = false) {
+// How long a request waits for a Galactus that restarts, and how often it asks.
+const KEY = 'Idempotency-Key';
+const PATIENCE = 90_000;
+const LONG = 5_000;
+const PAUSES = [300, 700, 1500, 2500];
+
+/**
+ * True when a request that failed may be sent again without doing anything
+ * twice: Galactus said that it did nothing because it restarts, or nobody was
+ * there and the request reads, sets or deletes, or has a key by which Galactus
+ * knows it.
+ */
+export function repeatable(method, err, online = true, keyed = false) {
+  if (!(err instanceof ApiError)) return false;
+  if (err.restarting) return true;
+  const same = method === 'GET' || method === 'HEAD' || method === 'PUT' || method === 'DELETE';
+  return (same || keyed) && online && (err.status === 0 || err.status === 502 || err.status === 504);
+}
+
+/** A name for a request, so that one sent twice is done once. */
+export const requestKey = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
+
+/** Resolves after ms; rejects like fetch when signal aborts. */
+export const pause = (ms, signal) => new Promise((resolve, reject) => {
+  const stop = () => { clearTimeout(t); reject(new DOMException('Aborted', 'AbortError')); };
+  if (signal && signal.aborted) { reject(new DOMException('Aborted', 'AbortError')); return; }
+  const t = setTimeout(() => { if (signal) signal.removeEventListener('abort', stop); resolve(); }, ms);
+  if (signal) signal.addEventListener('abort', stop, { once: true });
+});
+
+/** One request; a restart of Galactus only makes it take longer. */
+async function send(method, path, init, opts) {
+  let lost = 0; // since when nobody answers
+  let long = 0;
+  for (let i = 0; ; i++) {
+    const began = Date.now();
+    try {
+      return await sendOnce(method, path, init, opts);
+    } catch (err) {
+      // It was deleted the first time, and only the answer got lost.
+      if (i && method === 'DELETE' && err.status === 404) return new Response(null, { status: 204 });
+      const online = typeof navigator === 'undefined' || navigator.onLine !== false;
+      // One that worked for a while and was cut off had arrived: the wait for
+      // Galactus begins anew, but not for ever.
+      if (!lost || (Date.now() - began > LONG && ++long < 3)) lost = Date.now();
+      if (!repeatable(method, err, online, !!(init.headers && init.headers[KEY])) || Date.now() - lost > (opts.patience ?? PATIENCE)) throw heard(method, err);
+      await pause(PAUSES[Math.min(i, PAUSES.length - 1)], opts.signal);
+    }
+  }
+}
+
+async function sendOnce(method, path, init, opts, retried = false) {
   let res;
   try {
     res = await fetch(BASE + path, { method, credentials: 'same-origin', signal: opts.signal, ...init });
   } catch (err) {
     if (err && err.name === 'AbortError') throw err;
-    throw heard(method, new ApiError(typeof navigator !== 'undefined' && navigator.onLine === false
+    throw new ApiError(typeof navigator !== 'undefined' && navigator.onLine === false
       ? 'You are offline. The request was not sent.'
-      : 'Could not reach the server. Check the connection and try again.', 0));
+      : 'Could not reach the server. Check the connection and try again.', 0);
   }
   if (res.status === 401 && !opts.quiet401 && typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('galactus:unauthorized'));
@@ -73,9 +126,9 @@ async function send(method, path, init, opts, retried = false) {
     if (err.reauth && reauth && !retried && !opts.noReauth) {
       // Resolves once confirmed; rejects if the user backs out.
       await reauth();
-      return send(method, path, init, opts, true);
+      return sendOnce(method, path, init, opts, true);
     }
-    throw heard(method, err);
+    throw err;
   }
   return res;
 }
@@ -105,6 +158,7 @@ export async function request(method, path, body, opts = {}) {
     init.headers['Content-Type'] = 'application/json';
     init.body = JSON.stringify(body);
   }
+  if (opts.key) init.headers[KEY] = opts.key;
   const res = await send(method, path, init, opts);
   if (res.status === 204) return {};
   const ct = res.headers.get('Content-Type') || '';
@@ -114,6 +168,14 @@ export async function request(method, path, body, opts = {}) {
 
 const get = (p, o) => request('GET', p, undefined, o);
 const post = (p, b, o) => request('POST', p, b === undefined ? {} : b, o);
+/** A POST that creates something: sent again, it creates nothing new. */
+const create = (p, b) => post(p, b, { key: requestKey() });
+/** A POST that sets a state: a second one finds it set. */
+const setting = create;
+/** A POST that looks, checks or begins something: a second one does no harm. */
+const again = (p, b, o) => post(p, b, { ...o, key: requestKey() });
+/** A POST that Galactus does once and whose answer it remembers (api/once.go). */
+const once = create;
 const put = (p, b, o) => request('PUT', p, b, o);
 const patch = (p, b, o) => request('PATCH', p, b, o);
 const del = (p, o) => request('DELETE', p, undefined, o);
@@ -202,14 +264,14 @@ export function wsURL(path) {
 export const auth = {
   state: () => get('/auth/state', { quiet401: true }),
   /** What an invitation is for: {name, role, expires_at}; 404 when it is not valid any more. */
-  invite: (token) => post('/auth/invite', { invite: token }, { quiet401: true }),
-  registerBegin: (body) => post('/auth/register/begin', body, { quiet401: true }),
+  invite: (token) => again('/auth/invite', { invite: token }, { quiet401: true }),
+  registerBegin: (body) => again('/auth/register/begin', body, { quiet401: true }),
   registerFinish: (cred) => post('/auth/register/finish', cred, { quiet401: true }),
-  loginBegin: () => post('/auth/login/begin', {}, { quiet401: true }),
+  loginBegin: () => again('/auth/login/begin', {}, { quiet401: true }),
   loginFinish: (cred) => post('/auth/login/finish', cred, { quiet401: true }),
-  reauthBegin: () => post('/auth/reauth/begin', {}, { noReauth: true }),
+  reauthBegin: () => again('/auth/reauth/begin', {}, { noReauth: true }),
   reauthFinish: (cred) => post('/auth/reauth/finish', cred, { noReauth: true }),
-  logout: () => post('/auth/logout', {}, { quiet401: true }),
+  logout: () => again('/auth/logout', {}, { quiet401: true }),
   passkeys: () => list('/auth/passkeys'),
   removePasskey: (id) => del(`/auth/passkeys/${e(id)}`),
 };
@@ -223,23 +285,23 @@ export const users = {
   update: (id, fields) => patch(`/users/${e(id)}`, fields),
   remove: (id) => del(`/users/${e(id)}`),
   /** Lets a user back in whom the guard blocked; asks for a passkey confirmation. */
-  unblock: (id) => post(`/users/${e(id)}/unblock`),
+  unblock: (id) => setting(`/users/${e(id)}/unblock`),
   /** A one-time link to a new passkey for a user who lost theirs: {invite, token, url}; asks for a passkey confirmation. */
-  passkeyLink: (id) => post(`/users/${e(id)}/passkey-link`),
+  passkeyLink: (id) => again(`/users/${e(id)}/passkey-link`),
 };
 
 /** What the guard reported: messages that ask for an attack. For administrators. */
 export const guard = {
   reports: (o) => optional(list('/guard/reports', o), []),
-  close: (id) => post(`/guard/reports/${e(id)}/close`),
+  close: (id) => once(`/guard/reports/${e(id)}/close`),
   /** Hands a message that was held back to its session; asks for a passkey confirmation. */
-  deliver: (id) => post(`/guard/reports/${e(id)}/deliver`),
+  deliver: (id) => once(`/guard/reports/${e(id)}/deliver`),
 };
 
 export const invites = {
   list: (o) => list('/invites', o),
   /** {invite, token, url}; the link is not stored and cannot be read again. */
-  create: (name, role) => post('/invites', { name, role }),
+  create: (name, role) => again('/invites', { name, role }),
   remove: (id) => del(`/invites/${e(id)}`),
 };
 
@@ -256,10 +318,10 @@ export const overview = (o) => optional(get('/overview', o), null);
 export const projects = {
   list: (o) => list('/projects', o),
   get: (id, o) => get(`/projects/${e(id)}`, o),
-  create: (body) => post('/projects', body),
+  create: (body) => once('/projects', body),
   archive: (id) => del(`/projects/${e(id)}`),
   /** Deletes it here for good; `slug` is its short name again. Needs a fresh passkey confirmation. Resolves to {offline_nodes}. */
-  remove: (id, slug) => post(`/projects/${e(id)}/delete`, { confirm: slug }),
+  remove: (id, slug) => once(`/projects/${e(id)}/delete`, { confirm: slug }),
   memory: (id, o) => get(`/projects/${e(id)}/memory`, o),
   // The image as a Blob, to show from a blob: URL; an <img src> is refused.
   // `version` is the project's `icon`: it only keeps the HTTP cache apart.
@@ -274,8 +336,8 @@ export const projects = {
   audience: (id, o) => get(`/projects/${e(id)}/audience`, o),
   /** The user's chat about the project: {messages: [{role, text, time, error?, agent?, commit?, files?: [{name, size}], ideas?: [{id, text, priority}]}], busy}. */
   chat: (id, o) => get(`/projects/${e(id)}/chat`, o),
-  /** Asks in the chat; files as attachments.add names them. onEvent gets {step}, {delta}, {text}, {idea}, and last {done} or {error}. Aborting does not stop the answer. */
-  askChat: (id, textBody, files, onEvent, o) => lines('POST', `/projects/${e(id)}/chat`, { text: textBody, files }, onEvent, o),
+  /** Asks in the chat; question is a name for it, under which it can be sent again without being asked twice; files as attachments.add names them. onEvent gets {step}, {delta}, {text}, {idea}, and last {done} or {error}. Aborting does not stop the answer. */
+  askChat: (id, question, textBody, files, onEvent, o) => lines('POST', `/projects/${e(id)}/chat`, { id: question, text: textBody, files }, onEvent, o),
   /** A file attached to a question, as a Blob. */
   chatFile: (id, name, o) => blob(`/projects/${e(id)}/chat/files/${e(name)}`, o),
   /** The answer being written, from its start, as askChat reports it. */
@@ -283,7 +345,7 @@ export const projects = {
   stopChat: (id) => del(`/projects/${e(id)}/chat/answer`),
   clearChat: (id) => del(`/projects/${e(id)}/chat`),
   /** Has a session check everything ever asked for in the project: {session, started}; not started when one is still at it. */
-  resync: (id) => post(`/projects/${e(id)}/resync`),
+  resync: (id) => setting(`/projects/${e(id)}/resync`),
 };
 
 /** An audience profile with the instructions agents are given for it: {profile, instructions}. */
@@ -301,10 +363,12 @@ export const integrations = {
   /** {token?, owner?}; token '' removes it. Asks for a passkey confirmation. */
   setGitHub: (body) => put('/settings/integrations/github', body),
   setGit: (body) => put('/settings/integrations/git', body),
+  /** {key?, limit_cents?}; key '' removes it. Asks for a passkey confirmation. */
+  setModels3D: (body) => put('/settings/integrations/models3d', body),
   /** Further tokens, each for the repositories of some owners: {token, owners}. */
-  addAccount: (body) => post('/settings/integrations/github/accounts', body),
+  addAccount: (body) => once('/settings/integrations/github/accounts', body),
   /** A GitHub App, used where it is installed: {app_id, private_key}. */
-  addApp: (body) => post('/settings/integrations/github/accounts', body),
+  addApp: (body) => once('/settings/integrations/github/accounts', body),
   /** {private_key?}; without one GitHub is only asked where the app is installed now. */
   setApp: (id, body = {}) => put(`/settings/integrations/github/accounts/${e(id)}`, body),
   /** {owners, token?}; without a token the current one stays. */
@@ -322,10 +386,12 @@ export const backups = {
   set: (kind, body) => put(`/settings/backups/${e(kind)}`, body),
   remove: (kind) => del(`/settings/backups/${e(kind)}`),
   /** The recovery password of the backup of Galactus itself is kept elsewhere. */
-  confirm: () => post('/settings/backups/state/confirm'),
+  confirm: () => setting('/settings/backups/state/confirm'),
   /** {ok, message}, also when the storage does not answer. */
-  test: (kind) => post(`/settings/backups/${e(kind)}/test`),
-  run: (kind) => post(`/settings/backups/${e(kind)}/run`),
+  test: (kind) => again(`/settings/backups/${e(kind)}/test`),
+  run: (kind) => once(`/settings/backups/${e(kind)}/run`),
+  /** Begins to read the newest backup of Galactus itself; `trial` in the settings says how it goes. */
+  tryRestore: (password) => again('/settings/backups/state/try', password ? { password } : {}),
 };
 
 /**
@@ -336,27 +402,27 @@ export const myGit = {
   get: (o) => get('/me/git', o),
   /** {name, email, sign}; name and email empty: the installation's identity. */
   set: (body) => put('/me/git', body),
-  newKey: () => post('/me/git/key'),
+  newKey: () => once('/me/git/key'),
   removeKey: () => del('/me/git/key'),
 };
 
 export const sessions = {
   list: (project, o) => list('/sessions' + qs({ project }), o),
   get: (id, o) => get(`/sessions/${e(id)}`, o),
-  start: (body) => post('/sessions', body).then(sounding('signature')),
+  start: (body) => create('/sessions', body).then(sounding('signature')),
   /** Newest n events before `before` (omit for the latest), ascending. */
   tail: (id, n, before, o) => list(`/sessions/${e(id)}/events` + qs({ tail: n, before }), o),
   after: (id, seq, limit, o) => list(`/sessions/${e(id)}/events` + qs({ after: String(seq), limit }), o),
   /** now: deliver into the running turn (interrupting it) instead of queueing. */
-  send: (id, textBody, now = false) => post(`/sessions/${e(id)}/messages`, now ? { text: textBody, now: true } : { text: textBody }),
+  send: (id, textBody, now = false) => create(`/sessions/${e(id)}/messages`, now ? { text: textBody, now: true } : { text: textBody }),
   /** Removes a queued message; its ID comes from the "queued" state event. */
   /** priority: 'high', '' (normal) or 'low'. */
   prioritize: (id, messageID, priority) => put(`/sessions/${e(id)}/queue/${e(messageID)}`, { priority }),
   unqueue: (id, messageID) => del(`/sessions/${e(id)}/queue/${e(messageID)}`),
-  interrupt: (id) => post(`/sessions/${e(id)}/interrupt`),
+  interrupt: (id) => once(`/sessions/${e(id)}/interrupt`),
   /** Answers when the pause is under way; the state becomes "paused" once the agent wrote its status. */
-  pause: (id) => post(`/sessions/${e(id)}/pause`),
-  resume: (id) => post(`/sessions/${e(id)}/resume`),
+  pause: (id) => setting(`/sessions/${e(id)}/pause`),
+  resume: (id) => setting(`/sessions/${e(id)}/resume`),
   /** Whether the session continues by itself after a usage limit: {on}. */
   autoResume: (id, o) => get(`/sessions/${e(id)}/auto-resume`, o),
   setAutoResume: (id, on) => put(`/sessions/${e(id)}/auto-resume`, { on }),
@@ -370,7 +436,7 @@ export const sessions = {
   closeAside: (id, aside, o = {}) => (o.keepalive
     ? fetch(`${BASE}/sessions/${e(id)}/asides/${e(aside)}`, { method: 'DELETE', credentials: 'same-origin', keepalive: true }).then(() => null)
     : del(`/sessions/${e(id)}/asides/${e(aside)}`, o)),
-  close: (id) => post(`/sessions/${e(id)}/close`),
+  close: (id) => once(`/sessions/${e(id)}/close`),
   /** Closing finished sessions: {settings, sessions: [{session_id, project_id, state, reason, at}]}. */
   cleanup: (o) => get('/sessions/cleanup', o),
   /** Any of the settings; the others stay. */
@@ -379,19 +445,23 @@ export const sessions = {
   followUps: (o) => get('/sessions/follow-ups', o),
   setFollowUps: (settings) => put('/sessions/follow-ups', settings),
   remove: (id) => del(`/sessions/${e(id)}`),
+  /** The account a session at a limit could go on with: {account: {id, label, provider, left} | null}. */
+  freeAccount: (id, o) => get(`/sessions/${e(id)}/free-account`, o),
+  /** Goes on with another account in the same session, which keeps its conversation and queue. */
+  move: (id, accountID) => create(`/sessions/${e(id)}/move`, { account_id: accountID }),
   /** target: {account_id, model, effort}; an empty model keeps the current one. */
-  handoff: (id, target) => post(`/sessions/${e(id)}/handoff`, target),
+  handoff: (id, target) => create(`/sessions/${e(id)}/handoff`, target),
   /**
    * Delivers the session's commits as its project is set up: {mode, commit,
    * branch, url?, unchanged?}, and for a pull request {pr, number, title}.
    * 409 when the default branch has moved.
    */
-  ship: (id, title, body) => post(`/sessions/${e(id)}/ship`, { title, body }),
+  ship: (id, title, body) => once(`/sessions/${e(id)}/ship`, { title, body }),
   jobs: (id, o) => list(`/sessions/${e(id)}/jobs`, o),
   /** {branch, default_branch, ahead, behind, uncommitted, unpushed, last_commit_subject, last_commit_time} */
   checkout: (id, o) => optional(get(`/sessions/${e(id)}/checkout`, o), null),
   /** Fetches the default branch into the checkout: {default_branch, fetched, new_commits, message}. */
-  sync: (id) => post(`/sessions/${e(id)}/sync`),
+  sync: (id) => once(`/sessions/${e(id)}/sync`),
   /** [{name, size, sha256, created_at, session_id, project_id}] */
   artifacts: (id, o) => optional(list(`/sessions/${e(id)}/artifacts`, o), []),
   /** May be used as an <a href download> target. */
@@ -403,7 +473,7 @@ export const sessions = {
 
 async function uploadTo(path, file, name, o = {}) {
   const res = await send('POST', path + qs({ name }), {
-    body: file, headers: { Accept: 'application/json', 'Content-Type': file.type && !file.type.startsWith('multipart/') ? file.type : 'application/octet-stream' },
+    body: file, headers: { ...(o.key ? { [KEY]: o.key } : {}), Accept: 'application/json', 'Content-Type': file.type && !file.type.startsWith('multipart/') ? file.type : 'application/octet-stream' },
   }, o);
   return res.json();
 }
@@ -411,7 +481,7 @@ async function uploadTo(path, file, name, o = {}) {
 /** Files waiting for the idea, question or session they are attached to. */
 export const attachments = {
   /** Resolves to the ID that names the file in the request that takes it. */
-  add: (file, name) => uploadTo('/attachments', file, name).then((res) => res.id),
+  add: (file, name) => uploadTo('/attachments', file, name, { key: requestKey() }).then((res) => res.id),
   /** Best effort: the server drops what was not used after a day. An idea's own file stays. */
   discard: (ref) => { if (!ref.startsWith('idea:')) fetch(`${BASE}/attachments/${e(ref)}`, { method: 'DELETE', credentials: 'same-origin', keepalive: true }).catch(() => {}); },
 };
@@ -424,12 +494,12 @@ export const disk = {
   /** What uses the disk: {kinds: [{kind, bytes}], measured_at, measuring}. refresh measures again. */
   usage: (refresh) => get('/disk/usage' + qs({ refresh: refresh ? 1 : '' })),
   /** Deletes the caches nobody uses: {freed_bytes, at_work}. */
-  clean: () => post('/disk/clean'),
+  clean: () => again('/disk/clean'),
 };
 
 export const questions = {
   open: (project, o) => list('/questions' + qs({ project }), o),
-  answer: (id, answer) => post(`/questions/${e(id)}/answer`, { answer }).then(sounding('answer')),
+  answer: (id, answer) => create(`/questions/${e(id)}/answer`, { answer }).then(sounding('answer')),
 };
 
 /** A picture of a question; the server sends plain bytes. */
@@ -438,16 +508,16 @@ export const questionImage = (id, name, o) => blob(`/questions/${e(id)}/images/$
 export const ideas = {
   list: (project, unassigned, o) => list('/ideas' + qs({ project, unassigned }), o),
   /** files: as attachments.add names them. */
-  add: (projectID, textBody, files = []) => post('/ideas', { project_id: projectID || '', text: textBody, files }),
+  add: (projectID, textBody, files = []) => create('/ideas', { project_id: projectID || '', text: textBody, files }),
   /** A file attached to the idea, as a Blob. */
   file: (id, name, o) => blob(`/ideas/${e(id)}/files/${e(name)}`, o),
   /** body: the choices of a session; prompt and files replace the idea's own. */
-  start: (id, body) => post(`/ideas/${e(id)}/start`, body).then(sounding('signature')),
+  start: (id, body) => create(`/ideas/${e(id)}/start`, body).then(sounding('signature')),
   prioritize: (id, priority) => put(`/ideas/${e(id)}/priority`, { priority }),
-  move: (id, projectID) => post(`/ideas/${e(id)}/move`, { project_id: projectID || '' }),
-  hold: (id, hold) => post(`/ideas/${e(id)}/hold`, { hold }),
+  move: (id, projectID) => setting(`/ideas/${e(id)}/move`, { project_id: projectID || '' }),
+  hold: (id, hold) => setting(`/ideas/${e(id)}/hold`, { hold }),
   /** Marks an idea that was started as done, or takes that back. */
-  done: (id, done) => post(`/ideas/${e(id)}/done`, { done }),
+  done: (id, done) => setting(`/ideas/${e(id)}/done`, { done }),
   auto: (o) => get('/ideas/auto', o),
   setAuto: (settings) => put('/ideas/auto', settings),
 };
@@ -458,18 +528,21 @@ export const deliveries = (project, limit, o) => optional(list('/deliveries' + q
 
 export const accounts = {
   list: (o) => list('/accounts', o),
-  add: (provider, label) => post('/accounts', { provider, label }),
+  /** {claude: bool}: whether sessions move by themselves when a limit lasts longer than 5 hours. */
+  atLimit: (o) => get('/accounts/at-limit', o),
+  setAtLimit: (part) => put('/accounts/at-limit', part),
+  add: (provider, label) => once('/accounts', { provider, label }),
   remove: (id) => del(`/accounts/${e(id)}`),
-  setDisabled: (id, disabled) => post(`/accounts/${e(id)}/disabled`, { disabled }),
+  setDisabled: (id, disabled) => setting(`/accounts/${e(id)}/disabled`, { disabled }),
   /** The percentage of every usage limit that Galactus leaves to the owner. */
-  setHeadroom: (id, percent) => post(`/accounts/${e(id)}/headroom`, { percent }),
+  setHeadroom: (id, percent) => setting(`/accounts/${e(id)}/headroom`, { percent }),
   /** The size of the plan in multiples of the smallest paid one; 0 takes it from the plan. */
-  setSize: (id, size) => post(`/accounts/${e(id)}/size`, { size }),
+  setSize: (id, size) => setting(`/accounts/${e(id)}/size`, { size }),
   /** Starts each next 5-hour window right after the last one ended. */
-  setKeepWindow: (id, on) => post(`/accounts/${e(id)}/keep-window`, { on }),
+  setKeepWindow: (id, on) => setting(`/accounts/${e(id)}/keep-window`, { on }),
   loginURL: (id, cols, rows) => wsURL(`/accounts/${e(id)}/login?cols=${cols}&rows=${rows}`),
   /** Asks the account's CLI for its plan, models and usage now; resolves to the account. */
-  check: (id) => post(`/accounts/${e(id)}/check`),
+  check: (id) => again(`/accounts/${e(id)}/check`),
 };
 
 /** [{agent, models, plans, cli_version, checked_at}]: what each provider offers. */
@@ -481,7 +554,7 @@ export const nodes = {
   remove: (id) => del(`/nodes/${e(id)}`),
   rename: (id, name) => put(`/nodes/${e(id)}/name`, { name }),
   setLimits: (id, limits) => put(`/nodes/${e(id)}/limits`, limits),
-  enrolToken: (ttlMinutes) => post('/nodes/enrol-token', { ttl_minutes: ttlMinutes }),
+  enrolToken: (ttlMinutes) => again('/nodes/enrol-token', { ttl_minutes: ttlMinutes }),
   // Must be fetched and shown from a blob: URL; an <img src> is refused.
   screenshot: (id, o) => blob(`/nodes/${e(id)}/screenshot`, o),
 };
@@ -492,22 +565,22 @@ export const server = (o) => get('/server', o);
 /** Installing whole machines as nodes; administrators only. */
 export const machines = {
   list: (o) => get('/machines', o),
-  look: (login) => post('/machines/look', login),
-  install: (req) => post('/machines', req),
+  look: (login) => again('/machines/look', login),
+  install: (req) => once('/machines', req),
   remove: (id) => del(`/machines/${e(id)}`),
   followLogs: (id, onChunk, o) => follow(`/machines/${e(id)}/logs?follow=1`, onChunk, o),
 };
 
 export const jobs = {
   get: (id, o) => get(`/jobs/${e(id)}`, o),
-  cancel: (id) => post(`/jobs/${e(id)}/cancel`),
+  cancel: (id) => once(`/jobs/${e(id)}/cancel`),
   logs: (id, o) => text(`/jobs/${e(id)}/logs`, o),
   followLogs: (id, onChunk, o) => follow(`/jobs/${e(id)}/logs?follow=1`, onChunk, o),
 };
 
 export const previews = {
   list: (session, o) => list('/previews' + qs({ session }), o),
-  create: (body) => post('/previews', body),
+  create: (body) => once('/previews', body),
   remove: (id) => del(`/previews/${e(id)}`),
   /** A top-level navigation target, never fetched. */
   openURL: (id) => `${BASE}/previews/${e(id)}/open`,
@@ -516,49 +589,50 @@ export const previews = {
 
 export const deploy = {
   keys: (o) => list('/deploy/keys', o),
-  generateKey: (name) => post('/deploy/keys', { name }),
-  importKey: (name, privateKey) => post('/deploy/keys/import', { name, private_key: privateKey }),
+  generateKey: (name) => once('/deploy/keys', { name }),
+  importKey: (name, privateKey) => once('/deploy/keys/import', { name, private_key: privateKey }),
   removeKey: (id) => del(`/deploy/keys/${e(id)}`),
   list: (filter, o) => list('/deployments' + qs(filter), o),
-  start: (req) => post('/deployments', req),
+  start: (req) => create('/deployments', req),
   get: (id, o) => get(`/deployments/${e(id)}`, o),
   logs: (id, o) => text(`/deployments/${e(id)}/logs`, o),
   followLogs: (id, onChunk, o) => follow(`/deployments/${e(id)}/logs?follow=1`, onChunk, o),
-  cancel: (id) => post(`/deployments/${e(id)}/cancel`),
-  rollback: (projectID, clusterID) => post('/deployments/rollback', { project_id: projectID, cluster_id: clusterID }),
+  cancel: (id) => once(`/deployments/${e(id)}/cancel`),
+  rollback: (projectID, clusterID) => create('/deployments/rollback', { project_id: projectID, cluster_id: clusterID }),
   backups: (projectID, clusterID, o) => get('/backups' + qs({ project: projectID, cluster: clusterID }), o),
-  backupNow: (projectID, clusterID) => post('/backups', { project_id: projectID, cluster_id: clusterID }),
+  backupNow: (projectID, clusterID) => create('/backups', { project_id: projectID, cluster_id: clusterID }),
 };
 
 /** The clusters projects run in; administrators only. */
 export const clusters = {
   list: (o) => list('/clusters', o),
-  create: (name) => post('/clusters', { name }),
+  create: (name) => once('/clusters', { name }),
   rename: (id, name) => put(`/clusters/${e(id)}`, { name }),
   setDomain: (id, domain) => put(`/clusters/${e(id)}/domain`, { domain }),
   remove: (id) => del(`/clusters/${e(id)}`),
   dns: (id, o) => get(`/clusters/${e(id)}/dns`, o),
   audit: (id, limit, o) => list(`/clusters/${e(id)}/audit` + qs({ limit }), o),
-  join: (id, req) => post(`/clusters/${e(id)}/machines`, req),
-  drain: (machineID, on) => post(`/clusters/machines/${e(machineID)}/drain`, { drain: on }),
+  join: (id, req) => once(`/clusters/${e(id)}/machines`, req),
+  drain: (machineID, on) => setting(`/clusters/machines/${e(machineID)}/drain`, { drain: on }),
+  setUpUpdates: (machineID) => once(`/clusters/machines/${e(machineID)}/updates`),
   removeMachine: (machineID) => del(`/clusters/machines/${e(machineID)}`),
-  move: (serviceID, req) => post(`/clusters/services/${e(serviceID)}/move`, req),
+  move: (serviceID, req) => create(`/clusters/services/${e(serviceID)}/move`, req),
   setFailover: (serviceID, minutes) => put(`/clusters/services/${e(serviceID)}/failover`, { minutes }),
-  publish: (serviceID, on) => post(`/clusters/services/${e(serviceID)}/publish`, { public: on }),
+  publish: (serviceID, on) => setting(`/clusters/services/${e(serviceID)}/publish`, { public: on }),
   /** Looks at a domain from outside; it can take most of a minute. */
-  check: (serviceID, domain, o) => post(`/clusters/services/${e(serviceID)}/check`, { domain }, o),
-  reissue: (serviceID, domain) => post(`/clusters/services/${e(serviceID)}/certificate`, { domain }),
+  check: (serviceID, domain, o) => again(`/clusters/services/${e(serviceID)}/check`, { domain }, o),
+  reissue: (serviceID, domain) => once(`/clusters/services/${e(serviceID)}/certificate`, { domain }),
   removeService: (serviceID) => del(`/clusters/services/${e(serviceID)}`),
   deleteLeftover: (serviceID) => del(`/clusters/leftovers/${e(serviceID)}`),
   logs: (serviceID, lines, o) => text(`/clusters/services/${e(serviceID)}/logs` + qs({ lines }), o),
   snapshots: (serviceID, o) => list(`/clusters/services/${e(serviceID)}/snapshots`, o),
-  restore: (serviceID, snapshotID) => post(`/clusters/services/${e(serviceID)}/restore`, { snapshot_id: snapshotID }),
+  restore: (serviceID, snapshotID) => create(`/clusters/services/${e(serviceID)}/restore`, { snapshot_id: snapshotID }),
 };
 
 export const push = {
   key: () => get('/push/key'),
-  subscribe: (sub) => post('/push/subscribe', sub),
-  unsubscribe: (endpoint) => post('/push/unsubscribe', { endpoint }),
+  subscribe: (sub) => setting('/push/subscribe', sub),
+  unsubscribe: (endpoint) => setting('/push/unsubscribe', { endpoint }),
 };
 
 export const EVENTS_URL = BASE + '/events';

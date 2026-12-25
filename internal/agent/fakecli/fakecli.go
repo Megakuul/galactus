@@ -21,6 +21,7 @@
 //	             (default cyber); Claude only, elsewhere like fail
 //	crash        die without ending the turn
 //	crashonce    die like crash, but only the first time in this account
+//	hangonce     work until interrupted, but only the first time in this test
 //	quiet:MS     produce nothing for MS milliseconds
 //	cat:PATH     reply with the content of the file PATH
 //	token        reply with the login token the fake finds in its config
@@ -471,6 +472,12 @@ func (f *fake) turn(s sink, prompt string, wait func()) outcome {
 				os.WriteFile(filepath.Join(f.configDir, "fake-crashed-once"), nil, 0o644)
 				return crashed
 			}
+		case "hangonce":
+			if !f.marker("fake-hung-once") {
+				os.WriteFile(filepath.Join(os.Getenv(MarkersEnv), "fake-hung-once"), nil, 0o644)
+				wait()
+				return interrupted
+			}
 		case "token":
 			s.text("token=" + f.token())
 			said = true
@@ -534,6 +541,11 @@ func (f *fake) turn(s sink, prompt string, wait func()) outcome {
 		os.MkdirAll("docs", 0o755)
 		os.WriteFile("docs/STATUS.md", []byte(fmt.Sprintf("# Status\n\nupdated by the fake %s in turn %d at %s\n", f.kind, n, time.Now().Format(time.RFC3339Nano))), 0o644)
 		s.tool("write_file", obj{"path": "docs/STATUS.md"}, "wrote docs/STATUS.md")
+	}
+	if handoverPath.MatchString(prompt) {
+		for f.marker("fake-slow-handover") {
+			time.Sleep(20 * time.Millisecond)
+		}
 	}
 	if m := handoverPath.FindStringSubmatch(prompt); m != nil && !f.marker("fake-ignore-memory") {
 		os.WriteFile(m[1], []byte(fmt.Sprintf("handover by the fake %s in turn %d\n", f.kind, n)), 0o644)
@@ -982,7 +994,12 @@ func (f *fake) claude() int {
 					return
 				}
 			}
-			os.Exit(0) // stdin closed mid-turn
+			if !hasInFormat {
+				// One question, whose input ends with it: the CLI works on
+				// until it is killed. The limit is for one nobody kills.
+				time.Sleep(10 * time.Minute)
+			}
+			os.Exit(0) // stdin closed mid-turn: whoever ran it is gone
 		}
 		res := f.turn(claudeSink{f}, prompt, wait)
 		if res == done && f.marker("fake-run-hooks") {

@@ -6,6 +6,18 @@ their JSON tags. Errors are `{"error": "message"}` with a fitting status code.
 
 All paths below are under `/api/v1` and need a login cookie, except `/auth/*`.
 
+**While galactusd restarts** a request may break off, or get 503 with
+`{"error", "restarting": true}`: send it again under the same key, also when it had
+begun. While galactusd stops, every error of a request that can be sent again
+arrives like this, because the stop may be what caused it. A `POST` that
+creates something takes an `Idempotency-Key` header (any text, new for each
+action); sent again with the same key it answers with what the first one created:
+sessions, messages, ideas, answers, uploads, the project chat, projects,
+accounts, previews, clusters, machines, deployments, rollbacks, moves, restores
+and backups. So do interrupting, closing, handing off and delivering a session
+and canceling a job or a deployment. A stream that ends without `done` or
+`error` was cut off: connect again. A terminal closes with WebSocket code 1012.
+
 ## Auth (passkeys)
 
 | Method | Path | Body -> Response |
@@ -43,6 +55,8 @@ in needs no token.
 | POST | `/sessions/{id}/interrupt` | -> `{}` |
 | GET | `/sessions/{id}/auto-resume` | -> `{"on": bool}`: whether the session continues by itself after a usage limit |
 | PUT | `/sessions/{id}/auto-resume` | `{"on": bool}` -> `{}`; a `state` event with `auto_resume` follows |
+| GET | `/sessions/{id}/free-account` | -> `{"account": {"id", "label", "provider", "left", "by_itself"} \| null}`: the account with the most left that a session waiting at a limit could go on with; `left` in percent, -1 if unknown; `by_itself`: the session is about to move there without anybody's doing. Only accounts that the caller, the session's user and its project may use. Needs `use` |
+| POST | `/sessions/{id}/move` | `{"account_id"}` (optional: the one with the most left) -> `Session`: the same session goes on there with its conversation and queue. 409 if it does not wait at a limit or the account has no room |
 | POST | `/sessions/{id}/pause` | -> `{}` once the pause is under way, see below |
 | POST | `/sessions/{id}/resume` | -> `{}`; on a `limited` session: try the account again now; 409 while the session is not paused or still writes its status |
 | POST | `/sessions/{id}/close` | -> `{}`. Also deletes the session's caches on the control plane; its other files and its working tree follow after `folder_days`, a tree with unsaved work only when the session is closed once more |
@@ -91,12 +105,14 @@ no error. 409 when a terminal is attached or the session is a delegate.
 | Method | Path | Body -> Response |
 |---|---|---|
 | GET | `/accounts` | -> `[Account]` |
+| GET | `/accounts/at-limit` | -> `{"claude": bool}`: whether sessions go on with another account by themselves when a limit lasts longer than 5 hours. Providers that are not named never do |
+| PUT | `/accounts/at-limit` | any of them; the others stay -> as GET. Needs `settings.manage` |
 | POST | `/accounts` | `{"provider": "claude", "label": "..."}` -> `Account` |
 | DELETE | `/accounts/{id}` | -> `{}` |
 | POST | `/accounts/{id}/disabled` | `{"disabled": bool}` -> `{}` |
 | POST | `/accounts/{id}/headroom` | `{"percent": 20}` -> `{}`; sets `Account.headroom`, the part of every usage limit that Galactus leaves to the owner: 0 to 90, 400 otherwise |
 | POST | `/accounts/{id}/size` | `{"size": 10}` -> `{}`; sets `Account.size_set`, the size of the plan in multiples of the provider's smallest paid one: 0.1 to 1000, or 0 to take it from the plan; 400 otherwise |
-| POST | `/accounts/{id}/keep-window` | `{"on": bool}` -> `{}`; sets `Account.keep_window`. 400 for a provider other than claude, 409 with `GALACTUS_ACCOUNT_CHECKS=manual` |
+| POST | `/accounts/{id}/keep-window` | `{"on": bool}` -> `{}`; sets `Account.keep_window`. 400 for a provider other than claude and codex, 409 with `GALACTUS_ACCOUNT_CHECKS=manual` |
 | GET (WebSocket) | `/accounts/{id}/login?cols=&rows=` | terminal running the CLI login |
 
 ## Nodes
@@ -242,10 +258,11 @@ Types are in `internal/core/deploy.go`.
 | PUT | `/clusters/{id}` | `{"name"}` renames it -> `Cluster` |
 | PUT | `/clusters/{id}/domain` | `{"domain"}` sets the domain its projects have their addresses under, `""` for none -> `Cluster`; 400 when it is related to the console's or the preview domain, 409 when another cluster or a service has it. `ClusterService.url` is where the address is now, `address_error` why it is not under the domain yet, `certificate` how the one for it is: `{"domain", "state", "issuer"?, "starts_at"?, "ends_at"?, "error"?, "next_try_at"?}` with the state `valid`, `ordering`, `waiting` (the name does not lead to the cluster yet) or `failed` |
 | DELETE | `/clusters/{id}` | -> `{}`; 409 while it has machines |
-| POST | `/clusters/{id}/machines` | `{"name", "host", "port"?, "key_id"}` adds a server that is a cluster machine already -> `ClusterMachine`. Its `update` says how its base system updates itself: `on`, `off`, `failed` or `restart` (a new kernel waits for one); missing: not known yet |
+| POST | `/clusters/{id}/machines` | `{"name", "host", "port"?, "key_id"}` adds a server that is a cluster machine already -> `ClusterMachine`. Its `update` says how its base system updates itself: `on`, `off` (not set up yet, Galactus will do it), `setup` (it does it now), `setup_failed`, `disabled` (switched off in its configuration), `manual` (a NixOS of the user's own), `failed` or `restart` (a new kernel waits for one); missing: not known yet. `update_detail`: what the setup does, why it failed, or what it waits for; `update_retry_at`: when it is tried again |
 | GET | `/clusters/{id}/dns` | looks up the domains of its services, and its own as `*.<domain>` with an empty `project_id`, now -> `{"records": [DNSRecord], "domains": [{"domain", "project_id", "state", "records": [DNSRecord], "others": ["203.0.113.9"], "problems": [{"address", "why"}], "error"?}]}`. `DNSRecord` is `{"machine_id", "type": "A" or "AAAA", "value", "private"?}`; the outer `records` are those of all its servers, of which a domain needs those of one. Each address is asked what a certificate authority asks (HTTP-01); `problems` has those where that does not arrive at the cluster, `others` those that are no server of it, such as a proxy. `state`: `ok` (it arrives), `partly`, `blocked` (it points to servers, but nothing arrives), `down` (only servers that do not answer), `elsewhere`, `missing`, `unknown` (the lookup failed, or nothing could be checked) |
 | GET | `/clusters/{id}/audit?limit={n}` | -> `[AuditEntry]` |
 | POST | `/clusters/machines/{id}/drain` | `{"drain": bool}` moves its services away and places none, or ends that -> `{}` at once |
+| POST | `/clusters/machines/{id}/updates` | sets up the updates of its base system now, also with a version that was taken back before -> `{}` when that has started; 409 while another server is at it, something is deployed, moved or backed up in its cluster, it does not answer, or its `update` is neither `off` nor `setup_failed` |
 | DELETE | `/clusters/machines/{id}` | -> `{}`; 409 while services are placed there |
 | POST | `/clusters/services/{id}/move` | `{"machine_id"?, "from_backup"?}` -> `{}` when the move has started; without a machine, where most memory is free. Only within its cluster |
 | POST | `/clusters/services/{id}/publish` | `{"public": bool}` opens the project's address to everyone, or puts it behind the login again -> `{}`; 400 when no address leads to the service. `ClusterService.published` says how it is |
@@ -254,7 +271,7 @@ Types are in `internal/core/deploy.go`.
 | DELETE | `/clusters/services/{id}` | stops it; its data stays on the machine -> `{}` |
 | GET | `/clusters/services/{id}/logs?lines={n}` | -> `text/plain`, the last lines it printed |
 | GET | `/clusters/services/{id}/snapshots` | -> `[BackupSnapshot]` |
-| POST | `/clusters/services/{id}/restore` | `{"snapshot_id"}` -> `{}` |
+| POST | `/clusters/services/{id}/restore` | `{"snapshot_id"}` -> `{}` when the restore has begun. It goes on by itself, also over a restart of galactusd; `restore` in the service says how it goes: `step` (`save`, `stop`, `copy`, `start`, `check`), `ended_at`, `error`, and `saved_at` or `save_error` for the data it had before. 409 while the project's services there are busy |
 | GET | `/deployments?project={id}&cluster={id}&limit={n}` | -> `[Deployment]` |
 | POST | `/deployments` | `{"project_id", "cluster", "ref"?, "address"?, "domains"?, "skip_backup"?}`, `cluster` is an ID or a name, `address` the name under the cluster's domain or the preview domain, `domains` host names of the user's own (absent: as they are, `[]`: none; `ClusterService.own_domains`) -> `Deployment`, or 202 `{"session": Session}`: without `ref`, a project whose `galactus.json` is missing or refused is left to a session that prepares and deploys it. 409 when another project has the address |
 | GET | `/deployments/{id}` | -> `Deployment` |
@@ -851,6 +868,24 @@ next operation, without a restart.
 - No event is published for these changes; a client that shows them reads
   `GET /settings/integrations` again after its own `PUT`.
 
+## 3D models
+
+`Integrations` has `"models3d"` when the server offers them (`galactus
+make3d`): `{"service": "Tripo", "key_set": bool, "limit_cents": int,
+"spent_cents": int, "price_cents": int, "balance_cents": int|null, "error":
+string|null}`. Money is in US cents: `limit_cents` is what may be spent in a
+calendar month (UTC), `spent_cents` what was, `price_cents` a model at the usual
+quality, `balance_cents` the prepaid credit left. `error` says why the service did
+not tell it. The key is never returned.
+
+| Method | Path | Body -> Response |
+|---|---|---|
+| PUT | `/settings/integrations/models3d` | `{"key"?: "...", "limit_cents"?: int}` -> `Integrations`. **Needs a fresh passkey confirmation**; rate-limited like the GitHub token |
+
+`"key": ""` removes the key. Another one is first tried at the service: 400 when
+it is refused, 502 when the service cannot be asked, both with the key not stored. The
+limit is between 1 and 100000 cents.
+
 ## Further GitHub accounts
 
 `Integrations.github` also has `"accounts": [GitHubAccount]`, tokens beside
@@ -903,6 +938,7 @@ it has the names of the access keys that are set, and no secret.
 | DELETE | `/settings/backups/{kind}` | -> `BackupSettings`. Forgets the settings, not the snapshots. **Fresh confirmation** |
 | POST | `/settings/backups/state/confirm` | -> `BackupSettings`. The recovery password is kept elsewhere; starts the first backup. **Fresh confirmation** |
 | POST | `/settings/backups/{kind}/test` | -> `{"ok", "message"}`, 200 also when the storage does not answer |
+| POST | `/settings/backups/state/try` | `{"password"?}` -> `BackupSettings`. Reads the newest backup of Galactus itself to its end and opens its database, in the background; `trial` in the setting says how it goes and what was found; `error` with `unfinished` kept it from its end and says nothing about the backup. With `password` that one is used, not the stored one, and not kept. 409 while a backup or another test runs |
 | POST | `/settings/backups/{kind}/run` | -> `BackupSettings`; the backup goes on in the background |
 
 - `password` in the answer is the new password, the only time it is told, or
@@ -1087,7 +1123,11 @@ Google refused one; absent otherwise. It blocks no other work. With
 `Account.usage` has `window_percent` and `weekly_percent` (-1: unknown) with
 `window_resets` and `weekly_resets`. `no_window: true` or `no_weekly: true`
 says that the plan has no such limit, as the CLI's last full report showed;
-both are left out otherwise.
+both are left out otherwise. `window_started` is when Galactus last started a
+5-hour window that the provider then reported as running, `window_next` when it
+starts the next one if it holds it back to spread the accounts' resets (counts
+while it is ahead and no window runs), `window_problem` why the last start did
+not work. Each is absent if there is nothing to say.
 
 `Account.size` is the size new work is assigned by: `size_set` if the user set
 one, else what the plan in `info.plan` is known to have, else 0 for unknown.
@@ -1164,7 +1204,7 @@ the project. While the sandbox is off only administrators may ask.
 | Method | Path | Body -> answer |
 |---|---|---|
 | GET | `/projects/{id}/chat` | -> `{"messages": [{"role": "user" or "assistant", "text", "time", "error"?, "agent"?, "commit"?, "files"?: [{"name", "size"}], "ideas"?: [{"id", "text", "priority"}]}], "busy": false}`. `ideas` are what the answer added to the project's ideas. `error` is why an answer is missing or incomplete, `commit` what it looked at |
-| POST | `/projects/{id}/chat` | `{"text": "...", "files": []}` -> a stream as for side questions, without `aside`, and with `{"idea": {"id", "text", "priority"}}` for each idea the answer added (source `chat`, written by the asking user). 409 while the last question is being answered. Ending the request does not stop the answer |
+| POST | `/projects/{id}/chat` | `{"text": "...", "files": []}` -> a stream as for side questions, without `aside`, and with `{"idea": {"id", "text", "priority"}}` for each idea the answer added (source `chat`, written by the asking user). 409 while the last question is being answered. Ending the request does not stop the answer. A question that a restart cut off is answered by itself after it |
 | GET | `/projects/{id}/chat/answer` | -> the stream of the answer being written, from its start; only `{"done": true}` when there is none |
 | DELETE | `/projects/{id}/chat/answer` | -> `{}`. Stops the answer; what it said is kept |
 | DELETE | `/projects/{id}/chat` | -> `{}`. Forgets the chat |
@@ -1207,6 +1247,7 @@ the deltas since the last one), and last `{"done": true}` or `{"error":
 "..."}`. A question that cannot be asked at all is an ordinary error
 response: 400 for an agent whose CLI cannot branch a conversation (today
 everything but Claude Code) or an empty question, 404 for a closed branch,
+503 with `restarting` when a restart cut it off (ask again, with the same `aside`),
 409 while the previous question of the branch is still being answered, when
 four branches are open, or when the session has no conversation yet.
 Ending the request stops the answer. Nothing of this appears in the

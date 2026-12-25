@@ -177,7 +177,7 @@ func (r *run) detached(term *terminal) {
 // account's; a login that is cancelled changes nothing.
 func (m *Manager) Login(ctx context.Context, accountID string, cols, rows int) (core.Terminal, error) {
 	if m.isClosed() {
-		return nil, fmt.Errorf("session: galactusd is shutting down")
+		return nil, errClosing
 	}
 	account, err := m.deps.Accounts.Get(ctx, accountID)
 	if err != nil {

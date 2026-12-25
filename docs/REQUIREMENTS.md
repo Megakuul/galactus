@@ -61,6 +61,28 @@ project.
 - **Note:** After a hard crash a session and its delegate can both continue in
   the same folder (open).
 
+### R1.3a Galactus gets over every disruption
+
+- **Wants:** Not to notice that Galactus was restarted or that a connection
+  broke. If something fails and Galactus does not recover from it, the missing
+  recovery is the bug, not the failure. An error message or lost work is wrong.
+- **Behaves:** Whatever was under way goes on or is done again, and nothing is
+  done twice: sessions, questions in the project chat and at the side, delegates,
+  jobs on machines, handoffs, deliveries, deployments, moves, backups, restores,
+  installations, pictures, notifications, what you wrote on Discord. Open pages wait and come back by
+  themselves. You hear only of what Galactus cannot repair, such as access keys
+  of a storage without a right, and then exactly what to do (D151).
+- **Proof:** Ask the project chat something, deploy, and let Galactus update
+  itself in the middle: the answer appears without a second question, its ideas
+  are there once, and the deployment ends live.
+- **Built:** yes. **Stand-ins:** yes, each with a restart in the middle. **For
+  real:** sessions only.
+- **Note:** An installation whose installer itself died (the server that runs
+  Galactus crashed) is offered again but not repeated, because that erases a
+  disk. A terminal's program ends with a restart; the terminal opens again.
+  Buttons and slash commands on Discord fail visibly during one, and a passkey
+  confirmed in that very moment has to be confirmed again.
+
 ### R1.4 A terminal in the session
 
 - **Wants:** When something is stuck you can look with your own hands.
@@ -90,10 +112,21 @@ project.
   Antigravity account (D107). When Google refuses for a used-up quota, you are
   asked whether to go on with another of your accounts ("Only when I say so",
   D149); the account that made or refused them is named.
+  For a 3D model or scene the agent then gets views of it from the other sides and
+  its materials as textures, without asking, and compares its render with the
+  picture for up to five rounds (D153). You see both side by side and how many
+  pictures it took. An object whose movement matters also gets key poses with
+  notes and times, for one more picture; poses with another design are thrown out,
+  and the frames of the animation are compared with the rest (D155). A video is
+  only made after a question. Pictures that cannot be made hold nothing up: it builds
+  without them and puts them in once Google makes some again.
+  The main objects come from a paid image-to-3D service when a key for one is
+  set (`galactus make3d`, D154): a textured GLB within a monthly limit, and code
+  as before when there is none.
 - **Proof:** "Make a landing page": three pictures arrive as a question; the
   page looks like the one you picked.
 - **Built:** yes. **Stand-ins:** yes. **For real:** yes (2026-12-24), but not a
-  used-up quota.
+  used-up quota, and no model from the image-to-3D service: it has no key yet.
 
 ### R1.7 Nothing gets stuck unnoticed
 
@@ -230,7 +263,11 @@ project.
 - **Wants:** Go on elsewhere when you want to.
 - **Behaves:** **Hand off** in the console, `/handoff` on Discord. A session at
   a limit goes on with another of your Claude accounts by itself when the limit
-  lasts longer than 5 hours; for shorter ones it waits (D31, D141).
+  lasts longer than 5 hours; for shorter ones it waits (D31, D141). Accounts has
+  a switch for it. Wherever a session waits and another account of the provider
+  has room, the session and Home name the one with the most left, and one button
+  moves the session there with its conversation and queue. Codex and
+  Antigravity sessions move only this way, because of the providers' terms (D156).
 - **Proof:** The week of one account is used up at night: in the morning the
   work was done on the other.
 - **Built:** yes. **Stand-ins:** yes. **For real:** no.
@@ -300,13 +337,21 @@ project.
 
 ### R2.11 Windows that end at the right time
 
-- **Wants:** The 5-hour window resets while you work, not after.
-- **Behaves:** For Claude accounts the next window starts as soon as the last
-  one ends, with one tiny request. On unless you turn it off (D57, changed on
-  2026-12-25).
+- **Wants:** The 5-hour windows are planned by themselves, for all accounts
+  together ("plans the 5 hour windows properly"): they reset while you work, and
+  little is lost at a reset.
+- **Behaves:** For Claude and Codex accounts with a 5-hour limit the next window
+  starts when the last one ends, with one tiny request; on unless you turn it off.
+  With several accounts of a provider the starts are spread, so that they do not
+  all reset at once. Ideas that start by themselves go to the account that would
+  lose the most at its next reset. Not for Antigravity, and the card says why
+  (D57, D147, D157).
 - **Proof:** You begin at 9:00 and the window that began at 6:00 resets at
-  11:00.
-- **Built:** yes. **Stand-ins:** yes. **For real:** no.
+  11:00. Two accounts reset two and a half hours apart. The account's card says
+  when Galactus started the window.
+- **Built:** yes. **Stand-ins:** yes. **For real:** partly: a real Codex Plus
+  window began with the first request and kept its reset, and Galactus started one
+  on a real Claude Pro account by itself. The start after a reset was not watched yet.
 
 ### R2.12 What an account can do
 
@@ -816,10 +861,14 @@ Behaviour in `docs/cluster.md`, code in `internal/deploy`.
 
 - **Wants:** A bad deployment or a dead server costs no data.
 - **Behaves:** Encrypted backups on a schedule and before each deployment;
-  restoring is for users only. Nobody has to unlock a repository by hand.
-- **Proof:** Delete a table, restore yesterday's state.
+  restoring is for users only, and shows what it is doing and whether it worked
+  ("i saw no animation or restoration process or whatever"). Nobody has to unlock
+  a repository by hand.
+- **Proof:** Delete a table, restore yesterday's state: the steps go by, and at
+  the end it says from when the data is and that the service works.
 - **Built:** yes. **Stand-ins:** yes. **For real:** backups yes, before each
-  deployment too; the nightly run and a restore no.
+  deployment too. A restore: the owner did one and thinks it worked, but saw
+  nothing of it; the steps were built after that. The nightly run no.
 
 ### R10.7 A dead server is not a dead project
 
@@ -838,10 +887,13 @@ Behaviour in `docs/cluster.md`, code in `internal/deploy`.
 
 - **Wants:** No editing of the server.
 - **Behaves:** Set up, test, run and watch them there, for projects and for
-  Galactus itself.
-- **Proof:** **Test connection** names the missing permission.
-- **Built:** yes. **Stand-ins:** yes. **For real:** the storage yes; a restore
-  of Galactus no.
+  Galactus itself. One button answers whether Galactus could be restored ("a bit
+  a clearer UI could simplify that"), and the steps for a lost server are there
+  to be saved.
+- **Proof:** **Test connection** names the missing permission; **Test the
+  recovery** says "It can be restored: 12 projects, 340 sessions".
+- **Built:** yes. **Stand-ins:** yes. **For real:** the storage yes; the
+  test of the recovery and a restore of Galactus no.
 
 ### R10.9 One action to deploy
 
@@ -867,11 +919,10 @@ Behaviour in `docs/cluster.md`, code in `internal/deploy`.
 
 - **Wants:** No maintenance.
 - **Behaves:** At night from the upstream of their flake, back when it does not
-  work, one restart at a time (D125).
+  work, one restart at a time (D125). On servers installed before that Galactus
+  turns it on by itself, one after the other (D152).
 - **Proof:** The morning after a change every server runs it.
 - **Built:** yes. **Stand-ins:** yes, with virtual servers. **For real:** no.
-- **Note:** A server installed before 2026-12-24 needs one command by hand
-  (`docs/cluster.md`). Open.
 
 ### R10.12 Cancel
 

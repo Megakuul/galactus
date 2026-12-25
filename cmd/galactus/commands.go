@@ -222,11 +222,14 @@ func (a *app) cmdLogs(args []string) int {
 	for {
 		typ, p, err := wire.ReadFrame(resp.Body)
 		if err != nil {
-			if errors.Is(err, io.EOF) {
-				return 0
-			}
 			if ctx.Err() != nil {
 				return wire.ExitSIGINT
+			}
+			if errors.Is(err, io.EOF) && !*follow {
+				return 0
+			}
+			if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+				return a.fail(errors.New("lost the connection to the control plane before the job ended; the job goes on, run the same command again"))
 			}
 			return a.fail(fmt.Errorf("reading logs: %v", err))
 		}

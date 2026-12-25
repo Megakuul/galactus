@@ -338,3 +338,61 @@ func TestGitIdentity(t *testing.T) {
 		}
 	}
 }
+
+// fake3D takes keys that start with "good".
+type fake3D struct {
+	key   string
+	limit int
+}
+
+func (f *fake3D) Status(context.Context) (core.Models3DStatus, error) {
+	return core.Models3DStatus{Service: "Tripo", KeySet: f.key != "", LimitCents: f.limit}, nil
+}
+
+func (f *fake3D) SetKey(_ context.Context, key string) error {
+	switch {
+	case key == "" || strings.HasPrefix(key, "good"):
+		f.key = key
+		return nil
+	case key == "later":
+		return errors.New("Tripo could not be asked")
+	}
+	return fmt.Errorf("%w: refused", core.ErrInvalid)
+}
+
+func (f *fake3D) SetLimitCents(n int) error {
+	if n < 1 {
+		return fmt.Errorf("%w: too small", core.ErrInvalid)
+	}
+	f.limit = n
+	return nil
+}
+
+func TestModels3DSettings(t *testing.T) {
+	m := &fake3D{limit: 1000}
+	path := integPath + "/models3d"
+	e := newEnv(t, func(s *envSetup) {
+		s.deps.Integrations = (&fakeInteg{}).deps()
+		s.deps.Integrations.Models3D = m
+	})
+	wantStatus(t, e.do("PUT", path, `{"key":"good-secret"}`), 401)
+	e.login()
+	e.confirmAgo(time.Hour)
+	wantReauth(t, e.do("PUT", path, `{"limit_cents":5000}`))
+	e.confirmAgo(time.Second)
+	body := wantStatus(t, e.do("PUT", path, `{"key":"good-secret","limit_cents":500}`), 200)
+	if strings.Contains(body, "good-secret") || !strings.Contains(body, `"key_set":true`) || m.key != "good-secret" || m.limit != 500 {
+		t.Errorf("%s, stored %+v", body, m)
+	}
+	wantStatus(t, e.do("PUT", path, `{"key":"wrong"}`), 400)
+	wantStatus(t, e.do("PUT", path, `{"key":"later"}`), 502)
+	wantStatus(t, e.do("PUT", path, `{"limit_cents":0}`), 400)
+	wantStatus(t, e.do("PUT", path, `{}`), 400)
+	if m.key != "good-secret" || m.limit != 500 {
+		t.Errorf("a refused change was stored: %+v", m)
+	}
+	wantStatus(t, e.do("PUT", path, `{"key":""}`), 200)
+	if m.key != "" {
+		t.Error("the key was not removed")
+	}
+}

@@ -78,6 +78,11 @@ type ClusterMachine struct {
 	Gone bool `json:"gone,omitempty"`
 	// Update is how its base system follows its flake; empty: not known yet.
 	Update SystemUpdate `json:"update,omitempty"`
+	// UpdateDetail is what is being done while updates are set up, why that
+	// failed, or what it waits for.
+	UpdateDetail string `json:"update_detail,omitempty"`
+	// UpdateRetryAt is when a setup that failed is tried again by itself.
+	UpdateRetryAt time.Time `json:"update_retry_at,omitzero"`
 	// Stranded are the services on it that would find no room on the other
 	// machines if it was lost. Empty where there is no other.
 	Stranded []string `json:"stranded,omitempty"`
@@ -89,8 +94,17 @@ type SystemUpdate string
 
 const (
 	SystemUpdateOn SystemUpdate = "on"
-	// SystemUpdateOff: it is not set up on the machine.
+	// SystemUpdateOff: not set up on the machine yet; Galactus will do it.
 	SystemUpdateOff SystemUpdate = "off"
+	// SystemUpdateSetup: Galactus is setting it up.
+	SystemUpdateSetup SystemUpdate = "setup"
+	// SystemUpdateSetupFailed: that did not work. The machine runs what it ran.
+	SystemUpdateSetupFailed SystemUpdate = "setup_failed"
+	// SystemUpdateDisabled: the machine's configuration switches it off.
+	SystemUpdateDisabled SystemUpdate = "disabled"
+	// SystemUpdateManual: a NixOS of the user's own, which Galactus does not
+	// change.
+	SystemUpdateManual SystemUpdate = "manual"
 	// SystemUpdateFailed: the newest version could not be fetched or built, or
 	// was taken back.
 	SystemUpdateFailed SystemUpdate = "failed"
@@ -152,8 +166,12 @@ type ClusterService struct {
 	Restored *ServiceRestored `json:"restored,omitempty"`
 
 	// Observed, not stored.
-	State  ClusterServiceState `json:"state,omitempty"`
-	Moving bool                `json:"moving,omitempty"`
+
+	// Restore is the last restore a user asked for, while it runs and after
+	// that until the next deployment or move.
+	Restore *ServiceRestore     `json:"restore,omitempty"`
+	State   ClusterServiceState `json:"state,omitempty"`
+	Moving  bool                `json:"moving,omitempty"`
 	// Waiting: its machine is gone and it does not start elsewhere by itself,
 	// or not before FailoverAt. The user has to decide.
 	Waiting bool `json:"waiting,omitempty"`
@@ -201,6 +219,33 @@ type ServiceRestored struct {
 	Machine   string    `json:"machine"`
 	Backup    time.Time `json:"backup"`
 	At        time.Time `json:"at"`
+}
+
+// The steps of a ServiceRestore, in order.
+const (
+	RestoreSave  = "save"  // back up the data that is replaced
+	RestoreStop  = "stop"  // the service
+	RestoreCopy  = "copy"  // the data from the backup
+	RestoreStart = "start" // the service
+	RestoreCheck = "check" // whether it works
+)
+
+// ServiceRestore is a restore of a service's data and how far it is.
+type ServiceRestore struct {
+	Snapshot  string    `json:"snapshot"`
+	Backup    time.Time `json:"backup"` // when the snapshot was made
+	SizeBytes uint64    `json:"size_bytes"`
+	StartedAt time.Time `json:"started_at"`
+	EndedAt   time.Time `json:"ended_at,omitzero"` // zero while it runs
+	// Step is the one under way, the last one, or the one that failed.
+	Step  string `json:"step"`
+	Error string `json:"error,omitempty"`
+	// SavedAt is when the data that was replaced was backed up; SaveError why
+	// that could not be done. The restore goes on without.
+	SavedAt   time.Time `json:"saved_at,omitzero"`
+	SaveError string    `json:"save_error,omitempty"`
+	// Touched: copying had begun, so the data may be a mixture until the end.
+	Touched bool `json:"touched,omitempty"`
 }
 
 // MinFailover and MaxFailover are the bounds of ClusterService.FailoverMinutes.
@@ -461,6 +506,10 @@ type Clusters interface {
 	// DrainMachine stops or resumes placing services on a machine. Draining
 	// moves away what runs there, in the background.
 	DrainMachine(ctx context.Context, machineID string, drain bool) error
+	// SetUpUpdates turns on the updates of a machine's base system now, which
+	// otherwise happens by itself, also with a version that failed before. It
+	// returns when that has started.
+	SetUpUpdates(ctx context.Context, machineID string) error
 	// RemoveMachine refuses while services are placed on the machine.
 	RemoveMachine(ctx context.Context, machineID string) error
 	// MoveService returns when the move has started.
@@ -489,7 +538,8 @@ type Clusters interface {
 	// ServiceLogs writes the last lines the service printed.
 	ServiceLogs(ctx context.Context, serviceID string, lines int, w io.Writer) error
 	ServiceSnapshots(ctx context.Context, serviceID string) ([]BackupSnapshot, error)
-	// RestoreService replaces the live data of a service. Never available to
-	// sessions.
+	// RestoreService begins to replace the live data of a service, which goes
+	// on whatever becomes of ctx; ClusterService.Restore says how it goes.
+	// Never available to sessions.
 	RestoreService(ctx context.Context, serviceID, snapshotID string) error
 }
