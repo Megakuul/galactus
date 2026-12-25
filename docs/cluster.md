@@ -230,7 +230,8 @@ runs in (`internal/deploy/follow.go`, D158). Galactus looks after each delivery,
 project's services stop being busy, and every two minutes. If the branch moved several times
 meanwhile, only its newest commit is deployed.
 
-- A commit is tried once. If it fails, is canceled or is rolled back, the next commit is the
+- A commit is tried once after it arrived on the default branch; what a session tried from its own
+  branch before that does not count. If it fails, is canceled or is rolled back, the next commit is the
   next try. Only when servers could not be reached is the same one tried again, ten minutes
   later at the earliest and once all of them answer.
 - What cannot begin (a `galactus.json` that is not valid, a service with data that is not

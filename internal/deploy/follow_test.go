@@ -138,6 +138,82 @@ func TestFollowAheadOfBranch(t *testing.T) {
 	w.runs(ahead)
 }
 
+// What a session tried from its branch does not count once the commit is on
+// the default branch.
+func TestFollowTriedBefore(t *testing.T) {
+	for _, how := range []string{"failed", "rolled back"} {
+		t.Run(how, func(t *testing.T) {
+			w := newFollowWorld(t, "a")
+			first := w.up("proj1").Commit
+			w.look()
+			next := w.commit(map[string]string{"a": "2"}, "of a session")
+			repo := filepath.Join(w.cfg.ProjectsDir(), "demo", "repo.git")
+			w.set(func(c *fakeCluster) { c.down["a"] = how == "failed" })
+			d := w.up("proj1")
+			w.set(func(c *fakeCluster) { delete(c.down, "a") })
+			git(t, repo, "branch", "session", next)
+			git(t, repo, "update-ref", "refs/heads/main", first)
+			if how == "rolled back" {
+				r, err := w.svc.Rollback(context.Background(), "proj1", "main", "")
+				if err != nil {
+					t.Fatal(err)
+				}
+				w.wait(r.ID)
+			} else if d.State != core.DeployFailed {
+				t.Fatalf("%+v", d)
+			}
+			n := len(w.look())
+			w.runs(first)
+			git(t, repo, "update-ref", "refs/heads/main", next)
+			if got := w.look(); len(got) != n+1 || !got[0].Automatic {
+				t.Fatalf("%d deployments, then %d", n, len(got))
+			}
+			w.runs(next)
+			// Now it was tried, and a rollback stands.
+			r, err := w.svc.Rollback(context.Background(), "proj1", "main", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			w.wait(r.ID)
+			w.look()
+			w.runs(first)
+		})
+	}
+}
+
+// A branch that is set back while the services are busy is still followed.
+func TestFollowSetBackWhileBusy(t *testing.T) {
+	w := newFollowWorld(t, "a")
+	first := w.up("proj1").Commit
+	w.look()
+	w.commit(map[string]string{"a": "2"}, "second")
+	w.look()
+	h := hold{w.id, "proj1"}
+	if err := w.svc.acquire(h, "a backup"); err != nil {
+		t.Fatal(err)
+	}
+	git(t, filepath.Join(w.cfg.ProjectsDir(), "demo", "repo.git"), "update-ref", "refs/heads/main", first)
+	w.look()
+	w.svc.release(h)
+	w.look()
+	w.runs(first)
+}
+
+// An update that failed in between does not hide that the branch was set back.
+func TestFollowSetBackAfterFailure(t *testing.T) {
+	w := newFollowWorld(t, "a")
+	first := w.commit(map[string]string{"a": "1"}, "first")
+	w.commit(map[string]string{"a": "2"}, "second")
+	second := w.up("proj1").Commit
+	w.look()
+	w.commit(map[string]string{DeclarationFile: "{"}, "broken")
+	w.look()
+	w.runs(second)
+	git(t, filepath.Join(w.cfg.ProjectsDir(), "demo", "repo.git"), "update-ref", "refs/heads/main", first)
+	w.look()
+	w.runs(first)
+}
+
 func TestFollowBusy(t *testing.T) {
 	w := newFollowWorld(t, "a")
 	w.up("proj1")

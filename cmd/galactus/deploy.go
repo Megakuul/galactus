@@ -534,17 +534,22 @@ func (a *app) cmdDeployments(args []string) int {
 		if !d.EndedAt.IsZero() {
 			took = d.EndedAt.Sub(d.StartedAt).Round(time.Second).String()
 		}
-		by := "the user"
-		switch {
-		case d.ByThisSession:
-			by = "you"
-		case d.SessionID != "":
-			by = "session " + d.SessionID
-		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s ago\t%s\t%s\t%s\n", d.ID, d.ClusterName, result, shortCommit(d.Commit), ago(now.Sub(d.StartedAt)), took, by, orDash(oneLine(d.Error)))
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s ago\t%s\t%s\t%s\n", d.ID, d.ClusterName, result, shortCommit(d.Commit), ago(now.Sub(d.StartedAt)), took, startedBy(d), orDash(oneLine(d.Error)))
 	}
 	tw.Flush()
 	return 0
+}
+
+func startedBy(d wire.DeploymentView) string {
+	switch {
+	case d.ByThisSession:
+		return "you"
+	case d.SessionID != "":
+		return "session " + d.SessionID
+	case d.Automatic:
+		return "default branch"
+	}
+	return "the user"
 }
 
 const deployLogsUsage = `usage: galactus deploy-logs [ID] [-f] [--cluster C]

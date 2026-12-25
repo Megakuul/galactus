@@ -15,20 +15,29 @@ import (
 // the project runs already (D158). The branch counts, not the way a commit got
 // there: `galactus ship`, a merged pull request and a push from elsewhere are
 // all seen by looking at it, at once after a delivery and otherwise every
-// tm.follow. Each tip is tried once. So a rollback, a cancellation or a version
+// tm.follow. Each tip is tried once after it arrived. So a rollback, a cancellation or a version
 // that failed stands until the branch moves on.
 
 const nsFollowed = "deploy.followed" // ownDomainsKey -> followed
 
-// followed is the tip of the default branch that was last seen to in a cluster.
+// followed is the tip of the default branch as last seen for a cluster.
 type followed struct {
-	ProjectID string    `json:"project_id"`
-	ClusterID string    `json:"cluster_id"`
-	Commit    string    `json:"commit"`
-	At        time.Time `json:"at"`
+	ProjectID string `json:"project_id"`
+	ClusterID string `json:"cluster_id"`
+	Commit    string `json:"commit"`
+	// Before are the last tips before it, newest first.
+	Before []string `json:"before,omitempty"`
+	// At is when the branch was first seen at Commit. What a session tried from
+	// its own branch before that was no update of the default branch. Zero for
+	// the first tip ever seen: a rollback may be older than this record.
+	At time.Time `json:"at,omitzero"`
+	// Settled: it was deployed, tried, or found running.
+	Settled bool `json:"settled,omitempty"`
 }
 
 const (
+	// followBefore is how many earlier tips are remembered.
+	followBefore = 20
 	// followTries is how often a deployment that could not even begin is asked
 	// for before that counts as a failure. What is wrong with the commit
 	// itself counts at once.
@@ -117,19 +126,31 @@ func (s *Service) follow(ctx context.Context, tries map[hold]followTry) {
 }
 
 func (s *Service) followIn(ctx context.Context, h hold, tip source, runs string, tries map[hold]followTry) {
-	var last followed
-	if err := kvGetJSON(ctx, s.store, nsFollowed, ownDomainsKey(h), &last); err != nil && !errors.Is(err, core.ErrNotFound) {
+	var f followed
+	if err := kvGetJSON(ctx, s.store, nsFollowed, ownDomainsKey(h), &f); err != nil && !errors.Is(err, core.ErrNotFound) {
 		return
+	}
+	if f.Commit != tip.commit {
+		was := f
+		f = followed{ProjectID: h.projectID, ClusterID: h.clusterID, Commit: tip.commit}
+		if was.Commit != "" {
+			f.At = s.now()
+			f.Before = append([]string{was.Commit}, was.Before[:min(len(was.Before), followBefore-1)]...)
+		}
+		if kvPutJSON(ctx, s.store, nsFollowed, ownDomainsKey(h), f) != nil {
+			return
+		}
 	}
 	seenTo := func() {
 		delete(tries, h)
-		if last.Commit != tip.commit {
-			_ = kvPutJSON(ctx, s.store, nsFollowed, ownDomainsKey(h), followed{h.projectID, h.clusterID, tip.commit, s.now()})
+		if !f.Settled {
+			f.Settled = true
+			_ = kvPutJSON(ctx, s.store, nsFollowed, ownDomainsKey(h), f)
 		}
 	}
 	// A session may have deployed its branch, which is ahead. If the branch
 	// itself was at what runs, it was set back, and that is an update.
-	if runs == tip.commit || runs != last.Commit && s.contains(ctx, tip, runs) {
+	if runs == tip.commit || !slices.Contains(f.Before, runs) && s.contains(ctx, tip, runs) {
 		seenTo()
 		return
 	}
@@ -139,16 +160,15 @@ func (s *Service) followIn(ctx context.Context, h hold, tip source, runs string,
 	}
 	all = slices.DeleteFunc(all, func(r record) bool { return r.ProjectID != h.projectID || r.ClusterID != h.clusterID })
 	i := slices.IndexFunc(all, func(r record) bool {
-		// A branch that was set back to a commit from before is an update too.
-		return r.Kind == kindDeploy && r.Commit == tip.commit && (last.Commit == tip.commit || r.StartedAt.After(last.At))
+		return r.Kind == kindDeploy && r.Commit == tip.commit && !r.StartedAt.Before(f.At)
 	})
 	switch {
-	case i == 0 && all[0].Automatic && all[0].Unreachable && s.now().Sub(all[0].EndedAt) > followAgain && s.allAnswer(ctx, h.clusterID):
+	case i == 0 && all[0].Unreachable && s.now().Sub(all[0].EndedAt) > followAgain && s.allAnswer(ctx, h.clusterID):
 		// Nothing was wrong with the version.
 	case i >= 0:
 		seenTo()
 		return
-	case last.Commit == tip.commit:
+	case f.Settled:
 		return
 	}
 

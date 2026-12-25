@@ -452,6 +452,19 @@ func TestDeployConflictLogsHistoryRollback(t *testing.T) {
 	}
 }
 
+func TestStartedBy(t *testing.T) {
+	for want, d := range map[string]wire.DeploymentView{
+		"you":            {Deployment: core.Deployment{SessionID: "s1"}, ByThisSession: true},
+		"session s2":     {Deployment: core.Deployment{SessionID: "s2"}},
+		"default branch": {Deployment: core.Deployment{Automatic: true}},
+		"the user":       {},
+	} {
+		if got := startedBy(d); got != want {
+			t.Errorf("%q, not %q", got, want)
+		}
+	}
+}
+
 func TestClustersTable(t *testing.T) {
 	h := newHarness(t, workstation())
 	h.deploys.AddCluster(core.ClusterView{Cluster: core.Cluster{ID: "c-fresh", Name: "fresh"}})
