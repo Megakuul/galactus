@@ -150,7 +150,7 @@ func (ss *session) handleDelegate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var watch pictureWatch
-	see := func(core.Event) {}
+	var see func(core.Event)
 	if req.Pictures {
 		see = watch.see
 	}
@@ -177,7 +177,7 @@ func (ss *session) handleDelegate(w http.ResponseWriter, r *http.Request) {
 }
 
 // waitDelegate follows the delegate's events until its turn has ended and
-// returns its last assistant message. see gets every event.
+// returns its last assistant message. see, unless nil, gets every event.
 func waitDelegate(ctx context.Context, d Delegates, id string, see func(core.Event)) (string, error) {
 	var (
 		after   int64
@@ -193,7 +193,9 @@ func waitDelegate(ctx context.Context, d Delegates, id string, see func(core.Eve
 		}
 		for _, e := range evs {
 			after = max(after, e.Seq)
-			see(e)
+			if see != nil {
+				see(e)
+			}
 			switch e.Kind {
 			case core.EventAssistant:
 				var a struct {
