@@ -16,11 +16,15 @@ import (
 
 // Where the domains of a cluster should point, and where they do. Every
 // machine answers for every domain (proxyConfig), so any of them will do.
+// Whether a domain is right is decided by asking it (reach.go), not by
+// comparing addresses; those only help to say what is wrong.
 
 // lookupTime bounds one question to the DNS, lookupsAtOnce how many are open.
 const (
 	lookupTime    = 5 * time.Second
 	lookupsAtOnce = 16
+	// dnsCheckName stands for any name under the domain of a cluster.
+	dnsCheckName = "galactus-dns-check."
 )
 
 // sharedNet is for the networks of providers and VPNs (RFC 6598).
@@ -80,11 +84,11 @@ func (s *Service) ClusterDNS(ctx context.Context, clusterID string) (core.Cluste
 	}
 	out := core.ClusterDNS{Records: []core.DNSRecord{}, Domains: []core.ClusterDomain{}}
 	if c.Domain != "" {
-		out.Domains = append(out.Domains, core.ClusterDomain{Domain: "*." + c.Domain, Records: []core.DNSRecord{}, Others: []string{}})
+		out.Domains = append(out.Domains, core.ClusterDomain{Domain: "*." + c.Domain, Records: []core.DNSRecord{}, Others: []string{}, Problems: []core.DomainProblem{}})
 	}
 	for _, v := range c.Services {
 		for _, d := range v.Spec.Domains {
-			out.Domains = append(out.Domains, core.ClusterDomain{Domain: d, ProjectID: v.ProjectID, Records: []core.DNSRecord{}, Others: []string{}})
+			out.Domains = append(out.Domains, core.ClusterDomain{Domain: d, ProjectID: v.ProjectID, Records: []core.DNSRecord{}, Others: []string{}, Problems: []core.DomainProblem{}})
 		}
 	}
 	slices.SortFunc(out.Domains, func(a, b core.ClusterDomain) int {
@@ -107,7 +111,7 @@ func (s *Service) ClusterDNS(ctx context.Context, clusterID string) (core.Cluste
 	found, errs := make([][]netip.Addr, len(out.Domains)), make([]error, len(out.Domains))
 	for i, d := range out.Domains {
 		// Any name stands for a wildcard.
-		look(strings.Replace(d.Domain, "*.", "galactus-dns-check.", 1), &found[i], &errs[i])
+		look(strings.Replace(d.Domain, "*.", dnsCheckName, 1), &found[i], &errs[i])
 	}
 	wg.Wait()
 	if err := ctx.Err(); err != nil {
@@ -125,41 +129,98 @@ func (s *Service) ClusterDNS(ctx context.Context, clusterID string) (core.Cluste
 			machineAt[a] = m
 		}
 	}
+	checks, err := s.reachAll(ctx, clusterID, out.Domains, found, machineAt)
+	if err != nil {
+		return core.ClusterDNS{}, err
+	}
 	for i := range out.Domains {
 		d := &out.Domains[i]
 		if errs[i] != nil {
 			d.State, d.Error = core.DomainUnknown, lookupProblem(errs[i])
 			continue
 		}
-		up := 0
-		for _, a := range found[i] {
+		here, up, unknown := 0, 0, ""
+		for j, a := range found[i] {
 			m, ours := machineAt[a]
-			if !ours {
+			if ours {
+				d.Records = append(d.Records, dnsRecord(m.ID, a))
+				if m.Reachable {
+					up++
+				}
+			} else {
 				d.Others = append(d.Others, a.String())
-				continue
 			}
-			d.Records = append(d.Records, dnsRecord(m.ID, a))
-			if m.Reachable {
-				up++
+			switch r := checks[i][j]; {
+			case r.here:
+				here++
+			case r.unknown:
+				unknown = r.why
+			default:
+				d.Problems = append(d.Problems, core.DomainProblem{Address: a.String(), Why: r.why})
 			}
 		}
 		switch {
 		case len(found[i]) == 0:
 			d.State = core.DomainMissing
-		case up == len(found[i]):
+		case here > 0 && len(d.Problems) == 0:
 			d.State = core.DomainOK
+		case here > 0:
+			d.State = core.DomainPartly
+		case len(d.Problems) == 0:
+			d.State, d.Error = core.DomainUnknown, unknown
 		case len(d.Others) > 0 && unresolved != "":
 			// The addresses that look foreign may be that machine's.
 			d.State, d.Error = core.DomainUnknown, "the address of "+unresolved+" could not be looked up"
-		case up > 0:
-			d.State = core.DomainPartly
-		case len(d.Records) > 0 && len(d.Others) == 0:
-			d.State = core.DomainDown
-		case len(d.Records) > 0:
-			d.State = core.DomainPartly
-		default:
+		case len(d.Records) == 0:
 			d.State = core.DomainElsewhere
+		case up == 0 && len(d.Others) == 0:
+			d.State = core.DomainDown
+		default:
+			d.State = core.DomainBlocked
 		}
 	}
 	return out, nil
+}
+
+// reachAll checks every address in found, those of domains, at the same time.
+func (s *Service) reachAll(ctx context.Context, clusterID string, domains []core.ClusterDomain, found [][]netip.Addr, machineAt map[netip.Addr]core.ClusterMachine) ([][]reach, error) {
+	// Whoever deploys chooses the domains, so they must not make this server
+	// ask around in its own network.
+	may := func(a netip.Addr) bool {
+		_, ours := machineAt[a]
+		return ours || publicAddr(a)
+	}
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, lookupsAtOnce)
+	out := make([][]reach, len(domains))
+	for i, d := range domains {
+		out[i] = make([]reach, len(found[i]))
+		host, prefix, want := d.Domain, checkPrefix, checkMark(clusterID)
+		if name, ok := strings.CutPrefix(host, "*."); ok {
+			// The machines pass this on, as they do when a certificate for an
+			// address is ordered (checkHost).
+			host, prefix, want = dnsCheckName+name, "galactus-", ""
+		}
+		token, err := randomToken(prefix)
+		if err != nil {
+			return nil, err
+		}
+		if want == "" {
+			want = token
+			defer s.answer(token, token)()
+		}
+		for j, a := range found[i] {
+			if j >= reachMost {
+				out[i][j] = reach{unknown: true, why: "it has too many addresses to check"}
+				continue
+			}
+			wg.Go(func() {
+				slots <- struct{}{}
+				defer func() { <-slots }()
+				out[i][j] = s.reachOf(ctx, host, challengePath+token, want, a, may)
+			})
+		}
+	}
+	wg.Wait()
+	return out, ctx.Err()
 }

@@ -156,6 +156,7 @@ pkgs.testers.runNixOSTest {
         ${nodes.m2.networking.primaryIPAddress} = [ "demo.apps.test" ];
         ${nodes.m3.networking.primaryIPAddress} = [ "demo.apps.test" ];
         "127.0.0.1" = [ "acme.test" ];
+        ${nodes.m1.networking.primaryIPAddress} = [ "demo.test" ];
       };
       # A certificate authority.
       systemd.services.pebble = {
@@ -236,6 +237,14 @@ pkgs.testers.runNixOSTest {
               assert control.succeed(ask(name, "/data")) == f"v1 {where('data')} 0"
           # The control plane reaches it for the project's address.
           assert control.succeed(f"{DRV} ask demo /") == f"v1 {where('web')}"
+          # Its domain counts as right only while the check arrives.
+          def dns():
+              return json.loads(control.succeed(f"{DRV} dns hetzer"))["domains"][0]
+          assert dns()["state"] == "ok", dns()
+          m1.succeed("systemctl stop galactus-cluster-proxy")
+          assert dns()["state"] == "blocked" and "port 80" in dns()["problems"][0]["why"], dns()
+          m1.succeed("systemctl start galactus-cluster-proxy")
+          control.wait_until_succeeds(ask("m1"), timeout=60)
           # Another domain gets no certificate.
           control.fail(f"curl -ksS --resolve other.test:443:{ADDR['m1']} https://other.test/")
           # The services' ports are not reachable from outside the tunnel.

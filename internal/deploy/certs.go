@@ -15,9 +15,9 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -373,34 +373,26 @@ func (s *Service) acmeClient(ctx context.Context) (*acme.Client, error) {
 // checkHost asks host what the certificate authority will ask it. A name that
 // does not lead to the cluster yet would only use up the failures allowed.
 func (s *Service) checkHost(ctx context.Context, host string) error {
-	var b [16]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		return err
-	}
-	token := "galactus-" + hex.EncodeToString(b[:])
-	defer s.answer(token, token)()
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+host+challengePath+token, nil)
+	token, err := randomToken("galactus-")
 	if err != nil {
 		return err
 	}
-	t := &http.Transport{DisableKeepAlives: true}
-	res, err := (&http.Client{Transport: t, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Do(req)
+	defer s.answer(token, token)()
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	status, body, err := s.ask(ctx, host, challengePath+token, netip.Addr{}, nil)
 	_, domain, _ := strings.Cut(host, ".")
 	const point = "Point *.%s to every server of the cluster"
 	if err != nil {
 		return &notReadyError{fmt.Sprintf("%s cannot be reached (%v). "+point+", and open their port 80", host, lastCause(err), domain)}
 	}
-	defer res.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(res.Body, 1024))
 	switch {
-	case res.StatusCode == http.StatusOK && string(body) == token:
+	case status == http.StatusOK && body == token:
 		return nil
-	case res.StatusCode == http.StatusBadGateway:
+	case status == http.StatusBadGateway:
 		return &notReadyError{fmt.Sprintf("the server that answers for %s cannot reach %s", host, s.cfg.PublicURL)}
 	}
-	return &notReadyError{fmt.Sprintf("%s leads to something else than this cluster (status %d). "+point, host, res.StatusCode, domain)}
+	return &notReadyError{fmt.Sprintf("%s leads to something else than this cluster (status %d). "+point, host, status, domain)}
 }
 
 // lastCause leaves out the address and token that were asked for.

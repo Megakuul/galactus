@@ -100,6 +100,8 @@ type Service struct {
 	freeMemory func() int
 	// lookup asks the DNS for the addresses of a name (dns.go).
 	lookup func(ctx context.Context, name string) ([]netip.Addr, error)
+	// ask gets a file of a host over HTTP (httpAsk).
+	ask func(ctx context.Context, host, path string, at netip.Addr, may func(netip.Addr) bool) (status int, body string, err error)
 	// saveLock orders the writes of deployment records; it is taken before mu.
 	saveLock sync.Mutex
 	// stopping: galactusd was told to stop and waits for the installations
@@ -190,6 +192,7 @@ func newService(cfg config.Config, store core.Store, projects core.Projects, nod
 		certTries:    map[string]certTry{},
 		certWake:     make(chan struct{}, 1),
 		lookup:       lookupHost,
+		ask:          httpAsk,
 		// The unit is not part of galactusd's.
 		installSurvives: cfg.InstallUnit || outlivesUs(),
 	}

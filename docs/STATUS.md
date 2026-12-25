@@ -819,7 +819,20 @@ Built on 2026-12-24 (`docs/cluster.md`, "Domains").
 - The lookup itself, by hand against real name servers: names with IPv4 and IPv6
   addresses, and names that do not exist.
 
-Not run: the whole with a real cluster and its domains.
+Since 2026-12-25 each address is asked the way a certificate authority asks
+(D123, `internal/deploy/reach.go`):
+
+- What the state is for proxies, closed ports, private addresses and a server
+  without IPv6: `internal/deploy/dns_test.go`, `reach_test.go`.
+- On the virtual servers of `checks.cluster`: a domain that points to a server, with
+  its proxy running and stopped.
+- By hand, the generated Caddyfile in a real Caddy, with Pebble as the authority
+  and a second Caddy in front in the place of Cloudflare: with HTTPS to the
+  server the check says yes and the certificate comes; with everything
+  redirected to HTTPS it says no and the order fails; with plain HTTP to the server it
+  says yes and pages redirect forever, as the console warns.
+
+Not run: the whole with a real cluster and its domains, and the real Cloudflare.
 
 ### A domain per cluster (D113): what was run
 

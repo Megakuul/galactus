@@ -150,17 +150,21 @@ type DNSRecord struct {
 type DomainState string
 
 const (
-	// DomainOK: every address belongs to a machine of the cluster that answers.
+	// DomainOK: the check of a certificate authority would arrive at the
+	// cluster, directly or through a proxy.
 	DomainOK DomainState = "ok"
-	// DomainPartly: some do.
+	// DomainPartly: at some of its addresses.
 	DomainPartly DomainState = "partly"
 	// DomainDown: only machines of the cluster that do not answer.
 	DomainDown DomainState = "down"
-	// DomainElsewhere: no address of the cluster. A proxy or load balancer in
-	// front of it looks the same.
+	// DomainBlocked: it points to machines of the cluster, but the check does
+	// not arrive there.
+	DomainBlocked DomainState = "blocked"
+	// DomainElsewhere: no address of the cluster, and no proxy that passes
+	// the check on to it.
 	DomainElsewhere DomainState = "elsewhere"
 	DomainMissing   DomainState = "missing"
-	// DomainUnknown: the lookup failed.
+	// DomainUnknown: the lookup failed, or nothing could be checked.
 	DomainUnknown DomainState = "unknown"
 )
 
@@ -172,10 +176,18 @@ type ClusterDomain struct {
 	ProjectID string      `json:"project_id"`
 	State     DomainState `json:"state"`
 	// Records are those that lead to machines of the cluster, Others the
-	// addresses that do not.
+	// addresses that do not: those of a proxy, or wrong ones.
 	Records []DNSRecord `json:"records"`
 	Others  []string    `json:"others"`
-	Error   string      `json:"error,omitempty"`
+	// Problems has the addresses at which the check did not arrive.
+	Problems []DomainProblem `json:"problems"`
+	Error    string          `json:"error,omitempty"`
+}
+
+// DomainProblem says what a certificate authority would meet at an address.
+type DomainProblem struct {
+	Address string `json:"address"`
+	Why     string `json:"why"`
 }
 
 // ClusterDNS is what the DNS of a cluster's domains should say, and says.
@@ -209,7 +221,7 @@ const TopicClusters = "clusters" // []ClusterView
 type Clusters interface {
 	// Clusters returns all of them, by name.
 	Clusters(ctx context.Context) ([]ClusterView, error)
-	// ClusterDNS looks up the domains of a cluster now.
+	// ClusterDNS looks up the domains of a cluster now, and asks them.
 	ClusterDNS(ctx context.Context, clusterID string) (ClusterDNS, error)
 	CreateCluster(ctx context.Context, name string) (Cluster, error)
 	// RenameCluster changes only the name: what runs there stays.

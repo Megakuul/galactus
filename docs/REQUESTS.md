@@ -656,3 +656,10 @@ moved by galactusd. A stateless service of a server that is gone moves by
 itself after three minutes; one with data waits for the owner. A first version
 of this request, with Pacemaker deciding on the servers and built on deployment
 targets, was finished on 2026-12-22 but not shipped: targets were removed.
+
+### Written down as an idea, started 2026-12-25 (domains behind Cloudflare)
+deployment if I point my domain at the records of the hetzner nodes something weird happens: it reports points elsewhere BUT... i point it to cloudflare proxy... the check is to simple there... ti must check if it can get a letsencrypt http01 request to check if it can get a certificate not otherwise
+
+**Audit:** [x] Each address of a domain is asked what Let's Encrypt asks, and
+that alone decides (D123, `docs/cluster.md`, "Domains"). [ ] Not yet used with
+the real Cloudflare. What was tested is in `docs/STATUS.md`.
