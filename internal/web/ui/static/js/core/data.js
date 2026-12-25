@@ -521,7 +521,7 @@ export function takeClusters(list) {
   }
   for (const v of restored) {
     const r = restoreView(v);
-    notify({ id: `restore:${v.id}:${v.restore.started_at}`, kind: 'deployment', title: r.failed ? `${v.name} was not restored` : `${v.name} is restored`, body: r.text, url: clusterPath(v.cluster_id), tone: r.tone });
+    notify({ id: `restore:${v.id}:${v.restore.started_at}`, kind: 'deployment', title: r.back ? `${v.name} is restored, but does not run` : r.failed ? `${v.name} was not restored` : `${v.name} is restored`, body: r.text, url: clusterPath(v.cluster_id), tone: r.tone });
   }
   for (const l of fresh) {
     notify({ id: `server:${l.machine.id}`, kind: 'deployment', title: `Server ${l.machine.name} is gone`, body: `It does not answer. ${lostText(l.services, projectName)}`, url: clusterPath(l.cluster.id), tone: 'danger' });

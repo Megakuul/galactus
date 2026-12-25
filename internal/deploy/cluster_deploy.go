@@ -961,7 +961,7 @@ func (s *Service) restoreData(ctx context.Context, v clusterService, m clusterMa
 	if err := s.rem.restore(ctx, m, serviceBackup(v, "pre-restore", creds), snapshot, unit, step, out); err != nil {
 		said := redact(out.String(), creds.secrets())
 		fmt.Fprintln(log, said)
-		return &restoreError{fmt.Errorf("restoring the data of %s: %w", v.Name, err), plainFailure(said)}
+		return &restoreError{fmt.Errorf("restoring the data of %s: %w", v.Name, err), said}
 	}
 	return nil
 }
@@ -986,7 +986,7 @@ func (s *Service) RestoreService(ctx context.Context, id, snapshotID string) err
 	if len(list) != 1 {
 		return fmt.Errorf("no single snapshot %q of %s: %w", snapshotID, v.Name, core.ErrNotFound)
 	}
-	return s.beginRestore(ctx, v, core.ServiceRestore{Snapshot: list[0].ID, Backup: list[0].Time.UTC(), SizeBytes: list[0].Size, Step: core.RestoreSave})
+	return s.beginRestore(ctx, v, core.ServiceRestore{Snapshot: list[0].ID, Backup: list[0].Time.UTC(), SizeBytes: list[0].Size, Step: core.RestoreSave}, nil)
 }
 
 // Backup saves the data of all persistent services of a project in a cluster

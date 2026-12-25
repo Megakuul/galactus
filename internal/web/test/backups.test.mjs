@@ -66,6 +66,10 @@ test('a backup counts as proven only when it was read and opened', () => {
   assert.equal(trial({ projects: 12, sessions: 1, files: 3 }).title, 'It can be restored: 12 projects, 1 session');
   assert.match(trial({ projects: 1, sessions: 1, files: 3, own_password: true }).text, /Your own password opened it/);
   assert.equal(trial({ error: 'the database is missing' }).state, 'bad');
+  const open = { ended_at: on.last_success, error: 'it was interrupted', unfinished: true };
+  assert.equal(trial(open).state, 'open');
+  assert.match(trial(open).text, /^It was interrupted\. So it is still not known/);
+  assert.equal(backupState({ ...on, trial: open }).tone, 'ok');
   assert.match(trial({ own_password: true, error: 'the repository exists, but this password does not open it' }).title, /password you typed/);
   assert.equal(backupState({ ...on, trial: { ended_at: on.last_success, error: 'x' } }).tone, 'danger');
   assert.equal(backupState({ ...on, trial: { ended_at: on.last_success, error: 'x', own_password: true } }).tone, 'ok');

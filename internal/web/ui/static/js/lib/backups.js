@@ -53,7 +53,7 @@ export function backupState(b) {
 
 /**
  * Whether the newest backup of Galactus itself was tried, and what came of it:
- * {state: 'never'|'running'|'ok'|'bad', title, text, fraction?}; null for other backups.
+ * {state: 'never'|'running'|'ok'|'bad'|'open', title, text, fraction?}; null for other backups.
  */
 export function trialView(b, now = Date.now()) {
   if (b.kind !== 'state' || b.source === 'none') return null;
@@ -66,6 +66,7 @@ export function trialView(b, now = Date.now()) {
       text: t.step === 'read' ? `${fmtBytes(t.read_bytes)}${t.total_bytes ? ` of ${fmtBytes(t.total_bytes)}` : ''}. You can leave this page; it goes on.` : 'You can leave this page; it goes on.' };
   }
   const when = fmtRelative(t.ended_at, now);
+  if (t.error && t.unfinished) return { state: 'open', title: 'The test did not finish', text: `${sentence(t.error)}. So it is still not known whether this backup can be restored. Tried ${when}.` };
   if (t.error) return { state: 'bad', title: t.own_password && /password does not open/.test(t.error) ? 'The password you typed does not open the backup' : 'This backup could not be restored', text: `${sentence(t.error)}${which ? ` (backup from ${which})` : ''}. Tested ${when}.` };
   return { state: 'ok', title: `It can be restored: ${plural(t.projects, 'project')}, ${plural(t.sessions, 'session')}`,
     text: `The backup from ${which} was read to its end (${plural(t.files, 'file')}, ${fmtBytes(t.read_bytes)}) and its database works. ${t.own_password ? 'Your own password opened it. ' : ''}Tested ${when}.` };

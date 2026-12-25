@@ -42,6 +42,7 @@ func (s *Service) SetBackups(source func() (core.BackupRepository, error)) {
 	s.mu.Lock()
 	s.backupSource = source
 	s.mu.Unlock()
+	s.backupsOnce.Do(func() { close(s.backupsSet) })
 	s.background(func() {
 		// The first look at the machines comes first: it tells which answer.
 		wait := time.NewTimer(min(backupTick, 2*s.tm.clusterTick))

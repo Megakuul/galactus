@@ -258,7 +258,7 @@ func (s *Service) Summary(ctx context.Context) map[core.BackupKind]core.BackupSu
 		}
 		on := b.Enabled && b.RecoveryConfirmed && b.Problem == ""
 		// A typed password that is wrong says nothing about the backup.
-		useless := b.Trial != nil && b.Trial.Error != "" && !b.Trial.OwnPassword
+		useless := b.Trial != nil && b.Trial.Error != "" && !b.Trial.Unfinished && !b.Trial.OwnPassword
 		out[k] = core.BackupSummary{On: on, Attention: err != nil || b.Problem != "" || b.Enabled && (!b.RecoveryConfirmed || b.Overdue || b.LastError != "" || useless)}
 	}
 	return out

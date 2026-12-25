@@ -18,6 +18,7 @@ let
   common = {
     imports = [ modules.galactus ];
     virtualisation.memorySize = 1536;
+    virtualisation.diskSize = 4096; # the test of the backup leaves a GiB free
     # Without KVM one core takes longer to boot than the driver waits.
     virtualisation.cores = 4;
     environment.systemPackages = [

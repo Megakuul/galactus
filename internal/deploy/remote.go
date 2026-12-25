@@ -16,8 +16,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/megakuul/galactus/internal/core"
 )
 
 // Where Galactus keeps its files on a machine. Everything is root-only.
@@ -546,7 +544,7 @@ func (w *restoreSteps) Write(p []byte) (int, error) {
 		}
 		first, _, _ := strings.Cut(string(w.line), " ")
 		w.line = w.line[:0]
-		if s, ok := map[string]string{"stopping": core.RestoreStop, "restoring": core.RestoreCopy, "starting": core.RestoreStart}[first]; ok && w.step != nil {
+		if s, ok := restoreProgress[first]; ok && s != "" && w.step != nil {
 			w.step(s)
 		}
 	}
@@ -561,13 +559,14 @@ func (r *sshRemote) restore(ctx context.Context, t clusterMachine, spec backupSp
 	}
 	var b strings.Builder
 	b.WriteString(credsPreamble(spec.Creds))
-	start, stop, kept := "", "", ""
+	start, again, stop, kept := "", ":", "", ""
 	if unit != "" {
 		// Whatever happens, the service is started again: a half-restored
 		// service that runs can be inspected and restored once more, one
 		// that stays down is an outage on top.
 		up := "systemctl start " + shellQuote(unit)
 		stop = "trap " + shellQuote(up) + " EXIT\n  echo " + shellQuote("stopping "+unit) + " >&2\n  systemctl stop " + shellQuote(unit)
+		again = "trap - EXIT\n    " + up + ` || { echo "nothing was restored, the data is unchanged, but the service does not start again" >&2; exit 1; }`
 		start = "trap - EXIT\n  echo " + shellQuote("starting "+unit) + " >&2\n  " + up
 		kept = " and the service was not stopped for it"
 	}
@@ -578,6 +577,7 @@ func (r *sshRemote) restore(ctx context.Context, t clusterMachine, spec backupSp
 	// created since would otherwise survive the restore.
 	b.WriteString(`set -euo pipefail
 umask 077
+echo "` + restoreBegan + `" >&2
 DIR=` + shellQuote(spec.Dir) + `
 SNAP=` + shellQuote(snapshotID) + `
 ` + haveRestic + resticLib + `
@@ -607,8 +607,12 @@ while :; do
     echo "the restore stopped halfway, so the data may be a mixture of old and restored files: restore again, this snapshot or the one made just before. $(reason)" >&2
     exit "$rc"
   fi
+  if [ "$rc" = 11 ]; then
+    ` + again + `
+    continue
+  fi
   ` + start + `
-  [ "$rc" = 11 ] || break
+  break
 done
 `)
 	b.WriteString("echo \"restore of snapshot $SNAP finished\" >&2\n")

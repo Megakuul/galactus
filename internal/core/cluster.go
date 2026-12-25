@@ -230,6 +230,8 @@ type ServiceRestore struct {
 	// that could not be done. The restore goes on without.
 	SavedAt   time.Time `json:"saved_at,omitzero"`
 	SaveError string    `json:"save_error,omitempty"`
+	// Touched: copying had begun, so the data may be a mixture until the end.
+	Touched bool `json:"touched,omitempty"`
 }
 
 // MinFailover and MaxFailover are the bounds of ClusterService.FailoverMinutes.

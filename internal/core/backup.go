@@ -143,6 +143,9 @@ type BackupTrial struct {
 	EndedAt   time.Time `json:"ended_at,omitzero"` // zero while it runs
 	Step      string    `json:"step"`
 	Error     string    `json:"error,omitempty"`
+	// Unfinished: Error kept the test from its end and says nothing about the
+	// backup, which is neither good nor bad then.
+	Unfinished bool `json:"unfinished,omitempty"`
 	// OwnPassword: the password was typed in, not the stored one.
 	OwnPassword bool `json:"own_password,omitempty"`
 

@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -375,6 +376,7 @@ type fakeRemote struct {
 	// restoreHold keeps a restore copying until it is closed.
 	restoreHold chan struct{}
 	restoreErr  error
+	restoreSaid string
 	removed     []string // service IDs
 	// scheduled has host/service of those with a scheduled backup.
 	scheduled map[string]bool
@@ -512,7 +514,7 @@ func (f *fakeRemote) restore(ctx context.Context, t clusterMachine, _ backupSpec
 		}
 	}
 	if err != nil {
-		fmt.Fprintln(log, "the restore stopped halfway, prod-password")
+		fmt.Fprintln(log, cmp.Or(f.restoreSaid, "the restore stopped halfway, prod-password"))
 	}
 	return err
 }

@@ -727,7 +727,7 @@ func TestTrialFindsDamage(t *testing.T) {
 	if _, _, err := w.Configure(ctx, core.BackupOfState, core.BackupChange{Enabled: true, Repository: repo, Schedule: "daily"}); err != nil {
 		t.Fatal(err)
 	}
-	if e := w.tried(""); !strings.Contains(e.Error, "no backup in this storage yet") {
+	if e := w.tried(""); !strings.Contains(e.Error, "no backup in this storage yet") || !e.Unfinished {
 		t.Errorf("an empty storage: %+v", e)
 	}
 	if err := w.Confirm(ctx); err != nil {
@@ -754,7 +754,27 @@ func TestTrialFindsDamage(t *testing.T) {
 	if said, err := w.Test(ctx, core.BackupOfState); err != nil {
 		t.Errorf("the connection is fine: %s %v", said, err)
 	}
-	if e := w.tried(""); !strings.Contains(e.Error, "cannot be read to its end") {
+	if e := w.tried(""); !strings.Contains(e.Error, "cannot be read to its end") || e.Unfinished {
 		t.Errorf("a damaged file: %+v", e)
+	}
+	// A storage that is away says nothing about the backup, one that lost it does.
+	data := filepath.Join(repo, "data")
+	os.Rename(data, data+".away")
+	if e := w.tried(""); e.Error == "" || e.Unfinished {
+		t.Errorf("lost data: %+v", e)
+	}
+	os.Rename(data+".away", data)
+	os.Chmod(filepath.Join(repo, "snapshots"), 0)
+	if e := w.tried(""); os.Getuid() != 0 && (e.Error == "" || !e.Unfinished) {
+		t.Errorf("no answer: %+v", e)
+	}
+	os.Chmod(filepath.Join(repo, "snapshots"), 0o700)
+	if s := w.Summary(ctx)[core.BackupOfState]; os.Getuid() != 0 && s.Attention {
+		t.Error("a test that did not finish is no problem of the backup")
+	}
+	os.RemoveAll(filepath.Join(repo, "snapshots"))
+	os.Mkdir(filepath.Join(repo, "snapshots"), 0o700)
+	if e := w.tried(""); !strings.Contains(e.Error, "any more") || e.Unfinished {
+		t.Errorf("the backups are gone: %+v", e)
 	}
 }

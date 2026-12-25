@@ -169,7 +169,7 @@ func (r *runner) serve(ctx context.Context) error {
 			st.Running, st.LastError = time.Time{}, "the backup was interrupted"
 		}
 		if t := st.Trial; t != nil && t.EndedAt.IsZero() {
-			t.EndedAt, t.Error = time.Now().UTC(), "the test was interrupted; start it again"
+			t.EndedAt, t.Error, t.Unfinished = time.Now().UTC(), "it was interrupted; start it again", true
 		}
 	}); err != nil {
 		return err

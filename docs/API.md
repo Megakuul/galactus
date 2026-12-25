@@ -903,7 +903,7 @@ it has the names of the access keys that are set, and no secret.
 | DELETE | `/settings/backups/{kind}` | -> `BackupSettings`. Forgets the settings, not the snapshots. **Fresh confirmation** |
 | POST | `/settings/backups/state/confirm` | -> `BackupSettings`. The recovery password is kept elsewhere; starts the first backup. **Fresh confirmation** |
 | POST | `/settings/backups/{kind}/test` | -> `{"ok", "message"}`, 200 also when the storage does not answer |
-| POST | `/settings/backups/state/try` | `{"password"?}` -> `BackupSettings`. Reads the newest backup of Galactus itself to its end and opens its database, in the background; `trial` in the setting says how it goes and what was found. With `password` that one is used, not the stored one, and not kept. 409 while a backup or another test runs |
+| POST | `/settings/backups/state/try` | `{"password"?}` -> `BackupSettings`. Reads the newest backup of Galactus itself to its end and opens its database, in the background; `trial` in the setting says how it goes and what was found; `error` with `unfinished` kept it from its end and says nothing about the backup. With `password` that one is used, not the stored one, and not kept. 409 while a backup or another test runs |
 | POST | `/settings/backups/{kind}/run` | -> `BackupSettings`; the backup goes on in the background |
 
 - `password` in the answer is the new password, the only time it is told, or

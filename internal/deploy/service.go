@@ -156,8 +156,11 @@ type Service struct {
 	backupSource func() (core.BackupRepository, error)
 	restores     map[string]core.ServiceRestore // by service ID
 	backupWake   chan struct{}
-	backingUp    bool
-	backupsSeen  time.Time
+	// backupsSet is closed once backupSource is known.
+	backupsSet  chan struct{}
+	backupsOnce sync.Once
+	backingUp   bool
+	backupsSeen time.Time
 
 	// keepDeployments is how many finished deployments (records and logs)
 	// are kept per project and cluster; keepAudit how many audit entries per
@@ -197,6 +200,7 @@ func newService(cfg config.Config, store core.Store, projects core.Projects, nod
 		evacuating:   map[string]bool{},
 		restores:     map[string]core.ServiceRestore{},
 		backupWake:   make(chan struct{}, 1),
+		backupsSet:   make(chan struct{}),
 		freeMemory:   availableMemory,
 		domains:      map[string]string{},
 		certs:        map[string]hostCert{},

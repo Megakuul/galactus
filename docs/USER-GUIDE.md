@@ -1272,7 +1272,9 @@ once, and without it the backup is worthless when the server is lost.
 **Test the recovery** (Galactus itself) answers whether the backup can be
 restored: it reads the newest one to its end, opens the database in it and tells
 how many projects and sessions are there. Nothing that runs is touched. Type the
-password you saved, and you also know that it is the right one. **If this server
+password you saved, and you also know that it is the right one. A test that could
+not be ended (the server restarted, the storage did not answer) says so and leaves
+the question open; only a backup that was found bad turns red. **If this server
 is lost…** has the steps for a new server with your addresses filled in; save
 that text next to the password.
 

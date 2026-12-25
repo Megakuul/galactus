@@ -99,7 +99,7 @@ function card(b, paint) {
 function recovery(b, after) {
   const t = trialView(b);
   if (!t) return null;
-  const pills = { never: ['Not proven', 'warning'], running: ['Testing', 'accent'], ok: ['Proven', 'ok'], bad: ['Failed', 'danger'] };
+  const pills = { never: ['Not proven', 'warning'], running: ['Testing', 'accent'], ok: ['Proven', 'ok'], bad: ['Failed', 'danger'], open: ['Not proven', 'warning'] };
   return h('div', { class: 'list boxed st-recovery', dataset: { state: t.state }, role: 'status' },
     h('div', { class: 'row' }, h('div', { class: 'row-body' },
       h('div', { class: 'row-title' }, t.title), h('div', { class: 'row-sub' }, t.text),

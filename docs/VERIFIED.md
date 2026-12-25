@@ -718,11 +718,13 @@ Built on 2026-12-25.
 
 - `internal/deploy`, all tests: a restore answers at once, goes through its steps,
   names the step it failed at and the backup with the data from before, is begun
-  again after a restart, and refuses a second one meanwhile. The commands on the
+  again after a restart once the backup settings are known, and refuses a second one
+  meanwhile. A lost connection, a restore that takes too long, a service that does
+  not start: only the wording was tested, with made-up output. The commands on the
   server ran in a local shell with real restic, not over SSH to a server.
 - `internal/backup`, all tests, with real restic: a good backup, a wrong typed
-  password, a damaged repository, a database without its tables, a test beside a
-  backup.
+  password, a damaged repository, lost data, a storage that cannot be read, a
+  database without its tables, a test beside a backup.
 - `internal/api`, `internal/web`, `cmd`, 254 tests of the console.
 - Both flows in headless Chromium against the demo server, wide and phone-sized,
   with a restore that fails and a password that is wrong.

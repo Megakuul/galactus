@@ -3,11 +3,13 @@ package deploy
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/megakuul/galactus/internal/backup"
 	"github.com/megakuul/galactus/internal/core"
 )
 
@@ -123,11 +125,48 @@ func TestRestoreGoesOnAfterRestart(t *testing.T) {
 	saved := len(w.rem.backups)
 	w.rem.set(func(f *fakeRemote) { f.restoreHold = nil })
 	w.start()
+	time.Sleep(50 * time.Millisecond)
+	if v, _ := w.at("db"); !v.Restore.EndedAt.IsZero() || len(w.rem.restored) != 1 {
+		t.Errorf("it did not wait for the settings of the backup: %+v", v.Restore)
+	}
+	w.svc.SetBackups(func() (core.BackupRepository, error) { return backup.FromConfig(w.cfg.BackupProduction) })
 	if r := w.restored("db"); r.Error != "" || r.SavedAt.IsZero() {
 		t.Errorf("%+v", r)
 	}
 	if len(w.rem.restored) != 2 || len(w.rem.backups) != saved {
 		t.Errorf("restored %v, %d backups before and %d after", w.rem.restored, saved, len(w.rem.backups))
+	}
+}
+
+// Whatever ends a restore, the user reads why and what it means for the data,
+// and never how far the script was.
+func TestRestoreFailure(t *testing.T) {
+	const at = "looking for the snapshot\nstopping u\nrestoring /var/lib/x\n"
+	lost := fmt.Errorf("restore: %w: restoring /var/lib/x", errConn)
+	for name, c := range map[string]struct {
+		step, said string
+		err        error
+		want, not  string
+	}{
+		"lost while copying":     {core.RestoreCopy, at, lost, "connection to the server was lost. The server may go on", "/var/lib/x"},
+		"lost, and ssh says so":  {core.RestoreCopy, at + "client_loop: send disconnect: Broken pipe\n", lost, "was lost: client_loop: send disconnect: Broken pipe. The server may", ""},
+		"too long":               {core.RestoreCopy, at, fmt.Errorf("restore: %w", context.DeadlineExceeded), "within 3h. The server may go on", "/var/lib/x"},
+		"killed":                 {core.RestoreCopy, at, &exitError{"restore", 137}, "exit code 137. The data may be a mixture", "/var/lib/x"},
+		"its own words":          {core.RestoreCopy, at + "the restore stopped halfway, so: no room\nJob failed\n", &exitError{"restore", 1}, "the restore stopped halfway, so: no room", "Job"},
+		"never reached":          {core.RestoreStop, "ssh: connect to host h: No route to host\n", lost, "nothing was restored: the server cannot be reached: ssh: connect to host h: No route to host", "mixture"},
+		"lost while looking":     {core.RestoreStop, "looking for the snapshot\n", lost, "may be a mixture", ""},
+		"does not stop":          {core.RestoreStop, "looking for the snapshot\nstopping u\nno such unit\n", &exitError{"restore", 1}, "nothing was restored: no such unit", "mixture"},
+		"does not start":         {core.RestoreStart, at + "starting u\nJob for u failed.\nSee \"systemctl status u\" for details.\n", &exitError{"restore", 1}, "Job for u failed. The logs of the service say why", "See"},
+		"lost while it starts":   {core.RestoreStart, at + "starting u\n", lost, "Whether the service started is not known", "mixture"},
+		"no settings of backups": {core.RestoreStop, "", errors.New("no repository"), "nothing was restored: no repository", "mixture"},
+	} {
+		err := c.err
+		if c.said != "" {
+			err = &restoreError{err, c.said}
+		}
+		if got := restoreFailure(c.step, err, 3*time.Hour); !strings.Contains(got, c.want) || c.not != "" && strings.Contains(got, c.not) {
+			t.Errorf("%s: %s", name, got)
+		}
 	}
 }
 

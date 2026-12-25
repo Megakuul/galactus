@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -58,11 +59,12 @@ func (r *runner) try(ctx context.Context, password string) {
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		err = fmt.Errorf("the backup could not be read within %s", trialTimeout)
 	} else if ctx.Err() != nil {
-		err = errors.New("the test was interrupted; start it again")
+		err = errors.New("it was interrupted; start it again")
 	}
 	t.EndedAt = time.Now().UTC()
 	if err != nil {
-		t.Error = err.Error()
+		var bad *trialError
+		t.Error, t.Unfinished = err.Error(), !errors.As(err, &bad)
 		fmt.Fprintln(r.log, "testing the backup failed:", err)
 	}
 	save()
@@ -80,7 +82,9 @@ func (r *runner) tryState(ctx context.Context, password string, t *core.BackupTr
 	// leave them behind.
 	var list bytes.Buffer
 	if res, err := resticTo(ctx, repo, r.cache(), &list, "snapshots", "--json", "--no-lock", "--latest", "1", "--tag", stateTag); res.code == resticNoRepository {
-		return errors.New("there is no backup in this storage yet")
+		return r.noBackup()
+	} else if res.code == resticPassword || damagedRE.MatchString(res.said) {
+		return &trialError{"the backup cannot be opened: " + err.Error()}
 	} else if err != nil {
 		return fmt.Errorf("the backup cannot be opened: %w", err)
 	}
@@ -101,7 +105,7 @@ func (r *runner) tryState(ctx context.Context, password string, t *core.BackupTr
 		}
 	}
 	if id == "" {
-		return errors.New("there is no backup in this storage yet")
+		return r.noBackup()
 	}
 	t.Step = core.TrialRead
 	save()
@@ -113,25 +117,47 @@ func (r *runner) tryState(ctx context.Context, password string, t *core.BackupTr
 		pr.CloseWithError(errors.Join(err, io.ErrClosedPipe)) // ends restic
 		read <- err
 	}()
-	_, err = resticTo(ctx, repo, r.cache(), pw, "dump", "--no-lock", "--archive", "tar", id, "/")
+	res, err := resticTo(ctx, repo, r.cache(), pw, "dump", "--no-lock", "--archive", "tar", id, "/")
 	pw.CloseWithError(err) // nil: the end
 	readErr := <-read
 	var own *trialError
+	var unable *unableError
 	switch {
+	case errors.As(readErr, &unable):
+		return unable
 	case errors.As(readErr, &own):
 		return own
+	case damagedRE.MatchString(res.said):
+		return &trialError{"the backup cannot be read to its end: " + res.said}
 	case err != nil:
 		return fmt.Errorf("the backup cannot be read to its end: %w", err)
-	case readErr != nil:
-		return fmt.Errorf("the backup cannot be read to its end: %w", readErr)
+	case readErr != nil: // all of it came, and it is not what it should be
+		return &trialError{"the backup cannot be read to its end: " + readErr.Error()}
 	}
 	return nil
 }
 
-// trialError is what is wrong with the contents of a backup, not with reading it.
+// damagedRE is what restic says when something in the repository is broken or
+// missing, and not when the storage does not answer.
+var damagedRE = regexp.MustCompile(`(?i)wrong hash|does not match|invalid data returned|ciphertext verification|unauthenticated|not found in (the )?index|decrypt|does not exist|NoSuchKey|no such file|is not valid`)
+
+func (r *runner) noBackup() error {
+	if st, err := readStatus(r.Dir); err == nil && !st.LastSuccess.IsZero() {
+		return &trialError{"there is no backup in this storage any more"}
+	}
+	return errors.New("there is no backup in this storage yet")
+}
+
+// trialError is what is wrong with the backup itself. Any other error kept the
+// test from its end.
 type trialError struct{ said string }
 
 func (e *trialError) Error() string { return e.said }
+
+// unableError is what this server lacks to go on.
+type unableError struct{ said string }
+
+func (e *unableError) Error() string { return e.said }
 
 func (r *runner) readBackup(ctx context.Context, in io.Reader, t *core.BackupTrial, save func()) error {
 	last := time.Now()
@@ -182,18 +208,29 @@ func (r *runner) openDatabase(ctx context.Context, body io.Reader, size int64, t
 	const spare = 1 << 30
 	var disk syscall.Statfs_t
 	if err := syscall.Statfs(r.DataDir, &disk); err == nil && disk.Bavail*uint64(disk.Bsize) < uint64(size)+spare {
-		return &trialError{fmt.Sprintf("the disk of this server has no room to open the database of the backup (%d MB)", size>>20)}
+		return &unableError{fmt.Sprintf("the disk of this server has no room to open the database of the backup (%d MB)", size>>20)}
 	}
 	c, err := r.asOwner(ctx, `umask 077
 trap 'rm -rf `+trialDir+`' EXIT
 rm -rf `+trialDir+` && mkdir -p `+trialDir+` && cat > `+trialDir+`/galactus.db &&
 sqlite3 `+trialDir+`/galactus.db 'pragma quick_check(1); select count(*) from projects; select count(*) from sessions'`)
 	if err != nil {
-		return err
+		return &unableError{"the database of the backup could not be opened here: " + err.Error()}
 	}
 	var out, errb bytes.Buffer
-	c.Stdin, c.Stdout, c.Stderr = body, &out, &errb
+	var cut error // the storage stopped in the middle: half a database says nothing
+	c.Stdin = readerFunc(func(p []byte) (int, error) {
+		n, err := body.Read(p)
+		if err != nil && !errors.Is(err, io.EOF) {
+			cut = err
+		}
+		return n, err
+	})
+	c.Stdout, c.Stderr = &out, &errb
 	err = c.Run()
+	if cut != nil {
+		return cut
+	}
 	lines := strings.Fields(out.String())
 	if err == nil && len(lines) == 3 && lines[0] == "ok" {
 		var e1, e2 error
@@ -208,17 +245,24 @@ sqlite3 `+trialDir+`/galactus.db 'pragma quick_check(1); select count(*) from pr
 	}
 	var ee *exec.ExitError
 	if err != nil && !errors.As(err, &ee) {
-		return err // the stream ended, or there is no sh
+		return &unableError{"the database of the backup could not be opened here: " + err.Error()}
 	}
 	said := strings.TrimSpace(errb.String())
 	if said == "" {
 		said = strings.TrimSpace(out.String())
 	}
 	said, _, _ = strings.Cut(said, "\n")
+	if c := c.ProcessState.ExitCode(); c < 0 || c == 126 || c == 127 || strings.Contains(errb.String(), "No space left") || strings.Contains(errb.String(), "disk is full") {
+		return &unableError{"the database of the backup could not be opened here" + because(said[:min(len(said), 300)])}
+	}
 	return &trialError{"the database in this backup cannot be used" + because(said[:min(len(said), 300)])}
 }
 
 type writerFunc func(p []byte) (int, error)
+
+type readerFunc func(p []byte) (int, error)
+
+func (f readerFunc) Read(p []byte) (int, error) { return f(p) }
 
 func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
 

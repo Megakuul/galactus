@@ -118,7 +118,7 @@ const RESTORE = [
 
 /**
  * How the last restore of a service goes or went, or null:
- * {running, failed, steps: [{text, status}], text, more, tone}.
+ * {running, failed, back, steps: [{text, status}], text, more, tone}. back: it failed, but the data is that of the backup.
  */
 export function restoreView(v) {
   const r = v.restore;
@@ -135,8 +135,9 @@ export function restoreView(v) {
     : r.save_error ? `The data it had before could not be saved: ${r.save_error}` : '';
   if (running) return { running, failed, steps, tone: 'live', text: `Restoring the data from ${from}`, more: RESTORE[at]?.[2] || '' };
   if (!failed) return { running, failed, steps, tone: 'ok', text: `${v.name} has the data from ${from} and works`, more: saved };
-  const what = r.step === 'check' ? `The data from ${from} is back, but ${v.name} does not work with it` : `The data from ${from} was not restored`;
-  return { running, failed, steps, tone: 'danger', text: what, more: [sentence(r.error), saved].filter(Boolean).join('\n') };
+  const back = r.step === 'start' || r.step === 'check';
+  const what = back ? `The data from ${from} is back, but ${v.name} does not ${r.step === 'start' ? 'start' : 'answer'}` : `The data from ${from} was not restored`;
+  return { running, failed, back, steps, tone: 'danger', text: what, more: [sentence(r.error), saved].filter(Boolean).join('\n') };
 }
 
 /** Services in `next` whose restore ended since `prev`. */
