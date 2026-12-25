@@ -111,6 +111,9 @@ type run struct {
 	// binds are mounted over directories of the account (bindPrivateDirs);
 	// under mu like configDir.
 	binds []sandbox.Bind
+	// leave is the account the next turn moves to, away from a long usage
+	// limit; under mu.
+	leave string
 	// noAttribution: see agent.Session.NoAttribution.
 	noAttribution bool
 	socket        string

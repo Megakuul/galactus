@@ -255,6 +255,8 @@ type fakeProjects struct {
 	looks  int
 	// agent is the project's DefaultAgent, Claude if empty.
 	agent core.AgentKind
+	// tied is the projects' AccountID.
+	tied string
 	// only makes the projects isolated, with these accounts.
 	only []string
 }
@@ -277,7 +279,7 @@ func (p *fakeProjects) ReleaseCheckoutForce(_ context.Context, projectID, sessio
 }
 
 func (p *fakeProjects) List(context.Context) ([]core.Project, error) {
-	return []core.Project{{ID: "p1", Slug: "p1"}}, nil
+	return []core.Project{{ID: "p1", Slug: "p1"}, {ID: "p2", Slug: "p2", Name: "Two"}, {ID: "p3", Slug: "p3", Name: "Secret", Isolated: true}}, nil
 }
 
 func (p *fakeProjects) Unfinished(_ context.Context, _, key string) (string, error) {
@@ -345,7 +347,7 @@ func (p *fakeProjects) Get(_ context.Context, id string) (core.Project, error) {
 	if id != "p1" && id != "p2" {
 		return core.Project{}, core.ErrNotFound
 	}
-	return core.Project{ID: id, Slug: id, Name: "Project One", DefaultAgent: cmp.Or(p.agent, core.AgentClaude), DefaultBranch: "main", Isolated: p.only != nil, Accounts: p.only}, nil
+	return core.Project{ID: id, Slug: id, Name: "Project One", DefaultAgent: cmp.Or(p.agent, core.AgentClaude), DefaultBranch: "main", AccountID: p.tied, Isolated: p.only != nil, Accounts: p.only}, nil
 }
 
 func (p *fakeProjects) dir(key string) string { return filepath.Join(p.root, "projects", "p1", key) }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -43,7 +44,10 @@ func (r *run) limited(end agent.TurnEnd) {
 		detail += fmt.Sprintf("It lifts at %s. ", until.Format(time.RFC3339))
 	}
 	detail += "Nothing is switched automatically: "
-	if auto {
+	if auto && r.m.leavesLimit(context.Background(), r.session(), until, time.Now()) {
+		detail = strings.TrimSuffix(detail, "Nothing is switched automatically: ") +
+			"The session goes on with another Claude account as soon as one has room, else on this one when the limit has lifted. Messages sent until then wait for it."
+	} else if auto {
 		detail += "the session continues on this account by itself when the limit has lifted. Messages sent until then wait for it; hand the session off to another account to go on now."
 	} else {
 		detail += "send a message to have it delivered when the limit has lifted, or hand the session off to another account."
@@ -179,6 +183,9 @@ func (m *Manager) continueLimited(now time.Time) {
 		if err != nil {
 			continue
 		}
+		if meta.autoResume() && m.leavesLimit(ctx, s, s.LimitedUntil, now) && m.leaveLimit(ctx, s) {
+			continue
+		}
 		if now.Before(s.LimitedUntil) {
 			if meta.HeadroomHeld && !m.headroomFreed(ctx, s, meta, now) || !meta.HeadroomHeld && !m.limitGone(ctx, s, now) {
 				continue
@@ -239,6 +246,43 @@ func (m *Manager) accountWorked(accountID string, since time.Time) {
 	if err := m.deps.Accounts.ReportUsage(ctx, accountID, core.Usage{WindowPercent: -1, WeeklyPercent: -1, WorkedSince: since, UpdatedAt: a.Usage.UpdatedAt}); err != nil {
 		m.log.Warn("session: cannot take a limit off an account", "account", accountID, "err", err)
 	}
+}
+
+// longLimit is the wait above which a session moves to another account of its
+// user instead: the week is used up, not only the 5-hour window. The owner
+// chose it, and only for Claude (D129).
+const longLimit = 5 * time.Hour
+
+func (m *Manager) leavesLimit(ctx context.Context, s core.Session, until, now time.Time) bool {
+	if s.Agent != core.AgentClaude || until.Sub(now) <= longLimit {
+		return false
+	}
+	p, err := m.deps.Projects.Get(ctx, s.ProjectID)
+	return err == nil && p.AccountID == "" // a project can be tied to one account
+}
+
+// leaveLimit lets a limited session go on with another account, if there is
+// one that has room.
+func (m *Manager) leaveLimit(ctx context.Context, s core.Session) bool {
+	r, err := m.active(ctx, s.ID)
+	if err != nil {
+		return false
+	}
+	to, err := r.otherAccount(map[string]bool{s.AccountID: true})
+	if err != nil {
+		return false
+	}
+	r.mu.Lock()
+	r.leave = to.ID
+	r.mu.Unlock()
+	going := r.resumeLimited(true, fmt.Sprintf("the %s is at its usage limit until %s, which is long; the session goes on with the %s", accountName(r.acct()),
+		s.LimitedUntil.Format(time.RFC3339), accountName(to)))
+	if !going {
+		r.mu.Lock()
+		r.leave = ""
+		r.mu.Unlock()
+	}
+	return going
 }
 
 // limitGone reports whether a session that waits for a limit need not wait any
@@ -313,9 +357,15 @@ func (r *run) postpone(until time.Time, headroom bool) {
 // whether the agent has something to do now. insist is the user's "try now",
 // whatever the time and the session's settings say.
 func (r *run) resumeAfterLimit(insist bool) bool {
+	detail := fmt.Sprintf("the usage limit of the %s account %q has lifted; the session continues automatically on the same account", r.s.Agent, firstNonEmpty(r.acct().Label, r.acct().ID))
 	if insist {
 		r.useHeadroom()
+		detail = fmt.Sprintf("trying the %s account %q again at the user's request", r.s.Agent, firstNonEmpty(r.acct().Label, r.acct().ID))
 	}
+	return r.resumeLimited(insist, detail)
+}
+
+func (r *run) resumeLimited(insist bool, detail string) bool {
 	r.stateMu.Lock()
 	r.mu.Lock()
 	ok := !r.closed && r.hold && r.turn == nil && r.s.State == core.SessionLimited && (insist ||
@@ -334,10 +384,6 @@ func (r *run) resumeAfterLimit(insist bool) bool {
 		return false
 	}
 	r.saveMeta()
-	detail := fmt.Sprintf("the usage limit of the %s account %q has lifted; the session continues automatically on the same account", r.s.Agent, firstNonEmpty(r.acct().Label, r.acct().ID))
-	if insist {
-		detail = fmt.Sprintf("trying the %s account %q again at the user's request", r.s.Agent, firstNonEmpty(r.acct().Label, r.acct().ID))
-	}
 	r.note(detail, map[string]any{"resumed": true})
 	if midTurn {
 		if _, err := r.enqueue(message{Text: limitContinuePrompt + r.lostAgents(), Auto: true}, true); err != nil {

@@ -143,8 +143,12 @@ CLI reports nothing stays "unknown" until it hits a limit.
 - the agent process stops; queued messages are kept;
 - when the limit lifts, the session continues by itself **on the same
   account**: the cut-off turn is picked up with a short "continue where you
-  stopped" prompt. Galactus never moves a session to another account on its
-  own (D31);
+  stopped" prompt;
+- when the limit of a Claude account lifts only in more than 5 hours, which
+  means that the week is used up, the session goes on at once with another of
+  your Claude accounts that has room (D129). It says so, and it does not come
+  back by itself. Not in a project that is tied to one account, and not with
+  **Continue by itself after a usage limit** turned off;
 - of several sessions on the account, the one that has waited longest goes
   first; the others follow once it has shown that the account works. If the
   account turns out to be limited still, they all wait for the new time.

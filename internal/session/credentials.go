@@ -60,6 +60,9 @@ const (
 	loginRefused
 	// loginUnsure: it could not be renewed, but nobody refused it.
 	loginUnsure
+	// limitReached: nothing is wrong with the login; the account is at a
+	// long usage limit.
+	limitReached
 )
 
 // logins is the bookkeeping of credentials, under Manager.mu.
