@@ -251,7 +251,7 @@ func fakeDNS(c *core.ClusterView) core.ClusterDNS {
 			switch i := len(out.Domains) % 8; {
 			case i == 0 && len(up) > 0:
 				d.State, d.Records = core.DomainOK, up[len(up)-1:]
-			case i == 1:
+			case i == 6:
 				d.State, d.Others = core.DomainElsewhere, []string{"203.0.113.9"}
 				d.Problems = []core.DomainProblem{{Address: "203.0.113.9", Why: "something else answers there (status 404)"}}
 			case i == 2 && len(down) > 0:
@@ -261,7 +261,7 @@ func fakeDNS(c *core.ClusterView) core.ClusterDNS {
 				d.Problems = []core.DomainProblem{{Address: "2001:db8::9", Why: "no answer on port 80"}}
 			case i == 5:
 				d.State, d.Error = core.DomainUnknown, "the name server did not answer in time"
-			case i == 6:
+			case i == 1:
 				d.State, d.Others = core.DomainOK, []string{"104.16.0.1", "104.16.0.2"}
 			case i == 7 && len(up) > 0:
 				d.State, d.Records = core.DomainBlocked, up[:1]
