@@ -27,6 +27,9 @@ type latePictures struct {
 
 const maxPictureTries = 8
 
+// waits reports whether the session is still going to be told.
+func (l latePictures) waits() bool { return l.Tries < maxPictureTries }
+
 // pictureWait is how long to wait when Google names no time: 30 minutes
 // first, then twice as long each time, at most 8 hours.
 func pictureWait(tries int) time.Duration {
@@ -43,7 +46,12 @@ func (m *Manager) PicturesLater(ctx context.Context, sessionID, dir string, miss
 			tries = meta.PicturesLater[i].Tries
 			meta.PicturesLater = slices.Delete(slices.Clone(meta.PicturesLater), i, i+1)
 		}
-		if len(missing) == 0 || tries >= maxPictureTries {
+		if len(missing) == 0 {
+			return
+		}
+		if tries >= maxPictureTries {
+			// It stays, so that the count does not start over.
+			meta.PicturesLater = append(meta.PicturesLater, latePictures{Dir: dir, Missing: missing, Tries: tries})
 			return
 		}
 		if at = time.Now().Add(pictureWait(tries)); until.After(time.Now()) {
@@ -64,10 +72,14 @@ func (m *Manager) standingPictures(ctx context.Context, s core.Session, st stand
 		return st, nil // its provider allows no turns nobody asked for
 	}
 	meta, err := m.loadMeta(ctx, s.ID)
-	if err != nil || len(meta.PicturesLater) == 0 {
+	if err != nil {
 		return st, err
 	}
-	next := slices.MinFunc(meta.PicturesLater, func(a, b latePictures) int { return a.At.Compare(b.At) })
+	waiting := slices.DeleteFunc(slices.Clone(meta.PicturesLater), func(l latePictures) bool { return !l.waits() })
+	if len(waiting) == 0 {
+		return st, nil
+	}
+	next := slices.MinFunc(waiting, func(a, b latePictures) int { return a.At.Compare(b.At) })
 	switch {
 	case st.State == core.FollowUpScheduled && !next.At.Before(st.At),
 		st.State == core.FollowUpAsked && next.At.After(now): // the question matters more until then
@@ -86,14 +98,12 @@ func (m *Manager) sendPictures(ctx context.Context, s core.Session, now time.Tim
 		// that they are there: the turn can be cut off.
 		var left []latePictures
 		for _, l := range meta.PicturesLater {
-			if !l.At.After(now) {
+			if l.waits() && !l.At.After(now) {
 				l.Tries++
 				l.At = now.Add(pictureWait(l.Tries))
 				due = append(due, l)
 			}
-			if l.Tries < maxPictureTries {
-				left = append(left, l)
-			}
+			left = append(left, l)
 		}
 		meta.PicturesLater = left
 	})
@@ -109,7 +119,7 @@ func (m *Manager) sendPictures(ctx context.Context, s core.Session, now time.Tim
 		}
 	}
 	b.WriteString(`
-Run that; it makes only what is missing. If you still need them, put the new pictures into what you built without them (textures on the model, the shape corrected after the views), compare the result with the picked picture again (` + "`galactus compare`" + `), and deliver the better version. If the work has moved on and they are of no use any more, run it with --forget instead and change nothing. If they still cannot be made, do nothing else: you are told again.
+Run that; it makes only what is missing. If you still need them, put the new pictures into what you built without them (textures on the model, the shape corrected after the views), compare the result with the picked picture again (` + "`galactus compare`" + `), and deliver the better version. If it is the picture a 3D model was to be built after, get its views and materials next (` + "`galactus imagine --help`" + `, step 4). If the work has moved on and they are of no use any more, run it with --forget instead and change nothing. If they still cannot be made, do nothing else: you are told again.
 
 End your last message with one line: "Requirements: done", or "Requirements: open - what is left".`)
 	sent, err := m.nudge(ctx, s, message{Text: b.String(), FollowUp: true})

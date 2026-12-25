@@ -69,8 +69,10 @@ out much simpler than in it. Do not ask the user about any of this:
      colour, and as grey also bump and roughness; on top mix them by masks
      (mud low down, bare metal on edges, dirt in recesses). Bevel edges, model
      the small parts the picture shows, light it like the picture. Blender
-     without a screen does this on any machine: galactus run -- nix shell
-     nixpkgs#blender -c blender -b -P build.py (Cycles on the CPU).
+     without a screen does this on a Linux machine (Cycles on the CPU; nixpkgs
+     has no finished Blender for a Mac):
+       galactus run --os linux -- nix --extra-experimental-features \
+         "nix-command flakes" shell nixpkgs#blender -c blender -b -P build.py
   6. Render from the picture's camera, then: galactus compare PICKED RENDER
      Fix what differs most and repeat; it says when to stop.
 
@@ -103,8 +105,13 @@ pictures were taken from the quota: say so in your final message.
 
 Exit 69 when nothing could be made: no Antigravity account has pictures left or
 can work (with the time each one resets), or Google has no capacity. For
-directions to pick from, describe them in words then and ask with those.
+directions to pick from, describe them in words then and ask with those. For a
+3D model, once the user has picked by words, order the picture of that direction
+with --later -n 1 and build meanwhile; when it is there, go on with step 4.
 `
+
+// askInWords is how to go on without pictures to choose from.
+const askInWords = "describe the directions in words and ask with those. If it is for a 3D model, then order the picture of the picked direction with --later -n 1 and build meanwhile: you are told when it can be made"
 
 // picturePlan is what a directory of pictures is to hold, kept in it so that
 // the missing ones can be made later (--resume).
@@ -238,7 +245,7 @@ func (a *app) cmdImagine(args []string) int {
 				return fs.usageErr("--views and --material decide the pictures themselves: leave out --n, --variant and --aspect")
 			}
 			if len(plan.Views) > 0 && len(plan.Refs) == 0 {
-				return fs.usageErr("--views needs --ref with the picked picture: they show the same object from other sides")
+				return fs.usageErr("--views needs --ref with the picked picture: they show the same object from other sides. If there is none yet, order it first with --later -n 1; --material works without")
 			}
 			plan.N, plan.Later = len(plan.sheets()), true
 		}
@@ -341,6 +348,9 @@ func (a *app) cmdImagine(args []string) int {
 			_ = os.Remove(filepath.Join(abs, planFile))
 			_ = os.Remove(abs) // only when nothing at all was left there
 		}
+		if code == 0 && !plan.Later { // picturesRefused says it for a used up quota
+			defer fmt.Fprintf(a.stderr, "galactus: to go on without pictures, %s\n", askInWords)
+		}
 		var we *wire.Error
 		switch {
 		case res.Failed != "" && code == 0:
@@ -349,7 +359,7 @@ func (a *app) cmdImagine(args []string) int {
 		case code != 0:
 			return code
 		case errors.As(err, &we) && we.Code == wire.CodeUnavailable:
-			fmt.Fprintf(a.stderr, "galactus imagine: %v\ngalactus: pictures need an Antigravity account the user has connected. Without one, describe the directions in words and ask with those\n", err)
+			fmt.Fprintf(a.stderr, "galactus imagine: %v\ngalactus: pictures need an Antigravity account the user has connected\n", err)
 			return wire.ExitUnavailable
 		case err != nil:
 			return a.fail(err)
@@ -503,7 +513,7 @@ func onAccount(name string) string {
 // exit code: not answered yet, or unavailable when there is nothing to ask.
 func (a *app) picturesRefused(c *client, res wire.DelegateResult, dir string, later bool) int {
 	r := res.Refused
-	without := ". Describe the directions in words and ask with those"
+	without := ". D" + askInWords[1:]
 	if later {
 		without = "" // remindPictures says how to go on
 	}

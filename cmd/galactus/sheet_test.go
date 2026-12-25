@@ -97,7 +97,7 @@ func TestImagineModel(t *testing.T) {
 	}
 	contains(t, "prompt", w.starts[0].Prompt, "Generate 2 picture(s)", "1. Aspect ratio 16:9. A model sheet", "top right: side", "2. Aspect ratio 1:1. Texture maps", "bottom right: empty", "- pick.jpg")
 	contains(t, "what is missing", errOut, "missing: material camo-paint, material mud, material steel. Carry on", "1 picture(s) taken from the quota")
-	if strings.Contains(errOut, "Describe the directions") {
+	if strings.Contains(errOut, "escribe the directions") {
 		t.Errorf("tells it to ask again: %s", errOut)
 	}
 	if len(w.later["tank"]) != 3 || time.Until(w.until) < 5*24*time.Hour {
@@ -177,6 +177,9 @@ func TestImagineLater(t *testing.T) {
 	w.paint = func(string) string { return "IMAGE ERROR: 503 No capacity available for model x" }
 	if code, _, _ := h.run(t, "imagine", "--out", "a", "a tank"); code != wire.ExitUnavailable || len(w.later) != 0 {
 		t.Errorf("exit %d, %v", code, w.later)
+	}
+	if _, _, errOut := h.run(t, "imagine", "--out", "a", "a tank"); !strings.Contains(errOut, "--later -n 1") {
+		t.Errorf("says nothing about later: %s", errOut)
 	}
 	if _, err := os.Stat(filepath.Join(h.dir, "a")); err == nil {
 		t.Error("an empty directory was left")

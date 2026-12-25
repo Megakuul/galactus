@@ -93,9 +93,24 @@ func TestPicturesLaterEnds(t *testing.T) {
 	if n := h.count(s.ID, core.EventUser, "last reminder"); n != 1 {
 		t.Errorf("%d last reminders\n%s", n, h.dump(s.ID))
 	}
-	meta, err := h.m.loadMeta(ctx, s.ID)
-	if err != nil || len(meta.PicturesLater) != 0 {
-		t.Errorf("still waits for %+v, %v", meta.PicturesLater, err)
+	// The agent tries after the last reminder too, and that fails again: the
+	// count does not start over.
+	for range 2 {
+		if at, err := h.m.PicturesLater(ctx, s.ID, "d", []string{"view top"}, time.Now().Add(time.Hour)); err != nil || !at.IsZero() {
+			t.Errorf("told again at %v, %v", at, err)
+		}
+	}
+	h.finds("Requirements: done")
+	h.follow(s.ID, core.SessionIdle)
+	h.due(s.ID)
+	h.follow(s.ID, core.SessionIdle)
+	h.wantFollow(s.ID, core.FollowUpDone, "")
+	if n := h.reminders(s.ID); n != maxPictureTries {
+		t.Errorf("told %d times", n)
+	}
+	// Another directory has a count of its own.
+	if at, err := h.m.PicturesLater(ctx, s.ID, "e", []string{"view top"}, time.Time{}); err != nil || at.IsZero() {
+		t.Errorf("another directory: %v, %v", at, err)
 	}
 }
 
