@@ -69,7 +69,7 @@ func workstation() core.Node {
 	return core.Node{
 		ID: "n1", Name: "workstation", Online: true,
 		Capabilities: proto.Capabilities{
-			OS: "linux", Arch: "amd64", MemoryBytes: 64 << 30, Isolation: "container", Nix: "2.24", KVM: true,
+			OS: "linux", Arch: "amd64", MemoryBytes: 64 << 30, Isolation: "container", Nix: "2.24", KVM: true, KVMJobs: true,
 			CPU:      proto.CPU{Model: "AMD Ryzen 9 7950X 16-Core Processor", Cores: 16, Threads: 32, Speed: 1.74, SpeedAll: 24.6, Flags: []string{"sse4_2", "avx2", "avx512f"}},
 			GPUs:     []proto.GPU{{Vendor: "nvidia", Model: "NVIDIA GeForce RTX 4090", VRAMBytes: 24 << 30, APIs: map[string]string{"vulkan": "1.3", "cuda": "12.4"}}},
 			Displays: []string{"wayland"},

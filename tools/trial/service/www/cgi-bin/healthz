@@ -1,0 +1,10 @@
+#!/bin/sh
+# Writes data, so that there is something to back up before anybody opens the
+# page. The broken version is never healthy.
+[ -s "$STATE_DIRECTORY/born" ] || date -u +%FT%TZ >"$STATE_DIRECTORY/born"
+if [ "$TRIAL_VERSION" = broken ] || ! [ -s "$STATE_DIRECTORY/born" ]; then
+  printf 'Status: 500 Broken\r\nContent-Type: text/plain\r\n\r\nbroken on purpose\n'
+  exit 0
+fi
+echo "$TRIAL_VERSION" >>"$STATE_DIRECTORY/started"
+printf 'Content-Type: text/plain\r\n\r\nok\n'

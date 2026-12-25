@@ -48,6 +48,10 @@ are code:
   files. Do not commit.
 - Comments explain why, not what. No placeholder code that pretends to work:
   if something is not implemented, return an error that says so.
+- "Done" is what somebody saw working for real, with the date and what was seen;
+  everything else is "built, not tried for real". The marks are in
+  `docs/REQUESTS.md`, the list in `docs/REAL.md`, and `go test ./tools/realcheck`
+  checks both. Report to the user in the same words.
 - Statements about behaviour that was not observed say so, in code comments
   and in documents (see the "[RUN]/[CODE]/[DOCS]" tags of
   `docs/spikes/agent-clis.md`).
@@ -72,6 +76,8 @@ All commands run from the repository root.
 | Vet and test in the Nix sandbox | `nix build -L .#checks.x86_64-linux.go-vet .#checks.x86_64-linux.go-test` | |
 | Real Claude Code | `nix develop -c go test -tags realcli -run TestRealClaude -v ./internal/session/` | the dev shell's `claude`; bubblewrap; no login (a mock API) |
 | Real Antigravity | `GALACTUS_AGY_BIN=$(command -v agy) GALACTUS_AGY_GEMINI_URL=<stand-in> nix develop -c go test -run TestAntigravityRealCLI -v ./internal/agent/` | `agy` and a stand-in for the Gemini API, see `docs/spikes/agent-clis.md` |
+| Push through a real push service | `nix shell --inputs-from . nixpkgs#firefox -c nix develop -c go test -tags realpush -run TestRealPush -v ./internal/api/` | the internet |
+| The real cluster | `tools/trial/cluster.sh`, see `docs/REAL.md` | a session of this project, and the word of the cluster's owner |
 | Deployments with restic | `nix develop -c go test -race ./internal/deploy/...` | `ssh` and `restic` (both in the dev shell) |
 | Web UI scripts | `nix shell nixpkgs#nodejs -c node --test internal/web/test/*.mjs` | |
 | Web UI server and demo | `nix develop -c go test ./internal/web/...` | |

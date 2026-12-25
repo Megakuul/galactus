@@ -1,10 +1,9 @@
 # Galactus: status
 
-**Phase:** integration. Every component of the design is written and has
-its own tests; the pieces are being wired into one daemon
-(`internal/app`) and tested together (`internal/e2e`). Nothing has been
-installed on a real server, and no agent has worked with a real
-subscription through Galactus yet. Last updated 2026-12-24.
+**Phase:** in use. Galactus runs on a real server, works on its own code with
+real subscriptions, and deploys to a real cluster. What was seen working for real,
+what is only built, and what only the user can try is in
+[REAL.md](REAL.md); that list counts where a "Not run" below is older. Last updated 2026-12-25.
 
 Read `IDEA.md`, `REQUIREMENTS.md` (with the state of each requirement),
 `DECISIONS.md` and `ARCHITECTURE.md` first; this file says what is known to
@@ -45,23 +44,29 @@ demand (H3). These come before the first real installation.
 
 ## Never run for real
 
-- A turn of any agent CLI with a real subscription, through Galactus or at
-  all in this project. Also the logins through the web terminal, a real
-  usage limit, and the Stop hooks of Codex and Gemini CLI.
-- galactusd on a real server with real DNS, ACME, passkeys in a real
-  browser, Web Push through a real push service, GitHub.com.
-- Live limits on macOS and Windows, and the Windows toolchain code. What of
-  the helpers there was run is under "Machines and setup" below.
-- The Windows VM's guest side (no Windows ISO was used), and the helper
-  managing a VM (it does not yet).
-- Ctrl+Shift+C in the web terminal (copies the selection, keeps the
-  inspector closed) in Firefox and Safari; checked in headless Chromium
-  against the demo server only.
-- The Discord bot against real Discord.
-- GPU jobs on real NVIDIA, AMD or Intel hardware.
-- The egress allowlist with logged-in CLIs; Antigravity behind it at all.
-- A deployment to a real server outside the VM test; nginx instead of Caddy;
-  GitHub Enterprise.
+In one list, ordered by the damage a failure would do: [REAL.md](REAL.md).
+
+### Tried for real on 2026-12-25
+
+What the trials found and what was changed:
+
+- **Releases of the helper stopped without a word.** GitHub had no macOS machine
+  for the tests twice in a row, gave up after 15 minutes, and nothing was
+  published. `.github/workflows/node-release-again.yml` repeats such a run, up to
+  eight times and only for the newest one (`tools/node-release/rerun-unstarted.sh`,
+  `TestRerunUnstarted` with GitHub's own answer for one of these runs).
+- **Jobs that asked for `/dev/kvm` ran without it** on machines whose helper is
+  from before 2026-12-24. Helpers now say that jobs get it (`kvm_jobs`), and
+  machines that do not say so are not chosen for such jobs
+  (`TestCapabilitiesUpdate`).
+- **`galactus backup` said "0B"** whatever it had saved; it reports the size now
+  (`TestResticBackupAndRestore`).
+- A deployment, a broken version, a rollback and backups on the real cluster, with
+  `tools/trial/cluster.sh`. The service `trial` of the project `galactus` stays
+  there with test data until the user has tried a restore with it.
+- A push through Mozilla's push service to a real Firefox: `TestRealPush` (build
+  tag `realpush`, needs the internet). Firefox loses a subscription asked for while it is still
+  starting, which the test's page repeats.
 
 ## The "to verify" list of the design, answered
 
@@ -88,7 +93,7 @@ demand (H3). These come before the first real installation.
 
 - Anthropic's and OpenAI's subscription terms for unattended use and for
   several accounts of one person (basis of D2).
-- Everything in "Never run for real".
+- Everything that is not "seen" in [REAL.md](REAL.md).
 - CLI version drift: the adapters match the versions named in
   `docs/spikes/agent-clis.md`; re-run the spike when the flake updates them.
 - Resource use: whether 4 vCPU / 8 GB holds several sessions (R6.1).

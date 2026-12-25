@@ -34,7 +34,7 @@ type remote interface {
 	// cleanup removes source trees other than keepCommit. Best effort.
 	cleanup(ctx context.Context, t clusterMachine, projectID, keepCommit string)
 
-	backup(ctx context.Context, t clusterMachine, spec backupSpec, log io.Writer) (snapshotID string, err error)
+	backup(ctx context.Context, t clusterMachine, spec backupSpec, log io.Writer) (snapshotID string, size uint64, err error)
 	// installBackup delivers what the scheduled job on the machine needs.
 	// timer is false when the machine has no galactus-backup.timer.
 	installBackup(ctx context.Context, t clusterMachine, spec backupSpec, schedule string, log io.Writer) (timer bool, err error)
@@ -364,6 +364,7 @@ id=$(printf '%s\n' "$OUT" | sed -n 's/.*"snapshot_id":"\([0-9a-f]*\)".*/\1/p' | 
 date +%s > "$P/backup.last_success"
 rm -f "$P/backup.last_error"
 echo "GALACTUS_SNAPSHOT=$id"
+printf '%s\n' "$OUT" | sed -n 's/.*"total_bytes_processed":\([0-9]*\).*/GALACTUS_SNAPSHOT_SIZE=\1/p' | tail -n 1
 echo "snapshot $id saved ($REASON)" >&2
 # The snapshot exists; failing to expire old ones is not a failed backup, but
 # it is told: they would pile up.
@@ -383,20 +384,22 @@ fi
 `, nil
 }
 
-func (r *sshRemote) backup(ctx context.Context, t clusterMachine, spec backupSpec, log io.Writer) (string, error) {
+func (r *sshRemote) backup(ctx context.Context, t clusterMachine, spec backupSpec, log io.Writer) (id string, size uint64, err error) {
 	body, err := r.backupScript(spec)
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 	var out bytes.Buffer
 	if err := r.script(ctx, t, "backup", credsPreamble(spec.Creds)+body, false, nil, &out, log); err != nil {
-		return "", err
+		return "", 0, err
 	}
-	id := keyValues(out.Bytes())["GALACTUS_SNAPSHOT"]
+	kv := keyValues(out.Bytes())
+	id = kv["GALACTUS_SNAPSHOT"]
 	if !snapshotRE.MatchString(id) {
-		return "", errors.New("the backup reported no snapshot")
+		return "", 0, errors.New("the backup reported no snapshot")
 	}
-	return id, nil
+	size, _ = strconv.ParseUint(kv["GALACTUS_SNAPSHOT_SIZE"], 10, 64)
+	return id, size, nil
 }
 
 var envKeyRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
