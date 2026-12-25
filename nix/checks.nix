@@ -17,6 +17,7 @@
   runCommand,
   shellcheck-minimal,
   stdenv,
+  util-linux,
   writeText,
 }:
 
@@ -87,6 +88,21 @@ in
         cat ${./prune-generations.sh} ${./self-update.sh} > script
         shellcheck --shell bash --exclude SC2016,SC2329,SC2154 script
         bash ${./tests/self-update.sh} ${./self-update.sh}
+        touch $out
+      '';
+
+  # The same for the update of fleet and cluster machines. How each kind is
+  # judged is in checks.cluster and TestRollout.
+  machine-update =
+    runCommand "galactus-machine-update-test"
+      {
+        nativeBuildInputs = [
+          jq
+          util-linux
+        ];
+      }
+      ''
+        bash ${./tests/machine-update.sh} ${./machine-update.sh}
         touch $out
       '';
 

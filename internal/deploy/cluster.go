@@ -61,8 +61,8 @@ type machineSeen struct {
 	// answers could not be brought to do.
 	looked  bool
 	trouble string
-	units   map[string]unitStatus
-	retry   map[string]time.Time // service ID -> no automatic move before
+	machineReport
+	retry map[string]time.Time // service ID -> no automatic move before
 }
 
 // narrator is where a change tells what it does.
@@ -175,6 +175,7 @@ func (s *Service) Clusters(ctx context.Context) ([]core.ClusterView, error) {
 	for _, m := range ms {
 		seen, looked := s.clusterSeen[m.ID]
 		m.Reachable, m.LastSeen, m.Error = looked && seen.err == "", seen.ok, cmp.Or(seen.err, seen.trouble)
+		m.Update = seen.update
 		if v := at[m.ClusterID]; v != nil {
 			v.Machines = append(v.Machines, m)
 		}
@@ -637,11 +638,11 @@ func (s *Service) syncEach(ctx context.Context, ms []clusterMachine, spec func(c
 		wg.Go(func() {
 			sctx, cancel := context.WithTimeout(ctx, clusterSyncTime)
 			defer cancel()
-			units, err := s.rem.clusterSync(sctx, m, sp, log)
+			said, err := s.rem.clusterSync(sctx, m, sp, log)
 			if ctx.Err() != nil {
 				err = ctx.Err()
 			} else {
-				s.saw(m.ID, units, err)
+				s.saw(m.ID, said, err)
 			}
 			mu.Lock()
 			errs[m.ID] = err
@@ -652,14 +653,14 @@ func (s *Service) syncEach(ctx context.Context, ms []clusterMachine, spec func(c
 	return errs
 }
 
-func (s *Service) saw(id string, units map[string]unitStatus, err error) {
+func (s *Service) saw(id string, said machineReport, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	v := s.clusterSeen[id]
 	v.looked, v.trouble = true, ""
 	switch {
 	case err == nil:
-		v.ok, v.err, v.units = s.now(), "", units
+		v.ok, v.err, v.machineReport = s.now(), "", said
 	case exitCode(err) >= 0:
 		// It answers, but something of its configuration failed. That is no
 		// reason to take its services away.

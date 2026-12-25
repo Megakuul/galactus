@@ -21,6 +21,9 @@
 #      address with one certificate, whichever of them the certificate
 #      authority's check reached; the login is asked for at the control plane,
 #      and what is open to everyone needs neither it nor the control plane;
+#  11. a machine updates its base system by itself: not during a deployment,
+#      without restarting services, and back if SSH is gone afterwards; it
+#      restarts for a new kernel only while the other machines answer;
 #  11. another cluster has nothing of all this, and an empty one can go.
 #
 # There is no network: the project's flake has no inputs and builds with a
@@ -112,8 +115,34 @@ let
         substituters = lib.mkForce [ ];
       };
       environment.systemPackages = [ pkgs.python3 ];
+      # The versions it updates to, built beforehand.
+      galactus.machine.autoUpdate = {
+        enable = true;
+        interval = "2099-01-01"; # when the test says so
+        healthSeconds = 60;
+      };
+      specialisation.next.configuration.environment.etc."base-version".text = "next";
+      # Counts as a new kernel.
+      specialisation.next.configuration.system.systemBuilderCommands =
+        "ln -sfn ${pkgs.emptyDirectory} $out/kernel-modules";
+      specialisation.broken.configuration.services.openssh.enable = lib.mkForce false;
       networking.hosts.${nodes.control.networking.primaryIPAddress} = [ "control.test" ];
     };
+  # /etc/nixos of a machine whose upstream is a directory on it.
+  machineFlake = pkgs.writeText "flake.nix" ''
+    {
+      inputs.galactus.url = "path:/root/galactus";
+      outputs = { galactus, ... }: {
+        nixosConfigurations.machine.config.system.build.toplevel = derivation {
+          name = "system";
+          system = "${pkgs.stdenv.hostPlatform.system}";
+          builder = "/tools/sh";
+          PATH = "/tools";
+          args = [ "-c" "mkdir $out; ln -s ''${galactus.version}/bin $out/bin" ];
+        };
+      };
+    }
+  '';
 
   pebbleConfig = pkgs.writeText "pebble.json" (
     builtins.toJSON {
@@ -400,6 +429,65 @@ pkgs.testers.runNixOSTest {
           servers[name].shutdown()
           servers[name].start()
           control.wait_until_succeeds(f"{ask(name)} | grep -q '^v2 {name}'", timeout=180)
+
+      with subtest("a machine updates its base system by itself"):
+          name = where("web")
+          m = servers[name]
+          m.succeed("mkdir -p /root/galactus /etc/nixos && cp ${machineFlake} /etc/nixos/flake.nix")
+
+          def publish(version):
+              path = m.succeed(f"readlink -f /run/booted-system/specialisation/{version}").strip()
+              m.succeed(f"""echo '{{ outputs = _: {{ version = "{path}"; }}; }}' > /root/galactus/flake.nix""")
+
+          def update():
+              # Not `systemctl start` alone: it returns when a switch restarts systemd.
+              m.succeed("systemctl start --no-block galactus-machine-update")
+              m.wait_until_succeeds("systemctl show -P ActiveState galactus-machine-update | grep -qE 'inactive|failed'", timeout=400)
+              return m.succeed("journalctl -o cat _SYSTEMD_INVOCATION_ID=$(systemctl show -P InvocationID galactus-machine-update)")
+
+          def running():
+              return m.succeed("readlink -f /run/current-system").strip()
+
+          pids = "for u in $(systemctl list-units --plain --no-legend 'galactus-app-*' | cut -d ' ' -f 1); do systemctl show -P MainPID $u; done"
+          # The control plane looks at the machines all the time.
+          control.succeed(f"systemd-run --unit looking -E PATH=$PATH -E HOME=/root {DRV} watch hetzer web")
+          m.wait_until_succeeds("test -e /var/lib/galactus-cluster/seen", timeout=60)
+
+          publish("next")
+          old, before = running(), m.succeed(pids)
+          m.succeed("systemd-run --unit deploying -E GALACTUS_DEPLOYMENT=x ${sw}/sleep 1000")
+          out = update()
+          assert "updating later" in out and running() == old, out
+          m.succeed("systemctl stop deploying")
+          m.succeed("rm /var/lib/galactus-cluster/seen")
+          m.wait_until_succeeds("test -e /var/lib/galactus-cluster/seen", timeout=60)
+          peer = next(o for n, o in servers.items() if n != name)
+          peer.succeed("ip link set galactus0 down")
+          out = update()
+          print(out)
+          assert "\nupdated\n" in out and "does not answer" in out, out
+          assert m.succeed("cat /etc/base-version") == "next"
+          assert m.succeed(pids) == before != "", "the services were restarted"
+          assert control.succeed(ask(name)) == f"v2 {name}"
+          new = running()
+          out = update()
+          assert "updating" not in out and running() == new, out
+
+          publish("broken")
+          out = update()
+          print(out)
+          assert "going back" in out and running() == new, out
+          assert m.succeed(pids) == before, "the services were restarted"
+          assert "failed before" in update()
+
+          peer.succeed("systemctl restart galactus-cluster-net")
+          m.wait_until_succeeds("ping -c 1 -W 2 10.87.0.1 && ping -c 1 -W 2 10.87.0.2 && ping -c 1 -W 2 10.87.0.3", timeout=60)
+          m.succeed("systemctl start --no-block galactus-machine-update")
+          m.wait_for_shutdown() # the VM ends where a server would start again
+          m.start()
+          control.wait_until_succeeds(f"{ask(name)} | grep -q '^v2 {name}'", timeout=180)
+          control.succeed("systemctl stop looking")
+          assert control.succeed(ask(name)) == f"v2 {name}"
 
       with subtest("a machine that dies"):
           # Both services on one machine, the one that is going to die.

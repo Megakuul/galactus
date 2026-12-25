@@ -672,10 +672,19 @@ if a session gets closed or blocked questions should disappear from teh home scr
 **Audit:** [x] Questions of closed sessions, and of sessions whose user is
 blocked, are no longer listed (D123). What was tested is in `docs/STATUS.md`.
 
+### Written down as an idea, started 2026-12-24 (updates of the cluster servers)
+Ensure that galactus deployment cluster nodes are automatically updated from upstream version of their nix flake
+
+**Audit:** [x] They follow their flake at night, wait for deployments and
+backups, and go back when something does not run afterwards (D125,
+`docs/cluster.md`, "Updates of the servers"). Servers installed before need the
+command there once. For a new kernel they restart at night, as the owner
+answered. What was tested is in `docs/STATUS.md`.
+
 ### Written down as an idea, started 2026-12-25 (certificates in the console)
 on deployments I get errors like "No certificate for its address under …: … cannot be reached (lookup … no such host)", also when the servers are behind a proxy. Instead of weird errors, give me the option in the UI to check the certificate or to reissue it. The UI should feel like Vercel's.
 
 **Audit:** [x] Each service, and the page of a deployment, lists its domains with
-their state (D125). [x] **Check** looks at the DNS, the connection and the certificate and says
+their state (D126). [x] **Check** looks at the DNS, the connection and the certificate and says
 what to do; a proxy in front is recognised. [x] **Reissue certificate**. [ ] Not yet used with a real domain. What
 was tested is in `docs/STATUS.md`.

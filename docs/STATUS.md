@@ -700,6 +700,20 @@ ID, so its servers, services and backups stay as they are.
   log, links from before. On 2026-12-24 also: delete a cluster, move a service,
   start one from its backup, restore a snapshot, empty a server.
 
+- **Updates of the base system** (D125): in the same test with three virtual
+  servers, with the real update program, a real switch and a control plane that
+  looks at them all the time. It waits for a deployment, switches without
+  restarting the services, waits with the restart for a new kernel while another
+  server does not answer, takes a version without sshd back and does not try it
+  again, and restarts once the others are there. The flake there has no nixpkgs: the
+  versions are built beforehand, as the test has no network. Every way an update
+  can end, for both kinds of machine: `checks.machine-update`, with stand-ins.
+  What the console says: unit tests, and headless Chromium against the demo
+  server, wide and phone-sized. The fleet machines' update, which is the same program:
+  `TestRollout`, passed on 2026-12-24, emulated. **Not run:** an update from
+  GitHub, how much memory the evaluation takes on a small server, and a kernel
+  that really changed.
+
 Not run: **a real rented server**, joining by itself at the end of the
 installation, certificates from Let's Encrypt (the test uses Caddy's own
 authority), and a provider's network and firewall. Try it with a service whose data does not matter first.
@@ -843,7 +857,7 @@ renewal of one on servers, and a browser going to the next server when one is go
 On nodes with a long working directory the tests that use Unix sockets need a
 short one: `galactus run -- bash -c 'export TMPDIR=/tmp; go test ...'`.
 
-### Checking a domain and reissuing its certificate (D125): what was run
+### Checking a domain and reissuing its certificate (D126): what was run
 
 Built on 2026-12-25 (`docs/cluster.md`, "The domain of a cluster").
 
