@@ -1,6 +1,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -70,6 +71,9 @@ type checkRecord struct {
 	// Rounds counts the checks in a row that found something in the work of
 	// the latest full brief.
 	Rounds int `json:"rounds,omitempty"`
+	// Found is what the last check with a verdict objected to. One that did
+	// not take place does not settle it.
+	Found string `json:"found,omitempty"`
 	// Settled: delivered all the same, and the user was asked.
 	Settled bool `json:"settled,omitempty"`
 }
@@ -214,8 +218,10 @@ func (m *Manager) unfinished(ctx context.Context, s core.Session, meta sessionMe
 	if err != nil || st.why != "" {
 		return st.why, err
 	}
-	if n := st.size.Uncommitted; n > 0 && meta.DelegateOf == "" && (len(meta.Work.Briefs) == 0 || len(meta.Work.unchecked()) > 0) {
-		return fmt.Sprintf("%d path(s) are not committed, and nobody but you has checked the work. Commit them, or remove what does not belong to it", n), nil
+	w := meta.Work
+	understood := len(w.Briefs) > 0 && w.Briefs[len(w.Briefs)-1].Asked == w.Asked
+	if n := st.size.Uncommitted; n > 0 && meta.DelegateOf == "" && (!understood || len(w.unchecked()) > 0) {
+		return fmt.Sprintf("%d path(s) are not committed, and there is no brief or no check for them. Commit them, or remove what does not belong to the work", n), nil
 	}
 	return "", nil
 }
@@ -257,8 +263,11 @@ func (m *Manager) undeliverable(ctx context.Context, s core.Session, meta sessio
 		c = nil // says nothing about this work
 	}
 	switch {
-	case c != nil && c.Failed == "":
-		st.why, st.stuck = "the check found something that is not settled. Fix it, commit, and run `galactus check` again:\n\n"+clip(c.Text, 6000), c.Rounds >= stubbornRounds
+	case c != nil && c.Found != "":
+		st.why, st.stuck = "the check found something that is not settled. Fix it, commit, and run `galactus check` again:\n\n"+clip(c.Found, 6000), c.Rounds >= stubbornRounds || c.Failed != ""
+		if c.Failed != "" {
+			st.why += "\n\nThe check after that did not take place: " + clip(c.Failed, 300)
+		}
 	case len(open) == 0 && size <= smallChange:
 	case len(open) == 0 && b.Small:
 		st.why = fmt.Sprintf("%d changed lines are no small change (up to %d for a request are). File a full brief with `galactus brief`, then run `galactus check`", size, smallChange)
@@ -328,9 +337,9 @@ func (m *Manager) MayDeliver(ctx context.Context, sessionID, despite string) (de
 
 // askDespite asks the user about work delivered without a passed check.
 func (m *Manager) askDespite(ctx context.Context, s core.Session, w workRecord, despite string) error {
-	said := w.Check.Text
+	said := clip(w.Check.Found, 1000)
 	if w.Check.Failed != "" {
-		said = "The check did not take place: " + w.Check.Failed
+		said = strings.TrimSpace("The last check did not take place: " + clip(w.Check.Failed, 250) + "\n\n" + said)
 	}
 	m.log.Info("session: delivered without a passed check", "session", s.ID)
 	_, err := m.deps.Inbox.Ask(ctx, core.Question{ProjectID: s.ProjectID, SessionID: s.ID, Options: []string{followLeave, "Fix it"}, Recommended: "Fix it",
@@ -413,8 +422,8 @@ func (m *Manager) PrepareCheck(ctx context.Context, sessionID string) (core.Work
 		examples, deviations = append(examples, b.Examples...), append(deviations, b.Deviations...)
 	}
 	found := ""
-	if !last.Passed && !last.Settled && last.Failed == "" && !last.At.IsZero() && !last.At.Before(briefs[0].At) {
-		found = last.Text
+	if last.Found != "" && !last.Settled && !last.At.Before(briefs[0].At) {
+		found = last.Found
 	}
 	return core.WorkCheck{
 		Prompt: workCheckPrompt(words, examples, deviations, "origin/"+p.DefaultBranch, u.Head, found),
@@ -554,10 +563,13 @@ func (m *Manager) CheckDone(ctx context.Context, sessionID string, c core.WorkCh
 		next := checkRecord{WorkVerdict: v, At: c.Started, Commit: c.Commit}
 		if w.Check != nil {
 			next.Good, next.GoodAt, next.Rounds = w.Check.Good, w.Check.GoodAt, w.Check.Rounds
+			if !w.Check.Settled {
+				next.Found = w.Check.Found
+			}
 		}
 		switch {
 		case v.Passed:
-			next.Good, next.GoodAt, next.Rounds = c.Commit, c.Started, 0
+			next.Good, next.GoodAt, next.Rounds, next.Found = c.Commit, c.Started, 0, ""
 			w.Base, w.Loose = c.Commit, 0
 			for i := range w.Briefs {
 				if w.Briefs[i].At.Before(c.Started) {
@@ -566,6 +578,7 @@ func (m *Manager) CheckDone(ctx context.Context, sessionID string, c core.WorkCh
 			}
 		case v.Failed == "":
 			next.Rounds++
+			next.Found = cmp.Or(v.Text, "no reason given")
 		}
 		w.Check = &next
 	})

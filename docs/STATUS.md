@@ -1359,6 +1359,7 @@ the requests.
   that skipped everything. They are fixed and tested, but not checked again.
 - Tests with the stand-in CLIs: `internal/session/work_test.go`,
   `internal/project/worksize_test.go`, `TestCheckedWork` in `internal/e2e`.
-- **Not run:** Codex and Antigravity with real accounts; the real Claude Code being
-  refused an edit (the sessions filed their brief first); the session tests that
+- The real Claude Code 2.1.354 with the session's hook: a file was not written
+  while a brief was due, and was once it was filed.
+- **Not run:** Codex and Antigravity with real accounts; the session tests that
   need bubblewrap, which the nodes' containers refuse a hostname.

@@ -76,3 +76,25 @@ func TestWorkSize(t *testing.T) {
 		t.Errorf("%d uncommitted", u.Uncommitted)
 	}
 }
+
+func TestDiffLinesOfDocuments(t *testing.T) {
+	long := strings.Repeat("word ", 400)
+	for name, c := range map[string]struct {
+		diff string
+		want int
+	}{
+		"a typo in a long paragraph": {"-" + long + "teh end\n+" + long + "the end\n", 2},
+		"a paragraph rewritten":      {"-" + long + "\n+" + strings.Repeat("text ", 400) + "\n", 20},
+		"a paragraph added":          {"+" + long + "\n", 11},
+		"lines":                      {"-a\n-b\n+c\n", 3},
+	} {
+		lines, _, _ := diffLines("diff --git a/x.txt b/x.txt\n--- a/x.txt\n+++ b/x.txt\n@@ -1 +1 @@\n" + c.diff)
+		n := 0
+		for _, k := range lines {
+			n += k
+		}
+		if n != c.want {
+			t.Errorf("%s: %d lines, want %d", name, n, c.want)
+		}
+	}
+}

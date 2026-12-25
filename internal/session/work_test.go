@@ -184,6 +184,8 @@ func TestWorkAfterAPassedCheck(t *testing.T) {
 	h.check(s.ID, "Verdict: fix", nil)
 	h.refuses(s.ID, "", "found something")
 	h.refuses(s.ID, "no", "objected 2 times")
+	h.check(s.ID, "", errors.New("NOBODY THERE"))
+	h.refuses(s.ID, "", "found something")
 	h.check(s.ID, "Verdict: fix", nil)
 	h.ships(s.ID, "the check is wrong")
 	since["c2"] = 0
@@ -238,7 +240,9 @@ func TestWorkOnTheSide(t *testing.T) {
 
 	// Not committed is not done.
 	*size = core.WorkSize{Uncommitted: 3}
-	h.brief(s.ID, fullBrief, false)
+	h.send(s.ID, "say:more")
+	h.waitEvent(s.ID, 0, core.EventAssistant, "more")
+	h.waitState(s.ID, core.SessionIdle)
 	next, _ := h.m.Get(ctx, s.ID)
 	meta, err := h.m.loadMeta(ctx, s.ID)
 	if err != nil {

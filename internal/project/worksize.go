@@ -98,8 +98,8 @@ func (s *Service) ownLines(ctx context.Context, p core.Project, commit string) (
 const emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 
 const (
-	// longLine is how many characters count as one line: a paragraph of a
-	// document is often one line.
+	// longLine is how many changed characters within a line count as one more
+	// line: a paragraph of a document is often one line.
 	longLine = 200
 	// officeFile is what a changed document counts whose text git cannot
 	// compare. Other binary files, such as pictures, count as one line.
@@ -110,10 +110,28 @@ func diffLines(diff string) (lines, side map[string]int, files int) {
 	lines, side = map[string]int{}, map[string]int{}
 	file, header := "", false
 	var into map[string]int // nil: not counted at all
+	var removed, added []string
+	flush := func() {
+		for i, line := range removed {
+			other := ""
+			if len(removed) == len(added) {
+				other = added[i]
+				into[file+"\x00+"+other] += 1 + differs(other, line)/longLine
+			}
+			into[file+"\x00-"+line] += 1 + differs(line, other)/longLine
+		}
+		if len(removed) != len(added) {
+			for _, line := range added {
+				into[file+"\x00+"+line] += 1 + len(line)/longLine
+			}
+		}
+		removed, added = nil, nil
+	}
 	for line := range strings.Lines(diff) {
 		line = strings.TrimRight(line, "\r\n")
 		switch {
 		case strings.HasPrefix(line, "diff --git "):
+			flush()
 			files++
 			// Without renames both names are the same.
 			names := strings.TrimPrefix(line, "diff --git ")
@@ -129,6 +147,7 @@ func diffLines(diff string) (lines, side map[string]int, files int) {
 				into = side
 			}
 		case strings.HasPrefix(line, "@@"):
+			flush()
 			header = false
 		case header:
 			if into != nil && strings.HasPrefix(line, "Binary files ") {
@@ -138,11 +157,30 @@ func diffLines(diff string) (lines, side map[string]int, files int) {
 					into[file+"\x00"+line] = officeFile
 				}
 			}
-		case into != nil && line != "" && (line[0] == '+' || line[0] == '-') && strings.TrimSpace(line[1:]) != "":
-			into[file+"\x00"+line] += 1 + len(line)/longLine
+		case into == nil || line == "" || strings.TrimSpace(line[1:]) == "":
+		case line[0] == '-':
+			removed = append(removed, line[1:])
+		case line[0] == '+':
+			added = append(added, line[1:])
 		}
 	}
+	flush()
 	return lines, side, files
+}
+
+// differs returns the length of what is left of line without what it begins
+// and ends with in common with other.
+func differs(line, other string) int {
+	n := min(len(line), len(other))
+	i := 0
+	for i < n && line[i] == other[i] {
+		i++
+	}
+	j := 0
+	for j < n-i && line[len(line)-1-j] == other[len(other)-1-j] {
+		j++
+	}
+	return len(line) - i - j
 }
 
 func isLockFile(file string) bool {
