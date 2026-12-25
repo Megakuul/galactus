@@ -208,18 +208,29 @@ func TestWaitingOnInboxQuestion(t *testing.T) {
 	s := h.start(core.StartSession{Prompt: "sleep"})
 	h.waitEvent(s.ID, 0, core.EventAssistant, "working")
 
+	// Asked with --no-wait: the agent works on.
+	h.inbox.ask(s.ID)
+	time.Sleep(3 * questionPoll)
+	if got, _ := h.m.Get(ctx, s.ID); got.State != core.SessionRunning {
+		t.Errorf("state %q while the agent works on after a question", got.State)
+	}
+	h.socket.setAsking(true)
 	q := h.inbox.ask(s.ID)
 	h.waitState(s.ID, core.SessionWaiting)
+	h.socket.setAsking(false)
 	h.inbox.answer(q, true)
 	h.waitState(s.ID, core.SessionRunning)
 
 	// A dropped bus message is caught by the periodic check.
+	h.socket.setAsking(true)
 	q = h.inbox.ask(s.ID)
 	h.waitState(s.ID, core.SessionWaiting)
 	h.inbox.answer(q, false)
+	h.socket.setAsking(false)
 	h.waitState(s.ID, core.SessionRunning)
 
 	// A question open when the turn ends must not leave the session waiting.
+	h.socket.setAsking(true)
 	h.inbox.ask(s.ID)
 	h.waitState(s.ID, core.SessionWaiting)
 	if err := h.m.Interrupt(ctx, s.ID); err != nil {

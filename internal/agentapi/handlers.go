@@ -197,6 +197,8 @@ func (ss *session) handleQuestion(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 	}
 	defer ss.enter()()
+	ss.asking.Add(1)
+	defer ss.asking.Add(-1)
 	answered, err := ss.srv.deps.Inbox.Wait(ctx, id)
 	switch {
 	case err == nil:

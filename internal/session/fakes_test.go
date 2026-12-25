@@ -652,6 +652,20 @@ type fakeSocket struct {
 	opened []core.Session
 	// active is what Active answers: the agent waits on a galactus call.
 	active bool
+	// asking is what Asking answers: the agent waits for an answer.
+	asking bool
+}
+
+func (f *fakeSocket) Asking(string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.asking
+}
+
+func (f *fakeSocket) setAsking(v bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.asking = v
 }
 
 func (f *fakeSocket) Active(string) bool {

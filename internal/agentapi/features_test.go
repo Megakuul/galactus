@@ -113,12 +113,15 @@ func TestActive(t *testing.T) {
 	if q.ID == "" || q.AskedAt.IsZero() {
 		t.Fatalf("the inbox did not assign ID and time: %+v", q)
 	}
+	if f.srv.Asking("s1") {
+		t.Fatal("standing still after a question it does not wait for")
+	}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		c.do(t, "GET", "/v1/questions/"+q.ID+"?wait=1", nil, nil)
 	}()
-	waitFor(t, "active while waiting for an answer", func() bool { return f.srv.Active("s1") })
+	waitFor(t, "active while waiting for an answer", func() bool { return f.srv.Active("s1") && f.srv.Asking("s1") })
 	f.inbox.Answer(context.Background(), q.ID, "yes")
 	<-done
 	waitFor(t, "inactive after the answer", func() bool { return !f.srv.Active("s1") })

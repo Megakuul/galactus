@@ -13,7 +13,7 @@ import (
 )
 
 const limitContinuePrompt = "Your last turn was cut off because the account had used up its allowance. It is available again now. " +
-	"Check where you stopped (the working tree may hold half-finished changes) and continue the work you were doing."
+	"Check where you stopped (the working tree may hold half-finished changes) and continue the work you were doing.\n"
 
 // limited records that the account's usage limit stopped a turn. The caller
 // holds stateMu and has set hold.
@@ -300,7 +300,7 @@ func (r *run) resumeAfterLimit(insist bool) bool {
 	}
 	r.note(detail, map[string]any{"resumed": true})
 	if midTurn {
-		if _, err := r.enqueue(message{Text: limitContinuePrompt, Auto: true}, true); err != nil {
+		if _, err := r.enqueue(message{Text: limitContinuePrompt + r.lostAgents(), Auto: true}, true); err != nil {
 			r.m.log.Warn("session: cannot continue after the usage limit", "session", r.id, "err", err)
 			return false
 		}

@@ -249,6 +249,15 @@ func (s *Server) Active(sessionID string) bool {
 	return ss != nil && ss.busy.Load() > 0
 }
 
+// Asking reports whether the agent of a session stands still until a question
+// is answered. After `galactus ask --no-wait` it works on, and this is false.
+func (s *Server) Asking(sessionID string) bool {
+	s.mu.Lock()
+	ss := s.sessions[sessionID]
+	s.mu.Unlock()
+	return ss != nil && ss.asking.Load() > 0
+}
+
 // Open creates the session's socket and serves on it until closeFn is called.
 // closeFn removes the socket and cancels the session's jobs that were not
 // started with --detach.
@@ -363,6 +372,8 @@ type session struct {
 
 	// busy counts requests during which the agent waits on galactus.
 	busy atomic.Int32
+	// asking counts those of them that wait for an answer of the user.
+	asking atomic.Int32
 	// streams counts open run streams, bounded by maxStreams.
 	streams atomic.Int32
 	// delegating counts the delegates this session waits for (delegate.go).

@@ -290,10 +290,14 @@ type standing struct {
 // that is at work, or stopped in a way its state tells.
 func (m *Manager) standing(ctx context.Context, v survey, s core.Session, set core.FollowUpSettings, since time.Time) (standing, error) {
 	st := standing{FollowUp: core.FollowUp{SessionID: s.ID, ProjectID: s.ProjectID}}
-	if (s.State != core.SessionIdle && s.State != core.SessionFailed) || m.Continuing(s.ID) {
+	r := m.lookup(s.ID)
+	// Its turn is over and only what it left running goes on, a dev server
+	// for example, which may never end: an answer goes in like a message.
+	between := r != nil && r.betweenTurns()
+	if (!between && s.State != core.SessionIdle && s.State != core.SessionFailed) || m.Continuing(s.ID) {
 		return st, nil
 	}
-	if r := m.lookup(s.ID); r != nil && !r.settled() {
+	if r != nil && !between && !r.settled() {
 		return st, nil
 	}
 	meta, err := m.loadMeta(ctx, s.ID)
@@ -337,6 +341,9 @@ func (m *Manager) standing(ctx context.Context, v survey, s core.Session, set co
 			return st, nil
 		}
 		return m.whenAble(ctx, s, meta, st, true)
+	}
+	if between {
+		return st, nil
 	}
 	switch {
 	case st.rec.Left:
@@ -474,6 +481,23 @@ func (r *run) settled() bool {
 func (r *run) settledLocked() bool {
 	return r.atRestLocked() || (!r.closed && r.s.State == core.SessionFailed && r.turn == nil && len(r.tasks) == 0 &&
 		!r.selfTurn && !r.attached && !r.moving && r.meta.Pause == nil)
+}
+
+// betweenTurns reports whether only background work of the agent runs.
+func (r *run) betweenTurns() bool {
+	select {
+	case <-r.ready:
+	default:
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.betweenTurnsLocked()
+}
+
+func (r *run) betweenTurnsLocked() bool {
+	return r.err == nil && !r.closed && r.s.State == core.SessionRunning && r.turn == nil && len(r.tasks) > 0 && !r.selfTurn &&
+		len(r.queue) == 0 && !r.attached && !r.moving && !r.hold && r.meta.Pause == nil
 }
 
 // ---------------------------------------------------------------- the sweep
@@ -636,7 +660,7 @@ func (m *Manager) nudge(ctx context.Context, s core.Session, msg message) (bool,
 		return false, err
 	}
 	r.mu.Lock()
-	if !r.settledLocked() || !r.s.UpdatedAt.Equal(s.UpdatedAt) {
+	if !(r.settledLocked() || msg.Answer && r.betweenTurnsLocked()) || !r.s.UpdatedAt.Equal(s.UpdatedAt) {
 		r.mu.Unlock()
 		return false, nil
 	}

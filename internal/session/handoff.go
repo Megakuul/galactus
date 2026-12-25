@@ -470,12 +470,21 @@ func (m *Manager) composeHandover(ctx context.Context, old *run, note string) (s
 	}
 	b.WriteString(record)
 
-	if questions, err := m.deps.Store.ListQuestions(ctx, prev.ProjectID, true); err == nil {
-		open := ""
+	if questions, err := m.deps.Store.ListQuestions(ctx, prev.ProjectID, false); err == nil {
+		open, answered := "", ""
 		for _, q := range questions {
-			if q.SessionID == prev.ID && !q.Answered {
+			switch {
+			case q.SessionID != prev.ID:
+			case q.Answered:
+				answered += fmt.Sprintf("- %s\n  Answer: %s\n", clip(q.Text, 2000), clip(q.Answer, 2000))
+			default:
 				open += fmt.Sprintf("- %s: %s\n", q.ID, clip(q.Text, 2000))
 			}
+		}
+		if answered != "" {
+			// They are sent to the session as messages of Galactus's own,
+			// which the record leaves out.
+			b.WriteString("## What the user answered to the session's questions\n\nIt may not have been acted on yet; check.\n\n" + answered + "\n")
 		}
 		if open != "" {
 			b.WriteString("## Questions the user has not answered yet\n\nThey stay in the user's inbox. `galactus answer ID` works for you too; do not ask them again.\n\n" + open)

@@ -138,6 +138,11 @@ type (
 	activeCalls interface {
 		Active(sessionID string) bool
 	}
+	// askingCalls (AgentSocket): whether the agent stands still until a
+	// question is answered, unlike after `galactus ask --no-wait`.
+	askingCalls interface {
+		Asking(sessionID string) bool
+	}
 )
 
 // Timing and size limits. Variables so tests can shorten them; they are read
@@ -168,9 +173,9 @@ var (
 	// proveTimeout is how long the sessions of an account wait for the one
 	// that was continued first after a limit to show that the account works.
 	proveTimeout = 5 * time.Minute
-	// questionPoll is how often open inbox questions are re-read for
-	// sessions that are working, in case a bus message was dropped.
-	questionPoll = 30 * time.Second
+	// questionPoll is how often it is looked whether the agents at work stand
+	// still for an answer. Questions are only read of those that do.
+	questionPoll = 5 * time.Second
 	// stallTimeout is how long a turn may produce no output at all (while
 	// its agent is not waiting on galactus) before it is reported as
 	// stalled. GALACTUS_STALL_TIMEOUT overrides it.

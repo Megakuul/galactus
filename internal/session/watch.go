@@ -2,13 +2,14 @@ package session
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/megakuul/galactus/internal/core"
 )
 
 // watchQuestions keeps sessions in state "waiting" while their agent is
-// blocked in `galactus ask`. The inbox announces questions on the bus; the
+// blocked in `galactus ask`, not while it works on after `--no-wait`. The inbox announces questions on the bus; the
 // bus may drop messages, so working sessions are also re-checked now and
 // then.
 func (m *Manager) watchQuestions(poll time.Duration) {
@@ -71,17 +72,16 @@ func (r *run) checkQuestions() {
 	if !working {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	questions, err := r.m.deps.Store.ListQuestions(ctx, projectID, true)
-	if err != nil {
-		return
-	}
+	ac, ok := r.m.deps.AgentSocket.(askingCalls)
 	open := false
-	for _, q := range questions {
-		if q.SessionID == r.id && !q.Answered {
-			open = true
+	if !ok || ac.Asking(r.id) { // else it did not ask, or asked and works on
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		questions, err := r.m.deps.Store.ListQuestions(ctx, projectID, true)
+		if err != nil {
+			return
 		}
+		open = slices.ContainsFunc(questions, func(q core.Question) bool { return q.SessionID == r.id && !q.Answered })
 	}
 	r.stateMu.Lock()
 	defer r.stateMu.Unlock()

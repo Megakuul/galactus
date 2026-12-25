@@ -1,6 +1,7 @@
 package session
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -357,5 +358,77 @@ func TestParseVerdict(t *testing.T) {
 	}
 	if _, left, _ := parseVerdict("Requirements: open - the key"); left != "the key" {
 		t.Errorf("left %q", left)
+	}
+}
+
+// A dev server the agent left running may never end: the answer must not wait
+// for it, as a typed message does not.
+func TestFollowUpAnswerDuringBackground(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	s := h.start(core.StartSession{Prompt: "bg:20000"})
+	h.waitEvent(s.ID, 0, core.EventState, "background work is still in flight")
+	h.inbox.answer(h.inbox.ask(s.ID), true)
+	h.follow(s.ID, core.SessionRunning)
+	h.waitEvent(s.ID, 0, core.EventUser, "Answer: that one")
+	for range 3 {
+		if err := h.m.followSweep(ctx, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if n := h.count(s.ID, core.EventUser, "that one"); n != 1 {
+		t.Errorf("the answer was sent %d times", n)
+	}
+}
+
+// The agent got the answer and ran into its limit before it could act: the
+// session that takes over has to know it.
+func TestHandoffKeepsAnswer(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	s := h.rested("say:asked")
+	q := h.inbox.ask(s.ID)
+	h.inbox.mu.Lock()
+	it := h.inbox.qs[q]
+	it.Text = "limit"
+	h.inbox.qs[q] = it
+	h.inbox.mu.Unlock()
+	h.inbox.answer(q, true)
+	h.follow(s.ID, core.SessionLimited)
+	ns, err := h.m.Handoff(ctx, s.ID, core.HandoffTarget{AccountID: "claude-b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.waitState(ns.ID, core.SessionIdle)
+	if text := h.handover(ns.ID); !strings.Contains(text, "Answer: that one") {
+		t.Errorf("the handover does not name the answer:\n%s", text)
+	}
+}
+
+func TestLostAgents(t *testing.T) {
+	ev := func(kind core.EventKind, data string) core.Event {
+		return core.Event{Kind: kind, Data: json.RawMessage(data)}
+	}
+	agentCall := func(id string) core.Event {
+		return ev(core.EventToolUse, `{"id":"`+id+`","name":"Agent","input":{"description":"`+id+`","prompt":"p"}}`)
+	}
+	task := func(id, status string) core.Event {
+		return ev(core.EventState, `{"state":"running","task":{"id":"t`+id+`","status":"`+status+`","tool_use_id":"`+id+`"}}`)
+	}
+	launched := func(id string) core.Event {
+		return ev(core.EventToolResult, `{"id":"`+id+`","output":"Async agent launched"}`)
+	}
+	user := ev(core.EventUser, `{"text":"go on"}`)
+	events := []core.Event{
+		user, agentCall("old"), task("old", "started"), launched("old"), ev(core.EventState, `{"state":"limited"}`),
+		user, agentCall("done"), task("done", "started"), launched("done"), task("done", "completed"),
+		agentCall("bg"), task("bg", "started"), launched("bg"), user, agentCall("fg"),
+		ev(core.EventState, `{"state":"idle"}`),
+	}
+	var got []string
+	for _, a := range agentsAtWork(events, nil, true) {
+		got = append(got, a.ID)
+	}
+	if strings.Join(got, " ") != "bg fg" {
+		t.Errorf("sub-agents cut off: %v", got)
 	}
 }
