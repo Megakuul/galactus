@@ -51,8 +51,8 @@ tried for real).
 | 27 | A login that runs out is renewed once, or moves the work to another account | built | Not provoked: it can cost the login |
 | 28 | Ideas start by themselves with free allowance | seen | 2026-12-25: this very work, beside three other sessions |
 | 29 | Pause, and going on from the written state | built | [Checklist 3](#what-only-the-user-can-do) |
-| 30 | Sessions at rest are checked and told to go on | built | |
-| 31 | An answer reaches a session that has stopped | built |  |
+| 30 | Sessions at rest are checked and told to go on | partly | 2026-12-25: a real Claude session was checked after restarts had cut it off, went on and delivered. Not seen: `Requirements: down`, the day of tries, and a job that leaves a machine that is off (D132) |
+| 31 | An answer reaches a session that has stopped | seen | 2026-12-25: the answer went to a real Claude session that had stopped, which acted on it |
 | 32 | A job whose machine is lost runs again | built | Trying it means switching a machine off |
 | 33 | Resync of all requirements | built | Uses a lot of allowance |
 | 34 | Accounts chosen by what is left, "Keep free for me", starting the next 5-hour window | built | D129, D96, D57. Not watched with the real accounts |

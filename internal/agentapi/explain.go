@@ -290,7 +290,7 @@ func queueDetail(nodes []core.Node, needs core.JobNeeds, now time.Time) string {
 		s += fmt.Sprintf(". %d other machine(s) do not fit the needs", other)
 	}
 	if blocked == len(fit) {
-		s += ". Nothing will start until the user brings one of them back: give up (Ctrl-C or --queue-timeout), relax the needs, or ask the user"
+		s += ". Nothing will start until the user brings one of them back: give up (Ctrl-C or --queue-timeout), and relax the needs or do other work meanwhile"
 	}
 	return s
 }

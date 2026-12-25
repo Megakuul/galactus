@@ -718,3 +718,11 @@ deployment if I point my domain at the records of the hetzner nodes something we
 **Audit:** [b] Each address of a domain is asked what Let's Encrypt asks, and
 that alone decides (D131, `docs/cluster.md`, "Domains"). Not yet used
 with the real Cloudflare. What was tested is in `docs/STATUS.md`.
+
+### Answer to a question of a session, 2026-12-25 (recovering without asking)
+yes AND PLEASE in this task also directly update the galactus harness that it does this automatically... I dont wanna confirm that... to me that is a normal recovery of something going down...
+
+**Audit:** [b] Restarts of Galactus, failures and machines that are offline no
+longer lead to a question; the session goes on by itself, and jobs do not wait
+for a machine that is off while others are up (D132). A question comes only
+after about a day of tries. What was tested is in `docs/STATUS.md`.

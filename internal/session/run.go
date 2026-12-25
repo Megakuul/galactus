@@ -1396,6 +1396,10 @@ func (r *run) shutdownIf(detail string, may func() bool) bool {
 	if pausing && detail != "" {
 		r.meta.Pause.NoStatus = "galactusd was restarted"
 	}
+	if working && detail != "" && r.meta.Continued > 0 {
+		r.meta.Continued = 0 // an orderly end: the turn did not bring galactusd down
+		r.saveMetaLocked()
+	}
 	r.mu.Unlock()
 	if pausing && detail != "" {
 		r.stateMu.Lock()

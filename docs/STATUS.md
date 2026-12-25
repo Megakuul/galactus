@@ -1259,6 +1259,14 @@ after a reload, and a fixed idea that comes back while its session works again.
 The rule runs in the browser, from the newest 1000 pushes onto default branches;
 an older one only changes the label once its session is closed.
 
+Getting over what goes down without asking (D132): tested with the stand-in
+CLIs: seven orderly restarts during one check, which use up neither the turn nor
+a check; galactusd dying six times in a row, after which the session goes on
+later; a session that says a machine is down, up to the question after twelve
+tries. Tested with stand-in machines: a job limited to a machine that is offline
+gives up while another is up, and keeps to `--queue-timeout` if it has one. Not
+seen: whether real agents use the new line `Requirements: down`.
+
 Following up on sessions at rest (D112): tested with the stand-in CLIs
 (`internal/session/followup_test.go`): an answer to an idle session, once and
 also after a restart; the check, its verdicts, the three rounds and the question
