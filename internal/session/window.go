@@ -141,10 +141,11 @@ func windowStart(a core.Account, all []core.Account, ends func(core.Account) tim
 	return now.Add((from + gap/2) % length)
 }
 
-// windowEnds says when the account's window ends, zero if none runs. For some
-// minutes after its first request a window may not show in the usage: one that
-// Galactus has started counts until the numbers have been read often enough
-// without it, and a turn at work has started one.
+// windowEnds says when the account's window ends, or the one that is held back
+// for it, zero if there is neither. For some minutes after its first request a
+// window may not show in the usage: one that Galactus has started counts until
+// the numbers have been read often enough without it, and a turn at work has
+// started one.
 func (m *Manager) windowEnds(ctx context.Context, a core.Account, now time.Time) time.Time {
 	if usageprobe.WindowRunning(a.Usage, now) {
 		return a.Usage.WindowResets
@@ -156,6 +157,11 @@ func (m *Manager) windowEnds(ctx context.Context, a core.Account, now time.Time)
 	}
 	if m.accountBusy(a.ID) {
 		return now.Add(usageprobe.WindowLength)
+	}
+	// One that is held back has its place already, so that a third account
+	// does not get the same.
+	if next := a.Usage.WindowNext; a.KeepWindow && next.After(now) {
+		return next.Add(usageprobe.WindowLength)
 	}
 	return time.Time{}
 }
