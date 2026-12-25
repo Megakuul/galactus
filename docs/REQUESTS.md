@@ -689,9 +689,25 @@ deployments go when the matter is settled: in the console, as toasts and as
 system notifications, on other devices too (D126). Limits and what was tested
 are in `docs/STATUS.md`.
 
+### Written down as an idea, started 2026-12-25 (certificates in the console)
+on deployments I get errors like "No certificate for its address under …: … cannot be reached (lookup … no such host)", also when the servers are behind a proxy. Instead of weird errors, give me the option in the UI to check the certificate or to reissue it. The UI should feel like Vercel's.
+
+**Audit:** [x] Each service, and the page of a deployment, lists its domains with
+their state (D127). [x] **Check** looks at the DNS, the connection and the certificate and says
+what to do; a proxy in front is recognised. [x] **Reissue certificate**. [x] Like Vercel's: the domains and the
+page of a deployment; asked, the owner wants no more of the console changed. [ ] Not yet used with a real domain. What
+was tested is in `docs/STATUS.md`.
+
+### Written down as an idea, started 2026-12-25 (resync of all requirements)
+Add a "Resync requirements" button to every project. It starts one session that checks everything the user ever asked for in that project against what is really there, and finishes what is missing. (Collect from the documents, the ideas and all sessions, closed ones too; several subagents may check in parallel and trust no earlier "done"; fix, test and deliver what is missing; leave alone what other open sessions work on and what was declined or put off; ask short questions; show the result per requirement and what was never tried for real.)
+
+**Audit:** [x] The button on the project's page, the collected requests and the
+session's task (D128). Whether a real agent carries the task out well has not
+been seen. What was tested is in `docs/STATUS.md`.
+
 ### Written down as an idea, started 2026-12-25 (domains behind Cloudflare)
 deployment if I point my domain at the records of the hetzner nodes something weird happens: it reports points elsewhere BUT... i point it to cloudflare proxy... the check is to simple there... ti must check if it can get a letsencrypt http01 request to check if it can get a certificate not otherwise
 
 **Audit:** [x] Each address of a domain is asked what Let's Encrypt asks, and
-that alone decides (D127, `docs/cluster.md`, "Domains"). [ ] Not yet used with
+that alone decides (D129, `docs/cluster.md`, "Domains"). [ ] Not yet used with
 the real Cloudflare. What was tested is in `docs/STATUS.md`.

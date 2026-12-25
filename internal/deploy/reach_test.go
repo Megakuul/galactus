@@ -17,7 +17,7 @@ func TestReachSays(t *testing.T) {
 	}{
 		{context.DeadlineExceeded, "no answer on port 80"},
 		{&url.Error{URL: "http://x.example/", Err: syscall.ECONNREFUSED}, "no answer on port 80: connection refused"},
-		{&url.Error{URL: "https://x.example/", Err: context.DeadlineExceeded}, "it redirects the check to HTTPS, where nothing answers"},
+		{errSentToHTTPS, errSentToHTTPS.Error()},
 		{&url.Error{URL: "https://x.example/", Err: errRedirects}, "it redirects too often"},
 	} {
 		s := &Service{ask: func(context.Context, string, string, netip.Addr, func(netip.Addr) bool) (int, string, error) {

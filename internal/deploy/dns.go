@@ -129,7 +129,7 @@ func (s *Service) ClusterDNS(ctx context.Context, clusterID string) (core.Cluste
 			machineAt[a] = m
 		}
 	}
-	checks, err := s.reachAll(ctx, c.ID, out.Domains, found, machineAt)
+	checks, err := s.reachAll(ctx, c.ID, out.Domains, found, func(a netip.Addr) bool { _, ok := machineAt[a]; return ok })
 	if err != nil {
 		return core.ClusterDNS{}, err
 	}
@@ -183,13 +183,10 @@ func (s *Service) ClusterDNS(ctx context.Context, clusterID string) (core.Cluste
 }
 
 // reachAll checks every address in found, those of domains, at the same time.
-func (s *Service) reachAll(ctx context.Context, clusterID string, domains []core.ClusterDomain, found [][]netip.Addr, machineAt map[netip.Addr]core.ClusterMachine) ([][]reach, error) {
+func (s *Service) reachAll(ctx context.Context, clusterID string, domains []core.ClusterDomain, found [][]netip.Addr, ours func(netip.Addr) bool) ([][]reach, error) {
 	// Whoever deploys chooses the domains, so they must not make this server
 	// ask around in its own network.
-	may := func(a netip.Addr) bool {
-		_, ours := machineAt[a]
-		return ours || publicAddr(a)
-	}
+	may := func(a netip.Addr) bool { return ours(a) || publicAddr(a) }
 	var wg sync.WaitGroup
 	slots := make(chan struct{}, lookupsAtOnce)
 	out := make([][]reach, len(domains))

@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"net"
 	"net/netip"
@@ -131,6 +132,19 @@ func TestClusterDNS(t *testing.T) {
 	}
 	if d := got["cdn.example.org"]; len(d.Records) != 0 || len(d.Others) != 2 || len(d.Problems) != 0 {
 		t.Errorf("behind a proxy: %+v", d)
+	}
+
+	// The check of one domain asks the same.
+	w.svc.servedCert = func(context.Context, string) (*x509.Certificate, error) { return &x509.Certificate{}, nil }
+	web, _ := w.at("web")
+	for name, want := range map[string]core.CheckState{
+		"ok.example.org": core.CheckOK, "cdn.example.org": core.CheckOK, "some.example.org": core.CheckWarning,
+		"else.example.org": core.CheckFailed, "shut.example.org": core.CheckFailed, "six.example.org": core.CheckFailed,
+	} {
+		c, err := w.svc.CheckDomain(ctx, web.ID, name)
+		if err != nil || len(c.Steps) != 3 || c.Steps[1].State != want {
+			t.Errorf("%s: %+v, %v, want %s", name, c.Steps, err, want)
+		}
 	}
 
 	// A cluster can be given by its name too.

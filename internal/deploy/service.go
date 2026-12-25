@@ -9,9 +9,11 @@ package deploy
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -130,9 +132,15 @@ type Service struct {
 	certs     map[string]hostCert
 	certTries map[string]certTry
 	certWake  chan struct{}
+	// certBusy are the hosts a certificate is being ordered for.
+	certBusy map[string]bool
 	// obtain gets a certificate for a host name, as PEM with its key.
 	obtain func(ctx context.Context, host string) ([]byte, error)
 	acme   acmeState
+	// How a check looks at a domain from outside (domaincheck.go): whether an
+	// address leads to the cluster, and the certificate that visitors get.
+	probeAddress func(ctx context.Context, host string) error
+	servedCert   func(ctx context.Context, host string) (*x509.Certificate, error)
 	// ownDomains are the user's own host names of projects (owndomain.go).
 	ownDomains map[hold][]string
 	// clustersLock orders changes of the list of clusters.
@@ -191,12 +199,17 @@ func newService(cfg config.Config, store core.Store, projects core.Projects, nod
 		certs:        map[string]hostCert{},
 		certTries:    map[string]certTry{},
 		certWake:     make(chan struct{}, 1),
-		lookup:       lookupHost,
-		ask:          httpAsk,
+		certBusy:     map[string]bool{},
+		servedCert: func(ctx context.Context, host string) (*x509.Certificate, error) {
+			return dialCert(ctx, net.JoinHostPort(host, "443"), host, nil)
+		},
+		lookup: lookupHost,
+		ask:    httpAsk,
 		// The unit is not part of galactusd's.
 		installSurvives: cfg.InstallUnit || outlivesUs(),
 	}
 	s.obtain = s.orderCert
+	s.probeAddress = s.checkHost
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	for _, d := range []string{s.dir, s.keysDir(), s.logsDir(), s.certsDir()} {
 		if err := mkPrivateDir(d); err != nil {

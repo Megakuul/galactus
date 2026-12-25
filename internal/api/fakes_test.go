@@ -773,3 +773,7 @@ func (f *fakeSessions) ConfigureCleanup(_ context.Context, s core.CleanupSetting
 	f.cleanup = &s
 	return nil
 }
+
+func (f *fakeSessions) Resync(_ context.Context, projectID string) (core.Session, bool, error) {
+	return core.Session{ID: "s-resync", ProjectID: projectID}, true, f.rec.call("Sessions.Resync %s", projectID)
+}

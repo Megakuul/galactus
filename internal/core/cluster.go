@@ -141,11 +141,91 @@ type ClusterService struct {
 	// AddressError is why that address does not work under the cluster's
 	// domain yet, or will not for much longer.
 	AddressError string `json:"address_error,omitempty"`
+	// Certificate is the one for the address under the cluster's domain; nil
+	// where there is no such address.
+	Certificate *AddressCertificate `json:"certificate,omitempty"`
 	// OwnDomains are the host names the user gave the project when deploying
 	// (DeployRequest.Domains). Those in use are in Spec.Domains.
 	OwnDomains []string `json:"own_domains,omitempty"`
 	// Published: everyone can open URL, without a login.
 	Published bool `json:"published,omitempty"`
+}
+
+type CertificateState string
+
+const (
+	CertificateValid CertificateState = "valid"
+	// CertificateOrdering: it is being ordered, or will be within a minute.
+	CertificateOrdering CertificateState = "ordering"
+	// CertificateWaiting: the name does not lead to the cluster yet, so
+	// nothing is ordered. It is looked at again every minute.
+	CertificateWaiting CertificateState = "waiting"
+	// CertificateFailed: the certificate authority refused it.
+	CertificateFailed CertificateState = "failed"
+)
+
+// AddressCertificate is the certificate the control plane keeps for a
+// project's address under the domain of its cluster.
+type AddressCertificate struct {
+	Domain string           `json:"domain"`
+	State  CertificateState `json:"state"`
+	Issuer string           `json:"issuer,omitempty"`
+	// StartsAt and EndsAt are set while there is a valid one, whatever State says.
+	StartsAt time.Time `json:"starts_at,omitzero"`
+	EndsAt   time.Time `json:"ends_at,omitzero"`
+	// Error is how the last attempt went, also for a renewal.
+	Error string `json:"error,omitempty"`
+	// NextTryAt is when it is ordered again after a failure.
+	NextTryAt time.Time `json:"next_try_at,omitzero"`
+}
+
+type CheckState string
+
+const (
+	CheckOK      CheckState = "ok"
+	CheckWarning CheckState = "warning"
+	CheckFailed  CheckState = "failed"
+	CheckWaiting CheckState = "waiting"
+	CheckSkipped CheckState = "skipped"
+)
+
+// The steps of a DomainCheck, in this order.
+const (
+	CheckDNS         = "dns"
+	CheckReach       = "reach"
+	CheckCertificate = "certificate"
+)
+
+type CheckStep struct {
+	Name   string     `json:"name"`
+	State  CheckState `json:"state"`
+	Detail string     `json:"detail"`
+	// Hint is what to do about it.
+	Hint string `json:"hint,omitempty"`
+}
+
+// ServedCertificate is what visitors of a domain get: from the servers, or
+// from a proxy in front of them.
+type ServedCertificate struct {
+	Issuer   string    `json:"issuer"`
+	StartsAt time.Time `json:"starts_at"`
+	EndsAt   time.Time `json:"ends_at"`
+}
+
+// DomainCheck is a look at a domain from outside.
+type DomainCheck struct {
+	Domain string      `json:"domain"`
+	Steps  []CheckStep `json:"steps"`
+	// Addresses are where the name leads. Proxied: none is a server of the
+	// cluster, which is fine for a proxy that passes requests on.
+	Addresses []string `json:"addresses"`
+	Proxied   bool     `json:"proxied,omitempty"`
+	// Record is the name of the DNS record to create, Records what all
+	// machines of the cluster would need there.
+	Record      string             `json:"record"`
+	Records     []DNSRecord        `json:"records"`
+	Certificate *ServedCertificate `json:"certificate,omitempty"`
+	CheckedAt   time.Time          `json:"checked_at"`
 }
 
 // ClusterView is a cluster with what is in it.
@@ -262,6 +342,12 @@ type Clusters interface {
 	// service, to everyone, or puts it behind the login again. Never available
 	// to sessions.
 	PublishService(ctx context.Context, serviceID string, public bool) error
+	// CheckDomain looks at a domain of a service, or at the project's address
+	// under the cluster's domain, from outside.
+	CheckDomain(ctx context.Context, serviceID, domain string) (DomainCheck, error)
+	// ReissueCertificate orders the certificate of the address that leads to
+	// the service again, and returns when that has started.
+	ReissueCertificate(ctx context.Context, serviceID string) error
 	// RemoveService stops a service. Its data stays on the machine.
 	RemoveService(ctx context.Context, serviceID string) error
 	// ServiceLogs writes the last lines the service printed.

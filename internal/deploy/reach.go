@@ -50,16 +50,12 @@ func randomToken(prefix string) (string, error) {
 // errNotPublic: the certificate authority cannot reach the address either.
 var errNotPublic = errors.New("the address is not reachable from the internet")
 
-var errRedirects = errors.New("it redirects too often")
-
-// noAnswer says which question got none.
-func noAnswer(err error) string {
-	var u *url.Error
-	if errors.As(err, &u) && strings.HasPrefix(u.URL, "https:") {
-		return "it redirects the check to HTTPS, where nothing answers"
-	}
-	return "no answer on port 80"
-}
+var (
+	errRedirects = errors.New("it redirects too often")
+	// errSentToHTTPS: typically by a proxy, which cannot get an answer from a
+	// server that has no certificate yet.
+	errSentToHTTPS = errors.New("it redirects the check to HTTPS, where nothing answers before there is a certificate")
+)
 
 func publicAddr(a netip.Addr) bool {
 	a = a.Unmap()
@@ -89,7 +85,7 @@ func httpAsk(ctx context.Context, host, path string, at netip.Addr, may func(net
 			if err != nil {
 				return nil, err
 			}
-			if port != "80" && port != "443" {
+			if port != "80" && port != "443" && address != host {
 				return nil, errors.New("it redirects to port " + port)
 			}
 			if at.IsValid() && strings.EqualFold(h, host) {
@@ -104,10 +100,17 @@ func httpAsk(ctx context.Context, host, path string, at netip.Addr, may func(net
 		}
 		return nil
 	}}).Do(req)
+	var u *url.Error
+	if errors.As(err, &u) && strings.HasPrefix(u.URL, "https:") && !errors.Is(err, errRedirects) && !errors.Is(err, errNotPublic) {
+		err = errSentToHTTPS
+	}
 	if err != nil {
 		return 0, "", err
 	}
 	defer res.Body.Close()
+	if res.Request.URL.Scheme == "https" && res.StatusCode >= 500 {
+		return res.StatusCode, "", errSentToHTTPS
+	}
 	b, err := io.ReadAll(io.LimitReader(res.Body, 1024))
 	return res.StatusCode, strings.TrimSpace(string(b)), err
 }
@@ -133,12 +136,12 @@ func (s *Service) reachOf(ctx context.Context, host, path, want string, a netip.
 		return reach{here: true}
 	case err != nil && a.Is6() && (errors.Is(err, syscall.ENETUNREACH) || errors.Is(err, syscall.EHOSTUNREACH) || errors.Is(err, syscall.EADDRNOTAVAIL)):
 		return reach{unknown: true, why: "the Galactus server has no IPv6 to check it with"}
+	case errors.Is(err, errRedirects), errors.Is(err, errSentToHTTPS), errors.Is(err, errNotPublic):
+		return reach{why: lastCause(err).Error()}
 	case errors.Is(err, context.DeadlineExceeded):
-		return reach{why: noAnswer(err)}
-	case errors.Is(err, errRedirects):
-		return reach{why: errRedirects.Error()}
+		return reach{why: "no answer on port 80"}
 	case err != nil:
-		return reach{why: noAnswer(err) + ": " + lastCause(err).Error()}
+		return reach{why: "no answer on port 80: " + lastCause(err).Error()}
 	case status >= 500:
 		return reach{why: fmt.Sprintf("what answers there cannot reach a server (status %d)", status)}
 	}

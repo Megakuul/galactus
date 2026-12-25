@@ -187,6 +187,30 @@ func (s *Server) publishService(w http.ResponseWriter, r *http.Request) {
 	s.clusterDo(w, r, in.Public, func(c core.Clusters, id string) error { return c.PublishService(r.Context(), id, in.Public) })
 }
 
+func (s *Server) checkDomain(w http.ResponseWriter, r *http.Request) {
+	c := s.clusters(w)
+	if c == nil {
+		return
+	}
+	var in struct {
+		Domain string `json:"domain"`
+	}
+	if !readJSON(w, r, &in, false) {
+		return
+	}
+	v, err := c.CheckDomain(r.Context(), r.PathValue("id"), in.Domain)
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	v.Steps, v.Addresses, v.Records = list(v.Steps), list(v.Addresses), list(v.Records)
+	writeJSON(w, http.StatusOK, v)
+}
+
+func (s *Server) reissueCertificate(w http.ResponseWriter, r *http.Request) {
+	s.clusterDo(w, r, false, func(c core.Clusters, id string) error { return c.ReissueCertificate(r.Context(), id) })
+}
+
 func (s *Server) moveService(w http.ResponseWriter, r *http.Request) {
 	var in core.MoveRequest
 	if !readJSON(w, r, &in, false) {

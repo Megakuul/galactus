@@ -234,7 +234,7 @@ Types are in `internal/core/deploy.go`.
 | GET | `/clusters` | -> `[ClusterView]`, by name: `{"id", "name", "domain"?, "created_at", "machines": [ClusterMachine], "services": [ClusterService]}` (docs/cluster.md) |
 | POST | `/clusters` | `{"name"}` -> `Cluster`; 409 when the name is taken |
 | PUT | `/clusters/{id}` | `{"name"}` renames it -> `Cluster` |
-| PUT | `/clusters/{id}/domain` | `{"domain"}` sets the domain its projects have their addresses under, `""` for none -> `Cluster`; 400 when it is related to the console's or the preview domain, 409 when another cluster or a service has it. `ClusterService.url` is where the address is now, `address_error` why it is not under the domain yet |
+| PUT | `/clusters/{id}/domain` | `{"domain"}` sets the domain its projects have their addresses under, `""` for none -> `Cluster`; 400 when it is related to the console's or the preview domain, 409 when another cluster or a service has it. `ClusterService.url` is where the address is now, `address_error` why it is not under the domain yet, `certificate` how the one for it is: `{"domain", "state", "issuer"?, "starts_at"?, "ends_at"?, "error"?, "next_try_at"?}` with the state `valid`, `ordering`, `waiting` (the name does not lead to the cluster yet) or `failed` |
 | DELETE | `/clusters/{id}` | -> `{}`; 409 while it has machines |
 | POST | `/clusters/{id}/machines` | `{"name", "host", "port"?, "key_id"}` adds a server that is a cluster machine already -> `ClusterMachine`. Its `update` says how its base system updates itself: `on`, `off`, `failed` or `restart` (a new kernel waits for one); missing: not known yet |
 | GET | `/clusters/{id}/dns` | looks up the domains of its services, and its own as `*.<domain>` with an empty `project_id`, now -> `{"records": [DNSRecord], "domains": [{"domain", "project_id", "state", "records": [DNSRecord], "others": ["203.0.113.9"], "problems": [{"address", "why"}], "error"?}]}`. `DNSRecord` is `{"machine_id", "type": "A" or "AAAA", "value", "private"?}`; the outer `records` are those of all its servers, of which a domain needs those of one. Each address is asked what a certificate authority asks (HTTP-01); `problems` has those where that does not arrive at the cluster, `others` those that are no server of it, such as a proxy. `state`: `ok` (it arrives), `partly`, `blocked` (it points to servers, but nothing arrives), `down` (only servers that do not answer), `elsewhere`, `missing`, `unknown` (the lookup failed, or nothing could be checked) |
@@ -243,6 +243,8 @@ Types are in `internal/core/deploy.go`.
 | DELETE | `/clusters/machines/{id}` | -> `{}`; 409 while services are placed there |
 | POST | `/clusters/services/{id}/move` | `{"machine_id"?, "from_backup"?}` -> `{}` when the move has started; without a machine, where most memory is free. Only within its cluster |
 | POST | `/clusters/services/{id}/publish` | `{"public": bool}` opens the project's address to everyone, or puts it behind the login again -> `{}`; 400 when no address leads to the service. `ClusterService.published` says how it is |
+| POST | `/clusters/services/{id}/check` | `{"domain"}` looks at one of its domains, or at the project's address under the cluster's domain, from outside -> `{"domain", "steps": [{"name", "state", "detail", "hint"?}], "addresses", "proxied"?, "record", "records": [DNSRecord], "certificate"?: {"issuer", "starts_at", "ends_at"}, "checked_at"}`. The steps are `dns`, `reach` and `certificate`, each `ok`, `warning`, `failed`, `waiting` or `skipped`. Takes up to a minute; 400 for any other domain |
+| POST | `/clusters/services/{id}/certificate` | orders the certificate of the address again -> `{}` when that has started, `certificate` in the service says how it goes; 400 when no address under the cluster's domain leads to the service, 409 while it is ordered, when it is younger than 36 hours, or after four refusals within an hour |
 | DELETE | `/clusters/services/{id}` | stops it; its data stays on the machine -> `{}` |
 | GET | `/clusters/services/{id}/logs?lines={n}` | -> `text/plain`, the last lines it printed |
 | GET | `/clusters/services/{id}/snapshots` | -> `[BackupSnapshot]` |
@@ -1126,6 +1128,15 @@ at most two more times. `exit.reason: "oom"` (killed at its memory limit) is
 treated the same when a machine that is online may give the job at least a
 quarter more: the new job reserves twice what the last one had, or what the
 largest such machine allows. `RunRequest.no_rerun` turns both off.
+
+## Resync of the requirements
+
+`POST /projects/{id}/resync` (access to work in the project; no body) ->
+`{"session": Session, "started": true}`. Starts a session that checks everything
+ever asked for in the project against what is there and finishes what is missing
+(D128). While an earlier one has not come to its end (working, waiting, at a
+limit, paused or failed), that one is returned and `started` is false. While
+the sandbox is off only administrators may call it. Errors as for `POST /sessions`.
 
 ## Project chat
 

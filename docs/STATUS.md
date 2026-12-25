@@ -834,7 +834,7 @@ Built on 2026-12-24 (`docs/cluster.md`, "Domains").
   addresses, and names that do not exist.
 
 Since 2026-12-25 each address is asked the way a certificate authority asks
-(D127, `internal/deploy/reach.go`):
+(D129, `internal/deploy/reach.go`):
 
 - What the state is for proxies, closed ports, private addresses and a server
   without IPv6: `internal/deploy/dns_test.go`, `reach_test.go`.
@@ -869,6 +869,24 @@ renewal of one on servers, and a browser going to the next server when one is go
 
 On nodes with a long working directory the tests that use Unix sockets need a
 short one: `galactus run -- bash -c 'export TMPDIR=/tmp; go test ...'`.
+
+### Checking a domain and reissuing its certificate (D127): what was run
+
+Built on 2026-12-25 (`docs/cluster.md`, "The domain of a cluster").
+
+- What each step says, a proxy in front, when a certificate may be ordered
+  again and what remains visible of a failure: `internal/deploy/domaincheck_test.go`,
+  with stand-ins for the DNS and the authority, and real TLS connections on this machine.
+- The list of domains, the check, ordering a certificate and the page of a
+  deployment: headless Chromium against the demo server, wide and phone-sized.
+  Its page had shown neither actions nor details since 2026-12-24 (a missing import).
+- On the virtual servers of `checks.cluster`, with Pebble: the check of an address
+  that has its certificate, and that a new certificate is not replaced. The whole
+  check passed on 2026-12-25, in six minutes on a machine with KVM. An order by hand
+  that goes through ran only against the stand-in for the authority.
+
+Not run: a real domain, Let's Encrypt, a real proxy such as Cloudflare. There is
+no reissue for domains of the user's own, whose certificates are Caddy's.
 
 ### Users, roles and sharing: what is done
 
@@ -1248,6 +1266,16 @@ stand-in guard). Not seen: how well a real agent judges itself, and what a check
 costs. A
 turn that hangs without output is still only reported as stalled. Discord
 announces the end of a check like that of any turn; web push does not.
+
+Resync of all requirements (D128): tested with the stand-in CLIs
+(`internal/session/resync_test.go`): what the file holds (ideas, closed and open
+sessions, answers, messages that never went out) and what it leaves out, one
+session at a time, also after a handoff, and that the guard neither judges the
+person who starts it nor lets through what it held back. The button, its dialog,
+the session it opens, a second press and a guest who does not see it: headless
+Chromium against the demo server, wide and phone-sized. **Never tried for
+real:** an agent carrying out the task, so neither how well it checks, nor what
+that costs, nor its table of results has been seen.
 
 Queued messages that never went out: Claude Code answers a message that arrives
 while its own turn uses a tool within that turn, whose only result has an
