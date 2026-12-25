@@ -825,7 +825,8 @@ session then builds it.
 ### Written down as an idea, started 2026-12-25 (3D models from a picture)
 Let agents turn a picture into a detailed, textured 3D model with a dedicated image-to-3D tool, for the main objects of games and 3D scenes. Today a model such as Claude Opus builds 3D objects by writing code, which comes out simpler than the picture, above all for fine detail and organic shapes. Compare the available tools, for example Meshy, Tripo and Hunyuan3D: quality, price, licence of the results, whether they have an API, and whether one can run on the user's own machines. Give the user a short recommendation with the costs and ask which one to use, before anything is paid for or an account is created. Then build it in: an agent hands over the picture the user picked (feature "pictures before building", D107), gets a model file such as GLB back, and uses it in the project. Access keys are stored like the other secrets in Galactus. Try it with a realistic tank and compare the result with one that Opus built in code from the same picture.
 
-**Audit:** [x] Compared, and the owner asked which one, 2026-12-25 (D154). [b] `galactus
+**Audit:** [x] Compared, and the owner asked which one (D154).
+Seen 2026-12-25: the comparison and the question. [b] `galactus
 make3d`, the key and the limit in Settings > Integrations, with the recommended service
 (Tripo); another choice needs its own adapter. [ ] The answer, the owner's account and key. [ ] The
 tank beside the one Opus builds in code from the same picture: needs the key.
@@ -835,8 +836,8 @@ Show the building model how an object should move, not only how it looks. [...] 
 
 **Audit:** [b] 1 and 2: `galactus imagine --pose` and `--discard`, `galactus compare
 POSES FRAMES`, and the instructions (D155). [x] 3 checked: not with Antigravity; by hand
-in Google Flow within the subscription, or paid through the Gemini API. Answer of
-2026-12-25: "Flow by hand"; agents ask for a clip and offer no paid API. [x] The real tank, 2026-12-25: two pictures from the quota, five
+in Google Flow within the subscription, or paid through the Gemini API. Decided 2026-12-25:
+"Flow by hand"; agents ask for a clip and offer no paid API. [x] The real tank. Seen 2026-12-25: two pictures from the quota, five
 poses, five rounds; poses and frames side by side are with the session. The picture was
 not picked by the user: nobody was watching.
 
