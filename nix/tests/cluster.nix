@@ -53,9 +53,9 @@ let
     VERSION = "@version@"
     key = os.environ.get("APP_KEY", "")
     print("the key is", key, flush=True)
-    if VERSION == "broken":
-        sys.exit("cannot start")
     state = os.environ.get("STATE_DIRECTORY")
+    if VERSION == "broken" and not state:
+        sys.exit("cannot start")
     class H(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
             out = VERSION + " " + socket.gethostname()
@@ -316,7 +316,8 @@ pkgs.testers.runNixOSTest {
               return json.loads(control.succeed(f"{DRV} dns hetzer"))["domains"][0]
           assert dns()["state"] == "ok", dns()
           m1.succeed("systemctl stop galactus-cluster-proxy")
-          assert dns()["state"] == "blocked" and "port 80" in dns()["problems"][0]["why"], dns()
+          # Its name leads to all three, so at one of them it does not arrive.
+          assert dns()["state"] == "partly" and "port 80" in dns()["problems"][0]["why"], dns()
           m1.succeed("systemctl start galactus-cluster-proxy")
           control.wait_until_succeeds(ask("m1"), timeout=60)
           # Another domain gets no certificate.
@@ -450,6 +451,8 @@ pkgs.testers.runNixOSTest {
           assert status != 0 and "cannot start" in out, out
           assert "[secret APP_KEY]" in out and "aFrsLyRlY3JldA" not in out, out
           assert control.succeed(ask("m1")).startswith("v1 ")
+          # The service that had started goes back too.
+          assert control.succeed(ask("m1", "/data")).startswith("v1 ")
 
       with subtest("a persistent service moves with its data"):
           holder, port = where("data"), next(s["port"] for s in cluster()["services"] if s["name"] == "data")
