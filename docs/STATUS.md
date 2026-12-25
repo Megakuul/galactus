@@ -31,11 +31,7 @@ The list with the user's words is in `REQUESTS.md`, "Open".
    expect the same use per session on every plan (R2.6).
 5. **Antigravity sessions share their account's settings folder (R4.1).**
 6. **A move after a server died begins with a build (R10.7).**
-7. **Key poses (D155) have not been tried with real pictures.** The command is delivered;
-   a tank animated in Blender from the notes alone exists in the session's working tree.
-   Next, once Google makes pictures again (2026-12-25 21:08 UTC): the picture, its poses,
-   the comparison.
-8. **Side questions** only in Claude sessions, and without files (R1.11).
+7. **Side questions** only in Claude sessions, and without files (R1.11).
 
 ## What was seen working for real
 

@@ -1434,11 +1434,20 @@ beside the same tests on `main`: nothing else fails that does not fail there.
   for video.
 - Read on Google's pages, 2026-12-25: credits of Flow, prices of video in the Gemini
   API, the end of Veo 3.1 Preview there.
-- Real: a tank modelled and animated in Blender 5.2.2 from notes without pictures: turret,
-  shot, bump, dust; five frames of 960 px in 30 seconds on `linus.laptop.nix`. Dust as
-  volumes took a minute a frame, as sprites that face the camera 6 seconds. A turret turned straight at
-  the camera hid the recoil, which the help text now warns of.
-- **Not run:** real key poses, whether the object keeps its design in them, and an animation built after them.
+- Real, 2026-12-25, after the quota's reset: one picture of a tank, then four key poses
+  on one more picture (Nano Banana). The cells met in the middle and were cut right.
+  The tank kept its design in all four (seven wheels, turret, launchers, gun; only thin antennas
+  came and went), so none was thrown out.
+- Real: the tank was modelled and animated in Blender 5.2.2 (5.4 seconds, a rig of
+  turret, barrel, hull on springs, wheels, 184 track links), first from the notes
+  alone. Five rounds of `galactus compare` against the poses. What the first round
+  found and the notes had not said: the gun was too long and left the picture, the shot
+  could not be seen, the nose hardly rose on the bump, too little dust. All were corrected by the
+  fourth. Still simpler than the pictures: surfaces, fine parts, ground, the size of the flash.
+- Learnt: dust as volumes took a minute a frame, as sprites that face the camera 6
+  seconds. A turret turned straight at the camera hides the recoil; the help text warns of it.
+- **Not run:** throwing out a real pose, agents choosing by themselves to order key poses,
+  another builder given only the poses and `poses.md`, a clip cut into frames.
 
 ### What the user really wants (D134): what was run
 
