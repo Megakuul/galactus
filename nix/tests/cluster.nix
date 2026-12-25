@@ -285,7 +285,7 @@ pkgs.testers.runNixOSTest {
               return json.loads(control.succeed(f"{DRV} dns hetzer"))["domains"][0]
           assert dns()["state"] == "ok", dns()
           m1.succeed("systemctl stop galactus-cluster-proxy")
-          assert dns()["state"] == "blocked" and "port 80" in dns()["problems"][0]["why"], dns()
+          assert dns()["state"] == "partly" and "port 80" in dns()["problems"][0]["why"], dns()
           m1.succeed("systemctl start galactus-cluster-proxy")
           control.wait_until_succeeds(ask("m1"), timeout=60)
           # Another domain gets no certificate.

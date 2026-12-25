@@ -349,7 +349,7 @@ async function setFailover(v, input) {
     message: `Its data is copied to another server all the time. If ${machineName(v)} dies, ${v.name} goes on there after about 4 minutes, without you.`,
     detail: h('div', { class: 'dp-form' }, note('What was written after the last copy is lost then, also if the server comes back. If the copy is older than you allow, it waits for you instead.', { tone: 'warning', icon: 'alert' }),
       note('A server that is cut off from the others stops the service, because another one may have it. With two servers that also happens when one of them and Galactus are away at the same time; with three, when two servers are.', { icon: 'alert' }),
-      h('p', { class: 'muted small' }, 'The copy needs as much disk space again on the second server, while it is made for the first time twice that, and every few seconds a short pause of the service, mostly far below a second.'), passkeyHint()),
+      h('p', { class: 'muted small' }, 'The copy needs as much disk space again on the second server, while it is made for the first time twice that, and about every 20 seconds, while its data changes, a short pause of the service, mostly far below a second.'), passkeyHint()),
     confirmLabel: 'Keep a copy',
   } : {
     title: `Start ${v.name} from a backup by itself?`,
