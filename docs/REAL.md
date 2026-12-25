@@ -87,7 +87,7 @@ tried for real).
 |---|---|---|
 | `linus.laptop.windows` | `1728817`, with the cleanup | changed to it by itself |
 | `linus.macmini` | `1728817`, with the cleanup | changed to it by itself |
-| `thebeast` | `a3874e5`, of the same day | the NixOS timer works. Its Nix store had damaged links; its owner was asked to repair the store and look at the disk (`smartctl`), and answered "Disk is fine" |
+| `thebeast` | `a3874e5`, of the same day | **No cleanup yet**, with 1 TB free. The NixOS timer updated it at midday and has newer versions built since the afternoon that are not in use. Most likely they wait for its jobs to end, 24 hours at most; the timer's log was not seen. Its Nix store had damaged links; its owner was asked to repair the store and look at the disk (`smartctl`), and answered "Disk is fine" |
 | `linus.laptop.nix` | `ef71014`, with the cleanup | changed to it by itself, three times that day. It was full, and cleaned itself up at 16:58 UTC |
 | `linus.desktop.home` | `a008561`, with the cleanup | Its helper was from before helpers updated themselves and not part of the NixOS configuration; set up once more by hand, it updates itself now. 34 GB free, after its garbage was deleted by hand with its owner's consent. Not seen yet: an update or a cleanup of its own |
 
@@ -107,7 +107,8 @@ the row above.
    Codex. It must go on with the same work, and queued messages must still be there.
 4. **When a usage limit comes by itself**, leave it alone. The session
    must say when it continues, and do so without you.
-5. **Machines.** Nothing to do now: all of them update themselves.
+5. **Machines.** Nothing to do now. Only if `thebeast` still has `a3874e5` on
+   2026-12-27: `journalctl` of its update timer says why (`systemctl list-timers`).
 6. **Phone.** Open the console on the phone (iPhone: add it to the home screen
    first), Profile > Notifications > on, lock the phone, and let a session ask
    something. The notification must come, open the question when tapped, and go
