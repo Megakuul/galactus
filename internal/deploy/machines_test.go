@@ -487,7 +487,7 @@ func TestAwaitInstall(t *testing.T) {
 	if got, _ := endOf(t, w, m.ID); got.State != core.MachineInstalled {
 		t.Errorf("%+v", got)
 	}
-	if _, err := w.svc.InstallMachine(ctx, core.MachineInstallRequest{MachineLogin: core.MachineLogin{Host: "h", KeyID: key.ID}, Name: "box", Disk: "/dev/sda", HostKey: testFingerprint, EnrolToken: "t"}); !errors.Is(err, core.ErrConflict) || !strings.Contains(err.Error(), "about to restart") {
+	if _, err := w.svc.InstallMachine(ctx, core.MachineInstallRequest{MachineLogin: core.MachineLogin{Host: "h", KeyID: key.ID}, Name: "box", Disk: "/dev/sda", HostKey: testFingerprint, EnrolToken: "t"}); !errors.Is(err, core.ErrRestarting) {
 		t.Errorf("a new one while stopping: %v", err)
 	}
 }

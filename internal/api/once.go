@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"sync"
 	"time"
@@ -83,9 +84,21 @@ func (r *answerRecorder) Write(b []byte) (int, error) {
 	return r.ResponseWriter.Write(b)
 }
 
+// guarded lets through who a rule allows.
+func (s *Server) guarded(may rule, fn http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if err := may(s, r, currentUser(r)); err != nil {
+			s.writeErr(w, r, err)
+			return
+		}
+		fn(w, r)
+	}
+}
+
 // once does what a request asks for once, however often it arrives under the
 // same Idempotency-Key. What failed is tried again. Not for answers with
-// secrets in them, which would be stored.
+// secrets in them, which would be stored. fn has the rule in it: who was let
+// through gets the answer again, also where the request ended their right.
 func (s *Server) once(fn http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := core.RequestID(r.Context(), "answer "+r.Method+" "+r.URL.Path)
@@ -102,6 +115,10 @@ func (s *Server) once(fn http.HandlerFunc) http.HandlerFunc {
 				writeJSON(w, a.Code, a.Body)
 				return
 			}
+		}
+		if s.deletedBefore(ctx, id) {
+			writeJSON(w, http.StatusOK, empty)
+			return
 		}
 		rec := &answerRecorder{ResponseWriter: w}
 		fn(rec, r.WithContext(ctx))
@@ -155,4 +172,28 @@ func (s *Server) closeOnce(ctx context.Context, sessionID string) error {
 		}
 	}
 	return nil
+}
+
+// nsDeletingAsked: request ID -> the project it was let through to delete.
+const nsDeletingAsked = "api.deleting"
+
+func (s *Server) noteDeleting(r *http.Request) {
+	id := core.RequestID(r.Context(), "answer "+r.Method+" "+r.URL.Path)
+	if id == "" {
+		return
+	}
+	if err := s.deps.Store.KVPut(r.Context(), nsDeletingAsked, id, []byte(r.PathValue("id"))); err != nil {
+		s.log.Warn("api: cannot note a deletion", "err", err)
+	}
+}
+
+// deletedBefore reports whether a request was begun by an earlier galactusd,
+// and the project it deletes is gone by now.
+func (s *Server) deletedBefore(ctx context.Context, id string) bool {
+	project, err := s.deps.Store.KVGet(ctx, nsDeletingAsked, id)
+	if err != nil {
+		return false
+	}
+	_, err = s.deps.Projects.Get(ctx, string(project))
+	return errors.Is(err, core.ErrNotFound)
 }

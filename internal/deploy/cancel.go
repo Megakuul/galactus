@@ -55,6 +55,9 @@ func (s *Service) Cancel(ctx context.Context, deploymentID string) (core.Deploym
 	r := s.runs[deploymentID]
 	var err error
 	switch {
+	case rec.Canceling:
+		s.mu.Unlock()
+		return rec.Deployment, nil // asked for before
 	case terminal(rec.State) || r == nil:
 		err = fmt.Errorf("%w: the deployment has already ended", core.ErrConflict)
 	case r.canceled:

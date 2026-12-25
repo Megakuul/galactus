@@ -2,6 +2,9 @@ package api
 
 import (
 	"context"
+	"fmt"
+	"log/slog"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -74,5 +77,61 @@ func TestCloseAgain(t *testing.T) {
 	click("discard") // it may not have got that far
 	if c.closed != 3 {
 		t.Errorf("the tree is not discarded on request: %d", c.closed)
+	}
+}
+
+// Whoever deletes a project has no right to it afterwards, and hears all the
+// same that it worked; also when the first request ended with galactusd.
+func TestDeleteProjectAgain(t *testing.T) {
+	for _, crash := range []bool{false, true} {
+		e := newEnv(t).login()
+		gone := &goneProjects{Projects: e.srv.deps.Projects}
+		e.srv.deps.Projects = gone
+		do := func() string {
+			return wantStatus(t, e.do("POST", "/api/v1/projects/p1/delete", `{"confirm":"slug-p1"}`, header("Idempotency-Key", "k")), 200)
+		}
+		do()
+		gone.gone = true
+		if crash {
+			e.store.kv[nsAnswered] = nil
+		}
+		do()
+		if n := strings.Count(strings.Join(e.rec.calls, "\n"), "DeleteProject p1"); n != 1 {
+			t.Errorf("crash %v: deleted %d times", crash, n)
+		}
+		wantStatus(t, e.do("POST", "/api/v1/projects/p1/delete", `{"confirm":"slug-p1"}`, header("Idempotency-Key", "k2")), 404)
+	}
+}
+
+type goneProjects struct {
+	core.Projects
+	gone bool
+}
+
+func (p *goneProjects) Get(ctx context.Context, id string) (core.Project, error) {
+	if p.gone {
+		return core.Project{}, core.ErrNotFound
+	}
+	return p.Projects.Get(ctx, id)
+}
+
+// What a stop cuts off is told to be sent again, if Galactus will know it.
+func TestCutOffByStop(t *testing.T) {
+	s := &Server{log: slog.New(slog.DiscardHandler)}
+	ask := func(key string) int {
+		r := httptest.NewRequest("POST", "/", nil)
+		if key != "" {
+			r.Header.Set("Idempotency-Key", key)
+		}
+		w := httptest.NewRecorder()
+		s.writeErr(w, r, fmt.Errorf("looking: %w", context.Canceled))
+		return w.Code
+	}
+	if ask("k") != 499 {
+		t.Error("not stopping")
+	}
+	s.Stopping()
+	if ask("k") != 503 || ask("") != 499 {
+		t.Errorf("%d %d", ask("k"), ask(""))
 	}
 }

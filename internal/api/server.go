@@ -693,6 +693,10 @@ var empty = struct{}{}
 func (s *Server) writeErr(w http.ResponseWriter, r *http.Request, err error) {
 	var tooBig *http.MaxBytesError
 	status := http.StatusInternalServerError
+	if s.stopping.Load() && errors.Is(err, context.Canceled) && (!isUnsafeMethod(r.Method) || r.Header.Get("Idempotency-Key") != "") {
+		// Cut off by the stop, and known when it is sent again.
+		err = fmt.Errorf("%w: %v", core.ErrRestarting, err)
+	}
 	switch {
 	case errors.Is(err, core.ErrNotFound):
 		status = http.StatusNotFound

@@ -1,6 +1,7 @@
 package deploy
 
 import (
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -66,7 +67,11 @@ func (s *Service) storeKey(ctx context.Context, name string, key any) (core.SSHK
 	if err != nil {
 		return core.SSHKey{}, err
 	}
+	id := core.RequestID(ctx, "key")
 	for _, k := range existing {
+		if k.ID == id {
+			return k, nil // the answer to the first request got lost
+		}
 		if k.Name == name {
 			return core.SSHKey{}, fmt.Errorf("%w: a key named %q exists", core.ErrConflict, name)
 		}
@@ -82,7 +87,7 @@ func (s *Service) storeKey(ctx context.Context, name string, key any) (core.SSHK
 		return core.SSHKey{}, invalidf("unsupported key type (supported: Ed25519, ECDSA, RSA)")
 	}
 	k := core.SSHKey{
-		ID:        core.NewID(),
+		ID:        cmp.Or(id, core.NewID()),
 		Name:      name,
 		PublicKey: strings.TrimSpace(string(ssh.MarshalAuthorizedKey(signer.PublicKey()))) + " galactus",
 		CreatedAt: s.now(),

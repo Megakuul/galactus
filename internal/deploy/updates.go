@@ -21,6 +21,8 @@ const (
 	// updateSetupKey is the one record there: the machine at work. While that
 	// one is silent no other is started, also after a restart of galactusd.
 	updateSetupKey = "setup"
+	// updateAskedKey: the request that started the last one by hand.
+	updateAskedKey = "asked"
 	// updateSetupStart is how long a machine may still say that nothing was
 	// started: a look at it may have begun before.
 	updateSetupStart = 2 * time.Minute
@@ -197,6 +199,17 @@ func (s *Service) SetUpUpdates(ctx context.Context, id string) error {
 	if i < 0 {
 		return fmt.Errorf("cluster machine %q: %w", id, core.ErrNotFound)
 	}
+	// Asked for again because the answer got lost?
+	key, asked := core.RequestID(ctx, "updates"), ""
+	if err := kvGetJSON(ctx, s.store, nsClusterUpdates, updateAskedKey, &asked); err != nil && !errors.Is(err, core.ErrNotFound) {
+		return err
+	}
+	if key != "" && key == asked {
+		return nil
+	}
+	if !s.lookedAt(id) {
+		return s.notLooked(ms[i].Name)
+	}
 	if !free {
 		return fmt.Errorf("%w: updates are being set up on a server already; one at a time", core.ErrConflict)
 	}
@@ -204,12 +217,22 @@ func (s *Service) SetUpUpdates(ctx context.Context, id string) error {
 	seen, atWork := s.clusterSeen[id], s.clusterAtWorkLocked(ms[i].ClusterID)
 	s.mu.Unlock()
 	switch {
-	case !seen.looked || seen.err != "":
+	case seen.err != "":
 		return fmt.Errorf("%w: %s does not answer", core.ErrConflict, ms[i].Name)
 	case seen.update != core.SystemUpdateOff && seen.update != core.SystemUpdateSetupFailed:
 		return fmt.Errorf("%w: there is nothing to set up on %s", core.ErrConflict, ms[i].Name)
 	case atWork:
 		return fmt.Errorf("%w: something is being deployed, moved or backed up in the cluster; try again when it is done", core.ErrConflict)
 	}
-	return s.startUpdates(ctx, ms[i], true)
+	if key == "" {
+		return s.startUpdates(ctx, ms[i], true)
+	}
+	if err := kvPutJSON(ctx, s.store, nsClusterUpdates, updateAskedKey, key); err != nil {
+		return err
+	}
+	err = s.startUpdates(ctx, ms[i], true)
+	if err != nil && s.ctx.Err() == nil {
+		_ = s.store.KVDelete(context.WithoutCancel(ctx), nsClusterUpdates, updateAskedKey)
+	}
+	return err
 }

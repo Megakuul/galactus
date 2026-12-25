@@ -523,7 +523,7 @@ func TestClusterMachineReport(t *testing.T) {
 	w.svc.clusterSeen[id] = machineSeen{ok: time.Now()} // as after a restart
 	w.svc.mu.Unlock()
 	err := w.svc.MoveService(context.Background(), db.ID, core.MoveRequest{FromBackup: true})
-	if !errors.Is(err, core.ErrConflict) || strings.Contains(err.Error(), "can move with its current data") {
+	if !errors.Is(err, core.ErrRestarting) || strings.Contains(err.Error(), "can move with its current data") {
 		t.Errorf("from a backup before the first look: %v", err)
 	}
 }

@@ -199,3 +199,37 @@ func TestDeletionResumes(t *testing.T) {
 		t.Errorf("marked: %v", left)
 	}
 }
+
+// Galactus stops in the middle of a deletion: the page is told to ask again,
+// and the next galactusd says that it is done.
+func TestDeletionOverRestart(t *testing.T) {
+	cut := 0
+	for _, after := range []time.Duration{0, time.Millisecond, 3 * time.Millisecond, 8 * time.Millisecond, 20 * time.Millisecond} {
+		cfg := testConfig(t)
+		a, _ := startApp(t, cfg, nil)
+		ctx := context.Background()
+		p := fillProject(t, a, "half", filepath.Join(cfg.DataDir, "accounts", "agy")).project
+		ended := make(chan error, 1)
+		go func() { _, err := a.DeleteProject(ctx, p.ID); ended <- err }()
+		time.Sleep(after)
+		a.Close(ctx)
+		if err := <-ended; err != nil {
+			if cut++; !errors.Is(err, core.ErrRestarting) {
+				t.Errorf("after %v: %v", after, err)
+			}
+		}
+		a, _ = startApp(t, cfg, nil)
+		// By itself and asked for, at the same time.
+		go a.resumeDeletions(ctx)
+		if _, err := a.DeleteProject(ctx, p.ID); err != nil && !errors.Is(err, core.ErrNotFound) {
+			t.Errorf("again: %v", err)
+		}
+		if _, err := a.Projects.Get(ctx, p.ID); !errors.Is(err, core.ErrNotFound) {
+			t.Errorf("still there: %v", err)
+		}
+		a.Close(ctx)
+	}
+	if cut == 0 {
+		t.Error("no deletion was cut off")
+	}
+}

@@ -359,7 +359,12 @@ func (s *Service) Create(ctx context.Context, in core.CreateProject) (core.Proje
 	s.forgetFormat(p)
 	if repo != "" {
 		// The object format is whatever GitHub's repository has.
-		empty, err := s.cloneExisting(ctx, &p)
+		var empty bool
+		err := throughOutage(ctx, func() (err error) {
+			os.RemoveAll(s.repoDir(p))
+			empty, err = s.cloneExisting(ctx, &p)
+			return err
+		})
 		if err != nil {
 			return core.Project{}, err
 		}
@@ -368,7 +373,15 @@ func (s *Service) Create(ctx context.Context, in core.CreateProject) (core.Proje
 			if err != nil {
 				return core.Project{}, err
 			}
-			if err := s.firstPush(ctx, &p, files); err != nil {
+			first := true
+			err = throughOutage(ctx, func() error {
+				if first {
+					first = false
+					return s.firstPush(ctx, &p, files)
+				}
+				return s.adoptRemote(ctx, &p, files) // the push may have arrived
+			})
+			if err != nil {
 				return core.Project{}, err
 			}
 		}

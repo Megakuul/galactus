@@ -3,6 +3,7 @@
 package accounts
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"math"
@@ -236,8 +237,15 @@ func (p *Pool) Add(ctx context.Context, provider core.AgentKind, label string) (
 	if label == "" {
 		label = string(provider)
 	}
+	id := core.RequestID(ctx, "account")
+	if id != "" {
+		if a, err := p.store.GetAccount(ctx, id); err == nil {
+			return a, nil // the answer to the first request got lost
+		}
+		_ = os.Remove(filepath.Join(p.cfg.AccountsDir(), id)) // empty: it got no further
+	}
 	a := core.Account{
-		ID:       core.NewID(),
+		ID:       cmp.Or(id, core.NewID()),
 		Provider: provider,
 		Label:    label,
 		// Nothing is known about a fresh login until its first report.

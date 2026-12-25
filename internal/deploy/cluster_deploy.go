@@ -559,7 +559,7 @@ func (s *Service) checkMove(ctx context.Context, id string, req core.MoveRequest
 	case req.FromBackup && !v.Spec.Persistent:
 		err = invalidf("%s has no data, so there is nothing to take from a backup", v.Name)
 	case req.FromBackup && !down && !s.lookedAt(from.ID):
-		err = fmt.Errorf("%w: Galactus has just started and does not know yet whether %s answers; try again in a minute", core.ErrConflict, from.Name)
+		err = s.notLooked(from.Name)
 	case req.FromBackup && !down:
 		err = fmt.Errorf("%w: %s answers, so %s can move with its current data; to go back to a backup, restore it", core.ErrConflict, from.Name, v.Name)
 	case !req.FromBackup && v.Spec.Persistent && down:
@@ -582,6 +582,12 @@ func (s *Service) checkMove(ctx context.Context, id string, req core.MoveRequest
 	}
 	to, err = s.place(candidates, svcs, v.Name, v.Spec.MemoryMB, from.ID)
 	return
+}
+
+// notLooked: a galactusd that has just started has not asked the machine yet.
+// The page waits and asks again.
+func (s *Service) notLooked(name string) error {
+	return fmt.Errorf("%w: it does not know yet whether %s answers", core.ErrRestarting, name)
 }
 
 func (s *Service) lookedAt(machineID string) bool {
@@ -625,6 +631,13 @@ func (s *Service) move(id string, req core.MoveRequest, why string, w *work) err
 			return nil
 		}
 		why += ", taken up after a restart of Galactus"
+	}
+	if w != nil && req.FromBackup {
+		// Whether the old machine is there decides.
+		if v, _, err := s.clusterServiceByID(s.ctx, id); err == nil {
+			for i := 0; i < 120 && !s.lookedAt(v.MachineID) && s.sleep(s.ctx, time.Second); i++ {
+			}
+		}
 	}
 	s.mu.Lock()
 	s.clusterBusy[id] = true

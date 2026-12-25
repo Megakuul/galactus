@@ -344,10 +344,14 @@ func (s *Service) JoinCluster(ctx context.Context, req core.ClusterJoin) (cluste
 	if req.Port == 0 {
 		req.Port = 22
 	}
+	id := core.RequestID(ctx, "machine")
+	if old := (clusterMachine{}); id != "" && kvGetJSON(ctx, s.store, nsClusterMachines, id, &old) == nil {
+		return old, nil // the answer to the first request got lost
+	}
 	if err := s.checkJoin(ctx, req); err != nil {
 		return clusterMachine{}, err
 	}
-	m := clusterMachine{ID: core.NewID(), ClusterID: req.ClusterID, Name: req.Name, Host: req.Host, Port: req.Port, KeyID: req.KeyID, CreatedAt: s.now()}
+	m := clusterMachine{ID: cmp.Or(id, core.NewID()), ClusterID: req.ClusterID, Name: req.Name, Host: req.Host, Port: req.Port, KeyID: req.KeyID, CreatedAt: s.now()}
 	_, done := s.audit(core.AuditEntry{ClusterID: m.ClusterID, Action: "add machine", Detail: fmt.Sprintf("%s (%s)", m.Name, m.Host)})
 	m, err := s.join(ctx, m, req)
 	if err != nil {

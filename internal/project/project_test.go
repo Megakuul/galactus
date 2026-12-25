@@ -982,6 +982,28 @@ func TestCreateThroughOutage(t *testing.T) {
 		}
 	}
 
+	// An existing repository, with work in it and without.
+	for repo, work := range map[string]map[string]string{"me/old": {"a.txt": "a\n"}, "me/bare": nil} {
+		for _, fails := range []string{"clone", "push"} {
+			e := newEnv(t, nil)
+			e.svc.FlakeLockTimeout = 0
+			if work != nil {
+				e.remote(repo, "main", work)
+			} else {
+				gitT(t, e.gitRoot, "init", "--quiet", "--bare", "-b", "main", repo+".git")
+			}
+			dir := t.TempDir()
+			git, failed := filepath.Join(dir, "git"), filepath.Join(dir, "failed")
+			writeFile(t, git, "#!/bin/sh\nif [ \"$1\" = "+fails+" ] && [ ! -e "+failed+" ]; then\n  touch "+failed+"\n"+
+				"  echo 'fatal: unable to access: Could not resolve host: github.com' >&2; exit 128\nfi\nexec "+e.svc.gitBin+" \"$@\"\n")
+			os.Chmod(git, 0o755)
+			e.svc.gitBin = git
+			if p, err := e.svc.Create(context.Background(), core.CreateProject{GitHubRepo: repo}); err != nil || p.GitHubRepo != repo {
+				t.Errorf("%s, %s fails once: %v", repo, fails, err)
+			}
+		}
+	}
+
 	// What somebody put work into meanwhile is not taken over by a new click.
 	e := newEnv(t, nil)
 	e.remote("me/app", "main", map[string]string{"a.txt": "a\n"})
