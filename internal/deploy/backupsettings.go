@@ -348,10 +348,15 @@ func (s *Service) BackupAll() error {
 }
 
 func (r *sshRemote) openRepository(ctx context.Context, t clusterMachine, creds backupCreds) (bool, error) {
-	script := credsPreamble(creds) + fmt.Sprintf(`export RESTIC_CACHE_DIR="${RESTIC_CACHE_DIR:-/var/cache/galactus-deploy/restic}"
-command -v restic >/dev/null 2>&1 || { echo "restic is not installed on the machine: import Galactus' cluster-base NixOS module" >&2; exit 127; }
+	// The second time it takes a lock and removes it, which shows keys that
+	// may not delete before backups fail for it.
+	script := credsPreamble(creds) + haveRestic + resticLib + fmt.Sprintf(`
 rc=0
 timeout %d restic cat config --no-lock --quiet >/dev/null || rc=$?
+if [ "$rc" = 0 ]; then
+  locked 0 cat config --quiet || true
+  if [ -n "$NODELETE" ]; then nodelete >&2; rc=nodelete; fi
+fi
 echo "GALACTUS_RESTIC=$rc"
 `, int(openTime.Seconds()))
 	var out, errb bytes.Buffer
@@ -367,6 +372,8 @@ echo "GALACTUS_RESTIC=$rc"
 		return true, nil
 	case "10":
 		return false, nil
+	case "nodelete":
+		return false, errors.New("the password opens the repository, but " + lastLine(errb.String()))
 	case "12":
 		return false, errors.New("the repository exists, but this password does not open it")
 	case "124":

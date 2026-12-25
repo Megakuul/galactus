@@ -13,6 +13,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/megakuul/galactus/internal/backup/s3test"
 )
 
 // lockWorld is a server with real restic and one service that has a snapshot.
@@ -290,4 +292,98 @@ func TestServicesAtOnce(t *testing.T) {
 	if out, err := l.restic("check").CombinedOutput(); err != nil {
 		t.Errorf("check: %v\n%s", err, out)
 	}
+}
+
+// Access keys that may not delete: restic cannot remove its own locks, so a
+// cleanup would keep everybody out. The message names the permission.
+func TestStorageThatRefusesToDelete(t *testing.T) {
+	l := newLockWorld(t, "20")
+	ctx := context.Background()
+	s3 := s3test.New(t)
+	spec := l.service("s3svc", backupCreds{Repository: s3.URL, Password: "lock-password", Env: s3test.Env})
+	first := l.mustBackup(spec)
+	if ok, err := l.w.rem.openRepository(ctx, l.tg, spec.Creds); err != nil || !ok {
+		t.Fatalf("%v %v", ok, err)
+	}
+	told := func(what, said string) {
+		t.Helper()
+		for _, want := range []string{"not allowed to delete", "s3:DeleteObject for", "The storage said: User: arn:aws"} {
+			if !strings.Contains(said, want) {
+				t.Errorf("%s: %q is missing in %q", what, want, said)
+			}
+		}
+		if strings.Contains(said, "another restic") || strings.Contains(said, "PID ") {
+			t.Errorf("%s blames somebody else: %q", what, said)
+		}
+	}
+	state := func() remoteBackupState {
+		t.Helper()
+		st, err := l.w.rem.backupState(ctx, l.tg, "s3svc")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st
+	}
+
+	s3.ForbidDelete(true)
+	if _, err := l.w.rem.openRepository(ctx, l.tg, spec.Creds); err == nil {
+		t.Error("the connection test passes")
+	} else {
+		told("connection test", err.Error())
+	}
+	// Backups go on, one after the other, because no cleanup locks them out.
+	for range 2 {
+		l.mustBackup(spec)
+		st := state()
+		if st.LastError != "" || !strings.HasPrefix(st.Warning, "the backup was saved, but ") {
+			t.Errorf("%+v", st)
+		}
+		told("warning", st.Warning)
+	}
+
+	// What an earlier Galactus left: the lock of a cleanup.
+	s3.ForbidDelete(false)
+	l.spec = spec
+	if out, err := l.s3restic("unlock").CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	s3.ForbidDelete(true)
+	if out, err := l.s3restic("forget", "--keep-last", "1", "--prune").CombinedOutput(); err == nil {
+		t.Fatalf("the cleanup worked:\n%s", out)
+	}
+	begin := time.Now()
+	if _, err := l.w.rem.backup(ctx, l.tg, spec, io.Discard); err == nil {
+		t.Error("backed up in spite of the lock")
+	}
+	if d := time.Since(begin); d > 15*time.Second {
+		t.Errorf("waited %v for nothing", d)
+	}
+	if st := state(); !strings.Contains(st.LastError, "nothing was saved: ") {
+		t.Errorf("%+v", st)
+	} else {
+		told("error", st.LastError)
+	}
+	var log bytes.Buffer
+	if err := l.w.rem.restore(ctx, l.tg, spec, first, "", &log); err == nil {
+		t.Error("restored in spite of the lock")
+	}
+	told("restore", lastLine(log.String()))
+
+	// The permission is all it takes.
+	s3.ForbidDelete(false)
+	l.mustBackup(spec)
+	if st := state(); st.LastError != "" || st.Warning != "" {
+		t.Errorf("%+v", st)
+	}
+	if k := s3.Keys("locks/"); len(k) != 0 {
+		t.Errorf("left: %v", k)
+	}
+}
+
+func (l *lockWorld) s3restic(args ...string) *exec.Cmd {
+	c := l.restic(args...)
+	for _, kv := range l.spec.Creds.Env {
+		c.Env = append(c.Env, kv[0]+"="+kv[1])
+	}
+	return c
 }

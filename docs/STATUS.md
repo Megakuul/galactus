@@ -633,8 +633,15 @@ how it behaves is in `docs/cluster.md`, Backups).
 - Servers get the new `backup.sh` by themselves after the control plane is updated,
   without a deployment: the version they were sent includes the script's.
 
-Not run: a lock that becomes stale by age (30 minutes), S3, and **the service that
-reported it ("Shareify")**: its logs cannot be read from a session of this project.
+- **What Shareify had** (the owner, 2026-12-25): its S3 keys were not allowed to
+  delete. Reproduced with restic against a stand-in for S3 that refuses it
+  (`internal/backup/s3test`): backups work until the first cleanup, whose lock
+  stays and blocks all later ones with restic's advice to unlock. Backup, warning,
+  restore and connection test now name the permission, and all is well again once
+  it is given. Only refusals the storage words as denied, forbidden or not
+  authorized are recognised.
+
+Not run: a lock that becomes stale by age (30 minutes) and Amazon itself.
 
 ### Headroom of accounts (D96): what was run
 

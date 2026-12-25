@@ -520,15 +520,22 @@ func (r *runner) backupState(ctx context.Context) (snapshot, warning string, err
 	case res.snapshot == "":
 		return "", "", errors.New("restic did not report a snapshot")
 	}
+	saved := res.snapshot
+	if res.noDelete != "" {
+		return saved, strings.TrimPrefix(warning+"; the backup was saved, but "+mayNotDelete(res.noDelete).Error(), "; "), nil
+	}
 	forget := []string{"forget", "--quiet", "--prune", "--tag", stateTag, "--group-by", "tags"}
 	for _, o := range r.PruneOpts {
 		forget = append(forget, strings.Fields(o)...)
 	}
-	if _, err := lockedRestic(ctx, cleanupWait, repo, r.cache(), forget...); err != nil && len(r.PruneOpts) > 0 {
+	if res, err := lockedRestic(ctx, cleanupWait, repo, r.cache(), forget...); err != nil && len(r.PruneOpts) > 0 {
+		if res.noDelete != "" {
+			err = mayNotDelete(res.noDelete)
+		}
 		// The snapshot exists. With keys that may only add, this is normal.
 		warning = strings.TrimPrefix(warning+"; the backup was saved, but old ones could not be removed: "+err.Error(), "; ")
 	}
-	return res.snapshot, warning, nil
+	return saved, warning, nil
 }
 
 // dump makes a consistent copy of the database while galactusd uses it, or
@@ -570,7 +577,7 @@ func (r *runner) note(how, exit string) error {
 		}
 		st.LastError = "the backup failed (" + how + ")" + unit
 		if exit == strconv.Itoa(resticLocked) {
-			st.LastError = "another restic held the repository for too long, so the backup or the removal of old ones did not run" + unit + ". If that restic was interrupted, its lock expires 30 minutes later and the next backup removes it"
+			st.LastError = "another restic held the repository for too long, so the backup or the removal of old ones did not run" + unit + ". If that restic was interrupted, its lock expires 30 minutes later and the next backup removes it. If this stays, the access keys may not be allowed to delete (on S3: s3:DeleteObject)"
 		}
 	})
 }

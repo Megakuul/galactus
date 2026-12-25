@@ -617,9 +617,9 @@ Make backups of deployed services cope with restic repository locks, so that nob
 
 **Audit:** [x] Backups, cleanup, list, restore and the backup of Galactus itself
 (D120, `docs/cluster.md`, "Backups"). [x] Servers get the new script without a
-deployment. [ ] The message Shareify showed was not seen, and its backup was not
-checked: its logs are not readable from this project. After the update, use
-**Back up now** in Settings > Backups. What was tested is in `docs/STATUS.md`.
+deployment. [x] Shareify: its S3 keys were not allowed to delete; the owner
+fixed that on 2026-12-25 and asked for a clearer error. [x] Every message and
+**Test connection** name the missing permission. What was tested is in `docs/STATUS.md`.
 
 ### Written down as an idea, started 2026-12-24 (where to point the DNS)
 Show clearly in the web console where to point the DNS records of a cluster's domains, always easy to find for a cluster with servers, also before the first deployment: the records to create (name, type, value) with a copy button. For each domain in use, also show whether its DNS currently points to this cluster.

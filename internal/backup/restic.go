@@ -65,6 +65,8 @@ type resticResult struct {
 	// problems are the files restic could not read, said is what it said.
 	problems int
 	said     string
+	// noDelete is what the storage said when it refused to delete something.
+	noDelete string
 }
 
 // restic runs it and reads its messages. The error is for people: what restic
@@ -89,8 +91,12 @@ func restic(ctx context.Context, r core.BackupRepository, cache string, args ...
 				Error    json.RawMessage `json:"error"`
 			}
 			if json.Unmarshal([]byte(line), &m) != nil || m.Type == "" {
-				if line != "" {
+				// Lines of a stack trace are indented or have no spaces.
+				if strings.Contains(line, " ") && !strings.HasPrefix(sc.Text(), "\t") {
 					res.said = line
+				}
+				if m := refusedRE.FindStringSubmatch(line); m != nil {
+					res.noDelete = redact(m[1], r)
 				}
 				continue
 			}
@@ -155,6 +161,15 @@ func holder(said string) string {
 
 var lockRE = regexp.MustCompile(`(?s)already locked.*? by (PID \d+ on \S+) by .*lock was created at (\d+-\d+-\d+ [\d:]+)`)
 
+var refusedRE = regexp.MustCompile(`Remove\(<.*\) failed: (?:client\.RemoveObject: )?(.*(?:[Dd]enied|authorized|orbidden|permi|403).*)`)
+
+// mayNotDelete is told when noDelete is set. restic cannot remove its own
+// locks then: no wait helps, and a cleanup would leave one that keeps
+// everybody out.
+func mayNotDelete(said string) error {
+	return errors.New("the access keys of the backup storage are not allowed to delete, but restic has to remove old backups and its own locks, and a lock that stays blocks backups. Allow it (on S3: s3:DeleteObject for the objects of the bucket) and back up again; nothing has to be unlocked by hand. The storage said: " + said)
+}
+
 // lockedRestic runs restic and waits that long for a lock. Stale ones, which
 // an interrupted restic leaves, are removed meanwhile; those in use never.
 func lockedRestic(ctx context.Context, wait time.Duration, r core.BackupRepository, cache string, args ...string) (resticResult, error) {
@@ -165,8 +180,10 @@ func lockedRestic(ctx context.Context, wait time.Duration, r core.BackupReposito
 		if left <= 0 {
 			return res, fmt.Errorf("%w. If that restic is at work, wait until it is done; if it was interrupted, its lock expires 30 minutes later and the next backup removes it", err)
 		}
-		// Should it fail, the next try says what is wrong.
-		_, _ = restic(ctx, r, cache, "unlock", "--quiet")
+		// Should it fail otherwise, the next try says what is wrong.
+		if u, _ := restic(ctx, r, cache, "unlock", "--quiet"); u.noDelete != "" {
+			return res, mayNotDelete(u.noDelete)
+		}
 		// In use now, stale in a while: it is looked at again every minute.
 		res, err = restic(ctx, r, cache, append([]string{"--retry-lock", min(left, time.Minute).String()}, args...)...)
 	}
@@ -185,13 +202,17 @@ const (
 	saidEmpty = "The storage answers. There is no repository yet: the first backup creates it, and shows whether the access keys may write."
 )
 
-// testRepository opens it, without changing anything.
+// testRepository opens it. The second time it takes a lock and removes it,
+// which shows keys that may not delete before backups fail for it.
 func testRepository(ctx context.Context, r core.BackupRepository, cache string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, testTimeout)
 	defer cancel()
 	res, err := restic(ctx, r, cache, "cat", "config", "--no-lock", "--quiet")
 	switch {
 	case err == nil:
+		if res, _ = restic(ctx, r, cache, "cat", "config", "--quiet"); res.noDelete != "" {
+			return "", fmt.Errorf("the password opens the repository, but %w", mayNotDelete(res.noDelete))
+		}
 		return saidOpens, nil
 	case res.code == resticNoRepository:
 		return saidEmpty, nil
