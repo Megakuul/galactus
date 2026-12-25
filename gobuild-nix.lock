@@ -150,6 +150,9 @@ require = ["github.com/megakuul/galactus/internal/core", "github.com/megakuul/ga
 [package."github.com/megakuul/galactus/internal/backup"]
 dir = "/internal/backup"
 require = ["github.com/megakuul/galactus/internal/config", "github.com/megakuul/galactus/internal/core"]
+[package."github.com/megakuul/galactus/internal/backup/s3test"]
+dir = "/internal/backup/s3test"
+require = []
 [package."github.com/megakuul/galactus/internal/bus"]
 dir = "/internal/bus"
 require = ["github.com/megakuul/galactus/internal/core"]
