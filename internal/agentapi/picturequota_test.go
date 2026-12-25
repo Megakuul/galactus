@@ -39,7 +39,7 @@ func TestPictureWatch(t *testing.T) {
 }
 
 func TestReadPictureAnswer(t *testing.T) {
-	as := []core.Account{{ID: "a", Label: "Main"}, {ID: "b", Label: "Second"}, {ID: "b2", Label: "Second"}, {ID: "n", Label: "Not mine"}}
+	as := []core.Account{{ID: "a", Label: "Main"}, {ID: "b", Label: "Second"}, {ID: "b2", Label: "Second"}, {ID: "n", Label: "Not mine"}, {ID: "w", Label: "Work"}}
 	for _, c := range []struct {
 		answer  string
 		options []string
@@ -57,6 +57,12 @@ func TestReadPictureAnswer(t *testing.T) {
 		{"Second or Not mine", []string{"Second", "Not mine"}, "", false},
 		{"not Second", []string{"Second"}, "", false},
 		{"Second, but only tomorrow", []string{"Second"}, "", false},
+		{"leave Work alone", []string{"Work"}, "", false},
+		{"anything except Work", []string{"Second", "Work"}, "", false},
+		{"I will do the work myself", []string{"Work"}, "", false},
+		{"stop using Work", []string{"Work"}, "", false},
+		{"nimm Work bitte", []string{"Work"}, "w", false},
+		{"go on with the Work account", []string{"Work"}, "w", false},
 		{"what is Second?", []string{"Second"}, "", false},
 		{"take Main", []string{"Second"}, "", false}, // not offered
 		{"no", []string{"Second"}, "", true},

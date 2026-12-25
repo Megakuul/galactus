@@ -94,8 +94,8 @@ func (ss *session) chosenAccount(ctx context.Context, questionID string, as []co
 // likely in.
 var (
 	yesWords    = strings.Fields("yes y yep yeah ja jo ok okay sure please bitte go ahead on do it")
+	takeWords   = append(strings.Fields("take use pick choose try with the account nimm nehme verwende benutze benutz mit dem das den konto weiter mach"), yesWords...)
 	noWords     = strings.Fields("no n nope nah nein nö thanks danke stop without ohne")
-	doubtWords  = strings.Fields("no not don't dont never nope without nein nicht kein keine keinen ohne but only if unless when until later tomorrow aber nur wenn falls erst später morgen or oder")
 	answerWords = regexp.MustCompile(`[\p{L}\p{N}']+`)
 )
 
@@ -123,14 +123,13 @@ func readPictureAnswer(q core.Question, as []core.Account) (accountID string, no
 		return answerWords.FindAllString(strings.ToLower(strings.ReplaceAll(s, "’", "'")), -1)
 	}
 	said := words(answer)
-	only := func(of []string) bool {
-		return len(said) > 0 && !slices.ContainsFunc(said, func(w string) bool { return !slices.Contains(of, w) })
+	only := func(ws, of []string) bool {
+		return !slices.ContainsFunc(ws, func(w string) bool { return !slices.Contains(of, w) })
 	}
-	if only(noWords) {
+	if len(said) > 0 && only(said, noWords) {
 		return "", true
 	}
-	// Longer names first, so that "Main (2)" is not taken for "Main". What a
-	// name says is no doubt about it.
+	// Longer names first, so that "Main (2)" is not taken for "Main".
 	names := slices.SortedFunc(maps.Keys(offered), func(a, b string) int {
 		return cmp.Or(len(b)-len(a), strings.Compare(a, b))
 	})
@@ -145,15 +144,19 @@ func readPictureAnswer(q core.Question, as []core.Account) (accountID string, no
 		}
 		found, rest = name, strings.ReplaceAll(rest, w, " | ")
 	}
-	if strings.Contains(answer, "?") || slices.ContainsFunc(strings.Fields(rest), func(w string) bool { return slices.Contains(doubtWords, w) }) {
+	if strings.Contains(answer, "?") {
 		return "", false
 	}
+	// "leave Work alone" names Work too: every other word must be consent.
 	if found != "" {
-		return offered[found], false
+		if only(strings.Fields(strings.ReplaceAll(rest, "|", " ")), takeWords) {
+			return offered[found], false
+		}
+		return "", false
 	}
 	// A yes is clear when one account was offered, whether or not it is
 	// still there.
-	if len(q.Options) == 2 && len(names) == 1 && only(yesWords) {
+	if len(q.Options) == 2 && len(names) == 1 && len(said) > 0 && only(said, yesWords) {
 		return offered[names[0]], false
 	}
 	return "", false
