@@ -1375,5 +1375,5 @@ the requests.
   `internal/project/worksize_test.go`, `TestCheckedWork` in `internal/e2e`.
 - The real Claude Code 2.1.354 with the session's hook: a file was not written
   while a brief was due, and was once it was filed.
-- **Not run:** Codex and Antigravity with real accounts; the session tests that
-  need bubblewrap, which the nodes' containers refuse a hostname.
+- The session tests that need bubblewrap ran on the server, inside a session.
+- **Not run:** Codex and Antigravity with real accounts.

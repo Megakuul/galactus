@@ -38,6 +38,7 @@ package project
 // with repo.git's objects (ours) as alternate.
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -46,6 +47,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/megakuul/galactus/internal/core"
@@ -102,11 +104,14 @@ func (s *Service) snapshot(ctx context.Context, p core.Project, root *os.Root, d
 	if err != nil {
 		return "", err
 	}
+	// Packs last: git in the session may be repacking, and an object that is
+	// gone as a file by then is in a pack.
+	slices.SortFunc(top, func(a, b string) int { return cmp.Compare(len(a), len(b)) })
 	for _, d := range top {
 		switch {
 		case len(d) == 2 && isHexStr(d):
 			names, err := readDirNames(src, d)
-			if err != nil {
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return "", err
 			}
 			keep := map[string]bool{}
