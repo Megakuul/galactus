@@ -456,7 +456,6 @@ type claudeLine struct {
 	// system/model_refusal_no_fallback, system/model_refusal_fallback
 	Trigger         string `json:"trigger"`
 	RefusalCategory string `json:"api_refusal_category"`
-	RefusalReason   string `json:"api_refusal_explanation"`
 	// system/api_retry, system/permission_denied
 	Attempt    int    `json:"attempt"`
 	MaxRetries int    `json:"max_retries"`
@@ -566,7 +565,7 @@ func (p *claudeParser) Line(line []byte) Output {
 			// With a fallback, an older model goes on with the turn. That
 			// also happens when a model is overloaded or gone.
 			if parent == "" && (l.Trigger == "" || l.Trigger == "refusal") {
-				p.refusal = firstNonEmpty(HarmlessRefusal(l.RefusalReason), l.RefusalCategory, RefusalUnnamed)
+				p.refusal = firstNonEmpty(l.RefusalCategory, RefusalUnnamed)
 			}
 		case "background_tasks_changed":
 			var raw []struct {

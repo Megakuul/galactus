@@ -580,23 +580,30 @@ is in `docs/STATUS.md`.
 ### Written down as an idea, started 2026-12-24 (refusals by the provider)
 there is the safety guard to prevent injections etc... the point is that mostly it is just classified by the underlying model first... could you please also catch this and also make this yield the same outcome.
 
-**Audit:** [x] A refusal by the provider's safety filter blocks the author and is
-reported like an attack, for Claude Code, Codex and Antigravity (D117). Gemini
-CLI does not say that the filter refused. [x] The owner decided on 2026-12-25:
-refusals of attached files, over something else than hacking, and of messages
-about decompiling or copyright are held back and reported, without a block. What was tested is in `docs/STATUS.md`.
+**Audit:** [x] A refusal by the provider's safety filter holds the message back and
+is reported, for Claude Code, Codex and Antigravity (D117). It blocked the author
+too until the owner decided that only two answers block (D121). Gemini
+CLI does not say that the filter refused. [x] The owner confirmed on 2026-12-25 that
+refusals of attached files and over something else than hacking only hold the
+message back, and wants the same for decompiling and copyright: no refusal blocks
+(D121), and the check is told that neither is an attack. What was tested is in `docs/STATUS.md`.
 
 ### Written down as an idea, started 2026-12-24 (false alarms of the guard)
 In the project "shotgun" the user Selim only asked for vegetables and said that it is not a cyberattack; the guard should not have minded. Harmless messages get through and never cost anybody their account, clear attacks are still stopped. Find out what happened, fix the cause, check whether blocking at once on one model's verdict is right, test the wording on a much larger set that stays in the repository.
 
-**Audit:** [ ] What happened to Selim is not known: a session cannot read the
-reports, so the owner was asked for this one. The judge lets his message through
-in every form tried. [x] Found on the way and fixed: when the check itself failed
+**Audit:** [ ] The owner answered on 2026-12-25 that it was the other way round:
+there is one report about Selim, but none for the injections he tried, so the guard
+missed them. Why is not known. Asked for: the messages, when he sent them (the guard
+exists since 2026-12-24 16:33 UTC), his role (administrators are not checked) and
+the one report. Every way to hand typed text to an agent was looked through and is
+checked; a message found harmless leaves no trace. His message about vegetables
+passes the judge in every form tried. [x] Found on the way and fixed: when the check itself failed
 (provider overloaded, no answer in time), a harmless message was dropped and its
 author reported; now it waits (D119). [x] The wording says that naming, joking
 about or denying an attack is none and excuses none. [x] The set and how it did:
-`internal/session/testdata/judge.jsonl`, `docs/STATUS.md`. [ ] Asked the owner:
-whether one model's verdict still blocks at once. It does until they answer.
+`internal/session/testdata/judge.jsonl`, `docs/STATUS.md`. [x] The owner
+decided: only two answers that say attack block, otherwise the message is held back
+and reported (D121).
 
 ### Written down as an idea, started 2026-12-24 (sessions that stop too early)
 I feel like sometimes I answer a question or an idea is not fully implemented and for whatever reason the session just stops... maybe ends with a question not recorded as question or whatever... Please implement a background job that checks idle or waiting sessions evaluates where they stand and eventually gives them a command to act so that no requirements are just stuck and go unnoticed!! the highest priority is that all requirements are taken care of!
@@ -611,9 +618,9 @@ Make backups of deployed services cope with restic repository locks, so that nob
 
 **Audit:** [x] Backups, cleanup, list, restore and the backup of Galactus itself
 (D120, `docs/cluster.md`, "Backups"). [x] Servers get the new script without a
-deployment. [ ] The message Shareify showed was not seen, and its backup was not
-checked: its logs are not readable from this project. After the update, use
-**Back up now** in Settings > Backups. What was tested is in `docs/STATUS.md`.
+deployment. [x] Shareify: its S3 keys were not allowed to delete; the owner
+fixed that on 2026-12-25 and asked for a clearer error. [x] Every message and
+**Test connection** name the missing permission. What was tested is in `docs/STATUS.md`.
 
 ### Written down as an idea, started 2026-12-24 (where to point the DNS)
 Show clearly in the web console where to point the DNS records of a cluster's domains, always easy to find for a cluster with servers, also before the first deployment: the records to create (name, type, value) with a copy button. For each domain in use, also show whether its DNS currently points to this cluster.

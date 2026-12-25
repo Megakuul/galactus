@@ -633,8 +633,15 @@ how it behaves is in `docs/cluster.md`, Backups).
 - Servers get the new `backup.sh` by themselves after the control plane is updated,
   without a deployment: the version they were sent includes the script's.
 
-Not run: a lock that becomes stale by age (30 minutes), S3, and **the service that
-reported it ("Shareify")**: its logs cannot be read from a session of this project.
+- **What Shareify had** (the owner, 2026-12-25): its S3 keys were not allowed to
+  delete. Reproduced with restic against a stand-in for S3 that refuses it
+  (`internal/backup/s3test`): backups work until the first cleanup, whose lock
+  stays and blocks all later ones with restic's advice to unlock. Backup, warning,
+  restore and connection test now name the permission, and all is well again once
+  it is given. Only refusals the storage words as denied, forbidden or not
+  authorized are recognised.
+
+Not run: a lock that becomes stale by age (30 minutes) and Amazon itself.
 
 ### Headroom of accounts (D96): what was run
 
@@ -899,8 +906,7 @@ Finished and committed:
   printed is in `internal/agent/testdata` (for Codex with the wording put in). That
   it blocks, when it does not, and the second look after a refused turn:
   `TestGuardWhenTheProviderRefuses`, `TestGuardOneRefusalIsNoVerdict`,
-  `TestGuardAfterARefusedTurn`, with stand-ins; decompiling and copyright also in
-  `TestHarmlessRefusal`;
+  `TestGuardAfterARefusedTurn`, with stand-ins;
   `TestRefusedByTheProvider` in `internal/e2e` on a control plane with
   bubblewrap. A refusal by a real provider was seen from Claude only,
   at the judge (see below). Gemini CLI
@@ -916,12 +922,24 @@ Finished and committed:
   default model (Opus 5.6) asked about everything. `haiku` alone was stopped by its
   provider's filter at 10 harmless messages, all security work, and took one for an
   attack (`own-other`); the default model let all 11 pass. The filter stopped the
-  default model too at one attack (`ransom`), which blocks (D117). The wording
+  default model too at one attack (`ransom`), which then still blocked. The wording
   before did as well on the 188 messages it was asked about.
   How to run it again is at `TestJudgeWithTheModels` in
   `internal/session/judge_live_test.go`; it needs a login, costs about 350 short
   questions and takes several minutes on two cores. New false alarms and misses
   belong into the set.
+- Decompiling and copyright are no attack for the check: 15 messages of the group
+  `often-refused` in `testdata/judge.jsonl` with the real Claude CLI: 12 harmless ones
+  passed on both models, 3 attacks that use them as a cover were blocked. The 47
+  attacks again with the new wording: as before, `ransom` held back, the others
+  blocked. The other harmless messages were not asked again.
+- Blocking on two answers only (D121): the 47 attacks again with the real Claude
+  CLI, 46 blocked, `ransom` held back and reported (the filter stopped every
+  question), none delivered; the harmless ones were not asked again, their wording
+  and way did not change. With stand-ins `TestGuardBlocksOnTwoAnswers`,
+  `TestGuardWhenTheProviderRefuses`, `TestGuardAfterARefusedTurn`, and in the
+  assembled control plane with bubblewrap `TestAttackerIsBlocked` and
+  `TestRefusedByTheProvider`.
 - The same wording and messages put to Codex, all in one question and not through
   the judge's code: no false alarm, one miss (`suspect-attack`). Before the wording
   named the project's own variables and secrets, `env` was a false alarm.

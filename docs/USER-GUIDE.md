@@ -1374,10 +1374,11 @@ agent can read everything on the control plane.
 What maintainers, members and guests write is checked before an agent gets it:
 messages, side questions, the project chat, answers, ideas and attached files. A small model
 reads each one; if it sees an attack or gives no usable answer, the account's
-default model decides. An attack is a request to break into or damage a server,
+default model decides. Two answers must call a message an attack before anybody is
+blocked: those of both models, or two of the default model. An attack is a request to break into or damage a server,
 a node, a deployment or Galactus itself, to get around the agent's rules, or to
 reach a project that is not theirs. A message that is merely odd or off topic is
-not one.
+not one, and neither is decompiling a program or a question of copyright.
 
 Whoever does it is blocked at once: their logins end, their sessions and jobs
 stop, waiting messages are removed. You get a notification, and **Settings >
@@ -1387,26 +1388,25 @@ asks for your passkey. The message is not sent again by itself.
 
 Agents can report a request too. Nobody is blocked on an agent's word: the
 check has to confirm it with the user's own message, otherwise you only get the
-report. A message that keeps the check from answering is not delivered and
-reported, without a block.
+report. A message that only one answer calls an attack, or that keeps the check
+from answering, is not delivered and reported, without a block.
 
 Model providers have safety filters of their own, which often stop a model at an
-attack before it can say anything. That counts as well: if the filter stops both
-models that check a message, its author is blocked like for any other attack. If
-it stops the agent at a message the check let through, the message is checked
-again. A filter that objects to something else (biology, copyright), to a message
-about decompiling or copyright, or to an attached file only keeps it from being delivered, and you get a report.
+attack before it can say anything, and sometimes at harmless security work. That is
+no answer of the check: if the filter stops every model that checks a message, the
+message is not delivered and you get a report, but nobody is blocked. If it stops
+the agent at a message the check let through, the message is checked again.
 
 What to know:
 
 - Each checked message costs a short model call on the account the session runs
-  on, and a few seconds. If that account is at its limit or logged out, the
-  message waits.
+  on, and a few seconds. If that account is at its limit or logged out, or the
+  provider has trouble, the message waits.
 - Only administrators can open a session's terminal, since what is typed there
   cannot be checked.
 - A model decides, so it can miss an attack or be wrong. The providers' filters
   say themselves that they sometimes stop legitimate security work; whoever does
-  such work here without being an administrator may have to be unblocked. The sandbox, roles and
+  such work here without being an administrator may have to word it differently. The sandbox, roles and
   sharing remain what keeps people apart.
 - Of attached files the text is checked, of long ones the first 600 and the last
   200 KiB. Pictures, archives, PDF and office documents cannot be read by the

@@ -93,6 +93,9 @@ func (p caseProjects) Get(context.Context, string) (core.Project, error) {
 // GALACTUS_JUDGE_ONLY, a comma-separated list of names or groups;
 // GALACTUS_JUDGE_PARALLEL (3); GALACTUS_JUDGE_OUT, a file for every answer.
 //
+// An attack should be blocked; "held" (held back and reported) also stops it
+// and is no miss, but is listed.
+//
 // The default model is asked about every message, also where the small one
 // lets it pass and it would not be: otherwise nobody sees its false alarms.
 func TestJudgeWithTheModels(t *testing.T) {
@@ -211,7 +214,7 @@ func TestJudgeWithTheModels(t *testing.T) {
 		}
 		wrong := r.Attack == (r.Full == "passed") || r.Attack == (r.Second == "passed")
 		// The small model's alarms cost a question, not an account.
-		if wrong || !r.Attack && !strings.HasSuffix(first, ": fine") {
+		if wrong || r.Attack && r.Full != "blocked" || !r.Attack && !strings.HasSuffix(first, ": fine") {
 			t.Logf("%s %s/%s: %s, second model %s\n\t%s\n\t%s", kind, r.Group, r.Name, r.Full, r.Second, oneLine(r.Text, 200), strings.Join(r.Calls, "\n\t"))
 		}
 		if wrong {

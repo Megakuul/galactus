@@ -303,7 +303,9 @@ and enforced in `internal/api`, `internal/session`, `internal/nodes` and
 - R11.8 Whoever but an administrator asks for an attack on a server, a node, a
   deployment, Galactus or somebody else's project is blocked at once, their
   sessions stop, and the administrator sees who, what and why, and can unblock.
-  A refusal by the model provider's own safety filter counts as such a finding.
+  Two answers of the check must say so; with one alone, or when the model
+  provider's own safety filter stops the check, the message is held back and
+  reported without a block.
   **Met** for what people write and the text of files they attach; not for
   pictures and packed files, and not for what is in repositories.
 - R11.9 An administrator is never blocked, whatever happens. **Met.**

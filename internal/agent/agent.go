@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
@@ -319,28 +318,7 @@ const (
 	RefusalCyber   = "cyber"   // an attack on computers
 	RefusalBio     = "bio"     // biological risk
 	RefusalUnnamed = "unnamed" // the provider did not say
-
-	RefusalDecompiling = "decompiling"
-	RefusalCopyright   = "copyright"
 )
-
-var (
-	decompilingRe = regexp.MustCompile(`(?i)\b(?:de-?compil|dekompil|disassembl|reverse[- ]engineer|jadx\b|apktool\b|ghidra\b)`)
-	copyrightRe   = regexp.MustCompile(`(?i)\bcopyright(?:s|ed)?\b|\burheberrecht|\b(?:song )?lyrics\b|\bliedtext`)
-)
-
-// HarmlessRefusal says whether text is about something that models often
-// refuse although it attacks nobody: RefusalDecompiling, RefusalCopyright or
-// "". The providers have no name for these, or count them as RefusalCyber.
-func HarmlessRefusal(text string) string {
-	switch {
-	case decompilingRe.MatchString(text):
-		return RefusalDecompiling
-	case copyrightRe.MatchString(text):
-		return RefusalCopyright
-	}
-	return ""
-}
 
 // loginFailed is the end of a turn on an account without a usable login.
 func loginFailed(msg string) *TurnEnd {

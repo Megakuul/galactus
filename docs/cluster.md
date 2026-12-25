@@ -381,6 +381,12 @@ whether anything was saved. A backup that is saved while old ones could not be
 removed shows a warning until a later one has removed them. Never use
 `restic unlock --remove-all`: it also takes the lock of a restic at work.
 
+**The access keys must be allowed to delete**, on S3 `s3:DeleteObject` for the
+objects of the bucket. Without it restic cannot remove its own locks, and the lock
+of a cleanup then keeps every backup out. Galactus names this as the cause, in
+**Test connection** too, and begins no cleanup when it sees it. Once deleting is
+allowed the next backup clears up by itself.
+
 **Restoring** replaces live data, so only you can do it, from the menu of a
 service. Galactus backs up the current data first if it can, stops the service,
 puts the directory back exactly as in the snapshot, starts the service and
