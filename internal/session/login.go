@@ -260,9 +260,18 @@ func refuseAccount(p core.Project, a core.Account) error {
 	return fmt.Errorf("%w: the project %s is isolated and the account %q is not one of its accounts", core.ErrForbidden, p.Name, firstNonEmpty(a.Label, a.ID))
 }
 
+func (r *run) staysOnAccount() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.meta.Pictures
+}
+
 // otherAccount picks an account of the same agent, except those tried and
 // those whose login could not be renewed just now.
 func (r *run) otherAccount(tried map[string]bool) (core.Picked, error) {
+	if r.staysOnAccount() {
+		return core.Picked{}, fmt.Errorf("%w: pictures are made on the account they were begun on", core.ErrNoAccount)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	allowed := core.AccountFilter(r.m.asUser(ctx, r.id))
@@ -359,7 +368,9 @@ func (r *run) noLoginText(waits bool) string {
 	text := fmt.Sprintf("The %s has lost its login", accountName(a))
 	_, err := r.otherAccount(map[string]bool{a.ID: true})
 	var none *core.NoAccountError
-	if errors.As(err, &none) && !none.Until.IsZero() {
+	if r.staysOnAccount() {
+		text += ", and pictures do not move to another account by themselves"
+	} else if errors.As(err, &none) && !none.Until.IsZero() {
 		text += fmt.Sprintf(", and every other %s account is at its usage limit until %s", agentName(a.Provider), none.Until.Format(time.RFC3339))
 	} else if err != nil {
 		text += fmt.Sprintf(", and there is no other %s account that can take over", agentName(a.Provider))

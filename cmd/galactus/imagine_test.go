@@ -187,7 +187,7 @@ func TestImagineRefused(t *testing.T) {
 
 	// No capacity at Google is no refusal: nothing is recorded or asked.
 	s.paint = func(string) string {
-		return "HTTP 503: No capacity available for model gemini-nano-banana-3 on the server"
+		return "IMAGE ERROR: HTTP 429 RESOURCE_EXHAUSTED: No capacity available for model gemini-nano-banana-3 on the server"
 	}
 	if code, _, errOut := imagine(); code != wire.ExitUnavailable || !strings.Contains(errOut, `"Main"`) || !strings.Contains(errOut, "No capacity") {
 		t.Fatalf("no capacity: exit %d %s", code, errOut)
@@ -196,13 +196,27 @@ func TestImagineRefused(t *testing.T) {
 		t.Fatal("a lack of capacity was recorded as a used up quota")
 	}
 
+	// Words about quotas in the description of a picture are none of Google's.
+	s.paint = func(string) string {
+		draw("1.jpg")
+		draw("2.jpg")
+		return "1.jpg: a dashboard that says \"weekly quota used up\"\n2.jpg: image limit reached"
+	}
+	if code, _, errOut := imagine(); code != 0 {
+		t.Fatalf("a description about quotas: exit %d %s", code, errOut)
+	}
+	if as, _ := pool.List(context.Background()); !as[0].Usage.PicturesUntil.IsZero() {
+		t.Fatal("a description was recorded as a used up quota")
+	}
+	os.RemoveAll(dir)
+
 	// One picture, then the quota is gone: the user is asked, nothing switches.
 	s.paint = func(string) string {
 		draw("1.jpg")
-		return "You have exhausted your quota on this model. Resets in 5d 3h"
+		return "1.jpg: a desert\nIMAGE ERROR: You have exhausted your quota on this model. Resets in 5d 3h"
 	}
 	code, out, errOut := imagine()
-	if code != wire.ExitNotAnswered || out != "looks/1.jpg\n" || len(s.starts) != 2 {
+	if code != wire.ExitNotAnswered || out != "looks/1.jpg\n" || len(s.starts) != 3 {
 		t.Fatalf("refused: exit %d %q after %d starts: %s", code, out, len(s.starts), errOut)
 	}
 	contains(t, "refusal", errOut, `"Main" has no pictures left (resets `, `"Second": may have pictures left`, "website", "exhausted your quota")
@@ -245,7 +259,7 @@ func TestImagineRefused(t *testing.T) {
 
 	// All refused: every account with its reset, and no question.
 	os.RemoveAll(dir)
-	s.paint = func(string) string { return "image quota exceeded" }
+	s.paint = func(string) string { return "IMAGE ERROR: image quota exceeded" }
 	code, _, errOut = imagine("--question", qs[0].ID)
 	if code != wire.ExitUnavailable {
 		t.Fatalf("all refused: exit %d %s", code, errOut)
@@ -253,6 +267,17 @@ func TestImagineRefused(t *testing.T) {
 	contains(t, "all refused", errOut, `"Second" has no pictures left (Google named no reset time`, `"Main": no pictures left, resets `)
 	if open, _ := h.inbox.Open(context.Background(), "p1"); len(open) != 0 {
 		t.Errorf("asked with nothing to choose: %+v", open)
+	}
+
+	// Without a time from Google the question does not make one up.
+	pool.as[1].Usage = core.Usage{}
+	pool.as[0].Usage = core.Usage{}
+	if code, _, errOut = imagine(); code != wire.ExitNotAnswered {
+		t.Fatalf("no time: exit %d %s", code, errOut)
+	}
+	open, _ := h.inbox.Open(context.Background(), "p1")
+	if len(open) != 1 || !strings.Contains(open[0].Text, "did not say when") || strings.Contains(open[0].Text, "until") {
+		t.Fatalf("question without a time: %+v", open)
 	}
 
 	// "Go on without" opens no account.

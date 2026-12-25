@@ -21,6 +21,11 @@ func TestPictureLimit(t *testing.T) {
 	}{
 		// Seen on 2026-12-25: no quota problem, whatever account asks.
 		{"image failed to generate: transport error (Unavailable, HTTP 503): No capacity available for model gemini-nano-banana-3 on the server: UNAVAILABLE (code 503): No capacity available for model gemini-nano-banana-3 on the server", false, time.Time{}},
+		{"HTTP 429: No capacity available for model gemini-nano-banana-3 on the server: RESOURCE_EXHAUSTED (code 429)", false, time.Time{}},
+		{"Error 429 RESOURCE_EXHAUSTED: The model is overloaded. Please try again later.", false, time.Time{}},
+		{"MODEL_CAPACITY_EXHAUSTED: RESOURCE_EXHAUSTED, retryDelay:39s", false, time.Time{}},
+		{"Error 429 Status: RESOURCE_EXHAUSTED retryDelay:30s", false, time.Time{}},
+		{"No capacity left for you: You have exhausted your quota on this model. Resets in 5d 3h", true, now.Add(123 * time.Hour)},
 		{"The picture shows a tank. It was refused by nobody.", false, time.Time{}},
 		{"blocked by content safety filters", false, time.Time{}},
 		{"I made 1.jpg.", false, time.Time{}},

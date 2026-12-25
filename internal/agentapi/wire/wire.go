@@ -564,6 +564,15 @@ type PictureAccount struct {
 	Guess   bool      `json:"guess,omitempty"`
 }
 
+// PictureGuess is after how long a refused account is worth another try if
+// Google named no time.
+const PictureGuess = 6 * time.Hour
+
+// PictureErrorMark begins the line in which an agent that makes pictures
+// repeats the error of its image tool. Nothing else it writes is taken for
+// one: its descriptions can be about quotas and limits too.
+const PictureErrorMark = "IMAGE ERROR:"
+
 // PictureAccount.State
 const (
 	PicturesOpen      = "open"        // may have pictures left

@@ -1079,6 +1079,9 @@ func (e *NoAccountError) Unwrap() error { return ErrNoAccount }
 type PicturesRefusedError struct{ Account Account }
 
 func (e *PicturesRefusedError) Error() string {
+	if e.Account.Usage.PicturesGuess {
+		return fmt.Sprintf("the %s account %q was refused more pictures, without a time when it makes some again", e.Account.Provider, e.Account.Label)
+	}
 	return fmt.Sprintf("the %s account %q has no pictures left until %s", e.Account.Provider, e.Account.Label, e.Account.Usage.PicturesUntil.UTC().Format(time.RFC3339))
 }
 func (e *PicturesRefusedError) Unwrap() error { return ErrNoAccount }

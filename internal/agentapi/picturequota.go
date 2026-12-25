@@ -22,10 +22,6 @@ import (
 // (D135). So the refusal goes back with the accounts that are left, `galactus
 // imagine` asks the user, and only their answer opens the next one.
 
-// pictureGuess is when a refused account is worth another try if Google named
-// no reset time.
-const pictureGuess = 6 * time.Hour
-
 // myAccounts are the accounts of a kind that the session's user and its
 // project may use and that are switched on.
 func (ss *session) myAccounts(ctx context.Context, kind core.AgentKind) ([]core.Account, error) {
@@ -132,7 +128,7 @@ func (ss *session) recordPictures(ctx context.Context, a core.Account, limit *ag
 	case limit != nil && limit.Until.After(now):
 		u.PicturesUntil = limit.Until
 	case limit != nil:
-		u.PicturesUntil, u.PicturesGuess = now.Add(pictureGuess), true
+		u.PicturesUntil, u.PicturesGuess = now.Add(wire.PictureGuess), true
 	case made && a.Usage.PicturesUntil.After(now):
 		u.PicturesUntil = now
 	default:
@@ -146,7 +142,8 @@ func (ss *session) recordPictures(ctx context.Context, a core.Account, limit *ag
 }
 
 // pictureWatch collects from a delegate's events whether its image tool was
-// refused and whether it made a picture.
+// refused and whether it made a picture. Only what the image tool said counts,
+// itself or repeated by the agent behind wire.PictureErrorMark.
 type pictureWatch struct {
 	limit *agent.Limit
 	made  bool
@@ -175,15 +172,24 @@ func (p *pictureWatch) see(e core.Event) {
 		}
 		return
 	case core.EventToolResult:
+		if !p.image[d.ID] {
+			return
+		}
 		if !d.IsError {
-			p.made = p.made || p.image[d.ID]
+			p.made, p.limit = true, nil // whatever was refused before works again
 			return
 		}
 		if json.Unmarshal(d.Output, &text) != nil {
 			text = string(d.Output)
 		}
 	case core.EventAssistant:
-		text = d.Text
+		_, said, ok := strings.Cut(d.Text, wire.PictureErrorMark)
+		if !ok {
+			return
+		}
+		text, _, _ = strings.Cut(strings.TrimSpace(said), "\n\n")
+	default:
+		return
 	}
 	if l := agent.PictureLimit(text, time.Now()); l != nil && (p.limit == nil || p.limit.Until.IsZero()) {
 		p.limit = l

@@ -7,12 +7,22 @@ import (
 	"time"
 )
 
-// What Google said was refused for lack of quota, as opposed to a lack of
-// capacity ("No capacity available for model gemini-nano-banana-3 on the
-// server", seen on 2026-12-25), which passes by itself and says nothing about
-// the account. The wording of a refused picture quota was not recorded when
+// A sentence that says a quota is gone. The wording of a refused picture quota was not recorded when
 // it was seen, so this takes any sentence that says a quota is gone.
 var pictureQuotaRe = regexp.MustCompile(`(?i)\bquota\b[^.\n]{0,80}\b(exceeded|exhausted|reached|used up|depleted)|\b(exceeded|exhausted|reached|used up|hit|depleted)\b[^.\n]{0,80}\b(quota|(image|picture)s? (generation )?limit)|\b(image|picture)s? (generation )?limit\b[^.\n]{0,40}\b(exceeded|reached|exhausted)`)
+
+// Google short of capacity ("No capacity available for model
+// gemini-nano-banana-3 on the server", seen on 2026-12-25) passes by itself and
+// says nothing about the account. It comes with the same codes as a used-up
+// quota (429, RESOURCE_EXHAUSTED), so next to it only a sentence counts.
+var (
+	noCapacityRe = regexp.MustCompile(`(?i)\b(no|not enough|insufficient|out of|lack of) (\w+ )?capacity\b|CAPACITY_EXHAUSTED|\bcapacity\b[^.\n]{0,40}\bexhausted|\boverloaded\b|\bhigh (demand|load|traffic)\b`)
+	quotaGoneRe  = regexp.MustCompile(`(?i)QUOTA_EXCEEDED|QUOTA_EXHAUSTED|reached your quota limit|exhausted your quota|exceeded your current quota|AI credits balance is too low|prepaid balance is insufficient`)
+)
+
+// minPictureReset: what lifts sooner is a limit on the rate of requests, to be
+// waited for and no reason to ask for another account.
+const minPictureReset = 10 * time.Minute
 
 var (
 	resetWordRe  = regexp.MustCompile(`(?i)reset|refresh|retry|try again|available again|renew|lifts?\b|\buntil\b`)
@@ -36,12 +46,18 @@ func PictureLimit(text string, now time.Time) *Limit {
 	if at == nil {
 		return nil
 	}
+	if noCapacityRe.MatchString(text) && !quotaGoneRe.MatchString(text) && !pictureQuotaRe.MatchString(text) {
+		return nil
+	}
 	line := text[strings.LastIndexByte(text[:at[0]], '\n')+1:]
 	l := &Limit{Message: strings.TrimSpace(firstLine(line))}
 	if r := []rune(l.Message); len(r) > 500 {
 		l.Message = string(r[:500]) + "…"
 	}
 	if t := pictureReset(text, now); t.After(now) && t.Before(now.Add(maxPictureReset)) {
+		if t.Before(now.Add(minPictureReset)) {
+			return nil
+		}
 		l.Until = t
 	}
 	return l

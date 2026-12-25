@@ -1396,7 +1396,9 @@ the requests.
   refusals. Google's help says each product has its own limits; it states none
   for pictures in Antigravity.
 - Stand-ins: refusal, question, pick, only the missing picture, all refused,
-  going on against the answer (`TestImagineRefused`).
+  going on against the answer (`TestImagineRefused`); capacity and rate errors,
+  descriptions that mention quotas, a lost login while pictures are made
+  (`TestPictureLimit`, `TestPictureWatch`, `TestLostLoginPicturesStay`).
 - The note on the account's card, by its text in headless Chromium against the
   demo server; its look was not judged.
 - **Not run:** a real refused picture quota with this version, a pick between two

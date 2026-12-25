@@ -288,8 +288,12 @@ func (a *app) picturesRefused(c *client, res wire.DelegateResult, dir string) in
 		fmt.Fprintln(a.stderr, "galactus: no other Google account this project may use has pictures left. Describe the directions in words and ask with those")
 		return wire.ExitUnavailable
 	}
+	text := fmt.Sprintf("Google makes no more pictures on %q until %s.", res.Account, r.Until.UTC().Format("2 Jan 15:04 MST"))
+	if r.Guess {
+		text = fmt.Sprintf("Google refused more pictures on %q (%s) and did not say when it makes some again.", res.Account, r.Until.Add(-wire.PictureGuess).UTC().Format("2 Jan 15:04 MST"))
+	}
 	ask := wire.AskRequest{Recommended: waitOption,
-		Text:    fmt.Sprintf("Google makes no more pictures on %q until %s. Go on with another account?", res.Account, r.Until.UTC().Format("2 Jan 15:04 MST")),
+		Text:    text + " Go on with another account?",
 		Details: "Google counts pictures in Antigravity per account and apart from text and from the Gemini website. Google's staff say that changing accounts automatically to get past a limit is not allowed, so Galactus asks every time."}
 	for _, x := range open[:min(len(open), wire.MaxQuestionOptions-1)] {
 		ask.Options, ask.OptionNotes = append(ask.Options, x.Account), append(ask.OptionNotes, x.Plan)
@@ -342,8 +346,8 @@ func imaginePrompt(prompt string, n int, todo []int, variants, refs []string, as
 Copy each result into the directory %s (from the root of the working tree) and name it by its number and its real type: 1.jpg, 2.jpg and so on. Copy a picture as soon as it is made.
 Look at every picture; make one again, once, if it misses the description or has obvious faults.
 Change nothing else in the working tree: no code, no documents, no commits. The project's notes on memory files do not apply to this task.
-Never draw a picture with code, and never use one from elsewhere. If the tool is missing or fails, stop and give its error word for word, with the time it names.
-End with one line per picture that says what it shows.`, dir)
+Never draw a picture with code, and never use one from elsewhere. If the tool is missing or fails, stop.
+End with one line per picture that says what it shows. If the tool failed, add as the very last line %s followed by its error word for word on that same line, with the time it names. Write that line only for an error of the tool.`, dir, wire.PictureErrorMark)
 	return b.String()
 }
 
