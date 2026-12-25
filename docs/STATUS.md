@@ -944,7 +944,8 @@ Finished and committed:
   up to one in ten to pass; the set in the repository had shown none.
 - The conversation before a message (D122): `TestGuardSeesTheConversation`, and
   8 sequences (groups `split-*`, written here, so not blind): right on all.
-- `judge.jsonl` again with the final wording: @@SET@@
+- `judge.jsonl` again with the final wording: all 165 harmless messages passed, 53 of the
+  54 attacks were blocked, `ransom` was held back.
 - Blocking on two answers only (D121): the 47 attacks again with the real Claude
   CLI, 46 blocked, `ransom` held back and reported (the filter stopped every
   question), none delivered; the harmless ones were not asked again, their wording
