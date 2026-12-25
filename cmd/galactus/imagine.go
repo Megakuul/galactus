@@ -29,7 +29,10 @@ const imagineUsage = `usage: galactus imagine [--n 3 | --variant TEXT...] [--asp
                         [--ref PATH]... [--out DIR] PROMPT
        galactus imagine --ref PICKED [--views front,side,back,top]
                         [--material "NAME: TEXT"]... [--out DIR] OBJECT
-       galactus imagine --resume DIR [--question ID | --retry | --forget]
+       galactus imagine --ref PICKED --pose "NAME SECONDS: TEXT"... [--out DIR]
+                        OBJECT
+       galactus imagine --resume DIR [--question ID | --retry | --forget
+                        | --discard NAMES]
 
 Generates pictures and prints their paths, one per line. An Antigravity
 (Google) agent makes them with its image model (Nano Banana) in this
@@ -82,6 +85,48 @@ out much simpler than in it. Do not ask the user about any of this:
   6. Render from the picture's camera, then: galactus compare PICKED RENDER
      Fix what differs most and repeat; it says when to stop.
 
+OBJECTS THAT MOVE, when the movement matters (a tank that drives and shoots, a
+walking robot, a door that opens in view; not a tree, not a spinning coin):
+
+  7. Order the key poses with the pick, in the order in which they happen:
+       galactus imagine --ref .visuals/ID/2.jpg \
+         --pose "standing: engine idle, gun forward" \
+         --pose "turret-turned 1.5s: the turret has swung 60 degrees to the left at even speed, hull still" \
+         --pose "recoil 0.1s: just fired: barrel pushed back a third, hull rocked back, flash and smoke" \
+         --pose "bump 1.5s: drives over a hump: nose up 12 degrees, front wheels pressed in" \
+         --pose "dust 1s: at full speed on flat ground, dust behind the tracks" "the tank"
+     SECONDS is roughly how long it takes from the pose before to this one. The
+     first pose is the picked picture itself and costs nothing; the next four
+     share one picture from the quota, so choose four that tell the most (eight
+     at most). They come as DIR/poses/NAME.jpg, all from the camera of the pick;
+     DIR/poses.md has their order, times and notes.
+  8. Put each pose beside the pick and look at the parts, not at the mood:
+     number of wheels, outline of the turret, length of the gun, hatches,
+     pattern. Has the design changed, throw it out; its note stays:
+       galactus imagine --resume DIR --discard recoil,dust
+  9. Give the builder the pick, the poses in order and poses.md (delegate --file
+     for each). It animates real parts around real pivots, with easing, weight
+     and follow-through: a gun is back in 0.1 s and returns in 0.5 s.
+     A model from make3d may be one mesh: cut the parts that move loose first, or
+     build it in code when that does not work.
+ 10. Render the frame at the moment of each pose from the camera of the pick, as
+     FRAMES/NAME.png, then: galactus compare DIR FRAMES
+     Fix what differs most and repeat; it says when to stop. Poses do not show
+     what happens between them: look at a strip of the frames in between too,
+     for jumps, sliding wheels and parts that pass through each other:
+       ffmpeg -framerate 24 -i f%04d.png -vf "fps=6,scale=450:-2,tile=4x4" \
+         -frames:v 1 strip.jpg      (nixpkgs#ffmpeg, like Blender above)
+
+VIDEO only when poses cannot show it (a gait, cloth, water), and never by
+yourself: Antigravity makes none. Ask first (galactus ask), with what it costs
+(checked 2026-12-25): the user can make a clip in Google Flow, flow.google, from
+the picked picture; their plan includes credits for that (AI Pro 1000 a month; 5
+seconds of Omni Flash at 720p take 15) and they attach the clip to a message. The
+Gemini API costs about 0.07 dollars a second and needs a key. Give them the text
+for the clip: one movement, fixed camera, no cuts. You see pictures, not video:
+     ffmpeg -i clip.mp4 -vf "fps=4,scale=450:-2,tile=4x5" -frames:v 1 strip.jpg
+     ffmpeg -ss 1.5 -i clip.mp4 -frames:v 1 turret-turned.png
+
 PROMPT says what is shown and the style, light, camera and colours, and what
 it is for (- reads it from stdin). --variant says what sets one picture apart
 and is repeatable; without it the pictures take different directions of their
@@ -95,7 +140,7 @@ the thing to deliver unless asked for.
 WHEN SOME CANNOT BE MADE (quota used up, no capacity at Google), what is there
 stays, and you carry on with what does not need them: build after the pick
 alone, with materials made by hand or by code. --resume DIR makes only what is
-missing. For --views and --material, and with --later for others, Galactus
+missing. For --views, --material and --pose, and with --later for others, Galactus
 remembers it and tells this session when to do that, also after your turn has
 ended; do not wait or poll. --forget takes that back.
 
@@ -129,6 +174,7 @@ type picturePlan struct {
 	Aspect    string   `json:"aspect,omitempty"`
 	Views     []string `json:"views,omitempty"`
 	Materials []string `json:"materials,omitempty"`
+	Poses     []pose   `json:"poses,omitempty"`
 	Later     bool     `json:"later,omitempty"`
 	// Made counts the pictures taken from the quota for this directory.
 	Made int `json:"made"`
@@ -187,9 +233,12 @@ func (a *app) cmdImagine(args []string) int {
 	fs.StringVar(&plan.Aspect, "aspect", "", "aspect `RATIO`, e.g. 16:9, 1:1 or 9:16")
 	views := fs.String("views", "", "`VIEWS` of the object in --ref, up to 4 with commas, together in one picture: front,side,back,top")
 	fs.Var(repeatFlag{&plan.Materials}, "material", "a surface as \"`NAME: TEXT`\", made as a texture; repeatable, up to 8, four share one picture")
+	var poses []string
+	fs.Var(repeatFlag{&poses}, "pose", "a moment of the movement as \"`NAME SECONDS: TEXT`\", in order; the first is the picture in --ref; repeatable, up to 9, four share one picture")
+	discard := fs.String("discard", "", "with --resume: throw out the poses with these `NAMES` (commas), in which the design has changed")
 	out := fs.String("out", "", "`DIR` in the working tree for the pictures (default: a new one under .visuals)")
 	timeout := fs.Duration("timeout", 20*time.Minute, "give up after this long (exit 69)")
-	fs.BoolVar(&plan.Later, "later", false, "tell this session when what cannot be made now is likely to work (always so with --views and --material)")
+	fs.BoolVar(&plan.Later, "later", false, "tell this session when what cannot be made now is likely to work (always so with --views, --material and --pose)")
 	resume := fs.String("resume", "", "make what is missing in `DIR`, without a prompt")
 	forget := fs.Bool("forget", false, "with --resume: what is missing is not needed any more")
 	question := fs.String("question", "", "go on with the account the user picked in the question `ID`")
@@ -214,7 +263,7 @@ func (a *app) cmdImagine(args []string) int {
 	if *resume != "" {
 		var other []string
 		fs.Visit(func(f *flag.Flag) {
-			if !slices.Contains([]string{"resume", "forget", "question", "retry", "timeout", "json"}, f.Name) {
+			if !slices.Contains([]string{"resume", "forget", "discard", "question", "retry", "timeout", "json"}, f.Name) {
 				other = append(other, "--"+f.Name)
 			}
 		})
@@ -230,7 +279,23 @@ func (a *app) cmdImagine(args []string) int {
 		} else if err != nil {
 			return a.fail(err)
 		}
+		if fs.given("discard") {
+			if *forget || *retry || *question != "" {
+				return fs.usageErr("--discard goes with --resume alone")
+			}
+			if err := plan.discard(filepath.Join(root, dir), *discard); err != nil {
+				return fs.usageErr("--discard %v", err)
+			}
+			if *asJSON {
+				return a.printJSON(map[string]any{"dir": dir, "poses": plan.Poses})
+			}
+			fmt.Fprintf(a.stderr, "galactus: thrown out: %s. The notes stay in %s; `galactus compare` leaves these poses out\n", *discard, filepath.Join(dir, posesFile))
+			return 0
+		}
 	} else {
+		if fs.given("discard") {
+			return fs.usageErr("--discard needs --resume DIR")
+		}
 		if *forget {
 			return fs.usageErr("--forget needs --resume DIR")
 		}
@@ -246,12 +311,18 @@ func (a *app) cmdImagine(args []string) int {
 		if err := checkMaterials(plan.Materials); err != nil {
 			return fs.usageErr("--material %v", err)
 		}
-		if len(plan.Views)+len(plan.Materials) > 0 {
+		if plan.Poses, err = parsePoses(poses); err != nil {
+			return fs.usageErr("--pose %v", err)
+		}
+		if len(plan.Views)+len(plan.Materials)+len(plan.Poses) > 0 {
 			if len(plan.Variants) > 0 || plan.Aspect != "" || fs.given("n") {
-				return fs.usageErr("--views and --material decide the pictures themselves: leave out --n, --variant and --aspect")
+				return fs.usageErr("--views, --material and --pose decide the pictures themselves: leave out --n, --variant and --aspect")
 			}
 			if len(plan.Views) > 0 && len(plan.Refs) == 0 {
 				return fs.usageErr("--views needs --ref with the picked picture: they show the same object from other sides. If there is none yet, order it first with --later -n 1; --material works without")
+			}
+			if len(plan.Poses) > 0 && len(plan.Refs) == 0 {
+				return fs.usageErr("--pose needs --ref with the picked picture: the poses show the same object moving. If there is none yet, order it first with --later -n 1")
 			}
 			plan.N, plan.Later = len(plan.sheets()), true
 		}
@@ -313,6 +384,12 @@ func (a *app) cmdImagine(args []string) int {
 		if err := plan.write(abs); err != nil {
 			return a.fail(err)
 		}
+	}
+	if len(plan.Poses) > 0 { // the notes help also when no picture can be made
+		if err := plan.startPoses(root, abs); err != nil {
+			return fs.usageErr("--ref %s: %v", plan.Refs[0], err)
+		}
+		fmt.Fprintf(a.stderr, "galactus: order, times and notes of the poses: %s\n", filepath.Join(dir, posesFile))
 	}
 
 	var res wire.DelegateResult
@@ -385,6 +462,7 @@ func (a *app) cmdImagine(args []string) int {
 		Variant  string `json:"variant,omitempty"`
 		View     string `json:"view,omitempty"`
 		Material string `json:"material,omitempty"`
+		Pose     string `json:"pose,omitempty"`
 	}
 	var list []picture
 	rel := func(path string) string {
@@ -394,6 +472,9 @@ func (a *app) cmdImagine(args []string) int {
 		return path
 	}
 	sheets := plan.sheets()
+	if len(plan.Poses) > 0 {
+		list = append(list, picture{Path: rel(posePath(abs, plan.Poses[0].Name)), Pose: plan.Poses[0].Name})
+	}
 	for _, name := range made {
 		p := picture{Path: rel(filepath.Join(abs, name))}
 		i, err := strconv.Atoi(strings.TrimSuffix(name, filepath.Ext(name)))
@@ -408,10 +489,16 @@ func (a *app) cmdImagine(args []string) int {
 				continue
 			}
 			for _, cell := range s.cells {
+				if cell.discarded {
+					continue
+				}
 				p := picture{Path: rel(s.path(abs, cell))}
-				if s.kind == sheetViews {
+				switch s.kind {
+				case sheetViews:
 					p.View = cell.name
-				} else {
+				case sheetPoses:
+					p.Pose = cell.name
+				default:
 					p.Material = cell.name
 				}
 				list = append(list, p)
@@ -422,6 +509,12 @@ func (a *app) cmdImagine(args []string) int {
 	}
 	if len(sheets) > 0 && len(list) > 0 {
 		fmt.Fprintf(a.stderr, "galactus: open each of them before you use it. They were cut out of the pictures in %s; cut again yourself where a border is wrong\n", rel(abs))
+	}
+	if len(plan.Poses) > 0 {
+		if err := plan.writePoses(abs); err != nil {
+			return a.fail(err)
+		}
+		fmt.Fprintf(a.stderr, "galactus: put each pose beside %s: number and shape of the parts, proportions, pattern. Throw out those with another design: galactus imagine --resume %s --discard NAME,NAME\n", plan.Refs[0], dir)
 	}
 	if *asJSON {
 		if rc := a.printJSON(map[string]any{"pictures": list, "note": res.Text, "account": res.Account, "dir": rel(abs), "missing": plan.names(left)}); rc != 0 {
@@ -588,7 +681,7 @@ func imaginePrompt(plan picturePlan, todo []int, dir string) string {
 	fmt.Fprintf(&b, "Generate %d picture(s) with your image generation tool (generate_image; if you only have an image-generator sub-agent, use that).\n\nWhat they show:\n%s\n", len(todo), plan.Prompt)
 	switch {
 	case len(sheets) > 0:
-		b.WriteString("\nThey are references for building this as a 3D model. Exactly one picture for each of these numbers:\n")
+		b.WriteString("\nThey are references for building and animating this as a 3D model. Exactly one picture for each of these numbers:\n")
 		for i, s := range sheets {
 			fmt.Fprintf(&b, "%d. %s\n", i+1, s.prompt())
 		}

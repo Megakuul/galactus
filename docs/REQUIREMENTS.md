@@ -115,7 +115,10 @@ project.
   For a 3D model or scene the agent then gets views of it from the other sides and
   its materials as textures, without asking, and compares its render with the
   picture for up to five rounds (D153). You see both side by side and how many
-  pictures it took. Pictures that cannot be made hold nothing up: it builds
+  pictures it took. An object whose movement matters also gets key poses with
+  notes and times, for one more picture; poses with another design are thrown out,
+  and the frames of the animation are compared with the rest (D155). A video is
+  only made after a question. Pictures that cannot be made hold nothing up: it builds
   without them and puts them in once Google makes some again.
   The main objects come from a paid image-to-3D service when a key for one is
   set (`galactus make3d`, D154): a textured GLB within a monthly limit, and code

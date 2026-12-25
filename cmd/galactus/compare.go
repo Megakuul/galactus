@@ -14,6 +14,7 @@ import (
 )
 
 const compareUsage = `usage: galactus compare [--rounds 5] PICTURE RESULT
+       galactus compare [--rounds 5] POSES FRAMES
 
 Puts the picture the user picked (left) and a render or screenshot of what you
 built after it (right) into one picture, and under them a close-up of the
@@ -28,7 +29,17 @@ Fix the first three or so, render, compare again. A flat or plastic look
 mostly means textures without bump and roughness, sharp edges without bevels,
 or one light without surroundings.
 
-Rounds are counted for each PICTURE, 5 at most. Stop earlier when two rounds in
+AN ANIMATION: POSES is the directory "galactus imagine --pose" made, FRAMES one
+with your frame for each pose, named like it: FRAMES/recoil.png. Render them at
+the times in POSES/poses.md, from the camera of the picked picture. The poses are
+put in their order, up to three in a row, with your frames under them. Compare
+what moved from one pose to the next, not only each pair:
+  1. which part moved, in which direction, around which pivot, and how far
+  2. what moves along: the hull with the shot, wheels and tracks with the ground
+  3. effects: where dust, smoke and flash start, how large and dense they are
+Poses that were thrown out or are not made yet are left out: go by their notes.
+
+Rounds are counted for each PICTURE or POSES, 5 at most. Stop earlier when two rounds in
 a row changed little. After the last one deliver the best version, show the
 user the comparison (galactus artifact) and name what still differs. Raise
 --rounds only when the user wants it closer or missing pictures came later.
@@ -49,7 +60,7 @@ func (a *app) cmdCompare(args []string) int {
 		return code
 	}
 	if len(pos) != 2 {
-		return fs.usageErr("name two files: the picked picture and your result")
+		return fs.usageErr("name two files, the picked picture and your result, or two directories, the poses and your frames")
 	}
 	if *rounds < 1 || *rounds > 50 {
 		return fs.usageErr("--rounds must be between 1 and 50")
@@ -62,18 +73,37 @@ func (a *app) cmdCompare(args []string) int {
 	if root == "" {
 		return fs.usageErr("not inside a git working tree, where comparisons are kept")
 	}
-	var imgs [2]*image.RGBA
 	for i, p := range pos {
 		if !filepath.IsAbs(p) {
-			p = filepath.Join(cwd, p)
+			pos[i] = filepath.Join(cwd, p)
 		}
-		if imgs[i], err = readImage(p); errors.Is(err, os.ErrNotExist) {
-			fmt.Fprintf(a.stderr, "galactus compare: there is no picture %s\n", pos[i])
+	}
+	var sheet func() *image.RGBA
+	what := "the picked picture is on the left, yours on the right, close-ups below. List what differs in shape, surfaces and light"
+	if fi, err := os.Stat(pos[0]); err == nil && fi.IsDir() {
+		poses, frames, without, err := posePairs(pos[0], pos[1])
+		if errors.Is(err, os.ErrNotExist) {
+			fmt.Fprintf(a.stderr, "galactus compare: %v\n", err)
 			return wire.ExitNotFound
 		} else if err != nil {
-			return fs.usageErr("%s: %v", pos[i], err)
+			return fs.usageErr("%v", err)
 		}
-		pos[i] = p
+		if len(without) > 0 {
+			fmt.Fprintf(a.stderr, "galactus: no picture of %s: check these frames against their notes in %s\n", strings.Join(without, ", "), posesFile)
+		}
+		sheet = func() *image.RGBA { return filmstrip(poses, frames) }
+		what = "the poses are above in their order, your frames below them. List what differs in what moved, how far and what moves along"
+	} else {
+		var imgs [2]*image.RGBA
+		for i, p := range pos {
+			if imgs[i], err = readImage(p); errors.Is(err, os.ErrNotExist) {
+				fmt.Fprintf(a.stderr, "galactus compare: there is no picture %s\n", p)
+				return wire.ExitNotFound
+			} else if err != nil {
+				return fs.usageErr("%s: %v", p, err)
+			}
+		}
+		sheet = func() *image.RGBA { return sideBySide(imgs[0], imgs[1]) }
 	}
 	// The same picture has the same count, wherever it is named from.
 	name := pos[0]
@@ -100,7 +130,7 @@ func (a *app) cmdCompare(args []string) int {
 		return wire.ExitConflict
 	}
 	out := filepath.Join(dir, fmt.Sprintf("%d.jpg", round))
-	if err := writeJPEG(out, sideBySide(imgs[0], imgs[1])); err != nil {
+	if err := writeJPEG(out, sheet()); err != nil {
 		return a.fail(err)
 	}
 	if rel, err := filepath.Rel(cwd, out); err == nil {
@@ -111,7 +141,7 @@ func (a *app) cmdCompare(args []string) int {
 	}
 	fmt.Fprintln(a.stdout, out)
 	if round < *rounds {
-		fmt.Fprintf(a.stderr, "galactus: round %d of %d. Open it: the picked picture is on the left, yours on the right, close-ups below. List what differs in shape, surfaces and light, fix the most visible, render and compare again\n", round, *rounds)
+		fmt.Fprintf(a.stderr, "galactus: round %d of %d. Open it: %s, fix the most visible, render and compare again\n", round, *rounds, what)
 	} else {
 		fmt.Fprintf(a.stderr, "galactus: round %d of %d, the last. Fix only what is plainly wrong, then deliver, show the user the comparison and name what still differs\n", round, *rounds)
 	}
