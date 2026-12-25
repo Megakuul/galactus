@@ -459,10 +459,20 @@ func TestTwoWindowsInOnePass(t *testing.T) {
 		}
 	}
 
+	// A third account sees the place the second one waits for.
 	h := newHarness(t, config.Sandbox{Disabled: true})
+	now := time.Now()
+	first := core.Account{ID: "a", Provider: core.AgentClaude, KeepWindow: true, Usage: core.Usage{WindowPercent: 5, WindowResets: now.Add(usageprobe.WindowLength), UpdatedAt: now.Add(-time.Hour)}}
+	second := core.Account{ID: "b", Provider: core.AgentClaude, KeepWindow: true, Usage: core.Usage{WindowNext: now.Add(150 * time.Minute)}}
+	third := core.Account{ID: "c", Provider: core.AgentClaude, KeepWindow: true}
+	ends := func(o core.Account) time.Time { return h.m.windowEnds(ctx, o, now) }
+	if wait := windowStart(third, []core.Account{first, second, third}, ends, now).Sub(now); wait != 75*time.Minute {
+		t.Errorf("the third account waits %s", wait)
+	}
+
 	s := h.start(core.StartSession{Prompt: "sleep", AccountID: "claude-a"})
 	h.waitEvent(s.ID, 0, core.EventAssistant, "working")
-	now := time.Now()
+	now = time.Now()
 	if end := h.m.windowEnds(ctx, core.Account{ID: "claude-a"}, now); !end.Equal(now.Add(usageprobe.WindowLength)) {
 		t.Errorf("a turn at work has started a window: %s", end)
 	}
