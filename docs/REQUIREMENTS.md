@@ -349,8 +349,8 @@ project.
   11:00. Two accounts reset two and a half hours apart. The account's card says
   when Galactus started the window.
 - **Built:** yes. **Stand-ins:** yes. **For real:** partly: a real Codex Plus
-  window began with the first request and kept its reset. A start by Galactus
-  itself was not watched yet, nor a Claude one.
+  window began with the first request and kept its reset, and Galactus started one
+  on a real Claude Pro account by itself. The start after a reset was not watched yet.
 
 ### R2.12 What an account can do
 

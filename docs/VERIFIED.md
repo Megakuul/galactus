@@ -1287,9 +1287,10 @@ Keeping the 5-hour windows running (D57, D157, `internal/session/window.go`):
   it was not seen to open one itself; the request that opened it came from a normal
   turn. The end of the window was not awaited. A free account has one
   limit of 30 days and no 5-hour window.
-- **Claude.** The real Claude Code 2.1.347 answered the request; what a window of the
-  Pro account does then was not observed, because sessions get the larger plans.
-  Anthropic: "The period starts when you send your first message, and your limit
+- **Claude, real Pro account, on the installation, 2026-12-25.** The account had
+  no window at 21:03 UTC. Galactus started one at 21:04:47, and within four minutes
+  the account's usage showed it with the reset at 02:00:00, so Anthropic counts from the
+  full hour. 0 % used afterwards. Anthropic: "The period starts when you send your first message, and your limit
   resets in full five hours later" (support.claude.com, article 11647753).
 - **To watch on the installation:** the account's card, or `galactus brief --json`
   (`window_started`, `window_resets`). Galactus sets `window_started` only when the provider's
