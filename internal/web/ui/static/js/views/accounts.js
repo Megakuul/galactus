@@ -16,7 +16,7 @@ import {
 } from '../ui/kit.js';
 
 const PROVIDER_HINT = {
-  claude: 'A Claude subscription (Pro or Max)',
+  claude: 'A Claude subscription (Pro, Max or Ultra)',
   codex: 'A ChatGPT subscription with Codex',
   antigravity: 'A Google account with Antigravity',
 };
@@ -35,6 +35,10 @@ function trainingNote(provider, titled) {
 
 // What an account can keep free, in percent of every limit.
 const HEADROOMS = [0, 5, 10, 15, 20, 25, 30, 40, 50, 60, 75, 90];
+
+// The sizes offered for a plan, in multiples of the provider's smallest paid one.
+const SIZES = [1, 2, 3, 5, 10, 20, 40];
+const SMALLEST = { claude: 'Claude Pro', codex: 'ChatGPT Plus', antigravity: 'Google AI Pro' };
 
 const future = (t) => !isZeroTime(t) && new Date(t).getTime() > Date.now();
 const known = (p) => typeof p === 'number' && Number.isFinite(p) && p >= 0;
@@ -296,6 +300,26 @@ export function mount(root, _params, ctx) {
         freeSel.disabled = false;
       }
     });
+    const sizeSel = select([{ value: '0', label: 'From the plan' }, ...SIZES.map((n) => ({ value: String(n), label: `${n}×` }))], String(a0.size_set || 0), { aria: { label: 'Plan size' } });
+    sizeSel.addEventListener('change', async () => {
+      const id = cur.id;
+      sizeSel.disabled = true;
+      try {
+        // The new size comes back with the account's event.
+        await api.accounts.setSize(id, Number(sizeSel.value));
+        data.accounts.patch(id, { size_set: Number(sizeSel.value) });
+        await data.refresh('accounts');
+      } catch (err) {
+        sizeSel.value = String(cur.size_set || 0);
+        toastError(err);
+      } finally {
+        sizeSel.disabled = false;
+      }
+    });
+    const smallest = SMALLEST[a0.provider] || 'the smallest paid plan';
+    const sizeNote = h('small');
+    const sizeRow = h('label', { class: 'ac-keep' }, h('span', { class: 'grow' }, 'Plan size', sizeNote), sizeSel);
+    const sizeHint = h('p', { class: 'ac-hint' });
     const freeRow = h('label', { class: 'ac-keep' }, h('span', { class: 'grow' }, 'Keep free for me',
       h('small', null, 'Galactus stops at this much left of every limit, as if it were used up, and goes on after the reset.')), freeSel);
     // Only where Galactus knows how to start a window.
@@ -314,6 +338,8 @@ export function mount(root, _params, ctx) {
       h('div', { class: 'ac-meters' }, winBox, weekBox),
       hint,
       models,
+      sizeHint,
+      sizeRow,
       freeRow,
       keepRow,
       training,
@@ -337,7 +363,7 @@ export function mount(root, _params, ctx) {
       title.textContent = a.label || 'Unnamed account';
       // Switching, logging in, sharing and removing are its owner's.
       const manage = mayManage('account', a.id);
-      for (const x of [pool, login, share, remove, freeRow, keepRow, training]) if (x) x.hidden = !manage;
+      for (const x of [pool, login, share, remove, sizeRow, freeRow, keepRow, training]) if (x) x.hidden = !manage;
       const said = manage && me.value ? summary('account', a.id) : '';
       shared.hidden = !said;
       if (shared.dataset.t !== said) { shared.dataset.t = said; fill(shared, icon('user'), said); }
@@ -396,6 +422,14 @@ export function mount(root, _params, ctx) {
         fill(updated, icon('clock'), isZeroTime(u.updated_at) ? 'Usage never read' : h('span', null, 'Usage read ', timeEl(u.updated_at)));
       }
       if (sw.input.checked === !!a.disabled && !sw.input.disabled) sw.input.checked = !a.disabled;
+      const size = String(a.size_set || 0);
+      if (!sizeSel.disabled && sizeSel.value !== size) {
+        if (![...sizeSel.options].some((o) => o.value === size)) sizeSel.append(h('option', { value: size }, `${size}×`));
+        sizeSel.value = size;
+      }
+      sizeNote.textContent = `${a.size ? `Counts as ${a.size}× ${smallest}.` : `In multiples of ${smallest}.`} New work goes to the account with the most left: size times what is free.`;
+      sizeHint.hidden = !!a.size || a.disabled;
+      sizeHint.textContent = `${info.plan ? `The size of the plan "${info.plan}" is not known` : 'The CLI does not say which plan this is'}, so it counts as the smallest, ${smallest}. ${manage ? 'Set its size below' : 'Its owner can set its size'}, or larger plans are preferred to it.`;
       const free = String(a.headroom || 0);
       if (!freeSel.disabled && freeSel.value !== free) {
         // Set through the API to something the list does not offer.

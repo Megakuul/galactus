@@ -308,6 +308,10 @@ func (f *fakeAccounts) Remove(_ context.Context, id string) error {
 func (f *fakeAccounts) SetDisabled(_ context.Context, id string, disabled bool) error {
 	return f.rec.call("Accounts.SetDisabled %s %v", id, disabled)
 }
+func (f *fakeAccounts) SetSize(_ context.Context, id string, size float64) error {
+	return f.rec.call("Accounts.SetSize %s %v", id, size)
+}
+
 func (f *fakeAccounts) SetHeadroom(_ context.Context, id string, percent int) error {
 	return f.rec.call("Accounts.SetHeadroom %s %d", id, percent)
 }

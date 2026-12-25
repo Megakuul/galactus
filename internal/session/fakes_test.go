@@ -453,15 +453,15 @@ func (a *fakeAccounts) List(context.Context) ([]core.Account, error) {
 	return slices.Collect(maps.Values(a.accounts)), nil
 }
 
-func (a *fakeAccounts) Pick(ctx context.Context, provider core.AgentKind, prefer string) (core.Account, error) {
+func (a *fakeAccounts) Pick(ctx context.Context, provider core.AgentKind, prefer string) (core.Picked, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.none != nil {
-		return core.Account{}, fmt.Errorf("pool: %w", a.none)
+		return core.Picked{}, fmt.Errorf("pool: %w", a.none)
 	}
 	allow := core.AccountFilter(ctx)
 	if acc, ok := a.accounts[prefer]; ok && (allow == nil || allow(prefer)) && acc.Provider == provider && !acc.Disabled && !acc.NeedsLogin {
-		return acc, nil
+		return core.Picked{Account: acc}, nil
 	}
 	var ids []string
 	for id, acc := range a.accounts {
@@ -473,10 +473,10 @@ func (a *fakeAccounts) Pick(ctx context.Context, provider core.AgentKind, prefer
 		}
 	}
 	if len(ids) == 0 {
-		return core.Account{}, core.ErrNoAccount
+		return core.Picked{}, core.ErrNoAccount
 	}
 	sort.Strings(ids)
-	return a.accounts[ids[0]], nil
+	return core.Picked{Account: a.accounts[ids[0]], Why: "most left"}, nil
 }
 
 func (a *fakeAccounts) SetHeadroom(_ context.Context, id string, percent int) error {
@@ -490,6 +490,8 @@ func (a *fakeAccounts) SetHeadroom(_ context.Context, id string, percent int) er
 	a.accounts[id] = acc
 	return nil
 }
+
+func (a *fakeAccounts) SetSize(context.Context, string, float64) error { return nil }
 
 func (a *fakeAccounts) SetNeedsLogin(_ context.Context, id string, needs, tell bool) error {
 	a.mu.Lock()

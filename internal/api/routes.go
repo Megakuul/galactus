@@ -173,6 +173,7 @@ func (s *Server) routes() {
 	h("GET /accounts/{id}/login", ruleOn(access.Account, access.Manage), s.accountLogin)
 	h("POST /accounts/{id}/keep-window", ruleOn(access.Account, access.Manage), s.setKeepWindow)
 	h("POST /accounts/{id}/headroom", ruleOn(access.Account, access.Manage), s.setHeadroom)
+	h("POST /accounts/{id}/size", ruleOn(access.Account, access.Manage), s.setAccountSize)
 	h("POST /accounts/{id}/check", ruleOn(access.Account, access.Use), s.checkAccount)
 	h("GET /agents", ruleOpen, s.listAgents)
 
@@ -1627,6 +1628,24 @@ func (s *Server) setHeadroom(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.deps.Accounts.SetHeadroom(r.Context(), r.PathValue("id"), *in.Percent); err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, empty)
+}
+
+func (s *Server) setAccountSize(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Size *float64 `json:"size"`
+	}
+	if !readJSON(w, r, &in, false) {
+		return
+	}
+	if in.Size == nil {
+		httpError(w, http.StatusBadRequest, "size is required")
+		return
+	}
+	if err := s.deps.Accounts.SetSize(r.Context(), r.PathValue("id"), *in.Size); err != nil {
 		s.writeErr(w, r, err)
 		return
 	}

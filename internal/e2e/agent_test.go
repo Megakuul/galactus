@@ -571,7 +571,7 @@ echo noaccount_rc=$?
 }
 
 // Work goes out only when its meaning was written down and an agent that did
-// not build it has checked it (D129). The checker is the stand-in too: it
+// not build it has checked it (D130). The checker is the stand-in too: it
 // obeys the user's words, which it is given.
 func TestCheckedWork(t *testing.T) {
 	s := newStack(t, Opts{})

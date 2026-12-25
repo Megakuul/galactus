@@ -129,7 +129,7 @@ func TestAccounts(t *testing.T) {
 		isNotFound(t, err)
 		isNotFound(t, s.DeleteAccount(ctx, "nope"))
 
-		full := core.Account{ID: "a1", Provider: core.AgentClaude, Label: "work", ConfigDir: "/var/lib/x", Disabled: true, KeepWindow: true, Headroom: 25, NeedsLogin: true,
+		full := core.Account{ID: "a1", Provider: core.AgentClaude, Label: "work", ConfigDir: "/var/lib/x", Disabled: true, KeepWindow: true, Headroom: 25, NeedsLogin: true, SizeSet: 2.5,
 			Usage: core.Usage{WindowPercent: 42.5, WeeklyPercent: -1, WindowResets: ts(time.Hour), WeeklyResets: ts(48 * time.Hour),
 				LimitedUntil: ts(2 * time.Hour), UpdatedAt: ts(0), ActiveSessions: 3}}
 		zero := core.Account{ID: "a0"}
@@ -180,7 +180,7 @@ func TestSessions(t *testing.T) {
 		full := core.Session{ID: "s1", ProjectID: "p1", AccountID: "a1", Agent: core.AgentGemini, Title: "t",
 			State: core.SessionLimited, Branch: "galactus/s1", AgentRef: "ref", HandoffFrom: "s0",
 			CreatedAt: ts(0), UpdatedAt: ts(time.Minute), CheckoutID: "s0", LimitedUntil: ts(3 * time.Hour),
-			Model: "opus", Effort: "high", QueuedMessages: 2}
+			Model: "opus", Effort: "high", QueuedMessages: 2, AccountWhy: "most left"}
 		newer := core.Session{ID: "s2", ProjectID: "p2", CreatedAt: ts(time.Hour)}
 		zero := core.Session{ID: "s3"}
 		for _, x := range []core.Session{full, newer, zero} {

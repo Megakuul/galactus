@@ -69,6 +69,7 @@ func (s *server) seed() {
 		} else {
 			a.Info = core.AgentInfo{CheckedAt: ago(40 * time.Minute), Error: "not signed in"}
 		}
+		a.Size = a.KnownSize()
 		s.accounts[a.ID] = a
 	}
 

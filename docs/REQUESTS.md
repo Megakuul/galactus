@@ -705,6 +705,15 @@ Add a "Resync requirements" button to every project. It starts one session that 
 session's task (D128). Whether a real agent carries the task out well has not
 been seen. What was tested is in `docs/STATUS.md`.
 
+### Written down as an idea, started 2026-12-25 (accounts by what is left)
+Choose accounts by what is really left, not by percentage. A small Pro plan at 10 % used was chosen before an Ultra at 20 % used, although the Ultra has far more left. The same rule everywhere; spread parallel sessions; show in every session why its account was chosen; say so on the card when a plan's size is unknown and let the user set it.
+
+**Audit:** [x] Plan size times free share, for sessions, ideas, sub-agents, the
+project chat, the guard and the move after a lost login (D129). [x] Size on the
+card, unknown ones named. [x] Parallel sessions spread. [x] The reason in the
+session's Status panel. [x] Why the Pro won: only free percentages were
+compared, 90 against 80. What was tested is in `docs/STATUS.md`.
+
 ### 2026-12-25 (what the user really wants, and a check by somebody else)
 Make every session work out what the user really wants before it builds anything, and have the result checked by somebody else before it counts as done. This applies to all projects in Galactus, not only to Galactus itself.
 

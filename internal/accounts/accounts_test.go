@@ -30,7 +30,7 @@ func TestPick(t *testing.T) {
 	future := t0.Add(time.Hour)
 	later := t0.Add(3 * time.Hour)
 	past := t0.Add(-time.Minute)
-	withActive := func(a core.Account, n int) core.Account { a.Usage.ActiveSessions = n; return a }
+	withActive := func(a core.Account, n int) core.Account { a.Usage.WorkingSessions = n; return a }
 	disabled := func(a core.Account) core.Account { a.Disabled = true; return a }
 	u := func(f func(*core.Usage)) core.Usage {
 		x := usage(10, 10)
@@ -65,8 +65,11 @@ func TestPick(t *testing.T) {
 		{name: "sub-percent difference is a tie",
 			accounts: []core.Account{withActive(acct("a", "claude", usage(30.1, 0)), 3), withActive(acct("b", "claude", usage(30.3, 0)), 0)},
 			provider: "claude", want: "b"},
-		{name: "headroom beats load",
+		{name: "sessions at work share what is left",
 			accounts: []core.Account{withActive(acct("a", "claude", usage(30, 30)), 5), acct("b", "claude", usage(60, 0))},
+			provider: "claude", want: "b"},
+		{name: "a busy account with enough left still wins",
+			accounts: []core.Account{withActive(acct("a", "claude", usage(30, 30)), 1), acct("b", "claude", usage(70, 0))},
 			provider: "claude", want: "a"},
 		{name: "full tie broken by id",
 			accounts: []core.Account{acct("b", "claude", usage(30, 30)), acct("a", "claude", usage(30, 30))},
@@ -174,7 +177,7 @@ func TestHeadroom(t *testing.T) {
 	}{
 		{"zero", usage(0, 0), 100},
 		{"max of both", usage(20, 70), 30},
-		{"unknown both", usage(-1, -1), 100 - unknownPercent},
+		{"unknown both", usage(-1, -1), 100 - core.UnknownPercent},
 		{"unknown but reset passed", core.Usage{WindowPercent: -1, WindowResets: past, WeeklyPercent: 0}, 100},
 		{"over 100 clamps", core.Usage{WindowPercent: 120, WindowResets: past, WeeklyPercent: 0}, 100},
 		{"reset exactly now counts as passed", core.Usage{WindowPercent: 80, WindowResets: t0, WeeklyPercent: 0}, 100},
@@ -182,7 +185,7 @@ func TestHeadroom(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := Headroom(tc.u, t0); got != tc.want {
+			if got := tc.u.Free(t0); got != tc.want {
 				t.Fatalf("Headroom = %v, want %v", got, tc.want)
 			}
 		})
@@ -460,7 +463,7 @@ func TestReportDropsLimitThePlanLost(t *testing.T) {
 	if !u.NoWeekly || u.WeeklyPercent != -1 || !u.WeeklyResets.IsZero() || !u.LimitedUntil.IsZero() || u.WindowPercent != 20 {
 		t.Fatalf("weekly limit still on record: %+v", u)
 	}
-	if h := Headroom(u, t0); h != 80 {
+	if h := u.Free(t0); h != 80 {
 		t.Fatalf("headroom %v, want 80", h)
 	}
 	if _, err := p.Pick(ctx, core.AgentClaude, ""); err != nil {
@@ -493,7 +496,7 @@ func TestReportAfterResetStartsNewPeriod(t *testing.T) {
 	if got.Usage.WindowPercent != 30 || !got.Usage.WindowResets.IsZero() {
 		t.Fatalf("got %+v", got.Usage)
 	}
-	if hr := Headroom(got.Usage, h.clk.now()); hr != 70 {
+	if hr := got.Usage.Free(h.clk.now()); hr != 70 {
 		t.Fatalf("headroom = %v", hr)
 	}
 }
@@ -621,7 +624,7 @@ func TestPickRacesRemove(t *testing.T) {
 	for range 200 {
 		h := newHarness(t)
 		a, _ := h.p.Add(ctx, core.AgentClaude, "")
-		var picked core.Account
+		var picked core.Picked
 		var pickErr, rmErr error
 		var wg sync.WaitGroup
 		wg.Add(2)

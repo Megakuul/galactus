@@ -1274,3 +1274,22 @@ since the nodes' containers refuse bubblewrap a hostname. The line above the
 queue was looked at in headless Chromium against the demo server, light, wide
 and phone-sized. An interrupt during such a turn ends the CLI's turn first; if
 the message it then starts on takes longer than 10 s, the process is ended.
+
+### Choosing accounts by what is left (D129): what was run
+
+- Why a Pro was chosen before two Ultras: the pool and the automatic ideas
+  compared only the free percentage (90 at 10 % used against 80 at 20 % used) and
+  never looked at the plan. Read from the code and reproduced by the numbers of
+  the request; the owner's stored usage was not looked at.
+- Unit tests with one Pro and two Ultras at different usage, busy, limited,
+  logged out and kept free, for the pool and the automatic ideas; random pools
+  never give a session to a plan while a larger one has more left. All of
+  `internal/e2e`, and the sessions with the stand-in CLIs.
+- The Accounts page and a session's side panel in headless Chromium against the
+  demo server, light, the page also phone-sized: an unknown size is named, and
+  setting one takes the note away.
+- Not run: the 16 session tests that need bubblewrap, which the nodes' containers
+  refuse a hostname. Not seen: how the Claude CLI names an Ultra plan ("ultra" is
+  assumed; any other name shows as unknown on the card).
+- Usage is not read again before a session starts, so what somebody used
+  outside of Galactus counts only from the next check.
