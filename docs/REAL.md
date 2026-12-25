@@ -50,7 +50,7 @@ tried for real).
 | 26 | Resync of all requirements | built | Uses a lot of allowance |
 | 43 | The account for new work is chosen by what is left, plan size times free share (D129) | built | The real Claude Code with a made-up login calls an Ultra "Claude Max"; it is told by its missing 5-hour limit, not seen with a real one. [Checklist 10](#what-only-the-user-can-do) |
 | | **Machines** | | |
-| 27 | Releases of the helper | seen | 2026-12-25: **failed.** Twice in a row GitHub had no macOS machine within 15 minutes, nothing was published and nobody noticed; every fix since 2026-12-24 18:27 was stuck. Now such a release is repeated by itself |
+| 27 | Releases of the helper | seen | 2026-12-25: **failed.** Twice in a row GitHub had no macOS machine within 15 minutes, nothing was published and nobody noticed; every fix since 2026-12-24 18:27 was stuck. Now such a release is repeated by itself. The next one, `78cc4db`, got its macOS machine after ten minutes and was published at 12:59 UTC, so the repeating itself was not needed yet and not seen |
 | 28 | Helpers update themselves | partly | 2026-12-25: a NixOS laptop changed by itself once its jobs had ended; the others are [below](#helpers-on-2026-12-25). Not seen: the change itself on Windows and macOS, and going back |
 | 29 | Jobs on Windows, with their limits | seen | 2026-12-25: runs as a service. Four busy loops got exactly the one core allowed, memory ended below 512 MB, a canceled job left no process behind, a file came back with `galactus fetch`. The error "The parameter is incorrect" of 2026-12-23 is gone |
 | 30 | Jobs on macOS | partly | Ran earlier. On 2026-12-25 none could: 4.5 GB of disk are left, and the machine rightly gets no jobs. [Checklist 5](#what-only-the-user-can-do) |
@@ -73,10 +73,10 @@ tried for real).
 
 | Machine | Helper | |
 |---|---|---|
-| `linus.laptop.windows` | `5615c14`, the newest published | up to date |
-| `linus.macmini` | `5615c14`, the newest published | up to date |
+| `linus.laptop.windows` | `5615c14`, the newest until 12:59 UTC | looks for `78cc4db` by itself within five hours |
+| `linus.macmini` | `5615c14`, the newest until 12:59 UTC | looks for `78cc4db` by itself within five hours |
 | `thebeast` | `a3874e5`, of the same day | the NixOS timer works |
-| `linus.laptop.nix` | `5615c14`, the newest published | was on `f067c00` with the newer one waiting for the jobs to end, and changed to it while we watched |
+| `linus.laptop.nix` | `5615c14`, the newest until 12:59 UTC | was on `f067c00` with the newer one waiting for the jobs to end, and changed to it while we watched |
 | `linus.desktop.home` | `e70e798`, of 2026-12-23 | does not update itself: [checklist 5](#what-only-the-user-can-do) |
 
 ## What only the user can do
