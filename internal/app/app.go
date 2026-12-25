@@ -654,7 +654,7 @@ func (a *App) Run(ctx context.Context) error {
 	a.bg.Add(1)
 	go func() {
 		defer a.bg.Done()
-		a.Projects.FinishDeliveries(runCtx)
+		a.Projects.Recover(runCtx)
 	}()
 	a.startMaintenance(runCtx)
 

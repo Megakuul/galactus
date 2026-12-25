@@ -236,6 +236,8 @@ type Manager struct {
 	// continuing holds the sessions a restart cut off that are about to
 	// continue, with the message of the turn (restart.go).
 	continuing map[string]string
+	// dontContinue are those of them the user has stopped meanwhile.
+	dontContinue map[string]bool
 	// orphans are the delegates a restart ended, by the session they worked
 	// for (restart.go).
 	orphans map[string][]core.Session
@@ -298,6 +300,7 @@ func New(cfg config.Config, deps Deps) (*Manager, error) {
 		runs:         map[string]*run{},
 		moves:        map[string]moveSide{},
 		continuing:   map[string]string{},
+		dontContinue: map[string]bool{},
 		orphans:      map[string][]core.Session{},
 		leftJobs:     map[string][]core.Job{},
 		handoffs:     map[string]*pendingHandoff{},
@@ -862,12 +865,27 @@ func (m *Manager) Send(ctx context.Context, sessionID, text string) error {
 }
 
 func (m *Manager) Interrupt(ctx context.Context, sessionID string) error {
+	m.mu.Lock()
+	if m.closed {
+		// What is stopped now would go on after the restart.
+		m.mu.Unlock()
+		return errClosing
+	}
+	if _, ok := m.continuing[sessionID]; ok {
+		m.dontContinue[sessionID] = true // resume sees to it
+		m.mu.Unlock()
+		return nil
+	}
+	m.mu.Unlock()
 	r := m.lookup(sessionID)
 	if r == nil {
 		// Not active in this process: nothing is running. Still report
 		// unknown sessions.
 		_, err := m.deps.Store.GetSession(ctx, sessionID)
 		return err
+	}
+	if <-r.ready; r.err == nil && r.dropContinuing(false) {
+		return nil
 	}
 	return r.interrupt(ctx, false)
 }

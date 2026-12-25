@@ -357,3 +357,54 @@ func TestResumeWaitsForWhatIsNotUp(t *testing.T) {
 		t.Errorf("%d errors:\n%s", n, h.dump(s.ID))
 	}
 }
+
+// The user stops a session before it has gone on after a restart: at once, or
+// while what it needs is not up yet. It stays stopped.
+func TestStopBeforeContinuing(t *testing.T) {
+	defer func(w []time.Duration) { resumeWaits = w }(resumeWaits)
+	resumeWaits = []time.Duration{300 * time.Millisecond, 5 * time.Second}
+	for _, wait := range []time.Duration{0, time.Millisecond, 5 * time.Millisecond, 20 * time.Millisecond, -1} {
+		t.Run(wait.String(), func(t *testing.T) {
+			h := newHarness(t, config.Sandbox{Disabled: true})
+			s := h.start(core.StartSession{Prompt: "sleep"})
+			h.waitEvent(s.ID, 0, core.EventAssistant, "working")
+			h.shutdown(h.m)
+			if err := h.m.Interrupt(ctx, s.ID); !errors.Is(err, core.ErrRestarting) {
+				t.Errorf("stopped while Galactus goes down: %v", err)
+			}
+			mark := h.lastSeq(s.ID)
+			bin := h.cfg.Agents["claude"]
+			if wait < 0 {
+				h.cfg.Agents["claude"] = bin + "-missing"
+			}
+			h.open()
+			time.Sleep(max(wait, 0))
+			if wait < 0 {
+				time.Sleep(100 * time.Millisecond)
+			}
+			if err := h.m.Interrupt(ctx, s.ID); err != nil {
+				t.Fatal(err)
+			}
+			if wait < 0 {
+				os.Symlink(bin, bin+"-missing")
+			}
+			h.waitEvent(s.ID, mark, core.EventState, interruptedDetail)
+			time.Sleep(500 * time.Millisecond)
+			if got, _ := h.m.Get(ctx, s.ID); got.State != core.SessionIdle {
+				t.Fatalf("it is %s:\n%s", got.State, h.dump(s.ID))
+			}
+			mark = h.lastSeq(s.ID)
+			h.shutdown(h.m)
+			h.open()
+			time.Sleep(200 * time.Millisecond)
+			if n := h.count(s.ID, core.EventUser, "Galactus was restarted"); n > 1 || n > 0 && wait < 0 {
+				t.Errorf("went on:\n%s", h.dump(s.ID))
+			}
+			if got, _ := h.m.Get(ctx, s.ID); got.State != core.SessionIdle || h.lastSeq(s.ID) != mark {
+				t.Errorf("went on after the next restart:\n%s", h.dump(s.ID))
+			}
+			h.send(s.ID, "say:hello")
+			h.waitEvent(s.ID, mark, core.EventAssistant, "hello")
+		})
+	}
+}

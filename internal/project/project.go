@@ -37,6 +37,7 @@ package project
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -252,6 +253,13 @@ func (s *Service) Archive(ctx context.Context, id string) error {
 }
 
 func (s *Service) Create(ctx context.Context, in core.CreateProject) (core.Project, error) {
+	id := core.RequestID(ctx, "project")
+	if id != "" {
+		if p, err := s.store.GetProject(ctx, id); err == nil {
+			return p, nil // the answer to the first request got lost
+		}
+	}
+	id = cmp.Or(id, core.NewID())
 	name := in.Name
 	repo := strings.TrimSpace(in.GitHubRepo)
 	if strings.TrimSpace(name) == "" && repo != "" {
@@ -306,13 +314,27 @@ func (s *Service) Create(ctx context.Context, in core.CreateProject) (core.Proje
 	}
 
 	s.createMu.Lock()
-	slug, err := s.reserveSlug(ctx, name)
+	left, err := s.clearCreating(ctx, id)
+	slug := ""
+	if err == nil {
+		slug, err = s.reserveSlug(ctx, name)
+	}
+	if err == nil {
+		if left.Slug != slug {
+			left = creating{Slug: slug}
+		}
+		err = s.noteCreating(ctx, id, left)
+	}
 	s.createMu.Unlock()
 	if err != nil {
+		if slug != "" {
+			os.Remove(filepath.Join(s.cfg.ProjectsDir(), slug))
+		}
 		return core.Project{}, err
 	}
+	defer s.endCreating(ctx, id)
 	p := core.Project{
-		ID:           core.NewID(),
+		ID:           id,
 		Slug:         slug,
 		Name:         name,
 		GitHubRepo:   repo,
@@ -357,7 +379,7 @@ func (s *Service) Create(ctx context.Context, in core.CreateProject) (core.Proje
 			return core.Project{}, err
 		}
 		if in.CreateRemote {
-			if err := s.createRemote(ctx, &p, owner, files); err != nil {
+			if err := s.createRemote(ctx, &p, owner, files, left); err != nil {
 				return core.Project{}, err
 			}
 		}
@@ -561,12 +583,23 @@ func (s *Service) buildInitial(ctx context.Context, p *core.Project, files map[s
 
 // createRemote creates the private GitHub repository and pushes the default
 // branch to it.
-func (s *Service) createRemote(ctx context.Context, p *core.Project, owner string, files map[string]file) error {
+func (s *Service) createRemote(ctx context.Context, p *core.Project, owner string, files map[string]file, left creating) error {
 	gh, err := s.githubToCreate(ctx, owner)
 	if err != nil {
 		return err
 	}
+	full := owner + "/" + p.Slug
+	again := left.Remote == full
+	if !again && gh.repoMissing(ctx, full) {
+		if err := s.noteCreating(ctx, p.ID, creating{Slug: p.Slug, Remote: full}); err != nil {
+			return err
+		}
+	}
 	if p.GitHubRepo, err = gh.createRepo(ctx, owner, p.Slug, p.Name); err != nil {
+		if again && errors.Is(err, core.ErrInvalid) { // it exists: the first attempt got that far
+			p.GitHubRepo = full
+			return s.adoptRemote(ctx, p, files)
+		}
 		return err
 	}
 	return s.firstPush(ctx, p, files)

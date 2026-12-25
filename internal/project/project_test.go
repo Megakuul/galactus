@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/megakuul/galactus/internal/config"
 	"github.com/megakuul/galactus/internal/core"
@@ -868,4 +869,71 @@ func (f *fakeStore) GetAccount(_ context.Context, id string) (core.Account, erro
 		return a, nil
 	}
 	return core.Account{}, core.ErrNotFound
+}
+
+// galactusd ends while a project is created: the repeated request makes the
+// same one, on GitHub too, and what nobody repeats is removed.
+func TestCreateCutOff(t *testing.T) {
+	for _, at := range []string{"before GitHub", "empty on GitHub", "pushed", "stored"} {
+		t.Run(at, func(t *testing.T) {
+			e := newEnv(t, nil)
+			e.svc.FlakeLockTimeout = 0
+			ctx := core.WithRequestKey(context.Background(), "k")
+			in := core.CreateProject{Name: "App", CreateRemote: true}
+			first, err := e.svc.Create(ctx, in)
+			if err != nil || first.GitHubRepo != "me/app" {
+				t.Fatalf("%+v %v", first, err)
+			}
+			remote := filepath.Join(e.gitRoot, "me/app.git")
+			if at != "stored" {
+				// As far as it had got.
+				delete(e.store.projects, first.ID)
+				e.svc.noteCreating(ctx, first.ID, creating{Slug: "app", Remote: "me/app"})
+			}
+			switch at {
+			case "before GitHub":
+				os.RemoveAll(remote)
+			case "empty on GitHub":
+				gitT(t, remote, "update-ref", "-d", "refs/heads/main")
+			}
+			again, err := e.svc.Create(ctx, in)
+			if err != nil || again.ID != first.ID || again.Slug != "app" || again.GitHubRepo != "me/app" || len(e.store.projects) != 1 {
+				t.Fatalf("again: %+v %v", again, err)
+			}
+			if gitT(t, remote, "rev-parse", "main") != gitT(t, e.svc.repoDir(again), "rev-parse", "main") {
+				t.Error("the project is not what is on GitHub")
+			}
+			other, err := e.svc.Create(core.WithRequestKey(ctx, "k2"), core.CreateProject{Name: "App"})
+			if err != nil || other.Slug != "app-2" {
+				t.Errorf("another one: %+v %v", other, err)
+			}
+			if _, err := e.svc.Create(core.WithRequestKey(ctx, "k3"), core.CreateProject{Name: "App", CreateRemote: true}); err != nil {
+				t.Errorf("a third: %v", err)
+			}
+		})
+	}
+	e := newEnv(t, nil)
+	ctx := context.Background()
+	for _, slug := range []string{"left", "fresh"} {
+		os.MkdirAll(filepath.Join(e.cfg.ProjectsDir(), slug, "repo.git"), 0o700)
+	}
+	e.svc.noteCreating(ctx, "a", creating{Slug: "left"})
+	between := time.Now()
+	time.Sleep(time.Millisecond)
+	e.svc.noteCreating(ctx, "b", creating{Slug: "fresh"})
+	e.svc.clearCreations(ctx, between)
+	if _, err := os.Stat(filepath.Join(e.cfg.ProjectsDir(), "left")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("left behind: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(e.cfg.ProjectsDir(), "fresh")); err != nil {
+		t.Errorf("under way and removed: %v", err)
+	}
+	// Someone else's repository of that name is not taken over.
+	e.remote("me/theirs", "main", map[string]string{"a.txt": "a\n"})
+	key := core.WithRequestKey(ctx, "k")
+	for range 2 {
+		if _, err := e.svc.Create(key, core.CreateProject{Name: "Theirs", CreateRemote: true}); !errors.Is(err, core.ErrInvalid) {
+			t.Errorf("%v", err)
+		}
+	}
 }

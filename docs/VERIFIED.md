@@ -34,6 +34,8 @@ with the same data; agents, machines and servers are stand-ins.
 | A handoff whose answer got lost; a push that waits for its next try | `TestHandoffAskedAgain`, `TestFailedPushOverRestart` |
 | Requests of an open page; clicks whose answer got lost (interrupt, close, deliver, cancel, create) are done once | `api.test.mjs`, `once_test.go` |
 | A delivery that reached GitHub when galactusd ended, or whose connection broke | `TestDeliverCutOff` |
+| A project whose creation was cut off, on GitHub too | `TestCreateCutOff` |
+| Stop pressed before a session has gone on after a restart | `TestStopBeforeContinuing` |
 
 Whole system, with orderly stops and `SIGKILL` (`internal/e2e`, `TestRestart`): passes on
 a machine with 8 cores. On the control plane's two cores it and `TestManySessions` find the
