@@ -91,7 +91,7 @@ walking robot, a door that opens in view; not a tree, not a spinning coin):
   7. Order the key poses with the pick, in the order in which they happen:
        galactus imagine --ref .visuals/ID/2.jpg \
          --pose "standing: engine idle, gun forward" \
-         --pose "turret-turned 1.5s: the turret has swung 60 degrees to the left at even speed, hull still" \
+         --pose "turret-turned 1.5s: the turret has swung to the right of the picture at even speed, hull still" \
          --pose "recoil 0.1s: just fired: barrel pushed back a third, hull rocked back, flash and smoke" \
          --pose "bump 1.5s: drives over a hump: nose up 12 degrees, front wheels pressed in" \
          --pose "dust 1s: at full speed on flat ground, dust behind the tracks" "the tank"
@@ -100,6 +100,8 @@ walking robot, a door that opens in view; not a tree, not a spinning coin):
      share one picture from the quota, so choose four that tell the most (eight
      at most). They come as DIR/poses/NAME.jpg, all from the camera of the pick;
      DIR/poses.md has their order, times and notes.
+     Choose directions that this camera can see: a gun turned straight at it
+     hides its own recoil.
   8. Put each pose beside the pick and look at the parts, not at the mood:
      number of wheels, outline of the turret, length of the gun, hatches,
      pattern. Has the design changed, throw it out; its note stays:
