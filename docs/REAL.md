@@ -50,7 +50,7 @@ tried for real).
 | 26 | Resync of all requirements | built | Uses a lot of allowance |
 | | **Machines** | | |
 | 27 | Releases of the helper | seen | 2026-12-25: **failed.** Twice in a row GitHub had no macOS machine within 15 minutes, nothing was published and nobody noticed; every fix since 2026-12-24 18:27 was stuck. Now such a release is repeated by itself |
-| 28 | Helpers update themselves | partly | See [below](#helpers-on-2026-12-25) |
+| 28 | Helpers update themselves | partly | 2026-12-25: a NixOS laptop changed by itself once its jobs had ended; the others are [below](#helpers-on-2026-12-25). Not seen: the change itself on Windows and macOS, and going back |
 | 29 | Jobs on Windows, with their limits | seen | 2026-12-25: runs as a service. Four busy loops got exactly the one core allowed, memory ended below 512 MB, a canceled job left no process behind, a file came back with `galactus fetch`. The error "The parameter is incorrect" of 2026-12-23 is gone |
 | 30 | Jobs on macOS | partly | Ran earlier. On 2026-12-25 none could: 4.5 GB of disk are left, and the machine rightly gets no jobs. [Checklist 5](#what-only-the-user-can-do) |
 | 31 | `/dev/kvm` for jobs that ask | seen | 2026-12-25: given on `thebeast`. **Failed** on the two machines with older helpers, which promised it and started the job without; they are not chosen for it any more |
@@ -75,7 +75,7 @@ tried for real).
 | `linus.laptop.windows` | `5615c14`, the newest published | up to date |
 | `linus.macmini` | `5615c14`, the newest published | up to date |
 | `thebeast` | `a3874e5`, of the same day | the NixOS timer works |
-| `linus.laptop.nix` | `f067c00`, has the newer one ready | waits for a moment without jobs, 24 hours at most, as intended |
+| `linus.laptop.nix` | `5615c14`, the newest published | was on `f067c00` with the newer one waiting for the jobs to end, and changed to it while we watched |
 | `linus.desktop.home` | `e70e798`, of 2026-12-23 | does not update itself: [checklist 5](#what-only-the-user-can-do) |
 
 ## What only the user can do
