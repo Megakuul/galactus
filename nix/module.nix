@@ -1440,8 +1440,12 @@ in
         inherit (cfg.stateBackup)
           repository
           passwordFile
-          pruneOpts
           ;
+        # Waits for a lock in use. The job itself removes stale ones before
+        # this, and backupPrepareCommand before the backup.
+        pruneOpts = lib.optionals (cfg.stateBackup.pruneOpts != [ ]) (
+          cfg.stateBackup.pruneOpts ++ [ "--retry-lock 10m" ]
+        );
         # The live database is taken from the online copy in stateDump.
         exclude = cfg.stateBackup.exclude ++ [
           "${cfg.dataDir}/galactus.db"
@@ -1456,10 +1460,14 @@ in
         ++ lib.optional cfg.storage.useAllDisks disksDir;
         extraBackupArgs = [
           "--tag galactus-state"
+          "--retry-lock 35m" # a lock is stale after 30 minutes
         ];
         # A consistent copy while galactusd keeps running; root only.
         backupPrepareCommand = ''
           set -eu
+          # Left by a restic that was interrupted; a lock in use stays. There
+          # may be no repository yet.
+          ${lib.getExe config.services.restic.backups.galactus-state.package} unlock --quiet || true
           install -d -m 0700 ${stateDump}
           rm -f ${stateDump}/galactus.db
           if [ -e ${cfg.dataDir}/galactus.db ]; then

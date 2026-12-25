@@ -1174,13 +1174,15 @@ deployments, rollbacks and node limits.
 
 **Profile > Notifications** turns on push notifications for this browser or
 installed app (it needs HTTPS). Galactus sends one for each new question,
-each session that becomes idle (waiting for you), failed or limited, each
-pull request, each deployment that goes live, fails or is rolled back, and
-each account that loses its login.
-The bell in the UI keeps the recent ones; the same page chooses
-which kinds also pop up while the UI is open. By default only errors, warnings
-and notices do; **Show when something worked** on that page adds the rest, such
-as saved changes, finished turns and deployments that went live. Push through a real push
+each session that failed or hit a limit, each deployment that fails or is
+rolled back, and each account that loses its login. **What worked is never
+pushed**: a finished turn, a pull request, a deployment that went live. Home
+shows what agents finished.
+The bell in the UI keeps the recent ones; the same page chooses which kinds
+also pop up while the UI is open. There too success is left out, without a
+toast, an entry, a count or a chime; **Show when something worked** on that
+page brings it back for this browser while the UI is open. On Discord success
+is posted as a silent message. Push through a real push
 service has not been observed yet.
 
 Known gap: the push for a deployment links to `/deployments/<id>`, which the

@@ -49,6 +49,11 @@ func pinged(m sentMsg) bool {
 	return m.Mentions != nil && slices.Contains(m.Mentions.Users, testUser)
 }
 
+// silent reports a message that makes no device notify.
+func silent(m sentMsg) bool {
+	return !pinged(m) && !strings.Contains(m.Content, "<@") && m.Flags&dg.MessageFlagsSuppressNotifications != 0
+}
+
 // ------------------------------------------------------- contract catch-up
 
 func TestProjectTopic(t *testing.T) {
@@ -254,10 +259,10 @@ func TestDeploymentNotices(t *testing.T) {
 	if len(msgs) != 2 {
 		t.Fatalf("%d posts", len(msgs))
 	}
-	if c := msgs[0].Content; !strings.Contains(c, "started") || !strings.Contains(c, "**staging**") || !strings.Contains(c, "`abcdef1`") || !pinged(*msgs[0]) {
+	if c := msgs[0].Content; !strings.Contains(c, "started") || !strings.Contains(c, "**staging**") || !strings.Contains(c, "`abcdef1`") || !silent(*msgs[0]) {
 		t.Fatalf("start = %+v", msgs[0])
 	}
-	if c := msgs[1].Content; !strings.Contains(c, "is live") || !pinged(*msgs[1]) {
+	if c := msgs[1].Content; !strings.Contains(c, "is live") || !silent(*msgs[1]) {
 		t.Fatalf("live = %+v", msgs[1])
 	}
 

@@ -59,17 +59,14 @@ type pushSubscription struct {
 // to open on click; kind and the IDs are there for a UI that wants to
 // decide the target itself.
 type pushPayload struct {
-	Title      string `json:"title"`
-	Body       string `json:"body"`
-	URL        string `json:"url"`
-	Tag        string `json:"tag"`
-	Kind       string `json:"kind"`
-	ProjectID  string `json:"project_id,omitempty"`
-	SessionID  string `json:"session_id,omitempty"`
-	QuestionID string `json:"question_id,omitempty"`
-	// PRURL is the pull request on GitHub. It is separate from URL, which
-	// always stays inside the UI.
-	PRURL        string `json:"pr_url,omitempty"`
+	Title        string `json:"title"`
+	Body         string `json:"body"`
+	URL          string `json:"url"`
+	Tag          string `json:"tag"`
+	Kind         string `json:"kind"`
+	ProjectID    string `json:"project_id,omitempty"`
+	SessionID    string `json:"session_id,omitempty"`
+	QuestionID   string `json:"question_id,omitempty"`
 	DeploymentID string `json:"deployment_id,omitempty"`
 
 	urgency webpush.Urgency
@@ -268,7 +265,7 @@ func (p *pusher) handleUnsubscribe(w http.ResponseWriter, r *http.Request) {
 // ----------------------------------------------------------------- notifier
 
 func (p *pusher) start() {
-	ch, cancel := p.s.deps.Bus.Subscribe(core.TopicQuestion, core.TopicSessionState, core.TopicPullRequest, core.TopicDeployment, core.TopicAccountLogin, core.TopicGuard)
+	ch, cancel := p.s.deps.Bus.Subscribe(core.TopicQuestion, core.TopicSessionState, core.TopicDeployment, core.TopicAccountLogin, core.TopicGuard)
 	p.s.wg.Add(1)
 	go func() {
 		defer p.s.wg.Done()
@@ -305,7 +302,9 @@ func (p *pusher) start() {
 }
 
 // notification turns a bus message into a push payload, or nil when the
-// message is not one the user is told about.
+// message is not one the user is told about. What worked is never pushed: a
+// finished turn, a pull request, a deployment that went live. A browser shows
+// every push it gets, so this cannot be left to the device.
 func (p *pusher) notification(m core.Message) *pushPayload {
 	switch v := m.Payload.(type) {
 	case *core.Question:
@@ -320,12 +319,6 @@ func (p *pusher) notification(m core.Message) *pushPayload {
 		}
 	case core.Session:
 		return p.forSession(v)
-	case *core.PullRequestOpened:
-		if v != nil {
-			return p.forPR(*v)
-		}
-	case core.PullRequestOpened:
-		return p.forPR(v)
 	case *core.Deployment:
 		if v != nil {
 			return p.forDeployment(*v)
@@ -428,13 +421,6 @@ func (p *pusher) forSession(sess core.Session) *pushPayload {
 		urgency:   webpush.UrgencyNormal,
 	}
 	switch sess.State {
-	case core.SessionIdle:
-		// A session nobody has seen working (created without a prompt, or
-		// first heard of after a restart) did not finish anything.
-		if !known || sess.Quiet {
-			return nil
-		}
-		n.Title = p.title("Session is waiting for you", sess.ProjectID)
 	case core.SessionFailed:
 		n.Title = p.title("Session failed", sess.ProjectID)
 		n.urgency = webpush.UrgencyHigh
@@ -449,29 +435,8 @@ func (p *pusher) forSession(sess core.Session) *pushPayload {
 	return n
 }
 
-func (p *pusher) forPR(o core.PullRequestOpened) *pushPayload {
-	n := &pushPayload{
-		Title:     p.title(fmt.Sprintf("Pull request #%d", o.PR.Number), o.ProjectID),
-		Body:      truncate(strings.TrimSpace(o.PR.Title), maxPushBody),
-		URL:       "/sessions/" + url.PathEscape(o.SessionID),
-		Tag:       "pr-" + o.ProjectID + "-" + fmt.Sprint(o.PR.Number),
-		Kind:      "pull_request",
-		ProjectID: o.ProjectID,
-		SessionID: o.SessionID,
-		urgency:   webpush.UrgencyNormal,
-	}
-	if o.SessionID == "" {
-		n.URL = "/"
-	}
-	// Only a real https link is passed on as something to open.
-	if u, err := url.Parse(o.PR.URL); err == nil && u.Scheme == "https" && u.Host != "" {
-		n.PRURL = o.PR.URL
-	}
-	return n
-}
-
-// forDeployment announces the end of a deployment: live, failed or rolled
-// back. The steps before that are for whoever watches the UI.
+// forDeployment announces a deployment that failed or was rolled back. The
+// steps before that, and success, are for whoever watches the UI.
 func (p *pusher) forDeployment(d core.Deployment) *pushPayload {
 	if d.ID == "" {
 		return nil
@@ -487,8 +452,6 @@ func (p *pusher) forDeployment(d core.Deployment) *pushPayload {
 	}
 	what := ""
 	switch d.State {
-	case core.DeployLive:
-		what = "Deployment is live"
 	case core.DeployFailed:
 		what = "Deployment failed"
 		n.urgency = webpush.UrgencyHigh

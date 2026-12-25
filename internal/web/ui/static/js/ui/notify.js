@@ -60,7 +60,7 @@ export function openNotifications() {
   return sheet({ title: 'Notifications', side: true, focus: false, onClose: () => data.markAllRead() }, () => {
     const list = data.notifications.value;
     if (!list.length) {
-      return empty('bell', 'Nothing to report', 'Questions, finished turns, pull requests, deployments and lost logins show up here while Galactus is open. Turn on push in your profile to get them when it is closed.',
+      return empty('bell', 'Nothing to report', 'Questions, failures, usage limits and lost logins show up here while Galactus is open. Turn on push in your profile to get them when it is closed.',
         button('Notification settings', { href: '/profile#notifications', size: 'sm' }), { compact: false });
     }
     const rows = list.map((n) => h('a', { class: 'row', href: n.url || '/' },

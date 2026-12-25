@@ -216,7 +216,7 @@ minutes, then every two and a half to six. Neither plays while the page is
 hidden or after ten minutes without input. A view only calls
 `ambience.working(key, on)`.
 
-Rules: sounds are for what the user does. Incoming events get one `chime` at
+Rules: sounds are for what the user does. Incoming events (no successes, unless switched on) get one `chime` at
 most (one per 4 s, only while the tab is visible, own switch). The chime and
 the background are off by default under `prefers-reduced-motion`. Nothing plays while the page is hidden or
 before the first gesture; a browser without audio is simply silent. The same

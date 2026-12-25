@@ -110,6 +110,8 @@ type BackupStatus struct {
 	Configured  bool      `json:"configured"`
 	LastSuccess time.Time `json:"last_success"`
 	LastError   string    `json:"last_error"`
+	// Warning: the backup was saved, but old ones could not be removed.
+	Warning string `json:"warning,omitempty"`
 }
 
 // AuditEntry records one action taken on a cluster, or the installation of a

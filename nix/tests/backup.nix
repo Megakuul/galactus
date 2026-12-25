@@ -148,6 +148,15 @@ pkgs.testers.runNixOSTest {
         configured.wait_until_succeeds(f"jq -e '.last_success | startswith(\"0001\") | not' {own}/status.json", timeout=120)
         assert not status(configured)["last_error"], status(configured)
         configured.succeed("galactus-state-restic snapshots --json | jq -e 'length == 1'")
+        # One that was killed left its lock, which keeps old backups from
+        # being removed.
+        locks = "galactus-state-restic list locks --no-lock --quiet | wc -l"
+        configured.succeed("systemd-run --unit=locker --setenv=PATH=$PATH bash -c 'sleep infinity | galactus-state-restic backup --stdin'")
+        configured.wait_until_succeeds(f"test $({locks}) = 1", timeout=180)
+        configured.succeed("systemctl kill -s KILL locker")
+        configured.wait_until_fails("systemctl is-active locker")
+        configured.succeed("systemctl start restic-backups-galactus-state.service")
+        assert configured.succeed(locks).strip() == "0"
         # A failure that shows at once; a storage that is down is retried for
         # a quarter of an hour.
         configured.succeed("rm /etc/restic-password && echo wrong > /etc/restic-password")

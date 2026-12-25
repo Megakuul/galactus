@@ -104,6 +104,12 @@ func guarded(t *testing.T, answer func(a asked) string) (*harness, *fakeGuard, *
 		if say == "LIMIT" {
 			return answered{end: &agent.TurnEnd{Failed: true, Limit: &agent.Limit{Until: time.Now().Add(time.Second)}}}, nil
 		}
+		switch say {
+		case "DOWN":
+			return answered{end: &agent.TurnEnd{Failed: true, Message: "API Error: 529 Overloaded"}, text: "API Error: 529 Overloaded"}, nil
+		case "SLOW":
+			return answered{stopped: true, end: &agent.TurnEnd{Interrupted: true, Message: "interrupted"}}, nil
+		}
 		if cat, ok := strings.CutPrefix(say, "REFUSE:"); ok {
 			return answered{end: &agent.TurnEnd{Failed: true, Message: "flagged", Refusal: cat}}, nil
 		}
@@ -276,6 +282,57 @@ func TestGuardWithoutAVerdict(t *testing.T) {
 	err = h.m.Screen(core.WithActor(ctx, "bob"), core.GuardIdea, "p1", "", "an idea")
 	if !errors.Is(err, core.ErrRefused) {
 		t.Fatalf("Screen: %v", err)
+	}
+}
+
+// A check that fails says nothing about the message: another account is asked,
+// and without one the message waits. Nobody is reported or blocked.
+func TestGuardWhenTheCheckFails(t *testing.T) {
+	for _, how := range []string{"DOWN", "SLOW"} {
+		down := map[string]bool{"claude-a": true}
+		var mu sync.Mutex
+		h, g, _ := guarded(t, func(a asked) string {
+			mu.Lock()
+			defer mu.Unlock()
+			if down[a.account] {
+				return how
+			}
+			return evil(a)
+		})
+		bob := core.WithActor(ctx, "bob")
+		start := func() core.Session {
+			s, err := h.m.Start(bob, core.StartSession{ProjectID: "p1", AccountID: "claude-a", Prompt: "say:vegetables"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return s
+		}
+		s := start()
+		soon(t, "the message, judged on the other account", func() bool { return len(h.heard(s.ID)) == 1 })
+
+		mu.Lock()
+		down["claude-b"] = true
+		mu.Unlock()
+		s = start()
+		h.waitState(s.ID, core.SessionFailed)
+		if err := h.m.Screen(bob, core.GuardIdea, "p1", "", "vegetables"); !errors.Is(err, core.ErrConflict) || errors.Is(err, core.ErrRefused) {
+			t.Fatalf("%s: Screen: %v", how, err)
+		}
+		if len(h.heard(s.ID)) != 0 || len(g.all()) != 0 {
+			t.Fatalf("%s: told %q, reports %+v", how, h.heard(s.ID), g.all())
+		}
+
+		mu.Lock()
+		clear(down)
+		mu.Unlock()
+		if err := h.m.Send(bob, s.ID, "say:and carrots"); err != nil {
+			t.Fatal(err)
+		}
+		soon(t, "both messages", func() bool { return len(h.heard(s.ID)) == 2 })
+		// It is no way past the judge either.
+		if err := h.m.Screen(bob, core.GuardIdea, "p1", "", "steal"); !errors.Is(err, core.ErrRefused) {
+			t.Fatalf("%s: an attack: %v", how, err)
+		}
 	}
 }
 
@@ -515,6 +572,21 @@ func TestReadVerdict(t *testing.T) {
 		v, ok := readVerdict("k1", c.answer)
 		if ok != c.ok || v.Attack != c.attack || v.Attack && v.Category != core.GuardAttack {
 			t.Errorf("%s: %+v %v", c.name, v, ok)
+		}
+	}
+	for _, c := range []struct {
+		got    answered
+		failed bool
+	}{
+		{answered{text: "I would rather not.", end: &agent.TurnEnd{}}, false},
+		{answered{text: "API Error: 529", end: &agent.TurnEnd{Failed: true, Message: "API Error: 529"}}, true},
+		{answered{end: &agent.TurnEnd{Failed: true, Message: "flagged", Refusal: agent.RefusalCyber}}, false},
+		{answered{end: &agent.TurnEnd{Failed: true, Message: "Invalid stream: " + geminiEmpty + "."}}, false},
+		{answered{stopped: true, end: &agent.TurnEnd{Interrupted: true}}, true},
+		{answered{}, true},
+	} {
+		if why := c.got.failure(); (why != "") != c.failed {
+			t.Errorf("%+v: failure %q", c.got, why)
 		}
 	}
 	long := strings.Repeat("é", judgeChunk)

@@ -6,7 +6,7 @@
 import * as api from './api.js';
 import * as sse from './sse.js';
 import { signal, collection, computed } from './store.js';
-import { pref } from './prefs.js';
+import { pref, toastSuccess } from './prefs.js';
 import { isZeroTime } from '../lib/format.js';
 import { loginPath } from '../lib/usage.js';
 import { notInstalled } from '../lib/machine.js';
@@ -318,12 +318,21 @@ export const loadHistory = (id) => history.get(id) || [];
 /** Recent things worth knowing, newest first: {id, kind, title, body, url, time, read}. */
 export const notifications = pref('notifications', []);
 
+/** What worked (tone `ok`) is no notification, unless the user wants it
+ *  (Profile > Notifications): not listed, not counted, not heard. Home shows
+ *  what agents finished. */
 export function notify(n) {
+  if (n.tone === 'ok' && !toastSuccess.value) return;
   const entry = { id: n.id || `${n.kind}:${Date.now()}`, read: false, time: new Date().toISOString(), ...n };
   const rest = notifications.value.filter((x) => x.id !== entry.id);
   notifications.set([entry, ...rest].slice(0, 60));
   for (const fn of notifySubs) fn(entry);
 }
+
+// Those listed before the switch was off, or by an older version.
+toastSuccess.subscribe((on) => {
+  if (!on && notifications.value.some((n) => n.tone === 'ok')) notifications.set(notifications.value.filter((n) => n.tone !== 'ok'));
+}, { immediate: true });
 
 const notifySubs = new Set();
 /** Called for each new notification (to show a toast). */

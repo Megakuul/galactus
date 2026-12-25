@@ -82,7 +82,7 @@ async function kinds() {
 }
 
 // Payload per docs/API.md: {title, body, url, tag, kind, project_id,
-// session_id, question_id, pr_url, deployment_id}; url is a UI path.
+// session_id, question_id, deployment_id}; url is a UI path.
 function describe(data) {
   if (!data || typeof data !== 'object') {
     return { title: 'Galactus', body: typeof data === 'string' ? data : '', url: '/', tag: '', kind: '' };

@@ -95,8 +95,8 @@ function item(i) {
   const project = data.projects.get(i.project_id);
   return h('div', { class: 'row' }, h('div', { class: 'row-body' },
     h('div', { class: 'row-title' }, `${project ? project.name : 'Project'} · ${i.name}`),
-    h('div', { class: 'row-sub' }, `in ${i.cluster} · `, isZeroTime(i.last_success) ? 'no backup yet' : timeEl(i.last_success), i.last_error ? ` · ${i.last_error}` : '')),
-    i.last_error ? pill('Failed', 'danger') : i.overdue ? pill('Overdue', 'warning') : null);
+    h('div', { class: 'row-sub' }, `in ${i.cluster} · `, isZeroTime(i.last_success) ? 'no backup yet' : timeEl(i.last_success), i.last_error ? ` · ${i.last_error}` : '', i.warning ? ` · ${i.warning}` : '')),
+    i.last_error ? pill('Failed', 'danger') : i.overdue ? pill('Overdue', 'warning') : i.warning ? pill('Old backups pile up', 'warning') : null);
 }
 
 /** Sends a change, then shows the password if it is a new one. */

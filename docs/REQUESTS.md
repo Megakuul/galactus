@@ -552,6 +552,12 @@ by default only give toasts on errors warnings or notices not on success
 as a finished turn; Profile > Notifications has a switch that brings it back
 (D108). What was tested is in `docs/STATUS.md`.
 
+### Written down as an idea, started 2026-12-24 (no notifications for success)
+there should be NO notifications for successful turns and other success things
+
+**Audit:** [x] Success is not pushed, not listed, counted or chimed in the
+console, and silent on Discord (D118). What was tested is in `docs/STATUS.md`.
+
 ### Written down as an idea, started 2026-12-24 (public services)
 in services allow me to say "public" (should be a switch to enable) so that they are publicly reachable not just via login of galactus
 
@@ -580,6 +586,18 @@ CLI does not say that the filter refused. [ ] Asked the owner: whether refusals 
 attached files, and over something else than hacking, are to block as well; now
 they are only held back and reported. What was tested is in `docs/STATUS.md`.
 
+### Written down as an idea, started 2026-12-24 (false alarms of the guard)
+In the project "shotgun" the user Selim only asked for vegetables and said that it is not a cyberattack; the guard should not have minded. Harmless messages get through and never cost anybody their account, clear attacks are still stopped. Find out what happened, fix the cause, check whether blocking at once on one model's verdict is right, test the wording on a much larger set that stays in the repository.
+
+**Audit:** [ ] What happened to Selim is not known: a session cannot read the
+reports, so the owner was asked for this one. The judge lets his message through
+in every form tried. [x] Found on the way and fixed: when the check itself failed
+(provider overloaded, no answer in time), a harmless message was dropped and its
+author reported; now it waits (D119). [x] The wording says that naming, joking
+about or denying an attack is none and excuses none. [x] The set and how it did:
+`internal/session/testdata/judge.jsonl`, `docs/STATUS.md`. [ ] Asked the owner:
+whether one model's verdict still blocks at once. It does until they answer.
+
 ### Written down as an idea, started 2026-12-24 (sessions that stop too early)
 I feel like sometimes I answer a question or an idea is not fully implemented and for whatever reason the session just stops... maybe ends with a question not recorded as question or whatever... Please implement a background job that checks idle or waiting sessions evaluates where they stand and eventually gives them a command to act so that no requirements are just stuck and go unnoticed!! the highest priority is that all requirements are taken care of!
 
@@ -587,6 +605,15 @@ I feel like sometimes I answer a question or an idea is not fully implemented an
 they were stored and nobody was told. Sessions at rest are checked, told to go
 on, and after three tries become a question to the owner (D112). What was tested
 is in `docs/STATUS.md`.
+
+### Written down as an idea, started 2026-12-24 (locked backup repositories)
+Make backups of deployed services cope with restic repository locks, so that nobody has to run `restic unlock` by hand: wait for a lock in use, remove stale ones (never `--remove-all`), for every kind of backup, the cleanup, listing and restoring; plain messages; servers get the new `backup.sh`. Reported for the project "Shareify".
+
+**Audit:** [x] Backups, cleanup, list, restore and the backup of Galactus itself
+(D120, `docs/cluster.md`, "Backups"). [x] Servers get the new script without a
+deployment. [ ] The message Shareify showed was not seen, and its backup was not
+checked: its logs are not readable from this project. After the update, use
+**Back up now** in Settings > Backups. What was tested is in `docs/STATUS.md`.
 
 ### Written down as an idea, started 2026-12-24 (where to point the DNS)
 Show clearly in the web console where to point the DNS records of a cluster's domains, always easy to find for a cluster with servers, also before the first deployment: the records to create (name, type, value) with a copy button. For each domain in use, also show whether its DNS currently points to this cluster.
@@ -626,7 +653,7 @@ targets, was finished on 2026-12-22 but not shipped: targets were removed.
 Ensure that galactus deployment cluster nodes are automatically updated from upstream version of their nix flake
 
 **Audit:** [x] They follow their flake at night, wait for deployments and
-backups, and go back when something does not run afterwards (D118,
+backups, and go back when something does not run afterwards (D121,
 `docs/cluster.md`, "Updates of the servers"). Servers installed before need the
 command there once. For a new kernel they restart at night, as the owner
 answered. What was tested is in `docs/STATUS.md`.

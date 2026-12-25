@@ -138,7 +138,10 @@ stored by galactusd and survive restarts).
   from the web UI update the message too.
 - **Deployments** (when there is a cluster): start, live, failure
   (with the reason) and rollback are posted in the session thread, or in the
-  project channel when you deployed. They mention you.
+  project channel when you deployed. Failure and rollback mention you.
+- What worked (a finished turn, a pull request, shipped work, a deployment that
+  started or is live) is posted as a silent message: no mention and no
+  notification.
 
 ### Slash commands
 

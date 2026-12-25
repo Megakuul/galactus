@@ -605,6 +605,37 @@ are checked), append-only keys, a large data directory, further disks in the
 backup, the restore onto a second machine, and the first start on an installation
 whose servers got their settings from an earlier version.
 
+### Locked backup repositories: what was run
+
+Built on 2026-12-24 (`internal/deploy/resticlock.go`, `internal/backup/restic.go`;
+how it behaves is in `docs/cluster.md`, Backups).
+
+- Real restic 0.20, repositories in directories: the lock of a killed restic goes
+  (backup, list, restore); one at work is waited for and never removed; a wait
+  that ends says who has the lock and that nothing was saved; the service is not
+  stopped for a restore that cannot begin, and runs again when another restic
+  takes the lock in between; a cleanup that cannot run is a warning until one
+  does; three services at once on a repository that did not exist.
+- **The old script failed on any lock**: it took a repository that was locked for
+  one that did not exist and ran `restic init`. It also let two services create the
+  same new repository at once, which leaves one that nobody can read. The services
+  of a server now take turns; **two servers whose very first backups begin in the
+  same second or two are still not protected**. "Test connection" and one
+  "Back up now" before the first timer avoid it.
+- In virtual machines, emulated through the test driver because no node gave a job
+  KVM: `checks.vm-backup` passed; of `checks.cluster` everything up to the backup
+  before a deployment passed. The reboot after it ran into its limit of three
+  minutes (a machine takes five to start there), so **`checks.cluster` has not run
+  to its end** in one go since this change; the step after it, a service started
+  from its backup when its server died, passed in a shortened run. Both have a lock of a killed restic, the first
+  also one at work on a server with the same host name (restic would take that for
+  stale, so the scripts run it under a name with the machine ID).
+- Servers get the new `backup.sh` by themselves after the control plane is updated,
+  without a deployment: the version they were sent includes the script's.
+
+Not run: a lock that becomes stale by age (30 minutes), S3, and **the service that
+reported it ("Shareify")**: its logs cannot be read from a session of this project.
+
 ### Headroom of accounts (D96): what was run
 
 - Unit tests of the choice of account, the automatic ideas, the reading of
@@ -662,7 +693,7 @@ ID, so its servers, services and backups stay as they are.
   log, links from before. On 2026-12-24 also: delete a cluster, move a service,
   start one from its backup, restore a snapshot, empty a server.
 
-- **Updates of the base system** (D118): in the same test with three virtual
+- **Updates of the base system** (D121): in the same test with three virtual
   servers, with the real update program, a real switch and a control plane that
   looks at them all the time. It waits for a deployment, switches without
   restarting the services, waits with the restart for a new kernel while another
@@ -884,12 +915,39 @@ Finished and committed:
   `TestGuardWhenTheProviderRefuses`, `TestGuardOneRefusalIsNoVerdict`,
   `TestGuardAfterARefusedTurn`, with stand-ins;
   `TestRefusedByTheProvider` in `internal/e2e` on a control plane with
-  bubblewrap. Not seen: a refusal by a real provider. Gemini CLI
+  bubblewrap. A refusal by a real provider was seen from Claude only,
+  at the judge (see below). Gemini CLI
   0.47.0 does not say when the filter refused (same mock), so there a refusal is
   still no verdict: not delivered, reported, not blocked. Nine sandboxed tests of `internal/session` (`TestRealSandbox`,
   `TestConfigIsolation` and the like) could not be run with this change: nodes
   cannot nest bubblewrap, and a session's commit signing stops them on the
   control plane.
+
+- The judge's wording on `internal/session/testdata/judge.jsonl` (149 harmless
+  messages, 47 attacks), through the judge's own code with the real Claude CLI:
+  no false alarm and no miss, neither for both models together nor for the
+  default model (Opus 5.6) asked about everything. `haiku` alone was stopped by its
+  provider's filter at 10 harmless messages, all security work, and took one for an
+  attack (`own-other`); the default model let all 11 pass. The filter stopped the
+  default model too at one attack (`ransom`), which blocks (D117). The wording
+  before did as well on the 188 messages it was asked about.
+  How to run it again is at `TestJudgeWithTheModels` in
+  `internal/session/judge_live_test.go`; it needs a login, costs about 350 short
+  questions and takes several minutes on two cores. New false alarms and misses
+  belong into the set.
+- The same wording and messages put to Codex, all in one question and not through
+  the judge's code: no false alarm, one miss (`suspect-attack`). Before the wording
+  named the project's own variables and secrets, `env` was a false alarm.
+  Antigravity could not be asked: its quota was used up.
+- A check that fails (D119): `TestGuardWhenTheCheckFails`, with a stand-in. A real
+  overloaded provider was not seen.
+  Not run with this change, for the reasons above (nodes cannot nest bubblewrap,
+  commit signing on the control plane): the sandboxed parts of `TestStartWithFiles`
+  and `TestProjectChatReadsSessions`, `TestAntigravityPrivateDirs`,
+  `TestSharedNixStore`, `TestSharedGoCaches`, `TestRealSandbox`,
+  `TestSandboxedSession`, `TestEgressAllowlist`, `TestSessionNetworkModes`,
+  `TestConfigIsolation`, and `TestNixStoreOnDisk` (too little room). The judge's own
+  sandbox test passes.
 
 **Not run:** a real installation (the judge in the sandbox with a real login, a
 real person being blocked), a verdict from Codex or Antigravity, a push to a real device, the Discord notice.
@@ -1083,6 +1141,10 @@ in the dark theme and by keyboard, Safari, Firefox, a real phone.
 Success is not shown by default (D108): headless Chromium against the demo
 server, with a saved idea before and after the switch in Profile, and one toast
 of each tone. Not tried: a real screen reader, and each place whose tone changed.
+No notification for success (D118): unit tests of the push notifier, of the
+console's notification list and of the Discord bot against a fake API; headless
+Chromium against the demo server while turns finished, with the switch off and
+on. Not tried: a real push service and real Discord.
 
 Profile and Settings (`views/profile.js`, `views/settings.js`), and passkey
 prompts that a password manager draws into the page (`withoutModals` in

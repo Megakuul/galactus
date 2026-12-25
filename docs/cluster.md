@@ -431,6 +431,17 @@ Galactus' own state must be backed up elsewhere, and Galactus insists on it.
 A backup is one snapshot of the service's directory, taken while it runs.
 What is kept: the latest 5, and 7 daily, 4 weekly and 6 monthly ones.
 
+**Locks.** All servers share one repository, and while old backups are removed
+from it nobody else can write. Galactus deals with that; do not run
+`restic unlock` by hand. A lock left by a restic that was interrupted is removed:
+at once on the same server, 30 minutes after its last sign of life from another
+one. For a lock in use a scheduled backup waits up to 35 minutes, other backups and
+restores up to 10. A restore waits before it stops the service. If it is still
+locked then, the message names the server and process that hold it and says
+whether anything was saved. A backup that is saved while old ones could not be
+removed shows a warning until a later one has removed them. Never use
+`restic unlock --remove-all`: it also takes the lock of a restic at work.
+
 **Restoring** replaces live data, so only you can do it, from the menu of a
 service. Galactus backs up the current data first if it can, stops the service,
 puts the directory back exactly as in the snapshot, starts the service and

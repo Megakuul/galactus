@@ -273,7 +273,7 @@ Added 2026-12-21 for single servers ("targets"), which D92 removed on
   project. **Met** (D113) in the VM test; see STATUS for what was not tried.
 - R10.11 (2026-12-24) The servers of a cluster update their base system from
   the upstream of their flake by themselves, without disturbing services, and
-  go back when an update does not work. **Met** (D118). A server installed
+  go back when an update does not work. **Met** (D121). A server installed
   before that needs one update by hand. For a new kernel they restart at night,
   one at a time.
 
