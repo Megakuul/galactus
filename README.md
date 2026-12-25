@@ -40,14 +40,13 @@ Implemented and tested:
 - Sessions: an agent CLI in a bubblewrap sandbox with CPU and memory caps,
   message queue, interrupt, attach in a web terminal, questions to an inbox,
   end-of-turn check of the memory files, usage limits with automatic
-  continuation, handoff to another account. Tested with a fake CLI, and
-  with the real Claude Code and Antigravity binaries against mock model
-  APIs.
-- Account pool: choice of account by remaining usage, limits and their
-  reset times.
+  continuation, handoff to another account. In daily use with real Claude
+  subscriptions.
+- Account pool: choice of account by what is really left (plan size times free
+  share), limits and their reset times.
 - Projects: bare repository per project, one clone and branch per session,
-  pull requests through galactusd (the token never enters a session),
-  global defaults repository. Tested against a fake GitHub.
+  delivery to the default branch or as a pull request through galactusd (the token never enters a session),
+  global defaults repository.
 - Linux nodes: enrolment, capability probe, jobs in rootless podman or
   natively, live core and memory limits, pause, incremental workspace sync,
   Nix devShells, detached jobs, previews, screenshots.
@@ -63,10 +62,8 @@ Implemented and tested:
 
 Experimental, untested, or missing:
 
-- **No agent CLI has completed a turn with a real subscription.** Logins
-  through the web terminal, real usage limits and real usage numbers are
-  unverified. Codex and Gemini CLI have not run a successful turn at all,
-  even against a mock.
+- **Codex and Antigravity** have done delegated tasks with real
+  subscriptions, but no long sessions; a real usage limit was not seen yet.
 - **Windows tools** (`scoopfile.json`) were never tried on a real machine; the
   helper itself runs there and takes jobs.
 - **The Windows VM** on Linux nodes is experimental: the host side (QEMU,
@@ -75,7 +72,7 @@ Experimental, untested, or missing:
 - **The Discord bot** was tested against a fake Discord API only.
 - The sandbox's egress allowlist is off by default and experimental.
 - Not built: live screen streaming with input, a secrets store for
-  projects, building deployments on a node, an MCP server for agents.
+  projects, building deployments on a node.
 - No measurement of how many sessions fit on 4 vCPU / 8 GB.
 
 ## Quick start (local, for trying it)

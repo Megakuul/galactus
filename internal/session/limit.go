@@ -253,6 +253,10 @@ func (m *Manager) accountWorked(accountID string, since time.Time) {
 // chose it, and only for Claude (D141).
 const longLimit = 5 * time.Hour
 
+// leaveAgain is how long a session waits before it tries to move once more,
+// if the last attempt left it where it was.
+const leaveAgain = 15 * time.Minute
+
 func (m *Manager) leavesLimit(ctx context.Context, s core.Session, until, now time.Time) bool {
 	if s.Agent != core.AgentClaude || until.Sub(now) <= longLimit {
 		return false
@@ -268,14 +272,29 @@ func (m *Manager) leaveLimit(ctx context.Context, s core.Session) bool {
 	if err != nil {
 		return false
 	}
+	r.mu.Lock()
+	soon := time.Since(r.left[s.AccountID]) < leaveAgain
+	r.mu.Unlock()
+	if soon {
+		return false
+	}
+	r.freshAccounts()
 	to, err := r.otherAccount(map[string]bool{s.AccountID: true})
 	if err != nil {
 		return false
 	}
+	why := "is at its usage limit"
 	r.mu.Lock()
+	if r.meta.HeadroomHeld {
+		why = "has only left what its owner keeps free"
+	}
 	r.leave = to
+	if r.left == nil {
+		r.left = map[string]time.Time{}
+	}
+	r.left[s.AccountID] = time.Now()
 	r.mu.Unlock()
-	going := r.resumeLimited(true, fmt.Sprintf("the %s is at its usage limit until %s, which is long; the session goes on with the %s", accountName(r.acct()),
+	going := r.resumeLimited(true, fmt.Sprintf("the %s %s until %s, which is long; the session goes on with the %s", accountName(r.acct()), why,
 		s.LimitedUntil.Format(time.RFC3339), accountName(to.Account)))
 	if !going {
 		r.mu.Lock()

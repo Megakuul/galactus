@@ -624,6 +624,12 @@ func (r *run) gateGuard() {
 			in.text += titleNote + msg.Title + ")"
 		}
 		v, err := r.m.judge(ctx, in, func(tried map[string]bool) (core.Account, error) {
+			r.mu.Lock()
+			leave := r.leave.Account
+			r.mu.Unlock()
+			if leave.ID != "" && !tried[leave.ID] {
+				return leave, nil // the session is about to move there
+			}
 			if a := r.acct(); !tried[a.ID] && !r.needsLogin() {
 				return a, nil
 			}

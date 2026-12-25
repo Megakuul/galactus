@@ -114,6 +114,8 @@ type run struct {
 	// leave is the account the next turn moves to, away from a long usage
 	// limit; under mu.
 	leave core.Picked
+	// left are the accounts it tried to leave, and when; under mu.
+	left map[string]time.Time
 	// noAttribution: see agent.Session.NoAttribution.
 	noAttribution bool
 	socket        string

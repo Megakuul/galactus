@@ -116,13 +116,14 @@ func (r *run) withLogin(t *turn, msg message) (end agent.TurnEnd, retry *message
 		r.saveMetaLocked()
 	}
 	leave := r.leave
-	if !stay {
-		r.leave = core.Picked{}
-	}
 	r.mu.Unlock()
 	tried := map[string]bool{}
+	moved := !stay && leave.ID != "" && r.moveFromLimit(leave)
+	r.mu.Lock()
+	r.leave = core.Picked{} // only now: until then the old account's limits must not stop this turn
+	r.mu.Unlock()
 	switch {
-	case !stay && leave.ID != "" && r.moveFromLimit(leave):
+	case moved:
 		end = r.resumeElsewhere(t, msg, prompt)
 	case !stay && r.needsLogin():
 		tried[r.acct().ID] = true
@@ -156,6 +157,7 @@ func (r *run) withLogin(t *turn, msg message) (end agent.TurnEnd, retry *message
 			end = r.resumeElsewhere(t, msg, prompt)
 			continue
 		}
+		r.freshAccounts()
 		next, err := r.otherAccount(tried)
 		if err == nil {
 			err = r.changeAccount(next, state)
@@ -280,6 +282,14 @@ func refuseAccount(p core.Project, a core.Account) error {
 	return fmt.Errorf("%w: the project %s is isolated and the account %q is not one of its accounts", core.ErrForbidden, p.Name, firstNonEmpty(a.Label, a.ID))
 }
 
+// freshAccounts reads the usage of the accounts the session may use again
+// where it is old. It belongs before otherAccount when work moves there.
+func (r *run) freshAccounts() {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*freshUsageWait)
+	defer cancel()
+	r.m.freshUsage(r.m.asUser(ctx, r.id), r.session().Agent)
+}
+
 // otherAccount picks an account of the same agent, except those tried and
 // those whose login could not be renewed just now.
 func (r *run) otherAccount(tried map[string]bool) (core.Picked, error) {
@@ -334,8 +344,8 @@ func (r *run) changeAccount(next core.Picked, why loginState) error {
 	gone := "the account before lost its login"
 	switch why {
 	case limitReached:
-		lost = fmt.Sprintf("The %s has reached its usage limit.", accountName(from))
-		gone = "the account before reached its usage limit"
+		lost = fmt.Sprintf("The %s has no allowance left for this session.", accountName(from))
+		gone = "the account before had no allowance left"
 	case loginUnsure:
 		lost = fmt.Sprintf("The login of the %s has expired and could not be renewed just now.", accountName(from))
 		gone = "the login of the account before could not be renewed"

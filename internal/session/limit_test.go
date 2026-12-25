@@ -163,7 +163,7 @@ func TestLongLimitMovesOn(t *testing.T) {
 	h.waitState(s.ID, core.SessionIdle)
 	h.send(s.ID, "limit:100000")
 	h.waitEvent(s.ID, 0, core.EventState, "goes on with another Claude account")
-	h.waitEvent(s.ID, 0, core.EventState, "has reached its usage limit. The session goes on with the Claude account")
+	h.waitEvent(s.ID, 0, core.EventState, "has no allowance left for this session. The session goes on with the Claude account")
 	cont := h.waitEvent(s.ID, 0, core.EventUser, "Your last turn was cut off")
 	h.waitEvent(s.ID, cont.Seq, core.EventAssistant, "")
 	if got := h.waitState(s.ID, core.SessionIdle); got.AccountID != "claude-b" {
