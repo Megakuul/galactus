@@ -725,8 +725,8 @@ Pictures must use the Google account that really has picture quota left, and mov
 **Audit:** [ ] What happened in Meridian: not readable from this project. [b]
 Plans told apart from the CLI. [b] Refusals kept per account, apart from text.
 [b] Another account, only when the owner picks it (their answer of 2026-12-25,
-D134), and only the missing pictures. [b] The account is named. [x] Seen
-2026-12-25: website and Antigravity have separate limits, by Google's help. [ ]
+D134), and only the missing pictures. [b] The account is named. [b]
+Website and Antigravity have separate limits, by Google's help pages. [ ]
 Two real accounts with a real refusal. What was tested is in `docs/STATUS.md`.
 
 ### Answer to a question of a session, 2026-12-25 (recovering without asking)
