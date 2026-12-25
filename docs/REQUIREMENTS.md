@@ -353,7 +353,8 @@ project.
   when Galactus started the window.
 - **Built:** yes. **Stand-ins:** yes. **For real:** partly: a real Codex Plus
   window began with the first request and kept its reset, and Galactus started one
-  on a real Claude Pro account by itself. The start after a reset was not watched yet.
+  by itself on a real Claude Pro account and, after an early reset of its limits, on
+  the Codex one. The start after a window ran its full five hours was not watched yet.
 
 ### R2.12 What an account can do
 

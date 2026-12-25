@@ -1306,7 +1306,10 @@ Keeping the 5-hour windows running (D57, D157, `internal/session/window.go`):
   that starts a window ran on that account: exit 0, 11,179 tokens in (8,448
   cached), 5 out, the percentage stayed at 0. It ran while that window was open, so
   it was not seen to open one itself; the request that opened it came from a normal
-  turn. The end of the window was not awaited. A free account has one
+  turn. The same evening the plan's limits were reset before their time (the week went
+  from 47 % to 0 %, no window ran; why is not known). Galactus started the next window at
+  23:33:10 UTC by itself, and three minutes later the usage showed it with the reset at
+  04:33:17. A free account has one
   limit of 30 days and no 5-hour window.
 - **Claude, real Pro account, on the installation, 2026-12-25.** The account had
   no window at 21:03 UTC. Galactus started one at 21:04:47, and within four minutes
