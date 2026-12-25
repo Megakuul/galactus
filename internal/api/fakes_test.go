@@ -158,6 +158,7 @@ func (f *fakeProjects) OpenPR(_ context.Context, projectID, sessionID, title, bo
 
 type fakeSessions struct {
 	cleanup  *core.CleanupSettings
+	atLimit  *core.AtLimit
 	followUp *core.FollowUpSettings
 	core.Sessions
 	rec *recorder

@@ -165,7 +165,9 @@ CLI reports nothing stays "unknown" until it hits a limit.
   means that the week is used up, the session goes on at once with another of
   your Claude accounts that has room (D141), also when only what you **keep free** on it is left. It says so, and it does not come
   back by itself. Not in a project that is tied to one account, and not with
-  **Continue by itself after a usage limit** turned off;
+  **Continue by itself after a usage limit** turned off. **Go on with another
+  account when a limit lasts longer than 5 hours**, below your Claude accounts,
+  turns it off for all sessions;
 - of several sessions on the account, the one that has waited longest goes
   first; the others follow once it has shown that the account works. If the
   account turns out to be limited still, they all wait for the new time.
@@ -175,7 +177,16 @@ CLI reports nothing stays "unknown" until it hits a limit.
   it waits in the queue and is delivered when the limit has lifted, also in a
   session that did not run into the limit itself and with the automatic
   continuation off.
-- To continue sooner, choose **Try now** (or **Send now** on a queued
+- While a session waits and another account of the same provider has room, the
+  session and its card on Home say which one is free and how much it has left.
+  **Move to …** lets the session go on there at once: the same session, with its
+  conversation and queue, the cut-off turn first. It is never offered an account
+  you may not use, one an isolated project does not have, or what is kept free,
+  and nothing in a project that is tied to one account. Codex and Antigravity
+  sessions never move by themselves: OpenAI's terms forbid getting around limits
+  and Google has suspended accounts that were switched automatically. Whether to
+  press the button there is your decision (D156).
+- To continue sooner on the same account, choose **Try now** (or **Send now** on a queued
   message), or hand the session off.
 
 **Keeping some of an account for yourself.** **Keep free for me** on an

@@ -74,7 +74,7 @@ func (s *server) closeReport(rep *core.GuardReport, by string) {
 // adminOnly names the routes a maintainer does not have: other people's
 // logins, the settings of the installation, and session terminals.
 func adminOnly(method, path string) bool {
-	if slices.Contains([]string{"PUT /disk", "PUT /sessions/cleanup", "PUT /ideas/auto", "GET /sessions/{id}/terminal"}, method+" "+path) {
+	if slices.Contains([]string{"PUT /disk", "PUT /sessions/cleanup", "PUT /ideas/auto", "PUT /accounts/at-limit", "GET /sessions/{id}/terminal"}, method+" "+path) {
 		return true
 	}
 	for _, p := range []string{"/settings/", "/invites", "/guard/", "/users/"} {

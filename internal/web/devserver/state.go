@@ -159,6 +159,7 @@ type server struct {
 	integ      integrations
 	backupConf map[core.BackupKind]*core.BackupSetting
 
+	atLimit      core.AtLimit
 	cleanup      core.CleanupSettings
 	followUp     core.FollowUpSettings
 	disk         core.DiskSettings
@@ -211,6 +212,7 @@ func newServer(opt options) *server {
 		ideas:       map[string]*core.Idea{},
 		reports:     map[string]*core.GuardReport{},
 		autoIdeas:   core.DefaultAutoIdeaSettings,
+		atLimit:     core.DefaultAtLimit,
 		cleanup:     core.DefaultCleanupSettings,
 		followUp:    core.DefaultFollowUpSettings,
 		disk:        core.DefaultDiskSettings,

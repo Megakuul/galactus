@@ -876,3 +876,30 @@ func TestLostServerNotice(t *testing.T) {
 		t.Fatalf("moved: %+v", msgs)
 	}
 }
+
+type freeSessions struct {
+	*fakeSessions
+	free *core.FreeAccount
+}
+
+func (f *freeSessions) FreeAccount(context.Context, string) (*core.FreeAccount, error) {
+	return f.free, nil
+}
+
+// A limit notice says that another account has room, but not whose.
+func TestLimitedNamesTheWayOut(t *testing.T) {
+	b := &Bot{}
+	fs := &freeSessions{}
+	b.deps.Sessions = fs
+	if got := b.freeElsewhere(context.Background(), "s1"); got != "" {
+		t.Errorf("nothing is free: %q", got)
+	}
+	fs.free = &core.FreeAccount{ID: "a2", Label: "private label"}
+	if got := b.freeElsewhere(context.Background(), "s1"); !strings.Contains(got, "Another account has room") || strings.Contains(got, "private") {
+		t.Errorf("%q", got)
+	}
+	fs.free.ByItself = true
+	if got := b.freeElsewhere(context.Background(), "s1"); !strings.Contains(got, "by itself") || strings.Contains(got, "console") {
+		t.Errorf("sends the user to a step nobody has to take: %q", got)
+	}
+}

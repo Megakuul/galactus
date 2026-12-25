@@ -591,6 +591,16 @@ almost word for word. For Antigravity the pool should hold one account, or
 only ever change accounts on the owner's explicit action (R2.4), until
 Google says otherwise.
 
+### Read again on 2026-12-25
+
+All pages above were fetched again. The passages quoted from Anthropic (Consumer
+Terms, Usage Policy, Claude Code legal page), OpenAI (Terms of Use, "Sign in with
+ChatGPT") and Google (Terms of Service, Antigravity terms, both forum threads)
+are unchanged, and so are the positions. New is only a detail: the thread that
+permits two paid Google accounts (190436) speaks of switching "through the
+official sign-in flow", and a later question there about it has no answer.
+Galactus follows this in D141 and D156: only Claude sessions move by themselves.
+
 ### What follows
 
 - Reading usage is not the risk; acting on it automatically across accounts

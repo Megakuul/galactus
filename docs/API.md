@@ -55,6 +55,8 @@ in needs no token.
 | POST | `/sessions/{id}/interrupt` | -> `{}` |
 | GET | `/sessions/{id}/auto-resume` | -> `{"on": bool}`: whether the session continues by itself after a usage limit |
 | PUT | `/sessions/{id}/auto-resume` | `{"on": bool}` -> `{}`; a `state` event with `auto_resume` follows |
+| GET | `/sessions/{id}/free-account` | -> `{"account": {"id", "label", "provider", "left", "by_itself"} \| null}`: the account with the most left that a session waiting at a limit could go on with; `left` in percent, -1 if unknown; `by_itself`: the session is about to move there without anybody's doing. Only accounts that the caller, the session's user and its project may use. Needs `use` |
+| POST | `/sessions/{id}/move` | `{"account_id"}` (optional: the one with the most left) -> `Session`: the same session goes on there with its conversation and queue. 409 if it does not wait at a limit or the account has no room |
 | POST | `/sessions/{id}/pause` | -> `{}` once the pause is under way, see below |
 | POST | `/sessions/{id}/resume` | -> `{}`; on a `limited` session: try the account again now; 409 while the session is not paused or still writes its status |
 | POST | `/sessions/{id}/close` | -> `{}`. Also deletes the session's caches on the control plane; its other files and its working tree follow after `folder_days`, a tree with unsaved work only when the session is closed once more |
@@ -103,6 +105,8 @@ no error. 409 when a terminal is attached or the session is a delegate.
 | Method | Path | Body -> Response |
 |---|---|---|
 | GET | `/accounts` | -> `[Account]` |
+| GET | `/accounts/at-limit` | -> `{"claude": bool}`: whether sessions go on with another account by themselves when a limit lasts longer than 5 hours. Providers that are not named never do |
+| PUT | `/accounts/at-limit` | any of them; the others stay -> as GET. Needs `settings.manage` |
 | POST | `/accounts` | `{"provider": "claude", "label": "..."}` -> `Account` |
 | DELETE | `/accounts/{id}` | -> `{}` |
 | POST | `/accounts/{id}/disabled` | `{"disabled": bool}` -> `{}` |
