@@ -795,3 +795,14 @@ Revise every requirement of Galactus so that it says what the user really wants,
 [b] Decisions that weakened a request were listed and the clear ones corrected
 (D135 and later). [b] The documents say what is true; what was tried moved to
 `docs/VERIFIED.md`. [~] What was too big is under "Open".
+
+### Answers of 2026-12-25 (restoring)
+- Restore of the test service: "I think so yes... but i saw no animation or
+  restoration process or whatever"
+- Whether Galactus' own backup can be restored: "I think so... a bit a clearer UI
+  could simplify that"
+
+**Audit:** [b] A restore shows its steps, how long it takes and how it ended, in a
+window, in the service's row and as a notification (D150). [b] Settings > Backups:
+**Test the recovery** and **If this server is lost…**. Neither was used on the real
+server yet.

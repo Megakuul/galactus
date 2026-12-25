@@ -1269,10 +1269,20 @@ overdue. There you set it up, switch it off, test the connection and start one.
 Save the recovery password of Galactus itself outside the server: it is shown
 once, and without it the backup is worthless when the server is lost.
 
+**Test the recovery** (Galactus itself) answers whether the backup can be
+restored: it reads the newest one to its end, opens the database in it and tells
+how many projects and sessions are there. Nothing that runs is touched. Type the
+password you saved, and you also know that it is the right one. **If this server
+is lost…** has the steps for a new server with your addresses filled in; save
+that text next to the password.
+
 **Restore** is yours only; agents have no command for it. In the menu of a
 service, pick a snapshot. Galactus backs up the current data first (best
 effort), stops the service, restores its directory exactly as in the snapshot,
-starts it and checks its health.
+starts it and checks its health. A window shows these steps while they happen; you
+can close it, the restore goes on, and the service's row leads back to it. In the
+end it says whether the service works with the data of which backup, or at which
+step it failed and which backup has the data from before.
 
 Every action in a cluster, by you or an agent, is in its **audit log**.
 

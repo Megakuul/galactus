@@ -205,7 +205,11 @@ func (s *server) restoreStep(id string, r core.ServiceRestore, fails bool, i int
 		if fails {
 			r.Error = "the restore stopped halfway, so the data may be a mixture of old and restored files: restore again, this snapshot or the one made just before. The storage does not answer"
 		}
-		s.addAudit(c.ID, v.ProjectID, "", "restore", v.Name, "restored; the data before it is saved", r.EndedAt)
+		result := "restored; the data before it is saved"
+		if v.State = core.ServiceRunning; fails {
+			v.State, result = core.ServiceFailing, r.Error
+		}
+		s.addAudit(c.ID, v.ProjectID, "", "restore", v.Name, result, r.EndedAt)
 	default:
 		if r.Step = steps[i]; i == 1 {
 			r.SavedAt = time.Now().UTC()

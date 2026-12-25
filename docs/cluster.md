@@ -531,7 +531,11 @@ allowed the next backup clears up by itself.
 **Restoring** replaces live data, so only you can do it, from the menu of a
 service. Galactus backs up the current data first if it can, stops the service,
 puts the directory back exactly as in the snapshot, starts the service and
-checks its health.
+checks its health. The console shows the step it is at. It does not depend on the
+page: closing it changes nothing, and after a restart of galactusd the restore is
+begun again from the same snapshot. If it stops while copying, the data may be a
+mixture of old and restored files; the console says so and names the backup made
+just before.
 
 ## What sessions may do
 

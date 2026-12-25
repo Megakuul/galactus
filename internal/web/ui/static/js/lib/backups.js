@@ -1,7 +1,7 @@
 // What the console says about the backups of the installation, as text, and
 // which access keys go with which kind of storage.
 
-import { fmtBytes, fmtRelative, fmtTime, isZeroTime, plural } from './format.js';
+import { fmtBytes, fmtRelative, fmtTime, isZeroTime, plural, sentence } from './format.js';
 
 export const KINDS = {
   state: {
@@ -66,7 +66,7 @@ export function trialView(b, now = Date.now()) {
       text: t.step === 'read' ? `${fmtBytes(t.read_bytes)}${t.total_bytes ? ` of ${fmtBytes(t.total_bytes)}` : ''}. You can leave this page; it goes on.` : 'You can leave this page; it goes on.' };
   }
   const when = fmtRelative(t.ended_at, now);
-  if (t.error) return { state: 'bad', title: t.own_password && /password does not open/.test(t.error) ? 'The password you typed does not open the backup' : 'This backup could not be restored', text: `${t.error}${which ? ` (backup from ${which})` : ''}. Tested ${when}.` };
+  if (t.error) return { state: 'bad', title: t.own_password && /password does not open/.test(t.error) ? 'The password you typed does not open the backup' : 'This backup could not be restored', text: `${sentence(t.error)}${which ? ` (backup from ${which})` : ''}. Tested ${when}.` };
   return { state: 'ok', title: `It can be restored: ${plural(t.projects, 'project')}, ${plural(t.sessions, 'session')}`,
     text: `The backup from ${which} was read to its end (${plural(t.files, 'file')}, ${fmtBytes(t.read_bytes)}) and its database works. ${t.own_password ? 'Your own password opened it. ' : ''}Tested ${when}.` };
 }

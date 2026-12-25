@@ -20,8 +20,8 @@ tried for real).
 | # | Feature | State | Seen, and what is missing |
 |---|---|---|---|
 | | **Data is lost or somebody gets in** | | |
-| 1 | Restoring Galactus itself from its backup | built | A virtual machine only. Without it, a dead server loses every project's history, keys and logins. [Checklist 1](#what-only-the-user-can-do) |
-| 2 | Restoring the data of a deployed service | built | Only the user can start it. A service with data and backups is ready for it. [Checklist 2](#what-only-the-user-can-do) |
+| 1 | Restoring Galactus itself from its backup | built | A virtual machine only. 2026-12-25: its owner thinks it would work; nobody has shown it. The console can test it now. Without it, a dead server loses every project's history, keys and logins. [Checklist 1](#what-only-the-user-can-do) |
+| 2 | Restoring the data of a deployed service | partly | 2026-12-25, `hetzer`: its owner restored the test service, thinks that it worked, and removed it. Nothing showed the restore, so nobody can say for sure. Not seen: the steps and the result the console shows since. [Checklist 2](#what-only-the-user-can-do) |
 | 3 | Backing up the data of deployed services | seen | 2026-12-25, `hetzer`: before each deployment, before a version that failed, and by `galactus backup`; listed again from the real storage. Not seen: the nightly run |
 | 4 | Deleting a project for good, isolated projects | built | Tests look for traces on the server and in the CLIs' directories (D105). Not seen: real subscriptions, a machine that was away |
 | 5 | Closing finished sessions and deleting what they leave behind | partly | 2026-12-24: caches and old generations went from the real server. Not seen: that undelivered work is always kept there (tests only) |
@@ -96,19 +96,14 @@ tried for real).
 In this order; each takes a few minutes. Tell a session what happened, or change
 the row above.
 
-1. **Prove the backup of Galactus itself.** Settings > Backups > Galactus itself:
-   it must say when it last ran, and the recovery password must be somewhere
-   other than on the server. Then on any Linux machine with Nix, not on the
-   server, with the address, keys and password from there:
-   `export RESTIC_REPOSITORY=… RESTIC_PASSWORD=…` (and the storage's keys), then
-   `nix shell nixpkgs#restic -c restic restore latest --tag galactus-state --target ./galactus-restored`.
-   There must be a database and keys in it. Delete the directory afterwards: it
-   holds your logins.
-2. **Restore a service.** Deploy > Clusters > `hetzer`, service `trial` of the project
-   `galactus` (test data only). Open its address three times: it counts the
-   visits. Then its menu > **Backups…** > the newest one from before your visits
-   > **Restore**, and open the address again: it must start counting from 1, with
-   the same "data since". Then menu > **Remove**: the trial is over.
+1. **Prove the backup of Galactus itself.** Settings > Backups > Galactus itself >
+   **Test the recovery**, and type the recovery password from where you keep it, so
+   that it is tested too. It must end with "It can be restored" and about as many
+   projects as you have. Then **If this server is lost…** > **Save as a file**, next
+   to the password.
+2. **The next time you restore a service**, watch the window: it must go through the
+   steps and end with "has the data from …". Nothing to do before; the test service
+   is gone.
 3. **Hand a session over.** In any session that is doing something unimportant:
    **Pause**, read what it wrote, continue; then **Switch model or account** to
    Codex. It must go on with the same work, and queued messages must still be there.

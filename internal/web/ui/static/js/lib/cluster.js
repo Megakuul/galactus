@@ -1,6 +1,6 @@
 // The clusters, as far as it can be worked out without a page.
 
-import { fmtTime } from './format.js';
+import { fmtTime, sentence } from './format.js';
 
 /** What services reserve on a machine, and what of it there is, in MB. */
 export function reserved(machine, services) {
@@ -111,7 +111,7 @@ export const restoring = (v) => !!v.restore && !over(v.restore.ended_at);
 const RESTORE = [
   ['save', 'Save', 'Its present data is backed up first.'],
   ['stop', 'Stop', 'The service is being stopped.'],
-  ['copy', 'Copy back', 'The data of the backup is being copied back. The service is off meanwhile.'],
+  ['copy', 'Copy', 'The data of the backup is being copied back. The service is off meanwhile.'],
   ['start', 'Start', 'The service is being started.'],
   ['check', 'Check', 'Waiting until it answers.'],
 ];
@@ -136,7 +136,7 @@ export function restoreView(v) {
   if (running) return { running, failed, steps, tone: 'live', text: `Restoring the data from ${from}`, more: RESTORE[at]?.[2] || '' };
   if (!failed) return { running, failed, steps, tone: 'ok', text: `${v.name} has the data from ${from} and works`, more: saved };
   const what = r.step === 'check' ? `The data from ${from} is back, but ${v.name} does not work with it` : `The data from ${from} was not restored`;
-  return { running, failed, steps, tone: 'danger', text: what, more: [r.error.trim(), saved].filter(Boolean).join('\n') };
+  return { running, failed, steps, tone: 'danger', text: what, more: [sentence(r.error), saved].filter(Boolean).join('\n') };
 }
 
 /** Services in `next` whose restore ended since `prev`. */

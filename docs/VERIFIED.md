@@ -712,6 +712,24 @@ are checked), append-only keys, a large data directory, further disks in the
 backup, the restore onto a second machine, and the first start on an installation
 whose servers got their settings from an earlier version.
 
+### Seeing a restore, and testing the recovery (D150): what was run
+
+Built on 2026-12-25.
+
+- `internal/deploy`, all tests: a restore answers at once, goes through its steps,
+  names the step it failed at and the backup with the data from before, is begun
+  again after a restart, and refuses a second one meanwhile. The commands on the
+  server ran in a local shell with real restic, not over SSH to a server.
+- `internal/backup`, all tests, with real restic: a good backup, a wrong typed
+  password, a damaged repository, a database without its tables, a test beside a
+  backup.
+- `internal/api`, `internal/web`, `cmd`, 254 tests of the console.
+- Both flows in headless Chromium against the demo server, wide and phone-sized,
+  with a restore that fails and a password that is wrong.
+
+Not run: **a real server**, a real storage, a large backup, and a restore watched
+in the real console.
+
 ### Locked backup repositories: what was run
 
 Built on 2026-12-24 (`internal/deploy/resticlock.go`, `internal/backup/restic.go`;

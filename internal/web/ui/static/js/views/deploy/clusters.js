@@ -352,7 +352,7 @@ function serviceRow() {
   const meta = h('div', { class: 'dp-dep-meta' });
   const problem = h('p', { class: 'dp-dep-err small', hidden: true });
   const access = h('div', { class: 'dp-access', hidden: true });
-  const failover = h('div', { class: 'dp-access', hidden: true });
+  const failover = h('div', { class: 'dp-access dp-failover', hidden: true });
   const state = h('p', { class: 'muted small', hidden: true });
   const restore = h('div', { class: 'dp-restore', hidden: true });
   const domains = domainList();

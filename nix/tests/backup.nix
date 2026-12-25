@@ -118,6 +118,24 @@ pkgs.testers.runNixOSTest {
         assert r["error"], r
         assert status(server)["repository"].endswith("/state")
 
+    with subtest("the backup is tried without restoring it"):
+        def tried(**request):
+            r = ask(server, op="try", **request)
+            assert "error" not in r, r
+            server.wait_until_succeeds(f"jq -e '.trial.ended_at | startswith(\"0001\") | not' {own}/status.json", timeout=90)
+            print(status(server)["trial"])
+            return status(server)["trial"]
+
+        t = tried()
+        assert not t.get("error") and t["files"] > 0 and t["read_bytes"] > 0, t
+        t = tried(password="not-the-password")
+        assert t["own_password"] and "password" in t["error"], t
+        t = tried(password=password)
+        assert t["own_password"] and not t.get("error"), t
+        server.fail(f"test -e {base}/backup/trial")
+        server.fail(f"grep -rq {password} {base} {own}/status.json")
+        server.succeed("systemctl is-active galactus.service")
+
     with subtest("the state comes back"):
         server.succeed(f"sqlite3 {base}/galactus.db \"insert into kv values ('test', 'k', 'kept')\"")
         before = status(server)["last_success"]

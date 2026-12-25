@@ -816,10 +816,14 @@ Behaviour in `docs/cluster.md`, code in `internal/deploy`.
 
 - **Wants:** A bad deployment or a dead server costs no data.
 - **Behaves:** Encrypted backups on a schedule and before each deployment;
-  restoring is for users only. Nobody has to unlock a repository by hand.
-- **Proof:** Delete a table, restore yesterday's state.
+  restoring is for users only, and shows what it is doing and whether it worked
+  ("i saw no animation or restoration process or whatever"). Nobody has to unlock
+  a repository by hand.
+- **Proof:** Delete a table, restore yesterday's state: the steps go by, and at
+  the end it says from when the data is and that the service works.
 - **Built:** yes. **Stand-ins:** yes. **For real:** backups yes, before each
-  deployment too; the nightly run and a restore no.
+  deployment too. A restore: the owner did one and thinks it worked, but saw
+  nothing of it; the steps were built after that. The nightly run no.
 
 ### R10.7 A dead server is not a dead project
 
@@ -838,10 +842,13 @@ Behaviour in `docs/cluster.md`, code in `internal/deploy`.
 
 - **Wants:** No editing of the server.
 - **Behaves:** Set up, test, run and watch them there, for projects and for
-  Galactus itself.
-- **Proof:** **Test connection** names the missing permission.
-- **Built:** yes. **Stand-ins:** yes. **For real:** the storage yes; a restore
-  of Galactus no.
+  Galactus itself. One button answers whether Galactus could be restored ("a bit
+  a clearer UI could simplify that"), and the steps for a lost server are there
+  to be saved.
+- **Proof:** **Test connection** names the missing permission; **Test the
+  recovery** says "It can be restored: 12 projects, 340 sessions".
+- **Built:** yes. **Stand-ins:** yes. **For real:** the storage yes; the
+  test of the recovery and a restore of Galactus no.
 
 ### R10.9 One action to deploy
 
