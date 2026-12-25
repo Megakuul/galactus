@@ -38,6 +38,7 @@ type cleaner struct {
 
 	lastClean time.Time
 	nextNix   time.Time
+	ranNix    bool // nextNix is no longer the delay after the start
 }
 
 func newCleaner(r *runner.Runner, workDir string, budget int64, maxAge time.Duration, logf func(string, ...any)) *cleaner {
@@ -78,9 +79,10 @@ func (c *cleaner) run(ctx context.Context) {
 }
 
 // step is one look, every minute. Nix garbage goes first: nobody misses it,
-// while a workspace that is removed has to be built again.
+// while a workspace that is removed has to be built again. So on a disk that is
+// nearly full already when the helper starts, it does not wait for nixGCDelay.
 func (c *cleaner) step(ctx context.Context, now time.Time) {
-	if !now.Before(c.nextNix) {
+	if !now.Before(c.nextNix) || (!c.ranNix && c.missing() > 0) {
 		c.nix(ctx, now)
 	}
 	missing := c.missing()
@@ -125,7 +127,7 @@ func (c *cleaner) nix(ctx context.Context, now time.Time) {
 	if due == 0 || (!c.idle() && c.missing() == 0) {
 		return
 	}
-	c.nextNix = now.Add(nixGCPause)
+	c.nextNix, c.ranNix = now.Add(nixGCPause), true
 	summary, err := c.collectNix(ctx, due)
 	if err != nil {
 		c.logf("collecting garbage in the Nix store: %v", err)
