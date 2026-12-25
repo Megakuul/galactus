@@ -42,6 +42,10 @@ never run on those systems. `docs/STATUS.md` lists what was verified and how.
   answers reach it, it is checked for what is missing, and the user is asked
   when that does not help. **Met** in code with the stand-in CLIs (D112); not
   seen with a real account.
+- R1.8 (2026-12-25) On demand, one session checks everything the user ever asked
+  for in a project against what is really there, finishes what is missing and
+  shows the result for each requirement. **Met** in code with the stand-in CLIs
+  (D128); not seen with a real account.
 
 ## R2 Model accounts
 
@@ -51,7 +55,7 @@ never run on those systems. `docs/STATUS.md` lists what was verified and how.
 - R2.2 Several subscriptions can be registered as a pool. **Met.**
 - R2.3 New sessions are assigned to a subscription by remaining usage.
   **Partly.** By plan size times free share, the same rule wherever an account
-  is chosen (`internal/core/allowance.go`, D128). Usage, plan and models are read from each
+  is chosen (`internal/core/allowance.go`, D129). Usage, plan and models are read from each
   account's CLI without a model turn (D35): observed with a real Claude
   account, not yet with a signed-in Codex or Antigravity account. An
   account whose CLI reports nothing counts as half used until a limit is
