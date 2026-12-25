@@ -182,6 +182,8 @@ function galactusView(g, line) {
       return { ...base, title: oneLine(g.args.join(' '), 120) || (flag('resume') ? 'missing pictures' : 'pictures'), verb: 'Pictures' };
     case 'compare':
       return { ...base, title: `${baseName(g.args[0])} and ${baseName(g.args[1])}`, verb: 'Compare' };
+    case 'make3d':
+      return { ...base, title: baseName(flag('out')) || '3D model', verb: '3D model' };
     case 'preview':
       return { ...base, port: Number(flag('port')) || 0, job: str(flag('job')), node: str(flag('node')), title: `Port ${flag('port') || '?'}`, verb: 'Preview' };
     case 'deploy':

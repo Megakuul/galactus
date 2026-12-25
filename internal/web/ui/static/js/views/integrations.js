@@ -1,5 +1,5 @@
-// Settings > Integrations: the GitHub token, GitHub Apps, the owner of new repositories
-// and the commit identity (docs/API.md, revision 5), and the note other
+// Settings > Integrations: the GitHub token, GitHub Apps, the owner of new repositories,
+// the commit identity and the service for 3D models (docs/API.md, revision 5), and the note other
 // screens show while GitHub is not connected.
 //
 // Tokens and keys go one way: typed here, sent once, cleared. The server never
@@ -33,10 +33,10 @@ export function integrations(s) {
   const sec = section('Integrations', { id: 'integrations' });
   const body = h('div', { class: 'st-cards' });
   sec.append(
-    h('p', { class: 'st-lead' }, 'What Galactus uses to reach GitHub and to sign its commits. Set here, it is stored on the server and applies at once, without a restart.'),
+    h('p', { class: 'st-lead' }, 'What Galactus uses to reach GitHub, to sign its commits and to have 3D models made. Set here, it is stored on the server and applies at once, without a restart.'),
     body);
 
-  const paint = (v) => { if (s.alive) fill(body, github(v, paint), apps(v, paint), accounts(v, paint), identity(v, paint)); };
+  const paint = (v) => { if (s.alive) fill(body, github(v, paint), apps(v, paint), accounts(v, paint), identity(v, paint), models3d(v, paint)); };
   const load = async () => {
     fill(body, h('div', { class: 'list boxed' }, skeleton({ rows: 3 })));
     try {
@@ -320,4 +320,49 @@ function identity(v, paint) {
     note(['GitHub shows the picture of the account an address belongs to. To see Galactus there instead, make a GitHub account for it, enter that account\'s address above and give it ', h('a', { href: new URL('../../icons/icon-512.png', import.meta.url).href, download: 'galactus.png' }, 'this icon'), ' as its picture. Whoever has a name of their own under ', h('a', { href: '/profile#commits' }, 'Your commits'), ' stays the author of what they ask for; leave it empty there to use this one.'], { icon: 'user' }),
     err,
     h('div', { class: 'st-card-foot' }, save));
+}
+
+const usd = (cents) => `$${(cents / 100).toFixed(2)}`;
+
+// The paid service that turns pictures into 3D models (galactus make3d).
+function models3d(v, paint) {
+  const m = v.models3d;
+  if (!m) return null;
+  const key = h('input', {
+    class: 'input mono', type: 'password', autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false',
+    maxlength: 512, placeholder: m.key_set ? 'Paste a new key to replace the current one' : 'Paste the key',
+  });
+  const limit = h('input', { class: 'input', type: 'number', min: '1', max: '1000', step: '1', inputmode: 'decimal', value: String(m.limit_cents / 100) });
+  const err = h('div');
+  const save = h('button', { class: 'btn btn-primary', type: 'button' }, 'Save');
+  const submit = () => busy(save, async () => {
+    const req = {};
+    if (key.value.trim()) req.key = key.value.trim();
+    const cents = Math.round(Number(limit.value) * 100);
+    if (cents !== m.limit_cents) req.limit_cents = cents;
+    if (!('key' in req) && !('limit_cents' in req)) throw new Error('Paste a key or change the limit first.');
+    if (!(cents >= 1)) throw new Error('Enter how many dollars a month may cost.');
+    const res = await api.integrations.setModels3D(req);
+    key.value = '';
+    toast('key' in req ? `${m.service} connected` : 'Limit saved', { tone: 'ok' });
+    paint(res);
+  }, err);
+  save.addEventListener('click', submit);
+  for (const el of [key, limit]) el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
+  const remove = m.key_set ? h('button', { class: 'btn btn-danger-quiet', type: 'button' }, icon('trash'), 'Remove key') : null;
+  remove?.addEventListener('click', async () => {
+    if (!await confirm({ title: `Remove the ${m.service} key?`, message: 'Agents then build 3D objects in code again. Models that are made already stay in their projects.', confirmLabel: 'Remove key', danger: true })) return;
+    busy(remove, async () => { paint(await api.integrations.setModels3D({ key: '' })); toast('Key removed', { tone: 'ok' }); }, err);
+  });
+  const status = !m.key_set ? pill('Off', 'muted') : m.error ? pill('Not answering', 'warning') : pill('On', 'ok');
+  return card('3D models', 'image', status,
+    h('p', { class: 'card-sub' }, `Agents have ${m.service} turn the picture you picked into a detailed 3D model with textures, for the main objects of games and scenes. Without a key they build them in code, which looks plainer.`),
+    m.key_set ? h('p', { class: 'card-sub' }, [m.balance_cents === null ? null : `${usd(m.balance_cents)} of credit left · `, `${usd(m.spent_cents)} of ${usd(m.limit_cents)} spent this month · about ${usd(m.price_cents)} a model`]) : null,
+    m.error ? note([`${m.service}: `, m.error], { tone: 'warning', icon: 'alert' }) : null,
+    m.key_set ? null : note(['Make an account at ', external('https://developers.tripo3d.ai/en/keys', 'developers.tripo3d.ai'), `, buy credit there (it is prepaid, there is no subscription) and create a key. A model costs about ${usd(m.price_cents)}.`], { icon: 'key' }),
+    field('Key', key, 'Stored on the server, never shown again and never given to an agent.'),
+    field('Limit a month, in US dollars', limit, 'Galactus orders nothing beyond it. It counts what administrators and maintainers have made; other users cannot spend it.'),
+    err,
+    h('div', { class: 'st-card-foot' }, remove, save),
+    h('p', { class: 'st-foot' }, 'Changing this asks you to confirm with a passkey, unless you did so in the last few minutes.'));
 }

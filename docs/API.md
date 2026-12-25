@@ -862,6 +862,24 @@ next operation, without a restart.
 - No event is published for these changes; a client that shows them reads
   `GET /settings/integrations` again after its own `PUT`.
 
+## 3D models
+
+`Integrations` has `"models3d"` when the server offers them (`galactus
+make3d`): `{"service": "Tripo", "key_set": bool, "limit_cents": int,
+"spent_cents": int, "price_cents": int, "balance_cents": int|null, "error":
+string|null}`. Money is in US cents: `limit_cents` is what may be spent in a
+calendar month (UTC), `spent_cents` what was, `price_cents` a model at the usual
+quality, `balance_cents` the prepaid credit left. `error` says why the service did
+not tell it. The key is never returned.
+
+| Method | Path | Body -> Response |
+|---|---|---|
+| PUT | `/settings/integrations/models3d` | `{"key"?: "...", "limit_cents"?: int}` -> `Integrations`. **Needs a fresh passkey confirmation**; rate-limited like the GitHub token |
+
+`"key": ""` removes the key. Another one is first tried at the service: 400 when
+it is refused, 502 when the service cannot be asked, both with the key not stored. The
+limit is between 1 and 100000 cents.
+
 ## Further GitHub accounts
 
 `Integrations.github` also has `"accounts": [GitHubAccount]`, tokens beside

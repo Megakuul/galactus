@@ -82,6 +82,7 @@ func (s *Server) routes() {
 	h("POST /settings/integrations/github/accounts", ruleCan(access.ManageSettings), s.once(s.addGitHubAccount))
 	h("PUT /settings/integrations/github/accounts/{id}", ruleCan(access.ManageSettings), s.putGitHubAccount)
 	h("DELETE /settings/integrations/github/accounts/{id}", ruleCan(access.ManageSettings), s.deleteGitHubAccount)
+	h("PUT /settings/integrations/models3d", ruleCan(access.ManageSettings), s.putModels3D)
 	// Everybody's own: who the commits made on their request name.
 	h("GET /me/git", ruleOpen, s.getMyGit)
 	h("PUT /me/git", ruleOpen, s.putMyGit)

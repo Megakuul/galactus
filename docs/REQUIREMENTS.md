@@ -117,10 +117,13 @@ project.
   picture for up to five rounds (D153). You see both side by side and how many
   pictures it took. Pictures that cannot be made hold nothing up: it builds
   without them and puts them in once Google makes some again.
+  The main objects come from a paid image-to-3D service when a key for one is
+  set (`galactus make3d`, D154): a textured GLB within a monthly limit, and code
+  as before when there is none.
 - **Proof:** "Make a landing page": three pictures arrive as a question; the
   page looks like the one you picked.
 - **Built:** yes. **Stand-ins:** yes. **For real:** yes (2026-12-24), but not a
-  used-up quota.
+  used-up quota, and no model from the image-to-3D service: it has no key yet.
 
 ### R1.7 Nothing gets stuck unnoticed
 
