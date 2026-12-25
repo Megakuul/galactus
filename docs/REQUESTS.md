@@ -757,8 +757,9 @@ from this project, and the owner said to leave it (2026-12-25). [b]
 Plans told apart from the CLI. [b] Refusals kept per account, apart from text.
 [b] Another account, only when the owner picks it (their answer of 2026-12-25,
 D149), and only the missing pictures. [b] The account is named. [b]
-Website and Antigravity have separate limits, by Google's help pages. [ ]
-Two real accounts with a real refusal. What was tested is in `docs/VERIFIED.md`.
+Website and Antigravity have separate limits, by Google's help pages. A refusal was seen for
+real; a change between two real accounts was not, and the owner leaves the second
+one switched off (2026-12-25). What was tested is in `docs/VERIFIED.md`.
 
 ### Answer to a question of a session, 2026-12-25 (recovering without asking)
 yes AND PLEASE in this task also directly update the galactus harness that it does this automatically... I dont wanna confirm that... to me that is a normal recovery of something going down...
