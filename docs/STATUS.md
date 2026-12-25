@@ -452,6 +452,19 @@ by Nix itself and the leftovers of its old sessions. The log says for each
 session what it freed (`deleted the files of a closed session`). The database
 is not made smaller by this: conversations stay.
 
+### Machines that clean up after themselves (D133): what was run
+
+- `internal/node/runner` and `cmd/galactus-node` on the Mac and on Linux, Windows
+  compiled: the age limit, the order, waiting for jobs, the pause after a
+  collection, and `gc --nix`, with a stand-in for `nix-store` and made-up free space.
+- Measured on 2026-12-25: the workspaces on the Mac took 1.5 GB, garbage in the
+  Nix store 31 GB there, 31 GB on `linus.desktop.home` and 26 GB on `linus.laptop.nix`:
+  old builds, test machines and toolchains.
+- The real collector through the new code, limited to 2 GB, on the Mac:
+  5013 paths and 2.0 GiB gone in 4.5 seconds, and free space grew by as much.
+
+Not run: a helper that does it by itself on a real machine that is short of space.
+
 ### A full disk (D83 and later): what was run
 
 Tests use small stand-in files and a made-up reading of the free space.
@@ -1326,7 +1339,7 @@ the message it then starts on takes longer than 10 s, the process is ended.
 - Usage is not read again before a session starts, so what somebody used
   outside of Galactus counts only from the next check.
 
-### What the user really wants (D133): what was run
+### What the user really wants (D134): what was run
 
 Three real requests that had to be corrected later were given to fresh sessions
 of the real Claude Code (Opus 5.6, effort medium) through a whole control plane,
