@@ -22,7 +22,7 @@ second press is refused; nothing is offered for what is kept free, tied or
 isolated projects and accounts of others; the switch off and on again. The
 console was driven in headless Chromium against the demo server, wide and
 phone-sized: the session, Home, Accounts, and the button pressed. Not run: a
-real limit, a real Codex account, and an Antigravity session.
+real limit, and a real Codex or Antigravity account (both ran with their fake CLIs).
 
 ### Restarts in the middle (D151): what was run
 
