@@ -413,8 +413,12 @@ func (b *Bot) freeElsewhere(ctx context.Context, sid string) string {
 	if !ok {
 		return ""
 	}
-	if a, err := f.FreeAccount(ctx, sid); err != nil || a == nil {
+	a, err := f.FreeAccount(ctx, sid)
+	switch {
+	case err != nil || a == nil:
 		return ""
+	case a.ByItself:
+		return ". Another account has room: the session goes on there by itself in a moment, nothing to do"
 	}
 	return ". Another account has room: open the session in the console to move it there"
 }

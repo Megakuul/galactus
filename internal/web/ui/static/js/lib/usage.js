@@ -38,7 +38,7 @@ export const moveTerms = (provider) => ({
 })[provider] || '';
 
 /** Says that an account a session could go on with is free, and what its provider says about moving. */
-export const freeLine = (a) => [`${a.label} is free${a.left >= 0 ? `, ${Math.round(a.left)}% left` : ''}.`, moveTerms(a.provider)].filter(Boolean).join(' ');
+export const freeLine = (a) => (a.by_itself ? `The session goes on with ${a.label} by itself in a moment.` : [`${a.label} is free${a.left >= 0 ? `, ${Math.round(a.left)}% left` : ''}.`, moveTerms(a.provider)].filter(Boolean).join(' '));
 
 /** Where an account is logged in. */
 export const loginPath = (id) => `/accounts/${encodeURIComponent(id)}/login`;

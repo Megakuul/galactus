@@ -51,7 +51,7 @@ in needs no token.
 | POST | `/sessions/{id}/interrupt` | -> `{}` |
 | GET | `/sessions/{id}/auto-resume` | -> `{"on": bool}`: whether the session continues by itself after a usage limit |
 | PUT | `/sessions/{id}/auto-resume` | `{"on": bool}` -> `{}`; a `state` event with `auto_resume` follows |
-| GET | `/sessions/{id}/free-account` | -> `{"account": {"id", "label", "provider", "left"} \| null}`: the account with the most left that a session waiting at a limit could go on with; `left` in percent, -1 if unknown. Only accounts that the caller, the session's user and its project may use. Needs `use` |
+| GET | `/sessions/{id}/free-account` | -> `{"account": {"id", "label", "provider", "left", "by_itself"} \| null}`: the account with the most left that a session waiting at a limit could go on with; `left` in percent, -1 if unknown; `by_itself`: the session is about to move there without anybody's doing. Only accounts that the caller, the session's user and its project may use. Needs `use` |
 | POST | `/sessions/{id}/move` | `{"account_id"}` (optional: the one with the most left) -> `Session`: the same session goes on there with its conversation and queue. 409 if it does not wait at a limit or the account has no room |
 | POST | `/sessions/{id}/pause` | -> `{}` once the pause is under way, see below |
 | POST | `/sessions/{id}/resume` | -> `{}`; on a `limited` session: try the account again now; 409 while the session is not paused or still writes its status |

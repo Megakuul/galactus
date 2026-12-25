@@ -85,8 +85,9 @@ func (m *Manager) FreeAccount(ctx context.Context, sessionID string) (*core.Free
 	}
 	i, _ := core.ChooseAccount(can, now)
 	a := can[i]
-	out := &core.FreeAccount{ID: a.ID, Label: firstNonEmpty(a.Label, a.ID), Provider: a.Provider, Left: -1}
-	if a.Usage.WindowPercent >= 0 || a.Usage.WeeklyPercent >= 0 {
+	out := &core.FreeAccount{ID: a.ID, Label: firstNonEmpty(a.Label, a.ID), Provider: a.Provider, Left: -1,
+		ByItself: meta.autoResume() && m.leavesLimit(ctx, s, s.LimitedUntil, now)}
+	if u := a.Usage; (u.NoWindow || u.WindowPercent >= 0) && (u.NoWeekly || u.WeeklyPercent >= 0) {
 		out.Left = math.Round(a.Spendable(now).Free(now))
 	}
 	return out, nil

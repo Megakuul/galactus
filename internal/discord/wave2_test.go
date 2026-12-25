@@ -898,4 +898,8 @@ func TestLimitedNamesTheWayOut(t *testing.T) {
 	if got := b.freeElsewhere(context.Background(), "s1"); !strings.Contains(got, "Another account has room") || strings.Contains(got, "private") {
 		t.Errorf("%q", got)
 	}
+	fs.free.ByItself = true
+	if got := b.freeElsewhere(context.Background(), "s1"); !strings.Contains(got, "by itself") || strings.Contains(got, "console") {
+		t.Errorf("sends the user to a step nobody has to take: %q", got)
+	}
 }

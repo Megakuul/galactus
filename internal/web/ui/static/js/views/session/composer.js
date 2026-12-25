@@ -302,9 +302,9 @@ export function createComposer(model, opts) {
       const other = free.value[sess.id];
       const tryNow = button('Try now', { size: 'sm', title: 'Ask the account again although its limit has not lifted yet', onclick: () => busy(tryNow, () => model.resume()).catch(() => {}) });
       content = [icon('hourglass'), h('span', { class: 'grow' }, blockedUntil(data.accounts.get(sess.account_id) || {})?.headroom ? 'Only what the account\'s owner keeps free is left' : 'The account hit its usage limit', sess.limited_until ? [' · lifts in ', countdown(sess.limited_until, { done: 'a moment' })] : null,
-        model.autoResume.value == null ? null : model.autoResume.value ? ', then the session continues by itself' : sess.queued_messages ? ', then your message is delivered' : ', then it waits for you',
+        other?.by_itself || model.autoResume.value == null ? null : model.autoResume.value ? ', then the session continues by itself' : sess.queued_messages ? ', then your message is delivered' : ', then it waits for you',
         other ? ['. ', freeLine(other)] : null),
-        other ? moveButton(sess, other) : null, tryNow, button('Hand off', { size: 'sm', onclick: opts.onHandoff })];
+        other && !other.by_itself ? moveButton(sess, other) : null, tryNow, button('Hand off', { size: 'sm', onclick: opts.onHandoff })];
       banner.dataset.tone = 'warning';
     } else if (sess.state === 'waiting' && model.questions.value.length) {
       content = [icon('question'), h('span', { class: 'grow' }, plural(model.questions.value.length, 'question'), ' waiting for your answer'),

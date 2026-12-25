@@ -95,6 +95,11 @@ func TestFreeAccountRespects(t *testing.T) {
 		t.Errorf("what is kept free is not left: %+v", a)
 	}
 
+	h.setUsage("claude-b", 0, core.Usage{WindowPercent: -1, WeeklyPercent: 5, WeeklyResets: time.Now().Add(72 * time.Hour)})
+	if a, _ := h.m.FreeAccount(ctx, s.ID); a == nil || a.Left != -1 {
+		t.Errorf("half known usage is stated as known: %+v", a)
+	}
+
 	project := func(tied string, only []string) {
 		h.projects.mu.Lock()
 		defer h.projects.mu.Unlock()
@@ -130,12 +135,25 @@ func TestAtLimitOff(t *testing.T) {
 	if got, _ := h.m.Get(ctx, s.ID); got.State != core.SessionLimited || got.AccountID != "claude-a" {
 		t.Fatalf("moved although it is off: %+v", got)
 	}
-	if got := h.free(s.ID); got != "claude-b" {
-		t.Errorf("offered %q", got)
+	if a, err := h.m.FreeAccount(ctx, s.ID); err != nil || a == nil || a.ID != "claude-b" || a.ByItself {
+		t.Errorf("offered %+v %v", a, err)
 	}
+	// Slow enough to be asked before the session has gone.
+	h.m.mu.Lock()
+	r := h.m.runs[s.ID]
+	h.m.mu.Unlock()
+	r.mu.Lock()
+	r.left = map[string]time.Time{"claude-a": time.Now()}
+	r.mu.Unlock()
 	if err := h.m.SetAtLimit(ctx, core.AtLimit{Claude: true}); err != nil {
 		t.Fatal(err)
 	}
+	if a, err := h.m.FreeAccount(ctx, s.ID); err != nil || a == nil || !a.ByItself {
+		t.Errorf("it is about to move by itself: %+v %v", a, err)
+	}
+	r.mu.Lock()
+	r.left = nil
+	r.mu.Unlock()
 	h.waitEvent(s.ID, 0, core.EventState, "goes on with the Claude account")
 	if got := h.waitState(s.ID, core.SessionIdle); got.AccountID != "claude-b" {
 		t.Errorf("account %s", got.AccountID)

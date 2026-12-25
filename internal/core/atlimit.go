@@ -21,6 +21,9 @@ type FreeAccount struct {
 	Label    string    `json:"label"`
 	Provider AgentKind `json:"provider"`
 	// Left is the percentage Galactus may still use of the limit that runs
-	// out first, -1 if the account's usage is not known.
+	// out first, -1 unless the usage of all its limits is known.
 	Left float64 `json:"left"`
+	// ByItself says that the session is about to move by itself (AtLimit), so
+	// nobody has to do anything.
+	ByItself bool `json:"by_itself"`
 }

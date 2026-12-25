@@ -52,6 +52,7 @@ test('an account that needs a login gets no work', () => {
 test('a free account is named with what is left, and with the terms where they matter', () => {
   assert.equal(freeLine({ label: 'Work', provider: 'claude', left: 73 }), 'Work is free, 73% left.');
   assert.match(freeLine({ label: 'Work', provider: 'codex', left: -1 }), /^Work is free\. OpenAI/);
+  assert.equal(freeLine({ label: 'Work', provider: 'claude', left: 73, by_itself: true }), 'The session goes on with Work by itself in a moment.');
   assert.equal(moveTerms('claude'), '');
   assert.match(moveTerms('codex'), /OpenAI/);
   assert.match(moveTerms('antigravity'), /Google/);

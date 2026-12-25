@@ -146,7 +146,7 @@ function needCard(n, ctx) {
   const actions = h('div', { class: 'need-actions' }, button('Open', { size: 'sm', href: `/sessions/${s.id}` }));
   const other = n.kind === 'limited' ? free.value[s.id] : null;
   if (n.kind === 'limited') {
-    if (other) actions.prepend(moveButton(s, other));
+    if (other && !other.by_itself) actions.prepend(moveButton(s, other));
     actions.append(button('Hand off', { size: 'sm', icon: 'handoff', onclick: () => openHandoff(s, ctx) }));
   } else if (n.kind === 'failed') {
     const retry = button('Try again', { size: 'sm', icon: 'refresh' });
