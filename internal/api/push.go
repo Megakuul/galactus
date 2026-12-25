@@ -110,6 +110,7 @@ type pusher struct {
 	// What was announced and is not settled. Only the bus loop uses them.
 	lostLogins map[string]bool     // account ID
 	failedOnto map[string][]string // project and cluster -> tags of failed deployments
+	closed     map[string]bool     // session ID
 	closeDelay time.Duration
 	closing    bool                   // closes are being collected (mu)
 	owed       map[string][]string    // subscription key -> tags to close there (mu)
@@ -127,6 +128,7 @@ func newPusher(s *Server) (*pusher, error) {
 		seenDeploy: map[string]core.DeploymentState{},
 		lostLogins: map[string]bool{},
 		failedOnto: map[string][]string{},
+		closed:     map[string]bool{},
 		closeDelay: pushCloseDelay,
 		owed:       map[string][]string{},
 		closesSent: map[string][]time.Time{},
@@ -315,11 +317,18 @@ func (p *pusher) start() {
 				if !ok {
 					return
 				}
-				if tags := p.settled(m); len(tags) > 0 {
+				tags := p.settled(m)
+				closed := p.justClosed(m)
+				if len(tags) > 0 || closed != nil {
 					p.s.wg.Add(1)
 					go func() {
 						defer p.s.wg.Done()
-						p.owe(tags, m)
+						if closed != nil {
+							tags = append(tags, p.unreadable(*closed)...)
+						}
+						if len(tags) > 0 {
+							p.owe(tags, m)
+						}
 					}()
 				}
 				// Every change of an account comes by here; a lost login is
@@ -612,6 +621,56 @@ func (p *pusher) settled(m core.Message) []string {
 		return tags
 	}
 	return nil
+}
+
+// justClosed is the session a bus message closes, nil for any other message
+// and when that was heard before.
+func (p *pusher) justClosed(m core.Message) *core.Session {
+	s, ok := deref(m.Payload).(core.Session)
+	if !ok || s.ID == "" {
+		return nil
+	}
+	if s.State != core.SessionClosed {
+		delete(p.closed, s.ID)
+		return nil
+	}
+	if p.closed[s.ID] {
+		return nil
+	}
+	p.closed[s.ID] = true
+	return &s
+}
+
+// unreadable returns the tags of the questions nobody waits for any more now
+// that a session is closed: its own and those of the sessions it continued.
+// The inbox decides which are still open; a handoff keeps them.
+func (p *pusher) unreadable(sess core.Session) []string {
+	ctx, cancel := context.WithTimeout(p.s.ctx, pushSendTimeout)
+	defer cancel()
+	unanswered, err := p.s.deps.Store.ListQuestions(ctx, sess.ProjectID, true)
+	if err != nil || len(unanswered) == 0 {
+		return nil
+	}
+	open, err := p.s.deps.Inbox.Open(ctx, sess.ProjectID)
+	if err != nil {
+		return nil
+	}
+	line := map[string]bool{sess.ID: true}
+	for id := sess.HandoffFrom; id != "" && !line[id]; {
+		line[id] = true
+		s, err := p.s.deps.Store.GetSession(ctx, id)
+		if err != nil {
+			break
+		}
+		id = s.HandoffFrom
+	}
+	var tags []string
+	for _, q := range unanswered {
+		if line[q.SessionID] && !slices.ContainsFunc(open, func(o core.Question) bool { return o.ID == q.ID }) {
+			tags = append(tags, "question-"+q.ID)
+		}
+	}
+	return tags
 }
 
 // told reports whether a session in this state was worth a notification.
