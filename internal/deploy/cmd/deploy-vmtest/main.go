@@ -165,7 +165,7 @@ func run() error {
 	flag.Parse()
 	args := flag.Args()
 	if len(args) == 0 {
-		return errors.New("usage: deploy-vmtest [flags] keygen|create|delete|join|cluster|deploy|rollback|set-backups|backup|snapshots|restore|ask|serve|status|audit|list|move|failover|drain|watch|updates ... (a cluster comes first where one is meant)")
+		return errors.New("usage: deploy-vmtest [flags] keygen|create|delete|join|cluster|deploy|rollback|set-backups|backup|snapshots|restore|ask|serve|status|audit|list|move|failover|drain|watch|secrets|updates ... (a cluster comes first where one is meant)")
 	}
 	arg := func(i int) string {
 		if len(args) > i {
@@ -400,6 +400,26 @@ func run() error {
 			return err
 		}
 		return settled(arg(1), arg(3), func(id string) bool { return id != from }, 5*time.Minute)
+	case "secrets": // secrets CLUSTER FILE|-NAME: enters those of a JSON file, or deletes one
+		c, err := svc.Cluster(ctx, arg(1))
+		if err != nil {
+			return err
+		}
+		if name, ok := strings.CutPrefix(arg(2), "-"); ok {
+			err = svc.DeleteSecret(ctx, c.ID, projectID, name)
+		} else {
+			var b []byte
+			values := map[string]string{}
+			if b, err = os.ReadFile(arg(2)); err == nil {
+				err = json.Unmarshal(b, &values)
+			}
+			if err == nil {
+				err = svc.SetSecrets(ctx, c.ID, projectID, values)
+			}
+		}
+		// The machines hear of it in the background.
+		time.Sleep(5 * time.Second)
+		return err
 	case "watch": // watch CLUSTER SERVICE: until it left its machine by itself
 		s, err := service(arg(1), arg(2))
 		if err != nil {
@@ -449,6 +469,12 @@ func run() error {
 			return err
 		}
 		fmt.Println(k.PublicKey)
+	case "logs": // logs CLUSTER SERVICE
+		s, err := service(arg(1), arg(2))
+		if err != nil {
+			return err
+		}
+		return svc.ServiceLogs(ctx, s.ID, 200, os.Stdout)
 	case "deploy":
 		d, err := svc.Deploy(ctx, core.DeployRequest{ProjectID: projectID, SessionID: *session, Cluster: arg(1), Ref: *ref, SkipBackup: *skipBackup})
 		if err != nil {

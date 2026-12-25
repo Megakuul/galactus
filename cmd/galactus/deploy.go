@@ -31,8 +31,9 @@ several projects; Galactus decides which machine runs a service.
   BACKUP    time of the last successful backup of this project's data
 
 Below that: each of this project's services with its machine, state and
-domains. You cannot add or change clusters or machines; the user does that in
-the control panel.
+domains, and the names of the secrets the user has entered for the project
+there. You cannot add or change clusters, machines or secrets; the user does
+that in the control panel.
 `
 
 func (a *app) cmdClusters(args []string) int {
@@ -100,6 +101,12 @@ func (a *app) cmdClusters(args []string) int {
 			}
 		}
 		fmt.Fprintf(tw, "%s\t%d of %d\t%s\t%s\n", c.Name, up, len(c.Machines), running, backup)
+		if len(c.Secrets) > 0 {
+			services = append(services, fmt.Sprintf("%s: secrets of this project: %s", c.Name, strings.Join(c.Secrets, ", ")))
+		}
+		if len(c.MissingSecrets) > 0 {
+			notes = append(notes, fmt.Sprintf("%s: a deployment was refused because the user has not entered %s", c.Name, strings.Join(c.MissingSecrets, ", ")))
+		}
 		for _, s := range c.Services {
 			services = append(services, strings.TrimSpace(fmt.Sprintf("%s: %s on %s, %s %s", c.Name, s.Name, orDash(s.Machine), orDash(string(s.State)), strings.Join(append(nonEmptyLines(s.URL), s.Domains...), " "))))
 			if s.Error != "" {
@@ -190,6 +197,8 @@ to whichever cluster you name. The other fields:
      command     program in the package and its arguments
                  (default: ["bin/<package>"])
      env         environment variables; the file is public, so no secrets
+     secrets     names of the API keys and passwords the service needs, like
+                 ["STRIPE_KEY"] (see SECRETS)
      persistent  true: $STATE_DIRECTORY is kept, backed up and moved along;
                  everything else but /tmp is read-only
      health_timeout_seconds   default 60
@@ -204,6 +213,16 @@ a persistent service starts empty. So never rename one, leave it out or take
 removes the service in the control panel. A domain must point at the cluster's
 machines, and belongs to one project in a cluster.
 
+SECRETS
+What the program needs as an API key or a password it reads from an environment
+variable. List the names under "secrets"; the user enters the values in the
+control panel (Deploy, the cluster, Secrets), once per cluster, and only the
+running service gets them. A deployment that lacks one is refused (exit 2) and
+says what to do. So list what the program cannot work without, and never ask
+for a value, invent one or write it anywhere. Without a list a service gets all
+secrets of the project, with [] none. Values are masked in logs: do not print
+them.
+
 EXIT CODES
   0   live
   10  failed, or canceled by the user; the cluster runs what it ran before
@@ -215,7 +234,7 @@ EXIT CODES
       with; nothing was done. Report it with galactus ask --no-wait and do
       not retry
   1   no such cluster    2 rejected at once (bad ref, invalid galactus.json,
-      no room, uncommitted changes); nothing was started    125 galactus failed
+      no room, a missing secret, uncommitted changes); nothing was started    125 galactus failed
   130 you interrupted; the deployment itself continues
 
 Examples:

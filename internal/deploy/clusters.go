@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"slices"
 	"strings"
@@ -228,6 +229,9 @@ func (s *Service) DeleteCluster(ctx context.Context, id string) error {
 		for _, l := range left {
 			_ = s.store.KVDelete(ctx, nsLeftovers, l.ID)
 		}
+	}
+	if err := s.dropSecrets(func(h hold) bool { return h.clusterID == id }); err != nil {
+		slog.Error("deploy: the secrets of a deleted cluster could not be removed", "cluster", c.Name, "err", err)
 	}
 	s.mu.Lock()
 	delete(s.domains, id)

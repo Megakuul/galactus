@@ -127,6 +127,8 @@ var routes = []route{
 	{"DELETE", "/clusters/leftovers/cs1", "", "Cluster.DeleteLeftover cs1", "{}", true},
 	{"POST", "/clusters/services/cs1/move", `{"machine_id":"cm2"}`, "Cluster.Move cs1 cm2 false", "{}", true},
 	{"PUT", "/clusters/services/cs1/failover", `{"minutes":15}`, "Cluster.Failover cs1 15", "{}", true},
+	{"PUT", "/clusters/c1/projects/p1/secrets", `{"values":{"STRIPE_KEY":"sk 1"}}`, "Cluster.SetSecrets c1 p1 map[STRIPE_KEY:sk 1]", "{}", true},
+	{"DELETE", "/clusters/c1/projects/p1/secrets/STRIPE_KEY", "", "Cluster.DeleteSecret c1 p1 STRIPE_KEY", "{}", true},
 	{"POST", "/clusters/services/cs1/publish", `{"public":true}`, "Cluster.Publish cs1 true", "{}", true},
 	{"POST", "/clusters/services/cs1/check", `{"domain":"shop.apps.example"}`, "Cluster.Check cs1 shop.apps.example", `"steps":[],"addresses":[]`, true},
 	{"POST", "/clusters/services/cs1/certificate", "", `Cluster.Reissue cs1 ""`, "{}", true},

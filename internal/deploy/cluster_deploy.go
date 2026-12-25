@@ -1,6 +1,7 @@
 package deploy
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -171,6 +172,9 @@ func (s *Service) prepareDeploy(ctx context.Context, c core.Cluster, req core.De
 		if _, err := s.backupCreds(); err != nil {
 			return fail(fmt.Errorf("a persistent service needs backups: %w. Nothing was changed. Set one up; the owner (not a session) can also deploy with skip_backup", err))
 		}
+	}
+	if err := s.checkSecrets(c, p, d.Services); err != nil {
+		return fail(err)
 	}
 	url, err := s.addressFor(ctx, p, c, req.Address, next)
 	if err != nil {
@@ -449,6 +453,13 @@ func (s *Service) prepareRollback(ctx context.Context, c core.Cluster, projectID
 	if _, err := os.Stat(s.sourcePath(projectID, to.Commit)); err != nil {
 		return nil, nil, fmt.Errorf("%w: the source of commit %.12s is not kept any more; deploy it again", core.ErrConflict, to.Commit)
 	}
+	p, err := s.projects.Get(ctx, projectID)
+	if err != nil {
+		return nil, nil, fmt.Errorf("project %q: %w", projectID, err)
+	}
+	if err := s.checkSecrets(c, p, to.Services); err != nil {
+		return nil, nil, err
+	}
 	rec := &record{
 		Deployment: core.Deployment{ID: cmp.Or(core.RequestID(ctx, kindRollback), core.NewID()), ProjectID: projectID, ClusterID: c.ID, SessionID: sessionID,
 			Commit: to.Commit, State: core.DeployPending, URL: s.projectURL(projectID, c.ID), StartedAt: s.now(), Rollback: true},
@@ -667,6 +678,7 @@ func (s *Service) move(id string, req core.MoveRequest, why string, w *work) err
 			if out := strings.TrimSpace(log.String()); out != "" {
 				err = fmt.Errorf("%w\n%s", err, out)
 			}
+			err = s.maskErr(hold{v.ClusterID, v.ProjectID}, err)
 		}
 	}
 	if s.ctx.Err() != nil {
@@ -869,7 +881,16 @@ func (s *Service) ServiceLogs(ctx context.Context, id string, lines int, w io.Wr
 	if lines <= 0 || lines > 5000 {
 		lines = 200
 	}
-	return s.rem.clusterLogs(ctx, m, v.ID, lines, w)
+	r := s.masker(hold{v.ClusterID, v.ProjectID})
+	if r == nil {
+		return s.rem.clusterLogs(ctx, m, v.ID, lines, w)
+	}
+	var out bytes.Buffer
+	err = s.rem.clusterLogs(ctx, m, v.ID, lines, &out)
+	if _, werr := r.WriteString(w, out.String()); err == nil {
+		err = werr
+	}
+	return err
 }
 
 // ---------------------------------------------------------------- backups

@@ -134,6 +134,9 @@ type ClusterServiceSpec struct {
 	HealthPath    string            `json:"health_path,omitempty"`
 	HealthSeconds int               `json:"health_timeout_seconds"`
 	Env           map[string]string `json:"env,omitempty"`
+	// Secrets are the names of the project's secrets the service needs; it is
+	// not deployed without. nil: it gets all there are. Empty: none.
+	Secrets []string `json:"secrets,omitzero"`
 	// Persistent services have a directory that survives restarts and
 	// deployments, is backed up, and moves with them.
 	Persistent bool `json:"persistent,omitempty"`
@@ -333,6 +336,18 @@ type ClusterView struct {
 	Machines  []ClusterMachine  `json:"machines"`
 	Services  []ClusterService  `json:"services"`
 	Leftovers []ClusterLeftover `json:"leftovers"`
+	Secrets   []ProjectSecret   `json:"secrets"`
+}
+
+// ProjectSecret is a secret of a project in a cluster, such as an API key,
+// which its services get as an environment variable. Its value is part of no
+// type here: nothing returns it.
+type ProjectSecret struct {
+	ProjectID string `json:"project_id"`
+	Name      string `json:"name"`
+	// Missing: a deployment was refused because it has no value.
+	Missing bool      `json:"missing,omitempty"`
+	SetAt   time.Time `json:"set_at,omitzero"`
 }
 
 // LostServer is a machine that is gone while services on it wait for the user.
@@ -518,6 +533,11 @@ type Clusters interface {
 	// lost: after so many minutes it starts elsewhere from its latest backup,
 	// with 0 it waits for the user. Never available to sessions.
 	SetFailover(ctx context.Context, serviceID string, minutes int) error
+	// SetSecrets gives a project secrets in a cluster, by name, or new values
+	// for some it has; DeleteSecret takes one away. Services that run and get
+	// it are restarted soon after. Never available to sessions.
+	SetSecrets(ctx context.Context, clusterID, projectID string, values map[string]string) error
+	DeleteSecret(ctx context.Context, clusterID, projectID, name string) error
 	// PublishService opens the project's address, which has to lead to the
 	// service, to everyone, or puts it behind the login again. Never available
 	// to sessions.

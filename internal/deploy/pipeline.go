@@ -8,6 +8,7 @@ import (
 	"os"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/megakuul/galactus/internal/core"
@@ -155,6 +156,8 @@ func (s *Service) start(rec *record) (*deployLog, error) {
 	if err != nil {
 		return nil, err
 	}
+	h := hold{rec.ClusterID, rec.ProjectID}
+	lg.mask = func() *strings.Replacer { return s.masker(h) }
 	rec.run = &run{canceled: rec.Canceling}
 	rec.run.ctx, rec.run.cancel = context.WithCancel(withMark(s.ctx, rec.ID))
 	s.mu.Lock()
@@ -189,6 +192,7 @@ func (s *Service) finish(rec *record, lg *deployLog, okState core.DeploymentStat
 	canceled := !s.settle(rec)
 	rec.EndedAt = s.now()
 	if err != nil {
+		err = s.maskErr(hold{rec.ClusterID, rec.ProjectID}, err)
 		rec.Error = err.Error()
 		rec.Outcome = failureOutcome(err)
 		if canceled && rec.Outcome != outcomeUnknown {

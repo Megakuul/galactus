@@ -168,6 +168,7 @@ func (f *fakeRemote) clusterHealth(ctx context.Context, t clusterMachine, p heal
 	for bad := range c.sick {
 		if strings.Contains(unit, bad) {
 			fmt.Fprintln(log, "panic: broken")
+			fmt.Fprint(log, c.specs[t.Host].Secrets[p.ServiceID])
 			return &exitError{what: "health check", code: 1}
 		}
 	}
@@ -210,8 +211,9 @@ func (f *fakeRemote) clusterDeleteState(_ context.Context, t clusterMachine, id 
 	return c.reach(t)
 }
 
-func (f *fakeRemote) clusterLogs(_ context.Context, _ clusterMachine, id string, _ int, w io.Writer) error {
-	_, err := io.WriteString(w, "log of "+id+"\n")
+func (f *fakeRemote) clusterLogs(_ context.Context, t clusterMachine, id string, _ int, w io.Writer) error {
+	// A service that prints what it was given.
+	_, err := io.WriteString(w, "log of "+id+"\n"+f.cluster.specs[t.Host].Secrets[id])
 	return err
 }
 

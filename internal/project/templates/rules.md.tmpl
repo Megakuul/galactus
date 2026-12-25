@@ -98,7 +98,9 @@ every command.
   `galactus deploy --help` has the format. `galactus clusters`, `galactus deploy <cluster>`,
   `galactus rollback`, `galactus deploy-logs` and `galactus backup` act on
   it through the control plane. A cluster holds real data and serves real
-  users: deploy only when the task calls for it, never to experiment.
+  users: deploy only when the task calls for it, never to experiment. The user
+  enters API keys and passwords of the app in the console; `galactus.json` lists
+  their names under `secrets`. Never ask for a value or write one anywhere.
 - **Ask instead of guessing on real decisions.** When a choice is the
   user's (product direction, paid or external services, anything costly to
   reverse), file it with `galactus ask --no-wait "<question>"` and keep

@@ -8,6 +8,8 @@ import * as data from '../../core/data.js';
 import { sheet, confirm, busy, field, select, toggle, setting, note, toast, toastError, errorBox } from '../../ui/kit.js';
 import { fmtDuration, secondsBetween, isZeroTime, shortID, shortCommit } from '../../lib/format.js';
 import { rollbackCommit, projectURL, addressName, addressProblem, ownDomains, readDomains, domainsProblem } from '../../lib/cluster.js';
+import { secretsLine } from '../../lib/secrets.js';
+import { openSecrets } from './secrets.js';
 export { clusterPath } from '../../lib/cluster.js';
 
 export const ENDED = new Set(['live', 'failed', 'rolled_back', 'canceled']);
@@ -203,7 +205,13 @@ export async function openDeploySheet(ctx, { projectID = '', clusterID = '', ref
       if (!typed) nameIn.value = url ? new URL(url).hostname.split('.')[0] : '';
       if (!domainsTyped) domainsIn.value = ownDomains(data.clusters.get(clusterSel.value), projectSel.value).join(', ');
       nameIn.placeholder = p ? addressName(p.slug || p.name) : 'name';
+      secretsRow.hidden = !projectSel.value || !clusterSel.value;
+      secretsHint.textContent = `API keys and passwords of the app. ${secretsLine(data.clusters.get(clusterSel.value), projectSel.value)}.`;
     };
+    // Secrets can be entered before the first deployment; one that is missing is asked for.
+    const secretsHint = h('div', { class: 'setting-hint' });
+    const secretsRow = h('div', { class: 'setting' }, h('div', { class: 'setting-text' }, h('div', { class: 'setting-title' }, 'Secrets'), secretsHint),
+      h('button', { class: 'btn btn-sm', type: 'button', onclick: async () => { await openSecrets({ projectID: projectSel.value, clusterID: clusterSel.value }); suggest(); } }, icon('key'), 'Secrets…'));
     suggest();
     nameIn.addEventListener('input', () => { typed = nameIn.value !== ''; nameField.setError(''); });
 
@@ -216,7 +224,8 @@ export async function openDeploySheet(ctx, { projectID = '', clusterID = '', ref
     const errEl = h('div');
     const go = h('button', { class: 'btn btn-primary', type: 'submit', form: formID }, icon('rocket'), 'Deploy');
     const submit = async (e) => {
-      e.preventDefault();
+      e?.preventDefault();
+      let missing = [];
       const cluster = data.clusters.get(clusterSel.value);
       if (!projectSel.value) projectField.setError('Choose the project to deploy.');
       if (!cluster) clusterField.setError('Choose the cluster to deploy to.');
@@ -232,12 +241,18 @@ export async function openDeploySheet(ctx, { projectID = '', clusterID = '', ref
         try {
           return await api.deploy.start({ project_id: projectSel.value, session_id: session ? session.id : undefined, cluster: cluster.id, ref: refIn.value.trim(), address: (domainNow() && address) || undefined, domains: domainsTyped ? domains : undefined, skip_backup: skip.input.checked });
         } catch (err) {
+          if (err.missingSecrets?.length) { missing = err.missingSecrets; return undefined; }
           if (err.status !== 409) throw err;
           // The refusal may be about something else than another deployment.
           mount(errEl, runningIn(cluster.id, projectSel.value) || !err.message ? alreadyRunning(cluster, projectSel.value) : h('p', { class: 'inline-error', role: 'alert' }, err.message));
           return undefined;
         }
       }, null);
+      if (missing.length) {
+        data.refresh('clusters').catch(() => {});
+        if (await openSecrets({ projectID: projectSel.value, clusterID: cluster.id, missing })) await submit();
+        return;
+      }
       if (!d) return;
       if (d.session) {
         // The project does not say yet what it runs: an agent sees to that and deploys.
@@ -260,7 +275,7 @@ export async function openDeploySheet(ctx, { projectID = '', clusterID = '', ref
         nameField,
         domainsField,
         session ? null : field('Commit or ref', refIn, 'A commit hash, branch or tag. Empty deploys the tip of the default branch.'),
-        h('div', { class: 'dp-box' }, setting('Skip the backup', 'Services that keep data are backed up first, and a failed backup stops the deploy.', skip)),
+        h('div', { class: 'dp-box' }, secretsRow, setting('Skip the backup', 'Services that keep data are backed up first, and a failed backup stops the deploy.', skip)),
         skipNote, errEl,
         h('p', { class: 'muted small' }, 'If the project has never been deployed, an agent prepares it first. You need to do nothing for that.')),
       foot: [h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => close() }, 'Cancel'), go],

@@ -48,6 +48,9 @@ type joinInfo struct {
 
 type syncSpec struct {
 	Units map[string]string // service ID -> systemd unit
+	// Secrets are the environment files of the services that get some, by
+	// service ID (secrets.go).
+	Secrets map[string]string
 	// Net and Peers configure the private network, Proxy is the Caddyfile.
 	Net   string
 	Peers string
@@ -196,6 +199,9 @@ n=`+strconv.Itoa(lateSeconds)+`
 while [ "$n" -gt 0 ] && [ ! -e `+told+` ]; do sleep 1; n=$((n - 1)); done
 exit 0`, "reload"))
 	}
+	if err := putSecrets(&b, r.cluster.base, spec.Secrets); err != nil {
+		return machineReport{}, err
+	}
 	for _, id := range ids {
 		if !idRE.MatchString(id) {
 			return machineReport{}, fmt.Errorf("invalid service id %q", id)
@@ -245,7 +251,7 @@ for id in $IDS; do
     systemctl start "$u" >&2
   fi
 done
-if [ -e "$D/proxy" ]; then
+` + tidySecrets(spec.Secrets) + `if [ -e "$D/proxy" ]; then
   if systemctl reload-or-restart galactus-cluster-proxy.service >&2; then rm -f "$D/proxy"; else rc=1; fi
 fi
 if [ -d "$P/certs" ]; then

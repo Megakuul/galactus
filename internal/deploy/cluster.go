@@ -199,7 +199,7 @@ func (s *Service) Clusters(ctx context.Context) ([]core.ClusterView, error) {
 	out := make([]core.ClusterView, len(cs))
 	at := map[string]*core.ClusterView{}
 	for i, c := range cs {
-		out[i] = core.ClusterView{Cluster: c, Machines: []clusterMachine{}, Services: []clusterService{}, Leftovers: []leftover{}}
+		out[i] = core.ClusterView{Cluster: c, Machines: []clusterMachine{}, Services: []clusterService{}, Leftovers: []leftover{}, Secrets: []core.ProjectSecret{}}
 		at[c.ID] = &out[i]
 	}
 	for _, l := range left {
@@ -258,6 +258,9 @@ func (s *Service) Clusters(ctx context.Context) ([]core.ClusterView, error) {
 			}
 			v.Services = append(v.Services, c)
 		}
+	}
+	for id, v := range at {
+		v.Secrets = s.secretsLocked(id)
 	}
 	for h, domains := range s.ownDomains {
 		if v := at[h.clusterID]; v != nil {
@@ -536,8 +539,8 @@ func serviceAddr(v clusterService, ms []clusterMachine) string {
 
 // serviceUnit is the systemd unit of v on m. all tells it where the other
 // services of its project are, so it changes, and the service restarts, when
-// one of them moves.
-func serviceUnit(v clusterService, m clusterMachine, ms []clusterMachine, all []clusterService) string {
+// one of them moves. secrets: it gets some (syncSpec.Secrets).
+func serviceUnit(v clusterService, m clusterMachine, ms []clusterMachine, all []clusterService, secrets bool) string {
 	var b strings.Builder
 	name := clusterPrefix + v.ID
 	fmt.Fprintf(&b, `# Written by Galactus; changes are overwritten.
@@ -561,6 +564,10 @@ Environment=%s
 			key := "GALACTUS_" + strings.ToUpper(strings.ReplaceAll(o.Name, "-", "_")) + "_ADDR"
 			b.WriteString("Environment=" + unitWord(key+"="+addr) + "\n")
 		}
+	}
+	if secrets {
+		// These win over the declaration's env.
+		b.WriteString("EnvironmentFile=" + secretFile(clusterBase, v.ID) + "\n")
 	}
 	b.WriteString("ExecStart=" + v.StorePath + "/" + v.Spec.Command[0])
 	for _, a := range v.Spec.Command[1:] {
@@ -693,7 +700,7 @@ func clusterSpec(m clusterMachine, ms []clusterMachine, routed []clusterService,
 		}
 	}
 	return syncSpec{
-		Units: map[string]string{},
+		Units: map[string]string{}, Secrets: map[string]string{},
 		Late:  late,
 		Net:   fmt.Sprintf("ADDRESS=%s/%d", m.Address, clusterNet.Bits()),
 		Peers: peersConfig(m, ms),
@@ -719,7 +726,7 @@ func (s *Service) syncMachines(ctx context.Context, ms []clusterMachine, svcs []
 	return s.syncEach(ctx, ms, func(m clusterMachine) syncSpec {
 		spec := clusterSpec(m, ms, svcs, f)
 		for _, v := range placedOn(m, svcs) {
-			spec.Units[v.ID] = serviceUnit(v, m, ms, svcs)
+			s.addUnit(&spec, v, m, ms, svcs)
 		}
 		spec.Final = true
 		return spec
@@ -1012,13 +1019,13 @@ func (s *Service) switchTo(ctx context.Context, ms []clusterMachine, old, next [
 	errs := s.syncEach(s.ctx, first, func(m clusterMachine) syncSpec {
 		spec := clusterSpec(m, ms, old, f)
 		for _, v := range placedOn(m, next) {
-			spec.Units[v.ID] = serviceUnit(v, m, ms, next)
+			s.addUnit(&spec, v, m, ms, next)
 		}
 		for _, o := range placedOn(m, old) {
 			// Still in use until the change is through. Not with data: two
 			// processes would write to two copies of it.
 			if after[o.ID] != m.ID && !o.Spec.Persistent {
-				spec.Units[o.ID] = serviceUnit(o, m, ms, old)
+				s.addUnit(&spec, o, m, ms, old)
 			}
 		}
 		return spec

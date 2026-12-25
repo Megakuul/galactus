@@ -274,6 +274,13 @@ func (f fakeClusters) SetFailover(_ context.Context, id string, minutes int) err
 	return f.rec.call("Cluster.Failover %s %d", id, minutes)
 }
 
+func (f fakeClusters) SetSecrets(_ context.Context, cluster, project string, values map[string]string) error {
+	return f.rec.call("Cluster.SetSecrets %s %s %v", cluster, project, values)
+}
+func (f fakeClusters) DeleteSecret(_ context.Context, cluster, project, name string) error {
+	return f.rec.call("Cluster.DeleteSecret %s %s %s", cluster, project, name)
+}
+
 func (f fakeClusters) PublishService(_ context.Context, id string, public bool) error {
 	return f.rec.call("Cluster.Publish %s %t", id, public)
 }
@@ -345,6 +352,9 @@ func (f *fakeDeployments) Cluster(_ context.Context, idOrName string) (core.Clus
 func (f *fakeDeployments) Deploy(_ context.Context, req core.DeployRequest) (core.Deployment, error) {
 	if req.ProjectID == "undeclared" {
 		return core.Deployment{}, &core.UndeclaredError{Cluster: core.Cluster{ID: "c1", Name: "main"}, Err: errors.New("there is no galactus.json")}
+	}
+	if req.ProjectID == "keyless" {
+		return core.Deployment{}, &core.MissingSecretsError{Cluster: "main", Project: "Shop", Names: []string{"STRIPE_KEY"}}
 	}
 	return core.Deployment{ID: "d-new", ProjectID: req.ProjectID, ClusterID: "c1", State: core.DeployPending},
 		f.rec.call("Deploy.Deploy %s %s %q", req.ProjectID, req.Cluster, req.Ref)

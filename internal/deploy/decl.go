@@ -271,7 +271,7 @@ func (e *declError) cluster(raw json.RawMessage) map[string]core.ClusterServiceS
 
 func (e *declError) service(where, name string, raw json.RawMessage) core.ClusterServiceSpec {
 	var s core.ClusterServiceSpec
-	m := e.object(where, raw, "package", "command", "memory_mb", "domains", "public", "health_path", "health_timeout_seconds", "env", "persistent")
+	m := e.object(where, raw, "package", "command", "memory_mb", "domains", "public", "health_path", "health_timeout_seconds", "env", "secrets", "persistent")
 	if m == nil {
 		return s
 	}
@@ -315,10 +315,28 @@ func (e *declError) service(where, name string, raw json.RawMessage) core.Cluste
 			switch {
 			case !envKeyRE.MatchString(k):
 				e.add(join(where, "env"), "%q is not the name of an environment variable", k)
-			case slices.Contains([]string{"PORT", "HOST", "STATE_DIRECTORY"}, k), strings.HasPrefix(k, "GALACTUS_"):
+			case setByGalactus(k):
 				e.add(join(where, "env"), "%s is set by Galactus", k)
 			case strings.ContainsAny(s.Env[k], "\n\r\x00"):
 				e.add(join(where, "env"), "the value of %s must be one line", k)
+			}
+		}
+	}
+	if _, ok := m["secrets"]; ok {
+		// Not nil: a service with an empty list gets none.
+		s.Secrets = []string{}
+		for _, k := range e.strs(where, m, "secrets") {
+			_, plain := s.Env[k]
+			switch {
+			case strings.TrimSpace(k) == "" || slices.Contains(s.Secrets, k):
+			case !envKeyRE.MatchString(k) || len(k) > 128:
+				e.add(join(where, "secrets"), "lists names of environment variables, like \"STRIPE_KEY\", and never values; one of its entries is not such a name")
+			case setByGalactus(k):
+				e.add(join(where, "secrets"), "%s is set by Galactus", k)
+			case plain:
+				e.add(join(where, "secrets"), "%s is in \"env\" as well; leave it out there", k)
+			default:
+				s.Secrets = append(s.Secrets, k)
 			}
 		}
 	}

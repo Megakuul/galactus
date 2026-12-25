@@ -31,7 +31,10 @@
 #  13. a server from before there were updates gets them from the control plane:
 #      not during a deployment, back if SSH is gone afterwards and then not on
 #      the next server, by hand once it works, and not where they are off;
-#  14. another cluster has nothing of all this, and an empty one can go.
+#  14. a secret reaches exactly the service that lists it, as it was entered,
+#      and nothing else: no unit, no log, no other user of the machine; a new
+#      value restarts the service, and it comes with it to another machine;
+#  15. another cluster has nothing of all this, and an empty one can go.
 #
 # There is no network: the project's flake has no inputs and builds with a
 # busybox that the build sandbox of the machines has under /tools.
@@ -42,17 +45,22 @@ let
   sw = "/run/current-system/sw/bin";
 
   # Answers with its version and the machine it runs on. "/data" asks the
-  # sibling; with a state directory, "/add" counts up a file in it.
+  # sibling; with a state directory, "/add" counts up a file in it; "/key" is
+  # its secret. As careless apps do, it prints that.
   app = pkgs.writeText "app.py" ''
     #!${sw}/python3
-    import http.server, os, socket, sys, urllib.request
+    import base64, http.server, os, socket, sys, urllib.request
     VERSION = "@version@"
+    key = os.environ.get("APP_KEY", "")
+    print("the key is", key, flush=True)
     if VERSION == "broken":
         sys.exit("cannot start")
     state = os.environ.get("STATE_DIRECTORY")
     class H(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
             out = VERSION + " " + socket.gethostname()
+            if self.path == "/key":
+                out = base64.b64encode(key.encode()).decode()
             if self.path == "/data":
                 out = urllib.request.urlopen("http://" + os.environ["GALACTUS_DATA_ADDR"] + "/", timeout=5).read().decode()
             if state:
@@ -92,12 +100,14 @@ let
         web = {
           package = "app";
           domains = [ "demo.test" ];
+          secrets = [ "APP_KEY" ];
           health_path = "/";
           health_timeout_seconds = 15;
         };
         data = {
           package = "app";
           persistent = true;
+          secrets = [ ];
           health_path = "/";
           health_timeout_seconds = 15;
         };
@@ -226,6 +236,7 @@ pkgs.testers.runNixOSTest {
       ip = n: nodes.${n}.networking.primaryIPAddress;
     in
     ''
+      import base64
       import json
 
       DRV = "deploy-vmtest --data /var/lib/galactus"
@@ -247,6 +258,23 @@ pkgs.testers.runNixOSTest {
           control.succeed(
               f"cd /root/demo && sed 's/@version@/{version}/' ${app} > app.py && git add -A && git commit -qm {version} && git push -q origin HEAD:main"
           )
+
+      # Everything a shell, systemd or an environment file could stumble over.
+      KEY = "-----BEGIN KEY-----\naFrsLyRlY3JldA $HOME `id` %h \\n \"quoted\" 'x' # no comment\n= ü\t;\n-----END KEY-----\n"
+
+      def enter(values):
+          control.succeed(f"echo {base64.b64encode(json.dumps(values).encode()).decode()} | base64 -d > /root/secrets.json")
+          control.succeed(f"{DRV} secrets hetzer /root/secrets.json; rm /root/secrets.json")
+
+      def key_at(machine):
+          return base64.b64decode(control.succeed(ask(machine, "/key"))).decode()
+
+      def wait_key(machine, want):
+          control.wait_until_succeeds(f"test \"$({ask(machine, '/key')})\" = '{base64.b64encode(want.encode()).decode()}'", timeout=90)
+          assert key_at(machine) == want
+
+      def unit_of(service):
+          return "galactus-app-" + next(s["id"] for s in cluster()["services"] if s["name"] == service)
 
       start_all()
       for m in servers.values():
@@ -274,6 +302,9 @@ pkgs.testers.runNixOSTest {
           assert "backup" in control.fail(f"{DRV} deploy hetzer 2>&1")
           repo = "rest:http://${ip "control"}:8000/projects"
           print(control.succeed(f"{DRV} set-backups {repo} 04:30 2>&1"))
+          said = control.fail(f"{DRV} deploy hetzer 2>&1")
+          assert "needs APP_KEY" in said, said
+          enter({"APP_KEY": KEY})
           print(control.succeed(f"{DRV} deploy hetzer 2>&1"))
           for name in servers:
               assert control.succeed(ask(name)) == f"v1 {where('web')}"
@@ -293,6 +324,36 @@ pkgs.testers.runNixOSTest {
           # The services' ports are not reachable from outside the tunnel.
           port = next(s["port"] for s in cluster()["services"] if s["name"] == "web")
           control.fail(f"curl -sS --max-time 5 http://{ADDR[where('web')]}:{port}/")
+
+      with subtest("a secret reaches the service that needs it and nothing else"):
+          web = where("web")
+          assert key_at("m1") == KEY, key_at("m1")
+          m = servers[web]
+          files = m.succeed("ls /var/lib/galactus-cluster/secrets").split()
+          assert len(files) == 1 and all(m.succeed(f"stat -c %a:%U /var/lib/galactus-cluster/{f}").strip() in ("600:root", "700:root") for f in ["secrets", f"secrets/{files[0]}"]), files
+          for name in servers:
+              if name != web:
+                  servers[name].fail("ls /var/lib/galactus-cluster/secrets/*")
+          line = "aFrsLyRlY3JldA"
+          app_unit = "galactus-app-" + files[0].removesuffix(".env")
+          m.fail(f"systemctl show {app_unit} | grep {line}", f"grep -r {line} /etc/systemd /nix/var/log", f"ps axeww | grep -v grep | grep {line} | grep -v app")
+          m.fail("runuser -u nobody -- ls /var/lib/galactus-cluster/secrets")
+          # What it prints is masked here, though the machine has it.
+          m.succeed(f"journalctl -u {app_unit} | grep {line}")
+          said = control.succeed(f"{DRV} logs hetzer web")
+          assert "[secret APP_KEY]" in said and line not in said, said
+          control.fail(f"grep -r {line} /var/lib/galactus/kv.json /var/lib/galactus/deploy/logs")
+          # A new value restarts only this service.
+          other = "systemctl show -P ExecMainStartTimestampMonotonic " + unit_of("data")
+          before = servers[where("data")].succeed(other)
+          enter({"APP_KEY": "another one"})
+          wait_key("m1", "another one")
+          assert servers[where("data")].succeed(other) == before
+          control.succeed(f"{DRV} secrets hetzer -APP_KEY")
+          wait_key("m1", "")
+          m.fail("ls /var/lib/galactus-cluster/secrets/*")
+          enter({"APP_KEY": KEY})
+          wait_key("m1", KEY)
 
       with subtest("the domain of the cluster"):
           web = where("web")
@@ -387,6 +448,7 @@ pkgs.testers.runNixOSTest {
           status, out = control.execute(f"{DRV} deploy hetzer 2>&1")
           print(out)
           assert status != 0 and "cannot start" in out, out
+          assert "[secret APP_KEY]" in out and "aFrsLyRlY3JldA" not in out, out
           assert control.succeed(ask("m1")).startswith("v1 ")
 
       with subtest("a persistent service moves with its data"):
@@ -465,6 +527,7 @@ pkgs.testers.runNixOSTest {
           servers[name].shutdown()
           servers[name].start()
           control.wait_until_succeeds(f"{ask(name)} | grep -q '^v2 {name}'", timeout=180)
+          assert key_at(name) == KEY
 
       with subtest("a machine updates its base system by itself"):
           name = where("web")
@@ -583,6 +646,7 @@ pkgs.testers.runNixOSTest {
           now = where("web")
           assert now != gone
           assert control.succeed(ask(now)) == f"v3 {now}"
+          assert key_at(now) == KEY
           assert where("data") == gone, "a persistent service must not move by itself"
           print(control.succeed(f"{DRV} move hetzer data {now} backup 2>&1"))
           assert control.succeed(ask(now, "/data")) == f"v3 {now} 3"

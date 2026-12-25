@@ -136,6 +136,11 @@ func (s *Server) startDeployment(w http.ResponseWriter, r *http.Request) {
 	// A project that does not say what it runs gets a session that sees to
 	// it and deploys. The route is for administrators, who may drive agents.
 	out, err := s.deploySetup.Deploy(r.Context(), in)
+	if missing := (*core.MissingSecretsError)(nil); errors.As(err, &missing) {
+		// The console asks for them and deploys then.
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error(), "missing_secrets": missing.Names})
+		return
+	}
 	if err != nil {
 		s.writeErr(w, r, err)
 		return

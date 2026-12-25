@@ -44,7 +44,7 @@ func (s *Server) listClusters(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for i := range v {
-		v[i].Machines, v[i].Services, v[i].Leftovers = list(v[i].Machines), list(v[i].Services), list(v[i].Leftovers)
+		v[i].Machines, v[i].Services, v[i].Leftovers, v[i].Secrets = list(v[i].Machines), list(v[i].Services), list(v[i].Leftovers), list(v[i].Secrets)
 	}
 	writeJSON(w, http.StatusOK, list(v))
 }
@@ -204,6 +204,29 @@ func (s *Server) setFailover(w http.ResponseWriter, r *http.Request) {
 	}
 	// Waiting loses nothing.
 	s.clusterDo(w, r, in.Minutes != 0, func(c core.Clusters, id string) error { return c.SetFailover(r.Context(), id, in.Minutes) })
+}
+
+// setSecrets answers without the values, like everything else.
+func (s *Server) setSecrets(w http.ResponseWriter, r *http.Request) {
+	c := s.clusters(w)
+	if c == nil || !s.requireFresh(w, r) {
+		return
+	}
+	var in struct {
+		Values map[string]string `json:"values"`
+	}
+	if !readJSON(w, r, &in, false) {
+		return
+	}
+	s.clusterDo(w, r, false, func(c core.Clusters, id string) error {
+		return c.SetSecrets(r.Context(), id, r.PathValue("project"), in.Values)
+	})
+}
+
+func (s *Server) deleteSecret(w http.ResponseWriter, r *http.Request) {
+	s.clusterDo(w, r, true, func(c core.Clusters, id string) error {
+		return c.DeleteSecret(r.Context(), id, r.PathValue("project"), r.PathValue("name"))
+	})
 }
 
 func (s *Server) checkDomain(w http.ResponseWriter, r *http.Request) {

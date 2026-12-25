@@ -501,6 +501,8 @@ func TestConcurrentDeletesKeepOnePasskey(t *testing.T) {
 var destructive = []route{
 	{method: "POST", path: "/clusters/c1/machines", body: `{"name":"two","host":"h","key_id":"k1"}`, call: "Cluster.Join c1 two h k1"},
 	{method: "PUT", path: "/clusters/c1/domain", body: `{"domain":"apps.example"}`, call: `Cluster.SetDomain c1 "apps.example"`},
+	{method: "PUT", path: "/clusters/c1/projects/p1/secrets", body: `{"values":{"A":"b"}}`, call: "Cluster.SetSecrets c1 p1 map[A:b]"},
+	{method: "DELETE", path: "/clusters/c1/projects/p1/secrets/A", call: "Cluster.DeleteSecret c1 p1 A"},
 	{method: "DELETE", path: "/clusters/machines/cm1", call: "Cluster.RemoveMachine cm1"},
 	{method: "DELETE", path: "/clusters/services/cs1", call: "Cluster.RemoveService cs1"},
 	{method: "DELETE", path: "/clusters/leftovers/cs1", call: "Cluster.DeleteLeftover cs1"},
@@ -552,6 +554,10 @@ func TestReauthForDestructiveRoutes(t *testing.T) {
 		t.Errorf("no session: %s", body)
 	}
 	wantStatus(t, e.do("POST", "/api/v1/deployments", `{"project_id":"undeclared","cluster":"main","ref":"v1"}`), 400)
+	// One that lacks a secret names it, for the console to ask.
+	if body := wantStatus(t, e.do("POST", "/api/v1/deployments", `{"project_id":"keyless","cluster":"main"}`), 400); !strings.Contains(body, `"missing_secrets":["STRIPE_KEY"]`) {
+		t.Errorf("a missing secret: %s", body)
+	}
 	wantStatus(t, e.do("POST", "/api/v1/deployments/rollback", `{"project_id":"p1","cluster_id":"c1"}`), 200)
 	e.rec.calls = nil
 

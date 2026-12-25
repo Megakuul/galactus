@@ -60,11 +60,14 @@ func fail(w http.ResponseWriter, code int, format string, args ...any) {
 func writeErr(w http.ResponseWriter, err error) {
 	var ae *apiError
 	var na *core.NoAccountError
+	var missing *core.MissingSecretsError
 	switch {
 	case errors.Is(err, errReauth):
 		writeJSON(w, http.StatusForbidden, obj{"error": err.Error(), "reauth_required": true})
 	case errors.As(err, &ae):
 		fail(w, ae.code, "%s", ae.msg)
+	case errors.As(err, &missing):
+		writeJSON(w, http.StatusBadRequest, obj{"error": err.Error(), "missing_secrets": missing.Names})
 	case errors.As(err, &na):
 		var until any
 		if !na.Until.IsZero() {
