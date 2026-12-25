@@ -98,31 +98,41 @@ in
     };
   };
 
-  config = lib.mkIf cfg.enable {
-    systemd.services.galactus-machine-update = {
-      description = "Update this machine from the Galactus repository";
-      after = [ "network-online.target" ];
-      wants = [ "network-online.target" ];
-      environment.NIX_CONFIG = "extra-experimental-features = nix-command flakes";
-      serviceConfig = {
-        Type = "oneshot";
-        ExecStart = lib.getExe script;
-        Nice = 15;
-        IOSchedulingClass = "idle";
-        CPUWeight = 20;
+  config = lib.mkMerge [
+    {
+      # Tells Galactus that updates are off because the configuration says so, and
+      # not because the system is older than they are.
+      environment.etc."galactus-machine-update".text = if cfg.enable then "on\n" else "off\n";
+    }
+    (lib.mkIf cfg.enable {
+      systemd.services.galactus-machine-update = {
+        description = "Update this machine from the Galactus repository";
+        after = [ "network-online.target" ];
+        wants = [ "network-online.target" ];
+        environment.NIX_CONFIG = "extra-experimental-features = nix-command flakes";
+        serviceConfig = {
+          Type = "oneshot";
+          ExecStart = lib.getExe script;
+          Nice = 15;
+          IOSchedulingClass = "idle";
+          CPUWeight = 20;
+          # When memory runs out, only the evaluation ends (choom), and what it
+          # leaves is put right.
+          OOMPolicy = "continue";
+        };
+        # It runs the switch and must survive it.
+        restartIfChanged = false;
+        stopIfChanged = false;
       };
-      # It runs the switch and must survive it.
-      restartIfChanged = false;
-      stopIfChanged = false;
-    };
-    systemd.timers.galactus-machine-update = {
-      description = "Look for a new version of Galactus";
-      wantedBy = [ "timers.target" ];
-      timerConfig = {
-        OnCalendar = cfg.interval;
-        RandomizedDelaySec = cfg.randomDelay;
-        Persistent = lib.mkDefault true;
+      systemd.timers.galactus-machine-update = {
+        description = "Look for a new version of Galactus";
+        wantedBy = [ "timers.target" ];
+        timerConfig = {
+          OnCalendar = cfg.interval;
+          RandomizedDelaySec = cfg.randomDelay;
+          Persistent = lib.mkDefault true;
+        };
       };
-    };
-  };
+    })
+  ];
 }
