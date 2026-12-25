@@ -118,15 +118,16 @@ project.
   pictures it took. An object whose movement matters also gets key poses with
   notes and times, for one more picture; poses with another design are thrown out,
   and the frames of the animation are compared with the rest (D155). A video is
-  only made after a question. Pictures that cannot be made hold nothing up: it builds
+  made by the user by hand in Google Flow when an agent asks for one ("Flow by hand"). Pictures that cannot be made hold nothing up: it builds
   without them and puts them in once Google makes some again.
   The main objects come from a paid image-to-3D service when a key for one is
   set (`galactus make3d`, D154): a textured GLB within a monthly limit, and code
   as before when there is none.
 - **Proof:** "Make a landing page": three pictures arrive as a question; the
   page looks like the one you picked.
-- **Built:** yes. **Stand-ins:** yes. **For real:** yes (2026-12-24), but not a
-  used-up quota, and no model from the image-to-3D service: it has no key yet.
+- **Built:** yes. **Stand-ins:** yes. **For real:** yes (2026-12-24), also a
+  used-up quota (2026-12-25), but not going on with a second Google account, and no
+  model from the image-to-3D service: it has no key yet.
 
 ### R1.7 Nothing gets stuck unnoticed
 

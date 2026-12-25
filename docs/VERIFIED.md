@@ -966,10 +966,12 @@ intact. Not looked into further.
   holds for the next pictures, and a run cut off after one picture.
 - The note on the account's card, by its text in headless Chromium against the
   demo server; its look was not judged.
-- **Not run:** a real refused picture quota with this version, a pick between two
-  real accounts, and Google's wording of the refusal, which was not kept when it
-  was seen; `agent.PictureLimit` takes the API's and the CLI's known sentences.
-  The plan script on the free account, which is switched off.
+- Real, 2026-12-25: a refused picture quota was recognised with its reset (D153
+  below).
+- Google's wording of that refusal was not kept; `agent.PictureLimit` takes the
+  API's and the CLI's known sentences.
+- **Not run:** a pick between two real accounts, and the plan script on the free
+  account, which is switched off.
 
 ### Choosing accounts by what is left (D129): what was run
 
