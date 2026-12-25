@@ -51,6 +51,8 @@ const ROUTES = [
   { re: /^\/accounts$/, nav: 'accounts', view: view(() => import('./views/accounts.js')) },
   { re: /^\/accounts\/([^/]+)\/login$/, nav: 'accounts', view: view(() => import('./views/terminal.js')), params: ['id'], args: { kind: 'login' }, immersive: true, scene: 'work' },
   { re: /^\/profile$/, nav: 'profile', view: view(() => import('./views/profile.js')) },
+  // Where the service for 3D models sends the user back to after a login.
+  { re: /^\/settings\/3d-login$/, nav: 'settings', needs: 'settings.manage', view: view(() => import('./views/models3d-login.js')) },
   { re: /^\/settings$/, nav: 'settings', needs: 'settings.manage', view: view(() => import('./views/settings.js')) },
 ];
 

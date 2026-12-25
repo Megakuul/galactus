@@ -25,15 +25,16 @@ import (
 const make3dUsage = `usage: galactus make3d --out FILE.glb [--quality standard|high|max]
                        [--faces 150000] [--again] PICTURE
        galactus make3d --out FILE.glb --views DIR ...
+       galactus make3d --tools
 
 Has a paid image-to-3D service turn pictures of ONE object into a textured 3D
 model: a GLB file with colour, metal, roughness and normal maps. Use it for the
 main objects of a game or 3D scene (the tank, the character, the creature),
 where fine detail and organic shapes matter and code comes out too plain.
 Build the rest in code as before: ground, walls, crates, whatever repeats or
-has to move in parts. It costs real money, about 0.40 USD a model at standard
-quality, up to 0.75 at max, from credit the user paid for: one model for each
-main object, not several to choose from.
+has to move in parts. It spends the credits of the user's own account there (Tripo
+Studio), about 45 a model at standard quality, 70 at high, 80 at max: one model
+for each main object, not several to choose from.
 
   1. The user has picked a picture (galactus imagine, galactus ask).
   2. The service wants the object alone, complete, on a plain background, not a
@@ -56,6 +57,10 @@ for a desktop game up to 150000, for still pictures up to 2000000. --quality hig
 adds finer shape and textures, max textures of 8K, which are far too heavy for
 the web.
 
+The geometry may be packed with EXT_meshopt_compression, which the command then
+says: three.js reads it with its MeshoptDecoder, Blender may not. To unpack it:
+  npx @gltf-transform/cli copy tank.glb tank-plain.glb
+
 It takes some minutes. The same order again costs nothing for six days: after a
 cut-off or a restart run the same command, which finds the model under way or
 done. --again pays for another try with the same pictures, once at most.
@@ -64,13 +69,16 @@ paid for, nothing is ordered until you say --again.
 
 The price is on stderr: name it, and the service, in your final message.
 
+--tools prints what the service says about its tools, as JSON. It costs nothing
+and is for finding out why an order is refused.
+
 EXIT CODES
   12   FILE exists already, or an earlier order may have been paid for in vain.
-  69   no model can be made: no key is set, the limit of the month or the
-       credit is used up, or the service is down. Do not wait and do not ask
-       for a key: build it in code as "galactus imagine --help" says (steps 4
+  69   no model can be made: nobody is logged in to the service, the limit
+       of the month or the credits are used up, or the service is down. Do not
+       wait and do not ask for a login: build it in code as "galactus imagine --help" says (steps 4
        to 6), and tell the user in one sentence what was missing.
-  126  the user this session works for may not spend that credit: the same.
+  126  the user this session works for may not spend those credits: the same.
 `
 
 const (
@@ -87,11 +95,23 @@ func (a *app) cmdMake3D(args []string) int {
 	quality := fs.String("quality", "standard", "`QUALITY`: "+strings.Join(model3d.Qualities, ", "))
 	faces := fs.Int("faces", model3d.DefaultFaces, "at most this `NUMBER` of triangles")
 	again := fs.Bool("again", false, "pay for another model of the same pictures")
+	tools := fs.Bool("tools", false, "print what the service says about its tools, and make nothing")
 	timeout := fs.Duration("timeout", 20*time.Minute, "stop waiting after this long; the same command goes on")
 	asJSON := fs.Bool("json", false, "print JSON")
 	pos, code, done := fs.parse(args, true)
 	if done {
 		return code
+	}
+	if *tools {
+		c, code, ok := a.connect()
+		if !ok {
+			return code
+		}
+		var out json.RawMessage
+		if err := c.do(context.Background(), "GET", wire.PathModel3DTools, nil, nil, &out); err != nil {
+			return a.fail(err)
+		}
+		return a.printJSON(out)
 	}
 	switch {
 	case !strings.EqualFold(filepath.Ext(*out), ".glb"):
@@ -187,9 +207,9 @@ func (a *app) cmdMake3D(args []string) int {
 		return a.fail3D(err)
 	}
 	if m.Reused {
-		fmt.Fprintf(a.stderr, "galactus: this was ordered before (%s); it is not paid for again\n", usd(m.Cents))
+		fmt.Fprintf(a.stderr, "galactus: this was ordered before (%s); it is not paid for again\n", credits(m.Credits))
 	} else {
-		fmt.Fprintf(a.stderr, "galactus: %s makes the model from %s for %s; this takes some minutes\n", m.Service, strings.Join(used, ", "), usd(m.Cents))
+		fmt.Fprintf(a.stderr, "galactus: %s makes the model from %s for %s; this takes some minutes\n", m.Service, strings.Join(used, ", "), credits(m.Credits))
 	}
 	reused := m.Reused
 	for m.State == model3d.Running || m.State == model3d.Starting {
@@ -223,9 +243,12 @@ func (a *app) cmdMake3D(args []string) int {
 		return wire.ExitUnavailable
 	}
 	preview := a.previewModel3D(ctx, c, m.ID, cwd, target)
-	fmt.Fprintf(a.stderr, "galactus: made by %s for %s: %d triangles, %d materials, %d textures, %s\n", m.Service, usd(m.Cents), info.Triangles, info.Materials, info.Textures, wire.FormatBytes(uint64(info.Size)))
+	fmt.Fprintf(a.stderr, "galactus: made by %s for %s: %d triangles, %d materials, %d textures, %s\n", m.Service, credits(m.Credits), info.Triangles, info.Materials, info.Textures, wire.FormatBytes(uint64(info.Size)))
 	if info.Textures == 0 {
 		fmt.Fprintln(a.stderr, "galactus: it has no textures; tell the user, or put your own on it")
+	}
+	if info.Packed {
+		fmt.Fprintf(a.stderr, "galactus: its geometry is packed (EXT_meshopt_compression). If Blender or your engine cannot open it: npx @gltf-transform/cli copy %s plain.glb\n", *out)
 	}
 	if info.Size > bigGLB {
 		fmt.Fprintln(a.stderr, "galactus: that is heavy for a repository (GitHub refuses files over 100 MB) and far too heavy for the web: make its textures smaller, e.g. with gltf-transform or Blender")
@@ -234,8 +257,8 @@ func (a *app) cmdMake3D(args []string) int {
 		fmt.Fprintf(a.stderr, "galactus: a picture of it to look at first: %s\n", preview)
 	}
 	if *asJSON {
-		return a.printJSON(map[string]any{"path": *out, "preview": preview, "service": m.Service, "cents": m.Cents, "reused": reused,
-			"triangles": info.Triangles, "materials": info.Materials, "textures": info.Textures, "size": info.Size})
+		return a.printJSON(map[string]any{"path": *out, "preview": preview, "service": m.Service, "credits": m.Credits, "reused": reused,
+			"triangles": info.Triangles, "materials": info.Materials, "textures": info.Textures, "size": info.Size, "meshopt": info.Packed})
 	}
 	fmt.Fprintln(a.stdout, *out)
 	return 0
@@ -264,7 +287,7 @@ func (a *app) through(ctx context.Context, do func() error) error {
 	}
 }
 
-func usd(cents int) string { return fmt.Sprintf("%d.%02d USD", cents/100, cents%100) }
+func credits(n int) string { return fmt.Sprintf("%d credits", n) }
 
 func (a *app) fail3D(err error) int {
 	code := a.fail(err)
@@ -376,6 +399,7 @@ func (a *app) previewModel3D(ctx context.Context, c *client, id, cwd, target str
 type glbInfo struct {
 	Triangles, Materials, Textures int
 	Size                           int64
+	Packed                         bool // needs a reader of meshopt compression
 }
 
 // readGLB checks that r is a whole glTF 2.0 binary with a mesh and says what
@@ -407,10 +431,12 @@ func readGLB(r io.ReaderAt, size int64) (glbInfo, error) {
 		} `json:"accessors"`
 		Materials []json.RawMessage `json:"materials"`
 		Images    []json.RawMessage `json:"images"`
+		Needs     []string          `json:"extensionsRequired"`
 	}
 	if err := json.Unmarshal(text, &doc); err != nil {
 		return info, fmt.Errorf("the GLB file is damaged: %v", err)
 	}
+	info.Packed = slices.Contains(doc.Needs, "EXT_meshopt_compression")
 	info.Materials, info.Textures = len(doc.Materials), len(doc.Images)
 	for _, m := range doc.Meshes {
 		for _, p := range m.Primitives {

@@ -322,54 +322,42 @@ function identity(v, paint) {
     h('div', { class: 'st-card-foot' }, save));
 }
 
-const usd = (cents) => `$${(cents / 100).toFixed(2)}`;
-
-// The paid service that turns pictures into 3D models (galactus make3d).
+// The paid service that turns pictures into 3D models (galactus make3d). It is
+// used with the user's account there, so there is a login and no key.
 function models3d(v, paint) {
   const m = v.models3d;
   if (!m) return null;
-  const key = h('input', {
-    class: 'input mono', type: 'password', autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false',
-    maxlength: 512, placeholder: m.key_set ? 'Paste a new key to replace the current one' : 'Paste the key',
-  });
-  const limit = h('input', { class: 'input', type: 'number', min: '1', max: '1000', step: '1', inputmode: 'decimal', value: String(m.limit_cents / 100) });
   const err = h('div');
-  const save = h('button', { class: 'btn btn-primary', type: 'button' }, 'Save');
+  const login = h('button', { class: `btn ${m.logged_in ? '' : 'btn-primary'}`, type: 'button' }, icon('external'), m.logged_in ? 'Log in as somebody else' : m.ended ? `Log in with ${m.service} again` : `Log in with ${m.service}`);
+  login.addEventListener('click', () => busy(login, async () => {
+    const { url } = await api.integrations.beginModels3DLogin();
+    location.assign(url);
+  }, err));
+  const logout = m.logged_in ? h('button', { class: 'btn btn-danger-quiet', type: 'button' }, 'Log out') : null;
+  logout?.addEventListener('click', async () => {
+    if (!await confirm({ title: `Log out of ${m.service}?`, message: 'Agents then build 3D objects in code again. Models that are made already stay in their projects.', confirmLabel: 'Log out', danger: true })) return;
+    busy(logout, async () => { paint(await api.integrations.logoutModels3D()); toast(`Logged out of ${m.service}`, { tone: 'ok' }); }, err);
+  });
+  const limit = h('input', { class: 'input', type: 'number', min: '1', max: '100000', step: '1', inputmode: 'numeric', value: String(m.limit) });
+  const save = h('button', { class: 'btn', type: 'button' }, 'Save limit');
   const submit = () => busy(save, async () => {
-    const req = {};
-    if (key.value.trim()) req.key = key.value.trim();
-    const cents = Math.round(Number(limit.value) * 100);
-    if (cents !== m.limit_cents) req.limit_cents = cents;
-    if (!('key' in req) && !('limit_cents' in req)) throw new Error('Paste a key or change the limit first.');
-    if (!(cents >= 1)) throw new Error('Enter how many dollars a month may cost.');
-    const res = await api.integrations.setModels3D(req);
-    key.value = '';
-    const now = res.models3d;
-    const empty = 'key' in req && now.balance_cents !== null && now.balance_cents < now.price_cents;
-    if (empty) toast(`The key works, but ${m.service} has no credit left for a model`, { tone: 'warning' });
-    else toast('key' in req ? `${m.service} connected` : 'Limit saved', { tone: 'ok' });
-    paint(res);
+    const n = Number(limit.value);
+    if (!Number.isInteger(n) || n < 1) throw new Error('Enter how many credits a month may cost.');
+    if (n === m.limit) throw new Error('Change the limit first.');
+    paint(await api.integrations.setModels3D({ limit: n }));
+    toast('Limit saved', { tone: 'ok' });
   }, err);
   save.addEventListener('click', submit);
-  for (const el of [key, limit]) el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
-  const remove = m.key_set ? h('button', { class: 'btn btn-danger-quiet', type: 'button' }, icon('trash'), 'Remove key') : null;
-  remove?.addEventListener('click', async () => {
-    if (!await confirm({ title: `Remove the ${m.service} key?`, message: 'Agents then build 3D objects in code again. Models that are made already stay in their projects.', confirmLabel: 'Remove key', danger: true })) return;
-    busy(remove, async () => { paint(await api.integrations.setModels3D({ key: '' })); toast('Key removed', { tone: 'ok' }); }, err);
-  });
-  // The key alone makes no model: credit is bought at the service.
-  const broke = m.key_set && m.balance_cents !== null && m.balance_cents < m.price_cents;
-  const topUp = external('https://developers.tripo3d.ai/en/pricing', 'developers.tripo3d.ai');
-  const status = !m.key_set ? pill('Off', 'muted') : broke ? pill('No credit', 'warning') : m.error ? pill('Not answering', 'warning') : pill('On', 'ok');
+  limit.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
+  const status = m.ended ? pill('Login ended', 'warning') : !m.logged_in ? pill('Off', 'muted') : m.error ? pill('Look here', 'warning') : pill('On', 'ok');
   return card('3D models', 'image', status,
-    h('p', { class: 'card-sub' }, `Agents have ${m.service} turn the picture you picked into a detailed 3D model with textures, for the main objects of games and scenes. Without a key they build them in code, which looks plainer.`),
-    m.key_set ? h('p', { class: 'card-sub' }, [m.balance_cents === null ? null : `${usd(m.balance_cents)} of credit left · `, `${usd(m.spent_cents)} of ${usd(m.limit_cents)} spent this month · about ${usd(m.price_cents)} a model`]) : null,
+    h('p', { class: 'card-sub' }, `Agents have ${m.service} turn the picture you picked into a detailed 3D model with textures, for the main objects of games and scenes. Without a login they build them in code, which looks plainer.`),
+    m.logged_in || m.spent ? h('p', { class: 'card-sub' }, `${m.spent} of ${m.limit} credits spent this month · about ${m.price} a model`) : null,
+    m.ended ? note(`${m.service} has ended the login. Until you log in again, agents build 3D objects in code.`, { tone: 'warning', icon: 'alert' }) : null,
     m.error ? note([`${m.service}: `, m.error], { tone: 'warning', icon: 'alert' }) : null,
-    broke ? note([`The key works, but the credit left is not enough for a model. Until you buy some at `, topUp, ', agents build 3D objects in code.'], { tone: 'warning', icon: 'alert' }) : null,
-    m.key_set ? null : note(['Make an account at ', external('https://developers.tripo3d.ai/en/keys', 'developers.tripo3d.ai'), `, buy credit there (it is prepaid, there is no subscription) and create a key. A model costs about ${usd(m.price_cents)}.`], { icon: 'key' }),
-    field('Key', key, 'Stored on the server, never shown again and never given to an agent.'),
-    field('Limit a month, in US dollars', limit, 'Galactus orders nothing beyond it. It counts what administrators and maintainers have made; other users cannot spend it.'),
+    m.logged_in ? null : note(['It uses the credits of your account at ', external('https://studio.tripo3d.ai', 'studio.tripo3d.ai'), `, not the separate API credit. A model costs about ${m.price} credits. You log in there; Galactus never sees your password.`], { icon: 'key' }),
+    field('Limit a month, in credits', limit, 'Galactus orders nothing beyond it. It counts what administrators and maintainers have made; other users cannot spend it.'),
     err,
-    h('div', { class: 'st-card-foot' }, remove, save),
+    h('div', { class: 'st-card-foot' }, logout, save, login),
     h('p', { class: 'st-foot' }, 'Changing this asks you to confirm with a passkey, unless you did so in the last few minutes.'));
 }

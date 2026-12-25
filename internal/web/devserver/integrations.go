@@ -22,10 +22,10 @@ type integrations struct {
 	name      string
 	email     string
 	assisted  bool
-	// 3D models: a key that starts with "bad" is refused, one that starts
-	// with "empty" has no credit.
-	key3D   bool
-	empty3D bool
+	// 3D models: the page of the service is skipped, and a login works. Log
+	// out and in again to see one that has ended.
+	login3D string // "", "on" or "ended"
+	count3D int
 	limit3D int
 	// Further tokens, and the commit identity of whoever the demo is.
 	accounts []core.GitHubAccount
@@ -48,7 +48,7 @@ const demoLogin = "nova-lindqvist"
 func seedIntegrations() integrations {
 	return integrations{
 		token: "seeded", login: demoLogin, owner: demoLogin, checkedAt: time.Now().Add(-4 * time.Minute),
-		name: "galactus", email: "galactus@localhost", limit3D: 1000,
+		name: "galactus", email: "galactus@localhost", limit3D: 500,
 		accounts: []core.GitHubAccount{{ID: "gh-acme", Login: "acme-bot", Owners: []string{"acme", "acme-labs"}},
 			demoApp("gh-app", "galactus-widgets", "1234567", core.GitHubInstallation{ID: 1, Owner: "widgets-inc", Missing: []string{"Pull requests: read and write"}})},
 	}
@@ -68,12 +68,9 @@ func (s *server) integrationsView() obj {
 		}
 		accounts = append(accounts, o)
 	}
-	models := obj{"service": "Tripo", "key_set": g.key3D, "limit_cents": g.limit3D, "spent_cents": 0, "price_cents": 40, "balance_cents": nil, "error": nil}
-	if g.key3D {
-		models["spent_cents"], models["balance_cents"] = 120, 1380
-		if g.empty3D {
-			models["spent_cents"], models["balance_cents"] = 0, 0
-		}
+	models := obj{"service": "Tripo", "logged_in": g.login3D == "on", "ended": g.login3D == "ended", "limit": g.limit3D, "spent": 0, "price": 45, "error": nil}
+	if g.login3D != "" {
+		models["spent"] = 135
 	}
 	return obj{
 		"models3d": models,
@@ -139,27 +136,41 @@ func (s *server) integrationRoutes(api apiFunc) {
 			return nil, err
 		}
 		var in struct {
-			Key        *string `json:"key"`
-			LimitCents *int    `json:"limit_cents"`
+			Limit int `json:"limit"`
 		}
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
-		if in.Key == nil && in.LimitCents == nil {
-			return nil, invalid("send key, limit_cents or both")
+		if in.Limit < 1 || in.Limit > 100_000 {
+			return nil, invalid("the limit must be between 1 and 100000 credits a month; log out to spend nothing")
 		}
-		if in.LimitCents != nil {
-			if *in.LimitCents < 1 || *in.LimitCents > 100_000 {
-				return nil, invalid("the limit must be between 0.01 and 1000 USD a month; remove the key to spend nothing")
-			}
-			s.integ.limit3D = *in.LimitCents
+		s.integ.limit3D = in.Limit
+		return s.integrationsView(), nil
+	})
+	api("POST /settings/integrations/models3d/login", func(r *http.Request) (any, error) {
+		if err := s.fresh(r); err != nil {
+			return nil, err
 		}
-		if in.Key != nil {
-			if strings.HasPrefix(*in.Key, "bad") {
-				return nil, invalid("Tripo: it refused: the key is not valid: Authentication failed")
-			}
-			s.integ.empty3D = strings.HasPrefix(*in.Key, "empty")
-			s.integ.key3D = strings.TrimSpace(*in.Key) != ""
+		return obj{"url": "/settings/3d-login?state=demo&code=demo"}, nil
+	})
+	api("PUT /settings/integrations/models3d/login", func(r *http.Request) (any, error) {
+		var in struct{ State, Code, Error string }
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		if in.State != "demo" || in.Code == "" {
+			return nil, invalid("Tripo did not log you in: %s", in.Error)
+		}
+		s.integ.login3D = "on"
+		return s.integrationsView(), nil
+	})
+	api("DELETE /settings/integrations/models3d/login", func(r *http.Request) (any, error) {
+		if err := s.fresh(r); err != nil {
+			return nil, err
+		}
+		s.integ.login3D = ""
+		if s.integ.count3D++; s.integ.count3D%2 == 1 {
+			s.integ.login3D = "ended"
 		}
 		return s.integrationsView(), nil
 	})

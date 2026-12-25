@@ -31,7 +31,8 @@ func TestMaintainer(t *testing.T) {
 		{"GET", "/guard/reports", ""}, {"POST", "/guard/reports/x/close", ""},
 		{"GET", "/invites", ""}, {"POST", "/invites", `{"name":"x","role":"admin"}`},
 		{"GET", "/settings/integrations", ""}, {"PUT", "/settings/integrations/github", `{}`}, {"POST", "/settings/integrations/github/accounts", `{}`},
-		{"PUT", "/settings/integrations/git", `{}`}, {"PUT", "/settings/integrations/models3d", `{}`}, {"GET", "/settings/backups", ""}, {"PUT", "/settings/backups/state", `{}`},
+		{"PUT", "/settings/integrations/git", `{}`}, {"PUT", "/settings/integrations/models3d", `{}`}, {"POST", "/settings/integrations/models3d/login", `{}`},
+		{"PUT", "/settings/integrations/models3d/login", `{}`}, {"DELETE", "/settings/integrations/models3d/login", ""}, {"GET", "/settings/backups", ""}, {"PUT", "/settings/backups/state", `{}`},
 		{"PUT", "/disk", `{}`}, {"PUT", "/sessions/cleanup", `{}`}, {"PUT", "/ideas/auto", `{}`},
 		{"PUT", "/shares/project/p1", `{"grants":{"*":"use"}}`}, {"PUT", "/shares/project/p1", `{"owner":"` + lena.ID + `"}`},
 	} {

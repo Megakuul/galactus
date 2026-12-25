@@ -69,6 +69,7 @@ type App struct {
 	Bus         *bus.Bus
 	Projects    *project.Service
 	Settings    *settings.Store
+	models3D    *model3d.Service
 	Accounts    *accounts.Pool
 	Inbox       *inbox.Inbox
 	Nodes       *nodes.Service
@@ -235,7 +236,8 @@ func (a *App) build() error {
 	}
 	a.Previews.UseApps(a.Deployments)
 
-	models3D := &model3d.Service{Maker: model3d.Tripo{}, Settings: a.Settings, KV: a.Store}
+	a.models3D = &model3d.Service{Maker: model3d.NewStudio(), Settings: a.Settings, KV: a.Store,
+		LoginLost: func(service string) { a.Bus.Publish(core.TopicModels3DLogin, service) }}
 	a.AgentAPI = agentapi.New(agentapi.Deps{
 		Nodes:       a.Nodes,
 		Inbox:       a.Inbox,
@@ -246,7 +248,7 @@ func (a *App) build() error {
 		Accounts:    a.Accounts,
 		Access:      a.Access,
 		Attachments: a.Attachments,
-		Models3D:    models3D,
+		Models3D:    a.models3D,
 		Session:     a.Store.GetSession,
 		// Unix socket paths are limited to about 100 bytes, so the sockets
 		// live directly under the data dir.
@@ -432,7 +434,7 @@ func (a *App) build() error {
 			Accounts:        a.Settings,
 			Apps:            a.Projects,
 			Users:           a.Settings,
-			Models3D:        models3D,
+			Models3D:        a.models3D,
 			IdentityChanged: a.Sessions.RefreshIdentity,
 			AssistedBy:      func() bool { return a.Settings.Get().GitAssisted },
 			SetAssistedBy: func(on bool) error {
@@ -659,6 +661,11 @@ func (a *App) Run(ctx context.Context) error {
 	go func() {
 		defer a.bg.Done()
 		a.Projects.Recover(runCtx)
+	}()
+	a.bg.Add(1)
+	go func() {
+		defer a.bg.Done()
+		a.models3D.KeepLogin(runCtx)
 	}()
 	a.startMaintenance(runCtx)
 

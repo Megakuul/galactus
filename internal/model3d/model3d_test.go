@@ -2,12 +2,16 @@ package model3d
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -51,41 +55,111 @@ func (k *memKV) KVList(context.Context, string) (map[string][]byte, error) {
 }
 
 type memSettings struct {
-	key   string
+	mu    sync.Mutex
+	login []byte
 	limit int
+	full  bool // nothing can be stored
 }
 
-func (s *memSettings) Model3DKey() (string, error)      { return s.key, nil }
-func (s *memSettings) SetModel3DKey(k string) error     { s.key = k; return nil }
-func (s *memSettings) Model3DLimitCents() int           { return s.limit }
-func (s *memSettings) SetModel3DLimitCents(n int) error { s.limit = n; return nil }
+func (s *memSettings) Model3DLogin() ([]byte, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.login, nil
+}
+func (s *memSettings) SetModel3DLogin(b []byte) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.full {
+		return errors.New("no space left")
+	}
+	s.login = b
+	return nil
+}
+func (s *memSettings) Model3DLimit() int           { return s.limit }
+func (s *memSettings) SetModel3DLimit(n int) error { s.limit = n; return nil }
 
-// tripo is a stand-in for the service, after its documentation.
-type tripo struct {
+// studio stands in for Tripo's login and MCP server, after what its skill and
+// its metadata say of them.
+type studio struct {
 	*httptest.Server
-	mu     sync.Mutex
-	orders []string // path and body
-	down   int      // answers 503 this many times
-	cut    bool     // takes the next order without answering
-	refuse string   // answers orders with this body and 400
-	status string
+	t        *testing.T
+	mu       sync.Mutex
+	schemas  map[string]string
+	refresh  string // the one that is valid
+	access   string
+	n        int // tokens given out
+	orders   []string
+	byKey    map[string]string // idempotency key -> task
+	exports  int
+	down     int    // answers 503 this many times
+	cut      int    // takes orders without answering this many times
+	refuse   string // answers orders with this tool error
+	noExport string // and exports with this
+	status   string
+	revoked  string
+	verifier string // challenge of the login under way
 }
 
-func newTripo(t *testing.T) *tripo {
-	f := &tripo{status: "success"}
-	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		f.mu.Lock()
-		defer f.mu.Unlock()
-		if strings.HasPrefix(r.URL.Path, "/out/") {
-			if r.Header.Get("Authorization") != "" {
-				t.Error("the key went along with a download")
-			}
-			io.WriteString(w, "file "+r.URL.Path)
+const wantsID = `"idempotency_key":{"type":"string"}`
+
+func newStudio(t *testing.T) *studio {
+	f := &studio{t: t, status: "success", byKey: map[string]string{}, schemas: map[string]string{
+		"tripo_create_image_upload_grant": `{"properties":{"content_type":{"enum":["image/jpeg","image/png"]},"size_bytes":{"type":"integer","maximum":20971520}},"required":["content_type","size_bytes"]}`,
+		"tripo_image_to_model": `{"properties":{"image":{"$ref":"#/$defs/Image"},"model_version":{"anyOf":[{"enum":["v2.5-20250123","v3.5-20261108"]},{"type":"null"}]},
+			"options":{"type":"object","properties":{"texture":{"type":"boolean"},"pbr":{"type":"boolean"},"texture_quality":{"enum":["standard","detailed"]},"geometry_quality":{"enum":["standard","detailed"]}}},
+			"face_limit":{"type":["integer","null"]},` + wantsID + `},"required":["image","idempotency_key"],"$defs":{"Image":{"type":"object","properties":{"object_key":{"type":"string"}}}}}`,
+		"tripo_multiview_to_model": `{"properties":{"front":{"type":"string"},"left":{"type":"string"},"back":{"type":"string"},"right":{"type":"string"},"texture":{"type":"boolean"},"pbr":{"type":"boolean"},"face_limit":{"type":"integer"},` + wantsID + `},"required":["front","idempotency_key"]}`,
+		"tripo_get_model_task":     `{"properties":{"task_id":{"type":"string"}},"required":["task_id"]}`,
+		"tripo_export_model":       `{"properties":{"source_model_id":{"type":"string"},"format":{"enum":["glb","fbx"]},` + wantsID + `},"required":["source_model_id","format","idempotency_key"]}`,
+		"tripo_get_model_export":   `{"properties":{"export_id":{"type":"string"}},"required":["export_id"]}`,
+		"tripo_get_model_asset":    `{"properties":{"model_id":{"type":"string"}},"required":["model_id"]}`,
+	}}
+	f.Server = httptest.NewServer(f)
+	t.Cleanup(f.Close)
+	return f
+}
+
+func (f *studio) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	say := func(code int, v any) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(code)
+		json.NewEncoder(w).Encode(v)
+	}
+	type obj = map[string]any
+	switch p := r.URL.Path; {
+	case strings.HasPrefix(p, "/files/"):
+		if r.Header.Get("Authorization") != "" {
+			f.t.Error("the login went along with a file")
+		}
+		if r.Method == "PUT" && (r.Header.Get("X-Signed") != "yes" || r.Header.Get("Content-Type") != "image/jpeg") {
+			f.t.Errorf("upload without its headers: %v", r.Header)
+		}
+		io.WriteString(w, "file "+p)
+	case p == "/register":
+		say(201, obj{"client_id": "client"})
+	case p == "/revoke":
+		f.revoked = r.FormValue("token")
+	case p == "/token":
+		bad := r.FormValue("client_id") != "client" || r.FormValue("resource") == ""
+		switch r.FormValue("grant_type") {
+		case "authorization_code":
+			sum := sha256.Sum256([]byte(r.FormValue("code_verifier")))
+			bad = bad || r.FormValue("code") != "code" || base64.RawURLEncoding.EncodeToString(sum[:]) != f.verifier
+		case "refresh_token":
+			bad = bad || r.FormValue("refresh_token") != f.refresh
+		}
+		if bad {
+			say(400, obj{"error": "invalid_grant", "error_description": "The refresh token is not valid."})
 			return
 		}
-		if r.Header.Get("Authorization") != "Bearer good" {
-			w.WriteHeader(401)
-			io.WriteString(w, `{"code":1002,"message":"Authentication failed"}`)
+		f.n++
+		f.access, f.refresh = fmt.Sprint("access", f.n), fmt.Sprint("refresh", f.n)
+		say(200, obj{"access_token": f.access, "refresh_token": f.refresh, "expires_in": 3600})
+	case p == "/mcp":
+		if r.Header.Get("Authorization") != "Bearer "+f.access {
+			say(401, obj{"error": "authorization_required"})
 			return
 		}
 		if f.down > 0 {
@@ -93,43 +167,111 @@ func newTripo(t *testing.T) *tripo {
 			w.WriteHeader(503)
 			return
 		}
-		switch {
-		case r.URL.Path == "/account/balance":
-			io.WriteString(w, `{"code":0,"data":{"balance":460.5,"frozen":0}}`)
-		case r.URL.Path == "/files":
-			_, fh, err := r.FormFile("file")
-			if err != nil {
-				t.Error(err)
-				return
+		var m struct {
+			ID     any
+			Method string
+			Params struct {
+				Name      string
+				Arguments obj
 			}
-			io.WriteString(w, `{"code":0,"data":{"file_token":"tok-`+fh.Filename+`"}}`)
-		case strings.HasPrefix(r.URL.Path, "/generation/"):
-			b, _ := io.ReadAll(r.Body)
-			if f.refuse != "" {
-				w.WriteHeader(400)
-				io.WriteString(w, f.refuse)
-				return
-			}
-			f.orders = append(f.orders, r.URL.Path+" "+string(b))
-			if f.cut {
-				f.cut = false
-				panic(http.ErrAbortHandler)
-			}
-			io.WriteString(w, `{"code":0,"data":{"task_id":"t1","status":"queued"}}`)
-		case r.URL.Path == "/tasks/t1":
-			io.WriteString(w, `{"code":0,"data":{"status":"`+f.status+`","progress":50,"credits_consumed":38.5,"output":{"model_url":"`+f.URL+`/out/m.glb","rendered_image_url":"`+f.URL+`/out/m.webp"}}}`)
-		default:
-			t.Errorf("unexpected request %s", r.URL.Path)
 		}
-	}))
-	t.Cleanup(f.Close)
-	return f
+		json.NewDecoder(r.Body).Decode(&m)
+		if m.Method != "initialize" && r.Header.Get("Mcp-Session-Id") != "s-"+f.access {
+			w.WriteHeader(404)
+			return
+		}
+		switch m.Method {
+		case "initialize":
+			w.Header().Set("Mcp-Session-Id", "s-"+f.access)
+			say(200, obj{"jsonrpc": "2.0", "id": m.ID, "result": obj{"protocolVersion": mcpVersion}})
+		case "tools/list":
+			var tools []obj
+			for n, s := range f.schemas {
+				tools = append(tools, obj{"name": n, "inputSchema": json.RawMessage(s)})
+			}
+			say(200, obj{"jsonrpc": "2.0", "id": m.ID, "result": obj{"tools": tools}})
+		case "tools/call":
+			b, _ := json.Marshal(f.tool(m.Params.Name, m.Params.Arguments))
+			w.Header().Set("Content-Type", "text/event-stream")
+			fmt.Fprintf(w, "event: message\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\"}\n\ndata: {\"jsonrpc\":\"2.0\",\"id\":%v,\"result\":%s}\n\n", m.ID, b)
+		default:
+			w.WriteHeader(202)
+		}
+	default:
+		f.t.Errorf("unexpected request %s", p)
+	}
 }
 
-func newService(t *testing.T) (*Service, *tripo, *memSettings) {
-	f := newTripo(t)
-	set := &memSettings{key: "good"}
-	return &Service{Maker: Tripo{Base: f.URL, Retry: time.Millisecond}, Settings: set, KV: &memKV{}, Poll: time.Millisecond}, f, set
+func (f *studio) tool(name string, args map[string]any) any {
+	type obj = map[string]any
+	is := func(v any) any { return obj{"structuredContent": v} }
+	fail := func(s string) any {
+		return obj{"isError": true, "content": []obj{{"type": "text", "text": s}}}
+	}
+	switch name {
+	case "tripo_create_image_upload_grant":
+		key := fmt.Sprint("obj-", args["size_bytes"])
+		return is(obj{"upload_grant": obj{"upload_url": f.URL + "/files/" + key, "required_headers": obj{"X-Signed": "yes", "Content-Type": args["content_type"]}, "object_key": key}})
+	case "tripo_image_to_model", "tripo_multiview_to_model":
+		if f.refuse != "" {
+			return fail(f.refuse)
+		}
+		id := args["idempotency_key"].(string)
+		if f.byKey[id] == "" {
+			f.byKey[id] = fmt.Sprint("t", len(f.byKey)+1)
+			delete(args, "idempotency_key")
+			b, _ := json.Marshal(args)
+			f.orders = append(f.orders, name+" "+string(b))
+		}
+		if f.cut > 0 {
+			f.cut--
+			panic(http.ErrAbortHandler)
+		}
+		return obj{"content": []obj{{"type": "text", "text": `{"task":{"task_id":"` + f.byKey[id] + `","status":"submit"}}`}}}
+	case "tripo_get_model_task":
+		if args["task_id"] == "wrap" {
+			return is(obj{"task": obj{"status": "success", "export_id": "e1"}})
+		}
+		return is(obj{"task": obj{"status": f.status, "progress": 50, "model_ids": []string{"m1"}, "credits_consumed": 44}})
+	case "tripo_export_model":
+		if f.noExport != "" {
+			return fail(f.noExport)
+		}
+		f.exports++
+		return is(obj{"task": obj{"task_id": "wrap"}})
+	case "tripo_get_model_export":
+		return is(obj{"export": obj{"download_url": f.URL + "/files/m.glb"}})
+	case "tripo_get_model_asset":
+		return is(obj{"model": obj{"image_url": f.URL + "/files/m.webp"}})
+	}
+	return fail("unknown tool " + name)
+}
+
+func newService(t *testing.T) (*Service, *studio, *memSettings) {
+	f := newStudio(t)
+	set := &memSettings{}
+	s := &Service{Settings: set, KV: &memKV{}, Poll: time.Millisecond, Maker: &Studio{plain: true, mcp: &mcp{url: f.URL + "/mcp", pause: time.Millisecond},
+		auth: OAuth{Authorize: f.URL + "/auth", Token: f.URL + "/token", Register: f.URL + "/register", Revoke: f.URL + "/revoke", Resource: "r", Scope: "a b"}}}
+	enter(t, s, f)
+	return s, f, set
+}
+
+// enter logs in as the user u.
+func enter(t *testing.T, s *Service, f *studio) {
+	t.Helper()
+	to, err := s.BeginLogin(t.Context(), "u", "https://g.example/back")
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, _ := url.Parse(to)
+	q := u.Query()
+	if q.Get("redirect_uri") != "https://g.example/back" || q.Get("code_challenge_method") != "S256" || q.Get("client_id") != "client" {
+		t.Errorf("login page: %s", to)
+	}
+	f.verifier = q.Get("code_challenge")
+	if err := s.FinishLogin(t.Context(), "u", q.Get("state"), "code", ""); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func order(sides ...string) Order {
@@ -142,23 +284,19 @@ func order(sides ...string) Order {
 
 func TestModel(t *testing.T) {
 	ctx := t.Context()
-	s, f, _ := newService(t)
-	f.down = 2 // got over without anybody noticing
+	s, f, set := newService(t)
+	f.down, f.cut = 2, 1 // got over without anybody noticing, and paid for once
 	m, err := s.Start(ctx, "p", "s", order("front", "left", "back"), false)
-	if err != nil || m.State != Running || m.Cents != 40 {
+	if err != nil || m.State != Running || m.Credits != 45 {
 		t.Fatalf("%+v %v", m, err)
 	}
-	path, body, _ := strings.Cut(f.orders[0], " ")
-	var got map[string]any
-	if json.Unmarshal([]byte(body), &got); path != "/generation/multiview-to-model" || got["face_limit"] != 50000.0 || got["pbr"] != true ||
-		!strings.Contains(body, `"inputs":[{"front":"tok-front.jpg"},{"left":"tok-left.jpg"},{"back":"tok-back.jpg"}]`) {
-		t.Errorf("order: %s %s", path, body)
+	if want := `tripo_multiview_to_model {"back":"obj-12","face_limit":50000,"front":"obj-13","left":"obj-12","pbr":true,"texture":true}`; len(f.orders) != 1 || f.orders[0] != want {
+		t.Errorf("order: %s", f.orders)
 	}
-	f.down = 1
-	if m, err = s.Wait(ctx, "p", m.ID, time.Second); err != nil || m.State != Done || m.Cents != 39 {
+	if m, err = s.Wait(ctx, "p", m.ID, 5*time.Second); err != nil || m.State != Done || m.Credits != 44 {
 		t.Fatalf("%+v %v", m, err)
 	}
-	for preview, want := range map[bool]string{false: "file /out/m.glb", true: "file /out/m.webp"} {
+	for preview, want := range map[bool]string{false: "file /files/m.glb", true: "file /files/m.webp"} {
 		rc, err := s.Open(ctx, "p", m.ID, preview)
 		if err != nil {
 			t.Fatal(err)
@@ -167,6 +305,9 @@ func TestModel(t *testing.T) {
 			t.Errorf("file: %s", b)
 		}
 		rc.Close()
+	}
+	if f.exports != 1 {
+		t.Errorf("exported %d times", f.exports)
 	}
 	if _, err := s.Wait(ctx, "other", m.ID, 0); !errors.Is(err, core.ErrNotFound) {
 		t.Errorf("another project sees the model: %v", err)
@@ -180,22 +321,30 @@ func TestModel(t *testing.T) {
 	if again, err := s.Start(ctx, "p", "s2", order("front", "left", "back"), true); err != nil || again.Reused || len(f.orders) != 2 {
 		t.Errorf("again: %+v %v", again, err)
 	}
-	// One picture goes the other way.
-	if _, err := s.Start(ctx, "p", "s", order("front"), false); err != nil || !strings.HasPrefix(f.orders[2], `/generation/image-to-model `) || !strings.Contains(f.orders[2], `"input":"tok-front.jpg"`) {
+	// One picture goes the other way, into a schema of another build.
+	if _, err := s.Start(ctx, "p", "s", order("front"), false); err != nil || len(f.orders) != 3 ||
+		f.orders[2] != `tripo_image_to_model {"face_limit":50000,"image":{"object_key":"obj-13"},"model_version":"v3.5-20261108","options":{"geometry_quality":"standard","pbr":true,"texture":true,"texture_quality":"standard"}}` {
 		t.Errorf("one picture: %v %s", err, f.orders)
 	}
 	st, err := s.Status(ctx)
-	if err != nil || st.SpentCents != 39+40+40 || *st.BalanceCents != 460 || st.LimitCents != DefaultLimitCents {
+	if err != nil || !st.LoggedIn || st.Spent != 44+45+45 || st.Limit != DefaultLimit || st.Error != nil {
 		t.Errorf("%+v %v", st, err)
+	}
+	if b, err := s.Tools(ctx); err != nil || !strings.Contains(string(b), "tripo_export_model") {
+		t.Errorf("tools: %s %v", b, err)
+	}
+	if strings.Contains(string(set.login), "code_verifier") || f.n != 1 {
+		t.Errorf("%d tokens for one login", f.n)
 	}
 }
 
 func TestModelLimit(t *testing.T) {
 	ctx := t.Context()
 	s, f, set := newService(t)
-	now := time.Date(2026, 12, 30, 0, 0, 0, 0, time.UTC)
+	now := time.Now().UTC()
+	now = time.Date(now.Year(), now.Month(), 27, 0, 0, 0, 0, time.UTC)
 	s.Now = func() time.Time { return now }
-	set.limit = 80
+	set.limit = 90
 	for _, side := range []string{"a", "b", "c"} {
 		o := order("front")
 		o.Pictures[0].Data = []byte(side)
@@ -207,54 +356,60 @@ func TestModelLimit(t *testing.T) {
 	if len(f.orders) != 2 {
 		t.Errorf("%d orders", len(f.orders))
 	}
-	now = now.AddDate(0, 0, 3)
+	now = now.AddDate(0, 0, 6)
 	if _, err := s.Start(ctx, "p", "s", order("front"), false); err != nil {
 		t.Errorf("in the next month: %v", err)
 	}
-	set.key = ""
-	if _, err := s.Start(ctx, "p", "s", order("front", "back"), false); !errors.Is(err, ErrUnavailable) || !strings.Contains(err.Error(), "no key") {
-		t.Errorf("without a key: %v", err)
+	if err := s.SetLimit(0); !errors.Is(err, core.ErrInvalid) {
+		t.Errorf("no limit: %v", err)
+	}
+	if err := s.Logout(ctx); err != nil || set.login != nil || f.revoked == "" {
+		t.Errorf("logout: %v, left %s, revoked %q", err, set.login, f.revoked)
+	}
+	if _, err := s.Start(ctx, "p", "s", order("front", "back"), false); !errors.Is(err, ErrNoLogin) {
+		t.Errorf("without a login: %v", err)
 	}
 }
 
 func TestModelFailures(t *testing.T) {
 	ctx := t.Context()
 	s, f, _ := newService(t)
-	f.refuse = `{"code":2010,"status":"error","message":"Insufficient balance"}`
-	if _, err := s.Start(ctx, "p", "s", order("front"), false); !errors.Is(err, ErrUnavailable) || !strings.Contains(err.Error(), "credit is used up") {
-		t.Errorf("no credit: %v", err)
+	f.refuse = "Insufficient credits"
+	if _, err := s.Start(ctx, "p", "s", order("front"), false); !errors.Is(err, ErrUnavailable) || !strings.Contains(err.Error(), "Insufficient credits") {
+		t.Errorf("no credits: %v", err)
+	}
+	if st, _ := s.Status(ctx); st.Spent != 0 || st.Error == nil || !strings.Contains(*st.Error, "Insufficient credits") {
+		t.Errorf("a refused order: %+v", st)
 	}
 	f.refuse = ""
-	if st, _ := s.Status(ctx); st.SpentCents != 0 {
-		t.Errorf("a refused order counts %d", st.SpentCents)
-	}
-	// An order whose answer is lost may have cost something, and is not sent twice.
-	f.cut = true
+	// An order that is never answered may have cost something.
+	f.cut = 99
 	if _, err := s.Start(ctx, "p", "s", order("front"), false); !errors.Is(err, ErrUnsure) || len(f.orders) != 1 {
 		t.Errorf("cut off: %v, %d orders", err, len(f.orders))
 	}
-	if st, _ := s.Status(ctx); st.SpentCents != 40 {
-		t.Errorf("a lost order counts %d", st.SpentCents)
+	f.cut = 0
+	if st, _ := s.Status(ctx); st.Spent != 45 {
+		t.Errorf("a lost order counts %d", st.Spent)
 	}
-	// Nor does the same order pay again, until somebody says so.
-	if _, err := s.Start(ctx, "p", "s", order("front"), false); !errors.Is(err, ErrMaybePaid) || !strings.Contains(err.Error(), "0.40 USD more") || len(f.orders) != 1 {
+	// The same order does not pay again until somebody says so.
+	if _, err := s.Start(ctx, "p", "s", order("front"), false); !errors.Is(err, ErrMaybePaid) || !strings.Contains(err.Error(), "45 credits more") || len(f.orders) != 1 {
 		t.Errorf("after a lost answer: %v, %d orders", err, len(f.orders))
 	}
 	if m, err := s.Start(ctx, "p", "s", order("front"), true); err != nil || m.State != Running || len(f.orders) != 2 {
 		t.Errorf("again: %+v %v", m, err)
 	}
-	b, _ := json.Marshal(Model{ID: "w", ProjectID: "p", Order: order("front", "back").fingerprint("p"), State: Starting, Cents: 40, CreatedAt: time.Now()})
+	// Galactus went down while it was ordering.
+	b, _ := json.Marshal(Model{ID: "w", ProjectID: "p", Order: order("front", "back").fingerprint("p"), State: Starting, Credits: 45, CreatedAt: time.Now()})
 	s.KV.KVPut(ctx, "", "w", b)
 	if _, err := s.Start(ctx, "p", "s", order("front", "back"), false); !errors.Is(err, ErrMaybePaid) || len(f.orders) != 2 {
 		t.Errorf("after a restart while ordering: %v", err)
 	}
-	// Galactus went down while it was ordering.
-	b, _ = json.Marshal(Model{ID: "x", ProjectID: "p", State: Starting, Cents: 40, CreatedAt: time.Now()})
+	b, _ = json.Marshal(Model{ID: "x", ProjectID: "p", State: Starting, Credits: 45, CreatedAt: time.Now()})
 	s.KV.KVPut(ctx, "", "x", b)
 	if m, err := s.Wait(ctx, "p", "x", time.Second); err != nil || m.State != Lost {
 		t.Errorf("%+v %v", m, err)
 	}
-	f.status = "failed"
+	f.status = "fail"
 	m, err := s.Start(ctx, "p", "s", order("front", "right"), false)
 	if err != nil {
 		t.Fatal(err)
@@ -262,26 +417,130 @@ func TestModelFailures(t *testing.T) {
 	if m, err = s.Wait(ctx, "p", m.ID, time.Second); err != nil || m.State != Failed {
 		t.Errorf("%+v %v", m, err)
 	}
+	// What is made and paid for can be fetched later when it cannot be now.
+	f.status, f.noExport = "success", "Export quota used up"
+	if m, err = s.Start(ctx, "p", "s", order("front", "right"), false); err != nil {
+		t.Fatal(err)
+	}
+	if m, err = s.Wait(ctx, "p", m.ID, time.Second); err != nil || m.State != Done {
+		t.Errorf("%+v %v", m, err)
+	}
+	if _, err := s.Open(ctx, "p", m.ID, false); !errors.Is(err, ErrUnavailable) || !strings.Contains(err.Error(), "quota") {
+		t.Errorf("without an export: %v", err)
+	}
+	f.noExport = ""
+	n := len(f.orders)
+	if again, err := s.Start(ctx, "p", "s", order("front", "right"), false); err != nil || again.ID != m.ID || len(f.orders) != n {
+		t.Errorf("%+v %v", again, err)
+	}
+	var rc io.ReadCloser
+	for range 3 { // the export takes a moment
+		if rc, err = s.Open(ctx, "p", m.ID, false); err == nil {
+			rc.Close()
+			break
+		}
+	}
+	if err != nil {
+		t.Error(err)
+	}
+	// A tool that wants something unknown is not called, and nothing uploaded.
+	n = len(f.orders)
+	f.schemas["tripo_image_to_model"] = `{"properties":{"image_key":{"type":"string"},"consent":{"type":"boolean"},` + wantsID + `},"required":["image_key","consent"]}`
+	s.Tools(ctx)
+	if _, err := s.Start(ctx, "p", "s2", Order{Quality: "standard", Faces: 2000, Pictures: order("front").Pictures}, false); err == nil || !strings.Contains(err.Error(), "consent") || len(f.orders) != n {
+		t.Errorf("an unknown argument: %v", err)
+	}
+	if _, err := NewStudio().Fetch(ctx, "http://127.0.0.1/x"); err == nil {
+		t.Error("fetched from an address without https")
+	}
 }
 
-func TestModelKey(t *testing.T) {
+func TestLogin(t *testing.T) {
 	ctx := t.Context()
 	s, f, set := newService(t)
-	if err := s.SetKey(ctx, "wrong"); !errors.Is(err, core.ErrInvalid) || strings.Contains(err.Error(), "wrong") || set.key != "good" {
-		t.Errorf("a wrong key: %v, stored %q", err, set.key)
+	now := time.Now()
+	s.Now = func() time.Time { return now }
+	lost := make(chan string, 9)
+	s.LoginLost = func(service string) { lost <- service }
+
+	// Many at once after an hour renew it once.
+	now = now.Add(time.Hour)
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			if _, err := s.token(ctx, ""); err != nil {
+				t.Error(err)
+			}
+		})
 	}
-	f.down = 99
-	if err := s.SetKey(ctx, "good"); err == nil || errors.Is(err, core.ErrInvalid) {
-		t.Errorf("service down: %v", err)
+	wg.Wait()
+	if f.n != 2 {
+		t.Errorf("%d tokens", f.n)
 	}
-	f.down = 0
-	if err := s.SetKey(ctx, " good\n"); err != nil || set.key != "good" {
-		t.Errorf("%v", err)
+	// Tripo refuses a token before its time: another one is fetched.
+	f.access = "elsewhere"
+	if _, err := s.Tools(ctx); err != nil || f.n != 3 {
+		t.Errorf("%v, %d tokens", err, f.n)
 	}
-	if err := s.SetKey(ctx, ""); err != nil || set.key != "" {
-		t.Errorf("%v", err)
+	// A full disk loses nothing while Galactus runs.
+	set.full = true
+	now = now.Add(time.Hour)
+	if _, err := s.token(ctx, ""); err != nil {
+		t.Error(err)
 	}
-	if _, err := (Tripo{}).Fetch(ctx, "http://127.0.0.1/x"); err == nil {
-		t.Error("fetched from an address without https")
+	set.full = false
+	now = now.Add(time.Hour)
+	if _, err := s.token(ctx, ""); err != nil || !strings.Contains(string(set.login), f.refresh) {
+		t.Errorf("after a full disk: %v", err)
+	}
+
+	// Only who began a login ends it, with its own state, once and in time.
+	begin := func() string {
+		to, err := s.BeginLogin(ctx, "u", "https://g.example/back")
+		if err != nil {
+			t.Fatal(err)
+		}
+		u, _ := url.Parse(to)
+		f.verifier = u.Query().Get("code_challenge")
+		return u.Query().Get("state")
+	}
+	state := begin()
+	for _, try := range [][2]string{{"other", state}, {"u", "wrong"}, {"u", ""}} {
+		if err := s.FinishLogin(ctx, try[0], try[1], "code", ""); !errors.Is(err, core.ErrInvalid) {
+			t.Errorf("%v: %v", try, err)
+		}
+	}
+	if err := s.FinishLogin(ctx, "u", state, "", "access_denied"); !errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), "access_denied") {
+		t.Errorf("refused: %v", err)
+	}
+	if err := s.FinishLogin(ctx, "u", state, "code", ""); !errors.Is(err, core.ErrInvalid) {
+		t.Errorf("twice: %v", err)
+	}
+	state = begin()
+	now = now.Add(time.Hour)
+	if err := s.FinishLogin(ctx, "u", state, "code", ""); !errors.Is(err, core.ErrInvalid) {
+		t.Errorf("late: %v", err)
+	}
+	if st, err := s.Status(ctx); err != nil || !st.LoggedIn {
+		t.Errorf("a login that failed ended the one in force: %+v %v", st, err)
+	}
+
+	// The login ends at Tripo: it is said once.
+	f.refresh = "gone"
+	now = now.Add(time.Hour)
+	for range 2 {
+		if _, err := s.Start(ctx, "p", "s", order("front"), false); !errors.Is(err, ErrNoLogin) || !strings.Contains(err.Error(), "ended") || strings.Contains(err.Error(), "refresh") {
+			t.Errorf("ended: %v", err)
+		}
+	}
+	if got := <-lost; got != "Tripo" || len(lost) != 0 {
+		t.Errorf("told %q and %d more", got, len(lost))
+	}
+	if st, _ := s.Status(ctx); st.LoggedIn || !st.Ended {
+		t.Errorf("%+v", st)
+	}
+	enter(t, s, f)
+	if st, _ := s.Status(ctx); !st.LoggedIn || st.Ended {
+		t.Errorf("%+v", st)
 	}
 }
