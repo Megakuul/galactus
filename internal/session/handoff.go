@@ -168,7 +168,7 @@ func (m *Manager) Handoff(ctx context.Context, sessionID string, to core.Handoff
 
 	// Step 4: the new session, created before the old one is closed so a
 	// failure here leaves the old session usable.
-	ns, err := m.start(ctx, in, old, false)
+	ns, err := m.start(ctx, in, startAs{from: old})
 	if err != nil {
 		return abort(err)
 	}

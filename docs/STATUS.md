@@ -1254,6 +1254,16 @@ costs. A
 turn that hangs without output is still only reported as stalled. Discord
 announces the end of a check like that of any turn; web push does not.
 
+Resync of all requirements (D128): tested with the stand-in CLIs
+(`internal/session/resync_test.go`): what the file holds (ideas, closed and open
+sessions, answers, messages that never went out) and what it leaves out, one
+session at a time, also after a handoff, and that the guard neither judges the
+person who starts it nor lets through what it held back. The button, its dialog,
+the session it opens, a second press and a guest who does not see it: headless
+Chromium against the demo server, wide and phone-sized. **Never tried for
+real:** an agent carrying out the task, so neither how well it checks, nor what
+that costs, nor its table of results has been seen.
+
 Queued messages that never went out: Claude Code answers a message that arrives
 while its own turn uses a tool within that turn, whose only result has an
 `origin` and names the message (`user_message_uuid`). Seen with the real CLI

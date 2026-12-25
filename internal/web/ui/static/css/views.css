@@ -117,6 +117,10 @@ form > .note { margin-top: var(--s-4); }
   /* The title and the project's facts get the full width; the actions form their own row. */
   .project-head > .grow { flex-basis: 100%; }
 }
+@media (max-width: 599px) {
+  .project-head > .page-actions { flex-wrap: wrap; }
+  .project-resync { order: 1; }
+}
 
 .memory-head { display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap; margin-bottom: var(--s-4); }
 .memory-changed { display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; padding: 8px 12px; margin-bottom: var(--s-4); border-radius: var(--r-md); background: var(--accent-soft); border: 1px solid var(--accent-line); font-size: var(--fs-sm); }

@@ -200,6 +200,7 @@ func (s *server) routes(mux *http.ServeMux) {
 	s.iconRoutes(raw)
 	s.asideRoutes(raw)
 	s.chatRoutes(api, raw)
+	s.resyncRoutes(api)
 	s.attachmentRoutes(api, raw)
 	s.accessRoutes(api)
 
