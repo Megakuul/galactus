@@ -378,7 +378,7 @@ func run() error {
 		err = svc.MoveService(ctx, s.ID, req)
 		// This process has just started: whether a machine is gone shows
 		// after its first look at them.
-		for end := time.Now().Add(time.Minute); req.FromBackup && errors.Is(err, core.ErrConflict) && time.Now().Before(end); err = svc.MoveService(ctx, s.ID, req) {
+		for end := time.Now().Add(time.Minute); req.FromBackup && (errors.Is(err, core.ErrRestarting) || errors.Is(err, core.ErrConflict)) && time.Now().Before(end); err = svc.MoveService(ctx, s.ID, req) {
 			time.Sleep(time.Second)
 		}
 		if err != nil {

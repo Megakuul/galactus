@@ -522,6 +522,22 @@ type sender struct {
 	paused time.Duration
 	// busy is how many copies in a row took too long.
 	busy int
+	// whole: the last copy had to read or send all of it, which says nothing
+	// about how long the next one takes.
+	whole bool
+}
+
+// nextCopy is how long after the beginning of a copy the next one begins:
+// three times in what may be lost, but not all the time, and with the service
+// still for a fiftieth of it. All of that ends where the copy would get older
+// than what may be lost, or a slow disk would make it useless for a failover.
+func nextCopy(loss, took, paused time.Duration, whole bool) time.Duration {
+	if whole {
+		return max(copyEvery, loss/3, took+copyEvery)
+	}
+	wait := max(copyEvery, loss/3, 4*took, min(50*paused, loss*2/3))
+	// The next one may take twice as long, but half of the time is free.
+	return min(wait, max(copyEvery, 2*took, loss-2*took))
 }
 
 // errTooBusy: the service would have to stand still for too long.
@@ -599,10 +615,7 @@ func (c *sender) copy(ctx context.Context) {
 			k.copyAt = at.UTC()
 		}
 	}
-	// Three times in what may be lost, but not all the time, and with the
-	// service still for a fiftieth of it, as far as what may be lost allows.
-	loss := time.Duration(s.LossSeconds) * time.Second
-	c.next = began + max(copyEvery, loss/3, 4*(n.clock()-began), min(50*c.paused, loss*2/3))
+	c.next = began + nextCopy(time.Duration(s.LossSeconds)*time.Second, n.clock()-began, c.paused, c.whole && err == nil)
 	if errors.Is(err, errTooBusy) {
 		c.next = n.clock() + min(tooBusyMin<<min(c.busy, 10), tooBusyMax)
 		c.busy++
@@ -662,6 +675,7 @@ func (c *sender) write(ctx context.Context, w io.Writer, id string) (time.Time, 
 	if err := enc.Encode(record{Begin: &begin{Base: c.base}}); err != nil {
 		return time.Time{}, err
 	}
+	c.whole = c.base == "" || len(c.read) == 0
 	at, wall := c.n.clock(), c.n.wall()
 	changed := false
 	for try := 1; ; try++ {

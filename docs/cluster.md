@@ -256,7 +256,7 @@ maintainer, and a passkey confirmation except for **Wait for me**; sessions can 
 **What the copy costs.** The same disk space again on the second server, and twice that while
 the first copy is made; a copy that would leave less than a twentieth of that disk free is not taken. The
 service stands still for a moment for each copy. How long depends on the size of the files that change, not on how much of
-them changes, because they are looked through: about 0.1 seconds for a database file of 1 GB. Where that takes more than a second, the
+them changes, because they are looked through: 0.1 to 0.3 seconds for a database file of 1 GB. Where that takes more than a second, the
 service is not held at all and gets no copy; the page says which file it is, and it is tried again after 10 minutes, then
 more and more rarely. Choose **Latest backup** for such a service. Every service is copied by itself, so a big one does not hold up the others. What was written
 after the last copy is lost, also when the server comes back: an exact copy at every moment would
@@ -272,9 +272,11 @@ seconds and need a majority. An agent that dies on a server has the same effect.
 - a server that is cut off from the others stops these services, although it works itself;
 - **with two servers**, Galactus is the third vote. If one server and Galactus are away at the same
   time, the services with a second server stop on the remaining one until one of the two is back;
-- with three servers that happens when two are away;
+- with three servers that happens when two go away at once, or one after the other while Galactus is away;
 - such a service shows **Not a fault of** its app, with the reason, and starts again when enough servers answer;
-- while Galactus is away each service moves once. If the second server dies too, it waits.
+- while Galactus is away each service moves once. If the second server dies too, it waits;
+- while a service is deployed, moved or restored nothing goes on with it. If Galactus crashes in just that moment, it waits
+  until Galactus is back.
 
 **The server comes back.** It does not start its old copy, makes no more backups of it, and passes visitors
 on to where the service is. Its old data is not used any more. This

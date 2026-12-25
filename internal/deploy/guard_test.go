@@ -26,6 +26,10 @@ import (
 // that the minutes of a failover pass in seconds.
 const agentSpeed = 60
 
+// readyLoss is what may be lost in minutes: seconds here, in which a disk may
+// stand still for a while.
+const readyLoss = 15
+
 type agentWorld struct {
 	*clusterWorld
 	started time.Time
@@ -58,6 +62,7 @@ func newAgentWorld(t *testing.T, hosts ...string) *agentWorld {
 	// What the agents take for minutes.
 	lease := clusteragent.DefaultTiming()
 	w.tm.agent = clusteragent.Timing{Beat: lease.Beat / agentSpeed, Lease: lease.Lease / agentSpeed, Stop: lease.Stop / agentSpeed}
+	w.tm.clusterGone = 180 * time.Second / agentSpeed
 	w.tm.vouch, w.tm.takeover = 100*time.Millisecond, 20*time.Second
 	w.rem.agents = map[string]*fakeAgent{}
 	for _, h := range hosts {
@@ -77,7 +82,11 @@ func newAgentWorld(t *testing.T, hosts ...string) *agentWorld {
 		w.join("main", h)
 	}
 	t.Cleanup(func() {
-		for _, a := range w.rem.agents {
+		for h, a := range w.rem.agents {
+			if t.Failed() {
+				r, err := a.Tell(clusteragent.Tell{})
+				t.Logf("%s: %+v %v", h, r, err)
+			}
 			a.crash()
 		}
 		if w.twice != "" {
@@ -302,7 +311,7 @@ func (w *agentWorld) ready(t *testing.T) (db core.ClusterService, on string) {
 	t.Helper()
 	w.up("proj1")
 	db, _ = w.at("db")
-	if err := w.svc.SetFailover(context.Background(), db.ID, core.Failover{LossMinutes: 5}); err != nil {
+	if err := w.svc.SetFailover(context.Background(), db.ID, core.Failover{LossMinutes: readyLoss}); err != nil {
 		t.Fatal(err)
 	}
 	w.isReady(t)
@@ -313,6 +322,11 @@ func (w *agentWorld) isReady(t *testing.T) {
 	t.Helper()
 	// For a moment: a server that has just come back changes who votes.
 	good := 0
+	defer func() {
+		if t.Failed() {
+			t.Logf("db: %+v, web: %+v", w.lost("db"), w.lost("web"))
+		}
+	}()
 	eventually(t, "db has a copy", func() bool {
 		if good++; w.lost("db").Does != core.LostCopy || w.lost("web").Does != core.LostMoves {
 			good = 0
@@ -340,7 +354,7 @@ func TestGuardWithoutGalactus(t *testing.T) {
 	w := newAgentWorld(t, "a", "b", "c")
 	db, on := w.ready(t)
 	web, _ := w.at("web")
-	if l := w.lost("db"); l.NeedsGalactus || l.LossMinutes != 5 || !strings.Contains(l.Text, "works without Galactus") {
+	if l := w.lost("db"); l.NeedsGalactus || l.LossMinutes != readyLoss || !strings.Contains(l.Text, "works without Galactus") {
 		t.Errorf("%+v", l)
 	}
 	to := w.hostOf(w.lost("db").MachineID)
@@ -377,6 +391,56 @@ func TestGuardWithoutGalactus(t *testing.T) {
 	// And once more, with Galactus there.
 	w.rem.agents[to].crash()
 	eventually(t, "db goes on again", func() bool { v, m := w.at("db"); return m != to && !v.Waiting && w.runsOn(db.ID) == m })
+}
+
+// The servers stay ready to go on, whenever Galactus ends: also in the middle of
+// a look, and while it chooses anew.
+func TestGuardStaysArmed(t *testing.T) {
+	w := newAgentWorld(t, "a", "b", "c")
+	db, on := w.ready(t)
+	armed := func(id string) bool {
+		st, err := w.rem.agents[on].Tell(clusteragent.Tell{})
+		return err == nil && st.Services[id].Epoch > 0 && st.Services[id].Closed < st.Services[id].Epoch
+	}
+	for i := range 40 {
+		if i%4 == 3 {
+			// A change makes it choose anew.
+			if err := w.svc.SetFailover(context.Background(), db.ID, core.Failover{LossMinutes: readyLoss + i%8}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		time.Sleep(time.Duration(i) * 3 * time.Millisecond)
+		w.svc.Close()
+		if !armed(db.ID) {
+			t.Fatalf("round %d: nobody would go on with db", i)
+		}
+		w.start()
+	}
+}
+
+// Nor does a moment in which Galactus does not reach the others end that.
+func TestGuardSilentForAMoment(t *testing.T) {
+	w := newAgentWorld(t, "a", "b")
+	db, on := w.ready(t)
+	epoch := func() int64 {
+		g, err := w.svc.guards(context.Background(), db.ClusterID)
+		if err != nil || !g[db.ID].live() {
+			t.Fatalf("%+v %v", g[db.ID], err)
+		}
+		return g[db.ID].Epoch
+	}
+	was := epoch()
+	w.set(func(c *fakeCluster) { c.down[other(on)] = true })
+	for end := time.Now().Add(time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		if now := epoch(); now != was {
+			t.Fatalf("epoch %d became %d", was, now)
+		}
+	}
+	w.set(func(c *fakeCluster) { c.down[other(on)] = false })
+	w.isReady(t)
+	if now := epoch(); now != was {
+		t.Errorf("epoch %d became %d", was, now)
+	}
 }
 
 // With two servers Galactus decides with them.
@@ -416,27 +480,18 @@ func TestGuardCutOff(t *testing.T) {
 	w.mu.Lock()
 	w.cut[on] = true
 	w.mu.Unlock()
-	eventually(t, "db goes on", func() bool { _, m := w.at("db"); return m != on && w.runsOn(db.ID) == m })
-}
-
-// With two of three servers away the last one stops what the others may have, and
-// it says why: nobody should look for a fault in the app.
-func TestGuardHalted(t *testing.T) {
-	w := newAgentWorld(t, "a", "b", "c")
-	db, on := w.ready(t)
-	var others []string
-	for _, h := range []string{"a", "b", "c"} {
-		if h != on {
-			others = append(others, h)
-			w.rem.agents[h].crash()
+	why := ""
+	eventually(t, "db goes on", func() bool {
+		v, m := w.at("db")
+		if v.Halted != "" && v.IfLost == nil && m == on {
+			why = v.Halted
 		}
-	}
-	eventually(t, "it says why it stopped", func() bool {
-		v, _ := w.at("db")
-		return w.runsOn(db.ID) == "" && strings.Contains(v.Halted, "starts again when they answer") && v.IfLost == nil
+		return m != on && w.runsOn(db.ID) == m && v.Halted == ""
 	})
-	w.rem.agents[others[0]].boot()
-	eventually(t, "it runs again", func() bool { v, _ := w.at("db"); return w.runsOn(db.ID) == on && v.Halted == "" })
+	// Nobody should look for the fault in the app meanwhile.
+	if !strings.Contains(why, "does not reach enough of the other servers") {
+		t.Errorf("why it stopped there: %q", why)
+	}
 }
 
 // Whatever Galactus does with a service, no server takes it over meanwhile, and

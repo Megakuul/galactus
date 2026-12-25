@@ -119,7 +119,7 @@ func (s *Service) setGuard(id string, epoch int64, f func(g *guard) bool) (guard
 	s.guardLock.Lock()
 	defer s.guardLock.Unlock()
 	var g guard
-	if err := kvGetJSON(s.ctx, s.store, nsGuards, id, &g); err != nil && !errors.Is(err, core.ErrNotFound) {
+	if err := kvGetJSON(context.WithoutCancel(s.ctx), s.store, nsGuards, id, &g); err != nil && !errors.Is(err, core.ErrNotFound) {
 		return g, err
 	}
 	if g.Epoch != epoch || !f(&g) {
@@ -459,10 +459,20 @@ func (s *Service) closeEpoch(ctx context.Context, ms []clusterMachine, g guard, 
 
 // ------------------------------------------------------------------ arming
 
+// armMost bounds what a Galactus that ends still waits for.
+const armMost = 30 * time.Second
+
 // arm chooses for every service where it would go on, and tells the agents. The
 // caller holds the cluster lock; synced are the machines that run what is
 // recorded.
 func (s *Service) arm(ctx context.Context, clusterID string, ms, synced []clusterMachine, svcs []clusterService) {
+	if ctx.Err() != nil {
+		return // what was cut off looks like servers that are away
+	}
+	// Galactus is about to be away when it ends: that is no time to leave a
+	// service between two epochs, in which nobody would take it over.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), armMost)
+	defer cancel()
 	guards, err := s.guards(ctx, clusterID)
 	if err != nil {
 		return
@@ -497,11 +507,12 @@ func (s *Service) arm(ctx context.Context, clusterID string, ms, synced []cluste
 			if v.Spec.Persistent && v.FailoverLossMinutes == 0 {
 				continue
 			}
-			if len(up) < 2 {
+			g := guards[v.ID]
+			// One that is silent for a moment stays what it is.
+			if stays := g.live() && g.Owner == m.ID && g.Standby != m.ID && member[g.Standby]; len(up) < 2 && !stays {
 				why[v.ID] = "no other server is there that could take it"
 				continue
 			}
-			g := guards[v.ID]
 			to, err := clusterMachine{}, error(nil)
 			if i := slices.IndexFunc(ms, func(o clusterMachine) bool {
 				return g.Owner == m.ID && o.ID == g.Standby && o.ID != m.ID && member[o.ID] && !o.Drained && room(o, then) >= v.Spec.MemoryMB
@@ -599,7 +610,7 @@ func (s *Service) arm(ctx context.Context, clusterID string, ms, synced []cluste
 // there is none it says why, and builds it.
 func (s *Service) spareFor(v clusterService, machineID string, ms []clusterMachine) (path, why string) {
 	var have spare
-	if kvGetJSON(s.ctx, s.store, nsSpares, v.ID, &have) == nil && have.MachineID == machineID && have.Commit == v.Commit {
+	if kvGetJSON(context.WithoutCancel(s.ctx), s.store, nsSpares, v.ID, &have) == nil && have.MachineID == machineID && have.Commit == v.Commit {
 		return have.StorePath, ""
 	}
 	i := slices.IndexFunc(ms, func(m clusterMachine) bool { return m.ID == machineID })

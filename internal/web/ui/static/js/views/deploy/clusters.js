@@ -348,7 +348,7 @@ async function setFailover(v, input) {
     title: `Keep a copy of ${v.name} on a second server?`,
     message: `Its data is copied to another server all the time. If ${machineName(v)} dies, ${v.name} goes on there after about 4 minutes, without you.`,
     detail: h('div', { class: 'dp-form' }, note('What was written after the last copy is lost then, also if the server comes back. If the copy is older than you allow, it waits for you instead.', { tone: 'warning', icon: 'alert' }),
-      note('A server that is cut off from the others stops the service, because another one may have it. With two servers that also happens when one of them and Galactus are away at the same time; with three, when two servers are.', { icon: 'alert' }),
+      note('A server that is cut off from the others stops the service, because another one may have it. With two servers that also happens when one of them and Galactus are away at the same time; with three, when two servers go at once.', { icon: 'alert' }),
       h('p', { class: 'muted small' }, 'The copy needs as much disk space again on the second server, while it is made for the first time twice that, and about every 20 seconds, while its data changes, a short pause of the service: far below a second for files up to about a gigabyte. A service whose big files change all the time and would have to stand still for more than a second gets no copy; it says so here.'), passkeyHint()),
     confirmLabel: 'Keep a copy',
   } : {

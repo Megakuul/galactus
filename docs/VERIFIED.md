@@ -28,12 +28,18 @@ taken back.
   as well. Fixed (`TestStopShell`).
 - **Simulated servers**: the same agents with a clock that runs faster, 60 random courses of crashes, cuts and returns
   (`TestChaos`), and together with galactusd (`TestGuard…`): deployments, moves and settings in between, and two servers.
-- **How long a copy holds a service** (`TestPause`, a real disk): 0.07 to 0.10 s with one file of 1 GB in which a byte
-  changes. Before the blocks were compared with quick sums it was 0.7 to 1.2 s.
+- **How long a copy holds a service** (`TestPause`, a real disk): one file of 1 GB that changes all the time: 0.07 to
+  0.10 s on a laptop of 2025 (measured before the test had a writer that never pauses), 0.27 to 0.34 s on a server of 2012.
+  5 GB on that server: not held at all, and no copy, because it would take about 1.4 s; the reason names the file.
+- **What the tests found besides**: a proxy that was still starting missed the new place of a service, so the returned
+  server led visitors to its old copy; slow copies got older than allowed, because the next one waited for them; a
+  Galactus that ended in the middle of a look, or did not reach the standby for a moment, took the readiness away.
+  All fixed, each with a test that fails without it (`TestTakeover`, `TestNextCopy`, `TestGuardStaysArmed`,
+  `TestGuardSilentForAMoment`).
 - **DNS**: Cloudflare and Hetzner only as imitations of their documented interfaces (`internal/dnsapi`,
   `TestDNSIsKept`). **No real token was tried.**
 - The console in headless Chromium against the demo server, wide and phone-sized.
-- Not run: the real cluster; data of many gigabytes; a real PostgreSQL that is
+- Not run: the real cluster; a copy of more than 1 GB that arrives; a real PostgreSQL that is
   frozen and copied while it writes (the file copy is one moment, as after a power cut).
 
 ### Moving a session at a limit (D156): what was run

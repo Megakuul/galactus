@@ -55,6 +55,13 @@ func (systemd) Stop(id string, grace time.Duration) error {
 func (systemd) Freeze(id string) error { return systemctl("freeze", unitName(id)) }
 func (systemd) Thaw(id string) error   { return systemctl("thaw", unitName(id)) }
 func (systemd) Reload() error          { return systemctl("daemon-reload") }
+
+// ReloadProxy only asks a proxy that runs. One that is still starting may have
+// read the file before it changed, and systemd drops a reload meanwhile.
 func (systemd) ReloadProxy() error {
+	out, _ := exec.Command("systemctl", "show", "-P", "ActiveState", "galactus-cluster-proxy.service").Output()
+	if s := strings.TrimSpace(string(out)); s != "active" {
+		return fmt.Errorf("the proxy is %s", s)
+	}
 	return systemctl("reload-or-restart", "--no-block", "galactus-cluster-proxy.service")
 }

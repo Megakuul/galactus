@@ -49,7 +49,8 @@ type Host interface {
 	Stop(id string, grace time.Duration) error
 	Freeze(id string) error
 	Thaw(id string) error
-	// Reload reads the units again, ReloadProxy the Caddyfile.
+	// Reload reads the units again, ReloadProxy the Caddyfile. That fails while
+	// the proxy does not run, and is tried again.
 	Reload() error
 	ReloadProxy() error
 }
@@ -113,6 +114,9 @@ type Node struct {
 	dnsOK string                   // what the DNS was last set to
 	dnsAt time.Duration
 	dnsIs string // its last error
+	// stale: the proxy may run with a Caddyfile from before the last change. So
+	// it is taken to be after a start, which may have cut off the reload.
+	stale bool
 
 	// copies has a lock per service, held while its copy on this machine changes
 	// or becomes its data.
@@ -124,7 +128,7 @@ type Node struct {
 
 func New(d Dirs, h Host, p Peers, tm Timing, clock func() time.Duration, wall func() time.Time, log *slog.Logger) (*Node, error) {
 	n := &Node{dirs: d, host: h, peers: p, tm: tm, log: log, clock: clock, wall: wall, Room: diskRoom, boot: randomID(),
-		kept: map[string]kept{}, now: map[string]*known{}, seen: map[string]time.Duration{}, senders: map[string]*sender{}, copying: map[string]bool{}, pause: pauseMost}
+		kept: map[string]kept{}, now: map[string]*known{}, seen: map[string]time.Duration{}, senders: map[string]*sender{}, copying: map[string]bool{}, pause: pauseMost, stale: true}
 	for _, dir := range []string{d.Agent, d.Run, n.path("taken"), n.path("lost")} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return nil, err
@@ -837,7 +841,7 @@ func (n *Node) routed(text string) string {
 func (n *Node) reroute() {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	if len(n.takeoversLocked()) == 0 {
+	if len(n.takeoversLocked()) == 0 && !n.stale {
 		return
 	}
 	change := func(path string) bool {
@@ -856,8 +860,13 @@ func (n *Node) reroute() {
 		return true
 	}
 	if change(n.dirs.Proxy) {
-		if err := n.host.ReloadProxy(); err != nil {
-			n.log.Error("reloading the proxy", "err", err)
+		n.stale = true
+	}
+	if n.stale {
+		if err := n.host.ReloadProxy(); err == nil {
+			n.stale = false
+		} else {
+			n.log.Debug("reloading the proxy", "err", err)
 		}
 	}
 	units, _ := filepath.Glob(n.unit("*"))

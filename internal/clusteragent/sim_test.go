@@ -15,6 +15,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -44,6 +46,10 @@ type simNode struct {
 	froze map[string]bool
 	// onFreeze is what a test does just before.
 	onFreeze func()
+	// serves is the Caddyfile that the proxy goes by; it does not take another
+	// one while it is starting.
+	serves   string
+	starting int
 }
 
 var errAway = errors.New("no route to host")
@@ -87,6 +93,9 @@ func (s *sim) boot(id string) {
 	n := s.nodes[id]
 	n.off = false
 	n.start()
+	// The proxy reads its file early and takes a while to start.
+	b, _ := os.ReadFile(n.dirs.Proxy)
+	n.serves, n.starting = string(b), 2
 	// systemd starts what may start.
 	units, _ := filepath.Glob(filepath.Join(n.dirs.Units, "multi-user.target.wants", "*.service"))
 	for _, u := range units {
@@ -125,7 +134,15 @@ func (n *simNode) Freeze(id string) error {
 }
 func (n *simNode) Thaw(id string) error { n.froze[id] = false; return nil }
 func (n *simNode) Reload() error        { return nil }
-func (n *simNode) ReloadProxy() error   { return nil }
+func (n *simNode) ReloadProxy() error {
+	if n.starting > 0 {
+		n.starting--
+		return errors.New("still starting")
+	}
+	b, err := os.ReadFile(n.dirs.Proxy)
+	n.serves = string(b)
+	return err
+}
 
 // -------------------------------------------------------------------- Peers
 
@@ -404,6 +421,8 @@ func TestTakeover(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(s.nodes["a"].dirs.Proxy); !strings.Contains(string(b), "10.87.0.2:20001") {
 		t.Errorf("a sends requests to its old copy:\n%s", b)
+	} else if got := s.nodes["a"].serves; got != string(b) {
+		t.Errorf("the proxy of a goes by what was there when it started:\n%s", got)
 	}
 	if _, err := os.Stat(backup); err == nil {
 		t.Error("a goes on with backups of its old data")
@@ -833,6 +852,36 @@ func TestCopyTooBusy(t *testing.T) {
 	}
 }
 
+// Slow copies do not get older than what may be lost by waiting for the next.
+func TestNextCopy(t *testing.T) {
+	sec := func(n float64) time.Duration { return time.Duration(n * float64(time.Second)) }
+	for _, c := range []struct {
+		loss, took, paused, want float64
+		whole                    bool
+	}{
+		{60, 0.1, 0, 20, false},
+		{60, 1, 0.1, 20, false},
+		{60, 5, 1, 40, false},     // held for a second: as seldom as may be
+		{60, 15, 0.5, 30, false},  // and arrives after 45
+		{60, 40, 0.5, 80, false},  // nothing would do
+		{300, 70, 1, 160, false},  // not 280
+		{300, 18, 6, 200, false},
+		{300, 600, 1, 620, true}, // the first one: the next is quick
+		{60, 0.1, 0, 20.1, true},
+	} {
+		if got := nextCopy(sec(c.loss), sec(c.took), sec(c.paused), c.whole); got != sec(c.want) {
+			t.Errorf("%+v: %s", c, got)
+		}
+	}
+	for loss := 60.0; loss < 3600; loss *= 1.7 {
+		for took := 0.0; took < loss/4; took += 0.5 {
+			if age := nextCopy(sec(loss), sec(took), time.Second, false) + sec(took); age > sec(loss) {
+				t.Errorf("%gs a copy: %s old where %gs may be lost", took, age, loss)
+			}
+		}
+	}
+}
+
 // A service whose copy takes long does not make those of others old.
 func TestCopiesDoNotWait(t *testing.T) {
 	s := three(t)
@@ -898,12 +947,32 @@ func TestPause(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Something changes all the time, but while it is held.
+	var held atomic.Bool
+	done := make(chan struct{})
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	defer close(done)
+	wg.Go(func() {
+		for i := 0; ; i++ {
+			select {
+			case <-done:
+				return
+			case <-time.After(200 * time.Millisecond):
+			}
+			if !held.Load() {
+				_, _ = f.WriteAt([]byte{byte(i)}, r.Int64N(int64(mb)<<20))
+			}
+		}
+	})
+	a.onFreeze = func() { held.Store(true) }
 	for i := range 4 {
-		_, _ = f.WriteAt([]byte{byte(i + 1)}, r.Int64N(int64(mb)<<20))
 		s.at += 7 * time.Hour
 		start := time.Now()
 		a.Copy(context.Background())
+		held.Store(false)
 		t.Logf("copy %d: held for %s, all in %s %s", i, a.senders["db"].paused, time.Since(start), a.now["db"].copyError)
+		time.Sleep(time.Second)
 	}
 }
 
