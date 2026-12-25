@@ -468,11 +468,11 @@ func TestLimitEndsEarly(t *testing.T) {
 	}
 }
 
-// Claude accounts keep their window running unless the user turns it off;
-// nothing is known about how to start one for the others.
+// Claude and Codex accounts keep their window running unless the user turns it
+// off; Google does not support requests nobody asked for.
 func TestNewAccountKeepsWindow(t *testing.T) {
 	h := newHarness(t)
-	for kind, want := range map[core.AgentKind]bool{core.AgentClaude: true, core.AgentCodex: false} {
+	for kind, want := range map[core.AgentKind]bool{core.AgentClaude: true, core.AgentCodex: true, core.AgentAntigravity: false} {
 		a, err := h.p.Add(context.Background(), kind, "")
 		if err != nil || a.KeepWindow != want {
 			t.Errorf("%s: %v %v", kind, a.KeepWindow, err)

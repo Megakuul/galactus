@@ -55,7 +55,7 @@ tried for real).
 | 31 | An answer reaches a session that has stopped | seen | 2026-12-25: the answer went to a real Claude session that had stopped, which acted on it |
 | 32 | A job whose machine is lost runs again | built | Trying it means switching a machine off |
 | 33 | Resync of all requirements | built | Uses a lot of allowance |
-| 34 | Accounts chosen by what is left, "Keep free for me", starting the next 5-hour window | built | D129, D96, D57. Not watched with the real accounts |
+| 34 | Accounts chosen by what is left, "Keep free for me", starting the next 5-hour window | partly | D129, D96, D57, D156. 2026-12-25: a real Codex Plus window began with the first request and kept its reset five hours later, and the command that starts one ran there. Not watched: a start by Galactus itself (the account's card and `galactus brief` say when), Claude |
 | 35 | The account for new work is chosen by what is left, plan size times free share (D129) | built | The real Claude Code with a made-up login calls an Ultra "Claude Max"; it is told by its missing 5-hour limit, not seen with a real one. [Checklist 11](#what-only-the-user-can-do) |
 | | **Machines** | | |
 | 36 | Releases of the helper | seen | 2026-12-25: **failed.** Twice in a row GitHub had no macOS machine within 15 minutes, nothing was published and nobody noticed; every fix since 2026-12-24 18:27 was stuck. Now such a release is repeated by itself. The next one, `78cc4db`, got its macOS machine after ten minutes and was published at 12:59 UTC, so the repeating was not needed. For `281f30f` it was: two tries got no machine, the third, started by itself, was published at 14:56 UTC |
