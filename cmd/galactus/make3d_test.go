@@ -6,6 +6,8 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -80,6 +82,7 @@ func (k *key3D) Model3DLimitCents() int         { return 0 }
 func (k *key3D) SetModel3DLimitCents(int) error { return errors.New("no") }
 
 func TestMake3D(t *testing.T) {
+	make3dPause = time.Millisecond
 	s, key := &sculptor{file: glb(tankDoc)}, &key3D{}
 	h := newHarnessWith(t, func(_ *harness, d *agentapi.Deps) {
 		d.Models3D = &model3d.Service{Maker: s, Settings: key, KV: memKV{}, Poll: time.Millisecond}
@@ -133,4 +136,65 @@ func TestMake3D(t *testing.T) {
 			t.Errorf("%v: %d", args, code)
 		}
 	}
+}
+
+// Galactus restarts while the model is ordered, made and fetched.
+func TestMake3DThroughRestart(t *testing.T) {
+	make3dPause = time.Millisecond
+	calls, orders := map[string]int{}, 0
+	var mu sync.Mutex
+	l, err := net.Listen("unix", filepath.Join(shortDir(t), "s"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		what := r.Method + r.URL.Path + r.URL.RawQuery
+		if r.Method == "POST" {
+			io.Copy(io.Discard, r.Body)
+			orders++
+		}
+		if calls[what]++; calls[what] <= 2 {
+			panic(http.ErrAbortHandler)
+		}
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/file") && r.URL.RawQuery == "":
+			w.Write(glb(tankDoc))
+		case r.Method == "POST":
+			io.WriteString(w, `{"id":"m1","service":"Sculptor","state":"running","cents":40,"reused":true}`)
+		default:
+			io.WriteString(w, `{"id":"m1","service":"Sculptor","state":"done","cents":40}`)
+		}
+	})}
+	go srv.Serve(l)
+	defer srv.Close()
+	h := newHarness(t)
+	h.sock = l.Addr().String()
+	os.WriteFile(filepath.Join(h.dir, "a.jpg"), []byte(jpgData), 0o644)
+	code, _, errOut := h.run(t, "make3d", "--out", "a.glb", "a.jpg")
+	if code != 0 || orders != 3 || !strings.Contains(errOut, "nothing is paid twice") {
+		t.Errorf("%d, %d orders: %s", code, orders, errOut)
+	}
+	if _, err := os.Stat(filepath.Join(h.dir, "a.glb")); err != nil {
+		t.Error(err)
+	}
+	// With --again an order whose answer is lost is not repeated.
+	mu.Lock()
+	clear(calls)
+	orders = 0
+	mu.Unlock()
+	if code, _, errOut := h.run(t, "make3d", "--again", "--out", "b.glb", "a.jpg"); code == 0 || orders != 1 || !strings.Contains(errOut, "WITHOUT --again") {
+		t.Errorf("again: %d, %d orders: %s", code, orders, errOut)
+	}
+}
+
+// shortDir is a directory whose path leaves room for a socket.
+func shortDir(t *testing.T) string {
+	d, err := os.MkdirTemp("", "g3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(d) })
+	return d
 }

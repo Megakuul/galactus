@@ -236,14 +236,26 @@ func TestModelFailures(t *testing.T) {
 	if st, _ := s.Status(ctx); st.SpentCents != 40 {
 		t.Errorf("a lost order counts %d", st.SpentCents)
 	}
+	// Nor does the same order pay again, until somebody says so.
+	if _, err := s.Start(ctx, "p", "s", order("front"), false); !errors.Is(err, ErrMaybePaid) || !strings.Contains(err.Error(), "0.40 USD more") || len(f.orders) != 1 {
+		t.Errorf("after a lost answer: %v, %d orders", err, len(f.orders))
+	}
+	if m, err := s.Start(ctx, "p", "s", order("front"), true); err != nil || m.State != Running || len(f.orders) != 2 {
+		t.Errorf("again: %+v %v", m, err)
+	}
+	b, _ := json.Marshal(Model{ID: "w", ProjectID: "p", Order: order("front", "back").fingerprint("p"), State: Starting, Cents: 40, CreatedAt: time.Now()})
+	s.KV.KVPut(ctx, "", "w", b)
+	if _, err := s.Start(ctx, "p", "s", order("front", "back"), false); !errors.Is(err, ErrMaybePaid) || len(f.orders) != 2 {
+		t.Errorf("after a restart while ordering: %v", err)
+	}
 	// Galactus went down while it was ordering.
-	b, _ := json.Marshal(Model{ID: "x", ProjectID: "p", State: Starting, Cents: 40, CreatedAt: time.Now()})
+	b, _ = json.Marshal(Model{ID: "x", ProjectID: "p", State: Starting, Cents: 40, CreatedAt: time.Now()})
 	s.KV.KVPut(ctx, "", "x", b)
 	if m, err := s.Wait(ctx, "p", "x", time.Second); err != nil || m.State != Lost {
 		t.Errorf("%+v %v", m, err)
 	}
 	f.status = "failed"
-	m, err := s.Start(ctx, "p", "s", order("front"), false)
+	m, err := s.Start(ctx, "p", "s", order("front", "right"), false)
 	if err != nil {
 		t.Fatal(err)
 	}

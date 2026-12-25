@@ -760,7 +760,9 @@ It is off until an administrator enters a key under **Settings > Integrations >
 1 USD, no subscription, about 0.40 USD a model, up to 0.75 at the highest quality.
 Its terms let paying users sell the results. The pictures are sent to it. Agents
 order nothing beyond the limit you set for a month (10 USD at first), a model is
-paid for once even if something is cut off, and the agent names the price. Only
+paid for once also when Galactus restarts meanwhile, and the agent names the
+price. If an order is cut off so that nobody can tell whether it was paid for, the
+agent is told and has to say so before it orders anew. Only
 sessions of administrators and maintainers can spend it. Without a key, or when
 the limit is reached, agents build in code as before and say so.
 

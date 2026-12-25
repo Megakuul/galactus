@@ -1385,7 +1385,8 @@ beside the same tests on `main`: nothing else fails that does not fail there.
   one, a service that is down for a while, the same order after a restart, the limit
   and a new month, no credit, a lost answer, a wrong key, downloads without the key.
 - The command against a real agent API (`cmd/galactus/make3d_test.go`): no key, a
-  file cut off and fetched again without a second order, the preview, wrong flags.
+  file cut off and fetched again without a second order, the preview, wrong flags,
+  Galactus gone while the model is ordered, made and fetched.
 - The settings route (`internal/api`): passkey, the key is never returned.
 - **To check with the first real model:** that Tripo's "left" is the side that `imagine --views`
   draws with the front to the left, and how heavy 150000 triangles come out.

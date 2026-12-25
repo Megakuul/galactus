@@ -29,6 +29,8 @@ var Sides = []string{"front", "left", "back", "right"}
 // Qualities, the cheapest first.
 var Qualities = []string{"standard", "high", "max"}
 
+const wentDown = "Galactus went down while it was ordered"
+
 const (
 	MinFaces, MaxFaces, DefaultFaces = 1000, 2_000_000, 150_000
 	// DefaultLimitCents is what a month may cost until the user says otherwise.
@@ -108,6 +110,8 @@ var (
 	// ErrUnavailable: no model can be made now, for a reason its text gives.
 	ErrUnavailable = errors.New("no 3D model can be made")
 	ErrUnsure      = errors.New("the service did not answer, so the order may have been taken")
+	// ErrMaybePaid: the same order was placed and its fate is not known.
+	ErrMaybePaid = fmt.Errorf("%w: not ordered again", core.ErrConflict)
 	// ErrRefused: the service answered and does not want this.
 	ErrRefused = errors.New("it refused")
 	// ErrBadKey is an ErrRefused because of the key.
@@ -248,7 +252,8 @@ func spent(all []Model, now time.Time) int {
 func dollars(cents int) string { return fmt.Sprintf("%d.%02d USD", cents/100, cents%100) }
 
 // Start orders a model for a project, or returns the one of the same order
-// that is under way or done, unless again is set.
+// that is under way or done. Again pays for another one instead of a finished
+// one, and is needed after an order that may have been paid for in vain.
 func (s *Service) Start(ctx context.Context, projectID, sessionID string, o Order, again bool) (Model, error) {
 	if err := o.check(); err != nil {
 		return Model{}, err
@@ -307,13 +312,25 @@ func (s *Service) reserve(ctx context.Context, projectID, sessionID string, o Or
 		switch {
 		case now.Sub(m.CreatedAt) > forgetAll:
 			_ = s.KV.KVDelete(ctx, kvModels, m.ID)
-		case m.Order == order && now.Sub(m.CreatedAt) < reuseFor && (m.State == Running || m.State == Done || m.State == Starting && s.starting[m.ID]):
+		case m.Order == order && now.Sub(m.CreatedAt) < reuseFor && m.State != Failed:
 			if same == nil || m.CreatedAt.After(same.CreatedAt) {
 				same = &all[i]
 			}
 		}
 	}
-	if same != nil && (!again || same.State != Done) {
+	if same != nil && same.State == Starting && !s.starting[same.ID] {
+		same.State, same.Message = Lost, wentDown
+		if err := s.put(ctx, *same); err != nil {
+			return Model{}, err
+		}
+	}
+	switch {
+	case same == nil, again && (same.State == Done || same.State == Lost):
+	case same.State == Lost:
+		// Only whoever ordered it can say that paying twice is all right.
+		return Model{}, fmt.Errorf("%w: this was ordered at %s and may have been paid for (%s), but the model cannot be had: %s. Ordering it anew costs %s more", ErrMaybePaid,
+			same.CreatedAt.UTC().Format("2006-01-02 15:04 MST"), dollars(same.Cents), same.Message, dollars(s.Maker.Cents(o)))
+	default:
 		same.Reused = true
 		return *same, nil
 	}
@@ -347,7 +364,7 @@ func (s *Service) get(ctx context.Context, projectID, id string) (Model, error) 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if m.State == Starting && !s.starting[id] {
-		m.State, m.Message = Lost, "Galactus went down while it was ordered"
+		m.State, m.Message = Lost, wentDown
 		// Read again: Start may have just finished.
 		if b, err := s.KV.KVGet(ctx, kvModels, id); err == nil {
 			var cur Model

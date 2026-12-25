@@ -59,10 +59,13 @@ the web.
 It takes some minutes. The same order again costs nothing for six days: after a
 cut-off or a restart run the same command, which finds the model under way or
 done. --again pays for another try with the same pictures, once at most.
+In the rare case that an order was cut off so that nobody knows whether it was
+paid for, nothing is ordered until you say --again.
 
 The price is on stderr: name it, and the service, in your final message.
 
 EXIT CODES
+  12   FILE exists already, or an earlier order may have been paid for in vain.
   69   no model can be made: no key is set, the limit of the month or the
        credit is used up, or the service is down. Do not wait and do not ask
        for a key: build it in code as "galactus imagine --help" says (steps 4
@@ -160,8 +163,27 @@ func (a *app) cmdMake3D(args []string) int {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
-	m, err := orderModel3D(ctx, c, mw.FormDataContentType(), form.Bytes())
+	// Repeating the order is safe: Galactus knows it by its content. It is not
+	// repeated with --again, which would pay each time.
+	var m wire.Model3D
+	order := func() (err error) {
+		m, err = orderModel3D(ctx, c, mw.FormDataContentType(), form.Bytes())
+		return err
+	}
+	if *again {
+		err = order()
+	} else {
+		err = a.through(ctx, order)
+	}
 	if err != nil {
+		var we *wire.Error
+		if errors.As(err, &we) && we.Code == wire.CodeConflict {
+			fmt.Fprintf(a.stderr, "galactus make3d: %v\nIf the object is worth it, run the command once more with --again, and tell the user what may have been paid for in vain. Else build it in code\n", err)
+			return wire.ExitConflict
+		}
+		if !errors.As(err, &we) {
+			fmt.Fprintln(a.stderr, "galactus make3d: it is not known whether the order was taken: run the same command again WITHOUT --again, which finds out and never pays twice")
+		}
 		return a.fail3D(err)
 	}
 	if m.Reused {
@@ -171,7 +193,9 @@ func (a *app) cmdMake3D(args []string) int {
 	}
 	reused := m.Reused
 	for m.State == model3d.Running || m.State == model3d.Starting {
-		err := c.do(ctx, "GET", strings.Replace(wire.PathModel3D, "{id}", m.ID, 1), url.Values{"wait": {make3dPoll.String()}}, nil, &m)
+		err := a.through(ctx, func() error {
+			return c.do(ctx, "GET", strings.Replace(wire.PathModel3D, "{id}", m.ID, 1), url.Values{"wait": {make3dPoll.String()}}, nil, &m)
+		})
 		if ctx.Err() != nil {
 			fmt.Fprintf(a.stderr, "galactus make3d: not finished after %s (%d %%). It goes on: run the same command later, which costs nothing more\n", *timeout, m.Percent)
 			return wire.ExitUnavailable
@@ -187,7 +211,13 @@ func (a *app) cmdMake3D(args []string) int {
 		}
 		return wire.ExitUnavailable
 	}
-	info, err := a.fetchModel3D(ctx, c, m.ID, target)
+	var info glbInfo
+	for try := 1; ; try++ {
+		if info, err = a.fetchModel3D(ctx, c, m.ID, target); err == nil || try == 4 || ctx.Err() != nil {
+			break
+		}
+		time.Sleep(make3dPause)
+	}
 	if err != nil {
 		fmt.Fprintf(a.stderr, "galactus make3d: the model is made but did not arrive: %v\nRun the same command again; it costs nothing more\n", err)
 		return wire.ExitUnavailable
@@ -209,6 +239,29 @@ func (a *app) cmdMake3D(args []string) int {
 	}
 	fmt.Fprintln(a.stdout, *out)
 	return 0
+}
+
+// make3dPause is how long to wait before asking again.
+var make3dPause = 3 * time.Second
+
+// through repeats do while Galactus itself does not answer, as during a
+// restart: what the service makes goes on meanwhile.
+func (a *app) through(ctx context.Context, do func() error) error {
+	for said := false; ; said = true {
+		err := do()
+		var we *wire.Error
+		if err == nil || ctx.Err() != nil || errors.As(err, &we) && we.Code != wire.CodeInternal {
+			return err
+		}
+		if !said {
+			fmt.Fprintf(a.stderr, "galactus: %v. Asking again until it is back; nothing is paid twice\n", err)
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(make3dPause):
+		}
+	}
 }
 
 func usd(cents int) string { return fmt.Sprintf("%d.%02d USD", cents/100, cents%100) }
