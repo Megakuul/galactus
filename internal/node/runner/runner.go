@@ -220,10 +220,8 @@ type job struct {
 type Runner struct {
 	cfg       Config
 	launchers *launchers
-	nix       string     // resolved nix binary, empty if none
-	storeRoot string     // what /nix/store is below, set by tests
-	shellsMu  sync.Mutex // the list of dev environments (shells.go)
-	notes     []string   // remarks beyond the launcher's, for Info
+	nix       string   // resolved nix binary, empty if none
+	notes     []string // remarks beyond the launcher's, for Info
 
 	mu     sync.Mutex
 	jobs   map[string]*job
@@ -1019,8 +1017,7 @@ func (r *Runner) run(j *job) proto.JobExit {
 		// Under the persistent home: it is mounted into containers at the
 		// same path, which the garbage collector root nix registers for
 		// the profile relies on.
-		cacheDir := nixEnvDir(wsRoot)
-		defer r.noteShells(wsRoot)
+		cacheDir := filepath.Join(home, ".cache", "galactus-nix-env")
 		if spec.Env[EnvNixFresh] == "1" {
 			os.Remove(filepath.Join(cacheDir, "key"))
 		}

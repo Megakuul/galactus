@@ -228,7 +228,7 @@ D43) and console: users page, invitation page, sharing of projects, accounts
 and machines, a name in the first-run setup, and every screen without what the
 role or the share does not allow. A second person uses it. [x] Until 2026-12-25 a
 member could open any repository Galactus reaches, and anybody's agent could
-deploy; both are closed (D132).
+deploy; both are closed (D134).
 
 ### Written down as an idea, started 2026-12-22
 allow me to have a general btw chat about a project that I can open always and kinda just answers me questiosn about the state of the project?
@@ -299,9 +299,9 @@ is emptied or gone, and every server routes to wherever they run. The tests
 pass that install a virtual server from a rescue system and that run three of
 them, one of which dies.
 - [x] Seen 2026-12-25: the owner added three real servers.
-- [b] When a server dies: the user is told (D137), and decides per service with
-  data whether it starts elsewhere from its backup by itself (D139). Domains of
-  the user's own can point to all servers (D145).
+- [b] When a server dies: the user is told (D139), and decides per service with
+  data whether it starts elsewhere from its backup by itself (D141). Domains of
+  the user's own can point to all servers (D147).
 
 ### Written down as an idea, started 2026-12-23 (Ask knows the sessions)
 the ask agent thing should have knowledge about all running sessions / should be able to read them so he can understand it
@@ -310,7 +310,7 @@ the ask agent thing should have knowledge about all running sessions / should be
 project and in the latest closed ones, and the work the open ones have not
 delivered (D67, tested; with the real Claude Code against a stand-in for its
 API). Not tried with a real model. [x] Of other projects it knows which sessions are at
-work, as the owner answered on 2026-12-25 (D133).
+work, as the owner answered on 2026-12-25 (D135).
 
 ### Written down as an idea, started 2026-12-23 (names and marks of nodes)
 ensure that I can rename fleet nodes in the panel and also give some vendor specific icons there
@@ -330,7 +330,7 @@ machine, `galactus run` points out a much faster free machine, and every agent
 is told to weigh a small port against it. Tested; the measurement was run on the
 Mac and the Linux machine. [~] Checked on 2026-12-25: the Mac took no job. Its disk
 was full, "has the files already" beat any speed, and Galactus still called it
-free. The last two are corrected (D142); the disk has room again since that afternoon.
+free. The last two are corrected (D144); the disk has room again since that afternoon.
 
 ### Written down 2026-12-23 (a node refuses jobs)
 i feel like isolation does weird things. one of the fleet nodes now says refuses jobs (please fix)
@@ -682,7 +682,7 @@ deployment is incorrectly structured.... I want to create clusters then add mult
 **Audit:** [~] Done by the clusters of D66 and D92 (`docs/cluster.md`): created
 under Deploy, any number of servers, installed by Galactus, services placed and
 moved by galactusd. A stateless service of a server that is gone moves by
-itself after three minutes; for one with data the user chooses (D139). What is
+itself after three minutes; for one with data the user chooses (D141). What is
 missing is under "Open". A first version
 of this request, with Pacemaker deciding on the servers and built on deployment
 targets, was finished on 2026-12-22 but not shipped: targets were removed.
@@ -750,10 +750,25 @@ deployment if I point my domain at the records of the hetzner nodes something we
 that alone decides (D131, `docs/cluster.md`, "Domains"). Not yet used
 with the real Cloudflare. What was tested is in `docs/VERIFIED.md`.
 
+### Answer to a question of a session, 2026-12-25 (recovering without asking)
+yes AND PLEASE in this task also directly update the galactus harness that it does this automatically... I dont wanna confirm that... to me that is a normal recovery of something going down...
+
+**Audit:** [b] Restarts of Galactus, failures and machines that are offline no
+longer lead to a question; the session goes on by itself, and jobs do not wait
+for a machine that is off while others are up (D132). A question comes only
+after about a day of tries. What was tested is in `docs/VERIFIED.md`.
+
+### Asked in an answer on 2026-12-25 (machines clean up after themselves)
+I should have fixed the macos disk... check again. Please also implement a feature that the nodes automatically clean up THEIR storage... because all of those nodes ran full because they used their own storage... so just ensure you clean it up by yourself (since it is caches only that should not be a problem)
+
+**Audit:** [x] The Mac has room again. Seen 2026-12-25: 54 GB free, and jobs run on it.
+[b] Machines remove old workspaces and garbage in the Nix store by themselves (D133,
+`docs/USER-GUIDE.md`, "What the helper does"). What was tested is in `docs/VERIFIED.md`.
+
 ### Written down as an idea, started 2026-12-25 (requirements that say what is meant)
 Revise every requirement of Galactus so that it says what the user really wants, and check each against what the software really does. The user has lost trust: requirements were met by the letter or marked done although the result made no sense, such as choosing accounts by percentage without looking at the plan size. (Plain words, everyday behaviour and an example for each; common sense where the wording leaves a gap; find decisions of agents that weaken a request and correct the clear ones; check in the code and by using it, with separate states for built, tested with stand-ins and seen for real; fix what is wrong, big work becomes an idea of its own; clean up the documents; at the end one short list.)
 
 **Audit:** [b] `docs/REQUIREMENTS.md` is written anew with three states each.
 [b] Decisions that weakened a request were listed and the clear ones corrected
-(D132 and later). [b] The documents say what is true; what was tried moved to
+(D134 and later). [b] The documents say what is true; what was tried moved to
 `docs/VERIFIED.md`. [~] What was too big is under "Open".

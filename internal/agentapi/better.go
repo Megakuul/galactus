@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/megakuul/galactus/internal/core"
 )
@@ -62,18 +63,47 @@ func powerNow(n core.Node, needs core.JobNeeds) float64 {
 	return n.Capabilities.CPU.Power(want, free)
 }
 
-func betterThan(nodes []core.Node, jr core.JobRequest) (core.Node, string) {
-	open := jr.Needs
-	open.OS, open.Arch, open.Node = "", "", ""
-	chosen := func(n core.Node) bool {
-		return (jr.Needs.Node == "" || n.ID == jr.Needs.Node || strings.EqualFold(n.Name, jr.Needs.Node)) && len(mismatches(n, jr.Needs)) == 0
+// chosen reports whether a job may run on n as it was asked for.
+func chosen(n core.Node, needs core.JobNeeds) bool {
+	return (needs.Node == "" || n.ID == needs.Node || strings.EqualFold(n.Name, needs.Node)) && len(mismatches(n, needs)) == 0
+}
+
+// anywhere are the needs without the choice of a system or a machine.
+func anywhere(needs core.JobNeeds) core.JobNeeds {
+	needs.OS, needs.Arch, needs.Node = "", "", ""
+	return needs
+}
+
+// downChoice says that every machine a job limits itself to is offline or
+// paused while others are up that it leaves out. "" when that is not so.
+func downChoice(nodes []core.Node, needs core.JobNeeds, now time.Time) string {
+	var down, up []string
+	for _, n := range nodes {
+		why := unavailable(n, now)
+		switch {
+		case chosen(n, needs):
+			if why == "" {
+				return ""
+			}
+			down = append(down, n.Name+" is "+why)
+		case why == "" && len(mismatches(n, anywhere(needs))) == 0:
+			up = append(up, n.Name+" ("+platform(n)+")")
+		}
 	}
+	if len(down) == 0 || len(up) == 0 {
+		return ""
+	}
+	return strings.Join(down, "; ") + ". Up are: " + strings.Join(up, ", ")
+}
+
+func betterThan(nodes []core.Node, jr core.JobRequest) (core.Node, string) {
+	open := anywhere(jr.Needs)
 	var have, best float64
 	var top core.Node
 	for _, n := range nodes {
 		p := powerNow(n, jr.Needs)
 		switch {
-		case chosen(n):
+		case chosen(n, jr.Needs):
 			have = max(have, p)
 		// Without a measurement there is nothing to claim.
 		case n.Capabilities.CPU.Speed == 0 || len(mismatches(n, open)) > 0:

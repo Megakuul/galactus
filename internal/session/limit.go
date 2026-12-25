@@ -250,7 +250,7 @@ func (m *Manager) accountWorked(accountID string, since time.Time) {
 
 // longLimit is the wait above which a session moves to another account of its
 // user instead: the week is used up, not only the 5-hour window. The owner
-// chose it, and only for Claude (D138).
+// chose it, and only for Claude (D140).
 const longLimit = 5 * time.Hour
 
 func (m *Manager) leavesLimit(ctx context.Context, s core.Session, until, now time.Time) bool {

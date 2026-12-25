@@ -294,6 +294,29 @@ func TestQueueSaysWhatItWaitsFor(t *testing.T) {
 	}
 	s.conn.Close()
 
+	// With others up that the job leaves out, the wait ends by itself, unless
+	// the agent said how long it may take.
+	off := workstation()
+	off.Online, off.LastSeen = false, time.Now().Add(-15*time.Hour)
+	mac := laptop()
+	mac.Online = true
+	f4 := newFixture(t, off, mac)
+	f4.srv.SetQueueTimings(time.Millisecond, 5*time.Millisecond, time.Hour)
+	f4.srv.SetDownPatience(30 * time.Millisecond)
+	f4.nodes.Block = make(chan struct{})
+	path4, _ := f4.open(t, "s1", "p1")
+	for _, wait := range []int64{0, 200} {
+		s = (cl{path4}).run(t, wire.RunRequest{Argv: []string{"make"}, Cwd: f4.dir, Needs: core.JobNeeds{Node: "workstation"}, QueueTimeoutMS: wait})
+		r := s.collect(t)
+		if r.err == nil || r.err.Code != wire.CodeNoCapacity || !strings.Contains(r.err.Message, "workstation is offline, last seen 15h ago") ||
+			strings.Contains(r.err.Message, "Up are: laptop") != (wait == 0) {
+			t.Fatalf("queue timeout %d ms, machine down: %+v", wait, r.err)
+		}
+	}
+	if len(f4.nodes.Placed()) != 0 {
+		t.Fatal("the job started")
+	}
+
 	// The scheduler's own remark on the queued job wins.
 	f3 := newFixture(t, busy)
 	f3.srv.SetQueueTimings(time.Millisecond, time.Hour, time.Hour)

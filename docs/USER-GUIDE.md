@@ -160,7 +160,7 @@ CLI reports nothing stays "unknown" until it hits a limit.
   stopped" prompt;
 - when the limit of a Claude account lifts only in more than 5 hours, which
   means that the week is used up, the session goes on at once with another of
-  your Claude accounts that has room (D138). It says so, and it does not come
+  your Claude accounts that has room (D140). It says so, and it does not come
   back by itself. Not in a project that is tied to one account, and not with
   **Continue by itself after a usage limit** turned off;
 - of several sessions on the account, the one that has waited longest goes
@@ -438,7 +438,9 @@ chosen node and runs the command there in the project's devShell; output,
 exit code and Ctrl-C behave as if it ran locally. A job that no node can
 ever run fails at once and says which need excluded which node; a job that
 fits a node that is busy, paused or offline waits (`--queue-timeout` bounds
-the wait).
+the wait). If the agent limited the job to machines that are all offline or
+paused while others are up, the wait ends after ten minutes and the agent is
+told which are up, so that it moves the job by itself.
 
 If a machine drops off the network mid-job, the helper keeps the job alive
 for a minute and the job continues when the machine is back in that time.
@@ -581,8 +583,9 @@ the background are not. A restart of
 galactusd cuts off a running turn; as soon as it is back, every session that
 was working continues by itself on the same conversation, then takes its
 queued messages. A session you stopped or closed stays stopped. So does one
-whose project is archived or whose account is disabled, and one that was cut
-off six times without getting to the end of its turn.
+whose project is archived or whose account is disabled. If galactusd dies
+(rather than being restarted) six times in a row during the same turn, the
+session goes on later, with the waits of the next section.
 
 ### Sessions that stop too early
 
@@ -598,9 +601,11 @@ gets stuck unnoticed:
   starts this again.
 - A session that only waits for something it left running, such as a dev
   server, is checked after half an hour of silence.
-- A session that failed is told to go on.
-- If it is still not done after three tries, you get a question about it, with
-  what is left. "Leave it as it is" ends the matter.
+- A session that failed is told to go on. So is one that waits for something
+  that is down, such as a machine that is offline. That is tried for about a
+  day, every two hours in the end, without asking you.
+- If it is still not done after three checks, or after that day, you get a
+  question about it, with what is left. "Leave it as it is" ends the matter.
 
 A turn you interrupted, a paused session and one at its usage limit are left
 alone. Antigravity's provider does not allow turns nobody asked for, so there
@@ -899,8 +904,16 @@ State lives in `~/.local/state/galactus-node` (Linux),
 
 - Keeps one workspace per session and project under its state directory, so
   build outputs and caches survive between jobs; only changed files are
-  sent. Workspaces beyond 50 GiB in total are removed least recently used
-  first (`--workspace-budget`, or `galactus-node gc` by hand).
+  sent.
+- Cleans up after itself. Workspaces no job used for 7 days are removed
+  (`--workspace-max-age`), and beyond 50 GiB in total the least recently used
+  ones (`--workspace-budget`; 0 switches all cleaning off). Toolchains and
+  builds of the jobs pile up in the machine's Nix store: when less than 15 % of
+  that disk is free (at most 30 GiB), the helper has Nix collect garbage until
+  25 % are (at most 50 GiB). That is what no profile, system generation, dev
+  shell, `result` link or running program uses, your own leftovers included;
+  Nix builds or downloads it again when needed. By hand:
+  `galactus-node gc`, with `--nix` for all garbage, with `--dry-run` to look first.
 - Runs each job in the project's Nix devShell when the workspace has a
   `flake.nix` and Nix is installed.
 - Keeps detached jobs (dev servers) running when the control plane is
@@ -959,7 +972,8 @@ watches what is really left, every second:
 |---|---|
 | less memory than the machine keeps for itself | no new jobs; they wait or go elsewhere. The node shows **Short of memory** |
 | less than half of that for three seconds, or a quarter at once | the job that holds the most memory is ended, detached ones last. `galactus run` runs it again where there is room |
-| less than 5 % of the disk with the workspaces (at most 10 GiB) | tools (dev shells) no workspace uses are removed, then workspaces nobody uses, the longest unused first, even within `--workspace-budget` (not with a budget of 0) |
+| less than 15 % of the disk with the Nix store (at most 30 GiB) | garbage in the Nix store is collected as soon as no job runs, and at most every six hours while that does not help (not with a budget of 0) |
+| less than 5 % of the disk with the workspaces (at most 10 GiB) | workspaces nobody uses are removed, the longest unused first, even within `--workspace-budget` (not with a budget of 0), and Nix garbage no longer waits for the jobs to end |
 | less than half of that | no new jobs. The node shows **Short of disk space**, and you are told once |
 
 On Linux jobs are also what the kernel kills first if it has to. The helper
@@ -1195,7 +1209,7 @@ empty a server, show logs and restore backups.
 If a server dies, services without data start on the others of its cluster
 after about three minutes. You are told, and what a service with data does is your
 choice under **If its server dies**: wait for you, or start from its latest backup
-after some minutes (D139). Point your own domains to all servers of the cluster, and
+after some minutes (D141). Point your own domains to all servers of the cluster, and
 they keep working too.
 
 ### Backups and restore

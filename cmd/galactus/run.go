@@ -49,9 +49,12 @@ WAITING FOR A MACHINE
 If no machine can ever satisfy the needs, galactus prints which need
 excluded which machine and exits 75. If machines fit but are busy, paused
 or offline, the job waits in the queue; galactus says on stderr which
-machines it waits for and why, and again when that changes. An offline
-machine may stay off for hours: bound the wait with --queue-timeout (exit 75
-when it passes) and do other work, or ask the user to start the machine.
+machines it waits for and why, and again when that changes. If all
+that fit your --os, --arch or --on are offline or paused for ten minutes
+while other machines are up, galactus gives up with exit 75 and names those:
+run the job there if it does not depend on the choice. --queue-timeout sets
+another bound (exit 75 when it passes). A machine that is off is no reason
+to ask the user; do what does not need it and try again later.
 
 A LOST MACHINE, OR TOO LITTLE MEMORY
 A machine that drops off the network keeps the job alive for a minute and
@@ -543,7 +546,7 @@ func (r *runner) detached() (int, bool) {
 func (r *runner) noCapacity(we wire.Error) {
 	if we.QueueTimeout {
 		r.say("gave up waiting: %s", we.Message)
-		r.say("the job did not run. Try again later, relax the needs (galactus nodes), or ask the user to free or start a machine (galactus ask --no-wait ...) and work on something else meanwhile")
+		r.say("the job did not run. Run it on a machine that is up (galactus nodes), without --os, --arch or --on if it does not depend on them; or work on something else and try again later. The user need not be asked about a machine that is off for a while")
 		return
 	}
 	r.say("no machine can run this job: %s", we.Message)

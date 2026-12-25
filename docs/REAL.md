@@ -36,11 +36,11 @@ tried for real).
 | 13 | Taking a broken version back | seen | 2026-12-25: the version never got healthy, after 27 s the one before ran again |
 | 14 | Rolling back | seen | 2026-12-25, in 1 s |
 | 15 | Address under the cluster's domain, with a certificate from Let's Encrypt | seen | 2026-12-25: `galactus-trial` under the cluster's domain, certificate within two minutes of the first deployment. Not seen: a renewal, **Reissue**, a domain of the user's own, a proxy in front |
-| 16 | A server of the cluster dies: services move | built | Virtual servers only; services with data that start elsewhere by themselves (D139) only against fake servers. Trying it stops real services |
+| 16 | A server of the cluster dies: services move | built | Virtual servers only; services with data that start elsewhere by themselves (D141) only against fake servers. Trying it stops real services |
 | 17 | Servers of the cluster update themselves at night | built | Virtual servers only. [Checklist 7](#what-only-the-user-can-do) |
 | 18 | Canceling a deployment | built | Only the user can cancel |
 | 19 | Deploying a project that has no `galactus.json`: a session writes it | built | No real agent has done it from the Deploy dialog |
-| 20 | A machine keeps itself alive when memory or disk run short | partly | 2026-12-25: the full Mac gets no new jobs. Not seen: a job ended because memory ran out |
+| 20 | A machine keeps itself alive when memory or disk run short | partly | 2026-12-25: the full Mac got no new jobs, and got them again once its owner had made room. Cleaning up by itself (D133): the new helper is not on a machine yet, only its call of Nix's collector ran: 2 GiB freed on the Mac. Not seen: a job ended because memory ran out |
 | 21 | The Galactus server updates itself | seen | 2026-12-25: `6d7bd2b` ran within minutes of being pushed. Not seen: a version that is taken back |
 | 22 | The disk guard, and caches deleted when the disk is short | built | The server was never that full since |
 | | **Work stops or is lost** | | |
@@ -51,17 +51,17 @@ tried for real).
 | 27 | A login that runs out is renewed once, or moves the work to another account | built | Not provoked: it can cost the login |
 | 28 | Ideas start by themselves with free allowance | seen | 2026-12-25: this very work, beside three other sessions |
 | 29 | Pause, and going on from the written state | built | [Checklist 3](#what-only-the-user-can-do) |
-| 30 | Sessions at rest are checked and told to go on | built | |
-| 31 | An answer reaches a session that has stopped | built |  |
+| 30 | Sessions at rest are checked and told to go on | partly | 2026-12-25: a real Claude session was checked after restarts had cut it off, went on and delivered. Not seen: `Requirements: down`, the day of tries, and a job that leaves a machine that is off (D132) |
+| 31 | An answer reaches a session that has stopped | seen | 2026-12-25: the answer went to a real Claude session that had stopped, which acted on it |
 | 32 | A job whose machine is lost runs again | built | Trying it means switching a machine off |
 | 33 | Resync of all requirements | built | Uses a lot of allowance |
 | 34 | Accounts chosen by what is left, "Keep free for me", starting the next 5-hour window | built | D129, D96, D57. Not watched with the real accounts |
 | 35 | The account for new work is chosen by what is left, plan size times free share (D129) | built | The real Claude Code with a made-up login calls an Ultra "Claude Max"; it is told by its missing 5-hour limit, not seen with a real one. [Checklist 10](#what-only-the-user-can-do) |
 | | **Machines** | | |
 | 36 | Releases of the helper | seen | 2026-12-25: **failed.** Twice in a row GitHub had no macOS machine within 15 minutes, nothing was published and nobody noticed; every fix since 2026-12-24 18:27 was stuck. Now such a release is repeated by itself. The next one, `78cc4db`, got its macOS machine after ten minutes and was published at 12:59 UTC, so the repeating itself was not needed yet and not seen |
-| 37 | Helpers update themselves | partly | 2026-12-25: a NixOS laptop changed by itself once its jobs had ended; the others are [below](#helpers-on-2026-12-25). Not seen: the change itself on Windows and macOS, and going back |
+| 37 | Helpers update themselves | partly | 2026-12-25: a NixOS laptop changed by itself once its jobs had ended; the others are [below](#helpers-on-2026-12-25). The Windows laptop changed to `78cc4db` by itself too. Not seen: the change itself on macOS, and going back |
 | 38 | Jobs on Windows, with their limits | seen | 2026-12-25: runs as a service. Four busy loops got exactly the one core allowed, memory ended below 512 MB, a canceled job left no process behind, a file came back with `galactus fetch`. The error "The parameter is incorrect" of 2026-12-23 is gone |
-| 39 | Jobs on macOS | seen | 2026-12-25: in the morning none could, its disk was full and the machine rightly got no jobs; in the afternoon it had room again and ran builds and tests |
+| 39 | Jobs on macOS | seen | 2026-12-25: with 4.5 GB of disk left the machine rightly got none; since its owner made room (54 GB) the helper's test suites ran on it. Not seen: the sandbox (row 9) |
 | 40 | `/dev/kvm` for jobs that ask | seen | 2026-12-25: given on `thebeast`. **Failed** on the two machines with older helpers, which promised it and started the job without; they are not chosen for it any more |
 | 41 | Graphics cards in jobs | seen | 2026-12-25: the Radeon RX 7800 XT of `linus.desktop.home` in a container, through Vulkan. No NVIDIA or Intel card here |
 | 42 | `galactus-node setup` on a Mac, the icon in a Linux panel and on Windows, a real lid | built | |
@@ -84,7 +84,7 @@ tried for real).
 
 | Machine | Helper | |
 |---|---|---|
-| `linus.laptop.windows` | `5615c14`, the newest until 12:59 UTC | looks for `78cc4db` by itself within five hours |
+| `linus.laptop.windows` | `78cc4db` | changed to it by itself |
 | `linus.macmini` | `5615c14`, the newest until 12:59 UTC | looks for `78cc4db` by itself within five hours |
 | `thebeast` | `a3874e5`, of the same day | the NixOS timer works |
 | `linus.laptop.nix` | `5615c14`, the newest until 12:59 UTC | was on `f067c00` with the newer one waiting for the jobs to end, and changed to it while we watched |
@@ -114,7 +114,8 @@ the row above.
 4. **When a usage limit comes by itself**, leave it alone. The session
    must say when it continues, and do so without you.
 5. **Machines.** `linus.desktop.home`: update the `galactus` input of its NixOS flake
-   (`nix flake update galactus`) and rebuild; its helper is from 2026-12-23.
+   (`nix flake update galactus`) and rebuild; its helper is from 2026-12-23 and does
+   not clean up its disk.
    `thebeast`: `sudo nix-store --verify --check-contents --repair`; its Nix store
    has damaged links, which can mean a failing disk (`smartctl -a`).
 6. **Phone.** Open the console on the phone (iPhone: add it to the home screen

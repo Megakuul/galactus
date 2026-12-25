@@ -44,7 +44,7 @@ checklist for the user. It counts where another document is older.
 A review on 2026-12-21 found C1, H1 to H3, M1 and M2. All are fixed, H2 except for
 Antigravity's settings folder; `VERIFIED.md` says how each was tested. The review of
 the rest on 2026-12-25 found that a member could open any repository Galactus
-reaches and that anybody's agent could deploy; both are closed (D132). Still true:
+reaches and that anybody's agent could deploy; both are closed (D134). Still true:
 
 - Lending an account hands over its login in effect: a session can read it.
 - On a machine without isolation (Windows, and the Mac unless switched on) a job

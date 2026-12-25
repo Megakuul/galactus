@@ -13,7 +13,7 @@ off, its service without data ran elsewhere after 201 s; one with data came back
 from the backup when told to; a base system update was applied and a broken one
 taken back.
 
-### Corrections of 2026-12-25 (D132 to D145): what was run
+### Corrections of 2026-12-25 (D134 to D147): what was run
 
 - Go tests of every package that was touched and the console's tests; the tests
   that need bubblewrap only where the note below says so.
@@ -22,13 +22,11 @@ taken back.
   cluster, of Fleet and of the security reports were **not** looked at.
 - Limits of a session: worked out in the generated NixOS configuration, and the
   VM test `vm-sandbox-probe`. No session was driven into its limit.
-- Cleaning a machine's Nix store: with real Nix on Linux and macOS against a
-  store made for the test, never through a machine's daemon.
-- **Failover of services with data** (D139): against fake servers only. The test
+- **Failover of services with data** (D141): against fake servers only. The test
   with virtual servers has a part for it that has not run to its end, because the
   machine with KVM needs its helper updated first. Run `checks.cluster` before
   relying on it.
-- Own domains (D145): a real Caddy with a test authority; one run of the virtual
+- Own domains (D147): a real Caddy with a test authority; one run of the virtual
   servers switched all three to the shared certificate.
 - Not tried: linking on GitHub.com, moving to another Claude account at a real
   limit, a real false alarm of the guard, the link for a new passkey.
@@ -145,7 +143,7 @@ shared account, a member's job on a shared node. Limits to know:
   as who pushed and who opened the pull request. The commits name the person
   who asked, if they set that up.
 - Deploying is for administrators and maintainers, in the console and through
-  an agent (D132).
+  an agent (D134).
 - A preview that was opened stays open in that browser until its login
   ends, also if the share is withdrawn in between.
 - Sessions started by the installation itself (Discord bot) are not tied to
@@ -276,6 +274,14 @@ server, desktop and phone-sized: both switches, Agents with each filter and
 after a reload, and a fixed idea that comes back while its session works again.
 The rule runs in the browser, from the newest 1000 pushes onto default branches;
 an older one only changes the label once its session is closed.
+
+Getting over what goes down without asking (D132): tested with the stand-in
+CLIs: seven orderly restarts during one check, which use up neither the turn nor
+a check; galactusd dying six times in a row, after which the session goes on
+later; a session that says a machine is down, up to the question after twelve
+tries. Tested with stand-in machines: a job limited to a machine that is offline
+gives up while another is up, and keeps to `--queue-timeout` if it has one. Not
+seen: whether real agents use the new line `Requirements: down`.
 
 Following up on sessions at rest (D112): tested with the stand-in CLIs
 (`internal/session/followup_test.go`): an answer to an idle session, once and
@@ -526,6 +532,19 @@ Not run: the first sweep on the real control plane, with a private store made
 by Nix itself and the leftovers of its old sessions. The log says for each
 session what it freed (`deleted the files of a closed session`). The database
 is not made smaller by this: conversations stay.
+
+### Machines that clean up after themselves (D133): what was run
+
+- `internal/node/runner` and `cmd/galactus-node` on the Mac and on Linux, Windows
+  compiled: the age limit, the order, waiting for jobs, the pause after a
+  collection, and `gc --nix`, with a stand-in for `nix-store` and made-up free space.
+- Measured on 2026-12-25: the workspaces on the Mac took 1.5 GB, garbage in the
+  Nix store 31 GB there, 31 GB on `linus.desktop.home` and 26 GB on `linus.laptop.nix`:
+  old builds, test machines and toolchains.
+- The real collector through the new code, limited to 2 GB, on the Mac:
+  5013 paths and 2.0 GiB gone in 4.5 seconds, and free space grew by as much.
+
+Not run: a helper that does it by itself on a real machine that is short of space.
 
 ### A full disk (D83 and later): what was run
 

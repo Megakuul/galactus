@@ -293,6 +293,37 @@ func TestFollowUpFailure(t *testing.T) {
 	h.wantFollow(s.ID, core.FollowUpDone, "")
 }
 
+// What is down is waited for without a word to the user, for a day; then they
+// hear of it. A check in between that gets further starts the tries again.
+func TestFollowUpDown(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	h.followUps()
+	s := h.rested("say:hello")
+	h.finds("Requirements: down - the laptop is offline, the VM test waits for it")
+	quiet := func(n int) {
+		t.Helper()
+		for range n {
+			h.follow(s.ID, core.SessionIdle)
+			if open, _ := h.inbox.Open(ctx, "p1"); len(open) != 0 {
+				t.Fatalf("asked the user: %+v", open)
+			}
+			h.wantFollow(s.ID, core.FollowUpScheduled, "")
+		}
+	}
+	quiet(maxFollowUps + 2)
+	h.wantFollow(s.ID, core.FollowUpScheduled, "up again: the laptop is offline")
+	h.finds("Requirements: open - half of it")
+	quiet(1)
+	h.finds("Requirements: down - the laptop is offline")
+	quiet(maxRetries)
+	h.follow(s.ID, core.SessionIdle)
+	h.follow(s.ID, core.SessionIdle)
+	h.wantFollow(s.ID, core.FollowUpAsked, "waits for your answer")
+	if open, _ := h.inbox.Open(ctx, "p1"); len(open) != 1 || !strings.Contains(open[0].Details, "the laptop is offline") {
+		t.Errorf("questions: %+v", open)
+	}
+}
+
 func TestFollowUpLeavesAlone(t *testing.T) {
 	h := newHarness(t, config.Sandbox{Disabled: true})
 	h.followUps()
@@ -416,6 +447,7 @@ func TestParseVerdict(t *testing.T) {
 		"Requirements: done": verdictDone, "x\n> **requirements:** Done.": verdictDone,
 		"Requirements: open - a\nRequirements: waiting for the user": verdictWaiting,
 		"- `Requirements: open - the key`":                           verdictOpen,
+		"Requirements: down - the laptop":                            verdictDown,
 		"The requirements: done":                                     "", "Requirements: all of them": "",
 	} {
 		if v, _, _ := parseVerdict(text); v != want {

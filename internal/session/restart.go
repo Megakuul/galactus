@@ -13,14 +13,15 @@ import (
 	"github.com/megakuul/galactus/internal/core"
 )
 
-// maxContinued is how often in a row a turn is continued after restarts of
-// galactusd. One that never gets to its end may be what brings galactusd
-// down.
+// maxContinued is how often in a row a turn is continued at once after
+// galactusd died. One that never gets to its end may be what brings it down;
+// it goes on with the waits of the follow-up (followup.go). An orderly restart
+// is not the turn's doing and starts the count again (shutdownIf).
 const maxContinued = 5
 
 const restartContinuePrompt = "Galactus was restarted while you were working, which cut off your last turn. The conversation is kept; " +
 	"files you already changed are as you left them, and commands that were running may have been stopped. Check the state of the working tree and " +
-	"of anything you had started (`galactus jobs` and `galactus questions` list what is still open), then continue the work. The message you were working on was:\n\n"
+	"of anything you had started (`galactus jobs` and `galactus questions` list what is still open), start again what was stopped, and continue the work without asking the user about the restart. The message you were working on was:\n\n"
 
 // workOver reports whether nothing remains to be picked up of a turn that
 // has ended. The caller holds mu.
