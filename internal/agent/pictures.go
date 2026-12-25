@@ -9,7 +9,7 @@ import (
 
 // A sentence that says a quota is gone. The wording of a refused picture quota was not recorded when
 // it was seen, so this takes any sentence that says a quota is gone.
-var pictureQuotaRe = regexp.MustCompile(`(?i)\bquota\b[^.\n]{0,80}\b(exceeded|exhausted|reached|used up|depleted)|\b(exceeded|exhausted|reached|used up|hit|depleted)\b[^.\n]{0,80}\b(quota|(image|picture)s? (generation )?limit)|\b(image|picture)s? (generation )?limit\b[^.\n]{0,40}\b(exceeded|reached|exhausted)`)
+var pictureQuotaRe = regexp.MustCompile(`(?i)\bquota\b[^.\n]{0,80}\b(exceeded|exhausted|reached|used up|depleted)|\b(exceeded|exhausted|reached|used up|hit|depleted)\b[^.\n]{0,80}\b(quota|(image|picture)s? (generation )?limit)|\b(image|picture)s? (generation )?limit\b[^.\n]{0,40}\b(exceeded|reached|exhausted)|\b(reached|hit|exceeded)\b[^.\n]{0,40}\blimits?\b[^.\n]{0,40}\b(image|picture)s?\b`)
 
 // Google short of capacity ("No capacity available for model
 // gemini-nano-banana-3 on the server", seen on 2026-12-25) passes by itself and
