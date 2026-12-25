@@ -544,6 +544,29 @@ func (s *server) openPR(ss *core.Session, title string, at time.Time) (core.Pull
 	return pr, nil
 }
 
+// open reports whether q waits for an answer that a session can still read:
+// its own, or one that continues it. Locked.
+func (s *server) open(q *core.Question) bool {
+	if q.Answered {
+		return false
+	}
+	for id := q.SessionID; ; {
+		ss := s.sess[id]
+		if ss == nil {
+			return false
+		}
+		if ss.State != core.SessionClosed {
+			return true
+		}
+		id = ""
+		for _, next := range s.sess {
+			if next.HandoffFrom == ss.ID {
+				id = next.ID
+			}
+		}
+	}
+}
+
 // questionAnswered unblocks the session that waits for the answer: locked.
 func (s *server) questionAnswered(q *core.Question) {
 	ss := s.sess[q.SessionID]

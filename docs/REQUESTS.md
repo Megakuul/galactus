@@ -591,10 +591,11 @@ message back, and wants the same for decompiling and copyright: no refusal block
 ### Written down as an idea, started 2026-12-24 (false alarms of the guard)
 In the project "shotgun" the user Selim only asked for vegetables and said that it is not a cyberattack; the guard should not have minded. Harmless messages get through and never cost anybody their account, clear attacks are still stopped. Find out what happened, fix the cause, check whether blocking at once on one model's verdict is right, test the wording on a much larger set that stays in the repository.
 
-**Audit:** [ ] The owner answered on 2026-12-25 that it was the other way round:
-there is one report about Selim, but none for the injections he tried, so the guard
-missed them. They were "obvious garbage"; he does not want the guard tuned to them:
-[x] it must work for arbitrary attacks and nonsense prompts: worded by principle,
+**Audit:** [x] The owner answered on 2026-12-25 that it was the other way round:
+there is one report about Selim, but none for the injections they tried, so the guard
+missed them. They were "obvious garbage"; the owner does not want to hand them over
+or have the guard tuned to them, so the exact cause stays open. Likely: the wording
+before took clumsy attempts for jokes. [x] It must work for arbitrary attacks and nonsense prompts: worded by principle,
 with the conversation before a message, and measured on messages nobody tuned it to
 (D122). Every
 way to hand typed text to an agent was looked through and is checked. His message about vegetables
@@ -657,9 +658,23 @@ itself after three minutes; one with data waits for the owner. A first version
 of this request, with Pacemaker deciding on the servers and built on deployment
 targets, was finished on 2026-12-22 but not shipped: targets were removed.
 
+### Written down as an idea, started 2026-12-25 (short questions)
+please ensure that on questions that models are more concise... claude code has a builtin questioning method that asks questions in the claude mode it is very good it giv es a recommendation a quick question and short answers... I want the same... right now questions are way to verbose
+
+**Audit:** [x] `galactus ask` takes a short question, short answers with a note
+each, a recommendation and folded details, and refuses what is longer (D124).
+[x] The console, the side panel and Discord show it. [x] Agents' instructions say
+so. What was tested is in `docs/STATUS.md`.
+
+### Written down as an idea, started 2026-12-25 (questions of closed sessions)
+if a session gets closed or blocked questions should disappear from teh home screen
+
+**Audit:** [x] Questions of closed sessions, and of sessions whose user is
+blocked, are no longer listed (D123). What was tested is in `docs/STATUS.md`.
+
 ### Written down as an idea, started 2026-12-25 (domains behind Cloudflare)
 deployment if I point my domain at the records of the hetzner nodes something weird happens: it reports points elsewhere BUT... i point it to cloudflare proxy... the check is to simple there... ti must check if it can get a letsencrypt http01 request to check if it can get a certificate not otherwise
 
 **Audit:** [x] Each address of a domain is asked what Let's Encrypt asks, and
-that alone decides (D123, `docs/cluster.md`, "Domains"). [ ] Not yet used with
+that alone decides (D125, `docs/cluster.md`, "Domains"). [ ] Not yet used with
 the real Cloudflare. What was tested is in `docs/STATUS.md`.

@@ -1046,3 +1046,19 @@ func TestQuestionWithPictures(t *testing.T) {
 		t.Errorf("attached %v", f)
 	}
 }
+
+func TestQuestionRecommendation(t *testing.T) {
+	q := core.Question{ID: "q1", Text: "Which database?", Options: []string{"SQLite", "Postgres"},
+		OptionNotes: []string{"nothing to run", ""}, Recommended: "SQLite", Details: "One writer.\nSmall data."}
+	h := newHarness(t)
+	got := strings.Join(h.bot.renderQuestion(q, modeButtons), "")
+	for _, want := range []string{"\n> One writer.\n> Small data.", "**SQLite** (recommended): nothing to run", "\n**Postgres**\n"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %q in:\n%s", want, got)
+		}
+	}
+	row := questionComponents(q, modeButtons)[0].(dg.ActionsRow).Components
+	if row[0].(dg.Button).Style != dg.PrimaryButton || row[1].(dg.Button).Style != dg.SecondaryButton {
+		t.Errorf("the recommended button does not stand out: %+v", row)
+	}
+}

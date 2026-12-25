@@ -15,6 +15,7 @@ import (
 
 func newInbox() (*Inbox, *fakeStore, *fakeBus) {
 	st, b := newFakeStore(), &fakeBus{}
+	st.sessions = []core.Session{{ID: "s", ProjectID: "p", State: core.SessionIdle}}
 	return New(st, b), st, b
 }
 
@@ -523,4 +524,47 @@ func TestHoldAndClaimIdea(t *testing.T) {
 	if _, _, err := ib.ClaimIdea(ctx, "nope"); !errors.Is(err, core.ErrNotFound) {
 		t.Errorf("claim of nothing: %v", err)
 	}
+}
+
+// Nobody reads the answer to a question of a closed session, or of one whose
+// user is blocked.
+func TestOpenLeavesOutQuestionsNobodyReads(t *testing.T) {
+	ib, st, _ := newInbox()
+	ctx := context.Background()
+	q := ask(t, ib)
+	check := func(what, project string, want int) {
+		t.Helper()
+		open, err := ib.Open(ctx, project)
+		if err != nil || len(open) != want {
+			t.Errorf("%s: %d open questions (%v), want %d", what, len(open), err, want)
+		}
+	}
+	barred := ""
+	ib.Barred = func(_ context.Context, id string) bool { return id == barred }
+	check("idle", "p", 1)
+	barred = "s"
+	check("its user blocked", "p", 0)
+	check("its user blocked, all projects", "", 0)
+	barred = ""
+	check("its user unblocked", "", 1)
+
+	st.sessions[0].State = core.SessionClosed
+	check("closed", "p", 0)
+	if got, err := ib.Get(ctx, q.ID); err != nil || got.Answered {
+		t.Errorf("the question of a closed session: %+v, %v", got, err)
+	}
+
+	// Handed over twice: the last session answers for the first.
+	st.sessions = append(st.sessions,
+		core.Session{ID: "s2", ProjectID: "p", HandoffFrom: "s", State: core.SessionClosed},
+		core.Session{ID: "s3", ProjectID: "p", HandoffFrom: "s2", State: core.SessionRunning})
+	check("continued", "p", 1)
+	barred = "s3"
+	check("continued for a blocked user", "p", 0)
+	barred = ""
+	st.sessions[2].State = core.SessionClosed
+	check("the last one closed", "", 0)
+
+	st.sessions = nil
+	check("deleted", "", 0)
 }

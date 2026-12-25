@@ -282,7 +282,7 @@ func TestMCPSession(t *testing.T) {
 		t.Fatalf("fetch wrote %q: %s", b, r.text)
 	}
 
-	r = m.ok("ask", map[string]any{"question": "-Postgres or SQLite?", "options": []any{"Postgres", "SQLite"}}, "the user answers later")
+	r = m.ok("ask", map[string]any{"question": "-Postgres or SQLite?", "options": []any{"Postgres | one more server", "SQLite"}, "recommend": "SQLite"}, "the user answers later")
 	qid := r.structured["question_id"].(string)
 	if q, _ := h.inbox.Get(t.Context(), qid); q.Text != "-Postgres or SQLite?" || len(q.Options) != 2 {
 		t.Fatalf("question %+v", q)

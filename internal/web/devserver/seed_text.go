@@ -44,9 +44,7 @@ Test Suite 'DenoiseTests' failed at 2026-12-21 09:12:46.520.
 ** TEST FAILED **
 `
 
-const questionLong = `The ray query backend needs §VK_KHR_ray_query§. On machines without it there are three things I can do, and they differ in how much code stays to maintain.
-
-**What I found**
+const questionDetails = `The backend needs §VK_KHR_ray_query§.
 
 | Machine | GPU | ray query |
 |---|---|---|
@@ -54,11 +52,7 @@ const questionLong = `The ray query backend needs §VK_KHR_ray_query§. On machi
 | europa | M4 Pro (MoltenVK) | no |
 | callisto | UHD 630 | no |
 
-**Options**
-
-1. *Fail with a clear message* and tell the user to use §--backend cpu§. Least code.
-2. *Fall back to the CPU backend automatically.* Convenient, but a render that silently takes 40 times longer is a surprise.
-3. *Software traversal in the compute shader* using our own BVH uploaded as a buffer. Works everywhere, but it is a second traversal to keep correct:
+Software traversal would be a second traversal to keep correct:
 
 §§§glsl
 // would have to mirror src/bvh/traverse_wide.cpp
@@ -68,9 +62,7 @@ bool intersect_bvh(in Ray ray, out Hit hit) {
   stack[sp++] = 0u;
   while (sp > 0) { /* ... */ }
 }
-§§§
-
-I recommend **1** for now and **3** only if rendering on the MacBook matters to you. Which one?`
+§§§`
 
 var projectMemory = map[string]core.Memory{
 	"galactus": {

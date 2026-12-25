@@ -16,6 +16,7 @@ type fakeStore struct {
 	questions map[string]core.Question
 	ideas     map[string]core.Idea
 	projects  []core.Project
+	sessions  []core.Session
 }
 
 func newFakeStore() *fakeStore {
@@ -114,4 +115,16 @@ func (b *fakeBus) topics() []string {
 		out = append(out, m.Topic)
 	}
 	return out
+}
+
+func (s *fakeStore) ListSessions(_ context.Context, projectID string) ([]core.Session, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []core.Session
+	for _, x := range s.sessions {
+		if projectID == "" || x.ProjectID == projectID {
+			out = append(out, x)
+		}
+	}
+	return out, nil
 }

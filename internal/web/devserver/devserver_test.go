@@ -1054,6 +1054,20 @@ func TestShowcaseCodexAndAgy(t *testing.T) {
 	if q.ID == "" || !strings.Contains(string(u.Input), q.Text) || len(q.Options) != 3 || options < 2 {
 		t.Fatalf("waiting: question %+v does not match %s", q, u.Input)
 	}
+	// A question goes with its session, unless another continues it.
+	h.s.mu.Lock()
+	ss := h.s.sess["waiting"]
+	was := ss.State
+	ss.State = core.SessionClosed
+	closed := h.s.open(h.s.questions[q.ID])
+	h.s.sess["next"] = &core.Session{ID: "next", HandoffFrom: ss.ID}
+	continued := h.s.open(h.s.questions[q.ID])
+	delete(h.s.sess, "next")
+	ss.State = was
+	h.s.mu.Unlock()
+	if closed || !continued {
+		t.Errorf("the question is open: %v with its session closed, %v with that continued", closed, continued)
+	}
 	// Answering it delivers the tool result and the session goes on.
 	h.want(200, "POST", "/questions/"+q.ID+"/answer", obj{"answer": "SQLite FTS5"}, nil)
 	h.waitFor("the waiting session to finish its turn", func() bool { return h.session("waiting").State == core.SessionIdle })

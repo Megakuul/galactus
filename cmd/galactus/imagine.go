@@ -36,7 +36,8 @@ picture:
 
   1. galactus imagine --aspect 16:9 --variant "desert at noon, dusty" \
        --variant "winter forest at dusk" "In-game view of a realistic tank game"
-  2. galactus ask --no-wait --option "Desert" --image .visuals/ID/1.jpg \
+  2. galactus ask --no-wait --recommend "Winter forest" \
+       --option "Desert" --image .visuals/ID/1.jpg \
        --option "Winter forest" --image .visuals/ID/2.jpg "Which look?"
   3. The answer names the pick. Open that picture and build after it; compare
      a screenshot of your result with it. If you cannot open pictures or

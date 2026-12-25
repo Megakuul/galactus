@@ -820,7 +820,7 @@ Built on 2026-12-24 (`docs/cluster.md`, "Domains").
   addresses, and names that do not exist.
 
 Since 2026-12-25 each address is asked the way a certificate authority asks
-(D123, `internal/deploy/reach.go`):
+(D125, `internal/deploy/reach.go`):
 
 - What the state is for proxies, closed ports, private addresses and a server
   without IPv6: `internal/deploy/dns_test.go`, `reach_test.go`.
@@ -1145,6 +1145,23 @@ Answering a question closes it before the server confirms
 Driven in headless Chromium against the demo server, home wide and phone-sized,
 the session wide only, also with a refused request. Not tried in Safari or
 Firefox.
+
+Short questions (D124): the limits and their messages, `--recommend`, notes and
+details through the real CLI, its MCP tool and the agent API (`TestAskShort`),
+storage, the text and buttons for Discord (not posted to a real Discord), and
+`internal/e2e`. The home screen was looked at in headless Chromium, wide and
+phone-sized, with notes, a recommendation, pictures and unfolded details, and an
+answer pressed. Not seen yet: how real agents word questions under the new
+instructions.
+
+Questions of closed sessions and blocked users (D123): unit tests of the rule
+(handoffs included), of a user who is blocked and let in again through the real
+services (`internal/app`), and of the console asking again when a session closes
+or a user is blocked; closing a session through the whole stack (`internal/e2e`,
+`TestQuestions`); in headless Chromium against the demo server, home, wide: closing
+a session takes its questions away. Not looked at: the phone size. Somebody who is no administrator
+sees the questions of a blocked user's resting session go only when the console
+reads them again. On Discord such a question keeps its buttons.
 
 Canceling a deployment (D72): tested against fake servers at every stage and
 for rollbacks, with the race detector; ending the commands left on a server with

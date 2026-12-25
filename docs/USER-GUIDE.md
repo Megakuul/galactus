@@ -395,7 +395,7 @@ inside a session prints this, grouped the same way:
 | Group | Commands | What for |
 |---|---|---|
 | Compute | `nodes`, `run [NEEDS] -- CMD`, `matrix --os A,B -- CMD`, `jobs`, `logs JOB [-f]`, `cancel JOB`, `fetch REMOTE [LOCAL]` | run builds and tests on your machines, matched by needs (`--on`, `--os`, `--arch`, `--gpu`, `--gpu-api`, `--min-vram`, `--display`, `--kvm`, `--cores`, `--memory`); `--detach` for servers |
-| The user | `ask [--no-wait] [--option O] [--image PATH] QUESTION`, `answer ID [--wait]`, `questions`, `imagine PROMPT` | your inbox; pictures to choose a look from (section 6) |
+| The user | `ask [--no-wait] [--option "LABEL \| NOTE"] [--recommend LABEL] [--details TEXT] [--image PATH] QUESTION`, `answer ID [--wait]`, `questions`, `imagine PROMPT` | your inbox; pictures to choose a look from (section 6) |
 | Showing results | `preview --port P`, `previews`, `preview --close ID`, `screenshot [--node N]`, `artifact PATH`, `artifacts` | previews, screenshots, files for download |
 | Shipping | `sync`, `ship [--title T] [--body B]` (older name: `pr`) | bring in the default branch; put the commits on the default branch, or open or update the pull request, as the project is set |
 | Deploying | `clusters`, `deploy CLUSTER`, `deployments`, `deploy-logs [ID] [-f]`, `rollback CLUSTER`, `backup CLUSTER`, `backups CLUSTER` | deployments, section 12 |
@@ -620,11 +620,21 @@ loses nothing, but the next build there takes longer.
 
 When an agent needs a decision from you it runs `galactus ask`. The
 question goes to your inbox: **Home > Needs you**, the session's side panel,
-a push notification, and the session's Discord thread. With `--option`
-values you get buttons; free text always works. Agents are told to ask with
+a push notification, and the session's Discord thread. A
+question is one or two sentences with up to four short answers to press, each
+with a line on what it means, and the one the agent would take is marked
+**Recommended**. Background, if there is any, is folded under **Details**.
+Free text always works. `galactus ask` refuses longer questions and tells the
+agent to shorten them. Agents are told to ask with
 `--no-wait` and keep working on what does not depend on the answer; an
 agent that waits for an answer shows the session as **waiting**. Answering
 in the UI or on Discord unblocks it.
+
+When a session is closed, its open questions leave the inbox: nobody would read
+the answer. After a handoff they stay, because the new session goes on with
+them. The questions of a session whose user is blocked or disabled are hidden
+too, and come back when the user is let in again. On Discord the messages of
+such questions stay as they are.
 
 ### Choosing a look
 
