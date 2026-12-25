@@ -133,6 +133,13 @@ func TestClusterDNS(t *testing.T) {
 		t.Errorf("behind a proxy: %+v", d)
 	}
 
+	// A cluster can be given by its name too.
+	if dns, err := w.svc.ClusterDNS(ctx, w.view().Name); err != nil || !slices.ContainsFunc(dns.Domains, func(d core.ClusterDomain) bool {
+		return d.Domain == "ok.example.org" && d.State == core.DomainOK
+	}) {
+		t.Errorf("by name: %+v, %v", dns.Domains, err)
+	}
+
 	// Without the address of a server, nobody can say that a domain is wrong,
 	// but one that answers is right.
 	delete(zone, "c.example.net")

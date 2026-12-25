@@ -20,7 +20,9 @@ func TestReachSays(t *testing.T) {
 		{&url.Error{URL: "https://x.example/", Err: context.DeadlineExceeded}, "it redirects the check to HTTPS, where nothing answers"},
 		{&url.Error{URL: "https://x.example/", Err: errRedirects}, "it redirects too often"},
 	} {
-		s := &Service{ask: func(context.Context, string, string, netip.Addr, func(netip.Addr) bool) (int, string, error) { return 0, "", c.err }}
+		s := &Service{ask: func(context.Context, string, string, netip.Addr, func(netip.Addr) bool) (int, string, error) {
+			return 0, "", c.err
+		}}
 		if r := s.reachOf(context.Background(), "x.example", "/", "mark", a, func(netip.Addr) bool { return true }); r.here || r.unknown || r.why != c.want {
 			t.Errorf("%v: %+v", c.err, r)
 		}

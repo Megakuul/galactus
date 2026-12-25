@@ -129,7 +129,7 @@ func (s *Service) ClusterDNS(ctx context.Context, clusterID string) (core.Cluste
 			machineAt[a] = m
 		}
 	}
-	checks, err := s.reachAll(ctx, clusterID, out.Domains, found, machineAt)
+	checks, err := s.reachAll(ctx, c.ID, out.Domains, found, machineAt)
 	if err != nil {
 		return core.ClusterDNS{}, err
 	}
