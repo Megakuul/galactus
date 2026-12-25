@@ -113,7 +113,7 @@ type run struct {
 	binds []sandbox.Bind
 	// leave is the account the next turn moves to, away from a long usage
 	// limit; under mu.
-	leave string
+	leave core.Picked
 	// noAttribution: see agent.Session.NoAttribution.
 	noAttribution bool
 	socket        string

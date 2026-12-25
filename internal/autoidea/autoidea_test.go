@@ -429,7 +429,7 @@ func TestWaitingForAnAnswerFreesThePlace(t *testing.T) {
 		t.Error("the place must be kept for AnswerSoon and no longer")
 	}
 	x.State = core.SessionRunning
-	if !x.Working(t0.Add(24*time.Hour)) {
+	if !x.Working(t0.Add(24 * time.Hour)) {
 		t.Error("a running session lost its place")
 	}
 }

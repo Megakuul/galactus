@@ -117,12 +117,12 @@ func (r *run) withLogin(t *turn, msg message) (end agent.TurnEnd, retry *message
 	}
 	leave := r.leave
 	if !stay {
-		r.leave = ""
+		r.leave = core.Picked{}
 	}
 	r.mu.Unlock()
 	tried := map[string]bool{}
 	switch {
-	case !stay && leave != "" && r.moveFromLimit(leave):
+	case !stay && leave.ID != "" && r.moveFromLimit(leave):
 		end = r.resumeElsewhere(t, msg, prompt)
 	case !stay && r.needsLogin():
 		tried[r.acct().ID] = true
@@ -173,15 +173,15 @@ func (r *run) withLogin(t *turn, msg message) (end agent.TurnEnd, retry *message
 }
 
 // moveFromLimit moves the session to an account with room.
-func (r *run) moveFromLimit(to string) bool {
+func (r *run) moveFromLimit(to core.Picked) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	a, err := r.m.deps.Accounts.Get(ctx, to)
+	a, err := r.m.deps.Accounts.Get(ctx, to.ID)
 	if err == nil {
-		err = r.changeAccount(a, limitReached)
+		err = r.changeAccount(core.Picked{Account: a, Why: to.Why}, limitReached)
 	}
 	if err != nil {
-		r.m.log.Warn("session: cannot move away from a usage limit", "session", r.id, "account", to, "err", err)
+		r.m.log.Warn("session: cannot move away from a usage limit", "session", r.id, "account", to.ID, "err", err)
 	}
 	return err == nil
 }

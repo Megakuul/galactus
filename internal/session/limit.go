@@ -273,13 +273,13 @@ func (m *Manager) leaveLimit(ctx context.Context, s core.Session) bool {
 		return false
 	}
 	r.mu.Lock()
-	r.leave = to.ID
+	r.leave = to
 	r.mu.Unlock()
 	going := r.resumeLimited(true, fmt.Sprintf("the %s is at its usage limit until %s, which is long; the session goes on with the %s", accountName(r.acct()),
-		s.LimitedUntil.Format(time.RFC3339), accountName(to)))
+		s.LimitedUntil.Format(time.RFC3339), accountName(to.Account)))
 	if !going {
 		r.mu.Lock()
-		r.leave = ""
+		r.leave = core.Picked{}
 		r.mu.Unlock()
 	}
 	return going
