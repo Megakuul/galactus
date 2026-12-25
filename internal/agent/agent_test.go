@@ -550,6 +550,25 @@ func TestMemoryHook(t *testing.T) {
 	write("docs/DECISIONS.md", "# Decisions\n")
 	expect("only memory changed", hook("check"), "ok")
 
+	// Files of others that a merge brings in are not the agent's.
+	main := strings.TrimSpace(git(t, s.WorkDir, "rev-parse", "--abbrev-ref", "HEAD"))
+	git(t, s.WorkDir, "add", "-A")
+	git(t, s.WorkDir, "commit", "-q", "-m", "all")
+	git(t, s.WorkDir, "checkout", "-q", "-b", "other")
+	write("docs/STATUS.md", "# Status\n\nof somebody else\n")
+	write("theirs.go", "package x\n")
+	git(t, s.WorkDir, "add", "-A")
+	git(t, s.WorkDir, "commit", "-q", "-m", "other")
+	git(t, s.WorkDir, "checkout", "-q", main)
+	write("mine.go", "package x\n")
+	git(t, s.WorkDir, "add", "-A")
+	git(t, s.WorkDir, "commit", "-q", "-m", "mine")
+	hook("base")
+	git(t, s.WorkDir, "merge", "-q", "-m", "merge", "other")
+	expect("only a merge", hook("check"), "ok")
+	write("mine.go", "package x // edited\n")
+	expect("a merge touched memory, the agent did not", hook("check"), "nag")
+
 	// The hook must not disturb the user's index: a file the agent left
 	// unstaged stays unstaged.
 	hook("base")

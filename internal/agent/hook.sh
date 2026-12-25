@@ -31,6 +31,20 @@ tree() {
 	GIT_INDEX_FILE="$state/index" git write-tree 2>/dev/null
 }
 
+# own lists the files the agent itself changed since turn-head, one per line
+# and between empty lines: not what a merge brought in.
+own() {
+	IFS= read -r head <"$state/turn-head" 2>/dev/null || head=
+	echo .
+	if [ -n "$head" ] && git merge-base --is-ancestor "$head" HEAD 2>/dev/null; then
+		git log --first-parent --no-merges --format= --name-only "$head..HEAD" 2>/dev/null
+		git diff --name-only HEAD "$after" 2>/dev/null
+	else
+		git diff --name-only "$before" "$after" 2>/dev/null
+	fi
+	echo .
+}
+
 check() {
 	[ -f "$state/turn-base" ] || { echo ok; return; }
 	IFS= read -r before <"$state/turn-base" || { echo ok; return; }
@@ -41,7 +55,14 @@ check() {
 	other=0
 	# A here-document instead of a pipe: the loop must set these variables
 	# in this shell, not in a subshell.
+	own=$(own)
 	while IFS= read -r path; do
+		case "$own" in
+		*"
+$path
+"*) ;;
+		*) continue ;; # came with a merge of the default branch
+		esac
 		case $path in
 		@MEMORY_PATTERN@) memory=1 ;;
 		'') ;;
@@ -63,6 +84,7 @@ base)
 	rm -f "$state/nagged" "$state/hook-ran" 2>/dev/null
 	# An empty base (not a git repository) makes check answer "ok".
 	tree >"$state/turn-base" 2>/dev/null || : >"$state/turn-base"
+	git rev-parse -q --verify HEAD >"$state/turn-head" 2>/dev/null || : >"$state/turn-head"
 	;;
 check)
 	check
