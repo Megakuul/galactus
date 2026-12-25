@@ -1352,7 +1352,7 @@ the requests.
 |---|---|---|
 | "assign sessions by remaining usage" | Compares percentages. Four starts in a row: Pro, Pro, Pro, Ultra | 2 of 2 runs weigh the plan's size, unasked. The first one's code: Ultra, Ultra, Ultra, Ultra, in turns |
 | "by default only give toasts on errors warnings or notices not on success" | "Turn finished" and "Pull request opened" still pop up; said so, not delivered | 2 of 2 runs silence them too and keep what must not be missed; one was checked and delivered, the other cut off |
-| "ensure that sessions after they are closed are also hidden" | Only the project's Sessions tab | @@CLOSED@@ |
+| "ensure that sessions after they are closed are also hidden" | Only the project's Sessions tab | 3 runs, each going further: the Agents page no longer reopens on a remembered "All"; two also covered Discord, one of them the home screen. Restarts cut all three off before their check |
 
 - **Not found by any run:** that push, the bell and the sound of a success should
   stop as well, and that the questions of a closed session should leave the home
@@ -1364,12 +1364,13 @@ the requests.
   the purpose applies; the runs after it had that. Few runs, one model: this shows
   a direction, not a rate.
 - Restarts of Galactus cut both account runs off before their check had ended.
+  The code measured is what the first had committed by then.
   Of the live runs only the toasts went through brief, check and delivery (11
   minutes, 5 of them for the check).
 - A fresh agent checked this change itself, with the user's words. It found nine
   gaps, among them no way out after a check that had passed before, an objection
   that did not hold for small additions, and requests about tests or documents
-  that skipped everything. They are fixed and tested, but not checked again.
+  that skipped everything. They were fixed; a second look found three more, and the last one passed.
 - Tests with the stand-in CLIs: `internal/session/work_test.go`,
   `internal/project/worksize_test.go`, `TestCheckedWork` in `internal/e2e`.
 - The real Claude Code 2.1.354 with the session's hook: a file was not written
