@@ -203,6 +203,27 @@ func TestProjectState(t *testing.T) {
 	}
 }
 
+// Of other projects the chat learns only what is at work there.
+func TestProjectStateElsewhere(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	now := time.Now()
+	for _, s := range []core.Session{
+		{ID: "a", ProjectID: "p2", Title: "Build the parser", State: core.SessionRunning},
+		{ID: "b", ProjectID: "p2", Title: "At rest", State: core.SessionIdle},
+		{ID: "c", ProjectID: "p3", Title: "Hidden", State: core.SessionRunning},
+	} {
+		s.CreatedAt, s.UpdatedAt = now, now
+		if err := h.store.PutSession(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p, _ := h.projects.Get(ctx, "p1")
+	got := h.m.projectState(ctx, p, "0123456789abcdef", nil)
+	if !strings.Contains(got, `- Two, "Build the parser": working right now`) || strings.Contains(got, "At rest") || strings.Contains(got, "Hidden") {
+		t.Errorf("state:\n%s", got)
+	}
+}
+
 // In the sandbox the copy cannot be written.
 func TestProjectChatReadOnly(t *testing.T) {
 	h := newHarness(t, config.Sandbox{})
