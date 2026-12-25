@@ -318,6 +318,26 @@ func (s *Service) BackupAll() error {
 	if len(svcs) == 0 {
 		return fmt.Errorf("%w: no service in a cluster keeps data, so there is nothing to back up", core.ErrConflict)
 	}
+	all := backupAll{ID: core.NewID()}
+	for _, v := range svcs {
+		if h := [2]string{v.ClusterID, v.ProjectID}; !slices.Contains(all.Left, h) {
+			all.Left = append(all.Left, h)
+		}
+	}
+	return s.backUpAll(all)
+}
+
+// backupAll is a run of BackupAll, kept under nsBackupAll until it is through.
+type backupAll struct {
+	ID string `json:"id"`
+	// Left are the clusters and projects still to do.
+	Left     [][2]string `json:"left"`
+	Restarts int         `json:"restarts,omitempty"`
+}
+
+const nsBackupAll = "deploy.backup_all"
+
+func (s *Service) backUpAll(all backupAll) error {
 	s.mu.Lock()
 	running := s.backingUp
 	s.backingUp = true
@@ -325,26 +345,65 @@ func (s *Service) BackupAll() error {
 	if running {
 		return nil
 	}
+	if err := kvPutJSON(s.ctx, s.store, nsBackupAll, "run", all); err != nil {
+		s.mu.Lock()
+		s.backingUp = false
+		s.mu.Unlock()
+		return err
+	}
 	s.background(func() {
 		defer func() {
 			s.mu.Lock()
 			s.backingUp = false
 			s.mu.Unlock()
 		}()
-		done := map[hold]bool{}
-		for _, v := range svcs {
-			h := hold{v.ClusterID, v.ProjectID}
-			if done[h] || s.ctx.Err() != nil {
-				continue
-			}
-			done[h] = true
-			_, err := s.Backup(s.ctx, v.ProjectID, v.ClusterID, "")
-			if errors.Is(err, core.ErrConflict) {
-				s.noteBackup(v, time.Time{}, "it was not backed up on request: "+err.Error())
-			}
+		if !s.awaitBegin(s.ctx) {
+			return
 		}
+		for len(all.Left) > 0 {
+			cluster, project := all.Left[0][0], all.Left[0][1]
+			// The key finds the backup a restart cut off, or that is done.
+			ctx := core.WithRequestKey(s.ctx, all.ID+"/"+cluster+"/"+project)
+			_, err := s.Backup(ctx, project, cluster, "")
+			for _, wait := range s.tm.again {
+				// Something else is under way for the project.
+				if !errors.Is(err, core.ErrConflict) || !s.sleep(s.ctx, wait) {
+					break
+				}
+				_, err = s.Backup(ctx, project, cluster, "")
+			}
+			if s.ctx.Err() != nil {
+				return // the next galactusd goes on
+			}
+			if errors.Is(err, core.ErrConflict) {
+				svcs, _, _ := s.persistent(s.ctx)
+				for _, v := range mine(svcs, project) {
+					if v.ClusterID == cluster {
+						s.noteBackup(v, time.Time{}, "it was not backed up on request: "+err.Error())
+					}
+				}
+			}
+			all.Left = all.Left[1:]
+			_ = kvPutJSON(s.ctx, s.store, nsBackupAll, "run", all)
+		}
+		_ = s.store.KVDelete(s.ctx, nsBackupAll, "run")
 	})
 	return nil
+}
+
+// recoverBackupAll goes on with a run of BackupAll that a restart cut off.
+func (s *Service) recoverBackupAll() error {
+	var all backupAll
+	err := kvGetJSON(s.ctx, s.store, nsBackupAll, "run", &all)
+	if errors.Is(err, core.ErrNotFound) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	if all.Restarts++; all.Restarts > maxRestarts {
+		return s.store.KVDelete(s.ctx, nsBackupAll, "run")
+	}
+	return s.backUpAll(all)
 }
 
 func (r *sshRemote) openRepository(ctx context.Context, t clusterMachine, creds backupCreds) (bool, error) {

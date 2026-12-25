@@ -488,6 +488,7 @@ func (a *App) build() error {
 		return fmt.Errorf("listen %s (node_listen): %w", cfg.NodeListen, err)
 	}
 	close(a.built)
+	a.Deployments.Begin()
 	return nil
 }
 

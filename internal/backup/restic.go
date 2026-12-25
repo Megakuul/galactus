@@ -146,6 +146,9 @@ func restic(ctx context.Context, r core.BackupRepository, cache string, args ...
 	case res.said == "":
 		return res, fmt.Errorf("restic ended with exit code %d", res.code)
 	}
+	if refusesRE.MatchString(res.said) {
+		return res, errors.New(res.said + core.StorageRights)
+	}
 	return res, errors.New(res.said)
 }
 
@@ -160,6 +163,8 @@ func holder(said string) string {
 }
 
 var lockRE = regexp.MustCompile(`(?s)already locked.*? by (PID \d+ on \S+) by .*lock was created at (\d+-\d+-\d+ [\d:]+)`)
+
+var refusesRE = regexp.MustCompile("(?i)" + core.StorageRefuses)
 
 var refusedRE = regexp.MustCompile(`Remove\(<.*\) failed: (?:client\.RemoveObject: )?(.*(?:[Dd]enied|authorized|orbidden|permi|403).*)`)
 

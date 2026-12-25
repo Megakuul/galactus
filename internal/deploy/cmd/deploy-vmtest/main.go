@@ -197,6 +197,7 @@ func run() error {
 	}
 	backups.UseProjects(svc)
 	svc.SetBackups(backups.ProjectRepository)
+	svc.Begin()
 
 	// follow prints the deployment's log and reports its final state.
 	follow := func(d core.Deployment, want core.DeploymentState) error {

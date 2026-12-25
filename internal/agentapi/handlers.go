@@ -112,7 +112,13 @@ func (ss *session) handleAsk(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, wire.CodeBadRequest, problem)
 		return
 	}
-	if open, err := ss.openQuestions(r.Context()); err == nil && len(open) >= ss.srv.maxOpenQuestions {
+	open, err := ss.openQuestions(r.Context())
+	// An agent that a restart cut off may not know that it asked already.
+	if i := slices.IndexFunc(open, func(q core.Question) bool { return q.Text == req.Text && slices.Equal(q.Options, req.Options) }); i >= 0 {
+		writeJSON(w, open[i])
+		return
+	}
+	if err == nil && len(open) >= ss.srv.maxOpenQuestions {
 		writeErr(w, http.StatusConflict, wire.CodeConflict, fmt.Sprintf("this session has %d unanswered questions, the most it may have; wait for answers (galactus questions) and fold new points into fewer questions", len(open)))
 		return
 	}

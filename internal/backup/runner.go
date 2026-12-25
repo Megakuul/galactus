@@ -120,6 +120,17 @@ func MaybeRun() {
 	os.Exit(0)
 }
 
+// maxCutOff is how often a backup that was cut off is made again at once.
+// Afterwards the schedule decides: it may be what brings the server down.
+const maxCutOff = 3
+
+func interrupted(n int) string {
+	if n > maxCutOff {
+		return fmt.Sprintf("the backup was interrupted %d times in a row; the next one is made as scheduled", n)
+	}
+	return "the backup was interrupted and is made again"
+}
+
 func (r *runner) secretPath() string { return filepath.Join(r.Dir, "secret.json") }
 
 func (r *runner) secret() (secretFile, error) {
@@ -164,10 +175,13 @@ func (r *runner) serve(ctx context.Context) error {
 		return fmt.Errorf("another one runs already: %w", err)
 	}
 	defer l.Close()
+	again := false
 	if err := r.publish(func(st *stateStatus) {
 		if !st.Running.IsZero() {
-			st.Running, st.LastError = time.Time{}, "the backup was interrupted"
+			st.Running, st.CutOff = time.Time{}, st.CutOff+1
+			st.LastError = interrupted(st.CutOff)
 		}
+		again = st.CutOff > 0 && st.CutOff <= maxCutOff
 	}); err != nil {
 		return err
 	}
@@ -178,6 +192,9 @@ func (r *runner) serve(ctx context.Context) error {
 			defer close(running)
 			r.backup(ctx)
 		}()
+	}
+	if again && r.mayRun() == nil {
+		start()
 	}
 	idle := time.Now()
 	for {
@@ -471,6 +488,12 @@ func (r *runner) backup(ctx context.Context) {
 	}
 	_ = r.update(func(st *stateStatus) {
 		st.Running = time.Time{}
+		if ctx.Err() != nil {
+			st.CutOff++
+			st.LastError = interrupted(st.CutOff)
+			return
+		}
+		st.CutOff = 0
 		if err != nil {
 			st.LastError = err.Error()
 			return

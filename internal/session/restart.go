@@ -211,6 +211,13 @@ func (m *Manager) jobsLeft(sessionID string) string {
 	if off.Len() > 0 {
 		text += "\nThese had not begun on a machine, or could not go on; run them again if you still need them:\n" + off.String()
 	}
+	if m.deps.Deploying != nil {
+		if s, err := m.deps.Store.GetSession(context.Background(), sessionID); err == nil {
+			if on, _ := m.deps.Deploying(context.Background(), s.ProjectID, []string{sessionID}); on {
+				text += "\nThe deployment you started goes on by itself; do not start it again. `galactus deploy-logs latest -f` follows it to its end.\n"
+			}
+		}
+	}
 	return text
 }
 

@@ -570,14 +570,14 @@ export const deploy = {
   importKey: (name, privateKey) => post('/deploy/keys/import', { name, private_key: privateKey }),
   removeKey: (id) => del(`/deploy/keys/${e(id)}`),
   list: (filter, o) => list('/deployments' + qs(filter), o),
-  start: (req) => post('/deployments', req),
+  start: (req) => create('/deployments', req),
   get: (id, o) => get(`/deployments/${e(id)}`, o),
   logs: (id, o) => text(`/deployments/${e(id)}/logs`, o),
   followLogs: (id, onChunk, o) => follow(`/deployments/${e(id)}/logs?follow=1`, onChunk, o),
   cancel: (id) => post(`/deployments/${e(id)}/cancel`),
-  rollback: (projectID, clusterID) => post('/deployments/rollback', { project_id: projectID, cluster_id: clusterID }),
+  rollback: (projectID, clusterID) => create('/deployments/rollback', { project_id: projectID, cluster_id: clusterID }),
   backups: (projectID, clusterID, o) => get('/backups' + qs({ project: projectID, cluster: clusterID }), o),
-  backupNow: (projectID, clusterID) => post('/backups', { project_id: projectID, cluster_id: clusterID }),
+  backupNow: (projectID, clusterID) => create('/backups', { project_id: projectID, cluster_id: clusterID }),
 };
 
 /** The clusters projects run in; administrators only. */
@@ -592,7 +592,7 @@ export const clusters = {
   join: (id, req) => post(`/clusters/${e(id)}/machines`, req),
   drain: (machineID, on) => post(`/clusters/machines/${e(machineID)}/drain`, { drain: on }),
   removeMachine: (machineID) => del(`/clusters/machines/${e(machineID)}`),
-  move: (serviceID, req) => post(`/clusters/services/${e(serviceID)}/move`, req),
+  move: (serviceID, req) => create(`/clusters/services/${e(serviceID)}/move`, req),
   setFailover: (serviceID, minutes) => put(`/clusters/services/${e(serviceID)}/failover`, { minutes }),
   publish: (serviceID, on) => post(`/clusters/services/${e(serviceID)}/publish`, { public: on }),
   /** Looks at a domain from outside; it can take most of a minute. */
@@ -602,7 +602,7 @@ export const clusters = {
   deleteLeftover: (serviceID) => del(`/clusters/leftovers/${e(serviceID)}`),
   logs: (serviceID, lines, o) => text(`/clusters/services/${e(serviceID)}/logs` + qs({ lines }), o),
   snapshots: (serviceID, o) => list(`/clusters/services/${e(serviceID)}/snapshots`, o),
-  restore: (serviceID, snapshotID) => post(`/clusters/services/${e(serviceID)}/restore`, { snapshot_id: snapshotID }),
+  restore: (serviceID, snapshotID) => create(`/clusters/services/${e(serviceID)}/restore`, { snapshot_id: snapshotID }),
 };
 
 export const push = {

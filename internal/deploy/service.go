@@ -55,6 +55,9 @@ type timings struct {
 	rejoin       time.Duration
 	// certTick is the pause between two looks at the certificates.
 	certTick time.Duration
+	// again are the pauses before what failed because a server could not be
+	// reached is done again.
+	again []time.Duration
 }
 
 func defaultTimings() timings {
@@ -70,6 +73,7 @@ func defaultTimings() timings {
 		installStart: time.Minute,
 		rejoin:       10 * time.Minute,
 		certTick:     time.Minute,
+		again:        []time.Duration{10 * time.Second, 30 * time.Second, time.Minute, 2 * time.Minute, 5 * time.Minute},
 	}
 }
 
@@ -157,6 +161,12 @@ type Service struct {
 	backingUp    bool
 	backupsSeen  time.Time
 
+	// began is closed when galactusd is complete (Begin). works are the moves,
+	// restores and backups under way (work.go), guarded by mu.
+	began     chan struct{}
+	beginOnce sync.Once
+	works     map[string]*work
+
 	// keepDeployments is how many finished deployments (records and logs)
 	// are kept per project and cluster; keepAudit how many audit entries per
 	// cluster. Older ones are dropped.
@@ -165,7 +175,7 @@ type Service struct {
 }
 
 // New opens the deployment service. Deployments that an earlier galactusd
-// left unfinished are settled.
+// left unfinished go on once Begin is called.
 func New(cfg config.Config, store core.Store, projects core.Projects, nodes core.Nodes, bus core.Bus) (*Service, error) {
 	dir := filepath.Join(cfg.DataDir, "deploy")
 	if err := mkPrivateDir(dir); err != nil {
@@ -189,6 +199,8 @@ func newService(cfg config.Config, store core.Store, projects core.Projects, nod
 		keepDeployments: 50, keepAudit: 5000,
 		active:       map[string]chan struct{}{},
 		runs:         map[string]*run{},
+		began:        make(chan struct{}),
+		works:        map[string]*work{},
 		clusterLocks: map[string]chan struct{}{},
 		clusterSeen:  map[string]machineSeen{},
 		clusterBusy:  map[string]bool{},
@@ -237,9 +249,9 @@ func newService(cfg config.Config, store core.Store, projects core.Projects, nod
 		s.cancel()
 		return nil, fmt.Errorf("deploy: settling interrupted installations: %w", err)
 	}
-	if err := s.recoverInterrupted(); err != nil {
+	if err := errors.Join(s.recoverInterrupted(), s.recoverWork(), s.recoverBackupAll()); err != nil {
 		s.cancel()
-		return nil, fmt.Errorf("deploy: settling interrupted deployments: %w", err)
+		return nil, fmt.Errorf("deploy: taking up what a restart cut off: %w", err)
 	}
 	s.startCluster()
 	s.startCerts()
@@ -247,7 +259,7 @@ func newService(cfg config.Config, store core.Store, projects core.Projects, nod
 }
 
 // Close stops background work. Running deployments are not failed: they stay
-// recorded as running and the next start settles them.
+// recorded as running and go on at the next start.
 func (s *Service) Close() error {
 	s.cancel()
 	s.wg.Wait()

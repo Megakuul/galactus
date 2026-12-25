@@ -1253,6 +1253,11 @@ func TestPerSessionLimits(t *testing.T) {
 			t.Fatalf("question %d: %d %+v", i, code, we)
 		}
 	}
+	// The same question again, by an agent that was cut off, is no new one.
+	var same core.Question
+	if code, we, _ := c.call(t, "POST", wire.PathQuestions, jsonBody(wire.AskRequest{Text: "q2"}), &same); code != 200 || same.ID == "" {
+		t.Errorf("asked twice: %d %+v", code, we)
+	}
 	if code, we, _ := c.call(t, "POST", wire.PathQuestions, jsonBody(wire.AskRequest{Text: "q3"}), nil); code != 409 || !strings.Contains(we.Message, "unanswered questions") {
 		t.Fatalf("third open question: %d %+v", code, we)
 	}

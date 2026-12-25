@@ -61,6 +61,9 @@ type stateStatus struct {
 	Warning     string    `json:"warning"`
 	// Running is when the backup under way began.
 	Running time.Time `json:"running"`
+	// CutOff counts how often the last backup was cut off before its end, by
+	// a restart of the server for one. It is made again then.
+	CutOff int `json:"cut_off,omitempty"`
 
 	Results map[string]result `json:"results"`
 }

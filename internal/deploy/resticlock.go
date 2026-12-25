@@ -5,6 +5,8 @@ import (
 	"encoding/hex"
 	"strings"
 	"sync"
+
+	"github.com/megakuul/galactus/internal/core"
 )
 
 // One repository serves all services and clusters, so a restic can find it
@@ -24,7 +26,7 @@ import (
 //     Then restic cannot remove its own locks either: no wait helps, and a
 //     cleanup would leave a lock that keeps everybody out.
 //   - holder, reason and lockedwhy say in words who has the lock and what went wrong.
-const resticLib = `export RESTIC_CACHE_DIR="${RESTIC_CACHE_DIR:-/var/cache/galactus-deploy/restic}"
+var resticLib = `export RESTIC_CACHE_DIR="${RESTIC_CACHE_DIR:-/var/cache/galactus-deploy/restic}"
 OUT=""; SAID=""; NODELETE=""; LOCKHOST=""
 if [ -r /etc/machine-id ]; then
   LOCKHOST="$(uname -n)-$(head -c 8 /etc/machine-id)"
@@ -60,6 +62,13 @@ lockedwhy() {
 }
 # Lines of a stack trace are indented or have no spaces.
 reason() {
+  local why
+  why=$(said)
+  printf '%s' "$why"
+  if printf '%s\n' "$why" | grep -Eqi '` + core.StorageRefuses + `'; then printf '%s' '` + core.StorageRights + `'; fi
+  echo
+}
+said() {
   printf '%s\n' "$SAID" | sed -e '/^[[:space:]]/d' -e '/ /!d' -e 's/.*"message":"\([^"]*\)".*/\1/' -e 's/^\(Fatal: \)*//' -e 's/\\n.*//' -e 's#://[^/@ ]*@#://#g' -e '/^[[:space:]]*$/d' | tail -n 1 | cut -c 1-400
 }
 locked() {

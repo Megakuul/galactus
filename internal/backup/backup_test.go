@@ -634,3 +634,37 @@ func TestDue(t *testing.T) {
 		}
 	}
 }
+
+// A backup that the end of its process cut off is made again at the next
+// start, though not for ever, and without a schedule as well.
+func TestStateBackupCutOff(t *testing.T) {
+	needRestic(t)
+	for cut, again := range map[int]bool{0: true, maxCutOff: false} {
+		w := newWorld(t, nil)
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			for ctx.Err() == nil {
+				_ = w.run.serve(ctx)
+			}
+		}()
+		_, _, err := w.Configure(context.Background(), core.BackupOfState, core.BackupChange{Repository: filepath.Join(t.TempDir(), "repo"), Schedule: "daily"})
+		if err == nil {
+			err = w.Confirm(context.Background())
+		}
+		cancel()
+		<-done
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Killed in the middle: it still says that it runs.
+		if err := w.run.update(func(st *stateStatus) { st.Running, st.CutOff = time.Now(), cut }); err != nil {
+			t.Fatal(err)
+		}
+		w.serve()
+		if b := w.settled(); (b.LastError == "") != again || b.LastSuccess.IsZero() == again {
+			t.Errorf("after %d: %+v", cut, b)
+		}
+	}
+}

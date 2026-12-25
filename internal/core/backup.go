@@ -128,3 +128,11 @@ type BackupSummary struct {
 	// Attention: it failed, is overdue or waits for a confirmation.
 	Attention bool `json:"attention"`
 }
+
+// StorageRefuses matches, whatever the case, what a storage says to access keys
+// that are wrong or lack a right. StorageRights says what to do then. Neither
+// has a quote: both are used in scripts too.
+const (
+	StorageRefuses = `access ?denied|invalidaccesskey|access key id you provided|signaturedoesnotmatch|signature we calculated|403 forbidden`
+	StorageRights  = `. The storage refuses the access keys. Check them in Settings > Backups; on S3 they need s3:ListBucket and s3:GetBucketLocation for the bucket, and s3:GetObject, s3:PutObject and s3:DeleteObject for its objects. The next backup then works by itself`
+)

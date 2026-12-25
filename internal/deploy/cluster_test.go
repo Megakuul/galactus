@@ -111,6 +111,9 @@ func (f *fakeRemote) clusterBuild(ctx context.Context, t clusterMachine, _, comm
 func (f *fakeRemote) clusterTidy(context.Context, clusterMachine, string, string) {}
 
 func (f *fakeRemote) clusterHealth(ctx context.Context, t clusterMachine, p healthProbe, log io.Writer) error {
+	if err := f.pause(ctx, "health"); err != nil {
+		return err
+	}
 	c := &f.cluster
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -145,7 +148,10 @@ func (f *fakeRemote) clusterStop(_ context.Context, t clusterMachine, id string,
 	return c.reach(t)
 }
 
-func (f *fakeRemote) clusterCopyState(_ context.Context, from, to clusterMachine, id string, _ io.Writer) error {
+func (f *fakeRemote) clusterCopyState(ctx context.Context, from, to clusterMachine, id string, _ io.Writer) error {
+	if err := f.pause(ctx, "copy"); err != nil {
+		return err
+	}
 	c := &f.cluster
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -677,6 +683,7 @@ func TestClusterDrain(t *testing.T) {
 }
 
 // What was cut off by a restart goes back to what is recorded.
+// A deployment that a restart cuts off in the middle goes on.
 func TestClusterRestart(t *testing.T) {
 	w := newClusterWorld(t, 0, "a")
 	w.up("proj1")
@@ -698,11 +705,14 @@ func TestClusterRestart(t *testing.T) {
 	w.svc.Close()
 	w.set(func(c *fakeCluster) { c.block = nil })
 	w.start()
-	if d = w.wait(d.ID); d.State != core.DeployFailed || !strings.Contains(d.Error, "restarted") {
-		t.Errorf("%+v", d)
+	if d = w.wait(d.ID); d.State != core.DeployLive || d.Error != "" || d.Commit != commit {
+		t.Errorf("%+v\n%s", d, w.log(d.ID))
 	}
-	if v, _ := w.at("web"); v.Commit == commit {
-		t.Error("the unfinished version is recorded")
+	if v, _ := w.at("web"); v.Commit != commit || v.DeploymentID != d.ID {
+		t.Errorf("recorded: %+v", v)
+	}
+	if s := w.log(d.ID); !strings.Contains(s, "it goes on") || strings.Contains(s, "FAILED") {
+		t.Error(s)
 	}
 	if d := w.up("proj1"); d.State != core.DeployLive {
 		t.Error(w.log(d.ID))
