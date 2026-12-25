@@ -82,7 +82,7 @@ async function kinds() {
 }
 
 // Payload per docs/API.md: {title, body, url, tag, kind, project_id,
-// session_id, question_id, deployment_id}; url is a UI path.
+// session_id, question_id, deployment_id, close}; url is a UI path.
 function describe(data) {
   if (!data || typeof data !== 'object') {
     return { title: 'Galactus', body: typeof data === 'string' ? data : '', url: '/', tag: '', kind: '' };
@@ -103,13 +103,23 @@ function describe(data) {
   return { title: data.title || 'Galactus', body: data.body || '', url, tag: data.tag || '', kind: data.kind || '' };
 }
 
+// Takes notifications off the screen whose matter is settled, by their tags.
+async function closeSettled(tags) {
+  for (const tag of tags) {
+    for (const n of await self.registration.getNotifications({ tag })) n.close();
+  }
+}
+
 self.addEventListener('push', (event) => {
   let data = null;
   if (event.data) {
     try { data = event.data.json(); } catch { data = event.data.text(); }
   }
+  const settled = data && Array.isArray(data.close) ? data.close.filter((t) => t && typeof t === 'string') : [];
   const n = describe(data);
   event.waitUntil((async () => {
+    await closeSettled(settled).catch(() => {});
+    if (settled.length && !data.title) return;
     const enabled = await kinds();
     // Browsers require a visible notification for every push, so a muted
     // kind is shown silently and without interrupting rather than dropped.

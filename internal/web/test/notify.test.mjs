@@ -35,3 +35,49 @@ test('what worked is no notification, unless it is switched on', async () => {
   await settled();
   assert.ok(!ids().includes('turn'));
 });
+
+test('a notification goes when its matter is settled', async () => {
+  data.notifications.set([]);
+  const now = '2026-12-25T10:00:00Z';
+  const later = '2026-12-25T11:00:00Z';
+  const failed = { id: 's1', state: 'failed' };
+  const old = { id: 'd1', project_id: 'p', cluster_id: 'c', state: 'failed', started_at: now };
+  data.questions.upsert({ id: 'q1' });
+  data.questions.upsert({ id: 'q2' });
+  data.sessions.upsert(failed);
+  data.accounts.upsert({ id: 'a1', needs_login: true });
+  data.guardReports.upsert({ id: 'g1' });
+  data.deployments.upsert(old);
+  const all = ['q:q1', 'q:q2', `fail:s1:${now}`, `login:a1:1`, 'guard:g1', 'dep:d1:failed', 'other'];
+  for (const id of all) data.notify({ id, kind: 'x', title: id, tone: 'danger' });
+  await settled();
+  assert.deepEqual(ids().toReversed(), all);
+
+  // Not known here, and not loaded either: that says nothing.
+  assert.equal(data.matter('question', 'nowhere'), 'unknown');
+  data.questions.remove('q1');
+  data.stateOf('questions').set({ status: 'ready', error: null });
+  await settled();
+  assert.deepEqual(ids().toReversed(), all.slice(1));
+  assert.equal(data.matter('question', 'q1'), 'gone');
+
+  // Any other change of the session leaves it.
+  data.sessions.upsert({ ...failed, title: 'renamed' });
+  data.deployments.upsert({ ...old, id: 'd0', state: 'live', started_at: '2026-12-25T09:00:00Z' });
+  await settled();
+  assert.ok(ids().includes(`fail:s1:${now}`) && ids().includes('dep:d1:failed'));
+
+  data.sessions.upsert({ ...failed, state: 'running' });
+  data.accounts.upsert({ id: 'a1', needs_login: false });
+  data.guardReports.upsert({ id: 'g1', closed_at: later });
+  data.deployments.upsert({ ...old, id: 'd2', state: 'live', started_at: later });
+  await settled();
+  assert.deepEqual(ids().toReversed(), ['q:q2', 'other']);
+
+  // Answered in this browser: at once, before the server has it.
+  const answered = data.answerQuestion({ id: 'q2' }, 'yes').catch(() => {});
+  assert.equal(data.matter('question', 'q2'), 'over');
+  await settled();
+  assert.deepEqual(ids(), ['other']);
+  await answered;
+});

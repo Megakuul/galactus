@@ -20,7 +20,7 @@ import { scope } from './core/store.js';
 import { toast, menu, errorBox, empty } from './ui/kit.js';
 import { openPalette } from './ui/palette.js';
 import { openShortcuts, bindShortcuts } from './ui/shortcuts.js';
-import { openNotifications, syncNotifyPrefs } from './ui/notify.js';
+import { openNotifications, syncNotifyPrefs, syncPush, closeSettled } from './ui/notify.js';
 import { openChat, toggleChat, disposeChat } from './ui/chat.js';
 import { requestReauth } from './ui/reauth.js';
 import * as presence from './ui/presence.js';
@@ -177,6 +177,19 @@ function buildChrome() {
     }, 4000);
   }, { immediate: true });
 
+  // A toast goes with its notification: once the matter is settled there is
+  // nothing left to open.
+  const toasts = new Map();
+  s.on(data.notifications, (list) => {
+    const listed = new Set(list.map((n) => n.id));
+    for (const [id, close] of toasts) if (!listed.has(id)) { toasts.delete(id); close(); }
+  });
+  let closing = null;
+  const closeSoon = () => { if (!closing) closing = setTimeout(() => { closing = null; closeSettled(); }, 500); };
+  for (const m of data.matters) s.on(m, closeSoon);
+  s.listen(document, 'visibilitychange', () => { if (!document.hidden) closeSoon(); });
+  s.add(() => clearTimeout(closing));
+
   s.add(data.onNotify((n) => {
     if (prefs.notifyKinds.value[n.kind] === false) return;
     // Something arrived: one soft chime (rate-limited, and never the tone
@@ -184,7 +197,8 @@ function buildChrome() {
     sound.chime();
     // No toast for the screen the user is already looking at.
     if (n.url && location.pathname === n.url && !document.hidden) { data.markRead(n.id); return; }
-    toast({ title: n.title, body: n.body }, { tone: n.tone || 'info', sound: false, action: n.url ? { label: 'Open', run: () => { data.markRead(n.id); navigate(n.url); } } : undefined });
+    toasts.get(n.id)?.();
+    toasts.set(n.id, toast({ title: n.title, body: n.body }, { tone: n.tone || 'info', sound: false, action: n.url ? { label: 'Open', run: () => { data.markRead(n.id); navigate(n.url); } } : undefined }));
   }));
 
   s.add(() => { rail.remove(); tabbar.remove(); askBtn.remove(); offline.remove(); diskBar.remove(); });
@@ -331,6 +345,7 @@ async function enter(user) {
   data.need('disk').catch(() => {});
   data.need('projects', 'questions').catch(() => {});
   syncNotifyPrefs();
+  syncPush();
 }
 
 function leave() {

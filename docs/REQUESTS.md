@@ -681,9 +681,17 @@ backups, and go back when something does not run afterwards (D125,
 command there once. For a new kernel they restart at night, as the owner
 answered. What was tested is in `docs/STATUS.md`.
 
+### Written down as an idea, started 2026-12-25 (settled notifications)
+notifications about e.g. a question should disappear when I answered the question. Notifications serve a very important job: DONT DO ALERT FATIGUE... and they are doing it right now
+
+**Audit:** [x] Notifications about questions, sessions, logins, reports and
+deployments go when the matter is settled: in the console, as toasts and as
+system notifications, on other devices too (D126). Limits and what was tested
+are in `docs/STATUS.md`.
+
 ### Written down as an idea, started 2026-12-25 (domains behind Cloudflare)
 deployment if I point my domain at the records of the hetzner nodes something weird happens: it reports points elsewhere BUT... i point it to cloudflare proxy... the check is to simple there... ti must check if it can get a letsencrypt http01 request to check if it can get a certificate not otherwise
 
 **Audit:** [x] Each address of a domain is asked what Let's Encrypt asks, and
-that alone decides (D126, `docs/cluster.md`, "Domains"). [ ] Not yet used with
+that alone decides (D127, `docs/cluster.md`, "Domains"). [ ] Not yet used with
 the real Cloudflare. What was tested is in `docs/STATUS.md`.

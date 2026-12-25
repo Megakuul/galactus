@@ -2,9 +2,10 @@
 // push subscription, and handing the per-kind switches to the service
 // worker, which cannot read localStorage.
 
-import { h, icon } from '../core/dom.js';
+import { h, icon, mount } from '../core/dom.js';
 import * as api from '../core/api.js';
 import * as data from '../core/data.js';
+import * as sse from '../core/sse.js';
 import * as prefs from '../core/prefs.js';
 import { vapidKey } from '../lib/b64url.js';
 import { sheet, empty, timeEl, button } from './kit.js';
@@ -41,8 +42,40 @@ export async function enablePush() {
   const { public_key: key } = await api.push.key();
   if (!key) throw new Error('The server has no push key configured.');
   const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: vapidKey(key) });
-  await api.push.subscribe(sub.toJSON());
+  await tellServer(sub);
   await syncNotifyPrefs();
+}
+
+/** `close`: the worker can take notifications off the screen. This page came
+ *  from it if it controls the page, so it is as new as the page is. */
+const tellServer = (sub) => api.push.subscribe({ ...sub.toJSON(), close: !!navigator.serviceWorker.controller });
+
+/** Repeats this browser's subscription, so that the server knows what its
+ *  worker can do since the last update. */
+export async function syncPush() {
+  try {
+    if (await pushState() !== 'on') return;
+    const reg = await navigator.serviceWorker.getRegistration();
+    await tellServer(await reg.pushManager.getSubscription());
+  } catch { /* the next start tries again */ }
+}
+
+/** Takes this device's system notifications off the screen whose matter is
+ *  settled. The server does it by push too, but may not always. */
+export async function closeSettled() {
+  if (!('serviceWorker' in navigator)) return;
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    if (!reg || !reg.getNotifications) return;
+    for (const n of await reg.getNotifications()) {
+      const cut = n.tag.indexOf('-');
+      const how = cut > 0 ? data.matter(n.tag.slice(0, cut), n.tag.slice(cut + 1)) : 'unknown';
+      // A push can be faster than the live stream: what is new, or came while
+      // the stream was down, may only not have arrived here yet.
+      const missing = how === 'gone' && sse.status.value === 'live' && Date.now() - n.timestamp > 10_000;
+      if (how === 'over' || missing) n.close();
+    }
+  } catch { /* not supported here */ }
 }
 
 export async function disablePush() {
@@ -55,23 +88,28 @@ export async function disablePush() {
 
 const KIND_ICON = { question: 'question', session: 'agents', pull_request: 'pr', deployment: 'rocket', account: 'key', guard: 'shield' };
 
-/** The notification centre: what happened recently, newest first. */
+/** The notification centre: what happened recently, newest first. What gets
+ *  settled while it is open leaves it. */
 export function openNotifications() {
-  return sheet({ title: 'Notifications', side: true, focus: false, onClose: () => data.markAllRead() }, () => {
-    const list = data.notifications.value;
-    if (!list.length) {
-      return empty('bell', 'Nothing to report', 'Questions, failures, usage limits and lost logins show up here while Galactus is open. Turn on push in your profile to get them when it is closed.',
-        button('Notification settings', { href: '/profile#notifications', size: 'sm' }), { compact: false });
-    }
-    const rows = list.map((n) => h('a', { class: 'row', href: n.url || '/' },
+  let stop = () => {};
+  return sheet({ title: 'Notifications', side: true, focus: false, onClose: () => { stop(); data.markAllRead(); } }, () => {
+    const body = h('div');
+    const clear = h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: (e) => { data.notifications.set([]); e.target.closest('dialog').close(); } }, 'Clear');
+    const row = (n) => h('a', { class: 'row', href: n.url || '/' },
       h('span', { class: 'note-ic', dataset: { tone: n.tone || '' } }, icon(KIND_ICON[n.kind] || 'bell')),
       h('div', { class: 'row-body' },
         h('div', { class: 'row-title' }, n.title),
         n.body ? h('div', { class: 'row-sub' }, n.body) : null),
-      h('div', { class: 'row-trail' }, h('span', { class: 'row-meta' }, timeEl(n.time)), n.read ? null : h('span', { class: 'unread-dot', title: 'New' }))));
-    return {
-      body: h('div', { class: 'list notify-list' }, rows),
-      headActions: h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: (e) => { data.notifications.set([]); e.target.closest('dialog').close(); } }, 'Clear'),
+      h('div', { class: 'row-trail' }, h('span', { class: 'row-meta' }, timeEl(n.time)), n.read ? null : h('span', { class: 'unread-dot', title: 'New' })));
+    const draw = () => {
+      const list = data.notifications.value;
+      clear.hidden = !list.length;
+      mount(body, list.length ? h('div', { class: 'list notify-list' }, list.map(row))
+        : empty('bell', 'Nothing to report', 'Questions, failures, usage limits and lost logins show up here while Galactus is open, until they are settled. Turn on push in your profile to get them when it is closed.',
+          button('Notification settings', { href: '/profile#notifications', size: 'sm' }), { compact: false }));
     };
+    draw();
+    stop = data.notifications.subscribe(draw);
+    return { body, headActions: clear };
   });
 }

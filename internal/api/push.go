@@ -9,10 +9,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -34,6 +36,16 @@ const (
 	// Push services accept about 4 KiB of ciphertext; the texts are cut so
 	// the JSON stays far below that.
 	maxPushBody = 300
+
+	// A push that only takes notifications off the screen shows nothing.
+	// Browsers allow few of those: Chrome and Firefox count them, Apple ends
+	// the subscription. So they are collected for a moment, kept below a
+	// number per day and never sent to Apple; what is held back goes along
+	// with the next notification, which closes it for free.
+	pushCloseDelay  = 30 * time.Second
+	maxClosesPerDay = 6
+	maxOwedCloses   = 40
+	applePushDomain = "push.apple.com"
 )
 
 type vapidKeys struct {
@@ -52,22 +64,28 @@ type pushSubscription struct {
 	// see. Empty for a subscription from before there were users, which was
 	// the owner's.
 	User string `json:"user,omitempty"`
+	// Close says that the service worker there knows pushPayload.Close. An
+	// older one would show such a push as an empty notification.
+	Close bool `json:"close,omitempty"`
 }
 
 // pushPayload is what the UI's service worker receives in a push event.
 // title, body and tag are for showNotification; url is a path inside the UI
 // to open on click; kind and the IDs are there for a UI that wants to
-// decide the target itself.
+// decide the target itself. close lists the tags of notifications whose
+// matter is settled; without a title there is nothing to show besides.
 type pushPayload struct {
-	Title        string `json:"title"`
-	Body         string `json:"body"`
-	URL          string `json:"url"`
-	Tag          string `json:"tag"`
-	Kind         string `json:"kind"`
+	Title        string `json:"title,omitempty"`
+	Body         string `json:"body,omitempty"`
+	URL          string `json:"url,omitempty"`
+	Tag          string `json:"tag,omitempty"`
+	Kind         string `json:"kind,omitempty"`
 	ProjectID    string `json:"project_id,omitempty"`
 	SessionID    string `json:"session_id,omitempty"`
 	QuestionID   string `json:"question_id,omitempty"`
 	DeploymentID string `json:"deployment_id,omitempty"`
+
+	Close []string `json:"close,omitempty"`
 
 	urgency webpush.Urgency
 }
@@ -89,6 +107,14 @@ type pusher struct {
 	seenDeploy      map[string]core.DeploymentState
 	seenDeployOrder []string
 
+	// What was announced and is not settled. Only the bus loop uses them.
+	lostLogins map[string]bool     // account ID
+	failedOnto map[string][]string // project and cluster -> tags of failed deployments
+	closeDelay time.Duration
+	closing    bool                   // closes are being collected (mu)
+	owed       map[string][]string    // subscription key -> tags to close there (mu)
+	closesSent map[string][]time.Time // subscription key -> pushes that only closed (mu)
+
 	sem chan struct{}
 }
 
@@ -99,6 +125,11 @@ func newPusher(s *Server) (*pusher, error) {
 		lastState:  map[string]core.SessionState{},
 		seenQ:      map[string]struct{}{},
 		seenDeploy: map[string]core.DeploymentState{},
+		lostLogins: map[string]bool{},
+		failedOnto: map[string][]string{},
+		closeDelay: pushCloseDelay,
+		owed:       map[string][]string{},
+		closesSent: map[string][]time.Time{},
 		sem:        make(chan struct{}, 8),
 	}
 	// The VAPID "sub" claim tells the push service whom to contact; it must
@@ -230,12 +261,18 @@ func (p *pusher) handleSubscribe(w http.ResponseWriter, r *http.Request) {
 		p.s.writeErr(w, r, err)
 		return
 	}
-	if _, exists := all[key]; !exists && len(all) >= maxPushSubscriptions {
+	old, exists := all[key]
+	if !exists && len(all) >= maxPushSubscriptions {
 		httpError(w, http.StatusConflict, "too many push subscriptions; unsubscribe a device first")
 		return
 	}
 	sub.CreatedAt = p.s.now()
 	sub.User = currentUser(r).ID
+	// The console repeats its subscription at every start.
+	var before pushSubscription
+	if exists && json.Unmarshal(old, &before) == nil && before.User == sub.User && !before.CreatedAt.IsZero() {
+		sub.CreatedAt = before.CreatedAt
+	}
 	b, _ := json.Marshal(sub)
 	if err := p.s.deps.Store.KVPut(r.Context(), nsPushSubs, key, b); err != nil {
 		p.s.writeErr(w, r, err)
@@ -265,7 +302,7 @@ func (p *pusher) handleUnsubscribe(w http.ResponseWriter, r *http.Request) {
 // ----------------------------------------------------------------- notifier
 
 func (p *pusher) start() {
-	ch, cancel := p.s.deps.Bus.Subscribe(core.TopicQuestion, core.TopicSessionState, core.TopicDeployment, core.TopicAccountLogin, core.TopicGuard)
+	ch, cancel := p.s.deps.Bus.Subscribe(core.TopicQuestion, core.TopicSessionState, core.TopicDeployment, core.TopicAccount, core.TopicAccountLogin, core.TopicGuard)
 	p.s.wg.Add(1)
 	go func() {
 		defer p.s.wg.Done()
@@ -277,6 +314,18 @@ func (p *pusher) start() {
 			case m, ok := <-ch:
 				if !ok {
 					return
+				}
+				if tags := p.settled(m); len(tags) > 0 {
+					p.s.wg.Add(1)
+					go func() {
+						defer p.s.wg.Done()
+						p.owe(tags, m)
+					}()
+				}
+				// Every change of an account comes by here; a lost login is
+				// announced on its own topic.
+				if m.Topic == core.TopicAccount {
+					continue
 				}
 				n := p.notification(m)
 				if n == nil {
@@ -516,29 +565,241 @@ func (p *pusher) title(what, projectID string) string {
 	return proj.Name + ": " + what
 }
 
-// send delivers one notification to every subscription and forgets the
-// subscriptions the push service reports as gone.
-func (p *pusher) send(n *pushPayload, m core.Message) {
+// settled returns the tags of the notifications that a bus message makes
+// pointless: the question was answered, the session works again, somebody
+// logged in, the report was closed, a later deployment got through. It must
+// see a message before notification does, which records the new state.
+func (p *pusher) settled(m core.Message) []string {
+	switch v := deref(m.Payload).(type) {
+	case core.Question:
+		if v.Answered && v.ID != "" {
+			return []string{"question-" + v.ID}
+		}
+	case core.Session:
+		p.mu.Lock()
+		prev := p.lastState[v.ID]
+		p.mu.Unlock()
+		if told(prev) && !told(v.State) {
+			return []string{"session-" + v.ID}
+		}
+	case core.Account:
+		if v.NeedsLogin {
+			if m.Topic == core.TopicAccountLogin {
+				p.lostLogins[v.ID] = true
+			}
+		} else if p.lostLogins[v.ID] {
+			delete(p.lostLogins, v.ID)
+			return []string{"login-" + v.ID}
+		}
+	case core.GuardReport:
+		if v.ID != "" && !v.Closed.IsZero() {
+			return []string{"guard-" + v.ID}
+		}
+	case core.Deployment:
+		onto, tag := v.ProjectID+"/"+v.ClusterID, "deployment-"+v.ID
+		var tags []string
+		if v.State == core.DeployLive || v.State == core.DeployRolledBack {
+			for _, t := range p.failedOnto[onto] {
+				if t != tag {
+					tags = append(tags, t)
+				}
+			}
+			delete(p.failedOnto, onto)
+		}
+		if (v.State == core.DeployFailed || v.State == core.DeployRolledBack) && v.ID != "" && !slices.Contains(p.failedOnto[onto], tag) {
+			p.failedOnto[onto] = newest(append(p.failedOnto[onto], tag))
+		}
+		return tags
+	}
+	return nil
+}
+
+// told reports whether a session in this state was worth a notification.
+func told(st core.SessionState) bool {
+	return st == core.SessionFailed || st == core.SessionLimited
+}
+
+// deref is the payload of a bus message by value; publishers send either.
+func deref(payload any) any {
+	switch v := payload.(type) {
+	case *core.Question:
+		if v != nil {
+			return *v
+		}
+	case *core.Session:
+		if v != nil {
+			return *v
+		}
+	case *core.Deployment:
+		if v != nil {
+			return *v
+		}
+	case *core.Account:
+		if v != nil {
+			return *v
+		}
+	}
+	return payload
+}
+
+func newest(tags []string) []string {
+	return tags[max(0, len(tags)-maxOwedCloses):]
+}
+
+// owe notes the notifications to take off the screens of everybody who got
+// them, and has them closed after a moment.
+func (p *pusher) owe(tags []string, m core.Message) {
+	ctx, cancel := context.WithTimeout(p.s.ctx, pushSendTimeout)
+	defer cancel()
+	subs, err := p.recipients(ctx, m)
+	if err != nil {
+		p.s.log.Warn("api: listing push subscriptions failed", "err", err)
+		return
+	}
+	q, isQuestion := deref(m.Payload).(core.Question)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for key, sub := range subs {
+		// A device that joined after the question was never told of it.
+		if !sub.Close || isQuestion && q.AskedAt.Before(sub.CreatedAt) && !q.AskedAt.IsZero() {
+			continue
+		}
+		p.owed[key] = newest(append(p.owed[key], tags...))
+	}
+	if len(p.owed) == 0 || p.closing {
+		return
+	}
+	p.closing = true
+	p.s.wg.Add(1)
+	go func() {
+		defer p.s.wg.Done()
+		select {
+		case <-p.s.ctx.Done():
+		case <-time.After(p.closeDelay):
+			p.sendCloses()
+		}
+	}()
+}
+
+// takeOwed hands over what is to be closed at a subscription.
+func (p *pusher) takeOwed(key string) []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	tags := p.owed[key]
+	delete(p.owed, key)
+	return tags
+}
+
+// giveBack keeps for later what did not arrive.
+func (p *pusher) giveBack(key string, tags []string) {
+	if len(tags) == 0 {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.owed[key] = newest(append(slices.Clone(tags), p.owed[key]...))
+}
+
+// mayClose reports whether a subscription can take a push that shows nothing,
+// and counts it.
+func (p *pusher) mayClose(key string, sub pushSubscription) bool {
+	host := endpointHost(sub.Endpoint)
+	if host == applePushDomain || strings.HasSuffix(host, "."+applePushDomain) {
+		return false
+	}
+	now := p.s.now()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	sent := slices.DeleteFunc(p.closesSent[key], func(t time.Time) bool { return now.Sub(t) >= 24*time.Hour })
+	ok := len(sent) < maxClosesPerDay
+	if ok {
+		sent = append(sent, now)
+	}
+	p.closesSent[key] = sent
+	return ok
+}
+
+// sendCloses closes what is owed, where a push that shows nothing is allowed.
+func (p *pusher) sendCloses() {
 	ctx, cancel := context.WithTimeout(p.s.ctx, 2*pushSendTimeout)
 	defer cancel()
+	p.mu.Lock()
+	p.closing = false
+	p.mu.Unlock()
 	all, err := p.s.deps.Store.KVList(ctx, nsPushSubs)
 	if err != nil {
 		p.s.log.Warn("api: listing push subscriptions failed", "err", err)
 		return
 	}
-	if len(all) == 0 {
-		return
+	p.mu.Lock()
+	keys := slices.Collect(maps.Keys(p.owed))
+	for key := range p.closesSent {
+		if _, ok := all[key]; !ok {
+			delete(p.closesSent, key)
+		}
 	}
-	msg, err := json.Marshal(n)
-	if err != nil {
-		return
-	}
-	// The Topic header lets the push service replace an undelivered message
-	// with a newer one for the same thing. At most 32 base64url characters.
-	sum := sha256.Sum256([]byte(n.Tag))
-	topic := base64.RawURLEncoding.EncodeToString(sum[:18])
-
+	p.mu.Unlock()
 	var wg sync.WaitGroup
+	for _, key := range keys {
+		var sub pushSubscription
+		raw, ok := all[key]
+		if !ok || json.Unmarshal(raw, &sub) != nil {
+			p.takeOwed(key) // the device is gone
+			continue
+		}
+		if !p.mayClose(key, sub) {
+			continue
+		}
+		tags := p.takeOwed(key)
+		if len(tags) == 0 {
+			continue
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			// Under the topic of the last one, a notification that still waits
+			// at the push service is replaced and never shown.
+			if !p.deliver(ctx, key, sub, pushPayload{Close: tags, urgency: webpush.UrgencyNormal}, tags[len(tags)-1]) {
+				p.giveBack(key, tags)
+			}
+		}()
+	}
+	wg.Wait()
+}
+
+// send delivers one notification to every subscription, along with what is to
+// be closed there.
+func (p *pusher) send(n *pushPayload, m core.Message) {
+	ctx, cancel := context.WithTimeout(p.s.ctx, 2*pushSendTimeout)
+	defer cancel()
+	subs, err := p.recipients(ctx, m)
+	if err != nil {
+		p.s.log.Warn("api: listing push subscriptions failed", "err", err)
+		return
+	}
+	var wg sync.WaitGroup
+	for key, sub := range subs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			out := *n
+			out.Close = p.takeOwed(key)
+			if !p.deliver(ctx, key, sub, out, n.Tag) {
+				p.giveBack(key, out.Close)
+			}
+		}()
+	}
+	wg.Wait()
+}
+
+// recipients are the subscriptions of the users who may see a bus message, by
+// their key in the store. Unusable ones are removed.
+func (p *pusher) recipients(ctx context.Context, m core.Message) (map[string]pushSubscription, error) {
+	all, err := p.s.deps.Store.KVList(ctx, nsPushSubs)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]pushSubscription, len(all))
 	for key, raw := range all {
 		var sub pushSubscription
 		if json.Unmarshal(raw, &sub) != nil || p.validEndpoint(sub.Endpoint) != nil {
@@ -555,41 +816,52 @@ func (p *pusher) send(n *pushPayload, m core.Message) {
 				continue
 			}
 		}
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			sctx, scancel := context.WithTimeout(ctx, pushSendTimeout)
-			defer scancel()
-			res, err := webpush.SendNotificationWithContext(sctx, msg, &webpush.Subscription{
-				Endpoint: sub.Endpoint,
-				Keys:     webpush.Keys{Auth: sub.Keys.Auth, P256dh: sub.Keys.P256dh},
-			}, &webpush.Options{
-				HTTPClient:      p.client,
-				Subscriber:      p.subscriber,
-				VAPIDPublicKey:  p.keys.Public,
-				VAPIDPrivateKey: p.keys.Private,
-				TTL:             pushTTL,
-				Urgency:         n.urgency,
-				Topic:           topic,
-			})
-			if err != nil {
-				p.s.log.Warn("api: push failed", "host", endpointHost(sub.Endpoint), "err", err)
-				return
-			}
-			_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 4<<10))
-			_ = res.Body.Close()
-			switch {
-			case res.StatusCode == http.StatusNotFound || res.StatusCode == http.StatusGone:
-				// The browser unsubscribed or the subscription expired.
-				if err := p.s.deps.Store.KVDelete(ctx, nsPushSubs, key); err != nil {
-					p.s.log.Warn("api: removing dead push subscription failed", "err", err)
-				}
-			case res.StatusCode >= 300:
-				p.s.log.Warn("api: push service refused notification", "host", endpointHost(sub.Endpoint), "status", res.StatusCode)
-			}
-		}()
+		out[key] = sub
 	}
-	wg.Wait()
+	return out, nil
+}
+
+// deliver sends one push and reports whether the push service took it. A
+// subscription it reports as gone is forgotten.
+func (p *pusher) deliver(ctx context.Context, key string, sub pushSubscription, n pushPayload, tag string) bool {
+	msg, err := json.Marshal(n)
+	if err != nil {
+		return false
+	}
+	// The Topic header lets the push service replace an undelivered message
+	// with a newer one for the same thing. At most 32 base64url characters.
+	sum := sha256.Sum256([]byte(tag))
+	ctx, cancel := context.WithTimeout(ctx, pushSendTimeout)
+	defer cancel()
+	res, err := webpush.SendNotificationWithContext(ctx, msg, &webpush.Subscription{
+		Endpoint: sub.Endpoint,
+		Keys:     webpush.Keys{Auth: sub.Keys.Auth, P256dh: sub.Keys.P256dh},
+	}, &webpush.Options{
+		HTTPClient:      p.client,
+		Subscriber:      p.subscriber,
+		VAPIDPublicKey:  p.keys.Public,
+		VAPIDPrivateKey: p.keys.Private,
+		TTL:             pushTTL,
+		Urgency:         n.urgency,
+		Topic:           base64.RawURLEncoding.EncodeToString(sum[:18]),
+	})
+	if err != nil {
+		p.s.log.Warn("api: push failed", "host", endpointHost(sub.Endpoint), "err", err)
+		return false
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 4<<10))
+	_ = res.Body.Close()
+	switch {
+	case res.StatusCode == http.StatusNotFound || res.StatusCode == http.StatusGone:
+		// The browser unsubscribed or the subscription expired.
+		if err := p.s.deps.Store.KVDelete(ctx, nsPushSubs, key); err != nil {
+			p.s.log.Warn("api: removing dead push subscription failed", "err", err)
+		}
+	case res.StatusCode >= 300:
+		p.s.log.Warn("api: push service refused notification", "host", endpointHost(sub.Endpoint), "status", res.StatusCode)
+		return false
+	}
+	return true
 }
 
 // endpointHost is what is logged about a subscription: the full endpoint
