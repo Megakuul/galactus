@@ -13,7 +13,7 @@ off, its service without data ran elsewhere after 201 s; one with data came back
 from the backup when told to; a base system update was applied and a broken one
 taken back.
 
-### Corrections of 2026-12-25 (D134 to D147): what was run
+### Corrections of 2026-12-25 (D135 to D148): what was run
 
 - Go tests of every package that was touched and the console's tests; the tests
   that need bubblewrap only where the note below says so.
@@ -22,11 +22,11 @@ taken back.
   cluster, of Fleet and of the security reports were **not** looked at.
 - Limits of a session: worked out in the generated NixOS configuration, and the
   VM test `vm-sandbox-probe`. No session was driven into its limit.
-- **Failover of services with data** (D141): against fake servers only. The test
+- **Failover of services with data** (D142): against fake servers only. The test
   with virtual servers has a part for it that has not run to its end, because the
   machine with KVM needs its helper updated first. Run `checks.cluster` before
   relying on it.
-- Own domains (D147): a real Caddy with a test authority; one run of the virtual
+- Own domains (D148): a real Caddy with a test authority; one run of the virtual
   servers switched all three to the shared certificate.
 - Not tried: linking on GitHub.com, moving to another Claude account at a real
   limit, a real false alarm of the guard, the link for a new passkey.
@@ -143,7 +143,7 @@ shared account, a member's job on a shared node. Limits to know:
   as who pushed and who opened the pull request. The commits name the person
   who asked, if they set that up.
 - Deploying is for administrators and maintainers, in the console and through
-  an agent (D134).
+  an agent (D135).
 - A preview that was opened stays open in that browser until its login
   ends, also if the share is withdrawn in between.
 - Sessions started by the installation itself (Discord bot) are not tied to
@@ -1228,3 +1228,42 @@ beside the same tests on `main`: nothing else fails that does not fail there.
 - Discord with the fake API only.
 - An answer given after a handoff reaches the session that goes on
   (`TestFollowUpAnswerAfterHandoff`).
+
+### What the user really wants (D134): what was run
+
+Three real requests that had to be corrected later were given to fresh sessions
+of the real Claude Code (Opus 5.6, effort medium) through a whole control plane,
+in the user's words and without a hint, with two Ultra accounts (35 %/55 % and
+20 %/48 % used) and a Pro (5 %/30 %). "Without" is Galactus before this change.
+`internal/e2e/requests_live_test.go` runs it again; `testdata/requests.jsonl` has
+the requests.
+
+| Request | Without | With |
+|---|---|---|
+| "assign sessions by remaining usage" | Compares percentages. Four starts in a row: Pro, Pro, Pro, Ultra | 2 of 2 runs weigh the plan's size, unasked. The first one's code: Ultra, Ultra, Ultra, Ultra, in turns |
+| "by default only give toasts on errors warnings or notices not on success" | "Turn finished" and "Pull request opened" still pop up; said so, not delivered | 2 of 2 runs silence them too and keep what must not be missed; one was checked and delivered, the other cut off |
+| "ensure that sessions after they are closed are also hidden" | Only the project's Sessions tab | 3 runs, each going further: the Agents page no longer reopens on a remembered "All"; two also covered Discord, one of them the home screen. Restarts cut all three off before their check |
+
+- **Not found by any run:** that push, the bell and the sound of a success should
+  stop as well, and that the questions of a closed session should leave the home
+  screen. Both came as separate requests later. The first kind was named in the
+  final message ("you still hear the success sound"), so it could be corrected at once.
+- An earlier run of the account choice does not count: `galactus brief` then
+  printed a sentence on plan sizes, which gave the answer away. It is gone.
+- After the first toast run the instructions got the sentence to look where else
+  the purpose applies; the runs after it had that. Few runs, one model: this shows
+  a direction, not a rate.
+- Restarts of Galactus cut both account runs off before their check had ended.
+  The code measured is what the first had committed by then.
+  Of the live runs only the toasts went through brief, check and delivery (11
+  minutes, 5 of them for the check).
+- A fresh agent checked this change itself, with the user's words. It found nine
+  gaps, among them no way out after a check that had passed before, an objection
+  that did not hold for small additions, and requests about tests or documents
+  that skipped everything. They were fixed; a second look found three more, and the last one passed.
+- Tests with the stand-in CLIs: `internal/session/work_test.go`,
+  `internal/project/worksize_test.go`, `TestCheckedWork` in `internal/e2e`.
+- The real Claude Code 2.1.354 with the session's hook: a file was not written
+  while a brief was due, and was once it was filed.
+- The session tests that need bubblewrap ran on the server, inside a session.
+- **Not run:** Codex and Antigravity with real accounts.

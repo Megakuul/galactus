@@ -26,7 +26,7 @@ The list with the user's words is in `REQUESTS.md`, "Open".
 2. **No place for secrets (R10.9).** An app that needs an API key cannot be
    deployed in one action.
 3. **Rules for all projects (R5.1)** can only be set in the server's
-   configuration and are not set there. There are no checks before delivery.
+   configuration and are not set there. An agent checks work before delivery (D134); a command of yours that must pass cannot be set.
 4. **A limit of one model closes the whole account (R2.12)**, and automatic ideas
    expect the same use per session on every plan (R2.6).
 5. **Antigravity sessions share their account's settings folder (R4.1).**
@@ -44,7 +44,7 @@ checklist for the user. It counts where another document is older.
 A review on 2026-12-21 found C1, H1 to H3, M1 and M2. All are fixed, H2 except for
 Antigravity's settings folder; `VERIFIED.md` says how each was tested. The review of
 the rest on 2026-12-25 found that a member could open any repository Galactus
-reaches and that anybody's agent could deploy; both are closed (D134). Still true:
+reaches and that anybody's agent could deploy; both are closed (D135). Still true:
 
 - Lending an account hands over its login in effect: a session can read it.
 - On a machine without isolation (Windows, and the Mac unless switched on) a job

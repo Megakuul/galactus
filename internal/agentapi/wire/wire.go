@@ -252,6 +252,9 @@ type PreviewView struct {
 type PRRequest struct {
 	Title string `json:"title"`
 	Body  string `json:"body"`
+	// Despite: why it is delivered although the check of
+	// the work objects or cannot take place.
+	Despite string `json:"despite,omitempty"`
 }
 
 // ShipResult is what `galactus ship` did. In pull request mode Number and
@@ -331,6 +334,8 @@ type DeployRequest struct {
 	// Address is the project's name under the preview domain; empty keeps the
 	// one it has, or gives it one.
 	Address string `json:"address,omitempty"`
+	// Despite is that of PRRequest.
+	Despite string `json:"despite,omitempty"`
 }
 
 // Outcomes of a deployment, a finer reading of its state.
@@ -457,6 +462,57 @@ func ReadFrame(r io.Reader) (byte, []byte, error) {
 		return 0, nil, err
 	}
 	return hdr[0], p, nil
+}
+
+const (
+	PathBrief = "/v1/brief" // GET -> Situation, POST BriefRequest -> {}
+	PathCheck = "/v1/check" // POST ?wait=9m -> CheckResult; starts one, or waits for the one under way
+)
+
+// BriefRequest files how the session understood the user. Same: the user's
+// latest message belongs to the brief filed before.
+type BriefRequest struct {
+	core.Brief
+	Same bool `json:"same,omitempty"`
+}
+
+// Situation is what examples are made of: what the user really has.
+type Situation struct {
+	Brief *core.Brief `json:"brief"`
+	// Current: the brief covers the user's latest message.
+	Current  bool            `json:"current"`
+	Accounts []AccountView   `json:"accounts"`
+	Machines []SituationNode `json:"machines"`
+	Clusters map[string]int  `json:"clusters"` // name -> machines
+}
+
+// AccountView is a model account without its name, which can be an address.
+type AccountView struct {
+	Agent core.AgentKind `json:"agent"`
+	Plan  string         `json:"plan"`
+	// WindowUsed and WeeklyUsed are percentages, -1 if unknown, nil when the
+	// plan has no such limit.
+	WindowUsed *float64 `json:"window_used"`
+	WeeklyUsed *float64 `json:"weekly_used"`
+	KeptFree   int      `json:"kept_free,omitempty"`
+	Sessions   int      `json:"sessions"`
+	Unusable   string   `json:"unusable,omitempty"`
+}
+
+type SituationNode struct {
+	Name     string  `json:"name"`
+	State    string  `json:"state"`
+	Platform string  `json:"platform"`
+	Cores    float64 `json:"cores"`
+	Memory   uint64  `json:"memory"`
+}
+
+// CheckResult is the state of a check. Running: it goes on; ask again.
+type CheckResult struct {
+	Running bool             `json:"running,omitempty"`
+	Verdict core.WorkVerdict `json:"verdict"`
+	// Advice is what to do now, with what the checker said.
+	Advice string `json:"advice"`
 }
 
 // PathDelegate: POST DelegateRequest -> DelegateResult. The request is held

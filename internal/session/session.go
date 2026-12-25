@@ -639,6 +639,9 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, as startAs) (
 			s.HandoffFrom = from.id
 		}
 		from.mu.Lock()
+		if !delegate {
+			meta.Work = from.meta.Work.clone()
+		}
 		meta.Resync = !delegate && from.meta.Resync
 		// The successor works in the same tree, registered under the ID of
 		// the session it was first checked out for.
@@ -1067,6 +1070,9 @@ type sessionMeta struct {
 	// (followup.go).
 	Follow      *followRecord `json:"follow,omitempty"`
 	AnswersRead []string      `json:"answers_read,omitempty"`
+	// Work is how the session understood what it was asked for, and what was
+	// checked of it (work.go).
+	Work workRecord `json:"work,omitzero"`
 	// Resync: the session checks all requirements of its project (resync.go).
 	Resync bool `json:"resync,omitempty"`
 }

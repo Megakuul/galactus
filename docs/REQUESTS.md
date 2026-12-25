@@ -33,7 +33,7 @@ piece of work of its own.
 3. [~] **A limit of a single model** (R2.12) stops only that model, not the account.
    Automatic ideas expect the use that fits the plan (R2.6).
 4. [~] **Rules for all projects** (R5.1). Write them in the console instead of the
-   server's configuration, and choose checks that run before work is delivered.
+   server's configuration, and choose commands of a project, such as its tests, that must pass before delivery.
 5. [ ] **Updates for older cluster servers** (R10.11): one button instead of a command
    on each, one server after the other, stopping at the first failure.
 6. [ ] **Failover without a build** (R10.7): packages are ready on a second server.
@@ -46,9 +46,7 @@ piece of work of its own.
 11. [ ] **One worker per folder after a crash** (R1.3): a session and its delegate
     must not both go on in it.
 
-**For the owner:** update the
-helper on the desktop once by hand; open Discord and the phone's notifications once
-and see whether they work.
+What only the owner can do is in [REAL.md](REAL.md#what-only-the-user-can-do).
 
 ## The queue of 2026-12-22
 
@@ -193,7 +191,7 @@ Then also show jobs and subagents more clearly in the UI and also show what mode
 
 **Audit:** [b] Three or more routine steps fold into one line (D37). The
 session panel lists sub-agents with their model and jobs with their machine.
-[x] Sub-agents in the background were shown as done while they worked; corrected
+[b] Sub-agents in the background were shown as done while they worked; corrected
 on 2026-12-25.
 
 ### Sent 13:28 UTC
@@ -226,9 +224,9 @@ also please add an RBAC / permission concept and multiple users so that the firs
 **Audit:** [b] Backend (`internal/access`, `internal/api/access.go`, D40 to
 D43) and console: users page, invitation page, sharing of projects, accounts
 and machines, a name in the first-run setup, and every screen without what the
-role or the share does not allow. A second person uses it. [x] Until 2026-12-25 a
+role or the share does not allow. A second person uses it. [b] Until 2026-12-25 a
 member could open any repository Galactus reaches, and anybody's agent could
-deploy; both are closed (D134).
+deploy; both are closed (D135).
 
 ### Written down as an idea, started 2026-12-22
 allow me to have a general btw chat about a project that I can open always and kinda just answers me questiosn about the state of the project?
@@ -299,9 +297,9 @@ is emptied or gone, and every server routes to wherever they run. The tests
 pass that install a virtual server from a rescue system and that run three of
 them, one of which dies.
 - [x] Seen 2026-12-25: the owner added three real servers.
-- [b] When a server dies: the user is told (D139), and decides per service with
-  data whether it starts elsewhere from its backup by itself (D141). Domains of
-  the user's own can point to all servers (D147).
+- [b] When a server dies: the user is told (D140), and decides per service with
+  data whether it starts elsewhere from its backup by itself (D142). Domains of
+  the user's own can point to all servers (D148).
 
 ### Written down as an idea, started 2026-12-23 (Ask knows the sessions)
 the ask agent thing should have knowledge about all running sessions / should be able to read them so he can understand it
@@ -309,8 +307,8 @@ the ask agent thing should have knowledge about all running sessions / should be
 **Audit:** [b] Ask can read everything said and done in every open session of the
 project and in the latest closed ones, and the work the open ones have not
 delivered (D67, tested; with the real Claude Code against a stand-in for its
-API). Not tried with a real model. [x] Of other projects it knows which sessions are at
-work, as the owner answered on 2026-12-25 (D135).
+API). Not tried with a real model. [b] Of other projects it knows which sessions are at
+work, as the owner answered on 2026-12-25 (D136).
 
 ### Written down as an idea, started 2026-12-23 (names and marks of nodes)
 ensure that I can rename fleet nodes in the panel and also give some vendor specific icons there
@@ -330,7 +328,7 @@ machine, `galactus run` points out a much faster free machine, and every agent
 is told to weigh a small port against it. Tested; the measurement was run on the
 Mac and the Linux machine. [~] Checked on 2026-12-25: the Mac took no job. Its disk
 was full, "has the files already" beat any speed, and Galactus still called it
-free. The last two are corrected (D144); the disk has room again since that afternoon.
+free. The last two are corrected (D145); the disk has room again since that afternoon.
 
 ### Written down 2026-12-23 (a node refuses jobs)
 i feel like isolation does weird things. one of the fleet nodes now says refuses jobs (please fix)
@@ -682,7 +680,7 @@ deployment is incorrectly structured.... I want to create clusters then add mult
 **Audit:** [~] Done by the clusters of D66 and D92 (`docs/cluster.md`): created
 under Deploy, any number of servers, installed by Galactus, services placed and
 moved by galactusd. A stateless service of a server that is gone moves by
-itself after three minutes; for one with data the user chooses (D141). What is
+itself after three minutes; for one with data the user chooses (D142). What is
 missing is under "Open". A first version
 of this request, with Pacemaker deciding on the servers and built on deployment
 targets, was finished on 2026-12-22 but not shipped: targets were removed.
@@ -765,10 +763,25 @@ I should have fixed the macos disk... check again. Please also implement a featu
 [b] Machines remove old workspaces and garbage in the Nix store by themselves (D133,
 `docs/USER-GUIDE.md`, "What the helper does"). What was tested is in `docs/VERIFIED.md`.
 
+### 2026-12-25 (what the user really wants, and a check by somebody else)
+Make every session work out what the user really wants before it builds anything, and have the result checked by somebody else before it counts as done. This applies to all projects in Galactus, not only to Galactus itself.
+
+Why: sessions take requests too literally and then tick them off themselves. Example: "assign sessions by remaining usage" was built as a comparison of percentages, so a small Pro account was chosen before two much larger Ultra accounts. The user does not want to have to spell out such things.
+
+(Before building: what they want to achieve, expect and would be annoyed by; one to three examples with their real situation; related requirements, corrected where the wording misses the purpose; gaps filled with common sense, no more questions than today; deviations named. Before done: a fresh agent gets the original words, the examples and the result, not the explanations; "Requirements: done" only counts after it; the final message says how the request was understood. Cannot be skipped, without changing the agent CLIs, proportionate, no noticeable waiting for small things. Proof with real earlier requests that went wrong, with and without the new steps.)
+
+**Audit:** [b] The brief and the check are asked for by Galactus and enforced at
+`ship`, `pr`, `deploy` and "Requirements: done" (D134). [b] Small changes take one
+line; questions nothing. [b] Deviations are shown in the conversation. [~] Holding
+back edits before the brief works with Claude Code only; Codex and Antigravity are
+stopped at the end of the turn and at delivery. [~] The comparison with fresh real
+sessions is in `docs/VERIFIED.md`: the account choice came out right, the toasts too,
+the closed sessions only in part.
+
 ### Written down as an idea, started 2026-12-25 (requirements that say what is meant)
 Revise every requirement of Galactus so that it says what the user really wants, and check each against what the software really does. The user has lost trust: requirements were met by the letter or marked done although the result made no sense, such as choosing accounts by percentage without looking at the plan size. (Plain words, everyday behaviour and an example for each; common sense where the wording leaves a gap; find decisions of agents that weaken a request and correct the clear ones; check in the code and by using it, with separate states for built, tested with stand-ins and seen for real; fix what is wrong, big work becomes an idea of its own; clean up the documents; at the end one short list.)
 
 **Audit:** [b] `docs/REQUIREMENTS.md` is written anew with three states each.
 [b] Decisions that weakened a request were listed and the clear ones corrected
-(D134 and later). [b] The documents say what is true; what was tried moved to
+(D135 and later). [b] The documents say what is true; what was tried moved to
 `docs/VERIFIED.md`. [~] What was too big is under "Open".

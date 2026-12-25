@@ -174,6 +174,21 @@ project.
 - **Built:** yes. **Stand-ins:** yes. **For real:** the fault was seen in a
   real session; the correction not yet.
 
+### R1.15 Understood before built, checked by somebody else
+
+- **Wants:** You do not have to spell out the obvious, and nobody ticks off
+  their own work.
+- **Behaves:** Before it builds, a session writes down what you want to achieve
+  and an example with your real accounts and machines; before it delivers, an
+  agent that did not build it checks the result against your words. Delivery is
+  refused without both. A small change takes one line (D134).
+- **Proof:** "Assign sessions by remaining usage" weighs the size of the plans,
+  although you did not say so.
+- **Built:** partly. **Stand-ins:** yes. **For real:** with real Claude
+  sessions and made-up accounts; Codex and Antigravity not.
+- **Note:** Edits before that are held back in Claude Code only; the others are
+  stopped at the end of the turn and at delivery.
+
 ## R2 Model accounts
 
 ### R2.1 Your subscriptions, not API keys
@@ -212,7 +227,7 @@ project.
 - **Wants:** Go on elsewhere when you want to.
 - **Behaves:** **Hand off** in the console, `/handoff` on Discord. A session at
   a limit goes on with another of your Claude accounts by itself when the limit
-  lasts longer than 5 hours; for shorter ones it waits (D31, D140).
+  lasts longer than 5 hours; for shorter ones it waits (D31, D141).
 - **Proof:** The week of one account is used up at night: in the morning the
   work was done on the other.
 - **Built:** yes. **Stand-ins:** yes. **For real:** no.
@@ -244,7 +259,7 @@ project.
 - **Wants:** Ask what is going on, without starting a session.
 - **Behaves:** A chat per project that reads its code, documents and sessions,
   changes nothing, and writes down ideas when told to. Of your other projects
-  it knows which sessions are at work (D47, D73, D135).
+  it knows which sessions are at work (D47, D73, D136).
 - **Proof:** "How far is the login page, and what else is running?" gets a true
   answer in seconds.
 - **Built:** yes. **Stand-ins:** yes. **For real:** no evidence.
@@ -357,7 +372,7 @@ project.
 - **Behaves:** Clone, create or link a repository, at the start or later. No
   commit disappears from view: if GitHub is behind it gets what is missing, and
   if both sides have something new Galactus says so and changes nothing (D61,
-  D138).
+  D139).
 - **Proof:** A local project with five commits is linked to a repository that
   has three: afterwards both have five.
 - **Built:** yes. **Stand-ins:** yes. **For real:** cloning and pushing yes,
@@ -406,7 +421,7 @@ project.
 - **Behaves:** The switch **Assisted by Galactus** adds a line to commits,
   except in projects that hide traces of AI, which is where projects begin.
   Beside the switch stands which projects these are, with a way to change them
-  (D65, D137).
+  (D65, D138).
 - **Proof:** Switch it on: the next commit ends with `Assisted-by: Galactus`.
 - **Built:** yes. **Stand-ins:** yes. **For real:** no.
 
@@ -455,7 +470,7 @@ project.
 - **Wants:** Neither to the server nor to its neighbours.
 - **Behaves:** Only its own files; public internet through a proxy, no private
   networks; a limit of processors and memory worked out from the machine,
-  unless you set another (D138). A list of allowed sites exists and is off,
+  unless you set another (D139). A list of allowed sites exists and is off,
   because it would break programs (D24).
 - **Proof:** A test that eats all memory ends its own session's program, and
   the others go on.
@@ -493,7 +508,7 @@ project.
 - **Wants:** Warned in time, and all disks are used.
 - **Behaves:** Every disk in use is watched: first a warning with its name, on
   the phone too, then cleaning, and only when the main disk is full nothing new
-  starts (D83, D91, D138).
+  starts (D83, D91, D139).
 - **Proof:** Fill the second disk: a warning names it, its caches are deleted,
   and new work goes to the other one.
 - **Built:** yes. **Stand-ins:** yes. **For real:** the second disk is in use;
@@ -559,7 +574,7 @@ project.
 
 - **Wants:** No thought about where something runs.
 - **Behaves:** A job goes where it can run and is finished first, copying the
-  files included; one that can run nowhere says why at once (D69, D144).
+  files included; one that can run nowhere says why at once (D69, D145).
 - **Proof:** With the Mac free, a Go build that began on the old server moves
   to the Mac.
 - **Built:** yes. **Stand-ins:** yes. **For real:** yes; with the new rule not
@@ -714,7 +729,7 @@ project.
 - **Wants:** Look at what is open.
 - **Behaves:** Delivered ideas and finished sessions are hidden behind a switch
   and can be found by search. An idea that stopped unfinished stays visible,
-  with **Start again** and **Done** (D95, D136).
+  with **Start again** and **Done** (D95, D137).
 - **Proof:** Close a session before it delivered: its idea is still in the
   list.
 - **Built:** yes. **Stand-ins:** yes. **For real:** no.
@@ -763,7 +778,7 @@ Behaviour in `docs/cluster.md`, code in `internal/deploy`.
 - **Wants:** Deploy without fear.
 - **Behaves:** Built on the servers from the flake, switched when healthy,
   otherwise the old version goes on. A rollback finds the data again, also of a
-  service that was renamed or left out (D142).
+  service that was renamed or left out (D143).
 - **Proof:** An agent renames `db` and deploys: the old data is offered, not
   lost.
 - **Built:** yes. **Stand-ins:** yes. **For real:** a deployment, a broken
@@ -781,7 +796,7 @@ Behaviour in `docs/cluster.md`, code in `internal/deploy`.
 - **Wants:** Results are live without waiting for you.
 - **Behaves:** Without approval, with a backup first that no agent can skip,
   and only for users who may deploy: administrators and maintainers (D15, D22,
-  D134).
+  D135).
 - **Proof:** A session of a member that tries to deploy is told to ask a
   maintainer.
 - **Built:** yes. **Stand-ins:** yes. **For real:** a deployment with the
@@ -808,7 +823,7 @@ Behaviour in `docs/cluster.md`, code in `internal/deploy`.
 - **Wants:** Everything runs on elsewhere by itself.
 - **Behaves:** Services without data move after three minutes. For those with
   data you choose per service: wait for you, or start from the latest backup
-  (D66, D141). The console says when the others have no room.
+  (D66, D142). The console says when the others have no room.
 - **Proof:** Switch off one of three servers: within minutes every address
   answers again.
 - **Built:** yes. **Stand-ins:** without data yes, with virtual servers; the
@@ -868,7 +883,7 @@ Behaviour in `docs/cluster.md`, code in `internal/deploy`.
 - **Wants:** No riddles about DNS and certificates.
 - **Behaves:** For each domain, your own included: the records to create,
   whether they are right, the state of the certificate, and a button to order
-  it again. Own domains can point to all servers (D127, D131, D147).
+  it again. Own domains can point to all servers (D127, D131, D148).
 - **Proof:** "No record yet" turns into "points here" after **Check again**.
 - **Built:** yes. **Stand-ins:** yes, with a stand-in for the authority. **For
   real:** a certificate for the cluster's domain yes; own domains no.
@@ -878,7 +893,7 @@ Behaviour in `docs/cluster.md`, code in `internal/deploy`.
 - **Wants:** Not when you happen to look.
 - **Behaves:** A lost server, a service that keeps failing, a failed backup or
   update reach the phone and Discord, stand on Home, and go when it is over
-  (D139).
+  (D140).
 - **Proof:** A server dies at night: one message that names it and what waits
   for you.
 - **Built:** yes. **Stand-ins:** yes. **For real:** no.
@@ -923,7 +938,7 @@ Code in `internal/access`.
 
 - **Wants:** What is not shared is not visible.
 - **Behaves:** Not in lists, notifications, by guessing, or by opening a
-  private repository of yours as a new project (D134).
+  private repository of yours as a new project (D135).
 - **Proof:** Bob makes a project from your private repository: refused.
 - **Built:** yes. **Stand-ins:** yes. **For real:** no.
 

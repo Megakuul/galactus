@@ -36,7 +36,7 @@ tried for real).
 | 13 | Taking a broken version back | seen | 2026-12-25: the version never got healthy, after 27 s the one before ran again |
 | 14 | Rolling back | seen | 2026-12-25, in 1 s |
 | 15 | Address under the cluster's domain, with a certificate from Let's Encrypt | seen | 2026-12-25: `galactus-trial` under the cluster's domain, certificate within two minutes of the first deployment. Not seen: a renewal, **Reissue**, a domain of the user's own, a proxy in front |
-| 16 | A server of the cluster dies: services move | built | Virtual servers only; services with data that start elsewhere by themselves (D141) only against fake servers. Trying it stops real services |
+| 16 | A server of the cluster dies: services move | built | Virtual servers only; services with data that start elsewhere by themselves (D142) only against fake servers. Trying it stops real services |
 | 17 | Servers of the cluster update themselves at night | built | Virtual servers only. [Checklist 7](#what-only-the-user-can-do) |
 | 18 | Canceling a deployment | built | Only the user can cancel |
 | 19 | Deploying a project that has no `galactus.json`: a session writes it | built | No real agent has done it from the Deploy dialog |
@@ -79,6 +79,7 @@ tried for real).
 | 52 | Pictures before building | seen | 2026-12-24 (D107) |
 | 53 | Previews of jobs | partly | 2026-12-25: address created for a job on `thebeast`. Sessions may not open the control plane's addresses, so what the browser shows was not seen |
 | 54 | The look of the console, sounds, Safari, screen readers | built | Headless Chromium and Firefox against the demo server |
+| 55 | A session works out what is really wanted, and another agent checks it before delivery (D134) | partly | 2026-12-25: real Claude sessions with made-up accounts wrote the brief; one went through check and delivery. Not seen: on this installation, Codex, Antigravity, an objection that was fixed |
 
 ### Helpers on 2026-12-25
 

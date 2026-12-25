@@ -33,7 +33,7 @@ func TestGitHubApp(t *testing.T) {
 	se := c.startSession(core.StartSession{ProjectID: p.ID, Prompt: "say:ready"})
 	c.waitSettled(se.ID, 0, turnTimeout)
 	out := c.agentSh(se.ID, `
-echo x > x.txt && git add x.txt && git commit -q -m "feat: x" && galactus ship >/dev/null 2>&1
+galactus brief --small x > /dev/null && echo x > x.txt && git add x.txt && git commit -q -m "feat: x" && galactus ship >/dev/null 2>&1
 echo "ship=$?"
 `)
 	if field(out, "ship") != "0" {

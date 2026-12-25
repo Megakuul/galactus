@@ -1175,6 +1175,73 @@ type CheckoutStatus struct {
 	LastCommitTime    time.Time `json:"last_commit_time"`
 }
 
+// Brief is how a session understood a request, written down before it builds.
+type Brief struct {
+	// Goal is what the user wants to achieve; of a small change, what it is.
+	Goal string `json:"goal"`
+	// Expects is what they take for granted without saying it, Annoys what
+	// would annoy them.
+	Expects []string `json:"expects,omitempty"`
+	Annoys  []string `json:"annoys,omitempty"`
+	// Examples are cases from the user's real situation with the result a
+	// reasonable person expects.
+	Examples    []string `json:"examples,omitempty"`
+	Assumptions []string `json:"assumptions,omitempty"`
+	// Deviations are where the result falls short of what was asked for.
+	Deviations []string `json:"deviations,omitempty"`
+	// Small: a tiny change nobody has to interpret.
+	Small bool `json:"small,omitempty"`
+}
+
+// WorkCheck is what a session is to have checked by an agent that did not
+// build it.
+type WorkCheck struct {
+	Prompt  string
+	Commit  string
+	Started time.Time
+	// Agent, Model and Effort are the session's own.
+	Agent         AgentKind
+	Model, Effort string
+}
+
+// WorkVerdict is how a check ended.
+type WorkVerdict struct {
+	Passed bool `json:"passed"`
+	// Text is what the checker said, Failed why there was no verdict.
+	Text   string `json:"text,omitempty"`
+	Failed string `json:"failed,omitempty"`
+}
+
+// Advice is what the agent that built it is told about a verdict.
+func (v WorkVerdict) Advice() string {
+	switch {
+	case v.Failed != "":
+		return "The check did not take place: " + v.Failed + "\nRun `galactus check` again, later if an account is at its limit."
+	case v.Passed:
+		return v.Text + "\n\nPassed. Deliver it. Begin your final message with one or two sentences on how you understood the request, and name every deviation: what is off by default, works only in some cases, was not tried, or is left to the user."
+	}
+	return v.Text + "\n\nFix what is right about this, commit, and run `galactus check` again. Deal with the cause, not only with the case that is named."
+}
+
+// WorkSize is what a session has committed and not delivered, in changed
+// lines (added and removed). Lock files, tests and the project memory do not
+// count: they follow from the rest.
+type WorkSize struct {
+	// Head is the commit the session's branch is on.
+	Head string
+	// Files is how many files differ, of any kind.
+	Files int
+	Lines int
+	// Since counts the lines that an earlier commit of the session, asked
+	// for by its ID, did not have yet; all of them when it is unknown.
+	Since int
+	// Side counts like Since what Since leaves out, apart from lock files and
+	// docs/STATUS.md: a request can be about nothing but tests or documents.
+	Side int
+	// Uncommitted is how many paths are not committed.
+	Uncommitted int
+}
+
 const (
 	AITracesHidden  = "hidden"
 	AITracesVisible = "visible"

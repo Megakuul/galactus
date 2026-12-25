@@ -178,6 +178,10 @@ func (ss *session) handleDeploy(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	delivered := ss.mayDeliver(w, r, req.Despite)
+	if delivered == nil {
+		return
+	}
 	defer ss.enter()()
 	// SkipBackup stays false: a session cannot deploy without the backup
 	// before it.
@@ -192,6 +196,7 @@ func (ss *session) handleDeploy(w http.ResponseWriter, r *http.Request) {
 		writeCoreErr(w, err)
 		return
 	}
+	delivered()
 	writeJSON(w, ss.deploymentView(dep, map[string]string{c.ID: c.Name}))
 }
 
