@@ -18,17 +18,8 @@ import (
 	"sync"
 	"time"
 
-	"golang.org/x/sys/unix"
-
 	"github.com/megakuul/galactus/internal/dnsapi"
 )
-
-// boottime runs also while the machine sleeps.
-func boottime() time.Duration {
-	var ts unix.Timespec
-	_ = unix.ClockGettime(unix.CLOCK_BOOTTIME, &ts)
-	return time.Duration(ts.Nano())
-}
 
 // idle is how long a connection between agents may stand still.
 const idle = 30 * time.Second

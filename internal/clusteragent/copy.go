@@ -314,7 +314,7 @@ func syncFS(dir string) error {
 		return err
 	}
 	defer d.Close()
-	return unix.Syncfs(int(d.Fd()))
+	return syncfs(int(d.Fd()))
 }
 
 // inside keeps a path within dir, also when a link in it leads elsewhere: the
@@ -720,7 +720,7 @@ func (c *sender) scan(ctx context.Context, dir string, last bool, emit func(reco
 			return err
 		}
 		sys := st.Sys().(*syscall.Stat_t)
-		f := seenFile{size: st.Size(), mtime: st.ModTime().UnixNano(), ctime: sys.Ctim.Nano(), ino: sys.Ino}
+		f := seenFile{size: st.Size(), mtime: st.ModTime().UnixNano(), ctime: changedAt(sys), ino: sys.Ino}
 		r, known := c.read[e.Path]
 		if known && ok && !r.racy && r.size == f.size && r.mtime == f.mtime && r.ctime == f.ctime && r.ino == f.ino && slices.Equal(has.Sums, r.sums) && has.metaOfFile(e) {
 			return nil

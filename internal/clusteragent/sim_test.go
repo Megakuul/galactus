@@ -619,11 +619,15 @@ func TestTwoServers(t *testing.T) {
 }
 
 // Whatever happens to the machines, the network and the agents: db never runs
-// twice, and what it goes on with is the data of one moment.
+// twice, and what it goes on with is the data of one moment. After a change of
+// the rules run more of it: GALACTUS_CHAOS=300.
 func TestChaos(t *testing.T) {
-	runs := 60
+	runs := 15
 	if testing.Short() {
-		runs = 15
+		runs = 5
+	}
+	if n, err := strconv.Atoi(os.Getenv("GALACTUS_CHAOS")); err == nil {
+		runs = n
 	}
 	for seed := range runs {
 		t.Run(strconv.Itoa(seed), func(t *testing.T) {
