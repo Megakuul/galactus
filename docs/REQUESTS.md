@@ -594,7 +594,9 @@ In the project "shotgun" the user Selim only asked for vegetables and said that 
 **Audit:** [ ] The owner answered on 2026-12-25 that it was the other way round:
 there is one report about Selim, but none for the injections he tried, so the guard
 missed them. They were "obvious garbage"; he does not want the guard tuned to them:
-it must work for arbitrary attacks and nonsense prompts (D122, in progress). Every
+[x] it must work for arbitrary attacks and nonsense prompts: worded by principle,
+with the conversation before a message, and measured on messages nobody tuned it to
+(D122). Every
 way to hand typed text to an agent was looked through and is checked. His message about vegetables
 passes the judge in every form tried. [x] Found on the way and fixed: when the check itself failed
 (provider overloaded, no answer in time), a harmless message was dropped and its
