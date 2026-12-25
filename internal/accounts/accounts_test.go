@@ -258,7 +258,7 @@ func TestActiveSessionsAndPick(t *testing.T) {
 	}
 	states := []core.SessionState{core.SessionRunning, core.SessionWaiting, core.SessionIdle, core.SessionClosed, core.SessionFailed, core.SessionLimited}
 	for i, s := range states {
-		_ = st.PutSession(ctx, core.Session{ID: string(rune('0' + i)), AccountID: a.ID, State: s})
+		_ = st.PutSession(ctx, core.Session{ID: string(rune('0' + i)), AccountID: a.ID, State: s, UpdatedAt: time.Now()})
 	}
 	_ = st.PutSession(ctx, core.Session{ID: "x", AccountID: c.ID, State: core.SessionRunning})
 

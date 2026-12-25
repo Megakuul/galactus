@@ -132,6 +132,7 @@ func New(cfg config.Config, log *slog.Logger) (*App, error) {
 	if log == nil {
 		log = slog.Default()
 	}
+	takeNotifySocket()
 	rep := Check(cfg)
 	for _, w := range rep.Warnings {
 		log.Warn("config: " + w)
