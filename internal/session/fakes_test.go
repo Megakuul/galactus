@@ -331,6 +331,23 @@ func (p *fakeProjects) SweepCheckouts(context.Context, string) error { return ni
 // project service.
 type withInstructions struct{ *fakeProjects }
 
+// withWork adds the optional WorkSize method: what the session has changed,
+// in all and since a commit.
+type withWork struct {
+	*fakeProjects
+	size  *core.WorkSize
+	since map[string]int
+}
+
+func (p withWork) WorkSize(_ context.Context, _, _, since string) (core.WorkSize, error) {
+	u := *p.size
+	u.Since = u.Lines
+	if n, ok := p.since[since]; ok {
+		u.Since = n
+	}
+	return u, nil
+}
+
 func (p withInstructions) Instructions(_ context.Context, projectID string, kind core.AgentKind) (string, error) {
 	return p.text, nil
 }

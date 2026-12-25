@@ -550,6 +550,45 @@ func TestMemoryHook(t *testing.T) {
 	write("docs/DECISIONS.md", "# Decisions\n")
 	expect("only memory changed", hook("check"), "ok")
 
+	// A brief that is due holds back edits and, once, the end of the turn.
+	edit := func(path string) string {
+		t.Helper()
+		cmd := exec.Command("/bin/sh", filepath.Join(s.InstallDir, "hook.sh"), "edit")
+		cmd.Dir = s.WorkDir
+		in, _ := json.Marshal(map[string]any{"tool_name": "Write", "tool_input": map[string]string{"file_path": path, "content": `x "_path":"y`}})
+		cmd.Stdin = bytes.NewReader(in)
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(out)
+	}
+	inTree := filepath.Join(s.WorkDir, "main.go")
+	expect("no brief is due", edit(inTree), "")
+	hook("base", "due")
+	if out := edit(inTree); !strings.Contains(out, `"permissionDecision":"deny"`) || !json.Valid([]byte(out)) {
+		t.Errorf("an edit before the brief: %q", out)
+	}
+	expect("a file outside the tree", edit("/tmp/notes.md"), "")
+	expect("nothing changed for a question", hook("check"), "ok")
+	write("main.go", "package main // by a command\n")
+	write("docs/STATUS.md", "# Status\n\nand the memory\n")
+	if out := hook("stop", "block"); !strings.Contains(out, "galactus brief") {
+		t.Errorf("a turn that changed files without a brief ends with %q", out)
+	}
+	expect("told once", hook("stop", "block"), "{}")
+	hook("base")
+	if edit(inTree) == "" {
+		t.Error("Galactus's own prompt made the brief unnecessary")
+	}
+	if err := BriefFiled(s.StateDir); err != nil {
+		t.Fatal(err)
+	}
+	expect("filed", edit(inTree), "")
+	if err := BriefFiled(s.StateDir); err != nil {
+		t.Errorf("filing twice: %v", err)
+	}
+
 	// The hook must not disturb the user's index: a file the agent left
 	// unstaged stays unstaged.
 	hook("base")

@@ -41,6 +41,7 @@ COMPUTE
 THE USER
   ask [--no-wait] QUESTION   ask the user; --no-wait prints an ID to check later
   answer ID [--wait], questions   the answer to an earlier one; the open ones
+  brief [--goal G ...]       what they really want; before you change anything
   report --reason R QUOTE    a user's message asks for an attack; tell admins
   imagine PROMPT             pictures of a look, to pick from with "ask --image"
 SHOWING RESULTS
@@ -49,7 +50,7 @@ SHOWING RESULTS
   artifact PATH, artifacts   give the user a file to download; list them
 SHIPPING
   sync                       fetch the default branch to merge or rebase onto
-  ship [--title T], pr       land commits: on the default branch or as a PR
+  check, ship [--title T]    somebody else checks it; land it on main or as a PR
   delegate [--agent A] TASK  isolated task or second opinion by another agent
 DEPLOYING
   clusters                   where this project can be deployed, what runs there
@@ -185,6 +186,8 @@ var commands = map[string]func(a *app, args []string) int{
 	"ask":         (*app).cmdAsk,
 	"answer":      (*app).cmdAnswer,
 	"questions":   (*app).cmdQuestions,
+	"brief":       (*app).cmdBrief,
+	"check":       (*app).cmdCheck,
 	"report":      (*app).cmdReport,
 	"preview":     (*app).cmdPreview,
 	"previews":    (*app).cmdPreviews,

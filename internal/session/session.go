@@ -609,6 +609,9 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, from *run, de
 			s.HandoffFrom = from.id
 		}
 		from.mu.Lock()
+		if !delegate {
+			meta.Work = from.meta.Work.clone()
+		}
 		// The successor works in the same tree, registered under the ID of
 		// the session it was first checked out for.
 		s.CheckoutID = from.s.Checkout()
@@ -1019,6 +1022,9 @@ type sessionMeta struct {
 	// (followup.go).
 	Follow      *followRecord `json:"follow,omitempty"`
 	AnswersRead []string      `json:"answers_read,omitempty"`
+	// Work is how the session understood what it was asked for, and what was
+	// checked of it (work.go).
+	Work workRecord `json:"work,omitzero"`
 }
 
 func (meta sessionMeta) autoResume() bool { return meta.AutoResume == nil || *meta.AutoResume }

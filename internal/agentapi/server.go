@@ -369,6 +369,7 @@ type session struct {
 	delegating atomic.Int32
 
 	mu     sync.Mutex
+	check  *checkRun // the one under way, or the last (brief.go)
 	live   core.Session
 	closed bool
 	hinted map[string]bool // machines betterMachine has pointed out
@@ -417,6 +418,9 @@ func newSession(srv *Server, s core.Session, dir, path string) *session {
 	mux.HandleFunc("GET "+wire.PathDeploymentLogs, ss.handleDeploymentLogs)
 	mux.HandleFunc("POST "+wire.PathRollback, ss.handleRollback)
 	mux.HandleFunc("POST "+wire.PathDelegate, ss.handleDelegate)
+	mux.HandleFunc("GET "+wire.PathBrief, ss.handleSituation)
+	mux.HandleFunc("POST "+wire.PathBrief, ss.handleBrief)
+	mux.HandleFunc("POST "+wire.PathCheck, ss.handleCheck)
 	mux.HandleFunc("GET "+wire.PathBackups, ss.handleBackups)
 	mux.HandleFunc("POST "+wire.PathBackups, ss.handleBackup)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {

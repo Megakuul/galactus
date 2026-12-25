@@ -169,6 +169,9 @@ func (ss *session) handleDeploy(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !ss.mayDeliver(w, r, req.Despite) {
+		return
+	}
 	defer ss.enter()()
 	// SkipBackup stays false: a session cannot deploy without the backup
 	// before it.

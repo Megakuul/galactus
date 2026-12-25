@@ -139,7 +139,8 @@ WHAT IS DEPLOYED
 A commit, never your working tree: by default the commit you are on (HEAD).
 With uncommitted changes galactus stops and lists the files that would not
 be deployed; commit them, or pass --allow-dirty to deploy HEAD without them.
---ref deploys another commit or branch of this checkout.
+--ref deploys another commit or branch of this checkout. Work that was not
+shipped needs a brief and a passed check first, as with galactus ship.
 
 WHEN
 What runs in a cluster has real data and real users, unless its name or the
@@ -224,6 +225,7 @@ func (a *app) cmdDeploy(args []string) int {
 	fs := a.flags("deploy", deployUsage)
 	ref := fs.String("ref", "", "deploy this commit or branch `REF` instead of HEAD")
 	address := fs.String("address", "", "give the project the address `NAME`.<preview domain>; only when the user names one")
+	despite := fs.String("despite", "", "`WHY` it is deployed although the check of the work objects or cannot take place; the user is asked")
 	allowDirty := fs.Bool("allow-dirty", false, "deploy HEAD although there are uncommitted changes (they are not deployed)")
 	noWait := fs.Bool("no-wait", false, "print the deployment ID and return; follow with galactus deploy-logs ID -f")
 	pos, code, done := fs.parse(args, true)
@@ -233,7 +235,7 @@ func (a *app) cmdDeploy(args []string) int {
 	if len(pos) != 1 {
 		return fs.usageErr("want exactly one cluster name (see galactus clusters)")
 	}
-	req := wire.DeployRequest{Cluster: pos[0], Ref: *ref, Address: *address}
+	req := wire.DeployRequest{Cluster: pos[0], Ref: *ref, Address: *address, Despite: *despite}
 	if req.Ref == "" {
 		commit, code, ok := a.headCommit(*allowDirty)
 		if !ok {

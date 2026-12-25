@@ -583,7 +583,11 @@ func (r *run) runTurn(t *turn, msg message) {
 	}
 	if !msg.Auto || msg.OwnWork {
 		// The reference point of the memory check for this user turn.
-		if _, err := r.hook("base"); err != nil {
+		mode := []string{"base"}
+		if r.asksForWork(msg) {
+			mode = append(mode, "due")
+		}
+		if _, err := r.hook(mode...); err != nil {
 			r.m.log.Warn("session: memory check could not record the turn start", "session", r.id, "err", err)
 		}
 	}

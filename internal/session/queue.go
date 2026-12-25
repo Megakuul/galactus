@@ -172,6 +172,9 @@ func (r *run) next() (message, *turn, bool) {
 		// Prompts of Galactus's own continue what somebody asked for.
 		r.meta.Prompter = msg.By
 		r.meta.Follow = nil
+		if r.meta.DelegateOf == "" {
+			r.meta.Work.Asked = msg.ID
+		}
 	}
 	r.s.Quiet = msg.FollowUp || (msg.Auto && !msg.OwnWork && r.s.Quiet)
 	if !msg.handoff && !msg.Pause {

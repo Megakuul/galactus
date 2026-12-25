@@ -88,6 +88,9 @@ type followPast struct {
 	verdict followVerdict
 	left    string
 	judged  time.Time // when the verdict was given
+	// unchecked is why "done" does not count yet: nobody but the agent itself
+	// has checked the work (work.go).
+	unchecked string
 }
 
 type followVerdict string
@@ -163,6 +166,16 @@ func (m *Manager) followPastOf(ctx context.Context, s core.Session) (followPast,
 	}
 	p = readFollowPast(events)
 	p.at = s.UpdatedAt
+	if p.verdict == verdictDone {
+		meta, err := m.loadMeta(ctx, s.ID)
+		if err == nil {
+			p.unchecked, err = m.undeliverable(ctx, s, meta)
+		}
+		if err != nil && !errors.Is(err, core.ErrNotFound) {
+			m.log.Warn("session: whether the work was checked cannot be told", "session", s.ID, "err", err)
+			p.unchecked = "whether the work was checked cannot be told: " + err.Error()
+		}
+	}
 	m.follow.pastMu.Lock()
 	m.follow.pasts[s.ID] = p
 	m.follow.pastMu.Unlock()
@@ -350,7 +363,7 @@ func (m *Manager) standing(ctx context.Context, v survey, s core.Session, set co
 	failed := s.State == core.SessionFailed
 	if st.rec.Rounds > 0 && !failed && st.past.judged.After(st.rec.At) {
 		switch {
-		case st.past.verdict == verdictDone:
+		case st.past.verdict == verdictDone && st.past.unchecked == "":
 			st.State, st.Reason = core.FollowUpDone, "it checked that everything you asked for is done"
 			return st, nil
 		case st.past.verdict == verdictWaiting && st.open > 0:
@@ -726,6 +739,8 @@ func (m *Manager) facts(ctx context.Context, s core.Session, st standing) []stri
 		switch {
 		case !st.past.judged.After(st.rec.At):
 			out = append(out, "The last check did not end with the line asked for below.")
+		case st.past.verdict == verdictDone && st.past.unchecked != "":
+			out = append(out, "You said it is done, which does not count yet: "+st.past.unchecked)
 		case st.past.verdict == verdictWaiting:
 			out = append(out, "You said that you wait for the user, but no question of yours is open.")
 		case st.past.left != "":
@@ -748,10 +763,11 @@ func checkPrompt(failure string, facts []string) string {
 		b.WriteString("- " + f + "\n")
 	}
 	b.WriteString(`
-1. Go through everything the user asked for in this session, in their messages, in the idea it started from and in their answers. Compare it with what is really there, not with what you said about it.
+1. Go through everything the user asked for in this session, in their messages, in the idea it started from and in their answers. Compare it with what is really there, not with what you said about it, and with what they wanted to achieve, not only with the wording.
 2. Do now what is missing, half done, untested or not delivered. Do not describe it, do it.
 3. A question or a choice you only put in a message does not reach the user. File it with ` + "`galactus ask --no-wait`" + `, unless ` + "`galactus questions`" + ` lists it already, and carry on with what does not depend on it.
 4. Do not add work nobody asked for, and leave alone what the user declined or put off. If all they wanted was an answer and they have it, that is done.
+5. Work that was not delivered needs a brief and a passed ` + "`galactus check`" + `; without them "done" does not count.
 
 End your last message with exactly one of these lines:
 Requirements: done
@@ -766,6 +782,8 @@ func (m *Manager) tellUser(ctx context.Context, s core.Session, st standing) err
 	switch {
 	case st.past.failure != "":
 		why = "its last turn failed: " + clip(st.past.failure, 500)
+	case st.past.judged.After(st.rec.At) && st.past.verdict == verdictDone && st.past.unchecked != "":
+		why = "it said that it is done, and that was not confirmed: " + clip(st.past.unchecked, 1000)
 	case st.past.judged.After(st.rec.At) && st.past.left != "":
 		why = "this is left: " + clip(st.past.left, 1000)
 	case st.past.said != "":

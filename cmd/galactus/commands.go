@@ -633,6 +633,11 @@ The only way work leaves the sandbox. What it does is the project's setting
                 updates it (title and body too) if one is open. Prints the
                 PR URL. Needs --title.
 
+Work goes out only after "galactus brief" (what the user really wants) and,
+unless the change is small, a passed "galactus check"; the refusal says what is
+missing (exit 2). --despite "why" delivers although the check objects twice or
+cannot take place; the user is then asked whether that is right.
+
 Commit first; only committed work on the session branch is shipped. You
 cannot push yourself. --title is optional in push mode (the last commit's
 subject stands in) and --body is only used for pull requests.
@@ -645,7 +650,7 @@ error naming the commit and the line: amend the commit or the text and ship
 again.
 `
 
-const shipUsage = "usage: galactus ship [--title T] [--body B | --body-file F]\n" + shipText
+const shipUsage = "usage: galactus ship [--title T] [--body B | --body-file F] [--despite WHY]\n" + shipText
 
 const prUsage = "usage: galactus pr [--title T] [--body B | --body-file F]\n\n" +
 	"The older name of \"galactus ship\"; both do the same.\n" + shipText
@@ -660,6 +665,7 @@ func (a *app) ship(name, usage string, args []string) int {
 	title := fs.String("title", "", "what is shipped, as a `TITLE` (required for a pull request)")
 	body := fs.String("body", "", "pull request description `BODY` (Markdown)")
 	bodyFile := fs.String("body-file", "", "read the description from `FILE`, - for stdin")
+	despite := fs.String("despite", "", "`WHY` it is delivered although the check objects or cannot take place; the user is asked")
 	asJSON := fs.Bool("json", false, "print JSON")
 	pos, code, done := fs.parse(args, true)
 	if done {
@@ -689,7 +695,7 @@ func (a *app) ship(name, usage string, args []string) int {
 		return code
 	}
 	var res wire.ShipResult
-	if err := c.do(context.Background(), "POST", wire.PathShip, nil, wire.PRRequest{Title: *title, Body: *body}, &res); err != nil {
+	if err := c.do(context.Background(), "POST", wire.PathShip, nil, wire.PRRequest{Title: *title, Body: *body, Despite: *despite}, &res); err != nil {
 		return a.fail(err)
 	}
 	if *asJSON {
