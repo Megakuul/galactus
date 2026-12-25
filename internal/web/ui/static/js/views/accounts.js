@@ -429,7 +429,7 @@ export function mount(root, _params, ctx) {
       }
       sizeNote.textContent = `${a.size ? `Counts as ${a.size}× ${smallest}.` : `In multiples of ${smallest}.`} New work goes to the account with the most left: size times what is free.`;
       sizeHint.hidden = !!a.size || a.disabled;
-      sizeHint.textContent = `${info.plan ? `How large the plan "${info.plan}" is, is not known` : 'The CLI does not say which plan this is'}, so it counts as the smallest, ${smallest}. ${manage ? 'Set its size below' : 'Its owner can set its size'}, or larger plans are preferred to it.`;
+      sizeHint.textContent = `${info.plan ? `The size of the plan "${info.plan}" is not known` : 'The CLI does not say which plan this is'}, so it counts as the smallest, ${smallest}. ${manage ? 'Set its size below' : 'Its owner can set its size'}, or larger plans are preferred to it.`;
       const free = String(a.headroom || 0);
       if (!freeSel.disabled && freeSel.value !== free) {
         // Set through the API to something the list does not offer.

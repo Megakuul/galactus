@@ -2,6 +2,7 @@ package core
 
 import (
 	"math"
+	"slices"
 	"strings"
 	"time"
 )
@@ -105,10 +106,9 @@ func (a Account) Left(now time.Time) float64 {
 //
 // The account with the most left gets it. The sessions at work on an account
 // share what it has left, so that several do not all land on one: another
-// account gets the session when more is left there for each. That only holds
-// among plans at least as large as the one with the most left. A smaller plan
-// has to have the most left itself; it is not chosen just because the large
-// ones are busy.
+// account gets the session when more is left there for each. An account is out
+// of this while a larger plan has more left: a small plan is not chosen just
+// because the large ones are busy.
 //
 // Ties go to the account with fewer sessions at work, then to the lower ID.
 func ChooseAccount(as []Account, now time.Time) (int, string) {
@@ -131,7 +131,9 @@ func ChooseAccount(as []Account, now time.Time) (int, string) {
 		return b
 	}
 	most := best(func(Account) bool { return true }, func(a Account) float64 { return a.Left(now) })
-	got := best(func(a Account) bool { return a.size() >= as[most].size() },
+	got := best(func(a Account) bool {
+		return !slices.ContainsFunc(as, func(b Account) bool { return b.size() > a.size() && b.Left(now) > a.Left(now) })
+	},
 		func(a Account) float64 { return a.Left(now) / float64(a.Usage.WorkingSessions+1) })
 	switch {
 	case len(as) == 1:

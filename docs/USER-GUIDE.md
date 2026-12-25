@@ -130,8 +130,8 @@ the move to another account after a lost login.
   size is unknown and counts it as the smallest until you set it. A size you set
   is dropped when the account changes to another plan of known size.
 - Sessions at work share what their account has left, so several started
-  together spread over accounts of the same or a larger plan. A smaller plan is
-  only used when it has the most left itself, or the larger ones cannot work.
+  together spread over the accounts. A smaller plan is only used when no larger
+  one has more left, or the larger ones cannot work.
 - An account you choose, a project's account, "Keep free for me", limits and
   lost logins go before all this. A percentage whose reset time has passed
   counts as 0 used, an unknown one as half used.
