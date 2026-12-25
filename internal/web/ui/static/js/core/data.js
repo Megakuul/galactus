@@ -14,7 +14,7 @@ import { byPriority } from '../lib/priority.js';
 import { finishedWork, NOTHING_FINISHED } from '../lib/finished.js';
 import { byRole } from '../lib/access.js';
 import { needsOf } from '../lib/overview.js';
-import { clusterPath, failedOver, lostServers, lostText, serverMatter } from '../lib/cluster.js';
+import { clusterPath, failedOver, restoreView, restoresEnded, lostServers, lostText, serverMatter } from '../lib/cluster.js';
 import { me, can, mayUse, mayManage, shares, seesAll, forget } from './me.js';
 
 const byName = (a, b) => String(a.name || '').localeCompare(String(b.name || ''));
@@ -514,9 +514,14 @@ export function takeClusters(list) {
   const known = new Set(lostServers(clusters.value).map((l) => l.machine.id));
   const fresh = loaded('clusters') ? lostServers(list).filter((l) => !known.has(l.machine.id) && !notifications.value.some((n) => n.id === `server:${l.machine.id}`)) : [];
   const moved = loaded('clusters') ? failedOver(clusters.value, list) : [];
+  const restored = loaded('clusters') ? restoresEnded(clusters.value, list) : [];
   clusters.replace(list);
   for (const v of moved) {
     notify({ id: `restored:${v.id}:${v.restored.at}`, kind: 'deployment', title: `${projectName(v.project_id)}: ${v.name} runs from a backup`, body: `Its server ${v.restored.machine} was lost. It has the data of ${fmtTime(v.restored.backup)}; what was written there since is lost.`, url: clusterPath(v.cluster_id), tone: 'warning' });
+  }
+  for (const v of restored) {
+    const r = restoreView(v);
+    notify({ id: `restore:${v.id}:${v.restore.started_at}`, kind: 'deployment', title: r.failed ? `${v.name} was not restored` : `${v.name} is restored`, body: r.text, url: clusterPath(v.cluster_id), tone: r.tone });
   }
   for (const l of fresh) {
     notify({ id: `server:${l.machine.id}`, kind: 'deployment', title: `Server ${l.machine.name} is gone`, body: `It does not answer. ${lostText(l.services, projectName)}`, url: clusterPath(l.cluster.id), tone: 'danger' });

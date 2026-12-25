@@ -168,17 +168,23 @@ func (r *runner) serve(ctx context.Context) error {
 		if !st.Running.IsZero() {
 			st.Running, st.LastError = time.Time{}, "the backup was interrupted"
 		}
+		if t := st.Trial; t != nil && t.EndedAt.IsZero() {
+			t.EndedAt, t.Error = time.Now().UTC(), "the test was interrupted; start it again"
+		}
 	}); err != nil {
 		return err
 	}
+	r.dropTrial(ctx)
 	var running chan struct{}
-	start := func() {
+	trying := false
+	start := func(what func()) {
 		running = make(chan struct{})
 		go func() {
 			defer close(running)
-			r.backup(ctx)
+			what()
 		}()
 	}
+	backup := func() { trying = false; start(func() { r.backup(ctx) }) }
 	idle := time.Now()
 	for {
 		reqs, err := r.take()
@@ -195,7 +201,21 @@ func (r *runner) serve(ctx context.Context) error {
 			res := result{At: time.Now().UTC()}
 			if q.err == nil && q.Op == opRun {
 				if q.err = r.mayRun(); q.err == nil && running == nil {
-					start()
+					backup()
+				} else if q.err == nil && trying {
+					q.err = errors.New("the newest backup is being tested; back up when that is done")
+				}
+			} else if q.err == nil && q.Op == opTry {
+				switch {
+				case trying && running != nil:
+					q.err = errors.New("the newest backup is being tested already")
+				case running != nil:
+					q.err = errors.New("a backup is running; test it when that is done")
+				default:
+					if q.err = r.beginTrial(q.Password); q.err == nil {
+						trying = true
+						start(func() { r.try(ctx, q.Password) })
+					}
 				}
 			} else if q.err == nil {
 				res.Message, q.err = r.do(ctx, q.request)
@@ -214,7 +234,7 @@ func (r *runner) serve(ctx context.Context) error {
 			}
 		}
 		if running == nil && r.due(time.Now()) {
-			start()
+			backup()
 		}
 		if running == nil && time.Since(idle) >= r.linger {
 			return nil
@@ -317,6 +337,7 @@ func (r *runner) do(ctx context.Context, q request) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	changed := false
 	switch q.Op {
 	case opConfigure:
 		repo, err := checkRepository(q.Repository, r.allowLocal)
@@ -345,6 +366,8 @@ func (r *runner) do(ctx context.Context, q request) (string, error) {
 		if q.Enabled && !s.Enabled {
 			s.Since = time.Now().UTC()
 		}
+		// What was tried was another backup.
+		changed = q.Password != "" || resticAddress(q.Repository) != s.Repository
 		s.Repository, s.Schedule, s.Enabled = resticAddress(q.Repository), strings.TrimSpace(q.Schedule), q.Enabled
 	case opConfirm:
 		if s.Password == "" {
@@ -364,7 +387,11 @@ func (r *runner) do(ctx context.Context, q request) (string, error) {
 	if err := writeJSON(r.secretPath(), s, 0o600, -1); err != nil {
 		return "", err
 	}
-	return "", r.publish(nil)
+	return "", r.publish(func(st *stateStatus) {
+		if changed {
+			st.Trial = nil
+		}
+	})
 }
 
 // publish writes the settings, without what is secret, into the status.
@@ -500,7 +527,7 @@ func (r *runner) backupState(ctx context.Context) (snapshot, warning string, err
 		wait, cleanupWait = r.lockWait, r.lockWait
 	}
 	args := []string{"backup", "--json", "--tag", stateTag}
-	for _, x := range append(slices.Clone(r.Exclude), filepath.Join(r.DataDir, "galactus.db"), filepath.Join(r.DataDir, "galactus.db-*"), requestsDir(r.DataDir)) {
+	for _, x := range append(slices.Clone(r.Exclude), filepath.Join(r.DataDir, "galactus.db"), filepath.Join(r.DataDir, "galactus.db-*"), requestsDir(r.DataDir), filepath.Join(r.DataDir, trialDir)) {
 		args = append(args, "--exclude", x)
 	}
 	args = append(args, "--", r.DataDir)
@@ -546,20 +573,30 @@ func (r *runner) dump(ctx context.Context, create bool) error {
 	if create {
 		script += ` && umask 077 && mkdir -p backup/dump && if [ -e galactus.db ]; then sqlite3 galactus.db ".backup 'backup/dump/galactus.db'"; fi`
 	}
-	c := exec.CommandContext(ctx, "sh", "-c", script)
-	c.Dir = r.DataDir
-	c.Env = []string{"PATH=" + os.Getenv("PATH")}
-	fi, err := os.Stat(r.DataDir)
+	c, err := r.asOwner(ctx, script)
 	if err != nil {
 		return err
-	}
-	if st, ok := fi.Sys().(*syscall.Stat_t); ok && int(st.Uid) != os.Getuid() {
-		c.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: st.Uid, Gid: st.Gid}}
 	}
 	if out, err := c.CombinedOutput(); err != nil {
 		return fmt.Errorf("copying the database: %w: %s", err, strings.TrimSpace(string(out)))
 	}
 	return nil
+}
+
+// asOwner prepares a script that runs in the data directory as galactusd's
+// user.
+func (r *runner) asOwner(ctx context.Context, script string) (*exec.Cmd, error) {
+	c := exec.CommandContext(ctx, "sh", "-c", script)
+	c.Dir = r.DataDir
+	c.Env = []string{"PATH=" + os.Getenv("PATH")}
+	fi, err := os.Stat(r.DataDir)
+	if err != nil {
+		return nil, err
+	}
+	if st, ok := fi.Sys().(*syscall.Stat_t); ok && int(st.Uid) != os.Getuid() {
+		c.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: st.Uid, Gid: st.Gid}}
+	}
+	return c, nil
 }
 
 // note is called when the NixOS job ends, with systemd's word for how.

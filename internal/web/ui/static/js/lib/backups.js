@@ -1,7 +1,7 @@
 // What the console says about the backups of the installation, as text, and
 // which access keys go with which kind of storage.
 
-import { fmtRelative, isZeroTime, plural } from './format.js';
+import { fmtBytes, fmtRelative, fmtTime, isZeroTime, plural } from './format.js';
 
 export const KINDS = {
   state: {
@@ -45,9 +45,71 @@ export function backupState(b) {
   if (!b.enabled) return { text: 'Switched off', tone: 'muted' };
   if (needsConfirmation(b)) return { text: 'Waits for you', tone: 'warning' };
   if (b.last_error) return { text: 'Failed', tone: 'danger' };
+  if (trialView(b)?.state === 'bad' && !b.trial.own_password) return { text: 'Cannot be restored', tone: 'danger' };
   if (b.overdue) return { text: 'Overdue', tone: 'warning' };
   if (b.warning) return { text: 'Incomplete', tone: 'warning' };
   return isZeroTime(b.last_success) && !(b.items || []).length ? { text: 'On', tone: 'ok' } : isZeroTime(b.last_success) ? { text: 'No backup yet', tone: 'warning' } : { text: 'On', tone: 'ok' };
+}
+
+/**
+ * Whether the newest backup of Galactus itself was tried, and what came of it:
+ * {state: 'never'|'running'|'ok'|'bad', title, text, fraction?}; null for other backups.
+ */
+export function trialView(b, now = Date.now()) {
+  if (b.kind !== 'state' || b.source === 'none') return null;
+  const t = b.trial;
+  if (!t) return { state: 'never', title: 'Never tested', text: 'That a backup was saved does not say that Galactus can be set up from it. The test reads all of it, as a restore would, and opens the database. The running Galactus is not touched.' };
+  const which = isZeroTime(t.backup) ? '' : fmtTime(t.backup);
+  if (isZeroTime(t.ended_at)) {
+    return { state: 'running', title: t.step === 'read' ? `Reading the backup from ${which}` : 'Looking for the newest backup',
+      fraction: t.total_bytes ? Math.min(0.99, t.read_bytes / t.total_bytes) : null,
+      text: t.step === 'read' ? `${fmtBytes(t.read_bytes)}${t.total_bytes ? ` of ${fmtBytes(t.total_bytes)}` : ''}. You can leave this page; it goes on.` : 'You can leave this page; it goes on.' };
+  }
+  const when = fmtRelative(t.ended_at, now);
+  if (t.error) return { state: 'bad', title: t.own_password && /password does not open/.test(t.error) ? 'The password you typed does not open the backup' : 'This backup could not be restored', text: `${t.error}${which ? ` (backup from ${which})` : ''}. Tested ${when}.` };
+  return { state: 'ok', title: `It can be restored: ${plural(t.projects, 'project')}, ${plural(t.sessions, 'session')}`,
+    text: `The backup from ${which} was read to its end (${plural(t.files, 'file')}, ${fmtBytes(t.read_bytes)}) and its database works. ${t.own_password ? 'Your own password opened it. ' : ''}Tested ${when}.` };
+}
+
+const quote = (s) => `'${String(s).replaceAll("'", "'\\''")}'`;
+
+/** What to do when the server is lost, as a text to keep somewhere else. It names no secret. */
+export function recoveryGuide(b, host) {
+  const configured = b.source === 'config';
+  const copy = configured ? '/var/backup/galactus-state/galactus.db' : '/var/lib/galactus/backup/dump/galactus.db';
+  return `If the server of Galactus (${host}) is lost
+=======================================
+
+You need:
+- the recovery password
+- ${b.keys?.length ? `the access keys of the storage (${b.keys.join(', ')})` : schemeOf(b.repository) === 'sftp' ? 'an SSH key of the new server\'s root user that the storage accepts' : 'the access keys of the storage, if it has any'}
+- this address of the storage: ${b.repository}
+
+1. Install Galactus on a new server, for the same address: ${host}.
+   With another one, your passkeys do not work.
+   https://github.com/megakuul/galactus/blob/main/docs/deploy.md
+   Do not set up its backup yet: the newest one would then be of an empty Galactus.
+
+2. Point the DNS records of ${host} to the new server.
+
+3. Log in to the new server as root, fill in the dots and run:
+
+systemctl stop galactus
+mv /var/lib/galactus /var/lib/galactus.empty
+export RESTIC_REPOSITORY=${quote(b.repository)}
+export RESTIC_PASSWORD='...'
+${(b.keys || []).map((k) => `export ${k}='...'\n`).join('')}nix shell nixpkgs#restic -c restic restore latest --tag galactus-state --target /
+mv ${copy} /var/lib/galactus/galactus.db
+chown -R galactus:galactus /var/lib/galactus
+chmod 0700 /var/lib/galactus
+systemctl start galactus
+
+4. Open https://${host} and log in with your passkey. Projects, sessions,
+   machines and clusters are as they were when the backup was made.
+${configured ? '' : `
+5. Settings > Backups > Galactus itself: set it up again with the same address
+   and password. These settings are not in the backup.
+`}`;
 }
 
 /** The state is only backed up once its recovery password is kept elsewhere. */

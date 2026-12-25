@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { reserved, byProject, rollbackCommit, machineState, updateState, lossState, serviceState, nameProblem, projectURL, addressName, addressProblem, domainOf, domainProblem, ownDomains, readDomains, domainsProblem, lostText, outlook, failedOver, failoverChoices } from '../ui/static/js/lib/cluster.js';
+import { reserved, byProject, rollbackCommit, machineState, updateState, lossState, serviceState, nameProblem, projectURL, addressName, addressProblem, domainOf, domainProblem, ownDomains, readDomains, domainsProblem, lostText, outlook, failedOver, restoreView, restoresEnded, failoverChoices } from '../ui/static/js/lib/cluster.js';
 
 const svc = (name, project_id, machine_id, memory_mb) => ({ name, project_id, machine_id, spec: { memory_mb } });
 const dep = (commit, state, project_id = 'p', cluster_id = 'c') => ({ commit, state, project_id, cluster_id });
@@ -110,4 +110,29 @@ test('domains of the user\'s own are read as typed or pasted, and checked', () =
   assert.deepEqual(ownDomains(c, 'p'), ['a.example.org']);
   assert.deepEqual(ownDomains(c, 'q'), []);
   assert.deepEqual(ownDomains(undefined, 'p'), []);
+});
+
+test('a restore says where it is, how it ended and what became of the old data', () => {
+  const zero = '0001-01-01T00:00:00Z';
+  const at = (step, more) => ({ id: 'v', name: 'db', restore: { step, backup: '2026-12-25T13:00:00Z', started_at: '2026-12-25T15:00:00Z', ...more } });
+  const states = (v) => restoreView(v).steps.map((s) => s.status).join(' ');
+  assert.equal(restoreView({ name: 'db' }), null);
+  const copying = at('copy', { saved_at: '2026-12-25T15:00:10Z', ended_at: zero });
+  assert.equal(states(copying), 'done done active todo todo');
+  assert.equal(serviceState({ ...copying, state: 'down' })[0], 'restoring');
+  assert.match(restoreView(copying).more, /off meanwhile/);
+  const end = { ended_at: '2026-12-25T15:01:00Z' };
+  const good = at('check', { ...end, saved_at: '2026-12-25T15:00:10Z' });
+  assert.equal(states(good), 'done done done done done');
+  assert.match(restoreView(good).text, /^db has the data from .* and works$/);
+  assert.match(restoreView(good).more, /^The data it had before is the backup of /);
+  const bad = at('copy', { ...end, error: 'stopped halfway\n', save_error: 'no room' });
+  assert.equal(states(bad), 'warn done failed todo todo');
+  assert.match(restoreView(bad).text, /was not restored$/);
+  assert.equal(restoreView(bad).more, 'stopped halfway\nThe data it had before could not be saved: no room');
+  assert.match(restoreView(at('check', { ...end, error: 'exit 1' })).text, /is back, but db does not work with it/);
+  const view = (v) => [{ services: [v] }];
+  assert.equal(restoresEnded(view(copying), view(good)).length, 1);
+  assert.equal(restoresEnded(view(good), view(good)).length, 0);
+  assert.equal(restoresEnded([], view(good)).length, 0);
 });

@@ -113,7 +113,7 @@ func TestStaleLockIsRemoved(t *testing.T) {
 		t.Errorf("snapshots: %v %v", s, err)
 	}
 	kill(l.hold())
-	if err := l.w.rem.restore(ctx, l.tg, l.spec, l.id, "", io.Discard); err != nil {
+	if err := l.w.rem.restore(ctx, l.tg, l.spec, l.id, "", nil, io.Discard); err != nil {
 		t.Errorf("restore: %v", err)
 	}
 }
@@ -159,7 +159,7 @@ func TestLockInUseForTooLong(t *testing.T) {
 	calls := l.fakeSystemctl("", "")
 	os.WriteFile(filepath.Join(l.spec.Dir, "a.txt"), []byte("live"), 0o644)
 	log.Reset()
-	if err := l.w.rem.restore(ctx, l.tg, l.spec, l.id, "app.service", &log); err == nil || !strings.Contains(log.String(), "nothing was restored") {
+	if err := l.w.rem.restore(ctx, l.tg, l.spec, l.id, "app.service", nil, &log); err == nil || !strings.Contains(log.String(), "nothing was restored") {
 		t.Errorf("restore: %v\n%s", err, log.String())
 	}
 	if got := calls(); got != "" {
@@ -174,14 +174,14 @@ func TestLockInUseForTooLong(t *testing.T) {
 
 	kill(c)
 	log.Reset()
-	if err := l.w.rem.restore(ctx, l.tg, l.spec, l.id, "app.service", &log); err != nil {
+	if err := l.w.rem.restore(ctx, l.tg, l.spec, l.id, "app.service", nil, &log); err != nil {
 		t.Errorf("restore: %v\n%s", err, log.String())
 	}
 	if got := calls(); got != "stop app.service\nstart app.service\n" {
 		t.Errorf("systemctl: %q", got)
 	}
 	// So does one that cannot find its snapshot.
-	if err := l.w.rem.restore(ctx, l.tg, l.spec, "deadbeef", "app.service", io.Discard); err == nil {
+	if err := l.w.rem.restore(ctx, l.tg, l.spec, "deadbeef", "app.service", nil, io.Discard); err == nil {
 		t.Error("restored a snapshot that does not exist")
 	}
 	if got := calls(); strings.Count(got, "stop") != 1 {
@@ -216,7 +216,7 @@ func TestRestoreLosesTheRaceForTheLock(t *testing.T) {
 		"[ -e "+shellQuote(mark)+" ] || { mv "+shellQuote(lock)+" "+shellQuote(aside)+"; touch "+shellQuote(mark)+"; }")
 	os.WriteFile(filepath.Join(l.spec.Dir, "a.txt"), []byte("live"), 0o644)
 	var log bytes.Buffer
-	if err := l.w.rem.restore(context.Background(), l.tg, l.spec, l.id, "app.service", &log); err != nil {
+	if err := l.w.rem.restore(context.Background(), l.tg, l.spec, l.id, "app.service", nil, &log); err != nil {
 		t.Fatalf("restore: %v\n%s", err, log.String())
 	}
 	if got := calls(); got != strings.Repeat("stop app.service\nstart app.service\n", 2) {
@@ -364,7 +364,7 @@ func TestStorageThatRefusesToDelete(t *testing.T) {
 		told("error", st.LastError)
 	}
 	var log bytes.Buffer
-	if err := l.w.rem.restore(ctx, l.tg, spec, first, "", &log); err == nil {
+	if err := l.w.rem.restore(ctx, l.tg, spec, first, "", nil, &log); err == nil {
 		t.Error("restored in spite of the lock")
 	}
 	told("restore", lastLine(log.String()))

@@ -92,6 +92,7 @@ func (s *Server) routes() {
 	h("PUT /settings/backups/{kind}", ruleCan(access.ManageSettings), s.putBackupSettings)
 	h("DELETE /settings/backups/{kind}", ruleCan(access.ManageSettings), s.deleteBackupSettings)
 	h("POST /settings/backups/state/confirm", ruleCan(access.ManageSettings), s.confirmBackupPassword)
+	h("POST /settings/backups/state/try", ruleCan(access.ManageSettings), s.tryBackup)
 	h("POST /settings/backups/{kind}/test", ruleCan(access.ManageSettings), s.testBackup)
 	h("POST /settings/backups/{kind}/run", ruleCan(access.ManageSettings), s.runBackup)
 

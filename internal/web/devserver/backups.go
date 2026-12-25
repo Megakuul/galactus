@@ -64,6 +64,25 @@ func (s *server) startBackup(b *core.BackupSetting) {
 	})
 }
 
+// tryStep goes through a trial: locked.
+func (s *server) tryStep(b *core.BackupSetting, t core.BackupTrial, wrong bool) {
+	const total = 6 << 30
+	switch {
+	case wrong && t.Step == core.TrialRead:
+		t = core.BackupTrial{StartedAt: t.StartedAt, EndedAt: time.Now(), OwnPassword: true, Error: "the backup cannot be opened: the repository exists, but this password does not open it"}
+	case t.ReadBytes >= total:
+		t.EndedAt, t.Files, t.Projects, t.Sessions, t.ServerKeys = time.Now(), 48211, 12, 340, 2
+	default:
+		next := t
+		if t.Step == core.TrialRead {
+			next.ReadBytes += total / 5
+		}
+		next.Step, next.Backup, next.TotalBytes = core.TrialRead, b.LastSuccess, total
+		s.after(1500*time.Millisecond, func() { s.tryStep(b, next, wrong) })
+	}
+	b.Trial = &t
+}
+
 func (s *server) backupRoutes(api apiFunc) {
 	conf := func(r *http.Request) (*core.BackupSetting, error) {
 		if b := s.backupConf[core.BackupKind(r.PathValue("kind"))]; b != nil {
@@ -138,6 +157,20 @@ func (s *server) backupRoutes(api apiFunc) {
 			return obj{"ok": false, "message": "the storage does not answer: connection refused"}, nil
 		}
 		return obj{"ok": true, "message": "The storage answers and the password opens the repository."}, nil
+	})
+	api("POST /settings/backups/state/try", func(r *http.Request) (any, error) {
+		var in struct {
+			Password string `json:"password"`
+		}
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		b := s.backupConf[core.BackupOfState]
+		if b.Source == core.BackupFromNowhere {
+			return nil, conflict("the backup of Galactus itself is not set up")
+		}
+		s.tryStep(b, core.BackupTrial{StartedAt: time.Now(), Step: core.TrialFind, OwnPassword: in.Password != ""}, in.Password == "wrong")
+		return s.backupView(), nil
 	})
 	api("POST /settings/backups/{kind}/run", func(r *http.Request) (any, error) {
 		b, err := conf(r)

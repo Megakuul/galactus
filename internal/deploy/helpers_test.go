@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -162,6 +163,12 @@ func (b *fakeBus) Publish(topic string, payload any) {
 }
 
 func (b *fakeBus) Subscribe(...string) (<-chan core.Message, func()) { return nil, func() {} }
+
+func (b *fakeBus) all() []core.Message {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return slices.Clone(b.msgs)
+}
 
 func (b *fakeBus) states(id string) []core.DeploymentState {
 	b.mu.Lock()
@@ -365,7 +372,10 @@ type fakeRemote struct {
 	opened    []string
 	snaps     []snapshotInfo
 	restored  []string // host/snapshot
-	removed   []string // service IDs
+	// restoreHold keeps a restore copying until it is closed.
+	restoreHold chan struct{}
+	restoreErr  error
+	removed     []string // service IDs
 	// scheduled has host/service of those with a scheduled backup.
 	scheduled map[string]bool
 
@@ -486,11 +496,25 @@ func (f *fakeRemote) snapshots(_ context.Context, _ clusterMachine, _ backupCred
 	return out, nil
 }
 
-func (f *fakeRemote) restore(_ context.Context, t clusterMachine, _ backupSpec, snapshotID, _ string, _ io.Writer) error {
+func (f *fakeRemote) restore(ctx context.Context, t clusterMachine, _ backupSpec, snapshotID, _ string, step func(string), log io.Writer) error {
+	if step != nil {
+		step(core.RestoreCopy)
+	}
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	f.restored = append(f.restored, t.Host+"/"+snapshotID)
-	return nil
+	hold, err := f.restoreHold, f.restoreErr
+	f.mu.Unlock()
+	if hold != nil {
+		select {
+		case <-hold:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	if err != nil {
+		fmt.Fprintln(log, "the restore stopped halfway, prod-password")
+	}
+	return err
 }
 
 func (f *fakeRemote) openRepository(_ context.Context, _ clusterMachine, creds backupCreds) (bool, error) {

@@ -12,6 +12,7 @@
 package backup
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -192,6 +193,7 @@ func (s *Service) stateSetting() (core.BackupSetting, error) {
 		return out, nil
 	}
 	out.LastSuccess, out.LastError, out.Warning, out.Running = st.LastSuccess, st.LastError, st.Warning, !st.Running.IsZero()
+	out.Trial = st.Trial
 	out.Overdue = out.Enabled && out.RecoveryConfirmed && !out.Running && overdue(out.Schedule, st.LastSuccess, st.Since, time.Now())
 	return out, nil
 }
@@ -255,7 +257,9 @@ func (s *Service) Summary(ctx context.Context) map[core.BackupKind]core.BackupSu
 			b, err = s.projectSetting(ctx)
 		}
 		on := b.Enabled && b.RecoveryConfirmed && b.Problem == ""
-		out[k] = core.BackupSummary{On: on, Attention: err != nil || b.Problem != "" || b.Enabled && (!b.RecoveryConfirmed || b.Overdue || b.LastError != "")}
+		// A typed password that is wrong says nothing about the backup.
+		useless := b.Trial != nil && b.Trial.Error != "" && !b.Trial.OwnPassword
+		out[k] = core.BackupSummary{On: on, Attention: err != nil || b.Problem != "" || b.Enabled && (!b.RecoveryConfirmed || b.Overdue || b.LastError != "" || useless)}
 	}
 	return out
 }
@@ -435,6 +439,21 @@ func (s *Service) Run(ctx context.Context, kind core.BackupKind) error {
 		return err
 	}
 	return s.projects.BackupAll()
+}
+
+func (s *Service) TryRestore(ctx context.Context, password string) error {
+	b, err := s.stateSetting()
+	if err != nil {
+		return err
+	}
+	if b.Source == core.BackupFromNowhere || s.cfg.StateBackup.Dir == "" {
+		return fmt.Errorf("%w: %s", core.ErrConflict, cmp.Or(b.Unavailable, "the backup of Galactus itself is not set up"))
+	}
+	if err := checkPassword(password); err != nil {
+		return err
+	}
+	_, err = s.ask(ctx, request{Op: opTry, Password: password}, s.answerIn)
+	return err
 }
 
 // ask hands a request to the root service and waits for its answer.

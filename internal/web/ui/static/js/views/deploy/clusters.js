@@ -6,10 +6,10 @@ import { h, mount, reconcile, uid } from '../../core/dom.js';
 import * as api from '../../core/api.js';
 import * as data from '../../core/data.js';
 import { scope } from '../../core/store.js';
-import { sheet, confirm, menu, busy, button, iconButton, select, toggle, setting, field, note, tag, pill, meter, toast, toastError, statePill, timeEl, section, skeleton, empty, errorBox, gate } from '../../ui/kit.js';
+import { sheet, confirm, menu, busy, button, iconButton, select, toggle, setting, field, note, tag, pill, meter, progress, toast, toastError, statePill, timeEl, section, skeleton, empty, errorBox, gate } from '../../ui/kit.js';
 import { outputBlock } from '../../ui/content.js';
-import { fmtBytes, fmtTime, plural, shortCommit } from '../../lib/format.js';
-import { reserved, byProject, rollbackCommit, machineState, updateState, lossState, serviceState, outlook, failoverChoices, nameProblem, domainOf, domainProblem } from '../../lib/cluster.js';
+import { fmtBytes, fmtDuration, fmtTime, plural, shortCommit } from '../../lib/format.js';
+import { reserved, byProject, rollbackCommit, machineState, updateState, lossState, serviceState, restoreView, restoring, outlook, failoverChoices, nameProblem, domainOf, domainProblem } from '../../lib/cluster.js';
 import { hostProblem, loginOf } from '../../lib/machine.js';
 import { installList, openMachineInstall } from '../machine.js';
 import { deploymentPath, inProgress, loadError, openDeploySheet, passkeyHint, rollback, textInput, checkedField } from './shared.js';
@@ -209,9 +209,15 @@ function openSnapshots(v) {
         detail: passkeyHint(), confirmLabel: 'Replace live data', danger: true, typed: v.name,
       });
       if (!ok) return;
+      try {
+        await api.clusters.restore(v.id, snap.id);
+        await data.refresh('clusters');
+      } catch (err) {
+        toastError(err);
+        return;
+      }
       close();
-      toast(`Restoring ${v.name}…`);
-      await act(() => api.clusters.restore(v.id, snap.id), `${v.name} has the data from ${fmtTime(snap.time)}`, 'info');
+      openRestore(v.id);
     };
     const load = async () => {
       mount(out, skeleton({ rows: 2 }));
@@ -229,6 +235,47 @@ function openSnapshots(v) {
     };
     load();
     return h('div', { class: 'dp-form' }, h('p', { class: 'muted small' }, 'Its data is backed up before every deployment and on the backup schedule.'), out);
+  });
+}
+
+const findService = (id) => data.clusters.value.flatMap((c) => c.services).find((v) => v.id === id);
+
+/** Watches a restore, or shows how the last one went. It goes on without this page. */
+function openRestore(id) {
+  const s = scope();
+  const first = findService(id);
+  if (!first?.restore) return undefined;
+  return sheet({ title: `Restore of ${first.name}`, onClose: () => s.dispose() }, (close) => {
+    const steps = h('ol', { class: 'dp-steps', aria: { label: 'Progress of the restore' } });
+    const said = h('div', { class: 'dp-form', role: 'status' });
+    const facts = h('p', { class: 'muted small' });
+    const again = button('Backups…', { icon: 'database', onclick: () => { close(); openSnapshots(findService(id)); } });
+    const link = h('a', { class: 'btn', target: '_blank', rel: 'noopener' }, 'Open it');
+    let sig = '';
+    s.watch([data.clusters], () => {
+      const v = findService(id);
+      const r = v && restoreView(v);
+      if (!r) return; // a deployment replaced it: what is shown stays true
+      const next = JSON.stringify([r, v.url]);
+      if (next === sig) return;
+      sig = next;
+      steps.dataset.end = r.running ? '' : r.failed ? 'failed' : 'live';
+      mount(steps, r.steps.map((x) => h('li', { class: 'dp-step', dataset: { status: x.status }, aria: { current: x.status === 'active' ? 'step' : null } }, h('span', null, x.text))));
+      mount(said, r.running ? [h('p', null, h('b', null, r.text)), progress(null), h('p', { class: 'muted' }, r.more)]
+        : note(h('div', { class: 'dp-restore-end' }, h('b', null, r.text), r.more && h('span', null, r.more)), { tone: r.failed ? 'danger' : 'ok', icon: r.failed ? 'alert' : 'check' }));
+      again.hidden = !r.failed;
+      link.hidden = r.running || r.failed || !v.url;
+      if (v.url) link.href = v.url;
+    });
+    const tick = () => {
+      const r = findService(id)?.restore;
+      if (!r) return;
+      const end = restoring(findService(id)) ? Date.now() : Date.parse(r.ended_at);
+      facts.textContent = `${r.size_bytes ? `${fmtBytes(r.size_bytes)} · ` : ''}${fmtDuration(Math.max(0, Math.round((end - Date.parse(r.started_at)) / 1000)))}${restoring(findService(id)) ? ' · You can close this window; it goes on.' : ''}`;
+    };
+    tick();
+    s.timer(tick, 1000);
+    return { body: h('div', { class: 'dp-form' }, steps, said, facts), foot: [again, link, button('Close', { kind: 'ghost', onclick: () => close() })] };
   });
 }
 
@@ -307,12 +354,13 @@ function serviceRow() {
   const access = h('div', { class: 'dp-access', hidden: true });
   const failover = h('div', { class: 'dp-access', hidden: true });
   const state = h('p', { class: 'muted small', hidden: true });
+  const restore = h('div', { class: 'dp-restore', hidden: true });
   const domains = domainList();
-  const el = h('div', { class: 'dp-dep' }, top, meta, domains, access, failover, state, problem);
+  const el = h('div', { class: 'dp-dep' }, top, meta, domains, access, failover, restore, state, problem);
   let v = null;
   const open = toggle(false, (on, input) => publish(v, on, input), 'Public');
   const more = iconButton('more', 'Actions for this service', { small: true, onclick: () => menu(more, [
-    { icon: 'handoff', label: 'Move…', disabled: v.moving, run: () => openMove(v) },
+    { icon: 'handoff', label: 'Move…', disabled: v.moving || restoring(v), run: () => openMove(v) },
     { icon: 'terminal', label: 'Log', run: () => openLog(v) },
     v.spec.persistent ? { icon: 'database', label: 'Backups…', run: () => openSnapshots(v) } : null,
     'sep',
@@ -322,7 +370,7 @@ function serviceRow() {
   el.update = (next) => {
     v = next;
     domains.update(v);
-    const s = JSON.stringify([v.name, v.state, v.moving, v.machine_id, machineName(v), v.spec, v.url, v.published, v.move_error, v.waiting, v.failover_minutes, v.failover_at, v.last_backup, v.restored]);
+    const s = JSON.stringify([v.name, v.state, v.moving, v.machine_id, machineName(v), v.spec, v.url, v.published, v.move_error, v.waiting, v.failover_minutes, v.failover_at, v.last_backup, v.restored, v.restore]);
     if (s === sig) return;
     sig = s;
     mount(top, h('span', { class: 'dp-dep-name truncate grow' }, v.name), pill(...serviceState(v)), more);
@@ -338,6 +386,14 @@ function serviceRow() {
       const pick = select(failoverChoices(set), String(set), { 'aria-label': `If the server of ${v.name} dies`, onchange: () => setFailover(v, pick) });
       mount(failover, h('div', { class: 'grow' }, h('b', null, 'If its server dies'),
         h('span', { class: 'muted' }, v.last_backup ? timeEl(v.last_backup, { prefix: 'latest backup ' }) : 'there is no backup yet', set ? '; what was written since is lost' : '')), pick);
+    }
+    const back = restoreView(v);
+    restore.hidden = !back;
+    if (back) {
+      restore.dataset.tone = back.tone;
+      mount(restore, h('div', { class: 'dp-access' }, h('div', { class: 'grow' }, h('b', null, back.text),
+        back.running ? h('span', { class: 'muted' }, back.steps.find((x) => x.status === 'active')?.text) : timeEl(v.restore.ended_at)),
+      button(back.running ? 'Watch' : 'Details', { size: 'sm', kind: 'ghost', onclick: () => openRestore(v.id) })), back.running ? progress(null) : null);
     }
     const r = v.restored;
     state.hidden = !(v.failover_at || r);

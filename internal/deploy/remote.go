@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/megakuul/galactus/internal/core"
 )
 
 // Where Galactus keeps its files on a machine. Everything is root-only.
@@ -41,7 +43,7 @@ type remote interface {
 	// removeBackup deletes the delivered script and credentials, if any.
 	removeBackup(ctx context.Context, t clusterMachine, serviceID string, log io.Writer) error
 	snapshots(ctx context.Context, t clusterMachine, creds backupCreds, serviceID, clusterID string) ([]snapshotInfo, error)
-	restore(ctx context.Context, t clusterMachine, spec backupSpec, snapshotID, unit string, log io.Writer) error
+	restore(ctx context.Context, t clusterMachine, spec backupSpec, snapshotID, unit string, step func(string), log io.Writer) error
 	backupState(ctx context.Context, t clusterMachine, serviceID string) (remoteBackupState, error)
 	// openRepository tries it without changing anything: false when there is
 	// none yet.
@@ -528,9 +530,32 @@ printf '%s\n' "$OUT"
 	return list, nil
 }
 
+// restoreSteps tells the steps of a restore from what its script says.
+type restoreSteps struct {
+	step func(string)
+	line []byte
+}
+
+func (w *restoreSteps) Write(p []byte) (int, error) {
+	for _, b := range p {
+		if b != '\n' {
+			if len(w.line) < 32 { // only the first word counts
+				w.line = append(w.line, b)
+			}
+			continue
+		}
+		first, _, _ := strings.Cut(string(w.line), " ")
+		w.line = w.line[:0]
+		if s, ok := map[string]string{"stopping": core.RestoreStop, "restoring": core.RestoreCopy, "starting": core.RestoreStart}[first]; ok && w.step != nil {
+			w.step(s)
+		}
+	}
+	return len(p), nil
+}
+
 // restore makes the directory of a service what it was in a snapshot. unit, if
 // set, is stopped meanwhile.
-func (r *sshRemote) restore(ctx context.Context, t clusterMachine, spec backupSpec, snapshotID, unit string, log io.Writer) error {
+func (r *sshRemote) restore(ctx context.Context, t clusterMachine, spec backupSpec, snapshotID, unit string, step func(string), log io.Writer) error {
 	if !snapshotRE.MatchString(snapshotID) {
 		return fmt.Errorf("invalid snapshot id %q", snapshotID)
 	}
@@ -543,7 +568,7 @@ func (r *sshRemote) restore(ctx context.Context, t clusterMachine, spec backupSp
 		// that stays down is an outage on top.
 		up := "systemctl start " + shellQuote(unit)
 		stop = "trap " + shellQuote(up) + " EXIT\n  echo " + shellQuote("stopping "+unit) + " >&2\n  systemctl stop " + shellQuote(unit)
-		start = "trap - EXIT\n  " + up
+		start = "trap - EXIT\n  echo " + shellQuote("starting "+unit) + " >&2\n  " + up
 		kept = " and the service was not stopped for it"
 	}
 	// The lock is dealt with while the service still runs. Should another
@@ -557,6 +582,11 @@ DIR=` + shellQuote(spec.Dir) + `
 SNAP=` + shellQuote(snapshotID) + `
 ` + haveRestic + resticLib + `
 WAIT="${GALACTUS_LOCK_WAIT:-600}"
+# A restore that lost its connection goes on here and starts the service at its
+# end, which must not happen in the middle of this one.
+L=/run/lock; [ -w "$L" ] || L="$(dirname "$DIR")"
+exec 9>"$L/galactus-restore-$(basename "$DIR").lock"
+! command -v flock >/dev/null || flock -w "$WAIT" 9 || { echo "nothing was restored: an earlier restore of the same data is still running" >&2; exit 11; }
 END=$((SECONDS + WAIT))
 while :; do
   left=$((END - SECONDS)); [ "$left" -gt 0 ] || left=0
@@ -582,7 +612,7 @@ while :; do
 done
 `)
 	b.WriteString("echo \"restore of snapshot $SNAP finished\" >&2\n")
-	return r.script(ctx, t, "restore", b.String(), false, nil, log, log)
+	return r.script(ctx, t, "restore", b.String(), false, nil, log, io.MultiWriter(log, &restoreSteps{step: step}))
 }
 
 func (r *sshRemote) backupState(ctx context.Context, t clusterMachine, serviceID string) (remoteBackupState, error) {

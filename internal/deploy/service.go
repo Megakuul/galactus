@@ -34,6 +34,7 @@ const (
 	nsAudit       = "deploy.audit"
 	nsBackupSent  = "deploy.backup_sent"
 	nsBackup      = "deploy.backup"
+	nsRestores    = "deploy.restores"
 )
 
 // timings are the waits of the pipeline. Tests shrink them.
@@ -153,6 +154,7 @@ type Service struct {
 	// backingUp: everything is being backed up on request; backupsSeen is when
 	// the last look at how the backups went began. Guarded by mu.
 	backupSource func() (core.BackupRepository, error)
+	restores     map[string]core.ServiceRestore // by service ID
 	backupWake   chan struct{}
 	backingUp    bool
 	backupsSeen  time.Time
@@ -193,6 +195,7 @@ func newService(cfg config.Config, store core.Store, projects core.Projects, nod
 		clusterSeen:  map[string]machineSeen{},
 		clusterBusy:  map[string]bool{},
 		evacuating:   map[string]bool{},
+		restores:     map[string]core.ServiceRestore{},
 		backupWake:   make(chan struct{}, 1),
 		freeMemory:   availableMemory,
 		domains:      map[string]string{},
@@ -240,6 +243,10 @@ func newService(cfg config.Config, store core.Store, projects core.Projects, nod
 	if err := s.recoverInterrupted(); err != nil {
 		s.cancel()
 		return nil, fmt.Errorf("deploy: settling interrupted deployments: %w", err)
+	}
+	if err := s.resumeRestores(); err != nil {
+		s.cancel()
+		return nil, fmt.Errorf("deploy: going on with interrupted restores: %w", err)
 	}
 	s.startCluster()
 	s.startCerts()

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { backupBanner, backupState, backupTag, keysFor, lastText, needsConfirmation, scheduleText, schemeOf } from '../ui/static/js/lib/backups.js';
+import { backupBanner, backupState, backupTag, keysFor, lastText, needsConfirmation, recoveryGuide, scheduleText, schemeOf, trialView } from '../ui/static/js/lib/backups.js';
 
 const zero = '0001-01-01T00:00:00Z';
 const on = { kind: 'state', source: 'console', enabled: true, recovery_confirmed: true, last_success: new Date().toISOString(), last_error: '', items: [] };
@@ -52,4 +52,31 @@ test('times and schedules', () => {
   assert.equal(scheduleText('Tue 05:00'), 'Tue 05:00');
   assert.equal(lastText({ ...on, last_success: zero }), 'No successful backup yet');
   assert.match(lastText({ ...on, kind: 'projects' }), /No service/);
+});
+
+test('a backup counts as proven only when it was read and opened', () => {
+  const trial = (t) => trialView({ ...on, trial: { started_at: on.last_success, backup: on.last_success, ended_at: on.last_success, read_bytes: 0, total_bytes: 0, ...t } });
+  assert.equal(trialView({ ...on, kind: 'projects' }), null);
+  assert.equal(trialView({ ...on, source: 'none' }), null);
+  assert.equal(trialView(on).state, 'never');
+  const half = trial({ ended_at: undefined, step: 'read', read_bytes: 512, total_bytes: 1024 });
+  assert.equal(half.state, 'running');
+  assert.equal(half.fraction, 0.5);
+  assert.equal(trial({ ended_at: undefined, step: 'read', read_bytes: 5 }).fraction, null, 'no made-up progress');
+  assert.equal(trial({ projects: 12, sessions: 1, files: 3 }).title, 'It can be restored: 12 projects, 1 session');
+  assert.match(trial({ projects: 1, sessions: 1, files: 3, own_password: true }).text, /Your own password opened it/);
+  assert.equal(trial({ error: 'the database is missing' }).state, 'bad');
+  assert.match(trial({ own_password: true, error: 'the repository exists, but this password does not open it' }).title, /password you typed/);
+  assert.equal(backupState({ ...on, trial: { ended_at: on.last_success, error: 'x' } }).tone, 'danger');
+  assert.equal(backupState({ ...on, trial: { ended_at: on.last_success, error: 'x', own_password: true } }).tone, 'ok');
+});
+
+test('the recovery guide can be used without the server and names no secret', () => {
+  const g = recoveryGuide({ ...on, repository: "s3:https://h/it's", keys: ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY'] }, 'galactus.example.org');
+  assert.match(g, /for the same address: galactus\.example\.org/);
+  assert.ok(g.includes("export RESTIC_REPOSITORY='s3:https://h/it'\\''s'\n"), g);
+  assert.ok(g.includes("export AWS_SECRET_ACCESS_KEY='...'\nnix shell"));
+  assert.ok(g.includes('mv /var/lib/galactus/backup/dump/galactus.db /var/lib/galactus/galactus.db'));
+  const c = recoveryGuide({ ...on, source: 'config', repository: 'sftp:u@h:/x', keys: [] }, 'g');
+  assert.ok(c.includes('mv /var/backup/galactus-state/galactus.db') && c.includes('SSH key') && !c.includes('5. '));
 });
