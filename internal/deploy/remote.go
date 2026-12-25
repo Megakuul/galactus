@@ -356,7 +356,7 @@ locked "$WAIT" backup --quiet --json --host ` + host + ` --tag galactus --tag ` 
 case "$rc" in
   0) ;;
   3) fail "only a part was saved: some files could not be read, see the messages of restic" ;;
-  11) fail "nothing was saved: the backup storage is still locked after waiting $WAIT seconds ($(holder)). $LOCKHELP" ;;
+  11) fail "nothing was saved: $(lockedwhy "$WAIT")" ;;
   *) fail "nothing was saved: restic backup failed: $(reason)" ;;
 esac
 id=$(printf '%s\n' "$OUT" | sed -n 's/.*"snapshot_id":"\([0-9a-f]*\)".*/\1/p' | tail -n 1)
@@ -368,14 +368,15 @@ echo "snapshot $id saved ($REASON)" >&2
 # The snapshot exists; failing to expire old ones is not a failed backup, but
 # it is told: they would pile up.
 rc=0
-locked "$CLEANWAIT" forget --quiet --prune --group-by host --host ` + host + ` --tag ` + shellQuote("project="+spec.ServiceID+",target="+spec.ClusterID) + ` ` + keepSnapshots + ` || rc=$?
-if [ "$rc" = 0 ]; then
+[ -n "$NODELETE" ] || locked "$CLEANWAIT" forget --quiet --prune --group-by host --host ` + host + ` --tag ` + shellQuote("project="+spec.ServiceID+",target="+spec.ClusterID) + ` ` + keepSnapshots + ` || rc=$?
+if [ "$rc" = 0 ] && [ -z "$NODELETE" ]; then
   rm -f "$P/backup.last_warning"
 else
   [ -z "$SAID" ] || printf '%s\n' "$SAID" >&2
   why=$(reason)
   [ "$rc" != 11 ] || why="the backup storage was in use ($(holder))"
   W="the backup was saved, but old backups could not be removed: $why. The next backup tries again"
+  [ -z "$NODELETE" ] || W="the backup was saved, but $(nodelete)"
   echo "$W" > "$P/backup.last_warning"
   echo "warning: $W" >&2
 fi
@@ -554,7 +555,7 @@ while :; do
   left=$((END - SECONDS)); [ "$left" -gt 0 ] || left=0
   rc=0; locked "$left" cat snapshot "$SNAP" || rc=$?
   if [ "$rc" = 11 ]; then
-    echo "nothing was restored: the backup storage is still locked after waiting $WAIT seconds ($(holder)). The data is unchanged` + kept + `. $LOCKHELP" >&2
+    echo "nothing was restored, the data is unchanged` + kept + `: $(lockedwhy "$WAIT")" >&2
     exit 11
   elif [ "$rc" != 0 ]; then
     echo "nothing was restored, the data is unchanged` + kept + `: $(reason)" >&2

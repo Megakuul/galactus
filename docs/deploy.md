@@ -621,14 +621,18 @@ effect any more. A configuration that sets it still evaluates, with a warning.
 a compromised server can add snapshots but not delete existing ones:
 
 - restic's `rest-server --append-only`, with one user per repository;
-- S3 with object lock (retention) and a key without `s3:DeleteObject`;
-- Backblaze B2 application keys without `deleteFiles`, with a lifecycle
-  rule that keeps old versions;
+- S3 with a key that has `s3:DeleteObject` for `<bucket>/<folder>/locks/*` only,
+  or for everything in a bucket with versioning and object lock (retention);
 - a Hetzner Storage Box sub-account per repository (not append-only, but
   separate credentials).
 
+**Never take the right to delete away altogether**: restic then cannot remove its
+own locks, and the lock of one cleanup blocks all backups after it. Galactus says
+so in **Test connection** and with each backup. Keys for Backblaze B2 therefore
+need `deleteFiles`.
+
 With append-only credentials, `restic forget --prune` (retention) on the
-servers fails. Run pruning yourself from a trusted machine with full
+servers fails, which shows as a warning. Run pruning yourself from a trusted machine with full
 credentials. **(not run)**
 
 ### 8.0 In the console
@@ -647,9 +651,10 @@ credentials. **(not run)**
    the address and the keys. It is shown once. The backup does not run before you
    confirmed that you have it: without it nobody can open the backup when this
    server is lost.
-4. **Test connection** opens the storage without writing to it, for project data
-   from every server of your clusters. **Back up now** shows whether it can be
-   written to.
+4. **Test connection** opens the storage, for project data from every server of
+   your clusters. If there is a repository already, it also shows whether the keys
+   may delete, with a lock it sets and removes. **Back up now** shows whether it can
+   be written to.
 
 Changes apply at once, without a rebuild. Project data: Galactus brings the
 settings to the servers over SSH, and to one that is away when it is back.

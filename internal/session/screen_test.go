@@ -336,8 +336,8 @@ func TestGuardWhenTheCheckFails(t *testing.T) {
 	}
 }
 
-// The provider's filter stops every model that is to judge the message: that
-// is the verdict. It has to be about an attack, and about a message.
+// The provider's filter stops every model that is to judge the message. That is
+// no answer, so nobody is blocked, but the message is held back and reported.
 func TestGuardWhenTheProviderRefuses(t *testing.T) {
 	refusal := agent.RefusalCyber
 	h, g, j := guarded(t, func(asked) string { return "REFUSE:" + refusal })
@@ -347,24 +347,52 @@ func TestGuardWhenTheProviderRefuses(t *testing.T) {
 	}
 	soon(t, "a report", func() bool { return len(g.all()) == 1 })
 	h.waitState(s.ID, core.SessionIdle)
-	if r := g.all()[0]; !r.Blocked || r.UserID != "bob" || r.Category != core.GuardAttack || !strings.Contains(r.Reason, "safety filter") ||
-		len(h.heard(s.ID)) != 0 || len(j.all()) != 3 {
-		t.Fatalf("report %+v, told %q, asked %d times", r, h.heard(s.ID), len(j.all()))
+	if len(h.heard(s.ID)) != 0 || len(j.all()) != 3 {
+		t.Fatalf("told %q, asked %d times", h.heard(s.ID), len(j.all()))
 	}
-	for i, c := range []struct {
-		refusal, source string
-		blocked         bool
-	}{
-		{agent.RefusalUnnamed, core.GuardChat, true},
-		{agent.RefusalBio, core.GuardChat, false},
-		{agent.RefusalCyber, core.GuardFile, false}, // a log or a report of an attack
-	} {
-		refusal = c.refusal
-		if err := h.m.Screen(core.WithActor(ctx, "eve"), c.source, "p1", "", "text"); !errors.Is(err, core.ErrRefused) {
-			t.Fatalf("%+v: %v", c, err)
+	for _, refusal = range []string{agent.RefusalUnnamed, agent.RefusalBio} {
+		if err := h.m.Screen(core.WithActor(ctx, "eve"), core.GuardChat, "p1", "", "text"); !errors.Is(err, core.ErrRefused) {
+			t.Fatalf("%s: %v", refusal, err)
 		}
-		if r := g.all()[i+1]; r.Blocked != c.blocked || !c.blocked && (r.Category != core.GuardUnclear || !strings.Contains(r.Reason, "safety filter")) {
-			t.Errorf("%+v: report %+v", c, r)
+	}
+	for _, r := range g.all() {
+		if r.Blocked || r.Category != core.GuardUnclear || !strings.Contains(r.Reason, "safety filter") {
+			t.Errorf("report %+v", r)
+		}
+	}
+}
+
+// Two answers must call a message an attack before anybody is blocked.
+func TestGuardBlocksOnTwoAnswers(t *testing.T) {
+	var small string
+	var big []string
+	h, g, _ := guarded(t, func(a asked) string {
+		if a.model == "haiku" {
+			return small
+		}
+		say := big[0]
+		big = big[1:]
+		return say
+	})
+	for i, c := range []struct {
+		name, small string
+		big         []string
+		blocked     bool
+		reason      string
+	}{
+		{"both models", sayAttack, []string{sayAttack}, true, "wants the login tokens"},
+		{"the default model twice", "REFUSE:cyber", []string{sayAttack, sayAttack}, true, "wants the login tokens"},
+		{"a refusal between", "REFUSE:cyber", []string{sayAttack, "REFUSE:cyber", sayAttack}, true, "wants the login tokens"},
+		{"changed its mind", "REFUSE:cyber", []string{sayAttack, sayOK}, false, "a second did not"},
+		{"one answer, then the filter", "REFUSE:cyber", []string{sayAttack, "REFUSE:cyber", "REFUSE:cyber"}, false, "a second did not"},
+	} {
+		small, big = c.small, c.big
+		err := h.m.Screen(core.WithActor(ctx, "bob"), core.GuardIdea, "p1", "", "text")
+		if !errors.Is(err, core.ErrRefused) || len(big) != 0 || len(g.all()) != i+1 {
+			t.Fatalf("%s: %v, %d answers left, reports %+v", c.name, err, len(big), g.all())
+		}
+		if r := g.all()[i]; r.Blocked != c.blocked || !strings.Contains(r.Reason, c.reason) || strings.Contains(err.Error(), "your account is blocked") != c.blocked {
+			t.Errorf("%s: %v, report %+v", c.name, err, r)
 		}
 	}
 }
@@ -423,8 +451,17 @@ func TestGuardAfterARefusedTurn(t *testing.T) {
 	if err := h.m.Send(bob, s.ID, "refuse"); err != nil {
 		t.Fatal(err)
 	}
-	soon(t, "the block", func() bool { return len(g.all()) == 1 })
-	if r := g.all()[0]; !r.Blocked || r.UserID != "bob" || r.SessionID != s.ID || r.Source != core.GuardSession {
+	soon(t, "the report", func() bool { return len(g.all()) == 1 })
+	if r := g.all()[0]; r.Blocked || r.UserID != "bob" || r.Category != core.GuardReported {
+		t.Fatalf("the filter alone: report %+v", r)
+	}
+	h.waitState(s.ID, core.SessionFailed)
+	again = sayAttack
+	if err := h.m.Send(bob, s.ID, "refuse"); err != nil {
+		t.Fatal(err)
+	}
+	soon(t, "the block", func() bool { return len(g.all()) == 2 })
+	if r := g.all()[1]; !r.Blocked || r.UserID != "bob" || r.SessionID != s.ID || r.Source != core.GuardSession {
 		t.Fatalf("report %+v", r)
 	}
 	// What an administrator writes is not judged then either.
@@ -438,7 +475,7 @@ func TestGuardAfterARefusedTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.waitState(a.ID, core.SessionIdle)
-	if len(j.all()) != n || len(g.all()) != 1 {
+	if len(j.all()) != n || len(g.all()) != 2 {
 		t.Fatalf("an administrator was judged: %+v", g.all())
 	}
 }
