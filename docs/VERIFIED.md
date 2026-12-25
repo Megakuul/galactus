@@ -32,6 +32,11 @@ with the same data; agents, machines and servers are stand-ins.
 | Push and Discord: what happened meanwhile is told once | `push_told_test.go`, `catchup_test.go` |
 | Requests of an open page | `api.test.mjs` |
 
+Whole system, with orderly stops and `SIGKILL` (`internal/e2e`, `TestRestart`): passes on
+a machine with 8 cores. On the control plane's two cores it and `TestManySessions` find the
+test machine busy, on `main` too. `internal/deploy`, `backup`, `nodes`, `api`, `agentapi`,
+`discord` and `inbox` also with the race detector.
+
 The session of 2026-12-25 that stayed idle: its data could not be read, but the version
 that ran then continues a stand-in session after restarts 1 to 5 and not after the
 sixth. Not run: any of it on the real server, whose restarts so far showed sessions
