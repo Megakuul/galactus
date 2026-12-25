@@ -15,7 +15,8 @@ import (
 )
 
 // Where the domains of a cluster should point, and where they do. Every
-// machine answers for every domain (proxyConfig), so any of them will do.
+// machine answers for every domain (proxyConfig), so any of them will do, and
+// all of them are best: a domain then goes on working without one of them.
 
 // lookupTime bounds one question to the DNS, lookupsAtOnce how many are open.
 const (

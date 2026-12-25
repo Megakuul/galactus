@@ -171,6 +171,10 @@ func (c *githubClient) createRepo(ctx context.Context, owner, name, description 
 			}
 			return "", invalid("GitHub does not let the app create repositories for %s: give it the permission Administration (read and write) and accept the change there", owner)
 		}
+		if errors.As(err, &ae) && ae.Status == http.StatusUnprocessableEntity {
+			// Above all: the name is taken.
+			return "", invalid("GitHub did not create the repository %s/%s: %s", owner, name, ae.Message)
+		}
 		return "", fmt.Errorf("create repository %s/%s: %w", owner, name, err)
 	}
 	if !validRepo(out.FullName) {

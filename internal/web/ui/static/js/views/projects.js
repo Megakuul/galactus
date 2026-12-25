@@ -3,7 +3,7 @@
 import { h, mount as render, reconcile } from '../core/dom.js';
 import * as api from '../core/api.js';
 import * as data from '../core/data.js';
-import { can, level, mayManage, shares } from '../core/me.js';
+import { can, level, mayManage, seesAll, shares } from '../core/me.js';
 import { ownerTag } from '../ui/share.js';
 import { scope } from '../core/store.js';
 import { patchBody } from '../lib/project.js';
@@ -41,7 +41,8 @@ export function openCreateProject(ctx) {
     const form = h('form', null,
       field('Name', name),
       githubMissingNote('a project cannot be linked to a repository or get a new one', () => close()),
-      field('Existing GitHub repository', repo, 'Optional. Cloned and kept in sync. How finished work gets there is chosen below.'),
+      seesAll() ? field('Existing GitHub repository', repo, 'Optional. Cloned and kept in sync; an empty one gets the project\'s first files. How finished work gets there is chosen below.')
+        : h('p', { class: 'field-hint' }, 'For a repository that is on GitHub already, ask an administrator or maintainer to create the project and share it with you to work in.'),
       h('div', { class: 'list boxed form-box' }, setting('Create a new private repository', owners.length > 1 ? 'On GitHub, under one of the linked accounts.' : 'On GitHub, under the account Galactus is linked to.', remote)),
       ownerField,
       h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Default agent'), segmented(data.providers().map((p) => ({ value: p, label: agentLabel(p) })), agent, (v) => { agent = v; }, { label: 'Default agent', block: true })),
@@ -105,7 +106,7 @@ function paintCard(el, p) {
   const running = live.filter((s) => s.state === 'running').length;
   const questions = data.questions.value.filter((q) => q.project_id === p.id).length;
   const trouble = live.filter((s) => s.state === 'failed' || s.state === 'limited').length;
-  const ideas = data.ideas.value.filter((i) => i.project_id === p.id && !i.session_id).length;
+  const ideas = data.waitingIdeas(p.id).length;
   const last = sessions.reduce((t, s) => (s.updated_at > t ? s.updated_at : t), '');
   const deps = new Map();
   for (const d of data.deployments.value) if (d.project_id === p.id && !deps.has(d.cluster_id)) deps.set(d.cluster_id, d);

@@ -16,6 +16,19 @@ test('the banner shows only while space is short, and says what follows', () => 
   assert.match(full.text, /No new session/);
 });
 
+test('a further disk is warned about by its name', () => {
+  const main = { level: 'ok', free_bytes: 20 * GB, total_bytes: 40 * GB };
+  const b = (level, free) => ({ name: '/dev/sdb', level, free_bytes: free * GB, total_bytes: 40 * GB });
+  assert.equal(diskBanner({ ...main, further: [b('ok', 20), b('unknown', 0)] }), null);
+  const low = diskBanner({ ...main, further: [b('low', 5)] });
+  assert.equal(low.tone, 'warning');
+  assert.match(low.text, /^The server's disk \/dev\/sdb is filling up: 5 GiB/);
+  const full = diskBanner({ ...main, further: [b('full', 1)] });
+  assert.equal(full.tone, 'danger');
+  assert.doesNotMatch(full.text, /No new session/);
+  assert.match(diskBanner({ ...main, level: 'low', further: [b('full', 1)] }).text, /disk is filling up.*sdb is nearly full/);
+});
+
 test('a limit that is not among the choices is added in its place', () => {
   assert.deepEqual(gbChoices(5).map((c) => c.value).slice(4, 7), ['4', '5', '6']);
   assert.equal(gbChoices(0)[0].label, 'Never');

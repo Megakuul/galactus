@@ -277,11 +277,12 @@ func TestCleanUnusedCaches(t *testing.T) {
 // process ends; after the button, and long after a shortage, they stay.
 func TestCachesGoWhenProjectRests(t *testing.T) {
 	h := newHarness(t, config.Sandbox{Disabled: true})
+	cleanMain := func(ctx context.Context) (core.CacheCleanup, error) { return h.m.CleanDisk(ctx, "") }
 	for i, c := range []struct {
 		clean func(context.Context) (core.CacheCleanup, error)
 		age   time.Duration
 		stays bool
-	}{{h.m.CleanMainDisk, 0, false}, {h.m.CleanCaches, 0, true}, {h.m.CleanMainDisk, owedFor, true}} {
+	}{{cleanMain, 0, false}, {h.m.CleanCaches, 0, true}, {cleanMain, owedFor, true}} {
 		h.m.cleanup.busyMu.Lock()
 		h.m.cleanup.owed = nil
 		h.m.cleanup.busyMu.Unlock()
@@ -320,8 +321,8 @@ func TestCachesGoWhenProjectRests(t *testing.T) {
 	}
 }
 
-// Caches on a further disk: the button deletes them there, a shortage on the
-// main disk does not, and they are made again on the disk with room.
+// Caches on a further disk: a shortage there deletes them, one on the main
+// disk does not, and they are made again on the disk with room.
 func TestCleanCachesOnDisk(t *testing.T) {
 	h := newHarness(t, config.Sandbox{Disabled: true})
 	disk := h.addDisk()
@@ -338,14 +339,14 @@ func TestCleanCachesOnDisk(t *testing.T) {
 	h.m.cleanup.busyMu.Lock()
 	h.m.cleanup.busy = nil // whatever the fake CLI is doing
 	h.m.cleanup.busyMu.Unlock()
-	if got, err := h.m.CleanMainDisk(ctx); err != nil || got.FreedBytes != 0 {
+	if got, err := h.m.CleanDisk(ctx, ""); err != nil || got.FreedBytes != 0 {
 		t.Errorf("for the main disk: %+v, %v", got, err)
 	}
 	if _, err := os.Stat(shared); err != nil {
 		t.Errorf("deleted although it is on another disk: %v", err)
 	}
-	if got, err := h.m.CleanCaches(ctx); err != nil || got.FreedBytes == 0 {
-		t.Errorf("%+v, %v", got, err)
+	if got, err := h.m.CleanDisk(ctx, disk); err != nil || got.FreedBytes == 0 {
+		t.Errorf("for the disk they are on: %+v, %v", got, err)
 	}
 	for _, p := range []string{shared, home} {
 		if _, err := os.Stat(p); !os.IsNotExist(err) {

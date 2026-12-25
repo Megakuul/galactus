@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"net/http"
@@ -62,8 +63,10 @@ func (s *Server) routes() {
 	h("PATCH /users/{id}", ruleCan(access.ManageUsers), s.updateUser)
 	h("DELETE /users/{id}", ruleCan(access.ManageUsers), s.deleteUser)
 	h("POST /users/{id}/unblock", ruleCan(access.ManageUsers), s.unblockUser)
+	h("POST /users/{id}/passkey-link", ruleCan(access.ManageUsers), s.invitePasskey)
 	h("GET /guard/reports", ruleCan(access.ManageUsers), s.listGuardReports)
 	h("POST /guard/reports/{id}/close", ruleCan(access.ManageUsers), s.closeGuardReport)
+	h("POST /guard/reports/{id}/deliver", ruleCan(access.ManageUsers), s.deliverGuardReport)
 	h("GET /invites", ruleCan(access.ManageUsers), s.listInvites)
 	h("POST /invites", ruleCan(access.ManageUsers), s.createInvite)
 	h("DELETE /invites/{id}", ruleCan(access.ManageUsers), s.deleteInvite)
@@ -98,8 +101,8 @@ func (s *Server) routes() {
 	h("DELETE /projects/{id}", ruleOn(access.Project, access.Manage), s.archiveProject)
 	h("POST /projects/{id}/delete", ruleOn(access.Project, access.Manage), s.deleteProject)
 	h("PATCH /projects/{id}", ruleOn(access.Project, access.Manage), s.updateProject)
-	// Linking a repository reads it with the installation's GitHub access,
-	// so it takes the right to create projects as well.
+	// It may create a repository, so it takes the right to create projects as
+	// well. An existing one: see errExistingRepo.
 	h("PUT /projects/{id}/repository", ruleAll(ruleOn(access.Project, access.Manage), ruleCan(access.CreateProjects)), s.setRepository)
 	h("GET /projects/{id}/memory", ruleOn(access.Project, access.Read), s.projectMemory)
 	h("GET /projects/{id}/chat", ruleOn(access.Project, access.Use), s.projectChat)
@@ -162,6 +165,7 @@ func (s *Server) routes() {
 	h("PUT /ideas/auto", ruleCan(access.ManageSettings), s.putAutoIdeas)
 	h("GET /ideas/{id}/files/{name}", ruleIdea(access.Read), s.ideaFile)
 	h("POST /ideas/{id}/hold", ruleIdea(access.Use), s.holdIdea)
+	h("POST /ideas/{id}/done", ruleIdea(access.Use), s.finishIdea)
 	h("POST /ideas/{id}/start", ruleIdea(access.Use), s.startIdea)
 	h("POST /ideas/{id}/move", ruleIdea(access.Use), s.moveIdea)
 	h("PUT /ideas/{id}/priority", ruleIdea(access.Use), s.prioritizeIdea)
@@ -210,9 +214,11 @@ func (s *Server) routes() {
 	h("POST /clusters/machines/{id}/drain", ruleCan(access.ManageInstance), s.drainMachine)
 	h("DELETE /clusters/machines/{id}", ruleCan(access.ManageInstance), s.removeMachine)
 	h("POST /clusters/services/{id}/publish", ruleCan(access.ManageInstance), s.publishService)
+	h("PUT /clusters/services/{id}/failover", ruleCan(access.ManageInstance), s.setFailover)
 	h("POST /clusters/services/{id}/check", ruleCan(access.ManageInstance), s.checkDomain)
 	h("POST /clusters/services/{id}/certificate", ruleCan(access.ManageInstance), s.reissueCertificate)
 	h("DELETE /clusters/services/{id}", ruleCan(access.ManageInstance), s.removeService)
+	h("DELETE /clusters/leftovers/{id}", ruleCan(access.ManageInstance), s.deleteLeftover)
 	h("POST /clusters/services/{id}/move", ruleCan(access.ManageInstance), s.moveService)
 	h("GET /clusters/services/{id}/logs", ruleCan(access.ManageInstance), s.serviceLogs)
 	h("GET /clusters/services/{id}/snapshots", ruleCan(access.ManageInstance), s.serviceSnapshots)
@@ -308,6 +314,11 @@ func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.withIcons(r.Context(), v))
 }
 
+// errExistingRepo: a repository is read with the installation's GitHub access,
+// which reaches more than its members may see. Only who sees every project
+// anyway may name one.
+var errExistingRepo = fmt.Errorf("%w: only an administrator or maintainer can open an existing GitHub repository. Ask one to create the project and share it with you to work in, or to link the repository to your project", core.ErrForbidden)
+
 func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
 	var in core.CreateProject
 	if !readJSON(w, r, &in, false) {
@@ -315,6 +326,16 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
 	}
 	if strings.TrimSpace(in.Name) == "" {
 		httpError(w, http.StatusBadRequest, "name is required")
+		return
+	}
+	var err error
+	if in.Name, err = core.ProjectName(in.Name); err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	// A new repository cannot be an existing one: GitHub refuses the name.
+	if strings.TrimSpace(in.GitHubRepo) != "" && !currentUser(r).Everything() {
+		s.writeErr(w, r, errExistingRepo)
 		return
 	}
 	if in.DefaultAgent != "" && !knownAgent(in.DefaultAgent) {
@@ -325,6 +346,14 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
 		if !s.allow(w, r, access.Account, id, access.Use) {
 			return
 		}
+	}
+	ctx := r.Context()
+	if in.Isolated {
+		ctx = core.WithAccountFilter(ctx, core.Project{Isolated: true, Accounts: in.Accounts}.AllowsAccount)
+	}
+	if err := s.screen(ctx, core.GuardProject, "", "", in.Name); err != nil {
+		s.writeErr(w, r, err)
+		return
 	}
 	p, err := s.deps.Projects.Create(r.Context(), in)
 	if err != nil {
@@ -412,6 +441,19 @@ func (s *Server) updateProject(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	if in.Name != nil {
+		before, err := s.deps.Projects.Get(r.Context(), r.PathValue("id"))
+		if err == nil && strings.TrimSpace(*in.Name) != before.Name {
+			var name string
+			if name, err = core.ProjectName(*in.Name); err == nil {
+				err = s.screen(r.Context(), core.GuardProject, before.ID, "", name)
+			}
+		}
+		if err != nil {
+			s.writeErr(w, r, err)
+			return
+		}
+	}
 	p, err := s.deps.UpdateProject(r.Context(), r.PathValue("id"), in)
 	if err != nil {
 		s.writeErr(w, r, err)
@@ -431,12 +473,24 @@ func (s *Server) setRepository(w http.ResponseWriter, r *http.Request) {
 	}
 	var in struct {
 		GitHubRepo string `json:"github_repo"`
+		Create     bool   `json:"create"` // a new private one
 	}
 	if !readJSON(w, r, &in, false) {
 		return
 	}
+	if !in.Create && !currentUser(r).Everything() {
+		s.writeErr(w, r, errExistingRepo)
+		return
+	}
+	set := s.deps.SetRepository
+	if in.Create {
+		if set = s.deps.CreateRepository; set == nil {
+			missing(w, "creating a repository")
+			return
+		}
+	}
 	id := r.PathValue("id")
-	p, err := s.deps.SetRepository(r.Context(), id, in.GitHubRepo)
+	p, err := set(r.Context(), id, in.GitHubRepo)
 	if err != nil {
 		s.writeErr(w, r, err)
 		return
@@ -1243,6 +1297,10 @@ func (s *Server) answerQuestion(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, r, err)
 		return
 	}
+	if err := s.access.AdoptSession(r.Context(), q.SessionID, currentUser(r).ID); err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
 	// The options an agent offered are its own words.
 	if !slices.Contains(q.Options, in.Answer) {
 		if err := s.screen(r.Context(), core.GuardQuestion, q.ProjectID, q.SessionID, in.Answer); err != nil {
@@ -1351,10 +1409,6 @@ func (s *Server) startIdea(w http.ResponseWriter, r *http.Request) {
 	idea, err := s.deps.Inbox.GetIdea(r.Context(), r.PathValue("id"))
 	if err != nil {
 		s.writeErr(w, r, err)
-		return
-	}
-	if idea.SessionID != "" {
-		httpError(w, http.StatusConflict, "idea was already handed to session "+idea.SessionID)
 		return
 	}
 	projectID := in.ProjectID

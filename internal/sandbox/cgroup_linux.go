@@ -67,7 +67,19 @@ func newCgroups(cfg config.Sandbox, log *slog.Logger) *cgroups {
 	return c
 }
 
-func (c *cgroups) describe() string { return c.detail }
+func (c *cgroups) describe() string {
+	if c.mode != cgSystemdRun && c.mode != cgDelegated {
+		return c.detail
+	}
+	var most []string
+	if c.cfg.MemoryMax > 0 {
+		most = append(most, fmt.Sprintf("%d MiB of memory", c.cfg.MemoryMax>>20))
+	}
+	if c.cfg.CPUQuota > 0 {
+		most = append(most, fmt.Sprintf("%g CPU cores", c.cfg.CPUQuota))
+	}
+	return c.detail + " (at most " + strings.Join(most, " and ") + ")"
+}
 
 func (c *cgroups) properties() []string {
 	var p []string

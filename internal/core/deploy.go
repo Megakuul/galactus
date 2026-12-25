@@ -102,6 +102,8 @@ type BackupSnapshot struct {
 	SizeBytes uint64    `json:"size_bytes"`
 	// Commit is what was deployed when the snapshot was taken.
 	Commit string `json:"commit"`
+	// LeftBehind: a server that the service had left made it, of old data.
+	LeftBehind bool `json:"left_behind,omitempty"`
 }
 
 type BackupStatus struct {

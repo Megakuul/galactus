@@ -27,6 +27,18 @@ export function autoText(a, now = Date.now()) {
   return '';
 }
 
+/**
+ * What happens to an idea that is written down now, for the box it is written
+ * in: [the point, the rest]. `st` is null until it is known.
+ */
+export function ideaDest(st, projectID) {
+  if (!st) return ['Written down', ', not sent to an agent.'];
+  if (!st.settings.enabled) return ['Kept for later', '. No agent works on it until you start a session from it.'];
+  if (!projectID) return ['Kept for later', '. It does not start by itself while it is in no project.'];
+  const wait = st.settings.wait_minutes;
+  return ['Starts by itself', ` ${wait ? `after ${waitText(wait)}` : 'soon'}, when an account has allowance to spare, unless you choose “Keep for later” in the project.`];
+}
+
 /** The state of the whole thing, for the bar above the ideas. */
 export function autoSummary(st) {
   if (!st) return '';

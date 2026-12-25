@@ -10,7 +10,8 @@ import (
 )
 
 // What the proxies of a cluster do for its own domain: every machine answers
-// for every address under it.
+// for every address under it. And which certificates they have for that and for
+// domains of the user's own.
 
 // frontSite is a project's address and where its service runs.
 type frontSite struct {
@@ -26,6 +27,9 @@ type front struct {
 	// may pass, and for the answers to the certificate authority.
 	control string
 	open    []frontSite
+	// own are the certificates for the domains that services declare. A
+	// machine orders one itself for those that are not here (proxyConfig).
+	own map[string]hostCert
 }
 
 // frontFor collects the addresses that lead to svcs, all of one cluster and
@@ -37,11 +41,20 @@ func (s *Service) frontFor(ms []clusterMachine, svcs []clusterService) front {
 	u, err := url.Parse(s.cfg.PublicURL)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	f := front{domain: s.domains[ms[0].ClusterID]}
-	if f.domain == "" || err != nil {
+	if err != nil || u.Host == "" {
 		return front{}
 	}
-	f.control = u.Scheme + "://" + u.Host
+	f := front{domain: s.domains[ms[0].ClusterID], control: u.Scheme + "://" + u.Host, own: map[string]hostCert{}}
+	for _, v := range svcs {
+		for _, d := range v.Spec.Domains {
+			if c := s.certs[d]; c.valid(s.now()) {
+				f.own[d] = c
+			}
+		}
+	}
+	if f.domain == "" {
+		return f
+	}
 	for _, name := range sortedKeys(s.addresses) {
 		a := s.addresses[name]
 		if a.ClusterID != ms[0].ClusterID {
@@ -65,19 +78,19 @@ func (f front) files() map[string]string {
 	for _, v := range f.open {
 		out[v.cert.file] = string(v.cert.pem)
 	}
+	for _, c := range f.own {
+		out[c.file] = string(c.pem)
+	}
 	return out
 }
 
-// sites is the part of the Caddyfile for the cluster's domain.
-func (f front) sites() string {
-	if f.domain == "" {
-		return ""
-	}
-	var b strings.Builder
-	// The certificate authority may come to any machine, so each passes its
-	// questions on to the control plane, which asked for the certificate.
-	fmt.Fprintf(&b, `
-http://*.%s {
+// plain is what the machines answer for host without TLS. The certificate
+// authority may come to any of them, so each passes its questions on to the
+// control plane, which asked for the certificate. An order of the machine's
+// own is not disturbed: Caddy answers for that before it looks here.
+func (f front) plain(host string) string {
+	return fmt.Sprintf(`
+http://%s {
 	handle /.well-known/acme-challenge/* {
 		rewrite * %s/acme/{http.request.uri.path.2}
 		reverse_proxy %s {
@@ -88,7 +101,16 @@ http://*.%s {
 		redir https://{host}{uri} 308
 	}
 }
-`, f.domain, core.ClusterGatePath, f.control)
+`, host, core.ClusterGatePath, f.control)
+}
+
+// sites is the part of the Caddyfile for the cluster's domain.
+func (f front) sites() string {
+	if f.domain == "" {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString(f.plain("*." + f.domain))
 	for _, v := range f.open {
 		// Only headers go to the control plane, never a body, and its answer
 		// goes to the browser unless it lets the request pass. Nobody has a

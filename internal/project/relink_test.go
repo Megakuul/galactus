@@ -112,3 +112,139 @@ func TestSetFirstRepository(t *testing.T) {
 		t.Errorf("another object format: %v", err)
 	}
 }
+
+// Finished work that only this server has is not hidden by a repository that
+// is behind: it is pushed, or the change is refused.
+func TestSetRepositoryBehind(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t, nil)
+	e.svc.FlakeLockTimeout = 0
+	p, err := e.svc.Create(ctx, core.CreateProject{Name: "Local"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := e.svc.repoDir(p)
+	for _, name := range []string{"behind", "apart"} {
+		gitT(t, e.gitRoot, "clone", "--quiet", "--bare", repo, "me/"+name+".git")
+	}
+	apart := filepath.Join(e.gitRoot, "me/apart.git")
+	theirs := e.commitTo("me/apart", "main", map[string]string{"theirs.txt": "1\n"})
+
+	dir, _, err := e.svc.Checkout(ctx, p.ID, "s1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	commitIn(t, dir, "feat: one", map[string]string{"one.txt": "1\n"})
+	commitIn(t, dir, "feat: two", map[string]string{"two.txt": "2\n"})
+	if _, err := e.svc.Deliver(ctx, p.ID, "s1", "", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	tip := gitT(t, repo, "rev-parse", "main")
+
+	_, err = e.svc.SetRepository(ctx, p.ID, "me/apart")
+	if !errors.Is(err, core.ErrConflict) || !strings.Contains(err.Error(), `2 commits, the newest "feat: two"`) || !strings.Contains(err.Error(), `1 commit, the newest "external"`) {
+		t.Errorf("both sides have commits: %v", err)
+	}
+	if gitT(t, apart, "rev-parse", "main") != theirs || gitT(t, repo, "rev-parse", "main") != tip || e.store.projects[p.ID].GitHubRepo != "" || gitT(t, repo, "remote") != "" {
+		t.Error("the refused change left something behind")
+	}
+
+	if _, err := e.svc.SetRepository(ctx, p.ID, "me/behind"); err != nil {
+		t.Fatal(err)
+	}
+	if gitT(t, filepath.Join(e.gitRoot, "me/behind.git"), "rev-parse", "main") != tip || gitT(t, repo, "rev-parse", "main") != tip {
+		t.Error("the finished work is not on both sides")
+	}
+	dir2, _, err := e.svc.Checkout(ctx, p.ID, "s2")
+	if err != nil || gitT(t, dir2, "rev-parse", "HEAD") != tip {
+		t.Errorf("a new session does not see the finished work: %v", err)
+	}
+}
+
+// A repository made with a README does not replace code that is only here.
+func TestSetFirstRepositoryOtherHistory(t *testing.T) { bothFormats(t, testSetFirstRepositoryOther) }
+
+func testSetFirstRepositoryOther(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t, nil)
+	e.svc.FlakeLockTimeout = 0
+	p, err := e.svc.Create(ctx, core.CreateProject{Name: "Local"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tip := gitT(t, e.svc.repoDir(p), "rev-parse", "main")
+	e.remote("me/readme", "main", map[string]string{"README.md": "hi\n"})
+	if _, err := e.svc.SetRepository(ctx, p.ID, "me/readme"); !errors.Is(err, core.ErrConflict) || !strings.Contains(err.Error(), "empty repository") {
+		t.Errorf("%v", err)
+	}
+	if gitT(t, e.svc.repoDir(p), "rev-parse", "main") != tip || e.store.projects[p.ID].GitHubRepo != "" {
+		t.Error("the project changed")
+	}
+}
+
+func TestCreateRepository(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t, nil)
+	e.svc.FlakeLockTimeout = 0
+	p, err := e.svc.Create(ctx, core.CreateProject{Name: "Local"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.CreateRepository(ctx, p.ID, "nonsense"); !errors.Is(err, core.ErrInvalid) {
+		t.Errorf("%v", err)
+	}
+	got, err := e.svc.CreateRepository(ctx, p.ID, "")
+	if err != nil || got.GitHubRepo != "me/local" {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if gitT(t, filepath.Join(e.gitRoot, "me/local.git"), "rev-parse", "main") != gitT(t, e.svc.repoDir(p), "rev-parse", "main") {
+		t.Error("the project is not in its new repository")
+	}
+	if got, err = e.svc.CreateRepository(ctx, p.ID, "acme/moved"); err != nil || got.GitHubRepo != "acme/moved" {
+		t.Errorf("%+v %v", got, err)
+	}
+
+	// GitHub's choice of the object format cannot be undone here.
+	e.gh.format = "sha256"
+	if _, err = e.svc.CreateRepository(ctx, p.ID, "acme/sha256"); !errors.Is(err, core.ErrInvalid) || !strings.Contains(err.Error(), "acme/sha256 was created") {
+		t.Errorf("%v", err)
+	}
+	if now := e.store.projects[p.ID].GitHubRepo; now != "acme/moved" {
+		t.Errorf("linked to %s", now)
+	}
+}
+
+// A new project starts from an empty repository, on the branch GitHub named.
+func TestCreateFromEmptyRepository(t *testing.T) { bothFormats(t, testCreateFromEmpty) }
+
+func testCreateFromEmpty(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t, nil)
+	e.svc.FlakeLockTimeout = 0
+	bare := filepath.Join(e.gitRoot, "me/fresh.git")
+	gitT(t, e.gitRoot, "init", "--quiet", "--bare", "--object-format="+e.format, "-b", "trunk", bare)
+	p, err := e.svc.Create(ctx, core.CreateProject{GitHubRepo: "me/fresh"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.DefaultBranch != "trunk" || p.GitHubRepo != "me/fresh" || !strings.Contains(gitT(t, bare, "ls-tree", "-r", "--name-only", "trunk"), "docs/IDEA.md") {
+		t.Errorf("%+v", p)
+	}
+	e.wantFormat(e.svc.repoDir(p))
+	dir, _, err := e.svc.Checkout(ctx, p.ID, "s1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	commitIn(t, dir, "feat: one", map[string]string{"one.txt": "1\n"})
+	if _, err := e.svc.Deliver(ctx, p.ID, "s1", "", "", ""); err != nil {
+		t.Errorf("the first delivery: %v", err)
+	}
+
+	// Commits, but none on the default branch: that is not empty.
+	odd := filepath.Join(e.gitRoot, "me/odd.git")
+	gitT(t, e.gitRoot, "init", "--quiet", "--bare", "--object-format="+e.format, "-b", "main", odd)
+	e.commitTo("me/odd", "side", map[string]string{"a.txt": "1\n"})
+	if _, err := e.svc.Create(ctx, core.CreateProject{GitHubRepo: "me/odd"}); !errors.Is(err, core.ErrInvalid) {
+		t.Errorf("a repository with commits elsewhere: %v", err)
+	}
+}

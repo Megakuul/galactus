@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { settingsOf, changedFields, rebase, audienceOf, tracesOf, deliveryOf, isolationOf, isolatedTo, allowsAccount, patchBody } from '../ui/static/js/lib/project.js';
+import { settingsOf, changedFields, rebase, audienceOf, tracesOf, assistedNote, deliveryOf, isolationOf, isolatedTo, allowsAccount, patchBody } from '../ui/static/js/lib/project.js';
 
 const project = { id: 'orbit', slug: 'orbit', name: 'Orbit', default_agent: 'claude', account_id: 'acc-1', ai_traces: 'hidden', audience: 'production', delivery: 'pull_request', archived: false };
 
@@ -9,6 +9,17 @@ test('settingsOf keeps the editable fields only', () => {
   // An older server does not send the newer fields.
   assert.deepEqual(settingsOf({ name: 'Old', default_agent: 'codex' }), { name: 'Old', default_agent: 'codex', account_id: '', ai_traces: '', audience: '', delivery: '', auto_push: '', isolation: '' });
   assert.deepEqual(settingsOf(null), { name: '', default_agent: '', account_id: '', ai_traces: '', audience: '', delivery: '', auto_push: '', isolation: '' });
+});
+
+test('the Assisted-by switch says which projects ignore it', () => {
+  const p = (id, ai_traces, archived = false) => ({ id, ai_traces, archived });
+  assert.equal(assistedNote([]), null);
+  assert.equal(assistedNote([p('a', 'visible'), p('b', 'hidden', true)]), null);
+  const some = assistedNote([p('a', 'visible'), p('b', 'hidden'), p('c', '')]);
+  assert.deepEqual(some.hiding.map((x) => x.id), ['b', 'c']);
+  assert.match(some.text, /^No effect in 2 of your 3 projects,/);
+  assert.match(assistedNote([p('a', ''), p('b', '')]).text, /in all 2 of your projects,/);
+  assert.match(assistedNote([p('a', '')]).text, /in your only project,/);
 });
 
 test('changedFields is the body of a PATCH', () => {

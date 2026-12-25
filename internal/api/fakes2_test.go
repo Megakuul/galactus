@@ -267,17 +267,24 @@ func (f fakeClusters) RemoveMachine(_ context.Context, id string) error {
 func (f fakeClusters) MoveService(_ context.Context, id string, r core.MoveRequest) error {
 	return f.rec.call("Cluster.Move %s %s %t", id, r.MachineID, r.FromBackup)
 }
+func (f fakeClusters) SetFailover(_ context.Context, id string, minutes int) error {
+	return f.rec.call("Cluster.Failover %s %d", id, minutes)
+}
+
 func (f fakeClusters) PublishService(_ context.Context, id string, public bool) error {
 	return f.rec.call("Cluster.Publish %s %t", id, public)
 }
 func (f fakeClusters) CheckDomain(_ context.Context, id, domain string) (core.DomainCheck, error) {
 	return core.DomainCheck{Domain: domain}, f.rec.call("Cluster.Check %s %s", id, domain)
 }
-func (f fakeClusters) ReissueCertificate(_ context.Context, id string) error {
-	return f.rec.call("Cluster.Reissue %s", id)
+func (f fakeClusters) ReissueCertificate(_ context.Context, id, domain string) error {
+	return f.rec.call("Cluster.Reissue %s %q", id, domain)
 }
 func (f fakeClusters) RemoveService(_ context.Context, id string) error {
 	return f.rec.call("Cluster.RemoveService %s", id)
+}
+func (f fakeClusters) DeleteLeftover(_ context.Context, id string) error {
+	return f.rec.call("Cluster.DeleteLeftover %s", id)
 }
 func (f fakeClusters) ServiceLogs(_ context.Context, id string, lines int, w io.Writer) error {
 	io.WriteString(w, "it said this\n")
@@ -504,6 +511,9 @@ func fakeAdapters(rec *recorder, d *Deps) {
 			return core.Project{}, fmt.Errorf("%w: another history", core.ErrConflict)
 		}
 		return core.Project{ID: id, GitHubRepo: repo}, rec.call("Projects.SetRepository %s %s", id, repo)
+	}
+	d.CreateRepository = func(_ context.Context, id, repo string) (core.Project, error) {
+		return core.Project{ID: id, GitHubRepo: repo}, rec.call("Projects.CreateRepository %s %s", id, repo)
 	}
 	d.Audiences = func(context.Context) ([]core.AudienceProfile, error) { return profiles, nil }
 	d.AudienceInstructions = func(_ context.Context, projectID string) (core.AudienceProfile, string, error) {

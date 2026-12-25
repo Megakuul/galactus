@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { certificateStatus, checkStatus, domainsOf, needsRecords, stepMark } from '../ui/static/js/lib/domains.js';
+import { certificateOf, certificateStatus, checkStatus, domainsOf, needsRecords, stepMark } from '../ui/static/js/lib/domains.js';
 
 test('a service has its address, where it works meanwhile, and domains of its own', () => {
   const v = { url: 'https://shop.preview.test', certificate: { domain: 'shop.apps.example', state: 'waiting', error: 'no record' }, spec: { domains: ['shop.example.org'] } };
@@ -10,6 +10,15 @@ test('a service has its address, where it works meanwhile, and domains of its ow
   assert.deepEqual(domainsOf(moved).map((d) => [d.domain, d.status[1]]), [['shop.apps.example', 'ok']]);
   assert.deepEqual(domainsOf({ url: 'https://shop.preview.test', spec: {} }).map((d) => [d.check, d.status]), [[false, null]]);
   assert.deepEqual(domainsOf({ spec: {} }), []);
+});
+
+test('a domain of one\'s own shows its certificate once Galactus has it', () => {
+  const v = (c) => ({ spec: { domains: ['shop.example.org'] }, domain_certificates: [{ domain: 'shop.example.org', ...c }] });
+  assert.deepEqual(domainsOf(v({ state: 'waiting', error: 'no' }))[0].status, null, 'its server may have one');
+  assert.equal(domainsOf(v({ state: 'valid', ends_at: '2027-01-01T00:00:00Z' }))[0].status[1], 'ok');
+  assert.equal(certificateOf(v({ state: 'waiting' }), 'shop.example.org').state, 'waiting');
+  assert.equal(certificateOf(v({}), 'other.example.org'), null);
+  assert.equal(certificateOf(undefined, 'x'), null);
 });
 
 test('a certificate that works but could not be renewed is only a warning', () => {

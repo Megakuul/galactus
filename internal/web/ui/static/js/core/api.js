@@ -224,12 +224,16 @@ export const users = {
   remove: (id) => del(`/users/${e(id)}`),
   /** Lets a user back in whom the guard blocked; asks for a passkey confirmation. */
   unblock: (id) => post(`/users/${e(id)}/unblock`),
+  /** A one-time link to a new passkey for a user who lost theirs: {invite, token, url}; asks for a passkey confirmation. */
+  passkeyLink: (id) => post(`/users/${e(id)}/passkey-link`),
 };
 
 /** What the guard reported: messages that ask for an attack. For administrators. */
 export const guard = {
   reports: (o) => optional(list('/guard/reports', o), []),
   close: (id) => post(`/guard/reports/${e(id)}/close`),
+  /** Hands a message that was held back to its session; asks for a passkey confirmation. */
+  deliver: (id) => post(`/guard/reports/${e(id)}/deliver`),
 };
 
 export const invites = {
@@ -264,6 +268,8 @@ export const projects = {
   update: (id, fields) => patch(`/projects/${e(id)}`, fields),
   /** Links the project to another GitHub repository ("owner/name"); needs a fresh passkey confirmation. */
   setRepository: (id, repo) => put(`/projects/${e(id)}/repository`, { github_repo: repo }),
+  /** Creates it on GitHub, private and empty, and links the project to it; needs a fresh passkey confirmation. */
+  createRepository: (id, repo) => put(`/projects/${e(id)}/repository`, { github_repo: repo, create: true }),
   /** The profile the project's sessions work with: {profile, instructions}. */
   audience: (id, o) => get(`/projects/${e(id)}/audience`, o),
   /** The user's chat about the project: {messages: [{role, text, time, error?, agent?, commit?, files?: [{name, size}], ideas?: [{id, text, priority}]}], busy}. */
@@ -440,6 +446,8 @@ export const ideas = {
   prioritize: (id, priority) => put(`/ideas/${e(id)}/priority`, { priority }),
   move: (id, projectID) => post(`/ideas/${e(id)}/move`, { project_id: projectID || '' }),
   hold: (id, hold) => post(`/ideas/${e(id)}/hold`, { hold }),
+  /** Marks an idea that was started as done, or takes that back. */
+  done: (id, done) => post(`/ideas/${e(id)}/done`, { done }),
   auto: (o) => get('/ideas/auto', o),
   setAuto: (settings) => put('/ideas/auto', settings),
 };
@@ -533,11 +541,13 @@ export const clusters = {
   drain: (machineID, on) => post(`/clusters/machines/${e(machineID)}/drain`, { drain: on }),
   removeMachine: (machineID) => del(`/clusters/machines/${e(machineID)}`),
   move: (serviceID, req) => post(`/clusters/services/${e(serviceID)}/move`, req),
+  setFailover: (serviceID, minutes) => put(`/clusters/services/${e(serviceID)}/failover`, { minutes }),
   publish: (serviceID, on) => post(`/clusters/services/${e(serviceID)}/publish`, { public: on }),
   /** Looks at a domain from outside; it can take most of a minute. */
   check: (serviceID, domain, o) => post(`/clusters/services/${e(serviceID)}/check`, { domain }, o),
-  reissue: (serviceID) => post(`/clusters/services/${e(serviceID)}/certificate`),
+  reissue: (serviceID, domain) => post(`/clusters/services/${e(serviceID)}/certificate`, { domain }),
   removeService: (serviceID) => del(`/clusters/services/${e(serviceID)}`),
+  deleteLeftover: (serviceID) => del(`/clusters/leftovers/${e(serviceID)}`),
   logs: (serviceID, lines, o) => text(`/clusters/services/${e(serviceID)}/logs` + qs({ lines }), o),
   snapshots: (serviceID, o) => list(`/clusters/services/${e(serviceID)}/snapshots`, o),
   restore: (serviceID, snapshotID) => post(`/clusters/services/${e(serviceID)}/restore`, { snapshot_id: snapshotID }),

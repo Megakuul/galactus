@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/megakuul/galactus/internal/core"
@@ -65,6 +66,40 @@ func (s *Server) holdIdea(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	if err := s.deps.Inbox.HoldIdea(r.Context(), id, *in.Hold); err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	idea, err := s.deps.Inbox.GetIdea(r.Context(), id)
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, idea)
+}
+
+// ideaFinisher is what *inbox.Inbox has beyond core.Inbox.
+type ideaFinisher interface {
+	FinishIdea(ctx context.Context, ideaID string, done bool) error
+}
+
+func (s *Server) finishIdea(w http.ResponseWriter, r *http.Request) {
+	in, ok := s.deps.Inbox.(ideaFinisher)
+	if !ok {
+		missing(w, "marking ideas as done")
+		return
+	}
+	var body struct {
+		Done *bool `json:"done"`
+	}
+	if !readJSON(w, r, &body, false) {
+		return
+	}
+	if body.Done == nil {
+		httpError(w, http.StatusBadRequest, "done is required")
+		return
+	}
+	id := r.PathValue("id")
+	if err := in.FinishIdea(r.Context(), id, *body.Done); err != nil {
 		s.writeErr(w, r, err)
 		return
 	}

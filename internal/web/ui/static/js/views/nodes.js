@@ -19,7 +19,7 @@ import { SERVER_ID, followServer, serverCard, serverDetail } from './server.js';
 import { chipMark, nodeNameProblem, osMark, vendorName } from '../lib/vendor.js';
 import * as iso from '../lib/isolation.js';
 import { updateCare, updateLine } from '../lib/helper-update.js';
-import { grantedOf, reserveOf, shortOf } from '../lib/reserve.js';
+import { grantedOf, reserveOf, shortCare, shortOf } from '../lib/reserve.js';
 import { GiB, clamp, debounce, fmtBytes, fmtBytesOf, fmtCores, fmtDuration, fmtPercent, isZeroTime, plural, secondsBetween } from '../lib/format.js';
 
 // ------------------------------------------------------------ node facts
@@ -416,6 +416,8 @@ function overview(s) {
     for (const n of list) {
       if (!n.online) cares.push({ key: `${n.id}/offline/${n.last_seen}`, node: n, icon: 'offline', text: 'Offline, last seen ', time: n.last_seen });
       else if (grantOf(n).paused) cares.push({ key: `${n.id}/paused`, node: n, icon: 'pause', text: 'Paused: no jobs start here and running ones are frozen' });
+      else if (iso.refusal(n)) cares.push({ key: `${n.id}/refuses`, node: n, icon: 'alert', text: `No jobs start here: ${iso.refusal(n)}` });
+      else if (shortOf(n)) cares.push({ key: `${n.id}/short/${shortOf(n)}`, node: n, icon: 'database', text: shortCare(shortOf(n)) });
       if (n.online && loadOf(n).on_battery) cares.push({ key: `${n.id}/battery`, node: n, icon: 'battery', text: 'Running on battery' });
       if (n.online && !capsOf(n).hard_limits) cares.push({ key: `${n.id}/advisory`, node: n, icon: 'info', text: 'Limits are advisory: this machine cannot enforce them' });
       const update = n.online && updateCare(n);
@@ -470,7 +472,7 @@ function detailHead(n) {
     const c = capsOf(node);
     const l = loadOf(node);
     const whose = ownerTag('node', node.id);
-    const next = JSON.stringify([whose && whose.textContent, node.name, nodeIcon(node), node.online, node.limits?.paused, l.on_battery, c.is_vm, c.os_version, c.os, c.arch, c.kernel, node.helper_version, node.enrolled_at, node.online ? '' : node.last_seen, updateLine(node), l.updating, c.isolation, iso.isolationWarning(node)]);
+    const next = JSON.stringify([whose && whose.textContent, node.name, nodeIcon(node), node.online, node.limits?.paused, shortOf(node), l.on_battery, c.is_vm, c.os_version, c.os, c.arch, c.kernel, node.helper_version, node.enrolled_at, node.online ? '' : node.last_seen, updateLine(node), l.updating, c.isolation, iso.isolationWarning(node)]);
     if (next === sig) return;
     sig = next;
     const warn = iso.isolationWarning(node);
@@ -479,6 +481,7 @@ function detailHead(n) {
     fill(pills,
       node.online ? pill('Online', 'ok') : pill('Offline', 'muted'),
       node.limits?.paused ? pill('Paused', 'warning') : null,
+      node.online && shortOf(node) ? pill(`Short of ${shortOf(node)}`, 'warning') : null,
       node.online && l.updating ? pill('Updating', 'muted') : null,
       node.online && l.on_battery ? pill('On battery', 'warning') : null,
       whose,
@@ -1289,10 +1292,11 @@ export function mount(root, params, ctx) {
   data.need('users', 'shares').catch(() => {});
   show(params.id, false);
   // The command palette leads here to add one.
-  if (params.query && params.query.enrol && can('nodes.enrol')) { history.replaceState(null, '', '/nodes'); openEnrol(); }
+  const enrol = (query) => { if (query && query.enrol && can('nodes.enrol')) { history.replaceState(null, '', '/nodes'); openEnrol(); } };
+  enrol(params.query);
 
   return {
-    update(next) { if (next.id !== selected) show(next.id, true); },
+    update(next) { if (next.id !== selected) show(next.id, true); enrol(next.query); },
     dispose() { s.dispose(); },
   };
 }

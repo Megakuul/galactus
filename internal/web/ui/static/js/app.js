@@ -11,7 +11,7 @@ import * as api from './core/api.js';
 import * as sse from './core/sse.js';
 import * as data from './core/data.js';
 import * as prefs from './core/prefs.js';
-import { me, can, seesAll, mayUse, shares } from './core/me.js';
+import { me, can, seesAll, shares } from './core/me.js';
 import { inviteToken } from './lib/access.js';
 import { movedTo } from './lib/settings.js';
 import { backupBanner } from './lib/backups.js';
@@ -30,16 +30,20 @@ import * as ambience from './ui/ambience.js';
 api.onReauth(requestReauth);
 
 const view = (load) => ({ load });
+// Shared by a list and what opens beside it, so that the list keeps its
+// filter, its text and its place.
+const SESSIONS = view(() => import('./views/sessions.js'));
+const FLEET = view(() => import('./views/nodes.js'));
 const ROUTES = [
   { re: /^\/$/, nav: 'home', view: view(() => import('./views/home.js')) },
   { re: /^\/login$/, nav: '', view: view(() => import('./views/login.js')), open: true, scene: 'door' },
-  { re: /^\/sessions$/, nav: 'sessions', view: view(() => import('./views/sessions.js')) },
-  { re: /^\/sessions\/([^/]+)$/, nav: 'sessions', view: view(() => import('./views/sessions.js')), params: ['id'], immersive: true, scene: 'work' },
+  { re: /^\/sessions$/, nav: 'sessions', view: SESSIONS },
+  { re: /^\/sessions\/([^/]+)$/, nav: 'sessions', view: SESSIONS, params: ['id'], immersive: true, scene: 'work' },
   { re: /^\/sessions\/([^/]+)\/terminal$/, nav: 'sessions', view: view(() => import('./views/terminal.js')), params: ['id'], args: { kind: 'session' }, immersive: true, scene: 'work' },
   { re: /^\/projects$/, nav: 'projects', view: view(() => import('./views/projects.js')) },
   { re: /^\/projects\/([^/]+)$/, nav: 'projects', view: view(() => import('./views/project.js')), params: ['id'] },
-  { re: /^\/nodes$/, nav: 'nodes', view: view(() => import('./views/nodes.js')) },
-  { re: /^\/nodes\/([^/]+)$/, nav: 'nodes', view: view(() => import('./views/nodes.js')), params: ['id'] },
+  { re: /^\/nodes$/, nav: 'nodes', view: FLEET },
+  { re: /^\/nodes\/([^/]+)$/, nav: 'nodes', view: FLEET, params: ['id'] },
   { re: /^\/deploy$/, nav: 'deploy', needs: 'instance.manage', view: view(() => import('./views/deploy.js')) },
   { re: /^\/deploy\/(targets|deployments)\/([^/]+)$/, nav: 'deploy', needs: 'instance.manage', view: view(() => import('./views/deploy.js')), params: ['kind', 'id'] },
   // Push notifications for deployments link here (docs/API.md).
@@ -115,6 +119,7 @@ function buildChrome() {
     menu(null, [
       ...nav().filter((n) => n.more).map((n) => ({ icon: n.icon, label: n.label, run: () => navigate(n.href) })),
       'sep',
+      data.mayNote() ? { icon: 'bulb', label: 'Write down an idea', hint: 'For later, or for an agent', run: () => import('./views/home.js').then((m) => m.openIdeaCapture()) } : null,
       data.workable().length ? { icon: 'question', label: 'Ask about a project', hint: 'What is going on, what is left', run: () => openChat() } : null,
       { icon: 'bell', label: 'Notifications', hint: unread ? `${unread} new` : 'Recent activity', run: () => openNotifications() },
       { icon: 'search', label: 'Search and commands', hint: 'Jump to any project, session or node', run: () => openPalette() },
@@ -151,15 +156,14 @@ function buildChrome() {
 
   // What needs the user, on the Home tab; unread notifications on the bell.
   const setBadges = () => {
-    const needs = data.questions.value.filter((q) => mayUse('project', q.project_id)).length;
-    for (const el of appEl.querySelectorAll('[data-nav="home"] .nav-badge')) { el.hidden = !needs; el.textContent = needs > 9 ? '9+' : String(needs); }
+    const needs = data.needs.value.length;
+    for (const el of appEl.querySelectorAll('[data-nav="home"] .nav-badge')) { el.hidden = !needs; el.textContent = needs > 99 ? '99+' : String(needs); }
     const unread = data.notifications.value.filter((n) => !n.read).length;
     for (const el of [bell.querySelector('.nav-badge'), moreBtn.querySelector('.nav-badge')]) { el.hidden = !unread; el.textContent = unread > 9 ? '9+' : String(unread); }
   };
   // Someone who may only look has nothing to ask about.
   s.watch([data.projects, shares], () => { askBtn.hidden = !data.workable().length; });
-  s.on(data.questions, setBadges);
-  s.on(shares, setBadges);
+  s.on(data.needs, setBadges);
   s.on(data.notifications, setBadges);
   setBadges();
 
@@ -343,7 +347,7 @@ async function enter(user) {
   // What every screen and the navigation need.
   data.need('meta').catch(() => {});
   data.need('disk').catch(() => {});
-  data.need('projects', 'questions').catch(() => {});
+  data.needNeeds().catch(() => {});
   syncNotifyPrefs();
   syncPush();
 }

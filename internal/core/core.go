@@ -853,7 +853,20 @@ type Idea struct {
 	// Files are what was attached in the console (internal/attach). A session
 	// started from the idea gets copies.
 	Files []Attachment `json:"files,omitempty"`
+	// Done says that nothing is left to do for an idea that was started,
+	// whatever its sessions delivered.
+	Done IdeaDone `json:"done"`
 }
+
+type IdeaDone string
+
+const (
+	// IdeaDoneUser: the user marked it as done.
+	IdeaDoneUser IdeaDone = "user"
+	// IdeaDonePast: its sessions had all ended before Galactus told ideas
+	// that were delivered from those that only stopped.
+	IdeaDonePast IdeaDone = "past"
+)
 
 type Inbox interface {
 	// Ask files a question and returns immediately.
@@ -875,12 +888,14 @@ type Inbox interface {
 	GetIdea(ctx context.Context, ideaID string) (Idea, error)
 	// MoveIdea sets the project of an idea and publishes TopicIdea.
 	MoveIdea(ctx context.Context, ideaID, projectID string) error
+	// AssignIdea hands an idea to a session. Once its sessions have all ended
+	// it can be handed to another one, which starts it again.
 	AssignIdea(ctx context.Context, ideaID, sessionID string) error
 	// HoldIdea sets Idea.Hold and publishes TopicIdea.
 	HoldIdea(ctx context.Context, ideaID string, hold bool) error
 	// ClaimIdea reserves an idea while a session is started for it, so that
 	// two callers never start one each, and returns it as it stands. It is
-	// ErrConflict when the idea is claimed or already has a session. The
+	// ErrConflict when the idea is claimed or has a session that is open. The
 	// caller calls release once the idea is assigned or the start failed.
 	ClaimIdea(ctx context.Context, ideaID string) (idea Idea, release func(), err error)
 	// PrioritizeIdea sets the priority of an idea and publishes TopicIdea.

@@ -14,18 +14,27 @@ import (
 	"github.com/megakuul/galactus/internal/core"
 )
 
-// Deployments (requirement R10). A session may deploy to every cluster, but
-// only its own project, and always under its own ID so the audit log names
-// it. What stays with the user is not reachable from here at all: restore,
+// Deployments (requirement R10). The session of a user who may deploy (an
+// administrator or maintainer, as in the console) and one that works for
+// nobody in particular may deploy to every cluster, but only its own project,
+// and always under its own ID so the audit log names it. Any other sees
+// nothing of this. What stays with the user is not reachable from here at all: restore,
 // keys, the clusters and their machines, moving services, and deploying
 // without the preceding backup.
 
 const deployOff = "deployments are not available on this control plane"
 
-// deployments returns the service, or nil after answering that there is none.
-func (ss *session) deployments(w http.ResponseWriter) core.Deployments {
+const deployRefused = "the user this session works for may not deploy or see the clusters: ask an administrator or maintainer. Finish and deliver the work, tell the user this, and do not retry"
+
+// deployments returns the service, or nil after answering that there is none
+// or none for this session.
+func (ss *session) deployments(w http.ResponseWriter, r *http.Request) core.Deployments {
 	if ss.srv.deps.Deployments == nil {
 		writeUnavailable(w, deployOff)
+		return nil
+	}
+	if !ss.mayUse(r.Context(), core.KindCluster, "") {
+		writeErr(w, http.StatusForbidden, wire.CodeForbidden, deployRefused)
 		return nil
 	}
 	return ss.srv.deps.Deployments
@@ -96,7 +105,7 @@ func clusterNames(ctx context.Context, d core.Deployments) map[string]string {
 // --------------------------------------------------------------- clusters
 
 func (ss *session) handleClusters(w http.ResponseWriter, r *http.Request) {
-	d := ss.deployments(w)
+	d := ss.deployments(w, r)
 	if d == nil {
 		return
 	}
@@ -127,7 +136,7 @@ func (ss *session) clusterView(ctx context.Context, d core.Deployments, c core.C
 	}
 	for _, s := range c.Services {
 		if s.ProjectID == ss.s.ProjectID {
-			v.Services = append(v.Services, wire.ProjectService{Name: s.Name, State: s.State, Machine: machines[s.MachineID], Commit: s.Commit, Domains: s.Spec.Domains, URL: s.URL, Error: s.MoveError})
+			v.Services = append(v.Services, wire.ProjectService{Name: s.Name, State: s.State, Machine: machines[s.MachineID], Commit: s.Commit, Domains: s.Spec.Domains, URL: s.URL, Error: s.MoveError, FailoverMinutes: s.FailoverMinutes})
 		}
 	}
 	names := map[string]string{c.ID: c.Name}
@@ -161,7 +170,7 @@ func (ss *session) handleDeploy(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &req) {
 		return
 	}
-	d := ss.deployments(w)
+	d := ss.deployments(w, r)
 	if d == nil {
 		return
 	}
@@ -187,7 +196,7 @@ func (ss *session) handleDeploy(w http.ResponseWriter, r *http.Request) {
 }
 
 func (ss *session) handleRollback(w http.ResponseWriter, r *http.Request) {
-	d := ss.deployments(w)
+	d := ss.deployments(w, r)
 	if d == nil {
 		return
 	}
@@ -205,7 +214,7 @@ func (ss *session) handleRollback(w http.ResponseWriter, r *http.Request) {
 }
 
 func (ss *session) handleDeployments(w http.ResponseWriter, r *http.Request) {
-	d := ss.deployments(w)
+	d := ss.deployments(w, r)
 	if d == nil {
 		return
 	}
@@ -274,7 +283,7 @@ func (ss *session) deployment(w http.ResponseWriter, r *http.Request, d core.Dep
 }
 
 func (ss *session) handleDeployment(w http.ResponseWriter, r *http.Request) {
-	d := ss.deployments(w)
+	d := ss.deployments(w, r)
 	if d == nil {
 		return
 	}
@@ -300,7 +309,7 @@ func (f flushWriter) Write(p []byte) (int, error) {
 }
 
 func (ss *session) handleDeploymentLogs(w http.ResponseWriter, r *http.Request) {
-	d := ss.deployments(w)
+	d := ss.deployments(w, r)
 	if d == nil {
 		return
 	}
@@ -324,7 +333,7 @@ func (ss *session) handleDeploymentLogs(w http.ResponseWriter, r *http.Request) 
 // ---------------------------------------------------------------- backups
 
 func (ss *session) handleBackups(w http.ResponseWriter, r *http.Request) {
-	d := ss.deployments(w)
+	d := ss.deployments(w, r)
 	if d == nil {
 		return
 	}
@@ -347,7 +356,7 @@ func (ss *session) handleBackups(w http.ResponseWriter, r *http.Request) {
 }
 
 func (ss *session) handleBackup(w http.ResponseWriter, r *http.Request) {
-	d := ss.deployments(w)
+	d := ss.deployments(w, r)
 	if d == nil {
 		return
 	}

@@ -215,7 +215,7 @@ func (b *Inbox) AddIdea(ctx context.Context, idea core.Idea) (core.Idea, error) 
 		idea.ID = core.NewID()
 	}
 	idea.CreatedAt = b.now()
-	idea.SessionID, idea.Auto = "", false
+	idea.SessionID, idea.Auto, idea.Done = "", false, ""
 	if idea.Source == "" {
 		idea.Source = "web"
 	}
@@ -296,8 +296,8 @@ func (b *Inbox) MoveIdea(ctx context.Context, ideaID, projectID string) error {
 }
 
 // AssignIdea hands an idea to a session. Assigning it again to the same
-// session is a no-op; to a different session it is a conflict, because the
-// first session already works on it.
+// session is a no-op; to a different session it is a conflict while the first
+// one works on it. Once that has ended the idea starts again.
 func (b *Inbox) AssignIdea(ctx context.Context, ideaID, sessionID string) error {
 	return b.assign(ctx, ideaID, sessionID, false)
 }
@@ -331,6 +331,65 @@ func (b *Inbox) HoldIdea(ctx context.Context, ideaID string, hold bool) error {
 	return nil
 }
 
+// FinishIdea marks an idea that was started as done, or takes that back.
+func (b *Inbox) FinishIdea(ctx context.Context, ideaID string, done bool) error {
+	b.ideaMu.Lock()
+	defer b.ideaMu.Unlock()
+	idea, err := b.store.GetIdea(ctx, ideaID)
+	if err != nil {
+		return err
+	}
+	if idea.SessionID == "" {
+		return fmt.Errorf("%w: idea %s has not been started", core.ErrConflict, ideaID)
+	}
+	var want core.IdeaDone
+	if done {
+		want = core.IdeaDoneUser
+	}
+	if idea.Done == want {
+		return nil
+	}
+	idea.Done = want
+	if err := b.store.PutIdea(ctx, idea); err != nil {
+		return fmt.Errorf("store idea: %w", err)
+	}
+	b.bus.Publish(core.TopicIdea, idea)
+	return nil
+}
+
+// workedOn reports whether the session an idea was handed to is open, or one
+// that continues it after handoffs.
+func (b *Inbox) workedOn(ctx context.Context, idea core.Idea) (bool, error) {
+	if idea.SessionID == "" {
+		return false, nil
+	}
+	all, err := b.store.ListSessions(ctx, "")
+	if err != nil {
+		return false, fmt.Errorf("list sessions: %w", err)
+	}
+	next := map[string][]string{}
+	open := map[string]bool{}
+	for _, s := range all {
+		next[s.HandoffFrom] = append(next[s.HandoffFrom], s.ID)
+		open[s.ID] = s.State != core.SessionClosed
+	}
+	line := []string{idea.SessionID}
+	seen := map[string]bool{}
+	for len(line) > 0 {
+		id := line[0]
+		line = line[1:]
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		if open[id] {
+			return true, nil
+		}
+		line = append(line, next[id]...)
+	}
+	return false, nil
+}
+
 // ClaimIdea implements core.Inbox. Claims live in memory: they last as long
 // as one start does, and a restart ends both.
 func (b *Inbox) ClaimIdea(ctx context.Context, ideaID string) (core.Idea, func(), error) {
@@ -340,7 +399,9 @@ func (b *Inbox) ClaimIdea(ctx context.Context, ideaID string) (core.Idea, func()
 	if err != nil {
 		return core.Idea{}, nil, err
 	}
-	if idea.SessionID != "" {
+	if open, err := b.workedOn(ctx, idea); err != nil {
+		return core.Idea{}, nil, err
+	} else if open {
 		return core.Idea{}, nil, fmt.Errorf("%w: idea was already handed to session %s", core.ErrConflict, idea.SessionID)
 	}
 	if b.claimed[ideaID] {
@@ -364,14 +425,21 @@ func (b *Inbox) assign(ctx context.Context, ideaID, sessionID string, auto bool)
 	if err != nil {
 		return err
 	}
-	switch idea.SessionID {
-	case sessionID:
+	if idea.SessionID == sessionID {
 		return nil
-	case "":
-	default:
+	}
+	if open, err := b.workedOn(ctx, idea); err != nil {
+		return err
+	} else if open {
 		return fmt.Errorf("%w: idea %s is already assigned to session %s", core.ErrConflict, ideaID, idea.SessionID)
 	}
-	idea.SessionID, idea.Auto = sessionID, auto
+	idea.SessionID, idea.Auto, idea.Done = sessionID, auto, ""
+	if idea.ProjectID == "" {
+		// Nobody would find it again in the project it was started in.
+		if s, err := b.store.GetSession(ctx, sessionID); err == nil {
+			idea.ProjectID = s.ProjectID
+		}
+	}
 	if err := b.store.PutIdea(ctx, idea); err != nil {
 		return fmt.Errorf("store idea: %w", err)
 	}

@@ -12,13 +12,18 @@ const demoDiskFree, demoDiskTotal = 17 << 30, 37 << 30
 // diskStatus is a disk with room; raising the limits shows what the console
 // does without. Locked.
 func (s *server) diskStatus() core.DiskStatus {
-	st := core.DiskStatus{Settings: s.disk, Level: core.DiskOK, FreeBytes: demoDiskFree, TotalBytes: demoDiskTotal, CheckedAt: time.Now().UTC()}
-	switch {
-	case st.FreeBytes < uint64(s.disk.StopGB)<<30:
-		st.Level = core.DiskFull
-	case st.FreeBytes < uint64(s.disk.WarnGB)<<30:
-		st.Level = core.DiskLow
+	st := core.DiskStatus{Settings: s.disk, Level: core.DiskOK, FreeBytes: demoDiskFree, TotalBytes: demoDiskTotal, CheckedAt: time.Now().UTC(),
+		Further: []core.DiskSpace{{Name: "/dev/sdb Volume", FreeBytes: 31 << 30, TotalBytes: 40 << 30}}}
+	level := func(free uint64) core.DiskLevel {
+		switch {
+		case free < uint64(s.disk.StopGB)<<30:
+			return core.DiskFull
+		case free < uint64(s.disk.WarnGB)<<30:
+			return core.DiskLow
+		}
+		return core.DiskOK
 	}
+	st.Level, st.Further[0].Level = level(st.FreeBytes), level(st.Further[0].FreeBytes)
 	return st
 }
 

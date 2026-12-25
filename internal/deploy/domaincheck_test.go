@@ -25,19 +25,19 @@ func TestReissueCertificate(t *testing.T) {
 	w.svc.obtain = ca.order
 	w.up("proj1")
 	web, _ := w.at("web")
-	if err := w.svc.ReissueCertificate(ctx, web.ID); !errors.Is(err, core.ErrInvalid) || web.Certificate != nil {
+	if err := w.svc.ReissueCertificate(ctx, web.ID, ""); !errors.Is(err, core.ErrInvalid) || web.Certificate != nil {
 		t.Errorf("without a domain: %v, %+v", err, web.Certificate)
 	}
 	w.setDomain("apps.example")
 	if web, _ := w.at("web"); web.Certificate == nil || web.Certificate.State != core.CertificateOrdering {
 		t.Errorf("before the first look: %+v", web.Certificate)
 	}
-	if worker, _ := w.at("worker"); worker.Certificate != nil || !errors.Is(w.svc.ReissueCertificate(ctx, worker.ID), core.ErrInvalid) {
+	if worker, _ := w.at("worker"); worker.Certificate != nil || !errors.Is(w.svc.ReissueCertificate(ctx, worker.ID, ""), core.ErrInvalid) {
 		t.Error("a service that no address leads to has a certificate")
 	}
 	reissue := func() error {
 		t.Helper()
-		err := w.svc.ReissueCertificate(ctx, web.ID)
+		err := w.svc.ReissueCertificate(ctx, web.ID, "")
 		w.svc.wg.Wait()
 		return err
 	}

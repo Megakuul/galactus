@@ -17,6 +17,7 @@ const (
 	GuardQuestion = "question" // the answer to an agent's question
 	GuardIdea     = "idea"     // an idea written down
 	GuardFile     = "file"     // a file attached to any of these
+	GuardProject  = "project"  // the name of a project
 	GuardAgent    = "agent"    // reported by the agent that read it
 )
 
@@ -50,6 +51,9 @@ type GuardReport struct {
 	// Reason is one or two sentences; Text the message, or its beginning.
 	Reason string `json:"reason"`
 	Text   string `json:"text"`
+	// Held: the message was on its way to a session, and an administrator can
+	// still have it delivered. Text is all of it then.
+	Held bool `json:"held,omitempty"`
 	// Blocked: the user was blocked for this.
 	Blocked bool `json:"blocked"`
 	// Closed is when an administrator dealt with it, zero while it is open.

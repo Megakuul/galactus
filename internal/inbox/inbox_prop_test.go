@@ -24,6 +24,7 @@ func TestConcurrentInboxProp(t *testing.T) {
 	for seed := int64(1); seed <= 20; seed++ {
 		t.Run(fmt.Sprint("seed", seed), func(t *testing.T) {
 			b, st, bus := newInbox()
+			st.sessions = append(st.sessions, core.Session{ID: "sA", State: core.SessionRunning}, core.Session{ID: "sB", State: core.SessionRunning})
 			st.projects = []core.Project{{ID: "p1"}, {ID: "p2"}, {ID: "old", Archived: true}}
 			ctx := context.Background()
 			r := rand.New(rand.NewSource(seed))

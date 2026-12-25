@@ -181,6 +181,9 @@ func (a *App) build() error {
 		return fmt.Errorf("projects: %w", err)
 	}
 	a.Projects.Log = log
+	a.Projects.KeepFree(a.Disk.Keep)
+	disks := storage.New(cfg.DataDir, cfg.DisksDir)
+	disks.KeepFree(a.Disk.Keep)
 	// What the owner sets in the console (Settings > Integrations) wins
 	// over the configuration file, and is read at every operation.
 	if a.Settings, err = settings.New(cfg); err != nil {
@@ -245,7 +248,7 @@ func (a *App) build() error {
 		// live directly under the data dir.
 		SocketDir:     filepath.Join(cfg.DataDir, "sock"),
 		ArtifactsDir:  filepath.Join(cfg.DataDir, "artifacts"),
-		Disks:         storage.New(cfg.DataDir, cfg.DisksDir),
+		Disks:         disks,
 		PreviewDomain: cfg.PreviewDomain,
 		// a.Sessions exists by the time a session can ask.
 		SignCommit: func(sessionID string, commit []byte) (string, error) {
@@ -294,15 +297,16 @@ func (a *App) build() error {
 		return fmt.Errorf("sessions: %w", err)
 	}
 	a.Disk.OnFull = a.Sessions.TellDiskFull
-	a.Disk.OnLow = func() {
+	a.Sessions.KeepFree(a.Disk.Keep)
+	a.Disk.OnLow = func(dir string) {
 		go func() {
-			if _, err := a.Sessions.CleanMainDisk(context.Background()); err != nil {
-				log.Warn("disk: deleting caches while space is short", "err", err)
+			if _, err := a.Sessions.CleanDisk(context.Background(), dir); err != nil {
+				log.Warn("disk: deleting caches while space is short", "disk", dir, "err", err)
 			}
 		}()
 	}
-	disks := storage.New(cfg.DataDir, cfg.DisksDir)
 	a.Disk.Extra = disks.Extra
+	a.Disk.Further = disks.InUse
 	a.Disk.Places = func() []disk.Place {
 		projects := []string{filepath.Join(cfg.DataDir, "projects")}
 		trees, _ := filepath.Glob(filepath.Join(projects[0], "*", "sessions"))
@@ -365,6 +369,7 @@ func (a *App) build() error {
 			return open, working, err
 		},
 	})
+	a.Disk.Name = a.Host.DiskName
 
 	if a.API, err = api.New(cfg, api.Deps{
 		Store:    a.Store,
@@ -395,6 +400,7 @@ func (a *App) build() error {
 		UpdateProject:        a.Projects.Update,
 		DeleteProject:        a.DeleteProject,
 		SetRepository:        a.Projects.SetRepository,
+		CreateRepository:     a.Projects.CreateRepository,
 		Audiences:            a.Projects.Audiences,
 		AudienceInstructions: a.Projects.AudienceInstructions,
 		Audience:             a.Projects.AudienceByID,

@@ -53,6 +53,7 @@ export function users(s) {
     });
     const more = iconButton('more-v', `Actions for ${u.name}`, { onclick: () => menu(more, [
       { icon: 'edit', label: 'Rename', run: () => rename(u) },
+      own || u.disabled || u.blocked ? null : { icon: 'key', label: 'New passkey link', hint: 'For someone who lost theirs', run: () => newPasskey(u) },
       own ? null : u.disabled
         ? { icon: 'play', label: 'Enable', hint: 'Their passkeys work again', run: () => change(u, { disabled: false }).then(() => toast(`${u.name} can log in again.`, { tone: 'ok' })).catch(toastError) }
         : { icon: 'pause', label: 'Disable', hint: 'Logs them out; keeps what they own', run: () => disable(u) },
@@ -95,8 +96,8 @@ export function users(s) {
 
   async function disable(u) {
     const ok = await confirm({
-      title: `Disable ${u.name}?`, message: 'They are logged out everywhere and their passkeys stop working until you enable them again.',
-      detail: 'Their sessions keep what they have but get no other account or machine.', confirmLabel: 'Disable', danger: true,
+      title: `Disable ${u.name}?`, message: 'They are logged out everywhere, and their sessions and jobs stop. Their passkeys work again when you enable them.',
+      detail: 'Working trees and conversations are kept.', confirmLabel: 'Disable', danger: true,
     });
     if (!ok) return;
     try { await change(u, { disabled: true }); toast(`${u.name} is disabled.`, { tone: 'ok' }); } catch (err) { toastError(err); }
@@ -104,7 +105,7 @@ export function users(s) {
 
   async function remove(u) {
     const ok = await confirm({
-      title: `Remove ${u.name}?`, message: 'Their passkeys and logins are deleted. The projects, accounts and nodes they owned become yours.',
+      title: `Remove ${u.name}?`, message: 'Their sessions and jobs stop, their passkeys and logins are deleted. The projects, accounts and nodes they owned become yours.',
       detail: 'This cannot be undone. To only keep them out for a while, disable them.', confirmLabel: 'Remove', danger: true,
     });
     if (!ok) return;
@@ -113,6 +114,19 @@ export function users(s) {
       data.users.remove(u.id);
       data.refresh('shares');
       toast(`${u.name} was removed.`, { tone: 'ok' });
+    } catch (err) { toastError(err); }
+  }
+
+  async function newPasskey(u) {
+    const ok = await confirm({
+      title: `New passkey for ${u.name}?`, message: 'You get a link that works once. Whoever opens it can log in as them, so be sure who you send it to.',
+      detail: 'Passkeys they still have keep working. If one may be in the wrong hands, they delete it after logging in.', confirmLabel: 'Create link',
+    });
+    if (!ok) return;
+    try {
+      const made = await api.users.passkeyLink(u.id);
+      loadInvites();
+      await showLink(made);
     } catch (err) { toastError(err); }
   }
 
@@ -138,7 +152,7 @@ export function users(s) {
     }));
     return h('div', { class: 'row user-row' },
       h('span', { class: 'user-mark is-open', 'aria-hidden': 'true' }, icon('user')),
-      h('div', { class: 'row-body' }, h('div', { class: 'row-title' }, inv.name, tag(roleLabel(inv.role))),
+      h('div', { class: 'row-body' }, h('div', { class: 'row-title' }, inv.name, tag(inv.user_id ? 'New passkey' : roleLabel(inv.role))),
         h('div', { class: 'row-sub' }, by ? `by ${by.name} · ` : null, 'expires in ', countdown(inv.expires_at, { done: 'a moment' }))),
       revoke);
   }
@@ -162,7 +176,11 @@ export function users(s) {
     });
     if (!made) return;
     loadInvites();
-    await sheet({ title: `Link for ${made.invite.name}`, dismissible: false }, (close) => ({
+    await showLink(made);
+  }
+
+  function showLink(made) {
+    return sheet({ title: `Link for ${made.invite.name}`, dismissible: false }, (close) => ({
       body: [
         h('p', null, 'Send this link to ', h('b', null, made.invite.name), ' over a channel you trust. Whoever opens it first gets the login. It works once, for ', countdown(made.invite.expires_at, { done: 'a moment' }), '.'),
         copyField(made.url, { wrap: true, label: 'Copy link' }),

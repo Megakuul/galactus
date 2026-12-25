@@ -101,6 +101,7 @@ type Deps struct {
 	// DeleteProject backs POST /projects/{id}/delete. Nil: 501.
 	DeleteProject        func(ctx context.Context, id string) (core.ProjectDeletion, error)
 	SetRepository        func(ctx context.Context, id, repo string) (core.Project, error) // PUT /projects/{id}/repository
+	CreateRepository     func(ctx context.Context, id, repo string) (core.Project, error) // the same with "create"
 	Audiences            func(ctx context.Context) ([]core.AudienceProfile, error)
 	AudienceInstructions func(ctx context.Context, projectID string) (core.AudienceProfile, string, error)
 	Audience             func(ctx context.Context, id string) (core.AudienceProfile, string, error)

@@ -397,8 +397,14 @@ func (f *fakeInbox) Ideas(_ context.Context, projectID string, unassigned bool) 
 func (f *fakeInbox) HoldIdea(_ context.Context, id string, hold bool) error {
 	return f.rec.call("Inbox.HoldIdea %s %v", id, hold)
 }
+func (f *fakeInbox) FinishIdea(_ context.Context, id string, done bool) error {
+	return f.rec.call("Inbox.FinishIdea %s %v", id, done)
+}
 func (f *fakeInbox) ClaimIdea(ctx context.Context, id string) (core.Idea, func(), error) {
 	i, err := f.GetIdea(ctx, id)
+	if err == nil && i.SessionID == "s0" { // which works on it
+		return core.Idea{}, nil, core.ErrConflict
+	}
 	return i, func() { _ = f.rec.call("release %s", id) }, err
 }
 func (f *fakeInbox) AssignIdea(_ context.Context, ideaID, sessionID string) error {

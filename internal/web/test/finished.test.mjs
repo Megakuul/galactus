@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import { finishedWork } from '../ui/static/js/lib/finished.js';
 
 const idea = { id: 'i', session_id: 'a' };
-const run = (sessions, { shipped = [], asking = [], ideas = [idea] } = {}) => {
-  const f = finishedWork({ ideas, sessions, questions: asking.map((id) => ({ session_id: id })), deliveries: shipped.map((id) => ({ session_id: id })) });
-  return [f.ideas.get('i') || '', [...f.sessions].sort().join()];
+const run = (sessions, { shipped = [], asking = [], ideas = [idea], prs = [], complete } = {}) => {
+  const session = (id) => ({ session_id: id });
+  const f = finishedWork({ ideas, sessions, questions: asking.map(session), deliveries: shipped.map(session), pullRequests: prs.map(session) }, complete);
+  assert.ok(!(f.ideas.has('i') && f.stopped.has('i')));
+  return [f.ideas.get('i') || f.stopped.get('i') || '', [...f.sessions].sort().join()];
 };
 const s = (id, state, more) => ({ id, state, ...more });
 
@@ -21,10 +23,21 @@ test('shipped work finishes the idea and its session once the session rests', ()
   assert.deepEqual(run([s('a', 'idle', { queued_messages: 1 })], { shipped: ['a'] }), ['', '']);
 });
 
-test('a closed or deleted session finishes its idea', () => {
-  assert.deepEqual(run([s('a', 'closed')]), ['closed', 'a']);
+test('an idea whose sessions ended without a delivery has stopped', () => {
+  assert.deepEqual(run([s('a', 'closed')]), ['stopped', 'a']);
   assert.deepEqual(run([s('a', 'closed')], { shipped: ['a'] }), ['shipped', 'a']);
-  assert.deepEqual(run([]), ['closed', '']);
+  assert.deepEqual(run([]), ['stopped', ''], 'its session was deleted');
+  assert.deepEqual(run([s('a', 'closed')], { prs: ['a'] }), ['pull-request', 'a'], 'nobody knows whether it was merged');
+  assert.deepEqual(run([s('a', 'closed')], { complete: false }), ['', 'a'], 'the deliveries are not here yet');
+});
+
+test('the user can say that an idea is done, delivered or not', () => {
+  const ideas = [{ ...idea, done: 'user' }];
+  assert.deepEqual(run([s('a', 'closed')], { ideas }), ['done', 'a']);
+  assert.deepEqual(run([s('a', 'idle')], { ideas }), ['done', 'a'], 'it only wanted an answer');
+  assert.deepEqual(run([s('a', 'running')], { ideas }), ['done', '']);
+  assert.deepEqual(run([s('a', 'closed')], { ideas: [{ ...idea, done: 'past' }] }), ['closed', 'a']);
+  assert.deepEqual(run([s('a', 'closed')], { ideas: [{ ...idea, done: 'past' }], shipped: ['a'] }), ['shipped', 'a']);
 });
 
 test('work that was handed off counts where it continues', () => {

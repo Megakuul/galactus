@@ -85,7 +85,7 @@ func TestOnLow(t *testing.T) {
 	free := uint64(20 * gib)
 	g.Free = func(string) (uint64, uint64, error) { return free, 40 * gib, nil }
 	n := 0
-	g.OnLow = func() { n++ }
+	g.OnLow = func(string) { n++ }
 	look := func(want int) {
 		t.Helper()
 		g.look(context.Background())
@@ -98,6 +98,6 @@ func TestOnLow(t *testing.T) {
 	look(1)
 	free = 1 * gib
 	look(1)
-	g.lowAt = time.Now().Add(-lowEvery)
+	g.seen[""].lowAt = time.Now().Add(-lowEvery)
 	look(2)
 }

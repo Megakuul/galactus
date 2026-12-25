@@ -8,6 +8,8 @@ import * as data from '../core/data.js';
 import * as sse from '../core/sse.js';
 import * as prefs from '../core/prefs.js';
 import { vapidKey } from '../lib/b64url.js';
+import { loginPath } from '../lib/usage.js';
+import { clusterPath, lostText } from '../lib/cluster.js';
 import { sheet, empty, timeEl, button } from './kit.js';
 
 const PREFS_CACHE = 'galactus-prefs';
@@ -88,8 +90,25 @@ export async function disablePush() {
 
 const KIND_ICON = { question: 'question', session: 'agents', pull_request: 'pr', deployment: 'rocket', account: 'key', guard: 'shield' };
 
-/** The notification centre: what happened recently, newest first. What gets
- *  settled while it is open leaves it. */
+/** What waits for the user, whether this browser saw it arrive or not. */
+function waiting(n) {
+  const s = n.session;
+  const about = s ? data.sessionTitle(s) : n.projectID ? data.projectName(n.projectID) : '';
+  switch (n.kind) {
+    case 'question': return { kind: 'question', tone: 'attention', title: 'Question from an agent', body: n.question.text, url: `/sessions/${n.question.session_id}`, time: n.question.asked_at };
+    case 'login': return { kind: 'account', tone: 'danger', title: 'Account needs a login', body: n.account.label, url: loginPath(n.account.id) };
+    case 'server': return { kind: 'deployment', tone: 'danger', title: `Server ${n.machine.name} is gone`, body: lostText(n.services, data.projectName), url: clusterPath(n.cluster.id), time: n.machine.last_seen };
+    case 'deploy-failed': return { kind: 'deployment', tone: 'danger', title: 'Deployment failed', body: `${about} → ${data.clusterName(n.deployment.cluster_id)}`, url: `/deploy/deployments/${n.deployment.id}`, time: n.deployment.ended_at };
+    default: return { kind: 'session', tone: n.kind === 'failed' ? 'danger' : 'warning', title: n.kind === 'failed' ? 'Session failed' : 'Usage limit reached', body: about, url: `/sessions/${s.id}`, time: s.updated_at };
+  }
+}
+
+// The key of a need (lib/overview.js) by the first part of a notification's ID.
+const NEED = { q: 'q', fail: 's', limit: 's', login: 'a', dep: 'd', server: 'm' };
+const needKey = (n) => { const [first, id] = String(n.id).split(':'); return NEED[first] ? `${NEED[first]}:${id}` : ''; };
+
+/** The notification centre: what waits for the user, then what else happened
+ *  recently, newest first. What gets settled while it is open leaves it. */
 export function openNotifications() {
   let stop = () => {};
   return sheet({ title: 'Notifications', side: true, focus: false, onClose: () => { stop(); data.markAllRead(); } }, () => {
@@ -100,16 +119,22 @@ export function openNotifications() {
       h('div', { class: 'row-body' },
         h('div', { class: 'row-title' }, n.title),
         n.body ? h('div', { class: 'row-sub' }, n.body) : null),
-      h('div', { class: 'row-trail' }, h('span', { class: 'row-meta' }, timeEl(n.time)), n.read ? null : h('span', { class: 'unread-dot', title: 'New' })));
+      h('div', { class: 'row-trail' }, n.time ? h('span', { class: 'row-meta' }, timeEl(n.time)) : null, n.read ? null : h('span', { class: 'unread-dot', title: 'New' })));
     const draw = () => {
-      const list = data.notifications.value;
+      const needs = data.needs.value;
+      const open = new Map(needs.map((n) => [n.key, n]));
+      const unread = new Set(data.notifications.value.filter((n) => !n.read).map(needKey));
+      const list = data.notifications.value.filter((n) => !open.has(needKey(n)));
       clear.hidden = !list.length;
-      mount(body, list.length ? h('div', { class: 'list notify-list' }, list.map(row))
-        : empty('bell', 'Nothing to report', 'Questions, failures, usage limits and lost logins show up here while Galactus is open, until they are settled. Turn on push in your profile to get them when it is closed.',
+      mount(body, needs.length || list.length ? [
+        needs.length ? [h('h3', { class: 'label notify-group' }, 'Needs you'), h('div', { class: 'list notify-list' }, needs.map((n) => row({ ...waiting(n), read: !unread.has(n.key) })))] : null,
+        list.length ? [needs.length ? h('h3', { class: 'label notify-group' }, 'Recent') : null, h('div', { class: 'list notify-list' }, list.map(row))] : null]
+        : empty('bell', 'Nothing to report', 'Questions, failures, usage limits, lost logins and lost servers are here until they are settled. Turn on push in your profile to get them when it is closed.',
           button('Notification settings', { href: '/profile#notifications', size: 'sm' }), { compact: false }));
     };
     draw();
-    stop = data.notifications.subscribe(draw);
+    const stops = [data.notifications, data.needs, data.projects, data.clusters].map((c) => c.subscribe(draw));
+    stop = () => { for (const f of stops) f(); };
     return { body, headActions: clear };
   });
 }

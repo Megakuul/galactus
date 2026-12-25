@@ -15,7 +15,7 @@ import { agentLabel } from '../lib/format.js';
 import { settingsOf, changedFields, rebase, audienceOf, autoPushes, tracesOf, deliveryOf, isolationOf, isolatedTo, patchBody } from '../lib/project.js';
 import { markdown } from '../ui/content.js';
 import { tag, choiceCards, segmented, note, skeleton, errorBox, button, busy, toast, section, field, setting, sheet, toggle, confirm } from '../ui/kit.js';
-import { can } from '../core/me.js';
+import { can, seesAll } from '../core/me.js';
 import { shareSetting } from '../ui/share.js';
 import { githubMissingNote } from './integrations.js';
 import { accountPicker } from './session/handoff.js';
@@ -383,29 +383,53 @@ function openRepository(p) {
   return sheet({ title: linked ? 'Change the repository' : 'Link a repository' }, (close) => {
     const input = h('input', { class: 'input mono', type: 'text', required: true, placeholder: 'owner/name', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', autofocus: true });
     const err = h('div');
-    const ok = h('button', { class: 'btn btn-primary', type: 'button', onclick: () => form.requestSubmit() }, linked ? 'Change repository' : 'Link repository');
+    const ok = h('button', { class: 'btn btn-primary', type: 'button', onclick: () => form.requestSubmit() });
+    // A repository that exists already is for those who see everything.
+    let create = !seesAll();
+    const existing = h('div', null,
+      h('p', { class: 'small muted repo-lead' }, 'What happens depends on what is in it:'),
+      h('ul', { class: 'small muted repo-cases' },
+        h('li', null, h('b', null, 'The same history'), ' (renamed, moved or forked): the link changes, sessions go on and push there. Commits that are only here are pushed to its default branch. If it has commits of its own as well, nothing is changed and you are told which.'),
+        h('li', null, h('b', null, 'Empty'), ': the default branch is pushed to it first.'),
+        h('li', null, h('b', null, 'Another history'), linked
+          ? ': it replaces the project\'s code here. All sessions must be closed first; the old copy stays on the server.'
+          : ', even if only a README or a licence: nothing is changed, because this project\'s code exists only here. Use an empty repository or a new one.')));
+    const fresh = h('p', { class: 'small muted repo-lead' }, 'It is created on GitHub, private, and the default branch is pushed to it.');
+    const paint = () => {
+      existing.hidden = create;
+      fresh.hidden = !create;
+      ok.textContent = create ? 'Create repository' : linked ? 'Change repository' : 'Link repository';
+    };
+    const owner = data.meta.value?.github_owners?.[0];
+    const suggested = owner ? `${owner}/${p.slug}` : '';
+    const which = segmented([{ value: 'existing', label: 'Existing repository' }, { value: 'new', label: 'New private repository' }], create ? 'new' : 'existing', (v) => {
+      create = v === 'new';
+      if (create && !input.value.trim()) input.value = suggested;
+      else if (!create && input.value === suggested) input.value = '';
+      err.replaceChildren();
+      paint();
+    }, { label: 'Which repository', block: true });
     const form = h('form', { novalidate: true },
       githubMissingNote('a project cannot be linked to a repository', () => close()),
       linked ? h('p', { class: 'repo-now' }, 'Now linked to ', h('code', null, p.github_repo), '.') : null,
+      seesAll() ? h('div', { class: 'field' }, which) : h('p', { class: 'field-hint' }, 'To link a repository that is on GitHub already, ask an administrator or maintainer.'),
       field('GitHub repository', input),
-      h('p', { class: 'small muted repo-lead' }, 'What happens depends on what is in it:'),
-      h('ul', { class: 'small muted repo-cases' },
-        h('li', null, h('b', null, 'The same history'), ' (renamed, moved or forked): only the link changes. Sessions go on and push there.'),
-        h('li', null, h('b', null, 'Empty'), ': the default branch is pushed to it first.'),
-        h('li', null, h('b', null, 'Another history'), ': it replaces the project\'s code here. All sessions must be closed first; the old copy stays on the server.')),
-      note('GitHub is not changed otherwise: the old repository and its pull requests stay as they are.'),
+      existing, fresh,
+      linked ? note('The old repository and its pull requests stay as they are.') : null,
       err);
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       busy(ok, async () => {
         const repo = input.value.trim().replace(/^(https?:\/\/|git@)github\.com[/:]/i, '').replace(/(\.git)?\/?$/, '');
         if (!repo) { input.focus(); throw new Error('Enter the repository as owner/name.'); }
-        const next = await api.projects.setRepository(p.id, repo);
+        const next = await (create ? api.projects.createRepository(p.id, repo) : api.projects.setRepository(p.id, repo));
         data.projects.upsert(next);
-        toast(`Linked to ${next.github_repo}.`, { tone: 'ok' });
+        toast(create ? `Created ${next.github_repo} and linked it.` : `Linked to ${next.github_repo}.`, { tone: 'ok' });
         close(true);
       }, err);
     });
+    if (create) input.value = suggested;
+    paint();
     return { body: form, foot: [button('Cancel', { kind: 'ghost', onclick: () => close() }), ok] };
   });
 }

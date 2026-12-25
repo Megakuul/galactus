@@ -225,7 +225,34 @@ func TestPlaced(t *testing.T) {
 	if got := f.Placed(dir); len(got) != 2 || got[0] != dir || got[1] != f.target(p) {
 		t.Errorf("%v", got)
 	}
-	if !f.Elsewhere(p) || f.Elsewhere(filepath.Join(dir, "2")) {
+	if f.On(p) != f.disk("a") || f.On(filepath.Join(dir, "2")) != "" {
 		t.Error("which one is on the other disk?")
+	}
+	if got := f.InUse(); len(got) != 1 || got[0] != f.disk("a") {
+		t.Errorf("in use: %v", got)
+	}
+}
+
+// A disk below the limit for new work gets nothing, one without files of
+// Galactus is not in use.
+func TestKeepFree(t *testing.T) {
+	f := setup(t, "a")
+	f.free[""], f.free["a"] = 2<<30, 8<<30
+	keep := uint64(10 << 30)
+	f.KeepFree(func() uint64 { return keep })
+	if p := f.mkdir("sessions/1"); f.On(p) != "" {
+		t.Error("placed on a disk that is short")
+	}
+	if got := f.InUse(); len(got) != 0 {
+		t.Errorf("in use: %v", got)
+	}
+	keep = 0 // the least a session needs still counts
+	f.free["a"] = minFree - 1
+	if p := f.mkdir("sessions/2"); f.On(p) != "" {
+		t.Error("placed on a disk without room for a session")
+	}
+	f.free["a"] = minFree
+	if p := f.mkdir("sessions/3"); f.On(p) != f.disk("a") {
+		t.Error("not placed on the disk with room")
 	}
 }

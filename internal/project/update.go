@@ -42,11 +42,12 @@ func (s *Service) Update(ctx context.Context, id string, in core.UpdateProject) 
 	}
 	p = withDefaults(p)
 	if in.Name != nil {
-		name := strings.TrimSpace(*in.Name)
-		if name == "" {
-			return core.Project{}, invalid("project name must not be empty")
+		// One from before names had a limit may stay.
+		if name := strings.TrimSpace(*in.Name); name != p.Name {
+			if p.Name, err = core.ProjectName(name); err != nil {
+				return core.Project{}, err
+			}
 		}
-		p.Name = name
 	}
 	if in.DefaultAgent != nil {
 		if _, err := instructionFile(*in.DefaultAgent); err != nil {

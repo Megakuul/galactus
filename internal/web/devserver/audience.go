@@ -314,6 +314,7 @@ func (s *server) audienceRoutes(api apiFunc) {
 		}
 		var in struct {
 			GitHubRepo string `json:"github_repo"`
+			Create     bool   `json:"create"`
 		}
 		if err := decode(r, &in); err != nil {
 			return nil, err
@@ -328,7 +329,7 @@ func (s *server) audienceRoutes(api apiFunc) {
 			return nil, invalid("github_repo %q is not owner/name", repo)
 		case strings.EqualFold(repo, p.GitHubRepo):
 			return nil, invalid("the project is linked to %s already", repo)
-		case strings.HasPrefix(name, "other"):
+		case strings.HasPrefix(name, "other") && !in.Create:
 			// Stands for a repository with a history of its own.
 			return nil, conflict("%s has another history than this project, and 2 session(s) still have a working tree of the old one. Close them first; what they committed is then kept", repo)
 		}

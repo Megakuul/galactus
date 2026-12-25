@@ -222,7 +222,11 @@ func (s *server) seed() {
 		{ID: "idea-share", ProjectID: "orbit-notes", Text: "Share a single note read-only via a link that expires.", Source: "web", CreatedAt: ago(26 * h)},
 		{ID: "idea-restir", ProjectID: "pathtracer", Text: "try ReSTIR DI for the many-lights scene, the bistro render is still noisy after 4k spp", Source: "discord", CreatedAt: ago(3 * day)},
 		{ID: "idea-wol", ProjectID: "galactus", Text: "Wake-on-LAN for offline nodes: if a job only fits callisto, wake it instead of waiting.", Source: "web", CreatedAt: ago(4 * day)},
-		{ID: "idea-scaffold", ProjectID: "orbit-notes", Text: "A notes app I actually control. Go backend, plain TypeScript frontend, SQLite. Start with the scaffold and a CI build.", Source: "web", CreatedAt: ago(33*day + h), SessionID: "closed"},
+		{ID: "idea-scaffold", ProjectID: "orbit-notes", Text: "A notes app I actually control. Go backend, plain TypeScript frontend, SQLite. Start with the scaffold and a CI build.", Source: "web", CreatedAt: ago(33*day + h), SessionID: "closed", Done: core.IdeaDonePast},
+		// Its session was closed, but nobody knows whether its pull request was merged.
+		{ID: "idea-ci", ProjectID: "orbit-notes", Text: "Run the CI on every push, not only on main.", Source: "web", CreatedAt: ago(32 * day), SessionID: "closed"},
+		// Its session was closed and deleted before anything came of it.
+		{ID: "idea-import", ProjectID: "orbit-notes", Text: "Import my old notes: a folder of Markdown files and one Evernote export.", Source: "web", CreatedAt: ago(9 * day), SessionID: "deleted-import"},
 		{ID: "idea-nan", ProjectID: "pathtracer", Text: "black dots in the cornell box since the wide BVH landed, find out why", Source: "web", CreatedAt: ago(5 * h), SessionID: "showcase-agy", Auto: true},
 	} {
 		s.ideas[i.ID] = i

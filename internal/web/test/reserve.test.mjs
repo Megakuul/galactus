@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { grantedOf, reserveOf, shortOf } from '../ui/static/js/lib/reserve.js';
+import { grantedOf, reserveOf, shortCare, shortOf } from '../ui/static/js/lib/reserve.js';
 
 const GiB = 1024 ** 3;
 
@@ -20,4 +20,9 @@ test('a machine says what it is short of', () => {
   assert.equal(shortOf(node({ memory_available_bytes: 8 * GiB })), '');
   assert.equal(shortOf(node({ memory_available_bytes: 2 * GiB })), 'memory');
   assert.equal(shortOf(node({ memory_available_bytes: 8 * GiB, disk_low: true })), 'disk space');
+});
+
+test('a machine that takes no jobs says what to do', () => {
+  assert.match(shortCare('disk space'), /no jobs start here.*free some space/);
+  assert.match(shortCare('memory'), /Short of memory: no new jobs/);
 });

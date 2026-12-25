@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { waitText, autoText, autoSummary } from '../ui/static/js/lib/auto-ideas.js';
+import { waitText, autoText, autoSummary, ideaDest } from '../ui/static/js/lib/auto-ideas.js';
 
 test('waits read like a person would say them', () => {
   assert.deepEqual([0, 15, 60, 240, 1440, 10080, 90].map(waitText), ['at once', '15 minutes', '1 hour', '4 hours', '1 day', '7 days', '90 minutes']);
@@ -24,4 +24,13 @@ test('the summary names the wait, the reserve and what works', () => {
   const settings = { enabled: false, wait_minutes: 60, max_parallel: 1, reserve_percent: 30 };
   assert.equal(autoSummary({ settings, working: 0 }), 'Ideas wait until you start them.');
   assert.match(autoSummary({ settings: { ...settings, enabled: true }, working: 2 }), /after 1 hour.*30%.*2 working now/);
+});
+
+test('the idea box says what will really happen', () => {
+  const at = (enabled, wait, project) => ideaDest({ settings: { enabled, wait_minutes: wait } }, project).join('');
+  assert.match(at(false, 60, 'p'), /^Kept for later\. No agent works on it until you start/);
+  assert.match(at(true, 60, 'p'), /^Starts by itself after 1 hour/);
+  assert.match(at(true, 0, 'p'), /^Starts by itself soon/);
+  assert.match(at(true, 60, ''), /^Kept for later\. It does not start by itself/);
+  assert.doesNotMatch(ideaDest(null, 'p').join(''), /later|by itself/, 'nothing is promised before it is known');
 });

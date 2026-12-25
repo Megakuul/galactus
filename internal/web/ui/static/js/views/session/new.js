@@ -25,7 +25,8 @@ let draftFiles = null;
 
 /**
  * Opens the window for a new session.
- * @param {{projectID?: string, agent?: string, prompt?: string, files?: Array, ideaID?: string}} [init] files as attachments().take() gives them
+ * @param {{projectID?: string, agent?: string, prompt?: string, files?: Array, ideaID?: string}} [init]
+ *   projectID '' leaves the choice of the project to the user; files as attachments().take() gives them
  */
 export function openNewSession(init = {}, ctx) {
   if (init.prompt) {
@@ -33,7 +34,7 @@ export function openNewSession(init = {}, ctx) {
     draftFiles = init.files || [];
   }
   const q = new URLSearchParams();
-  if (init.projectID) q.set('project', init.projectID);
+  if (init.projectID !== undefined) q.set('project', init.projectID);
   if (init.agent) q.set('agent', init.agent);
   if (init.ideaID) q.set('idea', init.ideaID);
   const qs = q.toString();
@@ -141,7 +142,9 @@ export function mountDraft(root, query = {}, ctx, opts = {}) {
     }
     const providers = data.providers();
     const last = remembered();
-    const pickedProjects = new Set([projects.find((p) => p.id === (query.project || last.project))?.id || projects[0].id]);
+    // What belongs to no project yet must not start in one nobody chose.
+    const unchosen = query.project === '' && projects.length > 1;
+    const pickedProjects = new Set(unchosen ? [] : [projects.find((p) => p.id === (query.project || last.project))?.id || projects[0].id]);
     const firstProject = () => data.projects.get([...pickedProjects][0]);
     const startAgent = [query.agent, firstProject()?.default_agent, last.agent].find((a) => a && providers.includes(a)) || providers[0];
     const pickedAgents = new Set([startAgent]);
@@ -287,14 +290,14 @@ export function mountDraft(root, query = {}, ctx, opts = {}) {
       const agent = one();
       const n = combos().length;
       mount(mark, avatar(agent || [...pickedAgents][0]));
-      const names = [...pickedProjects].map((p) => data.projectName(p));
+      const names = pickedProjects.size ? [...pickedProjects].map((p) => data.projectName(p)) : ['Choose a project'];
       const parts = [names.length > 2 ? plural(names.length, 'project') : names.join(' + '), [...pickedAgents].map(agentShort).join(' + ')];
       if (agent) {
         parts.push(models[agent] ? data.modelName(agent, models[agent]) : 'default model');
         if (efforts[agent]) parts.push(`${efforts[agent]} effort`);
       }
       summary.textContent = parts.join(' · ');
-      subEl.textContent = n > 1 ? `Starts ${n} sessions with your first message` : 'Starts with your first message';
+      subEl.textContent = !n ? 'Choose the project first' : n > 1 ? `Starts ${n} sessions with your first message` : 'Starts with your first message';
       sendBtn.title = n > 1 ? `Start ${n} sessions (Ctrl+Enter)` : 'Start the session (Ctrl+Enter)';
       several.textContent = n > 1 ? `${plural(pickedProjects.size, 'project')} × ${plural(pickedAgents.size, 'agent')}: ${n} sessions run in parallel from the same message, each on its own branch.` : '';
       several.hidden = n < 2;
@@ -303,7 +306,7 @@ export function mountDraft(root, query = {}, ctx, opts = {}) {
 
     function paint() { paintProjects(); paintAgents(); paintAccount(); paintModels(); paintEffort(); paintSummary(); }
 
-    canStart = () => combos().every((c) => data.accounts.value.some((a) => a.provider === c.agent && usableIn(c.project, a)));
+    canStart = () => combos().length > 0 && combos().every((c) => data.accounts.value.some((a) => a.provider === c.agent && usableIn(c.project, a)));
     submit = async (text) => {
       const agent = one();
       const list = combos();
@@ -338,8 +341,8 @@ export function mountDraft(root, query = {}, ctx, opts = {}) {
     };
 
     mount(setup,
-      section('Project', projects.length > 1 ? 'Shift-click to run the same message in several' : '', projectChips),
-      section('Agent', providers.length > 1 ? 'Shift-click to compare several' : '', agentOpts, loginHost),
+      section('Project', !isTouch() && projects.length > 1 ? 'Shift-click to run the same message in several' : '', projectChips),
+      section('Agent', !isTouch() && providers.length > 1 ? 'Shift-click to compare several' : '', agentOpts, loginHost),
       section('Model', 'As the agent\'s CLI lists them for your accounts', modelHost),
       section('Effort', '', effortHost),
       h('details', { class: 'newsess-more' },

@@ -18,6 +18,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -30,16 +31,22 @@ import (
 	"github.com/megakuul/galactus/internal/core"
 )
 
-// The certificates for addresses under the domain of a cluster. The domain
-// points to all machines, so the certificate authority's check can reach any
-// of them, and each needs the certificate. That is why no machine orders one:
-// the control plane does, every machine passes the check on to it
-// (front.sites), and it hands the certificate to all of them (clusterSync).
+// The certificates for addresses under the domain of a cluster, and for the
+// domains that services declare. Such a domain can point to all machines, so
+// the certificate authority's check can reach any of them, and each needs the
+// certificate. That is why no machine orders one: the control plane does,
+// every machine passes the check on to it (front.plain), and it hands the
+// certificate to all of them (clusterSync).
 // One certificate per address, however many machines there are, also keeps
 // within what the authority allows for a domain per week.
 //
 // A certificate is renewed when a third of its life is left, so the machines
 // go on for weeks while the control plane is away.
+//
+// For a domain that a service declares there is a second way, which was the
+// only one: without a valid certificate from here, the machine that is asked
+// for the domain orders one itself (proxyConfig). That stays in use until
+// there is one, and is there again should it run out.
 
 const (
 	// certsAtOnce is how many are ordered at the same time, certTime how long
@@ -136,12 +143,25 @@ func writePrivate(path string, b []byte) error {
 	return os.Rename(tmp, path)
 }
 
+// maxOwnHost is the longest domain that still makes a file name with what
+// parseCert adds.
+const maxOwnHost = 200
+
+// keepsCert: the control plane orders certificates for this domain of a
+// service. The machines have to be able to ask it.
+func (s *Service) keepsCert(domain string) bool {
+	u, err := url.Parse(s.cfg.PublicURL)
+	return err == nil && u.Host != "" && len(domain) <= maxOwnHost
+}
+
 // dropCerts forgets the certificates of an address that is gone for good.
-func (s *Service) dropCerts(name string) error {
+// Domains that svcs declare can begin with the same name.
+func (s *Service) dropCerts(name string, svcs []clusterService) error {
 	s.mu.Lock()
 	var hosts []string
 	for host := range s.certs {
-		if n, _, _ := strings.Cut(host, "."); n == name {
+		own := slices.ContainsFunc(svcs, func(v clusterService) bool { return slices.Contains(v.Spec.Domains, host) })
+		if n, _, _ := strings.Cut(host, "."); n == name && !own {
 			hosts = append(hosts, host)
 			delete(s.certs, host)
 		}
@@ -181,7 +201,7 @@ func (s *Service) startCerts() {
 // renewCerts gets the certificates that are missing or due, and hands them to
 // the machines.
 func (s *Service) renewCerts() {
-	ms, err := s.clusterMachines(s.ctx, "")
+	ms, svcs, err := s.clusterRecords(s.ctx, "")
 	if err != nil {
 		return
 	}
@@ -193,15 +213,25 @@ func (s *Service) renewCerts() {
 	due := map[string]string{} // host -> cluster
 	wanted := map[string]bool{}
 	s.mu.Lock()
-	for _, a := range s.addresses {
-		d := s.domains[a.ClusterID]
-		if d == "" || !served[a.ClusterID] {
-			continue
+	want := func(host, clusterID string) {
+		if !served[clusterID] {
+			return
 		}
-		host := a.Name + "." + d
 		wanted[host] = true
 		if s.certs[host].due(now) && !now.Before(s.certTries[host].next) {
-			due[host] = a.ClusterID
+			due[host] = clusterID
+		}
+	}
+	for _, a := range s.addresses {
+		if d := s.domains[a.ClusterID]; d != "" {
+			want(a.Name+"."+d, a.ClusterID)
+		}
+	}
+	for _, v := range svcs {
+		for _, d := range v.Spec.Domains {
+			if s.keepsCert(d) {
+				want(d, v.ClusterID)
+			}
 		}
 	}
 	for host, try := range s.certTries {
@@ -406,10 +436,14 @@ func (s *Service) checkHost(ctx context.Context, host string) error {
 		return err
 	}
 	res, err := noRedirects().Do(req)
-	_, domain, _ := strings.Cut(host, ".")
-	const point = "Point *.%s to every server of the cluster"
+	record := host
+	if _, address := s.AppAt(host); address {
+		_, domain, _ := strings.Cut(host, ".")
+		record = "*." + domain
+	}
+	const point = "Point %s to every server of the cluster"
 	if err != nil {
-		return &notReadyError{fmt.Sprintf("%s. "+point+", and open their port 80", unreachable(host, err), domain)}
+		return &notReadyError{fmt.Sprintf("%s. "+point+", and open their port 80", unreachable(host, err), record)}
 	}
 	defer res.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(res.Body, 1024))
@@ -423,7 +457,7 @@ func (s *Service) checkHost(ctx context.Context, host string) error {
 		// The servers send nobody on who asks for this path.
 		return &notReadyError{fmt.Sprintf("something in front of the cluster, such as a proxy, sends %s on to HTTPS before there is a certificate. Except http://%s%s* from that redirect, or let the name lead to the servers directly", host, host, challengePath)}
 	}
-	return &notReadyError{fmt.Sprintf("%s leads to something else than this cluster (status %d). "+point, host, res.StatusCode, domain)}
+	return &notReadyError{fmt.Sprintf("%s leads to something else than this cluster (status %d). "+point, host, res.StatusCode, record)}
 }
 
 // lastCause leaves out the address and token that were asked for.

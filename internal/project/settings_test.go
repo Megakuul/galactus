@@ -193,6 +193,7 @@ func TestUpdateValidation(t *testing.T) {
 		"audience":         {Audience: str("nobody")},
 		"agent":            {DefaultAgent: &bogus},
 		"name":             {Name: str("  ")},
+		"long name":        {Name: str(strings.Repeat("x", 81))},
 		"account missing":  {AccountID: str("nope")},
 		"account provider": {AccountID: str("acc-codex")},
 		"one bad of two":   {Name: str("renamed"), Audience: str("nobody")},
@@ -360,5 +361,25 @@ func TestStripLegacyBlock(t *testing.T) {
 	keep := "Text\n" + legacyBegin + "\nnot ours\n" + legacyEnd + "\n"
 	if got := stripLegacy(keep); got != keep {
 		t.Errorf("%q", got)
+	}
+}
+
+// A new repository is never one that exists: that would open it to whoever
+// may only create new ones.
+func TestCreateRemoteThatExists(t *testing.T) {
+	e := newEnv(t, nil)
+	ctx := context.Background()
+	if _, err := e.svc.Create(ctx, core.CreateProject{Name: "Private", CreateRemote: true}); err != nil {
+		t.Fatal(err)
+	}
+	p, err := e.svc.Create(ctx, core.CreateProject{Name: "Other"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.CreateRepository(ctx, p.ID, "me/private"); err == nil || !strings.Contains(err.Error(), "already exists") {
+		t.Fatalf("linked as a new one: %v", err)
+	}
+	if got, _ := e.svc.Get(ctx, p.ID); got.GitHubRepo != "" {
+		t.Fatalf("linked to %s", got.GitHubRepo)
 	}
 }

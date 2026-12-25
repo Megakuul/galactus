@@ -138,6 +138,7 @@ func TestMissingCollaborators(t *testing.T) {
 		{method: "POST", path: "/clusters/machines/cm1/drain", body: `{"drain":true}`},
 		{method: "POST", path: "/clusters/services/cs1/move", body: `{}`},
 		{method: "POST", path: "/clusters/services/cs1/publish", body: `{}`},
+		{method: "PUT", path: "/clusters/services/cs1/failover", body: `{}`},
 		{method: "POST", path: "/clusters/services/cs1/check", body: `{}`},
 		{method: "POST", path: "/clusters/services/cs1/certificate"},
 		{method: "GET", path: "/clusters/services/cs1/logs"},

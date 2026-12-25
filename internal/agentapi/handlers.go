@@ -703,6 +703,8 @@ func (ss *session) handleDoctor(w http.ResponseWriter, r *http.Request) {
 
 	if d.Deployments == nil {
 		add("deploy", wire.CheckUnavailable, "deployments are switched off on this control plane", "")
+	} else if !ss.mayUse(ctx, core.KindCluster, "") {
+		add("deploy", wire.CheckUnavailable, deployRefused, "")
 	} else if clusters, err := d.Deployments.Clusters(ctx); err != nil {
 		add("deploy", wire.CheckFail, "the clusters cannot be read: "+err.Error(), "")
 	} else {

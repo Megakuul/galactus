@@ -69,7 +69,7 @@ export function mount(root, params, ctx) {
 
   function visible() {
     const finished = data.finished.value.sessions;
-    let list = filterSessions(data.sessions.value, filter, finished, prefs.seen.value);
+    let list = filterSessions(data.sessions.value, filter, finished);
     // The one being read does not vanish from the list when it finishes.
     const active = filter === 'active' && finished.has(activeID) && data.sessions.get(activeID);
     if (active && active.state !== 'closed') list = [...list, active];

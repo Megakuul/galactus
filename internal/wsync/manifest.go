@@ -15,7 +15,7 @@
 // line of repository configuration (core.fsmonitor, or an include, a
 // config.worktree, a gitfile, a symlinked .git or a bare repository laid out
 // in the tree leading to one) made that git run a program of the agent's
-// choice as the service user: finding C1 of docs/security-review.md,
+// choice as the service user: finding C1 of the review of 2026-12-21,
 // reproduced by TestHostileRepositoryRunsNothing.
 //
 // The choices were:

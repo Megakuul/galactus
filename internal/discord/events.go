@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	dg "github.com/bwmarrin/discordgo"
+
 	"github.com/megakuul/galactus/internal/core"
 )
 
@@ -62,6 +64,74 @@ func (b *Bot) handleBus(ctx context.Context, m core.Message) {
 		if g, ok := payload[core.GuardReport](m.Payload); ok && g.Closed.IsZero() {
 			b.onGuard(ctx, g)
 		}
+	case core.TopicClusters:
+		if v, ok := payload[[]core.ClusterView](m.Payload); ok {
+			b.onClusters(ctx, v)
+		}
+	}
+}
+
+// serverPost is the message about a cluster machine that is gone.
+type serverPost struct {
+	Name      string `json:"name"`
+	ChannelID string `json:"channel_id"`
+	MessageID string `json:"message_id"`
+	Failed    bool   `json:"failed,omitempty"` // that a service could not start elsewhere was told
+}
+
+func (b *Bot) serviceName(ctx context.Context, v core.ClusterService) string {
+	if p, err := b.deps.Projects.Get(ctx, v.ProjectID); err == nil && p.Name != "" {
+		return p.Name + ": " + v.Name
+	}
+	return v.Name
+}
+
+// onClusters tells in the inbox, once, that a cluster machine is gone while
+// services on it wait for a decision, and crosses that out when it is settled.
+func (b *Bot) onClusters(ctx context.Context, all []core.ClusterView) {
+	told, err := b.deps.Store.KVList(ctx, nsServer)
+	if err != nil {
+		b.log.Warn("kv list", "ns", nsServer, "err", err)
+		return
+	}
+	for _, l := range core.LostServers(all) {
+		// Told again when what was to happen by itself failed.
+		var rec serverPost
+		told, failed := told[l.Machine.ID] != nil && json.Unmarshal(told[l.Machine.ID], &rec) == nil, false
+		names := make([]string, len(l.Services))
+		for i, v := range l.Services {
+			names[i] = b.serviceName(ctx, v) + " " + v.Outlook(time.Now())
+			failed = failed || (v.FailoverMinutes > 0 && v.FailoverAt.IsZero() && v.MoveError != "")
+		}
+		if told && (!failed || rec.Failed) {
+			continue
+		}
+		text := fmt.Sprintf("%s 🛑 Server **%s** is gone: it does not answer (cluster %s).\n%s\nSee Deploy in the web UI: wait for the server, or start its services on another one from their latest backup.",
+			b.userMention(), l.Machine.Name, l.Cluster.Name, truncate(strings.Join(names, "\n"), 1000))
+		msg := b.postInbox(ctx, text, "lost server "+l.Machine.ID)
+		if msg == nil {
+			continue // tried again with the next change of a cluster
+		}
+		if err := b.kvPutJSON(ctx, nsServer, l.Machine.ID, serverPost{l.Machine.Name, msg.ChannelID, msg.ID, failed}); err != nil {
+			b.log.Warn("kv put", "err", err)
+		}
+	}
+	for id := range told {
+		if !core.ServerSettled(all, id) {
+			continue
+		}
+		var rec serverPost
+		if ok, err := b.kvGetJSON(ctx, nsServer, id, &rec); err == nil && ok {
+			text := fmt.Sprintf("✅ ~~Server **%s** is gone~~ Settled: it answers again, or nothing on it waits for you any more.", rec.Name)
+			for _, v := range core.FailedOver(all, id) {
+				text += fmt.Sprintf("\n%s runs elsewhere with its backup of <t:%d:f>. What was written on that server since is lost.", b.serviceName(ctx, v), v.Restored.Backup.Unix())
+			}
+			if _, err := b.getAPI().Edit(&dg.MessageEdit{ID: rec.MessageID, Channel: rec.ChannelID, Content: &text, AllowedMentions: noMentions()}); err != nil && !isUnknown(err) {
+				b.log.Warn("edit the notice about a server", "server", id, "err", err)
+				continue
+			}
+		}
+		b.kvDel(ctx, nsServer, id)
 	}
 }
 
@@ -90,12 +160,14 @@ func (b *Bot) onGuard(ctx context.Context, g core.GuardReport) {
 	b.postInbox(ctx, text+": "+g.Reason+"\nSee Settings > Security reports in the web UI.", "guard report "+g.ID)
 }
 
-// postInbox posts to the inbox channel, which is made again if it is gone.
-func (b *Bot) postInbox(ctx context.Context, text, what string) {
+// postInbox posts to the inbox channel, which is made again if it is gone. It
+// returns the message, nil if that failed.
+func (b *Bot) postInbox(ctx context.Context, text, what string) *dg.Message {
 	for attempt := 0; ; attempt++ {
+		var sent []*dg.Message
 		ch, err := b.ensureInbox(ctx)
 		if err == nil {
-			_, err = b.sendChunks(ch, []string{text}, nil, true)
+			sent, err = b.sendChunks(ch, []string{text}, nil, true)
 			if isUnknown(err) && attempt == 0 {
 				b.forgetChannel(ctx, ch)
 				continue
@@ -103,8 +175,9 @@ func (b *Bot) postInbox(ctx context.Context, text, what string) {
 		}
 		if err != nil {
 			b.log.Warn("post to the inbox", "what", what, "err", err)
+			return nil
 		}
-		return
+		return sent[0]
 	}
 }
 

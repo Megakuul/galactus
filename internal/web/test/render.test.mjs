@@ -4,7 +4,7 @@ import { parseAnsi, stripAnsi, color256, hasAnsi } from '../ui/static/js/lib/ans
 import { diffAll, diffTexts, toHunks, parseUnified, inlineChange, markInline } from '../ui/static/js/lib/diff.js';
 import { highlight, highlightLines, normalizeLang, langFromPath } from '../ui/static/js/lib/highlight.js';
 import { fuzzy, rank } from '../ui/static/js/lib/fuzzy.js';
-import { buildOverview, digestSummary } from '../ui/static/js/lib/overview.js';
+import { buildOverview, needsOf, finishedTurns, digestSummary } from '../ui/static/js/lib/overview.js';
 import { fmtCountdown, fmtCount, stateTone, throttle } from '../ui/static/js/lib/format.js';
 
 test('ansi: colours, attributes, reset', () => {
@@ -103,7 +103,7 @@ test('fuzzy ranking', () => {
 test('overview: needs and digest', () => {
   const now = Date.parse('2026-12-21T12:00:00Z');
   const t = (min) => new Date(now - min * 60000).toISOString();
-  const o = buildOverview({
+  const d = {
     projects: [{ id: 'p1', name: 'One' }],
     sessions: [
       { id: 's1', project_id: 'p1', state: 'idle', updated_at: t(5), created_at: t(600) },
@@ -119,8 +119,16 @@ test('overview: needs and digest', () => {
     deployments: [{ id: 'd1', project_id: 'p1', cluster_id: 't', state: 'failed', started_at: t(40), ended_at: t(39) }, { id: 'd0', project_id: 'p1', cluster_id: 't', state: 'live', started_at: t(4000), ended_at: t(3990) }],
     ideas: [{ id: 'i1', project_id: '', text: 'x', created_at: t(10), session_id: '' }],
     nodes: [{ id: 'n', online: true, load: { running_jobs: 2 } }, { id: 'm', online: false }],
-  }, { since: now - 120 * 60000, seen: { s2: t(5) }, now });
-  assert.deepEqual(o.needs.map((n) => n.kind), ['question', 'login', 'deploy-failed', 'failed', 'limited', 'review']);
+    clusters: [{ id: 't', name: 'main', machines: [{ id: 'm1', name: 'one', gone: true, last_seen: t(26) }, { id: 'm2', gone: true }, { id: 'm3', reachable: true }],
+      services: [{ name: 'db', project_id: 'p1', machine_id: 'm1', waiting: true }, { name: 'web', project_id: 'p1', machine_id: 'm2' }] }],
+  };
+  const o = buildOverview(d, { since: now - 120 * 60000, now });
+  // A finished turn is news, but nothing waits for the user. Neither does a
+  // server whose services move by themselves.
+  assert.deepEqual(needsOf(d, { now }).map((n) => n.key), ['q:q1', 'm:m1', 'a:c', 'd:d1', 's:s3', 's:s5']);
+  assert.deepEqual(finishedTurns(d.sessions, { s2: t(5) }).map((s) => s.id), ['s1']);
+  assert.ok(!needsOf(d, { now, seen: { 'd:d1': t(39) } }).some((n) => n.kind === 'deploy-failed'), 'put aside');
+  assert.ok(!needsOf(d, { now: now + 8 * 86400000 }).some((n) => n.kind === 'deploy-failed'), 'long ago');
   assert.equal(o.limits.length, 1);
   assert.deepEqual([o.stats.running, o.stats.nodesOnline, o.stats.nodesTotal, o.stats.jobs], [1, 1, 2, 2]);
   const g = o.digest.find((x) => x.projectID === 'p1');
@@ -142,4 +150,9 @@ test('format additions', async () => {
   th(); th(); th();
   await new Promise((r) => setTimeout(r, 60));
   assert.equal(n, 1);
+});
+
+test('closed sessions come last in a search, however well they match', () => {
+  const list = [{ t: 'scaffold', closed: true }, { t: 'a new scaffold' }, { t: 'other' }];
+  assert.deepEqual(rank('scaffold', list, (x) => [x.t], 50, (x) => x.closed).map((r) => r.item.t), ['a new scaffold', 'scaffold']);
 });

@@ -19,7 +19,7 @@ import (
 )
 
 // TestHostileRepositoryRunsNothing is the regression test for finding C1 of
-// docs/security-review.md. Each case builds a working tree the way a
+// the review of 2026-12-21. Each case builds a working tree the way a
 // prompt-injected agent could leave it (the agent owns every byte under the
 // tree, .git included) and wires some git mechanism to a marker program that
 // writes a file outside the tree. BuildManifest runs as the control plane,

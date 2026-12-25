@@ -22,7 +22,7 @@ function items() {
   const out = [];
   const add = (group, ic, title, sub, run, extra = '') => out.push({ group, icon: ic, title, sub, run, keys: [title, sub || '', extra] });
   if (data.mayStart()) add('Actions', 'plus', 'New session', 'Start an agent on a project', () => import('../views/session/new.js').then((m) => m.openNewSession({}, { navigate: go })));
-  if (can('instance.manage') || data.workable().length) add('Actions', 'bulb', 'Capture an idea', 'Write it down for later', () => import('../views/home.js').then((m) => m.openIdeaCapture()));
+  if (data.mayNote()) add('Actions', 'bulb', 'Capture an idea', 'Write it down for later', () => import('../views/home.js').then((m) => m.openIdeaCapture()));
   if (data.workable().length) add('Actions', 'question', 'Ask about a project', 'What is going on, what is left', () => import('./chat.js').then((m) => m.openChat()), 'chat btw status');
   if (can('users.manage')) add('Actions', 'user', 'Invite someone', 'Give a person a login', () => go('/settings#users'));
   if (can('nodes.enrol')) add('Actions', 'fleet', 'Add a node', 'Enrol a machine', () => go('/nodes?enrol=1'));
@@ -44,9 +44,8 @@ function items() {
     add('Go to', ic, title, '', () => go(path));
   }
   for (const s of data.sessions.value) {
-    if (s.state === 'closed') continue;
     add('Sessions', 'agents', data.sessionTitle(s), `${data.projectName(s.project_id)} · ${agentShort(s.agent)} · ${STATE_LABEL[s.state] || s.state}`, () => go(`/sessions/${s.id}`), s.branch || '');
-    out[out.length - 1].agent = s.agent;
+    Object.assign(out[out.length - 1], { agent: s.agent, closed: s.state === 'closed' });
   }
   for (const p of data.projects.value) {
     if (p.archived) continue;
@@ -95,8 +94,9 @@ export function openPalette() {
   const run = (it) => { dlg.close(); it.run(); };
   function draw() {
     const q = input.value.trim();
-    const all = items();
-    const ranked = rank(q, all, (it) => it.keys, q ? 40 : 200);
+    // Closed sessions are found when asked for, below everything else.
+    const all = items().filter((it) => q || !it.closed);
+    const ranked = rank(q, all, (it) => it.keys, q ? 40 : 200, (it) => it.closed);
     // Without a query show a useful start: actions, screens, live sessions.
     shown = q ? ranked : ranked.filter((r) => r.item.group !== 'Nodes' && r.item.group !== 'Clusters').slice(0, 30);
     list.replaceChildren();

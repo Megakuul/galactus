@@ -51,6 +51,7 @@ var clusterNet = netip.MustParsePrefix("10.87.0.0/24")
 type (
 	clusterMachine = core.ClusterMachine
 	clusterService = core.ClusterService
+	leftover       = core.ClusterLeftover
 )
 
 // machineSeen is what the last look at a machine showed.
@@ -153,6 +154,26 @@ func (s *Service) machineDown(id string) (why string, since time.Time, down bool
 	return v.err, v.ok, v.err != ""
 }
 
+// goneLocked: a machine was silent for so long that evacuate sees to its
+// services.
+func (s *Service) goneLocked(id string) bool {
+	v := s.clusterSeen[id]
+	return v.err != "" && s.now().Sub(v.ok) >= s.tm.clusterGone
+}
+
+// answersLocked: one of the machines of a cluster does. Otherwise nothing of
+// it moves by itself.
+func (s *Service) answersLocked(ms []clusterMachine) bool {
+	return slices.ContainsFunc(ms, func(m clusterMachine) bool { return s.clusterSeen[m.ID].err == "" })
+}
+
+// triedLocked: moving a service off its machine failed since that fell silent.
+func (s *Service) triedLocked(v clusterService) bool {
+	seen := s.clusterSeen[v.MachineID]
+	retry, ok := seen.retry[v.ID]
+	return ok && retry.Add(-clusterRetry).After(seen.ok)
+}
+
 // ------------------------------------------------------------------- state
 
 func (s *Service) Clusters(ctx context.Context) ([]core.ClusterView, error) {
@@ -164,11 +185,31 @@ func (s *Service) Clusters(ctx context.Context) ([]core.ClusterView, error) {
 	if err != nil {
 		return nil, err
 	}
+	left, err := s.leftovers(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	backed := map[string]time.Time{}
+	for _, v := range svcs {
+		var note backupNote
+		if v.Spec.Persistent && kvGetJSON(ctx, s.store, nsBackup, noteKey(v), &note) == nil {
+			backed[v.ID] = note.LastSuccess
+		}
+	}
 	out := make([]core.ClusterView, len(cs))
 	at := map[string]*core.ClusterView{}
 	for i, c := range cs {
-		out[i] = core.ClusterView{Cluster: c, Machines: []clusterMachine{}, Services: []clusterService{}}
+		out[i] = core.ClusterView{Cluster: c, Machines: []clusterMachine{}, Services: []clusterService{}, Leftovers: []leftover{}}
 		at[c.ID] = &out[i]
+	}
+	for _, l := range left {
+		if v := at[l.ClusterID]; v != nil {
+			v.Leftovers = append(v.Leftovers, l)
+		}
+	}
+	for i, m := range ms {
+		mates := slices.DeleteFunc(slices.Clone(ms), func(o clusterMachine) bool { return o.ClusterID != m.ClusterID })
+		ms[i].Stranded = s.stranded(m, mates, svcs)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -176,6 +217,7 @@ func (s *Service) Clusters(ctx context.Context) ([]core.ClusterView, error) {
 		seen, looked := s.clusterSeen[m.ID]
 		m.Reachable, m.LastSeen, m.Error = looked && seen.err == "", seen.ok, cmp.Or(seen.err, seen.trouble)
 		m.Update = seen.update
+		m.Gone = s.goneLocked(m.ID)
 		if v := at[m.ClusterID]; v != nil {
 			v.Machines = append(v.Machines, m)
 		}
@@ -192,6 +234,16 @@ func (s *Service) Clusters(ctx context.Context) ([]core.ClusterView, error) {
 			c.State = core.ServiceFailing
 		}
 		if v := at[c.ClusterID]; v != nil {
+			c.LastBackup = backed[c.ID]
+			if s.goneLocked(c.MachineID) && c.Spec.Persistent && c.FailoverMinutes > 0 && s.answersLocked(v.Machines) && !s.triedLocked(c) {
+				c.FailoverAt = seen.ok.Add(time.Duration(c.FailoverMinutes) * time.Minute)
+			}
+			c.Waiting = s.goneLocked(c.MachineID) && (c.Spec.Persistent || !s.answersLocked(v.Machines) || s.triedLocked(c))
+			for _, d := range c.Spec.Domains {
+				if s.keepsCert(d) {
+					c.DomainCertificates = append(c.DomainCertificates, *s.certificateLocked(d))
+				}
+			}
 			v.Services = append(v.Services, c)
 		}
 	}
@@ -533,29 +585,37 @@ func proxyConfig(ms []clusterMachine, svcs []clusterService, f front) string {
 	for _, v := range svcs {
 		addr := serviceAddr(v, ms)
 		for _, d := range v.Spec.Domains {
-			known.WriteString(" domain=" + d)
+			cert := "{\n\t\ton_demand\n\t}"
+			if c, ok := f.own[d]; ok {
+				file := clusterProxyCerts + "/" + c.file
+				cert = file + " " + file
+			} else {
+				known.WriteString(" domain=" + d)
+			}
+			if f.control != "" {
+				sites.WriteString(f.plain(d))
+			}
 			// The retries hide a restart: requests wait for the new version.
 			fmt.Fprintf(&sites, `
 %s {
-	tls {
-		on_demand
-	}
+	tls %s
 	encode zstd gzip
 	reverse_proxy %s {
 		lb_try_duration 20s
 		lb_try_interval 250ms
 	}
 }
-`, d, addr)
+`, d, cert, addr)
 		}
 	}
 	allow := ""
 	if known.Len() > 0 {
 		allow = "\t@known query" + known.String() + "\n\thandle @known {\n\t\trespond 200\n\t}\n"
 	}
-	// Certificates for domains are fetched when somebody asks for one: that is
-	// the machine its DNS record points to. The others would only fail and use up
-	// the certificate authority's rate limit.
+	// Until the control plane has the certificate for a domain (certs.go), a
+	// machine fetches its own when somebody asks for the domain: that is one the
+	// DNS leads to. The others would only fail and use up the certificate
+	// authority's rate limit.
 	return `# Written by Galactus; changes are overwritten.
 {
 	admin unix//run/galactus-cluster-proxy/admin.sock
@@ -594,8 +654,15 @@ func peersConfig(m clusterMachine, ms []clusterMachine) string {
 // clusterSpec is what m gets besides its units. routed are the services
 // requests are passed on to.
 func clusterSpec(m clusterMachine, ms []clusterMachine, routed []clusterService, f front) syncSpec {
+	late := map[string]bool{}
+	for _, v := range routed {
+		if v.Spec.Persistent && v.FailoverMinutes > 0 {
+			late[v.ID] = true
+		}
+	}
 	return syncSpec{
 		Units: map[string]string{},
+		Late:  late,
 		Net:   fmt.Sprintf("ADDRESS=%s/%d", m.Address, clusterNet.Bits()),
 		Peers: peersConfig(m, ms),
 		Proxy: proxyConfig(ms, routed, f),
@@ -622,6 +689,7 @@ func (s *Service) syncMachines(ctx context.Context, ms []clusterMachine, svcs []
 		for _, v := range placedOn(m, svcs) {
 			spec.Units[v.ID] = serviceUnit(v, m, ms, svcs)
 		}
+		spec.Final = true
 		return spec
 	}, log)
 }
@@ -715,9 +783,39 @@ func (s *Service) place(ms []clusterMachine, svcs []clusterService, name string,
 	return best, nil
 }
 
+// stranded names the services on m that would find no room on the others if m
+// was lost. Those with data come last: they wait for the user (evacuate).
+func (s *Service) stranded(m clusterMachine, ms []clusterMachine, svcs []clusterService) []string {
+	if len(ms) < 2 {
+		return nil
+	}
+	here := placedOn(m, svcs)
+	slices.SortStableFunc(here, func(a, b clusterService) int {
+		switch {
+		case a.Spec.Persistent == b.Spec.Persistent:
+			return 0
+		case b.Spec.Persistent:
+			return -1
+		}
+		return 1
+	})
+	then := slices.Clone(svcs)
+	var out []string
+	for _, v := range here {
+		to, err := s.place(ms, then, v.Name, v.Spec.MemoryMB, m.ID)
+		if err != nil {
+			out = append(out, v.Name)
+			continue
+		}
+		then[slices.IndexFunc(then, func(o clusterService) bool { return o.ID == v.ID })].MachineID = to.ID
+	}
+	return out
+}
+
 // plan returns the services of a whole cluster with those of one project
-// replaced by specs. prefer names the machines a plan made earlier chose.
-func (s *Service) plan(ms []clusterMachine, svcs []clusterService, h hold, specs map[string]core.ClusterServiceSpec, prefer map[string]string) ([]clusterService, error) {
+// replaced by specs. A service with data that left some behind is the one it
+// was. prefer names the machines a plan made earlier chose.
+func (s *Service) plan(ms []clusterMachine, svcs []clusterService, left []leftover, h hold, specs map[string]core.ClusterServiceSpec, prefer map[string]string) ([]clusterService, error) {
 	var next []clusterService
 	old := map[string]clusterService{}
 	ports := map[int]bool{}
@@ -739,6 +837,25 @@ func (s *Service) plan(ms []clusterMachine, svcs []clusterService, h hold, specs
 	machine := map[string]clusterMachine{}
 	for _, m := range ms {
 		machine[m.ID] = m
+	}
+	back := map[string]bool{}
+	for name, spec := range specs {
+		had := old[name].Spec.Persistent
+		switch i := leftBy(left, h.projectID, name); {
+		case spec.Persistent && !had && i >= 0:
+			v := left[i].ClusterService
+			if ports[v.Port] {
+				v.Port = 0
+			}
+			// Without its machine only the backups are left, which are found
+			// by the ID.
+			_, here := machine[v.MachineID]
+			v.Spec.Persistent, back[name] = here, here
+			old[name] = v
+		case !spec.Persistent && had:
+			// Data belongs to an ID, so it is left behind with that.
+			delete(old, name)
+		}
 	}
 	names := sortedKeys(specs)
 	if own := s.domainOf(h.clusterID); own != "" {
@@ -764,22 +881,27 @@ func (s *Service) plan(ms []clusterMachine, svcs []clusterService, h hold, specs
 		v, exists := old[name]
 		if !exists {
 			v = clusterService{ID: core.NewID(), ClusterID: h.clusterID, ProjectID: h.projectID, Name: name}
-			for p := clusterPortBase; p < clusterPortEnd && v.Port == 0; p++ {
-				if !ports[p] {
-					v.Port, ports[p] = p, true
-				}
-			}
-			if v.Port == 0 {
-				return nil, invalidf("the cluster has no free port left")
+		}
+		for p := clusterPortBase; p < clusterPortEnd && v.Port == 0; p++ {
+			if !ports[p] {
+				v.Port = p
 			}
 		}
+		if v.Port == 0 {
+			return nil, invalidf("the cluster has no free port left")
+		}
+		ports[v.Port] = true
 		hadData := exists && v.Spec.Persistent
-		v.Spec, v.MoveError = spec, ""
+		v.Spec, v.MoveError, v.Restored = spec, "", nil
 		want := cmp.Or(prefer[name], v.MachineID)
 		m, ok := machine[want]
 		_, _, down := s.machineDown(want)
 		fits := ok && !down && room(m, next) >= spec.MemoryMB
 		switch {
+		case back[name] && down:
+			return nil, fmt.Errorf("%w: %s has data from before on %s, which cannot be reached. Deploy again when it answers. If it is gone for good, the user removes it from the cluster; %s then starts empty, and its backups can be restored", core.ErrConflict, name, m.Name, name)
+		case back[name] && !fits:
+			return nil, invalidf("%s has data from before on %s, where %d MB are left for the %d it reserves: other services have to leave %s first, or the user deletes that data on the page of the cluster", name, m.Name, max(room(m, next), 0), spec.MemoryMB, m.Name)
 		case hadData && spec.Persistent && !fits:
 			if down {
 				return nil, fmt.Errorf("%w: %s has its data on %s, which cannot be reached", core.ErrConflict, name, m.Name)
@@ -792,7 +914,9 @@ func (s *Service) plan(ms []clusterMachine, svcs []clusterService, h hold, specs
 				return nil, err
 			}
 		}
-		v.MachineID = m.ID
+		if v.MachineID != m.ID {
+			v.MachineID, v.PlacedAt = m.ID, s.now()
+		}
 		next = append(next, v)
 	}
 	return next, nil
@@ -886,10 +1010,13 @@ func (s *Service) switchTo(ctx context.Context, ms []clusterMachine, old, next [
 		if err := kvPutJSON(kctx, s.store, nsClusterServices, v.ID, v); err != nil {
 			return err
 		}
+		if _, ok := before[v.ID]; !ok {
+			_ = s.store.KVDelete(kctx, nsLeftovers, v.ID)
+		}
 	}
 	for _, o := range old {
 		if _, ok := after[o.ID]; !ok {
-			if err := s.store.KVDelete(kctx, nsClusterServices, o.ID); err != nil {
+			if err := s.dropService(kctx, o); err != nil {
 				return err
 			}
 		}
@@ -1035,9 +1162,13 @@ func (s *Service) evacuate(clusterID string) {
 		}
 		for _, v := range placedOn(m, svcs) {
 			// Data stays with a machine that is gone: starting without it, or
-			// with an old backup, is for the owner to decide.
+			// with an old backup, is for the owner to decide, now or before.
+			var req core.MoveRequest
 			if gone && v.Spec.Persistent {
-				continue
+				if v.FailoverMinutes == 0 || s.now().Sub(since) < time.Duration(v.FailoverMinutes)*time.Minute {
+					continue
+				}
+				req.FromBackup = true
 			}
 			s.mu.Lock()
 			wait := s.now().Before(s.clusterSeen[m.ID].retry[v.ID])
@@ -1049,7 +1180,7 @@ func (s *Service) evacuate(clusterID string) {
 			if gone {
 				why = m.Name + " has not answered since " + since.Format(time.RFC3339)
 			}
-			err := s.moveNow(v.ID, core.MoveRequest{}, why)
+			err := s.moveNow(v.ID, req, why)
 			if err != nil && !errors.Is(err, core.ErrConflict) {
 				s.mu.Lock()
 				seen := s.clusterSeen[m.ID]

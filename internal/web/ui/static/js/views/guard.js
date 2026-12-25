@@ -65,6 +65,17 @@ function card(r) {
   const by = data.users.get(r.closed_by);
   const dismiss = button('Dismiss', { size: 'sm', kind: 'ghost' });
   dismiss.addEventListener('click', () => busy(dismiss, async () => data.guardReports.upsert(await api.guard.close(r.id))));
+  const deliver = r.held && !u?.blocked ? button('Allow and deliver', { size: 'sm' }) : null;
+  deliver?.addEventListener('click', async () => {
+    const ok = await confirm({
+      title: 'Allow and deliver this message?', message: 'The agent of the session gets it as it is, without another check. Do this only if you have read it and find it harmless.', confirmLabel: 'Allow and deliver',
+    });
+    if (!ok) return;
+    busy(deliver, async () => {
+      data.guardReports.upsert(await api.guard.deliver(r.id));
+      toast('The message was delivered.', { tone: 'ok' });
+    });
+  });
   return h('div', { class: 'card guard-card' },
     h('div', { class: 'guard-head' },
       h('b', null, r.user_name || 'Not known who'), r.role ? tag(roleLabel(r.role)) : null,
@@ -76,5 +87,5 @@ function card(r) {
       r.project_id ? [' of ', h('a', { href: `/projects/${r.project_id}` }, data.projectName(r.project_id) || r.project_id)] : null,
       r.session_id ? [' · ', h('a', { href: `/sessions/${r.session_id}` }, 'Open the session')] : null,
       closed ? [' · dealt with ', timeEl(r.closed_at), by ? ` by ${by.name}` : null] : null),
-    closed ? null : h('div', { class: 'guard-foot' }, u?.blocked ? null : dismiss, u?.blocked ? unblockButton(u) : null, u?.blocked ? dismiss : null));
+    closed && !deliver ? null : h('div', { class: 'guard-foot' }, u?.blocked ? unblockButton(u) : deliver, closed ? null : dismiss));
 }

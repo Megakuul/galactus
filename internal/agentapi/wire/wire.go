@@ -390,6 +390,10 @@ type ProjectService struct {
 	URL string `json:"url,omitempty"`
 	// Error is why it could not be moved to another machine.
 	Error string `json:"error,omitempty"`
+	// FailoverMinutes, for a service with data: how long its machine may be
+	// silent before it starts elsewhere from its latest backup; 0: it waits
+	// for the user, who alone can change this.
+	FailoverMinutes int `json:"failover_minutes,omitempty"`
 }
 
 type Backups struct {

@@ -66,6 +66,7 @@ const (
 	nsIdeaFiles     = "discord.idea_files"       // idea ID -> []fileRef JSON
 	nsQuietQueue    = "discord.quiet_queue"      // question ID -> time queued (RFC3339)
 	nsReminder      = "discord.reminder"         // ID -> reminder JSON
+	nsServer        = "discord.lost_server"      // cluster machine ID -> serverPost JSON
 )
 
 // Keys in nsMeta.
@@ -198,7 +199,7 @@ func (b *Bot) Run(ctx context.Context) error {
 
 	// Deliberately not the delta topic: the thread gets complete messages only.
 	sub, unsubscribe := b.deps.Bus.Subscribe(core.TopicSessionEvent, core.TopicSessionState, core.TopicQuestion,
-		core.TopicPullRequest, core.TopicDelivery, core.TopicProject, core.TopicDeployment, core.TopicAccountLogin, core.TopicGuard)
+		core.TopicPullRequest, core.TopicDelivery, core.TopicProject, core.TopicDeployment, core.TopicAccountLogin, core.TopicGuard, core.TopicClusters)
 	defer unsubscribe()
 
 	backoff := time.Second

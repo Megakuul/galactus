@@ -3,6 +3,7 @@ package disk
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/megakuul/galactus/internal/core"
@@ -38,7 +39,7 @@ func TestGuard(t *testing.T) {
 		return uint64(gb * gib), 40 * gib, broken
 	}
 	told := 0
-	g.OnFull = func(core.DiskStatus) { told++ }
+	g.OnFull = func(core.DiskSpace) { told++ }
 
 	for i, c := range []struct {
 		free   float64
@@ -80,6 +81,58 @@ func TestGuard(t *testing.T) {
 	broken = errors.New("no")
 	if err := g.Refuse(ctx); err != nil {
 		t.Errorf("refused without knowing: %v", err)
+	}
+}
+
+// Every disk in use is watched on its own; only the main one stops new work.
+func TestGuardFurtherDisks(t *testing.T) {
+	ctx := context.Background()
+	m := &memory{kv: map[string][]byte{}}
+	g := New(m, m, "/data", nil)
+	space := map[string]float64{"/data": 20, "/disks/a": 20, "/disks/b": 20}
+	g.Free = func(path string) (uint64, uint64, error) { return uint64(space[path] * gib), 40 * gib, nil }
+	further := []string{"/disks/a", "/disks/b"}
+	g.Further = func() []string { return further }
+	g.Name = func(dir string) string { return "disk " + dir[len(dir)-1:] }
+	var full, low []string
+	g.OnFull = func(d core.DiskSpace) { full = append(full, d.Dir+"="+d.Name) }
+	g.OnLow = func(dir string) { low = append(low, dir) }
+
+	g.look(ctx)
+	if len(m.sent)+len(full)+len(low) != 0 {
+		t.Errorf("with room everywhere: %v %v %v", m.sent, full, low)
+	}
+	space["/disks/b"] = 2
+	g.look(ctx)
+	g.look(ctx)
+	if !slices.Equal(full, []string{"/disks/b=disk b"}) || !slices.Equal(low, []string{"/disks/b"}) || len(m.sent) != 2 {
+		t.Errorf("one disk is full: told %v, cleaned %v, sent %d", full, low, len(m.sent))
+	}
+	st := m.sent[1]
+	if st.Level != core.DiskOK || st.Further[0].Level != core.DiskOK || st.Further[1].Level != core.DiskFull || st.Further[1].Name != "disk b" {
+		t.Errorf("%+v", st)
+	}
+	if err := g.Refuse(ctx); err != nil {
+		t.Errorf("refused although other disks have room: %v", err)
+	}
+	// The main disk gets short as well: it is cleaned at once, and stops new work.
+	space["/data"] = 1
+	g.look(ctx)
+	if !slices.Equal(low, []string{"/disks/b", ""}) || len(full) != 2 || !errors.Is(g.Refuse(ctx), core.ErrNoSpace) {
+		t.Errorf("the main disk is full: told %v, cleaned %v", full, low)
+	}
+	// A disk that is gone takes its warning along.
+	space["/data"] = 20
+	further = further[:1]
+	g.look(ctx)
+	if last := m.sent[len(m.sent)-1]; last.Level != core.DiskOK || len(last.Further) != 1 {
+		t.Errorf("%+v", last)
+	}
+	if n := len(m.sent); n != 4 {
+		t.Errorf("%d messages", n)
+	}
+	if g.Keep() != 3*gib {
+		t.Errorf("keep %d", g.Keep())
 	}
 }
 

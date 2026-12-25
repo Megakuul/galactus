@@ -271,6 +271,7 @@ func waitOrFail(t *testing.T, wg *sync.WaitGroup) {
 func TestIdeas(t *testing.T) {
 	ib, st, bus := newInbox()
 	st.projects = []core.Project{{ID: "p1"}, {ID: "p2"}}
+	st.sessions = []core.Session{{ID: "s1", State: core.SessionRunning}}
 	ctx := context.Background()
 
 	loose, err := ib.AddIdea(ctx, core.Idea{Text: "dark mode"})
@@ -460,7 +461,10 @@ func TestAskKeepsPreassignedIDAndTime(t *testing.T) {
 }
 
 func TestConcurrentAssignOneWins(t *testing.T) {
-	ib, _, _ := newInbox()
+	ib, st, _ := newInbox()
+	for i := range 20 {
+		st.sessions = append(st.sessions, core.Session{ID: string(rune('a' + i)), State: core.SessionRunning})
+	}
 	ctx := context.Background()
 	idea, _ := ib.AddIdea(ctx, core.Idea{Text: "x"})
 	var wins atomic.Int32
@@ -482,9 +486,60 @@ func TestConcurrentAssignOneWins(t *testing.T) {
 	}
 }
 
+// An idea whose sessions have ended without anything to show can be started
+// again, or be marked as done.
+func TestStartIdeaAgain(t *testing.T) {
+	ctx := context.Background()
+	ib, st, _ := newInbox()
+	st.sessions = []core.Session{
+		{ID: "s1", ProjectID: "p1", State: core.SessionClosed},
+		{ID: "s2", ProjectID: "p1", State: core.SessionRunning, HandoffFrom: "s1"},
+		{ID: "s3", ProjectID: "p1", State: core.SessionIdle},
+	}
+	idea, _ := ib.AddIdea(ctx, core.Idea{Text: "x", Done: core.IdeaDoneUser})
+	if idea.Done != "" {
+		t.Error("a new idea is done")
+	}
+	if err := ib.FinishIdea(ctx, idea.ID, true); !errors.Is(err, core.ErrConflict) {
+		t.Errorf("done before it was started: %v", err)
+	}
+	if err := ib.AssignIdea(ctx, idea.ID, "s1"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := ib.GetIdea(ctx, idea.ID); got.ProjectID != "p1" {
+		t.Errorf("started in p1, but in project %q", got.ProjectID)
+	}
+	// Another session continues it.
+	if _, _, err := ib.ClaimIdea(ctx, idea.ID); !errors.Is(err, core.ErrConflict) {
+		t.Errorf("claimed while its handoff works: %v", err)
+	}
+	if err := ib.AssignIdea(ctx, idea.ID, "s3"); !errors.Is(err, core.ErrConflict) {
+		t.Errorf("assigned while its handoff works: %v", err)
+	}
+	st.sessions[1].State = core.SessionClosed
+	if err := ib.FinishIdea(ctx, idea.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := ib.GetIdea(ctx, idea.ID); got.Done != core.IdeaDoneUser {
+		t.Errorf("done = %q", got.Done)
+	}
+	_, release, err := ib.ClaimIdea(ctx, idea.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	if err := ib.AssignIdea(ctx, idea.ID, "s3"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := ib.GetIdea(ctx, idea.ID); got.SessionID != "s3" || got.Done != "" {
+		t.Errorf("started again: %+v", got)
+	}
+}
+
 func TestHoldAndClaimIdea(t *testing.T) {
 	ctx := context.Background()
-	ib, _, _ := newInbox()
+	ib, st, _ := newInbox()
+	st.sessions = []core.Session{{ID: "s1", State: core.SessionRunning}}
 	idea, err := ib.AddIdea(ctx, core.Idea{ProjectID: "p1", Text: "x", UserID: "u1", Auto: true})
 	if err != nil || idea.Auto || idea.UserID != "u1" {
 		t.Fatalf("%+v %v", idea, err)

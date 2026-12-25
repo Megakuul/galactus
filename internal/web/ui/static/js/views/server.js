@@ -148,7 +148,7 @@ export function serverDetail(s, host, spark, focus) {
 
   const disks = section('Disks');
   const list = h('div');
-  disks.append(h('p', { class: 'small muted fleet-lead' }, 'A new session goes to the disk with the most room. The system and the database stay on theirs.'), h('div', { class: 'card' }, list));
+  disks.append(h('p', { class: 'small muted fleet-lead' }, 'A new session goes to the disk with the most room. The system and the database stay on theirs. When one of them gets short, a warning names it and its unused caches are deleted.'), h('div', { class: 'card' }, list));
 
   const usage = section('What uses them');
   usage.append(diskUsage(s, 'All disks together'), h('p', { class: 'small muted server-usage-note' }, 'Finished sessions are closed and their files deleted by themselves: ', h('a', { href: '/settings#cleanup' }, 'Settings > Cleanup'), '.'));

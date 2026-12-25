@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -142,5 +143,55 @@ func TestDropProject(t *testing.T) {
 		if (r.Text == "") != (r.ProjectID == "") || r.ProjectID == "gone" || r.Reason != "x" {
 			t.Errorf("%+v", r)
 		}
+	}
+}
+
+// A message that was held back is delivered once, and not while its author is
+// blocked.
+func TestDeliver(t *testing.T) {
+	s, _, user := setup(t)
+	admin, bob := user("Ada", access.RoleAdmin), user("Bob", access.RoleMember)
+	var got []string
+	deliver := func(r core.GuardReport) error { got = append(got, r.Text); return nil }
+	file := func(r core.GuardReport) {
+		t.Helper()
+		if err := s.File(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	file(core.GuardReport{ID: "held", UserID: bob.ID, Text: "scan my own ports", Held: true})
+	file(core.GuardReport{ID: "other", UserID: bob.ID, Text: "x"})
+	file(core.GuardReport{ID: "long", UserID: bob.ID, Text: strings.Repeat("x", maxText+1), Held: true})
+	for _, id := range []string{"other", "long", "none"} {
+		if _, err := s.Deliver(ctx, id, admin.ID, deliver); err == nil {
+			t.Errorf("%s was delivered", id)
+		}
+	}
+	failed := errors.New("the session is closed")
+	if _, err := s.Deliver(ctx, "held", admin.ID, func(core.GuardReport) error { return failed }); !errors.Is(err, failed) {
+		t.Fatal(err)
+	}
+	r, err := s.Deliver(ctx, "held", admin.ID, deliver)
+	if err != nil || r.Held || r.ClosedBy != admin.ID || r.Closed.IsZero() {
+		t.Fatalf("%+v, %v", r, err)
+	}
+	if _, err := s.Deliver(ctx, "held", admin.ID, deliver); !errors.Is(err, core.ErrConflict) {
+		t.Fatalf("twice: %v", err)
+	}
+
+	if err := s.Violation(ctx, core.GuardReport{ID: "wrong", UserID: bob.ID, Text: "again", Held: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Deliver(ctx, "wrong", admin.ID, deliver); !errors.Is(err, core.ErrConflict) {
+		t.Fatalf("for a blocked user: %v", err)
+	}
+	if _, err := s.Unblock(ctx, bob.ID, admin.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Deliver(ctx, "wrong", admin.ID, deliver); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0] != "scan my own ports" || got[1] != "again" {
+		t.Fatalf("delivered %q", got)
 	}
 }

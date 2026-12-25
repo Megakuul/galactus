@@ -106,7 +106,7 @@ func (s *server) authRoutes(mux *http.ServeMux) {
 			fail(w, http.StatusNotFound, "this invitation is not valid (any more)")
 			return
 		}
-		writeJSON(w, 200, obj{"name": inv.Name, "role": inv.Role, "expires_at": inv.ExpiresAt})
+		writeJSON(w, 200, obj{"name": inv.Name, "role": inv.Role, "expires_at": inv.ExpiresAt, "existing": inv.User != ""})
 	})
 	mux.HandleFunc("POST "+p+"/register/begin", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
@@ -187,9 +187,12 @@ func (s *server) authRoutes(mux *http.ServeMux) {
 				return
 			}
 			delete(s.invites, ch.invite)
+			known = false
+			if uid = inv.User; uid != "" {
+				break
+			}
 			uid = "u-" + inv.ID
 			s.users[uid] = &user{ID: uid, Name: inv.Name, Role: inv.Role, CreatedAt: time.Now().UTC()}
-			known = false
 		case known:
 			uid = s.who[s.loginKey(r)]
 		default:

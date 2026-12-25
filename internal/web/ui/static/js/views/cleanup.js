@@ -60,10 +60,13 @@ export function cleanup(s) {
     const d = data.disk.value;
     space.hidden = !d;
     if (!d) return;
+    const further = d.further || [];
+    const room = (x) => h('span', { class: 'muted' }, x.level === 'unknown' ? 'Unknown' : `${fmtBytes(x.free_bytes)} of ${fmtBytes(x.total_bytes)} free`);
     fill(space, h('div', { class: 'list boxed st-group' },
-      setting('Disk of the server', 'Where all sessions, projects and logs are.', h('span', { class: 'muted' }, d.level === 'unknown' ? 'Unknown' : `${fmtBytes(d.free_bytes)} of ${fmtBytes(d.total_bytes)} free`)),
-      limit('warn_gb', 'Warn below', 'Every page of the console says so.', d.settings),
-      limit('stop_gb', 'Stop below', 'No new session or idea starts, and those at work are told.', d.settings)));
+      setting('Disk of the server', further.length ? 'Where the database, the repositories, the logs and some sessions are.' : 'Where all sessions, projects and logs are.', room(d)),
+      further.map((x) => setting(`Disk ${x.name}`, 'Holds sessions, working trees, caches or artifacts.', room(x))),
+      limit('warn_gb', 'Warn below', `Every page of the console says so, and caches nobody uses are deleted${further.length ? ' on that disk' : ''}.`, d.settings),
+      limit('stop_gb', 'Stop below', further.length ? 'On the first disk: no new session or idea starts. On the others: nothing new is put there. Sessions at work with files on it are told.' : 'No new session or idea starts, and those at work are told.', d.settings)));
   };
   const load = async () => {
     fill(body, h('div', { class: 'list boxed' }, skeleton({ rows: 4 })));

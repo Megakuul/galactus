@@ -5,7 +5,7 @@ import { h, mount } from '../../core/dom.js';
 import * as api from '../../core/api.js';
 import * as data from '../../core/data.js';
 import { button, copyButton, errorBox, note, pill, section, skeleton, timeEl } from '../../ui/kit.js';
-import { advised, domainStatus } from '../../lib/dns.js';
+import { domainStatus, everyServer } from '../../lib/dns.js';
 
 const value = (text, label) => h('span', { class: 'dns-value' }, h('code', null, text), copyButton(text, label));
 
@@ -31,14 +31,12 @@ export function dnsSection(s, id) {
 
   const paint = () => {
     const { machines } = cluster;
-    const best = advised(machines, dns.records);
-    const others = machines.filter((m) => !best.some((r) => r.machine_id === m.id))
-      .map((m) => [m, dns.records.filter((r) => r.machine_id === m.id && !r.private)]).filter(([m, own]) => m.reachable && own.length);
+    const all = everyServer(machines, dns.records);
     const noAddress = machines.filter((m) => !dns.records.some((r) => r.machine_id === m.id));
     mount(out,
-      h('p', { class: 'muted small dns-intro' }, 'For host names of your own: create these records where you manage the domain. Each server answers for every domain of the cluster, so one is enough. ',
+      h('p', { class: 'muted small dns-intro' }, 'For host names of your own: create these records where you manage the domain. Each server answers for every domain of the cluster. With the records of all of them, a domain goes on working when one is gone. ',
         dns.domains.some((d) => d.project_id) ? '' : ['A project gets such a domain in the Deploy dialog; you can create the record before that. '],
-        cluster.domain ? ['The addresses of projects are under ', h('span', { class: 'mono' }, cluster.domain), ': its wildcard name gets the records of every server.'] : 'Addresses under the preview domain need no record.'),
+        cluster.domain ? ['The addresses of projects are under ', h('span', { class: 'mono' }, cluster.domain), ': its wildcard name gets the same records.'] : 'Addresses under the preview domain need no record.'),
       h('div', { class: 'dns-box' }, h('table', { class: 'dns' },
         h('thead', null, h('tr', null, ['Name', 'Type', 'Value', 'Now'].map((t) => h('th', { scope: 'col' }, t)))),
         h('tbody', null,
@@ -47,11 +45,10 @@ export function dnsSection(s, id) {
             return rows(() => value(d.domain, `Copy the name ${d.domain}`), st.records,
               [pill(...st.pill), h('span', { class: 'dns-why' }, st.why, ' ', h('span', { class: 'faint' }, d.project_id ? data.projectName(d.project_id) : 'addresses of projects'))]);
           }),
-          rows(() => h('span', { class: 'muted' }, dns.domains.length ? 'any other domain' : 'your domain'), best,
-            others.length ? h('span', { class: 'dns-why' }, 'Or another server: ', others.map(([m, own]) => `${m.name} (${own.map((r) => r.value).join(', ')})`).join(', ')) : null)))),
-      best.some((r) => r.private) ? note('This address is private: it only works for visitors in the same network. From the internet, use the public address of the server.', { tone: 'warning', icon: 'alert' }) : null,
+          rows(() => h('span', { class: 'muted' }, dns.domains.length ? 'any other domain' : 'your domain'), all, null)))),
+      all.some((r) => r.private) ? note('This address is private: it only works for visitors in the same network. From the internet, use the public address of the server.', { tone: 'warning', icon: 'alert' }) : null,
       noAddress.length ? note(`The address of ${noAddress.map((m) => m.name).join(', ')} could not be looked up.`, { tone: 'warning', icon: 'alert' }) : null,
-      h('p', { class: 'faint small dns-foot' }, 'Checked from the Galactus server ', timeEl(at), '. A change can take as long as the TTL of the old record. If the server a domain points to is gone, point it to another one.'));
+      h('p', { class: 'faint small dns-foot' }, 'Checked from the Galactus server ', timeEl(at), '. A change can take as long as the TTL of the old record.'));
   };
 
   const load = async () => {

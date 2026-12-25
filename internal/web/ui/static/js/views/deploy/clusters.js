@@ -9,7 +9,7 @@ import { scope } from '../../core/store.js';
 import { sheet, confirm, menu, busy, button, iconButton, select, toggle, setting, field, note, tag, pill, meter, toast, toastError, statePill, timeEl, section, skeleton, empty, errorBox, gate } from '../../ui/kit.js';
 import { outputBlock } from '../../ui/content.js';
 import { fmtBytes, fmtTime, plural, shortCommit } from '../../lib/format.js';
-import { reserved, byProject, rollbackCommit, machineState, updateState, serviceState, nameProblem, domainOf, domainProblem } from '../../lib/cluster.js';
+import { reserved, byProject, rollbackCommit, machineState, updateState, lossState, serviceState, outlook, failoverChoices, nameProblem, domainOf, domainProblem } from '../../lib/cluster.js';
 import { hostProblem, loginOf } from '../../lib/machine.js';
 import { installList, openMachineInstall } from '../machine.js';
 import { deploymentPath, inProgress, loadError, openDeploySheet, passkeyHint, rollback, textInput, checkedField } from './shared.js';
@@ -57,8 +57,10 @@ function machineCard() {
     host.textContent = m.port && m.port !== 22 ? `${m.host}:${m.port}` : m.host;
     use.update(m.memory_mb ? (used / m.memory_mb) * 100 : -1, { valueText: `${mem(used)} of ${mem(m.memory_mb)}` });
     const update = updateState(m);
+    const loss = lossState(m);
     mount(facts, tag(plural(count, 'service'), { icon: 'box' }), tag(m.address, { icon: 'lock', title: 'Its address in the private network' }),
       update && tag(update.text, { icon: 'refresh', tone: update.tone, title: update.hint }),
+      loss && tag(loss.text, { icon: 'alert', tone: 'warning', title: loss.hint }),
       m.reachable ? null : h('span', { class: 'small faint' }, timeEl(m.last_seen, { prefix: 'last answer ' })));
     problem.hidden = !m.error;
     problem.textContent = m.error || '';
@@ -77,10 +79,12 @@ async function drain(m) {
 }
 
 async function removeMachine(m) {
+  const left = (clusterOf(m).leftovers || []).filter((v) => v.machine_id === m.id).map((v) => v.name);
   const ok = await confirm({
     title: `Remove ${m.name}?`,
     message: 'Galactus forgets the server and stops routing to it. The server itself stays as it is; delete it at your provider to stop paying for it.',
-    detail: passkeyHint(), confirmLabel: 'Remove', danger: true, typed: m.name,
+    detail: h('div', { class: 'dp-form' }, left.length ? note(`It still has the data of removed services: ${left.join(', ')}. Afterwards only their backups are left.`, { tone: 'warning', icon: 'alert' }) : null, passkeyHint()),
+    confirmLabel: 'Remove', danger: true, typed: m.name,
   });
   if (ok) await act(() => api.clusters.removeMachine(m.id), `${m.name} removed`);
 }
@@ -216,7 +220,7 @@ function openSnapshots(v) {
         if (!s.alive) return;
         mount(out, snaps.length ? h('div', { class: 'dp-snaps' }, snaps.map((snap) => h('div', { class: 'dp-snap' },
           h('div', { class: 'grow' }, h('div', { class: 'dp-snap-time' }, fmtTime(snap.time)),
-            h('div', { class: 'dp-dep-meta' }, timeEl(snap.time), h('span', { class: 'num' }, fmtBytes(snap.size_bytes)), snap.commit ? tag(shortCommit(snap.commit), { icon: 'branch' }) : null)),
+            h('div', { class: 'dp-dep-meta' }, timeEl(snap.time), h('span', { class: 'num' }, fmtBytes(snap.size_bytes)), snap.commit ? tag(shortCommit(snap.commit), { icon: 'branch' }) : null, snap.left_behind ? tag('old server', { icon: 'alert', tone: 'warning', title: 'Made by a server the service had left, of the data it had there' }) : null)),
           button('Restore', { icon: 'history', size: 'sm', onclick: () => restore(snap) }))))
           : h('p', { class: 'muted' }, 'There is no snapshot yet.'));
       } catch (err) {
@@ -232,10 +236,33 @@ async function removeService(v) {
   const ok = await confirm({
     title: `Remove ${v.name}?`,
     message: `It is stopped and its domains stop answering. The next deployment of ${data.projectName(v.project_id)} brings it back as long as galactus.json declares it.`,
-    detail: h('div', { class: 'dp-form' }, v.spec.persistent ? note(`Its data stays on ${machineName(v)}, but a new deployment does not pick it up again.`, { tone: 'warning', icon: 'alert' }) : null, passkeyHint()),
+    detail: h('div', { class: 'dp-form' }, v.spec.persistent ? note(`Its data stays on ${machineName(v)}, without further backups, until you delete it on this page. A service of the same name gets it back.`, { icon: 'database' }) : null, passkeyHint()),
     confirmLabel: 'Remove', danger: true, typed: v.name,
   });
   if (ok) await act(() => api.clusters.removeService(v.id), `${v.name} removed`);
+}
+
+async function deleteLeftover(v) {
+  const here = clusterOf(v).machines.some((m) => m.id === v.machine_id);
+  const ok = await confirm({
+    title: `Delete the data of ${v.name}?`,
+    message: here ? `Everything ${v.name} of ${data.projectName(v.project_id)} has written is deleted from ${machineName(v)} for good. This cannot be undone.`
+      : `The server that had the data is not in the cluster any more. Galactus forgets that ${v.name} was here.`,
+    detail: h('div', { class: 'dp-form' }, note('Its backups stay in the backup repository, but the console does not list them any more. A service of this name starts empty.', { tone: 'warning', icon: 'alert' }), passkeyHint()),
+    confirmLabel: 'Delete for good', danger: true, typed: v.name,
+  });
+  if (ok) await act(() => api.clusters.deleteLeftover(v.id), `The data of ${v.name} is deleted`);
+}
+
+/** Data of a service that is not run any more. */
+function leftoverRow(v) {
+  const here = clusterOf(v).machines.some((m) => m.id === v.machine_id);
+  return h('div', { class: 'dp-dep' },
+    h('div', { class: 'dp-dep-top' }, h('span', { class: 'dp-dep-name truncate grow' }, v.name),
+      iconButton('trash', `Delete the data of ${v.name}`, { small: true, onclick: () => deleteLeftover(v) })),
+    h('div', { class: 'dp-dep-meta' }, h('span', null, data.projectName(v.project_id)),
+      tag(here ? machineName(v) : 'only in backups', { icon: here ? 'production' : 'database', title: here ? 'The machine its data is on' : 'The server that had its data was removed' }),
+      timeEl(v.removed_at, { prefix: 'removed ' })));
 }
 
 /** Opens the address of a service to everyone, or closes it again. */
@@ -256,13 +283,32 @@ async function publish(v, on, input) {
   input.disabled = false;
 }
 
+/** Chooses what becomes of a service with data when its server is lost. */
+async function setFailover(v, input) {
+  const minutes = Number(input.value);
+  const label = input.selectedOptions[0].label;
+  input.value = String(v.failover_minutes || 0); // until it is so
+  if (minutes && !v.failover_minutes && !(await confirm({
+    title: `Start ${v.name} from a backup by itself?`,
+    message: `If ${machineName(v)} does not answer for the time you chose, ${v.name} starts on another server with the data of its latest backup.`,
+    detail: h('div', { class: 'dp-form' }, note('Everything written since that backup is lost, also if the server comes back later. If the server is only cut off from Galactus, both run until it is reached again.', { tone: 'warning', icon: 'alert' }),
+      h('p', { class: 'muted small' }, 'Frequent backups keep the loss small: Settings, Backups.'), passkeyHint()),
+    confirmLabel: 'Start by itself',
+  }))) return;
+  input.disabled = true;
+  await act(() => api.clusters.setFailover(v.id, minutes), `${v.name}: ${label}`);
+  input.disabled = false;
+}
+
 function serviceRow() {
   const top = h('div', { class: 'dp-dep-top' });
   const meta = h('div', { class: 'dp-dep-meta' });
   const problem = h('p', { class: 'dp-dep-err small', hidden: true });
   const access = h('div', { class: 'dp-access', hidden: true });
+  const failover = h('div', { class: 'dp-access', hidden: true });
+  const state = h('p', { class: 'muted small', hidden: true });
   const domains = domainList();
-  const el = h('div', { class: 'dp-dep' }, top, meta, domains, access, problem);
+  const el = h('div', { class: 'dp-dep' }, top, meta, domains, access, failover, state, problem);
   let v = null;
   const open = toggle(false, (on, input) => publish(v, on, input), 'Public');
   const more = iconButton('more', 'Actions for this service', { small: true, onclick: () => menu(more, [
@@ -276,7 +322,7 @@ function serviceRow() {
   el.update = (next) => {
     v = next;
     domains.update(v);
-    const s = JSON.stringify([v.name, v.state, v.moving, v.machine_id, machineName(v), v.spec, v.url, v.published, v.move_error]);
+    const s = JSON.stringify([v.name, v.state, v.moving, v.machine_id, machineName(v), v.spec, v.url, v.published, v.move_error, v.waiting, v.failover_minutes, v.failover_at, v.last_backup, v.restored]);
     if (s === sig) return;
     sig = s;
     mount(top, h('span', { class: 'dp-dep-name truncate grow' }, v.name), pill(...serviceState(v)), more);
@@ -286,6 +332,17 @@ function serviceRow() {
     open.input.checked = !!v.published;
     open.input.setAttribute('aria-label', `Public: everyone can open ${v.name}`);
     mount(access, h('div', { class: 'grow' }, h('b', null, 'Public'), h('span', { class: 'muted' }, v.published ? 'Everyone can open the address' : 'The address needs a Galactus login')), open);
+    failover.hidden = !v.spec.persistent;
+    if (v.spec.persistent) {
+      const set = v.failover_minutes || 0;
+      const pick = select(failoverChoices(set), String(set), { 'aria-label': `If the server of ${v.name} dies`, onchange: () => setFailover(v, pick) });
+      mount(failover, h('div', { class: 'grow' }, h('b', null, 'If its server dies'),
+        h('span', { class: 'muted' }, v.last_backup ? timeEl(v.last_backup, { prefix: 'latest backup ' }) : 'there is no backup yet', set ? '; what was written since is lost' : '')), pick);
+    }
+    const r = v.restored;
+    state.hidden = !(v.failover_at || r);
+    state.textContent = v.failover_at ? `${machineName(v)} does not answer. ${v.name} ${outlook(v)}.`
+      : r ? `${r.machine} was lost. Since ${fmtTime(r.at)} this runs with the backup of ${fmtTime(r.backup)}; what was written there after it is lost.` : '';
     problem.hidden = !v.move_error;
     problem.textContent = v.move_error ? `It could not be moved: ${v.move_error}` : '';
   };
@@ -432,7 +489,11 @@ function clusterBlock(s, ctx, id) {
     button('Deploy…', { icon: 'rocket', onclick: () => openDeploySheet(ctx, { clusterID: id }) }), { compact: true });
   const projectSec = section('Services');
   projectSec.append(projects, nothing);
-  const full = h('div', null, machineSec, dns, projectSec);
+  const leftSec = section('Data of removed services');
+  const left = h('div', { class: 'dp-deps' });
+  leftSec.append(h('p', { class: 'muted small' }, 'These services do not run any more, but their data is kept. Deploy one under the same name and it has its data again.'), left);
+  let leftSig = '';
+  const full = h('div', null, machineSec, dns, projectSec, leftSec);
   const el = h('section', { class: 'cl-block', id: blockID(id), aria: { label: 'Cluster' } },
     h('div', { class: 'cl-head' }, title, domain, more), installList(s, id), none, full);
   el.update = (c, deps) => {
@@ -449,6 +510,14 @@ function clusterBlock(s, ctx, id) {
     reconcile(machines, ms, (m) => m.id, (m) => { const card = machineCard(); paintM(card, m); return card; }, paintM);
     const paintP = (card, g) => card.update(g, deps);
     reconcile(projects, byProject(services, data.projectName), (g) => g[0], (g) => { const card = projectCard(ctx, id); paintP(card, g); return card; }, paintP);
+    const lefts = c.leftovers || [];
+    leftSec.hidden = !lefts.length;
+    leftSec.setCount(lefts.length || null);
+    const sig = JSON.stringify(lefts.map((v) => [v.id, v.removed_at, machineName(v), data.projectName(v.project_id)]));
+    if (sig !== leftSig) {
+      leftSig = sig;
+      mount(left, lefts.map(leftoverRow));
+    }
     dns.update(c);
   };
   return el;

@@ -901,7 +901,7 @@ func TestQuestions(t *testing.T) {
 
 func TestIdeas(t *testing.T) {
 	both(t, func(t *testing.T, s *Store) {
-		a := core.Idea{ID: "i1", ProjectID: "p1", Text: "dark mode", Source: "web", CreatedAt: ts(0), Files: []core.Attachment{{Name: "a.png", Size: 7}}}
+		a := core.Idea{ID: "i1", ProjectID: "p1", Text: "dark mode", Source: "web", Done: core.IdeaDoneUser, CreatedAt: ts(0), Files: []core.Attachment{{Name: "a.png", Size: 7}}}
 		b := core.Idea{ID: "i2", ProjectID: "p1", Text: "export", Source: "discord", CreatedAt: ts(time.Hour), SessionID: "s1"}
 		c := core.Idea{ID: "i3", Text: "unsorted", CreatedAt: ts(2 * time.Hour)}
 		for _, i := range []core.Idea{a, b, c} {
@@ -1147,6 +1147,12 @@ func TestUpgradeFrom0001(t *testing.T) {
 		fmt.Sprintf(`INSERT INTO jobs VALUES ('j1', 'n1', 'p1', 's1', '["make"]', 'done', '{"exit_code":0}', %d, NULL)`, created),
 		fmt.Sprintf(`INSERT INTO ideas VALUES ('i1', 'p1', 'idea', 'web', %d, '')`, created),
 		`INSERT INTO kv VALUES ('ns', 'k', x'0102')`,
+		fmt.Sprintf(`INSERT INTO sessions VALUES ('over', 'p1', 'a1', 'claude', 't', 'closed', 'b', 'r', '', %d, %[1]d)`, created),
+		fmt.Sprintf(`INSERT INTO sessions VALUES ('handed', 'p1', 'a1', 'claude', 't', 'closed', 'b', 'r', '', %d, %[1]d)`, created),
+		fmt.Sprintf(`INSERT INTO sessions VALUES ('next', 'p1', 'a1', 'claude', 't', 'limited', 'b', 'r', 'handed', %d, %[1]d)`, created),
+		fmt.Sprintf(`INSERT INTO ideas VALUES ('i-over', 'p1', 'x', 'web', %d, 'over')`, created),
+		fmt.Sprintf(`INSERT INTO ideas VALUES ('i-deleted', 'p1', 'x', 'web', %d, 'nowhere')`, created),
+		fmt.Sprintf(`INSERT INTO ideas VALUES ('i-handed', '', 'x', 'web', %d, 'handed')`, created),
 		fmt.Sprintf(`INSERT INTO projects VALUES ('p1', 'demo', 'Demo', 'u/demo', 'main', 'claude', '', %d, 0)`, created),
 	} {
 		if _, err := old.Exec(q); err != nil {
@@ -1218,6 +1224,13 @@ func TestUpgradeFrom0001(t *testing.T) {
 		t.Fatal(err)
 	}
 	eq(t, idea, core.Idea{ID: "i1", ProjectID: "p1", Text: "idea", Source: "web", CreatedAt: ts(0).UTC()})
+	// Ideas that ended long ago do not come back as stopped ones; what is
+	// still worked on, here after a handoff, is not touched.
+	for id, want := range map[string]core.IdeaDone{"i-over": core.IdeaDonePast, "i-deleted": core.IdeaDonePast, "i-handed": ""} {
+		if i, err := s.GetIdea(ctx, id); err != nil || i.Done != want || i.ProjectID != "p1" {
+			t.Errorf("%s after upgrade: %+v %v, want done %q", id, i, err, want)
+		}
+	}
 	kv, err := s.KVGet(ctx, "ns", "k")
 	if err != nil {
 		t.Fatal(err)

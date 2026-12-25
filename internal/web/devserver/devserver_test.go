@@ -225,6 +225,10 @@ func TestRoutes(t *testing.T) {
 		{"POST", "/ideas/idea-cost/move", obj{"project_id": "galactus"}, 200, false, []string{"id", "project_id"}},
 		{"POST", "/ideas/idea-cost/start", obj{"project_id": "galactus"}, 200, false, []string{"id", "agent"}},
 		{"POST", "/ideas/idea-cost/start", obj{}, 409, false, nil},
+		{"POST", "/ideas/idea-rss/done", obj{"done": true}, 409, false, nil},
+		{"POST", "/ideas/idea-import/done", obj{}, 400, false, nil},
+		{"POST", "/ideas/idea-import/done", obj{"done": true}, 200, false, []string{"id", "done"}},
+		{"POST", "/ideas/idea-import/start", obj{}, 200, false, []string{"id", "agent"}},
 		{"GET", "/pull-requests", nil, 200, true, []string{"project_id", "session_id", "pr", "opened_at"}},
 		{"GET", "/pull-requests?project=galactus&limit=1", nil, 200, true, []string{"pr"}},
 
@@ -1785,7 +1789,7 @@ func TestWorld(t *testing.T) {
 			discord++
 		}
 	}
-	if len(ideas) != 8 || unsorted != 3 || started != 2 || discord == 0 {
+	if len(ideas) != 10 || unsorted != 3 || started != 4 || discord == 0 {
 		t.Errorf("ideas: %d, unsorted %d, started %d, from discord %d", len(ideas), unsorted, started, discord)
 	}
 	var prs []core.PullRequestOpened
@@ -1910,6 +1914,7 @@ func TestReauth(t *testing.T) {
 	// Not in the set: these work without a confirmation.
 	h.want(200, "POST", "/deployments", obj{"project_id": "orbit-notes", "cluster": "staging"}, nil)
 	h.want(200, "POST", "/clusters/services/svc-orbit-web/publish", obj{"public": false}, nil)
+	h.want(200, "POST", "/clusters/services/svc-orbit-web/certificate", obj{"domain": "notes.example.org"}, nil)
 	h.want(200, "DELETE", "/nodes/callisto", nil, nil)
 	h.want(200, "POST", "/deploy/keys", obj{"name": "another"}, nil)
 
@@ -2261,6 +2266,9 @@ func TestClusters(t *testing.T) {
 	})
 	// The data of a machine that is gone comes from the backup or not at all.
 	h.want(409, "POST", "/clusters/services/svc-orbit-sync/move", obj{}, nil)
+	h.want(200, "PUT", "/clusters/services/svc-orbit-sync/failover", obj{"minutes": 15}, nil)
+	h.want(400, "PUT", "/clusters/services/svc-orbit-sync/failover", obj{"minutes": 1}, nil)
+	h.want(400, "PUT", "/clusters/services/svc-orbit-web/failover", obj{"minutes": 15}, nil)
 	h.want(409, "GET", "/clusters/services/svc-orbit-sync/logs", nil, nil)
 	h.want(200, "GET", "/clusters/services/svc-orbit-web/logs?lines=5", nil, nil)
 
@@ -2426,5 +2434,25 @@ func TestUnblock(t *testing.T) {
 		if r.Closed.IsZero() || r.ClosedBy == "" {
 			t.Errorf("still open: %+v", r)
 		}
+	}
+}
+
+// TestLetBackIn: a held message is delivered once its author is unblocked, and
+// somebody who lost their passkey gets a link that is for them.
+func TestLetBackIn(t *testing.T) {
+	h := demo(t)
+	h.want(409, "POST", "/guard/reports/guard-ravi/deliver", nil, nil)
+	h.want(200, "POST", "/users/u-ravi/unblock", nil, nil)
+	h.want(200, "POST", "/guard/reports/guard-ravi/deliver", nil, nil)
+	h.want(409, "POST", "/guard/reports/guard-ravi/deliver", nil, nil)
+	var made struct{ Token string }
+	h.want(200, "POST", "/users/u-mira/passkey-link", nil, &made)
+	var info struct {
+		Name     string
+		Existing bool
+	}
+	h.want(200, "POST", "/auth/invite", obj{"invite": made.Token}, &info)
+	if info.Name != "Mira" || !info.Existing {
+		t.Fatalf("%+v", info)
 	}
 }

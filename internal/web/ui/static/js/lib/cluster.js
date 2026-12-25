@@ -68,6 +68,61 @@ export function updateState(m) {
   }[m.update] || null;
 }
 
+/** Where a cluster is shown. */
+export const clusterPath = (id) => `/deploy?cluster=${encodeURIComponent(id)}`;
+
+/** The machines that are gone while services on them wait for the user: [{cluster, machine, services}]. As core.LostServers. */
+export const lostServers = (clusters) => clusters.flatMap((c) => c.machines.filter((m) => m.gone)
+  .map((machine) => ({ cluster: c, machine, services: c.services.filter((v) => v.machine_id === machine.id && v.waiting) }))).filter((x) => x.services.length);
+
+/**
+ * How the matter of a lost machine stands: 'open', 'over' or 'gone' (removed).
+ * As core.ServerSettled: after a restart of Galactus the silence counts anew,
+ * which settles nothing.
+ */
+export function serverMatter(clusters, id) {
+  for (const c of clusters) {
+    const m = c.machines.find((x) => x.id === id);
+    if (m) return !m.reachable && c.services.some((v) => v.machine_id === id && (v.waiting || !m.gone)) ? 'open' : 'over';
+  }
+  return 'gone';
+}
+
+/** What becomes of a service whose server is gone, to follow its name. As core.ClusterService.Outlook. */
+export function outlook(v, now = Date.now()) {
+  if (v.failover_at) return `starts from its latest backup in about ${Math.max(1, Math.round((Date.parse(v.failover_at) - now) / 60e3))} min unless the server answers`;
+  if (v.failover_minutes && v.move_error) return `could not start from its backup: ${v.move_error.split('\n')[0]}`;
+  return '';
+}
+
+/** What waits on a lost server: "2 services wait for you: Shop: db, Shop: cache", and what happens by itself. `name(projectID)`. */
+export function lostText(services, name, now = Date.now()) {
+  const full = (v) => `${name(v.project_id)}: ${v.name}`;
+  const yours = services.filter((v) => !outlook(v, now));
+  return [yours.length ? `${yours.length === 1 ? '1 service waits' : `${yours.length} services wait`} for you: ${yours.map(full).join(', ')}` : '',
+    ...services.filter((v) => outlook(v, now)).map((v) => `${full(v)} ${outlook(v, now)}`)].filter(Boolean).join('. ');
+}
+
+/** Services in `next` that run from a backup since `prev` because their server was lost. */
+export function failedOver(prev, next) {
+  const before = new Map(prev.flatMap((c) => c.services).map((v) => [v.id, v.restored?.at]));
+  return next.flatMap((c) => c.services).filter((v) => v.restored && before.has(v.id) && before.get(v.id) !== v.restored.at);
+}
+
+/** The choices for "If its server dies": [{value: minutes, label}], with the one that is set. */
+export function failoverChoices(set) {
+  const span = (m) => (m % 60 ? `${m} minutes` : m === 60 ? '1 hour' : `${m / 60} hours`);
+  return [{ value: '0', label: 'Wait for me' }, ...[...new Set([5, 15, 30, 60, 240, 720, ...(set ? [set] : [])])].sort((a, b) => a - b)
+    .map((m) => ({ value: String(m), label: `Start from the latest backup after ${span(m)}` }))];
+}
+
+/** What to know when a machine could not be replaced: {text, hint}, or null when all it runs fits on the others. */
+export function lossState(m) {
+  const names = [...new Set(m.stranded || [])];
+  if (!names.length) return null;
+  return { text: 'cannot be replaced', hint: `If this server is lost, the others have no room for ${names.join(', ')}. Add a server, or lower memory_mb in galactus.json.` };
+}
+
 /** [text, tone] of a service's state. */
 export function serviceState(v) {
   if (v.moving) return ['moving', 'live'];

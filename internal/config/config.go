@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 )
 
 type Config struct {
@@ -112,7 +113,9 @@ type Discord struct {
 type Sandbox struct {
 	// Disabled runs agent CLIs without bubblewrap (development only).
 	Disabled bool `json:"disabled"`
-	// CPUQuota (cores) and MemoryMax (bytes) per session; zero = unlimited.
+	// CPUQuota (cores) and MemoryMax (bytes) for the agent of a session with
+	// all it starts; zero = unlimited. Load fills in what the file does not
+	// name for this machine (limits.go).
 	CPUQuota  float64 `json:"cpu_quota"`
 	MemoryMax uint64  `json:"memory_max"`
 	// ExtraROPaths are additional host paths visible read-only inside
@@ -145,6 +148,7 @@ func Load(path string) (Config, error) {
 	if err != nil {
 		return c, err
 	}
+	c.Sandbox.CPUQuota, c.Sandbox.MemoryMax = defaultLimits(runtime.NumCPU(), machineMemory("/proc/meminfo"))
 	if err := json.Unmarshal(b, &c); err != nil {
 		return c, fmt.Errorf("%s: %w", path, err)
 	}

@@ -78,6 +78,8 @@
 .digest-ic[data-tone='warning'], .note-ic[data-tone='warning'] { background: var(--warn-soft); color: var(--warn); }
 .digest-ic[data-tone='attention'], .note-ic[data-tone='attention'] { background: var(--attention-soft); color: var(--attention); }
 .notify-list .row { padding-inline: 4px; border-radius: var(--r-md); }
+.notify-group { margin: var(--s-4) 4px var(--s-2); }
+.notify-group:first-child { margin-top: 0; }
 
 /* projects */
 .project-card { display: flex; flex-direction: column; gap: var(--s-3); }
