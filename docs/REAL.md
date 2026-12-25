@@ -20,7 +20,7 @@ tried for real).
 | # | Feature | State | Seen, and what is missing |
 |---|---|---|---|
 | | **Data is lost or somebody gets in** | | |
-| 1 | Restoring Galactus itself from its backup | built | A virtual machine only. 2026-12-25: its owner thinks it would work; nobody has shown it. The console can test it now. Without it, a dead server loses every project's history, keys and logins. [Checklist 1](#what-only-the-user-can-do) |
+| 1 | Restoring Galactus itself from its backup | partly | 2026-12-25: its owner ran **Test the recovery** on the real server: "It can be restored", so the newest backup was read to its end from the real storage and its database opened. Not seen: a restore onto another server, which only a virtual machine has done |
 | 2 | Restoring the data of a deployed service | partly | 2026-12-25, `hetzer`: its owner restored the test service, thinks that it worked, and removed it. Nothing showed the restore, so nobody can say for sure. Not seen: the steps and the result the console shows since. [Checklist 2](#what-only-the-user-can-do) |
 | 3 | Backing up the data of deployed services | seen | 2026-12-25, `hetzer`: before each deployment, before a version that failed, and by `galactus backup`; listed again from the real storage. Not seen: the nightly run |
 | 4 | Deleting a project for good, isolated projects | built | Tests look for traces on the server and in the CLIs' directories (D105). Not seen: real subscriptions, a machine that was away |
@@ -59,7 +59,7 @@ tried for real).
 | 35 | The account for new work is chosen by what is left, plan size times free share (D129) | built | The real Claude Code with a made-up login calls an Ultra "Claude Max"; it is told by its missing 5-hour limit, not seen with a real one. [Checklist 11](#what-only-the-user-can-do) |
 | | **Machines** | | |
 | 36 | Releases of the helper | seen | 2026-12-25: **failed.** Twice in a row GitHub had no macOS machine within 15 minutes, nothing was published and nobody noticed; every fix since 2026-12-24 18:27 was stuck. Now such a release is repeated by itself. The next one, `78cc4db`, got its macOS machine after ten minutes and was published at 12:59 UTC, so the repeating was not needed. For `281f30f` it was: two tries got no machine, the third, started by itself, was published at 14:56 UTC |
-| 37 | Helpers update themselves | partly | 2026-12-25: a NixOS laptop changed by itself once its jobs had ended; the others are [below](#helpers-on-2026-12-25). The Windows laptop changed to `78cc4db` and the Mac to `d407fb9` by themselves too. Not seen: going back |
+| 37 | Helpers update themselves | partly | 2026-12-25: a NixOS laptop changed by itself once its jobs had ended; the others are [below](#helpers-on-2026-12-25-2208-utc). The Windows laptop changed to `78cc4db` and the Mac to `d407fb9` by themselves too. Not seen: going back |
 | 38 | Jobs on Windows, with their limits | seen | 2026-12-25: runs as a service. Four busy loops got exactly the one core allowed, memory ended below 512 MB, a canceled job left no process behind, a file came back with `galactus fetch`. The error "The parameter is incorrect" of 2026-12-23 is gone |
 | 39 | Jobs on macOS | seen | 2026-12-25: with 4.5 GB of disk left the machine rightly got none; since its owner made room (54 GB) the helper's test suites ran on it. Not seen: the sandbox (row 9) |
 | 40 | `/dev/kvm` for jobs that ask | seen | 2026-12-25: given on `thebeast`. **Failed** on the two machines with older helpers, which promised it and started the job without; they are not chosen for it any more |
@@ -81,26 +81,24 @@ tried for real).
 | 54 | The look of the console, sounds, Safari, screen readers | built | Headless Chromium and Firefox against the demo server |
 | 55 | A session works out what is really wanted, and another agent checks it before delivery (D134) | partly | 2026-12-25: real Claude sessions with made-up accounts wrote the brief; one went through check and delivery. Not seen: on this installation, Codex, Antigravity, an objection that was fixed |
 
-### Helpers on 2026-12-25
+### Helpers on 2026-12-25, 22:08 UTC
 
 | Machine | Helper | |
 |---|---|---|
-| `linus.laptop.windows` | `78cc4db` | changed to it by itself |
-| `linus.macmini` | `d407fb9`, with the cleanup | changed to it by itself |
-| `thebeast` | `a3874e5`, of the same day | the NixOS timer works |
-| `linus.laptop.nix` | `1728817`, with the cleanup | changed to it by itself, twice that day. It was full, and cleaned itself up at 16:58 UTC |
-| `linus.desktop.home` | `e70e798`, of 2026-12-23 | 97 % full, 14 GB free. Does not update itself, so no cleanup: [checklist 5](#what-only-the-user-can-do) |
+| `linus.laptop.windows` | `1728817`, with the cleanup | changed to it by itself |
+| `linus.macmini` | `1728817`, with the cleanup | changed to it by itself |
+| `thebeast` | `a3874e5`, of the same day | **No cleanup yet**, with 1 TB free. The NixOS timer updated it at midday and has newer versions built since the afternoon that are not in use. Most likely they wait for its jobs to end, 24 hours at most; the timer's log was not seen. Its Nix store had damaged links; its owner was asked to repair the store and look at the disk (`smartctl`), and answered "Disk is fine" |
+| `linus.laptop.nix` | `ef71014`, with the cleanup | changed to it by itself, three times that day. It was full, and cleaned itself up at 16:58 UTC |
+| `linus.desktop.home` | `a008561`, with the cleanup | Its helper was from before helpers updated themselves and not part of the NixOS configuration; set up once more by hand, it updates itself now. 34 GB free, after its garbage was deleted by hand with its owner's consent. Not seen yet: an update or a cleanup of its own |
 
 ## What only the user can do
 
 In this order; each takes a few minutes. Tell a session what happened, or change
 the row above.
 
-1. **Prove the backup of Galactus itself.** Settings > Backups > Galactus itself >
-   **Test the recovery**, and type the recovery password from where you keep it, so
-   that it is tested too. It must end with "It can be restored" and about as many
-   projects as you have. Then **If this server is lost…** > **Save as a file**, next
-   to the password.
+1. **Be ready for a lost server.** The backup of Galactus itself was tested on
+   2026-12-25. Settings > Backups > Galactus itself > **If this server is lost…** >
+   **Save as a file**, next to the recovery password. Test the recovery again now and then.
 2. **The next time you restore a service**, watch the window: it must go through the
    steps and end with "has the data from …". Nothing to do before; the test service
    is gone.
@@ -109,11 +107,8 @@ the row above.
    Codex. It must go on with the same work, and queued messages must still be there.
 4. **When a usage limit comes by itself**, leave it alone. The session
    must say when it continues, and do so without you.
-5. **Machines.** `linus.desktop.home`: update the `galactus` input of its NixOS flake
-   (`nix flake update galactus`) and rebuild; its helper is from 2026-12-23 and does
-   not clean up its disk.
-   `thebeast`: `sudo nix-store --verify --check-contents --repair`; its Nix store
-   has damaged links, which can mean a failing disk (`smartctl -a`).
+5. **Machines.** Nothing to do now. Only if `thebeast` still has `a3874e5` on
+   2026-12-27: `journalctl` of its update timer says why (`systemctl list-timers`).
 6. **Phone.** Open the console on the phone (iPhone: add it to the home screen
    first), Profile > Notifications > on, lock the phone, and let a session ask
    something. The notification must come, open the question when tapped, and go

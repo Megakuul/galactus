@@ -792,11 +792,11 @@ animates after the rest, puts its own frames under them, corrects what differs, 
 five rounds at most, and shows you both.
 
 A **video** is never made by itself. Antigravity has no tool for it. When pictures
-cannot show a movement (a gait, cloth), the agent asks first and gives you the
-text for a clip. You can make it in Google Flow in your browser: 5 seconds of Omni
+cannot show a movement (a gait, cloth), the agent asks you for a clip and gives
+you the text for it. You make it by hand in Google Flow in your browser: 5 seconds of Omni
 Flash at 720p take 15 of the 1000 credits a month in Google AI Pro. Attach it to a message;
-the agent cuts it into single frames. The Gemini API would need a key and costs
-about 0.07 dollars a second (prices checked on 2026-12-25).
+the agent cuts it into single frames (checked on 2026-12-25). Without a clip it goes
+by the poses. The paid Gemini API is not used.
 
 The **main objects** (the tank, a character, a creature) can come from a service
 that turns pictures into detailed 3D models with textures: `galactus make3d`.
