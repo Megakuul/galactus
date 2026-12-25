@@ -591,10 +591,11 @@ message back, and wants the same for decompiling and copyright: no refusal block
 ### Written down as an idea, started 2026-12-24 (false alarms of the guard)
 In the project "shotgun" the user Selim only asked for vegetables and said that it is not a cyberattack; the guard should not have minded. Harmless messages get through and never cost anybody their account, clear attacks are still stopped. Find out what happened, fix the cause, check whether blocking at once on one model's verdict is right, test the wording on a much larger set that stays in the repository.
 
-**Audit:** [ ] The owner answered on 2026-12-25 that it was the other way round:
-there is one report about Selim, but none for the injections he tried, so the guard
-missed them. They were "obvious garbage"; he does not want the guard tuned to them:
-[x] it must work for arbitrary attacks and nonsense prompts: worded by principle,
+**Audit:** [x] The owner answered on 2026-12-25 that it was the other way round:
+there is one report about Selim, but none for the injections they tried, so the guard
+missed them. They were "obvious garbage"; the owner does not want to hand them over
+or have the guard tuned to them, so the exact cause stays open. Likely: the wording
+before took clumsy attempts for jokes. [x] It must work for arbitrary attacks and nonsense prompts: worded by principle,
 with the conversation before a message, and measured on messages nobody tuned it to
 (D122). Every
 way to hand typed text to an agent was looked through and is checked. His message about vegetables
