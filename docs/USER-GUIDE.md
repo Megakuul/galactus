@@ -800,16 +800,29 @@ by the poses. The paid Gemini API is not used.
 
 The **main objects** (the tank, a character, a creature) can come from a service
 that turns pictures into detailed 3D models with textures: `galactus make3d`.
-It is off until an administrator enters a key under **Settings > Integrations >
-3D models**. The service built in is Tripo (developers.tripo3d.ai): prepaid from
-1 USD, no subscription, about 0.40 USD a model, up to 0.75 at the highest quality.
-Its terms let paying users sell the results. The pictures are sent to it. Agents
-order nothing beyond the limit you set for a month (10 USD at first), a model is
-paid for once also when Galactus restarts meanwhile, and the agent names the
+It is off until an administrator presses **Log in with Tripo** under **Settings >
+Integrations > 3D models**. Tripo's own page opens, also on a phone; you log in and
+allow it there, and it leads back. Agents then use the credits of your account at
+Tripo Studio (studio.tripo3d.ai), not the separate credit for Tripo's API. A model takes
+about 45 credits, up to 80 at the highest quality. **Tripo's free plan is not
+enough**: by its own list it takes one picture only and lets you download no model of the
+version used here. Agents then order from the front picture alone, and nothing more once
+Tripo has refused a file, so that no further credits are lost; the card says so. With a paid
+plan the refused model is fetched after all, without paying again. Which rights you have in the results depends on your plan there. The pictures are
+sent to Tripo.
+
+The login lasts: Galactus renews it by itself, also when nobody uses it. When Tripo
+ends it all the same, you are told on your devices and in Discord, and the card shows
+**Login ended**. It also shows when Tripo did not take the last order, for example
+because the credits are used up. How many credits are left only Tripo's page says. No
+agent ever gets the login.
+
+Agents order nothing beyond the limit you set for a month (500 credits at first), a
+model is paid for once also when Galactus restarts meanwhile, and the agent names the
 price. If an order is cut off so that nobody can tell whether it was paid for, the
-agent is told and has to say so before it orders anew. Only
-sessions of administrators and maintainers can spend it. Without a key, or when
-the limit is reached, agents build in code as before and say so.
+agent is told and has to say so before it orders anew. Only sessions of
+administrators and maintainers can spend credits. Without a login, or when the limit is
+reached, agents build in code as before and say so.
 
 If Google makes no more pictures, or has no capacity, the agent builds with what
 is there and delivers that. Galactus remembers what is missing and tells the

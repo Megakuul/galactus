@@ -14,8 +14,8 @@ import (
 )
 
 // 3D models from pictures. The CLI uploads the pictures and downloads the
-// result, so the server opens no path the sandbox names and the key of the
-// service stays outside.
+// result, so the server opens no path the sandbox names and the login to
+// the service stays outside.
 
 // models3D returns the service, or nil after answering that there is none for
 // this session.
@@ -25,7 +25,7 @@ func (ss *session) models3D(w http.ResponseWriter, r *http.Request) *model3d.Ser
 		return nil
 	}
 	if !ss.mayUse(r.Context(), core.KindModel3D, "") {
-		writeErr(w, http.StatusForbidden, wire.CodeForbidden, "the user this session works for may not spend the credit for 3D models: only administrators and maintainers may")
+		writeErr(w, http.StatusForbidden, wire.CodeForbidden, "the user this session works for may not spend the credits for 3D models: only administrators and maintainers may")
 		return nil
 	}
 	return ss.srv.deps.Models3D
@@ -40,7 +40,7 @@ func writeModel3DErr(w http.ResponseWriter, err error) {
 }
 
 func (ss *session) writeModel3D(w http.ResponseWriter, svc *model3d.Service, m model3d.Model) {
-	writeJSON(w, wire.Model3D{ID: m.ID, Service: svc.Maker.Name(), State: m.State, Percent: m.Percent, Cents: m.Cents, Message: m.Message, Reused: m.Reused})
+	writeJSON(w, wire.Model3D{ID: m.ID, Service: svc.Maker.Name(), State: m.State, Percent: m.Percent, Credits: m.Credits, Message: m.Message, Note: m.Note, Reused: m.Reused})
 }
 
 func (ss *session) handleModel3DStart(w http.ResponseWriter, r *http.Request) {
@@ -128,4 +128,17 @@ func (ss *session) handleModel3DFile(w http.ResponseWriter, r *http.Request) {
 	if _, err := io.Copy(w, rc); err != nil {
 		panic(http.ErrAbortHandler) // the client must not take it for complete
 	}
+}
+
+func (ss *session) handleModel3DTools(w http.ResponseWriter, r *http.Request) {
+	svc := ss.models3D(w, r)
+	if svc == nil {
+		return
+	}
+	tools, err := svc.Tools(r.Context())
+	if err != nil {
+		writeModel3DErr(w, err)
+		return
+	}
+	writeJSON(w, tools)
 }

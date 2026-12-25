@@ -24,7 +24,7 @@ import (
 //     record points to the control plane: internal/preview answers and passes
 //     requests on through DialApp. Links to it from before the cluster had a
 //     domain go on working and are redirected once the certificate for the new
-//     address is there (certs.go), but nobody is sent there any more (D158).
+//     address is there (certs.go), but nobody is sent there any more (D159).
 //
 // The names are unique over all clusters, so that an address can move. The
 // user can open one to everyone (PublishService).

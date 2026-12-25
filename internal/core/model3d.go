@@ -2,22 +2,23 @@ package core
 
 // KindModel3D is the paid service that turns pictures into 3D models. Like a
 // cluster it is owned and shared by nobody: only administrators and
-// maintainers may spend its credit.
+// maintainers may spend its credits.
 const KindModel3D = "model3d"
 
-// Models3DStatus is what the console shows of that service. Money is in US
-// cents.
+// Models3DStatus is what the console shows of that service. What models cost
+// is in credits of the service.
 type Models3DStatus struct {
-	Service string `json:"service"`
-	KeySet  bool   `json:"key_set"`
-	// LimitCents is what sessions may spend in a calendar month (UTC),
-	// SpentCents what they have.
-	LimitCents int `json:"limit_cents"`
-	SpentCents int `json:"spent_cents"`
-	// PriceCents is what a model costs at the usual quality.
-	PriceCents int `json:"price_cents"`
-	// BalanceCents is the prepaid credit left, nil when it is not known; then
-	// Error may say why.
-	BalanceCents *int    `json:"balance_cents"`
-	Error        *string `json:"error"`
+	Service  string `json:"service"`
+	LoggedIn bool   `json:"logged_in"`
+	// Ended: there was a login, and the service does not accept it any more.
+	Ended bool `json:"ended"`
+	// Limit is what sessions may spend in a calendar month (UTC), Spent what
+	// they have.
+	Limit int `json:"limit"`
+	Spent int `json:"spent"`
+	// Price is what a model costs at the usual quality.
+	Price int `json:"price"`
+	// Error says why the service cannot be used although somebody is logged
+	// in, or why the last order was refused.
+	Error *string `json:"error"`
 }

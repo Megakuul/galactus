@@ -339,28 +339,18 @@ func TestGitIdentity(t *testing.T) {
 	}
 }
 
-// fake3D takes keys that start with "good".
+// fake3D takes the code "good".
 type fake3D struct {
-	key   string
-	limit int
+	limit    int
+	redirect string
+	user     string
 }
 
 func (f *fake3D) Status(context.Context) (core.Models3DStatus, error) {
-	return core.Models3DStatus{Service: "Tripo", KeySet: f.key != "", LimitCents: f.limit}, nil
+	return core.Models3DStatus{Service: "Tripo", LoggedIn: f.user != "", Limit: f.limit}, nil
 }
 
-func (f *fake3D) SetKey(_ context.Context, key string) error {
-	switch {
-	case key == "" || strings.HasPrefix(key, "good"):
-		f.key = key
-		return nil
-	case key == "later":
-		return errors.New("Tripo could not be asked")
-	}
-	return fmt.Errorf("%w: refused", core.ErrInvalid)
-}
-
-func (f *fake3D) SetLimitCents(n int) error {
+func (f *fake3D) SetLimit(n int) error {
 	if n < 1 {
 		return fmt.Errorf("%w: too small", core.ErrInvalid)
 	}
@@ -368,31 +358,53 @@ func (f *fake3D) SetLimitCents(n int) error {
 	return nil
 }
 
+func (f *fake3D) BeginLogin(_ context.Context, _, redirect string) (string, error) {
+	f.redirect = redirect
+	return "https://service.example/auth", nil
+}
+
+func (f *fake3D) FinishLogin(_ context.Context, user, state, code, _ string) error {
+	switch code {
+	case "good":
+		f.user = user + state
+		return nil
+	case "later":
+		return errors.New("Tripo could not be asked")
+	}
+	return fmt.Errorf("%w: refused", core.ErrInvalid)
+}
+
+func (f *fake3D) Logout(context.Context) error { f.user = ""; return nil }
+
 func TestModels3DSettings(t *testing.T) {
-	m := &fake3D{limit: 1000}
+	m := &fake3D{limit: 500}
 	path := integPath + "/models3d"
 	e := newEnv(t, func(s *envSetup) {
 		s.deps.Integrations = (&fakeInteg{}).deps()
 		s.deps.Integrations.Models3D = m
 	})
-	wantStatus(t, e.do("PUT", path, `{"key":"good-secret"}`), 401)
+	wantStatus(t, e.do("POST", path+"/login", `{}`), 401)
 	e.login()
 	e.confirmAgo(time.Hour)
-	wantReauth(t, e.do("PUT", path, `{"limit_cents":5000}`))
+	wantReauth(t, e.do("PUT", path, `{"limit":5000}`))
+	wantReauth(t, e.do("POST", path+"/login", `{}`))
+	wantReauth(t, e.do("DELETE", path+"/login", ""))
 	e.confirmAgo(time.Second)
-	body := wantStatus(t, e.do("PUT", path, `{"key":"good-secret","limit_cents":500}`), 200)
-	if strings.Contains(body, "good-secret") || !strings.Contains(body, `"key_set":true`) || m.key != "good-secret" || m.limit != 500 {
-		t.Errorf("%s, stored %+v", body, m)
+	wantStatus(t, e.do("PUT", path, `{"limit":0}`), 400)
+	if body := wantStatus(t, e.do("PUT", path, `{"limit":300}`), 200); m.limit != 300 || !strings.Contains(body, `"limit":300`) {
+		t.Errorf("%s", body)
 	}
-	wantStatus(t, e.do("PUT", path, `{"key":"wrong"}`), 400)
-	wantStatus(t, e.do("PUT", path, `{"key":"later"}`), 502)
-	wantStatus(t, e.do("PUT", path, `{"limit_cents":0}`), 400)
-	wantStatus(t, e.do("PUT", path, `{}`), 400)
-	if m.key != "good-secret" || m.limit != 500 {
-		t.Errorf("a refused change was stored: %+v", m)
+	if body := wantStatus(t, e.do("POST", path+"/login", `{}`), 200); !strings.Contains(body, "https://service.example/auth") || !strings.HasSuffix(m.redirect, "/settings/3d-login") {
+		t.Errorf("%s, back to %s", body, m.redirect)
 	}
-	wantStatus(t, e.do("PUT", path, `{"key":""}`), 200)
-	if m.key != "" {
-		t.Error("the key was not removed")
+	wantStatus(t, e.do("PUT", path+"/login", `{"state":"s","code":"wrong"}`), 400)
+	wantStatus(t, e.do("PUT", path+"/login", `{"state":"s","code":"later"}`), 502)
+	e.confirmAgo(time.Hour) // the way over the service may take a while
+	if body := wantStatus(t, e.do("PUT", path+"/login", `{"state":"s","code":"good"}`), 200); !strings.Contains(body, `"logged_in":true`) || len(m.user) < 2 {
+		t.Errorf("%s, user %q", body, m.user)
+	}
+	e.confirmAgo(time.Second)
+	if wantStatus(t, e.do("DELETE", path+"/login", ""), 200); m.user != "" {
+		t.Error("still logged in")
 	}
 }

@@ -12,7 +12,7 @@ import (
 )
 
 // Every update of a project's default branch is deployed by itself wherever
-// the project runs already (D158). The branch counts, not the way a commit got
+// the project runs already (D159). The branch counts, not the way a commit got
 // there: `galactus ship`, a merged pull request and a push from elsewhere are
 // all seen by looking at it, at once after a delivery and otherwise every
 // tm.follow. Each tip is tried once after it arrived. So a rollback, a cancellation or a version

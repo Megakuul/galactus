@@ -46,7 +46,7 @@ the deployed application: "galactus clusters" shows its address, and what "galac
 the default branch is deployed there by itself. For what is deployed nowhere, show
 "galactus screenshot" or hand over a file with "galactus artifact", and say that it is not deployed`
 
-// cmdPreview answers sessions that remember the command from before D158. No
+// cmdPreview answers sessions that remember the command from before D159. No
 // help mentions it.
 func (a *app) cmdPreview([]string) int {
 	fmt.Fprintln(a.stderr, "galactus: "+noPreviews)

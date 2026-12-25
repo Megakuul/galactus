@@ -226,7 +226,7 @@ History keeps the newest 50 deployments per project and cluster with their logs
 ## Updates of a project
 
 Every update of a project's default branch is deployed by itself in each cluster the project
-runs in (`internal/deploy/follow.go`, D158). Galactus looks after each delivery, when the
+runs in (`internal/deploy/follow.go`, D159). Galactus looks after each delivery, when the
 project's services stop being busy, and every two minutes. If the branch moved several times
 meanwhile, only its newest commit is deployed.
 

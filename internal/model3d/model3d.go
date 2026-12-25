@@ -1,5 +1,5 @@
 // Package model3d has a paid service turn pictures into textured 3D models,
-// for `galactus make3d`. The key stays here: sessions hand over pictures and
+// for `galactus make3d`. The login stays here: sessions hand over pictures and
 // get a file back. What a month may cost is limited, and a model is paid for
 // once: the same order again, after a restart or a cut-off call, finds the one
 // under way.
@@ -33,9 +33,10 @@ const wentDown = "Galactus went down while it was ordered"
 
 const (
 	MinFaces, MaxFaces, DefaultFaces = 1000, 2_000_000, 150_000
-	// DefaultLimitCents is what a month may cost until the user says otherwise.
-	DefaultLimitCents = 1000
-	MaxLimitCents     = 100_000
+	// DefaultLimit is how many credits a month may cost until the user says
+	// otherwise: some ten models.
+	DefaultLimit = 500
+	MaxLimit     = 100_000
 
 	kvModels = "models3d"
 	// reuseFor is how long the service keeps a finished model, a day less to
@@ -75,9 +76,18 @@ type Model struct {
 	Task      string    `json:"task,omitempty"`
 	State     string    `json:"state"`
 	Percent   int       `json:"percent,omitempty"`
-	Cents     int       `json:"cents"` // expected until it is done
+	Credits   int       `json:"credits"` // expected until it is done
 	Message   string    `json:"message,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
+	// Note: it is made otherwise than it was ordered.
+	Note string `json:"note,omitempty"`
+	// NoFile is why the service did not hand out the file of a model that was
+	// done, until it does.
+	NoFile string `json:"no_file,omitempty"`
+	// When it was last refused, and first handed out
+	// since then.
+	NoFileAt time.Time `json:"no_file_at,omitzero"`
+	FileAt   time.Time `json:"file_at,omitzero"`
 
 	// Reused: this order was there already and cost nothing more.
 	Reused bool `json:"-"`
@@ -87,22 +97,25 @@ type Model struct {
 type Progress struct {
 	State      string // Running, Done, Failed (not charged) or Lost
 	Percent    int
-	Cents      int // what it cost, -1 when the service does not say
+	Credits    int // what it cost, -1 when the service does not say
 	Message    string
-	URL        string // the GLB
+	Task       string // what to ask with from now on
+	URL        string // the GLB; none although it is Done: Message says why
 	PreviewURL string // a picture of it, may be empty
 }
 
-// Maker is one service.
+// Maker is one service. Token is the login of the user there.
 type Maker interface {
 	Name() string
-	Cents(o Order) int
-	// Start orders a model. An error that wraps ErrUnsure means that the
-	// order may have been taken.
-	Start(ctx context.Context, key string, o Order) (task string, err error)
-	Task(ctx context.Context, key, task string) (Progress, error)
-	// Balance is the credit left in cents.
-	Balance(ctx context.Context, key string) (int, error)
+	OAuth() OAuth
+	Credits(o Order) int
+	// Start orders a model; id is the same whenever this order is repeated.
+	// The note says what is made otherwise than ordered. An error that wraps
+	// ErrUnsure means that the order may have been taken.
+	Start(ctx context.Context, token, id string, o Order) (task, note string, err error)
+	Task(ctx context.Context, token, task string) (Progress, error)
+	// Tools is the description of its tools, as the service gives it.
+	Tools(ctx context.Context, token string) (json.RawMessage, error)
 	Fetch(ctx context.Context, url string) (io.ReadCloser, error)
 }
 
@@ -114,16 +127,16 @@ var (
 	ErrMaybePaid = fmt.Errorf("%w: not ordered again", core.ErrConflict)
 	// ErrRefused: the service answered and does not want this.
 	ErrRefused = errors.New("it refused")
-	// ErrBadKey is an ErrRefused because of the key.
-	ErrBadKey = fmt.Errorf("%w: the key is not valid", ErrRefused)
+	// ErrBadToken is an ErrRefused because of the login.
+	ErrBadToken = fmt.Errorf("%w: the login is not accepted", ErrRefused)
 )
 
-// Settings is where the key and the limit are kept (*settings.Store).
+// Settings is where the login and the limit are kept (*settings.Store).
 type Settings interface {
-	Model3DKey() (string, error)
-	SetModel3DKey(key string) error
-	Model3DLimitCents() int // 0: never set
-	SetModel3DLimitCents(cents int) error
+	Model3DLogin() ([]byte, error)
+	SetModel3DLogin(b []byte) error // nil removes it
+	Model3DLimit() int              // 0: never set
+	SetModel3DLimit(credits int) error
 }
 
 type KV interface {
@@ -137,19 +150,17 @@ type Service struct {
 	Maker    Maker
 	Settings Settings
 	KV       KV
-	// Poll is how often a task is asked about (default 3 seconds).
+	// Poll is how often a task is asked about (default 5 seconds).
 	Poll time.Duration
 	Now  func() time.Time // nil: time.Now
+	// LoginLost is told once when the service ends the login. May be nil.
+	LoginLost func(service string)
 
 	mu       sync.Mutex
 	starting map[string]bool // orders this process is placing
 
-	balanceMu sync.Mutex
-	balance   struct {
-		at    time.Time
-		cents int
-		err   error
-	}
+	loginMu sync.Mutex // held while a login is renewed, which works only once
+	held    login      // a renewed one that could not be stored
 }
 
 func (s *Service) now() time.Time {
@@ -160,18 +171,26 @@ func (s *Service) now() time.Time {
 }
 
 func (s *Service) limit() int {
-	if n := s.Settings.Model3DLimitCents(); n > 0 {
+	if n := s.Settings.Model3DLimit(); n > 0 {
 		return n
 	}
-	return DefaultLimitCents
+	return DefaultLimit
 }
 
-func (s *Service) key() (string, error) {
-	key, err := s.Settings.Model3DKey()
-	if err == nil && key == "" {
-		err = fmt.Errorf("%w: no key for an image-to-3D service is set (an administrator enters it under Settings > Integrations > 3D models)", ErrUnavailable)
+// with runs do with a login, and once more with a new one when the service
+// does not take the first.
+func (s *Service) with(ctx context.Context, do func(token string) error) error {
+	token, err := s.token(ctx, "")
+	if err != nil {
+		return err
 	}
-	return key, err
+	if err = do(token); !errors.Is(err, ErrBadToken) {
+		return err
+	}
+	if token, err = s.token(ctx, token); err != nil {
+		return err
+	}
+	return do(token)
 }
 
 func (o Order) fingerprint(project string) string {
@@ -243,13 +262,11 @@ func spent(all []Model, now time.Time) int {
 	for _, m := range all {
 		at := m.CreatedAt.UTC()
 		if m.State != Failed && at.Year() == now.Year() && at.Month() == now.Month() {
-			n += m.Cents
+			n += m.Credits
 		}
 	}
 	return n
 }
-
-func dollars(cents int) string { return fmt.Sprintf("%d.%02d USD", cents/100, cents%100) }
 
 // Start orders a model for a project, or returns the one of the same order
 // that is under way or done. Again pays for another one instead of a finished
@@ -258,11 +275,17 @@ func (s *Service) Start(ctx context.Context, projectID, sessionID string, o Orde
 	if err := o.check(); err != nil {
 		return Model{}, err
 	}
-	key, err := s.key()
-	if err != nil {
-		return Model{}, err
+	if _, err := s.token(ctx, ""); err != nil {
+		return Model{}, err // before anything is noted
 	}
 	m, err := s.reserve(ctx, projectID, sessionID, o, again)
+	var no *noFile
+	if errors.As(err, &no) {
+		// That may have been settled at the service meanwhile.
+		if s.fileAgain(ctx, no.m) {
+			m, err = s.reserve(ctx, projectID, sessionID, o, again)
+		}
+	}
 	if err != nil || m.Reused {
 		return m, err
 	}
@@ -272,9 +295,12 @@ func (s *Service) Start(ctx context.Context, projectID, sessionID string, o Orde
 		s.mu.Unlock()
 	}()
 	// An agent that is cut off here must not leave an order nobody knows of.
-	octx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Minute)
+	octx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 4*time.Minute)
 	defer cancel()
-	m.Task, err = s.Maker.Start(octx, key, o)
+	err = s.with(octx, func(token string) (err error) {
+		m.Task, m.Note, err = s.Maker.Start(octx, token, m.ID, o)
+		return err
+	})
 	switch {
 	case err == nil:
 		m.State = Running
@@ -289,12 +315,78 @@ func (s *Service) Start(ctx context.Context, projectID, sessionID string, o Orde
 			return Model{}, perr
 		}
 	}
-	if err != nil {
+	if errors.Is(err, ErrUnavailable) {
+		return Model{}, err
+	} else if err != nil {
 		return Model{}, fmt.Errorf("%w: %s: %w", ErrUnavailable, s.Maker.Name(), err)
 	}
-	slog.Info("model3d: ordered", "project", projectID, "session", sessionID, "task", m.Task, "cents", m.Cents)
-	s.forgetBalance()
+	slog.Info("model3d: ordered", "project", projectID, "session", sessionID, "task", m.Task, "credits", m.Credits)
 	return m, nil
+}
+
+// noFile stops orders: what the service made last cannot be fetched, so the
+// next would be paid for in vain as well.
+type noFile struct{ m Model }
+
+func (e *noFile) Error() string {
+	return ErrUnavailable.Error() + ": nothing more is ordered. " + e.m.NoFile
+}
+func (e *noFile) Unwrap() error { return ErrUnavailable }
+
+// withoutFile returns the last model whose file was refused, unless the service
+// has handed out one since or would have deleted it by now anyway.
+func withoutFile(all []Model, since, now time.Time) *Model {
+	var last *Model
+	var refused, handed time.Time
+	for i, m := range all {
+		if !m.CreatedAt.After(since) {
+			continue
+		}
+		if m.FileAt.After(handed) {
+			handed = m.FileAt
+		}
+		if m.NoFile == "" || now.Sub(m.CreatedAt) > reuseFor {
+			continue
+		}
+		if m.NoFileAt.After(refused) {
+			refused = m.NoFileAt
+		}
+		if last == nil || m.CreatedAt.After(last.CreatedAt) {
+			last = &all[i]
+		}
+	}
+	if !refused.After(handed) {
+		return nil
+	}
+	return last
+}
+
+// fileAgain asks once more for a file that was refused, and waits for the
+// answer: the user may have changed the plan.
+func (s *Service) fileAgain(ctx context.Context, m Model) bool {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	for {
+		m, _, err := s.refresh(ctx, m)
+		if err == nil && m.State != Running {
+			return m.NoFile == ""
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(s.poll()):
+		}
+		if cur, err := s.get(ctx, m.ProjectID, m.ID); err == nil {
+			m = cur
+		}
+	}
+}
+
+func (s *Service) poll() time.Duration {
+	if s.Poll > 0 {
+		return s.Poll
+	}
+	return 5 * time.Second
 }
 
 // reserve looks for the same order and the room in the limit, and notes the
@@ -328,17 +420,20 @@ func (s *Service) reserve(ctx context.Context, projectID, sessionID string, o Or
 	case same == nil, again && (same.State == Done || same.State == Lost):
 	case same.State == Lost:
 		// Only whoever ordered it can say that paying twice is all right.
-		return Model{}, fmt.Errorf("%w: this was ordered at %s and may have been paid for (%s), but the model cannot be had: %s. Ordering it anew costs %s more", ErrMaybePaid,
-			same.CreatedAt.UTC().Format("2006-01-02 15:04 MST"), dollars(same.Cents), same.Message, dollars(s.Maker.Cents(o)))
+		return Model{}, fmt.Errorf("%w: this was ordered at %s and may have been paid for (%d credits), but the model cannot be had: %s. Ordering it anew costs %d credits more", ErrMaybePaid,
+			same.CreatedAt.UTC().Format("2006-01-02 15:04 MST"), same.Credits, same.Message, s.Maker.Credits(o))
 	default:
 		same.Reused = true
 		return *same, nil
 	}
-	cents, used, limit := s.Maker.Cents(o), spent(all, now), s.limit()
-	if used+cents > limit {
-		return Model{}, fmt.Errorf("%w: this model costs %s, and %s of the %s for this month are spent (an administrator can raise that under Settings > Integrations > 3D models)", ErrUnavailable, dollars(cents), dollars(used), dollars(limit))
+	if m := withoutFile(all, s.since(), now); m != nil {
+		return Model{}, &noFile{*m}
 	}
-	m := Model{ID: core.NewID(), ProjectID: projectID, SessionID: sessionID, Order: order, State: Starting, Cents: cents, CreatedAt: now}
+	price, used, limit := s.Maker.Credits(o), spent(all, now), s.limit()
+	if used+price > limit {
+		return Model{}, fmt.Errorf("%w: this model costs %d credits, and %d of the %d for this month are spent (an administrator can raise that under Settings > Integrations > 3D models)", ErrUnavailable, price, used, limit)
+	}
+	m := Model{ID: core.NewID(), ProjectID: projectID, SessionID: sessionID, Order: order, State: Starting, Credits: price, CreatedAt: now}
 	if err := s.put(ctx, m); err != nil {
 		return Model{}, err
 	}
@@ -380,10 +475,7 @@ func (s *Service) get(ctx context.Context, projectID, id string) (Model, error) 
 // Wait returns the model once it is done or failed, or as it stands when wait
 // is over. A service that does not answer is asked again.
 func (s *Service) Wait(ctx context.Context, projectID, id string, wait time.Duration) (Model, error) {
-	poll := s.Poll
-	if poll <= 0 {
-		poll = 3 * time.Second
-	}
+	poll := s.poll()
 	end := time.Now().Add(wait)
 	for {
 		m, err := s.get(ctx, projectID, id)
@@ -396,7 +488,7 @@ func (s *Service) Wait(ctx context.Context, projectID, id string, wait time.Dura
 					return m, ctx.Err()
 				}
 				if errors.Is(err, ErrUnavailable) {
-					return m, err // the key was taken away meanwhile
+					return m, err // somebody logged out meanwhile
 				}
 				m.Message = err.Error()
 			}
@@ -414,23 +506,39 @@ func (s *Service) Wait(ctx context.Context, projectID, id string, wait time.Dura
 
 // refresh asks the service about a task and keeps what changed.
 func (s *Service) refresh(ctx context.Context, m Model) (Model, Progress, error) {
-	key, err := s.key()
-	if err != nil {
-		return m, Progress{}, err
-	}
-	tctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	tctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	p, err := s.Maker.Task(tctx, key, m.Task)
+	var p Progress
+	err := s.with(tctx, func(token string) (err error) {
+		p, err = s.Maker.Task(tctx, token, m.Task)
+		return err
+	})
+	if p.Task != "" && p.Task != m.Task { // it got on, even if not to the end
+		m.Task = p.Task
+		if err := s.put(ctx, m); err != nil {
+			return m, p, err
+		}
+	}
 	if err != nil {
 		return m, p, err
 	}
 	was := m
 	m.State, m.Percent, m.Message = p.State, p.Percent, p.Message
-	if p.State == Done && p.Cents >= 0 {
-		m.Cents = p.Cents
+	if p.Credits >= 0 {
+		m.Credits = p.Credits
 	}
-	if m.State != was.State || m.Cents != was.Cents {
-		s.forgetBalance()
+	switch { // another try that is under way settles nothing
+	case p.URL != "":
+		// A new address of what was handed out before proves nothing.
+		if m.NoFile != "" || m.FileAt.IsZero() {
+			m.NoFile, m.FileAt = "", s.now()
+		}
+	case p.State == Lost:
+		m.NoFile = ""
+	case p.State == Done:
+		m.NoFile, m.NoFileAt = p.Message, s.now()
+	}
+	if m.State != was.State || m.NoFile != was.NoFile || !m.NoFileAt.Equal(was.NoFileAt) || !m.FileAt.Equal(was.FileAt) || m.Credits != was.Credits {
 		if err := s.put(ctx, m); err != nil {
 			return m, p, err
 		}
@@ -449,12 +557,17 @@ func (s *Service) Open(ctx context.Context, projectID, id string, preview bool) 
 	}
 	// Its addresses are only valid for a while, so they are asked for anew.
 	m, p, err := s.refresh(ctx, m)
-	if err != nil {
+	if errors.Is(err, ErrUnavailable) {
+		return nil, err
+	} else if err != nil {
 		return nil, fmt.Errorf("%w: %s: %w", ErrUnavailable, s.Maker.Name(), err)
 	}
 	url := p.URL
 	if preview {
 		url = p.PreviewURL
+	}
+	if m.State == Done && p.URL == "" && p.Message != "" {
+		return nil, fmt.Errorf("%w: %s", ErrUnavailable, p.Message)
 	}
 	if m.State != Done || url == "" {
 		return nil, fmt.Errorf("%w: %s has no such file of the 3D model %s", core.ErrNotFound, s.Maker.Name(), id)
@@ -466,67 +579,64 @@ func (s *Service) Open(ctx context.Context, projectID, id string, preview bool) 
 	return rc, nil
 }
 
-func (s *Service) forgetBalance() {
-	s.balanceMu.Lock()
-	s.balance.at = time.Time{}
-	s.balanceMu.Unlock()
-}
-
-// Status is for the console. The service is asked for the balance once a
-// minute at most.
+// Status is for the console.
 func (s *Service) Status(ctx context.Context) (core.Models3DStatus, error) {
-	st := core.Models3DStatus{Service: s.Maker.Name(), LimitCents: s.limit(), PriceCents: s.Maker.Cents(Order{Quality: Qualities[0]})}
+	st := core.Models3DStatus{Service: s.Maker.Name(), Limit: s.limit(), Price: s.Maker.Credits(Order{Quality: Qualities[0]})}
 	all, err := s.models(ctx)
 	if err != nil {
 		return st, err
 	}
-	st.SpentCents = spent(all, s.now())
-	key, err := s.Settings.Model3DKey()
-	if err != nil || key == "" {
-		return st, err
+	st.Spent = spent(all, s.now())
+	say := func(msg string) { st.Error = &msg }
+	_, err = s.token(ctx, "")
+	s.loginMu.Lock()
+	l, lerr := s.login()
+	s.loginMu.Unlock()
+	if lerr != nil {
+		return st, lerr
 	}
-	st.KeySet = true
-	s.balanceMu.Lock()
-	defer s.balanceMu.Unlock()
-	if s.balance.at.IsZero() || s.now().Sub(s.balance.at) > time.Minute {
-		bctx, cancel := context.WithTimeout(ctx, 8*time.Second)
-		defer cancel()
-		s.balance.cents, s.balance.err = s.Maker.Balance(bctx, key)
-		s.balance.at = s.now()
+	st.LoggedIn, st.Ended = l.Refresh != "", l.Ended != ""
+	if !st.LoggedIn {
+		return st, nil
 	}
-	if s.balance.err != nil {
-		msg := s.balance.err.Error()
-		st.Error = &msg
-	} else {
-		cents := s.balance.cents
-		st.BalanceCents = &cents
+	if err != nil {
+		say(err.Error())
+		return st, nil
+	}
+	// Used-up credits show when something is ordered, and the user should not
+	// have to hear of them from an agent.
+	since := l.Since
+	if m := withoutFile(all, since, s.now()); m != nil {
+		say("nothing more is ordered. " + m.NoFile)
+		return st, nil
+	}
+	var last Model
+	for _, m := range all {
+		if d := m.CreatedAt.Compare(last.CreatedAt); d > 0 || d == 0 && m.ID > last.ID {
+			last = m
+		}
+	}
+	if last.State == Failed && last.Task == "" && last.CreatedAt.After(since) && s.now().Sub(last.CreatedAt) < 7*24*time.Hour {
+		say("the last order, on " + last.CreatedAt.UTC().Format("2006-01-02") + ", was not taken: " + last.Message)
 	}
 	return st, nil
 }
 
-// SetKey stores a key the service accepts; "" removes it.
-func (s *Service) SetKey(ctx context.Context, key string) error {
-	key = strings.TrimSpace(key)
-	if key != "" {
-		if len(key) > 512 || strings.ContainsFunc(key, func(r rune) bool { return r <= ' ' || r > '~' }) {
-			return fmt.Errorf("%w: that does not look like a key: it is one line of letters and digits", core.ErrInvalid)
-		}
-		cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		defer cancel()
-		_, err := s.Maker.Balance(cctx, key)
-		if errors.Is(err, ErrRefused) {
-			return fmt.Errorf("%w: %s: %s", core.ErrInvalid, s.Maker.Name(), err)
-		} else if err != nil {
-			return fmt.Errorf("the key was not stored because %s could not be asked about it: %w", s.Maker.Name(), err)
-		}
+// Tools is what the service says about its tools.
+func (s *Service) Tools(ctx context.Context) (out json.RawMessage, err error) {
+	err = s.with(ctx, func(token string) (err error) {
+		out, err = s.Maker.Tools(ctx, token)
+		return err
+	})
+	if err != nil && !errors.Is(err, ErrUnavailable) {
+		err = fmt.Errorf("%w: %s: %w", ErrUnavailable, s.Maker.Name(), err)
 	}
-	defer s.forgetBalance()
-	return s.Settings.SetModel3DKey(key)
+	return out, err
 }
 
-func (s *Service) SetLimitCents(cents int) error {
-	if cents < 1 || cents > MaxLimitCents {
-		return fmt.Errorf("%w: the limit must be between 0.01 and %d USD a month; remove the key to spend nothing", core.ErrInvalid, MaxLimitCents/100)
+func (s *Service) SetLimit(credits int) error {
+	if credits < 1 || credits > MaxLimit {
+		return fmt.Errorf("%w: the limit must be between 1 and %d credits a month; log out to spend nothing", core.ErrInvalid, MaxLimit)
 	}
-	return s.Settings.SetModel3DLimitCents(cents)
+	return s.Settings.SetModel3DLimit(credits)
 }

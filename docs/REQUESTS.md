@@ -829,9 +829,13 @@ Let agents turn a picture into a detailed, textured 3D model with a dedicated im
 
 **Audit:** [x] Compared, and the owner asked which one (D154).
 Seen 2026-12-25: the comparison and the question. [b] `galactus
-make3d`, the key and the limit in Settings > Integrations, with the recommended service
-(Tripo); another choice needs its own adapter. [ ] The answer, the owner's account and key. [ ] The
-tank beside the one Opus builds in code from the same picture: needs the key.
+make3d` and the limit in Settings > Integrations, with the recommended service
+(Tripo). [x] The owner chose "Tripo". Decided 2026-12-25. [x] The key. Seen 2026-12-25: Tripo took it, but
+its account has no API credit. Then, the same day: "Okay change in plans: build support to log in my
+account on galactus for tripo and use its MCP instead of api key (I have web credits no api credits)".
+[b] Log in with Tripo and its MCP server (D158), against a stand-in. [ ] The owner logs in. [ ] The first
+real order, with what Tripo's tools are really called. [ ] The tank beside the one Opus builds in code
+from the same picture.
 
 ### Written down as an idea, started 2026-12-25 (how an object moves)
 Show the building model how an object should move, not only how it looks. [...] 1. Key poses: for objects that move, generate a short series of pictures of the same object in its important moments, using the picture the user picked as the reference. For a tank, for example: standing, turret turned, gun recoiling after a shot, tilting over a bump, dust behind the tracks. Give them to the building model in order, each with a short note on what happens and roughly how long it takes. Discard pictures in which the object's design has changed. 2. Compare and correct: the building model renders its own animation as single frames at the same moments, compares them with the key poses and fixes the differences, with a sensible limit on rounds. 3. Video as an option: check whether a video model such as Google's Veo can be used with the user's existing Google subscription or Antigravity, and what it would cost. [...] Ask the user before anything costs extra. Use pictures sparingly [...]: only for objects whose movement matters. Try it for real with a moving tank, and show the key poses next to the finished animation.
@@ -857,6 +861,6 @@ lost…**. Seen 2026-12-25: the owner ran the test, "It can be restored".
 ### Asked 2026-12-25 (updates of main, no previews)
 Updates to main must update the running application, and preview.deterministi.cc must not be used anymore. [...] The live system "hetzer" still runs commit 8abfffe from 2026-12-25, although main has moved on several times since. Sessions instead start a preview on preview.deterministi.cc and hand out that link, so the user tried an old version and thought that nothing had been fixed. Wanted: Every update to main automatically updates the application wherever it is already deployed (for Claw: the service `claw` on hetzer), without anyone running `galactus deploy hetzer` by hand. Sessions no longer create or hand out preview.deterministi.cc links. When they report finished work, they point to the deployed application. This is about how Galactus, the control plane, handles delivery and deployment, for every project and not only Claw.
 
-**Audit:** [b] Both (D158). [ ] Claw's own `docs/STATUS.md` still says that the user
+**Audit:** [b] Both (D159). [ ] Claw's own `docs/STATUS.md` still says that the user
 deploys by hand: only a session of Claw can change it. [ ] The DNS record and the server's
 `previewDomain` are still there; clusters without a domain need them.

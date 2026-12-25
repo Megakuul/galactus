@@ -73,7 +73,7 @@ echo preview_rc=$?
 	if field(out, "run_rc") != "0" || field(out, "preview_rc") != "69" || jobID == "" {
 		t.Fatalf("starting the dev server, and being refused a preview: %s", out)
 	}
-	// Sessions get no previews (D158). The gate and the proxy are those of
+	// Sessions get no previews (D159). The gate and the proxy are those of
 	// deployed projects too, and are tried with one made here.
 	made, err := s.d.Previews.Create(context.Background(), core.Preview{ProjectID: p.ID, SessionID: se.ID, NodeID: h.NodeID, JobID: jobID, Port: port})
 	if err != nil {

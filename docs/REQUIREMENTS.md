@@ -120,14 +120,15 @@ project.
   and the frames of the animation are compared with the rest (D155). A video is
   made by the user by hand in Google Flow when an agent asks for one ("Flow by hand"). Pictures that cannot be made hold nothing up: it builds
   without them and puts them in once Google makes some again.
-  The main objects come from a paid image-to-3D service when a key for one is
-  set (`galactus make3d`, D154): a textured GLB within a monthly limit, and code
+  The main objects come from a paid image-to-3D service when an
+  administrator is logged in to one (`galactus make3d`, D154, D158: "log in my account on
+  galactus for tripo and use its MCP instead of api key (I have web credits no api credits)"): a textured GLB within a monthly limit, and code
   as before when there is none.
 - **Proof:** "Make a landing page": three pictures arrive as a question; the
   page looks like the one you picked.
 - **Built:** yes. **Stand-ins:** yes. **For real:** yes (2026-12-24), also a
   used-up quota (2026-12-25), but not going on with a second Google account, and no
-  model from the image-to-3D service: it has no key yet.
+  model from the image-to-3D service: nobody has logged in to it yet.
 
 ### R1.7 Nothing gets stuck unnoticed
 
@@ -728,7 +729,7 @@ project.
 - **Wants:** A page an agent made cannot touch Galactus, and strangers do not
   see it.
 - **Behaves:** Each deployed project has its own address on a separate domain and
-  asks for your login (D18, D109). Sessions make no preview links any more (D158).
+  asks for your login (D18, D109). Sessions make no preview links any more (D159).
 - **Proof:** Open the link in a private window: login.
 - **Built:** yes. **Stand-ins:** yes. **For real:** yes.
 
@@ -859,7 +860,7 @@ Behaviour in `docs/cluster.md`, code in `internal/deploy`.
   no preview links: sessions "point to the deployed application".
 - **Behaves:** Every update of the default branch, also from GitHub, is deployed in
   each cluster the project runs in. A failure is announced and the old version goes
-  on; a rollback stands until the next commit (D158).
+  on; a rollback stands until the next commit (D159).
 - **Proof:** Ship to a project that runs on `hetzer`: minutes later its address
   shows the new version, and nobody deployed.
 - **Built:** yes. **Stand-ins:** yes. **For real:** no.

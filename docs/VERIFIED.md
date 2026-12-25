@@ -13,7 +13,7 @@ off, its service without data ran elsewhere after 201 s; one with data came back
 from the backup when told to; a base system update was applied and a broken one
 taken back.
 
-### Following the default branch, no previews (D158): what was run
+### Following the default branch, no previews (D159): what was run
 
 - `internal/deploy`, all tests, in eight parts on `linus.laptop.nix`. New, with real git
   repositories and fake servers (`follow_test.go`): an update is deployed; a project that runs
@@ -1440,19 +1440,30 @@ beside the same tests on `main`: nothing else fails that does not fail there.
 - The tests that need bubblewrap were not run (the machines cannot).
 - **Not run:** whether the borders on a sheet of real materials are where it is cut; whether agents follow the steps by themselves.
 
-### 3D models from an image-to-3D service (D154): what was run
+### 3D models from an image-to-3D service (D154, D158): what was run
 
-- **Nothing against the real service:** there is no key. The adapter follows Tripo's
-  documentation of 2026-12-25; its pages on errors and rate limits were not found.
-- Stand-in for the service (`internal/model3d`): an order with several views and with
-  one, a service that is down for a while, the same order after a restart, the limit
-  and a new month, no credit, a lost answer, a wrong key, downloads without the key.
-- The command against a real agent API (`cmd/galactus/make3d_test.go`): no key, a
+- Real, 2026-12-25: Tripo's OAuth server registers a client with an ordinary https
+  address to come back to, and refuses the device flow; its MCP server answers a
+  request without a login with 401. The way before it, with an API key, came as far as
+  "Insufficient balance".
+- **No real login and no real model yet.** Tripo publishes neither the names of its tools'
+  arguments nor the form of their answers. They are read from what the server says after a login;
+  `galactus make3d --tools` prints it.
+- Stand-in for Tripo (`internal/model3d`): the login with its state, user and time; eight
+  callers at once that renew it once; a token refused early; a full disk while
+  renewing; a login that ends, told once; orders with several views and with one into
+  differently built schemas; a server that is down or cuts an order off (paid once); the
+  same order after a restart; the limit and a new month; no credits, and a new login
+  after that; no tool for several views, so the front alone; refusals for other reasons, which order nothing; an export that is refused, which stops
+  further orders, and works later without another one; an argument nobody knows.
+- The command against a real agent API (`cmd/galactus/make3d_test.go`): no login, a
   file cut off and fetched again without a second order, the preview, wrong flags,
   Galactus gone while the model is ordered, made and fetched.
-- The settings route (`internal/api`): passkey, the key is never returned.
-- **To check with the first real model:** that Tripo's "left" is the side that `imagine --views`
-  draws with the front to the left, and how heavy 150000 triangles come out.
+- The settings routes (`internal/api`): passkey, and no token in any answer. The card and
+  the way back in Chromium against the demo, on a desktop and a phone.
+- **To check with the first real model:** the arguments, the price, that Tripo's "left" is the
+  side that `imagine --views` draws with the front to the left, whether the GLB is packed, and how
+  heavy 150000 triangles come out.
 
 ### Key poses for things that move (D155): what was run
 

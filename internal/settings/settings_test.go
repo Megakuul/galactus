@@ -241,3 +241,31 @@ func TestConcurrent(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestModel3DLogin(t *testing.T) {
+	s, _ := newStore(t)
+	key, login := filepath.Join(s.dir, model3dKeyFile), filepath.Join(s.dir, model3dLoginFile)
+	if err := os.WriteFile(key, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := s.Model3DLogin(); err != nil || b != nil {
+		t.Errorf("none: %q %v", b, err)
+	}
+	if err := s.SetModel3DLogin([]byte("secret")); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := s.Model3DLogin(); string(b) != "secret" || mode(t, login) != 0o600 {
+		t.Errorf("%q, mode %v", b, mode(t, login))
+	}
+	if _, err := os.Stat(key); err == nil {
+		t.Error("the key the login replaces is still there")
+	}
+	for range 2 {
+		if err := s.SetModel3DLogin(nil); err != nil {
+			t.Error(err)
+		}
+	}
+	if _, err := os.Stat(login); err == nil {
+		t.Error("the login is still there")
+	}
+}

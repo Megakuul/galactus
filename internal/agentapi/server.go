@@ -468,6 +468,7 @@ func newSession(srv *Server, s core.Session, dir, path string) *session {
 	mux.HandleFunc("POST "+wire.PathModels3D, ss.handleModel3DStart)
 	mux.HandleFunc("GET "+wire.PathModel3D, ss.handleModel3D)
 	mux.HandleFunc("GET "+wire.PathModel3DFile, ss.handleModel3DFile)
+	mux.HandleFunc("GET "+wire.PathModel3DTools, ss.handleModel3DTools)
 	mux.HandleFunc("GET "+wire.PathBrief, ss.handleSituation)
 	mux.HandleFunc("POST "+wire.PathBrief, ss.handleBrief)
 	mux.HandleFunc("POST "+wire.PathCheck, ss.handleCheck)
