@@ -161,7 +161,7 @@ func TestPickProp(t *testing.T) {
 		}
 		if prefer == "" {
 			for _, a := range as {
-				if usable(a, core.AgentClaude, propNow) && core.PlanSize(a.Provider, a.Info.Plan) > core.PlanSize(got.Provider, got.Info.Plan) && a.Left(propNow) > got.Left(propNow) {
+				if usable(a, core.AgentClaude, propNow) && a.KnownSize() > got.KnownSize() && a.Left(propNow) > got.Left(propNow) {
 					t.Fatalf("picked %+v although the larger %+v has more left", got, a)
 				}
 			}

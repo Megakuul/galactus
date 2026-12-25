@@ -1289,7 +1289,10 @@ the message it then starts on takes longer than 10 s, the process is ended.
   demo server, light, the page also phone-sized: an unknown size is named, and
   setting one takes the note away.
 - Not run: the 16 session tests that need bubblewrap, which the nodes' containers
-  refuse a hostname. Not seen: how the Claude CLI names an Ultra plan ("ultra" is
-  assumed; any other name shows as unknown on the card).
+  refuse a hostname. The real Claude Code 2.1.354 with made-up logins and no
+  network calls the 5x and the 20x tier both "Claude Max", so an Ultra is
+  recognised by having no 5-hour limit. Not seen with a real Ultra; one that
+  Anthropic has not verified yet has a limit and counts as Max until its size
+  is set on the card.
 - Usage is not read again before a session starts, so what somebody used
   outside of Galactus counts only from the next check.

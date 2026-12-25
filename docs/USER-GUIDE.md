@@ -125,7 +125,9 @@ that start by themselves, sub-agents, the project chat, the message guard, and
 the move to another account after a lost login.
 
 - **Plan size** is on the account's card, in multiples of the provider's
-  smallest paid plan. Claude's are known: Pro 1, Max 5, Ultra 10. OpenAI and
+  smallest paid plan. Claude's are known: Pro 1, Max 5, Ultra 10. Claude Code calls
+  Ultra "Claude Max" too; Galactus tells it by the missing 5-hour limit, so set
+  10 yourself for an Ultra that Anthropic has not verified yet. OpenAI and
   Google publish no such numbers for their larger plans; the card then says the
   size is unknown and counts it as the smallest until you set it. A size you set
   is dropped when the account changes to another plan of known size.
