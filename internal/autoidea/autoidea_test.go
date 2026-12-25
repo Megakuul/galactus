@@ -646,3 +646,33 @@ func TestIdeaWithFilesIsDeliveredAfterAShutdown(t *testing.T) {
 		t.Fatalf("sent %q", w.sent)
 	}
 }
+
+// Ideas go by what is really left too, not by percentage.
+func TestIdeasPreferTheLargePlans(t *testing.T) {
+	w, s, _ := setup(t)
+	pro := core.Account{ID: "pro", Provider: core.AgentClaude, Info: core.AgentInfo{Plan: "pro"}, Usage: core.Usage{UpdatedAt: t0, WindowPercent: 10, WeeklyPercent: 10}}
+	ultra := func(id string, used float64) core.Account {
+		return core.Account{ID: id, Provider: core.AgentClaude, Info: core.AgentInfo{Plan: "ultra"}, Usage: core.Usage{UpdatedAt: t0, WindowPercent: -1, NoWindow: true, WeeklyPercent: used}}
+	}
+	w.accounts = []core.Account{pro, ultra("u1", 20), ultra("u2", 25)}
+	w.ideas = []core.Idea{old("i1", "p1")}
+	step(t, s)
+	if len(w.starts) != 1 || w.starts[0].AccountID != "u1" || w.starts[0].AccountWhy != "most left" {
+		t.Fatalf("%+v", w.starts)
+	}
+	// A session of the user's own at work on u1 sends the next idea to u2.
+	w.sessions = []core.Session{{ID: "mine", ProjectID: "p1", AccountID: "u1", State: core.SessionRunning}}
+	w.ideas = []core.Idea{old("i2", "p1")}
+	step(t, s)
+	if len(w.starts) != 2 || w.starts[1].AccountID != "u2" {
+		t.Fatalf("%+v", w.starts)
+	}
+	// Without allowance to spare on the Ultras the Pro takes it.
+	w.sessions = nil
+	w.accounts = []core.Account{pro, ultra("u1", 90), ultra("u2", 95)}
+	w.ideas = []core.Idea{old("i3", "p1")}
+	step(t, s)
+	if len(w.starts) != 3 || w.starts[2].AccountID != "pro" {
+		t.Fatalf("%+v", w.starts)
+	}
+}

@@ -262,7 +262,10 @@ var roundTrips = []roundTrip{
 		v.FieldByName("Slug").SetString("slug-" + id)
 	}, func(s *Store, v any) error { return s.PutProject(ctx, v.(core.Project)) },
 		func(s *Store, id string) (any, error) { return s.GetProject(ctx, id) }},
-	{"account", reflect.TypeOf(core.Account{}), func(v reflect.Value, id string) { v.FieldByName("ID").SetString(id) },
+	{"account", reflect.TypeOf(core.Account{}), func(v reflect.Value, id string) {
+		v.FieldByName("ID").SetString(id)
+		v.FieldByName("Size").SetFloat(0) // filled in by the pool, not stored
+	},
 		func(s *Store, v any) error { return s.PutAccount(ctx, v.(core.Account)) },
 		func(s *Store, id string) (any, error) { return s.GetAccount(ctx, id) }},
 	{"session", reflect.TypeOf(core.Session{}), func(v reflect.Value, id string) {

@@ -117,16 +117,27 @@ Claude Code's error reports, feedback and surveys, Codex's analytics and
 feedback, Gemini CLI's usage statistics. Claude Code's operational metrics
 stay on; they contain no code, and features depend on them (D59).
 
-**How an account is chosen.** When you start a session without naming an
-account, the pool takes the account of that provider with the most
-headroom: 100 minus the larger of the used percentages of the current rate
-window and the week. A percentage whose reset time has passed counts as 0.
-An account Galactus knows nothing about counts as half used, so a fresh
-login is tried before an account known to be nearly empty, but after one
-known to be lightly used. Ties go to the account with fewer active
-sessions. Disabled and limited accounts, and those that need a login, are
-skipped. If none is left, the
-start fails and says when the first one frees up.
+**How an account is chosen.** When nobody names an account, the one with the
+most left gets the work: the size of its plan times the share that is free, for
+the current window and for the week, whichever runs out first. So an Ultra at
+20 % used goes before a Pro at 10 %. This holds for sessions you start, ideas
+that start by themselves, sub-agents, the project chat, the message guard, and
+the move to another account after a lost login.
+
+- **Plan size** is on the account's card, in multiples of the provider's
+  smallest paid plan. Claude's are known: Pro 1, Max 5, Ultra 10. OpenAI and
+  Google publish no such numbers for their larger plans; the card then says the
+  size is unknown and counts it as the smallest until you set it. A size you set
+  is dropped when the account changes to another plan of known size.
+- Sessions at work share what their account has left, so several started
+  together spread over accounts of the same or a larger plan. A smaller plan is
+  only used when it has the most left itself, or the larger ones cannot work.
+- An account you choose, a project's account, "Keep free for me", limits and
+  lost logins go before all this. A percentage whose reset time has passed
+  counts as 0 used, an unknown one as half used.
+
+The session's **Status** panel says why it got its account. If no account can
+work, the start fails and says when the first one frees up.
 
 Where the numbers come from: the account checks above (Claude Code's
 `/usage`, Codex's rate limits, `agy usage`), and between checks what Claude

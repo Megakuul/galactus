@@ -286,6 +286,9 @@ var allTopics = map[string]bool{
 
 // publish: locked.
 func (s *server) publish(topic string, payload any) {
+	if a, ok := payload.(*core.Account); ok {
+		a.Size = a.KnownSize()
+	}
 	if len(s.subs) == 0 {
 		return
 	}
@@ -554,34 +557,40 @@ func (s *server) addArtifact(sid, name string, body []byte, at time.Time) *artif
 	return a
 }
 
-// pickAccount mirrors Accounts.Pick: the preferred account if usable, else
-// the usable one with the most window left, among those u may use: locked.
-func (s *server) pickAccount(u *user, provider core.AgentKind, prefer string) (*core.Account, error) {
+// pickAccount mirrors Accounts.Pick among the accounts u may use, with the
+// same rule: locked.
+func (s *server) pickAccount(u *user, provider core.AgentKind, prefer string) (*core.Account, string, error) {
 	now := time.Now()
 	usable := func(a *core.Account) bool {
 		return a.Provider == provider && !a.Disabled && !a.NeedsLogin && !a.Usage.LimitedUntil.After(now) && len(a.HeadroomResets(now)) == 0 && s.levelOf(u, kindAccount, a.ID) >= levelUse
 	}
 	if a := s.accounts[prefer]; a != nil && usable(a) {
-		return a, nil
+		return a, "", nil
 	}
-	var best *core.Account
+	var can []core.Account
 	var until time.Time
 	var logins []string
 	for _, a := range sorted(s.accounts, func(a, b *core.Account) bool { return a.ID < b.ID }) {
 		if usable(a) {
-			if best == nil || a.Usage.WindowPercent < best.Usage.WindowPercent {
-				best = a
+			c := *a
+			c.Usage.WorkingSessions = 0
+			for _, x := range s.sess {
+				if x.AccountID == a.ID && x.Working(now) {
+					c.Usage.WorkingSessions++
+				}
 			}
+			can = append(can, c)
 		} else if a.Provider == provider && !a.Disabled && a.NeedsLogin && s.levelOf(u, kindAccount, a.ID) >= levelUse {
 			logins = append(logins, a.Label)
 		} else if a.Provider == provider && !a.Disabled && s.levelOf(u, kindAccount, a.ID) >= levelUse && (until.IsZero() || a.Usage.LimitedUntil.Before(until)) {
 			until = a.Usage.LimitedUntil
 		}
 	}
-	if best == nil {
-		return nil, &core.NoAccountError{Provider: provider, Until: until, NeedLogin: logins}
+	if len(can) == 0 {
+		return nil, "", &core.NoAccountError{Provider: provider, Until: until, NeedLogin: logins}
 	}
-	return best, nil
+	i, why := core.ChooseAccount(can, now)
+	return s.accounts[can[i].ID], why, nil
 }
 
 // startSession starts a session for u, who needs to work in the project
@@ -625,9 +634,15 @@ func (s *server) startSession(u *user, in core.StartSession) (*core.Session, err
 	if prefer == "" {
 		prefer = pr.AccountID
 	}
-	acct, err := s.pickAccount(u, agent, prefer)
+	acct, why, err := s.pickAccount(u, agent, prefer)
 	if err != nil {
 		return nil, err
+	}
+	if why == "" {
+		why = "set for this project"
+		if in.AccountID != "" {
+			why = "chosen for this session"
+		}
 	}
 	now := time.Now().UTC()
 	title := strings.TrimSpace(in.Title)
@@ -637,7 +652,7 @@ func (s *server) startSession(u *user, in core.StartSession) (*core.Session, err
 	if title == "" {
 		title = "New session"
 	}
-	ss := &core.Session{ID: core.NewID(), ProjectID: pr.ID, AccountID: acct.ID, Agent: agent, Title: title,
+	ss := &core.Session{ID: core.NewID(), ProjectID: pr.ID, AccountID: acct.ID, AccountWhy: why, Agent: agent, Title: title,
 		State: core.SessionIdle, Branch: "galactus/" + slug(title), AgentRef: fakeRef(s.rng),
 		CreatedAt: now, UpdatedAt: now, Model: in.Model, Effort: in.Effort}
 	s.sess[ss.ID] = ss

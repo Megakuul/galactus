@@ -158,23 +158,3 @@ func hostMemory() (uint64, bool) {
 	}
 	return 0, false
 }
-
-// left is what remains of the scarcer allowance, to compare accounts by.
-func left(u core.Usage, now time.Time) float64 {
-	l := 100.0
-	for _, p := range []struct {
-		used   float64
-		resets time.Time
-		none   bool
-	}{{u.WindowPercent, u.WindowResets, u.NoWindow}, {u.WeeklyPercent, u.WeeklyResets, u.NoWeekly}} {
-		switch {
-		case p.none:
-		case !p.resets.IsZero() && !p.resets.After(now):
-		case p.used < 0:
-			l = min(l, 100-unknownPercent)
-		default:
-			l = min(l, 100-p.used)
-		}
-	}
-	return l
-}

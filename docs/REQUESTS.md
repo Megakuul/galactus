@@ -696,3 +696,12 @@ on deployments I get errors like "No certificate for its address under …: … 
 their state (D127). [x] **Check** looks at the DNS, the connection and the certificate and says
 what to do; a proxy in front is recognised. [x] **Reissue certificate**. [ ] Not yet used with a real domain. What
 was tested is in `docs/STATUS.md`.
+
+### Written down as an idea, started 2026-12-25 (accounts by what is left)
+Choose accounts by what is really left, not by percentage. A small Pro plan at 10 % used was chosen before an Ultra at 20 % used, although the Ultra has far more left. The same rule everywhere; spread parallel sessions; show in every session why its account was chosen; say so on the card when a plan's size is unknown and let the user set it.
+
+**Audit:** [x] Plan size times free share, for sessions, ideas, sub-agents, the
+project chat, the guard and the move after a lost login (D128). [x] Size on the
+card, unknown ones named. [x] Parallel sessions spread. [x] The reason in the
+session's Status panel. [x] Why the Pro won: only free percentages were
+compared, 90 against 80. What was tested is in `docs/STATUS.md`.

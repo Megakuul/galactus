@@ -158,6 +158,9 @@ func TestLostLoginSwitchesAccount(t *testing.T) {
 	h.send(s.ID, "write:half.txt revoke:ta token say:done")
 	h.waitEvent(s.ID, seq, core.EventAssistant, "done")
 	got := h.waitState(s.ID, core.SessionIdle)
+	if want := "most left; the account before lost its login"; got.AccountWhy != want {
+		t.Errorf("account_why = %q, want %q", got.AccountWhy, want)
+	}
 	if got.AccountID != "claude-b" || got.AgentRef != s.AgentRef && s.AgentRef != "" {
 		t.Fatalf("on account %s, conversation %s (was %s)\n%s", got.AccountID, got.AgentRef, s.AgentRef, h.dump(s.ID))
 	}
