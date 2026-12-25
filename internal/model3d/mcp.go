@@ -116,7 +116,7 @@ func (c *mcp) tool(ctx context.Context, token, name string) (t tool, err error) 
 	}
 	i := slices.IndexFunc(tools, func(t tool) bool { return t.Name == name })
 	if i < 0 {
-		return t, fmt.Errorf("%w: it has no tool %s for this account", ErrRefused, name)
+		return t, fmt.Errorf("%w %s for this account", errNoTool, name)
 	}
 	return tools[i], nil
 }
@@ -190,6 +190,7 @@ func (c *mcp) callOnce(ctx context.Context, token, name string, args map[string]
 }
 
 var (
+	errNoTool = fmt.Errorf("%w: it has no tool", ErrRefused)
 	// errLater: it was certainly not taken, and may be later.
 	errLater = fmt.Errorf("%w for now", ErrRefused)
 	// errShape: it answered, but not as this program knows it.

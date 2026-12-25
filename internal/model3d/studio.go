@@ -11,6 +11,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -74,12 +75,18 @@ func (s studioTask) String() string {
 	return string(b)
 }
 
+// Tripo publishes no codes for its refusals, so its words have to tell.
+var (
+	planText = regexp.MustCompile(`(?i)\bplans?\b|member|subscri|upgrade|premium|\btier\b|entitle`)
+	goneText = regexp.MustCompile(`(?i)not[ _]found|no longer|does not exist|deleted`)
+)
+
 // errSeveral: Tripo itself does not take several pictures from this account.
 var errSeveral = fmt.Errorf("%w several pictures", ErrRefused)
 
 // Start orders from all pictures. Tripo's free plan takes only one, and a
-// refused order costs nothing: then the front has to do. It does not when it is
-// Galactus that cannot fill in the tool: that is to be put right, not paid for.
+// refused order costs nothing: then the front has to do. It does not for
+// any other reason, such as an argument: that is to be put right, not paid for.
 func (t *Studio) Start(ctx context.Context, token, id string, o Order) (task, note string, err error) {
 	task, err = t.order(ctx, token, id, o)
 	if !errors.Is(err, errSeveral) {
@@ -102,7 +109,7 @@ func (t *Studio) order(ctx context.Context, token, id string, o Order) (string, 
 	}
 	// several marks a refusal that the front picture alone may get around.
 	several := func(err error) error {
-		if len(o.Pictures) > 1 && errors.Is(err, ErrRefused) && !errors.Is(err, errLater) && !errors.Is(err, ErrBadToken) {
+		if len(o.Pictures) > 1 && (errors.Is(err, errNoTool) || errors.Is(err, ErrRefused) && planText.MatchString(err.Error())) {
 			return fmt.Errorf("%w: %w", errSeveral, err)
 		}
 		return err
@@ -306,6 +313,9 @@ func (t *Studio) Task(ctx context.Context, token, task string) (Progress, error)
 	switch {
 	case errors.Is(err, ErrBadToken):
 		return p, err
+	case errors.Is(err, ErrRefused) && goneText.MatchString(err.Error()):
+		p.State, p.Message = Lost, "Tripo no longer has the model: "+err.Error()
+		return p, nil
 	case errors.Is(err, ErrRefused) && !errors.Is(err, errLater):
 		p.State, p.Percent, p.Message = Done, 100, "Tripo made a model and does not hand out its file: "+err.Error()+". Its free plan only lets models of older versions be downloaded, and few of them a month; a paid plan at studio.tripo3d.ai solves that, and the model is then fetched without paying again"
 		return p, nil

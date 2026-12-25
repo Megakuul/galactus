@@ -96,7 +96,7 @@ type studio struct {
 	cut      int    // takes orders without answering this many times
 	refuse   string // answers orders with this tool error
 	noExport string // and exports with this
-	onlyOne  bool   // takes no order with several pictures
+	onlyOne  string // refuses orders with several pictures
 	badWrap  bool   // exports begin and then fail
 	status   string
 	revoked  string
@@ -219,8 +219,8 @@ func (f *studio) tool(name string, args map[string]any) any {
 		if f.refuse != "" {
 			return fail(f.refuse)
 		}
-		if f.onlyOne && name == "tripo_multiview_to_model" {
-			return fail("Membership required")
+		if f.onlyOne != "" && name == "tripo_multiview_to_model" {
+			return fail(f.onlyOne)
 		}
 		id := args["idempotency_key"].(string)
 		if f.byKey[id] == "" {
@@ -374,7 +374,7 @@ func TestModelLimit(t *testing.T) {
 		t.Errorf("in the next month: %v", err)
 	}
 	// Several pictures are too many for the plan: the front has to do.
-	f.onlyOne, set.limit = true, 900
+	f.onlyOne, set.limit = "Membership required", 900
 	if m, err := s.Start(ctx, "p", "s", order("front", "left"), false); err != nil || !strings.Contains(m.Note, "front picture alone") || !strings.HasPrefix(f.orders[len(f.orders)-1], "tripo_image_to_model") {
 		t.Errorf("on the free plan: %+v %v", m, err)
 	}
@@ -393,6 +393,11 @@ func TestModelLimit(t *testing.T) {
 	}
 	f.schemas["tripo_multiview_to_model"] = good
 	s.Tools(ctx)
+	for _, f.onlyOne = range []string{"Invalid arguments: front expected a file token", "The left picture shows another object", "Insufficient credits"} {
+		if _, err := s.Start(ctx, "p", "s", order("front", "right"), false); err == nil || !strings.Contains(err.Error(), f.onlyOne) || len(f.orders) != made {
+			t.Errorf("%s: %v, %d orders", f.onlyOne, err, len(f.orders)-made)
+		}
+	}
 	fine := order("front", "right")
 	fine.Quality = "high" // there is no place for it
 	if _, err := s.Start(ctx, "p", "s", fine, false); err == nil || len(f.orders) != made {
@@ -400,7 +405,7 @@ func TestModelLimit(t *testing.T) {
 	}
 	// A file refused only after a while stops orders as well, and each new try
 	// to get it does not count as success.
-	f.onlyOne, f.badWrap = false, true
+	f.onlyOne, f.badWrap = "", true
 	m, err := s.Start(ctx, "p", "s", order("front", "back"), false)
 	if err != nil {
 		t.Fatal(err)
@@ -421,6 +426,36 @@ func TestModelLimit(t *testing.T) {
 			t.Error("a file nobody handed out")
 		}
 	}
+	// The plan is another one: the next order goes through at once.
+	f.badWrap = false
+	if m, err := s.Start(ctx, "p", "s", order("front", "left", "right"), false); err != nil || m.Reused || len(f.orders) != made+1 {
+		t.Errorf("with another plan: %v", err)
+	}
+	if st, _ := s.Status(ctx); st.Error != nil {
+		t.Errorf("with another plan: %s", *st.Error)
+	}
+	// Of several refused ones a single file is enough, and one that is gone or
+	// old holds up nothing.
+	at := func(d time.Duration) time.Time { return now.Add(d) }
+	for name, c := range map[string]struct {
+		all  []Model
+		want bool
+	}{
+		"refused": {[]Model{{CreatedAt: at(1), NoFile: "x", NoFileAt: at(2)}, {CreatedAt: at(1), FileAt: at(1)}}, true},
+		"handed":  {[]Model{{CreatedAt: at(1), NoFile: "x", NoFileAt: at(2)}, {CreatedAt: at(1), NoFile: "x", NoFileAt: at(3)}, {CreatedAt: at(1), FileAt: at(4)}}, false},
+		"old":     {[]Model{{CreatedAt: at(-7 * 24 * time.Hour), NoFile: "x", NoFileAt: at(2)}}, false},
+	} {
+		if got := withoutFile(c.all, now.AddDate(0, -1, 0), now); (got != nil) != c.want {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+	f.noExport = "model m1 not found"
+	if m, err := s.Start(ctx, "p", "s", order("front", "back", "right"), false); err != nil {
+		t.Error(err)
+	} else if m, err = s.Wait(ctx, "p", m.ID, time.Second); err != nil || m.State != Lost || m.NoFile != "" {
+		t.Errorf("gone: %+v %v", m, err)
+	}
+	f.noExport = ""
 	if err := s.SetLimit(0); !errors.Is(err, core.ErrInvalid) {
 		t.Errorf("no limit: %v", err)
 	}

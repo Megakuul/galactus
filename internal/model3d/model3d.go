@@ -84,6 +84,9 @@ type Model struct {
 	// NoFile is why the service did not hand out the file of a model that was
 	// done, until it does.
 	NoFile string `json:"no_file,omitempty"`
+	// When it was last refused, and last handed out.
+	NoFileAt time.Time `json:"no_file_at,omitzero"`
+	FileAt   time.Time `json:"file_at,omitzero"`
 
 	// Reused: this order was there already and cost nothing more.
 	Reused bool `json:"-"`
@@ -278,7 +281,7 @@ func (s *Service) Start(ctx context.Context, projectID, sessionID string, o Orde
 	var no *noFile
 	if errors.As(err, &no) {
 		// That may have been settled at the service meanwhile.
-		if was, _, rerr := s.refresh(ctx, no.m); rerr == nil && was.NoFile == "" {
+		if s.fileAgain(ctx, no.m) {
 			m, err = s.reserve(ctx, projectID, sessionID, o, again)
 		}
 	}
@@ -329,13 +332,60 @@ func (e *noFile) Error() string {
 }
 func (e *noFile) Unwrap() error { return ErrUnavailable }
 
-func withoutFile(all []Model, since time.Time) *Model {
+// withoutFile returns the last model whose file was refused, unless the service
+// has handed out one since or would have deleted it by now anyway.
+func withoutFile(all []Model, since, now time.Time) *Model {
+	var last *Model
+	var refused, handed time.Time
 	for i, m := range all {
-		if m.NoFile != "" && m.CreatedAt.After(since) {
-			return &all[i]
+		if !m.CreatedAt.After(since) {
+			continue
+		}
+		if m.FileAt.After(handed) {
+			handed = m.FileAt
+		}
+		if m.NoFile == "" || now.Sub(m.CreatedAt) > reuseFor {
+			continue
+		}
+		if m.NoFileAt.After(refused) {
+			refused = m.NoFileAt
+		}
+		if last == nil || m.CreatedAt.After(last.CreatedAt) {
+			last = &all[i]
 		}
 	}
-	return nil
+	if !refused.After(handed) {
+		return nil
+	}
+	return last
+}
+
+// fileAgain asks once more for a file that was refused, and waits for the
+// answer: the user may have changed the plan.
+func (s *Service) fileAgain(ctx context.Context, m Model) bool {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	for {
+		m, _, err := s.refresh(ctx, m)
+		if err == nil && m.State != Running {
+			return m.NoFile == ""
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(s.poll()):
+		}
+		if cur, err := s.get(ctx, m.ProjectID, m.ID); err == nil {
+			m = cur
+		}
+	}
+}
+
+func (s *Service) poll() time.Duration {
+	if s.Poll > 0 {
+		return s.Poll
+	}
+	return 5 * time.Second
 }
 
 // reserve looks for the same order and the room in the limit, and notes the
@@ -375,7 +425,7 @@ func (s *Service) reserve(ctx context.Context, projectID, sessionID string, o Or
 		same.Reused = true
 		return *same, nil
 	}
-	if m := withoutFile(all, s.since()); m != nil {
+	if m := withoutFile(all, s.since(), now); m != nil {
 		return Model{}, &noFile{*m}
 	}
 	price, used, limit := s.Maker.Credits(o), spent(all, now), s.limit()
@@ -424,10 +474,7 @@ func (s *Service) get(ctx context.Context, projectID, id string) (Model, error) 
 // Wait returns the model once it is done or failed, or as it stands when wait
 // is over. A service that does not answer is asked again.
 func (s *Service) Wait(ctx context.Context, projectID, id string, wait time.Duration) (Model, error) {
-	poll := s.Poll
-	if poll <= 0 {
-		poll = 5 * time.Second
-	}
+	poll := s.poll()
 	end := time.Now().Add(wait)
 	for {
 		m, err := s.get(ctx, projectID, id)
@@ -481,11 +528,13 @@ func (s *Service) refresh(ctx context.Context, m Model) (Model, Progress, error)
 	}
 	switch { // another try that is under way settles nothing
 	case p.URL != "":
+		m.NoFile, m.FileAt = "", s.now()
+	case p.State == Lost:
 		m.NoFile = ""
 	case p.State == Done:
-		m.NoFile = p.Message
+		m.NoFile, m.NoFileAt = p.Message, s.now()
 	}
-	if m.State != was.State || m.NoFile != was.NoFile || m.Credits != was.Credits {
+	if m.State != was.State || m.NoFile != was.NoFile || !m.NoFileAt.Equal(was.NoFileAt) || !m.FileAt.Equal(was.FileAt) || m.Credits != was.Credits {
 		if err := s.put(ctx, m); err != nil {
 			return m, p, err
 		}
@@ -553,7 +602,7 @@ func (s *Service) Status(ctx context.Context) (core.Models3DStatus, error) {
 	// Used-up credits show when something is ordered, and the user should not
 	// have to hear of them from an agent.
 	since := l.Since
-	if m := withoutFile(all, since); m != nil {
+	if m := withoutFile(all, since, s.now()); m != nil {
 		say("nothing more is ordered. " + m.NoFile)
 		return st, nil
 	}
