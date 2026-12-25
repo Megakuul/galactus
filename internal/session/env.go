@@ -179,7 +179,7 @@ func (r *run) memoryFollowUp() *message {
 		return nil
 	}
 	if verdict == "brief" {
-		return &message{Text: agent.BriefReminder, Auto: true}
+		return &message{Text: agent.BriefReminder, Auto: true, NoMemory: true}
 	}
 	if verdict != "nag" {
 		return nil

@@ -173,6 +173,7 @@ func TestShipping(t *testing.T) {
 			c.want(200, "GET", "/sessions/"+se.ID+"/checkout", nil)
 
 			out := c.agentSh(se.ID, `
+galactus brief --small "a test" > /dev/null
 echo "feature" > feature.txt
 echo "# Status\n\nfeature added" > docs/STATUS.md
 git add -A && git commit -q -m "Add feature"
@@ -207,6 +208,7 @@ echo "url=$URL"
 
 			// A second commit and `galactus pr` update the same pull request.
 			out = c.agentSh(se.ID, `
+galactus brief --small "a test" > /dev/null
 echo "more" >> feature.txt
 echo "# Status\n\nfeature improved" > docs/STATUS.md
 git commit -q -am "Improve" && echo head=$(git rev-parse HEAD)
@@ -231,6 +233,7 @@ git ls-remote %[1]s > /dev/null 2>&1; echo ls_remote_rc=$?
 git -c http.extraHeader="Authorization: Bearer guess" push %[1]s HEAD:main > /dev/null 2>&1; echo push_guess_rc=$?
 git checkout -q -b main 2>/dev/null || git checkout -q main
 echo on=$(git rev-parse --abbrev-ref HEAD)
+galactus brief --small "a test" > /dev/null
 galactus pr --title "Straight to main" > pr.out 2>&1; echo pr_on_main_rc=$?
 echo "pr_on_main=$(cat pr.out | tr '\n' ' ')"
 rm -f pr.out
@@ -297,6 +300,7 @@ func TestShippingToDefaultBranch(t *testing.T) {
 			se := c.startSession(core.StartSession{ProjectID: p.ID, Prompt: "say:ready"})
 			c.waitSettled(se.ID, 0, turnTimeout)
 			out := c.agentSh(se.ID, `
+galactus brief --small "a test" > /dev/null
 echo "feature" > feature.txt
 git add -A && git commit -q -m "Add feature"
 echo head=$(git rev-parse HEAD)
@@ -337,6 +341,7 @@ galactus status | grep -c "delivery   push" | sed 's/^/status_push=/'
 			// retry code and says what to do; doing it makes it succeed.
 			foreign := s.gh.commit(p.GitHubRepo, "main", "other.txt", "theirs\n")
 			out = c.agentSh(se.ID, `
+galactus brief --small "a test" > /dev/null
 echo "more" >> feature.txt
 git commit -q -am "Improve"
 OUT=$(galactus ship --title "Improve the feature" 2>&1)
@@ -350,6 +355,7 @@ echo "out=$(echo "$OUT" | tr '\n' ' ')"
 				t.Fatalf("a refused ship moved main on GitHub from %s to %s", foreign, got)
 			}
 			out = c.agentSh(se.ID, `
+galactus brief --small "a test" > /dev/null
 git add -A && git commit -q -m "Update the status" > /dev/null 2>&1
 galactus sync > /dev/null && git rebase -q origin/main; echo rebase_rc=$?
 echo head=$(git rev-parse HEAD)
@@ -424,6 +430,7 @@ echo branch=$(git rev-parse --abbrev-ref HEAD)
 git merge-base --is-ancestor `+head+` HEAD && echo has_commit=yes
 echo scratch=$(cat scratch.txt)
 echo work=$(cat work.txt)
+galactus brief --small "a test" > /dev/null
 echo "finished by codex" >> work.txt
 git add -A && git commit -q -m "Finish the work"
 URL=$(galactus pr --title "The work" --body "Started by one agent, finished by another."); echo pr_rc=$?
@@ -486,6 +493,7 @@ func TestAITracesOnPullRequest(t *testing.T) {
 		se := c.startSession(core.StartSession{ProjectID: p.ID, Prompt: "say:ready"})
 		c.waitSettled(se.ID, 0, turnTimeout)
 		out := c.agentSh(se.ID, `
+galactus brief --small "a test" > /dev/null
 echo x > traced.txt
 git add -A && git commit -q -m "Add a file
 
@@ -559,6 +567,48 @@ echo noaccount_rc=$?
 	}
 	if out := c.agentSh(se.ID, "cat shared.txt"); !strings.Contains(out, "from-the-parent") {
 		t.Errorf("the parent's working tree after its delegates were closed: %s", out)
+	}
+}
+
+// Work goes out only when its meaning was written down and an agent that did
+// not build it has checked it (D127). The checker is the stand-in too: it
+// obeys the user's words, which it is given.
+func TestCheckedWork(t *testing.T) {
+	s := newStack(t, Opts{})
+	c := s.login()
+	c.addAccount(core.AgentClaude, "one")
+	p := c.createProject(core.CreateProject{Name: "Checked", CreateRemote: true})
+	se := c.startSession(core.StartSession{ProjectID: p.ID, Prompt: "say:ready"})
+	c.waitSettled(se.ID, 0, turnTimeout)
+	out, _ := shOutput(c.send(se.ID, shPrompt(`
+seq 1 60 > big.txt; echo "- built" >> docs/STATUS.md; git add -A; git commit -q -m "feat: big"
+galactus ship > o 2>&1; echo no_brief=$?; echo "no_brief_msg=$(tr '\n' ' ' < o)"
+galactus brief --small "tiny" > /dev/null; galactus ship > o 2>&1; echo small=$?; echo "small_msg=$(tr '\n' ' ' < o)"
+galactus brief --goal "Count to sixty" > o 2>&1; echo half=$?; echo "half_msg=$(tr '\n' ' ' < o)"
+galactus brief --goal "Count to sixty" --expects "in order" --annoys "gaps" --example "line 7 => 7" > /dev/null; echo brief=$?
+galactus ship > o 2>&1; echo unchecked=$?; echo "unchecked_msg=$(tr '\n' ' ' < o)"
+rm -f o
+galactus brief | sed -n 's/^account */account=/p'
+galactus check > ../check.out 2>&1; echo check=$?; echo "check_msg=$(tr '\n' ' ' < ../check.out)"
+galactus ship > /dev/null 2>&1; echo ship=$?
+echo head=$(git rev-parse HEAD)
+`)+" say:Verdict:_pass"))
+	for key, want := range map[string]string{"no_brief": "2", "small": "2", "half": "2", "brief": "0", "unchecked": "2", "check": "0", "ship": "0"} {
+		if field(out, key) != want {
+			t.Errorf("%s exits %s, want %s", key, field(out, key), want)
+		}
+	}
+	for key, want := range map[string]string{"no_brief_msg": "galactus brief", "small_msg": "no small change", "half_msg": "--expects", "unchecked_msg": "galactus check",
+		"check_msg": "how you understood", "account": "claude"} {
+		if !strings.Contains(field(out, key), want) {
+			t.Errorf("%s: %q lacks %q", key, field(out, key), want)
+		}
+	}
+	if t.Failed() {
+		t.Log(out)
+	}
+	if got := s.gh.rev(p.GitHubRepo, "main"); got != field(out, "head") {
+		t.Errorf("main is at %s", got)
 	}
 }
 

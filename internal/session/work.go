@@ -439,7 +439,7 @@ The user's own words, oldest first:
 	}
 	b.WriteString(`1. Before you look at the change, decide from the user's words alone what they want to achieve, what they would take for granted without saying it, and what would annoy them. "galactus brief" lists their accounts, machines and clusters.
 2. Try the examples on the result. Run it, or the part that decides, where that is possible (heavy things with "galactus run"); follow the code by hand where it is not. The examples come from the builder: add one to three of your own from the user's real situation, among them an awkward one with very unequal, missing or unknown values. Would a reasonable person call a result stupid?
-3. Look for where the wording is met and the purpose is not, and for what was quietly weakened: off by default, only for one provider or platform, a step left to the user, a part that is missing, something that is said to work and does not. Such a limit is a finding if nothing the user reads names it.
+3. Look for where the wording is met and the purpose is not, and for what was quietly weakened: off by default, only for one provider or platform, a step left to the user, a part that is missing, something that is said to work and does not. That is a finding if nothing the user reads names it.
 4. Commit messages, comments and documents are claims, not evidence.
 
 Spend effort in proportion to the change. Report only what the user would mind, not style and not work nobody asked for. Do not change files of the working tree, do not commit, ship or deploy, and do not ask the user.

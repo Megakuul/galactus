@@ -420,12 +420,13 @@ func TestMemoryFollowUp(t *testing.T) {
 	h.send(s.ID, "say:nothing")
 	h.waitEvent(s.ID, mark, core.EventAssistant, "nothing")
 	h.waitState(s.ID, core.SessionIdle)
-	// Code and memory changed together: no reminder.
+	// Code and memory changed together: only the brief is missing.
 	mark = h.lastSeq(s.ID)
 	h.send(s.ID, "write:other.go write:docs/STATUS.md say:both")
 	h.waitEvent(s.ID, mark, core.EventAssistant, "both")
+	h.waitEvent(s.ID, mark, core.EventUser, "galactus brief")
 	h.waitState(s.ID, core.SessionIdle)
-	if n := h.count(s.ID, core.EventUser, `"auto":true`); n != 1 {
+	if n := h.count(s.ID, core.EventUser, `"auto":true`); n != 2 {
 		t.Fatalf("%d reminders after turns that need none:\n%s", n, h.dump(s.ID))
 	}
 

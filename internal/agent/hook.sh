@@ -56,7 +56,9 @@ check() {
 $(git diff --name-only "$before" "$after" 2>/dev/null)
 LIST
 	if [ "$other" = 1 ] && [ -e "$state/brief-due" ] && [ ! -e "$state/brief-nagged" ]; then
+		# One reminder per turn: this one names the memory too.
 		: >"$state/brief-nagged"
+		: >"$state/nagged"
 		echo brief
 	elif [ "$other" = 1 ] && [ "$memory" = 0 ] && [ ! -e "$state/nagged" ]; then
 		: >"$state/nagged"

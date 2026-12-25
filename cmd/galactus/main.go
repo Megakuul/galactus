@@ -50,7 +50,8 @@ SHOWING RESULTS
   artifact PATH, artifacts   give the user a file to download; list them
 SHIPPING
   sync                       fetch the default branch to merge or rebase onto
-  check, ship [--title T]    somebody else checks it; land it on main or as a PR
+  check                      have the work checked by somebody else, then ship
+  ship [--title T], pr       land commits: on the default branch or as a PR
   delegate [--agent A] TASK  isolated task or second opinion by another agent
 DEPLOYING
   clusters                   where this project can be deployed, what runs there
@@ -76,7 +77,6 @@ RUN
   says for what; --queue-timeout 5m gives up with exit 75.
 
 EXAMPLES
-  galactus run -- go test ./...
   JOB=$(galactus run --detach -C web -- npm run dev -- --port 3000)
   galactus preview --job "$JOB" --port 3000
   galactus run -- make release && galactus fetch dist/app && galactus artifact dist/app
@@ -85,8 +85,8 @@ EXAMPLES
 
 RULES
   Ask the user for product decisions with several reasonable answers,
-  missing credentials, irreversible steps, machines that are off; not for
-  what you can find out or decide yourself. Prefer --no-wait and go on.
+  missing credentials, irreversible steps, machines that are off, not for
+  what you can find out or decide. Prefer --no-wait and go on.
   What runs in a cluster has real data and real users: deploy when the task
   says so, never to experiment. A version that is not healthy is taken back
   by itself. Only the user can restore a backup.

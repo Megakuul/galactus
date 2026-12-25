@@ -37,7 +37,7 @@ mkdir -p $P && head -c 5000000 /dev/zero > $P/bin && chmod 444 $P/bin && chmod 5
 		return i
 	}
 	shipped := add(`
-echo one > one.txt && echo one >> docs/STATUS.md && git add -A && git commit -q -m "Add one" && galactus ship
+galactus brief --small one > /dev/null && echo one > one.txt && echo one >> docs/STATUS.md && git add -A && git commit -q -m "Add one" && galactus ship
 `)
 	forgotten := add(`
 echo two > two.txt && echo two >> docs/DECISIONS.md && git add -A && git commit -q -m "Add two"

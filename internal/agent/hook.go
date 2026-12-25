@@ -28,7 +28,8 @@ const MemoryReminder = "Before you stop: this turn changed files in the reposito
 // the user really wants").
 const BriefReminder = "Before you stop: you changed files for a message of the user, but did not file how you understood it. " +
 	"Do it now with `galactus brief` (see `galactus brief --help`; `--small` for a tiny change, `--same` if the message belongs to the brief you filed). " +
-	"Play the examples through against what you built, and change it where the result is not what a reasonable person would expect."
+	"Play the examples through against what you built, and change it where the result is not what a reasonable person would expect. " +
+	"Then bring the project memory (docs/STATUS.md and the others) up to date if you have not, and commit."
 
 // briefDenied is the answer to an edit before that.
 const briefDenied = "Not yet: first work out what the user really wants and file it with `galactus brief` (`galactus brief --help`), then edit. " +
