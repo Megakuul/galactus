@@ -688,3 +688,10 @@ notifications about e.g. a question should disappear when I answered the questio
 deployments go when the matter is settled: in the console, as toasts and as
 system notifications, on other devices too (D126). Limits and what was tested
 are in `docs/STATUS.md`.
+
+### Written down as an idea, started 2026-12-25 (resync of all requirements)
+Add a "Resync requirements" button to every project. It starts one session that checks everything the user ever asked for in that project against what is really there, and finishes what is missing. (Collect from the documents, the ideas and all sessions, closed ones too; several subagents may check in parallel and trust no earlier "done"; fix, test and deliver what is missing; leave alone what other open sessions work on and what was declined or put off; ask short questions; show the result per requirement and what was never tried for real.)
+
+**Audit:** [x] The button on the project's page, the collected requests and the
+session's task (D127). Whether a real agent carries the task out well has not
+been seen. What was tested is in `docs/STATUS.md`.

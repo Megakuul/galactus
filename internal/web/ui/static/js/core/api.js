@@ -276,6 +276,8 @@ export const projects = {
   followChat: (id, onEvent, o) => lines('GET', `/projects/${e(id)}/chat/answer`, undefined, onEvent, o),
   stopChat: (id) => del(`/projects/${e(id)}/chat/answer`),
   clearChat: (id) => del(`/projects/${e(id)}/chat`),
+  /** Has a session check everything ever asked for in the project: {session, started}; not started when one is still at it. */
+  resync: (id) => post(`/projects/${e(id)}/resync`),
 };
 
 /** An audience profile with the instructions agents are given for it: {profile, instructions}. */

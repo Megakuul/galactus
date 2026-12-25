@@ -108,6 +108,7 @@ func (s *Server) routes() {
 	h("GET /projects/{id}/chat/answer", ruleOn(access.Project, access.Use), s.followProjectChat)
 	h("GET /projects/{id}/chat/files/{name}", ruleOn(access.Project, access.Use), s.projectChatFile)
 	h("DELETE /projects/{id}/chat/answer", ruleOn(access.Project, access.Use), s.stopProjectChat)
+	h("POST /projects/{id}/resync", ruleOn(access.Project, access.Use), s.resyncProject)
 	h("GET /projects/{id}/icon", ruleOn(access.Project, access.Read), s.projectIcon)
 	h("GET /projects/{id}/audience", ruleOn(access.Project, access.Read), s.projectAudience)
 	h("GET /audiences/{id}", ruleOpen, s.audience)

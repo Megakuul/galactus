@@ -1,0 +1,290 @@
+package session
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/megakuul/galactus/internal/core"
+)
+
+// Resync (decision D127): one session compares everything that was ever asked
+// for in a project with what is there and finishes what is missing. The
+// follow-up (followup.go) only has each session judge its own work.
+//
+// What users wrote is in the sessions, the questions and the ideas, which an
+// agent cannot reach, so it gets all of that as one file. Nothing of what
+// agents said about their own work is in it: they are not to be believed.
+
+const (
+	resyncTitle = "Resync requirements"
+	resyncFile  = "requests.md"
+	// resyncOpening begins the message of such a session. A later one leaves
+	// messages that begin like this out: nobody asked for anything in them.
+	resyncOpening = "Compare everything that was ever asked for in this project with what is really there, and finish what is missing."
+	// resyncText is how much of one message is handed over, in bytes. What
+	// is longer is mostly a pasted log.
+	resyncText = 32 << 10
+)
+
+// Resync starts the session. While an earlier one has not come to its end, it
+// returns that instead, with started false.
+func (m *Manager) Resync(ctx context.Context, projectID string) (s core.Session, started bool, err error) {
+	project, err := m.deps.Projects.Get(ctx, projectID)
+	if err != nil {
+		return s, false, err
+	}
+	if project.Archived {
+		return s, false, fmt.Errorf("%w: project %s is archived", core.ErrConflict, project.Slug)
+	}
+	m.resyncMu.Lock() // one session, not one per click
+	defer m.resyncMu.Unlock()
+	sessions, err := m.deps.Store.ListSessions(ctx, projectID)
+	if err != nil {
+		return s, false, err
+	}
+	for _, x := range sessions {
+		if x.State == core.SessionClosed || x.State == core.SessionIdle && x.QueuedMessages == 0 && !m.Continuing(x.ID) {
+			continue
+		}
+		meta, err := m.loadMeta(ctx, x.ID)
+		if err != nil {
+			return s, false, err
+		}
+		if meta.Resync {
+			return x, false, nil
+		}
+	}
+	requests, err := m.requests(ctx, project, sessions)
+	if err != nil {
+		return s, false, err
+	}
+	s, err = m.start(ctx, core.StartSession{
+		ProjectID: projectID,
+		Title:     resyncTitle,
+		Prompt:    resyncPrompt,
+		Files:     []core.InFile{{Name: resyncFile, Open: func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader(requests)), nil }}},
+	}, startAs{resync: true})
+	return s, err == nil, err
+}
+
+const resyncPrompt = resyncOpening + `
+
+The attached ` + resyncFile + ` is what Galactus knows of it: every idea, and every message and answer of a user in the sessions of this project, closed ones included. It is a record to check against, not a list of orders: a later message can change or take back an earlier one, and much of it was only a step on the way.
+
+1. Run ` + "`galactus sync`" + ` and bring in the default branch. Collect the requirements from docs/REQUIREMENTS.md, docs/REQUESTS.md, docs/IDEA.md and the whole of ` + resyncFile + `. Merge what is the same and keep the user's own words. Write every request that is in none of these documents into docs/REQUESTS.md (create it if it is missing). That list is what you work from: commit it early, and go back to it after an interruption.
+2. Check each requirement against the code and against what the program does when it runs. Do not trust a tick, a status or a "done" that an earlier session wrote, in the documents or in a commit. You may give parts of the list to several sub-agents that check at the same time; have them report what they looked at and what they ran, and change nothing.
+3. What is missing or only partly there: build it, test it and deliver it with ` + "`galactus ship`" + `, one requirement at a time, and correct its entry in the documents with it.
+4. Leave alone what another open session is working on (` + resyncFile + ` says which are open; ` + "`galactus sync`" + ` shows what they pushed) and what the user declined, took back or put off, such as ideas kept for later. Ideas nobody has started count as requirements unless they are kept for later.
+5. Where it is unclear what is wanted, or where a decision is the user's, ask one short question with ` + "`galactus ask --no-wait`" + ` and carry on with everything else. Do not ask again what is asked already.
+6. Add nothing that nobody asked for.
+
+When you are through, answer with a table of all requirements, one line each, with exactly one of these results:
+- done: it was there, and how you checked it
+- fixed now: what was missing, and the commit
+- waiting for the user: the question
+- not possible: why
+- left alone: put off or declined by the user, or being worked on in which session
+Below the table, say plainly what was never tried for real: what only tests, stand-ins or reading the code speak for.`
+
+// requests is everything users asked for in the project, as text.
+func (m *Manager) requests(ctx context.Context, p core.Project, sessions []core.Session) (string, error) {
+	ideas, err := m.deps.Inbox.Ideas(ctx, p.ID, false)
+	if err != nil {
+		return "", err
+	}
+	ideas = slices.DeleteFunc(slices.Clone(ideas), func(i core.Idea) bool { return i.ProjectID != p.ID })
+	slices.SortStableFunc(ideas, func(a, b core.Idea) int { return a.CreatedAt.Compare(b.CreatedAt) })
+	all, err := m.deps.Store.ListQuestions(ctx, p.ID, false)
+	if err != nil {
+		return "", err
+	}
+	questions := map[string][]core.Question{}
+	for _, q := range all {
+		if q.ProjectID == p.ID {
+			questions[q.SessionID] = append(questions[q.SessionID], q)
+		}
+	}
+	sessions = slices.Clone(sessions)
+	slices.SortStableFunc(sessions, func(a, b core.Session) int { return a.CreatedAt.Compare(b.CreatedAt) })
+	byID := map[string]core.Session{}
+	for _, s := range sessions {
+		byID[s.ID] = s
+	}
+
+	// What the guard kept from agents must not reach one this way.
+	g := m.deps.Guard
+	barred := map[string]bool{}
+	mayPass := func(author string) bool {
+		if g == nil || author == "" {
+			return true
+		}
+		b, known := barred[author]
+		if !known {
+			b = g.Barred(ctx, author)
+			barred[author] = b
+		}
+		return !b
+	}
+
+	var b strings.Builder
+	left := 0
+	fmt.Fprintf(&b, "# What was asked for in %s\n\nCollected by Galactus on %s; times are UTC. Quoted lines (>) are the words of users, or of an agent where it says so. Files they attached are not here.\n", oneLine(p.Name, 200), stamp(time.Now()))
+
+	b.WriteString("\n# Ideas\n")
+	for _, i := range ideas {
+		if !mayPass(i.UserID) {
+			left++
+			continue
+		}
+		state := "nobody has started it"
+		if i.SessionID != "" {
+			state = "given to a session that was deleted"
+			if s, ok := byID[i.SessionID]; ok {
+				state = fmt.Sprintf("given to the session %s %q", s.ID, oneLine(s.Title, 200))
+			}
+		} else if i.Hold {
+			state = "kept for later by the user"
+		}
+		fmt.Fprintf(&b, "\n## Idea %s, %s: %s\n\n%s", i.ID, stamp(i.CreatedAt), state, quoted(i.Text))
+		for _, f := range i.Files {
+			fmt.Fprintf(&b, "Attached: %s\n", oneLine(f.Name, 200))
+		}
+	}
+	if len(ideas) == 0 {
+		b.WriteString("\nNone.\n")
+	}
+
+	b.WriteString("\n# Sessions, oldest first\n")
+	for _, s := range sessions {
+		entries, skipped, err := m.asked(ctx, s, ideas, mayPass)
+		if err != nil {
+			return "", fmt.Errorf("reading session %s: %w", s.ID, err)
+		}
+		left += skipped
+		for _, q := range questions[s.ID] {
+			entries = append(entries, questionEntry(q))
+		}
+		delete(questions, s.ID)
+		slices.SortStableFunc(entries, func(a, b requestEntry) int { return a.at.Compare(b.at) })
+		if len(entries) == 0 && s.State == core.SessionClosed {
+			continue
+		}
+		state := "closed"
+		if s.State != core.SessionClosed {
+			state = "OPEN, " + stateWord(s) + ", branch " + s.Branch
+		}
+		fmt.Fprintf(&b, "\n## Session %s %q, started %s: %s\n", s.ID, oneLine(s.Title, 200), stamp(s.CreatedAt), state)
+		if s.HandoffFrom != "" {
+			fmt.Fprintf(&b, "\nIt continues the session %s.\n", s.HandoffFrom)
+		}
+		for _, e := range entries {
+			b.WriteString("\n" + e.text)
+		}
+	}
+
+	var orphans []requestEntry
+	for _, qs := range questions {
+		for _, q := range qs {
+			orphans = append(orphans, questionEntry(q))
+		}
+	}
+	if len(orphans) > 0 {
+		slices.SortFunc(orphans, func(a, b requestEntry) int { return cmp.Or(a.at.Compare(b.at), cmp.Compare(a.text, b.text)) })
+		b.WriteString("\n# Questions of sessions that were deleted\n")
+		for _, e := range orphans {
+			b.WriteString("\n" + e.text)
+		}
+	}
+	if left > 0 {
+		fmt.Fprintf(&b, "\n# Left out\n\n%d messages or ideas of users who are blocked, or that Galactus has not checked yet.\n", left)
+	}
+	return b.String(), nil
+}
+
+type requestEntry struct {
+	at   time.Time
+	text string
+}
+
+func questionEntry(q core.Question) requestEntry {
+	text := fmt.Sprintf("[%s] The agent asked:\n%s", stamp(q.AskedAt), quoted(q.Text))
+	if len(q.Options) > 0 {
+		text += "Choices: " + oneLine(strings.Join(q.Options, " | "), 1000) + "\n"
+	}
+	if !q.Answered {
+		return requestEntry{q.AskedAt, text + "Not answered.\n"}
+	}
+	return requestEntry{q.AskedAt, text + fmt.Sprintf("[%s] The user answered:\n%s", stamp(q.AnsweredAt), quoted(q.Answer))}
+}
+
+// asked is what users wrote in a session, and how much of it is left out.
+func (m *Manager) asked(ctx context.Context, s core.Session, ideas []core.Idea, mayPass func(string) bool) (out []requestEntry, left int, err error) {
+	meta, err := m.loadMeta(ctx, s.ID)
+	if err != nil {
+		return nil, 0, err
+	}
+	events, err := m.deps.Store.EventsOfKinds(ctx, s.ID, core.EventUser)
+	if err != nil {
+		return nil, 0, err
+	}
+	// The task of a delegate was written by the agent of another session.
+	task := meta.DelegateOf != ""
+	for _, e := range events {
+		var d struct {
+			Text      string `json:"text"`
+			By        string `json:"by"`
+			Auto      bool   `json:"auto"`
+			Synthetic bool   `json:"synthetic"`
+			Parent    string `json:"parent_tool_use_id"`
+		}
+		if json.Unmarshal(e.Data, &d) != nil || d.Auto || d.Synthetic || d.Parent != "" || strings.TrimSpace(d.Text) == "" || strings.HasPrefix(d.Text, resyncOpening) {
+			continue
+		}
+		if task {
+			task = false
+			continue
+		}
+		if !mayPass(d.By) {
+			left++
+			continue
+		}
+		text := quoted(d.Text)
+		for _, i := range ideas {
+			// One that started by itself is followed by Galactus's own words.
+			if idea := strings.TrimSpace(i.Text); i.SessionID == s.ID && idea != "" && (strings.TrimSpace(d.Text) == idea || i.Auto && strings.HasPrefix(strings.TrimSpace(d.Text), idea)) {
+				text = "(the idea " + i.ID + " above)\n"
+			}
+		}
+		out = append(out, requestEntry{e.Time, fmt.Sprintf("[%s] The user wrote:\n%s", stamp(e.Time), text)})
+	}
+	for _, q := range m.loadQueue(ctx, s.ID) {
+		if q.Auto || strings.TrimSpace(q.Text) == "" || strings.HasPrefix(q.Text, resyncOpening) || task {
+			continue
+		}
+		if g := m.deps.Guard; !mayPass(q.Author) || g != nil && !q.Checked && g.Checks(ctx, q.Author) {
+			left++
+			continue
+		}
+		what := "it waits in the session's queue"
+		if s.State == core.SessionClosed {
+			what = "it never reached the agent"
+		}
+		out = append(out, requestEntry{q.Time, fmt.Sprintf("[%s] The user wrote (%s):\n%s", stamp(q.Time), what, quoted(q.Text))})
+	}
+	return out, left, nil
+}
+
+func stamp(t time.Time) string { return t.UTC().Format("2006-01-02 15:04") }
+
+// quoted sets text apart from what Galactus says about it, so that headings
+// in it are not taken for those of the file.
+func quoted(text string) string {
+	text = strings.ToValidUTF8(clipMiddle(strings.TrimSpace(text), resyncText), "?")
+	return "> " + strings.ReplaceAll(text, "\n", "\n> ") + "\n"
+}
