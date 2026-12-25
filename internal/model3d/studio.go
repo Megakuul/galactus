@@ -74,11 +74,15 @@ func (s studioTask) String() string {
 	return string(b)
 }
 
+// errSeveral: Tripo itself does not take several pictures from this account.
+var errSeveral = fmt.Errorf("%w several pictures", ErrRefused)
+
 // Start orders from all pictures. Tripo's free plan takes only one, and a
-// refused order costs nothing: then the front has to do.
+// refused order costs nothing: then the front has to do. It does not when it is
+// Galactus that cannot fill in the tool: that is to be put right, not paid for.
 func (t *Studio) Start(ctx context.Context, token, id string, o Order) (task, note string, err error) {
 	task, err = t.order(ctx, token, id, o)
-	if err == nil || len(o.Pictures) == 1 || !errors.Is(err, ErrRefused) || errors.Is(err, errLater) || errors.Is(err, ErrBadToken) {
+	if !errors.Is(err, errSeveral) {
 		return task, "", err
 	}
 	o.Pictures = o.Pictures[:1]
@@ -88,7 +92,7 @@ func (t *Studio) Start(ctx context.Context, token, id string, o Order) (task, no
 	} else if ferr != nil {
 		return "", "", fmt.Errorf("%w; and from the front picture alone: %w", err, ferr)
 	}
-	return task, "made from the front picture alone, because Tripo did not take several (its free plan does not): " + err.Error(), nil
+	return task, "made from the front picture alone, because Tripo did not take several, as on its free plan: " + err.Error(), nil
 }
 
 func (t *Studio) order(ctx context.Context, token, id string, o Order) (string, error) {
@@ -96,9 +100,16 @@ func (t *Studio) order(ctx context.Context, token, id string, o Order) (string, 
 	if len(o.Pictures) > 1 {
 		name = "tripo_multiview_to_model"
 	}
+	// several marks a refusal that the front picture alone may get around.
+	several := func(err error) error {
+		if len(o.Pictures) > 1 && errors.Is(err, ErrRefused) && !errors.Is(err, errLater) && !errors.Is(err, ErrBadToken) {
+			return fmt.Errorf("%w: %w", errSeveral, err)
+		}
+		return err
+	}
 	tl, err := t.mcp.tool(ctx, token, name)
 	if err != nil {
-		return "", certain(err)
+		return "", several(certain(err))
 	}
 	q := studioQuality[o.Quality]
 	fine := o.Quality != Qualities[0] // what is paid extra must arrive
@@ -138,7 +149,7 @@ func (t *Studio) order(ctx context.Context, token, id string, o Order) (string, 
 	}
 	out, err := t.mcp.call(ctx, token, name, args)
 	if err != nil {
-		return "", err
+		return "", several(err)
 	}
 	task := findString(out, "task_id")
 	if task == "" {

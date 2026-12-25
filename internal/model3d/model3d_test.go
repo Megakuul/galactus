@@ -91,11 +91,13 @@ type studio struct {
 	orders   []string
 	byKey    map[string]string // idempotency key -> task
 	exports  int
+	wraps    int
 	down     int    // answers 503 this many times
 	cut      int    // takes orders without answering this many times
 	refuse   string // answers orders with this tool error
 	noExport string // and exports with this
 	onlyOne  bool   // takes no order with several pictures
+	badWrap  bool   // exports begin and then fail
 	status   string
 	revoked  string
 	verifier string // challenge of the login under way
@@ -233,6 +235,13 @@ func (f *studio) tool(name string, args map[string]any) any {
 		}
 		return obj{"content": []obj{{"type": "text", "text": `{"task":{"task_id":"` + f.byKey[id] + `","status":"submit"}}`}}}
 	case "tripo_get_model_task":
+		if args["task_id"] == "wrap" && f.badWrap {
+			f.wraps++
+			if f.wraps%2 == 1 {
+				return is(obj{"task": obj{"status": "running"}})
+			}
+			return is(obj{"task": obj{"status": "fail", "message": "not in your plan"}})
+		}
 		if args["task_id"] == "wrap" {
 			return is(obj{"task": obj{"status": "success", "export_id": "e1"}})
 		}
@@ -368,6 +377,49 @@ func TestModelLimit(t *testing.T) {
 	f.onlyOne, set.limit = true, 900
 	if m, err := s.Start(ctx, "p", "s", order("front", "left"), false); err != nil || !strings.Contains(m.Note, "front picture alone") || !strings.HasPrefix(f.orders[len(f.orders)-1], "tripo_image_to_model") {
 		t.Errorf("on the free plan: %+v %v", m, err)
+	}
+	// But nothing is paid for when it is Galactus that does not know the tool.
+	good := f.schemas["tripo_multiview_to_model"]
+	made := len(f.orders)
+	for _, schema := range []string{
+		`{"properties":{"images":{"type":"array"},` + wantsID + `}}`,
+		strings.Replace(good, `"required":[`, `"required":["consent",`, 1),
+	} {
+		f.schemas["tripo_multiview_to_model"] = schema
+		s.Tools(ctx)
+		if _, err := s.Start(ctx, "p", "s", order("front", "right"), false); err == nil || len(f.orders) != made || strings.Contains(err.Error(), "plan") {
+			t.Errorf("an unknown tool: %v, %d orders", err, len(f.orders)-made)
+		}
+	}
+	f.schemas["tripo_multiview_to_model"] = good
+	s.Tools(ctx)
+	fine := order("front", "right")
+	fine.Quality = "high" // there is no place for it
+	if _, err := s.Start(ctx, "p", "s", fine, false); err == nil || len(f.orders) != made {
+		t.Errorf("high quality without a place: %v", err)
+	}
+	// A file refused only after a while stops orders as well, and each new try
+	// to get it does not count as success.
+	f.onlyOne, f.badWrap = false, true
+	m, err := s.Start(ctx, "p", "s", order("front", "back"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m, err = s.Wait(ctx, "p", m.ID, time.Second); err != nil || m.State != Done || m.NoFile == "" {
+		t.Errorf("%+v %v", m, err)
+	}
+	made = len(f.orders)
+	for i := range 6 {
+		if _, err := s.Start(ctx, "p", "s", order("front", "left", "right"), i%2 == 1); !errors.Is(err, ErrUnavailable) || !strings.Contains(err.Error(), "not in your plan") || len(f.orders) != made {
+			t.Errorf("order %d after a refused file: %v", i, err)
+		}
+		if st, _ := s.Status(ctx); st.Error == nil {
+			t.Error("the card does not say so")
+		}
+		if rc, err := s.Open(ctx, "p", m.ID, false); err == nil {
+			rc.Close()
+			t.Error("a file nobody handed out")
+		}
 	}
 	if err := s.SetLimit(0); !errors.Is(err, core.ErrInvalid) {
 		t.Errorf("no limit: %v", err)

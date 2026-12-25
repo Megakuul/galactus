@@ -81,8 +81,8 @@ type Model struct {
 	CreatedAt time.Time `json:"created_at"`
 	// Note: it is made otherwise than it was ordered.
 	Note string `json:"note,omitempty"`
-	// NoFile is why the service does not hand out the file of a model that is
-	// done.
+	// NoFile is why the service did not hand out the file of a model that was
+	// done, until it does.
 	NoFile string `json:"no_file,omitempty"`
 
 	// Reused: this order was there already and cost nothing more.
@@ -331,7 +331,7 @@ func (e *noFile) Unwrap() error { return ErrUnavailable }
 
 func withoutFile(all []Model, since time.Time) *Model {
 	for i, m := range all {
-		if m.State == Done && m.NoFile != "" && m.CreatedAt.After(since) {
+		if m.NoFile != "" && m.CreatedAt.After(since) {
 			return &all[i]
 		}
 	}
@@ -479,8 +479,10 @@ func (s *Service) refresh(ctx context.Context, m Model) (Model, Progress, error)
 	if p.Credits >= 0 {
 		m.Credits = p.Credits
 	}
-	m.NoFile = ""
-	if p.State == Done && p.URL == "" {
+	switch { // another try that is under way settles nothing
+	case p.URL != "":
+		m.NoFile = ""
+	case p.State == Done:
 		m.NoFile = p.Message
 	}
 	if m.State != was.State || m.NoFile != was.NoFile || m.Credits != was.Credits {
