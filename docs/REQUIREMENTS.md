@@ -271,6 +271,11 @@ Added 2026-12-21 for single servers ("targets"), which D92 removed on
   does not go through the control plane. The login stays the default, a service
   can be opened to everyone, and addresses from before keep leading to the
   project. **Met** (D113) in the VM test; see STATUS for what was not tried.
+- R10.11 (2026-12-24) The servers of a cluster update their base system from
+  the upstream of their flake by themselves, without disturbing services, and
+  go back when an update does not work. **Met** (D125). A server installed
+  before that needs one update by hand. For a new kernel they restart at night,
+  one at a time.
 
 Not in the first version: GitOps pull, running a deployment on a reserved
 slice of a node, custom deploy scripts, building on a node.

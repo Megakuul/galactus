@@ -26,10 +26,14 @@ func (s *server) seedClusters(ago func(time.Duration) time.Time) {
 	const day = 24 * time.Hour
 	machine := func(cluster, id, host, address, key string, mb int, age, seen time.Duration) core.ClusterMachine {
 		return core.ClusterMachine{ID: id, ClusterID: cluster, Name: id, Host: host, Port: 22, KeyID: key, HostKey: fakeHostKey(), Address: address,
-			System: "x86_64-linux", MemoryMB: mb, CreatedAt: ago(age), Reachable: true, LastSeen: ago(seen)}
+			System: "x86_64-linux", MemoryMB: mb, CreatedAt: ago(age), Reachable: true, LastSeen: ago(seen), Update: core.SystemUpdateOn}
 	}
 	gone := machine(hetzer, "node-3", "198.51.100.13", "10.87.0.3", "key-hetzner", 3200, 20*day, 26*time.Minute)
 	gone.Reachable, gone.Error = false, "ssh: connect to host 198.51.100.13 port 22: Connection timed out"
+	node2 := machine(hetzer, "node-2", "198.51.100.12", "10.87.0.2", "key-hetzner", 7300, 20*day, 9*time.Second)
+	node2.Update = core.SystemUpdateRestart
+	stage := machine(staging, "stage-1", "198.51.100.40", "10.87.0.1", "key-deploy", 3200, 10*day, 7*time.Second)
+	stage.Update = core.SystemUpdateOff
 	service := func(cluster, id, project, name, machine, commit string, port int, spec core.ClusterServiceSpec) core.ClusterService {
 		spec.Package, spec.Command, spec.HealthSeconds = name, []string{"bin/" + name}, 60
 		url := ""
@@ -51,7 +55,7 @@ func (s *server) seedClusters(ago func(time.Duration) time.Time) {
 	s.clusters[hetzer] = &core.ClusterView{
 		Cluster: core.Cluster{ID: hetzer, Name: "hetzer", CreatedAt: ago(20 * day)},
 		Machines: []core.ClusterMachine{machine(hetzer, "node-1", "198.51.100.11", "10.87.0.1", "key-hetzner", 3200, 20*day, 9*time.Second),
-			machine(hetzer, "node-2", "198.51.100.12", "10.87.0.2", "key-hetzner", 7300, 20*day, 9*time.Second), gone},
+			node2, gone},
 		Services: []core.ClusterService{
 			service(hetzer, "svc-orbit-web", "orbit-notes", "web", "node-1", "9d1b55e03c6f", 20000, core.ClusterServiceSpec{MemoryMB: 512, Domains: []string{"notes.example.org", "www.notes.example.org"}, HealthPath: "/healthz"}),
 			db,
@@ -61,7 +65,7 @@ func (s *server) seedClusters(ago func(time.Duration) time.Time) {
 	}
 	s.clusters[staging] = &core.ClusterView{
 		Cluster:  core.Cluster{ID: staging, Name: "staging", Domain: stagingDomain, CreatedAt: ago(10 * day)},
-		Machines: []core.ClusterMachine{machine(staging, "stage-1", "198.51.100.40", "10.87.0.1", "key-deploy", 3200, 10*day, 7*time.Second)},
+		Machines: []core.ClusterMachine{stage},
 		Services: []core.ClusterService{
 			service(staging, "svc-stage-web", "orbit-notes", "web", "stage-1", "a41c9e7d02b6", 20000, core.ClusterServiceSpec{MemoryMB: 512, Domains: []string{"staging.notes.example.org"}, HealthPath: "/healthz"}),
 			service(staging, "svc-stage-sync", "orbit-notes", "sync", "stage-1", "a41c9e7d02b6", 20001, core.ClusterServiceSpec{MemoryMB: 512, Persistent: true}),
@@ -92,7 +96,7 @@ func (s *server) publishClusters() { s.publish(core.TopicClusters, s.clusterList
 func (s *server) joinCluster(c *core.ClusterView, name, host, key string) core.ClusterMachine {
 	now := time.Now().UTC()
 	m := core.ClusterMachine{ID: core.NewID(), ClusterID: c.ID, Name: name, Host: host, Port: 22, KeyID: key, HostKey: fakeHostKey(),
-		Address: fmt.Sprintf("10.87.0.%d", len(c.Machines)+1), System: "x86_64-linux", MemoryMB: 3200, CreatedAt: now, Reachable: true, LastSeen: now}
+		Address: fmt.Sprintf("10.87.0.%d", len(c.Machines)+1), System: "x86_64-linux", MemoryMB: 3200, CreatedAt: now, Reachable: true, LastSeen: now, Update: core.SystemUpdateOn}
 	c.Machines = append(c.Machines, m)
 	s.addAudit(c.ID, "", "", "join", name+" ("+host+")", "joined", now)
 	s.publishClusters()

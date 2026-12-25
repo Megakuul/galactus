@@ -672,9 +672,18 @@ if a session gets closed or blocked questions should disappear from teh home scr
 **Audit:** [x] Questions of closed sessions, and of sessions whose user is
 blocked, are no longer listed (D123). What was tested is in `docs/STATUS.md`.
 
+### Written down as an idea, started 2026-12-24 (updates of the cluster servers)
+Ensure that galactus deployment cluster nodes are automatically updated from upstream version of their nix flake
+
+**Audit:** [x] They follow their flake at night, wait for deployments and
+backups, and go back when something does not run afterwards (D125,
+`docs/cluster.md`, "Updates of the servers"). Servers installed before need the
+command there once. For a new kernel they restart at night, as the owner
+answered. What was tested is in `docs/STATUS.md`.
+
 ### Written down as an idea, started 2026-12-25 (domains behind Cloudflare)
 deployment if I point my domain at the records of the hetzner nodes something weird happens: it reports points elsewhere BUT... i point it to cloudflare proxy... the check is to simple there... ti must check if it can get a letsencrypt http01 request to check if it can get a certificate not otherwise
 
 **Audit:** [x] Each address of a domain is asked what Let's Encrypt asks, and
-that alone decides (D125, `docs/cluster.md`, "Domains"). [ ] Not yet used with
+that alone decides (D126, `docs/cluster.md`, "Domains"). [ ] Not yet used with
 the real Cloudflare. What was tested is in `docs/STATUS.md`.
