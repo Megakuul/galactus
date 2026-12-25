@@ -892,8 +892,8 @@ Behaviour in `docs/cluster.md`, code in `internal/deploy`.
   to be saved.
 - **Proof:** **Test connection** names the missing permission; **Test the
   recovery** says "It can be restored: 12 projects, 340 sessions".
-- **Built:** yes. **Stand-ins:** yes. **For real:** the storage yes; the
-  test of the recovery and a restore of Galactus no.
+- **Built:** yes. **Stand-ins:** yes. **For real:** the storage and the
+  test of the recovery yes ("It can be restored"); a restore of Galactus no.
 
 ### R10.9 One action to deploy
 

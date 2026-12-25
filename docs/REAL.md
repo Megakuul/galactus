@@ -20,7 +20,7 @@ tried for real).
 | # | Feature | State | Seen, and what is missing |
 |---|---|---|---|
 | | **Data is lost or somebody gets in** | | |
-| 1 | Restoring Galactus itself from its backup | built | A virtual machine only. 2026-12-25: its owner thinks it would work; nobody has shown it. The console can test it now. Without it, a dead server loses every project's history, keys and logins. [Checklist 1](#what-only-the-user-can-do) |
+| 1 | Restoring Galactus itself from its backup | partly | 2026-12-25: its owner ran **Test the recovery** on the real server: "It can be restored", so the newest backup was read to its end from the real storage and its database opened. Not seen: a restore onto another server, which only a virtual machine has done |
 | 2 | Restoring the data of a deployed service | partly | 2026-12-25, `hetzer`: its owner restored the test service, thinks that it worked, and removed it. Nothing showed the restore, so nobody can say for sure. Not seen: the steps and the result the console shows since. [Checklist 2](#what-only-the-user-can-do) |
 | 3 | Backing up the data of deployed services | seen | 2026-12-25, `hetzer`: before each deployment, before a version that failed, and by `galactus backup`; listed again from the real storage. Not seen: the nightly run |
 | 4 | Deleting a project for good, isolated projects | built | Tests look for traces on the server and in the CLIs' directories (D105). Not seen: real subscriptions, a machine that was away |
@@ -89,18 +89,16 @@ tried for real).
 | `linus.macmini` | `d407fb9`, with the cleanup | changed to it by itself |
 | `thebeast` | `a3874e5`, of the same day | the NixOS timer works |
 | `linus.laptop.nix` | `1728817`, with the cleanup | changed to it by itself, twice that day. It was full, and cleaned itself up at 16:58 UTC |
-| `linus.desktop.home` | `e70e798`, of 2026-12-23 | 97 % full, 14 GB free. Does not update itself, so no cleanup: [checklist 5](#what-only-the-user-can-do) |
+| `linus.desktop.home` | `e70e798`, of 2026-12-23 | 34 GB free at 22:03 UTC, after its garbage was deleted by hand with its owner's consent. Installed with `nix run … setup` before helpers updated themselves, so no cleanup by itself: [checklist 5](#what-only-the-user-can-do) |
 
 ## What only the user can do
 
 In this order; each takes a few minutes. Tell a session what happened, or change
 the row above.
 
-1. **Prove the backup of Galactus itself.** Settings > Backups > Galactus itself >
-   **Test the recovery**, and type the recovery password from where you keep it, so
-   that it is tested too. It must end with "It can be restored" and about as many
-   projects as you have. Then **If this server is lost…** > **Save as a file**, next
-   to the password.
+1. **Be ready for a lost server.** The backup of Galactus itself was tested on
+   2026-12-25. Settings > Backups > Galactus itself > **If this server is lost…** >
+   **Save as a file**, next to the recovery password. Test the recovery again now and then.
 2. **The next time you restore a service**, watch the window: it must go through the
    steps and end with "has the data from …". Nothing to do before; the test service
    is gone.
@@ -109,11 +107,10 @@ the row above.
    Codex. It must go on with the same work, and queued messages must still be there.
 4. **When a usage limit comes by itself**, leave it alone. The session
    must say when it continues, and do so without you.
-5. **Machines.** `linus.desktop.home`: update the `galactus` input of its NixOS flake
-   (`nix flake update galactus`) and rebuild; its helper is from 2026-12-23 and does
-   not clean up its disk.
-   `thebeast`: `sudo nix-store --verify --check-contents --repair`; its Nix store
-   has damaged links, which can mean a failing disk (`smartctl -a`).
+5. **Machines.** `linus.desktop.home`, once, as the normal user:
+   `nix run --refresh github:megakuul/galactus#galactus-node -- setup`. Its helper is
+   not part of the NixOS configuration, so a rebuild does not change it. It updates
+   itself and cleans up from then on.
 6. **Phone.** Open the console on the phone (iPhone: add it to the home screen
    first), Profile > Notifications > on, lock the phone, and let a session ask
    something. The notification must come, open the question when tapped, and go

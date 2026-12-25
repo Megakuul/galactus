@@ -782,8 +782,11 @@ Built on 2026-12-25.
 - Both flows in headless Chromium against the demo server, wide and phone-sized,
   with a restore that fails and a password that is wrong.
 
-Not run: **a real server**, a real storage, a large backup, and a restore watched
-in the real console.
+- On the real server, by its owner, 2026-12-25: **Test the recovery** ended with "It
+  can be restored".
+
+Not run: a restore of a service watched in the real console, and one of Galactus
+onto another server.
 
 ### Locked backup repositories: what was run
 

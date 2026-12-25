@@ -846,6 +846,6 @@ not picked by the user: nobody was watching.
   could simplify that"
 
 **Audit:** [b] A restore shows its steps, how long it takes and how it ended, in a
-window, in the service's row and as a notification (D150). [b] Settings > Backups:
-**Test the recovery** and **If this server is lost…**. Neither was used on the real
-server yet.
+window, in the service's row and as a notification (D150). Not used on the real
+server yet. [x] Settings > Backups: **Test the recovery** and **If this server is
+lost…**. Seen 2026-12-25: the owner ran the test, "It can be restored".
