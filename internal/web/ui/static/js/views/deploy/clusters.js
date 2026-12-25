@@ -15,6 +15,7 @@ import { installList, openMachineInstall } from '../machine.js';
 import { deploymentPath, inProgress, loadError, openDeploySheet, passkeyHint, rollback, textInput, checkedField } from './shared.js';
 import { openAudit } from './audit.js';
 import { dnsSection } from './dns.js';
+import { domainList } from './domains.js';
 
 const MB = 1024 * 1024;
 const mem = (mb) => fmtBytes(mb * MB);
@@ -258,7 +259,8 @@ function serviceRow() {
   const meta = h('div', { class: 'dp-dep-meta' });
   const problem = h('p', { class: 'dp-dep-err small', hidden: true });
   const access = h('div', { class: 'dp-access', hidden: true });
-  const el = h('div', { class: 'dp-dep' }, top, meta, access, problem);
+  const domains = domainList();
+  const el = h('div', { class: 'dp-dep' }, top, meta, domains, access, problem);
   let v = null;
   const open = toggle(false, (on, input) => publish(v, on, input), 'Public');
   const more = iconButton('more', 'Actions for this service', { small: true, onclick: () => menu(more, [
@@ -271,22 +273,19 @@ function serviceRow() {
   let sig = '';
   el.update = (next) => {
     v = next;
-    const s = JSON.stringify([v.name, v.state, v.moving, v.machine_id, machineName(v), v.spec, v.url, v.address_error, v.published, v.move_error]);
+    domains.update(v);
+    const s = JSON.stringify([v.name, v.state, v.moving, v.machine_id, machineName(v), v.spec, v.url, v.published, v.move_error]);
     if (s === sig) return;
     sig = s;
     mount(top, h('span', { class: 'dp-dep-name truncate grow' }, v.name), pill(...serviceState(v)), more);
     mount(meta, tag(machineName(v), { icon: 'production', title: 'The machine it runs on' }), h('span', { class: 'num' }, mem(v.spec.memory_mb)),
-      v.spec.persistent ? tag('keeps data', { icon: 'database' }) : null,
-      v.url ? h('a', { href: v.url, target: '_blank', rel: 'noopener' }, v.url.replace(/^https?:\/\//, '')) : null,
-      (v.spec.domains || []).map((d) => h('a', { href: `https://${d}`, target: '_blank', rel: 'noopener' }, d)));
+      v.spec.persistent ? tag('keeps data', { icon: 'database' }) : null);
     access.hidden = !v.url;
     open.input.checked = !!v.published;
     open.input.setAttribute('aria-label', `Public: everyone can open ${v.name}`);
     mount(access, h('div', { class: 'grow' }, h('b', null, 'Public'), h('span', { class: 'muted' }, v.published ? 'Everyone can open the address' : 'The address needs a Galactus login')), open);
-    const problems = [v.move_error ? `It could not be moved: ${v.move_error}` : '',
-      v.address_error ? `No certificate for its address under ${clusterOf(v).domain}: ${v.address_error}` : ''].filter(Boolean);
-    problem.hidden = !problems.length;
-    problem.textContent = problems.join(' ');
+    problem.hidden = !v.move_error;
+    problem.textContent = v.move_error ? `It could not be moved: ${v.move_error}` : '';
   };
   return el;
 }

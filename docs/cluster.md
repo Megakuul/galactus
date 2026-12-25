@@ -271,6 +271,22 @@ certificate per project, however many servers you have; Let's Encrypt gives out
 50 new ones per week for a registered domain. They are renewed when a third of
 their life is left. After an order that failed, it waits between 15 minutes and three hours. Port 80 has to be open.
 
+**When an address does not work**, open **Check** or **Fix** next to it, on the
+service or on the page of a deployment. Galactus looks at it from outside, one step after the other: the DNS record, whether requests
+arrive at the cluster, and the certificate visitors get. Each step says what is
+wrong and what to do, with the records to create. When the address only waited for the DNS, its
+certificate is ordered right after the check.
+
+- **Order certificate now** and **Reissue certificate** do not wait for the next
+  attempt. To stay within what the certificate authority allows, a certificate younger than
+  36 hours is not replaced, and after four refusals within an hour you have to wait.
+  The old certificate stays in use until there is a new one.
+- **A proxy or load balancer in front** (Cloudflare, for example) is fine as long as requests
+  over plain HTTP, port 80, arrive at the servers. One that sends visitors
+  on to HTTPS itself has to leave out `/.well-known/acme-challenge/`, or there is never a first certificate.
+- Domains of your own can be checked too, but not reissued: their server
+  orders those certificates itself, also when the check opens the domain.
+
 **The login.** A server sends the headers of each request to the control plane
 (`public_url`), which says whether the browser is logged in. Bodies and answers
 do not go there. So the servers must reach the control plane, and while it is

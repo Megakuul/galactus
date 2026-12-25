@@ -270,6 +270,12 @@ func (f fakeClusters) MoveService(_ context.Context, id string, r core.MoveReque
 func (f fakeClusters) PublishService(_ context.Context, id string, public bool) error {
 	return f.rec.call("Cluster.Publish %s %t", id, public)
 }
+func (f fakeClusters) CheckDomain(_ context.Context, id, domain string) (core.DomainCheck, error) {
+	return core.DomainCheck{Domain: domain}, f.rec.call("Cluster.Check %s %s", id, domain)
+}
+func (f fakeClusters) ReissueCertificate(_ context.Context, id string) error {
+	return f.rec.call("Cluster.Reissue %s", id)
+}
 func (f fakeClusters) RemoveService(_ context.Context, id string) error {
 	return f.rec.call("Cluster.RemoveService %s", id)
 }

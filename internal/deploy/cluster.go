@@ -207,6 +207,7 @@ func (s *Service) Clusters(ctx context.Context) ([]core.ClusterView, error) {
 				v.Services[i].URL = s.urlLocked(a)
 				if d := s.domains[a.ClusterID]; d != "" {
 					v.Services[i].AddressError = s.certTries[a.Name+"."+d].err
+					v.Services[i].Certificate = s.certificateLocked(a.Name + "." + d)
 				}
 				v.Services[i].Published = a.Public == v.Services[i].Name
 			}

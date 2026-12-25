@@ -265,6 +265,13 @@ pkgs.testers.runNixOSTest {
           seen = {control.succeed(at(name, "/", "-o /dev/null -w '%{certs}'")) for name in servers}
           assert len(seen) == 1 and "Pebble Intermediate" in seen.pop(), seen
 
+          # The check of the console sees all of that. Nobody trusts Pebble.
+          check = json.loads(control.succeed("curl -sSf http://127.0.0.1:8080/check/web/demo.apps.test"))
+          print(check)
+          assert [s["state"] for s in check["steps"]] == ["ok", "ok", "failed"], check
+          assert "Pebble" in check["certificate"]["issuer"] and "trust" in check["steps"][2]["detail"], check
+          assert "is new" in control.succeed("curl -sS http://127.0.0.1:8080/reissue/web")
+
           # Behind the login, which is at the control plane.
           page = "-H 'Accept: text/html'"
           for name in servers:

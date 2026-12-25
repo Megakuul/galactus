@@ -59,6 +59,7 @@ func (s *server) seedClusters(ago func(time.Duration) time.Time) {
 			service(hetzer, "svc-galactus-docs", "galactus", "docs", "node-2", "3f9a2c1b88d0", 20003, core.ClusterServiceSpec{MemoryMB: 128, Domains: []string{"docs.galactus.example.org"}}),
 		},
 	}
+	defer s.seedCertificates(ago)
 	s.clusters[staging] = &core.ClusterView{
 		Cluster:  core.Cluster{ID: staging, Name: "staging", Domain: stagingDomain, CreatedAt: ago(10 * day)},
 		Machines: []core.ClusterMachine{machine(staging, "stage-1", "198.51.100.40", "10.87.0.1", "key-deploy", 3200, 10*day, 7*time.Second)},
@@ -68,6 +69,67 @@ func (s *server) seedClusters(ago func(time.Duration) time.Time) {
 			service(staging, "svc-stage-viewer", "pathtracer", "viewer", "stage-1", "c8e2f1a09b34", 20002, core.ClusterServiceSpec{MemoryMB: 256, Domains: []string{"viewer.example.org"}}),
 		},
 	}
+}
+
+// seedCertificates: the address of one project has its certificate, that of
+// the other waits for the DNS.
+func (s *server) seedCertificates(ago func(time.Duration) time.Time) {
+	for i := range s.clusters[staging].Services {
+		v := &s.clusters[staging].Services[i]
+		if v.URL == "" {
+			continue
+		}
+		v.Certificate = fakeCertificate(strings.TrimPrefix(v.URL, "https://"), ago(9*24*time.Hour))
+		if v.ProjectID == "pathtracer" {
+			v.AddressError = v.Certificate.Domain + " has no DNS record. Point *." + stagingDomain + " to every server of the cluster, and open their port 80"
+			v.URL = "https://" + v.ProjectID + "." + previewDomain
+			v.Certificate = &core.AddressCertificate{Domain: v.Certificate.Domain, State: core.CertificateWaiting, Error: v.AddressError}
+		}
+	}
+}
+
+func fakeCertificate(domain string, from time.Time) *core.AddressCertificate {
+	return &core.AddressCertificate{Domain: domain, State: core.CertificateValid, Issuer: "Let's Encrypt", StartsAt: from, EndsAt: from.Add(90 * 24 * time.Hour)}
+}
+
+// fakeCheck: an address is as its certificate says; domains of the user's own
+// are behind a proxy, or have no server that answers, by turns.
+func fakeCheck(c *core.ClusterView, v *core.ClusterService, domain string) core.DomainCheck {
+	now := time.Now().UTC()
+	out := core.DomainCheck{Domain: domain, Record: domain, Records: fakeDNS(c).Records, Addresses: []string{}, CheckedAt: now}
+	add := func(name string, state core.CheckState, detail, hint string) {
+		out.Steps = append(out.Steps, core.CheckStep{Name: name, State: state, Detail: detail, Hint: hint})
+	}
+	served := func() {
+		out.Certificate = &core.ServedCertificate{Issuer: "Let's Encrypt", StartsAt: now.Add(-9 * 24 * time.Hour), EndsAt: now.Add(81 * 24 * time.Hour)}
+		add(core.CheckCertificate, core.CheckOK, "Visitors get a valid certificate from Let's Encrypt.", "")
+	}
+	own := v.Certificate == nil || v.Certificate.Domain != domain
+	if !own {
+		out.Record = "*." + c.Domain
+	}
+	switch {
+	case !own && v.Certificate.State != core.CertificateValid:
+		add(core.CheckDNS, core.CheckFailed, "There is no DNS record for "+domain+".", "Create the record below where you manage the domain. If you just did, name servers may remember for a while that it was missing.")
+		add(core.CheckReach, core.CheckSkipped, "Not checked: the step before has to work first.", "")
+		add(core.CheckCertificate, core.CheckSkipped, "Not checked: the step before has to work first.", "")
+	case own && slices.Index(v.Spec.Domains, domain)%2 == 1:
+		out.Addresses = []string{"198.51.100.13"}
+		add(core.CheckDNS, core.CheckOK, "Leads to node-3.", "")
+		add(core.CheckReach, core.CheckFailed, domain+" does not answer on port 80 in time.", "Port 80 of the servers has to be open, also in the firewall of your provider.")
+		add(core.CheckCertificate, core.CheckFailed, "Port 443 does not answer in time.", "")
+	case own:
+		out.Proxied, out.Addresses = true, []string{"203.0.113.9"}
+		add(core.CheckDNS, core.CheckOK, "Leads to 203.0.113.9, which is no server of this cluster.", "")
+		add(core.CheckReach, core.CheckOK, "Port 80 answers.", "")
+		served()
+	default:
+		out.Addresses = []string{"198.51.100.40"}
+		add(core.CheckDNS, core.CheckOK, "Leads to stage-1.", "")
+		add(core.CheckReach, core.CheckOK, "Requests arrive at this cluster.", "")
+		served()
+	}
+	return out
 }
 
 // clusterList is every cluster, by name: locked.
@@ -289,6 +351,10 @@ func (s *server) clusterRoutes(api apiFunc, raw rawFunc) {
 			if v := &c.Services[i]; v.URL != "" {
 				name, _, _ := strings.Cut(strings.TrimPrefix(v.URL, "https://"), ".")
 				v.URL = "https://" + name + "." + cmp.Or(in.Domain, previewDomain)
+				v.AddressError, v.Certificate = "", nil
+				if in.Domain != "" {
+					v.Certificate = fakeCertificate(name+"."+in.Domain, time.Now().UTC())
+				}
 			}
 		}
 		s.addAudit(c.ID, "", "", "set domain", cmp.Or(c.Domain, "-")+" to "+cmp.Or(in.Domain, "-"), "set", time.Now())
@@ -458,6 +524,49 @@ func (s *server) clusterRoutes(api apiFunc, raw rawFunc) {
 		}
 		s.addAudit(c.ID, v.ProjectID, "", what, v.URL+" ("+v.Name+")", result, time.Now().UTC())
 		s.publishClusters()
+		return empty{}, nil
+	})
+	api("POST /clusters/services/{id}/check", func(r *http.Request) (any, error) {
+		var in struct {
+			Domain string `json:"domain"`
+		}
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		c, v, err := service(r)
+		if err != nil {
+			return nil, err
+		}
+		if !slices.Contains(v.Spec.Domains, in.Domain) && (v.Certificate == nil || v.Certificate.Domain != in.Domain) {
+			return nil, invalid("%q is no domain of %s", in.Domain, v.Name)
+		}
+		return fakeCheck(c, v, in.Domain), nil
+	})
+	api("POST /clusters/services/{id}/certificate", func(r *http.Request) (any, error) {
+		c, v, err := service(r)
+		if err != nil {
+			return nil, err
+		}
+		if v.Certificate == nil {
+			return nil, invalid("no address under a domain of the cluster leads to %s, so Galactus orders no certificate for it", v.Name)
+		}
+		if v.Certificate.State == core.CertificateOrdering {
+			return nil, conflict("the certificate for %s is being ordered already", v.Certificate.Domain)
+		}
+		// Copied: what was published before may still be being written.
+		busy := *v.Certificate
+		busy.State = core.CertificateOrdering
+		v.Certificate = &busy
+		s.addAudit(c.ID, v.ProjectID, "", "reissue certificate", busy.Domain, "issued", time.Now().UTC())
+		s.publishClusters()
+		id := v.ID
+		s.after(3*time.Second, func() {
+			if _, v := s.clusterService(id); v != nil && v.Certificate != nil {
+				v.Certificate, v.AddressError = fakeCertificate(v.Certificate.Domain, time.Now().UTC()), ""
+				v.URL = "https://" + v.Certificate.Domain
+			}
+			s.publishClusters()
+		})
 		return empty{}, nil
 	})
 	api("DELETE /clusters/services/{id}", func(r *http.Request) (any, error) {
