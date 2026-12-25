@@ -1337,6 +1337,13 @@ beside the same tests on `main`: nothing else fails that does not fail there.
   with Cycles in 7 seconds and fetched. `galactus compare` was only given that
   render twice: this shows that the tools run, not that a result gets closer to a picture.
   On the Mac the recipe failed: nixpkgs has no finished Blender for it.
+- Real, as a rehearsal without generated pictures: a fresh Claude Opus 5.6 got a free
+  photo of a tank as the "picked picture" and the help texts, and made the materials
+  in Blender itself. Three rounds of `galactus compare` in 13 minutes, looked at: camera,
+  outline, running gear and light fit from the first round; in the third the tracks have
+  metal connectors and snow, the front mud and scratches, the colours fit. Still
+  simpler than the photo: the wheels, the ground, fine dirt on the turret. A restart of
+  Galactus ended it before the last two rounds and the export of the model.
 - Stand-ins (`cmd/galactus/sheet_test.go`): views made and materials refused, then
   only the materials with `--resume`; borders beside the middle; corrected views
   are kept; textures repeat without a jump; five rounds. `internal/session/pictures_test.go`:

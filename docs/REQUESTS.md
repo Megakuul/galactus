@@ -815,7 +815,9 @@ Make 3D models and scenes that agents build from generated pictures look much cl
 
 **Audit:** [b] `galactus imagine --views --material` and `--resume`, `galactus compare`,
 the reminder of what is missing, and the instructions that tell agents to use them
-(D152). [ ] The real tank: the quota for pictures was used up when it began.
+(D152). [~] The real tank: the quota for pictures was
+used up when it began (reset 2026-12-25 21:08 UTC), so only a rehearsal after a photo was
+made. This session draws the options after the reset, asks which one, and builds it.
 
 ### Answers of 2026-12-25 (restoring)
 - Restore of the test service: "I think so yes... but i saw no animation or
