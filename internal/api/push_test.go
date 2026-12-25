@@ -481,3 +481,13 @@ func TestPushSubscribeAgainKeepsItsAge(t *testing.T) {
 		t.Fatalf("%+v, first %+v", again, first)
 	}
 }
+
+func TestPushClosesQuestionsOfAClosedSession(t *testing.T) {
+	e, b := closingEnv(t)
+	s := core.Session{ID: "s1", ProjectID: "p1", HandoffFrom: "s0", State: core.SessionClosed}
+	e.bus.Publish(core.TopicSessionState, s)
+	// Not q1, which another session still reads, nor another session's q4.
+	b.closes("question-q2", "question-q3")
+	e.bus.Publish(core.TopicSessionState, s)
+	b.none("a session that was closed already")
+}

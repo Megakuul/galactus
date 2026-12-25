@@ -72,6 +72,16 @@ type fakeStore struct {
 
 func newFakeStore() *fakeStore { return &fakeStore{kv: map[string]map[string][]byte{}} }
 
+// Questions of a closed session s1 and of s0, which it continued; the fake
+// inbox has only q1 as open.
+func (s *fakeStore) ListQuestions(context.Context, string, bool) ([]core.Question, error) {
+	return []core.Question{{ID: "q1", SessionID: "s1"}, {ID: "q2", SessionID: "s1"}, {ID: "q3", SessionID: "s0"}, {ID: "q4", SessionID: "other"}}, nil
+}
+
+func (s *fakeStore) GetSession(_ context.Context, id string) (core.Session, error) {
+	return core.Session{ID: id}, nil
+}
+
 func (s *fakeStore) KVGet(_ context.Context, ns, key string) ([]byte, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
