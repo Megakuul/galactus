@@ -178,6 +178,9 @@ func (r *run) next() (message, *turn, bool) {
 		// Before the message leaves the stored queue, so that a crash in
 		// between does not lose it.
 		r.meta.Turn = firstNonEmpty(msg.Continues, msg.Text)
+		if msg.Continues == "" {
+			r.meta.Continued = 0 // counts for one turn
+		}
 		r.saveMetaLocked()
 	}
 	r.queue = append(append([]message(nil), r.queue[:i]...), r.queue[i+1:]...)

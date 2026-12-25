@@ -19,7 +19,7 @@ import (
 // from refusals. One is remembered on the account until its reset. Another
 // account is never taken because of a refusal: Google's staff call that
 // rotating accounts to get past limits, and the owner wants to be asked
-// (D132). So the refusal goes back with the accounts that are left, `galactus
+// (D133). So the refusal goes back with the accounts that are left, `galactus
 // imagine` asks the user, and only their answer opens the next one.
 
 // pictureGuess is when a refused account is worth another try if Google named

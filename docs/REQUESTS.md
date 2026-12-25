@@ -725,6 +725,14 @@ Pictures must use the Google account that really has picture quota left, and mov
 **Audit:** [ ] What happened in Meridian: not readable from this project. [b]
 Plans told apart from the CLI. [b] Refusals kept per account, apart from text.
 [b] Another account, only when the owner picks it (their answer of 2026-12-25,
-D132), and only the missing pictures. [b] The account is named. [x] Seen
+D133), and only the missing pictures. [b] The account is named. [x] Seen
 2026-12-25: website and Antigravity have separate limits, by Google's help. [ ]
 Two real accounts with a real refusal. What was tested is in `docs/STATUS.md`.
+
+### Answer to a question of a session, 2026-12-25 (recovering without asking)
+yes AND PLEASE in this task also directly update the galactus harness that it does this automatically... I dont wanna confirm that... to me that is a normal recovery of something going down...
+
+**Audit:** [b] Restarts of Galactus, failures and machines that are offline no
+longer lead to a question; the session goes on by itself, and jobs do not wait
+for a machine that is off while others are up (D132). A question comes only
+after about a day of tries. What was tested is in `docs/STATUS.md`.

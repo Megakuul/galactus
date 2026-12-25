@@ -128,6 +128,9 @@ type Server struct {
 	queuedAfter  time.Duration
 	queueRefresh time.Duration
 	queueRepeat  time.Duration
+	// downPatience is how long a job without a --queue-timeout waits for
+	// machines that are down while others are up.
+	downPatience time.Duration
 
 	// jobReruns is how often a job is run again from the start after its
 	// machine was lost for good (see runJob).
@@ -161,6 +164,7 @@ func New(deps Deps) *Server {
 		queuedAfter:      time.Second,
 		queueRefresh:     20 * time.Second,
 		queueRepeat:      2 * time.Minute,
+		downPatience:     10 * time.Minute,
 		jobReruns:        2,
 		maxStreams:       32,
 		maxOpenQuestions: 20,
