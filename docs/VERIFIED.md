@@ -1386,7 +1386,10 @@ beside the same tests on `main`: nothing else fails that does not fail there.
 
 - Real, 2026-12-25: `galactus imagine` for a tank was refused, "no pictures left
   (resets 2026-12-25 21:08 UTC)", on the only Google account that is switched on.
-  So **no real view, material or model was made yet**; that is still to do.
+  At 19:23 two looks were ordered with `--later`; at 21:09 Galactus woke the session,
+  whose turn had long ended, and `--resume` made both (2 pictures from the quota).
+  Before that the follow-up asked it three times in vain whether all was done.
+  **No real view, material or model was made yet**: the user is asked which look.
 - Real: Blender 5.2.2 without a screen, on `linus.laptop.nix`, from the recipe in
   `galactus imagine --help`: boxes with bevels, and textures made by code as colour and bump, rendered
   with Cycles in 7 seconds and fetched. `galactus compare` was only given that
@@ -1405,7 +1408,7 @@ beside the same tests on `main`: nothing else fails that does not fail there.
   the reminder after a restart, after a handoff, growing waits, and the end after
   eight, also when the agent goes on trying.
 - The tests that need bubblewrap were not run (the machines cannot).
-- **Not run:** a real reminder; whether sheets from Nano Banana have their borders
+- **Not run:** whether sheets from Nano Banana have their borders
   where they are cut; whether agents follow the steps by themselves.
 
 ### 3D models from an image-to-3D service (D154): what was run
