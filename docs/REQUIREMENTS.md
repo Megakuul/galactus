@@ -904,10 +904,12 @@ Behaviour in `docs/cluster.md`, code in `internal/deploy`.
 - **Behaves:** Choose where and under which name; a session adds what the
   project lacks and deploys (D103, D114).
 - **Proof:** A project without `galactus.json` is live after one click.
-- **Built:** partly. **Stand-ins:** yes. **For real:** a real project is
-  deployed; whether that way is not recorded.
-- **Note:** There is no place for secrets, so an app that needs an API key
-  cannot be deployed that way. Open.
+- **Secrets:** API keys and passwords are entered in the console per project and
+  cluster (D158). A deployment that lacks one asks for it and goes on. Sessions,
+  the repository and logs do not get the value.
+- **Built:** yes. **Stand-ins:** yes, secrets also on virtual servers. **For real:** a real project is
+  deployed; whether that way is not recorded. No secret was used there yet.
+- **Note:** The app has the value and can send it away; Galactus cannot prevent that.
 
 ### R10.10 A domain per cluster
 

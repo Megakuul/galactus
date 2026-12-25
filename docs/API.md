@@ -253,11 +253,13 @@ Types are in `internal/core/deploy.go`.
 | POST | `/deploy/keys` | `{"name"}` generates -> `SSHKey` |
 | POST | `/deploy/keys/import` | `{"name", "private_key"}` -> `SSHKey` |
 | DELETE | `/deploy/keys/{id}` | 409 while a machine uses it -> `{}` |
-| GET | `/clusters` | -> `[ClusterView]`, by name: `{"id", "name", "domain"?, "created_at", "machines": [ClusterMachine], "services": [ClusterService]}` (docs/cluster.md) |
+| GET | `/clusters` | -> `[ClusterView]`, by name: `{"id", "name", "domain"?, "created_at", "machines": [ClusterMachine], "services": [ClusterService], "secrets": [{"project_id", "name", "missing"?, "set_at"?}]}` (docs/cluster.md). `missing`: a deployment was refused because the secret has no value. No route returns a value |
 | POST | `/clusters` | `{"name"}` -> `Cluster`; 409 when the name is taken |
 | PUT | `/clusters/{id}` | `{"name"}` renames it -> `Cluster` |
 | PUT | `/clusters/{id}/domain` | `{"domain"}` sets the domain its projects have their addresses under, `""` for none -> `Cluster`; 400 when it is related to the console's or the preview domain, 409 when another cluster or a service has it. `ClusterService.url` is where the address is now, `address_error` why it is not under the domain yet, `certificate` how the one for it is: `{"domain", "state", "issuer"?, "starts_at"?, "ends_at"?, "error"?, "next_try_at"?}` with the state `valid`, `ordering`, `waiting` (the name does not lead to the cluster yet) or `failed` |
 | DELETE | `/clusters/{id}` | -> `{}`; 409 while it has machines |
+| PUT | `/clusters/{id}/projects/{project}/secrets` | `{"values": {"NAME": "value"}}` gives a project secrets there, or new values; others stay -> `{}`. Running services that get them restart. 400 for a name or value that cannot be used |
+| DELETE | `/clusters/{id}/projects/{project}/secrets/{name}` | takes one away, also from running services -> `{}` |
 | POST | `/clusters/{id}/machines` | `{"name", "host", "port"?, "key_id"}` adds a server that is a cluster machine already -> `ClusterMachine`. Its `update` says how its base system updates itself: `on`, `off` (not set up yet, Galactus will do it), `setup` (it does it now), `setup_failed`, `disabled` (switched off in its configuration), `manual` (a NixOS of the user's own), `failed` or `restart` (a new kernel waits for one); missing: not known yet. `update_detail`: what the setup does, why it failed, or what it waits for; `update_retry_at`: when it is tried again |
 | GET | `/clusters/{id}/dns` | looks up the domains of its services, and its own as `*.<domain>` with an empty `project_id`, now -> `{"records": [DNSRecord], "domains": [{"domain", "project_id", "state", "records": [DNSRecord], "others": ["203.0.113.9"], "problems": [{"address", "why"}], "error"?}]}`. `DNSRecord` is `{"machine_id", "type": "A" or "AAAA", "value", "private"?}`; the outer `records` are those of all its servers, of which a domain needs those of one. Each address is asked what a certificate authority asks (HTTP-01); `problems` has those where that does not arrive at the cluster, `others` those that are no server of it, such as a proxy. `state`: `ok` (it arrives), `partly`, `blocked` (it points to servers, but nothing arrives), `down` (only servers that do not answer), `elsewhere`, `missing`, `unknown` (the lookup failed, or nothing could be checked) |
 | GET | `/clusters/{id}/audit?limit={n}` | -> `[AuditEntry]` |
@@ -273,7 +275,7 @@ Types are in `internal/core/deploy.go`.
 | GET | `/clusters/services/{id}/snapshots` | -> `[BackupSnapshot]` |
 | POST | `/clusters/services/{id}/restore` | `{"snapshot_id"}` -> `{}` when the restore has begun. It goes on by itself, also over a restart of galactusd; `restore` in the service says how it goes: `step` (`save`, `stop`, `copy`, `start`, `check`), `ended_at`, `error`, and `saved_at` or `save_error` for the data it had before. 409 while the project's services there are busy |
 | GET | `/deployments?project={id}&cluster={id}&limit={n}` | -> `[Deployment]` |
-| POST | `/deployments` | `{"project_id", "cluster", "ref"?, "address"?, "domains"?, "skip_backup"?}`, `cluster` is an ID or a name, `address` the name under the cluster's domain or the preview domain, `domains` host names of the user's own (absent: as they are, `[]`: none; `ClusterService.own_domains`) -> `Deployment`, or 202 `{"session": Session}`: without `ref`, a project whose `galactus.json` is missing or refused is left to a session that prepares and deploys it. 409 when another project has the address |
+| POST | `/deployments` | `{"project_id", "cluster", "ref"?, "address"?, "domains"?, "skip_backup"?}`, `cluster` is an ID or a name, `address` the name under the cluster's domain or the preview domain, `domains` host names of the user's own (absent: as they are, `[]`: none; `ClusterService.own_domains`) -> `Deployment`, or 202 `{"session": Session}`: without `ref`, a project whose `galactus.json` is missing or refused is left to a session that prepares and deploys it. 409 when another project has the address. 400 with `"missing_secrets": ["NAME"]` beside `error` when a service lists secrets that have no value |
 | GET | `/deployments/{id}` | -> `Deployment` |
 | POST | `/deployments/{id}/cancel` | -> `Deployment` with `canceling: true`; it ends as `canceled`. 409 when it has ended or is being confirmed or undone |
 | GET | `/deployments/{id}/logs?follow=1` | -> `text/plain` stream |
@@ -387,6 +389,7 @@ Routes that need a confirmed session:
 | `POST /machines` | erases a disk, and this server keeps a root login there |
 | `POST /clusters/{id}/machines` | the server is given services and their data |
 | `PUT /clusters/{id}/domain` | whoever has the domain gets the logins to what is behind it |
+| `PUT /clusters/{id}/projects/{project}/secrets`, `DELETE …/secrets/{name}` | an app gets other keys, or loses them |
 | `DELETE /clusters/machines/{id}`, `DELETE /clusters/services/{id}` | takes down what runs there |
 | `POST /clusters/services/{id}/move` with `from_backup` | gives up what was written since the backup |
 | `POST /clusters/services/{id}/publish` with `public` | everyone on the internet can open the service |

@@ -27,9 +27,10 @@ piece of work of its own.
    machine. Start on Linux with a display of its own per job, delivered as a
    preview; the design is in `docs/spikes/screen-streaming.md` and the parts are in
    `internal/screencast`.
-2. [ ] **Secrets of a project** (R10.9, "deploying without questions"). Enter them
-   in the console per project and cluster; the service gets them, no session, no
-   repository and no log does.
+2. [b] **Secrets of a project** (R10.9, "deploying without questions"), chosen by the
+   user on 2026-12-25 to be built next. Entered in the console per project and cluster;
+   the service gets them, no session, no repository and no log does (D158). Tried on
+   virtual servers, not yet with a real key in the real cluster.
 3. [~] **A limit of a single model** (R2.12) stops only that model, not the account.
    Automatic ideas expect the use that fits the plan (R2.6).
 4. [~] **Rules for all projects** (R5.1). Write them in the console instead of the
