@@ -125,8 +125,9 @@ project.
   as before when there is none.
 - **Proof:** "Make a landing page": three pictures arrive as a question; the
   page looks like the one you picked.
-- **Built:** yes. **Stand-ins:** yes. **For real:** yes (2026-12-24), but not a
-  used-up quota, and no model from the image-to-3D service: it has no key yet.
+- **Built:** yes. **Stand-ins:** yes. **For real:** yes (2026-12-24), also a
+  used-up quota (2026-12-25), but not going on with a second Google account, and no
+  model from the image-to-3D service: it has no key yet.
 
 ### R1.7 Nothing gets stuck unnoticed
 
