@@ -137,6 +137,11 @@ Removed in Revision 2: previews are served on their own host names. See
 A notification is sent for each new question and each session that turns
 failed or limited. What worked is not pushed (D118).
 
+A subscription with `"close": true` says that its service worker understands
+`close` in the payload: a list of notification tags to take off the screen,
+because their matter is settled (D126). A payload without a `title` only closes.
+Subscribing again with the same endpoint updates the entry and keeps its age.
+
 # Revision 2
 
 Everything above still holds unless changed here. `internal/api` owns this

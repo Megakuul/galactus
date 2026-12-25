@@ -1195,6 +1195,15 @@ page brings it back for this browser while the UI is open. On Discord success
 is posted as a silent message. Push through a real push
 service has not been observed yet.
 
+**A notification goes by itself when its matter is settled**, wherever that
+happened: the question was answered, the session works again or was closed, the
+account has its login back, the report was closed, a later deployment got
+through. It leaves the bell, an open toast closes, and the system notification
+goes from this device. Other devices follow within about a minute, six times a
+day at most, because browsers allow few pushes that show nothing; after that,
+and always on an iPhone, iPad or Mac with Safari, it goes with the next
+notification or when Galactus is opened there.
+
 Known gap: the push for a deployment links to `/deployments/<id>`, which the
 UI does not route (its page is `/deploy/deployments/<id>`).
 
