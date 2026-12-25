@@ -31,10 +31,20 @@ test('creating is sent again under the same key', async () => {
   assert.ok(asked[0].key && asked[0].key === asked[1].key);
 });
 
-test('an action is only repeated when Galactus says it did nothing', async () => {
+test('an action without a key is only repeated when Galactus says it did nothing', async () => {
   const asked = server(restarting, gone);
-  await assert.rejects(api.sessions.interrupt('s1'), (err) => err.status === 0);
+  await assert.rejects(api.accounts.check('a1'), (err) => err.status === 0);
   assert.equal(asked.length, 2);
+  assert.ok(!asked[0].key);
+});
+
+test('what Galactus does once per key is sent again when the answer got lost', async () => {
+  for (const act of [() => api.sessions.interrupt('s1'), () => api.sessions.close('s1'), () => api.sessions.ship('s1', 't', ''), () => api.sessions.handoff('s1', { model: 'x' }), () => api.jobs.cancel('j1')]) {
+    const asked = server(gone, () => json(200, {}));
+    await act();
+    assert.equal(asked.length, 2);
+    assert.ok(asked[0].key && asked[0].key === asked[1].key);
+  }
 });
 
 test('deleting something that is gone by now has worked', async () => {

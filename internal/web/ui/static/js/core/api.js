@@ -164,9 +164,10 @@ const get = (p, o) => request('GET', p, undefined, o);
 const post = (p, b, o) => request('POST', p, b === undefined ? {} : b, o);
 /** A POST that creates something: sent again, it creates nothing new. */
 const create = (p, b) => post(p, b, { key: requestKey() });
-/** A POST that sets a state: a second one finds it set. Not for an interrupt,
- * which could hit the turn after the one that was meant. */
+/** A POST that sets a state: a second one finds it set. */
 const setting = create;
+/** A POST that Galactus does once and whose answer it remembers (api/once.go). */
+const once = create;
 const put = (p, b, o) => request('PUT', p, b, o);
 const patch = (p, b, o) => request('PATCH', p, b, o);
 const del = (p, o) => request('DELETE', p, undefined, o);
@@ -284,9 +285,9 @@ export const users = {
 /** What the guard reported: messages that ask for an attack. For administrators. */
 export const guard = {
   reports: (o) => optional(list('/guard/reports', o), []),
-  close: (id) => post(`/guard/reports/${e(id)}/close`),
+  close: (id) => once(`/guard/reports/${e(id)}/close`),
   /** Hands a message that was held back to its session; asks for a passkey confirmation. */
-  deliver: (id) => post(`/guard/reports/${e(id)}/deliver`),
+  deliver: (id) => once(`/guard/reports/${e(id)}/deliver`),
 };
 
 export const invites = {
@@ -309,7 +310,7 @@ export const overview = (o) => optional(get('/overview', o), null);
 export const projects = {
   list: (o) => list('/projects', o),
   get: (id, o) => get(`/projects/${e(id)}`, o),
-  create: (body) => post('/projects', body),
+  create: (body) => once('/projects', body),
   archive: (id) => del(`/projects/${e(id)}`),
   /** Deletes it here for good; `slug` is its short name again. Needs a fresh passkey confirmation. Resolves to {offline_nodes}. */
   remove: (id, slug) => post(`/projects/${e(id)}/delete`, { confirm: slug }),
@@ -408,7 +409,7 @@ export const sessions = {
   /** priority: 'high', '' (normal) or 'low'. */
   prioritize: (id, messageID, priority) => put(`/sessions/${e(id)}/queue/${e(messageID)}`, { priority }),
   unqueue: (id, messageID) => del(`/sessions/${e(id)}/queue/${e(messageID)}`),
-  interrupt: (id) => post(`/sessions/${e(id)}/interrupt`),
+  interrupt: (id) => once(`/sessions/${e(id)}/interrupt`),
   /** Answers when the pause is under way; the state becomes "paused" once the agent wrote its status. */
   pause: (id) => setting(`/sessions/${e(id)}/pause`),
   resume: (id) => setting(`/sessions/${e(id)}/resume`),
@@ -425,7 +426,7 @@ export const sessions = {
   closeAside: (id, aside, o = {}) => (o.keepalive
     ? fetch(`${BASE}/sessions/${e(id)}/asides/${e(aside)}`, { method: 'DELETE', credentials: 'same-origin', keepalive: true }).then(() => null)
     : del(`/sessions/${e(id)}/asides/${e(aside)}`, o)),
-  close: (id) => post(`/sessions/${e(id)}/close`),
+  close: (id) => once(`/sessions/${e(id)}/close`),
   /** Closing finished sessions: {settings, sessions: [{session_id, project_id, state, reason, at}]}. */
   cleanup: (o) => get('/sessions/cleanup', o),
   /** Any of the settings; the others stay. */
@@ -441,12 +442,12 @@ export const sessions = {
    * branch, url?, unchanged?}, and for a pull request {pr, number, title}.
    * 409 when the default branch has moved.
    */
-  ship: (id, title, body) => post(`/sessions/${e(id)}/ship`, { title, body }),
+  ship: (id, title, body) => once(`/sessions/${e(id)}/ship`, { title, body }),
   jobs: (id, o) => list(`/sessions/${e(id)}/jobs`, o),
   /** {branch, default_branch, ahead, behind, uncommitted, unpushed, last_commit_subject, last_commit_time} */
   checkout: (id, o) => optional(get(`/sessions/${e(id)}/checkout`, o), null),
   /** Fetches the default branch into the checkout: {default_branch, fetched, new_commits, message}. */
-  sync: (id) => post(`/sessions/${e(id)}/sync`),
+  sync: (id) => once(`/sessions/${e(id)}/sync`),
   /** [{name, size, sha256, created_at, session_id, project_id}] */
   artifacts: (id, o) => optional(list(`/sessions/${e(id)}/artifacts`, o), []),
   /** May be used as an <a href download> target. */
@@ -513,7 +514,7 @@ export const deliveries = (project, limit, o) => optional(list('/deliveries' + q
 
 export const accounts = {
   list: (o) => list('/accounts', o),
-  add: (provider, label) => post('/accounts', { provider, label }),
+  add: (provider, label) => once('/accounts', { provider, label }),
   remove: (id) => del(`/accounts/${e(id)}`),
   setDisabled: (id, disabled) => setting(`/accounts/${e(id)}/disabled`, { disabled }),
   /** The percentage of every usage limit that Galactus leaves to the owner. */
@@ -548,21 +549,21 @@ export const server = (o) => get('/server', o);
 export const machines = {
   list: (o) => get('/machines', o),
   look: (login) => post('/machines/look', login),
-  install: (req) => post('/machines', req),
+  install: (req) => once('/machines', req),
   remove: (id) => del(`/machines/${e(id)}`),
   followLogs: (id, onChunk, o) => follow(`/machines/${e(id)}/logs?follow=1`, onChunk, o),
 };
 
 export const jobs = {
   get: (id, o) => get(`/jobs/${e(id)}`, o),
-  cancel: (id) => post(`/jobs/${e(id)}/cancel`),
+  cancel: (id) => once(`/jobs/${e(id)}/cancel`),
   logs: (id, o) => text(`/jobs/${e(id)}/logs`, o),
   followLogs: (id, onChunk, o) => follow(`/jobs/${e(id)}/logs?follow=1`, onChunk, o),
 };
 
 export const previews = {
   list: (session, o) => list('/previews' + qs({ session }), o),
-  create: (body) => post('/previews', body),
+  create: (body) => once('/previews', body),
   remove: (id) => del(`/previews/${e(id)}`),
   /** A top-level navigation target, never fetched. */
   openURL: (id) => `${BASE}/previews/${e(id)}/open`,
@@ -579,7 +580,7 @@ export const deploy = {
   get: (id, o) => get(`/deployments/${e(id)}`, o),
   logs: (id, o) => text(`/deployments/${e(id)}/logs`, o),
   followLogs: (id, onChunk, o) => follow(`/deployments/${e(id)}/logs?follow=1`, onChunk, o),
-  cancel: (id) => post(`/deployments/${e(id)}/cancel`),
+  cancel: (id) => once(`/deployments/${e(id)}/cancel`),
   rollback: (projectID, clusterID) => create('/deployments/rollback', { project_id: projectID, cluster_id: clusterID }),
   backups: (projectID, clusterID, o) => get('/backups' + qs({ project: projectID, cluster: clusterID }), o),
   backupNow: (projectID, clusterID) => create('/backups', { project_id: projectID, cluster_id: clusterID }),
@@ -588,13 +589,13 @@ export const deploy = {
 /** The clusters projects run in; administrators only. */
 export const clusters = {
   list: (o) => list('/clusters', o),
-  create: (name) => post('/clusters', { name }),
+  create: (name) => once('/clusters', { name }),
   rename: (id, name) => put(`/clusters/${e(id)}`, { name }),
   setDomain: (id, domain) => put(`/clusters/${e(id)}/domain`, { domain }),
   remove: (id) => del(`/clusters/${e(id)}`),
   dns: (id, o) => get(`/clusters/${e(id)}/dns`, o),
   audit: (id, limit, o) => list(`/clusters/${e(id)}/audit` + qs({ limit }), o),
-  join: (id, req) => post(`/clusters/${e(id)}/machines`, req),
+  join: (id, req) => once(`/clusters/${e(id)}/machines`, req),
   drain: (machineID, on) => setting(`/clusters/machines/${e(machineID)}/drain`, { drain: on }),
   removeMachine: (machineID) => del(`/clusters/machines/${e(machineID)}`),
   move: (serviceID, req) => create(`/clusters/services/${e(serviceID)}/move`, req),

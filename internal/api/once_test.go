@@ -1,0 +1,78 @@
+package api
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/megakuul/galactus/internal/core"
+)
+
+// A request whose answer got lost is sent again and is not done again, also by
+// the next galactusd; another request is, and so is one that failed.
+func TestOnce(t *testing.T) {
+	e := newEnv(t).login()
+	calls := func(what string) int { return strings.Count(strings.Join(e.rec.calls, "\n"), what) }
+	do := func(key string) {
+		t.Helper()
+		wantStatus(t, e.do("POST", "/api/v1/sessions/s1/interrupt", "", header("Idempotency-Key", key)), 200)
+	}
+	do("one")
+	do("one")
+	e.srv.answering = keyLocks{} // only the store lasts
+	do("one")
+	if n := calls("Sessions.Interrupt s1"); n != 1 {
+		t.Errorf("interrupted %d times", n)
+	}
+	do("two")
+	if n := calls("Sessions.Interrupt s1"); n != 2 {
+		t.Errorf("the second click: %d", n)
+	}
+	wantStatus(t, e.do("POST", "/api/v1/sessions/s1/close", "", header("Idempotency-Key", "one")), 200)
+	if n := calls("Sessions.Close s1"); n != 1 {
+		t.Errorf("the key is the request's own: closed %d times", n)
+	}
+	if n := len(e.srv.answering.m); n != 0 {
+		t.Errorf("%d locks left", n)
+	}
+}
+
+// closing has the state of a real session.
+type closing struct {
+	core.Sessions
+	state  core.SessionState
+	closed int
+}
+
+func (c *closing) Get(context.Context, string) (core.Session, error) {
+	return core.Session{ID: "s1", State: c.state}, nil
+}
+
+func (c *closing) Close(context.Context, string) error {
+	c.closed++
+	c.state = core.SessionClosed
+	return nil
+}
+
+// Closing twice discards the working tree. galactusd died after the session was
+// closed and before the answer was remembered.
+func TestCloseAgain(t *testing.T) {
+	c := &closing{state: core.SessionIdle}
+	s := &Server{deps: Deps{Store: newFakeStore(), Sessions: c}}
+	click := func(key string) {
+		t.Helper()
+		if err := s.closeOnce(core.WithRequestKey(context.Background(), key), "s1"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	click("close")
+	click("close")
+	if c.closed != 1 {
+		t.Fatalf("closed %d times", c.closed)
+	}
+	click("discard")
+	click("discard") // it may not have got that far
+	if c.closed != 3 {
+		t.Errorf("the tree is not discarded on request: %d", c.closed)
+	}
+}

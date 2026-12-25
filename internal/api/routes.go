@@ -66,8 +66,8 @@ func (s *Server) routes() {
 	h("POST /users/{id}/unblock", ruleCan(access.ManageUsers), s.unblockUser)
 	h("POST /users/{id}/passkey-link", ruleCan(access.ManageUsers), s.invitePasskey)
 	h("GET /guard/reports", ruleCan(access.ManageUsers), s.listGuardReports)
-	h("POST /guard/reports/{id}/close", ruleCan(access.ManageUsers), s.closeGuardReport)
-	h("POST /guard/reports/{id}/deliver", ruleCan(access.ManageUsers), s.deliverGuardReport)
+	h("POST /guard/reports/{id}/close", ruleCan(access.ManageUsers), s.once(s.closeGuardReport))
+	h("POST /guard/reports/{id}/deliver", ruleCan(access.ManageUsers), s.once(s.deliverGuardReport))
 	h("GET /invites", ruleCan(access.ManageUsers), s.listInvites)
 	h("POST /invites", ruleCan(access.ManageUsers), s.createInvite)
 	h("DELETE /invites/{id}", ruleCan(access.ManageUsers), s.deleteInvite)
@@ -98,7 +98,7 @@ func (s *Server) routes() {
 	h("POST /settings/backups/{kind}/run", ruleCan(access.ManageSettings), s.runBackup)
 
 	h("GET /projects", ruleOpen, s.listProjects)
-	h("POST /projects", ruleCan(access.CreateProjects), s.createProject)
+	h("POST /projects", ruleCan(access.CreateProjects), s.once(s.createProject))
 	h("GET /projects/{id}", ruleOn(access.Project, access.Read), s.getProject)
 	h("DELETE /projects/{id}", ruleOn(access.Project, access.Manage), s.archiveProject)
 	h("POST /projects/{id}/delete", ruleOn(access.Project, access.Manage), s.deleteProject)
@@ -139,18 +139,18 @@ func (s *Server) routes() {
 	h("POST /sessions/{id}/asides", ruleSession(access.Use), s.askAside)
 	h("DELETE /sessions/{id}/asides/{asideID}", ruleSession(access.Use), s.closeAside)
 	h("POST /sessions/{id}/files", ruleSession(access.Use), s.addSessionFile)
-	h("POST /sessions/{id}/interrupt", ruleSession(access.Use), s.interruptSession)
+	h("POST /sessions/{id}/interrupt", ruleSession(access.Use), s.once(s.interruptSession))
 	h("GET /sessions/{id}/auto-resume", ruleSession(access.Read), s.getAutoResume)
 	h("PUT /sessions/{id}/auto-resume", ruleSession(access.Use), s.setAutoResume)
 	h("POST /sessions/{id}/pause", ruleSession(access.Use), s.pauseSession)
 	h("POST /sessions/{id}/resume", ruleSession(access.Use), s.resumeSession)
-	h("POST /sessions/{id}/close", ruleSession(access.Use), s.closeSession)
+	h("POST /sessions/{id}/close", ruleSession(access.Use), s.once(s.closeSession))
 	h("POST /sessions/{id}/handoff", ruleSession(access.Use), s.handoffSession)
-	h("POST /sessions/{id}/ship", ruleSession(access.Use), s.shipSession)
-	h("POST /sessions/{id}/pr", ruleSession(access.Use), s.openPR)
+	h("POST /sessions/{id}/ship", ruleSession(access.Use), s.once(s.shipSession))
+	h("POST /sessions/{id}/pr", ruleSession(access.Use), s.once(s.openPR))
 	h("GET /sessions/{id}/jobs", ruleSession(access.Read), s.sessionJobs)
 	h("GET /sessions/{id}/checkout", ruleSession(access.Read), s.sessionCheckout)
-	h("POST /sessions/{id}/sync", ruleSession(access.Use), s.syncSession)
+	h("POST /sessions/{id}/sync", ruleSession(access.Use), s.once(s.syncSession))
 	h("GET /sessions/{id}/artifacts", ruleSession(access.Read), s.sessionArtifacts)
 	h("GET /sessions/{id}/artifacts/{name}", ruleSession(access.Read), s.downloadArtifact)
 	h("GET /sessions/{id}/terminal", ruleSession(access.Use), s.sessionTerminal)
@@ -173,7 +173,7 @@ func (s *Server) routes() {
 	h("PUT /ideas/{id}/priority", ruleIdea(access.Use), s.prioritizeIdea)
 
 	h("GET /accounts", ruleOpen, s.listAccounts)
-	h("POST /accounts", ruleCan(access.AddAccounts), s.addAccount)
+	h("POST /accounts", ruleCan(access.AddAccounts), s.once(s.addAccount))
 	h("DELETE /accounts/{id}", ruleOn(access.Account, access.Manage), s.removeAccount)
 	h("POST /accounts/{id}/disabled", ruleOn(access.Account, access.Manage), s.setAccountDisabled)
 	h("GET /accounts/{id}/login", ruleOn(access.Account, access.Manage), s.accountLogin)
@@ -192,28 +192,28 @@ func (s *Server) routes() {
 	h("GET /nodes/{id}/screenshot", ruleOn(access.Node, access.Manage), s.nodeScreenshot)
 	h("GET /jobs/{id}", ruleJob(access.Read), s.getJob)
 	h("GET /jobs/{id}/logs", ruleJob(access.Read), s.jobLogs)
-	h("POST /jobs/{id}/cancel", ruleJob(access.Use), s.cancelJob)
+	h("POST /jobs/{id}/cancel", ruleJob(access.Use), s.once(s.cancelJob))
 
 	// GET /previews/{id}/open is not here: it is a page navigation with its
 	// own request checks, routed in serveAPI.
 	h("GET /previews", ruleOpen, s.listPreviews)
-	h("POST /previews", ruleOpen, s.createPreview)
+	h("POST /previews", ruleOpen, s.once(s.createPreview))
 	h("DELETE /previews/{id}", rulePreview(access.Use), s.deletePreview)
 
 	// It uses the keys below, so it takes the same right.
 	h("GET /machines", ruleCan(access.ManageInstance), s.listMachines)
-	h("POST /machines", ruleCan(access.ManageInstance), s.installMachine)
+	h("POST /machines", ruleCan(access.ManageInstance), s.once(s.installMachine))
 	h("POST /machines/look", ruleCan(access.ManageInstance), s.lookAtMachine)
 	h("DELETE /machines/{id}", ruleCan(access.ManageInstance), s.removeMachineInstall)
 	h("GET /machines/{id}/logs", ruleCan(access.ManageInstance), s.machineLogs)
 	h("GET /clusters", ruleCan(access.ManageInstance), s.listClusters)
-	h("POST /clusters", ruleCan(access.ManageInstance), s.createCluster)
+	h("POST /clusters", ruleCan(access.ManageInstance), s.once(s.createCluster))
 	h("PUT /clusters/{id}", ruleCan(access.ManageInstance), s.renameCluster)
 	h("PUT /clusters/{id}/domain", ruleCan(access.ManageInstance), s.setClusterDomain)
 	h("DELETE /clusters/{id}", ruleCan(access.ManageInstance), s.deleteCluster)
 	h("GET /clusters/{id}/dns", ruleCan(access.ManageInstance), s.clusterDNS)
 	h("GET /clusters/{id}/audit", ruleCan(access.ManageInstance), s.clusterAudit)
-	h("POST /clusters/{id}/machines", ruleCan(access.ManageInstance), s.joinCluster)
+	h("POST /clusters/{id}/machines", ruleCan(access.ManageInstance), s.once(s.joinCluster))
 	h("POST /clusters/machines/{id}/drain", ruleCan(access.ManageInstance), s.drainMachine)
 	h("DELETE /clusters/machines/{id}", ruleCan(access.ManageInstance), s.removeMachine)
 	h("POST /clusters/services/{id}/publish", ruleCan(access.ManageInstance), s.publishService)
@@ -234,7 +234,7 @@ func (s *Server) routes() {
 	h("POST /deployments", ruleCan(access.ManageInstance), s.startDeployment)
 	h("POST /deployments/rollback", ruleCan(access.ManageInstance), s.rollbackDeployment)
 	h("GET /deployments/{id}", ruleCan(access.ManageInstance), s.getDeployment)
-	h("POST /deployments/{id}/cancel", ruleCan(access.ManageInstance), s.cancelDeployment)
+	h("POST /deployments/{id}/cancel", ruleCan(access.ManageInstance), s.once(s.cancelDeployment))
 	h("GET /deployments/{id}/logs", ruleCan(access.ManageInstance), s.deploymentLogs)
 	h("GET /backups", ruleCan(access.ManageInstance), s.listBackups)
 	h("POST /backups", ruleCan(access.ManageInstance), s.startBackup)
@@ -1092,7 +1092,7 @@ func (s *Server) resumeSession(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) closeSession(w http.ResponseWriter, r *http.Request) {
-	if err := s.deps.Sessions.Close(r.Context(), r.PathValue("id")); err != nil {
+	if err := s.closeOnce(r.Context(), r.PathValue("id")); err != nil {
 		s.writeErr(w, r, err)
 		return
 	}

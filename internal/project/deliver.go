@@ -23,6 +23,7 @@ package project
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -76,27 +77,41 @@ func (s *Service) Deliver(ctx context.Context, projectID, checkoutID, actingSess
 		actingSessionID = checkoutID
 	}
 	unlock := s.lock(p.ID)
-	d, err := s.deliverPush(ctx, &p, checkoutID)
-	if err == nil && !d.Unchanged && strings.TrimSpace(title) == "" {
-		title, _ = s.git(ctx, s.repoDir(p), "log", "-1", "--format=%s", d.Commit)
+	var rec core.Delivered
+	d, err := s.deliverPush(ctx, &p, checkoutID, func(d core.Delivery) error {
+		if strings.TrimSpace(title) == "" {
+			title, _ = s.git(ctx, s.repoDir(p), "log", "-1", "--format=%s", d.Commit)
+		}
+		rec = core.Delivered{
+			ProjectID: p.ID, SessionID: actingSessionID, Mode: d.Mode, Commit: d.Commit, Branch: d.Branch,
+			Title: strings.TrimSpace(title), URL: d.URL, DeliveredAt: s.now().UTC(),
+		}
+		return s.beginDelivery(ctx, rec)
+	})
+	if err == nil && d.Unchanged {
+		// Unless that is the doing of a push whose end nobody saw.
+		if begun, ok := s.begunDelivery(ctx, p.ID, d.Commit); ok {
+			rec, d.Unchanged = begun, false
+		}
+	}
+	switch {
+	case err == nil && !d.Unchanged:
+		s.recordDelivery(ctx, rec)
+	case rec.Commit != "" && !errors.Is(err, errPushUnknown):
+		s.endDelivery(ctx, rec)
 	}
 	unlock()
-	if err != nil || d.Unchanged {
-		return d, err
+	if err == nil && !d.Unchanged {
+		s.publish(core.TopicDelivery, rec)
 	}
-	rec := core.Delivered{
-		ProjectID: p.ID, SessionID: actingSessionID, Mode: d.Mode, Commit: d.Commit, Branch: d.Branch,
-		Title: strings.TrimSpace(title), URL: d.URL, DeliveredAt: s.now().UTC(),
-	}
-	s.recordDelivery(ctx, rec)
-	s.publish(core.TopicDelivery, rec)
-	return d, nil
+	return d, err
 }
 
 // deliverPush fast-forwards the default branch to the session branch.
 // Callers hold the project lock. p follows a change of GitHub's default
-// branch.
-func (s *Service) deliverPush(ctx context.Context, p *core.Project, checkoutID string) (core.Delivery, error) {
+// branch. begin is called when everything is checked and the push is next. An
+// error that wraps errPushUnknown leaves open whether the push arrived.
+func (s *Service) deliverPush(ctx context.Context, p *core.Project, checkoutID string, begin func(core.Delivery) error) (core.Delivery, error) {
 	none := core.Delivery{}
 	branch, err := s.sessionBranch(ctx, *p, checkoutID)
 	if err != nil {
@@ -162,6 +177,9 @@ func (s *Service) deliverPush(ctx context.Context, p *core.Project, checkoutID s
 		return none, err
 	}
 
+	if err := begin(d); err != nil {
+		return none, err
+	}
 	if hasRemote {
 		// Checked again right before the one command that writes it.
 		if err := checkDeliverTarget(ref, def, branch, remoteHead, hasRemote); err != nil {
@@ -170,33 +188,60 @@ func (s *Service) deliverPush(ctx context.Context, p *core.Project, checkoutID s
 		// No force flag, no lease, no "+": git refuses whatever is not a
 		// fast-forward of what GitHub holds when the push arrives.
 		if _, err := s.gitAuth(ctx, repo, p.GitHubRepo, "push", "--quiet", "--porcelain", "origin", sha+":"+ref); err != nil {
-			// Someone else may have pushed between the fetch and the push.
-			if _, ferr := s.gitAuth(ctx, repo, p.GitHubRepo, "fetch", "--quiet", "--no-tags", "origin", "+"+ref+":"+tracking); ferr == nil {
-				if now, _ := s.revParse(ctx, repo, tracking); now != "" && now != tip {
-					return none, movedError(def)
-				}
+			// Someone else may have pushed between the fetch and the push,
+			// or it arrived and only the answer did not.
+			if _, ferr := s.gitAuth(ctx, repo, p.GitHubRepo, "fetch", "--quiet", "--no-tags", "origin", "+"+ref+":"+tracking); ferr != nil {
+				return none, fmt.Errorf("%w: %w", errPushUnknown, err)
+			}
+			now, rerr := s.revParse(ctx, repo, tracking)
+			has := false
+			if rerr == nil {
+				has, rerr = s.isAncestor(ctx, repo, sha, tracking)
+			}
+			if rerr != nil {
+				return none, fmt.Errorf("%w: %w", errPushUnknown, rerr)
+			}
+			if has {
+				return s.pushed(ctx, p, d, now)
+			}
+			if now != "" && now != tip {
+				return none, movedError(def)
 			}
 			return none, fmt.Errorf("push to %s was refused (if the branch is protected on GitHub, set the project to open pull requests instead): %w", def, err)
 		}
 		if _, err := s.git(ctx, repo, "update-ref", tracking, sha); err != nil {
-			return none, err
+			return none, fmt.Errorf("%w: %w", errPushUnknown, err)
 		}
 	}
-	// With the old value: repo.git's branch only moves from the tip the
-	// fast-forward was proven against.
+	if !hasRemote {
+		local, err := s.revParse(ctx, repo, ref)
+		if err != nil {
+			return none, err
+		}
+		if local != tip {
+			return none, movedError(def)
+		}
+	}
+	return s.pushed(ctx, p, d, sha)
+}
+
+// pushed moves repo.git's default branch to tip, which holds what was
+// delivered.
+func (s *Service) pushed(ctx context.Context, p *core.Project, d core.Delivery, tip string) (core.Delivery, error) {
+	repo, ref := s.repoDir(*p), "refs/heads/"+d.Branch
 	local, err := s.revParse(ctx, repo, ref)
+	if err == nil {
+		_, err = s.git(ctx, repo, "update-ref", ref, tip, local)
+	}
 	if err != nil {
-		return none, err
-	}
-	if !hasRemote && local != tip {
-		return none, movedError(def)
-	}
-	if _, err := s.git(ctx, repo, "update-ref", ref, sha, local); err != nil {
-		return none, err
+		return core.Delivery{}, fmt.Errorf("%w: %w", errPushUnknown, err)
 	}
 	s.iconMoved(p.ID)
 	return d, nil
 }
+
+// errPushUnknown: the connection ended during a push.
+var errPushUnknown = errors.New("whether the push arrived could not be told, run it again")
 
 // movedError is the refusal of a delivery that would not be a fast-forward.
 func movedError(def string) error {
@@ -240,15 +285,19 @@ func deliveryKey(projectID, commit string) string {
 }
 
 // recordDelivery stores the record. A store failure is logged, not
-// returned: the commits are on the default branch either way.
+// returned: the commits are on the default branch either way, and the begun
+// delivery stays for FinishDeliveries.
 func (s *Service) recordDelivery(ctx context.Context, rec core.Delivered) {
+	ctx = context.WithoutCancel(ctx)
 	b, err := json.Marshal(rec)
 	if err == nil {
 		err = s.store.KVPut(ctx, kvNamespace, deliveryKey(rec.ProjectID, rec.Commit), b)
 	}
 	if err != nil {
 		s.warn("project: cannot record delivery", "project", rec.ProjectID, "commit", rec.Commit, "err", err)
+		return
 	}
+	s.endDelivery(ctx, rec)
 }
 
 // Deliveries returns the recorded pushes onto default branches, newest

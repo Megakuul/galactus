@@ -10,8 +10,10 @@ All paths below are under `/api/v1` and need a login cookie, except `/auth/*`.
 `{"error", "restarting": true}`: nothing was done, send it again. A `POST` that
 creates something takes an `Idempotency-Key` header (any text, new for each
 action); sent again with the same key it answers with what the first one created:
-sessions, messages, ideas, answers, uploads, the project chat, deployments,
-rollbacks, moves, restores and backups. A stream that ends without `done` or
+sessions, messages, ideas, answers, uploads, the project chat, projects,
+accounts, previews, clusters, machines, deployments, rollbacks, moves, restores
+and backups. So do interrupting, closing, handing off and delivering a session
+and canceling a job or a deployment. A stream that ends without `done` or
 `error` was cut off: connect again. A terminal closes with WebSocket code 1012.
 
 ## Auth (passkeys)

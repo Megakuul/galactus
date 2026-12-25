@@ -651,6 +651,11 @@ func (a *App) Run(ctx context.Context) error {
 		defer a.bg.Done()
 		a.Disk.Run(runCtx)
 	}()
+	a.bg.Add(1)
+	go func() {
+		defer a.bg.Done()
+		a.Projects.FinishDeliveries(runCtx)
+	}()
 	a.startMaintenance(runCtx)
 
 	a.ready.Store(true)
