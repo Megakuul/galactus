@@ -51,7 +51,7 @@ export function dnsSection(s, id) {
             others.length ? h('span', { class: 'dns-why' }, 'Or another server: ', others.map(([m, own]) => `${m.name} (${own.map((r) => r.value).join(', ')})`).join(', ')) : null)))),
       best.some((r) => r.private) ? note('This address is private: it only works for visitors in the same network. From the internet, use the public address of the server.', { tone: 'warning', icon: 'alert' }) : null,
       noAddress.length ? note(`The address of ${noAddress.map((m) => m.name).join(', ')} could not be looked up.`, { tone: 'warning', icon: 'alert' }) : null,
-      h('p', { class: 'faint small dns-foot' }, 'Checked from the Galactus server ', timeEl(at), '. A change can take as long as the TTL of the old record. If the server a domain points to is gone, point it to another one.'));
+      h('p', { class: 'faint small dns-foot' }, 'Checked from the Galactus server ', timeEl(at), ', the way Let\'s Encrypt does before it gives out a certificate. A change can take as long as the TTL of the old record. If the server a domain points to is gone, point it to another one.'));
   };
 
   const load = async () => {

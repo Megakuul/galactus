@@ -215,6 +215,17 @@ func (ss *session) queueExplanation(jr core.JobRequest, since time.Time) string 
 	return queueDetail(nodes, jr.Needs, time.Now())
 }
 
+// downChoice is downChoice with the machines as they are now.
+func (ss *session) downChoice(jr core.JobRequest) string {
+	ctx, cancel := context.WithTimeout(ss.ctx, 5*time.Second)
+	defer cancel()
+	nodes, err := ss.nodes().List(ctx)
+	if err != nil {
+		return ""
+	}
+	return downChoice(nodes, jr.Needs, time.Now())
+}
+
 // schedulerDetail finds the record the scheduler keeps of a job that Run
 // has not handed back yet: Run blocks while the job is queued, so its ID is
 // not known here. A queued job of this session with the same command,
@@ -409,8 +420,10 @@ func (ss *session) runAttempt(runCtx context.Context, runCancel context.CancelFu
 	stopQueue := make(chan struct{})
 	queueDone := make(chan struct{})
 	queuedAt := time.Now()
+	gaveUp := "" // why the wait was given up; read after queueDone
 	go func() {
 		defer close(queueDone)
+		var downSince time.Time
 		t := time.NewTimer(ss.srv.queuedAfter)
 		defer t.Stop()
 		var last string
@@ -422,10 +435,27 @@ func (ss *session) runAttempt(runCtx context.Context, runCancel context.CancelFu
 			case <-t.C:
 			}
 			detail := ss.queueExplanation(jr, queuedAt)
+			down := ""
+			if req.QueueTimeoutMS == 0 {
+				down = ss.downChoice(jr)
+			}
 			select {
 			case <-stopQueue:
 				return
 			default:
+			}
+			switch {
+			case down == "":
+				downSince = time.Time{}
+			case downSince.IsZero():
+				downSince = time.Now()
+			}
+			// Nobody may be there to switch the machine on, and the agent
+			// would wait with everything else it has to do.
+			if down != "" && time.Since(downSince) >= ss.srv.downPatience {
+				gaveUp = down
+				runCancel()
+				return
 			}
 			if detail != last || time.Since(lastSent) >= ss.srv.queueRepeat {
 				text := detail
@@ -453,6 +483,14 @@ func (ss *session) runAttempt(runCtx context.Context, runCancel context.CancelFu
 	close(stopQueue)
 	<-queueDone
 	if err != nil {
+		if gaveUp != "" && errors.Is(err, context.Canceled) {
+			sc.sendJSON(wire.FrameError, wire.Error{
+				Code:         wire.CodeNoCapacity,
+				QueueTimeout: true,
+				Message:      fmt.Sprintf("%s. If the job really needs a machine that is down, --queue-timeout says how long to wait for it", gaveUp),
+			})
+			return nil, false
+		}
 		if timedOut.Load() && errors.Is(err, context.Canceled) {
 			sc.sendJSON(wire.FrameError, wire.Error{
 				Code:         wire.CodeNoCapacity,

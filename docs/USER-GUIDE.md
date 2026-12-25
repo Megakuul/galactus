@@ -125,7 +125,9 @@ that start by themselves, sub-agents, the project chat, the message guard, and
 the move to another account after a lost login.
 
 - **Plan size** is on the account's card, in multiples of the provider's
-  smallest paid plan. Claude's are known: Pro 1, Max 5, Ultra 10. OpenAI and
+  smallest paid plan. Claude's are known: Pro 1, Max 5, Ultra 10. Claude Code calls
+  Ultra "Claude Max" too; Galactus tells it by the missing 5-hour limit, so set
+  10 yourself for an Ultra that Anthropic has not verified yet. OpenAI and
   Google publish no such numbers for their larger plans; the card then says the
   size is unknown and counts it as the smallest until you set it. A size you set
   is dropped when the account changes to another plan of known size.
@@ -425,7 +427,9 @@ chosen node and runs the command there in the project's devShell; output,
 exit code and Ctrl-C behave as if it ran locally. A job that no node can
 ever run fails at once and says which need excluded which node; a job that
 fits a node that is busy, paused or offline waits (`--queue-timeout` bounds
-the wait).
+the wait). If the agent limited the job to machines that are all offline or
+paused while others are up, the wait ends after ten minutes and the agent is
+told which are up, so that it moves the job by itself.
 
 If a machine drops off the network mid-job, the helper keeps the job alive
 for a minute and the job continues when the machine is back in that time.
@@ -486,8 +490,10 @@ the chats of Ask, which are private). The session
   keep for later,
 - asks you a short question where something is unclear, and carries on.
 
-Its last answer is a table: done, fixed now, waiting for you, not possible and
-why, or left alone. Below it is what was never tried for real. Pressing the button again
+Its last answer is a table: done, built but not tried for real, fixed now,
+waiting for you, not possible and why, or left alone. **Done** means that
+somebody saw it work with the real accounts, machines and services; for what is
+only built, the table says how to try it. Pressing the button again
 while such a session is not finished opens that one; close it to start over. For
 a large project this uses a lot of allowance.
 
@@ -566,8 +572,9 @@ the background are not. A restart of
 galactusd cuts off a running turn; as soon as it is back, every session that
 was working continues by itself on the same conversation, then takes its
 queued messages. A session you stopped or closed stays stopped. So does one
-whose project is archived or whose account is disabled, and one that was cut
-off six times without getting to the end of its turn.
+whose project is archived or whose account is disabled. If galactusd dies
+(rather than being restarted) six times in a row during the same turn, the
+session goes on later, with the waits of the next section.
 
 ### What you mean, not only what you write
 
@@ -613,9 +620,11 @@ gets stuck unnoticed:
   what you asked for with what is there, to do what is missing, and to file
   questions it only wrote in a message. It is asked once; your next message
   starts this again.
-- A session that failed is told to go on.
-- If it is still not done after three tries, you get a question about it, with
-  what is left. "Leave it as it is" ends the matter.
+- A session that failed is told to go on. So is one that waits for something
+  that is down, such as a machine that is offline. That is tried for about a
+  day, every two hours in the end, without asking you.
+- If it is still not done after three checks, or after that day, you get a
+  question about it, with what is left. "Leave it as it is" ends the matter.
 
 A turn you interrupted, a paused session and one at its usage limit are left
 alone. Antigravity's provider does not allow turns nobody asked for, so there

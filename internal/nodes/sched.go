@@ -141,6 +141,8 @@ func mismatches(n core.Node, needs core.JobNeeds) []string {
 	}
 	if needs.KVM && !caps.KVM {
 		out = append(out, "KVM is not usable")
+	} else if needs.KVM && !caps.KVMJobs {
+		out = append(out, "its helper is too old to give jobs KVM; it can once the helper is updated")
 	}
 	if missing := missingFolded(needs.CPUFlags, caps.CPU.Flags); len(missing) > 0 {
 		out = append(out, "CPU lacks "+strings.Join(missing, ", "))

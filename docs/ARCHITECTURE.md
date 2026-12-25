@@ -176,7 +176,7 @@ The node CA is in the database, not in a directory of its own.
 ### What the user really wants
 
 Every message of a user that can be a request (not a slash command, not one
-Galactus sent) becomes the session's open request (D130,
+Galactus sent) becomes the session's open request (D133,
 `internal/session/work.go`):
 
 - **Brief.** The message reaches the agent with a note to run `galactus brief`,

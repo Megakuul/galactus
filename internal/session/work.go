@@ -14,7 +14,7 @@ import (
 	"github.com/megakuul/galactus/internal/core"
 )
 
-// What the user really wants (decision D130). A session writes down how it
+// What the user really wants (decision D133). A session writes down how it
 // understood a request before it builds (`galactus brief`), and an agent that
 // did not build it checks the result against the user's own words (`galactus
 // check`). What makes sure of it, for every agent CLI:

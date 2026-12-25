@@ -287,7 +287,7 @@ func TestJobLifecycle(t *testing.T) {
 	caps := testCaps()
 	caps.GPUs = []proto.GPU{{Vendor: "nvidia", VRAMBytes: 8 << 30, APIs: map[string]string{"cuda": "12"}}}
 	caps.Displays = []string{"x11"}
-	caps.KVM = true
+	caps.KVM, caps.KVMJobs = true, true
 	n.connect(caps)
 
 	req := core.JobRequest{

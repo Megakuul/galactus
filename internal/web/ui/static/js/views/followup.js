@@ -12,7 +12,7 @@ export function followUp(s) {
   const sec = section('Follow-up', { id: 'follow-up' });
   const body = h('div', { class: 'vstack gap-3' });
   sec.append(
-    h('p', { class: 'st-lead' }, 'A session that came to rest is told to compare what you asked for with what is there, to do what is missing and to file the questions it only wrote down. One that failed is told to go on. After three tries that did not finish it, you get a question. This uses allowance of the session\'s account. Your answers to questions always reach the session, also while this is off.'),
+    h('p', { class: 'st-lead' }, 'A session that came to rest is told to compare what you asked for with what is there, to do what is missing and to file the questions it only wrote down. One that failed, or that waits for a machine that is down, is told to go on, for about a day. You get a question only when three checks or that day did not finish it. This uses allowance of the session\'s account. Your answers to questions always reach the session, also while this is off.'),
     body);
 
   const change = async (part) => {

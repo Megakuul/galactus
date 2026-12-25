@@ -46,6 +46,7 @@ func describe(ctx context.Context, o probe.Options, info runner.Info, mode strin
 	c.Notes = append(notes, c.Notes...)
 	c.Screenshots = onOff(local.AllowScreenshots && info.Level != proto.IsolationStrong)
 	c.KVM = c.KVM && info.Level != proto.IsolationStrong // jobs do not get it there
+	c.KVMJobs = c.KVM
 	c.Owner = local.report()
 	return c
 }

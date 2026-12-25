@@ -55,11 +55,20 @@ func PlanSize(provider AgentKind, plan string) float64 {
 
 // KnownSize is the size of the account's plan: what the user set, else what
 // its plan is known to have, else 0.
+//
+// Claude Code calls an Ultra plan "Claude Max" like the smaller one (seen with
+// 2.1.354 and a made-up login of the 20x tier, which Ultra was before its new
+// name). The five-hour limit tells them apart: Max has one, Ultra has none
+// once the account is verified. Until then it counts as Max.
 func (a Account) KnownSize() float64 {
 	if a.SizeSet > 0 {
 		return a.SizeSet
 	}
-	return PlanSize(a.Provider, a.Info.Plan)
+	size := PlanSize(a.Provider, a.Info.Plan)
+	if a.Provider == AgentClaude && size == planSizes[AgentClaude]["max"] && a.Usage.NoWindow {
+		return planSizes[AgentClaude]["ultra"]
+	}
+	return size
 }
 
 func (a Account) size() float64 {

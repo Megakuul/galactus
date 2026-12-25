@@ -286,9 +286,12 @@ func TestResticBackupAndRestore(t *testing.T) {
 	creds := backupCreds{Repository: filepath.Join(root, "repo"), Password: "pw with 'quotes' $HOME", Env: [][2]string{{"GALACTUS_TEST_CRED", "cred-value"}}}
 	spec := backupSpec{ServiceID: "svc1", ClusterID: "c1", Commit: strings.Repeat("1", 40), Reason: "manual", Dir: data, Creds: creds}
 	var log bytes.Buffer
-	id1, err := w.rem.backup(ctx, tg, spec, &log)
+	id1, size, err := w.rem.backup(ctx, tg, spec, &log)
 	if err != nil {
 		t.Fatalf("backup: %v\n%s", err, log.String())
+	}
+	if want := uint64(len("version 1") + len("keep")); size != want {
+		t.Errorf("the backup says it has %d bytes, want %d", size, want)
 	}
 	if strings.Contains(log.String(), creds.Password) || strings.Contains(log.String(), "cred-value") {
 		t.Errorf("credentials in the backup output:\n%s", log.String())
@@ -362,7 +365,7 @@ func TestResticBackupAndRestore(t *testing.T) {
 	// A failure is recorded on the machine.
 	missing := spec
 	missing.Dir = filepath.Join(root, "nope")
-	if _, err := w.rem.backup(ctx, tg, missing, io.Discard); err == nil {
+	if _, _, err := w.rem.backup(ctx, tg, missing, io.Discard); err == nil {
 		t.Error("a missing directory was silently skipped")
 	}
 	if st, _ := w.rem.backupState(ctx, tg, "svc1"); !strings.Contains(st.LastError, "does not exist") {
@@ -373,7 +376,7 @@ func TestResticBackupAndRestore(t *testing.T) {
 	// monthly one while there are few.
 	for i := range 6 {
 		os.WriteFile(filepath.Join(data, "a.txt"), []byte{byte('a' + i)}, 0o644)
-		if _, err := w.rem.backup(ctx, tg, spec, io.Discard); err != nil {
+		if _, _, err := w.rem.backup(ctx, tg, spec, io.Discard); err != nil {
 			t.Fatal(err)
 		}
 	}
