@@ -886,8 +886,16 @@ State lives in `~/.local/state/galactus-node` (Linux),
 
 - Keeps one workspace per session and project under its state directory, so
   build outputs and caches survive between jobs; only changed files are
-  sent. Workspaces beyond 50 GiB in total are removed least recently used
-  first (`--workspace-budget`, or `galactus-node gc` by hand).
+  sent.
+- Cleans up after itself. Workspaces no job used for 7 days are removed
+  (`--workspace-max-age`), and beyond 50 GiB in total the least recently used
+  ones (`--workspace-budget`; 0 switches all cleaning off). Toolchains and
+  builds of the jobs pile up in the machine's Nix store: when less than 15 % of
+  that disk is free (at most 30 GiB), the helper has Nix collect garbage until
+  25 % are (at most 50 GiB). That is what no profile, system generation, dev
+  shell, `result` link or running program uses, your own leftovers included;
+  Nix builds or downloads it again when needed. By hand:
+  `galactus-node gc`, with `--nix` for all garbage, with `--dry-run` to look first.
 - Runs each job in the project's Nix devShell when the workspace has a
   `flake.nix` and Nix is installed.
 - Keeps detached jobs (dev servers) running when the control plane is
@@ -946,7 +954,8 @@ watches what is really left, every second:
 |---|---|
 | less memory than the machine keeps for itself | no new jobs; they wait or go elsewhere. The node shows **Short of memory** |
 | less than half of that for three seconds, or a quarter at once | the job that holds the most memory is ended, detached ones last. `galactus run` runs it again where there is room |
-| less than 5 % of the disk with the workspaces (at most 10 GiB) | workspaces nobody uses are removed, the longest unused first, even within `--workspace-budget` (not with a budget of 0) |
+| less than 15 % of the disk with the Nix store (at most 30 GiB) | garbage in the Nix store is collected as soon as no job runs, and at most every six hours while that does not help (not with a budget of 0) |
+| less than 5 % of the disk with the workspaces (at most 10 GiB) | workspaces nobody uses are removed, the longest unused first, even within `--workspace-budget` (not with a budget of 0), and Nix garbage no longer waits for the jobs to end |
 | less than half of that | no new jobs. The node shows **Short of disk space** |
 
 On Linux jobs are also what the kernel kills first if it has to. The helper
