@@ -35,6 +35,9 @@ var (
 	// the caller (tests).
 	followPoll  = time.Minute
 	followStart = 30 * time.Second
+	// backgroundQuiet is how long work an agent left running may say nothing
+	// before the session is checked like one at rest: it may never end.
+	backgroundQuiet = 30 * time.Minute
 )
 
 const (
@@ -88,6 +91,9 @@ type followPast struct {
 	verdict followVerdict
 	left    string
 	judged  time.Time // when the verdict was given
+	// undelivered is the work Galactus sees that is not delivered, "" if there
+	// is none or nobody needs to know.
+	undelivered string
 }
 
 type followVerdict string
@@ -163,6 +169,9 @@ func (m *Manager) followPastOf(ctx context.Context, s core.Session) (followPast,
 	}
 	p = readFollowPast(events)
 	p.at = s.UpdatedAt
+	if pol, ok := usageprobe.PolicyFor(s.Agent); p.verdict == verdictDone || ok && !pol.Background {
+		p.undelivered = m.undelivered(ctx, s)
+	}
 	m.follow.pastMu.Lock()
 	m.follow.pasts[s.ID] = p
 	m.follow.pastMu.Unlock()
@@ -293,7 +302,10 @@ func (m *Manager) standing(ctx context.Context, v survey, s core.Session, set co
 	r := m.lookup(s.ID)
 	// Its turn is over and only what it left running goes on, a dev server
 	// for example, which may never end: an answer goes in like a message.
-	between := r != nil && r.betweenTurns()
+	between, silent := false, time.Time{}
+	if r != nil {
+		between, silent = r.betweenTurns()
+	}
 	if (!between && s.State != core.SessionIdle && s.State != core.SessionFailed) || m.Continuing(s.ID) {
 		return st, nil
 	}
@@ -342,9 +354,6 @@ func (m *Manager) standing(ctx context.Context, v survey, s core.Session, set co
 		}
 		return m.whenAble(ctx, s, meta, st, true)
 	}
-	if between {
-		return st, nil
-	}
 	switch {
 	case st.rec.Left:
 		st.State, st.Reason = core.FollowUpDone, "you left it as it is"
@@ -357,8 +366,13 @@ func (m *Manager) standing(ctx context.Context, v survey, s core.Session, set co
 	failed := s.State == core.SessionFailed
 	if st.rec.Rounds > 0 && !failed && st.past.judged.After(st.rec.At) {
 		switch {
-		case st.past.verdict == verdictDone:
+		case st.past.verdict == verdictDone && (st.past.undelivered == "" || st.rec.Rounds > 1):
+			// Told once that its work is not delivered, it says so again:
+			// the user may not have wanted a delivery.
 			st.State, st.Reason = core.FollowUpDone, "it checked that everything you asked for is done"
+			if st.past.undelivered != "" {
+				st.Reason = "it says that everything you asked for is done, but not delivered: " + clip(st.past.undelivered, 200)
+			}
 			return st, nil
 		case st.past.verdict == verdictWaiting && st.open > 0:
 			st.State, st.Reason = core.FollowUpAsked, "the rest waits for your answer"
@@ -385,7 +399,7 @@ func (m *Manager) standing(ctx context.Context, v survey, s core.Session, set co
 		switch {
 		case st.rec.Question != "":
 			st.State, st.Reason = core.FollowUpAsked, "it waits for your answer"
-		case failed || (st.open == 0 && asksSomething(st.past.said)):
+		case failed || (st.open == 0 && (asksSomething(st.past.said) || st.past.undelivered != "")):
 			st.act, st.At, st.Reason = followTell, last.Add(wait), "you are asked how it goes on"
 		default:
 			return off("the provider of " + string(s.Agent) + " does not allow automatic background use")
@@ -396,6 +410,9 @@ func (m *Manager) standing(ctx context.Context, v survey, s core.Session, set co
 	st.Reason = "it checks that everything you asked for is done"
 	if failed {
 		st.Reason = "it is told to go on after the failure"
+	}
+	if quiet := silent.Add(backgroundQuiet); between && quiet.After(st.At) {
+		st.At = quiet // what it started may still report back
 	}
 	return m.whenAble(ctx, s, meta, st, false)
 }
@@ -483,16 +500,20 @@ func (r *run) settledLocked() bool {
 		!r.selfTurn && !r.attached && !r.moving && r.meta.Pause == nil)
 }
 
-// betweenTurns reports whether only background work of the agent runs.
-func (r *run) betweenTurns() bool {
+// betweenTurns reports whether only background work of the agent runs, and
+// when its process last said something.
+func (r *run) betweenTurns() (bool, time.Time) {
 	select {
 	case <-r.ready:
 	default:
-		return false
+		return false, time.Time{}
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.betweenTurnsLocked()
+	if !r.betweenTurnsLocked() || r.proc == nil {
+		return false, time.Time{}
+	}
+	return true, r.proc.lastOutput()
 }
 
 func (r *run) betweenTurnsLocked() bool {
@@ -660,7 +681,7 @@ func (m *Manager) nudge(ctx context.Context, s core.Session, msg message) (bool,
 		return false, err
 	}
 	r.mu.Lock()
-	if !(r.settledLocked() || msg.Answer && r.betweenTurnsLocked()) || !r.s.UpdatedAt.Equal(s.UpdatedAt) {
+	if !(r.settledLocked() || r.betweenTurnsLocked()) || !r.s.UpdatedAt.Equal(s.UpdatedAt) {
 		r.mu.Unlock()
 		return false, nil
 	}
@@ -722,13 +743,20 @@ func (m *Manager) sendCheck(ctx context.Context, s core.Session, st standing) er
 	return err
 }
 
+func (m *Manager) undelivered(ctx context.Context, s core.Session) string {
+	if f, ok := m.deps.Projects.(finisher); ok {
+		if left, err := f.Unfinished(ctx, s.ProjectID, s.Checkout()); err == nil {
+			return left
+		}
+	}
+	return ""
+}
+
 // facts are what Galactus sees that is not finished.
 func (m *Manager) facts(ctx context.Context, s core.Session, st standing) []string {
 	var out []string
-	if f, ok := m.deps.Projects.(finisher); ok {
-		if left, err := f.Unfinished(ctx, s.ProjectID, s.Checkout()); err == nil && left != "" {
-			out = append(out, "Not delivered: "+left)
-		}
+	if left := m.undelivered(ctx, s); left != "" {
+		out = append(out, "Not delivered: "+left)
 	}
 	for _, id := range st.line {
 		jobs, err := m.deps.Store.ListJobs(ctx, id, 0)
@@ -786,10 +814,16 @@ Requirements: open - what is left, and why you cannot do it`)
 
 // tellUser files a question in the session's name.
 func (m *Manager) tellUser(ctx context.Context, s core.Session, st standing) error {
+	told := "It was told to go on several times, but "
+	if st.rec.Rounds == 0 {
+		told = "It stopped by itself; " // it may not be told to go on (Antigravity)
+	}
 	why := "it did not say that everything you asked for is done"
 	switch {
 	case st.past.failure != "":
 		why = "its last turn failed: " + clip(st.past.failure, 500)
+	case st.rec.Rounds == 0 && st.past.undelivered != "":
+		why = "its work is not delivered: " + clip(st.past.undelivered, 1000)
 	case st.past.judged.After(st.rec.At) && st.past.left != "":
 		why = "this is left: " + clip(st.past.left, 1000)
 	case st.past.said != "":
@@ -801,7 +835,7 @@ func (m *Manager) tellUser(ctx context.Context, s core.Session, st standing) err
 	}
 	q, err := m.deps.Inbox.Ask(ctx, core.Question{ProjectID: s.ProjectID, SessionID: s.ID, Options: []string{followGoOn, followLeave}, Recommended: followGoOn,
 		Text:    fmt.Sprintf("The session %q stopped before it was done. How should it go on?", s.Title),
-		Details: "It was told to go on several times, but " + why + "\n\nYour answer is sent to the session."})
+		Details: told + why + "\n\nYour answer is sent to the session."})
 	if err != nil {
 		return err
 	}

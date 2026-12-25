@@ -175,6 +175,54 @@ func TestFollowUpDone(t *testing.T) {
 	}
 }
 
+// "done" is not taken at its word while commits are undelivered: the session is
+// told once more, and if it stays with it, the status names what is there.
+func TestFollowUpDoneButNotDelivered(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	h.followUps()
+	s := h.rested("say:hello")
+	h.projects.mu.Lock()
+	h.projects.unsaved[s.ID] = true
+	h.projects.mu.Unlock()
+	h.finds("Requirements: done")
+	for want := 1; want <= 2; want++ {
+		h.follow(s.ID, core.SessionIdle)
+		h.waitState(s.ID, core.SessionIdle)
+		for end := time.Now().Add(10 * time.Second); h.count(s.ID, core.EventAssistant, "Requirements") < want; time.Sleep(20 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("no check %d\n%s", want, h.dump(s.ID))
+			}
+		}
+		h.waitState(s.ID, core.SessionIdle)
+	}
+	h.wantFollow(s.ID, core.FollowUpDone, "not delivered: 2 commits")
+	h.follow(s.ID, core.SessionIdle)
+	if n := h.checks(s.ID); n != 2 {
+		t.Errorf("checked %d times", n)
+	}
+}
+
+// Work left running that says nothing for long does not keep a session from
+// being checked.
+func TestFollowUpBesideEndlessWork(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	h.followUps()
+	s := h.start(core.StartSession{Prompt: "bg:20000"})
+	h.waitEvent(s.ID, 0, core.EventState, "background work is still in flight")
+	h.finds("Requirements: done")
+	if err := h.m.followSweep(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if h.checks(s.ID) != 0 {
+		t.Fatal("checked while its work may still report")
+	}
+	h.wantFollow(s.ID, core.FollowUpScheduled, "it checks")
+	if err := h.m.followSweep(ctx, time.Now().Add(backgroundQuiet+time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	h.waitEvent(s.ID, 0, core.EventUser, "Automatic check")
+}
+
 // What stays open after three checks becomes a question to the user.
 func TestFollowUpAsksTheUser(t *testing.T) {
 	h := newHarness(t, config.Sandbox{Disabled: true})
@@ -323,6 +371,24 @@ func TestFollowUpWithoutBackgroundUse(t *testing.T) {
 	h.wantFollow(ids[1], core.FollowUpOff, "does not allow")
 	open, _ := h.inbox.Open(ctx, "p1")
 	if len(open) != 1 || open[0].SessionID != ids[0] || !strings.Contains(open[0].Details, "Which one?") || h.checks(ids[0]) != 0 {
+		t.Errorf("questions: %+v", open)
+	}
+}
+
+// Nor may it be told to go on: the user hears that its work was not delivered.
+func TestFollowUpUndeliveredWithoutBackgroundUse(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	h.followUps()
+	s := h.start(core.StartSession{Agent: core.AgentAntigravity})
+	h.projects.mu.Lock()
+	h.projects.unsaved[s.ID] = true
+	h.projects.mu.Unlock()
+	h.send(s.ID, "say:Built.")
+	h.waitEvent(s.ID, 0, core.EventAssistant, "Built")
+	h.waitState(s.ID, core.SessionIdle)
+	h.follow(s.ID, core.SessionIdle)
+	open, _ := h.inbox.Open(ctx, "p1")
+	if len(open) != 1 || !strings.Contains(open[0].Details, "It stopped by itself; its work is not delivered: 2 commits") || h.checks(s.ID) != 0 {
 		t.Errorf("questions: %+v", open)
 	}
 }
