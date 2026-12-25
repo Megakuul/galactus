@@ -261,6 +261,9 @@ func (f fakeClusters) JoinCluster(_ context.Context, r core.ClusterJoin) (core.C
 func (f fakeClusters) DrainMachine(_ context.Context, id string, drain bool) error {
 	return f.rec.call("Cluster.Drain %s %t", id, drain)
 }
+func (f fakeClusters) SetUpUpdates(_ context.Context, id string) error {
+	return f.rec.call("Cluster.SetUpUpdates %s", id)
+}
 func (f fakeClusters) RemoveMachine(_ context.Context, id string) error {
 	return f.rec.call("Cluster.RemoveMachine %s", id)
 }

@@ -397,16 +397,48 @@ A server's card in the console says when there is something to do:
 | It says | Meaning |
 |---|---|
 | nothing | it updates itself, and that works |
-| **does not update itself** | updates are not set up there, see below |
+| **updates not set up yet** | the server is older than updates, and its turn has not come, see below |
+| **setting up updates** | Galactus is turning them on |
+| **updates not set up** | that failed. The card says why, when it is tried again, and has a button to try now |
+| **updates switched off by you** | its configuration says so |
+| **does not update itself** | a NixOS of your own, which Galactus does not change |
 | **update failed** | the version from before runs. `journalctl -u galactus-machine-update` on the server says why |
 | **restart due** | a new kernel is installed and waits for the night, or for a server that does not answer |
 
-**A server installed before there were updates** has to be brought up to date
-once by hand; from then on it does it by itself. On the server:
+### Servers from before there were updates
+
+Galactus turns updates on there by itself; you have nothing to do. It takes one
+server at a time, over all clusters, and starts at any hour, but not while
+something is deployed, moved or backed up in the cluster. On the server
+`galactus-machine-setup` then
+
+- builds the newest version from a copy of `/etc/nixos`, at low priority. What
+  you changed there is part of it;
+- waits for deployments, builds and backups, switches, and checks what every
+  update checks. If something does not work, it goes back. It does all this on the
+  server, so it also goes back when the update cuts off SSH;
+- keeps your files. Only the revision of Galactus in `flake.lock` changes, and
+  only when the new version works.
+
+It does not restart the server: a new kernel waits for the night, as above.
+
+If the new version was taken back, **no other server is touched** until it works
+on that one. Galactus looks for a newer version every six hours and does not try the
+same one again, unless you change `/etc/nixos` or press **Try again**. After
+anything else, such as no network, no space or too little memory, it tries again
+after an hour to a day, and goes on with the other servers meanwhile. The log is
+in `journalctl -u galactus-machine-setup` on the server.
+
+A server where `galactus.machine.autoUpdate.enable = false` is left alone, and so
+is one whose `/etc/nixos/flake.nix` is not the one Galactus installs.
+
+Should it not work at all, this does the same by hand, without the checks:
 
 ```sh
 nix flake update --flake /etc/nixos && nixos-rebuild switch --flake /etc/nixos#machine
 ```
+
+### Settings
 
 In `machine.nix`, `galactus.machine.autoUpdate` changes it: `enable = false`
 stops it, `interval` is another time (a systemd calendar expression), and with

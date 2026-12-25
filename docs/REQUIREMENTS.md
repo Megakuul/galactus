@@ -874,11 +874,10 @@ Behaviour in `docs/cluster.md`, code in `internal/deploy`.
 
 - **Wants:** No maintenance.
 - **Behaves:** At night from the upstream of their flake, back when it does not
-  work, one restart at a time (D125).
+  work, one restart at a time (D125). On servers installed before that Galactus
+  turns it on by itself, one after the other (D151).
 - **Proof:** The morning after a change every server runs it.
 - **Built:** yes. **Stand-ins:** yes, with virtual servers. **For real:** no.
-- **Note:** A server installed before 2026-12-24 needs one command by hand
-  (`docs/cluster.md`). Open.
 
 ### R10.12 Cancel
 

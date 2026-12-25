@@ -78,6 +78,11 @@ type ClusterMachine struct {
 	Gone bool `json:"gone,omitempty"`
 	// Update is how its base system follows its flake; empty: not known yet.
 	Update SystemUpdate `json:"update,omitempty"`
+	// UpdateDetail is what is being done while updates are set up, why that
+	// failed, or what it waits for.
+	UpdateDetail string `json:"update_detail,omitempty"`
+	// UpdateRetryAt is when a setup that failed is tried again by itself.
+	UpdateRetryAt time.Time `json:"update_retry_at,omitzero"`
 	// Stranded are the services on it that would find no room on the other
 	// machines if it was lost. Empty where there is no other.
 	Stranded []string `json:"stranded,omitempty"`
@@ -89,8 +94,17 @@ type SystemUpdate string
 
 const (
 	SystemUpdateOn SystemUpdate = "on"
-	// SystemUpdateOff: it is not set up on the machine.
+	// SystemUpdateOff: not set up on the machine yet; Galactus will do it.
 	SystemUpdateOff SystemUpdate = "off"
+	// SystemUpdateSetup: Galactus is setting it up.
+	SystemUpdateSetup SystemUpdate = "setup"
+	// SystemUpdateSetupFailed: that did not work. The machine runs what it ran.
+	SystemUpdateSetupFailed SystemUpdate = "setup_failed"
+	// SystemUpdateDisabled: the machine's configuration switches it off.
+	SystemUpdateDisabled SystemUpdate = "disabled"
+	// SystemUpdateManual: a NixOS of the user's own, which Galactus does not
+	// change.
+	SystemUpdateManual SystemUpdate = "manual"
 	// SystemUpdateFailed: the newest version could not be fetched or built, or
 	// was taken back.
 	SystemUpdateFailed SystemUpdate = "failed"
@@ -492,6 +506,10 @@ type Clusters interface {
 	// DrainMachine stops or resumes placing services on a machine. Draining
 	// moves away what runs there, in the background.
 	DrainMachine(ctx context.Context, machineID string, drain bool) error
+	// SetUpUpdates turns on the updates of a machine's base system now, which
+	// otherwise happens by itself, also with a version that failed before. It
+	// returns when that has started.
+	SetUpUpdates(ctx context.Context, machineID string) error
 	// RemoveMachine refuses while services are placed on the machine.
 	RemoveMachine(ctx context.Context, machineID string) error
 	// MoveService returns when the move has started.

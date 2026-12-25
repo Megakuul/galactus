@@ -704,8 +704,8 @@ Ensure that galactus deployment cluster nodes are automatically updated from ups
 
 **Audit:** [b] They follow their flake at night, wait for deployments and
 backups, and go back when something does not run afterwards (D125,
-`docs/cluster.md`, "Updates of the servers"). Servers installed before need the
-command there once. For a new kernel they restart at night, as the owner
+`docs/cluster.md`, "Updates of the servers"). Galactus turns that on by itself on servers
+installed before (D151). For a new kernel they restart at night, as the owner
 answered. What was tested is in `docs/VERIFIED.md`.
 
 ### Written down as an idea, started 2026-12-25 (settled notifications)

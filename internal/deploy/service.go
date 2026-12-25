@@ -146,6 +146,9 @@ type Service struct {
 	ownDomains map[hold][]string
 	// clustersLock orders changes of the list of clusters.
 	clustersLock sync.Mutex
+	// updatesLock is held while the machine whose updates are turned on next is
+	// chosen and started (updates.go).
+	updatesLock sync.Mutex
 	// joinLock lets one machine at a time into a cluster.
 	joinLock sync.Mutex
 
