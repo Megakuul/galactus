@@ -193,8 +193,11 @@ Galactus sent) becomes the session's open request (D130,
   it was given for.
 - **Gate.** `MayDeliver` refuses `ship`, `pr` and `deploy` from the session's
   socket without a brief for the latest message, without a passed check of a
-  full brief, and when more than 40 lines changed since. The follow-up of idle
-  sessions does not accept "done" for the same reasons.
+  full brief, while an objection is open, and when more than 40 lines came since
+  the last check, those delivered meanwhile included. `--despite` is there after
+  a check that failed or objected twice; the user is asked once the delivery has
+  taken place. The follow-up of idle sessions does not accept "done" for the
+  same reasons, nor while unchecked work is not committed.
 
 ## Node protocol
 

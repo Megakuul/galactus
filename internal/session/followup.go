@@ -169,7 +169,7 @@ func (m *Manager) followPastOf(ctx context.Context, s core.Session) (followPast,
 	if p.verdict == verdictDone {
 		meta, err := m.loadMeta(ctx, s.ID)
 		if err == nil {
-			p.unchecked, err = m.undeliverable(ctx, s, meta)
+			p.unchecked, err = m.unfinished(ctx, s, meta)
 		}
 		if err != nil && !errors.Is(err, core.ErrNotFound) {
 			m.log.Warn("session: whether the work was checked cannot be told", "session", s.ID, "err", err)

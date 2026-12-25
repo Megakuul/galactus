@@ -20,7 +20,8 @@ import (
 type Checked interface {
 	FileBrief(ctx context.Context, sessionID string, b core.Brief, same bool) error
 	CurrentBrief(ctx context.Context, sessionID string) (b *core.Brief, current bool, err error)
-	MayDeliver(ctx context.Context, sessionID, despite string) error
+	// MayDeliver returns what to call once the work is delivered.
+	MayDeliver(ctx context.Context, sessionID, despite string) (delivered func(context.Context), err error)
 	PrepareCheck(ctx context.Context, sessionID string) (core.WorkCheck, error)
 	CheckDone(ctx context.Context, sessionID string, c core.WorkCheck, answer string, failed error) (core.WorkVerdict, error)
 }
@@ -39,16 +40,20 @@ func (ss *session) checked() Checked {
 	return c
 }
 
-func (ss *session) mayDeliver(w http.ResponseWriter, r *http.Request, despite string) bool {
+// mayDeliver returns nil after it refused, else what to call once the work is
+// delivered.
+func (ss *session) mayDeliver(w http.ResponseWriter, r *http.Request, despite string) (delivered func()) {
 	c := ss.checked()
 	if c == nil {
-		return true
+		return func() {}
 	}
-	if err := c.MayDeliver(r.Context(), ss.s.ID, despite); err != nil {
+	done, err := c.MayDeliver(r.Context(), ss.s.ID, despite)
+	if err != nil {
 		writeCoreErr(w, err)
-		return false
+		return nil
 	}
-	return true
+	// It is delivered, whether the agent still waits for the answer or not.
+	return func() { done(context.WithoutCancel(r.Context())) }
 }
 
 // briefProblem says what a brief lacks, "" if nothing.

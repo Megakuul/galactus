@@ -169,7 +169,8 @@ func (ss *session) handleDeploy(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !ss.mayDeliver(w, r, req.Despite) {
+	delivered := ss.mayDeliver(w, r, req.Despite)
+	if delivered == nil {
 		return
 	}
 	defer ss.enter()()
@@ -186,6 +187,7 @@ func (ss *session) handleDeploy(w http.ResponseWriter, r *http.Request) {
 		writeCoreErr(w, err)
 		return
 	}
+	delivered()
 	writeJSON(w, ss.deploymentView(dep, map[string]string{c.ID: c.Name}))
 }
 

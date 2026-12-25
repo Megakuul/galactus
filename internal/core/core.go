@@ -1215,6 +1215,9 @@ type WorkSize struct {
 	// Since counts the lines that an earlier commit of the session, asked
 	// for by its ID, did not have yet; all of them when it is unknown.
 	Since int
+	// Side counts like Since what Since leaves out, apart from lock files and
+	// docs/STATUS.md: a request can be about nothing but tests or documents.
+	Side int
 	// Uncommitted is how many paths are not committed.
 	Uncommitted int
 }

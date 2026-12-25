@@ -32,7 +32,7 @@ func (h *harness) brief(id string, b core.Brief, same bool) {
 // refuses says why the work may not be delivered; want "" means it may.
 func (h *harness) refuses(id, despite, want string) {
 	h.t.Helper()
-	err := h.m.MayDeliver(ctx, id, despite)
+	_, err := h.m.MayDeliver(ctx, id, despite)
 	switch {
 	case want == "" && err != nil:
 		h.t.Errorf("refused: %v", err)
@@ -129,9 +129,123 @@ func TestDeliveryNeedsBriefAndCheck(t *testing.T) {
 	}
 	h.refuses(s.ID, "", "no verdict")
 	h.refuses(s.ID, "nobody can check it", "")
+	if open, _ := h.inbox.Open(ctx, "p1"); len(open) != 0 {
+		t.Error("the user is asked about a delivery that did not take place")
+	}
+	h.ships(s.ID, "nobody can check it")
 	open, _ := h.inbox.Open(ctx, "p1")
 	if len(open) != 1 || !strings.Contains(open[0].Details, "nobody can check it") {
 		t.Errorf("the user is not asked: %+v", open)
+	}
+}
+
+func (h *harness) ships(id, despite string) {
+	h.t.Helper()
+	delivered, err := h.m.MayDeliver(ctx, id, despite)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	delivered(ctx)
+}
+
+func (h *harness) check(id, answer string, failed error) {
+	h.t.Helper()
+	time.Sleep(time.Millisecond)
+	c, err := h.m.PrepareCheck(ctx, id)
+	if err == nil {
+		_, err = h.m.CheckDone(ctx, id, c, answer, failed)
+	}
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	h.waitState(id, core.SessionIdle)
+}
+
+// What goes on after a check that passed: an objection holds, and there is
+// always a way out.
+func TestWorkAfterAPassedCheck(t *testing.T) {
+	size := &core.WorkSize{Head: "c1", Files: 1, Lines: 100}
+	since := map[string]int{"c1": 0}
+	h := workHarness(t, size, since)
+	s := h.rested("say:hello")
+	h.brief(s.ID, fullBrief, false)
+	h.check(s.ID, "Verdict: pass", nil)
+	h.refuses(s.ID, "", "")
+
+	// 60 lines more, and nobody can check them.
+	size.Head, since["c1"] = "c2", 60
+	h.refuses(s.ID, "", "60 lines changed since")
+	h.check(s.ID, "", errors.New("NOBODY THERE"))
+	h.refuses(s.ID, "", "NOBODY THERE")
+	h.refuses(s.ID, "cannot wait", "")
+
+	// An objection holds for a few lines as well.
+	since["c1"] = 5
+	h.check(s.ID, "Verdict: fix", nil)
+	h.refuses(s.ID, "", "found something")
+	h.refuses(s.ID, "no", "objected 2 times")
+	h.check(s.ID, "Verdict: fix", nil)
+	h.ships(s.ID, "the check is wrong")
+	since["c2"] = 0
+	h.refuses(s.ID, "", "")
+
+	// The objections do not count against the next request.
+	since["c2"] = 100
+	h.brief(s.ID, fullBrief, false)
+	h.check(s.ID, "Verdict: fix", nil)
+	h.refuses(s.ID, "no", "objected 2 times")
+}
+
+// A large change does not pass in small pieces, and what was delivered does
+// not count against the next request.
+func TestSmallChangesAddUp(t *testing.T) {
+	size := &core.WorkSize{Head: "c1", Files: 1, Lines: 30}
+	since := map[string]int{"c1": 0, "c2": 0}
+	h := workHarness(t, size, since)
+	s := h.rested("say:hello")
+	small := core.Brief{Goal: "a bit", Small: true}
+	h.brief(s.ID, small, false)
+	h.ships(s.ID, "")
+	h.refuses(s.ID, "", "")
+	size.Head, since["c1"] = "c2", 30
+	h.brief(s.ID, small, false)
+	h.refuses(s.ID, "", "60 changed lines are no small change")
+
+	h.send(s.ID, "say:more")
+	h.waitEvent(s.ID, 0, core.EventAssistant, "more")
+	h.waitState(s.ID, core.SessionIdle)
+	h.brief(s.ID, small, false)
+	h.refuses(s.ID, "", "")
+}
+
+// Requests about nothing but tests or documents.
+func TestWorkOnTheSide(t *testing.T) {
+	size := &core.WorkSize{Head: "c1", Files: 1, Side: 300}
+	h := workHarness(t, size, nil)
+	s := h.rested("say:hello")
+	h.refuses(s.ID, "", "no brief")
+	h.brief(s.ID, core.Brief{Goal: "tests", Small: true}, false)
+	h.refuses(s.ID, "", "no small change")
+	h.brief(s.ID, core.Brief{Goal: "tests", Examples: []string{"a => b"}, Deviations: []string{"FALLS SHORT"}}, false)
+	h.waitEvent(s.ID, 0, core.EventState, "What it will not do: FALLS SHORT")
+	h.refuses(s.ID, "", "nobody but you")
+	if c, err := h.m.PrepareCheck(ctx, s.ID); err != nil || !strings.Contains(c.Prompt, "FALLS SHORT") {
+		t.Errorf("the checker does not know what the user is told: %v", err)
+	}
+	h.check(s.ID, "Verdict: pass", nil)
+	size.Side = 400 // tests of the checked work
+	h.refuses(s.ID, "", "")
+
+	// Not committed is not done.
+	*size = core.WorkSize{Uncommitted: 3}
+	h.brief(s.ID, fullBrief, false)
+	next, _ := h.m.Get(ctx, s.ID)
+	meta, err := h.m.loadMeta(ctx, s.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if why, err := h.m.unfinished(ctx, next, meta); err != nil || !strings.Contains(why, "not committed") {
+		t.Errorf("%q %v", why, err)
 	}
 }
 

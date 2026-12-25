@@ -44,6 +44,11 @@ type workRecord struct {
 	Asked  string        `json:"asked,omitempty"`
 	Briefs []briefRecord `json:"briefs,omitempty"`
 	Check  *checkRecord  `json:"check,omitempty"`
+	// Base is the commit up to which the work was checked or delivered.
+	Base string `json:"base,omitempty"`
+	// Loose counts the lines delivered without a check for the request, so
+	// that a large change does not pass in small pieces.
+	Loose int `json:"loose,omitempty"`
 }
 
 type briefRecord struct {
@@ -62,8 +67,11 @@ type checkRecord struct {
 	// Good is the commit of the last check that passed.
 	Good   string    `json:"good,omitempty"`
 	GoodAt time.Time `json:"good_at,omitzero"`
-	// Rounds counts the checks in a row that found something.
+	// Rounds counts the checks in a row that found something in the work of
+	// the latest full brief.
 	Rounds int `json:"rounds,omitempty"`
+	// Settled: delivered all the same, and the user was asked.
+	Settled bool `json:"settled,omitempty"`
 }
 
 func (w workRecord) clone() workRecord {
@@ -131,6 +139,12 @@ func (m *Manager) FileBrief(ctx context.Context, sessionID string, b core.Brief,
 	case same:
 		w.Briefs[len(w.Briefs)-1].Asked = w.Asked
 	default:
+		if len(w.Briefs) > 0 && w.Briefs[len(w.Briefs)-1].Asked != w.Asked {
+			w.Loose = 0 // another request
+		}
+		if w.Check != nil && !b.Small {
+			w.Check.Rounds = 0
+		}
 		w.Briefs = append(w.Briefs, briefRecord{Brief: b, Asked: w.Asked, At: time.Now()})
 		if n := len(w.Briefs) - maxBriefs; n > 0 {
 			// One that still needs a check is the last to go.
@@ -156,7 +170,11 @@ func (m *Manager) FileBrief(ctx context.Context, sessionID string, b core.Brief,
 	}
 	if !same && !b.Small {
 		// So that the user sees a misunderstanding before it is built.
-		r.note("Understood as: "+b.Goal, map[string]any{"brief": b})
+		text := "Understood as: " + b.Goal
+		if len(b.Deviations) > 0 {
+			text += " · What it will not do: " + strings.Join(b.Deviations, "; ")
+		}
+		r.note(text, map[string]any{"brief": b})
 	}
 	return nil
 }
@@ -180,100 +198,145 @@ func (m *Manager) CurrentBrief(ctx context.Context, sessionID string) (*core.Bri
 
 // ---------------------------------------------------------------- delivery
 
-// undeliverable says why the session's work must not be delivered or called
-// done yet; "" if nothing is in the way.
-func (m *Manager) undeliverable(ctx context.Context, s core.Session, meta sessionMeta) (string, error) {
-	look, ok := m.deps.Projects.(measurer)
-	if !ok {
-		return "", nil
+// workState is what undeliverable finds.
+type workState struct {
+	size core.WorkSize
+	// why the work must not be delivered yet; "" if nothing is in the way.
+	why string
+	// stuck: another check may not help, so the agent may deliver with a
+	// reason.
+	stuck bool
+}
+
+// unfinished says why the session's work must not be called done yet.
+func (m *Manager) unfinished(ctx context.Context, s core.Session, meta sessionMeta) (string, error) {
+	st, err := m.undeliverable(ctx, s, meta)
+	if err != nil || st.why != "" {
+		return st.why, err
 	}
-	w, good := meta.Work, ""
-	if w.Check != nil {
-		good = w.Check.Good
-	}
-	u, err := look.WorkSize(ctx, s.ProjectID, s.Checkout(), good)
-	if err != nil {
-		return "", err
-	}
-	if u.Since == 0 {
-		return "", nil // nothing, or nothing that was not checked
-	}
-	if meta.DelegateOf != "" {
-		return "you do one task for another session; that one delivers", nil
-	}
-	if len(w.Briefs) == 0 {
-		return "there is no brief of what the user really wants. File one with `galactus brief` (see its --help), play its examples through against what you built, and change what does not hold", nil
-	}
-	b := w.Briefs[len(w.Briefs)-1]
-	if b.Asked != w.Asked {
-		return "the user has written since your brief. File one for the new message, or `galactus brief --same` if it belongs to the one you have", nil
-	}
-	if len(w.unchecked()) > 0 {
-		switch c := w.Check; {
-		case c == nil || c.At.Before(w.unchecked()[0].At):
-			return "nobody but you has checked it. Run `galactus check` (commit first)", nil
-		case c.Failed != "":
-			return "the check did not take place (" + clip(c.Failed, 300) + "). Run `galactus check` again", nil
-		default:
-			return "the check found something that is not settled. Fix it, commit, and run `galactus check` again:\n\n" + clip(c.Text, 6000), nil
-		}
-	}
-	if u.Since > smallChange {
-		if b.Small {
-			return fmt.Sprintf("%d changed lines are no small change (up to %d are). File a full brief with `galactus brief`, then run `galactus check`", u.Since, smallChange), nil
-		}
-		return fmt.Sprintf("%d lines changed since the last check. Run `galactus check` again", u.Since), nil
+	if n := st.size.Uncommitted; n > 0 && meta.DelegateOf == "" && (len(meta.Work.Briefs) == 0 || len(meta.Work.unchecked()) > 0) {
+		return fmt.Sprintf("%d path(s) are not committed, and nobody but you has checked the work. Commit them, or remove what does not belong to it", n), nil
 	}
 	return "", nil
 }
 
+func (m *Manager) undeliverable(ctx context.Context, s core.Session, meta sessionMeta) (st workState, err error) {
+	look, ok := m.deps.Projects.(measurer)
+	if !ok {
+		return st, nil
+	}
+	w := meta.Work
+	if st.size, err = look.WorkSize(ctx, s.ProjectID, s.Checkout(), w.Base); err != nil {
+		return st, err
+	}
+	u := st.size
+	if u.Since == 0 && u.Side == 0 {
+		return st, nil // nothing, or nothing that was not checked or delivered
+	}
+	if meta.DelegateOf != "" {
+		st.why = "you do one task for another session; that one delivers"
+		return st, nil
+	}
+	if len(w.Briefs) == 0 {
+		st.why = "there is no brief of what the user really wants. File one with `galactus brief` (see its --help), play its examples through against what you built, and change what does not hold"
+		return st, nil
+	}
+	b := w.Briefs[len(w.Briefs)-1]
+	if b.Asked != w.Asked {
+		st.why = "the user has written since your brief. File one for the new message, or `galactus brief --same` if it belongs to the one you have"
+		return st, nil
+	}
+	open, c := w.unchecked(), w.Check
+	// Tests and documents that come with checked work follow from it.
+	size := u.Since
+	if size == 0 && b.Small {
+		size = u.Side
+	}
+	size += w.Loose
+	if c != nil && (c.Settled || c.Passed || len(open) > 0 && c.At.Before(open[0].At)) {
+		c = nil // says nothing about this work
+	}
+	switch {
+	case c != nil && c.Failed == "":
+		st.why, st.stuck = "the check found something that is not settled. Fix it, commit, and run `galactus check` again:\n\n"+clip(c.Text, 6000), c.Rounds >= stubbornRounds
+	case len(open) == 0 && size <= smallChange:
+	case len(open) == 0 && b.Small:
+		st.why = fmt.Sprintf("%d changed lines are no small change (up to %d for a request are). File a full brief with `galactus brief`, then run `galactus check`", size, smallChange)
+	case c != nil:
+		st.why, st.stuck = "the check did not take place ("+clip(c.Failed, 300)+"). Run `galactus check` again", true
+	case len(open) > 0:
+		st.why = "nobody but you has checked it. Run `galactus check` (commit first)"
+	default:
+		st.why = fmt.Sprintf("%d lines changed since the last check. Run `galactus check` again", size)
+	}
+	return st, nil
+}
+
 // MayDeliver refuses to deliver work whose meaning was not written down or that
 // nobody else has checked. despite is why the agent delivers although the check
-// objects or cannot take place; the user is asked about it.
-func (m *Manager) MayDeliver(ctx context.Context, sessionID, despite string) error {
+// objects or cannot take place; the user is asked about it. delivered records
+// the delivery, once it has taken place.
+func (m *Manager) MayDeliver(ctx context.Context, sessionID, despite string) (delivered func(context.Context), err error) {
 	s, err := m.deps.Store.GetSession(ctx, sessionID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	meta, err := m.loadMeta(ctx, sessionID)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	why, err := m.undeliverable(ctx, s, meta)
+	st, err := m.undeliverable(ctx, s, meta)
 	if err != nil {
-		return fmt.Errorf("whether the work was checked cannot be told: %w", err)
+		return nil, fmt.Errorf("whether the work was checked cannot be told: %w", err)
 	}
-	if why == "" {
-		return nil
-	}
-	c, despite := meta.Work.Check, strings.TrimSpace(despite)
-	open := meta.Work.unchecked()
-	latest := len(meta.Work.Briefs) > 0 && meta.Work.Briefs[len(meta.Work.Briefs)-1].Asked == meta.Work.Asked
-	tried := c != nil && latest && len(open) > 0 && !c.At.Before(open[0].At) && (c.Failed != "" || c.Rounds >= stubbornRounds)
+	despite = strings.TrimSpace(despite)
 	switch {
-	case despite == "" && tried:
-		return fmt.Errorf("%w: not delivered: %s\n\nIf that is not possible or the check is wrong: --despite \"why\" delivers all the same, and the user is asked whether that is right", core.ErrInvalid, why)
+	case st.why == "":
+	case despite == "" && st.stuck:
+		return nil, fmt.Errorf("%w: not delivered: %s\n\nIf that is not possible or the check is wrong: --despite \"why\" delivers all the same, and the user is asked whether that is right", core.ErrInvalid, st.why)
 	case despite == "":
-		return fmt.Errorf("%w: not delivered: %s", core.ErrInvalid, why)
-	case !tried:
-		return fmt.Errorf("%w: not delivered, and --despite is only for a check that failed or has objected %d times: %s", core.ErrInvalid, stubbornRounds, why)
+		return nil, fmt.Errorf("%w: not delivered: %s", core.ErrInvalid, st.why)
+	case !st.stuck:
+		return nil, fmt.Errorf("%w: not delivered, and --despite is only for a check that failed or has objected %d times: %s", core.ErrInvalid, stubbornRounds, st.why)
 	}
-	said := c.Text
-	if c.Failed != "" {
-		said = "The check did not take place: " + c.Failed
-	}
-	if _, err := m.deps.Inbox.Ask(ctx, core.Question{ProjectID: s.ProjectID, SessionID: s.ID, Options: []string{followLeave, "Fix it"}, Recommended: "Fix it",
-		Text:    fmt.Sprintf("%q was delivered without passing its check. Is that right?", clip(open[len(open)-1].Goal, 150)),
-		Details: "The session's reason: " + clip(despite, 500) + "\n\n" + clip(said, 1300)}); err != nil {
-		return err
-	}
-	m.log.Info("session: delivers without a passed check", "session", s.ID)
-	return m.changeWork(ctx, sessionID, func(w *workRecord) {
-		for i := range w.Briefs {
-			w.Briefs[i].Checked = true
+	return func(ctx context.Context) {
+		if st.why != "" {
+			if err := m.askDespite(ctx, s, meta.Work, despite); err != nil {
+				m.log.Error("session: the user could not be asked about work that did not pass its check", "session", s.ID, "err", err)
+			}
 		}
-		w.Check.Good, w.Check.GoodAt = w.Check.Commit, w.Check.At
-	})
+		if st.size.Head == "" {
+			return
+		}
+		if err := m.changeWork(ctx, sessionID, func(w *workRecord) {
+			w.Base, w.Loose = st.size.Head, w.Loose+st.size.Since
+			if st.why == "" {
+				return
+			}
+			w.Loose = 0
+			for i := range w.Briefs {
+				w.Briefs[i].Checked = true
+			}
+			if w.Check != nil {
+				w.Check.Settled, w.Check.Rounds = true, 0
+			}
+		}); err != nil {
+			m.log.Error("session: a delivery could not be recorded", "session", s.ID, "err", err)
+		}
+	}, nil
+}
+
+// askDespite asks the user about work delivered without a passed check.
+func (m *Manager) askDespite(ctx context.Context, s core.Session, w workRecord, despite string) error {
+	said := w.Check.Text
+	if w.Check.Failed != "" {
+		said = "The check did not take place: " + w.Check.Failed
+	}
+	m.log.Info("session: delivered without a passed check", "session", s.ID)
+	_, err := m.deps.Inbox.Ask(ctx, core.Question{ProjectID: s.ProjectID, SessionID: s.ID, Options: []string{followLeave, "Fix it"}, Recommended: "Fix it",
+		Text:    fmt.Sprintf("%q was delivered without passing its check. Is that right?", clip(w.Briefs[len(w.Briefs)-1].Goal, 150)),
+		Details: "The session's reason: " + clip(despite, 500) + "\n\n" + clip(said, 1300)})
+	return err
 }
 
 func (m *Manager) changeWork(ctx context.Context, id string, change func(*workRecord)) error {
@@ -345,16 +408,16 @@ func (m *Manager) PrepareCheck(ctx context.Context, sessionID string) (core.Work
 			}
 		}
 	}
-	var examples []string
+	var examples, deviations []string
 	for _, b := range briefs {
-		examples = append(examples, b.Examples...)
+		examples, deviations = append(examples, b.Examples...), append(deviations, b.Deviations...)
 	}
 	found := ""
-	if !last.Passed && last.Failed == "" && !last.At.IsZero() && !last.At.Before(briefs[0].At) {
+	if !last.Passed && !last.Settled && last.Failed == "" && !last.At.IsZero() && !last.At.Before(briefs[0].At) {
 		found = last.Text
 	}
 	return core.WorkCheck{
-		Prompt: workCheckPrompt(words, examples, "origin/"+p.DefaultBranch, u.Head, found),
+		Prompt: workCheckPrompt(words, examples, deviations, "origin/"+p.DefaultBranch, u.Head, found),
 		Commit: u.Head, Started: time.Now(), Agent: s.Agent, Model: s.Model, Effort: s.Effort,
 	}, nil
 }
@@ -418,7 +481,7 @@ func (m *Manager) userWords(ctx context.Context, s core.Session, checked time.Ti
 	return clip(b.String(), maxWords), nil
 }
 
-func workCheckPrompt(words string, examples []string, base, commit, found string) string {
+func workCheckPrompt(words string, examples, deviations []string, base, commit, found string) string {
 	var b strings.Builder
 	b.WriteString(`Check the work of another agent before the user gets it. You did not build it, and you get nothing it says about it, only what the user wrote. The question is not whether the code does what the wording says, but whether the user gets what they wanted.
 
@@ -431,6 +494,13 @@ The user's own words, oldest first:
 		b.WriteString("Examples from the user's situation, with the result that is expected:\n\n")
 		for _, e := range examples {
 			b.WriteString("- " + e + "\n")
+		}
+		b.WriteString("\n")
+	}
+	if len(deviations) > 0 {
+		b.WriteString("The user is told that the result falls short here. That is no finding unless it could be avoided without much work, or it falls short of more than this:\n\n")
+		for _, d := range deviations {
+			b.WriteString("- " + d + "\n")
 		}
 		b.WriteString("\n")
 	}
@@ -488,6 +558,7 @@ func (m *Manager) CheckDone(ctx context.Context, sessionID string, c core.WorkCh
 		switch {
 		case v.Passed:
 			next.Good, next.GoodAt, next.Rounds = c.Commit, c.Started, 0
+			w.Base, w.Loose = c.Commit, 0
 			for i := range w.Briefs {
 				if w.Briefs[i].At.Before(c.Started) {
 					w.Briefs[i].Checked = true

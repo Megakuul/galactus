@@ -63,6 +63,14 @@ func TestWorkSize(t *testing.T) {
 	commit("a.txt", "b\n")
 	look(first, 5, 5, 2)
 	look("0123456789012345678901234567890123456789", 5, 5, 5)
+	// Tests and documents are counted on the side, office files by weight.
+	commit("docs/REQUIREMENTS.md", strings.Repeat("a paragraph ", 60)+"\n")
+	if u := look(first, 6, 5, 2); u.Side != 1+4 { // b_test.go, the paragraph
+		t.Errorf("%d on the side", u.Side)
+	}
+	commit("contract.docx", "PK\x00\x01")
+	look(first, 7, 5+officeFile, 2+officeFile)
+	gitT(t, dir, "reset", "--quiet", "--hard", "HEAD~2")
 	writeFile(t, filepath.Join(dir, "new.txt"), "x")
 	if u := look("", 5, 5, 5); u.Uncommitted != 1 {
 		t.Errorf("%d uncommitted", u.Uncommitted)

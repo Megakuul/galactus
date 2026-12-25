@@ -586,9 +586,12 @@ words and misses the purpose. What it finds goes back to the session.
 - `galactus ship`, `galactus deploy` and pull requests are refused until that
   is done, and the check of idle sessions below does not accept "done".
   What you deliver yourself with **Ship** is not held back.
-- A change of up to 40 lines (tests, lock files and the project's memory do not
-  count) needs one line and no check. A message that only asks something needs
-  nothing.
+- A change of up to 40 lines needs one line and no check; several small
+  deliveries for one request add up. Tests and the project's memory do not count
+  beside other changes, and do when the request is about nothing else. A message
+  that only asks something needs nothing.
+- Where the result will fall short of what you asked, for example because it
+  works for one provider only, the same line says so: **What it will not do**.
 - The check runs with the session's agent, model and account, in the session's
   working tree, and is listed as a delegate. It can take several minutes and
   uses the account's allowance.

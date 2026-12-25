@@ -37,7 +37,7 @@ func (s *Service) WorkSize(ctx context.Context, projectID, sessionID, since stri
 	if u.Head, err = s.collect(ctx, p, dir, branch); err != nil || u.Head == "" {
 		return u, err
 	}
-	now, files, err := s.ownLines(ctx, p, u.Head)
+	now, side, files, err := s.ownLines(ctx, p, u.Head)
 	if err != nil {
 		return u, err
 	}
@@ -46,31 +46,39 @@ func (s *Service) WorkSize(ctx context.Context, projectID, sessionID, since stri
 		u.Lines += n
 	}
 	u.Since = u.Lines
+	for _, n := range side {
+		u.Side += n
+	}
 	if since == "" {
 		return u, nil
 	}
 	if known, err := s.revParse(ctx, s.repoDir(p), since); err != nil || known == "" {
 		return u, err
 	}
-	before, _, err := s.ownLines(ctx, p, since)
+	before, sideBefore, _, err := s.ownLines(ctx, p, since)
 	if err != nil {
 		return u, err
 	}
-	u.Since = 0
-	for line, n := range now {
-		u.Since += max(0, n-before[line])
-	}
+	u.Since, u.Side = added(now, before), added(side, sideBefore)
 	return u, nil
 }
 
+func added(now, before map[string]int) (n int) {
+	for line, count := range now {
+		n += max(0, count-before[line])
+	}
+	return n
+}
+
 // ownLines counts the lines, by file and content, that commit changes against
-// where it left the default branch, and the files.
-func (s *Service) ownLines(ctx context.Context, p core.Project, commit string) (map[string]int, int, error) {
+// where it left the default branch, those that core.WorkSize counts on the side,
+// and the files.
+func (s *Service) ownLines(ctx context.Context, p core.Project, commit string) (lines, side map[string]int, files int, err error) {
 	repo := s.repoDir(p)
 	args := []string{"diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--unified=0"}
 	def, err := s.revParse(ctx, repo, "refs/heads/"+p.DefaultBranch)
 	if err != nil {
-		return nil, 0, err
+		return nil, nil, 0, err
 	}
 	if def == "" {
 		def = emptyTree
@@ -80,18 +88,28 @@ func (s *Service) ownLines(ctx context.Context, p core.Project, commit string) (
 	}
 	out, err := s.gitBytes(ctx, repo, gitOpts{}, append(args, "--")...)
 	if err != nil {
-		return nil, 0, err
+		return nil, nil, 0, err
 	}
-	lines, files := diffLines(string(out))
-	return lines, files, nil
+	lines, side, files = diffLines(string(out))
+	return lines, side, files, nil
 }
 
 // emptyTree is git's name for a tree without files.
 const emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 
-func diffLines(diff string) (lines map[string]int, files int) {
-	lines = map[string]int{}
-	file, header, counts := "", false, false
+const (
+	// longLine is how many characters count as one line: a paragraph of a
+	// document is often one line.
+	longLine = 200
+	// officeFile is what a changed document counts whose text git cannot
+	// compare. Other binary files, such as pictures, count as one line.
+	officeFile = 100
+)
+
+func diffLines(diff string) (lines, side map[string]int, files int) {
+	lines, side = map[string]int{}, map[string]int{}
+	file, header := "", false
+	var into map[string]int // nil: not counted at all
 	for line := range strings.Lines(diff) {
 		line = strings.TrimRight(line, "\r\n")
 		switch {
@@ -101,18 +119,35 @@ func diffLines(diff string) (lines map[string]int, files int) {
 			names := strings.TrimPrefix(line, "diff --git ")
 			file = strings.Trim(names[len(names)/2+1:], `"`)
 			file = strings.TrimPrefix(file, "b/")
-			header, counts = true, countsAsWork(file)
+			header = true
+			switch {
+			case countsAsWork(file):
+				into = lines
+			case isLockFile(file) || file == "docs/STATUS.md":
+				into = nil
+			default:
+				into = side
+			}
 		case strings.HasPrefix(line, "@@"):
 			header = false
 		case header:
-			if counts && strings.HasPrefix(line, "Binary files ") {
-				lines[file+"\x00"+line]++
+			if into != nil && strings.HasPrefix(line, "Binary files ") {
+				into[file+"\x00"+line]++
+				switch strings.ToLower(path.Ext(file)) {
+				case ".docx", ".xlsx", ".pptx", ".doc", ".xls", ".ppt", ".odt", ".ods", ".odp":
+					into[file+"\x00"+line] = officeFile
+				}
 			}
-		case counts && line != "" && (line[0] == '+' || line[0] == '-') && strings.TrimSpace(line[1:]) != "":
-			lines[file+"\x00"+line]++
+		case into != nil && line != "" && (line[0] == '+' || line[0] == '-') && strings.TrimSpace(line[1:]) != "":
+			into[file+"\x00"+line] += 1 + len(line)/longLine
 		}
 	}
-	return lines, files
+	return lines, side, files
+}
+
+func isLockFile(file string) bool {
+	base := strings.ToLower(path.Base(file))
+	return strings.HasSuffix(base, ".lock") || strings.HasSuffix(base, "-lock.json") || strings.HasSuffix(base, "-lock.yaml") || base == "go.sum"
 }
 
 // countsAsWork leaves out what follows from other changes: tests, lock files
@@ -122,10 +157,10 @@ func countsAsWork(file string) bool {
 	case "docs/IDEA.md", "docs/REQUIREMENTS.md", "docs/STATUS.md", "docs/DECISIONS.md", "docs/REQUESTS.md":
 		return false
 	}
-	base := strings.ToLower(path.Base(file))
-	if strings.HasSuffix(base, ".lock") || strings.HasSuffix(base, "-lock.json") || strings.HasSuffix(base, "-lock.yaml") || base == "go.sum" {
+	if isLockFile(file) {
 		return false
 	}
+	base := strings.ToLower(path.Base(file))
 	for _, mark := range []string{"_test.", ".test.", ".spec."} {
 		if strings.Contains(base, mark) {
 			return false

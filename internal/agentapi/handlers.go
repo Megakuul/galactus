@@ -531,7 +531,8 @@ func (ss *session) handleShip(w http.ResponseWriter, r *http.Request) {
 	// passed on as it is (exit code 2), so the agent amends and retries. A
 	// default branch that has moved wraps core.ErrConflict (exit code 12)
 	// and says to sync, rebase and ship again.
-	if !ss.mayDeliver(w, r, req.Despite) {
+	delivered := ss.mayDeliver(w, r, req.Despite)
+	if delivered == nil {
 		return
 	}
 	var res wire.ShipResult
@@ -551,6 +552,7 @@ func (ss *session) handleShip(w http.ResponseWriter, r *http.Request) {
 		writeCoreErr(w, err)
 		return
 	}
+	delivered()
 	if res.PR != nil {
 		res.Number, res.Title = res.PR.Number, res.PR.Title
 	}
