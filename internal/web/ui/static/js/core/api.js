@@ -534,6 +534,9 @@ export const clusters = {
   removeMachine: (machineID) => del(`/clusters/machines/${e(machineID)}`),
   move: (serviceID, req) => post(`/clusters/services/${e(serviceID)}/move`, req),
   publish: (serviceID, on) => post(`/clusters/services/${e(serviceID)}/publish`, { public: on }),
+  /** Looks at a domain from outside; it can take most of a minute. */
+  check: (serviceID, domain, o) => post(`/clusters/services/${e(serviceID)}/check`, { domain }, o),
+  reissue: (serviceID) => post(`/clusters/services/${e(serviceID)}/certificate`),
   removeService: (serviceID) => del(`/clusters/services/${e(serviceID)}`),
   logs: (serviceID, lines, o) => text(`/clusters/services/${e(serviceID)}/logs` + qs({ lines }), o),
   snapshots: (serviceID, o) => list(`/clusters/services/${e(serviceID)}/snapshots`, o),

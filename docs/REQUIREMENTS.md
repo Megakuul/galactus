@@ -45,7 +45,7 @@ never run on those systems. `docs/STATUS.md` lists what was verified and how.
 - R1.8 (2026-12-25) On demand, one session checks everything the user ever asked
   for in a project against what is really there, finishes what is missing and
   shows the result for each requirement. **Met** in code with the stand-in CLIs
-  (D127); not seen with a real account.
+  (D128); not seen with a real account.
 
 ## R2 Model accounts
 

@@ -8,7 +8,10 @@ import { scope, signal } from '../../core/store.js';
 import { button, iconButton, copyButton, select, tag, toast, statePill, timeEl, gate, skeleton, empty, errorBox, note, section, pageHead, label } from '../../ui/kit.js';
 import { liveLog } from '../../ui/content.js';
 import { shortCommit, fmtTime, isZeroTime, shortID } from '../../lib/format.js';
+import { projectURL } from '../../lib/cluster.js';
+import { domainsOf } from '../../lib/domains.js';
 import { clusterPath, deploymentPath, whoEl, durationEl, tickDurations, stepper, inProgress, liveDeployment, canUndo, openDeploySheet, rollback, cancelButton } from './shared.js';
+import { domainList } from './domains.js';
 
 const STATES = [
   { id: '', label: 'All', match: () => true },
@@ -170,8 +173,12 @@ function buildDeployment(host, s, ctx, id, current) {
   const factsSec = section('Details');
   factsSec.append(h('div', { class: 'card' }, facts));
 
+  const domainsSec = section('Domains');
+  const domains = h('div', { class: 'dp-deps' });
+  domainsSec.append(domains);
+
   mount(host, head, h('div', { class: 'dp-form' }, hero, errorHost), h('div', { class: 'dp-cols dp-cols-top' },
-    h('div', { class: 'dp-main' }, logSec), h('div', { class: 'dp-side' }, factsSec)));
+    h('div', { class: 'dp-main' }, logSec), h('div', { class: 'dp-side' }, domainsSec, factsSec)));
   tickDurations(s, host);
 
   const fact = (name, value) => [h('dt', null, name), h('dd', null, value)];
@@ -193,15 +200,20 @@ function buildDeployment(host, s, ctx, id, current) {
 
     const url = projectURL(c, d.project_id) || (d.state === 'live' ? d.url : '');
     const canRollBack = c && liveDeployment(d.project_id, d.cluster_id)?.id === d.id && canUndo(d);
+    // What runs there now, which a later deployment may have put there.
+    const named = (c?.services || []).filter((v) => v.project_id === d.project_id && domainsOf(v).length);
+    domainsSec.hidden = !named.length;
+    reconcile(domains, named, (v) => v.id, (v) => domainList().update(v), (el, v) => el.update(v));
     mount(actions,
       inProgress(d) ? cancelBtn.update(d) : null,
       canRollBack ? button('Roll back', { icon: 'history', onclick: () => rollback(ctx, d.project_id, c) }) : null,
+      url && !inProgress(d) ? button('Visit', { icon: 'external', href: url, external: true }) : null,
       c && !inProgress(d) ? button('Deploy again', { icon: 'rocket', kind: 'primary', onclick: () => openDeploySheet(ctx, { projectID: d.project_id, clusterID: d.cluster_id, ref: d.commit }) }) : null);
 
     mount(facts,
       fact('Project', h('a', { href: `/projects/${encodeURIComponent(d.project_id)}` }, project)),
       fact('Cluster', c ? h('a', { href: clusterPath(c.id) }, c.name) : data.clusterName(d.cluster_id)),
-      url ? fact('Address', h('a', { href: url, target: '_blank', rel: 'noopener' }, url.replace(/^https?:\/\//, ''))) : null,
+      url && !named.length ? fact('Address', h('a', { href: url, target: '_blank', rel: 'noopener' }, url.replace(/^https?:\/\//, ''))) : null,
       fact('Commit', d.commit ? h('span', { class: 'dp-path' }, d.commit) : h('span', { class: 'faint' }, 'not resolved')),
       fact('Started', time(d.started_at)),
       fact('Ended', time(d.ended_at)),

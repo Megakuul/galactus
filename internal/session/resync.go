@@ -13,7 +13,7 @@ import (
 	"github.com/megakuul/galactus/internal/core"
 )
 
-// Resync (decision D127): one session compares everything that was ever asked
+// Resync (decision D128): one session compares everything that was ever asked
 // for in a project with what is there and finishes what is missing. The
 // follow-up (followup.go) only has each session judge its own work.
 //

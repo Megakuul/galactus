@@ -370,6 +370,35 @@ a.dp-who { color: var(--accent); }
   .dns-name, .dns-state { grid-column: 1 / -1; width: auto; }
 }
 
+/* Domains of a service, and the check of one */
+.dm-list { display: flex; flex-direction: column; min-width: 0; }
+.dm-list[hidden] { display: none; }
+.dp-deps > .dm-list { padding: var(--s-1) var(--s-3); }
+.dp-deps > .dm-list + .dm-list { border-top: 1px solid var(--line); }
+.dm-row { padding: 6px 0; min-width: 0; }
+.dm-row + .dm-row { border-top: 1px solid var(--line); }
+.dm-main { display: flex; align-items: center; gap: var(--s-2); min-width: 0; min-height: 28px; }
+.dm-name { flex: 1 1 auto; min-width: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.dm-main > .pill, .dm-main > .btn { flex: none; }
+.dm-problem { margin-top: 2px; font-size: var(--fs-xs); color: var(--text-2); overflow-wrap: anywhere; }
+.dm-state { display: flex; align-items: center; min-height: 24px; }
+.dm-state > span { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+.dm-steps { margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-2); }
+.dm-steps:empty { display: none; }
+.dm-step { display: flex; align-items: flex-start; gap: var(--s-3); padding: var(--s-3) var(--s-4); }
+.dm-step + .dm-step { border-top: 1px solid var(--line); }
+.dm-step > .icon, .dm-step > .spinner { flex: none; width: 18px; height: 18px; margin-top: 2px; color: var(--text-3); }
+.dm-step[data-tone='ok'] > .icon { color: var(--ok); }
+.dm-step[data-tone='warning'] > .icon { color: var(--warn); }
+.dm-step[data-tone='danger'] > .icon { color: var(--danger); }
+.dm-step[data-tone='live'] > .icon { color: var(--live); }
+.dm-step > div { min-width: 0; }
+.dm-step b { font-weight: 600; }
+.dm-step p { font-size: var(--fs-sm); color: var(--text-2); overflow-wrap: anywhere; }
+.dm-step .dm-hint { margin-top: 2px; font-size: var(--fs-xs); color: var(--text-3); }
+.dm-title { margin-bottom: var(--s-2); font-size: var(--fs-sm); font-weight: 600; }
+.dm-foot { margin-top: var(--s-2); }
+
 /* Target cards */
 .dp-deps { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-2); overflow: hidden; }
 .dp-dep { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 10px var(--s-3); color: inherit; transition: background var(--dur-1); }

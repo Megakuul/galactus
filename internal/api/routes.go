@@ -210,6 +210,8 @@ func (s *Server) routes() {
 	h("POST /clusters/machines/{id}/drain", ruleCan(access.ManageInstance), s.drainMachine)
 	h("DELETE /clusters/machines/{id}", ruleCan(access.ManageInstance), s.removeMachine)
 	h("POST /clusters/services/{id}/publish", ruleCan(access.ManageInstance), s.publishService)
+	h("POST /clusters/services/{id}/check", ruleCan(access.ManageInstance), s.checkDomain)
+	h("POST /clusters/services/{id}/certificate", ruleCan(access.ManageInstance), s.reissueCertificate)
 	h("DELETE /clusters/services/{id}", ruleCan(access.ManageInstance), s.removeService)
 	h("POST /clusters/services/{id}/move", ruleCan(access.ManageInstance), s.moveService)
 	h("GET /clusters/services/{id}/logs", ruleCan(access.ManageInstance), s.serviceLogs)
