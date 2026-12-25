@@ -222,8 +222,9 @@ func TestMemoryEnforcement(t *testing.T) {
 				t.Errorf("docs/STATUS.md after the reminder: %s", status)
 			}
 
-			// A turn that updates the memory along with its change: none.
-			evs = c.send(se.ID, "write:src/b.txt write:docs/STATUS.md")
+			// A turn that updates the memory along with its change and says how it
+			// understood the message: none.
+			evs = c.send(se.ID, shPrompt("galactus brief --small 'a file'")+" write:src/b.txt write:docs/STATUS.md")
 			if a := autoTurns(evs); len(a) != 0 {
 				t.Errorf("a turn that updated docs/STATUS.md itself got %d follow-up(s):%s", len(a), describeEvents(evs))
 			}
