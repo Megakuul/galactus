@@ -137,3 +137,49 @@ func TestSetSize(t *testing.T) {
 	report("ultra")
 	size("another plan now", 10)
 }
+
+// Seen on 2026-12-25 with the owner's two Google accounts: both counted the
+// same, so the free one got sessions and pictures as well.
+func TestPickGooglePlans(t *testing.T) {
+	google := func(id, plan string, u core.Usage) core.Account {
+		a := acct(id, core.AgentAntigravity, u)
+		a.Info.Plan = plan
+		return a
+	}
+	pro := google("pro", "Google AI Pro", usage(70, 60))
+	for _, c := range []struct {
+		name string
+		as   []core.Account
+		want string
+	}{
+		{"free against Pro", []core.Account{google("free", "Antigravity Starter Quota", core.Usage{WindowPercent: -1, NoWindow: true}), pro}, "pro"},
+		{"a free plan nobody named", []core.Account{google("free", "", core.Usage{WindowPercent: -1, NoWindow: true}), pro}, "pro"},
+		{"Pro against Ultra", []core.Account{google("fresh", "Google AI Pro", usage(0, 0)), google("ultra", "Google AI Ultra", usage(50, 50))}, "ultra"},
+	} {
+		if got, err := pick(c.as, core.AgentAntigravity, "", t0); err != nil || got.ID != c.want {
+			t.Errorf("%s: %q, %v", c.name, got.ID, err)
+		}
+	}
+}
+
+// A refused quota for pictures is kept over other reports, keeps the account
+// from no other work and goes at its time.
+func TestPicturesRefused(t *testing.T) {
+	h := newHarness(t)
+	ctx := t.Context()
+	a, _ := h.p.Add(ctx, core.AgentAntigravity, "g")
+	until := t0.Add(6 * 24 * time.Hour)
+	for _, u := range []core.Usage{{WindowPercent: -1, WeeklyPercent: -1, PicturesUntil: until}, {WindowPercent: 10, WeeklyPercent: 10}} {
+		if err := h.p.ReportUsage(ctx, a.ID, u); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := h.p.Pick(ctx, core.AgentAntigravity, "")
+	if err != nil || !got.Usage.PicturesUntil.Equal(until) {
+		t.Fatalf("%+v, %v", got.Usage, err)
+	}
+	h.clk.set(until)
+	if got, _ := h.p.Get(ctx, a.ID); !got.Usage.PicturesUntil.IsZero() {
+		t.Fatalf("still refused after the reset: %+v", got.Usage)
+	}
+}

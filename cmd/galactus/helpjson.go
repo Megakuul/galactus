@@ -141,7 +141,7 @@ var commandExits = map[string][]int{
 	"ship":        {wire.ExitConflict},
 	"pr":          {wire.ExitConflict},
 	"delegate":    {wire.ExitConflict, wire.ExitUnavailable, wire.ExitForbidden},
-	"imagine":     {wire.ExitConflict, wire.ExitUnavailable, wire.ExitForbidden},
+	"imagine":     {wire.ExitNotFound, wire.ExitNotAnswered, wire.ExitConflict, wire.ExitUnavailable, wire.ExitForbidden},
 	"clusters":    {wire.ExitUnavailable},
 	"deploy":      {wire.ExitNotFound, wire.ExitDeployFailed, wire.ExitDeployReverted, wire.ExitConflict, wire.ExitDeployAttention, wire.ExitHostKeyChanged, wire.ExitUnavailable, wire.ExitSIGINT},
 	"deployments": {wire.ExitNotFound, wire.ExitUnavailable},

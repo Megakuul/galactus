@@ -39,9 +39,10 @@ const maxSocketPath = 103
 // SocketDir are required. A nil Deployments or Previews, or an empty
 // ArtifactsDir, switches the corresponding commands off: they then tell the
 // agent that the feature is not available instead of failing obscurely.
-// AccountLister is the one method of core.Accounts this package needs.
+// AccountLister is what this package needs of core.Accounts.
 type AccountLister interface {
 	List(ctx context.Context) ([]core.Account, error)
+	ReportUsage(ctx context.Context, id string, u core.Usage) error
 }
 
 type Deps struct {
@@ -54,8 +55,9 @@ type Deps struct {
 	// Access, when set, shows each session only the nodes and model
 	// accounts that the user it works for may use.
 	Access core.Access
-	// Accounts backs `galactus models`. Only the catalogue of models leaves
-	// this package; nil answers an empty one.
+	// Accounts backs `galactus models` and says which account made or refused
+	// pictures. Only the catalogue of models and the names of the accounts
+	// the session may use leave this package. Nil: neither is known.
 	Accounts AccountLister
 	// SocketDir holds one socket per session. Keep it short: unix socket
 	// paths are limited to about 100 bytes.

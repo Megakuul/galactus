@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -74,7 +75,19 @@ type accountRunner struct {
 
 var _ usageprobe.Runner = (*accountRunner)(nil)
 
+var _ usageprobe.TerminalRunner = (*accountRunner)(nil)
+
 func (ar *accountRunner) Run(ctx context.Context, argv []string, env map[string]string, stdin []byte) (stdout, stderr []byte, exitCode int, err error) {
+	return ar.run(ctx, argv, env, stdin, nil)
+}
+
+// RunTerminal runs argv on a terminal nobody types into.
+func (ar *accountRunner) RunTerminal(ctx context.Context, argv []string, env map[string]string) ([]byte, error) {
+	out, _, _, err := ar.run(ctx, argv, env, nil, &sandbox.Winsize{Cols: 120, Rows: 40})
+	return out, err
+}
+
+func (ar *accountRunner) run(ctx context.Context, argv []string, env map[string]string, stdin []byte, pty *sandbox.Winsize) (stdout, stderr []byte, exitCode int, err error) {
 	m := ar.m
 	if m.isClosed() {
 		return nil, nil, 0, errors.New("galactusd is shutting down")
@@ -121,6 +134,7 @@ func (ar *accountRunner) Run(ctx context.Context, argv []string, env map[string]
 		ConfigDir: ar.account.ConfigDir,
 		Home:      home,
 		Egress:    eg.spec(),
+		PTY:       pty,
 	}
 	for _, cand := range []string{ar.bin, evalSymlinks(ar.bin)} {
 		if cand != "" && !m.sb.Visible(cand) {
@@ -131,12 +145,14 @@ func (ar *accountRunner) Run(ctx context.Context, argv []string, env map[string]
 	if err != nil {
 		return nil, nil, 0, err
 	}
-	go func() {
-		if len(stdin) > 0 {
-			_, _ = p.Stdin().Write(stdin)
-		}
-		p.Stdin().Close()
-	}()
+	if pty == nil {
+		go func() {
+			if len(stdin) > 0 {
+				_, _ = p.Stdin().Write(stdin)
+			}
+			p.Stdin().Close()
+		}()
+	}
 	read := func(r io.Reader) chan []byte {
 		c := make(chan []byte, 1)
 		go func() {
@@ -146,7 +162,12 @@ func (ar *accountRunner) Run(ctx context.Context, argv []string, env map[string]
 		}()
 		return c
 	}
-	outc, errc := read(p.Stdout()), read(p.Stderr())
+	var outc, errc chan []byte
+	if pty == nil {
+		outc, errc = read(p.Stdout()), read(p.Stderr())
+	} else {
+		outc, errc = read(p.TTY()), read(strings.NewReader(""))
+	}
 	timeout := time.NewTimer(probeTimeout)
 	defer timeout.Stop()
 	var killed error
@@ -400,7 +421,10 @@ func (m *Manager) watchAccounts(poll, startDelay time.Duration) {
 			}
 			// An account nothing was ever read from (a login older than
 			// this schedule) is asked once whatever the provider's policy.
-			if !pol.Background && !a.Info.CheckedAt.IsZero() {
+			// So is one whose plan was never read, once per start of
+			// galactusd: its size decides which account gets the work.
+			noPlan := a.Info.LoggedIn && a.Info.Plan == "" && infoAttempts[a.ID].IsZero()
+			if !pol.Background && !a.Info.CheckedAt.IsZero() && !noPlan {
 				continue
 			}
 			// A catalogue that could not be read is tried again like one

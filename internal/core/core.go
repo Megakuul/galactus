@@ -19,6 +19,7 @@ import (
 	"encoding/base32"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/megakuul/galactus/internal/proto"
 	"io"
 	"slices"
@@ -363,7 +364,14 @@ type Usage struct {
 	NoWeekly bool `json:"no_weekly,omitempty"`
 	// LimitedUntil is set when the provider reported a hard limit.
 	LimitedUntil time.Time `json:"limited_until"`
-	UpdatedAt    time.Time `json:"updated_at"`
+	// PicturesUntil is when the account can make pictures again after the
+	// provider refused one for lack of quota. That quota is apart from the
+	// one for text, so it never keeps the account from other work.
+	PicturesUntil time.Time `json:"pictures_until,omitzero"`
+	// PicturesGuess says that the provider named no time and PicturesUntil
+	// is only when it is worth another try.
+	PicturesGuess bool      `json:"pictures_guess,omitempty"`
+	UpdatedAt     time.Time `json:"updated_at"`
 	// ActiveSessions is filled in by the pool.
 	ActiveSessions int `json:"active_sessions"`
 	// WorkingSessions are those of them that use the account now
@@ -571,6 +579,12 @@ type StartSession struct {
 	Effort string `json:"effort"`
 	// Files are copied into the session and named at the end of Prompt.
 	Files []InFile `json:"-"`
+	// Pictures: the session is to make pictures. It fails with
+	// PicturesRefusedError when the account it would get has none left, and
+	// never gets another one than AccountID instead.
+	Pictures bool `json:"-"`
+	// PicturesRetry tries the account although its last try was refused.
+	PicturesRetry bool `json:"-"`
 }
 
 // InFile is a file on its way to an agent. Open may be called several times.
@@ -1058,6 +1072,16 @@ func (e *NoAccountError) Error() string {
 	return "no " + string(e.Provider) + " account available until " + e.Until.UTC().Format(time.RFC3339)
 }
 func (e *NoAccountError) Unwrap() error { return ErrNoAccount }
+
+// PicturesRefusedError: the account chosen for pictures was refused some
+// before and its quota has not reset. Another account is the user's choice
+// (D132), so none is taken instead.
+type PicturesRefusedError struct{ Account Account }
+
+func (e *PicturesRefusedError) Error() string {
+	return fmt.Sprintf("the %s account %q has no pictures left until %s", e.Account.Provider, e.Account.Label, e.Account.Usage.PicturesUntil.UTC().Format(time.RFC3339))
+}
+func (e *PicturesRefusedError) Unwrap() error { return ErrNoAccount }
 
 // LoginNeeded says which accounts, by their labels, have to be logged in.
 func LoginNeeded(labels []string) string {

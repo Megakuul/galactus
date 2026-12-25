@@ -55,7 +55,7 @@ func (s *server) seed() {
 			WindowResets: now.Add(110 * time.Minute), WeeklyResets: now.Add(5 * day), LimitedUntil: now.Add(110 * time.Minute), UpdatedAt: ago(14 * time.Minute)}},
 		{ID: "acc-codex", Provider: core.AgentCodex, Label: "ChatGPT Pro", Usage: core.Usage{WindowPercent: 64, WeeklyPercent: -1, NoWeekly: true,
 			WindowResets: now.Add(72 * time.Minute), UpdatedAt: ago(2 * time.Minute)}},
-		{ID: "acc-agy", Provider: core.AgentAntigravity, Label: "Google AI Ultra", Usage: core.Usage{WindowPercent: -1, WeeklyPercent: -1}},
+		{ID: "acc-agy", Provider: core.AgentAntigravity, Label: "Google AI Ultra", Usage: core.Usage{WindowPercent: -1, WeeklyPercent: -1, PicturesUntil: now.Add(5 * day)}},
 		{ID: "acc-codex-old", Provider: core.AgentCodex, Label: "ChatGPT Plus (old)", Disabled: true, Usage: core.Usage{WindowPercent: 8, WeeklyPercent: 100,
 			WeeklyResets: now.Add(6 * day), UpdatedAt: ago(9 * day)}},
 		{ID: "acc-claude-spare", Provider: core.AgentClaude, Label: "Claude Pro (spare)", NeedsLogin: true, Usage: core.Usage{WindowPercent: 12, WeeklyPercent: 30,

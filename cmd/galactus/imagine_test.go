@@ -8,9 +8,11 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/megakuul/galactus/internal/agentapi"
 	"github.com/megakuul/galactus/internal/agentapi/wire"
@@ -103,6 +105,162 @@ func TestImagine(t *testing.T) {
 		if code, _, _ := h.run(t, append([]string{"imagine"}, args...)...); code != wire.ExitUsage {
 			t.Errorf("imagine %v: exit %d", args, code)
 		}
+	}
+}
+
+// googleAccounts are the accounts of the pool, for TestImagineRefused.
+type googleAccounts struct {
+	mu sync.Mutex
+	as []core.Account
+}
+
+func (g *googleAccounts) List(context.Context) ([]core.Account, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return slices.Clone(g.as), nil
+}
+
+func (g *googleAccounts) ReportUsage(_ context.Context, id string, u core.Usage) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for i := range g.as {
+		if g.as[i].ID == id {
+			g.as[i].Usage.PicturesUntil, g.as[i].Usage.PicturesGuess = u.PicturesUntil, u.PicturesGuess
+		}
+	}
+	return nil
+}
+
+// studio starts delegates on those accounts the way the session manager does.
+type studio struct {
+	accounts *googleAccounts
+	starts   []core.StartSession
+	paint    func(account string) (says string)
+	says     string
+}
+
+func (s *studio) StartDelegate(_ context.Context, _ string, in core.StartSession) (core.Session, error) {
+	s.starts = append(s.starts, in)
+	as, _ := s.accounts.List(context.Background())
+	a := as[0]
+	for _, x := range as {
+		if x.ID == in.AccountID {
+			a = x
+		}
+	}
+	if a.Usage.PicturesUntil.After(time.Now()) && !in.PicturesRetry {
+		return core.Session{}, &core.PicturesRefusedError{Account: a}
+	}
+	s.says = s.paint(a.ID)
+	return core.Session{ID: "d1", Agent: in.Agent, AccountID: a.ID}, nil
+}
+
+func (s *studio) Events(_ context.Context, _ string, after int64, _ int) ([]core.Event, error) {
+	if after > 0 {
+		return nil, nil
+	}
+	text, _ := json.Marshal(map[string]string{"text": s.says})
+	return []core.Event{
+		{Seq: 1, Kind: core.EventState, Data: json.RawMessage(`{"state":"running"}`)},
+		{Seq: 2, Kind: core.EventAssistant, Data: text},
+		{Seq: 3, Kind: core.EventState, Data: json.RawMessage(`{"state":"idle"}`)},
+	}, nil
+}
+
+func (s *studio) Close(context.Context, string) error { return nil }
+
+func TestImagineRefused(t *testing.T) {
+	pool := &googleAccounts{as: []core.Account{
+		{ID: "a", Provider: core.AgentAntigravity, Label: "Main"},
+		{ID: "b", Provider: core.AgentAntigravity, Label: "Second"},
+		{ID: "off", Provider: core.AgentAntigravity, Label: "Switched off", Disabled: true},
+		{ID: "c", Provider: core.AgentClaude, Label: "Claude"},
+	}}
+	h := newHarnessWith(t, func(_ *harness, d *agentapi.Deps) { d.Accounts = pool }, workstation())
+	s := &studio{accounts: pool}
+	h.srv.SetDelegates(s)
+	dir := filepath.Join(h.dir, "looks")
+	draw := func(name string) { os.WriteFile(filepath.Join(dir, name), []byte(jpgData), 0o644) }
+	imagine := func(more ...string) (int, string, string) {
+		return h.run(t, append(append([]string{"imagine", "--out", "looks", "--variant", "desert", "--variant", "forest"}, more...), "a tank")...)
+	}
+
+	// No capacity at Google is no refusal: nothing is recorded or asked.
+	s.paint = func(string) string {
+		return "HTTP 503: No capacity available for model gemini-nano-banana-3 on the server"
+	}
+	if code, _, errOut := imagine(); code != wire.ExitUnavailable || !strings.Contains(errOut, `"Main"`) || !strings.Contains(errOut, "No capacity") {
+		t.Fatalf("no capacity: exit %d %s", code, errOut)
+	}
+	if as, _ := pool.List(context.Background()); !as[0].Usage.PicturesUntil.IsZero() {
+		t.Fatal("a lack of capacity was recorded as a used up quota")
+	}
+
+	// One picture, then the quota is gone: the user is asked, nothing switches.
+	s.paint = func(string) string {
+		draw("1.jpg")
+		return "You have exhausted your quota on this model. Resets in 5d 3h"
+	}
+	code, out, errOut := imagine()
+	if code != wire.ExitNotAnswered || out != "looks/1.jpg\n" || len(s.starts) != 2 {
+		t.Fatalf("refused: exit %d %q after %d starts: %s", code, out, len(s.starts), errOut)
+	}
+	contains(t, "refusal", errOut, `"Main" has no pictures left (resets `, `"Second": may have pictures left`, "website", "exhausted your quota")
+	if strings.Contains(errOut, "Switched off") || strings.Contains(errOut, "Claude") {
+		t.Errorf("names accounts that cannot make pictures: %s", errOut)
+	}
+	qs, _ := h.inbox.Open(context.Background(), "p1")
+	if len(qs) != 1 || !slices.Equal(qs[0].Options, []string{"Second", waitOption}) {
+		t.Fatalf("questions: %+v", qs)
+	}
+
+	// Again without an answer: known, not started, not asked twice.
+	os.Remove(filepath.Join(dir, "1.jpg"))
+	if code, _, errOut := imagine(); code != wire.ExitNotAnswered || !strings.Contains(errOut, qs[0].ID) {
+		t.Fatalf("again: exit %d %s", code, errOut)
+	}
+	if again, _ := h.inbox.Open(context.Background(), "p1"); len(again) != 1 {
+		t.Fatalf("asked twice: %+v", again)
+	}
+	draw("1.jpg")
+	n := len(s.starts)
+	if code, _, _ := imagine("--question", qs[0].ID); code == 0 || len(s.starts) != n {
+		t.Fatalf("another account without the user's answer: exit %d", code)
+	}
+
+	// The user picks: only the missing picture is made, on that account.
+	if err := h.inbox.Answer(context.Background(), qs[0].ID, "Second"); err != nil {
+		t.Fatal(err)
+	}
+	s.paint = func(string) string { draw("2.jpg"); return "done" }
+	code, out, errOut = imagine("--question", qs[0].ID)
+	if code != 0 || out != "looks/1.jpg\nlooks/2.jpg\n" || !strings.Contains(errOut, `1 picture(s) made by the Google account "Second"`) {
+		t.Fatalf("after the pick: exit %d %q %s", code, out, errOut)
+	}
+	last := s.starts[len(s.starts)-1]
+	if last.AccountID != "b" {
+		t.Errorf("made on %q", last.AccountID)
+	}
+	contains(t, "prompt", last.Prompt, "Generate 1 picture(s)", "make only number 2")
+
+	// All refused: every account with its reset, and no question.
+	os.RemoveAll(dir)
+	s.paint = func(string) string { return "image quota exceeded" }
+	code, _, errOut = imagine("--question", qs[0].ID)
+	if code != wire.ExitUnavailable {
+		t.Fatalf("all refused: exit %d %s", code, errOut)
+	}
+	contains(t, "all refused", errOut, `"Second" has no pictures left (Google named no reset time`, `"Main": no pictures left, resets `)
+	if open, _ := h.inbox.Open(context.Background(), "p1"); len(open) != 0 {
+		t.Errorf("asked with nothing to choose: %+v", open)
+	}
+
+	// "Go on without" opens no account.
+	q, _ := h.inbox.Ask(context.Background(), core.Question{ProjectID: "p1", SessionID: "s1", Text: "x", Options: []string{"Second", waitOption}})
+	h.inbox.Answer(context.Background(), q.ID, waitOption)
+	n = len(s.starts)
+	if code, _, _ := imagine("--question", q.ID); code == 0 || len(s.starts) != n {
+		t.Errorf("went on against the answer: exit %d", code)
 	}
 }
 

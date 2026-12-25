@@ -25,14 +25,27 @@ import (
 //     five-hour limit (support.claude.com, articles 11049741 and 17728952).
 //   - ChatGPT: the pricing page states no multiple for any plan above Plus,
 //     and "pro" is sold at three prices, so only Plus itself is here.
-//   - Antigravity: no multiples are published, and its CLI names no plan.
+//   - Antigravity: no multiples are published for it, only the order: Ultra
+//     "the highest", Pro "higher", without a paid plan "a weekly rate limit"
+//     (antigravity.google/docs/plans). Ultra counts as the least Google
+//     states for the same subscription elsewhere, "5x or 20x higher than AI
+//     Pro limits" in the Gemini app (support.google.com/gemini/answer/16275805);
+//     the free plans count as less than the smallest paid one.
 //
 // A plan that is missing is unknown, never guessed: its account says so and
 // the user can set the size.
 var planSizes = map[AgentKind]map[string]float64{
 	AgentClaude: {"pro": 1, "max": 5, "ultra": 10},
 	AgentCodex:  {"plus": 1},
+	AgentAntigravity: {
+		"google ai pro": 1, "pro": 1, "google ai ultra": 5, "ultra": 5,
+		"antigravity starter quota": freePlanSize, "free": freePlanSize, "google ai plus": freePlanSize, "plus": freePlanSize,
+	},
 }
+
+// freePlanSize ranks Google's plans without paid Antigravity quota below the
+// paid ones. How much smaller they are is not published.
+const freePlanSize = 0.1
 
 // unknownPlanSize is what an account of unknown size counts as: the smallest
 // paid plan. It then never takes work from a plan known to have more left.
@@ -67,6 +80,10 @@ func (a Account) KnownSize() float64 {
 	size := PlanSize(a.Provider, a.Info.Plan)
 	if a.Provider == AgentClaude && size == planSizes[AgentClaude]["max"] && a.Usage.NoWindow {
 		return planSizes[AgentClaude]["ultra"]
+	}
+	// Only Google's plans without paid quota have no five-hour limit.
+	if a.Provider == AgentAntigravity && size == 0 && a.Info.Plan == "" && a.Usage.NoWindow {
+		return freePlanSize
 	}
 	return size
 }

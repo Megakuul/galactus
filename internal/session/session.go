@@ -600,6 +600,14 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, as startAs) (
 		}
 		return core.Session{}, fmt.Errorf("no %s account for the session: %w", kind, err)
 	}
+	if in.Pictures {
+		if in.AccountID != "" && account.ID != in.AccountID {
+			return core.Session{}, fmt.Errorf("%w: the account chosen for the pictures cannot work now", core.ErrNoAccount)
+		}
+		if !in.PicturesRetry && account.Usage.PicturesUntil.After(time.Now()) {
+			return core.Session{}, &core.PicturesRefusedError{Account: account}
+		}
+	}
 	if account.Provider != kind {
 		return core.Session{}, fmt.Errorf("%w: account %q is a %s account, the session needs %s", core.ErrInvalid, account.ID, account.Provider, kind)
 	}

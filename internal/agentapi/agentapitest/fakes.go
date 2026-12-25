@@ -23,6 +23,8 @@ var errNotImplemented = errors.New("not implemented in fake")
 // Accounts is a fixed list of accounts, enough for agentapi.Deps.Accounts.
 type Accounts []core.Account
 
+func (Accounts) ReportUsage(context.Context, string, core.Usage) error { return nil }
+
 func (f Accounts) List(ctx context.Context) ([]core.Account, error) {
 	return slices.Clone(f), nil
 }
