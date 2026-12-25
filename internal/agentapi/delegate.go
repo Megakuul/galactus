@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/megakuul/galactus/internal/agentapi/wire"
 	"github.com/megakuul/galactus/internal/core"
@@ -29,6 +31,38 @@ type Delegates interface {
 // is not sent to it again.
 type answerReader interface {
 	AnswerRead(ctx context.Context, sessionID, questionID string) error
+}
+
+// pictureWaiter (Delegates): remembers pictures that are to be made later.
+type pictureWaiter interface {
+	PicturesLater(ctx context.Context, sessionID, dir string, missing []string, until time.Time) (time.Time, error)
+}
+
+func (ss *session) handlePictures(w http.ResponseWriter, r *http.Request) {
+	var req wire.PicturesLater
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	ss.srv.mu.Lock()
+	pw, ok := ss.srv.delegates.(pictureWaiter)
+	ss.srv.mu.Unlock()
+	if !ok {
+		writeUnavailable(w, "this control plane does not remember missing pictures")
+		return
+	}
+	if !filepath.IsLocal(req.Dir) || len(req.Dir) > 300 || strings.ContainsFunc(req.Dir, unicode.IsControl) || len(req.Missing) > 20 {
+		writeErr(w, http.StatusBadRequest, wire.CodeBadRequest, "name a directory in the working tree and at most 20 missing pictures")
+		return
+	}
+	for i, name := range req.Missing {
+		req.Missing[i] = firstWords(name, 60)
+	}
+	at, err := pw.PicturesLater(r.Context(), ss.s.ID, req.Dir, req.Missing, req.Until)
+	if err != nil {
+		writeCoreErr(w, err)
+		return
+	}
+	writeJSON(w, wire.PicturesLaterResult{At: at})
 }
 
 // SetDelegates enables `galactus delegate`. Call it before sessions start.
@@ -156,6 +190,10 @@ func (ss *session) handleDelegate(w http.ResponseWriter, r *http.Request) {
 		}
 		if errors.Is(err, core.ErrNoAccount) {
 			// The pool's text says when an account frees up.
+			if until := ss.picturesFrom(ctx); req.Pictures && !until.IsZero() {
+				writeJSON(w, wire.DelegateResult{Agent: string(start.Agent), Failed: "no account for the pictures: " + err.Error(), Until: until})
+				return
+			}
 			writeErr(w, http.StatusServiceUnavailable, wire.CodeUnavailable, "no account for the delegate: "+err.Error())
 			return
 		}
@@ -168,7 +206,7 @@ func (ss *session) handleDelegate(w http.ResponseWriter, r *http.Request) {
 		see = watch.see
 	}
 	text, err := waitDelegate(ctx, d, child.ID, see)
-	res := wire.DelegateResult{SessionID: child.ID, Agent: string(child.Agent), Text: text}
+	res := wire.DelegateResult{SessionID: child.ID, Agent: string(child.Agent), Text: text, Made: watch.count}
 	if i := slices.IndexFunc(mine, func(a core.Account) bool { return a.ID == child.AccountID }); i >= 0 {
 		res.Account = accountLabel(mine, child.AccountID)
 		if a := ss.recordPictures(ctx, mine[i], watch.limit, watch.made); watch.limit != nil {
@@ -189,7 +227,7 @@ func (ss *session) handleDelegate(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Pictures {
 		// Some may be made: the account that made them is named with them.
-		res.Failed = failed
+		res.Failed, res.Until = failed, ss.picturesFrom(ctx)
 		writeJSON(w, res)
 		return
 	}

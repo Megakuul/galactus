@@ -1354,6 +1354,32 @@ beside the same tests on `main`: nothing else fails that does not fail there.
 - An answer given after a handoff reaches the session that goes on
   (`TestFollowUpAnswerAfterHandoff`).
 
+### 3D models that look like the picture (D153): what was run
+
+- Real, 2026-12-25: `galactus imagine` for a tank was refused, "no pictures left
+  (resets 2026-12-25 21:08 UTC)", on the only Google account that is switched on.
+  So **no real view, material or model was made yet**; that is still to do.
+- Real: Blender 5.2.2 without a screen, on `linus.laptop.nix`, from the recipe in
+  `galactus imagine --help`: boxes with bevels, and textures made by code as colour and bump, rendered
+  with Cycles in 7 seconds and fetched. `galactus compare` was only given that
+  render twice: this shows that the tools run, not that a result gets closer to a picture.
+  On the Mac the recipe failed: nixpkgs has no finished Blender for it.
+- Real, as a rehearsal without generated pictures: a fresh Claude Opus 5.6 got a free
+  photo of a tank as the "picked picture" and the help texts, and made the materials
+  in Blender itself. Three rounds of `galactus compare` in 13 minutes, looked at: camera,
+  outline, running gear and light fit from the first round; in the third the tracks have
+  metal connectors and snow, the front mud and scratches, the colours fit. Still
+  simpler than the photo: the wheels, the ground, fine dirt on the turret. A restart of
+  Galactus ended it before the last two rounds and the export of the model.
+- Stand-ins (`cmd/galactus/sheet_test.go`): views made and materials refused, then
+  only the materials with `--resume`; borders beside the middle; corrected views
+  are kept; textures repeat without a jump; five rounds. `internal/session/pictures_test.go`:
+  the reminder after a restart, after a handoff, growing waits, and the end after
+  eight, also when the agent goes on trying.
+- The tests that need bubblewrap were not run (the machines cannot).
+- **Not run:** a real reminder; whether sheets from Nano Banana have their borders
+  where they are cut; whether agents follow the steps by themselves.
+
 ### What the user really wants (D134): what was run
 
 Three real requests that had to be corrected later were given to fresh sessions

@@ -27,6 +27,9 @@ import (
 //     machine or service that is down is told to go on. Things go down and
 //     come back, so this is tried for about a day (maxRetries) and is no
 //     reason to ask the user (decision D132),
+//   - one that built without some pictures, because the quota was used up or
+//     Google had no capacity, is told to make them once that is possible
+//     (pictures.go),
 //   - and one that is still not done after maxFollowUps checks, or after all
 //     these tries, gets a question filed in its name, so that the user hears
 //     of it.
@@ -304,11 +307,12 @@ func (m *Manager) followSince(ctx context.Context) (time.Time, error) {
 type followAct int
 
 const (
-	followNothing followAct = iota
-	followAnswers           // send what the user answered
-	followDrop              // the user said to leave it
-	followCheck             // the next check, or go on after a failure
-	followTell              // file a question in its name
+	followNothing  followAct = iota
+	followAnswers            // send what the user answered
+	followDrop               // the user said to leave it
+	followCheck              // the next check, or go on after a failure
+	followTell               // file a question in its name
+	followPictures           // tell it to make the pictures that were missing
 )
 
 // standing is where a session is and what to do about it once At has come.
@@ -325,9 +329,18 @@ type standing struct {
 	down bool
 }
 
-// standing decides from everything but git; State is empty for a session
-// that is at work, or stopped in a way its state tells.
+// standing says where a session is, with the pictures it still waits for.
 func (m *Manager) standing(ctx context.Context, v survey, s core.Session, set core.FollowUpSettings, since time.Time) (standing, error) {
+	st, err := m.standingWork(ctx, v, s, set, since)
+	if err != nil || st.State == "" || st.State == core.FollowUpOff || !set.Enabled || st.rec.Left {
+		return st, err
+	}
+	return m.standingPictures(ctx, s, st, time.Now())
+}
+
+// standingWork decides from everything but git; State is empty for a session
+// that is at work, or stopped in a way its state tells.
+func (m *Manager) standingWork(ctx context.Context, v survey, s core.Session, set core.FollowUpSettings, since time.Time) (standing, error) {
 	st := standing{FollowUp: core.FollowUp{SessionID: s.ID, ProjectID: s.ProjectID}}
 	r := m.lookup(s.ID)
 	// Its turn is over and only what it left running goes on, a dev server
@@ -631,6 +644,12 @@ func (m *Manager) followSweep(ctx context.Context, now time.Time) error {
 				}
 				checking++
 				err = m.sendCheck(ctx, s, st)
+			case followPictures:
+				if full || checking >= maxChecking {
+					continue
+				}
+				checking++
+				err = m.sendPictures(ctx, s, now)
 			}
 		}
 		if err != nil {

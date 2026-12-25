@@ -111,6 +111,11 @@ project.
   Antigravity account (D107). When Google refuses for a used-up quota, you are
   asked whether to go on with another of your accounts ("Only when I say so",
   D149); the account that made or refused them is named.
+  For a 3D model or scene the agent then gets views of it from the other sides and
+  its materials as textures, without asking, and compares its render with the
+  picture for up to five rounds (D153). You see both side by side and how many
+  pictures it took. Pictures that cannot be made hold nothing up: it builds
+  without them and puts them in once Google makes some again.
 - **Proof:** "Make a landing page": three pictures arrive as a question; the
   page looks like the one you picked.
 - **Built:** yes. **Stand-ins:** yes. **For real:** yes (2026-12-24), but not a

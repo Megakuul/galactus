@@ -470,6 +470,7 @@ func newSession(srv *Server, s core.Session, dir, path string) *session {
 	mux.HandleFunc("GET "+wire.PathDeploymentLogs, ss.handleDeploymentLogs)
 	mux.HandleFunc("POST "+wire.PathRollback, ss.handleRollback)
 	mux.HandleFunc("POST "+wire.PathDelegate, ss.handleDelegate)
+	mux.HandleFunc("POST "+wire.PathPictures, ss.handlePictures)
 	mux.HandleFunc("GET "+wire.PathBrief, ss.handleSituation)
 	mux.HandleFunc("POST "+wire.PathBrief, ss.handleBrief)
 	mux.HandleFunc("POST "+wire.PathCheck, ss.handleCheck)

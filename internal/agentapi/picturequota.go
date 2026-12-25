@@ -270,12 +270,44 @@ func (ss *session) recordPictures(ctx context.Context, a core.Account, limit *ag
 	return a
 }
 
+// picturesFrom is when the first of the accounts can make pictures again, zero
+// if one can now or nobody knows.
+func (ss *session) picturesFrom(ctx context.Context) time.Time {
+	// The run may have ended because its time was up.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	as, err := ss.myAccounts(ctx, core.AgentAntigravity)
+	if err != nil {
+		slog.Warn("agentapi: listing the accounts for pictures", "err", err)
+		return time.Time{}
+	}
+	now := time.Now()
+	var first time.Time
+	for _, a := range as {
+		if a.NeedsLogin {
+			continue
+		}
+		from := a.Usage.PicturesUntil
+		if blocked, until := a.Spendable(now).Blocked(now); blocked && until.After(from) {
+			from = until
+		}
+		if !from.After(now) {
+			return time.Time{}
+		}
+		if first.IsZero() || from.Before(first) {
+			first = from
+		}
+	}
+	return first
+}
+
 // pictureWatch collects from a delegate's events whether its image tool was
 // refused and whether it made a picture. Only what the image tool said counts,
 // itself or repeated by the agent behind wire.PictureErrorMark.
 type pictureWatch struct {
 	limit *agent.Limit
 	made  bool
+	count int             // pictures made
 	image map[string]bool // running calls of the image tool
 }
 
@@ -305,6 +337,7 @@ func (p *pictureWatch) see(e core.Event) {
 			return
 		}
 		if !d.IsError {
+			p.count++
 			p.made, p.limit = true, nil // whatever was refused before works again
 			return
 		}

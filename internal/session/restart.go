@@ -159,7 +159,7 @@ func (m *Manager) lostDelegates(sessionID string) string {
 		}
 	}
 	b.WriteString("Look at what they changed in the working tree, and run the command (`galactus delegate`, `galactus check` or `galactus imagine`) again if you still need the result. " +
-		"For pictures give the directory that has the finished ones, `galactus imagine --out DIR --retry` with the same prompt, so that only the missing ones are made.\n")
+		"For pictures name the directory that has the finished ones, `galactus imagine --resume DIR`, so that only the missing ones are made.\n")
 	return b.String()
 }
 

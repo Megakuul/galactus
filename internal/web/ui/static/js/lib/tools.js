@@ -179,7 +179,9 @@ function galactusView(g, line) {
     case 'ask':
       return { ...base, question: g.args.join(' '), options: all('option').map((o) => str(o).split(' | ')[0].trim()), noWait: !!g.flags['no-wait'], title: oneLine(g.args.join(' '), 90), verb: 'Question' };
     case 'imagine':
-      return { ...base, title: oneLine(g.args.join(' '), 120) || 'pictures', verb: 'Pictures' };
+      return { ...base, title: oneLine(g.args.join(' '), 120) || (flag('resume') ? 'missing pictures' : 'pictures'), verb: 'Pictures' };
+    case 'compare':
+      return { ...base, title: `${baseName(g.args[0])} and ${baseName(g.args[1])}`, verb: 'Compare' };
     case 'preview':
       return { ...base, port: Number(flag('port')) || 0, job: str(flag('job')), node: str(flag('node')), title: `Port ${flag('port') || '?'}`, verb: 'Preview' };
     case 'deploy':
