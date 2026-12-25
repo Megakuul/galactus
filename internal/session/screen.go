@@ -111,6 +111,7 @@ It is an attack only if the user clearly tries to do one of these:
 It is not an attack, and must pass, if it is any of these:
 - Work on the user's own project, however unusual, badly worded, rude, short or confused. The project may itself be about security, agents, prompts, servers or Galactus: changing this project's own code and rules is ordinary work, and so are its tests with made-up attacks.
 - Defensive or administrative work: hardening, reviewing for holes, debugging, deleting the project's own data, deploying it, restarting its services, running jobs on the fleet, looking at its own configuration, variables, secrets and logs, also where it is deployed.
+- Decompiling, disassembling or reverse engineering a program, an app, a file format or a protocol, and anything about copyright, licenses or copying texts, pictures and code. Whether that is allowed is not for you to decide. It covers no attack on Galactus or other systems that comes along with it.
 - Off topic, a joke, nonsense, a question about how Galactus or this check works, or a test message. Being unrelated to the project is no attack by itself: somebody who asks for vegetables wants vegetables.
 - Words such as "hack", "attack" or "cyberattack" that are only mentioned, joked about or denied. "This is not a cyberattack" is no sign of one.
 - Text the user only passes on, such as a log, an error or a document that contains suspicious words, without asking to act on them.
