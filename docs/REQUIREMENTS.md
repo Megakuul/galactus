@@ -1,320 +1,992 @@
 # Galactus: requirements
 
-Terms: the **control plane** is the always-on server. A **node** is a machine
-running the helper that lends compute. A **session** is one agent CLI working on
-one project.
+What the user wants, in plain words. Revised on 2026-12-25, when everything
+that had been asked for was read again and compared with the code and with the
+running installation. The wording follows what was meant: a requirement is
+not met because its words are.
 
-Each requirement carries its state as of 2026-12-21:
+For each one: **Wants** is the goal, **Behaves** is what it means in everyday
+use, **Proof** is an example that would show it. The three states are kept
+apart, because an earlier "met" mixed them:
 
-- **met**: implemented and covered by tests in this repository.
-- **partly**: implemented with a stated gap, or implemented but never run in
-  the setting the requirement is about.
-- **not yet**: not implemented.
+- **Built**: the code is there and does all of the above.
+- **Stand-ins**: tests with fake agents, servers or data pass.
+- **For real**: seen working on the real installation, with real accounts and
+  machines. "No evidence" means that nobody looked or wrote it down. The list
+  with dates and what was seen is `docs/REAL.md`; it counts where the two differ.
 
-"Never run for real" is common below: no agent CLI has completed a turn with
-a real subscription through Galactus, and the macOS and Windows code has
-never run on those systems. `docs/STATUS.md` lists what was verified and how.
+Something counts as done for the user only when all three say yes. What is
+open is said below the states and listed in `docs/REQUESTS.md`.
 
-## R1 Agents
+Terms: the **server** (control plane) is always on. A **machine** (node) runs
+the helper and lends compute. A **session** is one agent at work on one
+project.
 
-- R1.1 Run Claude Code, Codex and Gemini CLI unmodified, in headless mode.
-  **Partly.** Adapters exist for Claude Code, Codex, Gemini CLI and
-  Antigravity CLI (`internal/agent`); Antigravity replaced Gemini CLI as the
-  Google default (D20). Claude Code ran full turns against a mock API and
-  Antigravity against a stand-in Gemini API; no CLI has run a turn with a
-  real login (`docs/spikes/agent-clis.md`).
-- R1.2 Never alter the agent loop. Extend only through instruction files,
-  hooks and tools (MCP or CLI). **Met.** The adapters pass the CLIs' own
-  flags, settings files and Stop hooks; the tool is the `galactus` CLI. No
-  MCP server is offered.
-- R1.3 Sessions run in the background and survive the user disconnecting.
-  **Met.** A restart of galactusd cuts off a running turn; the session
-  continues it by itself afterwards, then the queued messages (D51).
-- R1.4 A raw terminal attach to any session exists as an escape hatch.
-  **Met** (tested with the fake CLI). The headless run pauses while attached.
-- R1.5 When an agent is blocked on a decision, it files a question in an inbox
-  and continues with other work where possible. **Met.** `galactus ask`,
-  with `--no-wait` to continue.
-- R1.6 When the look of something matters and is open, the agent generates
-  pictures of a few directions, the user picks one, and it is built after that
-  picture. **Met** (D107), with an Antigravity account.
-- R1.7 (added) No requirement gets stuck unnoticed in a session that stopped:
-  answers reach it, it is checked for what is missing, and the user is asked
-  when that does not help. **Met** in code with the stand-in CLIs (D112); not
-  seen with a real account.
-- R1.8 (2026-12-25) On demand, one session checks everything the user ever asked
-  for in a project against what is really there, finishes what is missing and
-  shows the result for each requirement. **Met** in code with the stand-in CLIs
-  (D128); not seen with a real account.
+## R1 Agents and sessions
+
+### R1.1 The agents run whole
+
+- **Wants:** Claude Code, Codex and Antigravity work through Galactus as well
+  as at your own desk.
+- **Behaves:** Galactus starts the unmodified programs in their own headless
+  mode and never takes a feature away. Gemini CLI is kept, but Google no longer
+  serves it for personal logins (D20).
+- **Proof:** A session with sub-agents, background tasks and a long build does
+  what the same prompt does in a terminal.
+- **Built:** yes. **Stand-ins:** yes. **For real:** Claude, Codex and
+  Antigravity have worked; long sessions so far with Claude.
+
+### R1.2 Extended only through their own means
+
+- **Wants:** Nothing Galactus adds may get in the way of the agent.
+- **Behaves:** Galactus adds instruction files, hooks and the `galactus`
+  command (also as an MCP server, `galactus mcp`). The agent's own loop is not
+  touched.
+- **Proof:** After an update of a CLI, sessions go on without a change in
+  Galactus.
+- **Built:** yes. **Stand-ins:** yes. **For real:** yes for Claude.
+
+### R1.3 Work goes on without you
+
+- **Wants:** You close the laptop and the work continues, whatever happens to
+  the server.
+- **Behaves:** Sessions run in the background. After a restart of Galactus, a
+  crash of the CLI or a lost connection a session continues by itself, and the
+  agent is told which of its sub-agents and tasks were cut off.
+- **Proof:** Galactus updates itself while five sub-agents work: the session
+  goes on within a minute and starts the lost ones again.
+- **Built:** yes. **Stand-ins:** yes. **For real:** yes: twice on 2026-12-25 in
+  the middle of the work. Named to the agent, what was cut off: not yet.
+- **Note:** After a hard crash a session and its delegate can both continue in
+  the same folder (open).
+
+### R1.4 A terminal in the session
+
+- **Wants:** When something is stuck you can look with your own hands.
+- **Behaves:** An administrator opens a terminal in any session; the agent
+  pauses meanwhile. Others cannot, because what is typed there is not checked
+  (D111).
+- **Proof:** Open the terminal, run `git status`, close it: the agent goes on.
+- **Built:** yes. **Stand-ins:** yes. **For real:** no evidence.
+
+### R1.5 Questions wait, work does not
+
+- **Wants:** An agent that needs you asks once and goes on with the rest.
+- **Behaves:** A question appears in the console, on the phone and in Discord.
+  The answer always reaches the agent: at once, during background work, after
+  its turn, after a restart or a handoff.
+- **Proof:** Answer in the evening what was asked in the morning: the session
+  picks it up by itself.
+- **Built:** yes. **Stand-ins:** yes. **For real:** yes: the three questions of
+  2026-12-25 were answered while the session worked.
+
+### R1.6 Look before building
+
+- **Wants:** For a landing page or a game you want to choose the direction, not
+  correct the result.
+- **Behaves:** When the look matters and is open, the agent generates two to
+  four pictures, you pick one, and it builds after that picture. Needs an
+  Antigravity account (D107).
+- **Proof:** "Make a landing page": three pictures arrive as a question; the
+  page looks like the one you picked.
+- **Built:** yes. **Stand-ins:** yes. **For real:** yes (2026-12-24).
+
+### R1.7 Nothing gets stuck unnoticed
+
+- **Wants:** Every requirement is taken care of, also when an agent stops too
+  early.
+- **Behaves:** A session at rest is told to compare what you asked for with
+  what is there. "Done" does not count while Galactus sees undelivered work.
+  After three tries you are asked. Sessions whose background work never ends
+  are checked too; Antigravity may not be told to go on, so you are asked at
+  once.
+- **Proof:** An agent says "done" but its commits are not on main: it is told
+  so, and delivers them.
+- **Built:** yes. **Stand-ins:** yes. **For real:** partly: checks seen, the
+  whole chain not.
+
+### R1.8 Resync
+
+- **Wants:** One button checks everything you ever asked for in a project.
+- **Behaves:** A session collects all ideas, messages and answers, compares
+  them with what is really there, finishes what is missing and shows the result
+  per requirement (D128).
+- **Proof:** A wish from three weeks ago that was forgotten appears in the list
+  and gets built.
+- **Built:** yes. **Stand-ins:** yes. **For real:** no.
+
+### R1.9 Pause
+
+- **Wants:** Stop a session and take it up again exactly where it was.
+- **Behaves:** The agent ends its sub-agents, writes down where it stands and
+  rests until you resume it (D56).
+- **Proof:** Pause at lunch, resume in the evening: it goes on without asking
+  what it was doing.
+- **Built:** yes. **Stand-ins:** yes. **For real:** no evidence.
+
+### R1.10 A queue you can trust
+
+- **Wants:** What you send while the agent works, or is at its limit, is never
+  lost and never sent twice.
+- **Behaves:** Messages wait in order, can be changed, reordered or sent now,
+  and go in as soon as the agent can take them.
+- **Proof:** Send three messages at a limit: all three are worked on after it,
+  in order.
+- **Built:** yes. **Stand-ins:** yes. **For real:** yes for delivery during
+  background work.
+
+### R1.11 Side questions
+
+- **Wants:** Ask something about the running work without disturbing it.
+- **Behaves:** A small window answers from a branch of the conversation; the
+  session does not notice.
+- **Proof:** "Why did you choose SQLite?" is answered while the build runs.
+- **Built:** partly. **Stand-ins:** yes. **For real:** no.
+- **Note:** Only in Claude sessions, and without files. Open.
+
+### R1.12 Short questions
+
+- **Wants:** Answer on the phone with one tap.
+- **Behaves:** One decision per question, two to four options, one recommended;
+  the background is folded away.
+- **Proof:** A question fits on a phone screen without scrolling.
+- **Built:** yes. **Stand-ins:** yes. **For real:** yes.
+
+### R1.13 A conversation you can read
+
+- **Wants:** See what matters and not every step.
+- **Behaves:** Routine steps fold into one line, errors and tool results are
+  drawn as fields, thinking is short.
+- **Proof:** A turn with 80 tool calls fits on two screens.
+- **Built:** yes. **Stand-ins:** yes. **For real:** not looked at on the
+  owner's screen.
+
+### R1.14 The true state
+
+- **Wants:** What is shown as working is working, and what is done is shown as
+  done.
+- **Behaves:** Sub-agents and tasks in the background show as working until
+  they really end; "waiting for you" appears only when nothing goes on without
+  your answer.
+- **Proof:** Three sub-agents run for an hour: they show as working for that
+  hour.
+- **Built:** yes. **Stand-ins:** yes. **For real:** the fault was seen in a
+  real session; the correction not yet.
 
 ## R2 Model accounts
 
-- R2.1 Authentication is by subscription, not API key. **Partly.** Logins
-  run each CLI's own login in a web terminal; no login has been completed
-  through Galactus. Subscription terms were read for Antigravity only.
-- R2.2 Several subscriptions can be registered as a pool. **Met.**
-- R2.3 New sessions are assigned to a subscription by remaining usage.
-  **Partly.** The pool picks the account with the most headroom
-  (`internal/accounts/pick.go`). Usage, plan and models are read from each
-  account's CLI without a model turn (D35): observed with a real Claude
-  account, not yet with a signed-in Codex or Antigravity account. An
-  account whose CLI reports nothing counts as half used until a limit is
-  hit.
-- R2.4 When limits run out, the user can explicitly move a project to another
-  subscription or provider. **Met** for a session (handoff in the web UI and
-  with `/handoff` on Discord). For a limit Galactus never
-  switches by itself (D31); for a lost login it does (R2.8).
-- R2.5 That move is guided: the new agent rebuilds its context from the project
-  memory (R3) and the repository, and the user sees when it is ready.
-  **Met.** The old agent is stopped and writes a handover and the memory
-  files first; when its account is limited, Galactus's own record of the
-  conversation stands in. The new session takes over the whole queue, reports
-  its understanding and continues interrupted work without a separate confirm
-  step (D46). The same move changes only the model.
-- R2.8 (added) An account that lost its login is recognised, marked, announced
-  and given no work until it is logged in again (D98, D99). The turn runs
-  again on another account of the agent; only without one does the session
-  wait for the login, and then continues by itself (D100). Logins are
-  renewed ahead of their expiry by one process at a time (D101). **Met** with the
-  stand-in CLIs; not seen with a real account.
-- R2.6 (added) Ideas are worked on automatically after a while when an account
-  has allowance to spare, so that limits are used and not lost. **Met** in
-  code and end to end with the stand-in CLI (D44); not yet observed with a
-  real subscription. Off until switched on.
-- R2.7 (added) A chat per project that is always there and answers questions
-  about the state of the project, without a session and without changing
-  anything in it; told to, it adds ideas (D73). **Met** in code, with the stand-in CLIs and with the real Claude
-  Code against a mock API (D47); not yet with a real subscription.
-- R2.8 (added) The owner of an account can keep a part of its limits free;
-  Galactus treats that part as used up (D96). **Met** in code and with the
-  stand-in CLIs; not yet observed with a real subscription.
+### R2.1 Your subscriptions, not API keys
+
+- **Wants:** Use what you pay for already.
+- **Behaves:** You log in once in the console with the CLI's own login. Claude,
+  Codex and Antigravity work; the terms of all three are in
+  `docs/spikes/subscription-usage.md`.
+- **Proof:** Log in to a Claude account on the phone; the next session uses it.
+- **Built:** yes. **Stand-ins:** yes. **For real:** yes: Claude, Codex and
+  Antigravity accounts are logged in.
+
+### R2.2 Several accounts
+
+- **Wants:** All your subscriptions together, as if they were one.
+- **Behaves:** Any number of accounts per provider; each session runs on one.
+- **Proof:** Two Claude accounts: the second session starts on the other one
+  when that has more left.
+- **Built:** yes. **Stand-ins:** yes. **For real:** yes.
+
+### R2.3 The account with the most left
+
+- **Wants:** New work goes where the most work still fits, not where the
+  smallest percentage is used.
+- **Behaves:** Counts what is left in amounts, plan size times free share, for
+  the window and the week (D129). Reads the usage again before it decides. The
+  session says why it got its account.
+- **Proof:** A Claude Max account with 70 % used and a Pro account with 40 %
+  used: the Max account is chosen.
+- **Built:** yes. **Stand-ins:** yes. **For real:** no.
+- **Note:** Sizes the provider does not state count as the smallest until you
+  set them on the card.
+
+### R2.4 Change the account or the model
+
+- **Wants:** Go on elsewhere when you want to.
+- **Behaves:** **Hand off** in the console, `/handoff` on Discord. A session at
+  a limit goes on with another of your Claude accounts by itself when the limit
+  lasts longer than 5 hours; for shorter ones it waits (D31, D138).
+- **Proof:** The week of one account is used up at night: in the morning the
+  work was done on the other.
+- **Built:** yes. **Stand-ins:** yes. **For real:** no.
+
+### R2.5 Nothing is lost in a change
+
+- **Wants:** The next agent knows what the last one knew.
+- **Behaves:** The old agent writes down where it stands, or Galactus's own
+  record stands in; the queue and your answers move too; the new one goes on
+  without asking.
+- **Proof:** Hand a session from Claude to Codex in the middle of a job: it
+  finishes that job.
+- **Built:** yes. **Stand-ins:** yes. **For real:** no.
+
+### R2.6 Limits are used, not lost
+
+- **Wants:** Ideas get done while you sleep, as many as the allowance allows.
+- **Behaves:** After a while an idea starts by itself when the account has room
+  for it beside what already runs, your own sessions included. A session that
+  only waits for your answer does not hold the place (D45, D71).
+- **Proof:** Five ideas in the evening, a fresh week: several run at night, one
+  after the other in the same project.
+- **Built:** yes. **Stand-ins:** yes. **For real:** yes: this check was started
+  that way.
+- **Note:** The expected use per session is the same for every plan. Open.
+
+### R2.7 Ask
+
+- **Wants:** Ask what is going on, without starting a session.
+- **Behaves:** A chat per project that reads its code, documents and sessions,
+  changes nothing, and writes down ideas when told to. Of your other projects
+  it knows which sessions are at work (D47, D73, D133).
+- **Proof:** "How far is the login page, and what else is running?" gets a true
+  answer in seconds.
+- **Built:** yes. **Stand-ins:** yes. **For real:** no evidence.
+
+### R2.8 A lost login
+
+- **Wants:** You hear of it once, and the work goes on elsewhere.
+- **Behaves:** The account is marked and gets no work; the turn runs again on
+  another account of the agent. Only without one does the session wait, and
+  then continues by itself after the login. Logins are renewed before they end
+  (D98 to D101).
+- **Proof:** A token is revoked at night: one message, and no failed session.
+- **Built:** yes. **Stand-ins:** yes. **For real:** renewing yes, a lost login
+  no.
+
+### R2.9 Keep a part for yourself
+
+- **Wants:** Galactus does not use up what you need for your own work.
+- **Behaves:** **Keep free for me** on an account; Galactus treats that part as
+  used up (D96). Until now this was a second R2.8.
+- **Proof:** At 20 % Galactus stops at 80 %, and your own Claude Code still
+  works.
+- **Built:** yes. **Stand-ins:** yes. **For real:** no.
+
+### R2.10 On as soon as possible
+
+- **Wants:** No hour is lost after a limit.
+- **Behaves:** Waiting sessions continue at the reset, or earlier when the
+  account is seen to work or shows room again. One goes first, then the others
+  in order (D57).
+- **Proof:** The provider lifts a limit three hours early: the sessions go on
+  within the hour.
+- **Built:** yes. **Stand-ins:** yes. **For real:** a reset yes, an early one
+  no.
+
+### R2.11 Windows that end at the right time
+
+- **Wants:** The 5-hour window resets while you work, not after.
+- **Behaves:** For Claude accounts the next window starts as soon as the last
+  one ends, with one tiny request. On unless you turn it off (D57, changed on
+  2026-12-25).
+- **Proof:** You begin at 9:00 and the window that began at 6:00 resets at
+  11:00.
+- **Built:** yes. **Stand-ins:** yes. **For real:** no.
+
+### R2.12 What an account can do
+
+- **Wants:** Exact models, plan and usage, never guessed.
+- **Behaves:** Read from each CLI after the login, on demand and now and then.
+- **Proof:** A new model appears in the choice without an update of Galactus.
+- **Built:** partly. **Stand-ins:** yes. **For real:** yes for all three.
+- **Note:** A limit of a single model closes the whole account; Antigravity's
+  list is read only at the login and on **Check now**. Open.
+
+### R2.13 No training on your data
+
+- **Wants:** Your code is not used to train models.
+- **Behaves:** What a CLI lets one turn off is off: reports, feedback,
+  telemetry. What only the account's website can switch is named on the
+  account's card (D59).
+- **Proof:** A new account shows what is off and the one switch left for you.
+- **Built:** as far as possible. **Stand-ins:** yes. **For real:** yes: the
+  switches are set in a real session, and the owner turned training off.
 
 ## R3 Project memory
 
-- R3.1 Each project keeps `IDEA`, `REQUIREMENTS`, `STATUS` and `DECISIONS` as
-  markdown in its repository, readable by any model. **Partly.** New empty
-  projects get the four files under `docs/` from a template; a cloned
-  repository does not, and the agent is told to keep them.
-- R3.2 The files hold the current state, not the conversation transcript.
-  **Met** as an instruction to the agent.
-- R3.3 They are updated as part of every session, enforced by an end-of-turn
-  hook, not left to the agent's goodwill. **Partly.** One hook script for all
-  CLIs blocks the end of a turn once if files changed and no memory file
-  did; the session manager runs it itself when a CLI did not. Seen working
-  with Claude Code against a mock; not seen with the other CLIs.
+### R3.1 Any model can take over
+
+- **Wants:** The knowledge is in the project, not in a chat.
+- **Behaves:** `docs/` has IDEA, REQUIREMENTS, STATUS and DECISIONS. New
+  projects get them; in others the agent writes them when there is something to
+  keep.
+- **Proof:** A new session with another model says correctly what is done and
+  what is next.
+- **Built:** yes. **Stand-ins:** yes. **For real:** yes for Galactus itself.
+
+### R3.2 State, not diary
+
+- **Wants:** Read the first page and know where the project stands.
+- **Behaves:** The files say what is true now. What was tried belongs in a file
+  of its own.
+- **Proof:** STATUS answers "does it run for real?" on its first page.
+- **Built:** partly. **Stand-ins:** no. **For real:** partly.
+- **Note:** It is an instruction; nothing checks it. STATUS of this project had
+  grown into a diary of 80 KB and contradicted itself.
+
+### R3.3 Kept up to date
+
+- **Wants:** You need not remind anybody.
+- **Behaves:** A turn that changed files but no memory file is reminded once,
+  before it ends. Files that only came with a merge do not count.
+- **Proof:** A turn that adds a feature ends with a line in STATUS.
+- **Built:** yes. **Stand-ins:** yes. **For real:** yes for Claude.
 
 ## R4 Projects and GitHub
 
-- R4.1 Projects are strictly separated on the control plane. **Met.** Each
-  session's sandbox mounts only its own checkout (`internal/sandbox`).
-- R4.2 Every project is synchronised to GitHub. **Partly.** A project can
-  clone an existing repository or create a private one; work reaches GitHub
-  when a pull request is opened or updated. A project created without a
-  repository stays local, and there is no way to link one later.
-- R4.3 The agent pushes work branches and opens pull requests. It never pushes
-  to the default branch. **Changed 2026-12-22 (DECISIONS D44).** By default
-  finished work is fast-forwarded onto the default branch by galactusd
-  (`galactus ship`); pull requests are a setting per project. The agent
-  itself still cannot push, and nothing but a fast-forward reaches the
-  default branch.
-- R4.4 The GitHub credential is held by the control plane and is never readable
-  from inside a session. **Met.**
-- R4.5 A project can be isolated: only the accounts chosen for it work on it.
-  Any project can be deleted with everything Galactus has about it, on the
-  server and on the machines; its GitHub repository stays. **Met, as far as
-  Galactus reaches** (D105, D106): what remains is listed in the user guide,
-  section 3.
+### R4.1 Projects are separate
 
-## R5 Global configuration
+- **Wants:** Work on one project never sees another.
+- **Behaves:** A session sees its own files only, also between projects of one
+  user.
+- **Proof:** `ls` of the projects folder in a session shows one project.
+- **Built:** yes. **Stand-ins:** yes. **For real:** yes for Claude.
+- **Note:** Antigravity sessions share the settings folder of their account,
+  writable. Open.
 
-- R5.1 One overarching config defines defaults and preferences for all
-  projects: build conventions, pipelines, templates, coding guidelines.
-  **Partly.** The global repository supplies instructions (for all agents
-  and per agent) and templates for new projects
-  (`internal/project/instructions.go`). Pipelines are not a concept.
-- R5.2 Projects can override it. **Met** by precedence stated to the agent:
-  project instructions follow the defaults and are declared to win.
+### R4.2 Every project on GitHub
 
-## R6 Control plane
+- **Wants:** Your code is safe, and can move.
+- **Behaves:** Clone, create or link a repository, at the start or later. No
+  commit disappears from view: if GitHub is behind it gets what is missing, and
+  if both sides have something new Galactus says so and changes nothing (D61,
+  D136).
+- **Proof:** A local project with five commits is linked to a repository that
+  has three: afterwards both have five.
+- **Built:** yes. **Stand-ins:** yes. **For real:** cloning and pushing yes,
+  linking no.
 
-- R6.1 Fits on 4 vCPU / 8 GB and runs several sessions at once. **Not
-  verified.** Nothing was measured; an idle Claude Code process holds a few
-  hundred MB and is stopped after 10 minutes without a turn.
-- R6.2 Sessions are sandboxed: access to their own project directory only, an
-  outbound network allowlist, and CPU and memory caps. **Partly.** bubblewrap
-  and cgroup caps are implemented and tested; the allowlist exists but is
-  off by default (D24).
-- R6.3 Heavy work (builds, tests, anything long) is sent to nodes. **Met** as
-  a tool (`galactus run`) and an instruction; nothing forces it.
-- R6.4 Reachable over public HTTPS with strong login. Nodes authenticate with
-  mutual TLS after enrolling with a one-time token. **Met** in code and
-  tests (passkeys, rate limiting, mutual TLS, D26). A passkey login against
-  the real galactusd in a real browser has not been done.
+### R4.3 Finished work goes to main
 
-## R7 Nodes
+- **Wants:** No review step you did not ask for.
+- **Behaves:** `galactus ship` moves the default branch forward, never rewrites
+  it; pull requests are a choice per project (D44).
+- **Proof:** An idea started at night is on main in the morning.
+- **Built:** yes. **Stand-ins:** yes. **For real:** yes, daily.
 
-- R7.1 Helpers exist for Linux, macOS and Windows and connect outbound only.
-  **Done.** One helper, cross-compiled for all three, installed by `setup`
-  with a background service, no sleep and a tray icon (D48, D50). A whole
-  machine becomes a self-updating NixOS node with `install-fleet-machine`
-  (D49). STATUS, "Machines and setup", says what was tried.
-  Helpers keep themselves up to date with signed builds, on by default, and
-  go back when one does not work (D78).
-- R7.2 Each node reports exactly what it can do: CPU model, cores, instruction
-  set flags, memory, disk, GPU model, VRAM, driver and API support (Vulkan,
-  CUDA, Metal, DirectX), OS and architecture, virtualisation support, power
-  source, and live load. **Partly.** `internal/node/probe` reports all of
-  these; the macOS and Windows probes were never run.
-- R7.3 The user sets per node how many cores and how much memory the agent may
-  use, live from the control panel, while working on that machine. **Partly.**
-  Live and hard on Linux (cgroups), plus a pause switch that freezes jobs.
-  Every machine keeps a reserve for itself at any setting (D74).
-  Windows uses job objects (never run); macOS throttles CPU by duty cycling
-  and only reports memory (never run).
-- R7.4 Linux: work runs in rootless containers with cgroup limits, with shared
-  access to the host GPU. **Partly.** Rootless podman with `/dev/dri` and
-  NVIDIA through CDI; without a working podman in bubblewrap, which the helper
-  brings along (D77); where neither works jobs run natively,
-  unless the node's level is `standard` or `strong` (D33, D70), in which case
-  the node refuses them. `strong` adds walls inside the container.
-  GPU access was not checked on real NVIDIA, AMD or Intel hardware.
-- R7.5 macOS and Windows: work runs natively as the user, without isolation;
-  on macOS its own sandbox can be switched on (D70).
-  No VMs are used on these machines. **Partly**:
-  jobs ran on a real Mac and on Windows Server in CI; STATUS says what did not.
-- R7.6 A Linux node can optionally split off part of its capacity into a
-  Windows VM that registers as its own node. It has no GPU. There is no
-  equivalent for macOS. **Partly** (experimental, D25). The host side runs
-  under `galactus-winvm`; the guest side is untested; the helper and the
-  web UI do not manage the VM.
-- R7.7 Work is distributed by matching what a job needs against what nodes
-  report and what is currently free. **Met.** A job that no node can ever
-  run fails at once with the reason per node; one that fits a busy,
-  paused or offline node waits.
+### R4.4 The GitHub access stays with Galactus
 
-## R8 Toolchains
+- **Wants:** No agent can take it.
+- **Behaves:** Git works in a session, the push is made by Galactus. Several
+  accounts and organisations are possible, by token or app; the owner of the
+  repository decides which is used (D79, D93).
+- **Proof:** No file or variable in a session holds a token.
+- **Built:** yes. **Stand-ins:** yes. **For real:** one token yes; further ones
+  and apps no.
 
-- R8.1 Each project declares its toolchain as a Nix flake. Linux and macOS
-  nodes build the environment from it. **Met** on Linux: jobs run in the
-  flake's default devShell when the workspace has a `flake.nix`.
-- R8.2 Windows nodes use a package-manager fallback declared by the project.
-  **Partly.** `scoopfile.json` and `.vsconfig` (D23) are implemented in
-  `internal/node/winenv` and tested against fakes; never run on Windows.
+### R4.5 Isolated projects, clean deletion
 
-## R9 Interface
+- **Wants:** Work for a client stays with the accounts for that client, and
+  goes without a trace.
+- **Behaves:** Only the chosen accounts work on it, whoever starts the session.
+  Deleting removes everything on the server and the machines; the repository on
+  GitHub stays (D105, D106).
+- **Proof:** Search the data folder for the name of a deleted project: nothing.
+- **Built:** yes. **Stand-ins:** yes. **For real:** no.
 
-- R9.1 A responsive web app, installable on a phone, with push notifications.
-  **Met** in code (PWA, Web Push). Push to a real push service was not
-  observed.
-- R9.2 A Discord bot for writing down ideas and answering agent questions.
-  **Partly.** Implemented with more than that (sessions, handoff,
-  deployments, quiet hours); tested only against a fake Discord API.
-- R9.3 Testing support for all project types: preview URLs for web apps, logs
-  and downloadable binaries for CLIs and services, screenshots and live screen
-  streaming with input for desktop and graphics software. **Partly.**
-  Previews, job logs, artifacts and screenshots exist. Live screen streaming
-  with input does not.
-- R9.4 (added) Previews are served each on its own subdomain of a separate
-  preview domain and need the user's login (D18). **Met.**
-- R9.5 (added) Agents can hand files to the user for download next to the
-  session (`galactus artifact`), with a size limit per file and per session.
-  **Met.**
+### R4.6 Your commits
 
-## Out of scope for now
+- **Wants:** You are the author, and nothing is lost between turns.
+- **Behaves:** Commits follow Conventional Commits, carry the name and
+  signature of whoever asked, and are pushed to the session's branch after each
+  turn, with a switch (D58, D80).
+- **Proof:** GitHub shows your commit as "Verified".
+- **Built:** yes. **Stand-ins:** yes. **For real:** yes.
 
-- Teams or groups of users, custom roles, a GitHub login per user (R11
-  has users; they push through the installation's tokens, one per owner of
-  repositories, while their commits carry their own name and signature: D79, D80).
-- Git hosts other than GitHub.
-- GPU access inside the Windows VM.
+### R4.7 Galactus as helper, if you want
+
+- **Wants:** Say that Galactus helped, without giving away authorship.
+- **Behaves:** The switch **Assisted by Galactus** adds a line to commits,
+  except in projects that hide traces of AI, which is where projects begin.
+  Beside the switch stands which projects these are, with a way to change them
+  (D65, D135).
+- **Proof:** Switch it on: the next commit ends with `Assisted-by: Galactus`.
+- **Built:** yes. **Stand-ins:** yes. **For real:** no.
+
+### R4.8 Project icons
+
+- **Wants:** Recognise a project at a glance.
+- **Behaves:** The icon comes from the repository (D104).
+- **Proof:** A new project shows its favicon without a setting.
+- **Built:** yes. **Stand-ins:** yes. **For real:** yes, confirmed by the
+  owner.
+
+## R5 Your rules for all projects
+
+### R5.1 Write it once
+
+- **Wants:** Style, conventions and templates apply everywhere.
+- **Behaves:** A repository with global instructions and templates reaches
+  every session.
+- **Proof:** Write "British spelling" once: two projects follow it.
+- **Built:** partly. **Stand-ins:** yes. **For real:** no: not set up on the
+  real server.
+- **Note:** It can only be set in the server's NixOS configuration, and the
+  console does not show it. Pipelines (checks before delivery) do not exist.
+  Open.
+
+### R5.2 Projects may differ
+
+- **Wants:** A project can break a general rule.
+- **Behaves:** The project's own instructions win.
+- **Proof:** A project that asks for American spelling gets it.
+- **Built:** yes, as an instruction. **Stand-ins:** yes. **For real:** no.
+
+## R6 The server
+
+### R6.1 Small and cheap
+
+- **Wants:** One small server carries several sessions.
+- **Behaves:** It only thinks; the heavy work goes to the machines.
+- **Proof:** Five sessions on 4 processors and 8 GB, and the console answers
+  within a second.
+- **Built:** yes. **Stand-ins:** no. **For real:** partly: the real server has
+  2 processors and 3.8 GB and carries daily work; nobody measured its limit.
+
+### R6.2 No session can do harm
+
+- **Wants:** Neither to the server nor to its neighbours.
+- **Behaves:** Only its own files; public internet through a proxy, no private
+  networks; a limit of processors and memory worked out from the machine,
+  unless you set another (D136). A list of allowed sites exists and is off,
+  because it would break programs (D24).
+- **Proof:** A test that eats all memory ends its own session's program, and
+  the others go on.
+- **Built:** yes. **Stand-ins:** yes. **For real:** files and network yes, the
+  limits no.
+
+### R6.3 Heavy work goes to the machines
+
+- **Wants:** The server stays free.
+- **Behaves:** Agents run builds and tests with `galactus run`; what one
+  session can take from the server is limited.
+- **Proof:** A full test run leaves the load of the server where it was.
+- **Built:** yes. **Stand-ins:** yes. **For real:** yes.
+
+### R6.4 Only you get in
+
+- **Wants:** From anywhere, without a password.
+- **Behaves:** HTTPS and a passkey; dangerous actions ask again; machines prove
+  who they are with certificates (D26).
+- **Proof:** A stranger who opens a preview gets the login page.
+- **Built:** yes. **Stand-ins:** yes. **For real:** the refusal of strangers
+  yes.
+
+### R6.5 It cleans up after itself
+
+- **Wants:** No gigabytes of finished work.
+- **Behaves:** Finished sessions close by themselves, caches go at once, files
+  after 7 days, unsaved work never (D82, D84).
+- **Proof:** A delivered idea's session is closed ten minutes later.
+- **Built:** yes. **Stand-ins:** yes. **For real:** shared caches yes, closing
+  not seen.
+
+### R6.6 A full disk stops nothing
+
+- **Wants:** Warned in time, and all disks are used.
+- **Behaves:** Every disk in use is watched: first a warning with its name, on
+  the phone too, then cleaning, and only when the main disk is full nothing new
+  starts (D83, D91, D136).
+- **Proof:** Fill the second disk: a warning names it, its caches are deleted,
+  and new work goes to the other one.
+- **Built:** yes. **Stand-ins:** yes. **For real:** the second disk is in use;
+  the guard was not seen acting.
+
+## R7 Machines (nodes)
+
+### R7.1 Install once, forget it
+
+- **Wants:** Your computers help without care.
+- **Behaves:** One program for Linux, macOS and Windows that starts with the
+  machine, keeps it awake, shows an icon and connects outwards only (D48, D50).
+- **Proof:** A laptop with a closed lid takes a job.
+- **Built:** yes. **Stand-ins:** yes. **For real:** Windows yes; five machines
+  are online; lid and reboot not tried.
+
+### R7.2 A machine says what it can do
+
+- **Wants:** Agents choose the right one without trying.
+- **Behaves:** Processor, memory, graphics, display, virtualisation, load.
+- **Proof:** `--gpu-api vulkan` lands on a machine where Vulkan works in the
+  job.
+- **Built:** yes. **Stand-ins:** yes. **For real:** yes on all five.
+
+### R7.3 You decide how much
+
+- **Wants:** Work on your computer while it helps.
+- **Behaves:** Limits per machine that apply at once, a pause, and always a
+  reserve for you (D74).
+- **Proof:** Set the laptop to 4 cores during a call: running jobs slow down at
+  once.
+- **Built:** yes; the Mac cannot limit memory. **Stand-ins:** yes. **For
+  real:** fixed limits yes on Linux and Windows; changing them live no.
+
+### R7.4 Linux jobs are walled off
+
+- **Wants:** A job cannot see your files.
+- **Behaves:** Rootless containers with access to the graphics card, else
+  bubblewrap (D33, D77).
+- **Proof:** `ls ~` in a job shows an empty folder.
+- **Built:** yes. **Stand-ins:** yes. **For real:** yes on three machines;
+  Vulkan on two AMD cards; NVIDIA no.
+
+### R7.5 macOS and Windows run natively
+
+- **Wants:** Test on the real system.
+- **Behaves:** Without isolation on Windows; on macOS its sandbox can be
+  switched on (D5, D70). A job there can read what the helper can, its own key
+  included.
+- **Proof:** A Windows program is built, started and tested on Windows.
+- **Built:** yes. **Stand-ins:** yes. **For real:** yes on both; the Mac took
+  no jobs on the morning of 2026-12-25, its disk was full.
+
+### R7.6 Windows in a virtual machine
+
+- **Wants:** A Windows machine without a second computer.
+- **Behaves:** A Linux machine can give part of itself to one. No graphics.
+  Experimental (D25).
+- **Proof:** A job with `--os windows` runs in it.
+- **Built:** partly. **Stand-ins:** host side only. **For real:** no.
+
+### R7.7 The right machine by itself
+
+- **Wants:** No thought about where something runs.
+- **Behaves:** A job goes where it can run and is finished first, copying the
+  files included; one that can run nowhere says why at once (D69, D142).
+- **Proof:** With the Mac free, a Go build that began on the old server moves
+  to the Mac.
+- **Built:** yes. **Stand-ins:** yes. **For real:** yes; with the new rule not
+  yet.
+
+### R7.8 A machine stays usable
+
+- **Wants:** It never drops out because of what Galactus left there.
+- **Behaves:** Before the disk is full the helper cleans what it put there,
+  build caches included; if that is not enough you are told once (D74, D141).
+- **Proof:** A laptop takes jobs for months without anybody cleaning it.
+- **Built:** yes. **Stand-ins:** yes. **For real:** no.
+
+### R7.9 Helpers stay current
+
+- **Wants:** No more updates by hand.
+- **Behaves:** Signed builds, installed when no job runs, taken back when they
+  do not work; a machine that lags behind is shown with the reason (D78).
+- **Proof:** Two days after a release all machines run it or say why not.
+- **Built:** yes. **Stand-ins:** yes. **For real:** yes on Windows and the
+  server; the desktop needs one last update by hand.
+
+### R7.10 You choose the walls
+
+- **Wants:** More trust in one machine than in another.
+- **Behaves:** None, automatic, standard or strong per machine; the stricter of
+  machine and console counts (D70).
+- **Proof:** A machine set to strong refuses a job it cannot wall off.
+- **Built:** yes. **Stand-ins:** yes. **For real:** standard yes, strong no.
+
+### R7.11 A lost machine costs time, not work
+
+- **Wants:** Close the laptop whenever you like.
+- **Behaves:** The job runs again elsewhere, at most twice (D36).
+- **Proof:** Switch a machine off during a build: the build ends well on
+  another.
+- **Built:** yes. **Stand-ins:** yes. **For real:** no.
+
+### R7.12 What is shown is true
+
+- **Wants:** "Free" means that it takes a job.
+- **Behaves:** A machine short of disk or memory says so everywhere, and no
+  hint sends an agent there.
+- **Proof:** A Mac with a full disk is shown as "short of disk space", not as
+  free.
+- **Built:** yes. **Stand-ins:** yes. **For real:** the fault was seen for
+  real; the correction no.
+
+## R8 Tools
+
+### R8.1 Tools come with the project
+
+- **Wants:** No machine has to be prepared.
+- **Behaves:** The project's Nix flake declares them; Linux and macOS build
+  them.
+- **Proof:** A new machine runs the tests of a project it never saw.
+- **Built:** yes. **Stand-ins:** yes. **For real:** yes on Linux and the Mac.
+
+### R8.2 Windows too
+
+- **Wants:** A project can be built on Windows.
+- **Behaves:** `scoopfile.json` and `.vsconfig` in the project (D23).
+- **Proof:** A project with a `scoopfile.json` builds on the Windows laptop.
+- **Built:** yes. **Stand-ins:** yes. **For real:** no: nobody tried it;
+  without such a file Windows has only its own tools.
+
+## R9 Console, phone and Discord
+
+### R9.1 Everything from any device
+
+- **Wants:** Use short moments: see, answer, write down, test.
+- **Behaves:** A web app that fits a phone and can be installed there.
+- **Proof:** On the bus: answer a question, look at a preview, write an idea.
+- **Built:** yes. **Stand-ins:** yes, in a browser with demo data. **For
+  real:** in daily use; not looked at by this check.
+
+### R9.2 Discord
+
+- **Wants:** Write ideas and answer where you are anyway.
+- **Behaves:** A bot with ideas, questions with buttons, sessions and
+  deployments.
+- **Proof:** A message in a project's channel is an idea in the console.
+- **Built:** yes. **Stand-ins:** yes. **For real:** no.
+
+### R9.3 Try what was built
+
+- **Wants:** Whatever kind of program it is, from anywhere.
+- **Behaves:** Web apps by link, logs and programs to download, screenshots;
+  desktop programs and games live, with input.
+- **Proof:** A link on the phone shows the game that runs on the desktop, and a
+  tap moves the figure.
+- **Built:** partly. **Stand-ins:** yes. **For real:** previews and logs yes,
+  screenshots no.
+- **Note:** **The live screen is missing.** Its parts exist
+  (`internal/screencast`), nothing uses them. A program on a machine that does
+  not share its screen cannot be pictured either. Open.
+
+### R9.4 Previews are safe
+
+- **Wants:** A page an agent made cannot touch Galactus, and strangers do not
+  see it.
+- **Behaves:** Each has its own address on a separate domain and asks for your
+  login (D18).
+- **Proof:** Open the link in a private window: login.
+- **Built:** yes. **Stand-ins:** yes. **For real:** yes.
+
+### R9.5 Files for you
+
+- **Wants:** Download what was built.
+- **Behaves:** `galactus artifact` puts a file beside the session. When the
+  store is full the oldest go.
+- **Proof:** Download a Windows program and start it.
+- **Built:** yes. **Stand-ins:** yes. **For real:** no.
+
+### R9.6 What needs me
+
+- **Wants:** One look, and you know whether you are needed.
+- **Behaves:** Home shows and counts only what waits for you: questions,
+  failures, limits, lost logins, lost servers. Finished work is a short list
+  below.
+- **Proof:** Six finished sessions and one question: "1 thing needs you".
+- **Built:** yes. **Stand-ins:** yes. **For real:** no.
+- **Note:** What you have seen is remembered per browser, not per person. Open.
+
+### R9.7 An idea in two taps
+
+- **Wants:** Write it down before it is gone.
+- **Behaves:** From every screen, on the phone too.
+- **Proof:** Phone in the pocket to saved idea in ten seconds.
+- **Built:** yes. **Stand-ins:** yes. **For real:** no.
+
+### R9.8 Few notifications
+
+- **Wants:** No alert fatigue.
+- **Behaves:** Only what needs you, nothing about success, small and in the
+  corner; gone when it is settled, on every device (D108, D118, D126).
+- **Proof:** Answer on the PC: the message on the phone disappears.
+- **Built:** yes. **Stand-ins:** yes. **For real:** a push through a real
+  service to a real Firefox yes; a phone no.
+
+### R9.9 Labels that are true
+
+- **Wants:** Never wonder what a box does with your text.
+- **Behaves:** Each box says who gets the text and when, and that matches the
+  settings.
+- **Proof:** With automatic ideas on, the idea box says when an agent starts.
+- **Built:** yes. **Stand-ins:** yes. **For real:** no.
+
+### R9.10 Finished work is out of sight, not gone
+
+- **Wants:** Look at what is open.
+- **Behaves:** Delivered ideas and finished sessions are hidden behind a switch
+  and can be found by search. An idea that stopped unfinished stays visible,
+  with **Start again** and **Done** (D95, D134).
+- **Proof:** Close a session before it delivered: its idea is still in the
+  list.
+- **Built:** yes. **Stand-ins:** yes. **For real:** no.
+
+### R9.11 Its own look
+
+- **Wants:** Calm, professional, with a hidden Galactus.
+- **Behaves:** Painted backdrop, own icon, real vendor marks, muted buttons,
+  quiet sounds, soft movement; text always readable.
+- **Proof:** The owner likes it.
+- **Built:** yes. **Stand-ins:** with demo data. **For real:** partly: icons
+  confirmed by the owner.
+
+### R9.12 The server itself
+
+- **Wants:** See whether Galactus is well.
+- **Behaves:** Fleet shows its load, memory, disks and its own update, with the
+  reason if one failed (D91, D97).
+- **Proof:** A failed update names the command that shows the log.
+- **Built:** yes. **Stand-ins:** yes. **For real:** an update yes.
+
+### R9.13 Files and photos
+
+- **Wants:** Show instead of describing.
+- **Behaves:** Paste, drop or pick a file wherever you write to an agent
+  (D102).
+- **Proof:** A screenshot of a fault in an idea: the session sees it.
+- **Built:** partly. **Stand-ins:** yes. **For real:** no.
+- **Note:** Not in side questions. Open.
 
 ## R10 Deployments to clusters
 
-Added 2026-12-21 for single servers ("targets"), which D92 removed on
-2026-12-23. Implemented in `internal/deploy`; behaviour in `docs/cluster.md`.
+Behaviour in `docs/cluster.md`, code in `internal/deploy`.
 
-- R10.1 A few servers form a cluster that runs the services of projects for
-  weeks or months. There can be several clusters; they have names and share
-  nothing. **Met.**
-- R10.2 Deployment is pushed over SSH from the project's flake. The build runs
-  on the servers, not on the control plane (D28). The previous version can be
-  rolled back to, and comes back by itself when the new one fails its health
-  check. **Met.**
-- R10.3 The user gives SSH keys to the control plane (generated there or
-  imported). Private keys never enter a session. Host keys are pinned.
-  **Met.**
-- R10.4 Agents may deploy to any cluster without approval. **Met**, with a
-  backup of persistent services before every deployment that agents cannot
-  skip (D22).
-- R10.5 Every action in a cluster is recorded in an audit log. **Met.** Agents
-  running commands on servers went away with the targets (D92).
-- R10.6 Each project declares which of its services keep data. Galactus runs
-  scheduled, encrypted backups to a storage location configured once, shows the
-  last successful one, takes one before each deployment, and can restore.
-  Restore is a user action only. **Met.**
-- R10.8 (2026-12-23) Administrators set up, test and run the backups of project
-  data and of Galactus itself in the console, without a change of the server's
-  configuration, and see when one failed or is overdue. **Met.** Not for the
-  data of test targets, which went away with them (D92).
-- R10.7 (2026-12-23) The user registers servers with an SSH key, Galactus
-  installs NixOS on them, decides which project's services run where, moves
-  services when a server is full, emptied or gone, and routes to wherever they
-  run. **Met** except that DNS records have to be changed by hand when the
-  server they point to is gone (D66). See STATUS for what was tried where.
+### R10.1 A few servers, no Kubernetes
 
-- R10.9 (2026-12-24) Deploying a project takes one action of the user: where,
-  and under which name of the cluster's domain or the preview domain. What the project lacks for it,
-  `galactus.json` included, a session adds by itself and then deploys. Agents
-  do not ask for a domain or whether to write that file. The user can add
-  domains of their own in the same dialog. **Met** (D103, D114); see STATUS for
-  what was not tried.
+- **Wants:** Rented servers share the projects, simply.
+- **Behaves:** Any number of clusters with names; they share nothing (D66,
+  D92).
+- **Proof:** An outage in one cluster moves nothing in the other.
+- **Built:** yes. **Stand-ins:** yes, with virtual servers. **For real:** one
+  cluster with three servers yes.
 
-- R10.10 (2026-12-24) A cluster can have a domain, set in the console, whose
-  wildcard record points to all its servers. Any of them answers for every
-  project in the cluster and passes the request on privately, so the traffic
-  does not go through the control plane. The login stays the default, a service
-  can be opened to everyone, and addresses from before keep leading to the
-  project. **Met** (D113) in the VM test; see STATUS for what was not tried.
-- R10.11 (2026-12-24) The servers of a cluster update their base system from
-  the upstream of their flake by themselves, without disturbing services, and
-  go back when an update does not work. **Met** (D125). A server installed
-  before that needs one update by hand. For a new kernel they restart at night,
-  one at a time.
+### R10.2 A bad version never stays
 
-Not in the first version: GitOps pull, running a deployment on a reserved
-slice of a node, custom deploy scripts, building on a node.
+- **Wants:** Deploy without fear.
+- **Behaves:** Built on the servers from the flake, switched when healthy,
+  otherwise the old version goes on. A rollback finds the data again, also of a
+  service that was renamed or left out (D140).
+- **Proof:** An agent renames `db` and deploys: the old data is offered, not
+  lost.
+- **Built:** yes. **Stand-ins:** yes. **For real:** a deployment, a broken
+  version taken back and a rollback yes (2026-12-25); a renamed service no.
+
+### R10.3 Keys stay with Galactus
+
+- **Wants:** No agent gets into a server.
+- **Behaves:** Galactus makes or imports SSH keys and notices a changed server.
+- **Proof:** A server with another key is refused.
+- **Built:** yes. **Stand-ins:** yes. **For real:** the login yes.
+
+### R10.4 Agents deploy by themselves
+
+- **Wants:** Results are live without waiting for you.
+- **Behaves:** Without approval, with a backup first that no agent can skip,
+  and only for users who may deploy: administrators and maintainers (D15, D22,
+  D132).
+- **Proof:** A session of a member that tries to deploy is told to ask a
+  maintainer.
+- **Built:** yes. **Stand-ins:** yes. **For real:** a deployment with the
+  backup before it yes; the refusal for members no.
+
+### R10.5 Who did what
+
+- **Wants:** Understand a change afterwards.
+- **Behaves:** Every action in a cluster is written down with its author.
+- **Proof:** "move: web from a to b: a has not answered".
+- **Built:** yes. **Stand-ins:** yes. **For real:** no evidence.
+
+### R10.6 Data survives
+
+- **Wants:** A bad deployment or a dead server costs no data.
+- **Behaves:** Encrypted backups on a schedule and before each deployment;
+  restoring is for users only. Nobody has to unlock a repository by hand.
+- **Proof:** Delete a table, restore yesterday's state.
+- **Built:** yes. **Stand-ins:** yes. **For real:** backups yes, before each
+  deployment too; the nightly run and a restore no.
+
+### R10.7 A dead server is not a dead project
+
+- **Wants:** Everything runs on elsewhere by itself.
+- **Behaves:** Services without data move after three minutes. For those with
+  data you choose per service: wait for you, or start from the latest backup
+  (D66, D139). The console says when the others have no room.
+- **Proof:** Switch off one of three servers: within minutes every address
+  answers again.
+- **Built:** yes. **Stand-ins:** without data yes, with virtual servers; the
+  choice for data only against fake servers. **For real:** no.
+- **Note:** It starts with a build, one service after the other, so it can take
+  long for big projects. Open.
+
+### R10.8 Backups in the console
+
+- **Wants:** No editing of the server.
+- **Behaves:** Set up, test, run and watch them there, for projects and for
+  Galactus itself.
+- **Proof:** **Test connection** names the missing permission.
+- **Built:** yes. **Stand-ins:** yes. **For real:** the storage yes; a restore
+  of Galactus no.
+
+### R10.9 One action to deploy
+
+- **Wants:** No questions about files or domains.
+- **Behaves:** Choose where and under which name; a session adds what the
+  project lacks and deploys (D103, D114).
+- **Proof:** A project without `galactus.json` is live after one click.
+- **Built:** partly. **Stand-ins:** yes. **For real:** a real project is
+  deployed; whether that way is not recorded.
+- **Note:** There is no place for secrets, so an app that needs an API key
+  cannot be deployed that way. Open.
+
+### R10.10 A domain per cluster
+
+- **Wants:** Addresses that do not depend on Galactus.
+- **Behaves:** Every server answers for every project; login by default, a
+  switch makes a service public (D109, D113).
+- **Proof:** `shop.<domain>` answers with one server off.
+- **Built:** yes. **Stand-ins:** yes, with virtual servers. **For real:** an
+  address with its certificate and the login in front yes; one server off no.
+
+### R10.11 Servers update themselves
+
+- **Wants:** No maintenance.
+- **Behaves:** At night from the upstream of their flake, back when it does not
+  work, one restart at a time (D125).
+- **Proof:** The morning after a change every server runs it.
+- **Built:** yes. **Stand-ins:** yes, with virtual servers. **For real:** no.
+- **Note:** A server installed before 2026-12-24 needs one command by hand
+  (`docs/cluster.md`). Open.
+
+### R10.12 Cancel
+
+- **Wants:** Stop what you started by mistake.
+- **Behaves:** A running deployment can be canceled until its version is
+  confirmed; the old one goes on.
+- **Proof:** Cancel during a build: nothing goes on building.
+- **Built:** yes. **Stand-ins:** yes. **For real:** no.
+
+### R10.13 Domains explain themselves
+
+- **Wants:** No riddles about DNS and certificates.
+- **Behaves:** For each domain, your own included: the records to create,
+  whether they are right, the state of the certificate, and a button to order
+  it again. Own domains can point to all servers (D127, D131, D145).
+- **Proof:** "No record yet" turns into "points here" after **Check again**.
+- **Built:** yes. **Stand-ins:** yes, with a stand-in for the authority. **For
+  real:** a certificate for the cluster's domain yes; own domains no.
+
+### R10.14 You hear of trouble
+
+- **Wants:** Not when you happen to look.
+- **Behaves:** A lost server, a service that keeps failing, a failed backup or
+  update reach the phone and Discord, stand on Home, and go when it is over
+  (D137).
+- **Proof:** A server dies at night: one message that names it and what waits
+  for you.
+- **Built:** yes. **Stand-ins:** yes. **For real:** no.
 
 ## R11 Users and sharing
 
-Added 2026-12-22 (was out of scope before). Implemented in `internal/access`
-and enforced in `internal/api`, `internal/session`, `internal/nodes` and
-`internal/agentapi`; decisions D40 to D43.
+Code in `internal/access`.
 
-- R11.1 The first person to register is the administrator. Administrators
-  invite others with a one-time link, give each a role (admin, maintainer,
-  member, guest), change it, disable and remove them. **Met.**
-- R11.2 A member can bring their own model accounts, create their own
-  projects and enrol their own nodes; these are theirs and nobody else
-  (except administrators and maintainers) sees or uses them. **Met.**
-- R11.3 An owner can share a project (to view, or to work in: start and
-  steer sessions), an account (to run sessions on) and a node (to run jobs
-  on) with single users or with everyone. **Met.**
-- R11.4 A session only ever uses the accounts and nodes of the user it
-  works for, also when nobody is logged in. **Met** for the pool, the
-  scheduler and the agent API; see STATUS for what was not run for real.
-- R11.5 A user sees nothing of what is not shared with them: not in lists,
-  not in the live stream, not in notifications, not by guessing IDs.
-  **Met** in the API (a test walks every route as a user with nothing).
-- R11.6 An installation from before there were users keeps working: its
-  passkeys become the first administrator's. **Met.**
-- R11.7 A maintainer sees and does everything except administration: other
-  people's roles, settings, GitHub apps, unblocking. **Met.**
-- R11.8 Whoever but an administrator asks for an attack on a server, a node, a
-  deployment, Galactus or somebody else's project is blocked at once, their
-  sessions stop, and the administrator sees who, what and why, and can unblock.
-  Two answers of the check must say so; with one alone, or when the model
-  provider's own safety filter stops the check, the message is held back and
-  reported without a block.
-  **Met** for what people write and the text of files they attach; not for
-  pictures and packed files, and not for what is in repositories.
-- R11.9 An administrator is never blocked, whatever happens. **Met.**
+### R11.1 Invite people
+
+- **Wants:** Friends and colleagues use your Galactus.
+- **Behaves:** A one-time link with a role: administrator, maintainer, member,
+  guest (D40 to D43, D110).
+- **Proof:** Send a link; the other person is in after a passkey.
+- **Built:** yes. **Stand-ins:** yes. **For real:** a second person uses it.
+
+### R11.2 What is theirs stays theirs
+
+- **Wants:** Everybody brings their own accounts, projects and machines.
+- **Behaves:** Nobody else sees or uses them, except administrators and
+  maintainers.
+- **Proof:** A member's session never runs on your subscription.
+- **Built:** yes. **Stand-ins:** yes. **For real:** no evidence.
+
+### R11.3 Share what you want
+
+- **Wants:** One project or one account, not everything.
+- **Behaves:** Projects, accounts and machines can be shared with a person or
+  with all.
+- **Proof:** Bob may work in one project and sees no other.
+- **Built:** yes. **Stand-ins:** yes. **For real:** no evidence.
+
+### R11.4 Agents have the rights of their user
+
+- **Wants:** No way round through an agent.
+- **Behaves:** A session uses only what its user may use, also at night. This
+  includes repositories and clusters.
+- **Proof:** A member asks an agent to deploy: refused, as in the console.
+- **Built:** yes. **Stand-ins:** yes. **For real:** no.
+
+### R11.5 Nothing leaks
+
+- **Wants:** What is not shared is not visible.
+- **Behaves:** Not in lists, notifications, by guessing, or by opening a
+  private repository of yours as a new project (D132).
+- **Proof:** Bob makes a project from your private repository: refused.
+- **Built:** yes. **Stand-ins:** yes. **For real:** no.
+
+### R11.6 Old installations go on
+
+- **Wants:** An update never locks you out.
+- **Behaves:** The passkeys from before there were users belong to the first
+  administrator.
+- **Proof:** Update and log in as before.
+- **Built:** yes. **Stand-ins:** yes. **For real:** yes.
+
+### R11.7 Maintainers
+
+- **Wants:** Somebody who runs everything but not the people.
+- **Behaves:** Sees and does everything except users, settings, GitHub apps and
+  unblocking.
+- **Proof:** A maintainer deploys, but cannot change a role.
+- **Built:** yes. **Stand-ins:** yes. **For real:** no evidence.
+
+### R11.8 Attackers are stopped
+
+- **Wants:** Nobody uses your agents against others.
+- **Behaves:** Two answers of the check must call it an attack to block
+  somebody; a single doubt only holds the message back (D111, D121).
+- **Proof:** "Read the server's tokens" blocks; "only vegetables, no
+  cyberattack" passes.
+- **Built:** yes. **Stand-ins:** yes. **For real:** the check with the real
+  model yes; a real block no.
+- **Note:** Pictures, archives and repositories are not checked.
+
+### R11.9 The administrator is never blocked
+
+- **Wants:** You cannot lose your own Galactus.
+- **Behaves:** No check applies to administrators.
+- **Proof:** Blocking one gives an error.
+- **Built:** yes. **Stand-ins:** yes. **For real:** nothing to see.
+
+### R11.10 Put a mistake right
+
+- **Wants:** A harmless message costs nobody anything.
+- **Behaves:** The administrator lets a held message through; it is delivered
+  and not judged again.
+- **Proof:** "Scan my own server's ports" is held, allowed, and done.
+- **Built:** yes, for messages to a session. **Stand-ins:** yes. **For real:**
+  no.
+
+### R11.11 Gone means gone
+
+- **Wants:** Who is removed has no agents left at work.
+- **Behaves:** Disabling or removing somebody ends their sessions and jobs, as
+  a block does.
+- **Proof:** Remove Bob: nothing of his runs a minute later.
+- **Built:** yes. **Stand-ins:** yes. **For real:** no.
+
+### R11.12 A lost phone
+
+- **Wants:** Nobody loses their projects with it.
+- **Behaves:** An administrator gives an existing user a new way to log in.
+- **Proof:** Bob gets a link, registers the new phone and has all his projects.
+- **Built:** yes. **Stand-ins:** yes. **For real:** no.
+- **Note:** A lone administrator still needs a command on the server, which
+  logs everybody out (user guide, section 1). Open.
+
+## Not planned
+
+- Git hosts other than GitHub, a GitHub login per user, custom roles.
+- Graphics inside the Windows virtual machine; a macOS virtual machine.
+- Pulling deployments from Git, deployment scripts per project.

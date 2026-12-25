@@ -133,7 +133,7 @@ The node CA is in the database, not in a directory of its own.
 ## Sessions
 
 1. **Start.** The pool picks an account (or the one requested). The project
-   service makes a clone on a new branch `galactus/...` and the session gets
+   service makes a clone on a new branch (`work/...`) and the session gets
    its directories under `sessions/<id>`. The Galactus rules and the user's
    global defaults are placed where the CLI reads them (D32). The agent API
    opens the session's socket. The CLI starts in bubblewrap with the
@@ -212,8 +212,9 @@ The threat is a confused or prompt-injected agent, not a hostile one (D3).
 - **Sessions** see their working tree, their CLI's own config directory,
   their own directories, `/nix/store` and a small part of `/etc`; not other
   projects, other accounts, the rest of the data directory or the host home
-  (`docs/spikes/sandbox.md`). They share the host network unless the egress
-  allowlist is switched on (D24). The account's access token is readable inside its
+  (`docs/spikes/sandbox.md`). Each has a network of its own and reaches
+  public addresses only, through Galactus's proxy; an allowlist of names is
+  possible and off (D24). The account's access token is readable inside its
   sessions; the CLI needs it. The refresh token stays outside: only one
   process per account renews the login, on a copy, and only a complete new
   login replaces the account's (D101). The sessions of one project share a Nix store
@@ -223,8 +224,8 @@ The threat is a confused or prompt-injected agent, not a hostile one (D3).
   users' signing keys (a sandbox asks for a signature over its socket),
   deployment keys (read only by the `ssh` client `internal/deploy` starts),
   the node CA and the backup credentials. `internal/project` never runs git
-  on a session's `.git` in a way that executes its hooks or config; the
-  workspace sync for `galactus run` still does (security review, C1).
+  on a session's `.git` in a way that executes its hooks or config, and the
+  workspace sync for `galactus run` runs no git at all (`internal/wsync`).
 - **Agents' reach** beyond the sandbox is the agent API: jobs on nodes,
   questions, previews, artifacts, pull requests (never to the default
   branch), deployments (production included, D15; backup not skippable,
@@ -237,33 +238,11 @@ The threat is a confused or prompt-injected agent, not a hostile one (D3).
 - **The public side:** passkey login with short reauthentication for
   destructive actions, a `__Host-` session cookie, same-origin checks on
   every API request, rate limiting; previews on separate origins (D18).
-- **Clusters:** any session of any project may deploy to any cluster (D15).
+- **Clusters:** a session may deploy to any cluster if its user may (D15, D132).
   What it deploys is built on the server by its Nix daemon and runs there
   without privileges, under a user of its own, but in one network with the
   services of the other projects.
 
-`docs/security-review.md` (2026-12-21) checked these claims against the
-code. Its verdict: not yet safe to expose with real credentials. It found a
-probable sandbox escape through the workspace sync running git in the
-agent's checkout (C1), sandboxes reaching loopback services on the host
-because they share its network (H1), one writable account directory shared
-by every project on that account (H2), and screenshots of any node without
-the node's consent (H3). Read it before a real installation.
-
 ## Known gaps
 
-- The open findings of `docs/security-review.md` (C1, H1 to H3, M1, M2,
-  L1 to L4).
-- No agent CLI has completed a turn with a real subscription through
-  Galactus; logins have not been run through the web terminal.
-- macOS and Windows helpers and the Windows toolchain code have never run
-  on those systems; the Windows VM's guest side has never run, and the VM is
-  not managed by the helper or the UI (D25).
-- The Discord bot has never talked to real Discord.
-- No live screen streaming with input (R9.3); no secrets store for
-  projects' test credentials; no MCP server for agents.
-- Deployments build only on the servers (D28).
-- The egress allowlist is off by default and was not run with real logins.
-- Usage numbers for Gemini CLI and Antigravity are not read.
-- A project created without a GitHub repository cannot be linked to one
-  later.
+`STATUS.md` has the list.

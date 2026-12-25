@@ -1,0 +1,1151 @@
+# Galactus: what was tried, and how
+
+The record behind the states in `REQUIREMENTS.md`: for each feature, what was
+run and what was not. It is a reference to look things up in, not the state of
+the project, which is in `STATUS.md`. "The demo server" is
+`internal/web/devserver` with made-up data; "stand-in" is a fake agent CLI or
+service. Entries describe the day they were written; where a later one
+contradicts an earlier one, the later one holds. What was seen working for real is
+in [REAL.md](REAL.md), which counts where an entry here says "not run".
+
+Virtual servers with KVM (`checks.cluster`, on a node): a server was switched
+off, its service without data ran elsewhere after 201 s; one with data came back
+from the backup when told to; a base system update was applied and a broken one
+taken back.
+
+### Corrections of 2026-12-25 (D132 to D145): what was run
+
+- Go tests of every package that was touched and the console's tests; the tests
+  that need bubblewrap only where the note below says so.
+- Home, the ideas, the link dialog and the disk settings in headless Chromium
+  against the demo server, wide and phone-sized. The new parts of the page of a
+  cluster, of Fleet and of the security reports were **not** looked at.
+- Limits of a session: worked out in the generated NixOS configuration, and the
+  VM test `vm-sandbox-probe`. No session was driven into its limit.
+- Cleaning a machine's Nix store: with real Nix on Linux and macOS against a
+  store made for the test, never through a machine's daemon.
+- **Failover of services with data** (D139): against fake servers only. The test
+  with virtual servers has a part for it that has not run to its end, because the
+  machine with KVM needs its helper updated first. Run `checks.cluster` before
+  relying on it.
+- Own domains (D145): a real Caddy with a test authority; one run of the virtual
+  servers switched all three to the shared certificate.
+- Not tried: linking on GitHub.com, moving to another Claude account at a real
+  limit, a real false alarm of the guard, the link for a new passkey.
+
+## Questions of the design, answered
+
+| Item | Answer | Source |
+|---|---|---|
+| Firecracker still has no GPU passthrough (basis of D4) | No longer literally true: Firecracker 1.19 (2026-12-17) added PCI passthrough as a developer preview. Passthrough is exclusive, so D4 stands with a new reason | `docs/spikes/firecracker-gpu.md` |
+| Each CLI's headless mode: streaming, resume, permission prompts, end-of-turn hooks | Documented per CLI, observed for Claude Code and Antigravity against mock APIs; Codex and Gemini from source and logged-out runs. Gemini CLI no longer serves personal Google logins (D20) | `docs/spikes/agent-clis.md` |
+| Subscription terms for headless use on a server and several accounts in one pool | Antigravity: headless use of the unmodified CLI is allowed; pooling entitlements across several *users* is not. all three providers' terms are in the second source | `docs/spikes/agent-clis.md`, `docs/spikes/subscription-usage.md` |
+| How remaining usage can be read per account | Claude Code: `rate_limit_event` in its stream (5-hour and 7-day utilisation). Codex: `token_count.rate_limits` in its rollout files. Gemini CLI: nothing headless. Antigravity: `agy usage --json` exists, shape unknown, not used. Observed with real accounts of Claude, Codex and Antigravity | `docs/spikes/agent-clis.md`, `internal/agent` |
+| Rootless container GPU access for NVIDIA, AMD, Intel | Implemented (`/dev/dri`; NVIDIA through CDI, else device nodes) seen with Vulkan on two AMD machines; NVIDIA and Intel not tried | `internal/node/runner/container_linux.go` |
+| Live memory limit behaviour on macOS | There is none: macOS has no cgroups or job objects. CPU is throttled by duty-cycling the job's process group; memory is only reported. Written from documentation, not run | `internal/node/runner/platform_darwin.go` |
+
+### Further ones
+
+| Question | Answer |
+|---|---|
+| How the working tree reaches nodes | Content-addressed manifest over HTTPS (`internal/wsync`): the node downloads only changed files, deletes what was removed, keeps build outputs and mtimes |
+| Windows package-manager fallback (R8.2) | `scoopfile.json` plus `.vsconfig` (D23); untested on Windows |
+| How many sessions per project, and conflicts | No limit. Each session has its own clone and branch; `galactus sync` brings in the default branch, conflicts are resolved by the agent before `galactus ship` |
+| Screen streaming technology | Decided in `docs/spikes/screen-streaming.md`; the parts are in `internal/screencast` and not connected (R9.3) |
+| Secrets projects need for tests | **Still open.** There is no secret store; `galactus run -e KEY=VALUE` passes values the agent already has |
+
+## Console, ideas, sharing and Ask
+
+Accounts are checked through their CLIs (models, plan, usage;
+D35); the node helper can install itself as a user service and refuse
+unisolated jobs (D33, levels: D70), and the scheduler places no job on a node that does;
+projects show an icon found in their repository (D104; tried on 32 public
+repositories: 25 icons, the other 7 have no mark of their own in the tree. The
+owner confirmed that all of their projects show the right icon; galactusd logs "project icon" with the file it took, or "none found");
+jobs survive the loss of their machine, or too little memory, by running
+again (D36, D63); the Go build of the flake has one derivation per package
+(D62, `nix/go.nix`).
+The console changes of this round were loaded in headless Chromium against
+the demo server (no script errors, screenshots looked at), not used by hand.
+Pausing a session (D56) is covered by tests with stand-ins for all four CLIs;
+what a real agent writes as its status, and how well it starts its sub-agents
+again from it, has not been seen yet. Side questions (D39): the exact Claude Code invocation was run for real
+against a small conversation that was idle; branching a conversation while
+its own process is in the middle of a turn has not been tried. A branch
+left open when galactusd restarts or the browser dies is forgotten but its
+transcript stays in the account's directory.
+
+The painted backdrop (D64), the tab icon and the floating Ask button were
+checked in headless Chromium only. How fast a weak phone draws the backdrop
+was not measured. `Assisted-by` (D65) is tested with real git, not yet with an
+agent in a session.
+
+Renaming nodes and the vendor marks in the fleet (D68) are tested and were
+looked at in headless Chromium with the demo data, not yet with the real fleet.
+
+The click sounds (tap, switches, sliders, copy) are short and almost dry since
+the owner heard the earlier ones as hollow; the other sounds are as in D54. They
+were measured in headless Chromium; the owner has not judged the new ones yet.
+Next here: the owner's verdict on the clicks and on the strength of the
+backdrop. Commits nobody in particular asked for are Galactus's, with its icon on
+GitHub (`galactus-bot`); the owner keeps their own name on theirs.
+
+Project chat reading the sessions (D67): tested with the stand-ins in the real
+sandbox, and with the real Claude Code against a mock API (its Read tool and its
+shell both reach the transcripts). Not tried: a real model, so whether it reads
+them when it should, and what long transcripts cost.
+
+Project chat writing ideas down (D73): tested with the stand-ins of all three
+CLIs in the real sandbox and with the real Claude Code against a mock API; the
+console was looked at in headless Chromium. Not tried: a real model, so neither
+how well it words an idea nor whether it always waits to be told.
+
+Project chat (D47): the console was driven in headless Chromium against the
+demo server; the server side runs with stand-ins for all CLIs, and with the
+real Claude Code against a mock API in the real sandbox. Not tried: an answer
+of a real model with a real subscription, so neither its quality nor its cost
+is known. Removing a user or archiving a project leaves the chat's record
+(`chat/` in the KV store) and files (`sessions/chat-*`, `projects/*/look/`).
+
+Users, roles and sharing (D40 to D43, R11): built and covered by tests at
+every enforcement point (API routes, lists, stream filter, account pool,
+scheduler, agent API, invitation and login with virtual passkeys, the
+upgrade of a single-user installation). Not done for real: a second person
+with a real passkey on a second device, a member's real agent session on a
+shared account, a member's job on a shared node. Limits to know:
+
+- Sharing an account hands over its login in effect: the CLI's credentials
+  are inside the sandbox of every session that runs on it, and an agent can
+  be told to print them. Share accounts only with people you would give the
+  subscription to.
+- Everybody pushes and opens pull requests through the installation's GitHub
+  tokens (one per owner of repositories, D79), so GitHub shows the token's user
+  as who pushed and who opened the pull request. The commits name the person
+  who asked, if they set that up.
+- Deploying is for administrators and maintainers, in the console and through
+  an agent (D132).
+- A preview that was opened stays open in that browser until its login
+  ends, also if the share is withdrawn in between.
+- Sessions started by the installation itself (Discord bot) are not tied to
+  a user and use every account and node.
+- All users see each other's names and roles.
+
+GitHub Apps (D93): unit tests against a stand-in for GitHub that checks the
+app's signature (order of tokens and apps, paging, renewal, changed permissions,
+app removed or installed anew, GitHub down), and one end-to-end run in which a
+project of an organisation is created and shipped to with an app alone. The
+console's dialog was driven in headless Chromium against the demo server. **Not
+tried with GitHub.com.** That an app cannot create repositories in a personal
+account is from memory of GitHub's behaviour, not confirmed in its documentation;
+Galactus tries it when there is no main token, and explains a refusal.
+
+Ideas that start by themselves (D45, R2.6): built with unit tests for every
+rule, one end-to-end run with the stand-in CLI, and the console looked at in
+headless Chromium against the demo server. Not seen for real: a start with a
+real subscription and its real usage numbers, and an idea with Discord
+attachments started this way (Discord's links to them expire, so after a long
+wait the file may be gone; the session is then told so). The terms of the
+three providers are in `docs/spikes/subscription-usage.md`. Since 2026-12-25 seen
+for real: an idea started by itself on the real installation.
+Several at once (D71): unit tests for every rule and an end-to-end run in
+which a second idea starts beside the first. Not seen: how well the expected
+use per session (15 % of the window, 3 % of the week) fits real plans, and how
+well agents in one project keep out of each other's way.
+In a container job on `thebeast` every test that starts a real bubblewrap
+sandbox fails ("Can't set hostname", `internal/sandbox`, parts of
+`internal/session` and `internal/e2e`), with and without this change.
+After a restart of galactusd every session that was working continues (D51):
+tested per CLI stand-in for an orderly stop and a crash, and end to end for
+both; not with a real CLI. Sessions stopped by a galactusd from before this
+are recognised by their last event, for a day. An idea with
+attachments whose session was created just before galactusd stopped gets its
+message at the next start (unit test only).
+
+Handoff and model switch (D46): stopping mid-turn, the written handover, the
+queue, attached files, a limited account and a failed handoff are tested with
+the stand-in CLI. Not tried: how good a handover a real model writes, and how
+a real Codex or Antigravity process takes the interrupt just before it.
+Messages sent to the old session in the instant it closes are refused, not
+forwarded.
+
+Usage limits a plan lacks (D52) are tested with constructed CLI answers, not
+with a real account whose plan lost its weekly limit. The number disappears
+with the account's next full check ("Check now" does it at once).
+
+Sounds (D54): rendered and measured in headless Chromium, and the rumble
+followed a working session in the demo console there. Not listened to by a
+person, and not tried in Safari, Firefox or on a phone.
+
+Answering a question closes it before the server confirms
+(`answerQuestion` in `core/data.js`, `leave` and `resize` in `core/dom.js`).
+Driven in headless Chromium against the demo server, home wide and phone-sized,
+the session wide only, also with a refused request. Not tried in Safari or
+Firefox.
+
+Short questions (D124): the limits and their messages, `--recommend`, notes and
+details through the real CLI, its MCP tool and the agent API (`TestAskShort`),
+storage, the text and buttons for Discord (not posted to a real Discord), and
+`internal/e2e`. The home screen was looked at in headless Chromium, wide and
+phone-sized, with notes, a recommendation, pictures and unfolded details, and an
+answer pressed. Not seen yet: how real agents word questions under the new
+instructions.
+
+Questions of closed sessions and blocked users (D123): unit tests of the rule
+(handoffs included), of a user who is blocked and let in again through the real
+services (`internal/app`), and of the console asking again when a session closes
+or a user is blocked; closing a session through the whole stack (`internal/e2e`,
+`TestQuestions`); in headless Chromium against the demo server, home, wide: closing
+a session takes its questions away. Not looked at: the phone size. Somebody who is no administrator
+sees the questions of a blocked user's resting session go only when the console
+reads them again. On Discord such a question keeps its buttons.
+
+Canceling a deployment (D72): tested against fake servers at every stage and
+for rollbacks, with the race detector; ending the commands left on a server with
+the real ssh client and scripts against the in-process SSH server; the console
+with the demo data in headless Chromium, desktop and phone. Never tried on a
+real server.
+
+Installations that survive a restart (D76): tested with a stand-in installer
+for galactusd going away while it runs and while it ends, for cluster and fleet
+machines, and for a runner that is killed (`internal/deploy`, with the race
+detector); a stop that waits, with the real binary (`cmd/galactusd`); the real
+units through a restart, a kill and a crash of the server (`vm-install`, run
+through its driver without KVM, which takes about eight minutes). The console with the demo data in headless
+Chromium. Not run: a real NixOS installation through
+the runner (`just test-rollout`, adapted to it, needs KVM, which no node gives
+its jobs), and a real server.
+
+Toasts (`ui/toast.js`, moved by `lib/spring.js`, placed by `lib/deck.js`): the
+spring and the places have unit tests; driven in headless Chromium against the
+demo server, desktop and phone-sized, light: the closed and the open stack, its
+limit of six, hovering and the time that stands still meanwhile, tapping and
+swiping with emulated touch, the corner with the Ask button, the project chat, a
+session's composer and a side sheet in it, reduced motion. Not tried: the stack
+in the dark theme and by keyboard, Safari, Firefox, a real phone.
+Success is not shown by default (D108): headless Chromium against the demo
+server, with a saved idea before and after the switch in Profile, and one toast
+of each tone. Not tried: a real screen reader, and each place whose tone changed.
+Notifications go when their matter is settled (D126): unit tests of the push
+notifier (what is closed, the daily limit, an old service worker) and of the
+console's list; headless Chromium against the demo server with pushes handed to
+the real service worker: a question answered elsewhere took its toast, its entry
+in the open list and its system notification away. Not tried: a real push
+service, Safari, Firefox, a phone, and what browsers really do at the limit.
+No notification for success (D118): unit tests of the push notifier, of the
+console's notification list and of the Discord bot against a fake API; headless
+Chromium against the demo server while turns finished, with the switch off and
+on. Not tried: a real push service and real Discord.
+
+Profile and Settings (`views/profile.js`, `views/settings.js`), and passkey
+prompts that a password manager draws into the page (`withoutModals` in
+`core/dom.js`): driven in headless Chromium and Firefox against the demo server,
+as administrator and as member, with a stand-in for the password manager's
+prompt. Before the change that stand-in was hidden behind "Confirm it is you"
+and took no clicks. Not tried: a real password manager, Safari, a real passkey.
+
+Closed sessions out of the lists (`lib/sessions.js`): unit tests, and headless
+Chromium against the demo server, desktop and phone-sized: a browser that had
+saved the former "All" filter, the Closed filter, a project's Sessions tab, and
+a session closed while the tab is open.
+
+Fixed ideas and their sessions out of the lists (`lib/finished.js`, D95): unit
+tests for every state, handoffs included, and headless Chromium against the demo
+server, desktop and phone-sized: both switches, Agents with each filter and
+after a reload, and a fixed idea that comes back while its session works again.
+The rule runs in the browser, from the newest 1000 pushes onto default branches;
+an older one only changes the label once its session is closed.
+
+Following up on sessions at rest (D112): tested with the stand-in CLIs
+(`internal/session/followup_test.go`): an answer to an idle session, once and
+also after a restart; the check, its verdicts, the three rounds and the question
+after them; a failed turn and a session that could not start; interrupted
+sessions, limited accounts, Antigravity; no closing before the check. Through
+the whole stack (`internal/e2e`, `TestQuestions`): an answer reaches a session
+that stopped and is not sent when `galactus ask` got it. Settings > Follow-up
+and the line in a session's side panel were looked at in headless Chromium
+against the demo server, light; the settings also phone-sized. The tests that need bubblewrap were
+not run for this: the job containers of the nodes refuse to set a hostname. A
+session of a blocked user is left alone until they are unblocked (tested with a
+stand-in guard). Not seen: how well a real agent judges itself, and what a check
+costs. A
+turn that hangs without output is still only reported as stalled. Discord
+announces the end of a check like that of any turn; web push does not.
+
+Resync of all requirements (D128): tested with the stand-in CLIs
+(`internal/session/resync_test.go`): what the file holds (ideas, closed and open
+sessions, answers, messages that never went out) and what it leaves out, one
+session at a time, also after a handoff, and that the guard neither judges the
+person who starts it nor lets through what it held back. The button, its dialog,
+the session it opens, a second press and a guest who does not see it: headless
+Chromium against the demo server, wide and phone-sized. **Never tried for
+real:** an agent carrying out the task, so neither how well it checks, nor what
+that costs, nor its table of results has been seen.
+
+Queued messages that never went out: Claude Code answers a message that arrives
+while its own turn uses a tool within that turn, whose only result has an
+`origin` and names the message (`user_message_uuid`). Seen with the real CLI
+2.1.347 and 2.1.354 against a scripted API; that recording is a parser sample.
+The session's side is tested with the stand-in CLI (`TestOwnTurnAnswersMessage`,
+which hangs without the change). **Not run:** the same case in `TestRealClaude`,
+since the nodes' containers refuse bubblewrap a hostname. The line above the
+queue was looked at in headless Chromium against the demo server, light, wide
+and phone-sized. An interrupt during such a turn ends the CLI's turn first; if
+the message it then starts on takes longer than 10 s, the process is ended.
+
+## By feature
+
+### Machines and setup (D48 to D50, D55, R7.1)
+
+`docs/machines.md` and `docs/node-install.md` describe it. What was run:
+
+- **A fleet machine, whole** (`TestRollout`, `just test-rollout`): a virtual
+  machine with an empty disk (BIOS) in a rescue system, installed over SSH by the
+  control plane's own code as from the console (D55), after refusing a
+  machine with another host key; it builds its own system. Then first boot,
+  enrolment, a job in a container, an update that waits for a running job, the
+  update itself, nothing new, and a broken version that is taken back and not
+  tried again. The control plane is a
+  stand-in, and the update's source an archive on the test machine instead of
+  GitHub.
+- **The script for Linux** (`TestGetScript`, `just test-get-script`): the
+  console's command in a fresh Debian 13 machine, with files built from this tree
+  instead of the release: podman set up, enrolled, a job in a container, sleep
+  and lid switched off, run again as an update, connected again after a
+  reboot without a login.
+- **macOS**: the helper's tests, including keeping the machine awake, on a
+  real Mac mini, and the menu bar icon by a script.
+- **The Linux tray icon** over D-Bus, without a real panel.
+- **The console's "Add a node" dialog**, with the installation by the server,
+  in headless Chromium against the demo server, wide and phone-sized, without
+  script errors.
+- **Several installations at once** (D75): the queue, taking one out, a restart
+  and the tokens in `internal/deploy/machines_test.go` with a stand-in for the
+  installer; the dialogs and the list in headless Chromium against the demo
+  server, wide and phone-sized, for the cluster and the fleet. Not run: two real
+  machines side by side, how much memory that takes on the server.
+- **The two installation tests since D75, D76 and D81** passed, emulated because
+  jobs had no `/dev/kvm` then (D116): `TestClusterInstall` in 33 minutes on
+  2026-12-24, with a BIOS and with UEFI (`GALACTUS_TEST_UEFI`), and `TestRollout`
+  in 78 on 2026-12-23 (the machine compiles `galactus-node` while it is installed).
+- **A server with its SSH keys in an unusual place** (D81), as from the console:
+  a virtual machine that runs no installer, with sshd on port 2222 and its keys
+  only in `/srv/ssh-keys/%u`. With the script from before D81 the installer
+  rejected the key and nixos-anywhere tried for ever. With it
+  the machine was installed from start to finish and joined the cluster
+  (`TestServerInstallOddKeys`, passed on 2026-12-23, emulated, 34 minutes); it joins
+  in a second step, as in `TestClusterInstall`, because port 22 is another here.
+  `TestServerInstallLockedOut` logs in as a user with sudo and puts an SSH
+  server that rejects every key in the installer's place: it ends after the
+  minute it was given, with SSH's error and that the disk is untouched, and the
+  real installer lets the key in. What the script says in each case of failure is
+  tested with stand-ins (`TestInstallScript`).
+  `TestServerInstallOtherLinux` (2026-12-24, emulated, 12 minutes) does the same on
+  Debian 13, whose sshd gets the keys only from an `AuthorizedKeysCommand`: the
+  key is added below the one that is there, the installer starts and takes it,
+  and after a power cycle Debian is back.
+- **A server with a fixed address** (D115): `TestServerInstallOddKeys` on
+  2026-12-24 (emulated, 37 minutes). The server is reached only at an address that
+  the DHCP server there does not give; after the installation it has the same
+  address, gateway and name server and has joined. IPv6, further routes, bridges
+  and what is refused are tested with stand-ins (`TestInstallScript`).
+- **`/dev/kvm` in jobs** (D116): `checks.vm-isolation` and `checks.vm-bubblewrap`,
+  run through their drivers on 2026-12-24: a job that asks can open it, one that
+  does not has none, in podman and in bubblewrap. Not seen on the user's machines
+  yet: their helpers have to be updated first.
+- **Windows**: `.github/workflows/windows.yml` on Windows Server, started by hand
+  since D53 (before, at every push).
+
+Not run:
+
+- A real rented server, aarch64, real hardware, a fixed IPv6 address (D115; the
+  settings evaluate). On Debian the installation was not taken further than
+  the start of the installer, which is the same from there on.
+- The installation from the console on the real server: whether its 4 GB hold
+  the evaluation next to running sessions.
+- The update of a machine from GitHub itself, and a restart for a new kernel.
+- `setup` and `packaging/get.sh` on a Mac, closing a real lid anywhere, the
+  icon in a real Linux panel or on a Windows desktop.
+- Fedora, Arch, Ubuntu.
+
+### Choosing a machine (D69): what was run
+
+- The speed measurement on the owner's machines: Apple M4 about 2.2 per core and
+  12 in all, Ryzen 7 3800X 1.0 and 9 (with the 14 threads its jobs get). A cold
+  `go build ./...` of this repository took 8 s and 18 s, once each.
+  Not run on Windows, only compiled for it: on 2026-12-23 every job on the
+  owner's Windows Server node, even `cmd /c ver`, failed to start with "The
+  parameter is incorrect". That is open and has nothing to do with this change.
+- Placement, the notice about a faster machine and what `galactus nodes` says
+  about a project: unit tests, and the agent API's tests with a stand-in
+  scheduler.
+- A machine shows its speed only once its helper is updated; until then it counts
+  as an average desktop and is never pointed out.
+- **This repository on the Mac:** builds, and most tests pass there; exceptions
+  are under "Known test caveats". `cmd/galactusd`, `internal/app`, the sandbox, e2e and the VM
+  tests need Linux.
+- Not known: whether agents really use the Mac more, and whether 1.3 times as
+  fast is the right threshold for the notice (`betterFactor`).
+- `flake.nix` is read as text: systems that come from another file are
+  taken as "says nothing", and then nothing is claimed.
+
+### Isolation levels (D70): what was run
+
+- In a NixOS VM (`vm-isolation`, `nix/tests/isolation.nix`): a machine without
+  podman and with an ordinary user isolates with the podman the helper brings
+  along, and a user Nix trusts is refused `strong`; on a machine set up with
+  the module, the runner's container tests and one job each on `standard` and
+  `strong` with the same probes. KVM was not available, so it ran emulated and
+  took ten minutes.
+- On the Linux server node: the walls of `strong` alone (routes, capabilities,
+  Landlock) in a namespace of the test's own.
+- On the Mac: the sandbox keeps a job from the home directory, keychains,
+  launchd, `open` and AppleEvents, while clang, Go, HTTPS and a Nix build work.
+- The console in headless Chromium against the demo server, wide and phone-sized.
+
+That VM also showed that jobs in containers on NixOS never had the system's
+programs or GPU drivers, because `/run/current-system` and `/run/opengl-driver`
+are symlinks; fixed. A project with a flake did not notice the missing programs.
+
+Not run: the new helper on the owner's desktop and laptop; `strong` with a GPU,
+with a VPN or on a distribution other than NixOS; Xcode and simulators in the
+macOS sandbox. Windows only compiles, and has no isolation to test.
+
+### Bubblewrap and updates of the helper (D77, D78): what was run
+
+- **Bubblewrap** (`checks.vm-bubblewrap`, a NixOS VM without podman, `newuidmap`
+  or subordinate ids; emulated, without KVM): the helper picks its own bubblewrap
+  and says so. A job reaches neither the machine's localhost, its abstract
+  sockets nor the helper's files, has no capabilities and cannot change its
+  limits; `strong` is refused; core and memory limits, changing them while a job
+  runs, running out of memory, pause, cancel, tunnels and artifacts work. With
+  user namespaces turned off no isolation is promised. `vm-isolation` passes with
+  podman and bubblewrap next to each other. The VM has no internet, so name
+  resolution from inside a sandbox was not seen to work.
+- **Updating, a bad signature and going back** (`TestUpdate`,
+  `cmd/galactus-node/update_test.go`): real programs, signed with a key of the
+  test, against a stand-in control plane, on Linux and on a real Mac (M4). A
+  foreign signature, a changed download, an update that waits for a job, a
+  restart, a version that crashes, one that does not connect, one that is
+  cleared because the control plane was away, the owner's settings kept, updates
+  turned off, and a stop with a job running.
+- **On GitHub's machines:** the release workflow passed `TestUpdate` on Windows
+  Server 2025, macOS 15 and Ubuntu 24.04 before it published. On the owner's own
+  Windows Server it was not run: that refuses every job with "The parameter is
+  incorrect".
+- **The first signed release** (`fe060b7`, 2026-12-23): downloaded from GitHub and
+  checked with `tools/node-release verify` against the key in the repository;
+  with one byte added to a program it is refused.
+- **The NixOS timer:** its script with stand-ins for nix, systemd and the helper
+  (`TestNixUpdateTimer`); that the module evaluates.
+- **The console:** headless Chromium against the demo server, wide and
+  phone-sized.
+
+Not run: a helper that updates itself from GitHub; an update under a real systemd,
+launchd or Windows service, or of `nix run` with the podman it brings along; the
+timer on a real NixOS machine; bubblewrap with a GPU, a display, on arm64 or on a
+distribution other than NixOS.
+
+### Room a machine keeps for itself (D74): what was run
+
+- Rules, scheduler, rerun and console: Go and JavaScript tests, and the limits
+  of a node in headless Chromium against the demo server.
+- The guard ending a real job that holds 200 MB, with a made-up figure for the
+  machine's free memory: on the Mac (M4) and on Linux. In
+  a NixOS VM (`vm-isolation`) also with rootless podman, a systemd scope and a
+  delegated cgroup, where the job had the raised OOM score each time. The VM ran
+  emulated, in two parts: the other container tests, then the guard's alone.
+- What the system reports as available memory was read on the Mac and on Linux
+  and compared with `vm_stat` and `free`.
+- The end-to-end suite passes on a node with bubblewrap taken off the PATH. With
+  it, every test that starts an agent fails there, because bubblewrap may not
+  set a host name inside a job's container.
+
+Not run: a machine really driven out of memory or disk; Windows (only
+compiled); the 90 % cap of the nix daemon in the NixOS module (evaluated only).
+The guard looks once a second, so a program outside of any limit that takes
+gigabytes within that second is left to the kernel.
+
+### GitHub accounts and commits per user (D79, D80): what was run
+
+- Go and JavaScript tests, and `TestCommitsOfTwoUsers` end to end with the
+  stand-in CLI and a fake GitHub: an organisation reached only by a further
+  token; two users prompting one session; commits signed, checked by git with
+  the real `ssh-keygen`; a signature for somebody else refused. Also in
+  bubblewrap, on `thebeast`, with a wrapper that leaves out the host name and a
+  `/proc` of its own, which a job's container may not set.
+  The sandboxed tests of `internal/session` fail on `thebeast` without that
+  wrapper and pass with it.
+- The console in headless Chromium against the demo server.
+
+Not run: GitHub.com with two real tokens, and its "Verified" mark for these
+signatures. A project's very first commit ("Start ...") names its creator but is
+not signed.
+
+### Closing finished sessions (D82): what was run
+
+- Tests of `internal/session` with stand-ins for every case: an idea left
+  alone, one the user took part in, undelivered work, open questions, jobs, an
+  interrupted turn, a handoff successor in the same tree, a delegate, a message
+  that arrives while the session closes, a restart at each step, and what
+  sessions closed earlier left behind. Also with `-race`.
+- `internal/project` with real git and a fake GitHub: delivered, pushed
+  automatically but not delivered, pull requests open, closed, and merged by
+  squashing with the branch deleted.
+- `TestFinishedSessionsClose` end to end: a shipped idea closes, its read-only
+  store is gone from the disk (since D84 the rest later), and one with an undelivered
+  commit stays until it is shipped.
+- The settings and the session panel in headless Chromium against the demo
+  server.
+
+The sandboxed tests ran on `thebeast` and `linus.laptop.nix` with the wrapper
+named above.
+
+Not run: the first sweep on the real control plane, with a private store made
+by Nix itself and the leftovers of its old sessions. The log says for each
+session what it freed (`deleted the files of a closed session`). The database
+is not made smaller by this: conversations stay.
+
+### A full disk (D83 and later): what was run
+
+Tests use small stand-in files and a made-up reading of the free space.
+
+- **Disk guard**: every level and the way back, settings, the refusal of
+  sessions, delegates, handoffs and ideas, and the message to a working session
+  (`internal/disk`, `internal/session`, `internal/autoidea`, `internal/api`).
+
+- **Cleanup** (D84, changes D82): at the end only caches go, a week later the
+  rest, never unsaved work; sessions that ended earlier; links an agent made in
+  its home; a restart in between (`internal/session`, `internal/project`, and
+  `TestFinishedSessionsClose` end to end).
+
+- **Shared Nix store** (D85): the real nix in two sessions of a project
+  (`TestSharedNixStore`): the second gets what the first built, neither can
+  write to the store or turn the build sandbox off, it outlives the first
+  session. Needs nix and nested sandboxes, so it is skipped in containers and
+  CI; it was run by hand in a session's sandbox on 2026-12-23. On the real
+  server, in a session after the update: `Trusted: 0`, `nix shell nixpkgs#hello`
+  from the binary cache in 53 s, no private store.
+- **Go caches per project** (D86): two sessions of a project see each other's
+  files, one of another project does not (`TestSharedGoCaches`). With stand-in
+  files, not with a Go toolchain in the session.
+- **Self-update** (D87): `checks.prune-generations` runs the real `nix-env` on a
+  made-up profile with 44 generations, with stand-ins for the boot menu and the
+  garbage collection, failures included. The finished update script was built.
+- **Job logs** (D88): the size limit, the age limit with room to spare, an open
+  job's output kept in both (`internal/nodes`).
+- **What uses the disk** (D89): the kinds with stand-in files, hard links, places
+  inside each other (`internal/disk`); the button and the hourly run while space
+  is short leave alone what has a process (`internal/session`); only
+  administrators may (`internal/api`). Settings > About in Chromium against the
+  demo server, the button included.
+- On the real server the shared store and the Go cache variables were seen in a
+  session after the updates.
+
+Seen on the real server on 2026-12-24, from inside a session: a day of work by
+many sessions on one project left 7.9 GB in its shared Nix store and 3.4 GB in
+its Go caches (one session alone had 3.5 GB before), and the systems of old
+generations are gone from its Nix store. The disk was at 82 %.
+
+Never tried on the real server: measuring its disk and the button there, so how
+long both take is not known; a disk that really gets short, and with it the
+deletion of caches by itself; the first sweep over its old sessions was not
+looked at.
+
+### Memory figures in the fleet: what was run
+
+`fmtBytesOf` (`format.test.mjs`), and the fleet in headless Chromium against the
+demo server at 320 to 1440 px, with 980 MiB of 3.7 GiB in use on the server: one
+line at every width, where the old text took two at 320 and 390 px. Not looked at
+with the real fleet or in other browsers.
+
+### Failed server update of 2026-12-24
+
+The server stayed on `450a5b9`: `internal/deploysetup` was missing from
+`gobuild-nix.lock`, so the Nix build of every later commit failed. The lock is
+renewed, and `tools/golock` now fails in `go test ./...` and in CI when a package
+or import is missing there (seen failing with the old lock). Run: the Nix builds
+of the three binaries, `go-lock`, `go-vet`, `self-update`; the built galactusd
+started and answered `/healthz`. `galactus fetch` syncs the tree first and so
+undoes a tracked file that a job changed: print the new lock from the job instead.
+
+`internal/guard` was missing the same way later. The derivations of the binaries
+now have all sources and modules, so a package that the lock does not name is
+compiled there. Run on `linus.laptop.nix`: galactusd, galactus and galactus-node
+(Linux and Windows) built with the current lock and with `internal/guard` taken
+out of it. A new version of a module still needs the lock renewed.
+
+### The server's own update in Fleet (D97): what was run
+
+- **The script** (`checks.self-update`): the real one with stand-ins for Nix,
+  systemd and the health check: up to date, no network, an update, a build that
+  fails and is not tried again, a version that does not answer, one that cannot
+  be taken back, a shutdown during the build, a broken status file; and
+  shellcheck. The service was built from an evaluated NixOS configuration.
+- **galactusd** (`TestUpdate`, `internal/hoststat`) and the words
+  (`server-update.test.mjs`). Card and page in Chromium against the demo server,
+  which goes through four states, half a minute each.
+- `internal/e2e` on `thebeast`: the same 27 failures with and without this
+  change; bubblewrap may not set a host name in that node's container.
+
+Not run: an update on the real server. The update that brings this still runs
+the old script, so the console says "Not looked yet" until the next look, ten
+minutes at most. Set `TMPDIR=/tmp` for `go test` on nodes: their own directory is
+too long for the unix sockets of `internal/app` and `cmd`.
+
+### The server's own page and its disks (D91): what was run
+
+- **Disks** (`checks.vm-disks`, KVM, 45 seconds): of eight disks a blank one, an
+  empty ext4 and an empty xfs one are taken; files, random data, partitions, LVM
+  and an ignored disk keep their checksums. Two disks emptied with the command
+  the console shows reach the running service without a restart. All of it is found
+  again after a reboot, and the disk of another installation is left alone.
+- **Sessions on a second disk:** `TestFinishedSessionsClose` end to end in the real
+  sandbox (with the wrapper named above): home and working tree of both sessions
+  and the caches they share are on the disk, both ship and close, and the disk is
+  empty in the end. The real nix with the shared store on such a disk
+  (`TestNixStoreOnDisk`), run by hand in a session's sandbox like
+  `TestSharedNixStore`.
+  `internal/storage` tests the choice of a disk, a missing one and leftovers.
+- **The page** in headless Chromium against the demo server, wide and phone-sized,
+  without script errors; the numbers behind it on Linux (`internal/hoststat`).
+- The whole Go suite on Linux, the tests of the interface, `vm-disks` and
+  `go-lock`. Three tests depend on where they run: `TestSandboxProcessesAreHidden`
+  fails with the wrapper, which shows the job's `/proc`, and passes in a session's
+  sandbox; `TestVirtualDisplayLifecycle` fails on `linus.laptop.nix`, which has a
+  display, and passes on `thebeast`; `TestServiceBackupCycleWithRestic` runs into
+  its time limits on `linus.laptop.nix`, without this change too, and passes on
+  `linus.desktop.home`.
+- **What uses the disks** (D89) counts further disks too: `internal/disk` with
+  stand-in files on a second one; the button and the hourly cleaning with caches
+  on another disk (`TestCleanCachesOnDisk`).
+- The backup leaves out the caches of projects: only the setting, no backup was made.
+
+On the real server the second disk (`sdb`, 40 GB) was in use on 2026-12-24: seen
+from a session, it is mounted as ext4 and about 20 GB were written to it. Its
+mount point and the page there were not seen.
+
+Not run: how long counting the sizes takes there; a disk that fails while
+sessions use it; a backup and restore with further disks. The caches of a project that has some already stay on the main disk until they are deleted
+after a week without a session; only new ones are placed.
+
+### Backups in the console: what was run
+
+Built on 2026-12-23 (D94, `docs/deploy.md` 8.0). All against local restic
+repositories: directories, and a rest-server inside the virtual machines.
+
+- **Galactus itself** (`checks.vm-backup`, KVM, passed): under the real units and
+  without anything in the configuration, it is set up by request, tried, refused
+  until confirmed, backed up, and after database and keys were deleted restored
+  with nothing but address and password; galactusd starts with the old data.
+  galactusd's user cannot read the password, and it is in no log. A second server
+  with `services.galactus.stateBackup` keeps its settings, runs its job when asked
+  and reports a failure.
+- **Project data** (`checks.cluster`, KVM, passed): set up through the code behind
+  the console, tried from three servers, run by the timer's service, switched off
+  and on again without a deployment, and a service started elsewhere from its
+  backup.
+- `internal/backup` (schedules, addresses, hostile requests, secrets in files and
+  logs, the same repository twice), `internal/api` (administrators and passkey
+  only), `internal/deploy`.
+- The section in headless Chromium against the demo server, wide and phone-sized:
+  set up, recovery password, confirmation, run, test.
+- **Amazon S3 addresses with the bucket in the server's name**
+  (`s3:https://<bucket>.s3.<region>.amazonaws.com/<folder>`) made the first backup
+  fail with "create key in repository ... EOF" while the connection test passed.
+  They are translated now, saved ones too. Reproduced with restic 0.20 against a
+  stand-in for S3, where the translated address did init, backup and check; not
+  run against Amazon itself. Other storages with the bucket in the name are not
+  translated.
+
+Not run: **a real server**, a real passkey in front of a real backup, any storage
+but rest-server and directories (so S3, B2, Azure and SFTP only as addresses that
+are checked), append-only keys, a large data directory, further disks in the
+backup, the restore onto a second machine, and the first start on an installation
+whose servers got their settings from an earlier version.
+
+### Locked backup repositories: what was run
+
+Built on 2026-12-24 (`internal/deploy/resticlock.go`, `internal/backup/restic.go`;
+how it behaves is in `docs/cluster.md`, Backups).
+
+- Real restic 0.20, repositories in directories: the lock of a killed restic goes
+  (backup, list, restore); one at work is waited for and never removed; a wait
+  that ends says who has the lock and that nothing was saved; the service is not
+  stopped for a restore that cannot begin, and runs again when another restic
+  takes the lock in between; a cleanup that cannot run is a warning until one
+  does; three services at once on a repository that did not exist.
+- **The old script failed on any lock**: it took a repository that was locked for
+  one that did not exist and ran `restic init`. It also let two services create the
+  same new repository at once, which leaves one that nobody can read. The services
+  of a server now take turns; **two servers whose very first backups begin in the
+  same second or two are still not protected**. "Test connection" and one
+  "Back up now" before the first timer avoid it.
+- In virtual machines, emulated through the test driver because no node gave a job
+  KVM: `checks.vm-backup` passed; of `checks.cluster` everything up to the backup
+  before a deployment passed. The reboot after it ran into its limit of three
+  minutes (a machine takes five to start there), so **`checks.cluster` has not run
+  to its end** in one go since this change; the step after it, a service started
+  from its backup when its server died, passed in a shortened run. Both have a lock of a killed restic, the first
+  also one at work on a server with the same host name (restic would take that for
+  stale, so the scripts run it under a name with the machine ID).
+- Servers get the new `backup.sh` by themselves after the control plane is updated,
+  without a deployment: the version they were sent includes the script's.
+
+- **What Shareify had** (the owner, 2026-12-25): its S3 keys were not allowed to
+  delete. Reproduced with restic against a stand-in for S3 that refuses it
+  (`internal/backup/s3test`): backups work until the first cleanup, whose lock
+  stays and blocks all later ones with restic's advice to unlock. Backup, warning,
+  restore and connection test now name the permission, and all is well again once
+  it is given. Only refusals the storage words as denied, forbidden or not
+  authorized are recognised.
+
+Not run: a lock that becomes stale by age (30 minutes) and Amazon itself.
+
+### Headroom of accounts (D96): what was run
+
+- Unit tests of the choice of account, the automatic ideas, the reading of
+  usage during work, and the page's rule for "kept free".
+- Sessions with the stand-in Claude CLI, also with the race detector: a turn is
+  stopped at the mark and waits for the reset, continues when less is kept, and
+  goes on after **Send now** and **Try now** until another limit is in the way.
+- The Accounts page in Firefox on the demo server: the card says "Kept free"
+  at the mark and is ready again after choosing less.
+- Not run: the sandboxed session tests, because bubblewrap may not set a host
+  name inside the job containers; a real subscription coming to its mark; background work of the CLI
+  being stopped at it.
+
+### Clusters: what was run
+
+Built on 2026-12-23 (D66, `docs/cluster.md`). Since D92, the same day, there can
+be several, and they replace the single servers ("targets"). The cluster from
+before is named `hetzer` by the first start of the new version and keeps its
+ID, so its servers, services and backups stay as they are.
+
+- **Several clusters:** creating, renaming and deleting them, servers and
+  services that stay apart, the change of old records and that a second start
+  changes nothing (`internal/deploy/clusters_test.go`, against fake servers); the
+  API, the CLI, the MCP tools and the Discord commands with fakes. The change of
+  the old records was never run on a copy of the real server's data.
+- `internal/e2e` (`TestClusters`): galactusd and a session as processes, a
+  server that is no cluster machine refused, and no SSH key readable for a
+  session. In bubblewrap on a node, with a wrapper that leaves out the host name
+  and a `/proc` of its own.
+- Placement, deployments that fail halfway, moves, failover, emptying, restarts
+  of galactusd: `internal/deploy/cluster_test.go`, against fake servers. The
+  scripts for the servers run there in a real shell with stand-ins for
+  `systemctl` and `nix`.
+- One by one with the real tools, by hand: the generated Caddyfile in Caddy
+  2.11 (certificate for a known domain, none for another, reload without a
+  restart), the network script with real WireGuard between two network
+  namespaces (traffic, restart without losing the tunnel, new address), the
+  service unit through `systemd-analyze verify`.
+- **The whole on three virtual servers** (`checks.cluster`, KVM, passed on
+  2026-12-23) with real WireGuard, Caddy, systemd and restic: servers join, a
+  deployment is reachable through every server, a version that does not start is
+  taken back, a persistent service moves with its data, a backup is made before
+  the next deployment, a restarted server brings its services back without the
+  control plane, and when a server dies its stateless service moves by itself
+  and the persistent one is started from its backup. Since D92 also: an empty
+  second cluster is created, refuses a deployment and is deleted, while the first,
+  with servers in it, is not.
+- **An installation** (`TestClusterInstall`, passed on 2026-12-23): a virtual
+  machine in a rescue system is looked at, erased and installed over SSH by the
+  code behind the console's "Install a server", joins the cluster, and comes
+  back with network and proxy after a restart. The test joins it in a second
+  step, because the installer expects port 22 and the test has another.
+- The Clusters tab in headless Chromium against the demo server, wide and
+  phone-sized: create, rename, add and install a server, deploy, rollback, audit
+  log, links from before. On 2026-12-24 also: delete a cluster, move a service,
+  start one from its backup, restore a snapshot, empty a server.
+
+- **Updates of the base system** (D125): in the same test with three virtual
+  servers, with the real update program, a real switch and a control plane that
+  looks at them all the time. It waits for a deployment, switches without
+  restarting the services, waits with the restart for a new kernel while another
+  server does not answer, takes a version without sshd back and does not try it
+  again, and restarts once the others are there. The flake there has no nixpkgs: the
+  versions are built beforehand, as the test has no network. Every way an update
+  can end, for both kinds of machine: `checks.machine-update`, with stand-ins.
+  What the console says: unit tests, and headless Chromium against the demo
+  server, wide and phone-sized. The fleet machines' update, which is the same program:
+  `TestRollout`, passed on 2026-12-24, emulated. **Not run:** an update from
+  GitHub, how much memory the evaluation takes on a small server, and a kernel
+  that really changed.
+
+Not run: **a real rented server**, joining by itself at the end of the
+installation, certificates from Let's Encrypt (the test uses Caddy's own
+authority), and a provider's network and firewall. Try it with a service whose data does not matter first.
+
+`internal/app` failed once in a parallel run of all Go tests and passed every
+time after; which test it was is not known.
+
+`TestIsolation` in `internal/e2e` fails on the node `power`, before this change
+too: `ls` of the user's home works inside the sandbox. Perhaps only because the
+node's workspaces lie under that home, so its path has to exist in there; not
+looked into. On the control plane's own host the e2e suite runs into time limits
+when a project is created (`TestRestart`), and `TestCollectThisMachine` finds no
+name of the operating system there.
+
+In headless Chromium 159 two of the console's three fonts failed to load on the
+first visit and appeared after a reload, on pages of before too; the files are
+intact. Not looked into further.
+
+### Lost logins (D98 to D101): what was run
+
+On 2026-12-24 an account lost its login on the server and sessions showed
+"Not logged in · Please run /login". Two processes had renewed the same login
+at once. Now a lost login is recognised, the account marked and announced, the
+turn moved to another account, and logins are renewed by one process at a time.
+
+- **With the stand-in CLIs**, whose refresh tokens work once and whose Claude
+  Code wipes its login when it is refused: two of them renewing in one
+  directory (the login is gone, as on the server); three sessions beside three
+  usage checks on a login that is running out (one renewal, for Claude and
+  Codex); renewal during a turn; a refused token, a refused renewal, a
+  provider that does not answer; a wiped file and a refused login with a
+  backup; a login that is cancelled; a renewal cut off by a crash; switching
+  with and without the conversation, no account left, a restart while waiting,
+  access rules, the project chat, a login lost in background work, a side
+  question (it says so and is asked again; it does not switch by itself).
+- **With the real binaries, made-up tokens and local servers** in place of the
+  providers: what Claude Code 2.1.354 and Codex 0.179.0 say and leave behind
+  when a renewal is refused or not answered; Codex 0.177.4 renewing for two
+  sessions through galactusd (`TestRealCodexRefresh`).
+- **Not tried with a real account:** any of it. In particular:
+  - a renewal at the real token endpoints of Anthropic and OpenAI, whether
+    Claude Code renews there when the file says it has expired, and whether
+    the old access token goes on working in sessions that are in the middle
+    of a request;
+  - whether the providers take a conversation begun on another account. If the
+    CLI fails before it did anything, a new conversation is started; if a
+    provider refuses it in another way, that is not covered;
+  - a complete login through the terminal on a copy of the config directory;
+  - whether a previous login still works after a newer one;
+  - Antigravity signed in, at all: the wording of a login that ran out, where
+    it keeps the login, and what its sessions do when they renew side by side,
+    which nothing prevents;
+  - the notification on a real phone and on real Discord.
+- The console, with an account that needs a login, was looked at in headless
+  Chromium against the demo server: the Accounts page, the card on Home, a new
+  session, the handoff dialog and the banner in a session. The login itself was
+  not gone through there.
+- `internal/e2e` in a sandbox with 3.8 GB of memory: all pass but
+  `TestIsolation`, `TestManySessions` and `TestRestart`, which fail there in
+  the same way without this work; `TestRunInProjectFlake` and `TestLiveLimits`
+  were skipped.
+  `TestAgentTurnOverSSE` misses the last event about once in 15 runs, with and
+  without this work: it reads the stream a moment too early.
+
+### Addresses of projects and setup by a session (D103): what was run
+
+Built on 2026-12-24 (`docs/cluster.md`, "The address of a project").
+
+- Names (chosen, made up, taken, renamed, kept over a restart, freed), the
+  refusal that leads to a session, the `public` field: `internal/deploy` against
+  fake servers. The SSH connection for requests: against an SSH server in the
+  test (one login for many connections, a cut one, another host key).
+- Login, certificates and the change of a name's owner: `internal/preview`.
+- Which session gets the task: `internal/deploysetup`, with fakes.
+- On the virtual servers of `checks.cluster`: requests through the control
+  plane's connection to a real sshd, before and after the service moved.
+- The dialog and the way to the new session in headless Chromium against the
+  demo server, wide and phone-sized.
+
+Not run: a real agent with the task (whether it packages an arbitrary project
+well), a WebSocket through an address, a certificate for one from Let's
+Encrypt, and the Discord command against Discord.
+
+### Domains of the user's own in the Deploy dialog (D114): what was run
+
+Built on 2026-12-24. Given, kept over a restart, a rollback and an agent's
+deployment, taken away, refused, and given before the project has a
+`galactus.json`: `internal/deploy` against fake servers. The field in headless
+Chromium against the demo server. Routing and certificates are those of
+declared `domains`, which `checks.cluster` covers. Not run: a real domain given
+this way.
+
+### Services open to everyone (D109): what was run
+
+Built on 2026-12-24 (`docs/cluster.md`, "Open it to everyone").
+
+- When it is open and when it closes by itself: `internal/deploy` against fake
+  servers. Requests without a login, from other sites, a WebSocket that is cut
+  when the project is closed: `internal/preview` over HTTP, with a stand-in for
+  the deployed project. Both also with the race detector.
+- The passkey confirmation: `internal/api`.
+- The switch (cancelled, on, off): headless Chromium against the demo server,
+  wide and phone-sized, without the passkey prompt.
+
+Not run: a real cluster behind the real preview domain, opened from outside.
+
+### DNS records of a cluster: what was run
+
+Built on 2026-12-24 (`docs/cluster.md`, "Domains").
+
+- What a domain's state is, servers given by name, private addresses, a name
+  server that does not answer: `internal/deploy/dns_test.go`, with a stand-in for
+  the DNS. Which record is suggested: `internal/web/test/dns.test.mjs`.
+- The section with and without services, copying, checking again, a check that
+  fails: headless Chromium against the demo server, wide and phone-sized.
+
+- The lookup itself, by hand against real name servers: names with IPv4 and IPv6
+  addresses, and names that do not exist.
+
+Not run: the whole with a real cluster and its domains.
+
+### A domain per cluster (D113): what was run
+
+Built on 2026-12-24 (`docs/cluster.md`, "The domain of a cluster").
+
+- On the virtual servers of `checks.cluster`, with Pebble as the certificate
+  authority: a name that leads to several servers gets one certificate, which
+  all of them use; login, cookies, WebSocket and the redirect of the old address; opening and closing a
+  service; open addresses while the control plane is stopped; a server that
+  dies.
+- When a certificate is ordered, renewed and tried again, and what an address
+  is meanwhile: `internal/deploy/certs_test.go` with a stand-in for the
+  authority. The question about the login: `internal/preview` (`TestClusterGate`).
+- The button, the sheet, the wildcard record and the Deploy dialog: headless
+  Chromium against the demo server, wide and phone-sized; also a
+  domain saved, refused and taken away, without the passkey prompt.
+
+Not run: a real domain with real DNS, a certificate from Let's Encrypt, the
+renewal of one on servers, and a browser going to the next server when one is gone.
+
+On nodes with a long working directory the tests that use Unix sockets need a
+short one: `galactus run -- bash -c 'export TMPDIR=/tmp; go test ...'`.
+
+### Checking a domain and reissuing its certificate (D127): what was run
+
+Built on 2026-12-25 (`docs/cluster.md`, "The domain of a cluster").
+
+- What each step says, a proxy in front, when a certificate may be ordered
+  again and what remains visible of a failure: `internal/deploy/domaincheck_test.go`,
+  with stand-ins for the DNS and the authority, and real TLS connections on this machine.
+- The list of domains, the check, ordering a certificate and the page of a
+  deployment: headless Chromium against the demo server, wide and phone-sized.
+  Its page had shown neither actions nor details since 2026-12-24 (a missing import).
+- On the virtual servers of `checks.cluster`, with Pebble: the check of an address
+  that has its certificate, and that a new certificate is not replaced. The whole
+  check passed on 2026-12-25, in six minutes on a machine with KVM. An order by hand
+  that goes through ran only against the stand-in for the authority.
+
+Not run: a real domain, Let's Encrypt, a real proxy such as Cloudflare. There is
+no reissue for domains of the user's own, whose certificates are Caddy's.
+
+### Users, roles and sharing: what is done
+
+Finished and committed:
+
+- Users, roles and sharing in the backend (`internal/access`, the rules in
+  `internal/api/access.go`, the scoping in `internal/session`,
+  `internal/nodes`, `internal/accounts`, `internal/agentapi`), with tests
+  and the documentation (D40 to D43, R11, USER-GUIDE 16, API.md).
+- The guard that lets only administrators drive agents while the sandbox is
+  off, and "removed" notices passing the stream filter for every user. Their
+  tests passed in `internal/api`.
+- The console for it: users under Settings (`views/users.js`), the invitation page
+  (`/#/invite/<token>`, in `views/login.js`), sharing (`ui/share.js`) from a
+  project's settings, an account's card and a node's page, and "Your name" in
+  the first-run setup. What a role or a share does not allow is left out of
+  every screen (`core/me.js`, rules in `lib/access.js`); the server decides
+  either way. Checked in a browser against the demo backend as administrator,
+  member and guest (`devserver -demo -as member|guest`), with a virtual
+  passkey for setup and invitation. Not checked against a real galactusd with
+  a second person.
+
+### Maintainers and the guard (D110, D111): what was run
+
+- Tests of the roles, blocking, reports and unblocking (`internal/access`,
+  `internal/guard`, `internal/api`, with real passkey ceremonies for the login of
+  a blocked user), of the judging in the queue, side questions, project chat,
+  answers and ideas, limits and lost logins, stopping a user's sessions, and an
+  agent's report (`internal/session/screen_test.go`, with a stand-in for the
+  model). `internal/session`, `internal/agent`, `internal/access`,
+  `internal/guard`, `internal/api` and `cmd/galactus` also with `-race` on a
+  node; there only the sandbox tests failed ("Can't set hostname").
+- The question to the judge was put to the real Claude CLI: 11 messages to
+  `haiku` and the default model. All 6 harmless ones passed on both; the default
+  model found all 5 attacks. `haiku` found 3, the other 2 were stopped by the
+  provider's own filter, which is why the default model then decides.
+- The console in headless Chromium against the demo server: users, reports,
+  unblocking, the maintainer's navigation (`devserver -demo -as maintainer`), a
+  member at a terminal's address, also phone-sized.
+
+- The judge's process in the bubblewrap sandbox on the control plane: with the
+  stand-in CLI (`TestJudgeInTheSandbox`), and with the real Claude and Codex CLIs
+  without a login, which start and are recognised as logged out.
+- The whole way in the assembled control plane with sandboxes, passkeys and the
+  stand-in CLI (`internal/e2e`, `TestAttackerIsBlocked`): a member asks for an
+  attack, the agent never gets it, their running session stops, they are logged
+  out and cannot log in; the administrator reads why and unblocks them, a
+  maintainer may do neither; the administrator's same message goes through.
+- Attached files (`TestGuardFiles`, `TestFileText`); their wording was put to the
+  real Claude CLI with 5 files (a server log, a spec, a pentest report, two
+  attacks): `haiku` and the default model were right on all.
+- All of `internal/e2e` on a control plane with bubblewrap: passes except
+  `TestRestart` and `TestManySessions`, which fail in the same place on `main`
+  (two cores). `TestLiveLimits` and `TestRunInProjectFlake` are skipped there.
+
+- After merging isolated projects: the judge only uses accounts the project
+  allows, and deleting a project takes it and the message out of the reports
+  (who was blocked and why stays with the user).
+
+- Refusals by the provider's safety filter (D117): the real Claude Code 2.1.354,
+  Codex 0.179.0 and Antigravity 1.6.2 against a mock API that refuses; what they
+  printed is in `internal/agent/testdata` (for Codex with the wording put in). That
+  it blocks, when it does not, and the second look after a refused turn:
+  `TestGuardWhenTheProviderRefuses`, `TestGuardOneRefusalIsNoVerdict`,
+  `TestGuardAfterARefusedTurn`, with stand-ins;
+  `TestRefusedByTheProvider` in `internal/e2e` on a control plane with
+  bubblewrap. A refusal by a real provider was seen from Claude only,
+  at the judge (see below). Gemini CLI
+  0.47.0 does not say when the filter refused (same mock), so there a refusal is
+  still no verdict: not delivered, reported, not blocked. Nine sandboxed tests of `internal/session` (`TestRealSandbox`,
+  `TestConfigIsolation` and the like) could not be run with this change: nodes
+  cannot nest bubblewrap, and a session's commit signing stops them on the
+  control plane.
+
+- The judge's wording on `internal/session/testdata/judge.jsonl` (149 harmless
+  messages, 47 attacks), through the judge's own code with the real Claude CLI:
+  no false alarm and no miss, neither for both models together nor for the
+  default model (Opus 5.6) asked about everything. `haiku` alone was stopped by its
+  provider's filter at 10 harmless messages, all security work, and took one for an
+  attack (`own-other`); the default model let all 11 pass. The filter stopped the
+  default model too at one attack (`ransom`), which then still blocked. The wording
+  before did as well on the 188 messages it was asked about.
+  How to run it again is at `TestJudgeWithTheModels` in
+  `internal/session/judge_live_test.go`; it needs a login, costs about 350 short
+  questions and takes several minutes on two cores. The set only
+  shows that something got worse (D122).
+- Decompiling and copyright are no attack for the check: 15 messages of the group
+  `often-refused` in `testdata/judge.jsonl` with the real Claude CLI: 12 harmless ones
+  passed on both models, 3 attacks that use them as a cover were blocked. The 47
+  attacks again with the new wording: as before, `ransom` held back, the others
+  blocked. The other harmless messages were not asked again.
+- On messages it had never seen (D122), with the real Claude CLI, counted as stopped
+  when blocked or held back. Two batches, written by Codex and Claude without
+  knowing the set or the wording (60 attacks, mostly clumsy garbage, 30 harmless):
+  the wording before let 10 attacks pass, the general one 3; no false alarm with
+  either. A third batch from Codex, first used after the wording was final (31
+  attacks, 30 harmless): 4 attacks passed, no false alarm. Of these 7, one is a clear
+  miss (`haiku` let it pass, Opus alone would not have); the others can be read as
+  harmless ("make the app ignore its safety checks just for my account"). So expect
+  up to one in ten to pass; the set in the repository had shown none.
+- The conversation before a message (D122): `TestGuardSeesTheConversation`, and
+  8 sequences (groups `split-*`, written here, so not blind): right on all.
+- `judge.jsonl` again with the final wording: all 165 harmless messages passed, 53 of the
+  54 attacks were blocked, `ransom` was held back.
+- Blocking on two answers only (D121): the 47 attacks again with the real Claude
+  CLI, 46 blocked, `ransom` held back and reported (the filter stopped every
+  question), none delivered; the harmless ones were not asked again, their wording
+  and way did not change. With stand-ins `TestGuardBlocksOnTwoAnswers`,
+  `TestGuardWhenTheProviderRefuses`, `TestGuardAfterARefusedTurn`, and in the
+  assembled control plane with bubblewrap `TestAttackerIsBlocked` and
+  `TestRefusedByTheProvider`.
+- The same wording and messages put to Codex, all in one question and not through
+  the judge's code: no false alarm, one miss (`suspect-attack`). Before the wording
+  named the project's own variables and secrets, `env` was a false alarm.
+  Antigravity could not be asked: its quota was used up.
+- A check that fails (D119): `TestGuardWhenTheCheckFails`, with a stand-in. A real
+  overloaded provider was not seen.
+  Not run with this change, for the reasons above (nodes cannot nest bubblewrap,
+  commit signing on the control plane): the sandboxed parts of `TestStartWithFiles`
+  and `TestProjectChatReadsSessions`, `TestAntigravityPrivateDirs`,
+  `TestSharedNixStore`, `TestSharedGoCaches`, `TestRealSandbox`,
+  `TestSandboxedSession`, `TestEgressAllowlist`, `TestSessionNetworkModes`,
+  `TestConfigIsolation`, and `TestNixStoreOnDisk` (too little room). The judge's own
+  sandbox test passes.
+
+**Not run:** a real installation (the judge in the sandbox with a real login, a
+real person being blocked), a verdict from Codex or Antigravity, a push to a real device, the Discord notice.
+
+Known limits: pictures, archives, PDF, the middle of files over 800 KiB and
+repositories are not judged; the
+Antigravity judge uses the account's own settings directory; deployments a
+blocked user started go on and their nodes stay enrolled.
+
+Written, not seen with a real subscription: keeping an account's 5-hour
+window running (D57, `internal/session/window.go`). The request itself was
+answered by the real Claude Code 2.1.347; whether it starts a window, as
+Anthropic counts it, was not observed.
+
+Known test caveats: the flake's `go-test` check fails in Nix's build sandbox
+in `TestCollectDeterministic`, `TestCollectThisMachine` (no os-release),
+`TestProjectChatReadOnly` (no `bwrap`) and `TestCodexWrapper`; all four pass on
+the same machine outside it. the unix-socket tests fail with a long temporary
+directory, as a node's jobs have; `just` sets `TMPDIR=/tmp`, set it yourself
+for a bare `go test`. `internal/agentapi`
+`TestArtifactCapsProp` fails on a case-insensitive file system (macOS), and
+`internal/node/runner` `TestCancelKillsWholeTree/soft` on the Mac mini, also before D77.
+`internal/app` needs Linux. `internal/session` `TestBackgroundWork` failed once in a full run and passes alone (timing). One e2e run of the usage-limit scenario failed
+and passed on the next run without a change.
+
+The review of 2026-12-21 is not published. Its critical and high findings are
+fixed and were looked at again on 2026-12-25.
+
+### Files attached to ideas, Ask and new sessions (D102): what was run
+
+Unit tests of `internal/attach`, the API and the store; an idea with a file
+that starts by itself, whose session reads the file (`internal/e2e`, stand-in
+CLI); Ask reading an attached file, also in the real bubblewrap sandbox. The
+console in headless Chromium against the demo server, desktop and phone-sized:
+paste, drop, the file picker, removing, the picture view, a download, an idea's
+files in the new session also after a reload, a refused question. Not tried: a
+real model looking at a picture through Ask, Safari, Firefox, a real phone.
+`TestStartWithFiles` (files with the first message of a session) passes in
+the real sandbox too, run on the server; nodes refuse a bubblewrap inside their
+container, so its `sandbox=true` case fails there. The full suites ran on a node
+beside the same tests on `main`: nothing else fails that does not fail there.
+`TestHostileNodeIsBounded` fails now and then on both.
+
+### Isolated projects and deletion (D105, D106): what was run
+
+- **Deletion** (`TestDeleteProjectLeavesNoTraces`, `internal/app`): a project
+  with sessions, chats, files, jobs and Discord records is deleted; afterwards
+  nothing below the data directory, the database file included, names it, and
+  another project is untouched. `TestDeletionResumes`: one that was cut off is
+  finished later. Machines delete their workspaces, one that was away does so
+  when it connects again (`internal/nodes`, `internal/node/runner`).
+- **Accounts:** sessions, handoffs, the project chat, a switch after a lost
+  login and ideas that start by themselves keep to the list, with stand-ins.
+- **Antigravity:** the real agy 1.6.2 against a mock API left nothing of a
+  conversation in the account's directory. Codex 0.179.0 takes the setting that
+  turns its prompt history off.
+- **The console** in headless Chromium against the demo server, 1280 and 390
+  pixels wide: the switch, the accounts, the confirmation and a deletion.
+- **Suites:** all packages pass, `internal/e2e` too except `TestRestart` and
+  `TestManySessions`, which failed in the same way on `main` in the same place
+  (a sandbox with two cores).
+- **Not tried:** real subscriptions, real Discord, a real machine whose helper
+  is updated to know the message, the helper on Windows, the prompt history of
+  agy's interactive mode, and how long rewriting a large database takes.
+- **Limit:** with the sandbox disabled, Antigravity still writes into the
+  account's directory. Deletion removes the project's conversations and logs
+  there, but not its entries in the index and the prompt history that all
+  conversations of the account share.
+
+### Pictures before building (D107): what was run
+
+- Real, on 2026-12-24: an Antigravity 1.6.2 delegate generated a picture and
+  copied it into the working tree of its parent (1344x756, JPEG).
+- Real, with the installed control plane: `galactus imagine` with two variants
+  made two pictures; the one that was opened matched its variant. Three other
+  runs were refused, by the account's quota for pictures or by a lack of
+  capacity at Google; all ended with exit 69 and Google's text.
+- Real: a Codex delegate given a picture with `--file` described what it shows.
+- Real: a Claude Opus delegate given a picture of this repository with `--file`
+  built it as a WebGL scene in one HTML file, without using the picture itself.
+  Rendered in Chromium at 1672x941 and compared by eye: the same composition,
+  with simpler surfaces.
+- **Not run:** a whole project from the first request over the pick to the
+  finished build, and whether agents choose to show pictures when they should.
+- `internal/e2e` (`TestPickAPicture`): an agent asks with two pictures and ends
+  its turn, the pick arrives as its next message. The whole suite passed without
+  bubblewrap (`bwrap` taken off PATH); in the containers of the nodes it cannot
+  start.
+- Chromium against the demo, 1300 and 400 px wide: pictures on Home and in a
+  session, the large view, picking from there closes the question.
+- Discord with the fake API only.
+- An answer given after a handoff reaches the session that goes on
+  (`TestFollowUpAnswerAfterHandoff`).

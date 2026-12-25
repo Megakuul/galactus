@@ -932,7 +932,7 @@ is per session as well.
 
 ## After the security review: private network, private config
 
-Done 2026-12-21 for findings H1 and H2 of `docs/security-review.md`. The
+Done 2026-12-21 for findings H1 and H2 of the security review of 2026-12-21. The
 design and the residual risks are in `docs/spikes/sandbox.md`; this is what
 was learned about the CLIs.
 

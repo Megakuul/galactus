@@ -46,9 +46,9 @@ token.
 Debian 13 and Fedora 43 containers with systemd as PID 1 (rootless podman
 on a NixOS host). In those containers, `galactus-node probe` running in the
 user manager reported `"isolation": "container"` and `"hard_limits": true`.
-Enrolment against a real control plane was **not** run. The macOS and
-Windows scripts have **not** run on a Mac or on Windows. They passed only
-static checks: shellcheck, plist validation and PSScriptAnalyzer. See
+`galactus-node setup` has since installed helpers on real Linux, macOS and
+Windows machines. The older scripts for macOS and Windows passed only static
+checks: shellcheck, plist validation and PSScriptAnalyzer. See
 [For maintainers](#for-maintainers) for what was checked and how.
 
 ## After enrolling
@@ -807,7 +807,8 @@ hours for a newer build of the main branch and installs it when no job runs.
   before every start. The control plane has no part in it and cannot start,
   skip or redirect an update; a build older than the running one is refused.
 - **Jobs are waited for.** If there has been no quiet moment for a day, the
-  node takes no new jobs until the running ones have ended.
+  node takes no new jobs for 30 minutes at most, so that the running ones can end;
+  then it takes jobs again and tries a day later.
 - **Settings, enrolment and workspaces stay.**
 - **It goes back by itself.** The program you installed stays where it is and
   runs the newer one from `updates/` in the state directory. If that ends, or

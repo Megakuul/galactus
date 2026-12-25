@@ -30,11 +30,10 @@ backups.
 
 ## What works today, and what does not yet
 
-Galactus has not been installed on a real server yet, and no agent has done
-real work through it. Everything below "works" in the sense that it is
-implemented and passes tests in this repository, on Linux. `docs/STATUS.md`
-says how each part was tested; `docs/REQUIREMENTS.md` gives the state of
-every requirement.
+Galactus runs on a real server and builds itself there every day.
+`docs/STATUS.md` says where it stands and what is missing;
+`docs/REQUIREMENTS.md` says for every requirement what is built, tested with
+stand-ins and seen for real; `docs/VERIFIED.md` says how it was tried.
 
 Implemented and tested:
 
@@ -68,19 +67,12 @@ Experimental, untested, or missing:
   through the web terminal, real usage limits and real usage numbers are
   unverified. Codex and Gemini CLI have not run a successful turn at all,
   even against a mock.
-- **macOS and Windows helpers cross-compile but have never run** on a real
-  machine; neither has the Windows toolchain support (Scoop).
+- **Windows tools** (`scoopfile.json`) were never tried on a real machine; the
+  helper itself runs there and takes jobs.
 - **The Windows VM** on Linux nodes is experimental: the host side (QEMU,
   limits) was run, the guest side never, and it is driven by hand with
   `galactus-winvm`, not by the helper or the UI.
 - **The Discord bot** was tested against a fake Discord API only.
-- **Not safe to expose yet.** The security review of 2026-12-21
-  (`docs/security-review.md`) found a probable sandbox escape and three
-  high-severity issues; fix them before a public installation with real
-  credentials.
-- The full stack together: galactusd was rewired into `internal/app` on
-  2026-12-21 and starts (checked locally), but the full-stack VM test
-  (`vm-galactus`) and the end-to-end tests have not been recorded passing.
 - The sandbox's egress allowlist is off by default and experimental.
 - Not built: live screen streaming with input, a secrets store for
   projects, building deployments on a node, an MCP server for agents.
@@ -156,7 +148,9 @@ OS, clusters and backups: [docs/deploy.md](docs/deploy.md).
 | [docs/API.md](docs/API.md) | HTTP API between server and web UI |
 | [docs/IDEA.md](docs/IDEA.md), [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md), [docs/DECISIONS.md](docs/DECISIONS.md) | why and what |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | how it is built |
-| [docs/STATUS.md](docs/STATUS.md) | what is verified, what is not, what is next |
+| [docs/STATUS.md](docs/STATUS.md) | where it stands, what is missing, what is next |
+| [docs/REQUESTS.md](docs/REQUESTS.md) | what the owner asked for, and what is open |
+| [docs/VERIFIED.md](docs/VERIFIED.md) | what was tried for each feature, and how |
 | [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) | rules and test commands |
 | [docs/spikes/](docs/spikes/) | research behind the decisions: agent CLIs, sandbox, previews, Firecracker, Windows VM |
 
