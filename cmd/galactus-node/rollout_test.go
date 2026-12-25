@@ -202,7 +202,7 @@ func TestRollout(t *testing.T) {
 		system := nix("build", "--no-link", "--print-out-paths", "--no-write-lock-file", "--override-input", "galactus", "path:"+dir,
 			"path:"+conf+"#nixosConfigurations.machine.config.system.build.toplevel")
 		c := exec.Command("nix", "--extra-experimental-features", "nix-command", "copy", "--no-check-sigs", "--to", "ssh://root@127.0.0.1", system)
-		c.Env = append(os.Environ(), "NIX_SSHOPTS=-i "+key+" -p "+port+" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR")
+		c.Env = append(os.Environ(), "NIX_SSHOPTS=-F none -i "+key+" -p "+port+" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR")
 		if out, err := c.CombinedOutput(); err != nil {
 			t.Fatalf("nix copy: %v\n%s", err, out)
 		}

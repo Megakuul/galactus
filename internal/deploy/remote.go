@@ -123,7 +123,7 @@ type sshRemote struct {
 }
 
 func newSSHRemote(x *sshExec) *sshRemote {
-	return &sshRemote{x: x, base: remoteBase, cluster: clusterDirs{clusterBase, clusterUnits, clusterState}}
+	return &sshRemote{x: x, base: remoteBase, cluster: clusterDirs{clusterBase, clusterUnits, clusterState, clusterUpdate}}
 }
 
 var (
