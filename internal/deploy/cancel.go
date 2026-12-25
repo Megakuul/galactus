@@ -155,5 +155,7 @@ done
 echo "still running: $pids" >&2
 exit 1
 `
-	return r.script(ctx, t, "stopping its commands", script, true, nil, log, log)
+	// Work that looks for what an earlier try left has the same mark, and would
+	// find itself.
+	return r.script(withMark(ctx, ""), t, "stopping its commands", script, true, nil, log, log)
 }
