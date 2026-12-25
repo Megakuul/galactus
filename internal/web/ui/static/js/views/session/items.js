@@ -4,7 +4,7 @@
 import { h, icon, reconcile } from '../../core/dom.js';
 import { fmtDuration, fmtCount, fmtClock, fmtCountdown } from '../../lib/format.js';
 import { outputText } from '../../lib/tools.js';
-import { isCard } from '../../lib/timeline.js';
+import { isCard, noteParts } from '../../lib/timeline.js';
 import { markdown } from '../../ui/content.js';
 import { copyButton, countdown } from '../../ui/kit.js';
 import { toolView, stepsView } from './toolviews.js';
@@ -35,13 +35,12 @@ function thinkingItem(item, env) {
 
 function systemItem(item, env) {
   if (item.interrupted) return h('div', { class: 'divider' }, icon('stop'), 'Interrupted by you');
-  const [first, ...rest] = item.text.split('\n');
-  const title = first.replace(/:$/, '');
-  if (!rest.join('').trim()) return h('div', { class: 'divider' }, icon('info'), title);
+  const { title, body } = noteParts(item.text);
+  if (!body) return h('div', { class: 'divider' }, icon('info'), title);
   const open = env.model.open.get(item.key) === true;
   const d = h('details', { class: 'sysnote', open },
     h('summary', null, icon('info'), h('span', null, title), h('span', { class: 'faint' }, 'automatic message'), icon('chevron-right', { cls: 'twist' })),
-    h('div', { class: 'sysnote-body small muted' }, markdown(rest.join('\n').trim())));
+    h('div', { class: 'sysnote-body small muted' }, markdown(body)));
   d.addEventListener('toggle', () => env.model.open.set(item.key, d.open));
   return d;
 }

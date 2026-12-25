@@ -40,6 +40,14 @@ export function splitAttachments(text) {
   return { text: text.slice(0, m.index).trimEnd(), files };
 }
 
+/** A message nobody typed, as its first sentence and the rest, which is folded. */
+export function noteParts(text) {
+  const t = str(text).trim();
+  const end = /[.:?!](?=\s)|\n/.exec(t);
+  if (!end) return { title: t.replace(/:$/, ''), body: '' };
+  return { title: t.slice(0, end.index + 1).replace(/[:.\n]$/, ''), body: t.slice(end.index + 1).trim() };
+}
+
 /** The `galactus` commands shown as cards: things the user acts on. */
 export const CARD_SUBS = ['run', 'ask', 'preview', 'deploy', 'pr', 'artifact'];
 
@@ -216,7 +224,8 @@ export class Timeline {
       case 'user': {
         const full = textOf(d);
         if (!d.synthetic && !parentID) { this.turnAt = ev.time; this.silentSince = null; }
-        if (d.synthetic || d.follow_up) {
+        // What Galactus or the CLI wrote is not the user's words.
+        if (d.synthetic || d.follow_up || d.auto) {
           this.#push({ ...base, type: 'system', text: full, interrupted: /^\[Request interrupted/.test(full) }, parentID);
           break;
         }
@@ -265,6 +274,12 @@ export class Timeline {
       case 'tool_result': {
         const item = this.tools.get(str(d.id));
         if (!item) break; // its tool_use is on a page not loaded yet
+        // A sub-agent in the background: this only says that it was started.
+        // A task event tells when it ends.
+        if (item.view.kind === 'task' && !d.is_error && /^Async agent launched/.test(outputText(d.output))) {
+          if (!item.done) { item.background = true; this.#touch(item); }
+          break;
+        }
         item.output = d.output;
         item.isError = !!d.is_error;
         item.done = true;
@@ -289,6 +304,13 @@ export class Timeline {
         if ('attached' in d) this.terminal = d.attached === true;
         if (d.stalled === true) this.silentSince = new Date(new Date(ev.time).getTime() - (Number(d.silent_seconds) || 0) * 1000).toISOString();
         else if (d.stalled === false || (d.state && d.state !== 'running')) this.silentSince = null;
+        const ended = d.task && d.task.status !== 'started' && this.tools.get(str(d.task.tool_use_id));
+        if (ended && ended.background && !ended.done) {
+          ended.done = true;
+          ended.isError = d.task.status !== 'completed';
+          ended.endTime = ev.time;
+          this.#touch(ended);
+        }
         if (d.pausing) this.pausing = true;
         else if (d.state !== 'running') this.pausing = false;
         if (d.queued && d.queued.id) {
