@@ -32,6 +32,10 @@ var Providers = []string{Cloudflare, Hetzner}
 // ErrForeign: the name leads somewhere else, so it is left alone.
 var ErrForeign = errors.New("the name leads to other addresses as well")
 
+// ErrNoRecord: the name has no address yet, or is an alias. Whoever deploys
+// chooses the names, so none is created for them.
+var ErrNoRecord = errors.New("the name has no A or AAAA record yet")
+
 // ErrNoZone: the token opens no zone with the name.
 var ErrNoZone = errors.New("the token gives access to no zone for this name")
 
@@ -81,9 +85,19 @@ func (c *Client) zoneOf(ctx context.Context, name string) (zone, error) {
 	return zone{}, ErrNoZone
 }
 
-// Ensure makes name lead to want and nowhere else. ours are all addresses that
-// it may lead to now; with any other one it is left alone (ErrForeign). It
-// never leaves a name without an address. changed says whether it did anything.
+// Check says why the records of name cannot be changed, as far as that shows
+// without changing them.
+func (c *Client) Check(ctx context.Context, name string) error {
+	z, err := c.zoneOf(ctx, name)
+	if err == nil {
+		_, err = c.p.records(ctx, z, name, "A")
+	}
+	return err
+}
+
+// Ensure makes a name that leads to some of ours lead to want and nowhere else. ours are all addresses that
+// it may lead to now; with any other one it is left alone (ErrForeign), and so
+// is a name without any (ErrNoRecord). It never leaves one without an address. changed says whether it did anything.
 func (c *Client) Ensure(ctx context.Context, name string, want, ours []netip.Addr) (changed bool, err error) {
 	if len(want) == 0 {
 		return false, errors.New("there is no address for it")
@@ -97,11 +111,13 @@ func (c *Client) Ensure(ctx context.Context, name string, want, ours []netip.Add
 		to   []string
 	}
 	var add, drop []change
+	any := false
 	for _, kind := range []string{"A", "AAAA"} {
 		has, err := c.p.records(ctx, z, name, kind)
 		if err != nil {
 			return false, err
 		}
+		any = any || len(has) > 0
 		for _, h := range has {
 			a, err := netip.ParseAddr(h)
 			if err != nil || !(slices.Contains(ours, a.Unmap()) || slices.Contains(want, a.Unmap())) {
@@ -123,6 +139,9 @@ func (c *Client) Ensure(ctx context.Context, name string, want, ours []netip.Add
 		default:
 			add = append(add, change{kind, to})
 		}
+	}
+	if !any {
+		return false, ErrNoRecord
 	}
 	for _, ch := range append(add, drop...) {
 		if err := c.p.set(ctx, z, name, ch.kind, ch.to); err != nil {

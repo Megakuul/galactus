@@ -57,11 +57,11 @@ func TestFailoverOfData(t *testing.T) {
 		id      string
 		minutes int
 	}{{web.ID, 15}, {db.ID, 1}, {db.ID, -5}, {db.ID, 100000}} {
-		if err := w.svc.SetFailover(ctx, c.id, c.minutes); !errors.Is(err, core.ErrInvalid) {
+		if err := w.svc.SetFailover(ctx, c.id, core.Failover{Minutes: c.minutes}); !errors.Is(err, core.ErrInvalid) {
 			t.Errorf("%+v: %v", c, err)
 		}
 	}
-	if err := w.svc.SetFailover(ctx, db.ID, 15); err != nil {
+	if err := w.svc.SetFailover(ctx, db.ID, core.Failover{Minutes: 15}); err != nil {
 		t.Fatal(err)
 	}
 	if l, err := w.svc.Audit(ctx, w.id, 1); err != nil || len(l) != 1 || l[0].Action != "set failover" || !strings.Contains(l[0].Detail, "db: start from the latest backup after 15 minutes") {
@@ -142,7 +142,7 @@ func TestFailoverImpossible(t *testing.T) {
 		w := newClusterWorld(t, 10*time.Millisecond, "a", "b")
 		w.up("proj1")
 		db, on := w.at("db")
-		if err := w.svc.SetFailover(ctx, db.ID, 5); err != nil {
+		if err := w.svc.SetFailover(ctx, db.ID, core.Failover{Minutes: 5}); err != nil {
 			t.Fatal(name, err)
 		}
 		c.prepare(w, other(on))
@@ -165,7 +165,7 @@ func TestFailoverTooLate(t *testing.T) {
 	if _, err := w.svc.Backup(ctx, "proj1", "main", ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.svc.SetFailover(ctx, db.ID, 5); err != nil {
+	if err := w.svc.SetFailover(ctx, db.ID, core.Failover{Minutes: 5}); err != nil {
 		t.Fatal(err)
 	}
 	block := make(chan struct{})

@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/megakuul/galactus/internal/clusteragent"
 	"github.com/megakuul/galactus/internal/core"
 )
 
@@ -35,7 +36,7 @@ const (
 	// system, the proxy and builds.
 	clusterReserveMB = 768
 	clusterPortBase  = 20000
-	clusterPortEnd   = 30000
+	clusterPortEnd   = clusteragent.Port // not included
 	clusterNetPort   = 51871
 	// clusterSyncTime bounds one look at a machine.
 	clusterSyncTime = 90 * time.Second
@@ -196,9 +197,19 @@ func (s *Service) Clusters(ctx context.Context) ([]core.ClusterView, error) {
 			backed[v.ID] = note.LastSuccess
 		}
 	}
+	guards, err := s.guards(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	lost := map[string]*core.IfLost{}
+	for _, v := range svcs {
+		mates := slices.DeleteFunc(slices.Clone(ms), func(o clusterMachine) bool { return o.ClusterID != v.ClusterID })
+		lost[v.ID] = s.ifLost(v, mates, svcs, guards, backed[v.ID])
+	}
 	out := make([]core.ClusterView, len(cs))
 	at := map[string]*core.ClusterView{}
 	for i, c := range cs {
+		c.DNS = s.dnsState(c.ID)
 		out[i] = core.ClusterView{Cluster: c, Machines: []clusterMachine{}, Services: []clusterService{}, Leftovers: []leftover{}}
 		at[c.ID] = &out[i]
 	}
@@ -233,7 +244,7 @@ func (s *Service) Clusters(ctx context.Context) ([]core.ClusterView, error) {
 	}
 	for _, c := range svcs {
 		seen := s.clusterSeen[c.MachineID]
-		c.Moving = s.clusterBusy[c.ID]
+		c.Moving, c.IfLost = s.clusterBusy[c.ID], lost[c.ID]
 		if r, ok := s.restores[c.ID]; ok && (r.EndedAt.IsZero() || c.UpdatedAt.Before(r.EndedAt)) {
 			c.Restore = &r
 		}
@@ -250,7 +261,17 @@ func (s *Service) Clusters(ctx context.Context) ([]core.ClusterView, error) {
 			if s.goneLocked(c.MachineID) && c.Spec.Persistent && c.FailoverMinutes > 0 && s.answersLocked(v.Machines) && !s.triedLocked(c) {
 				c.FailoverAt = seen.ok.Add(time.Duration(c.FailoverMinutes) * time.Minute)
 			}
-			c.Waiting = s.goneLocked(c.MachineID) && (c.Spec.Persistent || !s.answersLocked(v.Machines) || s.triedLocked(c))
+			c.Waiting = s.goneLocked(c.MachineID) && !s.guardedLocked(guards[c.ID], c) && (c.Spec.Persistent || !s.answersLocked(v.Machines) || s.triedLocked(c))
+			if g := guards[c.ID]; c.Waiting && c.FailoverLossMinutes > 0 {
+				c.CopyProblem = cmp.Or(s.unarmed[c.ID], "the server died while Galactus was changing something there")
+				if g.live() && g.Owner == c.MachineID {
+					a := s.agents[g.Standby]
+					c.CopyProblem = cmp.Or(a.status.Services[c.ID].Why, "the server that has it does not say why")
+					if a.err != nil {
+						c.CopyProblem = "the server that has it does not answer either"
+					}
+				}
+			}
 			for _, d := range c.Spec.Domains {
 				if s.keepsCert(d) {
 					c.DomainCertificates = append(c.DomainCertificates, *s.certificateLocked(d))
@@ -433,6 +454,7 @@ func (s *Service) forgetMachine(ctx context.Context, m clusterMachine) {
 	s.rem.disconnect(m)
 	s.mu.Lock()
 	delete(s.clusterSeen, m.ID)
+	delete(s.agents, m.ID)
 	s.mu.Unlock()
 	_ = s.store.KVDelete(context.WithoutCancel(ctx), nsSilent, m.ID)
 	_ = s.store.KVDelete(context.WithoutCancel(ctx), nsClusterMachines, m.ID)
@@ -501,10 +523,25 @@ func (s *Service) RemoveMachine(ctx context.Context, id string) error {
 	if len(here) > 0 {
 		return fmt.Errorf("%w: %s still runs %s; drain it first, or move them", core.ErrConflict, m.Name, strings.Join(here, ", "))
 	}
+	if _, _, down := s.machineDown(m.ID); !down {
+		guards, err := s.guards(ctx, m.ClusterID)
+		if err != nil {
+			return err
+		}
+		var ids []string
+		for id, g := range guards {
+			if g.Standby == m.ID {
+				ids = append(ids, id)
+			}
+		}
+		if err := s.suspend(ctx, ms, svcs, ids...); err != nil {
+			return err
+		}
+	}
 	_, done := s.audit(core.AuditEntry{ClusterID: m.ClusterID, Action: "remove machine", Detail: fmt.Sprintf("%s (%s)", m.Name, m.Host)})
 	// Best effort: it stops serving, and knows none of the others any more.
 	sctx, cancel := context.WithTimeout(ctx, clusterSyncTime)
-	_, err = s.rem.clusterSync(sctx, m, clusterSpec(m, []clusterMachine{m}, nil, front{}), io.Discard)
+	_, err = s.rem.clusterSync(sctx, m, clusterSpec(m, []clusterMachine{m}, nil, front{}, s.known(ctx, m.ClusterID)), io.Discard)
 	cancel()
 	s.forgetMachine(ctx, m)
 	if err != nil {
@@ -685,7 +722,7 @@ func peersConfig(m clusterMachine, ms []clusterMachine) string {
 
 // clusterSpec is what m gets besides its units. routed are the services
 // requests are passed on to.
-func clusterSpec(m clusterMachine, ms []clusterMachine, routed []clusterService, f front) syncSpec {
+func clusterSpec(m clusterMachine, ms []clusterMachine, routed []clusterService, f front, known map[string]int64) syncSpec {
 	late := map[string]bool{}
 	for _, v := range routed {
 		if v.Spec.Persistent && v.FailoverMinutes > 0 {
@@ -699,6 +736,7 @@ func clusterSpec(m clusterMachine, ms []clusterMachine, routed []clusterService,
 		Peers: peersConfig(m, ms),
 		Proxy: proxyConfig(ms, routed, f),
 		Certs: f.files(),
+		Known: known,
 	}
 }
 
@@ -716,8 +754,12 @@ func placedOn(m clusterMachine, svcs []clusterService) []clusterService {
 // and notes which of them answered. The caller holds the cluster lock.
 func (s *Service) syncMachines(ctx context.Context, ms []clusterMachine, svcs []clusterService, log io.Writer) map[string]error {
 	f := s.frontFor(ms, svcs)
+	known := map[string]int64{}
+	if len(ms) > 0 {
+		known = s.known(ctx, ms[0].ClusterID)
+	}
 	return s.syncEach(ctx, ms, func(m clusterMachine) syncSpec {
-		spec := clusterSpec(m, ms, svcs, f)
+		spec := clusterSpec(m, ms, svcs, f, known)
 		for _, v := range placedOn(m, svcs) {
 			spec.Units[v.ID] = serviceUnit(v, m, ms, svcs)
 		}
@@ -1007,10 +1049,27 @@ func (s *Service) switchTo(ctx context.Context, ms []clusterMachine, old, next [
 			touched[v.MachineID] = true
 		}
 	}
+	// Nobody takes them over while they change.
+	var change []string
+	for _, v := range fresh {
+		change = append(change, v.ID)
+	}
+	for _, o := range old {
+		if _, ok := after[o.ID]; !ok {
+			change = append(change, o.ID)
+		}
+	}
+	if err := s.suspend(ctx, ms, old, change...); err != nil {
+		return fmt.Errorf("%w (nothing was changed)", err)
+	}
 	first := slices.DeleteFunc(slices.Clone(ms), func(m clusterMachine) bool { return !touched[m.ID] })
 	f := s.frontFor(ms, old)
+	known := map[string]int64{}
+	if len(ms) > 0 {
+		known = s.known(ctx, ms[0].ClusterID)
+	}
 	errs := s.syncEach(s.ctx, first, func(m clusterMachine) syncSpec {
-		spec := clusterSpec(m, ms, old, f)
+		spec := clusterSpec(m, ms, old, f, known)
 		for _, v := range placedOn(m, next) {
 			spec.Units[v.ID] = serviceUnit(v, m, ms, next)
 		}
@@ -1172,7 +1231,14 @@ func (s *Service) lookAt(clusterID string) {
 	}
 	ms, svcs, err := s.clusterRecords(s.ctx, clusterID)
 	if err == nil && len(ms) > 0 {
-		s.syncMachines(s.ctx, ms, svcs, nil)
+		// What the servers did by themselves comes first: they are made to run
+		// what is recorded.
+		s.hear(s.ctx, ms)
+		svcs, err = s.adopt(s.ctx, clusterID, ms, svcs)
+	}
+	if err == nil && len(ms) > 0 {
+		errs := s.syncMachines(s.ctx, ms, svcs, nil)
+		s.arm(s.ctx, clusterID, ms, slices.DeleteFunc(slices.Clone(ms), func(m clusterMachine) bool { return errs[m.ID] != nil && exitCode(errs[m.ID]) < 0 }), svcs)
 	}
 	<-l
 	if err == nil && len(ms) > 0 && s.ctx.Err() == nil {
@@ -1218,6 +1284,9 @@ func (s *Service) evacuate(clusterID string) {
 					continue
 				}
 				req.FromBackup = true
+			}
+			if gone && s.guarded(v) && s.now().Sub(since) < s.tm.clusterGone+s.tm.takeover {
+				continue // another server does it, which is recorded with a look
 			}
 			s.mu.Lock()
 			wait := s.now().Before(s.clusterSeen[m.ID].retry[v.ID])

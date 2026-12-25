@@ -79,6 +79,9 @@ func (f *fakeRemote) clusterSync(_ context.Context, t clusterMachine, spec syncS
 		return machineReport{}, err
 	}
 	c.specs[t.Host] = spec
+	if a := f.agents[t.Host]; a != nil {
+		return machineReport{units: a.sync(spec), update: core.SystemUpdateOn}, nil
+	}
 	if spec.Final {
 		f.mu.Lock()
 		maps.DeleteFunc(f.scheduled, func(k string, _ bool) bool {
@@ -135,6 +138,9 @@ func (f *fakeRemote) clusterBuild(ctx context.Context, t clusterMachine, _, comm
 	if err != nil {
 		return "", err
 	}
+	if a := f.agents[t.Host]; a != nil {
+		_ = os.MkdirAll(a.dirs.Root+fakePackage(pkg, commit), 0o755)
+	}
 	if block != nil {
 		select {
 		case <-block:
@@ -182,6 +188,9 @@ func (f *fakeRemote) clusterStop(_ context.Context, t clusterMachine, id string,
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.stopped[t.Host+"/"+id] = true
+	if a := f.agents[t.Host]; a != nil && c.reach(t) == nil {
+		_ = a.Stop(id, 0)
+	}
 	return c.reach(t)
 }
 
@@ -196,6 +205,10 @@ func (f *fakeRemote) clusterCopyState(ctx context.Context, from, to clusterMachi
 		return errors.New("copied while it runs")
 	}
 	c.data[to.Host+"/"+id] = c.data[from.Host+"/"+id]
+	if a, b := f.agents[from.Host], f.agents[to.Host]; a != nil {
+		_ = os.RemoveAll(b.data(id))
+		return os.CopyFS(b.data(id), os.DirFS(a.data(id)))
+	}
 	return nil
 }
 
@@ -949,6 +962,44 @@ echo "$*" >> '`+calls+`'
 	case <-time.After(10 * time.Second):
 		t.Error("it waits on")
 	}
+
+	// What the agent of this machine has just taken over stays, with the file
+	// of the agent, until the records know of it.
+	taken := filepath.Join(w.rem.cluster.base, "agent", "taken")
+	os.MkdirAll(taken, 0o755)
+	os.WriteFile(filepath.Join(taken, "three"), []byte("7\n"), 0o644)
+	three := filepath.Join(w.rem.cluster.units, "galactus-app-three.service")
+	os.WriteFile(three, []byte("[Service]\n"), 0o644)
+	os.MkdirAll(unit+".d", 0o755)
+	os.WriteFile(unit+".d/lease.conf", nil, 0o644)
+	os.MkdirAll(filepath.Join(w.rem.base, "projects", "three"), 0o755)
+	os.WriteFile(filepath.Join(w.rem.base, "projects", "three", "backup.env"), nil, 0o600)
+	spec.Final = true
+	for epoch, stays := range map[int64]bool{0: true, 6: true} {
+		spec.Known = map[string]int64{"three": epoch, "one": 9}
+		if _, err := w.rem.clusterSync(ctx, tg, spec, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(three); (err == nil) != stays {
+			t.Errorf("known until %d: %v", epoch, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(w.rem.base, "projects", "three", "backup.env")); err != nil {
+		t.Error("its backups ended")
+	}
+	spec.Known = map[string]int64{"three": 7}
+	if _, err := w.rem.clusterSync(ctx, tg, spec, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(three); err == nil {
+		t.Error("it runs on although it was moved on since")
+	}
+	if _, err := os.Stat(unit + ".d/lease.conf"); err != nil {
+		t.Error("the file of the agent is gone")
+	}
+	os.RemoveAll(unit + ".d")
+	spec.Final, spec.Known = false, nil
+	took()
 
 	// The scheduled backup of a service that left goes, but not halfway
 	// through a change.

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/megakuul/galactus/internal/clusteragent"
 	"github.com/megakuul/galactus/internal/core"
 )
 
@@ -35,6 +36,9 @@ type clusterRemote interface {
 	// clusterDeleteState deletes the data of a service that is not placed on t.
 	clusterDeleteState(ctx context.Context, t clusterMachine, serviceID string, log io.Writer) error
 	clusterLogs(ctx context.Context, t clusterMachine, serviceID string, lines int, w io.Writer) error
+	// clusterTell says something to the failover agent of the machine, which it
+	// installs or brings up to date first. errNoAgent: there is none to install.
+	clusterTell(ctx context.Context, t clusterMachine, tell clusteragent.Tell) (clusteragent.Status, error)
 	// clusterUpdates starts turning on the updates of the machine's base system
 	// (updates.sh), unless that runs. again: also a version that failed before.
 	clusterUpdates(ctx context.Context, t clusterMachine, again bool) error
@@ -61,6 +65,9 @@ type syncSpec struct {
 	// Final: Units is all that belongs here, not a step of a change. Then the
 	// scheduled backups of others go as well: they would save old data.
 	Final bool
+	// Known has for services the last takeover that is in the records. One that
+	// a machine has taken over since stays, although it is not in Units.
+	Known map[string]int64
 }
 
 // machineReport is what a machine says after a sync.
@@ -206,16 +213,32 @@ exit 0`, "reload"))
 			b.WriteString("mkdir -p " + shellQuote(d) + " || exit 1\n" + put(d+"/late.conf",
 				fmt.Sprintf("[Service]\nTimeoutStartSec=%d\nExecStartPre=+/bin/sh %s/wait.sh", 2*lateSeconds, r.cluster.base), "reload"))
 		} else {
-			b.WriteString("[ ! -e " + shellQuote(d) + " ] || { rm -rf " + shellQuote(d) + "; : > \"$D/reload\"; }\n")
+			// Not the directory: the failover agent has a file there as well.
+			b.WriteString("[ ! -e " + shellQuote(d+"/late.conf") + " ] || { rm -f " + shellQuote(d+"/late.conf") + "; : > \"$D/reload\"; }\n")
 		}
 		b.WriteString(put(r.cluster.units+"/"+clusterUnit(id), spec.Units[id], id))
 		b.WriteString("ln -sfn ../" + clusterUnit(id) + " \"$W/" + clusterUnit(id) + "\"\n")
 	}
+	b.WriteString("known() {\n  case \"$1\" in\n")
+	for _, id := range sortedKeys(spec.Known) {
+		if idRE.MatchString(id) {
+			b.WriteString("  " + id + ") echo " + strconv.FormatInt(spec.Known[id], 10) + " ;;\n")
+		}
+	}
+	b.WriteString(`  *) echo 0 ;;
+  esac
+}
+# This server has just gone on with it by itself, which is not recorded yet.
+taken() {
+  [ -s "$B/agent/taken/$1" ] && [ "$(cat "$B/agent/taken/$1")" -gt "$(known "$1")" ]
+}
+`)
 	b.WriteString(`IDS=" ` + strings.Join(ids, " ") + ` "
 for f in "$U"/` + clusterPrefix + `*.service; do
   [ -e "$f" ] || continue
   u=${f##*/}; id=${u#` + clusterPrefix + `}; id=${id%.service}
   case "$IDS" in *" $id "*) continue ;; esac
+  ! taken "$id" || continue
   echo "stopping $u: it is no longer placed here" >&2
   systemctl stop "$u" >&2
   rm -f "$f" "$W/$u" "$D/$id"; rm -rf "$f.d" "$B/roots/$id"
@@ -226,6 +249,7 @@ done
 		b.WriteString(`for f in ` + shellQuote(r.base+"/projects") + `/*/backup.env; do
   [ -e "$f" ] || continue
   d=${f%/*}
+  ! taken "${d##*/}" || continue
   case "$IDS" in *" ${d##*/} "*) ;; *) rm -f "$f" "$d/backup.sh" ;; esac
 done
 `)
@@ -533,7 +557,7 @@ func (r *sshRemote) clusterDeleteState(ctx context.Context, t clusterMachine, se
 	return r.script(ctx, t, "deleting the data", `set -eu
 if [ -e `+shellQuote(r.cluster.units+"/"+clusterUnit(serviceID))+` ]; then echo "the service still runs here" >&2; exit 1; fi
 S=`+shellQuote(r.cluster.state)+`
-rm -rf -- "$S/`+name+`" "$S/`+name+`.incoming" "$S/`+name+`.replaced" `+shellQuote(p)+`
+rm -rf -- "$S/`+name+`" "$S/`+name+`.incoming" "$S/`+name+`.replaced" "$S/`+name+`.copy" `+shellQuote(p)+`
 # What systemd made next to it.
 L="${S%/*}/`+name+`"
 [ ! -L "$L" ] || rm -f -- "$L"

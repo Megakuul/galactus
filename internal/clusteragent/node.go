@@ -27,6 +27,7 @@ type Dirs struct {
 	Units string // the units of services, internal/deploy clusterUnits
 	State string // their data, internal/deploy clusterState
 	Proxy string // the Caddyfile
+	Root  string // before the paths of packages, only in tests
 	// Backups has a directory per service with the scheduled backup.
 	Backups string
 }
@@ -600,7 +601,7 @@ func (n *Node) mayLocked(s Service, silent time.Duration) string {
 	if s.Unit == "" || s.StorePath == "" {
 		return "its package is not ready here"
 	}
-	if _, err := os.Stat(s.StorePath); err != nil {
+	if _, err := os.Stat(n.dirs.Root + s.StorePath); err != nil {
 		return "its package is not on this server"
 	}
 	used := n.cfg.UsedMB
@@ -618,7 +619,11 @@ func (n *Node) mayLocked(s Service, silent time.Duration) string {
 			return "there is no complete copy of its data"
 		}
 		if lost := n.wall().Add(-silent).Sub(m.At); lost > time.Duration(s.LossSeconds)*time.Second+n.tm.Beat {
-			return fmt.Sprintf("its copy was %s old when the server fell silent, more than you allowed", lost.Round(time.Second))
+			step := time.Second
+			if lost > 2*time.Minute {
+				step = time.Minute // the clock is not read at the same moment every time
+			}
+			return fmt.Sprintf("its copy was %s old when the server fell silent, more than you allowed", strings.TrimSuffix(lost.Round(step).String(), "m0s")+map[bool]string{true: "m"}[step == time.Minute])
 		}
 	}
 	return ""

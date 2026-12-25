@@ -23,6 +23,24 @@ type Cluster struct {
 	// which its machines answer themselves. Empty: the addresses are under
 	// config.PreviewDomain and lead through the control plane.
 	Domain string `json:"domain,omitempty"`
+	// DNS says how Galactus keeps its DNS records, nil: it does not. Observed.
+	DNS *DNSKeeper `json:"dns,omitempty"`
+}
+
+// DNSKeeper is how the DNS records of a cluster are kept at the servers that
+// answer, with the user's token for their DNS provider.
+type DNSKeeper struct {
+	Provider string `json:"provider"`
+	// Working: the last try went well for every domain.
+	Working bool         `json:"working"`
+	Trouble []DNSTrouble `json:"trouble,omitempty"`
+}
+
+type DNSTrouble struct {
+	Domain string `json:"domain,omitempty"` // empty: all of them
+	Error  string `json:"error"`
+	// Yours: Galactus leaves this one alone, because of how it is set.
+	Yours bool `json:"yours,omitempty"`
 }
 
 // ClusterGatePath is where the proxies of the clusters ask the control plane
@@ -158,6 +176,10 @@ type ClusterService struct {
 	// persistent service starts elsewhere from its latest backup. Otherwise it
 	// waits for the user. Set by users only.
 	FailoverMinutes int `json:"failover_minutes,omitempty"`
+	// FailoverLossMinutes, if not 0, keeps a copy of its data on a second
+	// server that is at most so old. The servers go on with that by themselves
+	// when its own dies. Set by users only.
+	FailoverLossMinutes int `json:"failover_loss_minutes,omitempty"`
 	// PlacedAt is when it got to its machine; not known for old records.
 	// Backups that another machine made since are of data it left behind.
 	PlacedAt time.Time `json:"placed_at,omitzero"`
@@ -178,6 +200,11 @@ type ClusterService struct {
 	// FailoverAt is when it starts from its latest backup, if its machine does
 	// not answer before. Zero when that is not due or failed (MoveError).
 	FailoverAt time.Time `json:"failover_at,omitzero"`
+	// CopyProblem is why no server went on with the copy of its data, while it
+	// is Waiting.
+	CopyProblem string `json:"copy_problem,omitempty"`
+	// IfLost is what would happen if its machine died now; nil when it has.
+	IfLost *IfLost `json:"if_lost,omitempty"`
 	// LastBackup is the last successful one of a persistent service.
 	LastBackup time.Time `json:"last_backup,omitzero"`
 	// URL is the project's address in this cluster, on the service it leads to.
@@ -219,6 +246,48 @@ type ServiceRestored struct {
 	Machine   string    `json:"machine"`
 	Backup    time.Time `json:"backup"`
 	At        time.Time `json:"at"`
+	// Copy: it was no backup but the copy that a second server had, of the
+	// time in Backup.
+	Copy bool `json:"copy,omitempty"`
+}
+
+// Data names what it runs with, and from when that is, for messages.
+func (r ServiceRestored) Data(at string) string {
+	if r.Copy {
+		return "the copy of its data of " + at
+	}
+	return "its backup of " + at
+}
+
+// What becomes of a service whose server dies.
+const (
+	LostMoves  = "moves"  // it starts on another server; it has no data
+	LostCopy   = "copy"   // ... with the copy of its data there
+	LostBackup = "backup" // ... with its latest backup
+	LostWaits  = "waits"  // nothing, until the server is back or the user decides
+)
+
+// IfLost is what would happen to a service if its server died now.
+type IfLost struct {
+	Does string `json:"does"`
+	// MachineID is where it would go on, as things are now.
+	MachineID    string `json:"machine_id,omitempty"`
+	AfterMinutes int    `json:"after_minutes,omitempty"`
+	// LossMinutes is how much of its newest data would be missing at most.
+	LossMinutes int `json:"loss_minutes,omitempty"`
+	// NeedsGalactus: it does not happen while Galactus is away.
+	NeedsGalactus bool `json:"needs_galactus,omitempty"`
+	// Why it waits, or why the servers cannot do it without Galactus.
+	Why  string `json:"why,omitempty"`
+	Text string `json:"text"` // all of it, for the user
+}
+
+// Failover is the choice of what becomes of a service with data whose machine
+// is lost: it starts from its latest backup after Minutes, goes on with a copy
+// that is at most LossMinutes old, or waits for the user when both are 0.
+type Failover struct {
+	Minutes     int `json:"minutes"`
+	LossMinutes int `json:"loss_minutes"`
 }
 
 // The steps of a ServiceRestore, in order.
@@ -252,6 +321,8 @@ type ServiceRestore struct {
 const (
 	MinFailover = 5
 	MaxFailover = 24 * 60
+	// MaxFailoverLoss is that of ClusterService.FailoverLossMinutes.
+	MaxFailoverLoss = 24 * 60
 )
 
 // AddressCertificate is the certificate the control plane keeps for a
@@ -383,6 +454,8 @@ func (v ClusterService) Outlook(now time.Time) string {
 	case v.FailoverMinutes > 0 && v.MoveError != "":
 		why, _, _ := strings.Cut(v.MoveError, "\n")
 		return "could not start from its backup: " + why
+	case v.CopyProblem != "":
+		return "did not go on with the copy of its data: " + v.CopyProblem + ". It waits for your decision"
 	}
 	return "waits for your decision"
 }
@@ -515,9 +588,13 @@ type Clusters interface {
 	// MoveService returns when the move has started.
 	MoveService(ctx context.Context, serviceID string, req MoveRequest) error
 	// SetFailover chooses what becomes of a persistent service whose machine is
-	// lost: after so many minutes it starts elsewhere from its latest backup,
-	// with 0 it waits for the user. Never available to sessions.
-	SetFailover(ctx context.Context, serviceID string, minutes int) error
+	// lost. Never available to sessions.
+	SetFailover(ctx context.Context, serviceID string, f Failover) error
+	// SetClusterDNS has Galactus, and the servers while it is away, keep the
+	// domains of the cluster at the servers that answer, with an API token of
+	// the user's DNS provider. An empty provider ends that. Never available to
+	// sessions.
+	SetClusterDNS(ctx context.Context, clusterID, provider, token string) error
 	// PublishService opens the project's address, which has to lead to the
 	// service, to everyone, or puts it behind the login again. Never available
 	// to sessions.

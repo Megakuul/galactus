@@ -390,7 +390,7 @@ func run() error {
 		if err != nil {
 			return err
 		}
-		return svc.SetFailover(ctx, s.ID, minutes)
+		return svc.SetFailover(ctx, s.ID, core.Failover{Minutes: minutes})
 	case "drain": // drain CLUSTER MACHINE SERVICE: until SERVICE has left
 		from, err := machine(arg(1), arg(2))
 		if err != nil {

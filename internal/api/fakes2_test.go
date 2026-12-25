@@ -270,8 +270,11 @@ func (f fakeClusters) RemoveMachine(_ context.Context, id string) error {
 func (f fakeClusters) MoveService(_ context.Context, id string, r core.MoveRequest) error {
 	return f.rec.call("Cluster.Move %s %s %t", id, r.MachineID, r.FromBackup)
 }
-func (f fakeClusters) SetFailover(_ context.Context, id string, minutes int) error {
-	return f.rec.call("Cluster.Failover %s %d", id, minutes)
+func (f fakeClusters) SetFailover(_ context.Context, id string, v core.Failover) error {
+	return f.rec.call("Cluster.Failover %s %d %d", id, v.Minutes, v.LossMinutes)
+}
+func (f fakeClusters) SetClusterDNS(_ context.Context, id, provider, _ string) error {
+	return f.rec.call("Cluster.SetDNS %s %q", id, provider)
 }
 
 func (f fakeClusters) PublishService(_ context.Context, id string, public bool) error {

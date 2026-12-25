@@ -162,8 +162,8 @@ func answer[In, Out any](f func(In) (Out, error)) http.HandlerFunc {
 	}
 }
 
-// handler is what other agents ask.
-func (n *Node) handler() http.Handler {
+// Handler is what other agents ask, below the TLS that says they may.
+func (n *Node) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/beat", answer(func(b beat) (beatReply, error) { return n.onBeat(b), nil }))
 	mux.HandleFunc("/vote", answer(func(b ballot) (ballotReply, error) { return n.onVote(b), nil }))
@@ -243,7 +243,7 @@ func Run(ctx context.Context, version string, log *slog.Logger) error {
 			} else if conf, err := peerTLS(cert); err != nil {
 				_ = l.Close()
 			} else {
-				in, inFor = &http.Server{Handler: n.handler(), ReadHeaderTimeout: idle, ErrorLog: slog.NewLogLogger(slog.DiscardHandler, slog.LevelDebug)}, want
+				in, inFor = &http.Server{Handler: n.Handler(), ReadHeaderTimeout: idle, ErrorLog: slog.NewLogLogger(slog.DiscardHandler, slog.LevelDebug)}, want
 				go func(s *http.Server) { _ = s.Serve(tls.NewListener(slowListener{l}, conf)) }(in)
 			}
 		}

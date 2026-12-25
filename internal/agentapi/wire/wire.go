@@ -399,6 +399,8 @@ type ProjectService struct {
 	// silent before it starts elsewhere from its latest backup; 0: it waits
 	// for the user, who alone can change this.
 	FailoverMinutes int `json:"failover_minutes,omitempty"`
+	// IfLost says what would happen if its machine died now.
+	IfLost string `json:"if_lost,omitempty"`
 }
 
 type Backups struct {

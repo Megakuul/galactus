@@ -102,7 +102,7 @@ func (b *Bot) onClusters(ctx context.Context, all []core.ClusterView) {
 		names := make([]string, len(l.Services))
 		for i, v := range l.Services {
 			names[i] = b.serviceName(ctx, v) + " " + v.Outlook(time.Now())
-			failed = failed || (v.FailoverMinutes > 0 && v.FailoverAt.IsZero() && v.MoveError != "")
+			failed = failed || (v.FailoverMinutes > 0 && v.FailoverAt.IsZero() && v.MoveError != "") || v.CopyProblem != ""
 		}
 		if told && (!failed || rec.Failed) {
 			continue
@@ -125,7 +125,7 @@ func (b *Bot) onClusters(ctx context.Context, all []core.ClusterView) {
 		if ok, err := b.kvGetJSON(ctx, nsServer, id, &rec); err == nil && ok {
 			text := fmt.Sprintf("✅ ~~Server **%s** is gone~~ Settled: it answers again, or nothing on it waits for you any more.", rec.Name)
 			for _, v := range core.FailedOver(all, id) {
-				text += fmt.Sprintf("\n%s runs elsewhere with its backup of <t:%d:f>. What was written on that server since is lost.", b.serviceName(ctx, v), v.Restored.Backup.Unix())
+				text += fmt.Sprintf("\n%s runs elsewhere with %s. What was written on that server since is lost.", b.serviceName(ctx, v), v.Restored.Data(fmt.Sprintf("<t:%d:f>", v.Restored.Backup.Unix())))
 			}
 			if _, err := b.getAPI().Edit(&dg.MessageEdit{ID: rec.MessageID, Channel: rec.ChannelID, Content: &text, AllowedMentions: noMentions()}); err != nil && !isUnknown(err) {
 				b.log.Warn("edit the notice about a server", "server", id, "err", err)

@@ -529,7 +529,7 @@ func (p *pusher) forServers(all []core.ClusterView) []*pushPayload {
 		}
 		what := make([]string, len(moved))
 		for i, v := range moved {
-			what[i] = fmt.Sprintf("%s runs elsewhere with its backup of %s", p.title(v.Name, v.ProjectID), v.Restored.Backup.UTC().Format("2 Jan 15:04 UTC"))
+			what[i] = p.title(v.Name, v.ProjectID) + " runs elsewhere with " + v.Restored.Data(v.Restored.Backup.UTC().Format("2 Jan 15:04 UTC"))
 		}
 		tell(id, moved[0].ClusterID, "Server "+moved[0].Restored.Machine+" was replaced", strings.Join(what, "; ")+". What was written there since is lost.")
 		return true
@@ -545,7 +545,7 @@ func (p *pusher) forServers(all []core.ClusterView) []*pushPayload {
 const failedSuffix = "/failed"
 
 func failoverFailed(v core.ClusterService) bool {
-	return v.FailoverMinutes > 0 && v.FailoverAt.IsZero() && v.MoveError != ""
+	return v.FailoverMinutes > 0 && v.FailoverAt.IsZero() && v.MoveError != "" || v.CopyProblem != ""
 }
 
 func (p *pusher) storeServers() {
