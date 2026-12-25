@@ -88,8 +88,8 @@ tried for real).
 | `linus.laptop.windows` | `78cc4db` | changed to it by itself |
 | `linus.macmini` | `d407fb9`, with the cleanup | changed to it by itself |
 | `thebeast` | `a3874e5`, of the same day | the NixOS timer works |
-| `linus.laptop.nix` | `5615c14`, the newest until 12:59 UTC | was on `f067c00` with the newer one waiting for the jobs to end, and changed to it while we watched |
-| `linus.desktop.home` | `e70e798`, of 2026-12-23 | does not update itself: [checklist 5](#what-only-the-user-can-do) |
+| `linus.laptop.nix` | `5615c14`, the newest until 12:59 UTC | was on `f067c00` with the newer one waiting for the jobs to end, and changed to it while we watched. **Full:** about 4 GB free at 14:10 UTC, so it gets no jobs. The cleanup comes with its next update of itself |
+| `linus.desktop.home` | `e70e798`, of 2026-12-23 | 97 % full, 14 GB free. Does not update itself, so no cleanup: [checklist 5](#what-only-the-user-can-do) |
 
 ## What only the user can do
 

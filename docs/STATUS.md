@@ -456,7 +456,7 @@ is not made smaller by this: conversations stay.
 
 - `internal/node/runner` and `cmd/galactus-node` on the Mac and on Linux, Windows
   compiled: the age limit, the order, waiting for jobs, the pause after a
-  collection, and `gc --nix`, with a stand-in for `nix-store` and made-up free space.
+  collection, a disk that is full when the helper starts, and `gc --nix`, with a stand-in for `nix-store` and made-up free space.
 - Measured on 2026-12-25: the workspaces on the Mac took 1.5 GB, garbage in the
   Nix store 31 GB there, 31 GB on `linus.desktop.home` and 26 GB on `linus.laptop.nix`:
   old builds, test machines and toolchains.
@@ -464,6 +464,8 @@ is not made smaller by this: conversations stay.
   5013 paths and 2.0 GiB gone in 4.5 seconds, and free space grew by as much.
 
 Not run: a helper that does it by itself on a real machine that is short of space.
+The leftovers on `linus.desktop.home` are largely old versions of its owner's own
+programs; whether those may go is an open question to the owner.
 
 ### A full disk (D83 and later): what was run
 
