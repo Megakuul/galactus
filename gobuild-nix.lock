@@ -128,7 +128,7 @@ dir = "/internal/agent/fakecli"
 require = []
 [package."github.com/megakuul/galactus/internal/agentapi"]
 dir = "/internal/agentapi"
-require = ["github.com/megakuul/galactus/internal/agentapi/wire", "github.com/megakuul/galactus/internal/attach", "github.com/megakuul/galactus/internal/core", "github.com/megakuul/galactus/internal/proto", "github.com/megakuul/galactus/internal/storage"]
+require = ["github.com/megakuul/galactus/internal/agent", "github.com/megakuul/galactus/internal/agentapi/wire", "github.com/megakuul/galactus/internal/attach", "github.com/megakuul/galactus/internal/core", "github.com/megakuul/galactus/internal/proto", "github.com/megakuul/galactus/internal/storage"]
 [package."github.com/megakuul/galactus/internal/agentapi/agentapitest"]
 dir = "/internal/agentapi/agentapitest"
 require = ["github.com/megakuul/galactus/internal/core", "github.com/megakuul/galactus/internal/proto"]
