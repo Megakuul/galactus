@@ -561,6 +561,13 @@ host name. A dev server that is restarted keeps its address, and no new TLS
 certificate is needed. The name stays reserved for the session and port for
 100 days after its last use. Two live previews never share an ID.
 
+**Screens (D158).** Port 1 is no port but a screen: with `job_id` the display the
+helper made for that job, without one the machine's own. The latter takes `manage` on
+the node, to create and to open, whatever the preview is filed under, and never shares
+its ID with a job's. What its owner allows is in `Node.capabilities.live_screen`
+(`off`, `view`, `control`; omitted by helpers that are too old), and
+`capabilities.virtual_display` says that jobs get displays of their own.
+
 Previews are removed when their job ends or their node is removed
 (`preview.removed`), and by `DELETE /previews/{id}`.
 
@@ -1070,7 +1077,7 @@ only understand `command`.
 `Node.capabilities` gained `owner` (omitted by older helpers): what the
 machine's owner decided on the machine, for display only.
 `{"allow_screenshots": false, "allow_local_tunnels": false, "allow_display":
-false, "require_isolation": true, "isolation": "standard", "max_cores": 8, "max_memory_bytes": 0}`.
+false, "live_screen": "off", "require_isolation": true, "isolation": "standard", "max_cores": 8, "max_memory_bytes": 0}`.
 `require_isolation` is true for `standard` and `strong`, for older readers.
 
 Room a machine keeps for itself (D74). `Node.limits` is what the user set;
@@ -1195,6 +1202,16 @@ ever asked for in the project against what is there and finishes what is missing
 (D128). While an earlier one has not come to its end (working, waiting, at a
 limit, paused or failed), that one is returned and `started` is false. While
 the sandbox is off only administrators may call it. Errors as for `POST /sessions`.
+
+## Project memory of an imported repository
+
+`POST /projects/{id}/memory` (as for `resync`; no body) -> `{"session": Session,
+"started": true}`. Starts a session that writes those of `docs/IDEA.md`,
+`REQUIREMENTS.md`, `STATUS.md` and `DECISIONS.md` that are missing or empty on the
+default branch, from the code and the documents there (D159). Its delivery is refused
+when it changes anything else, until a user writes to the session. While an earlier
+one has not come to its end that one is returned with `started` false; 409 when
+nothing is missing.
 
 ## Project chat
 

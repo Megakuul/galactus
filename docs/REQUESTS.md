@@ -22,11 +22,9 @@ owner can do is in [REAL.md](REAL.md); nothing here repeats that.
 Everything of the entries below that is not done, most useful first. Each is a
 piece of work of its own.
 
-1. [ ] **Live screen with input** (R9.3, "Testing support for all project
-   types"). See and control on the phone what a program or a game draws on a
-   machine. Start on Linux with a display of its own per job, delivered as a
-   preview; the design is in `docs/spikes/screen-streaming.md` and the parts are in
-   `internal/screencast`.
+1. [~] **Live screen with input** (R9.3, "Testing support for all project
+   types"). Done on Linux: `galactus run --display` and `galactus screen` (D158).
+   Missing: a display of their own for programs on macOS and Windows, and input there.
 2. [ ] **Secrets of a project** (R10.9, "deploying without questions"). Enter them
    in the console per project and cluster; the service gets them, no session, no
    repository and no log does.

@@ -122,7 +122,7 @@ What the trials found and what was changed:
 | How the working tree reaches nodes | Content-addressed manifest over HTTPS (`internal/wsync`): the node downloads only changed files, deletes what was removed, keeps build outputs and mtimes |
 | Windows package-manager fallback (R8.2) | `scoopfile.json` plus `.vsconfig` (D23); untested on Windows |
 | How many sessions per project, and conflicts | No limit. Each session has its own clone and branch; `galactus sync` brings in the default branch, conflicts are resolved by the agent before `galactus ship` |
-| Screen streaming technology | Decided in `docs/spikes/screen-streaming.md`; the parts are in `internal/screencast` and not connected (R9.3) |
+| Screen streaming technology | Decided in `docs/spikes/screen-streaming.md`; built (D158) |
 | Secrets projects need for tests | **Still open.** There is no secret store; `galactus run -e KEY=VALUE` passes values the agent already has |
 
 ## Console, ideas, sharing and Ask
@@ -1493,3 +1493,22 @@ the requests.
   while a brief was due, and was once it was filed.
 - The session tests that need bubblewrap ran on the server, inside a session.
 - **Not run:** Codex and Antigravity with real accounts.
+
+### Live screen (D158) and memory of imported repositories (D159): what was run
+
+- `TestScreen` in `internal/e2e` on `linus.laptop.nix`: galactusd, the helper and a
+  session as processes; a terminal window started with `run --display`, its picture
+  with `screenshot --job`, and the screen opened through login, control plane, tunnel
+  and preview address in Chromium, at the size of a desktop and of a phone. What was
+  typed there reached the program and showed on the picture. A stranger got 401, the
+  machine's own screen stayed closed, and nothing of the display was left after the
+  job. The session's agent was a stand-in, and the job ran without a container.
+- `internal/screencast` with the race detector on the same machine. It found that sway
+  outlived a killed helper where no session bus runs, because of the start script
+  Nix gives it; fixed.
+- Unit tests: the permission and its withdrawal while a stream is open, strong
+  isolation, who may open a machine's own screen, which machine gets the job, and
+  that a memory session delivers nothing but missing files.
+- The machine page, the Memory tab and the window for a new project were looked at in
+  headless Chromium, wide and as on a phone, against the demo server.
+- **Not run:** the machine's own screen on macOS and Windows, a real phone, NVIDIA.

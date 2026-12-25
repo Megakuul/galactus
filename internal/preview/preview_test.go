@@ -751,3 +751,22 @@ func TestHosts(t *testing.T) {
 		}
 	}
 }
+
+// The real screen of a machine never appears under the address of a job's
+// display, nor the other way round.
+func TestOwnScreenHasItsOwnAddress(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	e.job("j1", "n1")
+	job := e.create("n1", "j1", 1)
+	e.svc.Delete(ctx, job.ID)
+	own, err := e.svc.Create(ctx, core.Preview{NodeID: "n1", SessionID: "s1", Port: 1})
+	if err != nil || own.ID == job.ID {
+		t.Fatalf("%+v %v", own, err)
+	}
+	e.svc.Delete(ctx, own.ID)
+	e.job("j2", "n1")
+	if p := e.create("n1", "j2", 1); p.ID != job.ID {
+		t.Fatalf("the next program's screen got %s, want %s", p.ID, job.ID)
+	}
+}

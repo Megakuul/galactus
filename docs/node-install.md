@@ -776,8 +776,9 @@ default, and one restriction (`--isolation`, see
 
 ```sh
 galactus-node config                        # show what is allowed
-galactus-node config --allow-screenshots    # screenshots and screen streaming of the real display
-galactus-node config --allow-display        # Linux: container jobs may use your display session
+galactus-node config --allow-screenshots    # screenshots of the real display
+galactus-node config --live-screen=view     # the real display live for who manages this machine; =control to operate it, =off to end it
+galactus-node config --allow-display        # Linux: container jobs may use your display session (galactus run --real-display)
 galactus-node config --max-cores 8 --max-memory 16GiB   # caps on whatever the UI sets
 galactus-node config --allow-local-tunnels  # tunnels to this machine's own localhost ports
 galactus-node config --keep-awake           # Linux, macOS: no sleep while the helper runs (setup turns it on)
@@ -793,7 +794,12 @@ extra and isolates as with `strong` until it is fixed.
 
 Leave screenshots and display access off on a machine someone works at,
 and turn them on for dedicated test machines. On NixOS, use
-`services.galactus-node.allowScreenshots`.
+`services.galactus-node.allowScreenshots` and `liveScreen`.
+
+None of them is needed for `galactus run --display` on Linux: such a job gets a
+display of its own that shows only what it draws. The helper takes `sway` and
+`ffmpeg` from the PATH, or fetches them with Nix into its state directory at the
+first use.
 
 ## 7. Updating the helper
 
@@ -990,7 +996,7 @@ the node's page say why.
 - NVIDIA needs a CDI specification
   (`sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml`).
   `probe` lists the GPUs it found.
-- GUI jobs need `galactus-node config --allow-display`. Wayland is found
+- Jobs that use your own desktop (`--real-display`) need `galactus-node config --allow-display`. Wayland is found
   by itself. For X11, the service needs `DISPLAY`. Most desktops import it
   into the user manager at login. If yours does not, run
   `systemctl --user import-environment DISPLAY XAUTHORITY` in your session

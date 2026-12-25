@@ -80,6 +80,8 @@ tried for real).
 | 53 | Previews of jobs | partly | 2026-12-25: address created for a job on `thebeast`. Sessions may not open the control plane's addresses, so what the browser shows was not seen |
 | 54 | The look of the console, sounds, Safari, screen readers | built | Headless Chromium and Firefox against the demo server |
 | 55 | A session works out what is really wanted, and another agent checks it before delivery (D134) | partly | 2026-12-25: real Claude sessions with made-up accounts wrote the brief; one went through check and delivery. Not seen: on this installation, Codex, Antigravity, an objection that was fixed |
+| 56 | Programs with a window, watched and operated live (D158) | built | Through a whole control plane started for the test, on `linus.laptop.nix`, in Chromium. Not seen: this installation, a real phone, a job in a container, a machine's own screen |
+| 57 | A session writes the project memory of an imported repository (D159) | built | |
 
 ### Helpers on 2026-12-25, 22:08 UTC
 

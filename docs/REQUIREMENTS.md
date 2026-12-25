@@ -379,8 +379,9 @@ project.
 
 - **Wants:** The knowledge is in the project, not in a chat.
 - **Behaves:** `docs/` has IDEA, REQUIREMENTS, STATUS and DECISIONS. New
-  projects get them; in others the agent writes them when there is something to
-  keep.
+  projects get them. For an imported repository, or a project that lacks some, a
+  session writes the missing ones from the code and the documents, if you want;
+  it can change nothing else (D159).
 - **Proof:** A new session with another model says correctly what is done and
   what is next.
 - **Built:** yes. **Stand-ins:** yes. **For real:** yes for Galactus itself.
@@ -718,11 +719,12 @@ project.
   desktop programs and games live, with input.
 - **Proof:** A link on the phone shows the game that runs on the desktop, and a
   tap moves the figure.
-- **Built:** partly. **Stand-ins:** yes. **For real:** previews and logs yes,
-  screenshots no.
-- **Note:** **The live screen is missing.** Its parts exist
-  (`internal/screencast`), nothing uses them. A program on a machine that does
-  not share its screen cannot be pictured either. Open.
+- **Built:** yes on Linux, partly elsewhere. **Stand-ins:** yes. **For real:**
+  REAL.md, row 56.
+- **Note:** On Linux each program gets a display of its own, so nobody's screen is
+  shown (D158). On macOS and Windows there is none: a program is on the
+  machine's own screen, which its owner has to allow. Of that one only the
+  view works there, without input, and on Linux with GNOME or KDE not at all.
 
 ### R9.4 Previews are safe
 

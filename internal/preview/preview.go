@@ -35,6 +35,7 @@ import (
 
 	"github.com/megakuul/galactus/internal/config"
 	"github.com/megakuul/galactus/internal/core"
+	"github.com/megakuul/galactus/internal/proto"
 )
 
 const (
@@ -418,9 +419,14 @@ func (s *Service) Create(ctx context.Context, p core.Preview) (core.Preview, err
 	// is therefore kept per session and port: when the earlier preview is
 	// gone, the next one for the same session and port takes its ID.
 	// The ID is never the caller's to choose.
+	//
+	// Not so for the real screen of a machine: fewer people may see it than
+	// the display of a job, and it must not appear under an address that
+	// they have open.
 	p.ID = ""
 	rkey := reservationKey(p.SessionID, p.Port)
-	if r, ok := s.reserved[rkey]; ok && p.SessionID != "" {
+	keeps := p.SessionID != "" && (p.JobID != "" || p.Port != proto.ScreenPort)
+	if r, ok := s.reserved[rkey]; ok && keeps {
 		if _, inUse := s.previews[r.ID]; !inUse {
 			p.ID = r.ID
 		}
@@ -434,7 +440,7 @@ func (s *Service) Create(ctx context.Context, p core.Preview) (core.Preview, err
 			p.ID = id
 		}
 	}
-	if p.SessionID != "" {
+	if keeps {
 		if r, ok := s.reserved[rkey]; !ok || r.ID == p.ID {
 			if err := s.reserve(ctx, rkey, reservation{ID: p.ID, SessionID: p.SessionID, Port: p.Port, UsedAt: s.now().UTC()}); err != nil {
 				return core.Preview{}, err
