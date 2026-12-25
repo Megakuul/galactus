@@ -224,6 +224,7 @@ func TestSchedulerPick(t *testing.T) {
 		return n
 	}
 	ws := workspaceID(core.JobRequest{ProjectID: "p", SessionID: "s"})
+	desktop := func(n *core.Node) { n.Capabilities.OS, n.Capabilities.Displays = "darwin", []string{"quartz"} }
 
 	cases := []struct {
 		name   string
@@ -251,6 +252,13 @@ func TestSchedulerPick(t *testing.T) {
 				n.Capabilities.Displays, n.Capabilities.Isolation = []string{"x11"}, "container"
 				n.Capabilities.Owner = &proto.OwnerSettings{}
 			})}, needs: core.JobNeeds{Display: true}, want: "a"},
+		{name: "a display of its own before a faster machine's desktop", nodes: []core.Node{
+			node("a", 8, func(n *core.Node) { n.Capabilities.VirtualDisplay = true }), node("b", 16, desktop)}, needs: core.JobNeeds{Display: true}, want: "a"},
+		{name: "nobody's desktop while that machine is busy", nodes: []core.Node{
+			node("a", 8, func(n *core.Node) { n.Capabilities.VirtualDisplay = true }), node("b", 16, desktop)}, busy: map[string]float64{"a": 8}, needs: core.JobNeeds{Display: true}, want: ""},
+		{name: "the desktop when it is named", nodes: []core.Node{
+			node("a", 8, func(n *core.Node) { n.Capabilities.VirtualDisplay = true }), node("b", 16, desktop)}, needs: core.JobNeeds{Display: true, OS: "darwin"}, want: "b"},
+		{name: "the desktop when there is nothing else", nodes: []core.Node{node("b", 16, desktop)}, needs: core.JobNeeds{Display: true}, want: "b"},
 		{name: "mains beats synced", nodes: []core.Node{
 			node("a", 8, func(n *core.Node) { n.Load.OnBattery = true }), node("b", 16, nil)}, synced: "a", want: "b"},
 		{name: "paused is skipped", nodes: []core.Node{

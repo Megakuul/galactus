@@ -404,12 +404,28 @@ const (
 	fitOK
 )
 
+// wrongScreenLocked reports whether a job that asks for a display would open
+// its windows on the desktop of whoever uses n, although a machine is up that
+// gives it a display of its own. Naming a system or a machine overrules it.
+func (s *Service) wrongScreenLocked(j *job, n core.Node) bool {
+	needs := j.req.Needs
+	if !needs.Display || needs.RealDisplay || needs.OS != "" || needs.Node != "" || n.Capabilities.VirtualDisplay {
+		return false
+	}
+	for _, o := range s.nodes {
+		if o.conn != nil && !o.node.Limits.Paused && o.node.Capabilities.VirtualDisplay && !j.denied(o.node) && !j.barred[o.node.ID] && len(mismatches(o.node, needs)) == 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // fitLocked classifies a node for a job. The candidate is only filled for
 // fitOK.
 func (s *Service) fitLocked(j *job, ns *nodeState) (nodeFit, candidate) {
 	n := ns.node
 	switch {
-	case j.denied(n) || !pinned(n, j.req.Needs.Node) || len(mismatches(n, j.req.Needs)) > 0:
+	case j.denied(n) || !pinned(n, j.req.Needs.Node) || len(mismatches(n, j.req.Needs)) > 0 || s.wrongScreenLocked(j, n):
 		return fitNever, candidate{}
 	case j.barred[n.ID]:
 		return fitBarred, candidate{}
@@ -566,7 +582,7 @@ func (s *Service) explainJobLocked(nodes []core.Node, j *job) error {
 // end, must leave enough room.
 func (s *Service) reservableLocked(j *job, ns *nodeState) bool {
 	n := ns.node
-	if ns.conn == nil || n.Limits.Paused || j.barred[n.ID] || j.denied(n) || !pinned(n, j.req.Needs.Node) || len(mismatches(n, j.req.Needs)) > 0 {
+	if ns.conn == nil || n.Limits.Paused || j.barred[n.ID] || j.denied(n) || !pinned(n, j.req.Needs.Node) || len(mismatches(n, j.req.Needs)) > 0 || s.wrongScreenLocked(j, n) {
 		return false
 	}
 	// What the machine will have once its jobs are gone.

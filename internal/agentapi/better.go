@@ -105,6 +105,8 @@ func betterThan(nodes []core.Node, jr core.JobRequest) (core.Node, string) {
 		switch {
 		case chosen(n, jr.Needs):
 			have = max(have, p)
+		case open.Display && !open.RealDisplay && !n.Capabilities.VirtualDisplay:
+			// Its windows would be on somebody's desktop.
 		// Without a measurement there is nothing to claim.
 		case n.Capabilities.CPU.Speed == 0 || len(mismatches(n, open)) > 0:
 		case p > best || p == best && p > 0 && cmp.Less(n.Name, top.Name):

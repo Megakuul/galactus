@@ -1,12 +1,14 @@
 package runner
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -171,5 +173,44 @@ func TestBwrapRefusals(t *testing.T) {
 		if _, err := detectLaunchers(&c.cfg); err == nil {
 			t.Errorf("%s: containers promised", name)
 		}
+	}
+}
+
+// TestContainerDisplay: a job sees the socket of its own display at its path, can
+// write to it, and sees nothing else of the directory it is in.
+func TestContainerDisplay(t *testing.T) { inContainers(t, containerDisplay) }
+
+func containerDisplay(t *testing.T, r *Runner) {
+	dir := t.TempDir()
+	var closed atomic.Bool
+	for _, name := range []string{"wayland-1", "sway-ipc.sock"} {
+		ln, err := net.Listen("unix", filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer ln.Close()
+	}
+	r.cfg.VirtualDisplay = func(_ context.Context, jobID string, _ func(string)) (*JobDisplay, error) {
+		sock := filepath.Join(dir, "wayland-1")
+		return &JobDisplay{Env: map[string]string{"WAYLAND_DISPLAY": sock}, Mounts: []string{sock}, Close: func() { closed.Store(true) }}, nil
+	}
+	rec := newRecorder()
+	spec := sh("d", `[ -S "$WAYLAND_DISPLAY" ] && [ -w "$WAYLAND_DISPLAY" ] && echo SOCKET; ls "$(dirname "$WAYLAND_DISPLAY")"`)
+	spec.Display = true
+	if err := r.Start(spec, rec); err != nil {
+		t.Fatal(err)
+	}
+	e := rec.wait(t, "d", time.Minute)
+	if out := rec.output("d", "stdout"); out != "SOCKET\nwayland-1\n" {
+		t.Errorf("%+v %q %q", e, out, rec.output("d", "stderr"))
+	}
+	if !closed.Load() {
+		t.Error("the display outlived its job")
+	}
+	// Asking for the real one is another matter.
+	spec.JobID, spec.RealDisplay = "r", true
+	r.Start(spec, rec)
+	if e := rec.wait(t, "r", time.Minute); e.Reason != ReasonStartFailed || !strings.Contains(e.Error, FlagDisplay) {
+		t.Errorf("the real display without its owner's word: %+v", e)
 	}
 }
