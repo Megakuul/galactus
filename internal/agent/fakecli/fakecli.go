@@ -994,7 +994,12 @@ func (f *fake) claude() int {
 					return
 				}
 			}
-			os.Exit(0) // stdin closed mid-turn
+			if !hasInFormat {
+				// One question, whose input ends with it: the CLI works on
+				// until it is killed. The limit is for one nobody kills.
+				time.Sleep(10 * time.Minute)
+			}
+			os.Exit(0) // stdin closed mid-turn: whoever ran it is gone
 		}
 		res := f.turn(claudeSink{f}, prompt, wait)
 		if res == done && f.marker("fake-run-hooks") {

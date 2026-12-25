@@ -261,7 +261,19 @@ func (h *harness) begin(ctx context.Context, id, q, seen string) (ended chan err
 	case <-time.After(20 * time.Second):
 		h.t.Fatal("no answer")
 	}
+	h.stillWorking(ended)
 	return ended
+}
+
+// stillWorking makes sure that what is interrupted next is really under way,
+// and not an agent that has just ended.
+func (h *harness) stillWorking(ended <-chan error) {
+	h.t.Helper()
+	select {
+	case err := <-ended:
+		h.t.Fatalf("ended by itself: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
 }
 
 func (h *harness) waitAnswer(ctx context.Context) core.Chat {

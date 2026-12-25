@@ -53,6 +53,7 @@ func TestAsideSurvivesRestart(t *testing.T) {
 			})
 		}()
 		<-begun
+		h.stillWorking(ended)
 		h.shutdown(h.m)
 		if err := <-ended; !errors.Is(err, core.ErrRestarting) {
 			t.Fatalf("the window heard %v", err)
