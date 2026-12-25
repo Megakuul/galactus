@@ -842,7 +842,10 @@ Since 2026-12-25 each address is asked the way a certificate authority asks
 (D131, `internal/deploy/reach.go`):
 
 - What the state is for proxies, closed ports, private addresses and a server
-  without IPv6: `internal/deploy/dns_test.go`, `reach_test.go`.
+  without IPv6: `internal/deploy/dns_test.go`, `reach_test.go`,
+  also for **Check** on a domain of the user's own, which asks the same.
+- The list with a domain behind a proxy: headless Chromium against the demo server,
+  wide and phone-sized.
 - On the virtual servers of `checks.cluster`: a domain that points to a server, with
   its proxy running and stopped.
 - By hand, the generated Caddyfile in a real Caddy, with Pebble as the authority
