@@ -241,7 +241,8 @@ type Manager struct {
 	orphans map[string][]core.Session
 	// leftJobs are the jobs on machines a restart found, by session.
 	leftJobs map[string][]core.Job
-	// handoffs are those a restart cut off, being made again (handoff.go).
+	// handoffs are those under way, and those a restart cut off, which are
+	// made again (handoff.go).
 	handoffs map[string]*pendingHandoff
 	// unpushed are the sessions whose push a restart cut off (autopush.go).
 	unpushed []string
@@ -1187,7 +1188,8 @@ type sessionMeta struct {
 	// that successor until it has (handoff.go).
 	Handoff  *core.HandoffTarget `json:"handoff,omitempty"`
 	Arriving bool                `json:"arriving,omitempty"`
-	// Unpushed: an automatic push was begun and has not ended (autopush.go).
+	// Unpushed: an automatic push has not got through and is not given up
+	// (autopush.go).
 	Unpushed bool `json:"unpushed,omitempty"`
 	// Taken are the IDs of the latest messages that clients may send again.
 	Taken []string `json:"taken,omitempty"`

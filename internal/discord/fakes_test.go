@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -53,6 +54,7 @@ type fakeAPI struct {
 	followups []*dg.WebhookParams
 	commands  []*dg.ApplicationCommand
 	opened    bool
+	history   []*dg.Message // what the user wrote, as Discord keeps it
 }
 
 func newFakeAPI() *fakeAPI {
@@ -90,6 +92,43 @@ func (f *fakeAPI) GuildChannels(guildID string) ([]*dg.Channel, error) {
 			out = append(out, &cc)
 		}
 	}
+	return out, nil
+}
+
+func (f *fakeAPI) Listened(string, string) ([]*dg.Channel, error) {
+	if f.down.Load() {
+		return nil, errors.New("discord is down")
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := []*dg.Channel{{ID: "dm-user", Type: dg.ChannelTypeDM}}
+	for _, c := range f.channels {
+		cc := *c
+		out = append(out, &cc)
+	}
+	for _, c := range out {
+		for _, m := range f.history {
+			if m.ChannelID == c.ID {
+				c.LastMessageID = m.ID
+			}
+		}
+	}
+	return out, nil
+}
+
+// MessagesAfter answers as Discord does: newest first, without the guild.
+func (f *fakeAPI) MessagesAfter(channelID, after string, limit int) ([]*dg.Message, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []*dg.Message
+	for _, m := range f.history {
+		if m.ChannelID == channelID && idNumber(m.ID) > idNumber(after) && len(out) < limit {
+			cc := *m
+			cc.GuildID = ""
+			out = append(out, &cc)
+		}
+	}
+	slices.Reverse(out)
 	return out, nil
 }
 

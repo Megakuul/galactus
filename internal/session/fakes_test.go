@@ -953,6 +953,8 @@ func (h *harness) marker(_, name string) {
 	os.WriteFile(filepath.Join(h.root, "markers", name), nil, 0o644)
 }
 
+func (h *harness) unmark(_, name string) { os.Remove(filepath.Join(h.root, "markers", name)) }
+
 // deltas returns the streaming events published for a session so far.
 func (h *harness) deltas(id string) []core.Event {
 	var out []core.Event

@@ -3,8 +3,13 @@ package discord
 import (
 	"context"
 	"encoding/json"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
+
+	dg "github.com/bwmarrin/discordgo"
 
 	"github.com/megakuul/galactus/internal/core"
 )
@@ -69,5 +74,81 @@ func TestCatchUp(t *testing.T) {
 		if inbox != 1 {
 			t.Fatalf("%d notices about the login", inbox)
 		}
+	}
+}
+
+// What the user writes while the bot is away is handled when it is back, once
+// and in order; what is older than the bot, or somebody else's, is not.
+func TestMessagesWrittenMeanwhile(t *testing.T) {
+	h := newHarness(t)
+	h.sync()
+	ctx := context.Background()
+	h.bot.handleBus(ctx, ev("s1", 1, core.EventState, map[string]string{"state": "idle"}))
+	project, thread := h.kv(nsProjectChan, "proj1"), h.kv(nsSessionThread, "s1")
+	if thread == "" {
+		t.Fatal("no thread")
+	}
+	n := uint64(0)
+	write := func(channel, text string) *dg.Message {
+		n++
+		m := h.userMsg(channel, text)
+		m.ID = strconv.FormatUint(snowflake(h.now())+n, 10)
+		if channel == "dm-user" {
+			m.GuildID = ""
+		}
+		h.api.history = append(h.api.history, m)
+		return m
+	}
+	write(project, "from before the bot")
+	h.advance(time.Second)
+	h.bot.readMissed(ctx)
+
+	h.advance(time.Hour)
+	h.bot.onMessage(write(project, "live"))
+	write(project, "missed one")
+	write(project, "missed two")
+	write("dm-user", "by dm")
+	write(thread, "to the agent")
+	write(project, "a stranger").Author.ID = "somebody"
+	h.api.down.Store(true)
+	h.bot = h.newBot()
+	h.bot.readMissed(ctx)
+	h.api.down.Store(false)
+	for range 3 { // Discord was down at first; then restarts
+		h.bot = h.newBot()
+		h.bot.readMissed(ctx)
+		h.advance(time.Hour)
+	}
+	var ideas []string
+	for _, i := range h.inbox.ideas {
+		ideas = append(ideas, i.Text)
+	}
+	slices.Sort(ideas)
+	if got := strings.Join(ideas, ", "); got != "by dm, live, missed one, missed two" {
+		t.Errorf("ideas: %s", got)
+	}
+	if got := strings.Join(h.sessions.sent, ", "); strings.Count(got, "to the agent") != 1 {
+		t.Errorf("sent: %s", got)
+	}
+	if left, _ := h.store.KVList(ctx, nsHandled); len(left) != 0 {
+		t.Errorf("remembered for ever: %v", left)
+	}
+}
+
+// More than Discord hands out at once.
+func TestManyMessagesWrittenMeanwhile(t *testing.T) {
+	h := newHarness(t)
+	h.sync()
+	ctx := context.Background()
+	h.bot.readMissed(ctx)
+	h.advance(time.Hour)
+	for i := range 2*messagePage + 5 {
+		m := h.userMsg(h.kv(nsProjectChan, "proj1"), "idea "+strconv.Itoa(i))
+		m.ID = strconv.FormatUint(snowflake(h.now())+uint64(i), 10)
+		h.api.history = append(h.api.history, m)
+	}
+	h.bot.readMissed(ctx)
+	if len(h.inbox.ideas) != 2*messagePage+5 || h.inbox.ideas[messagePage].Text != "idea "+strconv.Itoa(messagePage) {
+		t.Errorf("%d ideas", len(h.inbox.ideas))
 	}
 }

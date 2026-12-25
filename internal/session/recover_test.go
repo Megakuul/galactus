@@ -175,13 +175,15 @@ func TestHandoffOverRestart(t *testing.T) {
 	}
 	t.Run("while the old agent writes", func(t *testing.T) {
 		h, old := begin(t)
+		h.marker("claude-a", "fake-slow-handover") // it writes until the shutdown
 		ended := make(chan error, 1)
 		go func() { _, err := h.m.Handoff(ctx, old.ID, to); ended <- err }()
 		h.waitEvent(old.ID, 0, core.EventState, "asking this agent to write down")
 		h.shutdown(h.m)
-		if err := <-ended; err != nil && !errors.Is(err, core.ErrRestarting) {
+		if err := <-ended; !errors.Is(err, core.ErrRestarting) {
 			t.Fatalf("the browser heard %v", err)
 		}
+		h.unmark("claude-a", "fake-slow-handover")
 		h.open()
 		check(t, h, old)
 	})
@@ -208,6 +210,45 @@ func TestHandoffOverRestart(t *testing.T) {
 		h.open()
 		check(t, h, old)
 	})
+}
+
+// A handoff whose answer the browser never got: asked for again, during it or
+// after its end, it is not made twice.
+func TestHandoffAskedAgain(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	to := core.HandoffTarget{AccountID: "claude-b"}
+	old := h.start(core.StartSession{Prompt: "say:one"})
+	h.waitState(old.ID, core.SessionIdle)
+	h.marker("claude-a", "fake-slow-handover")
+	type result struct {
+		s   core.Session
+		err error
+	}
+	got := make(chan result, 2)
+	ask := func(c context.Context) { s, err := h.m.Handoff(c, old.ID, to); got <- result{s, err} }
+	go ask(ctx)
+	h.waitEvent(old.ID, 0, core.EventState, "asking this agent to write down")
+	gone, leave := context.WithCancel(ctx)
+	leave()
+	ask(gone)
+	if r := <-got; !errors.Is(r.err, context.Canceled) {
+		t.Errorf("a page that left: %v", r.err)
+	}
+	if _, err := h.m.Handoff(ctx, old.ID, core.HandoffTarget{Model: "other"}); !errors.Is(err, core.ErrConflict) {
+		t.Errorf("somewhere else meanwhile: %v", err)
+	}
+	go ask(ctx)
+	h.unmark("claude-a", "fake-slow-handover")
+	a, b := <-got, <-got
+	h.shutdown(h.m)
+	h.open()
+	c, err := h.m.Handoff(ctx, old.ID, to)
+	if a.err != nil || b.err != nil || err != nil || a.s.ID != b.s.ID || a.s.ID != c.ID {
+		t.Errorf("%+v\n%+v\n%+v %v", a, b, c, err)
+	}
+	if _, err := h.m.Handoff(ctx, old.ID, core.HandoffTarget{Model: "other"}); !errors.Is(err, core.ErrConflict) {
+		t.Errorf("somewhere else afterwards: %v", err)
+	}
 }
 
 // What a CLI takes with it when it dies is started again.
@@ -245,6 +286,22 @@ func TestPushOverRestart(t *testing.T) {
 	if n := h.count(s.ID, core.EventUser, ""); n != 1 {
 		t.Errorf("%d turns", n)
 	}
+}
+
+// GitHub is down, and galactusd ends before the next try.
+func TestFailedPushOverRestart(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	pp := &pushingProjects{fakeProjects: h.projects}
+	pp.answer(core.PushResult{}, errors.New("github is down"))
+	h.projectsDep = pp
+	h.shutdown(h.m)
+	h.open()
+	s := h.start(core.StartSession{Prompt: "say:one"})
+	h.waitEvent(s.ID, 0, core.EventState, "could not be pushed")
+	h.shutdown(h.m)
+	pp.answer(core.PushResult{Branch: "work/x", Commits: 2}, nil)
+	h.open()
+	h.waitEvent(s.ID, 0, core.EventState, "pushed 2 commit(s) to work/x")
 }
 
 // A request that is sent again starts and sends nothing twice, also when a

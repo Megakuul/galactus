@@ -1301,6 +1301,11 @@ thread with answer buttons, and deployments are posted. Slash commands
 cover ideas, new sessions, handoff, usage, digests, quiet hours,
 deployments, rollbacks and node limits.
 
+What you write while Galactus restarts or is offline is read when it is back,
+within about five minutes and up to seven days later, and handled once. A
+button or a slash command is not: Discord tells you at once that it failed;
+use it again.
+
 **It has never been run against real Discord**, only against a fake API.
 
 ## 14. Notifications

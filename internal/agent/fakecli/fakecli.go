@@ -542,6 +542,11 @@ func (f *fake) turn(s sink, prompt string, wait func()) outcome {
 		os.WriteFile("docs/STATUS.md", []byte(fmt.Sprintf("# Status\n\nupdated by the fake %s in turn %d at %s\n", f.kind, n, time.Now().Format(time.RFC3339Nano))), 0o644)
 		s.tool("write_file", obj{"path": "docs/STATUS.md"}, "wrote docs/STATUS.md")
 	}
+	if handoverPath.MatchString(prompt) {
+		for f.marker("fake-slow-handover") {
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
 	if m := handoverPath.FindStringSubmatch(prompt); m != nil && !f.marker("fake-ignore-memory") {
 		os.WriteFile(m[1], []byte(fmt.Sprintf("handover by the fake %s in turn %d\n", f.kind, n)), 0o644)
 		s.tool("write_file", obj{"path": m[1]}, "wrote the handover")

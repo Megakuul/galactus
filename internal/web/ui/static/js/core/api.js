@@ -164,6 +164,9 @@ const get = (p, o) => request('GET', p, undefined, o);
 const post = (p, b, o) => request('POST', p, b === undefined ? {} : b, o);
 /** A POST that creates something: sent again, it creates nothing new. */
 const create = (p, b) => post(p, b, { key: requestKey() });
+/** A POST that sets a state: a second one finds it set. Not for an interrupt,
+ * which could hit the turn after the one that was meant. */
+const setting = create;
 const put = (p, b, o) => request('PUT', p, b, o);
 const patch = (p, b, o) => request('PATCH', p, b, o);
 const del = (p, o) => request('DELETE', p, undefined, o);
@@ -273,7 +276,7 @@ export const users = {
   update: (id, fields) => patch(`/users/${e(id)}`, fields),
   remove: (id) => del(`/users/${e(id)}`),
   /** Lets a user back in whom the guard blocked; asks for a passkey confirmation. */
-  unblock: (id) => post(`/users/${e(id)}/unblock`),
+  unblock: (id) => setting(`/users/${e(id)}/unblock`),
   /** A one-time link to a new passkey for a user who lost theirs: {invite, token, url}; asks for a passkey confirmation. */
   passkeyLink: (id) => post(`/users/${e(id)}/passkey-link`),
 };
@@ -333,7 +336,7 @@ export const projects = {
   stopChat: (id) => del(`/projects/${e(id)}/chat/answer`),
   clearChat: (id) => del(`/projects/${e(id)}/chat`),
   /** Has a session check everything ever asked for in the project: {session, started}; not started when one is still at it. */
-  resync: (id) => post(`/projects/${e(id)}/resync`),
+  resync: (id) => setting(`/projects/${e(id)}/resync`),
 };
 
 /** An audience profile with the instructions agents are given for it: {profile, instructions}. */
@@ -372,7 +375,7 @@ export const backups = {
   set: (kind, body) => put(`/settings/backups/${e(kind)}`, body),
   remove: (kind) => del(`/settings/backups/${e(kind)}`),
   /** The recovery password of the backup of Galactus itself is kept elsewhere. */
-  confirm: () => post('/settings/backups/state/confirm'),
+  confirm: () => setting('/settings/backups/state/confirm'),
   /** {ok, message}, also when the storage does not answer. */
   test: (kind) => post(`/settings/backups/${e(kind)}/test`),
   run: (kind) => post(`/settings/backups/${e(kind)}/run`),
@@ -407,8 +410,8 @@ export const sessions = {
   unqueue: (id, messageID) => del(`/sessions/${e(id)}/queue/${e(messageID)}`),
   interrupt: (id) => post(`/sessions/${e(id)}/interrupt`),
   /** Answers when the pause is under way; the state becomes "paused" once the agent wrote its status. */
-  pause: (id) => post(`/sessions/${e(id)}/pause`),
-  resume: (id) => post(`/sessions/${e(id)}/resume`),
+  pause: (id) => setting(`/sessions/${e(id)}/pause`),
+  resume: (id) => setting(`/sessions/${e(id)}/resume`),
   /** Whether the session continues by itself after a usage limit: {on}. */
   autoResume: (id, o) => get(`/sessions/${e(id)}/auto-resume`, o),
   setAutoResume: (id, on) => put(`/sessions/${e(id)}/auto-resume`, { on }),
@@ -432,7 +435,7 @@ export const sessions = {
   setFollowUps: (settings) => put('/sessions/follow-ups', settings),
   remove: (id) => del(`/sessions/${e(id)}`),
   /** target: {account_id, model, effort}; an empty model keeps the current one. */
-  handoff: (id, target) => post(`/sessions/${e(id)}/handoff`, target),
+  handoff: (id, target) => create(`/sessions/${e(id)}/handoff`, target),
   /**
    * Delivers the session's commits as its project is set up: {mode, commit,
    * branch, url?, unchanged?}, and for a pull request {pr, number, title}.
@@ -496,10 +499,10 @@ export const ideas = {
   /** body: the choices of a session; prompt and files replace the idea's own. */
   start: (id, body) => create(`/ideas/${e(id)}/start`, body).then(sounding('signature')),
   prioritize: (id, priority) => put(`/ideas/${e(id)}/priority`, { priority }),
-  move: (id, projectID) => post(`/ideas/${e(id)}/move`, { project_id: projectID || '' }),
-  hold: (id, hold) => post(`/ideas/${e(id)}/hold`, { hold }),
+  move: (id, projectID) => setting(`/ideas/${e(id)}/move`, { project_id: projectID || '' }),
+  hold: (id, hold) => setting(`/ideas/${e(id)}/hold`, { hold }),
   /** Marks an idea that was started as done, or takes that back. */
-  done: (id, done) => post(`/ideas/${e(id)}/done`, { done }),
+  done: (id, done) => setting(`/ideas/${e(id)}/done`, { done }),
   auto: (o) => get('/ideas/auto', o),
   setAuto: (settings) => put('/ideas/auto', settings),
 };
@@ -512,13 +515,13 @@ export const accounts = {
   list: (o) => list('/accounts', o),
   add: (provider, label) => post('/accounts', { provider, label }),
   remove: (id) => del(`/accounts/${e(id)}`),
-  setDisabled: (id, disabled) => post(`/accounts/${e(id)}/disabled`, { disabled }),
+  setDisabled: (id, disabled) => setting(`/accounts/${e(id)}/disabled`, { disabled }),
   /** The percentage of every usage limit that Galactus leaves to the owner. */
-  setHeadroom: (id, percent) => post(`/accounts/${e(id)}/headroom`, { percent }),
+  setHeadroom: (id, percent) => setting(`/accounts/${e(id)}/headroom`, { percent }),
   /** The size of the plan in multiples of the smallest paid one; 0 takes it from the plan. */
-  setSize: (id, size) => post(`/accounts/${e(id)}/size`, { size }),
+  setSize: (id, size) => setting(`/accounts/${e(id)}/size`, { size }),
   /** Starts each next 5-hour window right after the last one ended. */
-  setKeepWindow: (id, on) => post(`/accounts/${e(id)}/keep-window`, { on }),
+  setKeepWindow: (id, on) => setting(`/accounts/${e(id)}/keep-window`, { on }),
   loginURL: (id, cols, rows) => wsURL(`/accounts/${e(id)}/login?cols=${cols}&rows=${rows}`),
   /** Asks the account's CLI for its plan, models and usage now; resolves to the account. */
   check: (id) => post(`/accounts/${e(id)}/check`),
@@ -592,11 +595,11 @@ export const clusters = {
   dns: (id, o) => get(`/clusters/${e(id)}/dns`, o),
   audit: (id, limit, o) => list(`/clusters/${e(id)}/audit` + qs({ limit }), o),
   join: (id, req) => post(`/clusters/${e(id)}/machines`, req),
-  drain: (machineID, on) => post(`/clusters/machines/${e(machineID)}/drain`, { drain: on }),
+  drain: (machineID, on) => setting(`/clusters/machines/${e(machineID)}/drain`, { drain: on }),
   removeMachine: (machineID) => del(`/clusters/machines/${e(machineID)}`),
   move: (serviceID, req) => create(`/clusters/services/${e(serviceID)}/move`, req),
   setFailover: (serviceID, minutes) => put(`/clusters/services/${e(serviceID)}/failover`, { minutes }),
-  publish: (serviceID, on) => post(`/clusters/services/${e(serviceID)}/publish`, { public: on }),
+  publish: (serviceID, on) => setting(`/clusters/services/${e(serviceID)}/publish`, { public: on }),
   /** Looks at a domain from outside; it can take most of a minute. */
   check: (serviceID, domain, o) => post(`/clusters/services/${e(serviceID)}/check`, { domain }, o),
   reissue: (serviceID, domain) => post(`/clusters/services/${e(serviceID)}/certificate`, { domain }),
@@ -609,8 +612,8 @@ export const clusters = {
 
 export const push = {
   key: () => get('/push/key'),
-  subscribe: (sub) => post('/push/subscribe', sub),
-  unsubscribe: (endpoint) => post('/push/unsubscribe', { endpoint }),
+  subscribe: (sub) => setting('/push/subscribe', sub),
+  unsubscribe: (endpoint) => setting('/push/unsubscribe', { endpoint }),
 };
 
 export const EVENTS_URL = BASE + '/events';

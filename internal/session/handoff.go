@@ -97,36 +97,91 @@ const handoffAbortedPrompt = "Your last turn was interrupted for a handoff to an
 // and the next galactusd makes the handoff again, or finishes one whose
 // successor has taken over. A caller that asks again then gets its result.
 func (m *Manager) Handoff(ctx context.Context, sessionID string, to core.HandoffTarget) (core.Session, error) {
-	if s, err, ok := m.handedOff(ctx, sessionID, to); ok {
-		return s, err
+	p := &pendingHandoff{to: to, live: true, done: make(chan struct{})}
+	for {
+		if s, err, ok := m.handedOff(ctx, sessionID, to); ok {
+			return s, err
+		}
+		m.mu.Lock()
+		other := m.handoffs[sessionID]
+		free := other == nil || other.over()
+		if free {
+			m.handoffs[sessionID] = p
+		}
+		m.mu.Unlock()
+		if free || other.to != to {
+			break // the last is refused by m.handoff
+		}
 	}
-	return m.handoff(ctx, sessionID, to)
+	p.next, p.err = m.handoff(ctx, sessionID, to)
+	m.mu.Lock()
+	if m.handoffs[sessionID] == p {
+		delete(m.handoffs, sessionID)
+	}
+	close(p.done)
+	m.mu.Unlock()
+	return p.next, p.err
 }
 
-// pendingHandoff is a handoff a restart cut off. done is closed when it has
-// been made again; next and err are valid then.
+// pendingHandoff is a handoff under way (live), or one a restart cut off. done
+// is closed when it has been made, or made again; next and err are valid then.
 type pendingHandoff struct {
 	to   core.HandoffTarget
+	live bool
 	done chan struct{}
 	next core.Session
 	err  error
 }
 
-// handedOff returns the result of a handoff that a restart cut off, if this
-// is the one that is asked for again.
+func (p *pendingHandoff) over() bool {
+	select {
+	case <-p.done:
+		return true
+	default:
+		return false
+	}
+}
+
+// handedOff returns the result of a handoff that is under way, done, or was cut
+// off by a restart, if this is the one that is asked for again: the answer to
+// the first request may have been lost.
 func (m *Manager) handedOff(ctx context.Context, sessionID string, to core.HandoffTarget) (core.Session, error, bool) {
 	m.mu.Lock()
 	p := m.handoffs[sessionID]
 	m.mu.Unlock()
 	if p == nil || p.to != to {
-		return core.Session{}, nil, false
+		return m.successor(ctx, sessionID, to)
 	}
 	select {
 	case <-p.done:
-		return p.next, p.err, p.err == nil
+		return p.next, p.err, p.err == nil || p.live
 	case <-ctx.Done():
 		return core.Session{}, ctx.Err(), true
 	}
+}
+
+// successor finds the session that has taken over a closed one, if it is what
+// to asks for.
+func (m *Manager) successor(ctx context.Context, sessionID string, to core.HandoffTarget) (core.Session, error, bool) {
+	none := core.Session{}
+	old, err := m.deps.Store.GetSession(ctx, sessionID)
+	if err != nil || old.State != core.SessionClosed {
+		return none, nil, false
+	}
+	all, err := m.deps.Store.ListSessions(ctx, old.ProjectID)
+	if err != nil {
+		return none, nil, false
+	}
+	for _, s := range all {
+		if s.HandoffFrom != sessionID || s.AccountID != firstNonEmpty(to.AccountID, old.AccountID) || to.Model != "" && s.Model != to.Model || to.Effort != "" && s.Effort != to.Effort {
+			continue
+		}
+		// One that never took over was closed for it.
+		if meta, err := m.loadMeta(ctx, s.ID); err == nil && !meta.Arriving {
+			return s, nil, true
+		}
+	}
+	return none, nil, false
 }
 
 // recoverHandoffs finds the handoffs a restart cut off. Where the successor

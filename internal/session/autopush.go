@@ -77,14 +77,16 @@ func (r *run) autoPush() {
 		repeated := r.pushSaid != "" && r.pushSaid == said
 		if err == nil {
 			r.pushTries = 0
-		} else if stop.Err() == nil && !closed && r.pushTries < len(pushWaits) {
+		}
+		later := err != nil && stop.Err() == nil && !closed && r.pushTries < len(pushWaits)
+		if later {
 			// GitHub or the way there may be down; the next turn may be far.
 			time.AfterFunc(pushWaits[r.pushTries], r.autoPush)
 			r.pushTries++
 		}
 		r.mu.Unlock()
-		if stop.Err() == nil {
-			r.setUnpushed(false) // else the next galactusd pushes
+		if stop.Err() == nil && !later {
+			r.setUnpushed(false) // else the next galactusd pushes, should this one end before
 		}
 		// The same obstacle is told once, not after every turn.
 		if closed || repeated || stop.Err() != nil {

@@ -127,6 +127,7 @@ type Bot struct {
 	readyCh        chan struct{}
 	commandsSet    atomic.Bool
 	syncInProgress atomic.Bool
+	takeMu         sync.Mutex // one message at a time (inbound.go)
 
 	// Only touched by the Run loop goroutine.
 	turns map[string]*turn
@@ -232,9 +233,11 @@ func (b *Bot) Run(ctx context.Context) error {
 			return nil
 		case <-b.readyCh:
 			b.sync(ctx)
+			b.readMissed(ctx)
 			b.catchUp(ctx)
 		case <-tick.C:
 			b.sync(ctx)
+			b.readMissed(ctx)
 			b.catchUp(ctx)
 		case <-timer.C:
 			b.timers(ctx)
@@ -332,11 +335,7 @@ func (b *Bot) onReady() {
 }
 
 func (b *Bot) onMessage(m *dg.Message) {
-	if !b.allowedMessage(m) {
-		return
-	}
-	b.touch()
-	b.handleMessage(m)
+	b.take(m) // else readMissed does
 }
 
 func (b *Bot) onInteraction(i *dg.Interaction) {

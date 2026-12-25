@@ -30,6 +30,8 @@ with the same data; agents, machines and servers are stand-ins.
 | Installations: running, ended meanwhile, waiting for their turn | `TestMachineInstallSurvivesRestart`, `TestMachineInstallsSurviveRestart` |
 | Backup of the state and its trial | `internal/backup`: `TestStateBackupCutOff`, `TestTrialFindsDamage` |
 | Push and Discord: what happened meanwhile is told once | `push_told_test.go`, `catchup_test.go` |
+| Discord: what the user wrote meanwhile is handled once | `TestMessagesWrittenMeanwhile`, `TestManyMessagesWrittenMeanwhile` |
+| A handoff whose answer got lost; a push that waits for its next try | `TestHandoffAskedAgain`, `TestFailedPushOverRestart` |
 | Requests of an open page | `api.test.mjs` |
 
 Whole system, with orderly stops and `SIGKILL` (`internal/e2e`, `TestRestart`): passes on

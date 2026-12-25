@@ -369,15 +369,18 @@ func (b *Bot) reconcileQuestions(ctx context.Context) error {
 }
 
 // answerByReply handles a message that replies to a question message.
-func (b *Bot) answerByReply(ctx context.Context, m *dg.Message, qid string) {
+func (b *Bot) answerByReply(ctx context.Context, m *dg.Message, qid string) bool {
 	text := strings.TrimSpace(m.Content)
 	if text == "" {
-		return
+		return true
 	}
 	q, err := b.deps.Inbox.Get(ctx, qid)
+	if b.later(err) {
+		return false
+	}
 	if err != nil {
 		b.reply(m, "⚠️ Could not load the question: "+err.Error())
-		return
+		return true
 	}
 	if b.questionModeOf(ctx, q) == modeNumbered {
 		if n, err := strconv.Atoi(text); err == nil && n >= 1 && n <= len(q.Options) {
@@ -385,18 +388,22 @@ func (b *Bot) answerByReply(ctx context.Context, m *dg.Message, qid string) {
 		}
 	}
 	q, conflict, err := b.answer(ctx, qid, text)
+	if b.later(err) {
+		return false
+	}
 	if err != nil {
 		b.reply(m, "⚠️ Could not answer: "+err.Error())
-		return
+		return true
 	}
 	if err := b.markAnswered(ctx, q); err != nil {
 		b.log.Warn("mark answered", "id", qid, "err", err)
 	}
 	if conflict {
 		b.reply(m, "This was already answered: "+truncate(q.Answer, 1500))
-		return
+		return true
 	}
 	b.react(m, "✅")
+	return true
 }
 
 func (b *Bot) react(m *dg.Message, emoji string) {

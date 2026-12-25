@@ -69,7 +69,7 @@ project.
 - **Behaves:** Whatever was under way goes on or is done again, and nothing is
   done twice: sessions, questions in the project chat and at the side, delegates,
   jobs on machines, handoffs, deliveries, deployments, moves, backups, restores,
-  installations, pictures, notifications. Open pages wait and come back by
+  installations, pictures, notifications, what you wrote on Discord. Open pages wait and come back by
   themselves. You hear only of what Galactus cannot repair, such as access keys
   of a storage without a right, and then exactly what to do (D151).
 - **Proof:** Ask the project chat something, deploy, and let Galactus update
@@ -80,6 +80,7 @@ project.
 - **Note:** An installation whose installer itself died (the server that runs
   Galactus crashed) is offered again but not repeated, because that erases a
   disk. A terminal's program ends with a restart; the terminal opens again.
+  Buttons and slash commands on Discord fail visibly during one.
 
 ### R1.4 A terminal in the session
 
