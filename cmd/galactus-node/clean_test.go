@@ -91,6 +91,43 @@ func TestCleaner(t *testing.T) {
 	step(30*time.Hour, "new")
 }
 
+// TestCleanerFullAtStart: garbage goes first and at once, and a workspace only
+// if that did not free enough.
+func TestCleanerFullAtStart(t *testing.T) {
+	for _, enough := range []bool{true, false} {
+		root := t.TempDir()
+		workspace(t, root, "older", 2*time.Hour)
+		workspace(t, root, "newer", time.Hour)
+		missing := uint64(1 << 19)
+		collected := 0
+		c := &cleaner{
+			workDir: root, budget: 1 << 30, maxAge: defaultWorkspaceAge, logf: t.Logf,
+			idle:    func() bool { return false },
+			missing: func() uint64 { return missing },
+			nixDue:  func() uint64 { return 5 },
+			collectNix: func(context.Context, uint64) (string, error) {
+				collected++
+				if _, err := os.Stat(filepath.Join(root, "older")); err != nil {
+					t.Error("a workspace went before the garbage")
+				}
+				if enough {
+					missing = 0
+				}
+				return "ok", nil
+			},
+			nextNix: time.Now().Add(nixGCDelay),
+		}
+		c.step(t.Context(), time.Now())
+		_, err := os.Stat(filepath.Join(root, "older"))
+		if collected != 1 || (err == nil) != enough {
+			t.Errorf("garbage was enough: %v; %d collections, older workspace: %v", enough, collected, err)
+		}
+		if _, err := os.Stat(filepath.Join(root, "newer")); err != nil {
+			t.Error("more workspaces removed than needed")
+		}
+	}
+}
+
 // TestGCNix: `gc --nix` asks nix itself, and only then.
 func TestGCNix(t *testing.T) {
 	if runtime.GOOS == "windows" {

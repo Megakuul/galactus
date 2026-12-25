@@ -22,6 +22,11 @@ taken back.
   cluster, of Fleet and of the security reports were **not** looked at.
 - Limits of a session: worked out in the generated NixOS configuration, and the
   VM test `vm-sandbox-probe`. No session was driven into its limit.
+- After the last merge: every Go package on Linux, all of `internal/e2e`, 251
+  console tests, and the sandbox tests inside a session on the server, where
+  bubblewrap works (built on a machine with `go test -c`, fetched, and run with
+  `GIT_CONFIG_GLOBAL=/dev/null`). Skipped: a session's Nix store on a disk of its
+  own, the limits and the Nix daemon in the sandbox, which this place lacks.
 - **Failover of services with data** (D142): against fake servers only. The test
   with virtual servers has a part for it that has not run to its end, because the
   machine with KVM needs its helper updated first. Run `checks.cluster` before
@@ -537,7 +542,8 @@ is not made smaller by this: conversations stay.
 
 - `internal/node/runner` and `cmd/galactus-node` on the Mac and on Linux, Windows
   compiled: the age limit, the order, waiting for jobs, the pause after a
-  collection, and `gc --nix`, with a stand-in for `nix-store` and made-up free space.
+  collection, a disk that is full when the helper starts, and `gc --nix`, with a stand-in
+  for `nix-store` and made-up free space.
 - Measured on 2026-12-25: the workspaces on the Mac took 1.5 GB, garbage in the
   Nix store 31 GB there, 31 GB on `linus.desktop.home` and 26 GB on `linus.laptop.nix`:
   old builds, test machines and toolchains.
@@ -545,6 +551,8 @@ is not made smaller by this: conversations stay.
   5013 paths and 2.0 GiB gone in 4.5 seconds, and free space grew by as much.
 
 Not run: a helper that does it by itself on a real machine that is short of space.
+The leftovers on `linus.desktop.home` are largely old versions of its owner's own
+programs; whether those may go is an open question to the owner.
 
 ### A full disk (D83 and later): what was run
 

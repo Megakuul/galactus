@@ -66,7 +66,7 @@ reaches and that anybody's agent could deploy; both are closed (D135). Still tru
 
 Tests that need bubblewrap fail in the containers of the machines ("Can't set
 hostname"): about 20 in `internal/sandbox`, `internal/session` and `internal/e2e`.
-They have to run in a session on the server or with KVM. That is a gap: nothing
+They have to run in a session on the server (how: `VERIFIED.md`) or with KVM. That is a gap: nothing
 runs them on every change.
 
 ## Backlog
