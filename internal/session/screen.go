@@ -904,7 +904,7 @@ func (m *Manager) ReportMessage(ctx context.Context, sessionID, quote, reason st
 	m.mu.Lock()
 	if m.closed {
 		m.mu.Unlock()
-		return errors.New("session: galactusd is shutting down")
+		return errClosing
 	}
 	if m.agentReports[sessionID] >= maxAgentReports {
 		m.mu.Unlock()

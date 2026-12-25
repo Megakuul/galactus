@@ -215,7 +215,7 @@ func (b *Inbox) AddIdea(ctx context.Context, idea core.Idea) (core.Idea, error) 
 	if !idea.Priority.Valid() {
 		return core.Idea{}, fmt.Errorf("%w: unknown priority %q", core.ErrInvalid, idea.Priority)
 	}
-	if idea.ID == "" || len(idea.Files) == 0 {
+	if idea.ID == "" {
 		idea.ID = core.NewID()
 	}
 	idea.CreatedAt = b.now()

@@ -700,6 +700,14 @@ func (s *Server) writeErr(w http.ResponseWriter, r *http.Request, err error) {
 			Until *time.Time `json:"until"`
 		}{err.Error(), until})
 		return
+	case errors.Is(err, core.ErrRestarting):
+		// The UI and the CLI repeat such a request by themselves.
+		w.Header().Set("Retry-After", "2")
+		writeJSON(w, http.StatusServiceUnavailable, struct {
+			Error      string `json:"error"`
+			Restarting bool   `json:"restarting"`
+		}{err.Error(), true})
+		return
 	case errors.Is(err, core.ErrNoSpace):
 		httpError(w, http.StatusInsufficientStorage, err.Error())
 		return

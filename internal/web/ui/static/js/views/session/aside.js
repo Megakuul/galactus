@@ -7,6 +7,7 @@
 import { h, icon } from '../../core/dom.js';
 import * as api from '../../core/api.js';
 import { answerView, questionBubble } from '../../ui/answer.js';
+import { askUntilAnswered } from '../../lib/chat.js';
 import * as ambience from '../../ui/ambience.js';
 import { iconButton, autoGrow } from '../../ui/kit.js';
 
@@ -67,7 +68,8 @@ export function createAside(sessionID, { onClose } = {}) {
     input.value = '';
     input.dispatchEvent(new Event('input'));
     intro.remove();
-    const answer = answerView(asideID ? 'Thinking…' : 'Copying the conversation…', toEnd);
+    const view = () => answerView(asideID ? 'Thinking…' : 'Copying the conversation…', toEnd);
+    let answer = view();
     thread.append(questionBubble(text), answer.el);
     toEnd();
     busy(true);
@@ -75,10 +77,15 @@ export function createAside(sessionID, { onClose } = {}) {
     abort = ctl;
     let failure = null;
     try {
-      await api.sessions.aside(sessionID, text, asideID, (ev) => {
+      // The first question makes the copy, so only a later one has it.
+      const copy = asideID;
+      await askUntilAnswered((onEvent) => api.sessions.aside(sessionID, text, copy, onEvent, { signal: ctl.signal }), (ev) => {
         if (ev.aside) asideID = ev.aside;
         answer.event(ev);
-      }, { signal: ctl.signal });
+      }, {
+        pause: (ms) => api.pause(ms, ctl.signal),
+        restart: () => { const next = view(); answer.el.replaceWith(next.el); answer = next; },
+      });
     } catch (err) { failure = err; }
     if (abort === ctl) abort = null;
     answer.finish(failure, 'The question could not be asked.');

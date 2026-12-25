@@ -15,7 +15,7 @@ import (
 
 func (h *harness) ask(ctx context.Context, q string) ([]core.AsideEvent, error) {
 	var evs []core.AsideEvent
-	err := h.m.AskChat(ctx, "p1", q, nil, func(e core.AsideEvent) { evs = append(evs, e) })
+	err := h.m.AskChat(ctx, "p1", "", q, nil, func(e core.AsideEvent) { evs = append(evs, e) })
 	return evs, err
 }
 
@@ -95,7 +95,7 @@ func TestProjectChat(t *testing.T) {
 	if _, err := h.ask(ctx, "  "); !errors.Is(err, core.ErrInvalid) {
 		t.Errorf("empty question: %v", err)
 	}
-	if err := h.m.AskChat(ctx, "nope", "say:x", nil, func(core.AsideEvent) {}); !errors.Is(err, core.ErrNotFound) {
+	if err := h.m.AskChat(ctx, "nope", "", "say:x", nil, func(core.AsideEvent) {}); !errors.Is(err, core.ErrNotFound) {
 		t.Errorf("unknown project: %v", err)
 	}
 }
@@ -134,7 +134,7 @@ func TestProjectChatOtherAgents(t *testing.T) {
 func TestProjectChatLeaveAndStop(t *testing.T) {
 	h := newHarness(t, config.Sandbox{Disabled: true})
 	leave, cancel := context.WithCancel(ctx)
-	err := h.m.AskChat(leave, "p1", "say:working quiet:20000", nil, func(e core.AsideEvent) {
+	err := h.m.AskChat(leave, "p1", "", "say:working quiet:20000", nil, func(e core.AsideEvent) {
 		if e.Text == "working" {
 			cancel()
 		}
@@ -236,5 +236,135 @@ func TestProjectChatReadOnly(t *testing.T) {
 	b, _ := os.ReadFile(filepath.Join(h.projects.dir("look-installation"), "docs", "STATUS.md"))
 	if string(b) != "the status\n" {
 		t.Errorf("the copy was changed: %q", b)
+	}
+}
+
+// begin asks without waiting and returns once the answer says seen.
+func (h *harness) begin(ctx context.Context, id, q, seen string) (ended chan error) {
+	h.t.Helper()
+	ended = make(chan error, 1)
+	saw := make(chan struct{}, 1)
+	go func() {
+		ended <- h.m.AskChat(ctx, "p1", id, q, nil, func(e core.AsideEvent) {
+			if e.Text == seen {
+				saw <- struct{}{}
+			}
+			if e.Done || e.Error != "" {
+				h.t.Errorf("the page was told the end of an answer that is still to come: %+v", e)
+			}
+		})
+	}()
+	select {
+	case <-saw:
+	case err := <-ended:
+		h.t.Fatalf("ended: %v", err)
+	case <-time.After(20 * time.Second):
+		h.t.Fatal("no answer")
+	}
+	return ended
+}
+
+func (h *harness) waitAnswer(ctx context.Context) core.Chat {
+	h.t.Helper()
+	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		if c := h.chat(ctx); !c.Busy {
+			return c
+		}
+	}
+	h.t.Fatalf("no answer: %+v", h.chat(ctx))
+	return core.Chat{}
+}
+
+// A question that a restart cut off is answered by the next galactusd,
+// without a trace of it in the chat, and what it writes down is there once.
+func TestProjectChatSurvivesRestart(t *testing.T) {
+	for _, crash := range []bool{false, true} {
+		t.Run(map[bool]string{false: "orderly", true: "crash"}[crash], func(t *testing.T) {
+			h := newHarness(t, config.Sandbox{Disabled: true})
+			bob := core.WithActor(ctx, "bob")
+			key := chatKey("p1", "bob")
+			q := "idea:export_the_notes hangonce say:done"
+			ended := h.begin(bob, "q1", q, "On the list.")
+			before, err := h.store.KVGet(ctx, chatNamespace, key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			h.shutdown(h.m)
+			if err := <-ended; !errors.Is(err, core.ErrRestarting) {
+				t.Errorf("the page heard %v", err)
+			}
+			if c := h.chat(bob); !c.Busy || len(c.Messages) != 1 {
+				t.Errorf("in between: %+v", c)
+			}
+			if err := h.m.FollowChat(bob, "p1", func(core.AsideEvent) {}); !errors.Is(err, core.ErrRestarting) {
+				t.Errorf("following in between: %v", err)
+			}
+			if crash {
+				h.store.KVPut(ctx, chatNamespace, key, before)
+			}
+			h.open()
+			if c := h.chat(bob); !c.Busy {
+				t.Errorf("not being answered right after the start: %+v", c)
+			}
+			c := h.waitAnswer(bob)
+			if len(c.Messages) != 2 || c.Messages[0].Text != q || last(c).Error != "" || !strings.HasSuffix(last(c).Text, "done") || len(last(c).Ideas) != 1 {
+				t.Fatalf("chat %+v", c)
+			}
+			if a := h.inbox.added; len(a) != 1 || a[0].UserID != "bob" {
+				t.Errorf("ideas %+v", a)
+			}
+			// The page did not hear that the question arrived and repeats it.
+			if err := h.m.AskChat(bob, "p1", "q1", q, nil, func(core.AsideEvent) {}); err != nil || len(h.chat(bob).Messages) != 2 {
+				t.Errorf("repeated: %v %+v", err, h.chat(bob))
+			}
+			h.shutdown(h.m)
+			h.open()
+			if c := h.chat(bob); c.Busy || len(c.Messages) != 2 || len(h.inbox.added) != 1 {
+				t.Errorf("answered again: %+v", c)
+			}
+		})
+	}
+}
+
+// galactusd died after the answer was stored: only what is missing is filed.
+func TestProjectChatFilesMissingIdeas(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	h.shutdown(h.m)
+	one, two := core.Idea{ID: "c1", ProjectID: "p1", Text: "one"}, core.Idea{ID: "c2", ProjectID: "p1", Text: "two"}
+	h.inbox.AddIdea(ctx, one)
+	h.m.saveChat(ctx, "p1", "installation", chatRecord{Filing: []core.Idea{one, two}, Messages: []core.ChatMessage{
+		{Role: "user", Text: "both"}, {Role: "assistant", Text: "On the list."}}})
+	h.open()
+	if a := h.inbox.added; len(a) != 2 || a[1].ID != "c2" {
+		t.Errorf("filed %+v", a)
+	}
+	if c := h.chat(ctx); len(last(c).Ideas) != 2 || c.Busy {
+		t.Errorf("chat %+v", c)
+	}
+}
+
+// What a galactusd before the mark left without an answer is answered too; a
+// question that brings galactusd down each time is given up in the end.
+func TestProjectChatLeftOvers(t *testing.T) {
+	now := time.Now()
+	for name, tc := range map[string]struct {
+		rec  chatRecord
+		want string
+	}{
+		"told to ask again": {chatRecord{Messages: []core.ChatMessage{{Role: "user", Text: "say:x", Time: now}, {Role: "assistant", Error: chatCutError, Time: now}}}, "x"},
+		"no word":           {chatRecord{Messages: []core.ChatMessage{{Role: "user", Text: "say:x", Time: now}}}, "x"},
+		"old":               {chatRecord{Messages: []core.ChatMessage{{Role: "user", Text: "say:x", Time: now.Add(-2 * unansweredMaxAge)}}}, "say:x"},
+		"deadly":            {chatRecord{Pending: &chatPending{Tries: maxChatTries}, Messages: []core.ChatMessage{{Role: "user", Text: "say:x", Time: now}}}, "crashed each time"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, config.Sandbox{Disabled: true})
+			h.shutdown(h.m)
+			h.m.saveChat(ctx, "p1", "installation", tc.rec)
+			h.open()
+			c := h.waitAnswer(ctx)
+			if m := last(c); m.Text != tc.want && !strings.Contains(m.Error, tc.want) || strings.Contains(m.Error, "Ask again.") {
+				t.Errorf("chat %+v", c)
+			}
+		})
 	}
 }

@@ -36,6 +36,9 @@ var (
 	// that fit but are offline, paused or busy make the job wait instead.
 	// Returned as *NoCapacityError.
 	ErrNoCapacity = errors.New("no node with the required capabilities is available")
+	// ErrRestarting: galactusd is going down. What was asked for was not
+	// done, or goes on by itself once it is back; whoever asked asks again.
+	ErrRestarting = errors.New("Galactus is restarting")
 	// ErrNoAccount: no enabled account with usage left for the provider.
 	ErrNoAccount = errors.New("no account available")
 	// ErrForbidden: the caller is not allowed to do this (e.g. a session
@@ -729,6 +732,8 @@ type AsideEvent struct {
 // ChatMessage is one message of a project chat: a question of the user or
 // the answer to it.
 type ChatMessage struct {
+	// ID is what the client called a question, "" if it did not.
+	ID   string    `json:"id,omitempty"`
 	Role string    `json:"role"` // "user" or "assistant"
 	Text string    `json:"text"`
 	Time time.Time `json:"time"`

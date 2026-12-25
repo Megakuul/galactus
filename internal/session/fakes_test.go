@@ -171,6 +171,18 @@ func (s *memStore) KVDelete(_ context.Context, ns, key string) error {
 	return nil
 }
 
+func (s *memStore) KVList(_ context.Context, ns string) (map[string][]byte, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := map[string][]byte{}
+	for k, v := range s.kv {
+		if key, ok := strings.CutPrefix(k, ns+"\x00"); ok {
+			out[key] = v
+		}
+	}
+	return out, nil
+}
+
 // --------------------------------------------------------------------- bus
 
 type memBus struct {
@@ -605,7 +617,9 @@ func (i *fakeInbox) AddIdea(_ context.Context, idea core.Idea) (core.Idea, error
 	if i.addErr != nil {
 		return core.Idea{}, i.addErr
 	}
-	idea.ID = core.NewID()
+	if idea.ID == "" {
+		idea.ID = core.NewID()
+	}
 	i.added = append(i.added, idea)
 	return idea, nil
 }
@@ -634,7 +648,7 @@ func (i *fakeInbox) Open(_ context.Context, projectID string) ([]core.Question, 
 func (i *fakeInbox) Ideas(context.Context, string, bool) ([]core.Idea, error) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	return append([]core.Idea{{ID: "i1", ProjectID: "p1", Text: "a dark mode", CreatedAt: time.Now()}}, i.ideas...), nil
+	return append([]core.Idea{{ID: "i1", ProjectID: "p1", Text: "a dark mode", CreatedAt: time.Now()}}, append(slices.Clone(i.ideas), i.added...)...), nil
 }
 
 func (i *fakeInbox) all() []core.Question {

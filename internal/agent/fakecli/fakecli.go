@@ -21,6 +21,7 @@
 //	             (default cyber); Claude only, elsewhere like fail
 //	crash        die without ending the turn
 //	crashonce    die like crash, but only the first time in this account
+//	hangonce     work until interrupted, but only the first time in this test
 //	quiet:MS     produce nothing for MS milliseconds
 //	cat:PATH     reply with the content of the file PATH
 //	token        reply with the login token the fake finds in its config
@@ -470,6 +471,12 @@ func (f *fake) turn(s sink, prompt string, wait func()) outcome {
 			if !f.marker("fake-crashed-once") {
 				os.WriteFile(filepath.Join(f.configDir, "fake-crashed-once"), nil, 0o644)
 				return crashed
+			}
+		case "hangonce":
+			if !f.marker("fake-hung-once") {
+				os.WriteFile(filepath.Join(os.Getenv(MarkersEnv), "fake-hung-once"), nil, 0o644)
+				wait()
+				return interrupted
 			}
 		case "token":
 			s.text("token=" + f.token())

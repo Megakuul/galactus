@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -133,7 +134,11 @@ func (a *App) untilClose(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if a.closing.Load() {
 			w.Header().Set("Connection", "close")
-			http.Error(w, "galactusd is shutting down", http.StatusServiceUnavailable)
+			// Nothing was done, so the UI sends the request again (api.js).
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Retry-After", "2")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = io.WriteString(w, `{"error":"Galactus is restarting","restarting":true}`+"\n")
 			return
 		}
 		next.ServeHTTP(w, r)

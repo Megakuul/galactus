@@ -29,6 +29,8 @@ export class ApiError extends Error {
     // A 503 for "no account available" carries when one frees up.
     this.until = extra && extra.until ? extra.until : null;
     this.reauth = !!(extra && extra.reauth_required);
+    // Galactus is going down for a moment and has not done what was asked.
+    this.restarting = !!(extra && extra.restarting);
   }
 }
 
@@ -55,15 +57,53 @@ async function errorFrom(res) {
   return new ApiError(msg || `${res.status} ${res.statusText || 'request failed'}`, res.status, extra);
 }
 
-async function send(method, path, init, opts, retried = false) {
+// How long a request waits for a Galactus that restarts, and how often it asks.
+const PATIENCE = 90_000;
+const PAUSES = [300, 700, 1500, 2500];
+
+/**
+ * True when a request that failed may be sent again without doing anything
+ * twice: Galactus said that it did nothing because it restarts, or it only
+ * reads and nobody was there.
+ */
+export function repeatable(method, err, online = true) {
+  if (!(err instanceof ApiError)) return false;
+  if (err.restarting) return true;
+  const reads = method === 'GET' || method === 'HEAD';
+  return reads && online && (err.status === 0 || err.status === 502 || err.status === 504);
+}
+
+/** Resolves after ms; rejects like fetch when signal aborts. */
+export const pause = (ms, signal) => new Promise((resolve, reject) => {
+  const stop = () => { clearTimeout(t); reject(new DOMException('Aborted', 'AbortError')); };
+  if (signal && signal.aborted) { reject(new DOMException('Aborted', 'AbortError')); return; }
+  const t = setTimeout(() => { if (signal) signal.removeEventListener('abort', stop); resolve(); }, ms);
+  if (signal) signal.addEventListener('abort', stop, { once: true });
+});
+
+/** One request; a restart of Galactus only makes it take longer. */
+async function send(method, path, init, opts) {
+  const began = Date.now();
+  for (let i = 0; ; i++) {
+    try {
+      return await sendOnce(method, path, init, opts);
+    } catch (err) {
+      const online = typeof navigator === 'undefined' || navigator.onLine !== false;
+      if (!repeatable(method, err, online) || Date.now() - began > (opts.patience ?? PATIENCE)) throw heard(method, err);
+      await pause(PAUSES[Math.min(i, PAUSES.length - 1)], opts.signal);
+    }
+  }
+}
+
+async function sendOnce(method, path, init, opts, retried = false) {
   let res;
   try {
     res = await fetch(BASE + path, { method, credentials: 'same-origin', signal: opts.signal, ...init });
   } catch (err) {
     if (err && err.name === 'AbortError') throw err;
-    throw heard(method, new ApiError(typeof navigator !== 'undefined' && navigator.onLine === false
+    throw new ApiError(typeof navigator !== 'undefined' && navigator.onLine === false
       ? 'You are offline. The request was not sent.'
-      : 'Could not reach the server. Check the connection and try again.', 0));
+      : 'Could not reach the server. Check the connection and try again.', 0);
   }
   if (res.status === 401 && !opts.quiet401 && typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('galactus:unauthorized'));
@@ -73,9 +113,9 @@ async function send(method, path, init, opts, retried = false) {
     if (err.reauth && reauth && !retried && !opts.noReauth) {
       // Resolves once confirmed; rejects if the user backs out.
       await reauth();
-      return send(method, path, init, opts, true);
+      return sendOnce(method, path, init, opts, true);
     }
-    throw heard(method, err);
+    throw err;
   }
   return res;
 }
@@ -274,8 +314,8 @@ export const projects = {
   audience: (id, o) => get(`/projects/${e(id)}/audience`, o),
   /** The user's chat about the project: {messages: [{role, text, time, error?, agent?, commit?, files?: [{name, size}], ideas?: [{id, text, priority}]}], busy}. */
   chat: (id, o) => get(`/projects/${e(id)}/chat`, o),
-  /** Asks in the chat; files as attachments.add names them. onEvent gets {step}, {delta}, {text}, {idea}, and last {done} or {error}. Aborting does not stop the answer. */
-  askChat: (id, textBody, files, onEvent, o) => lines('POST', `/projects/${e(id)}/chat`, { text: textBody, files }, onEvent, o),
+  /** Asks in the chat; question is a name for it, under which it can be sent again without being asked twice; files as attachments.add names them. onEvent gets {step}, {delta}, {text}, {idea}, and last {done} or {error}. Aborting does not stop the answer. */
+  askChat: (id, question, textBody, files, onEvent, o) => lines('POST', `/projects/${e(id)}/chat`, { id: question, text: textBody, files }, onEvent, o),
   /** A file attached to a question, as a Blob. */
   chatFile: (id, name, o) => blob(`/projects/${e(id)}/chat/files/${e(name)}`, o),
   /** The answer being written, from its start, as askChat reports it. */

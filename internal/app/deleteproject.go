@@ -44,7 +44,7 @@ func (a *App) DeleteProject(ctx context.Context, id string) (core.ProjectDeletio
 	a.mu.Lock()
 	if a.closing.Load() {
 		a.mu.Unlock()
-		return none, errors.New("galactusd is shutting down")
+		return none, core.ErrRestarting
 	}
 	a.bg.Add(1)
 	a.mu.Unlock()

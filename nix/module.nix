@@ -108,6 +108,11 @@ let
       # Flush every write immediately: Server-Sent Events (/api/v1/events)
       # and streamed responses must not be buffered.
       flush_interval -1
+      # While galactusd restarts nobody listens: requests wait for the next
+      # one instead of failing. Caddy sends one again only when it did not
+      # get through, or when it merely reads.
+      lb_try_duration 60s
+      lb_try_interval 250ms
       # WebSockets (terminal attach, previews) are long-lived; on a config
       # reload keep them open for a while instead of cutting them.
       stream_close_delay 1h

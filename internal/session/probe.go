@@ -92,7 +92,7 @@ func (ar *accountRunner) RunTerminal(ctx context.Context, argv []string, env map
 func (ar *accountRunner) run(ctx context.Context, argv []string, env map[string]string, stdin []byte, pty *sandbox.Winsize) (stdout, stderr []byte, exitCode int, err error) {
 	m := ar.m
 	if m.isClosed() {
-		return nil, nil, 0, errors.New("galactusd is shutting down")
+		return nil, nil, 0, errClosing
 	}
 	var suffix [4]byte
 	_, _ = rand.Read(suffix[:])
@@ -180,7 +180,7 @@ func (ar *accountRunner) run(ctx context.Context, argv []string, env map[string]
 	case <-timeout.C:
 		killed = fmt.Errorf("no answer within %s", probeTimeout)
 	case <-m.stop:
-		killed = errors.New("galactusd is shutting down")
+		killed = errClosing
 	}
 	if killed != nil {
 		if ctx.Err() != nil || m.isClosed() {

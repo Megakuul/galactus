@@ -71,7 +71,7 @@ func TestChatFiles(t *testing.T) {
 			path := filepath.Join(dir, "log.txt")
 			ask := func(q string, files ...core.InFile) core.ChatMessage {
 				t.Helper()
-				if err := h.m.AskChat(ctx, "p1", q, files, func(core.AsideEvent) {}); err != nil {
+				if err := h.m.AskChat(ctx, "p1", "", q, files, func(core.AsideEvent) {}); err != nil {
 					t.Fatal(err)
 				}
 				return last(h.chat(ctx))

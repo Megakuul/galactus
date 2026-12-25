@@ -373,6 +373,9 @@ func New(cfg config.Config, deps Deps) (*Manager, error) {
 		m.wg.Add(1)
 		go m.resume(id)
 	}
+	if err := m.recoverChats(context.Background()); err != nil {
+		m.log.Error("session: the project chats a restart cut off cannot be read", "err", err)
+	}
 	return m, nil
 }
 
@@ -507,7 +510,7 @@ type startAs struct {
 func (m *Manager) start(ctx context.Context, in core.StartSession, as startAs) (core.Session, error) {
 	from, delegate := as.from, as.delegate
 	if m.isClosed() {
-		return core.Session{}, errors.New("session: galactusd is shutting down")
+		return core.Session{}, errClosing
 	}
 	project, err := m.deps.Projects.Get(ctx, in.ProjectID)
 	if err != nil {
@@ -937,7 +940,7 @@ func (m *Manager) active(ctx context.Context, id string) (*run, error) {
 	m.mu.Lock()
 	if m.closed {
 		m.mu.Unlock()
-		return nil, errors.New("session: galactusd is shutting down")
+		return nil, errClosing
 	}
 	r := m.runs[id]
 	if r == nil {

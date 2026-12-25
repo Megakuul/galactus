@@ -821,6 +821,8 @@ func (s *Server) streamAnswer(w http.ResponseWriter, r *http.Request, answer fun
 	err := answer(func(e core.AsideEvent) { _ = enc.Encode(e) })
 	switch {
 	case err == nil || r.Context().Err() != nil:
+	case errors.Is(err, core.ErrRestarting) && out.started:
+		// A stream that ends without {done} or {error} is picked up again.
 	case !out.started:
 		s.writeErr(w, r, err)
 	default:

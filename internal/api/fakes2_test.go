@@ -70,7 +70,7 @@ func (f *fakeSessionsPlus) CloseAside(_ context.Context, sessionID, asideID stri
 func (f *fakeSessionsPlus) Chat(ctx context.Context, projectID string) (core.Chat, error) {
 	return core.Chat{Messages: []core.ChatMessage{{Role: "user", Text: "how is it going?"}}}, f.rec.call("Sessions.Chat %s", projectID)
 }
-func (f *fakeSessionsPlus) AskChat(_ context.Context, projectID, question string, files []core.InFile, emit func(core.AsideEvent)) error {
+func (f *fakeSessionsPlus) AskChat(_ context.Context, projectID, _, question string, files []core.InFile, emit func(core.AsideEvent)) error {
 	if err := f.rec.call("Sessions.AskChat %s %s%s", projectID, question, fileList(files)); err != nil {
 		return err
 	}

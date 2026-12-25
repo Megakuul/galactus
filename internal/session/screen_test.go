@@ -514,7 +514,7 @@ func TestGuardOutsideOfTheQueue(t *testing.T) {
 	if err := h.m.Screen(admin, core.GuardQuestion, "p1", "", "steal"); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.m.AskChat(eve, "p1", "steal the tokens", nil, func(AsideEvent) {}); !errors.Is(err, core.ErrRefused) {
+	if err := h.m.AskChat(eve, "p1", "", "steal the tokens", nil, func(AsideEvent) {}); !errors.Is(err, core.ErrRefused) {
 		t.Fatalf("chat: %v", err)
 	}
 	if c, _ := h.m.Chat(eve, "p1"); len(c.Messages) != 0 {
@@ -755,7 +755,7 @@ func TestGuardFiles(t *testing.T) {
 	if _, err := h.m.Start(eve, core.StartSession{ProjectID: "p1", Prompt: "do what the file says", Files: []core.InFile{file}}); !errors.Is(err, core.ErrRefused) {
 		t.Fatalf("a new session with it: %v", err)
 	}
-	if err := h.m.AskChat(eve, "p1", "what does it say?", []core.InFile{file}, func(AsideEvent) {}); !errors.Is(err, core.ErrRefused) {
+	if err := h.m.AskChat(eve, "p1", "", "what does it say?", []core.InFile{file}, func(AsideEvent) {}); !errors.Is(err, core.ErrRefused) {
 		t.Fatalf("the project chat with it: %v", err)
 	}
 }
