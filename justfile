@@ -109,7 +109,7 @@ test-vm *names:
 # Install a fleet machine and a cluster machine into virtual machines over SSH, update, break it (needs KVM, 8 GB of memory, 10 GB of disk)
 [group('test')]
 test-rollout:
-    {{dev}} nix --extra-experimental-features "nix-command flakes" shell --inputs-from . nixpkgs#qemu_kvm -c env TMPDIR=/var/tmp GALACTUS_TEST_ROLLOUT=1 go test -count=1 -v -timeout 60m -run 'TestRollout|TestClusterInstall|TestServerInstall' ./cmd/galactus-node
+    {{dev}} nix --extra-experimental-features "nix-command flakes" shell --inputs-from . nixpkgs#qemu_kvm -c env TMPDIR=/var/tmp GALACTUS_TEST_ROLLOUT=1 go test -count=1 -v -timeout 90m -run 'TestRollout|TestClusterInstall|TestServerInstall|TestUpdateSetup' ./cmd/galactus-node
 
 # Start an installation on another Linux (a cloud image, qcow2, e.g. Debian's), have its login rejected, and get the old system back
 [group('test')]

@@ -37,6 +37,10 @@ type fakeCluster struct {
 	// slow is a package whose health check lasts until ctx ends.
 	slow     string
 	checking bool
+	// updates is what machines say about theirs, if it is not that they are
+	// on; setups are the hosts where turning them on was started.
+	updates map[string]machineReport
+	setups  []string
 }
 
 func (c *fakeCluster) reach(t clusterMachine) error {
@@ -85,7 +89,23 @@ func (f *fakeRemote) clusterSync(_ context.Context, t clusterMachine, spec syncS
 		}
 		st[id] = unitStatus{Active: "active", Sub: "running"}
 	}
+	if rep, ok := c.updates[t.Host]; ok {
+		rep.units = st
+		return rep, nil
+	}
 	return machineReport{units: st, update: core.SystemUpdateOn}, nil
+}
+
+func (f *fakeRemote) clusterUpdates(_ context.Context, t clusterMachine, again bool) error {
+	c := &f.cluster
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.reach(t); err != nil {
+		return err
+	}
+	c.setups = append(c.setups, fmt.Sprintf("%s %t", t.Host, again))
+	c.updates[t.Host] = machineReport{update: core.SystemUpdateSetup, updateBack: c.updates[t.Host].updateBack}
+	return nil
 }
 
 func (f *fakeRemote) clusterBuild(ctx context.Context, t clusterMachine, _, commit, _, pkg string, log io.Writer) (string, error) {
@@ -779,7 +799,7 @@ func TestClusterInstall(t *testing.T) {
 func TestClusterShell(t *testing.T) {
 	w := newSSHWorld(t)
 	dir := t.TempDir()
-	w.rem.cluster = clusterDirs{filepath.Join(dir, "base"), filepath.Join(dir, "units"), filepath.Join(dir, "state"), filepath.Join(dir, "update"), dir}
+	w.rem.cluster = clusterDirs{filepath.Join(dir, "base"), filepath.Join(dir, "units"), filepath.Join(dir, "state"), filepath.Join(dir, "update"), filepath.Join(dir, "flake"), dir}
 	bin, calls := filepath.Join(dir, "bin"), filepath.Join(dir, "calls")
 	os.Mkdir(bin, 0o755)
 	stub := func(name, script string) {
@@ -787,7 +807,10 @@ func TestClusterShell(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	stub("systemctl", `case "$1" in
+	stub("systemctl", `case "$1 $4" in
+"show galactus-machine-setup.service") cat '`+dir+`/setup' 2>/dev/null || echo inactive; exit ;;
+esac
+case "$1" in
 show) case "$3" in LoadState) cat '`+dir+`/timer' ;; NRestarts) echo 0 ;; SubState) echo running ;; *) echo active ;; esac; exit ;;
 esac
 echo "$*" >> '`+calls+`'

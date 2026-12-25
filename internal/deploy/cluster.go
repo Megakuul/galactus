@@ -213,10 +213,19 @@ func (s *Service) Clusters(ctx context.Context) ([]core.ClusterView, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	failed := ""
+	for _, m := range ms {
+		if s.updatesBack[m.ID] {
+			failed = m.Name
+		}
+	}
 	for _, m := range ms {
 		seen, looked := s.clusterSeen[m.ID]
 		m.Reachable, m.LastSeen, m.Error = looked && seen.err == "", seen.ok, cmp.Or(seen.err, seen.trouble)
-		m.Update = seen.update
+		m.Update, m.UpdateDetail, m.UpdateRetryAt = seen.update, seen.updateDetail, seen.updateRetry
+		if m.Update == core.SystemUpdateOff && failed != "" && !s.updatesBack[m.ID] {
+			m.UpdateDetail = "waits until the update works on " + failed
+		}
 		m.Gone = s.goneLocked(m.ID)
 		if v := at[m.ClusterID]; v != nil {
 			v.Machines = append(v.Machines, m)
@@ -1115,6 +1124,7 @@ func (s *Service) startCluster() {
 		last := ""
 		for {
 			s.look()
+			s.setUpUpdates()
 			if v, err := s.Clusters(s.ctx); err == nil {
 				for _, c := range v {
 					for i := range c.Machines {

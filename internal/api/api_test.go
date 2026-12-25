@@ -121,6 +121,7 @@ var routes = []route{
 	{"GET", "/clusters/c1/audit?limit=20", "", "Deploy.Audit c1 20", `"action":"deploy"`, true},
 	{"POST", "/clusters/c1/machines", `{"name":"two","host":"192.0.2.8","key_id":"k1"}`, "Cluster.Join c1 two 192.0.2.8 k1", `"id":"cm2"`, true},
 	{"POST", "/clusters/machines/cm1/drain", `{"drain":true}`, "Cluster.Drain cm1 true", "{}", true},
+	{"POST", "/clusters/machines/cm1/updates", "", "Cluster.SetUpUpdates cm1", "{}", true},
 	{"DELETE", "/clusters/machines/cm1", "", "Cluster.RemoveMachine cm1", "{}", true},
 	{"DELETE", "/clusters/services/cs1", "", "Cluster.RemoveService cs1", "{}", true},
 	{"DELETE", "/clusters/leftovers/cs1", "", "Cluster.DeleteLeftover cs1", "{}", true},

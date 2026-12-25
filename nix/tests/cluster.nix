@@ -28,7 +28,10 @@
 #      restarts for a new kernel only while the other machines answer;
 #  12. a persistent service starts from its backup by itself if the user chose
 #      so; the machines that come back run no second copy and make no backups;
-#  13. another cluster has nothing of all this, and an empty one can go.
+#  13. a server from before there were updates gets them from the control plane:
+#      not during a deployment, back if SSH is gone afterwards and then not on
+#      the next server, by hand once it works, and not where they are off;
+#  14. another cluster has nothing of all this, and an empty one can go.
 #
 # There is no network: the project's flake has no inputs and builds with a
 # busybox that the build sandbox of the machines has under /tools.
@@ -129,6 +132,11 @@ let
       # Counts as a new kernel.
       specialisation.next.configuration.system.systemBuilderCommands =
         "ln -sfn ${pkgs.emptyDirectory} $out/kernel-modules";
+      # As the server was before there were updates, and what it gets then.
+      specialisation.old.configuration = {
+        galactus.machine.autoUpdate.enable = lib.mkForce false;
+        environment.etc."galactus-machine-update".enable = lib.mkForce false;
+      };
       specialisation.broken.configuration.services.openssh.enable = lib.mkForce false;
       networking.hosts.${nodes.control.networking.primaryIPAddress} = [ "control.test" ];
     };
@@ -137,12 +145,14 @@ let
     {
       inputs.galactus.url = "path:/root/galactus";
       outputs = { galactus, ... }: {
+        # What the flake that Galactus installs has: clusterMachine.
+        nixosConfigurations.machine.config.galactus.machine.autoUpdate.enable = galactus.enable or true;
         nixosConfigurations.machine.config.system.build.toplevel = derivation {
           name = "system";
           system = "${pkgs.stdenv.hostPlatform.system}";
           builder = "/tools/sh";
           PATH = "/tools";
-          args = [ "-c" "mkdir $out; ln -s ''${galactus.version}/bin $out/bin" ];
+          args = [ "-c" "mkdir $out; ln -s ''${galactus.version}/bin ''${galactus.version}/etc $out" ];
         };
       };
     }
@@ -514,6 +524,52 @@ pkgs.testers.runNixOSTest {
           control.wait_until_succeeds(f"{ask(name)} | grep -q '^v2 {name}'", timeout=180)
           control.succeed("systemctl stop looking")
           assert control.succeed(ask(name)) == f"v2 {name}"
+
+      with subtest("servers from before there were updates get them"):
+          pids = "for u in $(systemctl list-units --plain --no-legend 'galactus-app-*' | cut -d ' ' -f 1); do systemctl show -P MainPID $u; done"
+          for m in servers.values():
+              # Its last login ended just now, which would fail the switch.
+              m.wait_until_fails("systemctl is-active user@0.service", timeout=60)
+              m.succeed("mkdir -p /root/galactus /etc/nixos && cp ${machineFlake} /etc/nixos/flake.nix && rm -f /etc/nixos/flake.lock; rm -rf /var/lib/galactus-machine-update")
+              m.succeed("base=$(readlink -f /run/booted-system); echo $base > /root/base; $base/specialisation/old/bin/switch-to-configuration test >&2")
+              m.fail("systemctl cat galactus-machine-update.timer")
+
+          def offer(m, version, enable="true"):
+              path = m.succeed("cat /root/base").strip() + version
+              m.succeed(f"""echo '{{ outputs = _: {{ version = "{path}"; enable = {enable}; }}; }}' > /root/galactus/flake.nix""")
+
+          offer(m1, "/specialisation/broken")
+          offer(m2, "/specialisation/next")
+          offer(m3, "", "false")
+          before = {n: m.succeed(pids) for n, m in servers.items()}
+          old = {n: m.succeed("readlink -f /run/current-system") for n, m in servers.items()}
+          # Not while something is deployed there: it says so and waits.
+          m1.succeed("systemd-run --unit deploying -E GALACTUS_DEPLOYMENT=x ${sw}/sleep 1000")
+          control.succeed(f"systemd-run --unit turning-on -E PATH=$PATH -E HOME=/root {DRV} updates hetzer")
+          m1.wait_until_succeeds("grep -q 'waits for a deployment' /var/lib/galactus-machine-update/setup.state", timeout=120)
+          assert m1.succeed("readlink -f /run/current-system") == old["m1"]
+          m1.succeed("systemctl stop deploying")
+          control.wait_until_fails("systemctl is-active turning-on", timeout=900)
+          out = control.succeed("journalctl -u turning-on -o cat")
+          print(out)
+          print(m1.succeed("journalctl -u galactus-machine-setup -o cat"))
+          assert "m1: setup_failed the new version was taken back: SSH does not answer" in out, out
+          assert "m2: off waits until the update works on m1" in out and "m2: setup" not in out, out
+          for n, m in servers.items():
+              assert m.succeed("readlink -f /run/current-system") == old[n], n
+          # Somebody repaired it and asks for it again. That version has a new
+          # kernel: the servers are ready for it and do not restart by themselves.
+          offer(m1, "/specialisation/next")
+          out = control.succeed(f"{DRV} updates hetzer again m1 2>&1", timeout=1200)
+          print(out)
+          for n in ["m1", "m2"]:
+              assert f"{n}: restart" in out, out
+              servers[n].succeed("systemctl is-active galactus-machine-update.timer")
+          assert out.index("m2: setup") > out.index("m1: restart"), out
+          assert "m3: disabled" in out and m3.succeed("readlink -f /run/current-system") == old["m3"], out
+          for n, m in servers.items():
+              assert m.succeed(pids) == before[n], f"services of {n} were restarted"
+          m3.succeed("$(cat /root/base)/bin/switch-to-configuration test >&2")
 
       with subtest("a machine that dies"):
           # Both services on one machine, the one that is going to die.

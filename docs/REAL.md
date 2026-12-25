@@ -37,7 +37,7 @@ tried for real).
 | 14 | Rolling back | seen | 2026-12-25, in 1 s |
 | 15 | Address under the cluster's domain, with a certificate from Let's Encrypt | seen | 2026-12-25: `galactus-trial` under the cluster's domain, certificate within two minutes of the first deployment. Not seen: a renewal, **Reissue**, a domain of the user's own, a proxy in front |
 | 16 | A server of the cluster dies: services move | built | Virtual servers only; services with data that start elsewhere by themselves (D142) only against fake servers. Trying it stops real services |
-| 17 | Servers of the cluster update themselves at night | built | Virtual servers only. [Checklist 7](#what-only-the-user-can-do) |
+| 17 | Servers of the cluster update themselves at night, and Galactus turns that on where it is missing | built | Virtual servers only. [Checklist 7](#what-only-the-user-can-do) |
 | 18 | Canceling a deployment | built | Only the user can cancel |
 | 19 | Deploying a project that has no `galactus.json`: a session writes it | built | No real agent has done it from the Deploy dialog |
 | 20 | A machine keeps itself alive when memory or disk run short | partly | 2026-12-25: the full Mac got no new jobs, and got them again once its owner had made room. Cleaning up by itself (D133): `linus.laptop.nix`, 99 % full and without jobs for hours, updated its helper and had 43 GB free instead of 4.7 GB about a minute later, and gets jobs again. Not seen: a job ended because memory ran out |
@@ -118,9 +118,10 @@ the row above.
    first), Profile > Notifications > on, lock the phone, and let a session ask
    something. The notification must come, open the question when tapped, and go
    when you answer on the computer.
-7. **Cluster servers.** Deploy > Clusters > `hetzer`: no server may say "does not
-   update itself". If one does, the command for it is in
-   [cluster.md](cluster.md#updates-of-the-servers).
+7. **Cluster servers.** Deploy > Clusters > `hetzer`: within some hours of
+   this version running, every server must stop saying "updates not set up yet". If one says
+   "updates not set up", the reason is on its card, and what to do in
+   [cluster.md](cluster.md#servers-from-before-there-were-updates).
 8. **Discord**, if you want it: [discord-setup.md](discord-setup.md), sections 1 to
    5. Write an idea into a project's channel and answer a question with its button.
 9. **Preview.** Open a preview link a session gives you, on the phone and logged
