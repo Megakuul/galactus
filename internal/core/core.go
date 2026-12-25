@@ -818,6 +818,13 @@ type Question struct {
 	// Images are pictures shown with the question (internal/attach). With
 	// Options there is one for each, in the same order.
 	Images []Attachment `json:"images,omitempty"`
+	// OptionNotes says in a line what each option means, in the order of
+	// Options ("" for none); empty when no option has one.
+	OptionNotes []string `json:"option_notes,omitempty"`
+	// Recommended is the option the agent would pick, "" for none.
+	Recommended string `json:"recommended,omitempty"`
+	// Details is background the user reads only if the question is not enough.
+	Details string `json:"details,omitempty"`
 }
 
 // Idea is a note the user dropped (web UI or Discord) without a session.

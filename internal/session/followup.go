@@ -775,8 +775,9 @@ func (m *Manager) tellUser(ctx context.Context, s core.Session, st standing) err
 		}
 		why = "its last words were:\n\n" + string(said)
 	}
-	q, err := m.deps.Inbox.Ask(ctx, core.Question{ProjectID: s.ProjectID, SessionID: s.ID, Options: []string{followGoOn, followLeave},
-		Text: fmt.Sprintf("The session %q stopped before it was done, and %s\n\nHow should it go on? Your answer is sent to it.", s.Title, why)})
+	q, err := m.deps.Inbox.Ask(ctx, core.Question{ProjectID: s.ProjectID, SessionID: s.ID, Options: []string{followGoOn, followLeave}, Recommended: followGoOn,
+		Text:    fmt.Sprintf("The session %q stopped before it was done. How should it go on?", s.Title),
+		Details: "It was told to go on several times, but " + why + "\n\nYour answer is sent to the session."})
 	if err != nil {
 		return err
 	}

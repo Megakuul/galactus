@@ -655,3 +655,11 @@ moved by galactusd. A stateless service of a server that is gone moves by
 itself after three minutes; one with data waits for the owner. A first version
 of this request, with Pacemaker deciding on the servers and built on deployment
 targets, was finished on 2026-12-22 but not shipped: targets were removed.
+
+### Written down as an idea, started 2026-12-25 (short questions)
+please ensure that on questions that models are more concise... claude code has a builtin questioning method that asks questions in the claude mode it is very good it giv es a recommendation a quick question and short answers... I want the same... right now questions are way to verbose
+
+**Audit:** [x] `galactus ask` takes a short question, short answers with a note
+each, a recommendation and folded details, and refuses what is longer (D124).
+[x] The console, the side panel and Discord show it. [x] Agents' instructions say
+so. What was tested is in `docs/STATUS.md`.

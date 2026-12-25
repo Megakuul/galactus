@@ -177,7 +177,7 @@ function galactusView(g, line) {
       return { ...base, argv: g.command, detach: !!g.flags.detach, needs, node: str(flag('on')), title: cmd || 'galactus run', verb: 'Job' };
     }
     case 'ask':
-      return { ...base, question: g.args.join(' '), options: all('option').map(str), noWait: !!g.flags['no-wait'], title: oneLine(g.args.join(' '), 90), verb: 'Question' };
+      return { ...base, question: g.args.join(' '), options: all('option').map((o) => str(o).split(' | ')[0].trim()), noWait: !!g.flags['no-wait'], title: oneLine(g.args.join(' '), 90), verb: 'Question' };
     case 'imagine':
       return { ...base, title: oneLine(g.args.join(' '), 120) || 'pictures', verb: 'Pictures' };
     case 'preview':

@@ -107,6 +107,15 @@ export const ideaFiles = (idea) => (idea.files || []).map((f) => ({ name: f.name
 // The server sends every file as plain bytes; it is only ever shown in <img>.
 const fileURL = async (f, load) => URL.createObjectURL(new Blob([await load(f.name)], { type: imageType(f.name) || 'application/octet-stream' }));
 
+/** What stands on the button of option i: label, recommendation, note. */
+export function optionLabel(q, i) {
+  const label = q.options[i];
+  const note = (q.option_notes || [])[i];
+  return h('span', { class: 'opt' },
+    h('span', { class: 'opt-label' }, label, q.recommended === label ? h('span', { class: 'tag', dataset: { tone: 'accent' } }, 'Recommended') : null),
+    note ? h('span', { class: 'opt-note' }, note) : null);
+}
+
 /**
  * The pictures of a question, to choose from: one for each option, a press on
  * the picture shows it large, a press on the option below answers. Without
@@ -137,7 +146,7 @@ export function pictureChoice(q, onpick) {
       if (picked === true) onpick(label);
     });
     return h('figure', { class: 'pick' }, view,
-      label && onpick ? h('button', { class: 'btn', type: 'button', onclick: () => onpick(label) }, label) : h('figcaption', { class: 'small muted' }, name));
+      label && onpick ? h('button', { class: 'btn', type: 'button', onclick: () => onpick(label) }, optionLabel(q, i)) : h('figcaption', { class: 'small muted' }, name));
   }));
 }
 

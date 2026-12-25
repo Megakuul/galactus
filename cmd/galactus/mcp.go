@@ -988,8 +988,10 @@ func mcpTools() []*mcpTool {
 			desc: "Copy a file or directory that a job created on a machine back into the sandbox (to look at it, commit it, or hand it over with artifact). Returns the local path."},
 		{name: "ask", title: "Ask the user", cli: "ask", call: callAsk, ok: []int{wire.ExitNotAnswered},
 			params: []mcpParam{
-				{name: "question", typ: "string", pos: 1, required: true, desc: "One self-contained question: the context in a sentence, the choice, and what you would pick."},
-				{name: "options", typ: "array", flag: "option", desc: "Answers to offer when they are a fixed set; the user can still answer in free text."},
+				{name: "question", typ: "string", pos: 1, required: true, desc: "One decision in one or two short plain sentences that make sense without your conversation, at most 300 characters. No report and no options in it."},
+				{name: "options", typ: "array", flag: "option", desc: "Two to four answers when they are a fixed set, the one you would pick first: \"LABEL | NOTE\", a label of one to five words and optionally what it means or costs in a few words. The user can still answer in free text."},
+				{name: "recommend", typ: "string", flag: "recommend", desc: "Label of the option you would pick; required with two or more options. \"none\" only when you cannot know better."},
+				{name: "details", typ: "string", flag: "details", desc: "Background that is not needed to answer, folded away until the user opens it (Markdown, at most 2000 characters). Usually none."},
 				{name: "images", typ: "array", flag: "image", desc: "Paths of pictures to show with the question (PNG, JPEG, WebP, GIF). With options: one for each, in the same order."},
 				{name: "wait", typ: "boolean", flag: "no-wait", invert: true, def: false, desc: "Block until the user answers. Default false: return the question_id at once; keep working and check later with the answer tool. Answers often take hours."},
 				{name: "timeout", typ: "string", flag: "timeout", desc: "With wait: stop waiting after this long, e.g. \"5m\"; the question stays open."},

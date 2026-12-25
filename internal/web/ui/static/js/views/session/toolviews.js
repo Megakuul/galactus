@@ -14,7 +14,7 @@ import { diffTexts } from '../../lib/diff.js';
 import { deliveryOf } from '../../lib/project.js';
 import { stripAnsi } from '../../lib/ansi.js';
 import { codeBlock, outputBlock, fileDiff, diffBody, diffStat, fileView, parseNumbered, liveLog, markdown, unifiedDiff } from '../../ui/content.js';
-import { pictureChoice } from '../../ui/attach.js';
+import { optionLabel, pictureChoice } from '../../ui/attach.js';
 import { langFromPath } from '../../lib/highlight.js';
 import { pill, tag, busy, sheet, button, copyButton, toast, errMsg, autoGrow } from '../../ui/kit.js';
 
@@ -503,8 +503,11 @@ function runCard(item, env) {
 /** Typed answers on their way, so that one the server refused can be sent again. */
 const drafts = new Map();
 
+/** The background of a question, folded; null when it has none. */
+const questionDetails = (q) => (q.details ? h('details', { class: 'gcard-out answer-details' }, h('summary', null, icon('chevron-right', { cls: 'twist' }), 'Details'), markdown(q.details)) : null);
+
 /**
- * The answer controls for an open question: option buttons and free text.
+ * The answer controls for an open question: its details, option buttons and free text.
  * Shared with the home screen and the side panel. The question closes with
  * the click (data.answerQuestion), whoever shows it takes it away then.
  */
@@ -528,8 +531,8 @@ export function answerBox(q, { onAnswered, compact = false } = {}) {
   const form = h('form', { class: 'answer-form' }, input, sendBtn);
   form.addEventListener('submit', (e) => { e.preventDefault(); if (input.value.trim()) answer(input.value.trim()); });
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); form.requestSubmit(); } });
-  const opts = (q.images || []).length ? pictureChoice(q, answer) : (q.options || []).length ? h('div', { class: 'answer-options' }, q.options.map((o) => h('button', { class: 'btn', type: 'button', onclick: () => answer(o) }, o))) : null;
-  return h('div', { class: 'answer' }, opts, form);
+  const opts = (q.images || []).length ? pictureChoice(q, answer) : (q.options || []).length ? h('div', { class: ['answer-options', (q.option_notes || []).some(Boolean) && 'has-notes'] }, q.options.map((o, i) => h('button', { class: 'btn', type: 'button', onclick: () => answer(o) }, optionLabel(q, i)))) : null;
+  return h('div', { class: 'answer' }, questionDetails(q), opts, form);
 }
 
 function askCard(first, env) {
@@ -560,7 +563,7 @@ function askCard(first, env) {
     el.querySelector('.gcard-title').replaceWith(h('div', { class: 'gcard-question' }, markdown(open ? open.text : asked ? asked.text : v.question)));
     if (open) {
       if (mayUse('project', open.project_id)) el.append(answerBox(open));
-      else if ((open.images || []).length) el.append(pictureChoice(open, null));
+      else el.append(...[questionDetails(open), pictureChoice(open, null)].filter(Boolean));
     } else if (text) {
       el.append(h('div', { class: 'answer-given' }, h('div', { class: 'label' }, 'You answered'), h('div', null, text)));
     } else if (answered) {

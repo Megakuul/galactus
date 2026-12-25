@@ -31,6 +31,9 @@ test('galactus commands are recognised', () => {
   assert.equal(ask.sub, 'ask');
   assert.equal(ask.question, 'Which database?');
   assert.deepEqual(ask.options, ['Postgres', 'SQLite']);
+  const noted = describe('Bash', { command: 'galactus ask --recommend SQLite --details "Why." --option "SQLite | nothing to run" --option Postgres "Which database?"' });
+  assert.equal(noted.question, 'Which database?');
+  assert.deepEqual(noted.options, ['SQLite', 'Postgres']);
   assert.equal(describe('command_execution', { command: "bash -lc 'galactus preview --port 5173 --job j1'" }).port, 5173);
   assert.equal(describe('Bash', { command: 'galactus deploy staging' }).cluster, 'staging');
   assert.equal(describe('Bash', { command: 'galactus pr --title "Add x" --body "y"' }).prTitle, 'Add x');

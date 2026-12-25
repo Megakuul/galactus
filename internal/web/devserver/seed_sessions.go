@@ -143,7 +143,8 @@ func waitingScript() *script {
 	ask := b.Shell(`galactus ask --option "SQLite FTS5" --option "Meilisearch" --option "Postgres tsvector" "Which search backend should Orbit Notes use?"`, "Ask the user which search backend to build on")
 	b.Hook(func(s *server, sid string, at time.Time) {
 		s.questions["q-search"] = &core.Question{ID: "q-search", ProjectID: "orbit-notes", SessionID: sid,
-			Text: "Which search backend should Orbit Notes use?", Options: []string{"SQLite FTS5", "Meilisearch", "Postgres tsvector"}, AskedAt: at.UTC()}
+			Text: "Which search backend should Orbit Notes use?", Options: []string{"SQLite FTS5", "Meilisearch", "Postgres tsvector"},
+			OptionNotes: []string{"no second service, no typo tolerance", "best results, one more service to run", "needs a move to Postgres"}, Recommended: "SQLite FTS5", AskedAt: at.UTC()}
 		s.askTool["q-search"] = ask
 	})
 	b.State(core.SessionWaiting, "the agent asked a question and waits for the answer")
