@@ -819,11 +819,19 @@ the reminder of what is missing, and the instructions that tell agents to use th
 used up when it began (reset 2026-12-25 21:08 UTC), so only a rehearsal after a photo was
 made. This session draws the options after the reset, asks which one, and builds it.
 
+### Written down as an idea, started 2026-12-25 (3D models from a picture)
+Let agents turn a picture into a detailed, textured 3D model with a dedicated image-to-3D tool, for the main objects of games and 3D scenes. Today a model such as Claude Opus builds 3D objects by writing code, which comes out simpler than the picture, above all for fine detail and organic shapes. Compare the available tools, for example Meshy, Tripo and Hunyuan3D: quality, price, licence of the results, whether they have an API, and whether one can run on the user's own machines. Give the user a short recommendation with the costs and ask which one to use, before anything is paid for or an account is created. Then build it in: an agent hands over the picture the user picked (feature "pictures before building", D107), gets a model file such as GLB back, and uses it in the project. Access keys are stored like the other secrets in Galactus. Try it with a realistic tank and compare the result with one that Opus built in code from the same picture.
+
+**Audit:** [x] Compared, and the owner asked which one, 2026-12-25 (D154). [b] `galactus
+make3d`, the key and the limit in Settings > Integrations, with the recommended service
+(Tripo); another choice needs its own adapter. [ ] The answer, the owner's account and key. [ ] The
+tank beside the one Opus builds in code from the same picture: needs the key.
+
 ### Written down as an idea, started 2026-12-25 (how an object moves)
 Show the building model how an object should move, not only how it looks. [...] 1. Key poses: for objects that move, generate a short series of pictures of the same object in its important moments, using the picture the user picked as the reference. For a tank, for example: standing, turret turned, gun recoiling after a shot, tilting over a bump, dust behind the tracks. Give them to the building model in order, each with a short note on what happens and roughly how long it takes. Discard pictures in which the object's design has changed. 2. Compare and correct: the building model renders its own animation as single frames at the same moments, compares them with the key poses and fixes the differences, with a sensible limit on rounds. 3. Video as an option: check whether a video model such as Google's Veo can be used with the user's existing Google subscription or Antigravity, and what it would cost. [...] Ask the user before anything costs extra. Use pictures sparingly [...]: only for objects whose movement matters. Try it for real with a moving tank, and show the key poses next to the finished animation.
 
 **Audit:** [b] 1 and 2: `galactus imagine --pose` and `--discard`, `galactus compare
-POSES FRAMES`, and the instructions (D154). [x] 3 checked: not with Antigravity; by hand
+POSES FRAMES`, and the instructions (D155). [x] 3 checked: not with Antigravity; by hand
 in Google Flow within the subscription, or paid through the Gemini API. The user is asked
 which. [ ] The real tank: the quota for pictures was used up (reset 2026-12-25 21:08
 UTC); the picture is ordered and this session goes on then.

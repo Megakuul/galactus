@@ -50,6 +50,18 @@ type Integrations struct {
 	Apps            GitHubApps
 	Users           UserIdentities
 	IdentityChanged func()
+	// Models3D is the paid service that turns pictures into 3D models. Nil:
+	// not offered.
+	Models3D Models3D
+}
+
+// Models3D is implemented by *model3d.Service. No error contains the key.
+type Models3D interface {
+	Status(ctx context.Context) (core.Models3DStatus, error)
+	// SetKey stores a key after asking the service about it, "" removes it.
+	// One the service refuses is an error that wraps core.ErrInvalid.
+	SetKey(ctx context.Context, key string) error
+	SetLimitCents(cents int) error
 }
 
 // GitHubAccounts are GitHub tokens beside the main one, each for the
@@ -151,6 +163,8 @@ type gitIdentity struct {
 type integrationsBody struct {
 	GitHub githubIntegration `json:"github"`
 	Git    gitIdentity       `json:"git"`
+	// Models3D is absent when the server does not offer it.
+	Models3D *core.Models3DStatus `json:"models3d,omitempty"`
 }
 
 // githubConfigured is "github_configured" of /meta. Without the settings
@@ -233,6 +247,16 @@ func (s *Server) integrationsView(ctx context.Context, in *Integrations) (integr
 
 	// Side by side: each may take as long as GitHub takes to fail.
 	var wg sync.WaitGroup
+	if in.Models3D != nil {
+		wg.Go(func() {
+			st, err := in.Models3D.Status(ctx)
+			if err != nil {
+				msg := err.Error()
+				st.Error = &msg
+			}
+			out.Models3D = &st
+		})
+	}
 	if src != "none" {
 		wg.Go(func() {
 			c := s.checkToken(ctx, "", func(ctx context.Context) (string, error) { return in.CheckToken(ctx, "") })
@@ -314,6 +338,52 @@ func (s *Server) getIntegrations(w http.ResponseWriter, r *http.Request) {
 	if in := s.integrations(w); in != nil {
 		s.writeIntegrations(w, r, in)
 	}
+}
+
+// putModels3D stores the key of the image-to-3D service, the limit of a month
+// or both. They decide about money, so both need a fresh passkey confirmation.
+func (s *Server) putModels3D(w http.ResponseWriter, r *http.Request) {
+	in := s.integrations(w)
+	if in == nil {
+		return
+	}
+	if in.Models3D == nil {
+		httpError(w, http.StatusNotImplemented, "this server does not offer 3D models")
+		return
+	}
+	if !s.mayChangeToken(w, r) {
+		return
+	}
+	var body struct {
+		Key        *string `json:"key"`
+		LimitCents *int    `json:"limit_cents"`
+	}
+	if !readJSON(w, r, &body, false) {
+		return
+	}
+	if body.Key == nil && body.LimitCents == nil {
+		httpError(w, http.StatusBadRequest, "send key, limit_cents or both")
+		return
+	}
+	// The limit first: a new key never works under an older, higher one.
+	if body.LimitCents != nil {
+		if err := in.Models3D.SetLimitCents(*body.LimitCents); err != nil {
+			s.writeErr(w, r, err)
+			return
+		}
+	}
+	if body.Key != nil {
+		if err := in.Models3D.SetKey(r.Context(), *body.Key); errors.Is(err, core.ErrInvalid) {
+			s.writeErr(w, r, err)
+			return
+		} else if err != nil {
+			s.log.Warn("api: the key for 3D models was not stored", "err", err)
+			httpError(w, http.StatusBadGateway, err.Error())
+			return
+		}
+		s.log.Info("api: the key for 3D models was changed from the console", "removed", strings.TrimSpace(*body.Key) == "")
+	}
+	s.writeIntegrations(w, r, in)
 }
 
 // githubOwnerRe is what GitHub accepts as a user or organisation name.

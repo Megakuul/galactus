@@ -2,6 +2,7 @@
 // console, under <DataDir>/settings/:
 //
 //	github-token   a secret, one file each, mode 0600
+//	model3d-key    likewise, for the image-to-3D service
 //	settings.json  the values that are not secret
 //
 // and beside them further GitHub tokens and apps (github.go, githubapp.go) and the users' commit
@@ -45,6 +46,8 @@ type Values struct {
 	// GitAssisted: commits made in sessions end with an Assisted-by line
 	// naming Galactus.
 	GitAssisted bool `json:"git_assisted,omitempty"`
+	// Model3DLimitCents is what 3D models may cost a month, 0 for the default.
+	Model3DLimitCents int `json:"model3d_limit_cents,omitempty"`
 }
 
 // Dir is the directory the store of cfg lives in.

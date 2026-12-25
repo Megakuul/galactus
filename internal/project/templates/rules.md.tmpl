@@ -128,10 +128,12 @@ every command.
   the result with it (`galactus compare`, a few rounds). A 3D model or scene
   built from the picked picture alone comes out plain: without asking the user,
   get views of it from the other sides and its materials as textures
-  (`galactus imagine --help`, steps 4 to 6), use all of them, and show the user
+  (`galactus imagine --help`, steps 4 to 6), use all of them, have the main
+  objects made from the views by `galactus make3d` (a paid service, within the
+  user's limit; when it is not available build them in code and say so), and show the user
   picture and result side by side with the number of pictures it took. When it
   moves and the movement matters (a tank that drives and shoots), also get its key
-  poses (`--pose`, steps 7 to 10), throw out those that show another design,
+  poses (`galactus imagine --pose`, steps 7 to 10), throw out those that show another design,
   animate after the rest, compare your frames with them (`galactus compare POSES
   FRAMES`) and show the user both. A video that costs anything: ask first. The
   quota for pictures is small. What cannot be made now holds nothing up: build
