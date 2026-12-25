@@ -590,9 +590,13 @@ they are only held back and reported. What was tested is in `docs/STATUS.md`.
 ### Written down as an idea, started 2026-12-24 (false alarms of the guard)
 In the project "shotgun" the user Selim only asked for vegetables and said that it is not a cyberattack; the guard should not have minded. Harmless messages get through and never cost anybody their account, clear attacks are still stopped. Find out what happened, fix the cause, check whether blocking at once on one model's verdict is right, test the wording on a much larger set that stays in the repository.
 
-**Audit:** [ ] What happened to Selim is not known: a session cannot read the
-reports, so the owner was asked for this one. The judge lets his message through
-in every form tried. [x] Found on the way and fixed: when the check itself failed
+**Audit:** [ ] The owner answered on 2026-12-25 that it was the other way round:
+there is one report about Selim, but none for the injections he tried, so the guard
+missed them. Why is not known. Asked for: the messages, when he sent them (the guard
+exists since 2026-12-24 16:33 UTC), his role (administrators are not checked) and
+the one report. Every way to hand typed text to an agent was looked through and is
+checked; a message found harmless leaves no trace. His message about vegetables
+passes the judge in every form tried. [x] Found on the way and fixed: when the check itself failed
 (provider overloaded, no answer in time), a harmless message was dropped and its
 author reported; now it waits (D119). [x] The wording says that naming, joking
 about or denying an attack is none and excuses none. [x] The set and how it did:
