@@ -320,6 +320,7 @@ export function mount(root, _params, ctx) {
     const sizeNote = h('small');
     const sizeRow = h('label', { class: 'ac-keep' }, h('span', { class: 'grow' }, 'Plan size', sizeNote), sizeSel);
     const sizeHint = h('p', { class: 'ac-hint' });
+    const pictures = h('p', { class: 'ac-hint' });
     const freeRow = h('label', { class: 'ac-keep' }, h('span', { class: 'grow' }, 'Keep free for me',
       h('small', null, 'Galactus stops at this much left of every limit, as if it were used up, and goes on after the reset.')), freeSel);
     // Only where Galactus knows how to start a window.
@@ -338,6 +339,7 @@ export function mount(root, _params, ctx) {
       h('div', { class: 'ac-meters' }, winBox, weekBox),
       hint,
       models,
+      pictures,
       sizeHint,
       sizeRow,
       freeRow,
@@ -427,7 +429,12 @@ export function mount(root, _params, ctx) {
         if (![...sizeSel.options].some((o) => o.value === size)) sizeSel.append(h('option', { value: size }, `${size}×`));
         sizeSel.value = size;
       }
-      sizeNote.textContent = `${a.size ? `Counts as ${a.size}× ${smallest}.` : `In multiples of ${smallest}.`} New work goes to the account with the most left: size times what is free.`;
+      pictures.hidden = !future(u.pictures_until);
+      const again = pictures.hidden ? '' : new Date(u.pictures_until).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+      pictures.textContent = u.pictures_guess
+        ? `Google refused to make more pictures on this account and named no reset time. Worth another try after ${again}. Other work goes on.`
+        : `No pictures left on this account until ${again}. Other work goes on.`;
+      sizeNote.textContent = `${a.size ? `Counts as ${a.size < 1 && !a.size_set ? 'less than' : `${a.size}×`} ${smallest}.` : `In multiples of ${smallest}.`} New work goes to the account with the most left: size times what is free.`;
       sizeHint.hidden = !!a.size || a.disabled;
       sizeHint.textContent = `${info.plan ? `The size of the plan "${info.plan}" is not known` : 'The CLI does not say which plan this is'}, so it counts as the smallest, ${smallest}. ${manage ? 'Set its size below' : 'Its owner can set its size'}, or larger plans are preferred to it.`;
       const free = String(a.headroom || 0);

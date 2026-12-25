@@ -839,6 +839,34 @@ In headless Chromium 159 two of the console's three fonts failed to load on the
 first visit and appeared after a reload, on pages of before too; the files are
 intact. Not looked into further.
 
+### Which Google account makes pictures (D149): what was run
+
+- Real, 2026-12-25, agy 1.6.2 on the installation's two Google accounts, through
+  delegates: `agy usage --json` of both (now fixtures) and the status line's
+  `plan_tier`, "Google AI Pro" and "Antigravity Starter Quota" (free). Before
+  this change both counted the same and both got work.
+- Real: `galactus imagine` of the version before was turned down with "No
+  capacity available for model gemini-nano-banana-3" (503), which is not the
+  account's quota and is not recorded as one.
+- Both accounts' weekly limits reset on 31 December, so that date does not say
+  which one the project Meridian was refused on. Its session cannot be read from
+  this project: account, project settings and exact error are **not known**.
+- `agy usage` says nothing about pictures: their quota is only known from
+  refusals. Google's help says each product has its own limits; it states none
+  for pictures in Antigravity.
+- Stand-ins: refusal, question, pick, only the missing picture, all refused,
+  going on against the answer (`TestImagineRefused`); capacity and rate errors,
+  descriptions that mention quotas, a lost login while pictures are made
+  (`TestPictureLimit`, `TestPictureWatch`, `TestLostLoginPicturesStay`); an answer that
+  holds for the next pictures, and a run cut off after one picture.
+- The note on the account's card, by its text in headless Chromium against the
+  demo server; its look was not judged.
+- **Not run:** a real refused picture quota with this version, a pick between two
+  real accounts, and Google's wording of the refusal, which was not kept when it
+  was seen; `agent.PictureLimit` takes the API's and the CLI's known sentences.
+  The plan check was run as a script against the real CLI on the Pro account
+  ("Google AI Pro" after 6.8 s), not yet inside galactusd, nor on the free one.
+
 ### Choosing accounts by what is left (D129): what was run
 
 - Why a Pro was chosen before two Ultras: the pool and the automatic ideas

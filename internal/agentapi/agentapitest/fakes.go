@@ -23,6 +23,8 @@ var errNotImplemented = errors.New("not implemented in fake")
 // Accounts is a fixed list of accounts, enough for agentapi.Deps.Accounts.
 type Accounts []core.Account
 
+func (Accounts) ReportUsage(context.Context, string, core.Usage) error { return nil }
+
 func (f Accounts) List(ctx context.Context) ([]core.Account, error) {
 	return slices.Clone(f), nil
 }
@@ -579,11 +581,16 @@ func (f *Inbox) Answer(ctx context.Context, id, answer string) error {
 }
 
 func (f *Inbox) Open(ctx context.Context, projectID string) ([]core.Question, error) {
+	all, err := f.Asked(ctx, projectID)
+	return slices.DeleteFunc(all, func(q core.Question) bool { return q.Answered }), err
+}
+
+func (f *Inbox) Asked(ctx context.Context, projectID string) ([]core.Question, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	var out []core.Question
 	for _, q := range f.questions {
-		if !q.Answered && (projectID == "" || q.ProjectID == projectID) {
+		if projectID == "" || q.ProjectID == projectID {
 			out = append(out, *q)
 		}
 	}

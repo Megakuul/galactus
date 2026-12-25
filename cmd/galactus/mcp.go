@@ -1046,6 +1046,8 @@ func mcpTools() []*mcpTool {
 				{name: "aspect", typ: "string", flag: "aspect", desc: "Aspect ratio, e.g. \"16:9\"."},
 				{name: "references", typ: "array", flag: "ref", desc: "Paths of pictures in the working tree to start from or to change."},
 				{name: "out", typ: "string", flag: "out", desc: "Directory in the working tree for the pictures. Default: a new one under .visuals, which git ignores."},
+				{name: "question", typ: "string", flag: "question", desc: "After an account had no pictures left: ID of the question in which the user picked another one. Pass the same out directory; only missing pictures are made."},
+				{name: "retry", typ: "boolean", flag: "retry", desc: "Try the account although its last pictures were refused."},
 				{name: "timeout", typ: "string", flag: "timeout", desc: "Give up after this long, e.g. \"10m\". Default 20m."},
 			},
 			desc: "Generate pictures with an image model through the user's Antigravity (Google) account. Use it before building something whose look matters (a game, a 3D model, a page, a logo) and the user has not settled the look: make a few directions, let the user pick with ask (options and images), then build after the picked picture. Takes a few minutes and spends that account's usage. Returns the paths."},

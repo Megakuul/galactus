@@ -34,7 +34,9 @@ import (
 //   - codex/appserver_docs_example.jsonl: the example on the app-server
 //     documentation page.
 //   - antigravity/statusline_quota_documented.json: the quota example of the
-//     status line documentation; `agy usage --json` itself was never seen.
+//     status line documentation.
+//   - antigravity/usage_pro.json and usage_free.json: `agy usage --json` of
+//     the real agy 1.6.2 on 2026-12-25, on a Google AI Pro and a free account.
 //   - antigravity/not_signed_in.stderr: the real agy 1.5.29, signed out.
 
 var testNow = time.Date(2026, 12, 21, 21, 50, 0, 0, time.UTC)
@@ -471,8 +473,11 @@ func TestParseAntigravityUsage(t *testing.T) {
 	}{
 		{"rows with names", `[{"model_group":"Gemini models","limit":"Weekly","remaining_fraction":0.5,"reset_time":"2026-12-25T09:00:00Z"},
 			{"model_group":"Gemini models","limit":"Five-hour","remaining_fraction":0.75,"reset_time":"2026-12-22T02:00:00Z"}]`, 25, 50, false},
-		{"groups collapse to the fullest", `{"groups":[{"name":"Gemini","buckets":{"weekly":{"remaining_fraction":0.9},"5h":{"remaining_fraction":0.8}}},
-			{"name":"Claude and GPT","buckets":{"weekly":{"remaining_fraction":0.1},"5h":{"remaining_fraction":1}}}]}`, 20, 90, false},
+		{"the Claude group does not hide the Gemini one", `{"groups":[{"name":"Gemini","buckets":{"weekly":{"remaining_fraction":0.9},"5h":{"remaining_fraction":0.8}}},
+			{"name":"Claude and GPT","buckets":{"weekly":{"remaining_fraction":0.1},"5h":{"remaining_fraction":1}}}]}`, 20, 10, false},
+		{"seen on Google AI Pro", string(read(t, "antigravity/usage_pro.json")), (1 - 0.8641009330749512) * 100, (1 - 0.9651585221290588) * 100, false},
+		{"seen on a free account", string(read(t, "antigravity/usage_free.json")), -1, (1 - 0.44160398840904236) * 100, false},
+
 		{"stream-json lines", `{"event":"command_result","command":{"name":"usage","data":{"quota":{"claude-weekly":{"remaining_fraction":0}}}}}` + "\n" + `{"event":"result","result":{"status":"SUCCESS"}}`, -1, 100, false},
 		{"a count of nothing left", `{"quota":{"gemini-weekly":{"remaining_amount":0}}}`, -1, 100, false},
 		{"a count has no total", `{"quota":{"gemini-weekly":{"remaining_amount":40}}}`, 0, 0, true},

@@ -350,7 +350,49 @@ func (a Antigravity) Info(ctx context.Context, acct core.Account, run Runner) (c
 	if len(models) == 0 {
 		return core.AgentInfo{}, fmt.Errorf("usageprobe: agy models (exit %d) listed no model: %s: %w", code, excerpt([]byte(all)), ErrNoData)
 	}
-	return core.AgentInfo{CheckedAt: now, LoggedIn: true, Models: models}, nil
+	return core.AgentInfo{CheckedAt: now, LoggedIn: true, Models: models, Plan: a.plan(ctx, run)}, nil
+}
+
+// TerminalRunner is a Runner that can also run a command on a terminal and
+// return what it showed.
+type TerminalRunner interface {
+	RunTerminal(ctx context.Context, argv []string, env map[string]string) ([]byte, error)
+}
+
+// agyPlanScript starts the CLI on the terminal with a status line command of
+// ours, the one documented place where it names the plan, and prints
+// plan_tier once it is there. No prompt is sent. The rest of what the status
+// line gets, the e-mail address too, goes nowhere. Seen with 1.6.2: the plan
+// comes some 10 s after the start, also before the first-run questions.
+const agyPlanScript = `d=$(mktemp -d) || exit 97
+trap 'rm -rf "$d"' EXIT
+printf '#!/bin/sh\n{ cat; echo; } | sed -n '"'"'s/.*"plan_tier":"\([^"]*\)".*/\\1/p'"'"' >>"%s/plan"\necho ok\n' "$d" >"$d/line"
+chmod +x "$d/line"
+"$1" --settings "{\"statusLine\":{\"type\":\"command\",\"command\":\"$d/line\"}}" <&0 &
+agy=$!
+n=0
+while [ ! -s "$d/plan" ] && [ "$n" -lt 30 ] && kill -0 "$agy" 2>/dev/null; do sleep 1; n=$((n + 1)); done
+kill "$agy" 2>/dev/null
+wait "$agy" 2>/dev/null
+printf '\ngalactus-plan=%s=\n' "$(head -n 1 "$d/plan" 2>/dev/null)"`
+
+var agyPlanRe = regexp.MustCompile(`galactus-plan=([^=\r\n]{1,60})=`)
+
+// plan is the account's plan as the CLI names it ("Google AI Pro",
+// "Antigravity Starter Quota"), "" if it does not say.
+func (a Antigravity) plan(ctx context.Context, run Runner) string {
+	tr, ok := run.(TerminalRunner)
+	if !ok {
+		return ""
+	}
+	out, err := tr.RunTerminal(ctx, []string{"/bin/sh", "-c", agyPlanScript, "galactus-plan", binOr(a.Bin, "agy")}, map[string]string{"AGY_CLI_DISABLE_AUTO_UPDATE": "true", "TERM": "xterm-256color"})
+	if err != nil {
+		return ""
+	}
+	if m := agyPlanRe.FindSubmatch(out); m != nil {
+		return strings.TrimSpace(string(m[1]))
+	}
+	return ""
 }
 
 var (

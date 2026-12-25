@@ -3,6 +3,10 @@ package usageprobe
 import (
 	"context"
 	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -182,5 +186,35 @@ func TestClaudeUsageReportReal(t *testing.T) {
 	// The fuller of the weekly limits counts: Fable at 17%, all models at 9%.
 	if u.WeeklyPercent != 17 || !u.WeeklyResets.Equal(utc(2026, 12, 28, 22, 0)) {
 		t.Errorf("week = %v until %v", u.WeeklyPercent, u.WeeklyResets)
+	}
+}
+
+// shellTerminal runs commands for real, without a terminal.
+type shellTerminal struct{ fakeRunner }
+
+func (s *shellTerminal) RunTerminal(ctx context.Context, argv []string, env map[string]string) ([]byte, error) {
+	return exec.CommandContext(ctx, argv[0], argv[1:]...).Output()
+}
+
+func TestAntigravityPlan(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs a shell")
+	}
+	// Calls the status line like agy 1.6.2: first without the plan.
+	bin := filepath.Join(t.TempDir(), "agy")
+	script := `#!/bin/sh
+cmd=$(printf '%s' "$2" | sed 's/.*"command":"\([^"]*\)".*/\1/')
+echo '{"agent_state":"authenticating"}' | "$cmd"
+printf '%s' '{"quota":{},"plan_tier":"Google AI Pro","email":"somebody@example.com"}' | "$cmd"
+printf '%s' '{"quota":{},"plan_tier":"Google AI Pro","email":"somebody@example.com"}' | "$cmd"
+exec sleep 20
+`
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	run := &shellTerminal{fakeRunner{stdout: []byte("gemini-4-neon-high  Gemini Neon (High)\n")}}
+	info, err := Antigravity{Bin: bin}.Info(context.Background(), core.Account{}, run)
+	if err != nil || info.Plan != "Google AI Pro" || !info.LoggedIn {
+		t.Fatalf("%+v, %v", info, err)
 	}
 }

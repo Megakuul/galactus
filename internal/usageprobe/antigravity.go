@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -18,13 +19,12 @@ import (
 // `agy -p "/usage"`, which runs "without starting an agent turn, spending
 // quota, or leaving a conversation behind" (changelog 1.1.11).
 //
-// NOT VERIFIED against a signed-in account: Google documents the command
-// and the names of a quota bucket's fields, but shows no example of this
-// command's JSON. The parser therefore does not assume a layout. It looks
-// for objects that carry the documented bucket fields anywhere in the
-// output and takes a bucket's name from the object itself or from the key
-// it is stored under. If it recognises nothing it says so; it never
-// guesses a number. See the spike for what has to be checked with a login.
+// Seen with 1.6.2 on a Google AI Pro and on a free account (testdata): groups
+// of models with a weekly and, on the paid plan, a five-hour bucket each. The
+// quota for pictures is not in it. Google does not document the layout, so
+// the parser looks for objects with the bucket fields anywhere in the output
+// and takes a bucket's name from the object or the key it is under. If it
+// recognises nothing it says so; it never guesses a number.
 //
 // The CLI finds its login only under $HOME/.gemini; the Runner has to run
 // the command with the home directory the account's sessions use (the
@@ -76,8 +76,10 @@ type agyBucket struct {
 // A bucket's used share is 1 - remaining_fraction. A bucket that only has a
 // count (remaining_amount) has no known total, so no percentage can be
 // derived, except that a count of 0 is 100% used. Buckets are sorted into
-// the five-hour and the weekly limit by their name; several model groups
-// collapse to the fullest bucket of each kind.
+// the five-hour and the weekly limit by their name. The Gemini models have a
+// quota apart from the Claude and GPT models; theirs counts where there is
+// one, because sessions use them unless told otherwise. Several buckets of
+// one kind collapse to the fullest.
 func ParseAntigravityUsage(stdout []byte, now time.Time) (core.Usage, error) {
 	var buckets []agyBucket
 	dec := json.NewDecoder(bytes.NewReader(stdout))
@@ -92,6 +94,11 @@ func ParseAntigravityUsage(stdout []byte, now time.Time) (core.Usage, error) {
 	}
 	if docs == 0 {
 		return core.Usage{}, fmt.Errorf("usageprobe: agy usage --json printed no JSON: %s: %w", excerpt(stdout), ErrNoData)
+	}
+	if gemini := slices.DeleteFunc(slices.Clone(buckets), func(b agyBucket) bool {
+		return b.disabled || !strings.Contains(strings.ToLower(b.name), "gemini")
+	}); slices.ContainsFunc(gemini, func(b agyBucket) bool { return b.fraction != nil && agyPeriod(b.name) != "" }) {
+		buckets = gemini
 	}
 	u := core.Usage{WindowPercent: -1, WeeklyPercent: -1, UpdatedAt: now}
 	found := false
@@ -185,6 +192,9 @@ func agyWalk(v any, key string, out *[]agyBucket) {
 			switch k {
 			case "quota", "buckets", "limits", "groups", "data", "result", "usage", "command", "items":
 				sub = key
+				if name, ok := t["name"].(string); ok && k == "buckets" {
+					sub = strings.TrimSpace(key + " " + name)
+				}
 			}
 			agyWalk(t[k], sub, out)
 		}

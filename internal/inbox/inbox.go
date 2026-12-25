@@ -201,6 +201,10 @@ func (b *Inbox) Get(ctx context.Context, questionID string) (core.Question, erro
 	return b.store.GetQuestion(ctx, questionID)
 }
 
+func (b *Inbox) Asked(ctx context.Context, projectID string) ([]core.Question, error) {
+	return b.store.ListQuestions(ctx, projectID, false)
+}
+
 // AddIdea stores a new idea. Its ID is only set by a caller that has stored
 // the idea's files under it already.
 func (b *Inbox) AddIdea(ctx context.Context, idea core.Idea) (core.Idea, error) {

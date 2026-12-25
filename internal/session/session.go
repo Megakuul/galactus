@@ -608,6 +608,14 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, as startAs) (
 		}
 		return core.Session{}, fmt.Errorf("no %s account for the session: %w", kind, err)
 	}
+	if in.Pictures {
+		if in.AccountID != "" && account.ID != in.AccountID {
+			return core.Session{}, fmt.Errorf("%w: the account chosen for the pictures cannot work now", core.ErrNoAccount)
+		}
+		if !in.PicturesRetry && account.Usage.PicturesUntil.After(time.Now()) {
+			return core.Session{}, &core.PicturesRefusedError{Account: account}
+		}
+	}
 	if account.Provider != kind {
 		return core.Session{}, fmt.Errorf("%w: account %q is a %s account, the session needs %s", core.ErrInvalid, account.ID, account.Provider, kind)
 	}
@@ -630,7 +638,7 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, as startAs) (
 	if s.Title == "" {
 		s.Title = titleFrom(in.Prompt)
 	}
-	meta := sessionMeta{Prompter: actor, Resync: as.resync}
+	meta := sessionMeta{Prompter: actor, Pictures: in.Pictures, Resync: as.resync}
 	if from != nil {
 		if delegate {
 			// A delegate is no successor: HandoffFrom stays empty.
@@ -1042,6 +1050,9 @@ type sessionMeta struct {
 	Turn string `json:"turn,omitempty"`
 	// Continued counts how often Turn was continued after a restart.
 	Continued int `json:"continued,omitempty"`
+	// Pictures: the session makes pictures and stays on its account. The
+	// pictures are counted on it, and the user may have picked it (D149).
+	Pictures bool `json:"pictures,omitempty"`
 	// AwaitLogin: the message at the head of the queue waits for an account
 	// with a login (login.go).
 	AwaitLogin bool `json:"await_login,omitempty"`

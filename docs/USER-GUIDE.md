@@ -128,8 +128,11 @@ the move to another account after a lost login.
 - **Plan size** is on the account's card, in multiples of the provider's
   smallest paid plan. Claude's are known: Pro 1, Max 5, Ultra 10. Claude Code calls
   Ultra "Claude Max" too; Galactus tells it by the missing 5-hour limit, so set
-  10 yourself for an Ultra that Anthropic has not verified yet. OpenAI and
-  Google publish no such numbers for their larger plans; the card then says the
+  10 yourself for an Ultra that Anthropic has not verified yet. Google publishes
+  only the order for Antigravity: Pro is 1, Ultra counts as 5 (the least Google
+  states for the Gemini app), and an account without a paid plan counts as a
+  tenth of a Pro, so it goes last unless a paid one is nearly used up. The plan is read from the CLI. OpenAI publishes no such numbers
+  for its larger plans; the card then says the
   size is unknown and counts it as the smallest until you set it. A size you set
   is dropped when the account changes to another plan of known size.
 - Sessions at work share what their account has left, so several started
@@ -739,8 +742,16 @@ and it builds after that picture, itself or by handing the picture to a
 stronger model. Say "no questions" or describe the look exactly to skip this.
 
 This needs a connected Antigravity account that the project may use. Google
-limits pictures separately from text; at the limit the agent is told so and
-asks in words instead. Drafts are in `.visuals` in the session's working tree,
+limits pictures separately from text, per account, and apart from the Gemini
+website: pictures can still work there when Antigravity refuses them. A refusal
+is remembered on the account until Google's reset and shown on its card; text
+work goes on. Galactus then asks you whether to go on with another of your
+Google accounts, because Google's staff say that switching by itself to get past
+a limit is not allowed and can get accounts suspended. After your answer only
+the missing pictures are made, and it holds for that session until the refused
+account makes pictures again. You can also type the answer; if it is not clear
+which account you mean, you are asked once more. With no account left the agent is told when each
+one resets and asks in words instead. Drafts are in `.visuals` in the session's working tree,
 which git ignores. The pictures of a question are deleted a week after its
 session was closed.
 

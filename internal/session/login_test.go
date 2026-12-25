@@ -293,6 +293,25 @@ func TestLostLoginAntigravity(t *testing.T) {
 	}
 }
 
+// Pictures are made and counted on the account they were begun on.
+func TestLostLoginPicturesStay(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	b := h.account("agy-a")
+	b.ID, b.Label, b.ConfigDir = "agy-b", "agy-b", b.ConfigDir+"-2"
+	h.accounts.accounts["agy-b"] = b
+	h.login("agy-a", "ta")
+	h.login("agy-b", "tb")
+	h.revoke("ta")
+	s := h.start(core.StartSession{Agent: core.AgentAntigravity, AccountID: "agy-a", Prompt: "say:drawn", Pictures: true})
+	if got := h.waitState(s.ID, core.SessionFailed); got.AccountID != "agy-a" {
+		t.Fatalf("moved to %s", got.AccountID)
+	}
+	h.waitEvent(s.ID, 0, core.EventState, "pictures do not move to another account")
+	if h.count(s.ID, core.EventAssistant, "drawn") != 0 {
+		t.Fatal("made on an account without a login")
+	}
+}
+
 // A Codex session moves to another Codex account, not to one of another
 // provider.
 func TestLostLoginCodex(t *testing.T) {

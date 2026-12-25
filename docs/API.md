@@ -1080,6 +1080,10 @@ reason.
 | POST | `/accounts/{id}/check` | -> `Account`. Asks the account's CLI now for plan, version, models and usage, without a model turn. Takes a few seconds; 501 when the session manager cannot run checks |
 | GET | `/agents` | -> `[AgentCatalog]`: per agent the union of what its accounts reported; agents nobody has checked yet come with `models: []` |
 
+`Account.usage.pictures_until` is when an account can make pictures again after
+Google refused one; absent otherwise. It blocks no other work. With
+`pictures_guess` Google named no time and it is only when to try again.
+
 `Account.usage` has `window_percent` and `weekly_percent` (-1: unknown) with
 `window_resets` and `weekly_resets`. `no_window: true` or `no_weekly: true`
 says that the plan has no such limit, as the CLI's last full report showed;

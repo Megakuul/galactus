@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -100,14 +101,45 @@ func (ss *session) handleDelegate(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
-	child, err := d.StartDelegate(ctx, ss.s.ID, core.StartSession{
+	start := core.StartSession{
 		ProjectID: ss.s.ProjectID,
 		Agent:     core.AgentKind(req.Agent),
 		Title:     delegateTitlePrefix + " " + firstWords(req.Prompt, 50),
 		Prompt:    delegatePreamble + req.Prompt,
 		Model:     req.Model,
 		Effort:    req.Effort,
-	})
+	}
+	var mine []core.Account // the accounts pictures may be made on
+	if req.Pictures {
+		start.Agent = core.AgentAntigravity // the only one that makes pictures
+		start.Pictures, start.PicturesRetry = true, req.Retry
+		var err error
+		if mine, err = ss.myAccounts(ctx, start.Agent); err != nil {
+			writeCoreErr(w, err)
+			return
+		}
+		q, about, err := ss.askedPictures(ctx, mine, mine)
+		if err != nil {
+			writeCoreErr(w, err)
+			return
+		}
+		// An answer that names no account is handled as without --question.
+		if req.Question != "" && (req.Question != q.ID || !q.Answered) {
+			if start.AccountID, err = ss.chosenAccount(ctx, req.Question, mine); err != nil {
+				writeCoreErr(w, err)
+				return
+			}
+		} else if !req.Retry || req.Question != "" {
+			if start.AccountID, _ = readPictureAnswer(q, mine); q.ID != "" && start.AccountID == "" {
+				writeJSON(w, wire.DelegateResult{Agent: string(about.Provider), Account: accountLabel(mine, about.ID), Refused: ss.pictureRefusal(ctx, about, "")})
+				return
+			}
+		}
+		if start.AccountID != "" {
+			start.AccountWhy = "picked by the user for the pictures"
+		}
+	}
+	child, err := d.StartDelegate(ctx, ss.s.ID, start)
 	if child.ID != "" {
 		// Whatever happens, the delegate does not outlive the call. The
 		// working tree stays: this session uses it.
@@ -118,6 +150,10 @@ func (ss *session) handleDelegate(w http.ResponseWriter, r *http.Request) {
 		}()
 	}
 	if err != nil {
+		if a, ok := refusedAccount(err); ok {
+			writeJSON(w, wire.DelegateResult{Agent: string(a.Provider), Account: accountLabel(mine, a.ID), Refused: ss.pictureRefusal(ctx, a, "")})
+			return
+		}
 		if errors.Is(err, core.ErrNoAccount) {
 			// The pool's text says when an account frees up.
 			writeErr(w, http.StatusServiceUnavailable, wire.CodeUnavailable, "no account for the delegate: "+err.Error())
@@ -126,20 +162,43 @@ func (ss *session) handleDelegate(w http.ResponseWriter, r *http.Request) {
 		writeCoreErr(w, err)
 		return
 	}
-	text, err := waitDelegate(ctx, d, child.ID)
-	switch {
-	case err == nil:
-		writeJSON(w, wire.DelegateResult{SessionID: child.ID, Agent: string(child.Agent), Text: text})
-	case errors.Is(err, context.DeadlineExceeded) && r.Context().Err() == nil:
-		writeErr(w, http.StatusGatewayTimeout, wire.CodeUnavailable, fmt.Sprintf("the delegate (session %s) did not finish within %s and was stopped; what it changed in the working tree is still there", child.ID, timeout))
-	default:
-		writeErr(w, http.StatusBadGateway, wire.CodeUnavailable, fmt.Sprintf("the delegate (session %s) did not finish its task: %v", child.ID, err))
+	var watch pictureWatch
+	var see func(core.Event)
+	if req.Pictures {
+		see = watch.see
 	}
+	text, err := waitDelegate(ctx, d, child.ID, see)
+	res := wire.DelegateResult{SessionID: child.ID, Agent: string(child.Agent), Text: text}
+	if i := slices.IndexFunc(mine, func(a core.Account) bool { return a.ID == child.AccountID }); i >= 0 {
+		res.Account = accountLabel(mine, child.AccountID)
+		if a := ss.recordPictures(ctx, mine[i], watch.limit, watch.made); watch.limit != nil {
+			res.Refused = ss.pictureRefusal(ctx, a, watch.limit.Message)
+		}
+	}
+	on := ""
+	if res.Account != "" {
+		on = fmt.Sprintf(" on account %q", res.Account)
+	}
+	if err == nil {
+		writeJSON(w, res)
+		return
+	}
+	status, failed := http.StatusBadGateway, fmt.Sprintf("the delegate (session %s%s) did not finish its task: %v", child.ID, on, err)
+	if errors.Is(err, context.DeadlineExceeded) && r.Context().Err() == nil {
+		status, failed = http.StatusGatewayTimeout, fmt.Sprintf("the delegate (session %s%s) did not finish within %s and was stopped; what it changed in the working tree is still there", child.ID, on, timeout)
+	}
+	if req.Pictures {
+		// Some may be made: the account that made them is named with them.
+		res.Failed = failed
+		writeJSON(w, res)
+		return
+	}
+	writeErr(w, status, wire.CodeUnavailable, failed)
 }
 
 // waitDelegate follows the delegate's events until its turn has ended and
-// returns its last assistant message.
-func waitDelegate(ctx context.Context, d Delegates, id string) (string, error) {
+// returns its last assistant message. see, unless nil, gets every event.
+func waitDelegate(ctx context.Context, d Delegates, id string, see func(core.Event)) (string, error) {
 	var (
 		after   int64
 		last    string
@@ -154,6 +213,9 @@ func waitDelegate(ctx context.Context, d Delegates, id string) (string, error) {
 		}
 		for _, e := range evs {
 			after = max(after, e.Seq)
+			if see != nil {
+				see(e)
+			}
 			switch e.Kind {
 			case core.EventAssistant:
 				var a struct {

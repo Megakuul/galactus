@@ -34,6 +34,8 @@ func TestMissingLimits(t *testing.T) {
 		{"codex weekly only", codex, `{"primary":{"usedPercent":61,"windowDurationMins":10080}}`, true, false},
 		{"codex second window without length", codex, `{"primary":{"usedPercent":61,"windowDurationMins":300},"secondary":{"usedPercent":3}}`, false, false},
 		{"agy five hours only", agy, `{"quota":{"gemini-5h":{"remaining_fraction":0.5}}}`, false, true},
+		{"agy free account", agy, string(read(t, "antigravity/usage_free.json")), true, false},
+		{"agy paid account", agy, string(read(t, "antigravity/usage_pro.json")), false, false},
 		{"agy with a bucket nobody can place", agy, `{"quota":{"gemini-5h":{"remaining_fraction":0.5},"gemini-pro":{"remaining_fraction":0.2}}}`, false, false},
 	} {
 		u, err := c.parse(c.in)

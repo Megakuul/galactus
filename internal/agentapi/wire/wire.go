@@ -528,12 +528,72 @@ type DelegateRequest struct {
 	Prompt string `json:"prompt"`
 	// Timeout is a Go duration; empty: 30m.
 	Timeout string `json:"timeout"`
+	// Pictures: the task is to make pictures (`galactus imagine`).
+	Pictures bool `json:"pictures,omitempty"`
+	// Question is the ID of a question in which the user picked the account
+	// for the pictures, after another was refused.
+	Question string `json:"question,omitempty"`
+	// Retry tries the account although its last pictures were refused.
+	Retry bool `json:"retry,omitempty"`
 }
 
 type DelegateResult struct {
 	// SessionID is the delegate's session, closed when this is returned.
 	SessionID string `json:"session_id"`
 	Agent     string `json:"agent"`
+	// Account is the name of the account it worked on.
+	Account string `json:"account,omitempty"`
 	// Text is the delegate's final assistant message.
 	Text string `json:"text"`
+	// Failed says why a run for pictures ended early. What it made before
+	// is there, on Account.
+	Failed string `json:"failed,omitempty"`
+	// Refused is set when the account had no pictures left. SessionID is
+	// empty when that was known before and nothing was started.
+	Refused *PictureRefusal `json:"refused,omitempty"`
 }
+
+// PictureRefusal says that an account's quota for pictures is used up, and
+// how the user's other accounts stand.
+type PictureRefusal struct {
+	Until time.Time `json:"until"`
+	// Guess: the provider named no time, Until is only when to try again.
+	Guess    bool             `json:"guess,omitempty"`
+	Message  string           `json:"message,omitempty"` // the provider's words
+	Accounts []PictureAccount `json:"accounts"`
+	// Question is what to ask the user about this refusal. QuestionID is set
+	// once this session has asked it, Answer once they answered, Picked when
+	// that names an account: it holds as long as the refusal.
+	Question   string `json:"question"`
+	QuestionID string `json:"question_id,omitempty"`
+	Answer     string `json:"answer,omitempty"`
+	Picked     string `json:"picked,omitempty"`
+}
+
+type PictureAccount struct {
+	Account string    `json:"account"`
+	Plan    string    `json:"plan,omitempty"`
+	State   string    `json:"state"`
+	Until   time.Time `json:"until,omitzero"`
+	Guess   bool      `json:"guess,omitempty"`
+}
+
+// PictureGuess is after how long a refused account is worth another try if
+// Google named no time.
+const PictureGuess = 6 * time.Hour
+
+// PicturesWithout is the answer that opens no other account.
+const PicturesWithout = "Go on without"
+
+// PictureErrorMark begins the line in which an agent that makes pictures
+// repeats the error of its image tool. Nothing else it writes is taken for
+// one: its descriptions can be about quotas and limits too.
+const PictureErrorMark = "IMAGE ERROR:"
+
+// PictureAccount.State
+const (
+	PicturesOpen      = "open"        // may have pictures left
+	PicturesRefused   = "refused"     // its quota for pictures is used up
+	PicturesLimited   = "limited"     // at its usage limit for everything
+	PicturesNeedLogin = "needs_login" // it lost its login
+)

@@ -87,10 +87,13 @@ project.
   correct the result.
 - **Behaves:** When the look matters and is open, the agent generates two to
   four pictures, you pick one, and it builds after that picture. Needs an
-  Antigravity account (D107).
+  Antigravity account (D107). When Google refuses for a used-up quota, you are
+  asked whether to go on with another of your accounts ("Only when I say so",
+  D149); the account that made or refused them is named.
 - **Proof:** "Make a landing page": three pictures arrive as a question; the
   page looks like the one you picked.
-- **Built:** yes. **Stand-ins:** yes. **For real:** yes (2026-12-24).
+- **Built:** yes. **Stand-ins:** yes. **For real:** yes (2026-12-24), but not a
+  used-up quota.
 
 ### R1.7 Nothing gets stuck unnoticed
 

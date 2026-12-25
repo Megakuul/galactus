@@ -103,6 +103,19 @@ func TestCheckAccountFailure(t *testing.T) {
 	}
 }
 
+// The plan of an Antigravity account is only told on a terminal.
+func TestRunTerminal(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	run, err := h.m.runnerFor(h.account("claude-a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := run.RunTerminal(context.Background(), []string{"/bin/sh", "-c", "test -t 0 && test -t 1 && echo on-a-terminal"}, nil)
+	if err != nil || !strings.Contains(string(out), "on-a-terminal") {
+		t.Fatalf("%q, %v", out, err)
+	}
+}
+
 // Old numbers are read again before an account is chosen, those of accounts
 // the session may not use, or whose numbers are new, are not.
 func TestFreshUsageBeforePick(t *testing.T) {

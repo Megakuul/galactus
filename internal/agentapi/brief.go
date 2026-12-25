@@ -291,7 +291,7 @@ func (ss *session) askChecker(ctx context.Context, plan core.WorkCheck) (string,
 		child, err := d.StartDelegate(ctx, ss.s.ID, in)
 		text := ""
 		if err == nil {
-			text, err = waitDelegate(ctx, d, child.ID)
+			text, err = waitDelegate(ctx, d, child.ID, nil)
 		}
 		if child.ID != "" {
 			cctx, done := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)

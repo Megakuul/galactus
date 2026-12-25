@@ -680,6 +680,7 @@ func normUsage(u core.Usage) core.Usage {
 	u.WindowResets = utc(u.WindowResets)
 	u.WeeklyResets = utc(u.WeeklyResets)
 	u.LimitedUntil = utc(u.LimitedUntil)
+	u.PicturesUntil = utc(u.PicturesUntil)
 	u.LimitedAt = utc(u.LimitedAt)
 	u.UpdatedAt = utc(u.UpdatedAt)
 	return u
