@@ -236,11 +236,20 @@ type Manager struct {
 	// continuing holds the sessions a restart cut off that are about to
 	// continue, with the message of the turn (restart.go).
 	continuing map[string]string
+	// orphans are the delegates a restart ended, by the session they worked
+	// for (restart.go).
+	orphans map[string][]core.Session
+	// handoffs are those a restart cut off, being made again (handoff.go).
+	handoffs map[string]*pendingHandoff
+	// unpushed are the sessions whose push a restart cut off (autopush.go).
+	unpushed []string
 	// moves holds the sessions of handoffs under way: the one being left
 	// and, until its runtime exists, the one taking over.
 	moves map[string]moveSide
 	// resyncMu: one start of a resync at a time (resync.go).
 	resyncMu sync.Mutex
+	// starting holds the starts under way that a client may ask for again.
+	starting map[string]chan struct{}
 	// chats holds the project chat answers being written (chat.go).
 	chats map[string]*chatAnswer
 	// agentReports counts what the agent of a session reported (screen.go).
@@ -286,7 +295,10 @@ func New(cfg config.Config, deps Deps) (*Manager, error) {
 		runs:         map[string]*run{},
 		moves:        map[string]moveSide{},
 		continuing:   map[string]string{},
+		orphans:      map[string][]core.Session{},
+		handoffs:     map[string]*pendingHandoff{},
 		chats:        map[string]*chatAnswer{},
+		starting:     map[string]chan struct{}{},
 		agentReports: map[string]int{},
 		stop:         make(chan struct{}),
 		cleanup:      newCleanup(cfg.SessionsDir()),
@@ -373,6 +385,14 @@ func New(cfg config.Config, deps Deps) (*Manager, error) {
 		m.wg.Add(1)
 		go m.resume(id)
 	}
+	for id, p := range m.handoffs {
+		m.wg.Add(1)
+		go m.redoHandoff(id, p)
+	}
+	for _, id := range m.unpushed {
+		m.wg.Add(1)
+		go m.pushAfterRestart(id)
+	}
 	if err := m.recoverChats(context.Background()); err != nil {
 		m.log.Error("session: the project chats a restart cut off cannot be read", "err", err)
 	}
@@ -387,10 +407,28 @@ func (m *Manager) recover(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	sessions, err = m.recoverHandoffs(ctx, sessions)
+	if err != nil {
+		return nil, err
+	}
 	var pending []string
 	for _, s := range sessions {
 		if s.State == core.SessionClosed {
 			continue
+		}
+		if meta, err := m.loadMeta(ctx, s.ID); err == nil {
+			if meta.IdeaID != "" && time.Since(s.CreatedAt) < unrecordedMaxAge {
+				m.assignIdea(ctx, s, meta)
+			}
+			if meta.DelegateOf != "" && (s.State == core.SessionRunning || s.State == core.SessionWaiting || meta.Turn != "" || len(m.loadQueue(ctx, s.ID)) > 0) {
+				if err := m.dropDelegate(ctx, s, meta.DelegateOf); err != nil {
+					return nil, err
+				}
+				continue
+			}
+			if meta.Unpushed {
+				m.unpushed = append(m.unpushed, s.ID)
+			}
 		}
 		if s.State == core.SessionRunning || s.State == core.SessionWaiting {
 			detail := crashDetail + " The turn was cut off; the conversation is kept."
@@ -407,12 +445,15 @@ func (m *Manager) recover(ctx context.Context) ([]string, error) {
 			if err := m.deps.Store.PutSession(ctx, s); err != nil {
 				return nil, err
 			}
-			m.record(ctx, s.ID, core.EventState, stateData{State: s.State, Detail: detail})
+			m.record(ctx, s.ID, core.EventState, map[string]any{"state": s.State, "detail": detail, core.StateRestart: true})
 			m.deps.Bus.Publish(core.TopicSessionState, s)
 		}
 		meta, err := m.loadMeta(ctx, s.ID)
 		if err != nil {
 			m.log.Error("session: cannot tell whether the session was cut off", "session", s.ID, "err", err)
+		}
+		if m.handoffs[s.ID] != nil {
+			continue // it goes on in the session that takes over
 		}
 		turn, wasCut := m.cutOff(ctx, s, meta)
 		if wasCut {
@@ -492,7 +533,46 @@ func (m *Manager) Events(ctx context.Context, sessionID string, after int64, lim
 }
 
 func (m *Manager) Start(ctx context.Context, in core.StartSession) (core.Session, error) {
-	return m.start(ctx, in, startAs{})
+	id := core.RequestID(ctx, "session")
+	if id == "" {
+		return m.start(ctx, in, startAs{})
+	}
+	// The same request may still be under way: its caller lost the connection.
+	m.mu.Lock()
+	for m.starting[id] != nil {
+		wait := m.starting[id]
+		m.mu.Unlock()
+		select {
+		case <-wait:
+		case <-ctx.Done():
+			return core.Session{}, ctx.Err()
+		}
+		m.mu.Lock()
+	}
+	done := make(chan struct{})
+	m.starting[id] = done
+	m.mu.Unlock()
+	defer func() {
+		m.mu.Lock()
+		delete(m.starting, id)
+		m.mu.Unlock()
+		close(done)
+	}()
+	if s, err := m.Get(ctx, id); !errors.Is(err, core.ErrNotFound) {
+		return s, err
+	}
+	return m.start(context.WithoutCancel(ctx), in, startAs{id: id})
+}
+
+// Requested returns the session that the request of ctx has started already,
+// if it is sent again.
+func (m *Manager) Requested(ctx context.Context) (core.Session, bool) {
+	id := core.RequestID(ctx, "session")
+	if id == "" {
+		return core.Session{}, false
+	}
+	s, err := m.Get(ctx, id)
+	return s, err == nil
 }
 
 // startAs says what a new session is besides one a user started.
@@ -505,6 +585,8 @@ type startAs struct {
 	// resync: Galactus wrote the message and its file (resync.go), so nobody
 	// is judged by them.
 	resync bool
+	// id is the session's ID, "" for a new one.
+	id string
 }
 
 func (m *Manager) start(ctx context.Context, in core.StartSession, as startAs) (core.Session, error) {
@@ -625,7 +707,7 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, as startAs) (
 
 	now := time.Now()
 	s := core.Session{
-		ID:         core.NewID(),
+		ID:         firstNonEmpty(as.id, core.NewID()),
 		ProjectID:  project.ID,
 		AccountID:  account.ID,
 		AccountWhy: why,
@@ -641,13 +723,14 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, as startAs) (
 	if s.Title == "" {
 		s.Title = titleFrom(in.Prompt)
 	}
-	meta := sessionMeta{Prompter: actor, Pictures: in.Pictures, Resync: as.resync}
+	meta := sessionMeta{Prompter: actor, Pictures: in.Pictures, Resync: as.resync, IdeaID: in.IdeaID, IdeaAuto: in.IdeaAuto}
 	if from != nil {
 		if delegate {
 			// A delegate is no successor: HandoffFrom stays empty.
 			meta.DelegateOf = from.id
 		} else {
 			s.HandoffFrom = from.id
+			meta.Arriving = true
 		}
 		from.mu.Lock()
 		if !delegate {
@@ -769,7 +852,7 @@ func (m *Manager) Send(ctx context.Context, sessionID, text string) error {
 	if err != nil {
 		return err
 	}
-	_, err = r.enqueue(message{Text: text, By: m.askedBy(ctx, sessionID), Author: core.Author(ctx)}, false)
+	_, err = r.enqueue(message{ID: core.RequestID(ctx, "message"), Text: text, By: m.askedBy(ctx, sessionID), Author: core.Author(ctx)}, false)
 	return err
 }
 
@@ -791,6 +874,11 @@ func (m *Manager) Interrupt(ctx context.Context, sessionID string) error {
 // session that is already closed is the explicit request to discard such a
 // tree.
 func (m *Manager) Close(ctx context.Context, sessionID string) error {
+	if m.isClosed() {
+		// Also what waits for a delegate closes it here: the next galactusd
+		// does, and tells the session it worked for.
+		return errClosing
+	}
 	return m.close(ctx, sessionID, "session closed", true)
 }
 
@@ -1087,6 +1175,18 @@ type sessionMeta struct {
 	// Work is how the session understood what it was asked for, and what was
 	// checked of it (work.go).
 	Work workRecord `json:"work,omitzero"`
+	// IdeaID and IdeaAuto: see core.StartSession.
+	IdeaID   string `json:"idea_id,omitempty"`
+	IdeaAuto bool   `json:"idea_auto,omitempty"`
+	// Handoff is where the session is being handed to, from the request
+	// until its successor has taken over or it was given up. Arriving marks
+	// that successor until it has (handoff.go).
+	Handoff  *core.HandoffTarget `json:"handoff,omitempty"`
+	Arriving bool                `json:"arriving,omitempty"`
+	// Unpushed: an automatic push was begun and has not ended (autopush.go).
+	Unpushed bool `json:"unpushed,omitempty"`
+	// Taken are the IDs of the latest messages that clients may send again.
+	Taken []string `json:"taken,omitempty"`
 	// Resync: the session checks all requirements of its project (resync.go).
 	Resync bool `json:"resync,omitempty"`
 }
@@ -1111,6 +1211,33 @@ func (m *Manager) loadMeta(ctx context.Context, id string) (sessionMeta, error) 
 func (m *Manager) saveMeta(ctx context.Context, id string, meta sessionMeta) error {
 	b, _ := json.Marshal(meta)
 	return m.deps.Store.KVPut(ctx, kvNamespace, "meta/"+id, b)
+}
+
+// ideaAssigner (Inbox) records which session was started for an idea.
+type ideaAssigner interface {
+	AssignIdea(ctx context.Context, ideaID, sessionID string) error
+	AssignIdeaAuto(ctx context.Context, ideaID, sessionID string) error
+}
+
+// assignIdea gives the idea a session was started for to it, if galactusd
+// died in between: the idea would be started a second time.
+func (m *Manager) assignIdea(ctx context.Context, s core.Session, meta sessionMeta) {
+	in, ok := m.deps.Inbox.(ideaAssigner)
+	if !ok {
+		return
+	}
+	i, err := m.deps.Inbox.GetIdea(ctx, meta.IdeaID)
+	if err != nil || i.SessionID != "" {
+		return
+	}
+	if meta.IdeaAuto {
+		err = in.AssignIdeaAuto(ctx, meta.IdeaID, s.ID)
+	} else {
+		err = in.AssignIdea(ctx, meta.IdeaID, s.ID)
+	}
+	if err != nil {
+		m.log.Error("session: the idea of a session does not know it", "session", s.ID, "idea", meta.IdeaID, "err", err)
+	}
 }
 
 func (m *Manager) loadQueue(ctx context.Context, id string) []message {

@@ -505,7 +505,7 @@ func (s *Service) start(ctx context.Context, it item) error {
 
 	text := idea.Text + Note + besideNote(it.beside)
 	files := s.deps.Files != nil && s.deps.Files.IdeaHasFiles(ctx, idea.ID)
-	in := core.StartSession{ProjectID: idea.ProjectID, Agent: it.agent, AccountID: it.account.ID, AccountWhy: it.account.Why, Title: title(idea.Text), Prompt: text}
+	in := core.StartSession{ProjectID: idea.ProjectID, Agent: it.agent, AccountID: it.account.ID, AccountWhy: it.account.Why, Title: title(idea.Text), Prompt: text, IdeaID: idea.ID, IdeaAuto: true}
 	if files {
 		in.Prompt = "" // files need a session to go to; the text follows them
 	}

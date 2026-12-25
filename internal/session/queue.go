@@ -61,11 +61,35 @@ func (r *run) syncQueued() {
 	}
 }
 
+// maxTaken is how many of the latest messages are told from ones sent again.
+const maxTaken = 50
+
+// take notes that the message with this ID has arrived, and reports whether it
+// had not before.
+func (r *run) take(id string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if slices.Contains(r.meta.Taken, id) {
+		return false
+	}
+	if r.closed || len(r.queue) >= maxQueue {
+		return true // refused below
+	}
+	r.meta.Taken = append(r.meta.Taken, id)
+	if n := len(r.meta.Taken) - maxTaken; n > 0 {
+		r.meta.Taken = slices.Clone(r.meta.Taken[n:])
+	}
+	r.takenDirty = true // stored with the queue
+	return true
+}
+
 // enqueue adds a prompt and returns its ID. front puts it before everything
 // waiting.
 func (r *run) enqueue(msg message, front bool) (string, error) {
 	if msg.ID == "" {
 		msg.ID = core.NewID()
+	} else if !msg.Auto && !r.take(msg.ID) {
+		return msg.ID, nil // it is here already
 	}
 	if msg.Time.IsZero() {
 		msg.Time = time.Now()
@@ -106,6 +130,11 @@ func (r *run) enqueue(msg message, front bool) (string, error) {
 		r.hold = false // the user acted; try again after a failure or insist
 	}
 	r.saveQueueLocked()
+	if r.takenDirty {
+		// After the queue: a crash in between has it asked again, not lost.
+		r.takenDirty = false
+		r.saveMetaLocked()
+	}
 	n := len(r.queue)
 	ahead := slices.IndexFunc(r.queue, func(q message) bool { return q.ID == msg.ID })
 	busy := r.turn != nil || r.attached || r.moving || paused || limited || n > 1
@@ -303,7 +332,7 @@ func (m *Manager) SendNow(ctx context.Context, sessionID, text string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := r.enqueue(message{Text: text, By: m.askedBy(ctx, sessionID), Author: core.Author(ctx), Priority: core.PriorityHigh}, true); err != nil {
+	if _, err := r.enqueue(message{ID: core.RequestID(ctx, "message"), Text: text, By: m.askedBy(ctx, sessionID), Author: core.Author(ctx), Priority: core.PriorityHigh}, true); err != nil {
 		return err
 	}
 	r.mu.Lock()

@@ -58,20 +58,24 @@ async function errorFrom(res) {
 }
 
 // How long a request waits for a Galactus that restarts, and how often it asks.
+const KEY = 'Idempotency-Key';
 const PATIENCE = 90_000;
 const PAUSES = [300, 700, 1500, 2500];
 
 /**
  * True when a request that failed may be sent again without doing anything
- * twice: Galactus said that it did nothing because it restarts, or it only
- * reads and nobody was there.
+ * twice: Galactus said that it did nothing because it restarts, or nobody was
+ * there and the request only reads or has a key by which Galactus knows it.
  */
-export function repeatable(method, err, online = true) {
+export function repeatable(method, err, online = true, keyed = false) {
   if (!(err instanceof ApiError)) return false;
   if (err.restarting) return true;
   const reads = method === 'GET' || method === 'HEAD';
-  return reads && online && (err.status === 0 || err.status === 502 || err.status === 504);
+  return (reads || keyed) && online && (err.status === 0 || err.status === 502 || err.status === 504);
 }
+
+/** A name for a request, so that one sent twice is done once. */
+export const requestKey = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
 
 /** Resolves after ms; rejects like fetch when signal aborts. */
 export const pause = (ms, signal) => new Promise((resolve, reject) => {
@@ -89,7 +93,7 @@ async function send(method, path, init, opts) {
       return await sendOnce(method, path, init, opts);
     } catch (err) {
       const online = typeof navigator === 'undefined' || navigator.onLine !== false;
-      if (!repeatable(method, err, online) || Date.now() - began > (opts.patience ?? PATIENCE)) throw heard(method, err);
+      if (!repeatable(method, err, online, !!(init.headers && init.headers[KEY])) || Date.now() - began > (opts.patience ?? PATIENCE)) throw heard(method, err);
       await pause(PAUSES[Math.min(i, PAUSES.length - 1)], opts.signal);
     }
   }
@@ -145,6 +149,7 @@ export async function request(method, path, body, opts = {}) {
     init.headers['Content-Type'] = 'application/json';
     init.body = JSON.stringify(body);
   }
+  if (opts.key) init.headers[KEY] = opts.key;
   const res = await send(method, path, init, opts);
   if (res.status === 204) return {};
   const ct = res.headers.get('Content-Type') || '';
@@ -154,6 +159,8 @@ export async function request(method, path, body, opts = {}) {
 
 const get = (p, o) => request('GET', p, undefined, o);
 const post = (p, b, o) => request('POST', p, b === undefined ? {} : b, o);
+/** A POST that creates something: sent again, it creates nothing new. */
+const create = (p, b) => post(p, b, { key: requestKey() });
 const put = (p, b, o) => request('PUT', p, b, o);
 const patch = (p, b, o) => request('PATCH', p, b, o);
 const del = (p, o) => request('DELETE', p, undefined, o);
@@ -383,12 +390,12 @@ export const myGit = {
 export const sessions = {
   list: (project, o) => list('/sessions' + qs({ project }), o),
   get: (id, o) => get(`/sessions/${e(id)}`, o),
-  start: (body) => post('/sessions', body).then(sounding('signature')),
+  start: (body) => create('/sessions', body).then(sounding('signature')),
   /** Newest n events before `before` (omit for the latest), ascending. */
   tail: (id, n, before, o) => list(`/sessions/${e(id)}/events` + qs({ tail: n, before }), o),
   after: (id, seq, limit, o) => list(`/sessions/${e(id)}/events` + qs({ after: String(seq), limit }), o),
   /** now: deliver into the running turn (interrupting it) instead of queueing. */
-  send: (id, textBody, now = false) => post(`/sessions/${e(id)}/messages`, now ? { text: textBody, now: true } : { text: textBody }),
+  send: (id, textBody, now = false) => create(`/sessions/${e(id)}/messages`, now ? { text: textBody, now: true } : { text: textBody }),
   /** Removes a queued message; its ID comes from the "queued" state event. */
   /** priority: 'high', '' (normal) or 'low'. */
   prioritize: (id, messageID, priority) => put(`/sessions/${e(id)}/queue/${e(messageID)}`, { priority }),
@@ -478,11 +485,11 @@ export const questionImage = (id, name, o) => blob(`/questions/${e(id)}/images/$
 export const ideas = {
   list: (project, unassigned, o) => list('/ideas' + qs({ project, unassigned }), o),
   /** files: as attachments.add names them. */
-  add: (projectID, textBody, files = []) => post('/ideas', { project_id: projectID || '', text: textBody, files }),
+  add: (projectID, textBody, files = []) => create('/ideas', { project_id: projectID || '', text: textBody, files }),
   /** A file attached to the idea, as a Blob. */
   file: (id, name, o) => blob(`/ideas/${e(id)}/files/${e(name)}`, o),
   /** body: the choices of a session; prompt and files replace the idea's own. */
-  start: (id, body) => post(`/ideas/${e(id)}/start`, body).then(sounding('signature')),
+  start: (id, body) => create(`/ideas/${e(id)}/start`, body).then(sounding('signature')),
   prioritize: (id, priority) => put(`/ideas/${e(id)}/priority`, { priority }),
   move: (id, projectID) => post(`/ideas/${e(id)}/move`, { project_id: projectID || '' }),
   hold: (id, hold) => post(`/ideas/${e(id)}/hold`, { hold }),

@@ -137,6 +137,9 @@ func (b *Inbox) Answer(ctx context.Context, questionID, answer string) error {
 	}
 	if q.Answered {
 		b.mu.Unlock()
+		if q.Answer == answer {
+			return nil // sent again
+		}
 		return fmt.Errorf("%w: question %s is already answered", core.ErrConflict, questionID)
 	}
 	q.Answer, q.Answered, q.AnsweredAt = answer, true, b.now()
@@ -214,6 +217,12 @@ func (b *Inbox) AddIdea(ctx context.Context, idea core.Idea) (core.Idea, error) 
 	}
 	if !idea.Priority.Valid() {
 		return core.Idea{}, fmt.Errorf("%w: unknown priority %q", core.ErrInvalid, idea.Priority)
+	}
+	if id := core.RequestID(ctx, "idea"); id != "" && idea.ID == "" {
+		if there, err := b.store.GetIdea(ctx, id); err == nil {
+			return there, nil // sent again
+		}
+		idea.ID = id
 	}
 	if idea.ID == "" {
 		idea.ID = core.NewID()

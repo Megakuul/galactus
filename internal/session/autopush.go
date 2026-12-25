@@ -9,6 +9,29 @@ import (
 // autoPushTimeout bounds one push after a turn.
 const autoPushTimeout = 3 * time.Minute
 
+// pushWaits are the waits before a push that failed is tried again.
+var pushWaits = []time.Duration{time.Minute, 5 * time.Minute, 20 * time.Minute, time.Hour, 3 * time.Hour}
+
+func (r *run) setUnpushed(on bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.meta.Unpushed != on {
+		r.meta.Unpushed = on
+		r.saveMetaLocked()
+	}
+}
+
+// pushAfterRestart makes the push a restart cut off.
+func (m *Manager) pushAfterRestart(sessionID string) {
+	defer m.wg.Done()
+	r, err := m.active(context.Background(), sessionID)
+	if err != nil {
+		m.log.Warn("session: commits are not pushed after the restart", "session", sessionID, "err", err)
+		return
+	}
+	r.autoPush()
+}
+
 // autoPush sends what the agent committed to GitHub after a turn, in the
 // background: the next turn does not wait for it. Whether the project wants
 // that, and whether there is anything to push, is the project service's to
@@ -26,6 +49,7 @@ func (r *run) autoPush() {
 	if !ok || skip || r.m.isClosed() {
 		return
 	}
+	r.setUnpushed(true)
 	r.m.wg.Add(1)
 	go func() {
 		defer r.m.wg.Done()
@@ -51,7 +75,17 @@ func (r *run) autoPush() {
 			defer r.autoPush()
 		}
 		repeated := r.pushSaid != "" && r.pushSaid == said
+		if err == nil {
+			r.pushTries = 0
+		} else if stop.Err() == nil && !closed && r.pushTries < len(pushWaits) {
+			// GitHub or the way there may be down; the next turn may be far.
+			time.AfterFunc(pushWaits[r.pushTries], r.autoPush)
+			r.pushTries++
+		}
 		r.mu.Unlock()
+		if stop.Err() == nil {
+			r.setUnpushed(false) // else the next galactusd pushes
+		}
 		// The same obstacle is told once, not after every turn.
 		if closed || repeated || stop.Err() != nil {
 			return

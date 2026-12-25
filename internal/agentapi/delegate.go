@@ -228,9 +228,14 @@ func waitDelegate(ctx context.Context, d Delegates, id string, see func(core.Eve
 				var st struct {
 					State  core.SessionState `json:"state"`
 					Detail string            `json:"detail"`
+					// core.StateRestart
+					Restart bool `json:"restart"`
 				}
 				if json.Unmarshal(e.Data, &st) != nil {
 					continue
+				}
+				if st.Restart {
+					return "", core.ErrRestarting // what it said is no result
 				}
 				switch st.State {
 				case core.SessionRunning:

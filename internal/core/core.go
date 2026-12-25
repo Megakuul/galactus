@@ -593,6 +593,12 @@ type StartSession struct {
 	Pictures bool `json:"-"`
 	// PicturesRetry tries the account although its last try was refused.
 	PicturesRetry bool `json:"-"`
+	// IdeaID is the idea the session is started for, "" for none, and
+	// IdeaAuto whether nobody started it. It is stored with the session, so
+	// that an idea is started once although galactusd dies before the idea
+	// knows its session.
+	IdeaID   string `json:"-"`
+	IdeaAuto bool   `json:"-"`
 }
 
 // InFile is a file on its way to an agent. Open may be called several times.
@@ -728,6 +734,10 @@ type AsideEvent struct {
 	Error string    `json:"error,omitempty"`
 	Done  bool      `json:"done,omitempty"`
 }
+
+// StateRestart is set to true in the data of the state event of a session that
+// stopped only because galactusd did.
+const StateRestart = "restart"
 
 // ChatMessage is one message of a project chat: a question of the user or
 // the answer to it.

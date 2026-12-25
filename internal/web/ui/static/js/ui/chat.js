@@ -8,7 +8,7 @@ import * as api from '../core/api.js';
 import * as data from '../core/data.js';
 import * as prefs from '../core/prefs.js';
 import { scope } from '../core/store.js';
-import { chatProject, questionID } from '../lib/chat.js';
+import { chatProject } from '../lib/chat.js';
 import { agentLabel, shortCommit } from '../lib/format.js';
 import { iconButton, autoGrow, confirm, select, timeEl, errorBox, skeleton, toastError } from './kit.js';
 import * as ambience from './ambience.js';
@@ -182,7 +182,7 @@ function build() {
     prefs.drafts.set(`chat.${project}`, '');
     turn++;
     thread.querySelector('.aside-intro')?.remove();
-    put({ project, id: questionID(), text, sent });
+    put({ project, id: api.requestKey(), text, sent });
   }
 
   // Sends a question. Its ID lets it be sent again when the connection broke

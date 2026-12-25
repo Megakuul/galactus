@@ -202,6 +202,7 @@ func (b *Bot) startFromIdea(i *dg.Interaction, projectID, ideaID string) {
 		ProjectID: projectID,
 		Title:     truncate(firstLine(idea.Text), 80),
 		Prompt:    prompt,
+		IdeaID:    idea.ID,
 	})
 	if err != nil {
 		b.startFailed(ctx, i, projectID, err)

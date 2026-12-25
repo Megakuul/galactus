@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -631,6 +632,14 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, r, err)
 		return
 	}
+	if q, ok := s.deps.Sessions.(requestedSession); ok {
+		// Before its files, which may be gone from where they waited.
+		if sess, ok := q.Requested(r.Context()); ok && s.allow(w, r, access.Project, sess.ProjectID, access.Use) {
+			s.bind(r, sess.ID)
+			writeJSON(w, http.StatusOK, sess)
+			return
+		}
+	}
 	files, ok := s.takeFiles(w, r, in.Files)
 	if !ok {
 		return
@@ -643,6 +652,12 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request) {
 	}
 	s.bind(r, sess.ID)
 	writeJSON(w, http.StatusOK, sess)
+}
+
+// requestedSession (Sessions) knows the session a request that is sent again
+// has started.
+type requestedSession interface {
+	Requested(ctx context.Context) (core.Session, bool)
 }
 
 func validOption(v string) bool {
@@ -1366,7 +1381,11 @@ func (s *Server) addIdea(w http.ResponseWriter, r *http.Request) {
 	var err error
 	if len(files) > 0 {
 		// Before the idea is there: it may be started the moment it is.
-		idea.ID = core.NewID()
+		idea.ID = cmp.Or(core.RequestID(r.Context(), "idea"), core.NewID())
+		if there, err := s.deps.Inbox.GetIdea(r.Context(), idea.ID); err == nil {
+			writeJSON(w, http.StatusOK, there) // sent again
+			return
+		}
 		if idea.Files, err = s.deps.Attachments.KeepForIdea(idea.ID, files); err != nil {
 			s.writeErr(w, r, err)
 			return
@@ -1439,6 +1458,15 @@ func (s *Server) startIdea(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if q, ok := s.deps.Sessions.(requestedSession); ok {
+		if sess, ok := q.Requested(r.Context()); ok && s.allow(w, r, access.Project, sess.ProjectID, access.Use) {
+			if idea.SessionID == "" {
+				_ = s.deps.Inbox.AssignIdea(r.Context(), idea.ID, sess.ID)
+			}
+			writeJSON(w, http.StatusOK, sess)
+			return
+		}
+	}
 	// From here on nobody else starts it: not a second click, not Discord,
 	// not the automatic start.
 	idea, release, err := s.deps.Inbox.ClaimIdea(r.Context(), idea.ID)
@@ -1474,6 +1502,7 @@ func (s *Server) startIdea(w http.ResponseWriter, r *http.Request) {
 		Model:     in.Model,
 		Effort:    in.Effort,
 		Files:     given,
+		IdeaID:    idea.ID,
 	})
 	if err != nil {
 		s.writeErr(w, r, err)

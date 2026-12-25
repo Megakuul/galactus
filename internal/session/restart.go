@@ -133,6 +133,36 @@ func (m *Manager) mayContinue(ctx context.Context, s core.Session) error {
 	return nil
 }
 
+// dropDelegate ends a delegate that galactusd left behind: the call that
+// waited for its answer is gone, and its parent works in the same tree. The
+// parent is told and starts it again.
+func (m *Manager) dropDelegate(ctx context.Context, s core.Session, parentID string) error {
+	m.orphans[parentID] = append(m.orphans[parentID], s)
+	return m.close(ctx, s.ID, "closed: Galactus was restarted before it was done, and the session it worked for starts it again", false)
+}
+
+// lostDelegates tells the agent which of its delegates a restart ended.
+func (m *Manager) lostDelegates(sessionID string) string {
+	m.mu.Lock()
+	lost := m.orphans[sessionID]
+	delete(m.orphans, sessionID)
+	m.mu.Unlock()
+	if len(lost) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("\nWhat other agents did for you when Galactus was restarted, and did not finish:\n")
+	for _, s := range lost {
+		fmt.Fprintf(&b, "- %q\n", s.Title)
+		if _, said := m.lastWords(context.Background(), s.ID); said != "" {
+			fmt.Fprintf(&b, "  it last said: %s\n", oneLine(said, 600))
+		}
+	}
+	b.WriteString("Look at what they changed in the working tree, and run the command (`galactus delegate`, `galactus check` or `galactus imagine`) again if you still need the result. " +
+		"For pictures give the directory that has the finished ones, `galactus imagine --out DIR --retry` with the same prompt, so that only the missing ones are made.\n")
+	return b.String()
+}
+
 // Continuing reports whether the session was cut off by a restart of
 // galactusd and is about to be continued.
 func (m *Manager) Continuing(sessionID string) bool {
@@ -141,6 +171,10 @@ func (m *Manager) Continuing(sessionID string) bool {
 	_, ok := m.continuing[sessionID]
 	return ok
 }
+
+// resumeWaits are the waits between attempts to start a session after a
+// restart: what it needs may not be up yet.
+var resumeWaits = []time.Duration{2 * time.Second, 5 * time.Second, 15 * time.Second, 30 * time.Second, time.Minute, 2 * time.Minute, 4 * time.Minute}
 
 // resume puts a session back to work after a restart: the turn that was cut
 // off first, then the queued messages.
@@ -154,21 +188,37 @@ func (m *Manager) resume(sessionID string) {
 		delete(m.continuing, sessionID)
 		m.mu.Unlock()
 	}()
-	r, err := m.active(context.Background(), sessionID)
-	if err == nil && wasCut {
-		err = r.continueTurn(turn)
-	}
-	if err == nil {
-		r.kick()
-		return
-	}
-	if m.isClosed() {
-		return // the next galactusd tries again
+	var err error
+	for i := 0; ; i++ {
+		var r *run
+		r, err = m.active(context.Background(), sessionID)
+		if err == nil && wasCut {
+			err = r.continueTurn(turn)
+		}
+		if err == nil {
+			r.kick()
+			return
+		}
+		if m.isClosed() {
+			return // the next galactusd tries again
+		}
+		if s, gerr := m.deps.Store.GetSession(context.Background(), sessionID); gerr == nil && s.State == core.SessionClosed || errors.Is(gerr, core.ErrNotFound) {
+			return // the user closed it meanwhile
+		}
+		if i == len(resumeWaits) {
+			break // the follow-up tries on, for about a day
+		}
+		m.log.Warn("session: cannot continue after the restart yet", "session", sessionID, "err", err, "next_try_in", resumeWaits[i])
+		select {
+		case <-time.After(resumeWaits[i]):
+		case <-m.stop:
+			return
+		}
 	}
 	m.log.Error("session: cannot continue after the restart", "session", sessionID, "err", err)
 	if wasCut {
 		m.record(context.Background(), sessionID, core.EventError, map[string]string{
-			"message": "the session could not be continued after the restart of galactusd: " + err.Error() + ". Send a message to try again."})
+			"message": "the session could not be continued after the restart of galactusd: " + err.Error() + ". It is tried again later."})
 	}
 }
 
@@ -192,6 +242,7 @@ func (r *run) continueTurn(turn string) error {
 		if lost := r.lostAgents(); lost != "" {
 			msg.Text += "\n" + lost
 		}
+		msg.Text += r.m.lostDelegates(r.id)
 	}
 	r.note("galactusd is back; the session continues automatically", map[string]any{"resumed": true})
 	_, err := r.enqueue(msg, true)

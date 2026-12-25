@@ -432,6 +432,13 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request) {
 	// What the request starts or creates is the user's: the session
 	// manager and the node service read it from here.
 	ctx = core.WithActor(ctx, sess.user.ID)
+	if key := r.Header.Get("Idempotency-Key"); key != "" {
+		if len(key) > core.MaxRequestKey {
+			httpError(w, http.StatusBadRequest, "the Idempotency-Key is too long")
+			return
+		}
+		ctx = core.WithRequestKey(ctx, key)
+	}
 	serveMux(s.apiMux, w, r.WithContext(ctx))
 }
 

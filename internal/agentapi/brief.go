@@ -266,6 +266,10 @@ func (ss *session) runCheck(run *checkRun, c Checked, plan core.WorkCheck) {
 		run.err = ss.ctx.Err() // the session is closing: this says nothing about the work
 		return
 	}
+	if errors.Is(err, core.ErrRestarting) {
+		run.err = err // no word about the work either
+		return
+	}
 	v, err := c.CheckDone(ss.ctx, ss.s.ID, plan, text, err)
 	run.res, run.err = wire.CheckResult{Verdict: v, Advice: v.Advice()}, err
 }

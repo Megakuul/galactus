@@ -15,9 +15,6 @@ export function chatProject({ wanted, path, sessions, projects, last }) {
   return known(wanted) || known(here) || known(last) || (projects[0] ? projects[0].id : '');
 }
 
-/** A name for a question, so that one sent twice is asked once. */
-export const questionID = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
-
 /**
  * Asks a side question, and asks it again when Galactus went down before the
  * answer was complete: it changes nothing, so it may be asked twice, but its
