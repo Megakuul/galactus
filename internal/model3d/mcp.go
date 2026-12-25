@@ -106,19 +106,25 @@ func (c *mcp) close() {
 }
 
 func (c *mcp) tool(ctx context.Context, token, name string) (t tool, err error) {
-	var tools []tool
-	err = c.repeat(ctx, func() (err error) {
-		_, tools, err = c.open(ctx, token)
-		return err
-	})
-	if err != nil {
-		return t, err
+	// A list from before may lack what a new plan of the user brings, so only a
+	// fresh one can say that there is no such tool.
+	for _, fresh := range []bool{false, true} {
+		if fresh {
+			c.close()
+		}
+		var tools []tool
+		err = c.repeat(ctx, func() (err error) {
+			_, tools, err = c.open(ctx, token)
+			return err
+		})
+		if err != nil {
+			return t, err
+		}
+		if i := slices.IndexFunc(tools, func(t tool) bool { return t.Name == name }); i >= 0 {
+			return tools[i], nil
+		}
 	}
-	i := slices.IndexFunc(tools, func(t tool) bool { return t.Name == name })
-	if i < 0 {
-		return t, fmt.Errorf("%w %s for this account", errNoTool, name)
-	}
-	return tools[i], nil
+	return t, fmt.Errorf("%w %s for this account", errNoTool, name)
 }
 
 // call runs a tool. It is repeated when the server does not answer, so
