@@ -423,7 +423,7 @@ inside a session prints this, grouped the same way:
 | Group | Commands | What for |
 |---|---|---|
 | Compute | `nodes`, `run [NEEDS] -- CMD`, `matrix --os A,B -- CMD`, `jobs`, `logs JOB [-f]`, `cancel JOB`, `fetch REMOTE [LOCAL]` | run builds and tests on your machines, matched by needs (`--on`, `--os`, `--arch`, `--gpu`, `--gpu-api`, `--min-vram`, `--display`, `--kvm`, `--cores`, `--memory`); `--detach` for servers |
-| The user | `ask [--no-wait] [--option "LABEL \| NOTE"] [--recommend LABEL] [--details TEXT] [--image PATH] QUESTION`, `answer ID [--wait]`, `questions`, `imagine PROMPT` | your inbox; pictures to choose a look from (section 6) |
+| The user | `ask [--no-wait] [--option "LABEL \| NOTE"] [--recommend LABEL] [--details TEXT] [--image PATH] QUESTION`, `answer ID [--wait]`, `questions`, `imagine PROMPT`, `compare PICTURE RESULT` | your inbox; pictures to choose a look from, views and textures for 3D, picture and result side by side (section 6) |
 | Showing results | `preview --port P`, `previews`, `preview --close ID`, `screenshot [--node N]`, `artifact PATH`, `artifacts` | previews, screenshots, files for download |
 | Shipping | `sync`, `ship [--title T] [--body B]` (older name: `pr`) | bring in the default branch; put the commits on the default branch, or open or update the pull request, as the project is set |
 | Deploying | `clusters`, `deploy CLUSTER`, `deployments`, `deploy-logs [ID] [-f]`, `rollback CLUSTER`, `backup CLUSTER`, `backups CLUSTER` | deployments, section 12 |
@@ -743,6 +743,23 @@ below it to pick, or write what should be different. Discord shows the pictures
 too. Your pick goes to the agent as a message, also hours after its turn ended,
 and it builds after that picture, itself or by handing the picture to a
 stronger model. Say "no questions" or describe the look exactly to skip this.
+
+**3D models and scenes** take more than one picture to come close to it. After
+your pick the agent has the same object drawn from the front, the side, the back
+and above, and its materials (for a tank: camouflage, steel, mud) as textures,
+without asking you again. That takes two more pictures, because views share one
+and up to four materials another. It builds with all of them, puts its render
+beside the picture you picked, corrects what differs, for five rounds at most,
+and shows you both with the number of pictures it took. Tell it if you want it
+closer still.
+
+If Google makes no more pictures, or has no capacity, the agent builds with what
+is there and delivers that. Galactus remembers what is missing and tells the
+session when it can be made, also days later: it then improves the model and
+delivers it again. Until then the session stays open. This needs
+**Settings > Follow-up** switched on, as it is unless you changed it; closing the
+session ends it. A session that itself runs on Antigravity is not started by
+Galactus: write to it.
 
 This needs a connected Antigravity account that the project may use. Google
 limits pictures separately from text, per account, and apart from the Gemini

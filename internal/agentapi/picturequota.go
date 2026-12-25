@@ -276,6 +276,7 @@ func (ss *session) recordPictures(ctx context.Context, a core.Account, limit *ag
 type pictureWatch struct {
 	limit *agent.Limit
 	made  bool
+	count int             // pictures made
 	image map[string]bool // running calls of the image tool
 }
 
@@ -305,6 +306,7 @@ func (p *pictureWatch) see(e core.Event) {
 			return
 		}
 		if !d.IsError {
+			p.count++
 			p.made, p.limit = true, nil // whatever was refused before works again
 			return
 		}

@@ -740,6 +740,7 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, as startAs) (
 		from.mu.Lock()
 		if !delegate {
 			meta.Work = from.meta.Work.clone()
+			meta.PicturesLater = slices.Clone(from.meta.PicturesLater)
 		}
 		meta.Resync = !delegate && from.meta.Resync
 		// The successor works in the same tree, registered under the ID of
@@ -1177,6 +1178,8 @@ type sessionMeta struct {
 	// (followup.go).
 	Follow      *followRecord `json:"follow,omitempty"`
 	AnswersRead []string      `json:"answers_read,omitempty"`
+	// Pictures that could not be made and are fetched later (pictures.go).
+	PicturesLater []latePictures `json:"pictures_later,omitempty"`
 	// Work is how the session understood what it was asked for, and what was
 	// checked of it (work.go).
 	Work workRecord `json:"work,omitzero"`

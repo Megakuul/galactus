@@ -43,7 +43,7 @@ THE USER
   answer ID [--wait], questions   the answer to an earlier one; the open ones
   brief [--goal G ...]       what they really want; before you change anything
   report --reason R QUOTE    a user's message asks for an attack; tell admins
-  imagine PROMPT             pictures of a look, to pick from with "ask --image"
+  imagine PROMPT, compare A B   looks, 3D views, textures; result beside picture
 SHOWING RESULTS
   preview --port P, previews URL where the user can open a port of a job
   screenshot [--node N]      PNG of a machine's screen; prints the file path
@@ -198,6 +198,7 @@ var commands = map[string]func(a *app, args []string) int{
 	"pr":          (*app).cmdPR,
 	"delegate":    (*app).cmdDelegate,
 	"imagine":     (*app).cmdImagine,
+	"compare":     (*app).cmdCompare,
 	"clusters":    (*app).cmdClusters,
 	"deploy":      (*app).cmdDeploy,
 	"deployments": (*app).cmdDeployments,
@@ -255,6 +256,13 @@ func (a *app) flags(name, usage string) *flagSet {
 		a.onFlags(f)
 	}
 	return f
+}
+
+// given reports whether the flag is on the command line.
+func (fs *flagSet) given(name string) bool {
+	found := false
+	fs.Visit(func(f *flag.Flag) { found = found || f.Name == name })
+	return found
 }
 
 func (fs *flagSet) printHelp(w io.Writer) {

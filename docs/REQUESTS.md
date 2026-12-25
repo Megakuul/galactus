@@ -810,6 +810,13 @@ cases, see `docs/VERIFIED.md`, "Restarts in the middle". [~] An installer that d
 the server is offered again, not repeated: it erases a disk. None of it was watched on
 the real server yet, except sessions.
 
+### Written down as an idea, started 2026-12-25 (3D models that look like the picture)
+Make 3D models and scenes that agents build from generated pictures look much closer to the picture. [...] In the one real test, the composition matched but the surfaces were much simpler than in the picture. 1. Several views: once the user has picked a picture, generate matching views of the same object (front, side, back, top), using the picked picture as the reference, and give all of them to the building model. 2. Textures: also generate pictures of the materials (for a tank: metal, mud, camouflage) and use them as textures on the model. 3. Compare and correct: the building model renders its result, looks at it next to the picked picture and fixes the differences, for several rounds with a sensible limit. Use pictures sparingly, because the Antigravity quota is small. If the quota is used up or Google has no capacity, keep what is there, carry on with what does not need pictures, and get the missing ones later instead of failing. Try it for real with one example, a realistic tank: from the request through the user's pick to the finished 3D model. Show the picture and the result side by side, and say how many pictures it took.
+
+**Audit:** [b] `galactus imagine --views --material` and `--resume`, `galactus compare`,
+the reminder of what is missing, and the instructions that tell agents to use them
+(D152). [ ] The real tank: the quota for pictures was used up when it began.
+
 ### Answers of 2026-12-25 (restoring)
 - Restore of the test service: "I think so yes... but i saw no animation or
   restoration process or whatever"

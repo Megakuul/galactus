@@ -1,0 +1,123 @@
+package session
+
+import (
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/megakuul/galactus/internal/config"
+	"github.com/megakuul/galactus/internal/core"
+)
+
+// due moves the reminders of a session into the past.
+func (h *harness) due(id string) {
+	h.t.Helper()
+	if err := h.m.changeMeta(ctx, id, func(meta *sessionMeta) {
+		meta.PicturesLater = slices.Clone(meta.PicturesLater)
+		for i := range meta.PicturesLater {
+			meta.PicturesLater[i].At = time.Now().Add(-time.Second)
+		}
+	}); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+func (h *harness) reminders(id string) int { return h.count(id, core.EventUser, "imagine --resume") }
+
+// A session that built without some pictures is told to make them once that
+// is possible, also when it is done otherwise and after a restart.
+func TestPicturesLater(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	h.followUps()
+	s := h.rested("say:hello")
+	h.finds("Requirements: done")
+	h.follow(s.ID, core.SessionIdle)
+	h.wantFollow(s.ID, core.FollowUpDone, "")
+
+	until := time.Now().Add(5 * 24 * time.Hour)
+	at, err := h.m.PicturesLater(ctx, s.ID, ".visuals/my tank", []string{"material mud"}, until)
+	if err != nil || at.Before(until) {
+		t.Fatalf("told at %v, %v", at, err)
+	}
+	h.wantFollow(s.ID, core.FollowUpScheduled, "material mud")
+	h.follow(s.ID, core.SessionIdle)
+	if n := h.reminders(s.ID); n != 0 {
+		t.Fatalf("told %d times before the reset", n)
+	}
+
+	h.shutdown(h.m)
+	h.open()
+	h.due(s.ID)
+	h.follow(s.ID, core.SessionIdle)
+	h.waitEvent(s.ID, 0, core.EventUser, "imagine --resume '.visuals/my tank'")
+	h.waitState(s.ID, core.SessionIdle)
+	h.follow(s.ID, core.SessionIdle)
+	if n := h.reminders(s.ID); n != 1 {
+		t.Errorf("told %d times\n%s", n, h.dump(s.ID))
+	}
+
+	// All there: nothing more comes.
+	if at, err := h.m.PicturesLater(ctx, s.ID, ".visuals/my tank", nil, time.Time{}); err != nil || !at.IsZero() {
+		t.Fatalf("all there: %v, %v", at, err)
+	}
+	h.due(s.ID)
+	h.follow(s.ID, core.SessionIdle)
+	if n := h.reminders(s.ID); n != 1 {
+		t.Errorf("told %d times after all were made", n)
+	}
+}
+
+// Without a time from Google the waits grow, and there is an end.
+func TestPicturesLaterEnds(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	h.followUps()
+	s := h.rested("say:hello")
+	var last time.Duration
+	for i := range maxPictureTries {
+		at, err := h.m.PicturesLater(ctx, s.ID, "d", []string{"view top"}, time.Time{})
+		wait := time.Until(at)
+		if err != nil || wait < last-time.Minute || wait < 29*time.Minute || wait > 8*time.Hour+time.Minute {
+			t.Fatalf("try %d after %v, %v", i, wait, err)
+		}
+		last = wait
+		h.due(s.ID)
+		if err := h.m.sendPictures(ctx, h.waitState(s.ID, core.SessionIdle), time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		for h.reminders(s.ID) <= i {
+			time.Sleep(10 * time.Millisecond)
+		}
+		h.waitState(s.ID, core.SessionIdle)
+	}
+	if n := h.count(s.ID, core.EventUser, "last reminder"); n != 1 {
+		t.Errorf("%d last reminders\n%s", n, h.dump(s.ID))
+	}
+	meta, err := h.m.loadMeta(ctx, s.ID)
+	if err != nil || len(meta.PicturesLater) != 0 {
+		t.Errorf("still waits for %+v, %v", meta.PicturesLater, err)
+	}
+}
+
+// Switched off, and for a successor.
+func TestPicturesLaterMovesAlong(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	s := h.rested("say:hello")
+	if _, err := h.m.PicturesLater(ctx, s.ID, "d", []string{"view top"}, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	h.due(s.ID)
+	h.follow(s.ID, core.SessionIdle)
+	if h.reminders(s.ID) != 0 {
+		t.Error("told although checks are off")
+	}
+	ns, err := h.m.Handoff(ctx, s.ID, core.HandoffTarget{AccountID: "claude-b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.waitState(ns.ID, core.SessionIdle)
+	meta, err := h.m.loadMeta(ctx, ns.ID)
+	if err != nil || len(meta.PicturesLater) != 1 || !strings.Contains(meta.PicturesLater[0].Missing[0], "top") {
+		t.Errorf("the successor waits for %+v, %v", meta.PicturesLater, err)
+	}
+}
