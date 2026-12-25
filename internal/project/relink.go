@@ -147,14 +147,23 @@ func (s *Service) CreateRepository(ctx context.Context, id, repo string) (core.P
 	if err != nil {
 		return core.Project{}, err
 	}
-	full, err := gh.createRepo(ctx, owner, name, p.Name)
+	var full string
+	err = throughOutage(ctx, func() (err error) {
+		full, _, err = s.makeRepo(ctx, gh, owner, name, p.Name, id)
+		return err
+	})
 	if err != nil {
 		return core.Project{}, err
 	}
-	next, err := s.SetRepository(ctx, id, full)
+	var next core.Project
+	err = throughOutage(ctx, func() (err error) {
+		next, err = s.SetRepository(ctx, id, full)
+		return err
+	})
 	if err != nil {
 		return core.Project{}, fmt.Errorf("%s was created on GitHub and is empty, but the project could not be linked to it: %w", full, err)
 	}
+	s.forgetMade(ctx, full)
 	return next, nil
 }
 

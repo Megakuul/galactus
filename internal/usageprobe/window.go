@@ -1,9 +1,11 @@
 package usageprobe
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/megakuul/galactus/internal/core"
@@ -21,12 +23,63 @@ type WindowStarter interface {
 }
 
 // WindowStarterFor returns the starter of a provider. ok is false where the
-// request that starts a window is not known.
+// provider does not support requests nobody asked for (Antigravity, see
+// PolicyFor).
 func WindowStarterFor(kind core.AgentKind, bin string) (WindowStarter, bool) {
-	if kind == core.AgentClaude {
+	switch kind {
+	case core.AgentClaude:
 		return Claude{Bin: bin}, true
+	case core.AgentCodex:
+		return Codex{Bin: bin}, true
 	}
 	return nil, false
+}
+
+// WindowRunning reports whether the usage shows a window that runs at now. A
+// full window's length ahead of an unused one is no window yet: it is what a
+// provider answers that counts from the moment it is asked.
+func WindowRunning(u core.Usage, now time.Time) bool {
+	if u.NoWindow || !u.WindowResets.After(now) {
+		return false
+	}
+	return u.WindowPercent != 0 || u.UpdatedAt.IsZero() || u.WindowResets.Sub(u.UpdatedAt) < WindowLength-30*time.Second
+}
+
+// StartWindow asks the smallest model for one word. The CLI sends its own
+// instructions along, about 11,000 tokens, most of them cached. Seen with
+// 0.179.0 on a Plus plan: the percentage did not move, and the reset is five
+// hours after the first request and stays there.
+func (c Codex) StartWindow(ctx context.Context, acct core.Account, run Runner) error {
+	if err := needRunner(run); err != nil {
+		return err
+	}
+	argv := []string{binOr(c.Bin, "codex"), "exec", "--json", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only",
+		"-c", "model_reasoning_effort=low", "-c", "analytics.enabled=false"}
+	if m := codexSmallest(acct.Info.Models); m != "" {
+		argv = append(argv, "-m", m)
+	}
+	argv = append(argv, "Reply with the single word OK. Do not use any tools.")
+	stdout, stderr, code, err := run.Run(ctx, argv, map[string]string{"CODEX_HOME": acct.ConfigDir}, nil)
+	if err != nil {
+		return fmt.Errorf("usageprobe: running codex: %w", err)
+	}
+	if code != 0 || !bytes.Contains(stdout, []byte(`"type":"turn.completed"`)) {
+		return fmt.Errorf("usageprobe: the request that starts a window failed (exit %d): %s", code, excerpt(append(stderr, stdout...)))
+	}
+	return nil
+}
+
+// codexSmallest is the newest model of the smallest kind in the account's
+// catalogue, "" (the CLI's default) if none is known.
+func codexSmallest(models []core.Model) string {
+	for _, kind := range []string{"luna", "mini"} {
+		for _, m := range models {
+			if strings.Contains(m.ID, kind) {
+				return m.ID
+			}
+		}
+	}
+	return ""
 }
 
 // StartWindow asks Haiku for one word, with no tools and a one-line system

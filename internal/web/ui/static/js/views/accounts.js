@@ -9,7 +9,7 @@ import * as data from '../core/data.js';
 import { can, me, mayManage, shares } from '../core/me.js';
 import { openShare, ownerTag, summary } from '../ui/share.js';
 import { agentLabel, agentShort, fmtClock, isZeroTime, plural, usageLimits } from '../lib/format.js';
-import { blockedUntil, loginPath, moveTerms, needsLogin, windowUsedUpAt } from '../lib/usage.js';
+import { blockedUntil, loginPath, moveTerms, needsLogin, windowPlan, windowUsedUpAt } from '../lib/usage.js';
 import {
   sheet, confirm, busy, button, iconButton, pill, tag, avatar, meter, countdown, timeEl, toggle, field, select,
   gate, skeleton, empty, note, section, pageHead, pullToRefresh, toast, toastError,
@@ -347,9 +347,11 @@ export function mount(root, _params, ctx) {
     const pictures = h('p', { class: 'ac-hint' });
     const freeRow = h('label', { class: 'ac-keep' }, h('span', { class: 'grow' }, 'Keep free for me',
       h('small', null, 'Galactus stops at this much left of every limit, as if it were used up, and goes on after the reset.')), freeSel);
-    // Only where Galactus knows how to start a window.
-    const keepRow = a0.provider === 'claude' ? h('label', { class: 'ac-keep' }, keep, h('span', null, 'Keep the 5-hour window running',
-      h('small', null, 'Starts the next window right after the last one ends, with one tiny Haiku request, so the reset comes sooner when you need it.'))) : null;
+    const keepText = h('small');
+    const keepState = h('small');
+    const keepRow = h('label', { class: 'ac-keep' }, keep, h('span', null, 'Keep the 5-hour window running', keepText, keepState));
+    // Where there is nothing to switch, the card says why.
+    const keepNote = h('p', { class: 'ac-hint' });
     const models = h('details', { class: 'ac-models' });
     const check = button('Check now', { icon: 'refresh', size: 'sm', title: 'Ask the CLI for plan, models and usage', onclick: () => busy(check, () => checkAccount(cur)).catch(() => {}) });
     const login = button('Log in', { icon: 'terminal', size: 'sm', href: loginPath(a0.id) });
@@ -368,6 +370,7 @@ export function mount(root, _params, ctx) {
       sizeRow,
       freeRow,
       keepRow,
+      keepNote,
       training,
       h('div', { class: 'ac-facts' }, sessions, updated, shared),
       h('div', { class: 'ac-actions' },
@@ -389,7 +392,7 @@ export function mount(root, _params, ctx) {
       title.textContent = a.label || 'Unnamed account';
       // Switching, logging in, sharing and removing are its owner's.
       const manage = mayManage('account', a.id);
-      for (const x of [pool, login, share, remove, sizeRow, freeRow, keepRow, training]) if (x) x.hidden = !manage;
+      for (const x of [pool, login, share, remove, sizeRow, freeRow, training]) if (x) x.hidden = !manage;
       const said = manage && me.value ? summary('account', a.id) : '';
       shared.hidden = !said;
       if (shared.dataset.t !== said) { shared.dataset.t = said; fill(shared, icon('user'), said); }
@@ -467,6 +470,17 @@ export function mount(root, _params, ctx) {
         if (![...freeSel.options].some((o) => o.value === free)) freeSel.append(h('option', { value: free }, `${free} %`));
         freeSel.value = free;
       }
+      const windows = windowPlan(a);
+      keepRow.hidden = !manage || !windows.offer;
+      keepNote.hidden = !manage || windows.offer || !windows.text;
+      keepNote.textContent = windows.text;
+      keepText.textContent = windows.text;
+      const ws = windows.status;
+      keepState.hidden = !ws;
+      keepState.textContent = !ws ? ''
+        : ws.kind === 'started' ? `Galactus started the current window at ${fmtClock(ws.at)}.`
+          : ws.kind === 'held' ? `The next window starts at ${fmtClock(ws.at)}, so that it does not reset together with another account's.`
+            : ws.text;
       if (keep.input.checked !== !!a.keep_window && !keep.input.disabled) keep.input.checked = !!a.keep_window;
     };
     el.update(a0);

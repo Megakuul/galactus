@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -156,6 +157,10 @@ func machineSaid(b []byte, installer string, err error) string {
 
 func (s *Service) InstallMachine(ctx context.Context, req core.MachineInstallRequest) (core.MachineInstall, error) {
 	var none core.MachineInstall
+	id := core.RequestID(ctx, "install")
+	if old := (core.MachineInstall{}); id != "" && kvGetJSON(ctx, s.store, nsMachines, id, &old) == nil {
+		return old, nil // the answer to the first request got lost
+	}
 	args, err := s.machineArgs(ctx, req.MachineLogin)
 	if err != nil {
 		return none, err
@@ -196,7 +201,7 @@ func (s *Service) InstallMachine(ctx context.Context, req core.MachineInstallReq
 	args = append(args, "--", "--build-on", "remote")
 
 	j := &machineJob{token: req.EnrolToken, args: args, bootID: bootID(),
-		m: core.MachineInstall{ID: core.NewID(), Host: req.Host, Name: req.Name, Disk: req.Disk, KeyID: req.KeyID, Role: req.Role, ClusterID: req.ClusterID, State: core.MachineQueued, StartedAt: s.now()}}
+		m: core.MachineInstall{ID: cmp.Or(id, core.NewID()), Host: req.Host, Name: req.Name, Disk: req.Disk, KeyID: req.KeyID, Role: req.Role, ClusterID: req.ClusterID, State: core.MachineQueued, StartedAt: s.now()}}
 	m := j.m
 	if j.log, err = s.openLog(m.ID); err != nil {
 		return none, err
@@ -209,7 +214,7 @@ func (s *Service) InstallMachine(ctx context.Context, req core.MachineInstallReq
 	s.mu.Lock()
 	if s.stopping {
 		s.mu.Unlock()
-		return undo(fmt.Errorf("%w: Galactus is about to restart; try again when it is back", core.ErrConflict))
+		return undo(fmt.Errorf("%w: the installation begins when it is back", core.ErrRestarting))
 	}
 	for _, o := range s.installs {
 		if o.m.Host == m.Host || strings.EqualFold(o.m.Name, m.Name) {

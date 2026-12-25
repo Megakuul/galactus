@@ -278,7 +278,8 @@ func (w *world) settled() core.BackupSetting {
 	w.Helper()
 	for end := time.Now().Add(30 * time.Second); ; time.Sleep(50 * time.Millisecond) {
 		b := w.get(core.BackupOfState)
-		if !b.Running && (!b.LastSuccess.IsZero() || b.LastError != "") {
+		// That it is made again is said a moment before it starts.
+		if !b.Running && (!b.LastSuccess.IsZero() || b.LastError != "") && b.LastError != interrupted(1) {
 			return b
 		}
 		if time.Now().After(end) {

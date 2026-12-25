@@ -50,7 +50,7 @@ func (s *server) seed() {
 	// ---------------------------------------------------------- accounts
 	for _, a := range []*core.Account{
 		{ID: "acc-claude-max", Provider: core.AgentClaude, Label: "Claude Max (personal)", Usage: core.Usage{WindowPercent: 37, WeeklyPercent: 42,
-			WindowResets: now.Add(3*time.Hour + 4*time.Minute), WeeklyResets: now.Add(3*day + 2*time.Hour), UpdatedAt: ago(40 * time.Second)}},
+			WindowResets: now.Add(3*time.Hour + 4*time.Minute), WeeklyResets: now.Add(3*day + 2*time.Hour), UpdatedAt: ago(40 * time.Second), WindowStarted: ago(116 * time.Minute)}},
 		{ID: "acc-claude-team", Provider: core.AgentClaude, Label: "Claude Team (work)", Usage: core.Usage{WindowPercent: 100, WeeklyPercent: 77,
 			WindowResets: now.Add(110 * time.Minute), WeeklyResets: now.Add(5 * day), LimitedUntil: now.Add(110 * time.Minute), UpdatedAt: ago(14 * time.Minute)}},
 		{ID: "acc-codex", Provider: core.AgentCodex, Label: "ChatGPT Pro", Usage: core.Usage{WindowPercent: 64, WeeklyPercent: -1, NoWeekly: true,
@@ -62,6 +62,7 @@ func (s *server) seed() {
 			WindowResets: now.Add(2 * time.Hour), WeeklyResets: now.Add(4 * day), UpdatedAt: ago(3 * time.Hour)}},
 	} {
 		a.ConfigDir = "/var/lib/galactus/accounts/" + a.ID
+		a.KeepWindow = a.Provider == core.AgentClaude || a.Provider == core.AgentCodex
 		// The Antigravity account was added and never logged in.
 		if plan, ok := map[string]string{"acc-claude-max": "Claude Max", "acc-claude-team": "Claude Team", "acc-codex": "pro", "acc-codex-old": "plus", "acc-claude-spare": "Claude Pro"}[a.ID]; ok {
 			a.Info = seedInfo(a.Provider, plan, ago(40*time.Minute))

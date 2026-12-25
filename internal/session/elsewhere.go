@@ -86,11 +86,23 @@ func (m *Manager) FreeAccount(ctx context.Context, sessionID string) (*core.Free
 	i, _ := core.ChooseAccount(can, now)
 	a := can[i]
 	out := &core.FreeAccount{ID: a.ID, Label: firstNonEmpty(a.Label, a.ID), Provider: a.Provider, Left: -1,
-		ByItself: meta.autoResume() && m.leavesLimit(ctx, s, s.LimitedUntil, now)}
+		ByItself: meta.autoResume() && !m.triedToLeave(s) && m.leavesLimit(ctx, s, s.LimitedUntil, now)}
 	if u := a.Usage; (u.NoWindow || u.WindowPercent >= 0) && (u.NoWeekly || u.WeeklyPercent >= 0) {
 		out.Left = math.Round(a.Spendable(now).Free(now))
 	}
 	return out, nil
+}
+
+// triedToLeave reports whether an automatic move of the session has just failed;
+// until the next attempt it waits like any other.
+func (m *Manager) triedToLeave(s core.Session) bool {
+	r := m.lookup(s.ID)
+	if r == nil {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return time.Since(r.left[s.AccountID]) < leaveAgain
 }
 
 // MoveOn lets a session that waits at a limit go on with another account at

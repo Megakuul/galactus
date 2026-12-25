@@ -442,7 +442,14 @@ func (f *fakeRemote) pin(_ context.Context, t clusterMachine) (string, error) {
 
 func (f *fakeRemote) disconnect(clusterMachine) {}
 
-func (f *fakeRemote) close() {}
+func (f *fakeRemote) close() {
+	f.cluster.mu.Lock()
+	defer f.cluster.mu.Unlock()
+	if f.cluster.cut != nil {
+		close(f.cluster.cut)
+		f.cluster.cut = nil
+	}
+}
 
 // dial answers with where it was asked to connect to.
 func (f *fakeRemote) dial(_ context.Context, t clusterMachine, addr string) (net.Conn, error) {

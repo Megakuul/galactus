@@ -37,6 +37,7 @@ package project
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -252,6 +253,13 @@ func (s *Service) Archive(ctx context.Context, id string) error {
 }
 
 func (s *Service) Create(ctx context.Context, in core.CreateProject) (core.Project, error) {
+	id := core.RequestID(ctx, "project")
+	if id != "" {
+		if p, err := s.store.GetProject(ctx, id); err == nil {
+			return p, nil // the answer to the first request got lost
+		}
+	}
+	id = cmp.Or(id, core.NewID())
 	name := in.Name
 	repo := strings.TrimSpace(in.GitHubRepo)
 	if strings.TrimSpace(name) == "" && repo != "" {
@@ -306,13 +314,23 @@ func (s *Service) Create(ctx context.Context, in core.CreateProject) (core.Proje
 	}
 
 	s.createMu.Lock()
-	slug, err := s.reserveSlug(ctx, name)
+	slug, err := "", s.clearCreating(ctx, id)
+	if err == nil {
+		slug, err = s.reserveSlug(ctx, name)
+	}
+	if err == nil {
+		err = s.noteCreating(ctx, id, creating{Slug: slug})
+	}
 	s.createMu.Unlock()
 	if err != nil {
+		if slug != "" {
+			os.Remove(filepath.Join(s.cfg.ProjectsDir(), slug))
+		}
 		return core.Project{}, err
 	}
+	defer s.endCreating(ctx, id)
 	p := core.Project{
-		ID:           core.NewID(),
+		ID:           id,
 		Slug:         slug,
 		Name:         name,
 		GitHubRepo:   repo,
@@ -328,8 +346,11 @@ func (s *Service) Create(ctx context.Context, in core.CreateProject) (core.Proje
 	unlock := s.lock(p.ID)
 	defer unlock()
 
-	ok := false
+	ok, remote := false, ""
 	defer func() {
+		if ok && remote != "" {
+			s.forgetMade(ctx, remote)
+		}
 		if !ok {
 			os.RemoveAll(s.projectDir(p))
 		}
@@ -338,7 +359,12 @@ func (s *Service) Create(ctx context.Context, in core.CreateProject) (core.Proje
 	s.forgetFormat(p)
 	if repo != "" {
 		// The object format is whatever GitHub's repository has.
-		empty, err := s.cloneExisting(ctx, &p)
+		var empty bool
+		err := throughOutage(ctx, func() (err error) {
+			os.RemoveAll(s.repoDir(p))
+			empty, err = s.cloneExisting(ctx, &p)
+			return err
+		})
 		if err != nil {
 			return core.Project{}, err
 		}
@@ -347,7 +373,15 @@ func (s *Service) Create(ctx context.Context, in core.CreateProject) (core.Proje
 			if err != nil {
 				return core.Project{}, err
 			}
-			if err := s.firstPush(ctx, &p, files); err != nil {
+			first := true
+			err = throughOutage(ctx, func() error {
+				if first {
+					first = false
+					return s.firstPush(ctx, &p, files)
+				}
+				return s.adoptRemote(ctx, &p, files) // the push may have arrived
+			})
+			if err != nil {
 				return core.Project{}, err
 			}
 		}
@@ -357,9 +391,10 @@ func (s *Service) Create(ctx context.Context, in core.CreateProject) (core.Proje
 			return core.Project{}, err
 		}
 		if in.CreateRemote {
-			if err := s.createRemote(ctx, &p, owner, files); err != nil {
+			if err := throughOutage(ctx, func() error { return s.createRemote(ctx, &p, owner, files) }); err != nil {
 				return core.Project{}, err
 			}
+			remote = p.GitHubRepo
 		}
 	}
 	if err := os.MkdirAll(filepath.Join(s.projectDir(p), "sessions"), 0o700); err != nil {
@@ -566,8 +601,13 @@ func (s *Service) createRemote(ctx context.Context, p *core.Project, owner strin
 	if err != nil {
 		return err
 	}
-	if p.GitHubRepo, err = gh.createRepo(ctx, owner, p.Slug, p.Name); err != nil {
+	full, again, err := s.makeRepo(ctx, gh, owner, p.Slug, p.Name, p.ID)
+	if err != nil {
 		return err
+	}
+	p.GitHubRepo = full
+	if again {
+		return s.adoptRemote(ctx, p, files)
 	}
 	return s.firstPush(ctx, p, files)
 }

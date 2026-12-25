@@ -22,7 +22,7 @@ second press is refused; nothing is offered for what is kept free, tied or
 isolated projects and accounts of others; the switch off and on again. The
 console was driven in headless Chromium against the demo server, wide and
 phone-sized: the session, Home, Accounts, and the button pressed. Not run: a
-real limit, a real Codex account, and an Antigravity session.
+real limit, and a real Codex or Antigravity account (both ran with their fake CLIs).
 
 ### Restarts in the middle (D151): what was run
 
@@ -43,7 +43,11 @@ with the same data; agents, machines and servers are stand-ins.
 | Push and Discord: what happened meanwhile is told once | `push_told_test.go`, `catchup_test.go` |
 | Discord: what the user wrote meanwhile is handled once | `TestMessagesWrittenMeanwhile`, `TestManyMessagesWrittenMeanwhile` |
 | A handoff whose answer got lost; a push that waits for its next try | `TestHandoffAskedAgain`, `TestFailedPushOverRestart` |
-| Requests of an open page | `api.test.mjs` |
+| Requests of an open page; clicks whose answer got lost (interrupt, close, deliver, cancel, create) are done once | `api.test.mjs`, `once_test.go` |
+| A delivery that reached GitHub when galactusd ended, or whose connection broke | `TestDeliverCutOff` |
+| A project whose creation was cut off, on GitHub too, by a restart or by GitHub being away | `TestCreateCutOff`, `TestCreateThroughOutage` |
+| Stop pressed before a session has gone on after a restart | `TestStopBeforeContinuing` |
+| The same request to the next galactusd: keys, clusters, servers, installations, updates (also with the connection cut in the middle), accounts, canceling, deleting a project | `internal/deploy/again_test.go`, `TestCancelAskedAgain`, `TestAddAskedAgain`, `TestDeletionOverRestart`, `TestDeleteProjectAgain` |
 
 Whole system, with orderly stops and `SIGKILL` (`internal/e2e`, `TestRestart`): passes on
 a machine with 8 cores. On the control plane's two cores it and `TestManySessions` find the
@@ -1277,10 +1281,26 @@ repositories are not judged; the
 Antigravity judge uses the account's own settings directory; deployments a
 blocked user started go on and their nodes stay enrolled.
 
-Written, not seen with a real subscription: keeping an account's 5-hour
-window running (D57, `internal/session/window.go`). The request itself was
-answered by the real Claude Code 2.1.347; whether it starts a window, as
-Anthropic counts it, was not observed.
+Keeping the 5-hour windows running (D57, D157, `internal/session/window.go`):
+
+- **Codex, real Plus account, CLI 0.179.0, 2026-12-25.** With 0 % used, a read
+  right after a session's first request at 20:13:22 UTC gave the reset
+  01:13:22; reads up to two minutes later, after more requests, gave the same. The command
+  that starts a window ran on that account: exit 0, 11,179 tokens in (8,448
+  cached), 5 out, the percentage stayed at 0. It ran while that window was open, so
+  it was not seen to open one itself; the request that opened it came from a normal
+  turn. The end of the window was not awaited. A free account has one
+  limit of 30 days and no 5-hour window.
+- **Claude, real Pro account, on the installation, 2026-12-25.** The account had
+  no window at 21:03 UTC. Galactus started one at 21:04:47, and within four minutes
+  the account's usage showed it with the reset at 02:00:00, so Anthropic counts from the
+  full hour. 0 % used afterwards. Anthropic: "The period starts when you send your first message, and your limit
+  resets in full five hours later" (support.claude.com, article 11647753).
+- **To watch on the installation:** the account's card, or `galactus brief --json`
+  (`window_started`, `window_resets`). Galactus sets `window_started` only when the provider's
+  numbers show the window.
+- Unit tests: `TestWindowsAreSpread`, `TestTwoWindowsInOnePass`, `TestWindowNotSeen`, `TestKeepWindow`,
+  `TestIdeasUseWhatWouldBeLost`; the card in Chromium with made-up accounts.
 
 Known test caveats: the flake's `go-test` check fails in Nix's build sandbox
 in `TestCollectDeterministic`, `TestCollectThisMachine` (no os-release),
@@ -1366,7 +1386,10 @@ beside the same tests on `main`: nothing else fails that does not fail there.
 
 - Real, 2026-12-25: `galactus imagine` for a tank was refused, "no pictures left
   (resets 2026-12-25 21:08 UTC)", on the only Google account that is switched on.
-  So **no real view, material or model was made yet**; that is still to do.
+  At 19:23 two looks were ordered with `--later`; at 21:09 Galactus woke the session,
+  whose turn had long ended, and `--resume` made both (2 pictures from the quota).
+  Before that the follow-up asked it three times in vain whether all was done.
+  **No real view, material or model was made yet**: the user is asked which look.
 - Real: Blender 5.2.2 without a screen, on `linus.laptop.nix`, from the recipe in
   `galactus imagine --help`: boxes with bevels, and textures made by code as colour and bump, rendered
   with Cycles in 7 seconds and fetched. `galactus compare` was only given that
@@ -1385,7 +1408,7 @@ beside the same tests on `main`: nothing else fails that does not fail there.
   the reminder after a restart, after a handoff, growing waits, and the end after
   eight, also when the agent goes on trying.
 - The tests that need bubblewrap were not run (the machines cannot).
-- **Not run:** a real reminder; whether sheets from Nano Banana have their borders
+- **Not run:** whether sheets from Nano Banana have their borders
   where they are cut; whether agents follow the steps by themselves.
 
 ### 3D models from an image-to-3D service (D154): what was run

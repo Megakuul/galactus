@@ -211,6 +211,7 @@ type Server struct {
 	apiMux  *http.ServeMux
 
 	now       func() time.Time
+	answering keyLocks // once.go
 	heartbeat time.Duration
 	// deltaFlush is how long streaming pieces are collected per client
 	// before they are sent as one event.
@@ -692,6 +693,12 @@ var empty = struct{}{}
 func (s *Server) writeErr(w http.ResponseWriter, r *http.Request, err error) {
 	var tooBig *http.MaxBytesError
 	status := http.StatusInternalServerError
+	if s.stopping.Load() && (!isUnsafeMethod(r.Method) || r.Header.Get("Idempotency-Key") != "") {
+		// Whatever went wrong, the stop may have caused it: a connection to a
+		// server that it closed looks like any other failure. The request is
+		// known when it is sent again, and gets the real answer then.
+		err = fmt.Errorf("%w: %v", core.ErrRestarting, err)
+	}
 	switch {
 	case errors.Is(err, core.ErrNotFound):
 		status = http.StatusNotFound

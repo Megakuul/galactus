@@ -114,6 +114,32 @@ func TestCancelThenRestart(t *testing.T) {
 	wantCanceled(t, w.wait(d.ID), outcomeUnchanged, "canceled", "galactusd restarted")
 }
 
+// The click arrives, the answer does not: it is sent again to the next one.
+func TestCancelAskedAgain(t *testing.T) {
+	w := newClusterWorld(t, 0, "a")
+	w.set(func(c *fakeCluster) { c.block = make(chan struct{}) })
+	d := w.begin(core.DeployRequest{})
+	eventually(t, "building", func() bool { return w.record(d.ID).State == core.DeployBuilding })
+	ctx := core.WithRequestKey(context.Background(), "k")
+	w.svc.Close() // before the click
+	w.start()
+	eventually(t, "building again", func() bool { return w.record(d.ID).State == core.DeployBuilding })
+	if _, err := w.svc.Cancel(ctx, d.ID); err != nil {
+		t.Fatal(err)
+	}
+	w.svc.Close() // right after it
+	w.start()
+	if _, err := w.svc.Cancel(ctx, d.ID); err != nil {
+		t.Errorf("again: %v", err)
+	}
+	if got := w.wait(d.ID); got.State != core.DeployCanceled {
+		t.Errorf("%+v", got)
+	}
+	if _, err := w.svc.Cancel(ctx, d.ID); err != nil {
+		t.Errorf("when it is over: %v", err)
+	}
+}
+
 func TestCancelCluster(t *testing.T) {
 	w := newClusterWorld(t, 0, "a", "b")
 	w.up("proj1")

@@ -241,13 +241,34 @@ func (m *Manager) resume(sessionID string) {
 	m.mu.Lock()
 	turn, wasCut := m.continuing[sessionID]
 	m.mu.Unlock()
+	// A stop of the user meanwhile is seen to here (Interrupt); after the last
+	// time it is Interrupt's again.
+	stopped := func(last bool) bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		stop := m.dontContinue[sessionID]
+		delete(m.dontContinue, sessionID)
+		if last && !stop {
+			delete(m.continuing, sessionID)
+		}
+		return stop && wasCut
+	}
 	defer func() {
+		for last := stopped(true); last; last = stopped(true) {
+			m.stopContinuing(sessionID)
+			wasCut = false
+		}
 		m.mu.Lock()
 		delete(m.continuing, sessionID)
+		delete(m.dontContinue, sessionID)
 		m.mu.Unlock()
 	}()
 	var err error
 	for i := 0; ; i++ {
+		if stopped(false) {
+			m.stopContinuing(sessionID)
+			wasCut = false
+		}
 		var r *run
 		r, err = m.active(context.Background(), sessionID)
 		if err == nil && wasCut {
@@ -278,6 +299,56 @@ func (m *Manager) resume(sessionID string) {
 		m.record(context.Background(), sessionID, core.EventError, map[string]string{
 			"message": "the session could not be continued after the restart of galactusd: " + err.Error() + ". It is tried again later."})
 	}
+}
+
+// stopContinuing stops the turn a restart cut off, whether it is still to be
+// continued or is already.
+func (m *Manager) stopContinuing(sessionID string) {
+	ctx := context.Background()
+	r := m.lookup(sessionID)
+	if r != nil {
+		<-r.ready
+	}
+	if r == nil || r.err != nil {
+		if err := m.changeMeta(ctx, sessionID, func(meta *sessionMeta) { meta.Turn, meta.Continued = "", 0 }); err != nil {
+			m.log.Error("session: cannot store session meta", "session", sessionID, "err", err)
+		}
+		m.recordState(ctx, sessionID, core.SessionIdle, interruptedDetail, nil)
+		return
+	}
+	if r.dropContinuing(true) {
+		return
+	}
+	if err := r.interrupt(ctx, false); err != nil {
+		m.log.Warn("session: cannot stop the turn", "session", sessionID, "err", err)
+	}
+}
+
+// dropContinuing takes back a cut off turn that is to be continued and has not
+// begun. unqueued: it may not even be in the queue yet. It returns false when
+// there is none.
+func (r *run) dropContinuing(unqueued bool) bool {
+	r.stateMu.Lock()
+	defer r.stateMu.Unlock()
+	r.mu.Lock()
+	queued := len(r.queue) > 0 && r.queue[0].Continues != ""
+	if r.turn != nil || !queued && !(unqueued && len(r.queue) == 0) {
+		r.mu.Unlock()
+		return false
+	}
+	if queued {
+		r.queue = r.queue[1:]
+		r.saveQueueLocked()
+	}
+	r.turnOverLocked()
+	more := len(r.queue) > 0
+	r.mu.Unlock()
+	if more {
+		r.note("turn interrupted; continuing with the queued message", nil)
+	} else {
+		r.setState(core.SessionIdle, interruptedDetail)
+	}
+	return true
 }
 
 // continueTurn picks up the turn a restart cut off, on the same

@@ -234,7 +234,7 @@ func (r *runner) serve(ctx context.Context) error {
 			} else if q.err == nil && q.Op == opTry {
 				switch {
 				case trying && running != nil:
-					q.err = errors.New("the newest backup is being tested already")
+					// It shows how that one goes.
 				case running != nil:
 					q.err = errors.New("a backup is running; test it when that is done")
 				default:

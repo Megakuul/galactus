@@ -246,6 +246,32 @@ func TestAddCreatesPrivateDir(t *testing.T) {
 	}
 }
 
+// The page did not hear the answer and asks the next galactusd, which may find
+// the account, or only its empty directory.
+func TestAddAskedAgain(t *testing.T) {
+	h := newHarness(t)
+	ctx := core.WithRequestKey(context.Background(), "k")
+	first, err := h.p.Add(ctx, core.AgentClaude, "work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, halfway := range []bool{false, true} {
+		if halfway {
+			if err := h.st.DeleteAccount(ctx, first.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		next := newPool(h.p.cfg, h.st, h.bus, h.clk.now, h.clk.afterFunc)
+		a, err := next.Add(ctx, core.AgentClaude, "work")
+		if err != nil || a.ID != first.ID || a.ConfigDir != first.ConfigDir {
+			t.Errorf("halfway %t: %+v %v", halfway, a, err)
+		}
+	}
+	if all, _ := h.st.ListAccounts(ctx); len(all) != 1 {
+		t.Errorf("%d accounts", len(all))
+	}
+}
+
 func TestActiveSessionsAndPick(t *testing.T) {
 	ctx := context.Background()
 	p, st, _ := newTestPool(t)
@@ -468,11 +494,11 @@ func TestLimitEndsEarly(t *testing.T) {
 	}
 }
 
-// Claude accounts keep their window running unless the user turns it off;
-// nothing is known about how to start one for the others.
+// Claude and Codex accounts keep their window running unless the user turns it
+// off; Google does not support requests nobody asked for.
 func TestNewAccountKeepsWindow(t *testing.T) {
 	h := newHarness(t)
-	for kind, want := range map[core.AgentKind]bool{core.AgentClaude: true, core.AgentCodex: false} {
+	for kind, want := range map[core.AgentKind]bool{core.AgentClaude: true, core.AgentCodex: true, core.AgentAntigravity: false} {
 		a, err := h.p.Add(context.Background(), kind, "")
 		if err != nil || a.KeepWindow != want {
 			t.Errorf("%s: %v %v", kind, a.KeepWindow, err)

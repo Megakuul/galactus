@@ -710,3 +710,34 @@ func TestIdeasPreferTheLargePlans(t *testing.T) {
 		t.Fatalf("%+v", w.starts)
 	}
 }
+
+func TestIdeasUseWhatWouldBeLost(t *testing.T) {
+	acc := func(id, plan string, week float64, weekIn time.Duration, window float64, windowIn time.Duration) core.Account {
+		u := core.Usage{UpdatedAt: t0, WeeklyPercent: week, WeeklyResets: t0.Add(weekIn), WindowPercent: window, WindowResets: t0.Add(windowIn)}
+		if windowIn == 0 {
+			u.WindowPercent, u.WindowResets, u.NoWindow = -1, time.Time{}, true
+		}
+		return core.Account{ID: id, Provider: core.AgentClaude, Info: core.AgentInfo{Plan: plan}, Usage: u}
+	}
+	const day = 24 * time.Hour
+	for name, c := range map[string]struct {
+		accounts []core.Account
+		want     string
+	}{
+		"the week that ends first":         {[]core.Account{acc("a", "ultra", 27, 5*day, 0, 0), acc("b", "ultra", 44, day, 0, 0)}, "b"},
+		"equal weeks: the most left":       {[]core.Account{acc("a", "ultra", 27, 5*day, 0, 0), acc("b", "ultra", 44, 5*day, 0, 0)}, "a"},
+		"too little for an idea":           {[]core.Account{acc("a", "ultra", 27, 5*day, 0, 0), acc("b", "ultra", 90, 2*time.Hour, 0, 0)}, "a"},
+		"a small plan is not worth it":     {[]core.Account{acc("a", "ultra", 27, 5*day, 0, 0), acc("b", "pro", 27, 3*time.Hour, 0, time.Hour)}, "a"},
+		"the window that ends first":       {[]core.Account{acc("a", "pro", 30, 4*day, 10, 270*time.Minute), acc("b", "pro", 30, 4*day, 50, 20*time.Minute)}, "b"},
+		"the week counts before a window":  {[]core.Account{acc("a", "pro", 30, day, 10, 4*time.Hour), acc("b", "pro", 30, 6*day, 50, 20*time.Minute)}, "a"},
+		"nearly used up window, week soon": {[]core.Account{acc("a", "pro", 30, 5*day, 0, 4*time.Hour), acc("b", "pro", 30, day, 90, 4*time.Hour)}, "a"},
+	} {
+		w, s, _ := setup(t)
+		w.accounts = c.accounts
+		w.ideas = []core.Idea{old("i1", "p1")}
+		step(t, s)
+		if len(w.starts) != 1 || w.starts[0].AccountID != c.want {
+			t.Errorf("%s: %+v", name, w.starts)
+		}
+	}
+}
