@@ -161,7 +161,7 @@ func (s *screens) allowed() proto.LiveScreen {
 	if s.level() == proto.IsolationStrong {
 		return proto.LiveScreenOff
 	}
-	return cmp.Or(s.owner().LiveScreen, proto.LiveScreenOff)
+	return cmp.Or(s.owner().LiveScreen, proto.LiveScreenOff).On(runtime.GOOS)
 }
 
 // dialOwn is refused by the page, which says how the owner allows it, and

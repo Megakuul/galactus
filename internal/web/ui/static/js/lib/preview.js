@@ -12,7 +12,9 @@ export function previewName(p, node) {
 /** What to say about the real screen of a machine: {state, text, command}. */
 export function liveScreen(caps) {
   const now = caps.live_screen || '';
-  if (now === 'control' || now === 'view') return { state: now, text: now === 'control' ? 'Watch and operate this machine’s screen, live.' : 'Watch this machine’s screen, live. Its owner has not allowed to operate it.' };
+  const input = caps.os === 'linux'; // elsewhere there is only the picture
+  if (now === 'control' && input) return { state: now, text: 'Watch and operate this machine’s screen, live.' };
+  if (now === 'control' || now === 'view') return { state: 'view', text: `Watch this machine’s screen, live. ${input ? 'Its owner has not allowed to operate it.' : `Operating it from here is not possible on ${caps.os === 'darwin' ? 'macOS' : 'Windows'} yet.`}` };
   if (!now) return { state: 'old', text: 'The helper on this machine is too old for a live screen. It updates itself.' };
-  return { state: 'off', text: 'Its owner has not allowed to watch it live. They allow it on the machine itself (control instead of view to operate it too):', command: 'galactus-node config --live-screen=view' };
+  return { state: 'off', text: `Its owner has not allowed to watch it live. They allow it on the machine itself${input ? ' (control instead of view to operate it too)' : ''}:`, command: 'galactus-node config --live-screen=view' };
 }

@@ -633,7 +633,11 @@ func liveScreenRefusal(n core.Node, usedByJobs map[string]bool) string {
 	case n.Capabilities.LiveScreen == "":
 		return n.Name + ": its helper is too old for live screens; it updates itself"
 	case !n.Capabilities.LiveScreen.Shown():
-		return n.Name + ": its owner has not allowed its own screen to be watched live (on the machine: galactus-node config --live-screen=view, or =control). A program of yours does not need that: galactus run --display gives it a display of its own"
+		more := ""
+		if proto.LiveScreenControl.On(n.Capabilities.OS) == proto.LiveScreenControl {
+			more = ", or =control to operate it too"
+		}
+		return n.Name + ": its owner has not allowed its own screen to be watched live (on the machine: galactus-node config --live-screen=view" + more + "). A program of yours does not need that: galactus run --display gives it a display of its own"
 	case !usedByJobs[n.ID]:
 		return n.Name + ": this session has not run a job there; a session may only show machines it ran a job on"
 	}

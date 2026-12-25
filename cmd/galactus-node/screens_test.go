@@ -7,6 +7,7 @@ import (
 	"flag"
 	"io"
 	"net/http"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -132,6 +133,9 @@ func TestLiveScreenFlag(t *testing.T) {
 	// Another setting leaves it alone.
 	if err := set(&c, "--allow-screenshots=false"); err != nil || c.LiveScreen != proto.LiveScreenView {
 		t.Fatalf("%v %+v", err, c)
+	}
+	if err := set(&c, "--live-screen=control"); (err == nil) != (runtime.GOOS == "linux") {
+		t.Fatalf("control on %s: %v", runtime.GOOS, err)
 	}
 	if err := set(&c, "--live-screen=yes"); err == nil {
 		t.Fatal("yes is not a level")

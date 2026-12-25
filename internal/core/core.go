@@ -1000,6 +1000,7 @@ const (
 	TopicJob            = "job"             // Job
 	TopicAccount        = "account"         // Account
 	TopicAccountLogin   = "account.login"   // Account that lost its login
+	TopicModels3DLogin  = "models3d.login"  // string: the image-to-3D service that ended the login
 	TopicPullRequest    = "pull_request"    // PullRequestOpened
 	TopicProject        = "project"         // Project (created, updated, archived)
 	TopicProjectRemoved = "project.removed" // string: project ID

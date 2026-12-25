@@ -517,7 +517,7 @@ is not a PNG.
 
 - Topics: `session.event`, `session.state`, `session.delta`, `question`,
   `idea`, `node`, `node.removed`, `job`, `account`, `account.removed`, `account.login`,
-  `pull_request`, `project`, `preview`, `preview.removed`, `deployment`,
+  `models3d.login`, `pull_request`, `project`, `preview`, `preview.removed`, `deployment`,
   `clusters`, `machines`, `disk`. A stream without `?topics=` delivers exactly these.
 - `session.delta` is coalesced per client: the pieces of one session that
   arrive within about 50 ms are joined into one event (`Event` with kind
@@ -561,7 +561,7 @@ host name. A dev server that is restarted keeps its address, and no new TLS
 certificate is needed. The name stays reserved for the session and port for
 100 days after its last use. Two live previews never share an ID.
 
-**Screens (D158).** Port 1 is no port but a screen: with `job_id` the display the
+**Screens (D160).** Port 1 is no port but a screen: with `job_id` the display the
 helper made for that job, without one the machine's own. The latter takes `manage` on
 the node, to create and to open, whatever the preview is filed under, and never shares
 its ID with a job's. What its owner allows is in `Node.capabilities.live_screen`
@@ -878,20 +878,26 @@ next operation, without a restart.
 ## 3D models
 
 `Integrations` has `"models3d"` when the server offers them (`galactus
-make3d`): `{"service": "Tripo", "key_set": bool, "limit_cents": int,
-"spent_cents": int, "price_cents": int, "balance_cents": int|null, "error":
-string|null}`. Money is in US cents: `limit_cents` is what may be spent in a
-calendar month (UTC), `spent_cents` what was, `price_cents` a model at the usual
-quality, `balance_cents` the prepaid credit left. `error` says why the service did
-not tell it. The key is never returned.
+make3d`): `{"service": "Tripo", "logged_in": bool, "ended": bool, "limit": int,
+"spent": int, "price": int, "error": string|null}`. What models cost is in credits
+of the service: `limit` is what may be spent in a calendar month (UTC), `spent` what
+was, `price` a model at the usual quality. `ended`: there was a login and the
+service does not accept it any more. `error` says why it cannot be used at the
+moment, or why the last order was not taken (no credits, for one). No token is
+ever returned.
 
 | Method | Path | Body -> Response |
 |---|---|---|
-| PUT | `/settings/integrations/models3d` | `{"key"?: "...", "limit_cents"?: int}` -> `Integrations`. **Needs a fresh passkey confirmation**; rate-limited like the GitHub token |
+| PUT | `/settings/integrations/models3d` | `{"limit": int}` -> `Integrations`. 1 to 100000. **Needs a fresh passkey confirmation** |
+| POST | `/settings/integrations/models3d/login` | `{}` -> `{"url"}`, the page of the service to send the browser to. **Needs a fresh passkey confirmation**. 502 when the service cannot be asked |
+| PUT | `/settings/integrations/models3d/login` | `{"state", "code"}` or `{"state", "error"}` -> `Integrations`. Only for the user who began the login, once, within 20 minutes; else 400 |
+| DELETE | `/settings/integrations/models3d/login` | -> `Integrations`. Logs out here and at the service. **Needs a fresh passkey confirmation** |
 
-`"key": ""` removes the key. Another one is first tried at the service: 400 when
-it is refused, 502 when the service cannot be asked, both with the key not stored. The
-limit is between 1 and 100000 cents.
+The service sends the browser back to `/settings/3d-login`, a page of the UI that
+makes the `PUT`: a request that comes from another site carries no session
+cookie. The routes with a passkey are rate-limited like the GitHub token. The topic
+`models3d.login` carries the name of the service once when it ends the login, to
+administrators only.
 
 ## Further GitHub accounts
 

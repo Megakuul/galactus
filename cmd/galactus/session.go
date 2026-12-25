@@ -141,8 +141,8 @@ previews). To look at the display yourself: "galactus screenshot --job JOB".
 --node NODE shows the machine's own screen instead, with whatever its user
 has on it. Only people who manage that machine can open the URL, and only
 after its owner allowed it on the machine (galactus-node config
---live-screen=view, or =control to operate it too); otherwise galactus exits
-126. Jobs on macOS and Windows have no display of their own: with --display
+--live-screen=view, or =control to operate it too, on Linux only); otherwise
+galactus exits 126. Jobs on macOS and Windows have no display of their own: with --display
 they use the machine's screen.
 
 Example:

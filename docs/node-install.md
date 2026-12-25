@@ -777,7 +777,7 @@ default, and one restriction (`--isolation`, see
 ```sh
 galactus-node config                        # show what is allowed
 galactus-node config --allow-screenshots    # screenshots of the real display
-galactus-node config --live-screen=view     # the real display live for who manages this machine; =control to operate it, =off to end it
+galactus-node config --live-screen=view     # the real display live for who manages this machine; =control to operate it (Linux), =off to end it
 galactus-node config --allow-display        # Linux: container jobs may use your display session (galactus run --real-display)
 galactus-node config --max-cores 8 --max-memory 16GiB   # caps on whatever the UI sets
 galactus-node config --allow-local-tunnels  # tunnels to this machine's own localhost ports

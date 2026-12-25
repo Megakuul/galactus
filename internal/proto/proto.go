@@ -294,6 +294,15 @@ const (
 // Shown reports whether the display may be watched.
 func (l LiveScreen) Shown() bool { return l == LiveScreenView || l == LiveScreenControl }
 
+// On is what of l there is on a system: only on Linux can a display be operated
+// from afar so far.
+func (l LiveScreen) On(os string) LiveScreen {
+	if l == LiveScreenControl && os != "linux" {
+		return LiveScreenView
+	}
+	return l
+}
+
 // ParseLiveScreen reads one of the three; empty is off.
 func ParseLiveScreen(s string) (LiveScreen, error) {
 	switch l := LiveScreen(s); l {

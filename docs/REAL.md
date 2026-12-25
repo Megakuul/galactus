@@ -76,11 +76,11 @@ tried for real).
 | 49 | GitHub App, several tokens, changing a project's repository | built | A stand-in for GitHub. [Checklist 10](#what-only-the-user-can-do) |
 | 50 | Ask (project chat), ideas written by it, side questions, attached files | built | Not watched with a real model |
 | 51 | Models, plans and usage read from the CLIs | seen | 2026-12-25: Claude, Codex; models of Antigravity |
-| 52 | Pictures before building | partly | 2026-12-24 (D107). 2026-12-25: a used-up quota, with its reset, and the pictures fetched by themselves after it; key poses of a tank and an animation corrected after them in five rounds (D155). Not seen: going on with another Google account the user picks (D149); generated textures on a 3D model (D153); a model from the image-to-3D service (D154, needs a key) |
+| 52 | Pictures before building | partly | 2026-12-24 (D107). 2026-12-25: a used-up quota, with its reset, and the pictures fetched by themselves after it; key poses of a tank and an animation corrected after them in five rounds (D155). Not seen: going on with another Google account the user picks (D149); generated textures on a 3D model (D153); a model from the image-to-3D service (D154, D158, needs a login at Tripo) |
 | 53 | Previews of jobs | partly | 2026-12-25: address created for a job on `thebeast`. Sessions may not open the control plane's addresses, so what the browser shows was not seen |
 | 54 | The look of the console, sounds, Safari, screen readers | built | Headless Chromium and Firefox against the demo server |
 | 55 | A session works out what is really wanted, and another agent checks it before delivery (D134) | partly | 2026-12-25: real Claude sessions with made-up accounts wrote the brief; one went through check and delivery. Not seen: on this installation, Codex, Antigravity, an objection that was fixed |
-| 56 | Programs with a window, watched and operated live (D158) | built | Through a whole control plane started for the test, on `linus.laptop.nix`, in Chromium. Not seen: this installation, a real phone, a job in a container, a machine's own screen |
+| 56 | Programs with a window, watched and operated live (D160) | built | Through a whole control plane started for the test, on `linus.laptop.nix`, in Chromium. Not seen: this installation, a real phone, a job in a container, a machine's own screen |
 | 57 | A session writes the project memory of an imported repository (D159) | built | |
 
 ### Helpers on 2026-12-25, 22:08 UTC

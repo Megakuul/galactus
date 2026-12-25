@@ -635,11 +635,12 @@ const (
 // "back" and "right" (only the first is required) and the fields quality,
 // faces and again -> Model3D. PathModel3D: GET ?wait=50s -> Model3D as it
 // stands then. PathModel3DFile: GET [?preview=1] -> the GLB, or a picture of
-// it.
+// it. PathModel3DTools: GET -> what the service says about its tools.
 const (
-	PathModels3D    = "/v1/models3d"
-	PathModel3D     = "/v1/models3d/{id}"
-	PathModel3DFile = "/v1/models3d/{id}/file"
+	PathModels3D     = "/v1/models3d"
+	PathModel3D      = "/v1/models3d/{id}"
+	PathModel3DFile  = "/v1/models3d/{id}/file"
+	PathModel3DTools = "/v1/models3d-tools"
 
 	// MaxModel3DPicture is the most one picture may have.
 	MaxModel3DPicture = 10 << 20
@@ -654,8 +655,9 @@ type Model3D struct {
 	// knows whether the service took it).
 	State   string `json:"state"`
 	Percent int    `json:"percent,omitempty"`
-	Cents   int    `json:"cents"` // US cents; expected until it is done
+	Credits int    `json:"credits"` // of the service; expected until it is done
 	Message string `json:"message,omitempty"`
+	Note    string `json:"note,omitempty"` // what is made otherwise than ordered
 	// Reused: the same order was there already, so this call cost nothing.
 	Reused bool `json:"reused,omitempty"`
 }

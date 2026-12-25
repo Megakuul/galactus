@@ -372,6 +372,6 @@ them skip.
 
 ## Integration
 
-Built on 2026-12-25, with a separate permission for the live screen (D158): the
+Built on 2026-12-25, with a separate permission for the live screen (D160): the
 helper's side is `cmd/galactus-node/screens.go`, with one hook each in
 `internal/node/agent` (`ScreenDial`) and `internal/node/runner` (`VirtualDisplay`).

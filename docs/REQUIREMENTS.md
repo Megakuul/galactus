@@ -120,14 +120,15 @@ project.
   and the frames of the animation are compared with the rest (D155). A video is
   made by the user by hand in Google Flow when an agent asks for one ("Flow by hand"). Pictures that cannot be made hold nothing up: it builds
   without them and puts them in once Google makes some again.
-  The main objects come from a paid image-to-3D service when a key for one is
-  set (`galactus make3d`, D154): a textured GLB within a monthly limit, and code
+  The main objects come from a paid image-to-3D service when an
+  administrator is logged in to one (`galactus make3d`, D154, D158: "log in my account on
+  galactus for tripo and use its MCP instead of api key (I have web credits no api credits)"): a textured GLB within a monthly limit, and code
   as before when there is none.
 - **Proof:** "Make a landing page": three pictures arrive as a question; the
   page looks like the one you picked.
 - **Built:** yes. **Stand-ins:** yes. **For real:** yes (2026-12-24), also a
   used-up quota (2026-12-25), but not going on with a second Google account, and no
-  model from the image-to-3D service: it has no key yet.
+  model from the image-to-3D service: nobody has logged in to it yet.
 
 ### R1.7 Nothing gets stuck unnoticed
 
@@ -722,7 +723,7 @@ project.
 - **Built:** yes on Linux, partly elsewhere. **Stand-ins:** yes. **For real:**
   REAL.md, row 56.
 - **Note:** On Linux each program gets a display of its own, so nobody's screen is
-  shown (D158). On macOS and Windows there is none: a program is on the
+  shown (D160). On macOS and Windows there is none: a program is on the
   machine's own screen, which its owner has to allow. Of that one only the
   view works there, without input, and on Linux with GNOME or KDE not at all.
 

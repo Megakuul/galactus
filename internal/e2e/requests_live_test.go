@@ -78,20 +78,7 @@ func liveRequest(t *testing.T, q request, bin, out string) {
 	if err := os.MkdirAll(out, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	home, _ := os.UserHomeDir()
-	login := cmp.Or(os.Getenv("CLAUDE_CONFIG_DIR"), filepath.Join(home, ".claude"))
-	wrapper := filepath.Join(t.TempDir(), "claude")
-	script := fmt.Sprintf("#!/bin/sh\nexport CLAUDE_CONFIG_DIR='%s'\n", login)
-	// Sessions do not inherit the environment, but this may run behind a proxy.
-	for _, name := range []string{"HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "NODE_USE_ENV_PROXY", "GOCACHE", "GOMODCACHE", "CGO_ENABLED"} {
-		if v := os.Getenv(name); v != "" {
-			script += fmt.Sprintf("export %s='%s'\n", name, v)
-		}
-	}
-	script += fmt.Sprintf("exec '%s' \"$@\"\n", bin)
-	if err := os.WriteFile(wrapper, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	wrapper := loggedIn(t, bin)
 	s := newStack(t, Opts{Config: func(c *config.Config) { c.Agents[string(core.AgentClaude)] = wrapper }})
 	c := s.login()
 
@@ -195,4 +182,25 @@ func liveRequest(t *testing.T, q request, bin, out string) {
 	write("result.patch", run(dir, "git add -A -N . && git diff "+base))
 	write("summary.txt", fmt.Sprintf("state %s, took %s, delivered %v, sessions %d, questions %d\n",
 		c.session(se.ID).State, took, s.gh.rev(p.GitHubRepo, "main") != base, len(all), len(questions)))
+}
+
+// loggedIn is a program that runs the real Claude Code at bin with the login of
+// whoever runs the test.
+func loggedIn(t *testing.T, bin string) string {
+	t.Helper()
+	home, _ := os.UserHomeDir()
+	login := cmp.Or(os.Getenv("CLAUDE_CONFIG_DIR"), filepath.Join(home, ".claude"))
+	wrapper := filepath.Join(t.TempDir(), "claude")
+	script := fmt.Sprintf("#!/bin/sh\nexport CLAUDE_CONFIG_DIR='%s'\n", login)
+	// Sessions do not inherit the environment, but this may run behind a proxy.
+	for _, name := range []string{"HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "NODE_USE_ENV_PROXY", "GOCACHE", "GOMODCACHE", "CGO_ENABLED"} {
+		if v := os.Getenv(name); v != "" {
+			script += fmt.Sprintf("export %s='%s'\n", name, v)
+		}
+	}
+	script += fmt.Sprintf("exec '%s' \"$@\"\n", bin)
+	if err := os.WriteFile(wrapper, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return wrapper
 }

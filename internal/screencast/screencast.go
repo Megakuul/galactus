@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"runtime"
 	"sync"
 	"time"
 )
@@ -281,13 +282,24 @@ func New(opts Options) (*Server, error) {
 
 // sessionRefused is what a viewer is told when the owner has not allowed
 // the node's own screen to be shown.
-const sessionRefused = "The owner of this machine has not allowed its own screen to be shown. They allow it on the machine itself: galactus-node config --live-screen=view (or =control, to operate it too)."
+var sessionRefused = "The owner of this machine has not allowed its own screen to be shown. They allow it on the machine itself: galactus-node config --live-screen=view" + orControl()
+
+// orControl adds the wider permission where there is input to allow.
+func orControl() string {
+	if runtime.GOOS != "linux" {
+		return "."
+	}
+	return " (or =control, to operate it too)."
+}
 
 // sessionInputRefusal is the consent rule: it returns why viewers may not
 // send input, or "" when they may.
 func sessionInputRefusal(o Options) string {
 	if o.Display != nil || o.AllowSessionInput {
 		return ""
+	}
+	if runtime.GOOS != "linux" {
+		return "View only: a screen cannot be operated from afar on this system yet"
 	}
 	msg := "View only: this is the machine's own screen, and its owner has not allowed to operate it from here (on the machine: galactus-node config --live-screen=control)"
 	if o.StartedBy == OriginJob {

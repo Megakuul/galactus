@@ -13,7 +13,11 @@ test('a machine says whether its screen may be watched, and how to allow it', ()
   assert.equal(liveScreen({}).state, 'old');
   assert.match(liveScreen({ live_screen: 'off' }).command, /--live-screen=view/);
   assert.equal(liveScreen({ live_screen: 'view' }).command, undefined);
-  assert.match(liveScreen({ live_screen: 'control' }).text, /operate/);
+  assert.match(liveScreen({ os: 'linux', live_screen: 'control' }).text, /and operate/);
+  assert.match(liveScreen({ os: 'linux', live_screen: 'off' }).text, /control/);
+  // Nobody is asked for a permission that does nothing there.
+  assert.doesNotMatch(liveScreen({ os: 'darwin', live_screen: 'off' }).text, /control/);
+  assert.match(liveScreen({ os: 'darwin', live_screen: 'view' }).text, /not possible on macOS/);
 });
 
 test('galactus screen is shown as a screen', () => {

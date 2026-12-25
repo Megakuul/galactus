@@ -21,7 +21,7 @@ and why something is as it is to `DECISIONS.md`.
 
 The list with the user's words is in `REQUESTS.md`, "Open".
 
-1. **The live screen works fully on Linux only (R9.3, D158).** Programs on macOS and
+1. **The live screen works fully on Linux only (R9.3, D160).** Programs on macOS and
    Windows are on the machine's own screen: view only, and only if its owner allows it.
 2. **No place for secrets (R10.9).** An app that needs an API key cannot be
    deployed in one action.

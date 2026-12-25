@@ -365,8 +365,13 @@ export const integrations = {
   /** {token?, owner?}; token '' removes it. Asks for a passkey confirmation. */
   setGitHub: (body) => put('/settings/integrations/github', body),
   setGit: (body) => put('/settings/integrations/git', body),
-  /** {key?, limit_cents?}; key '' removes it. Asks for a passkey confirmation. */
+  /** {limit}: credits a month. Asks for a passkey confirmation. */
   setModels3D: (body) => put('/settings/integrations/models3d', body),
+  /** The page of the service to log in at: {url}. Asks for a passkey confirmation. */
+  beginModels3DLogin: () => post('/settings/integrations/models3d/login', {}),
+  /** What the service sent back: {state, code} or {state, error}. */
+  finishModels3DLogin: (body) => put('/settings/integrations/models3d/login', body),
+  logoutModels3D: () => del('/settings/integrations/models3d/login'),
   /** Further tokens, each for the repositories of some owners: {token, owners}. */
   addAccount: (body) => once('/settings/integrations/github/accounts', body),
   /** A GitHub App, used where it is installed: {app_id, private_key}. */
