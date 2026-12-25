@@ -250,8 +250,8 @@ func (p *Pool) Add(ctx context.Context, provider core.AgentKind, label string) (
 		Label:    label,
 		// Nothing is known about a fresh login until its first report.
 		Usage: core.Usage{WindowPercent: -1, WeeklyPercent: -1},
-		// Only for Claude is it known how to start a window.
-		KeepWindow: provider == core.AgentClaude,
+		// Where Galactus can start a window (usageprobe.WindowStarterFor).
+		KeepWindow: provider == core.AgentClaude || provider == core.AgentCodex,
 	}
 	root := p.cfg.AccountsDir()
 	if err := os.MkdirAll(root, 0o700); err != nil {
@@ -467,6 +467,15 @@ func mergeUsage(old, u core.Usage, now time.Time) core.Usage {
 	}
 	if !u.PicturesUntil.IsZero() {
 		m.PicturesUntil, m.PicturesGuess = u.PicturesUntil, u.PicturesGuess
+	}
+	if !u.WindowNext.IsZero() {
+		m.WindowNext = u.WindowNext
+	}
+	switch {
+	case !u.WindowStarted.IsZero():
+		m.WindowStarted, m.WindowProblem = u.WindowStarted, ""
+	case u.WindowProblem != "":
+		m.WindowProblem = u.WindowProblem
 	}
 	m.UpdatedAt = u.UpdatedAt
 	if m.UpdatedAt.IsZero() {

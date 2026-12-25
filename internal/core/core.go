@@ -244,7 +244,7 @@ type Account struct {
 	Disabled  bool   `json:"disabled"`
 	// KeepWindow: start the next usage window as soon as the last one ended,
 	// with one tiny request, so that its reset is not put off until somebody
-	// needs the account. On at first where Galactus can do it (Claude).
+	// needs the account. On at first where Galactus can do it (Claude, Codex).
 	KeepWindow bool `json:"keep_window"`
 	// Headroom is the part of every usage limit of the account, in percent,
 	// that Galactus leaves to its owner: at 20 a limit counts as reached at
@@ -374,6 +374,15 @@ type Usage struct {
 	// PicturesGuess says that the provider named no time and PicturesUntil
 	// is only when it is worth another try.
 	PicturesGuess bool `json:"pictures_guess,omitempty"`
+	// WindowStarted is when Galactus last started a window of the account
+	// (Account.KeepWindow) that the provider then reported as running.
+	WindowStarted time.Time `json:"window_started,omitzero"`
+	// WindowNext is when Galactus starts the next one, if it holds it back so
+	// that the accounts' windows do not all reset at once. It counts while it
+	// is ahead and no window runs.
+	WindowNext time.Time `json:"window_next,omitzero"`
+	// WindowProblem is why the last start did not work, "" if it did.
+	WindowProblem string `json:"window_problem,omitempty"`
 	// LimitedAt is when that report came in; the pool fills it in.
 	LimitedAt time.Time `json:"limited_at,omitzero"`
 	// WorkedSince, only in a report: a turn that began then got its answers,

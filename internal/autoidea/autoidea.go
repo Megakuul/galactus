@@ -400,7 +400,8 @@ func (s *Service) refused(ctx context.Context, i core.Idea, p core.Project) stri
 }
 
 // account chooses among the accounts that have allowance to spare, by the
-// rule for all sessions (core.ChooseAccount). A project that is pinned to an account waits for it.
+// rule for all sessions (core.ChooseAccount), except where another one is
+// about to lose what it has left at a reset (lapsing). A project that is pinned to an account waits for it.
 // others says how many sessions started for ideas already work on an account.
 func (s *Service) account(ctx context.Context, all []core.Account, agent core.AgentKind, project core.Project, user string, reserve float64, others func(core.Account) int, now time.Time) (best core.Picked, ok bool, at time.Time, reason string) {
 	usable := 0
@@ -430,6 +431,9 @@ func (s *Service) account(ctx context.Context, all []core.Account, agent core.Ag
 	switch {
 	case len(can) > 0:
 		i, why := core.ChooseAccount(can, now)
+		if k := lapsing(can, i, others, now); k != i {
+			i, why = k, "most would be lost there at the next reset"
+		}
 		if project.AccountID != "" {
 			why = "set for this project"
 		}

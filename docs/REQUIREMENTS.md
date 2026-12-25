@@ -337,13 +337,21 @@ project.
 
 ### R2.11 Windows that end at the right time
 
-- **Wants:** The 5-hour window resets while you work, not after.
-- **Behaves:** For Claude accounts the next window starts as soon as the last
-  one ends, with one tiny request. On unless you turn it off (D57, changed on
-  2026-12-25).
+- **Wants:** The 5-hour windows are planned by themselves, for all accounts
+  together ("plans the 5 hour windows properly"): they reset while you work, and
+  little is lost at a reset.
+- **Behaves:** For Claude and Codex accounts with a 5-hour limit the next window
+  starts when the last one ends, with one tiny request; on unless you turn it off.
+  With several accounts of a provider the starts are spread, so that they do not
+  all reset at once. Ideas that start by themselves go to the account that would
+  lose the most at its next reset. Not for Antigravity, and the card says why
+  (D57, D147, D157).
 - **Proof:** You begin at 9:00 and the window that began at 6:00 resets at
-  11:00.
-- **Built:** yes. **Stand-ins:** yes. **For real:** no.
+  11:00. Two accounts reset two and a half hours apart. The account's card says
+  when Galactus started the window.
+- **Built:** yes. **Stand-ins:** yes. **For real:** partly: a real Codex Plus
+  window began with the first request and kept its reset. A start by Galactus
+  itself was not watched yet, nor a Claude one.
 
 ### R2.12 What an account can do
 

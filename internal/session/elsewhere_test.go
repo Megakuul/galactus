@@ -2,6 +2,7 @@ package session
 
 import (
 	"errors"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -138,18 +139,16 @@ func TestAtLimitOff(t *testing.T) {
 	if a, err := h.m.FreeAccount(ctx, s.ID); err != nil || a == nil || a.ID != "claude-b" || a.ByItself {
 		t.Errorf("offered %+v %v", a, err)
 	}
-	// Slow enough to be asked before the session has gone.
-	h.m.mu.Lock()
-	r := h.m.runs[s.ID]
-	h.m.mu.Unlock()
+	// An automatic move that has just failed: the user can go ahead of the next.
+	r := h.m.lookup(s.ID)
 	r.mu.Lock()
 	r.left = map[string]time.Time{"claude-a": time.Now()}
 	r.mu.Unlock()
 	if err := h.m.SetAtLimit(ctx, core.AtLimit{Claude: true}); err != nil {
 		t.Fatal(err)
 	}
-	if a, err := h.m.FreeAccount(ctx, s.ID); err != nil || a == nil || !a.ByItself {
-		t.Errorf("it is about to move by itself: %+v %v", a, err)
+	if a, err := h.m.FreeAccount(ctx, s.ID); err != nil || a == nil || a.ByItself {
+		t.Errorf("no button although the move failed: %+v %v", a, err)
 	}
 	r.mu.Lock()
 	r.left = nil
@@ -160,31 +159,50 @@ func TestAtLimitOff(t *testing.T) {
 	}
 }
 
-// A Codex session never moves by itself, however long the limit lasts; the
-// user can move it.
-func TestMoveOnCodex(t *testing.T) {
-	h := newHarness(t, config.Sandbox{Disabled: true})
-	h.accounts.mu.Lock()
-	b := h.accounts.accounts["codex-a"]
-	b.ID, b.Label, b.ConfigDir = "codex-b", "codex-b", t.TempDir()
-	h.accounts.accounts["codex-b"] = b
-	h.accounts.mu.Unlock()
-	s := h.start(core.StartSession{Agent: core.AgentCodex, AccountID: "codex-a", Prompt: "say:begun"})
-	h.waitState(s.ID, core.SessionIdle)
-	h.send(s.ID, "limit:100000")
-	h.waitState(s.ID, core.SessionLimited)
-	time.Sleep(5 * limitPoll)
-	if got, _ := h.m.Get(ctx, s.ID); got.State != core.SessionLimited || got.AccountID != "codex-a" {
-		t.Fatalf("moved by itself: %+v", got)
-	}
-	if got := h.free(s.ID); got != "codex-b" {
-		t.Fatalf("offered %q", got)
-	}
-	if _, err := h.m.MoveOn(ctx, s.ID, "codex-b"); err != nil {
-		t.Fatal(err)
-	}
-	h.waitEvent(s.ID, 0, core.EventUser, "cut off")
-	if got := h.waitState(s.ID, core.SessionIdle); got.AccountID != "codex-b" {
-		t.Errorf("account %s", got.AccountID)
+// Codex and Antigravity sessions never move by themselves, however long the
+// limit lasts; the user can move them.
+func TestMoveOnOtherProviders(t *testing.T) {
+	for _, c := range []struct {
+		agent    core.AgentKind
+		from, to string
+	}{{core.AgentCodex, "codex-a", "codex-b"}, {core.AgentAntigravity, "agy-a", "agy-b"}} {
+		t.Run(string(c.agent), func(t *testing.T) {
+			h := newHarness(t, config.Sandbox{Disabled: true})
+			other := func(disabled bool) {
+				h.accounts.mu.Lock()
+				defer h.accounts.mu.Unlock()
+				b := h.accounts.accounts[c.from]
+				b.ID, b.Label, b.ConfigDir, b.Disabled = c.to, c.to, filepath.Join(t.TempDir(), "b"), disabled
+				b.Usage = core.Usage{WindowPercent: -1, WeeklyPercent: -1}
+				h.accounts.accounts[c.to] = b
+			}
+			other(true)
+			s := h.start(core.StartSession{Agent: c.agent, AccountID: c.from, Prompt: "say:begun"})
+			h.waitState(s.ID, core.SessionIdle)
+			h.send(s.ID, "limit:100000")
+			h.waitState(s.ID, core.SessionLimited)
+			h.send(s.ID, "say:queued")
+			if got := h.free(s.ID); got != "" {
+				t.Fatalf("offered %q, which is switched off", got)
+			}
+			other(false)
+			time.Sleep(5 * limitPoll)
+			if got, _ := h.m.Get(ctx, s.ID); got.State != core.SessionLimited || got.AccountID != c.from {
+				t.Fatalf("moved by itself: %+v", got)
+			}
+			if a, _ := h.m.FreeAccount(ctx, s.ID); a == nil || a.ID != c.to || a.ByItself {
+				t.Fatalf("offered %+v", a)
+			}
+			if _, err := h.m.MoveOn(ctx, s.ID, c.to); err != nil {
+				t.Fatal(err)
+			}
+			h.waitEvent(s.ID, 0, core.EventAssistant, `queued`)
+			if got := h.waitState(s.ID, core.SessionIdle); got.AccountID != c.to || got.QueuedMessages != 0 {
+				t.Errorf("%+v", got)
+			}
+			if n := h.count(s.ID, core.EventUser, "cut off"); n != 1 {
+				t.Errorf("the cut-off turn was picked up %d times", n)
+			}
+		})
 	}
 }

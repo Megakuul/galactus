@@ -546,6 +546,14 @@ func (a *fakeAccounts) ReportInfo(_ context.Context, id string, info core.AgentI
 	return nil
 }
 
+func (a *fakeAccounts) signIn(id string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	acc := a.accounts[id]
+	acc.Info.LoggedIn = true
+	a.accounts[id] = acc
+}
+
 func (a *fakeAccounts) ReportUsage(_ context.Context, id string, u core.Usage) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -574,6 +582,18 @@ func (a *fakeAccounts) ReportUsage(_ context.Context, id string, u core.Usage) e
 	}
 	if !u.LimitedUntil.IsZero() {
 		acc.Usage.LimitedUntil, acc.Usage.LimitedAt = u.LimitedUntil, time.Now()
+	}
+	if !u.UpdatedAt.IsZero() {
+		acc.Usage.UpdatedAt = u.UpdatedAt
+	}
+	if !u.WindowNext.IsZero() {
+		acc.Usage.WindowNext = u.WindowNext
+	}
+	if !u.WindowStarted.IsZero() {
+		acc.Usage.WindowStarted, acc.Usage.WindowProblem = u.WindowStarted, ""
+	}
+	if u.WindowProblem != "" {
+		acc.Usage.WindowProblem = u.WindowProblem
 	}
 	a.accounts[id] = acc
 	a.reports[id] = append(a.reports[id], u)

@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"sync/atomic"
 	"testing"
@@ -203,6 +204,8 @@ func TestWindowDue(t *testing.T) {
 		{"just started, usage does not show it", ok, windowRecord{At: now.Add(-time.Hour), OK: true}, false},
 		{"just failed", ok, windowRecord{At: now.Add(-time.Minute)}, false},
 		{"failed a while ago", ok, windowRecord{At: now.Add(-time.Hour)}, true},
+		{"seen, and over before five hours", with(func(a *core.Account) { a.Usage.WindowResets = now.Add(-time.Second) }), windowRecord{At: now.Add(-290 * time.Minute), OK: true, Seen: true}, true},
+		{"no 5-hour limit", with(func(a *core.Account) { a.Usage.NoWindow = true }), windowRecord{}, false},
 	} {
 		if got := windowDue(c.a, c.last, now); got != c.want {
 			t.Errorf("%s: %v", c.name, got)
@@ -211,12 +214,16 @@ func TestWindowDue(t *testing.T) {
 }
 
 type stubStarter struct {
-	calls atomic.Int32
-	err   error
+	calls   atomic.Int32
+	err     error
+	started func()
 }
 
 func (s *stubStarter) StartWindow(context.Context, core.Account, usageprobe.Runner) error {
 	s.calls.Add(1)
+	if s.started != nil {
+		s.started()
+	}
 	return s.err
 }
 
@@ -224,17 +231,24 @@ func TestKeepWindow(t *testing.T) {
 	h := newHarness(t, config.Sandbox{Disabled: true})
 	stub := &stubStarter{}
 	old := windowStarterFor
-	windowStarterFor = func(k core.AgentKind, _ string) (usageprobe.WindowStarter, bool) { return stub, k == core.AgentClaude }
+	windowStarterFor = func(k core.AgentKind, _ string) (usageprobe.WindowStarter, bool) {
+		return stub, k != core.AgentAntigravity
+	}
 	t.Cleanup(func() { windowStarterFor = old })
 	now := time.Now()
-	stubChecks(t, &stubCLI{usage: core.Usage{WindowPercent: 1, WeeklyPercent: 20, WindowResets: now.Add(5 * time.Hour), UpdatedAt: now}})
+	cli := &stubCLI{usage: core.Usage{WindowPercent: 0, WeeklyPercent: 20, WindowResets: now.Add(-time.Minute), UpdatedAt: now}}
+	stubChecks(t, cli)
+	stub.started = func() {
+		cli.usage.WindowPercent, cli.usage.WindowResets, cli.usage.UpdatedAt = 1, now.Add(5*time.Hour), time.Now()
+	}
 
 	if err := h.m.SetKeepWindow(ctx, "claude-a", true); !errors.Is(err, core.ErrConflict) {
 		t.Errorf("with GALACTUS_ACCOUNT_CHECKS=manual nothing is sent by itself: %v", err)
 	}
 	h.m.autoChecks = true
-	if err := h.m.SetKeepWindow(ctx, "codex-a", true); !errors.Is(err, core.ErrInvalid) {
-		t.Errorf("codex windows cannot be started: %v", err)
+	h.accounts.signIn("claude-a")
+	if err := h.m.SetKeepWindow(ctx, "agy-a", true); !errors.Is(err, core.ErrInvalid) {
+		t.Errorf("antigravity windows cannot be started: %v", err)
 	}
 	if err := h.m.SetKeepWindow(ctx, "claude-a", true); err != nil {
 		t.Fatal(err)
@@ -244,7 +258,6 @@ func TestKeepWindow(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		a.Info.LoggedIn = true
 		h.m.keepWindow(ctx, a)
 	}
 	// A turn on the account starts its window anyway.
@@ -271,7 +284,7 @@ func TestKeepWindow(t *testing.T) {
 	if n := stub.calls.Load(); n != 1 {
 		t.Fatalf("%d requests, want 1", n)
 	}
-	if u := h.accounts.usage("claude-a"); u.WindowPercent != 1 || !u.WindowResets.After(now) {
+	if u := h.accounts.usage("claude-a"); u.WindowPercent != 1 || !u.WindowResets.After(now) || u.WindowStarted.Before(now) {
 		t.Errorf("the usage is read after the start: %+v", u)
 	}
 }
@@ -315,4 +328,142 @@ func TestLimitedQueue(t *testing.T) {
 	}
 	h.waitEvent(s.ID, 0, core.EventAssistant, "insist")
 	h.waitState(s.ID, core.SessionIdle)
+}
+
+// TestWindowsAreSpread: two accounts whose windows ended together get their
+// next ones two and a half hours apart, and stay apart.
+func TestWindowsAreSpread(t *testing.T) {
+	now := time.Now()
+	acc := func(id string, resetsIn time.Duration) core.Account {
+		return core.Account{ID: id, Provider: core.AgentClaude, KeepWindow: true, Info: core.AgentInfo{LoggedIn: true},
+			Usage: core.Usage{WindowPercent: 5, WeeklyPercent: 20, WindowResets: now.Add(resetsIn), UpdatedAt: now.Add(-time.Hour)}}
+	}
+	ends := func(o core.Account) time.Time {
+		if usageprobe.WindowRunning(o.Usage, now) {
+			return o.Usage.WindowResets
+		}
+		return time.Time{}
+	}
+	due := acc("a", -time.Second)
+	with := func(a core.Account, edit func(a *core.Account)) core.Account { edit(&a); return a }
+	for name, c := range map[string]struct {
+		a    core.Account
+		all  []core.Account
+		want time.Duration
+	}{
+		"alone":                       {due, nil, 0},
+		"none runs":                   {due, []core.Account{acc("b", -time.Minute)}, 0},
+		"the other just started":      {due, []core.Account{acc("b", 299*time.Minute)}, 149 * time.Minute},
+		"the other is half way":       {due, []core.Account{acc("b", 150*time.Minute)}, 0},
+		"roughly half way will do":    {due, []core.Account{acc("b", 100*time.Minute)}, 0},
+		"the other resets in a bit":   {due, []core.Account{acc("b", 30*time.Minute)}, 180 * time.Minute},
+		"three in turn":               {due, []core.Account{acc("b", 100*time.Minute), acc("c", 200*time.Minute)}, 0},
+		"three, two together":         {due, []core.Account{acc("b", 290*time.Minute), acc("c", 10*time.Minute)}, 150 * time.Minute},
+		"another provider":            {due, []core.Account{with(acc("b", 299*time.Minute), func(a *core.Account) { a.Provider = core.AgentCodex })}, 0},
+		"the other has no week left":  {due, []core.Account{with(acc("b", 299*time.Minute), func(a *core.Account) { a.Usage.WeeklyPercent, a.Usage.WeeklyResets = 100, now.Add(50*time.Hour) })}, 0},
+		"held back already":           {with(due, func(a *core.Account) { a.Usage.WindowNext = now.Add(time.Hour) }), []core.Account{acc("b", 210*time.Minute)}, time.Hour},
+		"its time has come":           {with(due, func(a *core.Account) { a.Usage.WindowNext = now.Add(-time.Minute) }), []core.Account{acc("b", 299*time.Minute)}, 0},
+		"held back, the other is off": {with(due, func(a *core.Account) { a.Usage.WindowNext = now.Add(time.Hour) }), []core.Account{with(acc("b", 210*time.Minute), func(a *core.Account) { a.Disabled = true })}, 0},
+	} {
+		if got := windowStart(c.a, append(c.all, c.a), ends, now).Sub(now); got != c.want {
+			t.Errorf("%s: in %s, want %s", name, got, c.want)
+		}
+	}
+}
+
+// TestWindowNotSeen: a start the provider's numbers do not show is looked at
+// again and then said, not repeated.
+func TestWindowNotSeen(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	stub := &stubStarter{}
+	old := windowStarterFor
+	windowStarterFor = func(core.AgentKind, string) (usageprobe.WindowStarter, bool) { return stub, true }
+	t.Cleanup(func() { windowStarterFor = old })
+	stubChecks(t, &stubCLI{usage: core.Usage{WindowPercent: 0, WeeklyPercent: 20, UpdatedAt: time.Now()}})
+	h.m.autoChecks = true
+	h.accounts.signIn("claude-a")
+	if err := h.m.SetKeepWindow(ctx, "claude-a", true); err != nil {
+		t.Fatal(err)
+	}
+	keep := func(ago time.Duration) {
+		t.Helper()
+		if ago > 0 {
+			var rec windowRecord
+			b, err := h.store.KVGet(ctx, kvNamespace, "window/claude-a")
+			if err != nil || json.Unmarshal(b, &rec) != nil {
+				t.Fatal(err)
+			}
+			rec.At = time.Now().Add(-ago)
+			h.m.storeWindow(ctx, core.Account{ID: "claude-a"}, rec)
+		}
+		a, err := h.accounts.Get(ctx, "claude-a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.m.keepWindow(ctx, a)
+	}
+	keep(0)
+	for i := range windowReads {
+		if u := h.accounts.usage("claude-a"); u.WindowProblem != "" {
+			t.Fatalf("after %d reads: %q", i, u.WindowProblem)
+		}
+		keep(time.Duration(i+1)*windowSettle + time.Second)
+	}
+	keep(time.Hour)
+	if u := h.accounts.usage("claude-a"); u.WindowProblem == "" || !u.WindowStarted.IsZero() || stub.calls.Load() != 1 {
+		t.Fatalf("%+v after %d requests", u, stub.calls.Load())
+	}
+	keep(5 * time.Hour)
+	if n := stub.calls.Load(); n != 2 {
+		t.Fatalf("%d requests, want the next one after five hours", n)
+	}
+}
+
+// TestTwoWindowsInOnePass: both accounts rest, and the provider still says 0 %
+// with a full window ahead right after a start. Only one is started; the other
+// waits, also after the first is confirmed, and also beside a turn at work.
+func TestTwoWindowsInOnePass(t *testing.T) {
+	for _, percent := range []float64{0, 1} {
+		h := newHarness(t, config.Sandbox{Disabled: true})
+		stub := &stubStarter{}
+		old := windowStarterFor
+		windowStarterFor = func(core.AgentKind, string) (usageprobe.WindowStarter, bool) { return stub, true }
+		t.Cleanup(func() { windowStarterFor = old })
+		cli := &stubCLI{usage: core.Usage{WindowPercent: 0, WeeklyPercent: 20, UpdatedAt: time.Now()}}
+		stub.started = func() {
+			now := time.Now()
+			cli.usage.WindowPercent, cli.usage.WindowResets, cli.usage.UpdatedAt = percent, now.Add(usageprobe.WindowLength), now
+		}
+		stubChecks(t, cli)
+		h.m.autoChecks = true
+		pass := func() {
+			for _, id := range []string{"claude-a", "claude-b"} {
+				a, err := h.accounts.Get(ctx, id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				h.m.keepWindow(ctx, a)
+			}
+		}
+		for _, id := range []string{"claude-a", "claude-b"} {
+			h.accounts.signIn(id)
+			if err := h.m.SetKeepWindow(ctx, id, true); err != nil {
+				t.Fatal(err)
+			}
+		}
+		pass()
+		pass()
+		next := time.Until(h.accounts.usage("claude-b").WindowNext)
+		if n := stub.calls.Load(); n != 1 || next < 149*time.Minute || next > 150*time.Minute {
+			t.Errorf("at %g %%: %d requests, the second account waits %s", percent, n, next)
+		}
+	}
+
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	s := h.start(core.StartSession{Prompt: "sleep", AccountID: "claude-a"})
+	h.waitEvent(s.ID, 0, core.EventAssistant, "working")
+	now := time.Now()
+	if end := h.m.windowEnds(ctx, core.Account{ID: "claude-a"}, now); !end.Equal(now.Add(usageprobe.WindowLength)) {
+		t.Errorf("a turn at work has started a window: %s", end)
+	}
 }

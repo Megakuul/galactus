@@ -493,10 +493,14 @@ type AccountView struct {
 	// WindowUsed and WeeklyUsed are percentages, -1 if unknown, nil when the
 	// plan has no such limit.
 	WindowUsed *float64 `json:"window_used"`
-	WeeklyUsed *float64 `json:"weekly_used"`
-	KeptFree   int      `json:"kept_free,omitempty"`
-	Sessions   int      `json:"sessions"`
-	Unusable   string   `json:"unusable,omitempty"`
+	// WindowResets is when the running 5-hour window ends, WindowStarted
+	// when Galactus started its latest one (core.Usage.WindowStarted).
+	WindowResets  time.Time `json:"window_resets,omitzero"`
+	WindowStarted time.Time `json:"window_started,omitzero"`
+	WeeklyUsed    *float64  `json:"weekly_used"`
+	KeptFree      int       `json:"kept_free,omitempty"`
+	Sessions      int       `json:"sessions"`
+	Unusable      string    `json:"unusable,omitempty"`
 }
 
 type SituationNode struct {

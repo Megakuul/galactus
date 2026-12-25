@@ -71,3 +71,35 @@ export function windowUsedUpAt(usage, now = Date.now()) {
   const at = start + (elapsed * 100) / pct;
   return at > now && at < resets ? new Date(at) : null;
 }
+
+// What the starting of windows costs, per provider that allows it.
+const WINDOW_COST = {
+  claude: 'about 600 tokens of Haiku',
+  codex: 'about 11,000 tokens of the smallest model, mostly Codex’s own instructions',
+};
+
+/**
+ * What an account's card says about the planning of its 5-hour windows:
+ * whether there is a switch, what it does and costs, and how it stands.
+ */
+export function windowPlan(account, now = Date.now()) {
+  const a = account || {};
+  const u = a.usage || {};
+  if (u.no_window) return { offer: false, text: 'This plan has no 5-hour limit, so there are no windows to plan.', status: null };
+  if (a.provider === 'antigravity') {
+    return { offer: false, text: 'Galactus does not start 5-hour windows here: Google does not support automatic requests on personal plans and may lock the account. A window starts when you use it.', status: null };
+  }
+  const cost = WINDOW_COST[a.provider];
+  if (!cost) return { offer: false, text: '', status: null };
+  const text = `Starts the next window when the last one ends, so the reset comes sooner when you need it. With several accounts the resets are spread. Costs one tiny request up to five times a day (${cost}), which counts towards the plan.`;
+  const at = (t) => (isZeroTime(t) ? 0 : new Date(t).getTime());
+  let status = null;
+  if (a.keep_window && !a.disabled) {
+    const resets = at(u.window_resets);
+    const started = at(u.window_started);
+    if (resets > now && started && Math.abs(started + WINDOW_MS - resets) < 65 * 60_000) status = { kind: 'started', at: new Date(started) };
+    else if (resets <= now && at(u.window_next) > now) status = { kind: 'held', at: new Date(u.window_next) };
+    else if (resets <= now && u.window_problem) status = { kind: 'problem', text: u.window_problem };
+  }
+  return { offer: true, text, status };
+}

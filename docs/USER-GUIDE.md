@@ -225,12 +225,29 @@ account to log in to and continues by itself once you have.
 
 **Planning the 5-hour windows.** A window starts with the first request
 after the last one ended, so an account that rests until you need it has its
-whole wait ahead when a long job uses it up. **Keep the 5-hour window
-running** on a Claude account's card starts the next window as soon as the
-last one ended: one request to Haiku of about 600 tokens, up to five times a
-day. By the time you need the account its window is well under way and resets
-sooner. It is on until you turn it off, does nothing while the week is used
-up or a turn is running, and is not offered for Codex and Antigravity. While a
+whole wait ahead when a long job uses it up. Galactus therefore starts the next
+window of your Claude and Codex accounts when the last one ends. By the time you
+need the account its window is well under way and resets sooner. You need not do
+anything; **Keep the 5-hour window running** on the account's card turns it off.
+
+- **What it costs:** one request up to five times a day, which counts towards the
+  plan: about 600 tokens of Haiku for Claude; about 11,000 tokens of the smallest
+  model for Codex, mostly the CLI's own instructions. On a ChatGPT Plus account
+  that did not move the percentage.
+- **Several accounts** of one provider do not all reset at once: a start that
+  would is held back, with two accounts until their resets are about two and a
+  half hours apart. The card says until when. If you need the account
+  earlier, your work starts its window.
+- **Whether it works** is on the card: when Galactus started the current window,
+  once the provider's own numbers show it, or what went wrong.
+- **Nothing is sent** while a window or a turn is running, while the week is used
+  up, or for a plan without a 5-hour limit (Claude Ultra, ChatGPT Pro).
+- **Not for Antigravity:** Google does not support automatic requests on personal
+  plans and may lock the account.
+
+Ideas that start by themselves go to the account that would lose the most at its
+next reset, if it has enough left for one and is no smaller than the one that
+would be chosen otherwise. While a
 window runs, the card says when it will be used up at the average pace so
 far, if that is before it resets.
 

@@ -22,7 +22,7 @@ second press is refused; nothing is offered for what is kept free, tied or
 isolated projects and accounts of others; the switch off and on again. The
 console was driven in headless Chromium against the demo server, wide and
 phone-sized: the session, Home, Accounts, and the button pressed. Not run: a
-real limit, a real Codex account, and an Antigravity session.
+real limit, and a real Codex or Antigravity account (both ran with their fake CLIs).
 
 ### Restarts in the middle (D151): what was run
 
@@ -1281,10 +1281,25 @@ repositories are not judged; the
 Antigravity judge uses the account's own settings directory; deployments a
 blocked user started go on and their nodes stay enrolled.
 
-Written, not seen with a real subscription: keeping an account's 5-hour
-window running (D57, `internal/session/window.go`). The request itself was
-answered by the real Claude Code 2.1.347; whether it starts a window, as
-Anthropic counts it, was not observed.
+Keeping the 5-hour windows running (D57, D157, `internal/session/window.go`):
+
+- **Codex, real Plus account, CLI 0.179.0, 2026-12-25.** With 0 % used, a read
+  right after a session's first request at 20:13:22 UTC gave the reset
+  01:13:22; reads up to two minutes later, after more requests, gave the same. The command
+  that starts a window ran on that account: exit 0, 11,179 tokens in (8,448
+  cached), 5 out, the percentage stayed at 0. It ran while that window was open, so
+  it was not seen to open one itself; the request that opened it came from a normal
+  turn. The end of the window was not awaited. A free account has one
+  limit of 30 days and no 5-hour window.
+- **Claude.** The real Claude Code 2.1.347 answered the request; what a window of the
+  Pro account does then was not observed, because sessions get the larger plans.
+  Anthropic: "The period starts when you send your first message, and your limit
+  resets in full five hours later" (support.claude.com, article 11647753).
+- **To watch on the installation:** the account's card, or `galactus brief --json`
+  (`window_started`, `window_resets`). Galactus sets `window_started` only when the provider's
+  numbers show the window.
+- Unit tests: `TestWindowsAreSpread`, `TestTwoWindowsInOnePass`, `TestWindowNotSeen`, `TestKeepWindow`,
+  `TestIdeasUseWhatWouldBeLost`; the card in Chromium with made-up accounts.
 
 Known test caveats: the flake's `go-test` check fails in Nix's build sandbox
 in `TestCollectDeterministic`, `TestCollectThisMachine` (no os-release),

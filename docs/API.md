@@ -112,7 +112,7 @@ no error. 409 when a terminal is attached or the session is a delegate.
 | POST | `/accounts/{id}/disabled` | `{"disabled": bool}` -> `{}` |
 | POST | `/accounts/{id}/headroom` | `{"percent": 20}` -> `{}`; sets `Account.headroom`, the part of every usage limit that Galactus leaves to the owner: 0 to 90, 400 otherwise |
 | POST | `/accounts/{id}/size` | `{"size": 10}` -> `{}`; sets `Account.size_set`, the size of the plan in multiples of the provider's smallest paid one: 0.1 to 1000, or 0 to take it from the plan; 400 otherwise |
-| POST | `/accounts/{id}/keep-window` | `{"on": bool}` -> `{}`; sets `Account.keep_window`. 400 for a provider other than claude, 409 with `GALACTUS_ACCOUNT_CHECKS=manual` |
+| POST | `/accounts/{id}/keep-window` | `{"on": bool}` -> `{}`; sets `Account.keep_window`. 400 for a provider other than claude and codex, 409 with `GALACTUS_ACCOUNT_CHECKS=manual` |
 | GET (WebSocket) | `/accounts/{id}/login?cols=&rows=` | terminal running the CLI login |
 
 ## Nodes
@@ -1123,7 +1123,11 @@ Google refused one; absent otherwise. It blocks no other work. With
 `Account.usage` has `window_percent` and `weekly_percent` (-1: unknown) with
 `window_resets` and `weekly_resets`. `no_window: true` or `no_weekly: true`
 says that the plan has no such limit, as the CLI's last full report showed;
-both are left out otherwise.
+both are left out otherwise. `window_started` is when Galactus last started a
+5-hour window that the provider then reported as running, `window_next` when it
+starts the next one if it holds it back to spread the accounts' resets (counts
+while it is ahead and no window runs), `window_problem` why the last start did
+not work. Each is absent if there is nothing to say.
 
 `Account.size` is the size new work is assigned by: `size_set` if the user set
 one, else what the plan in `info.plan` is known to have, else 0 for unknown.
