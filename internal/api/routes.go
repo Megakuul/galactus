@@ -147,6 +147,8 @@ func (s *Server) routes() {
 	h("POST /sessions/{id}/resume", ruleSession(access.Use), s.resumeSession)
 	h("POST /sessions/{id}/close", ruleSession(access.Use), s.closeSession)
 	h("POST /sessions/{id}/handoff", ruleSession(access.Use), s.handoffSession)
+	h("GET /sessions/{id}/free-account", ruleSession(access.Use), s.freeAccount)
+	h("POST /sessions/{id}/move", ruleSession(access.Use), s.moveSession)
 	h("POST /sessions/{id}/ship", ruleSession(access.Use), s.shipSession)
 	h("POST /sessions/{id}/pr", ruleSession(access.Use), s.openPR)
 	h("GET /sessions/{id}/jobs", ruleSession(access.Read), s.sessionJobs)
@@ -175,6 +177,8 @@ func (s *Server) routes() {
 
 	h("GET /accounts", ruleOpen, s.listAccounts)
 	h("POST /accounts", ruleCan(access.AddAccounts), s.addAccount)
+	h("GET /accounts/at-limit", ruleOpen, s.getAtLimit)
+	h("PUT /accounts/at-limit", ruleCan(access.ManageSettings), s.putAtLimit)
 	h("DELETE /accounts/{id}", ruleOn(access.Account, access.Manage), s.removeAccount)
 	h("POST /accounts/{id}/disabled", ruleOn(access.Account, access.Manage), s.setAccountDisabled)
 	h("GET /accounts/{id}/login", ruleOn(access.Account, access.Manage), s.accountLogin)

@@ -11,7 +11,7 @@ import { scope, signal } from '../core/store.js';
 import { buildOverview, digestSummary, finishedTurns } from '../lib/overview.js';
 import { clusterPath, lostText } from '../lib/cluster.js';
 import { ideaDest } from '../lib/auto-ideas.js';
-import { canWork } from '../lib/usage.js';
+import { canWork, freeLine } from '../lib/usage.js';
 import { agentLabel, agentShort, STATE_LABEL, stateTone, plural, fmtCountdown, shortCommit } from '../lib/format.js';
 import { markdown } from '../ui/content.js';
 import { projectRef, projectSig } from '../ui/project-icon.js';
@@ -20,6 +20,7 @@ import { priorityFlag } from '../ui/priority.js';
 import { openNotifications } from '../ui/notify.js';
 import { answerBox } from './session/toolviews.js';
 import { loginButton, openHandoff } from './session/handoff.js';
+import { free, lookForFree, moveButton } from './session/elsewhere.js';
 import { attachments, attachedFiles, dropZone, ideaFiles } from '../ui/attach.js';
 import { autoIdeasBar } from './ideas-auto.js';
 
@@ -143,7 +144,9 @@ function needCard(n, ctx) {
   const tone = n.kind === 'failed' ? 'danger' : 'warning';
   const what = n.kind === 'failed' ? 'Session failed' : 'Usage limit';
   const actions = h('div', { class: 'need-actions' }, button('Open', { size: 'sm', href: `/sessions/${s.id}` }));
+  const other = n.kind === 'limited' ? free.value[s.id] : null;
   if (n.kind === 'limited') {
+    if (other && !other.by_itself) actions.prepend(moveButton(s, other));
     actions.append(button('Hand off', { size: 'sm', icon: 'handoff', onclick: () => openHandoff(s, ctx) }));
   } else if (n.kind === 'failed') {
     const retry = button('Try again', { size: 'sm', icon: 'refresh' });
@@ -155,12 +158,14 @@ function needCard(n, ctx) {
       n.kind === 'limited' && fmtCountdown(n.until) ? h('span', { class: 'xs' }, 'lifts in ', countdown(n.until, { done: 'a moment' })) : h('span', { class: 'xs faint' }, timeEl(s.updated_at))),
     h('a', { class: 'need-title', href: `/sessions/${s.id}` }, data.sessionTitle(s)),
     h('div', { class: 'need-meta' }, avatar(s.agent, { small: true }), h('span', { class: 'truncate' }, projectRef(s.project_id), ' · ', agentShort(s.agent))),
+    other ? h('p', { class: 'small muted' }, freeLine(other)) : null,
     actions);
 }
 
 /** What a card shows of things that may load, or be renamed, after it was drawn. */
 const needSig = (n) => [n.projectID ? projectSig(n.projectID) : '', n.session ? data.sessionTitle(n.session) : '', n.deployment ? data.clusterName(n.deployment.cluster_id) : '',
-  n.kind === 'server' ? `${n.cluster.name}|${lostText(n.services, data.projectName)}` : ''].join('|');
+  n.kind === 'server' ? `${n.cluster.name}|${lostText(n.services, data.projectName)}` : '',
+  n.kind === 'limited' && free.value[n.session.id] ? freeLine(free.value[n.session.id]) : ''].join('|');
 
 /** Brings a card up to date; what is half typed into a question stays. */
 function paintNeed(el, n, ctx) {
@@ -303,6 +308,7 @@ export function mount(root, params, ctx) {
       pullRequests: data.pullRequests.value, deployments: data.deployments.value, ideas: data.ideas.value, nodes: data.nodes.value,
     }, { since });
     const needs = data.needs.value;
+    for (const x of needs) if (x.kind === 'limited') lookForFree(x.session);
 
     // head
     const n = needs.length;
@@ -392,6 +398,7 @@ export function mount(root, params, ctx) {
   let timer = null;
   const soon = () => { if (!timer) timer = setTimeout(() => { timer = null; paint(); }, 400); };
   for (const c of [data.sessions, data.accounts, data.projects, data.pullRequests, data.deployments, data.ideas, data.clusters]) s.on(c, soon);
+  s.on(free, soon);
   s.on(prefs.seen, () => paint());
   // An answered question closes with the click, not with the next repaint.
   let waiting = 0;
