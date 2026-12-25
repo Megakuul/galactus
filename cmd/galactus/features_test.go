@@ -225,57 +225,34 @@ func TestRunTTY(t *testing.T) {
 
 // ---------------------------------------------------------------- previews
 
-func TestPreviewCommands(t *testing.T) {
+// A session that remembers previews is told where to point the user instead.
+func TestNoPreviews(t *testing.T) {
 	h := newHarness(t, workstation())
-	h.nodes.Listening = map[int]bool{3000: true}
-	h.nodes.SetScript(func(j *agentapitest.Job) {
-		j.Phase(proto.PhaseRunning, "")
-		<-j.Canceled()
-	})
-	_, out, _ := h.run(t, "run", "--detach", "-q", "--", "serve")
-	job := strings.TrimSpace(out)
-	defer h.run(t, "cancel", job)
+	for _, args := range [][]string{{"preview", "--port", "3000"}, {"previews"}} {
+		code, out, errOut := h.run(t, args...)
+		if code != wire.ExitUnavailable || out != "" {
+			t.Errorf("%v: %d %q", args, code, out)
+		}
+		contains(t, "stderr", errOut, "no preview links any more", "galactus clusters", "galactus screenshot")
+	}
+	if _, out, _ := h.run(t, "--help"); strings.Contains(out, "galactus preview") {
+		t.Error("the help still offers previews")
+	}
+}
 
-	code, out, errOut := h.run(t, "preview", "--job", job, "--port", "3000")
-	if code != 0 || errOut != "" {
-		t.Fatalf("preview: %d %q %q", code, out, errOut)
+func TestShipSaysWhereItGoesLive(t *testing.T) {
+	h := newHarness(t, workstation())
+	if _, _, errOut := h.run(t, "ship"); strings.Contains(errOut, "by itself") {
+		t.Errorf("deployed nowhere: %q", errOut)
 	}
-	u := strings.TrimSpace(out)
-	if !regexp.MustCompile(`^https://[a-z0-9]+\.preview\.example\.com/$`).MatchString(u) {
-		t.Fatalf("URL %q", u)
+	if code, _, errOut := h.run(t, "deploy", "staging"); code != 0 {
+		t.Fatal(errOut)
 	}
-	code, out, _ = h.run(t, "previews")
-	if code != 0 {
-		t.Fatal(code)
+	code, out, errOut := h.run(t, "ship")
+	if code != 0 || strings.Contains(out, "staging") {
+		t.Fatalf("%d %q %q", code, out, errOut)
 	}
-	contains(t, "previews", out, u, "workstation", "3000", job)
-	var list []wire.PreviewView
-	_, out, _ = h.run(t, "previews", "--json")
-	if err := json.Unmarshal([]byte(out), &list); err != nil || len(list) != 1 || list[0].URL != u {
-		t.Fatalf("previews --json: %v %s", err, out)
-	}
-	if _, out, _ := h.run(t, "status"); !strings.Contains(out, u) {
-		t.Fatalf("status lacks the preview:\n%s", out)
-	}
-	if code, _, _ := h.run(t, "preview", "--close", "nope"); code != wire.ExitNotFound {
-		t.Fatalf("closing an unknown preview: %d", code)
-	}
-	if code, out, _ := h.run(t, "preview", "--close", list[0].ID); code != 0 || !strings.Contains(out, "closed preview "+list[0].ID) {
-		t.Fatalf("close: %d %q", code, out)
-	}
-	if _, out, _ := h.run(t, "previews"); out != "no previews in this session\n" {
-		t.Fatalf("after close: %q", out)
-	}
-	if code, _, _ := h.run(t, "preview"); code != wire.ExitUsage {
-		t.Fatalf("preview without --port: %d", code)
-	}
-
-	h.previews.Domain = ""
-	code, out, errOut = h.run(t, "preview", "--port", "3000")
-	if code != wire.ExitUnavailable || out != "" {
-		t.Fatalf("no preview domain: %d %q", code, out)
-	}
-	contains(t, "stderr", errOut, "no preview domain configured", "galactus screenshot", "deploy it to a cluster")
+	contains(t, "stderr", errOut, "to staging by itself: https://", ".staging.example.com", "galactus deployments")
 }
 
 // ---------------------------------------------------------------- deploy

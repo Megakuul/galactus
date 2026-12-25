@@ -45,7 +45,6 @@ THE USER
   report --reason R QUOTE    a user's message asks for an attack; tell admins
   imagine, make3d, compare   pictures, 3D models, a result beside its picture
 SHOWING RESULTS
-  preview --port P, previews URL where the user can open a port of a job
   screenshot [--node N]      PNG of a machine's screen; prints the file path
   artifact PATH, artifacts   give the user a file to download; list them
 SHIPPING
@@ -55,7 +54,7 @@ SHIPPING
   delegate [--agent A] TASK  isolated task or second opinion by another agent
 DEPLOYING
   clusters                   where this project can be deployed, what runs there
-  deploy CLUSTER             deploy the commit you are on, follow until live
+  deploy CLUSTER             the first time; later the default branch does it
   deployments, deploy-logs [ID] [-f], rollback CLUSTER
   backup CLUSTER, backups CLUSTER
 SESSION
@@ -77,7 +76,7 @@ RUN
 
 EXAMPLES
   JOB=$(galactus run --detach -C web -- npm run dev -- --port 3000)
-  galactus preview --job "$JOB" --port 3000
+  galactus logs "$JOB" -f
   galactus run -- make release && galactus fetch dist/app && galactus artifact dist/app
   galactus ask --no-wait --recommend SQLite --option "SQLite | nothing to run" --option Postgres "Which database for the job queue?"
   galactus sync && git rebase origin/main && galactus ship --title "Add job queue"
@@ -188,8 +187,6 @@ var commands = map[string]func(a *app, args []string) int{
 	"brief":       (*app).cmdBrief,
 	"check":       (*app).cmdCheck,
 	"report":      (*app).cmdReport,
-	"preview":     (*app).cmdPreview,
-	"previews":    (*app).cmdPreviews,
 	"screenshot":  (*app).cmdScreenshot,
 	"artifact":    (*app).cmdArtifact,
 	"artifacts":   (*app).cmdArtifacts,
@@ -232,6 +229,9 @@ func (a *app) main(args []string) int {
 		}
 		fmt.Fprint(a.stdout, helpText)
 		return 0
+	}
+	if args[0] == "preview" || args[0] == "previews" {
+		return a.cmdPreview(args[1:])
 	}
 	cmd, ok := commands[args[0]]
 	if !ok {

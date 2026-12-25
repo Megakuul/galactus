@@ -7,6 +7,6 @@
 - Package: `buildNpmPackage` with `npmDepsHash`; set `doCheck = true` and a `checkPhase` running `npm test`. After every lock file change: `prefetch-npm-deps package-lock.json`, put the hash into `flake.nix`.
 - Avoid dependencies that ship native binaries as one optional package per platform (the Nix build fetches all of them) when a pure JavaScript alternative exists.
 - Tests: `node:test` (`node --test`) unless the project already uses vitest. Servers in tests listen on port 0.
-- Dev servers take host and port arguments. Show them to the owner with
-  `galactus run --detach -- npm run dev -- --host 0.0.0.0 --port 5173`, then
-  `galactus preview --job <job> --port 5173`, and put the URL in the PR.
+- Dev servers take host and port arguments. Try them with
+  `galactus run --detach -- npm run dev -- --host 0.0.0.0 --port 5173`. The
+  owner gets the address of the deployed application, not of a dev server.

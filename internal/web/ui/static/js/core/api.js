@@ -580,7 +580,6 @@ export const jobs = {
 
 export const previews = {
   list: (session, o) => list('/previews' + qs({ session }), o),
-  create: (body) => once('/previews', body),
   remove: (id) => del(`/previews/${e(id)}`),
   /** A top-level navigation target, never fetched. */
   openURL: (id) => `${BASE}/previews/${e(id)}/open`,

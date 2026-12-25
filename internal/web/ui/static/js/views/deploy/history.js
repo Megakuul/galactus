@@ -42,7 +42,7 @@ function historyRow(d) {
     mount(state, statePill(dep.state));
     mount(commit, dep.commit ? tag(shortCommit(dep.commit), { icon: 'branch' }) : h('span', { class: 'faint' }, 'no commit'));
     mount(when, timeEl(dep.started_at));
-    mount(who, whoEl(dep.session_id));
+    mount(who, whoEl(dep.session_id, dep.automatic));
     err.hidden = !(dep.state === 'failed' && dep.error);
     err.textContent = dep.error || '';
     return el;
@@ -217,7 +217,7 @@ function buildDeployment(host, s, ctx, id, current) {
       fact('Commit', d.commit ? h('span', { class: 'dp-path' }, d.commit) : h('span', { class: 'faint' }, 'not resolved')),
       fact('Started', time(d.started_at)),
       fact('Ended', time(d.ended_at)),
-      fact('Started by', whoEl(d.session_id)),
+      fact('Started by', whoEl(d.session_id, d.automatic)),
       fact('ID', h('span', { class: 'dp-path' }, d.id)));
   });
 }

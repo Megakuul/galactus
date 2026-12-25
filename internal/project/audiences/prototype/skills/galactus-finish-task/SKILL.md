@@ -9,7 +9,7 @@ Keep this quick; the goal is something the user can try.
 1. Run the main flow end to end yourself (the smoke test, or the command in
    `docs/STATUS.md`). It works on the happy path.
 2. `docs/STATUS.md` says, at the top: the question this prototype answers
-   and exactly how to try it (command or `galactus preview` URL).
+   and exactly how to try it (command or the address of the deployed application).
 3. Search your diff for shortcuts: hard-coded values, missing error
    handling, no auth, fake data, copied code. Each has a
    `// SHORTCUT: ...` marker and one line in the "Debt" list of

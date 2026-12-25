@@ -203,7 +203,6 @@ func (s *Server) routes() {
 	// GET /previews/{id}/open is not here: it is a page navigation with its
 	// own request checks, routed in serveAPI.
 	h("GET /previews", ruleOpen, s.listPreviews)
-	once("POST /previews", ruleOpen, s.createPreview)
 	h("DELETE /previews/{id}", rulePreview(access.Use), s.deletePreview)
 
 	// It uses the keys below, so it takes the same right.

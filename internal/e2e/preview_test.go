@@ -66,18 +66,23 @@ JOB=$(galactus run --detach --no-nix -e %s=httpd -e GALACTUS_E2E_PORT=%d -e GALA
 echo run_rc=$?
 echo job=$JOB
 i=0; until galactus logs $JOB 2>/dev/null | grep -q listening; do i=$((i+1)); [ $i -gt 100 ] && break; sleep 0.1; done
-URL=$(galactus preview --job $JOB --port %d)
+galactus preview --job $JOB --port %d
 echo preview_rc=$?
-echo "url=$URL"
-galactus previews | grep -c %d | sed 's/^/listed=/'
-`, toolEnv, port, marker, testBinary, port, port))
-	jobID, purl := field(out, "job"), field(out, "url")
-	if field(out, "run_rc") != "0" || field(out, "preview_rc") != "0" || jobID == "" || field(out, "listed") != "1" {
-		t.Fatalf("starting the dev server and its preview from the session: %s", out)
+`, toolEnv, port, marker, testBinary, port))
+	jobID := field(out, "job")
+	if field(out, "run_rc") != "0" || field(out, "preview_rc") != "69" || jobID == "" {
+		t.Fatalf("starting the dev server, and being refused a preview: %s", out)
 	}
+	// Sessions get no previews (D158). The gate and the proxy are those of
+	// deployed projects too, and are tried with one made here.
+	made, err := s.d.Previews.Create(context.Background(), core.Preview{ProjectID: p.ID, SessionID: se.ID, NodeID: h.NodeID, JobID: jobID, Port: port})
+	if err != nil {
+		t.Fatal(err)
+	}
+	purl := made.URL
 	u, err := url.Parse(purl)
 	if err != nil || u.Scheme != "http" || !strings.HasSuffix(u.Host, "."+s.cfg.PreviewDomain) {
-		t.Fatalf("`galactus preview` printed %q; want http://<id>.%s", purl, s.cfg.PreviewDomain)
+		t.Fatalf("the preview has the address %q; want http://<id>.%s", purl, s.cfg.PreviewDomain)
 	}
 	id := strings.TrimSuffix(u.Host, "."+s.cfg.PreviewDomain)
 

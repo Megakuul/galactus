@@ -86,8 +86,9 @@ func TestClusterDomain(t *testing.T) {
 		t.Errorf("a cluster without a domain asks the control plane:\n%s", w.proxy("a"))
 	}
 
-	// The machines can answer the authority at once; the address stays where
-	// it is until there is a certificate.
+	// The machines can answer the authority at once. The old address is not
+	// given to anybody any more, but leads nowhere else until there is a
+	// certificate.
 	w.setDomain(" *.Apps.example. ")
 	for _, m := range []string{"a", "b"} {
 		if p := w.proxy(m); !strings.Contains(p, "http://*.apps.example {") || strings.Contains(p, "\ndemo.apps.example {") {
@@ -97,7 +98,7 @@ func TestClusterDomain(t *testing.T) {
 	ca.set(&notReadyError{"it leads elsewhere"}, 0)
 	w.svc.renewCerts()
 	web, _ := w.at("web")
-	if web.URL != "https://demo.preview.example" || web.AddressError != "it leads elsewhere" {
+	if web.URL != "https://demo.apps.example" || web.AddressError != "it leads elsewhere" {
 		t.Errorf("%q, %q", web.URL, web.AddressError)
 	}
 	if a, _ := w.svc.App("demo"); a.Origin != "" {
@@ -165,8 +166,8 @@ func TestClusterDomain(t *testing.T) {
 	}
 	w.set(func(c *fakeCluster) { delete(c.down, "b") })
 
-	// A new name works at once, where it can.
-	if d := w.deploy(core.DeployRequest{Address: "shop"}); d.URL != "https://shop.preview.example" || !strings.Contains(w.log(d.ID), "moves to https://shop.apps.example") {
+	// A new name waits for its certificate.
+	if d := w.deploy(core.DeployRequest{Address: "shop"}); d.URL != "https://shop.apps.example" || !strings.Contains(w.log(d.ID), "opens as soon as the certificate") {
 		t.Errorf("%q\n%s", d.URL, w.log(d.ID))
 	}
 	w.svc.renewCerts()

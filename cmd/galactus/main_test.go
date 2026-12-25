@@ -55,7 +55,6 @@ type harness struct {
 	nodes    *agentapitest.Nodes
 	inbox    *agentapitest.Inbox
 	projects *agentapitest.Projects
-	previews *agentapitest.Previews
 	deploys  *agentapitest.Deployments
 	bus      *agentapitest.Bus
 	sock     string
@@ -108,7 +107,6 @@ func newHarnessWith(t *testing.T, tweak func(h *harness, d *agentapi.Deps), node
 		nodes:    agentapitest.NewNodes(nodes...),
 		inbox:    agentapitest.NewInbox(),
 		projects: agentapitest.NewProjects(core.Project{ID: "p1", Slug: "demo", Name: "Demo", GitHubRepo: "u/demo", DefaultBranch: "main", Delivery: core.DeliveryPullRequest}),
-		previews: &agentapitest.Previews{Domain: "preview.example.com"},
 		deploys:  agentapitest.NewDeployments(agentapitest.NewCluster("staging"), agentapitest.NewCluster("prod")),
 		bus:      &agentapitest.Bus{},
 		dir:      t.TempDir(),
@@ -120,8 +118,8 @@ func newHarnessWith(t *testing.T, tweak func(h *harness, d *agentapi.Deps), node
 	}
 	deps := agentapi.Deps{
 		Nodes: h.nodes, Inbox: h.inbox, Projects: h.projects, Bus: h.bus,
-		Deployments: h.deploys, Previews: h.previews,
-		SocketDir: sockDir, ArtifactsDir: t.TempDir(),
+		Deployments: h.deploys,
+		SocketDir:   sockDir, ArtifactsDir: t.TempDir(),
 	}
 	if tweak != nil {
 		tweak(h, &deps)
@@ -370,11 +368,6 @@ func TestRunDetachLogsCancel(t *testing.T) {
 	if code != 0 || !strings.Contains(out, id) || !strings.Contains(out, "detached") || !strings.Contains(out, "npm run dev") {
 		t.Fatalf("jobs:\n%s", out)
 	}
-	code, out, errOut = h.run(t, "preview", "--port", "3000")
-	if code != 0 || !regexp.MustCompile(`^https://pv\d+\.preview\.example\.com/\n$`).MatchString(out) || errOut != "" {
-		t.Fatalf("preview: %d %q %q", code, out, errOut)
-	}
-
 	// logs -f ends with the job's exit code once it is canceled.
 	inv := h.app("", false)
 	done := make(chan int)

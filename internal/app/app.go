@@ -234,6 +234,17 @@ func (a *App) build() error {
 		return fmt.Errorf("previews: %w", err)
 	}
 	a.Previews.UseApps(a.Deployments)
+	// Sessions made these before they lost the command (D158). What they show
+	// is not what is deployed.
+	old, err := a.Previews.List(a.ctx, "")
+	if err != nil {
+		return fmt.Errorf("previews: %w", err)
+	}
+	for _, p := range old {
+		if err := a.Previews.Delete(a.ctx, p.ID); err != nil {
+			return fmt.Errorf("previews: %w", err)
+		}
+	}
 
 	models3D := &model3d.Service{Maker: model3d.Tripo{}, Settings: a.Settings, KV: a.Store}
 	a.AgentAPI = agentapi.New(agentapi.Deps{
@@ -242,7 +253,6 @@ func (a *App) build() error {
 		Projects:    a.Projects,
 		Bus:         a.Bus,
 		Deployments: a.Deployments,
-		Previews:    a.Previews,
 		Accounts:    a.Accounts,
 		Access:      a.Access,
 		Attachments: a.Attachments,
@@ -250,10 +260,9 @@ func (a *App) build() error {
 		Session:     a.Store.GetSession,
 		// Unix socket paths are limited to about 100 bytes, so the sockets
 		// live directly under the data dir.
-		SocketDir:     filepath.Join(cfg.DataDir, "sock"),
-		ArtifactsDir:  filepath.Join(cfg.DataDir, "artifacts"),
-		Disks:         disks,
-		PreviewDomain: cfg.PreviewDomain,
+		SocketDir:    filepath.Join(cfg.DataDir, "sock"),
+		ArtifactsDir: filepath.Join(cfg.DataDir, "artifacts"),
+		Disks:        disks,
 		// a.Sessions exists by the time a session can ask.
 		SignCommit: func(sessionID string, commit []byte) (string, error) {
 			return a.Settings.SignCommit(a.Sessions.Prompter(sessionID), commit)
