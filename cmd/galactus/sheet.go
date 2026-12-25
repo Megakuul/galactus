@@ -21,11 +21,15 @@ import (
 const (
 	sheetViews     = "view"
 	sheetMaterials = "material"
+	sheetPoses     = "pose"
 	cellsPerSheet  = 4
 	maxMaterials   = 8
 )
 
-type cell struct{ name, text string }
+type cell struct {
+	name, text string
+	discarded  bool // its picture was thrown out
+}
 
 type sheet struct {
 	kind  string
@@ -45,6 +49,14 @@ func (p picturePlan) sheets() []sheet {
 		s := sheet{kind: sheetMaterials}
 		for _, m := range p.Materials[i:min(i+cellsPerSheet, len(p.Materials))] {
 			s.cells = append(s.cells, cell{name: materialName(m), text: m})
+		}
+		out = append(out, s)
+	}
+	// The first pose is the picked picture itself and takes nothing from the quota.
+	for i := 1; i < len(p.Poses); i += cellsPerSheet {
+		s := sheet{kind: sheetPoses}
+		for _, o := range p.Poses[i:min(i+cellsPerSheet, len(p.Poses))] {
+			s.cells = append(s.cells, cell{name: o.Name, text: o.Note, discarded: o.Discarded})
 		}
 		out = append(out, s)
 	}
@@ -113,6 +125,9 @@ func (s sheet) grid() (cols, rows int) {
 	case 1:
 		return 1, 1
 	case 2:
+		if s.kind == sheetPoses { // halves would not have the shape of the picture
+			return 2, 2
+		}
 		return 2, 1
 	}
 	return 2, 2
@@ -132,8 +147,8 @@ func (s sheet) prompt() string {
 		}
 		list = append(list, text)
 	}
-	if cols*rows > len(s.cells) {
-		list = append(list, places[len(s.cells)]+": empty, plain light grey")
+	for i := len(s.cells); i < cols*rows; i++ {
+		list = append(list, places[i]+": empty, plain light grey")
 	}
 	cells := strings.Join(list, "; ")
 	if s.kind == sheetViews {
@@ -144,6 +159,9 @@ func (s sheet) prompt() string {
 		return "Aspect ratio 16:9. A model sheet of exactly the object in the reference picture, the same in every detail, proportion, colour and wear: " + at + " (" + cells + "). " +
 			"Orthographic, without perspective, straight on; seen from the side its front points to the left, seen from above its front points up or to the left. Every view at the same scale as the others, complete, centred in its cell, with free space all around so that nothing touches or crosses the middle lines. " +
 			"Even, soft studio light, the same plain light grey background everywhere, no ground, no cast shadow, no lines, no labels, no text."
+	}
+	if s.kind == sheetPoses {
+		return s.posesPrompt(cols*rows, cells)
 	}
 	aspect, at := "1:1", "one material that fills the picture"
 	if cols > 1 {
@@ -165,6 +183,9 @@ func (s sheet) path(dir string, c cell) string {
 func (s sheet) cut(from, dir string) error {
 	var todo []int
 	for i, c := range s.cells {
+		if c.discarded {
+			continue
+		}
 		if _, err := os.Lstat(s.path(dir, c)); errors.Is(err, os.ErrNotExist) {
 			todo = append(todo, i)
 		}
@@ -192,9 +213,12 @@ func (s sheet) cut(from, dir string) error {
 		x, y := i%cols, i/cols
 		r := image.Rect(xs[x], ys[y], xs[x+1], ys[y+1])
 		var out image.Image
-		if s.kind == sheetMaterials {
+		switch {
+		case s.kind == sheetMaterials:
 			out = tile(src, r)
-		} else {
+		case s.kind == sheetPoses && cols > 1:
+			out = crop(src, r.Inset(r.Dx()/100)) // the border itself
+		default:
 			out = crop(src, r)
 		}
 		if err := writeJPEG(s.path(dir, s.cells[i]), out); err != nil {
@@ -204,8 +228,9 @@ func (s sheet) cut(from, dir string) error {
 	return nil
 }
 
-// border finds where two cells meet, near the middle: between materials the
-// line where the picture changes most, between views the emptiest one.
+// border finds where two cells meet, near the middle: between views the
+// emptiest line, between materials and poses the one where the picture changes
+// most.
 func (s sheet) border(src *image.RGBA, vertical bool) int {
 	b := src.Bounds()
 	size, across := b.Dx(), b.Dy()

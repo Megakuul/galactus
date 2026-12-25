@@ -119,7 +119,7 @@ func (m *Manager) sendPictures(ctx context.Context, s core.Session, now time.Tim
 		}
 	}
 	b.WriteString(`
-Run that; it makes only what is missing. If you still need them, put the new pictures into what you built without them (textures on the model, the shape corrected after the views), compare the result with the picked picture again (` + "`galactus compare`" + `), and deliver the better version. If it is the picture a 3D model was to be built after, get its views and materials next (` + "`galactus imagine --help`" + `, step 4). If the work has moved on and they are of no use any more, run it with --forget instead and change nothing. If they still cannot be made, do nothing else: you are told again.
+Run that; it makes only what is missing. If you still need them, put the new pictures into what you built without them (textures on the model, the shape corrected after the views, the animation after the key poses, first without those that show another design), compare the result with the picked picture again (` + "`galactus compare`" + `), and deliver the better version. If it is the picture a 3D model was to be built after, get its views and materials next (` + "`galactus imagine --help`" + `, step 4), and its key poses if its movement matters (step 7). If the work has moved on and they are of no use any more, run it with --forget instead and change nothing. If they still cannot be made, do nothing else: you are told again.
 
 End your last message with one line: "Requirements: done", or "Requirements: open - what is left".`)
 	sent, err := m.nudge(ctx, s, message{Text: b.String(), FollowUp: true})
