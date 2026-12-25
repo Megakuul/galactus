@@ -718,3 +718,10 @@ deployment if I point my domain at the records of the hetzner nodes something we
 **Audit:** [b] Each address of a domain is asked what Let's Encrypt asks, and
 that alone decides (D131, `docs/cluster.md`, "Domains"). Not yet used
 with the real Cloudflare. What was tested is in `docs/STATUS.md`.
+
+### Asked in an answer on 2026-12-25 (machines clean up after themselves)
+I should have fixed the macos disk... check again. Please also implement a feature that the nodes automatically clean up THEIR storage... because all of those nodes ran full because they used their own storage... so just ensure you clean it up by yourself (since it is caches only that should not be a problem)
+
+**Audit:** [x] The Mac has room again. Seen 2026-12-25: 54 GB free, and jobs run on it.
+[b] Machines remove old workspaces and garbage in the Nix store by themselves (D132,
+`docs/USER-GUIDE.md`, "What the helper does"). What was tested is in `docs/STATUS.md`.
