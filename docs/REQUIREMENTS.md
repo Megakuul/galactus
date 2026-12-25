@@ -644,8 +644,9 @@ project.
 - **Behaves:** Signed builds, installed when no job runs, taken back when they
   do not work; a machine that lags behind is shown with the reason (D78).
 - **Proof:** Two days after a release all machines run it or say why not.
-- **Built:** yes. **Stand-ins:** yes. **For real:** yes on Windows and the
-  server; the desktop needs one last update by hand.
+- **Built:** yes. **Stand-ins:** yes. **For real:** yes on Windows, the
+  Mac, the laptop and the server; the desktop got its last update by hand and has
+  not needed another yet.
 
 ### R7.10 You choose the walls
 
