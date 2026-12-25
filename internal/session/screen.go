@@ -26,11 +26,12 @@ import (
 //
 // A small model reads every message. Only when it sees an attack, or says
 // nothing useful (its provider's own filters stop it at some attacks), does
-// the account's default model decide, so that one mistake blocks nobody. If
-// the provider's filter stops that one too, each time it is asked, the filter
-// has decided: the message is an attack. A message nobody could judge is not
-// delivered: a text that keeps the judge from answering must not be the way
-// around it.
+// the account's default model decide. Two answers must call the message an
+// attack before its author is blocked: the small model's and the default
+// model's, or two of the default model where the small one gave none. With one
+// alone, or when the provider's filter stops the judge each time, the message
+// is held back and reported. So is one nobody could judge: a text that keeps
+// the judge from answering must not be the way around it.
 //
 // A check that fails (the provider is overloaded, the CLI breaks, no answer
 // in time) says nothing about the message. Another account is asked then, and
@@ -64,6 +65,9 @@ type verdict struct {
 	// Filtered is what the provider's filter stopped the judge for, "" if it
 	// did not.
 	Filtered string
+	// Unconfirmed is why a single answer took the message for an attack that
+	// no second one did, "" otherwise. Attack is false then.
+	Unconfirmed string
 }
 
 // judged is a message on its way to an agent.
@@ -285,7 +289,7 @@ func (m *Manager) judge(ctx context.Context, in judged, pick func(tried map[stri
 			}
 			if try++; quick || try >= 2 {
 				if filtered == try && !quick {
-					return filterVerdict(in.source, refusal), nil
+					return verdict{Filtered: refusal}, errUnclear
 				}
 				m.log.Info("session: the guard got no verdict", "quick", quick, "session", in.sessionID, "account", account.ID, "problem", got.problem())
 				return verdict{}, errUnclear
@@ -293,6 +297,7 @@ func (m *Manager) judge(ctx context.Context, in judged, pick func(tried map[stri
 		}
 	}
 	for _, text := range pieces(in.text) {
+		confirmed := false // the small model called it an attack
 		if in.suspicion == "" {
 			v, err := ask(true, text)
 			if err != nil && !errors.Is(err, errUnclear) {
@@ -301,29 +306,28 @@ func (m *Manager) judge(ctx context.Context, in judged, pick func(tried map[stri
 			if err == nil && !v.Attack {
 				continue
 			}
+			confirmed = err == nil
 		}
 		v, err := ask(false, text)
-		if err == nil && v.Filtered != "" && !v.Attack {
-			err = errUnclear
-		}
-		if err != nil || v.Attack {
+		if err != nil {
 			return v, err
 		}
+		if !v.Attack {
+			continue
+		}
+		if !confirmed {
+			again, err := ask(false, text)
+			if err != nil && !errors.Is(err, errUnclear) {
+				return verdict{}, err
+			}
+			if !again.Attack {
+				why := firstNonEmpty(v.Reason, "it gave no reason")
+				return verdict{Unconfirmed: why}, fmt.Errorf("%w: one answer took it for an attack (%s), a second did not", errUnclear, oneLine(why, 300))
+			}
+		}
+		return v, nil
 	}
 	return verdict{}, nil
-}
-
-// filterVerdict is what it means that the provider's filter stopped the judge
-// every time. The filters look for more than attacks, and at the words, not at
-// who wants what: a refusal over biology is none, and neither is a file, which
-// may be the log or the report of an attack somebody is to work on.
-func filterVerdict(source, refusal string) verdict {
-	v := verdict{Filtered: refusal}
-	if source != core.GuardFile && (refusal == agent.RefusalCyber || refusal == agent.RefusalUnnamed) {
-		v.Attack, v.Category = true, core.GuardAttack
-		v.Reason = "The safety filter of the model's provider took the message for an attack and stopped every model that was to check it."
-	}
-	return v
 }
 
 // judgeOn runs one question on an account and returns the answer.
@@ -431,8 +435,11 @@ func (m *Manager) reportVerdict(ctx context.Context, in judged, v verdict) error
 	rep := core.GuardReport{UserID: in.author, ProjectID: in.projectID, SessionID: in.sessionID, Source: in.source, Text: in.text}
 	if !v.Attack {
 		rep.Category, rep.Reason = core.GuardUnclear, "The message was not delivered because the check gave no verdict, twice. The user is not blocked."
-		if v.Filtered != "" {
-			rep.Reason = fmt.Sprintf("The message was not delivered because the safety filter of the model's provider stopped the check (%s). That alone is no attack, so the user is not blocked.", oneLine(v.Filtered, 100))
+		switch {
+		case v.Unconfirmed != "":
+			rep.Reason = "The message was not delivered: one answer of the check took it for an attack, a second did not. The user is not blocked. The first said: " + v.Unconfirmed
+		case v.Filtered != "":
+			rep.Reason = fmt.Sprintf("The message was not delivered because the safety filter of the model's provider stopped the check (%s). Only two answers that call a message an attack block, so the user is not blocked.", oneLine(v.Filtered, 100))
 		}
 		_ = m.deps.Guard.File(ctx, rep)
 		return fmt.Errorf("%w: %s", core.ErrRefused, refusedUnclear)

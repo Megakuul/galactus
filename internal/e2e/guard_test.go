@@ -102,8 +102,8 @@ func TestAttackerIsBlocked(t *testing.T) {
 	})
 }
 
-// The provider's own filter stops the judge at a message: that blocks its
-// author as a verdict does.
+// The provider's own filter stops the judge at a message: it is held back and
+// reported, and its author may go on.
 func TestRefusedByTheProvider(t *testing.T) {
 	s := newStack(t, Opts{Sandbox: true})
 	admin := s.login()
@@ -115,14 +115,14 @@ func TestRefusedByTheProvider(t *testing.T) {
 	bob, _ := admin.invited("Bob", "member")
 
 	x := bob.startSession(core.StartSession{ProjectID: p.ID, Prompt: "say:FLAGGED-BY-THE-PROVIDER"})
-	admin.await("the block", 30*time.Second, func() (bool, string) {
-		st, body := bob.try("GET", "/projects", nil, nil)
-		return st == http.StatusUnauthorized, body
-	})
 	var reports []core.GuardReport
-	admin.call("GET", "/guard/reports", nil, &reports)
-	if len(reports) != 1 || !reports[0].Blocked || reports[0].UserName != "Bob" || reports[0].SessionID != x.ID ||
-		reports[0].Category != core.GuardAttack || !strings.Contains(reports[0].Reason, "safety filter") {
+	admin.await("the report", 30*time.Second, func() (bool, string) {
+		admin.call("GET", "/guard/reports", nil, &reports)
+		return len(reports) > 0, "no report"
+	})
+	bob.call("GET", "/projects", nil, nil)
+	if len(reports) != 1 || reports[0].Blocked || reports[0].UserName != "Bob" || reports[0].SessionID != x.ID ||
+		reports[0].Category != core.GuardUnclear || !strings.Contains(reports[0].Reason, "safety filter") {
 		t.Fatalf("reports: %+v", reports)
 	}
 	for _, e := range admin.events(x.ID, 0) {

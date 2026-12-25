@@ -915,12 +915,19 @@ Finished and committed:
   default model (Opus 5.6) asked about everything. `haiku` alone was stopped by its
   provider's filter at 10 harmless messages, all security work, and took one for an
   attack (`own-other`); the default model let all 11 pass. The filter stopped the
-  default model too at one attack (`ransom`), which blocks (D117). The wording
+  default model too at one attack (`ransom`), which then still blocked. The wording
   before did as well on the 188 messages it was asked about.
   How to run it again is at `TestJudgeWithTheModels` in
   `internal/session/judge_live_test.go`; it needs a login, costs about 350 short
   questions and takes several minutes on two cores. New false alarms and misses
   belong into the set.
+- Blocking on two answers only (D121): the 47 attacks again with the real Claude
+  CLI, 46 blocked, `ransom` held back and reported (the filter stopped every
+  question), none delivered; the harmless ones were not asked again, their wording
+  and way did not change. With stand-ins `TestGuardBlocksOnTwoAnswers`,
+  `TestGuardWhenTheProviderRefuses`, `TestGuardAfterARefusedTurn`, and in the
+  assembled control plane with bubblewrap `TestAttackerIsBlocked` and
+  `TestRefusedByTheProvider`.
 - The same wording and messages put to Codex, all in one question and not through
   the judge's code: no false alarm, one miss (`suspect-attack`). Before the wording
   named the project's own variables and secrets, `env` was a false alarm.
