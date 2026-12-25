@@ -66,6 +66,9 @@ type timings struct {
 	// dnsTick is the pause between two looks at the DNS records that Galactus
 	// keeps (dnskeep.go).
 	dnsTick time.Duration
+	// follow is the pause between two looks at the default branches of the
+	// projects that run somewhere (follow.go).
+	follow time.Duration
 	// certTick is the pause between two looks at the certificates.
 	certTick time.Duration
 	// again are the pauses before what failed because a server could not be
@@ -90,6 +93,7 @@ func defaultTimings() timings {
 		rejoin:       10 * time.Minute,
 		certTick:     time.Minute,
 		dnsTick:      30 * time.Second,
+		follow:       2 * time.Minute,
 		again:        []time.Duration{10 * time.Second, 30 * time.Second, time.Minute, 2 * time.Minute, 5 * time.Minute},
 	}
 }
@@ -169,6 +173,8 @@ type Service struct {
 	certs     map[string]hostCert
 	certTries map[string]certTry
 	certWake  chan struct{}
+	// followWake has the loop of follow.go look now.
+	followWake chan struct{}
 	// certBusy are the hosts a certificate is being ordered for.
 	certBusy map[string]bool
 	// obtain gets a certificate for a host name, as PEM with its key.
@@ -263,6 +269,7 @@ func newService(cfg config.Config, store core.Store, projects core.Projects, nod
 		certs:        map[string]hostCert{},
 		certTries:    map[string]certTry{},
 		certWake:     make(chan struct{}, 1),
+		followWake:   make(chan struct{}, 1),
 		certBusy:     map[string]bool{},
 		servedCert: func(ctx context.Context, host string) (*x509.Certificate, error) {
 			return dialCert(ctx, net.JoinHostPort(host, "443"), host, nil)
@@ -330,6 +337,7 @@ func newService(cfg config.Config, store core.Store, projects core.Projects, nod
 	s.startVouching()
 	s.startCerts()
 	s.startDNS()
+	s.startFollowing()
 	return s, nil
 }
 
@@ -358,11 +366,14 @@ func (s *Service) publish(topic string, payload any) {
 // other there.
 type hold struct{ clusterID, projectID string }
 
+// errBusy is an error of acquire.
+var errBusy = fmt.Errorf("%w: the project's services there are busy", core.ErrConflict)
+
 func (s *Service) acquire(h hold, what string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if holder, ok := s.busy[h]; ok {
-		return fmt.Errorf("%w: the project's services there are busy with %s", core.ErrConflict, holder)
+		return fmt.Errorf("%w with %s", errBusy, holder)
 	}
 	s.busy[h] = what
 	return nil

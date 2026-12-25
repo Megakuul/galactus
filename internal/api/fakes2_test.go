@@ -407,6 +407,10 @@ func (f *fakeDeployments) Logs(ctx context.Context, id string, w io.Writer, foll
 func (f *fakeDeployments) Cancel(_ context.Context, id string) (core.Deployment, error) {
 	return core.Deployment{ID: id, State: core.DeployBuilding, Canceling: true}, f.rec.call("Deploy.Cancel %s", id)
 }
+func (f *fakeDeployments) Updates(context.Context, string) ([]core.UpdatedPlace, error) {
+	return nil, nil
+}
+
 func (f *fakeDeployments) Rollback(_ context.Context, projectID, clusterID, sessionID string) (core.Deployment, error) {
 	return core.Deployment{ID: "d-rb", State: core.DeployPending}, f.rec.call("Deploy.Rollback %s %s %q", projectID, clusterID, sessionID)
 }

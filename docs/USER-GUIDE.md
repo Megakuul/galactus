@@ -452,7 +452,7 @@ inside a session prints this, grouped the same way:
 |---|---|---|
 | Compute | `nodes`, `run [NEEDS] -- CMD`, `matrix --os A,B -- CMD`, `jobs`, `logs JOB [-f]`, `cancel JOB`, `fetch REMOTE [LOCAL]` | run builds and tests on your machines, matched by needs (`--on`, `--os`, `--arch`, `--gpu`, `--gpu-api`, `--min-vram`, `--display`, `--kvm`, `--cores`, `--memory`); `--detach` for servers |
 | The user | `ask [--no-wait] [--option "LABEL \| NOTE"] [--recommend LABEL] [--details TEXT] [--image PATH] QUESTION`, `answer ID [--wait]`, `questions`, `imagine PROMPT`, `make3d --out FILE.glb PICTURE`, `compare PICTURE RESULT`, `compare POSES FRAMES` | your inbox; pictures to choose a look from, views and textures for 3D, a finished 3D model, picture and result side by side (section 6) |
-| Showing results | `preview --port P`, `previews`, `preview --close ID`, `screenshot [--node N]`, `artifact PATH`, `artifacts` | previews, screenshots, files for download |
+| Showing results | `screenshot [--node N]`, `artifact PATH`, `artifacts` | screenshots, files for download |
 | Shipping | `sync`, `ship [--title T] [--body B]` (older name: `pr`) | bring in the default branch; put the commits on the default branch, or open or update the pull request, as the project is set |
 | Deploying | `clusters`, `deploy CLUSTER`, `deployments`, `deploy-logs [ID] [-f]`, `rollback CLUSTER`, `backup CLUSTER`, `backups CLUSTER` | deployments, section 12 |
 | Understanding | `brief [--goal ...]`, `check` | what you really want, with the accounts, machines and clusters it concerns; have the work checked by somebody else |
@@ -800,16 +800,29 @@ by the poses. The paid Gemini API is not used.
 
 The **main objects** (the tank, a character, a creature) can come from a service
 that turns pictures into detailed 3D models with textures: `galactus make3d`.
-It is off until an administrator enters a key under **Settings > Integrations >
-3D models**. The service built in is Tripo (developers.tripo3d.ai): prepaid from
-1 USD, no subscription, about 0.40 USD a model, up to 0.75 at the highest quality.
-Its terms let paying users sell the results. The pictures are sent to it. Agents
-order nothing beyond the limit you set for a month (10 USD at first), a model is
-paid for once also when Galactus restarts meanwhile, and the agent names the
+It is off until an administrator presses **Log in with Tripo** under **Settings >
+Integrations > 3D models**. Tripo's own page opens, also on a phone; you log in and
+allow it there, and it leads back. Agents then use the credits of your account at
+Tripo Studio (studio.tripo3d.ai), not the separate credit for Tripo's API. A model takes
+about 45 credits, up to 80 at the highest quality. **Tripo's free plan is not
+enough**: by its own list it takes one picture only and lets you download no model of the
+version used here. Agents then order from the front picture alone, and nothing more once
+Tripo has refused a file, so that no further credits are lost; the card says so. With a paid
+plan the refused model is fetched after all, without paying again. Which rights you have in the results depends on your plan there. The pictures are
+sent to Tripo.
+
+The login lasts: Galactus renews it by itself, also when nobody uses it. When Tripo
+ends it all the same, you are told on your devices and in Discord, and the card shows
+**Login ended**. It also shows when Tripo did not take the last order, for example
+because the credits are used up. How many credits are left only Tripo's page says. No
+agent ever gets the login.
+
+Agents order nothing beyond the limit you set for a month (500 credits at first), a
+model is paid for once also when Galactus restarts meanwhile, and the agent names the
 price. If an order is cut off so that nobody can tell whether it was paid for, the
-agent is told and has to say so before it orders anew. Only
-sessions of administrators and maintainers can spend it. Without a key, or when
-the limit is reached, agents build in code as before and say so.
+agent is told and has to say so before it orders anew. Only sessions of
+administrators and maintainers can spend credits. Without a login, or when the limit is
+reached, agents build in code as before and say so.
 
 If Google makes no more pictures, or has no capacity, the agent builds with what
 is there and delivers that. Galactus remembers what is missing and tells the
@@ -1175,25 +1188,13 @@ has never run.
 
 ## 9. Previews
 
-Previews let you open a web server an agent started on a node. The server
-needs `services.galactus.previewDomain` and a wildcard DNS record
-([deploy.md](deploy.md#1-dns)); without them `galactus preview` says so.
+There are none any more: they showed what one session was trying, not what is
+deployed. Sessions give you the address of the deployed application, which follows the
+default branch by itself ([Deploying](#deploying)). For a project that is deployed nowhere
+they show a screenshot or hand over a file. `galactus preview` only says so.
 
-The agent starts the server detached and asks for a preview:
-
-```sh
-JOB=$(galactus run --detach -- npm run dev -- --host 0.0.0.0 --port 5173)
-galactus preview --job "$JOB" --port 5173
-```
-
-The URL appears in the session's side panel under **Previews** (and usually
-in the agent's message). Each preview has its own host
-`<id>.preview.example.org`. Opening it from the UI gives that one host a
-login cookie for 12 hours; the page cannot reach the Galactus UI or other
-previews. A preview stops working when its job ends; the **x** next to it
-removes it. After a restart of galactusd, reload preview pages: they are your project's own. Previews
-cannot call each other from the browser (a frontend preview cannot use a
-backend preview's URL).
+The preview domain of the server is still used for deployed projects in a cluster without a
+domain of its own.
 
 ## 10. Artifacts
 
@@ -1257,8 +1258,8 @@ the services of your other projects.
 3. **Deploy > Clusters > New cluster**, then **Add a server**: give the address
    of one you rented and the key, and Galactus installs it. You can add several
    at the same time.
-4. That is all. **Deploy** on a project, choose its address under the preview
-   domain, done: if it has never been deployed, an agent prepares it first,
+4. That is all. **Deploy** on a project, choose its address,
+   done: if it has never been deployed, an agent prepares it first,
    without asking you.
 
    What the agent writes is `galactus.json` at the root of the project. It says
@@ -1292,7 +1293,15 @@ more than one.
 
 ### Deploying
 
-- **Agents** run `galactus deploy CLUSTER`: it deploys the commit they are
+- **Updates come by themselves.** Once a project runs in a cluster, every update of its
+  default branch is deployed there, whether a session shipped it, you merged a pull request
+  or somebody pushed to GitHub (seen within two minutes). Whoever may write the default
+  branch thereby updates the running application; set the project to pull requests if you
+  want to decide. With a backup first, and back to the old version if the new one is not
+  healthy. A version that failed, that you canceled or rolled back is not tried again: the
+  next commit is. The list of deployments shows "default branch" for these.
+
+- **Agents** run `galactus deploy CLUSTER` the first time: it deploys the commit they are
   on and follows the log until the services are healthy. Exit 10: failed or
   canceled by you, nothing changed; 11: failed, and the version before runs
   again; 12: busy; 13: state unknown, the agent is told to stop and tell you.
@@ -1332,7 +1341,7 @@ empty a server, show logs and restore backups.
 If a server dies, the others go on with its services after about four minutes,
 also while Galactus is away. A service with data goes on with a copy that is at most a
 minute old, and you are told. Under **If its server dies** each service says what would
-happen now, and you can choose otherwise: allow more to be lost, start from the latest backup, or wait for you (D158).
+happen now, and you can choose otherwise: allow more to be lost, start from the latest backup, or wait for you (D160).
 What the copies cost and when a service stops instead: [cluster.md](cluster.md#when-a-server-dies).
 
 Point your own domains to all servers of the cluster. With **DNS records > Keep them up to date** and a token

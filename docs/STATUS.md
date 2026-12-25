@@ -14,6 +14,8 @@ and why something is as it is to `DECISIONS.md`.
 - **Machines:** three on Linux, one on Windows and one Mac take jobs. The Mac took
   none on the morning of 2026-12-25, because its disk was full.
 - **Cluster:** one with three real servers; a real project is deployed on it.
+- **Deployed projects follow their default branch** by themselves, and sessions make no
+  preview links any more (D159). Tested with fake servers; not yet seen on `hetzer`.
 - **All requirements were checked again on 2026-12-25.** `REQUIREMENTS.md` says for
   each what is built, what was tested with stand-ins and what was seen for real.
 
@@ -31,6 +33,9 @@ The list with the user's words is in `REQUESTS.md`, "Open".
    expect the same use per session on every plan (R2.6).
 5. **Antigravity sessions share their account's settings folder (R4.1).**
 6. **Side questions** only in Claude sessions, and without files (R1.11).
+7. **No 3D model with generated textures was finished yet (R1.6, D153).** The trial tank is
+   built after its picture and its views, with textures made by code; the generated ones
+   wait for Google's quota for pictures and then replace them.
 
 ## What was seen working for real
 

@@ -471,6 +471,9 @@ sse.on('account', (a) => accounts.upsert(a));
 sse.on('account.login', (a) => {
   notify({ id: `login:${a.id}:${Date.now()}`, kind: 'account', title: 'Account needs a login', body: `${a.label || a.provider} has lost its login and gets no work until you log in again.`, url: loginPath(a.id), tone: 'danger' });
 });
+sse.on('models3d.login', (service) => {
+  notify({ id: `login:models3d:${Date.now()}`, kind: 'account', title: `${service} needs a login`, body: 'The login for 3D models has ended. Agents build 3D objects in code until you log in again.', url: '/settings#integrations', tone: 'danger' });
+});
 sse.on('guard', (r) => {
   const fresh = !guardReports.has(r.id) && isZeroTime(r.closed_at);
   guardReports.upsert(r);

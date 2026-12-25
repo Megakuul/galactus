@@ -61,6 +61,10 @@ func (b *Bot) handleBus(ctx context.Context, m core.Message) {
 		if a, ok := payload[core.Account](m.Payload); ok {
 			b.onLoginLost(ctx, a)
 		}
+	case core.TopicModels3DLogin:
+		if service, ok := payload[string](m.Payload); ok {
+			b.post(ctx, "login:models3d", outboxPost{Text: fmt.Sprintf("%s 🔑 The login to **%s** for 3D models has ended. Agents build 3D objects in code until an administrator logs in again in the web UI under Settings > Integrations.", b.userMention(), service)})
+		}
 	case core.TopicGuard:
 		if g, ok := payload[core.GuardReport](m.Payload); ok && g.Closed.IsZero() {
 			b.onGuard(ctx, g)

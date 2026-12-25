@@ -31,7 +31,6 @@ type victim struct {
 	id, project string
 	c           cl
 	question    core.Question
-	preview     string
 	job         string
 	artifact    wire.Artifact
 	deployment  string // only for a victim in another project
@@ -103,9 +102,6 @@ func setupVictim(t *testing.T, f *fixture, id, project string) *victim {
 	}
 	v.job = jobs[len(jobs)-1].Job().ID
 
-	var pv wire.PreviewView
-	mustJSON(t, v.c, "POST", wire.PathPreviews, wire.PreviewRequest{Port: 3000, Job: v.job}, &pv)
-	v.preview = pv.ID
 	if project != "p1" {
 		var dv wire.DeploymentView
 		mustJSON(t, v.c, "POST", wire.PathDeployments, wire.DeployRequest{Cluster: "staging"}, &dv)
@@ -113,7 +109,7 @@ func setupVictim(t *testing.T, f *fixture, id, project string) *victim {
 		v.secrets = append(v.secrets, dv.ID)
 	}
 	// Not the artifact name: session A may upload one of the same name.
-	v.secrets = append(v.secrets, v.question.ID, "secret question of "+id, v.artifact.SHA256, "artifact body of "+id, v.job, "secret-argv-"+id, v.preview)
+	v.secrets = append(v.secrets, v.question.ID, "secret question of "+id, v.artifact.SHA256, "artifact body of "+id, v.job, "secret-argv-"+id)
 	return v
 }
 
@@ -128,11 +124,6 @@ func (v *victim) check(t *testing.T, f *fixture, after string) {
 	mustJSON(t, v.c, "GET", wire.PathArtifacts, nil, &arts)
 	if len(arts) != 1 || arts[0].SHA256 != v.artifact.SHA256 || arts[0].Name != v.artifact.Name {
 		t.Fatalf("after %s: artifacts of %s changed: %+v", after, v.id, arts)
-	}
-	var pvs []wire.PreviewView
-	mustJSON(t, v.c, "GET", wire.PathPreviews, nil, &pvs)
-	if len(pvs) != 1 || pvs[0].ID != v.preview {
-		t.Fatalf("after %s: previews of %s changed: %+v", after, v.id, pvs)
 	}
 	if j := f.nodes.FindJob(v.job); j == nil || j.IsCanceled() {
 		t.Fatalf("after %s: job of %s canceled", after, v.id)
@@ -151,7 +142,7 @@ func scopeFixture(t *testing.T) *fixture {
 
 var pathTemplates = []string{
 	wire.PathNodes, wire.PathRun, wire.PathJobs, wire.PathJobCancel, wire.PathJobLogs, wire.PathQuestions, wire.PathQuestion,
-	wire.PathPreviews, wire.PathPreview, wire.PathScreenshot, wire.PathPR, wire.PathStatus, wire.PathSync, wire.PathDoctor,
+	wire.PathScreenshot, wire.PathPR, wire.PathStatus, wire.PathSync, wire.PathDoctor,
 	wire.PathArtifacts, wire.PathArtifact, wire.PathClusters, wire.PathDeployments, wire.PathDeployment, wire.PathDeploymentLogs,
 	wire.PathRollback, wire.PathBackups,
 }
@@ -159,7 +150,7 @@ var pathTemplates = []string{
 func idChoices(vs []*victim, own []string) []string {
 	out := append([]string{"latest", "", ".", "..", "%2e%2e", "..%2f..%2f", "%2F", "x%00y", strings.Repeat("A", 3000), "staging", "prod", "c-staging", "n1", "workstation"}, own...)
 	for _, v := range vs {
-		out = append(out, v.question.ID, v.preview, v.job, v.artifact.Name, v.id, "../"+v.id+"/files/"+v.artifact.Name,
+		out = append(out, v.question.ID, v.job, v.artifact.Name, v.id, "../"+v.id+"/files/"+v.artifact.Name,
 			url.PathEscape("../"+v.id+"/files/"+v.artifact.Name), "..%2F"+v.id+"%2Ffiles%2F"+v.artifact.Name)
 		if v.deployment != "" {
 			out = append(out, v.deployment)
@@ -288,10 +279,7 @@ func FuzzSessionRequest(f *testing.F) {
 	f.Add(uint8(2), "/v1/artifacts/..%2F..%2Fx", []byte(nil))
 	f.Add(uint8(0), "/v1/questions/{B}?wait=1&timeout=1ms", []byte(nil))
 	f.Add(uint8(1), "/v1/jobs/{B}/cancel", []byte(nil))
-	f.Add(uint8(2), "/v1/previews/{B}", []byte(nil))
 	f.Add(uint8(0), "/v1/deployments/{B}", []byte(nil))
-	f.Add(uint8(1), "/v1/previews", []byte(`{"port":-1,"job":"{B}"}`))
-	f.Add(uint8(1), "/v1/previews", []byte(`{"port":65536,"node":"`+strings.Repeat("n", 5000)+`"}`))
 	f.Add(uint8(1), "/v1/run", []byte(`{"argv":[],"cwd":"/","subdir":"../../.."}`))
 	f.Add(uint8(1), "/v1/pr", []byte(`{"title":"\u0000","body":null}`))
 	f.Add(uint8(1), "/v1/deployments", []byte(`{"cluster":"prod","ref":"--upload-pack=x"}`))
@@ -386,7 +374,6 @@ func scopeFixtureLong() *fixture {
 		inbox:    agentapitest.NewInbox(),
 		projects: agentapitest.NewProjects(core.Project{ID: "p1", Slug: "demo", Name: "Demo", GitHubRepo: "u/demo", DefaultBranch: "main", Delivery: core.DeliveryPullRequest}, core.Project{ID: "p2", Slug: "other", Name: "Other"}),
 		bus:      &agentapitest.Bus{},
-		previews: &agentapitest.Previews{Domain: "preview.example.com"},
 		deploys:  agentapitest.NewDeployments(staging(), prod()),
 		dir:      dir, sockDir: sockDir, artDir: art,
 	}

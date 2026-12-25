@@ -331,7 +331,7 @@ func (p *pusher) handleUnsubscribe(w http.ResponseWriter, r *http.Request) {
 // ----------------------------------------------------------------- notifier
 
 func (p *pusher) start() {
-	ch, cancel := p.s.deps.Bus.Subscribe(core.TopicQuestion, core.TopicSessionState, core.TopicDeployment, core.TopicAccount, core.TopicAccountLogin, core.TopicGuard, core.TopicClusters, core.TopicNode)
+	ch, cancel := p.s.deps.Bus.Subscribe(core.TopicQuestion, core.TopicSessionState, core.TopicDeployment, core.TopicAccount, core.TopicAccountLogin, core.TopicModels3DLogin, core.TopicGuard, core.TopicClusters, core.TopicNode)
 	p.s.wg.Add(1)
 	go func() {
 		defer p.s.wg.Done()
@@ -447,6 +447,11 @@ func (p *pusher) sendSoon(n *pushPayload, m core.Message) {
 // every push it gets, so this cannot be left to the device.
 func (p *pusher) notification(m core.Message) *pushPayload {
 	switch v := m.Payload.(type) {
+	case string:
+		if m.Topic == core.TopicModels3DLogin {
+			return &pushPayload{Title: v + " needs a login", Body: "The login for 3D models has ended. Agents build 3D objects in code until you log in again.",
+				URL: "/settings#integrations", Tag: "login-models3d", Kind: "account"}
+		}
 	case *core.Question:
 		if v != nil {
 			return p.forQuestion(*v)

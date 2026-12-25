@@ -123,6 +123,10 @@ func (s *Service) DropProject(ctx context.Context, projectID string) error {
 		note(s.store.KVDelete(ctx, nsOwnDomains, ownDomainsKey(h)))
 	}
 
+	for _, c := range clusters {
+		note(s.store.KVDelete(ctx, nsFollowed, ownDomainsKey(hold{c.ID, projectID})))
+	}
+
 	audits, err := s.store.KVList(ctx, nsAudit)
 	note(err)
 	for key, raw := range audits {

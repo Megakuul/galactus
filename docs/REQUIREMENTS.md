@@ -120,14 +120,15 @@ project.
   and the frames of the animation are compared with the rest (D155). A video is
   made by the user by hand in Google Flow when an agent asks for one ("Flow by hand"). Pictures that cannot be made hold nothing up: it builds
   without them and puts them in once Google makes some again.
-  The main objects come from a paid image-to-3D service when a key for one is
-  set (`galactus make3d`, D154): a textured GLB within a monthly limit, and code
+  The main objects come from a paid image-to-3D service when an
+  administrator is logged in to one (`galactus make3d`, D154, D158: "log in my account on
+  galactus for tripo and use its MCP instead of api key (I have web credits no api credits)"): a textured GLB within a monthly limit, and code
   as before when there is none.
 - **Proof:** "Make a landing page": three pictures arrive as a question; the
   page looks like the one you picked.
 - **Built:** yes. **Stand-ins:** yes. **For real:** yes (2026-12-24), also a
   used-up quota (2026-12-25), but not going on with a second Google account, and no
-  model from the image-to-3D service: it has no key yet.
+  model from the image-to-3D service: nobody has logged in to it yet.
 
 ### R1.7 Nothing gets stuck unnoticed
 
@@ -352,7 +353,8 @@ project.
   when Galactus started the window.
 - **Built:** yes. **Stand-ins:** yes. **For real:** partly: a real Codex Plus
   window began with the first request and kept its reset, and Galactus started one
-  on a real Claude Pro account by itself. The start after a reset was not watched yet.
+  by itself on a real Claude Pro account and, after an early reset of its limits, on
+  the Codex one. The start after a window ran its full five hours was not watched yet.
 
 ### R2.12 What an account can do
 
@@ -699,7 +701,7 @@ project.
 
 - **Wants:** Use short moments: see, answer, write down, test.
 - **Behaves:** A web app that fits a phone and can be installed there.
-- **Proof:** On the bus: answer a question, look at a preview, write an idea.
+- **Proof:** On the bus: answer a question, open the deployed application, write an idea.
 - **Built:** yes. **Stand-ins:** yes, in a browser with demo data. **For
   real:** in daily use; not looked at by this check.
 
@@ -718,18 +720,17 @@ project.
   desktop programs and games live, with input.
 - **Proof:** A link on the phone shows the game that runs on the desktop, and a
   tap moves the figure.
-- **Built:** partly. **Stand-ins:** yes. **For real:** previews and logs yes,
-  screenshots no.
+- **Built:** partly. **Stand-ins:** yes. **For real:** logs yes, screenshots no.
 - **Note:** **The live screen is missing.** Its parts exist
   (`internal/screencast`), nothing uses them. A program on a machine that does
   not share its screen cannot be pictured either. Open.
 
-### R9.4 Previews are safe
+### R9.4 What agents made is safe to open
 
 - **Wants:** A page an agent made cannot touch Galactus, and strangers do not
   see it.
-- **Behaves:** Each has its own address on a separate domain and asks for your
-  login (D18).
+- **Behaves:** Each deployed project has its own address on a separate domain and
+  asks for your login (D18, D109). Sessions make no preview links any more (D159).
 - **Proof:** Open the link in a private window: login.
 - **Built:** yes. **Stand-ins:** yes. **For real:** yes.
 
@@ -853,6 +854,18 @@ Behaviour in `docs/cluster.md`, code in `internal/deploy`.
 - **Built:** yes. **Stand-ins:** yes. **For real:** a deployment with the
   backup before it yes; the refusal for members no.
 
+### R10.13 What is on the default branch is what runs
+
+- **Wants:** "Every update to main automatically updates the application wherever
+  it is already deployed, without anyone running `galactus deploy` by hand", and
+  no preview links: sessions "point to the deployed application".
+- **Behaves:** Every update of the default branch, also from GitHub, is deployed in
+  each cluster the project runs in. A failure is announced and the old version goes
+  on; a rollback stands until the next commit (D159).
+- **Proof:** Ship to a project that runs on `hetzer`: minutes later its address
+  shows the new version, and nobody deployed.
+- **Built:** yes. **Stand-ins:** yes. **For real:** no.
+
 ### R10.5 Who did what
 
 - **Wants:** Understand a change afterwards.
@@ -882,7 +895,7 @@ Behaviour in `docs/cluster.md`, code in `internal/deploy`.
   backup, or wait for you. No service ever runs twice on the same data. A server that comes back
   starts nothing old. Records at Cloudflare or Hetzner follow by themselves once
   you gave a token. The console says for every service what would happen if
-  its server died now (D158, [cluster.md](cluster.md#when-a-server-dies)).
+  its server died now (D160, [cluster.md](cluster.md#when-a-server-dies)).
 - **Proof:** Switch off Galactus and then one of three servers: within minutes every address
   answers again, with the data. Switch both on: nothing runs twice.
 - **Built:** yes. **Stand-ins:** yes, with virtual servers that lose power, come back and are
@@ -1066,4 +1079,4 @@ Code in `internal/access`.
 
 - Git hosts other than GitHub, a GitHub login per user, custom roles.
 - Graphics inside the Windows virtual machine; a macOS virtual machine.
-- Pulling deployments from Git, deployment scripts per project.
+- Deployment scripts per project.

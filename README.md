@@ -5,7 +5,7 @@ Code, Codex and Antigravity CLI unmodified and in the background on one small
 server, keeps each project's memory in its repository, and lets the agents
 borrow compute from your own machines (Linux, macOS, Windows) that join as
 nodes. You steer it from a web app on any device or from Discord: write
-ideas, answer the agents' queued questions, try previews, merge pull
+ideas, answer the agents' queued questions, try the deployed applications, merge pull
 requests, and let agents deploy to NixOS servers with automatic revert and
 backups.
 
@@ -49,10 +49,10 @@ Implemented and tested:
   global defaults repository.
 - Linux nodes: enrolment, capability probe, jobs in rootless podman or
   natively, live core and memory limits, pause, incremental workspace sync,
-  Nix devShells, detached jobs, previews, screenshots.
-- Previews on their own subdomains behind your login; artifacts for
-  download.
-- Deployments to clusters of NixOS servers: SSH keys held by the control
+  Nix devShells, detached jobs, screenshots.
+- Artifacts for download.
+- Deployments to clusters of NixOS servers, which follow the default branch by
+  themselves: SSH keys held by the control
   plane, pinned host keys, placement by memory, builds on the servers, health
   checks with return to the version before, moving services off a dead server,
   rollback, restic backups and restore, audit log. Tested with the real ssh

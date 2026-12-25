@@ -126,6 +126,7 @@ func (s *Service) run(w *work) *work {
 			delete(s.works, w.ID)
 			s.mu.Unlock()
 			close(w.over)
+			s.wakeFollow()
 			s.publishClusters()
 		}()
 		var err error

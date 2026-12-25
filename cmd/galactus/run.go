@@ -73,8 +73,8 @@ DETACHED JOBS
 With --detach (servers, long jobs) galactus prints the job ID on stdout once
 the command started and returns; the job keeps running after you return and
 after the session ends. A session may have 32 run, matrix cells, fetch or
-exec streams open at once (exit 12 beyond that). See "galactus logs",
-"galactus cancel", "galactus preview".
+exec streams open at once (exit 12 beyond that). See "galactus logs"
+and "galactus cancel".
 
 TERMINAL
 -t gives CMD a pseudo terminal, for programs that refuse to run without one.
