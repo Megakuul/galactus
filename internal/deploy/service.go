@@ -125,6 +125,7 @@ type Service struct {
 	// evacuating the clusters whose services are being moved off machines.
 	clusterLocks map[string]chan struct{}
 	clusterSeen  map[string]machineSeen
+	updatesBack  map[string]bool // nsUpdatesBack
 	clusterBusy  map[string]bool
 	evacuating   map[string]bool
 	// addresses are the names projects have (address.go), by name. addressLock orders their changes.
@@ -150,6 +151,9 @@ type Service struct {
 	ownDomains map[hold][]string
 	// clustersLock orders changes of the list of clusters.
 	clustersLock sync.Mutex
+	// updatesLock is held while the machine whose updates are turned on next is
+	// chosen and started (updates.go).
+	updatesLock sync.Mutex
 	// joinLock lets one machine at a time into a cluster.
 	joinLock sync.Mutex
 
@@ -208,6 +212,7 @@ func newService(cfg config.Config, store core.Store, projects core.Projects, nod
 		works:        map[string]*work{},
 		clusterLocks: map[string]chan struct{}{},
 		clusterSeen:  map[string]machineSeen{},
+		updatesBack:  map[string]bool{},
 		clusterBusy:  map[string]bool{},
 		evacuating:   map[string]bool{},
 		restores:     map[string]core.ServiceRestore{},
@@ -263,6 +268,14 @@ func newService(cfg config.Config, store core.Store, projects core.Projects, nod
 	if err := s.resumeRestores(); err != nil {
 		s.cancel()
 		return nil, fmt.Errorf("deploy: going on with interrupted restores: %w", err)
+	}
+	back, err := s.store.KVList(s.ctx, nsUpdatesBack)
+	if err != nil {
+		s.cancel()
+		return nil, fmt.Errorf("deploy: %w", err)
+	}
+	for id := range back {
+		s.updatesBack[id] = true
 	}
 	s.startCluster()
 	s.startCerts()

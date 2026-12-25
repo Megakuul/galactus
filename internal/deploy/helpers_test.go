@@ -411,7 +411,7 @@ func (f *fakeRemote) pause(ctx context.Context, step string) error {
 
 func newFakeRemote() *fakeRemote {
 	return &fakeRemote{
-		cluster: fakeCluster{down: map[string]bool{}, specs: map[string]syncSpec{}, stopped: map[string]bool{}, data: map[string]string{}, sick: map[string]bool{}, memory: 4096},
+		cluster: fakeCluster{down: map[string]bool{}, specs: map[string]syncSpec{}, stopped: map[string]bool{}, data: map[string]string{}, sick: map[string]bool{}, memory: 4096, updates: map[string]machineReport{}},
 		uploads: map[string][]byte{},
 	}
 }

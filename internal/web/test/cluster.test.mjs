@@ -64,7 +64,13 @@ test('states', () => {
 test('updates are mentioned when there is something to do', () => {
   for (const m of [{}, { update: 'on' }]) assert.equal(updateState(m), null);
   assert.equal(updateState({ update: 'failed' }).tone, 'danger');
-  assert.match(updateState({ update: 'off' }).text, /not update/);
+  assert.match(updateState({ update: 'off' }).text, /not set up yet/);
+  assert.match(updateState({ update: 'off', update_detail: 'waits until the update works on a' }).hint, /waits until the update works on a\./);
+  assert.match(updateState({ update: 'disabled' }).text, /off by you/);
+  assert.match(updateState({ update: 'manual' }).text, /not update/);
+  assert.match(updateState({ update: 'setup', update_detail: 'builds the new version' }).hint, /Now it builds the new version\./);
+  assert.match(updateState({ update: 'setup_failed', update_detail: 'SSH does not answer' }).problem, /SSH does not answer/);
+  for (const update of ['off', 'setup', 'failed']) assert.equal(updateState({ update }).problem, undefined);
   assert.equal(updateState({ update: 'restart' }).text, 'restart due');
 });
 

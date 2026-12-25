@@ -30,8 +30,7 @@ The list with the user's words is in `REQUESTS.md`, "Open".
 4. **A limit of one model closes the whole account (R2.12)**, and automatic ideas
    expect the same use per session on every plan (R2.6).
 5. **Antigravity sessions share their account's settings folder (R4.1).**
-6. **A move after a server died begins with a build (R10.7)**, and cluster servers
-   from before 2026-12-24 need one command to update themselves (R10.11).
+6. **A move after a server died begins with a build (R10.7).**
 7. **Side questions** only in Claude sessions, and without files (R1.11).
 
 ## What was seen working for real

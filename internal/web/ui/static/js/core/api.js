@@ -596,6 +596,7 @@ export const clusters = {
   audit: (id, limit, o) => list(`/clusters/${e(id)}/audit` + qs({ limit }), o),
   join: (id, req) => post(`/clusters/${e(id)}/machines`, req),
   drain: (machineID, on) => setting(`/clusters/machines/${e(machineID)}/drain`, { drain: on }),
+  setUpUpdates: (machineID) => post(`/clusters/machines/${e(machineID)}/updates`),
   removeMachine: (machineID) => del(`/clusters/machines/${e(machineID)}`),
   move: (serviceID, req) => create(`/clusters/services/${e(serviceID)}/move`, req),
   setFailover: (serviceID, minutes) => put(`/clusters/services/${e(serviceID)}/failover`, { minutes }),

@@ -165,7 +165,7 @@ func run() error {
 	flag.Parse()
 	args := flag.Args()
 	if len(args) == 0 {
-		return errors.New("usage: deploy-vmtest [flags] keygen|create|delete|join|cluster|deploy|rollback|set-backups|backup|snapshots|restore|ask|serve|status|audit|list|move|failover|drain|watch ... (a cluster comes first where one is meant)")
+		return errors.New("usage: deploy-vmtest [flags] keygen|create|delete|join|cluster|deploy|rollback|set-backups|backup|snapshots|restore|ask|serve|status|audit|list|move|failover|drain|watch|updates ... (a cluster comes first where one is meant)")
 	}
 	arg := func(i int) string {
 		if len(args) > i {
@@ -406,6 +406,43 @@ func run() error {
 			return err
 		}
 		return settled(arg(1), arg(2), func(id string) bool { return id != s.MachineID }, 10*time.Minute)
+	case "updates": // updates CLUSTER [again MACHINE]: until none is being set up
+		c, err := svc.Cluster(ctx, arg(1))
+		if err != nil {
+			return err
+		}
+		said := map[string]string{}
+		looked := map[string]time.Time{}
+		again := arg(2) == "again"
+		for end := time.Now().Add(20 * time.Minute); time.Now().Before(end); time.Sleep(time.Second) {
+			if c, err = svc.Cluster(ctx, c.ID); err != nil {
+				return err
+			}
+			open := again
+			for _, m := range c.Machines {
+				if again && m.Name == arg(3) && m.Update != "" {
+					if err := svc.SetUpUpdates(ctx, m.ID); err != nil {
+						return err
+					}
+					again = false
+				}
+				if s := fmt.Sprintf("%s: %s %s", m.Name, m.Update, m.UpdateDetail); s != said[m.Name] {
+					said[m.Name] = s
+					fmt.Println(s)
+				}
+				switch {
+				case m.Update == core.SystemUpdateOff && m.UpdateDetail == "", m.Update == core.SystemUpdateSetup, m.Update == "":
+					looked[m.Name] = time.Time{}
+				case looked[m.Name].IsZero():
+					looked[m.Name] = time.Now()
+				}
+				open = open || looked[m.Name].IsZero() || time.Since(looked[m.Name]) < 5*time.Second
+			}
+			if !open {
+				return nil
+			}
+		}
+		return errors.New("it does not end")
 	case "keygen":
 		k, err := svc.GenerateKey(ctx, arg(1))
 		if err != nil {
