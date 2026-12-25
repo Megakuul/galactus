@@ -9,7 +9,8 @@ import (
 	"github.com/megakuul/galactus/internal/core"
 )
 
-// The owner's accounts: one Pro and two Ultras. Ultra has no 5-hour window.
+// The owner's accounts: one Pro and two Ultras. Ultra has no 5-hour window, and
+// the CLI calls it "Claude Max".
 func planned(id, plan string, u core.Usage) core.Account {
 	a := acct(id, core.AgentClaude, u)
 	a.Info.Plan = plan
@@ -17,7 +18,7 @@ func planned(id, plan string, u core.Usage) core.Account {
 }
 
 func ultra(id string, week float64) core.Account {
-	return planned(id, "ultra", core.Usage{WindowPercent: -1, NoWindow: true, WeeklyPercent: week, WeeklyResets: t0.Add(72 * time.Hour)})
+	return planned(id, "Claude Max", core.Usage{WindowPercent: -1, NoWindow: true, WeeklyPercent: week, WeeklyResets: t0.Add(72 * time.Hour)})
 }
 
 func TestPickOneProTwoUltras(t *testing.T) {
@@ -120,6 +121,14 @@ func TestSetSize(t *testing.T) {
 	size("no plan known", 0)
 	report("max")
 	size("from the plan", 5)
+	if err := h.p.ReportUsage(ctx, a.ID, core.Usage{WindowPercent: -1, NoWindow: true, WeeklyPercent: 20}); err != nil {
+		t.Fatal(err)
+	}
+	size("a Max without a 5-hour limit is an Ultra", 10)
+	if err := h.p.ReportUsage(ctx, a.ID, usage(20, 20)); err != nil {
+		t.Fatal(err)
+	}
+	size("with one it is not", 5)
 	if err := h.p.SetSize(ctx, a.ID, 7); err != nil {
 		t.Fatal(err)
 	}

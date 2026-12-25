@@ -68,6 +68,7 @@ export function createPanel(model, ctx, { onShowPlan, onShip, onHandoff, onSync,
       paintStatus();
     }
   }, 'Continue by itself after a usage limit');
+  const whyAccount = (sess) => (sess.account_why ? h('p', { class: 'faint small' }, `Why this account: ${sess.account_why}`) : null);
   const paintStatus = () => {
     const sess = model.session.value;
     if (!sess) return;
@@ -106,12 +107,12 @@ export function createPanel(model, ctx, { onShowPlan, onShip, onHandoff, onSync,
       const limited = !isZeroTime(u.limited_until) && new Date(u.limited_until) > new Date();
       parts.push(h('div', { class: 'panel-account' },
         h('div', { class: 'hstack between' }, h('a', { href: '/accounts', class: 'small' }, acct.label || 'Account'), needsLogin(acct) ? h('span', { class: 'hstack' }, pill('Needs login', 'danger', { dot: false }), loginButton(acct)) : limited ? h('span', { class: 'small' }, 'limited for ', countdown(u.limited_until)) : acct.disabled ? pill('Disabled', 'muted') : null),
-        sess.account_why ? h('p', { class: 'faint small' }, `Why this account: ${sess.account_why}`) : null,
+        whyAccount(sess),
         has.window ? win : null, has.week ? week : null,
         steers(sess) && model.autoResume.value != null ? h('label', { class: 'panel-auto' }, autoSwitch(), h('span', null, 'Continue by itself after a usage limit')) : null,
         steers(sess) ? button('Switch model or account', { size: 'sm', icon: 'handoff', onclick: onHandoff }) : null));
     } else if (sess.account_id) {
-      parts.push(h('p', { class: 'faint small' }, seesAll() ? 'The account of this session no longer exists.' : 'It runs on an account that is not shared with you.'));
+      parts.push(h('p', { class: 'faint small' }, seesAll() ? 'The account of this session no longer exists.' : 'It runs on an account that is not shared with you.'), whyAccount(sess));
     }
     mount(statusB.body, parts);
   };
