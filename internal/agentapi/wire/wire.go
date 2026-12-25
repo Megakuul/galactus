@@ -558,11 +558,12 @@ type PictureRefusal struct {
 	Message  string           `json:"message,omitempty"` // the provider's words
 	Accounts []PictureAccount `json:"accounts"`
 	// Question is what to ask the user about this refusal. QuestionID is set
-	// once this session has asked it, Answer once they answered: that holds
-	// as long as the refusal.
+	// once this session has asked it, Answer once they answered, Picked when
+	// that names an account: it holds as long as the refusal.
 	Question   string `json:"question"`
 	QuestionID string `json:"question_id,omitempty"`
 	Answer     string `json:"answer,omitempty"`
+	Picked     string `json:"picked,omitempty"`
 }
 
 type PictureAccount struct {
@@ -576,6 +577,9 @@ type PictureAccount struct {
 // PictureGuess is after how long a refused account is worth another try if
 // Google named no time.
 const PictureGuess = 6 * time.Hour
+
+// PicturesWithout is the answer that opens no other account.
+const PicturesWithout = "Go on without"
 
 // PictureErrorMark begins the line in which an agent that makes pictures
 // repeats the error of its image tool. Nothing else it writes is taken for

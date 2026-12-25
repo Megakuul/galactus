@@ -118,18 +118,19 @@ func (ss *session) handleDelegate(w http.ResponseWriter, r *http.Request) {
 			writeCoreErr(w, err)
 			return
 		}
-		if req.Question != "" {
+		q, about, err := ss.askedPictures(ctx, mine, mine)
+		if err != nil {
+			writeCoreErr(w, err)
+			return
+		}
+		// An answer that names no account is handled as without --question.
+		if req.Question != "" && (req.Question != q.ID || !q.Answered) {
 			if start.AccountID, err = ss.chosenAccount(ctx, req.Question, mine); err != nil {
 				writeCoreErr(w, err)
 				return
 			}
-		} else if !req.Retry {
-			q, about, err := ss.askedPictures(ctx, mine, mine)
-			if err != nil {
-				writeCoreErr(w, err)
-				return
-			}
-			if start.AccountID = pickedAccount(q, mine); q.ID != "" && start.AccountID == "" {
+		} else if !req.Retry || req.Question != "" {
+			if start.AccountID, _ = readPictureAnswer(q, mine); q.ID != "" && start.AccountID == "" {
 				writeJSON(w, wire.DelegateResult{Agent: string(about.Provider), Account: accountLabel(mine, about.ID), Refused: ss.pictureRefusal(ctx, about, "")})
 				return
 			}

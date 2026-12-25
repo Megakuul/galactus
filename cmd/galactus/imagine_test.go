@@ -114,7 +114,10 @@ type googleAccounts struct {
 	as []core.Account
 }
 
-func (g *googleAccounts) List(context.Context) ([]core.Account, error) {
+func (g *googleAccounts) List(ctx context.Context) ([]core.Account, error) {
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return slices.Clone(g.as), nil
@@ -137,6 +140,7 @@ type studio struct {
 	starts   []core.StartSession
 	paint    func(account string) (says string)
 	says     string
+	hangs    bool // the turn never ends
 }
 
 func (s *studio) StartDelegate(_ context.Context, _ string, in core.StartSession) (core.Session, error) {
@@ -160,11 +164,15 @@ func (s *studio) Events(_ context.Context, _ string, after int64, _ int) ([]core
 		return nil, nil
 	}
 	text, _ := json.Marshal(map[string]string{"text": s.says})
-	return []core.Event{
+	evs := []core.Event{
 		{Seq: 1, Kind: core.EventState, Data: json.RawMessage(`{"state":"running"}`)},
 		{Seq: 2, Kind: core.EventAssistant, Data: text},
 		{Seq: 3, Kind: core.EventState, Data: json.RawMessage(`{"state":"idle"}`)},
-	}, nil
+	}
+	if s.hangs {
+		evs = evs[:2]
+	}
+	return evs, nil
 }
 
 func (s *studio) Close(context.Context, string) error { return nil }
@@ -224,7 +232,7 @@ func TestImagineRefused(t *testing.T) {
 		t.Errorf("names accounts that cannot make pictures: %s", errOut)
 	}
 	qs, _ := h.inbox.Open(context.Background(), "p1")
-	if len(qs) != 1 || !slices.Equal(qs[0].Options, []string{"Second", waitOption}) {
+	if len(qs) != 1 || !slices.Equal(qs[0].Options, []string{"Second", wire.PicturesWithout}) {
 		t.Fatalf("questions: %+v", qs)
 	}
 
@@ -299,18 +307,49 @@ func TestImagineRefused(t *testing.T) {
 	}
 
 	// "Go on without" holds for the next pictures as well.
-	h.inbox.Answer(context.Background(), open[0].ID, waitOption)
+	h.inbox.Answer(context.Background(), open[0].ID, wire.PicturesWithout)
 	n = len(s.starts)
-	if code, _, errOut = imagine(); code != wire.ExitUnavailable || len(s.starts) != n || !strings.Contains(errOut, waitOption) {
+	if code, _, errOut = imagine(); code != wire.ExitUnavailable || len(s.starts) != n || !strings.Contains(errOut, wire.PicturesWithout) {
 		t.Fatalf("after going on without: exit %d %s", code, errOut)
 	}
 	if again, _ := h.inbox.Open(context.Background(), "p1"); len(again) != 0 {
 		t.Fatalf("asked again: %+v", again)
 	}
 
+	// Refused, and then the time is up: the others are still offered.
+	pool.as[0].Usage, pool.as[1].Usage = core.Usage{}, core.Usage{}
+	s.paint = func(string) string { return "IMAGE ERROR: image quota exceeded, resets in 2 days" }
+	s.hangs = true
+	if code, _, errOut = imagine("--timeout", "1s"); code != wire.ExitNotAnswered || !strings.Contains(errOut, `"Second": may have pictures left`) {
+		t.Fatalf("refused and timed out: exit %d %s", code, errOut)
+	}
+	s.hangs = false
+	open, _ = h.inbox.Open(context.Background(), "p1")
+	h.inbox.Answer(context.Background(), open[0].ID, wire.PicturesWithout)
+
+	// An unclear answer is asked once more; typed words that are clear count.
+	pool.as[0].Usage, pool.as[1].Usage = core.Usage{}, core.Usage{}
+	s.paint = func(string) string { return "IMAGE ERROR: image quota exceeded, resets in 3 days" }
+	imagine()
+	open, _ = h.inbox.Open(context.Background(), "p1")
+	h.inbox.Answer(context.Background(), open[0].ID, "hm, what does it cost?")
+	n = len(s.starts)
+	if code, _, errOut = imagine("--question", open[0].ID); code != wire.ExitNotAnswered || len(s.starts) != n {
+		t.Fatalf("unclear answer: exit %d %s", code, errOut)
+	}
+	open, _ = h.inbox.Open(context.Background(), "p1")
+	if len(open) != 1 || !strings.Contains(open[0].Text, "please tap one") {
+		t.Fatalf("asked once more: %+v", open)
+	}
+	h.inbox.Answer(context.Background(), open[0].ID, "Yes, take second")
+	s.paint = func(string) string { draw("1.jpg"); draw("2.jpg"); return "done" }
+	if code, _, errOut = imagine(); code != 0 || s.starts[len(s.starts)-1].AccountID != "b" {
+		t.Fatalf("typed yes: exit %d %s", code, errOut)
+	}
+
 	// "Go on without" opens no account.
-	q, _ := h.inbox.Ask(context.Background(), core.Question{ProjectID: "p1", SessionID: "s1", Text: "x", Options: []string{"Second", waitOption}})
-	h.inbox.Answer(context.Background(), q.ID, waitOption)
+	q, _ := h.inbox.Ask(context.Background(), core.Question{ProjectID: "p1", SessionID: "s1", Text: "x", Options: []string{"Second", wire.PicturesWithout}})
+	h.inbox.Answer(context.Background(), q.ID, wire.PicturesWithout)
 	n = len(s.starts)
 	if code, _, _ := imagine("--question", q.ID); code == 0 || len(s.starts) != n {
 		t.Errorf("went on against the answer: exit %d", code)

@@ -256,9 +256,6 @@ func onAccount(name string) string {
 	return fmt.Sprintf(" on the Google account %q", name)
 }
 
-// waitOption is the answer that takes no other account.
-const waitOption = "Go on without"
-
 // picturesRefused says which account has no pictures left and how the others
 // stand, and asks the user whether to go on with one of them. It returns the
 // exit code: not answered yet, or unavailable when there is nothing to ask.
@@ -294,8 +291,8 @@ func (a *app) picturesRefused(c *client, res wire.DelegateResult, dir string) in
 		fmt.Fprintf(a.stderr, "  %q: %s\n", x.Account, state)
 	}
 	if r.Answer != "" {
-		if slices.ContainsFunc(open, func(x wire.PictureAccount) bool { return x.Account == r.Answer }) {
-			fmt.Fprintf(a.stderr, "galactus: the user picked %q for this already: run the same command again with --question %s --out %s and without --retry\n", r.Answer, r.QuestionID, dir)
+		if slices.ContainsFunc(open, func(x wire.PictureAccount) bool { return x.Account == r.Picked }) {
+			fmt.Fprintf(a.stderr, "galactus: the user picked %q for this already: run the same command again with --question %s --out %s and without --retry\n", r.Picked, r.QuestionID, dir)
 			return wire.ExitNotAnswered
 		}
 		fmt.Fprintf(a.stderr, "galactus: the user was asked about another account and answered: %s\nThat holds until these pictures are possible again. Describe the directions in words and ask with those\n", r.Answer)
@@ -305,13 +302,13 @@ func (a *app) picturesRefused(c *client, res wire.DelegateResult, dir string) in
 		fmt.Fprintln(a.stderr, "galactus: no other Google account this project may use has pictures left. Describe the directions in words and ask with those")
 		return wire.ExitUnavailable
 	}
-	ask := wire.AskRequest{Recommended: waitOption,
+	ask := wire.AskRequest{Recommended: wire.PicturesWithout,
 		Text:    r.Question,
 		Details: "Google counts pictures in Antigravity per account and apart from text and from the Gemini website. Google's staff say that changing accounts automatically to get past a limit is not allowed, so Galactus asks every time."}
 	for _, x := range open[:min(len(open), wire.MaxQuestionOptions-1)] {
 		ask.Options, ask.OptionNotes = append(ask.Options, x.Account), append(ask.OptionNotes, x.Plan)
 	}
-	ask.Options, ask.OptionNotes = append(ask.Options, waitOption), append(ask.OptionNotes, "the agent works without these pictures")
+	ask.Options, ask.OptionNotes = append(ask.Options, wire.PicturesWithout), append(ask.OptionNotes, "the agent works without these pictures")
 	q := core.Question{ID: r.QuestionID}
 	if q.ID == "" {
 		if err := c.do(context.Background(), "POST", wire.PathQuestions, nil, ask, &q); err != nil {

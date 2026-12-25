@@ -1,11 +1,14 @@
 package agentapi
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -81,22 +84,83 @@ func (ss *session) chosenAccount(ctx context.Context, questionID string, as []co
 		return "", fmt.Errorf("%w: the user has not answered question %s yet", core.ErrConflict, questionID)
 	}
 	ss.answerRead(ctx, q)
-	if id := pickedAccount(q, as); id != "" {
+	if id, _ := readPictureAnswer(q, as); id != "" {
 		return id, nil
 	}
 	return "", fmt.Errorf("%w: the user picked no account in question %s but answered: %s", core.ErrForbidden, questionID, strings.TrimSpace(q.Answer))
 }
 
-// pickedAccount is the account an answer names, "" for none.
-func pickedAccount(q core.Question, as []core.Account) string {
+// Words of an answer typed instead of tapped, in the languages it is most
+// likely in.
+var (
+	yesWords    = strings.Fields("yes y yep yeah ja jo ok okay sure please bitte go ahead on do it")
+	noWords     = strings.Fields("no n nope nah nein nö thanks danke stop without ohne")
+	doubtWords  = strings.Fields("no not don't dont never nope without nein nicht kein keine keinen ohne but only if unless when until later tomorrow aber nur wenn falls erst später morgen or oder")
+	answerWords = regexp.MustCompile(`[\p{L}\p{N}']+`)
+)
+
+// readPictureAnswer finds out what an answer means: an offered account, a no,
+// or neither. An account is opened only for a clear yes to it.
+func readPictureAnswer(q core.Question, as []core.Account) (accountID string, no bool) {
 	answer := strings.TrimSpace(q.Answer)
-	for i, name := range pictureChoices(as) {
-		if q.Answered && answer == name && slices.Contains(q.Options, name) {
-			return as[i].ID
-		}
+	if !q.Answered {
+		return "", false
 	}
-	return ""
+	if strings.EqualFold(answer, wire.PicturesWithout) {
+		return "", true
+	}
+	offered := map[string]string{} // label: ID
+	for i, name := range pictureChoices(as) {
+		if !slices.Contains(q.Options, name) {
+			continue
+		}
+		if answer == name {
+			return as[i].ID, false
+		}
+		offered[name] = as[i].ID
+	}
+	words := func(s string) []string {
+		return answerWords.FindAllString(strings.ToLower(strings.ReplaceAll(s, "’", "'")), -1)
+	}
+	said := words(answer)
+	only := func(of []string) bool {
+		return len(said) > 0 && !slices.ContainsFunc(said, func(w string) bool { return !slices.Contains(of, w) })
+	}
+	if only(noWords) {
+		return "", true
+	}
+	// Longer names first, so that "Main (2)" is not taken for "Main". What a
+	// name says is no doubt about it.
+	names := slices.SortedFunc(maps.Keys(offered), func(a, b string) int {
+		return cmp.Or(len(b)-len(a), strings.Compare(a, b))
+	})
+	rest, found := " "+strings.Join(said, " ")+" ", ""
+	for _, name := range names {
+		w := " " + strings.Join(words(name), " ") + " "
+		if strings.TrimSpace(w) == "" || !strings.Contains(rest, w) {
+			continue
+		}
+		if found != "" {
+			return "", false
+		}
+		found, rest = name, strings.ReplaceAll(rest, w, " | ")
+	}
+	if strings.Contains(answer, "?") || slices.ContainsFunc(strings.Fields(rest), func(w string) bool { return slices.Contains(doubtWords, w) }) {
+		return "", false
+	}
+	if found != "" {
+		return offered[found], false
+	}
+	// A yes is clear when one account was offered, whether or not it is
+	// still there.
+	if len(q.Options) == 2 && len(names) == 1 && only(yesWords) {
+		return offered[names[0]], false
+	}
+	return "", false
 }
+
+// askAgain is added to the question when the first answer was not clear.
+const askAgain = " Your answer was not clear to Galactus: please tap one."
 
 // pictureQuestion is what the user is asked about a refused account. It is
 // the same as long as the refusal lasts, and another for the next one.
@@ -115,7 +179,8 @@ func (ss *session) askedPictures(ctx context.Context, refused []core.Account, as
 	texts := map[string]core.Account{}
 	for _, a := range refused {
 		if a.Usage.PicturesUntil.After(now) {
-			texts[pictureQuestion(accountLabel(as, a.ID), a.Usage)] = a
+			text := pictureQuestion(accountLabel(as, a.ID), a.Usage)
+			texts[text], texts[text+askAgain] = a, a
 		}
 	}
 	if len(texts) == 0 {
@@ -138,6 +203,9 @@ func (ss *session) askedPictures(ctx context.Context, refused []core.Account, as
 
 // pictureRefusal is what goes back when the account has no pictures left.
 func (ss *session) pictureRefusal(ctx context.Context, refused core.Account, message string) *wire.PictureRefusal {
+	// The run may have ended because its time was up.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
 	out := &wire.PictureRefusal{Until: refused.Usage.PicturesUntil, Guess: refused.Usage.PicturesGuess, Message: message}
 	as, err := ss.myAccounts(ctx, refused.Provider)
 	if err != nil {
@@ -147,8 +215,13 @@ func (ss *session) pictureRefusal(ctx context.Context, refused core.Account, mes
 	out.Question = pictureQuestion(accountLabel(as, refused.ID), refused.Usage)
 	if q, _, err := ss.askedPictures(ctx, []core.Account{refused}, as); err != nil {
 		slog.Warn("agentapi: looking for a question about pictures", "err", err)
+	} else if id, no := readPictureAnswer(q, as); q.Answered && id == "" && !no && !strings.HasSuffix(q.Text, askAgain) {
+		out.Question += askAgain
 	} else {
 		out.QuestionID, out.Answer = q.ID, strings.TrimSpace(q.Answer)
+		if id != "" {
+			out.Picked = accountLabel(as, id)
+		}
 	}
 	now := time.Now()
 	for i, name := range pictureChoices(as) {
