@@ -770,8 +770,9 @@ after about a day of tries. What was tested is in `docs/VERIFIED.md`.
 I should have fixed the macos disk... check again. Please also implement a feature that the nodes automatically clean up THEIR storage... because all of those nodes ran full because they used their own storage... so just ensure you clean it up by yourself (since it is caches only that should not be a problem)
 
 **Audit:** [x] The Mac has room again. Seen 2026-12-25: 54 GB free, and jobs run on it.
-[b] Machines remove old workspaces and garbage in the Nix store by themselves (D133,
-`docs/USER-GUIDE.md`, "What the helper does"). What was tested is in `docs/VERIFIED.md`.
+[x] Machines remove old workspaces and garbage in the Nix store by themselves (D133,
+`docs/USER-GUIDE.md`, "What the helper does"). Seen 2026-12-25: `linus.laptop.nix`
+went from 4.7 to 43 GB free by itself. macOS and Windows: only tests.
 
 ### 2026-12-25 (what the user really wants, and a check by somebody else)
 Make every session work out what the user really wants before it builds anything, and have the result checked by somebody else before it counts as done. This applies to all projects in Galactus, not only to Galactus itself.

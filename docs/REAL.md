@@ -40,7 +40,7 @@ tried for real).
 | 17 | Servers of the cluster update themselves at night | built | Virtual servers only. [Checklist 7](#what-only-the-user-can-do) |
 | 18 | Canceling a deployment | built | Only the user can cancel |
 | 19 | Deploying a project that has no `galactus.json`: a session writes it | built | No real agent has done it from the Deploy dialog |
-| 20 | A machine keeps itself alive when memory or disk run short | partly | 2026-12-25: the full Mac got no new jobs, and got them again once its owner had made room. Cleaning up by itself (D133): the Mac has the new helper but room enough, so only its call of Nix's collector ran: 2 GiB freed on the Mac. Not seen: a job ended because memory ran out |
+| 20 | A machine keeps itself alive when memory or disk run short | partly | 2026-12-25: the full Mac got no new jobs, and got them again once its owner had made room. Cleaning up by itself (D133): `linus.laptop.nix`, 99 % full and without jobs for hours, updated its helper and had 43 GB free instead of 4.7 GB about a minute later, and gets jobs again. Not seen: a job ended because memory ran out |
 | 21 | The Galactus server updates itself | seen | 2026-12-25: `6d7bd2b` ran within minutes of being pushed. Not seen: a version that is taken back |
 | 22 | The disk guard, and caches deleted when the disk is short | built | The server was never that full since |
 | | **Work stops or is lost** | | |
@@ -88,7 +88,7 @@ tried for real).
 | `linus.laptop.windows` | `78cc4db` | changed to it by itself |
 | `linus.macmini` | `d407fb9`, with the cleanup | changed to it by itself |
 | `thebeast` | `a3874e5`, of the same day | the NixOS timer works |
-| `linus.laptop.nix` | `5615c14`, the newest until 12:59 UTC | was on `f067c00` with the newer one waiting for the jobs to end, and changed to it while we watched. **Full:** about 4 GB free at 14:10 UTC, so it gets no jobs. The cleanup comes with its next update of itself |
+| `linus.laptop.nix` | `1728817`, with the cleanup | changed to it by itself, twice that day. It was full, and cleaned itself up at 16:58 UTC |
 | `linus.desktop.home` | `e70e798`, of 2026-12-23 | 97 % full, 14 GB free. Does not update itself, so no cleanup: [checklist 5](#what-only-the-user-can-do) |
 
 ## What only the user can do

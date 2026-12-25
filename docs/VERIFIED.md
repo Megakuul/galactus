@@ -550,7 +550,11 @@ is not made smaller by this: conversations stay.
 - The real collector through the new code, limited to 2 GB, on the Mac:
   5013 paths and 2.0 GiB gone in 4.5 seconds, and free space grew by as much.
 
-Not run: a helper that does it by itself on a real machine that is short of space.
+- `linus.laptop.nix` by itself, 2026-12-25, 16:58 UTC: 4.7 GB free before, 43 GB
+  about a minute after the new helper started. We watched the free space and the
+  garbage disappear, not the helper's own log.
+
+Not run: the same on macOS or Windows.
 The leftovers on `linus.desktop.home` are largely old versions of its owner's own
 programs; asked, the owner wants those deleted too, on every machine.
 
