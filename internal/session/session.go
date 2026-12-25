@@ -239,6 +239,8 @@ type Manager struct {
 	// moves holds the sessions of handoffs under way: the one being left
 	// and, until its runtime exists, the one taking over.
 	moves map[string]moveSide
+	// resyncMu: one start of a resync at a time (resync.go).
+	resyncMu sync.Mutex
 	// chats holds the project chat answers being written (chat.go).
 	chats map[string]*chatAnswer
 	// agentReports counts what the agent of a session reported (screen.go).
@@ -487,13 +489,23 @@ func (m *Manager) Events(ctx context.Context, sessionID string, after int64, lim
 }
 
 func (m *Manager) Start(ctx context.Context, in core.StartSession) (core.Session, error) {
-	return m.start(ctx, in, nil, false)
+	return m.start(ctx, in, startAs{})
 }
 
-// start creates a session. from is the session it takes over from in a
-// handoff, sharing its working tree; with delegate it is the session the new
-// one does a task for (StartDelegate).
-func (m *Manager) start(ctx context.Context, in core.StartSession, from *run, delegate bool) (core.Session, error) {
+// startAs says what a new session is besides one a user started.
+type startAs struct {
+	// from is the session it takes over from in a handoff, sharing its
+	// working tree; with delegate it is the session the new one does a task
+	// for (StartDelegate).
+	from     *run
+	delegate bool
+	// resync: Galactus wrote the message and its file (resync.go), so nobody
+	// is judged by them.
+	resync bool
+}
+
+func (m *Manager) start(ctx context.Context, in core.StartSession, as startAs) (core.Session, error) {
+	from, delegate := as.from, as.delegate
 	if m.isClosed() {
 		return core.Session{}, errors.New("session: galactusd is shutting down")
 	}
@@ -537,8 +549,10 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, from *run, de
 			return core.Session{}, err
 		}
 	}
-	if err := m.screenFiles(ctx, project.ID, in.Files); err != nil {
-		return core.Session{}, err
+	if !as.resync {
+		if err := m.screenFiles(ctx, project.ID, in.Files); err != nil {
+			return core.Session{}, err
+		}
 	}
 	// The user the session works for: whoever asks, or for a successor or
 	// delegate started by the installation itself, the user of the session
@@ -605,7 +619,7 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, from *run, de
 	if s.Title == "" {
 		s.Title = titleFrom(in.Prompt)
 	}
-	meta := sessionMeta{Prompter: actor}
+	meta := sessionMeta{Prompter: actor, Resync: as.resync}
 	if from != nil {
 		if delegate {
 			// A delegate is no successor: HandoffFrom stays empty.
@@ -614,6 +628,7 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, from *run, de
 			s.HandoffFrom = from.id
 		}
 		from.mu.Lock()
+		meta.Resync = !delegate && from.meta.Resync
 		// The successor works in the same tree, registered under the ID of
 		// the session it was first checked out for.
 		s.CheckoutID = from.s.Checkout()
@@ -661,9 +676,10 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, from *run, de
 
 	// Before it runs, so that the message is complete however the start ends.
 	in.Prompt = m.placeFiles(s.ID, in.Prompt, in.Files)
+	first := message{Text: in.Prompt, By: meta.Prompter, Author: author, Title: in.Title, Checked: as.resync}
 	r, err := m.active(ctx, s.ID)
 	if err != nil && from == nil && m.isClosed() {
-		return s, m.keepPrompt(ctx, s.ID, message{Text: in.Prompt, By: meta.Prompter, Author: author, Title: in.Title})
+		return s, m.keepPrompt(ctx, s.ID, first)
 	}
 	if err != nil {
 		// The session exists but cannot run; leave a trace of why.
@@ -671,7 +687,7 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, from *run, de
 		s.UpdatedAt = time.Now()
 		if from == nil && strings.TrimSpace(in.Prompt) != "" {
 			// So that what was asked for is not lost (followup.go).
-			if err := m.keepPrompt(ctx, s.ID, message{Text: in.Prompt, By: meta.Prompter, Author: author, Title: in.Title}); err != nil {
+			if err := m.keepPrompt(ctx, s.ID, first); err != nil {
 				m.log.Error("session: the first message is lost", "session", s.ID, "err", err)
 			} else {
 				s.QueuedMessages = 1
@@ -683,9 +699,9 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, from *run, de
 		return s, err
 	}
 	if strings.TrimSpace(in.Prompt) != "" {
-		if _, err := r.enqueue(message{Text: in.Prompt, By: meta.Prompter, Author: author, Title: in.Title}, false); err != nil {
+		if _, err := r.enqueue(first, false); err != nil {
 			if from == nil && m.isClosed() {
-				return r.session(), m.keepPrompt(ctx, s.ID, message{Text: in.Prompt, By: meta.Prompter, Author: author, Title: in.Title})
+				return r.session(), m.keepPrompt(ctx, s.ID, first)
 			}
 			return r.session(), err
 		}
@@ -1024,6 +1040,8 @@ type sessionMeta struct {
 	// (followup.go).
 	Follow      *followRecord `json:"follow,omitempty"`
 	AnswersRead []string      `json:"answers_read,omitempty"`
+	// Resync: the session checks all requirements of its project (resync.go).
+	Resync bool `json:"resync,omitempty"`
 }
 
 func (meta sessionMeta) autoResume() bool { return meta.AutoResume == nil || *meta.AutoResume }
@@ -1129,5 +1147,5 @@ func (m *Manager) StartDelegate(ctx context.Context, parentID string, in core.St
 	if !strings.HasPrefix(in.Title, "delegate:") {
 		in.Title = "delegate: " + titleFrom(in.Title)
 	}
-	return m.start(ctx, in, parent, true)
+	return m.start(ctx, in, startAs{from: parent, delegate: true})
 }

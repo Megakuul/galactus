@@ -459,6 +459,26 @@ the bin: close it, come back on another device, ask on. An answer is finished
 even if you close the window. Answers use an account like any other turn: one
 of the project's agent, or of another agent while that one is at its limit.
 
+### Checking everything you ever asked for
+
+**Resync requirements** on a project's page starts one session that goes through
+all of it: the project's documents, its ideas, and every message and answer of
+the users in its sessions, closed ones too (not those that were deleted, and not
+the chats of Ask, which are private). The session
+
+- adds requests that were never written down to `docs/REQUESTS.md`,
+- checks each against the code and the running program, with several sub-agents
+  if that helps, and does not believe a "done" of an earlier session,
+- builds, tests and delivers what is missing,
+- leaves alone what another open session is working on and what you declined or
+  keep for later,
+- asks you a short question where something is unclear, and carries on.
+
+Its last answer is a table: done, fixed now, waiting for you, not possible and
+why, or left alone. Below it is what was never tried for real. Pressing the button again
+while such a session is not finished opens that one; close it to start over. For
+a large project this uses a lot of allowance.
+
 ### Side questions
 
 The speech-bubble button in a session's header (key **b**) opens a small

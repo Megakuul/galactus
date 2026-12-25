@@ -1129,6 +1129,15 @@ treated the same when a machine that is online may give the job at least a
 quarter more: the new job reserves twice what the last one had, or what the
 largest such machine allows. `RunRequest.no_rerun` turns both off.
 
+## Resync of the requirements
+
+`POST /projects/{id}/resync` (access to work in the project; no body) ->
+`{"session": Session, "started": true}`. Starts a session that checks everything
+ever asked for in the project against what is there and finishes what is missing
+(D128). While an earlier one has not come to its end (working, waiting, at a
+limit, paused or failed), that one is returned and `started` is false. While
+the sandbox is off only administrators may call it. Errors as for `POST /sessions`.
+
 ## Project chat
 
 The user's own chat about a project (`core.Chat`); it needs access to work in

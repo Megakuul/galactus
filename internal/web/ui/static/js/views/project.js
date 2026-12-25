@@ -301,13 +301,30 @@ export function mount(root, params, ctx) {
       if (!ok) return;
       try { await api.projects.archive(project.id); data.projects.patch(project.id, { archived: true }); toast(`${project.name} archived.`, { tone: 'ok' }); ctx.navigate('/projects', { replace: true }); } catch (err) { toastError(err); }
     }
+    async function resync() {
+      const ok = await confirm({
+        title: 'Resync requirements?',
+        message: `A session goes through everything that was ever asked for in ${project.name}, in its documents, ideas and sessions, closed ones too. It checks each against what is really there and finishes what is missing.`,
+        detail: 'It uses allowance of an account like any other session, for a large project a lot of it.',
+        confirmLabel: 'Start',
+      });
+      if (!ok) return;
+      await busy(resyncBtn, async () => {
+        const { session, started } = await api.projects.resync(project.id);
+        data.sessions.upsert(session);
+        if (!started) toast('An earlier check has not ended yet. This is its session; close it to start over.');
+        ctx.navigate(`/sessions/${session.id}`);
+      });
+    }
+    const resyncBtn = button('Resync requirements', { icon: 'refresh', title: 'Check everything ever asked for in this project and finish what is missing', onclick: resync });
+    resyncBtn.classList.add('project-resync');
     const sub = () => h('span', { class: 'hstack wrap' }, project.github_repo ? tag(project.github_repo, { icon: 'branch' }) : tag('not on GitHub', { tone: 'warning' }),
       tag(project.default_branch || 'main', { title: 'Default branch' }), h('span', { class: 'hstack gap-1 small muted' }, avatar(project.default_agent, { small: true }), agentLabel(project.default_agent)),
       ownerTag('project', id), work ? null : tag('view only', { icon: 'eye', title: 'You can look at its sessions but not steer them' }), projectBadges(project));
     const head = pageHead(project.name, {
       back: { href: '/projects', label: 'Projects' },
       sub: sub(),
-      actions: [work ? button('New session', { kind: 'primary', icon: 'plus', onclick: () => ctx.newSession({ projectID: project.id }) }) : null, work ? button('Ask', { icon: 'question', title: 'Ask how this project is doing', onclick: () => openChat(project.id) }) : null, work || project.github_repo ? moreBtn : null],
+      actions: [work ? button('New session', { kind: 'primary', icon: 'plus', onclick: () => ctx.newSession({ projectID: project.id }) }) : null, work ? button('Ask', { icon: 'question', title: 'Ask how this project is doing', onclick: () => openChat(project.id) }) : null, work ? resyncBtn : null, work || project.github_repo ? moreBtn : null],
     });
     head.classList.add('project-head');
     const count = (list) => (list.length ? list.length : null);
