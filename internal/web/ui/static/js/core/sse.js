@@ -65,7 +65,8 @@ function open() {
 }
 
 function schedule() {
-  const delay = Math.min(30_000, 1000 * 2 ** retry) * (0.75 + Math.random() * 0.5);
+  // A restart is over within a minute or two: until then ask often.
+  const delay = Math.min(retry < 40 ? 3000 : 30_000, 1000 * 2 ** retry) * (0.75 + Math.random() * 0.5);
   retry++;
   retryTimer = setTimeout(() => { if (wanted) open(); }, delay);
 }

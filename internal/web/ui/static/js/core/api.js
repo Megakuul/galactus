@@ -65,13 +65,14 @@ const PAUSES = [300, 700, 1500, 2500];
 /**
  * True when a request that failed may be sent again without doing anything
  * twice: Galactus said that it did nothing because it restarts, or nobody was
- * there and the request only reads or has a key by which Galactus knows it.
+ * there and the request reads, sets or deletes, or has a key by which Galactus
+ * knows it.
  */
 export function repeatable(method, err, online = true, keyed = false) {
   if (!(err instanceof ApiError)) return false;
   if (err.restarting) return true;
-  const reads = method === 'GET' || method === 'HEAD';
-  return (reads || keyed) && online && (err.status === 0 || err.status === 502 || err.status === 504);
+  const same = method === 'GET' || method === 'HEAD' || method === 'PUT' || method === 'DELETE';
+  return (same || keyed) && online && (err.status === 0 || err.status === 502 || err.status === 504);
 }
 
 /** A name for a request, so that one sent twice is done once. */
@@ -92,6 +93,8 @@ async function send(method, path, init, opts) {
     try {
       return await sendOnce(method, path, init, opts);
     } catch (err) {
+      // It was deleted the first time, and only the answer got lost.
+      if (i && method === 'DELETE' && err.status === 404) return new Response(null, { status: 204 });
       const online = typeof navigator === 'undefined' || navigator.onLine !== false;
       if (!repeatable(method, err, online, !!(init.headers && init.headers[KEY])) || Date.now() - began > (opts.patience ?? PATIENCE)) throw heard(method, err);
       await pause(PAUSES[Math.min(i, PAUSES.length - 1)], opts.signal);
@@ -450,7 +453,7 @@ export const sessions = {
 
 async function uploadTo(path, file, name, o = {}) {
   const res = await send('POST', path + qs({ name }), {
-    body: file, headers: { Accept: 'application/json', 'Content-Type': file.type && !file.type.startsWith('multipart/') ? file.type : 'application/octet-stream' },
+    body: file, headers: { ...(o.key ? { [KEY]: o.key } : {}), Accept: 'application/json', 'Content-Type': file.type && !file.type.startsWith('multipart/') ? file.type : 'application/octet-stream' },
   }, o);
   return res.json();
 }
@@ -458,7 +461,7 @@ async function uploadTo(path, file, name, o = {}) {
 /** Files waiting for the idea, question or session they are attached to. */
 export const attachments = {
   /** Resolves to the ID that names the file in the request that takes it. */
-  add: (file, name) => uploadTo('/attachments', file, name).then((res) => res.id),
+  add: (file, name) => uploadTo('/attachments', file, name, { key: requestKey() }).then((res) => res.id),
   /** Best effort: the server drops what was not used after a day. An idea's own file stays. */
   discard: (ref) => { if (!ref.startsWith('idea:')) fetch(`${BASE}/attachments/${e(ref)}`, { method: 'DELETE', credentials: 'same-origin', keepalive: true }).catch(() => {}); },
 };
@@ -476,7 +479,7 @@ export const disk = {
 
 export const questions = {
   open: (project, o) => list('/questions' + qs({ project }), o),
-  answer: (id, answer) => post(`/questions/${e(id)}/answer`, { answer }).then(sounding('answer')),
+  answer: (id, answer) => create(`/questions/${e(id)}/answer`, { answer }).then(sounding('answer')),
 };
 
 /** A picture of a question; the server sends plain bytes. */

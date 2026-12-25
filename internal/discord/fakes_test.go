@@ -2,12 +2,14 @@ package discord
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -38,6 +40,7 @@ type sentMsg struct {
 }
 
 type fakeAPI struct {
+	down      atomic.Bool // refuses to send
 	mu        sync.Mutex
 	n         int
 	channels  map[string]*dg.Channel
@@ -145,6 +148,9 @@ func (f *fakeAPI) StartThread(channelID string, d *dg.ThreadStart) (*dg.Channel,
 }
 
 func (f *fakeAPI) Send(channelID string, m *dg.MessageSend) (*dg.Message, error) {
+	if f.down.Load() {
+		return nil, errors.New("discord is down")
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.channels[channelID] == nil && !strings.HasPrefix(channelID, "dm") {

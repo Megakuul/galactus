@@ -21,6 +21,7 @@ import (
 	"runtime/debug"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/megakuul/galactus/internal/access"
@@ -217,7 +218,9 @@ type Server struct {
 
 	ctx    context.Context
 	cancel context.CancelFunc
-	wg     sync.WaitGroup
+	// stopping: galactusd shuts down, see Stopping.
+	stopping atomic.Bool
+	wg       sync.WaitGroup
 }
 
 // New validates the configuration, loads (or creates) the auth and push
@@ -316,6 +319,10 @@ func hostOnly(hostport string) string {
 	}
 	return strings.TrimSuffix(h, ".")
 }
+
+// Stopping says that galactusd is about to shut down: terminals that end from
+// now on do so for that reason, and their pages connect again.
+func (s *Server) Stopping() { s.stopping.Store(true) }
 
 // Close stops the push notifier and the session janitor and ends every live
 // stream. The handler must not be used afterwards.

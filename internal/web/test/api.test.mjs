@@ -1,0 +1,45 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as api from '../ui/static/js/core/api.js';
+
+const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+const restarting = () => json(503, { error: 'Galactus is restarting', restarting: true });
+
+/** Answers the requests with the given functions, one after the other. */
+function server(...answers) {
+  const asked = [];
+  globalThis.fetch = async (url, init) => {
+    asked.push({ url, method: init.method, key: init.headers && init.headers['Idempotency-Key'] });
+    const next = answers.shift();
+    if (!next) throw new Error('one request too many');
+    return next();
+  };
+  return asked;
+}
+const gone = () => { throw new TypeError('Failed to fetch'); };
+
+test('reading waits for Galactus', async () => {
+  const asked = server(gone, () => json(502, {}), restarting, () => json(200, [{ id: 'p1' }]));
+  assert.deepEqual(await api.projects.list(), [{ id: 'p1' }]);
+  assert.equal(asked.length, 4);
+});
+
+test('creating is sent again under the same key', async () => {
+  const asked = server(gone, () => json(200, { id: 'i1' }));
+  assert.equal((await api.ideas.add('p1', 'an idea')).id, 'i1');
+  assert.equal(asked.length, 2);
+  assert.ok(asked[0].key && asked[0].key === asked[1].key);
+});
+
+test('an action is only repeated when Galactus says it did nothing', async () => {
+  const asked = server(restarting, gone);
+  await assert.rejects(api.sessions.interrupt('s1'), (err) => err.status === 0);
+  assert.equal(asked.length, 2);
+});
+
+test('deleting something that is gone by now has worked', async () => {
+  server(gone, () => json(404, { error: 'not found' }));
+  await api.sessions.unqueue('s1', 'm1');
+  server(() => json(404, { error: 'not found' }));
+  await assert.rejects(api.sessions.unqueue('s1', 'm1'), (err) => err.status === 404);
+});

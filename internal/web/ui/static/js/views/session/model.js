@@ -92,7 +92,7 @@ export function createModel(id) {
       }
       m.session.set(await api.sessions.get(id));
     } catch { /* the next reconnect tries again */ }
-    refreshAround();
+    loadAround();
   }
 
   const mine = (x) => x && x.session_id === id;

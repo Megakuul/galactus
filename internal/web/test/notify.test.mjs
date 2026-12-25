@@ -74,6 +74,7 @@ test('a notification goes when its matter is settled', async () => {
   await settled();
   assert.deepEqual(ids().toReversed(), ['q:q2', 'other']);
 
+  globalThis.fetch = async () => new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } });
   // Answered in this browser: at once, before the server has it.
   const answered = data.answerQuestion({ id: 'q2' }, 'yes').catch(() => {});
   assert.equal(data.matter('question', 'q2'), 'over');

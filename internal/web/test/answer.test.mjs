@@ -40,9 +40,23 @@ test('a question opens again when its answer did not arrive', async () => {
   const reply = hold();
   const sent = data.answerQuestion(q('e'), 'Yes');
   assert.deepEqual(open(), []);
-  await Promise.all([assert.rejects(sent), reply(0)]);
+  await Promise.all([assert.rejects(sent), reply(500, { error: 'no' })]);
   assert.deepEqual(open(), ['e']);
   assert.equal(data.answerTo((x) => x.id === 'e'), null);
+});
+
+test('an answer that met no server is sent again', async () => {
+  data.questions.replace([q('n')]);
+  const keys = [];
+  globalThis.fetch = async (_, init) => {
+    keys.push(init.headers['Idempotency-Key']);
+    if (keys.length === 1) throw new TypeError('offline');
+    return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  await data.answerQuestion(q('n'), 'Yes');
+  assert.equal(keys.length, 2);
+  assert.ok(keys[0] && keys[0] === keys[1]);
+  assert.deepEqual(open(), []);
 });
 
 test('a question somebody else answered stays closed', async () => {

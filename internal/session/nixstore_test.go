@@ -374,7 +374,14 @@ func TestProcessesAreCounted(t *testing.T) {
 		defer h.m.cleanup.busyMu.Unlock()
 		return h.m.cleanup.busy[id]
 	}
+	// The hook that runs after a turn may not have ended yet.
 	before := busy(s.ID)
+	for quiet := 0; quiet < 20; quiet++ {
+		time.Sleep(2 * time.Millisecond)
+		if now := busy(s.ID); now != before {
+			before, quiet = now, 0
+		}
+	}
 	sh, err := exec.LookPath("sh")
 	if err != nil {
 		t.Skip("no sh")

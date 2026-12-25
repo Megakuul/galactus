@@ -68,6 +68,12 @@ type fakeStore struct {
 	mu         sync.Mutex
 	kv         map[string]map[string][]byte
 	rec        *recorder // set by newEnv; nil in stores made on their own
+	present    present   // see push_told_test.go
+	device     *http.Client
+}
+
+func (s *fakeStore) ListSessions(context.Context, string) ([]core.Session, error) {
+	return []core.Session{{ID: "s1", State: core.SessionIdle}}, nil
 }
 
 func newFakeStore() *fakeStore { return &fakeStore{kv: map[string]map[string][]byte{}} }

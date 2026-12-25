@@ -717,6 +717,9 @@ func (a *App) close(ctx context.Context) error {
 	if a.AgentAPI != nil {
 		a.AgentAPI.Stopping()
 	}
+	if a.API != nil {
+		a.API.Stopping()
+	}
 	if a.Sessions != nil {
 		// Sessions get most of the budget but not all of it, so the steps
 		// after them still run inside the bound when an agent is slow to die.

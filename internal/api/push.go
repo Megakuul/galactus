@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -121,7 +122,12 @@ type pusher struct {
 	owed        map[string][]string    // subscription key -> tags to close there (mu)
 	closesSent  map[string][]time.Time // subscription key -> pushes that only closed (mu)
 
-	sem chan struct{}
+	// news is what the devices were told, or are about to be, and is not
+	// settled, by tag (mu). See push_told.go.
+	news map[string]toldRecord
+
+	sem     chan struct{}
+	waiting atomic.Int32 // sends that wait for sem
 }
 
 func newPusher(s *Server) (*pusher, error) {
@@ -138,6 +144,7 @@ func newPusher(s *Server) (*pusher, error) {
 		closeDelay: pushCloseDelay,
 		owed:       map[string][]string{},
 		closesSent: map[string][]time.Time{},
+		news:       map[string]toldRecord{},
 		sem:        make(chan struct{}, 8),
 	}
 	// The VAPID "sub" claim tells the push service whom to contact; it must
@@ -173,6 +180,9 @@ func newPusher(s *Server) (*pusher, error) {
 	}
 	if raw, err := s.deps.Store.KVGet(ctx, nsPush, keyServers); err == nil {
 		_ = json.Unmarshal(raw, &p.lostServers) // at worst it is told again
+	}
+	if err := p.loadTold(ctx); err != nil {
+		return nil, fmt.Errorf("api: loading what was announced: %w", err)
 	}
 	return p, nil
 }
@@ -318,6 +328,7 @@ func (p *pusher) start() {
 	go func() {
 		defer p.s.wg.Done()
 		defer cancel()
+		p.catchUp()
 		for {
 			select {
 			case <-p.s.ctx.Done():
@@ -326,52 +337,100 @@ func (p *pusher) start() {
 				if !ok {
 					return
 				}
-				tags := p.settled(m)
-				closed := p.justClosed(m)
-				if len(tags) > 0 || closed != nil {
-					p.s.wg.Add(1)
-					go func() {
-						defer p.s.wg.Done()
-						if closed != nil {
-							tags = append(tags, p.unreadable(*closed)...)
-						}
-						if len(tags) > 0 {
-							p.owe(tags, m)
-						}
-					}()
-				}
-				// Every change of an account comes by here; a lost login is
-				// announced on its own topic.
-				if m.Topic == core.TopicAccount {
-					continue
-				}
-				if v, ok := m.Payload.([]core.ClusterView); ok {
-					for _, n := range p.forServers(v) {
-						p.sendSoon(n, m)
-					}
-				} else if n := p.notification(m); n != nil {
-					p.sendSoon(n, m)
-				}
+				p.handle(m)
 			}
 		}
 	}()
 }
 
-// sendSoon sends in the background. The bus drops messages for slow
-// subscribers, so its loop never waits for a push service. If sends pile up
-// the notification is dropped, which is the bus's own policy.
-func (p *pusher) sendSoon(n *pushPayload, m core.Message) {
-	select {
-	case p.sem <- struct{}{}:
+// handle tells the devices what a message means for them. Only the goroutine
+// of start calls it.
+func (p *pusher) handle(m core.Message) {
+	tags := p.settled(m)
+	closed := p.justClosed(m)
+	p.forget(tags)
+	if len(tags) > 0 || closed != nil {
 		p.s.wg.Add(1)
 		go func() {
 			defer p.s.wg.Done()
-			defer func() { <-p.sem }()
-			p.send(n, m)
+			if closed != nil {
+				more := p.unreadable(*closed)
+				p.forget(more)
+				tags = append(tags, more...)
+			}
+			if len(tags) > 0 {
+				p.owe(tags, m)
+			}
 		}()
-	default:
-		p.s.log.Warn("api: push notification dropped, sends are backed up", "tag", n.Tag)
 	}
+	// Every change of an account comes by here; a lost login is announced on
+	// its own topic.
+	if m.Topic == core.TopicAccount {
+		return
+	}
+	if v, ok := m.Payload.([]core.ClusterView); ok {
+		for _, n := range p.forServers(v) {
+			p.sendSoon(n, m)
+		}
+	} else if n := p.notification(m); n != nil {
+		p.sendSoon(n, m)
+	}
+}
+
+// maxWaitingSends bounds the notifications that wait for others to be sent.
+const maxWaitingSends = 256
+
+// sendSoon sends in the background, and again to the devices whose push
+// service did not take it, as long as it is news. The bus drops messages for
+// slow subscribers, so its loop never waits for a push service.
+func (p *pusher) sendSoon(n *pushPayload, m core.Message) {
+	rec := p.record(m)
+	p.mu.Lock()
+	p.news[n.Tag] = rec
+	p.mu.Unlock()
+	if p.waiting.Add(1) > maxWaitingSends {
+		p.waiting.Add(-1)
+		p.s.log.Warn("api: push notification left for the next start, sends are backed up", "tag", n.Tag)
+		return
+	}
+	p.s.wg.Add(1)
+	go func() {
+		defer p.s.wg.Done()
+		var only []string // the subscriptions to try again, nil for all
+		for i := 0; ; i++ {
+			select {
+			case p.sem <- struct{}{}:
+			case <-p.s.ctx.Done():
+				p.waiting.Add(-1)
+				return
+			}
+			p.waiting.Add(-1)
+			left, err := p.send(n, m, only)
+			<-p.sem
+			if p.s.ctx.Err() != nil {
+				return // the next galactusd tells them
+			}
+			if err == nil && len(left) == 0 {
+				break
+			}
+			if err == nil {
+				only = left
+			}
+			if i == len(pushRetries) {
+				break
+			}
+			select {
+			case <-p.s.ctx.Done():
+				return
+			case <-time.After(pushRetries[i]):
+			}
+			if !p.stillNews(n.Tag, rec) {
+				return
+			}
+			p.waiting.Add(1)
+		}
+		p.keep(n.Tag, rec)
+	}()
 }
 
 // notification turns a bus message into a push payload, or nil when the
@@ -925,18 +984,23 @@ func (p *pusher) sendCloses() {
 	wg.Wait()
 }
 
-// send delivers one notification to every subscription, along with what is to
-// be closed there.
-func (p *pusher) send(n *pushPayload, m core.Message) {
+// send delivers one notification along with what is to be closed there, to
+// every subscription or to those in only. It returns the ones whose push
+// service did not take it.
+func (p *pusher) send(n *pushPayload, m core.Message, only []string) (left []string, err error) {
 	ctx, cancel := context.WithTimeout(p.s.ctx, 2*pushSendTimeout)
 	defer cancel()
 	subs, err := p.recipients(ctx, m)
 	if err != nil {
 		p.s.log.Warn("api: listing push subscriptions failed", "err", err)
-		return
+		return nil, err
 	}
 	var wg sync.WaitGroup
+	var mu sync.Mutex
 	for key, sub := range subs {
+		if only != nil && !slices.Contains(only, key) {
+			continue
+		}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -944,10 +1008,14 @@ func (p *pusher) send(n *pushPayload, m core.Message) {
 			out.Close = p.takeOwed(key)
 			if !p.deliver(ctx, key, sub, out, n.Tag) {
 				p.giveBack(key, out.Close)
+				mu.Lock()
+				left = append(left, key)
+				mu.Unlock()
 			}
 		}()
 	}
 	wg.Wait()
+	return left, nil
 }
 
 // recipients are the subscriptions of the users who may see a bus message, by

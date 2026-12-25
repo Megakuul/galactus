@@ -232,8 +232,10 @@ func (b *Bot) Run(ctx context.Context) error {
 			return nil
 		case <-b.readyCh:
 			b.sync(ctx)
+			b.catchUp(ctx)
 		case <-tick.C:
 			b.sync(ctx)
+			b.catchUp(ctx)
 		case <-timer.C:
 			b.timers(ctx)
 		case m, ok := <-sub:
