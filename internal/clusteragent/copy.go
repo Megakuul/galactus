@@ -1,0 +1,852 @@
+package clusteragent
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/gob"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"golang.org/x/sys/unix"
+)
+
+// The copy of a service's data on its standby. The owner sends what has
+// changed, in blocks, every few seconds. Most is read while the service runs;
+// then it is frozen for a moment, and what changed in between is read again. So
+// a copy is the data as it was at one moment, as after a power cut.
+//
+// The standby writes all of it into a journal first. Only a complete one is
+// carried out, which can be done again after a crash, so what it has is always
+// one whole copy or the next.
+
+const (
+	copyBlock = 64 << 10
+	// freezeMost is how long a service may stand still for a copy.
+	freezeMost = 3 * time.Second
+	copyEvery  = 20 * time.Second
+	// racy is how close to a look a change may be for its time not to tell it
+	// from a later one.
+	racy = 2 * time.Second
+)
+
+type blockSum [16]byte
+
+func sumOf(b []byte) blockSum {
+	s := sha256.Sum256(b)
+	return blockSum(s[:16])
+}
+
+// entry is a file, directory or link.
+type entry struct {
+	Path string // relative
+	Mode uint32 // with the type, as in stat
+	UID  uint32
+	GID  uint32
+	Size int64
+	Time int64 // of the last change, in ns
+	Link string
+	Sums []blockSum
+}
+
+func (e entry) file() bool { return e.Mode&unix.S_IFMT == unix.S_IFREG }
+func (e entry) dir() bool  { return e.Mode&unix.S_IFMT == unix.S_IFDIR }
+
+// sameMeta: nothing but the content could differ.
+func (e entry) sameMeta(o entry) bool {
+	return e.Mode == o.Mode && e.UID == o.UID && e.GID == o.GID && e.Size == o.Size && e.Link == o.Link && (e.dir() || e.Time == o.Time)
+}
+
+// record is one step of a journal.
+type record struct {
+	Begin *begin
+	Put   *entry // without Sums
+	Block *block
+	Drop  string
+	End   *end
+}
+
+type begin struct {
+	// Base is the copy this one changes, "" for a new one.
+	Base string
+}
+
+type block struct {
+	Path string
+	At   int64
+	Data []byte
+}
+
+type end struct {
+	ID string
+	// Age is how long before the end was sent the data was like this.
+	Age time.Duration
+}
+
+// copyMeta is what a machine knows of a copy it has.
+type copyMeta struct {
+	ID string    `json:"id"`
+	At time.Time `json:"at"` // by the clock of this machine
+}
+
+type index struct {
+	ID      string  `json:"id"`
+	Entries []entry `json:"entries"`
+}
+
+func (n *Node) dataDir(id string) string { return filepath.Join(n.dirs.State, unitPrefix+id) }
+func (n *Node) copyDir(id string, name ...string) string {
+	return filepath.Join(append([]string{n.dataDir(id) + ".copy"}, name...)...)
+}
+
+func (n *Node) copyMeta(id string) copyMeta {
+	var m copyMeta
+	_ = readJSON(n.copyDir(id, "meta"), &m)
+	return m
+}
+
+func (n *Node) copyLock(id string) *sync.Mutex {
+	l, _ := n.copies.LoadOrStore(id, &sync.Mutex{})
+	return l.(*sync.Mutex)
+}
+
+// ----------------------------------------------------------------- standby
+
+// newJournal is a journal that is still arriving.
+const newJournal = "journal.new-*"
+
+var errStale = errors.New("the copy here is another one")
+
+// refuses says why a copy from a machine is not taken. n.mu is held.
+func (n *Node) refuses(from, id string, epoch int64) error {
+	s, _, ok := n.service(id)
+	switch {
+	case !ok || s.Epoch != epoch || s.Owner != from || s.Standby != n.cfg.Me || !s.Data:
+		return errors.New("this server is not the standby")
+	case n.takenLocked(s) != nil || n.kept[id].Voted >= epoch:
+		// Data of an owner that has been given up must not get into what
+		// the service goes on with here.
+		return errors.New("another server has taken the service over")
+	}
+	return nil
+}
+
+func (n *Node) mayReceive(from, id string, epoch int64) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.refuses(from, id, epoch)
+}
+
+// receive takes a copy from the owner.
+func (n *Node) receive(from, id string, epoch int64, body io.Reader) error {
+	if err := n.mayReceive(from, id, epoch); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(n.copyDir(id), 0o700); err != nil {
+		return err
+	}
+	// Without the lock: an owner that dies while it sends must not hold up what
+	// follows from that.
+	f, err := os.CreateTemp(n.copyDir(id), newJournal)
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	defer os.Remove(tmp)
+	_, err = io.Copy(f, body)
+	arrived := n.wall()
+	if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
+		return fmt.Errorf("writing the copy: %w", err)
+	}
+	var first *begin
+	var last *end
+	if err := readJournal(tmp, func(r record) error {
+		if last != nil {
+			return errors.New("something follows its end")
+		}
+		if first == nil && r.Begin == nil {
+			return errors.New("it has no beginning")
+		}
+		if r.Begin != nil {
+			first = r.Begin
+		}
+		if r.End != nil {
+			last = r.End
+		}
+		return nil
+	}); err != nil {
+		return fmt.Errorf("the copy arrived damaged: %w", err)
+	}
+	if last == nil {
+		return errors.New("the copy is not complete")
+	}
+	l := n.copyLock(id)
+	l.Lock()
+	defer l.Unlock()
+	if err := n.redo(id); err != nil {
+		return err
+	}
+	if first.Base != n.copyMeta(id).ID {
+		return errStale
+	}
+	if err := writeJSON(n.copyDir(id, "meta.next"), copyMeta{ID: last.ID, At: arrived.Add(-last.Age).UTC()}); err != nil {
+		return err
+	}
+	// It may have taken the service over while this arrived.
+	n.mu.Lock()
+	err = n.refuses(from, id, epoch)
+	if err == nil {
+		err = os.Rename(tmp, n.copyDir(id, "journal"))
+	}
+	n.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	if err := syncDir(n.copyDir(id)); err != nil {
+		return err
+	}
+	return n.redo(id)
+}
+
+func readJournal(path string, f func(record) error) error {
+	j, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer j.Close()
+	dec := gob.NewDecoder(bufio.NewReaderSize(j, 1<<20))
+	for {
+		var r record
+		if err := dec.Decode(&r); errors.Is(err, io.EOF) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		if err := f(r); err != nil {
+			return err
+		}
+	}
+}
+
+// redo carries out a journal that is complete. The caller has the copy's lock.
+func (n *Node) redo(id string) error {
+	journal := n.copyDir(id, "journal")
+	if _, err := os.Stat(journal); err != nil {
+		return nil
+	}
+	dir := n.copyDir(id, "data")
+	fresh := false
+	err := readJournal(journal, func(r record) error {
+		if r.Begin != nil {
+			fresh = r.Begin.Base == ""
+			if fresh {
+				if err := os.RemoveAll(dir); err != nil {
+					return err
+				}
+			}
+			return os.MkdirAll(dir, 0o700)
+		}
+		return apply(dir, r)
+	})
+	if err != nil {
+		return fmt.Errorf("changing the copy: %w", err)
+	}
+	if err := syncFS(n.copyDir(id)); err != nil {
+		return err
+	}
+	if err := os.Rename(n.copyDir(id, "meta.next"), n.copyDir(id, "meta")); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if err := syncDir(n.copyDir(id)); err != nil {
+		return err
+	}
+	return os.Remove(journal)
+}
+
+func syncFS(dir string) error {
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	return unix.Syncfs(int(d.Fd()))
+}
+
+// inside keeps a path within dir, also when a link in it leads elsewhere: the
+// service chooses the names.
+func inside(dir, path string) (string, error) {
+	if path == "." {
+		return dir, nil
+	}
+	if !filepath.IsLocal(path) {
+		return "", fmt.Errorf("invalid path %q", path)
+	}
+	at := dir
+	parts := strings.Split(path, "/")
+	for _, p := range parts[:len(parts)-1] {
+		at = filepath.Join(at, p)
+		if st, err := os.Lstat(at); err != nil {
+			return "", err
+		} else if !st.IsDir() {
+			return "", fmt.Errorf("%q leads through something that is not a directory: %w", path, fs.ErrNotExist)
+		}
+	}
+	return filepath.Join(dir, path), nil
+}
+
+func apply(dir string, r record) error {
+	switch {
+	case r.Drop != "":
+		p, err := inside(dir, r.Drop)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil // went with its directory
+		}
+		if err != nil {
+			return err
+		}
+		return os.RemoveAll(p)
+	case r.Block != nil:
+		p, err := inside(dir, r.Block.Path)
+		if err != nil {
+			return err
+		}
+		f, err := os.OpenFile(p, os.O_WRONLY|syscall.O_NOFOLLOW, 0)
+		if err != nil {
+			return err
+		}
+		_, err = f.WriteAt(r.Block.Data, r.Block.At)
+		return errors.Join(err, f.Close())
+	case r.Put != nil:
+		return put(dir, *r.Put)
+	}
+	return nil
+}
+
+func put(dir string, e entry) error {
+	p, err := inside(dir, e.Path)
+	if err != nil {
+		return err
+	}
+	if st, err := os.Lstat(p); err == nil && uint32(st.Sys().(*syscall.Stat_t).Mode)&unix.S_IFMT != e.Mode&unix.S_IFMT {
+		if err := os.RemoveAll(p); err != nil {
+			return err
+		}
+	}
+	switch {
+	case e.dir():
+		if err := os.Mkdir(p, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+			return err
+		}
+	case e.Link != "":
+		_ = os.Remove(p)
+		if err := os.Symlink(e.Link, p); err != nil {
+			return err
+		}
+		return os.Lchown(p, int(e.UID), int(e.GID))
+	default:
+		f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|syscall.O_NOFOLLOW, 0o600)
+		if err != nil {
+			return err
+		}
+		if err := errors.Join(f.Truncate(e.Size), f.Close()); err != nil {
+			return err
+		}
+	}
+	if err := os.Lchown(p, int(e.UID), int(e.GID)); err != nil {
+		return err
+	}
+	return unix.Chmod(p, e.Mode&0o7777)
+}
+
+// indexOf reads the copy of a service that is here, for an owner that does not
+// know what it has.
+func (n *Node) indexOf(from, id string, epoch int64) (index, error) {
+	if err := n.mayReceive(from, id, epoch); err != nil {
+		return index{}, err
+	}
+	l := n.copyLock(id)
+	l.Lock()
+	defer l.Unlock()
+	if err := n.redo(id); err != nil {
+		return index{}, err
+	}
+	out := index{ID: n.copyMeta(id).ID}
+	if out.ID == "" {
+		return out, nil
+	}
+	err := walk(n.copyDir(id, "data"), func(p string, e entry) error {
+		if e.file() {
+			var err error
+			if e.Sums, err = sums(p, func(int, []byte, blockSum) error { return nil }); err != nil {
+				return err
+			}
+			// Its time is that of the copying.
+			e.Time = 0
+		}
+		out.Entries = append(out.Entries, e)
+		return nil
+	})
+	return out, err
+}
+
+// useCopy makes the copy the data of the service. Data that an earlier turn of
+// the service left on this machine is put aside.
+func (n *Node) useCopy(id string) error {
+	l := n.copyLock(id)
+	l.Lock()
+	defer l.Unlock()
+	if err := n.redo(id); err != nil {
+		return err
+	}
+	from, to := n.copyDir(id, "data"), n.dataDir(id)
+	if _, err := os.Lstat(from); errors.Is(err, fs.ErrNotExist) {
+		if _, err := os.Lstat(to); err == nil {
+			return nil // done before
+		}
+		return errors.New("there is none")
+	}
+	if _, err := os.Lstat(to); err == nil {
+		if err := os.RemoveAll(to + ".replaced"); err != nil {
+			return err
+		}
+		if err := os.Rename(to, to+".replaced"); err != nil {
+			return err
+		}
+	}
+	if err := os.Rename(from, to); err != nil {
+		return err
+	}
+	if err := syncDir(n.dirs.State); err != nil {
+		return err
+	}
+	return os.RemoveAll(n.copyDir(id))
+}
+
+// dropCopies deletes copies this machine is not to have any more. n.mu is held.
+func (n *Node) dropCopies() {
+	dirs, _ := filepath.Glob(filepath.Join(n.dirs.State, unitPrefix+"*.copy"))
+	for _, d := range dirs {
+		id := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(d), unitPrefix), ".copy")
+		s, _, ok := n.service(id)
+		if (ok && s.Standby == n.cfg.Me && s.Data) || slices.Contains(n.cfg.Copies, id) {
+			continue
+		}
+		if err := os.RemoveAll(d); err != nil {
+			n.log.Error("deleting a copy", "service", id, "err", err)
+		}
+	}
+}
+
+// -------------------------------------------------------------------- owner
+
+// sender copies the data of one service to its standby.
+type sender struct {
+	n    *Node
+	id   string
+	next time.Duration
+	// there is what the standby has, nil when that is not known; base is the
+	// name of it.
+	there map[string]entry
+	base  string
+	// read is what was read last: a file that looks the same has the same
+	// content.
+	read map[string]seenFile
+}
+
+type seenFile struct {
+	size, mtime, ctime int64
+	ino                uint64
+	sums               []blockSum
+	racy               bool
+}
+
+// Copy sends what is due. It returns when that has arrived.
+func (n *Node) Copy(ctx context.Context) {
+	n.mu.Lock()
+	cfg := n.cfg
+	var due []*sender
+	for _, s := range cfg.Services {
+		k := n.now[s.ID]
+		if s.Owner != cfg.Me || !s.Data || k.stopped || n.takenLocked(s) != nil {
+			continue
+		}
+		snd := n.senders[s.ID]
+		if snd == nil {
+			snd = &sender{n: n, id: s.ID}
+			n.senders[s.ID] = snd
+		}
+		if n.clock() >= snd.next {
+			due = append(due, snd)
+		}
+	}
+	n.mu.Unlock()
+	for _, snd := range due {
+		n.mu.Lock()
+		s, _, ok := n.service(snd.id)
+		to, found := n.machine(s.Standby)
+		n.mu.Unlock()
+		if !ok || !found {
+			continue
+		}
+		began := n.clock()
+		at, err := snd.once(ctx, s, to)
+		n.mu.Lock()
+		if cur, k, ok := n.service(snd.id); ok && cur.Epoch == s.Epoch {
+			k.copyError = ""
+			if err != nil {
+				k.copyError = err.Error()
+			} else {
+				k.copyAt = at.UTC()
+			}
+		}
+		// Three times in what may be lost, but not all the time.
+		took := n.clock() - began
+		snd.next = began + max(copyEvery, time.Duration(s.LossSeconds)*time.Second/3, 4*took)
+		n.mu.Unlock()
+	}
+}
+
+var errEnded = errors.New("the other server ended it")
+
+func (c *sender) once(ctx context.Context, s Service, to Machine) (at time.Time, err error) {
+	defer func() {
+		if err != nil {
+			c.there = nil // ask what arrived
+		}
+	}()
+	if c.there == nil {
+		var ix index
+		if err := c.n.peers.Call(ctx, to, "index", ballot{Ref{s.ID, s.Epoch}, s.Owner}, &ix); err != nil {
+			return at, fmt.Errorf("%s: %w", to.Name, err)
+		}
+		c.base, c.there = ix.ID, map[string]entry{}
+		for _, e := range ix.Entries {
+			c.there[e.Path] = e
+		}
+	}
+	id := randomID()
+	pr, pw := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		var w error
+		at, w = c.write(ctx, pw, id)
+		pw.CloseWithError(w)
+		done <- w
+	}()
+	err = c.n.peers.Send(ctx, to, s.Owner, s.ID, s.Epoch, pr)
+	pr.CloseWithError(errEnded)
+	werr := <-done
+	if err == nil {
+		err = werr
+	} else if werr != nil && !errors.Is(werr, errEnded) {
+		err = werr
+	} else {
+		err = fmt.Errorf("%s: %w", to.Name, err)
+	}
+	if err == nil {
+		c.base = id
+	}
+	return at, err
+}
+
+// write puts a journal together that brings the standby from what it has to
+// what is here now.
+func (c *sender) write(ctx context.Context, w io.Writer, id string) (time.Time, error) {
+	dir := c.n.dataDir(c.id)
+	enc := gob.NewEncoder(w)
+	if err := enc.Encode(record{Begin: &begin{Base: c.base}}); err != nil {
+		return time.Time{}, err
+	}
+	at, wall := c.n.clock(), c.n.wall()
+	changed, err := c.scan(ctx, dir, false, func(r record) error { return enc.Encode(r) })
+	if err != nil {
+		return time.Time{}, err
+	}
+	if changed && c.n.host.Active(c.id) {
+		// What is written while it stands still goes out afterwards.
+		spool, err := os.CreateTemp(c.n.dirs.Agent, "copy-*")
+		if err != nil {
+			return time.Time{}, err
+		}
+		defer os.Remove(spool.Name())
+		defer spool.Close()
+		buf := bufio.NewWriterSize(spool, 1<<20)
+		type step struct {
+			record
+			size int // of the block's data
+		}
+		var steps []step
+		if at, wall, err = c.frozen(ctx, dir, func(r record) error {
+			size := 0
+			if r.Block != nil {
+				size = len(r.Block.Data)
+				if _, err := buf.Write(r.Block.Data); err != nil {
+					return err
+				}
+				r.Block.Data = nil // read back below
+			}
+			steps = append(steps, step{r, size})
+			return nil
+		}); err != nil {
+			return time.Time{}, err
+		}
+		if err := buf.Flush(); err != nil {
+			return time.Time{}, err
+		}
+		if _, err := spool.Seek(0, io.SeekStart); err != nil {
+			return time.Time{}, err
+		}
+		in := bufio.NewReaderSize(spool, 1<<20)
+		for _, r := range steps {
+			if r.Block != nil {
+				r.Block.Data = make([]byte, r.size)
+				if _, err := io.ReadFull(in, r.Block.Data); err != nil {
+					return time.Time{}, err
+				}
+			}
+			if err := enc.Encode(r.record); err != nil {
+				return time.Time{}, err
+			}
+		}
+	} else if changed {
+		// It does not run, so nothing writes: a second look sees the end.
+		at, wall = c.n.clock(), c.n.wall()
+		if _, err := c.scan(ctx, dir, true, func(r record) error { return enc.Encode(r) }); err != nil {
+			return time.Time{}, err
+		}
+	}
+	return wall, enc.Encode(record{End: &end{ID: id, Age: c.n.clock() - at}})
+}
+
+// frozen scans while the service stands still.
+func (c *sender) frozen(ctx context.Context, dir string, emit func(record) error) (at time.Duration, wall time.Time, err error) {
+	ctx, cancel := context.WithTimeout(ctx, freezeMost)
+	defer cancel()
+	// Whatever happens to the reading, it goes on after that time.
+	guard := time.AfterFunc(freezeMost+time.Second, func() { _ = c.n.host.Thaw(c.id) })
+	defer guard.Stop()
+	defer func() {
+		if terr := c.n.host.Thaw(c.id); terr != nil && err == nil {
+			err = terr
+		}
+	}()
+	if err := c.n.host.Freeze(c.id); err != nil {
+		return 0, wall, fmt.Errorf("holding the service for a moment: %w", err)
+	}
+	at, wall = c.n.clock(), c.n.wall()
+	if _, err = c.scan(ctx, dir, true, emit); errors.Is(err, context.DeadlineExceeded) {
+		err = fmt.Errorf("so much of its data changes at a time that it would have to stand still for more than %s for a copy", freezeMost)
+	}
+	if err == nil && ctx.Err() != nil {
+		err = errors.New("the server was too slow to copy its data at one moment")
+	}
+	return at, wall, err
+}
+
+// scan emits what differs from what the standby has, and notes it as there.
+// last: nothing changes meanwhile, so what is gone can be dropped.
+func (c *sender) scan(ctx context.Context, dir string, last bool, emit func(record) error) (changed bool, err error) {
+	if c.read == nil {
+		c.read = map[string]seenFile{}
+	}
+	found := map[string]bool{}
+	started := time.Now()
+	tell := func(r record) error {
+		changed = true
+		return emit(r)
+	}
+	err = walk(dir, func(p string, e entry) error {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		found[e.Path] = true
+		has, ok := c.there[e.Path]
+		if !e.file() {
+			if ok && has.sameMeta(e) {
+				return nil
+			}
+			c.there[e.Path] = e
+			return tell(record{Put: &e})
+		}
+		st, err := os.Lstat(p)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		sys := st.Sys().(*syscall.Stat_t)
+		f := seenFile{size: st.Size(), mtime: st.ModTime().UnixNano(), ctime: sys.Ctim.Nano(), ino: sys.Ino}
+		r, known := c.read[e.Path]
+		if known && ok && !r.racy && r.size == f.size && r.mtime == f.mtime && r.ctime == f.ctime && r.ino == f.ino && slices.Equal(has.Sums, r.sums) && has.metaOfFile(e) {
+			return nil
+		}
+		if !ok || !has.file() {
+			has = entry{}
+		}
+		// The file comes before its blocks, with the size it has now.
+		began := false
+		start := func() error {
+			if began {
+				return nil
+			}
+			began = true
+			head := e
+			return tell(record{Put: &head})
+		}
+		if !ok || !has.metaOfFile(e) {
+			if err := start(); err != nil {
+				return err
+			}
+		}
+		at := int64(0)
+		got, err := sums(p, func(i int, b []byte, sum blockSum) error {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			at += int64(len(b))
+			if i < len(has.Sums) && has.Sums[i] == sum {
+				return nil
+			}
+			if i >= len(has.Sums) && int64(i)*copyBlock >= has.Size && at <= e.Size && zero(b) {
+				return nil // a hole
+			}
+			if err := start(); err != nil {
+				return err
+			}
+			return tell(record{Block: &block{Path: e.Path, At: int64(i) * copyBlock, Data: bytes.Clone(b)}})
+		})
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil // the next look drops it
+		} else if err != nil {
+			return err
+		}
+		// It grew or shrank while it was read: the next look sees it again.
+		moved := at != e.Size
+		e.Sums = got
+		if moved {
+			// What the standby has now is as long as the longer of both.
+			e.Time, e.Size = -1, max(at, e.Size)
+		}
+		c.there[e.Path] = e
+		f.sums = got
+		f.racy = moved || started.Sub(st.ModTime()) < racy || started.Sub(time.Unix(0, f.ctime)) < racy
+		c.read[e.Path] = f
+		if moved {
+			changed = true
+		}
+		return nil
+	})
+	if err != nil {
+		return changed, err
+	}
+	for p := range c.read {
+		if !found[p] {
+			delete(c.read, p)
+		}
+	}
+	var gone []string
+	for p := range maps.Keys(c.there) {
+		if !found[p] {
+			gone = append(gone, p)
+		}
+	}
+	if len(gone) > 0 && !last {
+		return true, nil
+	}
+	slices.Sort(gone)
+	for _, p := range gone {
+		delete(c.there, p)
+		if err := tell(record{Drop: p}); err != nil {
+			return changed, err
+		}
+	}
+	return changed, nil
+}
+
+// metaOfFile compares all but the content and its time, which the standby does
+// not keep.
+func (e entry) metaOfFile(o entry) bool {
+	return e.Mode == o.Mode && e.UID == o.UID && e.GID == o.GID && e.Size == o.Size && e.Time != -1
+}
+
+func zero(b []byte) bool {
+	for _, x := range b {
+		if x != 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// sums reads a file block by block.
+func sums(path string, f func(i int, b []byte, sum blockSum) error) ([]blockSum, error) {
+	in, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer in.Close()
+	var out []blockSum
+	buf := make([]byte, copyBlock)
+	for i := 0; ; i++ {
+		k, err := io.ReadFull(in, buf)
+		if k > 0 {
+			sum := sumOf(buf[:k])
+			if err := f(i, buf[:k], sum); err != nil {
+				return nil, err
+			}
+			out = append(out, sum)
+		}
+		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+			return out, nil
+		} else if err != nil {
+			return nil, err
+		}
+	}
+}
+
+// walk visits what is in dir, a directory before what is in it, and dir itself
+// as ".". Sockets, pipes and devices are nothing that could be copied.
+func walk(dir string, f func(path string, e entry) error) error {
+	return filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if errors.Is(err, fs.ErrNotExist) && p != dir {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		st, err := os.Lstat(p)
+		if errors.Is(err, fs.ErrNotExist) && p != dir {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		sys := st.Sys().(*syscall.Stat_t)
+		rel, err := filepath.Rel(dir, p)
+		if err != nil {
+			return err
+		}
+		e := entry{Path: rel, Mode: uint32(sys.Mode), UID: sys.Uid, GID: sys.Gid}
+		switch e.Mode & unix.S_IFMT {
+		case unix.S_IFREG:
+			e.Size = st.Size()
+		case unix.S_IFLNK:
+			if e.Link, err = os.Readlink(p); err != nil {
+				return nil
+			}
+		case unix.S_IFDIR:
+		default:
+			return nil
+		}
+		return f(p, e)
+	})
+}
