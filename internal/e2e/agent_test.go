@@ -133,7 +133,7 @@ galactus questions | grep -c "Which database" | sed 's/^/listed=/'
 	if qs := c.openQuestions(p.ID); len(qs) != 1 {
 		t.Fatalf("open questions before the session is closed: %s", mustJSON(qs))
 	}
-	c.want(200, "DELETE", "/sessions/"+se.ID, nil)
+	c.want(200, "POST", "/sessions/"+se.ID+"/close", nil)
 	c.call("GET", "/overview", nil, &ov)
 	if qs := c.openQuestions(p.ID); len(qs) != 0 || len(ov.Questions) != 0 {
 		t.Errorf("questions of a closed session: %s, in the overview %s", mustJSON(qs), mustJSON(ov.Questions))

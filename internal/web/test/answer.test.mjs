@@ -77,6 +77,7 @@ test('questions are read again when their session closes or their user is blocke
   assert.deepEqual(open(), ['h']);
 
   data.users.replace([{ id: 'u' }]);
+  await settle();
   left = [];
   data.users.replace([{ id: 'u', blocked: true }]);
   await settle();
