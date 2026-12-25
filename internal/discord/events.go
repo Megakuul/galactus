@@ -117,6 +117,21 @@ func (b *Bot) onClusters(ctx context.Context, all []core.ClusterView) {
 			b.log.Warn("kv put", "err", err)
 		}
 	}
+	for _, v := range core.TookOver(all, time.Now()) {
+		// Not what the notice about its server says below.
+		var at time.Time
+		if ok, err := b.kvGetJSON(ctx, nsTaken, v.ID, &at); err != nil || ok && at.Equal(v.Restored.At) {
+			continue
+		}
+		if err := b.kvPutJSON(ctx, nsTaken, v.ID, v.Restored.At); err != nil {
+			b.log.Warn("kv put", "err", err)
+			continue
+		}
+		if told[v.Restored.MachineID] == nil {
+			b.post(ctx, "taken:"+v.ID, outboxPost{Text: fmt.Sprintf("🔁 Server **%s** was lost. %s went on elsewhere with %s. What was written after that is lost.",
+				v.Restored.Machine, b.serviceName(ctx, v), v.Restored.Data(fmt.Sprintf("<t:%d:f>", v.Restored.Backup.Unix())))})
+		}
+	}
 	for id := range told {
 		if !core.ServerSettled(all, id) {
 			continue

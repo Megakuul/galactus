@@ -617,7 +617,9 @@ export const clusters = {
   setUpUpdates: (machineID) => once(`/clusters/machines/${e(machineID)}/updates`),
   removeMachine: (machineID) => del(`/clusters/machines/${e(machineID)}`),
   move: (serviceID, req) => create(`/clusters/services/${e(serviceID)}/move`, req),
-  setFailover: (serviceID, minutes) => put(`/clusters/services/${e(serviceID)}/failover`, { minutes }),
+  setFailover: (serviceID, choice) => put(`/clusters/services/${e(serviceID)}/failover`, choice),
+  /** An API token of the user's DNS provider; an empty provider takes it back. */
+  setDNS: (id, provider, token) => put(`/clusters/${e(id)}/dns`, { provider, token }),
   publish: (serviceID, on) => setting(`/clusters/services/${e(serviceID)}/publish`, { public: on }),
   /** Looks at a domain from outside; it can take most of a minute. */
   check: (serviceID, domain, o) => again(`/clusters/services/${e(serviceID)}/check`, { domain }, o),

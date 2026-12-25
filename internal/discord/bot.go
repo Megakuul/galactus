@@ -67,6 +67,7 @@ const (
 	nsQuietQueue    = "discord.quiet_queue"      // question ID -> time queued (RFC3339)
 	nsReminder      = "discord.reminder"         // ID -> reminder JSON
 	nsServer        = "discord.lost_server"      // cluster machine ID -> serverPost JSON
+	nsTaken         = "discord.taken_over"       // service ID -> when a server went on with it, of those told
 )
 
 // Keys in nsMeta.

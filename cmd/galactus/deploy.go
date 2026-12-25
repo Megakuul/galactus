@@ -102,6 +102,9 @@ func (a *app) cmdClusters(args []string) int {
 		fmt.Fprintf(tw, "%s\t%d of %d\t%s\t%s\n", c.Name, up, len(c.Machines), running, backup)
 		for _, s := range c.Services {
 			services = append(services, strings.TrimSpace(fmt.Sprintf("%s: %s on %s, %s %s", c.Name, s.Name, orDash(s.Machine), orDash(string(s.State)), strings.Join(append(nonEmptyLines(s.URL), s.Domains...), " "))))
+			if s.IfLost != "" {
+				services = append(services, "  if its server dies: "+oneLine(s.IfLost))
+			}
 			if s.Error != "" {
 				notes = append(notes, fmt.Sprintf("%s: %s could not be moved: %s", c.Name, s.Name, oneLine(s.Error)))
 			}

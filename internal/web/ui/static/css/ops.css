@@ -412,6 +412,8 @@ a.dp-who { color: var(--accent); }
 .dp-access[hidden] { display: none; }
 .dp-failover { flex-wrap: wrap; }
 .dp-failover > .grow { flex: 1 1 12rem; }
+.dp-lost { flex: 1 0 100%; margin: 0; color: var(--text-2); }
+.dp-lost[data-tone=warning], .dns-kept[data-tone=warning] { color: var(--warn); }
 .dp-failover > select { flex: 0 1 auto; width: auto; min-width: 0; max-width: 100%; }
 .dp-access > .grow { display: flex; flex-wrap: wrap; gap: 0 var(--s-2); }
 .dp-dep-err { color: var(--danger); min-width: 0; overflow-wrap: anywhere; }

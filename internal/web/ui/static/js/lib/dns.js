@@ -51,3 +51,18 @@ export function domainStatus(d, machines, records) {
       return { pill: ['not known', 'muted'], why: `It could not be checked${d.error ? `: ${d.error}` : ''}.`, records: should };
   }
 }
+
+/** The DNS providers whose records Galactus can keep, as internal/dnsapi. */
+export const DNS_PROVIDERS = [
+  { id: 'cloudflare', name: 'Cloudflare', how: 'In Cloudflare: My Profile, API Tokens, Create Token, template "Edit zone DNS", for the zone of your domain only.' },
+  { id: 'hetzner', name: 'Hetzner', how: 'In the Hetzner Console, open the project that has the DNS zone: Security, API tokens, a token with read and write access. It opens everything in that project, so a project of its own for the zone is safer.' },
+];
+
+/** How the records are kept: {text, tone, lines}, from Cluster.dns. */
+export function keeperState(dns) {
+  if (!dns) return { text: 'You change these records yourself. When a server dies, visitors who get its address have to try again until you take it out.', tone: 'muted', lines: [] };
+  const name = DNS_PROVIDERS.find((p) => p.id === dns.provider)?.name || dns.provider;
+  const lines = (dns.trouble || []).map((t) => (t.domain ? `${t.domain}: ${t.error}` : t.error));
+  if (lines.length) return { text: `Galactus keeps these records up to date at ${name}, except for:`, tone: 'warning', lines };
+  return { text: dns.working ? `Galactus keeps these records up to date at ${name}: a server that dies is taken out.` : `Galactus is comparing these records at ${name}.`, tone: 'ok', lines };
+}

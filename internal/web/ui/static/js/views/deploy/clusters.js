@@ -9,7 +9,7 @@ import { scope } from '../../core/store.js';
 import { sheet, confirm, menu, busy, button, iconButton, select, toggle, setting, field, note, tag, pill, meter, progress, toast, toastError, statePill, timeEl, section, skeleton, empty, errorBox, gate } from '../../ui/kit.js';
 import { outputBlock } from '../../ui/content.js';
 import { fmtBytes, fmtDuration, fmtTime, plural, shortCommit } from '../../lib/format.js';
-import { reserved, byProject, rollbackCommit, machineState, updateState, lossState, serviceState, restoreView, restoring, outlook, failoverChoices, nameProblem, domainOf, domainProblem } from '../../lib/cluster.js';
+import { reserved, byProject, rollbackCommit, machineState, updateState, lossState, serviceState, restoreView, restoring, outlook, failoverChoice, failoverChoices, failoverRequest, ifLost, nameProblem, domainOf, domainProblem } from '../../lib/cluster.js';
 import { hostProblem, loginOf } from '../../lib/machine.js';
 import { installList, openMachineInstall } from '../machine.js';
 import { deploymentPath, inProgress, loadError, openDeploySheet, passkeyHint, rollback, textInput, checkedField } from './shared.js';
@@ -340,18 +340,26 @@ async function publish(v, on, input) {
 
 /** Chooses what becomes of a service with data when its server is lost. */
 async function setFailover(v, input) {
-  const minutes = Number(input.value);
+  const choice = input.value;
   const label = input.selectedOptions[0].label;
-  input.value = String(v.failover_minutes || 0); // until it is so
-  if (minutes && !v.failover_minutes && !(await confirm({
+  input.value = failoverChoice(v); // until it is so
+  const [how] = choice.split(':');
+  if (how !== 'wait' && failoverChoice(v).split(':')[0] !== how && !(await confirm(how === 'copy' ? {
+    title: `Keep a copy of ${v.name} on a second server?`,
+    message: `Its data is copied to another server all the time. If ${machineName(v)} dies, ${v.name} goes on there after about 4 minutes, without you.`,
+    detail: h('div', { class: 'dp-form' }, note('What was written after the last copy is lost then, also if the server comes back. If the copy is older than you allow, it waits for you instead.', { tone: 'warning', icon: 'alert' }),
+      note('A server that is cut off from the others stops the service, because another one may have it. With two servers that also happens when one of them and Galactus are away at the same time; with three, when two servers are.', { icon: 'alert' }),
+      h('p', { class: 'muted small' }, 'The copy needs as much disk space again on the second server, and every few seconds a short pause of the service, mostly far below a second.'), passkeyHint()),
+    confirmLabel: 'Keep a copy',
+  } : {
     title: `Start ${v.name} from a backup by itself?`,
-    message: `If ${machineName(v)} does not answer for the time you chose, ${v.name} starts on another server with the data of its latest backup.`,
+    message: `If ${machineName(v)} does not answer for the time you chose, ${v.name} starts on another server with the data of its latest backup. Galactus has to be up for that.`,
     detail: h('div', { class: 'dp-form' }, note('Everything written since that backup is lost, also if the server comes back later. If the server is only cut off from Galactus, both run until it is reached again.', { tone: 'warning', icon: 'alert' }),
       h('p', { class: 'muted small' }, 'Frequent backups keep the loss small: Settings, Backups.'), passkeyHint()),
     confirmLabel: 'Start by itself',
   }))) return;
   input.disabled = true;
-  await act(() => api.clusters.setFailover(v.id, minutes), `${v.name}: ${label}`);
+  await act(() => api.clusters.setFailover(v.id, failoverRequest(choice)), `${v.name}: ${label}`);
   input.disabled = false;
 }
 
@@ -378,7 +386,7 @@ function serviceRow() {
   el.update = (next) => {
     v = next;
     domains.update(v);
-    const s = JSON.stringify([v.name, v.state, v.moving, v.machine_id, machineName(v), v.spec, v.url, v.published, v.move_error, v.waiting, v.failover_minutes, v.failover_at, v.last_backup, v.restored, v.restore]);
+    const s = JSON.stringify([v.name, v.state, v.moving, v.machine_id, machineName(v), v.spec, v.url, v.published, v.move_error, v.waiting, v.failover_minutes, v.failover_loss_minutes, v.if_lost, v.copy_problem, v.failover_at, v.last_backup, v.restored, v.restore]);
     if (s === sig) return;
     sig = s;
     mount(top, h('span', { class: 'dp-dep-name truncate grow' }, v.name), pill(...serviceState(v)), more);
@@ -388,13 +396,13 @@ function serviceRow() {
     open.input.checked = !!v.published;
     open.input.setAttribute('aria-label', `Public: everyone can open ${v.name}`);
     mount(access, h('div', { class: 'grow' }, h('b', null, 'Public'), h('span', { class: 'muted' }, v.published ? 'Everyone can open the address' : 'The address needs a Galactus login')), open);
-    failover.hidden = !v.spec.persistent;
-    if (v.spec.persistent) {
-      const set = v.failover_minutes || 0;
-      const pick = select(failoverChoices(set), String(set), { 'aria-label': `If the server of ${v.name} dies`, onchange: () => setFailover(v, pick) });
-      mount(failover, h('div', { class: 'grow' }, h('b', null, 'If its server dies'),
-        h('span', { class: 'muted' }, v.last_backup ? timeEl(v.last_backup, { prefix: 'latest backup ' }) : 'there is no backup yet', set ? '; what was written since is lost' : '')), pick);
-    }
+    const lost = ifLost(v);
+    failover.hidden = !v.spec.persistent && !lost;
+    const choice = failoverChoice(v);
+    const pick = v.spec.persistent ? select(failoverChoices(v), choice, { 'aria-label': `If the server of ${v.name} dies`, onchange: () => setFailover(v, pick) }) : null;
+    mount(failover, h('div', { class: 'grow' }, h('b', null, 'If its server dies'),
+      v.spec.persistent && !choice.startsWith('copy') ? h('span', { class: 'muted' }, v.last_backup ? timeEl(v.last_backup, { prefix: 'latest backup ' }) : 'there is no backup yet') : null), pick,
+    lost ? h('p', { class: 'dp-lost', dataset: { tone: lost.tone } }, lost.text) : null);
     const back = restoreView(v);
     restore.hidden = !back;
     if (back) {
@@ -404,9 +412,10 @@ function serviceRow() {
       button(back.running ? 'Watch' : 'Details', { size: 'sm', kind: 'ghost', onclick: () => openRestore(v.id) })), back.running ? progress(null) : null);
     }
     const r = v.restored;
-    state.hidden = !(v.failover_at || r);
-    state.textContent = v.failover_at ? `${machineName(v)} does not answer. ${v.name} ${outlook(v)}.`
-      : r ? `${r.machine} was lost. Since ${fmtTime(r.at)} this runs with the backup of ${fmtTime(r.backup)}; what was written there after it is lost.` : '';
+    const waits = v.failover_at || (v.waiting && v.copy_problem);
+    state.hidden = !(waits || r);
+    state.textContent = waits ? `${machineName(v)} does not answer. ${v.name} ${outlook(v)}.`
+      : r ? `${r.machine} was lost. Since ${fmtTime(r.at)} this runs with the ${r.copy ? 'copy of its data' : 'backup'} of ${fmtTime(r.backup)}; what was written there after it is lost.` : '';
     problem.hidden = !v.move_error;
     problem.textContent = v.move_error ? `It could not be moved: ${v.move_error}` : '';
   };

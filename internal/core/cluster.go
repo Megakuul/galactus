@@ -445,6 +445,20 @@ func FailedOver(all []ClusterView, machineID string) []ClusterService {
 	return out
 }
 
+// TookOver lists the services that a server went on with by itself, with the
+// copy of their data, in the last day.
+func TookOver(all []ClusterView, now time.Time) []ClusterService {
+	var out []ClusterService
+	for _, c := range all {
+		for _, v := range c.Services {
+			if v.Restored != nil && v.Restored.Copy && now.Sub(v.Restored.At) < 24*time.Hour {
+				out = append(out, v)
+			}
+		}
+	}
+	return out
+}
+
 // Outlook says what becomes of a service that waits because its machine is
 // gone, to follow its name.
 func (v ClusterService) Outlook(now time.Time) string {

@@ -2269,6 +2269,14 @@ func TestClusters(t *testing.T) {
 	h.want(200, "PUT", "/clusters/services/svc-orbit-sync/failover", obj{"minutes": 15}, nil)
 	h.want(400, "PUT", "/clusters/services/svc-orbit-sync/failover", obj{"minutes": 1}, nil)
 	h.want(400, "PUT", "/clusters/services/svc-orbit-web/failover", obj{"minutes": 15}, nil)
+	h.want(400, "PUT", "/clusters/services/svc-orbit-sync/failover", obj{"minutes": 15, "loss_minutes": 1}, nil)
+	h.want(200, "PUT", "/clusters/services/svc-orbit-sync/failover", obj{"loss_minutes": 1}, nil)
+	h.want(400, "PUT", "/clusters/cluster/dns", obj{"provider": "nobody", "token": "x"}, nil)
+	h.want(200, "PUT", "/clusters/cluster/dns", obj{"provider": "hetzner", "token": "x"}, nil)
+	if v := all()["hetzer"]; v.DNS == nil || v.Services[0].IfLost == nil && v.Services[1].IfLost == nil {
+		t.Errorf("failover: %+v", v)
+	}
+	h.want(200, "PUT", "/clusters/cluster/dns", obj{"provider": ""}, nil)
 	h.want(409, "GET", "/clusters/services/svc-orbit-sync/logs", nil, nil)
 	h.want(200, "GET", "/clusters/services/svc-orbit-web/logs?lines=5", nil, nil)
 

@@ -4,8 +4,9 @@
 import { h, mount } from '../../core/dom.js';
 import * as api from '../../core/api.js';
 import * as data from '../../core/data.js';
-import { button, copyButton, errorBox, note, pill, section, skeleton, timeEl } from '../../ui/kit.js';
-import { domainStatus, everyServer } from '../../lib/dns.js';
+import { button, busy, copyButton, errorBox, field, note, pill, section, select, sheet, skeleton, timeEl, toast } from '../../ui/kit.js';
+import { DNS_PROVIDERS, domainStatus, everyServer, keeperState } from '../../lib/dns.js';
+import { passkeyHint, textInput } from './shared.js';
 
 const value = (text, label) => h('span', { class: 'dns-value' }, h('code', null, text), copyButton(text, label));
 
@@ -17,12 +18,43 @@ function rows(name, records, status) {
     h('td', { class: 'dns-state' }, i === 0 ? status : null)));
 }
 
+/** Asks for access to the DNS provider, or takes it back. */
+function openKeeper(cluster) {
+  return sheet({ title: 'Keep the DNS records up to date' }, (close) => {
+    const provider = select(DNS_PROVIDERS.map((p) => ({ value: p.id, label: p.name })), cluster.dns?.provider || DNS_PROVIDERS[0].id, { onchange: () => say() });
+    const token = textInput({ class: 'input mono', type: 'password', autocomplete: 'off', placeholder: cluster.dns ? 'a new token' : '' });
+    const how = h('p', { class: 'muted small' });
+    const say = () => { how.textContent = DNS_PROVIDERS.find((p) => p.id === provider.value).how; };
+    say();
+    const err = h('div');
+    const go = button('Save', { kind: 'primary' });
+    const save = (id, value, done) => async () => {
+      await api.clusters.setDNS(cluster.id, id, value);
+      await data.refresh('clusters');
+      toast(done, { tone: 'ok' });
+      close();
+    };
+    go.addEventListener('click', () => busy(go, save(provider.value, token.value.trim(), 'Galactus keeps the DNS records up to date'), err));
+    const off = cluster.dns ? button('Stop', { kind: 'ghost', onclick: () => busy(off, save('', '', 'You look after the DNS records yourself'), err) }) : null;
+    return {
+      body: h('div', { class: 'dp-form' },
+        h('p', { class: 'muted' }, 'When a server of the cluster dies, its address is taken out of the records of your domains, and put back when it answers again. While Galactus is away, the servers do that themselves.'),
+        field('Where the domain is managed', provider), field('API token', token), how,
+        h('p', { class: 'muted small' }, 'The token is kept on the Galactus server and on the servers of this cluster, readable for root only. Names that lead anywhere else are never touched, and none is created.'),
+        cluster.dns ? null : passkeyHint(), err),
+      foot: [off, button('Cancel', { kind: 'ghost', onclick: () => close() }), go],
+    };
+  });
+}
+
 /** `el.update(cluster)` looks again when its servers or domains changed. */
 export function dnsSection(s, id) {
   const again = button('Check again', { icon: 'refresh', size: 'sm', onclick: () => load() });
-  const el = section('DNS records', { actions: again });
+  const keep = button('Keep them up to date…', { icon: 'refresh', size: 'sm', onclick: () => openKeeper(cluster) });
+  const el = section('DNS records', { actions: [keep, again] });
+  const kept = h('div');
   const out = h('div');
-  el.append(out);
+  el.append(kept, out);
   let cluster = null;
   let dns = null;
   let at = '';
@@ -73,6 +105,8 @@ export function dnsSection(s, id) {
   el.update = (c) => {
     cluster = c;
     if (!c.machines.length) return;
+    const st = keeperState(c.dns);
+    mount(kept, h('p', { class: 'muted small dns-kept', dataset: { tone: st.tone } }, st.text), st.lines.length ? note(h('div', { class: 'dp-form' }, st.lines.map((l) => h('span', null, l))), { tone: 'warning', icon: 'alert' }) : null);
     const now = JSON.stringify([c.domain, c.machines.map((m) => [m.id, m.name, m.host, m.reachable, m.drained]), c.services.map((v) => [v.project_id, v.spec.domains])]);
     if (now === asked) return;
     asked = now;

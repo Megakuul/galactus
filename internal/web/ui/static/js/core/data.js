@@ -517,7 +517,7 @@ export function takeClusters(list) {
   const restored = loaded('clusters') ? restoresEnded(clusters.value, list) : [];
   clusters.replace(list);
   for (const v of moved) {
-    notify({ id: `restored:${v.id}:${v.restored.at}`, kind: 'deployment', title: `${projectName(v.project_id)}: ${v.name} runs from a backup`, body: `Its server ${v.restored.machine} was lost. It has the data of ${fmtTime(v.restored.backup)}; what was written there since is lost.`, url: clusterPath(v.cluster_id), tone: 'warning' });
+    notify({ id: `restored:${v.id}:${v.restored.at}`, kind: 'deployment', title: `${projectName(v.project_id)}: ${v.name} runs from ${v.restored.copy ? 'a copy' : 'a backup'}`, body: `Its server ${v.restored.machine} was lost. It has the data of ${fmtTime(v.restored.backup)}; what was written there since is lost.`, url: clusterPath(v.cluster_id), tone: 'warning' });
   }
   for (const v of restored) {
     const r = restoreView(v);
