@@ -136,6 +136,8 @@ func (r *sshRemote) stop(ctx context.Context, t clusterMachine, deployID string,
 	if !idRE.MatchString(deployID) {
 		return fmt.Errorf("invalid deployment id %q", deployID)
 	}
+	// Its own shell must not carry the mark, or it finds itself forever.
+	ctx = withMark(ctx, "")
 	script := `set -u
 M=` + shellQuote(markVar+"="+deployID) + `
 i=0; quiet=0; sig=INT
