@@ -536,8 +536,11 @@ func (a *fakeAccounts) ReportUsage(_ context.Context, id string, u core.Usage) e
 	if !u.WeeklyResets.IsZero() {
 		acc.Usage.WeeklyResets = u.WeeklyResets
 	}
+	if !u.WorkedSince.IsZero() {
+		acc.Usage.LimitedUntil = time.Time{}
+	}
 	if !u.LimitedUntil.IsZero() {
-		acc.Usage.LimitedUntil = u.LimitedUntil
+		acc.Usage.LimitedUntil, acc.Usage.LimitedAt = u.LimitedUntil, time.Now()
 	}
 	a.accounts[id] = acc
 	a.reports[id] = append(a.reports[id], u)

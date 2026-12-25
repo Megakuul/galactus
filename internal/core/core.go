@@ -240,7 +240,7 @@ type Account struct {
 	Disabled  bool   `json:"disabled"`
 	// KeepWindow: start the next usage window as soon as the last one ended,
 	// with one tiny request, so that its reset is not put off until somebody
-	// needs the account. Off unless the owner turns it on.
+	// needs the account. On at first where Galactus can do it (Claude).
 	KeepWindow bool `json:"keep_window"`
 	// Headroom is the part of every usage limit of the account, in percent,
 	// that Galactus leaves to its owner: at 20 a limit counts as reached at
@@ -358,7 +358,12 @@ type Usage struct {
 	NoWeekly bool `json:"no_weekly,omitempty"`
 	// LimitedUntil is set when the provider reported a hard limit.
 	LimitedUntil time.Time `json:"limited_until"`
-	UpdatedAt    time.Time `json:"updated_at"`
+	// LimitedAt is when that report came in; the pool fills it in.
+	LimitedAt time.Time `json:"limited_at,omitzero"`
+	// WorkedSince, only in a report: a turn that began then got its answers,
+	// so a limit reported before it is over.
+	WorkedSince time.Time `json:"-"`
+	UpdatedAt   time.Time `json:"updated_at"`
 	// ActiveSessions is filled in by the pool.
 	ActiveSessions int `json:"active_sessions"`
 }

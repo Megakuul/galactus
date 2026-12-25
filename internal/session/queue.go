@@ -182,7 +182,7 @@ func (r *run) next() (message, *turn, bool) {
 	}
 	r.queue = append(append([]message(nil), r.queue[:i]...), r.queue[i+1:]...)
 	r.saveQueueLocked()
-	t := &turn{interrupt: make(chan struct{}), ended: make(chan struct{})}
+	t := &turn{begun: time.Now(), interrupt: make(chan struct{}), ended: make(chan struct{})}
 	r.turn = t
 	r.waiting = false
 	return msg, t, true

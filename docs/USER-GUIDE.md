@@ -197,7 +197,7 @@ whole wait ahead when a long job uses it up. **Keep the 5-hour window
 running** on a Claude account's card starts the next window as soon as the
 last one ended: one request to Haiku of about 600 tokens, up to five times a
 day. By the time you need the account its window is well under way and resets
-sooner. It is off until you turn it on, does nothing while the week is used
+sooner. It is on until you turn it off, does nothing while the week is used
 up or a turn is running, and is not offered for Codex and Antigravity. While a
 window runs, the card says when it will be used up at the average pace so
 far, if that is before it resets.

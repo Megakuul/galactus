@@ -432,6 +432,51 @@ func TestReportUsageMerges(t *testing.T) {
 	}
 }
 
+// A limit ends before the time that was named when the account is seen to
+// work, or when a report from well after it shows room in both limits.
+func TestLimitEndsEarly(t *testing.T) {
+	ctx := context.Background()
+	for _, c := range []struct {
+		name  string
+		after time.Duration
+		u     core.Usage
+		ends  bool
+	}{
+		{"a turn begun after it worked", time.Minute, core.Usage{WindowPercent: -1, WeeklyPercent: -1, WorkedSince: t0.Add(time.Second)}, true},
+		{"a turn begun before it worked", time.Minute, core.Usage{WindowPercent: -1, WeeklyPercent: -1, WorkedSince: t0.Add(-time.Second)}, false},
+		{"room, reported later", 2 * time.Hour, core.Usage{WindowPercent: 10, WeeklyPercent: 20}, true},
+		{"room, but maybe from before", 10 * time.Minute, core.Usage{WindowPercent: 10, WeeklyPercent: 20}, false},
+		{"the week is full", 2 * time.Hour, core.Usage{WindowPercent: 10, WeeklyPercent: 97}, false},
+		{"nothing known of the week", 2 * time.Hour, core.Usage{WindowPercent: 10, WeeklyPercent: -1}, false},
+		{"a plan without a weekly limit", 2 * time.Hour, core.Usage{WindowPercent: 10, WeeklyPercent: -1, NoWeekly: true}, true},
+	} {
+		h := newHarness(t)
+		a, _ := h.p.Add(ctx, core.AgentClaude, "")
+		if err := h.p.ReportUsage(ctx, a.ID, core.Usage{WindowPercent: -1, WeeklyPercent: -1, LimitedUntil: t0.Add(20 * time.Hour)}); err != nil {
+			t.Fatal(err)
+		}
+		h.clk.set(t0.Add(c.after))
+		if err := h.p.ReportUsage(ctx, a.ID, c.u); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := h.p.Get(ctx, a.ID); got.Usage.LimitedUntil.IsZero() != c.ends {
+			t.Errorf("%s: %+v", c.name, got.Usage)
+		}
+	}
+}
+
+// Claude accounts keep their window running unless the user turns it off;
+// nothing is known about how to start one for the others.
+func TestNewAccountKeepsWindow(t *testing.T) {
+	h := newHarness(t)
+	for kind, want := range map[core.AgentKind]bool{core.AgentClaude: true, core.AgentCodex: false} {
+		a, err := h.p.Add(context.Background(), kind, "")
+		if err != nil || a.KeepWindow != want {
+			t.Errorf("%s: %v %v", kind, a.KeepWindow, err)
+		}
+	}
+}
+
 // A plan can lose a limit: a full report without it drops what was stored,
 // and the account is no longer held back by it.
 func TestReportDropsLimitThePlanLost(t *testing.T) {

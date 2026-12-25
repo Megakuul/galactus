@@ -180,7 +180,7 @@ func (m *Manager) continueLimited(now time.Time) {
 			continue
 		}
 		if now.Before(s.LimitedUntil) {
-			if !meta.HeadroomHeld || !m.headroomFreed(ctx, s, meta, now) {
+			if meta.HeadroomHeld && !m.headroomFreed(ctx, s, meta, now) || !meta.HeadroomHeld && !m.limitGone(ctx, s, now) {
 				continue
 			}
 			s.LimitedUntil = now
@@ -224,6 +224,46 @@ func (m *Manager) continueLimited(now time.Time) {
 			}
 		}
 	}
+}
+
+// accountWorked takes a limit off the account's record that a turn begun at
+// since has disproved, so that nothing waits for a reset that does not matter
+// any more.
+func (m *Manager) accountWorked(accountID string, since time.Time) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	a, err := m.deps.Accounts.Get(ctx, accountID)
+	if err != nil || a.Usage.LimitedUntil.IsZero() || !a.Usage.LimitedAt.Before(since) {
+		return
+	}
+	if err := m.deps.Accounts.ReportUsage(ctx, accountID, core.Usage{WindowPercent: -1, WeeklyPercent: -1, WorkedSince: since, UpdatedAt: a.Usage.UpdatedAt}); err != nil {
+		m.log.Warn("session: cannot take a limit off an account", "account", accountID, "err", err)
+	}
+}
+
+// limitGone reports whether a session that waits for a limit need not wait any
+// longer, because its account can be used again before the time that was named.
+func (m *Manager) limitGone(ctx context.Context, s core.Session, now time.Time) bool {
+	a, err := m.deps.Accounts.Get(ctx, s.AccountID)
+	if err != nil {
+		return false
+	}
+	if blocked, _ := a.Spendable(now).Blocked(now); blocked {
+		return false
+	}
+	r, err := m.active(ctx, s.ID)
+	if err != nil {
+		return false
+	}
+	r.stateMu.Lock()
+	defer r.stateMu.Unlock()
+	r.mu.Lock()
+	ok := !r.closed && r.turn == nil && r.s.State == core.SessionLimited
+	r.mu.Unlock()
+	if ok {
+		r.update(func(s *core.Session) { s.LimitedUntil = now })
+	}
+	return ok
 }
 
 // mayTry says whether a session whose limit has passed may try now:

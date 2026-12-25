@@ -31,6 +31,10 @@ const (
 	// automatic: each has to be merged with all the others.
 	maxPerProject = 3
 
+	// answerSoon is how long a session that stands still for an answer keeps
+	// its place: a user who is there answers within minutes.
+	answerSoon = 10 * time.Minute
+
 	// What a session needs of the machines to build and test without
 	// slowing the others down, and of the control plane for its agent.
 	coresPerSession = 2

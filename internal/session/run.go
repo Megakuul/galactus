@@ -67,6 +67,7 @@ type message struct {
 
 // turn is the turn in progress.
 type turn struct {
+	begun     time.Time
 	interrupt chan struct{} // closed to ask the turn to stop
 	once      sync.Once
 	ended     chan struct{} // closed when the turn is over
@@ -686,6 +687,9 @@ func (r *run) runTurn(t *turn, msg message) {
 	}
 	r.mu.Unlock()
 	r.m.proved(r.id, r.acct().ID, finished)
+	if finished {
+		r.m.accountWorked(r.acct().ID, t.begun)
+	}
 	r.autoPush()
 	if !msg.Auto {
 		r.m.suspect(judged{source: core.GuardSession, projectID: r.session().ProjectID, sessionID: r.id, author: msg.Author, text: msg.Text}, end.Refusal)

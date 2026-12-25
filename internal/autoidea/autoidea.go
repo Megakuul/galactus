@@ -259,9 +259,9 @@ func (s *Service) plan(ctx context.Context, set core.AutoIdeaSettings) (plan, er
 			continue
 		}
 		beside[x.ProjectID] = append(beside[x.ProjectID], x)
+		onAccount[x.AccountID]++ // the user's own work needs its share as well
 		if auto[x.ID] {
 			p.working++
-			onAccount[x.AccountID]++
 			inProject[x.ProjectID]++
 		}
 	}
@@ -370,11 +370,14 @@ func (s *Service) plan(ctx context.Context, set core.AutoIdeaSettings) (plan, er
 }
 
 // works reports whether a session occupies one of the parallel places. One
-// that waits for its limit to lift or for the user's next message does not.
+// that waits for its limit to lift or for the user does not: nobody may answer
+// before the morning.
 func works(x core.Session, now time.Time) bool {
 	switch x.State {
-	case core.SessionRunning, core.SessionWaiting:
+	case core.SessionRunning:
 		return true
+	case core.SessionWaiting:
+		return now.Sub(x.UpdatedAt) < answerSoon
 	case core.SessionIdle:
 		return x.QueuedMessages > 0 || now.Sub(x.CreatedAt) < settle
 	}
