@@ -1413,7 +1413,11 @@ beside the same tests on `main`: nothing else fails that does not fail there.
 
 ### 3D models from an image-to-3D service (D154): what was run
 
-- **Nothing against the real service:** there is no key. The adapter follows Tripo's
+- Real, 2026-12-25, on the server: first "no key is set"; then, with the owner's key,
+  Tripo took the key and an uploaded picture and refused the order: "Insufficient balance"
+  (its code 2010), which the command names. The console had only said "On": it now says
+  "No credit", when the key is saved and on the card (seen in Chromium against the demo).
+- **No real model yet:** the account has no credit. The rest of the adapter follows Tripo's
   documentation of 2026-12-25; its pages on errors and rate limits were not found.
 - Stand-in for the service (`internal/model3d`): an order with several views and with
   one, a service that is down for a while, the same order after a restart, the limit

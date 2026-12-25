@@ -344,7 +344,10 @@ function models3d(v, paint) {
     if (!(cents >= 1)) throw new Error('Enter how many dollars a month may cost.');
     const res = await api.integrations.setModels3D(req);
     key.value = '';
-    toast('key' in req ? `${m.service} connected` : 'Limit saved', { tone: 'ok' });
+    const now = res.models3d;
+    const empty = 'key' in req && now.balance_cents !== null && now.balance_cents < now.price_cents;
+    if (empty) toast(`The key works, but ${m.service} has no credit left for a model`, { tone: 'warning' });
+    else toast('key' in req ? `${m.service} connected` : 'Limit saved', { tone: 'ok' });
     paint(res);
   }, err);
   save.addEventListener('click', submit);
@@ -354,11 +357,15 @@ function models3d(v, paint) {
     if (!await confirm({ title: `Remove the ${m.service} key?`, message: 'Agents then build 3D objects in code again. Models that are made already stay in their projects.', confirmLabel: 'Remove key', danger: true })) return;
     busy(remove, async () => { paint(await api.integrations.setModels3D({ key: '' })); toast('Key removed', { tone: 'ok' }); }, err);
   });
-  const status = !m.key_set ? pill('Off', 'muted') : m.error ? pill('Not answering', 'warning') : pill('On', 'ok');
+  // The key alone makes no model: credit is bought at the service.
+  const broke = m.key_set && m.balance_cents !== null && m.balance_cents < m.price_cents;
+  const topUp = external('https://developers.tripo3d.ai/en/pricing', 'developers.tripo3d.ai');
+  const status = !m.key_set ? pill('Off', 'muted') : broke ? pill('No credit', 'warning') : m.error ? pill('Not answering', 'warning') : pill('On', 'ok');
   return card('3D models', 'image', status,
     h('p', { class: 'card-sub' }, `Agents have ${m.service} turn the picture you picked into a detailed 3D model with textures, for the main objects of games and scenes. Without a key they build them in code, which looks plainer.`),
     m.key_set ? h('p', { class: 'card-sub' }, [m.balance_cents === null ? null : `${usd(m.balance_cents)} of credit left · `, `${usd(m.spent_cents)} of ${usd(m.limit_cents)} spent this month · about ${usd(m.price_cents)} a model`]) : null,
     m.error ? note([`${m.service}: `, m.error], { tone: 'warning', icon: 'alert' }) : null,
+    broke ? note([`The key works, but the credit left is not enough for a model. Until you buy some at `, topUp, ', agents build 3D objects in code.'], { tone: 'warning', icon: 'alert' }) : null,
     m.key_set ? null : note(['Make an account at ', external('https://developers.tripo3d.ai/en/keys', 'developers.tripo3d.ai'), `, buy credit there (it is prepaid, there is no subscription) and create a key. A model costs about ${usd(m.price_cents)}.`], { icon: 'key' }),
     field('Key', key, 'Stored on the server, never shown again and never given to an agent.'),
     field('Limit a month, in US dollars', limit, 'Galactus orders nothing beyond it. It counts what administrators and maintainers have made; other users cannot spend it.'),

@@ -803,7 +803,8 @@ that turns pictures into detailed 3D models with textures: `galactus make3d`.
 It is off until an administrator enters a key under **Settings > Integrations >
 3D models**. The service built in is Tripo (developers.tripo3d.ai): prepaid from
 1 USD, no subscription, about 0.40 USD a model, up to 0.75 at the highest quality.
-Its terms let paying users sell the results. The pictures are sent to it. Agents
+The key alone is not enough: buy credit for the API at the same place, or the card says
+**No credit**. Its terms let paying users sell the results. The pictures are sent to it. Agents
 order nothing beyond the limit you set for a month (10 USD at first), a model is
 paid for once also when Galactus restarts meanwhile, and the agent names the
 price. If an order is cut off so that nobody can tell whether it was paid for, the

@@ -826,8 +826,8 @@ Let agents turn a picture into a detailed, textured 3D model with a dedicated im
 
 **Audit:** [x] Compared, and the owner asked which one, 2026-12-25 (D154). [b] `galactus
 make3d`, the key and the limit in Settings > Integrations, with the recommended service
-(Tripo); another choice needs its own adapter. [ ] The answer, the owner's account and key. [ ] The
-tank beside the one Opus builds in code from the same picture: needs the key.
+(Tripo). [x] The owner chose "Tripo", 2026-12-25. [x] The key, 2026-12-25: Tripo takes it. [ ] Credit there, asked for the same day. [ ] The
+tank beside the one Opus builds in code from the same picture: needs the credit.
 
 ### Written down as an idea, started 2026-12-25 (how an object moves)
 Show the building model how an object should move, not only how it looks. [...] 1. Key poses: for objects that move, generate a short series of pictures of the same object in its important moments, using the picture the user picked as the reference. For a tank, for example: standing, turret turned, gun recoiling after a shot, tilting over a bump, dust behind the tracks. Give them to the building model in order, each with a short note on what happens and roughly how long it takes. Discard pictures in which the object's design has changed. 2. Compare and correct: the building model renders its own animation as single frames at the same moments, compares them with the key poses and fixes the differences, with a sensible limit on rounds. 3. Video as an option: check whether a video model such as Google's Veo can be used with the user's existing Google subscription or Antigravity, and what it would cost. [...] Ask the user before anything costs extra. Use pictures sparingly [...]: only for objects whose movement matters. Try it for real with a moving tank, and show the key poses next to the finished animation.

@@ -126,7 +126,7 @@ project.
 - **Proof:** "Make a landing page": three pictures arrive as a question; the
   page looks like the one you picked.
 - **Built:** yes. **Stand-ins:** yes. **For real:** yes (2026-12-24), but not a
-  used-up quota, and no model from the image-to-3D service: it has no key yet.
+  used-up quota, and no model from the image-to-3D service: its account has no credit yet.
 
 ### R1.7 Nothing gets stuck unnoticed
 

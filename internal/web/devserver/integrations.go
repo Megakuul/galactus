@@ -22,8 +22,10 @@ type integrations struct {
 	name      string
 	email     string
 	assisted  bool
-	// 3D models: a key that starts with "bad" is refused.
+	// 3D models: a key that starts with "bad" is refused, one that starts
+	// with "empty" has no credit.
 	key3D   bool
+	empty3D bool
 	limit3D int
 	// Further tokens, and the commit identity of whoever the demo is.
 	accounts []core.GitHubAccount
@@ -69,6 +71,9 @@ func (s *server) integrationsView() obj {
 	models := obj{"service": "Tripo", "key_set": g.key3D, "limit_cents": g.limit3D, "spent_cents": 0, "price_cents": 40, "balance_cents": nil, "error": nil}
 	if g.key3D {
 		models["spent_cents"], models["balance_cents"] = 120, 1380
+		if g.empty3D {
+			models["spent_cents"], models["balance_cents"] = 0, 0
+		}
 	}
 	return obj{
 		"models3d": models,
@@ -153,6 +158,7 @@ func (s *server) integrationRoutes(api apiFunc) {
 			if strings.HasPrefix(*in.Key, "bad") {
 				return nil, invalid("Tripo: it refused: the key is not valid: Authentication failed")
 			}
+			s.integ.empty3D = strings.HasPrefix(*in.Key, "empty")
 			s.integ.key3D = strings.TrimSpace(*in.Key) != ""
 		}
 		return s.integrationsView(), nil
