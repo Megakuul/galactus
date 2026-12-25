@@ -806,7 +806,7 @@ allow it there, and it leads back. Agents then use the credits of your account a
 Tripo Studio (studio.tripo3d.ai), not the separate credit for Tripo's API. A model takes
 about 45 credits, up to 80 at the highest quality. **Tripo's free plan is not
 enough**: by its own list it takes one picture only and lets you download no model of the
-version used here. Galactus then orders from the front picture alone, and nothing more once
+version used here. Agents then order from the front picture alone, and nothing more once
 Tripo has refused a file, so that no further credits are lost; the card says so. With a paid
 plan the refused model is fetched after all, without paying again. Which rights you have in the results depends on your plan there. The pictures are
 sent to Tripo.

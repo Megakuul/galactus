@@ -11,7 +11,6 @@ import (
 	"math"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"time"
 )
@@ -75,31 +74,20 @@ func (s studioTask) String() string {
 	return string(b)
 }
 
-// Tripo publishes no codes for its refusals, so its words have to tell.
-var (
-	planText = regexp.MustCompile(`(?i)\bplans?\b|member|subscri|upgrade|premium|\btier\b|entitle`)
-	goneText = regexp.MustCompile(`(?i)not[ _]found|no longer|does not exist|deleted`)
-)
-
-// errSeveral: Tripo itself does not take several pictures from this account.
-var errSeveral = fmt.Errorf("%w several pictures", ErrRefused)
-
-// Start orders from all pictures. Tripo's free plan takes only one, and a
-// refused order costs nothing: then the front has to do. It does not for
-// any other reason, such as an argument: that is to be put right, not paid for.
+// Start orders from all pictures. An account that is not offered the tool for
+// several gets a model from the front alone. What Tripo refuses for any other
+// reason is not ordered otherwise: only its words tell why, and whoever asked
+// can read them.
 func (t *Studio) Start(ctx context.Context, token, id string, o Order) (task, note string, err error) {
 	task, err = t.order(ctx, token, id, o)
-	if !errors.Is(err, errSeveral) {
+	if len(o.Pictures) == 1 || !errors.Is(err, errNoTool) {
 		return task, "", err
 	}
 	o.Pictures = o.Pictures[:1]
-	task, ferr := t.order(ctx, token, id+"-front", o)
-	if errors.Is(ferr, ErrUnsure) || errors.Is(ferr, ErrBadToken) {
-		return "", "", ferr
-	} else if ferr != nil {
-		return "", "", fmt.Errorf("%w; and from the front picture alone: %w", err, ferr)
+	if task, err = t.order(ctx, token, id+"-front", o); err != nil {
+		return "", "", err
 	}
-	return task, "made from the front picture alone, because Tripo did not take several, as on its free plan: " + err.Error(), nil
+	return task, "made from the front picture alone, because Tripo offers this account no models from several (its free plan has none)", nil
 }
 
 func (t *Studio) order(ctx context.Context, token, id string, o Order) (string, error) {
@@ -107,16 +95,9 @@ func (t *Studio) order(ctx context.Context, token, id string, o Order) (string, 
 	if len(o.Pictures) > 1 {
 		name = "tripo_multiview_to_model"
 	}
-	// several marks a refusal that the front picture alone may get around.
-	several := func(err error) error {
-		if len(o.Pictures) > 1 && (errors.Is(err, errNoTool) || errors.Is(err, ErrRefused) && planText.MatchString(err.Error())) {
-			return fmt.Errorf("%w: %w", errSeveral, err)
-		}
-		return err
-	}
 	tl, err := t.mcp.tool(ctx, token, name)
 	if err != nil {
-		return "", several(certain(err))
+		return "", certain(err)
 	}
 	q := studioQuality[o.Quality]
 	fine := o.Quality != Qualities[0] // what is paid extra must arrive
@@ -156,7 +137,7 @@ func (t *Studio) order(ctx context.Context, token, id string, o Order) (string, 
 	}
 	out, err := t.mcp.call(ctx, token, name, args)
 	if err != nil {
-		return "", several(err)
+		return "", err
 	}
 	task := findString(out, "task_id")
 	if task == "" {
@@ -313,11 +294,8 @@ func (t *Studio) Task(ctx context.Context, token, task string) (Progress, error)
 	switch {
 	case errors.Is(err, ErrBadToken):
 		return p, err
-	case errors.Is(err, ErrRefused) && goneText.MatchString(err.Error()):
-		p.State, p.Message = Lost, "Tripo no longer has the model: "+err.Error()
-		return p, nil
 	case errors.Is(err, ErrRefused) && !errors.Is(err, errLater):
-		p.State, p.Percent, p.Message = Done, 100, "Tripo made a model and does not hand out its file: "+err.Error()+". Its free plan only lets models of older versions be downloaded, and few of them a month; a paid plan at studio.tripo3d.ai solves that, and the model is then fetched without paying again"
+		p.State, p.Percent, p.Message = Done, 100, "Tripo made a model and does not hand out its file: "+err.Error()+". Its free plan only lets models of older versions be downloaded, and few of them a month; a paid plan at studio.tripo3d.ai solves that, and the model is then fetched without paying again. If the model was deleted there, logging in anew under Settings > Integrations lets orders go on"
 		return p, nil
 	case err != nil:
 		return p, err

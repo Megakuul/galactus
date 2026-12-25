@@ -84,7 +84,8 @@ type Model struct {
 	// NoFile is why the service did not hand out the file of a model that was
 	// done, until it does.
 	NoFile string `json:"no_file,omitempty"`
-	// When it was last refused, and last handed out.
+	// When it was last refused, and first handed out
+	// since then.
 	NoFileAt time.Time `json:"no_file_at,omitzero"`
 	FileAt   time.Time `json:"file_at,omitzero"`
 
@@ -528,7 +529,10 @@ func (s *Service) refresh(ctx context.Context, m Model) (Model, Progress, error)
 	}
 	switch { // another try that is under way settles nothing
 	case p.URL != "":
-		m.NoFile, m.FileAt = "", s.now()
+		// A new address of what was handed out before proves nothing.
+		if m.NoFile != "" || m.FileAt.IsZero() {
+			m.NoFile, m.FileAt = "", s.now()
+		}
 	case p.State == Lost:
 		m.NoFile = ""
 	case p.State == Done:
@@ -608,7 +612,7 @@ func (s *Service) Status(ctx context.Context) (core.Models3DStatus, error) {
 	}
 	var last Model
 	for _, m := range all {
-		if m.CreatedAt.After(last.CreatedAt) {
+		if d := m.CreatedAt.Compare(last.CreatedAt); d > 0 || d == 0 && m.ID > last.ID {
 			last = m
 		}
 	}

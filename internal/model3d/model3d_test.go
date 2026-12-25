@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -356,7 +357,8 @@ func TestModelLimit(t *testing.T) {
 	s, f, set := newService(t)
 	now := time.Now().UTC()
 	now = time.Date(now.Year(), now.Month(), 27, 0, 0, 0, 0, time.UTC)
-	s.Now = func() time.Time { return now }
+	var tick atomic.Int64 // no two orders at the same time
+	s.Now = func() time.Time { return now.Add(time.Duration(tick.Add(1)) * time.Millisecond) }
 	set.limit = 90
 	for _, side := range []string{"a", "b", "c"} {
 		o := order("front")
@@ -374,12 +376,15 @@ func TestModelLimit(t *testing.T) {
 		t.Errorf("in the next month: %v", err)
 	}
 	// Several pictures are too many for the plan: the front has to do.
-	f.onlyOne, set.limit = "Membership required", 900
+	several := f.schemas["tripo_multiview_to_model"]
+	delete(f.schemas, "tripo_multiview_to_model")
+	s.Tools(ctx)
+	set.limit = 900
 	if m, err := s.Start(ctx, "p", "s", order("front", "left"), false); err != nil || !strings.Contains(m.Note, "front picture alone") || !strings.HasPrefix(f.orders[len(f.orders)-1], "tripo_image_to_model") {
 		t.Errorf("on the free plan: %+v %v", m, err)
 	}
 	// But nothing is paid for when it is Galactus that does not know the tool.
-	good := f.schemas["tripo_multiview_to_model"]
+	good := several
 	made := len(f.orders)
 	for _, schema := range []string{
 		`{"properties":{"images":{"type":"array"},` + wantsID + `}}`,
@@ -393,7 +398,7 @@ func TestModelLimit(t *testing.T) {
 	}
 	f.schemas["tripo_multiview_to_model"] = good
 	s.Tools(ctx)
-	for _, f.onlyOne = range []string{"Invalid arguments: front expected a file token", "The left picture shows another object", "Insufficient credits"} {
+	for _, f.onlyOne = range []string{"Invalid arguments: front expected a file token", "The left picture shows another object", "Insufficient credits", "Membership required", "Too many tasks for your plan"} {
 		if _, err := s.Start(ctx, "p", "s", order("front", "right"), false); err == nil || !strings.Contains(err.Error(), f.onlyOne) || len(f.orders) != made {
 			t.Errorf("%s: %v, %d orders", f.onlyOne, err, len(f.orders)-made)
 		}
@@ -449,11 +454,30 @@ func TestModelLimit(t *testing.T) {
 			t.Errorf("%s: %+v", name, got)
 		}
 	}
-	f.noExport = "model m1 not found"
-	if m, err := s.Start(ctx, "p", "s", order("front", "back", "right"), false); err != nil {
+	// A plan that has run out: whatever words refuse the file, and although an
+	// earlier model can be fetched again, nothing more is ordered.
+	first, err := s.Start(ctx, "p", "s", order("front", "left", "right"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first, err = s.Wait(ctx, "p", first.ID, time.Second); err != nil || first.State != Done || first.NoFile != "" {
+		t.Errorf("%+v %v", first, err)
+	}
+	f.noExport = "Active subscription not found, your plan no longer includes exports"
+	bad, err := s.Start(ctx, "p", "s", order("front", "back", "right"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bad, err = s.Wait(ctx, "p", bad.ID, time.Second); err != nil || bad.State != Done || bad.NoFile == "" {
+		t.Errorf("%+v %v", bad, err)
+	}
+	if rc, err := s.Open(ctx, "p", first.ID, false); err != nil {
 		t.Error(err)
-	} else if m, err = s.Wait(ctx, "p", m.ID, time.Second); err != nil || m.State != Lost || m.NoFile != "" {
-		t.Errorf("gone: %+v %v", m, err)
+	} else {
+		rc.Close()
+	}
+	if _, err := s.Start(ctx, "p", "s", order("front", "left", "back", "right"), false); !errors.Is(err, ErrUnavailable) || !strings.Contains(err.Error(), "subscription") {
+		t.Errorf("after an old file: %v", err)
 	}
 	f.noExport = ""
 	if err := s.SetLimit(0); !errors.Is(err, core.ErrInvalid) {
@@ -493,7 +517,10 @@ func TestModelFailures(t *testing.T) {
 	f.refuse = ""
 	// An order that is never answered may have cost something.
 	f.cut = 99
-	if _, err := s.Start(ctx, "p", "s", order("front"), false); !errors.Is(err, ErrUnsure) || len(f.orders) != 1 {
+	_, err := s.Start(ctx, "p", "s", order("front"), false)
+	f.mu.Lock() // the server may still be at it when the client has given up
+	f.mu.Unlock()
+	if !errors.Is(err, ErrUnsure) || len(f.orders) != 1 {
 		t.Errorf("cut off: %v, %d orders", err, len(f.orders))
 	}
 	f.cut = 0

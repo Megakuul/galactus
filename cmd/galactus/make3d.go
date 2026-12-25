@@ -31,12 +31,12 @@ Has a paid image-to-3D service turn pictures of ONE object into a textured 3D
 model: a GLB file with colour, metal, roughness and normal maps. Use it for the
 main objects of a game or 3D scene (the tank, the character, the creature),
 where fine detail and organic shapes matter and code comes out too plain.
-Build the rest in code as before: ground, walls, crates, whatever repeats or
-has to move in parts. It spends the credits of the user's own account there (Tripo
+Build the rest in code as before: ground, walls, crates, whatever repeats or has
+to move in parts. It spends the credits of the user's own account there (Tripo
 Studio), about 45 a model at standard quality, 70 at high, 80 at max: one model
 for each main object, not several to choose from. With Tripo's free plan several
-views are not taken, and the front alone is used; it also may not let the model be
-downloaded, and then nothing more is ordered.
+views are not taken: give it the front alone when it says so. That plan also may
+not let the model be downloaded, and then nothing more is ordered.
 
   1. The user has picked a picture (galactus imagine, galactus ask).
   2. The service wants the object alone, complete, on a plain background, not a
@@ -205,6 +205,10 @@ func (a *app) cmdMake3D(args []string) int {
 		}
 		if !errors.As(err, &we) {
 			fmt.Fprintln(a.stderr, "galactus make3d: it is not known whether the order was taken: run the same command again WITHOUT --again, which finds out and never pays twice")
+		}
+		if len(used) > 1 && we != nil && we.Code == wire.CodeUnavailable && strings.Contains(err.Error(), model3d.ErrRefused.Error()) {
+			fmt.Fprintf(a.stderr, "galactus make3d: %v\nNothing was ordered. If the service means that it takes only one picture from this account (Tripo's free plan), run it once with %s instead of --views, and tell the user. Otherwise put right what it names, or build the object in code and tell the user\n", err, pics["front"])
+			return wire.ExitUnavailable
 		}
 		return a.fail3D(err)
 	}

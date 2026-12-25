@@ -1442,7 +1442,7 @@ beside the same tests on `main`: nothing else fails that does not fail there.
   renewing; a login that ends, told once; orders with several views and with one into
   differently built schemas; a server that is down or cuts an order off (paid once); the
   same order after a restart; the limit and a new month; no credits, and a new login
-  after that; several views refused, so the front alone; an export that is refused, which stops
+  after that; no tool for several views, so the front alone; refusals for other reasons, which order nothing; an export that is refused, which stops
   further orders, and works later without another one; an argument nobody knows.
 - The command against a real agent API (`cmd/galactus/make3d_test.go`): no login, a
   file cut off and fetched again without a second order, the preview, wrong flags,
