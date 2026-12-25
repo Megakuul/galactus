@@ -654,3 +654,9 @@ moved by galactusd. A stateless service of a server that is gone moves by
 itself after three minutes; one with data waits for the owner. A first version
 of this request, with Pacemaker deciding on the servers and built on deployment
 targets, was finished on 2026-12-22 but not shipped: targets were removed.
+
+### Written down as an idea, started 2026-12-25 (questions of closed sessions)
+if a session gets closed or blocked questions should disappear from teh home screen
+
+**Audit:** [x] Questions of closed sessions, and of sessions whose user is
+blocked, are no longer listed (D123). What was tested is in `docs/STATUS.md`.

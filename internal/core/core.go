@@ -850,7 +850,10 @@ type Inbox interface {
 	// Wait blocks until the question is answered or ctx ends.
 	Wait(ctx context.Context, questionID string) (Question, error)
 	Answer(ctx context.Context, questionID, answer string) error
-	Open(ctx context.Context, projectID string) ([]Question, error) // "" = all
+	// Open lists the unanswered questions whose answer a session can still
+	// read: not those of a closed session (unless another continues it) or of
+	// one whose user is blocked. projectID "" = all.
+	Open(ctx context.Context, projectID string) ([]Question, error)
 	Get(ctx context.Context, questionID string) (Question, error)
 
 	AddIdea(ctx context.Context, idea Idea) (Idea, error)

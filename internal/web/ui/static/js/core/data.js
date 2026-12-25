@@ -298,6 +298,21 @@ const history = new Map();
 /** Bumped whenever any node's history grows; sparklines redraw on it. */
 export const loadTick = signal(0);
 
+// Which questions are open also depends on their sessions: the server leaves
+// out those of a closed session and of a blocked user. It is asked again when
+// that may have changed.
+let questionsTimer = null;
+function recheckQuestions() {
+  if (questionsTimer || resources.questions.state.value.status !== 'ready') return;
+  questionsTimer = setTimeout(() => { questionsTimer = null; refresh('questions'); }, 300);
+}
+let usersOff = null;
+users.subscribe((list) => {
+  const off = list.filter((u) => u.blocked || u.disabled).map((u) => u.id).sort().join();
+  if (usersOff !== null && off !== usersOff) recheckQuestions();
+  usersOff = off;
+});
+
 function recordLoad(n) {
   if (!n || !n.load) return;
   let h = history.get(n.id);
@@ -356,6 +371,8 @@ const loaded = (name) => resources[name].state.value.status === 'ready';
 sse.on('session.state', (s) => {
   const prev = sessions.get(s.id);
   sessions.upsert(s);
+  // Closed, stopped for a blocked user, or continued by another session.
+  if (prev ? prev.state !== s.state && (s.state === 'closed' || questions.value.some((q) => q.session_id === s.id)) : s.handoff_from) recheckQuestions();
   if (!prev || prev.state === s.state) return;
   const title = sessionTitle(s);
   const url = `/sessions/${s.id}`;
@@ -386,6 +403,7 @@ sse.on('account.login', (a) => {
 sse.on('guard', (r) => {
   const fresh = !guardReports.has(r.id) && isZeroTime(r.closed_at);
   guardReports.upsert(r);
+  recheckQuestions();
   if (stateOf('users').value.status === 'ready') refresh('users');
   if (fresh) notify({ id: `guard:${r.id}`, kind: 'guard', title: r.blocked ? `${r.user_name || 'Somebody'} was blocked` : 'The guard has a report', body: r.reason, url: '/settings#guard', tone: 'danger' });
 });

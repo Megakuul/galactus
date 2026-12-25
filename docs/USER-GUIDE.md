@@ -626,6 +626,12 @@ values you get buttons; free text always works. Agents are told to ask with
 agent that waits for an answer shows the session as **waiting**. Answering
 in the UI or on Discord unblocks it.
 
+When a session is closed, its open questions leave the inbox: nobody would read
+the answer. After a handoff they stay, because the new session goes on with
+them. The questions of a session whose user is blocked or disabled are hidden
+too, and come back when the user is let in again. On Discord the messages of
+such questions stay as they are.
+
 ### Choosing a look
 
 Ask for visuals, or for something that lives from its look ("a realistic tank

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -25,6 +26,10 @@ type Inbox struct {
 	store core.Store
 	bus   core.Bus
 	now   func() time.Time
+
+	// Barred reports whether a session must not work, because its user is
+	// blocked, disabled or removed. Set before use; nil bars none.
+	Barred func(ctx context.Context, sessionID string) bool
 
 	// mu makes "read the question, register as waiter" in Wait atomic with
 	// "persist the answer, wake waiters" in Answer, so an answer can never
@@ -148,8 +153,48 @@ func (b *Inbox) Answer(ctx context.Context, questionID, answer string) error {
 	return nil
 }
 
+// Open implements core.Inbox. Questions are left out by what their session is
+// now and not marked, so those of a blocked user return with the user.
 func (b *Inbox) Open(ctx context.Context, projectID string) ([]core.Question, error) {
-	return b.store.ListQuestions(ctx, projectID, true)
+	all, err := b.store.ListQuestions(ctx, projectID, true)
+	if err != nil || len(all) == 0 {
+		return all, err
+	}
+	sessions, err := b.store.ListSessions(ctx, projectID)
+	if err != nil {
+		return nil, fmt.Errorf("list sessions: %w", err)
+	}
+	asked := map[string]bool{}
+	for _, q := range all {
+		asked[q.SessionID] = true
+	}
+	from := make(map[string]string, len(sessions))
+	for _, s := range sessions {
+		from[s.ID] = s.HandoffFrom
+	}
+	// Who reads the answer: the session itself, or the one that continues it
+	// after handoffs.
+	read := map[string]bool{"": true}
+	for _, s := range sessions {
+		if s.State == core.SessionClosed {
+			continue
+		}
+		var line []string
+		seen := map[string]bool{}
+		for id := s.ID; id != "" && !seen[id]; id = from[id] {
+			seen[id] = true
+			if asked[id] {
+				line = append(line, id)
+			}
+		}
+		if len(line) == 0 || b.Barred != nil && b.Barred(ctx, s.ID) {
+			continue
+		}
+		for _, id := range line {
+			read[id] = true
+		}
+	}
+	return slices.DeleteFunc(all, func(q core.Question) bool { return !read[q.SessionID] }), nil
 }
 
 func (b *Inbox) Get(ctx context.Context, questionID string) (core.Question, error) {
