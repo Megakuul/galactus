@@ -546,7 +546,11 @@ func (ss *session) handleShip(w http.ResponseWriter, r *http.Request) {
 	var res wire.ShipResult
 	switch po := ss.srv.deps.Projects.(type) {
 	case deliverer:
-		res.Delivery, err = po.Deliver(r.Context(), ss.s.ProjectID, ss.s.Checkout(), ss.s.ID, req.Title, req.Body)
+		ctx := r.Context()
+		if m, ok := ss.checked().(memoryWriter); ok && m.MemoryOnly(ctx, ss.s.ID) {
+			ctx = core.WithMemoryOnly(ctx)
+		}
+		res.Delivery, err = po.Deliver(ctx, ss.s.ProjectID, ss.s.Checkout(), ss.s.ID, req.Title, req.Body)
 	default:
 		if !prMode {
 			writeUnavailable(w, "this control plane cannot push to the default branch; the project would have to use pull requests")
@@ -565,6 +569,12 @@ func (ss *session) handleShip(w http.ResponseWriter, r *http.Request) {
 		res.Number, res.Title = res.PR.Number, res.PR.Title
 	}
 	writeJSON(w, res)
+}
+
+// memoryWriter (*session.Manager has it) tells the sessions that only write a
+// project's missing memory files.
+type memoryWriter interface {
+	MemoryOnly(ctx context.Context, sessionID string) bool
 }
 
 // deliverer is the capability of Deps.Projects (*project.Service has it) to

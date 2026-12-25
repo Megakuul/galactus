@@ -273,7 +273,10 @@ func (s *server) routes(mux *http.ServeMux) {
 		}
 		s.projects[id] = p
 		s.own(r, kindProject, id)
-		s.memory[id] = core.Memory{Idea: "# " + in.Name + "\n\nNothing written yet. The first session fills this in.\n"}
+		if in.GitHubRepo == "" { // an imported repository has what it has
+			text := "# " + in.Name + "\n\nNothing written yet. The first session fills this in.\n"
+			s.memory[id] = core.Memory{Idea: text, Requirements: text, Status: text, Decisions: text}
+		}
 		s.publish(core.TopicProject, p)
 		return p, nil
 	})

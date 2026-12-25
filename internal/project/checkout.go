@@ -444,6 +444,15 @@ func (s *Service) push(ctx context.Context, p core.Project, sessionID string) (s
 		return "", fmt.Errorf("session has no branch %s", branch)
 	}
 
+	if core.MemoryOnly(ctx) {
+		if err := s.refresh(ctx, &p, 0); err != nil {
+			return "", err
+		}
+		if err := s.checkMemoryOnly(ctx, repo, "refs/remotes/origin/"+p.DefaultBranch, sha); err != nil {
+			return "", err
+		}
+	}
+
 	// What GitHub has now, and what we last put there.
 	tracking := "refs/remotes/origin/" + branch
 	if _, err := s.gitAuth(ctx, repo, p.GitHubRepo, "fetch", "--quiet", "--no-tags", "origin", "+"+ref+":"+tracking); err != nil {
