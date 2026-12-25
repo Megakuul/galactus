@@ -259,7 +259,11 @@ project.
 - **Wants:** Go on elsewhere when you want to.
 - **Behaves:** **Hand off** in the console, `/handoff` on Discord. A session at
   a limit goes on with another of your Claude accounts by itself when the limit
-  lasts longer than 5 hours; for shorter ones it waits (D31, D141).
+  lasts longer than 5 hours; for shorter ones it waits (D31, D141). Accounts has
+  a switch for it. Wherever a session waits and another account of the provider
+  has room, the session and Home name the one with the most left, and one button
+  moves the session there with its conversation and queue. Codex and
+  Antigravity sessions move only this way, because of the providers' terms (D156).
 - **Proof:** The week of one account is used up at night: in the morning the
   work was done on the other.
 - **Built:** yes. **Stand-ins:** yes. **For real:** no.

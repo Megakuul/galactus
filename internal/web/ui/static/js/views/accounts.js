@@ -3,13 +3,13 @@
 // then shows every account with its usage windows and actions.
 
 import { h, icon, mount as fill, reconcile, isTouch } from '../core/dom.js';
-import { scope } from '../core/store.js';
+import { scope, signal } from '../core/store.js';
 import * as api from '../core/api.js';
 import * as data from '../core/data.js';
 import { can, me, mayManage, shares } from '../core/me.js';
 import { openShare, ownerTag, summary } from '../ui/share.js';
 import { agentLabel, agentShort, fmtClock, isZeroTime, plural, usageLimits } from '../lib/format.js';
-import { blockedUntil, loginPath, needsLogin, windowUsedUpAt } from '../lib/usage.js';
+import { blockedUntil, loginPath, moveTerms, needsLogin, windowUsedUpAt } from '../lib/usage.js';
 import {
   sheet, confirm, busy, button, iconButton, pill, tag, avatar, meter, countdown, timeEl, toggle, field, select,
   gate, skeleton, empty, note, section, pageHead, pullToRefresh, toast, toastError,
@@ -133,6 +133,8 @@ export function mount(root, _params, ctx) {
     else if (all.length) toast(`${plural(all.length, 'account')} checked.`, { tone: 'ok' });
   }
 
+  const moves = signal(null); // {provider: whether its sessions move by themselves}
+  api.accounts.atLimit().then((v) => moves.set(v || null), () => {});
   const load = () => data.need('accounts').catch(() => {});
   gate(s, body, data.stateOf('accounts'), {
     loading: () => h('div', { class: 'ac-loading' }, skeleton({ cards: 3 }), skeleton({ rows: 3 })),
@@ -178,7 +180,7 @@ export function mount(root, _params, ctx) {
         none.hidden = all.length > 0;
         groups.hidden = !all.length;
       };
-      s.watch([data.accounts, data.meta, shares, data.users], draw);
+      s.watch([data.accounts, data.meta, shares, data.users, moves], draw);
       // Limits lapse without any event from the server.
       s.timer(draw, 15_000);
     },
@@ -227,14 +229,36 @@ export function mount(root, _params, ctx) {
     return el;
   }
 
+  // What a session does at a usage limit, per provider.
+  function paintAtLimit(host, provider) {
+    const set = moves.value;
+    const key = JSON.stringify([set, can('settings.manage')]);
+    if (host.dataset.key === key) return;
+    host.dataset.key = key;
+    if (!set) { host.replaceChildren(); return; }
+    if (!(provider in set)) {
+      fill(host, 'At a usage limit a session waits. If another account has room, a button in it moves it there; it never moves by itself. ', moveTerms(provider));
+      return;
+    }
+    const text = 'Go on with another account when a limit lasts longer than 5 hours';
+    fill(host, can('settings.manage') ? h('label', { class: 'panel-auto' }, toggle(set[provider], async (on) => {
+      try { moves.set(await api.accounts.setAtLimit({ [provider]: on })); } catch (err) { delete host.dataset.key; paintAtLimit(host, provider); toastError(err); }
+    }, text), h('span', null, text)) : h('span', null, text, set[provider] ? ': on. ' : ': off. '),
+    h('span', null, 'Otherwise a session waits and offers a button to move it.'));
+  }
+
   function providerGroup(provider, list0) {
     const sec = section(agentLabel(provider), { count: 0 });
     sec.classList.add('ac-group');
     sec.querySelector('.section-head').prepend(avatar(provider, { small: true }));
     const grid = h('div', { class: 'grid wide-cards' });
-    sec.append(grid);
+    const atLimit = h('div', { class: 'ac-at-limit small muted' });
+    sec.append(grid, atLimit);
     sec.update = (list) => {
       sec.setCount(list.length);
+      // With one account there is nowhere to go.
+      atLimit.hidden = list.length < 2;
+      if (!atLimit.hidden) paintAtLimit(atLimit, provider);
       reconcile(grid, list, (a) => a.id, accountCard, (el, a) => el.update(a));
     };
     sec.update(list0);

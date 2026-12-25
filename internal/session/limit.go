@@ -250,7 +250,7 @@ func (m *Manager) accountWorked(accountID string, since time.Time) {
 
 // longLimit is the wait above which a session moves to another account of its
 // user instead: the week is used up, not only the 5-hour window. The owner
-// chose it, and only for Claude (D141).
+// chose it, and only for Claude (D141); core.AtLimit turns it off.
 const longLimit = 5 * time.Hour
 
 // leaveAgain is how long a session waits before it tries to move once more,
@@ -258,7 +258,10 @@ const longLimit = 5 * time.Hour
 const leaveAgain = 15 * time.Minute
 
 func (m *Manager) leavesLimit(ctx context.Context, s core.Session, until, now time.Time) bool {
-	if s.Agent != core.AgentClaude || until.Sub(now) <= longLimit {
+	if until.Sub(now) <= longLimit {
+		return false
+	}
+	if set, err := m.AtLimit(ctx); err != nil || !set.Moves(s.Agent) {
 		return false
 	}
 	p, err := m.deps.Projects.Get(ctx, s.ProjectID)
@@ -288,20 +291,13 @@ func (m *Manager) leaveLimit(ctx context.Context, s core.Session) bool {
 	if r.meta.HeadroomHeld {
 		why = "has only left what its owner keeps free"
 	}
-	r.leave = to
 	if r.left == nil {
 		r.left = map[string]time.Time{}
 	}
 	r.left[s.AccountID] = time.Now()
 	r.mu.Unlock()
-	going := r.resumeLimited(true, fmt.Sprintf("the %s %s until %s, which is long; the session goes on with the %s", accountName(r.acct()), why,
+	return r.leaveFor(to, fmt.Sprintf("the %s %s until %s, which is long; the session goes on with the %s", accountName(r.acct()), why,
 		s.LimitedUntil.Format(time.RFC3339), accountName(to.Account)))
-	if !going {
-		r.mu.Lock()
-		r.leave = core.Picked{}
-		r.mu.Unlock()
-	}
-	return going
 }
 
 // limitGone reports whether a session that waits for a limit need not wait any
@@ -372,7 +368,7 @@ func (r *run) postpone(until time.Time, headroom bool) {
 
 // resumeAfterLimit continues a session on the same account after its limit
 // lifted: the turn that was cut off is picked up with a short prompt, and
-// the queued messages follow. No account is ever switched here. It reports
+// the queued messages follow. No account is switched here (leaveFor does). It reports
 // whether the agent has something to do now. insist is the user's "try now",
 // whatever the time and the session's settings say.
 func (r *run) resumeAfterLimit(insist bool) bool {
