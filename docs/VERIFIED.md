@@ -725,6 +725,10 @@ Built on 2026-12-25.
 - `internal/backup`, all tests, with real restic: a good backup, a wrong typed
   password, a damaged repository, lost data, a storage that cannot be read, a
   database without its tables, a test beside a backup.
+- `checks.vm-backup`, its driver without KVM: under the real, restricted unit the
+  newest backup is tested with the stored, a wrong and the typed password, nothing
+  stays on the disk, and galactusd runs on. A backup set in the NixOS configuration
+  was not tested this way.
 - `internal/api`, `internal/web`, `cmd`, 254 tests of the console.
 - Both flows in headless Chromium against the demo server, wide and phone-sized,
   with a restore that fails and a password that is wrong.
