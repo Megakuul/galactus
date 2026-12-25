@@ -1398,7 +1398,8 @@ the requests.
 - Stand-ins: refusal, question, pick, only the missing picture, all refused,
   going on against the answer (`TestImagineRefused`); capacity and rate errors,
   descriptions that mention quotas, a lost login while pictures are made
-  (`TestPictureLimit`, `TestPictureWatch`, `TestLostLoginPicturesStay`).
+  (`TestPictureLimit`, `TestPictureWatch`, `TestLostLoginPicturesStay`); an answer that
+  holds for the next pictures, and a run cut off after one picture.
 - The note on the account's card, by its text in headless Chromium against the
   demo server; its look was not judged.
 - **Not run:** a real refused picture quota with this version, a pick between two

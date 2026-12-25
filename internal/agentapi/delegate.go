@@ -123,6 +123,18 @@ func (ss *session) handleDelegate(w http.ResponseWriter, r *http.Request) {
 				writeCoreErr(w, err)
 				return
 			}
+		} else if !req.Retry {
+			q, about, err := ss.askedPictures(ctx, mine, mine)
+			if err != nil {
+				writeCoreErr(w, err)
+				return
+			}
+			if start.AccountID = pickedAccount(q, mine); q.ID != "" && start.AccountID == "" {
+				writeJSON(w, wire.DelegateResult{Agent: string(about.Provider), Account: accountLabel(mine, about.ID), Refused: ss.pictureRefusal(ctx, about, "")})
+				return
+			}
+		}
+		if start.AccountID != "" {
 			start.AccountWhy = "picked by the user for the pictures"
 		}
 	}
@@ -166,14 +178,21 @@ func (ss *session) handleDelegate(w http.ResponseWriter, r *http.Request) {
 	if res.Account != "" {
 		on = fmt.Sprintf(" on account %q", res.Account)
 	}
-	switch {
-	case err == nil, res.Refused != nil:
+	if err == nil {
 		writeJSON(w, res)
-	case errors.Is(err, context.DeadlineExceeded) && r.Context().Err() == nil:
-		writeErr(w, http.StatusGatewayTimeout, wire.CodeUnavailable, fmt.Sprintf("the delegate (session %s) did not finish within %s and was stopped; what it changed in the working tree is still there", child.ID, timeout))
-	default:
-		writeErr(w, http.StatusBadGateway, wire.CodeUnavailable, fmt.Sprintf("the delegate (session %s%s) did not finish its task: %v", child.ID, on, err))
+		return
 	}
+	status, failed := http.StatusBadGateway, fmt.Sprintf("the delegate (session %s%s) did not finish its task: %v", child.ID, on, err)
+	if errors.Is(err, context.DeadlineExceeded) && r.Context().Err() == nil {
+		status, failed = http.StatusGatewayTimeout, fmt.Sprintf("the delegate (session %s%s) did not finish within %s and was stopped; what it changed in the working tree is still there", child.ID, on, timeout)
+	}
+	if req.Pictures {
+		// Some may be made: the account that made them is named with them.
+		res.Failed = failed
+		writeJSON(w, res)
+		return
+	}
+	writeErr(w, status, wire.CodeUnavailable, failed)
 }
 
 // waitDelegate follows the delegate's events until its turn has ended and

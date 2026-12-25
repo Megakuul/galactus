@@ -257,6 +257,24 @@ func TestImagineRefused(t *testing.T) {
 	}
 	contains(t, "prompt", last.Prompt, "Generate 1 picture(s)", "make only number 2")
 
+	// The next pictures go to the picked account too, and nobody is asked again.
+	os.RemoveAll(dir)
+	s.paint = func(string) string { draw("1.jpg"); draw("2.jpg"); return "done" }
+	if code, _, errOut := imagine(); code != 0 || s.starts[len(s.starts)-1].AccountID != "b" {
+		t.Fatalf("next pictures: exit %d on %q: %s", code, s.starts[len(s.starts)-1].AccountID, errOut)
+	}
+	if open, _ := h.inbox.Open(context.Background(), "p1"); len(open) != 0 {
+		t.Fatalf("asked again after the answer: %+v", open)
+	}
+
+	// Cut off after one picture: the account is still named.
+	os.RemoveAll(dir)
+	s.paint = func(string) string { draw("1.jpg"); return "" }
+	code, out, errOut = imagine()
+	if code != 0 || out != "looks/1.jpg\n" || !strings.Contains(errOut, `1 picture(s) made by the Google account "Second"`) || !strings.Contains(errOut, "only 1 of 2") {
+		t.Fatalf("cut off: exit %d %q %s", code, out, errOut)
+	}
+
 	// All refused: every account with its reset, and no question.
 	os.RemoveAll(dir)
 	s.paint = func(string) string { return "IMAGE ERROR: image quota exceeded" }
@@ -278,6 +296,16 @@ func TestImagineRefused(t *testing.T) {
 	open, _ := h.inbox.Open(context.Background(), "p1")
 	if len(open) != 1 || !strings.Contains(open[0].Text, "did not say when") || strings.Contains(open[0].Text, "until") {
 		t.Fatalf("question without a time: %+v", open)
+	}
+
+	// "Go on without" holds for the next pictures as well.
+	h.inbox.Answer(context.Background(), open[0].ID, waitOption)
+	n = len(s.starts)
+	if code, _, errOut = imagine(); code != wire.ExitUnavailable || len(s.starts) != n || !strings.Contains(errOut, waitOption) {
+		t.Fatalf("after going on without: exit %d %s", code, errOut)
+	}
+	if again, _ := h.inbox.Open(context.Background(), "p1"); len(again) != 0 {
+		t.Fatalf("asked again: %+v", again)
 	}
 
 	// "Go on without" opens no account.

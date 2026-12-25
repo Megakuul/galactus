@@ -891,6 +891,8 @@ type Inbox interface {
 	// one whose user is blocked. projectID "" = all.
 	Open(ctx context.Context, projectID string) ([]Question, error)
 	Get(ctx context.Context, questionID string) (Question, error)
+	// Asked lists the questions of a project, answered ones too.
+	Asked(ctx context.Context, projectID string) ([]Question, error)
 
 	AddIdea(ctx context.Context, idea Idea) (Idea, error)
 	// Ideas: highest priority first, then newest; projectID "" = all

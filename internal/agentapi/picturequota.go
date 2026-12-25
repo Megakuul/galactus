@@ -20,7 +20,8 @@ import (
 // account is never taken because of a refusal: Google's staff call that
 // rotating accounts to get past limits, and the owner wants to be asked
 // (D135). So the refusal goes back with the accounts that are left, `galactus
-// imagine` asks the user, and only their answer opens the next one.
+// imagine` asks the user, and only their answer opens the next one. The answer
+// holds for the session as long as the refusal.
 
 // myAccounts are the accounts of a kind that the session's user and its
 // project may use and that are switched on.
@@ -80,13 +81,59 @@ func (ss *session) chosenAccount(ctx context.Context, questionID string, as []co
 		return "", fmt.Errorf("%w: the user has not answered question %s yet", core.ErrConflict, questionID)
 	}
 	ss.answerRead(ctx, q)
+	if id := pickedAccount(q, as); id != "" {
+		return id, nil
+	}
+	return "", fmt.Errorf("%w: the user picked no account in question %s but answered: %s", core.ErrForbidden, questionID, strings.TrimSpace(q.Answer))
+}
+
+// pickedAccount is the account an answer names, "" for none.
+func pickedAccount(q core.Question, as []core.Account) string {
 	answer := strings.TrimSpace(q.Answer)
 	for i, name := range pictureChoices(as) {
-		if answer == name && slices.Contains(q.Options, name) {
-			return as[i].ID, nil
+		if q.Answered && answer == name && slices.Contains(q.Options, name) {
+			return as[i].ID
 		}
 	}
-	return "", fmt.Errorf("%w: the user picked no account in question %s but answered: %s", core.ErrForbidden, questionID, answer)
+	return ""
+}
+
+// pictureQuestion is what the user is asked about a refused account. It is
+// the same as long as the refusal lasts, and another for the next one.
+func pictureQuestion(label string, u core.Usage) string {
+	text := fmt.Sprintf("Google makes no more pictures on %q until %s.", label, u.PicturesUntil.UTC().Format("2 Jan 15:04 MST"))
+	if u.PicturesGuess {
+		text = fmt.Sprintf("Google refused more pictures on %q (%s) and did not say when it makes some again.", label, u.PicturesUntil.Add(-wire.PictureGuess).UTC().Format("2 Jan 15:04 MST"))
+	}
+	return text + " Go on with another account?"
+}
+
+// askedPictures is the last question of this session about one of the
+// accounts that are refused now, and that account.
+func (ss *session) askedPictures(ctx context.Context, refused []core.Account, as []core.Account) (last core.Question, about core.Account, err error) {
+	now := time.Now()
+	texts := map[string]core.Account{}
+	for _, a := range refused {
+		if a.Usage.PicturesUntil.After(now) {
+			texts[pictureQuestion(accountLabel(as, a.ID), a.Usage)] = a
+		}
+	}
+	if len(texts) == 0 {
+		return last, about, nil
+	}
+	all, err := ss.srv.deps.Inbox.Asked(ctx, ss.s.ProjectID)
+	if err != nil {
+		return last, about, err
+	}
+	for _, q := range all {
+		if a, ok := texts[q.Text]; ok && ss.lineage[q.SessionID] && (last.ID == "" || q.AskedAt.After(last.AskedAt)) {
+			last, about = q, a
+		}
+	}
+	if last.Answered {
+		ss.answerRead(ctx, last)
+	}
+	return last, about, nil
 }
 
 // pictureRefusal is what goes back when the account has no pictures left.
@@ -96,6 +143,12 @@ func (ss *session) pictureRefusal(ctx context.Context, refused core.Account, mes
 	if err != nil {
 		slog.Warn("agentapi: listing the accounts for pictures", "err", err)
 		return out
+	}
+	out.Question = pictureQuestion(accountLabel(as, refused.ID), refused.Usage)
+	if q, _, err := ss.askedPictures(ctx, []core.Account{refused}, as); err != nil {
+		slog.Warn("agentapi: looking for a question about pictures", "err", err)
+	} else {
+		out.QuestionID, out.Answer = q.ID, strings.TrimSpace(q.Answer)
 	}
 	now := time.Now()
 	for i, name := range pictureChoices(as) {

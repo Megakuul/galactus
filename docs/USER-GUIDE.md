@@ -732,7 +732,8 @@ is remembered on the account until Google's reset and shown on its card; text
 work goes on. Galactus then asks you whether to go on with another of your
 Google accounts, because Google's staff say that switching by itself to get past
 a limit is not allowed and can get accounts suspended. After your answer only
-the missing pictures are made. With no account left the agent is told when each
+the missing pictures are made, and it holds for that session until the refused
+account makes pictures again. With no account left the agent is told when each
 one resets and asks in words instead. Drafts are in `.visuals` in the session's working tree,
 which git ignores. The pictures of a question are deleted a week after its
 session was closed.

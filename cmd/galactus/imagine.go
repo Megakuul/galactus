@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -59,6 +60,8 @@ When it is used up, no other account is taken without the user: this command
 asks them which one to go on with, prints the ID of that question and exits 3.
 Once it is answered with an account, run the same command again with
 --question ID and --out DIR as printed: it makes only what is missing there.
+The answer holds until the refused account makes pictures again: further
+pictures go to the account the user picked without --question.
 --retry tries an account that was refused before, e.g. after the user bought
 credits. Which account made or refused the pictures is on stderr.
 
@@ -153,11 +156,14 @@ func (a *app) cmdImagine(args []string) int {
 	req := wire.DelegateRequest{Agent: string(core.AgentAntigravity), Prompt: imaginePrompt(prompt, *n, todo, variants, refs, *aspect, filepath.ToSlash(dir)), Timeout: timeout.String(),
 		Pictures: true, Question: *question, Retry: *retry}
 	err = c.do(context.Background(), "POST", wire.PathDelegate, nil, req, &res)
+	if err == nil && res.Failed != "" {
+		err = &wire.Error{Code: wire.CodeUnavailable, Message: res.Failed}
+	}
 	made, perr := pictures(abs)
 	if perr != nil {
 		return a.fail(perr)
 	}
-	if err == nil && res.Account != "" && len(made) > len(before) {
+	if res.Account != "" && len(made) > len(before) {
 		fmt.Fprintf(a.stderr, "galactus: %d picture(s) made by the Google account %q\n", len(made)-len(before), res.Account)
 	}
 	code = 0
@@ -170,13 +176,16 @@ func (a *app) cmdImagine(args []string) int {
 		}
 		var we *wire.Error
 		switch {
+		case res.Failed != "" && code == 0:
+			fmt.Fprintf(a.stderr, "galactus imagine: %v\n", err)
+			return wire.ExitUnavailable
+		case code != 0:
+			return code
 		case errors.As(err, &we) && we.Code == wire.CodeUnavailable:
 			fmt.Fprintf(a.stderr, "galactus imagine: %v\ngalactus: pictures need an Antigravity account the user has connected. Without one, describe the directions in words and ask with those\n", err)
 			return wire.ExitUnavailable
 		case err != nil:
 			return a.fail(err)
-		case code != 0:
-			return code
 		}
 		fmt.Fprintf(a.stderr, "galactus imagine: no picture was made%s. The agent said:\n%s\n", onAccount(res.Account), strings.TrimSpace(res.Text))
 		return wire.ExitUnavailable
@@ -284,30 +293,26 @@ func (a *app) picturesRefused(c *client, res wire.DelegateResult, dir string) in
 		}
 		fmt.Fprintf(a.stderr, "  %q: %s\n", x.Account, state)
 	}
+	if r.Answer != "" {
+		if slices.ContainsFunc(open, func(x wire.PictureAccount) bool { return x.Account == r.Answer }) {
+			fmt.Fprintf(a.stderr, "galactus: the user picked %q for this already: run the same command again with --question %s --out %s and without --retry\n", r.Answer, r.QuestionID, dir)
+			return wire.ExitNotAnswered
+		}
+		fmt.Fprintf(a.stderr, "galactus: the user was asked about another account and answered: %s\nThat holds until these pictures are possible again. Describe the directions in words and ask with those\n", r.Answer)
+		return wire.ExitUnavailable
+	}
 	if len(open) == 0 {
 		fmt.Fprintln(a.stderr, "galactus: no other Google account this project may use has pictures left. Describe the directions in words and ask with those")
 		return wire.ExitUnavailable
 	}
-	text := fmt.Sprintf("Google makes no more pictures on %q until %s.", res.Account, r.Until.UTC().Format("2 Jan 15:04 MST"))
-	if r.Guess {
-		text = fmt.Sprintf("Google refused more pictures on %q (%s) and did not say when it makes some again.", res.Account, r.Until.Add(-wire.PictureGuess).UTC().Format("2 Jan 15:04 MST"))
-	}
 	ask := wire.AskRequest{Recommended: waitOption,
-		Text:    text + " Go on with another account?",
+		Text:    r.Question,
 		Details: "Google counts pictures in Antigravity per account and apart from text and from the Gemini website. Google's staff say that changing accounts automatically to get past a limit is not allowed, so Galactus asks every time."}
 	for _, x := range open[:min(len(open), wire.MaxQuestionOptions-1)] {
 		ask.Options, ask.OptionNotes = append(ask.Options, x.Account), append(ask.OptionNotes, x.Plan)
 	}
 	ask.Options, ask.OptionNotes = append(ask.Options, waitOption), append(ask.OptionNotes, "the agent works without these pictures")
-	var q core.Question
-	var asked []core.Question
-	if err := c.do(context.Background(), "GET", wire.PathQuestions, nil, nil, &asked); err == nil {
-		for _, x := range asked {
-			if x.Text == ask.Text {
-				q = x
-			}
-		}
-	}
+	q := core.Question{ID: r.QuestionID}
 	if q.ID == "" {
 		if err := c.do(context.Background(), "POST", wire.PathQuestions, nil, ask, &q); err != nil {
 			fmt.Fprintf(a.stderr, "galactus imagine: the user could not be asked about another account: %v\n", err)

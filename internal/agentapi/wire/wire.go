@@ -541,6 +541,9 @@ type DelegateResult struct {
 	Account string `json:"account,omitempty"`
 	// Text is the delegate's final assistant message.
 	Text string `json:"text"`
+	// Failed says why a run for pictures ended early. What it made before
+	// is there, on Account.
+	Failed string `json:"failed,omitempty"`
 	// Refused is set when the account had no pictures left. SessionID is
 	// empty when that was known before and nothing was started.
 	Refused *PictureRefusal `json:"refused,omitempty"`
@@ -554,6 +557,12 @@ type PictureRefusal struct {
 	Guess    bool             `json:"guess,omitempty"`
 	Message  string           `json:"message,omitempty"` // the provider's words
 	Accounts []PictureAccount `json:"accounts"`
+	// Question is what to ask the user about this refusal. QuestionID is set
+	// once this session has asked it, Answer once they answered: that holds
+	// as long as the refusal.
+	Question   string `json:"question"`
+	QuestionID string `json:"question_id,omitempty"`
+	Answer     string `json:"answer,omitempty"`
 }
 
 type PictureAccount struct {
