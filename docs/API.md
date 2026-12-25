@@ -76,7 +76,7 @@ no error. 409 when a terminal is attached or the session is a delegate.
 
 | Method | Path | Body -> Response |
 |---|---|---|
-| GET | `/questions?project={id}` | open questions -> `[Question]`. Besides `text` and `options`: `option_notes` (a line for each option, in the same order), `recommended` (one of `options`) and `details` (Markdown, shown folded), each left out when empty |
+| GET | `/questions?project={id}` | open questions -> `[Question]`, without those of closed sessions that no other continues and of sessions whose user is blocked or disabled (D123). Besides `text` and `options`: `option_notes` (a line for each option, in the same order), `recommended` (one of `options`) and `details` (Markdown, shown folded), each left out when empty |
 | POST | `/questions/{id}/answer` | `{"answer": "..."}` -> `{}` |
 | GET | `/ideas?project={id}&unassigned=1` | -> `[Idea]` |
 | POST | `/ideas` | `{"project_id": "...", "text": "...", "files": []}` -> `Idea`. `files`: see "Attached files" |

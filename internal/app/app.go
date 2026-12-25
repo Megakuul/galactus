@@ -207,6 +207,9 @@ func (a *App) build() error {
 	a.Access = access.New(a.Store)
 	a.Guard = guard.New(a.Store, a.Access, a.Bus, log)
 	a.Guard.OnBlock = a.onBlock()
+	a.Inbox.Barred = func(ctx context.Context, sessionID string) bool {
+		return a.Guard.Barred(ctx, a.Access.SessionActor(ctx, sessionID))
+	}
 
 	if a.Nodes, err = nodes.New(cfg, a.Store, a.Bus); err != nil {
 		return fmt.Errorf("nodes: %w", err)

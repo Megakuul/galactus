@@ -73,7 +73,7 @@ func (r *run) checkQuestions() {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	questions, err := r.m.deps.Inbox.Open(ctx, projectID)
+	questions, err := r.m.deps.Store.ListQuestions(ctx, projectID, true)
 	if err != nil {
 		return
 	}

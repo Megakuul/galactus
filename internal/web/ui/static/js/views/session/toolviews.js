@@ -551,14 +551,16 @@ function askCard(first, env) {
     const given = data.answerTo((q) => (asked ? q.id === asked.id : !!session && q.session_id === session.id && norm(q.text) === norm(v.question)));
     if (given) return { answered: true, text: given.text };
     if (!item.done || item.isError) return {};
+    // Its open questions are gone with a closed session, so this may be one.
+    if (v.noWait && session && session.state === 'closed') return { filed: true };
     return { answered: true, text: v.noWait ? '' : outputText(item.output).split('\n').filter((l) => !l.startsWith('galactus:')).join('\n').trim() };
   };
 
-  const draw = (item, { open, answered, text }) => {
+  const draw = (item, { open, answered, filed, text }) => {
     const v = item.view;
     const el = cardShell(item, {
       ic: 'question', eyebrow: 'Question for you', title: '', tone: open ? 'attention' : answered ? 'ok' : 'muted',
-      pillEl: open ? pill('Needs you', 'attention') : answered ? pill('Answered', 'ok') : item.done ? pill('Not answered', 'muted') : v.noWait ? pill('Asked', 'muted') : pill('Waiting', 'attention'),
+      pillEl: open ? pill('Needs you', 'attention') : answered ? pill('Answered', 'ok') : filed ? pill('Asked', 'muted') : item.done ? pill('Not answered', 'muted') : v.noWait ? pill('Asked', 'muted') : pill('Waiting', 'attention'),
     });
     el.querySelector('.gcard-title').replaceWith(h('div', { class: 'gcard-question' }, markdown(open ? open.text : asked ? asked.text : v.question)));
     if (open) {
@@ -573,7 +575,7 @@ function askCard(first, env) {
     }
     return el;
   };
-  const signature = (item, st) => (st.open ? `open:${st.open.id}` : JSON.stringify([!!st.answered, st.text || '', !!item.done]));
+  const signature = (item, st) => (st.open ? `open:${st.open.id}` : JSON.stringify([!!st.answered, !!st.filed, st.text || '', !!item.done]));
 
   const now = look(first);
   shown = signature(first, now);

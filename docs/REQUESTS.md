@@ -664,3 +664,9 @@ please ensure that on questions that models are more concise... claude code has 
 each, a recommendation and folded details, and refuses what is longer (D124).
 [x] The console, the side panel and Discord show it. [x] Agents' instructions say
 so. What was tested is in `docs/STATUS.md`.
+
+### Written down as an idea, started 2026-12-25 (questions of closed sessions)
+if a session gets closed or blocked questions should disappear from teh home screen
+
+**Audit:** [x] Questions of closed sessions, and of sessions whose user is
+blocked, are no longer listed (D123). What was tested is in `docs/STATUS.md`.

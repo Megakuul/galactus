@@ -127,6 +127,17 @@ galactus questions | grep -c "Which database" | sed 's/^/listed=/'
 		t.Errorf("a question was answered a second time (status %d)", code)
 	}
 	c.want(404, "POST", "/questions/nope/answer", map[string]string{"answer": "x"})
+
+	// A closed session takes its open questions with it.
+	c.agentSh(se.ID, `galactus ask --no-wait "Rename it?"`)
+	if qs := c.openQuestions(p.ID); len(qs) != 1 {
+		t.Fatalf("open questions before the session is closed: %s", mustJSON(qs))
+	}
+	c.want(200, "POST", "/sessions/"+se.ID+"/close", nil)
+	c.call("GET", "/overview", nil, &ov)
+	if qs := c.openQuestions(p.ID); len(qs) != 0 || len(ov.Questions) != 0 {
+		t.Errorf("questions of a closed session: %s, in the overview %s", mustJSON(qs), mustJSON(ov.Questions))
+	}
 }
 
 // Scenario 8, pull request mode: shipping in a project set to pull requests.

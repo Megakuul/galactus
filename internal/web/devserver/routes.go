@@ -323,7 +323,7 @@ func (s *server) routes(mux *http.ServeMux) {
 		pid := r.URL.Query().Get("project")
 		out := []*core.Question{}
 		for _, q := range sorted(s.questions, func(a, b *core.Question) bool { return a.AskedAt.After(b.AskedAt) }) {
-			if !q.Answered && (pid == "" || q.ProjectID == pid) {
+			if s.open(q) && (pid == "" || q.ProjectID == pid) {
 				out = append(out, q)
 			}
 		}
@@ -901,7 +901,7 @@ func (s *server) overview(u *user) obj {
 	sees := func(project string) bool { return s.projectLevel(u, project) >= levelRead }
 	questions := []*core.Question{}
 	for _, q := range sorted(s.questions, func(a, b *core.Question) bool { return a.AskedAt.After(b.AskedAt) }) {
-		if !q.Answered && sees(q.ProjectID) {
+		if s.open(q) && sees(q.ProjectID) {
 			questions = append(questions, q)
 		}
 	}

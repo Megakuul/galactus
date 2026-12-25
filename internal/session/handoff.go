@@ -470,7 +470,7 @@ func (m *Manager) composeHandover(ctx context.Context, old *run, note string) (s
 	}
 	b.WriteString(record)
 
-	if questions, err := m.deps.Inbox.Open(ctx, prev.ProjectID); err == nil {
+	if questions, err := m.deps.Store.ListQuestions(ctx, prev.ProjectID, true); err == nil {
 		open := ""
 		for _, q := range questions {
 			if q.SessionID == prev.ID && !q.Answered {

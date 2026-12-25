@@ -1133,6 +1133,15 @@ Driven in headless Chromium against the demo server, home wide and phone-sized,
 the session wide only, also with a refused request. Not tried in Safari or
 Firefox.
 
+Questions of closed sessions and blocked users (D123): unit tests of the rule
+(handoffs included), of a user who is blocked and let in again through the real
+services (`internal/app`), and of the console asking again when a session closes
+or a user is blocked; closing a session through the whole stack (`internal/e2e`,
+`TestQuestions`); in headless Chromium against the demo server, home, wide: closing
+a session takes its questions away. Not looked at: the phone size. Somebody who is no administrator
+sees the questions of a blocked user's resting session go only when the console
+reads them again. On Discord such a question keeps its buttons.
+
 Canceling a deployment (D72): tested against fake servers at every stage and
 for rollbacks, with the race detector; ending the commands left on a server with
 the real ssh client and scripts against the in-process SSH server; the console
