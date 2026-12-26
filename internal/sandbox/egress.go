@@ -211,6 +211,10 @@ func (p *Proxy) dial(ctx context.Context, network, hostport string) (net.Conn, e
 		addr = addr.Unmap()
 		if !PublicAddr(addr, deny) {
 			refused++
+			if PublicAddr(addr, nil) {
+				lastErr = errRefused{fmt.Sprintf("%s is at %s, an address of this Galactus server, which is closed to sessions (a proxy in front of it, such as Cloudflare's, may share that address with other sites)", host, addr)}
+				continue
+			}
 			lastErr = errRefused{fmt.Sprintf("%s is at %s, which is not a public address (loopback, private and link-local networks and the control plane itself are closed to sessions)", host, addr)}
 			continue
 		}

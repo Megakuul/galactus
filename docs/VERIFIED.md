@@ -1433,8 +1433,11 @@ The second review read what the first had not. How its fixes were tried:
 Only read, not attacked: passkeys, the GitHub App, Discord, backups, secrets in logs, live
 screens. Not run: the helper's own update on a real machine, Windows beyond
 building it, isolation with a GPU, and an old helper with the new control plane.
+In the sandbox of a session, where bubblewrap runs inside bubblewrap, `TestRestart`,
+`TestManySessions` and `TestFinishedSessionsClose` of `internal/e2e` fail and
+`TestSandboxInterrupt` hangs unless it runs alone, with and without these changes.
 Known to fail at times, before this too: `TestHostileNodeIsBounded` and
-`FuzzNodeMessages` ("job did not end with the service"), `TestUpdate` of the helper on a
+`FuzzNodeMessages` ("job did not end with the service"), `TestStopWaitsForInstall`, `TestUpdate` of the helper on a
 busy machine, and the guard tests of `internal/deploy` when many run at once.
 
 ### Files attached to ideas, Ask and new sessions (D102): what was run
