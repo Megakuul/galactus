@@ -312,6 +312,9 @@ func (c Claude) Aside(s Session, ref string, first bool, question string) (Comma
 	} else {
 		argv = append(argv, "--resume", ref)
 	}
+	for _, d := range s.ReadDirs {
+		argv = append(argv, "--add-dir", d)
+	}
 	// The prompt goes through stdin: as an argument a question that starts
 	// with a dash would be read as an option.
 	return Command{Argv: argv, Env: c.env(s), Stdin: []byte(AsidePreface + question), CloseStdin: true}, nil

@@ -64,7 +64,10 @@ type Session struct {
 	// Sandboxed: the CLI sees the directories above at exactly these paths,
 	// also those that are symbolic links outside of the sandbox.
 	Sandboxed bool
-	// ReadDirs are directories outside WorkDir that a Looker may read.
+	// Images are pictures the prompt names, for a CLI that sees them only when
+	// they come with it (Codex); the others open them by their path.
+	Images []string
+	// ReadDirs are directories outside WorkDir that Look and Aside may read.
 	ReadDirs []string
 }
 
@@ -416,12 +419,13 @@ type SkillsDir interface {
 // copy that knows everything said so far, is asked something on the side,
 // and leaves the conversation itself as it was.
 type Asider interface {
-	// NewAsideRef returns the conversation ID for a new branch.
+	// NewAsideRef returns the conversation ID for a new branch, "" if the CLI
+	// assigns it and reports it like that of any conversation.
 	NewAsideRef() string
 	// Aside returns the command that puts question to the branch ref and
 	// exits after the answer. first is true for the question that creates
-	// the branch from the conversation s.Ref. The process must not be able
-	// to change the working tree.
+	// the branch from the conversation s.Ref. The caller mounts the working
+	// tree read-only.
 	Aside(s Session, ref string, first bool, question string) (Command, error)
 	// AsideFiles lists what the CLI stored for the branch, for removal.
 	AsideFiles(s Session, ref string) []string

@@ -1053,7 +1053,9 @@ func (r *run) ensureProc(prompt string) (h *headless, fresh bool, err error) {
 	if h != nil && r.adapter.LongLived() {
 		return h, false, nil
 	}
-	cmd, err := r.adapter.Headless(r.agentSession(), prompt)
+	as := r.agentSession()
+	as.Images = imagesIn(prompt, r.uploadsDir())
+	cmd, err := r.adapter.Headless(as, prompt)
 	if err != nil {
 		return nil, false, err
 	}

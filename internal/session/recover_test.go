@@ -16,7 +16,7 @@ import (
 
 func (h *harness) aside(session, id, q string) (string, string, error) {
 	var text strings.Builder
-	err := h.m.Aside(ctx, session, id, q, func(e core.AsideEvent) {
+	err := h.m.Aside(ctx, session, id, q, nil, func(e core.AsideEvent) {
 		if e.Aside != "" {
 			id = e.Aside
 		}
@@ -43,7 +43,7 @@ func TestAsideSurvivesRestart(t *testing.T) {
 		}
 		begun, ended := make(chan struct{}, 9), make(chan error, 1)
 		go func() {
-			ended <- h.m.Aside(context.Background(), s.ID, window, "say:begun sleep", func(e core.AsideEvent) {
+			ended <- h.m.Aside(context.Background(), s.ID, window, "say:begun sleep", nil, func(e core.AsideEvent) {
 				if e.Text == "begun" {
 					begun <- struct{}{}
 				}

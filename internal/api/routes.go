@@ -598,7 +598,7 @@ type (
 		AddFile(ctx context.Context, sessionID, name string, r io.Reader) (path string, err error)
 	}
 	asider interface {
-		Aside(ctx context.Context, sessionID, asideID, question string, emit func(core.AsideEvent)) error
+		Aside(ctx context.Context, sessionID, asideID, question string, files []core.InFile, emit func(core.AsideEvent)) error
 		CloseAside(ctx context.Context, sessionID, asideID string) error
 	}
 	sessionDeleter interface {
@@ -826,8 +826,9 @@ func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request) {
 // request stops the answer.
 func (s *Server) askAside(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Text  string `json:"text"`
-		Aside string `json:"aside"`
+		Text  string   `json:"text"`
+		Aside string   `json:"aside"`
+		Files []string `json:"files"`
 	}
 	if !readJSON(w, r, &in, false) {
 		return
@@ -841,8 +842,12 @@ func (s *Server) askAside(w http.ResponseWriter, r *http.Request) {
 		missing(w, "side questions")
 		return
 	}
+	files, ok := s.takeFiles(w, r, in.Files)
+	if !ok {
+		return
+	}
 	s.streamAnswer(w, r, func(emit func(core.AsideEvent)) error {
-		return a.Aside(r.Context(), r.PathValue("id"), in.Aside, in.Text, emit)
+		return a.Aside(r.Context(), r.PathValue("id"), in.Aside, in.Text, files, emit)
 	})
 }
 
