@@ -349,12 +349,13 @@ func (r *run) room() bool {
 		r.setWaits(true)
 		r.note(fmt.Sprintf("waiting for room: the server has none for one more session beside those at work (%d). This one starts by itself as soon as there is.",
 			len(r.m.workingBeside(r.id))), map[string]any{"waits_for_room": true})
-		r.mu.Lock()
-		unseen := slices.DeleteFunc(slices.Clone(r.queue), func(q message) bool { return q.Auto || q.Noted || q.Shown || q.handoff || q.Pause })
-		r.mu.Unlock()
-		for _, q := range unseen {
-			r.noteQueued("message queued; it is delivered when the server has room", q)
-		}
+	}
+	// Also one that was written while the session waited already.
+	r.mu.Lock()
+	unseen := slices.DeleteFunc(slices.Clone(r.queue), func(q message) bool { return q.Auto || q.Noted || q.Shown || q.handoff || q.Pause })
+	r.mu.Unlock()
+	for _, q := range unseen {
+		r.noteQueued("message queued; it is delivered when the server has room", q)
 	}
 	return false
 }
@@ -400,6 +401,18 @@ func (c *capacity) leave(r *run) {
 	if _, ok := c.waiting[r.id]; ok {
 		delete(c.waiting, r.id)
 		r.setWaits(false)
+	}
+}
+
+// leaveIfEmpty: the last message that waited was taken back.
+func (c *capacity) leaveIfEmpty(r *run) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	r.mu.Lock()
+	empty := len(r.queue) == 0
+	r.mu.Unlock()
+	if empty {
+		c.leave(r)
 	}
 }
 

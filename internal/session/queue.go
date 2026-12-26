@@ -291,6 +291,7 @@ func (m *Manager) CancelQueued(ctx context.Context, sessionID, messageID string)
 	}
 	r.note("queued message cancelled", map[string]any{"cancelled": messageID})
 	r.syncQueued()
+	r.m.capacity.leaveIfEmpty(r)
 	r.idleIfEmpty()
 	return nil
 }

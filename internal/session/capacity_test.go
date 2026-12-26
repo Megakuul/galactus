@@ -206,6 +206,31 @@ func TestWaitingMessageIsShown(t *testing.T) {
 	if all, _ := h.m.List(ctx, ""); !slices.ContainsFunc(all, func(s core.Session) bool { return s.ID == b.ID && s.State == core.SessionRunning && !s.AtWork() }) {
 		t.Error("counts as at work")
 	}
+
+	// Taken back and written again: that one is shown as well.
+	q, _ := h.m.Queued(ctx, b.ID)
+	if err := h.m.CancelQueued(ctx, b.ID, q[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if h.waits(b.ID) {
+		t.Error("waits with nothing to do")
+	}
+	h.waitState(b.ID, core.SessionIdle)
+	if err := h.m.Send(ctx, b.ID, "say:corrected"); err != nil {
+		t.Fatal(err)
+	}
+	h.waitEvent(b.ID, 0, core.EventState, "say:corrected")
+	// So is one written behind it.
+	if err := h.m.Send(ctx, b.ID, "say:further"); err != nil {
+		t.Fatal(err)
+	}
+	h.waitEvent(b.ID, 0, core.EventState, "say:further")
+	h.waitRoom(b.ID, true)
+	set(hostState{total: 4 * gib, available: 3 * gib})
+	h.waitEvent(b.ID, 0, core.EventAssistant, "further")
+	if strings.Contains(h.dump(b.ID), "assistant   {\"text\":\"patience") {
+		t.Error("what was taken back was delivered")
+	}
 }
 
 // One stop at a time: the kernel tells of a stall long after it has ended.
