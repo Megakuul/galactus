@@ -7,7 +7,7 @@ import { EVENTS_URL } from './api.js';
 import { signal } from './store.js';
 
 export const TOPICS = [
-  'session.event', 'session.state', 'session.delta', 'question', 'idea', 'node', 'job', 'account',
+  'session.event', 'session.state', 'session.delta', 'question', 'idea', 'idea.removed', 'node', 'job', 'account',
   'pull_request', 'delivery', 'project', 'deployment', 'preview', 'clusters', 'machines', 'disk', 'trouble', 'node.removed', 'account.removed', 'project.removed', 'account.login', 'models3d.login', 'guard',
 ];
 // Topics docs/API.md does not list; a server that rejects unknown topics in

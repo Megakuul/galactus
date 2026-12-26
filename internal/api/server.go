@@ -227,7 +227,8 @@ type Server struct {
 	apiMux  *http.ServeMux
 
 	now       func() time.Time
-	answering keyLocks // once.go
+	answering keyLocks   // once.go
+	ideaEdits sync.Mutex // editidea.go
 	heartbeat time.Duration
 	// deltaFlush is how long streaming pieces are collected per client
 	// before they are sent as one event.

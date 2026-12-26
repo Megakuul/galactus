@@ -134,18 +134,18 @@ func (s *Service) Bundle(ctx context.Context, projectID, file string) (branches 
 
 	if p.GitHubRepo != "" {
 		// Branches only this copy has, from before the project was linked. Most
-		// are those of the clone, which GitHub's contain.
-		refs, err := s.git(ctx, repo, "for-each-ref", "--format=%(objectname) %(refname)", "refs/heads/")
+		// are those of the clone, which GitHub's contain. One command, as
+		// there may be thousands of each.
+		args := []string{"for-each-ref", "--format=%(objectname) %(refname)"}
+		for _, tip := range slices.Compact(slices.Sorted(maps.Values(has))) {
+			args = append(args, "--no-merged="+tip)
+		}
+		refs, err := s.git(ctx, repo, append(args, "refs/heads/")...)
 		if err != nil {
 			return nil, err
 		}
 		for line := range strings.Lines(refs) {
 			sha, ref, _ := strings.Cut(strings.TrimSpace(line), " ")
-			if known, err := s.reachable(ctx, all, sha, has); err != nil {
-				return nil, err
-			} else if known {
-				continue
-			}
 			if err := put(freeBranch(has, strings.TrimPrefix(ref, "refs/heads/"), "here"), sha); err != nil {
 				return nil, err
 			}
@@ -244,11 +244,16 @@ func (s *Service) bundleSession(ctx context.Context, p core.Project, id, all str
 	return nil
 }
 
-// reachable reports whether one of the branches has the commit.
+// reachable reports whether one of the branches has the commit. It takes one
+// command, however many there are.
 func (s *Service) reachable(ctx context.Context, repo, sha string, branches map[string]string) (bool, error) {
-	for _, tip := range branches {
-		if in, err := s.isAncestor(ctx, repo, sha, tip); in || err != nil {
-			return in, err
+	with, err := s.git(ctx, repo, "for-each-ref", "--format=%(refname:lstrip=2)", "--contains="+sha, "refs/heads/")
+	if err != nil {
+		return false, err
+	}
+	for b := range strings.Lines(with) {
+		if branches[strings.TrimSpace(b)] != "" {
+			return true, nil
 		}
 	}
 	return false, nil

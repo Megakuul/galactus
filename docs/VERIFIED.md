@@ -1782,7 +1782,7 @@ Run on the owner's machines on 2026-12-26 unless it says otherwise.
 - **Not tried:** the real server at its limit. How often heavy work ran on it before
   was never recorded; counting begins with this version.
 
-## Going back to an earlier state (D173), linking a local project with work
+## Going back to an earlier state (D174), linking a local project with work
 
 - `internal/project/goback_test.go`: with a stand-in for GitHub, in both object formats, for a
   local project and one with pull requests: the files are those of the old state, the history

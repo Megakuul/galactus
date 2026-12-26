@@ -142,6 +142,7 @@ type server struct {
 	questions  map[string]*core.Question
 	askTool    map[string]string // question ID -> tool_use ID of the blocked `galactus ask`
 	ideas      map[string]*core.Idea
+	ideaEdits  map[string]bool // being changed: do not start by themselves
 	accounts   map[string]*core.Account
 	nodes      map[string]*core.Node
 	nodeBase   map[string]float64 // resting CPU percent the load simulation returns to
@@ -211,6 +212,7 @@ func newServer(opt options) *server {
 		questions:   map[string]*core.Question{},
 		askTool:     map[string]string{},
 		ideas:       map[string]*core.Idea{},
+		ideaEdits:   map[string]bool{},
 		reports:     map[string]*core.GuardReport{},
 		autoIdeas:   core.DefaultAutoIdeaSettings,
 		atLimit:     core.DefaultAtLimit,
@@ -284,7 +286,7 @@ var allTopics = map[string]bool{
 	core.TopicQuestion: true, core.TopicIdea: true, core.TopicNode: true, core.TopicJob: true,
 	core.TopicAccount: true, core.TopicPullRequest: true, core.TopicDelivery: true, core.TopicProject: true,
 	core.TopicDeployment: true, core.TopicPreview: true, core.TopicClusters: true, core.TopicMachines: true, core.TopicDisk: true, core.TopicTrouble: true,
-	topicPreviewRemoved: true, core.TopicNodeRemoved: true, core.TopicAccountRemoved: true, core.TopicProjectRemoved: true,
+	topicPreviewRemoved: true, core.TopicNodeRemoved: true, core.TopicAccountRemoved: true, core.TopicProjectRemoved: true, core.TopicIdeaRemoved: true,
 }
 
 // publish: locked.

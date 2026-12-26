@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	dg "github.com/bwmarrin/discordgo"
@@ -198,6 +199,7 @@ func (b *Bot) startFromIdea(i *dg.Interaction, projectID, ideaID string) {
 	}
 	var refs []fileRef
 	b.kvGetJSON(ctx, nsIdeaFiles, idea.ID, &refs)
+	refs = stillNamed(refs, idea.Text)
 	_, canAdd := b.deps.Sessions.(fileAdder)
 	prompt := idea.Text
 	if len(refs) > 0 && canAdd {
@@ -236,11 +238,18 @@ func (b *Bot) IdeaHasFiles(ctx context.Context, ideaID string) bool {
 	return canAdd && len(refs) > 0
 }
 
+// stillNamed drops the attachments whose link was taken out of the idea's text
+// in the console, which is the only place where it shows them.
+func stillNamed(refs []fileRef, text string) []fileRef {
+	return slices.DeleteFunc(refs, func(f fileRef) bool { return !strings.Contains(text, f.URL) })
+}
+
 // AddIdeaFiles copies the idea's attachments into a session that was started
 // from it elsewhere and returns text with their paths in place of the URLs.
 func (b *Bot) AddIdeaFiles(ctx context.Context, sessionID, ideaID, text string) string {
 	var refs []fileRef
 	b.kvGetJSON(ctx, nsIdeaFiles, ideaID, &refs)
+	refs = stillNamed(refs, text)
 	text = b.withFiles(ctx, sessionID, text, refs)
 	b.kvDel(ctx, nsIdeaFiles, ideaID)
 	return text

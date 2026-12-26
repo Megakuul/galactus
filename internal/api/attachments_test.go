@@ -81,6 +81,13 @@ func (f ideaWithFile) ClaimIdea(context.Context, string) (core.Idea, func(), err
 	return f.idea, func() {}, nil
 }
 
+func (f ideaWithFile) EditIdea(ctx context.Context, id, user, text string, files []core.Attachment) (core.Idea, error) {
+	if f.idea.SessionID != "" {
+		return core.Idea{}, core.ErrConflict
+	}
+	return f.fakeInbox.EditIdea(ctx, id, user, text, files)
+}
+
 func TestStartIdeaWithFiles(t *testing.T) {
 	store := attach.New(t.TempDir())
 	open := func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader("PNG")), nil }
@@ -126,4 +133,53 @@ func TestQuestionImage(t *testing.T) {
 	}
 	wantStatus(t, e.do("GET", "/api/v1/questions/q1/images/2.png", ""), 404)
 	wantStatus(t, e.do("GET", "/api/v1/questions/q1/images/..%2f..%2fx", ""), 404)
+}
+
+func TestEditIdeaFiles(t *testing.T) {
+	store := attach.New(t.TempDir())
+	open := func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader("PNG")), nil }
+	kept, err := store.KeepForIdea("i1", []core.InFile{{Name: "a.png", Open: open}, {Name: "b.png", Open: open}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	has := func(name string) bool { _, err := store.IdeaFile("i1", name); return err == nil }
+	setup := func(session string) *env {
+		return newEnv(t, func(s *envSetup) {
+			s.deps.Attachments = store
+			s.deps.Inbox = ideaWithFile{s.deps.Inbox.(*fakeInbox), core.Idea{ID: "i1", ProjectID: "p1", Text: "x", Files: kept, SessionID: session}}
+		}).login()
+	}
+	upload := func(e *env, name string) string {
+		var up struct{ ID string }
+		if err := json.Unmarshal([]byte(wantStatus(t, e.do("POST", "/api/v1/attachments?name="+name, "NEW"), 200)), &up); err != nil {
+			t.Fatal(err)
+		}
+		return up.ID
+	}
+	e := setup("")
+	wantStatus(t, e.do("PUT", "/api/v1/ideas/i1", `{"text":" "}`), 400)
+	wantStatus(t, e.do("PUT", "/api/v1/ideas/i1", `{"text":"y","files":["idea:i1/none.png"]}`), 404)
+	wantStatus(t, e.do("PUT", "/api/v1/ideas/i1", `{"text":"only the text"}`), 200)
+	if !has("a.png") || !has("b.png") {
+		t.Fatal("an edit of the text took the files away")
+	}
+	wantStatus(t, e.do("PUT", "/api/v1/ideas/i1", `{"text":"y","files":["idea:i1/b.png","`+upload(e, "c.png")+`"]}`), 200)
+	if has("a.png") || !has("b.png") || !has("c.png") {
+		t.Errorf("files after the edit: a %v, b %v, c %v", has("a.png"), has("b.png"), has("c.png"))
+	}
+	if !e.rec.has(`Inbox.EditIdea i1 "y" [{b.png 3} {c.png 3}]`) {
+		t.Errorf("%s", e.rec.all())
+	}
+	// Started meanwhile: nothing is changed, no file is left behind or lost.
+	e = setup("s0")
+	wantStatus(t, e.do("PUT", "/api/v1/ideas/i1", `{"text":"y","files":["`+upload(e, "d.png")+`"]}`), 409)
+	if has("d.png") || !has("b.png") {
+		t.Error("a refused edit changed the files")
+	}
+	e = setup("")
+	wantStatus(t, e.do("POST", "/api/v1/ideas/i1/editing", `{}`), 400)
+	wantStatus(t, e.do("DELETE", "/api/v1/ideas/i1", ""), 200)
+	if has("b.png") || !e.rec.has("Inbox.RemoveIdea i1") {
+		t.Error("a removed idea keeps its files")
+	}
 }

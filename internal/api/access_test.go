@@ -102,6 +102,8 @@ func TestSharing(t *testing.T) {
 	wantStatus(t, e.do("POST", "/api/v1/sessions", `{"project_id":"p1"}`), 403)
 	wantStatus(t, e.do("POST", "/api/v1/questions/q1/answer", `{"answer":"x"}`), 403)
 	wantStatus(t, e.do("POST", "/api/v1/ideas", `{"project_id":"p1","text":"x"}`), 403)
+	wantStatus(t, e.do("PUT", "/api/v1/ideas/i1", `{"text":"x"}`), 403)
+	wantStatus(t, e.do("DELETE", "/api/v1/ideas/i1", ""), 403)
 	wantStatus(t, e.do("PUT", "/api/v1/projects/p1/repository", `{"github_repo":"o/new"}`), 403)
 	wantStatus(t, e.do("GET", "/api/v1/projects/p1/states", ""), 200)
 	wantStatus(t, e.do("POST", "/api/v1/projects/p1/go-back", `{"commit":"a","tip":"b"}`), 403)
@@ -124,7 +126,13 @@ func TestSharing(t *testing.T) {
 	wantStatus(t, e.do("PATCH", "/api/v1/projects/p1", `{"name":"mine now"}`), 403)
 	wantStatus(t, e.do("DELETE", "/api/v1/projects/p1", ""), 403)
 	wantStatus(t, e.do("PUT", "/api/v1/shares/project/p1", `{"grants":{"*":"use"}}`), 403)
+	// Changed words are those of whoever changed them.
+	if b := wantStatus(t, e.do("PUT", "/api/v1/ideas/i1", `{"text":"x"}`), 200); !strings.Contains(b, `"user_id":"`+bob.ID+`"`) {
+		t.Errorf("edited by bob: %s", b)
+	}
 	// An idea without a project is in the administrators' pile.
+	wantStatus(t, e.do("PUT", "/api/v1/ideas/i-unsorted", `{"text":"x"}`), 404)
+	wantStatus(t, e.do("DELETE", "/api/v1/ideas/i-unsorted", ""), 404)
 	wantStatus(t, e.do("POST", "/api/v1/ideas", `{"text":"loose"}`), 404)
 	if got := ids(t, wantStatus(t, e.do("GET", "/api/v1/ideas", ""), 200)); got != "i1,i-taken" {
 		t.Errorf("ideas: %s", got)
@@ -369,6 +377,7 @@ func TestStreamVisibility(t *testing.T) {
 		{core.TopicClusters, []core.ClusterView{}, false},
 		{core.TopicMachines, []core.MachineInstall{{ID: "m1"}}, false},
 		{core.TopicNodeRemoved, "n2", true},
+		{core.TopicIdeaRemoved, "i9", true},
 		{topicPreviewRemoved, "pv1", true},
 		{core.TopicNode, "n2", false},
 	}

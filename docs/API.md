@@ -215,6 +215,9 @@ finish 401; rate limits 429 with `Retry-After`.
 | GET | `/ideas/auto` | starting ideas automatically: `{"settings": {"enabled", "wait_minutes", "max_parallel", "reserve_percent"}, "working": 0, "ideas": [{"idea_id", "project_id", "state", "reason", "at"}]}` (`core.AutoIdeaStatus`) |
 | PUT | `/ideas/auto` | any of the settings; the others stay -> as GET. `max_parallel` is 1 to 8, or 0 for as many as the allowance and the machines carry. Needs `instance.manage` |
 | POST | `/ideas/{id}/done` | `{"done": bool}` -> `Idea` with `done` (`user`; `past` for ideas that ended before this existed). An idea whose sessions have all ended can be started again |
+| PUT | `/ideas/{id}` | `{"text": "...", "files": []}` -> `Idea`. `files` is all it has from now on (`idea:{id}/{name}` keeps one, see "Attached files"); absent leaves them alone. `user_id` becomes the caller. 409 once it has a session or one is being started |
+| DELETE | `/ideas/{id}` | removes the idea and its files -> `{}`; 409 as above |
+| POST | `/ideas/{id}/editing` | `{"editing": bool}`: an editor is open or closed -> `{}`; 409 as above. While one is open the idea does not start by itself (state `editing` in `/ideas/auto`); it lapses after 10 minutes unless it is said again |
 | PUT | `/ideas/{id}/priority` | `{"priority": "high" \| "normal" \| "low"}` -> `Idea`. Ideas are listed by priority, then newest first |
 | GET | `/pull-requests?project={id}&limit={n}` | -> `[PullRequestOpened]`, newest first |
 
@@ -532,7 +535,7 @@ is not a PNG.
 ## Live updates (details)
 
 - Topics: `session.event`, `session.state`, `session.delta`, `question`,
-  `idea`, `node`, `node.removed`, `job`, `account`, `account.removed`, `account.login`,
+  `idea`, `idea.removed` (the ID), `node`, `node.removed`, `job`, `account`, `account.removed`, `account.login`,
   `models3d.login`, `pull_request`, `project`, `preview`, `preview.removed`, `deployment`,
   `clusters`, `machines`, `disk`, `trouble`. A stream without `?topics=` delivers exactly these.
 - `session.delta` is coalesced per client: the pieces of one session that

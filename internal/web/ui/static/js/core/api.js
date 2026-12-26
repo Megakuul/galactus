@@ -537,6 +537,11 @@ export const ideas = {
   list: (project, unassigned, o) => list('/ideas' + qs({ project, unassigned }), o),
   /** files: as attachments.add names them. */
   add: (projectID, textBody, files = []) => create('/ideas', { project_id: projectID || '', text: textBody, files }),
+  /** Replaces text and files, until a session was started for it. files: all it has from now on. */
+  edit: (id, textBody, files) => put(`/ideas/${e(id)}`, { text: textBody, files }),
+  remove: (id) => del(`/ideas/${e(id)}`),
+  /** Says that an editor is open (every few minutes) or closed: until then the idea does not start by itself. */
+  editing: (id, editing) => setting(`/ideas/${e(id)}/editing`, { editing }),
   /** A file attached to the idea, as a Blob. */
   file: (id, name, o) => blob(`/ideas/${e(id)}/files/${e(name)}`, o),
   /** body: the choices of a session; prompt and files replace the idea's own. */

@@ -21,6 +21,7 @@ import { answerBox } from './session/toolviews.js';
 import { loginButton, openHandoff } from './session/handoff.js';
 import { free, lookForFree, moveButton } from './session/elsewhere.js';
 import { attachments, attachedFiles, dropZone, ideaFiles } from '../ui/attach.js';
+import { ideaButtons, ideaSig } from './idea-edit.js';
 import { autoIdeasBar } from './ideas-auto.js';
 
 const DAY = 86_400_000;
@@ -373,11 +374,11 @@ export function mount(root, params, ctx) {
       });
       return h('div', { class: 'idea-row' }, priorityFlag(idea.priority, async (p) => data.ideas.upsert(await api.ideas.prioritize(idea.id, p))),
         h('div', { class: 'grow' }, h('div', { class: 'idea-row-text clamp-3' }, idea.text), attachedFiles(idea.files, (name) => api.ideas.file(idea.id, name)), h('div', { class: 'xs faint hstack gap-1' }, idea.source === 'discord' ? [icon('discord', { size: 13 }), 'Discord · '] : idea.source === 'chat' ? 'Ask · ' : null, timeEl(idea.created_at))),
-        h('div', { class: 'idea-row-actions' }, proj, button('Start', { size: 'sm', icon: 'play', onclick: () => ctx.newSession({ projectID: '', prompt: idea.text, ideaID: idea.id, files: ideaFiles(idea) }) })));
+        h('div', { class: 'idea-row-actions' }, ideaButtons(idea), proj, button('Start', { size: 'sm', icon: 'play', onclick: () => ctx.newSession({ projectID: '', prompt: idea.text, ideaID: idea.id, files: ideaFiles(idea) }) })));
     };
     if (!ideasHost.firstChild) ideasHost.append(h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, 'Ideas to sort'), h('span', { class: 'count' })), h('div', { class: 'list boxed idea-list' }));
     ideasHost.querySelector('.count').textContent = String(unsorted.length);
-    reconcile(ideasHost.querySelector('.idea-list'), unsorted, (i) => `${i.id}:${i.priority}`, rowFor);
+    reconcile(ideasHost.querySelector('.idea-list'), unsorted, (i) => `${i.id}:${i.priority}:${ideaSig(i)}`, rowFor);
   }
 
   // A burst of live events repaints once, and never more than twice a second.

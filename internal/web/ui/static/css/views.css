@@ -48,7 +48,7 @@
 .idea-row + .idea-row { border-top: 1px solid var(--line); }
 .idea-row > .grow { flex: 1 1 220px; }
 .idea-row-text { white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: 4px; }
-.idea-row-actions { display: flex; align-items: center; gap: var(--s-2); flex: none; }
+.idea-row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); flex: 0 1 auto; }
 .idea-move { width: auto; max-width: 150px; min-height: 34px; padding-block: 4px; font-size: var(--fs-sm); }
 .idea-capture { margin-bottom: var(--s-2); }
 .idea-auto { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-1); color: var(--text-2); font-size: var(--fs-sm); }
