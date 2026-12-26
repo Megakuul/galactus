@@ -354,32 +354,7 @@ func (ss *session) runJob(sc *streamConn, jr core.JobRequest, req wire.RunReques
 				jr.Needs.Node = pin
 			}
 		}
-		var why string
-		switch exit.Reason {
-		case core.JobReasonNodeLost:
-			why = fmt.Sprintf("lost its machine (%s)", exit.Error)
-		case core.JobReasonOOM:
-			nodes, err := ss.nodes().List(ss.ctx)
-			if err != nil {
-				slog.Warn("agentapi: no rerun with more memory, listing nodes failed", "job", entry.id, "err", err)
-				break
-			}
-			if more := moreMemory(nodes, jr.Needs, exit.PeakMemoryBytes, time.Now()); more > 0 {
-				jr.Needs.MemoryBytes = more
-				why = fmt.Sprintf("ran out of memory at %s and gets %s now", wire.FormatBytes(exit.PeakMemoryBytes), wire.FormatBytes(more))
-			}
-		case core.JobReasonLowMemory:
-			nodes, err := ss.nodes().List(ss.ctx)
-			if err != nil {
-				slog.Warn("agentapi: no rerun after a machine ran short of memory, listing nodes failed", "job", entry.id, "err", err)
-				break
-			}
-			// Half more than it held, so that it lands where there is room
-			// for it to grow.
-			held := exit.PeakMemoryBytes
-			jr.Needs.MemoryBytes = max(jr.Needs.MemoryBytes, min(held+held/2, mostMemory(nodes, jr.Needs, time.Now())))
-			why = fmt.Sprintf("was ended because its machine ran short of memory while it held %s", wire.FormatBytes(held))
-		}
+		why := ss.runAgain(&jr.Needs, exit)
 		if why == "" {
 			break
 		}
@@ -397,21 +372,57 @@ func (ss *session) runJob(sc *streamConn, jr core.JobRequest, req wire.RunReques
 		break
 	}
 
-	entry.mu.Lock()
-	// As the scheduler decides: a canceled job is canceled even when its
-	// exit carries an error (a cancel the node never confirmed has one).
-	switch {
-	case entry.canceled:
-		entry.job.State = core.JobCanceled
-	case exit.Error != "":
-		entry.job.State = core.JobFailed
-	default:
-		entry.job.State = core.JobDone
-	}
-	entry.job.Exit = exit
-	entry.job.EndedAt = time.Now()
-	entry.mu.Unlock()
+	entry.end(exit)
 	sc.sendJSON(wire.FrameExit, exit)
+}
+
+// end records how the job ended, as the scheduler decides: a canceled job is
+// canceled even when its exit carries an error (a cancel the node never
+// confirmed has one).
+func (j *jobEntry) end(exit *proto.JobExit) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	switch {
+	case j.canceled:
+		j.job.State = core.JobCanceled
+	case exit.Error != "":
+		j.job.State = core.JobFailed
+	default:
+		j.job.State = core.JobDone
+	}
+	j.job.Exit = exit
+	j.job.EndedAt = time.Now()
+}
+
+// runAgain says why a job that ended is worth another run from the start, ""
+// if it is not, and raises what it needs.
+func (ss *session) runAgain(needs *core.JobNeeds, exit *proto.JobExit) string {
+	switch exit.Reason {
+	case core.JobReasonNodeLost:
+		return fmt.Sprintf("lost its machine (%s)", exit.Error)
+	case core.JobReasonOOM:
+		nodes, err := ss.nodes().List(ss.ctx)
+		if err != nil {
+			slog.Warn("agentapi: no rerun with more memory, listing nodes failed", "session", ss.s.ID, "err", err)
+			return ""
+		}
+		if more := moreMemory(nodes, *needs, exit.PeakMemoryBytes, time.Now()); more > 0 {
+			needs.MemoryBytes = more
+			return fmt.Sprintf("ran out of memory at %s and gets %s now", wire.FormatBytes(exit.PeakMemoryBytes), wire.FormatBytes(more))
+		}
+	case core.JobReasonLowMemory:
+		nodes, err := ss.nodes().List(ss.ctx)
+		if err != nil {
+			slog.Warn("agentapi: no rerun after a machine ran short of memory, listing nodes failed", "session", ss.s.ID, "err", err)
+			return ""
+		}
+		// Half more than it held, so that it lands where there is room for it
+		// to grow.
+		held := exit.PeakMemoryBytes
+		needs.MemoryBytes = max(needs.MemoryBytes, min(held+held/2, mostMemory(nodes, *needs, time.Now())))
+		return fmt.Sprintf("was ended because its machine ran short of memory while it held %s", wire.FormatBytes(held))
+	}
+	return ""
 }
 
 // runAttempt places the job once and relays it to the client until it ends.

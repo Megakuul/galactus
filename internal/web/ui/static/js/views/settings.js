@@ -11,6 +11,7 @@ import { users } from './users.js';
 import { guard } from './guard.js';
 import { integrations } from './integrations.js';
 import { backups } from './backups.js';
+import { checks } from './checks.js';
 import { cleanup } from './cleanup.js';
 import { followUp } from './followup.js';
 import { settingsPage } from './settings-page.js';
@@ -22,7 +23,7 @@ export function mount(root, _params, ctx) {
     title: 'Settings',
     sub: ['This installation, for everybody who uses it. What is only yours is in your ', h('a', { href: '/profile' }, 'profile'), '.'],
     sections: SETTINGS_SECTIONS,
-    build: { users, guard, integrations, backups, 'follow-up': followUp, cleanup, about },
+    build: { users, guard, integrations, checks, backups, 'follow-up': followUp, cleanup, about },
   });
 }
 

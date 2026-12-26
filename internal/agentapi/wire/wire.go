@@ -86,7 +86,7 @@ const HeaderNode = "X-Galactus-Node"
 const (
 	ExitNotFound    = 1 // no such job, question, machine, cluster, deployment
 	ExitUsage       = 2
-	ExitNotAnswered = 3 // question still open
+	ExitNotAnswered = 3 // question still open; check, ship: still running
 	// Deployments (deploy, rollback, deploy-logs -f).
 	ExitDeployFailed    = 10  // failed; the cluster still runs what it ran before
 	ExitDeployReverted  = 11  // started, found broken, taken back automatically
@@ -110,6 +110,7 @@ const (
 	CodeForbidden   = "forbidden"
 	CodeUnavailable = "unavailable"
 	CodeInternal    = "internal"
+	CodeRunning     = "running" // the checks of a delivery are not over yet
 	// CodeHostKeyChanged: a cluster machine presented an SSH host key
 	// other than the pinned one (core.ErrHostKeyChanged).
 	CodeHostKeyChanged = "host_key_changed"
@@ -252,6 +253,21 @@ type PRRequest struct {
 	// Despite: why it is delivered although the check of
 	// the work objects or cannot take place.
 	Despite string `json:"despite,omitempty"`
+	// WaitMS is how long to wait for the project's checks, 0 for the default.
+	WaitMS int64 `json:"wait_ms,omitempty"`
+	// Unprepared: see core.JobRequest.
+	Unprepared []string `json:"unprepared,omitempty"`
+}
+
+// ShipCheck is a check that passed before a delivery.
+type ShipCheck struct {
+	Name    string `json:"name"`
+	Node    string `json:"node"`
+	Seconds int    `json:"seconds"`
+}
+
+func (c ShipCheck) String() string {
+	return fmt.Sprintf("%s (%s, %s)", c.Name, c.Node, time.Duration(c.Seconds)*time.Second)
 }
 
 // ShipResult is what `galactus ship` did. In pull request mode Number and
@@ -264,6 +280,10 @@ type ShipResult struct {
 	// Deploys is where the project runs, and so where the default branch is
 	// deployed by itself. Cluster is empty for a session that may not see them.
 	Deploys []core.UpdatedPlace `json:"deploys,omitempty"`
+	// Checks are the project's checks that passed, ChangedChecks what the
+	// delivered work changed about them.
+	Checks        []ShipCheck `json:"checks,omitempty"`
+	ChangedChecks []string    `json:"changed_checks,omitempty"`
 }
 
 type Status struct {

@@ -137,6 +137,8 @@ type Deps struct {
 	// token and the commit identity the owner sets in the console. Nil: the
 	// routes answer 501 and /meta reports the configuration file's token.
 	Integrations *Integrations
+	// Checks backs /settings/checks. Nil: 501.
+	Checks *Checks
 	// Backups backs /settings/backups (*backup.Service). Nil: the routes
 	// answer 501.
 	Backups core.BackupSettings

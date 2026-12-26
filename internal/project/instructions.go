@@ -50,7 +50,8 @@ package project
 //	agents/<kind>.md    included only for that agent (claude, codex, gemini,
 //	                    antigravity)
 //	galactus.json       optional: {"include": ["guides/go.md", ...]} lists
-//	                    further markdown files, by path, for every agent
+//	                    further markdown files, by path, for every agent; {"checks": {...}}
+//	                    is what has to pass before a delivery (checks.go)
 //	audiences/<id>.md   an audience profile: replaces the text of the built-in
 //	                    profile with that ID, or adds a profile (audience.go)
 //	templates/          copied into every new empty project (not into cloned
@@ -708,6 +709,8 @@ type globalCfg struct {
 	templates map[string]file
 	// audiences maps profile IDs to audiences/<id>.md (audience.go).
 	audiences map[string]string
+	// checks is what galactus.json has under "checks" (checks.go).
+	checks json.RawMessage
 	// notes are problems of the repository worth showing in the block.
 	notes []string
 }
@@ -887,10 +890,12 @@ func (s *Service) readGlobal(ctx context.Context, dir string) (*globalCfg, error
 		}
 		var m struct {
 			Include []string `json:"include"`
+			Checks  json.RawMessage `json:"checks"`
 		}
 		if err := json.Unmarshal(b, &m); err != nil {
 			return nil, fmt.Errorf("global config galactus.json: %w", err)
 		}
+		g.checks = m.Checks
 		// One bad entry drops only itself, with a note the agent (and through
 		// it the user) sees; the rest of the defaults still apply.
 		skip := func(inc string) {

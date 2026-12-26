@@ -49,6 +49,8 @@ type Values struct {
 	// Model3DLimit is how many credits of the service 3D models may cost a
 	// month, 0 for the default.
 	Model3DLimit int `json:"model3d_limit,omitempty"`
+	// Checks have to pass before work of any project is delivered.
+	Checks []core.DeliveryCheck `json:"checks,omitempty"`
 }
 
 // Dir is the directory the store of cfg lives in.

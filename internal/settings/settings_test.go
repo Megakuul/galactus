@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -123,13 +124,13 @@ func TestValuesPrecedence(t *testing.T) {
 	s, cfg := newStore(t, func(c *config.Config) {
 		c.GitHubOwner, c.GitName, c.GitEmail = "cfg-owner", "Cfg", "cfg@example.org"
 	})
-	if got := s.Get(); got != (Values{GitHubOwner: "cfg-owner", GitName: "Cfg", GitEmail: "cfg@example.org"}) {
+	if got := s.Get(); !reflect.DeepEqual(got, Values{GitHubOwner: "cfg-owner", GitName: "Cfg", GitEmail: "cfg@example.org"}) {
 		t.Fatalf("unset: %+v", got)
 	}
 	if err := s.Set(Values{GitName: " Ada ", GitEmail: "ada@example.org"}); err != nil {
 		t.Fatal(err)
 	}
-	if got := s.Get(); got != (Values{GitHubOwner: "cfg-owner", GitName: "Ada", GitEmail: "ada@example.org"}) {
+	if got := s.Get(); !reflect.DeepEqual(got, Values{GitHubOwner: "cfg-owner", GitName: "Ada", GitEmail: "ada@example.org"}) {
 		t.Fatalf("partly set: %+v", got)
 	}
 	if err := s.Update(func(v *Values) { v.GitHubOwner = "acme" }); err != nil {
@@ -139,19 +140,19 @@ func TestValuesPrecedence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := s2.Get(); got != (Values{GitHubOwner: "acme", GitName: "Ada", GitEmail: "ada@example.org"}) {
+	if got := s2.Get(); !reflect.DeepEqual(got, Values{GitHubOwner: "acme", GitName: "Ada", GitEmail: "ada@example.org"}) {
 		t.Fatalf("after reopening: %+v", got)
 	}
 	// Only what the console set is stored; the rest keeps following the file.
 	var stored Values
 	b, _ := os.ReadFile(filepath.Join(Dir(cfg), valuesFile))
-	if err := json.Unmarshal(b, &stored); err != nil || stored != (Values{GitHubOwner: "acme", GitName: "Ada", GitEmail: "ada@example.org"}) {
+	if err := json.Unmarshal(b, &stored); err != nil || !reflect.DeepEqual(stored, Values{GitHubOwner: "acme", GitName: "Ada", GitEmail: "ada@example.org"}) {
 		t.Fatalf("stored %s (%v)", b, err)
 	}
 	if err := s.Set(Values{}); err != nil {
 		t.Fatal(err)
 	}
-	if got := s.Get(); got != (Values{GitHubOwner: "cfg-owner", GitName: "Cfg", GitEmail: "cfg@example.org"}) {
+	if got := s.Get(); !reflect.DeepEqual(got, Values{GitHubOwner: "cfg-owner", GitName: "Cfg", GitEmail: "cfg@example.org"}) {
 		t.Fatalf("after unsetting: %+v", got)
 	}
 }

@@ -368,6 +368,7 @@ func (s *server) routes(mux *http.ServeMux) {
 	s.cleanupRoutes(api)
 	s.atLimitRoutes(api)
 	s.followUpRoutes(api)
+	s.checkRoutes(api)
 	api("GET /server", func(r *http.Request) (any, error) { return s.serverStatus(), nil })
 	s.diskRoutes(api)
 	api("GET /ideas", func(r *http.Request) (any, error) {

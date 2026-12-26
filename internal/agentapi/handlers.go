@@ -617,11 +617,19 @@ func (ss *session) handleShip(w http.ResponseWriter, r *http.Request) {
 	if delivered == nil {
 		return
 	}
+	plan := &shipPlan{}
+	m, ok := ss.checked().(memoryWriter)
+	memoryOnly := ok && m.MemoryOnly(r.Context(), ss.s.ID)
+	if !memoryOnly { // such a session delivers texts only
+		if plan = ss.passChecks(w, r, req); plan == nil {
+			return
+		}
+	}
 	var res wire.ShipResult
 	switch po := ss.srv.deps.Projects.(type) {
 	case deliverer:
 		ctx := r.Context()
-		if m, ok := ss.checked().(memoryWriter); ok && m.MemoryOnly(ctx, ss.s.ID) {
+		if memoryOnly {
 			ctx = core.WithMemoryOnly(ctx)
 		}
 		res.Delivery, err = po.Deliver(ctx, ss.s.ProjectID, ss.s.Checkout(), ss.s.ID, req.Title, req.Body)
@@ -639,6 +647,8 @@ func (ss *session) handleShip(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	delivered()
+	res.Checks, res.ChangedChecks = plan.passed, plan.changed
+	ss.tellChanged(r.Context(), plan.changed)
 	res.Deploys = ss.updates(r.Context())
 	if res.PR != nil {
 		res.Number, res.Title = res.PR.Number, res.PR.Title

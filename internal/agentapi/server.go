@@ -138,6 +138,10 @@ type Server struct {
 	// machines that are down while others are up.
 	downPatience time.Duration
 
+	// shipLook is how often waiting checks of a delivery look for machines,
+	// shipPatience how long `galactus ship` waits when none is on.
+	shipLook, shipPatience time.Duration
+
 	// jobReruns is how often a job is run again from the start after its
 	// machine was lost for good (see runJob).
 	jobReruns int
@@ -170,6 +174,8 @@ func New(deps Deps) *Server {
 		queueRefresh:     20 * time.Second,
 		queueRepeat:      2 * time.Minute,
 		downPatience:     10 * time.Minute,
+		shipLook:         5 * time.Second,
+		shipPatience:     time.Minute,
 		jobReruns:        2,
 		maxStreams:       32,
 		maxOpenQuestions: 20,
@@ -424,6 +430,8 @@ type session struct {
 
 	mu     sync.Mutex
 	check  *checkRun // the one under way, or the last (brief.go)
+	// shipping are the checks before a delivery, likewise (shipchecks.go).
+	shipping *shipRun
 	live   core.Session
 	closed bool
 	hinted map[string]bool // machines betterMachine has pointed out

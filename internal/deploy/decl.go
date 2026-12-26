@@ -186,7 +186,7 @@ func parseDeclaration(data []byte) (Declaration, error) {
 	if dec.More() {
 		return d, fmt.Errorf("%s: unexpected content after the top-level object", DeclarationFile)
 	}
-	top := e.object("", raw, "version", "targets", "cluster")
+	top := e.object("", raw, "version", "targets", "cluster", "checks")
 	if top == nil {
 		return d, e
 	}

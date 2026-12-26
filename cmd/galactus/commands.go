@@ -653,6 +653,20 @@ unless the change is small, a passed "galactus check"; the refusal says what is
 missing (exit 2). --despite "why" delivers although the check objects twice or
 cannot take place; the user is then asked whether that is right.
 
+Checks the user wrote for all projects or this one ("checks" in galactus.json)
+then run on a machine, one after the other, on the working tree: commit or
+remove everything first. One that fails stops the delivery (exit 2, with the
+end of its output). While they run or wait for a machine, ship returns after
+--wait with exit code 3: run it again. A project changes them in its own
+galactus.json; what is not named stays as it is for all projects:
+
+  {"checks": {"go-test": {"run": "just test"}, "build": false,
+              "lint": {"run": "golangci-lint run", "if": "go.mod", "os": "linux"}}}
+
+"if" is a file the project must have, "os" linux, darwin or windows (without
+it: Linux, or a Mac when no Linux machine is on). The checks are the user's:
+switch one off only when they want that.
+
 Commit first; only committed work on the session branch is shipped. You
 cannot push yourself. --title is optional in push mode (the last commit's
 subject stands in) and --body is only used for pull requests.
@@ -665,7 +679,7 @@ error naming the commit and the line: amend the commit or the text and ship
 again.
 `
 
-const shipUsage = "usage: galactus ship [--title T] [--body B | --body-file F] [--despite WHY]\n" + shipText
+const shipUsage = "usage: galactus ship [--title T] [--body B | --body-file F] [--despite WHY] [--wait 9m]\n" + shipText
 
 const prUsage = "usage: galactus pr [--title T] [--body B | --body-file F]\n\n" +
 	"The older name of \"galactus ship\"; both do the same.\n" + shipText
@@ -681,6 +695,7 @@ func (a *app) ship(name, usage string, args []string) int {
 	body := fs.String("body", "", "pull request description `BODY` (Markdown)")
 	bodyFile := fs.String("body-file", "", "read the description from `FILE`, - for stdin")
 	despite := fs.String("despite", "", "`WHY` it is delivered although the check objects or cannot take place; the user is asked")
+	wait := fs.Duration("wait", 9*time.Minute, "return after `DURATION` at the latest when the project's checks still run; they go on")
 	asJSON := fs.Bool("json", false, "print JSON")
 	pos, code, done := fs.parse(args, true)
 	if done {
@@ -709,9 +724,21 @@ func (a *app) ship(name, usage string, args []string) int {
 	if !ok {
 		return code
 	}
+	req := wire.PRRequest{Title: *title, Body: *body, Despite: *despite, WaitMS: wait.Milliseconds()}
+	if cwd, err := os.Getwd(); err == nil {
+		if root := gitRoot(cwd); root != "" {
+			req.Unprepared = projectPlatforms(root).unprepared()
+		}
+	}
 	var res wire.ShipResult
-	if err := c.do(context.Background(), "POST", wire.PathShip, nil, wire.PRRequest{Title: *title, Body: *body, Despite: *despite}, &res); err != nil {
+	if err := c.do(context.Background(), "POST", wire.PathShip, nil, req, &res); err != nil {
 		return a.fail(err)
+	}
+	for _, c := range res.Checks {
+		fmt.Fprintf(a.stderr, "galactus: check passed: %s\n", c)
+	}
+	if len(res.ChangedChecks) > 0 {
+		fmt.Fprintf(a.stderr, "galactus: this changed the project's checks (%s). Tell the user so, and why\n", strings.Join(res.ChangedChecks, "; "))
 	}
 	if *asJSON {
 		return a.printJSON(res)
