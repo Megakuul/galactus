@@ -114,7 +114,7 @@ func openCLVendorDirs(h hostFS) []string {
 	return []string{"/etc/OpenCL/vendors", "/run/opengl-driver/etc/OpenCL/vendors"}
 }
 
-var cdiDirs = []string{"/etc/cdi", "/var/run/cdi"}
+var cdiDirs = []string{"/etc/cdi", "/var/run/cdi", "/run/cdi"}
 
 // manifestFiles expands the sources to real file paths, in a fixed order.
 func manifestFiles(h hostFS, files, dirs []string, pattern string) []string {

@@ -109,6 +109,7 @@ type JobDisplay struct {
 type Info struct {
 	Isolation   string // IsolatedContainer, IsolatedSandbox or NotIsolated
 	HardLimits  bool   // kernel-enforced CPU and memory limits
+	EndsAtLimit bool   // without them: the helper itself ends a job above its memory limit
 	ContainerRT string // e.g. "podman 5.4.0" or "bubblewrap 0.13.1" when Isolation is "container"
 	Limiter     string // mechanism, for humans and logs
 	Notes       []string
@@ -218,7 +219,8 @@ type job struct {
 	mu         sync.Mutex
 	running    bool
 	ctl        control
-	hardLimits bool   // the kernel enforces them for this job
+	hardLimits bool   // going above the memory limit ends this job
+	squeezed   bool   // and the kernel can make it give memory back before
 	target     alloc  // what the job should have
 	appliedMax uint64 // hard memory limit currently in force
 	memPending bool   // hard limit deferred because usage is above target
@@ -324,6 +326,11 @@ func New(cfg Config) (*Runner, error) {
 	go r.sampler()
 	return r, nil
 }
+
+// EndLeftovers ends what jobs of an earlier helper left running under workRoot.
+// Only for the helper that is about to serve it, while it holds the lock on its
+// state: for anybody else those are the running jobs of the helper.
+func EndLeftovers(workRoot string, logf func(string, ...any)) { endLeftovers(workRoot, logf) }
 
 var idRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 
@@ -660,7 +667,7 @@ func (r *Runner) applier(j *job, ctl control, exited <-chan struct{}) {
 // installs the hard limit once usage fits.
 func (r *Runner) applyLimit(j *job, a alloc) {
 	j.mu.Lock()
-	ctl, hard := j.ctl, j.hardLimits
+	ctl, hard, squeezed := j.ctl, j.hardLimits, j.squeezed
 	prevTarget, prevMax, wasPending := j.target, j.appliedMax, j.memPending
 	j.target = a
 	j.mu.Unlock()
@@ -683,6 +690,10 @@ func (r *Runner) applyLimit(j *job, a alloc) {
 	}
 	switch {
 	case pending && !wasPending:
+		if !squeezed {
+			j.note(fmt.Sprintf("memory limit lowered to %s while the job uses %s: not ending it; the new limit is in force as soon as its usage fits", human(a.mem), human(st.memCurrent)))
+			break
+		}
 		j.note(fmt.Sprintf("memory limit lowered to %s while the job uses %s: not killing it; it is being squeezed (memory.high) and slowed until its usage fits, then the hard limit follows", human(a.mem), human(st.memCurrent)))
 	case pending:
 		// Still above the target after another change; already reported.
@@ -1104,7 +1115,8 @@ func (r *Runner) run(j *job) proto.JobExit {
 	j.since = start
 	j.ctl, j.running, j.target, j.appliedMax = ctl, true, ls.lim, ls.lim.mem
 	j.resize = io_.resize
-	j.hardLimits = how.info().HardLimits
+	j.hardLimits = how.info().HardLimits || how.info().EndsAtLimit
+	j.squeezed = how.info().HardLimits
 	j.mu.Unlock()
 	r.applyMu.Unlock()
 
@@ -1298,7 +1310,13 @@ func (r *Runner) run(j *job) proto.JobExit {
 		}
 	case u.oomKills > 0 && exit.ExitCode != 0:
 		exit.Reason = ReasonOOM
-		j.note(fmt.Sprintf("out of memory: the kernel killed a process of the job at its %s limit", human(ls.lim.mem)))
+		switch {
+		case how.info().EndsAtLimit: // has said so already
+		case runtime.GOOS == "windows":
+			j.note(fmt.Sprintf("out of memory: the job ran into its %s limit and Windows refused it more", human(ls.lim.mem)))
+		default:
+			j.note(fmt.Sprintf("out of memory: the kernel killed a process of the job at its %s limit", human(ls.lim.mem)))
+		}
 	case exit.ExitCode == -1 && waitErr != nil:
 		exit.Error = waitErr.Error()
 	}

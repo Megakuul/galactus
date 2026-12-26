@@ -57,6 +57,26 @@ jobs:
           if-no-files-found: error
           overwrite: true # node-release-again.yml repeats runs
           retention-days: 3
+      # The Windows installer around the very .exe from above, and one that is
+      # a minute newer, for the test. It must never hold up the helpers.
+      - name: Windows installer
+        continue-on-error: true
+        env:
+          COMMIT: ${{ steps.build.outputs.commit }}
+          RELEASED: ${{ steps.build.outputs.released }}
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy --no-install-recommends msitools wixl python3
+          mkdir msi
+          python3 packaging/windows/msi.py dist/galactus-node-windows-amd64.exe msi/galactus-node-windows-amd64.msi "$COMMIT" "$RELEASED"
+          python3 packaging/windows/msi.py dist/galactus-node-windows-amd64.exe msi/newer.msi "$COMMIT" "$((RELEASED + 60))"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: msi
+          path: msi
+          if-no-files-found: warn
+          overwrite: true
+          retention-days: 3
 
   # Helpers install what is published below by themselves. These are the
   # very files, on every system they are for: updating (a bad signature,
@@ -104,8 +124,51 @@ jobs:
         env:
           FILE: ${{ matrix.file }}
 
+  # Installs, repairs, replaces and removes the package on a throwaway Windows.
+  # When this fails the installer stays the one of the last release and the
+  # helpers are published all the same.
+  msi:
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: msi
+          path: msi
+      - name: install, run a job, repair, replace, remove
+        run: |
+          GALACTUS_TEST_MSI=$(cygpath -w "$PWD/msi/galactus-node-windows-amd64.msi")
+          GALACTUS_TEST_MSI_NEWER=$(cygpath -w "$PWD/msi/newer.msi")
+          export GALACTUS_TEST_MSI GALACTUS_TEST_MSI_NEWER
+          code=0
+          go test -count=1 -timeout 12m -v -run '^TestMSI$' ./cmd/galactus-node >msi.log 2>&1 || code=$?
+          cat msi.log
+          # As an annotation too: those can be read without the run's log.
+          if [ $code != 0 ]; then
+            echo "::error::$(grep -aE '_test\.go:[0-9]+:|--- FAIL|panic|Error|error|^ +[0-9]{4}/' msi.log | tail -40 | tr -d '\r' | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+          fi
+          # A skipped test succeeds too.
+          [ $code != 0 ] || grep -a -- '--- PASS: TestMSI' msi.log || { echo "::error::TestMSI did not run"; exit 1; }
+          [ $code != 0 ] || echo "::notice::$(grep -aE -- '--- PASS|msiexec /.* after' msi.log | tr -d '\r' | awk '{printf "%s%%0A", $0}')"
+          exit $code
+
   publish:
-    needs: [build, test]
+    needs: [build, test, msi]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.test.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -125,6 +188,11 @@ jobs:
         with:
           name: dist
           path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.msi.result == 'success'
+        with:
+          name: msi
+          path: msi
       - name: sign
         env:
           NODE_SIGNING_KEY: ${{ secrets.NODE_SIGNING_KEY }}
@@ -132,6 +200,10 @@ jobs:
           RELEASED: ${{ needs.build.outputs.released }}
         run: |
           (cd dist && sha256sum --check --quiet SHA256SUMS)
+          if [ -e msi/galactus-node-windows-amd64.msi ]; then
+            mv msi/galactus-node-windows-amd64.msi dist/
+            (cd dist && sha256sum galactus-node-windows-amd64.msi >>SHA256SUMS)
+          fi
           if [ -z "$NODE_SIGNING_KEY" ]; then
             echo "::warning::There is no NODE_SIGNING_KEY: the files are published without a signature, and helpers do not update themselves. Run: just node-signing-key"
             exit 0

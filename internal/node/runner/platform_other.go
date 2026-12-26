@@ -26,3 +26,5 @@ func rusageOf(cmd *exec.Cmd) (float64, uint64) { return 0, 0 }
 func detectLaunchers(cfg *Config) (*launchers, error) {
 	return nil, errors.New("galactus-node does not run jobs on this operating system")
 }
+
+func endLeftovers(string, func(string, ...any)) {}

@@ -147,6 +147,16 @@
 .vmark[data-mark='intel'] { --ratio: 2.5; --low: .7; }
 .vmark[data-mark='arm'] { --ratio: 3.158; --low: .5; }
 .vmark[data-mark='amd'] { --ratio: 4; --low: .5; }
+.vmark[data-mark='lenovo'] { --ratio: 2.998; --low: 0.7; }
+.vmark[data-mark='asus'] { --ratio: 4.843; --low: 0.45; }
+.vmark[data-mark='acer'] { --ratio: 4.151; --low: 0.51; }
+.vmark[data-mark='samsung'] { --ratio: 6.543; --low: 0.45; }
+.vmark[data-mark='supermicro'] { --ratio: 1.948; --low: 0.8; }
+.vmark[data-mark='toshiba'] { --ratio: 6.565; --low: 0.45; }
+.vmark[data-mark='honor'] { --ratio: 5.199; --low: 0.45; }
+.vmark[data-mark='lg'] { --ratio: 2.268; --low: 0.8; }
+.vmark[data-mark='panasonic'] { --ratio: 6.525; --low: 0.45; }
+.vmark[data-mark='sony'] { --ratio: 5.682; --low: 0.45; }
 .tag .vmark { --vm: 13px; }
 
 /* ------------------------------------------------------------------ cards */

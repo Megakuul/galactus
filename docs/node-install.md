@@ -607,7 +607,8 @@ launchctl print gui/$(id -u)/org.galactus.node | head -30
 tail -f ~/Library/Logs/galactus-node.log
 ```
 
-On macOS, `probe` reports `"hard_limits": false`, and `"isolation": "none"`
+On macOS, `probe` reports `"hard_limits": false` and
+`"ends_at_memory_limit": true` (the helper ends a job above its memory limit), and `"isolation": "none"`
 unless you chose `standard`. That is how macOS nodes work, not an error.
 
 ## 5. Windows
@@ -663,6 +664,22 @@ and on the system PATH) but not your profile. If jobs need another account,
 choose it in `services.msc`, give it access to
 `C:\ProgramData\galactus-node` by running `setup` again, and later updates
 keep it.
+
+**The same as an installer package.** For those who prefer an `.msi`, or hand
+out software with one: download
+[`galactus-node-windows-amd64.msi`](https://github.com/megakuul/galactus/releases/download/node/galactus-node-windows-amd64.msi),
+open it and enter the node URL and the token from **Fleet > Add a node**. Or
+without questions, in a terminal opened as administrator:
+
+```powershell
+msiexec /i galactus-node-windows-amd64.msi URL=https://galactus.example.org:8421 TOKEN=<token> /qn
+```
+
+It carries the program above and runs its `setup`, so everything here holds for
+both, and the helper updates itself either way. What setup said is in
+`C:\Program Files\Galactus\setup.log`. Remove it in the Windows settings under
+*Installed apps*; that stops the service and restores the power settings. The
+package is not signed ([5.3](#53-smartscreen-and-an-unsigned-binary)).
 
 In a terminal opened as administrator:
 

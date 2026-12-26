@@ -82,7 +82,7 @@ func (w *world) add(paths ...string) {
 // withScoop makes the machine look like one with Scoop, git and the main
 // bucket.
 func (w *world) withScoop() *world {
-	w.add(testRoot+`\shims\scoop.ps1`, testRoot+`\buckets\main`, testRoot+`\apps\git\current`, testRoot+`\shims\git.exe`)
+	w.add(testRoot+`\shims\scoop.ps1`, testRoot+`\buckets\main`, testRoot+`\buckets\main\.git`, testRoot+`\apps\git\current`, testRoot+`\shims\git.exe`)
 	return w
 }
 
@@ -144,12 +144,15 @@ func (w *world) exec(ctx context.Context, c Command) error {
 	case len(a) == 7 && a[5] == "-File" && strings.HasSuffix(a[6], `install-scoop.ps1`):
 		// The installer brings Scoop and the main bucket, not git.
 		w.add(testRoot+`\shims\scoop.ps1`, testRoot+`\buckets\main`)
-	case len(a) > 8 && a[6] == testRoot+`\shims\scoop.ps1`:
+	case len(a) > 7 && a[6] == testRoot+`\shims\scoop.ps1`:
 		args := a[7:]
 		if strings.Join(args, " ") == w.silent {
 			break
 		}
 		switch args[0] {
+		case "config":
+		case "update": // turns a main bucket from an archive into a clone
+			w.add(testRoot + `\buckets\main\.git`)
 		case "bucket":
 			w.add(testRoot + `\buckets\` + args[2])
 		case "install":
@@ -214,6 +217,7 @@ func TestFreshMachine(t *testing.T) {
 			"$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; Invoke-WebRequest -UseBasicParsing -Uri 'https://get.scoop.sh' -OutFile $env:GALACTUS_SCOOP_INSTALLER"},
 		{testPS, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script},
 		scoopCmd("install", "main/git"),
+		scoopCmd("update"),
 		scoopCmd("bucket", "add", "extras", "https://github.com/ScoopInstaller/Extras"),
 		scoopCmd("bucket", "add", "corp", "https://git.example.com/tools/scoop-bucket.git"),
 		scoopCmd("install", "main/go@1.25.4"),
@@ -351,6 +355,47 @@ func TestGitFromScoopfileIsUsedForBuckets(t *testing.T) {
 	}
 	if !reflect.DeepEqual(w.argvs(), want) {
 		t.Fatalf("commands:\n got %q\nwant %q", w.argvs(), want)
+	}
+}
+
+// A pinned version is found in the history of the bucket only, which the
+// installer leaves out (seen on a real Windows laptop).
+func TestPinNeedsHistory(t *testing.T) {
+	w := newWorld(t)
+	w.add(testRoot+`\shims\scoop.ps1`, testRoot+`\buckets\main`)
+	w.scoopfile(`{"apps":[{"Name":"jq","Version":"1.7.1","Source":"main"}]}`)
+	if _, err := Ensure(context.Background(), w.options()); err != nil {
+		t.Fatal(err)
+	}
+	want := [][]string{scoopCmd("install", "main/git"), scoopCmd("update"), scoopCmd("install", "main/jq@1.7.1")}
+	if !reflect.DeepEqual(w.argvs(), want) {
+		t.Fatalf("commands:\n got %q\nwant %q", w.argvs(), want)
+	}
+}
+
+// The account of a service cannot use Windows Installer (seen on a real
+// Windows laptop), so .msi files are unpacked another way before anything else.
+func TestServiceAccountUnpacksItself(t *testing.T) {
+	w := newWorld(t)
+	root := `C:\WINDOWS\ServiceProfiles\GalactusNode\scoop`
+	w.env[1] = `UserProfile=C:\WINDOWS\ServiceProfiles\GalactusNode`
+	w.add(root+`\shims\scoop.ps1`, root+`\buckets\main`)
+	w.scoopfile(`{"apps":[{"Name":"ninja","Source":"main"}]}`)
+	var ran []string
+	o := w.options()
+	o.Exec = func(_ context.Context, c Command) error {
+		args := c.Argv[7:]
+		ran = append(ran, strings.Join(args, " "))
+		if args[0] == "install" {
+			w.add(root + `\apps\` + strings.TrimPrefix(args[1], "main/") + `\current`)
+		}
+		return nil
+	}
+	if _, err := Ensure(context.Background(), o); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"install main/lessmsi", "config use_lessmsi true", "install main/ninja"}; !reflect.DeepEqual(ran, want) {
+		t.Fatalf("ran %q, want %q", ran, want)
 	}
 }
 

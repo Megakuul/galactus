@@ -593,6 +593,7 @@ func newEnv(t *testing.T, opts ...envOpt) *env {
 	srv.auth.strict = newLimiter(time.Now, 100000, time.Microsecond, 100000, time.Microsecond)
 	srv.integ.limit = newLimiter(time.Now, 100000, time.Microsecond, 100000, time.Microsecond)
 	e.srv = srv
+	srv.msi.url = "http://127.0.0.1:1/" // not GitHub; TestEnrolTokenMSI has its own
 	e.ts.Config.Handler = srv.Handler()
 	if setup.wrap != nil {
 		e.ts.Config.Handler = setup.wrap(srv.Handler())

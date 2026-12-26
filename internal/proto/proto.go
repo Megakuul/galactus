@@ -136,6 +136,11 @@ type Capabilities struct {
 	Kernel    string `json:"kernel"`
 	Arch      string `json:"arch"` // GOARCH naming: amd64, arm64
 
+	// Maker and Model are what the firmware calls the computer ("Dell Inc.",
+	// "XPS 13 9310"), empty where it says nothing useful.
+	Maker string `json:"maker,omitempty"`
+	Model string `json:"model,omitempty"`
+
 	CPU         CPU    `json:"cpu"`
 	MemoryBytes uint64 `json:"memory_bytes"`
 	SwapBytes   uint64 `json:"swap_bytes"`
@@ -156,6 +161,9 @@ type Capabilities struct {
 	// HardLimits is true when core and memory limits are enforced by the
 	// kernel (cgroups, job objects) rather than best effort.
 	HardLimits bool `json:"hard_limits"`
+	// EndsAtMemoryLimit: without HardLimits, the helper itself ends a job that
+	// holds more memory than it may (macOS). Cores stay best effort there.
+	EndsAtMemoryLimit bool `json:"ends_at_memory_limit,omitempty"`
 
 	KVM bool `json:"kvm"` // /dev/kvm usable
 	// KVMJobs: jobs that ask for KVM get it. Helpers from before 2026-12-24

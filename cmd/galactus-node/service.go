@@ -130,6 +130,9 @@ func runSudo(script string) error {
 func (e *svcEnv) say(format string, args ...any) { fmt.Fprintf(e.out, format+"\n", args...) }
 
 func cmdService(args []string) error {
+	if is, err := unattended(args, cmdService); is {
+		return err
+	}
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
 		fmt.Fprint(os.Stderr, serviceUsage)
 		return flag.ErrHelp

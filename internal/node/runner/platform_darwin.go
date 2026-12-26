@@ -1,17 +1,14 @@
 package runner
 
-// macOS has no cgroups and no job objects. Limits are best effort: CPU by
-// duty-cycling the job's process group, memory by reporting only. Written
-// from documentation; not run on a real Mac.
+// macOS has no cgroups and no job objects, and setrlimit refuses every limit
+// on memory. The helper does it itself: CPU by stopping and continuing the
+// job's processes in a cycle, memory by looking about ten times a second and
+// ending a job above its limit (softCtl, proctree_darwin.go).
 
 import (
-	"context"
 	"errors"
-	"os/exec"
 	"strconv"
-	"strings"
 	"syscall"
-	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -34,6 +31,10 @@ func availableMemory() (uint64, bool) {
 		}
 		pages += uint64(n)
 	}
+	// 4 is critical: macOS has begun to end programs, whatever the pages say.
+	if level, err := unix.SysctlUint32("kern.memorystatus_vm_pressure_level"); err == nil && level >= 4 {
+		return 0, true
+	}
 	return pages * uint64(unix.Getpagesize()), pages > 0
 }
 
@@ -43,41 +44,7 @@ func sacrificeFirst(int) {}
 // ru_maxrss is in bytes on macOS (kilobytes on Linux).
 func maxRSSBytes(ru *syscall.Rusage) uint64 { return uint64(ru.Maxrss) }
 
-// parsePSTime reads the BSD ps TIME column, [[dd-]hh:]mm:ss.ss.
-func parsePSTime(s string) float64 {
-	var days float64
-	if d, rest, ok := strings.Cut(s, "-"); ok {
-		days, _ = strconv.ParseFloat(d, 64)
-		s = rest
-	}
-	var sec float64
-	for _, part := range strings.Split(s, ":") {
-		v, _ := strconv.ParseFloat(strings.Replace(part, ",", ".", 1), 64)
-		sec = sec*60 + v
-	}
-	return days*86400 + sec
-}
-
-func groupUsage(pgid int) (cpu float64, rss uint64, ok bool) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, "/bin/ps", "-A", "-o", "pgid=,rss=,time=").Output()
-	if err != nil {
-		return 0, 0, false
-	}
-	want := strconv.Itoa(pgid)
-	for _, line := range strings.Split(string(out), "\n") {
-		f := strings.Fields(line)
-		if len(f) < 3 || f[0] != want {
-			continue
-		}
-		ok = true
-		kb, _ := strconv.ParseUint(f[1], 10, 64)
-		rss += kb << 10
-		cpu += parsePSTime(f[2])
-	}
-	return cpu, rss, ok
-}
+const softLimiter = "soft (duty-cycle CPU throttling; a job above its memory limit is ended)"
 
 // jobNice is the scheduling priority jobs run at on macOS.
 const jobNice = 10
@@ -103,8 +70,7 @@ func detectLaunchers(cfg *Config) (*launchers, error) {
 	}
 	limits := []string{
 		"core limits are approximated by stopping and continuing the job's process group in a 100 ms cycle: accurate on average, bursty within the cycle",
-		"memory limits are not enforced on macOS: usage is measured twice a second and a job above its limit is reported, not stopped",
-		"usage figures cover the job's process group: a process that starts its own session leaves it and is neither limited nor counted",
+		"memory limits are enforced by the helper, not by macOS: it looks about ten times a second and ends a job above its limit, so a job can be above it for a moment",
 	}
 	native := &softLauncher{notes: append([]string{
 		"jobs run natively as this user, without isolation (the default on macOS, decision D5; isolation level \"standard\" puts them in macOS's sandbox), each in its own process group at nice " + strconv.Itoa(jobNice),

@@ -23,6 +23,8 @@ if ($drive) { $media = (Get-Partition -DriveLetter $drive | Get-Disk | Get-Physi
   os      = Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version, BuildNumber
   display = $cv.DisplayVersion
   cs      = Get-CimInstance Win32_ComputerSystem | Select-Object Manufacturer, Model, TotalPhysicalMemory
+  family  = (Get-CimInstance Win32_ComputerSystem).SystemFamily
+  board   = Get-CimInstance Win32_BaseBoard | Select-Object Manufacturer, Product
   cpu     = @(Get-CimInstance Win32_Processor | Select-Object Name, Manufacturer, NumberOfCores, NumberOfLogicalProcessors, MaxClockSpeed)
   page    = @(Get-CimInstance Win32_PageFileUsage | Select-Object AllocatedBaseSize)
   gpu     = @(Get-CimInstance Win32_VideoController | Select-Object Name, AdapterCompatibility, AdapterRAM, DriverVersion, PNPDeviceID)
@@ -61,7 +63,9 @@ type winReport struct {
 		Manufacturer, Model string
 		TotalPhysicalMemory flex
 	} `json:"cs"`
-	CPU []struct {
+	Family string                                 `json:"family"`
+	Board  struct{ Manufacturer, Product string } `json:"board"`
+	CPU    []struct {
 		Name, Manufacturer        string
 		NumberOfCores             flex
 		NumberOfLogicalProcessors flex
@@ -132,6 +136,7 @@ func applyWinReport(out string, c *proto.Capabilities) ([]gpuMeta, error) {
 		c.SwapBytes += uint64(p.AllocatedBaseSize) << 20
 	}
 	c.HasBattery = len(r.Bat) > 0
+	setComputer(c, r.CS.Manufacturer, r.CS.Model, r.Family, r.Board.Manufacturer, r.Board.Product)
 	vm := strings.ToLower(r.CS.Manufacturer + " " + r.CS.Model)
 	for _, s := range []string{"qemu", "kvm", "vmware", "virtualbox", "innotek", "xen", "parallels", "bochs", "virtual machine", "standard pc"} {
 		if strings.Contains(vm, s) {

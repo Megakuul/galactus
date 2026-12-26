@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -286,7 +287,7 @@ func TestCancelKillsWholeTree(t *testing.T) {
 			rec := newRecorder()
 			marker := filepath.Join(t.TempDir(), "pids")
 			// A child and a grandchild that ignore SIGTERM.
-			spec := sh("tree", fmt.Sprintf(`(trap "" TERM; sh -c 'trap "" TERM; echo $$ >> %s; sleep 300' & echo $$ >> %s; sleep 300) & echo started; wait`, marker, marker))
+			spec := sh("tree", fmt.Sprintf(`(trap "" TERM; sh -c 'trap "" TERM; echo $$ >> "$0"; sleep 300' '%s' & echo $$ >> '%s'; sleep 300) & echo started; wait`, marker, marker))
 			if err := r.Start(spec, rec); err != nil {
 				t.Fatal(err)
 			}
@@ -319,7 +320,7 @@ func alive(pid int) bool {
 		if err != nil {
 			return false
 		}
-		return p.Signal(nil) == nil && runtime.GOOS != "linux"
+		return p.Signal(syscall.Signal(0)) == nil && runtime.GOOS != "linux"
 	}
 	// A zombie is dead for our purposes.
 	i := strings.LastIndexByte(string(b), ')')

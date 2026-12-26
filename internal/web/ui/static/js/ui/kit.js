@@ -237,15 +237,16 @@ export function avatar(agent, { small = false, live = false, size = 0, label: na
     role: named ? 'img' : null, 'aria-label': named ? agentLabel(agent) : null, 'aria-hidden': named ? null : 'true' }, glyph);
 }
 
-// The marks of the makers of a machine's system, processor and graphics.
+// The marks of the makers of a machine, its system, processor and graphics.
 const VENDORS = new URL('../../icons/vendors.svg', import.meta.url).pathname;
 
 /**
  * A maker's mark (see lib/vendor.js for the names), in the colour of the text
- * around it. Decorative: what it stands for is always written next to it.
+ * around it. Decorative where what it stands for is written next to it, else
+ * with a label.
  */
-export function vendorMark(mark) {
-  return h('svg:svg', { class: 'vmark', dataset: { mark }, 'aria-hidden': 'true', focusable: 'false' }, h('svg:use', { href: `${VENDORS}#${mark}` }));
+export function vendorMark(mark, label) {
+  return h('svg:svg', { class: 'vmark', dataset: { mark }, 'aria-hidden': label ? null : 'true', role: label ? 'img' : null, 'aria-label': label || null, focusable: 'false' }, label ? h('svg:title', null, label) : null, h('svg:use', { href: `${VENDORS}#${mark}` }));
 }
 
 export function agentTag(agent) {
