@@ -6,7 +6,8 @@
 import * as api from './api.js';
 import * as sse from './sse.js';
 import { signal, collection, computed } from './store.js';
-import { pref, toastSuccess, seen } from './prefs.js';
+import { pref, toastSuccess } from './prefs.js';
+import * as seen from './seen.js';
 import { fmtTime, isZeroTime } from '../lib/format.js';
 import { loginPath } from '../lib/usage.js';
 import { notInstalled } from '../lib/machine.js';
@@ -135,7 +136,7 @@ export const needFinished = () => Promise.all([need('sessions', 'ideas', 'questi
  * What waits for this user (lib/overview.js), for Home, its badge and the
  * inbox. What they may only look at is for somebody else to deal with.
  */
-export const needs = computed([questions, accounts, sessions, deployments, clusters, trouble, followUps, stateOf('followUps'), deliveries, seen, shares, me], (q, a, s, d, c, t, f, fst, dl, looked) => (
+export const needs = computed([questions, accounts, sessions, deployments, clusters, trouble, followUps, stateOf('followUps'), deliveries, seen.marks, shares, me], (q, a, s, d, c, t, f, fst, dl, looked) => (
   needsOf({ questions: q, accounts: a, sessions: s, deployments: d, clusters: c, trouble: t, deliveries: dl,
     followUps: f ? f.sessions : fst.status === 'error' ? null : [] }, { seen: looked })
     .filter((x) => !(x.login && mayManage('account', x.login)) && (x.kind === 'login' ? mayManage('account', x.account.id) : x.kind === 'server' || x.kind === 'trouble' ? can('instance.manage') : mayUse('project', x.projectID)))));
@@ -161,7 +162,7 @@ needs.subscribe((list) => {
     if (!now.has(n.session?.id) || before.has(n.session.id) || n.kind === 'question') continue;
     const failed = n.kind === 'failed';
     notify({ id: `${failed ? 'fail' : 'limit'}:${n.session.id}:${n.session.updated_at}`, kind: 'session', title: failed ? 'Session failed' : 'Usage limit reached',
-      body: [sessionTitle(n.session), n.reason].filter(Boolean).join(': '), url: `/sessions/${n.session.id}`, tone: failed ? 'danger' : 'warning' });
+      body: [sessionTitle(n.session), n.reason].filter(Boolean).join(': '), url: `/sessions/${n.session.id}`, about: [n.session.id, n.session.updated_at], tone: failed ? 'danger' : 'warning' });
   }
 });
 
@@ -377,8 +378,22 @@ export const loadHistory = (id) => history.get(id) || [];
 
 // ----------------------------------------------------- notification centre
 
-/** Recent things worth knowing, newest first: {id, kind, title, body, url, time, read}. */
+/**
+ * Recent things worth knowing, newest first: {id, kind, title, body, url, time,
+ * read, at, about}. `at`: when it happened, where the same thing may happen
+ * again under the same ID. `about`: [mark, time], what the user has seen
+ * elsewhere when they know of it already (core/seen.js).
+ */
 export const notifications = pref('notifications', []);
+
+// Every loss of a login has an ID of its own on each device.
+const noteMark = (n) => 'n:' + String(n.id).replace(/^(login:.*):\d+$/, '$1');
+const wasRead = (n) => (n.about ? seen.has(...n.about) : false) || seen.has(noteMark(n), n.at || (String(n.id).startsWith('login:') ? n.time : undefined));
+
+// Read on another device, or its session was looked at.
+seen.marks.subscribe(() => {
+  if (notifications.value.some((n) => !n.read && wasRead(n))) notifications.set(notifications.value.map((n) => (n.read || !wasRead(n) ? n : { ...n, read: true })));
+});
 
 /** What worked (tone `ok`) is no notification, unless the user wants it
  *  (Profile > Notifications): not listed, not counted, not heard. Home shows
@@ -386,9 +401,10 @@ export const notifications = pref('notifications', []);
 export function notify(n) {
   if (n.tone === 'ok' && !toastSuccess.value) return;
   const entry = { id: n.id || `${n.kind}:${Date.now()}`, read: false, time: new Date().toISOString(), ...n };
+  entry.read = entry.read || wasRead(entry);
   const rest = notifications.value.filter((x) => x.id !== entry.id);
   notifications.set([entry, ...rest].slice(0, 60));
-  for (const fn of notifySubs) fn(entry);
+  if (!entry.read) for (const fn of notifySubs) fn(entry);
 }
 
 // Those listed before the switch was off, or by an older version.
@@ -458,11 +474,14 @@ function dropSettled() {
 for (const m of matters) m.subscribe(dropSettled);
 
 export function markAllRead() {
+  for (const n of notifications.value) if (!n.read) seen.mark(noteMark(n));
   if (notifications.value.some((n) => !n.read)) notifications.set(notifications.value.map((n) => ({ ...n, read: true })));
 }
 
 export function markRead(id) {
-  if (notifications.value.some((n) => n.id === id && !n.read)) notifications.set(notifications.value.map((n) => (n.id === id ? { ...n, read: true } : n)));
+  const n = notifications.value.find((x) => x.id === id && !x.read);
+  if (n) seen.mark(noteMark(n));
+  if (n) notifications.set(notifications.value.map((n) => (n.id === id ? { ...n, read: true } : n)));
 }
 
 // ----------------------------------------------------------- live updates
@@ -491,7 +510,7 @@ sse.on('question', (q) => {
   if (!isOpen(q)) return;
   const fresh = !questions.has(q.id);
   questions.upsert(q);
-  if (fresh && loaded('questions')) notify({ id: `q:${q.id}`, kind: 'question', title: 'Question from an agent', body: q.text, url: `/sessions/${q.session_id}`, tone: 'attention' });
+  if (fresh && loaded('questions')) notify({ id: `q:${q.id}`, kind: 'question', title: 'Question from an agent', body: q.text, url: `/sessions/${q.session_id}`, about: [q.session_id, q.asked_at], tone: 'attention' });
 });
 sse.on('idea', (i) => ideas.upsert(i));
 sse.on('idea.removed', (id) => ideas.remove(id));
@@ -543,7 +562,7 @@ sse.on('deployment', (d) => {
   if (prev && prev.state === d.state) return;
   if (d.state === 'live' || d.state === 'failed' || d.state === 'rolled_back') {
     const what = d.state === 'live' ? 'Deployment is live' : d.state === 'failed' ? 'Deployment failed' : 'Deployment rolled back';
-    notify({ id: `dep:${d.id}:${d.state}`, kind: 'deployment', title: what, body: `${projectName(d.project_id)} → ${clusterName(d.cluster_id)}`, url: `/deployments/${d.id}`, tone: d.state === 'live' ? 'ok' : d.state === 'failed' ? 'danger' : 'warning' });
+    notify({ id: `dep:${d.id}:${d.state}`, kind: 'deployment', title: what, body: `${projectName(d.project_id)} → ${clusterName(d.cluster_id)}`, url: `/deployments/${d.id}`, about: [`d:${d.id}`], tone: d.state === 'live' ? 'ok' : d.state === 'failed' ? 'danger' : 'warning' });
   }
 });
 sse.on('disk', (v) => disk.set(v));
@@ -562,7 +581,7 @@ export function takeClusters(list) {
     notify({ id: `restore:${v.id}:${v.restore.started_at}`, kind: 'deployment', title: r.back ? `${v.name} is restored, but was not seen working` : r.failed ? `${v.name} was not restored` : `${v.name} is restored`, body: r.text, url: clusterPath(v.cluster_id), tone: r.tone });
   }
   for (const l of fresh) {
-    notify({ id: `server:${l.machine.id}`, kind: 'deployment', title: `Server ${l.machine.name} is gone`, body: `It does not answer. ${lostText(l.services, projectName)}`, url: clusterPath(l.cluster.id), tone: 'danger' });
+    notify({ id: `server:${l.machine.id}`, kind: 'deployment', title: `Server ${l.machine.name} is gone`, body: `It does not answer. ${lostText(l.services, projectName)}`, url: clusterPath(l.cluster.id), at: l.machine.last_seen, tone: 'danger' });
   }
 }
 sse.on('clusters', takeClusters);
@@ -571,7 +590,8 @@ export function takeTrouble(list) {
   const known = new Map(trouble.value.map((t) => [t.id, t]));
   const fresh = loaded('trouble') ? list.filter((t) => { const k = known.get(t.id); return !t.quiet && (!k || k.quiet || (t.severe && !k.severe)); }) : [];
   trouble.replace(list);
-  for (const t of fresh) notify({ id: `trouble:${t.id}`, kind: 'deployment', title: t.title, body: t.text, url: t.url, tone: 'danger' });
+  // Worse than when it was read is news again.
+  for (const t of fresh) notify({ id: `trouble:${t.id}`, at: t.severe && known.has(t.id) ? new Date().toISOString() : t.since, kind: 'deployment', title: t.title, body: t.text, url: t.url, tone: 'danger' });
 }
 sse.on('trouble', takeTrouble);
 sse.on('machines', (list) => {
@@ -579,7 +599,7 @@ sse.on('machines', (list) => {
     const prev = installs.get(m.id);
     if (!prev || prev.state === m.state || (m.state !== 'installed' && !notInstalled(m))) continue;
     const failed = notInstalled(m);
-    notify({ id: `machine:${m.id}`, kind: 'deployment', title: m.state === 'interrupted' ? `The installation of ${m.name} was interrupted` : failed ? `${m.name} was not installed` : `${m.name} is installed`, body: failed ? m.error : m.host, url: m.role === 'cluster' ? '/deploy' : '/nodes', tone: failed ? 'danger' : 'ok' });
+    notify({ id: `machine:${m.id}`, at: new Date().toISOString(), kind: 'deployment', title: m.state === 'interrupted' ? `The installation of ${m.name} was interrupted` : failed ? `${m.name} was not installed` : `${m.name} is installed`, body: failed ? m.error : m.host, url: m.role === 'cluster' ? '/deploy' : '/nodes', tone: failed ? 'danger' : 'ok' });
   }
   installs.replace(list);
 });

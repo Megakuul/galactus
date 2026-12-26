@@ -855,6 +855,13 @@ number on the Home tab, **Agents > Needs you**, notifications and mentions on
 Discord follow the same rule. What was finished is under **While you were away**
 and does not have to be clicked away.
 
+What you have seen counts on all your devices: a session you looked at on the
+phone is no longer marked **New output** on the laptop, a failed deployment
+you marked as seen is gone there too, and **While you were away** starts at
+your last visit on any of them. It is yours alone; others who work on the
+project keep their own. A screen nobody has touched for five minutes marks
+nothing as seen.
+
 When a session is closed, its open questions leave the inbox: nobody would read
 the answer. After a handoff they stay, because the new session goes on with
 them. The questions of a session whose user is blocked or disabled are hidden
@@ -1663,7 +1670,8 @@ and the Galactus server's own disk when it runs full. These stand on Home until 
 are over; one that comes and goes sends a message once a day at most. Whoever uses a machine hears when its disk stays full. **What worked is never
 pushed**: a finished turn, a pull request, a deployment that went live. Home
 shows what agents finished.
-The bell in the UI keeps the recent ones; the same page chooses which kinds
+The bell in the UI keeps the recent ones, and what you read there on one
+device is read on the others; the same page chooses which kinds
 also pop up while the UI is open. There too success is left out, without a
 toast, an entry, a count or a chime; **Show when something worked** on that
 page brings it back for this browser while the UI is open. On Discord success

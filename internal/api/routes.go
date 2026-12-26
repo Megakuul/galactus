@@ -97,6 +97,8 @@ func (s *Server) routes() {
 	h("PUT /me/git", ruleOpen, s.putMyGit)
 	once("POST /me/git/key", ruleOpen, s.newMyGitKey)
 	h("DELETE /me/git/key", ruleOpen, s.deleteMyGitKey)
+	h("GET /me/seen", ruleOpen, s.getSeen)
+	h("PUT /me/seen", ruleOpen, s.putSeen)
 	h("PUT /settings/integrations/git", ruleCan(access.ManageSettings), s.putGitIdentity)
 
 	h("GET /settings/backups", ruleCan(access.ManageSettings), s.getBackupSettings)

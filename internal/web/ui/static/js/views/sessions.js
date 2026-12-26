@@ -4,6 +4,7 @@
 import { h, mount as render, reconcile, isPhone } from '../core/dom.js';
 import * as data from '../core/data.js';
 import * as prefs from '../core/prefs.js';
+import * as seen from '../core/seen.js';
 import { shares } from '../core/me.js';
 import { scope } from '../core/store.js';
 import { agentShort, STATE_LABEL, sessionLabel, sessionTone, atWork, fmtCountdown } from '../lib/format.js';
@@ -27,7 +28,7 @@ function rowFor(s) {
 }
 
 function paintRow(el, s, activeID) {
-  const unseen = s.state === 'idle' && prefs.seen.value[s.id] !== s.updated_at;
+  const unseen = s.state === 'idle' && !seen.has(s.id, s.updated_at);
   const sig = `${s.state}|${!!s.waits_for_room}|${s.title}|${s.updated_at}|${s.project_id}|${unseen}|${s.queued_messages}|${projectSig(s.project_id)}`;
   el.classList.toggle('is-active', s.id === activeID);
   if (s.id === activeID) el.setAttribute('aria-current', 'true'); else el.removeAttribute('aria-current');
@@ -111,7 +112,7 @@ export function mount(root, params, ctx) {
   s.on(data.finished, paintList);
   s.on(data.needs, paintList);
   s.on(data.projects, paintList);
-  s.on(prefs.seen, paintList);
+  s.on(seen.marks, paintList);
 
   function showDetail() {
     session?.dispose();

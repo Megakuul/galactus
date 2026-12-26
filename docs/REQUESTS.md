@@ -47,7 +47,9 @@ piece of work of its own.
    takes two of them to try.
 7. [b] **Antigravity's settings per session** (R4.1): each session has its own copy,
    the login is carried over (D169).
-8. [ ] **What was seen, per person** instead of per browser (R9.6).
+8. [b] **What was seen, per person** instead of per browser (R9.6), chosen by the
+   user on 2026-12-26: "What you read on the phone counts as read on the laptop
+   too" (D185). Tried with three browsers against the demo server, not on real devices.
 9. [x] **Windows tools tried for real** (R8.2). Seen 2026-12-26: Go and a pinned
     jq came from a `scoopfile.json` on the laptop and ran (`TestRealScoop`).
 10. [b] **One worker per folder after a crash** (R1.3): a session and its delegate

@@ -295,10 +295,15 @@ func TestUsersAndInvites(t *testing.T) {
 	res = loginWith(t, e, bobKey)
 	wantStatus(t, res, 200)
 	bobCookie = sessionCookie(t, e, res)
+	e.cookie = bobCookie
+	wantStatus(t, e.do("PUT", "/api/v1/me/seen", `{"marks":{"s1":"2020-01-01T00:00:00Z"}}`), 200)
 
-	// Removed: gone with passkeys and logins.
+	// Removed: gone with passkeys, logins and what they have seen.
 	e.cookie = adminCookie
 	wantStatus(t, e.do("DELETE", "/api/v1/users/"+bobID, ""), 200)
+	if n := e.store.count(nsSeen); n != 0 {
+		t.Fatalf("what %d users have seen is left", n)
+	}
 	e.cookie = bobCookie
 	wantStatus(t, e.do("GET", "/api/v1/projects", ""), 401)
 	wantStatus(t, loginWith(t, e, bobKey), 401)
@@ -408,6 +413,7 @@ func TestNoRouteIsOpenByAccident(t *testing.T) {
 		"GET /disk":                true, "POST /attachments": true, "DELETE /attachments/{id}": true,
 		"POST /attachments/uploads": true, "PUT /attachments/uploads/{id}": true,
 		"GET /me/git": true, "PUT /me/git": true, "POST /me/git/key": true, "DELETE /me/git/key": true,
+		"GET /me/seen": true, "PUT /me/seen": true, // their own
 	}
 	for _, rt := range e.srv.routeList {
 		if open[rt] {

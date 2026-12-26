@@ -840,7 +840,9 @@ one (D178). A Windows machine is a node of its own (R7.5).
 - **Proof:** Six finished sessions, one at its weekly limit and one question:
   "1 thing needs you".
 - **Built:** yes. **Stand-ins:** yes. **For real:** no.
-- **Note:** What you have seen is remembered per browser, not per person. Open.
+- **Note:** What you have seen is remembered per person, for all their devices
+  (D185): "What you read on the phone counts as read on the laptop too", chosen
+  on 2026-12-26. A device nobody has touched for five minutes reads nothing.
 
 ### R9.7 An idea in two taps
 

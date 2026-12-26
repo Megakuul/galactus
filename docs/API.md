@@ -296,6 +296,21 @@ Types are in `internal/core/deploy.go`.
 | GET | `/backups?project={id}&cluster={id}` | -> `{"status": BackupStatus, "snapshots": [BackupSnapshot]}` |
 | POST | `/backups` | `{"project_id", "cluster_id"}` -> `BackupSnapshot` |
 
+## What I have seen
+
+Each user has marks for what they have seen, on any device: a name and the time
+up to which. The console uses the ID of a session, `d:ID` for a failed deployment
+that was put aside, `n:ID` for a notification and `visit` for the end of the last visit.
+
+| Method | Path | Body -> Response |
+|---|---|---|
+| GET | `/me/seen` | -> `{"marks": {name: time}}` |
+| PUT | `/me/seen` | `{"marks": {name: time}}`, added to what is there -> `{}` |
+
+An older time never replaces a newer one, one in the future counts as now, and
+what is no time is left out. At most 2000 marks are kept. What changed goes to
+the user's other devices as the SSE topic `seen`, in the same shape, and to nobody else.
+
 ## Live updates additions
 
 Further SSE topics: `project`, `deployment`, `clusters` (payload:
@@ -541,7 +556,7 @@ is not a PNG.
 - Topics: `session.event`, `session.state`, `session.delta`, `question`,
   `idea`, `idea.removed` (the ID), `node`, `node.removed`, `job`, `account`, `account.removed`, `account.login`,
   `models3d.login`, `pull_request`, `project`, `preview`, `preview.removed`, `deployment`,
-  `clusters`, `machines`, `disk`, `trouble`. A stream without `?topics=` delivers exactly these.
+  `clusters`, `machines`, `disk`, `trouble`, `guard`, `seen`. A stream without `?topics=` delivers exactly these.
 - `session.delta` is coalesced per client: the pieces of one session that
   arrive within about 50 ms are joined into one event (`Event` with kind
   `delta`, `seq` 0, data `{"text", "thinking": bool}`; a change between
@@ -1354,7 +1369,7 @@ user may see. Each project, account and node has a level per user: `read`,
 
 | Needs | Routes |
 |---|---|
-| any user | `/meta`, `/overview`, the list routes, `/events`, `/push/*`, `GET /users`, `GET /shares` |
+| any user | `/meta`, `/overview`, the list routes, `/events`, `/me/*`, `/push/*`, `GET /users`, `GET /shares` |
 | `projects.create` | `POST /projects` (the caller becomes the owner) |
 | `accounts.add` | `POST /accounts` (owner) |
 | `nodes.enrol` | `POST /nodes/enrol-token` (the node enrolled with the token is the caller's) |

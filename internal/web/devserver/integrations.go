@@ -92,6 +92,7 @@ func badIdentityText(v string) bool {
 func (s *server) integrationRoutes(api apiFunc) {
 	s.accountRoutes(api)
 	s.myGitRoutes(api)
+	s.seenRoutes(api)
 	api("GET /settings/integrations", func(r *http.Request) (any, error) { return s.integrationsView(), nil })
 	api("PUT /settings/integrations/github", func(r *http.Request) (any, error) {
 		if err := s.fresh(r); err != nil {

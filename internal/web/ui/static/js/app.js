@@ -11,6 +11,7 @@ import * as api from './core/api.js';
 import * as sse from './core/sse.js';
 import * as data from './core/data.js';
 import * as prefs from './core/prefs.js';
+import * as seen from './core/seen.js';
 import { me, can, seesAll, shares } from './core/me.js';
 import { inviteToken } from './lib/access.js';
 import { movedTo } from './lib/settings.js';
@@ -183,11 +184,11 @@ function buildChrome() {
     }, 4000);
   }, { immediate: true });
 
-  // A toast goes with its notification: once the matter is settled there is
-  // nothing left to open.
+  // A toast goes with its notification: once the matter is settled, or was
+  // read on another device, there is nothing left to open.
   const toasts = new Map();
   s.on(data.notifications, (list) => {
-    const listed = new Set(list.map((n) => n.id));
+    const listed = new Set(list.filter((n) => !n.read).map((n) => n.id));
     for (const [id, close] of toasts) if (!listed.has(id)) { toasts.delete(id); close(); }
   });
   let closing = null;
@@ -202,7 +203,7 @@ function buildChrome() {
     // of the user's own actions, hence `sound: false` on the toast).
     sound.chime();
     // No toast for the screen the user is already looking at.
-    if (n.url && location.pathname === n.url && !document.hidden) { data.markRead(n.id); return; }
+    if (n.url && location.pathname === n.url && seen.present()) { data.markRead(n.id); return; }
     toasts.get(n.id)?.();
     toasts.set(n.id, toast({ title: n.title, body: n.body }, { tone: n.tone || 'info', sound: false, action: n.url ? { label: 'Open', run: () => { data.markRead(n.id); navigate(n.url); } } : undefined }));
   }));
@@ -343,6 +344,7 @@ async function enter(user) {
   if (!seesAll()) await data.need('shares').catch(() => {});
   if (authed) return;
   authed = true;
+  if (seen.enter(user ? user.id : '')) data.notifications.set([]);
   appEl.classList.remove('is-anon');
   chrome = buildChrome();
   sse.start();
@@ -356,6 +358,7 @@ async function enter(user) {
 
 function leave() {
   authed = false;
+  seen.leave();
   sse.stop();
   data.clear();
   chrome?.dispose();
@@ -437,15 +440,6 @@ async function registerWorker() {
 }
 
 // -------------------------------------------------------------------- boot
-
-// The home digest covers the time since the app was last in front.
-const visitStart = prefs.lastVisit.value;
-try {
-  if (!sessionStorage.getItem('galactus.since')) sessionStorage.setItem('galactus.since', String(visitStart || 0));
-} catch { /* private mode */ }
-const stamp = () => { if (authed) prefs.lastVisit.set(Date.now()); };
-document.addEventListener('visibilitychange', () => { if (document.hidden) stamp(); });
-window.addEventListener('pagehide', stamp);
 
 async function boot() {
   document.addEventListener('click', onLinkClick);

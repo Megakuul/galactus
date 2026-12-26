@@ -240,6 +240,7 @@ type Server struct {
 	now       func() time.Time
 	answering keyLocks   // once.go
 	ideaEdits sync.Mutex // editidea.go
+	seenEdits sync.Mutex // seen.go
 	heartbeat time.Duration
 	// deltaFlush is how long streaming pieces are collected per client
 	// before they are sent as one event.

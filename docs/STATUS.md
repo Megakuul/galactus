@@ -30,6 +30,9 @@ and why something is as it is to `DECISIONS.md`.
   seen with a model of a real account at 100 %.
 - **Rules for all projects** are written in the console (Settings > Rules, D184), where a
   repository with more of them can be chosen too. Not yet used by a real session.
+- **What was seen follows the person** (D185): what is read on the phone is read on the laptop
+  too, live. A system notification already on a screen stays there until its matter is settled.
+  Not yet tried on real devices.
 - **Files of up to 256 MiB** can be attached, in pieces that survive a broken line, and
   `galactus shrink3d` makes heavy 3D models fit for a game (D175). Needs a Linux machine
   with Nix. Not yet tried with a model from Tripo's website.

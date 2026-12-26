@@ -58,6 +58,7 @@ var streamTopics = []string{
 	core.TopicDisk,
 	core.TopicTrouble, // administrators and maintainers only, see visible
 	core.TopicGuard,   // administrators only, see visible
+	core.TopicSeen,    // the user's own only, see visible
 	topicSessionDelta,
 }
 

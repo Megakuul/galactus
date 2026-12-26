@@ -92,6 +92,7 @@ tried for real).
 | 65 | A local project linked to GitHub with its work, going back to an earlier state, export and import (D172, D174) | built | Tests with a stand-in GitHub, dialogs in headless Chromium against the demo server. Not seen: the real GitHub, two real servers, files of several gigabytes |
 | 66 | Checks for all projects before a delivery (D179) | built | The whole stack in a test (`internal/e2e`, `TestChecksBeforeDelivery`): the real control plane and helper, a fake agent and GitHub. The page in headless Chromium against the demo server. Not seen: a delivery of a real session with a check, one on a Mac or on Windows. To try it: Settings > Checks > go-test, then let a session of a Go project deliver |
 | 68 | Rules for all projects written in the console (D184) | built | The whole stack in a test (`internal/e2e`, `TestRulesForAllProjects`) with a fake agent; the page in headless Chromium against the demo server. Not seen: a real agent that follows one, a real repository chosen there. To try it: Settings > Rules, write one, and ask a session what your rules are |
+| 69 | What was seen on one device counts on the others (D185) | built | Three headless Chromiums against the demo server. Not seen: a real phone and a real laptop. To try it: open a session with new output on the phone and look at its dot on the laptop |
 
 ### Helpers on 2026-12-25, 22:08 UTC
 

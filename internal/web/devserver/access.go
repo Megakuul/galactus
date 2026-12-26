@@ -433,6 +433,9 @@ func (s *server) visible(u *user, topic string, payload any) bool {
 	if topic == core.TopicGuard {
 		return u.admin()
 	}
+	if v, ok := payload.(core.Seen); ok {
+		return v.UserID == u.ID
+	}
 	if u.everything() {
 		return true
 	}

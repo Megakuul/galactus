@@ -13,6 +13,19 @@ off, its service without data ran elsewhere after 201 s; one with data came back
 from the backup when told to; a base system update was applied and a broken one
 taken back.
 
+### What was seen, per person (D185): what was run
+
+- Three separate headless Chromiums as one user against the demo server: a session opened in
+  the narrow one lost its "New output" in the wide one without a reload; "Mark as seen" on a
+  failed deployment took it off Home in the other; a notification read in one was read in the
+  other and its toast closed; a new browser knew all marks and began "While you were away"
+  where the last visit in the other had ended.
+- With a clock set by the test: marks from an older version, marks made offline, a screen
+  untouched for ten minutes, two hours away, another person at the same browser.
+- The API: late, senseless and future marks, the cap, only the user's own stream gets them, and a
+  removed user leaves none.
+- Not run: a real phone and laptop, Safari, Firefox.
+
 ### Rules for all projects in the console (D184): what was run
 
 - The project service with stand-in repositories: the text in the instructions of Claude, Codex

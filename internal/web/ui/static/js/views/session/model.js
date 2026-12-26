@@ -6,7 +6,7 @@
 import * as api from '../../core/api.js';
 import * as sse from '../../core/sse.js';
 import * as data from '../../core/data.js';
-import * as prefs from '../../core/prefs.js';
+import * as seen from '../../core/seen.js';
 import { can } from '../../core/me.js';
 import { signal, scope } from '../../core/store.js';
 import { Timeline } from '../../lib/timeline.js';
@@ -127,7 +127,7 @@ export function createModel(id) {
       const [sess] = await Promise.all([api.sessions.get(id), loadEvents()]);
       m.session.set(sess);
       data.sessions.upsert(sess);
-      prefs.markSeen(sess);
+      seen.markSession(sess);
       m.status.set({ status: 'ready', error: null });
       loadAround();
     } catch (err) {
@@ -159,7 +159,7 @@ export function createModel(id) {
     const prev = m.session.value;
     m.session.set(sess);
     // Looking at the session counts as having seen its output.
-    if (!document.hidden) prefs.markSeen(sess);
+    seen.markSession(sess);
     if (prev && prev.state === 'running' && sess.state !== 'running') refreshAround();
   }));
   s.add(sse.on('reconnect', catchUp));
@@ -174,7 +174,7 @@ export function createModel(id) {
   s.add(sse.on('deployment', (d) => { if (mine(d)) m.deployments.set([d, ...m.deployments.value.filter((x) => x.id !== d.id)]); }));
   s.add(sse.on('pull_request', (p) => { if (mine(p)) m.pr.set(p); }));
   s.add(sse.on('delivery', (d) => { if (mine(d)) m.delivery.set(d); }));
-  s.listen(document, 'visibilitychange', () => { if (!document.hidden && m.session.value) prefs.markSeen(m.session.value); });
+  s.add(seen.onBack(() => seen.markSession(m.session.value)));
 
   // -------------------------------------------------------------- actions
 

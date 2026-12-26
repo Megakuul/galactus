@@ -114,7 +114,7 @@ export function openNotifications() {
   let stop = () => {};
   return sheet({ title: 'Notifications', side: true, focus: false, onClose: () => { stop(); data.markAllRead(); } }, () => {
     const body = h('div');
-    const clear = h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: (e) => { data.notifications.set([]); e.target.closest('dialog').close(); } }, 'Clear');
+    const clear = h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: (e) => { data.markAllRead(); data.notifications.set([]); e.target.closest('dialog').close(); } }, 'Clear');
     const row = (n) => h('a', { class: 'row', href: n.url || '/' },
       h('span', { class: 'note-ic', dataset: { tone: n.tone || '' } }, icon(KIND_ICON[n.kind] || 'bell')),
       h('div', { class: 'row-body' },

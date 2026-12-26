@@ -1,7 +1,7 @@
-// What only this browser knows: appearance, quick prompts, drafts, which
-// sessions were looked at. Each preference is a signal persisted to
-// localStorage; private windows may throw there, and then the app simply
-// forgets when it is closed.
+// What only this browser knows: appearance, quick prompts, drafts. What was
+// seen is in core/seen.js, for all devices of a person. Each preference is a
+// signal persisted to localStorage; private windows may throw there, and then
+// the app simply forgets when it is closed.
 
 import { signal } from './store.js';
 
@@ -70,18 +70,6 @@ export const notifyKinds = pref('notify.kinds', { question: true, session: true,
 // Whether toasts (ui/toast.js) and the notification centre (core/data.js) also
 // say that something worked. Off: only errors, warnings and notices.
 export const toastSuccess = pref('toast.success', false);
-
-// sessionID -> updated_at the user last saw; an idle session that changed
-// since is "new output" on the home screen.
-export const seen = pref('seen', {});
-
-export function markSeen(session) {
-  if (!session || seen.value[session.id] === session.updated_at) return;
-  seen.set({ ...seen.value, [session.id]: session.updated_at });
-}
-
-// When the app was last in front of the user; the home digest starts there.
-export const lastVisit = pref('lastVisit', 0);
 
 /** Drafts are read and written directly: they change on every keystroke. */
 export const drafts = {

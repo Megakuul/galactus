@@ -104,7 +104,7 @@ async function send(method, path, init, opts) {
       // One that worked for a while and was cut off had arrived: the wait for
       // Galactus begins anew, but not for ever.
       if (!lost || (Date.now() - began > LONG && ++long < 3)) lost = Date.now();
-      if (!repeatable(method, err, online, !!(init.headers && init.headers[KEY])) || Date.now() - lost > (opts.patience ?? PATIENCE)) throw heard(method, err);
+      if (!repeatable(method, err, online, !!(init.headers && init.headers[KEY])) || Date.now() - lost > (opts.patience ?? PATIENCE)) throw opts.quiet ? err : heard(method, err);
       await pause(PAUSES[Math.min(i, PAUSES.length - 1)], opts.signal);
     }
   }
@@ -152,7 +152,7 @@ const sounding = (name) => (value) => { sound(name); return value; };
  * @param {string} method
  * @param {string} path below /api/v1
  * @param {object} [body] JSON body
- * @param {{signal?: AbortSignal, quiet401?: boolean}} [opts]
+ * @param {{signal?: AbortSignal, quiet401?: boolean, quiet?: boolean, keepalive?: boolean}} [opts] quiet: a failure makes no sound
  */
 export async function request(method, path, body, opts = {}) {
   const init = { headers: { Accept: 'application/json' } };
@@ -161,6 +161,7 @@ export async function request(method, path, body, opts = {}) {
     init.body = JSON.stringify(body);
   }
   if (opts.key) init.headers[KEY] = opts.key;
+  if (opts.keepalive) init.keepalive = true; // goes out although the page goes
   const res = await send(method, path, init, opts);
   if (res.status === 204) return {};
   const ct = res.headers.get('Content-Type') || '';
@@ -443,6 +444,12 @@ export const myGit = {
   set: (body) => put('/me/git', body),
   newKey: () => once('/me/git/key'),
   removeKey: () => del('/me/git/key'),
+};
+
+/** What I have seen, on any device: {marks: {name: time}}, see core/seen.js. */
+export const seen = {
+  get: (o) => get('/me/seen', o),
+  add: (marks, o) => put('/me/seen', { marks }, { quiet: true, ...o }),
 };
 
 export const sessions = {

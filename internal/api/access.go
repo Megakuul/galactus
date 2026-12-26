@@ -299,6 +299,9 @@ func (s *Server) visible(ctx context.Context, u access.User, topic string, paylo
 	if topic == core.TopicGuard || topic == core.TopicModels3DLogin {
 		return u.Admin()
 	}
+	if v, ok := payload.(core.Seen); ok || topic == core.TopicSeen {
+		return v.UserID == u.ID
+	}
 	if u.Everything() {
 		return true
 	}
@@ -471,6 +474,9 @@ func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) {
 			s.log.Error("api: deleting the commit identity of a removed user", "user", id, "err", err)
 		}
 		in.identityChanged()
+	}
+	if err := s.forgetSeen(r.Context(), id); err != nil {
+		s.log.Error("api: deleting what a removed user has seen", "user", id, "err", err)
 	}
 	s.log.Info("api: user removed", "user", id, "by", me.ID)
 	writeJSON(w, http.StatusOK, empty)

@@ -5,6 +5,7 @@ import { h, icon, mount as render, reconcile, leave } from '../core/dom.js';
 import * as api from '../core/api.js';
 import * as data from '../core/data.js';
 import * as prefs from '../core/prefs.js';
+import * as seen from '../core/seen.js';
 import { seesAll, shares } from '../core/me.js';
 import { scope, signal } from '../core/store.js';
 import { buildOverview, digestSummary, missesSecret } from '../lib/overview.js';
@@ -25,10 +26,6 @@ import { ideaButtons, ideaSig } from './idea-edit.js';
 import { autoIdeasBar } from './ideas-auto.js';
 
 const DAY = 86_400_000;
-
-function sinceLastVisit() {
-  try { return Number(sessionStorage.getItem('galactus.since')) || 0; } catch { return 0; }
-}
 
 function greeting() {
   const hr = new Date().getHours();
@@ -158,7 +155,7 @@ function needCard(n, ctx) {
       h('div', { class: 'need-actions' }, secret ? button('Enter it', { size: 'sm', kind: 'primary', icon: 'key', href: clusterPath(d.cluster_id) })
         : !data.mayStart() ? null : button('Have it fixed', { size: 'sm', kind: 'primary', icon: 'play', onclick: () => ctx.newSession({ projectID: d.project_id, prompt: fixPrompt(d) }) }),
       button('Open log', { size: 'sm', icon: 'terminal', href: `/deploy/deployments/${d.id}` }),
-        button('Mark as seen', { size: 'sm', kind: 'ghost', onclick: () => prefs.markSeen({ id: `d:${d.id}`, updated_at: d.ended_at }) })));
+        button('Mark as seen', { size: 'sm', kind: 'ghost', onclick: () => seen.mark(`d:${d.id}`) })));
   }
   const tone = n.kind === 'failed' ? 'danger' : 'warning';
   const what = { failed: 'Session failed', stuck: 'Session stuck' }[n.kind] || 'Usage limit';
@@ -288,7 +285,7 @@ export function mount(root, params, ctx) {
 
   // ------------------------------------------------------------ painting
 
-  const sinceFor = (r) => (r === 'day' ? Date.now() - DAY : r === 'week' ? Date.now() - 7 * DAY : sinceLastVisit() || Date.now() - DAY);
+  const sinceFor = (r) => (r === 'day' ? Date.now() - DAY : r === 'week' ? Date.now() - 7 * DAY : seen.since.value || Date.now() - DAY);
 
   function paint() {
     if (!s.alive) return;
@@ -386,7 +383,8 @@ export function mount(root, params, ctx) {
   const soon = () => { if (!timer) timer = setTimeout(() => { timer = null; paint(); }, 400); };
   for (const c of [data.sessions, data.accounts, data.projects, data.pullRequests, data.deployments, data.ideas, data.clusters]) s.on(c, soon);
   s.on(free, soon);
-  s.on(prefs.seen, () => paint());
+  s.on(seen.marks, soon);
+  s.on(seen.since, () => paint());
   // An answered question closes with the click, not with the next repaint.
   let waiting = 0;
   s.on(data.needs, (list) => { if (list.length < waiting) paint(); else soon(); waiting = list.length; }, { immediate: true });
