@@ -114,6 +114,7 @@ func (m *Manager) RefreshInstructions() {
 func (r *run) freshInstructions() {
 	r.mu.Lock()
 	stale, busy, old := r.staleRules, len(r.tasks) > 0 || r.selfTurn, r.rules
+	r.staleRules = false // before they are read: a change meanwhile counts
 	r.mu.Unlock()
 	if !stale {
 		return

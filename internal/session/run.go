@@ -392,7 +392,7 @@ func (r *run) placeInstructions(ctx context.Context) error {
 	if rules, partly, err := m.userRules(ctx, r.s.Agent); err == nil {
 		r.mu.Lock()
 		// The rest follows once the repository can be read.
-		r.rules, r.staleRules = &sessionRules{rules, partly}, partly
+		r.rules, r.staleRules = &sessionRules{rules, partly}, r.staleRules || partly
 		r.mu.Unlock()
 	}
 	ip, _ := m.deps.Projects.(instructionsProvider)
