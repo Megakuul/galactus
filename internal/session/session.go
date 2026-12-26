@@ -860,12 +860,11 @@ func (m *Manager) Send(ctx context.Context, sessionID, text string) error {
 	if strings.TrimSpace(text) == "" {
 		return fmt.Errorf("%w: empty message", core.ErrInvalid)
 	}
-	r, err := m.active(ctx, sessionID)
-	if err != nil {
+	msg := message{ID: core.RequestID(ctx, "message"), Text: text, By: m.askedBy(ctx, sessionID), Author: core.Author(ctx)}
+	return m.send(ctx, sessionID, func(r *run) error {
+		_, err := r.enqueue(msg, false)
 		return err
-	}
-	_, err = r.enqueue(message{ID: core.RequestID(ctx, "message"), Text: text, By: m.askedBy(ctx, sessionID), Author: core.Author(ctx)}, false)
-	return err
+	})
 }
 
 func (m *Manager) Interrupt(ctx context.Context, sessionID string) error {
@@ -1215,6 +1214,9 @@ type sessionMeta struct {
 	// Unpushed: an automatic push has not got through and is not given up
 	// (autopush.go).
 	Unpushed bool `json:"unpushed,omitempty"`
+	// Reopened: the session was closed and the user wrote to it. Whether its
+	// conversation can still be opened shows at the next turn (reopen.go).
+	Reopened bool `json:"reopened,omitempty"`
 	// Taken are the IDs of the latest messages that clients may send again.
 	Taken []string `json:"taken,omitempty"`
 	// Resync: the session checks all requirements of its project (resync.go).

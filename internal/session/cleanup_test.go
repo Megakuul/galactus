@@ -178,9 +178,6 @@ func TestCleanupIdeaLeftAlone(t *testing.T) {
 		t.Error("the working tree was not given back")
 	}
 	h.waitNoProcesses()
-	if err := h.m.Send(ctx, s.ID, "x"); !errors.Is(err, core.ErrConflict) {
-		t.Errorf("a message to the closed session: %v", err)
-	}
 }
 
 func TestCleanupIdeaWithoutDelivery(t *testing.T) {
@@ -309,7 +306,9 @@ func TestCleanupLosesTheRace(t *testing.T) {
 		if n != 2 {
 			return // the look before anything is stopped
 		}
-		if err := h.m.Send(ctx, s.ID, "x"); !errors.Is(err, core.ErrConflict) {
+		soon, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+		defer cancel()
+		if err := h.m.Send(soon, s.ID, "x"); !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("a message while the session closes: %v", err)
 		}
 		h.projects.mu.Lock()

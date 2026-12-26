@@ -1,14 +1,13 @@
 // Home: built for a short window after hours away. What needs the user
-// (answerable in place), the turns that finished, what happened meanwhile (per
-// project), and a place to drop an idea.
+// (answerable in place), what happened meanwhile (per project), and a place to drop an idea.
 
 import { h, icon, mount as render, reconcile, leave } from '../core/dom.js';
 import * as api from '../core/api.js';
 import * as data from '../core/data.js';
 import * as prefs from '../core/prefs.js';
-import { seesAll, mayUse, shares } from '../core/me.js';
+import { seesAll, shares } from '../core/me.js';
 import { scope, signal } from '../core/store.js';
-import { buildOverview, digestSummary, finishedTurns } from '../lib/overview.js';
+import { buildOverview, digestSummary, missesSecret } from '../lib/overview.js';
 import { clusterPath, lostText } from '../lib/cluster.js';
 import { ideaDest } from '../lib/auto-ideas.js';
 import { canWork, freeLine } from '../lib/usage.js';
@@ -106,6 +105,12 @@ function sessionLine(s) {
   return h('div', { class: 'need-meta' }, avatar(s.agent, { small: true, label: true }), h('span', { class: 'truncate' }, projectRef(s.project_id), ' · ', data.sessionTitle(s)));
 }
 
+const fixPrompt = (d) => `The deployment of ${shortCommit(d.commit) || 'the last commit'} to the cluster "${data.clusterName(d.cluster_id)}" failed${d.error ? `: ${d.error}` : '.'}\n\nFind the cause, fix it and ship it, until the deployment is live.`;
+
+/** What a session that stopped needs, in one or two sentences. */
+const stopText = (n) => (n.kind === 'limited' ? `${n.reason ? `It waits for you: ${n.reason}.` : 'It waits for you.'} Go on now, or hand it off to another account.`
+  : `${n.reason ? `Galactus cannot go on by itself: ${n.reason}.` : 'Galactus cannot go on by itself.'} Set that right and try again, or hand it off to another account.`);
+
 function needCard(n, ctx) {
   const s = n.session;
   if (n.kind === 'question') {
@@ -134,11 +139,15 @@ function needCard(n, ctx) {
   }
   if (n.kind === 'deploy-failed') {
     const d = n.deployment;
+    const secret = missesSecret(d);
     return h('article', { class: 'card card-stripe need', dataset: { tone: 'danger', kind: n.kind } },
       h('div', { class: 'need-top' }, h('span', { class: 'label' }, 'Deployment failed'), h('span', { class: 'grow' }), h('span', { class: 'xs faint' }, timeEl(d.ended_at))),
       h('div', { class: 'need-title' }, projectRef(d.project_id, { size: 20 }), ' → ', data.clusterName(d.cluster_id)),
       d.error ? h('p', { class: 'small muted clamp-2' }, d.error) : null,
-      h('div', { class: 'need-actions' }, button('Open log', { size: 'sm', icon: 'terminal', href: `/deploy/deployments/${d.id}` }),
+      h('p', { class: 'small' }, secret ? 'Enter the value and the deployment runs again by itself.' : 'No agent is working on this. Have one fix it, or put it aside.'),
+      h('div', { class: 'need-actions' }, secret ? button('Enter it', { size: 'sm', kind: 'primary', icon: 'key', href: clusterPath(d.cluster_id) })
+        : !data.mayStart() ? null : button('Have it fixed', { size: 'sm', kind: 'primary', icon: 'play', onclick: () => ctx.newSession({ projectID: d.project_id, prompt: fixPrompt(d) }) }),
+      button('Open log', { size: 'sm', icon: 'terminal', href: `/deploy/deployments/${d.id}` }),
         button('Mark as seen', { size: 'sm', kind: 'ghost', onclick: () => prefs.markSeen({ id: `d:${d.id}`, updated_at: d.ended_at }) })));
   }
   const tone = n.kind === 'failed' ? 'danger' : 'warning';
@@ -147,24 +156,25 @@ function needCard(n, ctx) {
   const other = n.kind === 'limited' ? free.value[s.id] : null;
   if (n.kind === 'limited') {
     if (other && !other.by_itself) actions.prepend(moveButton(s, other));
-    actions.append(button('Hand off', { size: 'sm', icon: 'handoff', onclick: () => openHandoff(s, ctx) }));
   } else if (n.kind === 'failed') {
     const retry = button('Try again', { size: 'sm', icon: 'refresh' });
     retry.addEventListener('click', () => busy(retry, async () => { await api.sessions.send(s.id, 'Try again.'); toast('Asked the agent to try again.', { tone: 'ok' }); }));
     actions.append(retry);
   }
+  actions.append(button('Hand off', { size: 'sm', icon: 'handoff', onclick: () => openHandoff(s, ctx) }));
   return h('article', { class: 'card card-stripe need', dataset: { tone, kind: n.kind } },
     h('div', { class: 'need-top' }, h('span', { class: 'label' }, what), h('span', { class: 'grow' }),
-      n.kind === 'limited' && fmtCountdown(n.until) ? h('span', { class: 'xs' }, 'lifts in ', countdown(n.until, { done: 'a moment' })) : h('span', { class: 'xs faint' }, timeEl(s.updated_at))),
+      n.kind === 'limited' && fmtCountdown(s.limited_until) ? h('span', { class: 'xs' }, 'lifts in ', countdown(s.limited_until, { done: 'a moment' })) : h('span', { class: 'xs faint' }, timeEl(s.updated_at))),
     h('a', { class: 'need-title', href: `/sessions/${s.id}` }, data.sessionTitle(s)),
     h('div', { class: 'need-meta' }, avatar(s.agent, { small: true }), h('span', { class: 'truncate' }, projectRef(s.project_id), ' · ', agentShort(s.agent))),
-    other ? h('p', { class: 'small muted' }, freeLine(other)) : null,
+    h('p', { class: 'small muted' }, stopText(n), other ? [' ', freeLine(other)] : null),
     actions);
 }
 
 /** What a card shows of things that may load, or be renamed, after it was drawn. */
 const needSig = (n) => [n.projectID ? projectSig(n.projectID) : '', n.session ? data.sessionTitle(n.session) : '', n.deployment ? data.clusterName(n.deployment.cluster_id) : '',
   n.kind === 'server' ? `${n.cluster.name}|${lostText(n.services, data.projectName)}` : '',
+  n.reason || '',
   n.kind === 'limited' && free.value[n.session.id] ? freeLine(free.value[n.session.id]) : ''].join('|');
 
 /** Brings a card up to date; what is half typed into a question stays. */
@@ -175,15 +185,6 @@ function paintNeed(el, n, ctx) {
   const now = needCard(n, ctx);
   if (n.kind === 'question') el.querySelector('.need-foot').replaceWith(now.querySelector('.need-foot'));
   else el.replaceChildren(...now.childNodes);
-}
-
-/** Finished turns shown before the rest is asked for. */
-const TURNS = 5;
-
-function turnRow(s) {
-  return h('a', { class: 'row digest-row', href: `/sessions/${s.id}` }, avatar(s.agent, { small: true }),
-    h('div', { class: 'row-body' }, h('div', { class: 'row-title' }, data.sessionTitle(s)), h('div', { class: 'row-sub' }, projectRef(s.project_id), ' · ', agentShort(s.agent))),
-    h('span', { class: 'row-meta' }, timeEl(s.updated_at)));
 }
 
 // --------------------------------------------------------------- digest
@@ -200,7 +201,7 @@ function digestEntry(e) {
   }
   if (e.kind === 'idea') return row('bulb', 'muted', e.idea.project_id ? `/projects/${e.idea.project_id}?tab=ideas` : '/#ideas', e.idea.text.split('\n')[0], `idea from ${e.idea.source || 'web'}`, e.time);
   const s = e.session;
-  const verb = { working: 'Working', worked: 'Finished a turn', closed: 'Closed', failed: 'Failed', limited: 'Hit a usage limit', paused: 'Paused', waiting: 'Waiting for you' }[e.kind];
+  const verb = { working: 'Working', worked: 'Finished a turn', closed: 'Finished and closed', failed: 'Stopped with an error', limited: 'Hit a usage limit', paused: 'Paused', waiting: 'Waiting for you' }[e.kind];
   const tone = { working: 'live', worked: 'ok', closed: 'muted', failed: 'danger', limited: 'warning', paused: 'muted', waiting: 'attention' }[e.kind];
   return row('agents', tone, `/sessions/${s.id}`, data.sessionTitle(s), `${verb}${e.started ? ' · started in this period' : ''} · ${agentShort(s.agent)}`, e.time);
 }
@@ -216,15 +217,6 @@ export function mount(root, params, ctx) {
   const stats = h('div', { class: 'stats' });
   const needsHost = h('div', { class: 'needs' });
   const needsCount = h('span', { class: 'count', dataset: { tone: 'attention' }, hidden: true });
-  const limitsHost = h('div', { class: 'limits', hidden: true });
-  const turnsHost = h('div', { class: 'list boxed' });
-  const turnsCount = h('span', { class: 'count' });
-  let allTurns = false;
-  const turnsMore = button('', { size: 'sm', kind: 'ghost', onclick: () => { allTurns = !allTurns; paint(); } });
-  const seeAll = () => { for (const x of finishedTurns(data.sessions.value, prefs.seen.value)) prefs.markSeen(x); };
-  const turnsSec = h('section', { class: 'section', id: 'turns', hidden: true },
-    h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, 'Finished, not seen yet'), turnsCount, h('div', { class: 'section-actions' }, button('Mark all as seen', { size: 'sm', kind: 'ghost', onclick: seeAll }))),
-    h('div', { class: 'sess-panel' }, turnsHost, turnsMore));
   const digestHost = h('div', { class: 'digest' });
   const ideasHost = h('div', { class: 'home-ideas' });
   const rangeEl = segmented([{ value: 'visit', label: 'Since last visit' }, { value: 'day', label: '24 hours' }, { value: 'week', label: '7 days' }], range.value, (v) => { range.set(v); prefs.ui.set('home.range', v); }, { label: 'Period' });
@@ -246,8 +238,7 @@ export function mount(root, params, ctx) {
     stats,
     h('div', { class: 'cols-2 home-cols' },
       h('div', null,
-        h('section', { class: 'section', id: 'needs' }, h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, 'Needs you'), needsCount), limitsHost, needsHost),
-        turnsSec,
+        h('section', { class: 'section', id: 'needs' }, h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, 'Needs you'), needsCount), needsHost),
         captureSec,
         h('section', { class: 'section', id: 'ideas' }, ideasHost)),
       h('section', { class: 'section home-digest' }, h('div', { class: 'section-head wrap' }, h('h2', { class: 'section-title' }, 'While you were away'), h('div', { class: 'section-actions' }, rangeEl)), digestHost))));
@@ -266,7 +257,7 @@ export function mount(root, params, ctx) {
   // start work) in one request; the full lists load behind it.
   let state = 'loading';
   let loadError = null;
-  const full = ['sessions', 'projects', 'questions', 'accounts', 'ideas', 'pullRequests', 'deployments', 'clusters', 'nodes'];
+  const full = ['sessions', 'projects', 'questions', 'accounts', 'ideas', 'pullRequests', 'deployments', 'deliveries', 'clusters', 'followUps', 'nodes'];
   async function refresh() {
     await Promise.all([data.loadOverview().catch(() => false), data.refresh(...full)]);
   }
@@ -325,13 +316,6 @@ export function mount(root, params, ctx) {
       tile('/nodes', 'Fleet', `${o.stats.nodesOnline}`, `of ${o.stats.nodesTotal} online · ${plural(o.stats.jobs, 'job')}`),
       tile('/accounts', 'Accounts free', String(usable), `of ${data.accounts.value.filter((a) => !a.disabled).length}`, nextLift ? h('div', { class: 'xs muted stat-extra' }, 'next lifts in ', countdown(nextLift.until)) : null));
 
-    // limits
-    limitsHost.hidden = !o.limits.length;
-    if (o.limits.length) {
-      render(limitsHost, o.limits.map((l) => h('a', { class: 'limit-row', href: '/accounts' }, icon('hourglass'), avatar(l.account.provider, { small: true, label: true }),
-        h('span', { class: 'grow truncate' }, h('b', null, l.account.label), ' is limited'), h('span', { class: 'small' }, 'lifts in ', countdown(l.until, { done: 'a moment' })))));
-    }
-
     // needs: reconciled by key so that a half-typed answer survives updates
     needsCount.hidden = !n;
     needsCount.textContent = String(n);
@@ -340,19 +324,11 @@ export function mount(root, params, ctx) {
     if (!n && needsHost.querySelector(':scope > .need')) {
       reconcile(needsHost, [], String, null, null, closing);
     } else if (!n) {
-      render(needsHost, empty('circle-check', 'Nothing requires you', 'No question or failure is waiting. Galactus keeps watch; new ones appear here.', null, { compact: false }));
+      render(needsHost, empty('circle-check', 'Nothing needs you', 'No question is open, and nothing has failed that Galactus cannot get going again by itself.', null, { compact: false }));
     } else {
       if (needsHost.querySelector(':scope > .empty, :scope > [role=status]')) needsHost.replaceChildren();
       reconcile(needsHost, needs, (x) => x.key + ':' + x.kind, (x) => { const el = needCard(x, ctx); el.dataset.sig = needSig(x); return el; }, (el, x) => paintNeed(el, x, ctx), closing);
     }
-
-    // finished turns: news, but nothing waits for the user
-    const turns = finishedTurns(data.sessions.value, prefs.seen.value).filter((x) => mayUse('project', x.project_id));
-    turnsSec.hidden = !turns.length;
-    turnsCount.textContent = String(turns.length);
-    render(turnsHost, (allTurns ? turns : turns.slice(0, TURNS)).map(turnRow));
-    turnsMore.hidden = turns.length <= TURNS;
-    turnsMore.textContent = allTurns ? 'Show fewer' : `${turns.length - TURNS} more`;
 
     // digest
     if (!o.digest.length) {

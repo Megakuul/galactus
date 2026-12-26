@@ -307,12 +307,13 @@ func (b *Bot) onState(ctx context.Context, sid string, st core.SessionState, det
 	case core.SessionIdle:
 		line, mention = "-# waiting for you", false
 	case core.SessionFailed:
-		line = b.userMention() + " ❌ **Session failed**"
+		line = "❌ **Session failed**"
 		if detail != "" {
 			line += ": " + truncate(detail, 500)
 		}
+		line, mention = b.whoGoesOn(ctx, sid, line, ". Galactus tells it to go on")
 	case core.SessionLimited:
-		line = b.userMention() + " ⏳ **Usage limit reached**" + b.limitLifts(ctx, sid, detail, until) + b.freeElsewhere(ctx, sid)
+		line, mention = b.whoGoesOn(ctx, sid, "⏳ **Usage limit reached**"+b.limitLifts(ctx, sid, detail, until)+b.freeElsewhere(ctx, sid), "")
 	case core.SessionPaused:
 		line, mention = "-# ⏸️ Session paused.", false
 	case core.SessionClosed:
@@ -403,6 +404,27 @@ func (b *Bot) lastAssistantText(ctx context.Context, sid string, seq int64) (str
 		}
 	}
 	return "", 0
+}
+
+// whoGoesOn mentions the user if a session that stopped does not go on without
+// them, and says why; byItself is added if it does.
+func (b *Bot) whoGoesOn(ctx context.Context, sid, line, byItself string) (string, bool) {
+	why, known := "", false
+	if t, ok := b.deps.Sessions.(interface {
+		Stuck(ctx context.Context, s core.Session) (string, error)
+	}); ok {
+		if s, err := b.deps.Sessions.Get(ctx, sid); err == nil {
+			why, err = t.Stuck(ctx, s)
+			known = err == nil
+		}
+	}
+	switch {
+	case known && why == "":
+		return line + byItself + ".", false
+	case why != "":
+		line += ". It needs you: " + truncate(why, 300)
+	}
+	return b.userMention() + " " + line, true
 }
 
 // limitLifts says when the limit ends, as a Discord timestamp so the phone

@@ -1,0 +1,262 @@
+package session
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/megakuul/galactus/internal/config"
+	"github.com/megakuul/galactus/internal/core"
+)
+
+// checkedDone brings a session to where its check said that all is done.
+func (h *harness) checkedDone(prompt string) core.Session {
+	h.t.Helper()
+	h.followUps()
+	s := h.rested(prompt)
+	h.finds("Requirements: done")
+	h.follow(s.ID, core.SessionIdle)
+	h.waitEvent(s.ID, 0, core.EventAssistant, "Requirements")
+	h.waitState(s.ID, core.SessionIdle)
+	h.wantFollow(s.ID, core.FollowUpDone, "everything you asked for")
+	return s
+}
+
+// A session whose check says done closes ten minutes later, whoever started
+// it and also if the user took part, but never with work that is only there.
+func TestCleanupConfirmed(t *testing.T) {
+	for _, handed := range []bool{true, false} {
+		h := newHarness(t, config.Sandbox{Disabled: true})
+		h.followUps()
+		s := h.rested("say:hello")
+		h.send(s.ID, "say:more")
+		h.waitEvent(s.ID, 0, core.EventAssistant, "more")
+		h.waitState(s.ID, core.SessionIdle)
+		if handed {
+			h.deliver(s.ID)
+		}
+		h.finds("Requirements: done")
+		h.follow(s.ID, core.SessionIdle)
+		h.waitEvent(s.ID, 0, core.EventAssistant, "Requirements")
+		h.waitState(s.ID, core.SessionIdle)
+		h.sweep()
+		h.wantOpen(s.ID, "its check only just ended")
+		if got := h.standing(s.ID); got.State != core.CleanupScheduled || time.Until(got.At) > 10*time.Minute {
+			t.Errorf("standing %+v", got)
+		}
+		h.age(s.ID, 11*time.Minute)
+		q := h.inbox.ask(s.ID)
+		h.wantKept(s.ID, "question")
+		h.inbox.mu.Lock()
+		delete(h.inbox.qs, q)
+		h.inbox.mu.Unlock()
+		h.projects.mu.Lock()
+		h.projects.unsaved[s.ID] = true
+		h.projects.mu.Unlock()
+		h.sweep()
+		h.wantOpen(s.ID, "it has undelivered work")
+		h.projects.mu.Lock()
+		h.projects.unsaved = map[string]bool{}
+		h.projects.mu.Unlock()
+		h.m.cleanup.mu.Lock()
+		h.m.cleanup.found = map[string]finding{} // as if the time to look again had come
+		h.m.cleanup.mu.Unlock()
+		h.m.forgetFollowPast(s.ID)
+		h.sweep()
+		if got, _ := h.m.Get(ctx, s.ID); got.State != core.SessionClosed {
+			t.Errorf("handed=%v: not closed: %+v", handed, h.standing(s.ID))
+		}
+	}
+}
+
+// Without a check of its own the long times stay.
+func TestCleanupUnconfirmed(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	s := h.rested("say:hello")
+	h.deliver(s.ID)
+	h.age(s.ID, 2*24*time.Hour)
+	h.sweep()
+	h.wantOpen(s.ID, "nobody said that it is done")
+}
+
+// A closed session goes on in its conversation when the user writes to it.
+func TestWriteToClosedSession(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	s := h.checkedDone("say:hello")
+	h.age(s.ID, time.Hour)
+	h.sweep()
+	h.wantClosed(s.ID)
+	before, _ := h.m.Get(ctx, s.ID)
+	h.send(s.ID, "say:again")
+	h.waitEvent(s.ID, 0, core.EventAssistant, "again")
+	got := h.waitState(s.ID, core.SessionIdle)
+	if got.AgentRef != before.AgentRef {
+		t.Errorf("a new conversation %q, was %q", got.AgentRef, before.AgentRef)
+	}
+	// It is checked and closed again like any other.
+	h.wantFollow(s.ID, core.FollowUpScheduled, "it checks")
+
+	// Closed by hand, and first a file.
+	if err := h.m.Close(ctx, s.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.m.AddFile(ctx, s.ID, "spec.txt", strings.NewReader("x")); err != nil {
+		t.Fatal(err)
+	}
+	h.send(s.ID, "say:third")
+	h.waitEvent(s.ID, 0, core.EventAssistant, "third")
+	h.waitState(s.ID, core.SessionIdle)
+}
+
+func (h *harness) wantClosed(id string) {
+	h.t.Helper()
+	if s, err := h.m.Get(ctx, id); err != nil || s.State != core.SessionClosed {
+		h.t.Fatalf("session %q: %v\n%s", s.State, err, h.dump(id))
+	}
+}
+
+// Once its files are deleted the agent gets Galactus's record of the
+// conversation.
+func TestWriteToSessionWithoutFiles(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	s := h.checkedDone("say:hello")
+	before, _ := h.m.Get(ctx, s.ID)
+	h.age(s.ID, time.Hour)
+	h.sweep()
+	h.wantClosed(s.ID)
+	h.age(s.ID, 8*24*time.Hour)
+	h.sweep()
+	h.wantNoFiles(h.base(s.ID))
+	h.send(s.ID, "say:again")
+	h.waitEvent(s.ID, 0, core.EventAssistant, "again")
+	h.waitEvent(s.ID, 0, core.EventState, "in a new one with Galactus's record")
+	if got := h.waitState(s.ID, core.SessionIdle); got.AgentRef == before.AgentRef {
+		t.Error("the deleted conversation was to be opened")
+	}
+	b, err := os.ReadFile(filepath.Join(h.base(s.ID), "ro", handoverFile))
+	if err != nil || !strings.Contains(string(b), "say:hello") {
+		t.Errorf("the record: %q, %v", b, err)
+	}
+}
+
+// What was handed over goes on in its successor only.
+func TestWriteToHandedOverSession(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	s := h.rested("say:hello")
+	next, err := h.m.Handoff(ctx, s.ID, core.HandoffTarget{AccountID: "claude-b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.m.Send(ctx, s.ID, "x"); !errors.Is(err, core.ErrConflict) || !strings.Contains(err.Error(), next.ID) {
+		t.Errorf("a message to the session before: %v", err)
+	}
+	h.wantClosed(s.ID)
+}
+
+// An account that is gone does not end the session.
+func TestWriteToClosedSessionWithoutItsAccount(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	s := h.rested("say:hello")
+	if err := h.m.Close(ctx, s.ID); err != nil {
+		t.Fatal(err)
+	}
+	h.accounts.mu.Lock()
+	a := h.accounts.accounts[s.AccountID]
+	a.Disabled = true
+	h.accounts.accounts[s.AccountID] = a
+	h.accounts.mu.Unlock()
+	h.send(s.ID, "say:again")
+	h.waitEvent(s.ID, 0, core.EventAssistant, "again")
+	if got := h.waitState(s.ID, core.SessionIdle); got.AccountID == s.AccountID {
+		t.Error("still on the account that is switched off")
+	}
+}
+
+func (h *harness) stuck(id string) string {
+	h.t.Helper()
+	s, err := h.m.Get(ctx, id)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	why, err := h.m.Stuck(ctx, s)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	st, err := h.m.FollowUpStatus(ctx)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	for _, f := range st.Sessions {
+		if f.SessionID == id && f.NeedsUser != (why != "") {
+			h.t.Errorf("listed as %+v, stuck: %q", f, why)
+		}
+	}
+	return why
+}
+
+// Only what Galactus cannot get going again needs the user.
+func TestStuck(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	h.followUps()
+	failed := h.start(core.StartSession{Prompt: "say:begun fail"})
+	h.waitState(failed.ID, core.SessionFailed)
+	if why := h.stuck(failed.ID); why != "" {
+		t.Errorf("it is tried again, but: %s", why)
+	}
+	change := func(f func(a *core.Account)) {
+		h.accounts.mu.Lock()
+		defer h.accounts.mu.Unlock()
+		a := h.accounts.accounts[failed.AccountID]
+		f(&a)
+		h.accounts.accounts[failed.AccountID] = a
+	}
+	change(func(a *core.Account) { a.Disabled = true })
+	if why := h.stuck(failed.ID); !strings.Contains(why, "disabled") {
+		t.Errorf("its account is disabled: %q", why)
+	}
+	change(func(a *core.Account) { a.Disabled, a.NeedsLogin = false, true })
+	if why := h.stuck(failed.ID); !strings.Contains(why, "login") {
+		t.Errorf("its account has no login: %q", why)
+	}
+	change(func(a *core.Account) { a.NeedsLogin = false })
+	if err := h.m.ConfigureFollowUps(context.Background(), core.FollowUpSettings{}); err != nil {
+		t.Fatal(err)
+	}
+	if why := h.stuck(failed.ID); !strings.Contains(why, "switched off") {
+		t.Errorf("nobody tells it to go on: %q", why)
+	}
+
+	limited := h.start(core.StartSession{Prompt: "limit:100000"})
+	h.waitState(limited.ID, core.SessionLimited)
+	if why := h.stuck(limited.ID); why != "" {
+		t.Errorf("the limit lifts, but: %s", why)
+	}
+	if err := h.m.SetAutoResume(ctx, limited.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if why := h.stuck(limited.ID); why == "" {
+		t.Error("it does not go on by itself")
+	}
+}
+
+// A decision the agent only wrote down is filed also with the checks off.
+func TestQuestionInTextWithoutChecks(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	if err := h.m.ConfigureFollowUps(ctx, core.FollowUpSettings{}); err != nil {
+		t.Fatal(err)
+	}
+	asks, built := h.rested("say:Which_one?"), h.rested("say:Built.")
+	h.follow(asks.ID, core.SessionIdle)
+	h.follow(built.ID, core.SessionIdle)
+	open, _ := h.inbox.Open(ctx, "p1")
+	if len(open) != 1 || open[0].SessionID != asks.ID || !strings.Contains(open[0].Details, "Which one?") {
+		t.Errorf("questions: %+v", open)
+	}
+	if h.checks(asks.ID)+h.checks(built.ID) != 0 {
+		t.Error("checked although that is off")
+	}
+}

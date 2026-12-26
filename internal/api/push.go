@@ -651,17 +651,28 @@ func (p *pusher) forSession(sess core.Session) *pushPayload {
 		Body:      truncate(strings.TrimSpace(sess.Title), maxPushBody),
 		urgency:   webpush.UrgencyNormal,
 	}
+	if !told(sess.State) {
+		return nil
+	}
+	// One that is tried again, or goes on when its limit lifts, is no news.
+	ctx, cancel := context.WithTimeout(p.s.ctx, 3*time.Second)
+	defer cancel()
+	why, needs := p.s.stuck(ctx, sess)
+	if !needs {
+		return nil
+	}
 	switch sess.State {
 	case core.SessionFailed:
 		n.Title = p.title("Session failed", sess.ProjectID)
 		n.urgency = webpush.UrgencyHigh
 	case core.SessionLimited:
 		n.Title = p.title("Usage limit reached", sess.ProjectID)
-	default:
-		return nil
 	}
 	if n.Body == "" {
 		n.Body = "Session " + sess.ID
+	}
+	if why != "" {
+		n.Body = truncate(n.Body+": "+why, maxPushBody)
 	}
 	return n
 }
@@ -760,9 +771,9 @@ func (p *pusher) settled(m core.Message) []string {
 		}
 	case core.Session:
 		p.mu.Lock()
-		prev := p.lastState[v.ID]
+		_, was := p.news["session-"+v.ID]
 		p.mu.Unlock()
-		if told(prev) && !told(v.State) {
+		if was && !told(v.State) {
 			return []string{"session-" + v.ID}
 		}
 	case core.Account:
@@ -866,7 +877,7 @@ func (p *pusher) unreadable(sess core.Session) []string {
 	return tags
 }
 
-// told reports whether a session in this state was worth a notification.
+// told reports whether a session in this state can be worth a notification.
 func told(st core.SessionState) bool {
 	return st == core.SessionFailed || st == core.SessionLimited
 }

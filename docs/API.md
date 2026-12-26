@@ -66,7 +66,7 @@ in needs no token.
 | POST | `/disk/clean` | deletes the caches nobody uses -> `{"freed_bytes", "at_work"}` once that is done: `at_work` sessions have a process running, so theirs and their projects' stay. Needs `instance.manage` |
 | GET | `/sessions/cleanup` | closing finished sessions: `{"settings": {"enabled", "idea_minutes", "intervened_minutes", "other_minutes", "folder_days"}, "sessions": [{"session_id", "project_id", "state", "reason", "at"}]}` (`core.CleanupStatus`): the idle sessions, `scheduled` to close at `at` or `kept` for `reason`. None while it is off |
 | PUT | `/sessions/cleanup` | any of the settings (0 to 129600 minutes; `folder_days` 0 to 365: how long the files of closed sessions stay, also while `enabled` is false); the others stay -> as GET. Needs `instance.manage` |
-| GET | `/sessions/follow-ups` | checking sessions at rest: `{"settings": {"enabled", "wait_minutes"}, "sessions": [{"session_id", "project_id", "state", "reason", "at"}]}` (`core.FollowUpStatus`): the idle and failed sessions, `scheduled` (something happens at `at`, or at the next look), `done`, `asked` (waits for an answer) or `off`, with the `reason` |
+| GET | `/sessions/follow-ups` | checking sessions at rest: `{"settings": {"enabled", "wait_minutes"}, "sessions": [{"session_id", "project_id", "state", "reason", "at"}]}` (`core.FollowUpStatus`): the idle and failed sessions, `scheduled` (something happens at `at`, or at the next look), `done`, `asked` (waits for an answer) or `off`, with the `reason`. `needs_user`: it failed, or waits at a limit (a `limited` session is listed only then), and Galactus cannot get it going again. Also in `GET /overview`, as `follow_ups` |
 | PUT | `/sessions/follow-ups` | any of the settings (`wait_minutes` 0 to 10080); the others stay -> as GET. Needs `settings.manage`. A `user` event with `follow_up` is a message Galactus sent for this |
 | POST | `/sessions/{id}/handoff` | `{"account_id", "model", "effort"}` -> `Session` (the new one). At least one is required. No `account_id`: the session's own account. No `model`: the current one within a provider, the default with another. 400 if nothing would change. Stops the running turn, has the agent write its context down, and moves the queued messages (same IDs) and attached files to the new session; answers when that is done (minutes), and goes on if the client disconnects. 409 while a handoff is under way or a terminal is attached |
 | POST | `/sessions/{id}/pr` | `{"title": "...", "body": "..."}` -> `PullRequest` |
@@ -74,7 +74,9 @@ in needs no token.
 | GET (WebSocket) | `/sessions/{id}/terminal?cols=&rows=` | terminal, see below |
 
 A session that was closed by itself ends with a `state` event with
-`"state": "closed", "auto_closed": true` and the reason in `detail`.
+`"state": "closed", "auto_closed": true` and the reason in `detail`. A message
+or a file sent to a closed session opens it again (a `state` event with
+`reopened`); 409 if it was handed over or was a delegate.
 
 How a request was understood is a `state` event with `brief` (`core.Brief`) and
 "Understood as: ..." in `detail`; the result of a check is one with `check`

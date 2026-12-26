@@ -31,6 +31,7 @@ function destination(state, who) {
     case 'running': return [`Joins ${who}'s queue`, ', sent when this turn ends'];
     case 'paused': return [`Joins ${who}'s queue`, ', sent when you resume'];
     case 'limited': return [`Joins ${who}'s queue`, ', sent when the limit lifts'];
+    case 'closed': return [`Goes to ${who}`, ' at once and opens the session again'];
     default: return [`Goes to ${who}`, ' at once'];
   }
 }
@@ -39,7 +40,7 @@ const Recognition = typeof window !== 'undefined' ? window.SpeechRecognition || 
 
 /**
  * @param {object} model the session model
- * @param {{actions: () => Array, onSent: () => void, onHandoff: () => void, onFollowUp: () => void}} opts
+ * @param {{actions: () => Array, onSent: () => void, onHandoff: () => void}} opts
  */
 export function createComposer(model, opts) {
   const s = model.scope.child();
@@ -289,16 +290,21 @@ export function createComposer(model, opts) {
     const closed = sess.state === 'closed';
     // Shared with the user to view: they read, somebody else steers.
     const watching = !mayUse('project', sess.project_id);
-    form.hidden = closed || watching;
+    // Its work goes on in the session it was handed to; any other goes on when it is written to.
+    const next = closed ? data.sessions.value.find((x) => x.handoff_from === sess.id) : null;
+    form.hidden = watching || !!next;
     closedEl.hidden = !form.hidden;
     if (watching) {
       mount(closedEl, icon('eye'), h('span', { class: 'grow' }, closed ? 'This session is closed.' : 'You can follow this session. To steer it, ask for its project to be shared with you to work in.'));
-    } else if (closed) {
-      mount(closedEl, icon('archive'), h('span', { class: 'grow' }, closedText(model.tl.state?.auto)), button('Start a follow-up', { size: 'sm', kind: 'primary', onclick: opts.onFollowUp }));
+    } else if (next) {
+      mount(closedEl, icon('archive'), h('span', { class: 'grow' }, 'This session was handed over. Its work goes on in another one.'), button('Open it', { size: 'sm', kind: 'primary', href: `/sessions/${next.id}` }));
     }
     let content = null;
     lookForFree(sess);
-    if (sess.state === 'limited') {
+    if (closed) {
+      content = [icon('archive'), h('span', { class: 'grow' }, closedText(model.tl.state?.auto))];
+      banner.dataset.tone = 'muted';
+    } else if (sess.state === 'limited') {
       const other = free.value[sess.id];
       const tryNow = button('Try now', { size: 'sm', title: 'Ask the account again although its limit has not lifted yet', onclick: () => busy(tryNow, () => model.resume()).catch(() => {}) });
       content = [icon('hourglass'), h('span', { class: 'grow' }, blockedUntil(data.accounts.get(sess.account_id) || {})?.headroom ? 'Only what the account\'s owner keeps free is left' : 'The account hit its usage limit', sess.limited_until ? [' · lifts in ', countdown(sess.limited_until, { done: 'a moment' })] : null,
@@ -322,7 +328,7 @@ export function createComposer(model, opts) {
       content = [icon('alert-circle'), h('span', { class: 'grow' }, 'The session stopped with an error. Send a message to try again.')];
       banner.dataset.tone = 'danger';
     }
-    banner.hidden = !content || closed || watching;
+    banner.hidden = !content || form.hidden;
     if (content) mount(banner, content);
     const who = agentShort(sess.agent);
     input.placeholder = sess.state === 'waiting' ? 'Answer above, or send a message…' : `Message ${who}…`;

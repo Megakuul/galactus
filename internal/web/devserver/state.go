@@ -512,10 +512,16 @@ func (s *server) userMessage(sid, text string, now bool) error {
 	msg := queued{ID: core.NewID(), Text: text, Time: time.Now().UTC()}
 	paused := ss.State == core.SessionPaused
 	limited := ss.State == core.SessionLimited && ss.LimitedUntil.After(time.Now())
+	if ss.State == core.SessionClosed {
+		for _, o := range s.sess {
+			if o.HandoffFrom == sid {
+				return conflict("session %s was handed over; its work goes on in session %s", sid, o.ID)
+			}
+		}
+		s.setState(sid, core.SessionIdle, "opened again: the user wrote to it")
+	}
 	busy := ss.State == core.SessionRunning || ss.State == core.SessionWaiting || paused || limited && !now
 	switch {
-	case ss.State == core.SessionClosed:
-		return fmt.Errorf("session %s is closed: %w", sid, core.ErrConflict)
 	case busy && now && !paused:
 		s.queue[sid] = append([]queued{msg}, s.queue[sid]...)
 		s.interrupt(sid)

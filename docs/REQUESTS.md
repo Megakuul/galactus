@@ -863,3 +863,9 @@ Updates to main must update the running application, and preview.deterministi.cc
 **Audit:** [b] Both (D159). [ ] Claw's own `docs/STATUS.md` still says that the user
 deploys by hand: only a session of Claw can change it. [ ] The DNS record and the server's
 `previewDomain` are still there; clusters without a domain need them.
+
+### Written down as an idea, started 2026-12-26 (only what needs me)
+Show only what really needs the user under "Needs you" on the home page, and let finished work close by itself. [...] The user: "they dont need me they should auto close". "Needs you" contains only open questions and failures that Galactus cannot fix by itself, each with what the user has to do. Not there: finished turns, sessions at work or being checked, those that continue after a restart, and limits that lift. The counter, the badge, the filter and the texts follow the same rule. What was finished stays findable in a quiet place, without a counter and without having to be clicked away. A session whose work is delivered and whose check says that everything is done closes by itself soon after. Never one with an open question, undelivered work or a running job. If the user writes to a closed session, it simply continues. A session that ends its turn with something the user must decide has to file a real question. Clean up the sessions that are finished and still open now.
+
+**Audit:** [b] All of it (D166). [ ] The sessions that are finished and still open close by
+the same rule once this runs on the server, at the first look; not watched there yet.

@@ -22,8 +22,11 @@ func (s *server) followUpsFor(r *http.Request) core.FollowUpStatus {
 		f := core.FollowUp{SessionID: ss.ID, ProjectID: ss.ProjectID, State: core.FollowUpScheduled, Reason: "it checks that everything you asked for is done",
 			At: ss.UpdatedAt.Add(time.Duration(s.followUp.WaitMinutes) * time.Minute)}
 		switch {
+		case ss.State == core.SessionFailed && s.accounts[ss.AccountID] != nil && s.accounts[ss.AccountID].NeedsLogin:
+			f.State, f.Reason, f.At, f.NeedsUser = core.FollowUpOff, "its account needs a login", time.Time{}, true
 		case !s.followUp.Enabled:
 			f.State, f.Reason, f.At = core.FollowUpOff, "checking sessions is switched off", time.Time{}
+			f.NeedsUser = ss.State == core.SessionFailed
 		case f.At.Before(time.Now()):
 			f.State, f.Reason, f.At = core.FollowUpDone, "it checked that everything you asked for is done", time.Time{}
 		}

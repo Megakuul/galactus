@@ -404,7 +404,6 @@ export function mountSession(root, id, ctx, opts = {}) {
       actions,
       onSent: () => view.toBottom(),
       onHandoff: handoff,
-      onFollowUp: followUp,
       onShowQuestion: () => {
         const ask = [...model.tl.items].reverse().find((it) => it.type === 'tool' && it.view.kind === 'galactus' && it.view.sub === 'ask' && !it.done);
         if (ask) view.scrollToKey(ask.key, { block: 'center' }); else togglePanel(true);

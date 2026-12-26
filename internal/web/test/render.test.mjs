@@ -4,7 +4,7 @@ import { parseAnsi, stripAnsi, color256, hasAnsi } from '../ui/static/js/lib/ans
 import { diffAll, diffTexts, toHunks, parseUnified, inlineChange, markInline } from '../ui/static/js/lib/diff.js';
 import { highlight, highlightLines, normalizeLang, langFromPath } from '../ui/static/js/lib/highlight.js';
 import { fuzzy, rank } from '../ui/static/js/lib/fuzzy.js';
-import { buildOverview, needsOf, finishedTurns, digestSummary } from '../ui/static/js/lib/overview.js';
+import { buildOverview, needsOf, digestSummary } from '../ui/static/js/lib/overview.js';
 import { fmtCountdown, fmtCount, stateTone, throttle } from '../ui/static/js/lib/format.js';
 
 test('ansi: colours, attributes, reset', () => {
@@ -123,10 +123,21 @@ test('overview: needs and digest', () => {
       services: [{ name: 'db', project_id: 'p1', machine_id: 'm1', waiting: true }, { name: 'web', project_id: 'p1', machine_id: 'm2' }] }],
   };
   const o = buildOverview(d, { since: now - 120 * 60000, now });
-  // A finished turn is news, but nothing waits for the user. Neither does a
-  // server whose services move by themselves.
-  assert.deepEqual(needsOf(d, { now }).map((n) => n.key), ['q:q1', 'm:m1', 'a:c', 'd:d1', 's:s3', 's:s5']);
-  assert.deepEqual(finishedTurns(d.sessions, { s2: t(5) }).map((s) => s.id), ['s1']);
+  // Nothing waits for the user in a finished turn, in a session that is tried
+  // again or whose limit lifts, or in a server whose services move by themselves.
+  const keys = (more, opts) => needsOf({ ...d, ...more }, { now, ...opts }).map((n) => n.key);
+  const stands = (...ids) => ({ followUps: [{ session_id: 's3', state: 'scheduled' }, { session_id: 's1', state: 'off' }].filter((f) => !ids.includes(f.session_id)).concat(ids.map((id) => ({ session_id: id, state: 'off', reason: 'its account is disabled', needs_user: true }))) });
+  assert.deepEqual(keys(stands()), ['q:q1', 'm:m1', 'a:c', 'd:d1']);
+  assert.deepEqual(keys(stands('s3', 's5')), ['q:q1', 'm:m1', 'a:c', 'd:d1', 's:s3', 's:s5']);
+  assert.equal(needsOf({ ...d, ...stands('s3') }, { now }).at(-1).reason, 'its account is disabled');
+  // Nobody can say how it stands: a failure is shown rather than hidden.
+  assert.deepEqual(keys({ followUps: null }), ['q:q1', 'm:m1', 'a:c', 'd:d1', 's:s3']);
+  // The agent that shipped what failed is at work on it, unless a secret is missing.
+  const by = (state, error) => ({ ...stands(), questions: [], sessions: [{ id: 's9', state }], deliveries: [{ commit: 'c', session_id: 's9' }],
+    deployments: [{ ...d.deployments[0], commit: 'c', error }] });
+  assert.ok(!keys(by('running')).includes('d:d1'));
+  assert.ok(keys(by('idle')).includes('d:d1'));
+  assert.ok(keys(by('running', 'web needs KEY, which has no value in the cluster main yet.')).includes('d:d1'));
   assert.ok(!needsOf(d, { now, seen: { 'd:d1': t(39) } }).some((n) => n.kind === 'deploy-failed'), 'put aside');
   assert.ok(!needsOf(d, { now: now + 8 * 86400000 }).some((n) => n.kind === 'deploy-failed'), 'long ago');
   assert.equal(o.limits.length, 1);

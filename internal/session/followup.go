@@ -209,12 +209,11 @@ func (m *Manager) followPastOf(ctx context.Context, s core.Session) (followPast,
 }
 
 // asksSomething reports whether a message ends with a question to the user.
-func asksSomething(text string) bool {
+func asksSomething(text string) bool { return strings.Contains(lastParagraph(text), "?") }
+
+func lastParagraph(text string) string {
 	text = strings.TrimSpace(text)
-	if i := strings.LastIndex(text, "\n\n"); i >= 0 {
-		text = text[i:]
-	}
-	return strings.Contains(text, "?")
+	return strings.TrimSpace(text[strings.LastIndex(text, "\n\n")+1:])
 }
 
 // ---------------------------------------------------------------- settings
@@ -277,6 +276,15 @@ func (m *Manager) FollowUpStatus(ctx context.Context) (core.FollowUpStatus, erro
 		if err != nil {
 			return out, err
 		}
+		if st.State == "" || st.State == core.FollowUpOff {
+			why, err := m.Stuck(ctx, s)
+			if err != nil {
+				return out, err
+			}
+			if why != "" {
+				st.State, st.Reason, st.NeedsUser = core.FollowUpOff, why, true
+			}
+		}
 		if st.State != "" {
 			out.Sessions = append(out.Sessions, st.FollowUp)
 		}
@@ -327,6 +335,9 @@ type standing struct {
 	// down: it stopped because something went down, not because it was done
 	// or did not get further.
 	down bool
+	// unasked: it is not told to check itself, by a setting or its provider's
+	// terms, and not because something is wrong with it.
+	unasked bool
 }
 
 // standing says where a session is, with the pictures it still waits for.
@@ -404,6 +415,13 @@ func (m *Manager) standingWork(ctx context.Context, v survey, s core.Session, se
 	case st.past.stopped:
 		return off("its last turn was stopped")
 	case !set.Enabled:
+		st.unasked = true
+		// A decision it only wrote down has to reach the user all the same.
+		if s.State == core.SessionIdle && st.past.failure == "" && st.open == 0 && st.rec.Question == "" && asksSomething(st.past.said) {
+			st.State, st.act, st.Reason = core.FollowUpScheduled, followTell, "you are asked what it wants to know"
+			st.At = s.UpdatedAt.Add(time.Duration(set.WaitMinutes) * time.Minute)
+			return st, nil
+		}
 		return off("checking sessions is switched off")
 	}
 	failed := s.State == core.SessionFailed || st.past.failure != ""
@@ -452,6 +470,7 @@ func (m *Manager) standingWork(ctx context.Context, v survey, s core.Session, se
 		case failed || (st.open == 0 && (asksSomething(st.past.said) || st.past.undelivered != "")):
 			st.act, st.At, st.Reason = followTell, last.Add(wait), "you are asked how it goes on"
 		default:
+			st.unasked = true
 			return off("the provider of " + string(s.Agent) + " does not allow automatic background use")
 		}
 		return st, nil
@@ -520,19 +539,89 @@ func (m *Manager) whenAble(ctx context.Context, s core.Session, meta sessionMeta
 	return st, nil
 }
 
-// followPending reports whether the session is still going to be checked, so
-// that it must not be closed before.
-func (m *Manager) followPending(ctx context.Context, v survey, s core.Session) (bool, error) {
+// followed reports whether the session is still going to be checked, so that
+// it must not be closed before, and whether its check has confirmed that
+// everything is done and nothing is left to deliver.
+func (m *Manager) followed(ctx context.Context, v survey, s core.Session, meta sessionMeta) (pending, confirmed bool, err error) {
 	set, err := m.followSettings(ctx)
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	since, err := m.followSince(ctx)
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	st, err := m.standing(ctx, v, s, set, since)
-	return st.State == core.FollowUpScheduled, err
+	if err != nil {
+		return false, false, err
+	}
+	switch st.State {
+	case core.FollowUpScheduled:
+		return true, false, nil
+	case core.FollowUpDone:
+		return false, !st.rec.Left && st.past.undelivered == "", nil
+	case core.FollowUpOff:
+		// Nobody asks it whether it is done (Antigravity, or switched off),
+		// but the agent that checked its work before the delivery said so.
+		if !st.unasked || asksSomething(st.past.said) || !meta.Work.passed() {
+			return false, false, nil
+		}
+		left, err := m.unfinished(ctx, s, meta)
+		return false, err == nil && left == "" && m.undelivered(ctx, s) == "", err
+	}
+	return false, false, nil
+}
+
+// Stuck says why a session that failed or waits at a limit does not go on
+// without the user, "" if it does, or if nobody has to do anything about it.
+func (m *Manager) Stuck(ctx context.Context, s core.Session) (string, error) {
+	if s.State != core.SessionFailed && s.State != core.SessionLimited || m.Continuing(s.ID) {
+		return "", nil
+	}
+	meta, err := m.loadMeta(ctx, s.ID)
+	if err != nil {
+		return "", err
+	}
+	if meta.Pause != nil || meta.DelegateOf != "" || meta.Follow != nil && meta.Follow.Left {
+		return "", nil
+	}
+	p, err := m.deps.Projects.Get(ctx, s.ProjectID)
+	if err != nil || p.Archived {
+		return "", err
+	}
+	if g, acc := m.deps.Guard, m.deps.Access; g != nil && acc != nil && g.Barred(ctx, acc.SessionActor(ctx, s.ID)) {
+		return "", nil
+	}
+	a, err := m.deps.Accounts.Get(ctx, s.AccountID)
+	if errors.Is(err, core.ErrNotFound) {
+		return "its account was removed", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if err := refuseAccount(p, a); err != nil {
+		return err.Error(), nil
+	}
+	if s.State == core.SessionLimited {
+		if !meta.autoResume() && !meta.LimitMessage {
+			return "going on by itself after a usage limit is switched off for it", nil
+		}
+		return "", nil
+	}
+	if err := m.mayContinue(ctx, s); err != nil {
+		return err.Error(), nil
+	}
+	if meta.AwaitLogin || a.NeedsLogin {
+		return "its account needs a login", nil
+	}
+	if pol, ok := usageprobe.PolicyFor(s.Agent); ok && !pol.Background {
+		return "", nil // the user gets a question instead
+	}
+	set, err := m.followSettings(ctx)
+	if err == nil && !set.Enabled {
+		return "checking sessions is switched off, so nobody tells it to go on", nil
+	}
+	return "", err
 }
 
 // settled reports whether nothing happens in the session: at rest, or
@@ -840,6 +929,9 @@ func (m *Manager) facts(ctx context.Context, s core.Session, st standing) []stri
 			}
 		}
 	}
+	if asksSomething(st.past.said) {
+		out = append(out, "Your last message ended with a question. If the user has to decide it, file it now: "+clip(lastParagraph(st.past.said), 500))
+	}
 	if st.open > 0 {
 		out = append(out, fmt.Sprintf("Questions the user has not answered yet: %d (`galactus questions`)", st.open))
 	} else {
@@ -911,8 +1003,12 @@ func (m *Manager) tellUser(ctx context.Context, s core.Session, st standing) err
 		}
 		why = "its last words were:\n\n" + string(said)
 	}
+	text := fmt.Sprintf("The session %q stopped before it was done. How should it go on?", s.Title)
+	if st.rec.Rounds == 0 && st.past.failure == "" && asksSomething(st.past.said) {
+		text = fmt.Sprintf("The session %q ended with a question to you. What do you answer?", s.Title)
+	}
 	q, err := m.deps.Inbox.Ask(ctx, core.Question{ProjectID: s.ProjectID, SessionID: s.ID, Options: []string{followGoOn, followLeave}, Recommended: followGoOn,
-		Text:    fmt.Sprintf("The session %q stopped before it was done. How should it go on?", s.Title),
+		Text:    text,
 		Details: told + why + "\n\nYour answer is sent to the session."})
 	if err != nil {
 		return err

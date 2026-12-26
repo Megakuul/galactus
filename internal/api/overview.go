@@ -44,6 +44,8 @@ type overviewBody struct {
 	Nodes           []overviewNode           `json:"nodes"`
 	NodesOffline    int                      `json:"nodes_offline"`
 	Accounts        []core.Account           `json:"accounts"`
+	// FollowUps says which of the sessions that stopped need the user.
+	FollowUps *core.FollowUpStatus `json:"follow_ups,omitempty"`
 	// Errors names the parts that could not be loaded (and are empty above),
 	// so that one failing subsystem does not blank the whole screen.
 	Errors map[string]string `json:"errors,omitempty"`
@@ -145,6 +147,19 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 		mu.Unlock()
 		return nil
 	})
+	if f, ok := s.deps.Sessions.(follower); ok {
+		part("follow_ups", func() error {
+			st, err := f.FollowUpStatus(ctx)
+			if err != nil {
+				return err
+			}
+			st.Sessions = keep(st.Sessions, func(x core.FollowUp) bool { return sees(x.ProjectID) })
+			mu.Lock()
+			out.FollowUps = &st
+			mu.Unlock()
+			return nil
+		})
+	}
 	part("pull_requests", func() error {
 		n := overviewPRs
 		if !me.Everything() {

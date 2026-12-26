@@ -99,7 +99,7 @@ function waiting(n) {
     case 'login': return { kind: 'account', tone: 'danger', title: 'Account needs a login', body: n.account.label, url: loginPath(n.account.id) };
     case 'server': return { kind: 'deployment', tone: 'danger', title: `Server ${n.machine.name} is gone`, body: lostText(n.services, data.projectName), url: clusterPath(n.cluster.id), time: n.machine.last_seen };
     case 'deploy-failed': return { kind: 'deployment', tone: 'danger', title: 'Deployment failed', body: `${about} → ${data.clusterName(n.deployment.cluster_id)}`, url: `/deploy/deployments/${n.deployment.id}`, time: n.deployment.ended_at };
-    default: return { kind: 'session', tone: n.kind === 'failed' ? 'danger' : 'warning', title: n.kind === 'failed' ? 'Session failed' : 'Usage limit reached', body: about, url: `/sessions/${s.id}`, time: s.updated_at };
+    default: return { kind: 'session', tone: n.kind === 'failed' ? 'danger' : 'warning', title: n.kind === 'failed' ? 'Session failed' : 'Usage limit reached', body: [about, n.reason].filter(Boolean).join(': '), url: `/sessions/${s.id}`, time: s.updated_at };
   }
 }
 
@@ -129,7 +129,7 @@ export function openNotifications() {
       mount(body, needs.length || list.length ? [
         needs.length ? [h('h3', { class: 'label notify-group' }, 'Needs you'), h('div', { class: 'list notify-list' }, needs.map((n) => row({ ...waiting(n), read: !unread.has(n.key) })))] : null,
         list.length ? [needs.length ? h('h3', { class: 'label notify-group' }, 'Recent') : null, h('div', { class: 'list notify-list' }, list.map(row))] : null]
-        : empty('bell', 'Nothing to report', 'Questions, failures, usage limits, lost logins and lost servers are here until they are settled. Turn on push in your profile to get them when it is closed.',
+        : empty('bell', 'Nothing to report', 'Questions, lost logins, lost servers and failures that need you are here until they are settled. Turn on push in your profile to get them when it is closed.',
           button('Notification settings', { href: '/profile#notifications', size: 'sm' }), { compact: false }));
     };
     draw();

@@ -7,6 +7,7 @@ import * as prefs from '../core/prefs.js';
 import { shares } from '../core/me.js';
 import { scope } from '../core/store.js';
 import { agentShort, STATE_LABEL, stateTone, fmtCountdown } from '../lib/format.js';
+import { needing } from '../lib/overview.js';
 import { filterSessions, startFilter, SESSION_FILTERS } from '../lib/sessions.js';
 import { avatar, timeEl, segmented, gate, skeleton, empty, button, pullToRefresh, pill, iconButton } from '../ui/kit.js';
 import { projectRef, projectSig } from '../ui/project-icon.js';
@@ -16,7 +17,7 @@ import { mountDraft } from './session/new.js';
 // The place of a session that is being set up: /sessions/new.
 const DRAFT = 'new';
 
-const ORDER = { waiting: 0, failed: 1, limited: 2, running: 3, idle: 4, paused: 5, closed: 6 };
+const ORDER = { waiting: 1, running: 1, failed: 1, limited: 2, idle: 3, paused: 4, closed: 5 };
 
 function rowFor(s) {
   return h('a', { class: 'row sess-row', href: `/sessions/${s.id}` },
@@ -69,14 +70,16 @@ export function mount(root, params, ctx) {
 
   function visible() {
     const finished = data.finished.value.sessions;
-    let list = filterSessions(data.sessions.value, filter, finished);
+    const needy = needing(data.needs.value);
+    let list = filterSessions(data.sessions.value, filter, finished, needy);
     // The one being read does not vanish from the list when it finishes.
     const active = filter === 'active' && finished.has(activeID) && data.sessions.get(activeID);
     if (active && active.state !== 'closed') list = [...list, active];
     if (needle) list = list.filter((x) => `${data.sessionTitle(x)} ${data.projectName(x.project_id)} ${x.branch || ''}`.toLowerCase().includes(needle));
-    // What needs attention first, then by recency. Stable between updates so
+    const rank = (x) => (needy.has(x.id) ? 0 : ORDER[x.state] ?? 9);
+    // What needs the user first, then by recency. Stable between updates so
     // rows do not jump under the finger while the user reads.
-    return [...list].sort((a, b) => (ORDER[a.state] ?? 9) - (ORDER[b.state] ?? 9) || String(b.updated_at).localeCompare(String(a.updated_at)));
+    return [...list].sort((a, b) => rank(a) - rank(b) || String(b.updated_at).localeCompare(String(a.updated_at)));
   }
 
   let ready = false;
@@ -86,7 +89,7 @@ export function mount(root, params, ctx) {
     if (!list.length) {
       render(listHost, filter === 'finished' && !needle ? empty('archive', 'No finished sessions', 'Sessions whose idea is fixed, and all closed ones, are kept here.', null, { compact: true })
         : needle || data.sessions.value.some((x) => !data.finished.value.sessions.has(x.id))
-        ? empty('filter', 'Nothing matches', needle ? (filter === 'finished' ? 'No finished session matches.' : 'Finished sessions are listed separately, under Finished.') : 'No session needs you right now.', null, { compact: true })
+        ? empty('filter', 'Nothing matches', needle ? (filter === 'finished' ? 'No finished session matches.' : 'Finished sessions are listed separately, under Finished.') : 'No session needs you.', null, { compact: true })
         : !data.mayStart() ? empty('agents', 'No agents at work', 'Nothing runs in the projects shared with you.')
         : empty('agents', 'No agents at work', 'Nothing runs. Start an agent on a project; it keeps working after you close this page.', button('New session', { kind: 'primary', icon: 'plus', onclick: () => ctx.newSession() })));
       return;
@@ -103,8 +106,10 @@ export function mount(root, params, ctx) {
   });
   data.need('sessions', 'projects').catch(() => {});
   data.needFinished().catch(() => {});
+  data.needNeeds().catch(() => {});
   s.on(data.sessions, paintList);
   s.on(data.finished, paintList);
+  s.on(data.needs, paintList);
   s.on(data.projects, paintList);
   s.on(prefs.seen, paintList);
 
