@@ -379,8 +379,8 @@ func TestStuckAtRest(t *testing.T) {
 }
 
 func TestAskedIn(t *testing.T) {
-	const sure, perhaps, no = "sure", "perhaps", "no"
-	for text, want := range map[string]string{
+	const sure, maybe, perhaps, no = askingSure, askingMaybe, askingHint, askingNot
+	for text, want := range map[string]asking{
 		"Which one?":                             sure,
 		"Both work.\n\nA or B?\n\n1. A\n2. B":    sure,
 		"Both work. A or B?\n- A\n- B":           sure,
@@ -396,9 +396,9 @@ func TestAskedIn(t *testing.T) {
 
 		"There you choose the colour. Shipped.":           perhaps,
 		"The page has a menu to pick the logo. Shipped.":  perhaps,
-		"Why was it slow? An index was missing. Shipped.": perhaps,
-		"What changed?\n\n- the button\n- the text":       perhaps,
-		"What changed?\n\nThe button is blue.":            perhaps,
+		"Why was it slow? An index was missing. Shipped.": maybe,
+		"What changed?\n\n- the button\n- the text":       maybe,
+		"What changed?\n\nThe button is blue.":            maybe,
 		"The decision is in DECISIONS.md.":                perhaps,
 
 		"Built.": no,
@@ -408,15 +408,8 @@ func TestAskedIn(t *testing.T) {
 		"Requirements: done":                       no,
 		"":                                         no,
 	} {
-		asked, s := askedIn(text)
-		got := no
-		if s {
-			got = sure
-		} else if asked != "" {
-			got = perhaps
-		}
-		if got != want {
-			t.Errorf("%q: %s (%q), want %s", text, got, asked, want)
+		if asked, got := askedIn(text); got != want {
+			t.Errorf("%q: %d (%q), want %d", text, got, asked, want)
 		}
 	}
 }
@@ -452,5 +445,28 @@ func TestPerhapsAQuestion(t *testing.T) {
 	h.wantKept(off.ID, "still checked")
 	if open, _ := h.inbox.Open(ctx, "p1"); len(open) != 0 {
 		t.Errorf("questions nobody asked: %+v", open)
+	}
+}
+
+// Where no check will ever ask the agent, a question in its last message goes
+// to the user even if it may be a figure of speech.
+func TestPerhapsAQuestionNobodyChecks(t *testing.T) {
+	for name, agent := range map[string]core.AgentKind{"antigravity": core.AgentAntigravity, "switched off": core.AgentClaude, "account": core.AgentClaude} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, config.Sandbox{Disabled: true})
+			set := core.FollowUpSettings{Enabled: name != "switched off"}
+			if err := h.m.ConfigureFollowUps(ctx, set); err != nil {
+				t.Fatal(err)
+			}
+			s := h.start(core.StartSession{Agent: agent, Prompt: "say:Which_logo?_Both_are_there."})
+			h.waitEvent(s.ID, 0, core.EventAssistant, "logo")
+			s = h.waitState(s.ID, core.SessionIdle)
+			if name == "account" {
+				h.changeAccount(s.AccountID, func(a *core.Account) { a.Disabled = true })
+			}
+			h.follow(s.ID, core.SessionIdle)
+			h.follow(s.ID, core.SessionIdle)
+			h.wantAsked(s.ID, "Which logo?")
+		})
 	}
 }

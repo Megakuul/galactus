@@ -683,12 +683,17 @@ gets stuck unnoticed:
 
 A turn you interrupted, a paused session and one at its usage limit are left
 alone. Antigravity's provider does not allow turns nobody asked for, so there
-you only get the question, also when it stopped with work not delivered. A clear question an
-agent only wrote down is filed even without a check: Galactus files it itself when no
-check is due soon (the checks or the account are switched off, the account is at
-its limit) or when the agent
-calls itself done all the same. Where it is not clear whether something was a
-question, the agent is asked before the session counts as done. The checks use allowance of the session's account.
+you only get the question, also when it stopped with work not delivered.
+
+A question an agent only wrote in a message is filed by Galactus itself when no
+check comes soon (the account is at its limit) or when the agent calls itself done
+all the same. Where it is not clear whether something is a question, the agent is
+asked before the session counts as done. Where no check can ask it (Antigravity, the
+checks or the account switched off), you get every question its last message
+contains; one without a question mark may be missed there, and the session then
+stays open for the longer time.
+
+The checks use allowance of the session's account.
 **Settings > Follow-up** switches them off, changes the wait and lists what is
 open; the side panel of a session says what happens next with it.
 
