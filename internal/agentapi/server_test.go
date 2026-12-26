@@ -92,7 +92,7 @@ func (f *fixture) deps() agentapi.Deps {
 	return agentapi.Deps{
 		Nodes: f.nodes, Inbox: f.inbox, Projects: f.projects, Bus: f.bus,
 		Deployments: f.deploys, Previews: f.previews,
-		SocketDir:   f.sockDir, ArtifactsDir: f.artDir,
+		SocketDir: f.sockDir, ArtifactsDir: f.artDir,
 	}
 }
 
