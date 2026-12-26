@@ -355,7 +355,7 @@ func (s *server) guard(pattern string, r *http.Request) error {
 			return atLeast(s.projectLevel(u, q.ProjectID), want)
 		}
 		return errHidden
-	case strings.HasPrefix(path, "/ideas/{id}/"):
+	case strings.HasPrefix(path, "/ideas/{id}"):
 		if i := s.ideas[id]; i != nil {
 			return atLeast(s.projectLevel(u, i.ProjectID), want)
 		}
@@ -461,7 +461,7 @@ func (s *server) visible(u *user, topic string, payload any) bool {
 	case string:
 		// "removed" messages carry a bare ID, which says nothing to a user
 		// who never saw the thing.
-		return topic == core.TopicNodeRemoved || topic == core.TopicAccountRemoved || topic == core.TopicProjectRemoved
+		return topic == core.TopicNodeRemoved || topic == core.TopicAccountRemoved || topic == core.TopicProjectRemoved || topic == core.TopicIdeaRemoved
 	}
 	return false
 }

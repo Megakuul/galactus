@@ -638,3 +638,71 @@ func TestAnswerSentAgain(t *testing.T) {
 		t.Errorf("another answer: %v", err)
 	}
 }
+
+func TestEditAndRemoveIdea(t *testing.T) {
+	ctx := context.Background()
+	ib, st, bus := newInbox()
+	now := time.Now()
+	ib.now = func() time.Time { return now }
+	st.sessions = []core.Session{{ID: "s1", State: core.SessionClosed}}
+	idea, err := ib.AddIdea(ctx, core.Idea{ProjectID: "p1", Text: "x", UserID: "u1", Hold: true, Priority: core.PriorityHigh})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// While it is open in an editor it does not start by itself.
+	if err := ib.EditingIdea(ctx, idea.ID, true); err != nil || !ib.IdeaInEdit(idea.ID) {
+		t.Fatalf("editing: %v", err)
+	}
+	now = now.Add(editLease + time.Second)
+	if ib.IdeaInEdit(idea.ID) {
+		t.Error("an editor nobody heard of again keeps the idea for ever")
+	}
+	files := []core.Attachment{{Name: "a.png", Size: 1}}
+	got, err := ib.EditIdea(ctx, idea.ID, "u2", " y ", files)
+	if err != nil || got.Text != "y" || got.UserID != "u2" || len(got.Files) != 1 || !got.Hold || got.Priority != core.PriorityHigh || !got.CreatedAt.Equal(idea.CreatedAt) {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if stored, _ := ib.GetIdea(ctx, idea.ID); stored.Text != "y" {
+		t.Errorf("stored %+v", stored)
+	}
+	if _, err := ib.EditIdea(ctx, idea.ID, "u2", " ", nil); !errors.Is(err, core.ErrInvalid) {
+		t.Errorf("empty text: %v", err)
+	}
+	refused := func(when string) {
+		t.Helper()
+		if _, err := ib.EditIdea(ctx, idea.ID, "u2", "z", nil); !errors.Is(err, core.ErrConflict) {
+			t.Errorf("%s: edit: %v", when, err)
+		}
+		if err := ib.RemoveIdea(ctx, idea.ID); !errors.Is(err, core.ErrConflict) {
+			t.Errorf("%s: remove: %v", when, err)
+		}
+		if err := ib.EditingIdea(ctx, idea.ID, true); !errors.Is(err, core.ErrConflict) {
+			t.Errorf("%s: editing: %v", when, err)
+		}
+	}
+	_, release, err := ib.ClaimIdea(ctx, idea.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused("while a session is being started")
+	release()
+	if err := ib.RemoveIdea(ctx, idea.ID); err != nil {
+		t.Fatal(err)
+	}
+	if topics := bus.topics(); topics[len(topics)-1] != core.TopicIdeaRemoved {
+		t.Errorf("published %v", topics)
+	}
+	if _, _, err := ib.ClaimIdea(ctx, idea.ID); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("a removed idea can be started: %v", err)
+	}
+	if err := ib.RemoveIdea(ctx, idea.ID); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("removed twice: %v", err)
+	}
+	if idea, err = ib.AddIdea(ctx, core.Idea{ProjectID: "p1", Text: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := ib.AssignIdea(ctx, idea.ID, "s1"); err != nil {
+		t.Fatal(err)
+	}
+	refused("after its session ended")
+}

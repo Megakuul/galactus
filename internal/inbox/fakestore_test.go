@@ -61,6 +61,16 @@ func (s *fakeStore) PutIdea(_ context.Context, i core.Idea) error {
 	return nil
 }
 
+func (s *fakeStore) DeleteIdea(_ context.Context, id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.ideas[id]; !ok {
+		return core.ErrNotFound
+	}
+	delete(s.ideas, id)
+	return nil
+}
+
 func (s *fakeStore) ListIdeas(_ context.Context, projectID string, unassignedOnly bool) ([]core.Idea, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

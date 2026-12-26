@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -407,6 +408,20 @@ func (f *fakeInbox) Ideas(_ context.Context, projectID string, unassigned bool) 
 }
 func (f *fakeInbox) HoldIdea(_ context.Context, id string, hold bool) error {
 	return f.rec.call("Inbox.HoldIdea %s %v", id, hold)
+}
+func (f *fakeInbox) EditIdea(ctx context.Context, id, user, text string, files []core.Attachment) (core.Idea, error) {
+	i, err := f.GetIdea(ctx, id)
+	if err == nil && i.SessionID != "" {
+		return core.Idea{}, core.ErrConflict
+	}
+	i.Text, i.Files, i.UserID = text, files, user
+	return i, errors.Join(err, f.rec.call("Inbox.EditIdea %s %q %v", id, text, files))
+}
+func (f *fakeInbox) RemoveIdea(_ context.Context, id string) error {
+	return f.rec.call("Inbox.RemoveIdea %s", id)
+}
+func (f *fakeInbox) EditingIdea(_ context.Context, id string, on bool) error {
+	return f.rec.call("Inbox.EditingIdea %s %v", id, on)
 }
 func (f *fakeInbox) FinishIdea(_ context.Context, id string, done bool) error {
 	return f.rec.call("Inbox.FinishIdea %s %v", id, done)

@@ -38,6 +38,7 @@ var streamTopics = []string{
 	core.TopicSessionState,
 	core.TopicQuestion,
 	core.TopicIdea,
+	core.TopicIdeaRemoved,
 	core.TopicNode,
 	core.TopicNodeRemoved,
 	core.TopicJob,

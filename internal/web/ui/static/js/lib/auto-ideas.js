@@ -18,6 +18,7 @@ export function autoText(a, now = Date.now()) {
   const at = a.at && !isZeroTime(a.at) ? fmtClock(a.at, now) : '';
   switch (a.state) {
     case 'held': return 'kept for later';
+    case 'editing': return 'does not start while it is being edited';
     case 'unsorted': return 'does not start by itself: needs a project';
     case 'resting': return `starts by itself after ${at}${by}`;
     case 'capacity': return `${a.reason}${at ? `, probably from ${at}` : ''}`;
@@ -48,4 +49,18 @@ export function autoSummary(st) {
   const when = wait ? `after ${waitText(wait)}` : 'at once';
   const working = st.working ? ` ${st.working} working now.` : '';
   return `Ideas in a project start by themselves ${when}, while an account has more than your ${reserve}% reserve left.${working}`;
+}
+
+/** Whether an editor holds something else than the idea: its text, or what names its files. */
+export function ideaChanged(idea, text, refs) {
+  const had = (idea.files || []).map((f) => `idea:${idea.id}/${f.name}`);
+  return text.trim() !== idea.text || refs.length !== had.length || refs.some((r) => !had.includes(r));
+}
+
+/** Why an idea cannot be changed. opening: nothing was typed yet. */
+export function editFailed(err, opening = false) {
+  const lost = opening ? '' : ' Your changes are not saved';
+  if (err.status === 409) return `An agent has started on this idea meanwhile.${lost && `${lost}: copy the text and send it to the session.`}`;
+  if (err.status === 404 && !/file/.test(err.message)) return `This idea was removed meanwhile.${lost && `${lost}: copy the text if you still need it.`}`;
+  return err.message;
 }

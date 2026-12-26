@@ -44,6 +44,7 @@ type AutoIdeaState string
 const (
 	AutoIdeaHeld     AutoIdeaState = "held"     // Idea.Hold
 	AutoIdeaUnsorted AutoIdeaState = "unsorted" // has no project
+	AutoIdeaEditing  AutoIdeaState = "editing"  // somebody is changing it
 	AutoIdeaResting  AutoIdeaState = "resting"  // WaitMinutes are not over; At
 	AutoIdeaBlocked  AutoIdeaState = "blocked"  // cannot start; Reason, At for the next try
 	AutoIdeaCapacity AutoIdeaState = "capacity" // no account has allowance to spare (At if known), or the disk is nearly full

@@ -225,6 +225,11 @@ func TestRoutes(t *testing.T) {
 		{"POST", "/ideas/idea-cost/move", obj{"project_id": "galactus"}, 200, false, []string{"id", "project_id"}},
 		{"POST", "/ideas/idea-cost/start", obj{"project_id": "galactus"}, 200, false, []string{"id", "agent"}},
 		{"POST", "/ideas/idea-cost/start", obj{}, 409, false, nil},
+		{"PUT", "/ideas/idea-cost", obj{"text": "too late"}, 409, false, nil},
+		{"DELETE", "/ideas/idea-cost", nil, 409, false, nil},
+		{"PUT", "/ideas/idea-rss", obj{"text": " "}, 400, false, nil},
+		{"PUT", "/ideas/idea-rss", obj{"text": "changed"}, 200, false, []string{"id", "text"}},
+		{"POST", "/ideas/idea-rss/editing", obj{"editing": true}, 200, false, nil},
 		{"POST", "/ideas/idea-rss/done", obj{"done": true}, 409, false, nil},
 		{"POST", "/ideas/idea-import/done", obj{}, 400, false, nil},
 		{"POST", "/ideas/idea-import/done", obj{"done": true}, 200, false, []string{"id", "done"}},
@@ -1973,7 +1978,7 @@ func TestOnlyDocumentedRoutes(t *testing.T) {
 	h := demo(t)
 	for _, r := range [][2]string{
 		{"GET", "/sessions/showcase-claude/changes"}, {"GET", "/sessions/showcase-claude/diff"}, {"GET", "/jobs?node=atlas"},
-		{"DELETE", "/ideas/idea-rss"}, {"GET", "/sessions/queued/queue"}, {"POST", "/sessions/showcase-claude/upload"},
+		{"GET", "/ideas/idea-rss"}, {"GET", "/sessions/queued/queue"}, {"POST", "/sessions/showcase-claude/upload"},
 		{"GET", "/artifacts"}, {"GET", "/artifacts/x/download"},
 	} {
 		if code, b := h.do(r[0], r[1], nil); code != 404 && code != 405 {

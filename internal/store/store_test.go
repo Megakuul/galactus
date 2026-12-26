@@ -1355,3 +1355,19 @@ func TestQuestionImages(t *testing.T) {
 		t.Fatalf("got %+v, %v", got, err)
 	}
 }
+
+func TestDeleteIdea(t *testing.T) {
+	s := openMem(t)
+	for _, id := range []string{"i1", "i2"} {
+		if err := s.PutIdea(ctx, core.Idea{ID: id, CreatedAt: ts(0)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.DeleteIdea(ctx, "i1"); err != nil {
+		t.Fatal(err)
+	}
+	isNotFound(t, s.DeleteIdea(ctx, "i1"))
+	if l, err := s.ListIdeas(ctx, "", false); err != nil || len(l) != 1 || l[0].ID != "i2" {
+		t.Errorf("%+v %v", l, err)
+	}
+}

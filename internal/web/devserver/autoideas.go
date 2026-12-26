@@ -42,6 +42,8 @@ func (s *server) autoIdeaStatus() core.AutoIdeaStatus {
 			a.State, a.Reason = core.AutoIdeaUnsorted, "it needs a project first"
 		case p == nil || p.Archived:
 			a.State, a.Reason = core.AutoIdeaBlocked, "its project is archived"
+		case s.ideaEdits[i.ID]:
+			a.State = core.AutoIdeaEditing
 		case !usageprobe.Unattended(p.DefaultAgent) && p.StandIn == core.StandInOff:
 			a.State, a.Reason = core.AutoIdeaBlocked, usageprobe.StandInWhy(p.DefaultAgent)+"; choose who does it instead under “Work that starts by itself” in the project's settings"
 		case rested.After(time.Now()):

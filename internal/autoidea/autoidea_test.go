@@ -57,6 +57,7 @@ type world struct {
 	kv       map[string][]byte
 	ideas    []core.Idea // newest first
 	claimed  map[string]bool
+	inEdit   map[string]bool
 	projects []core.Project
 	accounts []core.Account
 	sessions []core.Session
@@ -110,6 +111,7 @@ func (w *world) AssignIdeaAuto(_ context.Context, id, session string) error {
 	}
 	return nil
 }
+func (w *world) IdeaInEdit(id string) bool                      { return w.inEdit[id] }
 func (w *world) IdeaHasFiles(_ context.Context, id string) bool { return w.files[id] }
 func (w *world) AddIdeaFiles(_ context.Context, session, id, text string) string {
 	return "[files in " + session + "] " + text
@@ -288,6 +290,22 @@ func TestWhatKeepsAnIdea(t *testing.T) {
 		if m[id].State != want || (id != "held" && m[id].Reason == "") {
 			t.Errorf("%s: %+v, want %s", id, m[id], want)
 		}
+	}
+}
+
+func TestNothingStartsWhileItIsEdited(t *testing.T) {
+	w, s, _ := setup(t)
+	w.ideas = []core.Idea{old("i1", "p1")}
+	w.inEdit = map[string]bool{"i1": true}
+	step(t, s)
+	if m := states(t, s); len(w.starts) != 0 || m["i1"].State != core.AutoIdeaEditing {
+		t.Fatalf("started %+v, %+v", w.starts, m)
+	}
+	w.ideas[0].Text = "build it better"
+	w.inEdit = nil
+	step(t, s)
+	if len(w.starts) != 1 || !strings.HasPrefix(w.starts[0].Prompt, "build it better\n") {
+		t.Errorf("after the edit: %+v", w.starts)
 	}
 }
 

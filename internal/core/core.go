@@ -964,8 +964,8 @@ type Idea struct {
 	CreatedAt time.Time `json:"created_at"`
 	// SessionID is set once the idea was handed to a session.
 	SessionID string `json:"session_id"`
-	// UserID is the user who wrote the idea down, "" for the installation
-	// (Discord). A session that starts by itself works for this user.
+	// UserID is the user who wrote the idea down or edited it last, "" for the
+	// installation (Discord). A session that starts by itself works for this user.
 	UserID string `json:"user_id"`
 	// Hold keeps the idea for later: it never starts by itself.
 	Hold bool `json:"hold"`
@@ -1036,6 +1036,7 @@ const (
 	TopicSessionDelta   = "session.delta"   // Event of kind EventDelta, not persisted
 	TopicQuestion       = "question"        // Question (asked or answered)
 	TopicIdea           = "idea"            // Idea
+	TopicIdeaRemoved    = "idea.removed"    // string: idea ID
 	TopicNode           = "node"            // Node (online, offline, load, limits)
 	TopicJob            = "job"             // Job
 	TopicAccount        = "account"         // Account
@@ -1117,6 +1118,7 @@ type Store interface {
 
 	PutIdea(ctx context.Context, i Idea) error
 	GetIdea(ctx context.Context, id string) (Idea, error)
+	DeleteIdea(ctx context.Context, id string) error
 	// ListIdeas: highest priority first, then newest; projectID "" = all.
 	ListIdeas(ctx context.Context, projectID string, unassignedOnly bool) ([]Idea, error)
 

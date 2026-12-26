@@ -70,7 +70,7 @@ type Store struct {
 	putQuestion, getQuestion                          *sql.Stmt
 	listQuestions, listQuestionsByProject             *sql.Stmt
 	listOpenQuestions, listOpenQuestionsByProject     *sql.Stmt
-	putIdea, getIdea                                  *sql.Stmt
+	putIdea, getIdea, deleteIdea                      *sql.Stmt
 	listIdeas, listIdeasByProject                     *sql.Stmt
 	listUnassignedIdeas, listUnassignedIdeasByProject *sql.Stmt
 
@@ -385,6 +385,7 @@ func (s *Store) prepare() error {
 
 	s.putIdea = p(w, upsert("ideas", ideaCols))
 	s.getIdea = p(r, "SELECT "+ideaCols+" FROM ideas WHERE id = ?")
+	s.deleteIdea = p(w, "DELETE FROM ideas WHERE id = ?")
 	s.listIdeas = p(r, "SELECT "+ideaCols+" FROM ideas"+ideasOrder)
 	s.listIdeasByProject = p(r, "SELECT "+ideaCols+" FROM ideas WHERE project_id = ?"+ideasOrder)
 	s.listUnassignedIdeas = p(r, "SELECT "+ideaCols+" FROM ideas WHERE session_id = ''"+ideasOrder)
@@ -1168,6 +1169,11 @@ func scanIdea(r scanner) (core.Idea, error) {
 
 func (s *Store) GetIdea(ctx context.Context, id string) (core.Idea, error) {
 	return one(ctx, s.getIdea, scanIdea, "idea", id)
+}
+
+// DeleteIdea returns core.ErrNotFound if the idea does not exist.
+func (s *Store) DeleteIdea(ctx context.Context, id string) error {
+	return s.deleteByID(ctx, s.deleteIdea, "idea", id)
 }
 
 // ListIdeas returns the ideas of a project ("" = all projects, including
