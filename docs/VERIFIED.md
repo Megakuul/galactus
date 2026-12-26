@@ -1718,6 +1718,8 @@ beside the same tests on `main`: nothing else fails that does not fail there.
 - Tripo shows a login only the tools it has the permission for. Those that edit models (parts,
   low poly, skeleton, movements, new textures) are missing, most likely because Galactus did not ask for `asset:edit`.
   It does now; a login from before goes on and the card asks to log in again.
+- Real, the same day: another tank from three generated views (front, left, back), again 45 credits by the list;
+  the same refusal and the same way out.
 - Stand-in for Tripo (`internal/model3d`): the login with its state, user and time; eight
   callers at once that renew it once; a token refused early; a full disk while
   renewing; a login that ends, told once; orders with several views and with one into
@@ -1734,8 +1736,15 @@ beside the same tests on `main`: nothing else fails that does not fail there.
   script (427,000 triangles, three materials, 18 MB). Rendered from the camera of the picture it is
   close in shape and camouflage, plainer in canvas, straps and fine wear; the GLB, opened
   anew in Blender, is whole from the front and from behind. It took hours with several cut-offs.
-- **Not run with the real service:** several views, and with them whether Tripo's "left" is the
-  side that `imagine --views` draws with the front to the left; what Tripo really charged (45 is by its list).
+- Tripo's GLB from the three views: 142,100 triangles of 150000 allowed, 6.8 MB, one mesh, one material, three textures of 2048,
+  packed with meshopt, which Blender 5.2.2 opens. Not mirrored, so "left" is the side `imagine --views`
+  draws. The front points along +X in Blender; the length is 1.
+- Both tanks rendered from the picture's camera in the same light: **Opus's is closer to the picture.** Tripo's
+  has the right shape and all large parts, but pale camouflage (in its texture and its own
+  preview too), soft edges, thick antennas, about 13 % too much width for its length against Opus's, and a turret
+  that cannot turn. It took minutes instead of hours. Opus had only the one picture.
+- **Not run:** `--quality high` and `max`, an organic object, the limit against real
+  orders; what Tripo really charged (45 is by its list).
 
 ### Key poses for things that move (D155): what was run
 

@@ -52,7 +52,9 @@ not let the model be downloaded, and then nothing more is ordered.
      scale, and its front may point anywhere.
   5. Render it from the picture's camera and use galactus compare. Improve what
      is off in the engine or in Blender: light, material values, mud or decals
-     on top, wheels as parts of their own if they must turn.
+     on top. The model is ONE piece: a turret or wheels that must turn have to be
+     cut off and closed, or built in code. In the first trial, a tank at standard
+     quality, colours came out paler than in the pictures and edges softer.
 
 --faces is the most triangles it may have. For the web or a phone 20000 to 50000,
 for a desktop game up to 150000, for still pictures up to 2000000. --quality high
@@ -60,7 +62,8 @@ adds finer shape and textures, max textures of 8K, which are far too heavy for
 the web.
 
 The geometry may be packed with EXT_meshopt_compression, which the command then
-says: three.js reads it with its MeshoptDecoder, Blender may not. To unpack it:
+says: three.js reads it with its MeshoptDecoder, Blender 5.2 opens it, an older
+one may not. To unpack it:
   npx @gltf-transform/cli copy tank.glb tank-plain.glb
 
 It takes some minutes. The same order again costs nothing for six days: after a
