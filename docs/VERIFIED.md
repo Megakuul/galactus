@@ -1787,6 +1787,7 @@ Run on the owner's machines on 2026-12-26 unless it says otherwise.
   undelivered commit, ideas with a file, an open question with a picture. What was imported can be
   exported again. 17 broken or hostile files are refused and leave nothing. An import that a restart
   cut off is deleted.
+- An answer to a question that moved becomes an idea with the question's pictures.
 - `internal/project/bundle_test.go`: the code, in both object formats.
 - Export, import and the project after it in headless Chromium against the demo server, wide and
   phone-sized.

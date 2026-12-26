@@ -64,6 +64,9 @@ type exported struct {
 		AutoPush      string         `json:"auto_push"`
 		StandIn       string         `json:"stand_in"`
 		Isolated      bool           `json:"isolated"`
+		// Pinned: it worked with one certain account, which has no meaning
+		// elsewhere.
+		Pinned bool `json:"pinned"`
 	} `json:"project"`
 	Branches  []string           `json:"branches"`
 	Ideas     []exportedIdea     `json:"ideas"`
@@ -121,6 +124,7 @@ func (a *App) gather(ctx context.Context, id string, infra bool) (exported, []co
 	x := &m.Project
 	x.Name, x.GitHubRepo, x.DefaultBranch, x.DefaultAgent, x.AITraces, x.Audience = p.Name, p.GitHubRepo, p.DefaultBranch, p.DefaultAgent, p.AITraces, p.Audience
 	x.Delivery, x.AutoPush, x.StandIn, x.Isolated = p.Delivery, p.AutoPush, p.StandIn, p.Isolated
+	x.Pinned = p.AccountID != ""
 
 	sessions, err := a.Store.ListSessions(ctx, id)
 	if err != nil {
@@ -382,6 +386,9 @@ func (a *App) ImportProject(ctx context.Context, src io.Reader, in core.ImportPr
 			out.Project = p
 		}
 	}
+	if x.Pinned {
+		note("It worked with one certain account. Until its settings name one here, Galactus picks among yours.")
+	}
 	if s := m.LeftOut.Secrets; len(s) > 0 {
 		note("These secrets have to be entered again before it is deployed: %s.", strings.Join(s, ", "))
 	}
@@ -547,6 +554,21 @@ func (a *App) importItems(ctx context.Context, project, dir string, m exported) 
 		}
 	}
 	return held, nil
+}
+
+// keepImages gives the pictures of an imported question to the idea its
+// answer becomes. One that is gone does not keep the user from answering.
+func (a *App) keepImages(q core.Question) ([]core.Attachment, error) {
+	var files []core.InFile
+	for _, i := range q.Images {
+		if f, err := a.Attachments.QuestionImage(q.ID, i.Name); err == nil {
+			files = append(files, f)
+		}
+	}
+	if len(files) == 0 {
+		return nil, nil
+	}
+	return a.Attachments.KeepForIdea(q.ID, files)
 }
 
 // dropHalfImports deletes what imports left that a restart cut off: the user

@@ -129,6 +129,40 @@ derivation { name = "shared"; system = builtins.currentSystem; builder = "/bin/s
 		t.Errorf("the host's daemon can be seen: %s", out)
 	}
 
+	// What a build takes counts for the session, and can be stopped alone.
+	built := make(chan string, 1)
+	go func() {
+		built <- h.sh(b.ID, strings.Replace(strings.Replace(build, "SCRIPT", "while :; do :; done", 1), `"shared"`, `"busy"`, 1))
+	}()
+	stopped := false
+	for deadline := time.Now().Add(20 * time.Second); !stopped && time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		table, err := sandbox.Look()
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := h.m.capacity
+		c.mu.Lock()
+		for p, r := range c.procs {
+			for _, x := range p.Usage(table).Commands {
+				if r.id == b.ID && x.CPU > 200*time.Millisecond {
+					stopped = p.Stop(x, "stopped") == nil
+				}
+			}
+		}
+		c.mu.Unlock()
+	}
+	if !stopped {
+		t.Error("a build was not seen among the session's commands")
+	}
+	select {
+	case out := <-built:
+		if !strings.Contains(out, "failed") {
+			t.Errorf("the build that was stopped: %s", out)
+		}
+	case <-time.After(30 * time.Second):
+		t.Error("the build went on")
+	}
+
 	if err := h.m.Close(ctx, a.ID); err != nil {
 		t.Fatal(err)
 	}

@@ -57,11 +57,11 @@ func TestMoveProjectToAnotherGalactus(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	p, err := from.Projects.Create(ctx, core.CreateProject{Name: "Bird Song", Audience: "nobody-has-it", Delivery: core.DeliveryPullRequest})
-	if err != nil {
-		p, err = from.Projects.Create(ctx, core.CreateProject{Name: "Bird Song", Delivery: core.DeliveryPullRequest})
-	}
+	must(from.Store.PutAccount(ctx, core.Account{ID: "mine", Provider: core.AgentClaude}))
+	p, err := from.Projects.Create(ctx, core.CreateProject{Name: "Bird Song", Delivery: core.DeliveryPullRequest})
 	must(err)
+	p.AccountID = "mine"
+	must(from.Store.PutProject(ctx, p))
 	now := time.Now().UTC().Truncate(time.Second)
 	s := core.Session{ID: core.NewID(), ProjectID: p.ID, Title: "Songs", State: core.SessionIdle, CreatedAt: now, UpdatedAt: now}
 	must(from.Store.PutSession(ctx, s))
@@ -118,7 +118,7 @@ func TestMoveProjectToAnotherGalactus(t *testing.T) {
 	if n.ID == p.ID || n.Name != "Bird Song" || n.Delivery != core.DeliveryPullRequest || got.Ideas != 4 || got.Questions != 1 {
 		t.Errorf("imported: %+v", got)
 	}
-	if notes := strings.Join(got.Notes, "\n"); !strings.Contains(notes, "1 idea(s) are kept for later") || !strings.Contains(notes, `"Songs"`) {
+	if notes := strings.Join(got.Notes, "\n"); !strings.Contains(notes, "1 idea(s) are kept for later") || !strings.Contains(notes, `"Songs"`) || !strings.Contains(notes, "one certain account") {
 		t.Errorf("notes: %s", notes)
 	}
 	// The session's commit is there, on a branch.
@@ -164,8 +164,10 @@ func TestMoveProjectToAnotherGalactus(t *testing.T) {
 		t.Fatalf("questions: %+v", open)
 	}
 	must(to.Inbox.Answer(ctx, open[0].ID, "Blue"))
-	if i, err := to.Store.GetIdea(ctx, open[0].ID); err != nil || i.ProjectID != n.ID || !strings.Contains(i.Text, "Red or blue?") || !strings.Contains(i.Text, "Blue") {
+	if i, err := to.Store.GetIdea(ctx, open[0].ID); err != nil || i.ProjectID != n.ID || !strings.Contains(i.Text, "Red or blue?") || !strings.Contains(i.Text, "Blue") || len(i.Files) != 1 {
 		t.Errorf("the answer became %+v %v", i, err)
+	} else if _, err := to.Attachments.IdeaFile(i.ID, "choice.png"); err != nil {
+		t.Error(err)
 	}
 
 	// What was imported can go on from there, and the ideas may start if the
