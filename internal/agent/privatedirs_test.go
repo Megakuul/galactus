@@ -106,6 +106,17 @@ func TestPrivateSettings(t *testing.T) {
 	want(config, "owner")
 	want(token, "login 1")
 
+	put(t, ownToken, "") // damaged
+	prepare(account)
+	want(ownToken, "login 1")
+	put(t, ownToken, "renewed by the session")
+	for _, changed := range []bool{true, false} {
+		if got, err := ResetPrivateLogin(pd, account, private); err != nil || got != changed {
+			t.Errorf("reset: %v %v, want %v", got, err, changed)
+		}
+		want(ownToken, "login 1")
+	}
+
 	put(t, token, "login 2") // the owner signed in again
 	prepare(account)
 	want(ownToken, "login 2")

@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -208,6 +209,67 @@ func (Antigravity) PrivateDirs(account string) (string, []string, map[string]str
 // each session renews the login for itself, in its copy.
 func (Antigravity) PrivateSettings(account string) (root, login string) {
 	return filepath.Join(account, ".gemini"), filepath.Join("antigravity-cli", "antigravity-oauth-token")
+}
+
+// The login file is written by agy alone and its layout is not documented. So
+// only what cannot be a login is refused: nothing at all, and JSON without any
+// text in it.
+
+func (a Antigravity) SeedConfig(account, private string) error {
+	base, dirs, links := a.PrivateDirs(account)
+	root, login := a.PrivateSettings(account)
+	inRoot, err := filepath.Rel(root, base)
+	if err != nil {
+		return err
+	}
+	own, _ := a.PrivateSettings(private)
+	return copySettings(root, own, login, inRoot, dirs, links)
+}
+
+func (a Antigravity) CredentialFile() string {
+	root, login := a.PrivateSettings("")
+	return filepath.Join(root, login)
+}
+
+func (Antigravity) ValidCredential(data []byte) bool {
+	if len(bytes.TrimSpace(data)) == 0 || bytes.IndexByte(data, 0) >= 0 {
+		return false
+	}
+	if c := bytes.TrimSpace(data)[0]; c != '{' && c != '[' {
+		return true
+	}
+	var v any
+	return json.Unmarshal(data, &v) == nil && findText(v, "") != ""
+}
+
+func (Antigravity) ReadCredential(data []byte) Credential {
+	var v any
+	if json.Unmarshal(data, &v) != nil {
+		return Credential{}
+	}
+	return Credential{Access: findText(v, "access_token"), Refresh: findText(v, "refresh_token")}
+}
+
+// findText returns a text that is not empty and is stored under the key, at any
+// depth of a decoded JSON value; "" stands for every key.
+func findText(v any, key string) string {
+	switch v := v.(type) {
+	case map[string]any:
+		for k, in := range v {
+			if s, ok := in.(string); ok && s != "" && (key == "" || k == key) {
+				return s
+			} else if s := findText(in, key); s != "" {
+				return s
+			}
+		}
+	case []any:
+		for _, in := range v {
+			if s := findText(in, key); s != "" {
+				return s
+			}
+		}
+	}
+	return ""
 }
 
 func (Antigravity) ConversationFiles(ref string) []string {

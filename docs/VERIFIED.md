@@ -1116,6 +1116,9 @@ turn moved to another account, and logins are renewed by one process at a time.
   with and without the conversation, no account left, a restart while waiting,
   access rules, the project chat, a login lost in background work, a side
   question (it says so and is asked again; it does not switch by itself).
+  For Antigravity: a check that renews, empties, deletes, cuts off or wipes the
+  login (the account keeps its own and is not marked), a backup put back, a login that is cancelled and one that is finished;
+  in bubblewrap, a session whose own copy is damaged or refused.
 - **With the real binaries, made-up tokens and local servers** in place of the
   providers: what Claude Code 2.1.354 and Codex 0.179.0 say and leave behind
   when a renewal is refused or not answered; Codex 0.177.4 renewing for two
@@ -1130,9 +1133,10 @@ turn moved to another account, and logins are renewed by one process at a time.
     provider refuses it in another way, that is not covered;
   - a complete login through the terminal on a copy of the config directory;
   - whether a previous login still works after a newer one;
-  - Antigravity signed in, at all: the wording of a login that ran out, where
-    it keeps the login, and what its sessions do when they renew side by side,
-    which nothing prevents;
+  - Antigravity: the wording of a login that ran out; an account check and a
+    login on a copy of its directory (since 2026-12-26; before, both ran in the
+    account's own); that Google's refresh tokens go on working when several
+    sessions renew at once;
   - the notification on a real phone and on real Discord.
 - The console, with an account that needs a login, was looked at in headless
   Chromium against the demo server: the Accounts page, the card on Home, a new
