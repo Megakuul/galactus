@@ -114,7 +114,7 @@ func newStudio(t *testing.T) *studio {
 			"face_limit":{"type":["integer","null"]},` + wantsID + `},"required":["image","idempotency_key"],"$defs":{"Image":{"type":"object","properties":{"object_key":{"type":"string"}}}}}`,
 		"tripo_multiview_to_model": `{"properties":{"front":{"type":"string"},"left":{"type":"string"},"back":{"type":"string"},"right":{"type":"string"},"texture":{"type":"boolean"},"pbr":{"type":"boolean"},"face_limit":{"type":"integer"},` + wantsID + `},"required":["front","idempotency_key"]}`,
 		"tripo_get_model_task":     `{"properties":{"task_id":{"type":"string"}},"required":["task_id"]}`,
-		"tripo_export_model":       `{"properties":{"source_model_id":{"type":"string"},"format":{"enum":["glb","fbx"]},` + wantsID + `},"required":["source_model_id","format","idempotency_key"]}`,
+		"tripo_export_model":       `{"properties":{"source_model_id":{"type":"string"},"format":{"enum":["glb","fbx"]},"texture_packaging":{"enum":["zip","embedded"]},` + wantsID + `},"required":["source_model_id","format","idempotency_key"]}`,
 		"tripo_get_model_export":   `{"properties":{"export_id":{"type":"string"}},"required":["export_id"]}`,
 		"tripo_get_model_asset":    `{"properties":{"model_id":{"type":"string"}},"required":["model_id"]}`,
 	}}
@@ -250,6 +250,9 @@ func (f *studio) tool(name string, args map[string]any) any {
 	case "tripo_export_model":
 		if f.noExport != "" {
 			return fail(f.noExport)
+		}
+		if args["texture_packaging"] != nil {
+			return fail(`{"code":"invalid_arguments","message":"Omit texture_packaging unless format is fbx or obj.","retryable":false,"category":"input"}`)
 		}
 		f.exports++
 		return is(obj{"task": obj{"task_id": "wrap"}})
@@ -705,5 +708,19 @@ func TestLogin(t *testing.T) {
 	enter(t, s, f)
 	if st, _ := s.Status(ctx); !st.LoggedIn || st.Ended {
 		t.Errorf("%+v", st)
+	}
+}
+
+func TestRefusal(t *testing.T) {
+	for said, want := range map[string]error{
+		`{"code":"invalid_arguments","message":"Omit it","retryable":false,"category":"input"}`: errInput,
+		`{"code":"busy","message":"Too many tasks","retryable":true,"category":"limit"}`:        errLater,
+		`{"code":"membership","message":"Upgrade","retryable":false}`:                           ErrRefused,
+		"plain words": ErrRefused,
+	} {
+		err := refusal(said)
+		if !errors.Is(err, want) || !errors.Is(err, ErrRefused) || want == ErrRefused && (errors.Is(err, errInput) || errors.Is(err, errLater)) || strings.Contains(err.Error(), "{") {
+			t.Errorf("%s: %v", said, err)
+		}
 	}
 }
