@@ -1694,6 +1694,9 @@ Run on the owner's machines on 2026-12-26 unless it says otherwise.
   0.14 ms. `TestLoweredLimitSparesJob`, `TestNothingStaysBehind` and
   `TestCancelKillsWholeTree` passed too. The limits were small ones, so that the
   machine was never short; a job that takes all of its memory was not tried.
+  Through Galactus with the released helper: three detached children with 2.1 GB
+  under a limit of 1 GB were ended, the job said why, ran again by itself with
+  4.2 GB and finished; nothing stayed behind.
   `status`, `probe` and a second `run` beside the helper leave its jobs alone
   (`TestEnrolRunShutdown`; the first version ended them).
 - **Windows laptop:** 900 MB under a limit of 512 MB ended with the reason
@@ -1711,7 +1714,8 @@ Run on the owner's machines on 2026-12-26 unless it says otherwise.
   26 s and ran a job, repaired, replaced by a newer one, refused an older one, removed. The laptop's jobs have no administrator rights.
 - **Makers:** headless Chromium with the demo data, desktop and phone; the parsers
   with what real firmware says. The real fleet names `thebeast` as "HP",
-  "ProLiant ML350p Gen8"; the other machines follow with their helper's update.
+  "ProLiant ML350p Gen8"; and the Mac as
+  Apple; the laptops follow with their helper's update.
 
 ## Pictures by Codex, and Antigravity's own settings (D169)
 
