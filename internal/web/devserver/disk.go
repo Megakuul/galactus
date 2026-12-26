@@ -27,6 +27,28 @@ func (s *server) diskStatus() core.DiskStatus {
 	return st
 }
 
+// trouble is what is wrong in the demo: the disk when its limits are raised,
+// and servers whose update failed. Locked.
+func (s *server) trouble() []core.Trouble {
+	out := []core.Trouble{}
+	for _, c := range s.clusterList() {
+		for _, m := range c.Machines {
+			if m.Update == core.SystemUpdateSetupFailed {
+				out = append(out, core.Trouble{ID: "update/" + m.ID, Kind: core.TroubleUpdate, Title: "Update of " + m.Name + " failed", Since: time.Now().Add(-5 * time.Hour).UTC().Truncate(time.Hour),
+					Text: "The server " + m.Name + " (cluster " + c.Name + ") runs the version from before: " + m.UpdateDetail + ".", URL: "/deploy?cluster=" + c.ID})
+			}
+		}
+	}
+	if st := s.diskStatus(); st.Level != core.DiskOK {
+		t := core.Trouble{ID: "disk/main", Kind: core.TroubleDisk, Title: "The server's disk is filling up", Text: "17.0 GB free. Caches were deleted, which was not enough.", URL: "/settings#cleanup", Since: st.CheckedAt}
+		if st.Level == core.DiskFull {
+			t.Severe, t.Title, t.Text = true, "The server's disk is nearly full", "17.0 GB free. Nothing new starts until there is room again."
+		}
+		out = append(out, t)
+	}
+	return out
+}
+
 func (s *server) diskRoutes(api func(string, func(*http.Request) (any, error))) {
 	api("GET /disk", func(*http.Request) (any, error) { return s.diskStatus(), nil })
 	api("PUT /disk", func(r *http.Request) (any, error) {
@@ -39,8 +61,10 @@ func (s *server) diskRoutes(api func(string, func(*http.Request) (any, error))) 
 		}
 		s.disk = in
 		s.publish(core.TopicDisk, s.diskStatus())
+		s.publish(core.TopicTrouble, s.trouble())
 		return s.diskStatus(), nil
 	})
+	api("GET /trouble", func(*http.Request) (any, error) { return s.trouble(), nil })
 	api("GET /disk/usage", func(*http.Request) (any, error) {
 		return core.DiskUsage{MeasuredAt: time.Now().Add(-4 * time.Minute).UTC(), Kinds: []core.DiskKindUsage{
 			{Kind: core.DiskSessions, Bytes: 310 << 20},

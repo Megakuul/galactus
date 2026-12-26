@@ -137,6 +137,8 @@ type Deps struct {
 		Configure(ctx context.Context, set core.DiskSettings) error
 		Usage(ctx context.Context, refresh bool) (core.DiskUsage, error)
 	}
+	// Trouble backs GET /trouble (*trouble.Watch). Nil: the route answers 501.
+	Trouble interface{ Open() []core.Trouble }
 	// ProjectIcon backs GET /projects/{id}/icon and the "icon" field of
 	// every project the API sends (*project.Service.Icon). It answers
 	// core.ErrNotFound for a project without an icon and must be cheap to

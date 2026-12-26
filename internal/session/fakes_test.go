@@ -489,6 +489,10 @@ func (a *fakeAccounts) Pick(ctx context.Context, provider core.AgentKind, prefer
 		if allow != nil && !allow(id) {
 			continue
 		}
+		// Like the pool: one that is used up is not handed out.
+		if blocked, _ := acc.Spendable(time.Now()).Blocked(time.Now()); blocked {
+			continue
+		}
 		if acc.Provider == provider && !acc.Disabled && !acc.NeedsLogin {
 			ids = append(ids, id)
 		}

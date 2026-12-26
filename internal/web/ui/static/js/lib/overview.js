@@ -12,9 +12,9 @@ const ts = (t) => (isZeroTime(t) ? 0 : new Date(t).getTime());
 const FAILED_FOR = 7 * 86_400_000;
 
 /**
- * What waits for the user: questions, lost logins and servers, failures and
+ * What waits for the user: questions, lost logins and servers, what is wrong in the background, failures and
  * limits, the most urgent first. A finished turn does not, see finishedTurns.
- * @param {{sessions, questions, accounts, deployments, clusters}} d arrays
+ * @param {{sessions, questions, accounts, deployments, clusters, trouble}} d arrays
  * @param {{seen?: Record<string,string>, now?: number}} opts
  *   seen: 'd:' + deploymentID -> ended_at of failures the user has put aside
  */
@@ -30,6 +30,7 @@ export function needsOf(d, { seen = {}, now = Date.now() } = {}) {
     if (needsLogin(a)) needs.push({ kind: 'login', key: 'a:' + a.id, time: ts(a.info && a.info.checked_at), account: a, rank: 0 });
   }
   for (const l of lostServers(d.clusters || [])) needs.push({ kind: 'server', key: 'm:' + l.machine.id, time: ts(l.machine.last_seen), ...l, rank: 0 });
+  for (const t of d.trouble || []) needs.push({ kind: 'trouble', key: 't:' + t.id, time: ts(t.since), trouble: t, rank: t.severe ? 0 : 1 });
   for (const s of d.sessions || []) {
     if (s.state === 'failed') needs.push({ kind: 'failed', key: 's:' + s.id, time: ts(s.updated_at), session: s, projectID: s.project_id, rank: 1 });
     else if (s.state === 'limited') needs.push({ kind: 'limited', key: 's:' + s.id, time: ts(s.updated_at), session: s, projectID: s.project_id, until: s.limited_until, rank: 2 });

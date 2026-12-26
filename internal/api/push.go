@@ -91,6 +91,7 @@ type pushPayload struct {
 	Close []string `json:"close,omitempty"`
 
 	urgency webpush.Urgency
+	state   string // toldRecord.State, where the message does not tell it
 }
 
 type pusher struct {
@@ -331,7 +332,7 @@ func (p *pusher) handleUnsubscribe(w http.ResponseWriter, r *http.Request) {
 // ----------------------------------------------------------------- notifier
 
 func (p *pusher) start() {
-	ch, cancel := p.s.deps.Bus.Subscribe(core.TopicQuestion, core.TopicSessionState, core.TopicDeployment, core.TopicAccount, core.TopicAccountLogin, core.TopicModels3DLogin, core.TopicGuard, core.TopicClusters, core.TopicNode)
+	ch, cancel := p.s.deps.Bus.Subscribe(core.TopicQuestion, core.TopicSessionState, core.TopicDeployment, core.TopicAccount, core.TopicAccountLogin, core.TopicModels3DLogin, core.TopicGuard, core.TopicClusters, core.TopicNode, core.TopicTrouble)
 	p.s.wg.Add(1)
 	go func() {
 		defer p.s.wg.Done()
@@ -380,6 +381,10 @@ func (p *pusher) handle(m core.Message) {
 		for _, n := range p.forServers(v) {
 			p.sendSoon(n, m)
 		}
+	} else if v, ok := m.Payload.([]core.Trouble); ok {
+		for _, n := range p.forTrouble(v) {
+			p.sendSoon(n, m)
+		}
 	} else if n := p.notification(m); n != nil {
 		p.sendSoon(n, m)
 	}
@@ -393,6 +398,9 @@ const maxWaitingSends = 256
 // slow subscribers, so its loop never waits for a push service.
 func (p *pusher) sendSoon(n *pushPayload, m core.Message) {
 	rec := p.record(m)
+	if n.state != "" {
+		rec.State = n.state
+	}
 	p.mu.Lock()
 	p.news[n.Tag] = rec
 	p.mu.Unlock()
@@ -793,6 +801,8 @@ func (p *pusher) settled(m core.Message) []string {
 		return tags
 	case core.Node:
 		return p.diskSettled(v)
+	case []core.Trouble:
+		return p.troubleSettled(v)
 	case core.GuardReport:
 		if v.ID != "" && !v.Closed.IsZero() {
 			return []string{"guard-" + v.ID}

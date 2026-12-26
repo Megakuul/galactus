@@ -113,3 +113,32 @@ test('a server that is gone is told once, and goes when it is back', async () =>
   assert.equal(data.matter('server', 'm1'), 'over');
   assert.equal(data.matter('server', 'removed'), 'gone');
 });
+
+test('trouble in the background is told once, again when it gets worse, and goes when it is over', async () => {
+  data.notifications.set([]);
+  const told = [];
+  data.onNotify((n) => told.push(`${n.id} ${n.title}`));
+  const failing = { id: 'service/v1', kind: 'service', title: 'Shop: web keeps failing', text: 'Its log says why.', url: '/deploy?cluster=c1', since: '2026-12-26T10:00:00Z' };
+  const low = { id: 'disk/main', kind: 'disk', title: 'The server\'s disk is nearly full', text: '5 GB', url: '/settings#cleanup', since: '2026-12-26T10:00:00Z' };
+  data.trouble.replace([]);
+  data.stateOf('trouble').set({ status: 'ready', error: null });
+  data.takeTrouble([failing, low]);
+  data.takeTrouble([failing, low]);
+  assert.deepEqual(told, ['trouble:service/v1 Shop: web keeps failing', 'trouble:disk/main The server\'s disk is nearly full']);
+  await settled();
+  assert.deepEqual(ids().sort(), ['trouble:disk/main', 'trouble:service/v1']);
+  assert.equal(data.matter('trouble', 'service/v1'), 'open');
+
+  data.takeTrouble([{ ...low, severe: true, title: 'The server\'s disk is full' }]);
+  await settled();
+  assert.equal(told.at(-1), 'trouble:disk/main The server\'s disk is full');
+  assert.deepEqual([...new Set(ids())], ['trouble:disk/main'], 'the service works again');
+  data.takeTrouble([]);
+  await settled();
+  assert.deepEqual(ids(), []);
+  const n = told.length;
+  data.takeTrouble([{ ...low, quiet: true }]);
+  assert.equal(told.length, n, 'back within a day');
+  await settled();
+  assert.ok(data.needs.value.some((x) => x.key === 't:disk/main'), 'but Home shows it');
+});

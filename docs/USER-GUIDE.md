@@ -1433,7 +1433,11 @@ use it again.
 **Profile > Notifications** turns on push notifications for this browser or
 installed app (it needs HTTPS). Galactus sends one for each new question,
 each session that failed or hit a limit, each deployment that fails or is
-rolled back, and each account that loses its login. **What worked is never
+rolled back, and each account that loses its login. Administrators and maintainers
+also hear once of a cluster server that is gone, a service that keeps failing, a
+backup that failed or is overdue, an update of a server or of Galactus that failed,
+and the Galactus server's own disk when it runs full. These stand on Home until they
+are over; one that comes and goes sends a message once a day at most. Whoever uses a machine hears when its disk stays full. **What worked is never
 pushed**: a finished turn, a pull request, a deployment that went live. Home
 shows what agents finished.
 The bell in the UI keeps the recent ones; the same page chooses which kinds

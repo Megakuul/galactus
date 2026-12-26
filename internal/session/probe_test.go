@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"sync/atomic"
@@ -149,5 +150,45 @@ func TestFreshUsageBeforePick(t *testing.T) {
 	}
 	if got := start(); got != 91 {
 		t.Errorf("the usage of an hour ago was used: %v", got)
+	}
+}
+
+// Before a session leaves a used-up account, the usage of the others is read
+// again: one that had room an hour ago may be used up by now.
+func TestFreshUsageBeforeMove(t *testing.T) {
+	for _, left := range []bool{false, true} {
+		t.Run(fmt.Sprintf("room=%v", left), func(t *testing.T) {
+			h := newHarness(t, config.Sandbox{Disabled: true})
+			week := time.Now().Add(72 * time.Hour)
+			now := core.Usage{WindowPercent: 10, WeeklyPercent: 100, WeeklyResets: week, UpdatedAt: time.Now()}
+			if left {
+				now.WeeklyPercent = 30
+			}
+			stubChecks(t, &stubCLI{usage: now})
+			s := h.start(core.StartSession{Prompt: "say:begun"})
+			h.waitState(s.ID, core.SessionIdle)
+			h.accounts.mu.Lock()
+			b := h.accounts.accounts["claude-b"]
+			b.Usage = core.Usage{WindowPercent: 5, WeeklyPercent: 5, WeeklyResets: week, UpdatedAt: time.Now().Add(-time.Hour)}
+			h.accounts.accounts["claude-b"] = b
+			h.accounts.mu.Unlock()
+			h.m.autoChecks = true
+			h.send(s.ID, "limit:100000")
+			if left {
+				h.waitEvent(s.ID, 0, core.EventState, "goes on with the Claude account")
+				if got := h.waitState(s.ID, core.SessionIdle); got.AccountID != "claude-b" {
+					t.Errorf("stayed: %+v", got)
+				}
+			} else {
+				h.waitState(s.ID, core.SessionLimited)
+				time.Sleep(10 * limitPoll)
+				if got, _ := h.m.Get(ctx, s.ID); got.State != core.SessionLimited || got.AccountID != "claude-a" {
+					t.Errorf("went to an account that is used up: %+v", got)
+				}
+				if got := h.account("claude-b").Usage.WeeklyPercent; got != 100 {
+					t.Errorf("the usage of an hour ago was used: %v %%", got)
+				}
+			}
+		})
 	}
 }

@@ -1,6 +1,6 @@
 # Galactus: status
 
-What is true now; last updated 2026-12-25. Keep this file short: what was tried
+What is true now; last updated 2026-12-26. Keep this file short: what was tried
 for a feature goes to `VERIFIED.md`, what was seen for real to `REAL.md`, what the user asked for to `REQUESTS.md`,
 and why something is as it is to `DECISIONS.md`.
 

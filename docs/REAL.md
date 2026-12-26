@@ -65,7 +65,7 @@ tried for real).
 | 38 | Jobs on Windows, with their limits | seen | 2026-12-25: runs as a service. Four busy loops got exactly the one core allowed, memory ended below 512 MB, a canceled job left no process behind, a file came back with `galactus fetch`. The error "The parameter is incorrect" of 2026-12-23 is gone |
 | 39 | Jobs on macOS | seen | 2026-12-25: with 4.5 GB of disk left the machine rightly got none; since its owner made room (54 GB) the helper's test suites ran on it. Not seen: the sandbox (row 9) |
 | 40 | `/dev/kvm` for jobs that ask | seen | 2026-12-25: given on `thebeast`. **Failed** on the two machines with older helpers, which promised it and started the job without; they are not chosen for it any more |
-| 41 | Graphics cards in jobs | seen | 2026-12-25: the Radeon RX 7800 XT of `linus.desktop.home` in a container, through Vulkan. No NVIDIA or Intel card here |
+| 41 | Graphics cards in jobs | seen | 2026-12-25: the Radeon RX 7800 XT of `linus.desktop.home` in a container, through Vulkan; before that also the one in the laptop. No NVIDIA or Intel card here |
 | 42 | `galactus-node setup` on a Mac, the icon in a Linux panel and on Windows, a real lid | built | |
 | 43 | Installing a fleet machine or a cluster server from the console | partly | The cluster has three real servers. How they were installed was not recorded; fleet machines only as virtual ones |
 | 44 | Windows toolchain from `scoopfile.json`, Windows in a virtual machine | built | No project here declares one; no Windows ISO was used |
@@ -74,10 +74,11 @@ tried for real).
 | 46 | Questions, answered in the console | seen | 2026-12-25: a question with three answers and a recommendation, answered within minutes, reached the working session |
 | 47 | Discord | built | A stand-in only. [Checklist 8](#what-only-the-user-can-do) |
 | | **Less urgent** | | |
+| 61 | Trouble in the background: a service that keeps failing, a failed backup or update, the server's full disk (D164) | built | Nothing of it has gone wrong on this installation since |
 | 48 | Pushing to GitHub, commits signed as the person who asked | seen | 2026-12-25: "Verified" on GitHub |
 | 49 | GitHub App, several tokens, changing a project's repository | built | A stand-in for GitHub. [Checklist 10](#what-only-the-user-can-do) |
 | 50 | Ask (project chat), ideas written by it, side questions, attached files | built | Not watched with a real model |
-| 51 | Models, plans and usage read from the CLIs | seen | 2026-12-25: Claude, Codex; models of Antigravity |
+| 51 | Models, plans and usage read from the CLIs | seen | 2026-12-25: Claude, Codex, Antigravity with the plan and usage of two accounts |
 | 52 | Pictures before building | partly | 2026-12-24 (D107). 2026-12-25: a used-up quota, with its reset, and the pictures fetched by themselves after it; key poses of a tank and an animation corrected after them in five rounds (D155). Not seen: going on with another Google account the user picks (D149); generated textures on a 3D model (D153); a model from the image-to-3D service (D154, D158, needs a login at Tripo) |
 | 53 | Sessions are refused preview links and give the address of the deployed application (D159) | built | |
 | 54 | The look of the console, sounds, Safari, screen readers | built | Headless Chromium and Firefox against the demo server |

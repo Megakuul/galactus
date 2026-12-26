@@ -121,11 +121,12 @@ test('overview: needs and digest', () => {
     nodes: [{ id: 'n', online: true, load: { running_jobs: 2 } }, { id: 'm', online: false }],
     clusters: [{ id: 't', name: 'main', machines: [{ id: 'm1', name: 'one', gone: true, last_seen: t(26) }, { id: 'm2', gone: true }, { id: 'm3', reachable: true }],
       services: [{ name: 'db', project_id: 'p1', machine_id: 'm1', waiting: true }, { name: 'web', project_id: 'p1', machine_id: 'm2' }] }],
+    trouble: [{ id: 'backup/state', kind: 'backup', since: t(45) }, { id: 'disk/main', kind: 'disk', severe: true, since: t(30) }],
   };
   const o = buildOverview(d, { since: now - 120 * 60000, now });
   // A finished turn is news, but nothing waits for the user. Neither does a
   // server whose services move by themselves.
-  assert.deepEqual(needsOf(d, { now }).map((n) => n.key), ['q:q1', 'm:m1', 'a:c', 'd:d1', 's:s3', 's:s5']);
+  assert.deepEqual(needsOf(d, { now }).map((n) => n.key), ['q:q1', 'm:m1', 't:disk/main', 'a:c', 'd:d1', 't:backup/state', 's:s3', 's:s5']);
   assert.deepEqual(finishedTurns(d.sessions, { s2: t(5) }).map((s) => s.id), ['s1']);
   assert.ok(!needsOf(d, { now, seen: { 'd:d1': t(39) } }).some((n) => n.kind === 'deploy-failed'), 'put aside');
   assert.ok(!needsOf(d, { now: now + 8 * 86400000 }).some((n) => n.kind === 'deploy-failed'), 'long ago');
