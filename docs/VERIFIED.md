@@ -1246,8 +1246,8 @@ Built on 2026-12-25 (`docs/cluster.md`, "The domain of a cluster").
   Its page had shown neither actions nor details since 2026-12-24 (a missing import).
 - On the virtual servers of `checks.cluster`, with Pebble: the check of an address
   that has its certificate, and that a new certificate is not replaced. The whole
-  check passed on 2026-12-25, in six minutes on a machine with KVM. An order by hand
-  that goes through ran only against the stand-in for the authority.
+  check passed on 2026-12-25, in six minutes on a machine with KVM. On 2026-12-26 also an
+  order by hand, 40 hours later: all three servers had the new certificate within seconds.
 
 Not run: a real domain, Let's Encrypt, a real proxy such as Cloudflare. There is
 no reissue for domains of the user's own, whose certificates are Caddy's.
