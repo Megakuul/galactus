@@ -1,9 +1,0 @@
-socket
---tpm2
---tpmstate
-dir=/var/lib/galactus/winvm/win11/tpm
---ctrl
-type=unixio,path=/var/lib/galactus/winvm/win11/swtpm.sock
---log
-file=/var/lib/galactus/winvm/win11/swtpm.log,level=1
---terminate

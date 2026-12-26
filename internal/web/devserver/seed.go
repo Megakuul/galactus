@@ -275,7 +275,7 @@ func (s *server) seedNodes(now time.Time) {
 				Update:   &proto.HelperUpdate{Mode: proto.UpdateNixOS, Available: "0.9.1"},
 				Displays: []string{"x11"},
 				Tools:    map[string]string{"git": "2.51.0", "go": "1.27.4", "cargo": "1.92.0", "node": "24.21.0", "cmake": "4.1.2", "docker": "", "qemu-system-x86_64": "10.1.0", "xvfb-run": "21.1.18"},
-				Notes:    []string{"display :0 is a real X11 session; jobs that need a display run on it", "the Windows VM io-win is split off this machine (8 threads, 16 GiB)"},
+				Notes:    []string{"display :0 is a real X11 session; jobs that need a display run on it"},
 				// A dedicated build machine: its owner lets the agents see and use its screen.
 				Screenshots: "on", VirtualDisplay: true, LiveScreen: proto.LiveScreenControl, Owner: &proto.OwnerSettings{AllowScreenshots: true, AllowDisplay: true, LiveScreen: proto.LiveScreenControl, Isolation: proto.IsolationStandard, RequireIsolation: true}},
 			Limits: proto.Limits{Cores: 24, MemoryBytes: 96 * gib},

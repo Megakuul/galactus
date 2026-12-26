@@ -1,5 +1,9 @@
 # Spike: Windows VM on a Linux node (R7.6, D6)
 
+**Removed on 2026-12-26 at the owner's wish (D177).** The code named here is in the
+history only (last in `0f3418c`). Kept for what it found about toolchains on Windows,
+services without a desktop, and licences.
+
 Researched and built 2026-12-21. Code: `internal/winvm`, `cmd/galactus-winvm`,
 `nix/winvm.nix`. Numbers in brackets refer to the Sources list at the end.
 

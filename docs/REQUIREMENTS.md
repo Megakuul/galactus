@@ -687,14 +687,10 @@ project.
 - **Proof:** A Windows program is built, started and tested on Windows.
 - **Built:** yes. **Stand-ins:** yes. **For real:** yes on both.
 
-### R7.6 Windows in a virtual machine
+### R7.6 Dropped: Windows in a virtual machine
 
-- **Wants:** A Windows machine without a second computer.
-- **Behaves:** A Linux machine can give part of itself to one. No graphics.
-  Experimental and set up by hand (D25). Whether to finish or to remove it is
-  a question to the owner since 2026-12-26.
-- **Proof:** A job with `--os windows` runs in it.
-- **Built:** partly. **Stand-ins:** host side only. **For real:** no.
+The owner decided on 2026-12-26 that a Linux machine need not host a Windows
+one (D177). A Windows machine is a node of its own (R7.5).
 
 ### R7.7 The right machine by itself
 
@@ -1182,5 +1178,6 @@ Code in `internal/access`.
 ## Not planned
 
 - Git hosts other than GitHub, a GitHub login per user, custom roles.
-- Graphics inside the Windows virtual machine; a macOS virtual machine.
+- Virtual machines with Windows or macOS as nodes; signing the Windows installer
+  (D177).
 - Deployment scripts per project.
