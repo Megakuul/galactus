@@ -41,6 +41,8 @@ export const pullRequests = collection((p) => p.pr.url, newest('opened_at'));
 /** Work pushed onto default branches (core.Delivered). */
 export const deliveries = collection((d) => `${d.project_id}/${d.commit}`, newest('delivered_at'));
 export const deployments = collection((d) => d.id, newest('started_at'));
+/** What is wrong in the background, as core.Trouble. */
+export const trouble = collection((t) => t.id);
 /** The clusters projects run in, each with its machines and services. */
 export const clusters = collection((c) => c.id, byName);
 /** Machines being installed, waiting for it, or done with it. */
@@ -94,6 +96,7 @@ resource('deliveries', () => api.deliveries('', 1000), (v) => deliveries.replace
 const deploys = (fetch) => () => (can('instance.manage') ? fetch() : Promise.resolve([]));
 resource('deployments', deploys(() => api.deploy.list({ limit: 100 })), (v) => deployments.replace(v));
 resource('clusters', deploys(api.clusters.list), (v) => clusters.replace(v));
+resource('trouble', deploys(api.trouble), (v) => trouble.replace(v));
 resource('installs', deploys(() => api.machines.list().then((v) => v.installs || [])), (v) => installs.replace(v));
 resource('keys', deploys(api.deploy.keys), (v) => keys.replace(v));
 resource('previews', () => api.previews.list(), (v) => previews.replace(v));
@@ -132,12 +135,12 @@ export const needFinished = () => Promise.all([need('sessions', 'ideas', 'questi
  * What waits for this user (lib/overview.js), for Home, its badge and the
  * inbox. What they may only look at is for somebody else to deal with.
  */
-export const needs = computed([questions, accounts, sessions, deployments, clusters, followUps, stateOf('followUps'), deliveries, seen, shares, me], (q, a, s, d, c, f, fst, dl, looked) => (
-  needsOf({ questions: q, accounts: a, sessions: s, deployments: d, clusters: c, deliveries: dl,
+export const needs = computed([questions, accounts, sessions, deployments, clusters, trouble, followUps, stateOf('followUps'), deliveries, seen, shares, me], (q, a, s, d, c, t, f, fst, dl, looked) => (
+  needsOf({ questions: q, accounts: a, sessions: s, deployments: d, clusters: c, trouble: t, deliveries: dl,
     followUps: f ? f.sessions : fst.status === 'error' ? null : [] }, { seen: looked })
-    .filter((x) => !(x.login && mayManage('account', x.login)) && (x.kind === 'login' ? mayManage('account', x.account.id) : x.kind === 'server' ? can('instance.manage') : mayUse('project', x.projectID)))));
+    .filter((x) => !(x.login && mayManage('account', x.login)) && (x.kind === 'login' ? mayManage('account', x.account.id) : x.kind === 'server' || x.kind === 'trouble' ? can('instance.manage') : mayUse('project', x.projectID)))));
 /** Loads what `needs` is made of. */
-export const needNeeds = () => Promise.all([need('projects', 'questions', 'accounts', 'sessions', 'deployments', 'clusters'), need('followUps', 'deliveries').catch(() => {})]);
+export const needNeeds = () => Promise.all([need('projects', 'questions', 'accounts', 'sessions', 'deployments', 'clusters', 'trouble'), need('followUps', 'deliveries').catch(() => {})]);
 
 // Whether a session that stopped goes on by itself is the server's to say. It
 // is asked again when that may have changed.
@@ -186,7 +189,7 @@ export async function loadOverview() {
 /** Forgets everything (logout). */
 export function clear() {
   answers.clear();
-  for (const c of [projects, sessions, questions, ideas, accounts, nodes, jobs, pullRequests, deliveries, clusters, deployments, installs, keys, previews, users, guardReports]) c.replace([]);
+  for (const c of [projects, sessions, questions, ideas, accounts, nodes, jobs, pullRequests, deliveries, clusters, trouble, deployments, installs, keys, previews, users, guardReports]) c.replace([]);
   forget();
   overviewLoaded.set(false);
   for (const r of Object.values(resources)) r.state.set({ status: 'idle', error: null });
@@ -400,7 +403,7 @@ export function onNotify(fn) {
 }
 
 // The matter of a notification by the first part of its ID, or of its push tag.
-const ABOUT = { q: 'question', fail: 'failed', limit: 'limited', login: 'login', dep: 'deployment', guard: 'guard', machine: 'machine', server: 'server' };
+const ABOUT = { q: 'question', fail: 'failed', limit: 'limited', login: 'login', dep: 'deployment', guard: 'guard', machine: 'machine', server: 'server', trouble: 'trouble' };
 
 /**
  * How the matter of a notification stands: 'open' (still worth telling),
@@ -422,6 +425,7 @@ export function matter(what, id) {
     case 'login': return state(accounts, 'accounts', (a) => a.needs_login);
     case 'guard': return state(guardReports, 'guardReports', (r) => isZeroTime(r.closed_at));
     case 'machine': return state(installs, 'installs', (m) => notInstalled(m));
+    case 'trouble': return state(trouble, 'trouble', () => true);
     case 'server': {
       const how = serverMatter(clusters.value, id);
       return how === 'gone' && stateOf('clusters').value.status !== 'ready' ? 'unknown' : how;
@@ -438,8 +442,8 @@ export function matter(what, id) {
 }
 
 /** Everything `matter` looks at. */
-export const matters = [questions, sessions, accounts, guardReports, installs, deployments, clusters,
-  ...['questions', 'sessions', 'accounts', 'guardReports', 'installs', 'clusters'].map(stateOf)];
+export const matters = [questions, sessions, accounts, guardReports, installs, deployments, clusters, trouble,
+  ...['questions', 'sessions', 'accounts', 'guardReports', 'installs', 'clusters', 'trouble'].map(stateOf)];
 
 // A notification goes by itself as soon as its matter is settled, wherever
 // that happened. What worked (tone `ok`) is about nothing that could be.
@@ -559,6 +563,14 @@ export function takeClusters(list) {
   }
 }
 sse.on('clusters', takeClusters);
+/** Takes in what is wrong; each is told once, and again when it became worse. Quiet ones were told within a day. */
+export function takeTrouble(list) {
+  const known = new Map(trouble.value.map((t) => [t.id, t]));
+  const fresh = loaded('trouble') ? list.filter((t) => { const k = known.get(t.id); return !t.quiet && (!k || k.quiet || (t.severe && !k.severe)); }) : [];
+  trouble.replace(list);
+  for (const t of fresh) notify({ id: `trouble:${t.id}`, kind: 'deployment', title: t.title, body: t.text, url: t.url, tone: 'danger' });
+}
+sse.on('trouble', takeTrouble);
 sse.on('machines', (list) => {
   for (const m of list) {
     const prev = installs.get(m.id);

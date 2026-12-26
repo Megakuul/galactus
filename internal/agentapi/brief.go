@@ -147,8 +147,13 @@ func (ss *session) handleSituation(w http.ResponseWriter, r *http.Request) {
 		v := nodeView(n)
 		s := wire.SituationNode{Name: n.Name, State: "online", Platform: n.Capabilities.OS + "/" + n.Capabilities.Arch,
 			Cores: v.EffectiveLimits.Cores, Memory: v.EffectiveLimits.MemoryBytes}
-		if !n.Online {
+		switch why, short := unavailable(n, time.Now()), n.Short(0); {
+		case !n.Online:
 			s.State = "offline"
+		case why != "":
+			s.State = why
+		case short != "":
+			s.State = "short of " + short + ", takes no jobs"
 		}
 		out.Machines = append(out.Machines, s)
 	}

@@ -211,7 +211,10 @@ func (s *server) clusterNamed(idOrName string) *core.ClusterView {
 }
 
 // publishClusters: locked.
-func (s *server) publishClusters() { s.publish(core.TopicClusters, s.clusterList()) }
+func (s *server) publishClusters() {
+	s.publish(core.TopicClusters, s.clusterList())
+	s.publish(core.TopicTrouble, s.trouble())
+}
 
 // joinCluster: locked.
 func (s *server) joinCluster(c *core.ClusterView, name, host, key string) core.ClusterMachine {

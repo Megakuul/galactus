@@ -16,10 +16,10 @@ export const missesSecret = (dep) => / no value in the cluster /.test(dep.error 
 
 /**
  * What only the user can settle, the most urgent first: questions, lost logins
- * and servers, sessions that stopped and cannot be got going again, failed
+ * and servers, what is wrong in the background, sessions that stopped and cannot be got going again, failed
  * deployments nobody works on. Not what finished, is tried again or goes on
  * when a limit lifts.
- * @param {{sessions, questions, accounts, deployments, clusters, followUps, deliveries}} d arrays;
+ * @param {{sessions, questions, accounts, deployments, clusters, trouble, followUps, deliveries}} d arrays;
  *   followUps: core.FollowUp of the sessions, null while nobody could tell
  * @param {{seen?: Record<string,string>, now?: number}} opts
  *   seen: 'd:' + deploymentID -> ended_at of failures the user has put aside
@@ -36,6 +36,7 @@ export function needsOf(d, { seen = {}, now = Date.now() } = {}) {
     if (needsLogin(a)) needs.push({ kind: 'login', key: 'a:' + a.id, time: ts(a.info && a.info.checked_at), account: a, rank: 0 });
   }
   for (const l of lostServers(d.clusters || [])) needs.push({ kind: 'server', key: 'm:' + l.machine.id, time: ts(l.machine.last_seen), ...l, rank: 0 });
+  for (const t of d.trouble || []) needs.push({ kind: 'trouble', key: 't:' + t.id, time: ts(t.since), trouble: t, rank: t.severe ? 0 : 1 });
   const stands = d.followUps && new Map(d.followUps.map((f) => [f.session_id, f]));
   const accounts = new Map((d.accounts || []).map((a) => [a.id, a]));
   for (const s of d.sessions || []) {

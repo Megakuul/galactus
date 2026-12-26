@@ -1,6 +1,6 @@
 # Galactus: status
 
-What is true now; last updated 2026-12-25. Keep this file short: what was tried
+What is true now; last updated 2026-12-26. Keep this file short: what was tried
 for a feature goes to `VERIFIED.md`, what was seen for real to `REAL.md`, what the user asked for to `REQUESTS.md`,
 and why something is as it is to `DECISIONS.md`.
 
@@ -18,6 +18,10 @@ and why something is as it is to `DECISIONS.md`.
   preview links any more (D159). Tested with fake servers; not yet seen on `hetzer`.
 - **All requirements were checked again on 2026-12-25.** `REQUIREMENTS.md` says for
   each what is built, what was tested with stand-ins and what was seen for real.
+
+- **Finished sessions close by themselves** 10 minutes after their check says that everything
+  is done (D166), and "Needs you" lists only what Galactus cannot settle. Tested with
+  stand-ins and the demo server; not yet seen on the real server.
 
 ## What does not do what was asked for yet
 

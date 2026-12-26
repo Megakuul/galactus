@@ -137,6 +137,15 @@ function needCard(n, ctx) {
       h('p', { class: 'small muted' }, `${lostText(n.services, data.projectName)}. Wait for the server, or start ${n.services.length === 1 ? 'it' : 'them'} on another one.`),
       h('div', { class: 'need-actions' }, button('Decide', { size: 'sm', icon: 'rocket', href: clusterPath(n.cluster.id) })));
   }
+  if (n.kind === 'trouble') {
+    const t = n.trouble;
+    const [label, action] = { service: ['Service failing', 'Open cluster'], backup: ['Backup', 'Backups'], update: ['Update failed', 'Open server'], disk: ['Disk', 'Limits and cleanup'] }[t.kind] || ['Trouble', 'Open'];
+    return h('article', { class: 'card card-stripe need', dataset: { tone: t.kind === 'disk' && !t.severe ? 'warning' : 'danger', kind: n.kind } },
+      h('div', { class: 'need-top' }, h('span', { class: 'label' }, label), h('span', { class: 'grow' }), h('span', { class: 'xs faint' }, timeEl(t.since, { prefix: 'since ' }))),
+      h('div', { class: 'need-title' }, t.title),
+      h('p', { class: 'small muted' }, t.text),
+      h('div', { class: 'need-actions' }, button(action, { size: 'sm', href: t.url })));
+  }
   if (n.kind === 'deploy-failed') {
     const d = n.deployment;
     const secret = missesSecret(d);
@@ -175,6 +184,7 @@ function needCard(n, ctx) {
 const needSig = (n) => [n.projectID ? projectSig(n.projectID) : '', n.session ? data.sessionTitle(n.session) : '', n.deployment ? data.clusterName(n.deployment.cluster_id) : '',
   n.kind === 'server' ? `${n.cluster.name}|${lostText(n.services, data.projectName)}` : '',
   n.reason || '',
+  n.kind === 'trouble' ? `${n.trouble.title}|${n.trouble.text}|${n.trouble.severe}` : '',
   n.kind === 'limited' && free.value[n.session.id] ? freeLine(free.value[n.session.id]) : ''].join('|');
 
 /** Brings a card up to date; what is half typed into a question stays. */
@@ -257,7 +267,7 @@ export function mount(root, params, ctx) {
   // start work) in one request; the full lists load behind it.
   let state = 'loading';
   let loadError = null;
-  const full = ['sessions', 'projects', 'questions', 'accounts', 'ideas', 'pullRequests', 'deployments', 'deliveries', 'clusters', 'followUps', 'nodes'];
+  const full = ['sessions', 'projects', 'questions', 'accounts', 'ideas', 'pullRequests', 'deployments', 'deliveries', 'clusters', 'trouble', 'followUps', 'nodes'];
   async function refresh() {
     await Promise.all([data.loadOverview().catch(() => false), data.refresh(...full)]);
   }

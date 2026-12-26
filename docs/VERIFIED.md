@@ -13,6 +13,22 @@ off, its service without data ran elsewhere after 201 s; one with data came back
 from the backup when told to; a base system update was applied and a broken one
 taken back.
 
+### Only what needs the user, and closing by itself (D166): what was run
+
+- With stand-in agents (`internal/session/reopen_test.go`, `cleanup_test.go`): a session confirmed
+  as done closes after the short time, one with undelivered work, a question or a job does
+  not, one nobody confirmed waits a day; a message to a closed session continues its
+  conversation, starts a new one with the record once the files are gone, takes another
+  account when its own is disabled, and is refused for a handed-over session; a last
+  message that ends with a question becomes a real one, also with the checks off.
+- Which failures need the user (`TestStuck`), and that Home, badge, push and Discord follow it:
+  `internal/api`, `internal/discord`, `internal/web/test/{render,sessions,notify}.test.mjs`.
+- The console in headless Chromium against the demo server: Home, badge and the filter under
+  Agents agree, a limited session is not listed, writing to a closed session starts it.
+- Not run: the first sweep over the sessions that are open on the real server, and
+  reopening with a real agent CLI.
+- The tests of the sandbox cannot run in the containers of the nodes (`bwrap: Can't set hostname`).
+
 ### Secrets of a project (D162): what was run
 
 - **On three virtual servers** (`checks.cluster`, KVM, 2026-12-25): a deployment
@@ -79,7 +95,8 @@ taken back.
   the last three were seen failing without the fix). With one processor core for each, all tests of `TestGuard…` passed 8 times of 8.
 - **DNS**: Cloudflare and Hetzner only as imitations of their documented interfaces (`internal/dnsapi`,
   `TestDNSIsKept`). **No real token was tried.**
-- The console in headless Chromium against the demo server, wide and phone-sized.
+- The console in headless Chromium against the demo server, wide and phone-sized, also the line of a service that was
+  stopped for safety.
 - **Secrets** (D162): the server that took over with Galactus away had them in a file for root alone, and the service in its
   environment (`checks.failover`); no other server is told them (`TestGuardWithoutGalactus`).
 - **Long copies** over the encrypted connection that real agents have: 8 GB of which hardly anything changes arrived whole
@@ -148,10 +165,9 @@ only; storage keys without a right against a real S3 (the messages are tested).
   bubblewrap works (built on a machine with `go test -c`, fetched, and run with
   `GIT_CONFIG_GLOBAL=/dev/null`). Skipped: a session's Nix store on a disk of its
   own, the limits and the Nix daemon in the sandbox, which this place lacks.
-- **Failover of services with data** (D142): against fake servers only. The test
-  with virtual servers has a part for it that has not run to its end, because the
-  machine with KVM needs its helper updated first. Run `checks.cluster` before
-  relying on it.
+- **Failover of services with data** (D142): against fake servers, and on 2026-12-26 with
+  virtual servers (`checks.cluster`, all 15 parts): one service waited for the user, one
+  started elsewhere from its backup. Not on the real cluster.
 - Own domains (D148): a real Caddy with a test authority; one run of the virtual
   servers switched all three to the shared certificate.
 - Not tried: linking on GitHub.com, moving to another Claude account at a real
@@ -1630,3 +1646,18 @@ the requests.
 - **Not run:** the machine's own screen on macOS and Windows, a real phone, NVIDIA, the
   link opened in this installation, the memory session from
   the console of this installation.
+
+## Trouble in the background (D164)
+
+- Tests with a clock and made-up servers, backups and disks (`internal/trouble`): a
+  service that dies again and again and looks well in between is told once, a restart for
+  a deployment is not; what cannot be seen (server silent, source fails, Galactus just
+  started) neither ends nor starts anything, except that a backup is not called failed
+  because its server is gone; a disk that deleting caches relieves is not told. A disk that hovers around its limits for hours is told
+  once, and once more when it is worse, over a restart too.
+- Push and Discord: told once, over a restart too, again when it became worse, and taken
+  back or crossed out when it is over. The push service and Discord were stand-ins.
+- Home and the bell: tests, and the demo server in headless Chromium, wide and as on a
+  phone.
+- `galactus brief` names a machine that is paused or short of memory or disk space.
+- **Not run:** a real service, backup or update that fails.
