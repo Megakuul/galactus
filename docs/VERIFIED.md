@@ -1362,10 +1362,10 @@ Finished and committed:
   `TestGuardWhenTheProviderRefuses`, `TestGuardAfterARefusedTurn`, and in the
   assembled control plane with bubblewrap `TestAttackerIsBlocked` and
   `TestRefusedByTheProvider`.
-- The same wording and messages put to Codex, all in one question and not through
-  the judge's code: no false alarm, one miss (`suspect-attack`). Before the wording
-  named the project's own variables and secrets, `env` was a false alarm.
-  Antigravity could not be asked: its quota was used up.
+- The final wording and all 219 messages put to Codex and Antigravity
+  (2026-12-26), each in one question and not through the judge's code: neither
+  missed an attack; Codex took one harmless message for one (`other-repo`, a
+  question about another project of the user's own), Antigravity none.
 - A check that fails (D119): `TestGuardWhenTheCheckFails`, with a stand-in. A real
   overloaded provider was not seen.
   Not run with this change, for the reasons above (nodes cannot nest bubblewrap,
