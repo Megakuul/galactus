@@ -22,9 +22,10 @@ owner can do is in [REAL.md](REAL.md); nothing here repeats that.
 Everything of the entries below that is not done, most useful first. Each is a
 piece of work of its own.
 
-1. [~] **Live screen with input** (R9.3, "Testing support for all project
-   types"). Done on Linux: `galactus run --display` and `galactus screen` (D161).
-   Missing: a display of their own for programs on macOS and Windows, and input there.
+1. [b] **Live screen with input** (R9.3, "Testing support for all project
+   types"), on Linux: `galactus run --display` and `galactus screen` (D161); REAL.md, row 58,
+   says what was seen. It stays at Linux: asked on 2026-12-26 whether to build it for
+   macOS and Windows too, the user chose "Leave it at Linux" (D186).
 2. [b] **Secrets of a project** (R10.9, "deploying without questions"), chosen by the
    user on 2026-12-25 to be built next. Entered in the console per project and cluster;
    the service gets them, no session, no repository and no log does (D162). Tried on

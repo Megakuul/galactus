@@ -1373,7 +1373,7 @@ mouse, keyboard or touch, on the phone too (pinch to zoom, **Keyboard** for typi
   disturbed, a server without a monitor will do, and nothing has to be allowed. The
   first time the machine fetches what it needs with Nix, which takes a minute or so.
 - **On macOS and Windows** the program is on the machine's own screen. You can
-  watch that if it is allowed there, but not operate it yet.
+  watch that if it is allowed there, but not operate it.
 
 **The machine's own screen** is on its page under **Screen > Live screen**. It is off
 until somebody at the machine allows it: `galactus-node config --live-screen=view`,

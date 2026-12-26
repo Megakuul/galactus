@@ -805,8 +805,8 @@ one (D178). A Windows machine is a node of its own (R7.5).
   desktop programs and games live, with input.
 - **Proof:** A link on the phone shows the game that runs on the desktop, and a
   tap moves the figure.
-- **Built:** yes on Linux, partly elsewhere. **Stand-ins:** yes. **For real:**
-  REAL.md, row 58.
+- **Built:** yes, on Linux, where it stays: "Leave it at Linux" (D186).
+  **Stand-ins:** yes. **For real:** REAL.md, row 58.
 - **Note:** On Linux each program gets a display of its own, so nobody's screen is
   shown (D161). On macOS and Windows there is none: a program is on the
   machine's own screen, which its owner has to allow. Of that one only the
