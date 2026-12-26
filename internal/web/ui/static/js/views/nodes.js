@@ -1239,7 +1239,7 @@ export function openEnrol() {
         [() => res.msi, 'Or with an installer package (.msi)', ['Download ', h('a', { href: 'https://github.com/megakuul/galactus/releases/download/node/galactus-node-windows-amd64.msi', rel: 'noreferrer' }, 'galactus-node-windows-amd64.msi'), ' and run this next to it, or open it and enter the two values below. It does the same as the program above.']],
         [() => res.msi && res.node_url, 'Node URL'],
         [() => res.msi && res.token, 'Token'],
-      ]);
+      ], note(['The Windows downloads are not signed, so Windows warns before the first start: choose “More info”, then “Run anyway”. Smart App Control, where it is on, blocks them. ', h('a', { href: 'https://github.com/megakuul/galactus/blob/main/docs/node-install.md#53-smartscreen-and-an-unsigned-binary', rel: 'noreferrer' }, 'How to check the file first')]));
       way('machine', 'Whole machine', [
         [() => res.machine, 'From any computer with Nix', 'Erases the machine at ADDRESS and installs a minimal NixOS that is only a node: jobs in containers, no sleep, and it updates itself with every new version of Galactus. It must be reachable as root over SSH, for example in a rescue system. The key is the one that logs in, now and afterwards. It asks before it erases anything.'],
       ], itself);
