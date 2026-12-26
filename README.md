@@ -64,11 +64,8 @@ Experimental, untested, or missing:
 
 - **Codex and Antigravity** have done delegated tasks with real
   subscriptions, but no long sessions; a real usage limit was not seen yet.
-- **Windows tools** (`scoopfile.json`) were never tried on a real machine; the
-  helper itself runs there and takes jobs.
-- **The Windows VM** on Linux nodes is experimental: the host side (QEMU,
-  limits) was run, the guest side never, and it is driven by hand with
-  `galactus-winvm`, not by the helper or the UI.
+- **Visual Studio** from a `.vsconfig` was never installed on a real machine;
+  `scoopfile.json` was.
 - **The Discord bot** was tested against a fake Discord API only.
 - The sandbox's egress allowlist is off by default and experimental.
 - Programs with a window can be watched and operated live on Linux only. On
@@ -160,7 +157,6 @@ OS, clusters and backups: [docs/deploy.md](docs/deploy.md).
 | `cmd/galactusd` | control plane |
 | `cmd/galactus` | CLI agents use inside sessions |
 | `cmd/galactus-node` | node helper |
-| `cmd/galactus-winvm` | manual driver for the experimental Windows VM |
 | `internal/app` | wiring of the control plane |
 | `internal/core`, `internal/proto`, `internal/config` | contracts: domain interfaces, node protocol, configuration |
 | `internal/*` | one package per component, see `docs/ARCHITECTURE.md` |

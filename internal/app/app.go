@@ -209,6 +209,7 @@ func (a *App) build() error {
 		v := a.Settings.Get()
 		return v.GitHubOwner, v.GitName, v.GitEmail
 	}
+	a.Projects.ConsoleChecks = func() []core.DeliveryCheck { return a.Settings.Get().Checks }
 	a.Projects.AssistedBy = func() bool { return a.Settings.Get().GitAssisted }
 	a.Accounts = accounts.New(cfg, a.Store, a.Bus)
 	a.Inbox = inbox.New(a.Store, a.Bus)
@@ -455,6 +456,13 @@ func (a *App) build() error {
 		Backups:              a.Backups,
 		Disk:                 a.Disk,
 		Trouble:              a.Trouble,
+		Checks: &api.Checks{
+			Console: func() []core.DeliveryCheck { return a.Settings.Get().Checks },
+			SetConsole: func(l []core.DeliveryCheck) error {
+				return a.Settings.Update(func(v *settings.Values) { v.Checks = l })
+			},
+			Shared: a.Projects.SharedChecks, Repo: cfg.GlobalConfigRepo, Project: a.Projects.Checks,
+		},
 		Integrations: &api.Integrations{
 			TokenSource: a.Settings.GitHubTokenSource,
 			SetToken:    a.Settings.SetGitHubToken,

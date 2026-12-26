@@ -157,24 +157,10 @@
             gobuild-nix = import gobuild-nix {};
           };
         }
-        # QEMU, firmware and drivers for the Windows VM node (R7.6), and
-        # galactus-winvm, the manual/debug driver for such a VM, wrapped with
-        # that runtime.
-        // lib.optionalAttrs (system == "x86_64-linux") (
-          let
-            runtime = pkgs.callPackage ./nix/winvm.nix {};
-          in {
-            # What the Linux helper carries along (internal/node/tools).
-            galactus-node-tools = import ./nix/node-tools.nix {inherit lib pkgs;};
-            galactus-winvm-runtime = runtime;
-            galactus-winvm = (mkGalactus pkgs {cmd = "galactus-winvm";}).overrideAttrs (old: {
-              nativeBuildInputs = old.nativeBuildInputs ++ [pkgs.makeWrapper];
-              postFixup = ''
-                wrapProgram $out/bin/galactus-winvm ${lib.escapeShellArgs runtime.wrapperArgs}
-              '';
-            });
-          }
-        )
+        // lib.optionalAttrs (system == "x86_64-linux") {
+          # What the Linux helper carries along (internal/node/tools).
+          galactus-node-tools = import ./nix/node-tools.nix {inherit lib pkgs;};
+        }
         // {
           default =
             if isLinux
@@ -385,7 +371,6 @@
         pkgs.nixfmt-tree.override {
           settings.formatter.nixfmt.excludes = [
             "internal/**"
-            "nix/winvm.nix" # owned by the winvm package owner
           ];
         }
     );

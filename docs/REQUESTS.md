@@ -31,7 +31,7 @@ piece of work of its own.
    virtual servers, not yet with a real key in the real cluster.
 3. [b] **A limit of a single model** (R2.12) stops only that model, not the account; chosen
    by the user on 2026-12-26 to be built next. Automatic ideas expect the use that fits the
-   plan (R2.6). Both D178. No model of a real account has been used up since.
+   plan (R2.6). Both D180. No model of a real account has been used up since.
 4. [~] **Rules for all projects** (R5.1). Write them in the console instead of the
    server's configuration, and choose commands of a project, such as its tests, that must pass before delivery.
 5. [b] **Updates for older cluster servers** (R10.11): Galactus turns them on by itself,
@@ -887,8 +887,8 @@ session deploy (recommended: no).
 ### Written down as an idea, started 2026-12-26 (projects and the server)
 Close the remaining gaps around projects and the server that are in the requirements or were planned but never built. Shared pipelines (R5.1): global configuration can hold instructions and templates, but no build and test pipelines for all projects. Work out a simple form that a project can override, and show the user one example before building it. Projects and GitHub (R4.2): [...] Check that this works for a purely local project with existing work and loses nothing, or build it. Export and import of projects with settings, ideas and open questions, for moving to another Galactus. Go back to an earlier state of a project's code from the console, as a new commit and never by rewriting history. Say clearly that data is not rolled back, and offer the backup. Heavy work (R6.3) belongs on machines: measure how often it is ignored, and prevent it where it endangers the server. Measure how many sessions the server really carries (R6.1), and let Galactus keep to that by itself.
 
-**Audit:** [b] Heavy work and the number of sessions (D170). [ ] Shared pipelines: the
-example was shown as a question, which waits for an answer. [b] Linking a local project
+**Audit:** [b] Heavy work and the number of sessions (D170). [b] Shared pipelines: the
+example was shown as a question, answered "Build it so" (D179). [b] Linking a local project
 worked already; now tested with delivered commits, a session's own commits and uncommitted
 files (`TestLinkLocalProjectWithWork`). [b] Export and import (D172). [b] Going back (D174).
 

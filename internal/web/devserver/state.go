@@ -164,6 +164,7 @@ type server struct {
 	atLimit      core.AtLimit
 	cleanup      core.CleanupSettings
 	followUp     core.FollowUpSettings
+	checks       []core.DeliveryCheck
 	disk         core.DiskSettings
 	diskCaches   uint64
 	autoIdeas    core.AutoIdeaSettings
@@ -218,6 +219,7 @@ func newServer(opt options) *server {
 		atLimit:     core.DefaultAtLimit,
 		cleanup:     core.DefaultCleanupSettings,
 		followUp:    core.DefaultFollowUpSettings,
+		checks:      demoChecks(),
 		disk:        core.DefaultDiskSettings,
 		diskCaches:  4 << 30,
 		accounts:    map[string]*core.Account{},

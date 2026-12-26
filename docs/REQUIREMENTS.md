@@ -307,7 +307,7 @@ project.
 - **Built:** yes. **Stand-ins:** yes. **For real:** yes: this check was started
   that way.
 - **Note:** What a session is expected to use goes by the size of the plan, so a small
-  one gets fewer at once than a large one (D178). How much it really uses is not measured.
+  one gets fewer at once than a large one (D180). How much it really uses is not measured.
 
 ### R2.7 Ask
 
@@ -375,7 +375,7 @@ project.
 - **Wants:** Exact models, plan and usage, never guessed.
 - **Behaves:** Read from each CLI after the login, on demand and now and then. A used-up
   limit of one model stops the sessions on that model only; the account goes on with the
-  others, and the console, Discord and `galactus brief` name the model (D178).
+  others, and the console, Discord and `galactus brief` name the model (D180).
 - **Proof:** A new model appears in the choice without an update of Galactus. With Fable used
   up until Monday a session on Sonnet starts on the same account.
 - **Built:** partly. **Stand-ins:** yes. **For real:** yes for all three; a used-up model:
@@ -541,15 +541,20 @@ project.
 
 ### R5.1 Write it once
 
-- **Wants:** Style, conventions and templates apply everywhere.
+- **Wants:** Style, conventions, templates, and what must pass before a
+  delivery apply everywhere.
 - **Behaves:** A repository with global instructions and templates reaches
-  every session.
-- **Proof:** Write "British spelling" once: two projects follow it.
-- **Built:** partly. **Stand-ins:** yes. **For real:** no: not set up on the
-  real server.
-- **Note:** It can only be set in the server's NixOS configuration, and the
-  console does not show it. Another agent checks work before
-  delivery (D134); a command of yours that must pass cannot be set. Open.
+  every session. "Build and test pipelines for all projects [...] a simple form
+  that a project can override": checks are written once, in the console or in
+  that repository, run on a machine before `galactus ship` delivers, and a
+  project names only what is different for it (D179).
+- **Proof:** Write "British spelling" once: two projects follow it. Write
+  `go test ./...` once: no Go project delivers with a failing test, and a
+  project with `"go-test": false` does.
+- **Built:** checks yes; instructions partly. **Stand-ins:** yes. **For real:**
+  no: neither is set up on the real server.
+- **Note:** The repository can only be set in the server's NixOS configuration, and the
+  console does not show it. The checks need no repository.
 
 ### R5.2 Projects may differ
 
@@ -572,7 +577,7 @@ project.
   the console answers within a second.
 - **Built:** yes. **Stand-ins:** yes. **For real:** partly, 2026-12-26: the real
   server works out room for four, and a fifth waited; the room for each is still
-  assumed (REAL.md, row 60).
+  assumed (REAL.md, row 64).
 
 ### R6.2 No session can do harm
 
@@ -679,8 +684,8 @@ project.
   unless the machine asks for isolation, and the machine says so (D70).
 - **Proof:** `ls ~` in a job shows an empty folder.
 - **Built:** yes. **Stand-ins:** yes. **For real:** yes on three machines;
-  Vulkan on two AMD cards, OpenGL on one. AMD's compute device (`/dev/kfd`, for
-  ROCm) is handed in but was not seen in use; no machine here has an NVIDIA or
+  Vulkan on two AMD cards, OpenGL on one. ROCm finds both
+  (`/dev/kfd`); no machine here has an NVIDIA or
   Intel card under Linux.
 
 ### R7.5 macOS and Windows run natively
@@ -692,14 +697,10 @@ project.
 - **Proof:** A Windows program is built, started and tested on Windows.
 - **Built:** yes. **Stand-ins:** yes. **For real:** yes on both.
 
-### R7.6 Windows in a virtual machine
+### R7.6 Dropped: Windows in a virtual machine
 
-- **Wants:** A Windows machine without a second computer.
-- **Behaves:** A Linux machine can give part of itself to one. No graphics.
-  Experimental and set up by hand (D25). Whether to finish or to remove it is
-  a question to the owner since 2026-12-26.
-- **Proof:** A job with `--os windows` runs in it.
-- **Built:** partly. **Stand-ins:** host side only. **For real:** no.
+The owner decided on 2026-12-26 that a Linux machine need not host a Windows
+one (D178). A Windows machine is a node of its own (R7.5).
 
 ### R7.7 The right machine by itself
 
@@ -1188,5 +1189,6 @@ Code in `internal/access`.
 ## Not planned
 
 - Git hosts other than GitHub, a GitHub login per user, custom roles.
-- Graphics inside the Windows virtual machine; a macOS virtual machine.
+- Virtual machines with Windows or macOS as nodes; signing the Windows installer
+  (D179).
 - Deployment scripts per project.

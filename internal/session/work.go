@@ -621,3 +621,13 @@ func (m *Manager) CheckDone(ctx context.Context, sessionID string, c core.WorkCh
 	}
 	return v, err
 }
+
+// Tell shows a line about the session in its conversation.
+func (m *Manager) Tell(ctx context.Context, sessionID, text string) error {
+	r, err := m.active(ctx, sessionID)
+	if err != nil {
+		return err
+	}
+	r.note(text, nil)
+	return nil
+}

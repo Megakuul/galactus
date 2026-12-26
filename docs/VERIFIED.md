@@ -13,7 +13,7 @@ off, its service without data ran elsewhere after 201 s; one with data came back
 from the backup when told to; a base system update was applied and a broken one
 taken back.
 
-### Limits of single models (D178): what was run
+### Limits of single models (D180): what was run
 
 - The parsers read what the real CLIs printed on 2026-12-22 and 2026-12-25: Claude's structured
   report with Fable at 17 % beside a week of 9 %, its text form with a Sonnet row, and
@@ -1908,7 +1908,9 @@ Run on the owner's machines on 2026-12-26 unless it says otherwise.
 - **Graphics:** a Radeon 860M in a podman container is what `vulkaninfo` (RADV) and
   `eglinfo` (radeonsi) name. OpenCL 3.1 on the same card with Mesa's driver
   from Nix (USER-GUIDE, "How jobs run per OS"); without it no driver is there, and the
-  machine does not offer OpenCL. **Not run:** ROCm through `/dev/kfd`, NVIDIA, Intel.
+  machine does not offer OpenCL. `rocminfo` in a job names
+  the RX 7800 XT and the 860M as GPUs, through `/dev/kfd`. **Not run:** a computation
+  with ROCm, NVIDIA, Intel.
 - **Windows installer:** its dialogs, canceling and a missing token under Wine.
   Installing, repairing, replacing and removing runs in `node-release.yml`
   (`TestMSI`) on Windows Server; passed on 2026-12-26: refused without a token, installed in
@@ -1916,7 +1918,9 @@ Run on the owner's machines on 2026-12-26 unless it says otherwise.
 - **Makers:** headless Chromium with the demo data, desktop and phone; the parsers
   with what real firmware says. The real fleet names `thebeast` as "HP",
   "ProLiant ML350p Gen8"; and the Mac as
-  Apple; the laptops follow with their helper's update.
+  Apple; the laptop with Windows as
+  "HP ProBook 450 G6", the desktop as ASUS, and the other laptop's maker (AiStone) has
+  no mark and shows as text.
 
 ## Pictures by Codex, and Antigravity's own settings (D169)
 

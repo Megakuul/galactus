@@ -719,6 +719,7 @@ own, and the default branch is the repository's.
 | GET | `/projects/{id}/states/{commit}` | what going back to it would do: `{"to", "tip", "undone": [state], "count", "files", "pull_request"}` (`core.GoingBack`) |
 | POST | `/projects/{id}/go-back` | `{"commit", "tip"}` -> `Delivery`. The files of `commit` as a new commit, or a pull request. `tip` is that of the look; 409 if the branch moved since |
 | PUT | `/projects/{id}/repository` | `{"github_repo": "owner/name", "create"?: true}` -> `Project`. `create` makes a new private repository. Users who may not link existing ones get 403 without it. 409 if both sides have commits the other lacks. **Needs a fresh passkey confirmation** |
+| GET | `/projects/{id}/checks` | -> `{"checks": [{"name", "run", "if"?, "os"?, "from": "shared" or "project", "off"?, "applies"}]}`: what a delivery has to pass, as the default branch has it |
 | GET | `/projects/{id}/audience` | -> `{"profile": AudienceProfile, "instructions": "markdown"}` |
 | GET | `/audiences/{id}` | -> the same shape for any profile, for a preview before it is selected |
 | GET | `/meta` | additionally `"audiences": [AudienceProfile]` and `"ai_traces": ["hidden", "visible"]` |
@@ -871,6 +872,8 @@ next operation, without a restart.
 
 | Method | Path | Body -> Response |
 |---|---|---|
+| GET | `/settings/checks` | -> `{"checks": [DeliveryCheck], "in_force": [DeliveryCheck], "repository"?, "problem"?}`. A check is `{"name", "run", "if"?, "os"?}`. `checks` are those written in the console, `in_force` with those of the global configuration `repository`; `problem`: they cannot be read, and nothing is delivered |
+| PUT | `/settings/checks` | `{"checks": [DeliveryCheck]}` replaces those of the console -> as GET. Right to manage settings, like GET |
 | GET | `/settings/integrations` | -> `Integrations` |
 | PUT | `/settings/integrations/github` | `{"token": "...", "owner": "..."}` -> `Integrations`. **Needs a fresh passkey confirmation** |
 | PUT | `/settings/integrations/git` | `{"name": "...", "email": "...", "assisted_by": bool}` -> `Integrations` |

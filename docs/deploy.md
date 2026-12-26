@@ -10,7 +10,6 @@ updates, rollback).
 | `packages.<system>.galactus` | CLI agents use inside sandboxes |
 | `packages.<system>.galactus-node` (default on macOS) | node helper |
 | `packages.<system>.galactus-node-{windows,darwin,linux}-{amd64,arm64}` | cross-built node helpers |
-| `packages.x86_64-linux.galactus-winvm`, `galactus-winvm-runtime` | Windows VM tooling for Linux nodes (experimental) |
 | `nixosModules.galactus` | `services.galactus`, see `nix/module.nix` |
 | `nixosModules.galactus-node` | `services.galactus-node`, see `nix/node-module.nix` |
 | `nixosModules.cluster-base` | `services.galactus-cluster-machine` for your own NixOS server in a cluster, see `docs/cluster.md` |
@@ -410,7 +409,6 @@ services.galactus-node = {
   user = "alice";            # run as your own account (your caches, your GPU)
   # user = null;             # or: a dedicated account "galactus-node"
   # extraArgs = [ "--mode" "native" ];   # see `galactus-node run -h`
-  # windowsVm.enable = true; # experimental, x86_64 only (R7.6)
   # allowScreenshots = true;  # lets the control plane and agents capture this screen
   # autoUpdate.enable = true; # follow the signed releases (node-install.md, section 7)
 };
@@ -463,13 +461,6 @@ the service, launch agent or scheduled task below). Leave it off on a
 machine someone works at. Watching it live is
 `liveScreen = "view"` (or `"control"`), `galactus-node config --live-screen=view`
 elsewhere. Programs with a window need neither on Linux (D161).
-
-**Windows VM (optional, experimental).** `windowsVm.enable` puts QEMU/KVM,
-UEFI firmware with secure boot keys, swtpm and the virtio drivers on the
-helper's PATH and gives the account `/dev/kvm`, so the node can split off
-part of its capacity into a Windows VM that registers as its own node
-(R7.6, no GPU). You supply the Windows ISO. No VM test covers this, so
-expect rough edges. **(not run)**
 
 ### Other Linux distributions
 

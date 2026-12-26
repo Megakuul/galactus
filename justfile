@@ -17,8 +17,7 @@ dev := if env("IN_NIX_SHELL", "") != "" { "" } else { "nix develop --quiet -c" }
 reenter := if env("IN_NIX_SHELL", "") != "" { "true" } else { "exec nix develop --quiet -c " + just_executable() }
 system := arch() + "-" + replace(os(), "macos", "darwin")
 
-# The three shipped binaries. cmd/galactus-winvm is a debug driver, built by
-# the flake only (packages.x86_64-linux.galactus-winvm).
+# The three shipped binaries.
 bins := "./cmd/galactusd ./cmd/galactus ./cmd/galactus-node"
 
 # List the recipes
