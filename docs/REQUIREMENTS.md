@@ -127,9 +127,9 @@ project.
 - **Proof:** "Make a landing page": three pictures arrive as a question; the
   page looks like the one you picked.
 - **Built:** yes. **Stand-ins:** yes. **For real:** partly:
-  pictures (2026-12-24) and a used-up quota (2026-12-25) yes; going on with a second
-  Google account, a 3D model with generated textures, and a model from the image-to-3D
-  service (nobody has logged in to it yet) no.
+  pictures (2026-12-24), a used-up quota (2026-12-25) and a 3D model with generated
+  views and textures (2026-12-26) yes; going on with a second Google account and a model
+  from the image-to-3D service (nobody has logged in to it yet) no.
 
 ### R1.7 Nothing gets stuck unnoticed
 
