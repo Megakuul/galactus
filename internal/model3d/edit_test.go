@@ -163,11 +163,11 @@ func TestEditLater(t *testing.T) {
 	}
 	// All anew, because the skeleton is bad: what follows is put on the new one.
 	now = now.Add(time.Hour)
-	if m := edit(true); m.Credits != 20 || f.exported != "m of rig-10 <nil>" {
+	if m := edit(true); m.Credits != 20 || f.exported != "m of rig-9 <nil>" {
 		t.Errorf("anew: %d credits, %s", m.Credits, f.exported)
 	}
 	now = now.Add(time.Hour)
-	if m := edit(false, "walk"); m.Credits != 10 || f.exported != "m of rig-10 [retarget-11]" {
+	if m := edit(false, "walk"); m.Credits != 10 || f.exported != "m of rig-9 [retarget-10]" {
 		t.Errorf("after the new one: %d credits, %s", m.Credits, f.exported)
 	}
 
@@ -206,4 +206,59 @@ func TestEditLater(t *testing.T) {
 	if m := broken(); m.State != Done || len(f.edits) != made+1 {
 		t.Errorf("%+v, %v", m, f.edits[made:])
 	}
+}
+
+// Ordering something anew makes nothing useless that has nothing to do with it,
+// and what it paid for before it failed is gone on from.
+func TestEditAgain(t *testing.T) {
+	ctx := t.Context()
+	s, f, set := newService(t)
+	set.limit = 5000
+	now := time.Now()
+	s.Now = func() time.Time { now = now.Add(time.Second); return now }
+	edit := func(file string, e Edit, again bool, state string, credits int) {
+		t.Helper()
+		before, err := s.Status(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m, err := s.StartEdit(ctx, "p", "s", strings.NewReader(file), e, again)
+		if err == nil {
+			m, err = s.Wait(ctx, "p", m.ID, 2*time.Second)
+		}
+		after, _ := s.Status(ctx)
+		if err != nil || m.State != state || after.Spent-before.Spent != credits {
+			t.Errorf("%s %+v: %s for %d credits, not %s for %d: %s %v", file, e, m.State, after.Spent-before.Spent, state, credits, m.Message, err)
+		}
+	}
+	walk, both := Edit{Rig: "biped", Moves: []Move{{Name: "walk"}}}, Edit{Rig: "biped", Moves: []Move{{Name: "walk"}, {Name: "idle"}}}
+	parts := Edit{Parts: "simple"}
+	edit("knight", walk, false, Done, 30)
+	edit("knight", parts, false, Done, 40)
+	edit("knight", parts, true, Done, 40)
+	edit("knight", both, false, Done, 10)
+
+	edit("archer", walk, false, Done, 30)
+	f.breaks = "rig"
+	edit("archer", walk, true, Failed, 0)
+	f.breaks = ""
+	edit("archer", both, false, Done, 10)
+
+	filled := Edit{Parts: "simple", Fill: true}
+	edit("tank", filled, false, Done, 70)
+	first := f.exported
+	f.breaks = "complete"
+	edit("tank", filled, true, Failed, 40)
+	f.breaks = ""
+	edit("tank", filled, false, Done, 30)
+	if f.exported == first {
+		t.Error("the result that was not wanted came back")
+	}
+	edit("tank", filled, false, Done, 0)
+	// The movement fails after a new skeleton.
+	edit("golem", walk, false, Done, 30)
+	f.breaks = "retarget"
+	edit("golem", walk, true, Failed, 20)
+	f.breaks = ""
+	edit("golem", walk, false, Done, 10)
 }

@@ -49,7 +49,9 @@ ten at once. --moves lists the ready-made ones and costs nothing.
 What is paid for is not paid for again for six days: the same command costs
 nothing, and another movement for the same MODEL.glb costs only that movement.
 So give the model as it was, not the result of an earlier edit. If a step
-fails, the steps before it are kept. --again pays for everything anew.
+fails, the steps before it are kept. --again pays for everything
+anew, for a result that came out badly; what you order after it, without
+--again, builds on the newest result.
 
 Code moves what is stiff: a turret, wheels, a door, a gun that recoils. Turn
 their nodes; no skeleton is needed.

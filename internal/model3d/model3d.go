@@ -419,6 +419,16 @@ type want struct {
 	again bool
 }
 
+// is reports whether a model with the same fingerprint is what is wanted. An
+// edit is told by its steps: after one of them was made anew, an earlier result
+// is another thing.
+func (w want) is(m Model) bool {
+	if len(w.steps) == 0 || w.again {
+		return len(w.steps) == 0 || m.State == Running || m.State == Starting
+	}
+	return slices.EqualFunc(w.steps, m.Steps, func(a, b Step) bool { return a.Order == b.Order })
+}
+
 // down is what became of an order that was being placed when Galactus went
 // down. An edit is placed without paying for anything.
 func (m *Model) down() {
@@ -438,12 +448,17 @@ func (s *Service) reserve(ctx context.Context, projectID, sessionID string, w wa
 		return Model{}, err
 	}
 	now, again := s.now(), w.again
+	id, price := core.NewID(), w.price
+	if len(w.steps) > 0 {
+		known(w.steps, all, now, id, again)
+		price = stepsPrice(w.steps)
+	}
 	var same *Model
 	for i, m := range all {
 		switch {
 		case now.Sub(m.CreatedAt) > forgetAll:
 			_ = s.KV.KVDelete(ctx, kvModels, m.ID)
-		case m.Order == w.order && now.Sub(m.CreatedAt) < reuseFor && m.State != Failed && !slices.ContainsFunc(m.Steps, func(st Step) bool { return st.old(now) }):
+		case m.Order == w.order && now.Sub(m.CreatedAt) < reuseFor && m.State != Failed && w.is(m):
 			if same == nil || m.CreatedAt.After(same.CreatedAt) {
 				same = &all[i]
 			}
@@ -457,11 +472,6 @@ func (s *Service) reserve(ctx context.Context, projectID, sessionID string, w wa
 		if same.State == Failed {
 			same = nil
 		}
-	}
-	id, price := core.NewID(), w.price
-	if len(w.steps) > 0 {
-		known(w.steps, all, now, id, again)
-		price = stepsPrice(w.steps)
 	}
 	switch {
 	case same == nil, again && (same.State == Done || same.State == Lost):

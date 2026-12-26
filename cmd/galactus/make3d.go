@@ -293,7 +293,7 @@ func (a *app) collect3D(ctx context.Context, c *client, command string, m wire.M
 // failed3D is what to do after the service has given up on a model.
 var failed3D = map[string]string{
 	"make3d": "It was not charged. Try once more with a clearer picture of the object alone, or build it in code",
-	"edit3d": "That step was not charged, and steps before it are kept: the same command pays only for what is missing. Try it once more at most, or do it in Blender or in code",
+	"edit3d": "That step was not charged, and steps before it are kept: the same command WITHOUT --again goes on from what was paid for last, and pays only for what is missing. Try it once more at most, or do it in Blender or in code",
 }
 
 // make3dPause is how long to wait before asking again.

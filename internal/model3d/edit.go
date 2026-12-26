@@ -178,7 +178,8 @@ func (s *Service) steps(project, sum string, e Edit) []Step {
 // under way, is used once more if it is not too old and was made from the very
 // thing this edit has at that point: a movement belongs to one skeleton, not to
 // any that was ever made for the same model. Everything else gets an order of
-// its own, named after salt; fresh takes nothing from before.
+// its own, named after salt. Fresh orders anew what costs something; the upload
+// is the same file and stays, so that what is built on it stays of use.
 func known(steps []Step, all []Model, now time.Time, salt string, fresh bool) {
 	failed := map[string]bool{} // orders nothing will come of
 	for _, m := range all {
@@ -199,7 +200,7 @@ func known(steps []Step, all []Model, now time.Time, salt string, fresh bool) {
 		var best *Step
 		for _, m := range all {
 			for k, old := range m.Steps {
-				if fresh || old.Key != st.Key || old.From != st.From || old.old(now) || failed[old.Order] ||
+				if fresh && st.Credits > 0 || old.Key != st.Key || old.From != st.From || old.old(now) || failed[old.Order] ||
 					old.Result == "" && m.State != Running && m.State != Starting {
 					continue
 				}
