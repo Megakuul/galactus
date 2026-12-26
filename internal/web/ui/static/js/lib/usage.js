@@ -90,7 +90,7 @@ export function windowPlan(account, now = Date.now(), support = { state: 'yes' }
   if (support.state === 'no') return { offer: false, text: `Galactus does not start 5-hour windows here. ${gapText(support)}`, status: null };
   const cost = WINDOW_COST[a.provider];
   if (!cost) return { offer: false, text: '', status: null };
-  const text = `Starts the next window when the last one ends, so the reset comes sooner when you need it. With several accounts the resets are spread. Costs one tiny request up to five times a day (${cost}), which counts towards the plan.`;
+  const text = `Starts the next window when the last one ends, so the reset comes sooner when you need it. With several accounts the resets are spread. Costs one tiny request up to five times a day (${cost}), which counts towards the plan.${a.provider === 'codex' ? ' OpenAI’s terms do not mention starting a window early; they forbid circumventing rate limits.' : ''}`;
   const at = (t) => (isZeroTime(t) ? 0 : new Date(t).getTime());
   let status = null;
   if (a.keep_window && !a.disabled) {

@@ -58,7 +58,8 @@ test('the card says how the windows are planned and what it costs', () => {
   const gap = { state: 'no', reason: 'terms', why: 'Google does not support it.', instead: 'Claude has it.' };
   assert.match(windowPlan(acc('antigravity'), now, gap).text, /windows here\. Google does not support it\. Claude has it\.$/);
   assert.match(windowPlan(acc('claude'), now).text, /600 tokens/);
-  assert.match(windowPlan(acc('codex'), now).text, /11,000 tokens/);
+  assert.match(windowPlan(acc('codex'), now).text, /11,000 tokens.*OpenAI’s terms/);
+  assert.doesNotMatch(windowPlan(acc('claude'), now).text, /OpenAI/);
   assert.equal(windowPlan(acc('codex'), now).status, null);
   assert.equal(windowPlan(acc('codex', { window_resets: at(240), window_started: at(-60) }), now).status.kind, 'started');
   // The user's own turn began this one.

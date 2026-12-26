@@ -247,6 +247,9 @@ anything; **Keep the 5-hour window running** on the account's card turns it off.
   once the provider's own numbers show it, or what went wrong.
 - **Nothing is sent** while a window or a turn is running, while the week is used
   up, or for a plan without a 5-hour limit (Claude Ultra, ChatGPT Pro).
+- **Codex and OpenAI's terms:** they do not mention starting a window early, but
+  forbid circumventing rate limits. The weekly limit stays as it is. If you do not
+  want the small risk, turn the switch off.
 - **Not for Antigravity:** Google does not support automatic requests on personal
   plans and may lock the account. Claude and Codex accounts have it.
 
