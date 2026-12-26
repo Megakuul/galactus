@@ -9,7 +9,9 @@ import (
 
 // A session acts for the user who started it. It sees and uses the nodes,
 // model accounts and clusters that user may use and no others; a session without a
-// user (Deps.Access nil, or started by the installation itself) sees all.
+// user (Deps.Access nil, or started by the installation itself) sees all. While
+// it works on what somebody else wrote, that user has to be allowed as well
+// (core.SessionMayUse).
 
 // actor is the user the session works for, "" for none.
 func (ss *session) actor(ctx context.Context) string {
@@ -20,8 +22,15 @@ func (ss *session) actor(ctx context.Context) string {
 }
 
 func (ss *session) mayUse(ctx context.Context, kind, id string) bool {
-	user := ss.actor(ctx)
-	return user == "" || ss.srv.deps.Access.MayUse(ctx, user, kind, id)
+	a := ss.srv.deps.Access
+	if a == nil {
+		return true
+	}
+	if kind == core.KindAccount {
+		// It runs on one of its user's anyway, whoever writes.
+		return a.MayUse(ctx, ss.actor(ctx), kind, id)
+	}
+	return core.SessionMayUse(ctx, a, ss.s.ID, kind, id)
 }
 
 // nodes is the fleet as this session may see it. Placing jobs is restricted

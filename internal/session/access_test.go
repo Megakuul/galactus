@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/megakuul/galactus/internal/config"
 	"github.com/megakuul/galactus/internal/core"
@@ -14,6 +15,7 @@ type fakeAccess struct {
 	mu       sync.Mutex
 	may      map[string]bool // "user kind id"
 	sessions map[string]string
+	writers  map[string]string
 }
 
 func (f *fakeAccess) MayUse(_ context.Context, userID, kind, id string) bool {
@@ -32,6 +34,20 @@ func (f *fakeAccess) BindSession(_ context.Context, sessionID, userID string) er
 	if userID != "" {
 		f.sessions[sessionID] = userID
 	}
+	return nil
+}
+func (f *fakeAccess) SessionWriter(_ context.Context, sessionID string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.writers[sessionID]
+}
+func (f *fakeAccess) WroteTo(_ context.Context, sessionID, userID string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.writers == nil {
+		f.writers = map[string]string{}
+	}
+	f.writers[sessionID] = userID
 	return nil
 }
 func (f *fakeAccess) Own(context.Context, string, string, string) error { return nil }
@@ -82,4 +98,67 @@ func TestSessionsAreScopedToTheirUser(t *testing.T) {
 	if _, err := h.m.Start(ctx, core.StartSession{ProjectID: "p1", AccountID: "claude-a", Prompt: "say:x"}); err != nil {
 		t.Fatalf("a session of the installation itself: %v", err)
 	}
+}
+
+// What bounds a session is who wrote to it last: with a message, with the
+// answer to a question, and through a session it started.
+func TestSessionIsBoundToWhoWrote(t *testing.T) {
+	requireGit(t)
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	acc := &fakeAccess{sessions: map[string]string{}, may: map[string]bool{}}
+	for _, u := range []string{"ann", "bob"} {
+		acc.may[u+" project p1"], acc.may[u+" account claude-a"] = true, true
+	}
+	h.m.deps.Access = acc
+	ann, bob := core.WithActor(ctx, "ann"), core.WithActor(ctx, "bob")
+	s, err := h.m.Start(ann, core.StartSession{ProjectID: "p1", AccountID: "claude-a", Prompt: "say:one"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := func(what, session, user string) {
+		t.Helper()
+		h.waitState(session, core.SessionIdle)
+		if got := acc.SessionWriter(ctx, session); got != user || acc.SessionActor(ctx, session) != "ann" {
+			t.Errorf("%s: %q wrote to %q's session, want %q", what, got, acc.SessionActor(ctx, session), user)
+		}
+	}
+	send := func(c context.Context, text string) {
+		t.Helper()
+		if err := h.m.Send(c, s.ID, "say:"+text); err != nil {
+			t.Fatal(err)
+		}
+		h.waitEvent(s.ID, 0, core.EventAssistant, text)
+	}
+	want("the start", s.ID, "ann")
+	send(bob, "two")
+	want("a message", s.ID, "bob")
+	d, err := h.m.StartDelegate(ctx, s.ID, core.StartSession{Title: "x", Prompt: "say:delegated"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want("what the session delegates", d.ID, "bob")
+	h.shutdown(h.m)
+	h.open()
+	h.m.deps.Access = acc
+	send(ann, "three")
+	want("her own", s.ID, "ann")
+	q, err := h.inbox.Ask(ctx, core.Question{SessionID: s.ID, ProjectID: "p1", Text: "Deploy?"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.inbox.mu.Lock()
+	q.Answered, q.Answer, q.AnsweredAt, q.AnsweredBy = true, "yes", time.Now(), "bob"
+	h.inbox.qs[q.ID] = q
+	h.inbox.mu.Unlock()
+	if err := h.m.AnswerRead(ctx, s.ID, q.ID); err != nil {
+		t.Fatal(err)
+	}
+	want("an answer the agent fetches", s.ID, "bob")
+	send(ann, "four")
+	want("her own again", s.ID, "ann")
+	if ok, err := h.m.nudge(ctx, h.waitState(s.ID, core.SessionIdle), message{Text: "say:five", Answer: true, By: "bob"}); !ok || err != nil {
+		t.Fatalf("%v, %v", ok, err)
+	}
+	h.waitEvent(s.ID, 0, core.EventAssistant, "five")
+	want("an answer that is sent", s.ID, "bob")
 }

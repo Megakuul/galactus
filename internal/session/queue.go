@@ -215,6 +215,9 @@ func (r *run) next() (message, *turn, bool) {
 		r.kick()
 		return message{}, nil, false
 	}
+	if msg.Answer && msg.By != "" {
+		r.meta.Prompter = msg.By
+	}
 	if !msg.Auto {
 		// Prompts of Galactus's own continue what somebody asked for.
 		r.meta.Prompter = msg.By

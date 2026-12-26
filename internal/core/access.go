@@ -26,10 +26,24 @@ type Access interface {
 	MayUse(ctx context.Context, userID, kind, id string) bool
 	// SessionActor returns the user a session works for, "" for none.
 	SessionActor(ctx context.Context, sessionID string) string
+	// SessionWriter returns the user whose words the session is working on,
+	// "" for nobody in particular. It may deploy, spend and use machines only
+	// where this user may as well (SessionMayUse).
+	SessionWriter(ctx context.Context, sessionID string) string
+	// WroteTo records that user.
+	WroteTo(ctx context.Context, sessionID, userID string) error
 	// BindSession records the user a new session works for.
 	BindSession(ctx context.Context, sessionID, userID string) error
 	// Own makes the user the owner of something they just created.
 	Own(ctx context.Context, kind, id, userID string) error
+}
+
+// SessionMayUse reports whether a session may use the thing now: the user it
+// works for may, and so may whoever wrote what it is working on. Otherwise
+// somebody could write into the session of an administrator what they may not
+// do themselves.
+func SessionMayUse(ctx context.Context, a Access, sessionID, kind, id string) bool {
+	return a.MayUse(ctx, a.SessionActor(ctx, sessionID), kind, id) && a.MayUse(ctx, a.SessionWriter(ctx, sessionID), kind, id)
 }
 
 type actorKey struct{}

@@ -69,13 +69,20 @@ func gitConfigText(id core.GitIdentity, signProgram string) string {
 	return b.String()
 }
 
-// placeGitConfig writes the identity of the user the session works for now.
+// placeGitConfig writes the identity of the user the session works for now,
+// and records them as the one whose rights bound it (core.SessionMayUse).
 func (r *run) placeGitConfig() error {
 	r.gitMu.Lock()
 	defer r.gitMu.Unlock()
 	r.mu.Lock()
 	user := r.prompterLocked()
 	r.mu.Unlock()
+	if acc := r.m.deps.Access; acc != nil {
+		// Before the agent reads what they wrote.
+		if err := acc.WroteTo(context.Background(), r.id, user); err != nil {
+			r.m.log.Error("session: who wrote to it could not be stored", "session", r.id, "err", err)
+		}
+	}
 	ro := filepath.Join(r.base, "ro")
 	program := filepath.Join(ro, "bin", GitSignProgram)
 	if _, err := os.Lstat(program); errors.Is(err, os.ErrNotExist) {

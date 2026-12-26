@@ -1022,6 +1022,8 @@ type Question struct {
 	Answered   bool      `json:"answered"`
 	AskedAt    time.Time `json:"asked_at"`
 	AnsweredAt time.Time `json:"answered_at"`
+	// AnsweredBy is the user who answered, "" for the installation (Discord).
+	AnsweredBy string `json:"answered_by,omitempty"`
 	// Images are pictures shown with the question (internal/attach). With
 	// Options there is one for each, in the same order.
 	Images []Attachment `json:"images,omitempty"`

@@ -1129,6 +1129,23 @@ func (m *Manager) changeMeta(ctx context.Context, id string, change func(*sessio
 // AnswerRead records that the session's agent got the answer to a question
 // itself, so that it is not sent to it.
 func (m *Manager) AnswerRead(ctx context.Context, sessionID, questionID string) error {
+	if m.deps.Inbox == nil {
+	} else if q, err := m.deps.Inbox.Get(ctx, questionID); err != nil {
+		return err
+	} else if r := m.lookup(sessionID); r != nil && q.AnsweredBy != "" {
+		<-r.ready
+		r.mu.Lock()
+		changed := r.err == nil && r.meta.Prompter != q.AnsweredBy
+		if changed {
+			r.meta.Prompter = q.AnsweredBy // from here on it does what they said
+		}
+		r.mu.Unlock()
+		if changed {
+			if err := r.placeGitConfig(); err != nil {
+				return err
+			}
+		}
+	}
 	return m.changeMeta(ctx, sessionID, func(meta *sessionMeta) { meta.answerRead(questionID) })
 }
 
@@ -1159,6 +1176,9 @@ func (m *Manager) nudge(ctx context.Context, s core.Session, msg message) (bool,
 func (m *Manager) sendAnswers(ctx context.Context, s core.Session, st standing) error {
 	var b strings.Builder
 	b.WriteString("The user answered:\n\n")
+	// What one user answered, with their rights; the rest comes next.
+	by := st.answers[0].AnsweredBy
+	st.answers = slices.DeleteFunc(slices.Clone(st.answers), func(q core.Question) bool { return q.AnsweredBy != by })
 	for _, q := range st.answers {
 		fmt.Fprintf(&b, "Question %s: %s\n\nAnswer: %s\n\n", q.ID, q.Text, q.Answer)
 		if i := slices.Index(q.Options, q.Answer); i >= 0 && i < len(q.Images) {
@@ -1166,7 +1186,7 @@ func (m *Manager) sendAnswers(ctx context.Context, s core.Session, st standing) 
 		}
 	}
 	b.WriteString("Act on this now: carry out what waited for it, and whatever else is still open in this session, then deliver it.")
-	sent, err := m.nudge(ctx, s, message{Text: b.String(), Answer: true})
+	sent, err := m.nudge(ctx, s, message{Text: b.String(), Answer: true, By: by})
 	if !sent || err != nil {
 		return err
 	}

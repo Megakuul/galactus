@@ -251,6 +251,7 @@ const (
 	nsInvites  = "invites"
 	nsShares   = "shares"
 	nsSessions = "session-users"
+	nsWriters  = "session-writers"
 
 	// InviteTTL is how long an invitation can be redeemed.
 	InviteTTL = 7 * 24 * time.Hour
@@ -273,6 +274,7 @@ type Service struct {
 	users    map[string]User
 	shares   map[string]Share  // "kind/id"
 	sessions map[string]string // session ID -> user ID
+	writers  map[string]string // the same, see SessionWriter
 	onShares []func()
 }
 
@@ -311,7 +313,7 @@ func (s *Service) load(ctx context.Context) error {
 	if s.loaded {
 		return nil
 	}
-	users, shares, sessions := map[string]User{}, map[string]Share{}, map[string]string{}
+	users, shares, sessions, writers := map[string]User{}, map[string]Share{}, map[string]string{}, map[string]string{}
 	raw, err := s.kv.KVList(ctx, nsUsers)
 	if err != nil {
 		return err
@@ -339,7 +341,13 @@ func (s *Service) load(ctx context.Context) error {
 	for k, v := range raw {
 		sessions[k] = string(v)
 	}
-	s.users, s.shares, s.sessions, s.loaded = users, shares, sessions, true
+	if raw, err = s.kv.KVList(ctx, nsWriters); err != nil {
+		return err
+	}
+	for k, v := range raw {
+		writers[k] = string(v)
+	}
+	s.users, s.shares, s.sessions, s.writers, s.loaded = users, shares, sessions, writers, true
 	return nil
 }
 
@@ -939,8 +947,10 @@ func (s *Service) ForgetSession(ctx context.Context, sessionID string) {
 		return
 	}
 	_ = s.kv.KVDelete(ctx, nsSessions, sessionID)
+	_ = s.kv.KVDelete(ctx, nsWriters, sessionID)
 	s.mu.Lock()
 	delete(s.sessions, sessionID)
+	delete(s.writers, sessionID)
 	s.mu.Unlock()
 }
 
@@ -967,6 +977,32 @@ func (s *Service) SessionActor(ctx context.Context, sessionID string) string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.sessions[sessionID]
+}
+
+// SessionWriter implements core.Access.
+func (s *Service) SessionWriter(ctx context.Context, sessionID string) string {
+	if s.load(ctx) != nil {
+		return ""
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.writers[sessionID]
+}
+
+// WroteTo implements core.Access. It holds at once, also when storing it for
+// after a restart fails.
+func (s *Service) WroteTo(ctx context.Context, sessionID, userID string) error {
+	if err := s.load(ctx); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	same := s.writers[sessionID] == userID
+	s.writers[sessionID] = userID
+	s.mu.Unlock()
+	if same {
+		return nil
+	}
+	return s.kv.KVPut(ctx, nsWriters, sessionID, []byte(userID))
 }
 
 // BindSession implements core.Access.

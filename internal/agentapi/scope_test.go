@@ -28,12 +28,14 @@ func (scopeNodes) Get(_ context.Context, idOrName string) (core.Node, error) {
 }
 func (scopeNodes) Screenshot(context.Context, string) ([]byte, error) { return []byte("png"), nil }
 
-type scopeAccess struct{ actor string }
+type scopeAccess struct{ actor, writer string }
 
 func (a scopeAccess) MayUse(_ context.Context, userID, kind, id string) bool {
-	return userID == "" || (kind == core.KindNode && id == "n1")
+	return userID == "" || userID == "admin" || (kind == core.KindNode && id == "n1")
 }
 func (a scopeAccess) SessionActor(context.Context, string) string     { return a.actor }
+func (a scopeAccess) SessionWriter(context.Context, string) string    { return a.writer }
+func (scopeAccess) WroteTo(context.Context, string, string) error     { return nil }
 func (scopeAccess) BindSession(context.Context, string, string) error { return nil }
 func (scopeAccess) Own(context.Context, string, string, string) error { return nil }
 
@@ -72,19 +74,27 @@ func TestDeployingTakesTheRight(t *testing.T) {
 		"deployments": (*session).handleDeployments, "deployment": (*session).handleDeployment, "logs": (*session).handleDeploymentLogs,
 		"backups": (*session).handleBackups, "backup": (*session).handleBackup,
 	}
-	run := func(actor, name string) *httptest.ResponseRecorder {
-		ss := &session{srv: &Server{deps: Deps{Deployments: noClusters{}, Access: scopeAccess{actor: actor}}}, s: core.Session{ID: "s1", ProjectID: "p1"}}
+	run := func(actor, writer, name string) *httptest.ResponseRecorder {
+		ss := &session{srv: &Server{deps: Deps{Deployments: noClusters{}, Access: scopeAccess{actor: actor, writer: writer}}}, s: core.Session{ID: "s1", ProjectID: "p1"}}
 		w := httptest.NewRecorder()
 		calls[name](ss, w, httptest.NewRequest("POST", "/", strings.NewReader(`{"cluster":"prod"}`)))
 		return w
 	}
 	for name := range calls {
-		if w := run("bob", name); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "ask an administrator or maintainer") {
-			t.Errorf("%s: %d %s", name, w.Code, w.Body)
+		// Bob's own session, and what Bob wrote into another one.
+		for _, whose := range []string{"bob", "admin", ""} {
+			if w := run(whose, "bob", name); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "ask an administrator or maintainer") {
+				t.Errorf("%s in the session of %q: %d %s", name, whose, w.Code, w.Body)
+			}
+		}
+		if w := run("bob", "admin", name); w.Code != http.StatusForbidden {
+			t.Errorf("%s in bob's session: %d %s", name, w.Code, w.Body)
 		}
 	}
-	if w := run("", "clusters"); w.Code != http.StatusOK {
-		t.Errorf("without a user: %d %s", w.Code, w.Body)
+	for _, whose := range []string{"", "admin"} {
+		if w := run(whose, whose, "clusters"); w.Code != http.StatusOK {
+			t.Errorf("for %q: %d %s", whose, w.Code, w.Body)
+		}
 	}
 }
 

@@ -696,6 +696,16 @@ func (i *fakeInbox) Ideas(context.Context, string, bool) ([]core.Idea, error) {
 	return append([]core.Idea{{ID: "i1", ProjectID: "p1", Text: "a dark mode", CreatedAt: time.Now()}}, append(slices.Clone(i.ideas), i.added...)...), nil
 }
 
+func (i *fakeInbox) Get(_ context.Context, id string) (core.Question, error) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	q, ok := i.qs[id]
+	if !ok {
+		return q, core.ErrNotFound
+	}
+	return q, nil
+}
+
 func (i *fakeInbox) all() []core.Question {
 	i.mu.Lock()
 	defer i.mu.Unlock()

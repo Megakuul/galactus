@@ -296,7 +296,7 @@ const (
 	eventCols    = "session_id, seq, time, kind, data"
 	nodeCols     = "id, name, online, last_seen, capabilities, limits, load, enrolled_at, helper_version"
 	jobCols      = "id, node_id, project_id, session_id, argv, state, exit, created_at, ended_at, detach, detail"
-	questionCols = "id, project_id, session_id, text, options, answer, answered, asked_at, answered_at, images, option_notes, recommended, details"
+	questionCols = "id, project_id, session_id, text, options, answer, answered, asked_at, answered_at, images, option_notes, recommended, details, answered_by"
 	ideaCols     = "id, project_id, text, source, created_at, session_id, user_id, hold, auto, priority, files, done"
 
 	// Open questions are an inbox: oldest first. The full list is history:
@@ -1096,7 +1096,7 @@ func (s *Store) PutQuestion(ctx context.Context, q core.Question) error {
 		return e.err
 	}
 	_, err := s.exec(ctx, s.putQuestion, "put question",
-		q.ID, q.ProjectID, q.SessionID, q.Text, opts, q.Answer, boolInt(q.Answered), asked, answered, images, notes, q.Recommended, q.Details)
+		q.ID, q.ProjectID, q.SessionID, q.Text, opts, q.Answer, boolInt(q.Answered), asked, answered, images, notes, q.Recommended, q.Details, q.AnsweredBy)
 	return err
 }
 
@@ -1104,7 +1104,7 @@ func scanQuestion(r scanner) (core.Question, error) {
 	var q core.Question
 	var opts, images, notes string
 	var asked, answered sql.NullInt64
-	if err := r.Scan(&q.ID, &q.ProjectID, &q.SessionID, &q.Text, &opts, &q.Answer, &q.Answered, &asked, &answered, &images, &notes, &q.Recommended, &q.Details); err != nil {
+	if err := r.Scan(&q.ID, &q.ProjectID, &q.SessionID, &q.Text, &opts, &q.Answer, &q.Answered, &asked, &answered, &images, &notes, &q.Recommended, &q.Details, &q.AnsweredBy); err != nil {
 		return q, wrapScan(err)
 	}
 	q.AskedAt = decTime(asked)
