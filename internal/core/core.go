@@ -685,6 +685,9 @@ type HandoffTarget struct {
 	// empty Effort keeps the current one only if the model is kept too.
 	Model  string `json:"model"`
 	Effort string `json:"effort"`
+	// Check is set when Galactus hands a session over by itself, because its
+	// agent may not be told to go on: what is left to do. Not for the API.
+	Check string `json:"check,omitempty"`
 }
 
 // Terminal is an interactive PTY attached to a process.

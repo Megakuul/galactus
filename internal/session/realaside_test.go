@@ -40,14 +40,11 @@ func (p plainTree) Checkout(_ context.Context, _, sessionID string) (string, str
 	return dir, "galactus/" + sessionID, cmd.Run()
 }
 
-func TestRealAside(t *testing.T) {
+// realCLI is a harness with one real CLI and the login of GALACTUS_REAL_HOME.
+func realCLI(t *testing.T) (*harness, core.AgentKind) {
 	kind, home := core.AgentKind(os.Getenv("GALACTUS_REAL_KIND")), os.Getenv("GALACTUS_REAL_HOME")
 	if kind == "" || home == "" {
 		t.Skip("needs GALACTUS_REAL_KIND and GALACTUS_REAL_HOME")
-	}
-	picture, err := os.ReadFile(os.Getenv("GALACTUS_REAL_PICTURE")) // of a red circle
-	if err != nil {
-		t.Fatal(err)
 	}
 	h := newHarness(t, config.Sandbox{Disabled: os.Getenv("GALACTUS_REAL_NO_SANDBOX") != ""})
 	h.shutdown(h.m)
@@ -87,6 +84,49 @@ func TestRealAside(t *testing.T) {
 		}
 	}
 	h.open()
+	return h, kind
+}
+
+// TestRealStandIn: an Antigravity session (a stand-in for the CLI) stopped
+// with nothing done; the real one looks at it, takes it over and does it.
+func TestRealStandIn(t *testing.T) {
+	h, kind := realCLI(t)
+	if kind == core.AgentAntigravity {
+		t.Skip("it may not work unattended")
+	}
+	h.followUps()
+	h.projects.standIn = string(kind)
+	h.projects.only = []string{"agy-a", "codex-a"}
+	s := h.antigravity("say:I_will_do_that_later.\n\nWrite the word pelican into a new file bird.txt in the working directory. Nothing else is needed: no commit, no delivery, no tests.")
+	h.lookedAt(s.ID)
+	meta, err := h.m.loadMeta(t.Context(), s.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if meta.Follow != nil && meta.Follow.Look != nil {
+		t.Logf("found: %+v", *meta.Follow.Look)
+	}
+	file := filepath.Join(h.projects.dir(s.ID), "bird.txt")
+	for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(time.Second) {
+		if b, err := os.ReadFile(file); err == nil && strings.Contains(string(b), "pelican") {
+			break
+		}
+		if time.Now().After(deadline) {
+			all, _ := h.m.List(t.Context(), "p1")
+			for _, x := range all {
+				t.Log(h.dump(x.ID))
+			}
+			t.Fatal("nobody finished it")
+		}
+	}
+}
+
+func TestRealAside(t *testing.T) {
+	h, kind := realCLI(t)
+	picture, err := os.ReadFile(os.Getenv("GALACTUS_REAL_PICTURE")) // of a red circle
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	s := h.start(core.StartSession{Agent: kind, Model: os.Getenv("GALACTUS_REAL_MODEL"), Prompt: "Remember the word pelican. Then run `sleep 40` in the shell, wait until it ends, and answer with the word READY only."})
 	deadline := time.Now().Add(time.Minute)

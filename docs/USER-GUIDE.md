@@ -690,8 +690,21 @@ gets stuck unnoticed:
   question about it, with what is left. "Leave it as it is" ends the matter.
 
 A turn you interrupted, a paused session and one at its usage limit are left
-alone. Antigravity's provider does not allow turns nobody asked for, so there
-you only get the question, also when it stopped with work not delivered. The checks use allowance of the session's account.
+alone. The checks use allowance of the session's account.
+
+Google does not support requests nobody made on its personal plans, so an
+Antigravity session is not told anything. A Claude or Codex account looks at it
+instead, without changing anything:
+
+- If everything is there, nothing happens.
+- If something is left, that account takes the session over, like a handoff, and
+  finishes it. The new session says why.
+- If it waits for a decision of yours, you get it as a question.
+
+Who does that is set in the project's settings under **Work that starts by
+itself**. With **Nobody**, or when the project is limited to accounts that cannot
+do it, you get a question when the session stopped with work not delivered.
+
 **Settings > Follow-up** switches them off, changes the wait and lists what is
 open; the side panel of a session says what happens next with it.
 

@@ -190,7 +190,7 @@ function standInField({ value, onchange }) {
   el.paint = (agent) => {
     const s = support(data.meta.value?.agent_features, agent, 'unattended');
     el.hidden = s.state === 'yes';
-    why.textContent = `${agentLabel(agent)} may not begin work on its own: ${s.why || ''} Choose who works on the ideas of this project instead.`;
+    why.textContent = `${agentLabel(agent)} may not begin work on its own: ${s.why || ''} Choose who starts the ideas of this project instead, and who looks at a session that stopped too early and finishes it if something is left.`;
   };
   return el;
 }

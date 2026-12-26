@@ -138,8 +138,10 @@ project.
 - **Behaves:** A session at rest is told to compare what you asked for with
   what is there. "Done" does not count while Galactus sees undelivered work.
   After three tries you are asked. Sessions whose background work never ends
-  are checked too; Antigravity may not be told to go on, so you are asked at
-  once.
+  are checked too. Antigravity may not be told to go on: a Claude or Codex
+  account looks at its session without changing anything, takes it over if
+  something is left, and asks you what only you can decide (D167). Without
+  such an account you are asked at once.
 - **Proof:** An agent says "done" but its commits are not on main: it is told
   so, and delivers them.
 - **Built:** yes. **Stand-ins:** yes. **For real:** partly: checks seen, the
@@ -182,8 +184,8 @@ project.
 - **Behaves:** A small window answers from a branch of the conversation; the
   session does not notice.
 - **Proof:** "Why did you choose SQLite?" is answered while the build runs.
-- **Built:** yes. **Stand-ins:** yes. **For real:** the way the real Codex and
-  Antigravity are asked was tried, not a side question in the console.
+- **Built:** yes. **Stand-ins:** yes. **For real:** partly: the real Codex and
+  Antigravity answered with a picture in the middle of a turn; not seen in the console.
 - **Note:** Pictures and files can be attached. Antigravity's CLI cannot branch:
   a new conversation reads Galactus's record of the session (D167).
 

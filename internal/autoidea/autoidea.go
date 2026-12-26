@@ -331,7 +331,7 @@ func (s *Service) plan(ctx context.Context, set core.AutoIdeaSettings) (plan, er
 				if agents = usageprobe.StandIns(project); len(agents) > 0 {
 					it.StandIn = fmt.Sprintf("with %s, because %s", usageprobe.Names(agents), why)
 				}
-				if reason := noStandIn(project, agents, accounts); reason != "" {
+				if reason := usageprobe.NoStandIn(project, agents, accounts); reason != "" {
 					it.StandIn = ""
 					mark(core.AutoIdeaBlocked, why+"; "+reason, time.Time{})
 					break
@@ -395,20 +395,6 @@ func agentOf(p core.Project) core.AgentKind {
 		return core.AgentClaude // as the session manager does
 	}
 	return p.DefaultAgent
-}
-
-// noStandIn returns why none of agents can do the project's work whatever the
-// capacity, naming the setting that would let one, or "".
-func noStandIn(p core.Project, agents []core.AgentKind, accounts []core.Account) string {
-	if len(agents) == 0 {
-		return "choose who does it instead under “Work that starts by itself” in the project's settings"
-	}
-	if p.Isolated && !slices.ContainsFunc(accounts, func(a core.Account) bool {
-		return slices.Contains(agents, a.Provider) && p.AllowsAccount(a.ID)
-	}) {
-		return "a " + usageprobe.Names(agents) + " account could do it, but the project is limited to other accounts; add one under Isolation in the project's settings"
-	}
-	return ""
 }
 
 // refused returns why the idea may not start by itself whatever the

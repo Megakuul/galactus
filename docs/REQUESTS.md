@@ -36,11 +36,11 @@ piece of work of its own.
 5. [b] **Updates for older cluster servers** (R10.11): Galactus turns them on by itself,
    one server after the other, and stops when one took its version back; its card has a
    button to try again (D152). Tried on virtual servers only.
-6. [~] **Codex and Antigravity as full as Claude Code** (asked on 2026-12-26). Done: the
+6. [b] **Codex and Antigravity as full as Claude Code** (asked on 2026-12-26). Done: the
    comparison (`AGENTS-COMPARED.md`, also in the console), side questions everywhere and with files (R1.11), ideas in Antigravity
-   projects by a Claude or Codex account, edits held back before the brief, skills in
-   Antigravity (D167). Missing: the check of stopped Antigravity sessions by such an
-   account (R1.7). Found on the way: Codex 0.179.0 makes pictures itself, which
+   projects by a Claude or Codex account, which also checks stopped Antigravity sessions
+   and finishes them (R1.7), edits held back before the brief, skills in
+   Antigravity (D167). Found on the way: Codex 0.179.0 makes pictures itself, which
    `galactus imagine` does not use yet.
 7. [ ] **Antigravity's settings per session** (R4.1); needs a look at where the real
    CLI keeps its login.

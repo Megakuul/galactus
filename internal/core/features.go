@@ -107,7 +107,7 @@ func AgentFeatures() []AgentFeature {
 			no(GapOpen, "Its sessions share the settings folder of their account, so one can change it for the others.", "Use a Google account for one project only if that matters (project settings, Isolation).")),
 		feature(FeatureUnattended, "Ideas that start by themselves", yes, yes, no(GapTerms, unattended, standIn)),
 		feature("follow_up", "A session that stopped too early is checked and goes on", yes, yes,
-			partly(GapTerms, unattended, "You are asked how it goes on.")),
+			partly(GapTerms, unattended, "A Claude or Codex account looks at it and takes it over if something is left, if the project allows one (project settings, “Work that starts by itself”). Otherwise you are asked.")),
 		feature(FeatureWindows, "The next 5-hour window starts by itself", yes, yes,
 			no(GapTerms, unattended, "Claude and Codex accounts have it. Here a window starts when you use the account.")),
 		feature("usage", "Usage is read while a turn runs, so that “Keep free for me” can stop it", yes, yes,

@@ -1126,7 +1126,7 @@ func (s *Server) handoffSession(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in, false) {
 		return
 	}
-	in.Model, in.Effort = strings.TrimSpace(in.Model), strings.TrimSpace(in.Effort)
+	in.Model, in.Effort, in.Check = strings.TrimSpace(in.Model), strings.TrimSpace(in.Effort), ""
 	if in.AccountID == "" && in.Model == "" && in.Effort == "" {
 		httpError(w, http.StatusBadRequest, "account_id, model or effort is required")
 		return

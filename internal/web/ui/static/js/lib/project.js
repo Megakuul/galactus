@@ -25,7 +25,7 @@ export const STAND_INS = [
   { id: 'auto', label: 'Claude or Codex', hint: 'Whichever account has the most left.' },
   { id: 'claude', label: 'Claude', hint: 'Only a Claude account.' },
   { id: 'codex', label: 'Codex', hint: 'Only a Codex account.' },
-  { id: 'off', label: 'Nobody', hint: 'Ideas wait until you start them.' },
+  { id: 'off', label: 'Nobody', hint: 'Ideas wait until you start them. You are asked about a session that stopped too early.' },
 ];
 export const standInOf = (value) => value || 'auto';
 

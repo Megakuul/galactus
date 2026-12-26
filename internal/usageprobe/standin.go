@@ -37,3 +37,17 @@ func Names(kinds []core.AgentKind) string {
 	}
 	return strings.Join(out, " or ")
 }
+
+// NoStandIn returns why none of agents can do the project's work whatever the
+// capacity, naming the setting that would let one, or "".
+func NoStandIn(p core.Project, agents []core.AgentKind, accounts []core.Account) string {
+	if len(agents) == 0 {
+		return "choose who does it instead under “Work that starts by itself” in the project's settings"
+	}
+	if p.Isolated && !slices.ContainsFunc(accounts, func(a core.Account) bool {
+		return slices.Contains(agents, a.Provider) && p.AllowsAccount(a.ID)
+	}) {
+		return "a " + Names(agents) + " account could do it, but the project is limited to other accounts; add one under Isolation in the project's settings"
+	}
+	return ""
+}
