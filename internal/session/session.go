@@ -269,6 +269,7 @@ type Manager struct {
 	cleanup    *cleanup
 	follow     *followUps
 	disks      *storage.Disks
+	capacity   *capacity
 
 	stop chan struct{}
 	wg   sync.WaitGroup
@@ -311,6 +312,7 @@ func New(cfg config.Config, deps Deps) (*Manager, error) {
 		cleanup:      newCleanup(cfg.SessionsDir()),
 		follow:       newFollowUps(),
 		disks:        storage.New(cfg.DataDir, cfg.DisksDir),
+		capacity:     newCapacity(),
 		probes:       probes{attempts: map[string]time.Time{}, infoAttempts: map[string]time.Time{}, busy: map[string]chan struct{}{}},
 		logins:       logins{locks: map[string]chan struct{}{}, unsure: map[string]time.Time{}, renewing: map[string]bool{}},
 		limits:       limits{proving: map[string]proof{}, lifted: map[string]time.Time{}},
@@ -364,6 +366,10 @@ func New(cfg config.Config, deps Deps) (*Manager, error) {
 			log.Warn("session: tools agents expect are not on the PATH inside the sandbox; add them to galactusd's PATH or set GALACTUS_SANDBOX_PATH",
 				"missing", strings.Join(missing, " "), "path", sb.Path())
 		}
+	}
+	if serverPoll > 0 {
+		m.wg.Add(1)
+		go m.watchServer(serverPoll)
 	}
 	pending, err := m.recover(context.Background())
 	if err != nil {
@@ -533,7 +539,9 @@ func (m *Manager) Get(ctx context.Context, id string) (core.Session, error) {
 }
 
 func (m *Manager) List(ctx context.Context, projectID string) ([]core.Session, error) {
-	return m.deps.Store.ListSessions(ctx, projectID)
+	all, err := m.deps.Store.ListSessions(ctx, projectID)
+	m.capacity.mark(all)
+	return all, err
 }
 
 func (m *Manager) Events(ctx context.Context, sessionID string, after int64, limit int) ([]core.Event, error) {
@@ -898,7 +906,7 @@ func (m *Manager) Interrupt(ctx context.Context, sessionID string) error {
 		_, err := m.deps.Store.GetSession(ctx, sessionID)
 		return err
 	}
-	if <-r.ready; r.err == nil && r.dropContinuing(false) {
+	if <-r.ready; r.err == nil && (r.dropContinuing(false) || r.stopWaiting()) {
 		return nil
 	}
 	return r.interrupt(ctx, false)
@@ -1112,6 +1120,7 @@ func (m *Manager) forget(r *run) {
 		delete(m.runs, r.id)
 	}
 	m.mu.Unlock()
+	m.capacity.forget(r)
 }
 
 // ------------------------------------------------------------- persistence

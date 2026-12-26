@@ -1,0 +1,188 @@
+package session
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/megakuul/galactus/internal/config"
+	"github.com/megakuul/galactus/internal/core"
+)
+
+const gib = 1 << 30
+
+// withServer runs a test on a server that has available left.
+func withServer(t *testing.T, available uint64) (*harness, func(hostState)) {
+	t.Helper()
+	old := serverPoll
+	serverPoll = 50 * time.Millisecond
+	t.Cleanup(func() { serverPoll = old })
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	state := hostState{total: 4 * gib, available: available}
+	h.m.capacity.mu.Lock()
+	h.m.capacity.host = func() (hostState, bool) { return state, true }
+	h.m.capacity.mu.Unlock()
+	return h, func(s hostState) {
+		h.m.capacity.mu.Lock()
+		state = s
+		h.m.capacity.mu.Unlock()
+	}
+}
+
+func (h *harness) waits(id string) bool {
+	all, err := h.m.List(ctx, "")
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	i := slices.IndexFunc(all, func(s core.Session) bool { return s.ID == id })
+	return i >= 0 && all[i].WaitsForRoom
+}
+
+func (h *harness) waitRoom(id string, want bool) {
+	h.t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); h.waits(id) != want; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			h.t.Fatalf("waits for room: %v, want %v\n%s", !want, want, h.dump(id))
+		}
+	}
+}
+
+// What does not fit waits, says so, and starts by itself, the user first.
+func TestSessionsWaitForRoom(t *testing.T) {
+	// Room for one beside the first: 600 MiB each and 256 MiB to spare.
+	h, _ := withServer(t, 1500<<20)
+	first := h.start(core.StartSession{Prompt: "sleep"})
+	h.waitEvent(first.ID, 0, core.EventAssistant, "working")
+	idea := h.start(core.StartSession{Prompt: "say:idea", IdeaAuto: true})
+	h.waitRoom(idea.ID, true)
+	h.waitEvent(idea.ID, 0, core.EventState, "waiting for room")
+	if s, _ := h.m.Get(ctx, idea.ID); s.State != core.SessionRunning || !s.WaitsForRoom {
+		t.Errorf("%+v", s)
+	}
+	if why := h.m.Room(); why == "" {
+		t.Error("another idea would be started")
+	}
+	// The spot the idea left is the user's.
+	second := h.start(core.StartSession{Prompt: "sleep"})
+	h.waitEvent(second.ID, 0, core.EventAssistant, "working")
+	third := h.start(core.StartSession{Prompt: "say:third"})
+	h.waitRoom(third.ID, true)
+	if l := h.m.ServerLoad(ctx); l.Working != 2 || l.Waiting != 2 || l.Carries != 2 || l.Most != 2 || l.Measured {
+		t.Errorf("%+v", l)
+	}
+	if n := h.count(idea.ID, core.EventAssistant, "idea"); n != 0 {
+		t.Error("the idea did not wait")
+	}
+	if err := h.m.Interrupt(ctx, second.ID); err != nil {
+		t.Fatal(err)
+	}
+	h.waitEvent(third.ID, 0, core.EventAssistant, "third")
+	if err := h.m.Interrupt(ctx, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	h.waitEvent(idea.ID, 0, core.EventAssistant, "idea")
+	h.waitRoom(idea.ID, false)
+	h.waitState(idea.ID, core.SessionIdle)
+}
+
+func TestInsistingOnRoom(t *testing.T) {
+	h, set := withServer(t, 900<<20)
+	first := h.start(core.StartSession{Prompt: "sleep"})
+	h.waitEvent(first.ID, 0, core.EventAssistant, "working")
+	s := h.start(core.StartSession{Prompt: "say:queued"})
+	h.waitRoom(s.ID, true)
+	// Stopped while it waits: it does not start later after all.
+	if err := h.m.Interrupt(ctx, s.ID); err != nil {
+		t.Fatal(err)
+	}
+	h.waitState(s.ID, core.SessionFailed)
+	if h.waits(s.ID) {
+		t.Error("it still waits")
+	}
+	if err := h.m.SendNow(ctx, s.ID, "say:now"); err != nil {
+		t.Fatal(err)
+	}
+	h.waitEvent(s.ID, 0, core.EventAssistant, "now")
+
+	// Not when the server is about to stand still.
+	d := h.start(core.StartSession{Prompt: "say:danger"})
+	set(hostState{total: 4 * gib, available: 50 << 20})
+	h.waitRoom(d.ID, true)
+	if err := h.m.SendNow(ctx, d.ID, "say:danger-now"); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if n := h.count(d.ID, core.EventAssistant, "danger-now"); n != 0 {
+		t.Error("a turn began although the server had no memory left")
+	}
+	set(hostState{total: 4 * gib, available: 3 * gib})
+	h.waitEvent(d.ID, 0, core.EventAssistant, "danger-now")
+}
+
+// One session always works, however little there is.
+func TestLoneSessionNeverWaits(t *testing.T) {
+	h, _ := withServer(t, 20<<20)
+	s := h.start(core.StartSession{Prompt: "say:alone"})
+	h.waitEvent(s.ID, 0, core.EventAssistant, "alone")
+}
+
+func TestNeedIsMeasured(t *testing.T) {
+	c := newCapacity()
+	h := hostState{total: 4 * gib, available: 2 * gib}
+	if n := c.need(h); n != needDefault {
+		t.Errorf("without samples: %d", n)
+	}
+	for _, mib := range []uint64{300, 310, 290, 320, 1500} {
+		c.load.Peaks = append(c.load.Peaks, mib<<20)
+	}
+	if n := c.need(h); n != 320<<20 {
+		t.Errorf("one large turn decides: %d MiB", n>>20)
+	}
+	c.memory["a"] = 120 << 20
+	// 2048 - 256 (reserve) - 200 (a grows) = 1592: four more.
+	if n := c.carries(h, []string{"a"}); n != 5 {
+		t.Errorf("carries %d", n)
+	}
+	h.stalled60 = 50
+	if n := c.carries(h, []string{"a"}); n != 1 {
+		t.Errorf("while it stalls: %d", n)
+	}
+}
+
+// Heavy work is counted, and stopped before the server runs out of memory.
+func TestHeavyWorkOnTheServer(t *testing.T) {
+	h, set := withServer(t, 3*gib)
+	// Its own process group, like the shell tool of the agents.
+	script := filepath.Join(t.TempDir(), "build.sh")
+	if err := os.WriteFile(script, []byte("exec setsid -w sh -c 'x=$(head -c 400000000 /dev/zero | tr \"\\0\" x); sleep 1000' 2>&1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := h.start(core.StartSession{Prompt: "sh:." + "_" + script})
+	table := func() uint64 {
+		h.m.capacity.mu.Lock()
+		defer h.m.capacity.mu.Unlock()
+		return h.m.capacity.memory[s.ID]
+	}
+	for deadline := time.Now().Add(30 * time.Second); table() < 390<<20; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d MiB\n%s", table()>>20, h.dump(s.ID))
+		}
+	}
+	if l := h.m.ServerLoad(ctx); l.Stopped != 0 {
+		t.Errorf("stopped without need: %+v", l)
+	}
+	set(hostState{total: 4 * gib, available: 60 << 20})
+	h.waitEvent(s.ID, 0, core.EventState, "stopped a command")
+	h.waitState(s.ID, core.SessionIdle) // the agent goes on
+	set(hostState{total: 4 * gib, available: 3 * gib})
+	l := h.m.ServerLoad(ctx)
+	if l.Stopped != 1 || l.Heavy != 1 || len(l.Programs) != 1 {
+		t.Errorf("%+v", l)
+	}
+	if !strings.Contains(h.dump(s.ID), "galactus: this command was stopped") {
+		t.Errorf("the agent was not told what to do instead:\n%s", h.dump(s.ID))
+	}
+}

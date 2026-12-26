@@ -34,6 +34,7 @@ func TestMain(m *testing.M) {
 	limitPoll = 100 * time.Millisecond
 	backgroundSettle = 200 * time.Millisecond
 	followPoll = 0
+	serverPoll = 0 // what the machine of the tests has left is no matter
 	cleanupPoll = 0 // the tests of the cleanup sweep themselves
 	// The fake CLIs do not answer the account checks; the tests of the
 	// checks replace the CLIs' answers and call them directly.

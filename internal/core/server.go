@@ -32,11 +32,43 @@ type ServerStatus struct {
 
 	SessionsOpen    int `json:"sessions_open"`
 	SessionsWorking int `json:"sessions_working"`
+	// SessionLoad is what was measured of them, nil where nothing is.
+	SessionLoad *ServerLoad `json:"session_load,omitempty"`
 
 	Disks []ServerDisk `json:"disks"`
 
 	// Update is nil where the server does not update itself.
 	Update *ServerUpdate `json:"update,omitempty"`
+}
+
+// ServerLoad is how many sessions the server carries, as measured, and what
+// they did on it that belongs on a machine.
+type ServerLoad struct {
+	// Carries is how many can work at once with what else runs now; Working
+	// how many do, Waiting how many wait for room.
+	Carries int `json:"carries"`
+	Working int `json:"working"`
+	Waiting int `json:"waiting"`
+	// SessionBytes is the memory one needs, an assumption until Measured.
+	SessionBytes uint64 `json:"session_bytes"`
+	Measured     bool   `json:"measured"`
+
+	// The rest is about the last Days days. Most is how many sessions worked
+	// at once at most.
+	Days int `json:"days"`
+	Most int `json:"most"`
+	// Heavy counts the commands that took a minute of processor time or 1 GiB
+	// of memory on the server, Stopped those that were ended because it ran
+	// out of memory, Jobs what ran on machines as it should.
+	Heavy    int            `json:"heavy"`
+	Stopped  int            `json:"stopped"`
+	Jobs     int            `json:"jobs"`
+	Programs []HeavyProgram `json:"programs"`
+}
+
+type HeavyProgram struct {
+	Name  string `json:"name"`
+	Count int    `json:"count"`
 }
 
 // ServerUpdate is how the server's own update of Galactus is doing, as

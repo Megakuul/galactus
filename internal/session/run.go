@@ -61,6 +61,8 @@ type message struct {
 	// what the user answered (followup.go).
 	FollowUp bool `json:"follow_up,omitempty"`
 	Answer   bool `json:"answer,omitempty"`
+	// Now: the user wants it delivered whatever else the server is doing.
+	Now bool `json:"now,omitempty"`
 	// Shown: the message is in the conversation already. Its turn did not
 	// take place because no account had a login (login.go).
 	Shown bool `json:"shown,omitempty"`
@@ -128,6 +130,7 @@ type run struct {
 	nix           *nixStore // the way to the project's store; nil without one
 	deltas        *coalescer
 	wake          chan struct{}
+	trim          chan struct{} // end the process if it is at rest (capacity.go)
 	stopped       chan struct{}
 	loopDone      chan struct{}
 
@@ -361,6 +364,7 @@ func (r *run) activate(ctx context.Context) error {
 	}
 	r.hold = r.hold || s.State == core.SessionLimited || (len(r.queue) > 0 && s.State == core.SessionFailed)
 	r.wake = make(chan struct{}, 1)
+	r.trim = make(chan struct{}, 1)
 	r.stopped = make(chan struct{})
 	r.loopDone = make(chan struct{})
 	r.touchCache()
@@ -538,18 +542,31 @@ func (r *run) loop() {
 			// Nobody is using the long-lived process; free its memory.
 			r.stopProc(true)
 			continue
+		case <-r.trim:
+			r.mu.Lock()
+			busy := len(r.tasks) > 0 || r.selfTurn || len(r.queue) > 0
+			r.mu.Unlock()
+			if !busy {
+				r.stopProc(true)
+			}
+			continue
 		case <-r.wake:
 		}
 		idle.Stop()
 		for {
 			r.gateHeadroom()
 			r.gateGuard()
+			if !r.room() {
+				break
+			}
 			msg, t, ok := r.next()
+			r.m.capacity.entered(r)
 			if !ok {
 				break
 			}
 			r.syncQueued()
 			r.runTurn(t, msg)
+			r.m.capacity.turnMeasured(r)
 			select {
 			case <-r.stopped:
 				r.stopProc(false)

@@ -376,6 +376,10 @@ func spawn(f func() error) error {
 	return <-done
 }
 
+// oomScore raises how readily the kernel ends a session's processes, from 0
+// (like any other) to 1000 (always first).
+const oomScore = "500"
+
 type Process struct {
 	r       *Runner
 	cmd     *exec.Cmd
@@ -529,6 +533,9 @@ func (r *Runner) Start(spec Spec) (*Process, error) {
 			p.cleanup = append(p.cleanup, stop)
 		}
 	}
+	// Short of memory, the kernel ends something of a session first and not
+	// galactusd or the proxy. What the process starts from here inherits it.
+	_ = os.WriteFile(fmt.Sprintf("/proc/%d/oom_score_adj", cmd.Process.Pid), []byte(oomScore), 0o644)
 	ok = true
 	go p.wait()
 	return p, nil

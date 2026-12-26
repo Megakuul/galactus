@@ -81,13 +81,18 @@ func (c *cgroups) describe() string {
 	return c.detail + " (at most " + strings.Join(most, " and ") + ")"
 }
 
+// sessionWeight is a session's share of the processors when they are short;
+// galactusd has the usual 100. So the console answers however many sessions
+// compile something here.
+const sessionWeight = 20
+
 func (c *cgroups) properties() []string {
 	var p []string
 	if c.cfg.MemoryMax > 0 {
 		p = append(p, "-p", "MemoryMax="+strconv.FormatUint(c.cfg.MemoryMax, 10))
 	}
 	if c.cfg.CPUQuota > 0 {
-		p = append(p, "-p", fmt.Sprintf("CPUQuota=%d%%", int(c.cfg.CPUQuota*100+0.5)))
+		p = append(p, "-p", fmt.Sprintf("CPUQuota=%d%%", int(c.cfg.CPUQuota*100+0.5)), "-p", "CPUWeight="+strconv.Itoa(sessionWeight))
 	}
 	return p
 }
@@ -343,6 +348,7 @@ func (c *cgroups) attach(name string) (int, func(), error) {
 	if c.cfg.CPUQuota > 0 {
 		const period = 100000
 		_ = os.WriteFile(filepath.Join(dir, "cpu.max"), []byte(fmt.Sprintf("%d %d", int(c.cfg.CPUQuota*period), period)), 0o644)
+		_ = os.WriteFile(filepath.Join(dir, "cpu.weight"), []byte(strconv.Itoa(sessionWeight)), 0o644)
 	}
 	f, err := os.Open(dir)
 	if err != nil {

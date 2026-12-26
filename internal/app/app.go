@@ -373,11 +373,12 @@ func (a *App) build() error {
 		MayDrive: a.mayDrive,
 		Files:    ideaFiles{discord: a.Discord, store: a.Attachments, ideas: a.Inbox, sessions: a.Sessions, log: log},
 		DiskFull: a.Disk.Refuse,
+		Room:     a.Sessions.Room,
 		Log:      log,
 	})
 
 	a.Host = hoststat.New(hoststat.Options{
-		DataDir: cfg.DataDir, DisksDir: cfg.DisksDir, UpdateStatusFile: cfg.UpdateStatusFile, Version: Version, Log: log,
+		DataDir: cfg.DataDir, DisksDir: cfg.DisksDir, UpdateStatusFile: cfg.UpdateStatusFile, Version: Version, Log: log, Load: a.Sessions.ServerLoad,
 		Sessions: func(ctx context.Context) (open, working int, err error) {
 			all, err := a.Store.ListSessions(ctx, "")
 			for _, s := range all {

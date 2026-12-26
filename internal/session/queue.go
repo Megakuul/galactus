@@ -336,7 +336,7 @@ func (m *Manager) SendNow(ctx context.Context, sessionID, text string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := r.enqueue(message{ID: core.RequestID(ctx, "message"), Text: text, By: m.askedBy(ctx, sessionID), Author: core.Author(ctx), Priority: core.PriorityHigh}, true); err != nil {
+	if _, err := r.enqueue(message{ID: core.RequestID(ctx, "message"), Text: text, By: m.askedBy(ctx, sessionID), Author: core.Author(ctx), Priority: core.PriorityHigh, Now: true}, true); err != nil {
 		return err
 	}
 	r.mu.Lock()

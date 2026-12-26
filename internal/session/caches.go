@@ -93,8 +93,10 @@ func (r *run) startProcess(spec sandbox.Spec) (*sandbox.Process, error) {
 		r.m.countProcess(r.id, project, -1)
 		return nil, err
 	}
+	r.m.capacity.watch(r, p)
 	go func() {
 		<-p.Done()
+		r.m.capacity.unwatch(p)
 		r.m.countProcess(r.id, project, -1)
 	}()
 	return p, nil

@@ -604,6 +604,9 @@ type Session struct {
 	// Quiet: the turn that runs or just ended was a check of Galactus's own,
 	// whose end is no news to the user. Only on the bus, never stored.
 	Quiet bool `json:"-"`
+	// WaitsForRoom: its message is in the queue until the server carries one
+	// more session at work. State is running meanwhile. Never stored.
+	WaitsForRoom bool `json:"waits_for_room,omitempty"`
 }
 
 type EventKind string

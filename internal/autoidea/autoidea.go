@@ -98,6 +98,9 @@ type Deps struct {
 		IdeaHasFiles(ctx context.Context, ideaID string) bool
 		AddIdeaFiles(ctx context.Context, sessionID, ideaID, text string) string
 	}
+	// Room says why the server cannot carry one more session, "" if it can.
+	// Without it the memory of this machine decides.
+	Room func() string
 	// DiskFull, when set, returns why nothing new may start for want of disk
 	// space, nil if it may.
 	DiskFull func(ctx context.Context) error
