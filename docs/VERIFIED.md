@@ -1395,7 +1395,9 @@ Keeping the 5-hour windows running (D57, D157, `internal/session/window.go`):
   turn. The same evening the plan's limits were reset before their time (the week went
   from 47 % to 0 %, no window ran; why is not known). Galactus started the next window at
   23:33:10 UTC by itself, and three minutes later the usage showed it with the reset at
-  04:33:17. A free account has one
+  04:33:17. That window ended then, and the next was started at 04:33:46, reset 09:33:53.
+  The week read 1 % after these two starts; whether they or other use did that is not
+  known. The day before, half a dozen small requests had not moved it from 47 %. A free account has one
   limit of 30 days and no 5-hour window.
 - **Claude, real Pro account, on the installation, 2026-12-25.** The account had
   no window at 21:03 UTC. Galactus started one at 21:04:47, and within four minutes
