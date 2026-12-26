@@ -25,7 +25,7 @@ Versions and terms read on 2026-12-26: Claude Code 2.1.354, Codex 0.179.0, Antig
 | A session at a long limit moves to another account by itself | yes | no (provider) | no (provider) |
 | The conversation comes along to another account | yes | yes | partly (not built yet) |
 | Making pictures | no (CLI) | partly (not built yet) | yes |
-| Missing pictures are made later, when the quota is back | yes | yes | no (provider) |
+| Missing pictures are made later, when the quota is back | yes | yes | partly (provider) |
 
 ## The gaps, their reasons, and what does the job instead
 
@@ -44,4 +44,4 @@ Versions and terms read on 2026-12-26: Claude Code 2.1.354, Codex 0.179.0, Antig
 - **The conversation comes along to another account, Antigravity** (not built yet): Whether the CLI opens a conversation of another account has not been tried; it takes two Google accounts. A new conversation reads Galactus's record of the session.
 - **Making pictures, Claude** (CLI): The CLI has no tool for it. Any session has them made by an Antigravity account (“galactus imagine”).
 - **Making pictures, Codex** (not built yet): The CLI has a tool for it, but “galactus imagine” does not use it yet. A Codex session makes a picture when you ask it to, or has them made by an Antigravity account.
-- **Missing pictures are made later, when the quota is back, Antigravity** (provider): Google's terms allow its CLI in scripts, but its developer forum says that requests nobody made are not supported on personal plans and can lock the account. Write to the session once the quota is back.
+- **Missing pictures are made later, when the quota is back, Antigravity** (provider): Google's terms allow its CLI in scripts, but its developer forum says that requests nobody made are not supported on personal plans and can lock the account. A Claude or Codex account takes the session over and has them made, if the project allows one. Otherwise you are asked once the quota is back.

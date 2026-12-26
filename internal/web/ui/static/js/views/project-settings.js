@@ -189,8 +189,9 @@ function standInField({ value, onchange }) {
   el.set = (v) => cards.set(standInOf(v));
   el.paint = (agent) => {
     const s = support(data.meta.value?.agent_features, agent, 'unattended');
-    el.hidden = s.state === 'yes';
-    why.textContent = `${agentLabel(agent)} may not begin work on its own: ${s.why || ''} Choose who starts the ideas of this project instead, and who looks at a session that stopped too early and finishes it if something is left.`;
+    // Any project can have a session of such an agent.
+    if (s.state === 'yes') why.textContent = 'Google does not support work on its personal plans that nobody started, so an Antigravity session is not told to go on by itself. Choose who looks at one in this project that stopped too early, and finishes it if something is left.';
+    else why.textContent = `${agentLabel(agent)} may not begin work on its own: ${s.why || ''} Choose who starts the ideas of this project instead, and who looks at a session that stopped too early and finishes it if something is left.`;
   };
   return el;
 }

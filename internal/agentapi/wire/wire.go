@@ -587,6 +587,10 @@ type PicturesLater struct {
 // nothing is missing, or it was tried too often.
 type PicturesLaterResult struct {
 	At time.Time `json:"at,omitzero"`
+	// By is who is asked instead, because the provider of the session's agent
+	// does not support turns nobody asked for: "agent" (another one takes the
+	// session over) or "user". Empty: the session itself is told.
+	By string `json:"by,omitempty"`
 }
 
 // PictureRefusal says that an account's quota for pictures is used up, and

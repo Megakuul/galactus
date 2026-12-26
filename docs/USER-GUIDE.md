@@ -701,6 +701,8 @@ instead, without changing anything:
   finishes it. The new session says why.
 - If it waits for a decision of yours, you get it as a question.
 
+The same happens when pictures that were missing can be made later.
+
 Who does that is set in the project's settings under **Work that starts by
 itself**. With **Nobody**, or when the project is limited to accounts that cannot
 do it, you get a question when the session stopped with work not delivered.
@@ -855,8 +857,9 @@ is there and delivers that. Galactus remembers what is missing and tells the
 session when it can be made, also days later: it then improves the model and
 delivers it again. Until then the session stays open. This needs
 **Settings > Follow-up** switched on, as it is unless you changed it; closing the
-session ends it. A session that itself runs on Antigravity is not started by
-Galactus: write to it.
+session ends it. A session that itself runs on Antigravity is not told: a Claude
+or Codex account takes it over and has the pictures made, or you are asked where the
+project allows none (see [Sessions that stop too early](#sessions-that-stop-too-early)).
 
 This needs a connected Antigravity account that the project may use. Google
 limits pictures separately from text, per account, and apart from the Gemini

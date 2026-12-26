@@ -45,15 +45,16 @@ type waiter struct {
 	later map[string][]string
 	until time.Time
 	at    time.Time
+	by    core.PicturesBy
 }
 
-func (w *waiter) PicturesLater(_ context.Context, _, dir string, missing []string, until time.Time) (time.Time, error) {
+func (w *waiter) PicturesLater(_ context.Context, _, dir string, missing []string, until time.Time) (time.Time, core.PicturesBy, error) {
 	if w.later[dir] = missing; len(missing) == 0 {
 		delete(w.later, dir)
-		return time.Time{}, nil
+		return time.Time{}, "", nil
 	}
 	w.until = until
-	return w.at, nil
+	return w.at, w.by, nil
 }
 
 // The pick, then views and materials: the quota ends after the views, the
@@ -192,6 +193,12 @@ func TestImagineLater(t *testing.T) {
 	code, _, errOut := h.run(t, "imagine", "--later", "--out", "b", "-n", "1", "a tank")
 	if code != wire.ExitUnavailable || len(w.later["b"]) != 1 || !w.until.IsZero() || !strings.Contains(errOut, "this session is told at") {
 		t.Errorf("--later: exit %d, %v: %s", code, w.later, errOut)
+	}
+	for by, want := range map[core.PicturesBy]string{core.PicturesByAgent: "takes this session over at", core.PicturesByUser: "the user is asked at"} {
+		w.by = by
+		if _, _, errOut = h.run(t, "imagine", "--resume", "b"); !strings.Contains(errOut, want) || strings.Contains(errOut, "this session is told") {
+			t.Errorf("by %s: %s", by, errOut)
+		}
 	}
 	w.at = time.Time{}
 	if _, _, errOut = h.run(t, "imagine", "--resume", "b"); !strings.Contains(errOut, "tried often enough") {

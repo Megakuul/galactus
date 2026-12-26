@@ -675,6 +675,15 @@ type Attachment struct {
 	Size int64  `json:"size"`
 }
 
+// PicturesBy is who sees to it that missing pictures are made later; empty is
+// the session itself.
+type PicturesBy string
+
+const (
+	PicturesByAgent PicturesBy = "agent" // another one, which takes the session over
+	PicturesByUser  PicturesBy = "user"
+)
+
 // HandoffTarget is where a session's work continues.
 type HandoffTarget struct {
 	// AccountID; empty means the account the session is on, which is only

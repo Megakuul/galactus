@@ -1679,5 +1679,7 @@ the requests.
   `TestRealStandIn` on 2026-12-26: a real Codex account looked at a session that had
   promised a file and not written it, found just that, took it over and wrote it,
   14 seconds in all. The Antigravity side was a stand-in CLI and the sandbox was off.
+- Pictures missing in an Antigravity session: tests in which another agent takes over
+  for them, and in which the user is asked because nobody may.
 - **Not run:** an idea of an Antigravity project started by a real stand-in; the side
   window in the console of this installation with Codex or Antigravity.

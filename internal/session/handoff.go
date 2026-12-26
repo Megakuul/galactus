@@ -399,7 +399,7 @@ func (m *Manager) handoff(ctx context.Context, sessionID string, to core.Handoff
 	nr.note(detail+note, map[string]any{"handoff_from": prev.ID})
 	prompt := fmt.Sprintf(handoffStartPrompt, path)
 	if to.Check != "" {
-		prompt += fmt.Sprintf(handoffCheckPrompt, prev.Agent.Name(), clip(to.Check, 2000))
+		prompt += fmt.Sprintf(handoffCheckPrompt, prev.Agent.Name(), clip(to.Check, 5000))
 	} else if unfinished {
 		prompt += handoffContinuePrompt
 	} else {

@@ -330,7 +330,9 @@ type standing struct {
 	line    []string
 	answers []core.Question
 	open    int          // unanswered questions
-	standIn core.Account // who looks at it, for followLook
+	standIn core.Account // who looks at it or takes it over, for followLook and followPictures
+	// alone: nobody may look at it, which pictures do not wait for.
+	alone bool
 	// down: it stopped because something went down, not because it was done
 	// or did not get further.
 	down bool
@@ -339,7 +341,7 @@ type standing struct {
 // standing says where a session is, with the pictures it still waits for.
 func (m *Manager) standing(ctx context.Context, v survey, s core.Session, set core.FollowUpSettings, since time.Time) (standing, error) {
 	st, err := m.standingWork(ctx, v, s, set, since)
-	if err != nil || st.State == "" || st.State == core.FollowUpOff || !set.Enabled || st.rec.Left {
+	if err != nil || st.State == "" || st.State == core.FollowUpOff && !st.alone || !set.Enabled || st.rec.Left {
 		return st, err
 	}
 	return m.standingPictures(ctx, s, st, time.Now())
@@ -660,7 +662,7 @@ func (m *Manager) followSweep(ctx context.Context, now time.Time) error {
 					continue
 				}
 				checking++
-				err = m.sendPictures(ctx, s, now)
+				err = m.sendPictures(ctx, s, st, now)
 			}
 		}
 		if err != nil {

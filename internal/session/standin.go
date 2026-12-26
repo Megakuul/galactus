@@ -140,6 +140,7 @@ func (m *Manager) standingIn(ctx context.Context, s core.Session, st standing, f
 	if failed || (st.open == 0 && (asksSomething(st.past.said) || st.past.undelivered != "")) {
 		return set(core.FollowUpScheduled, followTell, due, "you are asked how it goes on")
 	}
+	st.alone = !strings.HasPrefix(st.past.failure, uncheckedDetail)
 	return set(core.FollowUpOff, followNothing, time.Time{}, why+"; "+reason)
 }
 
@@ -176,6 +177,13 @@ func (m *Manager) startLook(ctx context.Context, s core.Session, st standing) er
 	look.Tries++
 	look.By, look.Account, look.Problem = st.standIn.Provider.Name(), st.standIn.ID, ""
 	facts := m.facts(ctx, s, standing{line: st.line, open: st.open})
+	meta, err := m.loadMeta(ctx, s.ID)
+	if err != nil {
+		return err
+	}
+	if names := picturesMissing(meta); names != "" {
+		facts = append(facts, "These pictures could not be made yet: "+clip(names, 500)+". Galactus has them made as soon as that is possible, so they are not open work now.")
+	}
 	st.rec.Look, st.rec.At = &look, time.Now()
 	if err := m.setFollow(ctx, s.ID, &st.rec, nil); err != nil {
 		return err
@@ -303,6 +311,6 @@ Requirements: open - what is left, in one or two sentences`)
 }
 
 const handoffCheckPrompt = "The previous session (%s) came to rest before everything was done. Its provider does not support work nobody asked for, so you finish it. " +
-	"An agent that only looked at it found this left:\n\n%s\n\n" +
-	"That is a hint, not an order: what counts is what the user asked for. Go through that, say in a few sentences where the work stands, then do what is missing and deliver it. " +
+	"This is left:\n\n%s\n\n" +
+	"An agent that only looked, or Galactus, wrote that; what counts is what the user asked for. Go through that, say in a few sentences where the work stands, then do what is missing and deliver it. " +
 	"If something needs a decision of the user, file it with `galactus ask --no-wait` and do what does not depend on it. Do not add work nobody asked for."
