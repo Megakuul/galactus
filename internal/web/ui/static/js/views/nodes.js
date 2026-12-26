@@ -911,12 +911,21 @@ function jobRow(j) {
   return el;
 }
 
-function jobsSection(s, n) {
-  const sec = section('Jobs');
+/**
+ * The node's jobs behind one line that says how many there are: whoever opens
+ * a node mostly looks for its resources. `fold.open` belongs to the visit, so
+ * that a section built anew stays as it was left, and the next visit starts closed.
+ */
+function jobsSection(s, n, fold) {
+  const count = h('span', { class: 'count', hidden: true });
+  const setCount = (text) => { count.hidden = !text; count.textContent = text || ''; };
+  const details = h('details', { class: 'node-jobs', open: fold.open },
+    h('summary', { class: 'section-head' }, icon('chevron-right', { cls: 'twist' }), h('h2', { class: 'section-title' }, 'Jobs'), count));
+  details.addEventListener('toggle', () => { fold.open = details.open; });
   const host = h('div');
   const list = h('div', { class: 'list boxed' });
   const hint = h('p', { class: 'small muted node-jobs-hint', hidden: true }, 'Jobs of the sessions that are still open, plus everything started while this page is open.');
-  sec.append(host, hint);
+  details.append(host, hint);
   const fetched = new Map();
   let state = 'loading';
   let shown = '';
@@ -927,7 +936,7 @@ function jobsSection(s, n) {
     for (const j of data.jobs.value) if (j.node_id === n.id) merged.set(j.id, j);
     const jobs = [...merged.values()].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).slice(0, JOB_LIMIT);
     const active = jobs.filter((j) => ACTIVE_JOB.has(j.state)).length;
-    sec.setCount(active ? `${active} active` : jobs.length || null);
+    setCount(active ? `${active} active` : jobs.length ? `${jobs.length} ended` : 'none');
     const want = jobs.length ? 'list' : 'empty';
     if (shown !== want) {
       shown = want;
@@ -938,6 +947,7 @@ function jobsSection(s, n) {
   const load = () => {
     state = 'loading';
     shown = '';
+    setCount('');
     fill(host, skeleton({ rows: 3 }));
     data.loadOpenJobs().then(() => {
       if (!s.alive) return;
@@ -947,6 +957,7 @@ function jobsSection(s, n) {
     }).catch((err) => {
       if (!s.alive || (err && err.name === 'AbortError')) return;
       state = 'loading';
+      setCount('could not be loaded');
       fill(host, errorBox(err, load, 'The jobs could not be loaded'));
     });
   };
@@ -955,7 +966,7 @@ function jobsSection(s, n) {
   // Rows name the session a job belongs to; titles arrive with the session list.
   data.need('sessions').catch(() => {});
   s.on(data.sessions, render);
-  return sec;
+  return h('section', { class: 'section' }, details);
 }
 
 function screenSection(s, n) {
@@ -1091,6 +1102,7 @@ function removeSection(n, ctx) {
 
 /** Fills `host` with the detail of one node and keeps it current. */
 function nodeDetail(s, host, idOrName, ctx, spark, focus) {
+  const jobsFold = { open: false };
   let built = null;
   let missing = false;
   // What the sections are made of: the hardware, and what the user may do with it.
@@ -1107,7 +1119,7 @@ function nodeDetail(s, host, idOrName, ctx, spark, focus) {
     const share = shareSetting(cs, 'node', n.id, () => (findNode(n.id) || n).name);
     const access = share ? section('Access') : null;
     if (access) access.append(h('div', { class: 'card' }, share));
-    fill(host, head, load, manage ? h('div', { class: 'detail-cols' }, limits, screen) : null, isolation, jobsSection(cs, n), access, capabilities(n), manage ? removeSection(n, ctx) : null);
+    fill(host, head, load, manage ? h('div', { class: 'detail-cols' }, limits, screen) : null, isolation, jobsSection(cs, n, jobsFold), access, capabilities(n), manage ? removeSection(n, ctx) : null);
     let { name } = n;
     ctx.setTitle(name);
     return { scope: cs, id: n.id, sig: sigOf(n), update(node) { if (node.name !== name) { name = node.name; ctx.setTitle(name); } head.update(node); load.update(node); limits?.update(node); isolation?.update(node); screen?.update(node); }, focus: head.focusTitle };

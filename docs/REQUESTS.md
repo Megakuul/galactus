@@ -883,3 +883,9 @@ the same rule once this runs on the server, at the first look; not watched there
 **Audit:** [b] The lock outlives the helper by two minutes (D171, `cmd/galactus-node/awake.go`).
 Tested with a virtual lid (`nix/tests/lid.nix`). [ ] Not seen on a real laptop. The first
 update from an older helper still has the gap: the old program drops its lock.
+
+### Written down as an idea, started 2026-12-26 (jobs in the fleet)
+"on the galactus ui in fleet nodes... please collapse the jobs.. it takes a lot of space and I dont need to always know it... usually I'm more looking for resources then for jobs in there"
+
+**Audit:** [b] A node's page shows its jobs as one closed line with the number of active
+ones; a click opens the list.
