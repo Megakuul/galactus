@@ -30,6 +30,8 @@ taken back.
 - With tests only: a project with a 40 MiB file moves to another Galactus whole; a push with a
   file GitHub would refuse is refused with its name, also when a later commit deleted it; an
   idea of the project chat takes the chat's files along.
+  The runs of `shrink3d` above were before the original travelled in a directory Git ignores;
+  that way is covered by the test of the file list only (`TestCargo`).
 - Not run: a model from Tripo's website, loading the result in Godot, Unity or Unreal, an upload to the real installation.
 
 ### Only what needs the user, and closing by itself (D166): what was run

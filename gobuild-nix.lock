@@ -104,7 +104,7 @@ version = "v1.64.0"
 [package]
 [package."github.com/megakuul/galactus/cmd/galactus"]
 dir = "/cmd/galactus"
-require = ["github.com/megakuul/galactus/internal/agentapi/wire", "github.com/megakuul/galactus/internal/core", "github.com/megakuul/galactus/internal/model3d", "github.com/megakuul/galactus/internal/proto"]
+require = ["github.com/megakuul/galactus/internal/agentapi/wire", "github.com/megakuul/galactus/internal/core", "github.com/megakuul/galactus/internal/model3d", "github.com/megakuul/galactus/internal/proto", "github.com/megakuul/galactus/internal/wsync"]
 [package."github.com/megakuul/galactus/cmd/galactus-cluster-agent"]
 dir = "/cmd/galactus-cluster-agent"
 require = ["github.com/megakuul/galactus/internal/clusteragent"]
