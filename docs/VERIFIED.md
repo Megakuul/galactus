@@ -30,11 +30,11 @@ taken back.
 - `TestShrinkInBlender` with Blender 5.2 on `linus.laptop.nix`: models with a scale of 60, of
   0.01, mirrored and animated, and four wheels that share one mesh. Before, a large scale gave
   black textures and shared parts ended in an error; a bake that finds nothing is an error now.
+- On the real installation, after its update on 2026-12-26: `galactus shrink3d` from a session with
+  the 144 MiB model took under 4 minutes; Git did not see the original while it ran, and nothing was left.
 - With tests only: a project with a 40 MiB file moves to another Galactus whole; a push with a
   file GitHub would refuse is refused with its name, also when a later commit deleted it; an
   idea of the project chat takes the chat's files along.
-  The runs of `shrink3d` above were before the original travelled in a directory Git ignores;
-  that way is covered by the test of the file list only (`TestCargo`).
 - Not run: a model from Tripo's website, loading the result in Godot, Unity or Unreal, an upload to the real installation.
 
 ### Only what needs the user, and closing by itself (D166): what was run
