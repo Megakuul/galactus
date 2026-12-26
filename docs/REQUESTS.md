@@ -869,8 +869,9 @@ Updates to main must update the running application, and preview.deterministi.cc
 
 **Audit:** [x] Both (D159). Seen 2026-12-26: the owner
 confirmed that Claw on `hetzer` runs the newest commit of `main`; `galactus preview` made
-nothing on the real server. [ ] Claw's own `docs/STATUS.md` still says that the user
-deploys by hand: only a session of Claw can change it. [ ] The DNS record and the server's
+nothing on the real server. [x] Claw's own
+`docs/STATUS.md` said that the user deploys by hand. Decided 2026-12-26: the owner had it
+corrected in Claw, or gave it to a session there. [ ] The DNS record and the server's
 `previewDomain` are still there; clusters without a domain need them.
 
 ### Written down as an idea, started 2026-12-26 (finish the security work)
