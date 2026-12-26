@@ -56,7 +56,7 @@ What only the owner can do is in [REAL.md](REAL.md#what-only-the-user-can-do).
    first; a switch per session; each next window of a Claude or Codex account
    starts by itself, spread over the accounts (D157), with a switch to turn it off;
    a forecast of when a window is used up. Tested with stand-ins; on 2026-12-25
-   Galactus started a real Claude window by itself; the start after a reset was not yet watched.
+   Galactus started a real Claude window by itself; and the next one 13 seconds after its reset.
 2. [x] and all changes should be recorded in conventional git commits if that makes sense. For a project by default auto push but allow me to toggle it on projects
    Seen 2026-12-25: GitHub has the branches of all sessions, with such commits.
    **Done** (D58, `internal/project/autopush.go`): the rules ask every agent for
@@ -819,11 +819,11 @@ Make 3D models and scenes that agents build from generated pictures look much cl
 
 **Audit:** [b] `galactus imagine --views --material` and `--resume`, `galactus compare`,
 the reminder of what is missing, and the instructions that tell agents to use them
-(D153). [~] The real tank: the quota for pictures was
+(D153). [x] The real tank. Seen 2026-12-26: the quota for pictures was
 used up when it began (reset 2026-12-25 21:08 UTC), so only a rehearsal after a photo was
 made. The user picked the modern tank in camouflage; after it and its four
-views the model was built with textures made by code, three rounds of comparison, 3 pictures.
-The generated textures go in when the quota is back.
+views the model was built with textures made by code and three rounds of comparison. When the
+quota was back, the four generated textures replaced them, with two more rounds: 4 pictures in all.
 
 ### Written down as an idea, started 2026-12-25 (3D models from a picture)
 Let agents turn a picture into a detailed, textured 3D model with a dedicated image-to-3D tool, for the main objects of games and 3D scenes. Today a model such as Claude Opus builds 3D objects by writing code, which comes out simpler than the picture, above all for fine detail and organic shapes. Compare the available tools, for example Meshy, Tripo and Hunyuan3D: quality, price, licence of the results, whether they have an API, and whether one can run on the user's own machines. Give the user a short recommendation with the costs and ask which one to use, before anything is paid for or an account is created. Then build it in: an agent hands over the picture the user picked (feature "pictures before building", D107), gets a model file such as GLB back, and uses it in the project. Access keys are stored like the other secrets in Galactus. Try it with a realistic tank and compare the result with one that Opus built in code from the same picture.

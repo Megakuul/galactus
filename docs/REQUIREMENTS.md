@@ -127,9 +127,9 @@ project.
 - **Proof:** "Make a landing page": three pictures arrive as a question; the
   page looks like the one you picked.
 - **Built:** yes. **Stand-ins:** yes. **For real:** partly:
-  pictures (2026-12-24) and a used-up quota (2026-12-25) yes; going on with a second
-  Google account, a 3D model with generated textures, and a model from the image-to-3D
-  service (nobody has logged in to it yet) no.
+  pictures (2026-12-24), a used-up quota (2026-12-25) and a 3D model with generated
+  views and textures (2026-12-26) yes; going on with a second Google account and a model
+  from the image-to-3D service (nobody has logged in to it yet) no.
 
 ### R1.7 Nothing gets stuck unnoticed
 
@@ -354,10 +354,11 @@ project.
 - **Proof:** You begin at 9:00 and the window that began at 6:00 resets at
   11:00. Two accounts reset two and a half hours apart. The account's card says
   when Galactus started the window.
-- **Built:** yes. **Stand-ins:** yes. **For real:** partly: a real Codex Plus
+- **Built:** yes. **Stand-ins:** yes. **For real:** yes, except the spreading (one account per provider has windows): a real Codex Plus
   window began with the first request and kept its reset, and Galactus started one
   by itself on a real Claude Pro account and, after an early reset of its limits, on
-  the Codex one. The start after a window ran its full five hours was not watched yet.
+  the Codex one. The Claude window ended at 02:00:00 UTC on 2026-12-26 and the next one was
+  started 13 seconds later.
 
 ### R2.12 What an account can do
 

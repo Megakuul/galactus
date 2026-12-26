@@ -31,9 +31,6 @@ The list with the user's words is in `REQUESTS.md`, "Open".
    expect the same use per session on every plan (R2.6).
 4. **Antigravity sessions share their account's settings folder (R4.1).**
 5. **Side questions** only in Claude sessions, and without files (R1.11).
-6. **No 3D model with generated textures was finished yet (R1.6, D153).** The trial tank is
-   built after its picture and its views, with textures made by code; the generated ones
-   wait for Google's quota for pictures and then replace them.
 
 ## What was seen working for real
 
