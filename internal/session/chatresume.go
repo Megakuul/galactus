@@ -113,7 +113,7 @@ func (c *chatRun) finish(ctx context.Context, end func()) {
 func (m *Manager) fileChatIdeas(ctx context.Context, projectID, user string, rec chatRecord) string {
 	last := &rec.Messages[len(rec.Messages)-1]
 	var failed string
-	last.Ideas, failed = m.fileIdeas(ctx, projectID, rec.Filing)
+	last.Ideas, failed = m.fileIdeas(ctx, projectID, user, rec.Filing)
 	last.Error = strings.TrimSpace(last.Error + "\n" + failed)
 	rec.Filing = nil
 	if _, err := m.saveChat(ctx, projectID, user, rec); err != nil {

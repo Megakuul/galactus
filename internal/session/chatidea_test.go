@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/megakuul/galactus/internal/attach"
 	"github.com/megakuul/galactus/internal/config"
 	"github.com/megakuul/galactus/internal/core"
 )
@@ -78,6 +79,7 @@ func TestIdeaFilter(t *testing.T) {
 		"between":     {in: "Yes.\n\n" + open + ">\none\n\n```\ntwo\n```\n</idea>\nFinished.", text: "Yes.\n\nFinished.", ideas: []core.Idea{{Text: "one\n\n```\ntwo\n```"}}},
 		"alone":       {in: open + ">\none\n</idea>", ideas: []core.Idea{{Text: "one"}}},
 		"on one line": {in: "Yes.\n" + open + ` priority="high">one</idea>`, text: "Yes.", ideas: []core.Idea{{Text: "one", Priority: core.PriorityHigh}}},
+		"files":       {in: open + ` file="golem.glb" priority="high" file="b c.png">` + "\none\n</idea>", ideas: []core.Idea{{Text: "one", Priority: core.PriorityHigh, Files: []core.Attachment{{Name: "golem.glb"}, {Name: "b c.png"}}}}},
 		"two":         {in: open + " priority=\"low\">\r\none\r\n</idea>\r\n" + open + " priority=\"normal\">\ntwo\n</idea>\n", ideas: []core.Idea{{Text: "one", Priority: core.PriorityLow}, {Text: "two"}}},
 		"empty":       {in: "x\n" + open + ">\n\n</idea>", text: "x\n"},
 		"other key":   {in: "<idea key=\"k2\">\none\n</idea>", text: "<idea key=\"k2\">\none\n</idea>"},
@@ -109,5 +111,43 @@ func TestIdeaFilter(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A model attached in the chat goes with the idea that is to use it, and no
+// file of anybody else does.
+func TestChatIdeaTakesFiles(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	store := attach.New(t.TempDir())
+	h.m.deps.IdeaFiles = store.AddToIdea
+	if _, err := h.m.keepChatFiles("p1", "bob", []core.InFile{textFile("golem.glb", "a model"), textFile("other.txt", "x")}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.m.keepChatFiles("p1", "eve", []core.InFile{textFile("secret.txt", "x")}); err != nil {
+		t.Fatal(err)
+	}
+	ask := func(names ...string) (core.Idea, string) {
+		t.Helper()
+		i := core.Idea{ID: core.NewID(), ProjectID: "p1", Text: "build it in"}
+		for _, n := range names {
+			i.Files = append(i.Files, core.Attachment{Name: n})
+		}
+		added, problem := h.m.fileIdeas(ctx, "p1", "bob", []core.Idea{i})
+		if len(added) != 1 {
+			t.Fatalf("not added: %s", problem)
+		}
+		return h.inbox.added[len(h.inbox.added)-1], problem
+	}
+	i, problem := ask("golem.glb", "golem.glb")
+	if problem != "" || len(i.Files) != 1 || i.Files[0] != (core.Attachment{Name: "golem.glb", Size: 7}) {
+		t.Fatalf("idea %+v, problem %q", i, problem)
+	}
+	if files, missing := store.ForIdea(i); len(files) != 1 || len(missing) != 0 {
+		t.Errorf("a session would get %v without %v", files, missing)
+	}
+	for _, n := range []string{"secret.txt", "../p1-eve-files/secret.txt", "gone.glb"} {
+		if i, problem := ask("golem.glb", n); len(i.Files) != 1 || !strings.Contains(problem, n) {
+			t.Errorf("%s: idea %+v, problem %q", n, i, problem)
+		}
 	}
 }

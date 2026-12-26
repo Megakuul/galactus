@@ -523,7 +523,8 @@ none unasked, and cannot change or remove the ones that exist.
 
 Paste or drop a screenshot or another file into the box, or use the paper
 clip, and the agent looks at it for the answer. The files stay with the chat
-until you forget it. An idea Ask writes down does not get them.
+until you forget it. An idea Ask writes down gets copies of those that belong to it,
+for example a 3D model that is to be built in.
 
 The chat is yours alone, one per project, and stays until you forget it with
 the bin: close it, come back on another device, ask on. An answer is finished
@@ -960,7 +961,7 @@ pictures, and tells you size and triangles before and after.
 
 The light model is in the project under your name for it, and `docs/MODELS.md`
 lists it. Weeks later "make the Iron Golem bigger" is enough. The original never
-goes into Git, because GitHub refuses files over 100 MB; Galactus deletes it a week
+goes into Git, because GitHub refuses files over 100 MB, and `galactus ship` refuses them before that; Galactus deletes it a week
 after the session was closed. Keep your own copy.
 
 Until an agent has started on an idea you can change or throw it away, with

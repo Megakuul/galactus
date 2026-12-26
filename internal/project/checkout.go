@@ -478,6 +478,9 @@ func (s *Service) push(ctx context.Context, p core.Project, sessionID string) (s
 	if err := s.checkTraces(ctx, p, repo, sha); err != nil {
 		return "", err
 	}
+	if err := s.checkLargeFiles(ctx, p, repo, sha); err != nil {
+		return "", err
+	}
 
 	args := []string{"push", "--quiet", "--porcelain"}
 	refspec := sha + ":" + ref

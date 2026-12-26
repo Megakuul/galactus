@@ -326,6 +326,7 @@ func (a *App) build() error {
 		Deployments: a.deploymentsFor,
 		Deploying:   a.deploying,
 		DiskFull:    a.Disk.Refuse,
+		IdeaFiles:   a.Attachments.AddToIdea,
 	}); err != nil {
 		return fmt.Errorf("sessions: %w", err)
 	}

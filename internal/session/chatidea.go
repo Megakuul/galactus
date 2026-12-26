@@ -4,10 +4,12 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
 
+	"github.com/megakuul/galactus/internal/attach"
 	"github.com/megakuul/galactus/internal/core"
 )
 
@@ -42,11 +44,15 @@ There is one thing you can do besides answering: add ideas to the project's list
 what is to be done
 ` + ideaClose + `
 
-The idea has to be clear to somebody who does not know this chat: name what is meant, and keep to what the user wants. Use one per separate piece of work, at most ` + fmt.Sprint(maxChatIdeas) + `. When the user says that it is urgent or can wait, add priority="high" or priority="low" to the opening tag. The user sees each idea in a box of its own, so do not repeat its text; say in one sentence what you did. You cannot change, start or delete ideas that exist.
+The idea has to be clear to somebody who does not know this chat: name what is meant, and keep to what the user wants. Use one per separate piece of work, at most ` + fmt.Sprint(maxChatIdeas) + `. When the user says that it is urgent or can wait, add priority="high" or priority="low" to the opening tag. When files the user attached in this chat belong to the work, such as a 3D model or a sketch to build in, the session has them only if the opening tag names them: file="NAME" for each, with the name at the end of its path. The user sees each idea in a box of its own, so do not repeat its text; say in one sentence what you did. You cannot change, start or delete ideas that exist.
 </ideas>
 
 `
 }
+
+// ideaFile is an attribute of the opening tag. No attached file has a
+// quotation mark in its name.
+var ideaFile = regexp.MustCompile(` file="([^"]+)"`)
 
 // ideaFilter takes the ideas out of an answer while it is written.
 type ideaFilter struct {
@@ -115,7 +121,11 @@ func (f *ideaFilter) split(text string, complete bool) (visible string, ideas []
 							p = q
 						}
 					}
-					ideas = append(ideas, core.Idea{Text: body, Priority: p})
+					idea := core.Idea{Text: body, Priority: p}
+					for _, n := range ideaFile.FindAllStringSubmatch(m[1], -1) {
+						idea.Files = append(idea.Files, core.Attachment{Name: n[1]})
+					}
+					ideas = append(ideas, idea)
 				}
 				rest = behind
 				continue
@@ -164,8 +174,9 @@ func (c *chatRun) planIdeas(ctx context.Context) (ideas []core.Idea, problem str
 }
 
 // fileIdeas adds the ideas that are not in the inbox yet. It returns those
-// that are there, and what went wrong, "" when nothing did.
-func (m *Manager) fileIdeas(ctx context.Context, projectID string, ideas []core.Idea) (added []core.ChatIdea, problem string) {
+// that are there, and what went wrong, "" when nothing did. Their files are
+// names in user's chat until then.
+func (m *Manager) fileIdeas(ctx context.Context, projectID, user string, ideas []core.Idea) (added []core.ChatIdea, problem string) {
 	if len(ideas) == 0 {
 		return nil, ""
 	}
@@ -176,13 +187,44 @@ func (m *Manager) fileIdeas(ctx context.Context, projectID string, ideas []core.
 	}
 	for _, i := range ideas {
 		if err == nil && !have[i.ID] {
+			// Before the idea is there: it may be started the moment it is.
+			var lost []string
+			if i.Files, lost = m.takeChatFiles(projectID, user, i); len(lost) > 0 {
+				problem = strings.TrimSpace(problem + "\n" + fmt.Sprintf("The idea is written down without %s: attach it to the idea itself.", strings.Join(lost, ", ")))
+			}
 			_, err = m.deps.Inbox.AddIdea(ctx, i)
 		}
 		if err != nil {
 			m.log.Error("session: cannot add an idea from a project chat", "project", projectID, "err", err)
-			return added, fmt.Sprintf("%d of %d ideas could not be written down: %v", len(ideas)-len(added), len(ideas), err)
+			return added, strings.TrimSpace(problem + "\n" + fmt.Sprintf("%d of %d ideas could not be written down: %v", len(ideas)-len(added), len(ideas), err))
 		}
 		added = append(added, core.ChatIdea{ID: i.ID, Text: i.Text, Priority: i.Priority})
 	}
-	return added, ""
+	return added, problem
+}
+
+// takeChatFiles copies the files an idea names from the chat to the idea.
+func (m *Manager) takeChatFiles(projectID, user string, i core.Idea) (kept []core.Attachment, lost []string) {
+	seen := map[string]bool{}
+	for _, a := range i.Files {
+		if seen[a.Name] {
+			continue
+		}
+		seen[a.Name] = true
+		f, err := attach.Find(m.chatFilesDir(projectID, user), a.Name)
+		if err == nil && m.deps.IdeaFiles == nil {
+			err = errors.New("no place for the files of ideas")
+		}
+		var got []core.Attachment
+		if err == nil {
+			got, err = m.deps.IdeaFiles(i.ID, []core.InFile{f})
+		}
+		if err != nil {
+			m.log.Warn("session: a file of a project chat cannot go with an idea", "project", projectID, "err", err)
+			lost = append(lost, a.Name)
+			continue
+		}
+		kept = append(kept, got...)
+	}
+	return kept, lost
 }

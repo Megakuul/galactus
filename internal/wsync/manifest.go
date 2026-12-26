@@ -60,7 +60,7 @@
 //
 // So a manifest is: every regular file and symlink that is not ignored by
 // the .gitignore files of the tree or .git/info/exclude, plus ignored ones
-// the index lists; never anything named .git at any depth (the node's copy
+// the index lists and all of a CargoDir; never anything named .git at any depth (the node's copy
 // is deliberately not a repository, and Apply refuses such paths), never the
 // .galactus state directory at the root, never a FIFO, socket or device.
 // Differences from what `git ls-files -co --exclude-standard` printed:
@@ -109,6 +109,11 @@ import (
 // keeps its state. BuildManifest never lists it and Apply never accepts a
 // manifest path inside it.
 const StateDir = ".galactus"
+
+// CargoDir begins the name of a directory at the root of the tree that is
+// listed whole, whatever the ignore files say: what a job needs and Git must
+// never pick up, for as long as a command runs (galactus shrink3d).
+const CargoDir = ".galactus-cargo-"
 
 // ModeSymlink is set in ManifestEntry.Mode for symbolic links.
 const ModeSymlink = 0o120000
@@ -465,7 +470,9 @@ func (w *walker) add(f found) error {
 // which is what git does: it does not look for untracked files in an ignored
 // directory, whatever a nested .gitignore negates.
 func (w *walker) walk(dir *os.Root, rel string, lists []ignoreList, depth int, trackedOnly bool) error {
-	if !trackedOnly {
+	if strings.HasPrefix(rel, CargoDir) {
+		lists = nil
+	} else if !trackedOnly {
 		shown := ".gitignore"
 		if rel != "" {
 			shown = rel + "/.gitignore"
@@ -519,7 +526,7 @@ func (w *walker) walk(dir *os.Root, rel string, lists []ignoreList, depth int, t
 				continue
 			}
 			ignored := trackedOnly
-			if !ignored {
+			if !ignored && !strings.HasPrefix(childRel, CargoDir) {
 				ignored = w.m.excluded(lists, childRel, name, fi.IsDir())
 				if w.m.exhausted() {
 					return tooLarge("matching the ignore patterns of the tree takes more than %d steps; simplify the .gitignore files", w.lim.matchSteps)

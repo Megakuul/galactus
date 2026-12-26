@@ -176,6 +176,9 @@ func (s *Service) deliverPush(ctx context.Context, p *core.Project, checkoutID s
 	if err := s.checkTraces(ctx, *p, repo, sha); err != nil {
 		return none, err
 	}
+	if err := s.checkLargeFiles(ctx, *p, repo, sha); err != nil {
+		return none, err
+	}
 	if err := s.checkMemoryOnly(ctx, repo, tip, sha); err != nil {
 		return none, err
 	}

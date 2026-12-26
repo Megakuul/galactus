@@ -39,7 +39,6 @@ const (
 	// The most a file that is imported may have. The API bounds its size.
 	maxManifest = 64 << 20
 	maxItems    = 20000
-	maxFileSize = 32 << 20
 
 	// importedSession starts the session of an idea that was worked on in
 	// another Galactus: there is none of that name here.
@@ -274,12 +273,19 @@ func (a *App) ExportProject(ctx context.Context, id string, infra bool) (name st
 			if err != nil {
 				return err
 			}
-			b, err := io.ReadAll(io.LimitReader(src, maxFileSize+1))
-			src.Close()
+			err = func() error {
+				defer src.Close()
+				f, ok := src.(interface{ Stat() (os.FileInfo, error) })
+				if !ok {
+					return fmt.Errorf("the size of the attached file %q is not known", in.Name)
+				}
+				fi, err := f.Stat()
+				if err != nil {
+					return err
+				}
+				return put("files/"+strconv.Itoa(n), fi.Size(), src)
+			}()
 			if err != nil {
-				return err
-			}
-			if err := put("files/"+strconv.Itoa(n), int64(len(b)), bytes.NewReader(b)); err != nil {
 				return err
 			}
 		}
@@ -447,8 +453,8 @@ func (a *App) unpack(ctx context.Context, src io.Reader, dir string) (exported, 
 		if err != nil || h.Name != "files/"+strconv.Itoa(n) || h.Typeflag != tar.TypeReg {
 			return m, badRead(cmp.Or(err, fmt.Errorf("attached file %d is missing", n)))
 		}
-		if h.Size > maxFileSize {
-			return m, badFile("an attached file is too large")
+		if h.Size > attach.DefaultLimits.Size {
+			return m, badFile("an attached file has %s, and at most %s are possible", attach.MB(h.Size), attach.MB(attach.DefaultLimits.Size))
 		}
 		if err := a.save(ctx, filepath.Join(dir, "file-"+strconv.Itoa(n)), t); err != nil {
 			return m, err

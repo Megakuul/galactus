@@ -812,3 +812,31 @@ func TestBuildManifestCancel(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// Git leaves a cargo directory alone, and a job gets all of it.
+func TestCargo(t *testing.T) {
+	needGit(t)
+	dir := t.TempDir()
+	trustedGit(t, dir, "init", "-q")
+	for name, text := range map[string]string{
+		".gitignore": "*.glb\n.galactus-*\n", "a.glb": "x", CargoDir + "1/.gitignore": "*\n", CargoDir + "1/original.glb": "x", CargoDir + "1/sub/b.glb": "x",
+		"sub/" + CargoDir + "1/c.glb": "x", "sub/" + CargoDir + "1/.gitignore": "*\n",
+	} {
+		p := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := []string{CargoDir + "1/.gitignore", CargoDir + "1/original.glb", CargoDir + "1/sub/b.glb", ".gitignore"}
+	sort.Strings(want)
+	if got := manifestPaths(t, dir); strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Errorf("manifest %q, want %q", got, want)
+	}
+	trustedGit(t, dir, "add", "-A")
+	if got := strings.TrimSpace(string(trustedGit(t, dir, "ls-files"))); got != ".gitignore" {
+		t.Errorf("git took %q", got)
+	}
+}

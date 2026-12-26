@@ -15,6 +15,7 @@ import (
 
 	"github.com/megakuul/galactus/internal/agentapi/wire"
 	"github.com/megakuul/galactus/internal/proto"
+	"github.com/megakuul/galactus/internal/wsync"
 )
 
 const shrink3dUsage = `usage: galactus shrink3d --name "NAME" [--out FILE.glb] [--faces 50000]
@@ -196,19 +197,22 @@ func (a *app) cmdShrink3D(args []string) int {
 	}
 	// It travels with the working tree, which goes to a machine whole and also
 	// to the next one when that is lost. A job's stdin loses what a machine is
-	// too slow for. Git must not ignore it, so it is here only for the moment.
-	old, _ := filepath.Glob(filepath.Join(root, shrinkDir+"*"))
+	// too slow for. Git ignores it, the tree's own way to the machines does not.
+	old, _ := filepath.Glob(filepath.Join(root, wsync.CargoDir+"*"))
 	for _, d := range old {
 		// Of a command that was killed, not of another one at work.
 		if fi, err := os.Stat(d); err == nil && time.Since(fi.ModTime()) > 3*time.Hour {
 			_ = os.RemoveAll(d)
 		}
 	}
-	cargo, err := os.MkdirTemp(root, shrinkDir)
+	cargo, err := os.MkdirTemp(root, wsync.CargoDir)
 	if err != nil {
 		return a.fail(err)
 	}
 	defer os.RemoveAll(cargo)
+	if err := ignoredDir(cargo); err != nil { // before the original is in it
+		return a.fail(err)
+	}
 	input := "original" + strings.ToLower(filepath.Ext(original))
 	err = os.WriteFile(filepath.Join(cargo, "shrink.py"), shrinkScript, 0o644)
 	if err == nil {
@@ -300,9 +304,6 @@ func (a *app) cmdShrink3D(args []string) int {
 	fmt.Fprintln(a.stdout, rel)
 	return 0
 }
-
-// shrinkDir begins the name of the directory in which the original travels.
-const shrinkDir = ".shrink3d-"
 
 func copyTo(path string, src io.ReadSeeker) error {
 	if _, err := src.Seek(0, io.SeekStart); err != nil {

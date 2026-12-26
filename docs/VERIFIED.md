@@ -27,6 +27,9 @@ taken back.
   bones and an animation, and .fbx, .obj, .stl and .usdz files worked, also one whose texture
   is repeated everywhere. three.js in Chromium loaded results, and played the animation; a joint
   bent far showed fine creases at 5,000 triangles.
+- With tests only: a project with a 40 MiB file moves to another Galactus whole; a push with a
+  file GitHub would refuse is refused with its name, also when a later commit deleted it; an
+  idea of the project chat takes the chat's files along.
 - Not run: a model from Tripo's website, loading the result in Godot, Unity or Unreal, an upload to the real installation.
 
 ### Only what needs the user, and closing by itself (D166): what was run

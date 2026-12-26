@@ -83,7 +83,8 @@ func TestMoveProjectToAnotherGalactus(t *testing.T) {
 	must(os.WriteFile(filepath.Join(tree, "draft.txt"), []byte("not committed"), 0o600))
 
 	withFile, started, done, held := core.NewID(), core.NewID(), core.NewID(), core.NewID()
-	kept, err := from.Attachments.KeepForIdea(withFile, []core.InFile{bytesFile("look.png", "a picture")})
+	heavy := strings.Repeat("triangle", 5<<20) // 40 MiB, as large as models are
+	kept, err := from.Attachments.KeepForIdea(withFile, []core.InFile{bytesFile("look.png", "a picture"), bytesFile("golem.glb", heavy)})
 	must(err)
 	question := core.NewID()
 	images, err := from.Attachments.KeepForQuestion(question, []core.InFile{bytesFile("choice.png", "red")})
@@ -134,7 +135,7 @@ func TestMoveProjectToAnotherGalactus(t *testing.T) {
 		byText[i.Text] = i
 	}
 	i := byText["with a file"]
-	if !i.Hold || i.Priority != core.PriorityHigh || !i.CreatedAt.Equal(now) || i.SessionID != "" || len(i.Files) != 1 {
+	if !i.Hold || i.Priority != core.PriorityHigh || !i.CreatedAt.Equal(now) || i.SessionID != "" || len(i.Files) != 2 || i.Files[1].Size != int64(len(heavy)) {
 		t.Errorf("idea: %+v", i)
 	} else if f, err := to.Attachments.IdeaFile(i.ID, i.Files[0].Name); err != nil {
 		t.Error(err)
