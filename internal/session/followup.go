@@ -69,6 +69,8 @@ const (
 	// askSoon is how long a question an agent only wrote down may wait for the
 	// check that has it filed. Later than that Galactus files it itself.
 	askSoon = 30 * time.Minute
+	// maxTells bounds the checks that name something that may be a question.
+	maxTells = 3
 
 	followGoOn  = "Go on"
 	followLeave = "Leave it as it is"
@@ -83,16 +85,45 @@ type followRecord struct {
 	// Rounds counts the checks of a session that ended its turn properly,
 	// Retries the turns in a row because something had gone down.
 	Rounds int `json:"rounds,omitempty"`
-	// ToldToFile: the last check named the question the agent had only written.
-	ToldToFile bool      `json:"told_to_file,omitempty"`
-	Retries    int       `json:"retries,omitempty"`
-	At         time.Time `json:"at,omitzero"` // when the last of them was sent
+	// Told are the passages that may ask the user something and that a check
+	// has named to the agent, Tells how many checks did.
+	Told    []string  `json:"told,omitempty"`
+	Tells   int       `json:"tells,omitempty"`
+	Retries int       `json:"retries,omitempty"`
+	At      time.Time `json:"at,omitzero"` // when the last of them was sent
 	// Question was filed in the session's name when these were used up.
 	Question string `json:"question,omitempty"`
 	// Left: the user said to leave the session as it is.
 	Left bool `json:"left,omitempty"`
 	// Look is what another agent found (standin.go).
 	Look *lookRecord `json:"look,omitempty"`
+}
+
+// untold says how sure it is that a message asks something the agent was not
+// told about yet. One that was told, and still says it is done, has settled
+// what it was told; new words of choosing are then most likely about that.
+func (rec *followRecord) untold(said string) asking {
+	most := askingNot
+	_, _, all := readAsked(said)
+	for _, p := range all {
+		if p.how > most && !slices.Contains(rec.Told, p.key) && (p.how > askingHint || rec.Tells == 0) {
+			most = p.how
+		}
+	}
+	return most
+}
+
+func (rec *followRecord) tell(said string) {
+	_, _, all := readAsked(said)
+	if len(all) == 0 {
+		return
+	}
+	rec.Tells++
+	for _, p := range all {
+		if !slices.Contains(rec.Told, p.key) {
+			rec.Told = append(rec.Told, p.key)
+		}
+	}
 }
 
 type followUps struct {
@@ -283,9 +314,21 @@ const (
 	askingSure
 )
 
+// passage is a paragraph that may ask the user something.
+type passage struct {
+	key string // its words, to know it again
+	how asking
+}
+
 // askedIn is what a message may ask of the user, from there to its end, or "".
 // The verdict of a check is no part of what is said, nor is code.
 func askedIn(text string) (string, asking) {
+	asked, how, _ := readAsked(text)
+	return asked, how
+}
+
+func readAsked(text string) (string, asking, []passage) {
+	var all []passage
 	var paragraphs []string
 	open, code := false, false
 	for line := range strings.Lines(text) {
@@ -322,23 +365,29 @@ func askedIn(text string) (string, asking) {
 		case request.MatchString(p),
 			atEnd && endsAsking.MatchString(head) && (last || addressed.MatchString(head)),
 			atEnd && adviceAfter.MatchString(head) && addressed.MatchString(head):
-			return rest(), askingSure
+			return rest(), askingSure, nil
 		}
+		this := askingNot
 		switch {
-		case how == askingLikely:
 		case endsAsking.MatchString(head) && choice.MatchString(head) && !musing.MatchString(head):
-			from, how = i, askingLikely
+			this = askingLikely
 		case questionMark.MatchString(p):
-			from, how = i, askingMaybe
-		case hint.MatchString(p) && how == askingNot:
-			from, how = i, askingHint
+			this = askingMaybe
+		case hint.MatchString(p):
+			this = askingHint
+		}
+		if this != askingNot {
+			all = append(all, passage{key: strings.ToLower(strings.Join(strings.Fields(paragraphs[i]), " ")), how: this})
+		}
+		if this > how || this == how && this > askingHint {
+			from, how = i, this
 		}
 		atEnd = atEnd && (advice.MatchString(p) || onlyList(p))
 	}
 	if how == askingNot {
-		return "", how
+		return "", how, nil
 	}
-	return strings.TrimSpace(strings.Join(paragraphs[from:], "\n\n")), how
+	return strings.TrimSpace(strings.Join(paragraphs[from:], "\n\n")), how, all
 }
 
 func onlyList(p string) bool {
@@ -531,6 +580,8 @@ func (st *standing) wroteQuestion(s core.Session, now time.Time) bool {
 	least := askingSure
 	if st.unasked || st.alone || st.stuck {
 		least = askingMaybe // no check is going to settle it
+	} else if st.State == core.FollowUpDone && st.rec.untold(st.past.said) == askingLikely {
+		least = askingLikely // it came up anew in every check
 	} else if st.held && (st.act == followCheck || st.act == followLook) {
 		least = askingLikely // one does, but its account is at a limit for long
 	}
@@ -652,8 +703,7 @@ func (m *Manager) standingWork(ctx context.Context, v survey, s core.Session, se
 	st.down = failed
 	unclear := false // only whether it asks something is left to settle
 	if !st.rec.At.IsZero() && !failed && st.past.judged.After(st.rec.At) {
-		asked, how := askedIn(st.past.said)
-		settled := asked == "" || how == askingSure || st.open > 0 || st.rec.Question != "" || st.rec.ToldToFile || st.rec.Rounds >= maxFollowUps
+		settled := st.open > 0 || st.rec.Question != "" || st.rec.Tells >= maxTells || st.rec.untold(st.past.said) == askingNot
 		switch {
 		case st.past.verdict == verdictDone && !settled:
 			// What it wrote may be a question: it is told to file it, or to
@@ -684,7 +734,7 @@ func (m *Manager) standingWork(ctx context.Context, v survey, s core.Session, se
 	if st.down {
 		tries, most = st.rec.Retries, maxRetries
 	}
-	if tries >= most {
+	if tries >= most && !unclear {
 		if st.rec.Question != "" {
 			st.State, st.Reason = core.FollowUpAsked, "it did not finish by itself and waits for your answer"
 			return st, nil
@@ -1142,7 +1192,9 @@ func (m *Manager) sendCheck(ctx context.Context, s core.Session, st standing) er
 		st.rec.Retries++
 	} else {
 		st.rec.Rounds++
-		st.rec.ToldToFile = st.open == 0 && mayAsk(st.past.said)
+		if st.open == 0 {
+			st.rec.tell(st.past.said)
+		}
 		st.rec.Retries = 0
 	}
 	st.rec.At = time.Now()

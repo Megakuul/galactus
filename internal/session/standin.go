@@ -184,6 +184,9 @@ func (m *Manager) startLook(ctx context.Context, s core.Session, st standing) er
 	if names := picturesMissing(meta); names != "" {
 		facts = append(facts, "These pictures could not be made yet: "+clip(names, 500)+". Galactus has them made as soon as that is possible, so they are not open work now.")
 	}
+	if st.open == 0 {
+		st.rec.tell(st.past.said) // it judges that as well
+	}
 	st.rec.Look, st.rec.At = &look, time.Now()
 	if err := m.setFollow(ctx, s.ID, &st.rec, nil); err != nil {
 		return err

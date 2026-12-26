@@ -540,11 +540,14 @@ func TestCleanupAfterStandIn(t *testing.T) {
 	h.followUps()
 	h.finds("Requirements: done")
 	done, asks := h.antigravity("say:Built."), h.antigravity("say:Which_logo?")
-	for _, s := range []core.Session{done, asks} {
+	// It answers its own question, which the one who looked could see.
+	itself := h.antigravity("say:Should_this_be_a_cron_job_or_a_timer?_A_timer.")
+	for _, s := range []core.Session{done, asks, itself} {
 		h.deliver(s.ID)
 		h.lookedAt(s.ID)
 	}
 	h.follow(asks.ID, core.SessionIdle)
+	h.wantFollow(itself.ID, core.FollowUpDone, "checked that everything")
 	h.wantFollow(done.ID, core.FollowUpDone, "checked that everything")
 	h.wantAsked(asks.ID, "Which logo?")
 	h.age(done.ID, time.Hour)
@@ -553,5 +556,63 @@ func TestCleanupAfterStandIn(t *testing.T) {
 	h.wantClosed(done.ID)
 	if got, _ := h.m.Get(ctx, asks.ID); got.State != core.SessionIdle {
 		t.Errorf("closed with an open question: %s", got.State)
+	}
+}
+
+// Being told settles only what the agent was told about, and the last of the
+// usual checks is no reason to drop a question that comes up in it.
+func TestLikelyAQuestionComesUpLate(t *testing.T) {
+	const logo = "Built both logos.\n\nWhich logo should go live, A or B?\n\nBoth are in docs/logos, the page shows A for now."
+	const timer = "Shipped.\n\n**Should this be a cron job or a timer?**\n\nA timer, it survives a restart."
+	for _, c := range []struct {
+		name, prompt string
+		before       []string // what the checks before say
+	}{
+		{"told about something else", "say:There_you_pick_the_colour.", nil},
+		{"third check", "say:hello", []string{"Requirements: open - tests", "Requirements: open - tests"}},
+	} {
+		for _, said := range []string{logo, timer} {
+			t.Run(c.name+"/"+said[:7], func(t *testing.T) {
+				h := newHarness(t, config.Sandbox{Disabled: true})
+				h.followUps()
+				s := h.rested(c.prompt)
+				check := func(says string) {
+					t.Helper()
+					n := h.checks(s.ID)
+					h.finds(says)
+					h.follow(s.ID, core.SessionIdle)
+					if h.checks(s.ID) != n+1 {
+						t.Fatalf("not checked: %+v\n%s", h.followOf(s.ID), h.dump(s.ID))
+					}
+					h.waitState(s.ID, core.SessionIdle)
+				}
+				h.deliver(s.ID)
+				for _, says := range c.before {
+					check(says)
+				}
+				check(said + "\n\nRequirements: done")
+				check(said + "\n\nRequirements: done") // named to it now; it stays with it
+				h.wantFollow(s.ID, core.FollowUpDone, "everything")
+				if n := h.count(s.ID, core.EventUser, "seems to ask the user something"); n == 0 {
+					t.Errorf("never asked about it\n%s", h.dump(s.ID))
+				}
+			})
+		}
+	}
+}
+
+// An agent that writes another question into every check does not go on forever.
+func TestNewQuestionInEveryCheck(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	h.followUps()
+	s := h.rested("say:hello")
+	for _, what := range []string{"logo", "font", "icon", "name", "size"} {
+		h.finds("Which " + what + " should it be, A or B?\n\nBoth are there.\n\nRequirements: done")
+		h.follow(s.ID, core.SessionIdle)
+		h.waitState(s.ID, core.SessionIdle)
+	}
+	h.wantAsked(s.ID, "Which name should it be")
+	if n := h.checks(s.ID); n != 1+maxTells {
+		t.Errorf("%d checks", n)
 	}
 }
