@@ -23,7 +23,8 @@ type integrations struct {
 	email     string
 	assisted  bool
 	// 3D models: the page of the service is skipped, and a login works. Log
-	// out and in again to see one that has ended.
+	// out and in again to see one that has ended, and in once more for one that
+	// lacks a permission.
 	login3D string // "", "on" or "ended"
 	count3D int
 	limit3D int
@@ -68,7 +69,7 @@ func (s *server) integrationsView() obj {
 		}
 		accounts = append(accounts, o)
 	}
-	models := obj{"service": "Tripo", "logged_in": g.login3D == "on", "ended": g.login3D == "ended", "limit": g.limit3D, "spent": 0, "price": 45, "error": nil}
+	models := obj{"service": "Tripo", "logged_in": g.login3D == "on", "ended": g.login3D == "ended", "partial": g.login3D == "on" && g.count3D%2 == 1, "limit": g.limit3D, "spent": 0, "price": 45, "error": nil}
 	if g.login3D != "" {
 		models["spent"] = 135
 	}

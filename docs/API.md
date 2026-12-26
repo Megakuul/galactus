@@ -917,11 +917,12 @@ next operation, without a restart.
 ## 3D models
 
 `Integrations` has `"models3d"` when the server offers them (`galactus
-make3d`): `{"service": "Tripo", "logged_in": bool, "ended": bool, "limit": int,
+make3d`): `{"service": "Tripo", "logged_in": bool, "ended": bool, "partial": bool, "limit": int,
 "spent": int, "price": int, "error": string|null}`. What models cost is in credits
 of the service: `limit` is what may be spent in a calendar month (UTC), `spent` what
 was, `price` a model at the usual quality. `ended`: there was a login and the
-service does not accept it any more. `error` says why it cannot be used at the
+service does not accept it any more. `partial`: the login makes models and lacks a
+permission Galactus asks for by now (`asset:edit`); logging in again gives it. `error` says why it cannot be used at the
 moment, or why the last order was not taken (no credits, for one). No token is
 ever returned.
 

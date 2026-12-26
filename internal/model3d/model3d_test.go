@@ -1,6 +1,7 @@
 package model3d
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -114,7 +115,7 @@ func newStudio(t *testing.T) *studio {
 			"face_limit":{"type":["integer","null"]},` + wantsID + `},"required":["image","idempotency_key"],"$defs":{"Image":{"type":"object","properties":{"object_key":{"type":"string"}}}}}`,
 		"tripo_multiview_to_model": `{"properties":{"front":{"type":"string"},"left":{"type":"string"},"back":{"type":"string"},"right":{"type":"string"},"texture":{"type":"boolean"},"pbr":{"type":"boolean"},"face_limit":{"type":"integer"},` + wantsID + `},"required":["front","idempotency_key"]}`,
 		"tripo_get_model_task":     `{"properties":{"task_id":{"type":"string"}},"required":["task_id"]}`,
-		"tripo_export_model":       `{"properties":{"source_model_id":{"type":"string"},"format":{"enum":["glb","fbx"]},` + wantsID + `},"required":["source_model_id","format","idempotency_key"]}`,
+		"tripo_export_model":       `{"properties":{"source_model_id":{"type":"string"},"format":{"enum":["glb","fbx"]},"texture_packaging":{"enum":["zip","embedded"]},` + wantsID + `},"required":["source_model_id","format","idempotency_key"]}`,
 		"tripo_get_model_export":   `{"properties":{"export_id":{"type":"string"}},"required":["export_id"]}`,
 		"tripo_get_model_asset":    `{"properties":{"model_id":{"type":"string"}},"required":["model_id"]}`,
 	}}
@@ -250,6 +251,9 @@ func (f *studio) tool(name string, args map[string]any) any {
 	case "tripo_export_model":
 		if f.noExport != "" {
 			return fail(f.noExport)
+		}
+		if args["texture_packaging"] != nil {
+			return fail(`{"code":"invalid_arguments","message":"Omit texture_packaging unless format is fbx or obj.","retryable":false,"category":"input"}`)
 		}
 		f.exports++
 		return is(obj{"task": obj{"task_id": "wrap"}})
@@ -489,7 +493,25 @@ func TestModelLimit(t *testing.T) {
 	if _, err := s.Start(ctx, "p", "s", order("front", "left", "back", "right"), false); !errors.Is(err, ErrUnavailable) || !strings.Contains(err.Error(), "subscription") {
 		t.Errorf("after an old file: %v", err)
 	}
+	// Once the reason is gone, the card forgets it without an order, and the
+	// same order waits for the file and pays nothing.
+	made = len(f.orders)
+	s.retryFile(ctx)
+	if st, _ := s.Status(ctx); st.Error == nil {
+		t.Error("still refused, and the card does not say so")
+	}
+	again, err := s.Start(ctx, "p", "s", order("front", "back", "right"), false)
+	if err != nil || !again.Reused || again.State != Running {
+		t.Errorf("a file asked for again: %+v %v", again, err)
+	}
 	f.noExport = ""
+	s.retryFile(ctx)
+	if st, _ := s.Status(ctx); st.Error != nil {
+		t.Errorf("handed out: %s", *st.Error)
+	}
+	if again, err = s.Wait(ctx, "p", bad.ID, time.Second); err != nil || again.State != Done || again.NoFile != "" || len(f.orders) != made {
+		t.Errorf("%+v %v, %d orders", again, err, len(f.orders)-made)
+	}
 	if err := s.SetLimit(0); !errors.Is(err, core.ErrInvalid) {
 		t.Errorf("no limit: %v", err)
 	}
@@ -705,5 +727,41 @@ func TestLogin(t *testing.T) {
 	enter(t, s, f)
 	if st, _ := s.Status(ctx); !st.LoggedIn || st.Ended {
 		t.Errorf("%+v", st)
+	}
+
+	// A login from before a permission was asked for goes on, also when it is
+	// renewed, and a new one has it.
+	if st, _ := s.Status(ctx); st.Partial {
+		t.Error("a new login lacks something")
+	}
+	old := bytes.Replace(set.login, []byte(`"scope":"a b"`), []byte(`"scope":""`), 1)
+	if bytes.Equal(old, set.login) {
+		t.Fatalf("no scope noted: %s", set.login)
+	}
+	set.login = old
+	now = now.Add(time.Hour)
+	if _, err := s.token(ctx, ""); err != nil {
+		t.Error(err)
+	}
+	if st, _ := s.Status(ctx); !st.LoggedIn || !st.Partial {
+		t.Errorf("an old login: %+v", st)
+	}
+	enter(t, s, f)
+	if st, _ := s.Status(ctx); st.Partial {
+		t.Error("logging in again did not help")
+	}
+}
+
+func TestRefusal(t *testing.T) {
+	for said, want := range map[string]error{
+		`{"code":"invalid_arguments","message":"Omit it","retryable":false,"category":"input"}`: errInput,
+		`{"code":"busy","message":"Too many tasks","retryable":true,"category":"limit"}`:        errLater,
+		`{"code":"membership","message":"Upgrade","retryable":false}`:                           ErrRefused,
+		"plain words": ErrRefused,
+	} {
+		err := refusal(said)
+		if !errors.Is(err, want) || !errors.Is(err, ErrRefused) || want == ErrRefused && (errors.Is(err, errInput) || errors.Is(err, errLater)) || strings.Contains(err.Error(), "{") {
+			t.Errorf("%s: %v", said, err)
+		}
 	}
 }
