@@ -69,7 +69,7 @@ const loginContinuePrompt = "Your last turn was cut off because the account you 
 const loginBackgroundPrompt = "The account you were working on lost its login while you were working on your own after your last turn, and background tasks that were running have ended. " +
 	"Check where you stopped and what those tasks had got done, then continue the work."
 
-const loginFreshPrompt = "\nThe account that session ran on can no longer be used, and its conversation could not be opened on this one. " +
+const loginFreshPrompt = "\nThe conversation of that session can no longer be opened. " +
 	"Continue the work right away; do not wait for a confirmation. The message being worked on was:\n\n"
 
 // withLogin runs the turn of a message. When the account turns out to have no
@@ -84,9 +84,9 @@ func (r *run) withLogin(t *turn, msg message) (end agent.TurnEnd, retry *message
 	worked := false
 	lost := agent.TurnEnd{Failed: true, NotLoggedIn: true, NoRetry: true}
 	r.mu.Lock()
-	waited := r.meta.AwaitLogin
-	if waited {
-		r.meta.AwaitLogin = false
+	waited, reopened := r.meta.AwaitLogin, r.meta.Reopened
+	if waited || reopened {
+		r.meta.AwaitLogin, r.meta.Reopened = false, false
 		r.saveMetaLocked()
 	}
 	leave := r.leave
@@ -102,9 +102,10 @@ func (r *run) withLogin(t *turn, msg message) (end agent.TurnEnd, retry *message
 	case !stay && r.needsLogin():
 		tried[r.acct().ID] = true
 		end = lost
-	case waited || msg.Shown:
+	case waited || msg.Shown || reopened:
 		// The last attempt had no login; the CLI may have named a
-		// conversation that it never began.
+		// conversation that it never began. Or the session was closed, and
+		// its conversation is deleted or belongs to another account.
 		end = r.resumeElsewhere(t, msg, prompt)
 	default:
 		end = r.attempt(t, msg, prompt)
@@ -183,7 +184,7 @@ func (r *run) resumeElsewhere(t *turn, msg message, prompt string) agent.TurnEnd
 	if !r.hasHistory() {
 		return r.attempt(t, msg, prompt)
 	}
-	handover, err := r.m.composeHandover(context.Background(), r, "The session moved to another account because the one it ran on lost its login or reached its usage limit.")
+	handover, err := r.m.composeHandover(context.Background(), r, "The conversation itself cannot be opened any more: the session moved to another account, or its files were deleted some days after it was closed.")
 	path := filepath.Join(r.base, "ro", handoverFile)
 	if err == nil {
 		err = os.WriteFile(path, []byte(handover), 0o644)
@@ -192,8 +193,8 @@ func (r *run) resumeElsewhere(t *turn, msg message, prompt string) agent.TurnEnd
 		r.m.log.Error("session: writing the record of the conversation for another account", "session", r.id, "err", err)
 		return r.attempt(t, msg, prompt)
 	}
-	r.note("the conversation could not be opened on the other account; the agent continues in a new one with Galactus's record of it", nil)
-	return r.attempt(t, msg, fmt.Sprintf(handoffStartPrompt, path)+loginFreshPrompt+msg.Text)
+	r.note("the conversation could not be opened any more; the agent continues in a new one with Galactus's record of it", nil)
+	return r.attempt(t, msg, fmt.Sprintf(handoffStartPrompt, path)+loginFreshPrompt+msg.Text+r.briefNote(msg))
 }
 
 // freshConversation makes the next process start a new conversation.

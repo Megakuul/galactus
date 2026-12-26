@@ -33,10 +33,6 @@
 .need-foot .need-meta { flex: 1; }
 .need-foot .chev { width: 16px; height: 16px; color: var(--text-3); }
 .need-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-top: 2px; }
-.limits { display: flex; flex-direction: column; gap: 6px; margin-bottom: var(--s-3); }
-.limit-row { display: flex; align-items: center; gap: var(--s-2); min-height: 44px; padding: 6px 12px; border-radius: var(--r-md); background: var(--warn-soft); color: var(--text); font-size: var(--fs-sm); }
-.limit-row:hover { text-decoration: none; filter: brightness(1.1); }
-.limit-row > .icon { color: var(--warn); width: 16px; height: 16px; }
 
 .idea-form { display: flex; flex-direction: column; gap: var(--s-2); }
 .idea-dest { display: flex; gap: 6px; font-size: var(--fs-sm); color: var(--text-2); line-height: 1.4; }

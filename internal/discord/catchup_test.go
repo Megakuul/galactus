@@ -45,7 +45,7 @@ func TestCatchUp(t *testing.T) {
 	for range 2 {
 		h.bot.catchUp(ctx)
 		all := h.posts("s1")
-		if strings.Count(all, "The rocket flies") != 1 || strings.Count(all, "waiting for you") != 1 || strings.Count(all, "no space") != 1 || strings.Contains(all, "long ago") {
+		if strings.Count(all, "The rocket flies") != 1 || strings.Count(all, "Turn finished") != 1 || strings.Count(all, "no space") != 1 || strings.Contains(all, "long ago") {
 			t.Fatalf("posts: %q", all)
 		}
 	}

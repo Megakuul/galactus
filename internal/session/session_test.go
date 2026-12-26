@@ -774,9 +774,7 @@ func TestCloseSession(t *testing.T) {
 	if got.State != core.SessionClosed || h.socket.isOpen(s.ID) {
 		t.Errorf("state %q, socket open %v", got.State, h.socket.isOpen(s.ID))
 	}
-	if err := h.m.Send(ctx, s.ID, "x"); !errors.Is(err, core.ErrConflict) {
-		t.Errorf("send after close: %v", err)
-	}
+	// Writing to it opens it again, see reopen_test.go.
 	if _, err := h.m.Attach(ctx, s.ID, 80, 24); !errors.Is(err, core.ErrConflict) {
 		t.Errorf("attach after close: %v", err)
 	}

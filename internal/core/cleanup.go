@@ -10,8 +10,10 @@ import (
 // that happened in a session.
 type CleanupSettings struct {
 	Enabled bool `json:"enabled"`
-	// IdeaMinutes: the session was started from an idea, delivered it, and
-	// the user did not intervene.
+	// IdeaMinutes: the session's check says that everything is done and
+	// nothing is undelivered, or it was started from an idea, delivered it,
+	// and the user did not intervene. The other times are for sessions whose
+	// end nobody has confirmed.
 	IdeaMinutes int `json:"idea_minutes"`
 	// IntervenedMinutes: started from an idea, and the user took part.
 	IntervenedMinutes int `json:"intervened_minutes"`

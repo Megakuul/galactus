@@ -117,7 +117,7 @@ func (m *Manager) standingIn(ctx context.Context, s core.Session, st standing, f
 	// A message the guard has not judged yet is not for anybody to act on.
 	reason := "a message of yours could not be checked yet"
 	if !strings.HasPrefix(st.past.failure, uncheckedDetail) {
-		if err := m.mayWork(ctx, s); err != nil {
+		if err := m.hindered(ctx, s, &st); err != nil {
 			return set(core.FollowUpOff, followNothing, time.Time{}, err.Error())
 		}
 		acc, at, none, err := m.standInFor(ctx, s, time.Now())
@@ -130,14 +130,14 @@ func (m *Manager) standingIn(ctx context.Context, s core.Session, st standing, f
 				by, st.standIn = acc.Provider.Name(), acc
 			}
 			if at.After(due) {
-				due = at
+				due, st.held = at, time.Until(at) > askSoon
 			}
 			return set(core.FollowUpScheduled, followLook, due, by+" checks whether everything you asked for is done, because "+why)
 		}
 		reason = none
 	}
 	// Nobody can look, so the user has to hear what the agent did not file.
-	if failed || (st.open == 0 && (asksSomething(st.past.said) || st.past.undelivered != "")) {
+	if failed || (st.open == 0 && (asks(st.past.said, askingMaybe) || st.past.undelivered != "")) {
 		return set(core.FollowUpScheduled, followTell, due, "you are asked how it goes on")
 	}
 	st.alone = !strings.HasPrefix(st.past.failure, uncheckedDetail)
@@ -176,13 +176,16 @@ func (m *Manager) startLook(ctx context.Context, s core.Session, st standing) er
 	}
 	look.Tries++
 	look.By, look.Account, look.Problem = st.standIn.Provider.Name(), st.standIn.ID, ""
-	facts := m.facts(ctx, s, standing{line: st.line, open: st.open})
+	facts := m.facts(ctx, s, standing{line: st.line, open: st.open, past: followPast{said: st.past.said}})
 	meta, err := m.loadMeta(ctx, s.ID)
 	if err != nil {
 		return err
 	}
 	if names := picturesMissing(meta); names != "" {
 		facts = append(facts, "These pictures could not be made yet: "+clip(names, 500)+". Galactus has them made as soon as that is possible, so they are not open work now.")
+	}
+	if st.open == 0 {
+		st.rec.tell(st.past.said) // it judges that as well
 	}
 	st.rec.Look, st.rec.At = &look, time.Now()
 	if err := m.setFollow(ctx, s.ID, &st.rec, nil); err != nil {

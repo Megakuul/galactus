@@ -48,10 +48,14 @@ type FollowUp struct {
 	State     FollowUpState `json:"state"`
 	Reason    string        `json:"reason,omitempty"`
 	At        time.Time     `json:"at,omitzero"`
+	// NeedsUser: it failed, waits at a limit or has something left to do, and
+	// Galactus cannot get it going again by itself; Reason says why. Only the user can.
+	NeedsUser bool `json:"needs_user,omitempty"`
 }
 
 type FollowUpStatus struct {
 	Settings FollowUpSettings `json:"settings"`
-	// Sessions are the open sessions that are idle or failed.
+	// Sessions are the open sessions that are idle or failed, and those at a
+	// limit that do not go on by themselves when it lifts.
 	Sessions []FollowUp `json:"sessions"`
 }

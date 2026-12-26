@@ -61,7 +61,7 @@ export const quickPrompts = pref('prompts', DEFAULT_PROMPTS);
 // Kinds match the "kind" field of the push payload in docs/API.md.
 export const NOTIFY_KINDS = [
   { id: 'question', label: 'Questions', hint: 'An agent is blocked on a decision.' },
-  { id: 'session', label: 'Sessions', hint: 'A session failed or hit a limit.' },
+  { id: 'session', label: 'Sessions', hint: 'A session stopped and cannot go on without you.' },
   { id: 'pull_request', label: 'Shipped work', hint: 'An agent pushed to a default branch or opened a pull request. Only with the switch for what worked.' },
   { id: 'deployment', label: 'Deployments and servers', hint: 'A deployment, a backup or an update failed, a service keeps failing, a server is gone or its disk is full.' },
   { id: 'account', label: 'Accounts', hint: 'An account has lost its login.' },

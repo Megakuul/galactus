@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -32,6 +33,9 @@ import (
 //   - one that built without some pictures, because the quota was used up or
 //     Google had no capacity, is told to make them once that is possible
 //     (pictures.go),
+//   - one that ended with a question it did not file gets it filed by Galactus
+//     when no check has it done soon: its account is switched off or at a
+//     limit, or it calls itself done all the same (decision D166),
 //   - and one that is still not done after maxFollowUps checks, or after all
 //     these tries, gets a question filed in its name, so that the user hears
 //     of it.
@@ -62,6 +66,12 @@ const (
 	// agent process on the control plane.
 	maxChecking = 2
 
+	// askSoon is how long a question an agent only wrote down may wait for the
+	// check that has it filed. Later than that Galactus files it itself.
+	askSoon = 30 * time.Minute
+	// maxTells bounds the checks that name something that may be a question.
+	maxTells = 3
+
 	followGoOn  = "Go on"
 	followLeave = "Leave it as it is"
 )
@@ -74,7 +84,11 @@ var followWaits = [maxFollowUps]int{1, 3, 12}
 type followRecord struct {
 	// Rounds counts the checks of a session that ended its turn properly,
 	// Retries the turns in a row because something had gone down.
-	Rounds  int       `json:"rounds,omitempty"`
+	Rounds int `json:"rounds,omitempty"`
+	// Told are the passages that may ask the user something and that a check
+	// has named to the agent, Tells how many checks did.
+	Told    []string  `json:"told,omitempty"`
+	Tells   int       `json:"tells,omitempty"`
 	Retries int       `json:"retries,omitempty"`
 	At      time.Time `json:"at,omitzero"` // when the last of them was sent
 	// Question was filed in the session's name when these were used up.
@@ -83,6 +97,35 @@ type followRecord struct {
 	Left bool `json:"left,omitempty"`
 	// Look is what another agent found (standin.go).
 	Look *lookRecord `json:"look,omitempty"`
+}
+
+// untold says how sure it is that a message asks something the agent was not
+// told about yet. One that was told, and still says it is done, has settled
+// what it was told, and nothing else: whether a choice it speaks of is its own
+// or the user's cannot be told from the words, and one check too many costs
+// less than a decision nobody hears of. maxTells bounds them.
+func (rec *followRecord) untold(said string) asking {
+	most := askingNot
+	_, _, all := readAsked(said)
+	for _, p := range all {
+		if p.how > most && !slices.Contains(rec.Told, p.key) {
+			most = p.how
+		}
+	}
+	return most
+}
+
+func (rec *followRecord) tell(said string) {
+	_, _, all := readAsked(said)
+	if len(all) == 0 {
+		return
+	}
+	rec.Tells++
+	for _, p := range all {
+		if !slices.Contains(rec.Told, p.key) {
+			rec.Told = append(rec.Told, p.key)
+		}
+	}
 }
 
 type followUps struct {
@@ -113,6 +156,7 @@ type followPast struct {
 	// undelivered is the work Galactus sees that is not delivered, "" if there
 	// is none or nobody needs to know.
 	undelivered string
+	looked      bool // undelivered was looked for
 	// unchecked is why "done" does not count yet: nobody but the agent itself
 	// has checked the work (work.go).
 	unchecked string
@@ -146,6 +190,12 @@ func parseVerdict(text string) (v followVerdict, left string, ok bool) {
 	return v, left, ok
 }
 
+// onlyVerdict reports whether a message is only the verdict of a check.
+func onlyVerdict(text string) bool {
+	_, _, ok := parseVerdict(text)
+	return ok && !strings.Contains(strings.TrimSpace(text), "\n")
+}
+
 func readFollowPast(events []core.Event) followPast {
 	var p followPast
 	for _, e := range events {
@@ -163,7 +213,11 @@ func readFollowPast(events []core.Event) followPast {
 			p.asked, p.stopped, p.failure, p.said = true, false, "", ""
 			p.prompt = d.Text
 		case core.EventAssistant:
-			p.said = d.Text
+			if onlyVerdict(d.Text) && p.said != "" {
+				p.said += "\n\n" + d.Text // a verdict by itself: what it is about came before
+			} else {
+				p.said = d.Text
+			}
 			if v, left, ok := parseVerdict(d.Text); ok {
 				p.verdict, p.left, p.judged = v, left, e.Time
 			}
@@ -195,7 +249,7 @@ func (m *Manager) followPastOf(ctx context.Context, s core.Session) (followPast,
 	p = readFollowPast(events)
 	p.at = s.UpdatedAt
 	if p.verdict == verdictDone || !usageprobe.Unattended(s.Agent) {
-		p.undelivered = m.undelivered(ctx, s)
+		p.undelivered, p.looked = m.undelivered(ctx, s), true
 	}
 	if p.verdict == verdictDone {
 		meta, err := m.loadMeta(ctx, s.ID)
@@ -213,13 +267,146 @@ func (m *Manager) followPastOf(ctx context.Context, s core.Session) (followPast,
 	return p, nil
 }
 
-// asksSomething reports whether a message ends with a question to the user.
-func asksSomething(text string) bool {
-	text = strings.TrimSpace(text)
-	if i := strings.LastIndex(text, "\n\n"); i >= 0 {
-		text = text[i:]
+var (
+	// A question mark inside of an address is none.
+	questionMark = regexp.MustCompile(`\?($|[^\w=&/%])`)
+	listLine     = regexp.MustCompile(`^\s*([-*+•]|\(?\w{1,2}[.):])\s`)
+	inlineCode   = regexp.MustCompile("`[^`\n]*`")
+
+	// These decide only together with a place in the message, see askedIn.
+	endsAsking = regexp.MustCompile(`\?[\s*_)"'”“»]*$`)
+	advice     = regexp.MustCompile(`(?i)^[\s*_>(]*(i('d|’d| would| recommend| suggest| prefer| lean)|my (recommendation|suggestion|advice|pick)|recommend|` +
+		`ich (würde|empfehle|rate|schlage)|mein(e)? (empfehlung|vorschlag))`)
+	adviceAfter = regexp.MustCompile(`(?i)\?[\s*_)"'”]+(i('d|’d| would| recommend| suggest| prefer)|my (recommendation|suggestion|pick)|ich (würde|empfehle)|meine empfehlung)`)
+	addressed   = regexp.MustCompile(`(?i)(^|[^\pL])(you|your|should|shall|or|want|which|du|dir|dein\pL*|sie|ihnen|soll|sollen|oder|möchtest|welche\pL*)($|[^\pL])`)
+
+	// choice and musing tell a question that wants a decision from the kind a
+	// text answers itself ("How do you use it?").
+	choice = regexp.MustCompile(`(?i)(^|[^\pL])(should|shall|want|would you|prefer|or|soll|sollen|möcht\pL*|willst|wollen|oder)($|[^\pL])`)
+	musing = regexp.MustCompile(`(?i)(^|[.!?]\s+|\n)[\s*_#]*(why|how|what happens|what if|warum|wieso|wie|was passiert)[^.!?]*\?[\s*_)"'”“»]*$`)
+
+	// request is a decision asked for in so many words without a question mark.
+	request = regexp.MustCompile(`(?i)(^|[.!:;,]\s+|\n)[*_\s]*((so |then |please |just )?tell me (which|what|whether|if you|how you)|(please )?let me know (which|whether|what you|if you (want|prefer))|` +
+		`please (choose|pick|decide|confirm)|i (still )?need (a|your) (decision|choice|answer|approval|confirmation)|` +
+		`(that|this|it|the choice|the decision)( is|'s) (up to you|yours|your (call|decision|choice)|for you to decide)|` +
+		`(bitte )?sag(en sie)? mir(,)? (welche|was|ob|wie)|bitte (wähle|entscheide|bestätige)|du musst (noch |das )*(selbst )?(entscheiden|wählen)|` +
+		`(das|die entscheidung|die wahl) (ist|liegt) (deine (entscheidung|wahl)|bei dir)|ich brauche (noch )?(eine|deine) (entscheidung|antwort|wahl))`)
+	// hint is any word of choosing. It says little: enough to ask the agent
+	// once more, never enough to ask the user.
+	hint = regexp.MustCompile(`(?i)(^|[^\pL])(tell me|let me know (wh|how)|choos|chose|choice|pick|decid|decision|prefer|up to you|your call|approv|confirm|` +
+		`wait(ing)? for you|undecided|open (question|point|issue)|(still|remains?|left) open|to be (settled|agreed|clarified)|your (answer|input|feedback|word)|` +
+		`entsch(ei|ie)d|noch offen|steht (noch )?aus|stehen (noch )?aus|offene (frage|punkt)|(zu|noch) klären|geklärt werden|deine (antwort|rückmeldung)|wähl|auswahl|wahl($|[^\pL])|bestätig|sag mir|bescheid|bei dir|warte auf d)`)
+)
+
+// asking is how sure it is that a message asks the user something.
+type asking int
+
+const (
+	askingNot asking = iota
+	// askingHint: it speaks of choosing. Only its agent can tell.
+	askingHint
+	// askingMaybe: there is a question in it, maybe a figure of speech. The
+	// agent is asked; if nobody is going to ask it, the user is.
+	askingMaybe
+	// askingLikely: it asks for a choice and goes on with other text, which
+	// describes the choices or is the answer. The agent is asked, unless that
+	// is days away.
+	askingLikely
+	// askingSure: it ends with a question, also with the choices or the
+	// agent's advice below it, or asks for a decision in so many words.
+	askingSure
+)
+
+// passage is a paragraph that may ask the user something.
+type passage struct {
+	key string // its words, to know it again
+	how asking
+}
+
+// askedIn is what a message may ask of the user, from there to its end, or "".
+// The verdict of a check is no part of what is said, nor is code.
+func askedIn(text string) (string, asking) {
+	asked, how, _ := readAsked(text)
+	return asked, how
+}
+
+func readAsked(text string) (string, asking, []passage) {
+	var all []passage
+	var paragraphs []string
+	open, code := false, false
+	for line := range strings.Lines(text) {
+		line = strings.TrimRight(line, " \t\r\n")
+		if strings.HasPrefix(strings.TrimSpace(line), "```") {
+			code, open = !code, false
+			continue
+		}
+		if _, _, verdict := parseVerdict(line); code || verdict || strings.Trim(line, " \t-*_") == "" {
+			open = false
+			continue
+		}
+		if open {
+			paragraphs[len(paragraphs)-1] += "\n" + line
+		} else {
+			paragraphs = append(paragraphs, line)
+		}
+		open = true
 	}
-	return strings.Contains(text, "?")
+	from, how, atEnd := 0, askingNot, true
+	for i := len(paragraphs) - 1; i >= 0; i-- {
+		p := inlineCode.ReplaceAllString(paragraphs[i], "x")
+		rest := func() string { return strings.TrimSpace(strings.Join(paragraphs[i:], "\n\n")) }
+		head, choices := p, false // a list right below belongs to the question
+		for {
+			cut := strings.LastIndexByte(head, '\n')
+			if cut < 0 || !listLine.MatchString(head[cut+1:]) || questionMark.MatchString(head[cut+1:]) {
+				break
+			}
+			head, choices = head[:cut], true
+		}
+		last := i == len(paragraphs)-1 && !choices
+		switch {
+		case request.MatchString(p),
+			atEnd && endsAsking.MatchString(head) && (last || addressed.MatchString(head)),
+			atEnd && adviceAfter.MatchString(head) && addressed.MatchString(head):
+			return rest(), askingSure, nil
+		}
+		this := askingNot
+		switch {
+		case endsAsking.MatchString(head) && choice.MatchString(head) && !musing.MatchString(head):
+			this = askingLikely
+		case questionMark.MatchString(p):
+			this = askingMaybe
+		case hint.MatchString(p):
+			this = askingHint
+		}
+		if this != askingNot {
+			all = append(all, passage{key: strings.ToLower(strings.Join(strings.Fields(paragraphs[i]), " ")), how: this})
+		}
+		if this > how || this == how && this > askingHint {
+			from, how = i, this
+		}
+		atEnd = atEnd && (advice.MatchString(p) || onlyList(p))
+	}
+	if how == askingNot {
+		return "", how, nil
+	}
+	return strings.TrimSpace(strings.Join(paragraphs[from:], "\n\n")), how, all
+}
+
+func onlyList(p string) bool {
+	for line := range strings.Lines(p) {
+		if !listLine.MatchString(line) {
+			return false
+		}
+	}
+	return true
+}
+
+func mayAsk(text string) bool { return asks(text, askingHint) }
+
+func asks(text string, atLeast asking) bool {
+	_, how := askedIn(text)
+	return how >= atLeast
 }
 
 // ---------------------------------------------------------------- settings
@@ -282,6 +469,15 @@ func (m *Manager) FollowUpStatus(ctx context.Context) (core.FollowUpStatus, erro
 		if err != nil {
 			return out, err
 		}
+		if st.State == "" || st.State == core.FollowUpOff {
+			why, err := m.Stuck(ctx, s)
+			if err != nil {
+				return out, err
+			}
+			if why != "" {
+				st.State, st.Reason, st.NeedsUser = core.FollowUpOff, why, true
+			}
+		}
 		if st.State != "" {
 			out.Sessions = append(out.Sessions, st.FollowUp)
 		}
@@ -336,15 +532,104 @@ type standing struct {
 	// down: it stopped because something went down, not because it was done
 	// or did not get further.
 	down bool
+	// unasked: it is not told to check itself, by a setting or its provider's
+	// terms, and not because something is wrong with it.
+	unasked bool
+	// halted: the user it works for or its project is out of use, or the user
+	// stopped it. Nobody is asked anything about it.
+	halted bool
+	// held: a usage limit of its account puts the next step off for longer
+	// than a question may wait. The usual wait between checks does not count.
+	held bool
+	// wrote: it is told to the user for the question in its last message.
+	wrote bool
+	// stuck: its account cannot go on until the user does something.
+	stuck bool
 }
 
 // standing says where a session is, with the pictures it still waits for.
 func (m *Manager) standing(ctx context.Context, v survey, s core.Session, set core.FollowUpSettings, since time.Time) (standing, error) {
 	st, err := m.standingWork(ctx, v, s, set, since)
-	if err != nil || st.State == "" || st.State == core.FollowUpOff && !st.alone || !set.Enabled || st.rec.Left {
+	if err != nil || st.State == "" || st.rec.Left {
 		return st, err
 	}
-	return m.standingPictures(ctx, s, st, time.Now())
+	now := time.Now()
+	if (st.State != core.FollowUpOff || st.alone) && set.Enabled {
+		if st, err = m.standingPictures(ctx, s, st, now); err != nil {
+			return st, err
+		}
+	}
+	if st.wroteQuestion(s, now) {
+		// The user has to hear of a decision it only wrote down, whatever
+		// becomes of the session.
+		last := s.UpdatedAt
+		if st.rec.At.After(last) {
+			last = st.rec.At
+		}
+		st.wrote = true
+		st.State, st.act, st.Reason = core.FollowUpScheduled, followTell, "you are asked what it wants to know"
+		st.At = last.Add(time.Duration(set.WaitMinutes) * time.Minute)
+		return st, nil
+	}
+	if st.stuck && st.open == 0 && s.State != core.SessionFailed {
+		m.needsUser(ctx, s, &st)
+	}
+	return st, nil
+}
+
+// wroteQuestion reports whether its last message ends with a question that is
+// not filed and that no check is going to have filed soon.
+func (st *standing) wroteQuestion(s core.Session, now time.Time) bool {
+	least := askingSure
+	if st.unasked || st.alone || st.stuck {
+		least = askingMaybe // no check is going to settle it
+	} else if st.State == core.FollowUpDone && st.rec.untold(st.past.said) >= askingMaybe {
+		least = askingMaybe // something new came up in every check
+	} else if st.held && (st.act == followCheck || st.act == followLook) {
+		least = askingLikely // one does, but its account is at a limit for long
+	}
+	if st.halted || st.open > 0 || len(st.answers) > 0 || st.rec.Question != "" ||
+		s.State == core.SessionFailed || st.past.failure != "" || !asks(st.past.said, least) {
+		return false
+	}
+	switch st.act {
+	case followNothing:
+		return st.State == core.FollowUpDone || st.State == core.FollowUpOff
+	case followPictures:
+		return true
+	case followCheck, followLook:
+		return st.At.Sub(now) > askSoon
+	}
+	return false
+}
+
+// needsUser marks a session at rest whose account cannot go on, if something
+// of what was asked for is still to come.
+func (m *Manager) needsUser(ctx context.Context, s core.Session, st *standing) {
+	if !st.past.looked {
+		st.past.undelivered, st.past.looked = m.undelivered(ctx, s), true
+		m.follow.pastMu.Lock()
+		if p, ok := m.follow.pasts[s.ID]; ok && p.at.Equal(st.past.at) {
+			m.follow.pasts[s.ID] = st.past
+		}
+		m.follow.pastMu.Unlock()
+	}
+	switch {
+	case len(st.answers) > 0:
+		st.Reason += ", so your answer does not reach it"
+	case st.past.failure != "":
+		st.Reason += ", and its last turn was cut off"
+	case st.past.undelivered != "":
+		st.Reason += ", and its work is not delivered: " + clip(st.past.undelivered, 200)
+	case !st.rec.At.IsZero() && st.past.judged.After(st.rec.At) && st.past.verdict != verdictDone:
+		st.Reason += ", and it is not done"
+		if st.past.left != "" {
+			st.Reason += ": " + clip(st.past.left, 200)
+		}
+	default:
+		return // nothing is known to be left
+	}
+	st.NeedsUser = true
 }
 
 // standingWork decides from everything but git; State is empty for a session
@@ -411,14 +696,22 @@ func (m *Manager) standingWork(ctx context.Context, v survey, s core.Session, se
 		st.State, st.Reason = core.FollowUpDone, "you left it as it is"
 		return st, nil
 	case st.past.stopped:
+		st.halted = true
 		return off("its last turn was stopped")
 	case !set.Enabled:
+		st.unasked = true
 		return off("checking sessions is switched off")
 	}
 	failed := s.State == core.SessionFailed || st.past.failure != ""
 	st.down = failed
+	unclear := false // only whether it asks something is left to settle
 	if !st.rec.At.IsZero() && !failed && st.past.judged.After(st.rec.At) {
+		settled := st.open > 0 || st.rec.Question != "" || st.rec.Tells >= maxTells || st.rec.untold(st.past.said) == askingNot
 		switch {
+		case st.past.verdict == verdictDone && !settled:
+			// What it wrote may be a question: it is told to file it, or to
+			// leave it out if it is none. Until then "done" does not count.
+			unclear = true
 		case st.past.verdict == verdictDone && st.past.unchecked == "" && (st.past.undelivered == "" || st.rec.Rounds > 1):
 			// Told once that its work is not delivered, it says so again:
 			// the user may not have wanted a delivery.
@@ -444,7 +737,7 @@ func (m *Manager) standingWork(ctx context.Context, v survey, s core.Session, se
 	if st.down {
 		tries, most = st.rec.Retries, maxRetries
 	}
-	if tries >= most {
+	if tries >= most && !unclear {
 		if st.rec.Question != "" {
 			st.State, st.Reason = core.FollowUpAsked, "it did not finish by itself and waits for your answer"
 			return st, nil
@@ -455,7 +748,11 @@ func (m *Manager) standingWork(ctx context.Context, v survey, s core.Session, se
 	if !usageprobe.Unattended(s.Agent) {
 		return m.standingIn(ctx, s, st, failed, last.Add(wait))
 	}
-	st.act, st.At = followCheck, last.Add(time.Duration(followWaits[min(tries, len(followWaits)-1)])*wait)
+	waits := followWaits[min(tries, len(followWaits)-1)]
+	if unclear {
+		waits = 1
+	}
+	st.act, st.At = followCheck, last.Add(time.Duration(waits)*wait)
 	st.Reason = "it checks that everything you asked for is done"
 	switch {
 	case failed:
@@ -494,15 +791,24 @@ func (m *Manager) answerAfterLimit(ctx context.Context, v survey, s core.Session
 	return nil
 }
 
-// mayWork says why nothing may be done for the session's user.
-func (m *Manager) mayWork(ctx context.Context, s core.Session) error {
-	if err := m.mayContinue(ctx, s); err != nil {
-		return err
-	}
+// hindered says why nothing may be done for the session's user, and marks in
+// st whether that is for the user to settle.
+func (m *Manager) hindered(ctx context.Context, s core.Session, st *standing) error {
 	if g, acc := m.deps.Guard, m.deps.Access; g != nil && acc != nil && g.Barred(ctx, acc.SessionActor(ctx, s.ID)) {
+		st.halted = true
 		return errors.New("the user it works for is blocked or disabled")
 	}
-	return nil
+	err := m.mayContinue(ctx, s)
+	if err == nil {
+		return nil
+	}
+	p, perr := m.deps.Projects.Get(ctx, s.ProjectID)
+	st.halted = perr == nil && p.Archived
+	st.stuck = !st.halted
+	if perr == nil && errors.Is(err, core.ErrNotFound) {
+		return errors.New("its account was removed")
+	}
+	return err
 }
 
 // whenAble moves the next step to when the session's account can take it.
@@ -511,7 +817,7 @@ func (m *Manager) whenAble(ctx context.Context, s core.Session, meta sessionMeta
 		st.State, st.Reason, st.At, st.act = core.FollowUpOff, reason, time.Time{}, followNothing
 		return st, nil
 	}
-	if err := m.mayWork(ctx, s); err != nil {
+	if err := m.hindered(ctx, s, &st); err != nil {
 		return off(err.Error())
 	}
 	a, err := m.deps.Accounts.Get(ctx, s.AccountID)
@@ -519,27 +825,104 @@ func (m *Manager) whenAble(ctx context.Context, s core.Session, meta sessionMeta
 		return st, err
 	}
 	if meta.AwaitLogin || (a.NeedsLogin && !answer) {
+		st.stuck = true
 		return off("its account needs a login")
 	}
 	if until := meta.waitsUntil(a, time.Now()); until.After(st.At) {
-		st.At = until
+		st.At, st.held = until, time.Until(until) > askSoon
 	}
 	return st, nil
 }
 
-// followPending reports whether the session is still going to be checked, so
-// that it must not be closed before.
-func (m *Manager) followPending(ctx context.Context, v survey, s core.Session) (bool, error) {
+// followed reports whether the session is still going to be checked, so that
+// it must not be closed before, and whether its check has confirmed that
+// everything is done and nothing is left to deliver.
+func (m *Manager) followed(ctx context.Context, v survey, s core.Session, meta sessionMeta) (pending, confirmed bool, err error) {
 	set, err := m.followSettings(ctx)
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	since, err := m.followSince(ctx)
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	st, err := m.standing(ctx, v, s, set, since)
-	return st.State == core.FollowUpScheduled, err
+	if err != nil {
+		return false, false, err
+	}
+	switch st.State {
+	case core.FollowUpScheduled:
+		return true, false, nil
+	case core.FollowUpDone:
+		return false, !st.rec.Left && st.past.undelivered == "", nil
+	case core.FollowUpOff:
+		if st.NeedsUser {
+			return true, false, nil // once the user has seen to its account
+		}
+		if st.stuck && st.open == 0 && mayAsk(st.past.said) {
+			return true, false, nil // its agent has yet to say whether that is a question
+		}
+		// Nobody asks it whether it is done (Antigravity, or switched off),
+		// but the agent that checked its work before the delivery said so.
+		if !st.unasked && !st.alone || mayAsk(st.past.said) || !meta.Work.passed() {
+			return false, false, nil
+		}
+		left, err := m.unfinished(ctx, s, meta)
+		return false, err == nil && left == "" && m.undelivered(ctx, s) == "", err
+	}
+	return false, false, nil
+}
+
+// Stuck says why a session that failed or waits at a limit does not go on
+// without the user, "" if it does, or if nobody has to do anything about it.
+func (m *Manager) Stuck(ctx context.Context, s core.Session) (string, error) {
+	if s.State != core.SessionFailed && s.State != core.SessionLimited || m.Continuing(s.ID) {
+		return "", nil
+	}
+	meta, err := m.loadMeta(ctx, s.ID)
+	if err != nil {
+		return "", err
+	}
+	if meta.Pause != nil || meta.DelegateOf != "" || meta.Follow != nil && meta.Follow.Left {
+		return "", nil
+	}
+	p, err := m.deps.Projects.Get(ctx, s.ProjectID)
+	if err != nil || p.Archived {
+		return "", err
+	}
+	if g, acc := m.deps.Guard, m.deps.Access; g != nil && acc != nil && g.Barred(ctx, acc.SessionActor(ctx, s.ID)) {
+		return "", nil
+	}
+	a, err := m.deps.Accounts.Get(ctx, s.AccountID)
+	if errors.Is(err, core.ErrNotFound) {
+		return "its account was removed", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if err := refuseAccount(p, a); err != nil {
+		return err.Error(), nil
+	}
+	if s.State == core.SessionLimited {
+		if !meta.autoResume() && !meta.LimitMessage {
+			return "going on by itself after a usage limit is switched off for it", nil
+		}
+		return "", nil
+	}
+	if err := m.mayContinue(ctx, s); err != nil {
+		return err.Error(), nil
+	}
+	if !usageprobe.Unattended(s.Agent) {
+		return "", nil // another agent looks at it, or the user gets a question
+	}
+	if meta.AwaitLogin || a.NeedsLogin {
+		return "its account needs a login", nil
+	}
+	set, err := m.followSettings(ctx)
+	if err == nil && !set.Enabled {
+		return "checking sessions is switched off, so nobody tells it to go on", nil
+	}
+	return "", err
 }
 
 // settled reports whether nothing happens in the session: at rest, or
@@ -812,6 +1195,9 @@ func (m *Manager) sendCheck(ctx context.Context, s core.Session, st standing) er
 		st.rec.Retries++
 	} else {
 		st.rec.Rounds++
+		if st.open == 0 {
+			st.rec.tell(st.past.said)
+		}
 		st.rec.Retries = 0
 	}
 	st.rec.At = time.Now()
@@ -855,6 +1241,9 @@ func (m *Manager) facts(ctx context.Context, s core.Session, st standing) []stri
 			}
 		}
 	}
+	if q, _ := askedIn(st.past.said); q != "" && st.open == 0 {
+		out = append(out, "Your last message seems to ask the user something. If they have to decide it, file it now; if not, leave it out of your last message: "+clip(q, 500))
+	}
 	if st.open > 0 {
 		out = append(out, fmt.Sprintf("Questions the user has not answered yet: %d (`galactus questions`)", st.open))
 	} else {
@@ -895,7 +1284,7 @@ func checkPrompt(failure string, facts []string) string {
 5. Do not add work nobody asked for, and leave alone what the user declined or put off. If all they wanted was an answer and they have it, that is done.
 6. Work that was not delivered needs a brief and a passed ` + "`galactus check`" + `; without them "done" does not count.
 
-End your last message with exactly one of these lines:
+End your last message with exactly one of these lines. "done" also says that nothing is left for the user to decide, choose or confirm: the session is closed, and they do not read this message.
 Requirements: done
 Requirements: waiting for the user (only with a filed question that is still open)
 Requirements: down - which machine or service is down and what waits for it (only if nothing that is up will do; you are told to go on later)
@@ -934,9 +1323,22 @@ func (m *Manager) tellUser(ctx context.Context, s core.Session, st standing) err
 		}
 		why = "its last words were:\n\n" + string(said)
 	}
+	text := fmt.Sprintf("The session %q stopped before it was done. How should it go on?", s.Title)
+	details := told + why
+	if (st.wrote || look.Verdict == "" && (asks(st.past.said, askingSure) || st.rec.Rounds == 0 && asks(st.past.said, askingMaybe))) && st.past.failure == "" {
+		text = fmt.Sprintf("The session %q stopped with a question to you. What do you answer?", s.Title)
+		said := []rune(strings.TrimSpace(st.past.said))
+		if n := 1500; len(said) > n {
+			said = append([]rune("…"), said[len(said)-n:]...)
+		}
+		details = "Its last words were:\n\n" + string(said)
+		if st.past.undelivered != "" {
+			details += "\n\nIts work is not delivered: " + clip(st.past.undelivered, 1000)
+		}
+	}
 	q, err := m.deps.Inbox.Ask(ctx, core.Question{ProjectID: s.ProjectID, SessionID: s.ID, Options: []string{followGoOn, followLeave}, Recommended: followGoOn,
-		Text:    fmt.Sprintf("The session %q stopped before it was done. How should it go on?", s.Title),
-		Details: told + why + "\n\nYour answer is sent to the session."})
+		Text:    text,
+		Details: details + "\n\nYour answer is sent to the session."})
 	if err != nil {
 		return err
 	}

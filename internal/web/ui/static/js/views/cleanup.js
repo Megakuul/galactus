@@ -14,7 +14,7 @@ export function cleanup(s) {
   const body = h('div', { class: 'vstack gap-3' });
   const space = h('div', { hidden: true });
   sec.append(
-    h('p', { class: 'st-lead' }, 'A session that is done is closed after a while. Closing deletes the caches of its agent at once, and its other files and working tree some days later. The conversation, the branch, the artifacts and work that is nowhere else stay. A session with undelivered work, an open question, a queued message or a running job stays open.'),
+    h('p', { class: 'st-lead' }, 'A session that is done is closed after a while. Closing deletes the caches of its agent at once, and its other files and working tree some days later. The conversation, the branch, the artifacts and work that is nowhere else stay. A session with undelivered work, an open question, a queued message or a running job stays open. Write to a closed session and it goes on.'),
     h('div', { class: 'vstack gap-3' }, body, space));
 
   const change = async (part) => {
@@ -39,9 +39,9 @@ export function cleanup(s) {
     fill(body,
       h('div', { class: 'list boxed st-group' },
         setting('Close finished sessions', 'Off, sessions stay until you close them.', toggle(v.enabled, (on) => change({ enabled: on }), 'Close finished sessions')),
-        wait('idea_minutes', 'Ideas you left alone', 'After the idea was implemented and delivered.', v),
-        wait('intervened_minutes', 'Ideas you took part in', 'After the last thing that happened, for example when you wrote a message in it.', v),
-        wait('other_minutes', 'All other sessions', 'After the last thing that happened.', v),
+        wait('idea_minutes', 'Done', 'After its check said that everything is done and nothing was left to deliver. Also ideas you left alone, once delivered.', v),
+        wait('intervened_minutes', 'Ideas you took part in, not confirmed as done', 'After the last thing that happened, for example when you wrote a message in it.', v),
+        wait('other_minutes', 'All others, not confirmed as done', 'After the last thing that happened.', v),
         folder(v)),
       kept.length ? h('div', { class: 'list boxed' }, kept.map((x) => {
         const sess = data.sessions.get(x.session_id);

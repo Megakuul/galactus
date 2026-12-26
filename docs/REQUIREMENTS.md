@@ -560,9 +560,11 @@ project.
 ### R6.5 It cleans up after itself
 
 - **Wants:** No gigabytes of finished work.
-- **Behaves:** Finished sessions close by themselves, caches go at once, files
-  after 7 days, unsaved work never (D82, D84).
-- **Proof:** A delivered idea's session is closed ten minutes later.
+- **Behaves:** A session whose check says that everything is done closes ten
+  minutes later, caches go at once, files after 7 days, unsaved work never
+  (D82, D84, D166). Write to a closed session and it goes on.
+- **Proof:** A delivered session you took part in is closed 20 minutes after it
+  finished. Write to it: it answers and knows what it did.
 - **Built:** yes. **Stand-ins:** yes. **For real:** shared caches yes, closing
   not seen.
 
@@ -773,10 +775,13 @@ project.
 ### R9.6 What needs me
 
 - **Wants:** One look, and you know whether you are needed.
-- **Behaves:** Home shows and counts only what waits for you: questions,
-  failures, limits, lost logins, lost servers. Finished work is a short list
-  below.
-- **Proof:** Six finished sessions and one question: "1 thing needs you".
+- **Behaves:** Home shows and counts only what nobody else can settle, with what
+  you have to do: questions, lost logins, lost servers, and failures Galactus
+  cannot get over by itself. Finished work, retries and limits that lift are not
+  there: "they dont need me they should auto close" (D166). What was finished is
+  in "While you were away", without a counter.
+- **Proof:** Six finished sessions, one at its weekly limit and one question:
+  "1 thing needs you".
 - **Built:** yes. **Stand-ins:** yes. **For real:** no.
 - **Note:** What you have seen is remembered per browser, not per person. Open.
 
@@ -790,8 +795,9 @@ project.
 ### R9.8 Few notifications
 
 - **Wants:** No alert fatigue.
-- **Behaves:** Only what needs you, nothing about success, small and in the
-  corner; gone when it is settled, on every device (D108, D118, D126).
+- **Behaves:** Only what needs you, nothing about success or about what Galactus tries
+  again by itself, small and in the corner; gone when it is settled, on every device
+  (D108, D118, D126, D166).
 - **Proof:** Answer on the PC: the message on the phone disappears.
 - **Built:** yes. **Stand-ins:** yes. **For real:** a push through a real
   service to a real Firefox yes; a phone no.

@@ -25,7 +25,7 @@ export function cleanupText(c, now = Date.now()) {
   return new Date(c.at).getTime() <= now ? 'Closes by itself in a moment, if its work is delivered' : `Closes by itself ${fmtClock(c.at, now)}, if its work is delivered`;
 }
 
-/** What stands in place of the message box in a closed session. */
+/** What stands above the message box of a closed session. */
 export const closedText = (auto) => (auto
-  ? 'This session was done and was closed automatically. Its branch and history are kept.'
-  : 'This session is closed. Its branch and history are kept.');
+  ? 'Done, and closed automatically. Write to it and it goes on.'
+  : 'This session is closed. Write to it and it goes on.');

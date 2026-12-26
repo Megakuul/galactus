@@ -11,11 +11,11 @@ export const SESSION_FILTERS = [
 export const startFilter = (saved) => (saved === 'needs' ? 'needs' : 'active');
 
 /**
- * "Needs you" means the same as on Home: a finished turn does not.
  * @param {Set<string>} finished IDs of the finished sessions
+ * @param {Set<string>} needy IDs of those that need the user: the same as on Home (lib/overview.js, needing)
  */
-export function filterSessions(list, filter, finished) {
+export function filterSessions(list, filter, finished, needy) {
   if (filter === 'finished') return list.filter((s) => finished.has(s.id));
-  if (filter === 'needs') return list.filter((s) => ['waiting', 'failed', 'limited'].includes(s.state));
+  if (filter === 'needs') return list.filter((s) => needy.has(s.id));
   return list.filter((s) => !finished.has(s.id));
 }
