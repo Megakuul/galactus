@@ -46,6 +46,27 @@ func memInfo(key string) uint64 {
 
 func maxRSSBytes(ru *syscall.Rusage) uint64 { return uint64(ru.Maxrss) << 10 }
 
+// Without cgroups Linux only reports a job above its memory limit: shared
+// pages count for every process, so the sum is no ground to end one.
+const (
+	softEnforces = false
+	softLimiter  = "soft (duty-cycle CPU throttling, memory reported only)"
+)
+
+// procTree is the job as its process group.
+type procTree struct{ leader int }
+
+func newProcTree(leader int, _ string) *procTree { return &procTree{leader} }
+
+func (t *procTree) usage() (cpu float64, rss uint64, ok bool) { return groupUsage(t.leader) }
+func (t *procTree) pids() []int                               { return groupPids(t.leader) }
+func (t *procTree) signal(sig syscall.Signal)                 { killGroup(t.leader, sig) }
+func (t *procTree) count() int                                { return 0 }
+
+func maxJobProcs() int { return 0 }
+
+func endLeftovers(string, func(string, ...any)) {}
+
 // groupUsage sums CPU time and resident memory of the process group, from
 // /proc. CPU time of members that have exited and were reaped is found in
 // their parents' children counters.

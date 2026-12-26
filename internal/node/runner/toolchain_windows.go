@@ -8,8 +8,7 @@ import (
 	"github.com/megakuul/galactus/internal/node/winenv"
 )
 
-// Written from Scoop's and Microsoft's documentation and tested against a
-// fake command runner only (see package winenv): it has not run on Windows.
+// See package winenv for what of this was seen on Windows.
 func platformToolchain() *pkgToolchain {
 	return &pkgToolchain{
 		detect: winenv.Detect,

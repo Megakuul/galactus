@@ -4,9 +4,11 @@ package runner
 
 import (
 	"context"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
+	"strconv"
 	"sync"
 	"syscall"
 	"time"
@@ -118,13 +120,16 @@ func rusageOf(cmd *exec.Cmd) (cpu float64, rss uint64) {
 
 // softCtl limits a native process group without kernel support: CPU by
 // stopping and continuing the group in a duty cycle (the cpulimit
-// technique), memory only by watching and reporting. It is what macOS gets,
-// and Linux when neither cgroups nor systemd are usable.
+// technique), memory by watching: on macOS (softEnforces) a job above its
+// limit is ended, on Linux, where this is the last resort, it is reported.
 type softCtl struct {
 	note func(string)
+	dir  string // the job's own, see newProcTree
 
 	mu      sync.Mutex
 	pid     int
+	tree    *procTree
+	kills   uint64 // times the memory limit ended the job
 	cores   float64
 	mem     uint64
 	paused  bool
@@ -134,13 +139,13 @@ type softCtl struct {
 	done    chan struct{}
 }
 
-func newSoftCtl(cores float64, mem uint64, note func(string)) *softCtl {
-	return &softCtl{cores: cores, mem: mem, note: note, stop: make(chan struct{}), done: make(chan struct{})}
+func newSoftCtl(cores float64, mem uint64, dir string, note func(string)) *softCtl {
+	return &softCtl{dir: dir, cores: cores, mem: mem, note: note, stop: make(chan struct{}), done: make(chan struct{})}
 }
 
 func (c *softCtl) started(pid int) {
 	c.mu.Lock()
-	c.pid = pid
+	c.pid, c.tree = pid, newProcTree(pid, c.dir)
 	c.mu.Unlock()
 	softStarted(pid)
 	go c.loop()
@@ -148,22 +153,21 @@ func (c *softCtl) started(pid int) {
 
 func (c *softCtl) setLimits(cores float64, memHigh, memMax uint64) error {
 	c.mu.Lock()
+	// Nothing can squeeze a job here, so memHigh has no meaning; the old
+	// memMax stays until the job fits (applyLimit).
 	c.cores, c.mem = cores, memMax
-	if memHigh != 0 {
-		c.mem = memHigh
-	}
 	c.mu.Unlock()
 	return nil
 }
 
 func (c *softCtl) stats() (usage, bool) {
 	c.mu.Lock()
-	pid := c.pid
+	tree := c.tree
 	c.mu.Unlock()
-	if pid == 0 {
+	if tree == nil {
 		return usage{}, false
 	}
-	cpu, rss, ok := groupUsage(pid)
+	cpu, rss, ok := tree.usage()
 	if !ok {
 		return usage{}, false
 	}
@@ -171,7 +175,7 @@ func (c *softCtl) stats() (usage, bool) {
 	if rss > c.peak {
 		c.peak = rss
 	}
-	u := usage{cpuSeconds: cpu, memCurrent: rss, memPeak: c.peak}
+	u := usage{cpuSeconds: cpu, memCurrent: rss, memPeak: c.peak, oomKills: c.kills}
 	c.mu.Unlock()
 	return u, true
 }
@@ -179,34 +183,42 @@ func (c *softCtl) stats() (usage, bool) {
 func (c *softCtl) freeze(on bool) error {
 	c.mu.Lock()
 	c.paused = on
-	pid := c.pid
+	tree := c.tree
 	c.mu.Unlock()
-	if on {
-		killGroup(pid, syscall.SIGSTOP)
-	} else {
-		killGroup(pid, syscall.SIGCONT)
+	switch {
+	case tree == nil:
+	case on:
+		tree.signal(syscall.SIGSTOP)
+	default:
+		tree.signal(syscall.SIGCONT)
 	}
 	return nil
 }
 
 func (c *softCtl) signal(kill bool) {
 	c.mu.Lock()
-	pid := c.pid
+	tree := c.tree
 	c.mu.Unlock()
-	if kill {
-		killGroup(pid, syscall.SIGKILL)
+	if tree == nil {
 		return
 	}
-	killGroup(pid, syscall.SIGTERM)
+	if kill {
+		tree.signal(syscall.SIGKILL)
+		return
+	}
+	tree.signal(syscall.SIGTERM)
 	// A stopped process only sees the signal once it continues.
-	killGroup(pid, syscall.SIGCONT)
+	tree.signal(syscall.SIGCONT)
 }
 
 func (c *softCtl) dial(ctx context.Context, port int) (io.ReadWriteCloser, error) {
 	c.mu.Lock()
-	pid := c.pid
+	tree := c.tree
 	c.mu.Unlock()
-	return dialJobPort(groupPids(pid), port)
+	if tree == nil {
+		return nil, errors.New("the job has not started")
+	}
+	return dialJobPort(tree.pids(), port)
 }
 
 func (c *softCtl) close() {
@@ -245,7 +257,7 @@ func (c *softCtl) loop() {
 	}
 	for i := 0; ; i++ {
 		c.mu.Lock()
-		pid, cores, mem, paused := c.pid, c.cores, c.mem, c.paused
+		tree, cores, mem, paused := c.tree, c.cores, c.mem, c.paused
 		c.mu.Unlock()
 		if paused {
 			stopped = true
@@ -255,33 +267,36 @@ func (c *softCtl) loop() {
 			continue
 		}
 		if runFrac < 1 {
-			killGroup(pid, syscall.SIGCONT)
+			tree.signal(syscall.SIGCONT)
 			if !sleep(time.Duration(float64(period) * runFrac)) {
-				killGroup(pid, syscall.SIGCONT)
+				tree.signal(syscall.SIGCONT)
 				return
 			}
 			c.mu.Lock()
 			paused = c.paused
 			c.mu.Unlock()
-			killGroup(pid, syscall.SIGSTOP)
+			tree.signal(syscall.SIGSTOP)
 			stopped = true
 			if !sleep(time.Duration(float64(period) * (1 - runFrac))) {
-				killGroup(pid, syscall.SIGCONT)
+				tree.signal(syscall.SIGCONT)
 				return
 			}
 		} else {
 			if stopped {
-				killGroup(pid, syscall.SIGCONT)
+				tree.signal(syscall.SIGCONT)
 				stopped = false
 			}
 			if !sleep(period) {
 				return
 			}
 		}
+		if softEnforces && c.enforce(tree, mem) {
+			return
+		}
 		if i%measureEvery != measureEvery-1 {
 			continue
 		}
-		cpu, rss, ok := groupUsage(pid)
+		cpu, rss, ok := tree.usage()
 		now := time.Now()
 		if !ok {
 			continue
@@ -307,7 +322,7 @@ func (c *softCtl) loop() {
 		if rss > c.peak {
 			c.peak = rss
 		}
-		over := mem > 0 && rss > mem
+		over := !softEnforces && mem > 0 && rss > mem
 		report := over && !c.overMem
 		c.overMem = over
 		c.mu.Unlock()
@@ -317,13 +332,52 @@ func (c *softCtl) loop() {
 	}
 }
 
+// enforce ends a job that holds more memory than its limit or takes the
+// user's processes, and reports whether it did. It looks every time the loop
+// comes round, about ten times a second: a fast machine fills gigabytes in one.
+// A job a little above its limit gets a second look, so that what it gives
+// back at once (a compiler that ends while the next one starts) does not count.
+func (c *softCtl) enforce(tree *procTree, mem uint64) bool {
+	_, held, ok := tree.usage()
+	if !ok {
+		return false
+	}
+	c.mu.Lock()
+	c.peak = max(c.peak, held)
+	over := mem > 0 && held > mem
+	end := over && (c.overMem || held > mem+mem/8)
+	c.overMem = over
+	if end {
+		c.kills++
+	}
+	c.mu.Unlock()
+	why := ""
+	if n, most := tree.count(), maxJobProcs(); end {
+		why = "the job held " + human(held) + ", more than its " + human(mem) + " limit"
+	} else if most > 0 && n > most {
+		why = "the job had " + strconv.Itoa(n) + " processes running, so many that nothing else could have started on this machine"
+	}
+	if why == "" {
+		return false
+	}
+	tree.signal(syscall.SIGKILL)
+	if c.note != nil {
+		c.note(why + ": it was ended")
+	}
+	return true
+}
+
+// jobDirVar marks the processes of a job in their environment, which they keep
+// wherever they go (newProcTree).
+const jobDirVar = "GALACTUS_JOB_DIR"
+
 // softLauncher runs jobs as plain child processes.
 type softLauncher struct {
 	notes []string
 }
 
 func (l *softLauncher) info() Info {
-	return Info{Isolation: "none", HardLimits: false, Limiter: "soft (duty-cycle CPU throttling, memory reported only)", Notes: l.notes}
+	return Info{Isolation: "none", EndsAtLimit: softEnforces, Limiter: softLimiter, Notes: l.notes}
 }
 
 func (l *softLauncher) rusage() bool { return true }
@@ -333,7 +387,8 @@ func (l *softLauncher) prepare(ls launchSpec) (*exec.Cmd, control, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	return cmd, newSoftCtl(ls.lim.cores, ls.lim.mem, ls.note), nil
+	cmd.Env = append(cmd.Env, jobDirVar+"="+ls.runDir)
+	return cmd, newSoftCtl(ls.lim.cores, ls.lim.mem, ls.runDir, ls.note), nil
 }
 
 func diskSpace(dir string) (free, total uint64, ok bool) {

@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // How jobs see the host from inside a container
@@ -381,6 +383,28 @@ func displayAccess(uid int) (mounts []string, env map[string]string, found bool)
 	return mounts, env, found
 }
 
+// kfdDevice is the compute side of AMD's driver: ROCm (HIP, PyTorch) opens it
+// beside the card's node in /dev/dri. Graphics, Vulkan and Mesa's OpenCL do
+// without. Strongly isolated jobs do not get it: it is one more large door
+// into the kernel.
+const kfdDevice = "/dev/kfd"
+
+func usableKFD() bool {
+	return exists(kfdDevice) && unix.Access(kfdDevice, unix.R_OK|unix.W_OK) == nil
+}
+
+// noRender says why the card of this machine draws nothing for a job, "" if
+// it can: a server's management chip has a screen but computes nothing.
+func noRender() string {
+	if nodes, _ := filepath.Glob("/dev/dri/renderD*"); len(nodes) > 0 || exists("/dev/nvidiactl") {
+		return ""
+	}
+	if isDir("/dev/dri") {
+		return "the job asked for a GPU, but this machine's graphics can only show a picture: everything is drawn by the processor"
+	}
+	return "the job asked for a GPU but this node has no /dev/dri and no NVIDIA devices"
+}
+
 // nvidiaCDI reports whether the NVIDIA container toolkit has generated a
 // CDI specification, the supported way to hand NVIDIA GPUs to rootless
 // containers.
@@ -525,6 +549,9 @@ func (l *containerLauncher) runArgs(ls launchSpec, name string) ([]string, []str
 			}
 		} else if isDir("/dev/dri") {
 			a = append(a, "--device", "/dev/dri")
+			if usableKFD() {
+				a = append(a, "--device", kfdDevice)
+			}
 		}
 		switch {
 		case nvidiaCDI() && !l.docker():
@@ -541,8 +568,9 @@ func (l *containerLauncher) runArgs(ls launchSpec, name string) ([]string, []str
 			if l.rootfs == "" {
 				notes = append(notes, "NVIDIA GPU passed without CDI into an image: the image must bring matching driver libraries (configure nvidia-ctk cdi generate)")
 			}
-		case !isDir("/dev/dri"):
-			notes = append(notes, "the job asked for a GPU but this node has no /dev/dri and no NVIDIA devices")
+		}
+		if why := noRender(); why != "" {
+			notes = append(notes, why)
 		}
 	}
 	if ls.kvm {

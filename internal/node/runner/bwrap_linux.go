@@ -307,9 +307,12 @@ func (l *bwrapLauncher) args(ls launchSpec, resolv string) (a, notes []string) {
 		devs, _ := filepath.Glob("/dev/nvidia*")
 		if isDir("/dev/dri") {
 			devs = append(devs, "/dev/dri")
+			if usableKFD() {
+				devs = append(devs, kfdDevice)
+			}
 		}
-		if len(devs) == 0 {
-			notes = append(notes, "the job asked for a GPU but this node has no /dev/dri and no NVIDIA devices")
+		if why := noRender(); why != "" {
+			notes = append(notes, why)
 		}
 		for _, d := range devs {
 			add("--dev-bind", d, d)
