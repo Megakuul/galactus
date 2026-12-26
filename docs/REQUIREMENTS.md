@@ -123,7 +123,8 @@ project.
   The main objects come from a paid image-to-3D service when an
   administrator is logged in to one (`galactus make3d`, D154, D158: "log in my account on
   galactus for tripo and use its MCP instead of api key (I have web credits no api credits)"): a textured GLB within a monthly limit, and code
-  as before when there is none. A heavy model the user attaches is made light for the
+  as before when there is none. Splitting such a model, skeletons and movements are asked
+  for and not built (`REQUESTS.md`, "more of Tripo"). A heavy model the user attaches is made light for the
   game, compared with the original in pictures, and found later under the user's name
   for it (`galactus shrink3d`, D175).
 - **Proof:** "Make a landing page": three pictures arrive as a question; the
@@ -542,7 +543,7 @@ project.
   every session. "Build and test pipelines for all projects [...] a simple form
   that a project can override": checks are written once, in the console or in
   that repository, run on a machine before `galactus ship` delivers, and a
-  project names only what is different for it (D177).
+  project names only what is different for it (D178).
 - **Proof:** Write "British spelling" once: two projects follow it. Write
   `go test ./...` once: no Go project delivers with a failing test, and a
   project with `"go-test": false` does.
