@@ -11,33 +11,64 @@ import (
 	"github.com/megakuul/galactus/internal/agentfile"
 )
 
-// AdoptPrivateDirs moves what a session kept in old into its config
-// directory: the directories that were mounted over those of the account.
-// Interrupted, it goes on the next time.
-func AdoptPrivateDirs(oc OldConversations, old, config string) error {
-	if _, err := os.Lstat(old); err != nil {
+// AdoptPrivateDirs moves what a session had in <session>/private, which was
+// mounted over the account's directory, into its config directory: a copy of
+// the settings and the directories for conversations. Interrupted, it goes on
+// the next time. The agent wrote all of it, so no link in it is followed.
+func AdoptPrivateDirs(oc OldConversations, session string) error {
+	root, err := os.OpenRoot(session)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	const old = "private"
+	if _, err := root.Lstat(old); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil
 		}
 		return err
 	}
 	base, dirs := oc.ConversationDirs()
-	if err := os.MkdirAll(filepath.Join(config, base), 0o700); err != nil {
+	config := filepath.Join("config", base)
+	move := func(from, to string) error {
+		if _, err := root.Lstat(from); errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		if err := root.RemoveAll(to); err != nil {
+			return err
+		}
+		return root.Rename(from, to)
+	}
+	if err := root.MkdirAll("config", 0o700); err != nil {
 		return err
 	}
-	for _, d := range dirs {
-		src, dst := filepath.Join(old, d), filepath.Join(config, base, d)
-		if _, err := os.Lstat(src); err != nil {
+	top, _, _ := strings.Cut(base, string(filepath.Separator))
+	if err := move(filepath.Join(old, "settings"), filepath.Join("config", top)); err != nil {
+		return err
+	}
+	// The directories on the way are directories, not links.
+	for i, c := range config + "/" {
+		if c != filepath.Separator {
 			continue
 		}
-		if err := os.RemoveAll(dst); err != nil {
-			return err
+		dir := config[:i]
+		if fi, err := root.Lstat(dir); err == nil && fi.IsDir() {
+			continue
+		} else if err == nil {
+			if err := root.Remove(dir); err != nil {
+				return err
+			}
 		}
-		if err := os.Rename(src, dst); err != nil {
+		if err := root.Mkdir(dir, 0o700); err != nil {
 			return err
 		}
 	}
-	return os.RemoveAll(old)
+	for _, d := range dirs {
+		if err := move(filepath.Join(old, d), filepath.Join(config, d)); err != nil {
+			return err
+		}
+	}
+	return root.RemoveAll(old)
 }
 
 // AdoptConversation copies the conversation ref from the account's directory

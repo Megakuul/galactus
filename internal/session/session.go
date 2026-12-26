@@ -694,8 +694,18 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, as startAs) (
 		if prefer == "" {
 			m.freshUsage(ctx, kind)
 		}
+		pick := ctx
+		if in.Pictures {
+			all, err := m.deps.Accounts.List(ctx)
+			if err != nil {
+				return core.Session{}, err
+			}
+			pick = core.NarrowAccounts(ctx, func(id string) bool {
+				return slices.ContainsFunc(all, func(a core.Account) bool { return a.ID == id && a.MakesPictures() })
+			})
+		}
 		var got core.Picked
-		got, err = m.deps.Accounts.Pick(ctx, kind, prefer)
+		got, err = m.deps.Accounts.Pick(pick, kind, prefer)
 		account, why = got.Account, accountWhy(in, prefer, got)
 	}
 	if err != nil {

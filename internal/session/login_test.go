@@ -1,6 +1,7 @@
 package session
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -310,6 +311,23 @@ func TestLostLoginPicturesStay(t *testing.T) {
 	h.waitEvent(s.ID, 0, core.EventState, "pictures do not move to another account")
 	if h.count(s.ID, core.EventAssistant, "drawn") != 0 {
 		t.Fatal("made on an account without a login")
+	}
+}
+
+// Pictures are not begun on a ChatGPT account whose plan makes none.
+func TestPicturesNotOnFreePlan(t *testing.T) {
+	h := newHarness(t, config.Sandbox{Disabled: true})
+	a := h.account("codex-a")
+	a.Info.Plan = "free"
+	h.accounts.accounts["codex-a"] = a
+	if _, err := h.m.Start(t.Context(), core.StartSession{ProjectID: "p1", Agent: core.AgentCodex, Prompt: "say:drawn", Pictures: true}); !errors.Is(err, core.ErrNoAccount) {
+		t.Fatalf("only a free account: %v", err)
+	}
+	b := a
+	b.ID, b.Label, b.ConfigDir, b.Info.Plan = "codex-b", "codex-b", a.ConfigDir+"-2", "plus"
+	h.accounts.accounts["codex-b"] = b
+	if s := h.start(core.StartSession{Agent: core.AgentCodex, Prompt: "say:drawn", Pictures: true}); s.AccountID != "codex-b" {
+		t.Errorf("made on %s", s.AccountID)
 	}
 }
 

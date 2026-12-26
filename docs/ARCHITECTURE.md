@@ -140,8 +140,8 @@ The node CA is in the database, not in a directory of its own.
    service makes a clone on a new branch (`work/...`) and the session gets
    its directories under `sessions/<id>`. The Galactus rules and the user's
    global defaults are placed where the CLI reads them (D32). The agent API
-   opens the session's socket. The CLI starts in bubblewrap with the
-   account's config directory, the working tree and the socket mounted.
+   opens the session's socket. The CLI starts in bubblewrap with its
+   own config directory, the working tree and the socket mounted.
 2. **Turns.** User messages go into a queue; one goroutine per session takes
    them one at a time, so a message sent mid-turn waits. "Send now"
    interrupts the turn and goes first. Every CLI line is stored as an event;

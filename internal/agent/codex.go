@@ -369,6 +369,20 @@ func (p *codexParser) item(phase string, raw json.RawMessage) []core.Event {
 		if done {
 			result(jsonString(it.AggregatedOutput), failed || (it.ExitCode != nil && *it.ExitCode != 0))
 		}
+	case "tool_call":
+		// [RUN] 0.179.0 names its own tools here, without input or output.
+		// Commands and edits have items of their own; the image tool has not.
+		if it.Tool != "image_generation" {
+			break
+		}
+		use(it.Tool, struct{}{})
+		if done {
+			msg := it.Status
+			if it.Error != nil {
+				msg, failed = it.Error.Message, true
+			}
+			result(jsonString(msg), failed)
+		}
 	case "file_change":
 		use("file_change", map[string]json.RawMessage{"changes": rawOrNull(it.Changes)})
 		if done {

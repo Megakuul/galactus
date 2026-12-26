@@ -48,7 +48,7 @@ func TestImaginePoses(t *testing.T) {
 	if code != wire.ExitUnavailable || len(w.later["tank"]) != 4 {
 		t.Fatalf("refused: exit %d, %v: %s", code, w.later, errOut)
 	}
-	contains(t, "prompt", w.starts[0].Prompt, "Generate 1 picture(s)", "top left: turret 60 degrees left", "bottom right: dust behind", "camera does not move", "- pick.png")
+	contains(t, "prompt", w.starts[0].Prompt, "Generate 1 picture(s)", "top left: turret 60 degrees left", "bottom right: dust behind", "camera does not move", "/pick.png\n")
 	contains(t, "notes without pictures", notes(), "1. **standing**, at the start. engine idle", "`poses/standing.jpg`",
 		"3. **recoil**, at 1.6 s, takes 0.1 s from the pose before. barrel back\n   no picture yet")
 

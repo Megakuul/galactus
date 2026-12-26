@@ -49,7 +49,7 @@ func (r *run) prepareConfig(ref string) error {
 		return err
 	}
 	if oc, ok := r.adapter.(agent.OldConversations); ok {
-		return agent.AdoptPrivateDirs(oc, filepath.Join(r.base, "private"), r.configDir)
+		return agent.AdoptPrivateDirs(oc, r.base)
 	}
 	return nil
 }

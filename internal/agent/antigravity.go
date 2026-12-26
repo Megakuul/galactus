@@ -236,8 +236,14 @@ func (Antigravity) ReadCredential(data []byte) Credential {
 }
 
 // SessionCredential is the whole login, as for Gemini CLI: Google's refresh
-// tokens work any number of times.
-func (Antigravity) SessionCredential(account, _ []byte) []byte { return account }
+// tokens work any number of times. What the session's CLI has renewed since is
+// kept while the account's login is the same.
+func (a Antigravity) SessionCredential(account, own []byte) []byte {
+	if m := agyRefreshToken.FindSubmatch(own); m != nil && string(m[1]) == a.ReadCredential(account).Refresh {
+		return own
+	}
+	return account
+}
 
 func (Antigravity) DueCredential(data []byte) []byte { return data }
 

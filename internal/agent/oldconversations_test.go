@@ -31,12 +31,13 @@ func agyBase(account string) string {
 }
 
 func TestAdoptPrivateDirs(t *testing.T) {
-	config, old := t.TempDir(), filepath.Join(t.TempDir(), "private")
+	session := t.TempDir()
+	config, old := filepath.Join(session, "config"), filepath.Join(session, "private")
 	put(t, filepath.Join(old, "conversations", refA+".db"), "a")
 	put(t, filepath.Join(old, "brain", refA, "logs", "transcript.jsonl"), "a")
 	put(t, filepath.Join(agyBase(config), "settings.json"), "{}")
 	for range 2 { // the second time there is nothing to do
-		if err := AdoptPrivateDirs(Antigravity{}, old, config); err != nil {
+		if err := AdoptPrivateDirs(Antigravity{}, session); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -47,6 +48,55 @@ func TestAdoptPrivateDirs(t *testing.T) {
 	}
 	if there(old) {
 		t.Error("the old directory is still there")
+	}
+}
+
+// For a few hours a session had a copy of the settings there as well, which
+// its agent could change as it liked.
+func TestAdoptPrivateSettings(t *testing.T) {
+	session, outside := t.TempDir(), t.TempDir()
+	config, old := filepath.Join(session, "config"), filepath.Join(session, "private")
+	put(t, filepath.Join(agyBase(config), "settings.json"), "the account's")
+	put(t, filepath.Join(old, "settings", "antigravity-cli", "settings.json"), "its own")
+	put(t, filepath.Join(old, "settings", "config", "hooks.json"), "its own")
+	put(t, filepath.Join(old, "settings", "antigravity-cli", "log", "x"), "below the mount")
+	put(t, filepath.Join(old, "log", "a.log"), "a")
+	put(t, filepath.Join(old, "settings.from"), "account")
+	if err := AdoptPrivateDirs(Antigravity{}, session); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"antigravity-cli/settings.json", "config/hooks.json"} {
+		if b, _ := os.ReadFile(filepath.Join(config, ".gemini", name)); string(b) != "its own" {
+			t.Errorf("%s: %q", name, b)
+		}
+	}
+	if !there(filepath.Join(agyBase(config), "log", "a.log")) || there(old) {
+		t.Error("the directories did not move")
+	}
+
+	for _, link := range []string{"settings", "settings/antigravity-cli", "log"} {
+		session := t.TempDir()
+		old := filepath.Join(session, "private")
+		put(t, filepath.Join(outside, "antigravity-cli", "log", "x"), "theirs")
+		put(t, filepath.Join(outside, "log", "x"), "theirs")
+		put(t, filepath.Join(old, "brain", "x"), "a")
+		at := filepath.Join(old, link)
+		if err := os.MkdirAll(filepath.Dir(at), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(outside, at); err != nil {
+			t.Fatal(err)
+		}
+		before := listing(t, outside)
+		if err := AdoptPrivateDirs(Antigravity{}, session); err != nil {
+			t.Errorf("%s: %v", link, err)
+		}
+		if after := listing(t, outside); after != before {
+			t.Errorf("%s: changed behind the link:\n%s\nwas\n%s", link, after, before)
+		}
+		if !there(filepath.Join(agyBase(filepath.Join(session, "config")), "brain", "x")) {
+			t.Errorf("%s: its conversations did not come along", link)
+		}
 	}
 }
 
@@ -133,6 +183,14 @@ func TestAntigravityCredential(t *testing.T) {
 	other := []byte(`{"token":{"access_token":"a3","refresh_token":"r2"}}`)
 	if a.ReadCredential(one) != a.ReadCredential(renewed) || a.ReadCredential(one) == a.ReadCredential(other) {
 		t.Error("a renewed login is the same one, another is not")
+	}
+	if got := a.SessionCredential(one, renewed); string(got) != string(renewed) {
+		t.Errorf("what the session renewed is lost: %s", got)
+	}
+	for _, own := range [][]byte{nil, other, []byte("opaque 1")} {
+		if got := a.SessionCredential(one, own); string(got) != string(one) {
+			t.Errorf("the account's login does not reach a session that has %q", own)
+		}
 	}
 	if x, y := a.ReadCredential([]byte("opaque 1")), a.ReadCredential([]byte("opaque 2")); x == y || x.Access == "" || x.Refresh == "" {
 		t.Errorf("%+v %+v", x, y)

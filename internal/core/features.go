@@ -116,8 +116,8 @@ func AgentFeatures() []AgentFeature {
 			no(GapTerms, "Google has suspended accounts that were switched automatically.", "The session names an account that is free, and you move it with one press.")),
 		feature("move_conversation", "The conversation comes along to another account", yes, yes,
 			partly(GapOpen, "Whether the CLI opens a conversation of another account has not been tried; it takes two Google accounts.", "If it does not, a new conversation reads Galactus's record of the session.")),
-		feature("pictures", "Making pictures", no(GapCLI, "The CLI has no tool for it.", "Any session has them made by an Antigravity account (“galactus imagine”)."),
-			partly(GapOpen, "The CLI has a tool for it, but “galactus imagine” does not use it yet.", "A Codex session makes a picture when you ask it to, or has them made by an Antigravity account."), yes),
+		feature("pictures", "Making pictures", no(GapCLI, "The CLI has no tool for it.", "Any session has them made by an Antigravity or Codex account (“galactus imagine”)."),
+			partly(GapTerms, "ChatGPT's free plan has no pictures in the CLI; the paid ones do.", "Pictures are only made on accounts with a paid plan, or on an Antigravity account."), yes),
 		feature("late_pictures", "Missing pictures are made later, when the quota is back", yes, yes,
 			partly(GapTerms, unattended, "A Claude or Codex account takes the session over and has them made, if the project allows one. Otherwise you are asked once the quota is back.")),
 	}

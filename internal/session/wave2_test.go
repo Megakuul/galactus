@@ -962,8 +962,12 @@ func TestSandboxedSession(t *testing.T) {
 	if target, err := os.Readlink(filepath.Join(base, "home", ".gemini")); err != nil || target != filepath.Join(base, "config", ".gemini") {
 		t.Errorf("home link: %q %v", target, err)
 	}
-	if len(h.invocations("agy-a")) != 1 {
-		t.Error("the fake agy did not find its files through the link")
+	// What it writes there stays in the session's own copy.
+	own, _ := filepath.Glob(filepath.Join(h.cfg.SessionsDir(), a.ID, "config", ".gemini", "antigravity-cli", "*"))
+	agy, _ := h.accounts.Get(ctx, "agy-a")
+	left, _ := filepath.Glob(filepath.Join(agy.ConfigDir, ".gemini", "antigravity-cli", "*"))
+	if len(own) == 0 || len(left) != 0 {
+		t.Errorf("the fake agy left %q in the session and %q in the account", own, left)
 	}
 }
 

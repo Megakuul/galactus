@@ -60,7 +60,7 @@ test('codex turn: repeated todo_list updates one item and sets the plan', () => 
   assert.equal(tl.plan.total, 2);
   assert.equal(tl.plan.done, 2, 'the final tool_result carries the finished list');
   const kinds = flat(tl).filter((i) => i.type === 'tool').map((i) => i.view.kind);
-  assert.deepEqual(kinds, ['todo', 'shell', 'shell', 'files', 'galactus', 'websearch']);
+  assert.deepEqual(kinds, ['todo', 'shell', 'shell', 'files', 'galactus', 'websearch', 'generic']);
   const shells = flat(tl).filter((i) => i.type === 'tool' && i.view.kind === 'shell');
   assert.equal(shells[0].view.command, 'ls', 'bash -lc is unwrapped');
   assert.equal(shells[1].isError, true);

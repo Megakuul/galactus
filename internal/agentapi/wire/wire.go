@@ -569,6 +569,14 @@ type DelegateResult struct {
 	Refused *PictureRefusal `json:"refused,omitempty"`
 }
 
+// PictureMaker is the company behind an agent that makes pictures.
+func PictureMaker(agent string) string {
+	if agent == "codex" {
+		return "OpenAI"
+	}
+	return "Google"
+}
+
 // PathPictures: POST PicturesLater -> PicturesLaterResult.
 const PathPictures = "/v1/pictures"
 
@@ -598,7 +606,9 @@ type PicturesLaterResult struct {
 type PictureRefusal struct {
 	Until time.Time `json:"until"`
 	// Guess: the provider named no time, Until is only when to try again.
-	Guess    bool             `json:"guess,omitempty"`
+	Guess bool `json:"guess,omitempty"`
+	// Limited: not the pictures are used up but all usage of the account.
+	Limited  bool             `json:"limited,omitempty"`
 	Message  string           `json:"message,omitempty"` // the provider's words
 	Accounts []PictureAccount `json:"accounts"`
 	// Question is what to ask the user about this refusal. QuestionID is set
