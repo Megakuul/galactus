@@ -31,7 +31,13 @@ let
   homeDir = if dedicated then cfg.dedicatedUser.home else config.users.users.${userName}.home;
 in
 {
-  imports = [ ./node-update.nix ];
+  imports = [
+    ./node-update.nix
+    (lib.mkRemovedOptionModule [ "services" "galactus-node" "windowsVm" ] ''
+      The Windows VM on a Linux node was removed from Galactus. Delete this
+      option; a Windows machine joins as a node of its own (docs/node-install.md).
+    '')
+  ];
 
   options.services.galactus-node = {
     enable = mkEnableOption "the Galactus node helper";
@@ -93,21 +99,6 @@ in
         Extra packages on the helper's PATH (for instance tools its
         capability probe can use).
       '';
-    };
-
-    windowsVm = {
-      enable = mkEnableOption ''
-        (experimental, optional) the runtime for a Windows VM split off from
-        this node (R7.6, x86_64 only): QEMU/KVM, UEFI firmware with secure
-        boot keys, swtpm and the virtio drivers on the helper's PATH and
-        environment, and /dev/kvm access. The Windows ISO is supplied by the
-        owner. Not covered by the VM tests; expect rough edges'';
-      package = mkOption {
-        type = types.package;
-        default = pkgs.callPackage ./winvm.nix { };
-        defaultText = lib.literalExpression "pkgs.callPackage ./nix/winvm.nix { }";
-        description = "The Windows VM runtime (nix/winvm.nix).";
-      };
     };
 
     nixDaemon = {
@@ -255,8 +246,7 @@ in
           lib.optionals cfg.gpu [
             "video"
             "render"
-          ]
-          ++ lib.optional cfg.windowsVm.enable "kvm";
+          ];
       }
     ];
     users.groups = mkIf dedicated { ${userName} = { }; };
@@ -376,11 +366,9 @@ in
         pkgs.util-linux
         pkgs.pciutils
       ]
-      # systemd-run/systemctl for the VM units must match the running systemd.
-      ++ lib.optionals cfg.windowsVm.enable (cfg.windowsVm.package.tools ++ [ config.systemd.package ])
       ++ cfg.extraPackages;
 
-      environment = lib.optionalAttrs cfg.windowsVm.enable cfg.windowsVm.package.env // cfg.environment;
+      environment = cfg.environment;
 
       serviceConfig = {
         ExecStart = lib.escapeShellArgs (

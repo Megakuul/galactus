@@ -8,7 +8,6 @@
 /galactus-node
 /galactus
 /galactusd
-/galactus-winvm
 *.orig
 *.test
 

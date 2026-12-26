@@ -1549,7 +1549,7 @@ The second review read what the first had not. How its fixes were tried:
   Four gaps, all closed: an old answer or an idea of somebody else could lift what bounds a session, a
   session taken over from a removed user stayed locked, and an archive that is cut off or too long was
   delivered with what it held unjudged (`TestArchiveThatBreaksOff`).
-- **Who wrote bounds the session** (D178): `TestSessionIsBoundToWhoWrote`, `TestDeployingTakesTheRight`,
+- **Who wrote bounds the session** (D179): `TestSessionIsBoundToWhoWrote`, `TestDeployingTakesTheRight`,
   `TestJobOfWhatSomebodyElseWrote`. Not tried with two real people.
 - **`checks.cluster` and `checks.failover`** passed as a whole on `thebeast` (KVM) with
   the finished code of `internal/deploy`, `internal/clusteragent` and `nix/`, on 2026-12-26 at
@@ -1714,6 +1714,8 @@ beside the same tests on `main`: nothing else fails that does not fail there.
 - Tripo shows a login only the tools it has the permission for. Those that edit models (parts,
   low poly, skeleton, movements, new textures) are missing, most likely because Galactus did not ask for `asset:edit`.
   It does now; a login from before goes on and the card asks to log in again.
+- Real, the same day: another tank from three generated views (front, left, back), again 45 credits by the list;
+  the same refusal and the same way out.
 - Stand-in for Tripo (`internal/model3d`): the login with its state, user and time; eight
   callers at once that renew it once; a token refused early; a full disk while
   renewing; a login that ends, told once; orders with several views and with one into
@@ -1730,8 +1732,15 @@ beside the same tests on `main`: nothing else fails that does not fail there.
   script (427,000 triangles, three materials, 18 MB). Rendered from the camera of the picture it is
   close in shape and camouflage, plainer in canvas, straps and fine wear; the GLB, opened
   anew in Blender, is whole from the front and from behind. It took hours with several cut-offs.
-- **Not run with the real service:** several views, and with them whether Tripo's "left" is the
-  side that `imagine --views` draws with the front to the left; what Tripo really charged (45 is by its list).
+- Tripo's GLB from the three views: 142,100 triangles of 150000 allowed, 6.8 MB, one mesh, one material, three textures of 2048,
+  packed with meshopt, which Blender 5.2.2 opens. Not mirrored, so "left" is the side `imagine --views`
+  draws. The front points along +X in Blender; the length is 1.
+- Both tanks rendered from the picture's camera in the same light: **Opus's is closer to the picture.** Tripo's
+  has the right shape and all large parts, but pale camouflage (in its texture and its own
+  preview too), soft edges, thick antennas, about 13 % too much width for its length against Opus's, and a turret
+  that cannot turn. It took minutes instead of hours. Opus had only the one picture.
+- **Not run:** `--quality high` and `max`, an organic object, the limit against real
+  orders; what Tripo really charged (45 is by its list).
 
 ### Key poses for things that move (D155): what was run
 
@@ -1895,7 +1904,9 @@ Run on the owner's machines on 2026-12-26 unless it says otherwise.
 - **Graphics:** a Radeon 860M in a podman container is what `vulkaninfo` (RADV) and
   `eglinfo` (radeonsi) name. OpenCL 3.1 on the same card with Mesa's driver
   from Nix (USER-GUIDE, "How jobs run per OS"); without it no driver is there, and the
-  machine does not offer OpenCL. **Not run:** ROCm through `/dev/kfd`, NVIDIA, Intel.
+  machine does not offer OpenCL. `rocminfo` in a job names
+  the RX 7800 XT and the 860M as GPUs, through `/dev/kfd`. **Not run:** a computation
+  with ROCm, NVIDIA, Intel.
 - **Windows installer:** its dialogs, canceling and a missing token under Wine.
   Installing, repairing, replacing and removing runs in `node-release.yml`
   (`TestMSI`) on Windows Server; passed on 2026-12-26: refused without a token, installed in
@@ -1903,7 +1914,9 @@ Run on the owner's machines on 2026-12-26 unless it says otherwise.
 - **Makers:** headless Chromium with the demo data, desktop and phone; the parsers
   with what real firmware says. The real fleet names `thebeast` as "HP",
   "ProLiant ML350p Gen8"; and the Mac as
-  Apple; the laptops follow with their helper's update.
+  Apple; the laptop with Windows as
+  "HP ProBook 450 G6", the desktop as ASUS, and the other laptop's maker (AiStone) has
+  no mark and shows as text.
 
 ## Pictures by Codex, and Antigravity's own settings (D169)
 

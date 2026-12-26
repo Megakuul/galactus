@@ -131,8 +131,8 @@ project.
   page looks like the one you picked.
 - **Built:** yes. **Stand-ins:** yes. **For real:** partly:
   pictures (2026-12-24), a used-up quota (2026-12-25) and a 3D model with generated
-  views and textures (2026-12-26) yes; going on with a second Google account and a model
-  from the image-to-3D service (nobody has logged in to it yet) no.
+  views and textures and a tank from the image-to-3D service (2026-12-26) yes; going on with a
+  second Google account no.
 
 ### R1.7 Nothing gets stuck unnoticed
 
@@ -675,8 +675,8 @@ project.
   unless the machine asks for isolation, and the machine says so (D70).
 - **Proof:** `ls ~` in a job shows an empty folder.
 - **Built:** yes. **Stand-ins:** yes. **For real:** yes on three machines;
-  Vulkan on two AMD cards, OpenGL on one. AMD's compute device (`/dev/kfd`, for
-  ROCm) is handed in but was not seen in use; no machine here has an NVIDIA or
+  Vulkan on two AMD cards, OpenGL on one. ROCm finds both
+  (`/dev/kfd`); no machine here has an NVIDIA or
   Intel card under Linux.
 
 ### R7.5 macOS and Windows run natively
@@ -688,14 +688,10 @@ project.
 - **Proof:** A Windows program is built, started and tested on Windows.
 - **Built:** yes. **Stand-ins:** yes. **For real:** yes on both.
 
-### R7.6 Windows in a virtual machine
+### R7.6 Dropped: Windows in a virtual machine
 
-- **Wants:** A Windows machine without a second computer.
-- **Behaves:** A Linux machine can give part of itself to one. No graphics.
-  Experimental and set up by hand (D25). Whether to finish or to remove it is
-  a question to the owner since 2026-12-26.
-- **Proof:** A job with `--os windows` runs in it.
-- **Built:** partly. **Stand-ins:** host side only. **For real:** no.
+The owner decided on 2026-12-26 that a Linux machine need not host a Windows
+one (D178). A Windows machine is a node of its own (R7.5).
 
 ### R7.7 The right machine by itself
 
@@ -944,7 +940,7 @@ Behaviour in `docs/cluster.md`, code in `internal/deploy`.
 - **Wants:** Results are live without waiting for you.
 - **Behaves:** Without approval, with a backup first that no agent can skip,
   and only for users who may deploy: administrators and maintainers (D15, D22,
-  D135), also when they only write into somebody else's session (D178).
+  D135), also when they only write into somebody else's session (D179).
 - **Proof:** A session of a member that tries to deploy is told to ask a
   maintainer.
 - **Built:** yes. **Stand-ins:** yes. **For real:** a deployment with the
@@ -1184,5 +1180,6 @@ Code in `internal/access`.
 ## Not planned
 
 - Git hosts other than GitHub, a GitHub login per user, custom roles.
-- Graphics inside the Windows virtual machine; a macOS virtual machine.
+- Virtual machines with Windows or macOS as nodes; signing the Windows installer
+  (D178).
 - Deployment scripts per project.

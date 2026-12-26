@@ -77,7 +77,7 @@ Coding agents are good enough to work for an hour without supervision, but they 
 ## The idea
 
 - **Decouple the time.** You spend a short window writing ideas and answering questions. The agents work in between, also at night.
-- **Decouple the compute.** The agent itself runs on the small server. Builds, tests and GPU work run as *jobs* on whatever machine fits: the workstation, the MacBook, a Windows VM.
+- **Decouple the compute.** The agent itself runs on the small server. Builds, tests and GPU work run as *jobs* on whatever machine fits: the workstation, the MacBook, a Windows laptop.
 - **Keep the agent whole.** Claude Code, Codex and Antigravity are used *unmodified*, with your subscription, not an API key.
 
 ## What it is not
@@ -110,7 +110,6 @@ See [REQUIREMENTS](REQUIREMENTS.md) for what "done" means.
 | R7.1 | Nodes enrol with a one-time token | done |
 | R7.2 | A node reports exactly what it can do | done |
 | R7.3 | The user limits cores and memory per node | done |
-| R7.6 | A Windows VM can be split off a Linux node | open |
 
 ## R9 Interface
 

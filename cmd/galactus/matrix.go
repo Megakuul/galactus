@@ -30,7 +30,7 @@ stdout lines go to stdout, stderr and progress lines to stderr. A summary
 table follows on stdout when all runs have ended:
   MATRIX   RESULT      MACHINE      TIME
   linux    ok          workstation  41s
-  windows  exit 1      winvm        58s
+  windows  exit 1      winbox       58s
   darwin   no machine  -            -
 RESULT is ok, exit N, no machine (nothing fits or --queue-timeout passed;
 the reason is in the output above), failed (galactus or the machine failed)

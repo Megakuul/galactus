@@ -40,7 +40,6 @@ interfaces), `internal/proto/proto.go` (node protocol),
 | `cmd/galactusd` | The control plane. A thin `main` around `internal/app`. Linux only. |
 | `cmd/galactus` | The CLI agents use inside a session: nodes, jobs, inbox, previews, artifacts, pull requests, deployments. Talks to its session's unix socket (`GALACTUS_SOCKET`). |
 | `cmd/galactus-node` | The node helper: `enrol`, `run`, `probe`, `status`, `gc`. Cross-compiled for Linux, macOS and Windows on amd64 and arm64. |
-| `cmd/galactus-winvm` | Drives the experimental Windows VM of a Linux node by hand (create, start, stop, resize). |
 
 ## Packages
 
@@ -85,7 +84,6 @@ modules, not its siblings; `internal/app` imports them all.
 | `node/screenshot` | Screen capture with whatever the platform offers. |
 | `node/winenv` | Windows toolchain from `scoopfile.json` and `.vsconfig` (D23). |
 | `node/nodetest` | An in-process control plane for testing the helper. |
-| `winvm` | The Windows guest on QEMU/KVM: disk, firmware, unattended install, live CPU and memory share. |
 | `storage` | Which disk a session's directories, working tree and artifacts and a project's caches are on (D91). |
 | `hoststat` | How the control plane's own machine is doing, for Fleet > This server. |
 | `e2e` | End-to-end tests: the control plane as `app` wires it, the real `galactus` CLI and node helper, a fake GitHub and the fake CLI. |

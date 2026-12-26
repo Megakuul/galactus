@@ -29,7 +29,7 @@ and why something is as it is to `DECISIONS.md`.
   with Nix. Not yet tried with a model from Tripo's website.
 
 - **3D models from a picture** (`galactus make3d`) work with the owner's Tripo account, a paid
-  plan: seen 2026-12-26 with one picture, not yet with several views.
+  plan: seen 2026-12-26 with one picture and with three views (compared in `VERIFIED.md`).
 - **In progress: more of Tripo** (parts, skeletons, movements; `REQUESTS.md`, "more of
   Tripo"). Nothing of it is built. Tripo hides those tools from a login without
   `asset:edit`; Galactus asks for that since 2026-12-26 (D177), and the owner has to log in
@@ -73,7 +73,7 @@ the attacks below say, not a proof.
   says how each fix was tried, and what was only read.
 - **A third look**, by somebody who had not written the fixes, tried them again and read what
   arrived since. It found that a small attached file could take all memory of the server,
-  and gaps in the copies for failover, the repository check, imports and uploads. All fixed (D178).
+  and gaps in the copies for failover, the repository check, imports and uploads. All fixed (D179).
 - **The fixes reach** the servers of a cluster with the next look at them, once Galactus
   itself runs this version; every service restarts once for it. Machines need the new helper.
 
@@ -92,7 +92,7 @@ Still true, and accepted:
   with Claude as the judge (`VERIFIED.md`); not yet seen on the real server.
 - The internet is open to sessions, private networks are not (D24): the owner decided on
   2026-12-26 to leave it so.
-- What somebody writes into a session bounds it until the next person writes (D178). A process the
+- What somebody writes into a session bounds it until the next person writes (D179). A process the
   agent left running in the background, or an order it keeps in mind, can still act then.
   Who may ship to a project's default branch still updates its deployment by that (D159).
 
@@ -102,7 +102,7 @@ Still true, and accepted:
 |---|---|---|
 | Unit tests with fakes | every package; core interfaces faked per package; no network, root or agent CLI needed | `nix develop -c go test ./...` |
 | Same, in the Nix build sandbox | `go vet` and `go test` without network, bubblewrap or `$HOME`; tests skip what needs those | `nix build .#checks.x86_64-linux.go-test` (and `go-vet`) |
-| Real tools on Linux | bubblewrap sandboxes and cgroup caps (`internal/sandbox`, inside a delegated systemd scope, not a system service); rootless podman, native jobs, live limits and pause (`internal/node/runner`); Nix devShells; git and a fake GitHub over smart HTTP (`internal/project`, `internal/e2e`); the real `ssh` client against an in-process SSH server and real restic against a local repository (`internal/deploy`); QEMU/KVM, swtpm and the config drive (`internal/winvm`) | part of `go test` where the tools are on PATH (the dev shell has them) |
+| Real tools on Linux | bubblewrap sandboxes and cgroup caps (`internal/sandbox`, inside a delegated systemd scope, not a system service); rootless podman, native jobs, live limits and pause (`internal/node/runner`); Nix devShells; git and a fake GitHub over smart HTTP (`internal/project`, `internal/e2e`); the real `ssh` client against an in-process SSH server and real restic against a local repository (`internal/deploy`) | part of `go test` where the tools are on PATH (the dev shell has them) |
 | Real CLI binaries against mock APIs | Claude Code 2.1.347: full turns, tools, streaming, background tasks, sub-agents, compaction, interrupt, resume, Stop hook, behind the egress proxy. Antigravity 1.5.29: tool turn, Stop hook, resume, limit, SIGINT. Codex 0.177.4 and Gemini CLI 0.47.0 only logged out or with made-up keys (error paths and proxy use, no turn) | `go test -tags realcli ./internal/session/`; `GALACTUS_AGY_BIN=... GALACTUS_AGY_GEMINI_URL=... go test ./internal/agent/` |
 | Fake agent CLI | process handling, queue, interrupt, limits, handoff, attach, memory hook end to end | `internal/agent/fakecli`, used by `internal/session` and `internal/e2e` |
 | NixOS VM tests | `vm-sandbox-probe` passed: the hardened unit with bubblewrap, cgroups, the nix daemon, outbound SSH, Caddy with SSE, WebSockets and on-demand preview certificates, and a node with rootless podman. `vm-galactus` (the real galactusd behind Caddy) has not passed yet: its build stops before the test (`galactus-sandbox-tests`: no `sandbox.test` to install). `cluster` (three servers, one of which dies, and a second cluster beside them): see "Clusters: what was run". `failover` (servers that take over from each other while Galactus is away): see "Failover between servers (D163)". `vm-backup`: see "Backups in the console: what was run". `caddyfile` checks the generated Caddyfile | `nix build -L .#checks.x86_64-linux.<name>` |
@@ -123,9 +123,4 @@ What nobody asked for in these words, in this order:
 3. Self-update from a binary cache, so that the server only downloads.
 5. A project's default model; removing work branches from GitHub once they are in
    `main`; the lint findings in `.golangci.yml`'s report.
-6. A signed Windows program and MSI. What it takes is a question to the owner since
-   2026-12-26; unsigned, Windows warns before the first start. The MSI is built and
-   tried on a throwaway Windows by every release of the helper (`node-release.yml`,
-   `TestMSI`); the console offers it as soon as a release
-   carries one (`internal/api/msi.go`).
-7. Several copies of a service; building deployments on a machine.
+6. Several copies of a service; building deployments on a machine.
