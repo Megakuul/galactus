@@ -865,3 +865,11 @@ Updates to main must update the running application, and preview.deterministi.cc
 **Audit:** [b] Both (D159). [ ] Claw's own `docs/STATUS.md` still says that the user
 deploys by hand: only a session of Claw can change it. [ ] The DNS record and the server's
 `previewDomain` are still there; clusters without a domain need them.
+
+### Written down as an idea, started 2026-12-26 (finish the security work)
+Finish the security work on Galactus, which is reachable over the internet and holds real accounts and keys. [...] Check with real attempts in a test setup whether C1, H1, H2, H3, M1 and M2 are really fixed. Fix what is not. Review what the first review did not read: the node helper, deployments, passkey logins, secrets in logs, and everything added since, such as clusters, the GitHub App, backups, several users and public services. Outbound network allowlist for sessions (R6.2): it exists but is off by default (D24). Find out what it would break, and give the user a short question with a recommendation. Update docs/STATUS.md to what is true now. Tell the user at once about anything serious that is open, but do not put details of unfixed holes into the repository.
+
+**Audit:** [b] The old findings attacked, the rest reviewed, what was found fixed (D165,
+`VERIFIED.md`). [ ] The owner's answers: allow listed sites only, or leave the
+internet open (recommended); and whether a member may have a maintainer's
+session deploy (recommended: no).

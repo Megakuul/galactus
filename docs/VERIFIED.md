@@ -1396,8 +1396,45 @@ for a bare `go test`. `internal/agentapi`
 `internal/app` needs Linux. `internal/session` `TestBackgroundWork` failed once in a full run and passes alone (timing). One e2e run of the usage-limit scenario failed
 and passed on the next run without a change.
 
-The review of 2026-12-21 is not published. Its critical and high findings are
-fixed and were looked at again on 2026-12-25.
+The review of 2026-12-21 is not published. Its findings were attacked again on
+2026-12-26: see "The security reviews: what was run".
+
+### The security reviews: what was run (2026-12-26)
+
+The attacks are tests that stay in the repository. Nothing was tried on the
+live server, on `hetzer` or on the owner's machines outside of a job.
+
+| Finding of 2026-12-21 | Attacked with | Result |
+|---|---|---|
+| C1 workspace sync of `galactus run` | a hostile repository (12 ways to have a program run), links, swapped parent directories, paths that lead out | nothing ran, nothing was read outside |
+| H1 services on the host | loopback, private and link-local addresses from inside a real bubblewrap session, by name and by number | refused |
+| H2 one account directory | a session that looks for the settings and conversations of other sessions, for Claude, Codex and Gemini; the same without the sandbox as a control | refused, and readable in the control. Antigravity's settings folder is still shared |
+| H3 pictures of any machine | screenshots without the consent of the machine's owner | refused |
+| M1 git in a checkout | hooks, filters, configuration and refs an agent planted | nothing ran in the control plane |
+| M2 the Nix store | another session's store, in real bubblewrap | not reachable. The part with the Nix daemon was skipped there: it needs a machine |
+
+The second review read what the first had not. How its fixes were tried:
+
+- **Deployments and clusters:** three virtual servers (`checks.cluster`) with a project that
+  tries to read a file of root through an input of its flake, and to listen on every port. It
+  got the file's name and "Permission denied", and its own port only. The same
+  test found that a server which loses power seconds after a deployment kept
+  empty files as a finished build; they are now on the disk before a build counts.
+- **Machines:** `vm-isolation` and `vm-bubblewrap` with real podman and bubblewrap; the
+  race for the flake's copy also against the code before, where it succeeded.
+- **Sessions:** FIFOs and files that claim a terabyte in place of everything the control
+  plane reads in a checkout or a session's settings, in real bubblewrap where it matters.
+- **Logins and users:** a role or a share that is taken away while a stream, a terminal or a
+  push subscription is open.
+- **The list of allowed sites (R6.2)** was not switched on. Measured against it: 13 of 14
+  documentation sites and 30 of 38 sources of packages and tools would be refused.
+
+Only read, not attacked: passkeys, the GitHub App, Discord, backups, secrets in logs, live
+screens. Not run: the helper's own update on a real machine, Windows beyond
+building it, isolation with a GPU, and an old helper with the new control plane.
+Known to fail at times, before this too: `TestHostileNodeIsBounded` and
+`FuzzNodeMessages` ("job did not end with the service"), `TestUpdate` of the helper on a
+busy machine, and the guard tests of `internal/deploy` when many run at once.
 
 ### Files attached to ideas, Ask and new sessions (D102): what was run
 

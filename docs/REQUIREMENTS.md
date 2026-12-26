@@ -528,7 +528,8 @@ project.
 - **Behaves:** Only its own files; public internet through a proxy, no private
   networks; a limit of processors and memory worked out from the machine,
   unless you set another (D139). A list of allowed sites exists and is off,
-  because it would break programs (D24).
+  because it would break programs (D24): of 14 sites with documentation 13 would be
+  refused, of 38 sources of packages and tools 30. Mail (port 25) is closed.
 - **Proof:** A test that eats all memory ends its own session's program, and
   the others go on.
 - **Built:** yes. **Stand-ins:** yes. **For real:** files and network yes, the

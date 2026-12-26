@@ -447,7 +447,8 @@ message box.
 ### What the agent can do
 
 Inside its sandbox the agent has its CLI's full toolset on its own working
-tree, the public internet (no private networks), the tools on the server's PATH, Nix with the host's store, and the
+tree, the public internet (no private networks, not Galactus' own address, and no mail
+servers on port 25: send mail through a provider), the tools on the server's PATH, Nix with the host's store, and the
 `galactus` command. It does not see other projects, other accounts, the
 GitHub token, deploy keys or the rest of the server. `galactus --help`
 inside a session prints this, grouped the same way:
