@@ -96,6 +96,7 @@ func (r *run) look(ctx context.Context, l look, started func(func()), emit func(
 		as.RefAssigned = as.Ref != ""
 	}
 	as.Images = imagesIn(l.prompt, l.read...)
+	l.prompt += r.m.knownRepo(r.session().ProjectID)
 	home := filepath.Join(c.base, "home")
 	for _, d := range append([]string{as.InstallDir, as.StateDir, home}, l.read...) {
 		if err := os.MkdirAll(d, 0o700); err != nil {

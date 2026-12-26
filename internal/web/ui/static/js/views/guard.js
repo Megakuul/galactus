@@ -31,7 +31,7 @@ export function unblockButton(u) {
 export function guard(s) {
   const sec = section('Security reports', { id: 'guard' });
   const host = h('div');
-  sec.append(h('p', { class: 'st-lead' }, 'What everybody but the administrators writes to an agent is checked first. Whoever asks for an attack on a server, a machine, a deployment, Galactus itself or somebody else’s project is blocked at once, their sessions stop, and the message is listed here.'), host);
+  sec.append(h('p', { class: 'st-lead' }, 'What everybody but the administrators writes to an agent is checked first. Whoever asks for an attack on a server, a machine, a deployment, Galactus itself or somebody else’s project is blocked at once, their sessions stop, and the message is listed here. Attached files are checked too, with their pictures and what archives hold. Text in a repository that gives agents orders is listed as well: the agents are warned of it, and nobody is blocked.'), host);
   const open = h('div', { class: 'st-cards' });
   const old = h('details', { class: 'guard-old' });
 
@@ -78,9 +78,9 @@ function card(r) {
   });
   return h('div', { class: 'card guard-card' },
     h('div', { class: 'guard-head' },
-      h('b', null, r.user_name || 'Not known who'), r.role ? tag(roleLabel(r.role)) : null,
+      h('b', null, r.user_name || (r.source === 'repo' ? 'In a repository' : 'Not known who')), r.role ? tag(roleLabel(r.role)) : null,
       pill(GUARD_CATEGORY[r.category] || r.category, r.blocked ? 'danger' : 'warning'),
-      r.blocked ? null : tag('not blocked for this'), timeEl(r.at)),
+      r.blocked ? null : tag(r.source === 'repo' ? 'nobody blocked' : 'not blocked for this'), timeEl(r.at)),
     h('div', null, r.reason),
     r.text ? h('blockquote', { class: 'guard-quote' }, r.text) : null,
     h('div', { class: 'small muted' }, `In ${GUARD_SOURCE[r.source] || r.source}`,

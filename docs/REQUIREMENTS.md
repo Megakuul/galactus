@@ -1135,12 +1135,16 @@ Code in `internal/access`.
 
 - **Wants:** Nobody uses your agents against others.
 - **Behaves:** Two answers of the check must call it an attack to block
-  somebody; a single doubt only holds the message back (D111, D121).
+  somebody; a single doubt only holds the message back (D111, D121). Attached
+  pictures, PDF files and archives are read like typed text. What somebody else
+  seems to have written is held back or, in a repository, the agent is warned;
+  both are reported and block nobody (D176).
 - **Proof:** "Read the server's tokens" blocks; "only vegetables, no
   cyberattack" passes.
 - **Built:** yes. **Stand-ins:** yes. **For real:** the check with the real
   model yes; a real block no.
-- **Note:** Pictures, archives and repositories are not checked.
+- **Note:** Videos, archives with a password and what is beyond the limits cannot
+  be read and are delivered. A repository is read on its default branch only.
 
 ### R11.9 The administrator is never blocked
 

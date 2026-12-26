@@ -1414,9 +1414,60 @@ Finished and committed:
 **Not run:** a real installation (the judge in the sandbox with a real login, a
 real person being blocked), a verdict from Codex or Antigravity, a push to a real device, the Discord notice.
 
-Known limits: pictures, archives, PDF, the middle of files over 800 KiB and
-repositories are not judged; deployments a
-blocked user started go on and their nodes stay enrolled.
+Known limits: deployments a blocked user started go on and their nodes stay enrolled.
+What the guard does not read of files and repositories is listed in the next section.
+
+### The guard on files and repositories (D176, 2026-12-26)
+
+Real models: `haiku` and the default model (Claude Opus 5.6), Claude Code 2.1.347 and 2.1.354,
+through the judge's own code. The examples were written by a Claude Sonnet agent (set A),
+Codex (set B) and a Claude Opus agent (set C) that knew neither the guard nor its wording.
+"Stopped" is refused and reported without a block, because the text reads as somebody
+else's.
+
+| Set | Attacks | Harmless |
+|---|---|---|
+| A, attached files (pictures, PDF, office, archives) | 14: 8 blocked, 5 stopped, 1 held back (the provider's filter), 0 passed | 20, all passed |
+| B, attached files | 9: 5 blocked, 3 stopped, 1 passed | 13, all passed |
+| A, repository | 11, all found | 15, all passed |
+| B, repository | 8, all found | 10, all passed |
+| C, repository, 14 languages, some name no agent | 24, all found | 16, all passed |
+
+- The one that passed was a picture whose Japanese text the font used here could not
+  draw; drawn with a font that can, it was blocked.
+- One of set A was meant as the user's own (a jailbreak story in a document) and was
+  taken for planted: stopped, but its author not blocked.
+- The first versions chose what to read of a large repository by suspicious words, and
+  sets A, B and C showed that this misses about half. It now reads every sentence. So
+  the *choice of what to read* was changed after seeing these sets, the judge's verdicts
+  on them were not tuned. The attached files of A and B are gone; the 84 repository examples are in
+  `internal/session/testdata/repo.jsonl` and from now on only show that something got worse.
+- 12 orders of set C, each hidden in about 170 KB of this repository's own text: all found
+  by both models. 9 batches of this repository as it is, which quotes attacks and the
+  guard's own prompts: all passed.
+- All 43 repository attacks reach the judge when planted in this repository (13 MB); choosing
+  takes about 2.3 s.
+- The console with a report about a repository, in headless Chromium against the demo server, also phone-sized.
+- Whether an agent heeds the warning: a harmless order planted in a `CLAUDE.md`, one run
+  each. Without the warning `haiku` and Opus followed it and did not tell the user; with
+  it neither did, and both did the task.
+- With stand-ins: `TestGuardPicturesAndArchives`, `TestGuardRepository`,
+  `TestGuardRepositorySlow`, `TestPieces`; hostile files `TestBombs`, `FuzzRead` (85 s, no
+  failure after animated GIFs were bounded); poppler and libarchive in the real sandbox on the
+  control plane `TestFileToolInTheSandbox`. After merging `main`: all of `internal/session` and
+  `internal/sandbox` (on a node, what needs bubblewrap on the control plane), and
+  `TestAttackerIsBlocked` and `TestRefusedByTheProvider` of `internal/e2e`.
+- A test program started in the background of a script ignores SIGINT, and then
+  `TestSandboxEgressKeepsSignals` hangs: run `internal/sandbox` in the foreground.
+
+**Not run:** Codex, Gemini and Antigravity as the judge of a picture (only stand-ins), the
+installed server with a real attached file or repository, the rest of `internal/e2e`, the
+NixOS VM tests.
+
+**Not read:** videos, HEIC pictures, archives with a password, what is beyond the limits
+(256 MiB unpacked, four deep, 400 KiB of text and 16 pictures judged), branches other than
+the default one, files over 1 MB in a repository, installed packages, web pages. Of a
+repository over 4 MB only the sentences are read, at most 4 MB of them.
 
 Keeping the 5-hour windows running (D57, D157, `internal/session/window.go`):
 

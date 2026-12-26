@@ -541,6 +541,10 @@ func (c *chatRun) process(ctx context.Context, account core.Account, dir string,
 	}
 	prompt := c.prompt(m.projectState(ctx, c.project, c.commit, files), resume)
 	as.Images = imagesIn(c.prompt("", true), attached)
+	if rr, ok := m.deps.Projects.(repoReader); ok && m.deps.Guard != nil {
+		m.checkRepo(rr, c.project.ID, "", c.user)
+	}
+	prompt += m.knownRepo(c.project.ID)
 	var cmd agent.Command
 	if l, ok := r.adapter.(agent.Looker); ok {
 		cmd, err = l.Look(as, prompt)

@@ -308,6 +308,18 @@ func Mention(text string, paths, missing []string) string {
 // somewhere else on the same disk takes no further space.
 type kept struct{ *os.File }
 
+// OnDisk returns the file behind what an InFile opened, if it is one: who has
+// to read back and forth in it needs no copy.
+func OnDisk(src io.Reader) (*os.File, bool) {
+	switch f := src.(type) {
+	case kept:
+		return f.File, true
+	case *os.File:
+		return f, true
+	}
+	return nil, false
+}
+
 func inFile(path string) core.InFile {
 	return core.InFile{Name: filepath.Base(path), Open: func() (io.ReadCloser, error) {
 		f, err := os.Open(path)

@@ -73,7 +73,9 @@ Still true, and accepted:
   is built on their server. Do not share machines between people who must not see each other's code.
 - Services of one cluster share a network.
 - A WebSocket to a deployed app that is open when somebody loses access ends within an hour.
-- Pictures, archives and repositories are not checked for attacks.
+- The guard reads pictures, PDF files, archives and the default branch of repositories (D176).
+  Not videos, HEIC, archives with a password, other branches, packages and web pages. Measured
+  with Claude as the judge (`VERIFIED.md`); not yet seen on the real server.
 - The internet is open to sessions, private networks are not (D24). The owner was asked
   on 2026-12-26 whether to allow listed sites only, and whether a member may have
   a maintainer's session deploy.

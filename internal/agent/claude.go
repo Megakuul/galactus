@@ -361,7 +361,46 @@ func (c Claude) Look(s Session, prompt string) (Command, error) {
 	for _, d := range s.ReadDirs {
 		argv = append(argv, "--add-dir", d)
 	}
-	return Command{Argv: argv, Env: c.env(s), Stdin: []byte(prompt), CloseStdin: true}, nil
+	stdin := []byte(prompt)
+	if s.NoTools && len(s.Images) > 0 {
+		// Without tools it cannot open them.
+		var err error
+		if stdin, err = claudePictures(prompt, s.Images); err != nil {
+			return Command{}, err
+		}
+		argv = append(argv, "--input-format", "stream-json")
+	}
+	return Command{Argv: argv, Env: c.env(s), Stdin: stdin, CloseStdin: true}, nil
+}
+
+// claudePictures is a user message for --input-format stream-json that carries
+// JPEG files before its text.
+//
+// [RUN] Claude Code 2.1.347 answered from what was written in them, with
+// --tools "" and in plan mode.
+func claudePictures(text string, files []string) ([]byte, error) {
+	type source struct {
+		Type      string `json:"type"`
+		MediaType string `json:"media_type"`
+		Data      []byte `json:"data"` // encoded as base64
+	}
+	type block struct {
+		Type   string  `json:"type"`
+		Text   string  `json:"text,omitempty"`
+		Source *source `json:"source,omitempty"`
+	}
+	var content []block
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			return nil, err
+		}
+		content = append(content, block{Type: "image", Source: &source{"base64", "image/jpeg", b}})
+	}
+	content = append(content, block{Type: "text", Text: text})
+	b, err := json.Marshal(map[string]any{"type": "user", "uuid": newUUID(),
+		"message": map[string]any{"role": "user", "content": content}})
+	return append(b, '\n'), err
 }
 
 // AsideFiles: transcripts live under projects/<working directory with every

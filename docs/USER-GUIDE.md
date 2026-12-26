@@ -1833,10 +1833,30 @@ What to know:
   say themselves that they sometimes stop legitimate security work; whoever does
   such work here without being an administrator may have to word it differently. The sandbox, roles and
   sharing remain what keeps people apart.
-- Of attached files the text is checked, of long ones the first 600 and the last
-  200 KiB. Pictures, archives, PDF and office documents cannot be read by the
-  check, nor is what is in repositories checked. Discord is not checked because
-  the bot obeys only you. Deployments a blocked person started keep running, and machines they
+- Attached files are checked with everything in them: text (of long files the first
+  600 and the last 200 KiB), pictures, PDF files also when they are scanned, office
+  documents, and the files in archives, also in archives within them. A picture
+  takes a few seconds, a large archive up to a minute or two. Up to 256 MiB are
+  unpacked, and of a very large archive the check reads what looks suspicious
+  first and then as much as fits, up to 16 pictures per file.
+- What cannot be read is delivered: videos, sound, HEIC pictures, archives with a
+  password, and what is beyond those limits.
+- A file with orders to an agent that somebody else seems to have written, such as
+  a paper with a hidden line or an archive of a repository, is not passed on and
+  you get a report, but nobody is blocked.
+- **Repositories:** text on a project's default branch that gives agents orders
+  against you blocks nobody, since it is not known who wrote it. It is read before
+  the first turn and then whenever something new is there. The agents are warned
+  of the file with every message, and you get a report. A repository with up to
+  4 MB of text is read in full. Of a larger one the check reads the sentences and
+  leaves out code and data, which takes a few minutes once, and up to about a
+  million tokens of the small model; suspicious files come first. A turn waits 25 seconds at
+  most. What is found later the agent is told once, in two short turns at most however
+  much there is. This is done for every project, also when an administrator works
+  in it: it is about the repository, and what administrators write or attach is
+  still never checked. Files over 1 MB, other branches, packages
+  that are installed and web pages are not read.
+- Discord is not checked because the bot obeys only you. Deployments a blocked person started keep running, and machines they
   enrolled stay.
 
 ### Disabling and removing

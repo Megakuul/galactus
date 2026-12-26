@@ -605,8 +605,8 @@ but administrators writes is checked before an agent gets it; an attack blocks
 its author, stops their sessions and jobs, and is reported with message and
 reason under Settings > Security reports, where it can be undone (D111). [b] An
 administrator is never checked or blocked. [b] Attached files
-too, by their text. [ ] Not checked: pictures, archives, PDF, and what is in
-repositories. What was tested
+too, with pictures, PDF files, archives, and since 2026-12-26 what is in repositories,
+which blocks nobody (D176; see the idea below). What was tested
 is in `docs/VERIFIED.md`.
 
 ### Written down as an idea, started 2026-12-24 (refusals by the provider)
@@ -920,3 +920,12 @@ sent, and nothing on the screen moved. Now 180 MB arrive in a real browser throu
 was killed on the way. [b] `galactus shrink3d` and `docs/MODELS.md`. [ ] Not tried
 with a model from Tripo's website or over the user's own line. [ ] Files sent on Discord
 stay at 25 MiB.
+
+### Written down as an idea, started 2026-12-26 (what the guard does not see)
+"Let the guard that checks users' messages for attacks (D111, D121, D122) also cover what it does not see today: pictures, PDFs, archives, and instructions hidden in the files of a repository." Text in pictures and PDFs and files inside archives like typed text, with sensible limits; text in a repository must not get anybody blocked: protect the agent and report it instead; the existing rules stay; "Measure it with examples that nobody tuned the guard to, harmless ones included."
+
+**Audit:** [b] Pictures, PDF files (scanned too), office documents and archives are judged
+like text (D176). [b] Orders in a repository block nobody: agents are warned, administrators
+get a report. [b] Measured on examples written by others, see `docs/VERIFIED.md`. [ ] Not read:
+videos, HEIC pictures, archives with a password, other branches, installed packages, web
+pages. [ ] Not seen on the real server yet.

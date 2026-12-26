@@ -85,6 +85,8 @@ type Spec struct {
 	// only way out is the proxy behind Egress.ProxySocket. Nil shares the
 	// host's network. Ignored (with a warning) when the sandbox is disabled.
 	Egress *Egress
+	// NoNetwork leaves the process without any network.
+	NoNetwork bool
 }
 
 // Toolbox is what an agent expects to find on its PATH. Runner.MissingTools
