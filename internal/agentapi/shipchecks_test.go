@@ -48,12 +48,9 @@ func shipFixture(t *testing.T, nodes ...core.Node) (*fixture, *planProjects, fun
 	f.srv.SetShipTimings(5*time.Millisecond, 50*time.Millisecond)
 	sock, _ := f.open(t, "s1", "p1")
 	return f, pp, func(req wire.PRRequest) (int, wire.ShipResult, wire.Error) {
-		var out struct {
-			wire.ShipResult
-			wire.Error
-		}
-		code := cl{sock}.do(t, "POST", wire.PathShip, req, &out)
-		return code, out.ShipResult, out.Error
+		var res wire.ShipResult
+		code, e, _ := cl{sock}.call(t, "POST", wire.PathShip, jsonBody(req), &res)
+		return code, res, e
 	}
 }
 
@@ -66,7 +63,7 @@ func TestShipRunsTheChecks(t *testing.T) {
 	f.nodes.Script = func(j *agentapitest.Job) {
 		if bad && j.Request().Argv[2] == "go test ./..." {
 			j.Stdout("--- FAIL: TestX\n")
-			j.Exit(proto.JobExit{ExitCode: 1})
+			j.ExitWith(proto.JobExit{ExitCode: 1})
 		}
 	}
 
@@ -216,7 +213,7 @@ func TestShipCheckRunsAgain(t *testing.T) {
 		first := n == 1
 		mu.Unlock()
 		if first {
-			j.Exit(proto.JobExit{ExitCode: -1, Error: "gone", Reason: core.JobReasonNodeLost})
+			j.ExitWith(proto.JobExit{ExitCode: -1, Error: "gone", Reason: core.JobReasonNodeLost})
 		}
 	}
 	if code, res, e := ship(wire.PRRequest{}); code != 200 || len(res.Checks) != 1 || n != 2 {

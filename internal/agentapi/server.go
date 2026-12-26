@@ -428,16 +428,16 @@ type session struct {
 	// delegating counts the delegates this session waits for (delegate.go).
 	delegating atomic.Int32
 
-	mu     sync.Mutex
-	check  *checkRun // the one under way, or the last (brief.go)
+	mu    sync.Mutex
+	check *checkRun // the one under way, or the last (brief.go)
 	// shipping are the checks before a delivery, likewise (shipchecks.go).
 	shipping *shipRun
-	live   core.Session
-	closed bool
-	hinted map[string]bool // machines betterMachine has pointed out
-	jobs   map[string]*jobEntry
-	order  []string // job IDs, oldest first, for eviction
-	conns  map[net.Conn]struct{}
+	live     core.Session
+	closed   bool
+	hinted   map[string]bool // machines betterMachine has pointed out
+	jobs     map[string]*jobEntry
+	order    []string // job IDs, oldest first, for eviction
+	conns    map[net.Conn]struct{}
 }
 
 func newSession(srv *Server, s core.Session, dir, path string) *session {

@@ -7,11 +7,11 @@ import { can } from '../core/me.js';
 import { COMMON, SYSTEMS, projectState, whereText, withCheck } from '../lib/checks.js';
 import { busy, button, confirm, errorBox, field, iconButton, note, pill, section, select, sheet, skeleton, toast } from '../ui/kit.js';
 
-const row = (c, ...end) => h('div', { class: 'row' },
+const row = (c, where, ...end) => h('div', { class: 'row' },
   h('div', { class: 'row-body' },
     h('div', { class: 'row-title' }, c.name),
     h('div', { class: 'row-sub is-full mono' }, c.run),
-    h('div', { class: 'row-sub is-full' }, whereText(c))),
+    where ? h('div', { class: 'row-sub is-full' }, where) : null),
   end);
 
 export function checks(s) {
@@ -39,10 +39,10 @@ export function checks(s) {
     fill(body,
       v.problem ? note(['Nothing can be delivered until this is repaired: ', v.problem], { tone: 'danger', icon: 'alert' }) : null,
       v.checks.length
-        ? h('div', { class: 'list boxed' }, v.checks.map((c) => row(c,
+        ? h('div', { class: 'list boxed' }, v.checks.map((c) => row(c, whereText(c),
           iconButton('edit', `Edit ${c.name}`, { onclick: () => edit(c) }), iconButton('trash', `Remove ${c.name}`, { onclick: () => remove(c) }))))
         : h('p', { class: 'muted' }, v.in_force.length ? 'None are written here.' : 'There are none. Work is delivered once another agent has checked it.'),
-      elsewhere.length ? h('div', { class: 'list boxed' }, elsewhere.map((c) => row(c, pill(`From ${v.repository}`, 'muted')))) : null,
+      elsewhere.length ? h('div', { class: 'list boxed' }, elsewhere.map((c) => row(c, whereText(c), pill(`From ${v.repository}`, 'muted')))) : null,
       h('div', { class: 'hstack wrap' },
         button('Add check', { icon: 'plus', kind: 'primary', onclick: () => edit(null) }),
         missing.map((c) => button(c.name, { icon: 'plus', kind: 'ghost', onclick: () => edit(c) }))),
@@ -87,7 +87,7 @@ export function projectChecks(s, id) {
       const { checks: list } = await api.projects.checks(id);
       if (!s.alive) return;
       fill(body,
-        list.length ? h('div', { class: 'list boxed' }, list.map((c) => { const st = projectState(c); return row(c, pill(st.text, st.tone)); }))
+        list.length ? h('div', { class: 'list boxed' }, list.map((c) => { const st = projectState(c); return row(c, '', pill(st.text, st.tone)); }))
           : h('p', { class: 'muted' }, 'There are none.'),
         h('p', { class: 'small muted' }, 'Written ', can('settings.manage') ? h('a', { href: '/settings#checks' }, 'for all projects') : 'for all projects', ' or for this one under "checks" in its ', h('code', null, 'galactus.json'), '. To change something only here, ask a session for it.'));
     } catch (err) {

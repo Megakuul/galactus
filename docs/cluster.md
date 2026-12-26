@@ -94,7 +94,8 @@ The declaration is in `galactus.json` at the root of the project's repository. I
 cluster: the same declaration is used for whichever one you deploy to. The file
 is read from the commit being deployed. Agents write it, so unknown fields,
 wrong types and unsafe values are errors that name the place and are reported
-all at once. `targets`, from before there were clusters, is refused.
+all at once. (`checks` beside them has nothing to do with deploying: what has to pass
+before a delivery, `docs/USER-GUIDE.md`, section 11.) `targets`, from before there were clusters, is refused.
 
 ```json
 {

@@ -417,7 +417,8 @@ agent-defaults/
   agents/claude.md     only for Claude Code   (also codex.md, gemini.md,
   agents/codex.md      only for Codex          antigravity.md)
   guides/nix.md        included only because galactus.json lists it
-  galactus.json        {"include": ["guides/nix.md"]}
+  galactus.json        {"include": ["guides/nix.md"], "checks": {...}}
+                       (checks: section 11)
   templates/flake.nix  replaces the built-in starter files in new empty
   templates/.gitignore projects (any path; not for cloned projects)
 ```
@@ -1412,6 +1413,45 @@ Two things are off until you switch them on, because the old Galactus may still 
 the project: the link to the GitHub repository, and ideas that start by themselves. Archive
 the project in the old one once it runs in the new one. When you answer a question that
 came along, the answer becomes an idea, since the session that asked did not move.
+
+### Checks before a delivery
+
+Commands that have to pass on one of your machines before a session delivers.
+Write them once, under **Settings > Checks**, or in `galactus.json` of the
+global configuration repository (section 4), which goes first where both name
+the same check:
+
+```json
+{ "checks": {
+    "go-test": { "if": "go.mod",       "run": "go test ./..." },
+    "web":     { "if": "package.json", "run": "npm ci && npm test" },
+    "build":   { "if": "flake.nix",    "run": "nix build" } } }
+```
+
+`if` names a file: the check is for projects that have it. A project says only
+what is different, in its own `galactus.json`:
+
+```json
+{ "checks": {
+    "go-test": { "run": "just test" },
+    "build":   false,
+    "lint":    { "run": "golangci-lint run" } } }
+```
+
+This project runs `just test` and `lint`, no `build`, and `web` only if it has a
+`package.json`. The settings of a project show what applies there.
+
+- They run one after the other, with the project's toolchain, on the state that is
+  delivered. Uncommitted files stop the delivery first.
+- They never run on the Galactus server. Linux machines come first; a Mac is used when
+  none is on. `"os": "linux"`, `"darwin"` or `"windows"` settles it.
+- One that fails stops the delivery, and the agent gets the end of its output. While no
+  machine is on, the delivery waits. One may take an hour.
+- An agent cannot deliver past a failed check. It can change the checks in the
+  project's `galactus.json`, like any other file; the conversation then says what the
+  delivery changed.
+- What you do yourself in the console, **Ship** in a session and going back to an
+  earlier state, does not run them. Sessions that write only the project memory do not either.
 
 ## 12. Deployments
 

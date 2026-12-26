@@ -889,7 +889,7 @@ func (s *Service) readGlobal(ctx context.Context, dir string) (*globalCfg, error
 			return nil, err
 		}
 		var m struct {
-			Include []string `json:"include"`
+			Include []string        `json:"include"`
 			Checks  json.RawMessage `json:"checks"`
 		}
 		if err := json.Unmarshal(b, &m); err != nil {
