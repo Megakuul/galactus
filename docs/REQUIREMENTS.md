@@ -675,8 +675,8 @@ project.
   unless the machine asks for isolation, and the machine says so (D70).
 - **Proof:** `ls ~` in a job shows an empty folder.
 - **Built:** yes. **Stand-ins:** yes. **For real:** yes on three machines;
-  Vulkan on two AMD cards, OpenGL on one. AMD's compute device (`/dev/kfd`, for
-  ROCm) is handed in but was not seen in use; no machine here has an NVIDIA or
+  Vulkan on two AMD cards, OpenGL on one. ROCm finds both
+  (`/dev/kfd`); no machine here has an NVIDIA or
   Intel card under Linux.
 
 ### R7.5 macOS and Windows run natively
