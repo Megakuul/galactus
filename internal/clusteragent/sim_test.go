@@ -847,7 +847,25 @@ func TestCopyTooBusy(t *testing.T) {
 		s.at = a.senders["db"].next
 		s.write(a)
 	}
+	// Another reason: soon after a second, less often after minutes, and not
+	// after hours when its cause may long be gone.
+	s.sending = func(context.Context, string) error { return errors.New("its disk is full") }
 	a.pause = time.Hour
+	a.Copy(context.Background())
+	if d := a.senders["db"].next - s.at; d > time.Minute {
+		t.Errorf("after a quick failure it waits for %s", d)
+	}
+	s.sending = func(context.Context, string) error { s.at += 5 * time.Minute; return errors.New("its disk is full") }
+	var pauses []time.Duration
+	for range 4 {
+		s.at = a.senders["db"].next
+		a.Copy(context.Background())
+		pauses = append(pauses, a.senders["db"].next-s.at)
+	}
+	if want := []time.Duration{20 * time.Minute, failedMost, failedMost, failedMost}; !slices.Equal(pauses, want) {
+		t.Errorf("after five minutes for nothing it waits for %s", pauses)
+	}
+	s.sending, s.at, held = nil, a.senders["db"].next, 0
 	a.Copy(context.Background())
 	if e := a.now["db"].copyError; e != "" || held != 1 || a.senders["db"].busy != 0 {
 		t.Errorf("when it is calm again: held %d times, %q", held, e)

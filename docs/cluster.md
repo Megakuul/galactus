@@ -270,7 +270,7 @@ maintainer, and a passkey confirmation except for **Wait for me**; sessions can 
 (`galactus clusters`).
 
 **What the copy costs.** The same disk space again on the second server, and twice that while
-the first copy is made; a copy that would leave less than a twentieth of that disk free is not taken. The
+the first copy is made; a copy that would leave less than a twentieth of that disk free is not taken; the page says so, and it is tried again within half an hour or so. The
 service stands still for a moment for each copy. How long depends on the size of the files that change, not on how much of
 them changes, because they are looked through: 0.1 to 0.3 seconds for a database file of 1 GB. Where that takes more than a second, the
 service is not held at all and gets no copy; the page says which file it is, and it is tried again after 10 minutes, then

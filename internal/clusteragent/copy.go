@@ -44,6 +44,9 @@ const (
 	// for that: each try reads and sends a lot for nothing.
 	tooBusyMin = 10 * time.Minute
 	tooBusyMax = 6 * time.Hour
+	// failedMost is the longest pause after a copy that did not get there: a
+	// disk that was full has room again some time.
+	failedMost = 30 * time.Minute
 	// racy is how close to a look a change may be for its time not to tell it
 	// from a later one.
 	racy = 2 * time.Second
@@ -653,13 +656,15 @@ func (c *sender) copy(ctx context.Context) {
 		c.busy = 0
 	}
 	// What fails after a second is tried again soon. What reads and sends for
-	// minutes before that is a load, and comes back less and less often.
+	// minutes before that is a load, and comes back less and less often, but
+	// soon enough once the cause is gone.
 	if err == nil || errors.Is(err, errTooBusy) || c.failedIn != s.Epoch {
 		c.failed, c.failedIn = 0, s.Epoch
 	}
 	if err != nil && !errors.Is(err, errTooBusy) {
 		c.failed++
-		c.next = max(c.next, n.clock()+min((n.clock()-began)<<min(c.failed, 10), tooBusyMax))
+		took := n.clock() - began
+		c.next = max(c.next, n.clock()+min(took<<min(c.failed, 10), max(took, failedMost)))
 	}
 }
 
