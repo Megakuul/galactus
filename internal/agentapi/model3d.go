@@ -25,7 +25,7 @@ func (ss *session) models3D(w http.ResponseWriter, r *http.Request) *model3d.Ser
 		return nil
 	}
 	if !ss.mayUse(r.Context(), core.KindModel3D, "") {
-		writeErr(w, http.StatusForbidden, wire.CodeForbidden, "the user this session works for may not spend the credits for 3D models: only administrators and maintainers may")
+		writeErr(w, http.StatusForbidden, wire.CodeForbidden, "only administrators and maintainers may spend the credits for 3D models, and the user this session works for or who wrote the last message is neither")
 		return nil
 	}
 	return ss.srv.deps.Models3D

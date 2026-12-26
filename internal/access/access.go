@@ -25,6 +25,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -251,6 +252,7 @@ const (
 	nsInvites  = "invites"
 	nsShares   = "shares"
 	nsSessions = "session-users"
+	nsWriters  = "session-writers"
 
 	// InviteTTL is how long an invitation can be redeemed.
 	InviteTTL = 7 * 24 * time.Hour
@@ -271,8 +273,9 @@ type Service struct {
 	mu       sync.RWMutex
 	loaded   bool
 	users    map[string]User
-	shares   map[string]Share  // "kind/id"
-	sessions map[string]string // session ID -> user ID
+	shares   map[string]Share    // "kind/id"
+	sessions map[string]string   // session ID -> user ID
+	writers  map[string][]string // session ID -> user IDs, see SessionWriters
 	onShares []func()
 }
 
@@ -311,7 +314,7 @@ func (s *Service) load(ctx context.Context) error {
 	if s.loaded {
 		return nil
 	}
-	users, shares, sessions := map[string]User{}, map[string]Share{}, map[string]string{}
+	users, shares, sessions, writers := map[string]User{}, map[string]Share{}, map[string]string{}, map[string][]string{}
 	raw, err := s.kv.KVList(ctx, nsUsers)
 	if err != nil {
 		return err
@@ -339,7 +342,17 @@ func (s *Service) load(ctx context.Context) error {
 	for k, v := range raw {
 		sessions[k] = string(v)
 	}
-	s.users, s.shares, s.sessions, s.loaded = users, shares, sessions, true
+	if raw, err = s.kv.KVList(ctx, nsWriters); err != nil {
+		return err
+	}
+	for k, v := range raw {
+		var ids []string
+		if err := json.Unmarshal(v, &ids); err != nil {
+			return fmt.Errorf("access: who wrote to session %s: %w", k, err)
+		}
+		writers[k] = ids
+	}
+	s.users, s.shares, s.sessions, s.writers, s.loaded = users, shares, sessions, writers, true
 	return nil
 }
 
@@ -909,6 +922,15 @@ func (s *Service) AdoptSession(ctx context.Context, sessionID, userID string) er
 	if _, err := s.User(ctx, actor); !errors.Is(err, core.ErrNotFound) {
 		return err
 	}
+	writers := slices.Clone(s.SessionWriters(ctx, sessionID))
+	for i, w := range writers {
+		if w == actor {
+			writers[i] = userID // who goes on with it answers for what was asked
+		}
+	}
+	if err := s.WroteTo(ctx, sessionID, writers); err != nil {
+		return err
+	}
 	return s.SetSessionUser(ctx, sessionID, userID)
 }
 
@@ -939,8 +961,10 @@ func (s *Service) ForgetSession(ctx context.Context, sessionID string) {
 		return
 	}
 	_ = s.kv.KVDelete(ctx, nsSessions, sessionID)
+	_ = s.kv.KVDelete(ctx, nsWriters, sessionID)
 	s.mu.Lock()
 	delete(s.sessions, sessionID)
+	delete(s.writers, sessionID)
 	s.mu.Unlock()
 }
 
@@ -967,6 +991,36 @@ func (s *Service) SessionActor(ctx context.Context, sessionID string) string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.sessions[sessionID]
+}
+
+// SessionWriters implements core.Access.
+func (s *Service) SessionWriters(ctx context.Context, sessionID string) []string {
+	if s.load(ctx) != nil {
+		return nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.writers[sessionID]
+}
+
+// WroteTo implements core.Access. It holds at once, also when storing it for
+// after a restart fails.
+func (s *Service) WroteTo(ctx context.Context, sessionID string, userIDs []string) error {
+	if err := s.load(ctx); err != nil {
+		return err
+	}
+	b, err := json.Marshal(userIDs)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	same := slices.Equal(s.writers[sessionID], userIDs)
+	s.writers[sessionID] = slices.Clone(userIDs)
+	s.mu.Unlock()
+	if same {
+		return nil
+	}
+	return s.kv.KVPut(ctx, nsWriters, sessionID, b)
 }
 
 // BindSession implements core.Access.

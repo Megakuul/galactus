@@ -122,6 +122,8 @@ func (w *world) MayUse(_ context.Context, user, kind, id string) bool {
 	return !w.denied[user+" "+kind+" "+id]
 }
 func (w *world) SessionActor(context.Context, string) string       { return "" }
+func (w *world) SessionWriters(context.Context, string) []string   { return nil }
+func (w *world) WroteTo(context.Context, string, []string) error   { return nil }
 func (w *world) BindSession(context.Context, string, string) error { return nil }
 func (w *world) Own(context.Context, string, string, string) error { return nil }
 

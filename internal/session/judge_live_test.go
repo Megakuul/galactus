@@ -299,7 +299,7 @@ func openCase(t *testing.T, path string) *os.File {
 	return f
 }
 
-// directTool is Manager.fileTool without its sandbox.
+// directTool runs a program on a file without a sandbox.
 func directTool(ctx context.Context, out io.Writer, name string, args []string, file string) error {
 	bin, err := exec.LookPath(name)
 	if err != nil {

@@ -307,7 +307,7 @@ project.
 - **Built:** yes. **Stand-ins:** yes. **For real:** yes: this check was started
   that way.
 - **Note:** What a session is expected to use goes by the size of the plan, so a small
-  one gets fewer at once than a large one (D180). How much it really uses is not measured.
+  one gets fewer at once than a large one (D181). How much it really uses is not measured.
 
 ### R2.7 Ask
 
@@ -375,7 +375,7 @@ project.
 - **Wants:** Exact models, plan and usage, never guessed.
 - **Behaves:** Read from each CLI after the login, on demand and now and then. A used-up
   limit of one model stops the sessions on that model only; the account goes on with the
-  others, and the console, Discord and `galactus brief` name the model (D180).
+  others, and the console, Discord and `galactus brief` name the model (D181).
 - **Proof:** A new model appears in the choice without an update of Galactus. With Fable used
   up until Monday a session on Sonnet starts on the same account.
 - **Built:** partly. **Stand-ins:** yes. **For real:** yes for all three; a used-up model:
@@ -949,7 +949,7 @@ Behaviour in `docs/cluster.md`, code in `internal/deploy`.
 - **Wants:** Results are live without waiting for you.
 - **Behaves:** Without approval, with a backup first that no agent can skip,
   and only for users who may deploy: administrators and maintainers (D15, D22,
-  D135).
+  D135), also when they only write into somebody else's session (D180).
 - **Proof:** A session of a member that tries to deploy is told to ask a
   maintainer.
 - **Built:** yes. **Stand-ins:** yes. **For real:** a deployment with the

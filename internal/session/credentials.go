@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/megakuul/galactus/internal/agent"
+	"github.com/megakuul/galactus/internal/agentfile"
 	"github.com/megakuul/galactus/internal/core"
 )
 
@@ -606,8 +607,22 @@ func (m *Manager) adoptLogin(pc agent.PrivateConfig, account core.Account, dir s
 	return true, nil
 }
 
+// maxSetting is the largest file of settings copyChanged takes, in bytes.
+const maxSetting = 16 << 20
+
 // copyChanged copies the regular files of src that differ from those in dst.
+// An agent may have left anything in either.
 func copyChanged(src, dst string) error {
+	from, err := os.OpenRoot(src)
+	if err != nil {
+		return err
+	}
+	defer from.Close()
+	to, err := os.OpenRoot(dst)
+	if err != nil {
+		return err
+	}
+	defer to.Close()
 	return filepath.WalkDir(src, func(path string, d os.DirEntry, err error) error {
 		if err != nil || !d.Type().IsRegular() {
 			return err
@@ -616,11 +631,11 @@ func copyChanged(src, dst string) error {
 		if err != nil {
 			return err
 		}
-		data, err := os.ReadFile(path)
+		data, err := agentfile.Read(from, rel, maxSetting)
 		if err != nil {
 			return err
 		}
-		if old, err := os.ReadFile(filepath.Join(dst, rel)); err == nil && bytes.Equal(old, data) {
+		if old, err := agentfile.Read(to, rel, maxSetting); err == nil && bytes.Equal(old, data) {
 			return nil
 		}
 		return writeCredential(dst, rel, data)

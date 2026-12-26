@@ -105,6 +105,19 @@ func readMeta(dir string) (m partMeta, err error) {
 // waiting is how much of the user's room is taken; an upload on its way counts
 // with the size it will have. An error means that there cannot be more files.
 func (s *Store) waiting(home string) (used int64, err error) {
+	used, files := s.held(home)
+	if files >= limits.Files || used >= limits.Total {
+		return used, errTooMany()
+	}
+	return used, nil
+}
+
+func errTooMany() error {
+	return fmt.Errorf("%w: too many files are uploaded and not used yet; send or remove some first", core.ErrInvalid)
+}
+
+// held is how much a user has uploaded or announced.
+func (s *Store) held(home string) (used int64, files int) {
 	dirs, _ := os.ReadDir(home)
 	for _, d := range dirs {
 		dir := filepath.Join(home, d.Name())
@@ -115,10 +128,7 @@ func (s *Store) waiting(home string) (used int64, err error) {
 		n, _ := usage(dir)
 		used += n
 	}
-	if len(dirs) >= limits.Files || used >= limits.Total {
-		return used, fmt.Errorf("%w: too many files are uploaded and not used yet; send or remove some first", core.ErrInvalid)
-	}
-	return used, nil
+	return used, len(dirs)
 }
 
 // dropAbandoned deletes uploads of a user that stopped arriving.

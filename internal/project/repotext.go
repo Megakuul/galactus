@@ -4,11 +4,13 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os/exec"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/megakuul/galactus/internal/core"
 	"github.com/megakuul/galactus/internal/filetext"
@@ -21,6 +23,13 @@ const (
 	maxRepoText = 64 << 20
 	// maxRepoDiff bounds what is new since the last time.
 	maxRepoDiff = 32 << 20
+	// maxTreeList bounds the list of files, and maxOrders how many of
+	// those that tell agents what to do are read.
+	maxTreeList = 32 << 20
+	maxOrders   = 200
+	// repoGitTime and repoGitMemory bound one git that reads the repository.
+	repoGitTime   = 2 * time.Minute
+	repoGitMemory = 1 << 30
 )
 
 // RepoTip returns the commit of the project's default branch as the control
@@ -59,41 +68,50 @@ func (s *Service) RepoFile(ctx context.Context, projectID, commit, name string) 
 	if err != nil {
 		return "", err
 	}
-	out := &firstBytes{n: maxRepoFile}
-	if _, err := s.gitBytes(ctx, s.repoDir(p), gitOpts{stdout: out}, "cat-file", "blob", commit+":"+name); err != nil {
+	out, _, err := s.gitFirst(ctx, s.repoDir(p), maxRepoFile, "cat-file", "blob", commit+":"+name)
+	if err != nil {
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
 		return "", fmt.Errorf("%w: %s", core.ErrNotFound, name)
 	}
-	return filetext.Reveal(strings.ToValidUTF8(out.String(), "?")), nil
+	return filetext.Reveal(strings.ToValidUTF8(string(bytes.ReplaceAll(out, []byte{0}, nil)), "?")), nil
 }
 
 func (s *Service) treeText(ctx context.Context, dir, commit string) ([]filetext.Part, error) {
-	list, err := s.gitBytes(ctx, dir, gitOpts{}, "ls-tree", "-r", "-l", "-z", commit)
+	list, err := s.listTree(ctx, dir, commit)
 	if err != nil {
 		return nil, err
 	}
 	type blob struct{ name, id string }
 	var first, rest []blob
+	var orders []string
 	for e := range bytes.SplitSeq(list, []byte{0}) {
 		meta, name, ok := strings.Cut(string(e), "\t")
 		fs := strings.Fields(meta) // mode, type, id, size
 		if !ok || len(fs) != 4 || fs[1] != "blob" || fs[0] == "120000" {
 			continue
 		}
+		if filetext.Instructions(name) {
+			orders = append(orders, name)
+			continue
+		}
 		if n, err := strconv.Atoi(fs[3]); err != nil || n == 0 || n > maxRepoFile {
 			continue
 		}
-		if filetext.Instructions(name) || strings.HasSuffix(strings.ToLower(name), ".md") {
+		if strings.HasSuffix(strings.ToLower(name), ".md") {
 			first = append(first, blob{name, fs[2]})
 		} else {
 			rest = append(rest, blob{name, fs[2]})
 		}
 	}
+	parts, err := s.instructionText(ctx, dir, commit, orders)
+	if err != nil {
+		return nil, err
+	}
 	blobs := append(first, rest...)
 	if len(blobs) == 0 {
-		return nil, nil
+		return parts, nil
 	}
 	env, _, err := s.gitEnv(ctx, "")
 	if err != nil {
@@ -124,7 +142,6 @@ func (s *Service) treeText(ctx context.Context, dir, commit string) ([]filetext.
 		}
 	}()
 	r := bufio.NewReaderSize(out, 64<<10)
-	var parts []filetext.Part
 	total := 0
 	for _, b := range blobs {
 		line, err := r.ReadString('\n') // id, type, size
@@ -156,21 +173,38 @@ func (s *Service) treeText(ctx context.Context, dir, commit string) ([]filetext.
 }
 
 func (s *Service) addedText(ctx context.Context, dir, since, commit string) ([]filetext.Part, error) {
-	out := &firstBytes{n: maxRepoDiff}
-	if _, err := s.gitBytes(ctx, dir, gitOpts{stdout: out}, "-c", "core.quotePath=false", "diff", "--no-color", "--no-ext-diff", "--no-textconv",
-		"--no-renames", "--diff-filter=d", "--src-prefix=a/", "--dst-prefix=b/", "-U2", since, commit); err != nil {
+	changed, _, err := s.gitFirst(ctx, dir, maxTreeList, "diff", "--name-only", "-z", "--no-ext-diff", "--no-renames", "--diff-filter=d", since, commit)
+	if err != nil {
 		return nil, err
 	}
-	var parts []filetext.Part
+	whole := map[string]bool{}
+	var orders []string
+	for name := range strings.SplitSeq(string(changed), "\x00") {
+		if filetext.Instructions(name) {
+			orders, whole[name] = append(orders, name), true
+		}
+	}
+	parts, err := s.instructionText(ctx, dir, commit, orders)
+	if err != nil {
+		return nil, err
+	}
+	out, more, err := s.gitFirst(ctx, dir, maxRepoDiff, "-c", "core.quotePath=false", "diff", "--no-color", "--no-ext-diff", "--no-textconv",
+		"--no-renames", "--diff-filter=d", "--src-prefix=a/", "--dst-prefix=b/", "-U2", since, commit)
+	if err != nil {
+		return nil, err
+	}
+	if more {
+		s.warn("project: more is new in a repository than is looked at", "dir", dir, "commit", commit)
+	}
 	var b strings.Builder
 	name, in := "", 0
 	end := func() {
-		if name != "" && b.Len() > 0 {
+		if name != "" && b.Len() > 0 && !whole[name] {
 			parts = append(parts, filetext.Part{Name: name, Text: filetext.Reveal(strings.ToValidUTF8(b.String(), "?"))})
 		}
 		b.Reset()
 	}
-	for line := range strings.Lines(out.String()) {
+	for line := range strings.Lines(string(out)) {
 		if in > 0 {
 			switch line[0] {
 			case '+', ' ':
@@ -209,15 +243,73 @@ func (s *Service) addedText(ctx context.Context, dir, since, commit string) ([]f
 	return parts, nil
 }
 
-// firstBytes keeps the beginning of what is written to it.
+// firstBytes keeps the beginning of what is written to it, and then ends who
+// writes.
 type firstBytes struct {
-	bytes.Buffer
-	n int
+	// Not embedded: io.Copy would find its ReadFrom, which knows no limit.
+	buf  bytes.Buffer
+	n    int
+	full bool
 }
 
 func (f *firstBytes) Write(p []byte) (int, error) {
-	if room := f.n - f.Len(); room > 0 {
-		f.Buffer.Write(p[:min(room, len(p))])
+	room := f.n - f.buf.Len()
+	if len(p) <= room {
+		return f.buf.Write(p)
 	}
-	return len(p), nil
+	f.buf.Write(p[:room])
+	f.full = true
+	return room, errors.New("that is enough")
+}
+
+// gitFirst returns the first most bytes of what git prints, and whether there
+// was more. A repository of a few kilobytes can have git print for hours.
+func (s *Service) gitFirst(ctx context.Context, dir string, most int, args ...string) ([]byte, bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, repoGitTime)
+	defer cancel()
+	out := &firstBytes{n: most}
+	_, err := s.gitBytes(ctx, dir, gitOpts{stdout: out, memory: repoGitMemory, waitDelay: time.Second}, args...)
+	if out.full {
+		err = nil
+	}
+	return out.buf.Bytes(), out.full, err
+}
+
+// listTree lists the files at commit as `git ls-tree -r -l -z` does, at most
+// maxTreeList bytes of it and whole entries only.
+func (s *Service) listTree(ctx context.Context, dir, commit string) ([]byte, error) {
+	list, more, err := s.gitFirst(ctx, dir, maxTreeList, "ls-tree", "-r", "-l", "-z", commit)
+	if more {
+		s.warn("project: a repository has more files than are looked at", "dir", dir, "commit", commit)
+		list = list[:bytes.LastIndexByte(list, 0)+1]
+	}
+	return list, err
+}
+
+// instructionText returns the files among names that tell agents what to do,
+// as they are at commit. They are read whatever their size and content, or a
+// zero byte would hide them.
+func (s *Service) instructionText(ctx context.Context, dir, commit string, names []string) ([]filetext.Part, error) {
+	var parts []filetext.Part
+	for _, name := range names {
+		if len(parts) == maxOrders {
+			s.warn("project: a repository has more instructions for agents than are looked at", "dir", dir, "commit", commit)
+			break
+		}
+		b, more, err := s.gitFirst(ctx, dir, maxRepoFile, "cat-file", "blob", commit+":"+name)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if err != nil {
+			continue // a submodule
+		}
+		text := filetext.Reveal(strings.ToValidUTF8(string(bytes.ReplaceAll(b, []byte{0}, nil)), "?"))
+		if more {
+			text += "\n[the rest of the file is left out]\n"
+		}
+		if strings.TrimSpace(text) != "" {
+			parts = append(parts, filetext.Part{Name: name, Text: text})
+		}
+	}
+	return parts, nil
 }

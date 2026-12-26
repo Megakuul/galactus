@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/megakuul/galactus/internal/core"
@@ -69,13 +70,34 @@ func gitConfigText(id core.GitIdentity, signProgram string) string {
 	return b.String()
 }
 
-// placeGitConfig writes the identity of the user the session works for now.
+// placeGitConfig writes the identity of the user the session works for now,
+// and records them as the one whose rights bound it (core.SessionMayUse).
 func (r *run) placeGitConfig() error {
 	r.gitMu.Lock()
 	defer r.gitMu.Unlock()
+	acc := r.m.deps.Access
+	owner := ""
+	if acc != nil {
+		owner = acc.SessionActor(context.Background(), r.id)
+	}
 	r.mu.Lock()
-	user := r.prompterLocked()
+	if old := r.meta.Owner; old != owner {
+		// Somebody goes on in the session of a user who was removed, and
+		// answers for what that user had asked.
+		if old != "" && r.meta.Prompter == old {
+			r.meta.Prompter = owner
+		}
+		r.meta.Owner = owner
+		r.saveMetaLocked()
+	}
+	user, writers := r.prompterLocked(), r.writersLocked()
 	r.mu.Unlock()
+	if acc != nil {
+		// Before the agent reads what they wrote.
+		if err := acc.WroteTo(context.Background(), r.id, writers); err != nil {
+			r.m.log.Error("session: who wrote to it could not be stored", "session", r.id, "err", err)
+		}
+	}
 	ro := filepath.Join(r.base, "ro")
 	program := filepath.Join(ro, "bin", GitSignProgram)
 	if _, err := os.Lstat(program); errors.Is(err, os.ErrNotExist) {
@@ -132,3 +154,23 @@ func (m *Manager) Prompter(sessionID string) string {
 // prompterLocked is who answers for what is being done: the user at the
 // terminal while one is attached, otherwise who asked for the turn.
 func (r *run) prompterLocked() string { return firstNonEmpty(r.typing, r.meta.Prompter) }
+
+// alsoLocked records further users whose words the session works on, until the
+// next message. It never takes one away: an answer adds what somebody says, and
+// not their rights. It reports whether that changed anything.
+func (r *run) alsoLocked(users ...string) (changed bool) {
+	for _, u := range users {
+		if u != "" && u != r.meta.Prompter && !slices.Contains(r.meta.Others, u) {
+			r.meta.Others, changed = append(r.meta.Others, u), true
+		}
+	}
+	return changed
+}
+
+// writersLocked are all whose words it works on.
+func (r *run) writersLocked() []string {
+	if user := r.prompterLocked(); user != "" {
+		return append([]string{user}, r.meta.Others...)
+	}
+	return slices.Clone(r.meta.Others)
+}

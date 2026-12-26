@@ -190,6 +190,7 @@ func TestRemoveUser(t *testing.T) {
 		t.Fatalf("session user after removal = %+v", u)
 	}
 	_ = s.SetSessionUser(ctx, "s2", eve.ID)
+	_ = s.WroteTo(ctx, "s1", []string{bob.ID, eve.ID})
 	for _, id := range []string{"s1", "s2", "unknown"} {
 		if err := s.AdoptSession(ctx, id, admin.ID); err != nil {
 			t.Fatal(err)
@@ -197,6 +198,9 @@ func TestRemoveUser(t *testing.T) {
 	}
 	if a, b, c := s.SessionActor(ctx, "s1"), s.SessionActor(ctx, "s2"), s.SessionActor(ctx, "unknown"); a != admin.ID || b != eve.ID || c != "" {
 		t.Fatalf("adopted: %q %q %q", a, b, c)
+	}
+	if w := s.SessionWriters(ctx, "s1"); len(w) != 2 || w[0] != admin.ID || w[1] != eve.ID {
+		t.Fatalf("who wrote to the adopted one: %q", w)
 	}
 	if _, err := s.User(ctx, bob.ID); !errors.Is(err, core.ErrNotFound) {
 		t.Fatalf("removed user: %v", err)

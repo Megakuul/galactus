@@ -154,7 +154,7 @@ func (b *Inbox) Answer(ctx context.Context, questionID, answer string) error {
 		}
 		return fmt.Errorf("%w: question %s is already answered", core.ErrConflict, questionID)
 	}
-	q.Answer, q.Answered, q.AnsweredAt = answer, true, b.now()
+	q.Answer, q.Answered, q.AnsweredAt, q.AnsweredBy = answer, true, b.now(), core.Actor(ctx)
 	if q.SessionID == "" && q.ProjectID != "" {
 		// It came with an imported project, whose sessions did not. The answer
 		// waits as an idea for the session that does what follows from it.

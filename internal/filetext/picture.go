@@ -30,7 +30,8 @@ const (
 	// it is cut, and maxTiles into how many.
 	maxTile  = 2400
 	maxTiles = 6
-	// maxPixels bounds what is unpacked in memory; a JPEG takes less.
+	// maxPixels bounds what is unpacked in memory; a JPEG takes less, unless
+	// it is progressive.
 	maxPixels     = 40_000_000
 	maxPixelsJPEG = 110_000_000
 )
@@ -81,7 +82,7 @@ func (w *walk) look(name string, src io.ReaderAt, size int64) {
 		return
 	}
 	most := maxPixels
-	if format == "jpeg" {
+	if format == "jpeg" && !progressive(r()) {
 		most = maxPixelsJPEG
 	}
 	if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > most/cfg.Height {
@@ -110,6 +111,44 @@ func (w *walk) look(name string, src io.ReaderAt, size int64) {
 			}
 			w.views++
 			w.Pictures = append(w.Pictures, Picture{Name: name, JPEG: view(img, part)})
+		}
+	}
+}
+
+// progressive reports whether a JPEG is built up in several passes, for which
+// all of it is kept in memory several times over. In doubt it is.
+func progressive(src io.Reader) bool {
+	r := bufio.NewReader(src)
+	if _, err := r.Discard(2); err != nil {
+		return true
+	}
+	for {
+		b, err := r.ReadByte()
+		if err != nil {
+			return true
+		}
+		if b != 0xff {
+			continue
+		}
+		for b == 0xff {
+			if b, err = r.ReadByte(); err != nil {
+				return true
+			}
+		}
+		switch {
+		case b == 0xc0 || b == 0xc1:
+			return false
+		case b == 0xc2 || b == 0xd9 || b == 0xda:
+			return true
+		case b == 0 || b == 1 || b >= 0xd0 && b <= 0xd7:
+			continue
+		}
+		var n [2]byte
+		if _, err := io.ReadFull(r, n[:]); err != nil {
+			return true
+		}
+		if _, err := r.Discard(max(0, int(n[0])<<8|int(n[1])-2)); err != nil {
+			return true
 		}
 	}
 }

@@ -217,12 +217,14 @@ func (r *run) next() (message, *turn, bool) {
 	}
 	if !msg.Auto {
 		// Prompts of Galactus's own continue what somebody asked for.
-		r.meta.Prompter = msg.By
+		r.meta.Prompter, r.meta.Others = msg.By, nil
+		r.alsoLocked(msg.Author)
 		r.meta.Follow = nil
 		if r.meta.DelegateOf == "" {
 			r.meta.Work.Asked = msg.ID
 		}
 	}
+	r.alsoLocked(msg.Others...)
 	r.s.Quiet = msg.FollowUp || (msg.Auto && !msg.OwnWork && r.s.Quiet)
 	if !msg.handoff && !msg.Pause {
 		// Before the message leaves the stored queue, so that a crash in

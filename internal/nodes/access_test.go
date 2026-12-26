@@ -30,6 +30,8 @@ func (f *fakeAccess) MayUse(_ context.Context, userID, kind, id string) bool {
 func (f *fakeAccess) SessionActor(_ context.Context, sessionID string) string {
 	return strings.TrimPrefix(sessionID, "legacy")
 }
+func (f *fakeAccess) SessionWriters(context.Context, string) []string   { return nil }
+func (f *fakeAccess) WroteTo(context.Context, string, []string) error   { return nil }
 func (f *fakeAccess) BindSession(context.Context, string, string) error { return nil }
 func (f *fakeAccess) Own(context.Context, string, string, string) error { return nil }
 
@@ -83,5 +85,29 @@ func TestSchedulerRespectsAccess(t *testing.T) {
 	acc.nodes["bob"] = []string{"id-a", "id-b"}
 	if placed := s.scheduleLocked(); len(placed) != 1 || placed[0] != b2 || b2.ns.node.ID != "id-a" {
 		t.Fatalf("after sharing, bob's waiting job was not placed on the shared node")
+	}
+}
+
+// While somebody else's words are being worked on, a job needs a node that
+// both users may use.
+func TestJobOfWhatSomebodyElseWrote(t *testing.T) {
+	s := schedService(t)
+	s.Access = &fakeAccess{nodes: map[string][]string{"ann": {"a", "b"}, "bob": {"b", "c"}}}
+	for _, x := range []struct {
+		scope   string
+		writers []string
+		may     string
+	}{{"ann", []string{"ann", "bob"}, "b"}, {"ann", []string{"ann"}, "ab"}, {"ann", nil, "ab"}, {"", []string{"bob"}, "bc"}, {"", []string{""}, "abc"}} {
+		j := queueJob(s, "x", 0, core.JobNeeds{})
+		j.scope, j.writers = x.scope, x.writers
+		got := ""
+		for _, n := range []string{"a", "b", "c"} {
+			if !j.denied(core.Node{ID: n}) {
+				got += n
+			}
+		}
+		if got != x.may {
+			t.Errorf("%q wrote to %q's session: nodes %q, want %q", x.writers, x.scope, got, x.may)
+		}
 	}
 }

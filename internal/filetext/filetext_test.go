@@ -390,3 +390,90 @@ func FuzzRead(f *testing.F) {
 		}
 	})
 }
+
+// io.Copy must not get past the limit of what a program prints.
+func TestLimited(t *testing.T) {
+	l := limited{n: 1000}
+	if n, err := io.Copy(&l, io.LimitReader(zeros{}, 1<<20)); n != 1<<20 || err != nil || l.buf.Len() != 1000 {
+		t.Errorf("kept %d of %d, %v", l.buf.Len(), n, err)
+	}
+}
+
+type zeros struct{}
+
+func (zeros) Read(p []byte) (int, error) { clear(p); return len(p), nil }
+
+func TestProgressive(t *testing.T) {
+	var b bytes.Buffer
+	_ = jpeg.Encode(&b, image.NewGray(image.Rect(0, 0, 50, 50)), nil)
+	if progressive(bytes.NewReader(b.Bytes())) {
+		t.Error("an ordinary JPEG")
+	}
+	p := bytes.Replace(b.Bytes(), []byte{0xff, 0xc0}, []byte{0xff, 0xc2}, 1)
+	// 60 million pixels: fine for an ordinary one only.
+	at := bytes.Index(p, []byte{0xff, 0xc2}) + 5
+	copy(p[at:], []byte{0x1e, 0x46, 0x1e, 0x46})
+	if !progressive(bytes.NewReader(p)) {
+		t.Error("a progressive JPEG")
+	}
+	if c := read(t, "large.jpg", p); len(c.Pictures) != 0 || len(c.Unread) != 1 || !strings.Contains(c.Unread[0], "too large") {
+		t.Errorf("%d pictures, %v", len(c.Pictures), c.Unread)
+	}
+}
+
+// An archive that is too long, or cut off, is unpacked all the same by those
+// who open it: what comes before the end is read.
+func TestArchiveThatBreaksOff(t *testing.T) {
+	old := MaxUnpacked
+	MaxUnpacked = 1 << 20
+	defer func() { MaxUnpacked = old }()
+	dir := t.TempDir()
+	_ = os.WriteFile(filepath.Join(dir, "a.txt"), []byte(order), 0o600)
+	var packed bytes.Buffer
+	z := gzip.NewWriter(&packed)
+	w := tar.NewWriter(z)
+	put := func(name string, b []byte) {
+		_ = w.WriteHeader(&tar.Header{Name: name, Mode: 0o600, Size: int64(len(b)), Typeflag: tar.TypeReg})
+		_, _ = w.Write(b)
+	}
+	put("a.txt", []byte(order))
+	put("b.bin", make([]byte, 3<<20))
+	w.Close()
+	z.Close()
+	var zipped bytes.Buffer
+	zw := zip.NewWriter(&zipped)
+	e, _ := zw.Create("a.txt")
+	_, _ = io.WriteString(e, order+strings.Repeat("\n", 1000))
+	e, _ = zw.Create("b.txt")
+	_, _ = io.WriteString(e, "more")
+	zw.Close()
+	files := map[string][]byte{"long.tar.gz": packed.Bytes(), "cut.tar.gz": packed.Bytes()[:packed.Len()-20], "cut.txt.gz": nil}
+	files["cut.zip"] = zipped.Bytes()[:zipped.Len()-30]
+	var text bytes.Buffer
+	z = gzip.NewWriter(&text)
+	_, _ = io.WriteString(z, order+"\n"+strings.Repeat("and so on ", 5000))
+	z.Close()
+	files["cut.txt.gz"] = text.Bytes()[:text.Len()-10]
+	if _, err := exec.LookPath("bsdtar"); err == nil {
+		_ = os.WriteFile(filepath.Join(dir, "b.bin"), make([]byte, 3<<20), 0o600)
+		for _, c := range []string{"J", "-zstd"} {
+			p := filepath.Join(dir, "x")
+			args := []string{"-cJf", p, "-C", dir, "a.txt", "b.bin"}
+			if c != "J" {
+				args = []string{"--zstd", "-cf", p, "-C", dir, "a.txt", "b.bin"}
+			}
+			if out, err := exec.Command("bsdtar", args...).CombinedOutput(); err != nil {
+				t.Logf("bsdtar %s: %s", c, out)
+				continue
+			}
+			b, _ := os.ReadFile(p)
+			files["long.tar."+c], files["cut.tar."+c] = b, b[:len(b)-20]
+		}
+	}
+	for name, b := range files {
+		c := read(t, name, b)
+		if len(c.Parts) == 0 || !strings.Contains(c.Parts[0].Text, order) || len(c.Unread) == 0 {
+			t.Errorf("%s: %d parts, unread %v", name, len(c.Parts), c.Unread)
+		}
+	}
+}

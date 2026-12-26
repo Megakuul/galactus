@@ -103,6 +103,13 @@ func (s *Store) Stage(user, name string, src io.Reader) (id string, f core.Attac
 		_ = os.RemoveAll(dir)
 		return "", f, err
 	}
+	// Others may have been stored meanwhile.
+	s.sizes.Lock()
+	defer s.sizes.Unlock()
+	if used, files := s.held(home); files > limits.Files || used > limits.Total {
+		_ = os.RemoveAll(dir)
+		return "", f, errTooMany()
+	}
 	return id, core.Attachment{Name: filepath.Base(path), Size: size}, nil
 }
 
@@ -435,8 +442,26 @@ func Put(dir, name string, src io.Reader, lim Limits) (path string, size int64, 
 	if err := os.Chmod(tmp.Name(), 0o644); err != nil {
 		return "", 0, err
 	}
-	path, err = linkUnique(tmp.Name(), dir, clean)
-	return path, n, err
+	if path, err = linkUnique(tmp.Name(), dir, clean); err != nil {
+		return "", 0, err
+	}
+	// Others may have been stored meanwhile.
+	if used, files := stored(dir); files > lim.Files || used > lim.Total {
+		_ = os.Remove(path)
+		return "", 0, tooLarge(clean, n, lim, lim.Total-(used-n))
+	}
+	return path, n, nil
+}
+
+// stored is usage without what is still arriving.
+func stored(dir string) (used int64, files int) {
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		if fi, err := e.Info(); err == nil && !strings.HasPrefix(e.Name(), ".upload-") {
+			used, files = used+fi.Size(), files+1
+		}
+	}
+	return used, files
 }
 
 // tooLarge says why a file of size bytes (0: unknown) is refused.

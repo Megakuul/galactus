@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/gob"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"hash/maphash"
@@ -19,6 +20,7 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/sys/unix"
 )
@@ -79,6 +81,40 @@ type entry struct {
 	Time int64 // of the last change, in ns
 	Link string
 	Sums []blockSum
+}
+
+// An index travels as JSON, which has no way to write a name that is not UTF-8.
+type entryJSON struct {
+	plainEntry
+	RawPath, RawLink []byte `json:",omitempty"`
+}
+
+type plainEntry entry
+
+func (e entry) MarshalJSON() ([]byte, error) {
+	j := entryJSON{plainEntry: plainEntry(e)}
+	if !utf8.ValidString(e.Path) {
+		j.RawPath = []byte(e.Path)
+	}
+	if !utf8.ValidString(e.Link) {
+		j.RawLink = []byte(e.Link)
+	}
+	return json.Marshal(j)
+}
+
+func (e *entry) UnmarshalJSON(b []byte) error {
+	var j entryJSON
+	if err := json.Unmarshal(b, &j); err != nil {
+		return err
+	}
+	*e = entry(j.plainEntry)
+	if len(j.RawPath) > 0 {
+		e.Path = string(j.RawPath)
+	}
+	if len(j.RawLink) > 0 {
+		e.Link = string(j.RawLink)
+	}
+	return nil
 }
 
 func (e entry) file() bool { return e.Mode&unix.S_IFMT == unix.S_IFREG }
