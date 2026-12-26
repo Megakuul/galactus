@@ -840,7 +840,7 @@ make3d` and the limit in Settings > Integrations, with the recommended service
 (Tripo). [x] The owner chose "Tripo". Decided 2026-12-25. [x] The key. Seen 2026-12-25: Tripo took it, but
 its account has no API credit. Then, the same day: "Okay change in plans: build support to log in my
 account on galactus for tripo and use its MCP instead of api key (I have web credits no api credits)".
-[b] Log in with Tripo and its MCP server (D158), against a stand-in. [x] The owner logged in. [x] The first
+[b] Log in with Tripo and its MCP server (D158), against a stand-in. [x] The owner logged in. Seen 2026-12-26. [x] The first
 real order: a tank for 45 credits. Seen 2026-12-26. [x] The tank Opus built in code from one
 picture, handed over with the comparison. Seen 2026-12-26. [x] Tripo's tank beside it: made in
 minutes, but paler, softer and in one piece; Opus's is closer to the picture. Seen 2026-12-26.
