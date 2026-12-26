@@ -507,6 +507,17 @@ type AccountView struct {
 	KeptFree      int       `json:"kept_free,omitempty"`
 	Sessions      int       `json:"sessions"`
 	Unusable      string    `json:"unusable,omitempty"`
+	// Models are the limits of single models.
+	Models []ModelView `json:"models,omitempty"`
+}
+
+// ModelView is a limit of a single model.
+type ModelView struct {
+	Name       string   `json:"name"`
+	WindowUsed *float64 `json:"window_used,omitempty"`
+	WeeklyUsed *float64 `json:"weekly_used,omitempty"`
+	// Until is when the model can be used again, zero if it can now.
+	Until time.Time `json:"until,omitzero"`
 }
 
 type SituationNode struct {

@@ -105,7 +105,9 @@ type fake struct {
 	session   string
 	// limitIn is when the limit hit by this turn lifts.
 	limitIn time.Duration
-	refusal string // what the filter stops the turn over, "" for none
+	// limitModel: it is only that of the model the CLI was started with.
+	limitModel bool
+	refusal    string // what the filter stops the turn over, "" for none
 	// Claude: partial says to stream messages; bgDue and bgTask are the
 	// background task in flight.
 	partial bool
@@ -461,7 +463,8 @@ func (f *fake) turn(s sink, prompt string, wait func()) outcome {
 				wait()
 				return interrupted
 			}
-		case "limit":
+		case "limit", "limit-model": // the account's, or only that of its model
+			f.limitModel = key == "limit-model"
 			f.limitIn = 2 * time.Hour
 			if n, err := time.ParseDuration(arg + "s"); err == nil && arg != "" {
 				f.limitIn = n
@@ -812,9 +815,19 @@ func (f *fake) emitRefusal() string {
 // emitLimit writes what Claude Code prints when the account's limit is hit.
 func (f *fake) emitLimit(index int, origin any) {
 	resets := time.Now().Add(f.limitOr(2 * time.Hour)).Unix()
-	const msg = "You've hit your 5-hour limit · resets 9:32pm (Europe/Paris)"
-	f.emit(obj{"type": "rate_limit_event", "rate_limit_info": obj{"status": "rejected", "resetsAt": resets, "rateLimitType": "five_hour", "overageStatus": "rejected", "isUsingOverage": false,
-		"unifiedWindows": obj{"five_hour": obj{"utilization": 1, "resetsAt": resets, "status": "rejected"}, "seven_day": obj{"utilization": 0.42, "resetsAt": resets + 300000, "status": "allowed"}}},
+	msg, kind := "You've hit your 5-hour limit · resets 9:32pm (Europe/Paris)", "five_hour"
+	windows := obj{"five_hour": obj{"utilization": 1, "resetsAt": resets, "status": "rejected"}, "seven_day": obj{"utilization": 0.42, "resetsAt": resets + 300000, "status": "allowed"}}
+	if f.limitModel {
+		model, _ := f.flag("--model")
+		for _, family := range []string{"opus", "sonnet"} {
+			if strings.Contains(model, family) {
+				msg, kind = "You've hit your "+strings.ToUpper(family[:1])+family[1:]+" limit · resets Monday", "seven_day_"+family
+			}
+		}
+		windows = obj{"seven_day": windows["seven_day"], kind: obj{"utilization": 1, "resetsAt": resets, "status": "rejected"}}
+	}
+	f.emit(obj{"type": "rate_limit_event", "rate_limit_info": obj{"status": "rejected", "resetsAt": resets, "rateLimitType": kind, "overageStatus": "rejected", "isUsingOverage": false,
+		"unifiedWindows": windows},
 		"uuid": newID(), "session_id": f.session})
 	f.emit(obj{"type": "assistant", "message": obj{"type": "message", "role": "assistant", "model": "<synthetic>", "content": []obj{{"type": "text", "text": msg}}},
 		"parent_tool_use_id": nil, "session_id": f.session, "uuid": newID(), "error": "rate_limit", "is_api_error_message": true, "api_error_status": 429, "api_error": "usage_limit_reached"})

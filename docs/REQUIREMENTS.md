@@ -305,7 +305,8 @@ project.
   after the other in the same project.
 - **Built:** yes. **Stand-ins:** yes. **For real:** yes: this check was started
   that way.
-- **Note:** The expected use per session is the same for every plan. Open.
+- **Note:** What a session is expected to use goes by the size of the plan, so a small
+  one gets fewer at once than a large one (D177). How much it really uses is not measured.
 
 ### R2.7 Ask
 
@@ -371,11 +372,14 @@ project.
 ### R2.12 What an account can do
 
 - **Wants:** Exact models, plan and usage, never guessed.
-- **Behaves:** Read from each CLI after the login, on demand and now and then.
-- **Proof:** A new model appears in the choice without an update of Galactus.
-- **Built:** partly. **Stand-ins:** yes. **For real:** yes for all three.
-- **Note:** A limit of a single model closes the whole account; Antigravity's
-  list is read at the login, once after a start of Galactus when it is not known, and
+- **Behaves:** Read from each CLI after the login, on demand and now and then. A used-up
+  limit of one model stops the sessions on that model only; the account goes on with the
+  others, and the console, Discord and `galactus brief` name the model (D177).
+- **Proof:** A new model appears in the choice without an update of Galactus. With Fable used
+  up until Monday a session on Sonnet starts on the same account.
+- **Built:** partly. **Stand-ins:** yes. **For real:** yes for all three; a used-up model:
+  REAL.md, row 64.
+- **Note:** Antigravity's list is read at the login, once after a start of Galactus when it is not known, and
   on **Check now**. Open.
 
 ### R2.13 No training on your data

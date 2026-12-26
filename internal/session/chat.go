@@ -409,8 +409,7 @@ func (c *chatRun) ask(ctx context.Context) (problem string, err error) {
 		problem := got.problem()
 		if got.end != nil && got.end.Limit != nil {
 			// The next question goes to another account, if there is one.
-			until, _ := m.limitLifts(account.ID, got.end.Limit.Until, 0)
-			if err := m.deps.Accounts.ReportUsage(context.WithoutCancel(ctx), account.ID, core.Usage{WindowPercent: -1, WeeklyPercent: -1, LimitedUntil: until}); err != nil {
+			if err := m.reportLimit(ctx, account, m.cfg.DefaultModels[string(account.Provider)], got.end.Limit); err != nil {
 				m.log.Warn("session: cannot report usage", "account", account.ID, "err", err)
 			}
 			return problem, nil
@@ -467,7 +466,7 @@ func (c *chatRun) account(ctx context.Context) (core.Account, error) {
 		if c.rec.Agent == kind && c.rec.Ref != "" && time.Since(c.rec.Last) < chatFresh {
 			prefer = c.rec.AccountID
 		}
-		a, err := m.deps.Accounts.Pick(ctx, kind, prefer)
+		a, err := m.deps.Accounts.Pick(core.WithModel(ctx, m.cfg.DefaultModels[string(kind)]), kind, prefer)
 		if err == nil {
 			return a.Account, nil
 		}

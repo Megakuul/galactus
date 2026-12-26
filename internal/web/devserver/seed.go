@@ -50,7 +50,8 @@ func (s *server) seed() {
 	// ---------------------------------------------------------- accounts
 	for _, a := range []*core.Account{
 		{ID: "acc-claude-max", Provider: core.AgentClaude, Label: "Claude Max (personal)", Usage: core.Usage{WindowPercent: 37, WeeklyPercent: 42,
-			WindowResets: now.Add(3*time.Hour + 4*time.Minute), WeeklyResets: now.Add(3*day + 2*time.Hour), UpdatedAt: ago(40 * time.Second), WindowStarted: ago(116 * time.Minute)}},
+			WindowResets: now.Add(3*time.Hour + 4*time.Minute), WeeklyResets: now.Add(3*day + 2*time.Hour), UpdatedAt: ago(40 * time.Second), WindowStarted: ago(116 * time.Minute),
+			Models: []core.ModelLimit{{Name: "Fable", Models: []string{"fable"}, WindowPercent: -1, NoWindow: true, WeeklyPercent: 100, WeeklyResets: now.Add(3*day + 2*time.Hour)}}}},
 		{ID: "acc-claude-team", Provider: core.AgentClaude, Label: "Claude Team (work)", Usage: core.Usage{WindowPercent: 100, WeeklyPercent: 77,
 			WindowResets: now.Add(110 * time.Minute), WeeklyResets: now.Add(5 * day), LimitedUntil: now.Add(110 * time.Minute), UpdatedAt: ago(14 * time.Minute)}},
 		{ID: "acc-codex", Provider: core.AgentCodex, Label: "ChatGPT Pro", Usage: core.Usage{WindowPercent: 64, WeeklyPercent: -1, NoWeekly: true,

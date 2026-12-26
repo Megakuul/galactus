@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -458,6 +460,8 @@ type claudeParser struct {
 	authFailed bool
 	// refusal is what the provider's filter stopped the turn for.
 	refusal string
+	// model is the one the CLI said it works with.
+	model string
 	// context is the size of the last request of the main conversation: what
 	// the context window holds now.
 	context int64
@@ -470,6 +474,7 @@ type claudeLine struct {
 	Type      string `json:"type"`
 	Subtype   string `json:"subtype"`
 	SessionID string `json:"session_id"`
+	Model     string `json:"model"` // system/init
 	Message   *struct {
 		Content json.RawMessage `json:"content"`
 		Usage   *claudeUsage    `json:"usage"`
@@ -594,6 +599,7 @@ func (p *claudeParser) Line(line []byte) Output {
 		case "init":
 			out.Ref = l.SessionID
 			out.TurnStart = true
+			p.model = l.Model
 		case "thinking_tokens":
 			out.Transient = true // a counter per thinking token
 		case "status":
@@ -714,7 +720,7 @@ func (p *claudeParser) Line(line []byte) Output {
 			break
 		}
 		out.Events = append(out.Events, core.Event{Kind: core.EventUsage, Data: l.RateLimitInfo})
-		u := info.usage()
+		u := info.usage(p.model)
 		out.Usage = &u
 		if info.Status == "rejected" {
 			p.rejected = &info
@@ -831,6 +837,11 @@ func (p *claudeParser) result(l claudeLine) *TurnEnd {
 		if p.rejected != nil && p.rejected.ResetsAt > 0 {
 			limit.Until = time.Unix(p.rejected.ResetsAt, 0)
 		}
+		if p.rejected != nil {
+			limit.Model = p.rejected.model(p.model)
+		} else if m := claudeModelLimitRe.FindStringSubmatch(msg); m != nil {
+			limit.Model = m[1]
+		}
 		return &TurnEnd{Failed: true, Message: msg, Limit: limit}
 	}
 	if strings.HasPrefix(l.TerminalReason, "aborted") {
@@ -877,7 +888,41 @@ func claudeBlocks(raw json.RawMessage) []claudeBlock {
 	return nil
 }
 
-func (r claudeRateLimit) usage() core.Usage {
+// claudeModelLimitRe finds the model in what the CLI says about its limit.
+// The strings of 2.1.354: "Opus limit", "Sonnet limit", "You've reached your
+// Fable limit for this week".
+var claudeModelLimitRe = regexp.MustCompile(`\b(Opus|Sonnet|Haiku|Fable) limit\b`)
+
+var claudeFamilyRe = regexp.MustCompile(`opus|sonnet|haiku|fable`)
+
+// model is the model whose limit the report is about, "" for the account's.
+// A weekly limit for one model has the model in its type. The one of
+// seven_day_overage_included is for the models a plan allows on top, which the
+// type does not name: Fable by the rows of /usage, unless another one ran.
+func (r claudeRateLimit) model(running string) string {
+	return claudeLimitModel(r.RateLimitType, r.Status == "rejected", running)
+}
+
+func claudeLimitModel(kind string, rejected bool, running string) string {
+	name := ""
+	switch rest, ok := strings.CutPrefix(kind, "seven_day_"); {
+	case !ok:
+		return ""
+	case rest == "overage_included":
+		name = "fable"
+		if m := claudeFamilyRe.FindString(strings.ToLower(running)); rejected && m != "" {
+			name = m
+		}
+	default:
+		name = claudeFamilyRe.FindString(rest)
+	}
+	if name == "" {
+		return ""
+	}
+	return strings.ToUpper(name[:1]) + name[1:]
+}
+
+func (r claudeRateLimit) usage(running string) core.Usage {
 	u := unknownUsage(now())
 	set := func(kind string, util *float64, resets int64) {
 		if util == nil {
@@ -890,18 +935,32 @@ func (r claudeRateLimit) usage() core.Usage {
 		switch {
 		case kind == "five_hour":
 			u.WindowPercent, u.WindowResets = *util*100, at
-		case strings.HasPrefix(kind, "seven_day") && (kind == "seven_day" || u.WeeklyPercent < *util*100):
-			// Model-specific weekly windows count when they are fuller.
+		case kind == "seven_day":
+			u.WeeklyPercent, u.WeeklyResets = *util*100, at
+		case claudeLimitModel(kind, r.Status == "rejected" && kind == r.RateLimitType, running) != "":
+			l := core.ModelLimit{Name: claudeLimitModel(kind, r.Status == "rejected" && kind == r.RateLimitType, running),
+				WindowPercent: -1, NoWindow: true, WeeklyPercent: *util * 100, WeeklyResets: at}
+			l.Models = core.LimitWords(l.Name)
+			if i := slices.IndexFunc(u.Models, l.Same); i >= 0 {
+				u.Models[i] = l
+			} else {
+				u.Models = append(u.Models, l)
+			}
+		case strings.HasPrefix(kind, "seven_day") && u.WeeklyPercent < *util*100:
+			// A week of something that is not known here.
 			u.WeeklyPercent, u.WeeklyResets = *util*100, at
 		}
 	}
-	set(r.RateLimitType, r.Utilization, r.ResetsAt)
-	for _, kind := range []string{"seven_day_overage_included", "seven_day", "five_hour"} {
+	// The account's week first, so that an unknown one only adds to it.
+	for _, kind := range append([]string{"seven_day", "five_hour"}, slices.Sorted(maps.Keys(r.UnifiedWindows))...) {
 		if w, ok := r.UnifiedWindows[kind]; ok {
 			set(kind, w.Utilization, w.ResetsAt)
 		}
 	}
-	if r.Status == "rejected" && r.ResetsAt > 0 {
+	set(r.RateLimitType, r.Utilization, r.ResetsAt)
+	if r.Status == "rejected" && r.ResetsAt > 0 && r.model(running) == "" {
+		// The limit of one model is reported by whoever ran into it, who
+		// knows the session's model (core.Account.LimitReport).
 		u.LimitedUntil = time.Unix(r.ResetsAt, 0)
 	}
 	return u

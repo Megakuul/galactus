@@ -91,6 +91,8 @@ type Deps struct {
 		List(ctx context.Context) ([]core.Node, error)
 	}
 	Access core.Access
+	// Models is the model a session gets when none is named, per provider.
+	Models map[string]string
 	// MayDrive says whether agents may be started for the user at all; the
 	// error is shown as the reason.
 	MayDrive func(ctx context.Context, userID string) error
@@ -288,6 +290,9 @@ func (s *Service) plan(ctx context.Context, set core.AutoIdeaSettings) (plan, er
 		}
 	}
 	accounts = slices.Clone(accounts)
+	for i, a := range accounts { // as the model of the ideas' sessions sees them
+		accounts[i] = a.For(s.deps.Models[string(a.Provider)])
+	}
 	load()
 
 	nodes, err := s.deps.Nodes.List(ctx)
@@ -434,7 +439,7 @@ func (s *Service) account(ctx context.Context, all []core.Account, agents []core
 		usable++
 		// What the account's owner keeps free is off limits up to the reset;
 		// the reserve comes on top, as far as the rest has room for it.
-		usage := expect(a.Spendable(now), others(a), now)
+		usage := expect(a, others(a), now)
 		free, t := spare(usage, min(reserve, float64(100-a.Headroom-minLeft)), now)
 		if !free {
 			if !t.IsZero() && (at.IsZero() || t.Before(at)) {

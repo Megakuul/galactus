@@ -721,9 +721,9 @@ func (r *run) runTurn(t *turn, msg message) {
 		r.turnOverLocked()
 	}
 	r.mu.Unlock()
-	r.m.proved(r.id, r.acct().ID, finished)
+	r.m.proved(r.id, finished)
 	if finished {
-		r.m.accountWorked(r.acct().ID, t.begun)
+		r.m.accountWorked(r.acct().ID, r.session().Model, t.begun)
 	}
 	r.autoPush()
 	if !msg.Auto {
@@ -1225,7 +1225,7 @@ func (r *run) handle(h *headless, out agent.Output) {
 		r.emitEvent(e)
 		if e.Kind == core.EventToolUse || e.Kind == core.EventThinking {
 			// Not on assistant messages: a CLI words the limit as one.
-			r.m.proved(r.id, r.acct().ID, true)
+			r.m.proved(r.id, true)
 		}
 	}
 	for _, n := range out.Notices {

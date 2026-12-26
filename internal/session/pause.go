@@ -321,7 +321,7 @@ func (r *run) pausedLimit(end agent.TurnEnd) {
 	}
 	r.mu.Unlock()
 	r.saveMeta()
-	r.reportUsage(core.Usage{WindowPercent: -1, WeeklyPercent: -1, LimitedUntil: until})
+	r.reportLimit(end.Limit.Model, until)
 }
 
 // silenceMemoryCheck keeps the end-of-turn memory check out of the status

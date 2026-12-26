@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strconv"
@@ -122,9 +123,9 @@ func TestParseClaudeUsage(t *testing.T) {
 		{file: "claude/usage_text.jsonl", window: 37, weekly: 42, windowResets: utc(2026, 12, 22, 3, 0), weeklyResets: utc(2026, 12, 25, 9, 0)},
 		{file: "claude/usage_limit_reached.jsonl", window: 100, weekly: 42, windowResets: utc(2026, 12, 21, 23, 27), weeklyResets: utc(2026, 12, 25, 9, 30)},
 		{file: "claude/usage_limit_reached.txt", window: 100, weekly: 42, windowResets: utc(2026, 12, 21, 23, 27), weeklyResets: utc(2026, 12, 25, 9, 30)},
-		// The model-specific weekly limit is fuller than the general one and
-		// has no reset time; a kind nobody knows is left alone.
-		{file: "claude/usage_report_documented.jsonl", window: 23.5, weekly: 64, windowResets: utc(2026, 12, 22, 2, 10)},
+		// The weekly limit of a model stays apart from the general one
+		// (TestLimitsOfModels); a kind nobody knows is left alone.
+		{file: "claude/usage_report_documented.jsonl", window: 23.5, weekly: 41.2, windowResets: utc(2026, 12, 22, 2, 10), weeklyResets: utc(2026, 12, 25, 9, 0)},
 		{file: "claude/usage_no_rows.jsonl", wantErr: ErrNoData},
 		{file: "claude/usage_endpoint_failed.jsonl", wantErr: ErrNoData},
 		{file: "claude/usage_no_subscription.jsonl", wantErr: ErrNotLoggedIn},
@@ -139,7 +140,7 @@ func TestParseClaudeUsage(t *testing.T) {
 				if !errors.Is(err, tt.wantErr) {
 					t.Fatalf("got %v, want %v", err, tt.wantErr)
 				}
-				if got != (core.Usage{}) {
+				if !reflect.DeepEqual(got, core.Usage{}) {
 					t.Fatalf("usage returned with an error: %+v", got)
 				}
 				return
@@ -491,7 +492,7 @@ func TestParseAntigravityUsage(t *testing.T) {
 	for _, tt := range tests {
 		u, err := ParseAntigravityUsage([]byte(tt.in), testNow)
 		if tt.wantErr {
-			if !errors.Is(err, ErrNoData) || u != (core.Usage{}) {
+			if !errors.Is(err, ErrNoData) || !reflect.DeepEqual(u, core.Usage{}) {
 				t.Errorf("%s: got %+v, %v; want ErrNoData", tt.name, u, err)
 			}
 			continue

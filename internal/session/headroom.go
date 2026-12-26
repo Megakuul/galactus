@@ -56,10 +56,16 @@ func (r *run) accountNow() (core.Account, error) {
 	return r.m.deps.Accounts.Get(ctx, r.acct().ID)
 }
 
+// accountForModel is accountNow with the limits of the session's model.
+func (r *run) accountForModel() (core.Account, error) {
+	a, err := r.accountNow()
+	return a.For(r.session().Model), err
+}
+
 // useHeadroom records that the user wants this session to go on although only
 // the headroom is left.
 func (r *run) useHeadroom() {
-	a, err := r.accountNow()
+	a, err := r.accountForModel()
 	if err != nil {
 		return
 	}
@@ -81,14 +87,14 @@ func (m *Manager) guardHeadroom(now time.Time) {
 	if err != nil {
 		return
 	}
-	reached := map[string]core.Account{}
+	keeps := map[string]core.Account{}
 	for _, a := range accounts {
 		// A turn on one without a login moves to another account instead.
-		if !a.NeedsLogin && len(a.HeadroomResets(now)) > 0 {
-			reached[a.ID] = a
+		if !a.NeedsLogin && a.Headroom > 0 {
+			keeps[a.ID] = a
 		}
 	}
-	if len(reached) == 0 {
+	if len(keeps) == 0 {
 		return
 	}
 	m.mu.Lock()
@@ -106,8 +112,8 @@ func (m *Manager) guardHeadroom(now time.Time) {
 		if r.err != nil {
 			continue
 		}
-		if a, ok := reached[r.acct().ID]; ok {
-			r.guardHeadroom(a, now)
+		if a, ok := keeps[r.acct().ID]; ok {
+			r.guardHeadroom(a.For(r.session().Model), now)
 		}
 	}
 }
@@ -156,7 +162,7 @@ func (r *run) stoppedForHeadroom(t *turn, stopped bool) (time.Time, bool) {
 		return time.Time{}, false
 	}
 	now := time.Now()
-	a, err := r.accountNow()
+	a, err := r.accountForModel()
 	if err != nil {
 		return now, true
 	}
@@ -179,7 +185,7 @@ func (r *run) gateHeadroom() {
 	if n == 0 {
 		return
 	}
-	a, err := r.accountNow()
+	a, err := r.accountForModel()
 	if err != nil || a.NeedsLogin { // the turn moves to another account
 		return
 	}
@@ -202,7 +208,7 @@ func (r *run) gateHeadroom() {
 // keepHeadroom puts the session to waiting for the reset. midTurn: work was
 // cut off and is picked up then. The caller holds stateMu and has set hold.
 func (r *run) keepHeadroom(until time.Time, midTurn bool) {
-	a, err := r.accountNow()
+	a, err := r.accountForModel()
 	if err != nil {
 		a = r.acct()
 	}
@@ -229,7 +235,7 @@ func (m *Manager) headroomFreed(ctx context.Context, s core.Session, meta sessio
 	if err != nil {
 		return false
 	}
-	until := meta.waitsUntil(a, now)
+	until := meta.waitsUntil(a.For(s.Model), now)
 	if !until.IsZero() && until.After(s.LimitedUntil.Add(-sameReset)) {
 		return false
 	}

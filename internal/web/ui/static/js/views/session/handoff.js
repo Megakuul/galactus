@@ -5,20 +5,24 @@ import { h, icon } from '../../core/dom.js';
 import * as api from '../../core/api.js';
 import * as data from '../../core/data.js';
 import { agentLabel, isZeroTime } from '../../lib/format.js';
-import { blockedUntil, loginPath, needsLogin } from '../../lib/usage.js';
+import { accountFor, blockedUntil, loginPath, needsLogin } from '../../lib/usage.js';
 import { allowsAccount } from '../../lib/project.js';
 import { mayManage } from '../../core/me.js';
 import { sheet, busy, toast, avatar, pill, countdown, note, empty, button, field, select } from '../../ui/kit.js';
 
-/** Whether an account can take work now, and why not. */
-export function accountState(a, now = Date.now()) {
+/** Whether an account can take work on `model` now, and why not. */
+export function accountState(acct, model = null, now = Date.now()) {
+  const a = model === null ? acct : accountFor(acct, model);
   const u = a.usage || {};
+  // The model alone is in the way, not the account.
+  if (a !== acct && blockedUntil(a, now) && !blockedUntil(acct, now) && !a.disabled && !needsLogin(a)) return { usable: false, label: 'Model used up', tone: 'warning', until: blockedUntil(a, now).until };
   if (a.disabled) return { usable: false, label: 'Disabled', tone: 'muted' };
   if (needsLogin(a)) return { usable: false, login: true, label: 'Needs login', tone: 'danger' };
   if (!isZeroTime(u.limited_until) && new Date(u.limited_until).getTime() > now) return { usable: false, label: 'Limited', tone: 'warning', until: u.limited_until };
   const block = blockedUntil(a, now);
   if (block?.headroom) return { usable: false, label: 'Rest is kept free', tone: 'warning', until: block.until };
   if (u.window_percent >= 100) return { usable: false, label: 'Window used up', tone: 'warning', until: u.window_resets };
+  if (block) return { usable: false, label: 'Week used up', tone: 'warning', until: block.until };
   return { usable: true, label: u.window_percent >= 0 ? `${Math.round(100 - u.window_percent)}% left` : 'Usage unknown', tone: u.window_percent >= 80 ? 'warning' : 'ok' };
 }
 
@@ -28,10 +32,11 @@ export const loginButton = (a) => (mayManage('account', a.id) ? button('Log in',
 /**
  * A list of accounts to choose one from, with what is left on each.
  * @param {Array} accounts
- * @param {{value?: string, auto?: string, onchange: (id: string) => void}} opts
+ * @param {{value?: string, auto?: string, model?: string|null, onchange: (id: string) => void}} opts
  *   auto: label of an extra first option with the value ''.
+ *   model: the model the work is for, null for none in particular.
  */
-export function accountPicker(accounts, { value = '', auto, onchange }) {
+export function accountPicker(accounts, { value = '', auto, model = null, onchange }) {
   const el = h('div', { class: 'pick', role: 'radiogroup', aria: { label: 'Account' } });
   const opts = [];
   const add = (id, content, disabled) => {
@@ -42,7 +47,7 @@ export function accountPicker(accounts, { value = '', auto, onchange }) {
   };
   if (auto) add('', [h('span', { class: 'pick-ic' }, icon('bolt')), h('div', { class: 'grow' }, h('div', { class: 'pick-title' }, 'Automatic'), h('div', { class: 'pick-sub' }, auto))], false);
   for (const a of accounts) {
-    const st = accountState(a);
+    const st = accountState(a, model);
     if (st.login) {
       // Nothing to choose until somebody has logged in; the way there is here.
       el.append(h('div', { class: 'pick-item' }, avatar(a.provider, { small: true }),
@@ -77,7 +82,7 @@ export function openHandoff(session, ctx) {
     }
     const own = accounts.find((a) => a.id === session.account_id);
     const others = accounts.filter((a) => a !== own);
-    const free = (a) => a && accountState(a).usable;
+    const free = (a) => a && accountState(a, a.provider === session.agent ? session.model || '' : '').usable;
     // Staying is the default while the account can work; at its limit the
     // point of coming here is to leave it.
     let chosen = (free(own) ? own : others.find(free) || own || others[0]).id;
@@ -94,7 +99,7 @@ export function openHandoff(session, ctx) {
 
     const paintState = () => {
       const a = target();
-      const st = a ? accountState(a) : null;
+      const st = a ? accountState(a, model || (sameAgent() ? session.model : '') || '') : null;
       ok.disabled = !a || unchanged();
       ok.title = unchanged() ? 'Pick another model, effort or account first' : '';
       warn.replaceChildren(...(a && !st.usable ? [note(`${a.label} cannot take work right now (${st.label.toLowerCase()}). The new session would wait.`, { tone: 'warning', icon: 'alert' })] : []));
@@ -144,7 +149,7 @@ export function openHandoff(session, ctx) {
       toast({ title: 'Switched', body: `“${data.sessionTitle(next)}” continues on ${next.model ? data.modelName(next.agent, next.model) : agentLabel(next.agent)}.` }, { tone: 'ok' });
       ctx.navigate(`/sessions/${next.id}`);
     }, err));
-    const picker = accountPicker(own ? [own, ...others] : others, { value: chosen, onchange: choose });
+    const picker = accountPicker(own ? [own, ...others] : others, { value: chosen, model: session.model || '', onchange: choose });
     choose(chosen);
     const queued = session.queued_messages || 0;
     return {

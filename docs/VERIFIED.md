@@ -13,6 +13,20 @@ off, its service without data ran elsewhere after 201 s; one with data came back
 from the backup when told to; a base system update was applied and a broken one
 taken back.
 
+### Limits of single models (D177): what was run
+
+- The parsers read what the real CLIs printed on 2026-12-22 and 2026-12-25: Claude's structured
+  report with Fable at 17 % beside a week of 9 %, its text form with a Sonnet row, and
+  Antigravity's two groups of a Pro account and the one of a free account.
+- With fake CLIs and a real session manager: a session on Opus hits the weekly limit of Opus
+  and waits; one on Sonnet starts on the same account and answers; a second one on Opus waits
+  without asking; with another account the first goes on there. In the pool: choice by model,
+  what the owner keeps free, a report from before the limit, the end of a limit.
+- Not run: a model of a real account at 100 %. The words Claude Code and Codex have for it, and
+  the types `seven_day_opus`, `seven_day_sonnet` and `seven_day_overage_included`, are from their
+  binaries (2.1.354, 0.179.0). That the last one is Fable's follows from the rows of `/usage`.
+  No Codex account here has a model with its own limit.
+
 ### Large files, and heavy 3D models (D175): what was run
 
 - In Chromium against the demo server behind Caddy with TLS, at a limited speed: 180 MiB

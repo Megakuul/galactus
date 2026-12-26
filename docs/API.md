@@ -1180,6 +1180,12 @@ starts the next one if it holds it back to spread the accounts' resets (counts
 while it is ahead and no window runs), `window_problem` why the last start did
 not work. Each is absent if there is nothing to say.
 
+`Account.usage.models` lists the limits of single models, apart from the numbers
+above; absent if there are none: `name` ("Fable"), `models` (lower-case words; the
+limit is that of a model with one of them in its ID or name), the same
+`window_…`, `weekly_…`, `no_…` and `limited_until` fields, and `own: true` where these
+models have a quota of their own and the account's numbers do not count for them.
+
 `Account.size` is the size new work is assigned by: `size_set` if the user set
 one, else what the plan in `info.plan` is known to have, else 0 for unknown.
 A session with `waits_for_room: true` has a message that waits until the server has

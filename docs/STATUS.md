@@ -23,6 +23,10 @@ and why something is as it is to `DECISIONS.md`.
   is done (D166), and "Needs you" lists only what Galactus cannot settle. Tested with
   stand-ins and the demo server; not yet seen on the real server.
 
+- **A used-up limit of one model stops only that model** (D177): Opus, Sonnet or Fable on
+  Claude, Gemini apart from the Claude and GPT models on Antigravity, a model with its own
+  limit on Codex. Automatic ideas start fewer sessions at once on a small plan. Not yet
+  seen with a model of a real account at 100 %.
 - **Files of up to 256 MiB** can be attached, in pieces that survive a broken line, and
   `galactus shrink3d` makes heavy 3D models fit for a game (D175). Needs a Linux machine
   with Nix. Not yet tried with a model from Tripo's website.
@@ -35,9 +39,7 @@ The list with the user's words is in `REQUESTS.md`, "Open".
    Windows are on the machine's own screen: view only, and only if its owner allows it.
 2. **Rules for all projects (R5.1)** can only be set in the server's
    configuration and are not set there. An agent checks work before delivery (D134); a command of yours that must pass cannot be set.
-3. **A limit of one model closes the whole account (R2.12)**, and automatic ideas
-   expect the same use per session on every plan (R2.6).
-4. **Antigravity may not work unattended** (Google). A Claude or Codex account does the ideas
+3. **Antigravity may not work unattended** (Google). A Claude or Codex account does the ideas
    of such a project, looks at its sessions that stopped and finishes them (D167); tried with a
    real Codex account in a test, not yet on this installation.
    [AGENTS-COMPARED.md](AGENTS-COMPARED.md) has every gap of every agent with its reason.

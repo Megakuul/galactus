@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -94,6 +95,19 @@ type claudeLimit struct {
 	Kind     string  `json:"kind"`
 	Percent  float64 `json:"percent"`
 	ResetsAt *string `json:"resets_at"`
+	// Scope says what a weekly_scoped meter is for.
+	Scope *struct {
+		Model *struct {
+			DisplayName string `json:"display_name"`
+		} `json:"model"`
+	} `json:"scope"`
+}
+
+func (l claudeLimit) model() string {
+	if l.Kind != "weekly_scoped" || l.Scope == nil || l.Scope.Model == nil {
+		return ""
+	}
+	return strings.TrimSpace(l.Scope.Model.DisplayName)
 }
 
 // ParseClaudeUsage reads the output of `claude -p /usage` in stream-json,
@@ -162,7 +176,7 @@ func ParseClaudeUsage(stdout []byte, now time.Time) (core.Usage, error) {
 				// An unreadable time stays unknown; the percentage still counts.
 				resets, _ = time.Parse(time.RFC3339, *l.ResetsAt)
 			}
-			if claudeSet(&u, l.Kind, l.Percent, resets) {
+			if claudeSet(&u, l.Kind, l.model(), l.Percent, resets) {
 				found = true
 			}
 		}
@@ -181,14 +195,16 @@ func ParseClaudeUsage(stdout []byte, now time.Time) (core.Usage, error) {
 			if err != nil {
 				continue
 			}
-			kind := "session"
+			kind, model := "session", ""
 			if m[1] == "week" {
 				kind = "weekly_scoped"
 				if strings.EqualFold(m[2], "all models") {
 					kind = "weekly_all"
+				} else {
+					model = claudeModelRow(m[2])
 				}
 			}
-			if claudeSet(&u, kind, pct, claudeResetTime(m[4], m[5], now)) {
+			if claudeSet(&u, kind, model, pct, claudeResetTime(m[4], m[5], now)) {
 				found = true
 			}
 		}
@@ -206,18 +222,35 @@ func ParseClaudeUsage(stdout []byte, now time.Time) (core.Usage, error) {
 		}
 		return core.Usage{}, fmt.Errorf("usageprobe: claude answered /usage without plan limits (its request for them failed, or the plan has none): %w", ErrNoData)
 	}
-	u.NoWindow, u.NoWeekly = !hasWindow, !hasWeekly
+	u.NoWindow, u.NoWeekly, u.ModelsKnown = !hasWindow, !hasWeekly, true
 	return u, nil
 }
 
-// claudeSet stores one limit. A model-specific weekly limit counts when it is
-// fuller than the weekly limit seen so far, the rule internal/agent uses for
-// the same limits in rate_limit_event.
-func claudeSet(u *core.Usage, kind string, pct float64, resets time.Time) bool {
+// claudeModelRow reads the model of a row like "Current week (Sonnet only)",
+// "" if the row is for something that is no model.
+func claudeModelRow(label string) string {
+	name := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(label), "only"))
+	if !claudeFamily.MatchString(name) {
+		return ""
+	}
+	return name
+}
+
+var claudeFamily = regexp.MustCompile(`(?i)^(opus|sonnet|haiku|fable|mythos)\b`)
+
+// claudeSet stores one limit. The weekly limit of a model stays apart. One of
+// something else counts for the account when it is fuller than the weekly
+// limit seen so far.
+func claudeSet(u *core.Usage, kind, model string, pct float64, resets time.Time) bool {
 	if pct < 0 {
 		return false
 	}
 	switch {
+	case model != "":
+		l := core.ModelLimit{Name: model, Models: core.LimitWords(model), WindowPercent: -1, NoWindow: true, WeeklyPercent: pct, WeeklyResets: resets}
+		if !slices.ContainsFunc(u.Models, l.Same) {
+			u.Models = append(u.Models, l)
+		}
 	case kind == "session":
 		u.WindowPercent, u.WindowResets = pct, resets
 	case strings.HasPrefix(kind, "weekly"):

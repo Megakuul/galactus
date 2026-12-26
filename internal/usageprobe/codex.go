@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
+	"slices"
 	"sort"
 	"time"
 
@@ -126,6 +128,27 @@ var errNoAnswer = errors.New("no answer")
 type codexSnapshot struct {
 	Primary   *codexWindow `json:"primary"`
 	Secondary *codexWindow `json:"secondary"`
+
+	// The name of a limit of a single model; the rollout has its ID as well.
+	LimitName      *string `json:"limitName"`
+	LimitNameSnake *string `json:"limit_name"`
+	LimitIDSnake   *string `json:"limit_id"`
+}
+
+func (s codexSnapshot) name() string {
+	for _, n := range []*string{s.LimitName, s.LimitNameSnake} {
+		if n != nil {
+			return *n
+		}
+	}
+	return ""
+}
+
+func (s codexSnapshot) id() string {
+	if s.LimitIDSnake != nil {
+		return *s.LimitIDSnake
+	}
+	return ""
 }
 
 // codexWindow covers both spellings: the app-server's camelCase and the
@@ -183,6 +206,18 @@ func ParseCodexRateLimits(stdout []byte, now time.Time) (core.Usage, error) {
 		// does not exist, unless a window came that could not be placed.
 		if snap.placed() {
 			u.NoWindow, u.NoWeekly = u.WindowPercent < 0, u.WeeklyPercent < 0
+		}
+		u.ModelsKnown = msg.Result.RateLimitsByLimitID != nil
+		for _, id := range slices.Sorted(maps.Keys(msg.Result.RateLimitsByLimitID)) {
+			s := msg.Result.RateLimitsByLimitID[id]
+			one := core.Usage{WindowPercent: -1, WeeklyPercent: -1}
+			if !s.apply(&one) {
+				continue
+			}
+			if s.placed() {
+				one.NoWindow, one.NoWeekly = one.WindowPercent < 0, one.WeeklyPercent < 0
+			}
+			u.Models = append(u.Models, core.CodexLimit(one, id, s.name()).Models...)
 		}
 		return u, nil
 	}
@@ -296,7 +331,10 @@ func rolloutSnapshot(home fs.FS, name string) (core.Usage, bool) {
 			continue
 		}
 		u := core.Usage{WindowPercent: -1, WeeklyPercent: -1, UpdatedAt: rec.Timestamp}
-		if rec.Payload.RateLimits.apply(&u) {
+		if s := rec.Payload.RateLimits; s.apply(&u) {
+			if u = core.CodexLimit(u, s.id(), s.name()); len(u.Models) > 0 {
+				continue // of one model; the account's own may be further up
+			}
 			return u, true
 		}
 	}

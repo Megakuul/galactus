@@ -58,6 +58,7 @@ func (m *Manager) standInFor(ctx context.Context, s core.Session, now time.Time)
 	var can []core.Account
 	usable := false
 	for _, a := range all {
+		a = a.For(m.cfg.DefaultModels[string(a.Provider)])
 		if !slices.Contains(agents, a.Provider) || a.Disabled || a.NeedsLogin || !a.Info.CheckedAt.IsZero() && !a.Info.LoggedIn || may != nil && !may(a.ID) {
 			continue
 		}
@@ -268,8 +269,7 @@ func (r *run) verdictOf(ctx context.Context, account core.Account, failure strin
 			return "", "", err
 		}
 		if got.end != nil && got.end.Limit != nil {
-			until, _ := r.m.limitLifts(account.ID, got.end.Limit.Until, 0)
-			if err := r.m.deps.Accounts.ReportUsage(context.WithoutCancel(ctx), account.ID, core.Usage{WindowPercent: -1, WeeklyPercent: -1, LimitedUntil: until}); err != nil {
+			if err := r.m.reportLimit(ctx, account, r.m.cfg.DefaultModels[string(account.Provider)], got.end.Limit); err != nil {
 				return "", "", err
 			}
 		}

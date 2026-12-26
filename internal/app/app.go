@@ -382,6 +382,7 @@ func (a *App) build() error {
 		Sessions: a.Sessions,
 		Nodes:    a.Nodes,
 		Access:   a.Access,
+		Models:   cfg.DefaultModels,
 		MayDrive: a.mayDrive,
 		Files:    ideaFiles{discord: a.Discord, store: a.Attachments, ideas: a.Inbox, sessions: a.Sessions, log: log},
 		DiskFull: a.Disk.Refuse,

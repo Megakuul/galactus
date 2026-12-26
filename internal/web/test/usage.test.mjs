@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { blockedUntil, canWork, freeLine, loginPath, moveTerms, needsLogin, windowPlan, windowUsedUpAt, WINDOW_MS } from '../ui/static/js/lib/usage.js';
+import { accountFor, blockedUntil, canWork, freeLine, loginPath, mainQuota, modelLimits, moveTerms, needsLogin, windowPlan, windowUsedUpAt, WINDOW_MS } from '../ui/static/js/lib/usage.js';
 
 const now = Date.parse('2026-12-22T12:00:00Z');
 const at = (min) => new Date(now + min * 60_000).toISOString();
@@ -76,4 +76,37 @@ test('a free account is named with what is left, and with the terms where they m
   assert.equal(moveTerms('claude'), '');
   assert.match(moveTerms('codex'), /OpenAI/);
   assert.match(moveTerms('antigravity'), /Google/);
+});
+
+// The same cases as core.Account.For (TestAccountForModel).
+test('a used-up model stops only itself', () => {
+  const models = [{ id: 'default', resolved: 'claude-opus-5-6', default: true }, { id: 'opus', resolved: 'claude-opus-5-6' }];
+  const limit = (name, pct) => ({ name, models: [name.toLowerCase()], window_percent: -1, no_window: true, weekly_percent: pct, weekly_resets: at(3000) });
+  const claude = (week, headroom, ...ls) => ({ provider: 'claude', headroom, info: { models }, usage: { window_percent: -1, no_window: true, weekly_percent: week, weekly_resets: at(9000), models: ls } });
+  const until = (a, model) => blockedUntil(accountFor(a, model), now)?.until ?? null;
+  assert.equal(until(claude(36, 0, limit('Fable', 100)), 'claude-fable-5-2'), at(3000));
+  assert.equal(until(claude(36, 0, limit('Fable', 100)), 'sonnet'), null);
+  assert.equal(until(claude(36, 0, limit('Opus', 100)), 'opus'), at(3000));
+  assert.equal(until(claude(36, 0, limit('Opus', 100)), ''), at(3000));
+  assert.equal(until(claude(36, 0, limit('Fable', 100)), ''), null);
+  assert.equal(until({ ...claude(36, 0, limit('Fable', 100)), info: {} }, ''), at(3000));
+  assert.equal(until(claude(100, 0, limit('Fable', 100)), 'claude-fable-5-2'), at(9000));
+  assert.equal(until(claude(36, 20, limit('Fable', 85)), 'claude-fable-5-2'), at(3000));
+  assert.equal(until(claude(36, 0, limit('Sonnet', 100)), 'opusplan'), at(3000));
+  const fable = claude(36, 0, limit('Fable', 100));
+  assert.equal(canWork(fable, now), true);
+  assert.equal(canWork(fable, now, 'claude-fable-5-2'), false);
+  assert.equal(modelLimits(fable, now)[0].blocked.until, at(3000));
+
+  const third = (pct) => ({ name: 'Claude and GPT models', models: ['claude', 'gpt'], own: true, no_window: true, window_percent: -1, weekly_percent: pct, weekly_resets: at(3000) });
+  const agy = (gemini, others) => ({ provider: 'antigravity', usage: { window_percent: -1, no_window: true, weekly_percent: gemini, weekly_resets: at(9000), models: [third(others)] } });
+  assert.equal(until(agy(100, 10), 'claude-opus-5-5'), null);
+  assert.equal(until(agy(100, 10), 'gemini-3.5-pro'), at(9000));
+  assert.equal(until(agy(10, 100), 'claude-opus-5-5'), at(3000));
+  assert.equal(until(agy(10, 100), ''), null);
+  // Half of it is used up: it still takes work.
+  assert.equal(canWork(agy(100, 10), now), true);
+  assert.equal(canWork(agy(100, 100), now), false);
+  assert.equal(mainQuota(agy(100, 10)), 'Gemini');
+  assert.equal(mainQuota(fable), '');
 });

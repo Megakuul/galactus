@@ -520,6 +520,14 @@ type Usage struct {
 	// WorkingSessions are those of them that use the account now
 	// (Session.Working). Filled in by the pool.
 	WorkingSessions int `json:"working_sessions"`
+	// Models are the limits of single models, apart from the numbers above.
+	// Account.For counts them in for one model.
+	Models []ModelLimit `json:"models,omitempty"`
+	// ModelsKnown, only in a report: Models is all there is, so what is
+	// missing there is a limit the plan does not have.
+	ModelsKnown bool `json:"-"`
+	// WorkedModel, with WorkedSince: the model that got the answers.
+	WorkedModel string `json:"-"`
 }
 
 // Blocked reports whether an account with this usage cannot take work at now
@@ -620,7 +628,7 @@ type Accounts interface {
 	SetNeedsLogin(ctx context.Context, id string, needs, tell bool) error
 	// Pick chooses the account of the provider to work on next, by what is
 	// really left (ChooseAccount). One that is disabled, limited or needs a
-	// login is never chosen. prefer, if non-empty and usable, wins.
+	// login is never chosen. WithModel makes the limits of that model count. prefer, if non-empty and usable, wins.
 	Pick(ctx context.Context, provider AgentKind, prefer string) (Picked, error)
 	// ReportUsage merges: percentages of -1 and zero times keep the stored
 	// value, so a caller that only knows LimitedUntil can send just that.

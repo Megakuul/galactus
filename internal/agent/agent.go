@@ -339,6 +339,9 @@ type Limit struct {
 	// Until is when the limit lifts; zero if the CLI did not say.
 	Until   time.Time
 	Message string
+	// Model is the model whose limit it is, as the CLI calls it ("Opus",
+	// "GPT-5.3-Codex-Spark"); "" for the account's, or if it did not say.
+	Model string `json:",omitempty"`
 }
 
 // For returns the adapter for an agent kind.

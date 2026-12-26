@@ -192,7 +192,7 @@ export function mountDraft(root, query = {}, ctx, opts = {}) {
     function paintAgents() {
       mount(agentOpts, providers.map((a) => {
         const accts = accountsOf(a);
-        const usable = accts.filter((x) => canWork(x));
+        const usable = accts.filter((x) => canWork(x, Date.now(), models[a] || ''));
         const plans = [...new Set(accts.map((x) => x.info && x.info.plan).filter(Boolean))];
         const b = h('button', { class: 'agent-opt', type: 'button', aria: { pressed: String(pickedAgents.has(a)) } }, avatar(a),
           h('div', { class: 'grow' }, h('div', { class: 'agent-opt-name' }, agentLabel(a)),
@@ -282,7 +282,7 @@ export function mountDraft(root, query = {}, ctx, opts = {}) {
       const accts = accountsOf(agent);
       if (!accts.some((x) => x.id === account)) account = '';
       mount(accountHost, accts.length
-        ? accountPicker(accts, { value: account, auto: 'The account with the most usage left', onchange: (id) => { account = id; paintModels(); paintEffort(); paintSummary(); } })
+        ? accountPicker(accts, { value: account, model: models[agent] || '', auto: 'The account with the most usage left', onchange: (id) => { account = id; paintModels(); paintEffort(); paintSummary(); } })
         : note([...pickedProjects].some((p) => data.projects.get(p)?.isolated) ? `None of the project's accounts is a ${agentLabel(agent)} account: the project is isolated.` : ['No ', agentLabel(agent), ' account is ', can('accounts.add') ? ['registered. ', h('a', { href: '/accounts' }, 'Add one'), ' before starting.'] : 'shared with you. Ask an administrator for one.'], { tone: 'warning', icon: 'alert' }));
     }
 

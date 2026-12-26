@@ -184,6 +184,7 @@ func present(a core.Account, l load, now time.Time) core.Account {
 	if !u.WeeklyResets.IsZero() && !u.WeeklyResets.After(now) {
 		u.WeeklyPercent, u.WeeklyResets = 0, time.Time{}
 	}
+	u.Models = presentModels(u.Models, now)
 	u.ActiveSessions, u.WorkingSessions = l.active[a.ID], l.working[a.ID]
 	a.Size = a.KnownSize()
 	return a
@@ -487,13 +488,18 @@ func mergeUsage(old, u core.Usage, now time.Time) core.Usage {
 }
 
 func (p *Pool) ReportUsage(ctx context.Context, id string, u core.Usage) error {
+	for _, l := range u.Models {
+		if len(l.Models) == 0 || !validPercent(l.WindowPercent) || !validPercent(l.WeeklyPercent) {
+			return fmt.Errorf("%w: the limit of a single model needs its model and percentages of -1 (unknown) or >= 0, got %+v", core.ErrInvalid, l)
+		}
+	}
 	if !validPercent(u.WindowPercent) || !validPercent(u.WeeklyPercent) {
 		return fmt.Errorf("%w: usage percentages must be -1 (unknown) or >= 0, got %v and %v", core.ErrInvalid, u.WindowPercent, u.WeeklyPercent)
 	}
 	p.mu.Lock()
 	a, err := p.store.GetAccount(ctx, id)
 	if err == nil {
-		a.Usage = mergeUsage(a.Usage, u, p.now())
+		a.Usage = Merge(a, u, p.now())
 		err = p.store.PutAccount(ctx, a)
 	}
 	if err != nil {
@@ -558,12 +564,16 @@ func (p *Pool) Pick(ctx context.Context, provider core.AgentKind, prefer string)
 	// parallel starts spread instead of all landing on one account.
 	// A caller acting for a user only gets that user's accounts.
 	allow := core.AccountFilter(ctx)
+	model, named := core.ModelOf(ctx)
 	cands := make([]core.Account, 0, len(as))
 	for _, a := range as {
 		if allow != nil && !allow(a.ID) {
 			continue
 		}
 		a.Usage.WorkingSessions += len(p.reserved[a.ID])
+		if named {
+			a = a.For(model)
+		}
 		cands = append(cands, a)
 	}
 	now := p.now()
@@ -572,6 +582,11 @@ func (p *Pool) Pick(ctx context.Context, provider core.AgentKind, prefer string)
 		return core.Picked{}, err
 	}
 	p.reserved[got.ID] = append(p.reserved[got.ID], now)
+	for _, a := range as {
+		if a.ID == got.ID {
+			got.Account = a // as it is, not as the model sees it
+		}
+	}
 	return got, nil
 }
 
@@ -579,8 +594,12 @@ func (p *Pool) Pick(ctx context.Context, provider core.AgentKind, prefer string)
 
 // liftMoments are the moments at which an account's presented usage changes
 // without a new report.
-func liftMoments(u core.Usage) [4]time.Time {
-	return [4]time.Time{u.LimitedUntil, u.WindowResets, u.WeeklyResets, u.PicturesUntil}
+func liftMoments(u core.Usage) []time.Time {
+	at := []time.Time{u.LimitedUntil, u.WindowResets, u.WeeklyResets, u.PicturesUntil}
+	for _, l := range u.Models {
+		at = append(at, l.LimitedUntil, l.WindowResets, l.WeeklyResets)
+	}
+	return at
 }
 
 // armLocked schedules the timer for the earliest lift moment not yet

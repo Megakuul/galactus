@@ -72,18 +72,18 @@ func TestLimitOneFirst(t *testing.T) {
 	if !may("a", s1, now) || may("a", s2, now) || !may("b", s2, now) {
 		t.Fatal("one session per account goes first")
 	}
-	m.proved("2", "a", true) // not the one that tries
+	m.proved("2", true) // not the one that tries
 	if may("a", s2, now) {
 		t.Fatal("only the session that went first proves anything")
 	}
-	m.proved("1", "a", false)
+	m.proved("1", false)
 	if !may("a", s2, now) || may("a", s1, now) {
 		t.Fatal("when the first told nothing the next one tries")
 	}
 	if !may("a", s1, now.Add(2*time.Minute)) {
 		t.Fatal("a session that never answers must not hold the others back")
 	}
-	m.proved("1", "a", true)
+	m.proved("1", true)
 	if !may("a", s1, now) || !may("a", s2, now) {
 		t.Fatal("all follow once the account works")
 	}
@@ -147,11 +147,11 @@ func TestLimitGoneEarly(t *testing.T) {
 	if err := h.accounts.ReportUsage(ctx, "claude-a", core.Usage{WindowPercent: 5, WeeklyPercent: 5}); err != nil {
 		t.Fatal(err)
 	}
-	h.m.accountWorked("claude-a", time.Now().Add(-time.Hour))
+	h.m.accountWorked("claude-a", "", time.Now().Add(-time.Hour))
 	if h.accounts.usage("claude-a").LimitedUntil.IsZero() {
 		t.Fatal("a turn from before the limit took it off")
 	}
-	h.m.accountWorked("claude-a", time.Now())
+	h.m.accountWorked("claude-a", "", time.Now())
 	h.waitEvent(a.ID, 0, core.EventState, "has lifted; the session continues")
 	h.waitState(a.ID, core.SessionIdle)
 }

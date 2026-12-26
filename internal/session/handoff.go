@@ -574,7 +574,7 @@ func (m *Manager) handoffMemory(old *run, targetName string) string {
 	loggedOut := false
 	if acc, err := m.deps.Accounts.Get(context.Background(), prev.AccountID); err == nil {
 		old.mu.Lock()
-		limited = limited || !old.meta.waitsUntil(acc, now).IsZero()
+		limited = limited || !old.meta.waitsUntil(acc.For(prev.Model), now).IsZero()
 		old.mu.Unlock()
 		loggedOut = acc.NeedsLogin
 	}

@@ -27,7 +27,7 @@ export function lookForFree(s) {
   const project = data.projects.get(s.project_id);
   const key = JSON.stringify([s.account_id, s.limited_until, s.queued_messages, project && [project.account_id, project.isolated, project.accounts],
     data.accounts.value.filter((a) => a.provider === s.agent).map((a) => [a.id, a.label, a.disabled, a.needs_login, a.headroom, a.size_set,
-      a.usage && [a.usage.window_percent, a.usage.weekly_percent, a.usage.limited_until, a.usage.working_sessions]])]);
+      a.usage && [a.usage.window_percent, a.usage.weekly_percent, a.usage.limited_until, a.usage.working_sessions, a.usage.models]])]);
   if (asked.get(s.id) === key) return;
   asked.set(s.id, key);
   api.sessions.freeAccount(s.id).then((v) => v && v.account, () => null).then((a) => {

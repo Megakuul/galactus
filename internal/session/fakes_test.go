@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/megakuul/galactus/internal/accounts"
 	"github.com/megakuul/galactus/internal/agent/fakecli"
 	"github.com/megakuul/galactus/internal/config"
 	"github.com/megakuul/galactus/internal/core"
@@ -498,13 +499,14 @@ func (a *fakeAccounts) Pick(ctx context.Context, provider core.AgentKind, prefer
 	if acc, ok := a.accounts[prefer]; ok && (allow == nil || allow(prefer)) && acc.Provider == provider && !acc.Disabled && !acc.NeedsLogin {
 		return core.Picked{Account: acc}, nil
 	}
+	model, _ := core.ModelOf(ctx)
 	var ids []string
 	for id, acc := range a.accounts {
 		if allow != nil && !allow(id) {
 			continue
 		}
 		// Like the pool: one that is used up is not handed out.
-		if blocked, _ := acc.Spendable(time.Now()).Blocked(time.Now()); blocked {
+		if blocked, _ := acc.For(model).Spendable(time.Now()).Blocked(time.Now()); blocked {
 			continue
 		}
 		if acc.Provider == provider && !acc.Disabled && !acc.NeedsLogin {
@@ -589,6 +591,7 @@ func (a *fakeAccounts) ReportUsage(_ context.Context, id string, u core.Usage) e
 	if a.pinned {
 		return nil
 	}
+	acc.Usage.Models = accounts.Merge(acc, u, time.Now()).Models
 	// Merges like the real pool: -1 and zero times keep the stored value.
 	if u.WindowPercent >= 0 {
 		acc.Usage.WindowPercent = u.WindowPercent

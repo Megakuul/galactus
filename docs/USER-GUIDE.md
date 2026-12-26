@@ -189,6 +189,16 @@ CLI reports nothing stays "unknown" until it hits a limit.
 - To continue sooner on the same account, choose **Try now** (or **Send now** on a queued
   message), or hand the session off.
 
+**Limits of single models.** Some limits count for one model only: Claude's weekly
+ones for Opus, Sonnet or Fable, Antigravity's quota for Claude and GPT models beside
+the one for Gemini, and a Codex model with a limit of its own. The account's card
+shows them below the account's own. Used up, one stops only the sessions on that model:
+they wait, or go on with another account, by the rules above, asked for that model. The
+account keeps taking sessions on its other models. To go on at once on the same account,
+choose another model under **Switch model or account**. When a CLI does not say which
+model's limit it was, the whole account counts as limited. What you keep free holds
+for these limits too.
+
 **Keeping some of an account for yourself.** **Keep free for me** on an
 account's card leaves that much of every limit of the account to you, up to
 90 %. At 20 % Galactus takes a limit as used up at 80 %, the 5-hour window and

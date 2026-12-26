@@ -687,6 +687,12 @@ func normUsage(u core.Usage) core.Usage {
 	u.WindowNext = utc(u.WindowNext)
 	u.LimitedAt = utc(u.LimitedAt)
 	u.UpdatedAt = utc(u.UpdatedAt)
+	u.Models = slices.Clone(u.Models) // the caller keeps its own
+	for i := range u.Models {
+		l := &u.Models[i]
+		l.WindowResets, l.WeeklyResets = utc(l.WindowResets), utc(l.WeeklyResets)
+		l.LimitedUntil, l.LimitedAt = utc(l.LimitedUntil), utc(l.LimitedAt)
+	}
 	return u
 }
 

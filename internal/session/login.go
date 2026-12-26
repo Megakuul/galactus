@@ -280,7 +280,7 @@ func (r *run) otherAccount(tried map[string]bool) (core.Picked, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	allowed := core.AccountFilter(r.m.asUser(ctx, r.id))
-	return r.m.deps.Accounts.Pick(core.WithAccountFilter(ctx, func(id string) bool {
+	return r.m.deps.Accounts.Pick(core.WithAccountFilter(core.WithModel(ctx, r.session().Model), func(id string) bool {
 		return !tried[id] && !r.m.loginUnsure(id) && (allowed == nil || allowed(id))
 	}), r.session().Agent, "")
 }
@@ -415,7 +415,7 @@ func (m *Manager) continueLoggedOut(now time.Time) {
 			if a.ID == s.AccountID {
 				return true
 			}
-			blocked, _ := a.Spendable(now).Blocked(now)
+			blocked, _ := a.For(s.Model).Spendable(now).Blocked(now)
 			return !blocked && !a.Disabled && (allow == nil || allow(a.ID))
 		}) {
 			continue

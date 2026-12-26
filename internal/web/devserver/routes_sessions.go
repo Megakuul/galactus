@@ -284,8 +284,8 @@ func (s *server) sessionRoutes(api apiFunc, raw rawFunc) {
 		if a.ID == ss.AccountID && in.Model == ss.Model && in.Effort == ss.Effort {
 			return nil, invalid("the session already runs on %q with this model and effort", a.Label)
 		}
-		if a.Usage.LimitedUntil.After(time.Now()) {
-			return nil, &core.NoAccountError{Provider: a.Provider, Until: a.Usage.LimitedUntil}
+		if until := a.For(in.Model).Usage.LimitedUntil; until.After(time.Now()) {
+			return nil, &core.NoAccountError{Provider: a.Provider, Until: until}
 		}
 		s.stopRunner(ss.ID)
 		s.appendEvent(ss.ID, core.EventUser, obj{"synthetic": true, "text": "This session is being handed over to another agent session. Write a handover, update docs/STATUS.md and docs/DECISIONS.md so that a new session can continue from them alone, then stop."})

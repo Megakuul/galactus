@@ -32,9 +32,13 @@ func (r *run) limited(end agent.TurnEnd) {
 	r.mu.Unlock()
 	r.saveMeta()
 	// Only what is known here: the percentages stay as the pool has them.
-	r.reportUsage(core.Usage{WindowPercent: -1, WeeklyPercent: -1, LimitedUntil: until})
+	r.reportLimit(end.Limit.Model, until)
 
-	detail := fmt.Sprintf("the %s account %q reached its usage limit: %s. ", r.s.Agent, firstNonEmpty(r.acct().Label, r.acct().ID), firstNonEmpty(end.Limit.Message, end.Message, "limit reached"))
+	whose := "its usage limit"
+	if u := r.limitReport(end.Limit.Model, until); len(u.Models) > 0 {
+		whose = "its usage limit for " + u.Models[0].Name
+	}
+	detail := fmt.Sprintf("the %s account %q reached %s: %s. ", r.s.Agent, firstNonEmpty(r.acct().Label, r.acct().ID), whose, firstNonEmpty(end.Limit.Message, end.Message, "limit reached"))
 	switch source {
 	case liftAssumed:
 		detail += fmt.Sprintf("Neither the CLI nor the account's usage says when the limit lifts; trying again at %s. ", until.Format(time.RFC3339))
@@ -80,12 +84,34 @@ func (r *run) limitLifts(end agent.TurnEnd) (time.Time, string) {
 	n := r.meta.Limits
 	r.meta.Limits++
 	r.mu.Unlock()
-	return r.m.limitLifts(r.acct().ID, end.Limit.Until, n)
+	return r.m.limitLifts(r.acct().ID, r.session().Model, end.Limit.Until, n)
+}
+
+// limitReport is what a limit that this session has run into says about its
+// account; limit is the model the CLI named with it.
+func (r *run) limitReport(limit string, until time.Time) core.Usage {
+	a, err := r.accountNow()
+	if err != nil {
+		a = r.acct()
+	}
+	return a.LimitReport(r.session().Model, limit, until)
+}
+
+func (r *run) reportLimit(limit string, until time.Time) { r.reportUsage(r.limitReport(limit, until)) }
+
+// reportLimit is run.reportLimit for work outside of a session, on model.
+func (m *Manager) reportLimit(ctx context.Context, account core.Account, model string, limit *agent.Limit) error {
+	until, _ := m.limitLifts(account.ID, model, limit.Until, 0)
+	ctx = context.WithoutCancel(ctx)
+	if a, err := m.deps.Accounts.Get(ctx, account.ID); err == nil {
+		account = a
+	}
+	return m.deps.Accounts.ReportUsage(ctx, account.ID, account.LimitReport(model, limit.Model, until))
 }
 
 // limitLifts answers for an account that ran into a limit the CLI says lifts
 // at until (zero: it does not say), after n limits in a row before this one.
-func (m *Manager) limitLifts(accountID string, until time.Time, n int) (time.Time, string) {
+func (m *Manager) limitLifts(accountID, model string, until time.Time, n int) (time.Time, string) {
 	now := time.Now()
 	if until.After(now) {
 		return until, liftCLI
@@ -93,7 +119,7 @@ func (m *Manager) limitLifts(accountID string, until time.Time, n int) (time.Tim
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if a, err := m.deps.Accounts.Get(ctx, accountID); err == nil {
-		if t := usageLifts(a.Usage, now); !t.IsZero() {
+		if t := usageLifts(a.For(model).Usage, now); !t.IsZero() {
 			return t, liftUsage
 		}
 	}
@@ -119,14 +145,15 @@ func usageLifts(u core.Usage, now time.Time) time.Time {
 }
 
 // limits is what is known about accounts whose limit has just lifted. After
-// a limit one session per account goes first; the others follow once it has
-// shown that the account works, so a limit that is still there costs one
+// a limit one session per account, and per limit of a model
+// (core.Account.LimitGroup), goes first; the others follow once it has shown
+// that the account works, so a limit that is still there costs one
 // request and not one per session.
 type limits struct {
 	mu sync.Mutex
-	// proving is the session that went first, per account.
+	// proving is the session that went first, per limit group.
 	proving map[string]proof
-	// lifted is when an account was last seen to work.
+	// lifted is when a limit group was last seen to work.
 	lifted map[string]time.Time
 }
 
@@ -137,15 +164,17 @@ type proof struct {
 
 // proved takes in what the session that went first found out: worked says
 // that the account answered. Of any other session it changes nothing.
-func (m *Manager) proved(sessionID, accountID string, worked bool) {
+func (m *Manager) proved(sessionID string, worked bool) {
 	m.limits.mu.Lock()
 	defer m.limits.mu.Unlock()
-	if m.limits.proving[accountID].session != sessionID {
-		return
-	}
-	delete(m.limits.proving, accountID)
-	if worked {
-		m.limits.lifted[accountID] = time.Now()
+	for group, p := range m.limits.proving {
+		if p.session != sessionID {
+			continue
+		}
+		delete(m.limits.proving, group)
+		if worked {
+			m.limits.lifted[group] = time.Now()
+		}
 	}
 }
 
@@ -202,8 +231,9 @@ func (m *Manager) continueLimited(now time.Time) {
 		slices.SortFunc(list, func(a, b core.Session) int {
 			return cmp.Or(a.UpdatedAt.Compare(b.UpdatedAt), cmp.Compare(a.ID, b.ID))
 		})
-		a, accErr := m.deps.Accounts.Get(ctx, accountID)
+		acct, accErr := m.deps.Accounts.Get(ctx, accountID)
 		for _, s := range list {
+			a, group := acct.For(s.Model), acct.LimitGroup(s.Model)
 			var blockedUntil time.Time
 			headroom := false
 			if accErr == nil {
@@ -212,12 +242,12 @@ func (m *Manager) continueLimited(now time.Time) {
 					blockedUntil, headroom = t, true
 				}
 			}
-			if blockedUntil.IsZero() && !m.mayTry(accountID, s, now) {
+			if blockedUntil.IsZero() && !m.mayTry(group, s, now) {
 				continue
 			}
 			r, err := m.active(ctx, s.ID)
 			if err != nil {
-				m.proved(s.ID, accountID, false)
+				m.proved(s.ID, false)
 				continue // shutting down, or the session cannot run; it stays limited
 			}
 			if !blockedUntil.IsZero() {
@@ -227,7 +257,7 @@ func (m *Manager) continueLimited(now time.Time) {
 				continue
 			}
 			if !r.resumeAfterLimit(false) {
-				m.proved(s.ID, accountID, false) // it had nothing to do
+				m.proved(s.ID, false) // it had nothing to do
 			}
 		}
 	}
@@ -236,14 +266,20 @@ func (m *Manager) continueLimited(now time.Time) {
 // accountWorked takes a limit off the account's record that a turn begun at
 // since has disproved, so that nothing waits for a reset that does not matter
 // any more.
-func (m *Manager) accountWorked(accountID string, since time.Time) {
+func (m *Manager) accountWorked(accountID, model string, since time.Time) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	a, err := m.deps.Accounts.Get(ctx, accountID)
-	if err != nil || a.Usage.LimitedUntil.IsZero() || !a.Usage.LimitedAt.Before(since) {
+	if err != nil {
 		return
 	}
-	if err := m.deps.Accounts.ReportUsage(ctx, accountID, core.Usage{WindowPercent: -1, WeeklyPercent: -1, WorkedSince: since, UpdatedAt: a.Usage.UpdatedAt}); err != nil {
+	over := func(until, at time.Time) bool { return !until.IsZero() && at.Before(since) }
+	if !over(a.Usage.LimitedUntil, a.Usage.LimitedAt) && !slices.ContainsFunc(a.Usage.Models, func(l core.ModelLimit) bool {
+		return a.HasLimit(model, l) && over(l.LimitedUntil, l.LimitedAt)
+	}) {
+		return
+	}
+	if err := m.deps.Accounts.ReportUsage(ctx, accountID, core.Usage{WindowPercent: -1, WeeklyPercent: -1, WorkedSince: since, WorkedModel: model, UpdatedAt: a.Usage.UpdatedAt}); err != nil {
 		m.log.Warn("session: cannot take a limit off an account", "account", accountID, "err", err)
 	}
 }
@@ -307,7 +343,7 @@ func (m *Manager) limitGone(ctx context.Context, s core.Session, now time.Time) 
 	if err != nil {
 		return false
 	}
-	if blocked, _ := a.Spendable(now).Blocked(now); blocked {
+	if blocked, _ := a.For(s.Model).Spendable(now).Blocked(now); blocked {
 		return false
 	}
 	r, err := m.active(ctx, s.ID)
@@ -328,17 +364,17 @@ func (m *Manager) limitGone(ctx context.Context, s core.Session, now time.Time) 
 // mayTry says whether a session whose limit has passed may try now:
 // when the account has been seen to work since, or when nobody else is
 // trying; it is then the one that goes first.
-func (m *Manager) mayTry(accountID string, s core.Session, now time.Time) bool {
+func (m *Manager) mayTry(group string, s core.Session, now time.Time) bool {
 	m.limits.mu.Lock()
 	defer m.limits.mu.Unlock()
-	if m.limits.lifted[accountID].After(s.LimitedUntil) {
+	if m.limits.lifted[group].After(s.LimitedUntil) {
 		return true
 	}
-	p, trying := m.limits.proving[accountID]
+	p, trying := m.limits.proving[group]
 	if trying && now.Sub(p.since) < m.proveTimeout {
 		return false
 	}
-	m.limits.proving[accountID] = proof{session: s.ID, since: now}
+	m.limits.proving[group] = proof{session: s.ID, since: now}
 	return true
 }
 
@@ -426,6 +462,7 @@ func (r *run) holdForAccount() {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	a, err := r.m.deps.Accounts.Get(ctx, r.acct().ID)
+	a = a.For(r.session().Model)
 	if err != nil || a.NeedsLogin { // the turn moves to another account
 		return
 	}

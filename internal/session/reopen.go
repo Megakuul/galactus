@@ -173,7 +173,7 @@ func (m *Manager) openAgain(ctx context.Context, id string) error {
 	}
 	moved, gone := false, err != nil || refuseAccount(project, a) != nil
 	if gone || a.Disabled {
-		got, err := m.deps.Accounts.Pick(m.asUser(ctx, id), s.Agent, "")
+		got, err := m.deps.Accounts.Pick(core.WithModel(m.asUser(ctx, id), s.Model), s.Agent, "")
 		switch {
 		case err == nil:
 			moved = true

@@ -3,6 +3,7 @@ package autoidea
 import (
 	"context"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -543,10 +544,10 @@ func TestExpect(t *testing.T) {
 		if c.want.WeeklyPercent == 0 {
 			c.want.WeeklyPercent = 6
 		}
-		if got := expect(c.in, 2, t0); got != c.want {
+		if got := expect(core.Account{Usage: c.in}, 2, t0); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: %+v, want %+v", c.name, got, c.want)
 		}
-		if got := expect(c.in, 0, t0); got != c.in {
+		if got := expect(core.Account{Usage: c.in}, 0, t0); !reflect.DeepEqual(got, c.in) {
 			t.Errorf("%s: changed for nobody: %+v", c.name, got)
 		}
 	}
@@ -801,5 +802,41 @@ func TestAnotherAgentStandsIn(t *testing.T) {
 	step(t, s)
 	if len(w.starts) != 2 || w.starts[1].AccountID != "x1" || w.starts[1].Agent != core.AgentCodex {
 		t.Fatalf("the one with the most left: %+v", w.starts)
+	}
+}
+
+// The same work is a larger share of a smaller plan, and a used-up model of
+// the ideas' sessions keeps them off the account.
+func TestIdeasByPlanAndModel(t *testing.T) {
+	for plan, want := range map[string][2]float64{"pro": {75, 15}, "max": {15, 3}, "ultra": {7.5, 1.5}, "": {15, 3}} {
+		if w, k := perSession(core.Account{Provider: core.AgentClaude, Info: core.AgentInfo{Plan: plan}}); w != want[0] || k != want[1] {
+			t.Errorf("%q: %v and %v, want %v", plan, w, k, want)
+		}
+	}
+	started := func(plan string) int {
+		w, s, _ := setup(t)
+		parallel(t, s, 0)
+		w.projects = append(w.projects, core.Project{ID: "p2"})
+		w.accounts = []core.Account{{ID: "a", Provider: core.AgentClaude, Info: core.AgentInfo{Plan: plan}, Usage: core.Usage{UpdatedAt: t0, WindowPercent: 5, WeeklyPercent: 5}}}
+		w.ideas = []core.Idea{old("i4", "p2"), old("i3", "p1"), old("i2", "p1"), old("i1", "p1")}
+		for range 4 {
+			step(t, s)
+		}
+		return len(w.starts)
+	}
+	if pro, large := started("pro"), started("max"); pro != 1 || large <= pro {
+		t.Errorf("%d started on Pro and %d on Max", pro, large)
+	}
+
+	w, s, _ := setup(t)
+	s.deps.Models = map[string]string{"claude": "claude-opus-5-6"}
+	w.accounts = []core.Account{
+		{ID: "a", Provider: core.AgentClaude, Usage: core.Usage{UpdatedAt: t0, Models: []core.ModelLimit{{Name: "Opus", Models: []string{"opus"}, WindowPercent: -1, NoWindow: true, WeeklyPercent: 100, WeeklyResets: t0.Add(50 * time.Hour)}}}},
+		{ID: "b", Provider: core.AgentClaude, Usage: core.Usage{UpdatedAt: t0, WeeklyPercent: 30, WindowPercent: 30}},
+	}
+	w.ideas = []core.Idea{old("i1", "p1")}
+	step(t, s)
+	if len(w.starts) != 1 || w.starts[0].AccountID != "b" {
+		t.Errorf("%+v", w.starts)
 	}
 }

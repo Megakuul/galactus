@@ -77,9 +77,10 @@ type agyBucket struct {
 // count (remaining_amount) has no known total, so no percentage can be
 // derived, except that a count of 0 is 100% used. Buckets are sorted into
 // the five-hour and the weekly limit by their name. The Gemini models have a
-// quota apart from the Claude and GPT models; theirs counts where there is
-// one, because sessions use them unless told otherwise. Several buckets of
-// one kind collapse to the fullest.
+// quota apart from the Claude and GPT models; theirs is the account's, because
+// sessions use them unless told otherwise, and the other one stands beside it
+// as a limit of those models. Several buckets of one kind collapse to the
+// fullest.
 func ParseAntigravityUsage(stdout []byte, now time.Time) (core.Usage, error) {
 	var buckets []agyBucket
 	dec := json.NewDecoder(bytes.NewReader(stdout))
@@ -95,11 +96,40 @@ func ParseAntigravityUsage(stdout []byte, now time.Time) (core.Usage, error) {
 	if docs == 0 {
 		return core.Usage{}, fmt.Errorf("usageprobe: agy usage --json printed no JSON: %s: %w", excerpt(stdout), ErrNoData)
 	}
-	if gemini := slices.DeleteFunc(slices.Clone(buckets), func(b agyBucket) bool {
-		return b.disabled || !strings.Contains(strings.ToLower(b.name), "gemini")
-	}); slices.ContainsFunc(gemini, func(b agyBucket) bool { return b.fraction != nil && agyPeriod(b.name) != "" }) {
-		buckets = gemini
+	// of returns the buckets for models with one of the words in their name.
+	of := func(words ...string) []agyBucket {
+		out := slices.DeleteFunc(slices.Clone(buckets), func(b agyBucket) bool {
+			return b.disabled || !slices.ContainsFunc(words, func(w string) bool { return strings.Contains(strings.ToLower(b.name), w) })
+		})
+		if !slices.ContainsFunc(out, func(b agyBucket) bool { return b.fraction != nil && agyPeriod(b.name) != "" }) {
+			return nil
+		}
+		return out
 	}
+	third := core.ThirdPartyModels()
+	gemini, others := of("gemini"), of(third.Models...)
+	if gemini == nil {
+		return agyUsage(buckets, now)
+	}
+	u, err := agyUsage(gemini, now)
+	if err != nil {
+		return u, err
+	}
+	u.ModelsKnown = true
+	if others != nil {
+		o, err := agyUsage(others, now)
+		if err != nil {
+			return core.Usage{}, err
+		}
+		third.WindowPercent, third.WindowResets, third.NoWindow = o.WindowPercent, o.WindowResets, o.NoWindow
+		third.WeeklyPercent, third.WeeklyResets, third.NoWeekly = o.WeeklyPercent, o.WeeklyResets, o.NoWeekly
+		u.Models = []core.ModelLimit{third}
+	}
+	return u, nil
+}
+
+// agyUsage collapses the buckets of one quota.
+func agyUsage(buckets []agyBucket, now time.Time) (core.Usage, error) {
 	u := core.Usage{WindowPercent: -1, WeeklyPercent: -1, UpdatedAt: now}
 	found := false
 	var unplaced []string

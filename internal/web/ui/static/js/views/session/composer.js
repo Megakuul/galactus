@@ -14,7 +14,7 @@ import { fuzzy } from '../../lib/fuzzy.js';
 import { byPriority } from '../../lib/priority.js';
 import { queueWait } from '../../lib/queue.js';
 import { closedText } from '../../lib/cleanup.js';
-import { blockedUntil, freeLine } from '../../lib/usage.js';
+import { accountFor, blockedUntil, freeLine } from '../../lib/usage.js';
 import { markdown } from '../../ui/content.js';
 import { busy, toast, toastError, menu, iconButton, countdown, button, timeEl } from '../../ui/kit.js';
 import { attachments } from '../../ui/attach.js';
@@ -22,6 +22,15 @@ import { loginButton } from './handoff.js';
 import { free, lookForFree, moveButton } from './elsewhere.js';
 import { priorityFlag } from '../../ui/priority.js';
 import * as sound from '../../ui/sound.js';
+
+/** Why a session waits at a limit: the account's, that of its model, or what the owner keeps free. */
+function limitText(sess) {
+  const acct = data.accounts.get(sess.account_id) || {};
+  const block = blockedUntil(accountFor(acct, sess.model));
+  if (block?.headroom) return 'Only what the account\'s owner keeps free is left';
+  if (block && !blockedUntil(acct)) return `${data.modelName(sess.agent, sess.model) || 'The model'} is used up on this account`;
+  return 'The account hit its usage limit';
+}
 
 /** What becomes of a message sent now: [in bold, the rest]. */
 function destination(state, who, room) {
@@ -308,7 +317,7 @@ export function createComposer(model, opts) {
     } else if (sess.state === 'limited') {
       const other = free.value[sess.id];
       const tryNow = button('Try now', { size: 'sm', title: 'Ask the account again although its limit has not lifted yet', onclick: () => busy(tryNow, () => model.resume()).catch(() => {}) });
-      content = [icon('hourglass'), h('span', { class: 'grow' }, blockedUntil(data.accounts.get(sess.account_id) || {})?.headroom ? 'Only what the account\'s owner keeps free is left' : 'The account hit its usage limit', sess.limited_until ? [' · lifts in ', countdown(sess.limited_until, { done: 'a moment' })] : null,
+      content = [icon('hourglass'), h('span', { class: 'grow' }, limitText(sess), sess.limited_until ? [' · lifts in ', countdown(sess.limited_until, { done: 'a moment' })] : null,
         other?.by_itself || model.autoResume.value == null ? null : model.autoResume.value ? ', then the session continues by itself' : sess.queued_messages ? ', then your message is delivered' : ', then it waits for you',
         other ? ['. ', freeLine(other)] : null),
         other && !other.by_itself ? moveButton(sess, other) : null, tryNow, button('Hand off', { size: 'sm', onclick: opts.onHandoff })];

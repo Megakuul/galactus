@@ -73,6 +73,10 @@ func (m *Manager) FreeAccount(ctx context.Context, sessionID string) (*core.Free
 	if err != nil {
 		return nil, err
 	}
+	accounts = slices.Clone(accounts)
+	for i, a := range accounts {
+		accounts[i] = a.For(s.Model)
+	}
 	now := time.Now()
 	allow := core.AccountFilter(m.asUser(ctx, sessionID))
 	can := slices.DeleteFunc(slices.Clone(accounts), func(a core.Account) bool {

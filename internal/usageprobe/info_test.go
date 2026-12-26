@@ -183,8 +183,8 @@ func TestClaudeUsageReportReal(t *testing.T) {
 	if u.WindowPercent != 65 || !u.WindowResets.Equal(utc(2026, 12, 22, 14, 10)) {
 		t.Errorf("window = %v until %v", u.WindowPercent, u.WindowResets)
 	}
-	// The fuller of the weekly limits counts: Fable at 17%, all models at 9%.
-	if u.WeeklyPercent != 17 || !u.WeeklyResets.Equal(utc(2026, 12, 28, 22, 0)) {
+	// The limit of Fable, at 17%, stands apart (TestLimitsOfModels).
+	if u.WeeklyPercent != 9 || !u.WeeklyResets.Equal(utc(2026, 12, 28, 22, 0)) {
 		t.Errorf("week = %v until %v", u.WeeklyPercent, u.WeeklyResets)
 	}
 }

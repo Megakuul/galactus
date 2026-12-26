@@ -711,9 +711,12 @@ func (b *Bot) cmdUsage(i *dg.Interaction) {
 			l += " resets <t:" + fmt.Sprint(u.WeeklyResets.Unix()) + ":R>"
 		}
 		if u.LimitedUntil.After(now) {
-			l += " · ⏳ limited until " + discordTime(u.LimitedUntil)
+			l += " · ⏳ " + strings.TrimSpace(a.MainQuota()+" limited until ") + " " + discordTime(u.LimitedUntil)
 		} else if resets := a.HeadroomResets(now); len(resets) > 0 {
 			l += " · ⏳ kept free until " + discordTime(slices.MaxFunc(resets, time.Time.Compare))
+		}
+		for _, m := range a.UsedUpModels(now) {
+			l += fmt.Sprintf(" · ⏳ %s used up until %s", m.Name, discordTime(m.LimitedUntil))
 		}
 		if a.Headroom > 0 {
 			l += fmt.Sprintf(" · keeps %d%% free", a.Headroom)

@@ -184,6 +184,14 @@ func accountView(a core.Account, now time.Time) wire.AccountView {
 		v.WindowResets = a.Usage.WindowResets
 	}
 	v.WindowStarted = a.Usage.WindowStarted
+	usedUp := a.UsedUpModels(now)
+	for _, l := range a.Usage.Models {
+		m := wire.ModelView{Name: l.Name, WindowUsed: used(l.WindowPercent, l.WindowResets, l.NoWindow), WeeklyUsed: used(l.WeeklyPercent, l.WeeklyResets, l.NoWeekly)}
+		if i := slices.IndexFunc(usedUp, l.Same); i >= 0 {
+			m.Until = usedUp[i].LimitedUntil
+		}
+		v.Models = append(v.Models, m)
+	}
 	limited, _ := a.Usage.Blocked(now)
 	switch {
 	case a.Disabled:
@@ -191,7 +199,7 @@ func accountView(a core.Account, now time.Time) wire.AccountView {
 	case a.NeedsLogin:
 		v.Unusable = "needs a login"
 	case limited:
-		v.Unusable = "at its limit"
+		v.Unusable = strings.TrimSpace(a.MainQuota() + " at its limit")
 	}
 	return v
 }

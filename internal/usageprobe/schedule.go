@@ -182,6 +182,9 @@ func DuringWork(acct core.Account, now time.Time, attempts map[string]time.Time)
 	}
 	u := acct.Spendable(now)
 	near := max(u.WindowPercent, u.WeeklyPercent) >= 100-nearHeadroom
+	for _, l := range u.Models {
+		near = near || max(l.WindowPercent, l.WeeklyPercent) >= float64(100-nearHeadroom-acct.Headroom)
+	}
 	if !near && now.Sub(u.UpdatedAt) < pol.StaleAfter || earliest(u, attempts[acct.ID], pol, true).After(now) {
 		return Due{}, false
 	}
@@ -204,13 +207,22 @@ func resetsToConfirm(u core.Usage) []time.Time {
 	add(u.WindowResets, u.WindowPercent >= highWater)
 	add(u.WeeklyResets, u.WeeklyPercent >= highWater)
 	add(u.LimitedUntil, true)
+	for _, l := range u.Models {
+		add(l.WindowResets, l.WindowPercent >= highWater)
+		add(l.WeeklyResets, l.WeeklyPercent >= highWater)
+		add(l.LimitedUntil, true)
+	}
 	return ts
 }
 
 // resetPassed reports whether any known reset lies between the last report
 // and now: the stored percentage then describes a period that is over.
 func resetPassed(u core.Usage, now time.Time) bool {
-	for _, t := range []time.Time{u.WindowResets, u.WeeklyResets, u.LimitedUntil} {
+	resets := []time.Time{u.WindowResets, u.WeeklyResets, u.LimitedUntil}
+	for _, l := range u.Models {
+		resets = append(resets, l.WindowResets, l.WeeklyResets, l.LimitedUntil)
+	}
+	for _, t := range resets {
 		if !t.IsZero() && t.After(u.UpdatedAt) && !t.After(now) {
 			return true
 		}

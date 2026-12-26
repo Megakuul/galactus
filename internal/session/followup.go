@@ -828,7 +828,7 @@ func (m *Manager) whenAble(ctx context.Context, s core.Session, meta sessionMeta
 		st.stuck = true
 		return off("its account needs a login")
 	}
-	if until := meta.waitsUntil(a, time.Now()); until.After(st.At) {
+	if until := meta.waitsUntil(a.For(s.Model), time.Now()); until.After(st.At) {
 		st.At, st.held = until, time.Until(until) > askSoon
 	}
 	return st, nil

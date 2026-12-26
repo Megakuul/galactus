@@ -408,7 +408,20 @@ func (m *Manager) judge(ctx context.Context, in judged, pick func(tried map[stri
 			case err != nil:
 				return verdict{}, err
 			case got.end != nil && got.end.Limit != nil:
-				return verdict{}, &judgeLimit{account: account, end: *got.end}
+				limit := &judgeLimit{account: account, end: *got.end}
+				if set, err := m.AtLimit(ctx); got.end.Limit.Model == "" || err != nil || !set.Moves(account.Provider) {
+					return verdict{}, limit
+				}
+				// Only the judge's model is used up, not the one the session
+				// works with: another account checks the message.
+				if err := m.reportLimit(ctx, account, model, got.end.Limit); err != nil {
+					return verdict{}, err
+				}
+				tried[account.ID], renewed = true, false
+				if next() != nil {
+					return verdict{}, limit
+				}
+				continue
 			case got.end != nil && got.end.NotLoggedIn:
 				if got.login == loginRenewed && !renewed {
 					renewed = true

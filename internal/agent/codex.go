@@ -466,6 +466,11 @@ var codexAuthRe = regexp.MustCompile(`(?i)\bnot logged in\b|access token could n
 // The CLI prints its usage-limit errors as text only (protocol/src/error.rs).
 // The apostrophe in "You’ve" is typographic, so the match starts after it.
 var codexLimitRe = regexp.MustCompile(`(?i)hit your usage limit|workspace is out of credits|hit your spend cap`)
+
+// codexModelRe finds the model in "You've hit your usage limit for <model>.
+// Switch to another model now" (a string of 0.179.0; the limit it belongs to
+// is the one of that model alone).
+var codexModelRe = regexp.MustCompile(`(?i)hit your usage limit for (.+?)\.(?:\s|$)`)
 var codexRetryRe = regexp.MustCompile(`(?i)try again at ([^\n]*?(?:AM|PM))`)
 
 func codexLimit(msg string) *Limit {
@@ -475,6 +480,9 @@ func codexLimit(msg string) *Limit {
 	l := &Limit{Message: strings.TrimSpace(firstLine(msg))}
 	if m := codexRetryRe.FindStringSubmatch(msg); m != nil {
 		l.Until = parseCodexTime(m[1], now())
+	}
+	if m := codexModelRe.FindStringSubmatch(msg); m != nil {
+		l.Model = strings.TrimSpace(m[1])
 	}
 	return l
 }
@@ -581,6 +589,8 @@ func newestRollout(root *os.Root, ref string) string {
 }
 
 type codexRateLimits struct {
+	LimitID   string       `json:"limit_id"`
+	LimitName string       `json:"limit_name"`
 	Primary   *codexWindow `json:"primary"`
 	Secondary *codexWindow `json:"secondary"`
 }
@@ -610,6 +620,9 @@ func (r codexRateLimits) usage() (core.Usage, bool) {
 		} else {
 			u.WindowPercent, u.WindowResets = w.UsedPercent, resets
 		}
+	}
+	if found {
+		u = core.CodexLimit(u, r.LimitID, r.LimitName)
 	}
 	return u, found
 }

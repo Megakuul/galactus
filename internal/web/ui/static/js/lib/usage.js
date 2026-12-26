@@ -26,6 +26,61 @@ export function blockedUntil(a, now = Date.now()) {
   return until && { until, headroom: !latest(100) };
 }
 
+// ------------------------------------------------- limits of single models
+
+/** What a session's model is called: as it was given and as the CLI resolves it ('' is the CLI's own choice). */
+function modelNames(a, model) {
+  const id = String(model || '').trim().toLowerCase();
+  const names = id && id !== 'default' ? [id] : [];
+  for (const m of a.info?.models || []) {
+    if (id ? String(m.id).toLowerCase() === id || (id === 'default' && m.default) : m.default) {
+      for (const n of [m.id, m.resolved, m.name]) if (n && n !== 'default') names.push(n.toLowerCase());
+    }
+  }
+  if (id.startsWith('opusplan')) names.push('sonnet');
+  return names;
+}
+
+/** Whether a limit of single models counts for a session on `model` (core.Account.HasLimit). */
+export function limitCovers(a, limit, model) {
+  const names = modelNames(a, model);
+  if (!names.length) return !limit.own;
+  return names.some((n) => (limit.models || []).some((w) => w && n.includes(w)));
+}
+
+/**
+ * The account as a session on `model` sees it: with the limits of that model
+ * counted into its usage. The same rule as core.Account.For.
+ */
+export function accountFor(a, model) {
+  const limits = a?.usage?.models || [];
+  if (!limits.length) return a;
+  const mine = limits.filter((l) => limitCovers(a, l, model));
+  const u = { ...a.usage, models: [] };
+  const own = mine.find((l) => l.own);
+  if (own) for (const k of ['window_percent', 'window_resets', 'no_window', 'weekly_percent', 'weekly_resets', 'no_weekly', 'limited_until']) u[k] = own[k];
+  const later = (x, y) => (isZeroTime(x) ? false : isZeroTime(y) || new Date(x) > new Date(y));
+  for (const l of mine) {
+    if (l.own) continue;
+    for (const k of ['window', 'weekly']) {
+      const [pct, resets, none] = [`${k}_percent`, `${k}_resets`, k === 'window' ? 'no_window' : 'no_weekly'];
+      if (!(l[pct] >= 0)) continue;
+      const [have, more] = [Math.min(u[pct] ?? -1, 100), Math.min(l[pct], 100)];
+      if (u[none] || more > have || (more === have && later(l[resets], u[resets]))) { u[pct] = l[pct]; u[resets] = l[resets]; u[none] = false; }
+    }
+    if (later(l.limited_until, u.limited_until)) u.limited_until = l.limited_until;
+  }
+  return { ...a, usage: u };
+}
+
+/** The limits of single models to show: each with its numbers and until when it is used up, if it is. */
+export function modelLimits(a, now = Date.now()) {
+  return (a?.usage?.models || []).map((l) => ({ ...l, blocked: blockedUntil({ headroom: a.headroom, usage: l }, now) }));
+}
+
+/** What the account's own numbers are for: only Google's models where others have a quota of their own; else ''. */
+export const mainQuota = (a) => (a?.provider === 'antigravity' && (a.usage?.models || []).some((l) => l.own) ? 'Gemini' : '');
+
 /** Whether an account in the pool gets no work until somebody logs it in. */
 export const needsLogin = (a) => !!a && !a.disabled && !!a.needs_login;
 
@@ -44,9 +99,11 @@ export const freeLine = (a) => (a.by_itself ? `The session goes on with ${a.labe
 /** Where an account is logged in. */
 export const loginPath = (id) => `/accounts/${encodeURIComponent(id)}/login`;
 
-/** Whether an account can be given work now. */
-export function canWork(a, now = Date.now()) {
-  return !a.disabled && !a.needs_login && !blockedUntil(a, now);
+/** Whether an account can be given work now, if `model` is given on that model, else on any. */
+export function canWork(a, now = Date.now(), model = null) {
+  if (a.disabled || a.needs_login) return false;
+  if (model !== null) return !blockedUntil(accountFor(a, model), now);
+  return !blockedUntil(a, now) || modelLimits(a, now).some((l) => l.own && !l.blocked);
 }
 
 export const WINDOW_MS = 5 * 3600_000;

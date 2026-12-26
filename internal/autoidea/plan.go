@@ -21,11 +21,16 @@ const (
 	unknownPercent = core.UnknownPercent
 
 	// What a session at work is expected to use yet, in percent of each
-	// allowance. Usage is only known minutes later, so without this several
-	// would start on the same free allowance. It is a cautious guess: plans
-	// differ by a factor of twenty.
+	// allowance of a plan of the size guessSize (Claude Max). Usage is only
+	// known minutes later, so without this several would start on the same
+	// free allowance. It is a cautious guess, and the same work is a larger
+	// share of a smaller plan (perSession).
 	windowPerSession = 15
 	weekPerSession   = 3
+	guessSize        = 5
+	// maxPerSession: more than this no session is expected to use, or a
+	// small plan would never be given one.
+	maxPerSession = 75
 
 	// maxPerProject bounds the sessions in one project while their number is
 	// automatic: each has to be merged with all the others.
@@ -97,11 +102,24 @@ func spare(u core.Usage, reserve float64, now time.Time) (ok bool, at time.Time)
 	return ok, at
 }
 
-// expect is the usage once the n sessions at work have used their share.
-func expect(u core.Usage, n int, now time.Time) core.Usage {
+// perSession is what a session is expected to use of the account's window and
+// week, in percent. A plan of unknown size counts as guessSize.
+func perSession(a core.Account) (window, week float64) {
+	size := a.KnownSize()
+	if size <= 0 {
+		size = guessSize
+	}
+	return min(windowPerSession*guessSize/size, maxPerSession), min(weekPerSession*guessSize/size, maxPerSession)
+}
+
+// expect is what Galactus may use of the account, as a usage, once the n
+// sessions at work have used their share.
+func expect(a core.Account, n int, now time.Time) core.Usage {
+	u := a.Spendable(now)
 	if n == 0 {
 		return u
 	}
+	window, week := perSession(a)
 	add := func(used *float64, resets *time.Time, none bool, each float64) {
 		switch {
 		case none:
@@ -113,13 +131,14 @@ func expect(u core.Usage, n int, now time.Time) core.Usage {
 		}
 		*used = min(*used+float64(n)*each, 100)
 	}
-	add(&u.WindowPercent, &u.WindowResets, u.NoWindow, windowPerSession)
-	add(&u.WeeklyPercent, &u.WeeklyResets, u.NoWeekly, weekPerSession)
+	add(&u.WindowPercent, &u.WindowResets, u.NoWindow, window)
+	add(&u.WeeklyPercent, &u.WeeklyResets, u.NoWeekly, week)
 	return u
 }
 
 // ideaNeeds is what an account must have left, in percent, to be given an
-// idea because its allowance is about to lapse.
+// idea because its allowance is about to lapse. Not by the size of the plan:
+// what a session uses after the reset does not count.
 const ideaNeeds = windowPerSession + minLeft
 
 // lapsing returns the account of can whose allowance is the most in danger of
@@ -154,7 +173,7 @@ func lapsing(can []core.Account, picked int, n func(core.Account) int, now time.
 	}
 	week, window := make([]float64, len(can)), make([]float64, len(can))
 	for i, a := range can {
-		u := expect(a.Spendable(now), n(a), now)
+		u := expect(a, n(a), now)
 		if i != picked && (size(a) < size(can[picked]) || u.Free(now) < ideaNeeds) {
 			week[i] = -1
 			continue

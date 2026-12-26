@@ -11,7 +11,7 @@ import { openShare, ownerTag, summary } from '../ui/share.js';
 import { agentLabel, agentShort, fmtClock, isZeroTime, plural, usageLimits } from '../lib/format.js';
 import { support } from '../lib/features.js';
 import { agentsCompared } from './agents-compared.js';
-import { blockedUntil, loginPath, moveTerms, needsLogin, windowPlan, windowUsedUpAt } from '../lib/usage.js';
+import { blockedUntil, canWork, loginPath, mainQuota, modelLimits, moveTerms, needsLogin, windowPlan, windowUsedUpAt } from '../lib/usage.js';
 import {
   sheet, confirm, busy, button, iconButton, pill, tag, avatar, meter, countdown, timeEl, toggle, field, select,
   gate, skeleton, empty, note, section, pageHead, pullToRefresh, toast, toastError,
@@ -88,7 +88,7 @@ function headroom(a) {
 
 function poolOf(provider, all) {
   const list = all.filter((a) => a.provider === provider);
-  const usable = list.filter((a) => !a.disabled && !a.needs_login && !limitedUntil(a));
+  const usable = list.filter((a) => canWork(a));
   const rooms = usable.map(headroom).filter((v) => v != null);
   const waits = list.filter((a) => !a.disabled && !a.needs_login).map(limitedUntil).filter(Boolean);
   return {
@@ -286,6 +286,7 @@ export function mount(root, _params, ctx) {
     const pace = h('div', { class: 'ac-reset' });
     const winBox = h('div', null, win, winReset, pace);
     const weekBox = h('div', null, week, weekReset);
+    const modelBox = h('div', { class: 'ac-meters ac-models' });
     const hint = h('p', { class: 'ac-hint' });
     const sessions = h('a', { class: 'ac-fact', href: '/sessions' });
     const updated = h('span', { class: 'ac-fact' });
@@ -372,6 +373,7 @@ export function mount(root, _params, ctx) {
     const el = h('article', { class: 'card ac-card' },
       h('div', { class: 'card-head' }, h('div', { class: 'grow' }, title, tags), state),
       h('div', { class: 'ac-meters' }, winBox, weekBox),
+      modelBox,
       hint,
       models,
       pictures,
@@ -412,7 +414,7 @@ export function mount(root, _params, ctx) {
         fill(state,
           st === 'disabled' ? pill('Disabled', 'muted')
             : st === 'needslogin' ? pill('Needs login', 'danger')
-            : st === 'limited' ? h('span', { class: 'pill', dataset: { tone: 'warning' } }, h('span', null, block.headroom ? 'Kept free · ' : 'Limited · ', countdown(until, { done: 'ending' })))
+            : st === 'limited' ? h('span', { class: 'pill', dataset: { tone: 'warning' } }, h('span', null, mainQuota(a) ? `${mainQuota(a)} ` : null, block.headroom ? 'Kept free · ' : mainQuota(a) ? 'limited · ' : 'Limited · ', countdown(until, { done: 'ending' })))
               : st === 'signedout' ? pill('Not logged in', 'warning')
                 : st === 'unknown' ? pill('Usage unknown', 'muted')
                   : pill('Ready', 'ok'));
@@ -444,6 +446,24 @@ export function mount(root, _params, ctx) {
       week.update(u.weekly_percent);
       resetLine(winReset, u.window_resets, `${u.window_resets}|${future(u.window_resets)}`);
       resetLine(weekReset, u.weekly_resets, `${u.weekly_resets}|${future(u.weekly_resets)}`);
+      const limits = modelLimits(a);
+      const sigModels = JSON.stringify([limits, limits.map((l) => [future(l.window_resets), future(l.weekly_resets)])]);
+      if (modelBox.dataset.sig !== sigModels) {
+        modelBox.dataset.sig = sigModels;
+        modelBox.hidden = !limits.length;
+        fill(modelBox, limits.flatMap((l) => {
+          const has = usageLimits(l);
+          const row = (name, pct, resets) => {
+            const m = meter(name);
+            m.update(pct, l.blocked && !l.blocked.headroom && !known(pct) ? { valueText: 'used up', tone: 'danger' } : {});
+            const host = h('div', { class: 'ac-reset' });
+            const t = l.blocked && !future(resets) ? l.blocked.until : resets;
+            resetLine(host, t, `${t}|${future(t)}`);
+            return h('div', null, m, host);
+          };
+          return [has.window && l.own ? row(`${l.name}, 5-hour window`, l.window_percent, l.window_resets) : null, has.week ? row(`${l.name}, week`, l.weekly_percent, l.weekly_resets) : null].filter(Boolean);
+        }));
+      }
       const out = st === 'ready' ? windowUsedUpAt(u) : null;
       pace.hidden = !out;
       if (out) pace.textContent = `At this pace used up at ${fmtClock(out)}`;

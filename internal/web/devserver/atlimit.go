@@ -16,11 +16,12 @@ func (s *server) freeFor(r *http.Request, ss *core.Session) *core.Account {
 	}
 	now, u := time.Now(), s.userL(r)
 	var can []core.Account
-	for _, a := range s.accounts {
+	for _, acct := range s.accounts {
+		a := acct.For(ss.Model)
 		blocked, _ := a.Spendable(now).Blocked(now)
 		if a.ID != ss.AccountID && a.Provider == ss.Agent && !a.Disabled && !a.NeedsLogin && !blocked && p.AllowsAccount(a.ID) &&
 			atLeast(s.levelOf(u, kindAccount, a.ID), levelUse) == nil {
-			can = append(can, *a)
+			can = append(can, a)
 		}
 	}
 	if len(can) == 0 {

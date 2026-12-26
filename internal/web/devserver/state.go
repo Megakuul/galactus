@@ -570,10 +570,11 @@ func (s *server) addArtifact(sid, name string, body []byte, at time.Time) *artif
 
 // pickAccount mirrors Accounts.Pick among the accounts u may use, with the
 // same rule: locked.
-func (s *server) pickAccount(u *user, provider core.AgentKind, prefer string) (*core.Account, string, error) {
+func (s *server) pickAccount(u *user, provider core.AgentKind, model, prefer string) (*core.Account, string, error) {
 	now := time.Now()
 	usable := func(a *core.Account) bool {
-		return a.Provider == provider && !a.Disabled && !a.NeedsLogin && !a.Usage.LimitedUntil.After(now) && len(a.HeadroomResets(now)) == 0 && s.levelOf(u, kindAccount, a.ID) >= levelUse
+		blocked, _ := a.For(model).Spendable(now).Blocked(now)
+		return a.Provider == provider && !a.Disabled && !a.NeedsLogin && !blocked && s.levelOf(u, kindAccount, a.ID) >= levelUse
 	}
 	if a := s.accounts[prefer]; a != nil && usable(a) {
 		return a, "", nil
@@ -583,7 +584,7 @@ func (s *server) pickAccount(u *user, provider core.AgentKind, prefer string) (*
 	var logins []string
 	for _, a := range sorted(s.accounts, func(a, b *core.Account) bool { return a.ID < b.ID }) {
 		if usable(a) {
-			c := *a
+			c := a.For(model)
 			c.Usage.WorkingSessions = 0
 			for _, x := range s.sess {
 				if x.AccountID == a.ID && x.Working(now) {
@@ -593,8 +594,10 @@ func (s *server) pickAccount(u *user, provider core.AgentKind, prefer string) (*
 			can = append(can, c)
 		} else if a.Provider == provider && !a.Disabled && a.NeedsLogin && s.levelOf(u, kindAccount, a.ID) >= levelUse {
 			logins = append(logins, a.Label)
-		} else if a.Provider == provider && !a.Disabled && s.levelOf(u, kindAccount, a.ID) >= levelUse && (until.IsZero() || a.Usage.LimitedUntil.Before(until)) {
-			until = a.Usage.LimitedUntil
+		} else if a.Provider == provider && !a.Disabled && s.levelOf(u, kindAccount, a.ID) >= levelUse {
+			if _, t := a.For(model).Spendable(now).Blocked(now); until.IsZero() || t.Before(until) {
+				until = t
+			}
 		}
 	}
 	if len(can) == 0 {
@@ -645,7 +648,7 @@ func (s *server) startSession(u *user, in core.StartSession) (*core.Session, err
 	if prefer == "" {
 		prefer = pr.AccountID
 	}
-	acct, why, err := s.pickAccount(u, agent, prefer)
+	acct, why, err := s.pickAccount(u, agent, in.Model, prefer)
 	if err != nil {
 		return nil, err
 	}

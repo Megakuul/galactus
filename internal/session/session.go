@@ -694,6 +694,7 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, as startAs) (
 	}
 	var account core.Account
 	var why string
+	model := firstNonEmpty(strings.TrimSpace(in.Model), m.cfg.DefaultModels[string(kind)])
 	if from != nil && !delegate {
 		// A handoff target is the user's explicit choice; the pool must not
 		// substitute another account.
@@ -706,13 +707,13 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, as startAs) (
 		if prefer == "" {
 			m.freshUsage(ctx, kind)
 		}
-		pick := ctx
+		pick := core.WithModel(ctx, model)
 		if in.Pictures {
 			all, err := m.deps.Accounts.List(ctx)
 			if err != nil {
 				return core.Session{}, err
 			}
-			pick = core.NarrowAccounts(ctx, func(id string) bool {
+			pick = core.NarrowAccounts(pick, func(id string) bool {
 				return slices.ContainsFunc(all, func(a core.Account) bool { return a.ID == id && a.MakesPictures() })
 			})
 		}
@@ -752,7 +753,7 @@ func (m *Manager) start(ctx context.Context, in core.StartSession, as startAs) (
 		AgentRef:   adapter.NewRef(),
 		CreatedAt:  now,
 		UpdatedAt:  now,
-		Model:      firstNonEmpty(strings.TrimSpace(in.Model), m.cfg.DefaultModels[string(kind)]),
+		Model:      model,
 		Effort:     strings.TrimSpace(in.Effort),
 	}
 	if s.Title == "" {
