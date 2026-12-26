@@ -738,8 +738,8 @@ func TestCopy(t *testing.T) {
 		}
 		list := func(dir string) string {
 			var out strings.Builder
-			if err := walk(dir, func(p string, e entry) error {
-				data, _ := os.ReadFile(p)
+			if err := walk(dir, func(root *os.Root, e entry) error {
+				data, _ := root.ReadFile(e.Path)
 				if e.dir() {
 					data = nil
 				}

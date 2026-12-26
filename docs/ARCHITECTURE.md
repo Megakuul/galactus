@@ -280,8 +280,8 @@ The threat is a confused or prompt-injected agent, not a hostile one (D3).
   destructive actions, a `__Host-` session cookie, same-origin checks on
   every API request, rate limiting; previews on separate origins (D18).
 - **Clusters:** a session may deploy to any cluster if its user may (D15, D135).
-  What it deploys is built on the server by its Nix daemon and runs there
-  without privileges, under a user of its own, but in one network with the
+  What it deploys is evaluated and built on the server by a user made for that
+  build, through the Nix daemon (D165), and runs there without privileges, under a user of its own, but in one network with the
   services of the other projects.
 
 ## Known gaps
