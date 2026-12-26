@@ -171,7 +171,8 @@ only; storage keys without a right against a real S3 (the messages are tested).
   console tests, and the sandbox tests inside a session on the server, where
   bubblewrap works (built on a machine with `go test -c`, fetched, and run with
   `GIT_CONFIG_GLOBAL=/dev/null`). Skipped: a session's Nix store on a disk of its
-  own, the limits and the Nix daemon in the sandbox, which this place lacks.
+  own, the limits and the Nix daemon in the sandbox, which this place lacks
+  (the store and the daemon: `checks.vm-nix-store`, since 2026-12-26).
 - **Failover of services with data** (D142): against fake servers, and on 2026-12-26 with
   virtual servers (`checks.cluster`, all 15 parts): one service waited for the user, one
   started elsewhere from its backup. Not on the real cluster.
@@ -1446,7 +1447,8 @@ live server, on `hetzer` or on the owner's machines outside of a job.
 | H2 one account directory | a session that looks for the settings and conversations of other sessions, for Claude, Codex, Gemini and Antigravity (`TestConfigIsolation`) | refused. Antigravity's settings were shared until this review |
 | H3 pictures of any machine | screenshots without the consent of the machine's owner | refused |
 | M1 git in a checkout | hooks, filters, configuration and refs an agent planted | nothing ran in the control plane |
-| M2 the Nix store | another session's store, in real bubblewrap | not reachable. The part with the Nix daemon was skipped there: it needs a machine |
+| M2 the Nix store | another session's store, in real bubblewrap | not reachable |
+| M2 the Nix daemon | `checks.vm-nix-store`, a virtual machine with the real nix: sessions that write to their project's store, delete from it, switch off Nix's sandbox and look for the machine's daemon | refused; that daemon is seen only when switched on |
 
 The second review read what the first had not. How its fixes were tried:
 
