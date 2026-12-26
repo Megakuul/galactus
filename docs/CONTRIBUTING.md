@@ -81,6 +81,7 @@ All commands run from the repository root.
 | The real cluster | `tools/trial/cluster.sh`, see `docs/REAL.md` | a session of this project, and the word of the cluster's owner |
 | Deployments with restic | `nix develop -c go test -race ./internal/deploy/...` | `ssh` and `restic` (both in the dev shell) |
 | Web UI scripts | `nix shell nixpkgs#nodejs -c node --test internal/web/test/*.mjs` | |
+| `galactus shrink3d` in Blender | `galactus run --os linux -- nix shell nixpkgs#blender nixpkgs#go -c env CGO_ENABLED=0 TMPDIR=/tmp go test ./cmd/galactus -run InBlender -v` | |
 | Web UI server and demo | `nix develop -c go test ./internal/web/...` | |
 | Look at the UI | `nix develop -c go run ./internal/web/devserver -demo`, then open <http://127.0.0.1:8080> | |
 | Updates of fleet and cluster machines, with stand-ins | `nix build -L .#checks.x86_64-linux.machine-update` | |

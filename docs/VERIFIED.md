@@ -27,6 +27,9 @@ taken back.
   bones and an animation, and .fbx, .obj, .stl and .usdz files worked, also one whose texture
   is repeated everywhere. three.js in Chromium loaded results, and played the animation; a joint
   bent far showed fine creases at 5,000 triangles.
+- `TestShrinkInBlender` with Blender 5.2 on `linus.laptop.nix`: models with a scale of 60, of
+  0.01, mirrored and animated, and four wheels that share one mesh. Before, a large scale gave
+  black textures and shared parts ended in an error; a bake that finds nothing is an error now.
 - With tests only: a project with a 40 MiB file moves to another Galactus whole; a push with a
   file GitHub would refuse is refused with its name, also when a later commit deleted it; an
   idea of the project chat takes the chat's files along.

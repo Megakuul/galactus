@@ -11,7 +11,7 @@ import time
 
 import bpy
 import numpy as np
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 SRC, OUT, OPTS = sys.argv[sys.argv.index("--") + 1:][:3]
 OPTS = json.loads(OPTS)
@@ -20,10 +20,9 @@ START = time.time()
 notes = []
 
 
-try:
-    progress = os.fdopen(9, "w")  # beside what Blender writes, which is a lot
-except OSError:
-    progress = sys.stderr
+# Beside what Blender writes, which is a lot. Only when told to: Blender may
+# have a descriptor of that number for itself.
+progress = os.fdopen(9, "w") if os.environ.get("SHRINK3D_PROGRESS") == "9" else sys.stderr
 
 
 def say(text):
@@ -237,7 +236,7 @@ class Channels:
     def wanted(self):
         if not self.p:
             return []
-        out = ["normal"]
+        out = ["normal", "hits"]
         if self.has("Base Color"):
             out.append("color")
         if self.has("Alpha"):
@@ -261,7 +260,9 @@ class Channels:
                 v = s.default_value
                 to.default_value = v if to.type == "VALUE" else (tuple(v) if s.type == "RGBA" else (v, v, v, 1))
 
-        if channel == "orm":
+        if channel == "hits":
+            em.inputs["Color"].default_value = (1, 1, 1, 1)
+        elif channel == "orm":
             c = t.nodes.new("ShaderNodeCombineColor")
             c.inputs[0].default_value = 1
             g = occlusion(self.mat)
@@ -279,14 +280,18 @@ def plain(data):
     return "Non-Color" if data else "sRGB"
 
 
-def uv_usable(objs, index):
-    """Whether every place of the texture belongs to one place of the model."""
-    n = 512
+GRID = 512
+
+
+def uv_cover(objs):
+    """How many triangles use each place of the texture, on a coarse grid; None
+    when some lie outside of it. Counts what is well inside of a triangle."""
+    n = GRID
     seen = np.zeros((n, n), np.uint16)
     for o, slots in objs:
         me = o.data
         if not me.uv_layers:
-            return False
+            return None
         me.calc_loop_triangles()
         k = len(me.loop_triangles)
         loops = np.empty(k * 3, np.int32)
@@ -299,8 +304,7 @@ def uv_usable(objs, index):
         if not len(tri):
             continue
         if tri.min() < -0.001 or tri.max() > 1.001:
-            return False
-        # Counts, on a coarse grid, the centres that lie well inside a triangle.
+            return None
         for a, b, c in tri * n:
             lo = np.maximum(np.floor(np.minimum(np.minimum(a, b), c)), 0).astype(int)
             hi = np.minimum(np.ceil(np.maximum(np.maximum(a, b), c)), n).astype(int)
@@ -312,6 +316,14 @@ def uv_usable(objs, index):
             v = ((c[0] - b[0]) * (y - b[1]) - (c[1] - b[1]) * (x - b[0])) / area
             inside = (u > 0) & (v > 0) & (1 - u - v > 0)
             seen[lo[1]:hi[1], lo[0]:hi[0]] += inside.astype(np.uint16)
+    return seen
+
+
+def uv_usable(objs):
+    """Whether every place of the texture belongs to one place of the model."""
+    seen = uv_cover(objs)
+    if seen is None:
+        return False
     used = (seen > 0).sum()
     return used > 0 and (seen > 1).sum() / used < 0.03
 
@@ -370,6 +382,21 @@ def lighten(o, ratio):
     me.update()
 
 
+def check_hits(name, img, objs):
+    """img was baked from an original that is white all over: where it is not
+    white, no ray met the original, and no other texture has anything there."""
+    seen = uv_cover(objs)
+    if seen is None or not seen.any():
+        return
+    px = np.empty(GRID * GRID * 4, np.float32)
+    img.pixels.foreach_get(px)
+    missed = 100 * ((px.reshape(GRID, GRID, 4)[..., 0] < 0.5) & (seen > 0)).sum() / (seen > 0).sum()
+    if missed > 30:
+        raise RuntimeError(f"{missed:.0f} % of material {name} could not be taken over from the original; the result would be useless")
+    if missed > 1:
+        notes.append(f"{missed:.0f} % of material {name} could not be taken over from the original and may be black: look for it, and use more --faces")
+
+
 def bake_all(pairs):
     """pairs: (light object, original object). Bakes and gives the light ones their materials."""
     sc = bpy.context.scene
@@ -391,14 +418,14 @@ def bake_all(pairs):
         new = bpy.data.materials.new(m.name + ".light")
         if not new.node_tree:
             new.use_nodes = True
-        if not uv_usable(objs, m):
+        if not uv_usable(objs):
             if ch.images:
                 notes.append(f"material {m.name}: its texture was used in several places, so the model got new places in one texture; look closely at it")
             unwrap(objs)
             ch.size = TEXTURE  # what was repeated now needs room of its own
         made[m] = (ch, new, {})
     dummy = bpy.data.images.new("unused", 8, 8)
-    for channel in ("normal", "color", "alpha", "orm", "emission"):
+    for channel in ("normal", "hits", "color", "alpha", "orm", "emission"):
         wants = {m for m, (ch, _, _) in made.items() if channel in ch.wanted()}
         if not wants:
             continue
@@ -408,7 +435,8 @@ def bake_all(pairs):
             if m in wants:
                 want = TEXTURE if channel == "normal" else min(TEXTURE, ch.size)
                 # Twice as fine and then averaged, or edges in it get jagged.
-                img = bpy.data.images.new(f"{m.name}-{channel}", want * 2, want * 2, float_buffer=False)
+                side = GRID if channel == "hits" else want * 2
+                img = bpy.data.images.new(f"{m.name}-{channel}", side, side, float_buffer=False)
                 img.colorspace_settings.name = plain(channel not in ("color", "emission"))
                 images[channel] = img
                 if channel != "normal":
@@ -423,8 +451,18 @@ def bake_all(pairs):
             for s in low.material_slots:
                 if s.material:
                     s.material = made[s.material][1]
-            only([high, low], low)
-            size = max(low.dimensions) or 1
+            # In the units of the mesh itself, or the scale of the object, of its
+            # parents and of its animation decides how far the rays reach.
+            stand = low.copy()
+            stand.modifiers.clear()
+            stand.constraints.clear()
+            stand.animation_data_clear()
+            stand.parent = None
+            stand.matrix_world = Matrix()
+            sc.collection.objects.link(stand)
+            only([high, stand], stand)
+            box = np.array(stand.bound_box)
+            size = float((box.max(0) - box.min(0)).max()) or 1
             bpy.ops.object.bake(
                 type="NORMAL" if channel == "normal" else "EMIT",
                 use_selected_to_active=True,
@@ -434,8 +472,13 @@ def bake_all(pairs):
                 use_clear=first,
             )
             first = False
+            bpy.data.objects.remove(stand)
             for s, m in zip(low.material_slots, old):
                 s.material = m
+        if channel == "hits":
+            for m in wants:
+                check_hits(m.name, made[m][2].pop("hits"), users[m])
+            continue
         say(f"{channel} is baked")
     for m, (ch, new, images) in made.items():
         finish(ch, new, images)
@@ -579,6 +622,10 @@ def main():
             high = o.copy()
             high.data = o.data.copy()
             high.modifiers.clear()
+            high.constraints.clear()
+            high.animation_data_clear()
+            high.parent = None
+            high.matrix_world = Matrix()
             bpy.context.scene.collection.objects.link(high)
             light = o.data.copy()
             light.name, name = o.data.name + ".light", o.data.name
@@ -595,6 +642,7 @@ def main():
                     x.data = o.data
             high.data.name = name + ".original"
             o.data.name = name
+            seen.add(o.data)
             pairs.append((o, high))
         say(f"the mesh has {count(objs)} triangles")
         bake_all(pairs)

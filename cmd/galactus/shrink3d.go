@@ -328,7 +328,7 @@ nix --extra-experimental-features "nix-command flakes" shell nixpkgs#blender -c 
   { tail -n 15 "$d/log" >&2; exit 69; }
 echo "shrink3d: Blender is there" >&2
 nix --extra-experimental-features "nix-command flakes" shell nixpkgs#blender -c \
-  blender -b --factory-startup --python-exit-code 3 -P "$1/shrink.py" -- "$1/$2" "$d/out" "$3" 9>&2 >"$d/log" 2>&1 </dev/null ||
+  env SHRINK3D_PROGRESS=9 blender -b -noaudio --factory-startup --python-exit-code 3 -P "$1/shrink.py" -- "$1/$2" "$d/out" "$3" 9>&2 >"$d/log" 2>&1 </dev/null ||
   { c=$?; tail -n 15 "$d/log" >&2; exit $c; }
 rm -rf "$d/out/textures"
 tar -cf - -C "$d" ./out

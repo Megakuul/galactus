@@ -1,7 +1,9 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -73,5 +75,51 @@ func TestShrink3DRefuses(t *testing.T) {
 				t.Errorf("%q: exit %d, want %d: %s", args, code, want, errs.String())
 			}
 		}
+	}
+}
+
+// The script itself, with models built in ways that once came out black or
+// not at all. Needs Blender:
+//
+//	galactus run --os linux -- nix shell nixpkgs#blender nixpkgs#go -c env CGO_ENABLED=0 TMPDIR=/tmp go test ./cmd/galactus -run InBlender -v
+func TestShrinkInBlender(t *testing.T) {
+	if _, err := exec.LookPath("blender"); err != nil {
+		t.Skip("no Blender here")
+	}
+	script, err := filepath.Abs("shrink/shrink.py")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	blender := func(t *testing.T, args ...string) {
+		t.Helper()
+		c := exec.Command("blender", append([]string{"-b", "-noaudio", "--factory-startup", "-t", "4", "--python-exit-code", "3", "-P"}, args...)...)
+		if out, err := c.CombinedOutput(); err != nil {
+			t.Fatalf("%v\n%s", err, out[max(0, len(out)-2000):])
+		}
+	}
+	blender(t, "shrink/models.py", "--", dir)
+	for name, parts := range map[string]int{"plain": 1, "large": 1, "tiny": 1, "mirrored": 1, "beating": 1, "wheels": 5} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			out := t.TempDir()
+			blender(t, script, "--", filepath.Join(dir, name+".glb"), out, `{"faces":4000,"texture":512,"webp":false,"draco":false}`)
+			var r shrinkReport
+			b, err := os.ReadFile(filepath.Join(out, "report.json"))
+			if err == nil {
+				err = json.Unmarshal(b, &r)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if r.Before.Triangles < 30000 || r.After.Triangles > 4100 || r.Before.Parts != parts || r.After.Parts != parts {
+				t.Errorf("before %+v, after %+v", r.Before, r.After)
+			}
+			for view, d := range r.Difference {
+				if d[0] > 4 || d[1] > 1.5 {
+					t.Errorf("%s: %.1f %% in colour, %.1f %% of the outline", view, d[0], d[1])
+				}
+			}
+		})
 	}
 }
