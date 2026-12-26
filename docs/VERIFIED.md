@@ -1432,13 +1432,15 @@ else's.
   failure after animated GIFs were bounded); poppler and libarchive in the real sandbox on the
   control plane `TestFileToolInTheSandbox`. After merging `main`: all of `internal/session` and
   `internal/sandbox` (on a node, what needs bubblewrap on the control plane), and
-  `TestAttackerIsBlocked` and `TestRefusedByTheProvider` of `internal/e2e`.
+  `TestAttackerIsBlocked` and `TestRefusedByTheProvider` of `internal/e2e`. The other tests of
+  `internal/e2e` pass on a node, without bubblewrap. Skipped: `TestSharedNixStore` and
+  `TestNixStoreOnDisk` (no suitable temporary directory), `TestIsolation`, `TestScreen`,
+  `TestLiveLimits` and `TestRunInProjectFlake`.
 - A test program started in the background of a script ignores SIGINT, and then
   `TestSandboxEgressKeepsSignals` hangs: run `internal/sandbox` in the foreground.
 
 **Not run:** Codex, Gemini and Antigravity as the judge of a picture (only stand-ins), the
-installed server with a real attached file or repository, the rest of `internal/e2e`, the
-NixOS VM tests.
+installed server with a real attached file or repository, the NixOS VM tests.
 
 **Not read:** videos, HEIC pictures, archives with a password, what is beyond the limits
 (256 MiB unpacked, four deep, 400 KiB of text and 16 pictures judged), branches other than
