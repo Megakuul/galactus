@@ -510,7 +510,7 @@ func TestClustersTable(t *testing.T) {
 		"shared: db on beta, down\n",
 		"note: fresh: has no machines yet",
 		"note: shared: beta: ssh: connection timed out",
-		"note: shared: db could not be moved: no machine has room",
+		"note: shared: db: could not be moved: no machine has room",
 		"note: shared: the latest deployment (", "did not go live: build failed: syntax error")
 
 	var cs []wire.ClusterView

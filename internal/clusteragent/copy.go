@@ -520,8 +520,10 @@ type sender struct {
 	hotSize int64
 	// paused is how long the service was held the last time.
 	paused time.Duration
-	// busy is how many copies in a row took too long.
-	busy int
+	// busy is how many copies in a row took too long, failed how many did not
+	// get there for another reason, in failedIn.
+	busy, failed int
+	failedIn     int64
 	// whole: the last copy had to read or send all of it, which says nothing
 	// about how long the next one takes.
 	whole bool
@@ -554,6 +556,27 @@ type seenFile struct {
 	racy bool
 }
 
+// transfer is a copy under way.
+type transfer struct {
+	epoch int64
+	end   context.CancelCauseFunc
+}
+
+// endCopies gives up what nobody waits for any more: the other server would
+// refuse it at the end, or is silent. The next copy could not begin meanwhile.
+// n.mu is held.
+func (n *Node) endCopies() {
+	for id, t := range n.copying {
+		s, _, ok := n.service(id)
+		switch {
+		case !ok || s.Epoch != t.epoch || s.Owner != n.cfg.Me:
+			t.end(errors.New("Galactus has changed something meanwhile"))
+		case n.clock()-n.seen[s.Standby] > n.tm.Lease:
+			t.end(errors.New("the other server stopped answering"))
+		}
+	}
+}
+
 // Copy sends what is due. It returns when that has arrived.
 func (n *Node) Copy(ctx context.Context) { n.startCopies(ctx).Wait() }
 
@@ -562,12 +585,17 @@ func (n *Node) Copy(ctx context.Context) { n.startCopies(ctx).Wait() }
 func (n *Node) startCopies(ctx context.Context) *sync.WaitGroup {
 	n.mu.Lock()
 	cfg := n.cfg
-	var due []*sender
+	n.endCopies()
+	type job struct {
+		*sender
+		ctx context.Context
+	}
+	var due []job
 	for _, s := range cfg.Services {
 		k := n.now[s.ID]
 		// Two senders of one service would hold and release it in each other's
 		// copy.
-		if s.Owner != cfg.Me || !s.Data || k.stopped || n.takenLocked(s) != nil || n.copying[s.ID] {
+		if s.Owner != cfg.Me || !s.Data || k.stopped || n.takenLocked(s) != nil || n.copying[s.ID].end != nil {
 			continue
 		}
 		snd := n.senders[s.ID]
@@ -576,16 +604,18 @@ func (n *Node) startCopies(ctx context.Context) *sync.WaitGroup {
 			n.senders[s.ID] = snd
 		}
 		if n.clock() >= snd.next {
-			n.copying[s.ID] = true
-			due = append(due, snd)
+			ctx, end := context.WithCancelCause(ctx)
+			n.copying[s.ID] = transfer{s.Epoch, end}
+			due = append(due, job{snd, ctx})
 		}
 	}
 	n.mu.Unlock()
 	var wg sync.WaitGroup
 	for _, snd := range due {
 		wg.Go(func() {
-			snd.copy(ctx)
+			snd.copy(snd.ctx)
 			n.mu.Lock()
+			n.copying[snd.id].end(nil)
 			delete(n.copying, snd.id)
 			n.mu.Unlock()
 		})
@@ -621,6 +651,15 @@ func (c *sender) copy(ctx context.Context) {
 		c.busy++
 	} else if err == nil {
 		c.busy = 0
+	}
+	// What fails after a second is tried again soon. What reads and sends for
+	// minutes before that is a load, and comes back less and less often.
+	if err == nil || errors.Is(err, errTooBusy) || c.failedIn != s.Epoch {
+		c.failed, c.failedIn = 0, s.Epoch
+	}
+	if err != nil && !errors.Is(err, errTooBusy) {
+		c.failed++
+		c.next = max(c.next, n.clock()+min((n.clock()-began)<<min(c.failed, 10), tooBusyMax))
 	}
 }
 

@@ -32,7 +32,7 @@ type sim struct {
 	seq   int64
 	// writes counts what db wrote; every machine that runs it does that.
 	writes  int
-	sending func(id string) // before a copy goes out
+	sending func(ctx context.Context, id string) error // before a copy goes out
 }
 
 type simNode struct {
@@ -184,13 +184,15 @@ func (n *simNode) Call(_ context.Context, m Machine, what string, in, out any) e
 	return json.Unmarshal(b, out)
 }
 
-func (n *simNode) Send(_ context.Context, m Machine, from, id string, epoch int64, body io.Reader) error {
+func (n *simNode) Send(ctx context.Context, m Machine, from, id string, epoch int64, body io.Reader) error {
 	to, err := n.reach(m)
 	if err != nil {
 		return err
 	}
 	if n.s.sending != nil {
-		n.s.sending(id)
+		if err := n.s.sending(ctx, id); err != nil {
+			return err
+		}
 	}
 	if err := to.receive(from, id, epoch, body); err != nil {
 		return err
@@ -852,6 +854,56 @@ func TestCopyTooBusy(t *testing.T) {
 	}
 }
 
+// A copy that nobody waits for any more is given up, and does not keep the next
+// one from beginning.
+func TestCopyIsGivenUp(t *testing.T) {
+	for _, c := range []struct {
+		why  string
+		what func(s *sim)
+	}{
+		{"stopped answering", func(s *sim) { s.at += 2 * time.Minute }},
+		{"changed something", func(s *sim) {
+			s.arm(map[string]string{"db": "a", "web": "a"}, db(2, "a", "b", "a", "b", "c"), web(1, "a", "c", "a", "b", "c"))
+		}},
+	} {
+		s := three(t)
+		a := s.nodes["a"]
+		s.write(a)
+		sending, ended := make(chan struct{}), make(chan error, 1)
+		s.sending = func(ctx context.Context, _ string) error {
+			close(sending)
+			<-ctx.Done()
+			ended <- context.Cause(ctx)
+			return context.Cause(ctx)
+		}
+		first := a.startCopies(context.Background())
+		<-sending
+		a.startCopies(context.Background())
+		select {
+		case err := <-ended:
+			t.Fatalf("%s: given up while all is well: %v", c.why, err)
+		case <-time.After(20 * time.Millisecond):
+		}
+		a.mu.Lock()
+		at := s.at
+		a.mu.Unlock()
+		c.what(s)
+		a.startCopies(context.Background())
+		first.Wait()
+		if err := <-ended; err == nil || !strings.Contains(err.Error(), c.why) {
+			t.Errorf("%s: %v", c.why, err)
+		}
+		a.mu.Lock()
+		if len(a.copying) != 0 {
+			t.Errorf("%s: still under way", c.why)
+		}
+		if took := s.at - at; took > 0 && a.senders["db"].next < s.at+2*took {
+			t.Errorf("%s: tried again %s after one that took %s", c.why, a.senders["db"].next-s.at, took)
+		}
+		a.mu.Unlock()
+	}
+}
+
 // Slow copies do not get older than what may be lost by waiting for the next.
 func TestNextCopy(t *testing.T) {
 	sec := func(n float64) time.Duration { return time.Duration(n * float64(time.Second)) }
@@ -892,10 +944,11 @@ func TestCopiesDoNotWait(t *testing.T) {
 	a := s.nodes["a"]
 	s.write(a)
 	hold := make(chan struct{})
-	s.sending = func(id string) {
+	s.sending = func(_ context.Context, id string) error {
 		if id == "big" {
 			<-hold
 		}
+		return nil
 	}
 	first := a.startCopies(context.Background())
 	for i := range 2 {
@@ -924,6 +977,9 @@ func TestCopiesDoNotWait(t *testing.T) {
 
 // How long a service stands still for a copy, with a real disk and clock:
 // GALACTUS_COPY_MB=1000 go test -v -run TestPause ./internal/clusteragent
+//
+// With GALACTUS_COPY_STILL=1 the big file does not change, but a small one
+// beside it. The copies go over the connection that real agents have.
 func TestPause(t *testing.T) {
 	mb, _ := strconv.Atoi(os.Getenv("GALACTUS_COPY_MB"))
 	if mb == 0 {
@@ -932,6 +988,7 @@ func TestPause(t *testing.T) {
 	s := three(t)
 	a := s.nodes["a"]
 	a.pause = pauseMost
+	a.peers = wired(t, s.nodes["b"])
 	f, err := os.Create(filepath.Join(a.dataDir("db"), "data.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -947,6 +1004,14 @@ func TestPause(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	busy, size := f, int64(mb)<<20
+	if os.Getenv("GALACTUS_COPY_STILL") != "" {
+		if busy, err = os.Create(filepath.Join(a.dataDir("db"), "small")); err != nil {
+			t.Fatal(err)
+		}
+		defer busy.Close()
+		size = 1 << 20
+	}
 	// Something changes all the time, but while it is held.
 	var held atomic.Bool
 	done := make(chan struct{})
@@ -961,7 +1026,7 @@ func TestPause(t *testing.T) {
 			case <-time.After(200 * time.Millisecond):
 			}
 			if !held.Load() {
-				_, _ = f.WriteAt([]byte{byte(i)}, r.Int64N(int64(mb)<<20))
+				_, _ = busy.WriteAt([]byte{byte(i)}, r.Int64N(size))
 			}
 		}
 	})

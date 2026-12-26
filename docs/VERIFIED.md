@@ -52,7 +52,10 @@ taken back.
 - **DNS**: Cloudflare and Hetzner only as imitations of their documented interfaces (`internal/dnsapi`,
   `TestDNSIsKept`). **No real token was tried.**
 - The console in headless Chromium against the demo server, wide and phone-sized.
-- Not run: the real cluster; a copy of more than 1 GB that arrives; a real PostgreSQL that is
+- **Long copies** over the encrypted connection that real agents have: 8 GB of which hardly anything changes arrived whole
+  (4 min 54 s for the first copy, on one old server with both ends on its disk; the next ones took 0.2 s and held the service for 2 ms), and
+  one side was silent for 35 s in each direction (`TestLongCopy`). Before, anything over 30 s was cut off.
+- Not run: the real cluster; a real PostgreSQL that is
   frozen and copied while it writes (the file copy is one moment, as after a power cut).
 
 ### Moving a session at a limit (D156): what was run

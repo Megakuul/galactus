@@ -274,7 +274,8 @@ the first copy is made; a copy that would leave less than a twentieth of that di
 service stands still for a moment for each copy. How long depends on the size of the files that change, not on how much of
 them changes, because they are looked through: 0.1 to 0.3 seconds for a database file of 1 GB. Where that takes more than a second, the
 service is not held at all and gets no copy; the page says which file it is, and it is tried again after 10 minutes, then
-more and more rarely. Choose **Latest backup** for such a service. Every service is copied by itself, so a big one does not hold up the others. What was written
+more and more rarely. Choose **Latest backup** for such a service. Every service is copied by itself, so a big one does not hold up the others. The first copy takes as long as all of the data
+takes over the network, and until it has arrived the service waits for you as before. What was written
 after the last copy is lost, also when the server comes back: an exact copy at every moment would
 make each write wait for the second server, and is not offered.
 

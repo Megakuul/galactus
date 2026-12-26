@@ -21,7 +21,7 @@ import (
 	"github.com/megakuul/galactus/internal/dnsapi"
 )
 
-// idle is how long a connection between agents may stand still.
+// idle is how long nothing may be heard from the other machine of a connection.
 const idle = 30 * time.Second
 
 // peerTLS lets only those in, on both sides, who have the certificate of the
@@ -45,18 +45,11 @@ func peerTLS(pemText string) (*tls.Config, error) {
 	}, nil
 }
 
-// slowConn ends a connection on which nothing moves.
-type slowConn struct{ net.Conn }
-
-func (c slowConn) Read(b []byte) (int, error) {
-	_ = c.SetReadDeadline(time.Now().Add(idle))
-	return c.Conn.Read(b)
-}
-
-func (c slowConn) Write(b []byte) (int, error) {
-	_ = c.SetWriteDeadline(time.Now().Add(idle))
-	return c.Conn.Write(b)
-}
+// alive ends a connection when the other machine is gone. How long a copy takes
+// is no measure for that: while one side reads through a big file, or writes to
+// a slow disk, nothing is said for minutes. An agent that hangs shows in its
+// beats, and then startCopies gives the copy up.
+var alive = net.KeepAliveConfig{Enable: true, Idle: idle / 2, Interval: idle / 6, Count: 3}
 
 // overHTTPS is Peers over HTTPS in the private network.
 type overHTTPS struct {
@@ -77,13 +70,7 @@ func (w *overHTTPS) use(cert string) error {
 	}
 	w.cert = cert
 	w.http = &http.Client{Transport: &http.Transport{TLSClientConfig: conf, IdleConnTimeout: idle, MaxIdleConnsPerHost: 2,
-		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-			c, err := (&net.Dialer{Timeout: 3 * time.Second}).DialContext(ctx, network, addr)
-			if err != nil {
-				return nil, err
-			}
-			return slowConn{c}, nil
-		}}}
+		DialContext: (&net.Dialer{Timeout: 3 * time.Second, KeepAliveConfig: alive}).DialContext}}
 	return nil
 }
 
@@ -100,6 +87,9 @@ func (w *overHTTPS) do(ctx context.Context, m Machine, path string, body io.Read
 	}
 	res, err := c.Do(req)
 	if err != nil {
+		if ctx.Err() != nil {
+			return context.Cause(ctx)
+		}
 		var ue *url.Error
 		if errors.As(err, &ue) {
 			err = ue.Err // without the address, which says nothing to the user
@@ -118,12 +108,11 @@ func (w *overHTTPS) do(ctx context.Context, m Machine, path string, body io.Read
 }
 
 func (w *overHTTPS) Call(ctx context.Context, m Machine, what string, in, out any) error {
-	most := 4 * time.Second
-	if what == "index" {
-		most = time.Hour // it reads all of a copy
+	if what != "index" { // which reads all of a copy
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeoutCause(ctx, 4*time.Second, errors.New("no answer in time"))
+		defer cancel()
 	}
-	ctx, cancel := context.WithTimeout(ctx, most)
-	defer cancel()
 	b, err := json.Marshal(in)
 	if err != nil {
 		return err
@@ -229,13 +218,13 @@ func Run(ctx context.Context, version string, log *slog.Logger) error {
 				_ = in.Close()
 				in, inFor = nil, ""
 			}
-			if l, err := net.Listen("tcp", net.JoinHostPort(m.Addr, strconv.Itoa(Port))); err != nil {
+			if l, err := listenPeers(net.JoinHostPort(m.Addr, strconv.Itoa(Port))); err != nil {
 				log.Error("listening for the other servers", "err", err)
 			} else if conf, err := peerTLS(cert); err != nil {
 				_ = l.Close()
 			} else {
-				in, inFor = &http.Server{Handler: n.Handler(), ReadHeaderTimeout: idle, ErrorLog: slog.NewLogLogger(slog.DiscardHandler, slog.LevelDebug)}, want
-				go func(s *http.Server) { _ = s.Serve(tls.NewListener(slowListener{l}, conf)) }(in)
+				in, inFor = peerServer(n.Handler()), want
+				go func(s *http.Server) { _ = s.Serve(tls.NewListener(l, conf)) }(in)
 			}
 		}
 		n.Tick(ctx)
@@ -260,14 +249,12 @@ func Run(ctx context.Context, version string, log *slog.Logger) error {
 	return nil
 }
 
-type slowListener struct{ net.Listener }
+func peerServer(h http.Handler) *http.Server {
+	return &http.Server{Handler: h, ReadHeaderTimeout: idle, IdleTimeout: 2 * idle, ErrorLog: slog.NewLogLogger(slog.DiscardHandler, slog.LevelDebug)}
+}
 
-func (l slowListener) Accept() (net.Conn, error) {
-	c, err := l.Listener.Accept()
-	if err != nil {
-		return nil, err
-	}
-	return slowConn{c}, nil
+func listenPeers(addr string) (net.Listener, error) {
+	return (&net.ListenConfig{KeepAliveConfig: alive}).Listen(context.Background(), "tcp", addr)
 }
 
 // notify tells systemd how things are.
