@@ -1461,7 +1461,7 @@ The second review read what the first had not. How its fixes were tried:
 - **Copies for failover** carry files whose names are not UTF-8 (`TestCopy`).
 - **`checks.cluster` and `checks.failover`** passed as a whole on `thebeast` (KVM) with
   the finished code of `internal/deploy`, `internal/clusteragent` and `nix/`, on 2026-12-26 at
-  commit ac397b1e. The first takes about 26 minutes there and longer on the laptop, so it does not fit
+  commit ac397b11. The first takes about 26 minutes there and longer on the laptop, so it does not fit
   into a check of a session, which ends after 30.
 - **Deployments and clusters:** three virtual servers (`checks.cluster`) with a project that
   tries to read a file of root through an input of its flake, and to listen on every port. It
