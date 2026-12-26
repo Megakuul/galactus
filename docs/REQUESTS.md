@@ -879,9 +879,9 @@ corrected in Claw, or gave it to a session there. [ ] The DNS record and the ser
 Finish the security work on Galactus, which is reachable over the internet and holds real accounts and keys. [...] Check with real attempts in a test setup whether C1, H1, H2, H3, M1 and M2 are really fixed. Fix what is not. Review what the first review did not read: the node helper, deployments, passkey logins, secrets in logs, and everything added since, such as clusters, the GitHub App, backups, several users and public services. Outbound network allowlist for sessions (R6.2): it exists but is off by default (D24). Find out what it would break, and give the user a short question with a recommendation. Update docs/STATUS.md to what is true now. Tell the user at once about anything serious that is open, but do not put details of unfixed holes into the repository.
 
 **Audit:** [b] The old findings attacked, the rest reviewed, what was found fixed (D165,
-`VERIFIED.md`). [ ] The owner's answers: allow listed sites only, or leave the
-internet open (recommended); and whether a member may have a maintainer's
-session deploy (recommended: no).
+`VERIFIED.md`). [b] The owner's answers of 2026-12-26: the internet stays
+open; only who may deploy can have a session do it (D180). "Fix it", about the delivery
+without a finished check: everything tried again by somebody else, and what that found is fixed.
 
 ### Written down as an idea, started 2026-12-26 (projects and the server)
 Close the remaining gaps around projects and the server that are in the requirements or were planned but never built. Shared pipelines (R5.1): global configuration can hold instructions and templates, but no build and test pipelines for all projects. Work out a simple form that a project can override, and show the user one example before building it. Projects and GitHub (R4.2): [...] Check that this works for a purely local project with existing work and loses nothing, or build it. Export and import of projects with settings, ideas and open questions, for moving to another Galactus. Go back to an earlier state of a project's code from the console, as a new commit and never by rewriting history. Say clearly that data is not rolled back, and offer the backup. Heavy work (R6.3) belongs on machines: measure how often it is ignored, and prevent it where it endangers the server. Measure how many sessions the server really carries (R6.1), and let Galactus keep to that by itself.

@@ -63,6 +63,9 @@ type job struct {
 	// scope is the user the job's session works for, "" for none: the job
 	// only runs on nodes this user may use (Service.Access).
 	scope string
+	// writers are who wrote what the session was working on when it asked for
+	// the job. They bound it as well.
+	writers []string
 	// detailAt is when the record was last written and published.
 	detailAt time.Time
 	// Store writes, see saveJob: saveQ holds the states to write, saveReq
@@ -203,7 +206,7 @@ func (s *Service) Run(ctx context.Context, req core.JobRequest) (core.JobHandle,
 		q:      newMsgQueue(s.outputBufferBytes, s.abandonAfter),
 	}
 	if s.Access != nil && req.SessionID != "" {
-		j.scope = s.Access.SessionActor(ctx, req.SessionID)
+		j.scope, j.writers = s.Access.SessionActor(ctx, req.SessionID), s.Access.SessionWriters(ctx, req.SessionID)
 	}
 	j.log = newJobLog(s.cfg.JobLogsDir(), id, s.JobLogBytes, func(err error) {
 		s.log.Warn("job output cannot be stored", "job", id, "err", err)

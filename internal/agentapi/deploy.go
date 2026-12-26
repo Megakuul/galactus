@@ -26,7 +26,7 @@ import (
 
 const deployOff = "deployments are not available on this control plane"
 
-const deployRefused = "the user this session works for may not deploy or see the clusters: ask an administrator or maintainer. Finish and deliver the work, tell the user this, and do not retry"
+const deployRefused = "only administrators and maintainers may deploy or see the clusters, and the user this session works for or who wrote the last message is neither: ask an administrator or maintainer to write into a session of theirs. Finish and deliver the work, tell the user this, and do not retry"
 
 // deployments returns the service, or nil after answering that there is none
 // or none for this session.

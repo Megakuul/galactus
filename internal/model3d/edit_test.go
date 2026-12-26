@@ -163,11 +163,11 @@ func TestEditLater(t *testing.T) {
 	}
 	// All anew, because the skeleton is bad: what follows is put on the new one.
 	now = now.Add(time.Hour)
-	if m := edit(true); m.Credits != 20 || f.exported != "m of rig-9 <nil>" {
+	if m := edit(true); m.Credits != 20 || f.exported != "m of rig-10 <nil>" {
 		t.Errorf("anew: %d credits, %s", m.Credits, f.exported)
 	}
 	now = now.Add(time.Hour)
-	if m := edit(false, "walk"); m.Credits != 10 || f.exported != "m of rig-9 [retarget-10]" {
+	if m := edit(false, "walk"); m.Credits != 10 || f.exported != "m of rig-10 [retarget-11]" {
 		t.Errorf("after the new one: %d credits, %s", m.Credits, f.exported)
 	}
 
@@ -203,7 +203,7 @@ func TestEditLater(t *testing.T) {
 	}
 	f.breaks = ""
 	made = len(f.edits)
-	if m := broken(); m.State != Done || len(f.edits) != made+1 {
+	if m := broken(); m.State != Done || len(f.edits) != made+2 { // with a new upload
 		t.Errorf("%+v, %v", m, f.edits[made:])
 	}
 }
@@ -255,6 +255,25 @@ func TestEditAgain(t *testing.T) {
 		t.Error("the result that was not wanted came back")
 	}
 	edit("tank", filled, false, Done, 0)
+	// The age of the upload does not matter, only that of what was paid for.
+	edit("elf", parts, false, Done, 40)
+	now = now.AddDate(0, 0, 5)
+	edit("elf", walk, false, Done, 30)
+	edit("archer", both, true, Done, 40)
+	now = now.AddDate(0, 0, 2)
+	edit("elf", walk, false, Done, 0)
+	edit("elf", both, false, Done, 10)
+	edit("archer", both, false, Done, 0)
+	// An upload that is gone at the service is made anew.
+	uploads := func() int { return strings.Count(strings.Join(f.edits, "\n"), "import ") }
+	f.breaks = "segment"
+	edit("elf", parts, false, Failed, 0)
+	f.breaks = ""
+	n := uploads()
+	edit("elf", parts, false, Done, 40)
+	if uploads() != n+1 {
+		t.Errorf("%d new uploads", uploads()-n)
+	}
 	// The movement fails after a new skeleton.
 	edit("golem", walk, false, Done, 30)
 	f.breaks = "retarget"

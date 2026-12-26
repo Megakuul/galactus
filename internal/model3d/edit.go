@@ -178,13 +178,15 @@ func (s *Service) steps(project, sum string, e Edit) []Step {
 // under way, is used once more if it is not too old and was made from the very
 // thing this edit has at that point: a movement belongs to one skeleton, not to
 // any that was ever made for the same model. Everything else gets an order of
-// its own, named after salt. Fresh orders anew what costs something; the upload
-// is the same file and stays, so that what is built on it stays of use.
+// its own, named after salt; fresh takes nothing from before. The upload counts
+// for nothing here: it is free, and the key of every step tells the file.
 func known(steps []Step, all []Model, now time.Time, salt string, fresh bool) {
 	failed := map[string]bool{} // orders nothing will come of
 	for _, m := range all {
 		if i := slices.IndexFunc(m.Steps, func(st Step) bool { return st.Result == "" }); i >= 0 && m.State == Failed {
 			failed[m.Steps[i].Order] = true
+			// It may have failed because the upload is gone at the service.
+			failed[m.Steps[0].Order] = true
 		}
 	}
 	model, words := "", map[string]string{}
@@ -200,7 +202,7 @@ func known(steps []Step, all []Model, now time.Time, salt string, fresh bool) {
 		var best *Step
 		for _, m := range all {
 			for k, old := range m.Steps {
-				if fresh && st.Credits > 0 || old.Key != st.Key || old.From != st.From || old.old(now) || failed[old.Order] ||
+				if fresh || old.Key != st.Key || old.From != st.From || old.old(now) || failed[old.Order] ||
 					old.Result == "" && m.State != Running && m.State != Starting {
 					continue
 				}
@@ -218,7 +220,7 @@ func known(steps []Step, all []Model, now time.Time, salt string, fresh bool) {
 		switch st.Kind {
 		case StepMotion:
 			words[st.Key] = st.Order
-		case StepMove:
+		case StepImport, StepMove:
 		default:
 			model = st.Order
 		}

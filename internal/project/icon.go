@@ -289,11 +289,11 @@ func (s *Service) searchIcon(ctx context.Context, projectID string) (p core.Proj
 }
 
 func (s *Service) findIcon(ctx context.Context, repo, commit string, p core.Project) (*ProjectIcon, error) {
-	out, err := s.git(ctx, repo, "ls-tree", "-r", "-l", "-z", commit)
+	out, err := s.listTree(ctx, repo, commit)
 	if err != nil {
 		return nil, err
 	}
-	return pickIconFor(iconHints{names: []string{p.Name, p.Slug, path.Base(p.GitHubRepo)}, repo: p.GitHubRepo}, parseIconTree(out), func(f iconFile) ([]byte, error) {
+	return pickIconFor(iconHints{names: []string{p.Name, p.Slug, path.Base(p.GitHubRepo)}, repo: p.GitHubRepo}, parseIconTree(string(out)), func(f iconFile) ([]byte, error) {
 		return s.blob(ctx, repo, f.sha)
 	})
 }

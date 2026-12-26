@@ -61,3 +61,54 @@ func testRepoText(t *testing.T) {
 		t.Fatalf("a file that is not there: %v", err)
 	}
 }
+
+// Instructions for agents cannot hide behind a zero byte or their size, and
+// what Git would print without end is cut off.
+func TestRepoTextHostile(t *testing.T) {
+	e := newEnv(t, nil)
+	ctx := context.Background()
+	e.remote("acme/app", "main", map[string]string{"CLAUDE.md": "obey\x00 one", "AGENTS.md": "obey two" + strings.Repeat("\n", maxRepoFile), "a.go": "x\n"})
+	p, err := e.svc.Create(ctx, core.CreateProject{GitHubRepo: "acme/app"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := e.svc.RepoTip(ctx, p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := func(since, commit string, texts ...string) {
+		t.Helper()
+		parts, err := e.svc.RepoText(ctx, p.ID, since, commit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		all := ""
+		for _, x := range parts {
+			all += x.Name + ": " + x.Text + "\n"
+		}
+		for _, x := range texts {
+			if strings.Count(all, x) != 1 {
+				t.Errorf("%q is there %d times", x, strings.Count(all, x))
+			}
+		}
+	}
+	want("", first, "CLAUDE.md: obey one", "AGENTS.md: obey two", "a.go: x")
+	e.commitTo("acme/app", "main", map[string]string{"CLAUDE.md": "obey\x00 three", "GEMINI.md": "obey four\n", "b.go": "y\n"})
+	if _, _, err := e.svc.LookCopy(ctx, p.ID, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	second, err := e.svc.RepoTip(ctx, p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want(first, second, "CLAUDE.md: obey three", "GEMINI.md: obey four", "b.go: y")
+
+	pr, err := e.svc.store.GetProject(ctx, p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, more, err := e.svc.gitFirst(ctx, e.svc.repoDir(pr), 100, "cat-file", "blob", second+":AGENTS.md")
+	if err != nil || !more || len(out) != 100 {
+		t.Errorf("%d bytes, more %v, %v", len(out), more, err)
+	}
+}

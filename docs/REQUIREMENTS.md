@@ -124,7 +124,7 @@ project.
   administrator is logged in to one (`galactus make3d`, D154, D158: "log in my account on
   galactus for tripo and use its MCP instead of api key (I have web credits no api credits)"): a textured GLB within a monthly limit, and code
   as before when there is none. Such a model, or any other GLB, can be cut into
-  parts and get a skeleton and movements when it needs them (`galactus edit3d`, D180; being tried). A heavy model the user attaches is made light for the
+  parts and get a skeleton and movements when it needs them (`galactus edit3d`, D181; being tried). A heavy model the user attaches is made light for the
   game, compared with the original in pictures, and found later under the user's name
   for it (`galactus shrink3d`, D175).
 - **Proof:** "Make a landing page": three pictures arrive as a question; the
@@ -945,7 +945,7 @@ Behaviour in `docs/cluster.md`, code in `internal/deploy`.
 - **Wants:** Results are live without waiting for you.
 - **Behaves:** Without approval, with a backup first that no agent can skip,
   and only for users who may deploy: administrators and maintainers (D15, D22,
-  D135).
+  D135), also when they only write into somebody else's session (D180).
 - **Proof:** A session of a member that tries to deploy is told to ask a
   maintainer.
 - **Built:** yes. **Stand-ins:** yes. **For real:** a deployment with the

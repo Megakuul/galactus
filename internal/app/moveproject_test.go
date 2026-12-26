@@ -256,6 +256,27 @@ func tarOf(t *testing.T, list []entry) []byte {
 	return b.Bytes()
 }
 
+// sparse is an export whose code is 1 GiB of nothing in a few bytes.
+func sparse(t *testing.T, list []entry) []byte {
+	var b bytes.Buffer
+	w := tar.NewWriter(&b)
+	add := func(h tar.Header, body []byte) {
+		h.Mode, h.Size, h.Typeflag, h.Format = 0o600, int64(len(body)), tar.TypeReg, tar.FormatPAX
+		if err := w.WriteHeader(&h); err != nil {
+			t.Fatal(err)
+		}
+		_, _ = w.Write(body)
+	}
+	add(tar.Header{Name: list[0].name}, list[0].body)
+	parts := make([]byte, 512)
+	copy(parts, "1\n1073741824\n0\n")
+	// The writer refuses to write such records by their name.
+	add(tar.Header{Name: "x", PAXRecords: map[string]string{"XNU.sparse.major": "1", "XNU.sparse.minor": "0", "XNU.sparse.name": list[1].name, "XNU.sparse.realsize": "1073741824"}}, parts)
+	add(tar.Header{Name: list[2].name}, list[2].body)
+	w.Close()
+	return bytes.ReplaceAll(b.Bytes(), []byte("XNU.sparse."), []byte("GNU.sparse."))
+}
+
 func TestImportRefusesABadFile(t *testing.T) {
 	ctx := context.Background()
 	a, _ := startApp(t, testConfig(t), nil)
@@ -295,6 +316,7 @@ func TestImportRefusesABadFile(t *testing.T) {
 		"more":            tarOf(t, append(slices.Clone(list), entry{name: "../../evil", body: []byte("x")})),
 		"a way out":       tarOf(t, []entry{list[0], list[1], {name: "../files/0", body: []byte("x")}}),
 		"a link":          tarOf(t, []entry{list[0], {name: list[1].name, link: "/etc/passwd"}, list[2]}),
+		"holes":           sparse(t, list),
 		"broken code":     tarOf(t, []entry{list[0], {name: list[1].name, body: []byte("# v2 git bundle\nrubbish")}, list[2]}),
 		"newer":           change(func(m map[string]any) { m["format"] = 99 }),
 		"no such file":    change(func(m map[string]any) { first(m)["files"].([]any)[0].(map[string]any)["n"] = 7 }),

@@ -696,6 +696,16 @@ func (i *fakeInbox) Ideas(context.Context, string, bool) ([]core.Idea, error) {
 	return append([]core.Idea{{ID: "i1", ProjectID: "p1", Text: "a dark mode", CreatedAt: time.Now()}}, append(slices.Clone(i.ideas), i.added...)...), nil
 }
 
+func (i *fakeInbox) Get(_ context.Context, id string) (core.Question, error) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	q, ok := i.qs[id]
+	if !ok {
+		return q, core.ErrNotFound
+	}
+	return q, nil
+}
+
 func (i *fakeInbox) all() []core.Question {
 	i.mu.Lock()
 	defer i.mu.Unlock()
@@ -838,7 +848,17 @@ func newHarness(t *testing.T, sandboxCfg config.Sandbox) *harness {
 	// Marker files for the fake CLIs; see fakecli.MarkersEnv.
 	os.MkdirAll(filepath.Join(root, "markers"), 0o755)
 	testAgentEnv = []string{fakecli.MarkersEnv + "=" + filepath.Join(root, "markers")}
-	t.Cleanup(func() { testAgentEnv = nil })
+	t.Cleanup(func() {
+		testAgentEnv = nil
+		// A Nix store is read-only, and a shutdown may stop its deletion halfway:
+		// the test could not remove its directory then.
+		filepath.WalkDir(root, func(p string, d os.DirEntry, _ error) error {
+			if d != nil && d.IsDir() {
+				os.Chmod(p, 0o700)
+			}
+			return nil
+		})
+	})
 	h.cfg.GalactusBin = filepath.Join(bin, "galactus-cli")
 	os.WriteFile(h.cfg.GalactusBin, []byte("#!/bin/sh\necho fake galactus \"$@\"\n"), 0o755)
 	// The tests of the follow-up switch it on.

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -89,6 +90,27 @@ func TestLimits(t *testing.T) {
 	}
 	if stage(1) != nil || stage(1) != nil || stage(1) == nil {
 		t.Error("the number of uploads is not bounded")
+	}
+}
+
+// The limits hold also when many files arrive at once.
+func TestLimitsAtOnce(t *testing.T) {
+	old := limits
+	limits = Limits{Size: 10, Total: 25, Files: 5}
+	defer func() { limits = old }()
+	s := New(t.TempDir())
+	dir := t.TempDir()
+	var wg sync.WaitGroup
+	for range 40 {
+		wg.Go(func() { _, _, _ = s.Stage("u", "f", strings.NewReader("1234567890")) })
+		wg.Go(func() { _, _, _ = Put(dir, "f", strings.NewReader("1234567890"), limits) })
+	}
+	wg.Wait()
+	if used, files := s.held(filepath.Join(s.dir, "staged", "u")); used > 25 || files > 5 {
+		t.Errorf("staged: %d bytes in %d files", used, files)
+	}
+	if used, files := usage(dir); used > 25 || files > 5 {
+		t.Errorf("put: %d bytes in %d files", used, files)
 	}
 }
 

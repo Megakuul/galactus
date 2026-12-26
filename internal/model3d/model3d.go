@@ -426,7 +426,7 @@ func (w want) is(m Model) bool {
 	if len(w.steps) == 0 || w.again {
 		return len(w.steps) == 0 || m.State == Running || m.State == Starting
 	}
-	return slices.EqualFunc(w.steps, m.Steps, func(a, b Step) bool { return a.Order == b.Order })
+	return slices.EqualFunc(w.steps, m.Steps, func(a, b Step) bool { return a.Order == b.Order || a.Kind == StepImport && b.Kind == StepImport })
 }
 
 // down is what became of an order that was being placed when Galactus went

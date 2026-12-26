@@ -1536,10 +1536,24 @@ The second review read what the first had not. How its fixes were tried:
   directories by links: nothing is read, written or deleted behind them), and the real agy 1.6.2,
   logged out. **Not run:** signing in to Antigravity in the console, and a real
   account's session across the hour after which its access is renewed.
-- **Copies for failover** carry files whose names are not UTF-8 (`TestCopy`).
+- **Copies for failover** carry files whose names are not UTF-8, also after a restart of
+  either side (`TestCopy`). Not fixed: paths longer than 4096 bytes in all make a copy fail, and
+  Galactus says so.
+- **The third look** tried the fixes again with tests of its own: links swapped into 7 places of
+  an account's directory 20,000 times each, 3,905 walks over files that vanish, settings and logins that
+  a session overwrote. Nothing got out. What it found instead is now tested:
+  `TestFileThatTakesAllMemory` (30 KB that took 3 GB), `TestReaderInTheSandbox`, `TestReadersTakeTurns`,
+  `TestLimited`, `TestProgressive`, `TestCopyChangedHostile`, `TestRepoTextHostile`, `TestRepoWarningQuotes`,
+  `TestLimitsAtOnce`, "holes" in `TestImportRefusesABadFile`.
+- **The fixes of the third look were attacked once more**, again by somebody who had not written them.
+  Four gaps, all closed: an old answer or an idea of somebody else could lift what bounds a session, a
+  session taken over from a removed user stayed locked, and an archive that is cut off or too long was
+  delivered with what it held unjudged (`TestArchiveThatBreaksOff`).
+- **Who wrote bounds the session** (D180): `TestSessionIsBoundToWhoWrote`, `TestDeployingTakesTheRight`,
+  `TestJobOfWhatSomebodyElseWrote`. Not tried with two real people.
 - **`checks.cluster` and `checks.failover`** passed as a whole on `thebeast` (KVM) with
   the finished code of `internal/deploy`, `internal/clusteragent` and `nix/`, on 2026-12-26 at
-  commit ac397b11. The first takes about 26 minutes there and longer on the laptop, so it does not fit
+  commit ac397b11, and both again with the fixes of the third look. The first takes about 26 minutes there and longer on the laptop, so it does not fit
   into a check of a session, which ends after 30.
 - **Deployments and clusters:** three virtual servers (`checks.cluster`) with a project that
   tries to read a file of root through an input of its flake, and to listen on every port. It
@@ -1565,7 +1579,8 @@ In the sandbox of a session, where bubblewrap runs inside bubblewrap, `TestResta
 `TestSandboxInterrupt` hangs unless it runs alone, with and without these changes.
 Known to fail at times, before this too: `TestHostileNodeIsBounded` and
 `FuzzNodeMessages` ("job did not end with the service"), `TestStopWaitsForInstall`, `TestUpdate` of the helper on a
-busy machine, and the guard tests of `internal/deploy` when many run at once.
+busy machine, and the guard tests of `internal/deploy`, `TestStateBackupAndRestore` and
+`TestTrialFindsDamage` when many run at once; each passes alone.
 
 ### Files attached to ideas, Ask and new sessions (D102): what was run
 

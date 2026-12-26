@@ -114,3 +114,38 @@ func TestSkillOverFIFO(t *testing.T) {
 	returns(t, "the next turn", func() { h.send(s.ID, "say:again") })
 	h.waitEvent(s.ID, 0, core.EventAssistant, `"again"`)
 }
+
+// What an agent left in the account's settings neither holds up a login nor
+// leads out of the account.
+func TestCopyChangedHostile(t *testing.T) {
+	src, dst, out := t.TempDir(), t.TempDir(), filepath.Join(t.TempDir(), "out")
+	for _, n := range []string{"pipe", "link", "same", "new"} {
+		if err := os.WriteFile(filepath.Join(src, n), []byte("new"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = os.WriteFile(out, []byte("mine"), 0o600)
+	_ = os.WriteFile(filepath.Join(dst, "same"), []byte("new"), 0o600)
+	_ = os.Symlink(out, filepath.Join(dst, "link"))
+	if err := syscall.Mkfifo(filepath.Join(dst, "pipe"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- copyChanged(src, dst) }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("it hangs")
+	}
+	for _, n := range []string{"pipe", "link", "same", "new"} {
+		if fi, err := os.Lstat(filepath.Join(dst, n)); err != nil || !fi.Mode().IsRegular() {
+			t.Errorf("%s: %v, %v", n, fi, err)
+		}
+	}
+	if b, _ := os.ReadFile(out); string(b) != "mine" {
+		t.Errorf("outside: %q", b)
+	}
+}
